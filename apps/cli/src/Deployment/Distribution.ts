@@ -65,7 +65,10 @@ const bytes = async (
 	return readResponseBytes(response.body, limit)
 }
 
-export const makeGithubDistribution = (request: typeof fetch = fetch): Distribution => {
+export const makeGithubDistribution = (
+	request: typeof fetch = fetch,
+	releaseToken?: string,
+): Required<Distribution> => {
 	const downloadAsset = async (url: string, signal: AbortSignal, limit: number) =>
 		bytes(
 			await request(url, {
@@ -89,7 +92,12 @@ export const makeGithubDistribution = (request: typeof fetch = fetch): Distribut
 				`https://api.github.com/repos/checkfu/checkfu/releases/${tag === undefined ? "latest" : `tags/${tag}`}`,
 				{
 					signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
-					headers: { Accept: "application/vnd.github+json", "User-Agent": "checkfu-cli" },
+					headers: {
+						Accept: "application/vnd.github+json",
+						"User-Agent": "checkfu-cli",
+						...(releaseToken ? { Authorization: `Bearer ${releaseToken}` } : {}),
+					},
+					...(releaseToken ? { redirect: "error" } : {}),
 				},
 			)
 			if (response.status === 404) {

@@ -5,7 +5,6 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import * as Schema from "effect/Schema"
 import { expect, it, vi } from "vitest"
-import { upgradeFrom } from "../../apps/api/test/persisted/RetainedRelease.ts"
 import {
 	DeploymentRelease,
 	RELEASE_MANIFEST,
@@ -14,6 +13,16 @@ import {
 import { integrityOf } from "./Build.ts"
 import { writeDeploymentAssets } from "./DeploymentAssets.ts"
 import { verifySource } from "./VerifySource.ts"
+
+const published = {
+	tag: "v1.2.2",
+	revision: "c".repeat(40),
+	sdk: { integrity: integrityOf("SDK candidate tested alongside the previous server") },
+}
+
+vi.mock("../../apps/cli/src/Deployment/Distribution.ts", () => ({
+	makeGithubDistribution: () => ({ release: () => Promise.resolve(published) }),
+}))
 
 vi.mock("../../apps/cli/scripts/Image.ts", () => ({
 	workspaceImageTag: () => Promise.resolve("workspace"),
@@ -57,17 +66,33 @@ it("writes only server assets and records the qualified client packages", async 
 		}
 		const cli = pack("checkfu", "2.0.0", "checkfu-2.0.0.tgz")
 		const sdk = pack("@checkfu/sdk", "3.0.0", "checkfu-sdk-3.0.0.tgz")
+		const upgrade = {
+			retainedTag: published.tag,
+			retainedRevision: published.revision,
+			retainedSdkVersion: "2.9.0",
+			retainedSdkIntegrity: integrityOf("installed npm SDK published independently of the server"),
+		}
 		const input = {
 			root,
 			directory,
 			tag: "v1.2.3",
 			source: verifySource(root),
 			packages: [cli, sdk] as const,
+			upgrade,
 			requireOwner: () => {},
 		}
 		await expect(writeDeploymentAssets({ ...input, tag: "v1.2.3-rc.1" })).rejects.toThrow(
 			"Use a stable release tag",
 		)
+		for (const invalid of [
+			undefined,
+			{ ...upgrade, retainedRevision: "d".repeat(40) },
+			{ ...upgrade, retainedTag: "v1.2.1" },
+		]) {
+			await expect(writeDeploymentAssets({ ...input, upgrade: invalid })).rejects.toThrow(
+				"Upgrade verification must cover the current server release v1.2.2",
+			)
+		}
 		expect(await readdir(directory)).toEqual([])
 		await writeDeploymentAssets(input)
 		const bundle = join(directory, "deployment")
@@ -94,7 +119,7 @@ it("writes only server assets and records the qualified client packages", async 
 				filename: sdk.metadata.filename,
 				integrity: sdk.metadata.integrity,
 			},
-			upgrade_from: [upgradeFrom],
+			upgrade_from: [published.revision],
 			rollback_to: [],
 		})
 		await expect(writeDeploymentAssets(input)).rejects.toMatchObject({ code: "EEXIST" })
@@ -106,4 +131,4 @@ it("writes only server assets and records the qualified client packages", async 
 	} finally {
 		await rm(scratch, { recursive: true, force: true })
 	}
-})
+}, 20_000)

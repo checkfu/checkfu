@@ -5,11 +5,17 @@ import { join } from "node:path"
 import { promisify } from "node:util"
 import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
-import { integrityOf, packRetainedSdk } from "../../../../tools/release/Build.ts"
+import { integrityOf } from "../../../../tools/release/Build.ts"
 import { enterDashboardKey, until, withChrome } from "../../../app/test/helpers/Chrome.ts"
 import type { openDevtools } from "../../../app/test/helpers/Chrome.ts"
 import { withDashboard } from "../../../app/test/helpers/Dashboard.ts"
-import { upgradeFrom } from "../persisted/RetainedRelease.ts"
+import { extract, makeGithubDistribution } from "../../../cli/src/Deployment/Distribution.ts"
+import {
+	DeploymentRelease,
+	RELEASE_SOURCE,
+	releaseAsset,
+	sha256Digest,
+} from "../../../cli/src/Deployment/Release.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import { startScriptedCustomHarnessServer } from "./ScriptedCustomHarnessServer.ts"
 import { REPO_ROOT, TEST_API_KEY, startAlchemyDev } from "./WorkerdStack.ts"
@@ -33,10 +39,50 @@ const readSdkOutput = Schema.decodeSync(
 	),
 )
 
-const installPreviousSdk = async (scratch: string, root: string, signal: AbortSignal) => {
+const registry = "--registry=https://registry.npmjs.org/"
+const readPublishedSdk = Schema.decodeSync(
+	Schema.fromJsonString(
+		Schema.Struct({
+			version: Schema.String.check(
+				Schema.isPattern(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u),
+			),
+			"dist.integrity": DeploymentRelease.fields.sdk.fields.integrity,
+		}),
+	),
+)
+
+const installPreviousSdk = async (scratch: string, signal: AbortSignal) => {
 	const directory = join(scratch, "consumer")
 	await mkdir(directory)
-	const sdk = await packRetainedSdk(join(scratch, "packages"), root)
+	const record = await run(
+		"npm",
+		[
+			"view",
+			"@checkfu/sdk@latest",
+			"version",
+			"dist.integrity",
+			"--json",
+			"--prefer-online",
+			registry,
+		],
+		{ cwd: directory, timeout: 120_000, signal },
+	)
+	const published = readPublishedSdk(record.stdout)
+	await run(
+		"npm",
+		[
+			"pack",
+			`@checkfu/sdk@${published.version}`,
+			registry,
+			"--ignore-scripts",
+			"--pack-destination",
+			directory,
+		],
+		{ cwd: directory, timeout: 120_000, signal },
+	)
+	const sdk = join(directory, `checkfu-sdk-${published.version}.tgz`)
+	const integrity = integrityOf(await readFile(sdk))
+	expect(integrity).toBe(published["dist.integrity"])
 	await run(
 		"npm",
 		["install", "--ignore-scripts", "--no-audit", "--no-fund", "--no-package-lock", sdk],
@@ -65,7 +111,7 @@ process.stdout.write(JSON.stringify({ fileIds: output.files.map(({ id }) => id),
 		})
 		return readSdkOutput(result.stdout)
 	}
-	return { readFileThroughSdk, integrity: integrityOf(await readFile(sdk)) }
+	return { readFileThroughSdk, version: published.version, integrity }
 }
 
 const withSessionDashboard = <A>(
@@ -127,25 +173,33 @@ it.skipIf(!browserRequired && !chrome)(
 		const scratch = await mkdtemp(join(tmpdir(), "checkfu-upgrade-"))
 		const previousRoot = join(scratch, "previous")
 		const alchemyDirectory = join(scratch, "alchemy")
-		const archive = join(scratch, "previous.tar")
 		const candidateAssets = join(scratch, "candidate-dashboard")
 		let harness: Awaited<ReturnType<typeof startScriptedCustomHarnessServer>> | undefined
 		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
 		try {
-			await mkdir(previousRoot)
-			await run("git", ["archive", "--format=tar", `--output=${archive}`, upgradeFrom], {
-				cwd: REPO_ROOT,
-				timeout: 60_000,
+			const releaseToken = process.env["CHECKFU_RELEASE_READ_TOKEN"]
+			delete process.env["CHECKFU_RELEASE_READ_TOKEN"]
+			const distribution = makeGithubDistribution(fetch, releaseToken)
+			const retained = await distribution.release(undefined, signal)
+			const archive = await distribution.download(
+				releaseAsset(retained.tag, RELEASE_SOURCE),
 				signal,
-			})
-			await run("tar", ["-xf", archive, "-C", previousRoot], { timeout: 60_000, signal })
+			)
+			expect(sha256Digest(archive)).toBe(retained.source_digest)
+			await mkdir(previousRoot)
+			await extract(archive, previousRoot)
+			expect(
+				sha256Digest(
+					await readFile(join(previousRoot, "apps/api/test/persisted/Persisted.lock.json")),
+				),
+			).toBe(retained.storage_lock_digest)
 			await run("bun", ["install", "--frozen-lockfile", "--ignore-scripts"], {
 				cwd: previousRoot,
 				timeout: 120_000,
 				signal,
 			})
 			const [previousSdk] = await Promise.all([
-				installPreviousSdk(scratch, previousRoot, signal),
+				installPreviousSdk(scratch, signal),
 				run("bun", ["run", "--bun", "--cwd", "apps/app", "build"], {
 					cwd: previousRoot,
 					timeout: 150_000,
@@ -160,7 +214,9 @@ it.skipIf(!browserRequired && !chrome)(
 				}),
 			])
 			Object.assign(task.meta, {
-				retainedRevision: upgradeFrom,
+				retainedTag: retained.tag,
+				retainedRevision: retained.revision,
+				retainedSdkVersion: previousSdk.version,
 				retainedSdkIntegrity: previousSdk.integrity,
 			})
 			const custom = await startScriptedCustomHarnessServer()
@@ -201,8 +257,7 @@ it.skipIf(!browserRequired && !chrome)(
 			}
 			expect(await previous.fileBytes(output.id)).toEqual(Buffer.from(savedText))
 
-			// The retained dashboard has a known rendering defect when a transcript contains two tool cards.
-			// Keep its tab on a saved session with one card and check both cards in the candidate dashboard.
+			// Keep the saved session open in Chrome while a separate session waits for its tool result.
 			const browserSession = await previous.createResource("/v1/sessions", {
 				agent: agent.id,
 				environment_id: environment.id,
