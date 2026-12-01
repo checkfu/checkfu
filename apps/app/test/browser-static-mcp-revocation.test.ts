@@ -39,13 +39,14 @@ const dashboardSession = (browser: Awaited<ReturnType<typeof openDevtools>>, ori
 			await enterDashboardKey(browser, TEST_API_KEY)
 			await click("Sign in")
 		},
-		visible: async (text: string) => {
+		vaultStatus: async (status: "Active" | "Archived") => {
 			await until(
 				() =>
-					evaluate<boolean>(
-						`document.querySelector("main")?.innerText.includes(${JSON.stringify(text)})`,
-					),
-				text,
+					evaluate<boolean>(`[...document.querySelectorAll("main header h1")].some(
+						heading => heading.textContent.trim() === "Reading list access" &&
+							heading.nextElementSibling?.textContent.trim() === ${JSON.stringify(status)}
+					)`),
+				`the Vault header to show ${status}`,
 			)
 		},
 		visibleReply: async (text: string) => {
@@ -77,19 +78,32 @@ const withNativeDashboard = async (
 	executable: string,
 	signal: AbortSignal,
 	logs: Array<string>,
-	run: (stack: Stack, page: ReturnType<typeof dashboardSession>) => Promise<void>,
+	run: (
+		stack: Stack,
+		page: ReturnType<typeof dashboardSession>,
+		archiveStatus: () => number | undefined,
+	) => Promise<void>,
 ) => {
 	const stack = await startPiSessionStack({ signal, logs })
 	try {
-		const forward: typeof fetch = (input, init) => {
+		let archiveStatus: number | undefined
+		const forward: typeof fetch = async (input, init) => {
 			const request = new Request(input, init)
 			const url = new URL(request.url)
-			return fetch(new Request(stack.worker.baseUrl + url.pathname + url.search, request))
+			const response = await fetch(
+				new Request(stack.worker.baseUrl + url.pathname + url.search, request),
+			)
+			if (request.method === "POST" && /^\/v1\/vaults\/[^/]+\/archive$/u.test(url.pathname)) {
+				archiveStatus = response.status
+			}
+			return response
 		}
 		await withDashboard(
 			forward,
 			(origin) =>
-				withChrome(executable, (browser) => run(stack, dashboardSession(browser, origin))),
+				withChrome(executable, (browser) =>
+					run(stack, dashboardSession(browser, origin), () => archiveStatus),
+				),
 			TEST_API_KEY,
 		)
 	} finally {
@@ -119,7 +133,7 @@ it.skipIf(!required && !chrome)(
 		assert.ok(chrome, "Set CHROME_PATH for the native browser credential journey")
 		const logs: Array<string> = []
 		Object.assign(task.meta, { workerLogs: logs })
-		await withNativeDashboard(chrome, signal, logs, async (stack, page) => {
+		await withNativeDashboard(chrome, signal, logs, async (stack, page, archiveStatus) => {
 			await withStaticMcpConnection(stack, async (connection, api, verify) => {
 				const session = await createSession(api, stack.environmentId, connection)
 				await page.signIn(session.id)
@@ -130,9 +144,11 @@ it.skipIf(!required && !chrome)(
 					send: page.sendPrompt,
 					archive: async () => {
 						await page.open("/vaults/" + connection.vault)
-						await page.visible("Reading list access")
+						await page.vaultStatus("Active")
 						await page.click("Archive")
-						await page.visible("Archived")
+						const status = await until(archiveStatus, "the Vault Archive HTTP response")
+						assert.ok(status === 200 || status === 202, `Vault Archive returned HTTP ${status}.`)
+						await page.vaultStatus("Archived")
 						await page.open(sessionPath(session.id))
 					},
 				})
