@@ -1,14 +1,40 @@
+import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
+import type { ModelRequestUsage } from "@checkfu/sdk/ModelUsageLedger"
 import { ProviderCredentialId } from "@checkfu/sdk/Schemas"
+import type { AgentHarness, ProviderCredentialProvider } from "@checkfu/sdk/Schemas"
+import { once } from "node:events"
+import { createServer } from "node:http"
+import { text } from "node:stream/consumers"
+import { pipeline } from "node:stream/promises"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
-import { startAlchemyDev, stripAnsi } from "./WorkerdStack.ts"
+import { startScriptedCustomHarnessServer } from "./ScriptedCustomHarnessServer.ts"
+import { startScriptedMessagesServer } from "./ScriptedMessagesServer.ts"
+import { startAlchemyDev, stripAnsi, userMessage } from "./WorkerdStack.ts"
 
-const startProviderWorker = (baseUrl: string, signal?: AbortSignal) =>
+const startProviderWorker = (
+	baseUrl: string,
+	signal?: AbortSignal,
+	harnesses?: {
+		readonly custodyUrl: string
+		readonly fallbackMessagesUrl: string
+		readonly customHarness: Awaited<
+			ReturnType<typeof startScriptedCustomHarnessServer>
+		>["registration"]
+	},
+) =>
 	startAlchemyDev(baseUrl, baseUrl, undefined, {
 		canonicalOpenAI: true,
-		oauthProviderUrl: baseUrl + "/responses",
+		oauthProviderUrl: harnesses?.custodyUrl ?? baseUrl + "/responses",
+		...(harnesses === undefined
+			? {}
+			: {
+					anthropicBaseUrl: harnesses.fallbackMessagesUrl,
+					openRouterBaseUrl: harnesses.fallbackMessagesUrl,
+					customHarness: harnesses.customHarness,
+				}),
 		...(signal === undefined ? {} : { signal }),
 		fixture: {
 			config: "apps/api/test/workerd/ProviderCredentialsFixture.stack.ts",
@@ -17,6 +43,118 @@ const startProviderWorker = (baseUrl: string, signal?: AbortSignal) =>
 			harness: true,
 		},
 	})
+
+const openAIEndpoint = "https://api.openai.com/v1/responses"
+const anthropicEndpoint = "https://api.anthropic.com/v1/messages"
+const openRouterMessagesEndpoint = "https://openrouter.ai/api/v1/messages"
+const openRouterChatEndpoint = "https://openrouter.ai/api/v1/chat/completions"
+
+const startCustodyProxy = async (openAIUrl: string, messagesUrl: string) => {
+	const targets = new Map([
+		[openAIEndpoint, `${openAIUrl}/responses`],
+		[anthropicEndpoint, `${messagesUrl}/v1/messages`],
+		[`${anthropicEndpoint}?beta=true`, `${messagesUrl}/v1/messages`],
+		[openRouterMessagesEndpoint, `${messagesUrl}/api/v1/messages`],
+		[`${openRouterMessagesEndpoint}?beta=true`, `${messagesUrl}/api/v1/messages`],
+		[openRouterChatEndpoint, `${messagesUrl}/api/v1/chat/completions`],
+	])
+	const calls: Array<{
+		readonly url: string | undefined
+		readonly authorization: string | undefined
+		readonly apiKey: string | ReadonlyArray<string> | undefined
+		readonly body: string
+	}> = []
+	const server = createServer((request, response) => {
+		void (async () => {
+			const endpoint = request.headers["x-fixture-provider-url"]
+			const url = typeof endpoint === "string" ? endpoint : undefined
+			const target = url === undefined ? undefined : targets.get(url)
+			const authorization = request.headers.authorization
+			const apiKey = request.headers["x-api-key"]
+			const body = await text(request)
+			calls.push({ url, authorization, apiKey, body })
+			if (request.method !== "POST" || target === undefined) {
+				response.writeHead(404).end()
+				return
+			}
+			const upstream = await fetch(target, {
+				method: "POST",
+				headers: {
+					"content-type": "application/json",
+					...(authorization === undefined ? {} : { authorization }),
+					...(typeof apiKey === "string" ? { "x-api-key": apiKey } : {}),
+				},
+				body,
+			})
+			response.writeHead(upstream.status, {
+				"content-type": upstream.headers.get("content-type") ?? "application/json",
+			})
+			if (upstream.body === null) {
+				response.end()
+			} else {
+				await pipeline(upstream.body, response)
+			}
+		})().catch(() => {
+			if (!response.headersSent) {
+				response.writeHead(502)
+			}
+			response.end()
+		})
+	})
+	server.listen(0, "127.0.0.1")
+	await once(server, "listening")
+	const address = server.address()
+	if (address === null || typeof address === "string") {
+		throw new Error("Credential fixture did not bind an HTTP port")
+	}
+	return {
+		url: `http://127.0.0.1:${address.port}`,
+		calls,
+		close: () =>
+			new Promise<void>((resolve, reject) => {
+				server.close((error) => (error ? reject(error) : resolve()))
+				server.closeAllConnections()
+			}),
+	}
+}
+
+const openRouterModel = "openrouter/deepseek/deepseek-v4.1-flash"
+const credentialHarnesses = {
+	pi: { provider: "openai", model: "gpt-4o-mini", endpoint: openAIEndpoint },
+	codex: { provider: "openai", model: "gpt-5.4", endpoint: openAIEndpoint },
+	custom: { provider: "openai", model: "checkfu/openai/gpt-4o-mini", endpoint: openAIEndpoint },
+	opencode: {
+		provider: "anthropic",
+		model: "anthropic/claude-sonnet-5-5",
+		endpoint: anthropicEndpoint,
+	},
+	"claude-code": {
+		provider: "anthropic",
+		model: "anthropic/claude-sonnet-4-6",
+		endpoint: anthropicEndpoint,
+	},
+	deepseek: {
+		provider: "openrouter",
+		model: openRouterModel,
+		endpoint: openRouterMessagesEndpoint,
+	},
+	antigravity: { provider: "openrouter", model: openRouterModel, endpoint: openRouterChatEndpoint },
+	"grok-build": {
+		provider: "openrouter",
+		model: openRouterModel,
+		endpoint: openRouterChatEndpoint,
+	},
+} satisfies Record<
+	AgentHarness,
+	{
+		readonly provider: ProviderCredentialProvider
+		readonly model: string
+		readonly endpoint: string
+	}
+>
+
+const credentialReply = "The saved credential was used."
+const customModelTool = "checkfu_generate_text"
 
 it(
 	"uses each agent's chosen key and refuses a revoked key before another request",
@@ -175,6 +313,9 @@ it(
 describe("Agent model credentials through public clients", () => {
 	let installed: Awaited<ReturnType<typeof installCodingClients>> | undefined
 	let provider: Awaited<ReturnType<typeof startFakeOpenAIResponsesServer>> | undefined
+	let messages: Awaited<ReturnType<typeof startScriptedMessagesServer>> | undefined
+	let custody: Awaited<ReturnType<typeof startCustodyProxy>> | undefined
+	let custom: Awaited<ReturnType<typeof startScriptedCustomHarnessServer>> | undefined
 	let worker: Awaited<ReturnType<typeof startProviderWorker>> | undefined
 	let environmentId: string | undefined
 
@@ -184,7 +325,30 @@ describe("Agent model credentials through public clients", () => {
 			kind: "reply",
 			text: `Echo: ${request.lastUserText}`,
 		}))
-		worker = await startProviderWorker(provider.baseUrl)
+		messages = await startScriptedMessagesServer(() => ({ text: credentialReply }))
+		custody = await startCustodyProxy(provider.baseUrl, messages.baseUrl)
+		custom = await startScriptedCustomHarnessServer((request) => {
+			if (!request.tools.some(({ name }) => name === customModelTool)) {
+				return { version: 1, type: "error" }
+			}
+			const result = request.tool_results.find(({ id }) => id === "saved-key")
+			return result === undefined
+				? {
+						version: 1,
+						type: "tool_call",
+						id: "saved-key",
+						name: customModelTool,
+						arguments: { prompt: request.input },
+					}
+				: result.is_error
+					? { version: 1, type: "error" }
+					: { version: 1, type: "reply", text: result.text }
+		})
+		worker = await startProviderWorker(provider.baseUrl, undefined, {
+			custodyUrl: custody.url,
+			fallbackMessagesUrl: messages.baseUrl,
+			customHarness: custom.registration,
+		})
 		const baseUrl = worker.baseUrl
 		const api = piSessionHelpers({
 			baseUrl: () => baseUrl,
@@ -200,13 +364,164 @@ describe("Agent model credentials through public clients", () => {
 		try {
 			await worker?.stop()
 		} finally {
-			try {
-				await provider?.close()
-			} finally {
-				await installed?.close()
-			}
+			await Promise.all([
+				custody?.close(),
+				custom?.close(),
+				provider?.close(),
+				messages?.close(),
+				installed?.close(),
+			])
 		}
 	}, 30_000)
+
+	it.for(AGENT_HARNESSES)(
+		"uses a saved model credential and refuses its revoked key using %s",
+		{ timeout: 150_000, tags: ["acceptance", "harness-model-credential-custody"] },
+		async (harness, { task, signal }) => {
+			Object.assign(task.meta, { contractClause: harness })
+			if (!worker || !environmentId || !custody || !provider || !messages || !custom) {
+				throw new Error("The harness model credential fixture did not start")
+			}
+			const baseUrl = worker.baseUrl
+			const api = piSessionHelpers({
+				baseUrl: () => baseUrl,
+				agentId: () => "",
+				environmentId: () => "",
+			})
+			const configuration = credentialHarnesses[harness]
+			const id = ProviderCredentialId.make("pcrd_" + crypto.randomUUID().replaceAll("-", ""))
+			const key = `harness-vault-test-${harness}`
+			const credentialPath = `/v1/provider_credentials/${id}`
+			const saved = await api.apiFetch(credentialPath, {
+				method: "PUT",
+				body: { provider: configuration.provider, key, display_name: "Harness credential" },
+			})
+			expect(saved.status).toBe(200)
+			expect(await saved.text()).not.toContain(key)
+			const model = { id: configuration.model, provider_credential_id: id }
+			const agent = await api.createResource("/v1/agents", { name: harness, harness, model })
+			const session = await api.createResource("/v1/sessions", {
+				agent: agent.id,
+				environment_id: environmentId,
+			})
+			const path = `/v1/sessions/${session.id}`
+			expect(await api.apiJson(path)).toMatchObject({
+				status: 200,
+				body: { agent: { id: agent.id, harness, model } },
+			})
+			const responses = provider.requests
+			const messageCalls = messages.calls
+			const calls = custody.calls
+			const [responsesBefore, messagesBefore, callsBefore] = [
+				responses.length,
+				messageCalls.length,
+				calls.length,
+			]
+			const firstPrompt = `Read the selected credential's note for ${harness}.`
+			const secondPrompt = "Check the same note after selecting Codex."
+			const send = async (prompt: string, turn: number) => {
+				const posted = await api.apiJson(`${path}/events`, {
+					method: "POST",
+					body: { events: [userMessage(prompt)] },
+					signal,
+				})
+				expect(posted).toMatchObject({
+					status: 200,
+					body: { data: [{ type: "user.message", turn }] },
+				})
+				await api.waitForSession(
+					session.id,
+					(state) => state.status === "idle" && state.turn === turn,
+					75_000,
+					signal,
+				)
+			}
+			const committed = async () =>
+				(await api.listAllEvents(session.id)).filter(({ type }) => type === "agent.message")
+			expect(await api.replyAfterTurn(session.id, firstPrompt, 1)).toBe(
+				configuration.provider === "openai" ? `Echo: ${firstPrompt}` : credentialReply,
+			)
+			const completed = harness === "pi" ? 2 : 1
+			if (harness === "pi") {
+				const select = (harness: AgentHarness, model: string) =>
+					api.apiJson(`${path}/runtime`, { method: "POST", body: { harness, model } })
+				expect((await select("claude-code", credentialHarnesses["claude-code"].model)).status).toBe(
+					400,
+				)
+				expect(await select("codex", credentialHarnesses.codex.model)).toMatchObject({
+					status: 200,
+					body: {
+						id: session.id,
+						agent: { id: agent.id, harness, model },
+						runtime: { harness: "codex", model: { id: credentialHarnesses.codex.model } },
+					},
+				})
+				expect(await api.replyAfterTurn(session.id, secondPrompt, 2)).toBe(`Echo: ${secondPrompt}`)
+			}
+			const dispatched = calls.slice(callsBefore)
+			const prompts = harness === "pi" ? [firstPrompt, secondPrompt] : [firstPrompt]
+			expect(
+				dispatched.map(({ url, authorization, apiKey, body }, index) => {
+					const prompt = prompts[index]
+					return {
+						url: url?.split("?")[0],
+						isSelectedKey:
+							configuration.provider === "anthropic"
+								? apiKey === key && authorization === undefined
+								: authorization === `Bearer ${key}` && apiKey === undefined,
+						hasPrompt: prompt !== undefined && body.includes(prompt),
+					}
+				}),
+			).toEqual(
+				prompts.map(() => ({ url: configuration.endpoint, isSelectedKey: true, hasPrompt: true })),
+			)
+			const usesResponses = configuration.provider === "openai"
+			expect(responses).toHaveLength(responsesBefore + (usesResponses ? completed : 0))
+			expect(messageCalls).toHaveLength(messagesBefore + (usesResponses ? 0 : completed))
+			const receipts = () =>
+				api.apiJson<{
+					readonly data: ReadonlyArray<typeof ModelRequestUsage.Encoded>
+				}>(`${path}/usage/requests`)
+			const expected = Array.from({ length: completed }, (_, index) => ({
+				turn: index + 1,
+				provider: configuration.provider,
+				status: "settled",
+				usage: usesResponses
+					? { input_tokens: 12, output_tokens: 6 }
+					: { input_tokens: 19, output_tokens: 7 },
+			}))
+			await expect
+				.poll(async () => {
+					const { status, body } = await receipts()
+					return { status, requests: [...body.data].sort((a, b) => a.turn - b.turn) }
+				})
+				.toMatchObject({ status: 200, requests: expected })
+			const beforeRevocation = await receipts()
+			const published = await committed()
+			const successfulCalls = calls.length
+			const successfulResponses = responses.length
+			const successfulMessages = messageCalls.length
+			const customSteps = custom.calls.length
+			if (harness === "custom") {
+				const steps = custom.calls.filter(({ input }) => input === firstPrompt)
+				expect(steps).toHaveLength(2)
+				expect(JSON.stringify(steps)).not.toContain(key)
+			}
+			expect((await api.apiFetch(credentialPath, { method: "DELETE" })).status).toBe(204)
+			await send("Check the note once more.", completed + 1)
+			await expect
+				.poll(async () =>
+					(await api.listAllEvents(session.id)).filter(({ type }) => type === "session.error"),
+				)
+				.toMatchObject([{ error: { type: "model_credential_unavailable" } }])
+			expect(await committed()).toEqual(published)
+			expect(await receipts()).toEqual(beforeRevocation)
+			expect(calls).toHaveLength(successfulCalls)
+			expect(responses).toHaveLength(successfulResponses)
+			expect(messageCalls).toHaveLength(successfulMessages)
+			expect(custom.calls).toHaveLength(customSteps)
+		},
+	)
 
 	for (const surface of ["sdk", "cli", "yaml", "mcp"] as const) {
 		it(
