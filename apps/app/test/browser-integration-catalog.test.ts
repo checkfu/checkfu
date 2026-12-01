@@ -65,11 +65,13 @@ it.skipIf(!required && !chrome)(
 		const savedId = "inb_000000000000000000000002"
 		const inventoryCursor = "inb_000000000000000000000001"
 		let inventoryContinuations = 0
+		let writes = 0
 		const forward: typeof fetch = async (input, init) => {
 			const request = new Request(input, init)
 			const url = new URL(request.url)
 			expect(request.headers.get("authorization")).toBe(`Bearer ${apiKey}`)
 			if (request.method === "POST") {
+				writes++
 				expect(url.pathname).toBe("/v1/inbound_bindings")
 				const body = await request.json()
 				if (body.automation_id === duplicate.id) {
@@ -194,6 +196,17 @@ it.skipIf(!required && !chrome)(
 						await click(category, "button")
 						await fill("#integration-search", term)
 					}
+					const filters = (query: string, category: string, setup: boolean) =>
+						until(
+							() =>
+								evaluate<boolean>(`(() => {
+								const buttons = [...document.querySelectorAll('[aria-label="Integration type"] button')]
+								return document.getElementById("integration-search")?.value === ${JSON.stringify(query)} &&
+									buttons.find(button => button.textContent === ${JSON.stringify(category)})?.getAttribute("aria-pressed") === "true" &&
+									buttons.find(button => button.textContent === "Setup available")?.getAttribute("aria-pressed") === ${JSON.stringify(String(setup))}
+							})()`),
+							`catalog filters for ${category}`,
+						)
 					const openEndpoints = () => send("Page.navigate", { url: origin + "/integrations" })
 
 					await openEndpoints()
@@ -228,6 +241,7 @@ it.skipIf(!required && !chrome)(
 					)
 					expect(inventoryContinuations).toBe(2)
 					await browse()
+					await filters("", "All", false)
 
 					await find("Providers", "gemini")
 					await until(
@@ -262,6 +276,13 @@ it.skipIf(!required && !chrome)(
 							path,
 						)
 					await at(newestVaults)
+					await evaluate<void>(`history.back()`)
+					await filters("anthropic", "Providers", true)
+					const providerCatalog = await evaluate<string>(`location.pathname + location.search`)
+					await evaluate<void>(`history.forward()`)
+					await at(newestVaults)
+					await selected("#provider-credential-provider", "anthropic")
+					expect(writes).toBe(0)
 					await click("Older", "a")
 					await at(olderVaults)
 					await selected("#provider-credential-provider", "anthropic")
@@ -294,6 +315,23 @@ it.skipIf(!required && !chrome)(
 					await click("Older", "a")
 					await at(`/vaults?page=${vaultPage}`)
 					await selected("#provider-credential-provider", "openai")
+
+					await send("Page.navigate", { url: origin + providerCatalog })
+					await filters("anthropic", "Providers", true)
+					await click("All", "button")
+					await click("Setup available", "button")
+					await evaluate<void>(`(() => {
+						const input = document.getElementById("integration-search")
+						input.value = ""
+						input.dispatchEvent(new Event("input", { bubbles: true }))
+					})()`)
+					await filters("", "All", false)
+					await at("/integrations?view=catalog")
+					await send("Page.navigate", {
+						url: origin + "/integrations?view=catalog&category=unknown&q=linear&setup=unknown",
+					})
+					await filters("linear", "All", false)
+					expect(writes).toBe(0)
 
 					await openEndpoints()
 					await browse()

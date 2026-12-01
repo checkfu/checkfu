@@ -89,14 +89,17 @@ export const planProject = (
 			const pending = state.pending_creates?.[file]
 			const current = entry === undefined ? null : yield* readRemote(api, entry.kind, entry.id)
 			const replacing = current === null || current.archived_at !== null
+			const activeOverlap =
+				pending !== undefined && current !== null && current.archived_at === null
 			const deferredReferences = source.references.filter(({ target }) => !applied.has(target))
 			const requested = desiredBody(
 				withReferenceIds(source, (ref) => applied.get(ref.target)),
 				replacing || pending !== undefined ? null : current,
 			)
-			const desired = deferredReferences.some(({ field }) => field === "agent")
-				? requested
-				: yield* pinAutomationAgent(api, requested)
+			const desired =
+				activeOverlap || deferredReferences.some(({ field }) => field === "agent")
+					? requested
+					: yield* pinAutomationAgent(api, requested)
 			let row: PlanRow
 			if (entry !== undefined && entry.kind !== definition.kind) {
 				row = {
@@ -104,6 +107,13 @@ export const planProject = (
 					action: "blocked",
 					id: entry.id,
 					reason: `File changed type from ${entry.kind} to ${definition.kind}.`,
+				}
+			} else if (activeOverlap) {
+				row = {
+					file,
+					action: "blocked",
+					id: current.id,
+					reason: `The active resource ${current.id} shares this path with a pending create. Inspect the lock file history and resolve the two entries before applying.`,
 				}
 			} else if (pending !== undefined && pendingDefinition(source, pending) === undefined) {
 				row = {

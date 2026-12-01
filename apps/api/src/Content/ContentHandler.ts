@@ -1,3 +1,4 @@
+import { MIMEType } from "node:util"
 import { MAX_ARTIFACT_DOCUMENT_BODY_BYTES } from "@checkfu/sdk/Limits"
 import * as ByteSize from "effect/ByteSize"
 import * as Digest from "effect/crypto/Digest"
@@ -128,10 +129,23 @@ const notFound = plain(404, "Not found.")
 const TEXT_TYPE =
 	/^(?:text\/|application\/(?:javascript|json|xml)$|image\/svg\+xml$|[^;]+\+(?:json|xml)$)/i
 
-const withCharset = (contentType: string) =>
-	TEXT_TYPE.test(contentType) && !/charset=/i.test(contentType)
-		? `${contentType}; charset=utf-8`
-		: contentType
+const withCharset = (contentType: string): string => {
+	try {
+		const media = new MIMEType(contentType)
+		if (TEXT_TYPE.test(media.essence) && !media.params.has("charset")) {
+			const appended = `${contentType}; charset=utf-8`
+			const parameters = contentType.indexOf(";")
+			if (parameters === -1 || new MIMEType(appended).params.has("charset")) {
+				return appended
+			}
+			// An unterminated parameter value would consume an appended charset.
+			return `${contentType.slice(0, parameters)}; charset=utf-8${contentType.slice(parameters)}`
+		}
+	} catch {
+		return contentType
+	}
+	return contentType
+}
 
 const decodePath = (encoded: string): string | null => {
 	try {

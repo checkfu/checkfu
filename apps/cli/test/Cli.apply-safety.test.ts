@@ -18,6 +18,7 @@ import { formatProjectLockfile, ProjectLockfile } from "@checkfu/authoring/lockf
 import { ERROR_CODES } from "@checkfu/sdk"
 import type { Automation } from "@checkfu/sdk/Api"
 import { hashOf } from "../src/Project/Plan.ts"
+import { ProjectFilesystem } from "../src/Project/Filesystem.ts"
 import { withProjectLock } from "../src/Project/Lockfile.ts"
 import { makeTestServer } from "./helpers/CliHarness.ts"
 import type { CliRunOptions, CliRunResult } from "./helpers/CliHarness.ts"
@@ -80,7 +81,10 @@ const fixture = Effect.gen(function* () {
 		Effect.provideService(IsSupportedAgentModel, (id) => modelAvailable && id === model),
 	)
 	const run = (args: ReadonlyArray<string>, options?: CliRunOptions) =>
-		cli.run(args, { ...options, fileSystem: NodeFileSystem.layer })
+		cli.run(args, {
+			...options,
+			fileSystem: ProjectFilesystem.pipe(Layer.provide(NodeFileSystem.layer)),
+		})
 	const apply = (
 		paths: ReadonlyArray<string>,
 		flags: ReadonlyArray<string> = ["--yes"],
@@ -815,6 +819,98 @@ it("validates all settled lock owner kinds before planning, including prune and 
 		),
 	))
 
+it.each([
+	["case", "Notes.yaml", "notes.yaml"],
+	["Unicode", "Café.yaml", "Cafe\u0301.yaml"],
+])("uses the on-disk spelling for %s aliases in paths and references", (_, name, alternate) =>
+	Effect.runPromise(
+		testProject(({ fs, file, write, apply, readLock, run }) =>
+			Effect.gen(function* () {
+				const original = `agents/${name}`
+				const alias = `agents/${alternate}`
+				yield* write(original, agentSource("Original"))
+				const supportsAlias = yield* fs.exists(file(alias))
+				if (supportsAlias) {
+					const exact = yield* fs.lstat(file(original))
+					const alternate = yield* fs.lstat(file(alias))
+					expect(alternate.type).toBe("File")
+					expect({ dev: alternate.dev, ino: alternate.ino }).toEqual({
+						dev: exact.dev,
+						ino: exact.ino,
+					})
+				} else {
+					yield* write(alias, agentSource("Distinct"))
+				}
+				const entries = yield* fs.readDirectory(file("agents"))
+				const storedName = supportsAlias ? entries[0] : name
+				const stored = `agents/${storedName}`
+				const selected = supportsAlias ? stored : alias
+				const initial = rows(yield* apply(["agents"]))
+				const id = idOf(initial, selected)
+				expect(initial).toHaveLength(supportsAlias ? 1 : 2)
+				if (!supportsAlias) {
+					expect(idOf(initial, original)).not.toBe(id)
+				}
+				const preview = rows(yield* apply([alias], ["--dry-run"]))
+				expect(preview).toEqual([
+					expect.objectContaining({ file: `./${selected}`, action: "unchanged", id }),
+				])
+
+				yield* write(cloud, "name: Cloud\n")
+				yield* write(report, reportSource("Report", `../${alias}`))
+				const applied = rows(yield* apply([alias, report]))
+				expect(applied.filter(({ file: path }) => path.startsWith("./agents/"))).toEqual([
+					expect.objectContaining({ file: `./${selected}`, action: "unchanged", id }),
+				])
+				const deployed = yield* run([
+					"automations",
+					"retrieve",
+					"--automation-id",
+					idOf(applied, report),
+				])
+				expect(JSON.parse(deployed.stdout)).toMatchObject({ agent: { id } })
+				expect(
+					Object.keys((yield* readLock).resources)
+						.filter((path) => path.startsWith("./agents/"))
+						.sort(),
+				).toEqual((supportsAlias ? [`./${stored}`] : [`./${stored}`, `./${alias}`]).sort())
+
+				if (supportsAlias && stored !== alias) {
+					const locked = yield* readLock
+					const resources = { ...locked.resources }
+					const original = resources[`./${stored}`]
+					if (original === undefined) {
+						throw new Error("The lock did not track the actual source spelling")
+					}
+					delete resources[`./${stored}`]
+					resources[`./${alias}`] = original
+					const oldSpelling = formatProjectLockfile({ ...locked, resources })
+					const lockFile = file("checkfu-lock.json")
+					yield* fs.writeFileString(lockFile, oldSpelling)
+					yield* fs.link(file(stored), file("agents/Second.yaml"))
+					for (const selection of [[stored], [report]]) {
+						const rejected = yield* apply(selection)
+						expect(rejected.exitCode).toBe(USAGE_EXIT_CODE)
+						expect(rejected.stderr).toContain(`the file is spelled ./${stored} on disk`)
+						expect(yield* fs.readFileString(lockFile)).toBe(oldSpelling)
+					}
+					if (yield* fs.exists(file("Agents"))) {
+						const missing = formatProjectLockfile({
+							...locked,
+							resources: { "./Agents/Missing.yaml": original },
+						})
+						yield* fs.writeFileString(lockFile, missing)
+						const preview = yield* apply(["agents"], ["--dry-run", "--prune"])
+						expect(preview.exitCode).toBe(USAGE_EXIT_CODE)
+						expect(preview.stderr).toContain("the file is spelled ./agents/Missing.yaml on disk")
+						expect(yield* fs.readFileString(lockFile)).toBe(missing)
+					}
+				}
+			}),
+		),
+	),
+)
+
 it("rejects explicit inputs and references beneath a symlinked directory", () =>
 	Effect.runPromise(
 		testProject(({ fs, file, write, apply }) =>
@@ -1386,6 +1482,114 @@ it("keeps an automation active when capacity is full and another create receipt 
 				expect(yield* fs.readFileString(file("checkfu-lock.json"))).toBe(lock)
 				const live = yield* run(["automations", "retrieve", "--automation-id", id])
 				expect(JSON.parse(live.stdout)).toMatchObject({ id, archived_at: null })
+			}),
+		),
+	))
+
+it("keeps the active owner when its path also has a pending create", () =>
+	Effect.runPromise(
+		testProject((project) =>
+			Effect.gen(function* () {
+				const { apply, write, fs, file, readLock } = project
+				const source = "vaults/shared.yaml"
+				const key = `./${source}`
+				const lockPath = file("checkfu-lock.json")
+				yield* standardProject(project)
+				yield* write(
+					report,
+					reportSource("Morning report") + "vault_ids: [../vaults/shared.yaml]\n",
+				)
+				yield* write(source, "display_name: Shared vault\n")
+				const id = idOf(rows(yield* apply([source])), source)
+				const settled = yield* readLock
+				expect(rows(yield* apply([source], ["--dry-run"]))).toEqual([
+					expect.objectContaining({ file: key, action: "unchanged", id }),
+				])
+
+				yield* fs.writeFileString(lockPath, formatProjectLockfile({ ...settled, resources: {} }))
+				const interrupted = yield* apply([source], ["--yes"], {
+					interceptFetch: async (next, request) => {
+						const reply = await next(request)
+						if (request.method === "POST" && new URL(request.url).pathname === "/v1/vaults") {
+							expect(reply.status).toBe(201)
+							throw new Error("Create reply was lost")
+						}
+						return reply
+					},
+				})
+				expect(interrupted.exitCode).toBe(RETRY_EXIT_CODE)
+				const pending = (yield* readLock).pending_creates?.[key]
+				if (pending?.kind !== "vault") {
+					throw new Error("The independent create did not leave a pending Vault entry")
+				}
+				expect(rows(yield* apply([source], ["--dry-run"]))).toEqual([
+					expect.objectContaining({ file: key, action: "create" }),
+				])
+				const ambiguous = formatProjectLockfile({ ...settled, pending_creates: { [key]: pending } })
+				yield* fs.writeFileString(lockPath, ambiguous)
+				const mutations: Array<string> = []
+				const interceptFetch: NonNullable<CliRunOptions["interceptFetch"]> = (next, request) => {
+					if (request.method !== "GET") {
+						mutations.push(request.method)
+					}
+					return next(request)
+				}
+				for (const force of [[], ["--force"]]) {
+					expect(
+						rows(yield* apply([report], ["--dry-run", ...force], { interceptFetch })),
+					).toContainEqual(expect.objectContaining({ file: key, action: "blocked", id }))
+					const result = yield* apply([report], ["--yes", ...force], { interceptFetch })
+					expect(result.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(result.stderr).toContain(`${key}: The active resource ${id}`)
+					expect(result.stderr).toContain("Inspect the lock file history")
+					expect(yield* fs.readFileString(lockPath)).toBe(ambiguous)
+				}
+				expect(mutations).toEqual([])
+			}),
+		),
+	))
+
+it("replays the same pending key after a forced replacement loses its reply", () =>
+	Effect.runPromise(
+		testProject(({ apply, write, run, readLock }) =>
+			Effect.gen(function* () {
+				const source = "vaults/replaced.yaml"
+				const key = `./${source}`
+				yield* write(source, "display_name: Vault to replace\n")
+				const previous = idOf(rows(yield* apply([source])), source)
+				const archived = yield* run(["vaults", "archive", "--vault-id", previous])
+				expect(archived.exitCode, archived.stderr).toBe(0)
+				const keys: Array<string | null> = []
+				let replacement: string | undefined
+				const interceptFetch: NonNullable<CliRunOptions["interceptFetch"]> = async (
+					next,
+					request,
+				) => {
+					const response = await next(request)
+					if (request.method !== "POST" || new URL(request.url).pathname !== "/v1/vaults") {
+						return response
+					}
+					keys.push(request.headers.get("Idempotency-Key"))
+					expect(response.status).toBe(201)
+					const created = (await response.clone().json()) as { id: string }
+					if (keys.length === 1) {
+						replacement = created.id
+						throw new Error("Replacement reply was lost")
+					}
+					expect(created.id).toBe(replacement)
+					return response
+				}
+				const interrupted = yield* apply([source], ["--yes", "--force"], { interceptFetch })
+				expect(interrupted.exitCode).toBe(RETRY_EXIT_CODE)
+				const pending = yield* readLock
+				expect(pending.resources[key]?.id).toBe(previous)
+				const pendingKey = pending.pending_creates?.[key]?.key
+				expect(pendingKey).toBeTruthy()
+				const replayed = idOf(rows(yield* apply([source], ["--yes"], { interceptFetch })), source)
+				expect(replayed).toBe(replacement)
+				expect(replayed).not.toBe(previous)
+				expect(keys).toEqual([pendingKey, pendingKey])
+				expect(yield* readLock).not.toHaveProperty("pending_creates")
 			}),
 		),
 	))

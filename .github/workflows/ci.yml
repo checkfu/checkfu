@@ -189,8 +189,7 @@ jobs:
     needs: static
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    # Harnesses.workerd.ts runs alone; turn executor and credential cases share the provider-turns leg.
-    timeout-minutes: ${{ (matrix.leg.name == 'harnesses' || matrix.leg.name == 'provider-turns') && 16 || 12 }}
+    timeout-minutes: ${{ matrix.leg.timeout || 12 }}
     strategy:
       fail-fast: false
       matrix:
@@ -204,9 +203,12 @@ jobs:
           - name: harnesses
             evidence: harnesses
             mode: --full
+            # The suite can take 16 minutes before evidence upload and runner cleanup.
+            timeout: 20
           - name: provider-turns
             evidence: provider-turns
             mode: --full
+            timeout: 16
           - name: coding-sdk-mcp
             evidence: coding-sdk-mcp
           - name: coding-cli-yaml

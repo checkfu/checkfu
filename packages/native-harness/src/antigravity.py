@@ -39,8 +39,9 @@ async def run(request):
                 characters = 0
             elif isinstance(chunk, types.Text):
                 part = chunk.text[: 131072 - characters]
-                chunks.append(part)
-                characters += len(part)
+                if part:
+                    chunks.append(part)
+                    characters += len(part)
         if response.stop_reason != types.StopReason.UNSPECIFIED:
             raise RuntimeError("Antigravity did not finish the Checkfu step.")
         return "".join(chunks)

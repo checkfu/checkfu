@@ -63,12 +63,16 @@ it.skipIf(!required && !chrome)(
 						})
 
 						const requests: Array<{ input: CreateSessionBody; status: number }> = []
+						const manifestReads: Array<string> = []
 						let sessionPosts = 0
 						const observe: typeof globalThis.fetch = async (input, init) => {
 							const request =
 								typeof input === "object" && "method" in input ? input : new Request(input, init)
-							const creating =
-								request.method === "POST" && new URL(request.url).pathname === "/v1/sessions"
+							const path = new URL(request.url).pathname
+							if (request.method === "GET" && /\/artifacts\/[^/]+\/versions\/\d+$/u.test(path)) {
+								manifestReads.push(path)
+							}
+							const creating = request.method === "POST" && path === "/v1/sessions"
 							if (creating) {
 								sessionPosts++
 							}
@@ -252,6 +256,68 @@ it.skipIf(!required && !chrome)(
 								expect(messages.data).toEqual([
 									expect.objectContaining({ content: [{ type: "text", text: task }] }),
 								])
+
+								await client.artifacts.versions.create(input.id, {
+									version: 1,
+									files: [{ path: "current.txt", content: "A later revision." }],
+								})
+								await client.artifacts.create({
+									name: "Source input",
+									files: [
+										{ path: "unrelated.txt", content: "Another Artifact with the same name." },
+									],
+								})
+
+								const resourceHref = (artifactId: string) =>
+									`/artifacts/${encodeURIComponent(artifactId)}?version=1`
+								const openResource = (href: string, owner: string) =>
+									until(
+										() =>
+											evaluate<boolean>(
+												`Array.from(document.querySelectorAll('details a')).some(link => {
+													if (link.getAttribute('href') !== ${JSON.stringify(href)}) return false
+													if (!link.getAttribute('aria-label')?.includes(${JSON.stringify(owner)})) return false
+													link.click()
+													return true
+												})`,
+											),
+										`the pinned resource link for ${owner}`,
+									)
+								const count = manifestReads.length
+								await openResource(resourceHref(input.id), input.id)
+								await contains("input.csv")
+								expect(manifestReads.slice(count)).toContain(`/v1/artifacts/${input.id}/versions/1`)
+								expect(
+									await evaluate<boolean>(
+										`location.pathname + location.search === ${JSON.stringify(resourceHref(input.id))}`,
+									),
+								).toBe(true)
+								expect(await evaluate<string>("document.body.innerText")).not.toContain(
+									"current.txt",
+								)
+
+								await evaluate("history.back()")
+								await contains(title)
+								await click("Session details")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`Array.from(document.querySelectorAll('summary')).some(summary => {
+												if (summary.textContent !== "Resources (3)") return false
+												summary.click()
+												return true
+											})`,
+										),
+									"resources after returning to the Session",
+								)
+								await openResource(resourceHref(skill.id), skill.id)
+								await contains("SKILL.md")
+								expect(
+									await evaluate<boolean>(
+										`location.pathname + location.search === ${JSON.stringify(resourceHref(skill.id))}`,
+									),
+								).toBe(true)
+								expect(await evaluate<string>("document.body.innerText")).not.toContain("notes.txt")
 							}),
 						)
 					} finally {

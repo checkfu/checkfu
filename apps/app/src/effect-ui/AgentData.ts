@@ -27,6 +27,7 @@ const Override = Schema.Struct({
 export const ServerDraft = Schema.Struct({
 	row: Schema.String,
 	name: Schema.String,
+	nameEdited: Schema.Boolean,
 	url: Schema.String,
 	fallback: Policy,
 	defaultEnabled: Schema.optional(Schema.Boolean),

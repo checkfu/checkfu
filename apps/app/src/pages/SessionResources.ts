@@ -12,7 +12,7 @@ import * as stylex from "@stylexjs/stylex"
 import { Effect, Redacted, Schema } from "effect"
 import { checkfu, errorMessage } from "../api.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
-import { Navigate } from "../effect-ui/Navigation.ts"
+import { artifactPath, Navigate } from "../effect-ui/Navigation.ts"
 import { SessionSnapshot } from "../effect-ui/SessionData.ts"
 import { describeResource } from "../session-resources.ts"
 
@@ -120,16 +120,18 @@ function resourceList<M>(
 	open: boolean,
 	navigate: (href: string) => M,
 ): View.Content<M> {
-	const link = (path: string, id: string, label: string) => {
-		const href = `/${path}/${encodeURIComponent(id)}`
-		return routeLink(h, href, navigate(href)).attrs(sx(ui.underlined)).children(label)
-	}
+	const link = (href: string, label: string, description?: string) =>
+		routeLink(h, href, navigate(href))
+			.attrs({ ...sx(ui.underlined), "aria-label": description })
+			.children(label)
 	const binding = (credential: string, vault: string | undefined, env?: string | null) =>
 		h.span
 			.attrs(sx(ui.codeSmall))
 			.children(
 				`Credential ${shortId(credential)}`,
-				vault === undefined ? null : [" in ", link("vaults", vault, `vault ${shortId(vault)}`)],
+				vault === undefined
+					? null
+					: [" in ", link(`/vaults/${encodeURIComponent(vault)}`, `vault ${shortId(vault)}`)],
 				env === null || env === undefined ? null : ` · $${env}`,
 			)
 	return h.div.attrs(sx(styles.stack)).children(
@@ -161,6 +163,16 @@ function resourceList<M>(
 						h,
 						session.resources.flatMap((resource) => {
 							const { label, name, detail } = describeResource(resource)
+							const resourceName =
+								resource.type === "memory_store"
+									? link(`/memory-stores/${encodeURIComponent(resource.memory_store_id)}`, name)
+									: resource.type === "artifact" || resource.type === "skill"
+										? link(
+												artifactPath(resource.artifact_id, resource.version),
+												name,
+												`${label} ${name}, ${detail}, ${resource.artifact_id}`,
+											)
+										: name
 							return Description(h, label, [
 								h.div
 									.key(resource.id)
@@ -169,9 +181,7 @@ function resourceList<M>(
 										h.div
 											.attrs(sx(styles.row))
 											.children(
-												resource.type === "memory_store"
-													? link("memory-stores", resource.memory_store_id, name)
-													: name,
+												resourceName,
 												h.span.attrs(sx(ui.muted)).children(detail),
 												h.span.attrs(sx(ui.codeMuted)).children(resource.mount_path),
 											),

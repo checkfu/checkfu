@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import * as codec from "@checkfu/authoring/document"
+import { connectors } from "@checkfu/integrations/connectors"
 import type { JsonAgent, JsonAutomation, JsonSession } from "@checkfu/sdk/client"
 import { UiSchema } from "@effect/ui"
 import { BrowserHost, Html } from "@effect/ui/html"
@@ -98,6 +99,57 @@ describe("the agent form's MCP servers", () => {
 		})
 		expect(permissions(form.container)).toEqual(["always_allow", ""])
 		await form.unmount()
+	})
+
+	it("follows the chosen preset until the author edits the name", async () => {
+		const form = await open()
+		try {
+			await click(button(form.container, "Add server"))
+			await waitFor(() => expect(names(form.container)).toHaveLength(2))
+			const connector = () =>
+				form.container.querySelector<HTMLSelectElement>('select:has(option[value="linear"])')
+			const name = () => names(form.container)[1] ?? null
+			const url = () =>
+				form.container.querySelectorAll<HTMLInputElement>('input[type="url"]')[1] ?? null
+			const servers = () => bodyOf(form.held.draft).mcp_servers ?? []
+			const toolsets = () => bodyOf(form.held.draft).tools ?? []
+			expect(name()?.value).toBe("")
+
+			await choose(connector(), "linear")
+			expect(name()?.value).toBe("linear")
+			await choose(permissionFields(form.container)[1] ?? null, "always_ask")
+			await choose(connector(), "github")
+			expect(name()?.value).toBe("github")
+			expect(servers()[1]).toMatchObject({ name: "github", url: connectors.github.mcp.url })
+			expect(toolsets()).toEqual([
+				agent.tools[0],
+				{
+					type: "mcp_toolset",
+					mcp_server_name: "github",
+					default_config: { permission_policy: { type: "always_ask" } },
+				},
+			])
+
+			await choose(connector(), "")
+			expect(name()?.value).toBe("")
+			await type(url(), "https://custom.example.test/mcp")
+			expect(name()?.value).toBe("")
+			await type(url(), connectors.github.mcp.url)
+			expect(name()?.value).toBe("github")
+			await choose(connector(), "linear")
+			expect(name()?.value).toBe("linear")
+			await type(name(), "lin")
+			await type(name(), "linear")
+			await choose(connector(), "github")
+			expect(servers()[1]).toMatchObject({ name: "linear", url: connectors.github.mcp.url })
+			await type(url(), "https://custom.example.test/mcp")
+			expect(servers()[1]).toMatchObject({ name: "linear", url: "https://custom.example.test/mcp" })
+			expect(toolsets()[1]).toMatchObject({ mcp_server_name: "linear" })
+			expect(servers()[0]).toEqual(agent.mcp_servers[0])
+			expect(toolsets()[0]).toEqual(agent.tools[0])
+		} finally {
+			await form.unmount()
+		}
 	})
 
 	it("leaves git's permission on git while a second server is typed past its name to github", async () => {

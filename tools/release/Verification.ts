@@ -1055,7 +1055,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Check the selected skill version before submission and recover from a server refusal without losing the task or mounts",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome, production dashboard build and signed-cookie Worker, real HTTP/domain admission; independent SDK reads of refusal atomicity and saved task/resources; fixture agent runtime",
+			"Chrome, production dashboard build and signed-cookie Worker, real HTTP/domain admission; independent SDK reads of refusal atomicity and saved task/resources; historical Artifact and Skill links read the mounted revisions; fixture agent runtime",
 		notApplicable: "Only the dashboard exposes the editable session form",
 	},
 	{

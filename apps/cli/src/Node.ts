@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { startCli } from "./Runner.ts"
 import { runCli } from "./Cli.ts"
+import { ProjectFilesystem } from "./Project/Filesystem.ts"
 import { makeGithubDistribution } from "./Deployment/Distribution.ts"
 import {
 	CheckoutResolver,
@@ -27,7 +28,7 @@ const target = `${process.platform}-${process.arch}${musl ? "-musl" : ""}`
 
 startCli(
 	Layer.mergeAll(
-		NodeServices.layer,
+		ProjectFilesystem.pipe(Layer.provideMerge(NodeServices.layer)),
 		FetchHttpClient.layer.pipe(
 			Layer.provide(Layer.succeed(FetchHttpClient.RequestInit, { redirect: "manual" })),
 		),
