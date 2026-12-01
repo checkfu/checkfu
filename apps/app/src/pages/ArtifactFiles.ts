@@ -32,9 +32,13 @@ const patchArtifactSearch = (id: string, version: number | undefined, path: stri
 
 const FileProps = Schema.Struct({ ...ArtifactVersionKey.fields, file: ArtifactFile })
 
+const PreviewMessage = UiSchema.TaggedEnum({ CheckedSession: { signedOut: Schema.Boolean } })
+const PreviewEvents = UiSchema.TaggedEnum({ Unauthorized: {} })
+
 const Preview = Html.component({
 	name: "ArtifactFilePreview",
-	message: Schema.Never,
+	message: PreviewMessage,
+	events: PreviewEvents,
 	props: FileProps,
 	model: Schema.Null,
 	restore: false,
@@ -43,12 +47,18 @@ const Preview = Html.component({
 			query: GetArtifactFile,
 			args: ({ props: { id, version, file } }) =>
 				previewable(file) ? { id, version, path: file.path } : undefined,
+			dropPrevious: true,
+			onChange: (result) =>
+				PreviewMessage.CheckedSession({ signedOut: errorOf(result)?.signedOut === true }),
 		},
 	},
 })
 	.make({
 		init: () => null,
-		update: {},
+		update: {
+			CheckedSession: ($, { signedOut }) =>
+				signedOut ? $.emit(PreviewEvents.Unauthorized()) : $.model,
+		},
 		view: (h) => {
 			const { id, version, file } = h.props
 			const content = valueOf(h.queries.file)
@@ -73,8 +83,8 @@ const Preview = Html.component({
 							`Too large to preview here, ${byteSize(file.size)}. Download it instead.`,
 						])
 					: view === undefined
-						? error !== undefined && !error.signedOut
-							? Callout(h, "error", [error.message])
+						? error !== undefined
+							? Callout(h, "error", [error.signedOut ? "Sign in to continue." : error.message])
 							: h.p.attrs({ role: "status", ...sx(ui.controlHint) }).children("Loading…")
 						: view.kind === "text"
 							? h.pre.attrs(sx(styles.preview)).children(view.text)
@@ -93,11 +103,13 @@ const ArtifactFilesProps = Schema.Struct({
 	version: Schema.optionalKey(Schema.Finite),
 	path: Schema.optionalKey(Schema.String),
 })
+const FilesEvents = UiSchema.TaggedEnum({ Unauthorized: { returnTo: Schema.String } })
 const Message = UiSchema.TaggedEnum({
 	ChangedVersion: { value: Schema.String },
 	Go: {},
 	Latest: {},
 	ClickedFile: { path: Schema.String },
+	CheckedSession: { signedOut: Schema.Boolean },
 })
 type Message = typeof Message.Type
 
@@ -106,6 +118,7 @@ export const ArtifactFiles = Html.component({
 	props: ArtifactFilesProps,
 	model: Schema.Struct({ draft: Schema.NullOr(Schema.String) }),
 	message: Message,
+	events: FilesEvents,
 	restore: false,
 	queries: {
 		history: {
@@ -115,6 +128,8 @@ export const ArtifactFiles = Html.component({
 					? undefined
 					: { id: artifact.id, version },
 			dropPrevious: true,
+			onChange: (result) =>
+				Message.CheckedSession({ signedOut: errorOf(result)?.signedOut === true }),
 		},
 	},
 })
@@ -135,6 +150,14 @@ export const ArtifactFiles = Html.component({
 				),
 			ClickedFile: ($, { path }) =>
 				$.run(patchArtifactSearch($.props.artifact.id, $.props.version, path)),
+			CheckedSession: ($, { signedOut }) =>
+				signedOut
+					? $.emit(
+							FilesEvents.Unauthorized({
+								returnTo: artifactPath($.props.artifact.id, $.props.version, $.props.path),
+							}),
+						)
+					: $.model,
 		},
 		view: (h, { draft }) => {
 			const { artifact, path, version: pinned } = h.props
@@ -178,8 +201,8 @@ export const ArtifactFiles = Html.component({
 						),
 				),
 				files === undefined
-					? error !== undefined && !error.signedOut
-						? Callout(h, "error", [error.message])
+					? error !== undefined
+						? Callout(h, "error", [error.signedOut ? "Sign in to continue." : error.message])
 						: h.p.attrs({ role: "status", ...sx(ui.controlHint) }).children("Loading…")
 					: [
 							DataTable(h, {
@@ -227,6 +250,7 @@ export const ArtifactFiles = Html.component({
 									: Preview(h, {
 											key: JSON.stringify([version, path]),
 											props: { id: artifact.id, version, file: selected },
+											onEmit: { Unauthorized: () => Message.CheckedSession({ signedOut: true }) },
 										}),
 						],
 			)
