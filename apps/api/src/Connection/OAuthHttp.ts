@@ -30,7 +30,7 @@ export const oauthScopes = (value: string): ReadonlyArray<string> => {
 
 const bounded = async (response: Response): Promise<Response> => {
 	if (response.redirected || (response.status >= 300 && response.status < 400)) {
-		await response.body?.cancel()
+		void response.body?.cancel().catch(() => undefined)
 		throw new Error("The authorization server redirected its token request.")
 	}
 	if (response.body === null) {
@@ -47,7 +47,7 @@ const bounded = async (response: Response): Promise<Response> => {
 			}
 			length += part.value.byteLength
 			if (length > MAX_RESPONSE_BYTES) {
-				await reader.cancel()
+				void reader.cancel().catch(() => undefined)
 				throw new Error("The authorization server response was too large.")
 			}
 			chunks.push(part.value)

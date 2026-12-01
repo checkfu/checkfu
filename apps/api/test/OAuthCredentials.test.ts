@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { makeOAuthCredentials } from "../src/Connection/OAuthCredentials.ts"
 import { makeOAuthGrantStore } from "../src/Connection/OAuthGrantStore.ts"
 import { makeSecretCustody } from "../src/Connection/SecretCustody.ts"
@@ -10,7 +10,7 @@ import { makeMachineFetch } from "../src/Connection/MachineFetch.ts"
 import { makeMcpCaller } from "../src/Pi/PiMcpCaller.ts"
 import { mcpCallScope } from "../src/Pi/PiMcpTypes.ts"
 import { CREDENTIAL_HEADER } from "../src/Workspace/MachineCredentials.ts"
-import { oauthEndpoint } from "../src/Connection/OAuthHttp.ts"
+import { oauthEndpoint, oauthFetch } from "../src/Connection/OAuthHttp.ts"
 
 const server = "https://tools.example/mcp"
 const profile = {
@@ -545,6 +545,65 @@ describe(
 					"refused",
 				)
 				expect(f.sent).toHaveLength(0)
+			},
+		)
+
+		it.each([
+			[307, false, "redirected its token request"],
+			[200, true, "response was too large"],
+		] as const)(
+			"settles refused token response %d before a body starts closing",
+			async (status, failCleanup, message) => {
+				const entered = deferred<void>()
+				const cleanup = deferred<void>()
+				let cancels = 0
+				const body = new ReadableStream<Uint8Array>({
+					start(controller) {
+						if (status === 200) {
+							controller.enqueue(new Uint8Array(128 * 1024 + 1))
+						}
+					},
+					cancel() {
+						cancels += 1
+						entered.resolve()
+						return cleanup.promise.then(() => {
+							if (failCleanup) {
+								throw new Error("Fixture stream cleanup failed")
+							}
+						})
+					},
+				})
+				const response = new Response(body, { status })
+				const f = fixture({ fetch: async () => response })
+				const first = f.credentials.resolve(credential, server)
+				const second = f.credentials.resolve(credential, server)
+				try {
+					await entered.promise
+					await vi.waitFor(async () => {
+						expect(await Promise.race([first, Promise.resolve("pending")])).toHaveProperty(
+							"refused",
+						)
+						expect(await Promise.race([second, Promise.resolve("pending")])).toHaveProperty(
+							"refused",
+						)
+					})
+					expect(cancels).toBe(1)
+					expect(body.locked).toBe(false)
+					expect(f.grants.read(credential)).toMatchObject({
+						grant: { lifecycle: { phase: "reauthorize" } },
+					})
+					expect(await f.credentials.resolve(credential, server)).toHaveProperty("refused")
+					expect(f.sent).toHaveLength(1)
+					await expect(
+						oauthFetch(
+							async () =>
+								new Response(status === 200 ? new Uint8Array(128 * 1024 + 1) : null, { status }),
+						)(profile.token_endpoint),
+					).rejects.toThrow(message)
+				} finally {
+					cleanup.resolve()
+					await Promise.allSettled([first, second])
+				}
 			},
 		)
 
