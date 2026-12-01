@@ -3,7 +3,15 @@ import { automationRunId } from "@checkfu/domain/Automation/Automation.id"
 import { AutomationRunView } from "@checkfu/domain/Automation/AutomationRunView.view"
 import { AutomationView } from "@checkfu/domain/Automation/AutomationView.view"
 import { RunAutomation } from "@checkfu/domain/Automation/RunAutomation.command"
-import { LinearIssueEvent, LinearIssueId } from "@checkfu/domain/Automation/IncomingAutomationEvent"
+import {
+	GitHubTriggerEvent,
+	GitHubTriggerNumber,
+	GitHubTriggerRepository,
+	LinearIssueEvent,
+	LinearIssueId,
+	NotionPageEvent,
+	NotionPageId,
+} from "@checkfu/domain/Automation/IncomingAutomationEvent"
 import type { IncomingAutomationEvent } from "@checkfu/domain/Automation/IncomingAutomationEvent"
 import type { AutomationDelivery } from "@checkfu/domain/Automation/Graph"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
@@ -31,6 +39,7 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { idempotentCommandId } from "../Http/HttpHelpers.ts"
 import { callPlacedObject } from "../Placement.ts"
+import { discordReplyText } from "./DiscordReply.ts"
 import { DiscordNetwork, Inbound, MAX_INBOUND_BYTES } from "./Inbound.ts"
 import type { InboundReply } from "./Inbound.ts"
 import { InboundSecrets } from "./InboundSecrets.ts"
@@ -60,28 +69,62 @@ const decodeInteraction = Schema.decodeUnknownOption(
 )
 const decodeBody = new TextDecoder("utf-8", { fatal: true })
 const isLinearIssueEvent = Schema.is(LinearIssueEvent)
-const linearUuid = LinearIssueId.check(
-	Schema.isPattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu),
-)
+const uuid = Schema.isPattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu)
 const readLinearIssue = Schema.decodeUnknownOption(
-	Schema.fromJsonString(Schema.Struct({ data: Schema.Struct({ id: linearUuid }) })),
+	Schema.fromJsonString(Schema.Struct({ data: Schema.Struct({ id: LinearIssueId.check(uuid) }) })),
+)
+const isGitHubTriggerEvent = Schema.is(GitHubTriggerEvent)
+const gitHubRepository = GitHubTriggerRepository.check(
+	Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$/u),
+)
+const readGitHubObject = Schema.decodeUnknownOption(
+	Schema.fromJsonString(
+		Schema.Struct({
+			repository: Schema.Struct({ full_name: gitHubRepository }),
+			issue: Schema.optionalKey(Schema.Struct({ number: GitHubTriggerNumber })),
+			number: Schema.optionalKey(GitHubTriggerNumber),
+		}),
+	),
+)
+const isNotionPageEvent = Schema.is(NotionPageEvent)
+const readNotionPage = Schema.decodeUnknownOption(
+	Schema.fromJsonString(
+		Schema.Struct({
+			entity: Schema.Struct({ type: Schema.Literal("page"), id: NotionPageId.check(uuid) }),
+		}),
+	),
 )
 
-const linearIssueContext = (
+const incomingContext = (
+	source: NativeWebhookId,
 	event: string,
 	bytes: Uint8Array,
 ): IncomingAutomationEvent | undefined => {
-	if (!isLinearIssueEvent(event)) {
-		return undefined
-	}
+	let body: string
 	try {
-		const issue = readLinearIssue(decodeBody.decode(bytes))
-		return Option.isSome(issue)
-			? { source: "linear", event, issue_id: issue.value.data.id }
-			: undefined
+		body = decodeBody.decode(bytes)
 	} catch {
 		return undefined
 	}
+	if (source === "linear" && isLinearIssueEvent(event)) {
+		const issue = readLinearIssue(body)
+		return Option.isSome(issue) ? { source, event, issue_id: issue.value.data.id } : undefined
+	}
+	if (source === "github" && isGitHubTriggerEvent(event)) {
+		const object = readGitHubObject(body)
+		if (Option.isSome(object)) {
+			const { repository, issue, number } = object.value
+			const ref = event.startsWith("issues.") ? issue?.number : number
+			if (ref !== undefined) {
+				return { source, event, repository: repository.full_name, number: ref }
+			}
+		}
+	}
+	if (source === "notion" && isNotionPageEvent(event)) {
+		const page = readNotionPage(body)
+		return Option.isSome(page) ? { source, event, page_id: page.value.entity.id } : undefined
+	}
+	return undefined
 }
 const deliveryOf = (
 	source: string,
@@ -109,20 +152,24 @@ type StoredTarget =
 const targetAutomationId = (target: StoredTarget): InboundBinding["automation_id"] =>
 	"automation_id" in target ? target.automation_id : target.deployment_id
 
+type EventRoute = StoredTarget & {
+	readonly event: string
+}
+
+interface NativeBinding {
+	readonly type: NativeWebhookId
+	readonly account: string
+	readonly sealed: string | null
+	readonly pendingUntil: number | null
+}
+
 type Binding =
 	| (Omit<Extract<InboundBindingInput, { type: "webhook" }>, "automation_id"> &
 			StoredTarget &
 			({ readonly secret: string } | { readonly sealed: string }))
 	| (Omit<Extract<InboundBindingInput, { type: "discord" }>, "automation_id"> & StoredTarget)
-	| {
-			readonly type: NativeWebhookId
-			readonly account: string
-			readonly sealed: string | null
-			readonly pendingUntil: number | null
-	  }
-type EventRoute = StoredTarget & {
-	readonly event: string
-}
+	| NativeBinding
+	| (NativeBinding & EventRoute)
 
 type RunRef = {
 	readonly number: number
@@ -242,9 +289,9 @@ const inboundObject = Effect.gen(function* () {
 			take: 1,
 		})
 		const event = messages.entries[0]?.event
-		const text =
-			event?._tag === "agent.message" ? event.content.map((block) => block.text).join("\n") : ""
-		return text.trim() === "" ? "The Checkfu run ended without a text reply." : text
+		return event?._tag === "agent.message"
+			? discordReplyText(event.content, event.truncated)
+			: discordReplyText([])
 	})
 
 	return { automationViews, start, dispatch, result, network, secrets }
@@ -254,6 +301,11 @@ const inboundObject = Effect.gen(function* () {
 			const { storage } = yield* ObjectState
 			const loadBinding = (id: string) => storage.get<Binding | null>(bindingKey(id))
 			const loadJob = (id: string) => storage.get<Job>(jobKey(id))
+			const loadRoute = (id: string, binding: NativeBinding | (NativeBinding & EventRoute)) =>
+				Effect.map(
+					storage.get<EventRoute>(routeKey(id)),
+					(route) => route ?? ("event" in binding ? binding : undefined),
+				)
 			const list = (cursor?: string) =>
 				Effect.gen(function* () {
 					const records = yield* storage.list<Binding | null>({
@@ -277,7 +329,7 @@ const inboundObject = Effect.gen(function* () {
 									automation_id: targetAutomationId(binding),
 								}
 							}
-							const route = yield* storage.get<EventRoute>(routeKey(id))
+							const route = yield* loadRoute(id, binding)
 							return route === undefined
 								? null
 								: {
@@ -295,7 +347,7 @@ const inboundObject = Effect.gen(function* () {
 					)
 					return {
 						data: data.filter((binding) => binding !== null),
-						next_cursor:
+						next_page:
 							records.size > page.length
 								? (page.at(-1)?.[0].slice(bindingPrefix.length) ?? null)
 								: null,
@@ -344,14 +396,19 @@ const inboundObject = Effect.gen(function* () {
 				const reply =
 					run === null ? "Checkfu could not start the automation." : yield* result(binding, run)
 				if (reply === null) {
-					yield* afterAttempt(id, Math.min(job.until, now + 3000))
+					const checkedAt = yield* Clock.currentTimeMillis
+					yield* afterAttempt(id, Math.min(job.until, checkedAt + 3000))
 					return
 				}
+				const token = "token" in job ? job.token : yield* secrets.open(jobKey(id), job.sealedToken)
 				if ((yield* loadBinding(job.binding))?.type !== "discord") {
 					yield* finish(id, job.until)
 					return
 				}
-				const token = "token" in job ? job.token : yield* secrets.open(jobKey(id), job.sealedToken)
+				if (job.until <= (yield* Clock.currentTimeMillis)) {
+					yield* storage.delete(jobKey(id))
+					return
+				}
 				const sent = yield* Effect.tryPromise({
 					try: async (signal) => {
 						const request = discordReplyRequest(binding.application_id, token, reply)
@@ -370,13 +427,14 @@ const inboundObject = Effect.gen(function* () {
 					},
 					catch: () => 503,
 				}).pipe(Effect.catch((error) => Effect.succeed({ status: error, retryDelay: 3000 })))
+				const settledAt = yield* Clock.currentTimeMillis
 				if (
 					sent.status === 429 ||
 					sent.status >= 500 ||
-					(sent.status === 404 && now - job.receivedAt < 10_000)
+					(sent.status === 404 && settledAt - job.receivedAt < 10_000)
 				) {
 					const delay = sent.status === 429 ? sent.retryDelay : 3000
-					yield* afterAttempt(id, Math.min(job.until, now + delay))
+					yield* afterAttempt(id, Math.min(job.until, settledAt + delay))
 					return
 				}
 				yield* finish(id, job.until)
@@ -608,9 +666,12 @@ const inboundObject = Effect.gen(function* () {
 						if (delivery.type === "invalid") {
 							return unauthorized
 						}
-						const route = yield* storage.get<EventRoute>(routeKey(id))
 						const current = yield* loadBinding(id)
-						if (current?.type !== binding.type || route === undefined) {
+						if (current?.type !== binding.type) {
+							return missing
+						}
+						const route = yield* loadRoute(id, current)
+						if (route === undefined) {
 							return missing
 						}
 						if (current.sealed !== binding.sealed) {
@@ -623,8 +684,7 @@ const inboundObject = Effect.gen(function* () {
 						) {
 							return response(200, { status: "ignored" })
 						}
-						const incoming =
-							binding.type === "linear" ? linearIssueContext(delivery.event, bytes) : undefined
+						const incoming = incomingContext(binding.type, delivery.event, bytes)
 						return yield* dispatch(
 							targetAutomationId(route),
 							id,

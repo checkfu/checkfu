@@ -436,7 +436,11 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			firing,
 		}: typeof ExecuteAutomationRun.workflow.payloadSchema.Type) {
 			const trigger = { source: { id: automation_id }, state: snapshot, event: firing }
-			if (snapshot.graph === undefined && firing.replay === undefined) {
+			if (
+				snapshot.graph === undefined &&
+				firing.replay === undefined &&
+				firing.parent === undefined
+			) {
 				yield* recordRunResult(execution.execute(trigger))
 				return
 			}

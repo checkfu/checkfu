@@ -15,7 +15,9 @@ description: "The error envelope, status codes, error codes, and SDK error class
 }
 ```
 
-Every `/v1` error uses this shape. Branch on the HTTP status, `error.type`, and `error.code`; don't parse `message`. Batch event sends can add `accepted`, `failed_index`, and `unconfirmed_index`; see [Session events](/reference/events#send-events).
+Checkfu management endpoints use this shape. Branch on the HTTP status, `error.type`, and `error.code`. Batch event sends can add `accepted`, `failed_index`, and `unconfirmed_index`. See [Session events](/reference/events#send-events).
+
+For provider deliveries at `POST /v1/incoming/{binding_id}`, the endpoint returns `{ "error": "Invalid or expired signature." }` with `401` when signature verification fails. Use the HTTP status to handle delivery errors.
 
 ## Status codes
 

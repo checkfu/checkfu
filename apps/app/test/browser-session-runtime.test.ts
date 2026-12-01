@@ -11,6 +11,7 @@ import {
 	runtimeTask,
 } from "../../api/test/helpers/RuntimeSelectionJourney.ts"
 import { makeRuntimeSelectionTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
+import { harnessLabel } from "../src/harness-labels.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
@@ -59,14 +60,17 @@ it.skipIf(!required && !chrome)(
 						`),
 										text,
 									)
-								const currentModel = (model: string) =>
+								const currentRuntime = ({ harness, model }: { harness: string; model: string }) =>
 									until(
 										() =>
-											evaluate<boolean>(`
-							[...document.querySelectorAll(${JSON.stringify(detail + " dd")})]
-								.some(item => item.textContent.trim() === ${JSON.stringify(model)})
-						`),
-										"the saved model " + model,
+											evaluate<boolean>(`(() => {
+						const terms = [...document.querySelectorAll(${JSON.stringify(detail + " dt")})]
+						const value = (label) => terms.find(term => term.textContent.trim() === label)
+							?.nextElementSibling?.textContent.trim()
+						return value("Harness") === ${JSON.stringify(harnessLabel(harness))} &&
+							value("Model") === ${JSON.stringify(model)}
+					})()`),
+										`the saved ${harnessLabel(harness)} runtime with model ${model}`,
 									)
 								const select = async ({ harness, model }: { harness: string; model: string }) => {
 									await until(
@@ -104,18 +108,49 @@ it.skipIf(!required && !chrome)(
 								await click("Sign in")
 								await contains(runtimeTask)
 								await contains("Model gpt-4o-mini")
+								const sourceSession = await owner.sessions.retrieve(journey.id)
+								const pinnedAgent = sourceSession.agent
+								const review = "The source session uses"
+								await click("Schedule this session", "a")
+								await contains(`Runs use agent v${pinnedAgent.version}.`)
+								assert.equal(
+									await evaluate<boolean>(
+										`document.querySelector("main")?.innerText.includes(${JSON.stringify(review)})`,
+									),
+									false,
+								)
+								await send("Page.navigate", { url: destination })
+								await contains(runtimeTask)
 								await click("Session details")
-								await currentModel(originalRuntime.model)
+								await currentRuntime(originalRuntime)
 								await select(incompatibleRuntime)
 								await contains('does not support model "gpt-4o-mini"')
-								await currentModel(originalRuntime.model)
+								await currentRuntime(originalRuntime)
 								await select(alternateRuntime)
-								await currentModel(alternateRuntime.model)
+								await currentRuntime(alternateRuntime)
 								await contains("Model deepseek-flash")
 								await journey.persisted(alternateRuntime, 1)
+								await click("Schedule this session", "a")
+								await contains(`${review} DeepSeek with ${alternateRuntime.model}.`)
+								await contains(
+									`Scheduled runs use agent v${pinnedAgent.version} with Pi and ${originalRuntime.model}.`,
+								)
+								await click("Create automation")
+								const scheduled = await until(
+									async () => (await owner.automations.list()).data[0],
+									"the automation saved from the selected Session",
+								)
+								assert.deepEqual(scheduled.agent, {
+									id: pinnedAgent.id,
+									version: pinnedAgent.version,
+								})
+								await journey.persisted(alternateRuntime, 1)
+								await send("Page.navigate", { url: destination })
+								await contains(runtimeTask)
+								await click("Session details")
 								for (const [index, runtime] of remainingRuntimes.entries()) {
 									await select(runtime)
-									await currentModel(runtime.model)
+									await currentRuntime(runtime)
 									await journey.persisted(runtime, index + 2)
 								}
 								await contains(runtimeTask)

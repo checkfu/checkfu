@@ -1482,6 +1482,8 @@ describe("Sessions", () => {
 		const turn2Key = turnKey(session.id, 2)
 		const req1 = `${turn1Key}:req:1`
 		const req2 = `${turn2Key}:req:1`
+		const replyBlocks = ["hel", "lo\n", "x".repeat(MAX_MESSAGE_TEXT_LENGTH - 7) + "!"]
+		const firstReply = replyBlocks.join("")
 		return fullStory(
 			Story.clock(t0),
 			Story.when(
@@ -1515,8 +1517,8 @@ describe("Sessions", () => {
 			Story.replied({ turn: 2 }),
 			Story.succeed(Harness.runTurn, {
 				thinking: null,
-				text: "Reply 1",
-				text_block_lengths: [6, 1],
+				text: firstReply,
+				text_block_lengths: replyBlocks.map((block) => block.length),
 				input_tokens: 5,
 				output_tokens: 2,
 				stop_reason: { type: "end_turn" },
@@ -1524,10 +1526,7 @@ describe("Sessions", () => {
 			Story.then(
 				session,
 				new AgentMessage({
-					content: [
-						{ type: "text", text: "Reply " },
-						{ type: "text", text: "1" },
-					],
+					content: replyBlocks.map((text) => ({ type: "text", text })),
 				}),
 				new SpanModelRequestEnd({
 					model_request_start_id: req1,
@@ -1538,6 +1537,9 @@ describe("Sessions", () => {
 				new SessionStatusRunning({ turn: 2 }),
 				new SpanModelRequestStart({ model_request_start_id: req2 }),
 			),
+			Story.view(TurnInput, session, {
+				published: [{ turn: 1, user: "First", assistant: firstReply }],
+			}),
 			Story.call(OutputsSaver.save, { session_id: session.id, turn: 1 }),
 			Story.succeed(OutputsSaver.save, undefined),
 			Story.saga(RunTurn, turn1Key, {

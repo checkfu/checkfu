@@ -8,18 +8,14 @@ import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
 import {
-	ApiError,
 	SchedulePreviewTimes,
-	checkfu,
 	errorMessage,
 	fetchSchedulePreview,
-	isAcceptedReceipt,
-	isSignedOut,
 	newIdempotencyKey,
 } from "../api.ts"
 import { draftOf, emptyDraft, localTimezone, scheduleOf } from "../automation-form-draft.ts"
 import type { AutomationDraft } from "../automation-form-draft.ts"
-import { firingLabel } from "../automation-labels.ts"
+import { cronExpressionDescription, firingLabel } from "../automation-labels.ts"
 import { GetAgent, RefreshAgent } from "../effect-ui/AgentReads.ts"
 import { Automation, Draft, ScheduleSeed } from "../effect-ui/AutomationData.ts"
 import { AutomationChanged } from "../effect-ui/AutomationCache.ts"
@@ -47,6 +43,7 @@ import {
 	mountArgs,
 } from "../effect-ui/WorkspaceData.ts"
 import type { ResourceRow, Workspace } from "../effect-ui/WorkspaceData.ts"
+import { harnessLabel } from "../harness-labels.ts"
 import { newEventAutomationHref } from "../incoming-setup-paths.ts"
 import type { Text } from "./automation-form-messages.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
@@ -161,45 +158,19 @@ class Save extends Command.Service<Save>()("dashboard/SaveAutomationForm", {
 	success: Message,
 	invalidates: () => [CatalogChanged, AutomationChanged],
 }) {
-	static readonly layer = this.toLayer(({ base, seed, attempt, eventDriven }) =>
-		Effect.promise(async () => {
-			const { submitted } = attempt
-			try {
-				if (base === null) {
-					const { scheduledBody } = await import("../automation-draft.ts")
-					const body = scheduledBody(submitted, seed ?? undefined)
-					const automation = await checkfu.automations.create(
-						eventDriven ? { ...body, schedule: null } : body,
-						attempt.key,
-					)
-					return Message.Saved({ id: automation.id })
-				}
-				const [{ saveAutomationEdit }, { rebaseDraft }] = await Promise.all([
-					import("../automation-edit.ts"),
-					import("../automation-draft.ts"),
-				])
-				const review = await saveAutomationEdit(base, submitted)
-				return review === undefined
-					? Message.Saved({ id: base.id })
-					: Message.Review({
-							latest: review.latest,
-							draft: rebaseDraft(draftOf(base), submitted, draftOf(review.latest)),
-							conflicts: review.conflicts,
-						})
-			} catch (error) {
-				if (isAcceptedReceipt(error)) {
-					return Message.Accepted({
-						receipt: { id: error.id, signedOut: isSignedOut(error.cause), submitted },
-					})
-				}
-				return Message.Failed({
-					message: errorMessage(error),
-					signedOut: isSignedOut(error),
-					code: error instanceof ApiError ? (error.code ?? null) : null,
-					missing: error instanceof ApiError && error.status === 404,
-				})
-			}
-		}),
+	static readonly layer = this.toLayer((args) =>
+		Effect.promise(() =>
+			import("./automation-form-write.ts").then(
+				({ saveAutomation }) => saveAutomation(args),
+				(error: unknown) =>
+					Message.Failed({
+						message: errorMessage(error),
+						signedOut: false,
+						code: null,
+						missing: false,
+					}),
+			),
+		),
 	)
 }
 class CheckReceipt extends Command.Service<CheckReceipt>()("dashboard/CheckAutomationFormReceipt", {
@@ -208,25 +179,12 @@ class CheckReceipt extends Command.Service<CheckReceipt>()("dashboard/CheckAutom
 	invalidates: () => [CatalogChanged, AutomationChanged],
 }) {
 	static readonly layer = this.toLayer(({ receipt, base }) =>
-		Effect.promise(async (signal) => {
-			let visible = false
-			let signedOut = false
-			try {
-				const saved = await checkfu.automations.retrieve(receipt.id, signal)
-				if (base === null) {
-					visible = true
-				} else if (saved.revision > base.revision) {
-					const [{ showsChanges }, { changesOf }] = await Promise.all([
-						import("../automation-receipt.ts"),
-						import("../automation-draft.ts"),
-					])
-					visible = showsChanges(saved, changesOf(draftOf(base), receipt.submitted))
-				}
-			} catch (error) {
-				signedOut = isSignedOut(error)
-			}
-			return Message.Checked({ id: receipt.id, visible, signedOut })
-		}),
+		Effect.promise((signal) =>
+			import("./automation-form-write.ts").then(
+				({ checkAutomationReceipt }) => checkAutomationReceipt(receipt, base, signal),
+				() => Message.Checked({ id: receipt.id, visible: false, signedOut: false }),
+			),
+		),
 	)
 }
 
@@ -529,6 +487,16 @@ export const AutomationForm = Html.component({
 			const modelText = errorOf(h.queries.agent)?.message
 			const environmentError = errorOf(h.queries.environment)
 			const waiting = state.agent === undefined || h.queries.agent.waiting
+			const sourceRuntime = h.props.seed?.runtime
+			const reviewedAgent = waiting || modelText !== undefined ? undefined : state.agent
+			const retryPin = retry?.submitted.agentPin
+			const runtimeDiffers =
+				sourceRuntime !== undefined &&
+				reviewedAgent !== undefined &&
+				(retryPin === undefined ||
+					(retryPin.id === reviewedAgent.id && retryPin.version === reviewedAgent.version)) &&
+				(sourceRuntime.harness !== reviewedAgent.harness ||
+					sourceRuntime.model !== reviewedAgent.model.id)
 			const blocked = model.pending || model.receipt !== null
 			const text = (
 				field: Exclude<typeof Text.Type, "message">,
@@ -681,6 +649,13 @@ export const AutomationForm = Html.component({
 												: h.p
 														.attrs(sx(ui.hint))
 														.children(`Runs use agent v${state.agent?.version}.`),
+									runtimeDiffers
+										? h.p
+												.attrs(sx(ui.hint))
+												.children(
+													`The source session uses ${harnessLabel(sourceRuntime.harness)} with ${sourceRuntime.model}. Scheduled runs use agent v${reviewedAgent.version} with ${harnessLabel(reviewedAgent.harness)} and ${reviewedAgent.model.id}.`,
+												)
+										: null,
 									model.contextOpen
 										? h.section
 												.ref(ContextSection)
@@ -761,13 +736,14 @@ export const AutomationForm = Html.component({
 													? null
 													: text("expression", "Schedule", {
 															required: true,
-															description:
-																"A five-field cron expression that names one minute, such as 0 9 * * 1-5.",
+															description: cronExpressionDescription,
 														}),
 												schedule?.type === "once"
 													? null
 													: text("timezone", "Timezone", {
 															required: true,
+															description: "An IANA name, such as America/New_York.",
+															description: "An IANA name, such as America/New_York.",
 															description: "An IANA name, such as America/New_York.",
 														}),
 											),

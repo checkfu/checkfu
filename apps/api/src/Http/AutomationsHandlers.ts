@@ -779,7 +779,12 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				return null
 			}
 			const { id, fired, snapshot, created_at } = yield* getFiring(raw)
-			if (wait === null && snapshot.graph === undefined && fired.replay === undefined) {
+			if (
+				wait === null &&
+				snapshot.graph === undefined &&
+				fired.replay === undefined &&
+				fired.parent === undefined
+			) {
 				return null
 			}
 			const steps = decodeRecordedSteps(status.steps)
@@ -865,7 +870,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const { id, fired, snapshot } = yield* getFiring(raw)
 			if (
 				!pendingRun(yield* committed(id), fired.run) ||
-				(snapshot.graph === undefined && fired.replay === undefined)
+				(snapshot.graph === undefined && fired.replay === undefined && fired.parent === undefined)
 			) {
 				return yield* reject(409, "This workflow is no longer running.")
 			}

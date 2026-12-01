@@ -33,7 +33,6 @@ type RunPage = FetchResult<"automations.runs.list">
 export type JsonAutomationRun = RunPage["data"][number]
 export type JsonAutomationTest = FetchResult<"automations.test">
 export type EventPage = FetchResult<"sessions.events.list">
-export type JsonArtifactLink = FetchResult<"artifacts.versions.link">
 export type JsonSessionOutputs = FetchResult<"sessions.outputs.retrieve">
 
 interface Pending {

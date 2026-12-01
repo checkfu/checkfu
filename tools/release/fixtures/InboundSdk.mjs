@@ -12,6 +12,8 @@ import { createFetchClient } from "@checkfu/sdk/fetch"
 import openapi from "@checkfu/sdk/openapi.json" with { type: "json" }
 import provenance from "@checkfu/sdk/provenance.json" with { type: "json" }
 import * as Effect from "effect/Effect"
+import * as Result from "effect/Result"
+import * as Stream from "effect/Stream"
 
 const baseUrl = "https://checkfu.example.com"
 const apiKey = "fixture-key"
@@ -19,19 +21,19 @@ const input = { type: "webhook", automation_id: "aut_fixture" }
 const id = "inb_0123456789abcdef01234567"
 const notionId = "inb_111111111111111111111111"
 const linearId = "inb_222222222222222222222222"
-const cursor = "inb_000000000000000000000000"
+const token = "inb_000000000000000000000000"
 const collection = "/v1/inbound_bindings"
 const path = (binding_id) => ({ binding_id })
 const summary = { ...input, id, path: `/v1/incoming/${id}` }
 const signingSecret = "fixture-signing-secret"
 const verificationToken = "fixture-verification-token"
-const page = { data: [summary], next_cursor: null }
+const page = { data: [summary], next_page: null }
 const receipt = { ...summary, signing_secret: signingSecret }
 const setup = { status: "awaiting_confirmation", verification_token: verificationToken }
 const confirm = { verification_token: verificationToken }
 const setSecret = { signing_secret: signingSecret }
 const expected = [
-	[`GET ${collection}?cursor=${cursor}`, undefined, 200, page],
+	[`GET ${collection}?page=${token}`, undefined, 200, page],
 	[`POST ${collection}`, input, 201, receipt],
 	[`GET ${collection}/${notionId}/setup`, undefined, 200, setup],
 	[`POST ${collection}/${notionId}/confirm`, confirm, 204],
@@ -67,7 +69,8 @@ const fetch = async (request, init) => {
 const client = new Checkfu({ baseUrl, apiKey, fetch, maxRetries: 0 })
 try {
 	const bindings = client.inboundBindings
-	assert.deepEqual(await bindings.list({ cursor }), page)
+	const listed = await bindings.list({ page: token })
+	assert.deepEqual({ data: listed.data, next_page: listed.next_page }, page)
 	assert.deepEqual(await bindings.create(input), receipt)
 	assert.deepEqual(await bindings.setup(notionId), setup)
 	assert.equal(
@@ -86,7 +89,7 @@ try {
 await Effect.runPromise(
 	Effect.gen(function* () {
 		const { inboundBindings: bindings } = yield* CheckfuClient
-		assert.deepEqual(yield* bindings.list({ cursor }), page)
+		assert.deepEqual(yield* bindings.list({ page: token }), page)
 		assert.deepEqual(yield* bindings.create(input), receipt)
 		assert.deepEqual(yield* bindings.setup(notionId), setup)
 		assert.equal(
@@ -102,7 +105,7 @@ await Effect.runPromise(
 )
 
 const request = createFetchClient({ fetch, headers: { authorization: `Bearer ${apiKey}` } })
-assert.deepEqual(await request("inboundBindings.list", { query: { cursor } }), page)
+assert.deepEqual(await request("inboundBindings.list", { query: { page: token } }), page)
 assert.deepEqual(await request("inboundBindings.create", { body: input }), receipt)
 assert.deepEqual(await request("inboundBindings.setup", { path: path(notionId) }), setup)
 assert.equal(
@@ -115,6 +118,61 @@ assert.equal(
 )
 assert.equal(await request("inboundBindings.revoke", { path: path(id) }), undefined)
 assert.equal(calls, expected.length * 3)
+
+const openingPage = { data: [], next_page: token }
+for (const repeats of [false, true]) {
+	const pages = []
+	const options = {
+		baseUrl,
+		apiKey,
+		maxRetries: 0,
+		fetch: async (input, init) => {
+			const url = new URL(new Request(input, init).url)
+			assert.equal(url.pathname, collection)
+			const requested = url.searchParams.get("page")
+			pages.push(requested)
+			if (requested === null) {
+				return Response.json(openingPage)
+			}
+			assert.equal(requested, token)
+			return Response.json(repeats ? { ...page, next_page: token } : page)
+		},
+	}
+	const promise = new Checkfu(options)
+	try {
+		const iterate = async () => {
+			const items = []
+			for await (const item of promise.inboundBindings.list()) {
+				items.push(item)
+			}
+			return items
+		}
+		if (repeats) {
+			await assert.rejects(iterate, { name: "PaginationCursorCycleError" })
+		} else {
+			const first = await promise.inboundBindings.list()
+			assert.deepEqual(first.data, [])
+			assert.equal(first.hasNextPage(), true)
+			assert.deepEqual((await first.getNextPage()).data, [summary])
+			assert.deepEqual(await iterate(), [summary])
+		}
+	} finally {
+		await promise.close()
+	}
+	await Effect.runPromise(
+		Effect.gen(function* () {
+			const { inboundBindings } = yield* CheckfuClient
+			if (repeats) {
+				const result = yield* Effect.result(Stream.runCollect(inboundBindings.listPages()))
+				assert.equal(Result.isFailure(result) && result.failure._tag, "PaginationCursorCycleError")
+			} else {
+				assert.deepEqual(yield* Stream.runCollect(inboundBindings.listPages()), [openingPage, page])
+				assert.deepEqual(yield* Stream.runCollect(inboundBindings.listStream()), [summary])
+			}
+		}).pipe(Effect.provide(CheckfuClient.layerFetch(options))),
+	)
+	assert.deepEqual(pages, Array.from({ length: repeats ? 2 : 4 }, () => [null, token]).flat())
+}
 
 const unexpectedEmpty = createFetchClient({
 	fetch: async () => new Response(null, { status: 204 }),
@@ -167,7 +225,7 @@ try {
 		commands.push(`inbound-bindings ${args[0]}`)
 		return stdout
 	}
-	assert.deepEqual(JSON.parse(await run(["list", "--cursor", cursor])), page)
+	assert.deepEqual(JSON.parse(await run(["list", "--page", token])), page)
 	assert.deepEqual(JSON.parse(await run(["create"], input)), receipt)
 	assert.deepEqual(JSON.parse(await run(["setup", "--binding-id", notionId])), setup)
 	assert.equal(await run(["confirm", "--binding-id", notionId], confirm), "")

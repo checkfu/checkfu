@@ -2,7 +2,10 @@ import { createProviderModels } from "@checkfu/pi-providers/runtime"
 import { ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import * as Redacted from "effect/Redacted"
 import { expect, it, vi } from "vitest"
-import { makeProviderCredentials } from "../src/Connection/ProviderCredentials.ts"
+import {
+	makeProviderCredentials,
+	PROVIDER_CREDENTIALS_TABLE,
+} from "../src/Connection/ProviderCredentials.ts"
 import { makeCustodyDatabase } from "./helpers/CustodyDatabase.ts"
 
 const first = ProviderCredentialId.make("pcrd_00000000000000000000000000000001")
@@ -88,6 +91,72 @@ it(
 		}
 	},
 )
+
+it("lists active credential metadata in index order after many revocations", () => {
+	const db = makeCustodyDatabase()
+	let listQuery = ""
+	const sql = {
+		...db.sql,
+		exec: (query: string, ...params: ReadonlyArray<string | number | null>) => {
+			if (query.includes("ORDER BY created_at DESC")) {
+				listQuery = query
+			}
+			return db.sql.exec(query, ...params)
+		},
+	}
+	try {
+		db.sql.exec(PROVIDER_CREDENTIALS_TABLE)
+		db.sql.exec(`WITH RECURSIVE rows(i) AS (
+			SELECT 1 UNION ALL SELECT i + 1 FROM rows WHERE i < 10000
+		) INSERT INTO provider_credentials
+			SELECT 'pcrd_' || printf('%032x', i), 'openai', '', '1970-01-01T00:00:00.000Z', NULL FROM rows`)
+		const sample = (n: string) => ProviderCredentialId.make(`pcrd_${n.padStart(32, "a")}`)
+		const newer = sample("1")
+		const tieFirst = sample("2")
+		const tieLast = sample("3")
+		let now = 0
+		const store = makeProviderCredentials(sql, fetch, () => now)
+		expect(store.list()).toEqual([])
+		store.create(tieLast, "openai", "C", Redacted.make(tokenA))
+		store.create(tieFirst, "openai", "B", Redacted.make(tokenA))
+		now = 1000
+		store.create(newer, "openai", "A", Redacted.make(tokenA))
+		const reopened = makeProviderCredentials(sql, fetch, () => now)
+		expect(reopened.list()).toEqual(
+			[
+				[newer, "A", 1000],
+				[tieFirst, "B", 0],
+				[tieLast, "C", 0],
+			].map(([id, display_name, time]) => ({
+				id,
+				type: "provider_credential",
+				provider: "openai",
+				display_name,
+				created_at: new Date(Number(time)).toISOString(),
+			})),
+		)
+		expect(Array.from(db.sql.exec("EXPLAIN QUERY PLAN " + listQuery))).toEqual([
+			expect.objectContaining({
+				detail: expect.stringContaining("USING INDEX provider_credentials_active"),
+			}),
+		])
+		const indexKeys = Array.from(db.sql.exec("PRAGMA index_info(provider_credentials_active)"))
+		expect(indexKeys).toEqual([
+			expect.objectContaining({ name: "created_at" }),
+			expect.objectContaining({ name: "id" }),
+		])
+		reopened.revoke(tieFirst)
+		expect(
+			makeProviderCredentials(sql, fetch, () => now)
+				.list()
+				.map(({ id }) => id),
+		).toEqual([newer, tieLast])
+		expect(reopened.create(tieFirst, "openai", "No reuse", Redacted.make(tokenB))).toBeNull()
+		expect(reopened.create(first, "openai", "No reuse", Redacted.make(tokenB))).toBeNull()
+	} finally {
+		db.close()
+	}
+})
 
 it("does not follow or expose the location of a redirect", async () => {
 	const db = makeCustodyDatabase()

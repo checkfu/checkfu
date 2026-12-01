@@ -34,7 +34,7 @@ export const LiveEvent = Schema.declare<JsonSessionEvent>(
 		"type" in value &&
 		typeof value.type === "string",
 )
-const EventPage = Schema.Struct({
+export const EventPage = Schema.Struct({
 	data: Schema.Array(LiveEvent),
 	next_page: Schema.NullOr(Schema.String),
 })

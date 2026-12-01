@@ -214,6 +214,17 @@ function credentialOptions<M>(
 								),
 						],
 					),
+					server.type !== "openapi" &&
+						chosen === undefined &&
+						options.length > 0 &&
+						options.every(({ scope }) => scope.match === "prefix")
+						? Callout(h, "info", [
+								options.length === 1
+									? "An API token in the chosen vaults matches this server."
+									: "API tokens in the chosen vaults match this server.",
+								" API tokens are never matched automatically. Choose one above to use it.",
+							])
+						: null,
 					gone || failed
 						? Callout(h, "error", [
 								`The selected credential for ${server.name} ${gone ? "is no longer available" : "could not be checked"}. `,

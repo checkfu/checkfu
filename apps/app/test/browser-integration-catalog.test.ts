@@ -21,6 +21,9 @@ it.skipIf(!required && !chrome)(
 			created_at: "2026-11-30T00:00:00Z",
 			updated_at: "2026-11-30T00:00:00Z",
 		}
+		const olderVault = { ...vault, id: "vlt_older", display_name: "Earlier vault" }
+		const vaultPage = "older-vault-page"
+		let refuseVaultList = false
 		const automation = {
 			id: "aut_000000000000000000000001",
 			name: "Discord assistant",
@@ -59,6 +62,9 @@ it.skipIf(!required && !chrome)(
 			channel_id: "303003003003003003",
 			public_key: "11".repeat(32),
 		}
+		const savedId = "inb_000000000000000000000002"
+		const inventoryCursor = "inb_000000000000000000000001"
+		let inventoryContinuations = 0
 		const forward: typeof fetch = async (input, init) => {
 			const request = new Request(input, init)
 			const url = new URL(request.url)
@@ -80,11 +86,33 @@ it.skipIf(!required && !chrome)(
 			expect(request.method).toBe("GET")
 			switch (url.pathname) {
 				case "/v1/vaults":
-					return Response.json({ data: [vault], next_page: null })
+					if (refuseVaultList) {
+						return new Response(null, { status: 401 })
+					}
+					return url.searchParams.get("page") === vaultPage
+						? Response.json({ data: [olderVault], next_page: null })
+						: Response.json({ data: [vault], next_page: vaultPage })
 				case `/v1/vaults/${vault.id}`:
 					return Response.json(vault)
 				case "/v1/inbound_bindings":
-					return Response.json({ data: [], next_cursor: null })
+					if (url.searchParams.get("page") === null) {
+						return Response.json({ data: [], next_page: inventoryCursor })
+					}
+					expect(url.searchParams.get("page")).toBe(inventoryCursor)
+					inventoryContinuations += 1
+					return inventoryContinuations === 1
+						? new Response(null, { status: 503 })
+						: Response.json({
+								data: [
+									{
+										id: savedId,
+										path: `/v1/incoming/${savedId}`,
+										type: "webhook",
+										automation_id: automation.id,
+									},
+								],
+								next_page: null,
+							})
 				case "/v1/automations": {
 					const page = url.searchParams.get("page")
 					if (page === null) {
@@ -171,6 +199,34 @@ it.skipIf(!required && !chrome)(
 					await openEndpoints()
 					await fill('input[name="key"]', apiKey)
 					await click("Sign in", "button")
+					const noEndpoints = () =>
+						evaluate<boolean>('document.body.innerText.includes("No incoming endpoints.")')
+					await until(
+						() =>
+							evaluate<boolean>(
+								'[...document.querySelectorAll("button")].some(button => button.textContent === "More endpoints")',
+							),
+						"an empty page that can continue",
+					)
+					expect(await noEndpoints()).toBe(false)
+					await click("More endpoints", "button")
+					await until(
+						() =>
+							evaluate<boolean>(
+								'[...document.querySelectorAll("button")].some(button => button.textContent === "Retry loading endpoints")',
+							),
+						"a retry for the failed endpoint page",
+					)
+					expect(await noEndpoints()).toBe(false)
+					await click("Retry loading endpoints", "button")
+					await until(
+						() =>
+							evaluate<boolean>(
+								`document.getElementById(${JSON.stringify(savedId + "-endpoint-url")}) !== null`,
+							),
+						"the endpoint from a later page",
+					)
+					expect(inventoryContinuations).toBe(2)
 					await browse()
 
 					await find("Providers", "gemini")
@@ -195,6 +251,37 @@ it.skipIf(!required && !chrome)(
 					await fill("#integration-search", "anthropic")
 					await click("Add Anthropic key")
 					await selected("#provider-credential-provider", "anthropic")
+					const newestVaults = "/vaults?provider=anthropic#provider-credentials"
+					const olderVaults = `/vaults?page=${vaultPage}&provider=anthropic#provider-credentials`
+					const at = (path: string) =>
+						until(
+							() =>
+								evaluate<boolean>(
+									`location.pathname + location.search + location.hash === ${JSON.stringify(path)}`,
+								),
+							path,
+						)
+					await at(newestVaults)
+					await click("Older", "a")
+					await at(olderVaults)
+					await selected("#provider-credential-provider", "anthropic")
+					await click("Newest", "a")
+					await at(newestVaults)
+					await selected("#provider-credential-provider", "anthropic")
+					refuseVaultList = true
+					await send("Page.navigate", { url: origin + olderVaults })
+					await until(
+						() =>
+							evaluate<boolean>(
+								`location.pathname === "/sign-in" && new URLSearchParams(location.search).get("redirect") === ${JSON.stringify(olderVaults)}`,
+							),
+						"the sign-in link retains the provider, page and section",
+					)
+					refuseVaultList = false
+					await fill('input[name="key"]', apiKey)
+					await click("Sign in", "button")
+					await at(olderVaults)
+					await selected("#provider-credential-provider", "anthropic")
 					await until(
 						() =>
 							evaluate<boolean>(
@@ -202,6 +289,11 @@ it.skipIf(!required && !chrome)(
 							),
 						"provider key usage guidance",
 					)
+					await send("Page.navigate", { url: origin + "/vaults?provider=other" })
+					await selected("#provider-credential-provider", "openai")
+					await click("Older", "a")
+					await at(`/vaults?page=${vaultPage}`)
+					await selected("#provider-credential-provider", "openai")
 
 					await openEndpoints()
 					await browse()
@@ -364,7 +456,7 @@ it.skipIf(!required && !chrome)(
 				reads++
 				return Response.json({
 					data: showInventory ? [...inventory.values()] : [],
-					next_cursor: null,
+					next_page: null,
 				})
 			}
 			if (pathname === `/v1/automations/${automation.id}`) {

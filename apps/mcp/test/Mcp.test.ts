@@ -732,7 +732,7 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 					files_deleteFile: file,
 					files_getFile: file,
 					files_listFiles: { query: { limit: 5, order: "desc" } },
-					inbound_bindings_listBindings: { query: { cursor: "inb_0123456789abcdef01234567" } },
+					inbound_bindings_listBindings: { query: { page: "inb_0123456789abcdef01234567" } },
 					memoryStores_archiveMemoryStore: store,
 					memoryStores_createMemory: {
 						...store,

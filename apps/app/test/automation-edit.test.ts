@@ -1,0 +1,1071 @@
+// @vitest-environment happy-dom
+import { fireEvent, waitFor, within } from "@testing-library/dom"
+// The native browser journey covers cold loading; this suite drives editor behavior.
+import type { UpdateAutomationBody } from "@checkfu/sdk/Api"
+import { strFromU8, unzipSync } from "fflate"
+import { parseProjectDocument } from "@checkfu/authoring/document"
+import type { JsonAutomation } from "@checkfu/sdk/client"
+import { afterEach, expect, it, vi } from "vitest"
+import { checkfu } from "../src/api.ts"
+import type { JsonAutomationRun } from "../src/api.ts"
+import { BrowserHost } from "@effect/ui/html"
+import { Automation } from "../src/pages/Automation.ts"
+import { NewAutomation } from "../src/pages/NewAutomation.ts"
+import {
+	button,
+	click,
+	flush,
+	mountRoute,
+	mountView,
+	refreshFromVisibility,
+	settle,
+	stubApi,
+	submit,
+	type,
+} from "./native-dom.ts"
+
+const schedule = { type: "cron" as const, expression: "0 9 * * *", timezone: "UTC" }
+
+const automation: JsonAutomation = {
+	id: "auto_1",
+	type: "automation",
+	start: "agent",
+	nodes: { agent: { type: "agent" } },
+	name: "Morning report",
+	description: null,
+	agent: { id: "agent_1", version: 2 },
+	environment_id: "env_1",
+	initial_events: [
+		{ type: "user.message", content: [{ type: "text", text: "Write the report." }] },
+	],
+	schedule,
+	status: "active",
+	pause_reason: null,
+	resources: [],
+	vault_ids: [],
+	mcp_server_credentials: [],
+	machine_credentials: [],
+	custom_tools: "refuse" as const,
+	run_count: 0,
+	revision: 1,
+	upcoming_runs_at: [],
+	last_run_at: null,
+	created_at: "2026-01-05T12:00:00.000Z",
+	updated_at: "2026-01-05T12:00:00.000Z",
+	archived_at: null,
+}
+
+const endpoint = "/v1/automations/auto_1"
+const emptyPage = { data: [], next_page: null }
+const conflict = {
+	status: 409,
+	body: { error: { type: "conflict_error", message: "The automation changed." } },
+}
+
+const mountInventory = mountRoute
+
+const openAutomation = async (id = automation.id) => {
+	const page = await mountView("/automations/" + id, (container) =>
+		BrowserHost.mountEffect(Automation, { id }, container),
+	)
+	await waitFor(() =>
+		expect(page.container.querySelector("h1")?.textContent).not.toMatch(/^Automation$/u),
+	)
+	return page
+}
+
+const startAutomation = () =>
+	mountView("/automations/new", (container) =>
+		BrowserHost.mountEffect(NewAutomation, {}, container),
+	)
+
+it("continues through sparse Automation inventory pages to the scheduled row", async () => {
+	const next = "cursor with /+"
+	const last = "older cursor"
+	const reads: Array<string | null> = []
+	stubApi(({ path }) => {
+		const url = new URL(path, "http://dashboard.test")
+		if (url.pathname === "/auth/session") {
+			return { body: { authenticated: true } }
+		}
+		if (url.pathname !== "/v1/automations") {
+			return { status: 404, body: { error: { message: "Missing." } } }
+		}
+		const page = url.searchParams.get("page")
+		reads.push(page)
+		return {
+			body:
+				page === last
+					? { data: [automation], next_page: null }
+					: { data: [], next_page: page === next ? last : next },
+		}
+	})
+	const page = await mountInventory("/automations")
+	try {
+		await page.findByText("No scheduled automations on this page.")
+		for (const token of [next, last]) {
+			fireEvent.click(await page.findByRole("link", { name: "Older" }))
+			await waitFor(() => expect(reads.at(-1)).toBe(token))
+			if (token === next) {
+				await page.findByRole("link", { name: "Newest" })
+			}
+		}
+		const row = await page.findByRole("link", { name: automation.name })
+		expect(row.getAttribute("href")).toBe("/automations/auto_1")
+		expect(page.queryByText("No automations yet.")).toBeNull()
+		expect(reads).toEqual([null, next, last])
+	} finally {
+		await page.unmount()
+	}
+})
+
+it.each([false, true])(
+	"distinguishes an empty starting inventory from an empty final page (%s)",
+	async (paged) => {
+		stubApi(() => ({ body: emptyPage }))
+		const page = await mountInventory(paged ? "/automations?page=older" : "/automations")
+		try {
+			await page.findByText(
+				paged ? "No scheduled automations on this page." : "No automations yet.",
+			)
+			expect(page.queryByRole("link", { name: "Newest" }) !== null).toBe(paged)
+			expect(page.queryByRole("link", { name: "Older" })).toBeNull()
+		} finally {
+			await page.unmount()
+		}
+	},
+)
+
+const field = (container: HTMLElement, label: string): HTMLInputElement => {
+	const found = [...container.querySelectorAll("label")].find(
+		(element) => element.textContent === label,
+	)?.control
+	if (found?.tagName !== "INPUT") {
+		throw new Error("Missing automation field " + label)
+	}
+	return found as HTMLInputElement
+}
+
+const editor = async ({
+	pending = false,
+	lagOnConflict = false,
+	openEditor = true,
+	latestAgentVersion = automation.agent.version,
+	agentArchived = false,
+	paginateChoices = false,
+	omitRevision,
+	beforeWrite,
+}: {
+	readonly pending?: boolean
+	readonly lagOnConflict?: boolean
+	readonly openEditor?: boolean
+	readonly latestAgentVersion?: number
+	readonly agentArchived?: boolean
+	readonly paginateChoices?: boolean
+	readonly omitRevision?: "opening" | "refresh"
+	readonly beforeWrite?: (
+		advance: (fields: Partial<JsonAutomation>) => void,
+	) => ReturnType<Parameters<typeof stubApi>[0]> | void
+} = {}) => {
+	let current = automation
+	let previous: JsonAutomation | undefined
+	let writeAccepted = false
+	let delayedConflict = false
+	let acceptedReads = 0
+	const advance = (fields: Partial<JsonAutomation>) => {
+		current = { ...current, ...fields, revision: current.revision + 1 }
+	}
+	const sent = stubApi((request) => {
+		if (request.path === `${endpoint}/run` && request.method === "POST") {
+			return {
+				status: 409,
+				body: { error: { type: "conflict_error", message: "Run could not start." } },
+			}
+		}
+		if (request.path === endpoint && request.method === "POST") {
+			const response = beforeWrite?.(advance)
+			if (response !== undefined) {
+				return response
+			}
+			const body = request.body as UpdateAutomationBody
+			if (body.revision !== current.revision) {
+				if (lagOnConflict && !delayedConflict) {
+					previous = automation
+					delayedConflict = true
+				}
+				return conflict
+			}
+			const before = current
+			advance({
+				agent:
+					typeof body.agent === "object" && body.agent.id === current.agent.id
+						? { id: body.agent.id, version: body.agent.version ?? latestAgentVersion }
+						: current.agent,
+				name: body.name ?? current.name,
+				schedule:
+					body.schedule === undefined
+						? current.schedule
+						: body.schedule === null
+							? null
+							: body.schedule.type === "once"
+								? body.schedule
+								: {
+										...(current.schedule?.type === "cron" ? current.schedule : schedule),
+										...body.schedule,
+									},
+			})
+			writeAccepted = true
+			if (pending) {
+				previous = before
+				return {
+					status: 202,
+					body: { id: current.id, type: "automation", pending: true, revision: current.revision },
+				}
+			}
+			return { body: current }
+		}
+		if (request.path === endpoint) {
+			const body = previous ?? current
+			previous = undefined
+			if (writeAccepted) {
+				acceptedReads += 1
+			}
+			if (omitRevision === "opening" || (omitRevision === "refresh" && current.revision > 1)) {
+				const { revision: _revision, ...revisionless } = body
+				return { body: revisionless }
+			}
+			return { body }
+		}
+		if (request.path.split("?")[0] === "/v1/agents/agent_1") {
+			const requested = new URL(request.path, "https://app.test").searchParams.get("version")
+			return {
+				body: {
+					type: "agent",
+					id: "agent_1",
+					version: requested === null ? latestAgentVersion : Number(requested),
+					name: "Reporter",
+					model: { id: "model" },
+					system: null,
+					description: null,
+					mcp_servers: [],
+					tools: [],
+					created_at: automation.created_at,
+					updated_at: automation.updated_at,
+					archived_at: agentArchived ? automation.created_at : null,
+				},
+			}
+		}
+		if (request.path.startsWith("/v1/agents?")) {
+			if (paginateChoices && !request.path.includes("page=next")) {
+				return {
+					body: {
+						data: [
+							{
+								id: "agent_peer",
+								name: "Reporter",
+								version: 1,
+								archived_at: null,
+								model: { id: "model" },
+							},
+						],
+						next_page: "next",
+					},
+				}
+			}
+			return {
+				body: {
+					...emptyPage,
+					data: [
+						{
+							id: "agent_1",
+							name: "Reporter",
+							version: 1,
+							archived_at: null,
+							model: { id: "model" },
+						},
+					],
+				},
+			}
+		}
+		const environmentId = /^\/v1\/environments\/(env_1|env_peer)$/u.exec(request.path)?.[1]
+		if (environmentId !== undefined) {
+			return { body: { id: environmentId, name: "Cloud", version: 1, archived_at: null } }
+		}
+		if (request.path.startsWith("/v1/environments?")) {
+			if (paginateChoices) {
+				return request.path.includes("page=next")
+					? {
+							body: {
+								...emptyPage,
+								data: [{ id: "env_1", name: "Cloud", version: 1, archived_at: null }],
+							},
+						}
+					: {
+							body: {
+								data: [{ id: "env_peer", name: "Cloud", version: 1, archived_at: null }],
+								next_page: "next",
+							},
+						}
+			}
+			return {
+				body: {
+					...emptyPage,
+					data: [{ id: "env_1", name: "Cloud", version: 1, archived_at: null }],
+				},
+			}
+		}
+		return { body: emptyPage }
+	})
+	const page = await openAutomation()
+	await waitFor(() => expect(button(page.container, "Edit")).toBeTruthy())
+	if (openEditor) {
+		await click(button(page.container, "Edit"))
+		await waitFor(() => expect(page.container.querySelector("form")).not.toBeNull(), {
+			timeout: 5000,
+		})
+	}
+	return {
+		...page,
+		advance,
+		current: () => current,
+		acceptedReads: () => acceptedReads,
+		writes: () =>
+			sent.flatMap(({ method, path, body }) =>
+				method === "POST" && path === endpoint ? [body] : [],
+			),
+		archiveRequests: () => sent.filter(({ path }) => path.startsWith(`${endpoint}/archive`)),
+	}
+}
+
+it("preserves both Automation upload IDs while correcting overlapping paths", async () => {
+	const page = await editor()
+	const fetch = globalThis.fetch
+	const ids = ["file_one", "file_two"]
+	let uploads = 0
+	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+		if (typeof input === "string" && input.startsWith("/v1/files?")) {
+			return Response.json({ id: ids[uploads++], filename: "report.csv" }, { status: 201 })
+		}
+		if (typeof input === "string" && ids.some((id) => input === `/v1/files/${id}`)) {
+			return Response.json({ type: "file", id: input.split("/").at(-1), filename: "report.csv" })
+		}
+		return fetch(input, init)
+	})
+	try {
+		const screen = within(page.container)
+		for (const [index, id] of ids.entries()) {
+			const input = await waitFor(() => {
+				const field = page.container.querySelector('input[type="file"]')
+				if (field === null) {
+					throw new Error(`Missing file upload for ${id}.`)
+				}
+				return field
+			})
+			await flush(async () =>
+				fireEvent.change(input, { target: { files: [new File([id], "report.csv")] } }),
+			)
+			await waitFor(() =>
+				expect(screen.getAllByRole("textbox", { name: "File mount path" })).toHaveLength(index + 1),
+			)
+		}
+		await waitFor(() =>
+			expect(screen.getAllByRole("textbox", { name: "File mount path" })).toHaveLength(2),
+		)
+		const paths = screen.getAllByRole<HTMLInputElement>("textbox", { name: "File mount path" })
+		await waitFor(() =>
+			expect(paths.map((input) => input.getAttribute("aria-invalid"))).toEqual(["true", "true"]),
+		)
+		await type(paths[1]!, "report.csv/weekly")
+		expect(paths.map((input) => input.getAttribute("aria-invalid"))).toEqual(["true", "true"])
+		await submit(page.container.querySelector("form"))
+		expect(page.writes()).toEqual([])
+		await type(paths[0]!, "q1/report.csv")
+		await type(paths[1]!, "q2/report.csv")
+		await waitFor(() => expect(button(page.container, "Save").disabled).toBe(false))
+		await submit(page.container.querySelector("form"))
+		await waitFor(() => expect(page.writes()).toHaveLength(1))
+		expect(page.writes()).toEqual([
+			expect.objectContaining({
+				resources: [
+					{ type: "file", file_id: ids[0], mount_path: "q1/report.csv" },
+					{ type: "file", file_id: ids[1], mount_path: "q2/report.csv" },
+				],
+			}),
+		])
+		expect(uploads).toBe(2)
+	} finally {
+		await page.unmount()
+	}
+})
+
+it("keeps the saved Agent pin and stable selection when namesakes load during editing", async () => {
+	const page = await editor({ paginateChoices: true })
+	try {
+		const screen = within(page.container)
+		const agents = screen.getByRole<HTMLSelectElement>("combobox", { name: "Agent" })
+		const environments = screen.getByRole<HTMLSelectElement>("combobox", { name: "Environment" })
+		expect(agents.value).toBe(automation.agent.id)
+		expect(environments.value).toBe(automation.environment_id)
+		await click(await screen.findByRole("button", { name: "Load more agents" }))
+		await click(await screen.findByRole("button", { name: "Load more environments" }))
+		await waitFor(() =>
+			expect(agents.selectedOptions[0]?.textContent).toBe("Reporter v1 (model) · agent_1"),
+		)
+		expect(agents.value).toBe(automation.agent.id)
+		expect(environments.value).toBe(automation.environment_id)
+		const peer = await within(environments).findByRole<HTMLOptionElement>("option", {
+			name: "Cloud · env_peer",
+		})
+		expect(page.writes()).toEqual([])
+		expect(environments.value).toBe(automation.environment_id)
+		expect(environments.selectedOptions[0]?.textContent).toBe("Cloud · env_1")
+		fireEvent.change(environments, { target: { value: peer.value } })
+		await type(field(page.container, "Name"), "Updated report")
+		await waitFor(() => expect(button(page.container, "Save").disabled).toBe(false))
+		await submit(page.container.querySelector("form"))
+		await waitFor(() => expect(page.writes()).toHaveLength(1))
+		expect(page.writes()).toEqual([
+			{ revision: 1, name: "Updated report", environment_id: "env_peer" },
+		])
+		expect(page.current().agent).toEqual(automation.agent)
+	} finally {
+		await page.unmount()
+	}
+})
+
+it("creates an Automation with the selected namesake Agent revision and Environment ID", async () => {
+	const sent = stubApi(({ method, path }) => {
+		if (method === "POST") {
+			return { body: automation }
+		}
+		if (path === "/v1/agents/agent_peer") {
+			return {
+				body: {
+					type: "agent",
+					id: "agent_peer",
+					version: 12,
+					name: "Reporter",
+					model: { id: "model" },
+					mcp_servers: [],
+					tools: [],
+					archived_at: null,
+				},
+			}
+		}
+		if (path === "/v1/environments/env_peer") {
+			return { body: { id: "env_peer", name: "Cloud", version: 1, archived_at: null } }
+		}
+		if (path.startsWith("/v1/agents?")) {
+			return {
+				body: {
+					...emptyPage,
+					data: ["agent_1", "agent_peer"].map((id) => ({
+						id,
+						name: "Reporter",
+						version: 1,
+						archived_at: null,
+						model: { id: "model" },
+					})),
+				},
+			}
+		}
+		return {
+			body: {
+				...emptyPage,
+				data: ["env_1", "env_peer"].map((id) => ({
+					id,
+					name: "Cloud",
+					version: 1,
+					archived_at: null,
+				})),
+			},
+		}
+	})
+	const page = await startAutomation()
+	try {
+		await waitFor(() => expect(page.container.querySelector("form")).not.toBeNull())
+		const screen = within(page.container)
+		for (const [name, label] of [
+			["Agent", "Reporter v1 (model) · agent_peer"],
+			["Environment", "Cloud · env_peer"],
+		] as const) {
+			const picker = screen.getByRole("combobox", { name })
+			const option = await within(picker).findByRole<HTMLOptionElement>("option", { name: label })
+			fireEvent.change(picker, { target: { value: option.value } })
+		}
+		await type(field(page.container, "Name"), "Namesake report")
+		await type(
+			screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" }),
+			"Run the report.",
+		)
+		await waitFor(() => expect(screen.getByText("Runs use agent v12.")).toBeTruthy())
+		await waitFor(() => expect(button(page.container, "Create automation").disabled).toBe(false))
+		await submit(page.container.querySelector("form"))
+		expect(sent.filter(({ method }) => method === "POST").map(({ body }) => body)).toEqual([
+			expect.objectContaining({
+				agent: { type: "agent", id: "agent_peer", version: 12 },
+				environment_id: "env_peer",
+			}),
+		])
+	} finally {
+		await page.unmount()
+	}
+})
+
+afterEach(() => {
+	vi.restoreAllMocks()
+	vi.unstubAllGlobals()
+	document.body.innerHTML = ""
+})
+
+it.each(["default", "configured", "archived"] as const)(
+	"shows %s declared session inputs without another request",
+	async (mode) => {
+		const configured: JsonAutomation = {
+			...automation,
+			resources: [
+				{ type: "artifact", artifact_id: "art_report", version: 3, mount_path: "report" },
+				{ type: "skill", artifact_id: "art_skill" },
+				{ type: "memory_store", memory_store_id: "memstore_notes", access: "read_only" },
+				{
+					type: "github_repository",
+					url: "https://github.com/example/fixture",
+					checkout: { type: "branch", name: "release" },
+					access: "read_only",
+				},
+			],
+			vault_ids: ["vlt_reports"],
+			mcp_server_credentials: [{ mcp_server_name: "docs", credential_id: "vcrd_docs" }],
+			machine_credentials: [{ credential_id: "vcrd_fixture_machine_identifier", env: "GH_TOKEN" }],
+			custom_tools: "wait",
+		}
+		const given: JsonAutomation =
+			mode === "default"
+				? automation
+				: mode === "configured"
+					? configured
+					: { ...configured, status: "archived", archived_at: automation.created_at }
+		const sent = stubApi(({ path }) => ({ body: path === endpoint ? given : emptyPage }))
+		const page = await openAutomation()
+		try {
+			await settle()
+			const before = sent.length
+			const disclosure = page.container.querySelector("details")
+			const summary = disclosure?.querySelector("summary")
+			expect(summary?.textContent).toBe("Declared session inputs")
+			expect(disclosure?.open).toBe(false)
+			if (summary === null || summary === undefined) {
+				throw new Error("The declared inputs have no disclosure control.")
+			}
+			await click(summary)
+			await settle()
+			expect(disclosure?.open).toBe(true)
+			const text = disclosure?.textContent
+			expect(text).toContain(
+				mode === "archived"
+					? "Inputs saved for this archived Automation."
+					: "Each new run uses these settings.",
+			)
+			if (mode === "default") {
+				expect(text).toContain("No explicit bindings")
+				expect(text).toContain("Refuse tools that need an application response.")
+			} else {
+				for (const detail of [
+					"Artifact art_report · pinned to v3 · report",
+					"Skill art_skill · current version when the run starts",
+					"Memory memstore_notes · read-only",
+					"https://github.com/example/fixture · release · read-only",
+					"vlt_reports",
+					"docs · vcrd_docs",
+					"vcrd_fixture_machine_identifier · $GH_TOKEN",
+					"Wait for my application to respond.",
+				]) {
+					expect(text).toContain(detail)
+				}
+			}
+			expect(sent).toHaveLength(before)
+		} finally {
+			await page.unmount()
+		}
+	},
+	30_000,
+)
+
+it("keeps the declared Vault list current on refresh", async () => {
+	let current = { ...automation, vault_ids: ["vlt_reports", "vlt_reports", "vlt_other"] }
+	stubApi(({ path }) => ({ body: path === endpoint ? current : emptyPage }))
+	const page = await openAutomation()
+	try {
+		const declaredVaults = () =>
+			[...page.container.querySelectorAll('details a[href^="/vaults/"]')].map(
+				(entry) => entry.textContent,
+			)
+		await waitFor(() => expect(declaredVaults()).toEqual(["vlt_reports", "vlt_other"]))
+		current = { ...current, vault_ids: ["vlt_other"] }
+		await refreshFromVisibility()
+		await waitFor(() => expect(declaredVaults()).toEqual(["vlt_other"]))
+	} finally {
+		await page.unmount()
+	}
+}, 30_000)
+
+it("shows guidance for the recorded pause reason and follows the current server status", async () => {
+	let current: JsonAutomation = {
+		...automation,
+		status: "paused",
+		pause_reason: "schedule_exhausted",
+	}
+	const archivedStoreRun = {
+		id: "arun_" + automation.id + "_1",
+		type: "automation_run",
+		automation_id: automation.id,
+		run: 1,
+		status: "failed",
+		steps: [],
+		trigger: { type: "schedule", scheduled_at: automation.created_at },
+		agent: automation.agent,
+		session_id: null,
+		error: { type: "resource_unavailable", message: "Memory store mem_1 is archived." },
+		created_at: automation.created_at,
+	} satisfies JsonAutomationRun
+	let accepted = false
+	let staleReads = 0
+	const sent = stubApi(({ method, path }) => {
+		if (method === "POST" && path === endpoint + "/unpause") {
+			accepted = true
+			return {
+				status: 202,
+				body: { id: automation.id, type: "automation", pending: true },
+			}
+		}
+		if (path.startsWith(endpoint + "/runs")) {
+			return { body: { data: [archivedStoreRun], next_page: null } }
+		}
+		if (accepted && path === endpoint && current.status === "paused") {
+			staleReads += 1
+		}
+		return { body: path === endpoint ? current : emptyPage }
+	})
+	const page = await openAutomation()
+	try {
+		const shows = (copy: string) =>
+			waitFor(() => expect(page.container.textContent).toContain(copy))
+		await shows("The schedule has no upcoming runs")
+		const refresh = async (reason: string | null, status: JsonAutomation["status"] = "paused") => {
+			current = { ...current, status, pause_reason: reason }
+			await refreshFromVisibility()
+		}
+		for (const [reason, copy] of [
+			["agent_unavailable", "The selected agent or version is unavailable"],
+			["environment_unavailable", "The selected environment is unavailable"],
+			["resource_unavailable", "An input required to start the session is unavailable"],
+			["unrecognized_reason", "This automation is paused (unrecognized_reason)"],
+			[null, "This automation is paused. Check its latest run"],
+		] as const) {
+			await refresh(reason)
+			await shows(copy)
+			expect(page.container.textContent).not.toContain("The schedule has no upcoming runs")
+		}
+		await shows(archivedStoreRun.error.message)
+		await refresh("manual")
+		await waitFor(() =>
+			expect(page.container.textContent).not.toContain("This automation is paused."),
+		)
+		await refresh("schedule_exhausted", "archived")
+		await waitFor(() =>
+			expect(page.container.textContent).not.toContain("The schedule has no upcoming runs"),
+		)
+		await refresh("schedule_exhausted")
+		await shows("The schedule has no upcoming runs")
+		expect(sent.filter(({ method }) => method === "POST")).toEqual([])
+		await click(button(page.container, "Resume"))
+		await waitFor(() => expect(staleReads).toBeGreaterThan(0))
+		expect(button(page.container, "Resume").disabled).toBe(true)
+		await shows("The schedule has no upcoming runs")
+		current = { ...current, status: "active", pause_reason: null }
+		await waitFor(() => expect(button(page.container, "Pause").disabled).toBe(false))
+		await waitFor(() =>
+			expect(page.container.textContent).not.toContain("The schedule has no upcoming runs"),
+		)
+		expect(sent.filter(({ method }) => method === "POST").map(({ path }) => path)).toEqual([
+			endpoint + "/unpause",
+		])
+	} finally {
+		await page.unmount()
+	}
+}, 30_000)
+
+it("refuses invalid archive guards locally without sending any writes", async () => {
+	const sent = stubApi(() => ({ body: automation }))
+	for (const action of [
+		checkfu.agents.archive,
+		checkfu.environments.archive,
+		checkfu.automations.archive,
+	]) {
+		for (const version of [0, -1, 1.5, Number.NaN, 1_000_000_000_000_000]) {
+			await expect(action("resource_1", version)).rejects.toThrow("Reload before archiving.")
+		}
+	}
+	expect(sent).toEqual([])
+})
+
+it("refuses to archive an automation when the API omits its revision", async () => {
+	const page = await editor({ omitRevision: "opening", openEditor: false })
+	try {
+		await click(button(page.container, "Archive"))
+		expect(page.container.textContent).toContain("Reload before archiving.")
+		expect(page.archiveRequests()).toEqual([])
+	} finally {
+		await page.unmount()
+	}
+})
+
+it("refuses to archive a changed automation until the operator sees its new revision", async () => {
+	const archive = `${endpoint}/archive`
+	let current = { ...automation, name: "Review the new schedule", revision: 2 }
+	let reviewed = false
+	const sent = stubApi(({ method, path }) => {
+		if (method === "POST" && path.startsWith(archive)) {
+			if (path !== `${archive}?revision=2`) {
+				reviewed = true
+				return conflict
+			}
+			current = { ...current, status: "archived", archived_at: automation.created_at }
+			return { body: current }
+		}
+		return { body: path === endpoint ? (reviewed ? current : automation) : emptyPage }
+	})
+	const page = await openAutomation()
+	try {
+		const archives = () => sent.filter(({ method }) => method === "POST").map(({ path }) => path)
+		await click(button(page.container, "Archive"))
+		await waitFor(() => expect(page.container.textContent).toContain("The automation changed."))
+		expect(page.container.textContent).toContain("Review the new schedule")
+		expect(archives()).toEqual([`${archive}?revision=1`])
+		await click(button(page.container, "Archive"))
+		await waitFor(() =>
+			expect(page.container.textContent).toContain("Inputs saved for this archived Automation."),
+		)
+		expect(archives()).toEqual([`${archive}?revision=1`, `${archive}?revision=2`])
+	} finally {
+		await page.unmount()
+	}
+})
+
+it("reuses the manual run key after a lost reply and gives each later run its own key", async () => {
+	const page = await editor({ openEditor: false })
+	const firstReply = Promise.withResolvers<void>()
+	const originalFetch = globalThis.fetch
+	const posts: Array<{ path: string; key: string }> = []
+	const receipts = new Map<string, Map<string, number>>()
+	vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
+		if (path.includes("/runs/")) {
+			return Response.json({ error: { message: "History unavailable." } }, { status: 500 })
+		}
+		if (!path.endsWith("/run") || init.method !== "POST") {
+			return originalFetch(path, init)
+		}
+		const key = new Headers(init.headers).get("idempotency-key")
+		if (key === null || key.length === 0) {
+			throw new Error("The manual run request needs a key")
+		}
+		posts.push({ path, key })
+		const byKey = receipts.get(path) ?? new Map<string, number>()
+		const run = byKey.get(key) ?? byKey.size + 1
+		byKey.set(key, run)
+		receipts.set(path, byKey)
+		if (posts.length === 1) {
+			await firstReply.promise
+			throw new TypeError("The reply was lost.")
+		}
+		return Response.json({ run }, { status: 202 })
+	})
+	const runNow = () => button(page.container, "Run now")
+	try {
+		await click(runNow())
+		await waitFor(() => expect(runNow().disabled).toBe(true))
+		await click(runNow())
+		expect(posts).toHaveLength(1)
+		firstReply.resolve()
+		await waitFor(() => expect(runNow().disabled).toBe(false))
+		await click(runNow())
+		await waitFor(() => expect(page.container.textContent).toContain("Run #1 is queued"))
+		expect(posts).toEqual([posts[0], posts[0]])
+		expect(receipts.get(`${endpoint}/run`)?.size).toBe(1)
+
+		await click(runNow())
+		await waitFor(() => expect(page.container.textContent).toContain("Run #2 is queued"))
+		expect(posts[2]?.key).not.toBe(posts[0]?.key)
+		expect(receipts.get(`${endpoint}/run`)?.size).toBe(2)
+	} finally {
+		firstReply.resolve()
+		await page.unmount()
+	}
+
+	const another = { ...automation, id: "auto_2" }
+	const run = globalThis.fetch
+	const otherEndpoint = "/v1/automations/" + another.id
+	vi.stubGlobal("fetch", (path: string, init?: RequestInit) =>
+		path === otherEndpoint ? Promise.resolve(Response.json(another)) : run(path, init),
+	)
+	const opened = await openAutomation(another.id)
+	try {
+		await click(button(opened.container, "Run now"))
+		await waitFor(() => expect(opened.container.textContent).toContain("Run #1 is queued"))
+		expect(posts.at(-1)?.path).toBe("/v1/automations/auto_2/run")
+		expect(new Set(posts.map(({ key }) => key)).size).toBe(3)
+	} finally {
+		await opened.unmount()
+	}
+})
+
+it("moves the automation to the displayed agent version after a pending update settles", async () => {
+	const page = await editor({ openEditor: false, latestAgentVersion: 3, pending: true })
+	try {
+		await waitFor(() => expect(button(page.container, "Use v3")).toBeTruthy())
+		await click(button(page.container, "Use v3"))
+		await waitFor(() => expect(page.container.textContent).toContain("pinned to v3"))
+		expect(page.writes()).toEqual([
+			{ revision: 1, agent: { type: "agent", id: "agent_1", version: 3 } },
+		])
+		expect(page.acceptedReads()).toBe(3)
+		expect(page.container.textContent).not.toContain("Use v3")
+	} finally {
+		await page.unmount()
+	}
+})
+
+it.each([{ latestAgentVersion: 2 }, { latestAgentVersion: 3, agentArchived: true }])(
+	"offers no repin action for an already current pin or an archived agent (%j)",
+	async (agent) => {
+		const page = await editor({ ...agent, openEditor: false })
+		try {
+			await settle()
+			expect(page.container.textContent).toContain("pinned to v2")
+			expect(page.container.textContent).not.toContain("Use v")
+		} finally {
+			await page.unmount()
+		}
+	},
+)
+
+it("shows a revision conflict without resubmitting the repin", async () => {
+	const page = await editor({ openEditor: false, latestAgentVersion: 3 })
+	try {
+		await waitFor(() => expect(button(page.container, "Use v3")).toBeTruthy())
+		await click(button(page.container, "Run now"))
+		await waitFor(() => expect(page.container.textContent).toContain("Run could not start."))
+		page.advance({ description: "External edit" })
+		await click(button(page.container, "Use v3"))
+		await waitFor(() => expect(page.container.textContent).toContain("The automation changed."))
+		expect(page.writes()).toEqual([
+			{ revision: 1, agent: { type: "agent", id: "agent_1", version: 3 } },
+		])
+		expect(page.container.textContent).toContain("pinned to v2")
+	} finally {
+		await page.unmount()
+	}
+})
+
+it("waits for the newer revision, retries a disjoint edit, and settles the accepted write", async () => {
+	const page = await editor({ pending: true, lagOnConflict: true })
+	try {
+		await type(field(page.container, "Schedule"), "0 10 * * *")
+		page.advance({ schedule: { ...schedule, timezone: "Asia/Tokyo" } })
+		await submit(page.container.querySelector("form"))
+		await waitFor(() => expect(page.container.querySelector("form")).toBeNull())
+		expect(page.writes()).toEqual([
+			{ revision: 1, schedule: { expression: "0 10 * * *" } },
+			{ revision: 2, schedule: { expression: "0 10 * * *" } },
+		])
+		// The accepted write is settled and refreshed without an unbounded poll.
+		expect(page.acceptedReads()).toBeGreaterThanOrEqual(2)
+		expect(page.acceptedReads()).toBeLessThanOrEqual(4)
+		expect(page.current()).toMatchObject({
+			revision: 3,
+			schedule: { expression: "0 10 * * *", timezone: "Asia/Tokyo" },
+		})
+	} finally {
+		await page.unmount()
+	}
+})
+
+it.each(["opening", "refresh"] as const)(
+	"keeps the draft when the %s snapshot omits its revision",
+	async (omitRevision) => {
+		const page = await editor({ omitRevision })
+		try {
+			await type(field(page.container, "Name"), "My report")
+			page.advance({ description: "External edit" })
+			await submit(page.container.querySelector("form"))
+			expect(page.container.querySelector('[role="alert"]')?.textContent).toContain(
+				"usable automation revision",
+			)
+			expect(field(page.container, "Name").value).toBe("My report")
+			expect(page.writes()).toEqual(
+				omitRevision === "opening" ? [] : [{ name: "My report", revision: 1 }],
+			)
+		} finally {
+			await page.unmount()
+		}
+	},
+)
+
+it("preserves the API error and draft when a conflict has no newer revision", async () => {
+	const page = await editor({
+		beforeWrite: () => ({
+			status: 409,
+			body: { error: { type: "conflict_error", message: "The agent is archived." } },
+		}),
+	})
+	try {
+		await type(field(page.container, "Name"), "My report")
+		await submit(page.container.querySelector("form"))
+		await waitFor(() =>
+			expect(page.container.querySelector('[role="alert"]')?.textContent).toContain(
+				"The agent is archived.",
+			),
+		)
+		expect(field(page.container, "Name").value).toBe("My report")
+		expect(page.writes()).toEqual([{ name: "My report", revision: 1 }])
+	} finally {
+		await page.unmount()
+	}
+})
+
+it("shows the conflicting server field and keeps the draft until the user chooses to save it", async () => {
+	const page = await editor()
+	try {
+		await type(field(page.container, "Name"), "My report")
+		page.advance({ name: "Server report" })
+		await submit(page.container.querySelector("form"))
+		expect(page.writes()).toEqual([{ name: "My report", revision: 1 }])
+		expect(page.container.querySelector('[role="alert"]')?.textContent).toContain(
+			"Name Server report",
+		)
+		expect(field(page.container, "Name").value).toBe("My report")
+		expect(page.current().name).toBe("Server report")
+		await click(button(page.container, "Save my edits"))
+		expect(page.writes()).toEqual([
+			{ name: "My report", revision: 1 },
+			{ name: "My report", revision: 2 },
+		])
+		expect(page.current()).toMatchObject({ name: "My report", revision: 3 })
+		expect(page.container.querySelector("form")).toBeNull()
+	} finally {
+		await page.unmount()
+	}
+})
+
+it("keeps the draft and stops after a second conflict during the same save", async () => {
+	const page = await editor({ beforeWrite: (advance) => advance({ description: "External edit" }) })
+	try {
+		await type(field(page.container, "Name"), "My report")
+		await submit(page.container.querySelector("form"))
+		expect(page.writes()).toEqual([
+			{ name: "My report", revision: 1 },
+			{ name: "My report", revision: 2 },
+		])
+		expect(page.container.querySelector('[role="alert"]')?.textContent).toContain("changed again")
+		expect(field(page.container, "Name").value).toBe("My report")
+		expect(page.current().name).toBe(automation.name)
+		await click(button(page.container, "Cancel"))
+		expect(page.container.querySelector("form")).toBeNull()
+		expect(page.writes()).toHaveLength(2)
+	} finally {
+		await page.unmount()
+	}
+})
+
+it("keeps input on a network failure and sends no update after cancelling and reopening unchanged", async () => {
+	const page = await editor({
+		beforeWrite: () => {
+			throw new TypeError("Connection lost.")
+		},
+	})
+	try {
+		await type(field(page.container, "Name"), "My report")
+		await submit(page.container.querySelector("form"))
+		expect(page.container.querySelector('[role="alert"]')?.textContent).toContain(
+			"Connection lost.",
+		)
+		expect(field(page.container, "Name").value).toBe("My report")
+		expect(page.writes()).toEqual([{ name: "My report", revision: 1 }])
+		await click(button(page.container, "Cancel"))
+		await click(button(page.container, "Edit"))
+		expect(field(page.container, "Name").value).toBe(automation.name)
+		expect(page.container.querySelector('[role="alert"]')).toBeNull()
+		await submit(page.container.querySelector("form"))
+		expect(page.container.querySelector("form")).toBeNull()
+		expect(page.writes()).toHaveLength(1)
+	} finally {
+		await page.unmount()
+	}
+})
+
+it.each(["available", "missing", "changed"] as const)(
+	"exports the saved agent pin only when the historical agent and environment are %s",
+	async (status) => {
+		let zip: Blob | undefined
+		const clicked = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {})
+		vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => {
+			if ("arrayBuffer" in blob) {
+				zip = blob
+			}
+			return "blob:https://dashboard.test/export"
+		})
+		vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
+		const saved = { ...automation, agent: { ...automation.agent, version: 1 } }
+		const sent = stubApi(({ path }) => {
+			if (path === "/auth/deployment") {
+				return { body: { api_url: "https://api.example.test" } }
+			}
+			if (path === endpoint) {
+				return { body: saved }
+			}
+			if (path === "/v1/agents/agent_1?version=1") {
+				return status === "missing"
+					? { status: 404, body: { error: { message: "Missing." } } }
+					: { body: { id: "agent_1", version: status === "changed" ? 3 : 1, archived_at: null } }
+			}
+			if (path === "/v1/agents/agent_1") {
+				return { body: { id: "agent_1", version: 3, archived_at: null } }
+			}
+			if (path === "/v1/environments/env_1") {
+				return { body: { id: "env_1", archived_at: null } }
+			}
+			return { body: emptyPage }
+		})
+		const page = await openAutomation()
+		try {
+			await click(button(page.container, "Export as code"))
+			if (status !== "available") {
+				await waitFor(() =>
+					expect(page.container.textContent).toContain("Agent agent_1 version 1 is unavailable."),
+				)
+				expect(clicked).not.toHaveBeenCalled()
+			} else {
+				await waitFor(() => expect(clicked).toHaveBeenCalledOnce())
+				if (zip === undefined) {
+					throw new Error("Expected a project ZIP.")
+				}
+				const files = unzipSync(new Uint8Array(await zip.arrayBuffer()))
+				const entry = files["automations/morning-report--auto_1.yaml"]
+				if (entry === undefined) {
+					throw new Error("Expected the automation definition in the ZIP.")
+				}
+				const exported = strFromU8(entry)
+				expect(exported).toContain("https://api.example.test/schemas/apply/automation.json")
+				expect(parseProjectDocument(exported, "mapping").body).toMatchObject({
+					agent: { id: "agent_1", version: 1 },
+					environment_id: "env_1",
+					initial_events: saved.initial_events,
+				})
+			}
+			expect(sent.filter(({ path }) => path === "/v1/agents/agent_1?version=1")).toHaveLength(1)
+			expect(sent.every(({ method }) => method === "GET")).toBe(true)
+		} finally {
+			await page.unmount()
+		}
+	},
+)

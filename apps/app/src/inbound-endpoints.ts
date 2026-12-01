@@ -7,7 +7,6 @@ import type {
 import * as Predicate from "effect/Predicate"
 import { isSource } from "./incoming-setup-paths.ts"
 import type { Source } from "./incoming-setup-paths.ts"
-export { isSource, sources } from "./incoming-setup-paths.ts"
 
 export type InboundBinding = typeof BindingSchema.Encoded
 type InboundBindingPage = typeof BindingPageSchema.Encoded
@@ -45,7 +44,7 @@ interface Wire {
 	readonly source_account?: unknown
 	readonly needs_signing_secret?: unknown
 	readonly data?: unknown
-	readonly next_cursor?: unknown
+	readonly next_page?: unknown
 	readonly status?: unknown
 	readonly verification_token?: unknown
 }
@@ -75,7 +74,7 @@ const isPage = (value: unknown): value is InboundBindingPage =>
 	isRecord(value) &&
 	Array.isArray(value.data) &&
 	value.data.every(isSummary) &&
-	(value.next_cursor === null || typeof value.next_cursor === "string")
+	(value.next_page === null || typeof value.next_page === "string")
 const isSetup = (value: unknown): value is InboundSetup => {
 	if (!isRecord(value)) {
 		return false
@@ -132,7 +131,7 @@ const bindingPath = (id: string) => `${bindingsPath}/${encodeURIComponent(id)}`
 export const pageBindings = async (cursor: string | null, signal?: AbortSignal) =>
 	checked(
 		await inboundRequest(
-			cursor === null ? bindingsPath : `${bindingsPath}?cursor=${encodeURIComponent(cursor)}`,
+			cursor === null ? bindingsPath : `${bindingsPath}?page=${encodeURIComponent(cursor)}`,
 			signal === undefined ? undefined : { signal },
 		),
 		isPage,

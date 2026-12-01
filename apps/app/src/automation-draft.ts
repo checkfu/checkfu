@@ -9,8 +9,8 @@ import { messageOf } from "./automation-labels.ts"
 import { scheduleOf } from "./automation-form-draft.ts"
 import type { AutomationDraft } from "./automation-form-draft.ts"
 
-export { firingLabel, messageOf } from "./automation-labels.ts"
-export { draftOf, emptyDraft, localTimezone } from "./automation-form-draft.ts"
+export { firingLabel } from "./automation-labels.ts"
+export { draftOf, emptyDraft } from "./automation-form-draft.ts"
 export type { AutomationDraft } from "./automation-form-draft.ts"
 
 const initialEvents = (message: string) => [

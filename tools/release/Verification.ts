@@ -22,7 +22,7 @@ export type Group = keyof typeof groupRunners
 
 const suite = {
 	clients: "tools/release/Package.test.ts",
-	ui: "apps/app/test/user-journey.test.tsx",
+	ui: "apps/app/test/user-journey.test.ts",
 	uiSessionDiagnostics: "apps/app/test/session-diagnostics.test.ts",
 	browserSessionToolIssues: "apps/app/test/browser-session-tool-issues.test.ts",
 	browserSessionToolPause: "apps/app/test/browser-session-tool-pause.test.ts",
@@ -53,7 +53,7 @@ const suite = {
 	api: "apps/api/test/Api.mounted-admission.test.ts",
 	mountedAdmission: "apps/api/test/workerd/SessionAdmission.workerd.ts",
 	outputs: "apps/api/test/Api.outputs.test.ts",
-	outputUi: "apps/app/test/session-files.test.tsx",
+	outputUi: "apps/app/test/session-files.test.ts",
 	outputBrowser: "apps/app/test/browser-output-history.test.ts",
 	automationApi: "apps/api/test/Api.automations.test.ts",
 	project: "apps/api/test/workerd/PiSession.workerd.ts",
@@ -72,7 +72,7 @@ const suite = {
 	mountDecision: "packages/domain/test/MountedSession.test.ts",
 	usage: "apps/api/test/Api.model-usage.test.ts",
 	providerUsage: "apps/api/test/PiModelUsage.test.ts",
-	usageUi: "apps/app/test/session-usage.test.tsx",
+	usageUi: "apps/app/test/session-usage.test.ts",
 	usageProof: "packages/domain/test/ModelUsage.verify.test.ts",
 	oauthStorage: "apps/api/test/OAuthGrantStore.test.ts",
 	oauthRecovery: "apps/api/test/OAuthCustody.qualification.test.ts",
@@ -84,9 +84,9 @@ const suite = {
 	oauthClaims: "apps/api/test/OAuthAuthorizations.test.ts",
 	oauthOwner: "apps/api/test/OAuthOwner.test.ts",
 	oauthDashboard: "apps/app/test/oauth.test.ts",
-	oauthForm: "apps/app/test/mcp-connection.test.tsx",
+	oauthForm: "apps/app/test/mcp-connection.test.ts",
 	oauthBrowser: "apps/app/test/browser-oauth-connection.test.ts",
-	oauthVault: "apps/app/test/vaults.test.tsx",
+	oauthVault: "apps/app/test/vaults.test.ts",
 } as const
 
 interface SurfaceCell {
@@ -417,7 +417,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "oauth-request-dispatch",
-		expectedCases: 33,
+		expectedCases: 35,
 		group: "api",
 		file: suite.oauthDispatch,
 		promise:
@@ -1424,7 +1424,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "native-harness-interrupt-history",
 		group: "harnesses",
 		file: suite.harnesses,
-		requiredClauses: ["codex", "claude-code"],
+		requiredClauses: ["codex", "claude-code", "antigravity", "grok-build"],
 		promise:
 			"Abort the provider request, retain published conversation roles, and reconcile usage when a dispatch is interrupted or final counts are missing",
 		surfaces: ["api"],
@@ -1748,6 +1748,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"test-only facade to the production executor bindings and Durable Objects; scripted provider",
 	},
+	...(["antigravity", "grok-build"] as const).map((harness): Journey => ({
+		id: `${harness}-turn-executor`,
+		group: "provider-turns",
+		file: suite.turnExecutors,
+		requiredClauses: harnessContractClauses,
+		promise: `Run the shared completion, recovery, scope, continuation and interruption contract for ${harness === "antigravity" ? "Antigravity" : "Grok Build"}`,
+		surfaces: [],
+		boundary:
+			"test-only facade to production executor bindings, Durable Objects, vendor containers and a scripted Chat Completions provider",
+	})),
 	{
 		id: "turn-executor-pin-outage",
 		group: "provider-turns",

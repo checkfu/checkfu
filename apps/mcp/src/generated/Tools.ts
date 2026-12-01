@@ -9982,7 +9982,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 				query: {
 					type: "object",
 					properties: {
-						cursor: {
+						page: {
 							type: "string",
 							pattern: "^inb_[0-9a-f]{24}$",
 						},

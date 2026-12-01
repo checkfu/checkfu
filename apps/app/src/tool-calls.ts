@@ -66,8 +66,3 @@ export const customResultEvent = (id: string, result: string, isError: boolean) 
 	content: [{ type: "text" as const, text: result }],
 	...(isError ? { is_error: true } : {}),
 })
-
-export type AnswerEvent =
-	| ReturnType<typeof allowEvent>
-	| ReturnType<typeof denyEvent>
-	| ReturnType<typeof customResultEvent>

@@ -54,6 +54,11 @@
 					"description": "Agent to run in each session. Pass an ID to pin the latest version, or pass an object with type \"agent\", id, and version to pin a specific version."
 				},
 				{
+					"type": "string",
+					"pattern": "(?:^\\.|\\/|\\.(?:[yY][aA]?[mM][lL]|[jJ][sS][oO][nN]|[mM](?:[dD]|[aA][rR][kK][dD][oO][wW][nN]))$)",
+					"description": "A path to a resource file relative to this definition."
+				},
+				{
 					"type": "object",
 					"properties": {
 						"path": {
@@ -72,10 +77,19 @@
 			]
 		},
 		"environment_id": {
-			"type": "string",
-			"minLength": 1,
-			"maxLength": 256,
-			"description": "Environment ID each run's session uses"
+			"anyOf": [
+				{
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 256,
+					"description": "Environment ID each run's session uses"
+				},
+				{
+					"type": "string",
+					"pattern": "(?:^\\.|\\/|\\.(?:[yY][aA]?[mM][lL]|[jJ][sS][oO][nN]|[mM](?:[dD]|[aA][rR][kK][dD][oO][wW][nN]))$)",
+					"description": "A path to a resource file relative to this definition."
+				}
+			]
 		},
 		"initial_events": {
 			"type": "array",

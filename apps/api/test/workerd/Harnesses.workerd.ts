@@ -50,6 +50,7 @@ import {
 	TEST_API_KEY,
 	TEST_OPENAI_KEY,
 	TEST_OPENROUTER_KEY,
+	userMessage,
 } from "./WorkerdStack.ts"
 
 let provider: Awaited<ReturnType<typeof startScriptedMessagesServer>>
@@ -78,6 +79,9 @@ const heldPreview = () => ({
 
 const switchSeed = "SESSION_SWITCH_SEED"
 const switchSeedReply = "SESSION_SWITCH_PUBLISHED_REPLY"
+const fragmentedReplyPrompt = "Compose the fragmented reply."
+const fragmentFollowup = "Read the earlier fragmented reply."
+const fragmentBlocks = [{ text: "hel" }, { text: "lo\nworld" }]
 const switchRecall = "Recall the published Session after switching to "
 const switchRecallReply = "Verified prior user and assistant messages."
 const switchFile = "/mnt/session/outputs/runtime-selection.txt"
@@ -103,6 +107,8 @@ const compactSummary = "## Objective\nRetain the vault code violet."
 const compactTool = "toolu_opencode_compaction_write"
 const compactOutput = "recovered-label.txt"
 const compactBytes = "violet\n"
+const failedAccountingPrompt = "Write a file before a provider failure."
+const failedAccountingTool = "toolu_failed_accounting_write"
 let compactDispatches = 0
 const catalogBefore = "Try the catalog before MCP is ready."
 const catalogAfter = "Use the newly available MCP tool."
@@ -202,6 +208,7 @@ const nativePlainMessages = (body: string) =>
 			: content.flatMap((part) => (textPart(part) ? [{ role, content: part.text }] : [])),
 	)
 let claudeReleased = false
+let vendorRequestClosed = false
 
 const productOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction => {
 	if (request.lastUserText === customModelCrashPrompt) {
@@ -232,6 +239,9 @@ const productOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction =
 					}
 				: {}),
 		}
+	}
+	if (request.lastUserText === fragmentedReplyPrompt) {
+		return { kind: "reply", text: "hello\nworld", messages: fragmentBlocks }
 	}
 	if (request.lastUserText.startsWith(switchRecall)) {
 		return {
@@ -455,6 +465,27 @@ beforeAll(async () => {
 				return { text: "Checkfu vendor harness fixture." }
 			}
 			const { task, history, completed_tool_calls: results } = request.prompt
+			switch (task) {
+				case nativeHistory.seed:
+					return { text: nativeHistory.reply }
+				case nativeHistory.interrupt:
+					return {
+						held: () => {
+							vendorRequestClosed = true
+						},
+					}
+				case nativeHistory.recall:
+					return {
+						text:
+							history.some(({ role, text }) => role === "user" && text === nativeHistory.seed) &&
+							history.some(
+								({ role, text }) => role === "assistant" && text === nativeHistory.reply,
+							) &&
+							!history.some(({ text }) => text === nativeHistory.interrupt)
+								? nativeHistory.preserved
+								: "The preserved messages were missing.",
+					}
+			}
 			if (task.startsWith(switchRecall)) {
 				const carries = (role: "user" | "assistant", text: string) =>
 					history.filter((message) => message.role === role && message.text === text).length === 1
@@ -591,6 +622,15 @@ beforeAll(async () => {
 		}
 		if (body.includes("You MUST summarize the conversation above")) {
 			return { text: compactSummary }
+		}
+		if (body.includes(failedAccountingPrompt)) {
+			return body.includes(`"tool_use_id":"${failedAccountingTool}"`)
+				? { status: 400, error: { type: "invalid_request_error", message: "Fixture refused." } }
+				: {
+						tool: "write",
+						id: failedAccountingTool,
+						input: { path: "/workspace/accounting.txt", content: "observed" },
+					}
 		}
 		if (body.includes("Retain the vault code violet.")) {
 			return body.includes(`"tool_use_id":"${compactTool}"`)
@@ -1441,6 +1481,73 @@ it.for(["codex", "claude-code"] as const)(
 	},
 )
 
+it.for(["antigravity", "grok-build"] as const)(
+	"interrupts a held Chat Completions request and preserves only published history using %s",
+	{ tags: ["acceptance", "native-harness-interrupt-history"], timeout: 180_000 },
+	async (harness, { task }) => {
+		Object.assign(task.meta, { contractClause: harness })
+		const { apiJson, createResource, listAllEvents, replyAfterTurn, waitForSession } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "Vendor interruption",
+			harness,
+			model: productModels[harness],
+		})
+		const environment = await createResource("/v1/environments", { name: "Vendor interruption" })
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		const path = `/v1/sessions/${session.id}/events`
+		const post = (event: Schema.JsonObject) =>
+			apiJson(path, { method: "POST", body: { events: [event] } })
+		const firstCall = provider.calls.length
+		const originalRequest = async () =>
+			(await modelReceipts(session.id)).find(({ turn }) => turn === 2)
+		vendorRequestClosed = false
+		expect(await replyAfterTurn(session.id, nativeHistory.seed, 1)).toBe(nativeHistory.reply)
+		expect((await post(userMessage(nativeHistory.interrupt))).status).toBe(200)
+		await expect.poll(originalRequest, { timeout: 45_000 }).toMatchObject({
+			provider: "openrouter",
+			status: "pending",
+			usage: null,
+		})
+		const pending = await originalRequest()
+		const calls = () =>
+			provider.calls.slice(firstCall).flatMap(({ path, body }) => {
+				const request = path?.endsWith("/chat/completions") ? readVendorRequest(body) : undefined
+				return request === undefined ? [] : [request.prompt.task]
+			})
+		await expect
+			.poll(calls, { timeout: 45_000 })
+			.toEqual([nativeHistory.seed, nativeHistory.interrupt])
+		expect((await post({ type: "user.interrupt" })).status).toBe(200)
+		await expect.poll(() => vendorRequestClosed, { timeout: 45_000 }).toBe(true)
+		await waitForSession(session.id, ({ status, turn }) => status === "idle" && turn === 2)
+		await expect.poll(originalRequest, { timeout: 45_000 }).toMatchObject({
+			id: pending?.id,
+			status: "settled",
+			usage: null,
+			cost: { type: "unknown", micro_usd: null },
+		})
+		expect(await replyAfterTurn(session.id, nativeHistory.recall, 3)).toBe(nativeHistory.preserved)
+		expect(calls()).toEqual([nativeHistory.seed, nativeHistory.interrupt, nativeHistory.recall])
+		const events = await listAllEvents(session.id)
+		expect(events.filter(({ type }) => type === "session.error")).toEqual([])
+		expect(
+			events
+				.filter(({ type }) => type === "agent.message")
+				.map(({ content }) => content?.[0]?.text),
+		).toEqual([nativeHistory.reply, nativeHistory.preserved])
+		await expect
+			.poll(() => modelReceipts(session.id), { timeout: 45_000 })
+			.toMatchObject([
+				{ turn: 1, status: "settled", usage: { input_tokens: 19, output_tokens: 7 } },
+				{ turn: 2, id: pending?.id, status: "settled", usage: null },
+				{ turn: 3, status: "settled", usage: { input_tokens: 19, output_tokens: 7 } },
+			])
+	},
+)
+
 it(
 	"keeps one Session and its published history across every runtime",
 	{ tags: ["acceptance", "session-runtime-selection"], timeout: 300_000 },
@@ -1573,6 +1680,43 @@ it(
 			(await listAllEvents(session.id)).filter(({ type }) => type === "agent.message"),
 		).toHaveLength(sequence.length + 1)
 		expect(await fileBytes(saved.id)).toEqual(Buffer.from(switchFileText))
+	},
+)
+
+it(
+	"passes the original published assistant text to a different runtime after reopening",
+	{ timeout: 300_000 },
+	async () => {
+		const { apiJson, createResource, listAllEvents, replyAfterTurn } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "Fragmented replies",
+			harness: "pi",
+			model: productModels.pi,
+		})
+		const environment = await createResource("/v1/environments", { name: "Published text" })
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		await replyAfterTurn(session.id, fragmentedReplyPrompt, 1)
+		const messages = (await listAllEvents(session.id)).filter(
+			({ type }) => type === "agent.message",
+		)
+		expect(messages).toMatchObject([{ content: fragmentBlocks }])
+		const { stage } = worker
+		await worker.halt()
+		worker = await startHarnesses(stage)
+		expect(
+			(
+				await apiJson(`/v1/sessions/${session.id}/runtime`, {
+					method: "POST",
+					body: { harness: "custom", model: productModels.custom },
+				})
+			).status,
+		).toBe(200)
+		await replyAfterTurn(session.id, fragmentFollowup, 2)
+		const call = custom.calls.find(({ input }) => input === fragmentFollowup)
+		expect(call?.history).toEqual([{ user: fragmentedReplyPrompt, assistant: "hello\nworld" }])
 	},
 )
 
@@ -1989,6 +2133,44 @@ it(
 		for (const { body } of dispatches) {
 			expect(body).not.toContain('"metadata"')
 		}
+	},
+)
+
+it(
+	"retains observed OpenCode usage when a later provider request fails",
+	{ timeout: 300_000 },
+	async () => {
+		const { apiJson, createResource, listAllEvents, replyAfterTurn } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "Failure accounting",
+			harness: "opencode",
+			model: productModels.opencode,
+		})
+		const environment = await createResource("/v1/environments", { name: "Failure accounting" })
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		await replyAfterTurn(session.id, failedAccountingPrompt, 1)
+		const sessionPath = `/v1/sessions/${session.id}`
+		const usage = { input_tokens: 19, output_tokens: 7 }
+		const failed = (await listAllEvents(session.id)).filter(({ type }) => type === "session.error")
+		expect(failed).toMatchObject([{ error: { type: "opencode_turn_failed" } }])
+		expect((await apiJson(sessionPath)).body).toMatchObject({ usage })
+		const before = await modelReceipts(session.id)
+		expect(before).toMatchObject([
+			{ turn: 1, status: "settled", usage },
+			{ turn: 1, status: "settled", usage: null },
+		])
+		expect(new Set(before.map(({ id }) => id)).size).toBe(2)
+		const { stage } = worker
+		await worker.halt()
+		worker = await startHarnesses(stage)
+		expect((await apiJson(sessionPath)).body).toMatchObject({ usage })
+		expect(await modelReceipts(session.id)).toEqual(before)
+		expect(
+			(await listAllEvents(session.id)).filter(({ type }) => type === "session.error"),
+		).toEqual(failed)
 	},
 )
 
@@ -2998,11 +3180,29 @@ it(
 		for (const { prompt, tool } of durableToolCases.slice(-2)) {
 			expect(
 				provider.calls.filter(
-					({ body, model }) =>
+					({ body, model, path }) =>
+						!path?.endsWith("/chat/completions") &&
 						body.includes(prompt) &&
 						modelToolName(body, tool, model === "claude-sonnet-4-6") !== undefined,
 				),
 			).toHaveLength(6)
+			const vendorDispatches = provider.calls.flatMap(({ body, path }) => {
+				const request = path?.endsWith("/chat/completions") ? readVendorRequest(body) : undefined
+				return request?.prompt.task === prompt &&
+					request.prompt.tools.some(({ name }) => name === tool)
+					? [request]
+					: []
+			})
+			for (const grok of [false, true]) {
+				expect(
+					new Set(
+						vendorDispatches
+							.filter((request) => request.grok === grok)
+							.map(({ prompt }) => prompt.completed_tool_calls.length),
+					),
+					`${grok ? "Grok Build" : "Antigravity"}: ${prompt}`,
+				).toEqual(new Set([0, 1]))
+			}
 			expect(openAI.requests.filter(({ userTexts }) => userTexts.includes(prompt))).toHaveLength(2)
 		}
 		expect(

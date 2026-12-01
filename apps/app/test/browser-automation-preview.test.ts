@@ -112,7 +112,20 @@ it.skipIf(!required && !chrome)(
 								)
 								expect(await preview()).toEqual([])
 								await fill("Timezone", " America/New_York ")
-								const shown = await upcoming(newYork)
+								await upcoming(newYork)
+								expect((await preview()).every(({ label }) => !label.includes("9:00:00"))).toBe(
+									true,
+								)
+								expect(
+									await evaluate<boolean>(
+										'document.body.innerText.includes("To set seconds, add one value at the start")',
+									),
+								).toBe(true)
+								await fill("Schedule", "30 0 9 * * *")
+								const shown = await upcoming(
+									newYork.map((at) => at.replace(":00.000Z", ":30.000Z")),
+								)
+								expect((await preview()).every(({ label }) => label.includes("9:00:30"))).toBe(true)
 								expect(writes()).toHaveLength(0)
 								await click("Create automation")
 								const id = await until(
@@ -125,10 +138,17 @@ it.skipIf(!required && !chrome)(
 								const saved = await client.automations.retrieve(id)
 								expect(saved.schedule).toEqual({
 									type: "cron",
-									expression: "0 9 * * *",
+									expression: "30 0 9 * * *",
 									timezone: "America/New_York",
 								})
 								expect(saved.upcoming_runs_at).toEqual(shown)
+								await until(
+									() =>
+										evaluate<boolean>(
+											'[...document.querySelectorAll("dd li")].filter(item => item.textContent.includes("9:00:30")).length === 5',
+										),
+									"the saved upcoming runs show their seconds",
+								)
 								expect(writes()).toHaveLength(1)
 							}),
 						)

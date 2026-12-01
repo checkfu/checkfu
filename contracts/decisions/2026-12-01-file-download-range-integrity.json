@@ -1,0 +1,7 @@
+{
+	"before": "0c1350f3b1307a10deadfebf159cf50aa3dc5c005fce7ca724bfa31a2d7a5920",
+	"after": "e79ce0aa18a80cb5954b00c16d4055b4f244214ef520614a3e94261abfc80dfe",
+	"change": "SDK File downloads check the returned Content-Range against the requested byte interval before reading the body. The shared BinaryContent declaration adds the range checker.",
+	"compatibility": "The download method signatures and option shapes remain the same. An inconsistent or missing Content-Range on a partial response now produces a terminal APIConnectionError.",
+	"evidence": "packages/sdk/test/FileDownload.test.ts exercises the promise and Effect clients with inconsistent and missing intervals, exact valid intervals, and response cancellation."
+}

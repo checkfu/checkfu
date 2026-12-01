@@ -4,7 +4,7 @@
 import * as Effect from "effect/Effect"
 import * as HttpApiClient from "effect/http-api/HttpApiClient"
 import { CheckfuApi } from "./Api.ts"
-import { collectBinaryContent, downloadByteLimit } from "./BinaryContent.ts"
+import { checkFileContentRange, collectBinaryContent, downloadByteLimit } from "./BinaryContent.ts"
 import type { DownloadLimits } from "./BinaryContent.ts"
 import type { IsoDateTimes } from "./Boundary.ts"
 import { CheckfuConfigError } from "./Errors.ts"
@@ -173,6 +173,7 @@ export class EffectFiles extends EffectFilesResource {
 								return [new Uint8Array(0), response] as const
 							}
 							if (response.status === 200 || response.status === 206) {
+								yield* checkFileContentRange(response)
 								const bytes = yield* collectBinaryContent(response, maxBytes, "File content")
 								return [bytes, response] as const
 							}

@@ -6,7 +6,10 @@ export const messageOf = (automation: JsonAutomation): string =>
 		.map((block) => block.text)
 		.join("\n")
 
-const firingFormat = (timeZone: string, withYear: boolean) =>
+export const cronExpressionDescription =
+	"Use five fields for one minute, such as 0 9 * * 1-5. To set seconds, add one value at the start, such as 30 0 9 * * 1-5."
+
+const firingFormat = (timeZone: string, withYear: boolean, withSeconds: boolean) =>
 	new Intl.DateTimeFormat(undefined, {
 		weekday: "short",
 		...(withYear ? { year: "numeric" } : {}),
@@ -14,6 +17,7 @@ const firingFormat = (timeZone: string, withYear: boolean) =>
 		day: "numeric",
 		hour: "numeric",
 		minute: "2-digit",
+		...(withSeconds ? { second: "2-digit" } : {}),
 		timeZone,
 		timeZoneName: "short",
 	})
@@ -36,5 +40,7 @@ export const firingLabel = (iso: string, timezone: string, now = Date.now()): st
 	const at = new Date(iso)
 	const year = firingYear(timezone)
 	const withYear = year.format(at) !== year.format(now)
-	return firingFormat(year.resolvedOptions().timeZone, withYear).format(at)
+	return firingFormat(year.resolvedOptions().timeZone, withYear, at.getUTCSeconds() !== 0).format(
+		at,
+	)
 }

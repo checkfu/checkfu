@@ -3737,9 +3737,9 @@ const inboundBindingsListCommandSpec: GeneratedOperationDescriptor = {
 	hasBody: false,
 	flags: [
 		{
-			propName: "cursor",
-			flagName: "cursor",
-			wireName: "cursor",
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
 			location: "query",
 			kind: "string",
 			required: false,
@@ -3750,7 +3750,7 @@ const inboundBindingsListCommandSpec: GeneratedOperationDescriptor = {
 const inboundBindingsListCommand = CommandMake(
 	"list",
 	{
-		cursor: FlagString("cursor").pipe(FlagWithDescription("Query parameter cursor"), FlagOptional),
+		page: FlagString("page").pipe(FlagWithDescription("Query parameter page"), FlagOptional),
 	},
 	(flags) => invokeGeneratedOperation(inboundBindingsListCommandSpec, flags),
 ).pipe(CommandWithDescription("List incoming endpoints without credential material"))

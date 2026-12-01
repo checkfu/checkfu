@@ -24,12 +24,11 @@ import {
 	GetAgent,
 	ListModels,
 	RefreshModels,
-	providerNames,
 } from "../effect-ui/AgentData.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { harnessLabels } from "../harness-labels.ts"
-import { isProviderCredentialId } from "../model-provider-credentials.ts"
+import { credentialLabels, isProviderCredentialId } from "../model-provider-credentials.ts"
 import { signInSearch } from "../return-to.ts"
 import { AgentToolFields } from "./AgentToolFields.ts"
 import { ModeControl } from "./AgentSourceControls.ts"
@@ -454,6 +453,7 @@ export const AgentForm = Html.component({
 			const unavailable = draft.harness === ""
 			const suggestions = valueOf(h.queries.models)
 			const keys = (valueOf(h.queries.keys) ?? []).filter(({ provider }) => provider !== "typesafe")
+			const labelForCredential = credentialLabels(keys)
 			const keysError = errorOf(h.queries.keys)
 			const credential = draft.modelCredential ?? ""
 			const staleCredential = credential !== "" && !keys.some(({ id }) => id === credential)
@@ -625,11 +625,11 @@ export const AgentForm = Html.component({
 																			.attr("value", credential)
 																			.children("Unavailable credential")
 																	: null,
-																keys.map(({ id, display_name, provider }) =>
+																keys.map((entry) =>
 																	h.option
-																		.key(id)
-																		.attr("value", id)
-																		.children(`${display_name} · ${providerNames[provider]}`),
+																		.key(entry.id)
+																		.attr("value", entry.id)
+																		.children(labelForCredential(entry)),
 																),
 															),
 														h.div.children(

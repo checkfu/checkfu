@@ -8,15 +8,22 @@ import * as FileSystem from "effect/FileSystem"
 import * as Option from "effect/Option"
 import * as Path from "effect/Path"
 import * as Schema from "effect/Schema"
-import { usageError } from "../Errors.ts"
-import { readIfPresent, writePrivate } from "../PrivateFile.ts"
+import { configError, usageError } from "../Errors.ts"
+import { decodeUtf8Strict } from "../Input.ts"
+import { writePrivate } from "../PrivateFile.ts"
 import { fileType } from "./Source.ts"
+
+const mutexDirectoryName = ".checkfu-apply-locks"
 
 export const locateLockfile = (override: Option.Option<string>) =>
 	Effect.gen(function* () {
 		const path = yield* Path.Path
 		if (Option.isSome(override)) {
-			return path.resolve(override.value)
+			const file = path.resolve(override.value)
+			if (path.basename(file).toLowerCase() === mutexDirectoryName) {
+				return yield* usageError(`${file}: this name is reserved for project apply locks.`)
+			}
+			return file
 		}
 		const cwd = path.resolve(".")
 		let directory = cwd
@@ -42,11 +49,18 @@ export const readLockfile = (file: string) =>
 		if (type !== "File") {
 			return yield* usageError(`${file}: expected a regular project lockfile.`)
 		}
-		const contents = yield* readIfPresent(file)
-		if (Option.isNone(contents)) {
-			return yield* usageError(`${file}: the project lockfile disappeared during the read.`)
-		}
-		return yield* Schema.decodeEffect(ProjectLockfile)(contents.value, {
+		const fs = yield* FileSystem.FileSystem
+		const bytes = yield* fs
+			.readFile(file)
+			.pipe(
+				Effect.mapError((error) =>
+					error.reason._tag === "NotFound"
+						? usageError(`${file}: the project lockfile disappeared during the read.`)
+						: configError(`Could not read ${file}: ${error.message}`),
+				),
+			)
+		const contents = yield* decodeUtf8Strict(bytes, file)
+		return yield* Schema.decodeEffect(ProjectLockfile)(contents, {
 			onExcessProperty: "error",
 		}).pipe(
 			Effect.mapError((error) =>
@@ -58,18 +72,41 @@ export const readLockfile = (file: string) =>
 export const writeLockfile = (file: string, state: ProjectLockfile) =>
 	writePrivate(file, formatProjectLockfile(state))
 
-export const withProjectLock = <A, E, R>(file: string, run: Effect.Effect<A, E, R>) =>
+export const withProjectLock = <A, E, R>(
+	file: string,
+	run: (physicalFile: string) => Effect.Effect<A, E, R>,
+) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
-		const mutex = `${file}.apply-lock`
+		const parent = path.dirname(file)
 		yield* fs
-			.makeDirectory(path.dirname(file), { recursive: true })
+			.makeDirectory(parent, { recursive: true })
 			.pipe(
 				Effect.mapError((error) =>
 					usageError(`Could not create the project lockfile directory: ${error.message}`),
 				),
 			)
+		const directory = yield* fs
+			.realPath(parent)
+			.pipe(
+				Effect.mapError((error) =>
+					usageError(`Could not resolve the project lockfile directory: ${error.message}`),
+				),
+			)
+		const basename = path.basename(file)
+		const locks = path.join(directory, mutexDirectoryName)
+		const mutex = path.join(locks, basename)
+		yield* fs
+			.makeDirectory(locks, { recursive: true, mode: 0o700 })
+			.pipe(
+				Effect.mapError((error) =>
+					usageError(`Could not create the project apply lock directory: ${error.message}`),
+				),
+			)
+		if ((yield* fileType(locks)) !== "Directory") {
+			return yield* usageError(`${locks}: expected a regular directory for project apply locks.`)
+		}
 		return yield* Effect.acquireUseRelease(
 			fs
 				.writeFileString(mutex, "", { flag: "wx", mode: 0o600 })
@@ -82,7 +119,7 @@ export const withProjectLock = <A, E, R>(file: string, run: Effect.Effect<A, E, 
 							: usageError(`Could not acquire ${mutex}: ${error.message}`),
 					),
 				),
-			() => run,
+			() => run(path.join(directory, basename)),
 			() =>
 				fs
 					.remove(mutex, { force: true })

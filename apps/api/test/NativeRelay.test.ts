@@ -68,16 +68,46 @@ it("replays only the original Claude tool receipt and never dispatches a tool or
 		arguments: retained.arguments,
 		_meta: { "claudecode/toolUseId": retained.id },
 	}
+	const request = (token: string, body: string | ReadableStream<Uint8Array>) =>
+		new Request(`${NATIVE_RELAY_ORIGIN}/mcp`, {
+			method: "POST",
+			headers: {
+				authorization: `Bearer ${token}`,
+				accept: "application/json, text/event-stream",
+				"content-type": "application/json",
+				"mcp-protocol-version": "2025-03-26",
+			},
+			body,
+			duplex: "half",
+		})
+	const send = (
+		token: string,
+		message: { readonly id?: number; readonly method: string; readonly params?: Schema.JsonObject },
+	) => relay.fetch(request(token, JSON.stringify({ jsonrpc: "2.0", ...message })))
 	const call = (token: string, input: Schema.JsonObject = params) =>
-		relay.fetch(
-			new Request(`${NATIVE_RELAY_ORIGIN}/mcp`, {
-				method: "POST",
-				headers: { authorization: `Bearer ${token}` },
-				body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: input }),
-			}),
-		)
+		send(token, { id: 1, method: "tools/call", params: input })
 	const first = open([])
-	expect(await (await call(first.token)).json()).toHaveProperty("error")
+	const refused = {
+		id: 1,
+		jsonrpc: "2.0",
+		error: { code: -32_602, message: "No retained result for this call" },
+	}
+	expect(await (await call(first.token)).json()).toEqual(refused)
+	const initialize = await send(first.token, {
+		id: 2,
+		method: "initialize",
+		params: {
+			protocolVersion: "2025-03-26",
+			capabilities: {},
+			clientInfo: { name: "claude-fixture", version: "1" },
+		},
+	})
+	expect(await initialize.json()).toMatchObject({ result: { protocolVersion: "2025-03-26" } })
+	expect((await send(first.token, { method: "notifications/initialized" })).status).toBe(202)
+	const catalog = await send(first.token, { id: 3, method: "tools/list" })
+	expect(await catalog.json()).toMatchObject({
+		result: { tools: [{ name: params.name, inputSchema: { type: "object" } }] },
+	})
 	first.close()
 	const continuing = open([retained])
 	expect((await call(first.token)).status).toBe(404)
@@ -86,12 +116,34 @@ it("replays only the original Claude tool receipt and never dispatches a tool or
 		{ ...params, arguments: { order: "43" } },
 		{ ...params, _meta: { "claudecode/toolUseId": "toolu_b" } },
 	]) {
-		expect(await (await call(continuing.token, wrong)).json()).toHaveProperty("error")
+		expect(await (await call(continuing.token, wrong)).json()).toEqual(refused)
 	}
 	const result = { content: [{ type: "text", text: retained.text }], isError: true }
 	expect(await (await call(continuing.token)).json()).toEqual({ id: 1, jsonrpc: "2.0", result })
 	expect(await (await call(continuing.token)).json()).toEqual({ id: 1, jsonrpc: "2.0", result })
+	const waiting = Promise.withResolvers<void>()
+	const finish = Promise.withResolvers<void>()
+	const inFlight = relay.fetch(
+		request(
+			continuing.token,
+			new ReadableStream<Uint8Array>({
+				async pull(controller) {
+					waiting.resolve()
+					await finish.promise
+					controller.enqueue(
+						new TextEncoder().encode(
+							JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params }),
+						),
+					)
+					controller.close()
+				},
+			}),
+		),
+	)
+	await waiting.promise
 	continuing.close()
+	finish.resolve()
+	expect((await inFlight).status).toBe(404)
 	expect((await call(continuing.token)).status).toBe(404)
 	expect(begin).not.toHaveBeenCalled()
 })

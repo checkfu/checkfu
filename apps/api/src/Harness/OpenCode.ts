@@ -74,7 +74,7 @@ export const openOpenCode = async (options: {
 	const usage = openCodeRequestUsage({
 		...options.usage,
 		endpoint: new URL(baseURL + "/messages"),
-		storage: options.ctx.storage.kv,
+		storage: options.ctx.storage,
 		readRequest: options.readRequest,
 		ownsRequest: pauses.ownsRequest,
 	})
@@ -278,6 +278,7 @@ export const openOpenCode = async (options: {
 		harness.use(async ({ message }) => {
 			let usage = emptyUsage()
 			let startedAt: number | undefined
+			let usageObserved = false
 			let userBoundary = false
 			let cursor: string | undefined
 			for (;;) {
@@ -290,10 +291,11 @@ export const openOpenCode = async (options: {
 				)
 				for (const entry of page.data) {
 					if (entry.id === messageID) {
-						return { usage, startedAt }
+						return { usage, startedAt, usageObserved }
 					}
 					if (entry.type === "user") {
 						usage = emptyUsage()
+						usageObserved = false
 						userBoundary = true
 					}
 					if (entry.type === "idle") {
@@ -307,6 +309,7 @@ export const openOpenCode = async (options: {
 					}
 					const decoded = decodeUsage(entry)
 					if (decoded._tag === "Some") {
+						usageObserved = true
 						usage.input_tokens += decoded.value.tokens.input
 						usage.output_tokens += decoded.value.tokens.output
 						usage.cache_read_input_tokens += decoded.value.tokens.cache?.read ?? 0
@@ -436,9 +439,17 @@ export const openOpenCode = async (options: {
 					pauses.unwatch(request.operationId)
 				})
 				if (outcome.kind === "settled" && outcome.result.status === "unanswered") {
-					return outcome.result.reason === "interrupted"
-						? interruptedTurn
-						: failedHarnessTurn("opencode_turn_failed", "OpenCode could not complete the turn.")
+					if (outcome.result.reason === "interrupted") {
+						return interruptedTurn
+					}
+					const receipt = await receiptOf(`msg_${id}`, signal).catch(() => undefined)
+					signal.throwIfAborted()
+					return failedHarnessTurn(
+						"opencode_turn_failed",
+						"OpenCode could not complete the turn.",
+						false,
+						receipt?.usageObserved === true ? receipt.usage : undefined,
+					)
 				}
 				const { usage, startedAt } = await receiptOf(`msg_${id}`, signal)
 				if (outcome.kind === "paused") {

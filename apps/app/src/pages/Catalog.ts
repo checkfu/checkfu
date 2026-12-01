@@ -35,10 +35,14 @@ const CatalogPage = Schema.Struct({ kind: CatalogKind, page: Schema.optionalKey(
 const CatalogProps = Schema.Struct({
 	...CatalogPage.fields,
 	connector: Schema.optionalKey(Schema.String),
+	provider: Schema.optionalKey(Schema.String),
 })
 
 const listing = ({ kind, page }: typeof CatalogProps.Type): typeof CatalogPage.Type =>
 	page === undefined ? { kind } : { kind, page }
+const catalogHref = ({ kind, connector, provider }: typeof CatalogProps.Type, page?: string) =>
+	hrefWith(`/${kind}`, { page, connector, provider }) +
+	(provider === undefined ? "" : "#provider-credentials")
 
 const BadgeTone = Schema.Literals(["green", "yellow", "gray", "neutral"])
 const CatalogRow = Schema.Struct({
@@ -205,15 +209,7 @@ export const Catalog = Html.component({
 					? $.model
 					: $.run(
 							Navigate.make({
-								href: hrefWith(
-									"/sign-in",
-									signInSearch(
-										hrefWith(`/${$.props.kind}`, {
-											page: $.props.page,
-											connector: $.props.connector,
-										}),
-									),
-								),
+								href: hrefWith("/sign-in", signInSearch(catalogHref($.props, $.props.page))),
 								replace: true,
 							}),
 						),
@@ -292,8 +288,8 @@ export const Catalog = Html.component({
 				result === undefined
 					? null
 					: Pager(h, {
-							newest: page === undefined ? null : hrefWith(path, { connector }),
-							next: result.next === null ? null : hrefWith(path, { page: result.next, connector }),
+							newest: page === undefined ? null : catalogHref(h.props),
+							next: result.next === null ? null : catalogHref(h.props, result.next),
 							onNavigate: link,
 						}),
 			)

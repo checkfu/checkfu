@@ -401,7 +401,7 @@ export const VaultDetail = Html.component({
 												server === undefined
 													? null
 													: VaultOAuth(h, {
-															key: server,
+															key: credential.id + ":" + server,
 															props: {
 																vaultId: vault.id,
 																credentialId: credential.id,
@@ -410,6 +410,7 @@ export const VaultDetail = Html.component({
 															onEmit: { ChangedConnection: () => refresh },
 														}),
 												VaultCredentialActions(h, {
+													key: credential.id,
 													props: {
 														vaultId: vault.id,
 														credential,

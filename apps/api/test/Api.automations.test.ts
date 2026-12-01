@@ -1087,6 +1087,59 @@ it(
 		),
 )
 
+it("waits for a child's terminal agent response", { timeout: 60_000 }, () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const { agentId, environmentId } = yield* prerequisites(apiFetch)
+			const defaults = {
+				agent: agentId,
+				environment_id: environmentId,
+				initial_events: message("Review the child request."),
+			}
+			const child = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				...defaults,
+				name: "Terminal agent",
+			})
+			expect(child.status).toBe(201)
+			const parent = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				...defaults,
+				name: "Await terminal agent",
+				start: "call_child",
+				nodes: {
+					call_child: {
+						type: "run",
+						automation_id: child.body.id,
+						then: { out: "complete", error: null },
+					},
+					complete: { type: "end", result: "{{nodes.call_child.output.result}}" },
+				},
+			})
+			expect(parent.status).toBe(201)
+			const run = yield* call<RunBody>(apiFetch, "POST", `/v1/automations/${parent.body.id}/run`)
+			expect(run.status).toBe(201)
+			const outcome = yield* call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${run.body.id}`)
+			expect(outcome.body).toMatchObject({
+				status: "succeeded",
+				result: "Done: Review the child request.",
+				steps: [
+					{ node: "call_child", exit: "out", output: { status: "succeeded" } },
+					{ node: "complete" },
+				],
+			})
+			const result = yield* call<RunBody>(
+				apiFetch,
+				"GET",
+				`/v1/automations/${child.body.id}/runs/1`,
+			)
+			expect(result.body).toMatchObject({
+				status: "succeeded",
+				parent_run_id: run.body.id,
+				steps: [{ type: "agent", exit: "done", session_id: expect.any(String) }],
+			})
+		}),
+	),
+)
+
 it(
 	"bounds admission under concurrent manual requests without counting retries",
 	{ timeout: 120_000 },

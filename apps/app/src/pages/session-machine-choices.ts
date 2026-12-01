@@ -1,5 +1,3 @@
-import type { JsonVaultCredential } from "@checkfu/sdk/client"
-import { MAX_MACHINE_CREDENTIALS } from "@checkfu/sdk/Limits"
 import {
 	MACHINE_ENV_NAME,
 	MAX_MACHINE_CREDENTIAL_ENV_LENGTH,
@@ -7,8 +5,6 @@ import {
 } from "@checkfu/sdk/MachineCredentialEnv"
 
 export type MachineChoices = Readonly<Record<string, string>>
-
-export const NO_MACHINE_CREDENTIALS: MachineChoices = {}
 
 export const envProblem = (name: string): string | undefined => {
 	if (name === "") {
@@ -25,35 +21,6 @@ export const envProblem = (name: string): string | undefined => {
 		: undefined
 }
 
-export const forMachine = (credentials: ReadonlyArray<JsonVaultCredential>) =>
-	credentials.filter(
-		(credential) =>
-			credential.auth.scope.match === "prefix" &&
-			credential.archived_at === null &&
-			credential.custody === "held",
-	)
-
-export const machineCredentialsInVaults = (
-	credentials: ReadonlyArray<JsonVaultCredential>,
-	vaultIds: ReadonlyArray<string>,
-) => credentials.filter((credential) => vaultIds.includes(credential.vault_id))
-
-export const shownMachine = (
-	machine: MachineChoices,
-	credentials: ReadonlyArray<JsonVaultCredential>,
-): MachineChoices => {
-	const available = new Set(forMachine(credentials).map((credential) => credential.id))
-	return Object.fromEntries(Object.entries(machine).filter(([id]) => available.has(id)))
-}
-
-export const goneMachine = (
-	machine: MachineChoices,
-	credentials: ReadonlyArray<JsonVaultCredential>,
-): ReadonlyArray<string> => {
-	const shown = shownMachine(machine, credentials)
-	return Object.keys(machine).filter((id) => !(id in shown))
-}
-
 export const problemsOf = (
 	machine: MachineChoices,
 ): Readonly<Record<string, string | undefined>> => {
@@ -67,27 +34,5 @@ export const problemsOf = (
 				envProblem(name) ?? (twice ? `${name} is set for another credential.` : undefined),
 			]
 		}),
-	)
-}
-
-export const machineCredentialsOf = (
-	machine: MachineChoices,
-	credentials: ReadonlyArray<JsonVaultCredential>,
-) => {
-	const chosen = Object.entries(shownMachine(machine, credentials)).map(([credential_id, env]) => ({
-		credential_id,
-		...(env.trim() === "" ? {} : { env: env.trim() }),
-	}))
-	return chosen.length === 0 ? {} : { machine_credentials: chosen }
-}
-
-export const hasMachineProblem = (
-	machine: MachineChoices,
-	credentials: ReadonlyArray<JsonVaultCredential>,
-): boolean => {
-	const shown = shownMachine(machine, credentials)
-	return (
-		Object.keys(shown).length > MAX_MACHINE_CREDENTIALS ||
-		Object.values(problemsOf(shown)).some((problem) => problem !== undefined)
 	)
 }

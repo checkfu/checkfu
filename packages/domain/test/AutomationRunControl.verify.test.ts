@@ -10,6 +10,7 @@ it.live(
 		Effect.gen(function* () {
 			const report = yield* Prove.report(AutomationRunControl, {
 				source: new URL("../src/Automation/AutomationRunControl.aggregate.ts", import.meta.url),
+				suggest: false,
 			})
 			expect(Prove.proved(report), Prove.render(report)).toBe(true)
 			expect(report.agreement.differs).toEqual([])

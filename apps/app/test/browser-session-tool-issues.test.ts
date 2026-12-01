@@ -95,6 +95,10 @@ it.skipIf(!required && !chrome)(
 		const sessionPath = `/v1/sessions/${session.id}`
 		const eventPath = `${sessionPath}/events`
 		let olderRead = false
+		const diagnosticPages: Array<string | null> = []
+		let exportLarge = false
+		let exportReads = 0
+		const exportPayload = "x".repeat(16 * 1024)
 		const api: typeof fetch = async (input, init) => {
 			const request = new Request(input, init)
 			const url = new URL(request.url)
@@ -102,12 +106,26 @@ it.skipIf(!required && !chrome)(
 			switch (url.pathname) {
 				case sessionPath:
 					return Response.json(session)
-				case eventPath:
-					if (url.searchParams.get("page") === "earlier") {
+				case eventPath: {
+					const page = url.searchParams.get("page")
+					const browsing = url.searchParams.get("limit") === "20"
+					if (browsing) {
+						diagnosticPages.push(page)
+					} else if (exportLarge) {
+						const index = exportReads++
+						const data = Array.from({ length: 100 }, (_, event) => ({
+							...atSequence(2000 - index * 100 - event),
+							type: "user.message",
+							content: [{ type: "text", text: exportPayload }],
+						}))
+						return Response.json({ data, next_page: String(index + 1) })
+					}
+					if (page === "earlier") {
 						olderRead = true
 						return Response.json({ data: recordedCalls.slice(0, 5).toReversed(), next_page: null })
 					}
 					return Response.json({ data: recordedCalls.slice(5).toReversed(), next_page: "earlier" })
+				}
 				default:
 					return Response.json({ data: [], next_page: null })
 			}
@@ -150,12 +168,25 @@ it.skipIf(!required && !chrome)(
 					await enterDashboardKey(browser, key)
 					await click("button", "Sign in")
 					await click("button", "Session details")
-					await click("main summary", "11 tool calls to review")
-					await seen("Page 1 of 2")
+					await click("main summary", "10 tool calls to review on this page")
+					expect(diagnosticPages).toEqual([null])
+					exportLarge = true
+					await click("button", "Export trace")
+					await until(
+						() =>
+							evaluate<boolean>(
+								`document.querySelector("main").innerText.includes("16 MiB browser export limit")`,
+							),
+						"the oversized export warning",
+					)
+					exportLarge = false
+					expect(exportReads).toBeGreaterThan(1)
+					expect(diagnosticPages).toEqual([null])
 					await openCall("Denied")
 					await seen("Leave the last title unread.")
-					await click(`${panel} button`, "Earlier calls")
-					await seen("Page 2 of 2")
+					await click("main summary", "Recorded events")
+					await click('[aria-label="Recorded events"] button', "Older events")
+					await click("main summary", "1 tool call to review on this page")
 					await openCall("Failed")
 					await seen('"title": "River Maps"')
 					await seen("River Maps could not be found.")
@@ -164,6 +195,7 @@ it.skipIf(!required && !chrome)(
 						await evaluate<string>(`document.querySelector(${JSON.stringify(panel)}).innerText`),
 					).not.toContain("Field Notes")
 					expect(olderRead).toBe(true)
+					expect(diagnosticPages).toEqual([null, "earlier"])
 				}),
 			key,
 		)

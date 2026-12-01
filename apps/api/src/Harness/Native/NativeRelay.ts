@@ -9,6 +9,12 @@ import {
 	nativeToolAliases,
 } from "@checkfu/native-harness/protocol"
 import type { NativeStepRequest } from "@checkfu/native-harness/protocol"
+import {
+	ProtocolError,
+	ProtocolErrorCode,
+	Server,
+	WebStandardStreamableHTTPServerTransport,
+} from "@modelcontextprotocol/server"
 import * as Schema from "effect/Schema"
 import type { ModelUsageRecorder } from "../../Pi/ModelUsageCalls.ts"
 import { makeModelReceiptCheckpoint } from "../ModelReceiptCheckpoint.ts"
@@ -45,7 +51,7 @@ interface Lease {
 
 const decodeAppend = Schema.decodeUnknownSync(Schema.fromJsonString(NativeTranscriptAppend))
 const decodeKey = Schema.decodeUnknownSync(Schema.fromJsonString(NativeTranscriptKey))
-const decodeRpc = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))
+const decodeMcpRequest = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))
 const decodeEntry = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))
 const decodeEntryRow = Schema.decodeUnknownSync(Schema.Struct({ entry: Schema.String }))
 const transcriptEncoder = new TextEncoder()
@@ -97,59 +103,40 @@ const mcp = async (request: Request, lease: Lease, current: () => boolean) => {
 	if (request.method !== "POST") {
 		return empty(405)
 	}
-	const message = decodeRpc(await leaseBody(request, lease))
+	const message = decodeMcpRequest(await leaseBody(request, lease))
 	if (!current()) {
 		return empty(404)
 	}
-	if (message["jsonrpc"] !== "2.0" || typeof message["method"] !== "string") {
-		return empty(400)
-	}
-	const id = message["id"]
-	if (id === undefined) {
-		return empty(202)
-	}
-	const reply = (result: Schema.JsonObject) => Response.json({ jsonrpc: "2.0", id, result })
-	switch (message["method"]) {
-		case "initialize":
-			return reply({
-				protocolVersion: "2025-03-26",
-				capabilities: { tools: {} },
-				serverInfo: { name: "checkfu", version: "1" },
-			})
-		case "ping":
-			return reply({})
-		case "tools/list":
-			return reply({
-				tools: lease.tools.map(({ name, alias, description, parameters }) => ({
-					name: alias,
-					description: `Checkfu tool ${name}. ${description}`,
-					inputSchema: parameters,
-				})),
-			})
-		case "tools/call": {
-			const params = message["params"]
-			const result = lease.step.results.at(-1)
-			if (
-				result === undefined ||
-				!isCall(params) ||
-				!lease.tools.some(({ alias, name }) => alias === params.name && name === result.name) ||
-				params._meta["claudecode/toolUseId"] !== result.id ||
-				canonicalProjectJson(result.arguments) !== canonicalProjectJson(params.arguments ?? {})
-			) {
-				return Response.json({
-					jsonrpc: "2.0",
-					id,
-					error: { code: -32_602, message: "No retained result for this call" },
-				})
-			}
-			return reply({ content: [{ type: "text", text: result.text }], isError: result.isError })
+	const server = new Server({ name: "checkfu", version: "1" }, { capabilities: { tools: {} } })
+	server.setRequestHandler("tools/list", () => ({
+		tools: lease.tools.map(({ name, alias, description, parameters }) => ({
+			name: alias,
+			description: `Checkfu tool ${name}. ${description}`,
+			inputSchema: { ...parameters, type: "object" },
+		})),
+	}))
+	server.setRequestHandler("tools/call", ({ params }) => {
+		const result = lease.step.results.at(-1)
+		if (
+			!current() ||
+			result === undefined ||
+			!isCall(params) ||
+			!lease.tools.some(({ alias, name }) => alias === params.name && name === result.name) ||
+			params._meta["claudecode/toolUseId"] !== result.id ||
+			canonicalProjectJson(result.arguments) !== canonicalProjectJson(params.arguments ?? {})
+		) {
+			throw new ProtocolError(ProtocolErrorCode.InvalidParams, "No retained result for this call")
 		}
-		default:
-			return Response.json({
-				jsonrpc: "2.0",
-				id,
-				error: { code: -32_601, message: "Method not found" },
-			})
+		return { content: [{ type: "text", text: result.text }], isError: result.isError }
+	})
+	// Claude opens a fresh legacy connection on every resumed step and accepts JSON replies.
+	const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true })
+	try {
+		await server.connect(transport)
+		const answer = await transport.handleRequest(request, { parsedBody: message })
+		return current() ? answer : empty(404)
+	} finally {
+		await server.close()
 	}
 }
 

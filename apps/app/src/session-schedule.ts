@@ -10,12 +10,14 @@ import { sessionTitle } from "./session-title.ts"
 type Resource = JsonSession["resources"][number]
 type Input = NonNullable<CreateAutomationBody["resources"]>[number]
 type StartingEvents = CreateAutomationBody["initial_events"]
+type ScheduleRuntime = { readonly harness: string; readonly model: string }
 
 export interface SessionScheduleSeed {
 	readonly sessionId: string
 	readonly title: string
 	readonly draft: AutomationDraft
 	readonly startingEvents: StartingEvents
+	readonly runtime: ScheduleRuntime
 	readonly hasRepositories: boolean
 	readonly hasMachineCredentials: boolean
 }
@@ -68,10 +70,12 @@ const scheduleSeed = (
 	startingEvents: StartingEvents,
 ): SessionScheduleSeed => {
 	const title = sessionTitle(session) ?? "Scheduled session"
+	const runtime = session.runtime ?? session.agent
 	return {
 		sessionId: session.id,
 		title,
 		startingEvents,
+		runtime: { harness: runtime.harness, model: runtime.model.id },
 		hasRepositories: session.resources.some((resource) => resource.type === "github_repository"),
 		hasMachineCredentials: session.machine_credentials.length > 0,
 		draft: {

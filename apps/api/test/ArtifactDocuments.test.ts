@@ -229,6 +229,43 @@ describe("An artifact's documents", () => {
 		expect(usage.bytes).toBe(held.reduce((sum, size) => sum + size, 0))
 	})
 
+	it("summarizes a database at its collection and per-collection row limits", () => {
+		const { documents, sql } = database()
+		const names = Array.from(
+			{ length: MAX_ARTIFACT_COLLECTIONS },
+			(_, index) => `collections_${String(index).padStart(2, "0")}`,
+		)
+		const rows = MAX_ARTIFACT_COLLECTION_DOCUMENTS
+		sql.transaction(() => {
+			for (const [index, collection] of names.entries()) {
+				const payload = sized(index + 2)
+				sql.exec(
+					`WITH RECURSIVE rows(i) AS (
+					SELECT 1 UNION ALL SELECT i + 1 FROM rows WHERE i < ?
+				) INSERT INTO documents (collection, id, seq, body, size, created_at, updated_at)
+					SELECT ?, printf('%08x', i), i, ?, ?, 0, 0 FROM rows`,
+					rows,
+					collection,
+					payload,
+					payload.length,
+				)
+				sql.exec(
+					"INSERT INTO collection_counts (collection, documents) VALUES (?, ?)",
+					collection,
+					rows,
+				)
+			}
+			sql.exec("UPDATE totals SET bytes = (SELECT SUM(size) FROM documents) WHERE id = 1")
+		})
+		const collections = names.map((collection, index) => ({
+			collection,
+			documents: rows,
+			bytes: rows * (index + 2),
+		}))
+		const bytes = collections.reduce((sum, entry) => sum + entry.bytes, 0)
+		expect(documents.usage()).toEqual({ collections, bytes })
+	}, 60_000)
+
 	it("stopped partway through a write or a removal, changes nothing", () => {
 		const { documents, failAt } = database()
 		documents.write("notes", "a", body("kept"), "create", 1)

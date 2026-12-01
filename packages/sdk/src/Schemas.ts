@@ -2339,7 +2339,7 @@ const InboundBindingSummary = Schema.Struct({
 })
 export const InboundBindingPage = Schema.Struct({
 	data: Schema.Array(InboundBindingSummary),
-	next_cursor: Schema.NullOr(InboundBindingId),
+	next_page: Schema.NullOr(InboundBindingId),
 })
 export type InboundBindingPage = typeof InboundBindingPage.Type
 export const InboundSetup = Schema.Struct({

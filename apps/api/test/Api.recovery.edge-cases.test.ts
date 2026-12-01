@@ -25,9 +25,9 @@ import { recoverPiDurableTurn, runPiDurableTurn } from "../src/Pi/PiDurableEngin
 import {
 	AgentVersionLookupTimeout,
 	HarnessTurnTimeout,
-	PiDurableHarnessLive,
-	makePiTurnExecutorLayer,
-} from "../src/Pi/PiDurableHarness.ts"
+	SessionHarnessLive,
+} from "../src/Harness/SessionHarness.ts"
+import { makeTurnExecutorLayer } from "./helpers/TurnExecutorLayer.ts"
 import { HarnessLimits } from "../src/HarnessCall.ts"
 import {
 	AUTH_HEADERS,
@@ -186,7 +186,7 @@ describe("interrupted turns and turn recovery", () => {
 			turn2AbortedResolve = resolve
 		})
 
-		const executorLayer = makePiTurnExecutorLayer({
+		const executorLayer = makeTurnExecutorLayer({
 			recoverTurn: (conversation, operationId) =>
 				!backends.has(conversation)
 					? Effect.succeed(null)
@@ -220,10 +220,10 @@ describe("interrupted turns and turn recovery", () => {
 				Layer.provide(SessionInputsUnresolved),
 				Layer.provide(ListingStore.memory),
 				Layer.provide(WebhookEventsNoop),
-				Layer.provide(PiDurableHarnessLive),
+				Layer.provide(SessionHarnessLive),
 			),
 		).pipe(Layer.provide(executorLayer))
-		const PiProviderLive = PiDurableHarnessLive.pipe(
+		const PiProviderLive = SessionHarnessLive.pipe(
 			Layer.provide(executorLayer),
 			Layer.provide(CheckfuLive),
 		)
@@ -335,7 +335,7 @@ describe("interrupted turns and turn recovery", () => {
 			}
 			return backend
 		}
-		const executorLayer = makePiTurnExecutorLayer({
+		const executorLayer = makeTurnExecutorLayer({
 			recoverTurn: (conversation, operationId) =>
 				!backends.has(conversation)
 					? Effect.succeed(null)
@@ -380,10 +380,10 @@ describe("interrupted turns and turn recovery", () => {
 				Layer.provide(SessionInputsUnresolved),
 				Layer.provide(ListingStore.memory),
 				Layer.provide(WebhookEventsNoop),
-				Layer.provide(PiDurableHarnessLive),
+				Layer.provide(SessionHarnessLive),
 			),
 		).pipe(Layer.provide(executorLayer))
-		const PiProviderLive = PiDurableHarnessLive.pipe(
+		const PiProviderLive = SessionHarnessLive.pipe(
 			Layer.provide(executorLayer),
 			Layer.provide(CheckfuLive),
 		)
@@ -465,7 +465,7 @@ describe("interrupted turns and turn recovery", () => {
 					expect(modelCalls).toBe(1)
 
 					apiKeyConfigured = false
-					const restartedProviderLayer = Layer.fresh(PiDurableHarnessLive).pipe(
+					const restartedProviderLayer = Layer.fresh(SessionHarnessLive).pipe(
 						Layer.provide(BrokenVersionView),
 						Layer.provide(executorLayer),
 						Layer.provideMerge(Layer.succeed(AgentVersionLookupTimeout, "40 millis")),
@@ -565,7 +565,7 @@ describe("interrupted turns and turn recovery", () => {
 			output_tokens: 4,
 			stop_reason: { type: "end_turn" as const },
 		}
-		const executorLayer = makePiTurnExecutorLayer({
+		const executorLayer = makeTurnExecutorLayer({
 			recoverTurn: () =>
 				Effect.sync(() => {
 					recoverCalls += 1
@@ -589,10 +589,10 @@ describe("interrupted turns and turn recovery", () => {
 				Layer.provide(SessionInputsUnresolved),
 				Layer.provide(ListingStore.memory),
 				Layer.provide(WebhookEventsNoop),
-				Layer.provide(PiDurableHarnessLive),
+				Layer.provide(SessionHarnessLive),
 			),
 		).pipe(Layer.provide(executorLayer))
-		const PiProviderLive = PiDurableHarnessLive.pipe(
+		const PiProviderLive = SessionHarnessLive.pipe(
 			Layer.provide(executorLayer),
 			Layer.provide(CheckfuLive),
 		)
@@ -689,7 +689,7 @@ describe("interrupted turns and turn recovery", () => {
 
 	it("gives recovery and submission one deadline, so the saga step ends inside its alarm", async () => {
 		const submitted = Deferred.makeUnsafe<void>()
-		const executorLayer = makePiTurnExecutorLayer({
+		const executorLayer = makeTurnExecutorLayer({
 			recoverTurn: () => Effect.as(Effect.sleep("1 second"), null),
 			runTurn: () => Effect.andThen(Deferred.succeed(submitted, undefined), Effect.never),
 			abortTurn: () => Effect.void,
@@ -702,10 +702,10 @@ describe("interrupted turns and turn recovery", () => {
 				Layer.provide(SessionInputsUnresolved),
 				Layer.provide(ListingStore.memory),
 				Layer.provide(WebhookEventsNoop),
-				Layer.provide(PiDurableHarnessLive),
+				Layer.provide(SessionHarnessLive),
 			),
 		).pipe(Layer.provide(executorLayer))
-		const PiProviderLive = PiDurableHarnessLive.pipe(
+		const PiProviderLive = SessionHarnessLive.pipe(
 			Layer.provide(executorLayer),
 			Layer.provide(CheckfuLive),
 		)

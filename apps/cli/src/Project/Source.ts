@@ -10,7 +10,11 @@ import { projectLockfileName } from "@checkfu/authoring/lockfile"
 import { maxProjectSourceBytes, resourceKinds } from "@checkfu/authoring/project"
 import type { ResourceKind } from "@checkfu/authoring/project"
 import { VaultId } from "@checkfu/sdk/Schemas"
-import { projectSchemas } from "@checkfu/authoring/schemas"
+import {
+	looksLikeProjectPath as looksLikePath,
+	projectSchemas,
+	projectSourceExtension as sourceExtension,
+} from "@checkfu/authoring/schemas"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import * as Path from "effect/Path"
@@ -25,7 +29,6 @@ const directories: Readonly<Record<ResourceKind, string>> = {
 	vault: "vaults",
 	automation: "automations",
 }
-const sourceExtension = /\.(?:ya?ml|json|md|markdown)$/iu
 const markdownExtension = /\.(?:md|markdown)$/iu
 
 interface Source {
@@ -225,9 +228,6 @@ interface Reference {
 	readonly object: Schema.JsonObject | undefined
 	readonly index?: number
 }
-
-const looksLikePath = (value: string): boolean =>
-	value.startsWith(".") || value.includes("/") || sourceExtension.test(value)
 
 const referencesFor = (source: Source) =>
 	Effect.gen(function* () {

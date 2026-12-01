@@ -7,6 +7,17 @@ Open **Integrations**, choose a source, and select an existing automation by nam
 
 You can also start from **Integrations → Browse catalog** and choose **Add endpoint** for a supported trigger or channel. Copy the generated endpoint URL into the sending service and follow the setup instructions for that source. After a test delivery, select **View automation runs** to check the resulting session.
 
+## Find the exact run from a delivery receipt
+
+When a sender records a response with `run_id` and `session_id`, use those IDs to find the exact run even if several endpoints start the same automation. Open `/sessions/{session_id}` on your Dashboard or retrieve the run with an authenticated request.
+
+```sh
+curl --fail-with-body "$CHECKFU_BASE_URL/v1/automation_runs/$RUN_ID" \
+  -H "Authorization: Bearer $CHECKFU_API_KEY"
+```
+
+Redelivery returns the same run and Session IDs. The Dashboard's Runs list groups runs by automation. The **On request** label includes manual starts and incoming deliveries. For Discord, check the reply to the original interaction.
+
 ## Recover an uncertain creation
 
 If the Dashboard loses the creation reply, choose **Refresh endpoint list** and look for the endpoint by ID when the reply supplied one. The list shows the endpoint URL and available setup controls. GitHub and signed webhook secrets appear only in the successful creation reply. Linear and Notion use the setup controls on their saved endpoints. Discord uses the saved endpoint URL.
@@ -22,6 +33,8 @@ After a successful create, copy the URL and any signing secret, then select **Do
 3. Open or close an issue or pull request matching the selected event. Check the automation's **Runs** list. [Create a GitHub webhook](https://docs.github.com/en/webhooks/using-webhooks/creating-webhooks)
 
 For tools, add the **GitHub** connector to the agent. In its Vault, use **Add a credential → GitHub** and a repository-scoped personal access token with the permissions required by the tools you use.
+
+For a verified issue or pull request, the session starts with the event type, repository, and issue or pull request number alongside your automation's starting message.
 
 ## Linear
 
@@ -41,6 +54,8 @@ For a verified issue delivery, the session starts with the Linear issue ID and e
 4. Create a page or edit its content, depending on the event you selected. Notion can aggregate content updates before sending them. [Notion webhook setup](https://developers.notion.com/reference/webhooks)
 
 For tools, choose **Notion** under **Vaults → Connect an MCP server** and sign in. Add Notion to the agent's MCP servers and attach the same Vault to its session or automation. The webhook subscription has its own verification token.
+
+For a verified page event, the session starts with the event type and page ID alongside your automation's starting message. The agent can use the configured Notion connection to read the page if it has access.
 
 ## Signed webhook
 
@@ -89,6 +104,10 @@ Set the Discord application's **Interactions Endpoint URL** to your Checkfu API 
 A Discord binding uses the same delivery route and returns a Discord interaction response. The ping response is HTTP 200 with `{"type":1}`. A valid slash command in the configured channel returns HTTP 200 with the private deferred acknowledgement `{"type":5,"data":{"flags":64}}`. Checkfu uses that acknowledgement before starting the run and on retries of the same interaction. A refused interaction can return a private message with `type: 4`. These responses use Discord's interaction fields. Check the automation's Runs list for the run and Session IDs.
 
 Checkfu edits the deferred response when the first agent turn finishes. If the session needs an approval, continue it in Checkfu. Replies use Discord's short-lived interaction token. A longer-running automation can finish in Checkfu after the Discord reply window closes. [Discord interactions](https://docs.discord.com/developers/interactions/receiving-and-responding)
+
+## List incoming endpoints
+
+Call `GET /v1/inbound_bindings` with your API key. To continue, send the response's `next_page` as the `page` query parameter until `next_page` is null. The CLI accepts `checkfu inbound-bindings list --page <token>`. The TypeScript SDK can traverse the pages with `client.inboundBindings.list()` in a `for await` loop.
 
 ## Revoke a binding
 

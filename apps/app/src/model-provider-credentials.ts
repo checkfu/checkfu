@@ -3,6 +3,7 @@ import type {
 	ProviderCredentialId,
 	ProviderCredentialProvider,
 } from "@checkfu/sdk/Schemas"
+import { distinctOptionLabels } from "./option-labels.ts"
 
 export const providerNames = {
 	openai: "OpenAI",
@@ -16,6 +17,16 @@ export const isProviderCredentialId = (value: string): value is ProviderCredenti
 export const isProvider = (value: string): value is ProviderCredentialProvider =>
 	Object.hasOwn(providerNames, value)
 export type CredentialChoice = Pick<ProviderCredential, "id" | "provider" | "display_name">
+type CredentialLabel = Omit<CredentialChoice, "id"> & { readonly id: string }
+const credentialLabel = ({ display_name, provider }: CredentialLabel) =>
+	`${display_name} · ${providerNames[provider]}`
+export const credentialLabels = (credentials: ReadonlyArray<CredentialLabel>) => {
+	const labelFor = distinctOptionLabels(
+		credentials.map((credential) => ({ id: credential.id, text: credentialLabel(credential) })),
+	)
+	return (credential: CredentialLabel) =>
+		labelFor({ id: credential.id, text: credentialLabel(credential) })
+}
 
 function isCredentialChoice(entry: unknown): entry is CredentialChoice {
 	return (

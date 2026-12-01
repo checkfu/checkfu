@@ -311,42 +311,50 @@ const opened = (
 ]
 
 describe("Checkfu automations", () => {
-	it.effect(
-		"records the incoming issue before a maximum-length starting message and starts one turn",
-		() => {
-			const incoming_event = {
-				source: "linear",
-				event: "Issue.update",
-				issue_id: "f862037b-40f9-4ae2-a21e-8831092af26d",
-			} as const
-			const longest = {
-				...config,
-				text: "Read the triggering issue.".padEnd(MAX_MESSAGE_TEXT_LENGTH, "x"),
-			}
-			return story(
-				...world,
-				Story.when(admit({ text: longest.text })),
-				Story.then(automation, new AutomationCreated({ ...longest, agent_version: 1 })),
-				Story.then(capacity, new AutomationSlotReserved({ automation_id: automation.id })),
-				Story.when(new RunAutomation({ automation_id: automation.id, incoming_event })),
-				Story.then(
-					automation,
-					new AutomationFired({
-						run: 1,
-						session_id: sessionOf(1).id,
-						trigger: "manual",
-						scheduled_at: null,
-						incoming_event,
-					}),
-					startedOn(1, null),
-				),
-				...opened(1, 1, longest, {
-					incomingContext:
-						"Linear webhook event: Issue.update\nLinear issue ID: f862037b-40f9-4ae2-a21e-8831092af26d",
-				}),
-			)
-		},
-	)
+	const incomingCases = [
+		[
+			{ source: "linear", event: "Issue.update", issue_id: "f862037b-40f9-4ae2-a21e-8831092af26d" },
+			"Linear webhook event: Issue.update\nLinear issue ID: f862037b-40f9-4ae2-a21e-8831092af26d",
+		],
+		[
+			{ source: "github", event: "pull_request.opened", repository: "team/project", number: 42 },
+			"GitHub webhook event: pull_request.opened\nGitHub pull request: team/project#42",
+		],
+		[
+			{ source: "notion", event: "page.created", page_id: "59abb10e-7c88-42d5-be15-866b3368f400" },
+			"Notion webhook event: page.created\nNotion page ID: 59abb10e-7c88-42d5-be15-866b3368f400",
+		],
+	] as const
+	for (const [incoming_event, incomingContext] of incomingCases) {
+		it.effect(
+			`records the ${incoming_event.source} object before the full task in one turn`,
+			() => {
+				const longest = {
+					...config,
+					text: "Read the triggering issue.".padEnd(MAX_MESSAGE_TEXT_LENGTH, "x"),
+				}
+				return story(
+					...world,
+					Story.when(admit({ text: longest.text })),
+					Story.then(automation, new AutomationCreated({ ...longest, agent_version: 1 })),
+					Story.then(capacity, new AutomationSlotReserved({ automation_id: automation.id })),
+					Story.when(new RunAutomation({ automation_id: automation.id, incoming_event })),
+					Story.then(
+						automation,
+						new AutomationFired({
+							run: 1,
+							session_id: sessionOf(1).id,
+							trigger: "manual",
+							scheduled_at: null,
+							incoming_event,
+						}),
+						startedOn(1, null),
+					),
+					...opened(1, 1, longest, { incomingContext }),
+				)
+			},
+		)
+	}
 
 	it.effect("opens a fresh session with the automation's message at every firing", () =>
 		story(

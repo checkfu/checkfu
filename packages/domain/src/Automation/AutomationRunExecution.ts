@@ -107,7 +107,7 @@ export const makeAutomationRunExecution = Effect.gen(function* () {
 		event: AutomationRunTrigger["event"],
 		evaluated?: GraphOutcome,
 	) {
-		if (state.graph === undefined && event.replay === undefined) {
+		if (state.graph === undefined && event.replay === undefined && event.parent === undefined) {
 			return { toAgent: true as const }
 		}
 		const outcome =
@@ -328,5 +328,6 @@ export const evaluateAutomationRun = Effect.fn(function* <R>(
 						nodeVisitKey(node, visit),
 					),
 				effects,
+				event.parent !== undefined,
 			)
 })

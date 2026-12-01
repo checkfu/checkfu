@@ -11,6 +11,7 @@ import { AsyncResult } from "effect/reactivity"
 import { catalogQueries } from "../effect-ui/catalog-queries.ts"
 import { mcpConnector } from "../mcp-connectors.ts"
 import {
+	credentialLabels,
 	isProvider,
 	listProviderCredentials,
 	providerNames,
@@ -213,12 +214,16 @@ export const ProviderCredentialsPanel = Html.component({
 					: $.evolve({ target: null, revokeFailed: false }).run(
 							HtmlCommand.focus(RevokeTrigger.at($.model.target.id), silent),
 						),
-			ConfirmedRevoke: ($) =>
-				$.model.target === null || $.model.revoking
+			ConfirmedRevoke: ($) => {
+				const { target, revoking } = $.model
+				const entries = Option.getOrUndefined(AsyncResult.value($.queries.credentials))
+				return target === null ||
+					revoking ||
+					$.queries.credentials.waiting ||
+					entries?.some(({ id }) => id === target.id) !== true
 					? $.model
-					: $.evolve({ revoking: true, revokeFailed: false }).run(
-							Revoke.make({ id: $.model.target.id }),
-						),
+					: $.evolve({ revoking: true, revokeFailed: false }).run(Revoke.make({ id: target.id }))
+			},
 			Revoked: ($) =>
 				$.evolve({ target: null, revoking: false }).run(HtmlCommand.focus(Title, silent)),
 			RevokeFailed: ($) =>
@@ -229,6 +234,8 @@ export const ProviderCredentialsPanel = Html.component({
 				model
 			const credentials = Option.getOrUndefined(AsyncResult.value(h.queries.credentials))
 			const error = Option.getOrUndefined(AsyncResult.error(h.queries.credentials))
+			const labelForCredential = credentialLabels(credentials ?? [])
+			const targetAvailable = credentials?.some(({ id }) => id === target?.id) === true
 			return h.section
 				.attrs({ "aria-labelledby": "provider-credentials", ...sx(styles.panel) })
 				.children(
@@ -260,7 +267,7 @@ export const ProviderCredentialsPanel = Html.component({
 						: null,
 					...(credentials ?? []).map((credential) => {
 						const trigger = Button(h, { variant: "ghost", size: "sm" })
-							.attr("aria-label", `Revoke ${credential.display_name}`)
+							.attr("aria-label", `Revoke ${labelForCredential(credential)}`)
 							.disabled(revoking)
 							.on("click", Message.RequestedRevoke({ credential }))
 						return h.div
@@ -268,27 +275,30 @@ export const ProviderCredentialsPanel = Html.component({
 							.attrs(sx(styles.card, styles.credential))
 							.children(
 								h.div.children(
-									h.div.attrs(sx(ui.label)).children(credential.display_name),
-									h.div.attrs(sx(ui.caption)).children(providerNames[credential.provider]),
+									h.div
+										.attrs(sx(ui.label, ui.breakAnywhere))
+										.children(labelForCredential(credential)),
 								),
 								trigger.ref(RevokeTrigger.at(credential.id)).children("Revoke"),
 							)
 					}),
 					target === null
 						? null
-						: Callout(h, "info", [
-								h.p
-									.attrs({ id: "revoke-provider-description", ...sx(styles.confirmText) })
-									.children(
-										`Revoke ${target.display_name}? Agents using it will need a different credential.`,
-									),
-								revokeFailed ? Callout(h, "error", ["Could not revoke the credential."]) : null,
-								h.div
-									.attrs(sx(styles.actions))
-									.children(
+						: credentials !== undefined && !targetAvailable
+							? Callout(h, "info", [
+									"That credential is no longer listed. Choose a current credential.",
+								])
+							: Callout(h, "info", [
+									h.p
+										.attrs({ id: "revoke-provider-description", ...sx(styles.confirmText) })
+										.children(
+											`Revoke ${target.display_name}? Credential ID ${target.id}. Agents using it will need a different credential.`,
+										),
+									revokeFailed ? Callout(h, "error", ["Could not revoke the credential."]) : null,
+									h.div.attrs(sx(styles.actions)).children(
 										Button(h, { size: "sm", variant: "destructive" })
 											.attr("aria-describedby", "revoke-provider-description")
-											.disabled(revoking)
+											.disabled(revoking || !targetAvailable || h.queries.credentials.waiting)
 											.on("click", Message.ConfirmedRevoke())
 											.children("Revoke credential"),
 										Button(h, { size: "sm", variant: "ghost" })
@@ -298,7 +308,7 @@ export const ProviderCredentialsPanel = Html.component({
 											.on("click", Message.CanceledRevoke())
 											.children("Cancel"),
 									),
-							]).attrs({ role: "group", "aria-labelledby": "revoke-provider-description" }),
+								]).attrs({ role: "group", "aria-labelledby": "revoke-provider-description" }),
 					h.form
 						.attrs(sx(styles.card, styles.form))
 						.on("submit", ({ fields }) =>
@@ -374,7 +384,9 @@ export const VaultsIndex = Html.component({
 		init: () => ({}),
 		update: ($) => $.model,
 		view: (h) => {
-			const { page, connector, provider } = h.props
+			const { page, connector } = h.props
+			const selected = h.props.provider
+			const provider = selected !== undefined && isProvider(selected) ? selected : undefined
 			const entry = mcpConnector(connector)
 			return h.div.attrs(sx(styles.root)).children(
 				Catalog(h, {
@@ -382,11 +394,12 @@ export const VaultsIndex = Html.component({
 						kind: "vaults",
 						...(page === undefined ? {} : { page }),
 						...(connector === undefined || entry === undefined ? {} : { connector }),
+						...(provider === undefined ? {} : { provider }),
 					},
 				}),
 				ProviderCredentialsPanel(h, {
 					key: provider ?? "provider-credentials",
-					props: provider !== undefined && isProvider(provider) ? { provider } : {},
+					props: provider === undefined ? {} : { provider },
 				}),
 			)
 		},

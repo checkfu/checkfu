@@ -20,11 +20,8 @@ import { makeWebhooksTestSupport } from "../src/Webhooks/WebhookTestLayer.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { recoverPiDurableTurn, runPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
 import type { HarnessTurnOutcome } from "../src/Harness/TurnContract.ts"
-import {
-	AgentVersionLookupTimeout,
-	PiDurableHarnessLive,
-	makePiTurnExecutorLayer,
-} from "../src/Pi/PiDurableHarness.ts"
+import { AgentVersionLookupTimeout, SessionHarnessLive } from "../src/Harness/SessionHarness.ts"
+import { makeTurnExecutorLayer } from "./helpers/TurnExecutorLayer.ts"
 import { createPiModels } from "../src/Pi/PiModels.ts"
 import { DEFAULT_REFUSAL_TEXT, PROVIDER_FAILURE_MESSAGE } from "../src/Pi/PiRefusals.ts"
 import {
@@ -333,7 +330,7 @@ describe("Provider refusals and OpenAI Responses codec", () => {
 			}
 			return existing
 		}
-		const executorLayer = makePiTurnExecutorLayer({
+		const executorLayer = makeTurnExecutorLayer({
 			recoverTurn: (sessionId, operationId) =>
 				!backends.has(sessionId)
 					? Effect.succeed(null)
@@ -366,10 +363,10 @@ describe("Provider refusals and OpenAI Responses codec", () => {
 				Layer.provide(SessionInputsUnresolved),
 				Layer.provide(ListingStore.memory),
 				Layer.provide(WebhookEventsNoop),
-				Layer.provide(PiDurableHarnessLive),
+				Layer.provide(SessionHarnessLive),
 			),
 		).pipe(Layer.provide(executorLayer))
-		const HarnessLive = PiDurableHarnessLive.pipe(
+		const HarnessLive = SessionHarnessLive.pipe(
 			Layer.provide(executorLayer),
 			Layer.provide(CheckfuLive),
 		)
@@ -1672,7 +1669,7 @@ describe("Provider refusals and OpenAI Responses codec", () => {
 					await (await backend).close()
 				}
 			})
-			const unnormalizedExecutor = makePiTurnExecutorLayer({
+			const unnormalizedExecutor = makeTurnExecutorLayer({
 				recoverTurn: (conversation, operationId) =>
 					!unnormalizedBackends.has(conversation)
 						? Effect.succeed(null)

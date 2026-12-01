@@ -1,0 +1,7 @@
+{
+	"before": "0c1350f3b1307a10deadfebf159cf50aa3dc5c005fce7ca724bfa31a2d7a5920",
+	"after": "e79ce0aa18a80cb5954b00c16d4055b4f244214ef520614a3e94261abfc80dfe",
+	"change": "File downloads validate explicit single byte ranges against the response interval before returning buffered bytes.",
+	"compatibility": "Both SDK clients surface contradictory partial responses as terminal APIConnectionError values. Full responses, conditional responses, and valid partial ranges retain their existing behavior.",
+	"evidence": "Promise and Effect fixtures match the dispatched headers, check known and unknown totals, and verify cancellation without reading contradictory response bytes."
+}

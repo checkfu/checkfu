@@ -1159,6 +1159,7 @@ export const walkGraph = <R>(
 	context: AutomationTriggerContext,
 	judge: Judge<R>,
 	effects?: AutomationEffects<R>,
+	waitForTerminalAgent = false,
 ): Effect.Effect<GraphOutcome, never, R> =>
 	Effect.gen(function* () {
 		const steps: Array<AutomationRunStep> = []
@@ -1201,7 +1202,7 @@ export const walkGraph = <R>(
 				const exits:
 					| Readonly<Partial<Record<AutomationAgentResult["exit"], string | null>>>
 					| undefined = node.then
-				if (exits === undefined || effects === undefined) {
+				if (effects === undefined || (exits === undefined && !waitForTerminalAgent)) {
 					yield* append({ node: id, type: "agent", exit: null })
 					return { kind: "agent", steps } satisfies GraphOutcome
 				}
@@ -1217,7 +1218,7 @@ export const walkGraph = <R>(
 					...(agent.error === undefined ? {} : { error: agent.error }),
 					...(agent.criteria === undefined ? {} : { criteria: agent.criteria }),
 				})
-				at = exits[agent.exit] ?? null
+				at = exits?.[agent.exit] ?? null
 				if (at === null && agent.exit === "error") {
 					return {
 						kind: "failed",
@@ -1228,7 +1229,22 @@ export const walkGraph = <R>(
 					} satisfies GraphOutcome
 				}
 				if (at === null && agent.exit === "done") {
-					return { kind: "completed", steps } satisfies GraphOutcome
+					return {
+						kind: "completed",
+						steps,
+						...(waitForTerminalAgent && agent.output !== undefined
+							? { result: agent.output.slice(0, MAX_WORKFLOW_AGENT_OUTPUT_LENGTH) }
+							: {}),
+					} satisfies GraphOutcome
+				}
+				if (exits === undefined) {
+					return {
+						kind: "failed",
+						steps,
+						error_type: "workflow_agent_error",
+						message: "The child automation's agent did not complete its work.",
+						unrecoverable: false,
+					} satisfies GraphOutcome
 				}
 				continue
 			}

@@ -69,7 +69,7 @@ const readBoundedBytes = <E extends { readonly message: string }>(
 		return merged
 	})
 
-const decodeUtf8Strict = (
+export const decodeUtf8Strict = (
 	bytes: Uint8Array,
 	sourceLabel: string,
 ): Effect.Effect<string, CliFailure> =>

@@ -17,6 +17,7 @@ import {
 } from "../TurnExecutorContract.ts"
 import type { TurnExecutorService } from "../../src/Harness/TurnExecutor.ts"
 import type { ExecutorFactory, ModelMove, ModelScript, Seen } from "../TurnExecutorContract.ts"
+import { readVendorRequest, vendorToolAnswer } from "./HarnessProductMessages.ts"
 import { startScriptedMessagesServer } from "./ScriptedMessagesServer.ts"
 import type { TurnProbe } from "./TurnExecutorFixture.ts"
 import { apiAt, startAlchemyDev } from "./WorkerdStack.ts"
@@ -36,6 +37,8 @@ const customModel = {
 const models = [
 	{ harness: "deepseek", provider: "deepseek", modelId: "deepseek-flash" },
 	{ harness: "opencode", provider: "anthropic", modelId: "claude-sonnet-5-5" },
+	{ harness: "antigravity", provider: "openrouter", modelId: "deepseek/deepseek-v4.1-flash" },
+	{ harness: "grok-build", provider: "openrouter", modelId: "deepseek/deepseek-v4.1-flash" },
 	customModel,
 ] satisfies ReadonlyArray<ExecutorFactory["model"]>
 
@@ -95,7 +98,33 @@ const nativeResult = (content: unknown): string | null => {
 }
 
 const messages = () =>
-	startScriptedMessagesServer(({ body, model }) => {
+	startScriptedMessagesServer(({ body, model, path }) => {
+		if (path?.endsWith("/chat/completions")) {
+			const request = readVendorRequest(body)
+			if (request === undefined) {
+				return { text: "Fixture auxiliary reply." }
+			}
+			const { task, history, completed_tool_calls } = request.prompt
+			const move = answer(model, {
+				prompt: task,
+				dialogue: history,
+				toolResult: completed_tool_calls.at(-1)?.result ?? null,
+			})
+			if ("held" in move) {
+				return move
+			}
+			if ("call" in move) {
+				return vendorToolAnswer(
+					{ ...request, discovered: true },
+					{
+						tool: move.call.name,
+						id: move.call.id,
+						input: move.call.input,
+					},
+				)
+			}
+			return { text: move.reply }
+		}
 		const { messages } = messagesFor(body)
 		const seen = seenInMessages(messages)
 		const move = answer(model, { ...seen, toolResult: nativeResult(messages.at(-1)?.content) })
@@ -177,6 +206,7 @@ beforeAll(async () => {
 	worker = await startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", undefined, {
 		anthropicBaseUrl: provider.baseUrl,
 		deepSeekBaseUrl: provider.baseUrl,
+		openRouterBaseUrl: provider.baseUrl,
 		customHarness: custom.registration,
 		fixture,
 	})

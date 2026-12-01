@@ -4,6 +4,7 @@ import type { HarnessTurnRequest } from "../src/Harness/TurnContract.ts"
 import type { ModelUsageRecorder } from "../src/Pi/ModelUsageCalls.ts"
 
 const endpoint = new URL("https://provider.test/v1/messages")
+const receiptKey = "checkfu/opencode/pending-model-receipt"
 const owner: HarnessTurnRequest = {
 	harness: "opencode",
 	operationId: "turn:1",
@@ -24,11 +25,14 @@ const request = (signal: AbortSignal = AbortSignal.timeout(10_000)) =>
 const receiptStorage = () => {
 	const rows = new Map<string, unknown>()
 	return {
-		get: <A>(key: string) => rows.get(key) as A | undefined,
-		put: (key: string, value: unknown) => {
-			rows.set(key, structuredClone(value))
+		kv: {
+			get: <A>(key: string) => rows.get(key) as A | undefined,
+			put: (key: string, value: unknown) => {
+				rows.set(key, structuredClone(value))
+			},
+			delete: (key: string) => rows.delete(key),
 		},
-		delete: (key: string) => rows.delete(key),
+		sync: vi.fn(async () => {}),
 	}
 }
 const transport = (record: ModelUsageRecorder, storage = receiptStorage()) =>
@@ -40,6 +44,64 @@ const transport = (record: ModelUsageRecorder, storage = receiptStorage()) =>
 		readRequest: (operation) => (operation === owner.operationId ? owner : undefined),
 		ownsRequest: (operation, id) => operation === owner.operationId && id === message,
 	})
+
+it("persists the receipt before admission, dispatch, and final acknowledgement", async () => {
+	const storage = receiptStorage()
+	const session = () => storage.kv.get(receiptKey)
+	const begin = vi.fn<ModelUsageRecorder["begin"]>(async ({ request_id }) => {
+		expect(storage.sync).toHaveBeenCalledTimes(1)
+		expect(session()).toMatchObject({ request_id, close_unadmitted: true })
+	})
+	const settle = vi.fn<ModelUsageRecorder["settle"]>(async (receipt) => {
+		expect(storage.sync).toHaveBeenCalledTimes(3)
+		expect(session()).toEqual(receipt)
+	})
+	const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+		expect(storage.sync).toHaveBeenCalledTimes(2)
+		expect(session()).toMatchObject({
+			request_id: begin.mock.calls[0]?.[0].request_id,
+			usage_known: false,
+			cost: { type: "unknown", micro_usd: null },
+		})
+		return new Response(null, { status: 429 })
+	})
+	try {
+		expect((await transport({ begin, settle }, storage).fetch(request())).status).toBe(429)
+		expect(settle).toHaveBeenCalledOnce()
+		expect(session()).toBeUndefined()
+	} finally {
+		fetcher.mockRestore()
+	}
+})
+
+it("does not dispatch when the turn is interrupted during durable checkpointing", async () => {
+	const storage = receiptStorage()
+	const caller = new AbortController()
+	storage.sync
+		.mockImplementationOnce(async () => {})
+		.mockImplementationOnce(async () => {
+			caller.abort()
+		})
+	const begin = vi.fn<ModelUsageRecorder["begin"]>(async () => {})
+	const settle = vi.fn(async () => {})
+	const fetcher = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null))
+	try {
+		await expect(
+			transport({ begin, settle }, storage).fetch(request(caller.signal)),
+		).rejects.toThrow("lost its turn before dispatch")
+		expect(fetcher).not.toHaveBeenCalled()
+		expect(settle).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				request_id: begin.mock.calls[0]?.[0].request_id,
+				usage_known: true,
+				cost: { type: "cancelled_before_dispatch", micro_usd: 0 },
+			}),
+		)
+		expect(storage.kv.get(receiptKey)).toBeUndefined()
+	} finally {
+		fetcher.mockRestore()
+	}
+})
 
 it("settles unknown usage when a request aborts without a response reader", async () => {
 	const caller = new AbortController()

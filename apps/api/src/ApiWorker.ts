@@ -64,7 +64,7 @@ import { HealthTracerDisabledWhen, makeApiHandler } from "./Http/Router.ts"
 import { apiCustomHarnessEnv } from "./Harness/CustomHarnessDeployment.ts"
 import { apiWorkerCustomProvidersProps } from "./Pi/PiCatalog.ts"
 import { CustomToolFaults } from "./Http/ToolSchemas.ts"
-import { PiDurableHarnessLive } from "./Pi/PiDurableHarness.ts"
+import { SessionHarnessLive } from "./Harness/SessionHarness.ts"
 import { TurnExecutorLive } from "./Harness/TurnExecutor.ts"
 import { putSecretArguments } from "./Pi/PiTurn.ts"
 import { harnessCall } from "./HarnessCall.ts"
@@ -246,7 +246,7 @@ const SkillReaderLive = Layer.effect(
 
 const CheckfuLive = Checkfu.layer(
 	CheckfuHandlersLive.pipe(
-		Layer.provide(PiDurableHarnessLive.pipe(Layer.provide(VaultsLive))),
+		Layer.provide(SessionHarnessLive.pipe(Layer.provide(VaultsLive))),
 		Layer.provide(OutputsSaverLive),
 		Layer.provide(
 			SessionInputsLive.pipe(Layer.provide(VaultsLive), Layer.provide(SkillReaderLive)),
@@ -269,7 +269,7 @@ const CheckfuLive = Checkfu.layer(
 	Layer.provide(FileStoreLive),
 )
 
-const HarnessLive = PiDurableHarnessLive.pipe(
+const HarnessLive = SessionHarnessLive.pipe(
 	Layer.provide([TurnExecutorLive, SessionWorkspacesLive]),
 	Layer.provide(CheckfuLive),
 	Layer.provide(VaultsLive),

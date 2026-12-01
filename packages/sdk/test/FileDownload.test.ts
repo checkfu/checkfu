@@ -45,6 +45,74 @@ it.each([
 	},
 )
 
+it.each([
+	["bytes=2-3", "bytes 0-1/4"],
+	["bytes=2-3", "bytes 2-2/4"],
+	["bytes=2-99", "bytes 2-2/4"],
+	["bytes=2-", "bytes 2-2/4"],
+	["bytes=-2", "bytes 1-2/4"],
+	["bytes=-4", "bytes 7-8/*"],
+	["bytes=-1", "bytes 9007199254740993-9007199254740994/*"],
+	["bytes=2-3", "bytes 2-4/*"],
+	["bytes=0-1", null],
+] as const)(
+	"refuses a contradictory or missing interval for %s in both facades",
+	async (range, interval) => {
+		let calls = 0
+		let cancellations = 0
+		let reads = 0
+		const fetch: typeof globalThis.fetch = async (input, init) => {
+			calls += 1
+			expect(new Request(input, init).headers.get("range")).toBe(range)
+			const body = new ReadableStream<Uint8Array>(
+				{
+					pull(controller) {
+						reads += 1
+						controller.enqueue(Uint8Array.of(9, 9))
+						controller.close()
+					},
+					cancel() {
+						cancellations += 1
+					},
+				},
+				{ highWaterMark: 0 },
+			)
+			return new Response(body, {
+				status: 206,
+				headers: {
+					"content-length": "2",
+					...(interval === null ? {} : { "content-range": interval }),
+				},
+			})
+		}
+		const headers = { RaNgE: range }
+		const mismatch = {
+			_tag: "APIConnectionError",
+			transient: false,
+			message: expect.stringContaining("does not match the requested byte range"),
+		}
+		const client = new Checkfu({
+			...common,
+			fetch,
+			defaultHeaders: { range: "bytes=0-1" },
+			maxRetries: 2,
+		})
+		try {
+			const content = client.files.content(id, { headers })
+			await expect(content).rejects.toMatchObject(mismatch)
+			await expect(content.withResponse()).rejects.toMatchObject(mismatch)
+		} finally {
+			await client.close()
+		}
+		await expect(
+			effectContent(fetch, (sdk) => sdk.files.download(id, { headers, maxRetries: 2 })),
+		).rejects.toMatchObject(mismatch)
+		expect(calls).toBe(2)
+		expect(cancellations).toBe(2)
+		expect(reads).toBe(0)
+	},
+)
+
 it("retries a short file without exposing bytes from the unsuccessful response", async () => {
 	const recovered = Uint8Array.of(0, 3, 128, 255)
 	let calls = 0
@@ -141,6 +209,48 @@ describe("conditional file downloads", () => {
 			headers: { range: "bytes=1-2", "if-range": etag },
 			contentRange: "bytes 1-2/4",
 			expected: [127, 255],
+		},
+		{
+			status: 206,
+			headers: { range: "bytes=2-" },
+			contentRange: "bytes 2-3/4",
+			expected: [255, 19],
+		},
+		{
+			status: 206,
+			headers: { range: "bytes=-2" },
+			contentRange: "bytes 2-3/4",
+			expected: [255, 19],
+		},
+		{
+			status: 206,
+			headers: { range: "bytes=2-50" },
+			contentRange: "bytes 2-3/4",
+			expected: [255, 19],
+		},
+		{
+			status: 206,
+			headers: { range: "bytes=2-50" },
+			contentRange: "bytes 2-3/*",
+			expected: [255, 19],
+		},
+		{
+			status: 206,
+			headers: { range: "bytes=-2" },
+			contentRange: "bytes 2-3/*",
+			expected: [255, 19],
+		},
+		{
+			status: 206,
+			headers: { range: "bytes=-9" },
+			contentRange: "bytes 0-3/*",
+			expected: [0, 127, 255, 19],
+		},
+		{
+			status: 206,
+			headers: { range: "bytes=-9" },
+			contentRange: "bytes 0-3/4",
+			expected: [0, 127, 255, 19],
 		},
 		{
 			status: 200,

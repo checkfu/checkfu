@@ -156,6 +156,94 @@ const fixture = async (record: NativeModelScope["record"], signal: AbortSignal) 
 	return { provider, relay }
 }
 
+const cacheCases = [
+	{ name: "absent details", details: undefined, cached: 0 },
+	{ name: "null details", details: null, cached: 0 },
+	{ name: "absent count", details: {}, cached: 0 },
+	{ name: "null count", details: { cached_tokens: null }, cached: 0 },
+	{ name: "zero", details: { cached_tokens: 0 }, cached: 0 },
+	{ name: "some input", details: { cached_tokens: 4 }, cached: 4 },
+	{ name: "all input", details: { cached_tokens: 12 }, cached: 12 },
+	{ name: "negative count", details: { cached_tokens: -1 } },
+	{ name: "fractional count", details: { cached_tokens: 0.5 } },
+	{ name: "string count", details: { cached_tokens: "4" } },
+	{ name: "count above input", details: { cached_tokens: 20 } },
+	{ name: "invalid details", details: [] },
+]
+
+it.each(cacheCases)("prices Responses usage with $name", async ({ details, cached }) => {
+	const receipts = vi.fn(async () => {})
+	const { provider, relay } = await fixture(
+		{ begin: async () => {}, settle: receipts },
+		AbortSignal.timeout(10_000),
+	)
+	const terminal = {
+		type: "response.completed",
+		response: { usage: { input_tokens: 12, output_tokens: 6, input_tokens_details: details } },
+	}
+	const frame = `data: ${JSON.stringify(terminal)}\n\n`
+	const fetcher = vi
+		.spyOn(globalThis, "fetch")
+		.mockResolvedValue(
+			new Response(frame + frame, { headers: { "content-type": "text/event-stream" } }),
+		)
+	try {
+		await expect((await relay(request())).text()).resolves.toBe(frame)
+		expect(receipts).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining(
+				cached === undefined
+					? { usage_known: false, cost: { type: "unknown", micro_usd: null } }
+					: {
+							usage_known: true,
+							input_tokens: 12 - cached,
+							output_tokens: 6,
+							cache_read_input_tokens: cached,
+							cost: {
+								type: "catalog_estimate",
+								micro_usd: cached === 4 ? 111 : cached === 12 ? 93 : 120,
+							},
+						},
+			),
+		)
+	} finally {
+		fetcher.mockRestore()
+		await provider.close()
+	}
+})
+
+it.each(cacheCases)("meters Chat Completions usage with $name", async ({ details, cached }) => {
+	const frames =
+		[
+			`data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}`,
+			`data: ${JSON.stringify({
+				choices: [],
+				usage: { prompt_tokens: 12, completion_tokens: 6, prompt_tokens_details: details },
+			})}`,
+			"data: [DONE]",
+		].join("\n\n") + "\n\n"
+	const body = new Response(frames).body
+	if (body === null) {
+		throw new Error("Missing test response body.")
+	}
+	const settle = vi.fn(async () => {})
+	const metered = meteredModelStream(
+		body,
+		"openai-completions",
+		{ active: () => true, signal: AbortSignal.timeout(5000) },
+		settle,
+	)
+	expect(await new Response(metered).text()).toBe(frames)
+	expect(settle).toHaveBeenCalledExactlyOnceWith(
+		cached === undefined
+			? undefined
+			: expect.objectContaining({
+					input_tokens: 12 - cached,
+					output_tokens: 6,
+					cache_read_input_tokens: cached,
+				}),
+	)
+})
+
 it("refuses another provider dispatch when a native step loses its metering receipt", async () => {
 	const { provider, relay } = await fixture(
 		{

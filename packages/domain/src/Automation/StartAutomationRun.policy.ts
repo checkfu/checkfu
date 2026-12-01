@@ -38,7 +38,10 @@ const startAutomationRun = Effect.gen(function* () {
 		if (state === null) {
 			return
 		}
-		if (workflow !== undefined && (state.graph !== undefined || event.replay !== undefined)) {
+		if (
+			workflow !== undefined &&
+			(state.graph !== undefined || event.replay !== undefined || event.parent !== undefined)
+		) {
 			const run_id = automationRunId(source.id, event.run)
 			if (controls !== undefined) {
 				yield* controls.send(

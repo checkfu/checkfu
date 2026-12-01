@@ -63,7 +63,8 @@ import {
 	runPiDurableTurn,
 } from "../../src/Pi/PiDurableEngine.ts"
 import type { HarnessTurnRequest } from "../../src/Harness/TurnContract.ts"
-import { PiDurableHarnessLive, makePiTurnExecutorLayer } from "../../src/Pi/PiDurableHarness.ts"
+import { SessionHarnessLive } from "../../src/Harness/SessionHarness.ts"
+import { makeTurnExecutorLayer } from "./TurnExecutorLayer.ts"
 import { HarnessCallFailed, HarnessLimits, harnessCall } from "../../src/HarnessCall.ts"
 import { makeSessionOutputs, SESSION_OUTPUTS_PATH } from "../../src/Workspace/SessionOutputs.ts"
 import { makeOutputsSaver } from "../../src/Files/OutputsSaverLive.ts"
@@ -269,7 +270,7 @@ export interface TestMcpTool {
 
 export const checkfuWithHarness = <E, R>(
 	executor: Layer.Layer<TurnExecutor | SessionWorkspaces, E, R>,
-	harness = PiDurableHarnessLive,
+	harness = SessionHarnessLive,
 ) => {
 	const hosted = Checkfu.layer(
 		CheckfuHandlersLive.pipe(
@@ -283,7 +284,7 @@ export const checkfuWithHarness = <E, R>(
 	).pipe(Layer.provide(executor))
 	return Layer.mergeAll(
 		hosted,
-		PiDurableHarnessLive.pipe(Layer.provide(executor), Layer.provide(hosted)),
+		SessionHarnessLive.pipe(Layer.provide(executor), Layer.provide(hosted)),
 	)
 }
 
@@ -742,7 +743,7 @@ export const makePiDurableTestLayer = (
 					.toSorted(),
 		}
 	}
-	const executorLayer = makePiTurnExecutorLayer(
+	const executorLayer = makeTurnExecutorLayer(
 		{
 			recoverTurn: (conversation, operationId, _route, segment) =>
 				Effect.suspend(() =>
@@ -931,7 +932,7 @@ export const makePiDurableTestLayer = (
 								.pipe(Effect.tap(() => Effect.sync(() => webhookPublicationCompleted(event)))),
 					})),
 				).pipe(Layer.provide(webhookEvents))
-	const HarnessLive = PiDurableHarnessLive.pipe(
+	const HarnessLive = SessionHarnessLive.pipe(
 		Layer.provide(
 			Layer.effect(
 				ToolConfirmation,
@@ -971,7 +972,7 @@ export const makePiDurableTestLayer = (
 			Layer.provide(WebhookEventsRuntimeLive),
 		),
 	).pipe(Layer.provide(executorLayer))
-	const PiProviderLive = PiDurableHarnessLive.pipe(
+	const PiProviderLive = SessionHarnessLive.pipe(
 		Layer.provide(executorLayer),
 		Layer.provide(CheckfuLive),
 	)

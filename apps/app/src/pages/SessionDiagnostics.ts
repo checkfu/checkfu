@@ -1,3 +1,6 @@
+import { SessionEventFields } from "@checkfu/sdk/Schemas"
+import type { SessionEventType } from "@checkfu/sdk/Schemas"
+import type { JsonSessionEvent } from "@checkfu/sdk/client"
 import { AGENT_HARNESSES, isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { Description, DescriptionList } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
@@ -8,14 +11,18 @@ import { Command, Component, Query, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
-import { checkfu, errorMessage } from "../api.ts"
+import { apiRequest, checkfu, errorMessage } from "../api.ts"
 import { CollectionError, collectionError } from "../effect-ui/Collection.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
-import { ReadSession, SessionKey, SessionSnapshot } from "../effect-ui/SessionData.ts"
+import {
+	EventPage,
+	LiveEvent,
+	ReadSession,
+	SessionKey,
+	SessionSnapshot,
+} from "../effect-ui/SessionData.ts"
 import { harnessLabel, harnessLabels } from "../harness-labels.ts"
 import { downloadSessionTrace, loadSessionTrace } from "../session-diagnostics.ts"
-import type { SessionTrace } from "../session-diagnostics.ts"
-import { recordedEventsPage } from "../session-recorded-events.ts"
 import { modelRequestsOf, toolElapsedOf } from "../session-timing.ts"
 import { toolCallsOf } from "../tool-calls.ts"
 import { SessionToolCall } from "./SessionToolCall.ts"
@@ -270,225 +277,269 @@ const RuntimeSettings = Html.component({
 	})
 	.pipe(Component.provide([FindModels.layer, ChangeRuntime.layer]))
 
-const Trace = Schema.declare<SessionTrace>(
-	(value): value is SessionTrace =>
-		typeof value === "object" &&
-		value !== null &&
-		"type" in value &&
-		value.type === "session_trace",
-)
-const EventMessage = UiSchema.TaggedEnum({
-	Filter: { value: Schema.String },
-	Page: { index: Schema.Int },
-	Select: { id: Schema.String },
-})
-
-const RecordedEvents = Html.component({
-	name: "RecordedSessionEvents",
-	props: Schema.Struct({ trace: Trace }),
-	model: Schema.Struct({
-		filter: Schema.String,
-		page: Schema.Int,
-		selectedId: Schema.NullOr(Schema.String),
-	}),
-	message: EventMessage,
-	restore: false,
-}).make({
-	init: () => ({ filter: "", page: 0, selectedId: null }),
-	update: {
-		Filter: ($, { value }) => $.evolve({ filter: value, page: 0, selectedId: null }),
-		Page: ($, { index }) => $.evolve({ page: index, selectedId: null }),
-		Select: ($, { id }) => $.evolve({ selectedId: $.model.selectedId === id ? null : id }),
-	},
-	view: (h, { filter, page, selectedId }) => {
-		const { types, pageCount, currentPage, rows } = recordedEventsPage(
-			h.props.trace.events,
-			filter,
-			page,
-		)
-		return h.details.attrs(sx(styles.events)).children(
-			h.summary.attrs(sx(ui.body, styles.eventSummary)).children("Recorded events"),
-			h.section
-				.attrs({ "aria-label": "Recorded events", ...sx(styles.stack, styles.eventPanel) })
-				.children(
-					Field(h, { id: "session-recorded-event-type", label: "Event type" }, (attrs) => [
-						Select(h)
-							.attrs(attrs)
-							.value(filter)
-							.on("change", ({ value }) => EventMessage.Filter({ value }))
-							.children(
-								h.option.attr("value", "").children("All event types"),
-								types.map((type) => h.option.key(type).attr("value", type).children(type)),
-							),
-					]),
-					rows.length === 0
-						? h.p.attrs(sx(ui.hint)).children("No matching events.")
-						: h.ol.attrs({ "aria-label": "Matching events", ...sx(styles.eventRows) }).children(
-								rows.map((event) => {
-									const selected = event.id === selectedId
-									return h.li.key(event.id).children(
-										Button(h, { size: "sm", variant: selected ? "outline" : "ghost" })
-											.attr("aria-expanded", String(selected))
-											.on("click", EventMessage.Select({ id: event.id }))
-											.children(`#${event.seq} ${event.type}`),
-										selected
-											? h.pre
-													.attrs({
-														"aria-label": "Selected event JSON",
-														tabindex: "0",
-														...sx(ui.codeSmall, styles.eventPayload),
-													})
-													.children(JSON.stringify(event, null, 2))
-											: null,
-									)
-								}),
-							),
-					pageCount === 1
-						? null
-						: h.div.attrs(sx(styles.row)).children(
-								Button(h, { size: "sm", variant: "outline" })
-									.disabled(currentPage === 0)
-									.on("click", EventMessage.Page({ index: currentPage - 1 }))
-									.children("Previous events"),
-								h.span.attrs(sx(ui.body)).children(`Page ${currentPage + 1} of ${pageCount}`),
-								Button(h, { size: "sm", variant: "outline" })
-									.disabled(currentPage === pageCount - 1)
-									.on("click", EventMessage.Page({ index: currentPage + 1 }))
-									.children("Next events"),
-							),
-				),
-		)
-	},
-})
-
-const ToolIssuesMessage = UiSchema.TaggedEnum({
-	Page: { index: Schema.Int },
-})
-const TOOL_ISSUES_PER_PAGE = 10
-const ToolIssues = Html.component({
-	name: "SessionToolIssues",
-	props: Schema.Struct({ trace: Trace }),
-	model: Schema.Int,
-	message: ToolIssuesMessage,
-	restore: false,
-}).make({
-	init: () => 0,
-	update: { Page: (_, { index }) => index },
-	view: (h, page) => {
-		const { events } = h.props.trace
-		const calls = [...toolCallsOf(events).calls.values()]
-			.filter(({ status }) => status === "error" || status === "rejected" || status === "denied")
-			.reverse()
-		if (calls.length === 0) {
-			return h.span.attr("hidden", "").children()
-		}
-		const elapsed = toolElapsedOf(events)
-		const pages = Math.ceil(calls.length / TOOL_ISSUES_PER_PAGE)
-		const current = Math.min(page, pages - 1)
-		return h.details.attrs(sx(styles.events)).children(
-			h.summary
-				.attrs(sx(ui.body, styles.eventSummary))
-				.children(`${calls.length} tool ${calls.length === 1 ? "call" : "calls"} to review`),
-			h.section
-				.attrs({ "aria-label": "Tool calls to review", ...sx(styles.stack, styles.eventPanel) })
-				.children(
-					h.ol.attrs(sx(styles.eventRows)).children(
-						calls
-							.slice(current * TOOL_ISSUES_PER_PAGE, (current + 1) * TOOL_ISSUES_PER_PAGE)
-							.map((call) =>
-								h.li.key(call.id).children(
-									SessionToolCall(h, {
-										props: { call, elapsed: elapsed.get(call.id) ?? null, answer: null },
-									}),
-								),
-							),
-					),
-					pages === 1
-						? null
-						: h.div.attrs(sx(styles.row)).children(
-								Button(h, { size: "sm", variant: "outline" })
-									.disabled(current === 0)
-									.on("click", ToolIssuesMessage.Page({ index: current - 1 }))
-									.children("Newer calls"),
-								h.span.attrs(sx(ui.body)).children(`Page ${current + 1} of ${pages}`),
-								Button(h, { size: "sm", variant: "outline" })
-									.disabled(current === pages - 1)
-									.on("click", ToolIssuesMessage.Page({ index: current + 1 }))
-									.children("Earlier calls"),
-							),
-				),
-		)
-	},
-})
-
-class ReadTrace extends Query.Service<ReadTrace>()("dashboard/ReadSessionTrace", {
-	args: SessionKey,
-	success: Trace,
+const isEventType = (type: string): type is SessionEventType =>
+	Object.hasOwn(SessionEventFields, type)
+const eventTypes = Object.keys(SessionEventFields).filter(isEventType).sort()
+const EventFilter = Schema.Literals(["", "tools", "model", ...eventTypes])
+const toolEventTypes = [
+	"agent.tool_use",
+	"agent.tool_result",
+	"agent.mcp_tool_use",
+	"agent.mcp_tool_result",
+	"agent.custom_tool_use",
+	"user.custom_tool_result",
+	"user.tool_confirmation",
+] as const
+const modelEventTypes = ["span.model_request_start", "span.model_request_end"] as const
+const EventArgs = {
+	...SessionKey,
+	filter: EventFilter,
+	cursor: Schema.NullOr(Schema.String),
+	revision: Schema.Int,
+}
+class ReadEvents extends Query.Service<ReadEvents>()("dashboard/ReadDiagnosticEvents", {
+	args: EventArgs,
+	success: EventPage,
 	error: CollectionError,
 	staleTime: "Infinity",
 	idleTimeToLive: 0,
 }) {
-	static readonly layer = this.toLayer(({ sessionId }) =>
+	static readonly layer = this.toLayer(({ sessionId, filter, cursor }) =>
 		Effect.tryPromise({
-			try: (signal) => loadSessionTrace(sessionId, signal),
+			try: (signal) => {
+				const types =
+					filter === "tools"
+						? toolEventTypes
+						: filter === "model"
+							? modelEventTypes
+							: filter === ""
+								? undefined
+								: [filter]
+				return apiRequest("sessions.events.list", {
+					path: { session_id: sessionId },
+					query: {
+						order: "desc",
+						limit: 20,
+						...(types === undefined ? {} : { types }),
+						...(cursor === null ? {} : { page: cursor }),
+					},
+					signal,
+				})
+			},
 			catch: collectionError,
 		}),
 	)
 }
-
-class RefreshTrace extends Command.Service<RefreshTrace>()("dashboard/RefreshSessionTrace", {
-	args: SessionKey,
-	invalidates: (args) => [ReadTrace.entry(args)],
-}) {
+class RefreshDetails extends Command.Service<RefreshDetails>()(
+	"dashboard/RefreshDiagnosticSession",
+	{
+		args: SessionKey,
+		invalidates: (args) => [ReadSession.entry(args)],
+	},
+) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 
-class ExportTrace extends Command.Service<ExportTrace>()("dashboard/ExportSessionTrace", {
-	args: { trace: Trace },
-}) {
-	static readonly layer = this.toLayer(({ trace }) =>
-		Effect.sync(() => downloadSessionTrace(trace)),
-	)
+const EventMessage = UiSchema.TaggedEnum({
+	Select: { id: Schema.String },
+})
+const EventRows = Html.component({
+	name: "DiagnosticEventRows",
+	props: Schema.Struct({ events: Schema.Array(LiveEvent) }),
+	model: Schema.NullOr(Schema.String),
+	message: EventMessage,
+	restore: false,
+}).make({
+	init: () => null,
+	update: { Select: ($, { id }) => ($.model === id ? null : id) },
+	view: (h, selectedId) => {
+		const rows = h.props.events
+		return rows.length === 0
+			? h.p.attrs(sx(ui.hint)).children("No matching events.")
+			: h.ol.attrs({ "aria-label": "Matching events", ...sx(styles.eventRows) }).children(
+					rows.map((event) => {
+						const selected = event.id === selectedId
+						return h.li.key(event.id).children(
+							Button(h, { size: "sm", variant: selected ? "outline" : "ghost" })
+								.attr("aria-expanded", String(selected))
+								.on("click", EventMessage.Select({ id: event.id }))
+								.children(`#${event.seq} ${event.type}`),
+							selected
+								? h.pre
+										.attrs({
+											"aria-label": "Selected event JSON",
+											tabindex: "0",
+											...sx(ui.codeSmall, styles.eventPayload),
+										})
+										.children(JSON.stringify(event, null, 2))
+								: null,
+						)
+					}),
+				)
+	},
+})
+
+const failedToolId = (event: JsonSessionEvent): string | undefined => {
+	switch (event.type) {
+		case "agent.tool_result":
+		case "agent.mcp_tool_result":
+			return event.is_error || event.rejected !== undefined
+				? "mcp_tool_use_id" in event
+					? (event.mcp_tool_use_id ?? event.tool_use_id)
+					: event.tool_use_id
+				: undefined
+		case "user.custom_tool_result":
+			return event.is_error === true ? event.custom_tool_use_id : undefined
+		case "user.tool_confirmation":
+			return event.result === "deny" ? event.tool_use_id : undefined
+		default:
+			return undefined
+	}
 }
+
+const ToolIssues = Html.component({
+	name: "SessionToolIssues",
+	props: Schema.Struct({ events: Schema.Array(LiveEvent) }),
+	model: Schema.Null,
+	message: Schema.Never,
+	restore: false,
+}).make({
+	init: () => null,
+	update: {},
+	view: (h) => {
+		const { events } = h.props
+		const toolCallsOfPage = toolCallsOf(events)
+		const calls = [...toolCallsOfPage.calls.values()]
+			.filter(({ status }) => status === "error" || status === "rejected" || status === "denied")
+			.reverse()
+		const unpaired = events.filter((event) => {
+			const id = failedToolId(event)
+			return id !== undefined && !toolCallsOfPage.calls.has(id)
+		})
+		if (calls.length === 0 && unpaired.length === 0) {
+			return h.span.attr("hidden", "").children()
+		}
+		const elapsed = toolElapsedOf(events)
+		const count = calls.length + unpaired.length
+		return h.details.attrs(sx(styles.events)).children(
+			h.summary
+				.attrs(sx(ui.body, styles.eventSummary))
+				.children(`${count} tool ${count === 1 ? "call" : "calls"} to review on this page`),
+			h.section
+				.attrs({ "aria-label": "Tool calls to review", ...sx(styles.stack, styles.eventPanel) })
+				.children(
+					h.ol.attrs(sx(styles.eventRows)).children(
+						calls.map((call) =>
+							h.li.key(call.id).children(
+								SessionToolCall(h, {
+									props: { call, elapsed: elapsed.get(call.id) ?? null, answer: null },
+								}),
+							),
+						),
+					),
+					unpaired.length === 0
+						? null
+						: [
+								h.p
+									.attrs(sx(ui.hint))
+									.children("These results have no corresponding tool start on this page."),
+								EventRows(h, { props: { events: unpaired } }),
+							],
+				),
+		)
+	},
+})
 
 const Message = UiSchema.TaggedEnum({
 	Refresh: {},
+	Retry: {},
 	Export: {},
-	Page: { direction: Schema.Literals([-1, 1]) },
+	Exported: { error: Schema.NullOr(Schema.String) },
+	Filter: { value: EventFilter },
+	Older: {},
+	Newer: {},
 })
-const PAGE_SIZE = 50
+class ExportTrace extends Command.Service<ExportTrace>()("dashboard/ExportSessionTrace", {
+	args: SessionKey,
+	success: Message,
+}) {
+	static readonly layer = this.toLayer(({ sessionId }) =>
+		Effect.promise(async (signal) => {
+			try {
+				const trace = await loadSessionTrace(sessionId, signal)
+				signal.throwIfAborted()
+				downloadSessionTrace(trace)
+				return Message.Exported({ error: null })
+			} catch (error) {
+				return Message.Exported({ error: errorMessage(error) })
+			}
+		}),
+	)
+}
+
 export const SessionDiagnostics = Html.component({
 	name: "SessionDiagnostics",
 	props: Schema.Struct({ session: SessionSnapshot, canChange: Schema.Boolean }),
-	model: Schema.Int,
+	model: Schema.Struct({
+		filter: EventFilter,
+		cursors: Schema.Array(Schema.String),
+		revision: Schema.Int,
+		exporting: Schema.Boolean,
+		exportError: Schema.NullOr(Schema.String),
+	}),
 	message: Message,
 	restore: false,
 	queries: {
-		trace: {
-			query: ReadTrace,
-			args: ({ props: { session } }) => ({ sessionId: session.id }),
+		events: {
+			query: ReadEvents,
+			args: ({ props: { session }, model }) => ({
+				sessionId: session.id,
+				filter: model.filter,
+				cursor: model.cursors.at(-1) ?? null,
+				revision: model.revision,
+			}),
 			restore: false,
+			dropPrevious: true,
 		},
 	},
 })
 	.make({
-		init: () => 0,
+		init: () => ({ filter: "", cursors: [], revision: 0, exporting: false, exportError: null }),
 		update: {
-			Refresh: ($) => $.set(0).run(RefreshTrace.make({ sessionId: $.props.session.id })),
-			Export: ($) => {
-				const trace = valueOf($.queries.trace)
-				return trace === undefined || $.queries.trace.waiting
+			Filter: ($, { value }) => $.evolve({ filter: value, cursors: [] }),
+			Refresh: ($) =>
+				$.evolve({ cursors: [], revision: $.model.revision + 1 }).run(
+					RefreshDetails.make({ sessionId: $.props.session.id }),
+				),
+			Retry: ($) => $.evolve({ revision: $.model.revision + 1 }),
+			Older: ($) => {
+				const next = valueOf($.queries.events)?.next_page
+				return next === undefined ||
+					next === null ||
+					next.trim() === "" ||
+					$.model.cursors.includes(next)
 					? $.model
-					: $.run(ExportTrace.make({ trace }))
+					: $.evolve({ cursors: [...$.model.cursors, next] })
 			},
-			Page: ($, { direction }) => $.model + direction,
+			Newer: ($) => $.evolve({ cursors: $.model.cursors.slice(0, -1) }),
+			Export: ($) =>
+				$.model.exporting
+					? $.model
+					: $.evolve({ exporting: true, exportError: null }).run(
+							ExportTrace.make({ sessionId: $.props.session.id }),
+						),
+			Exported: ($, { error }) => $.evolve({ exporting: false, exportError: error }),
 		},
-		view: (h, page) => {
-			const trace = valueOf(h.queries.trace)
-			const problem = errorOf(h.queries.trace)
-			const requests = trace === undefined ? [] : modelRequestsOf(trace.events)
+		view: (h, { filter, cursors, exporting, exportError }) => {
+			const result = valueOf(h.queries.events)
+			const problem = errorOf(h.queries.events)
+			const next = result?.next_page
+			const blocked =
+				next !== undefined && next !== null && (next.trim() === "" || cursors.includes(next))
+			const events = result?.data.toSorted((left, right) => left.seq - right.seq) ?? []
+			const requests = modelRequestsOf(events)
 			const session = h.props.session
-			const usage = trace?.session.usage ?? session.usage
+			const usage = session.usage
 			const runtime = session.runtime ?? session.agent
 			const harness = runtime.harness
 			const model = runtime.model.id
@@ -497,13 +548,13 @@ export const SessionDiagnostics = Html.component({
 					h.h2.attrs(sx(ui.label)).children("Session details"),
 					h.div.attrs(sx(styles.row)).children(
 						Button(h, { size: "sm", variant: "outline" })
-							.disabled(h.queries.trace.waiting)
+							.disabled(h.queries.events.waiting)
 							.on("click", Message.Refresh())
 							.children("Refresh details"),
 						Button(h, { size: "sm", variant: "outline" })
-							.disabled(trace === undefined || h.queries.trace.waiting)
+							.disabled(exporting)
 							.on("click", Message.Export())
-							.children("Export trace"),
+							.children(exporting ? "Exporting trace…" : "Export trace"),
 					),
 				),
 				DescriptionList(h, [
@@ -525,30 +576,86 @@ export const SessionDiagnostics = Html.component({
 							key: `${harness}/${model}`,
 							props: { sessionId: session.id, harness, model, available: h.props.canChange },
 						}),
-				trace === undefined && problem === undefined
-					? h.p.attr("role", "status").children("Loading event history…")
-					: null,
-				problem === undefined ? null : Callout(h, "error", [problem.message]),
-				trace === undefined
+				exportError === null ? null : Callout(h, "error", [exportError]),
+				h.details.attrs(sx(styles.events)).children(
+					h.summary.attrs(sx(ui.body, styles.eventSummary)).children("Recorded events"),
+					h.section
+						.attrs({ "aria-label": "Recorded events", ...sx(styles.stack, styles.eventPanel) })
+						.children(
+							Field(h, { id: "session-recorded-event-type", label: "Event type" }, (attrs) => [
+								Select(h)
+									.attrs(attrs)
+									.value(filter)
+									.on("change", ({ value }) =>
+										Schema.is(EventFilter)(value) ? Message.Filter({ value }) : undefined,
+									)
+									.children(
+										h.option.attr("value", "").children("All event types"),
+										h.option.attr("value", "tools").children("Tool activity"),
+										h.option.attr("value", "model").children("Model request spans"),
+										eventTypes.map((type) => h.option.key(type).attr("value", type).children(type)),
+									),
+							]),
+							h.queries.events.waiting
+								? h.p.attr("role", "status").children("Loading recorded events…")
+								: null,
+							problem === undefined
+								? null
+								: [
+										Callout(h, "error", [problem.message]),
+										Button(h, { size: "sm", variant: "outline" })
+											.on("click", Message.Retry())
+											.children("Retry events"),
+									],
+							result === undefined
+								? null
+								: EventRows(h, {
+										key: JSON.stringify([filter, cursors.at(-1)]),
+										props: { events: [...events].reverse() },
+									}),
+							blocked
+								? Callout(h, "error", [
+										"The event history repeated a page. Refresh details to start again.",
+									])
+								: null,
+							cursors.length === 0 && (next === undefined || next === null)
+								? null
+								: h.div.attrs(sx(styles.row)).children(
+										Button(h, { size: "sm", variant: "outline" })
+											.disabled(cursors.length === 0)
+											.on("click", Message.Newer())
+											.children("Newer events"),
+										h.span.attrs(sx(ui.body)).children(`Page ${cursors.length + 1}`),
+										Button(h, { size: "sm", variant: "outline" })
+											.disabled(
+												h.queries.events.waiting || next === undefined || next === null || blocked,
+											)
+											.on("click", Message.Older())
+											.children("Older events"),
+									),
+						),
+				),
+				result === undefined
 					? null
 					: [
 							h.p
 								.attrs(sx(ui.hint))
 								.children(
-									`${trace.events.length.toLocaleString()} events through sequence ${trace.through_seq}. Refresh to include newer events.`,
+									events.length === 0
+										? "No recorded events on this page."
+										: `${events.length} recorded events on this page through sequence ${events.at(-1)?.seq}.`,
 								),
-							ToolIssues(h, { key: session.id, props: { trace } }),
-							RecordedEvents(h, { key: session.id, props: { trace } }),
+							ToolIssues(h, { key: JSON.stringify([filter, cursors.at(-1)]), props: { events } }),
 							h.h3.attrs(sx(ui.label)).children("Model request spans"),
 							h.p
 								.attrs(sx(ui.hint))
 								.children(
-									"Elapsed time covers the recorded harness work and can include tool calls.",
+									"Spans shown use the events on this page. Elapsed time can include tool calls.",
 								),
 							requests.length === 0
-								? h.p.attrs(sx(ui.hint)).children("No model request timings were recorded.")
+								? h.p.attrs(sx(ui.hint)).children("No model request starts on this page.")
 								: h.ol.attrs(sx(styles.requests)).children(
-										requests.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((request) =>
+										requests.map((request) =>
 											h.li
 												.key(request.id)
 												.attrs(sx(styles.request))
@@ -563,7 +670,7 @@ export const SessionDiagnostics = Html.component({
 													),
 													h.span.children(
 														!request.completed
-															? "No completion recorded"
+															? "Completion absent from this page"
 															: request.failed
 																? "Error recorded"
 																: request.failed === null
@@ -576,23 +683,8 @@ export const SessionDiagnostics = Html.component({
 												),
 										),
 									),
-							requests.length <= PAGE_SIZE
-								? null
-								: h.div.attrs(sx(styles.row)).children(
-										Button(h, { size: "sm", variant: "outline" })
-											.disabled(page === 0)
-											.on("click", Message.Page({ direction: -1 }))
-											.children("Previous requests"),
-										h.span
-											.attrs(sx(ui.body))
-											.children(`Page ${page + 1} of ${Math.ceil(requests.length / PAGE_SIZE)}`),
-										Button(h, { size: "sm", variant: "outline" })
-											.disabled((page + 1) * PAGE_SIZE >= requests.length)
-											.on("click", Message.Page({ direction: 1 }))
-											.children("Next requests"),
-									),
 						],
 			)
 		},
 	})
-	.pipe(Component.provide([ReadTrace.layer, RefreshTrace.layer, ExportTrace.layer]))
+	.pipe(Component.provide([ReadEvents.layer, RefreshDetails.layer, ExportTrace.layer]))

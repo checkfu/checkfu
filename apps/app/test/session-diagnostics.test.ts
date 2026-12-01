@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
 import type { JsonSession, JsonSessionEvent } from "@checkfu/sdk/client"
 import { BrowserHost } from "@effect/ui/html"
-import { fireEvent, waitFor, within } from "@testing-library/react"
+import { fireEvent, waitFor, within } from "@testing-library/dom"
 import { Effect } from "effect"
 import { afterEach, expect, it, vi } from "vitest"
 import { SessionDiagnostics } from "../src/pages/SessionDiagnostics.ts"
 import { loadSessionTrace } from "../src/session-diagnostics.ts"
 import { modelRequestsOf, toolElapsedOf } from "../src/session-timing.ts"
-import { button, stubApi } from "./dom.tsx"
+import { button, stubApi } from "./native-dom.ts"
 
 const at = "2026-11-28T12:00:00.000Z"
 const session: JsonSession = {
@@ -136,81 +136,137 @@ it("keeps open diagnostics on one event cutoff until refresh", { timeout: 30_000
 })
 
 it(
-	"pages captured events and opens the selected JSON beside its control",
-	{
-		tags: ["acceptance", "ui-session-event-paging"],
-	},
+	"browses event pages, retries the same cursor, and filters on the server",
+	{ tags: ["acceptance", "ui-session-event-paging"] },
 	async () => {
-		const messages = Array.from({ length: 21 }, (_, index) => message(index + 1))
 		const reply: JsonSessionEvent = {
 			...envelope(22),
 			type: "agent.message",
 			content: [{ type: "text", text: "Saved reply" }],
 		}
-		const requests: Array<string | null> = []
+		const requests: Array<[string | null, ReadonlyArray<string>]> = []
+		let fail = true
 		stubApi(({ path }) => {
 			const url = new URL(path, "https://app.test")
 			if (!url.pathname.endsWith("/events")) {
 				return { body: session }
 			}
 			const page = url.searchParams.get("page")
-			requests.push(page)
+			const types = url.searchParams.getAll("types")
+			requests.push([page, types])
+			if (types.includes("agent.message")) {
+				return {
+					body:
+						page === null
+							? { data: [], next_page: "matching" }
+							: { data: [reply], next_page: "matching" },
+				}
+			}
+			if (page !== null && fail) {
+				fail = false
+				return {
+					status: 403,
+					body: {
+						type: "error",
+						error: { type: "permission_error", message: "Could not read this page." },
+					},
+				}
+			}
 			return {
 				body:
 					page === null
-						? { data: [reply, ...messages.slice(10).reverse()], next_page: "older" }
-						: { data: messages.slice(0, 10).reverse(), next_page: null },
+						? { data: [reply, message(21)], next_page: "older" }
+						: { data: [message(1)], next_page: null },
 			}
 		})
 		await withDiagnostics({ session, canChange: false }, async (container) => {
-			await within(container).findByText("Recorded events")
-			const panel = container.querySelector<HTMLElement>('section[aria-label="Recorded events"]')
-			const disclosure = panel?.closest("details")
-			const summary = disclosure?.querySelector("summary")
-			if (panel === null || !disclosure || !summary) {
-				throw new Error("Recorded events did not load.")
-			}
+			const summary = await within(container).findByText("Recorded events")
 			summary.click()
-			expect(disclosure.open).toBe(true)
-			const rows = () => [...panel.querySelectorAll("li > button")].map((row) => row.textContent)
+			const panel = within(container).getByRole("region", { name: "Recorded events" })
+			const first = await within(panel).findByRole("button", { name: "#22 agent.message" })
+			expect(requests).toEqual([[null, []]])
 			const selected = () => panel.querySelector("pre")
-			expect(requests).toEqual([null, "older"])
-			expect(rows()).toHaveLength(20)
-			const first = button(panel, "#1 user.message")
 			first.focus()
 			first.click()
 			await waitFor(() => expect(first.getAttribute("aria-expanded")).toBe("true"))
 			expect(first.nextElementSibling).toBe(selected())
-			expect(selected()?.textContent).toBe(JSON.stringify(messages[0], null, 2))
+			expect(selected()?.textContent).toBe(JSON.stringify(reply, null, 2))
 			expect(selected()?.tabIndex).toBe(0)
 			expect(document.activeElement).toBe(first)
 			first.click()
 			await waitFor(() => expect(first.getAttribute("aria-expanded")).toBe("false"))
 			expect(selected()).toBeNull()
 
-			button(panel, "Next events").click()
-			await waitFor(() => expect(rows()).toEqual(["#21 user.message", "#22 agent.message"]))
-			expect(button(panel, "Next events").disabled).toBe(true)
-			button(panel, "#22 agent.message").click()
-			await waitFor(() => expect(selected()?.textContent).toBe(JSON.stringify(reply, null, 2)))
-			button(panel, "Previous events").click()
-			await waitFor(() => expect(rows()).toHaveLength(20))
+			button(panel, "Older events").click()
+			const retry = await within(panel).findByRole("button", { name: "Retry events" })
+			retry.click()
+			await within(panel).findByRole("button", { name: "#1 user.message" })
+			expect(requests).toEqual([
+				[null, []],
+				["older", []],
+				["older", []],
+			])
+			expect(button(panel, "Older events").disabled).toBe(true)
+			button(panel, "Newer events").click()
+			await within(panel).findByRole("button", { name: "#22 agent.message" })
 			expect(selected()).toBeNull()
 
-			button(panel, "Next events").click()
-			const last = await within(panel).findByRole("button", { name: "#22 agent.message" })
-			last.click()
-			await waitFor(() => expect(selected()?.textContent).toBe(JSON.stringify(reply, null, 2)))
-			const filter = within(panel).getByLabelText("Event type")
-			fireEvent.change(filter, { target: { value: "agent.message" } })
-			await waitFor(() => expect(rows()).toEqual(["#22 agent.message"]))
-			expect(selected()).toBeNull()
-			fireEvent.change(filter, { target: { value: "" } })
-			await waitFor(() => expect(rows()).toHaveLength(20))
-			expect(button(panel, "Previous events").disabled).toBe(true)
+			fireEvent.change(within(panel).getByLabelText("Event type"), {
+				target: { value: "agent.message" },
+			})
+			await within(panel).findByText("No matching events.")
+			expect(requests.at(-1)).toEqual([null, ["agent.message"]])
+			button(panel, "Older events").click()
+			await within(panel).findByRole("button", { name: "#22 agent.message" })
+			expect(requests.at(-1)).toEqual(["matching", ["agent.message"]])
+			expect(button(panel, "Older events").disabled).toBe(true)
+			await within(panel).findByText(/repeated a page/u)
 		})
 	},
 )
+
+it("aborts a retried event read when the event filter changes", async () => {
+	const started = Promise.withResolvers<void>()
+	const aborted = Promise.withResolvers<void>()
+	let first = true
+	vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+		const url = new URL(input, "https://app.test")
+		if (url.searchParams.getAll("types").includes("agent.message")) {
+			return Response.json({ data: [], next_page: null })
+		}
+		if (first) {
+			first = false
+			return Response.json(
+				{ type: "error", error: { type: "permission_error", message: "Try again." } },
+				{ status: 403 },
+			)
+		}
+		started.resolve()
+		return new Promise<Response>((_, reject) => {
+			init?.signal?.addEventListener(
+				"abort",
+				() => {
+					aborted.resolve()
+					reject(init.signal?.reason)
+				},
+				{ once: true },
+			)
+		})
+	})
+	await withDiagnostics({ session, canChange: false }, async (container) => {
+		const summary = await within(container).findByText("Recorded events")
+		summary.click()
+		const panel = within(container).getByRole("region", { name: "Recorded events" })
+		const retry = await within(panel).findByRole("button", { name: "Retry events" })
+		retry.click()
+		await started.promise
+		fireEvent.change(within(panel).getByLabelText("Event type"), {
+			target: { value: "agent.message" },
+		})
+		await within(panel).findByText("No matching events.")
+		await aborted.promise
+	})
+})
 
 it("selects a new runtime for future turns from Session details", async () => {
 	const next = {

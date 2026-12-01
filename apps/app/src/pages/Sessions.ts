@@ -39,7 +39,7 @@ const SessionRow = Schema.Struct({
 	updated_at: Schema.String,
 })
 
-export class ListSessions extends Query.Service<ListSessions>()("dashboard/ListSessions", {
+class ListSessions extends Query.Service<ListSessions>()("dashboard/ListSessions", {
 	args: SessionsProps,
 	tags: [SessionsChanged],
 	success: Schema.Struct({
@@ -64,14 +64,14 @@ const SessionsMessage = UiSchema.TaggedEnum({
 	ChangedSessionsQuery: { signedOut: Schema.Boolean },
 })
 
-export class ReloadSessions extends Command.Service<ReloadSessions>()("dashboard/ReloadSessions", {
+class ReloadSessions extends Command.Service<ReloadSessions>()("dashboard/ReloadSessions", {
 	args: SessionsProps,
 	invalidates: (args) => [ListSessions.entry(args)],
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 
-export const Sessions = Html.component({
+const Sessions = Html.component({
 	name: "Sessions",
 	props: SessionsProps,
 	model: Schema.Struct({}),

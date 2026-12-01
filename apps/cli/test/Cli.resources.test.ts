@@ -522,6 +522,64 @@ describe("CLI help, errors, and resource commands", () => {
 		)
 	})
 
+	it("reports Session create errors with the original request ID from a single API call", async () => {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeTestServer()
+					const create = [
+						"sessions",
+						"create",
+						"--agent",
+						"agt_missing",
+						"--environment-id",
+						"env_missing",
+					]
+					const cases = [
+						{ message: "Agent agt_missing not found.", id: "req_agent", status: 404 },
+						{ message: "Agent agt_missing has no version 7.", id: "req_revision", status: 404 },
+						{ message: "Environment env_missing not found.", id: "req_environment", status: 404 },
+						{ message: "File file_missing not found.", id: "req_file", status: 404 },
+						{ message: "Not Found", id: "req_generic", status: 404 },
+						{ message: "Not Found", id: "unsafe id", status: 404 },
+						{ message: "HTTP 404", id: undefined, status: 404 },
+						{ message: "Service unavailable", id: "req_service", status: 503 },
+					]
+					for (const { message, id, status } of cases) {
+						const traffic: Array<string> = []
+						const result = yield* cli.run(create, {
+							interceptFetch: (_, request) => {
+								traffic.push(request.method + " " + new URL(request.url).pathname)
+								return Promise.resolve(
+									Response.json(
+										{
+											type: "error",
+											error: {
+												type: status === 404 ? "not_found_error" : "service_unavailable",
+												message,
+											},
+											request_id: id,
+										},
+										{ status },
+									),
+								)
+							},
+						})
+						expect(result.exitCode).toBe(status === 404 ? NOT_FOUND_EXIT_CODE : RETRY_EXIT_CODE)
+						expect(result.stdout).toBe("")
+						expect(result.stderr).toContain(message)
+						if (id?.startsWith("req_")) {
+							expect(result.stderr).toContain(`[request_id: ${id}]`)
+						} else {
+							expect(result.stderr).not.toContain("[request_id:")
+						}
+						expect(traffic).toEqual(["POST /v1/sessions"])
+					}
+				}),
+			),
+		)
+	})
+
 	it("manages sessions and diagnoses missing agent vs missing environment on 404", async () => {
 		await Effect.runPromise(
 			Effect.scoped(
@@ -558,7 +616,7 @@ describe("CLI help, errors, and resource commands", () => {
 						envId,
 					])
 					expect(badAgent.exitCode).toBe(NOT_FOUND_EXIT_CODE)
-					expect(badAgent.stderr).toContain('Agent "agt_missing_agent" was not found.')
+					expect(badAgent.stderr).toContain("Agent agt_missing_agent not found.")
 
 					const badEnv = yield* cli.run([
 						"sessions",
@@ -569,7 +627,7 @@ describe("CLI help, errors, and resource commands", () => {
 						"env_missing_env",
 					])
 					expect(badEnv.exitCode).toBe(NOT_FOUND_EXIT_CODE)
-					expect(badEnv.stderr).toContain('Environment "env_missing_env" was not found.')
+					expect(badEnv.stderr).toContain("Environment env_missing_env not found.")
 
 					for (const badArgs of [
 						["sessions", "create", "--agent", "..", "--environment-id", envId],

@@ -101,11 +101,8 @@ import {
 } from "../src/Http/Router.ts"
 import { MAX_AGENT_BODY_BYTES, MAX_REQUEST_BODY_BYTES } from "../src/Http/HttpHelpers.ts"
 import { LIST_PAGE_BYTES, hydratePage } from "../src/Http/Listing.ts"
-import {
-	AgentVersionLookupTimeout,
-	PiDurableHarnessLive,
-	makePiTurnExecutorLayer,
-} from "../src/Pi/PiDurableHarness.ts"
+import { AgentVersionLookupTimeout, SessionHarnessLive } from "../src/Harness/SessionHarness.ts"
+import { makeTurnExecutorLayer } from "./helpers/TurnExecutorLayer.ts"
 import { HarnessCallFailed, HarnessLimits } from "../src/HarnessCall.ts"
 import { recoverPiDurableTurn, runPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
 import {
@@ -143,6 +140,89 @@ class SessionAdmissionStorage extends Domain.Model("SessionAdmissionStorage", {
 }) {}
 
 describe("Agent and environment lifecycle, versioning, and projection consistency", () => {
+	it("rejects a managed model when Agent tools use its reserved name", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(
+			async (model) => makeAssistantReply(model, null, "ok", 1, 1),
+			{
+				env: {
+					CHECKFU_API_KEY: TEST_API_KEY,
+					CHECKFU_CUSTOM_HARNESS_ENABLED: "1",
+					OPENAI_API_KEY: "sk-openai-test",
+				},
+			},
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const post = (path: string, body: Schema.JsonObject) =>
+						sendRequest(fetch, { method: "POST", path, headers: AUTH_HEADERS, body })
+					const tools = [
+						{
+							type: "custom",
+							name: "checkfu_generate_text",
+							description: "Ask this application's author for prepared text.",
+							input_schema: { type: "object", properties: {} },
+						},
+					]
+					const managed = "checkfu/openai/gpt-4o-mini"
+					const config = { name: "Text intake", harness: "custom", tools }
+					const expectReservation = (response: Response) =>
+						Effect.gen(function* () {
+							expect(response.status).toBe(400)
+							expect(yield* Effect.promise(() => response.json())).toMatchObject({
+								error: { message: expect.stringContaining('"checkfu_generate_text" is reserved') },
+							})
+						})
+
+					yield* expectReservation(yield* post("/v1/agents", { ...config, model: managed }))
+					const external = yield* post("/v1/agents", { ...config, model: "external-text" })
+					expect(external.status).toBe(201)
+					const { id: agent } = yield* Effect.promise(
+						() => external.json() as Promise<{ id: string }>,
+					)
+					const agentPath = `/v1/agents/${agent}`
+					yield* expectReservation(yield* post(agentPath, { model: managed }))
+
+					const env = yield* post("/v1/environments", { name: "Text intake" })
+					expect(env.status).toBe(201)
+					const { id: environment_id } = yield* Effect.promise(
+						() => env.json() as Promise<{ id: string }>,
+					)
+					const created = yield* post("/v1/sessions", { agent, environment_id })
+					expect(created.status).toBe(201)
+					const { id: session } = yield* Effect.promise(
+						() => created.json() as Promise<{ id: string }>,
+					)
+					const sessionPath = `/v1/sessions/${session}`
+
+					const changed = yield* post(agentPath, { model: managed, tools: [] })
+					expect(changed.status).toBe(200)
+					expect(yield* Effect.promise(() => changed.json())).toMatchObject({
+						version: 2,
+						model: { id: managed },
+					})
+					yield* expectReservation(yield* post(agentPath, { tools }))
+					yield* expectReservation(
+						yield* post(`${sessionPath}/runtime`, { harness: "custom", model: managed }),
+					)
+					const pinned = yield* sendRequest(fetch, {
+						method: "GET",
+						path: sessionPath,
+						headers: AUTH_HEADERS,
+					})
+					const saved = yield* Effect.promise(() => pinned.json())
+					expect(saved).toMatchObject({
+						agent: { version: 1, model: { id: "external-text" } },
+					})
+					expect(saved).not.toHaveProperty("runtime")
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it("commits metadata patches under the version guard and keeps historical maps", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 1, 1),
@@ -2053,7 +2133,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 			return existing
 		}
 
-		const executorLayer = makePiTurnExecutorLayer({
+		const executorLayer = makeTurnExecutorLayer({
 			recoverTurn: (name, operationId) =>
 				Effect.gen(function* () {
 					recoverTurnCalls += 1
@@ -2082,10 +2162,10 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 				Layer.provide(SessionInputsUnresolved),
 				Layer.provide(ListingStore.memory),
 				Layer.provide(WebhookEventsNoop),
-				Layer.provide(Layer.fresh(PiDurableHarnessLive)),
+				Layer.provide(Layer.fresh(SessionHarnessLive)),
 			),
 		).pipe(Layer.provide(executorLayer))
-		const HarnessLive = PiDurableHarnessLive.pipe(
+		const HarnessLive = SessionHarnessLive.pipe(
 			Layer.provide(executorLayer),
 			Layer.provide(CheckfuLive),
 		)
@@ -2198,7 +2278,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 			let envIdToMutate: EnvironmentId | null = null
 			let mutateDuringBackoff: (() => Effect.Effect<void>) | null = null
 
-			const executorLayer = makePiTurnExecutorLayer({
+			const executorLayer = makeTurnExecutorLayer({
 				recoverTurn: (name, operationId) =>
 					Effect.gen(function* () {
 						recoverTurnCalls += 1
@@ -2237,10 +2317,10 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					Layer.provide(SessionInputsUnresolved),
 					Layer.provide(ListingStore.memory),
 					Layer.provide(WebhookEventsNoop),
-					Layer.provide(Layer.fresh(PiDurableHarnessLive)),
+					Layer.provide(Layer.fresh(SessionHarnessLive)),
 				),
 			).pipe(Layer.provide(executorLayer))
-			const HarnessLive = PiDurableHarnessLive.pipe(
+			const HarnessLive = SessionHarnessLive.pipe(
 				Layer.provide(executorLayer),
 				Layer.provide(CheckfuLive),
 			)

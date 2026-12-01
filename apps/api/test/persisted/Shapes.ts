@@ -9,7 +9,10 @@ import { Checkfu } from "@checkfu/domain/Checkfu.model"
 import { Webhooks } from "@checkfu/domain/Webhooks.model"
 import { ApiCalls } from "../../src/Api.ts"
 import { DOCUMENT_TABLES } from "../../src/ArtifactData/ArtifactDocuments.ts"
-import { PROVIDER_CREDENTIALS_TABLE } from "../../src/Connection/ProviderCredentials.ts"
+import {
+	PROVIDER_CREDENTIALS_ACTIVE_INDEX,
+	PROVIDER_CREDENTIALS_TABLE,
+} from "../../src/Connection/ProviderCredentials.ts"
 import { CUSTODY_TABLES } from "../../src/Connection/SecretCustody.ts"
 import { OAUTH_GRANTS_TABLE, StoredOAuthGrant } from "../../src/Connection/OAuthGrantStore.ts"
 import {
@@ -454,6 +457,11 @@ export const persistedShapes: ReadonlyArray<PersistedShape> = [
 		id: "provider-credential-table:provider_credentials",
 		kind: "provider-credential-table",
 		schema: Schema.Literal(PROVIDER_CREDENTIALS_TABLE),
+	},
+	{
+		id: "provider-credential-table:provider_credentials_active",
+		kind: "provider-credential-table",
+		schema: Schema.Literal(PROVIDER_CREDENTIALS_ACTIVE_INDEX),
 	},
 	{
 		id: "vault-table:oauth_grants",
