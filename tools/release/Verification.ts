@@ -44,6 +44,7 @@ const suite = {
 	browserAdmission: "apps/app/test/browser-session-admission.test.ts",
 	browserCredentials: "apps/app/test/browser-provider-credential.test.ts",
 	browserCustomUsage: "apps/app/test/browser-custom-harness-usage.test.ts",
+	browserRoutedModel: "apps/app/test/browser-routed-model.test.ts",
 	browserStaticMcp: "apps/app/test/browser-static-mcp-revocation.test.ts",
 	mcp: "apps/mcp/test/Mcp.interoperability.test.ts",
 	api: "apps/api/test/Api.mounted-admission.test.ts",
@@ -142,6 +143,10 @@ const features = {
 	"provider-model-binding": {
 		promise:
 			"Use the Agent's selected model credential, then refuse further turns after revocation without making another provider request or changing recorded usage",
+	},
+	"deepseek-openrouter": {
+		promise:
+			"Choose the routed model, use it for consecutive turns with retained conversation and read the reported charges",
 	},
 	"live-reply": {
 		promise:
@@ -1432,6 +1437,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "deepseek-openrouter",
+		feature: "deepseek-openrouter",
 		group: "harnesses",
 		file: suite.harnesses,
 		promise:
@@ -1439,6 +1445,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["api"],
 		boundary:
 			"Authenticated HTTP, the DeepSeek SDK and Durable Object, and a scripted OpenRouter Messages stream with nullable counters.",
+	},
+	{
+		id: "browser-routed-model",
+		feature: "deepseek-openrouter",
+		group: "browser",
+		file: suite.browserRoutedModel,
+		promise: features["deepseek-openrouter"].promise,
+		surfaces: ["ui"],
+		boundary:
+			"Chrome uses the Agent catalog and starts a Session in the built dashboard. A scripted provider and independent persisted reads verify both requests, recalled context and the reported usage.",
 	},
 	{
 		id: "deepseek-receipt-recovery",
