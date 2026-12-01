@@ -1,0 +1,7 @@
+{
+	"before": "b387d520c921f07cbca3d7d16d3afd3df336841f6e282d5f3ea53b37ef65cd6a",
+	"after": "ac9755be30915f252b70cae0de3bc1a9e4b85286ed9d9e6e570ab0b0c1a7955d",
+	"change": "Accept local Agent and Environment references longer than a remote resource ID in Automation project definitions, and describe those references in the generated project schema.",
+	"compatibility": "HTTP resource IDs retain the existing limit. Local references are resolved relative to their definition and checked inside the project before any request.",
+	"evidence": "The CLI applies long nested paths for both Agent reference forms and an Environment reference. A remote Agent ID over the limit still fails local validation."
+}

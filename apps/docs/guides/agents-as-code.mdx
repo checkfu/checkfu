@@ -58,6 +58,8 @@ The first apply creates the resources and writes `checkfu-lock.json`. Commit the
 
 Omit `schedule` for an on-demand Automation.
 
+An Automation can reference an Agent or Environment by ID or by a file path relative to the Automation definition. A local path can be longer than a resource ID. To pin a local Agent version, use `agent: { path: ../agents/support.md, version: 2 }`.
+
 ## Files
 
 Each file describes one resource. The schemas follow the create requests for Agents, Environments, Automations, Memory Stores, and Vaults. Apply rejects unknown fields.
