@@ -6,6 +6,8 @@ import type { SessionRequest } from "@opencode/plugin/promise/session"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/domain/Session/SessionTypes"
 import { truncateText } from "@checkfu/domain/Session/TextBounds"
 import { SESSION_OUTPUTS_PATH } from "../Workspace/SessionOutputs.ts"
+import type { CapabilityStartContext, LifecycleJobContext } from "agents/lifecycle"
+import { OpenCodeReceiptRecovery } from "./OpenCodeReceiptRecovery.ts"
 import { openCodeRequestUsage } from "./OpenCodeRequestUsage.ts"
 import type { HarnessTurnRequest } from "./TurnContract.ts"
 import type { StartRuntimePreview } from "./TurnPreviews.ts"
@@ -69,14 +71,19 @@ export const openOpenCode = async (options: {
 	const providerID = Provider.ID.make(PROVIDER)
 	const modelID = Model.ID.make(options.first.modelId)
 	const pauses = openCodeToolPauses(options.ctx.storage, options.tools)
+	const receiptRecovery = new OpenCodeReceiptRecovery(options.usage.receipts.recover)
+	const lifecycle = new Lifecycle({ ctx: options.ctx }).use(receiptRecovery)
 	const baseURL = (options.baseUrl ?? DEFAULT_ANTHROPIC_BASE_URL) + "/v1"
 	const usage = openCodeRequestUsage({
 		...options.usage,
 		endpoint: new URL(baseURL + "/messages"),
 		readRequest: options.readRequest,
 		ownsRequest: pauses.ownsRequest,
+		scheduleRecovery: () => receiptRecovery.schedule(),
 	})
-	await usage.recover()
+	if (!receiptRecovery.scheduled()) {
+		await usage.recover()
+	}
 	const foregroundContext = (request: SessionRequest) => {
 		if (request.sessionID !== ROOT_SESSION) {
 			return
@@ -106,10 +113,25 @@ export const openOpenCode = async (options: {
 		}
 		return restored
 	}
-	let tools = await options.tools.list(options.first)
-	let catalogOperation = options.first.operationId
+	const blocked = pauses.isBlocked()
+	let tools = blocked ? [] : await options.tools.list(options.first)
+	let catalogOperation = blocked ? undefined : options.first.operationId
 	let reloadTools: (() => Promise<void>) | undefined
-	const harness = new OpenCodeHarness({
+	class CheckfuOpenCodeHarness extends OpenCodeHarness {
+		override async onStart(context: CapabilityStartContext): Promise<void> {
+			if (!pauses.isBlocked()) {
+				await super.onStart(context)
+			}
+		}
+
+		override async onJob(context: LifecycleJobContext) {
+			// Agents tags the OpenCode wake as recovery work. Idle-close jobs still run.
+			if (!context.job.recoveryLoop || !pauses.isBlocked()) {
+				return super.onJob(context)
+			}
+		}
+	}
+	const harness = new CheckfuOpenCodeHarness({
 		defaults: { model: { providerID, id: modelID } },
 		opencode: ({ storage }: { readonly storage: typeof options.ctx.storage }) =>
 			OpenCodeWorkerd.create({
@@ -265,7 +287,7 @@ export const openOpenCode = async (options: {
 				],
 			}),
 	})
-	const lifecycle = new Lifecycle({ ctx: options.ctx }).use(harness)
+	lifecycle.use(harness)
 	let previewController: AbortController | undefined
 	const closePreviews = () => {
 		previewController?.abort()
@@ -473,6 +495,17 @@ export const openOpenCode = async (options: {
 			}
 		},
 		abort: (id) => harness.abort({ operationId: pauses.cancel(id) }),
-		alarm: () => (pauses.isBlocked() ? Promise.resolve() : lifecycle.alarm()),
+		alarm: async () => {
+			if (receiptRecovery.scheduled()) {
+				return lifecycle.alarm()
+			}
+			try {
+				await usage.recover()
+			} finally {
+				if (!pauses.isBlocked()) {
+					await lifecycle.alarm()
+				}
+			}
+		},
 	}
 }

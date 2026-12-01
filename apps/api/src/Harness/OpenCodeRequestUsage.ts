@@ -27,6 +27,7 @@ export const openCodeRequestUsage = (options: {
 	readonly receipts: ReturnType<typeof makeProviderUsageReceipts>
 	readonly readRequest: (operation: string) => HarnessTurnRequest | undefined
 	readonly ownsRequest: (operation: string, message: string) => boolean
+	readonly scheduleRecovery: () => Promise<void>
 }) => {
 	const session_id = SessionId.make(options.session)
 	const { receipts } = options
@@ -114,15 +115,19 @@ export const openCodeRequestUsage = (options: {
 				)
 			} catch (error) {
 				failedSegment = message
-				await receipts.recover().catch(() => undefined)
-				inFlight = false
+				try {
+					await receipts.recover().catch(options.scheduleRecovery)
+				} finally {
+					inFlight = false
+				}
 				throw error
 			}
 			const settle = (counts?: ProviderTokenCounts) =>
 				(settlement ??= receipts
 					.settle(receiptOf(counts))
-					.catch((error: unknown) => {
+					.catch(async (error: unknown) => {
 						failedSegment = message
+						await options.scheduleRecovery()
 						throw error
 					})
 					.finally(() => {
