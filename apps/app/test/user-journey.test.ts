@@ -388,7 +388,12 @@ const agentJourney = async (apiFetch: typeof globalThis.fetch) => {
 	}
 }
 
-const integrationJourney = async (apiFetch: typeof globalThis.fetch) => {
+const integrationJourney = async (
+	apiFetch: typeof globalThis.fetch,
+	setup: "immediate" | "delayed" | "archived" = "immediate",
+) => {
+	const delayEnvironment = setup === "delayed"
+	const observe = <A>(assert: () => A) => waitFor(assert, { timeout: 6000 })
 	vi.stubGlobal("Request", HttpRequest)
 	vi.stubGlobal("Response", HttpResponse)
 	vi.stubGlobal("Headers", HttpHeaders)
@@ -397,26 +402,146 @@ const integrationJourney = async (apiFetch: typeof globalThis.fetch) => {
 		const agent = await owner.waitForPending(
 			await owner.agents.create({ name: "Source reviewer", model: "gpt-6.2-sol" }),
 		)
-		const empty = await open(apiFetch, `/agents/${agent.id}`)
+		await owner.agents.update(agent.id, { version: 1, system: "Review the source carefully." })
+		const initial = `/agents/${agent.id}?version=1`
+		let createAttempts = 0
+		let sessionWrites = 0
+		let pendingId: string | undefined
+		let environmentState: "signed-out" | "archived" | "active" = "signed-out"
+		const forward: typeof fetch = async (input, init) => {
+			const request = new Request(input, init)
+			const { pathname } = new URL(request.url)
+			if (request.method === "POST" && pathname === "/v1/sessions") {
+				sessionWrites += 1
+			}
+			if (request.method === "POST" && pathname === "/v1/environments") {
+				createAttempts += 1
+				if (delayEnvironment && createAttempts === 1) {
+					return Response.json(
+						{ error: { type: "invalid_request_error", message: "Try the environment again." } },
+						{ status: 400 },
+					)
+				}
+				const saved = await apiFetch(request)
+				if (!saved.ok || setup === "immediate") {
+					return saved
+				}
+				const receipt = (await saved.clone().json()) as { id: string }
+				if (setup === "archived") {
+					const created = await owner.environments.retrieve(receipt.id)
+					await owner.waitForPending(await owner.environments.archive(receipt.id, { version: 1 }))
+					return Response.json(created, { status: 201 })
+				}
+				pendingId = receipt.id
+				return Response.json({ id: pendingId, pending: true }, { status: 202 })
+			}
+			if (
+				request.method === "GET" &&
+				pendingId !== undefined &&
+				pathname === `/v1/environments/${pendingId}`
+			) {
+				if (environmentState === "signed-out") {
+					return Response.json(
+						{ error: { type: "authentication_error", message: "Sign in again." } },
+						{ status: 401 },
+					)
+				}
+				if (environmentState === "archived") {
+					const visible = await owner.environments.retrieve(pendingId)
+					return Response.json({ ...visible, archived_at: "2026-12-01T00:00:00.000Z" })
+				}
+				return apiFetch(request)
+			}
+			return apiFetch(request)
+		}
+		const empty = await open(forward, initial)
 		try {
-			await waitFor(() => expect(button(empty.container, "Use with code")).toBeTruthy())
+			await observe(() => expect(button(empty.container, "Use with code")).toBeTruthy())
 			await click(button(empty.container, "Use with code"))
-			await waitFor(() => expect(link(empty.container, "Create an environment")).toBeTruthy())
+			await observe(() => expect(button(empty.container, "Create an environment")).toBeTruthy())
 			expect(empty.container.querySelector('[aria-label="Integration examples"] code')).toBeNull()
+			const task = "Relis les notes dans le dossier 日本語."
+			await type(field(empty.container, "Example task"), task)
+			await click(button(empty.container, "CLI"))
+			await click(button(empty.container, "Create an environment"))
+			await observe(() => expect(button(empty.container, "Cancel environment setup")).toBeTruthy())
+			await click(button(empty.container, "Cancel environment setup"))
+			expect(field(empty.container, "Example task").value).toBe(task)
+			await click(button(empty.container, "Create an environment"))
+			const environmentName = await observe(() => field(empty.container, "Name"))
+			await type(environmentName, "Workspace from code examples")
+			await submit(environmentName.closest("form"))
+			if (setup === "archived") {
+				await observe(() => expect(button(empty.container, "Reload environments")).toBeTruthy())
+				expect(empty.container.querySelector("pre code")).toBeNull()
+				expect(button(empty.container, "Create an environment")).toBeTruthy()
+				expect(field(empty.container, "Example task").value).toBe(task)
+				expect(empty.location().url).toContain(initial)
+				expect(createAttempts).toBe(1)
+				expect(sessionWrites).toBe(0)
+				return
+			}
+			if (delayEnvironment) {
+				await observe(() =>
+					expect(empty.container.textContent).toContain("Try the environment again."),
+				)
+				expect(field(empty.container, "Example task").value).toBe(task)
+				expect(field(empty.container, "Name").value).toBe("Workspace from code examples")
+				await submit(environmentName.closest("form"))
+				await observe(() => expect(empty.container.textContent).toContain("Change accepted"))
+				expect(button(empty.container, "Create environment")).toHaveProperty("disabled", true)
+				expect(button(empty.container, "Cancel environment setup")).toHaveProperty("disabled", true)
+				expect(link(empty.container, "Sign in (new tab)").target).toBe("_blank")
+				expect(empty.container.querySelector("pre code")).toBeNull()
+				environmentState = "archived"
+				await click(button(empty.container, "Check change"))
+				await observe(() =>
+					expect(empty.container.textContent).toContain("This environment is archived."),
+				)
+				expect(
+					[...empty.container.querySelectorAll("button")].some(
+						(item) => item.textContent === "Use this environment",
+					),
+				).toBe(false)
+				expect(button(empty.container, "Cancel environment setup")).toHaveProperty(
+					"disabled",
+					false,
+				)
+				expect(empty.container.querySelector("pre code")).toBeNull()
+				environmentState = "active"
+				await click(button(empty.container, "Check change"))
+				const useEnvironment = await observe(() => button(empty.container, "Use this environment"))
+				await click(useEnvironment)
+			}
+			await observe(() =>
+				expect(empty.container.querySelector("pre code")?.textContent).toContain(task),
+			)
+			const { data } = await owner.environments.list()
+			const created = data.filter(({ name }) => name === "Workspace from code examples")
+			expect(created).toHaveLength(1)
+			expect(createAttempts).toBe(delayEnvironment ? 2 : 1)
+			expect(sessionWrites).toBe(0)
+			expect(empty.location().url).toContain(initial)
+			expect(field(empty.container, "Example task").value).toBe(task)
+			expect(button(empty.container, "CLI").getAttribute("aria-pressed")).toBe("true")
+			expect(empty.container.querySelector("pre code")?.textContent).toContain(created[0]?.id)
+			expect(empty.container.querySelector("pre code")?.textContent).toContain('"version":1')
 		} finally {
 			await empty.unmount()
+		}
+		if (delayEnvironment) {
+			return
 		}
 		const name = "Reports workspace"
 		const first = await owner.waitForPending(await owner.environments.create({ name }))
 		const chosen = await owner.waitForPending(await owner.environments.create({ name }))
-		await owner.agents.update(agent.id, { version: 1, system: "Review the source carefully." })
 		const supportedUrl = "https://api.test/workspace/v1/v1"
 		let endpoint = supportedUrl
 		const page = await open(apiFetch, `/agents/${agent.id}`, () => endpoint)
 		try {
-			await waitFor(() => expect(button(page.container, "Use with code")).toBeTruthy())
+			await observe(() => expect(button(page.container, "Use with code")).toBeTruthy())
 			await click(button(page.container, "Use with code"))
-			await waitFor(() => expect(page.container.querySelector("pre code")).not.toBeNull())
+			await observe(() => expect(page.container.querySelector("pre code")).not.toBeNull())
 			const control = [...page.container.querySelectorAll("label")].find(
 				(label) => label.textContent === "Example environment",
 			)?.control
@@ -488,12 +613,12 @@ const integrationJourney = async (apiFetch: typeof globalThis.fetch) => {
 					vi.setSystemTime(now)
 				}
 			})
-			await waitFor(() => expect(page.container.textContent).toContain("Use https:// instead."))
+			await observe(() => expect(page.container.textContent).toContain("Use https:// instead."))
 			expect(page.container.querySelector('[aria-label="Integration examples"] code')).toBeNull()
 			expect(page.container.querySelector('[aria-label^="Copy"][aria-label$="example"]')).toBeNull()
 			endpoint = supportedUrl
 			await click(button(page.container, "Retry"))
-			await waitFor(() =>
+			await observe(() =>
 				expect(
 					page.container.querySelector('[aria-label="Integration examples"] code'),
 				).not.toBeNull(),
@@ -1385,6 +1510,32 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 				Effect.gen(function* () {
 					const server = yield* makeTestServer
 					yield* Effect.promise(() => integrationJourney(server.apiFetch))
+				}).pipe(Effect.scoped),
+			)
+			expect(consoleErrors).toEqual([])
+		},
+	)
+	it(
+		"keeps the first Environment setup on the Agent through a failed create and delayed receipt",
+		{ timeout: 20_000, tags: ["acceptance", "ui-integration-examples"] },
+		async () => {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const server = yield* makeTestServer
+					yield* Effect.promise(() => integrationJourney(server.apiFetch, "delayed"))
+				}).pipe(Effect.scoped),
+			)
+			expect(consoleErrors).toEqual([])
+		},
+	)
+	it(
+		"keeps an Environment archived before the refreshed inventory out of Agent examples",
+		{ timeout: 20_000, tags: ["acceptance", "ui-integration-examples"] },
+		async () => {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const server = yield* makeTestServer
+					yield* Effect.promise(() => integrationJourney(server.apiFetch, "archived"))
 				}).pipe(Effect.scoped),
 			)
 			expect(consoleErrors).toEqual([])
