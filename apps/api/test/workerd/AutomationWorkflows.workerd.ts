@@ -82,7 +82,8 @@ describe("automation workflows through native Workers", () => {
 					timeout: 120_000,
 					tags: ["acceptance", `automation-workflow-${surface}`],
 				},
-				async ({ signal }) => {
+				async ({ signal, task }) => {
+					Object.assign(task.meta, { candidateIntegrity: installed.candidateIntegrity })
 					const client = await installed.connect(worker.baseUrl, agentId, environmentId, signal)
 					if (surface === "mcp") {
 						await expect.poll(() => mcpAddress(worker.logs), { timeout: 30_000 }).toBeDefined()
