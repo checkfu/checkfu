@@ -2,8 +2,23 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Stream from "effect/Stream"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
-import { APIConnectionError } from "./Errors.ts"
+import { APIConnectionError, CheckfuConfigError } from "./Errors.ts"
 import { cancelResponseBody, streamResponseBody } from "./Transport.ts"
+
+export interface DownloadLimits {
+	/** Maximum response bytes to buffer. The SDK's file limit still applies. */
+	readonly maxBytes?: number | undefined
+}
+
+export const downloadByteLimit = (maxBytes: number | undefined, ceiling: number) => {
+	const requested = maxBytes === undefined ? ceiling : maxBytes
+	if (!Number.isSafeInteger(requested) || requested < 0) {
+		return Effect.fail(
+			new CheckfuConfigError({ message: "maxBytes must be a non-negative safe integer." }),
+		)
+	}
+	return Effect.succeed(Math.min(requested, ceiling))
+}
 
 const byteCount = (value: string | undefined): bigint | undefined =>
 	value !== undefined && /^\d+$/u.test(value) ? BigInt(value) : undefined

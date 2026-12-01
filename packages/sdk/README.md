@@ -185,6 +185,18 @@ const bytes: Uint8Array = await client.files.content(file.id) // or client.files
 `body` can be a `Uint8Array`, `ArrayBuffer` or `Blob`. Attach a file to a session with
 `resources: [{ type: "file", file_id: file.id }]`, or use it in an artifact version.
 
+Set `maxBytes` on `files.content` (or `files.download`) and
+`artifacts.versions.content` to limit the bytes buffered by the Promise or Effect client.
+The SDK cancels a response that exceeds the limit and returns an error without retrying.
+The option takes a non-negative safe integer and cannot raise the SDK's download limit.
+
+```ts
+const preview = await client.files.content(file.id, { maxBytes: 16 * 1024 })
+const versionFile = await client.artifacts.versions.content(artifactId, version, { file: "report.txt" }, {
+	maxBytes: 16 * 1024,
+})
+```
+
 ## Pausing and resuming a turn
 
 Both examples return control when the stream reports an idle or terminated session. A `requires_action` stop leaves the turn paused, with `stop_reason.event_ids` identifying the tool calls that need answers. Read each tool call and send a `user.tool_confirmation` for an `agent.mcp_tool_use` or a `user.custom_tool_result` for an `agent.custom_tool_use`. Then call `sessions.events.stream(session.id, { after: pauseSequence })` with the paused event's `seq` to continue reading that turn.
