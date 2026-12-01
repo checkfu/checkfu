@@ -31,7 +31,12 @@ import {
 	MAX_SESSION_BODY_BYTES,
 	MAX_SESSION_INITIAL_MESSAGES_BYTES,
 } from "../src/Limits.ts"
-import { ArtifactId, MAX_SESSION_INITIAL_EVENTS, PublicationAddress } from "../src/Schemas.ts"
+import {
+	ArtifactId,
+	AutomationId,
+	MAX_SESSION_INITIAL_EVENTS,
+	PublicationAddress,
+} from "../src/Schemas.ts"
 import { INTERNAL_EFFECT_RUNTIME } from "../src/Client.ts"
 import {
 	executePaginatedPromise,
@@ -86,7 +91,76 @@ import type {
 	ResultOf,
 } from "../src/index.ts"
 
-describe("stable keyed JSON retry", () => {
+describe("stable JSON retry", () => {
+	it.each(["promise", "effect"] as const)(
+		"replays an eligible unkeyed write with the original encoded body in %s",
+		async (facade) => {
+			const firstRequest = Promise.withResolvers<void>()
+			const retry = Promise.withResolvers<void>()
+			const original = {
+				type: "webhook" as const,
+				automation_id: AutomationId.make("aut_original"),
+			}
+			const draft = { ...original }
+			const editedId = AutomationId.make("aut_edited")
+			const writes: Array<{ readonly body: string; readonly key: string | null }> = []
+			const id = "inb_000000000000000000000001"
+			const receipt = {
+				...original,
+				id,
+				path: `/v1/incoming/${id}`,
+				signing_secret: "fixture",
+			}
+			const fetch: typeof globalThis.fetch = async (input, init) => {
+				const request = toWebRequest(input, init)
+				writes.push({ body: await request.text(), key: request.headers.get("idempotency-key") })
+				if (writes.length === 1) {
+					firstRequest.resolve()
+					await retry.promise
+					return jsonResponse(
+						{
+							type: "error",
+							error: { type: "rate_limit_error", message: "Retry." },
+							request_id: "req_retry",
+						},
+						429,
+						{ "retry-after": "0" },
+					)
+				}
+				return jsonResponse(
+					{ ...receipt, automation_id: writes.length === 2 ? original.automation_id : editedId },
+					201,
+				)
+			}
+			const options = { apiKey: "ck_test", baseUrl: "http://localhost:1337", maxRetries: 1, fetch }
+			const promise = new Checkfu(options)
+			try {
+				const run =
+					facade === "promise"
+						? () => promise.inboundBindings.create(draft).withResponse()
+						: () =>
+								Effect.runPromise(
+									Effect.flatMap(CheckfuClient, (client) =>
+										client.inboundBindings.create(draft, { withResponse: true }),
+									).pipe(Effect.provide(CheckfuClient.layerFetch(options))),
+								)
+				const inFlight = run()
+				await firstRequest.promise
+				draft.automation_id = editedId
+				retry.resolve()
+				expect(await inFlight).toMatchObject({ data: receipt, status: 201 })
+				expect(writes).toEqual(
+					Array.from({ length: 2 }, () => ({ body: JSON.stringify(original), key: null })),
+				)
+				expect(await run()).toMatchObject({ data: { automation_id: "aut_edited" }, status: 201 })
+				expect(writes[2]).toEqual({ body: JSON.stringify(draft), key: null })
+			} finally {
+				retry.resolve()
+				await promise.close()
+			}
+		},
+	)
+
 	it("keeps private replay bytes when custom fetch edits the body after each send", async () => {
 		const sent: Array<{ readonly key: string | null; readonly body: unknown }> = []
 		const client = new Checkfu({
