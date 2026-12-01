@@ -479,7 +479,11 @@ it("requires every OAuth dispatch case with distinct identities, matching source
 		}
 		return matrix(source, [input]).cases.find(({ id }) => id === "oauth-request-dispatch")?.status
 	}
-	const names = Array.from({ length: 32 }, (_, i) => `case ${i}`)
+	const count = journeys.find(({ id }) => id === "oauth-request-dispatch")?.expectedCases
+	if (count === undefined) {
+		throw new Error("OAuth dispatch must require its registered cases.")
+	}
+	const names = Array.from({ length: count }, (_, i) => `case ${i}`)
 	expect(run(names)).toBe("passed")
 	expect(run(names.slice(1))).toBe("unverified")
 	expect(run([...names, "extra"])).toBe("unverified")
