@@ -40,6 +40,7 @@ const suite = {
 	codingBrowser: "apps/app/test/browser-coding-journey.test.ts",
 	browserFiles: "apps/app/test/browser-file-upload.test.ts",
 	browserInbound: "apps/app/test/browser-inbound-delivery.test.ts",
+	browserLinearAutomation: "apps/app/test/browser-linear-automation.test.ts",
 	browserIntegrationCatalog: "apps/app/test/browser-integration-catalog.test.ts",
 	browserMemory: "apps/app/test/browser-memory-journey.test.ts",
 	browserAdmission: "apps/app/test/browser-session-admission.test.ts",
@@ -238,6 +239,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["api"],
 		boundary:
 			"HTTP through Workerd, native Durable Object storage and alarms, GitHub issue creation and signed redelivery through Emulate, and simulated model and Discord HTTP services",
+	},
+	{
+		id: "browser-linear-automation",
+		group: "browser",
+		file: suite.browserLinearAutomation,
+		promise:
+			"Save a model key and MCP credential in Chrome, configure a Linear automation, and read the exact issue after OAuth expiry and duplicate delivery",
+		surfaces: ["ui", "api"],
+		boundary:
+			"Chrome and the built dashboard with native API, Connection and harness Workers, signed Linear event fixture, and local model and OAuth MCP services",
 	},
 	{
 		id: "browser-inbound-delivery",

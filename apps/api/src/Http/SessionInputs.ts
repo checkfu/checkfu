@@ -497,7 +497,13 @@ export const SessionInputsLive = SessionInputs.toLayer(
 								? { machine_credentials: given.machine_credentials }
 								: {}),
 							resources: given.resources,
-							initial: { type: "start", content: messageContent(args.text) },
+							initial: {
+								type: "start",
+								content: messageContent(args.text),
+								...(args.incoming_event === undefined
+									? {}
+									: { incoming_event: args.incoming_event }),
+							},
 						}),
 						{ commandId: args.session_id },
 					)

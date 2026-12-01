@@ -43,6 +43,13 @@ const reply = async (response: ServerResponse, value: Response) => {
 	}
 	response.end()
 }
+const failedReply = (response: ServerResponse, message: string) => {
+	if (response.headersSent) {
+		response.destroy()
+		return
+	}
+	response.writeHead(500).end(message)
+}
 const portOf = (server: ReturnType<typeof httpServer>): number => {
 	const address = server.address()
 	assert.ok(address !== null && typeof address !== "string")
@@ -67,10 +74,12 @@ export const withOAuthBrowser = async <A>(
 			readonly credential: unknown
 		}>
 		readonly attach: (gateway: string) => void
+		readonly attachModel: (baseUrl: string) => void
 	}) => Promise<A>,
+	options: { readonly issue?: { readonly id: string; readonly title: string } } = {},
 ): Promise<A> => {
 	const directory = await mkdtemp(join(tmpdir(), "oauth-browser-"))
-	const mcp = await startFakeMcpServer(null, { modern: true })
+	const mcp = await startFakeMcpServer(null, { modern: true, ...options })
 	let secure: ReturnType<typeof httpsServer> | undefined
 	let network: ReturnType<typeof httpServer> | undefined
 	try {
@@ -94,6 +103,7 @@ export const withOAuthBrowser = async <A>(
 			"subjectAltName=DNS:dashboard.workspace.test,DNS:auth.provider.test,DNS:tools.resource.test",
 		])
 		let gateway: string | undefined
+		let modelUrl: string | undefined
 		const approvals = new Map<string, URL>()
 		const callbacks: Array<{ readonly session: boolean; readonly attempt: boolean }> = []
 		const confirmations: Array<{ readonly session: boolean; readonly origin: string | null }> = []
@@ -209,7 +219,7 @@ export const withOAuthBrowser = async <A>(
 					}
 					return reply(outgoing, await handleProvider(await webRequest(incoming, url.href)))
 				})().catch(() => {
-					outgoing.writeHead(500).end("The browser fixture failed.")
+					failedReply(outgoing, "The browser fixture failed.")
 				})
 			},
 		)
@@ -229,10 +239,13 @@ export const withOAuthBrowser = async <A>(
 				const target = incoming.headers["x-fixture-provider-url"]
 				assert.equal(typeof target, "string")
 				const url = new URL(String(target))
+				if (url.href === "https://api.openai.com/v1/responses" && modelUrl !== undefined) {
+					return reply(outgoing, await fetch(await webRequest(incoming, modelUrl)))
+				}
 				assert.ok(["tools.resource.test", "auth.provider.test"].includes(url.hostname))
 				return reply(outgoing, await handleProvider(await webRequest(incoming, url.href)))
 			})().catch(() => {
-				outgoing.writeHead(500).end("The provider fixture failed.")
+				failedReply(outgoing, "The provider fixture failed.")
 			})
 		})
 		await new Promise<void>((resolve, reject) => {
@@ -253,6 +266,9 @@ export const withOAuthBrowser = async <A>(
 			starts,
 			attach: (url) => {
 				gateway = url
+			},
+			attachModel: (baseUrl) => {
+				modelUrl = `${baseUrl}/responses`
 			},
 			browserArguments: [
 				"--ignore-certificate-errors-spki-list=" + spki,

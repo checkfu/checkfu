@@ -66,6 +66,8 @@ const startAutomationRun = Effect.gen(function* () {
 				}),
 			)
 		const inputs = state.session_inputs
+		const incoming =
+			event.incoming_event === undefined ? {} : { incoming_event: event.incoming_event }
 		const outcome = yield* inputs === undefined
 			? opening
 					.send(
@@ -77,6 +79,7 @@ const startAutomationRun = Effect.gen(function* () {
 							environment_id: BoundedEnvironmentId.make(state.environment_id),
 							title: state.name,
 							content: messageContent(state.text),
+							...incoming,
 						}),
 						{ commandId: event.session_id },
 					)
@@ -103,6 +106,7 @@ const startAutomationRun = Effect.gen(function* () {
 						environment_id: state.environment_id,
 						title: state.name,
 						text: state.text,
+						...incoming,
 						inputs,
 					})
 					.pipe(

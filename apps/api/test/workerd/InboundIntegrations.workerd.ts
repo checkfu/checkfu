@@ -294,15 +294,22 @@ it(
 				event: "Issue.create",
 			})
 			expect(linear.signing_secret).toBeUndefined()
-			const linearPost = (timestamp: number, key = token) =>
+			const issueId = "04d123b2-91aa-4db5-bd28-de850acd2e52"
+			const privateIssueText = "Raw issue description must stay out of the session."
+			const linearPost = (
+				timestamp: number,
+				key = token,
+				dataId = issueId,
+				organizationId = account,
+			) =>
 				signedPost(
 					linear.path,
 					{
 						type: "Issue",
 						action: "create",
 						webhookTimestamp: timestamp,
-						organizationId: account,
-						data: { id: "issue" },
+						organizationId,
+						data: { id: dataId, description: privateIssueText },
 					},
 					key,
 					"linear-signature",
@@ -371,7 +378,10 @@ it(
 			expect(JSON.stringify(listing.body)).not.toContain(token)
 			expect(JSON.stringify(listing.body)).not.toContain(githubSecret)
 
-			for (const deliver of [() => linearPost(Date.now()), () => notionPost(notionEvent)]) {
+			for (const [type, deliver] of [
+				["linear", () => linearPost(Date.now())],
+				["notion", () => notionPost(notionEvent)],
+			] as const) {
 				const [first, again] = await Promise.all([deliver(), deliver()])
 				expect(first.status, await first.clone().text()).toBe(200)
 				expect(again.status, await again.clone().text()).toBe(200)
@@ -381,6 +391,9 @@ it(
 					run.session_id,
 					(session) => session.status === "idle" && session.turn === 1,
 				)
+				const events = JSON.stringify(await api.listAllEvents(run.session_id))
+				expect(events.includes(issueId)).toBe(type === "linear")
+				expect(events).not.toContain(privateIssueText)
 			}
 			expect(provider.requests).toHaveLength(5)
 			expect((await listRuns()).body.data).toHaveLength(5)
@@ -391,7 +404,25 @@ it(
 			).toBe(204)
 			expect((await linearPost(Date.now())).status).toBe(401)
 			expect((await linearPost(Date.now(), rotated)).status).toBe(200)
+			const otherOrganization = await linearPost(
+				Date.now(),
+				rotated,
+				issueId,
+				"another-organization",
+			)
+			expect(await otherOrganization.json()).toEqual({ status: "ignored" })
 			expect((await listRuns()).body.data).toHaveLength(5)
+			const malformed = "x".repeat(36)
+			const withoutContext = await linearPost(Date.now(), rotated, malformed)
+			expect(withoutContext.status).toBe(200)
+			const { session_id } = (await withoutContext.json()) as { readonly session_id: string }
+			await api.waitForSession(
+				session_id,
+				(session) => session.status === "idle" && session.turn === 1,
+			)
+			const safeEvents = JSON.stringify(await api.listAllEvents(session_id))
+			expect(safeEvents).not.toContain(malformed)
+			expect(safeEvents).not.toContain("Linear issue ID")
 			expect((await api.apiFetch(`${bindings}/${notion.id}`, { method: "DELETE" })).status).toBe(
 				204,
 			)

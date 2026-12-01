@@ -12,6 +12,7 @@ import {
 	SessionTitle,
 } from "../Session/SessionTypes.ts"
 import { AutomationSessionInputsText } from "./AutomationTypes.ts"
+import { IncomingAutomationEvent } from "./IncomingAutomationEvent.ts"
 
 export const SessionInputsRefused = Schema.TaggedStruct("SessionInputsRefused", {
 	error_type: ErrorType,
@@ -32,6 +33,7 @@ export class SessionInputs extends Domain.ExternalSystem("SessionInputs", {
 			environment_id: ResourceId,
 			title: Schema.NullOr(SessionTitle),
 			text: MessageText,
+			incoming_event: Schema.optionalKey(IncomingAutomationEvent),
 			inputs: AutomationSessionInputsText,
 		},
 		error: [SessionInputsRefused, SessionInputsUnavailable],

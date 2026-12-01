@@ -23,6 +23,7 @@ import {
 	RecordAutomationRunStarted,
 } from "./RecordAutomationRunStarted.command.ts"
 import { AutomationFired, RunAutomation } from "./RunAutomation.command.ts"
+import type { IncomingAutomationEvent } from "./IncomingAutomationEvent.ts"
 import { SuspendAutomation } from "./SuspendAutomation.command.ts"
 import { AutomationUnpaused, ResumeAutomation } from "./ResumeAutomation.command.ts"
 import { AutomationUpdated } from "./UpdateAutomation.command.ts"
@@ -55,12 +56,14 @@ const fired = (
 	state: AutomationState,
 	trigger: "schedule" | "manual",
 	scheduled_at: number | null,
+	incoming_event?: IncomingAutomationEvent,
 ) =>
 	new AutomationFired({
 		run: state.runs + 1,
 		session_id: sessionIdOfNextRun(automation_id, state.runs),
 		trigger,
 		scheduled_at,
+		...(incoming_event === undefined ? {} : { incoming_event }),
 	})
 
 export class Automation extends Domain.Aggregate("Automation", {
@@ -262,14 +265,14 @@ export class Automation extends Domain.Aggregate("Automation", {
 				),
 			]
 		},
-		RunAutomation: (state, _cmd, ctx) => {
+		RunAutomation: (state, cmd, ctx) => {
 			if (state.status === "") {
 				return new AutomationNotFound({ automation_id: ctx.id })
 			}
 			if (state.status === "archived") {
 				return new AutomationArchivedError({ automation_id: ctx.id })
 			}
-			return [fired(ctx.id, state, "manual", null)]
+			return [fired(ctx.id, state, "manual", null, cmd.incoming_event)]
 		},
 		FireAutomation: (state, cmd, ctx) => {
 			if (
