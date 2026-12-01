@@ -526,17 +526,10 @@ export const getPendingReadiness = (value: unknown): PendingReadiness | undefine
 		return undefined
 	}
 	if ("pending" in value && value.pending === true && "type" in value) {
-		if (value.type === "deployment_run") {
-			return { kind: "create" }
-		}
 		if (value.type === "agent" && "version" in value && validVersion(value.version)) {
 			return { kind: "min-version", field: "version", minVersion: value.version }
 		}
-		if (
-			(value.type === "automation" || value.type === "deployment") &&
-			"revision" in value &&
-			validVersion(value.revision)
-		) {
+		if (value.type === "automation" && "revision" in value && validVersion(value.revision)) {
 			return { kind: "min-version", field: "revision", minVersion: value.revision }
 		}
 	}

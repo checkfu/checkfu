@@ -44,7 +44,7 @@ checkfu agents create < agent.yaml
 checkfu agents update --agent-id "$AGENT_ID" --system @prompt.md
 ```
 
-Writes that accept one take `--idempotency-key`. `sessions:events send`, `deployments create`, `automations create`, and `files upload` generate a key if omitted and print it to stderr. Paginated list commands take `--limit` and `--page`. `sessions:resources list` returns all remaining resources when you omit `--limit`.
+Writes that accept one take `--idempotency-key`. `sessions:events send`, `automations create`, and `files upload` generate a key if omitted and print it to stderr. Paginated list commands take `--limit` and `--page`. `sessions:resources list` returns all remaining resources when you omit `--limit`.
 
 ## Sessions
 
@@ -109,9 +109,7 @@ There is one command per HTTP endpoint. Path parameters become flags such as `--
 | `vaults:credentials`      | `create`, `list`, `retrieve`, `update`, `archive`, `delete`                                  |
 | `automations`             | `create`, `list`, `retrieve`, `update`, `pause`, `unpause`, `run`, `archive`                 |
 | `automations:runs`        | `list`, `retrieve`                                                                           |
-| `automation-runs`         | `retrieve`                                                                                   |
-| `deployments`             | `create`, `list`, `retrieve`, `update`, `pause`, `unpause`, `run`, `archive`                 |
-| `deployment-runs`         | `list`, `retrieve`                                                                           |
+| `automation-runs`         | `list`, `retrieve`                                                                           |
 | `models`                  | `list`                                                                                       |
 | `webhooks`                | `create`, `list`, `retrieve`, `update`, `pause`, `resume`, `rotate-secret`, `test`, `delete` |
 | `webhooks:deliveries`     | `list`, `retrieve`, `redeliver`                                                              |

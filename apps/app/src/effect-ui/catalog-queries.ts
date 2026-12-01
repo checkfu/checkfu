@@ -82,13 +82,15 @@ const read = async (
 			})
 		case "automations":
 			return pageOf(await readers.automations(page, signal), (automation) => {
-				const { expression, timezone } = automation.schedule
+				const schedule = automation.schedule
 				const next = automation.upcoming_runs_at[0]
 				return {
 					id: automation.id,
 					name: automation.name,
 					cells: [
-						{ _tag: "Schedule", expression, timezone },
+						schedule === null
+							? text("On demand", "muted")
+							: { _tag: "Schedule", expression: schedule.expression, timezone: schedule.timezone },
 						{
 							_tag: "Badge",
 							value: automation.status.charAt(0).toUpperCase() + automation.status.slice(1),
@@ -99,7 +101,10 @@ const read = async (
 										? "yellow"
 										: "gray",
 						},
-						text(next === undefined ? "—" : firingLabel(next, timezone), "muted"),
+						text(
+							next === undefined ? "—" : firingLabel(next, schedule?.timezone ?? "UTC"),
+							"muted",
+						),
 						automation.last_run_at === null
 							? text("Never", "muted")
 							: updated(automation.last_run_at),

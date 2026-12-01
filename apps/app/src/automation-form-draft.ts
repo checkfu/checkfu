@@ -41,8 +41,8 @@ export const draftOf = (automation: JsonAutomation): AutomationDraft => ({
 	agentId: automation.agent.id,
 	environmentId: automation.environment_id,
 	message: messageOf(automation),
-	expression: automation.schedule.expression,
-	timezone: automation.schedule.timezone,
+	expression: automation.schedule?.expression ?? "",
+	timezone: automation.schedule?.timezone ?? "",
 	agentPin: automation.agent,
 	context: contextOf(automation),
 })

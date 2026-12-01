@@ -9,7 +9,7 @@ export const InboundEndpoint = Schema.Struct({
 	id: Schema.String,
 	type: InboundSource,
 	path: Schema.String,
-	deployment_id: Schema.String,
+	automation_id: Schema.String,
 })
 const Summary = Schema.Struct({
 	...InboundEndpoint.fields,
@@ -85,7 +85,7 @@ export class EndpointAutomationChoices extends Query.Service<EndpointAutomationC
 		Effect.gen(function* () {
 			const { data } = yield* Effect.tryPromise({
 				try: (signal) =>
-					apiRequest("deployments.list", { query: { limit: 100, order: "desc" }, signal }),
+					apiRequest("automations.list", { query: { limit: 100, order: "desc" }, signal }),
 				catch: collectionError,
 			})
 			const choices = data
@@ -95,10 +95,9 @@ export class EndpointAutomationChoices extends Query.Service<EndpointAutomationC
 				return choices
 			}
 			const retrieve = Effect.tryPromise({
-				try: (signal) => checkfu.deployments.retrieve(selected, signal),
+				try: (signal) => checkfu.automations.retrieve(selected, signal),
 				catch: collectionError,
 			}).pipe(Effect.catchIf(missingAutomation, () => Effect.undefined))
-			// The form can return with an accepted automation ID before either read sees it.
 			for (const delay of [0, 200, 400, 800, 1600]) {
 				if (delay > 0) {
 					yield* Effect.sleep(delay)

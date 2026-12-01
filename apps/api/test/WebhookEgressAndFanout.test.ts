@@ -380,10 +380,10 @@ describe("WebhookEventsLive isolation, event-time bounds, and resumable batched 
 					parent: "automation_id",
 				},
 				{
-					id: "whe_both",
-					types: "automation_run.succeeded,deployment_run.succeeded",
-					expected: "deployment_run.succeeded",
-					parent: "deployment_id",
+					id: "whe_explicit",
+					types: "automation_run.succeeded",
+					expected: "automation_run.succeeded",
+					parent: "automation_id",
 				},
 			]) {
 				const id = WebhookId.make(subscription.id)

@@ -18,6 +18,8 @@ import { automationQuery, environmentChoices } from "../src/queries.ts"
 import { routeTree } from "../src/routeTree.gen.ts"
 import { button, click, mount, newQueryClient, settle, stubApi, submit, type } from "./dom.tsx"
 
+const schedule = { type: "cron" as const, expression: "0 9 * * *", timezone: "UTC" }
+
 const automation: JsonAutomation = {
 	id: "auto_1",
 	type: "automation",
@@ -28,7 +30,7 @@ const automation: JsonAutomation = {
 	initial_events: [
 		{ type: "user.message", content: [{ type: "text", text: "Write the report." }] },
 	],
-	schedule: { type: "cron", expression: "0 9 * * *", timezone: "UTC" },
+	schedule,
 	status: "active",
 	pause_reason: null,
 	resources: [],
@@ -200,7 +202,12 @@ const editor = async ({
 						? { id: body.agent.id, version: body.agent.version ?? latestAgentVersion }
 						: current.agent,
 				name: body.name ?? current.name,
-				schedule: { ...current.schedule, ...body.schedule },
+				schedule:
+					body.schedule === undefined
+						? current.schedule
+						: body.schedule === null
+							? null
+							: { ...(current.schedule ?? schedule), ...body.schedule },
 			})
 			writeAccepted = true
 			if (pending) {
@@ -805,7 +812,7 @@ it("waits for the newer revision, retries a disjoint edit, and settles the accep
 	const page = await editor({ pending: true, lagOnConflict: true })
 	try {
 		await type(field(page.container, "Schedule"), "0 10 * * *")
-		page.advance({ schedule: { ...automation.schedule, timezone: "Asia/Tokyo" } })
+		page.advance({ schedule: { ...schedule, timezone: "Asia/Tokyo" } })
 		await submit(page.container.querySelector("form"))
 		await waitFor(() => expect(page.container.querySelector("form")).toBeNull())
 		expect(page.writes()).toEqual([

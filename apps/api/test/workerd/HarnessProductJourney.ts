@@ -1,4 +1,4 @@
-import type { CreateDeploymentBody, SendSessionEventsBody } from "@checkfu/sdk/Api"
+import type { CreateAutomationBody, SendSessionEventsBody } from "@checkfu/sdk/Api"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { expect } from "vitest"
@@ -78,7 +78,7 @@ export const productJourneyStep = (
 }
 
 export interface AutomationHandoffActions {
-	readonly create: (body: typeof CreateDeploymentBody.Encoded, key: string) => Promise<string>
+	readonly create: (body: typeof CreateAutomationBody.Encoded, key: string) => Promise<string>
 	readonly run: (id: string, key: string) => Promise<{ readonly run: number }>
 	readonly answer: (session: string, body: typeof SendSessionEventsBody.Encoded) => Promise<void>
 }

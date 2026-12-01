@@ -29,7 +29,7 @@ it.skipIf(!required && !chrome)(
 		}
 		const discord = {
 			type: "discord",
-			deployment_id: automation.id,
+			automation_id: automation.id,
 			application_id: "101001001001001001",
 			guild_id: "202002002002002002",
 			channel_id: "303003003003003003",
@@ -43,7 +43,7 @@ it.skipIf(!required && !chrome)(
 				expect(await request.json()).toEqual(discord)
 				const id = "inb_000000000000000000000001"
 				return Response.json(
-					{ id, path: `/v1/incoming/${id}`, type: discord.type, deployment_id: automation.id },
+					{ id, path: `/v1/incoming/${id}`, type: discord.type, automation_id: automation.id },
 					{ status: 201 },
 				)
 			}
@@ -55,7 +55,7 @@ it.skipIf(!required && !chrome)(
 					return Response.json(vault)
 				case "/v1/inbound_bindings":
 					return Response.json({ data: [], next_cursor: null })
-				case "/v1/deployments":
+				case "/v1/automations":
 					return Response.json({ data: [automation], next_page: null })
 				default:
 					return Response.json({ data: [], next_page: null })

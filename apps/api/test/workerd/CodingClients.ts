@@ -8,7 +8,7 @@ import type { CallToolRequestParams } from "@modelcontextprotocol/client"
 import type {
 	AutomationRunQueued,
 	CreateAgentBody,
-	CreateDeploymentBody,
+	CreateAutomationBody,
 	CreateSessionBody,
 	ListSessionEventsResponse,
 	SendSessionEventsBody,
@@ -182,7 +182,7 @@ export const installCodingClients = async () => {
 				}
 				const createAutomation = async (
 					surface: "sdk" | "cli",
-					body: typeof CreateDeploymentBody.Encoded,
+					body: typeof CreateAutomationBody.Encoded,
 					key: string,
 				) =>
 					decodeId(
@@ -287,7 +287,7 @@ export const installCodingClients = async () => {
 									],
 						)
 					},
-					applyAutomation: async (body: typeof CreateDeploymentBody.Encoded) => {
+					applyAutomation: async (body: typeof CreateAutomationBody.Encoded) => {
 						const project = join(root, "project")
 						const directory = join(project, "automations")
 						await mkdir(directory, { recursive: true })
@@ -394,7 +394,7 @@ export const codingMcpClient = async (
 			await call("sessions_archiveSession", { path: { session_id } })
 		},
 	}
-	const createAutomation = async (body: typeof CreateDeploymentBody.Encoded, key: string) => {
+	const createAutomation = async (body: typeof CreateAutomationBody.Encoded, key: string) => {
 		const discovered = await client.listTools()
 		expect(discovered.tools.map(({ name }) => name)).toEqual(
 			expect.arrayContaining([

@@ -1001,7 +1001,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						...dates,
 						...(query.agent_id === undefined ? {} : { agent_id: query.agent_id }),
 						...(query.agent_version === undefined ? {} : { agent_version: query.agent_version }),
-						...(query.deployment_id === undefined ? {} : { deployment_id: query.deployment_id }),
+						...(query.automation_id === undefined ? {} : { deployment_id: query.automation_id }),
 						...(query.memory_store_id === undefined
 							? {}
 							: { memory_store_id: query.memory_store_id }),

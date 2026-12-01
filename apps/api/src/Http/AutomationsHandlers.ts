@@ -45,7 +45,6 @@ import { MAX_MESSAGE_TEXT_LENGTH, MessageText } from "@checkfu/domain/Session/Se
 import {
 	AutomationSessionInputs,
 	NO_SESSION_INPUTS,
-	PAUSED_MANUALLY,
 	decodeSessionInputs,
 	encodeSessionInputs,
 } from "@checkfu/domain/Automation/AutomationTypes"
@@ -62,18 +61,11 @@ import * as Predicate from "effect/Predicate"
 import { normalizeFileMount } from "@checkfu/sdk/PathSegment"
 import * as Schema from "effect/Schema"
 import * as Schedule from "effect/Schedule"
-import * as Struct from "effect/Struct"
 import { CheckfuApi } from "./Api.ts"
 import type {
 	Automation as AutomationResource,
-	AutomationRun,
-	CreateDeploymentBody,
-	Deployment,
-	DeploymentRun,
-	PendingAutomation,
-	PendingAutomationUpdate,
+	CreateAutomationBody,
 	UpdateAutomationBody,
-	UpdateDeploymentBody,
 } from "./Api.ts"
 import { makeSessionInputs } from "./SessionInputs.ts"
 import { creationTimeRange, listPage, makeLister } from "./Listing.ts"
@@ -94,7 +86,7 @@ export const AutomationReadWaitTimeout = Context.Reference<Duration.Input>(
 	{ defaultValue: () => "5 seconds" },
 )
 
-const automationResource = (snapshot: AutomationSnapshot, now: number) => {
+const automationResource = (snapshot: AutomationSnapshot, now: number): AutomationResource => {
 	const {
 		agent_id,
 		agent_version,
@@ -102,6 +94,7 @@ const automationResource = (snapshot: AutomationSnapshot, now: number) => {
 		runs,
 		activation: _activation,
 		replaced_firing: _replacedFiring,
+		last_scheduled_run_at: _lastScheduledRunAt,
 		upcoming,
 		session_inputs,
 		...rest
@@ -143,67 +136,6 @@ const automationRunResource = (
 	session_id: entry.event._tag === "automation.run_started" ? entry.event.session_id : null,
 	error: entry.event._tag === "automation.run_failed" ? entry.event.error : null,
 	created_at: entry.envelope.at,
-})
-
-type AutomationRead = ReturnType<typeof automationResource>
-
-const legacyPresent = (result: AutomationRead) => {
-	const { schedule, last_scheduled_run_at: _lastScheduledRunAt, ...visible } = result
-	return schedule === null
-		? reject(404, `Scheduled automation ${result.id} not found.`)
-		: Effect.succeed({ ...visible, schedule } satisfies AutomationResource)
-}
-
-const legacyResult = <Pending extends PendingAutomation | PendingAutomationUpdate>(
-	result: AutomationRead | Pending,
-): Effect.Effect<AutomationResource | Pending, Effect.Error<ReturnType<typeof legacyPresent>>> =>
-	isPending(result) ? Effect.succeed(result) : legacyPresent(result)
-
-const deploymentResource = (resource: AutomationRead): Deployment => {
-	const reason = resource.pause_reason
-	return {
-		...Struct.omit(resource, [
-			"pause_reason",
-			"run_count",
-			"last_run_at",
-			"last_scheduled_run_at",
-			"upcoming_runs_at",
-		]),
-		type: "deployment",
-		status: resource.status === "archived" ? "active" : resource.status,
-		agent: { type: "agent", ...resource.agent },
-		paused_reason:
-			reason === null
-				? null
-				: reason === PAUSED_MANUALLY
-					? { type: "manual" }
-					: { type: "error", error: { type: reason } },
-		schedule:
-			resource.schedule === null
-				? null
-				: {
-						...resource.schedule,
-						last_run_at: resource.last_scheduled_run_at ?? null,
-						upcoming_runs_at: resource.upcoming_runs_at,
-					},
-	}
-}
-
-const deploymentResult = (result: AutomationRead | PendingAutomation) =>
-	isPending(result) ? { ...result, type: "deployment" as const } : deploymentResource(result)
-
-const deploymentUpdateResult = (result: AutomationRead | PendingAutomationUpdate) =>
-	isPending(result) ? { ...result, type: "deployment" as const } : deploymentResource(result)
-
-const deploymentRunResource = (run: AutomationRun): DeploymentRun => ({
-	type: "deployment_run",
-	id: run.id,
-	deployment_id: run.automation_id,
-	agent: { type: "agent", ...run.agent },
-	session_id: run.session_id,
-	error: run.error,
-	trigger_context: run.trigger,
-	created_at: run.created_at,
 })
 
 const runPosition = (raw: string) => {
@@ -383,13 +315,6 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				return state
 			})
 
-		const requireScheduled = (id: AutomationId) =>
-			Effect.flatMap(committed(id), (owner) =>
-				owner.schedule_expression === ""
-					? reject(404, `Scheduled automation ${id} not found.`)
-					: Effect.void,
-			)
-
 		const findRun = (id: AutomationId, run: number) =>
 			Effect.gen(function* () {
 				const page = yield* automationRuns.list(Automation.ref(id), { after: run - 1, take: 1 })
@@ -517,7 +442,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			)
 
 		const create = Effect.fnUntraced(function* (
-			payload: CreateDeploymentBody,
+			payload: CreateAutomationBody,
 			idempotencyKey: string,
 		) {
 			const { agent_id, agent_version } = yield* agentOf(payload.agent)
@@ -600,11 +525,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				: yield* after(id, committed)
 		})
 
-		const update = Effect.fnUntraced(function* (
-			id: AutomationId,
-			payload: UpdateAutomationBody | UpdateDeploymentBody,
-			legacy = false,
-		) {
+		const update = Effect.fnUntraced(function* (id: AutomationId, payload: UpdateAutomationBody) {
 			const agent = payload.agent === undefined ? undefined : yield* agentOf(payload.agent)
 			const environment_id =
 				payload.environment_id === undefined
@@ -616,9 +537,6 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const timeout = yield* AutomationReadWaitTimeout
 			const send = Effect.gen(function* () {
 				const current = yield* currentOf(id, payload.revision)
-				if (legacy && current.schedule === null) {
-					return yield* reject(404, `Scheduled automation ${id} not found.`)
-				}
 				const requestedSchedule = payload.schedule
 				const schedule =
 					requestedSchedule === undefined
@@ -721,66 +639,24 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 
 		return handlers
 			.handle("create", ({ payload, headers }) =>
-				create(payload, headers["idempotency-key"]).pipe(
-					Effect.flatMap((result) => legacyResult(result)),
-					handled,
-				),
+				create(payload, headers["idempotency-key"]).pipe(handled),
 			)
 			.handle("update", ({ params, payload }) =>
-				update(params.automation_id, payload, true).pipe(
-					Effect.flatMap((result) => legacyResult(result)),
-					handled,
-				),
+				update(params.automation_id, payload).pipe(handled),
 			)
 			.handle("list", ({ query }) =>
 				list("automation", query, (id) =>
-					Effect.flatMap(snapshotOf(AutomationId.make(id)), present).pipe(
-						Effect.flatMap(legacyPresent),
-					),
+					Effect.flatMap(snapshotOf(AutomationId.make(id)), present),
 				).pipe(handled),
 			)
 			.handle("get", ({ params }) =>
-				Effect.flatMap(currentOf(params.automation_id), present).pipe(
-					Effect.flatMap(legacyPresent),
-					handled,
-				),
+				Effect.flatMap(currentOf(params.automation_id), present).pipe(handled),
 			)
-			.handle("pause", ({ params }) =>
-				requireScheduled(params.automation_id).pipe(
-					Effect.andThen(pause(params.automation_id)),
-					Effect.flatMap((result) => legacyResult(result)),
-					handled,
-				),
-			)
-			.handle("unpause", ({ params }) =>
-				requireScheduled(params.automation_id).pipe(
-					Effect.andThen(unpause(params.automation_id)),
-					Effect.flatMap((result) => legacyResult(result)),
-					handled,
-				),
-			)
-			.handle("archive", ({ params, query }) =>
-				requireScheduled(params.automation_id).pipe(
-					Effect.andThen(archive(params.automation_id, query.revision)),
-					Effect.flatMap((result) => legacyResult(result)),
-					handled,
-				),
-			)
+			.handle("pause", ({ params }) => pause(params.automation_id).pipe(handled))
+			.handle("unpause", ({ params }) => unpause(params.automation_id).pipe(handled))
+			.handle("archive", ({ params, query }) => archive(params.automation_id, query.revision))
 			.handle("run", ({ params, headers }) =>
 				run(params.automation_id, headers["idempotency-key"]).pipe(handled),
-			)
-			.handle("runDeployment", ({ params, headers }) =>
-				run(params.deployment_id, headers["idempotency-key"]).pipe(
-					Effect.flatMap(({ id, automation_id, run: number }) =>
-						waitForRun(automation_id, number).pipe(
-							Effect.map(deploymentRunResource),
-							Effect.catchTag("WaitTimeout", () =>
-								Effect.succeed({ id, type: "deployment_run" as const, pending: true as const }),
-							),
-						),
-					),
-					handled,
-				),
 			)
 			.handle("listRuns", ({ params, query }) =>
 				Effect.gen(function* () {
@@ -802,10 +678,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				findRunById(automationRunId(params.automation_id, params.run)).pipe(handled),
 			)
 			.handle("getRunById", ({ params }) => findRunById(params.automation_run_id).pipe(handled))
-			.handle("getDeploymentRun", ({ params }) =>
-				findRunById(params.deployment_run_id).pipe(Effect.map(deploymentRunResource), handled),
-			)
-			.handle("listDeploymentRuns", ({ query }) =>
+			.handle("listAutomationRuns", ({ query }) =>
 				Effect.gen(function* () {
 					const range = creationTimeRange(query)
 					if (query.page !== undefined) {
@@ -813,49 +686,28 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						const run = runPosition(position.id)
 						if (
 							run === undefined ||
-							(query.deployment_id !== undefined && query.deployment_id !== run.id) ||
+							(query.automation_id !== undefined && query.automation_id !== run.id) ||
 							!containsListingTime(position.created_at, range)
 						) {
 							return yield* reject(
 								400,
-								"The page cursor is outside the requested deployment run history.",
+								"The page cursor is outside the requested automation run history.",
 							)
 						}
 					}
+					const { automation_id, ...rest } = query
 					return yield* list(
 						"deployment_run",
-						{ ...query, ...range, order: "desc", limit: query.limit ?? 20 },
-						(id) => findRunById(id).pipe(Effect.map(deploymentRunResource)),
+						{
+							...rest,
+							...(automation_id === undefined ? {} : { deployment_id: automation_id }),
+							...range,
+							order: "desc",
+							limit: query.limit ?? 20,
+						},
+						(id) => findRunById(id),
 					)
 				}).pipe(handled),
-			)
-			.handle("getDeployment", ({ params }) =>
-				Effect.flatMap(currentOf(params.deployment_id), present).pipe(
-					Effect.map(deploymentResource),
-					handled,
-				),
-			)
-			.handle("listDeployments", ({ query }) =>
-				list("automation", query, (id) =>
-					Effect.flatMap(snapshotOf(AutomationId.make(id)), present).pipe(
-						Effect.map(deploymentResource),
-					),
-				).pipe(handled),
-			)
-			.handle("createDeployment", ({ payload, headers }) =>
-				create(payload, headers["idempotency-key"]).pipe(Effect.map(deploymentResult), handled),
-			)
-			.handle("updateDeployment", ({ params, payload }) =>
-				update(params.deployment_id, payload).pipe(Effect.map(deploymentUpdateResult), handled),
-			)
-			.handle("pauseDeployment", ({ params }) =>
-				pause(params.deployment_id).pipe(Effect.map(deploymentResult), handled),
-			)
-			.handle("unpauseDeployment", ({ params }) =>
-				unpause(params.deployment_id).pipe(Effect.map(deploymentResult), handled),
-			)
-			.handle("archiveDeployment", ({ params, query }) =>
-				archive(params.deployment_id, query.revision).pipe(Effect.map(deploymentResult)),
 			)
 	}),
 )

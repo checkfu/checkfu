@@ -107,7 +107,7 @@ class Create extends Command.Service<Create>()("dashboard/CreateIncomingEndpoint
 					reveal: {
 						id: saved.id,
 						type: saved.type,
-						deployment_id: saved.deployment_id,
+						automation_id: saved.automation_id,
 						path: saved.path,
 						secret: saved.signing_secret === undefined ? null : Redacted.make(saved.signing_secret),
 					},
@@ -137,8 +137,8 @@ class Revoke extends Command.Service<Revoke>()("dashboard/RevokeIncomingEndpoint
 
 const endpointHref = (endpoint: typeof InboundEndpoint.Type, origin: string | undefined) =>
 	origin === undefined ? endpoint.path : new URL(endpoint.path, origin).href
-const automationHref = ({ deployment_id }: typeof InboundEndpoint.Type) =>
-	`/automations/${encodeURIComponent(deployment_id)}`
+const automationHref = ({ automation_id }: typeof InboundEndpoint.Type) =>
+	`/automations/${encodeURIComponent(automation_id)}`
 
 export const Integrations = Html.component({
 	name: "Integrations",
@@ -308,7 +308,7 @@ export const Integrations = Html.component({
 												: `This endpoint starts ${destination.name}.`,
 									},
 									(attrs) => {
-										const field = { ...attrs, name: "deployment_id", required: "" }
+										const field = { ...attrs, name: "automation_id", required: "" }
 										return manualAutomation
 											? [
 													Input(h)

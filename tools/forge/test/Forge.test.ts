@@ -157,6 +157,12 @@ describe("Cloudflare Forge pipeline", () => {
 			},
 			{
 				group: "automation-runs",
+				name: "list",
+				httpMethod: "GET",
+				path: "/v1/automation_runs",
+			},
+			{
+				group: "automation-runs",
 				name: "retrieve",
 				httpMethod: "GET",
 				path: "/v1/automation_runs/{automation_run_id}",
@@ -210,56 +216,6 @@ describe("Cloudflare Forge pipeline", () => {
 				name: "retrieve",
 				httpMethod: "GET",
 				path: "/v1/automations/{automation_id}/runs/{run}",
-			},
-			{
-				group: "deployment-runs",
-				name: "list",
-				httpMethod: "GET",
-				path: "/v1/deployment_runs",
-			},
-			{
-				group: "deployment-runs",
-				name: "retrieve",
-				httpMethod: "GET",
-				path: "/v1/deployment_runs/{deployment_run_id}",
-			},
-			{
-				group: "deployments",
-				name: "archive",
-				httpMethod: "POST",
-				path: "/v1/deployments/{deployment_id}/archive",
-			},
-			{ group: "deployments", name: "create", httpMethod: "POST", path: "/v1/deployments" },
-			{ group: "deployments", name: "list", httpMethod: "GET", path: "/v1/deployments" },
-			{
-				group: "deployments",
-				name: "pause",
-				httpMethod: "POST",
-				path: "/v1/deployments/{deployment_id}/pause",
-			},
-			{
-				group: "deployments",
-				name: "retrieve",
-				httpMethod: "GET",
-				path: "/v1/deployments/{deployment_id}",
-			},
-			{
-				group: "deployments",
-				name: "run",
-				httpMethod: "POST",
-				path: "/v1/deployments/{deployment_id}/run",
-			},
-			{
-				group: "deployments",
-				name: "unpause",
-				httpMethod: "POST",
-				path: "/v1/deployments/{deployment_id}/unpause",
-			},
-			{
-				group: "deployments",
-				name: "update",
-				httpMethod: "POST",
-				path: "/v1/deployments/{deployment_id}",
 			},
 			{
 				group: "environments",
@@ -647,8 +603,8 @@ describe("Cloudflare Forge pipeline", () => {
 		expect(createSessionCommand).not.toContain('FlagString("resources")')
 		expect(
 			cliCommands.match(/"flagName":"resources","wireName":"resources","location":"body"/gu),
-		).toHaveLength(4)
-		expect(cliCommands.match(/FlagString\("resources"\)/gu)).toHaveLength(4)
+		).toHaveLength(2)
+		expect(cliCommands.match(/FlagString\("resources"\)/gu)).toHaveLength(2)
 
 		expect(cliCommands).not.toContain('FlagString("token")')
 		const token = { format: "password", writeOnly: true, "x-forge-sensitive": true }
@@ -1137,7 +1093,7 @@ describe("Cloudflare Forge pipeline", () => {
 			group: ReadonlyArray<string>
 			name: string
 		}>
-		expect(inspectedMethods.length).toBe(103)
+		expect(inspectedMethods.length).toBe(94)
 
 		const scratch = mkdtempSync(join(tmpdir(), "checkfu-forge-sdk-"))
 		try {

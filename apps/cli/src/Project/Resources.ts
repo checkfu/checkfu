@@ -9,7 +9,6 @@ import {
 	AgentToolInput,
 	UpdateAgentBody,
 	UpdateAutomationBody,
-	UpdateDeploymentBody,
 	UpdateEnvironmentBody,
 	UpdateMemoryStoreBody,
 	UpdateVaultBody,
@@ -19,10 +18,7 @@ import type {
 	Agent,
 	ApiError,
 	Automation,
-	Deployment,
 	Environment,
-	PendingDeployment,
-	PendingDeploymentUpdate,
 	PendingResource,
 	Vault,
 } from "@checkfu/sdk/Api"
@@ -55,28 +51,7 @@ import {
 import type { CliFailure } from "../Errors.ts"
 import type { Definition } from "./Source.ts"
 
-type ProjectAutomation = Omit<
-	Automation,
-	"schedule" | "pause_reason" | "run_count" | "last_run_at" | "upcoming_runs_at"
-> & {
-	readonly schedule: Automation["schedule"] | null
-}
-
-export type Resource = Agent | Environment | ProjectAutomation | MemoryStoreSnapshot | Vault
-
-const deploymentForProject = (deployment: Deployment): ProjectAutomation => ({
-	...deployment,
-	type: "automation",
-	status: deployment.archived_at === null ? deployment.status : "archived",
-	schedule:
-		deployment.schedule === null
-			? null
-			: {
-					type: deployment.schedule.type,
-					expression: deployment.schedule.expression,
-					timezone: deployment.schedule.timezone,
-				},
-})
+export type Resource = Agent | Environment | Automation | MemoryStoreSnapshot | Vault
 
 const isJsonObject = (value: Schema.Json | undefined): value is Schema.JsonObject =>
 	typeof value === "object" && value !== null && !Array.isArray(value)
@@ -294,17 +269,13 @@ export const pinAutomationAgent = (api: CheckfuClient["api"], definition: Defini
 
 export const listLiveAutomations = (api: CheckfuClient["api"]) =>
 	Effect.gen(function* () {
-		const live: Array<ProjectAutomation> = []
+		const live: Array<Automation> = []
 		const seen = new Set<string>()
 		let token: string | undefined
 		for (;;) {
 			const query = { limit: 100, ...(token === undefined ? {} : { page: token }) }
-			const page = yield* api.automations
-				.listDeployments({ query })
-				.pipe(Effect.mapError(formatClientError))
-			live.push(
-				...page.data.filter(({ archived_at }) => archived_at === null).map(deploymentForProject),
-			)
+			const page = yield* api.automations.list({ query }).pipe(Effect.mapError(formatClientError))
+			live.push(...page.data.filter(({ archived_at }) => archived_at === null))
 			const next: string | null = page.next_page
 			if (next === null) {
 				return live
@@ -318,17 +289,6 @@ export const listLiveAutomations = (api: CheckfuClient["api"]) =>
 	})
 
 type ClientError = ApiError | HttpClientError.HttpClientError | Schema.SchemaError
-
-const isNotFound = (error: ClientError): boolean =>
-	isApiErrorEnvelope(error) && apiErrorStatus(error) === 404
-
-const retrieveDeployment = (api: CheckfuClient["api"], id: string) =>
-	api.automations
-		.getDeployment({ params: { deployment_id: AutomationId.make(id) } })
-		.pipe(Effect.map(deploymentForProject))
-
-const deploymentWrite = (value: Deployment | PendingDeployment | PendingDeploymentUpdate) =>
-	"pending" in value ? { ...value, type: "automation" as const } : deploymentForProject(value)
 
 const retrieve = (
 	api: CheckfuClient["api"],
@@ -345,9 +305,7 @@ const retrieve = (
 		case "vault":
 			return api.vaults.get({ params: { vault_id: VaultId.make(id) } })
 		case "automation":
-			return api.automations
-				.get({ params: { automation_id: AutomationId.make(id) } })
-				.pipe(Effect.catchIf(isNotFound, () => retrieveDeployment(api, id)))
+			return api.automations.get({ params: { automation_id: AutomationId.make(id) } })
 	}
 }
 
@@ -445,14 +403,7 @@ export const createResource = (
 		case "vault":
 			return api.vaults.create({ headers, payload: definition.body })
 		case "automation":
-			return definition.body.schedule === undefined || definition.body.schedule === null
-				? api.automations
-						.createDeployment({ headers, payload: definition.body })
-						.pipe(Effect.map(deploymentWrite))
-				: api.automations.create({
-						headers,
-						payload: { ...definition.body, schedule: definition.body.schedule },
-					})
+			return api.automations.create({ headers, payload: definition.body })
 	}
 }
 
@@ -552,17 +503,6 @@ export const updateResource = (
 			)
 		}
 		case "automation":
-			if (current.schedule === null || changes.schedule === null) {
-				return Schema.decodeEffect(UpdateDeploymentBody)({
-					...changes,
-					revision: current.revision,
-				}).pipe(
-					Effect.flatMap((payload) =>
-						api.automations.updateDeployment({ params: { deployment_id: current.id }, payload }),
-					),
-					Effect.mapBoth({ onSuccess: deploymentWrite, onFailure: formatClientError }),
-				)
-			}
 			return Schema.decodeEffect(UpdateAutomationBody)({
 				...changes,
 				revision: current.revision,
@@ -609,14 +549,6 @@ export const archiveResource = (
 				})
 				.pipe(Effect.mapError(formatClientError))
 		case "automation":
-			if (current.schedule === null) {
-				return api.automations
-					.archiveDeployment({
-						params: { deployment_id: current.id },
-						query: { revision: current.revision },
-					})
-					.pipe(Effect.mapBoth({ onSuccess: deploymentWrite, onFailure: formatClientError }))
-			}
 			return api.automations
 				.archive({
 					params: { automation_id: current.id },

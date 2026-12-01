@@ -116,20 +116,6 @@ const helpers = {
 		promise: (client) =>
 			client.waitForPending({ id: "res_1", type: "automation", pending: true }, poll),
 	},
-	deployment: {
-		reads: "/v1/deployments/res_1",
-		effect: (client) =>
-			client.waitForPending({ id: "res_1", type: "deployment", pending: true }, poll),
-		promise: (client) =>
-			client.waitForPending({ id: "res_1", type: "deployment", pending: true }, poll),
-	},
-	deployment_run: {
-		reads: "/v1/deployment_runs/res_1",
-		effect: (client) =>
-			client.waitForPending({ id: "res_1", type: "deployment_run", pending: true }),
-		promise: (client) =>
-			client.waitForPending({ id: "res_1", type: "deployment_run", pending: true }),
-	},
 	artifact: {
 		reads: "/v1/artifacts/res_1",
 		effect: (client) =>
@@ -188,9 +174,6 @@ const recordingFetch =
 
 describe("waitForPending", () => {
 	const types = contractReceiptTypes()
-	it("lists deployment run receipts in the HTTP contract", () => {
-		expect(types).toContain("deployment_run")
-	})
 
 	it.each(types)("reads the resource behind a %s receipt", async (type) => {
 		const helper: Helper | undefined = Object.entries(helpers).find(([kind]) => kind === type)?.[1]

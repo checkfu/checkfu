@@ -31,7 +31,7 @@ export const Automation = Schema.Struct({
 	description: Schema.NullOr(Schema.String),
 	agent: PinnedAgent,
 	environment_id: Schema.String,
-	schedule: Schedule,
+	schedule: Schema.NullOr(Schedule),
 	status: AutomationStatus,
 	pause_reason: Schema.NullOr(Schema.String),
 	revision: Schema.Finite,

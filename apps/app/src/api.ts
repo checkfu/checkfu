@@ -8,7 +8,6 @@ import type {
 	CreateAgentBody,
 	CreateArtifactLinkBody,
 	CreateAutomationBody,
-	CreateDeploymentBody,
 	CreateEnvironmentBody,
 	CreateMemoryBody,
 	CreateMemoryStoreBody,
@@ -162,19 +161,6 @@ const retrieveAutomation = (automation_id: string, signal?: AbortSignal): Promis
 		path: { automation_id },
 		...(signal === undefined ? {} : { signal }),
 	})
-const retrieveDeployment = (deployment_id: string, signal?: AbortSignal) =>
-	request("deployments.retrieve", { path: { deployment_id }, ...withSignal(signal) })
-
-export async function retrieveAutomationDetail(id: string, signal?: AbortSignal) {
-	try {
-		return await retrieveAutomation(id, signal)
-	} catch (error) {
-		if (!(error instanceof CheckfuFetchError) || error.status !== 404) {
-			throw error
-		}
-		return retrieveDeployment(id, signal)
-	}
-}
 const retrieveSession = (session_id: string, signal?: AbortSignal): Promise<JsonSession> =>
 	request("sessions.retrieve", {
 		path: { session_id },
@@ -427,11 +413,6 @@ export const checkfu = {
 				}),
 				isArchived,
 			),
-	},
-	deployments: {
-		retrieve: retrieveDeployment,
-		create: async (body: CreateDeploymentBody, idempotencyKey: string) =>
-			settled(retrieveDeployment, await request("deployments.create", { body, idempotencyKey })),
 	},
 	automations: {
 		list: (page?: string, signal?: AbortSignal) =>
