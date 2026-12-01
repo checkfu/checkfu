@@ -1446,6 +1446,21 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"Authenticated HTTP, the DeepSeek SDK and Durable Object, and a scripted OpenRouter Messages stream with nullable counters.",
 	},
+	...(["cli", "yaml", "sdk", "mcp"] as const).map((surface): Journey => ({
+		id: `deepseek-openrouter-${surface}`,
+		feature: "deepseek-openrouter",
+		group: "harnesses",
+		file: suite.harnesses,
+		...(surface === "mcp" ? {} : { usesPackageCandidates: true }),
+		promise: features["deepseek-openrouter"].promise,
+		surfaces: [surface],
+		boundary: {
+			cli: "Installed CLI selects the model, sends both turns and reads provider charges from the real Worker.",
+			yaml: "YAML request bodies select the model and send the turns through the installed CLI, which reads the resulting charges.",
+			sdk: "Installed SDK selects the model, sends both turns and decodes the reported charges.",
+			mcp: "MCP client discovers Agent creation and uses the real tools to send both turns and read the resulting charges.",
+		}[surface],
+	})),
 	{
 		id: "browser-routed-model",
 		feature: "deepseek-openrouter",
