@@ -487,7 +487,7 @@ beforeAll(async () => {
 				}
 			}
 			if (task === previewPrompt) {
-				return heldPreview()
+				return { ...heldPreview(), closeChatAtEof: true }
 			}
 			if (task === productJourneyPrompt) {
 				return productVendorAnswer(request)
@@ -1005,7 +1005,9 @@ it.for(AGENT_HARNESSES)(
 			}
 			const saved = await listAllEvents(session.id)
 			expect(saved.some(({ type }) => type === "event_start" || type === "event_delta")).toBe(false)
-			expect(saved.find(({ type }) => type === "agent.message")?.id).toBe(finalId)
+			expect(saved.filter(({ type }) => type === "agent.message").map(({ id }) => id)).toEqual([
+				finalId,
+			])
 		} finally {
 			providerGate.resolve()
 		}

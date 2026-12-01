@@ -31,6 +31,7 @@ type ModelAnswer =
 			| {
 					readonly text: string
 					readonly stop?: "max_tokens"
+					readonly closeChatAtEof?: boolean
 					readonly holdAfter?: {
 						readonly splitAt: number
 						readonly release: Promise<void>
@@ -90,7 +91,7 @@ const answerChat = async (
 	}
 	delta({}, "tool" in reply ? "tool_calls" : "stop")
 	write([], { prompt_tokens: 19, completion_tokens: 7 })
-	res.end("data: [DONE]\n\n")
+	res.end("tool" in reply || !reply.closeChatAtEof ? "data: [DONE]\n\n" : undefined)
 }
 
 export const startScriptedMessagesServer = async (

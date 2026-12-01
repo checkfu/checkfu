@@ -141,7 +141,10 @@ describe(
 			expect(() => oauthEndpoint(url)).toThrow()
 		})
 
-		it("uses refreshed tokens on the real MCP protocol, scrubs reflected tokens and never replays a rejected tool call", async () => {
+		it("uses refreshed tokens and never replays an MCP tool call after rejection or a lost reply", async ({
+			task,
+		}) => {
+			Object.assign(task.meta, { contractClause: "tool-call-no-replay" })
 			const upstream = await startScriptedMcpServer()
 			closing.push(() => upstream.close())
 			let refreshes = 0
@@ -154,6 +157,8 @@ describe(
 					}),
 			})
 			let rejectCall = false
+			let loseReply = false
+			let lostReplyBody: string | undefined
 			let rejectedCalls = 0
 			const vault = makeVaultMcp(
 				f.custody,
@@ -165,6 +170,11 @@ describe(
 						if (rejectCall && message.method === "tools/call") {
 							rejectedCalls++
 							return new Response(null, { status: 401 })
+						}
+						if (loseReply && message.method === "tools/call") {
+							const response = await fetch(new Request(upstream.url, request))
+							lostReplyBody = await response.text()
+							throw new TypeError("The reply was lost after dispatch.")
 						}
 					}
 					return fetch(new Request(upstream.url, request))
@@ -210,6 +220,16 @@ describe(
 				reply.refresh_token,
 			)
 			expect(upstream.authorizations.at(-1)).toBe("Bearer private-third-access")
+			const before = upstream.methods.length
+			loseReply = true
+			expect(
+				await vault.call(credential, "session", server, echo, { text: "ambiguous" }, "lost-reply"),
+			).toMatchObject({ ok: false })
+			expect(lostReplyBody).toContain("echo:ambiguous:")
+			expect(upstream.methods.slice(before).filter((method) => method === "tools/call")).toEqual([
+				"tools/call",
+			])
+			expect(refreshes).toBe(2)
 		})
 
 		it("renews an access token that lapses in flight and lists the tools once more", async () => {
@@ -332,7 +352,10 @@ describe(
 			},
 		)
 
-		it("shares one rotating refresh across concurrent callers and finishes it when a caller cancels", async () => {
+		it("shares one rotating refresh across concurrent callers and finishes it when a caller cancels", async ({
+			task,
+		}) => {
+			Object.assign(task.meta, { contractClause: "shared-refresh" })
 			const dispatched = deferred<void>()
 			const release = deferred<Response>()
 			const f = fixture({
@@ -402,7 +425,10 @@ describe(
 			expect(f.grants.read(credential)).toEqual({ type: "unavailable" })
 		})
 
-		it("discards a late refresh after revocation commits before custody is erased", async () => {
+		it("discards a late refresh after revocation commits before custody is erased", async ({
+			task,
+		}) => {
+			Object.assign(task.meta, { contractClause: "late-revocation" })
 			let live = true
 			const dispatched = deferred<void>()
 			const response = deferred<Response>()

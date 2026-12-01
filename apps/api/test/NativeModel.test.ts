@@ -400,34 +400,48 @@ it("records zero cost when interruption wins after admission but before dispatch
 	}
 })
 
-it("does not complete a preview after cancellation during terminal settlement", async () => {
-	const settling = Promise.withResolvers<void>()
-	const settled = Promise.withResolvers<void>()
-	const complete = vi.fn()
-	const frame =
-		'data: {"type":"response.completed","response":{"usage":{"input_tokens":12,"output_tokens":6}}}\n\n'
-	const upstream = new ReadableStream<Uint8Array>({
-		start(controller) {
-			controller.enqueue(new TextEncoder().encode(frame))
-		},
-	})
-	const reader = meteredModelStream(
-		upstream,
-		"openai",
-		{ active: () => true, signal: AbortSignal.timeout(10_000), complete },
-		() => {
-			settling.resolve()
-			return settled.promise
-		},
-	).getReader()
-	const pending = reader.read()
-	await settling.promise
-	const stopped = reader.cancel()
-	settled.resolve()
-	await stopped
-	await expect(pending).resolves.toMatchObject({ done: true })
-	expect(complete).not.toHaveBeenCalled()
-})
+it.each([
+	{
+		provider: "openai",
+		frame:
+			'{"type":"response.completed","response":{"usage":{"input_tokens":12,"output_tokens":6}}}',
+	},
+	{
+		provider: "openai-completions",
+		frame:
+			'{"choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":5,"completion_tokens":3}}',
+	},
+] as const)(
+	"does not complete a $provider preview after cancellation during terminal settlement",
+	async ({ provider, frame }) => {
+		const settling = Promise.withResolvers<void>()
+		const settled = Promise.withResolvers<void>()
+		const complete = vi.fn()
+		const upstream = new Response(`data: ${frame}\n\n`).body
+		if (upstream === null) {
+			throw new Error("Missing test response body.")
+		}
+		const reader = meteredModelStream(
+			upstream,
+			provider,
+			{ active: () => true, signal: AbortSignal.timeout(10_000), complete },
+			() => {
+				settling.resolve()
+				return settled.promise
+			},
+		).getReader()
+		if (provider === "openai-completions") {
+			expect((await reader.read()).done).toBe(false)
+		}
+		const pending = reader.read()
+		await settling.promise
+		const stopped = reader.cancel()
+		settled.resolve()
+		await stopped
+		await expect(pending).resolves.toMatchObject({ done: true })
+		expect(complete).not.toHaveBeenCalled()
+	},
+)
 
 it("interrupts a failed provider body while its receipt is settling", async () => {
 	const caller = new AbortController()
