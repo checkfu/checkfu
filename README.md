@@ -215,6 +215,8 @@ bun run dev
 - `bun run contract:check` / `bun run persisted:check`: Verify public API/SDK/CLI/MCP and stored-data compatibility baselines
 - `bun run release:build --prepare <dir>`: Build `checkfu` and `@checkfu/sdk` tarballs into an empty directory (`--qualify` and `bun run verify` run the full release gate)
 
+Run Candidate verification with group `all` and a stable `deployment_tag` to generate a deployment bundle. After qualification passes, the workflow uploads the source, CLI and SDK archives and a manifest that pins their digests and the container images.
+
 ### Layout
 
 - [`apps/api`](apps/api): HTTP/SSE API, domain host, harness adapters, workspaces, connections, webhooks, content Worker

@@ -42,7 +42,10 @@ it("queues distinct exact-commit candidate requests for the same operator and gr
 		},
 		jobs: {
 			packages: {
-				env: { VERIFY_GROUP: "${{ inputs.group || 'browser' }}" },
+				env: {
+					VERIFY_GROUP: "${{ inputs.group || 'browser' }}",
+					DEPLOYMENT_TAG: "${{ inputs.deployment_tag }}",
+				},
 				outputs: {
 					groups: "${{ steps.selection.outputs.groups }}",
 					integrity: "${{ steps.packages.outputs.integrity }}",
@@ -86,6 +89,7 @@ it("queues distinct exact-commit candidate requests for the same operator and gr
 				env: {
 					CANDIDATE_INTEGRITY: "${{ needs.packages.outputs.integrity }}",
 					VERIFY_RESULT: "${{ needs.verify.result }}",
+					CHECKFU_DEPLOYMENT_RELEASE_TAG: "${{ inputs.deployment_tag }}",
 				},
 				steps: expect.arrayContaining([
 					checkout,
@@ -93,6 +97,15 @@ it("queues distinct exact-commit candidate requests for the same operator and gr
 					expect.objectContaining({
 						name: "Qualify the combined verification evidence",
 						run: expect.stringContaining('[[ "$VERIFY_RESULT" == "success" ]]'),
+					}),
+					expect.objectContaining({
+						if: "success() && inputs.deployment_tag != ''",
+						uses: expect.stringMatching(/^actions\/upload-artifact@/u),
+						with: expect.objectContaining({
+							name: "deployment-bundle-${{ inputs.deployment_tag }}-${{ github.run_attempt }}",
+							path: ".checkfu/verification/deployment/",
+							"if-no-files-found": "error",
+						}),
 					}),
 				]),
 			},
