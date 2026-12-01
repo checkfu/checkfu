@@ -40,23 +40,15 @@ it("recovers the known DeepSeek settlement when the ledger acknowledgement is lo
 		usage_known: false,
 		cost: { type: "unknown", micro_usd: null },
 	}
-	await receipts.begin(
-		{
-			session_id,
-			request_id,
-			turn: 1,
-			provider: "deepseek",
-			model: "deepseek-flash",
-			pricing_json: "{}",
-		},
-		{
-			...unknown,
-			usage_known: true,
-			close_unadmitted: true,
-			cost: { type: "cancelled_before_dispatch", micro_usd: 0 },
-		},
-	)
-	await receipts.checkpoint(unknown)
+	await receipts.begin({
+		session_id,
+		request_id,
+		turn: 1,
+		provider: "deepseek",
+		model: "deepseek-flash",
+		pricing_json: "{}",
+	})
+	await receipts.beforeDispatch(session_id, request_id)
 	const known = { ...unknown, usage_known: true, input_tokens: 19, output_tokens: 7 }
 	await expect(receipts.settle(known)).rejects.toThrow("Ledger acknowledgement was lost.")
 

@@ -74,7 +74,7 @@ export const openOpenCode = async (options: {
 	const usage = openCodeRequestUsage({
 		...options.usage,
 		endpoint: new URL(baseURL + "/messages"),
-		storage: options.ctx.storage.kv,
+		storage: options.ctx.storage,
 		readRequest: options.readRequest,
 		ownsRequest: pauses.ownsRequest,
 	})
