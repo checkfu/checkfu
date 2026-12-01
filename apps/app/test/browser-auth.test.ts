@@ -153,6 +153,205 @@ it.skipIf(!required && !chrome)(
 	},
 )
 
+it.skipIf(!required && !chrome)(
+	"keeps a restored dashboard concealed until its session is confirmed",
+	{ timeout: 75_000, tags: ["acceptance", "browser-dashboard-auth"] },
+	async () => {
+		assert.ok(chrome, "Set CHROME_PATH to run the dashboard authentication journey.")
+		const key = "ck_dashboard_restore_fixture"
+		const destination = "/agents/new?from=history#draft"
+		const methods: Array<string> = []
+		await withDashboard(
+			async (input, init) => {
+				methods.push(new Request(input, init).method)
+				return Response.json({ data: [], next_page: null })
+			},
+			(origin) =>
+				withChrome(chrome, async (browser) => {
+					const { evaluate, send } = browser
+					const installProbe = () =>
+						evaluate<void>(`(() => {
+							const fetch = window.fetch.bind(window)
+							window.restoreRequests = []
+							window.fetch = (input, init) => input === "/auth/session"
+								? new Promise(resolve => window.restoreRequests.push({
+									signal: init?.signal,
+									finish: (status) => resolve(status === undefined ? fetch(input) : new Response(null, { status })),
+								}))
+								: fetch(input, init)
+							window.restoreFetch = () => { window.fetch = fetch }
+						})()`)
+					const pageshow = (persisted: boolean) =>
+						evaluate<void>(
+							`void window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: ${String(persisted)} }))`,
+						)
+					const requests = () => evaluate<number>(`window.restoreRequests.length`)
+					const waitForRequests = (count: number) =>
+						until(async () => (await requests()) >= count, "the restored session request")
+					const concealed = () =>
+						evaluate<boolean>(
+							`getComputedStyle(document.getElementById("root")).display === "none"`,
+						)
+					const draft = "Saved only in this tab"
+					const draftRetained = () =>
+						evaluate<boolean>(
+							`document.getElementById("agent-name") === window.draftField && window.draftField.value === ${JSON.stringify(draft)}`,
+						)
+
+					await send("Page.navigate", { url: origin + destination })
+					await enterDashboardKey(browser, key)
+					await installProbe()
+					await pageshow(true)
+					expect(await requests()).toBe(0)
+					expect(await concealed()).toBe(false)
+					await evaluate<void>(
+						`window.restoreFetch(); document.querySelector('button[type="submit"]').click()`,
+					)
+					await until(
+						() => evaluate<boolean>(`!!document.getElementById("agent-name")`),
+						"the agent editor after sign-in",
+					)
+					await evaluate<void>(
+						`window.draftField = document.getElementById("agent-name"); window.draftField.focus()`,
+					)
+					await send("Input.insertText", { text: draft })
+					await installProbe()
+					await pageshow(false)
+					expect(await requests()).toBe(0)
+					expect(await concealed()).toBe(false)
+
+					await pageshow(true)
+					await pageshow(true)
+					await waitForRequests(1)
+					expect(await requests()).toBe(1)
+					expect(await concealed()).toBe(true)
+					await evaluate<void>(`window.restoreRequests[0].finish()`)
+					await until(
+						async () => !(await concealed()),
+						"successful revalidation to show the editor",
+					)
+					expect(await draftRetained()).toBe(true)
+
+					await pageshow(true)
+					await until(
+						() =>
+							evaluate<boolean>(
+								`window.restoreRequests[1]?.signal?.aborted === true && document.body.innerText.includes("Try again")`,
+							),
+						"a stalled session check to time out and offer a retry",
+						12_000,
+					)
+					expect(await concealed()).toBe(true)
+					await evaluate<void>(
+						`(() => {
+							const button = document.getElementById("restore-retry")
+							button.focus()
+							button.click()
+						})()`,
+					)
+					expect(await requests()).toBe(3)
+					expect(
+						await evaluate<boolean>(
+							`document.activeElement === document.getElementById("restore-retry")`,
+						),
+					).toBe(true)
+					await evaluate<void>(`window.restoreRequests[1].finish(204)`)
+					expect(await concealed()).toBe(true)
+					await evaluate<void>(`window.restoreRequests[2].finish()`)
+					await until(async () => !(await concealed()), "a retry to show the same editor")
+					expect(await draftRetained()).toBe(true)
+					expect(await evaluate<boolean>(`document.activeElement === window.draftField`)).toBe(true)
+
+					await pageshow(true)
+					await waitForRequests(4)
+					await evaluate<void>(
+						`void window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }))`,
+					)
+					expect(await evaluate<boolean>(`window.restoreRequests[3]?.signal?.aborted`)).toBe(true)
+					await evaluate<void>(`window.restoreRequests[3].finish(204)`)
+					expect(await concealed()).toBe(true)
+
+					expect(
+						await evaluate<number>(
+							`fetch("/auth/sign-out", { method: "POST" }).then(response => response.status)`,
+						),
+					).toBe(204)
+					await pageshow(true)
+					await waitForRequests(5)
+					await evaluate<void>(`window.restoreRequests[4].finish()`)
+					await until(
+						() =>
+							evaluate<boolean>(
+								`location.pathname === "/sign-in" && new URLSearchParams(location.search).get("redirect") === ${JSON.stringify(destination)}`,
+							),
+						"sign-in with the original restored link",
+					)
+
+					await enterDashboardKey(browser, key)
+					await evaluate<void>(`document.querySelector('button[type="submit"]').click()`)
+					await until(
+						() => evaluate<boolean>(`!!document.getElementById("agent-name")`),
+						"the editor after signing in again",
+					)
+					await installProbe()
+					await pageshow(true)
+					await waitForRequests(1)
+					await evaluate<void>(
+						`window.dispatchEvent(new Event("offline")); window.dispatchEvent(new Event("online"))`,
+					)
+					await waitForRequests(2)
+					await evaluate<void>(`window.restoreRequests[1].finish(401)`)
+					await until(
+						() =>
+							evaluate<boolean>(
+								`location.pathname === "/sign-in" && !document.getElementById("root").hidden && !!document.getElementById("sign-in-key")`,
+							),
+						"the in-page sign-in while the restored check was held",
+					)
+					expect(await evaluate<boolean>(`window.restoreRequests[0].signal.aborted`)).toBe(true)
+					await evaluate<void>(`window.restoreRequests[0].finish(204)`)
+					expect(await evaluate<boolean>(`document.getElementById("session-restore").hidden`)).toBe(
+						true,
+					)
+
+					await send("Page.navigate", { url: origin + destination })
+					await until(
+						() => evaluate<boolean>(`!!document.getElementById("agent-name")`),
+						"the editor in a fresh document",
+					)
+					let assetBlocked = false
+					browser.onEvent("Network.loadingFailed", (params) => {
+						if (params && typeof params === "object" && "blockedReason" in params) {
+							assetBlocked ||= params.blockedReason === "inspector"
+						}
+					})
+					await send("Network.enable")
+					await send("Network.setBlockedURLs", { urls: [origin + "/assets/*"] })
+					await pageshow(true)
+					await until(() => assetBlocked, "Chrome to block loading the deferred recovery module")
+					expect(await concealed()).toBe(true)
+					expect(await evaluate<boolean>(`document.body.innerText.includes("Reload page")`)).toBe(
+						true,
+					)
+					await send("Network.setBlockedURLs", { urls: [] })
+					await evaluate<void>(`document.getElementById("restore-reload").click()`)
+					await until(
+						() =>
+							evaluate<boolean>(
+								`!!document.getElementById("agent-name") && !document.getElementById("root").hidden && performance.getEntriesByType("navigation")[0]?.type === "reload"`,
+							),
+						"the fallback to reload the original editor",
+					)
+					expect(
+						await evaluate<string>(`location.pathname + location.search + location.hash`),
+					).toBe(destination)
+				}),
+			key,
+		)
+		expect(methods.every((method) => method === "GET")).toBe(true)
+	},
+)
+
 it.skipIf(!required && !chrome).each([
 	{ read: "historical manifest", version: 1 },
 	{ read: "latest file", version: undefined },

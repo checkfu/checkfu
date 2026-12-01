@@ -2,29 +2,35 @@ import "./styles.css"
 
 const root = document.getElementById("root")
 if (root !== null) {
+	const notice = document.getElementById("session-restore")
+	document.getElementById("restore-reload")?.addEventListener("click", () => location.reload())
+	let departures = 0
+	window.addEventListener("pagehide", () => {
+		departures++
+	})
 	window.addEventListener("pageshow", (event) => {
-		if (!event.persisted || location.pathname === "/sign-in") {
+		if (!notice || !event.persisted || (location.pathname === "/sign-in" && !root.hidden)) {
 			return
 		}
-		// The session can expire or end in a different document while this one is suspended.
+		const focus = document.activeElement
+		const departure = departures
 		root.hidden = true
-		void fetch("/auth/session", { cache: "no-store" }).then(
-			(response) => {
-				if (response.ok) {
-					root.hidden = false
-				} else {
-					location.reload()
+		notice.hidden = false
+		void import("./restore-session.ts").then(
+			(module) => {
+				if (departure === departures) {
+					module.default(root, focus)
 				}
 			},
-			() => location.reload(),
+			() => {},
 		)
 	})
 	const showLoadError = () => {
-		root.textContent = "Could not load Checkfu. Reload to try again."
+		root.textContent = "Could not load Checkfu. Try reloading."
 	}
 	try {
-		const { start } = await import("./effect-ui/entry.ts")
-		start(root, showLoadError)
+		const entry = await import("./effect-ui/entry.ts")
+		entry.start(root, showLoadError)
 	} catch {
 		showLoadError()
 	}
