@@ -16,6 +16,8 @@ import { HarnessActionAnswer, turnOperationId } from "./TurnContract.ts"
 import type { HarnessParkedCall, HarnessTurnRequest } from "./TurnContract.ts"
 import { workspaceOutputLimits } from "../Workspace/WorkspaceTools.ts"
 import type { WorkspaceToolCall, WorkspaceToolResult } from "../Workspace/WorkspaceTools.ts"
+import { McpContent } from "../Pi/PiMcpTypes.ts"
+import { boundedToolImages, MAX_HARNESS_TOOL_IMAGE_CHARS } from "./HarnessTools.ts"
 import type { HarnessToolOutcome } from "./HarnessTools.ts"
 import { readHarnessRecord } from "./StoredHarnessRecord.ts"
 
@@ -47,6 +49,7 @@ const Action = {
 		server: Schema.String,
 		awaits: Schema.NullOr(Schema.Literals(["confirmation", "result"])),
 		workspace: Schema.optionalKey(Schema.Literal(true)),
+		inlineImages: Schema.optionalKey(Schema.Literal(true)),
 	}),
 	input: Schema.JsonObject,
 	inputHash: Schema.optionalKey(Schema.String),
@@ -54,9 +57,7 @@ const Action = {
 }
 const CapturedResult = Schema.Struct({
 	result: Schema.Struct({
-		content: Schema.mutable(
-			Schema.Array(Schema.Struct({ type: Schema.Literal("text"), text: Schema.String })),
-		),
+		content: Schema.mutable(Schema.Array(McpContent)),
 		isError: Schema.Boolean,
 	}),
 	truncated: Schema.optionalKey(Schema.Literal(true)),
@@ -98,6 +99,7 @@ export const makeHarnessToolActions = (
 	storage: ActionStorage,
 	isCancelled: (operation: string) => boolean,
 	callsFor: (turn: number) => TurnCalls,
+	inlineImages: (request: HarnessTurnRequest) => boolean = () => false,
 ) => {
 	const { kv } = storage
 	const action = (id: string) => {
@@ -127,12 +129,24 @@ export const makeHarnessToolActions = (
 			? workspaceOutputLimits(row.tool.name).maxBytes
 			: MAX_TOOL_RESULT_TEXT_LENGTH
 		const bounded = truncateText(text, limit)
+		const retained =
+			row.tool.inlineImages === true
+				? boundedToolImages(output.content, MAX_HARNESS_TOOL_IMAGE_CHARS).retained
+				: []
 		const captured: CapturedResult = {
-			result: { content: [{ type: "text", text: bounded }], isError: output.isError },
+			result: {
+				content: [
+					...(bounded === "" && retained.length > 0
+						? []
+						: [{ type: "text" as const, text: bounded }]),
+					...retained,
+				],
+				isError: output.isError,
+			},
 			...(!alreadyTruncated &&
 			output.truncated !== true &&
 			bounded.length === text.length &&
-			parts.length === output.content.length
+			parts.length + retained.length === output.content.length
 				? {}
 				: { truncated: true }),
 		}
@@ -189,7 +203,13 @@ export const makeHarnessToolActions = (
 					state: "running",
 					operation: request.operationId,
 					providerName: call.name,
-					tool: { name: call.name, server: "", awaits: null, workspace: true },
+					tool: {
+						name: call.name,
+						server: "",
+						awaits: null,
+						workspace: true,
+						...(inlineImages(request) ? { inlineImages: true } : {}),
+					},
 					input: call.arguments,
 				},
 				output,
@@ -267,6 +287,7 @@ export const makeHarnessToolActions = (
 						server: tool.server,
 						awaits: tool.awaits,
 						...(tool.workspace ? { workspace: true } : {}),
+						...(inlineImages(request) ? { inlineImages: true } : {}),
 					},
 					input: inputHash === undefined ? input : {},
 					...(inputHash === undefined ? {} : { inputHash }),
@@ -405,5 +426,12 @@ export const makeHarnessToolActions = (
 		}
 		return bounds.events()
 	}
-	return { invoke, restoreWorkspace, answerCall, ready, events }
+	const resultContent = (request: HarnessTurnRequest, call: string) => {
+		const slot = readTaskSlot(kv, reservationKey(request.operationId, call))
+		const row = slot === undefined ? undefined : action(toolUseId(request.turn, slot))
+		return row?.state === "finished" && row.operation === request.operationId
+			? row.result.content
+			: []
+	}
+	return { invoke, restoreWorkspace, answerCall, ready, events, resultContent }
 }

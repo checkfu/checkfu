@@ -9,7 +9,7 @@ import {
 import { z } from "zod"
 
 export const mcpSamplePng =
-	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jX1sAAAAASUVORK5CYII="
+	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="
 export const mcpSampleCaption = "This image has a caption."
 export const mcpSampleStructure = { report: "Quarterly results", total: 42 }
 

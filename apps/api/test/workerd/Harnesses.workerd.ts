@@ -22,6 +22,7 @@ import {
 	aliasOf,
 	decodeProductResults,
 	isToolResult,
+	modelResultText,
 	modelToolName,
 	offersTool,
 	productModelAnswer,
@@ -587,13 +588,7 @@ beforeAll(async () => {
 				if (output === undefined) {
 					return undefined
 				}
-				const text =
-					typeof output.content === "string"
-						? output.content
-						: Schema.is(Schema.Array(Schema.Struct({ text: Schema.String })))(output.content)
-							? output.content.map(({ text }) => text).join("\n")
-							: JSON.stringify(output.content)
-				return { text, isError: output.is_error === true }
+				return { text: modelResultText(output.content), isError: output.is_error === true }
 			})
 			return "text" in step
 				? step
@@ -1037,6 +1032,20 @@ it.for(AGENT_HARNESSES.filter((harness) => harness !== "pi"))(
 			expect(events[0]?.content?.[0]?.text).toMatch(/^Tool result image: \/workspace\//u)
 			expect(events[1]?.content?.[0]?.text).toContain(JSON.stringify(mcpSampleStructure))
 			expect(JSON.stringify(events)).not.toContain(mcpSamplePng)
+			if (harness === "codex") {
+				const requests = openAI.requests
+					.filter(({ userTexts }) => userTexts.includes(richMcpPrompt))
+					.map(({ body }) => JSON.stringify(body.input))
+				expect(requests).toContainEqual(
+					expect.stringContaining(`data:image/png;base64,${mcpSamplePng}`),
+				)
+			} else if (harness === "claude-code") {
+				const modelId = productModels[harness].slice("anthropic/".length)
+				const requests = provider.calls
+					.filter(({ body, model }) => model === modelId && body.includes(richMcpPrompt))
+					.map(({ body }) => body)
+				expect(requests).toContainEqual(expect.stringContaining(mcpSamplePng))
+			}
 			const { files } = await outputsAt(session.id, 1)
 			expect(files.map(({ origin }) => origin.path)).toEqual([richMcpFile])
 			const [saved] = files

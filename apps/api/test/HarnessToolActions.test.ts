@@ -24,7 +24,7 @@ const resultTool = { name: "lookup", server: "", awaits: "result" as const }
 const confirmation = { type: "confirmation" as const, allow: true, deny_message: "" }
 const signal = () => new AbortController().signal
 
-const fixture = () => {
+const fixture = (inlineImages = false) => {
 	const data = new Map<string, unknown>()
 	const cancelled = new Set<string>()
 	const calls = turnCalls()
@@ -42,6 +42,7 @@ const fixture = () => {
 			},
 			(operation) => cancelled.has(operation),
 			() => calls,
+			() => inlineImages,
 		)
 	return { open, cancelled, calls, snapshot: () => structuredClone(data) }
 }
@@ -204,6 +205,31 @@ it.each([
 		])
 	},
 )
+
+it("retains an admitted image for private replay without adding it to public tool events", async () => {
+	const { open, snapshot } = fixture(true)
+	const first = open()
+	const selected = { ...request, harness: "codex" }
+	const oversized = { ...image, data: "A".repeat(128 * 1024) }
+	const execute = vi.fn(async () => ({ content: [caption, image, oversized], isError: false }))
+	const tool = { name: "lookup", server: "reports", awaits: null, execute }
+	expect(await first.invoke(selected, call, tool, signal())).toEqual({
+		kind: "result",
+		result: { content: [caption, image], isError: false },
+		truncated: true,
+	})
+	const reopened = open(snapshot())
+	expect(reopened.resultContent(selected, call.id)).toEqual([caption, image])
+	expect(reopened.resultContent({ ...selected, turn: 2, operationId: "turn:2" }, call.id)).toEqual(
+		[],
+	)
+	expect(reopened.events(selected)).toMatchObject([
+		{ type: "tool_use", tool_use_id: "tu_1_1" },
+		{ type: "tool_result", tool_use_id: "tu_1_1", truncated: true, content: [caption] },
+	])
+	expect(JSON.stringify(reopened.events(selected))).not.toContain(image.data)
+	expect(execute).toHaveBeenCalledTimes(1)
+})
 
 it("parks for a customer result and keeps the first answer through a reopen", async () => {
 	const { open } = fixture()

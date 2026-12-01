@@ -8,8 +8,8 @@ import type { HarnessTurnRequest } from "../TurnContract.ts"
 import type { StartRuntimePreview } from "../TurnPreviews.ts"
 import { openSteppedHarness } from "../SteppedHarness.ts"
 import type { SteppedHarnessContext } from "../SteppedHarness.ts"
-import { modelToolText } from "../HarnessTools.ts"
-import type { HarnessToolHost } from "../HarnessTools.ts"
+import { boundedToolImages, MAX_HARNESS_TOOL_IMAGE_CHARS, modelToolText } from "../HarnessTools.ts"
+import type { HarnessToolHost, HarnessToolImage } from "../HarnessTools.ts"
 import { failedHarnessTurn, interruptedTurn } from "../HarnessTurn.ts"
 import type { HarnessTurnDriver } from "../HarnessTurn.ts"
 import type { makeHarnessToolActions } from "../ToolActions.ts"
@@ -35,12 +35,29 @@ export const openNativeHarness = (options: {
 	readonly relay: ReturnType<typeof makeNativeRelay>
 	readonly history: SteppedHarnessContext["history"]
 	readonly restoreWorkspace: ReturnType<typeof makeHarnessToolActions>["restoreWorkspace"]
+	readonly toolImageContent?: ReturnType<typeof makeHarnessToolActions>["resultContent"]
 }): HarnessTurnDriver => {
 	const { storage } = options.ctx
 	const retainedSession = (operation: string) => storage.kv.get<string>(sessionKey(operation))
 	const usage = (operation: string, segment: number): ModelUsage =>
 		storage.kv.get<ModelUsage>(usageKey(operation, segment)) ?? zeroUsage
 	const { pricing } = options
+	const toolImages = (turn: HarnessTurnRequest, callIds: ReadonlyArray<string>) => {
+		const read = options.toolImageContent
+		const images = new Map<string, ReadonlyArray<HarnessToolImage>>()
+		if (read === undefined) {
+			return images
+		}
+		let room = MAX_HARNESS_TOOL_IMAGE_CHARS
+		for (const id of callIds.toReversed()) {
+			const next = boundedToolImages(read(turn, id), room)
+			if (next.retained.length > 0) {
+				images.set(id, next.retained)
+				room = next.room
+			}
+		}
+		return images
+	}
 	const closeTranscript = (operation: string) => {
 		const session = retainedSession(operation)
 		if (session !== undefined) {
@@ -106,6 +123,10 @@ export const openNativeHarness = (options: {
 					storedSession: engine.nativeSession,
 					binding: options.binding,
 					pricing,
+					toolImages: toolImages(
+						turn,
+						common.results.map(({ id }) => id),
+					),
 					signal,
 					startPreview: () => options.startPreview?.(turn.operationId),
 					observed: (count) =>

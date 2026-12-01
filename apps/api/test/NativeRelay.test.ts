@@ -171,6 +171,7 @@ it("replays only the original Claude tool receipt and never dispatches a tool or
 		text: "Unavailable.",
 		isError: true,
 	} as const
+	const image = { type: "image", mimeType: "image/png", data: "iVBORw==" } as const
 	const open = (results: NativeStepRequest["results"]) =>
 		relay.open({
 			step: {
@@ -190,6 +191,7 @@ it("replays only the original Claude tool receipt and never dispatches a tool or
 				key: "test",
 			},
 			pricing: providerModelPrice("anthropic", "claude-sonnet-4-6"),
+			toolImages: new Map([[retained.id, [image]]]),
 			signal: AbortSignal.timeout(10_000),
 			observed: () => {},
 		})
@@ -251,7 +253,7 @@ it("replays only the original Claude tool receipt and never dispatches a tool or
 	]) {
 		expect(await (await call(continuing.token, wrong)).json()).toEqual(refused)
 	}
-	const result = { content: [{ type: "text", text: retained.text }], isError: true }
+	const result = { content: [{ type: "text", text: retained.text }, image], isError: true }
 	expect(await (await call(continuing.token)).json()).toEqual({ id: 1, jsonrpc: "2.0", result })
 	expect(await (await call(continuing.token)).json()).toEqual({ id: 1, jsonrpc: "2.0", result })
 	const waiting = Promise.withResolvers<void>()

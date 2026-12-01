@@ -224,7 +224,11 @@ const request = () =>
 		}),
 	})
 
-const fixture = async (record: NativeModelScope["record"], signal: AbortSignal) => {
+const fixture = async (
+	record: NativeModelScope["record"],
+	signal: AbortSignal,
+	toolImages?: NativeModelScope["toolImages"],
+) => {
 	const provider = await startFakeOpenAIResponsesServer(() => ({ kind: "reply", text: "Checked." }))
 	const relay = makeNativeModel(
 		{ provider: "openai", endpoint: `${provider.baseUrl}/responses`, key: "worker-credential" },
@@ -234,6 +238,7 @@ const fixture = async (record: NativeModelScope["record"], signal: AbortSignal) 
 			model,
 			pricing,
 			history: [],
+			toolImages,
 			names: new Set([tool]),
 			active: () => !signal.aborted,
 			signal,
@@ -244,6 +249,44 @@ const fixture = async (record: NativeModelScope["record"], signal: AbortSignal) 
 	)
 	return { provider, relay }
 }
+
+it("adds a retained image only to the matching Responses function call output", async () => {
+	const type = "function_call_output"
+	const { provider, relay } = await fixture(
+		{ begin: async () => {}, settle: async () => {} },
+		AbortSignal.timeout(10_000),
+		new Map([["call_retained", [{ type: "image", mimeType: "image/png", data: "iVBORw==" }]]]),
+	)
+	try {
+		const input = [
+			{ type, call_id: "call_other", output: "Another result." },
+			{ type, call_id: "call_retained", output: "Retained result." },
+		]
+		const response = await relay(
+			new Request("http://checkfu-native.internal/v1/responses", {
+				method: "POST",
+				body: JSON.stringify({ model, stream: true, input }),
+			}),
+		)
+		expect(response.status).toBe(200)
+		await response.text()
+		expect(provider.requests.map(({ body }) => body.input)).toEqual([
+			[
+				input[0],
+				{
+					type,
+					call_id: "call_retained",
+					output: [
+						{ type: "input_text", text: "Retained result." },
+						{ type: "input_image", image_url: "data:image/png;base64,iVBORw==" },
+					],
+				},
+			],
+		])
+	} finally {
+		await provider.close()
+	}
+})
 
 const cacheCases = [
 	{ name: "absent details", details: undefined, cached: 0 },
