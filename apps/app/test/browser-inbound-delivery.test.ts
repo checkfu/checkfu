@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { createHmac } from "node:crypto"
+import { createHmac, randomBytes } from "node:crypto"
 import { expect, it } from "vitest"
 import { startFakeOpenAIResponsesServer } from "../../api/test/workerd/FakeOpenAIResponsesServer.ts"
 import { piSessionHelpers } from "../../api/test/workerd/PiSessionStack.ts"
@@ -11,8 +11,11 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"creates an on-demand automation and signs up an endpoint in Chrome, follows a delivered run, and revokes the endpoint",
-	{ timeout: 420_000, tags: ["acceptance", "browser-inbound-delivery"] },
+	"configures signed endpoints in Chrome, follows a delivered run, rotates a signing secret, and revokes delivery",
+	{
+		timeout: 420_000,
+		tags: ["acceptance", "browser-inbound-delivery", "browser-inbound-native-credentials"],
+	},
 	async ({ signal, task }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the incoming endpoint journey.")
 		const automationName = "Reading list arrivals"
@@ -247,9 +250,96 @@ it.skipIf(!required && !chrome)(
 						const runs = await api.apiJson<{ readonly data: ReadonlyArray<unknown> }>(
 							`/v1/deployment_runs?deployment_id=${deployment.id}`,
 						)
-						expect(runs.status).toBe(200)
+						expect(
+							runs.status,
+							`${JSON.stringify(runs.body)}\n${worker?.logs.slice(-75).join("") ?? ""}`,
+						).toBe(200)
 						expect(runs.body.data).toEqual([
 							expect.objectContaining({ session_id: received.session_id }),
+						])
+
+						const organization = "ae69a7ad-9d20-459f-9d46-152f5376b8a3"
+						const originalSecret = randomBytes(32).toString("base64url")
+						const newSecret = randomBytes(32).toString("base64url")
+						await go(`/integrations?source=linear&automation=${deployment.id}`)
+						await fill("#incoming-organization_id", organization)
+						await click("Create endpoint")
+						await contains("Linear endpoint created")
+						const linearEndpoint = await until(
+							() => evaluate<string>(`document.getElementById("created-endpoint-url")?.value`),
+							"the Linear endpoint URL",
+						)
+						await click("Done")
+						const event = (id: string) =>
+							JSON.stringify({
+								type: "Issue",
+								action: "create",
+								webhookTimestamp: Date.now(),
+								organizationId: organization,
+								data: { id },
+							})
+						const signedDelivery = (body: string, secret: string) =>
+							fetch(linearEndpoint, {
+								method: "POST",
+								body,
+								signal,
+								headers: {
+									"linear-signature": createHmac("sha256", secret).update(body).digest("hex"),
+								},
+							})
+						const acceptedSession = async (response: Response) => {
+							expect(response.status, await response.clone().text()).toBe(200)
+							const { session_id } = (await response.json()) as { readonly session_id: string }
+							await api.waitForSession(
+								session_id,
+								(session) => session.status === "idle" && session.turn === 1,
+								60_000,
+								signal,
+							)
+							return session_id
+						}
+						const firstEvent = event("first-issue")
+						expect((await signedDelivery(firstEvent, originalSecret)).status).toBe(401)
+						await contains("Set signing secret")
+						await fill('input[name="signing_secret"]', originalSecret)
+						await click("Save secret")
+						await contains("Replace signing secret")
+						const firstSession = await acceptedSession(
+							await signedDelivery(firstEvent, originalSecret),
+						)
+						await go("/integrations")
+						await click("Replace signing secret", "summary")
+						expect(
+							await evaluate<string>(
+								"document.querySelector('input[name=\"signing_secret\"]').value",
+							),
+						).toBe("")
+						await fill('input[name="signing_secret"]', newSecret)
+						await click("Save secret")
+						await until(
+							() =>
+								evaluate<boolean>(
+									'document.querySelector(\'input[name="signing_secret"]\')?.value === ""',
+								),
+							"the signing secret form clears after rotation",
+						)
+						const secondEvent = event("second-issue")
+						expect((await signedDelivery(secondEvent, originalSecret)).status).toBe(401)
+						const secondSession = await acceptedSession(
+							await signedDelivery(secondEvent, newSecret),
+						)
+						expect(secondSession).not.toBe(firstSession)
+						const replay = await signedDelivery(secondEvent, newSecret)
+						expect(replay.status).toBe(200)
+						expect(await replay.json()).toMatchObject({ session_id: secondSession })
+						await click("Revoke")
+						await click("Revoke endpoint")
+						await contains("No incoming endpoints.")
+						expect((await signedDelivery(event("third-issue"), newSecret)).status).toBe(404)
+						expect(provider.requests.map((request) => request.lastUserText)).toEqual([
+							prompt,
+							prompt,
+							prompt,
 						])
 					}),
 				TEST_API_KEY,

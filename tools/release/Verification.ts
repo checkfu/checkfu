@@ -98,6 +98,16 @@ interface Feature {
 }
 
 const features = {
+	"inbound-integrations": {
+		promise:
+			"Configure signed incoming endpoints, rotate a provider secret, and start each accepted delivery once",
+		notApplicable: {
+			mcp: "Incoming endpoint management is excluded from generated MCP tools",
+			sdk: "Incoming endpoint management is excluded from the generated SDK",
+			yaml: "Project YAML has no incoming endpoint resource",
+			cli: "Incoming endpoint management is excluded from generated CLI commands",
+		},
+	},
 	"external-mcp-tools": {
 		promise:
 			"Discover and call external MCP tools from scripts and directly without exposing credentials",
@@ -214,6 +224,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "inbound-integrations",
+		feature: "inbound-integrations",
 		group: "project",
 		file: suite.inboundIntegrations,
 		promise:
@@ -232,6 +243,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"Chrome and the production dashboard connected to Workerd, one-time signing secret entered into an independent synthetic sender, and native automation history with a simulated model",
 		notApplicable: "This case exercises the dashboard configuration and navigation controls",
+	},
+	{
+		id: "browser-inbound-native-credentials",
+		feature: "inbound-integrations",
+		group: "browser",
+		file: suite.browserInbound,
+		promise:
+			"Install and replace a Linear signing secret and prove every accepted delivery runs once",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome and the production dashboard create and manage the endpoint. An independent sender verifies old, fresh, duplicate and revoked signatures against Workerd and counts provider requests.",
 	},
 	{
 		id: "coding-task-ui",
