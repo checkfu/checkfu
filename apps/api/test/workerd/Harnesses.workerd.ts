@@ -26,6 +26,7 @@ import {
 	offersTool,
 	productModelAnswer,
 	productVendorAnswer,
+	vendorHistory,
 } from "./HarnessProductMessages.ts"
 import {
 	productJourneyPrompt,
@@ -448,6 +449,17 @@ beforeAll(async () => {
 	redirectTarget = await startScriptedMessagesServer(() => ({ text: "Unexpected redirect." }))
 	provider = await startScriptedMessagesServer(async ({ body, model, path }) => {
 		if (path?.endsWith("/chat/completions")) {
+			if (body.includes(switchRecall)) {
+				const history = vendorHistory(body)
+				const carries = (role: "user" | "assistant", text: string) =>
+					history.filter((message) => message.role === role && message.text === text).length === 1
+				return {
+					text:
+						carries("user", switchSeed) && carries("assistant", switchSeedReply)
+							? switchRecallReply
+							: "Published messages missing or repeated.",
+				}
+			}
 			return body.includes(previewPrompt)
 				? heldPreview()
 				: body.includes(productJourneyPrompt)
@@ -1489,7 +1501,16 @@ it(
 			throw new Error("The original runtime did not save its output.")
 		}
 		expect(await fileBytes(saved.id)).toEqual(Buffer.from(switchFileText))
-		const sequence = ["opencode", "pi", "codex", "claude-code", "custom", "deepseek"] as const
+		const sequence = [
+			"opencode",
+			"pi",
+			"codex",
+			"claude-code",
+			"custom",
+			"antigravity",
+			"grok-build",
+			"deepseek",
+		] as const
 		for (const [index, harness] of sequence.entries()) {
 			const change = () =>
 				apiJson(`/v1/sessions/${session.id}/runtime`, {
@@ -1514,6 +1535,11 @@ it(
 				const matched = custom.calls.filter(({ input }) => input === prompt)
 				expect(matched.map(({ session_id, model }) => ({ session_id, model }))).toEqual([
 					{ session_id: session.id, model: productModels.custom },
+				])
+			} else if (harness === "antigravity" || harness === "grok-build") {
+				const matched = provider.calls.filter(({ body }) => body.includes(prompt))
+				expect(matched.map(({ model }) => model)).toEqual([
+					productModels[harness].slice("openrouter/".length),
 				])
 			} else {
 				const matched = provider.calls.filter(({ body }) => body.includes(JSON.stringify(prompt)))

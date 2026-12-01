@@ -69,6 +69,9 @@ const decodeChat = Schema.decodeUnknownSync(
 const decodeVendorPrompt = Schema.decodeUnknownSync(
 	Schema.fromJsonString(
 		Schema.Struct({
+			history: Schema.Array(
+				Schema.Struct({ role: Schema.Literals(["user", "assistant"]), text: Schema.String }),
+			),
 			tools: Schema.Array(Schema.Struct({ name: Schema.String, alias: Schema.String })),
 			completed_tool_calls: Schema.Array(
 				Schema.Struct({ result: Schema.String, is_error: Schema.Boolean }),
@@ -77,14 +80,18 @@ const decodeVendorPrompt = Schema.decodeUnknownSync(
 	),
 )
 
-export const productVendorAnswer = (body: string) => {
-	const { messages, tools } = decodeChat(body)
-	const grok = tools?.some((tool) => tool.function.name === "CallMcpTool") === true
+export const vendorPrompt = (messages: ReadonlyArray<Schema.JsonObject>) => {
 	const user = messages.find((message) => message["role"] === "user")?.["content"]
 	if (typeof user !== "string") {
 		throw new Error("The harness did not forward the Checkfu step.")
 	}
-	const request = decodeVendorPrompt(user.slice(user.indexOf("{"), user.lastIndexOf("}") + 1))
+	return decodeVendorPrompt(user.slice(user.indexOf("{"), user.lastIndexOf("}") + 1))
+}
+
+export const productVendorAnswer = (body: string) => {
+	const { messages, tools } = decodeChat(body)
+	const grok = tools?.some((tool) => tool.function.name === "CallMcpTool") === true
+	const request = vendorPrompt(messages)
 	const alias = (name: string) => request.tools.find((tool) => tool.name === name)?.alias
 	const step = productJourneyStep(
 		(_id, index) => {
@@ -121,3 +128,5 @@ export const productVendorAnswer = (body: string) => {
 			}
 		: { tool: "GetMcpTools", id: "fixture-discovery", input: { server: "checkfu", toolName: tool } }
 }
+
+export const vendorHistory = (body: string) => vendorPrompt(decodeChat(body).messages).history

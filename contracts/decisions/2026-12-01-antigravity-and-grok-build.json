@@ -1,0 +1,7 @@
+{
+	"before": "1daa6b37ba431b52efe6ed63af78cacd9c1d459e3cecd7e60a70cc510ff1e2a2",
+	"after": "5c82d0defb9e4d29931478f039df0f1308c60b4a00df12287a2a5214210e7919",
+	"change": "Add Antigravity and unified Grok Build to the Agent and Session harness choices in the API, SDK, CLI, YAML, dashboard, and management MCP.",
+	"compatibility": "Pi remains the default. The new harnesses use deployment credentials for compatible Chat Completions providers. Clients that exhaustively match harness names should handle the two new values.",
+	"evidence": "The shared Workerd Automation, preview, and runtime selection journeys exercise both harnesses. The live OpenRouter canary checks tool pause, same-stage recovery, and usage receipts."
+}
