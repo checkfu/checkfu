@@ -38,3 +38,6 @@ export const hrefWith = (
 	const query = params.toString()
 	return query === "" ? path : `${path}?${query}`
 }
+
+export const artifactPath = (id: string, version?: number, path?: string) =>
+	hrefWith(`/artifacts/${encodeURIComponent(id)}`, { version, path })

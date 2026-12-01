@@ -15,12 +15,9 @@ import {
 	GetArtifactVersion,
 } from "../effect-ui/ArtifactData.ts"
 import { actionLink, routeLink } from "../effect-ui/Collection.ts"
-import { hrefWith } from "../effect-ui/Navigation.ts"
+import { artifactPath } from "../effect-ui/Navigation.ts"
 import { DashboardRoute } from "../effect-ui/routes.ts"
 import { valueOf, errorOf } from "../effect-ui/query-result.ts"
-
-export const artifactPath = (id: string, version?: number, path?: string) =>
-	hrefWith(`/artifacts/${encodeURIComponent(id)}`, { version, path })
 
 const patchArtifactSearch = (id: string, version: number | undefined, path: string | undefined) =>
 	Router.patchSearch(
