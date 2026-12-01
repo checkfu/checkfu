@@ -464,8 +464,15 @@ const integrationJourney = async (
 			await type(field(empty.container, "Example task"), task)
 			await click(button(empty.container, "CLI"))
 			await click(button(empty.container, "Create an environment"))
-			await observe(() => expect(button(empty.container, "Cancel environment setup")).toBeTruthy())
+			await observe(() =>
+				expect(empty.container.ownerDocument.activeElement).toBe(field(empty.container, "Name")),
+			)
 			await click(button(empty.container, "Cancel environment setup"))
+			await observe(() =>
+				expect(empty.container.ownerDocument.activeElement).toBe(
+					button(empty.container, "Create an environment"),
+				),
+			)
 			expect(field(empty.container, "Example task").value).toBe(task)
 			await click(button(empty.container, "Create an environment"))
 			const environmentName = await observe(() => field(empty.container, "Name"))
@@ -526,6 +533,9 @@ const integrationJourney = async (
 			expect(button(empty.container, "CLI").getAttribute("aria-pressed")).toBe("true")
 			expect(empty.container.querySelector("pre code")?.textContent).toContain(created[0]?.id)
 			expect(empty.container.querySelector("pre code")?.textContent).toContain('"version":1')
+			expect(empty.container.ownerDocument.activeElement).toBe(
+				empty.container.querySelector("#agent-example-environment"),
+			)
 		} finally {
 			await empty.unmount()
 		}
