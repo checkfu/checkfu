@@ -79,6 +79,9 @@ const heldPreview = () => ({
 
 const switchSeed = "SESSION_SWITCH_SEED"
 const switchSeedReply = "SESSION_SWITCH_PUBLISHED_REPLY"
+const fragmentedReplyPrompt = "Compose the fragmented reply."
+const fragmentFollowup = "Read the earlier fragmented reply."
+const fragmentBlocks = [{ text: "hel" }, { text: "lo\nworld" }]
 const switchRecall = "Recall the published Session after switching to "
 const switchRecallReply = "Verified prior user and assistant messages."
 const switchFile = "/mnt/session/outputs/runtime-selection.txt"
@@ -234,6 +237,9 @@ const productOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction =
 					}
 				: {}),
 		}
+	}
+	if (request.lastUserText === fragmentedReplyPrompt) {
+		return { kind: "reply", text: "hello\nworld", messages: fragmentBlocks }
 	}
 	if (request.lastUserText.startsWith(switchRecall)) {
 		return {
@@ -1663,6 +1669,43 @@ it(
 			(await listAllEvents(session.id)).filter(({ type }) => type === "agent.message"),
 		).toHaveLength(sequence.length + 1)
 		expect(await fileBytes(saved.id)).toEqual(Buffer.from(switchFileText))
+	},
+)
+
+it(
+	"passes the original published assistant text to a different runtime after reopening",
+	{ timeout: 300_000 },
+	async () => {
+		const { apiJson, createResource, listAllEvents, replyAfterTurn } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "Fragmented replies",
+			harness: "pi",
+			model: productModels.pi,
+		})
+		const environment = await createResource("/v1/environments", { name: "Published text" })
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		await replyAfterTurn(session.id, fragmentedReplyPrompt, 1)
+		const messages = (await listAllEvents(session.id)).filter(
+			({ type }) => type === "agent.message",
+		)
+		expect(messages).toMatchObject([{ content: fragmentBlocks }])
+		const { stage } = worker
+		await worker.halt()
+		worker = await startHarnesses(stage)
+		expect(
+			(
+				await apiJson(`/v1/sessions/${session.id}/runtime`, {
+					method: "POST",
+					body: { harness: "custom", model: productModels.custom },
+				})
+			).status,
+		).toBe(200)
+		await replyAfterTurn(session.id, fragmentFollowup, 2)
+		const call = custom.calls.find(({ input }) => input === fragmentFollowup)
+		expect(call?.history).toEqual([{ user: fragmentedReplyPrompt, assistant: "hello\nworld" }])
 	},
 )
 
