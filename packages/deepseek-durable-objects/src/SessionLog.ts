@@ -1,5 +1,4 @@
 import type { Context } from "@deepseek-ai/cordis"
-import type { DurableObjectState } from "@alchemy.run/cloudflare"
 import { SessionLogOffset } from "@deepseek-ai/dsh-session"
 import type { SessionEvent, SessionHeader, SessionId } from "@deepseek-ai/dsh-session"
 import {
@@ -16,10 +15,8 @@ import {
 } from "@deepseek-ai/dsh-session-persistence"
 import type { SessionAccess, SessionHandle } from "@deepseek-ai/dsh-session-persistence"
 
-type DurableStorage = DurableObjectState["Service"]["raw"]["storage"]
-type Storage = Pick<DurableStorage, "list" | "sync" | "transactionSync"> & {
-	readonly kv: Pick<DurableStorage["kv"], "get" | "put">
-}
+import type { DeepSeekStorage } from "./Storage.ts"
+
 type LogHead = { readonly header: SessionHeader; readonly next: number }
 
 const key = (id: SessionId) => `dsh-log:${id}`
@@ -30,7 +27,7 @@ const stat = (head: LogHead) => ({
 	eventCount: head.next,
 })
 
-export const durableSessionLog = (storage: Storage) => {
+export const durableSessionLog = (storage: DeepSeekStorage) => {
 	const readHead = (id: SessionId) => storage.kv.get<LogHead>(key(id))
 	const owners = new Set<SessionId>()
 	const writeFailures = new Map<SessionId, unknown>()
@@ -132,7 +129,7 @@ export const durableSessionLog = (storage: Storage) => {
 		async create(header: SessionHeader, options?: Parameters<SessionPersistence["create"]>[1]) {
 			options?.signal?.throwIfAborted()
 			if (header.isSeeded || (options?.inheritedEventCount ?? 0) !== 0) {
-				throw new Error("Checkfu's DeepSeek runtime does not create forked sessions.")
+				throw new Error("The DeepSeek Durable Object runtime does not create forked sessions.")
 			}
 			if (readHead(header.id) !== undefined) {
 				throw new SessionAlreadyExistsError(header.id)
