@@ -1,2 +1,4 @@
 [install]
 minimumReleaseAge = 86400
+# First-party package published by Checkfu; the version is pinned exactly in the catalog.
+minimumReleaseAgeExcludes = ["@checkfu/deepseek-durable-objects"]

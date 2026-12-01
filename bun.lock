@@ -33,6 +33,7 @@
         "@alchemy.run/cloudflare": "catalog:",
         "@alchemy.run/domain": "catalog:",
         "@checkfu/authoring": "workspace:*",
+        "@checkfu/deepseek-durable-objects": "catalog:",
         "@checkfu/domain": "workspace:*",
         "@checkfu/integrations": "catalog:",
         "@checkfu/native-harness": "workspace:*",
@@ -52,7 +53,6 @@
         "@platformatic/vfs": "catalog:",
         "agents": "catalog:",
         "alchemy": "catalog:",
-        "deepseek-durable-objects": "catalog:",
         "effect": "catalog:",
         "modern-tar": "catalog:",
         "zod": "catalog:",
@@ -278,6 +278,7 @@
     "@alchemy.run/cloudflare": "https://pkg.alchemy.run/@alchemy.run/cloudflare/-/e1dd1b2d61a0b7e27472c351591ac6bef25cddd8b452174dcda95afec05d41c2.tgz",
     "@alchemy.run/docker": "https://pkg.alchemy.run/@alchemy.run/docker/-/02d4991b2eb032eb7464a8312e9244b9a9a025547966aa753d01ef6f27602abe.tgz",
     "@alchemy.run/domain": "https://pkg.alchemy.run/@alchemy.run/domain/-/4966ecacab5132c7df86e2f82e7f8e7f2d8f8462f95c3ce6217fe846348bdc1d.tgz",
+    "@checkfu/deepseek-durable-objects": "0.0.1",
     "@checkfu/integrations": "github:checkfu/integrations#181acf8478b8d6850d5a82ef973ecb166eaa63da",
     "@cloudflare/computer": "0.11.4",
     "@cloudflare/forge": "0.3.0",
@@ -299,7 +300,6 @@
     "@types/node": "26.6.6",
     "agents": "0.34.0",
     "alchemy": "https://pkg.alchemy.run/alchemy/-/58b0f6b458bd4262d6f1cfcbd1d959b16e63df770538827cfe8ff55718ec78dd.tgz",
-    "deepseek-durable-objects": "github:checkfu/deepseek-durable-objects#51f425d227ca2af031efecf1443e186eb12d4607",
     "effect": "4.1.7",
     "fast-check": "4.9.0",
     "modern-tar": "0.8.6",
@@ -482,6 +482,8 @@
     "@checkfu/authoring": ["@checkfu/authoring@workspace:packages/authoring"],
 
     "@checkfu/cli": ["@checkfu/cli@workspace:apps/cli"],
+
+    "@checkfu/deepseek-durable-objects": ["@checkfu/deepseek-durable-objects@0.0.1", "", { "dependencies": { "@deepseek-ai/cordis": "4.0.5-alpha.1", "@deepseek-ai/dsh-agent": "0.2.1-alpha.2", "@deepseek-ai/dsh-agent-loop": "0.2.1-alpha.2", "@deepseek-ai/dsh-llm": "0.2.1-alpha.2", "@deepseek-ai/dsh-llm-deepseek": "0.2.1-alpha.2", "@deepseek-ai/dsh-session": "0.2.1-alpha.2", "@deepseek-ai/dsh-session-persistence": "0.2.1-alpha.2", "@deepseek-ai/dsh-session-projection": "0.2.1-alpha.2", "@deepseek-ai/dsh-system-prompt": "0.2.1-alpha.2", "@deepseek-ai/dsh-tools": "0.2.1-alpha.2", "effect": "4.1.7", "eventsource-parser": "3.1.1" } }, "sha512-TN/sfhVvQAN+Y+sQ6vR1Zzb9tGkjloGQuOCAFe/Q8URtcarDxpWXgDl7jo+WqaCdIg+/ZGBx+N+wrRqm4SC0rw=="],
 
     "@checkfu/domain": ["@checkfu/domain@workspace:packages/domain"],
 
@@ -1610,8 +1612,6 @@
     "debug": ["debug@4.4.3", "", { "dependencies": { "ms": "^2.1.3" }, "peerDependencies": { "supports-color": "*" }, "optionalPeers": ["supports-color"] }, "sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA=="],
 
     "deep-is": ["deep-is@0.1.4", "", {}, "sha512-oIPzksmTg4/MriiaYGO+okXDT7ztn/w3Eptv/+gSIdMdKsJo0u4CfYNFJPy+4SKMuCqGw2wxnA+URMg3t8a/bQ=="],
-
-    "deepseek-durable-objects": ["deepseek-durable-objects@github:checkfu/deepseek-durable-objects#51f425d", { "dependencies": { "@deepseek-ai/cordis": "4.0.5-alpha.1", "@deepseek-ai/dsh-agent": "0.2.1-alpha.2", "@deepseek-ai/dsh-agent-loop": "0.2.1-alpha.2", "@deepseek-ai/dsh-llm": "0.2.1-alpha.2", "@deepseek-ai/dsh-llm-deepseek": "0.2.1-alpha.2", "@deepseek-ai/dsh-session": "0.2.1-alpha.2", "@deepseek-ai/dsh-session-persistence": "0.2.1-alpha.2", "@deepseek-ai/dsh-session-projection": "0.2.1-alpha.2", "@deepseek-ai/dsh-system-prompt": "0.2.1-alpha.2", "@deepseek-ai/dsh-tools": "0.2.1-alpha.2", "effect": "4.1.7", "eventsource-parser": "3.1.1" } }, "checkfu-deepseek-durable-objects-51f425d", "sha512-C++rTWqv7qV9kqTQ6AKm6YhTkDlkDhK1CQRTNG4OQpFnC8hu0bjx/DmvGUZz1ZOpWfySoD3hadfpCPLLk76kfQ=="],
 
     "default-browser": ["default-browser@5.5.1", "", { "dependencies": { "bundle-name": "^4.1.0", "default-browser-id": "^5.0.0" } }, "sha512-m1pAzaJgZ/gssEqlOhJkPJp8Xly7QyW6xcrkUa2KKcDeDSEMP7X8xipU3snUcfisTQx0w1AGae+9UtJSfVnXGw=="],
 
