@@ -104,6 +104,8 @@ const compactSummary = "## Objective\nRetain the vault code violet."
 const compactTool = "toolu_opencode_compaction_write"
 const compactOutput = "recovered-label.txt"
 const compactBytes = "violet\n"
+const failedAccountingPrompt = "Write a file before a provider failure."
+const failedAccountingTool = "toolu_failed_accounting_write"
 let compactDispatches = 0
 const catalogBefore = "Try the catalog before MCP is ready."
 const catalogAfter = "Use the newly available MCP tool."
@@ -614,6 +616,15 @@ beforeAll(async () => {
 		}
 		if (body.includes("You MUST summarize the conversation above")) {
 			return { text: compactSummary }
+		}
+		if (body.includes(failedAccountingPrompt)) {
+			return body.includes(`"tool_use_id":"${failedAccountingTool}"`)
+				? { status: 400, error: { type: "invalid_request_error", message: "Fixture refused." } }
+				: {
+						tool: "write",
+						id: failedAccountingTool,
+						input: { path: "/workspace/accounting.txt", content: "observed" },
+					}
 		}
 		if (body.includes("Retain the vault code violet.")) {
 			return body.includes(`"tool_use_id":"${compactTool}"`)
@@ -2079,6 +2090,44 @@ it(
 		for (const { body } of dispatches) {
 			expect(body).not.toContain('"metadata"')
 		}
+	},
+)
+
+it(
+	"retains observed OpenCode usage when a later provider request fails",
+	{ timeout: 300_000 },
+	async () => {
+		const { apiJson, createResource, listAllEvents, replyAfterTurn } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "Failure accounting",
+			harness: "opencode",
+			model: productModels.opencode,
+		})
+		const environment = await createResource("/v1/environments", { name: "Failure accounting" })
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		await replyAfterTurn(session.id, failedAccountingPrompt, 1)
+		const sessionPath = `/v1/sessions/${session.id}`
+		const usage = { input_tokens: 19, output_tokens: 7 }
+		const failed = (await listAllEvents(session.id)).filter(({ type }) => type === "session.error")
+		expect(failed).toMatchObject([{ error: { type: "opencode_turn_failed" } }])
+		expect((await apiJson(sessionPath)).body).toMatchObject({ usage })
+		const before = await modelReceipts(session.id)
+		expect(before).toMatchObject([
+			{ turn: 1, status: "settled", usage },
+			{ turn: 1, status: "settled", usage: null },
+		])
+		expect(new Set(before.map(({ id }) => id)).size).toBe(2)
+		const { stage } = worker
+		await worker.halt()
+		worker = await startHarnesses(stage)
+		expect((await apiJson(sessionPath)).body).toMatchObject({ usage })
+		expect(await modelReceipts(session.id)).toEqual(before)
+		expect(
+			(await listAllEvents(session.id)).filter(({ type }) => type === "session.error"),
+		).toEqual(failed)
 	},
 )
 
