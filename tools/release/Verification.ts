@@ -734,7 +734,9 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "ui-integration-examples",
 		group: "ui",
 		file: suite.ui,
-		promise: "Copy examples for the selected deployment, environment and saved agent version",
+		expectedCases: 3,
+		promise:
+			"Copy examples for the selected deployment and Agent version, including after immediate or delayed creation of the first Environment",
 		surfaces: ["ui"],
 		boundary:
 			"happy-dom; production dashboard Worker and HTTP/domain; clipboard adapter, not native browser",
