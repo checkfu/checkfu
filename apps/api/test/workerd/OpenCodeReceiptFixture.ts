@@ -1,0 +1,173 @@
+import * as Cloudflare from "@alchemy.run/cloudflare"
+import { SessionId } from "@checkfu/sdk/Schemas"
+import { Lifecycle, LifecycleCapability } from "agents/lifecycle"
+import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
+import { makeAlternateTurns } from "../../src/Harness/AlternateTurns.ts"
+import { makeHarnessUsageReceipts } from "../../src/Harness/HarnessUsageReceipts.ts"
+import { interruptedTurn } from "../../src/Harness/HarnessTurn.ts"
+import { openOpenCode } from "../../src/Harness/OpenCode.ts"
+import { cancelOpenCodeOperation } from "../../src/Harness/OpenCodeToolPauses.ts"
+import { unknownRequest } from "../../src/Harness/ProviderUsageReceipts.ts"
+import type { HarnessTurnRequest } from "../../src/Harness/TurnContract.ts"
+import type { SettleUsageInput } from "../../src/Pi/ModelUsageCalls.ts"
+
+export const OpenCodeReceiptCase = Schema.Literals(["cold", "warm", "idle-close", "cold-catalog"])
+const receiptKey = "checkfu/opencode/pending-model-receipt"
+const recoveryJob = "checkfu-opencode-receipt-recovery"
+const session = SessionId.make("sess_contract-opencode-receipt")
+const request = {
+	harness: "opencode",
+	operationId: "turn:1",
+	turn: 1,
+	provider: "anthropic",
+	modelId: "claude-sonnet-5-5",
+	system: null,
+	text: "Previously interrupted turn.",
+	unpublishedOperationIds: [],
+} as const satisfies HarnessTurnRequest
+
+// Recreate the idle-close job left by a previous pinned SDK invocation.
+class PriorOpenCodeJobs extends LifecycleCapability {
+	constructor() {
+		super("opencode-harness")
+	}
+
+	async closeWhenIdle(): Promise<void> {
+		await this.lifecycle.jobs.push({
+			id: "opencode-close",
+			fn: "close",
+			time: Date.now(),
+			singleflight: true,
+		})
+	}
+}
+
+export class OpenCodeReceiptProbe extends Cloudflare.DurableObject<OpenCodeReceiptProbe>()(
+	"OpenCodeReceiptProbe",
+	Effect.map(Cloudflare.DurableObjectState, ({ raw }) =>
+		Effect.sync(() => {
+			const { storage } = raw
+			const settlements: Array<{ readonly receipt: SettleUsageInput; readonly fromJob: boolean }> =
+				[]
+			const errors: Array<string> = []
+			let modelStarts = 0
+			let toolDiscoveries = 0
+			let alarms = 0
+			const catalogOutage = () => storage.kv.get("fixture-case") === "cold-catalog"
+			const jobs = () =>
+				Array.from(
+					storage.sql.exec<{ id: string; running: number }>(
+						"SELECT id, running FROM cf_agents_jobs",
+					),
+				)
+			const receipts = makeHarnessUsageReceipts(storage, {
+				begin: async () => {
+					modelStarts++
+					throw new Error("The receipt alarm attempted another model request.")
+				},
+				settle: async (receipt) => {
+					const fromJob = jobs().some(({ id, running }) => id === recoveryJob && running === 1)
+					settlements.push({ receipt, fromJob })
+					if (!fromJob) {
+						throw new Error("The ledger is unavailable outside its scheduled retry.")
+					}
+				},
+			})
+			const alternate = makeAlternateTurns(
+				storage,
+				{ isCancelled: () => !catalogOutage(), markCancelled: () => {} },
+				async () => {
+					throw new Error("A cancelled turn opened the workspace.")
+				},
+				(first) =>
+					openOpenCode({
+						ctx: raw,
+						first,
+						apiKey: "fixture",
+						baseUrl: "https://provider.invalid",
+						usage: { session, receipts: receipts.openCode },
+						tools: {
+							list: async () => {
+								toolDiscoveries++
+								if (catalogOutage()) {
+									if (toolDiscoveries > 1) {
+										return []
+									}
+									throw new Error("The tool catalog is unavailable.")
+								}
+								throw new Error("A cancelled turn discovered tools.")
+							},
+							call: async () => {
+								throw new Error("A cancelled turn dispatched a tool.")
+							},
+						},
+						readRequest: (operation) => alternate.request(operation),
+					}),
+				{ ready: () => false, events: () => [], answerCall: () => "gone" },
+				{
+					graceMs: 10_000,
+					markNativeCancelled: () => {},
+					reset: async () => {},
+					keepAlive: (work) => raw.waitUntil(work),
+				},
+			)
+			return {
+				prepare: (mode: typeof OpenCodeReceiptCase.Type) =>
+					Effect.promise(async () => {
+						const { operationId } = request
+						storage.kv.put("fixture-case", mode)
+						storage.kv.put("checkfu-session-harness", "opencode")
+						storage.kv.put("harness-last-operation", operationId)
+						storage.kv.put(`harness-operation:${operationId}`, request)
+						storage.kv.put(`harness-outcome:${operationId}`, interruptedTurn)
+						storage.kv.put("checkfu/opencode/active-operation", operationId)
+						if (mode === "cold-catalog") {
+							storage.kv.put(`checkfu/opencode/segment:${operationId}`, {
+								status: "running",
+								number: 1,
+							})
+						} else {
+							cancelOpenCodeOperation(storage, operationId)
+						}
+						if (mode === "warm" || mode === "idle-close") {
+							await alternate.alarm()
+						}
+						const receipt = {
+							session_id: session,
+							request_id: "00000000-0000-4000-8000-000000000001",
+							...unknownRequest,
+						} satisfies SettleUsageInput
+						if (mode !== "idle-close") {
+							storage.kv.put(receiptKey, receipt)
+						}
+						const prior = new PriorOpenCodeJobs()
+						new Lifecycle({ ctx: raw }).use(prior)
+						await prior.closeWhenIdle()
+						return receipt
+					}),
+				snapshot: () =>
+					Effect.promise(async () => ({
+						alarms,
+						nextAlarm: await storage.getAlarm(),
+						errors,
+						jobs: jobs().map(({ id }) => id),
+						modelStarts,
+						pending: storage.kv.get(receiptKey) !== undefined,
+						settlements,
+						toolDiscoveries,
+					})),
+				alarm: () =>
+					Effect.promise(async () => {
+						alarms++
+						try {
+							await alternate.alarm()
+						} catch (error) {
+							// Disable platform retries in the fixture. The receipt job must arrange its own wake.
+							errors.push(String(error))
+						}
+					}),
+			}
+		}),
+	),
+) {}

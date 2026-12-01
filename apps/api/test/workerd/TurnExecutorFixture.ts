@@ -10,6 +10,8 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import { TurnExecutor, TurnExecutorLive } from "../../src/Harness/TurnExecutor.ts"
 import { HarnessActionAnswer, HarnessTurnRequest } from "../../src/Harness/TurnContract.ts"
+import { placedStub } from "../../src/Placement.ts"
+import { OpenCodeReceiptCase, OpenCodeReceiptProbe } from "./OpenCodeReceiptFixture.ts"
 
 const operationFields = {
 	conversation: Schema.String,
@@ -52,6 +54,8 @@ const TurnProbe = Schema.Union([
 export type TurnProbe = typeof TurnProbe.Type
 
 const decodeProbe = Schema.decodeUnknownOption(TurnProbe, { onExcessProperty: "error" })
+const receiptPath = "/opencode-receipt/"
+const isReceiptCase = Schema.is(OpenCodeReceiptCase)
 
 export class TurnExecutorTestWorker extends Cloudflare.Worker<
 	TurnExecutorTestWorker,
@@ -66,6 +70,7 @@ export default TurnExecutorTestWorker.make(
 	},
 	Effect.gen(function* () {
 		const turns = yield* TurnExecutor
+		const receiptProbe = placedStub(yield* OpenCodeReceiptProbe, {})
 		const token = yield* Config.String("CHECKFU_API_KEY")
 		return {
 			fetch: Effect.gen(function* () {
@@ -74,11 +79,21 @@ export default TurnExecutorTestWorker.make(
 				if (request.method === "GET" && pathname === "/health") {
 					return HttpServerResponse.empty({ status: 200 })
 				}
-				if (request.method !== "POST" || pathname !== "/turn") {
-					return HttpServerResponse.empty({ status: 404 })
-				}
 				if (request.headers["authorization"] !== `Bearer ${token}`) {
 					return HttpServerResponse.empty({ status: 401 })
+				}
+				const mode = pathname.slice(receiptPath.length)
+				if (pathname.startsWith(receiptPath) && isReceiptCase(mode)) {
+					const probe = receiptProbe(mode)
+					if (request.method === "POST") {
+						return HttpServerResponse.jsonUnsafe(yield* probe.prepare(mode))
+					}
+					if (request.method === "GET") {
+						return HttpServerResponse.jsonUnsafe(yield* probe.snapshot())
+					}
+				}
+				if (request.method !== "POST" || pathname !== "/turn") {
+					return HttpServerResponse.empty({ status: 404 })
 				}
 				const probe = decodeProbe(yield* Effect.orElseSucceed(request.json, () => null))
 				if (Option.isNone(probe)) {

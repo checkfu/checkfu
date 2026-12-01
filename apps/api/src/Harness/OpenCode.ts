@@ -1,6 +1,7 @@
 import type { PublishedTurn } from "@checkfu/domain/Session/PublishedTurn"
 import type { DurableObjectState } from "@alchemy.run/cloudflare"
 import { DEFAULT_ANTHROPIC_BASE_URL } from "@checkfu/pi-providers/catalog"
+import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import type { SessionRequest } from "@opencode/plugin/promise/session"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/domain/Session/SessionTypes"
@@ -113,9 +114,17 @@ export const openOpenCode = async (options: {
 		}
 		return restored
 	}
-	const blocked = pauses.isBlocked()
-	let tools = blocked ? [] : await options.tools.list(options.first)
-	let catalogOperation = blocked ? undefined : options.first.operationId
+	let tools: Awaited<ReturnType<HarnessToolHost["list"]>> = []
+	let catalogOperation: string | undefined
+	const loadTools = async (
+		request: HarnessTurnRequest,
+		assertCurrent: () => void,
+		signal?: AbortSignal,
+	) => {
+		const declarations = await options.tools.list(request, signal)
+		assertCurrent()
+		tools = declarations
+	}
 	let reloadTools: (() => Promise<void>) | undefined
 	class CheckfuOpenCodeHarness extends OpenCodeHarness {
 		override async onStart(context: CapabilityStartContext): Promise<void> {
@@ -133,8 +142,19 @@ export const openOpenCode = async (options: {
 	}
 	const harness = new CheckfuOpenCodeHarness({
 		defaults: { model: { providerID, id: modelID } },
-		opencode: ({ storage }: { readonly storage: typeof options.ctx.storage }) =>
-			OpenCodeWorkerd.create({
+		opencode: async ({ storage }: { readonly storage: typeof options.ctx.storage }) => {
+			const operation = pauses.active()
+			const initial =
+				(operation === undefined ? undefined : options.readRequest(operation)) ?? options.first
+			const hydrate = !pauses.isBlocked() && catalogOperation !== initial.operationId
+			if (hydrate) {
+				await loadTools(initial, () => {
+					if (pauses.isBlocked() || pauses.active() !== operation) {
+						throw new Error("OpenCode's active operation changed during startup.")
+					}
+				})
+			}
+			const opened = await OpenCodeWorkerd.create({
 				storage,
 				models: { fetch: false, snapshot: false },
 				fetch: usage.fetch,
@@ -285,7 +305,12 @@ export const openOpenCode = async (options: {
 						},
 					},
 				],
-			}),
+			})
+			if (hydrate) {
+				catalogOperation = initial.operationId
+			}
+			return opened
+		},
 	})
 	lifecycle.use(harness)
 	let previewController: AbortController | undefined
@@ -374,18 +399,19 @@ export const openOpenCode = async (options: {
 		if (catalogOperation === request.operationId) {
 			return
 		}
-		const declarations = await options.tools.list(request, signal)
-		assertActive(request, signal)
 		await harness.use(async () => {
 			assertActive(request, signal)
+			if (catalogOperation === request.operationId) {
+				return
+			}
 			if (reloadTools === undefined) {
 				throw new Error("OpenCode did not initialize the Checkfu tool registry.")
 			}
-			tools = declarations
+			await loadTools(request, () => assertActive(request, signal), signal)
 			await reloadTools()
+			assertActive(request, signal)
+			catalogOperation = request.operationId
 		})
-		assertActive(request, signal)
-		catalogOperation = request.operationId
 	}
 	return {
 		submit: async (request, signal) => {
@@ -496,16 +522,19 @@ export const openOpenCode = async (options: {
 		},
 		abort: (id) => harness.abort({ operationId: pauses.cancel(id) }),
 		alarm: async () => {
-			if (receiptRecovery.scheduled()) {
-				return lifecycle.alarm()
-			}
-			try {
-				await usage.recover()
-			} finally {
-				if (!pauses.isBlocked()) {
-					await lifecycle.alarm()
+			if (!receiptRecovery.scheduled()) {
+				try {
+					await usage.recover()
+				} catch (error) {
+					await lifecycle.alarm().catch(() => {
+						Effect.runSync(
+							Effect.logError("OpenCode Lifecycle alarm failed during model receipt recovery."),
+						)
+					})
+					throw error
 				}
 			}
+			await lifecycle.alarm()
 		},
 	}
 }

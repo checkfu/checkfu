@@ -1,5 +1,6 @@
 import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { emptyTokenCounts } from "@checkfu/domain/Usage/UsageTypes"
+import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import type { SessionRequest } from "@opencode/plugin/promise/session"
 import type { SettleUsageInput } from "../Pi/ModelUsageCalls.ts"
@@ -33,8 +34,23 @@ export const openCodeRequestUsage = (options: {
 	const { receipts } = options
 	let inFlight = false
 	let failedSegment: string | undefined
+	const scheduleRecovery = async () => {
+		try {
+			await options.scheduleRecovery()
+		} catch {
+			Effect.runSync(Effect.logError("OpenCode could not schedule model receipt recovery."))
+		}
+	}
+	const recover = async () => {
+		try {
+			await receipts.recover()
+		} catch (error) {
+			await scheduleRecovery()
+			throw error
+		}
+	}
 	return {
-		recover: receipts.recover,
+		recover,
 		mark: (request: SessionRequest, boundary: string | undefined) => {
 			if (boundary !== undefined) {
 				// Request options survive provider retries and compaction's transcript reduction.
@@ -115,11 +131,8 @@ export const openCodeRequestUsage = (options: {
 				)
 			} catch (error) {
 				failedSegment = message
-				try {
-					await receipts.recover().catch(options.scheduleRecovery)
-				} finally {
-					inFlight = false
-				}
+				await recover().catch(() => undefined)
+				inFlight = false
 				throw error
 			}
 			const settle = (counts?: ProviderTokenCounts) =>
@@ -127,7 +140,7 @@ export const openCodeRequestUsage = (options: {
 					.settle(receiptOf(counts))
 					.catch(async (error: unknown) => {
 						failedSegment = message
-						await options.scheduleRecovery()
+						await scheduleRecovery()
 						throw error
 					})
 					.finally(() => {
