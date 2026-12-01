@@ -13,11 +13,23 @@ import { configDirectory } from "../SavedConnection.ts"
 import { extract, installRuntime } from "./Distribution.ts"
 import type { Distribution } from "./Distribution.ts"
 import {
+	RELEASE_MANIFEST,
+	RELEASE_SOURCE,
+	decodeRelease,
+	matchesReleaseImages,
+	releaseAsset,
+	sha256Digest,
+} from "./Release.ts"
+import type { DeploymentRelease } from "./Release.ts"
+import {
 	DEPLOY_SOURCE_REVISION,
 	MANAGED_DEPLOYMENT,
 	checkDeploymentRevision,
+	confirmReadiness,
 	destroySource,
+	isVerified,
 	readRevisions,
+	readVerified,
 	writeJson,
 } from "./Revision.ts"
 import { STAGE_PATTERN, stagePathComponent } from "./Stage.ts"
@@ -26,6 +38,7 @@ const decodeActive = Schema.decodeUnknownSync(Schema.Struct({ stage: Schema.Stri
 const decodeManifest = Schema.decodeUnknownSync(
 	Schema.Struct({
 		protocol: Schema.Literal(3),
+		qualified_deployment: Schema.optionalKey(Schema.Boolean),
 		runtime: Schema.Struct({
 			version: Schema.String,
 			targets: Schema.Record(
@@ -43,15 +56,28 @@ const missing = (error: unknown) =>
 const readJson = async <A>(file: string, decode: (value: unknown) => A): Promise<A> =>
 	decode(JSON.parse(await readFile(file, "utf8")))
 
+const releaseFile = (root: string) => join(root, ".checkfu", RELEASE_MANIFEST)
+const readRelease = (file: string) =>
+	readFile(file, "utf8").then(decodeRelease, (error: unknown) => {
+		if (!missing(error)) {
+			throw error
+		}
+		return undefined
+	})
+
 const incompatibleProtocol = (cause?: unknown) =>
 	new Error(
 		"This CLI and server use different deployment protocols. Build and install the CLI package from a current Checkfu checkout, then retry. See https://docs.checkfu.com/self-hosting/deploy.",
 		{ cause },
 	)
 
-const readManifest = async (file: string) => {
+const readManifest = async (file: string, release?: DeploymentRelease) => {
 	try {
-		return await readJson(file, decodeManifest)
+		const manifest = await readJson(file, decodeManifest)
+		if (release !== undefined && manifest.qualified_deployment !== true) {
+			throw new Error("This release does not support qualified deployment.")
+		}
+		return manifest
 	} catch (error) {
 		throw Schema.isSchemaError(error) ? incompatibleProtocol(error) : error
 	}
@@ -210,50 +236,136 @@ const resolveManagedStage = async (directory: string, request: CheckoutRequest) 
 
 const prepareSource = async (
 	{ base, stage, dataRoot, recorded }: Awaited<ReturnType<typeof resolveManagedStage>>,
-	operation: CheckoutRequest["operation"],
+	request: CheckoutRequest,
 	options: ManagedOptions,
 	signal: AbortSignal,
 ) => {
+	const { operation } = request
+	const sourceRoot = (revision: string) => join(base, "sources", revision)
+	const stageReleaseFile = (revision: string) =>
+		join(dataRoot, ".checkfu", "releases", `${revision}.json`)
 	const pending = recorded.destroy?.phase
 	if (pending === "confirmed" || (operation === "deploy" && pending === "applying")) {
 		throw new Error(`Finish the previous destroy with \`checkfu destroy --stage ${stage}\` first.`)
 	}
 	const destroying = operation === "destroy" ? destroySource(recorded, stage) : undefined
-	const retained = destroying ?? recorded.candidate
+	const verified = operation === "deploy" ? await readVerified(dataRoot) : undefined
+	const applied = recorded.applied
+	const appliedRelease =
+		applied === null ? undefined : await readRelease(stageReleaseFile(applied.revision))
+	const from =
+		applied !== null &&
+		appliedRelease !== undefined &&
+		matchesReleaseImages(appliedRelease, applied.image, applied.nativeImage)
+			? appliedRelease
+			: undefined
+	const awaitingReadiness =
+		operation === "deploy" &&
+		from !== undefined &&
+		(!request.rollback || from.tag === request.release) &&
+		recorded.candidate === null &&
+		recorded.applied !== null &&
+		!isVerified(verified?.current, recorded.applied)
+			? recorded.applied
+			: null
+	const retained = destroying ?? recorded.candidate ?? awaitingReadiness
+	if (request.rollback && retained === null && from === undefined) {
+		throw new Error("Rollback requires a recorded qualified apply and no interrupted apply.")
+	}
+	if (request.edge && (from !== undefined || stage === "live" || stage === "production")) {
+		throw new Error("Use a separate development stage for --edge.")
+	}
+	const release =
+		retained !== null
+			? await readRelease(stageReleaseFile(retained.revision))
+			: request.edge || options.distribution.release === undefined
+				? undefined
+				: await options.distribution.release(request.release, signal)
+	if (request.release !== undefined && release?.tag !== request.release) {
+		throw new Error(
+			"Finish verifying the recorded deployment before selecting a different release.",
+		)
+	}
+	if (
+		release !== undefined &&
+		retained !== null &&
+		!matchesReleaseImages(release, retained.image, retained.nativeImage)
+	) {
+		throw new Error("The recorded apply uses images different from its qualified release.")
+	}
+	if (release !== undefined && retained === null && recorded.applied !== null) {
+		const previous = recorded.applied.revision
+		if (request.rollback) {
+			const target = verified?.current.revision === previous ? verified.previous : verified?.current
+			if (
+				from?.rollback_to.includes(release.revision) !== true ||
+				target?.revision !== release.revision
+			) {
+				throw new Error("This release has no verified rollback to the requested revision.")
+			}
+		} else if (previous !== release.revision && !release.upgrade_from.includes(previous)) {
+			throw new Error(
+				`Release ${release.tag} has no verified upgrade from ${previous}. Select a qualified intermediate release.`,
+			)
+		}
+	}
 	let revision: string
-	if (retained === null) {
+	if (retained === null && release !== undefined) {
+		revision = release.revision
+		options.announce(`Selected qualified release ${release.tag}…`)
+	} else if (retained === null) {
 		options.announce("Fetching the latest origin/main commit…")
 		revision = await options.distribution.latest(signal)
 	} else {
 		revision = retained.revision
-		if (destroying === undefined) {
+		if (awaitingReadiness !== null) {
+			options.announce(`Checking readiness of applied source ${revision.slice(0, 12)}…`)
+		} else if (destroying === undefined) {
 			options.announce(`Finishing the interrupted deployment from ${revision.slice(0, 12)}…`)
 		}
 	}
 	checkDeploymentRevision(recorded, revision)
-	const root = join(base, "sources", revision)
+	const root = sourceRoot(revision)
 	await mkdir(dirname(root), { recursive: true, mode: 0o700 })
-	if (!(await sourceIsValid(root))) {
+	const cached = release === undefined ? undefined : await readRelease(releaseFile(root))
+	if (
+		!(await sourceIsValid(root)) ||
+		(release !== undefined && cached?.source_digest !== release.source_digest)
+	) {
 		options.announce(`Preparing Checkfu ${revision.slice(0, 12)}…`)
 		const temporary = `${root}.partial`
 		await rm(temporary, { force: true, recursive: true })
 		try {
-			await extract(await options.distribution.source(revision, signal), temporary)
+			const archive =
+				release === undefined
+					? await options.distribution.source(revision, signal)
+					: await options.distribution.download(releaseAsset(release.tag, RELEASE_SOURCE), signal)
+			if (release !== undefined && sha256Digest(archive) !== release.source_digest) {
+				throw new Error("The release source archive failed its integrity check.")
+			}
+			await extract(archive, temporary)
 			const files = await fingerprint(temporary)
+			const baseline = files["apps/api/test/persisted/Persisted.lock.json"]
+			if (release !== undefined && `sha256:${baseline}` !== release.storage_lock_digest) {
+				throw new Error("The release storage lock failed its integrity check.")
+			}
 			await writeJson(join(temporary, ".checkfu", "integrity.json"), files)
 			await writeJson(join(temporary, ".checkfu", "source.json"), {
 				revision,
-				baseline_sha256: files["apps/api/test/persisted/Persisted.lock.json"],
+				baseline_sha256: baseline,
 			})
+			if (release !== undefined) {
+				await writeJson(releaseFile(temporary), release)
+			}
 			// Validate the supported deployment protocol before executing downloaded code.
-			await readManifest(join(temporary, "checkfu.deployment.json"))
+			await readManifest(join(temporary, "checkfu.deployment.json"), release)
 			await rm(root, { force: true, recursive: true })
 			await rename(temporary, root)
 		} finally {
 			await rm(temporary, { force: true, recursive: true })
 		}
 	}
-	const manifest = await readManifest(join(root, "checkfu.deployment.json"))
+	const manifest = await readManifest(join(root, "checkfu.deployment.json"), release)
 	const runtime = await installRuntime(
 		join(base, "runtimes"),
 		manifest.runtime,
@@ -299,9 +411,17 @@ const prepareSource = async (
 		},
 		stage,
 		revision,
-		image: destroying?.image ?? recorded.candidate?.image,
-		nativeImage: destroying?.nativeImage ?? recorded.candidate?.nativeImage,
-		select: () => writeJson(join(base, "active.json"), { stage }),
+		image: retained?.image,
+		nativeImage: retained?.nativeImage,
+		verifyOnly: awaitingReadiness !== null,
+		verify: () => confirmReadiness(dataRoot, revision),
+		release,
+		select: async () => {
+			if (release !== undefined && operation === "deploy") {
+				await writeJson(stageReleaseFile(revision), release)
+			}
+			await writeJson(join(base, "active.json"), { stage })
+		},
 	}
 }
 
@@ -310,8 +430,7 @@ export const prepareManaged = async (
 	request: CheckoutRequest,
 	options: ManagedOptions,
 	signal: AbortSignal,
-) =>
-	prepareSource(await resolveManagedStage(directory, request), request.operation, options, signal)
+) => prepareSource(await resolveManagedStage(directory, request), request, options, signal)
 
 /** Keep caller-provided preload/configuration hooks out of the managed runtime. */
 export const managedEnvironment = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
@@ -365,9 +484,7 @@ export const makeManagedResolver =
 			if (request.operation === "destroy" && local.recorded.destroy?.phase === "confirmed") {
 				return { dataRoot: local.dataRoot, finishedDestroy: local.recorded.destroy }
 			}
-			const installed = yield* attempt((signal) =>
-				prepareSource(local, request.operation, options, signal),
-			)
+			const installed = yield* attempt((signal) => prepareSource(local, request, options, signal))
 			return {
 				root: installed.root,
 				dataRoot: installed.dataRoot,
@@ -383,6 +500,10 @@ export const makeManagedResolver =
 				readyWithin: "3 minutes",
 				managed: true,
 				selectStage: () => attempt(() => installed.select()),
+				verifyOnly: installed.verifyOnly,
+				...(installed.release === undefined
+					? {}
+					: { release: installed.release, confirmReady: () => attempt(() => installed.verify()) }),
 			}
 		})
 

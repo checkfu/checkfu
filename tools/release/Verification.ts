@@ -887,10 +887,11 @@ export const journeys: ReadonlyArray<Journey> = [
 		usesPackageCandidates: true,
 		group: "clients",
 		file: suite.clients,
-		promise: "Deploy the latest main commit without updating the installed CLI",
+		promise:
+			"Select qualified release assets by default and use current main only for edge deploys",
 		surfaces: ["cli"],
 		boundary:
-			"installed candidate CLI; controlled GitHub ref responses advance between deploys; immutable source URLs match each resolved commit before any Cloudflare mutation",
+			"installed candidate CLI; GitHub release and ref fixtures observe the release manifest, pinned archives, and refusal without a release before any Cloudflare mutation",
 		notApplicable: "Only the CLI deploys Checkfu",
 	},
 	{

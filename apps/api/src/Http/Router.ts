@@ -1,5 +1,6 @@
 import * as ByteSize from "effect/ByteSize"
 import * as Cause from "effect/Cause"
+import * as Config from "effect/Config"
 import * as Context from "effect/Context"
 import * as Mac from "effect/crypto/Mac"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -16,6 +17,7 @@ import * as HttpServerError from "effect/http/HttpServerError"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
 import * as Path from "effect/Path"
 import * as References from "effect/References"
 import * as Stream from "effect/Stream"
@@ -124,6 +126,9 @@ const ApiLive = Layer.mergeAll(HttpApiBuilder.layer(CheckfuApi)).pipe(
 
 export const makeApiHandler = Effect.gen(function* () {
 	const random = yield* SecureRandom.SecureRandom
+	const revision = yield* Config.option(Config.String("CHECKFU_DEPLOY_SOURCE_REVISION")).pipe(
+		Effect.orDie,
+	)
 	const buildLogAnnotations = yield* References.CurrentLogAnnotations
 	const buildApp = HttpRouter.toHttpEffect(ApiLive).pipe(
 		Effect.provideService(HttpRouter.RouterConfig, { maxParamLength: Number.MAX_SAFE_INTEGER }),
@@ -192,11 +197,19 @@ export const makeApiHandler = Effect.gen(function* () {
 				)
 			}),
 			Effect.map((response) => {
-				const withHeaders = HttpServerResponse.setHeader(
+				const withRequestId = HttpServerResponse.setHeader(
 					withCachePolicy(path, response),
 					REQUEST_ID_HEADER,
 					requestId,
 				)
+				const withHeaders =
+					path === "/v1/auth/verify" && response.status === 200 && Option.isSome(revision)
+						? HttpServerResponse.setHeader(
+								withRequestId,
+								"checkfu-release-revision",
+								revision.value,
+							)
+						: withRequestId
 				return withHeaders.body._tag === "Stream"
 					? HttpServerResponse.setBody(
 							withHeaders,

@@ -45,6 +45,8 @@ import {
 	readRevisions,
 } from "../Deployment/Revision.ts"
 import type { Destroy } from "../Deployment/Revision.ts"
+import { RELEASE_TAG, matchesReleaseImages } from "../Deployment/Release.ts"
+import type { DeploymentRelease } from "../Deployment/Release.ts"
 import {
 	SANDBOX_IMAGE_PROGRESS_PREFIX,
 	decodeSandboxImageProgress,
@@ -135,6 +137,9 @@ export interface Checkout {
 	readonly stage?: string
 	readonly environment?: Readonly<Record<string, string | undefined>>
 	readonly selectStage?: () => Effect.Effect<void, CliFailure>
+	readonly verifyOnly?: boolean
+	readonly confirmReady?: () => Effect.Effect<void, CliFailure>
+	readonly release?: DeploymentRelease
 }
 
 export const Checkout = Context.Reference<Checkout>("@checkfu/cli/Checkout", {
@@ -149,6 +154,9 @@ export const Checkout = Context.Reference<Checkout>("@checkfu/cli/Checkout", {
 export interface CheckoutRequest {
 	readonly operation: "deploy" | "destroy"
 	readonly stage?: string
+	readonly release?: string
+	readonly edge?: boolean
+	readonly rollback?: boolean
 }
 
 interface CompletedDestroy {
@@ -891,10 +899,16 @@ const readDeployedUrl = (target: Target, stage: string, retry: string) =>
 		}
 	})
 
-const waitUntilReady = (url: string, apiKey: string, within: Duration.Input, retry: string) =>
+const waitUntilReady = (
+	url: string,
+	apiKey: string,
+	within: Duration.Input,
+	retry: string,
+	revision?: string,
+) =>
 	Effect.gen(function* () {
 		const lastFailure = yield* Ref.make("it did not answer")
-		yield* verifyApiKey(url, apiKey).pipe(
+		yield* verifyApiKey(url, apiKey, revision).pipe(
 			Effect.tapError((error) => Ref.set(lastFailure, error.message)),
 			Effect.retry(Schedule.spaced("2 seconds")),
 			Effect.timeoutOrElse({
@@ -916,9 +930,26 @@ const SAFE_UNQUOTED_SHELL_ARG = /^[A-Za-z0-9._/@:+][A-Za-z0-9._/@:+-]*$/
 const formatShellArg = (value: string): string =>
 	SAFE_UNQUOTED_SHELL_ARG.test(value) ? value : `'${value.replaceAll("'", String.raw`'\''`)}'`
 
-export const deployCommand = Command.make("deploy", { stage: stageFlag, yes: yesFlag }, (input) =>
+const deployFlags = {
+	stage: stageFlag,
+	yes: yesFlag,
+	release: Flag.String("release").pipe(
+		Flag.withSchema(Schema.String.check(Schema.isPattern(RELEASE_TAG))),
+		Flag.optional,
+	),
+	edge: Flag.Boolean("edge").pipe(Flag.withDefault(false)),
+	rollback: Flag.Boolean("rollback").pipe(Flag.withDefault(false)),
+}
+
+export const deployCommand = Command.make("deploy", deployFlags, (input) =>
 	Effect.gen(function* () {
-		const retry = `${COMMAND} deploy${Option.isSome(input.stage) ? ` --stage ${input.stage.value}` : ""}`
+		if (
+			(input.edge && Option.isSome(input.release)) ||
+			(input.rollback && Option.isNone(input.release))
+		) {
+			return yield* usageError("Use --release <tag> with --rollback, and use --edge on its own.")
+		}
+		const retry = `${COMMAND} deploy${Option.isSome(input.stage) ? ` --stage ${input.stage.value}` : ""}${Option.isSome(input.release) ? ` --release ${input.release.value}` : ""}${input.edge ? " --edge" : ""}${input.rollback ? " --rollback" : ""}`
 		const stdio = yield* Stdio.Stdio
 		if (!input.yes && !(yield* stdio.stdinIsTerminal)) {
 			return yield* usageError(`Run ${retry} --yes to approve a non-interactive deploy.`)
@@ -927,10 +958,18 @@ export const deployCommand = Command.make("deploy", { stage: stageFlag, yes: yes
 		const checkout = yield* requireCheckout({
 			operation: "deploy",
 			...Option.match(input.stage, { onNone: () => ({}), onSome: (stage) => ({ stage }) }),
+			...Option.match(input.release, { onNone: () => ({}), onSome: (release) => ({ release }) }),
+			...(input.edge ? { edge: true } : {}),
+			...(input.rollback ? { rollback: true } : {}),
 		})
 		if ("finishedDestroy" in checkout) {
 			return yield* configError(
 				`Finish the previous destroy with \`${COMMAND} destroy --stage ${checkout.finishedDestroy.stage}\` first.`,
+			)
+		}
+		if (!checkout.managed && (input.edge || Option.isSome(input.release))) {
+			return yield* usageError(
+				"Release selection is available in the installed Checkfu CLI. A source checkout uses its checked-out revision.",
 			)
 		}
 		const envFile = path.join(checkout.dataRoot ?? checkout.root, ".env")
@@ -971,9 +1010,19 @@ export const deployCommand = Command.make("deploy", { stage: stageFlag, yes: yes
 		}
 		if (checkout.managed && target.image === undefined) {
 			yield* writeStderrLine("Preparing the agent sandbox in your Cloudflare account…")
-			const image = yield* ask(target, ImageAnswer, ["image"])
+			const release = checkout.release
+			const image = yield* ask(
+				target,
+				ImageAnswer,
+				release === undefined
+					? ["image"]
+					: ["image", release.workspace_image, release.native_image],
+			)
 			if (image.status === "error") {
 				return yield* configError(`Could not prepare the sandbox: ${image.message}`)
+			}
+			if (release !== undefined && !matchesReleaseImages(release, image.image, image.nativeImage)) {
+				return yield* configError("Sandbox images do not match the selected qualified release.")
 			}
 			target = {
 				...target,
@@ -982,24 +1031,29 @@ export const deployCommand = Command.make("deploy", { stage: stageFlag, yes: yes
 			}
 		}
 
-		const exitCode = yield* run(target, [
-			"deploy",
-			"--stage",
-			stage,
-			...(input.yes ? ["--yes"] : []),
-		])
-		if (exitCode !== 0) {
-			return yield* deploymentFailure(
-				exitCode,
-				`Deploy did not finish. Run \`${retry}\` again when you are ready.`,
-			)
+		if (!checkout.verifyOnly) {
+			const exitCode = yield* run(target, [
+				"deploy",
+				"--stage",
+				stage,
+				...(input.yes ? ["--yes"] : []),
+			])
+			if (exitCode !== 0) {
+				return yield* deploymentFailure(
+					exitCode,
+					`Deploy did not finish. Run \`${retry}\` again when you are ready.`,
+				)
+			}
 		}
 
 		const { url, mcp, app } = yield* readDeployedUrl(target, stage, retry)
 		yield* writeDeploymentRecord(checkout, { ...attempt, url })
 		yield* writeStderrLine(`Waiting for ${url} to come up…`)
-		yield* waitUntilReady(url, apiKey, checkout.readyWithin, retry)
+		yield* waitUntilReady(url, apiKey, checkout.readyWithin, retry, checkout.release?.revision)
 		const file = yield* writeSavedConnection({ url, api_key: apiKey })
+		if (checkout.confirmReady !== undefined) {
+			yield* checkout.confirmReady()
+		}
 
 		const starterModel =
 			provider?.model !== undefined

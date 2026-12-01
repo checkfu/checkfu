@@ -6,8 +6,18 @@ import { unpackTar } from "modern-tar"
 import * as Schema from "effect/Schema"
 import { readResponseBytes } from "./ResponseBytes.ts"
 import { networkFailure } from "../Errors.ts"
+import {
+	ImageDigest,
+	RELEASE_MANIFEST,
+	RELEASE_TAG,
+	REVISION,
+	decodeRelease,
+	releaseAsset,
+	sha256Digest,
+} from "./Release.ts"
+import type { DeploymentRelease } from "./Release.ts"
 
-export const REVISION = /^[a-f0-9]{40}$/
+export { REVISION } from "./Release.ts"
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex")
 const RUNTIME_MODE = 0o700
 const decodeMain = Schema.decodeUnknownSync(
@@ -18,9 +28,23 @@ const decodeMain = Schema.decodeUnknownSync(
 		}),
 	),
 )
+const decodeGithubRelease = Schema.decodeUnknownSync(
+	Schema.fromJsonString(
+		Schema.Struct({
+			tag_name: Schema.String.check(Schema.isPattern(RELEASE_TAG)),
+			immutable: Schema.Literal(true),
+			draft: Schema.Literal(false),
+			prerelease: Schema.Literal(false),
+			assets: Schema.Array(
+				Schema.Struct({ name: Schema.String, digest: Schema.NullOr(ImageDigest) }),
+			),
+		}),
+	),
+)
 
 export interface Distribution {
 	readonly latest: (signal: AbortSignal) => Promise<string>
+	readonly release?: (tag: string | undefined, signal: AbortSignal) => Promise<DeploymentRelease>
 	readonly source: (revision: string, signal: AbortSignal) => Promise<Uint8Array>
 	readonly download: (url: string, signal: AbortSignal) => Promise<Uint8Array>
 }
@@ -42,7 +66,7 @@ const bytes = async (
 }
 
 export const makeGithubDistribution = (request: typeof fetch = fetch): Distribution => {
-	const download: Distribution["download"] = async (url, signal) =>
+	const downloadAsset = async (url: string, signal: AbortSignal, limit: number) =>
 		bytes(
 			await request(url, {
 				signal: AbortSignal.any([signal, AbortSignal.timeout(180_000)]),
@@ -51,10 +75,53 @@ export const makeGithubDistribution = (request: typeof fetch = fetch): Distribut
 					`Could not download ${url}. Check your connection and retry the command.`,
 				)
 			}),
-			150 * 1024 * 1024,
+			limit,
 			`Download from ${url}`,
 		)
+	const download: Distribution["download"] = (url, signal) =>
+		downloadAsset(url, signal, 150 * 1024 * 1024)
 	return {
+		release: async (tag, signal) => {
+			if (tag !== undefined && !RELEASE_TAG.test(tag)) {
+				throw new Error("Use a release tag such as v1.2.3.")
+			}
+			const response = await request(
+				`https://api.github.com/repos/checkfu/checkfu/releases/${tag === undefined ? "latest" : `tags/${tag}`}`,
+				{
+					signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+					headers: { Accept: "application/vnd.github+json", "User-Agent": "checkfu-cli" },
+				},
+			)
+			if (response.status === 404) {
+				throw new Error(
+					"No qualified Checkfu release was found. Use --edge for a development stage.",
+				)
+			}
+			const published = decodeGithubRelease(
+				new TextDecoder().decode(await bytes(response, 512 * 1024)),
+			)
+			const asset = published.assets.find(({ name }) => name === RELEASE_MANIFEST)
+			if (
+				asset === undefined ||
+				asset.digest === null ||
+				(tag !== undefined && published.tag_name !== tag)
+			) {
+				throw new Error("The published release has no qualified deployment manifest.")
+			}
+			const contents = await downloadAsset(
+				releaseAsset(published.tag_name, RELEASE_MANIFEST),
+				signal,
+				64 * 1024,
+			)
+			if (sha256Digest(contents) !== asset.digest) {
+				throw new Error("The deployment manifest failed its integrity check.")
+			}
+			const manifest = decodeRelease(new TextDecoder().decode(contents))
+			if (manifest.tag !== published.tag_name) {
+				throw new Error("The deployment manifest does not match its release tag.")
+			}
+			return manifest
+		},
 		latest: async (signal) => {
 			const response = await request(
 				"https://api.github.com/repos/checkfu/checkfu/git/ref/heads/main",

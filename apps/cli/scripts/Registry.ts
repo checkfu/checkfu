@@ -169,7 +169,7 @@ const loadSandboxImage = async (
 	onProgress?: (progress: ImageCopyProgress) => void,
 ) => {
 	const deadlineSignal = AbortSignal.any([signal, AbortSignal.timeout(15 * 60_000)])
-	if (!validSandboxTag.test(tag)) {
+	if (!validSandboxTag.test(tag) && !DIGEST.test(tag)) {
 		throw new Error("Invalid sandbox image version.")
 	}
 	onProgress?.({ action: "checking" })
@@ -209,6 +209,9 @@ const loadSandboxImage = async (
 	}
 	let manifestResponse = await source(taggedManifest)
 	let manifestBytes = await manifestBody(manifestResponse)
+	if (DIGEST.test(tag) && digestOf(manifestBytes) !== tag) {
+		throw new Error("Sandbox image manifest failed its integrity check.")
+	}
 	if (/image.index|manifest.list/.test(manifestResponse.headers.get("content-type") ?? "")) {
 		const index = decodeJson(manifestBytes, decodeIndex)
 		const linux = index.manifests.find(

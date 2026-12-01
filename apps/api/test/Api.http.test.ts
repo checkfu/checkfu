@@ -326,8 +326,10 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 	})
 
 	it("enforces CHECKFU_API_KEY auth on /v1/* and fails closed when unconfigured", async () => {
-		const { layer: authedLayer, closeAll: closeAuthed } = makePiDurableTestLayer(async (model) =>
-			makeAssistantReply(model, null, "ok", 1, 1),
+		const release = "a".repeat(40)
+		const { layer: authedLayer, closeAll: closeAuthed } = makePiDurableTestLayer(
+			async (model) => makeAssistantReply(model, null, "ok", 1, 1),
+			{ env: { CHECKFU_API_KEY: TEST_API_KEY, CHECKFU_DEPLOY_SOURCE_REVISION: release } },
 		)
 		const { layer: unconfiguredLayer, closeAll: closeUnconfigured } = makePiDurableTestLayer(
 			async (model) => makeAssistantReply(model, null, "ok", 1, 1),
@@ -377,11 +379,13 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 							type: "authentication_verified",
 						})
 						expect(verified.headers.get("cache-control")).toBe("no-store")
+						expect(verified.headers.get("checkfu-release-revision")).toBe(release)
 					}
 					for (const headers of [undefined, { authorization: "Bearer wrong-key" }]) {
 						const refused = yield* verify(headers)
 						expect(refused.status).toBe(401)
 						expect(refused.headers.get("www-authenticate")).toBe("Bearer")
+						expect(refused.headers.get("checkfu-release-revision")).toBeNull()
 					}
 				}).pipe(Effect.scoped, Effect.provide(authedLayer)),
 			)

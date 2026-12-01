@@ -1,5 +1,6 @@
 {
 	"protocol": 3,
+	"qualified_deployment": true,
 	"runtime": {
 		"version": "1.4.2",
 		"targets": {

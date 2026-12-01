@@ -40,7 +40,7 @@ checkfu deploy
 
 `deploy` signs in to your Cloudflare account (Workers Paid and R2 required), deploys Checkfu, and saves the connection. Add a model provider key under **Vaults** in the dashboard after deployment (or export one before deploying). The launcher caches its runtime and dependencies privately.
 
-Run `checkfu deploy` again to update the server using the saved key, stage, and account, and `npm install -g checkfu@latest` to update the CLI itself. Test a new server revision on a separate stage (`--stage staging`) before updating a stage with data you rely on. The CLI remembers the last selected stage.
+The installed `checkfu deploy` selects the latest immutable, qualified release. Use `--release v1.2.3` to pin a release or `--edge --stage staging` to try current `origin/main` on a separate development stage. Run `checkfu deploy` again to update using the saved key, stage, and account, and `npm install -g checkfu@latest` to update the CLI itself. Test a new server revision on a separate stage (`--stage staging`) before updating a stage with data you rely on. The CLI remembers the last selected stage.
 
 To permanently delete a deployment and its data, explicitly name the stage:
 

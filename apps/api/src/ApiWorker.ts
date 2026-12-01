@@ -13,6 +13,7 @@ import { Vaults, VaultsHandlersLive } from "@checkfu/domain/Vaults.model"
 import * as Alchemy from "alchemy"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Cause from "effect/Cause"
+import * as Config from "effect/Config"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Mac from "effect/crypto/Mac"
@@ -318,12 +319,14 @@ export const API_WORKER_PROPS = {
 
 export const apiWorkerProps = Effect.gen(function* () {
 	const { api } = yield* customDomains
+	const revision = yield* Config.option(Config.String("CHECKFU_DEPLOY_SOURCE_REVISION"))
 	const customCatalogProps = yield* apiWorkerCustomProvidersProps
 	const { apiWorkerWebhookEgressProps } = yield* Effect.promise(
 		() => import("./Webhooks/WebhookEgressConfig.ts"),
 	)
 	const webhookEgressProps = yield* apiWorkerWebhookEgressProps
 	const mergedEnv = {
+		...(Option.isSome(revision) ? { CHECKFU_DEPLOY_SOURCE_REVISION: revision.value } : {}),
 		...(yield* apiCustomHarnessEnv),
 		...customCatalogProps.env,
 		...webhookEgressProps.env,
