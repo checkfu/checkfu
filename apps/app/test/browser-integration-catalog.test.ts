@@ -27,6 +27,30 @@ it.skipIf(!required && !chrome)(
 			status: "active",
 			archived_at: null,
 		}
+		const duplicate = {
+			...automation,
+			id: "aut_000000000000000000000002",
+			name: "Discord  assistant",
+		}
+		const suffix = ` · ${duplicate.id}`
+		const lookalike = {
+			...automation,
+			id: "aut_000000000000000000000005",
+			name: automation.name + suffix,
+		}
+		const archived = {
+			...automation,
+			id: "aut_000000000000000000000003",
+			name: "Archived assistant",
+			archived_at: "2026-11-30T00:00:00Z",
+		}
+		const paused = {
+			...automation,
+			id: "aut_000000000000000000000004",
+			name: "Paused assistant",
+			status: "paused",
+		}
+		const continuations: Array<string> = []
 		const discord = {
 			type: "discord",
 			automation_id: automation.id,
@@ -37,10 +61,16 @@ it.skipIf(!required && !chrome)(
 		}
 		const forward: typeof fetch = async (input, init) => {
 			const request = new Request(input, init)
+			const url = new URL(request.url)
 			expect(request.headers.get("authorization")).toBe(`Bearer ${apiKey}`)
 			if (request.method === "POST") {
-				expect(new URL(request.url).pathname).toBe("/v1/inbound_bindings")
-				expect(await request.json()).toEqual(discord)
+				expect(url.pathname).toBe("/v1/inbound_bindings")
+				const body = await request.json()
+				if (body.automation_id === duplicate.id) {
+					expect(body).toEqual({ ...discord, automation_id: duplicate.id })
+					return new Response(null, { status: 404 })
+				}
+				expect(body).toEqual(discord)
 				const id = "inb_000000000000000000000001"
 				return Response.json(
 					{ id, path: `/v1/incoming/${id}`, type: discord.type, automation_id: automation.id },
@@ -48,15 +78,27 @@ it.skipIf(!required && !chrome)(
 				)
 			}
 			expect(request.method).toBe("GET")
-			switch (new URL(request.url).pathname) {
+			switch (url.pathname) {
 				case "/v1/vaults":
 					return Response.json({ data: [vault], next_page: null })
 				case `/v1/vaults/${vault.id}`:
 					return Response.json(vault)
 				case "/v1/inbound_bindings":
 					return Response.json({ data: [], next_cursor: null })
-				case "/v1/automations":
-					return Response.json({ data: [automation], next_page: null })
+				case "/v1/automations": {
+					const page = url.searchParams.get("page")
+					if (page === null) {
+						return Response.json({ data: [archived], next_page: "second" })
+					}
+					continuations.push(page)
+					if (page === "second") {
+						return continuations.length === 1
+							? new Response(null, { status: 503 })
+							: Response.json({ data: [duplicate, paused], next_page: "third" })
+					}
+					expect(page).toBe("third")
+					return Response.json({ data: [automation, lookalike], next_page: "third" })
+				}
 				default:
 					return Response.json({ data: [], next_page: null })
 			}
@@ -97,6 +139,18 @@ it.skipIf(!required && !chrome)(
 									`document.querySelector(${JSON.stringify(selector)})?.value === ${JSON.stringify(value)}`,
 								),
 							`${value} selected in ${selector}`,
+						)
+					const chooseDestination = (id: string, label: string) =>
+						until(
+							() =>
+								evaluate<boolean>(`[...document.querySelectorAll("#incoming-automation-id option")].some(option => {
+									if (option.value !== ${JSON.stringify(id)} || option.textContent !== ${JSON.stringify(label)}) return false;
+									const picker = option.parentElement;
+									picker.value = option.value;
+									picker.dispatchEvent(new Event("change", { bubbles: true }));
+									return true;
+								})`),
+							label,
 						)
 					const browse = async () => {
 						await click("Browse catalog")
@@ -189,20 +243,44 @@ it.skipIf(!required && !chrome)(
 							),
 						"Discord application requirements",
 					)
+					expect(continuations).toEqual([])
+					await click("Load more automations", "button")
+					await click("Retry loading automations", "button")
+					await chooseDestination(duplicate.id, duplicate.name)
+					await click("Load more automations", "button")
 					await until(
 						() =>
-							evaluate<boolean>(`[...document.querySelectorAll("#incoming-automation-id option")].some(option => {
-							if (option.textContent !== ${JSON.stringify(automation.name)}) return false;
-							const picker = option.parentElement;
-							picker.value = option.value;
-							picker.dispatchEvent(new Event("change", { bubbles: true }));
-							return true;
-						})`),
-						"choosing the automation by name",
+							evaluate<boolean>(`[...document.querySelectorAll("#incoming-automation-id option")].some(
+								option => option.value === ${JSON.stringify(duplicate.id)} &&
+									option.textContent === ${JSON.stringify(automation.name + suffix + suffix)} &&
+									option.parentElement.value === option.value
+							)`),
+						"the disambiguated selection survives paging",
 					)
+					expect(
+						await evaluate<Array<string>>(
+							'[...document.querySelectorAll("#incoming-automation-id option")].map(option => option.value)',
+						),
+					).toEqual(["", duplicate.id, automation.id, lookalike.id])
+					expect(
+						await evaluate<boolean>(
+							'[...document.querySelectorAll("button")].some(button => button.textContent === "Load more automations")',
+						),
+					).toBe(false)
+					expect(continuations).toEqual(["second", "second", "third"])
 					for (const field of ["application_id", "guild_id", "channel_id", "public_key"] as const) {
 						await fill(`#incoming-${field}`, discord[field])
 					}
+					await click("Create endpoint", "button")
+					await until(
+						() =>
+							evaluate<boolean>(
+								'document.body.innerText.includes("The selected automation is unavailable.")',
+							),
+						"an unavailable destination gives a recovery action",
+					)
+					await selected("#incoming-automation-id", duplicate.id)
+					await chooseDestination(automation.id, `${automation.name} · ${automation.id}`)
 					await click("Create endpoint", "button")
 					await until(
 						() =>

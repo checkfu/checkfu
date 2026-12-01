@@ -148,7 +148,12 @@ export const createBinding = async (
 		signal?.throwIfAborted()
 		throw new UnconfirmedEndpointCreate()
 	})
-	if ([400, 401, 403, 404, 405, 413, 415, 422].includes(response.status)) {
+	if (response.status === 404) {
+		throw new Error(
+			"The selected automation is unavailable. Choose an active automation or enter another ID.",
+		)
+	}
+	if ([400, 401, 403, 405, 413, 415, 422].includes(response.status)) {
 		throw integrationFailure(response.status)
 	}
 	if (response.status !== 201) {

@@ -70,29 +70,47 @@ export class ReadEndpointUrl extends Query.Service<ReadEndpointUrl>()("dashboard
 }
 
 const missingAutomation = (error: typeof CollectionError.Type): boolean => error.unavailable
+const AutomationChoicePage = Schema.Struct({
+	data: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
+	cursor: Schema.NullOr(Schema.String),
+	next: Schema.NullOr(Schema.String),
+})
+const AutomationSelection = { selected: Schema.optionalKey(Schema.String) }
 
-export class EndpointAutomationChoices extends Query.Service<EndpointAutomationChoices>()(
+export class EndpointAutomationChoices extends Query.InfiniteService<EndpointAutomationChoices>()(
 	"dashboard/EndpointAutomationChoices",
 	{
-		args: { selected: Schema.optionalKey(Schema.String) },
-		success: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
+		args: AutomationSelection,
+		page: AutomationChoicePage,
+		items: (page: typeof AutomationChoicePage.Type) => page.data,
+		key: ({ id }) => id,
+		cursor: Schema.String,
+		next: ({ next }, pages) =>
+			next === null || next.trim() === "" || pages.some(({ cursor }) => cursor === next)
+				? Option.none()
+				: Option.some(next),
 		error: CollectionError,
 		tags: [CatalogChanged],
 		staleTime: 0,
 	},
 ) {
-	static readonly layer = this.toLayer(({ selected }) =>
+	static readonly layer = this.toLayer(({ selected }, cursor) =>
 		Effect.gen(function* () {
-			const { data } = yield* Effect.tryPromise({
+			const page = Option.getOrNull(cursor)
+			const { data, next_page } = yield* Effect.tryPromise({
 				try: (signal) =>
-					apiRequest("automations.list", { query: { limit: 100, order: "desc" }, signal }),
+					apiRequest("automations.list", {
+						query: { limit: 100, order: "desc", ...(page === null ? {} : { page }) },
+						signal,
+					}),
 				catch: collectionError,
 			})
 			const choices = data
 				.filter(({ status, archived_at }) => status === "active" && archived_at === null)
 				.map(({ id, name }) => ({ id, name }))
-			if (selected === undefined || choices.some(({ id }) => id === selected)) {
-				return choices
+			const result = { data: choices, cursor: page, next: next_page }
+			if (page !== null || selected === undefined || choices.some(({ id }) => id === selected)) {
+				return result
 			}
 			const retrieve = Effect.tryPromise({
 				try: (signal) => checkfu.automations.retrieve(selected, signal),
@@ -105,11 +123,21 @@ export class EndpointAutomationChoices extends Query.Service<EndpointAutomationC
 				const saved = yield* retrieve
 				if (saved !== undefined) {
 					return saved.status === "active" && saved.archived_at === null
-						? [{ id: saved.id, name: saved.name }, ...choices]
-						: choices
+						? { ...result, data: [{ id: saved.id, name: saved.name }, ...choices] }
+						: result
 				}
 			}
-			return choices
+			return result
 		}),
 	)
+}
+
+export class ReloadEndpointAutomationChoices extends Command.Service<ReloadEndpointAutomationChoices>()(
+	"dashboard/ReloadEndpointAutomationChoices",
+	{
+		args: AutomationSelection,
+		invalidates: (args) => [EndpointAutomationChoices.entry(args)],
+	},
+) {
+	static readonly layer = this.toLayer(() => Effect.void)
 }
