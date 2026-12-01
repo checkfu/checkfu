@@ -1715,6 +1715,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"authenticated HTTP, production Session actions, real Workerd SQLite, and captured provider requests",
 	},
 	{
+		id: "harness-rich-mcp-result",
+		group: "harnesses",
+		file: suite.harnesses,
+		requiredClauses: AGENT_HARNESSES.filter((harness) => harness !== "pi"),
+		promise: "Preserve MCP image bytes and structured results across managed harnesses",
+		surfaces: ["api"],
+		boundary:
+			"Authenticated HTTP, real MCP and harness Workers, scripted providers and BYOH endpoint, published Session events, and exact downloaded output bytes",
+		notApplicable: "Tool results run within the Session and are verified through HTTP",
+	},
+	{
 		id: "alternate-approved-after-restart",
 		group: "harnesses",
 		file: suite.harnesses,

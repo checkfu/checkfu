@@ -12,7 +12,7 @@ export interface FenceStore {
 	readonly put: (turn: FencedTurn) => void
 }
 
-export type WorkspaceTaskId = number | `script:${string}`
+export type WorkspaceTaskId = number | `script:${string}` | `tool-result:${number}`
 
 const taskKey = (token: TurnToken, taskId: WorkspaceTaskId): string => `${token.turn}:${taskId}`
 

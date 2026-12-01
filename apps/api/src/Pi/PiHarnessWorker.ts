@@ -68,6 +68,8 @@ export const piHarnessImplementation = Effect.gen(function* () {
 			Effect.orDie(workspace(session).runTool(call, token, taskId)),
 		stopHarnessWorkspaceTask: (session, token, taskId) =>
 			Effect.orDie(workspace(session).stopTask(token, taskId)),
+		saveToolResultFiles: (session, files, token, taskId) =>
+			Effect.orDie(workspace(session).saveToolResultFiles(files, token, taskId)),
 		listOutputs: (sessionId, turn) => Effect.orDie(workspace(sessionId).listOutputs(turn)),
 		readOutputs: (sessionId, turn, files) =>
 			Effect.orDie(workspace(sessionId).readOutputs(turn, files)),

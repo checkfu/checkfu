@@ -47,8 +47,14 @@ const fixture = () => {
 }
 
 const caption = { type: "text", text: "See chart." } as const
-const image = { type: "image", mimeType: "image/png", data: "fixture-image-bytes" } as const
+const imageBytes = new Uint8Array([137, 80, 78, 71])
+const image = { type: "image", mimeType: "image/png", data: "iVBORw==" } as const
 const structured = { title: "Sales by month" }
+const largeStructure = { title: "a".repeat(5000) }
+const imageNote = (index: number) =>
+	`Tool result image: /workspace/.checkfu/tool-results/1/1/${index}.png`
+const structuredNote = "Structured tool result:"
+const structurePath = "/workspace/.checkfu/tool-results/1/1/structured.json"
 
 it.each([
 	{ name: "text", blocks: [caption], isError: false, text: caption.text },
@@ -56,29 +62,30 @@ it.each([
 		name: "text and image",
 		blocks: [caption, image],
 		isError: false,
-		text: caption.text,
-		truncated: true,
+		text: `${imageNote(2)}\n${caption.text}`,
+		files: [{ name: "2.png", content: imageBytes }],
 	},
 	{
 		name: "image then error text",
 		blocks: [image, caption],
 		isError: true,
-		text: caption.text,
-		truncated: true,
+		text: `${imageNote(1)}\n${caption.text}`,
+		files: [{ name: "1.png", content: imageBytes }],
 	},
 	{
 		name: "image",
 		blocks: [image],
-		isError: true,
-		text: "This harness requires text tool results.",
+		isError: false,
+		text: imageNote(1),
+		files: [{ name: "1.png", content: imageBytes }],
 	},
 	{
 		name: "image and structured output",
 		blocks: [image],
 		isError: false,
 		structured,
-		text: JSON.stringify(structured),
-		truncated: true,
+		text: `${imageNote(1)}\n${JSON.stringify(structured)}`,
+		files: [{ name: "1.png", content: imageBytes }],
 	},
 	{
 		name: "structured output",
@@ -86,6 +93,28 @@ it.each([
 		isError: false,
 		structured,
 		text: JSON.stringify(structured),
+	},
+	{
+		name: "caption and structured output",
+		blocks: [caption],
+		isError: false,
+		structured,
+		text: `${structuredNote} ${JSON.stringify(structured)}\n${caption.text}`,
+	},
+	{
+		name: "caption and large structured output",
+		blocks: [caption],
+		isError: false,
+		structured: largeStructure,
+		text: `${structuredNote} ${structurePath}\n${caption.text}`,
+		files: [{ name: "structured.json", content: JSON.stringify(largeStructure) }],
+	},
+	{
+		name: "invalid image",
+		blocks: [{ ...image, data: "%" }],
+		isError: false,
+		text: "[1 tool result images exceeded the supported limits.]",
+		truncated: true,
 	},
 ] as const)(
 	"captures $name through the managed MCP host and replays the same result",
@@ -109,9 +138,10 @@ it.each([
 		const execute = vi.fn(async (): Promise<McpCallOutcome> => ({
 			ok: true,
 			content: scenario.blocks,
-			isError: scenario.name !== "image" && scenario.isError,
+			isError: scenario.isError,
 			...("structured" in scenario ? { structuredContent: scenario.structured } : {}),
 		}))
+		const saveFiles = vi.fn(async () => true)
 		const host = (actions: ReturnType<typeof open>) =>
 			makeManagedToolHost({
 				workspace: [],
@@ -119,6 +149,7 @@ it.each([
 					throw new Error("Expected a managed tool.")
 				},
 				actions,
+				saveFiles,
 				createMcp: () => ({
 					publish: () => true,
 					discover: async () => {},
@@ -150,6 +181,16 @@ it.each([
 		const reopened = open(stored)
 		await expect(host(reopened).call(turn, nativeCall, signal())).resolves.toEqual(expected)
 		expect(execute).toHaveBeenCalledExactlyOnceWith(call.arguments, expect.any(AbortSignal))
+		if ("files" in scenario) {
+			expect(saveFiles).toHaveBeenCalledExactlyOnceWith(
+				turn,
+				scenario.files,
+				1,
+				expect.any(AbortSignal),
+			)
+		} else {
+			expect(saveFiles).not.toHaveBeenCalled()
+		}
 		expect(reopened.events(turn)).toMatchObject([
 			{ type: "tool_use", tool_use_id: "tu_1_1", evaluated_permission: "allow" },
 			{

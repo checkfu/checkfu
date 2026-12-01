@@ -2,11 +2,16 @@ import { decodeAgentTools } from "@checkfu/domain/Mcp/McpServers"
 import type { AgentTool } from "@checkfu/domain/Mcp/McpServers"
 import { compile } from "@earendil-works/pi-schema"
 import { formats } from "@earendil-works/pi-schema/formats"
+import * as Base64 from "effect/encoding/Base64"
+import * as Result from "effect/Result"
 import type * as Schema from "effect/Schema"
 import type { SessionMcp } from "../Pi/PiMcpSession.ts"
 import type { McpCallOutcome } from "../Pi/PiMcpTypes.ts"
 import type { HarnessTurnRequest } from "./TurnContract.ts"
 import type { WorkspaceTool } from "../Workspace/WorkspaceTools.ts"
+import { MAX_INLINE_IMAGE_BYTES } from "../Workspace/WorkspaceTools.ts"
+import { toolResultFilePath } from "../Workspace/ToolResultFiles.ts"
+import type { ToolResultFile } from "../Workspace/ToolResultFiles.ts"
 import type { HarnessToolHost, HarnessToolOutcome } from "./HarnessTools.ts"
 import { toolError } from "./ToolActions.ts"
 import type { ManagedTool, ManagedToolResult, makeHarnessToolActions } from "./ToolActions.ts"
@@ -18,23 +23,78 @@ const parametersOf = (schema: {
 	type: "object",
 })
 
-const resultOf = (outcome: McpCallOutcome): ManagedToolResult => {
+type SaveFiles = (
+	request: HarnessTurnRequest,
+	files: ReadonlyArray<ToolResultFile>,
+	taskId: number,
+	signal: AbortSignal,
+) => Promise<boolean>
+
+const imageNames = new Map([
+	["image/png", "png"],
+	["image/jpeg", "jpg"],
+	["image/gif", "gif"],
+	["image/webp", "webp"],
+])
+const maxImages = 16
+const inlineJsonChars = 4096
+
+const resultOf = async (
+	outcome: McpCallOutcome,
+	request: HarnessTurnRequest,
+	taskId: number,
+	signal: AbortSignal,
+	save: SaveFiles,
+): Promise<ManagedToolResult> => {
 	if (!outcome.ok) {
 		return toolError(outcome.message)
 	}
-	const content = outcome.content.flatMap((part) => (part.type === "text" ? [part] : []))
-	const omitted = content.length < outcome.content.length
-	const truncation = omitted ? ({ truncated: true } as const) : {}
-	if (content.length === 0 && outcome.structuredContent !== undefined) {
-		return {
-			content: [{ type: "text", text: JSON.stringify(outcome.structuredContent) }],
-			isError: outcome.isError,
-			...truncation,
+	const content = outcome.content.flatMap((part) => (part.type === "text" ? [part.text] : []))
+	const files: Array<ToolResultFile> = []
+	let omitted = 0
+	for (const [index, part] of outcome.content.entries()) {
+		if (part.type === "image") {
+			const extension = imageNames.get(part.mimeType)
+			const decoded = Base64.decode(part.data)
+			if (
+				extension !== undefined &&
+				Result.isSuccess(decoded) &&
+				decoded.success.byteLength <= MAX_INLINE_IMAGE_BYTES &&
+				files.length < maxImages
+			) {
+				files.push({ name: `${index + 1}.${extension}`, content: decoded.success })
+			} else {
+				omitted++
+			}
 		}
 	}
-	return content.length === 0 && omitted
-		? toolError("This harness requires text tool results.")
-		: { content, isError: outcome.isError, ...truncation }
+	const json =
+		outcome.structuredContent === undefined ? undefined : JSON.stringify(outcome.structuredContent)
+	const inline = json !== undefined && json.length <= inlineJsonChars && !content.includes(json)
+	if (json !== undefined && json.length > inlineJsonChars) {
+		files.push({ name: "structured.json", content: json })
+	}
+	const saved = files.length === 0 || (await save(request, files, taskId, signal))
+	const references = saved
+		? files.map(({ name }) => {
+				const path = toolResultFilePath(request.turn, taskId, name)
+				return name === "structured.json"
+					? `Structured tool result: ${path}`
+					: `Tool result image: ${path}`
+			})
+		: ["The tool result files could not be saved in the workspace."]
+	const truncated = omitted > 0 || !saved
+	const text = [
+		...references,
+		...(omitted === 0 ? [] : [`[${omitted} tool result images exceeded the supported limits.]`]),
+		...(inline ? [content.length === 0 ? json : `Structured tool result: ${json}`] : []),
+		...content,
+	]
+	return {
+		content: text.map((text) => ({ type: "text", text })),
+		isError: outcome.isError || !saved,
+		...(truncated ? { truncated: true } : {}),
+	}
 }
 
 interface Registration {
@@ -47,6 +107,7 @@ export const makeManagedToolHost = (options: {
 	readonly executeWorkspace: HarnessToolHost["call"]
 	readonly actions: ReturnType<typeof makeHarnessToolActions>
 	readonly createMcp: (turn: () => number, tools: () => ReadonlyArray<AgentTool>) => SessionMcp
+	readonly saveFiles: SaveFiles
 }): HarnessToolHost => {
 	const names = new Set(options.workspace.map(({ name }) => name))
 	let admitted:
@@ -99,7 +160,8 @@ export const makeManagedToolHost = (options: {
 					name: tool.publicName,
 					server: tool.server,
 					awaits: tool.permission === "ask" ? "confirmation" : null,
-					execute: async (args, active) => resultOf(await tool.execute(args, active)),
+					execute: async (args, active, taskId) =>
+						resultOf(await tool.execute(args, active), request, taskId, active, options.saveFiles),
 				},
 			})
 		}
