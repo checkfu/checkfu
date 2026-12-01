@@ -55,6 +55,8 @@ export async function startGitHubEmulator() {
 					config: { url, secret, content_type: "json" },
 				}),
 			openIssue: (title: string) => request<{ readonly number: number }>("/issues", 201, { title }),
+			readIssue: (number: number) =>
+				request<{ readonly number: number; readonly title: string }>(`/issues/${number}`, 200),
 			deliveries: (hookId: number) => emulator.webhooks.getDeliveries(hookId),
 			redeliver: (deliveryId: number) => emulator.webhooks.redeliver(deliveryId),
 			close: () =>

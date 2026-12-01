@@ -4,6 +4,7 @@ import type { InboundBindingPage } from "@checkfu/sdk/Api"
 import type { JsonObject } from "effect/Schema"
 import { expect, it } from "vitest"
 import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
+import { startFakeMcpServer } from "./FakeMcpServer.ts"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { startGitHubEmulator } from "./GitHubEmulator.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
@@ -47,17 +48,41 @@ const fakeDiscord = async () => {
 
 it(
 	"runs configured automations from signed webhooks and rotates credentials through installed clients",
-	{ tags: ["acceptance", "inbound-integrations", "inbound-endpoint-list-mcp"], timeout: 360_000 },
+	{
+		tags: [
+			"acceptance",
+			"inbound-integrations",
+			"inbound-endpoint-list-mcp",
+			"connected-channel-reply",
+		],
+		timeout: 360_000,
+	},
 	async ({ signal, task }) => {
 		const discord = await fakeDiscord()
-		const provider = await startFakeOpenAIResponsesServer((request) => ({
-			kind: "reply",
-			text: `Echo: ${request.lastUserText}`,
-			inputTokens: 12,
-			outputTokens: 8,
-		}))
+		const provider = await startFakeOpenAIResponsesServer((request) => {
+			const issue = request.lastUserText.match(/^Read issue ([1-9][0-9]*)\.$/u)?.[1]
+			if (issue !== undefined) {
+				const result = request.toolOutputs.at(-1)
+				return result === undefined
+					? {
+							kind: "tool_call",
+							name: "codemode",
+							arguments: {
+								code: `return await tools.mcp__issues__get_issue({id:${JSON.stringify(issue)}})`,
+							},
+						}
+					: { kind: "reply", text: result }
+			}
+			return {
+				kind: "reply",
+				text: `Echo: ${request.lastUserText}`,
+				inputTokens: 12,
+				outputTokens: 8,
+			}
+		})
 		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
 		let githubEmulator: Awaited<ReturnType<typeof startGitHubEmulator>> | undefined
+		let issueConnector: Awaited<ReturnType<typeof startFakeMcpServer>> | undefined
 		let installed: Awaited<ReturnType<typeof installCodingClients>> | undefined
 		try {
 			worker = await startAlchemyDev(provider.baseUrl, provider.baseUrl, undefined, {
@@ -87,22 +112,23 @@ it(
 			const env = await api.createResource<{ readonly id: string }>("/v1/environments", {
 				name: "Inbound environment",
 			})
-			const created = await api.apiJson<{ readonly id: string }>("/v1/automations", {
-				method: "POST",
-				headers: { "idempotency-key": "inbound-automation-fixture" },
-				body: {
-					name: "External deliveries",
-					agent: agent.id,
-					environment_id: env.id,
-					initial_events: [
-						{ type: "user.message", content: [{ type: "text", text: "@everyone fixture" }] },
-					],
-				},
+			const createAutomation = async (key: string, body: JsonObject) => {
+				const created = await api.apiJson<{ readonly id: string }>("/v1/automations", {
+					method: "POST",
+					headers: { "idempotency-key": key },
+					body,
+				})
+				expect([201, 202], JSON.stringify(created.body)).toContain(created.status)
+				return api.pollResourceReady<{ readonly id: string }>(`/v1/automations/${created.body.id}`)
+			}
+			const automation = await createAutomation("inbound-automation-fixture", {
+				name: "External deliveries",
+				agent: agent.id,
+				environment_id: env.id,
+				initial_events: [
+					{ type: "user.message", content: [{ type: "text", text: "@everyone fixture" }] },
+				],
 			})
-			expect([201, 202], JSON.stringify(created.body)).toContain(created.status)
-			const automation = await api.pollResourceReady<{ readonly id: string }>(
-				`/v1/automations/${created.body.id}`,
-			)
 			const bindings = "/v1/inbound_bindings"
 			expect(
 				(
@@ -172,10 +198,10 @@ it(
 						.toString("hex"),
 				},
 			)
-			const interaction = (payload: unknown) => {
+			const interaction = (payload: unknown, path = channel.path) => {
 				const body = JSON.stringify(payload)
 				const timestamp = String(Math.floor(Date.now() / 1000))
-				return post(channel.path, body, {
+				return post(path, body, {
 					"x-signature-timestamp": timestamp,
 					"x-signature-ed25519": sign(null, Buffer.from(timestamp + body), privateKey).toString(
 						"hex",
@@ -264,7 +290,8 @@ it(
 				status: "ignored",
 			})
 			const hook = await emulatedGitHub.subscribe(baseUrl + github.path, githubSecret)
-			await emulatedGitHub.openIssue("Exercise the event routing")
+			const issueTitle = `Incident ${crypto.randomUUID()}`
+			const openedIssue = await emulatedGitHub.openIssue(issueTitle)
 			const issueDelivery = () =>
 				emulatedGitHub.deliveries(hook.id).find(({ event }) => event === "issues")
 			await expect.poll(issueDelivery, { timeout: 20_000 }).toMatchObject({ status_code: 200 })
@@ -509,10 +536,95 @@ it(
 			} finally {
 				await mcp.close()
 			}
+
+			// Read the issue that the emulator delivered earlier, using a saved connection in a channel-triggered run.
+			const connectorToken = randomBytes(32).toString("base64url")
+			const connector = (issueConnector = await startFakeMcpServer([connectorToken], {
+				modern: true,
+				readIssue: async (id) => (await emulatedGitHub.readIssue(Number(id))).title,
+			}))
+			const vault = await api.createResource("/v1/vaults", { display_name: "Issue access" })
+			const credential = await api.createResource(`/v1/vaults/${vault.id}/credentials`, {
+				display_name: "Issue reader token",
+				auth: {
+					type: "static_secret",
+					scope: { match: "exact", targets: [connector.url] },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					token: connectorToken,
+				},
+			})
+			const reader = await api.createResource("/v1/agents", {
+				name: "Issue reader",
+				model: "gpt-4o-mini",
+				mcp_servers: [{ type: "url", name: "issues", url: connector.url }],
+				tools: [
+					{
+						type: "mcp_toolset",
+						mcp_server_name: "issues",
+						default_config: { permission_policy: { type: "always_allow" } },
+					},
+				],
+			})
+			const connectedAutomation = await createAutomation("connected-channel-automation", {
+				name: "Read an issue from the channel",
+				agent: reader.id,
+				environment_id: env.id,
+				mcp_server_credentials: [{ mcp_server_name: "issues", credential_id: credential.id }],
+				vault_ids: [vault.id],
+				initial_events: [
+					{
+						type: "user.message",
+						content: [{ type: "text", text: `Read issue ${openedIssue.number}.` }],
+					},
+				],
+			})
+			const connectedChannel = await api.createResource<{
+				readonly id: string
+				readonly path: string
+			}>(bindings, {
+				type: "discord",
+				automation_id: connectedAutomation.id,
+				application_id: command.application_id,
+				guild_id: command.guild_id,
+				channel_id: command.channel_id,
+				public_key: publicKey.export({ type: "spki", format: "der" }).subarray(-32).toString("hex"),
+			})
+			const connectedCommand = { ...command, id: "988", token: "issue_interaction_token" }
+			const outcomes = await Promise.all([
+				interaction(connectedCommand, connectedChannel.path),
+				interaction(connectedCommand, connectedChannel.path),
+			])
+			for (const response of outcomes) {
+				expect(await response.json()).toEqual({ type: 5, data: { flags: 64 } })
+			}
+			const replyPath = "/api/v10/webhooks/123/issue_interaction_token/messages/@original"
+			const connectedReplies = () => discord.replies.filter(({ path }) => path === replyPath)
+			await expect.poll(() => connectedReplies().length, { timeout: 45_000 }).toBe(1)
+			const [reply] = connectedReplies()
+			expect(reply).toMatchObject({ method: "PATCH", body: { allowed_mentions: { parse: [] } } })
+			if (typeof reply?.body !== "object" || reply.body === null || !("content" in reply.body)) {
+				throw new Error("The reply did not contain a message.")
+			}
+			expect(reply.body.content).toContain(issueTitle)
+			expect(connector.calls).toMatchObject([
+				{ tool: "get_issue", arguments: { id: String(openedIssue.number) }, token: connectorToken },
+			])
+			const channelRuns = await api.apiJson<{
+				readonly data: ReadonlyArray<{ readonly session_id: string }>
+			}>(`/v1/automation_runs?automation_id=${connectedAutomation.id}`)
+			expect(channelRuns.body.data).toHaveLength(1)
+			const [connectedRun] = channelRuns.body.data
+			if (connectedRun === undefined) {
+				throw new Error("The channel did not start a run.")
+			}
+			expect(JSON.stringify(await api.listAllEvents(connectedRun.session_id))).not.toContain(
+				connectorToken,
+			)
 		} finally {
 			await installed?.close()
 			await githubEmulator?.close()
 			await worker?.stop()
+			await issueConnector?.close()
 			await provider.close()
 			await discord.close()
 		}

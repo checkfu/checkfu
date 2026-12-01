@@ -79,7 +79,13 @@ export const withOAuthBrowser = async <A>(
 	options: { readonly issue?: { readonly id: string; readonly title: string } } = {},
 ): Promise<A> => {
 	const directory = await mkdtemp(join(tmpdir(), "oauth-browser-"))
-	const mcp = await startFakeMcpServer(null, { modern: true, ...options })
+	const issue = options.issue
+	const mcp = await startFakeMcpServer(null, {
+		modern: true,
+		...(issue === undefined
+			? {}
+			: { readIssue: (id) => (id === issue.id ? issue.title : undefined) }),
+	})
 	let secure: ReturnType<typeof httpsServer> | undefined
 	let network: ReturnType<typeof httpServer> | undefined
 	try {
