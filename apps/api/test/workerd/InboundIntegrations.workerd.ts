@@ -159,17 +159,17 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 					{ method: "POST", body: { input: { items } } },
 				)
 				expect(queued.status).toBe(201)
-				const run = await api.pollResourceReady<{
-					readonly id: string
-					readonly status: string
-					readonly steps: ReadonlyArray<unknown>
-				}>(`/v1/automation_runs/${queued.body.id}`)
-				expect(run).toMatchObject({
-					status: "succeeded",
-					session_id: null,
-					result,
-				})
-				expect(run.steps[0]).toMatchObject({ node: "transform", exit })
+				await expect
+					.poll(() => api.apiJson(`/v1/automation_runs/${queued.body.id}`), { timeout: 30_000 })
+					.toMatchObject({
+						status: 200,
+						body: {
+							status: "succeeded",
+							session_id: null,
+							result,
+							steps: [{ node: "transform", exit }, { type: "end" }],
+						},
+					})
 			}
 			const automation = await createAutomation("inbound-automation-fixture", {
 				name: "External deliveries",
@@ -299,15 +299,16 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 				readonly run_id: string
 			}
 			expect(await duplicate.json()).toEqual(result)
-			const exactRun = await api.apiJson(`/v1/automation_runs/${result.run_id}`)
-			expect(exactRun).toMatchObject({
-				status: 200,
-				body: { id: result.run_id, session_id: result.session_id, automation_id: automation.id },
-			})
 			await api.waitForSession(
 				result.session_id,
 				(session) => session.status === "idle" && session.turn === 1,
 			)
+			await expect
+				.poll(() => api.apiJson(`/v1/automation_runs/${result.run_id}`), { timeout: 30_000 })
+				.toMatchObject({
+					status: 200,
+					body: { id: result.run_id, session_id: result.session_id, automation_id: automation.id },
+				})
 			expect(provider.requests).toHaveLength(1)
 			expect(provider.requests[0]?.lastUserText).toBe("@everyone fixture from webhook")
 			const savedDelivery = await api.apiJson(`/v1/automation_runs/${result.run_id}/delivery`)
@@ -323,11 +324,16 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 			const skip = await post(webhook.path, ignored, delivery(seconds, ignored, "ignored-delivery"))
 			expect(skip.status).toBe(200)
 			const skipped = JSON.parse(await skip.text()) as typeof result
-			const failedGate = await api.apiJson(`/v1/automation_runs/${skipped.run_id}`)
-			expect(failedGate).toMatchObject({
-				status: 200,
-				body: { status: "skipped", session_id: null, steps: [{ node: "filter", exit: "case_1" }] },
-			})
+			await expect
+				.poll(() => api.apiJson(`/v1/automation_runs/${skipped.run_id}`), { timeout: 30_000 })
+				.toMatchObject({
+					status: 200,
+					body: {
+						status: "skipped",
+						session_id: null,
+						steps: [{ node: "filter", exit: "case_1" }],
+					},
+				})
 			expect((await api.apiFetch(`/v1/sessions/${skipped.session_id}`)).status).toBe(404)
 			expect(provider.requests).toHaveLength(1)
 			expect((await api.apiFetch(`${bindings}/${webhook.id}`, { method: "DELETE" })).status).toBe(
