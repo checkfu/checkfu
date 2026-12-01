@@ -52,7 +52,7 @@
         "@platformatic/vfs": "catalog:",
         "agents": "catalog:",
         "alchemy": "catalog:",
-        "deepseek-durable-objects": "workspace:*",
+        "deepseek-durable-objects": "catalog:",
         "effect": "catalog:",
         "modern-tar": "catalog:",
         "zod": "catalog:",
@@ -154,29 +154,6 @@
         "effect": "catalog:",
         "jsonc-parser": "3.3.1",
         "yaml": "catalog:",
-      },
-    },
-    "packages/deepseek-durable-objects": {
-      "name": "deepseek-durable-objects",
-      "version": "0.0.0",
-      "dependencies": {
-        "@deepseek-ai/cordis": "4.0.5-alpha.1",
-        "@deepseek-ai/dsh-agent": "0.2.1-alpha.2",
-        "@deepseek-ai/dsh-agent-loop": "0.2.1-alpha.2",
-        "@deepseek-ai/dsh-llm": "0.2.1-alpha.2",
-        "@deepseek-ai/dsh-llm-deepseek": "0.2.1-alpha.2",
-        "@deepseek-ai/dsh-session": "0.2.1-alpha.2",
-        "@deepseek-ai/dsh-session-persistence": "0.2.1-alpha.2",
-        "@deepseek-ai/dsh-session-projection": "0.2.1-alpha.2",
-        "@deepseek-ai/dsh-system-prompt": "0.2.1-alpha.2",
-        "@deepseek-ai/dsh-tools": "0.2.1-alpha.2",
-        "effect": "4.1.7",
-        "eventsource-parser": "3.1.1",
-      },
-      "devDependencies": {
-        "@effect/tsgo": "0.73.2",
-        "@types/node": "26.6.6",
-        "vitest": "5.1.1",
       },
     },
     "packages/domain": {
@@ -333,6 +310,7 @@
     "@types/react": "19.3.0",
     "agents": "0.34.0",
     "alchemy": "https://pkg.alchemy.run/alchemy/-/58b0f6b458bd4262d6f1cfcbd1d959b16e63df770538827cfe8ff55718ec78dd.tgz",
+    "deepseek-durable-objects": "github:checkfu/deepseek-durable-objects#51f425d227ca2af031efecf1443e186eb12d4607",
     "effect": "4.1.7",
     "fast-check": "4.9.0",
     "lucide-react": "1.77.0",
@@ -1680,7 +1658,7 @@
 
     "deep-is": ["deep-is@0.1.4", "", {}, "sha512-oIPzksmTg4/MriiaYGO+okXDT7ztn/w3Eptv/+gSIdMdKsJo0u4CfYNFJPy+4SKMuCqGw2wxnA+URMg3t8a/bQ=="],
 
-    "deepseek-durable-objects": ["deepseek-durable-objects@workspace:packages/deepseek-durable-objects"],
+    "deepseek-durable-objects": ["deepseek-durable-objects@github:checkfu/deepseek-durable-objects#51f425d", { "dependencies": { "@deepseek-ai/cordis": "4.0.5-alpha.1", "@deepseek-ai/dsh-agent": "0.2.1-alpha.2", "@deepseek-ai/dsh-agent-loop": "0.2.1-alpha.2", "@deepseek-ai/dsh-llm": "0.2.1-alpha.2", "@deepseek-ai/dsh-llm-deepseek": "0.2.1-alpha.2", "@deepseek-ai/dsh-session": "0.2.1-alpha.2", "@deepseek-ai/dsh-session-persistence": "0.2.1-alpha.2", "@deepseek-ai/dsh-session-projection": "0.2.1-alpha.2", "@deepseek-ai/dsh-system-prompt": "0.2.1-alpha.2", "@deepseek-ai/dsh-tools": "0.2.1-alpha.2", "effect": "4.1.7", "eventsource-parser": "3.1.1" } }, "checkfu-deepseek-durable-objects-51f425d", "sha512-C++rTWqv7qV9kqTQ6AKm6YhTkDlkDhK1CQRTNG4OQpFnC8hu0bjx/DmvGUZz1ZOpWfySoD3hadfpCPLLk76kfQ=="],
 
     "default-browser": ["default-browser@5.5.1", "", { "dependencies": { "bundle-name": "^4.1.0", "default-browser-id": "^5.0.0" } }, "sha512-m1pAzaJgZ/gssEqlOhJkPJp8Xly7QyW6xcrkUa2KKcDeDSEMP7X8xipU3snUcfisTQx0w1AGae+9UtJSfVnXGw=="],
 

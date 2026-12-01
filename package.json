@@ -33,6 +33,7 @@
 			"@types/node": "26.6.6",
 			"@types/react": "19.3.0",
 			"agents": "0.34.0",
+			"deepseek-durable-objects": "github:checkfu/deepseek-durable-objects#51f425d227ca2af031efecf1443e186eb12d4607",
 			"alchemy": "https://pkg.alchemy.run/alchemy/-/58b0f6b458bd4262d6f1cfcbd1d959b16e63df770538827cfe8ff55718ec78dd.tgz",
 			"effect": "4.1.7",
 			"fast-check": "4.9.0",
