@@ -118,6 +118,7 @@ describe("MCP tool projection", () => {
 			"artifacts_deleteDocument",
 			"artifacts_putDocument",
 			"automations_archiveAutomation",
+			"automations_clearDecisionLabels",
 			"automations_createAutomation",
 			"environments_archiveEnvironment",
 			"environments_deleteEnvironment",

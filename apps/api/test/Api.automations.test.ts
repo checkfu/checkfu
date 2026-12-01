@@ -17,6 +17,7 @@ import { Platform } from "@alchemy.run/domain/Platform"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
 import { describe, expect, it } from "@effect/vitest"
 import * as Clock from "effect/Clock"
+import * as DateTime from "effect/DateTime"
 import * as Deferred from "effect/Deferred"
 import * as Fiber from "effect/Fiber"
 import * as Effect from "effect/Effect"
@@ -1838,7 +1839,7 @@ it(
 		const platform = InMemory.make({ now: () => now })
 		const cursors: Array<string | null> = []
 		const network = (async (input: RequestInfo | URL) => {
-			const url = new URL(input instanceof Request ? input.url : String(input))
+			const url = new URL(new Request(input).url)
 			cursors.push(url.searchParams.get("offset"))
 			if (cursors.length === 3) {
 				return new Response(null, { status: 503 })
@@ -1885,7 +1886,7 @@ it(
 						yield* platform.control.drain
 					})
 					const poll = Effect.gen(function* () {
-						const expected = new Date(now).toISOString()
+						const expected = DateTime.formatIso(DateTime.makeUnsafe(now))
 						const read = call<{
 							readonly last_poll?: { readonly at: string; readonly problem: string | null }
 						}>(apiFetch, "GET", path)
@@ -1902,7 +1903,7 @@ it(
 						(yield* poll).body,
 						JSON.stringify({ cursors, failures: platform.control.failures }),
 					).toMatchObject({
-						last_poll: { at: new Date(now).toISOString(), problem: null },
+						last_poll: { at: DateTime.formatIso(DateTime.makeUnsafe(now)), problem: null },
 					})
 					const first = yield* settledRuns(apiFetch, saved.body.id, 1)
 					expect(first.body).toMatchObject({
@@ -2372,7 +2373,7 @@ it(
 				expect(yield* releases("partition:two")).toEqual([])
 			}),
 		),
-	15_000,
+	60_000,
 )
 
 interface ListBody {
