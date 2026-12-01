@@ -89,17 +89,30 @@ it.skipIf(!required && !chrome)(
 						await see(reply)
 						expect(await replies()).toEqual([])
 						fixture.finishReply()
+						await expect
+							.poll(
+								async () => {
+									const committed = await events()
+									return {
+										replies: committed.filter(({ type }) => type === "agent.message"),
+										accepted: committed.filter(({ type }) => type === "user.custom_tool_result"),
+										stop: committed.findLast(({ type }) => type === "session.status_idle")
+											?.stop_reason?.type,
+									}
+								},
+								{ timeout: 20_000 },
+							)
+							.toMatchObject({
+								replies: [{ content: [{ text: reply }] }],
+								accepted: [
+									{ custom_tool_use_id: pending?.tool_use_id, content: [{ text: result }] },
+								],
+								stop: "end_turn",
+							})
 						await fixture.waitForSession(
 							session.id,
 							(state) => state.status === "idle" && state.turn === 1,
 						)
-						await expect.poll(replies).toMatchObject([{ content: [{ text: reply }] }])
-						const accepted = (await events()).filter(
-							({ type }) => type === "user.custom_tool_result",
-						)
-						expect(accepted).toMatchObject([
-							{ custom_tool_use_id: pending?.tool_use_id, content: [{ text: result }] },
-						])
 						expect(
 							fixture.calls.map(({ step, input, tool_results }) => ({ step, input, tool_results })),
 						).toMatchObject([
