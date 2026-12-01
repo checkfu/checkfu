@@ -850,10 +850,12 @@ const requireAccount = (target: Target, signIn: Option.Option<{ readonly retry: 
 		switch (answer.status) {
 			case "connected":
 				return answer.account_id
-			case "not-configured":
+			case "not-configured": {
+				const command = Option.isSome(signIn) ? signIn.value.retry : `${COMMAND} deploy`
 				return yield* configError(
-					`${answer.message} Sign in by running \`${COMMAND} deploy\` in a terminal, or export CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.`,
+					`${answer.message} Sign in by running \`${command}\` in a terminal, or export CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.`,
 				)
+			}
 			case "error":
 				return yield* configError(
 					`Could not determine which Cloudflare account is in use: ${answer.message.replace(/\.+$/, "")}. Nothing was changed.`,
