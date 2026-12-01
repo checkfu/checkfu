@@ -221,6 +221,77 @@ it(
 	},
 )
 
+it("finds an unpriced receipt on a later page without treating a reported price as missing", async () => {
+	const reported = {
+		...priced,
+		id: "reported",
+		model: "reported-price",
+		pricing: { type: "unknown", reason: "custom_provider" },
+		usage: null,
+		cost: { type: "provider_reported", micro_usd: 100 },
+	}
+	const unpriced = {
+		...reported,
+		id: "unpriced",
+		sequence: 31,
+		model: "unpriced-request",
+		cost: { type: "unknown", micro_usd: null },
+	}
+	const data = [
+		reported,
+		...Array.from({ length: 29 }, (_, index) => ({
+			...priced,
+			id: `priced-${index + 2}`,
+			sequence: index + 2,
+		})),
+		unpriced,
+	]
+	const requests = stubApi(({ path }) => {
+		if (!path.includes("/requests")) {
+			return {
+				body: {
+					...empty,
+					requests_started: 31,
+					requests_settled: 31,
+					unpriced_requests: 1,
+					unreported_usage_requests: 2,
+					known_cost_micro_usd: 1144,
+					recorded_since: at,
+				},
+			}
+		}
+		const offset = Number(new URL(path, "https://dashboard.test").searchParams.get("page"))
+		const next = offset + 10
+		return {
+			body: { data: data.slice(offset, next), next_page: next < data.length ? String(next) : null },
+		}
+	})
+	const page = await mountUsage()
+	try {
+		await waitFor(() => expect(page.container.textContent).toContain("Known subtotal $0.001144"))
+		expect(page.container.textContent).toContain(
+			"0 pending; 1 unpriced; 2 without reported token usage",
+		)
+		expect(requests).toHaveLength(1)
+		button(page.container, "Show requests").click()
+		const receipts = () => [...page.container.querySelectorAll("details")]
+		await waitFor(() => expect(receipts()).toHaveLength(10))
+		expect(receipts()[0]?.textContent).toContain("Reported $0.0001")
+		expect(receipts()[0]?.textContent).toContain("Token usage unavailable")
+		for (const length of [20, 30, 31]) {
+			expect(page.container.textContent).not.toContain("unpriced-request")
+			button(page.container, "Load more requests").click()
+			await waitFor(() => expect(receipts()).toHaveLength(length))
+		}
+		expect(receipts().at(-1)?.querySelector("summary")?.textContent).toContain(
+			"unpriced-request · Cost unavailable",
+		)
+		expect(requests.filter(({ path }) => path.includes("/requests"))).toHaveLength(4)
+	} finally {
+		await page.unmount()
+	}
+})
+
 it("refreshes all visible receipt pages when the Session snapshot is invalidated", async () => {
 	let settled = false
 	const requests = stubApi(({ path }) => {
