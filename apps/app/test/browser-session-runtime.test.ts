@@ -11,6 +11,7 @@ import {
 	runtimeTask,
 } from "../../api/test/helpers/RuntimeSelectionJourney.ts"
 import { makeRuntimeSelectionTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
+import { harnessLabel } from "../src/harness-labels.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
@@ -59,14 +60,17 @@ it.skipIf(!required && !chrome)(
 						`),
 										text,
 									)
-								const currentModel = (model: string) =>
+								const currentRuntime = ({ harness, model }: { harness: string; model: string }) =>
 									until(
 										() =>
-											evaluate<boolean>(`
-							[...document.querySelectorAll(${JSON.stringify(detail + " dd")})]
-								.some(item => item.textContent.trim() === ${JSON.stringify(model)})
-						`),
-										"the saved model " + model,
+											evaluate<boolean>(`(() => {
+						const terms = [...document.querySelectorAll(${JSON.stringify(detail + " dt")})]
+						const value = (label) => terms.find(term => term.textContent.trim() === label)
+							?.nextElementSibling?.textContent.trim()
+						return value("Harness") === ${JSON.stringify(harnessLabel(harness))} &&
+							value("Model") === ${JSON.stringify(model)}
+					})()`),
+										`the saved ${harnessLabel(harness)} runtime with model ${model}`,
 									)
 								const select = async ({ harness, model }: { harness: string; model: string }) => {
 									await until(
@@ -118,12 +122,12 @@ it.skipIf(!required && !chrome)(
 								await send("Page.navigate", { url: destination })
 								await contains(runtimeTask)
 								await click("Session details")
-								await currentModel(originalRuntime.model)
+								await currentRuntime(originalRuntime)
 								await select(incompatibleRuntime)
 								await contains('does not support model "gpt-4o-mini"')
-								await currentModel(originalRuntime.model)
+								await currentRuntime(originalRuntime)
 								await select(alternateRuntime)
-								await currentModel(alternateRuntime.model)
+								await currentRuntime(alternateRuntime)
 								await contains("Model deepseek-flash")
 								await journey.persisted(alternateRuntime, 1)
 								await click("Schedule this session", "a")
@@ -146,7 +150,7 @@ it.skipIf(!required && !chrome)(
 								await click("Session details")
 								for (const [index, runtime] of remainingRuntimes.entries()) {
 									await select(runtime)
-									await currentModel(runtime.model)
+									await currentRuntime(runtime)
 									await journey.persisted(runtime, index + 2)
 								}
 								await contains(runtimeTask)

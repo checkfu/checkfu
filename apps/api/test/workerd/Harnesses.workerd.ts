@@ -2998,11 +2998,29 @@ it(
 		for (const { prompt, tool } of durableToolCases.slice(-2)) {
 			expect(
 				provider.calls.filter(
-					({ body, model }) =>
+					({ body, model, path }) =>
+						!path?.endsWith("/chat/completions") &&
 						body.includes(prompt) &&
 						modelToolName(body, tool, model === "claude-sonnet-4-6") !== undefined,
 				),
 			).toHaveLength(6)
+			const vendorDispatches = provider.calls.flatMap(({ body, path }) => {
+				const request = path?.endsWith("/chat/completions") ? readVendorRequest(body) : undefined
+				return request?.prompt.task === prompt &&
+					request.prompt.tools.some(({ name }) => name === tool)
+					? [request]
+					: []
+			})
+			for (const grok of [false, true]) {
+				expect(
+					new Set(
+						vendorDispatches
+							.filter((request) => request.grok === grok)
+							.map(({ prompt }) => prompt.completed_tool_calls.length),
+					),
+					`${grok ? "Grok Build" : "Antigravity"}: ${prompt}`,
+				).toEqual(new Set([0, 1]))
+			}
 			expect(openAI.requests.filter(({ userTexts }) => userTexts.includes(prompt))).toHaveLength(2)
 		}
 		expect(
