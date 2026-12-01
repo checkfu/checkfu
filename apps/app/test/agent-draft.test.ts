@@ -642,6 +642,7 @@ describe("agent drafts with MCP servers and tools", () => {
 				{
 					row: "new:1",
 					name: " github ",
+					nameEdited: true,
 					url: " https://mcp.github.com/mcp ",
 					fallback: "always_allow" as const,
 					overrides: [{ name: " delete_repo ", policy: "always_ask" as const }],

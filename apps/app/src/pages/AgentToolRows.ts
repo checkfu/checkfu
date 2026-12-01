@@ -66,6 +66,9 @@ const remove = <M>(h: Html.H<M>, label: string, message: M) =>
 		.on("click", message)
 		.children(h.span.attr("aria-hidden", "true").children("×"))
 
+const connectorFor = (url: string) =>
+	Object.entries(connectors).find(([, entry]) => entry.mcp.url === url)?.[0] ?? ""
+
 function ServerFields<M>(
 	h: Html.H<M>,
 	server: ServerDraft,
@@ -74,8 +77,9 @@ function ServerFields<M>(
 	removeMessage: M,
 ) {
 	const id = `agent-server-${server.row}`
-	const selected =
-		Object.entries(connectors).find(([, entry]) => entry.mcp.url === server.url)?.[0] ?? ""
+	const selected = connectorFor(server.url)
+	const changeUrl = (url: string, suggestedName: string) =>
+		change({ ...server, name: server.nameEdited ? server.name : suggestedName, url })
 	const changeOverrides = (overrides: ServerDraft["overrides"]) => change({ ...server, overrides })
 	const policies = ["", "always_ask", "always_allow"] as const
 	return h.div
@@ -90,7 +94,7 @@ function ServerFields<M>(
 							.value(selected)
 							.on("change", ({ value }) => {
 								const entry = Object.entries(connectors).find(([key]) => key === value)?.[1]
-								return change({ ...server, name: server.name || value, url: entry?.mcp.url ?? "" })
+								return changeUrl(entry?.mcp.url ?? "", value)
 							})
 							.children(
 								h.option.attr("value", "").children("Custom MCP server"),
@@ -100,12 +104,19 @@ function ServerFields<M>(
 							),
 					]),
 			h.div.attrs(sx(styles.row)).children(
-				textField(h, `${id}-name`, "Name", server.name, (name) => change({ ...server, name }), {
-					placeholder: "github",
-					width: styles.field,
-					error: problem,
-				}),
-				textField(h, `${id}-url`, "URL", server.url, (url) => change({ ...server, url }), {
+				textField(
+					h,
+					`${id}-name`,
+					"Name",
+					server.name,
+					(name) => change({ ...server, name, nameEdited: true }),
+					{
+						placeholder: "github",
+						width: styles.field,
+						error: problem,
+					},
+				),
+				textField(h, `${id}-url`, "URL", server.url, (url) => changeUrl(url, connectorFor(url)), {
 					placeholder: "https://mcp.example.com/mcp",
 					width: ui.fill,
 					url: true,
