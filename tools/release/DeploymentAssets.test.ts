@@ -66,33 +66,17 @@ it("writes only server assets and records the qualified client packages", async 
 		}
 		const cli = pack("checkfu", "2.0.0", "checkfu-2.0.0.tgz")
 		const sdk = pack("@checkfu/sdk", "3.0.0", "checkfu-sdk-3.0.0.tgz")
-		const upgrade = {
-			retainedTag: published.tag,
-			retainedRevision: published.revision,
-			retainedSdkVersion: "2.9.0",
-			retainedSdkIntegrity: integrityOf("installed npm SDK published independently of the server"),
-		}
 		const input = {
 			root,
 			directory,
 			tag: "v1.2.3",
 			source: verifySource(root),
 			packages: [cli, sdk] as const,
-			upgrade,
 			requireOwner: () => {},
 		}
 		await expect(writeDeploymentAssets({ ...input, tag: "v1.2.3-rc.1" })).rejects.toThrow(
 			"Use a stable release tag",
 		)
-		for (const invalid of [
-			undefined,
-			{ ...upgrade, retainedRevision: "d".repeat(40) },
-			{ ...upgrade, retainedTag: "v1.2.1" },
-		]) {
-			await expect(writeDeploymentAssets({ ...input, upgrade: invalid })).rejects.toThrow(
-				"Upgrade verification must cover the current server release v1.2.2",
-			)
-		}
 		expect(await readdir(directory)).toEqual([])
 		await writeDeploymentAssets(input)
 		const bundle = join(directory, "deployment")

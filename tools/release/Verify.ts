@@ -59,7 +59,7 @@ const run = async (
 					...(candidate === undefined
 						? {}
 						: { CHECKFU_RELEASE_CANDIDATES: resolve(candidate.recordPath) }),
-					...(group === "browser" || group === "upgrade" ? { CHECKFU_REQUIRE_BROWSER: "1" } : {}),
+					...(group === "browser" ? { CHECKFU_REQUIRE_BROWSER: "1" } : {}),
 				},
 			})
 			child.once("error", (error) => {
@@ -274,17 +274,13 @@ try {
 	process.stdout.write(`Verification evidence: ${directory}\n`)
 	const deploymentTag = process.env["CHECKFU_DEPLOYMENT_RELEASE_TAG"]
 	if (action === "release" && deploymentTag && report.releaseQualified && candidate !== undefined) {
-		const { UpgradeEvidence, writeDeploymentAssets } = await import("./DeploymentAssets.ts")
-		const upgrade = Schema.decodeUnknownOption(UpgradeEvidence)(
-			report.cases.find(({ id }) => id === "retained-session-upgrade")?.evidence[0]?.meta,
-		)
+		const { writeDeploymentAssets } = await import("./DeploymentAssets.ts")
 		await writeDeploymentAssets({
 			root,
 			directory,
 			tag: deploymentTag,
 			source: report.source,
 			packages: candidate.packages,
-			upgrade: Option.getOrUndefined(upgrade),
 			requireOwner,
 		})
 	}

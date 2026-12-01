@@ -44,7 +44,6 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-          fetch-depth: ${{ github.event_name == 'push' && '0' || '2' }}
       - uses: ./.github/actions/setup
         with:
           turbo-cache: typecheck
@@ -61,14 +60,7 @@ jobs:
         env:
           CHECKFU_PROVE: "1"
       - if: ${{ !cancelled() }}
-        name: Check retained storage baselines
-        env:
-          PREVIOUS_STORAGE_REVISION: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
-        shell: bash
-        run: |
-          previous="$RUNNER_TEMP/previous-persisted-lock.json"
-          git show "${PREVIOUS_STORAGE_REVISION}:apps/api/test/persisted/Persisted.lock.json" > "$previous"
-          bun run persisted:check --previous-lock "$previous"
+        run: bun run persisted:check
       - if: ${{ !cancelled() }}
         run: bun run typecheck
       - if: ${{ !cancelled() }}
@@ -198,7 +190,7 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     # Harnesses.workerd.ts runs alone; turn executor and credential cases share the provider-turns leg.
-    timeout-minutes: ${{ matrix.leg.evidence == 'upgrade' && 34 || (matrix.leg.name == 'harnesses' || matrix.leg.name == 'provider-turns') && 16 || 12 }}
+    timeout-minutes: ${{ (matrix.leg.name == 'harnesses' || matrix.leg.name == 'provider-turns') && 16 || 12 }}
     strategy:
       fail-fast: false
       matrix:
@@ -215,8 +207,6 @@ jobs:
           - name: provider-turns
             evidence: provider-turns
             mode: --full
-          - name: upgrade
-            evidence: upgrade
           - name: coding-sdk-mcp
             evidence: coding-sdk-mcp
           - name: coding-cli-yaml
@@ -237,7 +227,6 @@ jobs:
               --exclude test/workerd/PiSessionMachines.workerd.ts
               --exclude test/workerd/CodingClients.workerd.ts
               --exclude test/workerd/Harnesses.workerd.ts
-              --exclude test/workerd/SessionUpgrade.workerd.ts
               --exclude test/workerd/ProviderCredentials.workerd.ts
               --exclude test/workerd/TurnExecutor.workerd.ts
               --exclude test/workerd/Sandboxes.workerd.ts
@@ -249,16 +238,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-          fetch-depth: ${{ matrix.leg.evidence == 'upgrade' && '0' || '1' }}
-          filter: blob:none
       - uses: ./.github/actions/setup
-      - if: matrix.leg.evidence == 'upgrade'
-        name: Locate Chrome
-        shell: bash
-        run: |
-          chrome=$(command -v google-chrome)
-          "$chrome" --version
-          echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
       - if: matrix.leg.evidence == ''
         run: bun run test:workerd ${{ matrix.leg.args }}
         env:
@@ -339,7 +319,7 @@ jobs:
       - name: Derive the feature matrix from executed cases
         shell: bash
         run: |
-          mapfile -t reports < <(find .checkfu/results -type f -regextype posix-extended -regex '.*/(clients|ui|browser|mcp|api|project|machines|harnesses|provider-turns|upgrade|coding-sdk-mcp|coding-cli-yaml|domain)\.json' | sort)
+          mapfile -t reports < <(find .checkfu/results -type f -regextype posix-extended -regex '.*/(clients|ui|browser|mcp|api|project|machines|harnesses|provider-turns|coding-sdk-mcp|coding-cli-yaml|domain)\.json' | sort)
           bun run verify report "${reports[@]}"
         env:
           CHECKFU_VERIFICATION_DIR: .checkfu/verification

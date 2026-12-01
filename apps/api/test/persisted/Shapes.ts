@@ -81,7 +81,7 @@ export const RULES: Readonly<Record<PersistedKind, string>> = {
 	"saga-result":
 		"A completed run keeps its result. Add a field only with a decoding default, or give the saga a new name.",
 	"pi-doc":
-		"Check the current Pi document's schema, scope, family and version against its runtime registration. Preserve the ability to read retained documents when introducing a new version.",
+		"Check the current Pi document's schema, scope, family and version against its runtime registration. Replace the pre-release baseline after reviewing an intentional shape change.",
 	"harness-record":
 		"Alternate Durable Objects reconstruct actions and terminal and paused receipts from these records. An unreadable record fences recovery and must never be treated as a new attempt.",
 	"session-table":
