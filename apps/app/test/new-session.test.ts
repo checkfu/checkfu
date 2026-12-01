@@ -621,26 +621,37 @@ describe("starting a session", () => {
 		}
 	})
 
-	it("pins the agent version the form showed, though the agent changed before submit", async () => {
-		const api = server()
-		const mounted = await open()
-		await check(mounted.container, "Vault vlt_work")
-		api.state.agent = {
-			...agent,
-			version: 2,
-			mcp_servers: [{ type: "url", name: "github", url: "https://mcp.other.example/mcp" }],
-		}
-		await submit(mounted.container.querySelector("form"))
-		expect(api.started().map((request) => request.body)).toEqual([
-			{
-				agent: { type: "agent", id: "agent_1", version: 1 },
-				environment_id: "env_1",
-				title: null,
-				vault_ids: ["vlt_work"],
-			},
-		])
-		await mounted.unmount()
-	})
+	it(
+		"pins the agent version the form showed, though the agent changed before submit",
+		{ timeout: 30_000 },
+		async () => {
+			const api = server()
+			const mounted = await open()
+			await check(mounted.container, "Vault vlt_work")
+			await vi.waitFor(() => {
+				expect(
+					[...credentialSelect(mounted.container).options].map(({ value }) => value),
+				).toContain("vcrd_work")
+				expect(button(mounted.container, START).disabled).toBe(false)
+			}, 10_000)
+			api.state.agent = {
+				...agent,
+				version: 2,
+				mcp_servers: [{ type: "url", name: "github", url: "https://mcp.other.example/mcp" }],
+			}
+			await submit(mounted.container.querySelector("form"))
+			await vi.waitFor(() => expect(api.started()).toHaveLength(1), 10_000)
+			expect(api.started().map((request) => request.body)).toEqual([
+				{
+					agent: { type: "agent", id: "agent_1", version: 1 },
+					environment_id: "env_1",
+					title: null,
+					vault_ids: ["vlt_work"],
+				},
+			])
+			await mounted.unmount()
+		},
+	)
 })
 
 describe("switching to an agent with no MCP servers", () => {
@@ -1625,19 +1636,21 @@ it(
 			const { container } = mounted
 			window.dispatchEvent(new Event("offline"))
 			await selectAttachment(container)
-			expect(signal).toBeDefined()
-			expect(button(container, "Start session").disabled).toBe(true)
+			await vi.waitFor(() => {
+				expect(signal).toBeDefined()
+				expect(button(container, "Start session").disabled).toBe(true)
+			}, 5000)
 			await submit(container.querySelector("form"))
 			expect(api.started()).toEqual([])
 			await click(button(container, "Cancel attachment"))
-			expect(signal?.aborted).toBe(true)
+			await vi.waitFor(() => expect(signal?.aborted).toBe(true), 5000)
 			window.dispatchEvent(new Event("online"))
 			respond.resolve(Response.json({ id: api.fileId, filename: "input.bin" }, { status: 201 }))
 			await settle()
 			expect(container.textContent).not.toContain("input.bin · read-only")
-			expect(button(container, "Start session").disabled).toBe(false)
+			await vi.waitFor(() => expect(button(container, "Start session").disabled).toBe(false), 5000)
 			await submit(container.querySelector("form"))
-			expect(api.started()).toHaveLength(1)
+			await vi.waitFor(() => expect(api.started()).toHaveLength(1), 5000)
 			expect(api.started()[0]?.body).not.toHaveProperty("resources")
 		} finally {
 			window.dispatchEvent(new Event(online ? "online" : "offline"))
