@@ -554,6 +554,24 @@ it.skipIf(!required && !chrome)(
 									"the automation created from the session",
 								)
 								await view("/automations/" + automation.id, "Schedule")
+								await send("Emulation.setDeviceMetricsOverride", {
+									width: 784,
+									height: 1047,
+									deviceScaleFactor: 1,
+									mobile: false,
+								})
+								const clipped = await evaluate<Array<string>>(`(() => {
+									const actions = ["Export as code", "Run now", "Connect endpoint", "Pause", "Edit", "Archive"]
+									const controls = [...document.querySelectorAll("main header a, main header button")]
+									return actions.filter(label => {
+										const control = controls.find(element => element.textContent.trim() === label)
+										if (!control) return true
+										const bounds = control.getBoundingClientRect()
+										return bounds.width === 0 || bounds.left < 0 || bounds.right > innerWidth
+									})
+								})()`)
+								expect(clipped, "automation actions clipped in a narrow desktop window").toEqual([])
+								await send("Emulation.clearDeviceMetricsOverride")
 								expect(await other.automations.retrieve(automation.id)).toMatchObject({
 									agent: { id: session.agent.id, version: session.agent.version },
 									environment_id: session.environment_id,
