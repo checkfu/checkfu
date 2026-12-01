@@ -403,7 +403,7 @@ it.skipIf(!required && !chrome)(
 								await send("Page.navigate", { url: origin + path })
 								await view(path, "Fix the failing test.")
 								await click("button", "Session details")
-								await view(path, "events through sequence")
+								await view(path, "recorded events on this page through sequence")
 								const detailsUrl = await evaluate<string>("location.href")
 								expect(new URL(detailsUrl).searchParams.get("details")).toBe("true")
 								const release = Promise.withResolvers<void>()
@@ -421,7 +421,7 @@ it.skipIf(!required && !chrome)(
 									pausedTranscript = undefined
 									release.resolve()
 								}
-								await view(path, "events through sequence")
+								await view(path, "recorded events on this page through sequence")
 								await view(path, "Fix the failing test.")
 								const retained: Array<JsonSessionEvent> = []
 								for await (const event of other.sessions.events.list(session.id, { limit: 2 })) {
