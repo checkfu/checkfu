@@ -6,8 +6,10 @@ import {
 	MAX_ARTIFACT_DECLARATION_BYTES,
 } from "@checkfu/sdk/Schemas"
 import * as Predicate from "effect/Predicate"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import {
+	readDeclaration,
 	reservedArtifactPathProblem,
 	SOURCE_ARTIFACT_DECLARATION_MESSAGE,
 } from "../Artifacts/ArtifactFiles.ts"
@@ -183,8 +185,11 @@ export const saveArtifact = async (
 	if (declaration === null) {
 		return refused(`${ARTIFACT_DECLARATION_FILE} could not be read.`)
 	}
-	if (declaration !== undefined && declaration.byteLength > MAX_ARTIFACT_DECLARATION_BYTES) {
-		return declarationTooLarge()
+	if (declaration !== undefined) {
+		const checked = readDeclaration(declaration)
+		if (Result.isFailure(checked)) {
+			return refused(`${ARTIFACT_DECLARATION_FILE} cannot be used: ${checked.failure}.`)
+		}
 	}
 	const entries: Array<{ readonly path: string; readonly file_id: string }> = []
 	let total = 0
