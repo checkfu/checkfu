@@ -15,10 +15,15 @@ import * as Schema from "effect/Schema"
 import {
 	alternateRuntime,
 	incompatibleRuntime,
-	originalRuntime,
+	remainingRuntimes,
 	runtimeSelectionJourney,
 } from "../../api/test/helpers/RuntimeSelectionJourney.ts"
-import { MCP_URL, TEST_API_KEY, makeTestServer } from "./helpers/McpHarness.ts"
+import {
+	MCP_URL,
+	TEST_API_KEY,
+	makeRuntimeSelectionTestServer,
+	makeTestServer,
+} from "./helpers/McpHarness.ts"
 
 const connected = async (fetch: typeof globalThis.fetch) => {
 	const client = new Client(
@@ -36,7 +41,7 @@ const connected = async (fetch: typeof globalThis.fetch) => {
 
 const callOk = async (client: Client, params: CallToolRequestParams) => {
 	const result = await client.callTool(params)
-	expect(result.isError).not.toBe(true)
+	expect(result.isError, JSON.stringify(result.content)).not.toBe(true)
 	return result.structuredContent
 }
 
@@ -44,7 +49,7 @@ it.live(
 	"switches a saved Session over MCP while retaining its pins, transcript and file",
 	() =>
 		Effect.gen(function* () {
-			const { fetchWeb, apiFetch } = yield* makeTestServer
+			const { fetchWeb, apiFetch } = yield* makeRuntimeSelectionTestServer
 			yield* Effect.promise(async () => {
 				const connection = {
 					baseUrl: "https://api.test",
@@ -57,9 +62,7 @@ it.live(
 					const journey = await runtimeSelectionJourney(owner, connection)
 					const { tools } = await client.listTools()
 					expect(tools.some(({ name }) => name === "sessions_selectRuntime")).toBe(true)
-					const request = (
-						body: typeof originalRuntime | typeof alternateRuntime | typeof incompatibleRuntime,
-					) => ({
+					const request = (body: { readonly harness: string; readonly model: string }) => ({
 						name: "sessions_selectRuntime",
 						arguments: { path: { session_id: journey.id }, body },
 					})
@@ -73,10 +76,12 @@ it.live(
 					expect(refused.isError).toBe(true)
 					expect(JSON.stringify(refused.content)).toContain("does not support")
 					await journey.persisted(alternateRuntime, 1)
-					expect(await callOk(client, request(originalRuntime))).toMatchObject(
-						journey.switched(originalRuntime, 2),
-					)
-					await journey.persisted(originalRuntime, 2)
+					for (const [index, runtime] of remainingRuntimes.entries()) {
+						expect(await callOk(client, request(runtime))).toMatchObject(
+							journey.switched(runtime, index + 2),
+						)
+						await journey.persisted(runtime, index + 2)
+					}
 				} finally {
 					await client.close()
 					await owner.close()

@@ -15,10 +15,14 @@ import { afterAll, beforeAll, beforeEach, expect, it } from "vitest"
 import {
 	alternateRuntime,
 	incompatibleRuntime,
-	originalRuntime,
+	remainingRuntimes,
 	runtimeSelectionJourney,
 } from "../../apps/api/test/helpers/RuntimeSelectionJourney.ts"
-import { makeTestServer, TEST_API_KEY } from "../../apps/mcp/test/helpers/McpHarness.ts"
+import {
+	makeRuntimeSelectionTestServer,
+	makeTestServer,
+	TEST_API_KEY,
+} from "../../apps/mcp/test/helpers/McpHarness.ts"
 import {
 	BUILD_CREDENTIAL_SENTINEL,
 	integrityOf,
@@ -532,10 +536,11 @@ const withTestApi = (
 		request: Request,
 		apiFetch: (request: Request) => Promise<Response>,
 	) => Promise<Response>,
+	server = makeTestServer,
 ) =>
 	Effect.runPromise(
 		Effect.gen(function* () {
-			const api = yield* makeTestServer
+			const api = yield* server
 			const listener = createServer((request, response) => {
 				const abort = new AbortController()
 				response.on("close", () => abort.abort())
@@ -604,12 +609,15 @@ const withTestApi = (
 		}).pipe(Effect.scoped),
 	)
 
+const withRuntimeSelectionApi = (use: (url: string) => Promise<void>) =>
+	withTestApi(use, undefined, makeRuntimeSelectionTestServer)
+
 for (const surface of ["cli", "yaml"] as const) {
 	it(
 		`switches a saved Session and reads its unchanged context through installed ${surface}`,
 		{ timeout: 45_000, tags: ["acceptance", `session-runtime-selection-${surface}`] },
 		() =>
-			withTestApi(async (url) => {
+			withRuntimeSelectionApi(async (url) => {
 				const owner = new Checkfu({ baseUrl: url, apiKey: TEST_API_KEY })
 				try {
 					const journey = await runtimeSelectionJourney(owner, {
@@ -651,8 +659,10 @@ for (const surface of ["cli", "yaml"] as const) {
 						stderr: expect.stringContaining("does not support"),
 					})
 					await journey.persisted(alternateRuntime, 1)
-					expect(await select(originalRuntime)).toMatchObject(journey.switched(originalRuntime, 2))
-					await journey.persisted(originalRuntime, 2)
+					for (const [index, runtime] of remainingRuntimes.entries()) {
+						expect(await select(runtime)).toMatchObject(journey.switched(runtime, index + 2))
+						await journey.persisted(runtime, index + 2)
+					}
 				} finally {
 					await owner.close()
 				}
@@ -664,10 +674,13 @@ it(
 	"switches a saved Session through the installed SDK without replacing its context",
 	{ timeout: 35_000, tags: ["acceptance", "session-runtime-selection-sdk"] },
 	() =>
-		withTestApi(async (url) => {
+		withRuntimeSelectionApi(async (url) => {
 			const owner = new Checkfu({ baseUrl: url, apiKey: TEST_API_KEY })
 			try {
-				const journey = await runtimeSelectionJourney(owner, { baseUrl: url, apiKey: TEST_API_KEY })
+				const journey = await runtimeSelectionJourney(owner, {
+					baseUrl: url,
+					apiKey: TEST_API_KEY,
+				})
 				const select = async (runtime: { harness: string; model: string }) => {
 					const { stdout } = await execute(
 						consumerNode,
@@ -705,10 +718,12 @@ it(
 				})
 				expect(await select(incompatibleRuntime)).toEqual({ status: 400 })
 				await journey.persisted(alternateRuntime, 1)
-				expect(await select(originalRuntime)).toMatchObject({
-					selected: journey.switched(originalRuntime, 2),
-				})
-				await journey.persisted(originalRuntime, 2)
+				for (const [index, runtime] of remainingRuntimes.entries()) {
+					expect(await select(runtime)).toMatchObject({
+						selected: journey.switched(runtime, index + 2),
+					})
+					await journey.persisted(runtime, index + 2)
+				}
 			} finally {
 				await owner.close()
 			}

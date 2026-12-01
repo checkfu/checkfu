@@ -138,7 +138,7 @@ const features = {
 	},
 	"session-runtime-context": {
 		promise:
-			"Change the runtime of an existing Session while keeping its Agent version, Environment, transcript and file bytes",
+			"Select a Session runtime while retaining the original Agent version, Environment, transcript and file bytes",
 	},
 	"provider-model-binding": {
 		promise:
@@ -1373,6 +1373,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	})),
 	{
 		id: "opencode-session",
+		feature: "session-runtime-context",
 		group: "harnesses",
 		file: suite.harnesses,
 		promise:
@@ -1416,6 +1417,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "deepseek-session",
+		feature: "session-runtime-context",
 		group: "harnesses",
 		file: suite.harnesses,
 		promise: "Run DeepSeek Harness and retain the conversation across turns",
@@ -1516,6 +1518,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "custom-harness-session",
+		feature: "session-runtime-context",
 		group: "harnesses",
 		file: suite.harnesses,
 		promise:
@@ -1574,8 +1577,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "clients",
 		file: suite.clients,
 		usesPackageCandidates: true,
-		promise:
-			"Switch between two runtimes, refuse an incompatible model and retain the original context",
+		promise: "Select every runtime, refuse an incompatible model and retain the original context",
 		surfaces: [surface],
 		boundary: {
 			cli: "Installed CLI flags over HTTP; repeated selection and independent persisted checks using the production domain with a bounded echo harness",
@@ -1589,7 +1591,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "mcp",
 		file: suite.mcp,
 		promise:
-			"Discover runtime selection over MCP, refuse an incompatible model and retain the original context",
+			"Discover runtime selection over MCP, exercise every choice and refuse an incompatible model while retaining the original context",
 		surfaces: ["mcp"],
 		boundary:
 			"Independent MCP SDK uses production tool discovery and HTTP/domain; independent reads confirm generations, pins, transcript and File bytes",
@@ -1600,10 +1602,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.runtimeBrowser,
 		promise:
-			"Select a valid runtime after a refusal, return to the original model and see the existing transcript and file",
+			"Use the dashboard to select every runtime, refuse an incompatible model and retain the existing transcript and file",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome, built dashboard and production HTTP/domain; bounded echo harness seeds the transcript and independent reads verify both saved selections",
+			"Chrome, built dashboard and production HTTP/domain; bounded echo harness seeds the transcript and independent reads verify every saved selection",
 	},
 	{
 		id: "managed-harness-tools",
