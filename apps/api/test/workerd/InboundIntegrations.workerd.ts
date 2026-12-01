@@ -69,6 +69,7 @@ it(
 			"inbound-integrations",
 			"inbound-endpoint-list-mcp",
 			"connected-channel-reply",
+			"workflow-approval-restart",
 		],
 		timeout: 480_000,
 	},
@@ -99,8 +100,8 @@ it(
 		let githubEmulator: Awaited<ReturnType<typeof startGitHubEmulator>> | undefined
 		let issueConnector: Awaited<ReturnType<typeof startFakeMcpServer>> | undefined
 		let installed: Awaited<ReturnType<typeof installCodingClients>> | undefined
-		try {
-			worker = await startAlchemyDev(provider.baseUrl, provider.baseUrl, undefined, {
+		const startInbound = (stage?: string) =>
+			startAlchemyDev(provider.baseUrl, provider.baseUrl, stage, {
 				oauthProviderUrl: discord.url,
 				signal,
 				fixture: {
@@ -110,7 +111,9 @@ it(
 					harness: true,
 				},
 			})
-			const baseUrl = worker.baseUrl
+		try {
+			worker = await startInbound()
+			let baseUrl = worker.baseUrl
 			const mcpAddress = () =>
 				stripAnsi(worker?.logs.join("") ?? "").match(
 					/\[McpWorker\] ready at (http:\/\/[^\s]+)/u,
@@ -229,7 +232,10 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 					done: { type: "end", result: "Assignment approved." },
 				},
 			})
-			const reviewChannel = await api.createResource<{ readonly path: string }>(bindings, {
+			const reviewChannel = await api.createResource<{
+				readonly id: string
+				readonly path: string
+			}>(bindings, {
 				type: "discord",
 				automation_id: review.id,
 				application_id: "123",
@@ -267,6 +273,14 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 			if (reviewRun === undefined) {
 				throw new Error("The Discord approval was not listed in the workflow inbox.")
 			}
+			const stage = worker.stage
+			await worker.crash()
+			worker = await startInbound(stage)
+			baseUrl = worker.baseUrl
+			expect(await api.apiJson(`/v1/automation_runs/${reviewRun.id}`)).toMatchObject({
+				status: 200,
+				body: { status: "waiting", wait: { node: "review", kind: "approval" } },
+			})
 			expect(
 				(
 					await api.apiJson(`/v1/automation_runs/${reviewRun.id}/approval`, {
@@ -275,6 +289,16 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 					})
 				).status,
 			).toBe(200)
+			await expect
+				.poll(() => api.apiJson(`/v1/automation_runs/${reviewRun.id}`), { timeout: 30_000 })
+				.toMatchObject({
+					status: 200,
+					body: {
+						status: "succeeded",
+						result: "Assignment approved.",
+						steps: [{ node: "review", exit: "approved" }, { node: "done" }],
+					},
+				})
 			await expect.poll(approvalReplies, { timeout: 30_000 }).toMatchObject([
 				{
 					method: "PATCH",
@@ -285,6 +309,10 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 				},
 				{ method: "PATCH", body: { content: "Assignment approved." } },
 			])
+			const revoke = async (id: string) => {
+				expect((await api.apiFetch(`${bindings}/${id}`, { method: "DELETE" })).status).toBe(204)
+			}
+			await revoke(reviewChannel.id)
 
 			const inventory: Array<string> = []
 			for (let start = 0; start < 126; start += 6) {
@@ -301,9 +329,6 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 				inventory.push(...created.map(({ id }) => id))
 			}
 			inventory.sort()
-			const revoke = async (id: string) => {
-				expect((await api.apiFetch(`${bindings}/${id}`, { method: "DELETE" })).status).toBe(204)
-			}
 			for (const id of inventory.slice(0, 100)) {
 				await revoke(id)
 			}
@@ -856,8 +881,8 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 			})
 			const connectedCommand = { ...command, id: "988", token: "issue_interaction_token" }
 			const outcomes = await Promise.all([
-				interaction(connectedCommand, connectedChannel.path),
-				interaction(connectedCommand, connectedChannel.path),
+				signedInteraction(connectedChannel.path, connectedCommand),
+				signedInteraction(connectedChannel.path, connectedCommand),
 			])
 			for (const response of outcomes) {
 				expect(await response.json()).toEqual({ type: 5, data: { flags: 64 } })

@@ -34,6 +34,7 @@ export const AutomationViewState = Schema.Struct({
 	graph: Schema.optionalKey(AutomationGraphText),
 	platform_triggers: Schema.optionalKey(PlatformAutomationConfigText),
 	polling: Schema.optionalKey(AutomationPollingText),
+	polling_started_at: Schema.optionalKey(Schema.DateTimeUtc),
 	last_poll: Schema.optionalKey(
 		Schema.Struct({ at: Schema.DateTimeUtc, problem: Schema.NullOr(Schema.String) }),
 	),
@@ -55,7 +56,7 @@ const upcomingAfter = (schedule: AutomationSnapshot["schedule"], at: DateTime.Ut
 }
 
 export class AutomationView extends Domain.View("AutomationView", {
-	version: 13,
+	version: 14,
 	from: [Automation],
 	key: Automation,
 	state: Schema.NullOr(AutomationViewState),
@@ -88,7 +89,7 @@ export class AutomationView extends Domain.View("AutomationView", {
 						schedule: e.schedule,
 						...(e.session_inputs === undefined ? {} : { session_inputs: e.session_inputs }),
 						...(e.graph === undefined ? {} : { graph: e.graph }),
-						...(e.polling === undefined ? {} : { polling: e.polling }),
+						...(e.polling === undefined ? {} : { polling: e.polling, polling_started_at: ctx.at }),
 						...(e.platform_triggers === undefined
 							? {}
 							: { platform_triggers: e.platform_triggers }),
@@ -117,6 +118,7 @@ export class AutomationView extends Domain.View("AutomationView", {
 						status: "active" as const,
 						pause_reason: null,
 						activation: e.activation,
+						...(state.polling === undefined ? {} : { polling_started_at: ctx.at }),
 						upcoming: upcomingAfter(state.schedule, ctx.at),
 						updated_at: ctx.at,
 					},
@@ -129,9 +131,10 @@ export class AutomationView extends Domain.View("AutomationView", {
 							"graph",
 							"platform_triggers",
 							"polling",
+							"polling_started_at",
 							"last_poll",
 						]),
-						...(e.polling === undefined ? {} : { polling: e.polling }),
+						...(e.polling === undefined ? {} : { polling: e.polling, polling_started_at: ctx.at }),
 						...(e.polling === state.polling && state.last_poll !== undefined
 							? { last_poll: state.last_poll }
 							: {}),
@@ -177,7 +180,7 @@ export class AutomationView extends Domain.View("AutomationView", {
 						...state,
 						runs: e.run,
 						upcoming:
-							e.trigger === "manual"
+							e.trigger !== "schedule"
 								? state.upcoming
 								: state.schedule?.type === "once"
 									? []

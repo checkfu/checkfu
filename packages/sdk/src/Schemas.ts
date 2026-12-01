@@ -2335,6 +2335,16 @@ export type AutomationNode = typeof AutomationNode.Type
 export const AutomationNodes = Schema.Record(AutomationNodeId, AutomationNode)
 export type AutomationNodes = typeof AutomationNodes.Type
 
+export const defaultAutomationReplayNode = (
+	nodes: Readonly<Record<string, Pick<AutomationNode, "type">>>,
+): string | undefined => {
+	if (nodes.agent?.type === "agent") {
+		return "agent"
+	}
+	const agents = Object.keys(nodes).filter((id) => nodes[id]?.type === "agent")
+	return agents.length === 1 ? agents[0] : undefined
+}
+
 export const AutomationGraph = Schema.Struct({
 	start: AutomationNodeId,
 	nodes: AutomationNodes,

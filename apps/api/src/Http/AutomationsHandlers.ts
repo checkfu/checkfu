@@ -133,6 +133,7 @@ import { optionalSecret } from "../Secrets.ts"
 import { Inbound } from "../Incoming/Inbound.ts"
 import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
+import { defaultAutomationReplayNode } from "@checkfu/sdk/Schemas"
 import { creationTimeRange, listPage, makeLister } from "./Listing.ts"
 import { containsListingTime, parseListingCursor } from "@checkfu/domain/Listing/ListingStore"
 import {
@@ -171,6 +172,7 @@ const automationResource = (
 		graph,
 		platform_triggers,
 		polling,
+		polling_started_at: _pollingStartedAt,
 		...rest
 	} = snapshot
 	const poll = decodeAutomationPolling(polling)
@@ -669,7 +671,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				if (entry === undefined || entry.event.run !== run) {
 					return yield* new WaitTimeout({ view: AutomationRunView.viewName, key: id })
 				}
-				return automationRunResource(id, entry)
+				return yield* recordedResource(id, entry)
 			})
 
 		const waitForRun = Effect.fnUntraced(function* (
@@ -686,10 +688,23 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						Stream.runHead,
 						Effect.timeoutOrElse({ duration: timeout, orElse: () => Effect.fail(missing) }),
 					)
-				return Option.isSome(entry) ? automationRunResource(id, entry.value) : yield* missing
+				return Option.isSome(entry) ? yield* recordedResource(id, entry.value) : yield* missing
 			}
 			yield* automationRuns.waitFor(Automation.ref(id), { recorded: { gte: run } }, { timeout })
 			return yield* findRun(id, run)
+		})
+
+		const recordedResource = Effect.fnUntraced(function* (
+			id: AutomationId,
+			entry: Parameters<typeof automationRunResource>[1],
+		) {
+			const run = automationRunResource(id, entry)
+			if (entry.event.steps !== "[]") {
+				return run
+			}
+			const progress = yield* controls.get(run.id)
+			const steps = yield* readProgress(run.id, progress.step_count ?? 0)
+			return { ...run, steps }
 		})
 
 		const findRunById = Effect.fnUntraced(function* (raw: string) {
@@ -772,9 +787,14 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					where: { ...(status === undefined ? {} : runEvent[status]), run: { in: issued } },
 					take: issued.length,
 				})
-				const byRun = new Map(
-					reports.entries.map((entry) => [entry.event.run, automationRunResource(id, entry)]),
+				const recorded = yield* Effect.forEach(
+					reports.entries,
+					(entry) => recordedResource(id, entry),
+					{
+						concurrency: 8,
+					},
 				)
+				const byRun = new Map(recorded.map((run) => [run.run, run]))
 				for (const wait of waiting) {
 					if (!byRun.has(wait.run)) {
 						byRun.set(wait.run, wait)
@@ -844,7 +864,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			) {
 				return null
 			}
-			const steps = yield* readProgress(raw, status.step_count ?? 0).pipe(Effect.orDie)
+			const steps = yield* readProgress(raw, status.step_count ?? 0).pipe(
+				Effect.catchTag("WaitTimeout", () => reject(503, `Run ${raw} is still being recorded.`)),
+			)
 			return {
 				id: raw,
 				automation_id: id,
@@ -1435,14 +1457,19 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const receipt = yield* automations
 				.send(command, commandId === undefined ? undefined : { commandId })
 				.pipe(
-					Effect.catchTag("AutomationFiringLimitReached", ({ limit }) =>
-						reject(
-							429,
-							limit === "in_flight"
-								? "This automation has too many unfinished runs."
-								: "This automation reached its firing limit for the last minute.",
-						),
-					),
+					Effect.catchTags({
+						AutomationReplayStartInvalid: () =>
+							reject(400, "Choose an existing node where the rerun should start.", {
+								code: ERROR_CODES.automationGraphUnusable,
+							}),
+						AutomationFiringLimitReached: ({ limit }) =>
+							reject(
+								429,
+								limit === "in_flight"
+									? "This automation has too many unfinished runs."
+									: "This automation reached its firing limit for the last minute.",
+							),
+					}),
 				)
 			const queued = receipt.events.find((event) => event._tag === "automation.fired")
 			if (queued === undefined) {
@@ -1500,15 +1527,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const { id, fired } = yield* getFiring(original)
 			const current = yield* currentOf(id)
 			const graph = graphOfSnapshot(current.graph)
-			const agents = Object.keys(graph.nodes).filter((node) => graph.nodes[node]?.type === "agent")
-			const start =
-				requested ??
-				(agents.includes("agent") ? "agent" : agents.length === 1 ? agents[0] : undefined)
-			if (start === undefined || !Object.hasOwn(graph.nodes, start)) {
-				return yield* reject(400, "Choose an existing node where the rerun should start.", {
-					code: ERROR_CODES.automationGraphUnusable,
-				})
-			}
+			const start = requested ?? defaultAutomationReplayNode(graph.nodes)
 			const commandId =
 				key === undefined
 					? undefined
@@ -1521,7 +1540,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				new RunAutomation({
 					automation_id: id,
 					expected_revision: current.revision,
-					replay: { from: fired.run, start },
+					...(start === undefined || !Object.hasOwn(graph.nodes, start)
+						? { invalid_replay_start: true }
+						: { replay: { from: fired.run, start } }),
 					...(fired.delivery === undefined ? {} : { delivery: fired.delivery }),
 					...(fired.incoming_event === undefined ? {} : { incoming_event: fired.incoming_event }),
 				}),
@@ -1582,7 +1603,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						order,
 					})
 					return listPage(
-						page.entries.map((entry) => automationRunResource(id, entry)),
+						yield* Effect.forEach(page.entries, (entry) => recordedResource(id, entry), {
+							concurrency: 8,
+						}),
 						page.cursor,
 					)
 				}).pipe(handled),

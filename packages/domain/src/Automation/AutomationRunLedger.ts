@@ -7,6 +7,7 @@ interface Ledger {
 }
 
 export const pendingRun = (state: Ledger, run: number): boolean =>
+	state.reported < state.runs &&
 	run > 0 &&
 	run <= state.runs &&
 	(state.pending_runs === undefined ? run > state.reported : state.pending_runs.includes(run))

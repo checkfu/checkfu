@@ -54,9 +54,9 @@ export const automationSessionDefaults = {
 const unlessEmpty = <K extends string, V>(key: K, list: ReadonlyArray<V> | undefined) =>
 	list === undefined || list.length === 0 ? {} : { [key]: list }
 
-const unlessDefaultGraph = (
+const unlessDefaultGraph = <Nodes extends JsonAutomation["nodes"]>(
 	start: JsonAutomation["start"] | undefined,
-	nodes: JsonAutomation["nodes"] | undefined,
+	nodes: Nodes | undefined,
 ) =>
 	(start === undefined && nodes === undefined) ||
 	canonicalJson({ start, nodes }) === canonicalJson(DEFAULT_AUTOMATION_GRAPH)

@@ -39,7 +39,7 @@ import {
 	MemoryStoreId,
 	VaultId,
 } from "@checkfu/sdk/Schemas"
-import type { MemoryStoreSnapshot, ResourceMetadata } from "@checkfu/sdk/Schemas"
+import type { AutomationNodes, MemoryStoreSnapshot, ResourceMetadata } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as HttpClientError from "effect/http/HttpClientError"
@@ -245,20 +245,44 @@ export const resourceRevision = (resource: Resource): number | undefined =>
 			? resource.version
 			: undefined
 
+const mountedMemoryStores = (
+	resources:
+		| ReadonlyArray<{ readonly type: string; readonly memory_store_id?: string }>
+		| undefined,
+) =>
+	(resources ?? []).flatMap((mount) =>
+		mount.type === "memory_store" && mount.memory_store_id !== undefined
+			? [mount.memory_store_id]
+			: [],
+	)
+
 export const automationDependencyIds = (body: {
 	readonly agent: string | { readonly id: string }
 	readonly environment_id: string
 	readonly resources?: ReadonlyArray<{ readonly type: string; readonly memory_store_id?: string }>
 	readonly vault_ids?: ReadonlyArray<string>
+	readonly nodes?: AutomationNodes
+	readonly polling?: { readonly credential?: { readonly vault_id: string } } | null
 }) => [
 	typeof body.agent === "string" ? body.agent : body.agent.id,
 	body.environment_id,
 	...(body.vault_ids ?? []),
-	...(body.resources ?? []).flatMap((mount) =>
-		mount.type === "memory_store" && mount.memory_store_id !== undefined
-			? [mount.memory_store_id]
-			: [],
-	),
+	...mountedMemoryStores(body.resources),
+	...(body.polling?.credential === undefined ? [] : [body.polling.credential.vault_id]),
+	...Object.values(body.nodes ?? {}).flatMap((node) => {
+		if (node.type === "run") {
+			return [node.automation_id]
+		}
+		if (node.type !== "agent") {
+			return []
+		}
+		return [
+			...(node.agent === undefined ? [] : [node.agent.id]),
+			...(node.environment_id === undefined ? [] : [node.environment_id]),
+			...(node.vault_ids ?? []),
+			...mountedMemoryStores(node.resources),
+		]
+	}),
 ]
 
 export const pinAutomationAgent = (api: CheckfuClient["api"], definition: Definition) => {

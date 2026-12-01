@@ -52,9 +52,10 @@ const reconcileAutomationAlarm = Effect.gen(function* () {
 				event._tag === "automation.unpaused")
 		) {
 			const polling = decodeAutomationPolling(state.polling)
-			if (polling !== undefined) {
+			if (polling !== undefined && state.polling_started_at !== undefined) {
 				const { revision, activation } = state
-				const scheduled_at = DateTime.toEpochMillis(state.updated_at) + polling.every_seconds * 1000
+				const scheduled_at =
+					DateTime.toEpochMillis(state.polling_started_at) + polling.every_seconds * 1000
 				yield* automations.schedule(
 					new RequestAutomationPoll({
 						automation_id: source.id,

@@ -217,22 +217,29 @@ export const planProject = (
 		removed.sort(
 			(a, b) => Number(b.remote?.type === "automation") - Number(a.remote?.type === "automation"),
 		)
-		const archivedAutomations = new Set<string>()
+		const archivedAutomations = new Map<string, Extract<Resource, { type: "automation" }>>()
 		const archivedDependencies = new Map<string, string>()
 		for (const { row, remote } of removed) {
 			if (row.action === "archive" && remote !== null) {
+				archivedDependencies.set(remote.id, row.file)
 				if (remote.type === "automation") {
-					archivedAutomations.add(remote.id)
-				} else {
-					archivedDependencies.set(remote.id, row.file)
+					archivedAutomations.set(remote.id, remote)
 				}
 			}
 		}
 		const retainedBy = new Map<string, Set<string>>()
+		const retainedAutomations: Array<{
+			readonly file: string
+			readonly automation: Extract<Resource, { type: "automation" }>
+		}> = []
 		const checkDependencies = (file: string, ids: ReadonlyArray<string>) => {
 			for (const id of ids) {
 				const dependency = archivedDependencies.get(id)
 				if (dependency !== undefined) {
+					const automation = archivedAutomations.get(id)
+					if (automation !== undefined && !retainedBy.has(dependency)) {
+						retainedAutomations.push({ file: dependency, automation })
+					}
 					const references = retainedBy.get(dependency) ?? new Set<string>()
 					references.add(file)
 					retainedBy.set(dependency, references)
@@ -285,6 +292,9 @@ export const planProject = (
 						...Object.values(attachments ?? {}),
 					])
 				}
+			}
+			for (const { file, automation } of retainedAutomations) {
+				checkDependencies(file, automationDependencyIds(automation))
 			}
 		}
 		const removals = removed.map((item) => {

@@ -47491,7 +47491,7 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"enum": ["manual", "schedule"]
+							"enum": ["manual", "schedule", "platform", "poll"]
 						},
 						"required": false
 					}

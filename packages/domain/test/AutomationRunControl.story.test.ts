@@ -1,9 +1,15 @@
 import * as Domain from "@alchemy.run/domain"
+import * as InMemory from "@alchemy.run/domain/InMemory"
 import { Story } from "@alchemy.run/domain/Story"
 import { AutomationId } from "@checkfu/sdk/Schemas"
-import { it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
+import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { AutomationRunControl } from "../src/Automation/AutomationRunControl.aggregate.ts"
+import {
+	AutomationRunProgress,
+	makeAutomationRunProgressReader,
+} from "../src/Automation/AutomationRunProgress.view.ts"
 import {
 	AutomationRunCancellationRequested,
 	AutomationRunExecutionClosed,
@@ -23,6 +29,7 @@ import {
 
 class WorkflowRunControls extends Domain.Model("WorkflowRunControls", {
 	aggregates: [AutomationRunControl],
+	views: [AutomationRunProgress],
 }) {}
 
 const story = Story.make(WorkflowRunControls, { layer: Layer.empty })
@@ -86,3 +93,32 @@ it.effect("keeps the recorded path and gives an accepted stop precedence over a 
 		Story.state(run, { step_count: 1, wait: null, resolution: null, stop: "cancelled" }),
 	),
 )
+
+it.effect("reads only the steps visible at the captured run revision", () => {
+	const platform = InMemory.make({ manual: true })
+	return Effect.gen(function* () {
+		const controls = yield* AutomationRunControl
+		const progress = yield* makeAutomationRunProgressReader
+		yield* controls.send(
+			new OpenAutomationRunExecution({ run_id: run.id, ...firing, deadline: 200 }),
+		)
+		yield* controls.send(new RecordAutomationRunStep({ run_id: run.id, position: 1, step }))
+		const captured = yield* controls.get(run.id)
+		const later = encodeRecordedStep({
+			node: "after",
+			type: "end",
+			exit: null,
+			started_at: 3,
+			finished_at: 4,
+		})
+		yield* controls.send(new RecordAutomationRunStep({ run_id: run.id, position: 2, step: later }))
+		yield* platform.control.drain
+		expect((yield* progress(run.id, captured.step_count ?? 0)).map(({ node }) => node)).toEqual([
+			"policy",
+		])
+		expect((yield* progress(run.id, 2)).map(({ node }) => node)).toEqual(["policy", "after"])
+	}).pipe(
+		Effect.scoped,
+		Effect.provide(WorkflowRunControls.layer(Layer.empty).pipe(Layer.provide(platform.layer))),
+	)
+})

@@ -1,6 +1,6 @@
 import type { JsonAutomation } from "@checkfu/sdk/client"
 
-export const messageOf = (automation: JsonAutomation): string =>
+export const messageOf = (automation: Pick<JsonAutomation, "initial_events">): string =>
 	automation.initial_events
 		.flatMap((event) => event.content)
 		.map((block) => block.text)

@@ -4136,7 +4136,9 @@ const Automations = HttpApiGroup.make("automations")
 				has_error: Schema.optionalKey(
 					booleanQuery("Only failed runs when true, or runs without errors when false."),
 				),
-				trigger_type: Schema.optionalKey(Schema.Literals(["manual", "schedule"])),
+				trigger_type: Schema.optionalKey(
+					Schema.Literals(["manual", "schedule", "platform", "poll"]),
+				),
 			},
 			success: ListAutomationRunsResponse,
 			error: HandlerErrors,

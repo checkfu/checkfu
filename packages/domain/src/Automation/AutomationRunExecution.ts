@@ -48,8 +48,6 @@ export const ENVIRONMENT_UNAVAILABLE_MESSAGE = "The automation's environment is 
 export const RESOURCE_UNAVAILABLE_MESSAGE =
 	"A file, artifact, skill or memory store the automation mounts is not available."
 export const GRAPH_UNUSABLE_MESSAGE = "The automation's nodes cannot be followed."
-export const RUN_STEPS_TOO_LARGE = "run_steps_too_large"
-export const RUN_STEPS_TOO_LARGE_MESSAGE = "The run's path is too large to record."
 export const SESSION_CONFLICT_MESSAGE =
 	"A session this run did not create already has the run's session id."
 
@@ -112,16 +110,8 @@ export const makeAutomationRunExecution = Effect.gen(function* () {
 		}
 		const outcome =
 			evaluated ?? (yield* evaluateAutomationRun({ source, state, event }, judgment.ask))
-		const steps = outcome.steps.length === 0 ? "[]" : encodeRunSteps(outcome.steps)
-		const verdict: AutomationRunVerdict =
-			steps === undefined
-				? {
-						_tag: "Failed",
-						error_type: RUN_STEPS_TOO_LARGE,
-						message: RUN_STEPS_TOO_LARGE_MESSAGE,
-						unrecoverable: true,
-					}
-				: verdictOf(outcome)
+		// Each step is already in AutomationRunProgress. The terminal event has a smaller size budget.
+		const steps = encodeRunSteps(outcome.steps) ?? "[]"
 		const receipt = yield* automations.send(
 			new RouteAutomationRun({
 				automation_id: source.id,
@@ -131,16 +121,16 @@ export const makeAutomationRunExecution = Effect.gen(function* () {
 				revision: state.revision,
 				agent_id: state.agent_id,
 				agent_version: state.agent_version,
-				steps: steps ?? "[]",
+				steps,
 				...(event.replay === undefined ? {} : { rerun_of: event.replay.from }),
 				...(event.parent === undefined ? {} : { parent: event.parent }),
-				verdict,
+				verdict: verdictOf(outcome),
 			}),
 			{ commandId: `route:${event.session_id}` },
 		)
 		const claimed = receipt.events.find((item) => item._tag === "automation.run_routed")
 		return claimed?._tag === "automation.run_routed"
-			? { toAgent: true as const, steps: claimed.steps }
+			? { toAgent: true as const, steps: claimed.steps, path: outcome.steps }
 			: { toAgent: false as const }
 	})
 	const openAgent = Effect.fn(function* (
@@ -260,7 +250,7 @@ export const makeAutomationRunExecution = Effect.gen(function* () {
 					...(routed.steps === undefined ? {} : { steps: routed.steps }),
 				}),
 			)
-		const steps = decodeRunSteps(routed.steps)
+		const steps = routed.path ?? decodeRunSteps(routed.steps)
 		const id = steps.at(-1)?.node
 		const graph = Option.getOrUndefined(decodeGraph(state.graph))
 		const node = id === undefined ? undefined : graph?.nodes[id]

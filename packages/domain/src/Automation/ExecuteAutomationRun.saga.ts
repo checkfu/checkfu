@@ -303,7 +303,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 				yield* interruptWorkflowAgent(
 					label,
 					sessions
-						.send(new SendUserInterrupt({ session_id }), {
+						.send(new SendUserInterrupt({ session_id, expected_turn: turn }), {
 							commandId: `workflow-timeout/${key}/${label}`,
 						})
 						.pipe(Effect.ignore),

@@ -1,5 +1,4 @@
 import * as Domain from "@alchemy.run/domain"
-import { MAX_AUTOMATION_RUN_STEPS } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { AutomationRunControl } from "./AutomationRunControl.aggregate.ts"
@@ -26,7 +25,7 @@ export const makeAutomationRunProgressReader = Effect.gen(function* () {
 		}
 		const ref = AutomationRunControl.ref(runId)
 		yield* progress.waitFor(ref, { completed: { gte: completed } }, { timeout: "10 seconds" })
-		const { entries } = yield* progress.list(ref, { take: MAX_AUTOMATION_RUN_STEPS })
+		const { entries } = yield* progress.list(ref, { order: "asc", take: completed })
 		return decodeRecordedSteps(entries.map(({ event }) => event.step))
 	})
 })

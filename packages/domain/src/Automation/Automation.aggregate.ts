@@ -49,6 +49,8 @@ import {
 import {
 	AutomationFired,
 	AutomationFiringLimitReached,
+	AutomationPlatformTriggerInactive,
+	AutomationReplayStartInvalid,
 	FirePlatformAutomation,
 	RunAutomation,
 } from "./RunAutomation.command.ts"
@@ -193,8 +195,13 @@ export class Automation extends Domain.Aggregate("Automation", {
 				command._tag === "FirePlatformAutomation",
 				command._tag === "SettleAutomationPoll",
 			].some((ok) => ok),
-		ScheduledFiringNeedsAnActiveAutomationAndALaterInstant: ({ before, after, command }) => {
-			if (command._tag !== "FireAutomation") {
+		ScheduledFiringNeedsAnActiveAutomationAndALaterInstant: ({
+			before,
+			after,
+			command,
+			events,
+		}) => {
+			if (command._tag !== "FireAutomation" || events.length === 0) {
 				return true
 			}
 			return [
@@ -203,7 +210,8 @@ export class Automation extends Domain.Aggregate("Automation", {
 				command.scheduled_at > before.last_scheduled_at,
 				before.schedule_expression !== "" ||
 					(before.schedule_once_at ?? 0) === command.scheduled_at,
-				after.runs === before.runs + 1,
+				after.runs ===
+					before.runs + events.filter((event) => event._tag === "automation.fired").length,
 				after.last_scheduled_at === command.scheduled_at,
 			].every((ok) => ok)
 		},
@@ -364,6 +372,9 @@ export class Automation extends Domain.Aggregate("Automation", {
 					current_revision: state.revision,
 				})
 			}
+			if (cmd.invalid_replay_start === true) {
+				return new AutomationReplayStartInvalid({ automation_id: ctx.id })
+			}
 			const limit = automationFiringLimit(state, DateTime.toEpochMillis(ctx.now))
 			if (limit !== null) {
 				return new AutomationFiringLimitReached({ automation_id: ctx.id, limit })
@@ -382,24 +393,35 @@ export class Automation extends Domain.Aggregate("Automation", {
 				),
 			]
 		},
-		FirePlatformAutomation: (state, cmd, ctx) =>
-			state.status === "active" &&
-			cmd.expected_revision === state.revision &&
-			automationFiringLimit(state, DateTime.toEpochMillis(ctx.now)) === null
-				? [
-						fired(
-							ctx.id,
-							state,
-							"platform",
-							null,
-							undefined,
-							cmd.delivery,
-							undefined,
-							undefined,
-							cmd.platform_origin,
-						),
-					]
-				: [],
+		FirePlatformAutomation: (state, cmd, ctx) => {
+			if (state.status !== "active") {
+				return new AutomationPlatformTriggerInactive({ automation_id: ctx.id })
+			}
+			if (cmd.expected_revision !== state.revision) {
+				return new AutomationRevisionConflict({
+					automation_id: ctx.id,
+					expected_revision: cmd.expected_revision,
+					current_revision: state.revision,
+				})
+			}
+			const limit = automationFiringLimit(state, DateTime.toEpochMillis(ctx.now))
+			if (limit !== null) {
+				return new AutomationFiringLimitReached({ automation_id: ctx.id, limit })
+			}
+			return [
+				fired(
+					ctx.id,
+					state,
+					"platform",
+					null,
+					undefined,
+					cmd.delivery,
+					undefined,
+					undefined,
+					cmd.platform_origin,
+				),
+			]
+		},
 		RequestAutomationPoll: (state, cmd, ctx) => {
 			const now = DateTime.toEpochMillis(ctx.now)
 			if (

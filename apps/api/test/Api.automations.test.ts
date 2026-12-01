@@ -1013,7 +1013,7 @@ it(
 						nodes: {
 							child: {
 								type: "run",
-								automation_id: target,
+								automation_id: AutomationId.make(target),
 								input: { value: "{{trigger.body.value}}" },
 								then: { out: "done", error: "refused" },
 							},
@@ -1989,6 +1989,195 @@ it("fires a one-time schedule once and retires its alarm", { timeout: 60_000 }, 
 		platform,
 	)
 })
+
+it("keeps a one-time schedule visible after a polling run", { timeout: 60_000 }, () => {
+	let now = Date.parse(NOW)
+	const platform = InMemory.make({ now: () => now })
+	const at = DateTime.formatIso(DateTime.makeUnsafe(now + 90_000))
+	return run(
+		(apiFetch) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Poll and schedule",
+					agent: agentId,
+					environment_id: environmentId,
+					initial_events: message("Finish."),
+					start: "end",
+					nodes: { end: { type: "end", result: "done" } },
+					schedule: { type: "once", at },
+					polling: { url: "https://poll.example.com/feed", every_seconds: 60 },
+				})
+				expect(created.status).toBe(201)
+				yield* platform.control.drain
+				now += 60_001
+				yield* platform.control.drain
+				expect((yield* settledRuns(apiFetch, created.body.id, 1)).body).toMatchObject({
+					data: [{ trigger: { type: "poll" }, status: "succeeded" }],
+				})
+				const path = `/v1/automations/${created.body.id}`
+				expect((yield* call(apiFetch, "GET", path)).body).toMatchObject({ upcoming_runs_at: [at] })
+				now += 30_000
+				yield* platform.control.drain
+				expect((yield* settledRuns(apiFetch, created.body.id, 2)).body).toMatchObject({
+					data: [
+						{ trigger: { type: "poll" }, status: "succeeded" },
+						{ trigger: { type: "schedule", scheduled_at: at }, status: "succeeded" },
+					],
+				})
+				const filtered = yield* call(
+					apiFetch,
+					"GET",
+					`/v1/automation_runs?automation_id=${created.body.id}&trigger_type=poll`,
+				)
+				expect(filtered.status).toBe(200)
+				expect(filtered.body).toMatchObject({
+					data: [{ run: 1, trigger: { type: "poll" } }],
+					next_page: null,
+				})
+				expect((yield* call(apiFetch, "GET", path)).body).toMatchObject({
+					status: "active",
+					upcoming_runs_at: [],
+				})
+			}),
+		platform,
+		undefined,
+		async () => Response.json({ items: ["new item"], cursor: "next" }),
+	)
+})
+
+it(
+	"preserves the outcome and all steps when workflow history exceeds the inline event limit",
+	{ timeout: 60_000 },
+	() =>
+		run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const { agentId, environmentId } = yield* prerequisites(apiFetch)
+					const collectors = Array.from(
+						{ length: 7 },
+						(_, index) =>
+							[
+								`collect_${index}`,
+								{
+									type: "each",
+									items: "{{trigger.body.items}}",
+									max_items: 8,
+									concurrency: 4,
+									do: { type: "http", method: "GET", url: `https://example.com/${index}` },
+									then: { out: index === 6 ? "done" : `collect_${index + 1}`, error: null },
+								} satisfies AutomationGraph["nodes"][string],
+							] as const,
+					)
+					const nodes = {
+						...Object.fromEntries(collectors),
+						done: { type: "end", result: "All done" },
+					} satisfies AutomationGraph["nodes"]
+					const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						name: "Workflow with large results",
+						agent: agentId,
+						environment_id: environmentId,
+						initial_events: message("Collect"),
+						start: "collect_0",
+						nodes,
+					})
+					expect(created.status).toBe(201)
+					const { id } = created.body
+					const run = yield* call<RunBody>(
+						apiFetch,
+						"POST",
+						`/v1/automations/${id}/run_with_input`,
+						{ input: { items: Array.from({ length: 8 }, (_, index) => index) } },
+					)
+					expect(run.status).toBe(201)
+					const detail = yield* call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${run.body.id}`)
+					expect(detail.body, JSON.stringify(detail.body.error)).toMatchObject({
+						status: "succeeded",
+						result: "All done",
+					})
+					expect(detail.body.steps).toHaveLength(8)
+					expect(JSON.stringify(detail.body.steps).length).toBeGreaterThan(100_000)
+					expect((yield* settledRuns(apiFetch, id, 1)).body).toMatchObject({
+						data: [{ steps: detail.body.steps, result: "All done" }],
+					})
+					expect((yield* call(apiFetch, "GET", `/v1/automations/${id}`)).body).toMatchObject({
+						status: "active",
+					})
+				}),
+			undefined,
+			undefined,
+			async () => Response.json({ text: "x".repeat(1800) }),
+		),
+)
+
+it("returns the same rerun receipt after an edit removes the original start node", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const { agentId, environmentId } = yield* prerequisites(apiFetch)
+			const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				name: "Editable workflow",
+				agent: agentId,
+				environment_id: environmentId,
+				initial_events: message("End"),
+				start: "old_end",
+				nodes: { old_end: { type: "end", result: "Original" } },
+			})
+			const path = `/v1/automations/${created.body.id}`
+			const original = yield* call<RunBody>(apiFetch, "POST", `${path}/run`)
+			const replay = `/v1/automation_runs/${original.body.id}/rerun?start=old_end`
+			const headers = { "idempotency-key": "retry-old-start" }
+			const accepted = yield* call<RunBody>(apiFetch, "POST", replay, undefined, headers)
+			expect(accepted.status).toBe(201)
+			const changed = yield* call(apiFetch, "POST", path, {
+				start: "new_end",
+				nodes: { new_end: { type: "end" } },
+			})
+			expect(changed.status).toBe(200)
+			expect(yield* call(apiFetch, "POST", replay, undefined, headers)).toEqual(accepted)
+			expect((yield* call<ErrorBody>(apiFetch, "POST", replay)).body.error.code).toBe(
+				"automation_graph_unusable",
+			)
+			expect((yield* call(apiFetch, "GET", path)).body).toMatchObject({ run_count: 2 })
+		}),
+	))
+
+it("prevents versioned archive of an agent or environment used only by a workflow node", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const defaults = yield* prerequisites(apiFetch)
+			const node = yield* prerequisites(apiFetch)
+			const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				name: "Node overrides",
+				agent: defaults.agentId,
+				environment_id: defaults.environmentId,
+				initial_events: message("Run the pinned version"),
+				start: "worker",
+				nodes: {
+					worker: {
+						type: "agent",
+						agent: { type: "agent", id: node.agentId, version: 1 },
+						environment_id: node.environmentId,
+					},
+				},
+			})
+			expect(created.status).toBe(201)
+			for (const target of [`agents/${node.agentId}`, `environments/${node.environmentId}`]) {
+				const result = yield* call<ErrorBody>(apiFetch, "POST", `/v1/${target}/archive?version=1`)
+				expect(result.status).toBe(409)
+				expect(result.body.error.message).toContain(created.body.id)
+			}
+			const queued = yield* call<RunBody>(
+				apiFetch,
+				"POST",
+				`/v1/automations/${created.body.id}/run`,
+			)
+			const result = yield* call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${queued.body.id}`)
+			expect(result.body).toMatchObject({
+				status: "started",
+				agent: { id: node.agentId, version: 1 },
+			})
+		}),
+	))
 
 it(
 	"calibrates labelled decisions from saved predictions and replays them after a question edit",

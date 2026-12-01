@@ -1,4 +1,4 @@
-import type { JsonAutomation } from "@checkfu/sdk/client"
+import type { Automation } from "./effect-ui/AutomationData.ts"
 import { contextOf, emptyContext } from "./automation-context.ts"
 import type { AutomationContext } from "./automation-context.ts"
 import { messageOf } from "./automation-labels.ts"
@@ -12,11 +12,11 @@ export interface AutomationDraft {
 	readonly expression: string
 	readonly timezone: string
 	readonly onceAt?: string | undefined
-	readonly agentPin?: JsonAutomation["agent"] | undefined
+	readonly agentPin?: Automation["agent"] | undefined
 	readonly context: AutomationContext
 }
 
-export const scheduleOf = (draft: AutomationDraft): JsonAutomation["schedule"] => {
+export const scheduleOf = (draft: AutomationDraft): Automation["schedule"] => {
 	const at = draft.onceAt?.trim()
 	if (at !== undefined && at !== "") {
 		return { type: "once", at }
@@ -40,7 +40,7 @@ export const emptyDraft = (timezone: string): AutomationDraft => ({
 	context: emptyContext(),
 })
 
-export const draftOf = (automation: JsonAutomation): AutomationDraft => ({
+export const draftOf = (automation: Automation): AutomationDraft => ({
 	name: automation.name,
 	description: automation.description ?? "",
 	agentId: automation.agent.id,

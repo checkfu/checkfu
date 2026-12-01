@@ -655,6 +655,28 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Production Workerd HTTP, durable workflow execution and vault custody with an MCP fixture",
 	},
 	{
+		id: "workflow-approval-restart",
+		feature: "automation-workflow",
+		group: "project",
+		file: suite.inboundIntegrations,
+		promise: "Resume a waiting workflow after a Worker crash and deliver its approved result",
+		surfaces: ["api"],
+		boundary:
+			"A signed Discord interaction opens the approval. A same-stage Workerd restart preserves the wait, and independent HTTP and Discord reads verify the final result.",
+	},
+	...(["sdk", "mcp", "cli", "yaml"] as const).map((surface): Journey => ({
+		id: `automation-workflow-${surface}`,
+		feature: "automation-workflow",
+		group: surface === "sdk" || surface === "mcp" ? "coding-sdk-mcp" : "coding-cli-yaml",
+		file: suite.codingClients,
+		usesPackageCandidates: true,
+		promise:
+			"Preview and save a typed workflow, then rerun a skipped delivery from an explicit node",
+		surfaces: [surface],
+		boundary:
+			"Installed SDK or CLI, project YAML, or independent MCP client against native Workers, with separate HTTP reads for the graph, skipped path and replay result",
+	})),
+	{
 		id: "browser-automation-edit-retry",
 		group: "browser",
 		file: suite.automationEditRetryBrowser,

@@ -469,9 +469,10 @@ export const checkfu = {
 			).catch(() => null)
 			return { run: queued.run, listed }
 		},
-		rerun: async (automation_run_id: string, idempotencyKey: string) => {
+		rerun: async (automation_run_id: string, idempotencyKey: string, start?: string) => {
 			const queued = await request("automationRuns.rerun", {
 				path: { automation_run_id },
+				...(start === undefined ? {} : { query: { start } }),
 				idempotencyKey,
 			})
 			const listed = await settled(

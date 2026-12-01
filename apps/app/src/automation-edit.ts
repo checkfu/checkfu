@@ -1,4 +1,4 @@
-import type { JsonAutomation } from "@checkfu/sdk/client"
+import type { Automation } from "./effect-ui/AutomationData.ts"
 import { ApiError, checkfu, requireAutomationRevision } from "./api.ts"
 import { changesOf, conflictsOf, draftOf, rebaseDraft } from "./automation-draft.ts"
 import type { AutomationDraft } from "./automation-draft.ts"
@@ -9,11 +9,11 @@ const pause = () =>
 	})
 
 export interface AutomationEditReview {
-	readonly latest: JsonAutomation
+	readonly latest: Automation
 	readonly conflicts: ReadonlyArray<ReturnType<typeof conflictsOf>[number]>
 }
 
-const refreshAutomationAfterConflict = async (current: JsonAutomation, error: ApiError) => {
+const refreshAutomationAfterConflict = async (current: Automation, error: ApiError) => {
 	for (let attempt = 0; attempt <= 2; attempt++) {
 		const latest = await checkfu.automations.retrieve(current.id)
 		if (latest.status === "archived") {
@@ -30,7 +30,7 @@ const refreshAutomationAfterConflict = async (current: JsonAutomation, error: Ap
 }
 
 export const saveAutomationEdit = async (
-	base: JsonAutomation,
+	base: Automation,
 	draft: AutomationDraft,
 ): Promise<AutomationEditReview | undefined> => {
 	const opened = draftOf(base)

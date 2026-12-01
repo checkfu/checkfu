@@ -381,7 +381,7 @@ const startAlchemyDevOnce = async (
 	const fixture = options?.fixture
 	const alchemyDirectory = stageAlchemyDirectory(stage)
 	const startedAt = Date.now()
-	if (fixture === undefined) {
+	if (fixture === undefined || fixture.harness === true) {
 		const start = performance.now()
 		const version = await waitForDocker()
 		if (process.env["CHECKFU_LOG_DOCKER_READINESS"] === "1") {

@@ -18,6 +18,15 @@ export class AutomationFiringLimitReached extends Domain.Rejection("AutomationFi
 	limit: AutomationFiringLimit,
 }) {}
 
+export class AutomationPlatformTriggerInactive extends Domain.Rejection(
+	"AutomationPlatformTriggerInactive",
+	{ automation_id: AutomationId },
+) {}
+
+export class AutomationReplayStartInvalid extends Domain.Rejection("AutomationReplayStartInvalid", {
+	automation_id: AutomationId,
+}) {}
+
 export const AutomationRunReplay = Schema.Struct({
 	from: PositiveInt,
 	start: AutomationNodeId,
@@ -44,6 +53,7 @@ export class RunAutomation extends Domain.Command("RunAutomation", {
 	input: {
 		automation_id: AutomationId,
 		expected_revision: Schema.optionalKey(PositiveInt),
+		invalid_replay_start: Schema.optionalKey(Schema.Boolean),
 		...incomingEvent,
 	},
 	events: [AutomationFired],
@@ -52,6 +62,7 @@ export class RunAutomation extends Domain.Command("RunAutomation", {
 		AutomationArchivedError,
 		AutomationRevisionConflict,
 		AutomationFiringLimitReached,
+		AutomationReplayStartInvalid,
 	],
 	reply: {
 		run: PositiveInt,
@@ -66,4 +77,9 @@ export class FirePlatformAutomation extends Domain.Command("FirePlatformAutomati
 		platform_origin: PlatformAutomationOrigin,
 	},
 	events: [AutomationFired],
+	rejects: [
+		AutomationPlatformTriggerInactive,
+		AutomationRevisionConflict,
+		AutomationFiringLimitReached,
+	],
 }) {}

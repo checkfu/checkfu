@@ -131,9 +131,20 @@ it.skipIf(!required && !chrome)(
 							await click("Test workflow")
 							await see("Would skip")
 							await fill("workflow-sample", '{"action":"opened","title":"Log in"}')
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+								const field = document.getElementById("workflow-reference")
+								if (!field || ![...field.options].some(option => option.value === "trigger.body.title")) return false
+								field.value = "trigger.body.title"
+								field.dispatchEvent(new Event("change", { bubbles: true }))
+								return true
+							})()`),
+								"selecting a field from the typed sample",
+							)
 							await click("Test workflow")
 							await see("Would start agent")
-							await see("Review Log in.")
+							await see("Review Log in.Log in")
 							expect((await client.automations.retrieve(automation.id)).run_count).toBe(0)
 							expect((await client.sessions.list()).data).toEqual([])
 							await click("Save workflow")

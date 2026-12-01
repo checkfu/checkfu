@@ -17,6 +17,7 @@ import type {
 	ListSessionEventsResponse,
 	SendSessionEventsBody,
 	SendSessionEventsResponse,
+	TestAutomationBody,
 } from "@checkfu/sdk/Api"
 import * as Schema from "effect/Schema"
 import { stringify } from "yaml"
@@ -240,6 +241,28 @@ export const installCodingClients = async () => {
 					sdkSchedule,
 					createAutomation,
 					runAutomation,
+					previewWorkflow: (surface: "cli" | "sdk", body: typeof TestAutomationBody.Encoded) =>
+						surface === "sdk" ? sdk("previewWorkflow", body) : cli(["automations", "test"], body),
+					runWorkflow: (surface: "cli" | "sdk", id: string, delivery: Schema.Json) =>
+						surface === "sdk"
+							? sdk<typeof AutomationRunQueued.Encoded>("runWorkflow", { id, delivery })
+							: cli<typeof AutomationRunQueued.Encoded>(
+									["automations", "run-with-input", "--automation-id", id],
+									{ input: delivery },
+								),
+					replayWorkflow: (surface: "cli" | "sdk", id: string, start: string, key: string) =>
+						surface === "sdk"
+							? sdk<typeof AutomationRunQueued.Encoded>("replayWorkflow", { id, start, key })
+							: cli<typeof AutomationRunQueued.Encoded>([
+									"automation-runs",
+									"rerun",
+									"--automation-run-id",
+									id,
+									"--start",
+									start,
+									"--idempotency-key",
+									key,
+								]),
 					createInboundBinding: (
 						surface: "cli" | "sdk",
 						body: typeof InboundBindingInput.Encoded,
@@ -320,7 +343,7 @@ export const installCodingClients = async () => {
 						)
 					},
 					applyAutomation: async (body: typeof CreateAutomationBody.Encoded) => {
-						const project = join(root, "project")
+						const project = await mkdtemp(join(root, "project-"))
 						const directory = join(project, "automations")
 						await mkdir(directory, { recursive: true })
 						const file = join(directory, "connected.yaml")
@@ -466,6 +489,19 @@ export const codingMcpClient = async (
 		schedule,
 		createAutomation,
 		runAutomation,
+		previewWorkflow: (body: typeof TestAutomationBody.Encoded) =>
+			call("automations_testAutomation", { body }),
+		runWorkflow: (automation_id: string, input: Schema.Json) =>
+			call<typeof AutomationRunQueued.Encoded>("automations_runWithInput", {
+				path: { automation_id },
+				body: { input },
+			}),
+		replayWorkflow: (automation_run_id: string, start: string, idempotency_key: string) =>
+			call<typeof AutomationRunQueued.Encoded>("automationRuns_rerun", {
+				path: { automation_run_id },
+				query: { start },
+				idempotency_key,
+			}),
 		eventTools: async () => {
 			const { tools } = await client.listTools()
 			expect(tools.map(({ name }) => name)).toEqual(

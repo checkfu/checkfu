@@ -15,7 +15,7 @@ import { Command, Component, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
-import { checkfu, errorMessage } from "../api.ts"
+import { ApiError, checkfu, errorMessage } from "../api.ts"
 import { GetAutomation } from "../effect-ui/AutomationReads.ts"
 import { AgentCredentials } from "../effect-ui/AgentData.ts"
 import { valueOf } from "../effect-ui/query-result.ts"
@@ -146,6 +146,9 @@ class Load extends Command.Service<Load>()("dashboard/LoadAutomationDelivery", {
 					},
 				})
 			} catch (error) {
+				if (error instanceof ApiError && error.status === 404) {
+					return Message.Loaded({ source: { body: null } })
+				}
 				return Message.Failed({ error: errorMessage(error) })
 			}
 		}),
@@ -348,6 +351,7 @@ const triggerPaths = (root: Schema.Json) => {
 }
 
 const decodeSample = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))
+const parseSample = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
 const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 })
 const previewLabel: Record<typeof Outcome.Type.verdict, string> = {
 	agent: "Would start agent",
@@ -513,6 +517,11 @@ function stepFields(
 		const item = node.cases[0]
 		const comparison = item !== undefined && "all" in item.when ? item.when.all[0] : undefined
 		if (item !== undefined && comparison !== undefined) {
+			const setOperand = (to: typeof comparison.to) => {
+				const { to: _previous, ...rest } = comparison
+				const updated = to === undefined ? rest : { ...rest, to }
+				return update({ ...node, cases: [{ ...item, when: { all: [updated] } }] })
+			}
 			return [
 				Field(h, { id: `workflow-${id}-value`, label: "Compare" }, (attrs) => [
 					Input(h)
@@ -522,18 +531,37 @@ function stepFields(
 							update({ ...node, cases: [{ ...item, when: { all: [{ ...comparison, value }] } }] }),
 						),
 				]),
-				Field(h, { id: `workflow-${id}-to`, label: comparison.op }, (attrs) => [
-					Input(h)
-						.attrs(attrs)
-						.value(String(comparison.to ?? ""))
-						.disabled(comparison.op === "exists")
-						.on("input", ({ value }) =>
-							update({
-								...node,
-								cases: [{ ...item, when: { all: [{ ...comparison, to: value }] } }],
-							}),
-						),
-				]),
+				Field(h, { id: `workflow-${id}-to`, label: comparison.op }, (attrs) =>
+					typeof comparison.to === "boolean"
+						? [
+								Select(h)
+									.attrs(attrs)
+									.value(String(comparison.to))
+									.disabled(comparison.op === "exists")
+									.on("change", ({ value }) => setOperand(value === "true"))
+									.children(
+										h.option.attr("value", "true").children("true"),
+										h.option.attr("value", "false").children("false"),
+									),
+							]
+						: [
+								Input(h)
+									.attrs(attrs)
+									.attr("type", typeof comparison.to === "number" ? "number" : "text")
+									.attr("step", "any")
+									.value(String(comparison.to ?? ""))
+									.disabled(comparison.op === "exists")
+									.on("input", ({ value }) =>
+										setOperand(
+											typeof comparison.to === "number"
+												? value !== "" && Number.isFinite(Number(value))
+													? Number(value)
+													: comparison.to
+												: value,
+										),
+									),
+							],
+				),
 				h.div.attrs(sx(styles.row)).children(
 					exit("Match", item.then, (target) =>
 						update({ ...node, cases: [{ ...item, then: target }] }),
@@ -693,7 +721,8 @@ export const AutomationWorkflow = Html.component({
 			const showMap = order === null || model.map
 			const selected = Object.hasOwn(graph.nodes, model.selected) ? model.selected : graph.start
 			const selectedNode = graph.nodes[selected]
-			const fields = triggerPaths(model.sampleMeta.body)
+			const sample = parseSample(model.sample)
+			const fields = triggerPaths(sample._tag === "Some" ? sample.value : null)
 			const credentials = (valueOf(h.queries.credentials) ?? []).filter(
 				({ provider }) => provider === "typesafe",
 			)
@@ -877,7 +906,7 @@ export const AutomationWorkflow = Html.component({
 									? null
 									: Field(
 											h,
-											{ id: "workflow-past-delivery", label: "Load an incoming delivery" },
+											{ id: "workflow-past-delivery", label: "Load input from a run" },
 											(attrs) => [
 												Select(h)
 													.attrs(attrs)

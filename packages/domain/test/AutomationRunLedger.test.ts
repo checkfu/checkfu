@@ -9,6 +9,12 @@ import {
 	settlePendingRun,
 } from "../src/Automation/AutomationRunLedger.ts"
 
+it("refuses a report when the run count is already fully settled", () => {
+	const state = { runs: 1, reported: 1, pending_runs: [1] }
+	expect(pendingRun(state, 1)).toBe(false)
+	expect(canRouteRun(state, 1)).toBe(false)
+})
+
 it("preserves the exact outstanding runs across out-of-order reports and snapshots", () => {
 	const action = fc.record({
 		operation: fc.constantFrom("fire", "route", "report"),

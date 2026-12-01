@@ -1,4 +1,5 @@
 import { EMPTY_RESOURCE_METADATA } from "../src/ResourceMetadata.ts"
+import { MAX_AUTOMATION_INFLIGHT_RUNS } from "@checkfu/sdk/Schemas"
 import { NO_AGENT_TOOLS, NO_MCP_SERVERS } from "../src/Mcp/McpServers.ts"
 import { UpdateAutomation } from "../src/Automation/UpdateAutomation.command.ts"
 import { ArtifactBytesKept } from "../src/Artifact/ArtifactBytes.external.ts"
@@ -28,12 +29,145 @@ import {
 import { Automation } from "../src/Automation/Automation.aggregate.ts"
 import { AutomationId } from "../src/Automation/Automation.id.ts"
 import { CreateAutomation } from "../src/Automation/CreateAutomation.command.ts"
+import { FireAutomation } from "../src/Automation/FireAutomation.command.ts"
 import { PauseAutomation } from "../src/Automation/PauseAutomation.command.ts"
 import { SuspendAutomation } from "../src/Automation/SuspendAutomation.command.ts"
 import { ResumeAutomation } from "../src/Automation/ResumeAutomation.command.ts"
-import { Automations } from "../src/Automations.model.ts"
+import { encodeAutomationPolling } from "../src/Automation/Polling.ts"
+import { FirePlatformAutomation, RunAutomation } from "../src/Automation/RunAutomation.command.ts"
+import { Automations, AutomationsHandlersLive } from "../src/Automations.model.ts"
 
 describe("Automation alarms", () => {
+	it.effect("advances a capacity-omitted schedule without counting it as a run", () => {
+		const start = Date.parse("2026-01-01T08:00:00.000Z")
+		const at = "2026-01-01T08:01:00.000Z"
+		const scheduled_at = Date.parse(at)
+		let now = start
+		const platform = InMemory.make({ manual: true, now: () => now })
+		const id = AutomationId.make("auto_omitted_alarm")
+		return Effect.gen(function* () {
+			const automations = yield* Automation
+			yield* automations.send(
+				new CreateAutomation({
+					automation_id: id,
+					name: "Once",
+					description: null,
+					agent_id: "agent_001",
+					agent_version: 1,
+					environment_id: "env_001",
+					text: "Run once",
+					schedule: { type: "once", at },
+				}),
+			)
+			for (let count = 0; count < MAX_AUTOMATION_INFLIGHT_RUNS; count += 1) {
+				yield* automations.send(new RunAutomation({ automation_id: id }))
+			}
+			now = scheduled_at
+			const command = new FireAutomation({ automation_id: id, scheduled_at, activation: 0 })
+			const before = yield* automations.get(id)
+			const { events } = yield* automations.send(command)
+			const after = yield* automations.get(id)
+			expect(events).toMatchObject([
+				{ _tag: "automation.schedule_firing_omitted", scheduled_at, limit: "in_flight" },
+			])
+			expect(after).toMatchObject({ runs: before.runs, last_scheduled_at: scheduled_at })
+			expect(
+				Automation.definition.transitions?.ScheduledFiringNeedsAnActiveAutomationAndALaterInstant?.(
+					{ before, after, command, events },
+				),
+			).toBe(true)
+			expect((yield* automations.send(command)).events).toEqual([])
+		}).pipe(
+			Effect.scoped,
+			Effect.provide(
+				Automations.layer(AutomationsHandlersLive).pipe(Layer.provide(platform.layer)),
+			),
+		)
+	})
+
+	it.effect(
+		"arms one initial poll when the aggregate reconciliation catches up after a manual run",
+		() => {
+			const start = Date.parse("2026-01-01T08:00:00.000Z")
+			let now = start
+			const platform = InMemory.make({ manual: true, now: () => now })
+			const id = AutomationId.make("auto_poll_alarm")
+			return Effect.gen(function* () {
+				const automations = yield* Automation
+				yield* automations.send(
+					new CreateAutomation({
+						automation_id: id,
+						name: "Feed",
+						description: null,
+						agent_id: "agent_001",
+						agent_version: 1,
+						environment_id: "env_001",
+						text: "Read the feed.",
+						schedule: null,
+						polling: encodeAutomationPolling({
+							url: "https://example.com/feed",
+							every_seconds: 60,
+						}),
+					}),
+				)
+				now += 10_000
+				yield* automations.send(new RunAutomation({ automation_id: id }))
+				yield* platform.control.drain
+				now = start + 60_000
+				yield* platform.control.drain
+				expect((yield* automations.get(id)).poll_requested_at).toBe(start + 60_000)
+				now = start + 70_000
+				yield* platform.control.drain
+				expect((yield* automations.get(id)).poll_requested_at).toBe(start + 60_000)
+			}).pipe(
+				Effect.scoped,
+				Effect.provide(
+					Automations.layer(AutomationsHandlersLive).pipe(Layer.provide(platform.layer)),
+				),
+			)
+		},
+	)
+
+	it.effect("only consumes a platform dedupe key when a run is admitted", () => {
+		const platform = InMemory.make({ manual: true })
+		const id = AutomationId.make("auto_platform_retry")
+		return Effect.gen(function* () {
+			const automations = yield* Automation
+			yield* automations.send(
+				new CreateAutomation({
+					automation_id: id,
+					name: "Session event",
+					description: null,
+					agent_id: "agent_001",
+					agent_version: 1,
+					environment_id: "env_001",
+					text: "Process the event.",
+					schedule: null,
+				}),
+			)
+			const send = (revision: number) =>
+				automations.send(
+					new FirePlatformAutomation({
+						automation_id: id,
+						expected_revision: revision,
+						delivery: { source: "platform", event: "session.idle", body: "{}" },
+						platform_origin: { depth: 1, ancestors: [] },
+					}),
+					{ commandId: "platform-event/retry" },
+				)
+			expect(yield* Effect.flip(send(2))).toMatchObject({ _tag: "AutomationRevisionConflict" })
+			const accepted = yield* send(1)
+			expect(accepted.events).toMatchObject([{ _tag: "automation.fired", run: 1 }])
+			expect((yield* send(1)).events).toEqual(accepted.events)
+			expect((yield* automations.get(id)).runs).toBe(1)
+		}).pipe(
+			Effect.scoped,
+			Effect.provide(
+				Automations.layer(AutomationsHandlersLive).pipe(Layer.provide(platform.layer)),
+			),
+		)
+	})
+
 	it.effect("cancels the armed firing when the automation is paused or archived", () => {
 		const platform = InMemory.make({
 			manual: true,

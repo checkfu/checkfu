@@ -109,15 +109,22 @@ export const makePlatformAutomationDispatch = (listing: ListingStore["Service"])
 							key === undefined
 								? [event.event_type, "delivery", event.event_id]
 								: [event.event_type, "dedupe", key]
-						yield* automations.send(
-							new FirePlatformAutomation({
-								automation_id: id,
-								expected_revision: target.revision,
-								delivery,
-								platform_origin: next,
-							}),
-							{ commandId: `platform-event/${JSON.stringify(receipt)}` },
-						)
+						yield* automations
+							.send(
+								new FirePlatformAutomation({
+									automation_id: id,
+									expected_revision: target.revision,
+									delivery,
+									platform_origin: next,
+								}),
+								{ commandId: `platform-event/${JSON.stringify(receipt)}` },
+							)
+							.pipe(
+								Effect.catchTag(
+									["AutomationPlatformTriggerInactive", "AutomationFiringLimitReached"],
+									() => Effect.void,
+								),
+							)
 					}),
 					{ concurrency: 4, discard: true },
 				)

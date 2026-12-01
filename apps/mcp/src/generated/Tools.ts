@@ -2897,7 +2897,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 						trigger_type: {
 							type: "string",
-							enum: ["manual", "schedule"],
+							enum: ["manual", "schedule", "platform", "poll"],
 						},
 					},
 					required: [],

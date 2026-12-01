@@ -1770,7 +1770,7 @@ const automationRunsListCommand = CommandMake(
 			FlagWithDescription("Only failed runs when true, or runs without errors when false."),
 			FlagOptional,
 		),
-		triggerType: FlagLiterals("trigger-type", ["manual", "schedule"]).pipe(
+		triggerType: FlagLiterals("trigger-type", ["manual", "schedule", "platform", "poll"]).pipe(
 			FlagWithDescription("Query parameter trigger_type"),
 			FlagOptional,
 		),

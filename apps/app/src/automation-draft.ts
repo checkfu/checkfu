@@ -1,6 +1,6 @@
 import type { SessionScheduleSeed } from "./session-schedule.ts"
 import type { CreateAutomationBody, UpdateAutomationBody } from "@checkfu/sdk/Api"
-import type { JsonAutomation } from "@checkfu/sdk/client"
+import type { Automation } from "./effect-ui/AutomationData.ts"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import { contextBody } from "./automation-context.ts"
 import type { AutomationContext } from "./automation-context.ts"
@@ -97,11 +97,11 @@ export const changesOf = (base: AutomationDraft, draft: AutomationDraft): Update
 	}
 }
 
-const agentPin = ({ agent }: JsonAutomation) => `${agent.id} (version ${agent.version})`
+const agentPin = ({ agent }: Automation) => `${agent.id} (version ${agent.version})`
 
 export const conflictsOf = (
-	base: JsonAutomation,
-	current: JsonAutomation,
+	base: Automation,
+	current: Automation,
 	changes: UpdateAutomationBody,
 ) => {
 	const before = base.schedule

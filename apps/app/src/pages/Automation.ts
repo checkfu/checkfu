@@ -1,6 +1,6 @@
 import { Chip, DataTable, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Select } from "@checkfu/ui/controls"
-import { AutomationRunStatus } from "@checkfu/sdk/Schemas"
+import { AutomationRunStatus, defaultAutomationReplayNode } from "@checkfu/sdk/Schemas"
 import type { AutomationRunStep } from "@checkfu/sdk/Schemas"
 import { shortId, timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
@@ -140,7 +140,11 @@ class ApplyAction extends Command.Service<ApplyAction>()("dashboard/ApplyAutomat
 		}),
 	)
 }
-const Replay = Schema.Struct({ runId: Schema.String, key: Schema.String })
+const Replay = Schema.Struct({
+	runId: Schema.String,
+	key: Schema.String,
+	start: Schema.optionalKey(Schema.String),
+})
 
 class Rerun extends Command.Service<Rerun>()("dashboard/RerunAutomation", {
 	args: { id: Schema.String, replay: Replay },
@@ -150,7 +154,7 @@ class Rerun extends Command.Service<Rerun>()("dashboard/RerunAutomation", {
 	static readonly layer = this.toLayer(({ replay }) =>
 		Effect.promise(async () => {
 			try {
-				const result = await checkfu.automations.rerun(replay.runId, replay.key)
+				const result = await checkfu.automations.rerun(replay.runId, replay.key, replay.start)
 				return Message.Changed({
 					action: "run",
 					queuedRun: result.listed === null ? result.run : null,
@@ -336,7 +340,15 @@ export const Automation = Html.component({
 					return $.model
 				}
 				const replay =
-					$.model.replay?.runId === runId ? $.model.replay : { runId, key: newIdempotencyKey() }
+					$.model.replay?.runId === runId
+						? $.model.replay
+						: {
+								runId,
+								key: newIdempotencyKey(),
+								...(defaultAutomationReplayNode(automation.nodes) === undefined
+									? { start: automation.start }
+									: {}),
+							}
 				return $.evolve({ pending: true, error: null, replay }).run(
 					Rerun.make({ id: automation.id, replay }),
 				)
@@ -492,7 +504,11 @@ export const Automation = Html.component({
 															: Button(h, { size: "sm", variant: "outline" })
 																	.disabled(busy)
 																	.on("click", Message.Rerun({ runId: id }))
-																	.children("Run anyway"),
+																	.children(
+																		defaultAutomationReplayNode(automation.nodes) === undefined
+																			? "Rerun"
+																			: "Run anyway",
+																	),
 													)
 												: link(`/sessions/${encodeURIComponent(session_id)}`, shortId(session_id)),
 									},
