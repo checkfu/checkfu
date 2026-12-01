@@ -775,14 +775,15 @@ beforeAll(async () => {
 // A crashed stack is SIGKILLed, so Alchemy never removes its harness machines and they run until
 // the runner ends. This file runs one stack at a time and CI gives it its own runner, so every
 // Alchemy-labelled container left there is a crashed runtime's. Local Docker is shared, so skip it.
+const docker = (...args: Array<string>) =>
+	execFileSync("docker", args, { encoding: "utf8", timeout: 60_000 })
+		.split("\n")
+		.filter((line) => line.trim() !== "")
+
 const removeCrashedRuntimes = () => {
 	if (process.env["GITHUB_ACTIONS"] !== "true") {
 		return
 	}
-	const docker = (...args: Array<string>) =>
-		execFileSync("docker", args, { encoding: "utf8", timeout: 60_000 })
-			.split("\n")
-			.filter((line) => line.trim() !== "")
 	const containers = docker("ps", "--all", "--quiet", "--filter", "label=alchemy.runtime")
 	const volumes = docker("volume", "ls", "--quiet", "--filter", "label=dev.workerd.session")
 	process.stderr.write(
