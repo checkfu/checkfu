@@ -48,6 +48,7 @@ import {
 	decodeSessionInputs,
 	encodeSessionInputs,
 } from "@checkfu/domain/Automation/AutomationTypes"
+import * as Cache from "effect/Cache"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
@@ -334,13 +335,16 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			return yield* findRun(id, run)
 		})
 
-		const findRunById = Effect.fnUntraced(function* (raw: string) {
+		const findRunById = Effect.fnUntraced(function* (
+			raw: string,
+			readOwner: (id: AutomationId, run: number) => ReturnType<typeof committed> = committed,
+		) {
 			const position = runPosition(raw)
 			if (position === undefined) {
 				return yield* reject(404, `Automation run ${raw} not found.`)
 			}
 			const { id, run } = position
-			const state = yield* committed(id)
+			const state = yield* readOwner(id, run)
 			if (run > state.runs) {
 				return yield* reject(404, `Automation run ${raw} not found.`)
 			}
@@ -696,6 +700,15 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						}
 					}
 					const { automation_id, ...rest } = query
+					const limit = query.limit ?? 20
+					const owners = yield* Cache.make({ capacity: limit, lookup: automations.get })
+					const readOwner = (id: AutomationId, run: number) =>
+						Cache.get(owners, id).pipe(
+							Effect.filterOrElse(
+								(state) => state.status !== "" && state.runs >= run,
+								() => committed(id),
+							),
+						)
 					return yield* list(
 						"deployment_run",
 						{
@@ -703,9 +716,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 							...(automation_id === undefined ? {} : { deployment_id: automation_id }),
 							...range,
 							order: "desc",
-							limit: query.limit ?? 20,
+							limit,
 						},
-						(id) => findRunById(id),
+						(id) => findRunById(id, readOwner),
 					)
 				}).pipe(handled),
 			)
