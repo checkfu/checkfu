@@ -15,6 +15,7 @@ import type { HarnessTurnDriver } from "../HarnessTurn.ts"
 import type { makeHarnessToolActions } from "../ToolActions.ts"
 import { providerModelPrice } from "../ProviderModelUsage.ts"
 import type { NativeModelBinding } from "./NativeModel.ts"
+import type { NativeChatBinding } from "./NativeChat.ts"
 import type { makeNativeRelay } from "./NativeRelay.ts"
 
 type RawObject = DurableObjectState["Service"]["raw"]
@@ -23,14 +24,14 @@ const usageKey = (operation: string, segment: number) => `native-usage:${operati
 const zeroUsage = { input_tokens: 0, output_tokens: 0 }
 
 export const openNativeHarness = (options: {
+	readonly harness: NativeStepRequest["harness"]
+	readonly binding: NativeModelBinding | NativeChatBinding
+	readonly send: (step: NativeStepRequest, signal: AbortSignal) => Promise<NativeStepResult>
 	readonly ctx: RawObject
 	readonly first: HarnessTurnRequest
-	readonly harness: NativeStepRequest["harness"]
 	readonly tools: HarnessToolHost
 	readonly startPreview?: StartRuntimePreview
-	readonly binding: NativeModelBinding
 	readonly relay: ReturnType<typeof makeNativeRelay>
-	readonly send: (step: NativeStepRequest, signal: AbortSignal) => Promise<NativeStepResult>
 	readonly history: SteppedHarnessContext["history"]
 	readonly restoreWorkspace: ReturnType<typeof makeHarnessToolActions>["restoreWorkspace"]
 }): HarnessTurnDriver => {
@@ -71,7 +72,7 @@ export const openNativeHarness = (options: {
 				signal.throwIfAborted()
 				const common = {
 					turn: turn.turn,
-					model: prompt.model,
+					model: "format" in options.binding ? options.binding.model : prompt.model,
 					instructions: [prompt.system, prompt.system_context].filter(Boolean).join("\n\n"),
 					input: prompt.input,
 					history: prompt.history.flatMap(({ user, assistant }) => [
@@ -87,18 +88,21 @@ export const openNativeHarness = (options: {
 						isError: is_error,
 					})),
 				}
-				const storedSession =
+				const engine =
 					options.harness === "claude-code"
-						? (retainedSession(turn.operationId) ?? crypto.randomUUID())
-						: undefined
-				if (storedSession !== undefined) {
-					storage.kv.put(sessionKey(turn.operationId), storedSession)
+						? {
+								harness: options.harness,
+								nativeSession: retainedSession(turn.operationId) ?? crypto.randomUUID(),
+							}
+						: { harness: options.harness }
+				if (engine.nativeSession !== undefined) {
+					storage.kv.put(sessionKey(turn.operationId), engine.nativeSession)
 					await storage.sync()
 				}
 				signal.throwIfAborted()
 				const lease = options.relay.open({
-					step: { ...common, harness: options.harness },
-					storedSession,
+					step: { ...common, ...engine },
+					storedSession: engine.nativeSession,
 					binding: options.binding,
 					pricing,
 					signal,
@@ -110,17 +114,8 @@ export const openNativeHarness = (options: {
 						),
 				})
 				try {
-					const response = await options.send(
-						storedSession === undefined
-							? { ...common, harness: "codex", relayToken: lease.token }
-							: {
-									...common,
-									harness: "claude-code",
-									nativeSession: storedSession,
-									relayToken: lease.token,
-								},
-						signal,
-					)
+					const step: NativeStepRequest = { ...common, ...engine, relayToken: lease.token }
+					const response = await options.send(step, signal)
 					if (response.type === "reply") {
 						const text = truncateText(response.text, MAX_MESSAGE_TEXT_LENGTH)
 						const startedAt = lease.previewOrigin(response.text)

@@ -73,7 +73,16 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 						harness: {
 							type: "string",
-							enum: ["pi", "deepseek", "opencode", "custom", "codex", "claude-code"],
+							enum: [
+								"pi",
+								"deepseek",
+								"opencode",
+								"custom",
+								"codex",
+								"claude-code",
+								"antigravity",
+								"grok-build",
+							],
 							description: "Agent harness. Defaults to pi.",
 						},
 						model: {
@@ -947,7 +956,16 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 						harness: {
 							type: "string",
-							enum: ["pi", "deepseek", "opencode", "custom", "codex", "claude-code"],
+							enum: [
+								"pi",
+								"deepseek",
+								"opencode",
+								"custom",
+								"codex",
+								"claude-code",
+								"antigravity",
+								"grok-build",
+							],
 							description: "Agent harness for the new version",
 						},
 						model: {
@@ -5201,7 +5219,16 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 					properties: {
 						harness: {
 							type: "string",
-							enum: ["pi", "deepseek", "opencode", "custom", "codex", "claude-code"],
+							enum: [
+								"pi",
+								"deepseek",
+								"opencode",
+								"custom",
+								"codex",
+								"claude-code",
+								"antigravity",
+								"grok-build",
+							],
 						},
 						page: {
 							type: "string",
@@ -6190,7 +6217,16 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 					properties: {
 						harness: {
 							type: "string",
-							enum: ["pi", "deepseek", "opencode", "custom", "codex", "claude-code"],
+							enum: [
+								"pi",
+								"deepseek",
+								"opencode",
+								"custom",
+								"codex",
+								"claude-code",
+								"antigravity",
+								"grok-build",
+							],
 						},
 						model: {
 							anyOf: [

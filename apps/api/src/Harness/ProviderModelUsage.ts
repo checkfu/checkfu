@@ -9,6 +9,7 @@ import { requestCost, snapshotRequestPricing } from "../Pi/PiRequestPricing.ts"
 
 export type MeteredProvider = "openai" | "anthropic"
 export type ProviderTokenCounts = { [K in keyof typeof emptyTokenCounts]: number }
+type MeteredWire = MeteredProvider | "openai-completions"
 
 const isObject = Schema.is(Schema.JsonObject)
 const decodeObject = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))
@@ -16,10 +17,7 @@ const encode = new TextEncoder()
 
 const catalogConfig = { env: {} }
 let catalog: ReturnType<typeof createProviderModels> | undefined
-export const providerModelPrice = (
-	provider: MeteredProvider,
-	model: string,
-): ModelPricingSnapshot => {
+export const providerModelPrice = (provider: string, model: string): ModelPricingSnapshot => {
 	catalog ??= createProviderModels(catalogConfig)
 	const entry = catalog.getModel(provider, model)
 	return entry === undefined
@@ -64,6 +62,21 @@ const openAICounts = (usage: Schema.JsonObject): ProviderTokenCounts | undefined
 	const details = usage["input_tokens_details"]
 	const cached = isObject(details) ? (tokenCount(details["cached_tokens"]) ?? 0) : 0
 	return input === undefined || output === undefined || cached > input
+		? undefined
+		: {
+				...emptyTokenCounts,
+				input_tokens: input - cached,
+				output_tokens: output,
+				cache_read_input_tokens: cached,
+			}
+}
+
+const chatCompletionCounts = (usage: Schema.JsonObject): ProviderTokenCounts | undefined => {
+	const input = tokenCount(usage["prompt_tokens"])
+	const output = tokenCount(usage["completion_tokens"])
+	const details = usage["prompt_tokens_details"]
+	const cached = isObject(details) ? optionalTokenCount(details["cached_tokens"]) : 0
+	return input === undefined || output === undefined || cached === undefined || cached > input
 		? undefined
 		: {
 				...emptyTokenCounts,
@@ -121,19 +134,22 @@ const makeEventReader = () => {
 		},
 		{ maxEventSize: MAX_NATIVE_REQUEST_BYTES },
 	)
-	return (frame: string): Schema.JsonObject | undefined => {
+	return (frame: string): Schema.JsonObject | "done" | undefined => {
 		payload = ""
 		const invalid = parser.feed(frame)
 		if (invalid !== undefined) {
 			throw invalid
 		}
-		return payload === "" || payload.trim() === "[DONE]" ? undefined : decodeObject(payload)
+		if (payload === "") {
+			return undefined
+		}
+		return payload.trim() === "[DONE]" ? "done" : decodeObject(payload)
 	}
 }
 
 export const meteredModelStream = (
 	body: ReadableStream<Uint8Array>,
-	provider: MeteredProvider,
+	provider: MeteredWire,
 	options: {
 		readonly active: () => boolean
 		readonly signal: AbortSignal
@@ -166,6 +182,7 @@ export const meteredModelStream = (
 	let usage: Schema.JsonObject = {}
 	let sawTerminalDelta = false
 	let terminalOutput: number | undefined
+	const isChatCompletion = provider === "openai-completions"
 	const nextFrame = async () => {
 		for (;;) {
 			if (!started && buffered.length > 0) {
@@ -261,7 +278,9 @@ export const meteredModelStream = (
 					throw new Error("The engine step has ended.")
 				}
 				if (next === undefined) {
-					await settle()
+					await settle(
+						isChatCompletion && sawTerminalDelta ? chatCompletionCounts(usage) : undefined,
+					)
 					if (!cancelled) {
 						stop()
 						controller.close()
@@ -270,10 +289,35 @@ export const meteredModelStream = (
 				}
 				const { frame, bytes } = next
 				const event = eventFrom(frame)
-				if (event !== undefined) {
+				if (event === "done" && isChatCompletion) {
+					await settle(sawTerminalDelta ? chatCompletionCounts(usage) : undefined)
+					if (!cancelled) {
+						if (!options.active()) {
+							throw new Error("The engine step has ended.")
+						}
+						options.complete?.()
+						controller.enqueue(bytes)
+						controller.close()
+						stop()
+					}
+					return
+				}
+				if (event !== undefined && event !== "done") {
 					options.event?.(event)
 					const type = event["type"]
 					const part = event["message"]
+					if (isChatCompletion) {
+						const choices = event["choices"]
+						sawTerminalDelta ||=
+							Array.isArray(choices) &&
+							choices.some(
+								(choice: unknown) =>
+									isObject(choice) && typeof choice["finish_reason"] === "string",
+							)
+						if (isObject(event["usage"])) {
+							usage = event["usage"]
+						}
+					}
 					if (type === "message_start" && isObject(part) && isObject(part["usage"])) {
 						usage = part["usage"]
 						sawTerminalDelta = false

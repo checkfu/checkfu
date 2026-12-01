@@ -7,6 +7,7 @@ import type { MeteredProvider, ProviderTokenCounts } from "../ProviderModelUsage
 import { readNativeBody } from "./NativeBody.ts"
 import * as Schema from "effect/Schema"
 import type { ModelUsageRecorder, SettleUsageInput } from "../../Pi/ModelUsageCalls.ts"
+import { providerReportedCost } from "../../Pi/PiRequestPricing.ts"
 import type { RuntimeResponsePreview } from "../TurnPreviews.ts"
 
 const isObject = Schema.is(Schema.JsonObject)
@@ -276,17 +277,23 @@ const observePreview = (scope: NativeModelScope, active: () => boolean) => {
 	}
 }
 
-export const makeNativeModel = (binding: NativeModelBinding, scope: NativeModelScope) => {
+interface NativeDispatch {
+	readonly signal: AbortSignal
+	readonly fetchUpstream: () => Promise<Response>
+	readonly stream: (
+		body: ReadableStream<Uint8Array>,
+		settle: (counts?: ProviderTokenCounts, reported?: number) => Promise<void>,
+	) => ReadableStream<Uint8Array>
+}
+
+export const makeNativeDispatch = (
+	provider: string,
+	scope: Omit<NativeModelScope, "history" | "names" | "startPreview">,
+) => {
 	let meteringFailed = false
 	let inFlight = false
-	return async (request: Request): Promise<Response> => {
-		const signal = AbortSignal.any([request.signal, scope.signal])
-		const raw = await readNativeBody(request, signal)
-		if (raw === null) {
-			return new Response(null, { status: 413 })
-		}
-		const body = providerBody(decodeObject(raw), scope, binding.provider)
-		if (body === undefined || !scope.active()) {
+	return async ({ signal, fetchUpstream, stream }: NativeDispatch): Promise<Response> => {
+		if (!scope.active()) {
 			return new Response(null, { status: 403 })
 		}
 		if (inFlight || meteringFailed) {
@@ -316,7 +323,7 @@ export const makeNativeModel = (binding: NativeModelBinding, scope: NativeModelS
 				session_id,
 				request_id,
 				turn: scope.turn,
-				provider: binding.provider,
+				provider,
 				model: scope.model,
 				pricing_json: JSON.stringify(scope.pricing),
 			})
@@ -327,16 +334,22 @@ export const makeNativeModel = (binding: NativeModelBinding, scope: NativeModelS
 		}
 		let settlement: Promise<void> | undefined
 		let dispatched = false
-		const dispatchedReceipt = (counts?: ProviderTokenCounts): SettleUsageInput => ({
+		const dispatchedReceipt = (
+			counts?: ProviderTokenCounts,
+			reported?: number,
+		): SettleUsageInput => ({
 			session_id,
 			request_id,
 			usage_known: counts !== undefined,
 			...(counts ?? emptyTokenCounts),
-			cost: modelRequestCost(scope.pricing, counts),
+			cost:
+				counts !== undefined && reported !== undefined
+					? providerReportedCost(reported)
+					: modelRequestCost(scope.pricing, counts),
 		})
-		const settle = (counts?: ProviderTokenCounts) =>
+		const settle = (counts?: ProviderTokenCounts, reported?: number) =>
 			(settlement ??= record
-				.settle(dispatched ? dispatchedReceipt(counts) : cancelled)
+				.settle(dispatched ? dispatchedReceipt(counts, reported) : cancelled)
 				.then(() => {
 					if (counts !== undefined) {
 						scope.observed(counts)
@@ -351,6 +364,47 @@ export const makeNativeModel = (binding: NativeModelBinding, scope: NativeModelS
 				}))
 		if (!scope.active() || signal.aborted) {
 			await settle()
+			return new Response(null, { status: 403 })
+		}
+		try {
+			await scope.checkpoint(dispatchedReceipt())
+			if (!scope.active() || signal.aborted) {
+				await settle()
+				return new Response(null, { status: 403 })
+			}
+			// A crash after this checkpoint leaves the provider's result unknown.
+			dispatched = true
+			const upstream = await fetchUpstream()
+			if (
+				!upstream.ok ||
+				upstream.body === null ||
+				upstream.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() !==
+					"text/event-stream"
+			) {
+				void upstream.body?.cancel().catch(() => undefined)
+				await settle()
+				return new Response(null, { status: 502 })
+			}
+			return new Response(stream(upstream.body, settle), {
+				headers: { "content-type": "text/event-stream" },
+			})
+		} catch (error) {
+			await settle()
+			throw error
+		}
+	}
+}
+
+export const makeNativeModel = (binding: NativeModelBinding, scope: NativeModelScope) => {
+	const dispatch = makeNativeDispatch(binding.provider, scope)
+	return async (request: Request): Promise<Response> => {
+		const signal = AbortSignal.any([request.signal, scope.signal])
+		const raw = await readNativeBody(request, signal)
+		if (raw === null) {
+			return new Response(null, { status: 413 })
+		}
+		const body = providerBody(decodeObject(raw), scope, binding.provider)
+		if (body === undefined) {
 			return new Response(null, { status: 403 })
 		}
 		const headers = new Headers({ "content-type": "application/json", accept: "text/event-stream" })
@@ -373,38 +427,24 @@ export const makeNativeModel = (binding: NativeModelBinding, scope: NativeModelS
 				headers.set("anthropic-beta", "mid-conversation-output-config-2026-07-01")
 			}
 		}
-		try {
-			await scope.checkpoint(dispatchedReceipt())
-			if (!scope.active() || signal.aborted) {
-				await settle()
-				return new Response(null, { status: 403 })
-			}
-			// A crash after this checkpoint leaves the provider's result unknown.
-			dispatched = true
-			const upstream = await fetch(binding.endpoint, {
-				method: "POST",
-				body: JSON.stringify(body),
-				headers,
-				signal,
-				redirect: "manual",
-			})
-			if (
-				!upstream.ok ||
-				upstream.body === null ||
-				upstream.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() !==
-					"text/event-stream"
-			) {
-				void upstream.body?.cancel().catch(() => undefined)
-				await settle()
-				return new Response(null, { status: 502 })
-			}
-			const previews = observePreview(scope, () => !signal.aborted && scope.active())
-			return new Response(
-				meteredModelStream(
-					upstream.body,
+		return dispatch({
+			signal,
+			fetchUpstream: () =>
+				fetch(binding.endpoint, {
+					method: "POST",
+					body: JSON.stringify(body),
+					headers,
+					signal,
+					redirect: "manual",
+				}),
+			stream: (upstream, settle) => {
+				const active = () => !signal.aborted && scope.active()
+				const previews = observePreview(scope, active)
+				return meteredModelStream(
+					upstream,
 					binding.provider,
 					{
-						active: () => !signal.aborted && scope.active(),
+						active,
 						signal,
 						event: (event) => {
 							validateOutput(event, scope.names)
@@ -413,12 +453,8 @@ export const makeNativeModel = (binding: NativeModelBinding, scope: NativeModelS
 						complete: () => previews?.complete(),
 					},
 					settle,
-				),
-				{ headers: { "content-type": "text/event-stream" } },
-			)
-		} catch (error) {
-			await settle()
-			throw error
-		}
+				)
+			},
+		})
 	}
 }

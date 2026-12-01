@@ -1,5 +1,6 @@
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
-import type { ResolvedModelSpecifier } from "@checkfu/pi-providers/catalog"
+import { findProvider } from "@checkfu/pi-providers/catalog"
+import type { ProviderSpec, ResolvedModelSpecifier } from "@checkfu/pi-providers/catalog"
 import { resolveCatalogModel } from "../Pi/PiCatalog.ts"
 
 export const CUSTOM_MANAGED_MODEL_PREFIX = "checkfu/"
@@ -30,11 +31,16 @@ const isOpenRouterDeepSeek = (model: ResolvedModelSpecifier | null): boolean =>
 export const supportsHarnessModel = (
 	harness: AgentHarness,
 	model: ResolvedModelSpecifier | null,
+	customProviders?: ReadonlyArray<ProviderSpec>,
 ): boolean =>
 	harness === "pi" ||
 	(harness === "custom" && model?.provider === "custom") ||
 	((harness === "opencode" || harness === "claude-code") && model?.provider === "anthropic") ||
 	(harness === "codex" && model?.provider === "openai") ||
+	((harness === "antigravity" || harness === "grok-build") &&
+		model !== null &&
+		findProvider(model.provider, customProviders)?.formats.includes("openai-completions") ===
+			true) ||
 	(harness === "deepseek" && (model?.provider === "deepseek" || isOpenRouterDeepSeek(model)))
 
 const directDeepSeekModels = ["deepseek-flash", "deepseek-v4-pro"] as const

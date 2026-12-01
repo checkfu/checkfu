@@ -7,6 +7,8 @@ export const harnessLabels = {
 	deepseek: "DeepSeek",
 	codex: "Codex",
 	"claude-code": "Claude Code",
+	antigravity: "Antigravity",
+	"grok-build": "Grok Build",
 	custom: "Custom",
 } satisfies Record<AgentHarness, string>
 

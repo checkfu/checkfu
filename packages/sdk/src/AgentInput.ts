@@ -8,6 +8,8 @@ export const AGENT_HARNESSES = [
 	"custom",
 	"codex",
 	"claude-code",
+	"antigravity",
+	"grok-build",
 ] as const
 export const DEFAULT_AGENT_HARNESS = AGENT_HARNESSES[0]
 

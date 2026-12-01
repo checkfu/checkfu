@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema"
+import * as Result from "effect/Result"
 import { productJourneyStep } from "./HarnessProductJourney.ts"
 
 const declaredTools = Schema.decodeUnknownSync(
@@ -50,3 +51,106 @@ export const productModelAnswer = (body: string, native = false) => {
 		? { ...step, tool: modelToolName(body, step.tool, native) ?? step.tool }
 		: step
 }
+
+const decodeChat = Schema.decodeUnknownSync(
+	Schema.fromJsonString(
+		Schema.Struct({
+			messages: Schema.Array(Schema.JsonObject),
+			tools: Schema.optionalKey(
+				Schema.Array(
+					Schema.Struct({
+						function: Schema.Struct({ name: Schema.String }),
+					}),
+				),
+			),
+		}),
+	),
+)
+
+const decodeVendorPrompt = Schema.decodeUnknownResult(
+	Schema.fromJsonString(
+		Schema.Struct({
+			task: Schema.String,
+			history: Schema.Array(
+				Schema.Struct({ role: Schema.Literals(["user", "assistant"]), text: Schema.String }),
+			),
+			tools: Schema.Array(Schema.Struct({ name: Schema.String })),
+			completed_tool_calls: Schema.Array(
+				Schema.Struct({ result: Schema.String, is_error: Schema.Boolean }),
+			),
+		}),
+	),
+)
+
+const isTextBlock = Schema.is(Schema.Struct({ type: Schema.Literal("text"), text: Schema.String }))
+const isContentArray = Schema.is(Schema.Array(Schema.Json))
+
+export const readVendorRequest = (body: string) => {
+	const { messages, tools } = decodeChat(body)
+	for (const message of messages.toReversed()) {
+		if (message["role"] !== "user") {
+			continue
+		}
+		const content = message["content"]
+		const user =
+			typeof content === "string"
+				? content
+				: isContentArray(content)
+					? content
+							.filter(isTextBlock)
+							.map(({ text }) => text)
+							.join("\n")
+					: ""
+		const raw = user.split("\n").find((line) => line.trimStart().startsWith('{"history":'))
+		if (raw === undefined) {
+			continue
+		}
+		const prompt = decodeVendorPrompt(raw)
+		if (Result.isSuccess(prompt)) {
+			return {
+				prompt: prompt.success,
+				grok: tools?.some((tool) => tool.function.name === "CallMcpTool") === true,
+				discovered: messages.some((item) => item["tool_call_id"] === "fixture-discovery"),
+			}
+		}
+	}
+	return undefined
+}
+
+type VendorRequest = NonNullable<ReturnType<typeof readVendorRequest>>
+
+export const vendorToolAnswer = (
+	{ grok, discovered }: VendorRequest,
+	step: ReturnType<typeof productJourneyStep>,
+) => {
+	if ("text" in step) {
+		return step
+	}
+	const tool = step.tool
+	if (!grok) {
+		return {
+			tool: `mcp_checkfu_${tool}`,
+			id: step.id,
+			input: step.input,
+		}
+	}
+	return discovered
+		? {
+				tool: "CallMcpTool",
+				id: step.id,
+				input: { server: "checkfu", toolName: tool, arguments: step.input },
+			}
+		: { tool: "GetMcpTools", id: "fixture-discovery", input: { server: "checkfu", toolName: tool } }
+}
+
+export const productVendorAnswer = (request: VendorRequest) =>
+	vendorToolAnswer(
+		request,
+		productJourneyStep(
+			(_id, index) => {
+				const result = request.prompt.completed_tool_calls[index]
+				return result === undefined ? undefined : { text: result.result, isError: result.is_error }
+			},
+			(name) => request.prompt.tools.some((tool) => tool.name === name),
+		),
+	)

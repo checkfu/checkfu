@@ -1085,7 +1085,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					if (
 						model.id.length > MAX_MODEL_ID_LENGTH ||
 						resolved === null ||
-						!supportsHarnessModel(harness, resolved)
+						!supportsHarnessModel(harness, resolved, customProviders)
 					) {
 						return yield* reject(400, `Harness "${harness}" does not support model "${model.id}".`)
 					}

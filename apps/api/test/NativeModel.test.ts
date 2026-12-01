@@ -1,7 +1,9 @@
 import { meteredModelStream, providerModelPrice } from "../src/Harness/ProviderModelUsage.ts"
 import { MAX_NATIVE_REQUEST_BYTES } from "@checkfu/native-harness/protocol"
+import type * as Schema from "effect/Schema"
 import { expect, it, vi } from "vitest"
 import { makeNativeModel } from "../src/Harness/Native/NativeModel.ts"
+import { makeNativeChat } from "../src/Harness/Native/NativeChat.ts"
 import type { NativeModelScope } from "../src/Harness/Native/NativeModel.ts"
 import { startFakeOpenAIResponsesServer } from "./workerd/FakeOpenAIResponsesServer.ts"
 
@@ -9,6 +11,111 @@ const tool = "cf0_lookup"
 const model = "gpt-5.4"
 const session = "sess_00000000000000000000000000000000"
 const pricing = providerModelPrice("openai", model)
+
+it("settles Chat Completions usage from the trailer after the assistant stops", async () => {
+	const frames =
+		[
+			'data: {"choices":[{"index":0,"delta":{"content":"Gateway reply"},"finish_reason":null}]}',
+			'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}',
+			'data: {"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":25}}}',
+			"data: [DONE]",
+		].join("\n\n") + "\n\n"
+	const settle = vi.fn(async () => {})
+	const body = new Response(frames).body
+	expect(body).not.toBeNull()
+	if (body === null) {
+		throw new Error("Missing test response body.")
+	}
+	const stream = meteredModelStream(
+		body,
+		"openai-completions",
+		{ active: () => true, signal: AbortSignal.timeout(5000) },
+		settle,
+	)
+	expect(await new Response(stream).text()).toBe(frames)
+	expect(settle).toHaveBeenCalledExactlyOnceWith(
+		expect.objectContaining({
+			input_tokens: 75,
+			output_tokens: 20,
+			cache_read_input_tokens: 25,
+		}),
+	)
+})
+
+it("pins vendor Chat Completions and settles real work separately from Grok's local session title", async () => {
+	const frame = (value: Schema.JsonObject) => `data: ${JSON.stringify(value)}\n\n`
+	const choice = (delta: Schema.JsonObject, finish_reason: "tool_calls" | null = null) =>
+		frame({ choices: [{ index: 0, delta, finish_reason }] })
+	const frames =
+		choice({ tool_calls: [{ index: 0, id: "tool-call", type: "function" }] }) +
+		choice({ tool_calls: [{ index: 0, function: { name: "CallMcp" } }] }) +
+		choice({ tool_calls: [{ index: 0, function: { name: "Tool", arguments: "{}" } }] }) +
+		choice({}, "tool_calls") +
+		frame({ choices: [], usage: { prompt_tokens: 6, completion_tokens: 2, cost: 0.000014 } }) +
+		"data: [DONE]\n\n"
+	const upstream = vi.fn<typeof fetch>(
+		async () => new Response(frames, { headers: { "content-type": "text/event-stream" } }),
+	)
+	const record = { begin: vi.fn(async () => {}), settle: vi.fn(async () => {}) }
+	const relay = makeNativeChat(
+		{
+			provider: "openrouter",
+			model,
+			format: "chat-completions",
+			endpoint: new URL("https://openrouter.ai/api/v1/chat/completions"),
+			headers: { authorization: "Bearer server-fixture" },
+			fetch: upstream,
+		},
+		{
+			session,
+			turn: 1,
+			model,
+			pricing,
+			history: [],
+			names: new Set(["CallMcpTool"]),
+			active: () => true,
+			signal: AbortSignal.timeout(5000),
+			record,
+			checkpoint: async () => {},
+			observed: () => {},
+		},
+		true,
+	)
+	const call = (id: string, names: Array<string>) =>
+		relay(
+			new Request("http://checkfu-native.internal", {
+				method: "POST",
+				headers: { authorization: "Bearer caller", "cf-aig-gateway-id": "caller-route" },
+				body: JSON.stringify({
+					model: id,
+					stream: true,
+					store: true,
+					messages: [{ role: "user", content: "Say hello." }],
+					tools: names.map((name) => ({ type: "function", function: { name, parameters: {} } })),
+				}),
+			}),
+		)
+	expect((await call("other-model", [])).status).toBe(403)
+	expect(await (await call(model, ["session_title"])).text()).toContain("Checkfu Session")
+	expect(upstream).not.toHaveBeenCalled()
+	expect(record.begin).not.toHaveBeenCalled()
+	expect(await (await call(model, ["CallMcpTool", "Shell"])).text()).toBe(frames)
+	expect(upstream).toHaveBeenCalledOnce()
+	const [, init] = upstream.mock.calls[0]!
+	expect(new Headers(init?.headers).get("authorization")).toBe("Bearer server-fixture")
+	expect(new Headers(init?.headers).has("cf-aig-gateway-id")).toBe(false)
+	const sent = JSON.parse(String(init?.body))
+	expect(sent.tools).toMatchObject([{ function: { name: "CallMcpTool" } }])
+	expect(sent).not.toHaveProperty("store")
+	expect(record.settle).toHaveBeenCalledExactlyOnceWith(
+		expect.objectContaining({
+			input_tokens: 6,
+			output_tokens: 2,
+			usage_known: true,
+			cost: { type: "provider_reported", micro_usd: 14 },
+		}),
+	)
+})
 
 const request = () =>
 	new Request("http://checkfu-native.internal/v1/responses", {

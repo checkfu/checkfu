@@ -72,9 +72,61 @@ import {
 	createOpenAICompletionsWire,
 	createOpenAIResponsesWire,
 	createProviderModels,
+	resolveChatCompletionsDispatch,
 	synthesizeProviderModel,
 	withDynamicModelLookup,
 } from "../src/Runtime.ts"
+
+it("pins Chat Completions to each gateway's model, endpoint, and credential", async () => {
+	const signal = new AbortController().signal
+	const openrouter = await resolveChatCompletionsDispatch(
+		{ env: { OPENROUTER_API_KEY: "sk-or-fixture" } },
+		{ provider: "openrouter", modelId: "anthropic/claude-sonnet-5.5" },
+		signal,
+	)
+	expect(openrouter?.model).toBe("anthropic/claude-sonnet-5.5")
+	expect(openrouter?.endpoint.href).toBe("https://openrouter.ai/api/v1/chat/completions")
+	expect(openrouter?.headers.get("authorization")).toBe("Bearer sk-or-fixture")
+
+	const cloudflare = await resolveChatCompletionsDispatch(
+		{
+			env: {
+				CLOUDFLARE_GATEWAY_ID: "fixture-gateway",
+				CLOUDFLARE_ACCOUNT_ID: "fixture-account",
+				CLOUDFLARE_AI_API_KEY: "cf-fixture",
+			},
+		},
+		{ provider: "cloudflare-ai-gateway", modelId: "claude-sonnet-5-5" },
+		signal,
+	)
+	expect(cloudflare?.model).toBe("anthropic/claude-sonnet-5-5")
+	expect(cloudflare?.endpoint.href).toBe(
+		"https://api.cloudflare.com/client/v4/accounts/fixture-account/ai/v1/chat/completions",
+	)
+	expect(cloudflare?.headers.get("authorization")).toBe("Bearer cf-fixture")
+	expect(cloudflare?.headers.get("cf-aig-gateway-id")).toBe("fixture-gateway")
+	expect(cloudflare?.headers.has("cf-aig-authorization")).toBe(false)
+
+	const customProviders = parseCustomProvidersManifest(
+		JSON.stringify({
+			vercel: {
+				name: "Vercel AI Gateway",
+				format: "openai-completions",
+				base_url: "https://ai-gateway.vercel.sh/v1",
+				api_key_env: "CHECKFU_PROVIDER_SECRET_VERCEL_API_KEY",
+				default_model: "anthropic/claude-sonnet-5.5",
+			},
+		}),
+	)
+	const vercel = await resolveChatCompletionsDispatch(
+		{ env: { CHECKFU_PROVIDER_SECRET_VERCEL_API_KEY: "vercel-fixture" }, customProviders },
+		{ provider: "vercel", modelId: "anthropic/claude-sonnet-5.5" },
+		signal,
+	)
+	expect(vercel?.model).toBe("anthropic/claude-sonnet-5.5")
+	expect(vercel?.endpoint.href).toBe("https://ai-gateway.vercel.sh/v1/chat/completions")
+	expect(vercel?.headers.get("authorization")).toBe("Bearer vercel-fixture")
+})
 
 describe("@checkfu/pi-providers catalog & registry", () => {
 	it("resolves bare and explicit built-in models while rejecting undersized legacy models", () => {

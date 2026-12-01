@@ -25,6 +25,9 @@ import {
 	modelToolName,
 	offersTool,
 	productModelAnswer,
+	productVendorAnswer,
+	readVendorRequest,
+	vendorToolAnswer,
 } from "./HarnessProductMessages.ts"
 import {
 	productJourneyPrompt,
@@ -445,7 +448,38 @@ beforeAll(async () => {
 		},
 	])
 	redirectTarget = await startScriptedMessagesServer(() => ({ text: "Unexpected redirect." }))
-	provider = await startScriptedMessagesServer(async ({ body, model }) => {
+	provider = await startScriptedMessagesServer(async ({ body, model, path }) => {
+		if (path?.endsWith("/chat/completions")) {
+			const request = readVendorRequest(body)
+			if (request === undefined) {
+				return { text: "Checkfu vendor harness fixture." }
+			}
+			const { task, history, completed_tool_calls: results } = request.prompt
+			if (task.startsWith(switchRecall)) {
+				const carries = (role: "user" | "assistant", text: string) =>
+					history.filter((message) => message.role === role && message.text === text).length === 1
+				return {
+					text:
+						carries("user", switchSeed) && carries("assistant", switchSeedReply)
+							? switchRecallReply
+							: "Published messages missing or repeated.",
+				}
+			}
+			if (task === previewPrompt) {
+				return heldPreview()
+			}
+			if (task === productJourneyPrompt) {
+				return productVendorAnswer(request)
+			}
+			const ordered = durableToolScript((prompt) => prompt === task)
+			if (ordered === undefined) {
+				return { text: "Checkfu vendor harness fixture." }
+			}
+			const result = results.at(-1)
+			return result === undefined
+				? vendorToolAnswer(request, { tool: ordered.tool, id: ordered.id, input: ordered.input })
+				: { text: ordered.reply(result.result) }
+		}
 		if (model === routedDeepSeekModel) {
 			return {
 				text:
@@ -871,6 +905,8 @@ const productModels = {
 	custom: "research-v1",
 	codex: "gpt-5.4",
 	"claude-code": "anthropic/claude-sonnet-4-6",
+	antigravity: "openrouter/deepseek/deepseek-v4.1-flash",
+	"grok-build": "openrouter/deepseek/deepseek-v4.1-flash",
 } satisfies Record<AgentHarness, string>
 
 it.for(AGENT_HARNESSES)(
@@ -1406,7 +1442,7 @@ it.for(["codex", "claude-code"] as const)(
 )
 
 it(
-	"keeps one Session and its published history across all six runtimes",
+	"keeps one Session and its published history across every runtime",
 	{ tags: ["acceptance", "session-runtime-selection"], timeout: 300_000 },
 	async () => {
 		const {
@@ -1479,7 +1515,16 @@ it(
 			throw new Error("The original runtime did not save its output.")
 		}
 		expect(await fileBytes(saved.id)).toEqual(Buffer.from(switchFileText))
-		const sequence = ["opencode", "pi", "codex", "claude-code", "custom", "deepseek"] as const
+		const sequence = [
+			"opencode",
+			"pi",
+			"codex",
+			"claude-code",
+			"custom",
+			"antigravity",
+			"grok-build",
+			"deepseek",
+		] as const
 		for (const [index, harness] of sequence.entries()) {
 			const change = () =>
 				apiJson(`/v1/sessions/${session.id}/runtime`, {
@@ -1505,6 +1550,14 @@ it(
 				expect(matched.map(({ session_id, model }) => ({ session_id, model }))).toEqual([
 					{ session_id: session.id, model: productModels.custom },
 				])
+			} else if (harness === "antigravity" || harness === "grok-build") {
+				const matched = provider.calls.filter(
+					({ body, path }) =>
+						path?.endsWith("/chat/completions") && readVendorRequest(body)?.prompt.task === prompt,
+				)
+				expect(new Set(matched.map(({ model }) => model))).toEqual(
+					new Set([productModels[harness].slice("openrouter/".length)]),
+				)
 			} else {
 				const matched = provider.calls.filter(({ body }) => body.includes(JSON.stringify(prompt)))
 				expect(matched.map(({ model }) => model)).toEqual([

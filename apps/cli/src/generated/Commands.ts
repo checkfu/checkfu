@@ -155,6 +155,8 @@ const agentsCreateCommand = CommandMake(
 			"custom",
 			"codex",
 			"claude-code",
+			"antigravity",
+			"grok-build",
 		]).pipe(FlagWithDescription("Agent harness. Defaults to pi."), FlagOptional),
 		model: FlagString("model").pipe(
 			FlagWithMetavar("VALUE|JSON|@FILE"),
@@ -431,6 +433,8 @@ const agentsUpdateCommand = CommandMake(
 			"custom",
 			"codex",
 			"claude-code",
+			"antigravity",
+			"grok-build",
 		]).pipe(FlagWithDescription("Agent harness for the new version"), FlagOptional),
 		model: FlagString("model").pipe(
 			FlagWithMetavar("VALUE|JSON|@FILE"),
@@ -3871,6 +3875,8 @@ const modelsListCommand = CommandMake(
 			"custom",
 			"codex",
 			"claude-code",
+			"antigravity",
+			"grok-build",
 		]).pipe(FlagWithDescription("Query parameter harness"), FlagOptional),
 		page: FlagString("page").pipe(
 			FlagWithDescription(
@@ -4326,6 +4332,8 @@ const sessionsSelectRuntimeCommand = CommandMake(
 			"custom",
 			"codex",
 			"claude-code",
+			"antigravity",
+			"grok-build",
 		]).pipe(FlagWithDescription("Body field harness"), FlagOptional),
 		model: FlagString("model").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
