@@ -68,6 +68,11 @@ export const openCodeRequestUsage = (options: {
 			if (!active()) {
 				throw new Error("OpenCode's model request belongs to an inactive turn segment.")
 			}
+			const assertActive = () => {
+				if (!active()) {
+					throw new Error("OpenCode's model request lost its turn before dispatch.")
+				}
+			}
 			if (inFlight || failedSegment === message) {
 				throw new Error("OpenCode could not account for another request in this turn segment.")
 			}
@@ -98,14 +103,17 @@ export const openCodeRequestUsage = (options: {
 			})
 			inFlight = true
 			try {
-				await receipts.begin({
-					session_id,
-					request_id,
-					turn: owner.turn,
-					provider: owner.provider,
-					model,
-					pricing_json: JSON.stringify(pricing),
-				})
+				await receipts.begin(
+					{
+						session_id,
+						request_id,
+						turn: owner.turn,
+						provider: owner.provider,
+						model,
+						pricing_json: JSON.stringify(pricing),
+					},
+					assertActive,
+				)
 			} catch (error) {
 				failedSegment = message
 				await receipts.recover().catch(() => undefined)
@@ -123,13 +131,9 @@ export const openCodeRequestUsage = (options: {
 						inFlight = false
 					}))
 			try {
-				if (!active()) {
-					throw new Error("OpenCode's model request lost its turn before dispatch.")
-				}
+				assertActive()
 				await receipts.beforeDispatch(session_id, request_id)
-				if (!active()) {
-					throw new Error("OpenCode's model request lost its turn before dispatch.")
-				}
+				assertActive()
 				dispatched = true
 				const upstream = await fetch(upstreamRequest)
 				if (

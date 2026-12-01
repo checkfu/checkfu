@@ -16,11 +16,11 @@ const owner: HarnessTurnRequest = {
 	unpublishedOperationIds: [],
 }
 const message = "msg_turn-1"
-const request = (signal: AbortSignal = AbortSignal.timeout(10_000)) =>
+const request = (signal: AbortSignal = AbortSignal.timeout(10_000), boundary = message) =>
 	new Request(endpoint, {
 		method: "POST",
 		signal,
-		body: JSON.stringify({ model: owner.modelId, stream: true, metadata: { user_id: message } }),
+		body: JSON.stringify({ model: owner.modelId, stream: true, metadata: { user_id: boundary } }),
 	})
 const receiptStorage = () => {
 	const rows = new Map<string, unknown>()
@@ -35,14 +35,14 @@ const receiptStorage = () => {
 		sync: vi.fn(async () => {}),
 	}
 }
-const transport = (record: ModelUsageRecorder, storage = receiptStorage()) =>
+const transport = (record: ModelUsageRecorder, storage = receiptStorage(), turns = [owner]) =>
 	openCodeRequestUsage({
 		endpoint,
 		session: "sess_00000000000000000000000000000000",
 		record,
 		storage,
-		readRequest: (operation) => (operation === owner.operationId ? owner : undefined),
-		ownsRequest: (operation, id) => operation === owner.operationId && id === message,
+		readRequest: (operation) => turns.find(({ operationId }) => operationId === operation),
+		ownsRequest: (operation, id) => id === `msg_${operation.replace(":", "-")}`,
 	})
 
 it("persists the receipt before admission, dispatch, and final acknowledgement", async () => {
@@ -93,6 +93,60 @@ it("does not dispatch when the turn is interrupted during durable checkpointing"
 		expect(settle).toHaveBeenCalledExactlyOnceWith(
 			expect.objectContaining({
 				request_id: begin.mock.calls[0]?.[0].request_id,
+				usage_known: true,
+				cost: { type: "cancelled_before_dispatch", micro_usd: 0 },
+			}),
+		)
+		expect(storage.kv.get(receiptKey)).toBeUndefined()
+	} finally {
+		fetcher.mockRestore()
+	}
+})
+
+it("does not admit an interrupted turn while recovering a previous receipt", async () => {
+	const caller = new AbortController()
+	const storage = receiptStorage()
+	const begin = vi.fn<ModelUsageRecorder["begin"]>(async () => {})
+	const settle = vi
+		.fn<ModelUsageRecorder["settle"]>(async () => {})
+		.mockRejectedValueOnce(new Error("Ledger acknowledgement was lost."))
+		.mockImplementationOnce(async () => caller.abort())
+	const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+		return new Response(null, { status: 429 })
+	})
+	try {
+		const next = { ...owner, operationId: "turn:2", turn: 2 }
+		const relay = transport({ begin, settle }, storage, [owner, next])
+		await expect(relay.fetch(request())).rejects.toThrow("Ledger acknowledgement was lost.")
+		await expect(relay.fetch(request(caller.signal, "msg_turn-2"))).rejects.toThrow(
+			"lost its turn before dispatch",
+		)
+		expect(begin.mock.calls.map(([input]) => input.turn)).toEqual([1])
+		expect(fetcher).toHaveBeenCalledOnce()
+		expect(settle.mock.calls).toHaveLength(2)
+		expect(settle.mock.calls[1]).toEqual(settle.mock.calls[0])
+		expect(storage.kv.get(receiptKey)).toBeUndefined()
+	} finally {
+		fetcher.mockRestore()
+	}
+})
+
+it("does not admit a turn interrupted while saving the admission checkpoint", async () => {
+	const caller = new AbortController()
+	const storage = receiptStorage()
+	storage.sync.mockImplementationOnce(async () => caller.abort())
+	const begin = vi.fn<ModelUsageRecorder["begin"]>(async () => {})
+	const settle = vi.fn<ModelUsageRecorder["settle"]>(async () => {})
+	const fetcher = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null))
+	try {
+		await expect(
+			transport({ begin, settle }, storage).fetch(request(caller.signal)),
+		).rejects.toThrow("lost its turn before dispatch")
+		expect(begin).not.toHaveBeenCalled()
+		expect(fetcher).not.toHaveBeenCalled()
+		expect(settle).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				close_unadmitted: true,
 				usage_known: true,
 				cost: { type: "cancelled_before_dispatch", micro_usd: 0 },
 			}),
