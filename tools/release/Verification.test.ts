@@ -251,6 +251,36 @@ it("requires every distinct case of a registered journey to pass", () => {
 	expect(status(run("passed", true))).toBe("unverified")
 })
 
+it("accepts a registered journey that reports more cases than its minimum", () => {
+	const journey = journeys.find(
+		(row) => (row.expectedCases ?? 1) > 1 && row.requiredClauses === undefined,
+	)!
+	const evidence: Evidence = {
+		...execution(),
+		group: journey.group,
+		command: command(journey.group),
+		runner: {
+			success: true,
+			testResults: [
+				{
+					name: `/checkout/${journey.file}`,
+					assertionResults: Array.from({ length: journey.expectedCases! + 1 }, (_, index) => ({
+						title: `case ${index}`,
+						fullName: `distinct case ${index}`,
+						status: "passed",
+						tags: ["acceptance", journey.id],
+						failureMessages: [],
+						meta: {},
+					})),
+				},
+			],
+		},
+	}
+	expect(matrix(source, [evidence]).cases.find((row) => row.id === journey.id)?.status).toBe(
+		"passed",
+	)
+})
+
 it.each(["deepseek", "opencode", "codex", "claude-code", "antigravity", "grok-build", "custom"])(
 	"requires the %s executor contract as a runtime guarantee",
 	(harness) => {
@@ -483,7 +513,7 @@ it("requires every OAuth dispatch case with distinct identities, matching source
 	const names = Array.from({ length: expected }, (_, i) => `case ${i}`)
 	expect(run(names)).toBe("passed")
 	expect(run(names.slice(1))).toBe("unverified")
-	expect(run([...names, "extra"])).toBe("unverified")
+	expect(run([...names, "extra"])).toBe("passed")
 	expect(run(names.map(() => "duplicate"))).toBe("unverified")
 	expect(
 		run(
