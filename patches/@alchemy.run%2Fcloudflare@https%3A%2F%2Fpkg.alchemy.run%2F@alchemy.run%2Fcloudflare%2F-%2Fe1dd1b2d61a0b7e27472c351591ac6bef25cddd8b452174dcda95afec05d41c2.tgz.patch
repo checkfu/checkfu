@@ -1,0 +1,49 @@
+diff --git a/lib/Workers/WorkerProvider.js b/lib/Workers/WorkerProvider.js
+index ee8229fe8a2d12a9d14a3946d4d6430e0a7a93f6..d32f0c39b29235544af2818dc8cbf01c4849d831 100644
+--- a/lib/Workers/WorkerProvider.js
++++ b/lib/Workers/WorkerProvider.js
+@@ -3952,6 +3952,20 @@ export const LiveWorkerProvider = () => Provider.effect(Worker, Effect.gen(funct
+                             ? { namespace: resolveNamespaceName(props.namespace) }
+                             : undefined),
+                         ...(props.main !== undefined ? { main: "<source>" } : undefined),
++                        // Durable Object constructors and service contexts are runtime wiring.
++                        // Old state may retain their JSON form even when the export is the same.
++                        ...(props.exports === undefined
++                            ? undefined
++                            : {
++                                    exports: Object.fromEntries(
++                                        Object.entries(props.exports).map(([name, entry]) => {
++                                            if (!isDurableObjectExport(entry))
++                                                return [name, entry];
++                                            const { constructor: _constructor, services: _services, ...descriptor } = entry;
++                                            return [name, descriptor];
++                                        }),
++                                    ),
++                                }),
+                         ...(props.assets
+                             ? {
+                                 assets: {
+diff --git a/src/Workers/WorkerProvider.ts b/src/Workers/WorkerProvider.ts
+index b82db488ce5c4cfa7fa1804f6f196007594dde7b..4b79d4a637f22b669b9e9062f6a1a3cfaffdce8d 100644
+--- a/src/Workers/WorkerProvider.ts
++++ b/src/Workers/WorkerProvider.ts
+@@ -5046,6 +5046,19 @@ export const LiveWorkerProvider = () =>
+                   ? { namespace: resolveNamespaceName(props.namespace) }
+                   : undefined),
+                 ...(props.main !== undefined ? { main: "<source>" } : undefined),
++                // Durable Object constructors and service contexts are runtime wiring.
++                // Old state may retain their JSON form even when the export is the same.
++                ...(props.exports === undefined
++                  ? undefined
++                  : {
++                      exports: Object.fromEntries(
++                        Object.entries(props.exports).map(([name, entry]) => {
++                          if (!isDurableObjectExport(entry)) return [name, entry];
++                          const { constructor: _constructor, services: _services, ...descriptor } = entry;
++                          return [name, descriptor];
++                        }),
++                      ),
++                    }),
+                 ...(props.assets
+                   ? {
+                       assets: {

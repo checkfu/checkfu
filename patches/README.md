@@ -7,3 +7,7 @@ The frozen dependency install applies this patch to the pinned build of `@alchem
 The patch also models the shared path-segment check as a nonempty string that excludes slash, backslash, and the two dot segments. Other patterns remain explicitly unread in the proof report. The runtime codec is unchanged.
 
 Remove the patch and its manifest and lockfile entries when the pinned build supports both capabilities. Update the dependency patch guard in the setup action at the same time.
+
+## Cloudflare Worker export comparison
+
+The pinned Cloudflare provider patch omits Durable Object constructor and service context representations when comparing Worker exports for plan equality. Saved state may contain their serialized forms. The comparison retains export names, kinds, and storage declarations. The provider still compares bundle and deployment metadata hashes before it checks the export declarations. Remove the patch and its manifest, lockfile, and setup guard entries when the pinned provider includes the fix.
