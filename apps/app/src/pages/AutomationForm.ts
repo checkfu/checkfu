@@ -19,7 +19,7 @@ import {
 } from "../api.ts"
 import { draftOf, emptyDraft, localTimezone, scheduleOf } from "../automation-form-draft.ts"
 import type { AutomationDraft } from "../automation-form-draft.ts"
-import { firingLabel } from "../automation-labels.ts"
+import { cronExpressionDescription, firingLabel } from "../automation-labels.ts"
 import { GetAgent, RefreshAgent } from "../effect-ui/AgentReads.ts"
 import { Automation, Draft, ScheduleSeed } from "../effect-ui/AutomationData.ts"
 import { AutomationChanged } from "../effect-ui/AutomationCache.ts"
@@ -765,8 +765,7 @@ export const AutomationForm = Html.component({
 										: h.div.attrs(sx(styles.columns)).children(
 												text("expression", "Schedule", {
 													required: true,
-													description:
-														"A five-field cron expression that names one minute, such as 0 9 * * 1-5.",
+													description: cronExpressionDescription,
 												}),
 												text("timezone", "Timezone", {
 													required: true,

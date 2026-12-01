@@ -354,6 +354,17 @@ describe("firing times in other years and unknown zones", () => {
 })
 
 describe("firing times", () => {
+	it("includes nonzero seconds in the automation timezone", () => {
+		const now = Date.parse("2027-03-12T12:00:00.000Z")
+		const zone = "America/New_York"
+		expect(firingLabel("2027-03-13T14:00:00Z", zone, now)).not.toContain("9:00:00")
+		expect(firingLabel("2027-03-13T14:00:30Z", zone, now)).toContain("9:00:30")
+		expect(firingLabel("2027-03-14T13:00:30Z", zone, now)).toContain("9:00:30")
+		const future = firingLabel("2032-03-13T14:00:30Z", "UTC", now)
+		expect(future).toContain("2032")
+		expect(future).toContain(":00:30")
+	})
+
 	it("are shown in the automation's own timezone", () => {
 		const label = firingLabel("2026-01-05T14:00:00.000Z", "America/New_York")
 		expect(label).toContain("9:00")
