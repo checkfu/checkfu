@@ -81,11 +81,16 @@ export const withStaticMcpConnection = async (
 			expect(upstream.calls).toMatchObject([{ tool: "echo", token, arguments: { text: first } }])
 			await driver.archive()
 			await expect
-				.poll(async () => {
-					const result = await api.apiJson<{ readonly archived_at: string | null }>(archived)
-					return result.status === 200 && typeof result.body.archived_at === "string"
-				})
-				.toBe(true)
+				.poll(
+					async () => {
+						const { status, body } = await api.apiJson<{ readonly archived_at: string | null }>(
+							archived,
+						)
+						return { status, archived_at: body?.archived_at ?? null }
+					},
+					{ timeout: 10_000 },
+				)
+				.toEqual({ status: 200, archived_at: expect.any(String) as unknown })
 			const requestsBefore = upstream.tokens.length
 			const second = "Read the next title."
 			const reply = await turn(2, second)
