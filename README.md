@@ -240,7 +240,6 @@ Candidate verification exercises the selected source and packages. For a managed
 - [`apps/mcp`](apps/mcp): Generated HTTP MCP Worker
 - [`contracts`](contracts): Public API, SDK, CLI, MCP, and schema compatibility baselines
 - [`packages/authoring`](packages/authoring): Markdown/YAML project parser, validator, and `checkfu-lock.json` codec
-- [`packages/deepseek-durable-objects`](packages/deepseek-durable-objects): Durable DeepSeek session loop for SQLite-backed Durable Objects
 - [`packages/domain`](packages/domain): Event-sourced aggregates, decisions, policies, sagas, views, and Z3 proofs
 - [`packages/native-harness`](packages/native-harness): Container runtime for the native provider SDK harnesses
 - [`packages/pi-providers`](packages/pi-providers): Model catalog, custom provider manifests, and wire adapters

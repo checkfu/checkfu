@@ -1,6 +1,6 @@
 import { resolveSource } from "@alchemy.run/cloudflare/Workers"
 import type { SourceContext, WorkerSourceModule } from "@alchemy.run/cloudflare/Workers"
-import { deepSeekWorkerdBuild } from "deepseek-durable-objects/workerd"
+import { deepSeekWorkerdBuild } from "@checkfu/deepseek-durable-objects/workerd"
 import * as Effect from "effect/Effect"
 
 const withTransport = <Context extends SourceContext>(context: Context): Context => ({
