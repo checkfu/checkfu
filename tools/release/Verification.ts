@@ -122,7 +122,7 @@ const features = {
 	},
 	"automation-context-reuse": {
 		promise:
-			"Run an Automation again with a distinct Session, read its earlier memory and unchanged uploaded bytes, and retain each run's own history",
+			"Rerun an Automation with a new MCP credential, reuse its memory and uploaded bytes, and preserve the earlier Session and its credential pin",
 	},
 	"harness-automation-handoff": {
 		promise:
@@ -616,7 +616,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: features["automation-context-reuse"].promise,
 		surfaces: ["api"],
 		boundary:
-			"native Workers and machine workspaces; real first cron firing and second manual run after a task edit; actual shared memory, immutable file bytes and authenticated MCP; scripted model",
+			"Native Workers and machine workspaces. A manual run after an HTTP edit uses a replacement MCP credential. Independent reads and a counted MCP server verify unchanged input bytes, shared memory and the earlier pin.",
 	},
 	{
 		id: "browser-automation-context-reuse",
@@ -626,7 +626,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: features["automation-context-reuse"].promise,
 		surfaces: ["ui"],
 		boundary:
-			"Chrome saves a follow-up message, retries Run now after a committed response is lost, and opens the manually triggered run. Native Workers, Linux workspace, independent run, file and memory reads, and a local MCP server verify preserved context and one new run.",
+			"Chrome saves a follow-up message and chooses a replacement credential, retries a committed Run now, and opens the resulting run. Native Workers, Linux workspace, and independent Session and MCP observations verify the new pin and retained context.",
 	},
 	{
 		id: "automation-schedule-cli-yaml",
@@ -648,7 +648,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: features["automation-context-reuse"].promise,
 		surfaces: ["cli", "yaml"],
 		boundary:
-			"YAML authors the changed message and the installed CLI previews and applies an update to the same automation, then starts the new run and replays the same request. Independent HTTP verifies both sessions and stored context.",
+			"YAML authors the changed message and credential. The installed CLI previews, applies, and starts the new run with an idempotent request. Independent HTTP and MCP observations verify both Sessions and stored context.",
 	},
 	...(["sdk", "mcp"] as const).flatMap((surface): ReadonlyArray<Journey> =>
 		(["schedule", "reuse"] as const).map((action): Journey => {
@@ -664,8 +664,8 @@ export const journeys: ReadonlyArray<Journey> = [
 				surfaces: [surface],
 				boundary:
 					surface === "mcp"
-						? "An independent MCP client discovers the tools, schedules and edits the automation, then starts the new run. HTTP transfers the file and checks stored context. Native alarms and workspace; protocol fixtures for the model and remote tool."
-						: "The installed SDK uploads the file, schedules and edits the automation, then starts the new run. Native alarms and workspace; independent file, memory and transcript reads and a protocol tool fixture.",
+						? "An independent MCP client discovers tools, schedules the Automation and selects a replacement credential before starting the next run. HTTP and an external MCP endpoint independently verify both Sessions."
+						: "The installed SDK uploads the file, schedules the Automation and selects a replacement credential before starting the next run. Independent file, memory, transcript and MCP observations verify both Sessions.",
 			}
 		}),
 	),
@@ -1686,6 +1686,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	})),
 	{
 		id: "automation-session-inputs",
+		feature: "automation-context-reuse",
 		group: "api",
 		file: suite.automationApi,
 		promise: "Apply Automation resource and Vault settings to the Session opened for each run",

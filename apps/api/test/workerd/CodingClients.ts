@@ -21,9 +21,9 @@ import { stageVerificationPackages } from "../../../../tools/release/Build.ts"
 import { cliProcessEnv } from "../../../cli/test/helpers/ProcessEnv.ts"
 import type { CodingDriver } from "./CodingJourney.ts"
 import type { SavedOutputs } from "./PiSessionStack.ts"
-import { automationBody } from "./ScheduledAutomationJourney.ts"
+import { automationBody, automationContextEdit } from "./ScheduledAutomationJourney.ts"
 import type { ScheduleDriver } from "./ScheduledAutomationJourney.ts"
-import { AUTH_HEADERS, TEST_API_KEY, userMessage } from "./WorkerdStack.ts"
+import { AUTH_HEADERS, TEST_API_KEY } from "./WorkerdStack.ts"
 
 const execute = promisify(execFile)
 const decodeId = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))
@@ -213,10 +213,10 @@ export const installCodingClients = async () => {
 					upload: async (filename, text) =>
 						(await sdkDriver.upload(filename, new TextEncoder().encode(text))).id,
 					create: (input) => createAutomation("sdk", automationBody(input), crypto.randomUUID()),
-					edit: async (id, revision, message) => {
+					edit: async (id, revision, change) => {
 						await sdk("editAutomation", {
 							id,
-							body: { revision, initial_events: [userMessage(message)] },
+							body: { revision, ...automationContextEdit(change) },
 						})
 					},
 					run: (id) => runAutomation("sdk", id, crypto.randomUUID()),
@@ -313,11 +313,8 @@ export const installCodingClients = async () => {
 						).toEqual(["unchanged"])
 						return {
 							id,
-							updateMessage: async (message: string) => {
-								await writeFile(
-									file,
-									stringify({ ...body, initial_events: [userMessage(message)] }),
-								)
+							updateContext: async (change: Parameters<typeof automationContextEdit>[0]) => {
+								await writeFile(file, stringify({ ...body, ...automationContextEdit(change) }))
 								const preview = await apply<ReadonlyArray<{ readonly action: string }>>([
 									"--dry-run",
 								])
@@ -415,10 +412,10 @@ export const codingMcpClient = async (
 		upload: async (filename, text) =>
 			(await driver.upload(filename, new TextEncoder().encode(text))).id,
 		create: (input) => createAutomation(automationBody(input), crypto.randomUUID()),
-		edit: async (automation_id, revision, message) => {
+		edit: async (automation_id, revision, change) => {
 			await call("automations_updateAutomation", {
 				path: { automation_id },
-				body: { revision, initial_events: [userMessage(message)] },
+				body: { revision, ...automationContextEdit(change) },
 			})
 		},
 		run: (id) => runAutomation(id, crypto.randomUUID()),

@@ -440,11 +440,11 @@ describe("coding through real clients and native Workers", () => {
 						automation = await client.applyAutomation(automationBody(input))
 						return automation.id
 					},
-					edit: async (id, _revision, message) => {
+					edit: async (id, _revision, change) => {
 						if (automation === undefined || automation.id !== id) {
 							throw new Error("The project did not create this automation")
 						}
-						await automation.updateMessage(message)
+						await automation.updateContext(change)
 					},
 					run: (id) => {
 						if (automation === undefined || automation.id !== id) {

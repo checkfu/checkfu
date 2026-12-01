@@ -182,22 +182,28 @@ it.skipIf(!required && !chrome)(
 									await textVisible("No runs yet.")
 									return id
 								},
-								edit: async (id, revision, message) => {
+								edit: async (id, revision, { message, credentialId }) => {
 									await navigate("/automations/" + id)
 									await click("Edit")
 									await fill("Message", message)
+									await choose("Credential for docs", credentialId)
 									await click("Save")
 									await until(async () => {
 										const current = await owner.automations.retrieve(id)
 										return (
 											current.revision > revision &&
+											current.mcp_server_credentials.some(
+												(binding) =>
+													binding.mcp_server_name === "docs" &&
+													binding.credential_id === credentialId,
+											) &&
 											current.initial_events.some(
 												(event) =>
 													event.type === "user.message" &&
 													event.content.some((block) => block.text === message),
 											)
 										)
-									}, "the saved message edit")
+									}, "the saved message and credential edit")
 								},
 								run: async (id) => {
 									await click("Run now")
