@@ -218,7 +218,7 @@ it(
 				if (url === ${JSON.stringify(releaseUrl + "/checkfu-release.json")}) {
 					return new Response(${JSON.stringify(manifest)})
 				}
-				if (String(url) === "https://api.github.com/repos/checkfu/checkfu/git/ref/heads/main") {
+				if (url.split("?")[0] === "https://api.github.com/repos/checkfu/checkfu/git/ref/heads/main") {
 					return Response.json({ref: "refs/heads/main", object: {type: "commit", sha: process.env.UPSTREAM_REVISION}})
 				}
 				if (process.env.UPSTREAM_REVISION === "d".repeat(40)) throw new TypeError("fetch failed")
@@ -265,10 +265,12 @@ it(
 			const lines = result.stderr.split("\n")
 			const message = lines.filter((line) => !line.startsWith("fixture-request: ")).join("\n")
 			const sourceUrl = `https://codeload.github.com/checkfu/checkfu/tar.gz/${revision}`
-			expect(requestsFrom(result.stderr)).toEqual([
+			const requests = requestsFrom(result.stderr)
+			expect(requests).toHaveLength(2)
+			expect(requests[0]?.split("?")[0]).toBe(
 				"https://api.github.com/repos/checkfu/checkfu/git/ref/heads/main",
-				sourceUrl,
-			])
+			)
+			expect(requests[1]).toBe(sourceUrl)
 			expect(result).toMatchObject({ code: 7 })
 			expect(message).toContain(sourceUrl)
 			expect(message).toMatch(/retry/i)
@@ -323,7 +325,7 @@ it.skipIf(
 				globalThis.fetch = async (input) => {
 					const url = typeof input === "object" && "url" in input ? input.url : String(input)
 					process.stderr.write(String(url) + "\\n")
-					if (String(url) === "https://api.github.com/repos/checkfu/checkfu/git/ref/heads/main") {
+					if (url.split("?")[0] === "https://api.github.com/repos/checkfu/checkfu/git/ref/heads/main") {
 						return Response.json({ref: "refs/heads/main", object: {type: "commit", sha: ${JSON.stringify(commit)}}})
 					}
 					return String(url) === ${JSON.stringify(sourceUrl)}

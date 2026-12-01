@@ -784,14 +784,19 @@ describe("managed deployment lifecycle", () => {
 })
 
 describe("deployment downloads", () => {
-	it("resolves main once and downloads that immutable commit even if main moves", async () => {
+	const mainRef = "https://api.github.com/repos/checkfu/checkfu/git/ref/heads/main"
+
+	it("looks up main through a warm cache and pins each archive to the resolved commit", async () => {
 		const calls: Array<string> = []
+		const cached = new Map<string, string>()
 		let main = first
 		const distribution = makeGithubDistribution(async (input) => {
 			const url = typeof input === "object" && "url" in input ? input.url : String(input)
 			calls.push(url)
-			if (url === "https://api.github.com/repos/checkfu/checkfu/git/ref/heads/main") {
-				return Response.json({ ref: "refs/heads/main", object: { type: "commit", sha: main } })
+			if (url.split("?")[0] === mainRef) {
+				const revision = cached.get(url) ?? main
+				cached.set(url, revision)
+				return Response.json({ ref: "refs/heads/main", object: { type: "commit", sha: revision } })
 			}
 			return new Response("source")
 		})
@@ -801,11 +806,13 @@ describe("deployment downloads", () => {
 		await expect(distribution.source(selected, signal())).resolves.toEqual(
 			new TextEncoder().encode("source"),
 		)
-		expect(calls).toEqual([
-			"https://api.github.com/repos/checkfu/checkfu/git/ref/heads/main",
-			`https://codeload.github.com/checkfu/checkfu/tar.gz/${first}`,
-		])
 		await expect(distribution.latest(signal())).resolves.toBe(second)
+		expect(calls.map((url) => url.split("?")[0])).toEqual([
+			mainRef,
+			`https://codeload.github.com/checkfu/checkfu/tar.gz/${first}`,
+			mainRef,
+		])
+		expect(calls[1]).toBe(`https://codeload.github.com/checkfu/checkfu/tar.gz/${first}`)
 	})
 	it("refuses unavailable, invalid and oversized main metadata before downloading source", async () => {
 		for (const response of [
@@ -826,7 +833,7 @@ describe("deployment downloads", () => {
 				return response
 			})
 			await expect(distribution.latest(signal())).rejects.toThrow()
-			expect(calls).toEqual(["https://api.github.com/repos/checkfu/checkfu/git/ref/heads/main"])
+			expect(calls.map((url) => url.split("?")[0])).toEqual([mainRef])
 		}
 	})
 	it("reports a failed source download", async () => {
