@@ -178,13 +178,32 @@ it(
 		const tag = "v1.2.3"
 		const releaseApi = "https://api.github.com/repos/checkfu/checkfu/releases/latest"
 		const releaseUrl = `https://github.com/checkfu/checkfu/releases/download/${tag}`
+		const archiveUrl = `${releaseUrl}/checkfu-source.tar.gz`
 		const digest = `sha256:${"a".repeat(64)}`
 		const integrity = `sha512-${"A".repeat(86)}==`
+		const archive = async (protocol: number) => {
+			const body = JSON.stringify({ protocol })
+			return gzipSync(
+				await packTar([
+					{
+						header: {
+							name: "source/checkfu.deployment.json",
+							type: "file",
+							size: Buffer.byteLength(body),
+						},
+						body,
+					},
+				]),
+			)
+		}
+		const altered = (await archive(1)).toString("base64")
 		const manifest = JSON.stringify({
 			version: 1,
 			tag,
 			revision: "b".repeat(40),
-			source_digest: digest,
+			source_digest: `sha256:${createHash("sha256")
+				.update(await archive(3))
+				.digest("hex")}`,
 			storage_lock_digest: digest,
 			workspace_image: digest,
 			native_image: digest,
@@ -218,6 +237,9 @@ it(
 				if (url === ${JSON.stringify(releaseUrl + "/checkfu-release.json")}) {
 					return new Response(${JSON.stringify(manifest)})
 				}
+				if (url === ${JSON.stringify(archiveUrl)} && process.env.UPSTREAM_REVISION === "altered") {
+					return new Response(Buffer.from(${JSON.stringify(altered)}, "base64"))
+				}
 				if (url.split("?")[0] === "https://api.github.com/repos/checkfu/checkfu/git/ref/heads/main") {
 					return Response.json({ref: "refs/heads/main", object: {type: "commit", sha: process.env.UPSTREAM_REVISION}})
 				}
@@ -245,13 +267,15 @@ it(
 				.split("\n")
 				.filter((line) => line.startsWith("fixture-request: "))
 				.map((line) => line.slice("fixture-request: ".length))
+		const releaseRequests = [releaseApi, `${releaseUrl}/checkfu-release.json`, archiveUrl]
 		const stable = await deploy("stable", "--yes").catch(rejected)
 		expect(stable).toMatchObject({ code: 7 })
-		expect(requestsFrom(stable.stderr)).toEqual([
-			releaseApi,
-			`${releaseUrl}/checkfu-release.json`,
-			`${releaseUrl}/checkfu-source.tar.gz`,
-		])
+		expect(requestsFrom(stable.stderr)).toEqual(releaseRequests)
+		const corrupt = await deploy("altered", "--yes").catch(rejected)
+		expect(corrupt).toMatchObject({ code: 2 })
+		expect(corrupt.stderr).toContain("The release source archive failed its integrity check")
+		expect(requestsFrom(corrupt.stderr)).toEqual(releaseRequests)
+		await expect(stat(join(config, "deploy", "stages"))).rejects.toMatchObject({ code: "ENOENT" })
 		const unavailable = await deploy("unavailable", "--yes").catch(rejected)
 		expect(unavailable).toMatchObject({
 			code: 2,
