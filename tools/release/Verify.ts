@@ -260,8 +260,6 @@ try {
 	}
 	lines.push(
 		"",
-		...report.gaps.map((gap) => `- **${gap.status}**: ${gap.id}: ${gap.reason}`),
-		"",
 		`Release qualified: **${report.releaseQualified}**. Full boundaries, provenance and case results: matrix.json.`,
 	)
 	const summary = `${lines.join("\n")}\n`

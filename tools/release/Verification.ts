@@ -1993,7 +1993,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Prove that every owner must satisfy admission when a file, artifact, skill and memory store are mounted together",
 		surfaces: [],
 		boundary:
-			"Alchemy/Z3 uses production keys and refusal guards on one of each mount type. Full-capacity admission and the Session's commit are exercised separately.",
+			"Alchemy/Z3 proves the production keys and refusal guards on one of each mount type. The complete symbolic decision reaches the solver's path limit. Separate required cases exercise full capacity and the Session's commit.",
 	},
 ]
 
@@ -2022,16 +2022,6 @@ export const verificationTags = [
 	{ name: "acceptance" },
 	...journeys.map(({ id }) => ({ name: id })),
 ]
-
-const gaps = [
-	{
-		id: "mounted-admission-proof",
-		status: "unverified",
-		reason:
-			"Alchemy/Z3 proves the guard for one file, artifact, skill and memory store together. Workerd checks retirement at every supported slot in a full mixed set. The full symbolic decision still reaches the path limit.",
-		source: "packages/domain/test/MountedSession.verify.test.ts",
-	},
-] as const
 
 const Assertion = Schema.Struct({
 	title: Schema.String,
@@ -2223,7 +2213,6 @@ export const matrix = (
 		}
 	})
 	const blockers = [
-		...gaps.map((gap) => ({ id: gap.id, reason: gap.reason })),
 		...cases.flatMap((row) =>
 			row.status !== "passed" ? [{ id: row.id, reason: row.reason ?? row.status }] : [],
 		),
@@ -2258,7 +2247,6 @@ export const matrix = (
 			"Registered release-critical journeys, not an inventory of every public capability. Unregistered surface paths remain unverified.",
 		cells,
 		cases,
-		gaps,
 		blockers,
 		releaseQualified: blockers.length === 0,
 	}

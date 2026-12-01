@@ -522,8 +522,48 @@ it("requires each admission guard independently and preserves its proof scope", 
 	})
 	expect(report.cases.find(({ id }) => id === "memory-admission-guard")?.status).toBe("unverified")
 	expect(report.blockers.map(({ id }) => id)).toContain("memory-admission-guard")
-	expect(report.gaps.map(({ id }) => id)).toContain("mounted-admission-proof")
 	expect(report.cases.find(({ id }) => id === "mounted-admission-races")?.status).toBe("unverified")
+})
+
+it("requires the mixed mount proof and the full-capacity Worker case independently", () => {
+	const proof = "mixed-mount-admission-guard"
+	const capacity = "mixed-mount-capacity"
+	const results = execution().runner!.testResults[0]!.assertionResults[0]!
+	const run = (id: string, group: Group, file: string, status = "passed"): Evidence => ({
+		...execution(),
+		group,
+		command: command(group),
+		runner: {
+			success: status === "passed",
+			testResults: [
+				{
+					name: `/checkout/${file}`,
+					assertionResults: [{ ...results, status, tags: ["acceptance", id] }],
+				},
+			],
+		},
+	})
+	const proofFile = "packages/domain/test/MountedSession.verify.test.ts"
+	const capacityFile = "apps/api/test/workerd/SessionAdmission.workerd.ts"
+	const proofRun = run(proof, "domain", proofFile)
+	const capacityRun = run(capacity, "machines", capacityFile)
+	const blockersFor = (runs: ReadonlyArray<Evidence>) =>
+		new Set(
+			matrix(source, runs)
+				.blockers.map(({ id }) => id)
+				.filter((id) => id === proof || id === capacity),
+		)
+	expect(blockersFor([proofRun])).toEqual(new Set([capacity]))
+	expect(blockersFor([capacityRun])).toEqual(new Set([proof]))
+	expect(blockersFor([proofRun, run(capacity, "machines", capacityFile, "failed")])).toEqual(
+		new Set([capacity]),
+	)
+	expect(blockersFor([run(proof, "domain", proofFile, "failed"), capacityRun])).toEqual(
+		new Set([proof]),
+	)
+	const passing = matrix(source, [proofRun, capacityRun])
+	expect(blockersFor([proofRun, capacityRun]).size).toBe(0)
+	expect(passing.cases.find(({ id }) => id === proof)?.boundary).toContain("solver's path limit")
 })
 
 it("credits only the API evidence that exercises inputs on actual Automation runs", () => {
