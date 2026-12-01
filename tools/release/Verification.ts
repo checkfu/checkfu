@@ -1170,6 +1170,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		}[surface],
 	})),
 	{
+		id: "browser-first-session",
+		group: "browser",
+		file: suite.browser,
+		promise:
+			"Create the first named Session and both prerequisites in one draft, then reopen its saved transcript",
+		surfaces: ["ui"],
+		notApplicable: "This journey drives the dashboard's empty-state setup",
+		boundary:
+			"Chrome and the production dashboard and HTTP/domain handlers, with a simulated model and independent reads for the saved Agent instructions, Environment, and Session",
+	},
+	{
 		id: "browser-agent-create-recovery",
 		feature: "agent-create-recovery",
 		group: "browser",

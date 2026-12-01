@@ -682,3 +682,121 @@ it.skipIf(!required && !chrome)(
 		)
 	},
 )
+
+it.skipIf(!required && !chrome)(
+	"keeps the first session draft while creating its agent and environment inline",
+	{ timeout: 60_000, tags: ["acceptance", "browser-first-session"] },
+	async () => {
+		assert.ok(chrome, "Set CHROME_PATH to run the first session journey.")
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const owner = new Checkfu({
+						baseUrl: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					const title = "Reading list review"
+					const prompt = "Find the unread titles in River Maps and Field Notes."
+					const instructions = "Use only the reading list supplied with each task."
+					let modelId = ""
+					try {
+						await withDashboard(apiFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { evaluate, send } = browser
+								const click = (label: string) =>
+									until(
+										() =>
+											evaluate<boolean>(`[...document.querySelectorAll("button")].some(button => {
+												if (button.disabled || button.textContent.trim() !== ${JSON.stringify(label)}) return false
+												button.click()
+												return true
+											})`),
+										label,
+									)
+								const fill = async (id: string, value: string) => {
+									await until(
+										() =>
+											evaluate<boolean>(`(() => {
+												const input = document.getElementById(${JSON.stringify(id)})
+												if (!input || input.disabled) return false
+												input.focus()
+												input.select()
+												return document.activeElement === input
+											})()`),
+										id,
+									)
+									await send("Input.insertText", { text: value })
+								}
+								const seeSession = () =>
+									until(
+										() =>
+											evaluate<boolean>(`
+												location.pathname.startsWith("/sessions/sess_") &&
+												document.querySelector("h1")?.textContent === ${JSON.stringify(title)} &&
+												document.querySelector('[aria-label="Session transcript"]')?.textContent.includes(${JSON.stringify("Echo: " + prompt)})
+											`),
+										"the named session and its saved assistant reply",
+									)
+								await send("Page.navigate", { url: origin + "/sessions/new" })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await fill("session-title", title)
+								await fill("session-task", prompt)
+								await fill("session-setup-agent", "Reading list helper")
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+											const input = document.getElementById("session-setup-model")
+											if (!input || input.disabled) return false
+											input.focus()
+											return document.activeElement === input
+										})()`),
+									"the Model picker",
+								)
+								modelId = await until(
+									() =>
+										evaluate<string | null>(
+											`document.querySelector("#session-setup-models option")?.value ?? null`,
+										),
+									"a model offered by the production catalog",
+								)
+								await fill("session-setup-model", modelId)
+								await fill("session-setup-instructions", instructions)
+								await click("Create agent")
+								await fill("session-setup-environment", "Reading list workspace")
+								await click("Create environment")
+								await click("Start session")
+								await seeSession()
+								await send("Page.reload")
+								await seeSession()
+							}),
+						)
+						const sessions = (await owner.sessions.list()).data
+						expect(sessions).toHaveLength(1)
+						const [session] = sessions
+						assert.ok(session)
+						expect(session.title).toBe(title)
+						expect(await owner.agents.retrieve(session.agent.id)).toMatchObject({
+							name: "Reading list helper",
+							model: { id: modelId },
+							system: instructions,
+							version: session.agent.version,
+						})
+						expect(await owner.environments.retrieve(session.environment_id)).toMatchObject({
+							name: "Reading list workspace",
+						})
+						expect(
+							(await owner.sessions.events.list(session.id)).data.filter(
+								(event) => event.type === "user.message",
+							),
+						).toMatchObject([{ content: [{ type: "text", text: prompt }] }])
+					} finally {
+						await owner.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)

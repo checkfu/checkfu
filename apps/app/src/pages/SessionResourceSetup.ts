@@ -1,4 +1,4 @@
-import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
+import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
@@ -42,6 +42,7 @@ const Submission = Schema.Struct({ body: Schema.String, key: Schema.String })
 const Message = UiSchema.TaggedEnum({
 	ChangedName: { name: Schema.String },
 	ChangedModel: { model: Schema.String },
+	ChangedInstructions: { instructions: Schema.String },
 	FindModels: {},
 	MoreModels: {},
 	RetryModels: {},
@@ -67,18 +68,31 @@ const setupChoiceOf = (row: typeof SetupChoice.Type | typeof Agent.Type): typeof
 const refused = (error: unknown) =>
 	error instanceof ApiError && [400, 401, 403, 404, 422].includes(error.status)
 class CreateChoice extends Command.Service<CreateChoice>()("dashboard/SessionCreateChoice", {
-	args: { kind: Kind, name: Schema.String, model: Schema.String, key: Schema.String },
+	args: {
+		kind: Kind,
+		name: Schema.String,
+		model: Schema.String,
+		instructions: Schema.NullOr(Schema.String),
+		key: Schema.String,
+	},
 	success: Message,
 	invalidates: ({ kind }) => [
 		ListWorkspaceItems.entry({ kind: kind === "agent" ? "agents" : "environments" }),
 	],
 }) {
-	static readonly layer = this.toLayer(({ kind, name, model, key }) =>
+	static readonly layer = this.toLayer(({ kind, name, model, instructions, key }) =>
 		Effect.promise(async () => {
 			try {
 				const choice =
 					kind === "agent"
-						? await checkfu.agents.create({ name, model: { id: model } }, key)
+						? await checkfu.agents.create(
+								{
+									name,
+									model: { id: model },
+									...(instructions === null ? {} : { system: instructions }),
+								},
+								key,
+							)
 						: await checkfu.environments.create({ name }, key)
 				return Message.Saved({ choice: setupChoiceOf(choice) })
 			} catch (error) {
@@ -115,6 +129,7 @@ export const SessionResourceSetup = Html.component({
 	model: Schema.Struct({
 		name: Schema.String,
 		model: Schema.String,
+		instructions: Schema.String,
 		finding: Schema.Boolean,
 		pending: Schema.Boolean,
 		submission: Schema.NullOr(Submission),
@@ -138,6 +153,7 @@ export const SessionResourceSetup = Html.component({
 		init: ({ props }) => ({
 			name: props.kind === "agent" ? "Assistant" : "Workspace",
 			model: "",
+			instructions: "",
 			finding: false,
 			pending: false,
 			submission: null,
@@ -147,6 +163,7 @@ export const SessionResourceSetup = Html.component({
 		update: {
 			ChangedName: ($, { name }) => $.evolve({ name }),
 			ChangedModel: ($, { model }) => $.evolve({ model, finding: true }),
+			ChangedInstructions: ($, { instructions }) => $.evolve({ instructions }),
 			FindModels: ($) => $.evolve({ finding: true }),
 			MoreModels: ($) => $.loadMore("models"),
 			RetryModels: ($) =>
@@ -161,11 +178,12 @@ export const SessionResourceSetup = Html.component({
 				if (pending || receipt !== null || name === "" || (kind === "agent" && model === "")) {
 					return $.model
 				}
-				const body = JSON.stringify({ name, model })
+				const instructions = $.model.instructions.trim() === "" ? null : $.model.instructions
+				const body = JSON.stringify({ name, model, instructions })
 				const key = submission?.body === body ? submission.key : newIdempotencyKey()
 				return $.evolve({ pending: true, submission: { body, key }, error: null })
 					.emit(Events.Started({ kind }))
-					.run(CreateChoice.make({ kind, name, model, key }))
+					.run(CreateChoice.make({ kind, name, model, instructions, key }))
 			},
 			Saved: ($, { choice }) =>
 				$.evolve({ pending: false, receipt: null }).emit(
@@ -198,7 +216,7 @@ export const SessionResourceSetup = Html.component({
 					? $.model
 					: $.emit(Events.Selected({ kind: $.props.kind, choice: $.props.existing })),
 		},
-		view: (h, { name, model, pending, receipt, error }) => {
+		view: (h, { name, model, instructions, pending, receipt, error }) => {
 			const agent = h.props.kind === "agent"
 			const blocked = pending || receipt !== null
 			const suggestions = valueOf(h.queries.models)
@@ -279,6 +297,24 @@ export const SessionResourceSetup = Html.component({
 												.value(model)
 												.on("focus", Message.FindModels())
 												.on("input", ({ value }) => Message.ChangedModel({ model: value })),
+										],
+									)
+								: null,
+							agent
+								? Field(
+										h,
+										{
+											id: "session-setup-instructions",
+											label: "Agent instructions (optional)",
+											description: "These instructions apply to every session with this agent.",
+										},
+										(attrs) => [
+											Textarea(h)
+												.attrs({ ...attrs, rows: "3" })
+												.value(instructions)
+												.on("input", ({ value }) =>
+													Message.ChangedInstructions({ instructions: value }),
+												),
 										],
 									)
 								: null,

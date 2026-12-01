@@ -2,6 +2,7 @@ import { credentialErrorFor } from "../session-errors.ts"
 import { PageHeader } from "@checkfu/ui/compact-page-header"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { MAX_MESSAGE_TEXT_LENGTH, MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
+import { MAX_TITLE_LENGTH } from "@checkfu/sdk/Schemas"
 import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -874,6 +875,8 @@ const SessionForm = Html.component({
 						Selected: ({ kind, choice }) => Message.SetupSelected({ kind, choice }),
 					},
 				})
+			const formId = "create-session"
+			const form = h.form.attr("id", formId)
 			return h.div.attrs(sx(styles.form)).children(
 				model.receipt === null
 					? null
@@ -921,6 +924,13 @@ const SessionForm = Html.component({
 							.on("input", ({ value }) => Message.ChangedTask({ value })),
 					],
 				),
+				Field(h, { id: "session-title", label: "Session title (optional)" }, (attrs) => [
+					Input(h)
+						.attrs({ ...attrs, form: formId, maxlength: String(MAX_TITLE_LENGTH) })
+						.disabled(blocked)
+						.value(model.title)
+						.on("input", ({ value }) => Message.ChangedTitle({ value })),
+				]),
 				setup
 					? h.div
 							.attrs(sx(styles.fields))
@@ -928,7 +938,7 @@ const SessionForm = Html.component({
 								needsAgent ? setupChoice("agent", agents) : null,
 								needsEnvironment ? setupChoice("environment", environments) : null,
 							)
-					: h.form.on("submit", Message.Submit()).children(
+					: form.on("submit", Message.Submit()).children(
 							h.fieldset
 								.attrs(sx(styles.fields))
 								.disabled(blocked)
@@ -954,12 +964,6 @@ const SessionForm = Html.component({
 										environmentIdOf(model, props),
 										props.environments,
 									),
-									Field(h, { id: "session-title", label: "Title" }, (attrs) => [
-										Input(h)
-											.attrs(attrs)
-											.value(model.title)
-											.on("input", ({ value }) => Message.ChangedTitle({ value })),
-									]),
 									WorkspaceResources(h, resources, mounts.checks, mounts.errors, {
 										tokens: true,
 										add: (kind) => Message.AddedResource({ kind }),
