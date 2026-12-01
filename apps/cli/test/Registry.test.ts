@@ -59,6 +59,7 @@ const registry = (
 		readonly unsafe?: boolean
 		readonly location?: string
 		readonly unavailable?: boolean
+		readonly lostLayerUpload?: "before-store" | "after-store" | "always"
 	} = {},
 ) => {
 	const blobs = [
@@ -73,6 +74,7 @@ const registry = (
 		}),
 	)
 	const stored = new Map<string, Uint8Array>()
+	let lostLayerResponse = false
 	const calls: Array<{
 		readonly url: string
 		readonly method: string
@@ -147,19 +149,93 @@ const registry = (
 		}
 		if (method === "PUT") {
 			const body = new Uint8Array(await new Response(init?.body).arrayBuffer())
+			const loseResponse =
+				options.lostLayerUpload !== undefined &&
+				url.searchParams.get("digest") === digest(blobs[1]!) &&
+				(!lostLayerResponse || options.lostLayerUpload === "always")
 			if (url.pathname.includes("/blobs/uploads/")) {
 				expect(url.searchParams.getAll("state").at(-1)).toBe("keep")
 				expect(digest(body)).toBe(url.searchParams.get("digest"))
 			} else {
 				expect(body).toEqual(manifest)
 			}
+			if (loseResponse && options.lostLayerUpload !== "after-store") {
+				lostLayerResponse = true
+				throw new TypeError("The socket connection was closed unexpectedly")
+			}
 			stored.set(digest(body), body)
+			if (loseResponse) {
+				lostLayerResponse = true
+				throw new TypeError("The socket connection was closed unexpectedly")
+			}
 			return new Response(null, { status: 201 })
 		}
 		throw new Error(`Unexpected destination request ${method} ${url}`)
 	}
 	return { request, calls, stored, manifest, blobs }
 }
+
+it.each([
+	{ failure: "before-store", uploads: 2, starts: 3 },
+	{ failure: "after-store", uploads: 1, starts: 2 },
+] as const)(
+	"recovers a closed layer upload connection ($failure)",
+	async ({ failure, uploads, starts }) => {
+		const r = registry({ lostLayerUpload: failure })
+		await expect(copySandboxImage(tag, target, r.request)).resolves.toContain(digest(r.manifest))
+		const layer = r.blobs[1]!
+		const layerDigest = digest(layer)
+		expect(r.stored.get(layerDigest)).toEqual(layer)
+		expect(
+			r.calls.filter(
+				({ url, method }) =>
+					method === "PUT" && new URL(url).searchParams.get("digest") === layerDigest,
+			),
+		).toHaveLength(uploads)
+		expect(
+			r.calls.filter(
+				({ url, method }) => method === "GET" && url.endsWith(`/blobs/${layerDigest}`),
+			),
+		).toHaveLength(1)
+		expect(
+			r.calls.filter(
+				({ url, method }) => method === "HEAD" && url.endsWith(`/blobs/${layerDigest}`),
+			),
+		).toHaveLength(2)
+		expect(r.calls.filter(({ method }) => method === "POST")).toHaveLength(starts)
+	},
+)
+
+it("ends a repeatedly interrupted layer upload after one retry without publishing the image", async () => {
+	const r = registry({ lostLayerUpload: "always" })
+	await expect(copySandboxImage(tag, target, r.request)).rejects.toThrow("socket connection")
+	const layerDigest = digest(r.blobs[1]!)
+	expect(
+		r.calls.filter(
+			({ url, method }) =>
+				method === "PUT" && new URL(url).searchParams.get("digest") === layerDigest,
+		),
+	).toHaveLength(2)
+	expect(r.stored.has(digest(r.manifest))).toBe(false)
+})
+
+it("does not retry a layer upload after the caller cancels deployment", async () => {
+	const r = registry()
+	const aborted = new AbortController()
+	const reason = new Error("Deployment cancelled")
+	const layerDigest = digest(r.blobs[1]!)
+	const request: typeof fetch = (input, init) => {
+		const url = new URL(String(input))
+		if (init?.method === "PUT" && url.searchParams.get("digest") === layerDigest) {
+			aborted.abort(reason)
+			return Promise.reject(reason)
+		}
+		return r.request(input, init)
+	}
+	await expect(copySandboxImage(tag, target, request, aborted.signal)).rejects.toBe(reason)
+	expect(r.calls.filter(({ method }) => method === "POST")).toHaveLength(2)
+	expect(r.stored.has(digest(r.manifest))).toBe(false)
+})
 
 it("copies a verified Linux image over the registry protocol and reuses it without re-uploading", async () => {
 	const r = registry({ chunked: true, emptyLayer: true })

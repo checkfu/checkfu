@@ -261,7 +261,8 @@ export const copySandboxImage = async (
 		) {
 			throw new Error("Sandbox image layer exceeds the supported size.")
 		}
-		const exists = await push(`${destination}/blobs/${descriptor.digest}`, { method: "HEAD" })
+		const blobUrl = `${destination}/blobs/${descriptor.digest}`
+		const exists = await push(blobUrl, { method: "HEAD" })
 		if (exists.status === 200) {
 			continue
 		}
@@ -278,32 +279,47 @@ export const copySandboxImage = async (
 		}
 		onProgress?.({ action: "uploading", ...part })
 		const uploadStart = new URL(`${destination}/blobs/uploads/`)
-		const start = await checked(await push(uploadStart.href, { method: "POST" }), [202])
-		const location = start.headers.get("location")
-		if (!location) {
-			throw new Error("Cloudflare registry returned no upload location.")
+		const startUpload = async () => {
+			const start = await checked(await push(uploadStart.href, { method: "POST" }), [202])
+			const location = start.headers.get("location")
+			if (!location) {
+				throw new Error("Cloudflare registry returned no upload location.")
+			}
+			const upload = new URL(location, uploadStart)
+			if (
+				upload.origin !== uploadStart.origin ||
+				!upload.pathname.startsWith(uploadStart.pathname) ||
+				upload.pathname === uploadStart.pathname ||
+				upload.username !== "" ||
+				upload.password !== "" ||
+				upload.searchParams.has("digest")
+			) {
+				throw new Error("Cloudflare registry returned an unsafe upload location.")
+			}
+			const query = upload.search
+			upload.search = `${query === "" ? "?" : `${query}&`}digest=${encodeURIComponent(descriptor.digest)}`
+			return upload.href
 		}
-		const upload = new URL(location, uploadStart)
-		if (
-			upload.origin !== uploadStart.origin ||
-			!upload.pathname.startsWith(uploadStart.pathname) ||
-			upload.pathname === uploadStart.pathname ||
-			upload.username !== "" ||
-			upload.password !== "" ||
-			upload.searchParams.has("digest")
-		) {
-			throw new Error("Cloudflare registry returned an unsafe upload location.")
-		}
-		const query = upload.search
-		upload.search = `${query === "" ? "?" : `${query}&`}digest=${encodeURIComponent(descriptor.digest)}`
-		await checked(
-			await push(upload.href, {
+		const writeBlob = (location: string) =>
+			push(location, {
 				method: "PUT",
 				headers: { "Content-Type": "application/octet-stream" },
 				body: blob,
-			}),
-			[201],
-		)
+			})
+		const written = await writeBlob(await startUpload()).catch(async () => {
+			deadlineSignal.throwIfAborted()
+			// The connection may close after the registry committed the blob.
+			const stored = await push(blobUrl, { method: "HEAD" })
+			if (stored.status === 200) {
+				return undefined
+			}
+			await checked(stored, [404])
+			onProgress?.({ action: "uploading", ...part })
+			return writeBlob(await startUpload())
+		})
+		if (written !== undefined) {
+			await checked(written, [201])
+		}
 	}
 	await checked(
 		await push(`${destination}/manifests/${tag}`, {
