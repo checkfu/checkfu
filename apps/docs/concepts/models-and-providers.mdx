@@ -7,6 +7,8 @@ Each Agent names one model. For a Pi Agent, go to **Vaults** in the dashboard an
 
 Changing the selection creates a new Agent version. Sessions use the choice saved on their Agent version. The key is write-only, and Checkfu sends it only to that provider's inference endpoint. Revocation blocks further requests from every Agent version using the key. Servers can also supply default model credentials through environment variables.
 
+Before revoking a key, open **Revoke** in **Vaults** to see the credential ID, then select **Cancel** while you check the Agent versions you intend to keep using. Run `checkfu agents:versions list --agent-id AGENT_ID`, follow each `next_page` with `--page`, and look for the ID in `model.provider_credential_id`. Check the Agent version pinned by each relevant Session, including versions of archived Agents. Versions with no selected credential use the deployment defaults.
+
 Model provider credentials belong to the deployment. A Session with a saved credential can switch to another Pi model from the same provider. To use another provider or runtime, start a Session with an Agent version configured for that choice.
 
 ```sh
