@@ -8,7 +8,7 @@ import { afterEach, expect, it, vi } from "vitest"
 import { listProviderCredentials } from "../src/model-provider-credentials.ts"
 import { AgentForm } from "../src/pages/AgentForm.ts"
 import { ProviderCredentialsPanel } from "../src/pages/VaultsIndex.ts"
-import { choose, mountView, stubApi, submit, type } from "./native-dom.ts"
+import { choose, click, mountView, stubApi, submit, type } from "./native-dom.ts"
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -67,7 +67,7 @@ it("adds a write-only credential and uses its ID when saving an Agent", async ()
 		expect(vault.getByRole("button", { name: "Add credential" })).toHaveProperty("disabled", false),
 	)
 	await submit(input.closest("form"))
-	await vault.findByRole("button", { name: "Revoke Research" })
+	await vault.findByRole("button", { name: "Revoke Research · OpenAI" })
 	await waitFor(() => expect(vault.getByLabelText("API key")).toHaveProperty("value", ""))
 	expect(sent.filter(({ method }) => method === "PUT").map(({ body }) => body)).toEqual([
 		{ display_name: "Research", provider: "openai", key },
@@ -81,12 +81,64 @@ it("adds a write-only credential and uses its ID when saving an Agent", async ()
 	)
 	const option = await form.findByRole<HTMLOptionElement>("option", { name: "Research · OpenAI" })
 	await choose(form.getByLabelText<HTMLSelectElement>("Model credential"), option.value)
+	await waitFor(() =>
+		expect(form.getByRole("button", { name: "Save new version" })).toHaveProperty(
+			"disabled",
+			false,
+		),
+	)
 	await submit(form.container.querySelector("form"))
-	expect(sent.filter(({ method }) => method === "POST").map(({ body }) => body)).toEqual([
-		{
-			version: current.version,
-			model: { id: current.model.id, provider_credential_id: option.value },
-		},
-	])
+	await waitFor(() =>
+		expect(sent.filter(({ method }) => method === "POST").map(({ body }) => body)).toEqual([
+			{
+				version: current.version,
+				model: { id: current.model.id, provider_credential_id: option.value },
+			},
+		]),
+	)
 	expect(form.container.textContent).not.toContain(key)
+})
+
+it("keeps the current provider and ID visible and blocks stale confirmations", async () => {
+	const openai = { id: "pcrd_" + "a".repeat(32), provider: "openai", display_name: "Research" }
+	const router = { id: "pcrd_" + "b".repeat(32), provider: "openrouter", display_name: "Research" }
+	let inventory: "available" | "unavailable" | "removed" = "available"
+	const sent = stubApi(({ method }) => {
+		if (method === "GET") {
+			return inventory === "unavailable"
+				? { status: 503, body: {} }
+				: { body: { data: inventory === "available" ? [openai, router] : [openai] } }
+		}
+		expect(method).toBe("PUT")
+		return { body: router }
+	})
+	const vault = await mountView("/vaults", (container) =>
+		BrowserHost.mountEffect(ProviderCredentialsPanel, Effect.succeed({}), container),
+	)
+	const revoke = await vault.findByRole("button", { name: "Revoke Research · OpenRouter" })
+	await click(revoke)
+	await vault.findByText(
+		`Revoke Research for OpenRouter? Credential ID ${router.id}. Agents using it will need a different credential.`,
+	)
+	const cancel = vault.getByRole("button", { name: "Cancel" })
+	expect(document.activeElement).toBe(cancel)
+	const confirm = vault.getByRole("button", { name: "Revoke credential" })
+	expect(confirm).toHaveProperty("disabled", false)
+	inventory = "unavailable"
+	const name = vault.getByLabelText<HTMLInputElement>("Credential name")
+	const key = vault.getByLabelText<HTMLInputElement>("API key")
+	await type(name, "Refresh inventory")
+	await type(key, "another-fixture-key")
+	await submit(key.closest("form"))
+	await vault.findByText(/Provider credentials could not be loaded/u)
+	expect(confirm).toHaveProperty("disabled", true)
+	inventory = "removed"
+	await click(vault.getByRole("button", { name: "Try again" }))
+	await vault.findByText(/no longer listed/u)
+	expect(confirm).toHaveProperty("disabled", true)
+	await click(cancel)
+	expect(document.activeElement).toBe(
+		vault.getByRole("heading", { name: "Model provider credentials" }),
+	)
+	expect(sent.some(({ method }) => method === "DELETE")).toBe(false)
 })
