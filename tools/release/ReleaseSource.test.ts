@@ -3,8 +3,15 @@ import { appendFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "no
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { gunzipSync } from "node:zlib"
+import { unpackTar } from "modern-tar"
 import { expect, it, vi } from "vitest"
-import { checkoutReleaseSource, ignoredSdkInputs, isDirtyCheckout } from "./ReleaseSource.ts"
+import {
+	archiveReleaseSource,
+	checkoutReleaseSource,
+	ignoredSdkInputs,
+	isDirtyCheckout,
+} from "./ReleaseSource.ts"
 import { verifySource } from "./VerifySource.ts"
 
 it.each(["no", "normal", "all"])(
@@ -177,3 +184,55 @@ it("confines released packages to the recorded source while reporting local comp
 		await rm(root, { recursive: true, force: true })
 	}
 }, 30_000)
+
+it("builds and archives the same Git blobs when attributes request conversions", async () => {
+	const scratch = await mkdtemp(join(tmpdir(), "checkfu-release-attributes-"))
+	const root = join(scratch, "repository")
+	const git = (...arguments_: ReadonlyArray<string>) =>
+		execFileSync("git", arguments_, { cwd: root, encoding: "utf8" })
+	try {
+		await mkdir(root)
+		git("init", "--quiet")
+		await writeFile(
+			join(root, ".gitattributes"),
+			"line.txt text eol=crlf\nfiltered.txt filter=fixture export-ignore\n",
+		)
+		await writeFile(join(root, "line.txt"), "committed\n")
+		await writeFile(join(root, "filtered.txt"), "committed\n")
+		git("add", ".gitattributes", "line.txt", "filtered.txt")
+		git(
+			"-c",
+			"user.name=Fixture",
+			"-c",
+			"user.email=fixture@example.test",
+			"-c",
+			"commit.gpgsign=false",
+			"commit",
+			"--quiet",
+			"-m",
+			"Fixture",
+		)
+		const commit = git("rev-parse", "HEAD").trim()
+		const config = join(scratch, "global-config")
+		await writeFile(config, '[filter "fixture"]\n\tsmudge = sed s/committed/converted/\n')
+		vi.stubEnv("GIT_CONFIG_GLOBAL", config)
+		await rm(join(root, "line.txt"))
+		await rm(join(root, "filtered.txt"))
+		git("checkout-index", "--force", "--all")
+		expect(await readFile(join(root, "line.txt"), "utf8")).toBe("committed\r\n")
+		expect(await readFile(join(root, "filtered.txt"), "utf8")).toBe("converted\n")
+
+		const source = await checkoutReleaseSource(root, commit, scratch)
+		const archive = await archiveReleaseSource(source, commit, "checkfu/")
+		const entries = await unpackTar(gunzipSync(archive))
+		for (const file of ["line.txt", "filtered.txt"]) {
+			const expected = git("show", `${commit}:${file}`)
+			expect(await readFile(join(source, file), "utf8")).toBe(expected)
+			const entry = entries.find(({ header }) => header.name === `checkfu/${file}`)
+			expect(new TextDecoder().decode(entry?.data)).toBe(expected)
+		}
+	} finally {
+		vi.unstubAllEnvs()
+		await rm(scratch, { recursive: true, force: true })
+	}
+}, 25_000)

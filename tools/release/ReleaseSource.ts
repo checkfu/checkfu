@@ -22,21 +22,24 @@ const releaseGitEnvironment = () => {
 	return env
 }
 
-export const releaseGit = (cwd: string, ...arguments_: ReadonlyArray<string>) =>
+const isolatedGitEnvironment = () => ({
+	...releaseGitEnvironment(),
+	GIT_CONFIG_GLOBAL: devNull,
+	GIT_CONFIG_NOSYSTEM: "1",
+})
+
+const gitText = (env: NodeJS.ProcessEnv, cwd: string, arguments_: ReadonlyArray<string>) =>
 	execFileSync("git", ["--no-replace-objects", ...arguments_], {
 		cwd,
 		encoding: "utf8",
 		timeout: 15_000,
-		env: releaseGitEnvironment(),
+		env,
 	})
 
+export const releaseGit = (cwd: string, ...arguments_: ReadonlyArray<string>) =>
+	gitText(releaseGitEnvironment(), cwd, arguments_)
+
 export const archiveReleaseSource = async (source: string, commit: string, prefix: string) => {
-	const info = join(source, ".git", "info")
-	await mkdir(info, { recursive: true })
-	// Retain the paths and blob contents seen by the package build.
-	await writeFile(join(info, "attributes"), "* -export-ignore -export-subst\n", {
-		flag: "wx",
-	})
 	const { stdout } = await run(
 		"git",
 		[
@@ -53,7 +56,7 @@ export const archiveReleaseSource = async (source: string, commit: string, prefi
 			encoding: "buffer",
 			maxBuffer: 150 * 1024 * 1024,
 			timeout: 60_000,
-			env: { ...releaseGitEnvironment(), GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: "1" },
+			env: isolatedGitEnvironment(),
 		},
 	)
 	return stdout
@@ -112,7 +115,6 @@ export const isDirtyCheckout = (cwd: string): boolean =>
 
 export const checkoutReleaseSource = async (root: string, commit: string, scratch: string) => {
 	const source = join(scratch, "source")
-	const attributes = join(scratch, "attributes")
 	const objectFormat = releaseGit(root, "rev-parse", "--show-object-format").trim()
 	const objects = releaseGit(
 		root,
@@ -121,13 +123,25 @@ export const checkoutReleaseSource = async (root: string, commit: string, scratc
 		"--git-path",
 		"objects",
 	).trim()
-	releaseGit(root, "init", "--quiet", "--template=", `--object-format=${objectFormat}`, source)
-	await writeFile(join(source, ".git", "objects", "info", "alternates"), `${objects}\n`)
-	await writeFile(attributes, "")
-	releaseGit(
+	const isolated = isolatedGitEnvironment()
+	gitText(isolated, scratch, [
+		"init",
+		"--quiet",
+		"--template=",
+		`--object-format=${objectFormat}`,
 		source,
+	])
+	await writeFile(join(source, ".git", "objects", "info", "alternates"), `${objects}\n`)
+	const info = join(source, ".git", "info")
+	await mkdir(info, { recursive: true })
+	// Materialize the committed paths and blobs for both the build and the archive.
+	await writeFile(
+		join(info, "attributes"),
+		"* -text -crlf -eol -filter -ident -working-tree-encoding -export-ignore -export-subst\n",
+	)
+	gitText(isolated, source, [
 		"-c",
-		`core.attributesFile=${attributes}`,
+		`core.attributesFile=${devNull}`,
 		"-c",
 		`core.hooksPath=${join(source, ".git", "hooks")}`,
 		"-c",
@@ -136,6 +150,6 @@ export const checkoutReleaseSource = async (root: string, commit: string, scratc
 		"--quiet",
 		"--detach",
 		commit,
-	)
+	])
 	return source
 }
