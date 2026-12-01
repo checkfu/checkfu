@@ -263,6 +263,19 @@ it("copies a verified Linux image over the registry protocol and reuses it witho
 	expect(r.calls.filter(({ method }) => method === "PUT")).toHaveLength(writes)
 })
 
+it("stops before copying when the selected revision's public image has not been published", async () => {
+	const r = registry()
+	const request: typeof fetch = (input, init) =>
+		String(input) === `https://ghcr.io/v2/checkfu/sandbox/manifests/${tag}`
+			? Promise.resolve(new Response(null, { status: 404 }))
+			: r.request(input, init)
+	await expect(copySandboxImage(tag, target, request)).rejects.toThrow(
+		"https://github.com/checkfu/checkfu/actions/workflows/sandbox-image.yml",
+	)
+	expect(r.calls.map(({ url }) => new URL(url).pathname)).toEqual(["/token"])
+	expect(r.stored.size).toBe(0)
+})
+
 it.each([
 	"owned?state=a%20b~%2f&flag&state=keep",
 	`/v2/${target.repository}/blobs/uploads/owned?state=keep`,

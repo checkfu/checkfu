@@ -191,17 +191,23 @@ const loadSandboxImage = async (
 		),
 		decodeToken,
 	)
+	const taggedManifest = `manifests/${tag}`
 	const source = async (path: string) => {
 		const response = await request(`${ghcr}/v2/${repository}/${path}`, {
 			signal: deadlineSignal,
 			headers: { Authorization: `Bearer ${token}`, Accept: ACCEPT },
 		})
 		if (!response.ok) {
+			if (response.status === 404 && path === taggedManifest) {
+				throw new Error(
+					"The public registry is missing the sandbox image for this Checkfu revision. Retry after the Sandbox images workflow publishes it (https://github.com/checkfu/checkfu/actions/workflows/sandbox-image.yml).",
+				)
+			}
 			throw new Error(`Could not download the Checkfu sandbox image (HTTP ${response.status}).`)
 		}
 		return response
 	}
-	let manifestResponse = await source(`manifests/${tag}`)
+	let manifestResponse = await source(taggedManifest)
 	let manifestBytes = await manifestBody(manifestResponse)
 	if (/image.index|manifest.list/.test(manifestResponse.headers.get("content-type") ?? "")) {
 		const index = decodeJson(manifestBytes, decodeIndex)
