@@ -36,7 +36,7 @@
 			},
 			"Automation.OnlyRunAndFireStartRuns": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\t[\n\t\t\t\tafter.runs === before.runs,\n\t\t\t\tcommand._tag === \"RunAutomation\",\n\t\t\t\tcommand._tag === \"FireAutomation\",\n\t\t\t\tcommand._tag === \"FirePlatformAutomation\",\n\t\t\t\tcommand._tag === \"SettleAutomationPoll\",\n\t\t\t].some((ok) => ok)"
+				"source": "({ before, after, command }) =>\n\t\t\tafter.runs === before.runs ||\n\t\t\t[\n\t\t\t\t\"RunAutomation\",\n\t\t\t\t\"FireAutomation\",\n\t\t\t\t\"FirePlatformAutomation\",\n\t\t\t\t\"SettleAutomationPoll\",\n\t\t\t\t\"StartWorkflowChild\",\n\t\t\t].some((tag) => tag === command._tag)"
 			},
 			"Automation.ScheduledFiringNeedsAnActiveAutomationAndALaterInstant": {
 				"kind": "transition",

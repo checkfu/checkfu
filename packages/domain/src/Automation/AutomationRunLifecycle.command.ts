@@ -7,11 +7,35 @@ import {
 	NonNegativeInt,
 	PositiveInt,
 	ResourceId,
+	SessionId,
 } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import * as Option from "effect/Option"
 
 export const AutomationExecutionStop = Schema.Literals(["finished", "cancelled", "timed_out"])
+
+export const AutomationDelegation = Schema.Union([
+	Schema.Struct({ type: Schema.Literal("agent"), session_id: SessionId, turn: PositiveInt }),
+	Schema.Struct({ type: Schema.Literal("child"), run_id: ResourceId }),
+])
+export type AutomationDelegation = typeof AutomationDelegation.Type
+
+export const AutomationStepPosition = PositiveInt.check(
+	Schema.isLessThanOrEqualTo(MAX_AUTOMATION_RUN_STEPS),
+)
+
+export class AutomationRunDelegationStarted extends Domain.Event(
+	"automation_run.delegation_started",
+	{
+		position: AutomationStepPosition,
+		delegation: AutomationDelegation,
+	},
+) {}
+
+export class RegisterWorkflowAgent extends Domain.Command("RegisterWorkflowAgent", {
+	input: { run_id: ResourceId, position: AutomationStepPosition, session_id: SessionId },
+	events: [AutomationRunDelegationStarted],
+}) {}
 
 const runFields = { automation_id: AutomationId, trigger: AutomationTrigger } as const
 
@@ -52,7 +76,7 @@ export const decodeRecordedSteps = (steps: ReadonlyArray<string> | undefined) =>
 	})
 
 const stepFields = {
-	position: PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_RUN_STEPS)),
+	position: AutomationStepPosition,
 	step: RecordedAutomationStep,
 } as const
 

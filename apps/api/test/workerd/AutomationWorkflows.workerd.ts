@@ -1,0 +1,232 @@
+import type { CreateAutomationBody, TestAutomationBody } from "@checkfu/sdk/Api"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
+import { piSessionHelpers } from "./PiSessionStack.ts"
+import { startAlchemyDev, stripAnsi, userMessage } from "./WorkerdStack.ts"
+
+const start = (stage?: string) =>
+	startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", stage, {
+		fixture: {
+			config: "apps/api/test/workerd/AutomationWorkflowFixture.stack.ts",
+			stack: "AutomationWorkflowFixture",
+			worker: "ApiWorker",
+		},
+	})
+
+const mcpAddress = (logs: ReadonlyArray<string>) =>
+	stripAnsi(logs.join("")).match(/\[McpWorker\] ready at (http:\/\/[^\s]+)/u)?.[1]
+
+type WorkflowGraph = Pick<typeof CreateAutomationBody.Encoded, "start" | "nodes">
+
+const reviewGraph = {
+	start: "review",
+	nodes: {
+		review: {
+			type: "approve",
+			message: "Review the request",
+			then: { approved: "done", declined: null, timed_out: null },
+		},
+		done: { type: "end" },
+	},
+} satisfies WorkflowGraph
+
+const delegationGraph = (id: string): WorkflowGraph => ({
+	start: "child",
+	nodes: {
+		child: { type: "run", automation_id: id, then: { out: "done", error: "done" } },
+		done: { type: "end" },
+	},
+})
+
+describe("automation workflows through native Workers", () => {
+	let worker: Awaited<ReturnType<typeof start>>
+	let agentId: string
+	let environmentId: string
+	const { apiJson, createResource } = piSessionHelpers({
+		baseUrl: () => worker.baseUrl,
+		agentId: () => agentId,
+		environmentId: () => environmentId,
+	})
+	const workflow = (name: string, graph: WorkflowGraph): typeof CreateAutomationBody.Encoded => ({
+		...graph,
+		name,
+		agent: agentId,
+		environment_id: environmentId,
+		initial_events: [userMessage("Review the delivery")],
+	})
+	beforeAll(async () => {
+		worker = await start()
+		const [agent, environment] = await Promise.all([
+			createResource("/v1/agents", { name: "Workflow fixture", model: "gpt-4o-mini" }),
+			createResource("/v1/environments", { name: "Workflow environment" }),
+		])
+		agentId = agent.id
+		environmentId = environment.id
+	}, 240_000)
+	afterAll(async () => {
+		await worker?.stop()
+	}, 30_000)
+
+	describe("installed clients", () => {
+		let installed: Awaited<ReturnType<typeof installCodingClients>>
+		beforeAll(async () => {
+			installed = await installCodingClients()
+		}, 120_000)
+		afterAll(async () => {
+			await installed?.close()
+		}, 30_000)
+		for (const surface of ["sdk", "mcp", "cli", "yaml"] as const) {
+			it(
+				`previews, saves, replays and cancels a workflow through ${surface}`,
+				{
+					timeout: 120_000,
+					tags: ["acceptance", `automation-workflow-${surface}`],
+				},
+				async ({ signal }) => {
+					const client = await installed.connect(worker.baseUrl, agentId, environmentId, signal)
+					if (surface === "mcp") {
+						await expect.poll(() => mcpAddress(worker.logs), { timeout: 30_000 }).toBeDefined()
+					}
+					const mcp =
+						surface === "mcp"
+							? await codingMcpClient(
+									`${mcpAddress(worker.logs)}/mcp`,
+									worker.baseUrl,
+									agentId,
+									environmentId,
+								)
+							: undefined
+					try {
+						const graph = {
+							start: "gate",
+							nodes: {
+								gate: {
+									type: "if",
+									cases: [
+										{
+											when: { all: [{ value: "{{trigger.body.open}}", op: "equals", to: true }] },
+											then: "done",
+										},
+									],
+									else: null,
+								},
+								done: { type: "end", result: "Issue: {{trigger.body.title}}" },
+							},
+						} satisfies Pick<typeof TestAutomationBody.Encoded, "start" | "nodes">
+						const input = { open: false, title: `Workflow ${surface}` }
+						const preview = { ...graph, trigger: { body: { ...input, open: true } } }
+						const transport = surface === "sdk" ? "sdk" : "cli"
+						expect(
+							await (mcp?.previewWorkflow(preview) ?? client.previewWorkflow(transport, preview)),
+						).toMatchObject({
+							verdict: "completed",
+							result: `Issue: ${input.title}`,
+							steps: [{ node: "gate", exit: "case_1" }, { node: "done" }],
+						})
+						const create = async (input: typeof CreateAutomationBody.Encoded) =>
+							surface === "yaml"
+								? (await client.applyAutomation(input)).id
+								: await (mcp?.createAutomation(input, crypto.randomUUID()) ??
+										client.createAutomation(transport, input, crypto.randomUUID()))
+						const id = await create(workflow(input.title, graph))
+						expect((await apiJson(`/v1/automations/${id}`)).body).toMatchObject(graph)
+						const queued = await (mcp?.runWorkflow(id, input) ??
+							client.runWorkflow(transport, id, input))
+						const run = (id: string) => apiJson(`/v1/automation_runs/${id}`)
+						await expect
+							.poll(async () => (await run(queued.id)).body, { timeout: 30_000 })
+							.toMatchObject({
+								status: "skipped",
+								steps: [{ node: "gate", exit: "else" }],
+							})
+						const key = crypto.randomUUID()
+						const replay = () =>
+							mcp?.replayWorkflow(queued.id, "done", key) ??
+							client.replayWorkflow(transport, queued.id, "done", key)
+						const repeated = await replay()
+						expect(await replay()).toEqual(repeated)
+						await expect
+							.poll(async () => (await run(repeated.id)).body, { timeout: 30_000 })
+							.toMatchObject({
+								status: "succeeded",
+								result: `Issue: ${input.title}`,
+								rerun_of: queued.id,
+								steps: [{ node: "done" }],
+							})
+						const child = await create(workflow(`Review ${surface}`, reviewGraph))
+						const parent = await create(workflow(`Delegate ${surface}`, delegationGraph(child)))
+						const active = await (mcp?.runWorkflow(parent, input) ??
+							client.runWorkflow(transport, parent, input))
+						const childRun = () => apiJson(`/v1/automations/${child}/runs/1`)
+						await expect.poll(childRun, { timeout: 30_000 }).toMatchObject({
+							status: 200,
+							body: { status: "waiting", parent_run_id: active.id },
+						})
+						expect(
+							await (mcp?.cancelWorkflow(active.id) ?? client.cancelWorkflow(transport, active.id)),
+						).toMatchObject({ resolution: "cancelled" })
+						await expect.poll(childRun, { timeout: 30_000 }).toMatchObject({
+							status: 200,
+							body: { status: "cancelled", parent_run_id: active.id },
+						})
+						await expect
+							.poll(() => run(active.id), { timeout: 30_000 })
+							.toMatchObject({
+								status: 200,
+								body: { status: "cancelled" },
+							})
+					} finally {
+						await mcp?.close()
+					}
+				},
+			)
+		}
+	})
+
+	it(
+		"cancels a delegated workflow after a same-stage Worker crash",
+		{ timeout: 290_000, tags: ["acceptance", "workflow-delegation-restart"] },
+		async () => {
+			const create = async (name: string, graph: WorkflowGraph) => {
+				const response = await apiJson<{ readonly id: string }>("/v1/automations", {
+					method: "POST",
+					headers: { "idempotency-key": crypto.randomUUID() },
+					body: workflow(name, graph),
+				})
+				expect(response.status, JSON.stringify(response.body)).toBe(201)
+				return response.body.id
+			}
+			const child = await create("Restart review", reviewGraph)
+			const parent = await create("Restart delegation", delegationGraph(child))
+			const queued = await apiJson<{ readonly id: string }>(`/v1/automations/${parent}/run`, {
+				method: "POST",
+			})
+			expect(queued.status, JSON.stringify(queued.body)).toBe(201)
+			const readChild = () => apiJson(`/v1/automations/${child}/runs/1`)
+			const parentPath = `/v1/automation_runs/${queued.body.id}`
+			const waiting = {
+				status: 200,
+				body: { status: "waiting", parent_run_id: queued.body.id, wait: { node: "review" } },
+			}
+			await expect.poll(readChild, { timeout: 30_000 }).toMatchObject(waiting)
+			const stage = worker.stage
+			await worker.crash()
+			worker = await start(stage)
+			expect(await readChild()).toMatchObject(waiting)
+			expect(await apiJson(`${parentPath}/cancel`, { method: "POST" })).toMatchObject({
+				status: 200,
+				body: { resolution: "cancelled" },
+			})
+			await expect.poll(readChild, { timeout: 30_000 }).toMatchObject({
+				status: 200,
+				body: { status: "cancelled", parent_run_id: queued.body.id, steps: [] },
+			})
+			await expect
+				.poll(() => apiJson(parentPath), { timeout: 30_000 })
+				.toMatchObject({
+					status: 200,
+					body: { status: "cancelled", steps: [] },
+				})
+		},
+	)
+})

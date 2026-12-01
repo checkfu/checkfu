@@ -32,6 +32,7 @@ on:
           - provider-turns
           - coding-sdk-mcp
           - coding-cli-yaml
+          - workflow-workerd
           - domain
 
 permissions:

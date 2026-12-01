@@ -887,6 +887,7 @@ export interface AutomationEffects<R> {
 	readonly child: (
 		id: string,
 		request: RenderedAutomationChild,
+		position: number,
 	) => Effect.Effect<Json, JudgmentFailure, R>
 }
 
@@ -1362,11 +1363,15 @@ export const walkGraph = <R>(
 				const body = JSON.stringify(input)
 				const child =
 					utf8.encode(body).byteLength <= MAX_AUTOMATION_DELIVERY_BODY_LENGTH
-						? effects?.child(activity, {
-								automation_id: node.automation_id,
-								body,
-								timeout: node.timeout ?? 86_400,
-							})
+						? effects?.child(
+								activity,
+								{
+									automation_id: node.automation_id,
+									body,
+									timeout: node.timeout ?? 86_400,
+								},
+								steps.length + 1,
+							)
 						: Effect.fail({
 								error_type: "workflow_child_input_too_large",
 								message: "The child automation input is too large.",

@@ -16,6 +16,7 @@ const groupRunners = {
 	"provider-turns": { cwd: "apps/api", script: "test:workerd" },
 	"coding-sdk-mcp": { cwd: "apps/api", script: "test:workerd" },
 	"coding-cli-yaml": { cwd: "apps/api", script: "test:workerd" },
+	"workflow-workerd": { cwd: "apps/api", script: "test:workerd" },
 	domain: { cwd: "packages/domain", script: "test" },
 } as const
 export type Group = keyof typeof groupRunners
@@ -37,6 +38,7 @@ const suite = {
 	automationPreviewBrowser: "apps/app/test/browser-automation-preview.test.ts",
 	automationWorkflowBrowser: "apps/app/test/browser-automation-workflow.test.ts",
 	automationWorkflowTools: "apps/api/test/workerd/WorkflowTools.workerd.ts",
+	automationWorkflows: "apps/api/test/workerd/AutomationWorkflows.workerd.ts",
 	automationEditRetryBrowser: "apps/app/test/browser-automation-edit-retry.test.ts",
 	codingBrowser: "apps/app/test/browser-coding-journey.test.ts",
 	browserFiles: "apps/app/test/browser-file-upload.test.ts",
@@ -637,11 +639,11 @@ export const journeys: ReadonlyArray<Journey> = [
 		feature: "automation-workflow",
 		group: "browser",
 		file: suite.automationWorkflowBrowser,
-		promise: "Preview a draft workflow and check that its saved gates appear in run history",
+		promise: "Preview a draft workflow, inspect its run history, and cancel a delegated run",
 		surfaces: ["ui"],
 		notApplicable: "This journey drives the dashboard workflow editor and run trace",
 		boundary:
-			"Chrome, the production dashboard and HTTP/domain handlers, with independent SDK reads for saved configuration and side effects",
+			"Chrome drives the dashboard and HTTP handlers. SDK reads verify the saved workflow, its result, and cancellation of both runs.",
 	},
 	{
 		id: "workflow-tool-custody",
@@ -664,17 +666,26 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"A signed Discord interaction opens the approval. A same-stage Workerd restart preserves the wait, and independent HTTP and Discord reads verify the final result.",
 	},
+	{
+		id: "workflow-delegation-restart",
+		feature: "automation-workflow",
+		group: "workflow-workerd",
+		file: suite.automationWorkflows,
+		promise: "Cancel a parent workflow and its waiting child after a Worker crash",
+		surfaces: ["api"],
+		boundary:
+			"A same-stage Workerd restart recovers the child approval. Separate HTTP reads verify cancellation of the parent and child.",
+	},
 	...(["sdk", "mcp", "cli", "yaml"] as const).map((surface): Journey => ({
 		id: `automation-workflow-${surface}`,
 		feature: "automation-workflow",
-		group: surface === "sdk" || surface === "mcp" ? "coding-sdk-mcp" : "coding-cli-yaml",
-		file: suite.codingClients,
+		group: "workflow-workerd",
+		file: suite.automationWorkflows,
 		usesPackageCandidates: true,
-		promise:
-			"Preview and save a typed workflow, then rerun a skipped delivery from an explicit node",
+		promise: "Preview and save a typed workflow, replay its delivery, and cancel a delegated run",
 		surfaces: [surface],
 		boundary:
-			"Installed SDK or CLI, project YAML, or independent MCP client against native Workers, with separate HTTP reads for the graph, skipped path and replay result",
+			"Installed SDK or CLI, project YAML, or independent MCP client against native Workers. Separate HTTP reads check the graph, replay result, and parent and child cancellation.",
 	})),
 	{
 		id: "browser-automation-edit-retry",

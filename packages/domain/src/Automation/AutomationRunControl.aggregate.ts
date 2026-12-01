@@ -2,9 +2,12 @@ import * as Domain from "@alchemy.run/domain"
 import { MAX_AUTOMATION_RUN_STEPS, ResourceId } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import * as DateTime from "effect/DateTime"
+import * as Struct from "effect/Struct"
 import {
+	AutomationDelegation,
 	AutomationExecutionStop,
 	AutomationRunCancellationRequested,
+	AutomationRunDelegationStarted,
 	AutomationRunExecutionClosed,
 	AutomationRunExecutionOpened,
 	AutomationRunExecutionQueued,
@@ -13,6 +16,7 @@ import {
 	OpenAutomationRunExecution,
 	QueueAutomationRunExecution,
 	RecordAutomationRunStep,
+	RegisterWorkflowAgent,
 	RequestAutomationRunCancellation,
 } from "./AutomationRunLifecycle.command.ts"
 import {
@@ -31,6 +35,7 @@ const AutomationRunControlState = Schema.Struct({
 	queued: Schema.optionalKey(Schema.Literal(true)),
 	cancellation_requested: Schema.optionalKey(Schema.Literal(true)),
 	stop: Schema.optionalKey(AutomationExecutionStop),
+	delegation: Schema.optionalKey(AutomationDelegation),
 	step_count: Schema.optionalKey(
 		Schema.Int.check(
 			Schema.isGreaterThanOrEqualTo(0),
@@ -38,6 +43,17 @@ const AutomationRunControlState = Schema.Struct({
 		),
 	),
 })
+
+export const runCanDelegate = (
+	state: typeof AutomationRunControlState.Type,
+	position: number,
+	now: number,
+) =>
+	state.stop === undefined &&
+	state.cancellation_requested !== true &&
+	state.execution_deadline !== undefined &&
+	now < state.execution_deadline &&
+	position === (state.step_count ?? 0) + 1
 
 export class AutomationRunControl extends Domain.Aggregate("AutomationRunControl", {
 	id: ResourceId,
@@ -51,6 +67,7 @@ export class AutomationRunControl extends Domain.Aggregate("AutomationRunControl
 		RequestAutomationRunCancellation,
 		CloseAutomationRunExecution,
 		RecordAutomationRunStep,
+		RegisterWorkflowAgent,
 	],
 	keyOf: (command) => command.run_id,
 	invariants: {
@@ -82,6 +99,8 @@ export class AutomationRunControl extends Domain.Aggregate("AutomationRunControl
 		StepsOnlyAppend: ({ before, after }) =>
 			(after.step_count ?? 0) === (before.step_count ?? 0) ||
 			(after.step_count ?? 0) === (before.step_count ?? 0) + 1,
+		ClosedRunsKeepTheirDelegation: ({ before, after }) =>
+			before.stop === undefined || before.delegation === after.delegation,
 	},
 	decide: {
 		QueueAutomationRunExecution: (state, command) =>
@@ -95,9 +114,20 @@ export class AutomationRunControl extends Domain.Aggregate("AutomationRunControl
 					],
 		RecordAutomationRunStep: (state, { position, step }) =>
 			state.stop === undefined &&
+			state.cancellation_requested !== true &&
 			state.execution_deadline !== undefined &&
 			position === (state.step_count ?? 0) + 1
 				? [new AutomationRunStepRecorded({ position, step })]
+				: [],
+		RegisterWorkflowAgent: (state, { position, session_id }, ctx) =>
+			state.delegation === undefined &&
+			runCanDelegate(state, position, DateTime.toEpochMillis(ctx.now))
+				? [
+						new AutomationRunDelegationStarted({
+							position,
+							delegation: { type: "agent", session_id, turn: 1 },
+						}),
+					]
 				: [],
 		OpenAutomationRunExecution: (state, cmd) =>
 			state.execution_deadline !== undefined || state.stop !== undefined
@@ -201,9 +231,10 @@ export class AutomationRunControl extends Domain.Aggregate("AutomationRunControl
 			resolution: null,
 		}),
 		"automation_run.step_recorded": (state, { position }) => ({
-			...state,
+			...Struct.omit(state, ["delegation"]),
 			step_count: position,
 		}),
+		"automation_run.delegation_started": (state, { delegation }) => ({ ...state, delegation }),
 		"automation_run.wait_opened": (state, { wait }) => ({ ...state, wait, resolution: null }),
 		"automation_run.wait_resolved": (state, { resolution }) => ({ ...state, resolution }),
 	},

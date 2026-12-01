@@ -104,6 +104,7 @@ import {
 } from "../src/Session/AdmitSession.command.ts"
 import { AdmitMountedSessionDecision } from "../src/Session/AdmitMountedSession.decision.ts"
 import { AdmitSessionDecision } from "../src/Session/AdmitSession.decision.ts"
+import { StartWorkflowChildDecision } from "../src/Automation/WorkflowDelegation.decisions.ts"
 
 class CheckfuLifecycleApi extends Domain.Api("CheckfuLifecycleApi", {
 	model: Checkfu,
@@ -117,20 +118,22 @@ class CheckfuLifecycleApi extends Domain.Api("CheckfuLifecycleApi", {
 	views: ["AgentView", "AgentVersionByNumberView", "EnvironmentView", "SessionView"],
 }) {}
 
-// Variable-participant admissions and guarded archives have dedicated verification and integration tests.
+// Variable-participant admissions, guarded archives, and child admission have dedicated proof and replay tests.
 const CheckfuProofBase: Model.Any & (new (_: never) => object) = Checkfu
 class CheckfuInductiveModel extends CheckfuProofBase {
 	static override readonly decisions = Checkfu.decisions.filter(
 		(decision) =>
 			decision !== AdmitMountedSessionDecision &&
 			decision !== ArchiveAgentIfCurrentDecision &&
-			decision !== ArchiveEnvironmentIfCurrentDecision,
+			decision !== ArchiveEnvironmentIfCurrentDecision &&
+			decision !== StartWorkflowChildDecision,
 	)
 	static override readonly commands = Checkfu.commands.filter(
 		(command) =>
 			command !== AdmitMountedSessionDecision.command &&
 			command !== ArchiveAgentIfCurrentDecision.command &&
-			command !== ArchiveEnvironmentIfCurrentDecision.command,
+			command !== ArchiveEnvironmentIfCurrentDecision.command &&
+			command !== StartWorkflowChildDecision.command,
 	)
 	static override readonly definitions = { ...Checkfu.definitions, decisions: this.decisions }
 }
@@ -340,6 +343,8 @@ const STANDING = {
 	"AutomationRunControl.AnOpenWaitCannotBeReplaced": "proved",
 	"AutomationRunControl.AClosedRunRemainsClosed": "proved",
 	"AutomationRunControl.StepsOnlyAppend": "proved",
+	"AutomationRunControl.ClosedRunsKeepTheirDelegation": "proved",
+	"StartWorkflowAgentRevision.ARevisionStartsOnlyTheNextOwnedTurn": "proved",
 	"ArchiveAutomationIfCurrent.AnArchiveHappensAtTheExpectedRevision": "proved",
 	"AutomationCapacity.ReservedSlotsStayWithinTheLimit": "proved",
 	"AutomationCapacity.SlotsChangeOneAtATime": "proved",

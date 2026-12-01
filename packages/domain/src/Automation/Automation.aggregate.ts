@@ -119,6 +119,25 @@ const fired = (
 		...(platformOrigin === undefined ? {} : { platform_origin: platformOrigin }),
 	})
 
+export const manualAutomationFired = (
+	state: AutomationState,
+	cmd: Pick<
+		RunAutomation,
+		"automation_id" | "incoming_event" | "delivery" | "replay" | "parent" | "platform_origin"
+	>,
+) =>
+	fired(
+		cmd.automation_id,
+		state,
+		"manual",
+		null,
+		cmd.incoming_event,
+		cmd.delivery,
+		cmd.replay,
+		cmd.parent,
+		cmd.platform_origin,
+	)
+
 export class Automation extends Domain.Aggregate("Automation", {
 	id: AutomationId,
 	state: AutomationStateSnapshot,
@@ -188,13 +207,14 @@ export class Automation extends Domain.Aggregate("Automation", {
 		RunsGrowByOneOrNotAtAll: ({ before, after }) =>
 			[after.runs === before.runs, after.runs === before.runs + 1].some((ok) => ok),
 		OnlyRunAndFireStartRuns: ({ before, after, command }) =>
+			after.runs === before.runs ||
 			[
-				after.runs === before.runs,
-				command._tag === "RunAutomation",
-				command._tag === "FireAutomation",
-				command._tag === "FirePlatformAutomation",
-				command._tag === "SettleAutomationPoll",
-			].some((ok) => ok),
+				"RunAutomation",
+				"FireAutomation",
+				"FirePlatformAutomation",
+				"SettleAutomationPoll",
+				"StartWorkflowChild",
+			].some((tag) => tag === command._tag),
 		ScheduledFiringNeedsAnActiveAutomationAndALaterInstant: ({
 			before,
 			after,
@@ -376,22 +396,9 @@ export class Automation extends Domain.Aggregate("Automation", {
 				return new AutomationReplayStartInvalid({ automation_id: ctx.id })
 			}
 			const limit = automationFiringLimit(state, DateTime.toEpochMillis(ctx.now))
-			if (limit !== null) {
-				return new AutomationFiringLimitReached({ automation_id: ctx.id, limit })
-			}
-			return [
-				fired(
-					ctx.id,
-					state,
-					"manual",
-					null,
-					cmd.incoming_event,
-					cmd.delivery,
-					cmd.replay,
-					cmd.parent,
-					cmd.platform_origin,
-				),
-			]
+			return limit === null
+				? [manualAutomationFired(state, cmd)]
+				: new AutomationFiringLimitReached({ automation_id: ctx.id, limit })
 		},
 		FirePlatformAutomation: (state, cmd, ctx) => {
 			if (state.status !== "active") {

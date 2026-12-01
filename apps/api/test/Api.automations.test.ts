@@ -169,25 +169,23 @@ const run = async <A>(
 	systemOneNetwork?: typeof fetch,
 	automationHttpNetwork?: typeof fetch,
 	deadlineSeconds?: number,
+	respond: Parameters<typeof makePiDurableTestLayer>[0] = async (model, context) =>
+		makeAssistantReply(model, null, `Done: ${extractLastUserText(context)}`, 4, 2),
 ): Promise<A> => {
-	const { layer, closeAll } = makePiDurableTestLayer(
-		async (model, context) =>
-			makeAssistantReply(model, null, `Done: ${extractLastUserText(context)}`, 4, 2),
-		{
-			platform: platform.layer,
-			...(automationHttpNetwork === undefined ? {} : { automationHttpNetwork }),
-			...(systemOneNetwork === undefined
-				? {}
-				: {
-						systemOneNetwork,
-						env: {
-							CHECKFU_API_KEY: TEST_API_KEY,
-							OPENAI_API_KEY: "sk-openai-test",
-							TYPESAFE_API_KEY: "workflow-fixture",
-						},
-					}),
-		},
-	)
+	const { layer, closeAll } = makePiDurableTestLayer(respond, {
+		platform: platform.layer,
+		...(automationHttpNetwork === undefined ? {} : { automationHttpNetwork }),
+		...(systemOneNetwork === undefined
+			? {}
+			: {
+					systemOneNetwork,
+					env: {
+						CHECKFU_API_KEY: TEST_API_KEY,
+						OPENAI_API_KEY: "sk-openai-test",
+						TYPESAFE_API_KEY: "workflow-fixture",
+					},
+				}),
+	})
 	const live =
 		deadlineSeconds === undefined
 			? layer
@@ -1507,6 +1505,178 @@ it("cancels a running workflow without starting any later nodes", { timeout: 60_
 		undefined,
 		undefined,
 		fetch,
+	)
+})
+
+it.each(["parent cancellation", "node timeout"] as const)(
+	"stops the child waiting for approval on %s",
+	{ timeout: 25_000 },
+	(stop) => {
+		let now = Date.parse(NOW)
+		const platform = InMemory.make({ now: () => now })
+		return run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const { agentId, environmentId } = yield* prerequisites(apiFetch)
+					const defaults = {
+						agent: agentId,
+						environment_id: environmentId,
+						initial_events: message("Review the request."),
+					}
+					const child = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						...defaults,
+						name: "Review",
+						start: "review",
+						nodes: {
+							review: {
+								type: "approve",
+								message: "Approve",
+								then: { approved: "end", declined: null, timed_out: null },
+							},
+							end: { type: "end" },
+						},
+					})
+					expect(child.status).toBe(201)
+					const parent = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						...defaults,
+						name: "Delegate review",
+						start: "child",
+						nodes: {
+							child: {
+								type: "run",
+								automation_id: child.body.id,
+								timeout: 1,
+								then: { out: "end", error: "end" },
+							},
+							end: { type: "end", result: "The parent routed past its child." },
+						},
+					})
+					expect(parent.status).toBe(201)
+					const queued = yield* call<RunBody>(
+						apiFetch,
+						"POST",
+						`/v1/automations/${parent.body.id}/run`,
+					)
+					const childPath = `/v1/automations/${child.body.id}/runs/1`
+					const waiting = yield* call<RunBody>(apiFetch, "GET", childPath).pipe(
+						Effect.repeat({
+							until: ({ body }) => body.status === "waiting",
+							schedule: Schedule.spaced("50 millis"),
+							times: 30,
+						}),
+					)
+					expect(waiting.body).toMatchObject({ status: "waiting", parent_run_id: queued.body.id })
+					const parentPath = `/v1/automation_runs/${queued.body.id}`
+					if (stop === "parent cancellation") {
+						expect((yield* call(apiFetch, "POST", `${parentPath}/cancel`)).status).toBe(200)
+						expect((yield* call(apiFetch, "GET", parentPath)).body).toMatchObject({
+							status: "cancelled",
+							steps: [],
+						})
+					} else {
+						now += 1001
+						yield* platform.control.drain
+						expect((yield* call(apiFetch, "GET", parentPath)).body).toMatchObject({
+							status: "succeeded",
+							steps: [
+								{ node: "child", exit: "error", error: { type: "workflow_child_timeout" } },
+								{ node: "end" },
+							],
+						})
+					}
+					const stopped = yield* call<RunBody>(apiFetch, "GET", childPath).pipe(
+						Effect.repeat({
+							until: ({ body }) => body.status === "cancelled",
+							schedule: Schedule.spaced("50 millis"),
+							times: 6,
+						}),
+					)
+					expect(stopped.body).toMatchObject({ status: "cancelled", parent_run_id: queued.body.id })
+					expect(
+						(yield* call(apiFetch, "POST", `/v1/automation_runs/${waiting.body.id}/approval`, {
+							node: "review",
+							resolution: "approved",
+						})).status,
+					).toBe(409)
+				}),
+			platform,
+		)
+	},
+)
+
+it("interrupts the active agent turn when its workflow is cancelled", { timeout: 25_000 }, () => {
+	const entered = Promise.withResolvers<void>()
+	const interrupted = Promise.withResolvers<void>()
+	const prompts: Array<string> = []
+	return run(
+		(apiFetch) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Interrupt delegated turn",
+					agent: agentId,
+					environment_id: environmentId,
+					initial_events: message("Hold this workflow turn."),
+					start: "runner",
+					nodes: {
+						runner: { type: "agent", then: { done: "end", needs_action: "end", error: "end" } },
+						end: { type: "end" },
+					},
+				})
+				expect(created.status).toBe(201)
+				const queued = yield* call<RunBody>(
+					apiFetch,
+					"POST",
+					`/v1/automations/${created.body.id}/run`,
+				)
+				yield* Effect.promise(() => entered.promise)
+				const sessionId = `${queued.body.session_id}_runner`
+				expect(
+					(yield* call(apiFetch, "POST", `/v1/sessions/${sessionId}/events`, {
+						events: message("Independent follow-up."),
+					})).status,
+				).toBe(200)
+				const path = `/v1/automation_runs/${queued.body.id}`
+				expect((yield* call(apiFetch, "POST", `${path}/cancel`)).status).toBe(200)
+				expect((yield* call(apiFetch, "GET", path)).body).toMatchObject({
+					status: "cancelled",
+					steps: [],
+				})
+				const stopped = yield* Effect.promise(() => interrupted.promise).pipe(
+					Effect.timeoutOption("2 seconds"),
+				)
+				expect(Option.isSome(stopped)).toBe(true)
+				const session = yield* waitForSession(
+					apiFetch,
+					sessionId,
+					({ status, turn }) => status === "idle" && turn === 2,
+				)
+				expect(session).toMatchObject({ automation_run: { run_id: queued.body.id }, turn: 2 })
+				expect(prompts).toEqual(["Hold this workflow turn.", "Independent follow-up."])
+			}),
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		async (model, context, signal) => {
+			const prompt = extractLastUserText(context)
+			prompts.push(prompt)
+			if (prompt === "Independent follow-up.") {
+				return makeAssistantReply(model, null, "Still available.", 4, 2)
+			}
+			entered.resolve()
+			return new Promise((_resolve, reject) => {
+				const stop = () => {
+					interrupted.resolve()
+					reject(signal?.reason)
+				}
+				if (signal?.aborted === true) {
+					stop()
+				} else {
+					signal?.addEventListener("abort", stop, { once: true })
+				}
+			})
+		},
 	)
 })
 

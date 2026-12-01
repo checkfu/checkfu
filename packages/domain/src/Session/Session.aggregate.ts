@@ -129,7 +129,7 @@ export const shouldDrainQueue = (pending_user_messages: number, stop_reason: Sto
 
 const runtimeOf = ({ runtime }: ActiveState) => (runtime === undefined ? {} : { runtime })
 
-const startTurn = (state: ActiveState) =>
+export const startTurn = (state: ActiveState) =>
 	new SessionStatusRunning({ turn: state.turn + 1, ...runtimeOf(state) })
 
 const endTurn = (running: RunningState, stop_reason: StopReason) => {

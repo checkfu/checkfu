@@ -208,7 +208,7 @@
 			},
 			"Automation.OnlyRunAndFireStartRuns": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\t[\n\t\t\t\tafter.runs === before.runs,\n\t\t\t\tcommand._tag === \"RunAutomation\",\n\t\t\t\tcommand._tag === \"FireAutomation\",\n\t\t\t\tcommand._tag === \"FirePlatformAutomation\",\n\t\t\t\tcommand._tag === \"SettleAutomationPoll\",\n\t\t\t].some((ok) => ok)"
+				"source": "({ before, after, command }) =>\n\t\t\tafter.runs === before.runs ||\n\t\t\t[\n\t\t\t\t\"RunAutomation\",\n\t\t\t\t\"FireAutomation\",\n\t\t\t\t\"FirePlatformAutomation\",\n\t\t\t\t\"SettleAutomationPoll\",\n\t\t\t\t\"StartWorkflowChild\",\n\t\t\t].some((tag) => tag === command._tag)"
 			},
 			"Automation.ScheduledFiringNeedsAnActiveAutomationAndALaterInstant": {
 				"kind": "transition",
@@ -1117,6 +1117,14 @@
 			"UpdateAutomation.AnUpdateStoresOnlyAUsableGraph": {
 				"kind": "transition",
 				"source": "({ before, after, command }) =>\n\t\t\tafter.automation.revision === before.automation.revision ||\n\t\t\tisUsableGraphText(command.graph, command.text)"
+			},
+			"AutomationRunControl.ClosedRunsKeepTheirDelegation": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.stop === undefined || before.delegation === after.delegation"
+			},
+			"StartWorkflowAgentRevision.ARevisionStartsOnlyTheNextOwnedTurn": {
+				"kind": "transition",
+				"source": "({ before, after, command, events }) =>\n\t\t\t\tevents.length === 0 ||\n\t\t\t\tBoolean.every([\n\t\t\t\t\tbefore.run.stop === undefined,\n\t\t\t\t\tbefore.run.cancellation_requested !== true,\n\t\t\t\t\tbefore.run.delegation?.type === \"agent\" &&\n\t\t\t\t\t\tbefore.run.delegation.session_id === command.session_id &&\n\t\t\t\t\t\tbefore.run.delegation.turn === command.previous_turn,\n\t\t\t\t\tbefore.session._tag === \"Idle\" && before.session.turn === command.previous_turn,\n\t\t\t\t\tafter.session._tag === \"Running\" && after.session.turn === command.previous_turn + 1,\n\t\t\t\t\tafter.run.delegation?.type === \"agent\" &&\n\t\t\t\t\t\tafter.run.delegation.session_id === command.session_id &&\n\t\t\t\t\t\tafter.run.delegation.turn === command.previous_turn + 1,\n\t\t\t\t])"
 			}
 		}
 	}

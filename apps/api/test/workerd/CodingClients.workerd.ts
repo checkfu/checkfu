@@ -3,7 +3,6 @@ import { createInterface } from "node:readline"
 import { accumulateSessionEvent } from "@checkfu/sdk"
 import type { SessionMessagePreview } from "@checkfu/sdk"
 import { SessionStreamEvent } from "@checkfu/sdk/Api"
-import type { TestAutomationBody } from "@checkfu/sdk/Api"
 import * as Schema from "effect/Schema"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
@@ -15,7 +14,7 @@ import { automationBody, scheduledAutomationJourney } from "./ScheduledAutomatio
 import { piSessionHelpers, startPiSessionStack } from "./PiSessionStack.ts"
 import { sessionInterruptionJourney } from "./SessionInterruptionJourney.ts"
 import { withStaticMcpConnection } from "./StaticMcpRevocationJourney.ts"
-import { apiAt, stripAnsi } from "./WorkerdStack.ts"
+import { stripAnsi } from "./WorkerdStack.ts"
 
 const mcpAddress = (logs: ReadonlyArray<string>) =>
 	stripAnsi(logs.join("")).match(/\[McpWorker\] ready at (http:\/\/[^\s]+)/u)?.[1]
@@ -488,102 +487,6 @@ describe("coding through real clients and native Workers", () => {
 						workerLogs: worker.logs,
 						driver,
 					})
-				} finally {
-					await mcp?.close()
-				}
-			},
-		)
-	}
-	for (const surface of ["sdk", "mcp", "cli", "yaml"] as const) {
-		it(
-			`previews, saves, runs and replays a graph through ${surface}`,
-			{
-				timeout: 120_000,
-				tags: ["acceptance", `automation-workflow-${surface}`],
-			},
-			async ({ signal }) => {
-				if (stack === undefined) {
-					throw new Error("The native workflow stack did not start")
-				}
-				const { worker, agentId, environmentId } = stack
-				const { apiJson } = apiAt(() => worker.baseUrl)
-				const client = await installed.connect(worker.baseUrl, agentId, environmentId, signal)
-				const url = mcpAddress(worker.logs)
-				if (surface === "mcp" && url === undefined) {
-					throw new Error("MCP Worker did not announce its address")
-				}
-				const mcp =
-					surface === "mcp"
-						? await codingMcpClient(`${url}/mcp`, worker.baseUrl, agentId, environmentId)
-						: undefined
-				try {
-					const graph = {
-						start: "gate",
-						nodes: {
-							gate: {
-								type: "if",
-								cases: [
-									{
-										when: { all: [{ value: "{{trigger.body.open}}", op: "equals", to: true }] },
-										then: "done",
-									},
-								],
-								else: null,
-							},
-							done: { type: "end", result: "Issue: {{trigger.body.title}}" },
-						},
-					} satisfies Pick<typeof TestAutomationBody.Encoded, "start" | "nodes">
-					const input = { open: false, title: `Workflow ${surface}` }
-					const preview = { ...graph, trigger: { body: { ...input, open: true } } }
-					const transport = surface === "sdk" ? "sdk" : "cli"
-					expect(
-						await (mcp?.previewWorkflow(preview) ?? client.previewWorkflow(transport, preview)),
-					).toMatchObject({
-						verdict: "completed",
-						result: `Issue: ${input.title}`,
-						steps: [{ node: "gate", exit: "case_1" }, { node: "done" }],
-					})
-					const body = {
-						...graph,
-						name: input.title,
-						agent: agentId,
-						environment_id: environmentId,
-						initial_events: [
-							{
-								type: "user.message" as const,
-								content: [{ type: "text" as const, text: "Handle issue" }],
-							},
-						],
-					}
-					const id =
-						surface === "yaml"
-							? (await client.applyAutomation(body)).id
-							: await (mcp?.createAutomation(body, crypto.randomUUID()) ??
-									client.createAutomation(transport, body, crypto.randomUUID()))
-					expect((await apiJson(`/v1/automations/${id}`)).body).toMatchObject(graph)
-					const queued = await (mcp?.runWorkflow(id, input) ??
-						client.runWorkflow(transport, id, input))
-					const run = (id: string) => apiJson(`/v1/automation_runs/${id}`)
-					await expect
-						.poll(async () => (await run(queued.id)).body, { timeout: 30_000 })
-						.toMatchObject({
-							status: "skipped",
-							steps: [{ node: "gate", exit: "else" }],
-						})
-					const key = crypto.randomUUID()
-					const replay = () =>
-						mcp?.replayWorkflow(queued.id, "done", key) ??
-						client.replayWorkflow(transport, queued.id, "done", key)
-					const repeated = await replay()
-					expect(await replay()).toEqual(repeated)
-					await expect
-						.poll(async () => (await run(repeated.id)).body, { timeout: 30_000 })
-						.toMatchObject({
-							status: "succeeded",
-							result: `Issue: ${input.title}`,
-							rerun_of: queued.id,
-							steps: [{ node: "done" }],
-						})
 				} finally {
 					await mcp?.close()
 				}

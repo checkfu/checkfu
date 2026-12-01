@@ -113,6 +113,7 @@ it("requires installed-client journeys to use the exact qualified package record
 		"clients",
 		"coding-sdk-mcp",
 		"coding-cli-yaml",
+		"workflow-workerd",
 		"project",
 		"browser",
 	] as const

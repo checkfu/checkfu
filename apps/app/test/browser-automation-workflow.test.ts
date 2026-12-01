@@ -299,6 +299,70 @@ it.skipIf(!required && !chrome)(
 								status: "succeeded",
 								result: "Approved in dashboard",
 							})
+							const parent = await client.waitForPending(
+								await client.automations.create(
+									{
+										name: "Delegate the inbox review",
+										agent: agent.id,
+										environment_id: env.id,
+										initial_events: [
+											{
+												type: "user.message",
+												content: [{ type: "text", text: "Delegate the review." }],
+											},
+										],
+										start: "child",
+										nodes: {
+											child: {
+												type: "run",
+												automation_id: AutomationId.make(review.id),
+												then: { out: "done", error: "done" },
+											},
+											done: { type: "end" },
+										},
+									},
+									{ idempotencyKey: "automation-delegate-browser" },
+								),
+							)
+							await send("Page.navigate", {
+								url: new URL(`/automations/${parent.id}`, origin).href,
+							})
+							await click("Run now")
+							const approvals = {
+								automation_id: AutomationId.make(review.id),
+								status: "waiting" as const,
+							}
+							await until(
+								async () => (await client.automationRuns.list(approvals)).data.length === 1,
+								"the delegated approval",
+							)
+							await click("Cancel run")
+							await see("Cancelled")
+							const cancelledParents = () =>
+								client.automationRuns.list({
+									automation_id: AutomationId.make(parent.id),
+									status: "cancelled",
+								})
+							const cancelledChildren = () =>
+								client.automationRuns.list({
+									...approvals,
+									status: "cancelled",
+								})
+							await until(async () => {
+								const [parents, children] = await Promise.all([
+									cancelledParents(),
+									cancelledChildren(),
+								])
+								return parents.data.length === 1 && children.data.length === 1
+							}, "both cancelled runs")
+							const [parents, children] = await Promise.all([
+								cancelledParents(),
+								cancelledChildren(),
+							])
+							expect(parents.data).toMatchObject([{ status: "cancelled" }])
+							expect(children.data).toMatchObject([
+								{ status: "cancelled", parent_run_id: parents.data[0]?.id },
+							])
 						}),
 					)
 				})

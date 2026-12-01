@@ -31,3 +31,6 @@ export const recordAutomationFiring = (state: FiringHistory, at: number) =>
 	[...(state.recent_firings ?? []).filter((firing) => firing > at - MINUTE), at].slice(
 		-MAX_AUTOMATION_FIRINGS_PER_MINUTE,
 	)
+
+export const hasAutomationFiringCapacity = (state: FiringHistory, now: number): boolean =>
+	automationFiringLimit(state, now) === null

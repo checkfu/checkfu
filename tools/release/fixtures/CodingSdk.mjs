@@ -40,6 +40,7 @@ const operations = {
 	runAutomation: () => client.automations.run(input.id, { idempotencyKey: input.idempotencyKey }),
 	previewWorkflow: () => client.automations.test(input),
 	runWorkflow: () => client.automations.runWithInput(input.id, { input: input.delivery }),
+	cancelWorkflow: () => client.automationRuns.cancel(input.id),
 	replayWorkflow: () =>
 		client.automationRuns.rerun(input.id, { start: input.start }, { idempotencyKey: input.key }),
 	createInboundBinding: () => client.inboundBindings.create(input),

@@ -30,6 +30,10 @@ import {
 } from "./Automation/GuardedArchives.ts"
 import { AutomationCapacity } from "./Automation/AutomationCapacity.aggregate.ts"
 import { AutomationRunControl } from "./Automation/AutomationRunControl.aggregate.ts"
+import {
+	StartWorkflowAgentRevisionDecision,
+	StartWorkflowChildDecision,
+} from "./Automation/WorkflowDelegation.decisions.ts"
 import { AutomationRunProgress } from "./Automation/AutomationRunProgress.view.ts"
 import { AutomationDecisionFeedback } from "./Automation/AutomationDecisionFeedback.aggregate.ts"
 import {
@@ -149,6 +153,8 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		AdmitSessionWithMessagesDecision,
 		AdmitAutomationDecision,
 		OpenAutomationSessionDecision,
+		StartWorkflowChildDecision,
+		StartWorkflowAgentRevisionDecision,
 		UpdateAutomationDecision,
 		RequestToolActionDecision,
 		PublishMcpToolResultDecision,
