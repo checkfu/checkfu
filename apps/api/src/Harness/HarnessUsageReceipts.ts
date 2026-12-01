@@ -19,7 +19,7 @@ export const makeHarnessUsageReceipts = (
 		custom,
 		openCode,
 		recover: async () => {
-			await Promise.all([deepSeek.recover(), custom.recover(), openCode.recover()])
+			await Promise.all([deepSeek.recover(), custom.recover()])
 		},
 	}
 }
