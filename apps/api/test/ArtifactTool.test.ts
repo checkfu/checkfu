@@ -13,7 +13,7 @@ const fileSize = (entry: number | Uint8Array | "symlink" | undefined) =>
 
 const utf8 = new TextEncoder()
 const workspace = (
-	files: ReadonlyMap<string, number | Uint8Array | "symlink">,
+	files: ReadonlyMap<string, number | Uint8Array<ArrayBuffer> | "symlink">,
 	over: Partial<ArtifactToolPorts> = {},
 ) => {
 	const saved: Array<string> = []
@@ -231,7 +231,7 @@ describe("the save_artifact tool", () => {
 
 	it("accepts an empty reserved directory, neighboring names, and a declaration at the limit", async () => {
 		const { ports, saved } = workspace(
-			new Map([
+			new Map<string, number | Uint8Array<ArrayBuffer>>([
 				["/workspace/_suffix", 1],
 				["/workspace/artifact.json", utf8.encode("{}".padEnd(MAX_ARTIFACT_DECLARATION_BYTES))],
 				["/workspace/assets/_/data", 2],
@@ -262,7 +262,7 @@ describe("the save_artifact tool", () => {
 		],
 	] as const)("refuses an invalid root declaration before saving any files", async (bytes, why) => {
 		const tool = workspace(
-			new Map<string, number | Uint8Array>([
+			new Map<string, number | Uint8Array<ArrayBuffer>>([
 				["/workspace/0.txt", 1],
 				["/workspace/artifact.json", bytes],
 				["/workspace/index.html", 2],

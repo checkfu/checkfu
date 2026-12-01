@@ -91,7 +91,12 @@ it.each([
 			transient: false,
 			message: expect.stringContaining("does not match the requested byte range"),
 		}
-		const client = new Checkfu({ ...common, fetch, headers: { range: "bytes=0-1" }, maxRetries: 2 })
+		const client = new Checkfu({
+			...common,
+			fetch,
+			defaultHeaders: { range: "bytes=0-1" },
+			maxRetries: 2,
+		})
 		try {
 			const content = client.files.content(id, { headers })
 			await expect(content).rejects.toMatchObject(mismatch)
