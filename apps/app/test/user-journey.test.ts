@@ -821,7 +821,9 @@ const scheduleSessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 				).toBe(true)
 			})
 			await waitFor(() =>
-				expect(page.container.textContent).toContain("Machine credential bindings were copied"),
+				expect(page.container.textContent).toContain(
+					"Select Vaults for the copied machine bindings.",
+				),
 			)
 			expect(writes).toHaveLength(0)
 			await click(field(page.container, "Machine access"))
