@@ -646,6 +646,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Chrome drives the dashboard and HTTP handlers. SDK reads verify the saved workflow, its result, and cancellation of both runs.",
 	},
 	{
+		id: "automation-workflow-operators",
+		feature: "automation-workflow",
+		group: "mcp",
+		file: suite.mcp,
+		promise: "Approve a run, resume it with a signal token, and calibrate its recorded decision",
+		surfaces: ["mcp", "sdk"],
+		boundary:
+			"An independent MCP client uses production handlers for approval, delivery and calibration. The SDK retrieves and consumes the signal token and checks the persisted outcome.",
+	},
+	{
 		id: "workflow-tool-custody",
 		feature: "automation-workflow",
 		group: "project",
