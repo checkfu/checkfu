@@ -1,15 +1,11 @@
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
-import { conversationName } from "../Harness/RuntimeConversation.ts"
+import { conversationName } from "./RuntimeConversation.ts"
 import { isAgentHarness } from "@checkfu/sdk/AgentInput"
-import { TurnExecutor } from "../Harness/TurnExecutor.ts"
-import type {
-	RecoveredTurn,
-	TurnControlRoute,
-	TurnExecutorService,
-} from "../Harness/TurnExecutor.ts"
+import { TurnExecutor } from "./TurnExecutor.ts"
+import type { RecoveredTurn, TurnControlRoute } from "./TurnExecutor.ts"
 import { MachineCredentialAccess } from "../MachineCredentialAccess.ts"
 import { describeMachineCredentials } from "../Workspace/MachineCredentials.ts"
-import { resolveHarnessModel, supportsHarnessModel } from "../Harness/AgentHarnessAdmission.ts"
+import { resolveHarnessModel, supportsHarnessModel } from "./AgentHarnessAdmission.ts"
 import {
 	AgentVersionByNumberView,
 	agentVersionLookupKey,
@@ -59,7 +55,6 @@ import * as Context from "effect/Context"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
-import * as Layer from "effect/Layer"
 import * as Schedule from "effect/Schedule"
 import * as Result from "effect/Result"
 import { MemoryStore } from "@checkfu/domain/Memory/MemoryStore.aggregate"
@@ -68,18 +63,17 @@ import {
 	configuredApiCustomProviders,
 	resolveCatalogModel,
 	supportedProvidersDescription,
-} from "./PiCatalog.ts"
-import { turnOperationId } from "../Harness/TurnContract.ts"
+} from "../Pi/PiCatalog.ts"
+import { turnOperationId } from "./TurnContract.ts"
 import type {
 	HarnessActionAnswer,
 	HarnessParkedCall,
 	HarnessTurnOutcome,
 	HarnessTurnRequest,
-} from "../Harness/TurnContract.ts"
+} from "./TurnContract.ts"
 import { HarnessCallFailed, HarnessLimits } from "../HarnessCall.ts"
 import { allowedHostsOf } from "../Workspace/MachineEgress.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
-import type { SessionWorkspacesService } from "../Workspace/SessionWorkspaces.ts"
 import type { RepositoryMount } from "../Workspace/WorkspaceShapes.ts"
 
 const RECORD_RETRY_CAP = "10 seconds"
@@ -281,7 +275,7 @@ const readableAttachments = Effect.fn(function* (resources: ReadonlyArray<Sessio
 	}
 })
 
-export const PiDurableHarnessLive = boundedHarness(
+export const SessionHarnessLive = boundedHarness(
 	Effect.gen(function* () {
 		const agentVersionsByNumber = yield* AgentVersionByNumberView
 		const environments = yield* Environment
@@ -805,28 +799,3 @@ export const PiDurableHarnessLive = boundedHarness(
 		}
 	}),
 )
-
-const NO_WORKSPACES: SessionWorkspacesService = {
-	prepareWorkspace: (_sessionId, _token, _repositories, _hosts, config) =>
-		Effect.succeed({ ok: true, environment_config: config ?? null, machine_credentials: [] }),
-	storeRepositoryToken: () => Effect.void,
-	interruptWorkspace: () => Effect.void,
-	listOutputs: () => Effect.succeed({ ok: true, files: [], skipped: [] }),
-	readOutputs: () => Effect.succeed([]),
-	discardWorkspace: () => Effect.void,
-}
-
-export const makePiTurnExecutorLayer = (
-	turns: Omit<TurnExecutorService, "pauseUsage" | "answerCall"> &
-		Partial<Pick<TurnExecutorService, "pauseUsage" | "answerCall">>,
-	workspaces: SessionWorkspacesService = NO_WORKSPACES,
-) =>
-	Layer.mergeAll(
-		Layer.succeed(TurnExecutor, {
-			pauseUsage: () =>
-				Effect.fail(new HarnessCallFailed({ cause: "No turn of this harness pauses" })),
-			answerCall: () => Effect.succeed("gone" as const),
-			...turns,
-		}),
-		Layer.succeed(SessionWorkspaces, workspaces),
-	)

@@ -18,7 +18,8 @@ import { WebhookEventsNoop } from "@checkfu/domain/Webhook/WebhookEvents.externa
 import { makeWebhooksTestSupport } from "../src/Webhooks/WebhookTestLayer.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { recoverPiDurableTurn, runPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
-import { PiDurableHarnessLive, makePiTurnExecutorLayer } from "../src/Pi/PiDurableHarness.ts"
+import { SessionHarnessLive } from "../src/Harness/SessionHarness.ts"
+import { makeTurnExecutorLayer } from "./helpers/TurnExecutorLayer.ts"
 import { HarnessLimits } from "../src/HarnessCall.ts"
 import { createPiModels } from "../src/Pi/PiModels.ts"
 import { DEFAULT_REFUSAL_TEXT, PROVIDER_FAILURE_MESSAGE } from "../src/Pi/PiRefusals.ts"
@@ -168,7 +169,7 @@ describe("Anthropic Messages refusals and stream errors", () => {
 			}
 			return existing
 		}
-		const executorLayer = makePiTurnExecutorLayer({
+		const executorLayer = makeTurnExecutorLayer({
 			recoverTurn: (sessionId, operationId) =>
 				!backends.has(sessionId)
 					? Effect.succeed(null)
@@ -201,10 +202,10 @@ describe("Anthropic Messages refusals and stream errors", () => {
 				Layer.provide(SessionInputsUnresolved),
 				Layer.provide(ListingStore.memory),
 				Layer.provide(WebhookEventsNoop),
-				Layer.provide(PiDurableHarnessLive),
+				Layer.provide(SessionHarnessLive),
 			),
 		).pipe(Layer.provide(executorLayer))
-		const HarnessLive = PiDurableHarnessLive.pipe(
+		const HarnessLive = SessionHarnessLive.pipe(
 			Layer.provide(executorLayer),
 			Layer.provide(CheckfuLive),
 		)
@@ -445,7 +446,7 @@ describe("Anthropic Messages refusals and stream errors", () => {
 			}
 			return backend
 		}
-		const executorLayer = makePiTurnExecutorLayer({
+		const executorLayer = makeTurnExecutorLayer({
 			recoverTurn: (conversation, operationId) =>
 				!backends.has(conversation)
 					? Effect.succeed(null)
@@ -472,10 +473,10 @@ describe("Anthropic Messages refusals and stream errors", () => {
 				Layer.provide(SessionInputsUnresolved),
 				Layer.provide(ListingStore.memory),
 				Layer.provide(WebhookEventsNoop),
-				Layer.provide(PiDurableHarnessLive),
+				Layer.provide(SessionHarnessLive),
 			),
 		).pipe(Layer.provide(executorLayer))
-		const PiProviderLive = PiDurableHarnessLive.pipe(
+		const PiProviderLive = SessionHarnessLive.pipe(
 			Layer.provide(executorLayer),
 			Layer.provide(CheckfuLive),
 		)
@@ -1058,7 +1059,7 @@ describe("Anthropic Messages refusals and stream errors", () => {
 					await (await backend).close()
 				}
 			})
-			const normalizedExecutor = makePiTurnExecutorLayer({
+			const normalizedExecutor = makeTurnExecutorLayer({
 				recoverTurn: (conversation, operationId) =>
 					!normalizedBackends.has(conversation)
 						? Effect.succeed(null)
@@ -1272,7 +1273,7 @@ describe("Anthropic Messages refusals and stream errors", () => {
 					await (await backend).close()
 				}
 			})
-			const unnormalizedExecutor = makePiTurnExecutorLayer({
+			const unnormalizedExecutor = makeTurnExecutorLayer({
 				recoverTurn: (conversation, operationId) =>
 					!unnormalizedBackends.has(conversation)
 						? Effect.succeed(null)

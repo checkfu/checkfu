@@ -101,11 +101,8 @@ import {
 } from "../src/Http/Router.ts"
 import { MAX_AGENT_BODY_BYTES, MAX_REQUEST_BODY_BYTES } from "../src/Http/HttpHelpers.ts"
 import { LIST_PAGE_BYTES, hydratePage } from "../src/Http/Listing.ts"
-import {
-	AgentVersionLookupTimeout,
-	PiDurableHarnessLive,
-	makePiTurnExecutorLayer,
-} from "../src/Pi/PiDurableHarness.ts"
+import { AgentVersionLookupTimeout, SessionHarnessLive } from "../src/Harness/SessionHarness.ts"
+import { makeTurnExecutorLayer } from "./helpers/TurnExecutorLayer.ts"
 import { HarnessCallFailed, HarnessLimits } from "../src/HarnessCall.ts"
 import { recoverPiDurableTurn, runPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
 import {
@@ -2053,7 +2050,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 			return existing
 		}
 
-		const executorLayer = makePiTurnExecutorLayer({
+		const executorLayer = makeTurnExecutorLayer({
 			recoverTurn: (name, operationId) =>
 				Effect.gen(function* () {
 					recoverTurnCalls += 1
@@ -2082,10 +2079,10 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 				Layer.provide(SessionInputsUnresolved),
 				Layer.provide(ListingStore.memory),
 				Layer.provide(WebhookEventsNoop),
-				Layer.provide(Layer.fresh(PiDurableHarnessLive)),
+				Layer.provide(Layer.fresh(SessionHarnessLive)),
 			),
 		).pipe(Layer.provide(executorLayer))
-		const HarnessLive = PiDurableHarnessLive.pipe(
+		const HarnessLive = SessionHarnessLive.pipe(
 			Layer.provide(executorLayer),
 			Layer.provide(CheckfuLive),
 		)
@@ -2198,7 +2195,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 			let envIdToMutate: EnvironmentId | null = null
 			let mutateDuringBackoff: (() => Effect.Effect<void>) | null = null
 
-			const executorLayer = makePiTurnExecutorLayer({
+			const executorLayer = makeTurnExecutorLayer({
 				recoverTurn: (name, operationId) =>
 					Effect.gen(function* () {
 						recoverTurnCalls += 1
@@ -2237,10 +2234,10 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					Layer.provide(SessionInputsUnresolved),
 					Layer.provide(ListingStore.memory),
 					Layer.provide(WebhookEventsNoop),
-					Layer.provide(Layer.fresh(PiDurableHarnessLive)),
+					Layer.provide(Layer.fresh(SessionHarnessLive)),
 				),
 			).pipe(Layer.provide(executorLayer))
-			const HarnessLive = PiDurableHarnessLive.pipe(
+			const HarnessLive = SessionHarnessLive.pipe(
 				Layer.provide(executorLayer),
 				Layer.provide(CheckfuLive),
 			)
