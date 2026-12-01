@@ -5,6 +5,8 @@ import type * as Schema from "effect/Schema"
 import { expect, it, vi } from "vitest"
 import { makeDocumentsSqlite } from "../src/ArtifactData/ArtifactDatabaseMemory.ts"
 import { makeNativeRelay } from "../src/Harness/Native/NativeRelay.ts"
+import { makeTurnPreviews } from "../src/Harness/TurnPreviews.ts"
+import { modelEventId } from "@checkfu/domain/Session/Session.id"
 
 const memoryKv = () => {
 	const values = new Map<string, unknown>()
@@ -16,6 +18,134 @@ const memoryKv = () => {
 		delete: (key: string) => values.delete(key),
 	}
 }
+
+it.each([
+	"marker",
+	"terminal EOF",
+	"early EOF",
+	"partial frame",
+	"tool call",
+	"provider error",
+	"delta after stop",
+	"malformed final choice",
+] as const)(
+	"matches the native reply preview only after a complete Chat Completions stream (%s)",
+	async (ending) => {
+		const session = "sess_00000000000000000000000000000000"
+		const startedAt = 1000
+		const signal = AbortSignal.timeout(10_000)
+		const publish = vi.fn()
+		const previews = makeTurnPreviews(session, publish)
+		const closePreview = previews.start("turn:1", 1, 1, signal)
+		const settle = vi.fn(async () => {})
+		const relay = makeNativeRelay({
+			session,
+			storage: {
+				kv: memoryKv(),
+				sql: { exec: () => [] },
+				transactionSync: (action) => action(),
+				sync: async () => {},
+			},
+			record: { begin: async () => {}, settle },
+		})
+		const text = "The reply is complete."
+		const trailingText = " Still writing."
+		const frame = (value: Schema.JsonObject) => `data: ${JSON.stringify(value)}\n\n`
+		const first = frame({ choices: [{ index: 0, delta: { content: text }, finish_reason: null }] })
+		const choice = ending === "tool call" ? "tool_calls" : "stop"
+		const terminal = frame({ choices: [{ index: 0, delta: {}, finish_reason: choice }] })
+		const usage = frame({ choices: [], usage: { prompt_tokens: 5, completion_tokens: 3 } })
+		const tool = frame({
+			choices: [
+				{ index: 0, delta: { tool_calls: [{ index: 0, function: { name: "CallMcpTool" } }] } },
+			],
+		})
+		const endings = {
+			marker: "data: [DONE]\n\n",
+			"terminal EOF": "",
+			"early EOF": "",
+			"partial frame": 'data: {"choices":[',
+			"tool call": "",
+			"provider error": frame({ error: { message: "Provider failed." } }),
+			"malformed final choice": frame({ choices: [null] }),
+			"delta after stop": frame({
+				choices: [{ index: 0, delta: { content: trailingText }, finish_reason: null }],
+			}),
+		}
+		const wire =
+			first +
+			(ending === "tool call" ? tool : "") +
+			(ending === "early EOF" ? "" : terminal + usage) +
+			endings[ending]
+		const model = "fixture/model"
+		const lease = relay.open({
+			step: {
+				harness: "grok-build",
+				turn: 1,
+				model,
+				instructions: "",
+				input: "Reply.",
+				history: [],
+				tools: [{ name: "read_note", description: "Read the note.", parameters: {} }],
+				results: [],
+			},
+			storedSession: undefined,
+			binding: {
+				format: "chat-completions",
+				provider: "openrouter",
+				model,
+				endpoint: new URL("https://provider.test/v1/chat/completions"),
+				headers: {},
+				fetch: async () => new Response(wire, { headers: { "content-type": "text/event-stream" } }),
+			},
+			pricing: providerModelPrice("openrouter", model),
+			signal,
+			observed: () => {},
+			startPreview: () => previews.response("turn:1", startedAt),
+		})
+		try {
+			const result = await relay.fetch(
+				new Request(`${NATIVE_RELAY_ORIGIN}/v1/chat/completions`, {
+					method: "POST",
+					headers: { authorization: `Bearer ${lease.token}` },
+					body: JSON.stringify({
+						model,
+						messages: [{ role: "user", content: "Reply." }],
+						stream: true,
+					}),
+				}),
+			)
+			expect(result.status).toBe(200)
+			if (ending === "partial frame") {
+				await expect(result.text()).rejects.toThrow("partial stream frame")
+			} else {
+				await expect(result.text()).resolves.toBe(wire)
+			}
+			const previewId = modelEventId(session, 1, startedAt, "agent.message")
+			expect(publish).toHaveBeenNthCalledWith(1, {
+				request: { turn: 1, segment: 1 },
+				offset: 0,
+				event: { type: "event_start", event: { type: "agent.message", id: previewId } },
+			})
+			const knownUsage = ending !== "partial frame" && ending !== "early EOF"
+			expect(settle).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining(
+					knownUsage
+						? { usage_known: true, input_tokens: 5, output_tokens: 3 }
+						: { usage_known: false },
+				),
+			)
+			expect(lease.previewOrigin("A different reply.")).toBeUndefined()
+			const matchingText = ending === "delta after stop" ? text + trailingText : text
+			expect(lease.previewOrigin(matchingText)).toBe(
+				ending === "marker" || ending === "terminal EOF" ? startedAt : undefined,
+			)
+		} finally {
+			lease.close()
+			closePreview()
+		}
+	},
+)
 
 it("replays only the original Claude tool receipt and never dispatches a tool or a model", async () => {
 	const begin = vi.fn(async () => {})
