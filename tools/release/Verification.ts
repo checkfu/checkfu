@@ -1315,6 +1315,8 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise:
 			"Abort the provider request, retain published conversation roles, and reconcile usage when a dispatch is interrupted or final counts are missing",
 		surfaces: ["api"],
+		notApplicable:
+			"Provider cancellation, history and missing usage are checked in the native runtime. Session interruption has separate journeys for each client.",
 		boundary:
 			"authenticated HTTP, actual native SDK containers, Durable Object history and receipts, and scripted providers confirming dispatch count, usage, and cancellation",
 	},
@@ -1358,6 +1360,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise:
 			"Refresh OpenCode tool discovery in a warm Session and run the approved call once after restart",
 		surfaces: ["api"],
+		notApplicable: "The warm catalog and restart are exercised inside the running Worker",
 		boundary:
 			"authenticated HTTP, same-stage Workerd restart, captured model tool declarations and a counted MCP endpoint",
 	},
@@ -1367,6 +1370,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		file: suite.harnesses,
 		promise: "Preserve published OpenCode context across a restart and omit interrupted turns",
 		surfaces: ["api"],
+		notApplicable: "The Worker restart and outgoing provider history are runtime boundaries",
 		boundary:
 			"authenticated HTTP; real OpenCode Durable Object and Worker restart; checks published and interrupted tool history at the scripted Anthropic provider boundary",
 	},
@@ -1442,6 +1446,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		file: suite.harnesses,
 		promise: "Retain a published DeepSeek tool pair across restart and omit the unpublished turn",
 		surfaces: ["api"],
+		notApplicable: "The Worker restart and outgoing provider history are runtime boundaries",
 		boundary:
 			"authenticated HTTP; real Workerd and Durable Object SQLite; scripted DeepSeek Messages provider",
 	},
@@ -1553,6 +1558,8 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise:
 			"Resume a custom tool result and a denied approval across a restart for every alternate",
 		surfaces: ["api"],
+		notApplicable:
+			"Alternate harness recovery is checked after a Worker restart. Tool results have separate journeys for each client.",
 		boundary:
 			"authenticated HTTP, production Session actions, real Workerd SQLite, and captured provider requests",
 	},
@@ -1563,6 +1570,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise:
 			"Execute an approved Connection call once after a same-stage restart on DeepSeek, custom, Codex, and Claude Code",
 		surfaces: ["api"],
+		notApplicable: "The test restarts the Worker and counts the recovered server dispatch",
 		boundary:
 			"authenticated HTTP, Durable Objects and native SDK containers, scripted providers and custom endpoint, and independently counted Connection effects",
 	},
