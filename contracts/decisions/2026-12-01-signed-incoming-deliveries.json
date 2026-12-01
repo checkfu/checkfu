@@ -1,6 +1,6 @@
 {
-	"before": "b387d520c921f07cbca3d7d16d3afd3df336841f6e282d5f3ea53b37ef65cd6a",
-	"after": "c93c93809ce9572b4fbff9c425e815578101949b5431bfe0f951dff9bbdafacd",
+	"before": "ac9755be30915f252b70cae0de3bc1a9e4b85286ed9d9e6e570ab0b0c1a7955d",
+	"after": "0c1350f3b1307a10deadfebf159cf50aa3dc5c005fce7ca724bfa31a2d7a5920",
 	"change": "Describe the signed incoming delivery route with raw JSON and optional octet-stream content, provider-specific signed headers, receipt and interaction responses, and the actual rejection formats.",
 	"compatibility": "This corrects the published HTTP description. The route keeps its existing signature verification, body handling, and responses, and remains outside the generated clients.",
 	"evidence": "The HTTP reference suite checks the generated media types, response variants, and headers. The native inbound integration fixture checks signed provider requests and masked 401 and 404 rejections."
