@@ -257,6 +257,22 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"artifacts", "getVersion">,
 		EndpointJsonBody<"artifacts", "getVersion">
 	>
+	readonly "automationRuns.cancel": OperationShape<
+		EndpointParams<"automations", "cancelRun">,
+		RelaxOptionalProps<EndpointQuery<"automations", "cancelRun">>,
+		RequestBody<"automations", "cancelRun">,
+		EndpointSuccess<"automations", "cancelRun">,
+		EndpointJsonSuccess<"automations", "cancelRun">,
+		EndpointJsonBody<"automations", "cancelRun">
+	>
+	readonly "automationRuns.delivery": OperationShape<
+		EndpointParams<"automations", "getRunDelivery">,
+		EndpointQuery<"automations", "getRunDelivery">,
+		RequestBody<"automations", "getRunDelivery">,
+		EndpointSuccess<"automations", "getRunDelivery">,
+		EndpointJsonSuccess<"automations", "getRunDelivery">,
+		EndpointJsonBody<"automations", "getRunDelivery">
+	>
 	readonly "automationRuns.list": OperationShape<
 		EndpointParams<"automations", "listAutomationRuns">,
 		RelaxOptionalProps<EndpointQuery<"automations", "listAutomationRuns">>,
@@ -264,6 +280,22 @@ export interface CheckfuOperations {
 		EndpointSuccess<"automations", "listAutomationRuns">,
 		EndpointJsonSuccess<"automations", "listAutomationRuns">,
 		EndpointJsonBody<"automations", "listAutomationRuns">
+	>
+	readonly "automationRuns.rerun": OperationShape<
+		EndpointParams<"automations", "rerun">,
+		RelaxOptionalProps<EndpointQuery<"automations", "rerun">>,
+		RequestBody<"automations", "rerun">,
+		EndpointSuccess<"automations", "rerun">,
+		EndpointJsonSuccess<"automations", "rerun">,
+		EndpointJsonBody<"automations", "rerun">
+	>
+	readonly "automationRuns.resolveApproval": OperationShape<
+		EndpointParams<"automations", "resolveApproval">,
+		EndpointQuery<"automations", "resolveApproval">,
+		RequestBody<"automations", "resolveApproval">,
+		EndpointSuccess<"automations", "resolveApproval">,
+		EndpointJsonSuccess<"automations", "resolveApproval">,
+		EndpointJsonBody<"automations", "resolveApproval">
 	>
 	readonly "automationRuns.retrieve": OperationShape<
 		EndpointParams<"automations", "getRunById">,
@@ -320,6 +352,22 @@ export interface CheckfuOperations {
 		EndpointSuccess<"automations", "run">,
 		EndpointJsonSuccess<"automations", "run">,
 		EndpointJsonBody<"automations", "run">
+	>
+	readonly "automations.runWithInput": OperationShape<
+		EndpointParams<"automations", "runWithInput">,
+		EndpointQuery<"automations", "runWithInput">,
+		RequestBody<"automations", "runWithInput">,
+		EndpointSuccess<"automations", "runWithInput">,
+		EndpointJsonSuccess<"automations", "runWithInput">,
+		EndpointJsonBody<"automations", "runWithInput">
+	>
+	readonly "automations.test": OperationShape<
+		EndpointParams<"automations", "testAutomation">,
+		EndpointQuery<"automations", "testAutomation">,
+		RequestBody<"automations", "testAutomation">,
+		EndpointSuccess<"automations", "testAutomation">,
+		EndpointJsonSuccess<"automations", "testAutomation">,
+		EndpointJsonBody<"automations", "testAutomation">
 	>
 	readonly "automations.unpause": OperationShape<
 		EndpointParams<"automations", "unpause">,
@@ -2069,7 +2117,95 @@ export class EffectAutomationRunsResource {
 		this.#runtime = runtime
 	}
 
-	/** List recorded session opening results across automations, newest first. An automation ID narrows the list to that automation. */
+	/** Cancel a run at its current wait or approval step. A cancellation for an earlier step cannot affect a later step. */
+	cancel(
+		automationRunId: PathParam<"automations", "cancelRun", "automation_run_id">,
+		params: RelaxOptionalProps<EndpointQuery<"automations", "cancelRun">>,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"automations", "cancelRun">>, CheckfuSdkError>
+	cancel(
+		automationRunId: PathParam<"automations", "cancelRun", "automation_run_id">,
+		params: RelaxOptionalProps<EndpointQuery<"automations", "cancelRun">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"automations", "cancelRun">, CheckfuSdkError>
+	cancel(
+		automationRunId: PathParam<"automations", "cancelRun", "automation_run_id">,
+		params: RelaxOptionalProps<EndpointQuery<"automations", "cancelRun">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"automations", "cancelRun">
+		| WithResponse<EndpointSuccess<"automations", "cancelRun">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("automations", "cancelRun", { automation_run_id: automationRunId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("automationRuns.cancel", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.automationRuns.cancel",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.automations.cancelRun({
+									params: pathParams,
+									query: {
+										node: params["node"],
+									},
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Read the recorded trigger body and source. Runs without a recorded incoming delivery return 404. */
+	delivery(
+		automationRunId: PathParam<"automations", "getRunDelivery", "automation_run_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"automations", "getRunDelivery">>, CheckfuSdkError>
+	delivery(
+		automationRunId: PathParam<"automations", "getRunDelivery", "automation_run_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"automations", "getRunDelivery">, CheckfuSdkError>
+	delivery(
+		automationRunId: PathParam<"automations", "getRunDelivery", "automation_run_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"automations", "getRunDelivery">
+		| WithResponse<EndpointSuccess<"automations", "getRunDelivery">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("automations", "getRunDelivery", {
+					automation_run_id: automationRunId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("automationRuns.delivery", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.automationRuns.delivery",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.automations.getRunDelivery({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** List recorded runs across automations, newest first. Filter by automation ID or run status. */
 	list(
 		params: RelaxOptionalProps<EndpointQuery<"automations", "listAutomationRuns">> | undefined,
 		options: WithResponseRequestOptions<never>,
@@ -2097,6 +2233,7 @@ export class EffectAutomationRunsResource {
 					() =>
 						this.#runtime.raw.automations.listAutomationRuns({
 							query: {
+								...(params?.["status"] === undefined ? {} : { status: params["status"] }),
 								...(params?.["automation_id"] === undefined
 									? {}
 									: { automation_id: params["automation_id"] }),
@@ -2127,7 +2264,7 @@ export class EffectAutomationRunsResource {
 		)
 	}
 
-	/** Auto-paginate pages for List recorded session opening results across automations, newest first. An automation ID narrows the list to that automation. */
+	/** Auto-paginate pages for List recorded runs across automations, newest first. Filter by automation ID or run status. */
 	listPages(
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "listAutomationRuns">>,
 		options?: RequestOptions<never>,
@@ -2142,7 +2279,7 @@ export class EffectAutomationRunsResource {
 		})
 	}
 
-	/** Auto-paginate items for List recorded session opening results across automations, newest first. An automation ID narrows the list to that automation. */
+	/** Auto-paginate items for List recorded runs across automations, newest first. Filter by automation ID or run status. */
 	listStream(
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "listAutomationRuns">>,
 		options?: RequestOptions<never>,
@@ -2155,6 +2292,99 @@ export class EffectAutomationRunsResource {
 				query?.page,
 			)
 		})
+	}
+
+	/** Queue a new run using the original delivery and current automation configuration. Start at the agent by default, or choose a node with start. Reuse an Idempotency-Key to retry the same request. */
+	rerun(
+		automationRunId: PathParam<"automations", "rerun", "automation_run_id">,
+		params: RelaxOptionalProps<EndpointQuery<"automations", "rerun">> | undefined,
+		options: WithResponseRequestOptions,
+	): Effect<WithResponse<EndpointSuccess<"automations", "rerun">>, CheckfuSdkError>
+	rerun(
+		automationRunId: PathParam<"automations", "rerun", "automation_run_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "rerun">>,
+		options?: RequestOptions,
+	): Effect<EndpointSuccess<"automations", "rerun">, CheckfuSdkError>
+	rerun(
+		automationRunId: PathParam<"automations", "rerun", "automation_run_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "rerun">>,
+		options?: AnyRequestOptions,
+	): Effect<
+		EndpointSuccess<"automations", "rerun"> | WithResponse<EndpointSuccess<"automations", "rerun">>,
+		CheckfuSdkError
+	> {
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("automations", "rerun", { automation_run_id: automationRunId }),
+				(pathParams) =>
+					EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.automationRuns.rerun",
+							key !== undefined ? "idempotent" : "pre-commit-only",
+							withResolvedIdempotencyKey(options, key),
+							() =>
+								this.#runtime.raw.automations.rerun({
+									params: pathParams,
+									query: params?.["start"] === undefined ? {} : { start: params?.["start"] },
+									headers: key === undefined ? {} : { "idempotency-key": key },
+									responseMode: "decoded-and-response",
+								}),
+							key === undefined
+								? undefined
+								: decodeResponse(CheckfuApi, { group: "automations", endpoint: "rerun" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Approve or decline the named waiting step. A response from an earlier approval cannot affect a later step. */
+	resolveApproval(
+		automationRunId: PathParam<"automations", "resolveApproval", "automation_run_id">,
+		params: RequestBody<"automations", "resolveApproval">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"automations", "resolveApproval">>, CheckfuSdkError>
+	resolveApproval(
+		automationRunId: PathParam<"automations", "resolveApproval", "automation_run_id">,
+		params: RequestBody<"automations", "resolveApproval">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"automations", "resolveApproval">, CheckfuSdkError>
+	resolveApproval(
+		automationRunId: PathParam<"automations", "resolveApproval", "automation_run_id">,
+		params: RequestBody<"automations", "resolveApproval">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"automations", "resolveApproval">
+		| WithResponse<EndpointSuccess<"automations", "resolveApproval">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("automations", "resolveApproval", {
+					automation_run_id: automationRunId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("automationRuns.resolveApproval", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.automationRuns.resolveApproval",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.automations.resolveApproval({
+									params: pathParams,
+									payload:
+										dropUndefinedKeys<EndpointBody<"automations", "resolveApproval">>(params),
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
 	}
 
 	/** Get a run by ID. Returns 404 if unknown or unissued, or retryable 503 if no result appears after a brief wait. */
@@ -2205,7 +2435,7 @@ export class EffectAutomationsRunsResource {
 		this.#runtime = runtime
 	}
 
-	/** List the runs of an automation that have started or failed, oldest first by default */
+	/** List recorded runs for an automation, including starts, skips and failures. Oldest first by default. */
 	list(
 		automationId: PathParam<"automations", "listRuns", "automation_id">,
 		params: RelaxOptionalProps<EndpointQuery<"automations", "listRuns">> | undefined,
@@ -2240,6 +2470,7 @@ export class EffectAutomationsRunsResource {
 								this.#runtime.raw.automations.listRuns({
 									params: pathParams,
 									query: {
+										...(params?.["status"] === undefined ? {} : { status: params["status"] }),
 										...(params?.["page"] === undefined ? {} : { page: params["page"] }),
 										...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
 										...(params?.["order"] === undefined ? {} : { order: params["order"] }),
@@ -2253,7 +2484,7 @@ export class EffectAutomationsRunsResource {
 		)
 	}
 
-	/** Auto-paginate pages for List the runs of an automation that have started or failed, oldest first by default */
+	/** Auto-paginate pages for List recorded runs for an automation, including starts, skips and failures. Oldest first by default. */
 	listPages(
 		automationId: PathParam<"automations", "listRuns", "automation_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "listRuns">>,
@@ -2274,7 +2505,7 @@ export class EffectAutomationsRunsResource {
 		})
 	}
 
-	/** Auto-paginate items for List the runs of an automation that have started or failed, oldest first by default */
+	/** Auto-paginate items for List recorded runs for an automation, including starts, skips and failures. Oldest first by default. */
 	listStream(
 		automationId: PathParam<"automations", "listRuns", "automation_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "listRuns">>,
@@ -2396,7 +2627,7 @@ export class EffectAutomationsResource {
 		)
 	}
 
-	/** Create an automation that runs an agent on a cron schedule, on demand, or from incoming integrations. Each run starts a new session in the configured environment and sends the initial events. */
+	/** Create an automation for a cron schedule, an on-demand run, or an incoming integration. With no graph, each run opens a session. Graphs may use conditions and typed decisions. Wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. */
 	create(
 		params: RequestBody<"automations", "create">,
 		options: WithResponseRequestOptions & { readonly idempotencyKey: string },
@@ -2621,6 +2852,89 @@ export class EffectAutomationsResource {
 								}),
 						),
 					),
+			),
+			options,
+		)
+	}
+
+	/** Queue a manual run with a JSON value available as trigger.body. Use the run route when no input is needed. */
+	runWithInput(
+		automationId: PathParam<"automations", "runWithInput", "automation_id">,
+		params: RequestBody<"automations", "runWithInput">,
+		options: WithResponseRequestOptions,
+	): Effect<WithResponse<EndpointSuccess<"automations", "runWithInput">>, CheckfuSdkError>
+	runWithInput(
+		automationId: PathParam<"automations", "runWithInput", "automation_id">,
+		params: RequestBody<"automations", "runWithInput">,
+		options?: RequestOptions,
+	): Effect<EndpointSuccess<"automations", "runWithInput">, CheckfuSdkError>
+	runWithInput(
+		automationId: PathParam<"automations", "runWithInput", "automation_id">,
+		params: RequestBody<"automations", "runWithInput">,
+		options?: AnyRequestOptions,
+	): Effect<
+		| EndpointSuccess<"automations", "runWithInput">
+		| WithResponse<EndpointSuccess<"automations", "runWithInput">>,
+		CheckfuSdkError
+	> {
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("automations", "runWithInput", { automation_id: automationId }),
+				(pathParams) =>
+					EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.automations.runWithInput",
+							key !== undefined ? "idempotent" : "pre-commit-only",
+							withResolvedIdempotencyKey(options, key),
+							() =>
+								this.#runtime.raw.automations.runWithInput({
+									params: pathParams,
+									headers: key === undefined ? {} : { "idempotency-key": key },
+									payload: dropUndefinedKeys<EndpointBody<"automations", "runWithInput">>(params),
+									responseMode: "decoded-and-response",
+								}),
+							key === undefined
+								? undefined
+								: decodeResponse(CheckfuApi, { group: "automations", endpoint: "runWithInput" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Evaluate conditions and typed decisions against a sample trigger. Returns the path and rendered starting message without saving changes, opening a session or calling workflow tools. Decision questions use the configured provider and incur its usual token charges. */
+	test(
+		params: RequestBody<"automations", "testAutomation">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"automations", "testAutomation">>, CheckfuSdkError>
+	test(
+		params: RequestBody<"automations", "testAutomation">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"automations", "testAutomation">, CheckfuSdkError>
+	test(
+		params: RequestBody<"automations", "testAutomation">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"automations", "testAutomation">
+		| WithResponse<EndpointSuccess<"automations", "testAutomation">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("automations.test", options), () =>
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.automations.test",
+					"pre-commit-only",
+					options,
+					() =>
+						this.#runtime.raw.automations.testAutomation({
+							payload: dropUndefinedKeys<EndpointBody<"automations", "testAutomation">>(params),
+							responseMode: "decoded-and-response",
+						}),
+				),
 			),
 			options,
 		)
@@ -6810,7 +7124,34 @@ export class AutomationRunsResource {
 		this.#runtime = runtime
 	}
 
-	/** List recorded session opening results across automations, newest first. An automation ID narrows the list to that automation. */
+	/** Cancel a run at its current wait or approval step. A cancellation for an earlier step cannot affect a later step. */
+	cancel(
+		automationRunId: PathParam<"automations", "cancelRun", "automation_run_id">,
+		params: RelaxOptionalProps<EndpointQuery<"automations", "cancelRun">>,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"automations", "cancelRun">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectAutomationRunsResource(effectRuntime).cancel(automationRunId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Read the recorded trigger body and source. Runs without a recorded incoming delivery return 404. */
+	delivery(
+		automationRunId: PathParam<"automations", "getRunDelivery", "automation_run_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"automations", "getRunDelivery">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectAutomationRunsResource(effectRuntime).delivery(automationRunId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** List recorded runs across automations, newest first. Filter by automation ID or run status. */
 	list(
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "listAutomationRuns">>,
 		options?: PromiseRequestOptions<never>,
@@ -6831,6 +7172,34 @@ export class AutomationRunsResource {
 					},
 					{ ...effectOpts, withResponse: true },
 				),
+		)
+	}
+
+	/** Queue a new run using the original delivery and current automation configuration. Start at the agent by default, or choose a node with start. Reuse an Idempotency-Key to retry the same request. */
+	rerun(
+		automationRunId: PathParam<"automations", "rerun", "automation_run_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "rerun">>,
+		options?: PromiseRequestOptions,
+	): APIPromise<EndpointJsonSuccess<"automations", "rerun">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectAutomationRunsResource(effectRuntime).rerun(automationRunId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Approve or decline the named waiting step. A response from an earlier approval cannot affect a later step. */
+	resolveApproval(
+		automationRunId: PathParam<"automations", "resolveApproval", "automation_run_id">,
+		params: RequestBody<"automations", "resolveApproval">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"automations", "resolveApproval">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectAutomationRunsResource(effectRuntime).resolveApproval(automationRunId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
 		)
 	}
 
@@ -6855,7 +7224,7 @@ export class AutomationsRunsResource {
 		this.#runtime = runtime
 	}
 
-	/** List the runs of an automation that have started or failed, oldest first by default */
+	/** List recorded runs for an automation, including starts, skips and failures. Oldest first by default. */
 	list(
 		automationId: PathParam<"automations", "listRuns", "automation_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "listRuns">>,
@@ -6919,7 +7288,7 @@ export class AutomationsResource {
 		)
 	}
 
-	/** Create an automation that runs an agent on a cron schedule, on demand, or from incoming integrations. Each run starts a new session in the configured environment and sends the initial events. */
+	/** Create an automation for a cron schedule, an on-demand run, or an incoming integration. With no graph, each run opens a session. Graphs may use conditions and typed decisions. Wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. */
 	create(
 		params: RequestBody<"automations", "create">,
 		options: PromiseRequestOptions & { readonly idempotencyKey: string },
@@ -6990,6 +7359,33 @@ export class AutomationsResource {
 	): APIPromise<EndpointJsonSuccess<"automations", "run">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationsResource(effectRuntime).run(automationId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Queue a manual run with a JSON value available as trigger.body. Use the run route when no input is needed. */
+	runWithInput(
+		automationId: PathParam<"automations", "runWithInput", "automation_id">,
+		params: RequestBody<"automations", "runWithInput">,
+		options?: PromiseRequestOptions,
+	): APIPromise<EndpointJsonSuccess<"automations", "runWithInput">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectAutomationsResource(effectRuntime).runWithInput(automationId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Evaluate conditions and typed decisions against a sample trigger. Returns the path and rendered starting message without saving changes, opening a session or calling workflow tools. Decision questions use the configured provider and incur its usual token charges. */
+	test(
+		params: RequestBody<"automations", "testAutomation">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"automations", "testAutomation">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectAutomationsResource(effectRuntime).test(params, {
 				...effectOpts,
 				withResponse: true,
 			}),

@@ -35,6 +35,7 @@ const suite = {
 	automationBrowser: "apps/app/test/browser-automation-context.test.ts",
 	handoffBrowser: "apps/app/test/browser-harness-automation-handoff.test.ts",
 	automationPreviewBrowser: "apps/app/test/browser-automation-preview.test.ts",
+	automationWorkflowBrowser: "apps/app/test/browser-automation-workflow.test.ts",
 	automationEditRetryBrowser: "apps/app/test/browser-automation-edit-retry.test.ts",
 	codingBrowser: "apps/app/test/browser-coding-journey.test.ts",
 	browserFiles: "apps/app/test/browser-file-upload.test.ts",
@@ -626,6 +627,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "The dashboard previews upcoming firings in the unsaved form",
 		boundary:
 			"Chrome uses two timezones and checks an invalid timezone clears the preview; known UTC instants and a separate HTTP read verify the saved schedule",
+	},
+	{
+		id: "browser-automation-workflow",
+		group: "browser",
+		file: suite.automationWorkflowBrowser,
+		promise: "Preview a draft workflow and check that its saved gates appear in run history",
+		surfaces: ["ui"],
+		notApplicable: "This journey drives the dashboard workflow editor and run trace",
+		boundary:
+			"Chrome, the production dashboard and HTTP/domain handlers, with independent SDK reads for saved configuration and side effects",
 	},
 	{
 		id: "browser-automation-edit-retry",

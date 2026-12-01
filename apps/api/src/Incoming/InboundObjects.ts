@@ -136,6 +136,7 @@ type Job =
 			readonly receivedAt: number
 			readonly until: number
 			readonly run: RunRef | null
+			readonly delivery?: AutomationDelivery
 	  } & ({ readonly token: string } | { readonly sealedToken: string }))
 	| { readonly type: "done"; readonly until: number }
 
@@ -202,8 +203,19 @@ const inboundObject = Effect.gen(function* () {
 		const automation = Automation.ref(targetAutomationId(binding))
 		const attempts = yield* runs.list(automation, { after: run.number - 1, take: 1 })
 		const attempt = attempts.entries[0]?.event
-		if (attempt?.run === run.number && attempt._tag === "automation.run_failed") {
-			return "Checkfu could not start the automation."
+		if (attempt?.run === run.number) {
+			if (attempt._tag === "automation.run_failed") {
+				return "Checkfu could not start the automation."
+			}
+			if (attempt._tag === "automation.run_skipped") {
+				return "The automation did not start for this request."
+			}
+			if (attempt._tag === "automation.run_completed") {
+				return attempt.result || "The automation completed."
+			}
+			if (attempt._tag === "automation.run_cancelled") {
+				return "The automation was cancelled."
+			}
 		}
 		const ref = Session.ref(run.session)
 		const ended = yield* sessions.list(ref, {
@@ -316,7 +328,9 @@ const inboundObject = Effect.gen(function* () {
 					yield* finish(id, job.until)
 					return
 				}
-				const run = job.run ?? (yield* start(targetAutomationId(binding), job.binding, id))
+				const run =
+					job.run ??
+					(yield* start(targetAutomationId(binding), job.binding, id, undefined, job.delivery))
 				if (job.run === null && run !== null) {
 					yield* storage.put(jobKey(id), { ...job, run })
 				}
@@ -646,6 +660,17 @@ const inboundObject = Effect.gen(function* () {
 									receivedAt: now,
 									until: Math.min(now, sentAt) + REPLY_WINDOW_MS,
 									run: null,
+									delivery: {
+										source: "discord",
+										event: command.data.name,
+										body: JSON.stringify({
+											id: command.id,
+											application_id: command.application_id,
+											guild_id: command.guild_id,
+											channel_id: command.channel_id,
+											data: command.data,
+										}),
+									},
 								} satisfies Job)
 								yield* deliver.schedule(jobId, { after: "1 second", payload: jobId })
 							}

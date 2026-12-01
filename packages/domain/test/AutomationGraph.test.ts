@@ -53,7 +53,8 @@ const gated: AutomationGraph = {
 	},
 }
 
-const answering = (probabilities: ReadonlyArray<number>) => () => Effect.succeed(probabilities)
+const answering = (probabilities: ReadonlyArray<number>) => () =>
+	Effect.succeed({ probabilities, input_tokens: 14 })
 
 describe("automation graph", () => {
 	it("reads the default graph as the automation's agent alone", () => {
@@ -153,6 +154,8 @@ describe("automation graph", () => {
 						type: "decide",
 						exit: "yes",
 						probabilities: { yes: 0.93, no: 1 - 0.93 },
+						probability: 0.93,
+						input_tokens: 14,
 					},
 					{ node: "agent", type: "agent", exit: null },
 				])
@@ -176,7 +179,7 @@ describe("automation graph", () => {
 			const outcome = yield* walkGraph(gated, closed, () =>
 				Effect.sync(() => {
 					asked += 1
-					return [1]
+					return { probabilities: [1] }
 				}),
 			)
 			expect(outcome).toEqual({
@@ -206,7 +209,12 @@ describe("automation graph", () => {
 			}
 			const routed = yield* walkGraph(tolerant, issue, () => Effect.fail(refusal))
 			expect(routed.kind).toBe("agent")
-			expect(routed.steps[1]).toEqual({ node: "worth", type: "decide", exit: "error" })
+			expect(routed.steps[1]).toEqual({
+				node: "worth",
+				type: "decide",
+				exit: "error",
+				error: { type: refusal.error_type, message: refusal.message },
+			})
 			const misfit = yield* walkGraph(gated, issue, answering([0.5, 0.5]))
 			expect(misfit).toMatchObject({ kind: "failed", error_type: "judgment_invalid" })
 		}),
@@ -247,7 +255,7 @@ describe("automation graph", () => {
 			),
 		).toEqual([
 			'gate: "nowhere" is not a node.',
-			"gate: a reference must read {{trigger.…}}.",
+			"gate: use {{trigger.…}}, {{nodes.<id>.answer}}, {{nodes.<id>.probability}} or {{nodes.<id>.output}}.",
 			'gate: "maybe" is not an exit of this question.',
 		])
 		expect(
@@ -294,7 +302,7 @@ describe("automation graph", () => {
 				},
 				"only",
 			),
-		).toEqual(["An automation needs a node that runs its agent."])
+		).toEqual(["An automation needs a node that runs its agent or ends with a result."])
 		expect(isUsableGraphText('{"start":"agent","nodes":{}}')).toBe(false)
 		expect(isUsableGraphText("not json")).toBe(false)
 	})

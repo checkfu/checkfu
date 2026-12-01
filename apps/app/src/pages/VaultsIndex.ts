@@ -43,7 +43,7 @@ const styles = stylex.create({
 	actions: { display: "flex", gap: space.md },
 })
 
-const Provider = Schema.Literals(["openai", "anthropic", "openrouter"])
+const Provider = Schema.Literals(["openai", "anthropic", "openrouter", "typesafe"])
 const Credential = Schema.Struct({
 	id: Schema.String,
 	provider: Provider,

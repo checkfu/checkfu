@@ -21,6 +21,8 @@ const schedule = {
 const automation: JsonAutomation = {
 	id: "auto_1",
 	type: "automation",
+	start: "agent",
+	nodes: { agent: { type: "agent" } },
 	name: "Morning report",
 	description: "Every weekday.",
 	agent: { id: "agent_1", version: 2 },

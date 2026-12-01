@@ -36,6 +36,7 @@ export class OpenAutomationSessionDecision extends Domain.Decision(OpenAutomatio
 								automation_id: cmd.automation_id,
 								unattended: { custom_tools: "refuse" as const },
 							}),
+					...(cmd.automation_run === undefined ? {} : { automation_run: cmd.automation_run }),
 					title: cmd.title,
 					resources: cmd.resources,
 					...(cmd.mcp_server_credentials === undefined

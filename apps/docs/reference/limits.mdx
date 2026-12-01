@@ -115,6 +115,17 @@ The [request body limit](#request-bodies) applies to document `POST` and `PUT` o
 | Credential secret                   | 8 to 16,384                                                |
 | Live Automations                    | 100. The next returns `429` `automation_capacity_reached`. |
 | Automation `name` / `description`   | 256 / 2,048                                                |
+| Workflow nodes / node name          | 32 per automation / 40 characters                          |
+| Condition cases / comparisons       | 16 per condition node / 8 per case                         |
+| Choice options / score levels       | 32 options / 10 levels                                     |
+| Decision question / criterion       | 4,096 / 1,024 characters                                   |
+| Workflow template                   | 4,096 characters                                           |
+| Workflow result                     | 65,536 characters                                          |
+| Agent node timeout                  | 24 hours maximum, 1 hour by default                        |
+| Agent output in a workflow          | First 2,048 characters of the last reply                   |
+| Wait and approval timeout           | 30 days maximum                                            |
+| HTTP response in a workflow         | 2 KiB                                                      |
+| Incoming delivery                   | 64 KiB                                                     |
 | Cron `expression` / `timezone`      | 256 / 64                                                   |
 | Schedule                            | Fires at most once per clock hour                          |
 | Webhook `url` / `description`       | 2,048 / 1,024                                              |

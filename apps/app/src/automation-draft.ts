@@ -1,7 +1,7 @@
 import type { SessionScheduleSeed } from "./session-schedule.ts"
 import type { CreateAutomationBody, UpdateAutomationBody } from "@checkfu/sdk/Api"
 import type { JsonAutomation } from "@checkfu/sdk/client"
-import { canonicalProjectJson } from "@checkfu/authoring/project"
+import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import { contextBody } from "./automation-context.ts"
 import type { AutomationContext } from "./automation-context.ts"
 
@@ -31,7 +31,7 @@ const contextChanges = (base: AutomationContext, draft: AutomationContext) => {
 	const before = contextBody(base)
 	const after = contextBody(draft)
 	const edited = (field: keyof typeof before) =>
-		canonicalProjectJson(before[field]) !== canonicalProjectJson(after[field])
+		canonicalJson(before[field]) !== canonicalJson(after[field])
 	return {
 		...(edited("resources") ? { resources: after.resources } : {}),
 		...(edited("vault_ids") ? { vault_ids: after.vault_ids } : {}),
@@ -76,7 +76,7 @@ export const changesOf = (base: AutomationDraft, draft: AutomationDraft): Update
 	return {
 		...(edited("name") ? { name: next.name } : {}),
 		...(edited("description") ? { description: next.description ?? null } : {}),
-		...(canonicalProjectJson(agentOf(base)) === canonicalProjectJson(agentOf(draft))
+		...(canonicalJson(agentOf(base)) === canonicalJson(agentOf(draft))
 			? {}
 			: { agent: next.agent }),
 		...contextChanges(base.context, draft.context),
@@ -126,26 +126,21 @@ export const conflictsOf = (
 		[
 			"Resources",
 			changes.resources,
-			canonicalProjectJson(base.resources),
-			canonicalProjectJson(current.resources),
+			canonicalJson(base.resources),
+			canonicalJson(current.resources),
 		],
-		[
-			"Vaults",
-			changes.vault_ids,
-			canonicalProjectJson(base.vault_ids),
-			canonicalProjectJson(current.vault_ids),
-		],
+		["Vaults", changes.vault_ids, canonicalJson(base.vault_ids), canonicalJson(current.vault_ids)],
 		[
 			"Credentials",
 			changes.mcp_server_credentials,
-			canonicalProjectJson(base.mcp_server_credentials),
-			canonicalProjectJson(current.mcp_server_credentials),
+			canonicalJson(base.mcp_server_credentials),
+			canonicalJson(current.mcp_server_credentials),
 		],
 		[
 			"Machine credentials",
 			changes.machine_credentials,
-			canonicalProjectJson(base.machine_credentials),
-			canonicalProjectJson(current.machine_credentials),
+			canonicalJson(base.machine_credentials),
+			canonicalJson(current.machine_credentials),
 		],
 		["Application tools", changes.custom_tools, base.custom_tools, current.custom_tools],
 	] as const
@@ -162,7 +157,7 @@ export const rebaseDraft = (
 	const valueOf = (field: TextField) =>
 		fieldEdited(base, draft, field) ? draft[field] : latest[field]
 	const inputs = contextChanges(base.context, draft.context)
-	const agentEdited = canonicalProjectJson(agentOf(base)) !== canonicalProjectJson(agentOf(draft))
+	const agentEdited = canonicalJson(agentOf(base)) !== canonicalJson(agentOf(draft))
 	return {
 		name: valueOf("name"),
 		description: valueOf("description"),

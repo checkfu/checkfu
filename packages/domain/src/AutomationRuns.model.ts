@@ -41,7 +41,13 @@ export class AutomationRuns extends Domain.Model("AutomationRuns", {
 		EveryRunReportMatchesItsFiring: (m) =>
 			m.Automation.every((automation) =>
 				automation.events.every((report) => {
-					if (report._tag !== "automation.run_started" && report._tag !== "automation.run_failed") {
+					if (
+						report._tag !== "automation.run_started" &&
+						report._tag !== "automation.run_failed" &&
+						report._tag !== "automation.run_skipped" &&
+						report._tag !== "automation.run_completed" &&
+						report._tag !== "automation.run_cancelled"
+					) {
 						return true
 					}
 					return automation.events.some(

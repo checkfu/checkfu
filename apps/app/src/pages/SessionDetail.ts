@@ -508,6 +508,10 @@ export const SessionDetail = Html.component({
 					: null
 			const matches = transcriptMatches(events, model.search)
 			const index = matchIndex(matches, model.selectedMatch)
+			const automationHref =
+				session.automation_run === undefined
+					? null
+					: `/automations/${encodeURIComponent(session.automation_run.automation_id)}`
 			const canSend =
 				history !== undefined && !model.sending && waiting.size === 0 && model.draft.trim() !== ""
 			const answer = (id: string) => {
@@ -560,6 +564,12 @@ export const SessionDetail = Html.component({
 							.attrs(sx(ui.underlined))
 							.children("Environment"),
 						` · Model ${(session.runtime ?? session.agent).model.id} · ${tokens} tokens`,
+						automationHref === null ? null : " · ",
+						automationHref === null
+							? null
+							: routeLink(h, automationHref, to(automationHref))
+									.attrs(sx(ui.underlined))
+									.children("Automation"),
 					),
 				h.div.children(
 					Button(h, { size: "sm", variant: "outline" })

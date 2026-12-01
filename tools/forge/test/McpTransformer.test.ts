@@ -133,7 +133,9 @@ describe("MCP tool projection", () => {
 			"webhooks_pauseWebhook",
 			"webhooks_resumeWebhook",
 		])
-		expect(tools.filter((tool) => tool.readOnly && !tool.idempotent)).toEqual([])
+		expect(
+			tools.filter((tool) => tool.readOnly && !tool.idempotent).map(({ name }) => name),
+		).toEqual(["automations_testAutomation"])
 
 		expect(
 			tools.filter((tool) => !tool.readOnly && !tool.destructive).map((tool) => tool.name),

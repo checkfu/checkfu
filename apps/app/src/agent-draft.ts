@@ -1,5 +1,5 @@
 import type { AgentHarness, ProviderCredentialId, ResourceMetadata } from "@checkfu/sdk/Schemas"
-import { canonicalProjectJson } from "@checkfu/authoring/project"
+import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import {
 	DEFAULT_AGENT_HARNESS,
 	isAgentHarness,
@@ -78,8 +78,7 @@ export const emptyDraft: AgentDraft = {
 	toolOrder: [],
 }
 
-export const same = (a: unknown, b: unknown): boolean =>
-	canonicalProjectJson(a) === canonicalProjectJson(b)
+export const same = (a: unknown, b: unknown): boolean => canonicalJson(a) === canonicalJson(b)
 
 const savedRow = (name: string): string => `saved:${name}`
 

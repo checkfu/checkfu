@@ -40,7 +40,9 @@ import type { ApiCaller } from "./Api.ts"
 import { customDomains } from "./CustomDomain.ts"
 import { OutputsSaverLive } from "./Files/OutputsSaverLive.ts"
 import { SessionInputsLive } from "./Http/SessionInputs.ts"
-import { SystemOneJudgmentLive } from "./Judgment/SystemOne.ts"
+import { SYSTEM_ONE_KEY_ENV, SystemOneJudgmentLive } from "./Judgment/SystemOne.ts"
+import { optionalSecret } from "./Secrets.ts"
+import { AutomationHttpLive } from "./Workflow/AutomationHttp.ts"
 import {
 	ArtifactDataObjectsLive,
 	ArtifactDatabaseDurable,
@@ -247,7 +249,8 @@ const CheckfuLive = Checkfu.layer(
 		Layer.provide(
 			SessionInputsLive.pipe(Layer.provide(VaultsLive), Layer.provide(SkillReaderLive)),
 		),
-		Layer.provide(SystemOneJudgmentLive),
+		Layer.provide(SystemOneJudgmentLive.pipe(Layer.provide(ProviderCredentialRegistryLive))),
+		Layer.provide(AutomationHttpLive),
 		Layer.provide(ArtifactBytesLive),
 		Layer.provide(FileBytesLive),
 		Layer.provide(ListingLive),
@@ -327,11 +330,13 @@ export const apiWorkerProps = Effect.gen(function* () {
 		() => import("./Webhooks/WebhookEgressConfig.ts"),
 	)
 	const webhookEgressProps = yield* apiWorkerWebhookEgressProps
+	const systemOneKey = yield* optionalSecret(SYSTEM_ONE_KEY_ENV)
 	const mergedEnv = {
 		...(Option.isSome(revision) ? { CHECKFU_DEPLOY_SOURCE_REVISION: revision.value } : {}),
 		...(yield* apiCustomHarnessEnv),
 		...customCatalogProps.env,
 		...webhookEgressProps.env,
+		...(systemOneKey === null ? {} : { [SYSTEM_ONE_KEY_ENV]: systemOneKey }),
 	}
 	return {
 		...API_WORKER_PROPS,

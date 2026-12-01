@@ -1,6 +1,6 @@
 import type { UpdateAutomationBody } from "@checkfu/sdk/Api"
 import type { JsonAutomation } from "@checkfu/sdk/client"
-import { canonicalProjectJson } from "@checkfu/authoring/project"
+import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 
 export const showsChanges = (automation: JsonAutomation, changes: UpdateAutomationBody): boolean =>
 	[
@@ -14,8 +14,7 @@ export const showsChanges = (automation: JsonAutomation, changes: UpdateAutomati
 						automation.agent.version === changes.agent.version)),
 		changes.environment_id === undefined || automation.environment_id === changes.environment_id,
 		changes.initial_events === undefined ||
-			canonicalProjectJson(automation.initial_events) ===
-				canonicalProjectJson(changes.initial_events),
+			canonicalJson(automation.initial_events) === canonicalJson(changes.initial_events),
 		changes.schedule === undefined ||
 			(changes.schedule === null
 				? automation.schedule === null
@@ -25,14 +24,15 @@ export const showsChanges = (automation: JsonAutomation, changes: UpdateAutomati
 					(changes.schedule.timezone === undefined ||
 						automation.schedule.timezone === changes.schedule.timezone)),
 		changes.resources === undefined ||
-			canonicalProjectJson(automation.resources) === canonicalProjectJson(changes.resources),
+			canonicalJson(automation.resources) === canonicalJson(changes.resources),
 		changes.vault_ids === undefined ||
-			canonicalProjectJson(automation.vault_ids) === canonicalProjectJson(changes.vault_ids),
+			canonicalJson(automation.vault_ids) === canonicalJson(changes.vault_ids),
 		changes.mcp_server_credentials === undefined ||
-			canonicalProjectJson(automation.mcp_server_credentials) ===
-				canonicalProjectJson(changes.mcp_server_credentials),
+			canonicalJson(automation.mcp_server_credentials) ===
+				canonicalJson(changes.mcp_server_credentials),
 		changes.machine_credentials === undefined ||
-			canonicalProjectJson(automation.machine_credentials) ===
-				canonicalProjectJson(changes.machine_credentials),
+			canonicalJson(automation.machine_credentials) === canonicalJson(changes.machine_credentials),
 		changes.custom_tools === undefined || automation.custom_tools === changes.custom_tools,
+		changes.start === undefined || automation.start === changes.start,
+		changes.nodes === undefined || canonicalJson(automation.nodes) === canonicalJson(changes.nodes),
 	].every(Boolean)

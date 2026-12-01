@@ -1485,12 +1485,93 @@ const artifactsVersionsRetrieveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(artifactsVersionsRetrieveCommandSpec, flags),
 ).pipe(CommandWithDescription("Retrieve one version of an artifact and its file list"))
 
+const automationRunsCancelCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "automation-runs cancel",
+	apiGroup: "automations",
+	apiEndpoint: "cancelRun",
+	hasBody: false,
+	flags: [
+		{
+			propName: "automationRunId",
+			flagName: "automation-run-id",
+			wireName: "automation_run_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "node",
+			flagName: "node",
+			wireName: "node",
+			location: "query",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const automationRunsCancelCommand = CommandMake(
+	"cancel",
+	{
+		automationRunId: FlagString("automation-run-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("automation run id parameter"),
+		),
+		node: FlagString("node").pipe(FlagWithDescription("Query parameter node")),
+	},
+	(flags) => invokeGeneratedOperation(automationRunsCancelCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Cancel a run at its current wait or approval step. A cancellation for an earlier step cannot affect a later step.",
+	),
+)
+
+const automationRunsDeliveryCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "automation-runs delivery",
+	apiGroup: "automations",
+	apiEndpoint: "getRunDelivery",
+	hasBody: false,
+	flags: [
+		{
+			propName: "automationRunId",
+			flagName: "automation-run-id",
+			wireName: "automation_run_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const automationRunsDeliveryCommand = CommandMake(
+	"delivery",
+	{
+		automationRunId: FlagString("automation-run-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("automation run id parameter"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(automationRunsDeliveryCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Read the recorded trigger body and source. Runs without a recorded incoming delivery return 404.",
+	),
+)
+
 const automationRunsListCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "automation-runs list",
 	apiGroup: "automations",
 	apiEndpoint: "listAutomationRuns",
 	hasBody: false,
 	flags: [
+		{
+			propName: "status",
+			flagName: "status",
+			wireName: "status",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
 		{
 			propName: "automationId",
 			flagName: "automation-id",
@@ -1571,6 +1652,14 @@ const automationRunsListCommandSpec: GeneratedOperationDescriptor = {
 const automationRunsListCommand = CommandMake(
 	"list",
 	{
+		status: FlagLiterals("status", [
+			"started",
+			"failed",
+			"skipped",
+			"succeeded",
+			"cancelled",
+			"waiting",
+		]).pipe(FlagWithDescription("Query parameter status"), FlagOptional),
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Automation ID"),
@@ -1602,7 +1691,7 @@ const automationRunsListCommand = CommandMake(
 			FlagOptional,
 		),
 		hasError: FlagLiterals("has-error", ["true", "false"]).pipe(
-			FlagWithDescription("Only successful runs when false, or failed runs when true."),
+			FlagWithDescription("Only failed runs when true, or runs without errors when false."),
 			FlagOptional,
 		),
 		triggerType: FlagLiterals("trigger-type", ["manual", "schedule"]).pipe(
@@ -1613,7 +1702,114 @@ const automationRunsListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationRunsListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List recorded session opening results across automations, newest first. An automation ID narrows the list to that automation.",
+		"List recorded runs across automations, newest first. Filter by automation ID or run status.",
+	),
+)
+
+const automationRunsRerunCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "automation-runs rerun",
+	apiGroup: "automations",
+	apiEndpoint: "rerun",
+	hasBody: false,
+	flags: [
+		{
+			propName: "automationRunId",
+			flagName: "automation-run-id",
+			wireName: "automation_run_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "start",
+			flagName: "start",
+			wireName: "start",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "idempotencyKey",
+			flagName: "idempotency-key",
+			wireName: "idempotency-key",
+			location: "header",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const automationRunsRerunCommand = CommandMake(
+	"rerun",
+	{
+		automationRunId: FlagString("automation-run-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("automation run id parameter"),
+		),
+		start: FlagString("start").pipe(FlagWithDescription("Query parameter start"), FlagOptional),
+		idempotencyKey: FlagString("idempotency-key").pipe(
+			FlagWithMetavar("KEY"),
+			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(automationRunsRerunCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Queue a new run using the original delivery and current automation configuration. Start at the agent by default, or choose a node with start. Reuse an Idempotency-Key to retry the same request.",
+	),
+)
+
+const automationRunsResolveApprovalCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "automation-runs resolve-approval",
+	apiGroup: "automations",
+	apiEndpoint: "resolveApproval",
+	hasBody: true,
+	flags: [
+		{
+			propName: "automationRunId",
+			flagName: "automation-run-id",
+			wireName: "automation_run_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "node",
+			flagName: "node",
+			wireName: "node",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "resolution",
+			flagName: "resolution",
+			wireName: "resolution",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+	],
+}
+
+const automationRunsResolveApprovalCommand = CommandMake(
+	"resolve-approval",
+	{
+		automationRunId: FlagString("automation-run-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("automation run id parameter"),
+		),
+		node: FlagString("node").pipe(FlagWithDescription("Body field node"), FlagOptional),
+		resolution: FlagLiterals("resolution", ["approved", "declined"]).pipe(
+			FlagWithDescription("Body field resolution"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(automationRunsResolveApprovalCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Approve or decline the named waiting step. A response from an earlier approval cannot affect a later step. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -1788,6 +1984,22 @@ const automationsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "start",
+			flagName: "start",
+			wireName: "start",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "nodes",
+			flagName: "nodes",
+			wireName: "nodes",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "idempotencyKey",
 			flagName: "idempotency-key",
 			wireName: "idempotency-key",
@@ -1869,6 +2081,19 @@ const automationsCreateCommand = CommandMake(
 			),
 			FlagOptional,
 		),
+		start: FlagString("start").pipe(
+			FlagWithDescription(
+				'The node each run begins at. Defaults to "agent", the node that runs the automation\'s agent.',
+			),
+			FlagOptional,
+		),
+		nodes: FlagString("nodes").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				'What a run does before its agent starts, as nodes keyed by a name. An "agent" node runs the automation\'s agent in a new session. An "if" node compares values from the trigger and takes its first matching case, or else. A "decide" node asks a decision model one typed question about its input and takes the exit its answer names: yes, no or unsure for yes_no; an option name or unsure for choose; pass, fail or unsure for score. Every exit names the next node, or null to end the run without starting the agent. Text may reference the trigger with {{trigger.type}}, {{trigger.source}}, {{trigger.event}} and {{trigger.body.path}}. Send start and nodes together. (JSON, YAML, or @file)',
+			),
+			FlagOptional,
+		),
 		idempotencyKey: FlagString("idempotency-key").pipe(
 			FlagWithMetavar("KEY"),
 			FlagWithDescription(
@@ -1880,7 +2105,7 @@ const automationsCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Create an automation that runs an agent on a cron schedule, on demand, or from incoming integrations. Each run starts a new session in the configured environment and sends the initial events. (accepts flags and/or JSON/YAML on stdin)",
+		"Create an automation for a cron schedule, an on-demand run, or an incoming integration. With no graph, each run opens a session. Graphs may use conditions and typed decisions. Wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. (accepts flags and/or JSON/YAML on stdin)",
 	),
 	CommandWithExamples([
 		{
@@ -2080,6 +2305,135 @@ const automationsRunCommand = CommandMake(
 	),
 )
 
+const automationsRunWithInputCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "automations run-with-input",
+	apiGroup: "automations",
+	apiEndpoint: "runWithInput",
+	hasBody: true,
+	flags: [
+		{
+			propName: "automationId",
+			flagName: "automation-id",
+			wireName: "automation_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "input",
+			flagName: "input",
+			wireName: "input",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "idempotencyKey",
+			flagName: "idempotency-key",
+			wireName: "idempotency-key",
+			location: "header",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const automationsRunWithInputCommand = CommandMake(
+	"run-with-input",
+	{
+		automationId: FlagString("automation-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Automation ID"),
+		),
+		input: FlagString("input").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field input (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+		idempotencyKey: FlagString("idempotency-key").pipe(
+			FlagWithMetavar("KEY"),
+			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(automationsRunWithInputCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Queue a manual run with a JSON value available as trigger.body. Use the run route when no input is needed. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
+const automationsTestCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "automations test",
+	apiGroup: "automations",
+	apiEndpoint: "testAutomation",
+	hasBody: true,
+	flags: [
+		{
+			propName: "start",
+			flagName: "start",
+			wireName: "start",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "nodes",
+			flagName: "nodes",
+			wireName: "nodes",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "text",
+			flagName: "text",
+			wireName: "text",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "trigger",
+			flagName: "trigger",
+			wireName: "trigger",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+	],
+}
+
+const automationsTestCommand = CommandMake(
+	"test",
+	{
+		start: FlagString("start").pipe(
+			FlagWithDescription(
+				'The node each run begins at. Defaults to "agent", the node that runs the automation\'s agent.',
+			),
+			FlagOptional,
+		),
+		nodes: FlagString("nodes").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				'What a run does before its agent starts, as nodes keyed by a name. An "agent" node runs the automation\'s agent in a new session. An "if" node compares values from the trigger and takes its first matching case, or else. A "decide" node asks a decision model one typed question about its input and takes the exit its answer names: yes, no or unsure for yes_no; an option name or unsure for choose; pass, fail or unsure for score. Every exit names the next node, or null to end the run without starting the agent. Text may reference the trigger with {{trigger.type}}, {{trigger.source}}, {{trigger.event}} and {{trigger.body.path}}. Send start and nodes together. (JSON, YAML, or @file)',
+			),
+			FlagOptional,
+		),
+		text: FlagString("text").pipe(FlagWithDescription("Body field text"), FlagOptional),
+		trigger: FlagString("trigger").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field trigger (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(automationsTestCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Evaluate conditions and typed decisions against a sample trigger. Returns the path and rendered starting message without saving changes, opening a session or calling workflow tools. Decision questions use the configured provider and incur its usual token charges. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const automationsUnpauseCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "automations unpause",
 	apiGroup: "automations",
@@ -2224,6 +2578,22 @@ const automationsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "literals",
 			required: false,
 		},
+		{
+			propName: "start",
+			flagName: "start",
+			wireName: "start",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "nodes",
+			flagName: "nodes",
+			wireName: "nodes",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
 	],
 }
 
@@ -2306,6 +2676,19 @@ const automationsUpdateCommand = CommandMake(
 			),
 			FlagOptional,
 		),
+		start: FlagString("start").pipe(
+			FlagWithDescription(
+				'The node each run begins at. Defaults to "agent", the node that runs the automation\'s agent.',
+			),
+			FlagOptional,
+		),
+		nodes: FlagString("nodes").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				'What a run does before its agent starts, as nodes keyed by a name. An "agent" node runs the automation\'s agent in a new session. An "if" node compares values from the trigger and takes its first matching case, or else. A "decide" node asks a decision model one typed question about its input and takes the exit its answer names: yes, no or unsure for yes_no; an option name or unsure for choose; pass, fail or unsure for score. Every exit names the next node, or null to end the run without starting the agent. Text may reference the trigger with {{trigger.type}}, {{trigger.source}}, {{trigger.event}} and {{trigger.body.path}}. Send start and nodes together. (JSON, YAML, or @file)',
+			),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(automationsUpdateCommandSpec, flags),
 ).pipe(
@@ -2327,6 +2710,14 @@ const automationsRunsListCommandSpec: GeneratedOperationDescriptor = {
 			location: "path",
 			kind: "string",
 			required: true,
+		},
+		{
+			propName: "status",
+			flagName: "status",
+			wireName: "status",
+			location: "query",
+			kind: "literals",
+			required: false,
 		},
 		{
 			propName: "page",
@@ -2364,6 +2755,14 @@ const automationsRunsListCommand = CommandMake(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Automation ID"),
 		),
+		status: FlagLiterals("status", [
+			"started",
+			"failed",
+			"skipped",
+			"succeeded",
+			"cancelled",
+			"waiting",
+		]).pipe(FlagWithDescription("Query parameter status"), FlagOptional),
 		page: FlagString("page").pipe(
 			FlagWithDescription("Opaque pagination cursor from the previous response's next_page."),
 			FlagOptional,
@@ -2381,7 +2780,7 @@ const automationsRunsListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationsRunsListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List the runs of an automation that have started or failed, oldest first by default",
+		"List recorded runs for an automation, including starts, skips and failures. Oldest first by default.",
 	),
 )
 
@@ -6243,7 +6642,11 @@ export const buildGeneratedResourceCommands = <
 		CommandMake("automation-runs").pipe(
 			CommandWithDescription("Manage automation-runs"),
 			CommandWithSubcommands([
+				automationRunsCancelCommand,
+				automationRunsDeliveryCommand,
 				automationRunsListCommand,
+				automationRunsRerunCommand,
+				automationRunsResolveApprovalCommand,
 				automationRunsRetrieveCommand,
 				...(extras?.["automation-runs"] ?? ([] as const)),
 			]),
@@ -6257,6 +6660,8 @@ export const buildGeneratedResourceCommands = <
 				automationsPauseCommand,
 				automationsRetrieveCommand,
 				automationsRunCommand,
+				automationsRunWithInputCommand,
+				automationsTestCommand,
 				automationsUnpauseCommand,
 				automationsUpdateCommand,
 				...(extras?.["automations"] ?? ([] as const)),

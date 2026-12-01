@@ -31,7 +31,14 @@ import {
 	savedAutomationDefinition,
 } from "@checkfu/authoring/project"
 import { environmentMetadata, materializeEnvironmentConfig } from "@checkfu/sdk/EnvironmentDefaults"
-import { AgentId, AutomationId, EnvironmentId, MemoryStoreId, VaultId } from "@checkfu/sdk/Schemas"
+import {
+	AgentId,
+	AutomationId,
+	DEFAULT_AUTOMATION_GRAPH,
+	EnvironmentId,
+	MemoryStoreId,
+	VaultId,
+} from "@checkfu/sdk/Schemas"
 import type { MemoryStoreSnapshot, ResourceMetadata } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -193,7 +200,7 @@ export const configurationFields = (
 	kind === "agent"
 		? { mcp_servers: [], tools: [], metadata: {}, ...body }
 		: kind === "automation"
-			? { ...automationSessionDefaults, ...body }
+			? { ...automationSessionDefaults, ...DEFAULT_AUTOMATION_GRAPH, ...body }
 			: { metadata: {}, ...body }
 
 export const configurationChanges = (
@@ -502,9 +509,18 @@ export const updateResource = (
 				Effect.mapError(formatClientError),
 			)
 		}
-		case "automation":
+		case "automation": {
+			const graph =
+				definition.kind !== "automation" ||
+				(changes.start === undefined && changes.nodes === undefined)
+					? {}
+					: {
+							start: definition.body.start ?? DEFAULT_AUTOMATION_GRAPH.start,
+							nodes: definition.body.nodes ?? DEFAULT_AUTOMATION_GRAPH.nodes,
+						}
 			return Schema.decodeEffect(UpdateAutomationBody)({
 				...changes,
+				...graph,
 				revision: current.revision,
 			}).pipe(
 				Effect.flatMap((payload) =>
@@ -512,6 +528,7 @@ export const updateResource = (
 				),
 				Effect.mapError(formatClientError),
 			)
+		}
 	}
 }
 

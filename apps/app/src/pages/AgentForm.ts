@@ -453,7 +453,7 @@ export const AgentForm = Html.component({
 			const review = needsReview(model, h.props.current)
 			const unavailable = draft.harness === ""
 			const suggestions = valueOf(h.queries.models)
-			const keys = valueOf(h.queries.keys) ?? []
+			const keys = (valueOf(h.queries.keys) ?? []).filter(({ provider }) => provider !== "typesafe")
 			const keysError = errorOf(h.queries.keys)
 			const credential = draft.modelCredential ?? ""
 			const staleCredential = credential !== "" && !keys.some(({ id }) => id === credential)

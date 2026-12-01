@@ -185,6 +185,8 @@ describe("agent revision navigation", () => {
 	const automation: JsonAutomation = {
 		id: "auto_1",
 		type: "automation",
+		start: "agent",
+		nodes: { agent: { type: "agent" } },
 		name: "Morning report",
 		description: null,
 		agent: { id: revision.id, version: revision.version },

@@ -43,6 +43,7 @@ export const piHarnessImplementation = Effect.gen(function* () {
 			Effect.orDie(providerCredentials().createProviderCredential(...args)),
 		revokeProviderCredential: (id) =>
 			Effect.orDie(providerCredentials().revokeProviderCredential(id)),
+		dispatchJudgment: (id, body) => Effect.orDie(providerCredentials().dispatchJudgment(id, body)),
 		startMcpAuthorization: (vaultId, request) =>
 			Effect.orDie(connection(vaultId).startMcpAuthorization(request)),
 		stageMcpAuthorization: (vaultId, ...args) =>

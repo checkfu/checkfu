@@ -19,6 +19,7 @@ export class AutomationRunFailed extends Domain.Event("automation.run_failed", {
 	agent_version: PositiveInt,
 	error: AutomationRunError,
 	steps: Schema.optionalKey(AutomationRunStepsText),
+	rerun_of: Schema.optionalKey(PositiveInt),
 }) {}
 
 export class RecordAutomationRunFailed extends Domain.Command("RecordAutomationRunFailed", {
@@ -33,6 +34,8 @@ export class RecordAutomationRunFailed extends Domain.Command("RecordAutomationR
 		error_type: ErrorType,
 		message: ErrorMessage,
 		unrecoverable: Schema.Boolean,
+		steps: Schema.optionalKey(AutomationRunStepsText),
+		rerun_of: Schema.optionalKey(PositiveInt),
 	},
 	events: [AutomationRunFailed, AutomationPaused],
 	rejects: [],

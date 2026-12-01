@@ -1,4 +1,5 @@
 import { RUN_TURN_ACTIVITIES } from "@checkfu/domain/Session/RunTurn.saga"
+import { AUTOMATION_RUN_ACTIVITIES } from "@checkfu/domain/Automation/AutomationRunActivities"
 import { copyJson } from "@earendil-works/chord/json"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
@@ -311,13 +312,20 @@ export const piDocPersistedSchema = (spec: CheckfuPiDocSpec): PersistedSchema =>
 	)
 }
 
-const SAGA_STEPS: ReadonlyArray<PersistedShape> = Object.values(RUN_TURN_ACTIVITIES).map(
-	(activity): PersistedShape => ({
+const SAGA_STEPS: ReadonlyArray<PersistedShape> = [
+	...Object.values(RUN_TURN_ACTIVITIES).map((activity): PersistedShape => ({
 		id: `saga-step:Checkfu.RunTurn/${activity.name}`,
 		kind: "saga-step",
 		schema: activity.success as unknown as PersistedSchema,
-	}),
-)
+	})),
+	...Object.values(AUTOMATION_RUN_ACTIVITIES).map((activity): PersistedShape => ({
+		id: `saga-step:Checkfu.ExecuteAutomationRun/${activity.name}`,
+		kind: "saga-step",
+		schema: ("error" in activity
+			? Schema.Exit(activity.success, activity.error, Schema.Defect())
+			: activity.success) as unknown as PersistedSchema,
+	})),
+]
 
 const PI_DOCS: ReadonlyArray<PersistedShape> = CHECKFU_PI_DOCS.map((spec): PersistedShape => ({
 	id: piDocShapeId(spec.token.definition.kind),

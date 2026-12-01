@@ -77,6 +77,7 @@ export class SessionView extends Domain.View("SessionView", {
 						agent_id: e.agent_id,
 						agent_version: e.agent_version,
 						environment_id: e.environment_id,
+						...(e.automation_run === undefined ? {} : { automation_run: e.automation_run }),
 						title: e.title,
 						resources: e.resources,
 						turn: 0,

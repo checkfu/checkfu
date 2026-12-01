@@ -2,6 +2,7 @@ import { normalizeAgentCreateBody } from "@checkfu/sdk/AgentInput"
 import type { CreateAgentBody, CreateAutomationBody } from "@checkfu/sdk/Api"
 import { normalizeFileMount } from "@checkfu/sdk/PathSegment"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
+import { DEFAULT_AUTOMATION_GRAPH } from "@checkfu/sdk/Schemas"
 
 import type { JsonAutomation } from "@checkfu/sdk/client"
 
@@ -36,6 +37,8 @@ type SavedAutomation = Pick<
 	| "mcp_server_credentials"
 	| "machine_credentials"
 	| "custom_tools"
+	| "start"
+	| "nodes"
 >
 
 export const automationSessionDefaults = {
@@ -49,6 +52,18 @@ export const automationSessionDefaults = {
 const unlessEmpty = <K extends string, V>(key: K, list: ReadonlyArray<V> | undefined) =>
 	list === undefined || list.length === 0 ? {} : { [key]: list }
 
+const unlessDefaultGraph = (
+	start: JsonAutomation["start"] | undefined,
+	nodes: JsonAutomation["nodes"] | undefined,
+) =>
+	(start === undefined && nodes === undefined) ||
+	canonicalJson({ start, nodes }) === canonicalJson(DEFAULT_AUTOMATION_GRAPH)
+		? {}
+		: {
+				...(start === undefined ? {} : { start }),
+				...(nodes === undefined ? {} : { nodes }),
+			}
+
 export const savedAutomationDefinition = ({
 	name,
 	description,
@@ -61,6 +76,8 @@ export const savedAutomationDefinition = ({
 	mcp_server_credentials,
 	machine_credentials,
 	custom_tools,
+	start,
+	nodes,
 }: SavedAutomation) => ({
 	kind: "automation" as const,
 	body: {
@@ -75,6 +92,7 @@ export const savedAutomationDefinition = ({
 		...unlessEmpty("mcp_server_credentials", mcp_server_credentials),
 		...unlessEmpty("machine_credentials", machine_credentials),
 		...(custom_tools === automationSessionDefaults.custom_tools ? {} : { custom_tools }),
+		...unlessDefaultGraph(start, nodes),
 	},
 })
 
@@ -90,6 +108,8 @@ export const automationProjectDefinition = ({
 	mcp_server_credentials,
 	machine_credentials,
 	custom_tools,
+	start,
+	nodes,
 }: CreateAutomationBody) => ({
 	kind: "automation" as const,
 	body: {
@@ -123,5 +143,6 @@ export const automationProjectDefinition = ({
 		...(custom_tools === undefined || custom_tools === automationSessionDefaults.custom_tools
 			? {}
 			: { custom_tools }),
+		...unlessDefaultGraph(start, nodes),
 	},
 })

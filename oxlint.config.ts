@@ -43,6 +43,8 @@ const OWNED = [
 	},
 ]
 
+const automationActivities = "packages/domain/src/Automation/AutomationRunActivities.ts"
+
 const DOMAIN = "packages/domain/src/"
 const SDK_CONTRACTS = ["ArtifactAccess", "Limits", "Schemas", "WebhookUrl"]
 const SDK_CONTRACT_MESSAGE =
@@ -54,7 +56,14 @@ const confined = ({
 }: { readonly exempt?: string; readonly domain?: boolean } = {}): NonNullable<
 	OxlintConfig["rules"]
 > => {
-	const enforced = OWNED.filter(({ owner }) => owner !== exempt)
+	const enforced = OWNED.filter(
+		({ owner }) =>
+			owner !== exempt &&
+			!(
+				owner === "packages/domain/src/Session/RunTurnActivities.ts" &&
+				exempt === automationActivities
+			),
+	)
 	return {
 		"no-restricted-imports": [
 			"error",
@@ -287,6 +296,10 @@ export default defineConfig({
 			files: [owner],
 			rules: confined({ exempt: owner, domain: owner.startsWith(DOMAIN) }),
 		})),
+		{
+			files: [automationActivities],
+			rules: confined({ exempt: automationActivities, domain: true }),
+		},
 		{
 			files: ["**/*.story.{test,spec}.ts"],
 			rules: {

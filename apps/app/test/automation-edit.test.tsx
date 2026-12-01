@@ -23,6 +23,8 @@ const schedule = { type: "cron" as const, expression: "0 9 * * *", timezone: "UT
 const automation: JsonAutomation = {
 	id: "auto_1",
 	type: "automation",
+	start: "agent",
+	nodes: { agent: { type: "agent" } },
 	name: "Morning report",
 	description: null,
 	agent: { id: "agent_1", version: 2 },
@@ -568,6 +570,7 @@ it("shows guidance for the recorded pause reason and follows the current server 
 		automation_id: automation.id,
 		run: 1,
 		status: "failed",
+		steps: [],
 		trigger: { type: "schedule", scheduled_at: automation.created_at },
 		agent: automation.agent,
 		session_id: null,

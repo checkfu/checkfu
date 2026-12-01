@@ -2,7 +2,7 @@ import { CheckfuFetchError, createFetchClient, operationUrl } from "@checkfu/sdk
 import { showsChanges } from "./automation-receipt.ts"
 import { MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
 import * as Schema from "effect/Schema"
-import type { AgentHarness, SessionStatus } from "@checkfu/sdk/Schemas"
+import type { AgentHarness, AutomationRunStatus, SessionStatus } from "@checkfu/sdk/Schemas"
 import type { FetchInput, FetchResult, JsonOperationId } from "@checkfu/sdk/fetch"
 import type {
 	CreateAgentBody,
@@ -31,6 +31,7 @@ export { CheckfuFetchError as ApiError }
 
 type RunPage = FetchResult<"automations.runs.list">
 export type JsonAutomationRun = RunPage["data"][number]
+export type JsonAutomationTest = FetchResult<"automations.test">
 export type EventPage = FetchResult<"sessions.events.list">
 export type JsonArtifactLink = FetchResult<"artifacts.versions.link">
 export type JsonSessionOutputs = FetchResult<"sessions.outputs.retrieve">
@@ -415,6 +416,10 @@ export const checkfu = {
 			),
 	},
 	automations: {
+		test: (body: FetchInput<"automations.test">["body"], signal?: AbortSignal) =>
+			request("automations.test", { body, ...withSignal(signal) }),
+		delivery: (automation_run_id: string, signal?: AbortSignal) =>
+			request("automationRuns.delivery", { path: { automation_run_id }, ...withSignal(signal) }),
 		list: (page?: string, signal?: AbortSignal) =>
 			request("automations.list", { query: newestFirst(page), ...withSignal(signal) }),
 		retrieve: retrieveAutomation,
@@ -465,10 +470,42 @@ export const checkfu = {
 			).catch(() => null)
 			return { run: queued.run, listed }
 		},
-		runs: (automation_id: string, page?: string, signal?: AbortSignal) =>
+		rerun: async (automation_run_id: string, idempotencyKey: string) => {
+			const queued = await request("automationRuns.rerun", {
+				path: { automation_run_id },
+				idempotencyKey,
+			})
+			const listed = await settled(
+				(id) => request("automationRuns.retrieve", { path: { automation_run_id: id } }),
+				{ id: queued.id, pending: true },
+			).catch(() => null)
+			return { run: queued.run, listed }
+		},
+		resolveApproval: (
+			automation_run_id: string,
+			node: string,
+			resolution: "approved" | "declined",
+		) =>
+			request("automationRuns.resolveApproval", {
+				path: { automation_run_id },
+				body: { node, resolution },
+			}),
+		cancelRun: (automation_run_id: string, node: string) =>
+			request("automationRuns.cancel", { path: { automation_run_id }, query: { node } }),
+		runs: (
+			automation_id: string,
+			page?: string,
+			signal?: AbortSignal,
+			status?: AutomationRunStatus,
+		) =>
 			request("automations.runs.list", {
 				path: { automation_id },
-				query: { order: "desc", limit: 20, ...(page === undefined ? {} : { page }) },
+				query: {
+					order: "desc",
+					limit: 20,
+					...(page === undefined ? {} : { page }),
+					...(status === undefined ? {} : { status }),
+				},
 				...withSignal(signal),
 			}),
 	},

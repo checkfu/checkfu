@@ -28,6 +28,9 @@ import {
 	EnsureAutomationRunStartedLive,
 	StartAutomationRunLive,
 } from "../src/Automation/StartAutomationRun.policy.ts"
+import { ExecuteAutomationRunLive } from "../src/Automation/ExecuteAutomationRun.saga.ts"
+import { SignalAutomationRunWaitLive } from "../src/Automation/SignalAutomationRunWait.policy.ts"
+import { SignalAutomationAgentLive } from "../src/Automation/SignalAutomationAgent.policy.ts"
 import { Checkfu, CheckfuDomainApi, CheckfuHandlersLive } from "../src/Checkfu.model.ts"
 import { EnvironmentId } from "../src/Environment/Environment.id.ts"
 import { ListingLive } from "../src/Listing/Listing.projection.ts"
@@ -196,6 +199,9 @@ const handlersOf =
 			ArmAutomationLive,
 			EnsureAutomationAlarmLive,
 			StartAutomationRunLive,
+			ExecuteAutomationRunLive,
+			SignalAutomationRunWaitLive,
+			SignalAutomationAgentLive,
 			EnsureAutomationRunStartedLive,
 			FreeAutomationSlotLive,
 			ExpireArtifactReservationsLive,

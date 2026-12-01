@@ -25,6 +25,8 @@ import {
 import {
 	AutomationRunRouted,
 	AutomationRunSkipped,
+	AutomationRunCompleted,
+	AutomationRunCancelled,
 	RouteAutomationRun,
 } from "./RouteAutomationRun.command.ts"
 import { AutomationFired, RunAutomation } from "./RunAutomation.command.ts"
@@ -32,7 +34,8 @@ import type { AutomationDelivery } from "./Graph.ts"
 import type { IncomingAutomationEvent } from "./IncomingAutomationEvent.ts"
 import { SuspendAutomation } from "./SuspendAutomation.command.ts"
 import { AutomationUnpaused, ResumeAutomation } from "./ResumeAutomation.command.ts"
-import { AutomationUpdated } from "./UpdateAutomation.command.ts"
+import { AutomationUpdated, AutomationRevisionConflict } from "./UpdateAutomation.command.ts"
+import type { AutomationRunReplay } from "./RunAutomation.command.ts"
 
 export const AutomationState = Schema.Struct({
 	capacity_id: Schema.optionalKey(AutomationCapacityId),
@@ -65,6 +68,7 @@ const fired = (
 	scheduled_at: number | null,
 	incoming_event?: IncomingAutomationEvent,
 	delivery?: AutomationDelivery,
+	replay?: AutomationRunReplay,
 ) =>
 	new AutomationFired({
 		run: state.runs + 1,
@@ -73,6 +77,7 @@ const fired = (
 		scheduled_at,
 		...(incoming_event === undefined ? {} : { incoming_event }),
 		...(delivery === undefined ? {} : { delivery }),
+		...(replay === undefined ? {} : { replay }),
 	})
 
 export class Automation extends Domain.Aggregate("Automation", {
@@ -206,20 +211,20 @@ export class Automation extends Domain.Aggregate("Automation", {
 				after.last_scheduled_at === before.last_scheduled_at,
 			].every((ok) => ok),
 		ARunIsRoutedOnceAndBeforeItIsReported: ({ before, after }) =>
-			[
-				after.routed === before.routed,
-				[after.routed === before.reported + 1, after.routed === after.runs].some((ok) => ok),
-			].some((ok) => ok),
+			[after.routed === before.routed, after.routed === before.reported + 1].some((ok) => ok),
 		ARoutedFailurePausesOnlyWhenUnrecoverableAtTheCurrentRevision: ({ before, after, command }) => {
 			if (command._tag !== "RouteAutomationRun") {
 				return true
+			}
+			if (command.verdict._tag !== "Failed") {
+				return after.status === before.status
 			}
 			return [
 				after.status === before.status,
 				[
 					before.status === "active",
 					after.status === "paused",
-					command.verdict._tag === "Failed",
+					command.verdict.unrecoverable,
 					command.revision === before.revision,
 				].every((ok) => ok),
 			].some((ok) => ok)
@@ -303,7 +308,14 @@ export class Automation extends Domain.Aggregate("Automation", {
 			if (state.status === "archived") {
 				return new AutomationArchivedError({ automation_id: ctx.id })
 			}
-			return [fired(ctx.id, state, "manual", null, cmd.incoming_event, cmd.delivery)]
+			if (cmd.expected_revision !== undefined && cmd.expected_revision !== state.revision) {
+				return new AutomationRevisionConflict({
+					automation_id: ctx.id,
+					expected_revision: cmd.expected_revision,
+					current_revision: state.revision,
+				})
+			}
+			return [fired(ctx.id, state, "manual", null, cmd.incoming_event, cmd.delivery, cmd.replay)]
 		},
 		FireAutomation: (state, cmd, ctx) => {
 			if (
@@ -340,9 +352,21 @@ export class Automation extends Domain.Aggregate("Automation", {
 				agent_id: cmd.agent_id,
 				agent_version: cmd.agent_version,
 				steps: cmd.steps,
+				...(cmd.rerun_of === undefined ? {} : { rerun_of: cmd.rerun_of }),
 			}
 			if (cmd.verdict._tag === "Ended") {
 				return [new AutomationRunSkipped(report)]
+			}
+			if (cmd.verdict._tag === "Cancelled") {
+				return [new AutomationRunCancelled(report)]
+			}
+			if (cmd.verdict._tag === "Completed") {
+				return [
+					new AutomationRunCompleted({
+						...report,
+						...(cmd.verdict.result === undefined ? {} : { result: cmd.verdict.result }),
+					}),
+				]
 			}
 			const failed = new AutomationRunFailed({
 				...report,
@@ -367,6 +391,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 							agent_id: cmd.agent_id,
 							agent_version: cmd.agent_version,
 							...(cmd.steps === undefined ? {} : { steps: cmd.steps }),
+							...(cmd.rerun_of === undefined ? {} : { rerun_of: cmd.rerun_of }),
 						}),
 					]
 				: [],
@@ -381,6 +406,8 @@ export class Automation extends Domain.Aggregate("Automation", {
 				agent_id: cmd.agent_id,
 				agent_version: cmd.agent_version,
 				error: { type: cmd.error_type, message: cmd.message },
+				...(cmd.steps === undefined ? {} : { steps: cmd.steps }),
+				...(cmd.rerun_of === undefined ? {} : { rerun_of: cmd.rerun_of }),
 			})
 			return [cmd.unrecoverable, state.status === "active", cmd.revision === state.revision].every(
 				(ok) => ok,
@@ -437,6 +464,8 @@ export class Automation extends Domain.Aggregate("Automation", {
 		}),
 		"automation.run_routed": (state, e) => ({ ...state, routed: e.run }),
 		"automation.run_skipped": (state, e) => ({ ...state, reported: e.run, routed: e.run }),
+		"automation.run_completed": (state, e) => ({ ...state, reported: e.run, routed: e.run }),
+		"automation.run_cancelled": (state, e) => ({ ...state, reported: e.run, routed: e.run }),
 		"automation.run_started": (state, e) => ({ ...state, reported: e.run }),
 		"automation.run_failed": (state, e) => ({ ...state, reported: e.run }),
 	},

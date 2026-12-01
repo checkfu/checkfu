@@ -1,14 +1,30 @@
 import { Command, Query } from "@effect/ui"
 import { Effect, Option, Schema } from "effect"
+import { AutomationRunStatus, AutomationRunStep } from "@checkfu/sdk/Schemas"
 import { checkfu } from "../api.ts"
 import { Automation } from "./AutomationData.ts"
-import { AutomationChanged } from "./AutomationCache.ts"
+import { AutomationChanged, AutomationRunsChanged } from "./AutomationCache.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
 
 const Id = Schema.Struct({ id: Schema.String })
+const RunFilter = Schema.Struct({
+	id: Schema.String,
+	status: Schema.optionalKey(AutomationRunStatus),
+})
 const Run = Schema.Struct({
+	id: Schema.String,
 	run: Schema.Finite,
-	status: Schema.Literals(["started", "failed"]),
+	status: AutomationRunStatus,
+	steps: Schema.optionalKey(Schema.Array(AutomationRunStep)),
+	result: Schema.optionalKey(Schema.String),
+	wait: Schema.optionalKey(
+		Schema.Struct({
+			node: Schema.String,
+			kind: Schema.Literals(["delay", "approval"]),
+			message: Schema.NullOr(Schema.String),
+			expires_at: Schema.String,
+		}),
+	),
 	trigger: Schema.Union([
 		Schema.Struct({ type: Schema.Literal("manual") }),
 		Schema.Struct({ type: Schema.Literal("schedule"), scheduled_at: Schema.String }),
@@ -41,8 +57,9 @@ export class GetAutomation extends Query.Service<GetAutomation>()("dashboard/Get
 export class ListAutomationRuns extends Query.InfiniteService<ListAutomationRuns>()(
 	"dashboard/ListAutomationRuns",
 	{
-		args: Id,
+		args: RunFilter,
 		page: RunPage,
+		tags: [AutomationRunsChanged],
 		items: (page: typeof RunPage.Type) => page.rows,
 		key: ({ run }) => String(run),
 		cursor: Schema.String,
@@ -54,11 +71,11 @@ export class ListAutomationRuns extends Query.InfiniteService<ListAutomationRuns
 		staleTime: 0,
 	},
 ) {
-	static readonly layer = this.toLayer(({ id }, cursor) =>
+	static readonly layer = this.toLayer(({ id, status }, cursor) =>
 		Effect.tryPromise({
 			try: async (signal) => {
 				const page = Option.getOrUndefined(cursor)
-				const response = await checkfu.automations.runs(id, page, signal)
+				const response = await checkfu.automations.runs(id, page, signal, status)
 				return { rows: response.data, cursor: page ?? null, next: response.next_page }
 			},
 			catch: collectionError,
@@ -70,7 +87,7 @@ export class ReloadAutomation extends Command.Service<ReloadAutomation>()(
 	"dashboard/ReloadAutomation",
 	{
 		args: Id,
-		invalidates: ({ id }) => [GetAutomation.entry({ id }), ListAutomationRuns.entry({ id })],
+		invalidates: ({ id }) => [GetAutomation.entry({ id }), AutomationRunsChanged],
 	},
 ) {
 	static readonly layer = this.toLayer(() => Effect.void)

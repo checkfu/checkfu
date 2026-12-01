@@ -3,7 +3,7 @@ import * as Schema from "effect/Schema"
 import { ErrorMessage, ErrorType, ResourceId } from "../Session/SessionTypes.ts"
 import { AutomationId } from "./Automation.id.ts"
 import { AutomationTrigger, NonNegativeInt, PositiveInt } from "./AutomationTypes.ts"
-import { AutomationRunStepsText } from "./Graph.ts"
+import { AutomationResultText, AutomationRunStepsText } from "./Graph.ts"
 import { AutomationPaused } from "./PauseAutomation.command.ts"
 import { AutomationRunFailed } from "./RecordAutomationRunFailed.command.ts"
 
@@ -12,18 +12,33 @@ export class AutomationRunRouted extends Domain.Event("automation.run_routed", {
 	steps: AutomationRunStepsText,
 }) {}
 
-export class AutomationRunSkipped extends Domain.Event("automation.run_skipped", {
+const runReportFields = {
 	run: PositiveInt,
 	trigger: AutomationTrigger,
 	scheduled_at: Schema.NullOr(NonNegativeInt),
 	agent_id: ResourceId,
 	agent_version: PositiveInt,
 	steps: AutomationRunStepsText,
+	rerun_of: Schema.optionalKey(PositiveInt),
+} as const
+
+export class AutomationRunSkipped extends Domain.Event("automation.run_skipped", runReportFields) {}
+
+export class AutomationRunCancelled extends Domain.Event(
+	"automation.run_cancelled",
+	runReportFields,
+) {}
+
+export class AutomationRunCompleted extends Domain.Event("automation.run_completed", {
+	...runReportFields,
+	result: Schema.optionalKey(AutomationResultText),
 }) {}
 
 export const AutomationRunVerdict = Schema.Union([
 	Schema.TaggedStruct("Agent", {}),
 	Schema.TaggedStruct("Ended", {}),
+	Schema.TaggedStruct("Cancelled", {}),
+	Schema.TaggedStruct("Completed", { result: Schema.optionalKey(AutomationResultText) }),
 	Schema.TaggedStruct("Failed", {
 		error_type: ErrorType,
 		message: ErrorMessage,
@@ -42,8 +57,16 @@ export class RouteAutomationRun extends Domain.Command("RouteAutomationRun", {
 		agent_id: ResourceId,
 		agent_version: PositiveInt,
 		steps: AutomationRunStepsText,
+		rerun_of: Schema.optionalKey(PositiveInt),
 		verdict: AutomationRunVerdict,
 	},
-	events: [AutomationRunRouted, AutomationRunSkipped, AutomationRunFailed, AutomationPaused],
+	events: [
+		AutomationRunRouted,
+		AutomationRunSkipped,
+		AutomationRunCompleted,
+		AutomationRunCancelled,
+		AutomationRunFailed,
+		AutomationPaused,
+	],
 	rejects: [],
 }) {}

@@ -1,23 +1,30 @@
 import {
 	AutomationGraph,
 	AutomationRunStep,
+	DEFAULT_AUTOMATION_GRAPH,
 	MAX_AUTOMATION_CHOICES,
+	MAX_AUTOMATION_DECISION_INPUT_BYTES,
 	MAX_AUTOMATION_NODES,
+	MAX_AUTOMATION_RESULT_LENGTH,
+	MessageText,
 } from "@checkfu/sdk/Schemas"
 import type {
 	AutomationComparison,
 	AutomationCondition,
+	AutomationGuard,
+	AutomationHttpNode,
 	AutomationNode,
 	AutomationQuestion,
+	SessionId,
 } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
+import type { AutomationWaitResolution } from "./AutomationRunWait.command.ts"
 
 export { AutomationGraph, AutomationRunStep }
 
-export const AGENT_NODE = "agent"
 export const UNSURE_EXIT = "unsure"
 export const ERROR_EXIT = "error"
 export const ELSE_EXIT = "else"
@@ -26,13 +33,10 @@ export const DEFAULT_CHOICE_SURE_AT = 0.67
 export const DEFAULT_SCORE_SURE_AT = 0.7
 export const DEFAULT_DECIDE_MODEL = "jev-latest"
 export const MAX_AUTOMATION_GRAPH_TEXT_LENGTH = 100_000
-export const MAX_AUTOMATION_RUN_STEPS_TEXT_LENGTH = 32_768
+export const MAX_AUTOMATION_RUN_STEPS_TEXT_LENGTH = 100_000
 export const MAX_AUTOMATION_DELIVERY_BODY_LENGTH = 65_536
 
-export const DEFAULT_GRAPH: AutomationGraph = {
-	start: AGENT_NODE,
-	nodes: { [AGENT_NODE]: { type: "agent" } },
-}
+export const DEFAULT_GRAPH = DEFAULT_AUTOMATION_GRAPH
 
 export const AutomationGraphText = Schema.String.check(
 	Schema.isMaxLength(MAX_AUTOMATION_GRAPH_TEXT_LENGTH),
@@ -40,6 +44,10 @@ export const AutomationGraphText = Schema.String.check(
 export const AutomationRunStepsText = Schema.String.check(
 	Schema.isMaxLength(MAX_AUTOMATION_RUN_STEPS_TEXT_LENGTH),
 )
+export const AutomationResultText = Schema.String.check(
+	Schema.isMaxLength(MAX_AUTOMATION_RESULT_LENGTH),
+)
+const fitsResult = Schema.is(AutomationResultText)
 
 export const AutomationDelivery = Schema.Struct({
 	source: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(32)),
@@ -61,11 +69,14 @@ const fitsStepsText = Schema.is(AutomationRunStepsText)
 const OPEN = "{{"
 const CLOSE = "}}"
 const TRIGGER_ROOT = "trigger"
+const NODES_ROOT = "nodes"
+const WORKFLOW_REFERENCE = /^\s*(?:trigger|nodes)\b/u
+const RUN_FIELDS: ReadonlySet<string> = new Set(["answer", "probability"])
 
 type Json = Schema.Json
 
 export interface AutomationTriggerContext {
-	readonly type: "schedule" | "manual"
+	readonly type: "schedule" | "manual" | "incoming"
 	readonly scheduled_at: string | null
 	readonly source: string | null
 	readonly event: string | null
@@ -76,21 +87,26 @@ type TemplatePart =
 	| { readonly kind: "text"; readonly text: string }
 	| { readonly kind: "reference"; readonly path: ReadonlyArray<string> }
 
-const parseTemplate = (template: string): ReadonlyArray<TemplatePart> | null => {
+const parseTemplate = (
+	template: string,
+	allowLiteral = false,
+): ReadonlyArray<TemplatePart> | null => {
 	const parts: Array<TemplatePart> = []
 	let rest = template
 	while (rest.length > 0) {
 		const open = rest.indexOf(OPEN)
 		if (open === -1) {
 			parts.push({ kind: "text", text: rest })
-			return rest.includes(CLOSE) ? null : parts
+			return parts
 		}
 		const before = rest.slice(0, open)
-		if (before.includes(CLOSE)) {
-			return null
-		}
 		if (before.length > 0) {
 			parts.push({ kind: "text", text: before })
+		}
+		if (allowLiteral && !WORKFLOW_REFERENCE.test(rest.slice(open + OPEN.length))) {
+			parts.push({ kind: "text", text: OPEN })
+			rest = rest.slice(open + OPEN.length)
+			continue
 		}
 		const close = rest.indexOf(CLOSE, open + OPEN.length)
 		if (close === -1) {
@@ -100,10 +116,17 @@ const parseTemplate = (template: string): ReadonlyArray<TemplatePart> | null => 
 			.slice(open + OPEN.length, close)
 			.trim()
 			.split(".")
-		if (path.includes("") || path[0] !== TRIGGER_ROOT || path.some((part) => part.includes("{"))) {
+		if (
+			path.some((part) => part === "" || /[{}]/u.test(part)) ||
+			!(
+				path[0] === TRIGGER_ROOT ||
+				(path[0] === NODES_ROOT &&
+					((path.length === 3 && RUN_FIELDS.has(path[2] ?? "")) || path[2] === "output"))
+			)
+		) {
 			return null
 		}
-		parts.push({ kind: "reference", path: path.slice(1) })
+		parts.push({ kind: "reference", path })
 		rest = rest.slice(close + CLOSE.length)
 	}
 	return parts
@@ -114,14 +137,32 @@ const isList = (value: Json): value is ReadonlyArray<Json> => Array.isArray(valu
 const isRecord = (value: Json): value is { readonly [key: string]: Json } =>
 	typeof value === "object" && value !== null && !isList(value)
 
-const lookup = (context: AutomationTriggerContext, path: ReadonlyArray<string>): Json => {
-	let current: Json = {
-		type: context.type,
-		scheduled_at: context.scheduled_at,
-		source: context.source,
-		event: context.event,
-		body: context.body,
+const lookup = (
+	context: AutomationTriggerContext,
+	steps: ReadonlyArray<AutomationRunStep>,
+	path: ReadonlyArray<string>,
+): Json => {
+	if (path[0] !== NODES_ROOT) {
+		return lookupPath(
+			{
+				type: context.type,
+				scheduled_at: context.scheduled_at,
+				source: context.source,
+				event: context.event,
+				body: context.body,
+			},
+			path.slice(1),
+		)
 	}
+	const step = steps.findLast(({ node }) => node === path[1])
+	if (path[2] === "output") {
+		return lookupPath(step?.output ?? null, path.slice(3))
+	}
+	return (path[2] === "answer" ? step?.exit : step?.probability) ?? null
+}
+
+function lookupPath(value: Json, path: ReadonlyArray<string>): Json {
+	let current = value
 	for (const part of path) {
 		if (isList(current)) {
 			const index = Number(part)
@@ -142,19 +183,56 @@ const textOf = (value: Json): string => {
 	return typeof value === "string" ? value : JSON.stringify(value)
 }
 
-const resolveTemplate = (template: string, context: AutomationTriggerContext): Json => {
-	const parts = parseTemplate(template) ?? []
+const resolveTemplate = (
+	template: string,
+	context: AutomationTriggerContext,
+	steps: ReadonlyArray<AutomationRunStep>,
+	allowLiteral = false,
+): Json => {
+	const parts = parseTemplate(template, allowLiteral)
+	if (parts === null) {
+		return allowLiteral ? template : null
+	}
 	const only = parts.length === 1 ? parts[0] : undefined
 	if (only?.kind === "reference") {
-		return lookup(context, only.path)
+		return lookup(context, steps, only.path)
 	}
 	return parts
-		.map((part) => (part.kind === "text" ? part.text : textOf(lookup(context, part.path))))
+		.map((part) => (part.kind === "text" ? part.text : textOf(lookup(context, steps, part.path))))
 		.join("")
 }
 
-export const renderTemplate = (template: string, context: AutomationTriggerContext): string =>
-	textOf(resolveTemplate(template, context))
+export const renderTemplate = (
+	template: string,
+	context: AutomationTriggerContext,
+	steps: ReadonlyArray<AutomationRunStep> = [],
+): string => textOf(resolveTemplate(template, context, steps))
+
+const isMessageText = Schema.is(MessageText)
+const utf8 = new TextEncoder()
+
+export const renderStartingMessage = (
+	template: string,
+	context: AutomationTriggerContext,
+	steps: ReadonlyArray<AutomationRunStep>,
+) => {
+	const text = textOf(resolveTemplate(template, context, steps, true))
+	if (text.length === 0) {
+		return {
+			ok: false as const,
+			error_type: "prompt_empty",
+			message: "The rendered starting message is empty.",
+		}
+	}
+	if (isMessageText(text)) {
+		return { ok: true as const, text }
+	}
+	return {
+		ok: false as const,
+		error_type: "prompt_too_long",
+		message: "The rendered starting message is too long.",
+	}
+}
 
 const NUMERIC_OPS: ReadonlySet<AutomationComparison["op"]> = new Set(["gt", "gte", "lt", "lte"])
 
@@ -169,8 +247,12 @@ const numberOf = (value: Json | undefined): number | null => {
 	return Number.isFinite(parsed) ? parsed : null
 }
 
-const holds = (comparison: AutomationComparison, context: AutomationTriggerContext): boolean => {
-	const value = resolveTemplate(comparison.value, context)
+const holds = (
+	comparison: AutomationComparison,
+	context: AutomationTriggerContext,
+	steps: ReadonlyArray<AutomationRunStep>,
+): boolean => {
+	const value = resolveTemplate(comparison.value, context, steps)
 	if (comparison.op === "exists") {
 		return value !== null && value !== ""
 	}
@@ -178,14 +260,14 @@ const holds = (comparison: AutomationComparison, context: AutomationTriggerConte
 		return false
 	}
 	if (comparison.op === "equals") {
-		return textOf(value) === textOf(comparison.to)
+		return value === comparison.to
 	}
 	if (comparison.op === "not_equals") {
-		return textOf(value) !== textOf(comparison.to)
+		return value !== comparison.to
 	}
 	if (comparison.op === "contains") {
 		return isList(value)
-			? value.some((item) => textOf(item) === textOf(comparison.to ?? null))
+			? value.includes(comparison.to)
 			: textOf(value).includes(textOf(comparison.to))
 	}
 	const left = numberOf(value)
@@ -205,10 +287,11 @@ const holds = (comparison: AutomationComparison, context: AutomationTriggerConte
 export const conditionHolds = (
 	condition: AutomationCondition,
 	context: AutomationTriggerContext,
+	steps: ReadonlyArray<AutomationRunStep> = [],
 ): boolean =>
 	"all" in condition
-		? condition.all.every((comparison) => holds(comparison, context))
-		: condition.any.some((comparison) => holds(comparison, context))
+		? condition.all.every((comparison) => holds(comparison, context, steps))
+		: condition.any.some((comparison) => holds(comparison, context, steps))
 
 export const questionExits = (question: AutomationQuestion): ReadonlyArray<string> => {
 	if (question.type === "yes_no") {
@@ -258,9 +341,30 @@ export const decideExit = (
 	)
 	const option = options[top]
 	return option !== undefined &&
-		(probabilities[top] ?? 0) >= (question.sure_at ?? DEFAULT_CHOICE_SURE_AT)
+		(probabilities[top] ?? 0) >= (question.sure_at ?? DEFAULT_CHOICE_SURE_AT) &&
+		probabilities.every((value, index) => index === top || value !== probabilities[top])
 		? option
 		: UNSURE_EXIT
+}
+
+const decisionProbability = (
+	question: AutomationQuestion,
+	probabilities: ReadonlyArray<number>,
+	exit: string,
+) => {
+	if (question.type === "choose") {
+		return Math.max(...probabilities)
+	}
+	const positive = Math.min(
+		1,
+		question.type === "score"
+			? sum(probabilities.slice(question.pass_at))
+			: (probabilities[0] ?? 0),
+	)
+	if (exit === UNSURE_EXIT) {
+		return Math.max(positive, 1 - positive)
+	}
+	return exit === "yes" || exit === "pass" ? positive : 1 - positive
 }
 
 export const stepProbabilities = (
@@ -282,17 +386,33 @@ export const stepProbabilities = (
 }
 
 const targetsOf = (node: AutomationNode): ReadonlyArray<string | null> => {
-	if (node.type === "agent") {
+	if (node.type === "end" || (node.type === "agent" && node.then === undefined)) {
 		return []
 	}
 	return node.type === "if"
 		? [...node.cases.map((item) => item.then), node.else]
-		: Object.values(node.then)
+		: Object.values(node.then ?? {})
 }
 
 const templatesOf = (node: AutomationNode): ReadonlyArray<string> => {
-	if (node.type === "agent") {
+	if (node.type === "wait") {
 		return []
+	}
+	if (node.type === "agent") {
+		return node.prompt === undefined ? [] : [node.prompt]
+	}
+	if (node.type === "end") {
+		return node.result === undefined ? [] : [node.result]
+	}
+	if (node.type === "approve") {
+		return [node.message]
+	}
+	if (node.type === "http") {
+		return [
+			node.url,
+			...Object.values(node.headers ?? {}),
+			...(node.body === undefined ? [] : [node.body]),
+		]
 	}
 	return node.type === "decide"
 		? [node.input]
@@ -353,7 +473,107 @@ const decideProblems = (id: string, node: AutomationNode): ReadonlyArray<string>
 	return problems
 }
 
-export const graphProblems = (graph: AutomationGraph): ReadonlyArray<string> => {
+const templateProblems = (
+	label: string,
+	template: string,
+	graph: AutomationGraph,
+	allowLiteral = false,
+) => {
+	const parts = parseTemplate(template, allowLiteral)
+	if (parts === null) {
+		return [
+			`${label}: use {{trigger.…}}, {{nodes.<id>.answer}}, {{nodes.<id>.probability}} or {{nodes.<id>.output}}.`,
+		]
+	}
+	return parts.flatMap((part) => {
+		if (part.kind === "text" || part.path[0] !== NODES_ROOT) {
+			return []
+		}
+		const id = part.path[1] ?? ""
+		return Object.hasOwn(graph.nodes, id) ? [] : [`${label}: "${id}" is not a node.`]
+	})
+}
+
+const PRIVATE_HTTP_HEADERS = new Set([
+	"authorization",
+	"proxy-authorization",
+	"cookie",
+	"host",
+	"content-length",
+	"transfer-encoding",
+	"connection",
+	"x-checkfu-credential",
+])
+
+const httpProblems = (id: string, node: AutomationNode): ReadonlyArray<string> => {
+	if (node.type !== "http") {
+		return []
+	}
+	const names = Object.keys(node.headers ?? {}).map((name) => name.toLowerCase())
+	const problems = names
+		.filter((name) => PRIVATE_HTTP_HEADERS.has(name))
+		.map(
+			(name) => `${id}: header ${name} cannot be set. Use a vault credential for authentication.`,
+		)
+	if (names.length > 32 || new Set(names).size !== names.length) {
+		problems.push(`${id}: set at most 32 unique header names.`)
+	}
+	if ((node.method === "GET" || node.method === "HEAD") && node.body !== undefined) {
+		problems.push(`${id}: ${node.method} takes no request body.`)
+	}
+	if (node.guard !== undefined && node.then.refused === undefined) {
+		problems.push(`${id}: wire the "refused" exit for the guard.`)
+	}
+	if (node.guard === undefined && node.then.refused !== undefined) {
+		problems.push(`${id}: the "refused" exit requires a guard.`)
+	}
+	return problems
+}
+
+const previousNodes = (graph: AutomationGraph, order: ReadonlyArray<string>) => {
+	const paths = new Map<string, ReadonlySet<string>>([[graph.start, new Set()]])
+	for (const id of order) {
+		const node = graph.nodes[id]
+		if (node === undefined) {
+			continue
+		}
+		const through = new Set([...(paths.get(id) ?? []), id])
+		for (const target of targetsOf(node)) {
+			if (target === null) {
+				continue
+			}
+			const previous = paths.get(target)
+			paths.set(
+				target,
+				previous === undefined
+					? through
+					: new Set([...previous].filter((ancestor) => through.has(ancestor))),
+			)
+		}
+	}
+	return paths
+}
+
+const unavailableReferences = (
+	label: string,
+	template: string,
+	available: ReadonlySet<string>,
+	allowLiteral = false,
+) =>
+	(parseTemplate(template, allowLiteral) ?? []).flatMap((part) => {
+		if (part.kind !== "reference" || part.path[0] !== NODES_ROOT || part.path[1] === undefined) {
+			return []
+		}
+		const id = part.path[1]
+		return available.has(id)
+			? []
+			: [`${label}: "${id}" must run before this reference on every path.`]
+	})
+
+export const graphProblems = (
+	graph: AutomationGraph,
+	startingMessage?: string,
+): ReadonlyArray<string> => {
 	const ids = Object.keys(graph.nodes)
 	const problems: Array<string> = []
 	if (ids.length > MAX_AUTOMATION_NODES) {
@@ -368,18 +588,22 @@ export const graphProblems = (graph: AutomationGraph): ReadonlyArray<string> => 
 				problems.push(`${id}: "${target}" is not a node.`)
 			}
 		}
-		for (const template of templatesOf(node)) {
-			if (parseTemplate(template) === null) {
-				problems.push(`${id}: a reference must read {{trigger.…}}.`)
-			}
-		}
-		problems.push(...comparisonProblems(id, node), ...decideProblems(id, node))
+		problems.push(
+			...templatesOf(node).flatMap((template) => templateProblems(id, template, graph)),
+			...comparisonProblems(id, node),
+			...decideProblems(id, node),
+			...httpProblems(id, node),
+		)
+	}
+	if (startingMessage !== undefined) {
+		problems.push(...templateProblems("Starting message", startingMessage, graph, true))
 	}
 	if (problems.length > 0) {
 		return problems
 	}
 	const reached = new Set<string>()
 	const open = new Set<string>()
+	const finished: Array<string> = []
 	let cyclic = false
 	const visit = (id: string): void => {
 		if (open.has(id)) {
@@ -398,6 +622,7 @@ export const graphProblems = (graph: AutomationGraph): ReadonlyArray<string> => 
 			}
 		}
 		open.delete(id)
+		finished.push(id)
 	}
 	visit(graph.start)
 	if (cyclic) {
@@ -407,9 +632,28 @@ export const graphProblems = (graph: AutomationGraph): ReadonlyArray<string> => 
 	if (unreachable.length > 0) {
 		return unreachable.map((id) => `${id}: nothing leads to this node.`)
 	}
-	return ids.some((id) => graph.nodes[id]?.type === "agent")
-		? []
-		: ["An automation needs a node that runs its agent."]
+	const agents = ids.filter((id) => graph.nodes[id]?.type === "agent")
+	if (agents.length === 0 && !ids.some((id) => graph.nodes[id]?.type === "end")) {
+		return ["An automation needs a node that runs its agent or ends with a result."]
+	}
+	const paths = previousNodes(graph, finished.toReversed())
+	for (const [id, node] of Object.entries(graph.nodes)) {
+		const prior = paths.get(id) ?? new Set<string>()
+		problems.push(
+			...templatesOf(node).flatMap((template) => unavailableReferences(id, template, prior)),
+		)
+	}
+	if (startingMessage !== undefined && agents.length > 0) {
+		const inheriting = agents.filter((id) => {
+			const node = graph.nodes[id]
+			return node?.type === "agent" && node.prompt === undefined
+		})
+		const shared = new Set(
+			ids.filter((id) => inheriting.every((target) => paths.get(target)?.has(id) === true)),
+		)
+		problems.push(...unavailableReferences("Starting message", startingMessage, shared, true))
+	}
+	return problems
 }
 
 export const decodeGraph = (text: string | undefined): Option.Option<AutomationGraph> =>
@@ -418,10 +662,10 @@ export const decodeGraph = (text: string | undefined): Option.Option<AutomationG
 export const encodeGraph = (graph: AutomationGraph): string | undefined =>
 	Option.getOrUndefined(Option.filter(encodeGraphJson(graph), fitsGraphText))
 
-export const isUsableGraphText = (text: string | undefined): boolean =>
+export const isUsableGraphText = (text: string | undefined, startingMessage?: string): boolean =>
 	Option.match(decodeGraph(text), {
 		onNone: () => false,
-		onSome: (graph) => graphProblems(graph).length === 0,
+		onSome: (graph) => graphProblems(graph, startingMessage).length === 0,
 	})
 
 export const isDefaultGraph = (graph: AutomationGraph): boolean =>
@@ -444,7 +688,10 @@ export const triggerContext = (fired: {
 }): AutomationTriggerContext => {
 	const parsed = fired.delivery === undefined ? Option.none() : parseBody(fired.delivery.body)
 	return {
-		type: fired.trigger,
+		type:
+			fired.delivery === undefined || fired.delivery.source === "manual"
+				? fired.trigger
+				: "incoming",
 		scheduled_at: fired.scheduled_at === null ? null : new Date(fired.scheduled_at).toISOString(),
 		source: fired.delivery?.source ?? null,
 		event: fired.delivery?.event ?? null,
@@ -461,6 +708,13 @@ export interface JudgmentFailure {
 export type GraphOutcome =
 	| { readonly kind: "agent"; readonly steps: ReadonlyArray<AutomationRunStep> }
 	| { readonly kind: "ended"; readonly steps: ReadonlyArray<AutomationRunStep> }
+	| { readonly kind: "waiting"; readonly steps: ReadonlyArray<AutomationRunStep> }
+	| { readonly kind: "cancelled"; readonly steps: ReadonlyArray<AutomationRunStep> }
+	| {
+			readonly kind: "completed"
+			readonly steps: ReadonlyArray<AutomationRunStep>
+			readonly result?: string
+	  }
 	| ({
 			readonly kind: "failed"
 			readonly steps: ReadonlyArray<AutomationRunStep>
@@ -469,14 +723,119 @@ export type GraphOutcome =
 export const JUDGMENT_INVALID = "judgment_invalid"
 export const GRAPH_UNUSABLE = "graph_unusable"
 
+export interface JudgmentAnswer {
+	readonly probabilities: ReadonlyArray<number>
+	readonly input_tokens?: number
+}
+
+export type RenderedAutomationHttp = Pick<
+	AutomationHttpNode,
+	"method" | "credential" | "body" | "url"
+> & {
+	readonly headers: ReadonlyArray<readonly [string, string]>
+}
+
+export interface RenderedAutomationWait {
+	readonly kind: "delay" | "approval"
+	readonly seconds: number
+	readonly message: string | null
+}
+
+export interface AutomationAgentResult {
+	readonly exit: "done" | "needs_action" | "error"
+	readonly session_id?: SessionId
+	readonly output?: string
+	readonly error?: { readonly type: string; readonly message: string }
+}
+
+export interface AutomationEffects<R> {
+	readonly agent: (
+		id: string,
+		node: Extract<AutomationNode, { readonly type: "agent" }>,
+		steps: ReadonlyArray<AutomationRunStep>,
+	) => Effect.Effect<AutomationAgentResult, never, R>
+	readonly wait: (
+		id: string,
+		request: RenderedAutomationWait,
+	) => Effect.Effect<AutomationWaitResolution, never, R>
+	readonly http: (
+		id: string,
+		request: RenderedAutomationHttp,
+	) => Effect.Effect<Json, JudgmentFailure, R>
+}
+
+type DecisionRequest = Pick<
+	Extract<AutomationNode, { readonly type: "decide" }>,
+	"question" | "model" | "provider_credential_id"
+>
+
+type Judge<R> = (
+	node: string,
+	request: DecisionRequest,
+	state: string,
+) => Effect.Effect<JudgmentAnswer, JudgmentFailure, R>
+
+const judgeQuestion = <R>(judge: Judge<R>, id: string, request: DecisionRequest, input: string) =>
+	Effect.gen(function* () {
+		if (utf8.encode(input).byteLength > MAX_AUTOMATION_DECISION_INPUT_BYTES) {
+			return yield* Effect.fail({
+				error_type: "decision_input_too_large",
+				message: "The rendered decision input exceeds 64 KiB.",
+				unrecoverable: false,
+			} satisfies JudgmentFailure)
+		}
+		const answer = yield* judge(id, request, input)
+		if (
+			answer.probabilities.length !== answerCount(request.question) ||
+			!answer.probabilities.every((p) => Number.isFinite(p) && p >= 0 && p <= 1)
+		) {
+			return yield* Effect.fail({
+				error_type: JUDGMENT_INVALID,
+				message: "The decision model returned an answer that does not fit the question.",
+				unrecoverable: false,
+			} satisfies JudgmentFailure)
+		}
+		return answer
+	})
+
+const guardAnswer = Schema.is(Schema.Literals(["run", "review", "refuse", "unsure"]))
+
+const checkGuard = <R>(judge: Judge<R>, id: string, guard: AutomationGuard, input: string) =>
+	Effect.gen(function* () {
+		const question: AutomationQuestion = {
+			type: "choose",
+			ask: guard.ask,
+			options: {
+				run: "The rendered action meets the instructions and can proceed.",
+				review: "The rendered action should be reviewed by a person before it proceeds.",
+				refuse: "The rendered action violates the instructions and should not proceed.",
+			},
+			...(guard.sure_at === undefined ? {} : { sure_at: guard.sure_at }),
+		}
+		const { probabilities, input_tokens } = yield* judgeQuestion(
+			judge,
+			id,
+			{
+				question,
+				...(guard.provider_credential_id === undefined
+					? {}
+					: { provider_credential_id: guard.provider_credential_id }),
+			},
+			input,
+		)
+		const answer = decideExit(question, probabilities)
+		return {
+			answer: guardAnswer(answer) ? answer : ("unsure" as const),
+			probabilities: stepProbabilities(question, probabilities),
+			...(input_tokens === undefined ? {} : { input_tokens }),
+		}
+	})
+
 export const walkGraph = <R>(
 	graph: AutomationGraph,
 	context: AutomationTriggerContext,
-	judge: (
-		node: string,
-		decide: Extract<AutomationNode, { readonly type: "decide" }>,
-		state: string,
-	) => Effect.Effect<ReadonlyArray<number>, JudgmentFailure, R>,
+	judge: Judge<R>,
+	effects?: AutomationEffects<R>,
 ): Effect.Effect<GraphOutcome, never, R> =>
 	Effect.gen(function* () {
 		const steps: Array<AutomationRunStep> = []
@@ -488,11 +847,180 @@ export const walkGraph = <R>(
 				break
 			}
 			if (node.type === "agent") {
-				steps.push({ node: id, type: "agent", exit: null })
-				return { kind: "agent", steps } satisfies GraphOutcome
+				const exits: Readonly<Record<AutomationAgentResult["exit"], string | null>> | undefined =
+					node.then
+				if (exits === undefined || effects === undefined) {
+					steps.push({ node: id, type: "agent", exit: null })
+					return { kind: "agent", steps } satisfies GraphOutcome
+				}
+				const agent: AutomationAgentResult = yield* effects.agent(id, node, steps)
+				steps.push({
+					node: id,
+					type: "agent",
+					exit: agent.exit,
+					...(agent.session_id === undefined ? {} : { session_id: agent.session_id }),
+					...(agent.output === undefined ? {} : { output: { text: agent.output } }),
+					...(agent.error === undefined ? {} : { error: agent.error }),
+				})
+				at = exits[agent.exit]
+				if (at === null && agent.exit === "error") {
+					return {
+						kind: "failed",
+						steps,
+						error_type: agent.error?.type ?? "workflow_agent_error",
+						message: agent.error?.message ?? "The agent did not finish the turn.",
+						unrecoverable: false,
+					} satisfies GraphOutcome
+				}
+				if (at === null && agent.exit === "done") {
+					return { kind: "completed", steps } satisfies GraphOutcome
+				}
+				continue
+			}
+			if (node.type === "end") {
+				steps.push({ node: id, type: "end", exit: null })
+				const result =
+					node.result === undefined ? undefined : renderTemplate(node.result, context, steps)
+				if (result !== undefined && !fitsResult(result)) {
+					return {
+						kind: "failed",
+						steps,
+						error_type: "workflow_result_too_large",
+						message: "The workflow result is too long.",
+						unrecoverable: false,
+					} satisfies GraphOutcome
+				}
+				return {
+					kind: "completed",
+					steps,
+					...(result === undefined ? {} : { result }),
+				} satisfies GraphOutcome
+			}
+			if (node.type === "wait" || node.type === "approve") {
+				if (effects === undefined) {
+					steps.push({ node: id, type: node.type, exit: null })
+					return { kind: "waiting", steps } satisfies GraphOutcome
+				}
+				const request: RenderedAutomationWait =
+					node.type === "wait"
+						? { kind: "delay" as const, seconds: node.for, message: null }
+						: {
+								kind: "approval" as const,
+								seconds: node.timeout ?? 86_400,
+								message: renderTemplate(node.message, context, steps),
+							}
+				if (request.message !== null && !fitsResult(request.message)) {
+					return {
+						kind: "failed",
+						steps,
+						error_type: "approval_message_too_large",
+						message: "The rendered approval message is too long.",
+						unrecoverable: false,
+					} satisfies GraphOutcome
+				}
+				const result: AutomationWaitResolution = yield* effects.wait(id, request)
+				if (result === "cancelled") {
+					steps.push({ node: id, type: node.type, exit: result })
+					return { kind: "cancelled", steps } satisfies GraphOutcome
+				}
+				if (node.type === "wait") {
+					steps.push({ node: id, type: "wait", exit: "out" })
+					at = node.then.out
+				} else {
+					const exit = result === "elapsed" ? "timed_out" : result
+					steps.push({ node: id, type: "approve", exit })
+					at = node.then[exit]
+				}
+				continue
+			}
+			if (node.type === "http") {
+				const render = (template: string) => renderTemplate(template, context, steps)
+				const request: RenderedAutomationHttp = {
+					method: node.method,
+					url: render(node.url),
+					headers: Object.entries(node.headers ?? {}).map(
+						([name, value]) => [name, render(value)] as const,
+					),
+					...(node.credential === undefined ? {} : { credential: node.credential }),
+					...(node.body === undefined ? {} : { body: render(node.body) }),
+				}
+				let guard: AutomationRunStep["guard"]
+				if (node.guard !== undefined) {
+					const { credential: _credential, ...rendered } = request
+					const judged = yield* Effect.result(
+						checkGuard(
+							judge,
+							id,
+							node.guard,
+							JSON.stringify({
+								trigger: context,
+								request: rendered,
+							}),
+						),
+					)
+					if (Result.isFailure(judged)) {
+						const failure = judged.failure
+						steps.push({
+							node: id,
+							type: "http",
+							exit: "error",
+							error: { type: failure.error_type, message: failure.message },
+						})
+						if (node.then.error === null) {
+							return { kind: "failed", steps, ...failure } satisfies GraphOutcome
+						}
+						at = node.then.error
+						continue
+					}
+					guard = judged.success
+					if (guard.answer === "refuse") {
+						steps.push({ node: id, type: "http", exit: "refused", guard })
+						at = node.then.refused ?? null
+						continue
+					}
+					if (guard.answer !== "run" && effects !== undefined) {
+						const decision: AutomationWaitResolution = yield* effects.wait(id, {
+							kind: "approval",
+							seconds: 86_400,
+							message: `Approve the ${request.method} request in step ${id}?`,
+						})
+						guard = { ...guard, approval: decision === "elapsed" ? "timed_out" : decision }
+						if (decision === "cancelled") {
+							steps.push({ node: id, type: "http", exit: "cancelled", guard })
+							return { kind: "cancelled", steps } satisfies GraphOutcome
+						}
+						if (decision !== "approved") {
+							steps.push({ node: id, type: "http", exit: "refused", guard })
+							at = node.then.refused ?? null
+							continue
+						}
+					}
+				}
+				const trace = { node: id, type: "http" as const, ...(guard === undefined ? {} : { guard }) }
+				if (effects === undefined) {
+					steps.push({ ...trace, exit: null })
+					return { kind: "waiting", steps } satisfies GraphOutcome
+				}
+				const result = yield* Effect.result(effects.http(id, request))
+				if (Result.isFailure(result)) {
+					const failure = result.failure
+					steps.push({
+						...trace,
+						exit: "error",
+						error: { type: failure.error_type, message: failure.message },
+					})
+					if (node.then.error === null) {
+						return { kind: "failed", steps, ...failure } satisfies GraphOutcome
+					}
+					at = node.then.error
+				} else {
+					steps.push({ ...trace, exit: "out", output: result.success })
+					at = node.then.out
+				}
+				continue
 			}
 			if (node.type === "if") {
-				const taken = node.cases.findIndex((item) => conditionHolds(item.when, context))
+				const taken = node.cases.findIndex((item) => conditionHolds(item.when, context, steps))
 				const target: string | null | undefined = node.cases[taken]?.then
 				steps.push({
 					node: id,
@@ -502,32 +1030,33 @@ export const walkGraph = <R>(
 				at = target === undefined ? node.else : target
 				continue
 			}
-			const judged = yield* Effect.result(judge(id, node, renderTemplate(node.input, context)))
-			const failure: JudgmentFailure | null = Result.isFailure(judged)
-				? judged.failure
-				: judged.success.length === answerCount(node.question)
-					? null
-					: {
-							error_type: JUDGMENT_INVALID,
-							message: "The decision model returned an answer that does not fit the question.",
-							unrecoverable: false,
-						}
-			if (failure !== null) {
+			const input = renderTemplate(node.input, context, steps)
+			const judged = yield* Effect.result(judgeQuestion(judge, id, node, input))
+			if (Result.isFailure(judged)) {
+				const failure = judged.failure
 				const onError: string | null | undefined = node.then[ERROR_EXIT]
-				steps.push({ node: id, type: "decide", exit: ERROR_EXIT })
+				steps.push({
+					node: id,
+					type: "decide",
+					exit: ERROR_EXIT,
+					error: { type: failure.error_type, message: failure.message },
+				})
 				if (onError === undefined) {
 					return { kind: "failed", steps, ...failure } satisfies GraphOutcome
 				}
 				at = onError
 				continue
 			}
-			const probabilities = Result.isSuccess(judged) ? judged.success : []
+			const answer = judged.success
+			const { probabilities, input_tokens } = answer
 			const exit = decideExit(node.question, probabilities)
 			steps.push({
 				node: id,
 				type: "decide",
 				exit,
 				probabilities: stepProbabilities(node.question, probabilities),
+				probability: decisionProbability(node.question, probabilities, exit),
+				...(input_tokens === undefined ? {} : { input_tokens }),
 			})
 			at = node.then[exit] ?? null
 		}

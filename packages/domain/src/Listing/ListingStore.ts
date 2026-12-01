@@ -1,5 +1,5 @@
 import type * as Query from "@alchemy.run/domain/Query"
-import type { AutomationTrigger, SessionStatus } from "@checkfu/sdk/Schemas"
+import type { AutomationRunStatus, AutomationTrigger, SessionStatus } from "@checkfu/sdk/Schemas"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -40,6 +40,7 @@ export interface ListingChange {
 	readonly memory_store_ids?: ReadonlyArray<string>
 	readonly run_trigger?: AutomationTrigger
 	readonly run_has_error?: boolean
+	readonly run_status?: AutomationRunStatus
 	readonly session_status?: { readonly value: SessionStatus; readonly seq: number }
 }
 
@@ -55,6 +56,7 @@ export interface ListingFilter {
 	readonly memory_store_id?: string
 	readonly trigger_type?: AutomationTrigger
 	readonly has_error?: boolean
+	readonly run_status?: AutomationRunStatus
 	readonly statuses?: readonly [SessionStatus, ...Array<SessionStatus>]
 }
 
@@ -104,6 +106,11 @@ export const mergeListingChange = (row: ListingChange, change: ListingChange): L
 	created_at: change.session_agent_version === undefined ? row.created_at : change.created_at,
 	agent_id: change.agent_id ?? row.agent_id,
 	status: change.status > row.status ? change.status : row.status,
+	...(change.run_status === "waiting" &&
+	row.run_status !== undefined &&
+	row.run_status !== "waiting"
+		? { run_status: row.run_status }
+		: {}),
 	...(row.session_status !== undefined && row.session_status.seq > (change.session_status?.seq ?? 0)
 		? { session_status: row.session_status }
 		: {}),
@@ -137,6 +144,7 @@ export const makeListingStoreMemory = () => {
 						(filter.deployment_id === undefined || row.deployment_id === filter.deployment_id) &&
 						(filter.trigger_type === undefined || row.run_trigger === filter.trigger_type) &&
 						(filter.has_error === undefined || row.run_has_error === filter.has_error) &&
+						(filter.run_status === undefined || row.run_status === filter.run_status) &&
 						(filter.memory_store_id === undefined ||
 							row.memory_store_ids?.includes(filter.memory_store_id) === true) &&
 						(filter.statuses === undefined ||

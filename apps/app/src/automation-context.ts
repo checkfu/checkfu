@@ -1,6 +1,6 @@
 import type { CreateAutomationBody } from "@checkfu/sdk/Api"
 import type { JsonAutomation } from "@checkfu/sdk/client"
-import { canonicalProjectJson } from "@checkfu/authoring/project"
+import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import type { MachineChoices } from "./pages/session-machine-choices.ts"
 import type { ResourceDraftRow } from "./pages/resource-checks.ts"
 import { resourceBody } from "./session-resources.ts"
@@ -93,10 +93,7 @@ export const contextOf = (automation: JsonAutomation): AutomationContext => ({
 
 const resourceOf = (row: AutomationResourceDraft): ResourceInput => {
 	const { key: _key, original, ...draft } = row
-	if (
-		original !== undefined &&
-		canonicalProjectJson(draft) === canonicalProjectJson(original.draft)
-	) {
+	if (original !== undefined && canonicalJson(draft) === canonicalJson(original.draft)) {
 		return original.body
 	}
 	const body = resourceBody(draft.type === "github_repository" ? { ...draft, token: "" } : draft)

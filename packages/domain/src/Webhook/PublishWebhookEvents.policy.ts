@@ -15,12 +15,18 @@ import { ArtifactPublished } from "../Artifact/PublishArtifact.command.ts"
 import { ArtifactUnpublished } from "../Artifact/UnpublishArtifact.command.ts"
 import { AutomationArchived } from "../Automation/ArchiveAutomation.command.ts"
 import { Automation } from "../Automation/Automation.aggregate.ts"
+import { AutomationRunControl } from "../Automation/AutomationRunControl.aggregate.ts"
+import { AutomationRunWaitOpened } from "../Automation/AutomationRunWait.command.ts"
 import { automationRunId } from "../Automation/Automation.id.ts"
 import { AutomationCreated } from "../Automation/CreateAutomation.command.ts"
 import { AutomationPaused } from "../Automation/PauseAutomation.command.ts"
 import { AutomationRunFailed } from "../Automation/RecordAutomationRunFailed.command.ts"
 import { AutomationRunStarted } from "../Automation/RecordAutomationRunStarted.command.ts"
-import { AutomationRunSkipped } from "../Automation/RouteAutomationRun.command.ts"
+import {
+	AutomationRunCancelled,
+	AutomationRunCompleted,
+	AutomationRunSkipped,
+} from "../Automation/RouteAutomationRun.command.ts"
 import { AutomationFired } from "../Automation/RunAutomation.command.ts"
 import { AutomationUnpaused } from "../Automation/ResumeAutomation.command.ts"
 import { AutomationUpdated } from "../Automation/UpdateAutomation.command.ts"
@@ -46,7 +52,16 @@ import type { WebhookPublicationEventType, WebhookResourceType } from "./Webhook
 export class PublishWebhookEvents extends Domain.Policy(
 	"PublishWebhookEvents",
 	{
-		from: [Agent, Environment, Session, SessionOutputs, Automation, Artifact, MemoryStore],
+		from: [
+			Agent,
+			Environment,
+			Session,
+			SessionOutputs,
+			Automation,
+			AutomationRunControl,
+			Artifact,
+			MemoryStore,
+		],
 		on: [
 			AgentCreated,
 			AgentUpdated,
@@ -69,6 +84,9 @@ export class PublishWebhookEvents extends Domain.Policy(
 			AutomationRunStarted,
 			AutomationRunFailed,
 			AutomationRunSkipped,
+			AutomationRunCompleted,
+			AutomationRunCancelled,
+			AutomationRunWaitOpened,
 			ArtifactCreated,
 			ArtifactVersionAdded,
 			ArtifactPublished,
@@ -95,6 +113,7 @@ interface WebhookNotification {
 
 type PolicyEvent = Policy.TriggerOf<typeof PublishWebhookEvents>["event"]
 type AutomationRunEvent = Extract<PolicyEvent, { readonly run: number; readonly trigger: string }>
+type RunWaitEvent = Extract<PolicyEvent, { readonly _tag: "automation_run.wait_opened" }>
 
 export const notificationOf = ({
 	source,
@@ -102,8 +121,9 @@ export const notificationOf = ({
 }: {
 	readonly source: { readonly id: string }
 	readonly event:
-		| Pick<Exclude<PolicyEvent, AutomationRunEvent>, "_tag">
+		| Pick<Exclude<PolicyEvent, AutomationRunEvent | RunWaitEvent>, "_tag">
 		| Pick<AutomationRunEvent, "_tag" | "trigger" | "run">
+		| Pick<RunWaitEvent, "_tag" | "automation_id">
 }): WebhookNotification | undefined => {
 	switch (event._tag) {
 		case "agent.created":
@@ -147,21 +167,29 @@ export const notificationOf = ({
 		case "automation.run_started":
 		case "automation.run_failed":
 		case "automation.run_skipped":
-			if (event.trigger !== "schedule") {
-				return undefined
-			}
+		case "automation.run_completed":
+		case "automation.run_cancelled":
 			return {
 				event_type:
 					event._tag === "automation.fired"
 						? "automation_run.started"
-						: event._tag === "automation.run_started"
+						: event._tag === "automation.run_started" || event._tag === "automation.run_completed"
 							? "automation_run.succeeded"
 							: event._tag === "automation.run_skipped"
 								? "automation_run.skipped"
-								: "automation_run.failed",
+								: event._tag === "automation.run_cancelled"
+									? "automation_run.cancelled"
+									: "automation_run.failed",
 				resource_type: "automation_run",
 				resource_id: automationRunId(source.id, event.run),
 				automation_id: source.id,
+			}
+		case "automation_run.wait_opened":
+			return {
+				event_type: "automation_run.waiting",
+				resource_type: "automation_run",
+				resource_id: source.id,
+				automation_id: event.automation_id,
 			}
 		case "memory_store.created":
 		case "memory_store.archived":

@@ -52,6 +52,11 @@ export const listingPage = (
 		...(filter.deployment_id === undefined ? [] : [sql`deployment_id = ${filter.deployment_id}`]),
 		...(filter.trigger_type === undefined ? [] : [sql`run_trigger = ${filter.trigger_type}`]),
 		...(filter.has_error === undefined ? [] : [sql`run_has_error = ${Number(filter.has_error)}`]),
+		...(filter.run_status === undefined
+			? []
+			: [
+					sql`COALESCE(run_status, CASE run_has_error WHEN 1 THEN 'failed' WHEN 0 THEN 'started' END) = ${filter.run_status}`,
+				]),
 		...(filter.statuses === undefined ? [] : [sql.in("session_status", filter.statuses)]),
 		...(filter.memory_store_id === undefined
 			? []
@@ -85,9 +90,9 @@ export const makeSqlListingStore = Effect.gen(function* () {
 						sql`INSERT INTO session_listing_memory ${sql.insert(batch)} ON CONFLICT DO NOTHING`,
 					{ discard: true },
 				)
-				// D1 permits only 100 bindings per statement. Each row has eleven columns.
+				// D1 permits only 100 bindings per statement. Each row has twelve columns.
 				yield* Effect.forEach(
-					Arr.chunksOf(rows, 9),
+					Arr.chunksOf(rows, 8),
 					(batch) =>
 						sql`INSERT INTO listing ${sql.insert(
 							Arr.map(batch, (row) => ({
@@ -100,6 +105,7 @@ export const makeSqlListingStore = Effect.gen(function* () {
 								deployment_id: row.deployment_id ?? null,
 								run_trigger: row.run_trigger ?? null,
 								run_has_error: row.run_has_error === undefined ? null : Number(row.run_has_error),
+								run_status: row.run_status ?? null,
 								session_status: row.session_status?.value ?? null,
 								session_status_seq: row.session_status?.seq ?? null,
 							})),
@@ -111,6 +117,7 @@ export const makeSqlListingStore = Effect.gen(function* () {
 						deployment_id = COALESCE(excluded.deployment_id, listing.deployment_id),
 						run_trigger = COALESCE(excluded.run_trigger, listing.run_trigger),
 						run_has_error = COALESCE(excluded.run_has_error, listing.run_has_error),
+						run_status = CASE WHEN excluded.run_status = 'waiting' AND listing.run_status <> 'waiting' THEN listing.run_status ELSE COALESCE(excluded.run_status, listing.run_status) END,
 						session_status = CASE WHEN excluded.session_status_seq > COALESCE(listing.session_status_seq, 0) THEN excluded.session_status ELSE listing.session_status END,
 						session_status_seq = CASE WHEN excluded.session_status_seq > COALESCE(listing.session_status_seq, 0) THEN excluded.session_status_seq ELSE listing.session_status_seq END`,
 					{ discard: true },

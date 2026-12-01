@@ -126,8 +126,25 @@ it(
 				agent: agent.id,
 				environment_id: env.id,
 				initial_events: [
-					{ type: "user.message", content: [{ type: "text", text: "@everyone fixture" }] },
+					{
+						type: "user.message",
+						content: [{ type: "text", text: "@everyone fixture{{trigger.body.message}}" }],
+					},
 				],
+				start: "filter",
+				nodes: {
+					filter: {
+						type: "if",
+						cases: [
+							{
+								when: { all: [{ value: "{{trigger.body.event}}", op: "equals", to: "ignored" }] },
+								then: null,
+							},
+						],
+						else: "agent",
+					},
+					agent: { type: "agent" },
+				},
 			})
 			const bindings = "/v1/inbound_bindings"
 			expect(
@@ -144,17 +161,17 @@ it(
 				readonly path: string
 				readonly signing_secret: string
 			}>(bindings, { type: "webhook", automation_id: automation.id })
-			const input = '{ "event": "example" }\n'
+			const input = '{ "event": "example", "message": " from webhook" }\n'
 			const deliveryId = "source:delivery_42"
 			const post = (path: string, body: string, headers: HeadersInit) =>
 				fetch(baseUrl + path, { method: "POST", body, headers, signal })
-			const delivery = (timestamp: number) => ({
-				"webhook-id": deliveryId,
+			const delivery = (timestamp: number, body = input, messageId = deliveryId) => ({
+				"webhook-id": messageId,
 				"webhook-timestamp": String(timestamp),
 				"webhook-signature":
 					"v1," +
 					createHmac("sha256", Buffer.from(webhook.signing_secret.slice("whsec_".length), "base64"))
-						.update(`${deliveryId}.${timestamp}.${input}`)
+						.update(`${messageId}.${timestamp}.${body}`)
 						.digest("base64"),
 			})
 			const seconds = Math.floor(Date.now() / 1000)
@@ -177,6 +194,27 @@ it(
 				result.session_id,
 				(session) => session.status === "idle" && session.turn === 1,
 			)
+			expect(provider.requests).toHaveLength(1)
+			expect(provider.requests[0]?.lastUserText).toBe("@everyone fixture from webhook")
+			const savedDelivery = await api.apiJson(`/v1/automation_runs/${result.run_id}/delivery`)
+			expect(savedDelivery).toMatchObject({
+				status: 200,
+				body: {
+					source: "webhook",
+					event: null,
+					body: { event: "example", message: " from webhook" },
+				},
+			})
+			const ignored = '{"event":"ignored"}'
+			const skip = await post(webhook.path, ignored, delivery(seconds, ignored, "ignored-delivery"))
+			expect(skip.status).toBe(200)
+			const skipped = JSON.parse(await skip.text()) as typeof result
+			const failedGate = await api.apiJson(`/v1/automation_runs/${skipped.run_id}`)
+			expect(failedGate).toMatchObject({
+				status: 200,
+				body: { status: "skipped", session_id: null, steps: [{ node: "filter", exit: "case_1" }] },
+			})
+			expect((await api.apiFetch(`/v1/sessions/${skipped.session_id}`)).status).toBe(404)
 			expect(provider.requests).toHaveLength(1)
 			expect((await api.apiFetch(`${bindings}/${webhook.id}`, { method: "DELETE" })).status).toBe(
 				204,
@@ -226,8 +264,8 @@ it(
 			expect(await ack.json()).toEqual({ type: 5, data: { flags: 64 } })
 			expect(await replay.json()).toEqual({ type: 5, data: { flags: 64 } })
 			const listRuns = () =>
-				api.apiJson<{ readonly data: ReadonlyArray<{ session_id: string }> }>(
-					`/v1/automation_runs?automation_id=${automation.id}`,
+				api.apiJson<{ readonly data: ReadonlyArray<{ id: string; session_id: string }> }>(
+					`/v1/automation_runs?automation_id=${automation.id}&status=started`,
 				)
 			await expect
 				.poll(async () => (await listRuns()).body.data.length, { timeout: 20_000 })
@@ -244,6 +282,14 @@ it(
 			const listed = await listRuns()
 			expect(listed.body.data).toHaveLength(2)
 			expect(listed.body.data.some((run) => run.session_id === result.session_id)).toBe(true)
+			const discordRun = listed.body.data.find((run) => run.session_id !== result.session_id)
+			expect(discordRun).toBeDefined()
+			const discordDelivery = await api.apiJson(`/v1/automation_runs/${discordRun?.id}/delivery`)
+			expect(discordDelivery).toMatchObject({
+				status: 200,
+				body: { source: "discord", event: "checkfu" },
+			})
+			expect(JSON.stringify(discordDelivery.body)).not.toContain("fake_interaction_token")
 
 			const account = "ae69a7ad-9d20-459f-9d46-152f5376b8a3"
 			const anotherAccount = "7a748c43-156f-456a-ab8e-461b4def544b"

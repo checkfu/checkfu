@@ -1,8 +1,13 @@
 import * as Domain from "@alchemy.run/domain"
-import { AutomationId, AutomationNodeId, AutomationQuestion } from "@checkfu/sdk/Schemas"
+import {
+	AutomationId,
+	AutomationNodeId,
+	AutomationQuestion,
+	ProviderCredentialId,
+} from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
-import { ErrorMessage, ErrorType, PositiveInt } from "../Session/SessionTypes.ts"
+import { ErrorMessage, ErrorType, NonNegativeInt, PositiveInt } from "../Session/SessionTypes.ts"
 
 export const JUDGMENT_UNAVAILABLE = "judgment_unavailable"
 
@@ -16,14 +21,18 @@ export type JudgmentRefused = typeof JudgmentRefused.Type
 export class Judgment extends Domain.ExternalSystem("Judgment", {
 	ask: {
 		args: {
-			automation_id: AutomationId,
-			run: PositiveInt,
+			automation_id: Schema.optionalKey(AutomationId),
+			run: Schema.optionalKey(PositiveInt),
 			node: AutomationNodeId,
 			model: Schema.String,
 			state: Schema.String,
 			question: AutomationQuestion,
+			provider_credential_id: Schema.optionalKey(ProviderCredentialId),
 		},
-		success: { probabilities: Schema.Array(Schema.Finite) },
+		success: {
+			probabilities: Schema.Array(Schema.Finite),
+			input_tokens: Schema.optionalKey(NonNegativeInt),
+		},
 		error: [JudgmentRefused],
 	},
 }) {}

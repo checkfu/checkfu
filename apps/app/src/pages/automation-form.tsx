@@ -2,7 +2,7 @@ import * as stylex from "@stylexjs/stylex"
 import { ui } from "@checkfu/ui/layout-styles"
 import { screen, space } from "@checkfu/ui/tokens.stylex"
 import { refreshMissingFiles } from "../automation-file-refresh.ts"
-import { canonicalProjectJson } from "@checkfu/authoring/project"
+import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { Field } from "@checkfu/ui/field"
@@ -68,7 +68,7 @@ const requiresContextValidation = (saved: AutomationDraft | undefined, draft: Au
 	saved.agentId !== draft.agentId ||
 	saved.agentPin?.version !== draft.agentPin?.version ||
 	saved.environmentId !== draft.environmentId ||
-	canonicalProjectJson(saved.context) !== canonicalProjectJson(draft.context)
+	canonicalJson(saved.context) !== canonicalJson(draft.context)
 
 const focusContext = (section: HTMLElement | null) => section?.focus()
 
@@ -322,7 +322,7 @@ export function NewAutomationPage({
 		readonly submitted: AutomationDraft
 		readonly body: ReturnType<typeof scheduledBody>
 	}>()
-	const intent = canonicalProjectJson(draft)
+	const intent = canonicalJson(draft)
 	const retry = lastSubmission?.intent === intent ? lastSubmission : undefined
 	const create = useAction(
 		async (submitted: AutomationDraft, body: ReturnType<typeof scheduledBody>) => {

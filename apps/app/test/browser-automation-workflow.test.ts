@@ -1,0 +1,142 @@
+import assert from "node:assert/strict"
+import { Checkfu } from "@checkfu/sdk"
+import { AutomationId } from "@checkfu/sdk/Schemas"
+import * as Effect from "effect/Effect"
+import { expect, it } from "vitest"
+import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
+import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
+import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { withDashboard } from "./helpers/Dashboard.ts"
+
+const chrome = process.env["CHROME_PATH"]
+const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
+
+it.skipIf(!required && !chrome)(
+	"previews a draft workflow and saves its graph through the production dashboard",
+	{ timeout: 75_000, tags: ["acceptance", "browser-automation-workflow"] },
+	async () => {
+		assert.ok(chrome, "Set CHROME_PATH to verify the workflow in Chrome")
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer.pipe(
+					Effect.provideService(IsSupportedAgentModel, () => true),
+				)
+				yield* Effect.promise(async () => {
+					const client = new Checkfu({
+						baseUrl: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					const agent = await client.waitForPending(
+						await client.agents.create({ name: "Reviewer", model: "fixture" }),
+					)
+					const env = await client.waitForPending(
+						await client.environments.create({ name: "Workspace" }),
+					)
+					const automation = await client.waitForPending(
+						await client.automations.create(
+							{
+								name: "Incoming issue workflow",
+								agent: agent.id,
+								environment_id: env.id,
+								initial_events: [
+									{
+										type: "user.message",
+										content: [{ type: "text", text: "Review {{trigger.body.title}}." }],
+									},
+								],
+							},
+							{ idempotencyKey: "automation-workflow-browser" },
+						),
+					)
+					await withDashboard(apiFetch, (origin) =>
+						withChrome(chrome, async (browser) => {
+							const { send, evaluate } = browser
+							const click = (label: string) =>
+								until(
+									() =>
+										evaluate<boolean>(`Array.from(document.querySelectorAll("button")).some(button => {
+							if (button.disabled || button.textContent.trim() !== ${JSON.stringify(label)}) return false
+							button.click()
+							return true
+						})`),
+									label,
+								)
+							const fill = async (id: string, text: string) => {
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+							const field = document.getElementById(${JSON.stringify(id)})
+							if (!field || field.disabled) return false
+							field.focus()
+							field.select()
+							return true
+						})()`),
+									id,
+								)
+								await send("Input.insertText", { text })
+							}
+							const see = (text: string) =>
+								until(
+									() =>
+										evaluate<boolean>(
+											`document.body.textContent.includes(${JSON.stringify(text)})`,
+										),
+									text,
+								)
+
+							const signIn = new URL("/sign-in", origin)
+							signIn.searchParams.set("redirect", `/automations/${automation.id}`)
+							await send("Page.navigate", { url: signIn.href })
+							try {
+								await enterDashboardKey(browser, TEST_API_KEY)
+							} catch (error) {
+								const page = await evaluate(
+									`({ path: location.pathname, text: document.body?.innerText })`,
+								)
+								throw new Error(
+									`Dashboard sign-in did not load: ${JSON.stringify({ page, errors: browser.errors })}`,
+									{ cause: error },
+								)
+							}
+							await click("Sign in")
+							await click("Edit workflow")
+							await click("Add condition")
+							await fill("workflow-sample", '{"action":"closed","title":"Log in"}')
+							await click("Test workflow")
+							await see("Would skip")
+							await fill("workflow-sample", '{"action":"opened","title":"Log in"}')
+							await click("Test workflow")
+							await see("Would start agent")
+							await see("Review Log in.")
+							expect((await client.automations.retrieve(automation.id)).run_count).toBe(0)
+							expect((await client.sessions.list()).data).toEqual([])
+							await click("Save workflow")
+							await until(
+								async () => (await client.automations.retrieve(automation.id)).start === "if_1",
+								"the saved workflow",
+							)
+							await click("Run now")
+							await see("Skipped")
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+											const path = Array.from(document.querySelectorAll("summary")).find(summary => summary.textContent.trim() === "Show path")
+											if (!path) return false
+											path.click()
+											return path.parentElement.open
+										})()`),
+								"showing the run path",
+							)
+							const runs = await client.automationRuns.list({
+								automation_id: AutomationId.make(automation.id),
+								status: "skipped",
+							})
+							expect(runs.data).toMatchObject([{ status: "skipped", session_id: null }])
+						}),
+					)
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)

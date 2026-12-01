@@ -263,8 +263,27 @@ describe("independent MCP SDK interoperability", () => {
 								"automations_runAutomation",
 								"automationRuns_retrieve",
 								"automationRuns_list",
+								"automations_testAutomation",
+								"automationRuns_rerun",
 							]),
 						)
+						const preview = await callOk(client, {
+							name: "automations_testAutomation",
+							arguments: {
+								body: {
+									start: "agent",
+									nodes: { agent: { type: "agent" } },
+									text: "Review {{trigger.body.title}}.",
+									trigger: { body: { title: "the sample" } },
+								},
+							},
+						})
+						expect(preview).toMatchObject({
+							verdict: "agent",
+							text: "Review the sample.",
+							steps: [{ node: "agent", type: "agent" }],
+						})
+						expect((await inspector.sessions.list()).data).toEqual([])
 						const agent = await inspector.waitForPending(
 							await inspector.agents.create({ name: "Reporter", model: "gpt-6.2-sol" }),
 						)

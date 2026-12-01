@@ -8,10 +8,16 @@ import { AgentArchived } from "../Agent/ArchiveAgent.command.ts"
 import { AgentCreated } from "../Agent/CreateAgent.command.ts"
 import { AutomationArchived } from "../Automation/ArchiveAutomation.command.ts"
 import { Automation } from "../Automation/Automation.aggregate.ts"
+import { AutomationRunControl } from "../Automation/AutomationRunControl.aggregate.ts"
+import { AutomationRunWaitOpened } from "../Automation/AutomationRunWait.command.ts"
 import { automationRunId } from "../Automation/Automation.id.ts"
 import { AutomationRunStarted } from "../Automation/RecordAutomationRunStarted.command.ts"
 import { AutomationRunFailed } from "../Automation/RecordAutomationRunFailed.command.ts"
-import { AutomationRunSkipped } from "../Automation/RouteAutomationRun.command.ts"
+import {
+	AutomationRunCancelled,
+	AutomationRunCompleted,
+	AutomationRunSkipped,
+} from "../Automation/RouteAutomationRun.command.ts"
 import { AutomationCreated } from "../Automation/CreateAutomation.command.ts"
 import { AutomationUpdated } from "../Automation/UpdateAutomation.command.ts"
 import { Artifact } from "../Artifact/Artifact.aggregate.ts"
@@ -40,13 +46,23 @@ import type { ListingChange } from "./ListingStore.ts"
 export class Listing extends Domain.Projection(
 	"Listing",
 	{
-		from: [Agent, Environment, Session, Automation, Artifact, MemoryStore, File],
+		from: [
+			Agent,
+			Environment,
+			Session,
+			Automation,
+			AutomationRunControl,
+			Artifact,
+			MemoryStore,
+			File,
+		],
 		key: Schema.String,
 		keyOf: {
 			Agent: ({ source }) => source.id,
 			Environment: ({ source }) => source.id,
 			Session: ({ source }) => source.id,
 			Automation: ({ source }) => source.id,
+			AutomationRunControl: ({ source }) => source.id,
 			Artifact: ({ source }) => source.id,
 			File: ({ source }) => source.id,
 			MemoryStore: ({ source }) => source.id,
@@ -68,6 +84,9 @@ export class Listing extends Domain.Projection(
 			AutomationRunStarted,
 			AutomationRunFailed,
 			AutomationRunSkipped,
+			AutomationRunCompleted,
+			AutomationRunCancelled,
+			AutomationRunWaitOpened,
 			ArtifactCreated,
 			ArtifactDeleted,
 			FileCreated,
@@ -141,6 +160,8 @@ const changeOf = ({
 		case "automation.run_started":
 		case "automation.run_failed":
 		case "automation.run_skipped":
+		case "automation.run_completed":
+		case "automation.run_cancelled":
 			return {
 				kind: "deployment_run",
 				id: automationRunId(id, event.run),
@@ -150,6 +171,27 @@ const changeOf = ({
 				deployment_id: id,
 				run_trigger: event.trigger,
 				run_has_error: event._tag === "automation.run_failed",
+				run_status:
+					event._tag === "automation.run_started"
+						? "started"
+						: event._tag === "automation.run_skipped"
+							? "skipped"
+							: event._tag === "automation.run_cancelled"
+								? "cancelled"
+								: event._tag === "automation.run_completed"
+									? "succeeded"
+									: "failed",
+			}
+		case "automation_run.wait_opened":
+			return {
+				kind: "deployment_run",
+				id,
+				created_at,
+				agent_id: null,
+				status: LISTED,
+				deployment_id: event.automation_id,
+				run_trigger: event.trigger,
+				run_status: "waiting",
 			}
 		case "automation.archived":
 			return { kind: "automation", id, created_at, agent_id: null, status: ARCHIVED }
@@ -170,7 +212,7 @@ const changeOf = ({
 	}
 }
 
-export const LISTING_VERSION = 7
+export const LISTING_VERSION = 9
 
 export const ListingLive = Listing.toLayer(
 	Effect.gen(function* () {

@@ -406,6 +406,24 @@
 			"enum": ["refuse", "wait"],
 			"description": "What a run's session does when the agent calls a custom tool. refuse (default) tells the agent nobody will answer. wait pauses the session with stop_reason requires_action until your application sends user.custom_tool_result, as in a session you start yourself. Tools that need a person's approval are refused either way."
 		},
+		"start": {
+			"type": "string",
+			"pattern": "^[a-z][a-z0-9_]*$",
+			"maxLength": 40,
+			"description": "The node each run begins at. Defaults to \"agent\", the node that runs the automation's agent."
+		},
+		"nodes": {
+			"type": "object",
+			"propertyNames": {
+				"type": "string",
+				"pattern": "^[a-z][a-z0-9_]*$",
+				"maxLength": 40
+			},
+			"additionalProperties": {
+				"$ref": "#/$defs/AutomationNode"
+			},
+			"description": "What a run does before its agent starts, as nodes keyed by a name. An \"agent\" node runs the automation's agent in a new session. An \"if\" node compares values from the trigger and takes its first matching case, or else. A \"decide\" node asks a decision model one typed question about its input and takes the exit its answer names: yes, no or unsure for yes_no; an option name or unsure for choose; pass, fail or unsure for score. Every exit names the next node, or null to end the run without starting the agent. Text may reference the trigger with {{trigger.type}}, {{trigger.source}}, {{trigger.event}} and {{trigger.body.path}}. Send start and nodes together."
+		},
 		"type": {
 			"type": "string",
 			"enum": ["automation"]
@@ -415,5 +433,864 @@
 		}
 	},
 	"required": ["name", "agent", "environment_id", "initial_events"],
-	"additionalProperties": false
+	"additionalProperties": false,
+	"$defs": {
+		"AutomationHttpNode": {
+			"type": "object",
+			"properties": {
+				"type": {
+					"type": "string",
+					"enum": ["http"]
+				},
+				"method": {
+					"type": "string",
+					"enum": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]
+				},
+				"url": {
+					"type": "string",
+					"maxLength": 4096
+				},
+				"headers": {
+					"type": "object",
+					"patternProperties": {
+						"^[a-zA-Z0-9!#$%&'*+.^_\\u0060|~-]{1,64}$": {
+							"type": "string",
+							"maxLength": 4096
+						}
+					},
+					"additionalProperties": false
+				},
+				"body": {
+					"type": "string",
+					"maxLength": 4096
+				},
+				"credential": {
+					"type": "object",
+					"properties": {
+						"vault_id": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 256
+						},
+						"credential_id": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 256
+						}
+					},
+					"required": ["vault_id", "credential_id"],
+					"additionalProperties": false
+				},
+				"guard": {
+					"type": "object",
+					"properties": {
+						"ask": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 4096
+						},
+						"sure_at": {
+							"type": "number",
+							"exclusiveMinimum": 0,
+							"maximum": 1
+						},
+						"provider_credential_id": {
+							"type": "string",
+							"pattern": "^pcrd_[0-9a-f]{32}$"
+						}
+					},
+					"required": ["ask"],
+					"additionalProperties": false
+				},
+				"then": {
+					"type": "object",
+					"properties": {
+						"out": {
+							"anyOf": [
+								{
+									"type": "string",
+									"pattern": "^[a-z][a-z0-9_]*$",
+									"maxLength": 40
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"error": {
+							"anyOf": [
+								{
+									"type": "string",
+									"pattern": "^[a-z][a-z0-9_]*$",
+									"maxLength": 40
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"refused": {
+							"anyOf": [
+								{
+									"type": "string",
+									"pattern": "^[a-z][a-z0-9_]*$",
+									"maxLength": 40
+								},
+								{
+									"type": "null"
+								}
+							]
+						}
+					},
+					"required": ["out", "error"],
+					"additionalProperties": false
+				}
+			},
+			"required": ["type", "method", "url", "then"],
+			"additionalProperties": false
+		},
+		"AutomationCondition": {
+			"anyOf": [
+				{
+					"type": "object",
+					"properties": {
+						"all": {
+							"type": "array",
+							"items": {
+								"type": "object",
+								"properties": {
+									"value": {
+										"type": "string",
+										"maxLength": 4096
+									},
+									"op": {
+										"type": "string",
+										"enum": ["equals", "not_equals", "contains", "exists", "gt", "gte", "lt", "lte"]
+									},
+									"to": {
+										"anyOf": [
+											{
+												"type": "string"
+											},
+											{
+												"type": "number"
+											},
+											{
+												"type": "boolean"
+											}
+										]
+									}
+								},
+								"required": ["value", "op"],
+								"additionalProperties": false
+							},
+							"minItems": 1,
+							"maxItems": 8
+						}
+					},
+					"required": ["all"],
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"properties": {
+						"any": {
+							"type": "array",
+							"items": {
+								"type": "object",
+								"properties": {
+									"value": {
+										"type": "string",
+										"maxLength": 4096
+									},
+									"op": {
+										"type": "string",
+										"enum": ["equals", "not_equals", "contains", "exists", "gt", "gte", "lt", "lte"]
+									},
+									"to": {
+										"anyOf": [
+											{
+												"type": "string"
+											},
+											{
+												"type": "number"
+											},
+											{
+												"type": "boolean"
+											}
+										]
+									}
+								},
+								"required": ["value", "op"],
+								"additionalProperties": false
+							},
+							"minItems": 1,
+							"maxItems": 8
+						}
+					},
+					"required": ["any"],
+					"additionalProperties": false
+				}
+			]
+		},
+		"AutomationQuestion": {
+			"anyOf": [
+				{
+					"type": "object",
+					"properties": {
+						"type": {
+							"type": "string",
+							"enum": ["yes_no"]
+						},
+						"ask": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 4096
+						},
+						"yes": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 1024
+						},
+						"no": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 1024
+						},
+						"sure_at": {
+							"type": "number",
+							"minimum": 0.5,
+							"maximum": 1
+						}
+					},
+					"required": ["type", "ask"],
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"properties": {
+						"type": {
+							"type": "string",
+							"enum": ["choose"]
+						},
+						"ask": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 4096
+						},
+						"options": {
+							"type": "object",
+							"propertyNames": {
+								"type": "string",
+								"pattern": "^[a-z][a-z0-9_]*$",
+								"maxLength": 40
+							},
+							"additionalProperties": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 1024
+							}
+						},
+						"sure_at": {
+							"type": "number",
+							"exclusiveMinimum": 0,
+							"maximum": 1
+						}
+					},
+					"required": ["type", "ask", "options"],
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"properties": {
+						"type": {
+							"type": "string",
+							"enum": ["score"]
+						},
+						"ask": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 4096
+						},
+						"levels": {
+							"type": "array",
+							"items": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 1024
+							},
+							"minItems": 2,
+							"maxItems": 10
+						},
+						"pass_at": {
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 9007199254740991
+						},
+						"sure_at": {
+							"type": "number",
+							"minimum": 0.5,
+							"maximum": 1
+						}
+					},
+					"required": ["type", "ask", "levels", "pass_at"],
+					"additionalProperties": false
+				}
+			]
+		},
+		"AutomationNode": {
+			"anyOf": [
+				{
+					"type": "object",
+					"properties": {
+						"type": {
+							"type": "string",
+							"enum": ["agent"]
+						},
+						"agent": {
+							"type": "object",
+							"properties": {
+								"type": {
+									"type": "string",
+									"enum": ["agent"]
+								},
+								"id": {
+									"type": "string",
+									"minLength": 1,
+									"maxLength": 256
+								},
+								"version": {
+									"type": "integer",
+									"minimum": 1,
+									"maximum": 9007199254740991
+								}
+							},
+							"required": ["type", "id", "version"],
+							"additionalProperties": false
+						},
+						"environment_id": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 256
+						},
+						"resources": {
+							"type": "array",
+							"items": {
+								"anyOf": [
+									{
+										"type": "object",
+										"properties": {
+											"type": {
+												"type": "string",
+												"enum": ["github_repository"]
+											},
+											"url": {
+												"type": "string",
+												"maxLength": 1024,
+												"pattern": "^https:\\/\\/github\\.com\\/[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?\\/[A-Za-z0-9._-]+$"
+											},
+											"access": {
+												"type": "string",
+												"enum": ["read_write", "read_only"],
+												"description": "read_write (default) lets the session push with the token. read_only allows clone and fetch."
+											},
+											"checkout": {
+												"anyOf": [
+													{
+														"type": "object",
+														"properties": {
+															"type": {
+																"type": "string",
+																"enum": ["branch"]
+															},
+															"name": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 255
+															}
+														},
+														"required": ["type", "name"],
+														"additionalProperties": false
+													},
+													{
+														"type": "object",
+														"properties": {
+															"type": {
+																"type": "string",
+																"enum": ["commit"]
+															},
+															"sha": {
+																"type": "string",
+																"pattern": "^[0-9a-f]{40}$"
+															}
+														},
+														"required": ["type", "sha"],
+														"additionalProperties": false
+													},
+													{
+														"type": "null"
+													}
+												],
+												"description": "Branch or commit to check out. Defaults to the default branch."
+											},
+											"mount_path": {
+												"type": "string",
+												"maxLength": 1024,
+												"pattern": "^(?:\\/(?:[^/\\\\.\\u0000-\\u001f\\u007f-\\u009f][^/\\\\\\u0000-\\u001f\\u007f-\\u009f]*|\\.[^/\\\\.\\u0000-\\u001f\\u007f-\\u009f][^/\\\\\\u0000-\\u001f\\u007f-\\u009f]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f]+))+$",
+												"allOf": [
+													{
+														"pattern": "^\\/workspace\\/\\S+$",
+														"description": "Where the repository is cloned. Defaults to /workspace/<repository>."
+													}
+												]
+											}
+										},
+										"required": ["type", "url"],
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"properties": {
+											"type": {
+												"type": "string",
+												"enum": ["memory_store"]
+											},
+											"memory_store_id": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 256,
+												"description": "Memory store to mount"
+											},
+											"access": {
+												"type": "string",
+												"enum": ["read_write", "read_only"],
+												"description": "read_write (default) saves the session's changes; read_only does not"
+											},
+											"instructions": {
+												"anyOf": [
+													{
+														"type": "string",
+														"maxLength": 4096
+													},
+													{
+														"type": "null"
+													}
+												],
+												"description": "How this session should use the store. Shown to the agent."
+											}
+										},
+										"required": ["type", "memory_store_id"],
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"properties": {
+											"type": {
+												"type": "string",
+												"enum": ["artifact"]
+											},
+											"artifact_id": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 256,
+												"description": "Artifact whose files to mount, read-only"
+											},
+											"version": {
+												"type": "integer",
+												"minimum": 1,
+												"maximum": 9007199254740991,
+												"description": "Version to mount (default: the current version)"
+											},
+											"mount_path": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 504,
+												"pattern": "^(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)(?:\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+))*$",
+												"allOf": [
+													{
+														"pattern": "^[^/]+$",
+														"description": "Directory name under /mnt/artifacts. Defaults to a name derived from the artifact's name."
+													}
+												]
+											}
+										},
+										"required": ["type", "artifact_id"],
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"properties": {
+											"type": {
+												"type": "string",
+												"enum": ["skill"]
+											},
+											"artifact_id": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 256,
+												"description": "Artifact that holds the skill: a SKILL.md at its root, and the files it refers to"
+											},
+											"version": {
+												"type": "integer",
+												"minimum": 1,
+												"maximum": 9007199254740991,
+												"description": "Version to use (default: the current version)"
+											}
+										},
+										"required": ["type", "artifact_id"],
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"properties": {
+											"type": {
+												"type": "string",
+												"enum": ["file"]
+											},
+											"file_id": {
+												"type": "string",
+												"minLength": 1,
+												"description": "File to place in the session's uploads directory, read-only"
+											},
+											"mount_path": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 512,
+												"pattern": "^(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)(?:\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+))*$",
+												"description": "Path relative to /mnt/session/uploads, up to 1003 UTF-16 code units. Defaults to the file's name."
+											}
+										},
+										"required": ["type", "file_id"],
+										"additionalProperties": false
+									}
+								]
+							},
+							"maxItems": 72
+						},
+						"vault_ids": {
+							"type": "array",
+							"items": {
+								"type": "string",
+								"minLength": 1
+							},
+							"maxItems": 20
+						},
+						"mcp_server_credentials": {
+							"type": "array",
+							"items": {
+								"type": "object",
+								"properties": {
+									"mcp_server_name": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 32,
+										"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$"
+									},
+									"credential_id": {
+										"type": "string",
+										"minLength": 1
+									}
+								},
+								"required": ["mcp_server_name", "credential_id"],
+								"additionalProperties": false
+							},
+							"maxItems": 40
+						},
+						"machine_credentials": {
+							"type": "array",
+							"items": {
+								"type": "object",
+								"properties": {
+									"credential_id": {
+										"type": "string",
+										"minLength": 1
+									},
+									"env": {
+										"type": "string",
+										"maxLength": 64,
+										"pattern": "^[A-Z_][A-Z0-9_]*$"
+									}
+								},
+								"required": ["credential_id"],
+								"additionalProperties": false
+							},
+							"maxItems": 16
+						},
+						"custom_tools": {
+							"type": "string",
+							"enum": ["refuse", "wait"]
+						},
+						"prompt": {
+							"type": "string",
+							"maxLength": 4096
+						},
+						"timeout": {
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 86400
+						},
+						"then": {
+							"type": "object",
+							"properties": {
+								"done": {
+									"anyOf": [
+										{
+											"type": "string",
+											"pattern": "^[a-z][a-z0-9_]*$",
+											"maxLength": 40
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"needs_action": {
+									"anyOf": [
+										{
+											"type": "string",
+											"pattern": "^[a-z][a-z0-9_]*$",
+											"maxLength": 40
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"error": {
+									"anyOf": [
+										{
+											"type": "string",
+											"pattern": "^[a-z][a-z0-9_]*$",
+											"maxLength": 40
+										},
+										{
+											"type": "null"
+										}
+									]
+								}
+							},
+							"required": ["done", "needs_action", "error"],
+							"additionalProperties": false
+						}
+					},
+					"required": ["type"],
+					"additionalProperties": false
+				},
+				{
+					"$ref": "#/$defs/AutomationHttpNode"
+				},
+				{
+					"type": "object",
+					"properties": {
+						"type": {
+							"type": "string",
+							"enum": ["end"]
+						},
+						"result": {
+							"type": "string",
+							"maxLength": 4096
+						}
+					},
+					"required": ["type"],
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"properties": {
+						"type": {
+							"type": "string",
+							"enum": ["wait"]
+						},
+						"for": {
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 2592000,
+							"description": "Duration in seconds."
+						},
+						"then": {
+							"type": "object",
+							"properties": {
+								"out": {
+									"anyOf": [
+										{
+											"type": "string",
+											"pattern": "^[a-z][a-z0-9_]*$",
+											"maxLength": 40
+										},
+										{
+											"type": "null"
+										}
+									]
+								}
+							},
+							"required": ["out"],
+							"additionalProperties": false
+						}
+					},
+					"required": ["type", "for", "then"],
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"properties": {
+						"type": {
+							"type": "string",
+							"enum": ["approve"]
+						},
+						"message": {
+							"type": "string",
+							"maxLength": 4096
+						},
+						"timeout": {
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 2592000
+						},
+						"then": {
+							"type": "object",
+							"properties": {
+								"approved": {
+									"anyOf": [
+										{
+											"type": "string",
+											"pattern": "^[a-z][a-z0-9_]*$",
+											"maxLength": 40
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"declined": {
+									"anyOf": [
+										{
+											"type": "string",
+											"pattern": "^[a-z][a-z0-9_]*$",
+											"maxLength": 40
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"timed_out": {
+									"anyOf": [
+										{
+											"type": "string",
+											"pattern": "^[a-z][a-z0-9_]*$",
+											"maxLength": 40
+										},
+										{
+											"type": "null"
+										}
+									]
+								}
+							},
+							"required": ["approved", "declined", "timed_out"],
+							"additionalProperties": false
+						}
+					},
+					"required": ["type", "message", "then"],
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"properties": {
+						"type": {
+							"type": "string",
+							"enum": ["if"]
+						},
+						"cases": {
+							"type": "array",
+							"items": {
+								"type": "object",
+								"properties": {
+									"when": {
+										"$ref": "#/$defs/AutomationCondition"
+									},
+									"then": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									}
+								},
+								"required": ["when", "then"],
+								"additionalProperties": false
+							},
+							"minItems": 1,
+							"maxItems": 16
+						},
+						"else": {
+							"anyOf": [
+								{
+									"type": "string",
+									"pattern": "^[a-z][a-z0-9_]*$",
+									"maxLength": 40
+								},
+								{
+									"type": "null"
+								}
+							]
+						}
+					},
+					"required": ["type", "cases", "else"],
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"properties": {
+						"type": {
+							"type": "string",
+							"enum": ["decide"]
+						},
+						"input": {
+							"type": "string",
+							"maxLength": 4096
+						},
+						"question": {
+							"$ref": "#/$defs/AutomationQuestion"
+						},
+						"provider_credential_id": {
+							"type": "string",
+							"pattern": "^pcrd_[0-9a-f]{32}$"
+						},
+						"model": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 128
+						},
+						"then": {
+							"type": "object",
+							"propertyNames": {
+								"type": "string",
+								"pattern": "^[a-z][a-z0-9_]*$",
+								"maxLength": 40
+							},
+							"additionalProperties": {
+								"anyOf": [
+									{
+										"type": "string",
+										"pattern": "^[a-z][a-z0-9_]*$",
+										"maxLength": 40
+									},
+									{
+										"type": "null"
+									}
+								]
+							}
+						}
+					},
+					"required": ["type", "input", "question", "then"],
+					"additionalProperties": false
+				}
+			]
+		}
+	}
 }

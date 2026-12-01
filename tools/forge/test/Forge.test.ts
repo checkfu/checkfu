@@ -157,9 +157,33 @@ describe("Cloudflare Forge pipeline", () => {
 			},
 			{
 				group: "automation-runs",
+				name: "cancel",
+				httpMethod: "POST",
+				path: "/v1/automation_runs/{automation_run_id}/cancel",
+			},
+			{
+				group: "automation-runs",
+				name: "delivery",
+				httpMethod: "GET",
+				path: "/v1/automation_runs/{automation_run_id}/delivery",
+			},
+			{
+				group: "automation-runs",
 				name: "list",
 				httpMethod: "GET",
 				path: "/v1/automation_runs",
+			},
+			{
+				group: "automation-runs",
+				name: "rerun",
+				httpMethod: "POST",
+				path: "/v1/automation_runs/{automation_run_id}/rerun",
+			},
+			{
+				group: "automation-runs",
+				name: "resolve-approval",
+				httpMethod: "POST",
+				path: "/v1/automation_runs/{automation_run_id}/approval",
 			},
 			{
 				group: "automation-runs",
@@ -192,6 +216,18 @@ describe("Cloudflare Forge pipeline", () => {
 				name: "run",
 				httpMethod: "POST",
 				path: "/v1/automations/{automation_id}/run",
+			},
+			{
+				group: "automations",
+				name: "run-with-input",
+				httpMethod: "POST",
+				path: "/v1/automations/{automation_id}/run_with_input",
+			},
+			{
+				group: "automations",
+				name: "test",
+				httpMethod: "POST",
+				path: "/v1/automations/test",
 			},
 			{
 				group: "automations",
@@ -1126,7 +1162,7 @@ describe("Cloudflare Forge pipeline", () => {
 			group: ReadonlyArray<string>
 			name: string
 		}>
-		expect(inspectedMethods.length).toBe(100)
+		expect(inspectedMethods.length).toBe(106)
 
 		const scratch = mkdtempSync(join(tmpdir(), "checkfu-forge-sdk-"))
 		try {

@@ -28,6 +28,15 @@ import {
 	ArchiveEnvironmentIfCurrentDecision,
 } from "./Automation/GuardedArchives.ts"
 import { AutomationCapacity } from "./Automation/AutomationCapacity.aggregate.ts"
+import { AutomationRunControl } from "./Automation/AutomationRunControl.aggregate.ts"
+import {
+	SignalAutomationAgent,
+	SignalAutomationAgentLive,
+} from "./Automation/SignalAutomationAgent.policy.ts"
+import {
+	SignalAutomationRunWait,
+	SignalAutomationRunWaitLive,
+} from "./Automation/SignalAutomationRunWait.policy.ts"
 import { capacityOf } from "./Automation/AutomationCapacity.id.ts"
 import { AdmitAutomationDecision } from "./Automation/AdmitAutomation.decision.ts"
 import { UpdateAutomationDecision } from "./Automation/UpdateAutomation.decision.ts"
@@ -86,6 +95,10 @@ import { PublishMcpToolResultDecision } from "./Session/PublishMcpToolResult.dec
 import { RequestToolActionDecision } from "./Session/RequestToolAction.decision.ts"
 import { ReturnCustomToolResultDecision } from "./Session/ReturnCustomToolResult.decision.ts"
 import { RunTurn, RunTurnLive } from "./Session/RunTurn.saga.ts"
+import {
+	ExecuteAutomationRun,
+	ExecuteAutomationRunLive,
+} from "./Automation/ExecuteAutomationRun.saga.ts"
 import { Session, sessionWasAdmitted } from "./Session/Session.aggregate.ts"
 import { MAX_SESSION_INITIAL_EVENTS } from "./Session/SessionTypes.ts"
 import { SessionTurnCompletion } from "./Session/SessionTurnCompletion.view.ts"
@@ -111,6 +124,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		ToolConfirmation,
 		Automation,
 		AutomationCapacity,
+		AutomationRunControl,
 		Artifact,
 		File,
 		SessionOutputs,
@@ -164,6 +178,8 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		EnsureAutomationAlarm,
 		StartAutomationRun,
 		EnsureAutomationRunStarted,
+		SignalAutomationRunWait,
+		SignalAutomationAgent,
 		FreeAutomationSlot,
 		SaveSessionOutputs,
 		ExpireArtifactReservations,
@@ -172,7 +188,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		ReleaseFileBytes,
 		PublishWebhookEvents,
 	],
-	sagas: [RunTurn],
+	sagas: [RunTurn, ExecuteAutomationRun],
 	projections: [Listing],
 	queries: [ListResources],
 	invariants: {
@@ -635,6 +651,9 @@ export const CheckfuHandlersLive = Layer.mergeAll(
 	EnsureTurnStoppedLive,
 	SaveSessionOutputsLive,
 	RunTurnLive,
+	ExecuteAutomationRunLive,
+	SignalAutomationRunWaitLive,
+	SignalAutomationAgentLive,
 	ArmAutomationLive,
 	EnsureAutomationAlarmLive,
 	StartAutomationRunLive,

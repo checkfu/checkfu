@@ -4,22 +4,29 @@ import {
 	Judgment,
 	JudgmentRefused,
 } from "@checkfu/domain/Automation/Judgment.external"
-import type { AutomationQuestion } from "@checkfu/sdk/Schemas"
+import { NonNegativeInt } from "@checkfu/sdk/Schemas"
+import type { AutomationQuestion, ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
+import * as Schedule from "effect/Schedule"
 import { optionalSecret } from "../Secrets.ts"
+import {
+	ProviderCredentialRegistry,
+	SYSTEM_ONE_ATTEMPT_TIMEOUT_MS,
+	SYSTEM_ONE_URL,
+} from "../Connection/ProviderCredentialRegistry.ts"
+import { harnessCall } from "../HarnessCall.ts"
 
-export const SYSTEM_ONE_URL = "https://api.typesafe.ai/v1/systemone"
 export const SYSTEM_ONE_KEY_ENV = "TYPESAFE_API_KEY"
+export const SYSTEM_ONE_KEY_MESSAGE = `Set ${SYSTEM_ONE_KEY_ENV} on the deployment to use decide nodes.`
 export const JUDGMENT_CREDENTIAL_REJECTED = "judgment_credential_rejected"
 export const JUDGMENT_REQUEST_REFUSED = "judgment_request_refused"
 export const JUDGMENT_FAILED = "judgment_failed"
 
 const ANSWER = "answer"
-const ATTEMPT_TIMEOUT_MS = 20_000
 const RETRIES = 2
 const TOLERANCE = 0.001
 
@@ -41,7 +48,12 @@ const SystemOneAnswer = Schema.Union([
 ])
 
 const decodeResponse = Schema.decodeOption(
-	Schema.fromJsonString(Schema.Struct({ answers: Schema.Record(Schema.String, SystemOneAnswer) })),
+	Schema.fromJsonString(
+		Schema.Struct({
+			answers: Schema.Record(Schema.String, SystemOneAnswer),
+			usage: Schema.Struct({ input_tokens: NonNegativeInt }),
+		}),
+	),
 )
 
 const criteriaOf = (question: AutomationQuestion) => {
@@ -51,12 +63,15 @@ const criteriaOf = (question: AutomationQuestion) => {
 	if (question.type === "score") {
 		return { type: "score", instructions: question.ask, criteria: question.levels }
 	}
-	return question.yes === undefined || question.no === undefined
+	return question.yes === undefined && question.no === undefined
 		? { type: "noul", instructions: question.ask }
 		: {
 				type: "noul",
 				instructions: question.ask,
-				criteria: { true: question.yes, false: question.no },
+				criteria: {
+					...(question.yes === undefined ? {} : { true: question.yes }),
+					...(question.no === undefined ? {} : { false: question.no }),
+				},
 			}
 }
 
@@ -73,11 +88,10 @@ const aligned = (names: ReadonlyArray<string>, given: Readonly<Record<string, nu
 		: null
 }
 
-export const systemOneProbabilities = (
+const systemOneProbabilities = (
 	question: AutomationQuestion,
-	text: string,
+	answer: typeof SystemOneAnswer.Type | undefined,
 ): ReadonlyArray<number> | null => {
-	const answer = Option.getOrUndefined(decodeResponse(text))?.answers[ANSWER]
 	if (answer === undefined) {
 		return null
 	}
@@ -113,8 +127,11 @@ const refusalOf = (status: number): JudgmentRefused | typeof RETRYABLE | null =>
 			true,
 		)
 	}
-	if (status === 429 || status >= 500) {
+	if (status === 429 || status === 529) {
 		return RETRYABLE
+	}
+	if (status >= 500) {
+		return refused(JUDGMENT_FAILED, `The decision model failed (HTTP ${status}).`, false)
 	}
 	return refused(
 		JUDGMENT_REQUEST_REFUSED,
@@ -127,6 +144,7 @@ export const SystemOneJudgmentLive = Judgment.toLayer(
 	Effect.gen(function* () {
 		const key = yield* Effect.orDie(optionalSecret(SYSTEM_ONE_KEY_ENV))
 		const network = yield* SystemOneNetwork
+		const registry = yield* ProviderCredentialRegistry
 		const post = (authorization: string, body: string) =>
 			Effect.tryPromise({
 				try: async (signal) => {
@@ -135,42 +153,78 @@ export const SystemOneJudgmentLive = Judgment.toLayer(
 						redirect: "manual",
 						headers: { authorization, "content-type": "application/json" },
 						body,
-						signal: AbortSignal.any([signal, AbortSignal.timeout(ATTEMPT_TIMEOUT_MS)]),
+						signal: AbortSignal.any([signal, AbortSignal.timeout(SYSTEM_ONE_ATTEMPT_TIMEOUT_MS)]),
 					})
+					if (response.status !== 200) {
+						await response.body?.cancel().catch(() => undefined)
+						return { status: response.status, text: "" }
+					}
 					return { status: response.status, text: await response.text() }
 				},
 				catch: (): typeof RETRYABLE => RETRYABLE,
-			}).pipe(
-				Effect.flatMap((response) => {
-					const refusal = refusalOf(response.status)
-					return refusal === null ? Effect.succeed(response.text) : Effect.fail(refusal)
-				}),
+			})
+		const send = (
+			body: string,
+			id: ProviderCredentialId | undefined,
+		): Effect.Effect<
+			{ readonly status: number; readonly text: string },
+			JudgmentRefused | typeof RETRYABLE
+		> => {
+			if (id === undefined) {
+				return key === null
+					? Effect.fail(refused(JUDGMENT_UNAVAILABLE, SYSTEM_ONE_KEY_MESSAGE, true))
+					: post(`Bearer ${Redacted.value(key)}`, body)
+			}
+			if (registry === null) {
+				return Effect.fail(
+					refused(
+						JUDGMENT_UNAVAILABLE,
+						"Stored decision credentials are unavailable on this deployment.",
+						true,
+					),
+				)
+			}
+			return harnessCall(Effect.suspend(() => registry.dispatchJudgment(id, body))).pipe(
+				Effect.mapError((): typeof RETRYABLE => RETRYABLE),
 			)
+		}
 		return {
-			ask: ({ model, state, question }) =>
+			ask: ({ model, state, question, provider_credential_id }) =>
 				Effect.gen(function* () {
-					if (key === null) {
-						return yield* Effect.fail(
-							refused(
-								JUDGMENT_UNAVAILABLE,
-								`Set ${SYSTEM_ONE_KEY_ENV} on the deployment to use decide nodes.`,
-								true,
-							),
-						)
-					}
-					const text = yield* post(
-						`Bearer ${Redacted.value(key)}`,
-						systemOneRequest(model, state, question),
-					).pipe(
-						Effect.retry({ times: RETRIES, while: (failure) => failure === RETRYABLE }),
+					const body = systemOneRequest(model, state, question)
+					const text = yield* send(body, provider_credential_id).pipe(
+						Effect.flatMap(
+							(response): Effect.Effect<string, JudgmentRefused | typeof RETRYABLE> => {
+								if (
+									provider_credential_id !== undefined &&
+									(response.status === 401 || response.status === 403)
+								) {
+									return Effect.fail(
+										refused(
+											JUDGMENT_CREDENTIAL_REJECTED,
+											"The stored decision credential is no longer usable.",
+											true,
+										),
+									)
+								}
+								const refusal = refusalOf(response.status)
+								return refusal === null ? Effect.succeed(response.text) : Effect.fail(refusal)
+							},
+						),
+						Effect.retry({
+							times: RETRIES,
+							schedule: Schedule.exponential("200 millis"),
+							while: (failure) => failure === RETRYABLE,
+						}),
 						Effect.mapError((failure) =>
 							failure === RETRYABLE
 								? refused(JUDGMENT_FAILED, "The decision model could not be reached.", false)
 								: failure,
 						),
 					)
-					const probabilities = systemOneProbabilities(question, text)
-					return probabilities === null
+					const response = Option.getOrUndefined(decodeResponse(text))
+					const probabilities = systemOneProbabilities(question, response?.answers[ANSWER])
+					return probabilities === null || response === undefined
 						? yield* Effect.fail(
 								refused(
 									JUDGMENT_FAILED,
@@ -178,7 +232,7 @@ export const SystemOneJudgmentLive = Judgment.toLayer(
 									false,
 								),
 							)
-						: { probabilities }
+						: { probabilities, input_tokens: response.usage.input_tokens }
 				}),
 		}
 	}),

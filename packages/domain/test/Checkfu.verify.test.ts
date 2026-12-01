@@ -55,6 +55,7 @@ import { AutomationCapacity } from "../src/Automation/AutomationCapacity.aggrega
 import { AutomationRunView } from "../src/Automation/AutomationRunView.view.ts"
 import { AutomationView } from "../src/Automation/AutomationView.view.ts"
 import { isUsableSchedule, upcomingOccurrences } from "../src/Automation/Schedule.ts"
+import { isUsableGraphText } from "../src/Automation/Graph.ts"
 import { AddArtifactVersion } from "../src/Artifact/AddArtifactVersion.command.ts"
 import { Artifact } from "../src/Artifact/Artifact.aggregate.ts"
 import { ArtifactId } from "../src/Artifact/Artifact.id.ts"
@@ -308,6 +309,9 @@ const STANDING = {
 	"Automation.StatusIsKnown": "proved",
 	"Automation.NothingRunsBeforeCreation": "proved",
 	"Automation.ReportedNeverExceedsRuns": "proved",
+	"Automation.RoutedNeverExceedsRuns": "proved",
+	"Automation.ARunIsRoutedOnceAndBeforeItIsReported": "proved",
+	"Automation.ARoutedFailurePausesOnlyWhenUnrecoverableAtTheCurrentRevision": "proved",
 	"Automation.RevisedExactlyWhenCreated": "proved",
 	"Automation.CreatedAutomationNeverReturnsToUninitialized": "proved",
 	"Automation.ArchivedAutomationStaysArchived": "proved",
@@ -326,6 +330,9 @@ const STANDING = {
 	"Automation.AFailedRunPausesOnlyWhenUnrecoverableAtTheCurrentRevision": "proved",
 	"Automation.OnlyCreationOrAnUpdateRevisesIt": "proved",
 	"Automation.AnUpdateLeavesRunsAlone": "proved",
+	"AutomationRunControl.ResolutionNamesAnOpenedWait": "proved",
+	"AutomationRunControl.OnlyAnOpenWaitCanBeResolved": "proved",
+	"AutomationRunControl.AnOpenWaitCannotBeReplaced": "proved",
 	"ArchiveAutomationIfCurrent.AnArchiveHappensAtTheExpectedRevision": "proved",
 	"AutomationCapacity.ReservedSlotsStayWithinTheLimit": "proved",
 	"AutomationCapacity.SlotsChangeOneAtATime": "proved",
@@ -365,6 +372,7 @@ const STANDING = {
 	"AdmitAutomation.OnlyActiveAgentAndEnvironmentAdmitAutomation": "proved",
 	"AdmitAutomation.PinnedVersionWithinAgentHead": "proved",
 	"AdmitAutomation.AnAdmittedAutomationHasAUsableSchedule": "proved",
+	"AdmitAutomation.AnAdmittedAutomationHasAUsableGraph": "proved",
 	"AdmitAutomation.AdmissionTakesOneSlotWithinTheLimit": "proved",
 	"AdmitAutomation.AdmissionLeavesAgentAndEnvironmentUnchanged": "proved",
 	"OpenAutomationSession.OnlyActiveAgentAndEnvironmentOpenAnAutomationSession": "proved",
@@ -377,6 +385,7 @@ const STANDING = {
 	"UpdateAutomation.AChangedAgentIsActiveAndHasThePinnedVersion": "proved",
 	"UpdateAutomation.AChangedEnvironmentIsActive": "proved",
 	"UpdateAutomation.AnUpdateStoresOnlyAUsableSchedule": "proved",
+	"UpdateAutomation.AnUpdateStoresOnlyAUsableGraph": "proved",
 	"UpdateAutomation.OnlyANewScheduleOnAnActiveAutomationRestartsIt": "proved",
 	"WriteMemory.APresentPreconditionFindsTheMemory": "proved",
 	"WriteMemory.AHashPreconditionMatchesTheStoredContent": "proved",
@@ -688,6 +697,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 				opaque: [
 					sessionIdOfNextRun,
 					isUsableSchedule,
+					isUsableGraphText,
 					upcomingOccurrences,
 					decodeMcpServers,
 					decodeMcpServerCredentials,
@@ -745,13 +755,14 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 			"EnsureAutomationAlarm",
 			"StartAutomationRun",
 			"EnsureAutomationRunStarted",
+			"SignalAutomationRunWait",
 			"FreeAutomationSlot",
 			"ExpireArtifactReservations",
 			"ReleaseArtifactBytes",
 			"ExpireFileReservations",
 			"ReleaseFileBytes",
 		])
-		expect(report.explored.sagas).toEqual(["RunTurn"])
+		expect(report.explored.sagas.toSorted()).toEqual(["ExecuteAutomationRun", "RunTurn"])
 		expect(report.explored.unstarted).toEqual([])
 		expect(report.explored.skipped.map((skipped) => skipped.policy)).toEqual([
 			"PublishWebhookEvents",

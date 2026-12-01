@@ -109,6 +109,18 @@
 			"Automation.StaleAlarmSuspensionLeavesStatus": {
 				"kind": "transition",
 				"source": "({ before, after, command }) =>\n\t\t\tcommand._tag !== \"SuspendAutomation\" ||\n\t\t\tcommand.expected_activation === undefined ||\n\t\t\tcommand.expected_activation === before.activation ||\n\t\t\tafter.status === before.status"
+			},
+			"Automation.RoutedNeverExceedsRuns": {
+				"kind": "invariant",
+				"source": "(s) => s.routed === undefined || s.routed <= s.runs"
+			},
+			"Automation.ARunIsRoutedOnceAndBeforeItIsReported": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[after.routed === before.routed, after.routed === before.reported + 1].some((ok) => ok)"
+			},
+			"Automation.ARoutedFailurePausesOnlyWhenUnrecoverableAtTheCurrentRevision": {
+				"kind": "transition",
+				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"RouteAutomationRun\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\tif (command.verdict._tag !== \"Failed\") {\n\t\t\t\treturn after.status === before.status\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tafter.status === before.status,\n\t\t\t\t[\n\t\t\t\t\tbefore.status === \"active\",\n\t\t\t\t\tafter.status === \"paused\",\n\t\t\t\t\tcommand.verdict.unrecoverable,\n\t\t\t\t\tcommand.revision === before.revision,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)\n\t\t}"
 			}
 		}
 	}

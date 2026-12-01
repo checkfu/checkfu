@@ -83,7 +83,10 @@ class PiSessionHost {
 
 const ADMITTED_EXECUTION = "workspace-execution"
 
-const isManagedProvider = Schema.is(ProviderCredentialProvider)
+const isManagedProvider = (
+	provider: string,
+): provider is Exclude<ProviderCredentialProvider, "typesafe"> =>
+	provider !== "typesafe" && Schema.is(ProviderCredentialProvider)(provider)
 const decodeAdmittedExecution = Schema.decodeUnknownSync(Schema.UndefinedOr(PiAdmittedExecution))
 const AGENT_TOOLS = "agent-tools"
 const UNATTENDED = "unattended"

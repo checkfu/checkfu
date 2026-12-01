@@ -14,6 +14,7 @@ export class AutomationRunStarted extends Domain.Event("automation.run_started",
 	agent_id: ResourceId,
 	agent_version: PositiveInt,
 	steps: Schema.optionalKey(AutomationRunStepsText),
+	rerun_of: Schema.optionalKey(PositiveInt),
 }) {}
 
 export class RecordAutomationRunStarted extends Domain.Command("RecordAutomationRunStarted", {
@@ -25,6 +26,7 @@ export class RecordAutomationRunStarted extends Domain.Command("RecordAutomation
 		agent_id: ResourceId,
 		agent_version: PositiveInt,
 		steps: Schema.optionalKey(AutomationRunStepsText),
+		rerun_of: Schema.optionalKey(PositiveInt),
 	},
 	events: [AutomationRunStarted],
 	rejects: [],

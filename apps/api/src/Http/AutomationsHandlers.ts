@@ -21,21 +21,33 @@ import { AutomationId, automationRunId } from "@checkfu/domain/Automation/Automa
 import { AUTOMATION_CAPACITY } from "@checkfu/domain/Automation/AutomationCapacity.id"
 import { AutomationCapacityScope } from "./AutomationCapacityScope.ts"
 import { AutomationRunView } from "@checkfu/domain/Automation/AutomationRunView.view"
+import { AutomationRunControl } from "@checkfu/domain/Automation/AutomationRunControl.aggregate"
+import { ResolveAutomationRunWait } from "@checkfu/domain/Automation/AutomationRunWait.command"
 import { AutomationView } from "@checkfu/domain/Automation/AutomationView.view"
 import type { AutomationSnapshot } from "@checkfu/domain/Automation/AutomationView.view"
 import {
 	DEFAULT_GRAPH,
+	DEFAULT_DECIDE_MODEL,
+	MAX_AUTOMATION_DELIVERY_BODY_LENGTH,
 	decodeGraph,
 	decodeRunSteps,
 	encodeGraph,
 	graphProblems,
 	isDefaultGraph,
+	renderStartingMessage,
+	triggerContext,
+	walkGraph,
 } from "@checkfu/domain/Automation/Graph"
 import type { AutomationGraph } from "@checkfu/domain/Automation/Graph"
+import { Judgment } from "@checkfu/domain/Automation/Judgment.external"
 import { PauseAutomation } from "@checkfu/domain/Automation/PauseAutomation.command"
 import type { AutomationRunFailed } from "@checkfu/domain/Automation/RecordAutomationRunFailed.command"
 import type { AutomationRunStarted } from "@checkfu/domain/Automation/RecordAutomationRunStarted.command"
-import type { AutomationRunSkipped } from "@checkfu/domain/Automation/RouteAutomationRun.command"
+import type {
+	AutomationRunCancelled,
+	AutomationRunCompleted,
+	AutomationRunSkipped,
+} from "@checkfu/domain/Automation/RouteAutomationRun.command"
 import { RunAutomation } from "@checkfu/domain/Automation/RunAutomation.command"
 import { firingsAhead, isUsableSchedule, sameSchedule } from "@checkfu/domain/Automation/Schedule"
 import { ResumeAutomation } from "@checkfu/domain/Automation/ResumeAutomation.command"
@@ -58,6 +70,8 @@ import {
 	NO_SESSION_INPUTS,
 	decodeSessionInputs,
 	encodeSessionInputs,
+	hasAutomationSessionInputs,
+	overrideAutomationSessionInputs,
 } from "@checkfu/domain/Automation/AutomationTypes"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
@@ -76,9 +90,18 @@ import { CheckfuApi } from "./Api.ts"
 import type {
 	Automation as AutomationResource,
 	CreateAutomationBody,
+	TestAutomationBody,
 	UpdateAutomationBody,
 } from "./Api.ts"
 import { makeSessionInputs } from "./SessionInputs.ts"
+import {
+	SYSTEM_ONE_KEY_ENV,
+	SYSTEM_ONE_KEY_MESSAGE,
+	SystemOneJudgmentLive,
+} from "../Judgment/SystemOne.ts"
+import { optionalSecret } from "../Secrets.ts"
+import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
+import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import { creationTimeRange, listPage, makeLister } from "./Listing.ts"
 import { containsListingTime, parseListingCursor } from "@checkfu/domain/Listing/ListingStore"
 import {
@@ -128,7 +151,12 @@ const automationResource = (snapshot: AutomationSnapshot, now: number): Automati
 const automationRunResource = (
 	automation_id: AutomationId,
 	entry: {
-		readonly event: AutomationRunStarted | AutomationRunFailed | AutomationRunSkipped
+		readonly event:
+			| AutomationRunStarted
+			| AutomationRunFailed
+			| AutomationRunSkipped
+			| AutomationRunCompleted
+			| AutomationRunCancelled
 		readonly envelope: { readonly at: DateTime.Utc }
 	},
 ) => ({
@@ -141,8 +169,18 @@ const automationRunResource = (
 			? ("started" as const)
 			: entry.event._tag === "automation.run_skipped"
 				? ("skipped" as const)
-				: ("failed" as const),
+				: entry.event._tag === "automation.run_cancelled"
+					? ("cancelled" as const)
+					: entry.event._tag === "automation.run_completed"
+						? ("succeeded" as const)
+						: ("failed" as const),
 	steps: decodeRunSteps(entry.event.steps),
+	...(entry.event.rerun_of === undefined
+		? {}
+		: { rerun_of: automationRunId(automation_id, entry.event.rerun_of) }),
+	...(entry.event._tag === "automation.run_completed" && entry.event.result !== undefined
+		? { result: entry.event.result }
+		: {}),
 	trigger:
 		entry.event.scheduled_at === null
 			? { type: "manual" as const }
@@ -280,13 +318,52 @@ const graphOf = (
 			return current
 		}
 		if (payload.start === undefined || payload.nodes === undefined) {
-			return yield* reject(400, "Send start and nodes together.")
+			return yield* reject(400, "Send start and nodes together.", {
+				code: ERROR_CODES.automationGraphUnusable,
+			})
 		}
-		const graph = { start: payload.start, nodes: payload.nodes }
-		const problems = graphProblems(graph)
-		return problems.length === 0
-			? graph
-			: yield* reject(400, problems.join(" "), { code: ERROR_CODES.automationGraphUnusable })
+		return { start: payload.start, nodes: payload.nodes }
+	})
+
+const validateGraph = (graph: AutomationGraph, text?: string) => {
+	const problems = graphProblems(graph, text)
+	return problems.length === 0
+		? Effect.void
+		: reject(400, problems.join("\n"), { code: ERROR_CODES.automationGraphUnusable })
+}
+
+const requireJudgment = (graph: AutomationGraph) =>
+	Effect.gen(function* () {
+		const decisions = Object.entries(graph.nodes).flatMap(([id, node]) => {
+			const config = node.type === "decide" ? node : node.type === "http" ? node.guard : undefined
+			return config === undefined ? [] : [[id, config.provider_credential_id] as const]
+		})
+		if (decisions.length === 0) {
+			return
+		}
+		const registry = yield* ProviderCredentialRegistry
+		const needsDeploymentKey = decisions.some(([, credential]) => credential === undefined)
+		if (
+			needsDeploymentKey &&
+			(yield* optionalSecret(SYSTEM_ONE_KEY_ENV).pipe(Effect.orDie)) === null
+		) {
+			return yield* reject(400, SYSTEM_ONE_KEY_MESSAGE, {
+				code: ERROR_CODES.decisionModelUnavailable,
+			})
+		}
+		const checked = new Set<string>()
+		for (const [id, credential] of decisions) {
+			if (credential === undefined || checked.has(credential)) {
+				continue
+			}
+			const record = registry === null ? null : yield* registry.getProviderCredential(credential)
+			if (record?.provider !== "typesafe") {
+				return yield* reject(400, `${id}: choose an available TypeSafe provider credential.`, {
+					code: ERROR_CODES.decisionModelUnavailable,
+				})
+			}
+			checked.add(credential)
+		}
 	})
 
 const storedGraph = (graph: AutomationGraph) => {
@@ -295,7 +372,9 @@ const storedGraph = (graph: AutomationGraph) => {
 	}
 	const text = encodeGraph(graph)
 	return text === undefined
-		? reject(400, "The automation's nodes are too long to store.")
+		? reject(400, "The automation's nodes are too long to store.", {
+				code: ERROR_CODES.automationGraphUnusable,
+			})
 		: Effect.succeed({ graph: text })
 }
 
@@ -303,6 +382,81 @@ const rejectUnusableGraph = () =>
 	reject(400, AutomationGraphUnusable.annotations.description ?? "Invalid nodes.", {
 		code: ERROR_CODES.automationGraphUnusable,
 	})
+
+const testAutomation = Effect.fnUntraced(function* ({
+	start,
+	nodes,
+	text,
+	trigger,
+}: TestAutomationBody) {
+	const graph = { start, nodes }
+	yield* validateGraph(graph, text)
+	yield* storedGraph(graph)
+	yield* requireJudgment(graph)
+	if (
+		new TextEncoder().encode(JSON.stringify(trigger.body)).length >
+		MAX_AUTOMATION_DELIVERY_BODY_LENGTH
+	) {
+		return yield* reject(400, "The sample trigger body is too large.")
+	}
+	const context = {
+		type: trigger.type ?? (trigger.source === undefined ? "manual" : "incoming"),
+		source: trigger.source ?? null,
+		event: trigger.event ?? null,
+		scheduled_at:
+			trigger.scheduled_at === undefined ? null : DateTime.formatIso(trigger.scheduled_at),
+		body: trigger.body,
+	} as const
+	const judgment = yield* Judgment
+	const outcome = yield* walkGraph(graph, context, (node, decide, state) =>
+		judgment.ask({
+			node,
+			model: decide.model ?? DEFAULT_DECIDE_MODEL,
+			state,
+			question: decide.question,
+			...(decide.provider_credential_id === undefined
+				? {}
+				: { provider_credential_id: decide.provider_credential_id }),
+		}),
+	)
+	if (outcome.kind === "failed") {
+		return {
+			verdict: "failed" as const,
+			steps: outcome.steps,
+			text: null,
+			error: {
+				type: outcome.error_type,
+				message: outcome.message,
+			},
+		}
+	}
+	const agentNodeId = outcome.steps.at(-1)?.node
+	const agentNode = agentNodeId === undefined ? undefined : graph.nodes[agentNodeId]
+	const promptText = (agentNode?.type === "agent" ? agentNode.prompt : undefined) ?? text
+	if (outcome.kind !== "agent" || promptText === undefined) {
+		return {
+			verdict: outcome.kind,
+			steps: outcome.steps,
+			text: null,
+			error: null,
+			...(outcome.kind === "completed" && outcome.result !== undefined
+				? { result: outcome.result }
+				: {}),
+		}
+	}
+	const prompt = renderStartingMessage(promptText, context, outcome.steps)
+	return prompt.ok
+		? { verdict: outcome.kind, steps: outcome.steps, text: prompt.text, error: null }
+		: {
+				verdict: "failed" as const,
+				steps: outcome.steps,
+				text: null,
+				error: {
+					type: prompt.error_type,
+					message: prompt.message,
+				},
+			}
+})
 
 const sameSessionInputs = (left: AutomationSessionInputs, right: AutomationSessionInputs) =>
 	JSON.stringify(left) === JSON.stringify(right)
@@ -321,6 +475,14 @@ const updateReceiptRevision = (
 
 const UPDATE_RETRIES = 3
 
+const runEvent = {
+	started: { _tag: "automation.run_started" },
+	failed: { _tag: "automation.run_failed" },
+	skipped: { _tag: "automation.run_skipped" },
+	succeeded: { _tag: "automation.run_completed" },
+	cancelled: { _tag: "automation.run_cancelled" },
+} as const
+
 const present = (snapshot: AutomationSnapshot) =>
 	Effect.map(Clock.currentTimeMillis, (now) => automationResource(snapshot, now))
 
@@ -332,6 +494,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		const guardedArchive = yield* ArchiveAutomationIfCurrentDecision
 		const automationViews = yield* AutomationView
 		const automationRuns = yield* AutomationRunView
+		const controls = yield* AutomationRunControl
 		const list = yield* makeLister
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
@@ -362,6 +525,44 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				: sessionInputs
 						.resolve(id, agent_id, agent_version, environment_id, inputs, purpose)
 						.pipe(Effect.asVoid, Effect.catchTags(referenceRefusals))
+
+		const checkWorkflowAgents = Effect.fnUntraced(function* (
+			graph: AutomationGraph,
+			id: AutomationId,
+			defaults: {
+				readonly agent_id: AgentId
+				readonly agent_version: number | null
+				readonly environment_id: EnvironmentId
+			},
+			inputs: AutomationSessionInputs,
+			purpose?: "automation-create",
+		) {
+			for (const node of Object.values(graph.nodes)) {
+				if (
+					node.type !== "agent" ||
+					(node.agent === undefined &&
+						node.environment_id === undefined &&
+						!hasAutomationSessionInputs(node))
+				) {
+					continue
+				}
+				const selected = node.agent === undefined ? defaults : yield* agentOf(node.agent)
+				const environment =
+					node.environment_id === undefined
+						? defaults.environment_id
+						: yield* environmentOf(node.environment_id)
+				yield* sessionInputs
+					.resolve(
+						id,
+						selected.agent_id,
+						selected.agent_version,
+						environment,
+						overrideAutomationSessionInputs(inputs, node),
+						purpose,
+					)
+					.pipe(Effect.catchTags(referenceRefusals))
+			}
+		})
 
 		const committed = (id: AutomationId) =>
 			Effect.gen(function* () {
@@ -401,11 +602,133 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			if (run > state.runs) {
 				return yield* reject(404, `Automation run ${raw} not found.`)
 			}
+			if (run <= state.reported) {
+				return yield* waitForRun(id, run).pipe(
+					Effect.catchTag("WaitTimeout", () =>
+						reject(503, `Automation run ${raw} is still starting.`),
+					),
+				)
+			}
+			const pending = yield* waitResource(raw)
+			if (pending !== null) {
+				return pending
+			}
 			return yield* waitForRun(id, run).pipe(
 				Effect.catchTag("WaitTimeout", () =>
-					reject(503, `Automation run ${raw} is still starting.`),
+					Effect.gen(function* () {
+						const waiting = yield* waitResource(raw)
+						return waiting ?? (yield* reject(503, `Automation run ${raw} is still starting.`))
+					}),
 				),
 			)
+		})
+
+		const getFiring = Effect.fnUntraced(function* (raw: string) {
+			const position = runPosition(raw)
+			const missing = reject(404, `Automation run ${raw} not found.`)
+			if (position === undefined || position.run > (yield* committed(position.id)).runs) {
+				return yield* missing
+			}
+			const { id, run } = position
+			const ref = Automation.ref(id)
+			yield* automationViews
+				.waitFor(
+					ref,
+					{ runs: { gte: run } },
+					{
+						timeout: yield* AutomationReadWaitTimeout,
+					},
+				)
+				.pipe(
+					Effect.catchTag("WaitTimeout", () => reject(503, `Run ${raw} is still being recorded.`)),
+				)
+			const page = yield* automationViews.list(ref, {
+				where: { _tag: "automation.fired", run },
+				take: 1,
+			})
+			const entry = page.entries[0]
+			if (entry?.event._tag !== "automation.fired" || entry.state === null) {
+				return yield* missing
+			}
+			return { id, fired: entry.event, snapshot: entry.state, created_at: entry.envelope.at }
+		})
+
+		const waitResource = Effect.fnUntraced(function* (raw: string) {
+			const { wait, resolution } = yield* controls.get(raw)
+			if (wait === null || resolution !== null) {
+				return null
+			}
+			const { id, fired, snapshot, created_at } = yield* getFiring(raw)
+			return {
+				id: raw,
+				automation_id: id,
+				type: "automation_run" as const,
+				run: fired.run,
+				status: "waiting" as const,
+				trigger:
+					fired.scheduled_at === null
+						? { type: "manual" as const }
+						: { type: "schedule" as const, scheduled_at: DateTime.makeUnsafe(fired.scheduled_at) },
+				agent: { id: snapshot.agent_id, version: snapshot.agent_version },
+				steps: [
+					{
+						node: wait.node,
+						type: wait.kind === "delay" ? ("wait" as const) : ("approve" as const),
+						exit: null,
+					},
+				],
+				session_id: null,
+				error: null,
+				created_at,
+				wait: {
+					node: wait.node,
+					kind: wait.kind,
+					message: wait.message,
+					expires_at: DateTime.makeUnsafe(wait.deadline),
+				},
+			}
+		})
+
+		const resolveWait = Effect.fnUntraced(function* <
+			Resolution extends "approved" | "declined" | "cancelled",
+		>(raw: string, node: string, resolution: Resolution) {
+			yield* getFiring(raw)
+			const current = yield* controls.get(raw)
+			if (
+				current.wait?.node !== node ||
+				(current.wait.kind !== "approval" && resolution !== "cancelled")
+			) {
+				return yield* reject(409, "This run is no longer waiting at the named step.")
+			}
+			const {
+				events: [event],
+			} = yield* controls.send(
+				new ResolveAutomationRunWait({
+					run_id: raw,
+					node,
+					resolution,
+					at: yield* Clock.currentTimeMillis,
+				}),
+			)
+			const outcome =
+				event?._tag === "automation_run.wait_resolved"
+					? event.resolution
+					: yield* controls
+							.get(raw)
+							.pipe(Effect.map((state) => (state.wait?.node === node ? state.resolution : null)))
+			if (outcome !== resolution) {
+				return yield* reject(409, "The wait already ended with another outcome.")
+			}
+			return { run_id: raw, resolution }
+		})
+
+		const getDelivery = Effect.fnUntraced(function* (raw: string) {
+			const { fired } = yield* getFiring(raw)
+			if (fired.delivery === undefined) {
+				return yield* reject(404, `No incoming delivery was recorded for run ${raw}.`)
+			}
+			const { body, event } = triggerContext(fired)
+			return { body, source: fired.delivery.source, event }
 		})
 
 		const after = (
@@ -506,6 +829,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const environment_id = yield* environmentOf(payload.environment_id)
 			const inputs = yield* sessionInputsOf(payload, NO_SESSION_INPUTS)
 			const graph = yield* graphOf(payload, DEFAULT_GRAPH)
+			const text = yield* textOf(payload.initial_events)
+			yield* validateGraph(graph, text)
 			const command = {
 				// Keep the create receipt compatible when a deployment changes capacity assignment.
 				capacity_id: AUTOMATION_CAPACITY,
@@ -514,7 +839,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				agent_id,
 				agent_version,
 				environment_id,
-				text: yield* textOf(payload.initial_events),
+				text,
 				schedule: payload.schedule ?? null,
 				...(yield* storedSessionInputs(inputs)),
 				...(yield* storedGraph(graph)),
@@ -531,6 +856,11 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					? Effect.succeed(false)
 					: Effect.map(automations.get(id), (state) => state.status !== "")
 			if (!(yield* wasCreated)) {
+				yield* requireJudgment(graph).pipe(
+					Effect.catch((error) =>
+						Effect.flatMap(wasCreated, (created) => (created ? Effect.void : Effect.fail(error))),
+					),
+				)
 				yield* checkSessionInputs(
 					id,
 					agent_id,
@@ -539,6 +869,11 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					inputs,
 					"automation-create",
 				).pipe(
+					Effect.catch((error) =>
+						Effect.flatMap(wasCreated, (created) => (created ? Effect.void : Effect.fail(error))),
+					),
+				)
+				yield* checkWorkflowAgents(graph, id, command, inputs, "automation-create").pipe(
 					Effect.catch((error) =>
 						Effect.flatMap(wasCreated, (created) => (created ? Effect.void : Effect.fail(error))),
 					),
@@ -612,6 +947,11 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				const inputs = yield* sessionInputsOf(payload, currentInputs)
 				const currentGraph = graphOfSnapshot(current.graph)
 				const graph = yield* graphOf(payload, currentGraph)
+				const graphChanged = canonicalJson(graph) !== canonicalJson(currentGraph)
+				yield* validateGraph(graph, text ?? current.text)
+				if (graphChanged) {
+					yield* requireJudgment(graph)
+				}
 				const next = {
 					name: payload.name ?? current.name,
 					description:
@@ -638,12 +978,20 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						inputs,
 					)
 				}
+				if (
+					graphChanged ||
+					givesSessionInputs(payload) ||
+					agent !== undefined ||
+					environment_id !== undefined
+				) {
+					yield* checkWorkflowAgents(graph, id, next, inputs)
+				}
 				const content_changed = [
 					next.name !== current.name,
 					next.description !== current.description,
 					next.text !== current.text,
 					!sameSessionInputs(inputs, currentInputs),
-					encodeGraph(graph) !== encodeGraph(currentGraph),
+					graphChanged,
 				].includes(true)
 				const receipt = yield* updates.send(
 					new UpdateAutomation({
@@ -668,7 +1016,12 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 								.waitFor(ref, { revision: { gte: error.current_revision } }, { timeout })
 								.pipe(Effect.as(true))
 						: false,
-			}).pipe(Effect.catchTag("AutomationScheduleUnusable", rejectUnusableSchedule))
+			}).pipe(
+				Effect.catchTags({
+					AutomationScheduleUnusable: rejectUnusableSchedule,
+					AutomationGraphUnusable: rejectUnusableGraph,
+				}),
+			)
 			const result = yield* after(id, committed.commit)
 			return isPending(result) || result.revision < committed.revision
 				? {
@@ -680,15 +1033,24 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				: result
 		})
 
-		const run = Effect.fnUntraced(function* (id: AutomationId, key: string | undefined) {
-			const options =
-				key === undefined
-					? undefined
-					: { commandId: yield* idempotentCommandId(digest, "run-automation", [id, key]) }
-			const receipt = yield* automations.send(new RunAutomation({ automation_id: id }), options)
+		const queue = Effect.fnUntraced(function* (
+			command: RunAutomation,
+			commandId: string | undefined,
+		) {
+			const id = command.automation_id
+			const receipt = yield* automations.send(
+				command,
+				commandId === undefined ? undefined : { commandId },
+			)
 			const queued = receipt.events.find((event) => event._tag === "automation.fired")
 			if (queued === undefined) {
 				return yield* reject(500, "The automation run receipt is missing its session ID.")
+			}
+			if (
+				command.delivery?.source === "manual" &&
+				queued.delivery?.body !== command.delivery.body
+			) {
+				return yield* reusedKey
 			}
 			return {
 				type: "automation_run" as const,
@@ -701,7 +1063,74 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			}
 		})
 
+		const run = Effect.fnUntraced(function* (id: AutomationId, key: string | undefined) {
+			const commandId =
+				key === undefined
+					? undefined
+					: yield* idempotentCommandId(digest, "run-automation", [id, key])
+			return yield* queue(new RunAutomation({ automation_id: id }), commandId)
+		})
+
+		const runWithInput = Effect.fnUntraced(function* (
+			id: AutomationId,
+			key: string | undefined,
+			input: Schema.Json,
+		) {
+			const body = canonicalJson(input)
+			if (new TextEncoder().encode(body).byteLength > MAX_AUTOMATION_DELIVERY_BODY_LENGTH) {
+				return yield* reject(400, "The automation input exceeds 64 KiB.")
+			}
+			const commandId =
+				key === undefined
+					? undefined
+					: yield* idempotentCommandId(digest, "run-automation-with-input", [id, key])
+			return yield* queue(
+				new RunAutomation({ automation_id: id, delivery: { source: "manual", body } }),
+				commandId,
+			)
+		})
+
+		const rerun = Effect.fnUntraced(function* (
+			original: string,
+			requested: string | undefined,
+			key: string | undefined,
+		) {
+			const { id, fired } = yield* getFiring(original)
+			const current = yield* currentOf(id)
+			const graph = graphOfSnapshot(current.graph)
+			const agents = Object.keys(graph.nodes).filter((node) => graph.nodes[node]?.type === "agent")
+			const start =
+				requested ??
+				(agents.includes("agent") ? "agent" : agents.length === 1 ? agents[0] : undefined)
+			if (start === undefined || !Object.hasOwn(graph.nodes, start)) {
+				return yield* reject(400, "Choose an existing node where the rerun should start.", {
+					code: ERROR_CODES.automationGraphUnusable,
+				})
+			}
+			const commandId =
+				key === undefined
+					? undefined
+					: yield* idempotentCommandId(digest, "rerun-automation", [
+							original,
+							requested ?? null,
+							key,
+						])
+			return yield* queue(
+				new RunAutomation({
+					automation_id: id,
+					expected_revision: current.revision,
+					replay: { from: fired.run, start },
+					...(fired.delivery === undefined ? {} : { delivery: fired.delivery }),
+					...(fired.incoming_event === undefined ? {} : { incoming_event: fired.incoming_event }),
+				}),
+				commandId,
+			)
+		})
+
 		return handlers
+			.handle("testAutomation", ({ payload }) =>
+				testAutomation(payload).pipe(Effect.provide(SystemOneJudgmentLive), handled),
+			)
 			.handle("create", ({ payload, headers }) =>
 				create(payload, headers["idempotency-key"]).pipe(handled),
 			)
@@ -722,26 +1151,61 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			.handle("run", ({ params, headers }) =>
 				run(params.automation_id, headers["idempotency-key"]).pipe(handled),
 			)
+			.handle("runWithInput", ({ params, headers, payload }) =>
+				runWithInput(params.automation_id, headers["idempotency-key"], payload.input).pipe(handled),
+			)
 			.handle("listRuns", ({ params, query }) =>
 				Effect.gen(function* () {
 					const id = params.automation_id
-					yield* committed(id)
+					const state = yield* committed(id)
 					const after = query.page === undefined ? undefined : Number(query.page)
+					const order = query.order ?? "asc"
+					const limit = query.limit ?? 50
+					const next = state.reported + 1
+					const includeWait =
+						(query.status === undefined || query.status === "waiting") &&
+						next <= state.runs &&
+						(after === undefined || (order === "asc" ? next > after : next < after))
+					const waiting = includeWait ? yield* waitResource(automationRunId(id, next)) : null
+					if (query.status === "waiting") {
+						return listPage(waiting === null ? [] : [waiting], null)
+					}
+					const prepend = order === "desc" && waiting !== null
+					if (prepend && limit === 1) {
+						return listPage([waiting], state.reported > 0 ? String(next) : null)
+					}
 					const page = yield* automationRuns.list(Automation.ref(id), {
 						...(after === undefined ? {} : { after }),
-						take: query.limit ?? 50,
-						order: query.order ?? "asc",
+						...(query.status === undefined ? {} : { where: runEvent[query.status] }),
+						take: prepend ? limit - 1 : limit,
+						order,
 					})
-					return listPage(
-						page.entries.map((entry) => automationRunResource(id, entry)),
-						page.cursor,
-					)
+					const results = page.entries.map((entry) => automationRunResource(id, entry))
+					if (prepend) {
+						return listPage([waiting, ...results], page.cursor)
+					}
+					if (waiting !== null && page.cursor === null) {
+						return results.length < limit
+							? listPage([...results, waiting], null)
+							: listPage(results, String(results.at(-1)?.run ?? next - 1))
+					}
+					return listPage(results, page.cursor)
 				}).pipe(handled),
 			)
 			.handle("getRun", ({ params }) =>
 				findRunById(automationRunId(params.automation_id, params.run)).pipe(handled),
 			)
 			.handle("getRunById", ({ params }) => findRunById(params.automation_run_id).pipe(handled))
+			.handle("getRunDelivery", ({ params }) => getDelivery(params.automation_run_id).pipe(handled))
+			.handle("rerun", ({ params, query, headers }) =>
+				rerun(params.automation_run_id, query.start, headers["idempotency-key"]).pipe(handled),
+			)
+			.handle("resolveApproval", ({ params, payload }) =>
+				resolveWait(params.automation_run_id, payload.node, payload.resolution).pipe(handled),
+			)
+			.handle("cancelRun", ({ params, query }) =>
+				resolveWait(params.automation_run_id, query.node, "cancelled").pipe(handled),
+			)
 			.handle("listAutomationRuns", ({ query }) =>
 				Effect.gen(function* () {
 					const range = creationTimeRange(query)
@@ -759,11 +1223,12 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 							)
 						}
 					}
-					const { automation_id, ...rest } = query
+					const { automation_id, status, ...rest } = query
 					return yield* list(
 						"deployment_run",
 						{
 							...rest,
+							...(status === undefined ? {} : { run_status: status }),
 							...(automation_id === undefined ? {} : { deployment_id: automation_id }),
 							...range,
 							order: "desc",

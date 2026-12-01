@@ -1,4 +1,4 @@
-import { canonicalProjectJson } from "@checkfu/authoring/project"
+import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -146,8 +146,8 @@ const changesContext = (base: AutomationDraft | undefined, draft: AutomationDraf
 	base.agentId !== draft.agentId ||
 	base.agentPin?.version !== draft.agentPin?.version ||
 	base.environmentId !== draft.environmentId ||
-	canonicalProjectJson(base.context) !== canonicalProjectJson(draft.context)
-const intentOf = (draft: AutomationDraft) => canonicalProjectJson(draft)
+	canonicalJson(base.context) !== canonicalJson(draft.context)
+const intentOf = (draft: AutomationDraft) => canonicalJson(draft)
 const retryOf = (model: Model, draft: AutomationDraft) =>
 	model.attempt?.intent === intentOf(draft) ? model.attempt : null
 

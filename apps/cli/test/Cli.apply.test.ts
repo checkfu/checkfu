@@ -32,6 +32,132 @@ const plan = (result: CliRunResult) => {
 }
 
 describe("YAML projects", () => {
+	it("creates and previews a workflow from a node file and applies an atomic graph replacement", async () => {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const tmp = yield* fs.makeTempDirectoryScoped()
+					const nodesFile = path.join(tmp, "nodes.yaml")
+					const options = { fileSystem: NodeFileSystem.layer }
+					const nodes = {
+						gate: {
+							type: "if",
+							cases: [
+								{
+									when: { all: [{ value: "{{trigger.body.action}}", op: "equals", to: "opened" }] },
+									then: "agent",
+								},
+							],
+							else: null,
+						},
+						agent: { type: "agent" },
+					}
+					yield* fs.writeFileString(nodesFile, stringify(nodes))
+					const preview = yield* cli.run(
+						[
+							"automations",
+							"test",
+							"--start",
+							"gate",
+							"--nodes",
+							`@${nodesFile}`,
+							"--trigger",
+							'{"body":{"action":"opened"}}',
+						],
+						options,
+					)
+					expect(preview.exitCode, preview.stderr).toBe(0)
+					expect(JSON.parse(preview.stdout)).toMatchObject({
+						verdict: "agent",
+						steps: [{ node: "gate", exit: "case_1" }, { type: "agent" }],
+					})
+					const agent = JSON.parse(
+						(yield* cli.run(["agents", "create", "--name", "Reviewer", "--model", "fixture-model"]))
+							.stdout,
+					) as { id: string }
+					const env = JSON.parse(
+						(yield* cli.run(["environments", "create", "--name", "Cloud"])).stdout,
+					) as { id: string }
+					const initial = {
+						type: "user.message",
+						content: [{ type: "text", text: "Review this event." }],
+					}
+					const create = yield* cli.run(
+						[
+							"automations",
+							"create",
+							"--name",
+							"Triage",
+							"--agent",
+							agent.id,
+							"--environment-id",
+							env.id,
+							"--start",
+							"gate",
+							"--nodes",
+							`@${nodesFile}`,
+							"--initial-event",
+							JSON.stringify(initial),
+						],
+						options,
+					)
+					expect(create.exitCode, create.stderr).toBe(0)
+					const id = (JSON.parse(create.stdout) as { id: string }).id
+					const saved = yield* cli.run(["automations", "retrieve", "--automation-id", id])
+					expect(JSON.parse(saved.stdout)).toMatchObject({ start: "gate", nodes })
+					const project = yield* Effect.promise(() =>
+						automationProjectFiles(
+							JSON.parse(saved.stdout) as JsonAutomation,
+							"http://localhost:1337",
+						),
+					)
+					for (const [file, source] of Object.entries(project.files)) {
+						const target = path.join(root, file)
+						yield* fs.makeDirectory(path.dirname(target), { recursive: true })
+						yield* fs.writeFileString(target, source)
+					}
+					const apply = (flag: string) =>
+						cli.run(
+							["apply", "--lock-file", path.join(root, "checkfu-lock.json"), flag, root],
+							options,
+						)
+					expect(plan(yield* apply("--dry-run"))).toMatchObject([{ action: "unchanged", id }])
+					const target = path.join(root, project.definitionFile)
+					const parsed = parseProjectDocument(yield* fs.readFileString(target), "mapping")
+					expect(parsed.body).toMatchObject({ start: "gate", nodes })
+					yield* fs.writeFileString(
+						target,
+						stringify({
+							...parsed.body,
+							type: "automation",
+							nodes: {
+								...nodes,
+								gate: {
+									...nodes.gate,
+									cases: [{ ...nodes.gate.cases[0], then: null }],
+									else: "agent",
+								},
+							},
+						}),
+					)
+					expect(plan(yield* apply("--dry-run"))).toMatchObject([
+						{ action: "update", id, fields: ["nodes"] },
+					])
+					expect(plan(yield* apply("--yes"))).toMatchObject([{ action: "update", id }])
+					expect(plan(yield* apply("--dry-run"))).toMatchObject([{ action: "unchanged", id }])
+					const { start: _start, nodes: _nodes, ...simple } = parsed.body
+					yield* fs.writeFileString(target, stringify({ ...simple, type: "automation" }))
+					expect(plan(yield* apply("--yes"))).toMatchObject([{ action: "update", id }])
+					expect(plan(yield* apply("--dry-run"))).toMatchObject([{ action: "unchanged", id }])
+				}).pipe(Effect.provide([NodeFileSystem.layer, Path.layer])),
+			),
+		)
+	})
+
 	it("reconciles authored memory stores and vaults with configuration guards", async () => {
 		await Effect.runPromise(
 			Effect.scoped(

@@ -56,6 +56,7 @@ import {
 	ArtifactDataGrant,
 	ArtifactDocumentId,
 	MAX_ARTIFACT_COLLECTIONS,
+	MAX_AUTOMATION_RESULT_LENGTH,
 	ArtifactFile,
 	ArtifactFilesInput,
 	ArtifactVersionFilesInput,
@@ -75,7 +76,9 @@ import {
 	AutomationNodeId,
 	AutomationNodes,
 	AutomationRunError,
+	AutomationRunStatus,
 	AutomationRunStep,
+	DEFAULT_AUTOMATION_GRAPH,
 	AutomationSchedule,
 	CronExpression,
 	AutomationSnapshot,
@@ -111,6 +114,7 @@ import {
 	McpServer,
 	MachineCredentialRequests,
 	McpServerUrl,
+	MessageText,
 	DenyMessage,
 	MAX_CUSTOM_TOOL_RESULT_LENGTH,
 	MAX_IDENTIFIER_LENGTH,
@@ -1404,8 +1408,15 @@ export const AutomationResource = Schema.Struct({
 	agent: Schema.Struct({ id: Schema.String, version: PositiveInt }),
 	initial_events: AutomationInitialEvents,
 	...AutomationSessionInputs.fields,
-	...automationGraphFields,
+	start: automationGraphFields.start.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_AUTOMATION_GRAPH.start)),
+	),
+	nodes: automationGraphFields.nodes.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_AUTOMATION_GRAPH.nodes)),
+	),
 	run_count: Schema.Int,
+	started_count: Schema.optionalKey(NonNegativeInt),
+	skipped_count: Schema.optionalKey(NonNegativeInt),
 	upcoming_runs_at: Schema.Array(Schema.DateTimeUtc),
 })
 export type Automation = typeof AutomationResource.Type
@@ -1415,14 +1426,24 @@ export const AutomationRunResource = Schema.Struct({
 	type: Schema.Literal("automation_run"),
 	automation_id: AutomationId,
 	run: PositiveInt,
-	status: Schema.Literals(["started", "failed", "skipped"]).annotate({
+	status: AutomationRunStatus.annotate({
 		description:
-			"started: the run opened its session. skipped: the automation's nodes ended the run before its agent. failed: the run could not start.",
+			"started: the run opened its session. succeeded: the workflow reached an end node. skipped: it followed a stop exit. failed: a step could not run.",
 	}),
-	steps: Schema.Array(AutomationRunStep).annotate({
-		description:
-			"The nodes the run passed through, in order, with the exit each took. A decide step carries the probability the model gave each answer.",
-	}),
+	wait: Schema.optionalKey(
+		Schema.Struct({
+			node: AutomationNodeId,
+			kind: Schema.Literals(["delay", "approval"]),
+			message: Schema.NullOr(Schema.String),
+			expires_at: Schema.DateTimeUtc,
+		}),
+	),
+	steps: Schema.Array(AutomationRunStep)
+		.annotate({
+			description:
+				"The nodes the run passed through, in order, with the exit each took. A decide step carries the probability the model gave each answer.",
+		})
+		.pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
 	trigger: Schema.Union([
 		Schema.Struct({ type: Schema.Literal("schedule"), scheduled_at: Schema.DateTimeUtc }),
 		Schema.Struct({ type: Schema.Literal("manual") }),
@@ -1431,10 +1452,39 @@ export const AutomationRunResource = Schema.Struct({
 		description: "The agent and version pinned for this run.",
 	}),
 	session_id: Schema.NullOr(Schema.String),
+	rerun_of: Schema.optionalKey(ResourceId),
+	result: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(MAX_AUTOMATION_RESULT_LENGTH))),
 	error: Schema.NullOr(AutomationRunError),
 	created_at: Schema.DateTimeUtc,
 })
 export type AutomationRun = typeof AutomationRunResource.Type
+
+export const AutomationDeliveryResource = Schema.Struct({
+	source: Schema.String,
+	event: Schema.NullOr(Schema.String),
+	body: Schema.Json,
+}).annotate({ identifier: "AutomationDelivery" })
+
+export const TestAutomationBody = Schema.Struct({
+	...automationGraphFields,
+	text: Schema.optionalKey(MessageText),
+	trigger: Schema.Struct({
+		type: Schema.optionalKey(Schema.Literals(["manual", "schedule", "incoming"])),
+		source: Schema.optionalKey(Schema.String),
+		event: Schema.optionalKey(Schema.String),
+		scheduled_at: Schema.optionalKey(Schema.DateTimeUtc),
+		body: Schema.Json,
+	}),
+})
+export type TestAutomationBody = typeof TestAutomationBody.Type
+
+export const AutomationTestResult = Schema.Struct({
+	verdict: Schema.Literals(["agent", "ended", "failed", "waiting", "completed", "cancelled"]),
+	steps: Schema.Array(AutomationRunStep),
+	text: Schema.NullOr(MessageText),
+	result: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(MAX_AUTOMATION_RESULT_LENGTH))),
+	error: Schema.NullOr(AutomationRunError),
+}).annotate({ identifier: "AutomationTestResult" })
 
 export const AutomationRunQueued = Schema.Struct({
 	id: ResourceId,
@@ -3441,6 +3491,24 @@ const Sessions = HttpApiGroup.make("sessions")
 
 const Automations = HttpApiGroup.make("automations")
 	.add(
+		HttpApiEndpoint.post("testAutomation", "/v1/automations/test", {
+			payload: TestAutomationBody,
+			success: AutomationTestResult,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Test an automation graph")
+			.annotate(
+				OpenApi.Description,
+				"Evaluate conditions and typed decisions against a sample trigger. Returns the path and rendered starting message without saving changes, opening a session or calling workflow tools. Decision questions use the configured provider and incur its usual token charges.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "automations",
+				"x-forge-method-name": "test",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "testAutomation" },
+				"x-checkfu-mcp": { name: "automations_testAutomation", readOnly: true },
+			}),
+	)
+	.add(
 		HttpApiEndpoint.post("create", "/v1/automations", {
 			headers: RequiredIdempotencyHeaders,
 			payload: CreateAutomationBody,
@@ -3450,7 +3518,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "Create an automation")
 			.annotate(
 				OpenApi.Description,
-				"Create an automation that runs an agent on a cron schedule, on demand, or from incoming integrations. Each run starts a new session in the configured environment and sends the initial events.",
+				"Create an automation for a cron schedule, an on-demand run, or an incoming integration. With no graph, each run opens a session. Graphs may use conditions and typed decisions. Wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automations",
@@ -3615,9 +3683,30 @@ const Automations = HttpApiGroup.make("automations")
 			}),
 	)
 	.add(
+		HttpApiEndpoint.post("runWithInput", "/v1/automations/:automation_id/run_with_input", {
+			params: automationParams,
+			headers: IdempotencyHeaders,
+			payload: Schema.Struct({ input: Schema.Json }),
+			success: AutomationRunQueued,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Run an automation with input")
+			.annotate(
+				OpenApi.Description,
+				"Queue a manual run with a JSON value available as trigger.body. Use the run route when no input is needed.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "automations",
+				"x-forge-method-name": "runWithInput",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "runWithInput" },
+				"x-checkfu-mcp": { name: "automations_runWithInput" },
+			}),
+	)
+	.add(
 		HttpApiEndpoint.get("listRuns", "/v1/automations/:automation_id/runs", {
 			params: automationParams,
 			query: {
+				status: Schema.optionalKey(AutomationRunStatus),
 				page: Schema.optionalKey(EventListPage),
 				limit: Schema.optionalKey(EventListLimitFromString),
 				order: Schema.optionalKey(
@@ -3630,7 +3719,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "List automation runs")
 			.annotate(
 				OpenApi.Description,
-				"List the runs of an automation that have started or failed, oldest first by default",
+				"List recorded runs for an automation, including starts, skips and failures. Oldest first by default.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automations.runs",
@@ -3681,8 +3770,91 @@ const Automations = HttpApiGroup.make("automations")
 			}),
 	)
 	.add(
+		HttpApiEndpoint.get("getRunDelivery", "/v1/automation_runs/:automation_run_id/delivery", {
+			params: { automation_run_id: ResourceId },
+			success: AutomationDeliveryResource,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Retrieve an automation run's incoming delivery")
+			.annotate(
+				OpenApi.Description,
+				"Read the recorded trigger body and source. Runs without a recorded incoming delivery return 404.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "automationRuns",
+				"x-forge-method-name": "delivery",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "getRunDelivery" },
+				"x-checkfu-mcp": { name: "automationRuns_delivery" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("rerun", "/v1/automation_runs/:automation_run_id/rerun", {
+			params: { automation_run_id: ResourceId },
+			query: { start: Schema.optionalKey(AutomationNodeId) },
+			headers: IdempotencyHeaders,
+			success: AutomationRunQueued,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Run a workflow again with its original delivery")
+			.annotate(
+				OpenApi.Description,
+				"Queue a new run using the original delivery and current automation configuration. Start at the agent by default, or choose a node with start. Reuse an Idempotency-Key to retry the same request.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "automationRuns",
+				"x-forge-method-name": "rerun",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "rerun" },
+				"x-checkfu-mcp": { name: "automationRuns_rerun" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("resolveApproval", "/v1/automation_runs/:automation_run_id/approval", {
+			params: { automation_run_id: ResourceId },
+			payload: Schema.Struct({
+				node: AutomationNodeId,
+				resolution: Schema.Literals(["approved", "declined"]),
+			}),
+			success: Schema.Struct({
+				run_id: ResourceId,
+				resolution: Schema.Literals(["approved", "declined"]),
+			}),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Answer an automation run approval")
+			.annotate(
+				OpenApi.Description,
+				"Approve or decline the named waiting step. A response from an earlier approval cannot affect a later step.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "automationRuns",
+				"x-forge-method-name": "resolveApproval",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "resolveApproval" },
+				"x-checkfu-mcp": { name: "automationRuns_resolveApproval" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("cancelRun", "/v1/automation_runs/:automation_run_id/cancel", {
+			params: { automation_run_id: ResourceId },
+			query: { node: AutomationNodeId },
+			success: Schema.Struct({ run_id: ResourceId, resolution: Schema.Literal("cancelled") }),
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Cancel a waiting automation run")
+			.annotate(
+				OpenApi.Description,
+				"Cancel a run at its current wait or approval step. A cancellation for an earlier step cannot affect a later step.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "automationRuns",
+				"x-forge-method-name": "cancel",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "cancelRun" },
+				"x-checkfu-mcp": { name: "automationRuns_cancel" },
+			}),
+	)
+	.add(
 		HttpApiEndpoint.get("listAutomationRuns", "/v1/automation_runs", {
 			query: {
+				status: Schema.optionalKey(AutomationRunStatus),
 				automation_id: Schema.optionalKey(automationParams.automation_id),
 				page: Schema.optionalKey(ResourceListCursor),
 				limit: Schema.optionalKey(
@@ -3695,7 +3867,7 @@ const Automations = HttpApiGroup.make("automations")
 				"created_at[lt]": creationTimeBound("Only runs created before this time."),
 				"created_at[lte]": creationTimeBound("Only runs created at or before this time."),
 				has_error: Schema.optionalKey(
-					booleanQuery("Only successful runs when false, or failed runs when true."),
+					booleanQuery("Only failed runs when true, or runs without errors when false."),
 				),
 				trigger_type: Schema.optionalKey(Schema.Literals(["manual", "schedule"])),
 			},
@@ -3705,7 +3877,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "List automation runs across automations")
 			.annotate(
 				OpenApi.Description,
-				"List recorded session opening results across automations, newest first. An automation ID narrows the list to that automation.",
+				"List recorded runs across automations, newest first. Filter by automation ID or run status.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automationRuns",

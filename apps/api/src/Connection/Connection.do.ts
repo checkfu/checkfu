@@ -6,6 +6,8 @@ import { ProviderCredentialId, ProviderCredentialProvider } from "@checkfu/sdk/S
 import {
 	MODEL_PROVIDER_HEADER,
 	PROVIDER_CREDENTIAL_REGISTRY,
+	SYSTEM_ONE_ATTEMPT_TIMEOUT_MS,
+	SYSTEM_ONE_URL,
 } from "./ProviderCredentialRegistry.ts"
 import { makeProviderCredentials } from "./ProviderCredentials.ts"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
@@ -146,6 +148,25 @@ export class Connection extends Cloudflare.DurableObject<Connection>()(
 			) => Effect.sync(() => providers().create(id, provider, name, Redacted.make(secret))),
 			revokeProviderCredential: (id: ProviderCredentialId) =>
 				Effect.sync(() => providers().revoke(id)),
+			dispatchJudgment: (id: ProviderCredentialId, body: string) =>
+				Effect.promise(async () => {
+					const response = await providers().dispatch(
+						id,
+						"typesafe",
+						new Request(SYSTEM_ONE_URL, {
+							method: "POST",
+							redirect: "manual",
+							headers: { "content-type": "application/json" },
+							body,
+							signal: AbortSignal.timeout(SYSTEM_ONE_ATTEMPT_TIMEOUT_MS),
+						}),
+					)
+					if (response.status !== 200) {
+						await response.body?.cancel().catch(() => undefined)
+						return { status: response.status, text: "" }
+					}
+					return { status: response.status, text: await response.text() }
+				}),
 			startMcpAuthorization: (request: OAuthConnectionStart) =>
 				Effect.promise(() => owner().begin(request)),
 			stageMcpAuthorization: (
@@ -177,7 +198,9 @@ export class Connection extends Cloudflare.DurableObject<Connection>()(
 				if (state.raw.id.name === PROVIDER_CREDENTIAL_REGISTRY) {
 					const id = request.headers.get(CREDENTIAL_HEADER)
 					const provider = request.headers.get(MODEL_PROVIDER_HEADER)
-					return !isProviderCredentialId(id) || !isProviderCredentialProvider(provider)
+					return !isProviderCredentialId(id) ||
+						!isProviderCredentialProvider(provider) ||
+						provider === "typesafe"
 						? HttpServerResponse.text("This request cannot use a provider credential.", {
 								status: 403,
 							})

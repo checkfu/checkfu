@@ -53,7 +53,7 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 		) {
 			return new AutomationScheduleUnusable(cmd.schedule)
 		}
-		if (!isUsableGraphText(cmd.graph)) {
+		if (!isUsableGraphText(cmd.graph, cmd.text)) {
 			return new AutomationGraphUnusable()
 		}
 		const agentRefused = agentChanged ? agentRefusal(agent, agentVersion) : undefined
@@ -109,7 +109,8 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 			command.schedule === null ||
 			isUsableSchedule(command.schedule.expression, command.schedule.timezone),
 		AnUpdateStoresOnlyAUsableGraph: ({ before, after, command }) =>
-			after.automation.revision === before.automation.revision || isUsableGraphText(command.graph),
+			after.automation.revision === before.automation.revision ||
+			isUsableGraphText(command.graph, command.text),
 		AnUpdateNeedsTheCurrentRevisionOfALiveAutomation: ({ before, after, command }) =>
 			after.automation.revision === before.automation.revision ||
 			[

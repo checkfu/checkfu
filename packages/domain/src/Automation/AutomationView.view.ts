@@ -12,6 +12,8 @@ import { Automation } from "./Automation.aggregate.ts"
 import { AutomationCreated } from "./CreateAutomation.command.ts"
 import { AutomationGraphText } from "./Graph.ts"
 import { AutomationPaused } from "./PauseAutomation.command.ts"
+import { AutomationRunStarted } from "./RecordAutomationRunStarted.command.ts"
+import { AutomationRunSkipped } from "./RouteAutomationRun.command.ts"
 import { AutomationFired } from "./RunAutomation.command.ts"
 import { UPCOMING_FIRINGS, upcomingOccurrences } from "./Schedule.ts"
 import { AutomationUnpaused } from "./ResumeAutomation.command.ts"
@@ -26,6 +28,8 @@ export const AutomationViewState = Schema.Struct({
 	),
 	session_inputs: Schema.optionalKey(AutomationSessionInputsText),
 	graph: Schema.optionalKey(AutomationGraphText),
+	started_count: NonNegativeInt,
+	skipped_count: NonNegativeInt,
 })
 export type AutomationSnapshot = typeof AutomationViewState.Type
 
@@ -40,7 +44,7 @@ const upcomingAfter = (schedule: AutomationSnapshot["schedule"], at: DateTime.Ut
 			)
 
 export class AutomationView extends Domain.View("AutomationView", {
-	version: 8,
+	version: 9,
 	from: [Automation],
 	key: Automation,
 	state: Schema.NullOr(AutomationViewState),
@@ -50,6 +54,8 @@ export class AutomationView extends Domain.View("AutomationView", {
 		AutomationUnpaused,
 		AutomationUpdated,
 		AutomationFired,
+		AutomationRunStarted,
+		AutomationRunSkipped,
 		AutomationPaused,
 		AutomationArchived,
 	],
@@ -72,6 +78,8 @@ export class AutomationView extends Domain.View("AutomationView", {
 						status: "active" as const,
 						pause_reason: null,
 						runs: 0,
+						started_count: 0,
+						skipped_count: 0,
 						activation: 0,
 						revision: 1,
 						upcoming: upcomingAfter(e.schedule, ctx.at),
@@ -145,8 +153,12 @@ export class AutomationView extends Domain.View("AutomationView", {
 						updated_at: ctx.at,
 					},
 		"automation.run_routed": (state) => state,
-		"automation.run_skipped": (state) => state,
-		"automation.run_started": (state) => state,
+		"automation.run_skipped": (state) =>
+			state === null ? null : { ...state, skipped_count: state.skipped_count + 1 },
+		"automation.run_started": (state) =>
+			state === null ? null : { ...state, started_count: state.started_count + 1 },
 		"automation.run_failed": (state) => state,
+		"automation.run_completed": (state) => state,
+		"automation.run_cancelled": (state) => state,
 	},
 }) {}
