@@ -538,8 +538,9 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "ui",
 		file: suite.ui,
 		promise:
-			"Upload a source file, select memory and MCP credentials, and preserve automation context through retries and concurrent edits",
+			"Keep dashboard Automation selections and uploaded bytes after a lost save reply, and preserve a concurrent edit when saving a different field",
 		surfaces: ["ui"],
+		notApplicable: "This journey exercises the dashboard draft, selection controls and conflict UI",
 		boundary:
 			"dashboard DOM, production dashboard Worker and HTTP/domain handlers; bounded runtime, not scheduled agent execution",
 	},
@@ -1094,8 +1095,9 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "project",
 		file: suite.project,
 		promise:
-			"Preview, apply, run and immediately read an authored project's queued run, then prune while preserving pinned history, output bytes and competing edits",
+			"Preview and apply a local YAML project, read its queued run, then prune missing source while preserving pinned history, output bytes and competing edits",
 		surfaces: ["yaml", "cli"],
+		notApplicable: "The installed CLI owns local project preview, apply, and prune",
 		boundary:
 			"installed candidate CLI with authored Markdown and YAML; independent SDK and HTTP verify stored history and output bytes; local Alchemy Workers, DOs, R2 and sandbox",
 	},
@@ -1105,8 +1107,9 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "project",
 		file: suite.project,
 		promise:
-			"Read automation pins and queued runs, edit an agent and enforce the revision when CLI and MCP compete",
+			"Read CLI-authored pins and queued runs through MCP, then enforce one winning Agent revision when both clients edit it",
 		surfaces: ["mcp"],
+		notApplicable: "This journey exercises the MCP side of an edit against a CLI project",
 		boundary:
 			"independent MCP client reads pins established by CLI apply, writes a competing edit and observes one winning revision; local Alchemy Workers and DOs",
 	},

@@ -782,12 +782,19 @@ it("credits the project interfaces only for the actions each performs", () => {
 		{ id: "authored-project-mcp", surfaces: ["mcp"], status: "passed" },
 		{ id: "output-history-clients", surfaces: ["sdk", "cli", "mcp"], status: "unverified" },
 	])
-	expect(
-		report.cells.find(({ promise }) => promise.includes("prune"))?.surfaces["mcp"],
-	).toMatchObject({ status: "unverified" })
-	expect(
-		report.cells.find(({ promise }) => promise.includes("Read automation pins"))?.surfaces["mcp"],
-	).toMatchObject({ status: "passed", cases: ["authored-project-mcp"] })
+	for (const [id, owners] of [
+		["authored-project-cli", ["cli", "yaml"]],
+		["authored-project-mcp", ["mcp"]],
+	] as const) {
+		const cell = report.cells.find((row) => row.id === id)
+		for (const surface of surfaces) {
+			const owned = owners.some((owner) => owner === surface)
+			expect(cell?.surfaces[surface]).toMatchObject(
+				owned ? { status: "passed", cases: [id] } : { status: "not applicable" },
+			)
+		}
+		expect(report.blockers.some((row) => row.id === id)).toBe(false)
+	}
 	const failedProducer = matrix(source, [{ ...evidence, exitCode: 1 }])
 	expect(
 		failedProducer.cases.filter(({ group }) => group === "project").map(({ status }) => status),
@@ -801,6 +808,16 @@ it("credits the project interfaces only for the actions each performs", () => {
 		"unverified",
 		"unverified",
 	])
+})
+
+it("requires evidence for preserving dashboard Automation selections", () => {
+	const id = "ui-automation-context"
+	const report = matrix(source, [])
+	const cell = report.cells.find((row) => row.id === id)
+	for (const surface of surfaces) {
+		expect(cell?.surfaces[surface]?.status).toBe(surface === "ui" ? "unverified" : "not applicable")
+	}
+	expect(report.blockers.some((row) => row.id === id)).toBe(true)
 })
 
 it("ignores untagged assertions in a full run but still requires the runner to succeed", () => {
