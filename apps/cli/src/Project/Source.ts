@@ -413,12 +413,21 @@ export const loadProject = (
 						),
 					)
 				if (resolved !== undefined) {
+					const spelling = projectRelative(path, rootPath, resolved)
 					if (resolved !== path.resolve(rootPath, relative)) {
-						return yield* usageError(
-							`${file}: resource paths must stay inside the project without passing through a symbolic link.`,
-						)
+						for (
+							let component = ancestor;
+							component !== root;
+							component = path.dirname(component)
+						) {
+							if (spelling === undefined || (yield* fileType(component)) === "SymbolicLink") {
+								return yield* usageError(
+									`${file}: resource paths must stay inside the project without passing through a symbolic link.`,
+								)
+							}
+						}
 					}
-					return
+					return path.resolve(root, spelling ?? relative, path.relative(ancestor, file))
 				}
 				if (ancestor === root || (yield* fileType(ancestor)) === "SymbolicLink") {
 					return yield* usageError(
@@ -426,6 +435,31 @@ export const loadProject = (
 					)
 				}
 				ancestor = path.dirname(ancestor)
+			}
+		})
+		const physicalLock = yield* checkPath(lockFile)
+		const tracking = yield* Effect.cached(
+			Effect.gen(function* () {
+				const spellings = new Map<string, string>()
+				const aliases = new Map<string, string>()
+				for (const lockKey of tracked.keys()) {
+					const file = path.resolve(root, lockKey)
+					// Unavailable sources outside the selection do not affect this apply.
+					const canonical = yield* checkPath(file).pipe(Effect.orElseSucceed(() => file))
+					spellings.set(file, canonical)
+					if (canonical !== file) {
+						aliases.set(canonical, lockKey)
+					}
+				}
+				return { spellings, aliases }
+			}),
+		)
+		const checkTrackedSpelling = Effect.fnUntraced(function* (file: string, key: string) {
+			const lockKey = (yield* tracking).aliases.get(file)
+			if (lockKey !== undefined) {
+				return yield* usageError(
+					`${lockKey}: the file is spelled ${key} on disk. Resolve the path in the lock before applying.`,
+				)
 			}
 		})
 		const checkBoundary = Effect.fnUntraced(function* (file: string, directory: boolean) {
@@ -447,11 +481,12 @@ export const loadProject = (
 			referencedKind?: ResourceKind,
 		): Effect.fn.Return<void, ReturnType<typeof usageError>, FileSystem.FileSystem | Path.Path> {
 			const key = keyOf(file)
-			if (key === undefined || file === lockFile) {
+			if (key === undefined || file === physicalLock) {
 				return yield* usageError(
 					`${file}: resource files must be inside the project and separate from its lockfile.`,
 				)
 			}
+			yield* checkTrackedSpelling(file, key)
 			const recordedKind = tracked.get(key)
 			if (
 				recordedKind !== undefined &&
@@ -472,7 +507,6 @@ export const loadProject = (
 				}
 				return
 			}
-			yield* checkPath(file)
 			yield* checkBoundary(file, false)
 			const source = yield* readSource(file, key, selection, expected)
 			if (source === undefined) {
@@ -481,9 +515,8 @@ export const loadProject = (
 			const body = Object.fromEntries(Object.entries(source.body))
 			const references: Array<Reference> = []
 			for (const reference of yield* referencesFor(source)) {
-				const target = path.resolve(path.dirname(file), reference.target)
+				const target = yield* checkPath(path.resolve(path.dirname(file), reference.target))
 				const targetKey = keyOf(target)
-				yield* checkPath(target)
 				if (targetKey === undefined || (yield* fileType(target)) !== "File") {
 					return yield* usageError(
 						`${key}: ${reference.field} must reference an existing ${reference.kind} file inside the project (${reference.target}).`,
@@ -523,14 +556,13 @@ export const loadProject = (
 		const selected = new Map<string, boolean>()
 		const scopes: Array<string> = []
 		for (const input of paths) {
-			const file = yield* resolveInput(input)
+			const file = yield* checkPath(yield* resolveInput(input))
 			const key = keyOf(file)
-			yield* checkPath(file)
 			const type = yield* fileType(file)
 			if (type === "Directory") {
 				yield* checkBoundary(file, true)
 				scopes.push(file)
-				for (const child of yield* Effect.gen(() => discover(file, lockFile))) {
+				for (const child of yield* Effect.gen(() => discover(file, physicalLock))) {
 					if (!selected.has(child)) {
 						selected.set(child, false)
 					}
@@ -549,20 +581,22 @@ export const loadProject = (
 				return yield* usageError(`${file}: expected an existing resource file or directory.`)
 			}
 		}
-		for (const key of tracked.keys()) {
-			const file = path.resolve(root, key)
+		for (const [file, canonical] of (yield* tracking).spellings) {
 			if (
 				paths.length === 0 ||
-				selected.has(file) ||
-				scopes.some((scope) => projectRelative(path, scope, file) !== undefined)
+				selected.has(canonical) ||
+				scopes.some((scope) => projectRelative(path, scope, canonical) !== undefined)
 			) {
 				selected.set(file, true)
 			}
 		}
 		const deferred: Array<string> = []
-		for (const [file, named] of selected) {
+		for (const [input, named] of selected) {
+			const file = yield* checkPath(input)
 			const key = keyOf(file)
-			yield* checkPath(file)
+			if (key !== undefined) {
+				yield* checkTrackedSpelling(file, key)
+			}
 			const type = yield* fileType(file)
 			if (type === "File") {
 				const mayDefer = named && key !== undefined && tracked.get(key) === undefined
