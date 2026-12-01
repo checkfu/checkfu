@@ -1,15 +1,25 @@
 import assert from "node:assert/strict"
+import { open } from "node:fs/promises"
+import { parseArgs } from "node:util"
 import Checkfu, { secret } from "@checkfu/sdk"
 import { CredentialId, VaultId } from "@checkfu/sdk/Schemas"
 import { startFakeMcpServer } from "./FakeMcpServer.ts"
 import { startScriptedCustomHarnessServer } from "./ScriptedCustomHarnessServer.ts"
 import { sleep, startAlchemyDev, TEST_API_KEY } from "./WorkerdStack.ts"
 
-const smoke = process.argv[2] === "--smoke"
+const { values } = parseArgs({
+	options: { "config-out": { type: "string" }, smoke: { type: "boolean" } },
+})
+const configOut = values["config-out"]
+const smoke = values.smoke === true
 assert.ok(
-	process.argv.length === (smoke ? 3 : 2),
-	"Usage: bun run apps/api/test/workerd/StaticMcpPilot.ts [--smoke]",
+	configOut !== "" && (smoke || configOut !== undefined),
+	"Usage: bun run apps/api/test/workerd/StaticMcpPilot.ts --config-out PATH [--smoke], or --smoke alone",
 )
+
+const report = (type: "ready" | "calls" | "smoke_pass" | "stopped", upstreamToolCalls: number) => {
+	process.stdout.write(JSON.stringify({ type, upstream_tool_calls: upstreamToolCalls }) + "\n")
+}
 
 const shutdown = new AbortController()
 const stop = () => shutdown.abort()
@@ -17,7 +27,11 @@ process.once("SIGINT", stop)
 process.once("SIGTERM", stop)
 const upstreamToken = `fixture-static-${crypto.randomUUID()}`
 const toolName = "mcp__reading__echo"
-const upstream = await startFakeMcpServer([upstreamToken], { stateful: true, modern: true })
+const upstream = await startFakeMcpServer([upstreamToken], {
+	stateful: true,
+	modern: true,
+	onToolCall: (count) => report("calls", count),
+})
 try {
 	const harness = await startScriptedCustomHarnessServer((request) => {
 		const result = request.tool_results[0]
@@ -100,15 +114,24 @@ try {
 					],
 				}
 				const text = "grok-static-pilot"
-				process.stdout.write(
-					JSON.stringify({
-						base_url: worker.baseUrl,
-						api_key: TEST_API_KEY,
-						session: binding,
-						capability: { server: "reading", tool: "echo", input: { text } },
-						expected: `echo:${text}`,
-					}) + "\n",
-				)
+				if (configOut !== undefined) {
+					const file = await open(configOut, "wx", 0o600)
+					try {
+						await file.chmod(0o600)
+						await file.writeFile(
+							JSON.stringify({
+								base_url: worker.baseUrl,
+								api_key: TEST_API_KEY,
+								session: binding,
+								capability: { server: "reading", tool: "echo", input: { text } },
+								expected: `echo:${text}`,
+							}) + "\n",
+						)
+					} finally {
+						await file.close()
+					}
+				}
+				report("ready", upstream.calls.length)
 				if (!smoke) {
 					if (!shutdown.signal.aborted) {
 						await new Promise<void>((resolve) => {
@@ -162,7 +185,7 @@ try {
 					assert.equal(upstream.calls.length, 1)
 					assert.equal(upstream.calls[0]?.token, upstreamToken)
 					assert.ok(!JSON.stringify(await history()).includes(upstreamToken))
-					process.stdout.write(`PASS ${session.id} ${call.tool_use_id} echo:${text}\n`)
+					report("smoke_pass", upstream.calls.length)
 				}
 			} finally {
 				await client.close()
@@ -177,4 +200,5 @@ try {
 	await upstream.close()
 	process.off("SIGINT", stop)
 	process.off("SIGTERM", stop)
+	report("stopped", upstream.calls.length)
 }
