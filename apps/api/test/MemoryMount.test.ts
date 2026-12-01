@@ -806,6 +806,57 @@ describe("session memory", () => {
 		await after.list("constructor")
 		expect(asked.slice(2)).toEqual([[], []])
 	})
+
+	it("clears covered memory receipts with a linear number of stream reads", async () => {
+		let reads = 0
+		const count = 100
+		const held = heldIn()
+		const receipts: Array<MemoryReceipt> = Array.from({ length: count }, (_, index) => ({
+			get stream() {
+				reads += 1
+				return `Memory/${index}.md`
+			},
+			version: 2,
+		}))
+		const other = [{ stream: "Memory/untouched.md", version: 8 }]
+		held.put({ notes: [{ stream: "Memory/0.md", version: 1 }, ...receipts], other })
+		const memory = makeSessionMemory(fakeMemory(new Map()), held)
+		await memory.list("notes")
+		expect(held.get()).toEqual({ other })
+		expect(reads).toBeLessThanOrEqual(count * 4)
+	})
+
+	it("keeps writes made while the owner is acknowledging an earlier list", async () => {
+		const held = heldIn()
+		const covered = { stream: "Memory/a.md", version: 1 }
+		const newer = { stream: covered.stream, version: 2 }
+		const fresh = { stream: "Memory/b.md", version: 3 }
+		const other = { stream: "Memory/c.md", version: 4 }
+		held.put({ notes: [covered, { stream: "Memory/stale.md", version: 9 }] })
+		const owner = Promise.withResolvers<[]>()
+		const recorded: Array<ReadonlyArray<MemoryReceipt>> = []
+		const writes = [newer, fresh, other]
+		const memory = makeSessionMemory(
+			{
+				...fakeMemory(new Map()),
+				list: (_, requested) => {
+					recorded.push(requested)
+					return owner.promise
+				},
+				write: () =>
+					Promise.resolve({ ok: true, content_sha256: "", receipt: writes.shift() ?? null }),
+			},
+			held,
+		)
+		const listing = memory.list("notes")
+		await memory.write("notes", "/a.md", "new", false)
+		await memory.write("notes", "/b.md", "first", false)
+		await memory.write("other", "/c.md", "another store", false)
+		owner.resolve([])
+		await listing
+		expect(recorded[0]).toContainEqual(covered)
+		expect(held.get()).toEqual({ notes: [newer, fresh], other: [other] })
+	})
 })
 
 const heldIn = (): PendingReceiptStore => {
