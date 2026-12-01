@@ -680,6 +680,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"A signed Discord interaction opens the approval. A same-stage Workerd restart preserves the wait, and independent HTTP and Discord reads verify the final result.",
 	},
 	{
+		id: "workflow-schedule-restart",
+		feature: "automation-workflow",
+		group: "workflow-workerd",
+		file: suite.automationWorkflows,
+		promise: "Run a one-time workflow once when its Worker restarts after the scheduled instant",
+		surfaces: ["api"],
+		boundary:
+			"The Worker is down at the scheduled instant. After a same-stage restart, the production HTTP API shows one completed run in both histories and an exhausted schedule.",
+	},
+	{
 		id: "workflow-delegation-restart",
 		feature: "automation-workflow",
 		group: "workflow-workerd",
