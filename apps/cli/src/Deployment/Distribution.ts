@@ -52,17 +52,24 @@ export interface Distribution {
 const bytes = async (
 	response: Response,
 	limit: number,
-	resource = "Download",
+	options: { readonly resource?: string; readonly onReadError?: () => Error } = {},
 ): Promise<Uint8Array> => {
 	if (!response.ok) {
 		throw networkFailure(
-			`${resource} failed (HTTP ${response.status}). Retry when the service is available.`,
+			`${options.resource ?? "Download"} failed (HTTP ${response.status}). Retry when the service is available.`,
 		)
 	}
 	if (response.body === null) {
 		throw new Error("Download returned an empty response.")
 	}
-	return readResponseBytes(response.body, limit)
+	return readResponseBytes(response.body, limit, undefined, options.onReadError)
+}
+
+const lookupFailure = (signal: AbortSignal, resource: string) => () => {
+	signal.throwIfAborted()
+	return networkFailure(
+		`Could not fetch ${resource}. Check your connection and retry checkfu deploy.`,
+	)
 }
 
 export const makeGithubDistribution = (
@@ -79,7 +86,7 @@ export const makeGithubDistribution = (
 				)
 			}),
 			limit,
-			`Download from ${url}`,
+			{ resource: `Download from ${url}` },
 		)
 	const download: Distribution["download"] = (url, signal) =>
 		downloadAsset(url, signal, 150 * 1024 * 1024)
@@ -88,6 +95,7 @@ export const makeGithubDistribution = (
 			if (tag !== undefined && !RELEASE_TAG.test(tag)) {
 				throw new Error("Use a release tag such as v1.2.3.")
 			}
+			const failed = lookupFailure(signal, "the Checkfu release")
 			const response = await request(
 				`https://api.github.com/repos/checkfu/checkfu/releases/${tag === undefined ? "latest" : `tags/${tag}`}`,
 				{
@@ -99,14 +107,16 @@ export const makeGithubDistribution = (
 					},
 					...(releaseToken ? { redirect: "error" } : {}),
 				},
-			)
+			).catch(() => {
+				throw failed()
+			})
 			if (response.status === 404) {
 				throw new Error(
 					"No qualified Checkfu release was found. Use --edge for a development stage.",
 				)
 			}
 			const published = decodeGithubRelease(
-				new TextDecoder().decode(await bytes(response, 512 * 1024)),
+				new TextDecoder().decode(await bytes(response, 512 * 1024, { onReadError: failed })),
 			)
 			const asset = published.assets.find(({ name }) => name === RELEASE_MANIFEST)
 			if (
@@ -132,6 +142,7 @@ export const makeGithubDistribution = (
 		},
 		latest: async (signal) => {
 			// The public branch-ref response can outlive a push in a shared cache.
+			const failed = lookupFailure(signal, "origin/main")
 			const response = await request(
 				`https://api.github.com/repos/checkfu/checkfu/git/ref/heads/main?request=${randomUUID()}`,
 				{
@@ -139,16 +150,16 @@ export const makeGithubDistribution = (
 					headers: { Accept: "application/vnd.github+json", "User-Agent": "checkfu-cli" },
 				},
 			).catch(() => {
-				throw networkFailure(
-					"Could not fetch origin/main. Check your connection and retry checkfu deploy.",
-				)
+				throw failed()
 			})
 			if (!response.ok) {
 				throw networkFailure(
 					`Could not fetch origin/main (GitHub HTTP ${response.status}). Nothing was deployed; retry later.`,
 				)
 			}
-			const { object } = decodeMain(new TextDecoder().decode(await bytes(response, 16 * 1024)))
+			const { object } = decodeMain(
+				new TextDecoder().decode(await bytes(response, 16 * 1024, { onReadError: failed })),
+			)
 			if (!REVISION.test(object.sha)) {
 				throw new Error("GitHub returned an invalid main revision. Nothing was deployed.")
 			}
