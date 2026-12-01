@@ -68,8 +68,9 @@ it("replays only the original Claude tool receipt and never dispatches a tool or
 		arguments: retained.arguments,
 		_meta: { "claudecode/toolUseId": retained.id },
 	}
-	const request = (token: string, body: string | ReadableStream<Uint8Array>) =>
-		new Request(`${NATIVE_RELAY_ORIGIN}/mcp`, {
+	const request = (token: string, body: string | ReadableStream<Uint8Array>) => {
+		// Node requires duplex for request streams; the Worker RequestInit omits it.
+		const init: RequestInit & { readonly duplex: "half" } = {
 			method: "POST",
 			headers: {
 				authorization: `Bearer ${token}`,
@@ -79,7 +80,9 @@ it("replays only the original Claude tool receipt and never dispatches a tool or
 			},
 			body,
 			duplex: "half",
-		})
+		}
+		return new Request(`${NATIVE_RELAY_ORIGIN}/mcp`, init)
+	}
 	const send = (
 		token: string,
 		message: { readonly id?: number; readonly method: string; readonly params?: Schema.JsonObject },
