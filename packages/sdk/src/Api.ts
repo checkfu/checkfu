@@ -2604,7 +2604,7 @@ export type { InboundBinding, InboundBindingPage, InboundSetup } from "./Schemas
 const InboundBindings = HttpApiGroup.make("inbound_bindings")
 	.add(
 		HttpApiEndpoint.get("list", "/v1/inbound_bindings", {
-			query: Schema.Struct({ cursor: Schema.optionalKey(InboundBindingId) }),
+			query: Schema.Struct({ page: Schema.optionalKey(InboundBindingId) }),
 			success: InboundBindingPage,
 			error: HandlerErrors,
 		})

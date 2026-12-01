@@ -87,10 +87,10 @@ it.skipIf(!required && !chrome)(
 				case `/v1/vaults/${vault.id}`:
 					return Response.json(vault)
 				case "/v1/inbound_bindings":
-					if (url.searchParams.get("cursor") === null) {
-						return Response.json({ data: [], next_cursor: inventoryCursor })
+					if (url.searchParams.get("page") === null) {
+						return Response.json({ data: [], next_page: inventoryCursor })
 					}
-					expect(url.searchParams.get("cursor")).toBe(inventoryCursor)
+					expect(url.searchParams.get("page")).toBe(inventoryCursor)
 					inventoryContinuations += 1
 					return inventoryContinuations === 1
 						? new Response(null, { status: 503 })
@@ -103,7 +103,7 @@ it.skipIf(!required && !chrome)(
 										automation_id: automation.id,
 									},
 								],
-								next_cursor: null,
+								next_page: null,
 							})
 				case "/v1/automations": {
 					const page = url.searchParams.get("page")
@@ -412,7 +412,7 @@ it.skipIf(!required && !chrome)(
 				reads++
 				return Response.json({
 					data: showInventory ? [...inventory.values()] : [],
-					next_cursor: null,
+					next_page: null,
 				})
 			}
 			if (pathname === `/v1/automations/${automation.id}`) {

@@ -3255,13 +3255,43 @@ export class EffectInboundBindingsResource {
 					options,
 					() =>
 						this.#runtime.raw.inbound_bindings.list({
-							query: params?.["cursor"] === undefined ? {} : { cursor: params?.["cursor"] },
+							query: params?.["page"] === undefined ? {} : { page: params?.["page"] },
 							responseMode: "decoded-and-response",
 						}),
 				),
 			),
 			options,
 		)
+	}
+
+	/** Auto-paginate pages for List incoming endpoints without credential material */
+	listPages(
+		params?: RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list">>,
+		options?: RequestOptions<never>,
+	): Stream<EndpointSuccess<"inbound_bindings", "list">, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedPagesEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
+	}
+
+	/** Auto-paginate items for List incoming endpoints without credential material */
+	listStream(
+		params?: RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list">>,
+		options?: RequestOptions<never>,
+	): Stream<ItemOf<EndpointSuccess<"inbound_bindings", "list">>, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedStreamEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
 	}
 
 	/** Revoke a signed endpoint */
@@ -7216,12 +7246,23 @@ export class InboundBindingsResource {
 	list(
 		params?: RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list">>,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"inbound_bindings", "list">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectInboundBindingsResource(effectRuntime).list(params, {
-				...effectOpts,
-				withResponse: true,
-			}),
+	): PagePromise<
+		CursorPage<ItemOf<EndpointJsonSuccess<"inbound_bindings", "list">>>,
+		ItemOf<EndpointJsonSuccess<"inbound_bindings", "list">>
+	> {
+		const query = snapshotPaginationQuery(params)
+		return executePaginatedPromise(
+			this.#runtime,
+			query?.page,
+			options,
+			(effectRuntime, page, effectOpts) =>
+				new EffectInboundBindingsResource(effectRuntime).list(
+					{
+						...query,
+						...(page === undefined ? {} : { page }),
+					},
+					{ ...effectOpts, withResponse: true },
+				),
 		)
 	}
 

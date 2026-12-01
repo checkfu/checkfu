@@ -90,6 +90,10 @@ A Discord binding uses the same delivery route and returns a Discord interaction
 
 Checkfu edits the deferred response when the first agent turn finishes. If the session needs an approval, continue it in Checkfu. Replies use Discord's short-lived interaction token. A longer-running automation can finish in Checkfu after the Discord reply window closes. [Discord interactions](https://docs.discord.com/developers/interactions/receiving-and-responding)
 
+## List incoming endpoints
+
+Call `GET /v1/inbound_bindings` with your API key. To continue, send the response's `next_page` as the `page` query parameter until `next_page` is null. The CLI accepts `checkfu inbound-bindings list --page <token>`. The TypeScript SDK can traverse the pages with `client.inboundBindings.list()` in a `for await` loop.
+
 ## Revoke a binding
 
 Send an authenticated `DELETE /v1/inbound_bindings/{binding_id}` with the ID returned at setup. Revocation blocks new deliveries to that path. Runs already started remain in Checkfu.

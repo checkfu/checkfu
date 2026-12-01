@@ -254,7 +254,7 @@ const inboundObject = Effect.gen(function* () {
 					})
 					return {
 						data,
-						next_cursor:
+						next_page:
 							records.size > page.length
 								? (page.at(-1)?.[0].slice(bindingPrefix.length) ?? null)
 								: null,

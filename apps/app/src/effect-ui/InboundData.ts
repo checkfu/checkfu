@@ -42,8 +42,8 @@ export class ListIncomingEndpoints extends Query.InfiniteService<ListIncomingEnd
 		Effect.tryPromise({
 			try: async (signal) => {
 				const page = Option.getOrElse(cursor, () => null)
-				const { data, next_cursor } = await pageBindings(page, signal)
-				return { data, cursor: page, next: next_cursor }
+				const { data, next_page } = await pageBindings(page, signal)
+				return { data, cursor: page, next: next_page }
 			},
 			catch: collectionError,
 		}),

@@ -1,0 +1,7 @@
+{
+	"before": "5c82d0defb9e4d29931478f039df0f1308c60b4a00df12287a2a5214210e7919",
+	"after": "b387d520c921f07cbca3d7d16d3afd3df336841f6e282d5f3ea53b37ef65cd6a",
+	"change": "Incoming endpoint lists use the shared page and next_page contract. The generated TypeScript clients support automatic traversal, the CLI accepts --page, and the read-only MCP tool accepts page.",
+	"compatibility": "The endpoint summary and opaque token value are preserved. The public query and response adopt the same field names as other collections before release.",
+	"evidence": "The installed CLI, generic fetch client, and Promise and Effect SDKs verify the page field. The two-page SDK fixtures verify an empty nonterminal page, metadata-only items, and termination when a token repeats."
+}
