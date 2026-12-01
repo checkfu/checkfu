@@ -1,9 +1,10 @@
-import type { JsonSessionEvent } from "@checkfu/sdk/client"
+import type { JsonSessionEvent, SessionMessagePreview } from "@checkfu/sdk/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { follow } from "../src/event-stream.ts"
 import type { Connection, Source } from "../src/event-stream.ts"
 import { EventBatch } from "../src/event-tail.ts"
 import { watchSessionActivity } from "../src/session-live.ts"
+import { renderTranscript } from "./render-transcript.ts"
 
 class FakeSource implements Source {
 	readyState = 0
@@ -180,6 +181,64 @@ describe("following a session's events", () => {
 		expect(stream.sources).toHaveLength(1)
 		expect(stream.latest().closed).toBe(true)
 	})
+})
+
+it.each([
+	["an explicit index", 0],
+	["an omitted index", undefined],
+] as const)("renders the same block order with %s", async (_, firstIndex) => {
+	const source = new FakeSource()
+	const onPreview = vi.fn<(preview: SessionMessagePreview | undefined) => void>()
+	const received: Array<number> = []
+	const open = vi.fn(() => source)
+	const stop = watchSessionActivity({
+		batch: new EventBatch((events) => received.push(...events.map(({ seq }) => seq))),
+		open,
+		storedCursor: () => received.at(-1) ?? 3,
+		mayRetry: () => Promise.resolve(true),
+		onPreview,
+		onConnection: vi.fn(),
+		onSnapshotChange: vi.fn(),
+		onCapture: vi.fn(),
+		onRecovery: vi.fn(),
+	})
+	const start = (id: string) =>
+		source.emit(
+			"event_start",
+			JSON.stringify({ type: "event_start", event: { type: "agent.message", id } }),
+		)
+	const delta = (event_id: string, text: string, index: number | undefined) =>
+		source.emit(
+			"event_delta",
+			JSON.stringify({
+				type: "event_delta",
+				event_id,
+				delta: { type: "content_delta", index, content: { type: "text", text } },
+			}),
+		)
+	try {
+		source.opened()
+		start("evt_4")
+		delta("evt_4", "A", firstIndex)
+		delta("evt_other", "ignored", undefined)
+		delta("evt_4", "B", 0)
+		delta("evt_4", "C", 1)
+		const preview = onPreview.mock.lastCall?.[0]
+		expect(preview?.content).toEqual({
+			0: { type: "text", text: "AB" },
+			1: { type: "text", text: "C" },
+		})
+		expect(received).toEqual([])
+		expect(open.mock.calls).toEqual([[3]])
+		vi.useRealTimers()
+		expect(await renderTranscript([], { preview: preview ?? null })).toContain("ABC")
+
+		start("evt_5")
+		delta("evt_5", "B", 1)
+		expect(onPreview.mock.lastCall?.[0]?.content).toEqual({ 1: { type: "text", text: "B" } })
+	} finally {
+		stop()
+	}
 })
 
 it("replaces the preview with the saved message and resumes from that event after a drop", async () => {
