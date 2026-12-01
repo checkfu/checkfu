@@ -11,6 +11,7 @@ import { AsyncResult } from "effect/reactivity"
 import { catalogQueries } from "../effect-ui/catalog-queries.ts"
 import { mcpConnector } from "../mcp-connectors.ts"
 import {
+	credentialLabels,
 	isProvider,
 	listProviderCredentials,
 	providerNames,
@@ -207,18 +208,27 @@ export const ProviderCredentialsPanel = Html.component({
 					: $.evolve({ target: credential, revokeFailed: false }).run(
 							HtmlCommand.focus(Cancel, silent),
 						),
-			CanceledRevoke: ($) =>
-				$.model.revoking || $.model.target === null
+			CanceledRevoke: ($) => {
+				const { target, revoking } = $.model
+				if (target === null || revoking) {
+					return $.model
+				}
+				const entries = Option.getOrUndefined(AsyncResult.value($.queries.credentials))
+				const focus =
+					entries?.some(({ id }) => id === target.id) === true ? RevokeTrigger.at(target.id) : Title
+				return $.evolve({ target: null, revokeFailed: false }).run(HtmlCommand.focus(focus, silent))
+			},
+			ConfirmedRevoke: ($) => {
+				const { target, revoking } = $.model
+				const inventory = $.queries.credentials
+				return target === null ||
+					revoking ||
+					!AsyncResult.isSuccess(inventory) ||
+					inventory.waiting ||
+					!inventory.value.some(({ id }) => id === target.id)
 					? $.model
-					: $.evolve({ target: null, revokeFailed: false }).run(
-							HtmlCommand.focus(RevokeTrigger.at($.model.target.id), silent),
-						),
-			ConfirmedRevoke: ($) =>
-				$.model.target === null || $.model.revoking
-					? $.model
-					: $.evolve({ revoking: true, revokeFailed: false }).run(
-							Revoke.make({ id: $.model.target.id }),
-						),
+					: $.evolve({ revoking: true, revokeFailed: false }).run(Revoke.make({ id: target.id }))
+			},
 			Revoked: ($) =>
 				$.evolve({ target: null, revoking: false }).run(HtmlCommand.focus(Title, silent)),
 			RevokeFailed: ($) =>
@@ -229,6 +239,10 @@ export const ProviderCredentialsPanel = Html.component({
 				model
 			const credentials = Option.getOrUndefined(AsyncResult.value(h.queries.credentials))
 			const error = Option.getOrUndefined(AsyncResult.error(h.queries.credentials))
+			const labelForCredential = credentialLabels(credentials ?? [])
+			const inventory = h.queries.credentials
+			const inventoryReady = AsyncResult.isSuccess(inventory) && !inventory.waiting
+			const targetAvailable = inventoryReady && inventory.value.some(({ id }) => id === target?.id)
 			return h.section
 				.attrs({ "aria-labelledby": "provider-credentials", ...sx(styles.panel) })
 				.children(
@@ -260,7 +274,7 @@ export const ProviderCredentialsPanel = Html.component({
 						: null,
 					...(credentials ?? []).map((credential) => {
 						const trigger = Button(h, { variant: "ghost", size: "sm" })
-							.attr("aria-label", `Revoke ${credential.display_name}`)
+							.attr("aria-label", `Revoke ${labelForCredential(credential)}`)
 							.disabled(revoking)
 							.on("click", Message.RequestedRevoke({ credential }))
 						return h.div
@@ -268,8 +282,9 @@ export const ProviderCredentialsPanel = Html.component({
 							.attrs(sx(styles.card, styles.credential))
 							.children(
 								h.div.children(
-									h.div.attrs(sx(ui.label)).children(credential.display_name),
-									h.div.attrs(sx(ui.caption)).children(providerNames[credential.provider]),
+									h.div
+										.attrs(sx(ui.label, ui.breakAnywhere))
+										.children(labelForCredential(credential)),
 								),
 								trigger.ref(RevokeTrigger.at(credential.id)).children("Revoke"),
 							)
@@ -280,24 +295,33 @@ export const ProviderCredentialsPanel = Html.component({
 								h.p
 									.attrs({ id: "revoke-provider-description", ...sx(styles.confirmText) })
 									.children(
-										`Revoke ${target.display_name}? Agents using it will need a different credential.`,
+										`Revoke ${target.display_name} for ${providerNames[target.provider]}? Credential ID ${target.id}. Agents using it will need a different credential.`,
 									),
+								!inventoryReady
+									? h.p
+											.attr("role", "status")
+											.children("Confirm after the credential list loads successfully.")
+									: !targetAvailable
+										? h.p
+												.attr("role", "status")
+												.children(
+													"That credential is no longer listed. Choose a current credential.",
+												)
+										: null,
 								revokeFailed ? Callout(h, "error", ["Could not revoke the credential."]) : null,
-								h.div
-									.attrs(sx(styles.actions))
-									.children(
-										Button(h, { size: "sm", variant: "destructive" })
-											.attr("aria-describedby", "revoke-provider-description")
-											.disabled(revoking)
-											.on("click", Message.ConfirmedRevoke())
-											.children("Revoke credential"),
-										Button(h, { size: "sm", variant: "ghost" })
-											.ref(Cancel)
-											.attr("aria-describedby", "revoke-provider-description")
-											.disabled(revoking)
-											.on("click", Message.CanceledRevoke())
-											.children("Cancel"),
-									),
+								h.div.attrs(sx(styles.actions)).children(
+									Button(h, { size: "sm", variant: "destructive" })
+										.attr("aria-describedby", "revoke-provider-description")
+										.disabled(revoking || !targetAvailable)
+										.on("click", Message.ConfirmedRevoke())
+										.children("Revoke credential"),
+									Button(h, { size: "sm", variant: "ghost" })
+										.ref(Cancel)
+										.attr("aria-describedby", "revoke-provider-description")
+										.disabled(revoking)
+										.on("click", Message.CanceledRevoke())
+										.children("Cancel"),
+								),
 							]).attrs({ role: "group", "aria-labelledby": "revoke-provider-description" }),
 					h.form
 						.attrs(sx(styles.card, styles.form))
