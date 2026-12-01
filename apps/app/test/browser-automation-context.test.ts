@@ -114,6 +114,17 @@ it.skipIf(!required && !chrome)(
 										})()`),
 									"selection of " + label,
 								)
+							const selectVault = (name: string, selected: boolean) =>
+								until(
+									() =>
+										evaluate<boolean>(`(() => {
+										const vault = ${control(name)};
+										if (!vault || vault.disabled) return false;
+										if (vault.checked !== ${selected}) vault.click();
+										return vault.checked === ${selected};
+									})()`),
+									`vault selection for ${name}`,
+								)
 							await navigate("/automations")
 							await enterDashboardKey(browser, TEST_API_KEY)
 							await click("Sign in")
@@ -159,16 +170,7 @@ it.skipIf(!required && !chrome)(
 									await fill("Timezone", "UTC")
 									await click("Memory store")
 									await choose("Store", memoryId)
-									await until(
-										() =>
-											evaluate<boolean>(`(() => {
-												const vault = ${control("Scheduled access")};
-												if (!vault || vault.disabled) return false;
-												if (!vault.checked) vault.click();
-												return true;
-											})()`),
-										"the automation's vault selection",
-									)
+									await selectVault("Scheduled access", true)
 									await choose("Credential for docs", credentialId)
 									await fill("Schedule", expression)
 									await click("Create automation")
@@ -182,16 +184,20 @@ it.skipIf(!required && !chrome)(
 									await textVisible("No runs yet.")
 									return id
 								},
-								edit: async (id, revision, { message, credentialId }) => {
+								edit: async (id, revision, { message, credentialId, vaultId }) => {
 									await navigate("/automations/" + id)
 									await click("Edit")
 									await fill("Message", message)
+									await selectVault("Follow-up access", true)
 									await choose("Credential for docs", credentialId)
+									await selectVault("Scheduled access", false)
 									await click("Save")
 									await until(async () => {
 										const current = await owner.automations.retrieve(id)
 										return (
 											current.revision > revision &&
+											current.vault_ids.length === 1 &&
+											current.vault_ids[0] === vaultId &&
 											current.mcp_server_credentials.some(
 												(binding) =>
 													binding.mcp_server_name === "docs" &&
