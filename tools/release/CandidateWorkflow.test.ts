@@ -1,6 +1,10 @@
 import { execFileSync } from "node:child_process"
+import { readFile } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
 import { expect, it } from "vitest"
+import { RELEASE_MANIFEST, RELEASE_SOURCE } from "../../apps/cli/src/Deployment/Release.ts"
+import { QUALIFIED_RECORD } from "./Build.ts"
+import { groupNames, groups } from "./Verification.ts"
 
 it("queues distinct exact-commit candidate requests for the same operator and group", () => {
 	const filename = fileURLToPath(
@@ -55,6 +59,7 @@ it("queues distinct exact-commit candidate requests for the same operator and gr
 						uses: expect.stringMatching(/^actions\/upload-artifact@/u),
 						with: expect.objectContaining({
 							name: "candidate-packages-${{ github.run_id }}-${{ github.run_attempt }}",
+							path: "${{ runner.temp }}/candidate-packages/*.json\n${{ runner.temp }}/candidate-packages/*.tgz\n",
 							"if-no-files-found": "error",
 						}),
 					}),
@@ -97,6 +102,12 @@ it("queues distinct exact-commit candidate requests for the same operator and gr
 						run: expect.stringContaining('[[ "$VERIFY_RESULT" == "success" ]]'),
 					}),
 					expect.objectContaining({
+						with: expect.objectContaining({
+							name: "release-verification-${{ github.run_id }}-${{ github.run_attempt }}",
+							path: ".checkfu/verification/\n!.checkfu/verification/deployment/**\n",
+						}),
+					}),
+					expect.objectContaining({
 						if: "success() && inputs.deployment_tag != ''",
 						uses: expect.stringMatching(/^actions\/upload-artifact@/u),
 						with: expect.objectContaining({
@@ -109,4 +120,25 @@ it("queues distinct exact-commit candidate requests for the same operator and gr
 			},
 		},
 	})
+})
+
+it("documents current contributor verification commands and release artifacts", async () => {
+	const readme = await readFile(new URL("../../README.md", import.meta.url), "utf8")
+	const commands = [...readme.matchAll(/`bun run verify ([a-z-]+)( --full)?`/gu)]
+	expect(commands.length).toBeGreaterThan(0)
+	for (const [command, name, full] of commands) {
+		const group = groupNames.find((group) => group === name)
+		expect(group, command).toBeDefined()
+		if (full !== undefined && group !== undefined) {
+			expect(groups(group).script).toBe("test:workerd")
+		}
+	}
+	const artifactLine = (name: string) => readme.split("\n").find((line) => line.includes(name))
+	expect(artifactLine("candidate-packages-<run-id>-<attempt>")).toContain(QUALIFIED_RECORD)
+	expect(artifactLine("verification-<group>-<run-id>")).toContain("one verification group")
+	expect(artifactLine("release-verification-<run-id>-<attempt>")).toContain("matrix and summary")
+	const bundle = artifactLine("deployment-bundle-<tag>-<attempt>")
+	expect(bundle).toContain(RELEASE_SOURCE)
+	expect(bundle).toContain(RELEASE_MANIFEST)
+	expect(bundle).not.toContain("npm tarballs")
 })
