@@ -1701,6 +1701,8 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise:
 			"Refuse stale mount identities and inactive resources at admission commit while allowing a valid older pin",
 		surfaces: ["api"],
+		notApplicable:
+			"The fixture retires resources after resolution and before the admission decision",
 		boundary:
 			"authenticated production HTTP/domain; lifecycle races in idle, start and queue modes; every file position at the supported cap; in-memory stores, not Worker/storage atomicity",
 	},
@@ -1710,6 +1712,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		file: suite.mountedAdmission,
 		promise: "Refuse a retired owner at mixed mount capacity and admit the repaired request once",
 		surfaces: ["api"],
+		notApplicable: "The Workerd fixture retires each owner inside the server admission path",
 		boundary:
 			"Authenticated HTTP, Workerd Durable Objects and D1 at all guarded resource limits. A ready upload with identical bytes cannot substitute for the retired File.",
 	},

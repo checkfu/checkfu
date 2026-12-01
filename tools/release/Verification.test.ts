@@ -301,6 +301,8 @@ it.each([
 	"deepseek-history",
 	"managed-harness-tools",
 	"alternate-approved-after-restart",
+	"mounted-admission-races",
+	"mixed-mount-capacity",
 ])("requires server-side runtime evidence for %s", (id) => {
 	const report = matrix(source, [])
 	const cell = report.cells.find((row) => row.id === id)
