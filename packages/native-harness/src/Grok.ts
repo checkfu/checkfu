@@ -23,7 +23,7 @@ interface GrokSessionOptions {
 	readonly model: string
 	readonly relay: { readonly baseUrl: URL; readonly token: string }
 	readonly mcp: Omit<McpServerHttp, "name">
-	readonly toolAliases: ReadonlySet<string>
+	readonly toolNames: ReadonlySet<string>
 	readonly instructions: string
 	readonly prompt: ReadonlyArray<ContentBlock>
 	readonly signal: AbortSignal
@@ -58,7 +58,7 @@ const runGrokSession = async (options: GrokSessionOptions) => {
 		].join("\n"),
 		{ mode: 0o600 },
 	)
-	const tools = new Set([...options.toolAliases].map((alias) => `checkfu__${alias}`))
+	const tools = new Set([...options.toolNames].map((name) => `checkfu__${name}`))
 	return runAcpSession({
 		process: {
 			executable: options.executable,
@@ -108,7 +108,7 @@ export const runGrokStep = async (
 		return await runManagedStep(
 			step,
 			signal,
-			async ({ instructions, prompt, mcp, toolAliases, signal }) => {
+			async ({ instructions, prompt, mcp, toolNames, signal }) => {
 				const result = await runGrokSession({
 					executable: step.executable,
 					cwd,
@@ -119,7 +119,7 @@ export const runGrokStep = async (
 						url: mcp.url,
 						headers: [{ name: "Authorization", value: `Bearer ${mcp.token}` }],
 					},
-					toolAliases,
+					toolNames,
 					instructions: [
 						instructions,
 						"Use Checkfu's MCP tools for all workspace operations.",

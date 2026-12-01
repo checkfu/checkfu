@@ -32,15 +32,16 @@ export const runAcpSession = async (options: AcpSessionOptions): Promise<AcpSess
 	let text = ""
 	const app = client()
 		.onRequest("session/request_permission", ({ params }) => {
-			const permitted =
-				params.sessionId === promptingSession && allowTool(params)
-					? params.options.find(({ kind }) => kind === "allow_once")
-					: undefined
+			if (params.sessionId !== promptingSession) {
+				return { outcome: { outcome: "cancelled" } }
+			}
+			const wanted = allowTool(params) ? "allow_once" : "reject_once"
+			const option = params.options.find(({ kind }) => kind === wanted)
 			return {
 				outcome:
-					permitted === undefined
+					option === undefined
 						? { outcome: "cancelled" }
-						: { outcome: "selected", optionId: permitted.optionId },
+						: { outcome: "selected", optionId: option.optionId },
 			}
 		})
 		.onNotification("session/update", ({ params }) => {

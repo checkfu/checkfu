@@ -26,7 +26,8 @@ import {
 	offersTool,
 	productModelAnswer,
 	productVendorAnswer,
-	vendorHistory,
+	readVendorRequest,
+	vendorToolAnswer,
 } from "./HarnessProductMessages.ts"
 import {
 	productJourneyPrompt,
@@ -449,8 +450,12 @@ beforeAll(async () => {
 	redirectTarget = await startScriptedMessagesServer(() => ({ text: "Unexpected redirect." }))
 	provider = await startScriptedMessagesServer(async ({ body, model, path }) => {
 		if (path?.endsWith("/chat/completions")) {
-			if (body.includes(switchRecall)) {
-				const history = vendorHistory(body)
+			const request = readVendorRequest(body)
+			if (request === undefined) {
+				return { text: "Checkfu vendor harness fixture." }
+			}
+			const { task, history, completed_tool_calls: results } = request.prompt
+			if (task.startsWith(switchRecall)) {
 				const carries = (role: "user" | "assistant", text: string) =>
 					history.filter((message) => message.role === role && message.text === text).length === 1
 				return {
@@ -460,11 +465,20 @@ beforeAll(async () => {
 							: "Published messages missing or repeated.",
 				}
 			}
-			return body.includes(previewPrompt)
-				? heldPreview()
-				: body.includes(productJourneyPrompt)
-					? productVendorAnswer(body)
-					: { text: "Checkfu vendor harness fixture." }
+			if (task === previewPrompt) {
+				return heldPreview()
+			}
+			if (task === productJourneyPrompt) {
+				return productVendorAnswer(request)
+			}
+			const ordered = durableToolScript((prompt) => prompt === task)
+			if (ordered === undefined) {
+				return { text: "Checkfu vendor harness fixture." }
+			}
+			const result = results.at(-1)
+			return result === undefined
+				? vendorToolAnswer(request, { tool: ordered.tool, id: ordered.id, input: ordered.input })
+				: { text: ordered.reply(result.result) }
 		}
 		if (model === routedDeepSeekModel) {
 			return {
@@ -1428,7 +1442,7 @@ it.for(["codex", "claude-code"] as const)(
 )
 
 it(
-	"keeps one Session and its published history across all six runtimes",
+	"keeps one Session and its published history across every runtime",
 	{ tags: ["acceptance", "session-runtime-selection"], timeout: 300_000 },
 	async () => {
 		const {
@@ -1537,10 +1551,13 @@ it(
 					{ session_id: session.id, model: productModels.custom },
 				])
 			} else if (harness === "antigravity" || harness === "grok-build") {
-				const matched = provider.calls.filter(({ body }) => body.includes(prompt))
-				expect(matched.map(({ model }) => model)).toEqual([
-					productModels[harness].slice("openrouter/".length),
-				])
+				const matched = provider.calls.filter(
+					({ body, path }) =>
+						path?.endsWith("/chat/completions") && readVendorRequest(body)?.prompt.task === prompt,
+				)
+				expect(new Set(matched.map(({ model }) => model))).toEqual(
+					new Set([productModels[harness].slice("openrouter/".length)]),
+				)
 			} else {
 				const matched = provider.calls.filter(({ body }) => body.includes(JSON.stringify(prompt)))
 				expect(matched.map(({ model }) => model)).toEqual([

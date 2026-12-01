@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto"
 import { setTimeout } from "node:timers/promises"
-import { nativeToolAliases } from "./Protocol.ts"
 import type { NativeStepRequest, NativeStepResult } from "./Protocol.ts"
 import { openStepMcp } from "./StepMcp.ts"
 
@@ -10,7 +9,7 @@ interface EngineInput {
 	readonly instructions: string
 	readonly prompt: string
 	readonly mcp: { readonly url: string; readonly token: string }
-	readonly toolAliases: ReadonlySet<string>
+	readonly toolNames: ReadonlySet<string>
 	readonly signal: AbortSignal
 }
 
@@ -23,22 +22,12 @@ export const runManagedStep = async (
 	const engine = new AbortController()
 	const active = AbortSignal.any([engine.signal, signal])
 	const token = randomUUID()
-	const tools = nativeToolAliases(step.tools)
-	const aliases = new Map(tools.map(({ alias, name }) => [alias, name]))
 	const observed = Promise.withResolvers<NativeStepResult>()
 	const mcp = await openStepMcp({
 		token,
-		tools: tools.map(({ alias, description, parameters, name }) => ({
-			name: alias,
-			description: `Checkfu tool ${name}. ${description}`,
-			parameters,
-		})),
-		call: async (alias, arguments_, requested) => {
-			const name = aliases.get(alias)
+		tools: step.tools,
+		call: async (name, arguments_, requested) => {
 			active.throwIfAborted()
-			if (name === undefined) {
-				throw new Error("The engine called a tool outside the Checkfu catalog.")
-			}
 			observed.resolve({ type: "tool_call", id: randomUUID(), name, arguments: arguments_ })
 			await setTimeout(120_000, undefined, { signal: AbortSignal.any([active, requested]) })
 			throw new Error("The Checkfu tool was not settled.")
@@ -50,10 +39,9 @@ export const runManagedStep = async (
 			prompt: JSON.stringify({
 				history: step.history,
 				task: step.input,
-				tools: tools.map(({ name, alias, parameters }) => ({
+				tools: step.tools.map(({ name, parameters }) => ({
 					name,
 					server: "checkfu",
-					alias,
 					parameters,
 				})),
 				completed_tool_calls: step.results.map(({ id, name, arguments: args, text, isError }) => ({
@@ -65,7 +53,7 @@ export const runManagedStep = async (
 				})),
 			}),
 			mcp: { url: mcp.url, token },
-			toolAliases: new Set(aliases.keys()),
+			toolNames: new Set(step.tools.map(({ name }) => name)),
 			signal: active,
 		}),
 	)

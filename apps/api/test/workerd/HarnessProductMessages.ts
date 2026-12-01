@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema"
+import * as Result from "effect/Result"
 import { productJourneyStep } from "./HarnessProductJourney.ts"
 
 const declaredTools = Schema.decodeUnknownSync(
@@ -66,13 +67,14 @@ const decodeChat = Schema.decodeUnknownSync(
 	),
 )
 
-const decodeVendorPrompt = Schema.decodeUnknownSync(
+const decodeVendorPrompt = Schema.decodeUnknownResult(
 	Schema.fromJsonString(
 		Schema.Struct({
+			task: Schema.String,
 			history: Schema.Array(
 				Schema.Struct({ role: Schema.Literals(["user", "assistant"]), text: Schema.String }),
 			),
-			tools: Schema.Array(Schema.Struct({ name: Schema.String, alias: Schema.String })),
+			tools: Schema.Array(Schema.Struct({ name: Schema.String })),
 			completed_tool_calls: Schema.Array(
 				Schema.Struct({ result: Schema.String, is_error: Schema.Boolean }),
 			),
@@ -80,33 +82,51 @@ const decodeVendorPrompt = Schema.decodeUnknownSync(
 	),
 )
 
-export const vendorPrompt = (messages: ReadonlyArray<Schema.JsonObject>) => {
-	const user = messages.find((message) => message["role"] === "user")?.["content"]
-	if (typeof user !== "string") {
-		throw new Error("The harness did not forward the Checkfu step.")
+const isTextBlock = Schema.is(Schema.Struct({ type: Schema.Literal("text"), text: Schema.String }))
+const isContentArray = Schema.is(Schema.Array(Schema.Json))
+
+export const readVendorRequest = (body: string) => {
+	const { messages, tools } = decodeChat(body)
+	for (const message of messages.toReversed()) {
+		if (message["role"] !== "user") {
+			continue
+		}
+		const content = message["content"]
+		const user =
+			typeof content === "string"
+				? content
+				: isContentArray(content)
+					? content
+							.filter(isTextBlock)
+							.map(({ text }) => text)
+							.join("\n")
+					: ""
+		const raw = user.split("\n").find((line) => line.trimStart().startsWith('{"history":'))
+		if (raw === undefined) {
+			continue
+		}
+		const prompt = decodeVendorPrompt(raw)
+		if (Result.isSuccess(prompt)) {
+			return {
+				prompt: prompt.success,
+				grok: tools?.some((tool) => tool.function.name === "CallMcpTool") === true,
+				discovered: messages.some((item) => item["tool_call_id"] === "fixture-discovery"),
+			}
+		}
 	}
-	return decodeVendorPrompt(user.slice(user.indexOf("{"), user.lastIndexOf("}") + 1))
+	return undefined
 }
 
-export const productVendorAnswer = (body: string) => {
-	const { messages, tools } = decodeChat(body)
-	const grok = tools?.some((tool) => tool.function.name === "CallMcpTool") === true
-	const request = vendorPrompt(messages)
-	const alias = (name: string) => request.tools.find((tool) => tool.name === name)?.alias
-	const step = productJourneyStep(
-		(_id, index) => {
-			const result = request.completed_tool_calls[index]
-			return result === undefined ? undefined : { text: result.result, isError: result.is_error }
-		},
-		(name) => alias(name) !== undefined,
-	)
+type VendorRequest = NonNullable<ReturnType<typeof readVendorRequest>>
+
+export const vendorToolAnswer = (
+	{ grok, discovered }: VendorRequest,
+	step: ReturnType<typeof productJourneyStep>,
+) => {
 	if ("text" in step) {
 		return step
 	}
-	const tool = alias(step.tool)
-	if (tool === undefined) {
-		throw new Error("The handoff tool has no engine alias.")
-	}
+	const tool = step.tool
 	if (!grok) {
 		return {
 			tool: "call_mcp_tool",
@@ -115,12 +135,12 @@ export const productVendorAnswer = (body: string) => {
 				ServerName: "checkfu",
 				ToolName: tool,
 				Arguments: step.input,
-				toolSummary: "Automation handoff",
-				toolAction: "Completing handoff",
+				toolSummary: "Checkfu fixture tool",
+				toolAction: "Calling fixture tool",
 			},
 		}
 	}
-	return messages.some((message) => message["tool_call_id"] === "fixture-discovery")
+	return discovered
 		? {
 				tool: "CallMcpTool",
 				id: step.id,
@@ -129,4 +149,14 @@ export const productVendorAnswer = (body: string) => {
 		: { tool: "GetMcpTools", id: "fixture-discovery", input: { server: "checkfu", toolName: tool } }
 }
 
-export const vendorHistory = (body: string) => vendorPrompt(decodeChat(body).messages).history
+export const productVendorAnswer = (request: VendorRequest) =>
+	vendorToolAnswer(
+		request,
+		productJourneyStep(
+			(_id, index) => {
+				const result = request.prompt.completed_tool_calls[index]
+				return result === undefined ? undefined : { text: result.result, isError: result.is_error }
+			},
+			(name) => request.prompt.tools.some((tool) => tool.name === name),
+		),
+	)

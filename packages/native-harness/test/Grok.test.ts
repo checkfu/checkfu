@@ -29,7 +29,6 @@ await it(
 				const body = await text(request)
 				calls.push(body)
 				const retained = body.includes(receipt)
-				const discovered = body.includes('"tool_call_id":"fixture-search"')
 				const title = body.includes('"name":"session_title"')
 				const delta =
 					title || retained
@@ -39,19 +38,15 @@ await it(
 								tool_calls: [
 									{
 										index: 0,
-										id: discovered ? "fixture-tool" : "fixture-search",
+										id: "fixture-tool",
 										type: "function",
 										function: {
-											name: discovered ? "CallMcpTool" : "GetMcpTools",
-											arguments: JSON.stringify(
-												discovered
-													? {
-															server: "checkfu",
-															toolName: "cf0_request_receipt",
-															arguments: { order: "42" },
-														}
-													: { server: "checkfu", toolName: "cf0_request_receipt" },
-											),
+											name: "CallMcpTool",
+											arguments: JSON.stringify({
+												server: "checkfu",
+												toolName: "request_receipt",
+												arguments: { order: "42" },
+											}),
 										},
 									},
 								],
@@ -103,7 +98,7 @@ await it(
 			assert.equal(first.name, "request_receipt")
 			assert.deepEqual(first.arguments, { order: "42" })
 			const firstStepCalls = calls.length
-			assert.ok(firstStepCalls >= 2)
+			assert.ok(calls.some((body) => body.includes('"name":"CallMcpTool"')))
 			const second = await runGrokStep(
 				{ ...step, results: [{ ...first, text: receipt, isError: false }] },
 				AbortSignal.timeout(50_000),
