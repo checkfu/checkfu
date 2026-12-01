@@ -195,8 +195,9 @@ interface Journey {
 	readonly surfaces: ReadonlyArray<Surface>
 	readonly boundary: string
 	readonly notApplicable?: string
-	/** The fewest distinct cases the journey must report; adding a case never unverifies it. */
+	/** The fewest distinct cases the journey must report. Additional cases may supplement required clauses. */
 	readonly expectedCases?: number
+	/** Named behaviors with one passing assertion each. Without a case minimum, this is the exact case list. */
 	readonly requiredClauses?: ReadonlyArray<string>
 	readonly usesPackageCandidates?: true
 }
@@ -414,6 +415,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	{
 		id: "oauth-request-dispatch",
 		expectedCases: 35,
+		requiredClauses: ["shared-refresh", "late-revocation", "tool-call-no-replay"],
 		group: "api",
 		file: suite.oauthDispatch,
 		promise:
@@ -2226,13 +2228,18 @@ export const matrix = (
 				JSON.stringify(run.preparation.command) === JSON.stringify(browserBuildCommand))
 
 		const clauses = journey.requiredClauses
-		const observedClauses = new Set(assertions.map(({ meta }) => meta["contractClause"]))
+		const sizeMatches =
+			journey.expectedCases !== undefined || clauses === undefined
+				? assertions.length >= (journey.expectedCases ?? 1)
+				: assertions.length === clauses.length
 		const registered =
 			assertions.length > 0 &&
-			(clauses === undefined
-				? assertions.length >= (journey.expectedCases ?? 1)
-				: assertions.length === clauses.length) &&
-			(clauses === undefined || clauses.every((clause) => observedClauses.has(clause))) &&
+			sizeMatches &&
+			(clauses === undefined ||
+				clauses.every(
+					(clause) =>
+						assertions.filter(({ meta }) => meta["contractClause"] === clause).length === 1,
+				)) &&
 			new Set(assertions.map(({ fullName }) => fullName)).size === assertions.length &&
 			assertions.every(
 				(assertion) =>
