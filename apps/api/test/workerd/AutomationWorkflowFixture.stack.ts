@@ -9,17 +9,8 @@ import ApiWorkerLive from "../../src/ApiWorker.ts"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import ContentWorkerLive from "../../src/Content/ContentWorker.ts"
 import { customDomains } from "../../src/CustomDomain.ts"
-import { AlternateHarnessWorker } from "../../src/Harness/AlternateHarness.ts"
-import { PiHarnessWorker } from "../../src/Pi/PiHarness.ts"
-
-// Graphs in these journeys use pure nodes, approval and child workflows. The production API
-// still needs both harness bindings at startup, so give it a Worker that fails any unexpected call.
-const unusedHarness = (name: string) =>
-	Cloudflare.Worker(name, {
-		main: import.meta.resolve("./UnusedWorkflowHarness.ts"),
-		compatibility: { date: COMPATIBILITY_DATE },
-		observability: { enabled: false },
-	})
+import UnusedAlternateHarness from "./UnusedAlternateHarness.ts"
+import UnusedPiHarness from "./UnusedPiHarness.ts"
 
 export default Alchemy.Stack(
 	"AutomationWorkflowFixture",
@@ -28,8 +19,6 @@ export default Alchemy.Stack(
 		state: Alchemy.localState(),
 	},
 	Effect.gen(function* () {
-		yield* unusedHarness(AlternateHarnessWorker.LogicalId)
-		yield* unusedHarness(PiHarnessWorker.LogicalId)
 		const api = yield* ApiWorker
 		yield* Cloudflare.Worker("McpWorker", {
 			main: import.meta.resolve("../../../mcp/src/Worker.ts"),
@@ -39,7 +28,8 @@ export default Alchemy.Stack(
 		})
 		return { url: api.url }
 	}).pipe(
-		Effect.provide([ContentWorkerLive, ApiWorkerLive]),
+		// These graphs use approvals and pure nodes. Any harness call fails the fixture.
+		Effect.provide([UnusedAlternateHarness, UnusedPiHarness, ContentWorkerLive, ApiWorkerLive]),
 		publishDomainOnlyWhenRouted,
 		(stack) => Effect.andThen(customDomains, stack),
 	),

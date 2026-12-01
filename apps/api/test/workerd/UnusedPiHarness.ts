@@ -1,0 +1,49 @@
+import * as Effect from "effect/Effect"
+import * as Stream from "effect/Stream"
+import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
+import { PiHarnessWorker } from "../../src/Pi/PiHarness.ts"
+
+const unexpectedCall = () => new Error("Unexpected Pi harness call in workflow acceptance.")
+const unavailable = () => Effect.die(unexpectedCall())
+
+export default PiHarnessWorker.make(
+	{ main: import.meta.url, compatibility: { date: COMPATIBILITY_DATE }, workersDev: false },
+	Effect.succeed(
+		PiHarnessWorker.of({
+			startMcpAuthorization: unavailable,
+			stageMcpAuthorization: unavailable,
+			confirmMcpAuthorization: unavailable,
+			mcpAuthorizationStatus: unavailable,
+			listProviderCredentials: unavailable,
+			getProviderCredential: unavailable,
+			createProviderCredential: unavailable,
+			revokeProviderCredential: unavailable,
+			dispatchJudgment: unavailable,
+			recoverTurn: unavailable,
+			closeUnsubmittedTurn: unavailable,
+			runTurn: unavailable,
+			abortTurn: unavailable,
+			listOutputs: unavailable,
+			readOutputs: unavailable,
+			pauseUsage: unavailable,
+			answerCall: unavailable,
+			customToolFaults: unavailable,
+			prepareWorkspace: unavailable,
+			storeRepositoryToken: unavailable,
+			interruptWorkspace: unavailable,
+			discardWorkspace: unavailable,
+			putSecret: unavailable,
+			eraseSecret: unavailable,
+			sealVault: unavailable,
+			readSkill: unavailable,
+			mcpList: unavailable,
+			mcpCall: unavailable,
+			mcpCancel: unavailable,
+			apiCall: unavailable,
+			watchPreviews: () => Stream.die(unexpectedCall()),
+			enterHarnessWorkspace: unavailable,
+			runHarnessWorkspaceTool: unavailable,
+			stopHarnessWorkspaceTask: unavailable,
+		}),
+	),
+)
