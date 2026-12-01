@@ -1,6 +1,4 @@
-import { isDeepStrictEqual } from "node:util"
 import * as BunServices from "@effect/platform-bun/BunServices"
-import * as Arbitrary from "effect/Arbitrary"
 import * as Config from "effect/Config"
 import * as Option from "effect/Option"
 import * as Digest from "effect/crypto/Digest"
@@ -11,68 +9,76 @@ import * as Path from "effect/Path"
 import * as ChildProcess from "effect/process/ChildProcess"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 import * as Schema from "effect/Schema"
-import { RULES, parseViewShapeId, persistedShapes } from "./Shapes.ts"
-import type { PersistedKind, PersistedSchema, PersistedShape } from "./Shapes.ts"
+import { parseViewShapeId, persistedShapes } from "./Shapes.ts"
+import type { PersistedSchema, PersistedShape } from "./Shapes.ts"
 
-export const Baseline = Schema.Struct({
+export const PersistedLock = Schema.Struct({
+	version: Schema.Literal(2),
 	label: Schema.String.check(Schema.isMinLength(1)),
 	cut_at: Schema.String,
 	schemas: Schema.Record(Schema.String, Schema.String),
-	shapes: Schema.Record(Schema.String, Schema.Array(Schema.Unknown)),
 })
-export type Baseline = typeof Baseline.Type
+export type PersistedLock = typeof PersistedLock.Type
 
-export const compareBaselines = (before: Baseline, after: Baseline) => {
+export const PersistedLockJson = Schema.fromJsonString(PersistedLock, { space: "\t" })
+
+export const compareSchemas = (
+	before: Readonly<Record<string, string>>,
+	after: Readonly<Record<string, string>>,
+) => {
 	const changes = {
 		added: new Array<string>(),
 		removed: new Array<string>(),
-		schema: new Array<string>(),
-		samples: new Array<string>(),
-		both: new Array<string>(),
+		changed: new Array<string>(),
 	}
-	const ids = new Set([
-		...Object.keys(before.schemas),
-		...Object.keys(before.shapes),
-		...Object.keys(after.schemas),
-		...Object.keys(after.shapes),
-	])
-	for (const id of [...ids].sort()) {
-		if (!Object.hasOwn(before.schemas, id) && !Object.hasOwn(before.shapes, id)) {
+	for (const id of [...new Set([...Object.keys(before), ...Object.keys(after)])].sort()) {
+		if (!Object.hasOwn(before, id)) {
 			changes.added.push(id)
-			continue
-		}
-		if (!Object.hasOwn(after.schemas, id) && !Object.hasOwn(after.shapes, id)) {
+		} else if (!Object.hasOwn(after, id)) {
 			changes.removed.push(id)
-			continue
-		}
-		const schema = before.schemas[id] !== after.schemas[id]
-		const samples = !isDeepStrictEqual(before.shapes[id], after.shapes[id])
-		if (schema && samples) {
-			changes.both.push(id)
-		} else if (schema) {
-			changes.schema.push(id)
-		} else if (samples) {
-			changes.samples.push(id)
+		} else if (before[id] !== after[id]) {
+			changes.changed.push(id)
 		}
 	}
 	return changes
 }
 
+const VIEW_RULE =
+	"View rows are rebuilt from events. Bump the view's `version` when its state changes."
+
+// A running view keeps rows written by the last deploy, so its state can change only with a higher version.
+export const viewProblems = (
+	locked: Readonly<Record<string, string>>,
+	current: Readonly<Record<string, string>>,
+): ReadonlyArray<string> => {
+	const running = new Map(
+		Object.keys(current).flatMap((id) => {
+			const view = parseViewShapeId(id)
+			return view === null ? [] : [[view.name, view.version] as const]
+		}),
+	)
+	return Object.keys(locked).flatMap((id) => {
+		const view = parseViewShapeId(id)
+		if (view === null) {
+			return []
+		}
+		if (Object.hasOwn(current, id)) {
+			return current[id] === locked[id]
+				? []
+				: [
+						`${id} changed without a new version, so existing rows keep the old state.\n  ${VIEW_RULE}`,
+					]
+		}
+		const version = running.get(view.name)
+		return version === undefined || version > view.version
+			? []
+			: [
+					`${id} is locked and the view now runs at v${version}. A view's version only ever increases: rows written at v${view.version} are not rebuilt for an older version.`,
+				]
+	})
+}
+
 export const changedShapesSince = (label: string) => `Persisted shapes changed since "${label}".`
-
-export const PersistedLock = Schema.Struct({
-	version: Schema.Literal(1),
-	retired: Schema.Record(Schema.String, Schema.String),
-	reviewed: Schema.Record(
-		Schema.String,
-		Schema.Struct({ schema: Schema.String, reason: Schema.String.check(Schema.isMinLength(1)) }),
-	),
-	baselines: Schema.Array(Baseline),
-})
-export type PersistedLock = typeof PersistedLock.Type
-
-export const PersistedLockJson = Schema.fromJsonString(PersistedLock, { space: "\t" })
-const decodeBaselineJson = Schema.decodeSync(Schema.fromJsonString(Baseline))
 
 export class PersistedLockError extends Schema.TaggedError<
 	PersistedLockError,
@@ -85,43 +91,21 @@ export const PersistedServicesLive = Layer.merge(BunServices.layer, Digest.layer
 
 export const LOCK_FILE_URL = new URL("./Persisted.lock.json", import.meta.url)
 
-export const SAMPLES_PER_SHAPE = 8
-
 const textEncoder = new TextEncoder()
 
-const readPersistedLock = (file: string) =>
-	Effect.gen(function* () {
-		const fs = yield* FileSystem.FileSystem
-		const content = yield* fs.readFileString(file)
-		return yield* Schema.decodeEffect(PersistedLockJson)(content)
-	}).pipe(
-		Effect.mapError(
-			(error) =>
-				new PersistedLockError({ message: `Failed to read lock file ${file}: ${error.message}` }),
-		),
-	)
-
-const describeFailure = (cause: unknown): string =>
-	cause instanceof Error ? cause.message : String(cause)
-
-export interface PersistedShapeLike<Kind extends string = string> {
+export interface PersistedShapeLike {
 	readonly id: string
-	readonly kind: Kind
 	readonly schema: PersistedSchema
-	readonly legacyReplyMayBeAbsent?: true
 }
 
-export interface PersistedLockConfig<Kind extends string> {
+export interface PersistedLockConfig {
 	readonly lockFileUrl: URL
-	readonly shapes: ReadonlyArray<PersistedShapeLike<Kind>>
-	readonly rules: Readonly<Record<Kind, string>>
-	readonly samplesPerShape?: number
-	readonly maxDiscards?: number
+	readonly shapes: ReadonlyArray<PersistedShapeLike>
 	readonly allowManagedDeploymentEnv?: boolean
 }
 
-export const schemaFingerprint = <Kind extends string>(
-	shape: PersistedShapeLike<Kind>,
+export const schemaFingerprint = (
+	shape: PersistedShapeLike,
 ): Effect.Effect<string, never, Digest.Digest> =>
 	Effect.flatMap(Digest.Digest, (digest) =>
 		digest.digestHex(
@@ -132,54 +116,13 @@ export const schemaFingerprint = <Kind extends string>(
 		),
 	)
 
-export const sampleEncoded = <Kind extends string>(
-	shape: PersistedShapeLike<Kind>,
-	count: number = SAMPLES_PER_SHAPE,
-	maxDiscards?: number,
-): Effect.Effect<ReadonlyArray<unknown>, PersistedLockError> =>
-	Effect.gen(function* () {
-		const arbitrary = yield* Effect.try({
-			try: () => Arbitrary.schema(shape.schema),
-			catch: (cause) =>
-				new PersistedLockError({
-					message: `${shape.id}: cannot generate values: ${describeFailure(cause)}`,
-				}),
-		})
-		const values = yield* Arbitrary.sampleEffect(arbitrary, {
-			count,
-			seed: shape.id,
-			...(maxDiscards === undefined ? {} : { maxDiscards }),
-		}).pipe(
-			Effect.mapError(
-				(error) =>
-					new PersistedLockError({
-						message: `${shape.id}: generated ${error.generated} of ${count} values before giving up`,
-					}),
-			),
-		)
-		const encode = Schema.encodeUnknownEffect(Schema.toCodecJson(shape.schema))
-		return yield* Effect.forEach(values, (value) =>
-			encode(value).pipe(
-				Effect.mapError(
-					(error) =>
-						new PersistedLockError({ message: `${shape.id}: has no JSON form: ${error.message}` }),
-				),
-			),
-		)
-	})
-
-export const decodeFailure = <Kind extends string>(
-	shape: PersistedShapeLike<Kind>,
-	sample: unknown,
-): Effect.Effect<string | null> =>
-	// Alchemy decodes a null stored command reply as an absent reply, without invoking its codec.
-	Schema.decodeUnknownEffect(
-		Schema.toCodecJson(
-			shape.legacyReplyMayBeAbsent === true ? Schema.NullOr(shape.schema) : shape.schema,
+const currentSchemas = (shapes: ReadonlyArray<PersistedShapeLike>) =>
+	Effect.forEach(shapes, (shape) =>
+		Effect.map(schemaFingerprint(shape), (fingerprint) => [shape.id, fingerprint] as const),
+	).pipe(
+		Effect.map((entries) =>
+			Object.fromEntries(entries.toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))),
 		),
-	)(sample).pipe(
-		Effect.as(null),
-		Effect.catch((error) => Effect.succeed(error.message)),
 	)
 
 const ManagedSource = Schema.Struct({
@@ -200,9 +143,7 @@ export const matchesManagedBaseline = (
 		return (yield* digest.digestHex(Digest.sha256, bytes)) === metadata.value.baseline_sha256
 	})
 
-export const makePersistedLock = <Kind extends string>(config: PersistedLockConfig<Kind>) => {
-	const defaultSamplesPerShape = config.samplesPerShape ?? SAMPLES_PER_SHAPE
-	const defaultMaxDiscards = config.maxDiscards
+export const makePersistedLock = (config: PersistedLockConfig) => {
 	const allowManagedDeploymentEnv = config.allowManagedDeploymentEnv ?? false
 
 	const lockFilePath: Effect.Effect<string, PersistedLockError, Path.Path> = Effect.flatMap(
@@ -218,140 +159,42 @@ export const makePersistedLock = <Kind extends string>(config: PersistedLockConf
 			),
 	)
 
-	const sampleShape = (
-		shape: PersistedShapeLike<Kind>,
-		count: number = defaultSamplesPerShape,
-	): Effect.Effect<ReadonlyArray<unknown>, PersistedLockError> =>
-		sampleEncoded(shape, count, defaultMaxDiscards)
-
-	const lockProblems = (
-		lock: PersistedLock,
-		shapes: ReadonlyArray<PersistedShapeLike<Kind>> = config.shapes,
-	): Effect.Effect<ReadonlyArray<string>, never, Digest.Digest> =>
-		Effect.gen(function* () {
-			const current = new Map(shapes.map((shape) => [shape.id, shape]))
-			const currentViews = new Map(
-				shapes.flatMap((shape) => {
-					const view = parseViewShapeId(shape.id)
-					return view === null ? [] : [[view.name, view.version] as const]
-				}),
-			)
-			const problems: Array<string> = []
-			const unreviewed = new Set<string>()
-			const fingerprints = new Map<string, string>()
-			const fingerprintOf = (shape: PersistedShapeLike<Kind>) =>
-				Effect.gen(function* () {
-					const cached = fingerprints.get(shape.id)
-					if (cached !== undefined) {
-						return cached
-					}
-					const computed = yield* schemaFingerprint(shape)
-					fingerprints.set(shape.id, computed)
-					return computed
-				})
-			for (const id of Object.keys(lock.retired)) {
-				if (current.has(id)) {
-					problems.push(
-						`${id} is listed under "retired" in Persisted.lock.json, but a retired shape is active again. ` +
-							`Give the new shape a different id, or remove the "retired" entry if the old values are readable.`,
-					)
-				}
-			}
-			for (const baseline of lock.baselines) {
-				for (const [id, samples] of Object.entries(baseline.shapes)) {
-					if (id in lock.retired) {
-						continue
-					}
-					const shape = current.get(id)
-					if (shape === undefined) {
-						const view = parseViewShapeId(id)
-						const running = view === null ? undefined : currentViews.get(view.name)
-						if (view !== null && running !== undefined) {
-							if (running > view.version) {
-								continue
-							}
-							problems.push(
-								`${id} shipped in baseline "${baseline.label}" and the view now runs at v${running}. ` +
-									`A view's version only ever increases: rows written at v${view.version} are not rebuilt for an older version.`,
-							)
-							continue
-						}
-						problems.push(
-							`${id} shipped in baseline "${baseline.label}" and nothing reads it now. ` +
-								`Keep a schema for it, or list it under "retired" in Persisted.lock.json with the reason.`,
-						)
-						continue
-					}
-					const shipped = baseline.schemas[id]
-					const fingerprint = shipped !== undefined ? yield* fingerprintOf(shape) : undefined
-					if (shape.kind === "view" && shipped !== undefined && shipped !== fingerprint) {
-						problems.push(
-							`${id} changed since baseline "${baseline.label}" without a new version, so existing rows keep the old state.\n` +
-								`  ${config.rules[shape.kind]}`,
-						)
-						continue
-					}
-					let unreadable = false
-					for (const sample of samples) {
-						const failure = yield* decodeFailure(shape, sample)
-						if (failure === null) {
-							continue
-						}
-						problems.push(
-							`${id} can no longer read a value written by baseline "${baseline.label}": ${failure}\n` +
-								`  ${config.rules[shape.kind]}`,
-						)
-						unreadable = true
-						break
-					}
-					if (
-						!unreadable &&
-						shipped !== undefined &&
-						fingerprint !== undefined &&
-						shipped !== fingerprint &&
-						lock.reviewed[id]?.schema !== fingerprint &&
-						!unreviewed.has(id)
-					) {
-						unreviewed.add(id)
-						problems.push(
-							`${id} changed since baseline "${baseline.label}" and the change has not been reviewed. ` +
-								`Its samples still decode, which does not prove every stored value does.\n` +
-								`  ${config.rules[shape.kind]}\n` +
-								`  Once checked, record it under "reviewed" in Persisted.lock.json as { "schema": "${fingerprint}", "reason": "..." }.`,
-						)
-					}
-				}
-			}
-			return problems
-		})
-
-	const cutBaseline = (
+	const cutLock = (
 		label: string,
 		cutAt: string,
-		shapes: ReadonlyArray<PersistedShapeLike<Kind>> = config.shapes,
-	): Effect.Effect<Baseline, PersistedLockError, Digest.Digest> =>
-		Effect.gen(function* () {
-			const entries = yield* Effect.forEach(shapes, (shape) =>
-				Effect.all({
-					fingerprint: schemaFingerprint(shape),
-					samples: sampleShape(shape),
-				}).pipe(Effect.map(({ fingerprint, samples }) => ({ id: shape.id, fingerprint, samples }))),
-			)
-			return decodeBaselineJson(
-				JSON.stringify({
-					label,
-					cut_at: cutAt,
-					schemas: Object.fromEntries(entries.map((entry) => [entry.id, entry.fingerprint])),
-					shapes: Object.fromEntries(entries.map((entry) => [entry.id, entry.samples])),
-				}),
-			)
-		})
+		shapes: ReadonlyArray<PersistedShapeLike> = config.shapes,
+	): Effect.Effect<PersistedLock, never, Digest.Digest> =>
+		Effect.map(currentSchemas(shapes), (schemas) => ({
+			version: 2 as const,
+			label,
+			cut_at: cutAt,
+			schemas,
+		}))
 
 	const readLockFile: Effect.Effect<
 		PersistedLock,
 		PersistedLockError,
 		FileSystem.FileSystem | Path.Path
-	> = Effect.flatMap(lockFilePath, readPersistedLock)
+	> = Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const file = yield* lockFilePath
+		const content = yield* fs.readFileString(file).pipe(
+			Effect.mapError(
+				(error) =>
+					new PersistedLockError({
+						message: `Failed to read Persisted.lock.json: ${error.message}`,
+					}),
+			),
+		)
+		return yield* Schema.decodeEffect(PersistedLockJson)(content).pipe(
+			Effect.mapError(
+				(error) =>
+					new PersistedLockError({
+						message: `Persisted.lock.json is not a version 2 lock: ${error.message}`,
+					}),
+			),
+		)
+	})
 
 	const writeLockFile = (
 		lock: PersistedLock,
@@ -379,25 +222,17 @@ export const makePersistedLock = <Kind extends string>(config: PersistedLockConf
 
 	const shipBlockers = (
 		lock: PersistedLock,
-		shapes: ReadonlyArray<PersistedShapeLike<Kind>> = config.shapes,
-	): Effect.Effect<ReadonlyArray<string>, PersistedLockError, Digest.Digest> =>
+		shapes: ReadonlyArray<PersistedShapeLike> = config.shapes,
+	): Effect.Effect<ReadonlyArray<string>, never, Digest.Digest> =>
 		Effect.gen(function* () {
-			const latest = lock.baselines.at(-1)
-			if (latest === undefined) {
-				return ["No baseline has been cut yet."]
-			}
-			const problems = yield* lockProblems(
-				{ version: lock.version, retired: {}, reviewed: {}, baselines: [latest] },
-				shapes,
-			)
-			if (problems.length > 0) {
-				return problems
-			}
-			const current = yield* cutBaseline(latest.label, latest.cut_at, shapes)
-			const changes = compareBaselines(latest, current)
-			return Object.values(changes).every((ids) => ids.length === 0)
-				? []
-				: [changedShapesSince(latest.label)]
+			const current = yield* currentSchemas(shapes)
+			const changes = compareSchemas(lock.schemas, current)
+			return [
+				...viewProblems(lock.schemas, current),
+				...(Object.values(changes).every((ids) => ids.length === 0)
+					? []
+					: [changedShapesSince(lock.label)]),
+			]
 		})
 
 	const lockIsCommitted: Effect.Effect<
@@ -448,14 +283,16 @@ export const makePersistedLock = <Kind extends string>(config: PersistedLockConf
 		PersistedLockError,
 		FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | Digest.Digest
 	> = Effect.gen(function* () {
-		const lock = yield* readLockFile
-		const blockers = [
-			...(yield* shipBlockers(lock)),
-			...((yield* lockIsCommitted) ? [] : ["Persisted.lock.json has uncommitted changes."]),
-		]
-		if (blockers.length > 0) {
+		const blockers = yield* readLockFile.pipe(
+			Effect.flatMap(shipBlockers),
+			Effect.catchTag("PersistedLockError", (error) => Effect.succeed([error.message])),
+		)
+		const uncommitted = (yield* lockIsCommitted)
+			? []
+			: ["Persisted.lock.json has uncommitted changes."]
+		if (blockers.length + uncommitted.length > 0) {
 			return yield* new PersistedLockError({
-				message: `Production deploy refused:\n${blockers.map((blocker) => `  - ${blocker}`).join("\n")}\nRun \`bun run persisted:cut\`, commit Persisted.lock.json, then deploy.`,
+				message: `Production deploy refused:\n${[...blockers, ...uncommitted].map((blocker) => `  - ${blocker}`).join("\n")}\nRun \`bun run persisted:cut\`, commit Persisted.lock.json, then deploy.`,
 			})
 		}
 	})
@@ -467,12 +304,7 @@ export const makePersistedLock = <Kind extends string>(config: PersistedLockConf
 
 	return {
 		LOCK_FILE_URL: config.lockFileUrl,
-		SAMPLES_PER_SHAPE: defaultSamplesPerShape,
-		schemaFingerprint,
-		sampleEncoded: sampleShape,
-		decodeFailure,
-		lockProblems,
-		cutBaseline,
+		cutLock,
 		readLockFile,
 		writeLockFile,
 		shipBlockers,
@@ -481,26 +313,17 @@ export const makePersistedLock = <Kind extends string>(config: PersistedLockConf
 	} as const
 }
 
-const defaultLock = makePersistedLock<PersistedKind>({
+const defaultLock = makePersistedLock({
 	lockFileUrl: LOCK_FILE_URL,
 	shapes: persistedShapes,
-	rules: RULES,
-	samplesPerShape: SAMPLES_PER_SHAPE,
 	allowManagedDeploymentEnv: true,
 })
 
-export const lockProblems = (
-	lock: PersistedLock,
-	shapes: ReadonlyArray<PersistedShape> = persistedShapes,
-): Effect.Effect<ReadonlyArray<string>, never, Digest.Digest> =>
-	defaultLock.lockProblems(lock, shapes)
-
-export const cutBaseline = (
+export const cutLock = (
 	label: string,
 	cutAt: string,
 	shapes: ReadonlyArray<PersistedShape> = persistedShapes,
-): Effect.Effect<Baseline, PersistedLockError, Digest.Digest> =>
-	defaultLock.cutBaseline(label, cutAt, shapes)
+): Effect.Effect<PersistedLock, never, Digest.Digest> => defaultLock.cutLock(label, cutAt, shapes)
 
 export const readLockFile = defaultLock.readLockFile
 export const writeLockFile = defaultLock.writeLockFile
@@ -508,7 +331,7 @@ export const writeLockFile = defaultLock.writeLockFile
 export const shipBlockers = (
 	lock: PersistedLock,
 	shapes: ReadonlyArray<PersistedShape> = persistedShapes,
-): Effect.Effect<ReadonlyArray<string>, PersistedLockError, Digest.Digest> =>
+): Effect.Effect<ReadonlyArray<string>, never, Digest.Digest> =>
 	defaultLock.shipBlockers(lock, shapes)
 
 export const checkShippedBaseline = defaultLock.checkShippedBaseline
