@@ -1313,7 +1313,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Receive tentative reply text on the Session stream before the provider finishes and reconcile it to the committed message",
 		surfaces: ["api"],
 		boundary:
-			"public SDK streaming requests follow actual Workers and native SDK containers; scripted providers hold the final text until the first preview is observed",
+			"Public SDK requests use actual Workers and native SDK containers. Providers hold final text until the first preview. Chat Completions then ends at EOF after the terminal frame.",
 	},
 	...(["sdk", "cli"] as const).map((surface): Journey => ({
 		id: `live-reply-${surface}`,

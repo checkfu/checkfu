@@ -175,6 +175,8 @@ export const meteredModelStream = (
 	let skipLineFeed = false
 	let usage: Schema.JsonObject = {}
 	let sawTerminalDelta = false
+	let chatStopped = false
+	let chatFailed = false
 	let terminalOutput: number | undefined
 	const isChatCompletion = provider === "openai-completions"
 	const nextFrame = async () => {
@@ -276,6 +278,9 @@ export const meteredModelStream = (
 						isChatCompletion && sawTerminalDelta ? chatCompletionCounts(usage) : undefined,
 					)
 					if (!cancelled) {
+						if (isChatCompletion && chatStopped && !chatFailed && options.active()) {
+							options.complete?.()
+						}
 						stop()
 						controller.close()
 					}
@@ -301,13 +306,17 @@ export const meteredModelStream = (
 					const type = event["type"]
 					const part = event["message"]
 					if (isChatCompletion) {
+						const error = event["error"]
+						chatFailed ||= type === "error" || (error !== undefined && error !== null)
 						const choices = event["choices"]
-						sawTerminalDelta ||=
-							Array.isArray(choices) &&
-							choices.some(
-								(choice: unknown) =>
-									isObject(choice) && typeof choice["finish_reason"] === "string",
-							)
+						if (Array.isArray(choices)) {
+							for (const entry of choices) {
+								const choice: unknown = entry
+								const reason = isObject(choice) ? choice["finish_reason"] : undefined
+								sawTerminalDelta ||= typeof reason === "string"
+								chatStopped = reason === "stop"
+							}
+						}
 						if (isObject(event["usage"])) {
 							usage = event["usage"]
 						}
