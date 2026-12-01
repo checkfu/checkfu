@@ -864,6 +864,63 @@ describe("deployment downloads", () => {
 			),
 		})
 	})
+	it.each([
+		{ name: "the default release", selection: {}, path: "/releases/latest" },
+		{ name: "a tagged release", selection: { release: "v1.2.3" }, path: "/releases/tags/v1.2.3" },
+		{
+			name: "the edge branch",
+			selection: { edge: true, stage: "development" },
+			path: "/git/ref/heads/main",
+		},
+	])(
+		"returns a transient failure for $name when lookup loses its connection",
+		async ({ selection, path }) => {
+			const f = await fixture()
+			const secret = "fixture_release_read_token"
+			for (const disconnect of ["before headers", "while reading the response"]) {
+				const directory = await temporary()
+				const calls: Array<string> = []
+				const distribution = makeGithubDistribution(async (input) => {
+					calls.push(new URL(String(input)).pathname)
+					const error = new TypeError(`fixture disconnect with ${secret}`)
+					if (disconnect === "before headers") {
+						throw error
+					}
+					return new Response(
+						new ReadableStream({ start: (controller) => controller.error(error) }),
+					)
+				}, secret)
+				const resolver = makeManagedResolver({ ...f.options, distribution })
+				await expect(
+					Effect.runPromise(
+						resolver({ operation: "deploy", ...selection }).pipe(
+							Effect.scoped,
+							Effect.provide([
+								NodeServices.layer,
+								ConfigProvider.layer(ConfigProvider.fromUnknown({ CHECKFU_CONFIG_DIR: directory })),
+							]),
+						),
+					),
+				).rejects.toMatchObject({
+					exitCode: 7,
+					message: expect.stringMatching(
+						/^Could not fetch (?:the Checkfu release|origin\/main)\. Check your connection and retry checkfu deploy\.$/u,
+					),
+				})
+				expect(calls).toEqual([`/repos/checkfu/checkfu${path}`])
+			}
+			expect(f.calls).toEqual([])
+		},
+	)
+	it("preserves cancellation during release selection", async () => {
+		const caller = new AbortController()
+		const reason = new Error("Selection canceled.")
+		const distribution = makeGithubDistribution(async () => {
+			caller.abort(reason)
+			throw new TypeError("aborted request")
+		})
+		await expect(distribution.release(undefined, caller.signal)).rejects.toBe(reason)
+	})
 	it("verifies runtime integrity before executing, detects cache corruption and can retry", async () => {
 		const directory = await temporary()
 		const f = await fixture()
