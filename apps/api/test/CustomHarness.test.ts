@@ -6,12 +6,14 @@ import {
 	MAX_CUSTOM_HARNESS_RESPONSE_BYTES,
 	MAX_CUSTOM_HARNESS_TOOL_CALLS,
 } from "@checkfu/sdk/CustomHarness"
+import type { CustomHarnessStreamFrame } from "@checkfu/sdk/CustomHarness"
 import * as Schema from "effect/Schema"
 import { expect, it, vi } from "vitest"
 import { CUSTOM_HARNESS_STEP_TIMEOUT_MS, openCustomHarness } from "../src/Harness/CustomHarness.ts"
 import type { HarnessToolHost } from "../src/Harness/HarnessTools.ts"
 import { interruptedTurn } from "../src/Harness/HarnessTurn.ts"
 import type { HarnessParkedCall, HarnessTurnRequest } from "../src/Harness/TurnContract.ts"
+import type { StartRuntimePreview } from "../src/Harness/TurnPreviews.ts"
 
 const input: HarnessTurnRequest = {
 	operationId: "turn:2",
@@ -77,7 +79,7 @@ const fixture = (history: CustomHarnessRequest["history"] = []) => {
 		result: { content: [{ type: "text", text: "Wrote report.txt." }], isError: false },
 	}))
 	const restoreWorkspace = vi.fn()
-	const open = (values = state) =>
+	const open = (values = state, startPreview?: StartRuntimePreview) =>
 		openCustomHarness({
 			ctx: {
 				id: { name: "sess_fixture" },
@@ -103,6 +105,7 @@ const fixture = (history: CustomHarnessRequest["history"] = []) => {
 			history: () => history,
 			restoreWorkspace,
 			send,
+			...(startPreview === undefined ? {} : { startPreview }),
 		})
 	return { open, send, execute, tools, setAlarm, put, sync, state, restoreWorkspace }
 }
@@ -123,6 +126,7 @@ it.each([
 	["no terminal frame", [{ version: 1, type: "text_delta", text: "Tentative" }]],
 	["two terminal frames", [call, reply]],
 	["a delta after a tool call", [call, { version: 1, type: "text_delta", text: "Tentative" }]],
+	["an unknown field", [{ ...call, extra: true }]],
 ])("refuses an NDJSON stream with %s before it can run a tool", async (_label, frames) => {
 	const { open, send, execute } = fixture()
 	send.mockResolvedValueOnce(
@@ -163,15 +167,14 @@ it("decodes fragmented UTF-8 and a mixed-case stream media type", async () => {
 	})
 })
 
-it.each([0xff, 0xf0])(
-	"treats malformed or unfinished UTF-8 as an invalid stream (%i)",
-	async (byte) => {
+it.each(["application/json", CUSTOM_HARNESS_STREAM_TYPE])(
+	"rejects malformed UTF-8 in an otherwise valid %s reply",
+	async (contentType) => {
 		const { open, send, execute } = fixture()
-		send.mockResolvedValueOnce(
-			new Response(Uint8Array.of(byte), {
-				headers: { "content-type": CUSTOM_HARNESS_STREAM_TYPE },
-			}),
-		)
+		const encoder = new TextEncoder()
+		const [prefix, suffix] = JSON.stringify({ ...reply, text: "PLACEHOLDER" }).split("PLACEHOLDER")
+		const bytes = Uint8Array.of(...encoder.encode(prefix), 0xff, ...encoder.encode(suffix))
+		send.mockResolvedValueOnce(new Response(bytes, { headers: { "content-type": contentType } }))
 		await expect(open().settle(input, new AbortController().signal)).resolves.toMatchObject({
 			ok: false,
 			error: { error_type: "custom_harness_response_invalid" },
@@ -179,6 +182,63 @@ it.each([0xff, 0xf0])(
 		expect(execute).not.toHaveBeenCalled()
 	},
 )
+
+it("rejects an unfinished UTF-8 sequence after a complete terminal frame", async () => {
+	const { open, send, execute } = fixture()
+	const bytes = Uint8Array.of(...new TextEncoder().encode(`${JSON.stringify(call)}\n`), 0xf0)
+	send.mockResolvedValueOnce(
+		new Response(bytes, { headers: { "content-type": CUSTOM_HARNESS_STREAM_TYPE } }),
+	)
+	expect(await open().settle(input, new AbortController().signal)).toMatchObject({
+		ok: false,
+		error: { error_type: "custom_harness_response_invalid" },
+	})
+	expect(execute).not.toHaveBeenCalled()
+})
+
+it("publishes streamed previews in order while a terminal reply awaits the end of the body", async () => {
+	const { open, send } = fixture()
+	const controls = Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>()
+	const awaitingEnd = Promise.withResolvers<void>()
+	const encoder = new TextEncoder()
+	const frame = (value: CustomHarnessStreamFrame) => encoder.encode(`${JSON.stringify(value)}\n`)
+	const body = new ReadableStream<Uint8Array>(
+		{
+			start: controls.resolve,
+			pull: () => {
+				awaitingEnd.resolve()
+			},
+		},
+		{ highWaterMark: 0 },
+	)
+	const stream = await controls.promise
+	stream.enqueue(frame({ version: 1, type: "thinking_start" }))
+	stream.enqueue(frame({ version: 1, type: "text_delta", text: reply.text }))
+	stream.enqueue(frame(reply))
+	send.mockResolvedValueOnce(
+		new Response(body, { headers: { "content-type": CUSTOM_HARNESS_STREAM_TYPE } }),
+	)
+	const previews: Array<string> = []
+	const settled = vi.fn()
+	const finished = open(undefined, () => ({
+		startedAt: 42,
+		thinking: () => previews.push("thinking"),
+		text: (_part, text) => previews.push(text),
+		matches: (text) => previews.at(-1) === text,
+	})).settle(input, new AbortController().signal)
+	void finished.then(settled)
+	try {
+		await awaitingEnd.promise
+		expect(previews).toEqual(["thinking", reply.text])
+		expect(settled).not.toHaveBeenCalled()
+	} finally {
+		stream.close()
+	}
+	expect(await finished).toMatchObject({
+		ok: true,
+		reply: { text: reply.text, response_started_at: 42 },
+	})
+})
 
 it("reopens a parked step and uses its durable answer without sending the preceding steps again", async () => {
 	const { open, send, execute, tools, state } = fixture()
@@ -372,6 +432,59 @@ it("refuses a stream beyond the response byte limit and cancels its reader", asy
 	expect(cancel).toHaveBeenCalledTimes(1)
 	expect(execute).not.toHaveBeenCalled()
 })
+
+it.each([0, 1])(
+	"applies one byte budget across a terminal frame and trailing records (%i)",
+	async (extra) => {
+		const { open, send } = fixture()
+		const content = `${JSON.stringify(reply)}\n`
+		const first = `${content}${" ".repeat(1000)}\n`
+		const second = " ".repeat(MAX_CUSTOM_HARNESS_RESPONSE_BYTES - first.length + extra)
+		const encoder = new TextEncoder()
+		const body = new ReadableStream<Uint8Array>({
+			start(controller) {
+				controller.enqueue(encoder.encode(first))
+				controller.enqueue(encoder.encode(second))
+				controller.close()
+			},
+		})
+		send.mockResolvedValueOnce(
+			new Response(body, { headers: { "content-type": CUSTOM_HARNESS_STREAM_TYPE } }),
+		)
+		expect(await open().settle(input, new AbortController().signal)).toMatchObject(
+			extra === 0
+				? { ok: true, reply: { text: reply.text } }
+				: { ok: false, error: { error_type: "custom_harness_response_invalid" } },
+		)
+	},
+)
+
+it.each(["application/json", CUSTOM_HARNESS_STREAM_TYPE])(
+	"interrupts a pending %s body read without waiting for its cancel hook",
+	async (contentType) => {
+		const { open, send, execute } = fixture()
+		const read = Promise.withResolvers<void>()
+		const cleanup = Promise.withResolvers<void>()
+		const cancel = vi.fn(() => cleanup.promise)
+		const owner = new AbortController()
+		const body = new ReadableStream<Uint8Array>(
+			{ pull: () => read.resolve(), cancel },
+			{ highWaterMark: 0 },
+		)
+		send.mockResolvedValueOnce(new Response(body, { headers: { "content-type": contentType } }))
+		const settled = open().settle(input, owner.signal)
+		try {
+			await read.promise
+			owner.abort()
+			expect(await settled).toEqual(interruptedTurn)
+			expect(cancel).toHaveBeenCalledTimes(1)
+			expect(body.locked).toBe(false)
+			expect(execute).not.toHaveBeenCalled()
+		} finally {
+			cleanup.resolve()
+		}
+	},
+)
 
 it("bounds the encoded request before sending it", async () => {
 	const { open, send } = fixture()

@@ -11,9 +11,11 @@ import {
 	MAX_CUSTOM_HARNESS_TOOL_RESULT_LENGTH,
 } from "@checkfu/sdk/CustomHarness"
 import type { CustomHarnessToolResult } from "@checkfu/sdk/CustomHarness"
+import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-import { answerOf } from "../OpenApi/OpenApiCall.ts"
+import * as Stream from "effect/Stream"
+import * as Ndjson from "effect/encoding/Ndjson"
 import type { WorkspaceToolResult } from "../Workspace/WorkspaceTools.ts"
 import { failedHarnessTurn, interruptedTurn } from "./HarnessTurn.ts"
 import { openSteppedHarness } from "./SteppedHarness.ts"
@@ -32,7 +34,7 @@ const stringifyRequest = Schema.encodeSync(Schema.fromJsonString(CustomHarnessRe
 const parseResponse = Schema.decodeUnknownOption(Schema.fromJsonString(CustomHarnessResponse), {
 	onExcessProperty: "error",
 })
-const parseFrame = Schema.decodeUnknownOption(Schema.fromJsonString(CustomHarnessStreamFrame), {
+const decodeFrame = Schema.decodeUnknownEffect(CustomHarnessStreamFrame, {
 	onExcessProperty: "error",
 })
 const encoder = new TextEncoder()
@@ -78,99 +80,106 @@ const outcomeOf = (response: CustomHarnessResponse, startedAt?: number): StepOut
 	}
 }
 
-const readStream = async (
-	body: ReadableStream<Uint8Array>,
+const invalidBody = "invalid_body" as const
+const readFailed = "read_failed" as const
+type StepBody = Stream.Stream<Uint8Array, typeof invalidBody | typeof readFailed>
+
+const readBody = (body: ReadableStream<Uint8Array>): StepBody =>
+	Stream.fromReadableStream({
+		evaluate: () => body,
+		onError: () => readFailed,
+		releaseLockOnEnd: true,
+	}).pipe(
+		Stream.mapAccumEffect(
+			() => 0,
+			(size, chunk) => {
+				const total = size + chunk.byteLength
+				return total > MAX_CUSTOM_HARNESS_RESPONSE_BYTES
+					? Effect.fail(invalidBody)
+					: Effect.succeed([total, [chunk]] as const)
+			},
+		),
+	)
+
+const streamedOutcome = (body: StepBody, preview: RuntimeResponsePreview | undefined) =>
+	body.pipe(
+		Stream.pipeThroughChannel(Ndjson.decode({ ignoreEmptyLines: true })),
+		Stream.mapEffect(decodeFrame),
+		Stream.runFoldEffect(
+			(): CustomHarnessResponse | undefined => undefined,
+			(terminal, frame) => {
+				if (terminal !== undefined) {
+					return Effect.fail(invalidBody)
+				}
+				switch (frame.type) {
+					case "text_delta":
+						preview?.text(0, frame.text)
+						return Effect.undefined
+					case "thinking_start":
+						preview?.thinking()
+						return Effect.undefined
+					default:
+						return Effect.succeed(frame)
+				}
+			},
+		),
+		Effect.map((terminal) =>
+			terminal === undefined
+				? invalidResponse
+				: outcomeOf(
+						terminal,
+						terminal.type === "reply" && preview?.matches(terminal.text) === true
+							? preview.startedAt
+							: undefined,
+					),
+		),
+	)
+
+const jsonOutcome = (body: StepBody) =>
+	Stream.runCollect(body).pipe(
+		Effect.flatMap((chunks) =>
+			Effect.try({
+				try: () => {
+					const decoder = new TextDecoder("utf-8", { fatal: true })
+					const text = chunks.map((chunk) => decoder.decode(chunk, { stream: true })).join("")
+					const decoded = Option.getOrUndefined(parseResponse(text + decoder.decode()))
+					return decoded === undefined ? invalidResponse : outcomeOf(decoded)
+				},
+				catch: () => invalidBody,
+			}),
+		),
+	)
+
+const readResponse = async (
+	response: Response,
 	signal: AbortSignal,
-	preview: RuntimeResponsePreview | undefined,
+	startPreview: () => RuntimeResponsePreview | undefined,
 ): Promise<StepOutcome> => {
-	const reader = body.getReader()
-	const decoder = new TextDecoder("utf-8", { fatal: true })
-	const cancel = () => void reader.cancel().catch(() => undefined)
-	signal.addEventListener("abort", cancel, { once: true })
-	let pending: Array<string> = []
-	let bytes = 0
-	let result: CustomHarnessResponse | undefined
-	let ended = false
-	const consume = (line: string) => {
-		if (line.trim() === "") {
-			return true
-		}
-		const frame = Option.getOrUndefined(parseFrame(line))
-		if (frame === undefined || result !== undefined) {
-			return false
-		}
-		switch (frame.type) {
-			case "text_delta":
-				preview?.text(0, frame.text)
-				break
-			case "thinking_start":
-				preview?.thinking()
-				break
-			default:
-				result = frame
-		}
-		return true
-	}
-	const decode = (input?: Uint8Array) => {
-		try {
-			return decoder.decode(input, { stream: input !== undefined })
-		} catch {
-			return undefined
-		}
-	}
-	const consumeChunk = (text: string) => {
-		let start = 0
-		for (let end = text.indexOf("\n"); end >= 0; end = text.indexOf("\n", start)) {
-			pending.push(text.slice(start, end))
-			if (!consume(pending.join(""))) {
-				return false
-			}
-			pending = []
-			start = end + 1
-		}
-		if (start < text.length) {
-			pending.push(text.slice(start))
-		}
-		return true
+	const { body } = response
+	if (body === null) {
+		return invalidResponse
 	}
 	try {
-		for (;;) {
-			signal.throwIfAborted()
-			const chunk = await reader.read()
-			signal.throwIfAborted()
-			if (chunk.done) {
-				ended = true
-				const tail = decode()
-				if (
-					tail === undefined ||
-					!consumeChunk(tail) ||
-					!consume(pending.join("")) ||
-					result === undefined
-				) {
-					return invalidResponse
-				}
-				return outcomeOf(
-					result,
-					result.type === "reply" && preview?.matches(result.text) === true
-						? preview.startedAt
-						: undefined,
-				)
-			}
-			bytes += chunk.value.byteLength
-			if (bytes > MAX_CUSTOM_HARNESS_RESPONSE_BYTES) {
-				return invalidResponse
-			}
-			const text = decode(chunk.value)
-			if (text === undefined || !consumeChunk(text)) {
-				return invalidResponse
-			}
+		const streamed =
+			response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() ===
+			CUSTOM_HARNESS_STREAM_TYPE
+		const declared = Number(response.headers.get("content-length"))
+		if (!streamed && Number.isFinite(declared) && declared > MAX_CUSTOM_HARNESS_RESPONSE_BYTES) {
+			return invalidResponse
 		}
+		const source = readBody(body)
+		const read = streamed ? streamedOutcome(source, startPreview()) : jsonOutcome(source)
+		return await Effect.runPromise(
+			read.pipe(
+				Effect.catch((error) =>
+					Effect.succeed(error === readFailed ? unavailable : invalidResponse),
+				),
+			),
+			{ signal },
+		)
 	} finally {
-		signal.removeEventListener("abort", cancel)
-		if (!ended) {
-			cancel()
-		}
-		reader.releaseLock()
+		// Response cleanup must not hold up the turn if the remote body has stopped responding.
+		void body.cancel().catch(() => undefined)
 	}
 }
 
@@ -200,17 +209,9 @@ const postStep = async (
 			void response.body?.cancel().catch(() => undefined)
 			return unavailable
 		}
-		if (
-			response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() ===
-			CUSTOM_HARNESS_STREAM_TYPE
-		) {
-			return response.body === null
-				? invalidResponse
-				: await readStream(response.body, stepSignal, options.startPreview?.(request.operation_id))
-		}
-		const answer = await answerOf(response, "POST", stepSignal, MAX_CUSTOM_HARNESS_RESPONSE_BYTES)
-		const decoded = answer.ok ? Option.getOrUndefined(parseResponse(answer.body)) : undefined
-		return decoded === undefined ? invalidResponse : outcomeOf(decoded)
+		return await readResponse(response, stepSignal, () =>
+			options.startPreview?.(request.operation_id),
+		)
 	} catch {
 		if (signal.aborted) {
 			return interruptedTurn
