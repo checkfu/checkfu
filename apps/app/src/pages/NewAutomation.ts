@@ -1,3 +1,4 @@
+import { PageHeader } from "@checkfu/ui/compact-page-header"
 import { Button, Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -6,7 +7,6 @@ import { Html } from "@effect/ui/html"
 import { Schema } from "effect"
 import { ReloadSessionSchedule, SessionSchedule } from "../effect-ui/SessionSchedule.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
-import { FormPageHeader } from "../effect-ui/FormPageHeader.ts"
 import { Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { incomingSetupHref, isSource, sources } from "../incoming-setup-paths.ts"
@@ -68,13 +68,14 @@ export const NewAutomation = Html.component({
 			const link = (href: string, label: string) =>
 				routeLink(h, href, Message.Navigate({ href })).attrs(sx(ui.underlined)).children(label)
 			return h.div.children(
-				source === undefined
-					? FormPageHeader(h, "New automation", link("/automations", "Automations"))
-					: FormPageHeader(
-							h,
-							"New on-demand automation",
-							link(incomingSetupHref(source), "Endpoint setup"),
-						),
+				PageHeader(h, {
+					title: source === undefined ? "New automation" : "New on-demand automation",
+					breadcrumb: [
+						source === undefined
+							? link("/automations", "Automations")
+							: link(incomingSetupHref(source), "Endpoint setup"),
+					],
+				}),
 				source === undefined
 					? null
 					: h.p

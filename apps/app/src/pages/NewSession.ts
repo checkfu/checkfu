@@ -1,3 +1,4 @@
+import { PageHeader } from "@checkfu/ui/compact-page-header"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { MAX_MESSAGE_TEXT_LENGTH, MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
 import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
@@ -18,7 +19,6 @@ import {
 } from "../api.ts"
 import { GetAgent, RefreshAgent } from "../effect-ui/AgentReads.ts"
 import { CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
-import { FormPageHeader } from "../effect-ui/FormPageHeader.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import {
 	CheckWorkspaceCredentials,
@@ -1034,11 +1034,10 @@ export const NewSession = Html.component({
 					(value?.more._tag === "Failed" ? value.more.error.message : null),
 			})
 			return h.div.children(
-				FormPageHeader(
-					h,
-					"New session",
-					routeLink(h, "/sessions", PageMessage.Sessions()).children("Sessions"),
-				),
+				PageHeader(h, {
+					title: "New session",
+					breadcrumb: [routeLink(h, "/sessions", PageMessage.Sessions()).children("Sessions")],
+				}),
 				pin === false
 					? Callout(h, "error", ["Choose an agent and a positive version number."])
 					: SessionForm(h, {

@@ -12,6 +12,7 @@
 		"./chip": "./src/chip.tsx",
 		"./clipboard": "./src/ui/uicontext/components/compact-dashboard/clipboard.ts",
 		"./collection": "./src/ui/uicontext/components/compact-dashboard/collection.ts",
+		"./compact-page-header": "./src/ui/uicontext/components/compact-dashboard/page-header.ts",
 		"./controls": "./src/ui/uicontext/components/compact-dashboard/controls.ts",
 		"./copy-button": "./src/copy-button.tsx",
 		"./field": "./src/field.tsx",
