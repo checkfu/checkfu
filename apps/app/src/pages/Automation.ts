@@ -73,7 +73,7 @@ const Message = UiSchema.TaggedEnum({
 	Edit: {},
 	Closed: {},
 	Change: { action: Action, version: Schema.NullOr(Schema.Finite) },
-	Rerun: { runId: Schema.String },
+	Rerun: { runId: Schema.String, start: Schema.String },
 	ResolveWait: WaitDecision.fields,
 	Changed: { queuedRun: Schema.NullOr(Schema.Finite), action: Action },
 	Accepted: { receipt: Receipt },
@@ -143,7 +143,7 @@ class ApplyAction extends Command.Service<ApplyAction>()("dashboard/ApplyAutomat
 const Replay = Schema.Struct({
 	runId: Schema.String,
 	key: Schema.String,
-	start: Schema.optionalKey(Schema.String),
+	start: Schema.String,
 })
 
 class Rerun extends Command.Service<Rerun>()("dashboard/RerunAutomation", {
@@ -329,7 +329,7 @@ export const Automation = Html.component({
 					}),
 				)
 			},
-			Rerun: ($, { runId }) => {
+			Rerun: ($, { runId, start }) => {
 				const automation = valueOf($.queries.automation)
 				if (
 					$.model.pending ||
@@ -342,13 +342,7 @@ export const Automation = Html.component({
 				const replay =
 					$.model.replay?.runId === runId
 						? $.model.replay
-						: {
-								runId,
-								key: newIdempotencyKey(),
-								...(defaultAutomationReplayNode(automation.nodes) === undefined
-									? { start: automation.start }
-									: {}),
-							}
+						: { runId, start, key: newIdempotencyKey() }
 				return $.evolve({ pending: true, error: null, replay }).run(
 					Rerun.make({ id: automation.id, replay }),
 				)
@@ -417,6 +411,7 @@ export const Automation = Html.component({
 			}
 			const runs = valueOf(h.queries.runs)
 			const runError = errorOf(h.queries.runs)
+			const replayAgent = defaultAutomationReplayNode(automation.nodes)
 			const renderRuns = (zone: string) =>
 				h.section.attrs({ "aria-label": "Runs", ...sx(styles.stack) }).children(
 					h.div.attrs(sx(styles.row)).children(
@@ -489,28 +484,35 @@ export const Automation = Html.component({
 									{
 										key: "session",
 										heading: "Session",
-										cell: ({ id, session_id, error, status, steps, wait, result }) =>
-											session_id === null
-												? h.div.attrs(sx(styles.row)).children(
-														h.span
+										cell: ({ id, session_id, error, status, steps, result }) => {
+											const bypass = status === "skipped" ? replayAgent : undefined
+											return h.div.attrs(sx(styles.row)).children(
+												session_id === null
+													? h.span
 															.attrs(sx(ui.muted))
 															.children(
 																result ??
 																	error?.message ??
 																	(status === "skipped" ? skipReason(steps?.at(-1)) : "—"),
-															),
-														status !== "skipped" || archived
-															? null
-															: Button(h, { size: "sm", variant: "outline" })
-																	.disabled(busy)
-																	.on("click", Message.Rerun({ runId: id }))
-																	.children(
-																		defaultAutomationReplayNode(automation.nodes) === undefined
-																			? "Rerun"
-																			: "Run anyway",
-																	),
-													)
-												: link(`/sessions/${encodeURIComponent(session_id)}`, shortId(session_id)),
+															)
+													: link(
+															`/sessions/${encodeURIComponent(session_id)}`,
+															shortId(session_id),
+														),
+												archived ||
+													status === "queued" ||
+													status === "running" ||
+													status === "waiting"
+													? null
+													: Button(h, { size: "sm", variant: "outline" })
+															.disabled(busy)
+															.on(
+																"click",
+																Message.Rerun({ runId: id, start: bypass ?? automation.start }),
+															)
+															.children(bypass === undefined ? "Rerun" : "Run anyway"),
+											)
+										},
 									},
 									{
 										key: "waiting",

@@ -639,11 +639,11 @@ export const journeys: ReadonlyArray<Journey> = [
 		feature: "automation-workflow",
 		group: "browser",
 		file: suite.automationWorkflowBrowser,
-		promise: "Preview a draft workflow, inspect its run history, and cancel a delegated run",
+		promise: "Preview a draft workflow, replay an approved run, and cancel a delegated run",
 		surfaces: ["ui"],
 		notApplicable: "This journey drives the dashboard workflow editor and run trace",
 		boundary:
-			"Chrome drives the dashboard and HTTP handlers. SDK reads verify the saved workflow, its result, and cancellation of both runs.",
+			"Chrome drives the dashboard and HTTP handlers. SDK reads verify the saved graph, the approval replay's input and lineage, and cancellation of both runs.",
 	},
 	{
 		id: "automation-workflow-operators",

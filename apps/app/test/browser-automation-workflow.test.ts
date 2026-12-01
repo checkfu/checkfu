@@ -169,6 +169,17 @@ it.skipIf(!required && !chrome)(
 								status: "skipped",
 							})
 							expect(runs.data).toMatchObject([{ status: "skipped", session_id: null }])
+							const [skipped] = runs.data
+							assert.ok(skipped)
+							await click("Run anyway")
+							const bypassed = await until(async () => {
+								const started = await client.automationRuns.list({
+									automation_id: AutomationId.make(automation.id),
+									status: "started",
+								})
+								return started.data.find((run) => run.rerun_of === skipped.id)
+							}, "the Run anyway replay")
+							expect(bypassed.steps.map(({ node }) => node)).toEqual(["agent"])
 							const current = await client.automations.retrieve(automation.id)
 							await client.waitForPending(
 								await client.automations.update(automation.id, {
@@ -265,15 +276,18 @@ it.skipIf(!required && !chrome)(
 											review: {
 												type: "approve",
 												message: "Approve the issue assignment",
-												then: { approved: "done", declined: null, timed_out: null },
+												then: { approved: "done", declined: "agent", timed_out: null },
 											},
-											done: { type: "end", result: "Approved in dashboard" },
+											done: { type: "end", result: "Approved: {{trigger.body.subject}}" },
+											agent: { type: "agent" },
 										},
 									},
 									{ idempotencyKey: "automation-approval-inbox-browser" },
 								),
 							)
-							const waiting = await client.automations.run(review.id)
+							const waiting = await client.automations.runWithInput(review.id, {
+								input: { subject: "Issue assignment" },
+							})
 							await until(
 								async () =>
 									(await client.automationRuns.list({ wait_kind: "approval" })).data.some(
@@ -297,7 +311,27 @@ it.skipIf(!required && !chrome)(
 							await see("No pending approvals.")
 							expect(await client.automationRuns.retrieve(waiting.id)).toMatchObject({
 								status: "succeeded",
-								result: "Approved in dashboard",
+								result: "Approved: Issue assignment",
+							})
+							await send("Page.navigate", {
+								url: new URL(`/automations/${review.id}`, origin).href,
+							})
+							await click("Rerun")
+							const replay = await until(async () => {
+								const runs = await client.automationRuns.list({
+									automation_id: AutomationId.make(review.id),
+									status: "waiting",
+								})
+								return runs.data.find((run) => run.rerun_of === waiting.id)
+							}, "the approval replay")
+							await click("Approve")
+							const replayed = await until(async () => {
+								const run = await client.automationRuns.retrieve(replay.id)
+								return run.status === "succeeded" ? run : undefined
+							}, "the approved replay")
+							expect(replayed).toMatchObject({
+								rerun_of: waiting.id,
+								result: "Approved: Issue assignment",
 							})
 							const parent = await client.waitForPending(
 								await client.automations.create(
