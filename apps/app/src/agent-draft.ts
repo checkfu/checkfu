@@ -35,6 +35,7 @@ interface ToolOverride {
 export interface ServerDraft {
 	readonly row: string
 	readonly name: string
+	readonly nameEdited: boolean
 	readonly url: string
 	readonly fallback: Policy | ""
 	readonly defaultEnabled?: boolean | undefined
@@ -95,6 +96,7 @@ export const toolKey = (
 export const newServer = (): ServerDraft => ({
 	row: `new:${crypto.randomUUID()}`,
 	name: "",
+	nameEdited: false,
 	url: "",
 	fallback: "",
 	overrides: [],
@@ -147,6 +149,7 @@ export const draftOf = ({
 			return {
 				row: savedRow(name),
 				name,
+				nameEdited: true,
 				url,
 				savedUrl: url,
 				...settingsOf(toolset),
