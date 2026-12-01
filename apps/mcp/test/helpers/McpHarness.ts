@@ -59,8 +59,13 @@ export const MemoryIndexInTest = Context.Reference<
 	(index: MemoryIndex["Service"]) => MemoryIndex["Service"]
 >("MemoryIndexInTest", { defaultValue: () => (index) => index })
 
+const CustomHarnessEnabledInTest = Context.Reference<boolean>("CustomHarnessEnabledInTest", {
+	defaultValue: () => false,
+})
+
 export const makeTestServer = Effect.gen(function* () {
 	const memoryIndexInTest = yield* MemoryIndexInTest
+	const customHarnessEnabled = yield* CustomHarnessEnabledInTest
 	const HarnessLive = boundedHarness(
 		Effect.succeed({
 			runTurn: (args: { readonly input: ReadonlyArray<string> }) =>
@@ -121,7 +126,12 @@ export const makeTestServer = Effect.gen(function* () {
 		Layer.provideMerge(Digest.layerWebCrypto),
 		Layer.provideMerge(SecureRandom.layerWebCrypto),
 		Layer.provideMerge(
-			ConfigProvider.layer(ConfigProvider.fromUnknown({ CHECKFU_API_KEY: TEST_API_KEY })),
+			ConfigProvider.layer(
+				ConfigProvider.fromUnknown({
+					CHECKFU_API_KEY: TEST_API_KEY,
+					...(customHarnessEnabled ? { CHECKFU_CUSTOM_HARNESS_ENABLED: "1" } : {}),
+				}),
+			),
 		),
 		Layer.provideMerge(TestRuntimeContext),
 	)
@@ -185,3 +195,7 @@ export const makeTestServer = Effect.gen(function* () {
 
 	return { fetch, fetchWeb, connect, apiRequests, apiFetch }
 })
+
+export const makeRuntimeSelectionTestServer = makeTestServer.pipe(
+	Effect.provideService(CustomHarnessEnabledInTest, true),
+)

@@ -6,10 +6,11 @@ import {
 	alternateRuntime,
 	incompatibleRuntime,
 	originalRuntime,
+	remainingRuntimes,
 	runtimeSelectionJourney,
 	runtimeTask,
 } from "../../api/test/helpers/RuntimeSelectionJourney.ts"
-import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
+import { makeRuntimeSelectionTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
@@ -23,7 +24,7 @@ it.skipIf(!required && !chrome)(
 		assert.ok(chrome, "Set CHROME_PATH to run the Session runtime journey.")
 		await Effect.runPromise(
 			Effect.gen(function* () {
-				const { apiFetch } = yield* makeTestServer
+				const { apiFetch } = yield* makeRuntimeSelectionTestServer
 				yield* Effect.promise(async () => {
 					const connection = {
 						baseUrl: "https://api.test",
@@ -112,9 +113,11 @@ it.skipIf(!required && !chrome)(
 								await currentModel(alternateRuntime.model)
 								await contains("Model deepseek-flash")
 								await journey.persisted(alternateRuntime, 1)
-								await select(originalRuntime)
-								await currentModel(originalRuntime.model)
-								await journey.persisted(originalRuntime, 2)
+								for (const [index, runtime] of remainingRuntimes.entries()) {
+									await select(runtime)
+									await currentModel(runtime.model)
+									await journey.persisted(runtime, index + 2)
+								}
 								await contains(runtimeTask)
 								await click("Resources (1)", "summary")
 								await contains("/mnt/session/uploads/reading.txt")
