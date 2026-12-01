@@ -70,7 +70,7 @@ it(
 			"inbound-endpoint-list-mcp",
 			"connected-channel-reply",
 		],
-		timeout: 900_000,
+		timeout: 480_000,
 	},
 	async ({ signal, task }) => {
 		const discord = await fakeDiscord()
@@ -102,7 +102,6 @@ it(
 		try {
 			worker = await startAlchemyDev(provider.baseUrl, provider.baseUrl, undefined, {
 				oauthProviderUrl: discord.url,
-				startupTimeout: 720_000,
 				signal,
 				fixture: {
 					config: "apps/api/test/workerd/InboundFixture.stack.ts",
