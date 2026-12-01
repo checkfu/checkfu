@@ -208,6 +208,15 @@ const runTriggerOf = ({
 		? { type: trigger === "schedule" ? "manual" : trigger }
 		: { type: "schedule", scheduled_at: DateTime.makeUnsafe(scheduled_at) }
 
+const runLineage = (
+	id: AutomationId,
+	replayedRun: number | undefined,
+	parent: AutomationFired["parent"],
+) => ({
+	...(replayedRun === undefined ? {} : { rerun_of: automationRunId(id, replayedRun) }),
+	...(parent === undefined ? {} : { parent_run_id: parent.run_id }),
+})
+
 const automationRunResource = (
 	automation_id: AutomationId,
 	entry: {
@@ -235,10 +244,7 @@ const automationRunResource = (
 						? ("succeeded" as const)
 						: ("failed" as const),
 	steps: decodeRunSteps(entry.event.steps),
-	...(entry.event.rerun_of === undefined
-		? {}
-		: { rerun_of: automationRunId(automation_id, entry.event.rerun_of) }),
-	...(entry.event.parent === undefined ? {} : { parent_run_id: entry.event.parent.run_id }),
+	...runLineage(automation_id, entry.event.rerun_of, entry.event.parent),
 	...(entry.event._tag === "automation.run_completed" && entry.event.result !== undefined
 		? { result: entry.event.result }
 		: {}),
@@ -878,7 +884,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						: status.execution_deadline === undefined
 							? ("queued" as const)
 							: ("running" as const),
-				...(fired.parent === undefined ? {} : { parent_run_id: fired.parent.run_id }),
+				...runLineage(id, fired.replay?.from, fired.parent),
 				trigger: runTriggerOf(fired),
 				agent: { id: snapshot.agent_id, version: snapshot.agent_version },
 				steps:

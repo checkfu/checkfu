@@ -1889,6 +1889,20 @@ it("consumes a signal token once and omits it from automation history", { timeou
 				steps: [{ node: "wait_for_ready", exit: "out" }, { node: "done" }],
 			})
 			expect(JSON.stringify(finished.body)).not.toContain(token)
+			const replay = yield* call<RunBody>(apiFetch, "POST", `${path}/rerun?start=wait_for_ready`)
+			expect(replay.status).toBe(201)
+			const activeReplay = {
+				id: replay.body.id,
+				status: "waiting",
+				rerun_of: queued.body.id,
+				wait: { node: "wait_for_ready", kind: "signal" },
+			}
+			expect(
+				(yield* call(apiFetch, "GET", `/v1/automation_runs/${replay.body.id}`)).body,
+			).toMatchObject(activeReplay)
+			expect(
+				(yield* call(apiFetch, "GET", `${automation}/runs?status=waiting`)).body,
+			).toMatchObject({ data: [activeReplay] })
 		}),
 	),
 )
