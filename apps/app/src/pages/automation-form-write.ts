@@ -14,7 +14,7 @@ export const saveAutomation = async ({
 	attempt: { submitted, key },
 	eventDriven,
 }: {
-	readonly base: typeof Automation.Type | null
+	readonly base: Automation | null
 	readonly seed: typeof ScheduleSeed.Type | null
 	readonly attempt: { readonly submitted: AutomationDraft; readonly key: string }
 	readonly eventDriven: boolean
@@ -53,7 +53,7 @@ export const saveAutomation = async ({
 
 export const checkAutomationReceipt = async (
 	receipt: typeof Receipt.Type,
-	base: typeof Automation.Type | null,
+	base: Automation | null,
 	signal: AbortSignal,
 ) => {
 	let visible = false
