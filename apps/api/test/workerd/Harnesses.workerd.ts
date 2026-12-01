@@ -11,6 +11,7 @@ import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import type { ModelRequestUsage, SessionUsage } from "@checkfu/sdk/ModelUsageLedger"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import { afterAll, beforeAll, expect, it } from "vitest"
+import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
 import { startFakeMcpServer } from "./FakeMcpServer.ts"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
@@ -30,7 +31,7 @@ import {
 } from "./ScriptedCustomHarnessServer.ts"
 import { startScriptedMessagesServer } from "./ScriptedMessagesServer.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
-import { startAlchemyDev, TEST_API_KEY, TEST_OPENAI_KEY } from "./WorkerdStack.ts"
+import { startAlchemyDev, stripAnsi, TEST_API_KEY, TEST_OPENAI_KEY } from "./WorkerdStack.ts"
 
 let provider: Awaited<ReturnType<typeof startScriptedMessagesServer>>
 let openAI: Awaited<ReturnType<typeof startFakeOpenAIResponsesServer>>
@@ -38,6 +39,7 @@ let redirectTarget: Awaited<ReturnType<typeof startScriptedMessagesServer>>
 let custom: Awaited<ReturnType<typeof startScriptedCustomHarnessServer>>
 let github: Awaited<ReturnType<typeof startFakeGitHubServer>>
 let worker: Awaited<ReturnType<typeof startAlchemyDev>>
+let handoffClients: Awaited<ReturnType<typeof installCodingClients>> | undefined
 
 const previewPrompt = "Show a gated live reply."
 const previewFirst = "The first part. "
@@ -821,6 +823,7 @@ afterAll(async () => {
 			redirectTarget?.close(),
 			custom?.close(),
 			github?.close(),
+			handoffClients?.close(),
 		])
 	}
 }, 60_000)
@@ -1021,6 +1024,74 @@ it.for(AGENT_HARNESSES)(
 		}
 	},
 )
+
+for (const { surface, harness } of [
+	{ surface: "cli", harness: "codex" },
+	{ surface: "yaml", harness: "custom" },
+	{ surface: "sdk", harness: "opencode" },
+	{ surface: "mcp", harness: "claude-code" },
+] as const) {
+	it(
+		`authors and completes an Automation handoff through ${surface} using ${harness}`,
+		{ tags: ["acceptance", `harness-automation-handoff-${surface}`], timeout: 300_000 },
+		async ({ signal, task }) => {
+			const externalMcp = await startFakeMcpServer(null, { modern: true })
+			let management: Awaited<ReturnType<typeof codingMcpClient>> | undefined
+			try {
+				await runProductJourney(
+					helpers(),
+					{ harness, model: productModels[harness] },
+					externalMcp,
+					async (agent, environment) => {
+						if (surface === "mcp") {
+							const address = stripAnsi(worker.logs.join("")).match(
+								/\[McpWorker\] ready at (http:\/\/[^\s]+)/u,
+							)?.[1]
+							if (address === undefined) {
+								throw new Error("MCP Worker did not announce its address")
+							}
+							management = await codingMcpClient(
+								`${address}/mcp`,
+								worker.baseUrl,
+								agent,
+								environment,
+							)
+							const events = await management.eventTools()
+							return {
+								create: management.createAutomation,
+								run: management.runAutomation,
+								answer: async (id, body) => {
+									await events.sendEvents(id, body)
+								},
+							}
+						}
+						handoffClients ??= await installCodingClients()
+						Object.assign(task.meta, { candidateIntegrity: handoffClients.candidateIntegrity })
+						const installed = await handoffClients.connect(
+							worker.baseUrl,
+							agent,
+							environment,
+							signal,
+						)
+						const client = surface === "sdk" ? "sdk" : "cli"
+						return {
+							create:
+								surface === "yaml"
+									? async (body) => (await installed.applyAutomation(body)).id
+									: (body, key) => installed.createAutomation(client, body, key),
+							run: (id, key) => installed.runAutomation(client, id, key),
+							answer: async (id, body) => {
+								await installed.sendEvents(surface, id, body)
+							},
+						}
+					},
+				)
+			} finally {
+				await Promise.all([externalMcp.close(), management?.close()])
+			}
+		},
+	)
+}
 
 it(
 	"settles an interrupted native provider receipt after an ungraceful same-stage restart",

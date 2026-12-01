@@ -113,6 +113,10 @@ const features = {
 		promise:
 			"Run an Automation again with a distinct Session, read its earlier memory and unchanged uploaded bytes, and retain each run's own history",
 	},
+	"harness-automation-handoff": {
+		promise:
+			"Author and run a handoff Automation with GitHub, skills, uploads and memory, enforce tool policy, and read the exact saved Artifact",
+	},
 	"coding-task": {
 		promise: "Fix an attached coding project, follow up and independently run both saved versions",
 	},
@@ -1152,6 +1156,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "harness-automation-handoff",
+		feature: "harness-automation-handoff",
 		group: "harnesses",
 		file: suite.harnesses,
 		requiredClauses: AGENT_HARNESSES,
@@ -1161,6 +1166,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"authenticated HTTP, actual Workers and native SDK containers, scripted providers, counted MCP and Git endpoints, and an independent Artifact file read; OpenAPI covers unattended refusal",
 	},
+	...(["cli", "yaml", "sdk", "mcp"] as const).map((surface) => ({
+		id: `harness-automation-handoff-${surface}`,
+		feature: "harness-automation-handoff" as const,
+		...(surface === "mcp" ? {} : { usesPackageCandidates: true as const }),
+		group: "harnesses" as const,
+		file: suite.harnesses,
+		promise: features["harness-automation-handoff"].promise,
+		surfaces: [surface],
+		boundary:
+			"Author the Automation, run it idempotently, and submit a result through that surface. Workerd independently checks the saved Agent pin, tool calls, and Artifact bytes.",
+	})),
 	{
 		id: "harness-live-previews",
 		feature: "live-reply",
