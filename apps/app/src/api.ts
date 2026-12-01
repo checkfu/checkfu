@@ -138,6 +138,8 @@ const newestFirst = (page: string | undefined) => ({
 	...(page === undefined ? {} : { page }),
 })
 
+const withSignal = (signal: AbortSignal | undefined) => (signal === undefined ? {} : { signal })
+
 const retrieveAgent = (
 	agent_id: string,
 	options?: { readonly version?: number | undefined; readonly signal?: AbortSignal },
@@ -153,19 +155,18 @@ const retrieveEnvironment = (
 ): Promise<JsonEnvironment> =>
 	request("environments.retrieve", {
 		path: { environment_id },
-		...(signal === undefined ? {} : { signal }),
+		...withSignal(signal),
 	})
 const retrieveAutomation = (automation_id: string, signal?: AbortSignal): Promise<JsonAutomation> =>
 	request("automations.retrieve", {
 		path: { automation_id },
-		...(signal === undefined ? {} : { signal }),
+		...withSignal(signal),
 	})
 const retrieveSession = (session_id: string, signal?: AbortSignal): Promise<JsonSession> =>
 	request("sessions.retrieve", {
 		path: { session_id },
-		...(signal === undefined ? {} : { signal }),
+		...withSignal(signal),
 	})
-const withSignal = (signal: AbortSignal | undefined) => (signal === undefined ? {} : { signal })
 
 export type JsonMemoryEntry = FetchResult<"memoryStores.memories.list">["data"][number]
 
