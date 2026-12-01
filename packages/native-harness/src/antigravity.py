@@ -23,6 +23,7 @@ async def run(request):
         mcp_servers=[
             types.McpStreamableHttpServer(
                 name="checkfu",
+                force_all_tools_eager=True,
                 url=request["mcp_url"],
                 headers={"Authorization": "Bearer " + request["mcp_token"]},
             )

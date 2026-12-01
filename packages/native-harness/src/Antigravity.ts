@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { runManagedStep } from "./ManagedStep.ts"
+import { antigravityToolAliases } from "./Protocol.ts"
 
 const maxResponseBytes = 1024 * 1024
 const script = fileURLToPath(new URL("./antigravity.py", import.meta.url))
@@ -98,28 +99,32 @@ export const runAntigravityStep = async (
 	try {
 		const cwd = join(home, "workspace")
 		await mkdir(cwd)
-		return await runManagedStep(step, signal, ({ instructions, prompt, mcp, signal }) =>
-			runSdk(
-				step.python,
-				home,
-				cwd,
-				{
-					model: step.model,
-					model_url: step.modelUrl.href,
-					state_directory: join(home, "state"),
-					instructions: [
-						instructions,
-						"Use Checkfu's MCP tools for all workspace operations.",
-						"The supplied completed tool calls are authoritative. Continue the task using those results.",
-					]
-						.filter(Boolean)
-						.join("\n\n"),
-					prompt,
-					mcp_url: mcp.url,
-					mcp_token: mcp.token,
-				},
-				signal,
-			),
+		return await runManagedStep(
+			step,
+			signal,
+			({ instructions, prompt, mcp, signal }) =>
+				runSdk(
+					step.python,
+					home,
+					cwd,
+					{
+						model: step.model,
+						model_url: step.modelUrl.href,
+						state_directory: join(home, "state"),
+						instructions: [
+							instructions,
+							"Use Checkfu's MCP tools for all workspace operations.",
+							"The supplied completed tool calls are authoritative. Continue the task using those results.",
+						]
+							.filter(Boolean)
+							.join("\n\n"),
+						prompt,
+						mcp_url: mcp.url,
+						mcp_token: mcp.token,
+					},
+					signal,
+				),
+			antigravityToolAliases(step.tools),
 		)
 	} finally {
 		await rm(home, { recursive: true, force: true })

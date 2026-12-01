@@ -52,10 +52,14 @@ const validateChatTool = (
 			throw new Error("The Chat Completions route returned parallel tool calls.")
 		}
 		const [call] = calls
-		if (!isObject(call) || call["index"] !== 0 || !isObject(call["function"])) {
+		if (!isObject(call) || call["index"] !== 0) {
 			throw new Error("The Chat Completions route returned an invalid tool call.")
 		}
-		const name = call["function"]["name"]
+		const fn = call["function"]
+		if (fn !== undefined && fn !== null && !isObject(fn)) {
+			throw new Error("The Chat Completions route returned an invalid tool call.")
+		}
+		const name = fn?.["name"]
 		if (typeof name === "string") {
 			current += name
 			if (![...names].some((allowed) => allowed.startsWith(current))) {

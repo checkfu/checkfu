@@ -120,3 +120,15 @@ const toolAlias = (name: string, index: number) =>
 
 export const nativeToolAliases = (tools: ReadonlyArray<typeof NativeTool.Type>) =>
 	tools.map((tool, index) => ({ ...tool, alias: toolAlias(tool.name, index) }))
+
+export const antigravityFunctionPrefix = "mcp_checkfu_"
+
+export const antigravityToolAliases = (tools: ReadonlyArray<typeof NativeTool.Type>) => {
+	const aliased = nativeToolAliases(tools)
+	const reserved = new Set(aliased.map(({ alias }) => alias))
+	return aliased.map((tool) => ({
+		...tool,
+		alias:
+			/^[A-Za-z0-9_-]{1,52}$/u.test(tool.name) && !reserved.has(tool.name) ? tool.name : tool.alias,
+	}))
+}

@@ -44,8 +44,13 @@ it("settles Chat Completions usage from the trailer after the assistant stops", 
 
 it("pins vendor Chat Completions and settles real work separately from Grok's local session title", async () => {
 	const frame = (value: Schema.JsonObject) => `data: ${JSON.stringify(value)}\n\n`
+	const choice = (delta: Schema.JsonObject, finish_reason: "tool_calls" | null = null) =>
+		frame({ choices: [{ index: 0, delta, finish_reason }] })
 	const frames =
-		frame({ choices: [{ index: 0, delta: { content: "Reply" }, finish_reason: "stop" }] }) +
+		choice({ tool_calls: [{ index: 0, id: "tool-call", type: "function" }] }) +
+		choice({ tool_calls: [{ index: 0, function: { name: "CallMcp" } }] }) +
+		choice({ tool_calls: [{ index: 0, function: { name: "Tool", arguments: "{}" } }] }) +
+		choice({}, "tool_calls") +
 		frame({ choices: [], usage: { prompt_tokens: 6, completion_tokens: 2, cost: 0.000014 } }) +
 		"data: [DONE]\n\n"
 	const upstream = vi.fn<typeof fetch>(

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { setTimeout } from "node:timers/promises"
-import type { NativeStepRequest, NativeStepResult } from "./Protocol.ts"
+import type { NativeStepRequest, NativeStepResult, nativeToolAliases } from "./Protocol.ts"
 import { openStepMcp } from "./StepMcp.ts"
 
 type Step = Pick<NativeStepRequest, "instructions" | "input" | "history" | "tools" | "results">
@@ -17,17 +17,30 @@ export const runManagedStep = async (
 	step: Step,
 	signal: AbortSignal,
 	run: (input: EngineInput) => Promise<string>,
+	registeredTools: ReturnType<typeof nativeToolAliases> = step.tools.map((tool) => ({
+		...tool,
+		alias: tool.name,
+	})),
 ): Promise<NativeStepResult> => {
 	signal.throwIfAborted()
 	const engine = new AbortController()
 	const active = AbortSignal.any([engine.signal, signal])
 	const token = randomUUID()
+	const names = new Map(registeredTools.map(({ alias, name }) => [alias, name]))
 	const observed = Promise.withResolvers<NativeStepResult>()
 	const mcp = await openStepMcp({
 		token,
-		tools: step.tools,
-		call: async (name, arguments_, requested) => {
+		tools: registeredTools.map(({ alias, name, description, parameters }) => ({
+			name: alias,
+			description: alias === name ? description : `Checkfu tool ${name}. ${description}`,
+			parameters,
+		})),
+		call: async (alias, arguments_, requested) => {
 			active.throwIfAborted()
+			const name = names.get(alias)
+			if (name === undefined) {
+				throw new Error("The engine called an unavailable Checkfu tool.")
+			}
 			observed.resolve({ type: "tool_call", id: randomUUID(), name, arguments: arguments_ })
 			await setTimeout(120_000, undefined, { signal: AbortSignal.any([active, requested]) })
 			throw new Error("The Checkfu tool was not settled.")
@@ -53,7 +66,7 @@ export const runManagedStep = async (
 				})),
 			}),
 			mcp: { url: mcp.url, token },
-			toolNames: new Set(step.tools.map(({ name }) => name)),
+			toolNames: new Set(names.keys()),
 			signal: active,
 		}),
 	)

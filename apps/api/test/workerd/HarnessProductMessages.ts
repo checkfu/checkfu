@@ -129,15 +129,9 @@ export const vendorToolAnswer = (
 	const tool = step.tool
 	if (!grok) {
 		return {
-			tool: "call_mcp_tool",
+			tool: `mcp_checkfu_${tool}`,
 			id: step.id,
-			input: {
-				ServerName: "checkfu",
-				ToolName: tool,
-				Arguments: step.input,
-				toolSummary: "Checkfu fixture tool",
-				toolAction: "Calling fixture tool",
-			},
+			input: step.input,
 		}
 	}
 	return discovered

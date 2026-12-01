@@ -1,6 +1,8 @@
 import { canonicalProjectJson } from "@checkfu/authoring/project"
 import type { DurableObjectState } from "@alchemy.run/cloudflare"
 import {
+	antigravityFunctionPrefix,
+	antigravityToolAliases,
 	NATIVE_RELAY_ORIGIN,
 	NativeTranscriptAppend,
 	NativeTranscriptKey,
@@ -194,7 +196,9 @@ export const makeNativeRelay = (options: {
 				lease.step.harness === "grok-build"
 					? ["GetMcpTools", "CallMcpTool"]
 					: lease.step.harness === "antigravity"
-						? ["call_mcp_tool"]
+						? antigravityToolAliases(lease.step.tools).map(
+								({ alias }) => antigravityFunctionPrefix + alias,
+							)
 						: tools.map(({ alias }) =>
 								lease.step.harness === "claude-code" ? `mcp__checkfu__${alias}` : alias,
 							)
