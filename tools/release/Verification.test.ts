@@ -99,6 +99,15 @@ it.each([
 	expect(run(cases, undefined, "/checkout/unrelated.test.ts")?.status).toBe("unverified")
 })
 
+it("assigns every applicable surface a registered journey before running the release gate", () => {
+	const unassigned = matrix(source, []).cells.flatMap(({ id, surfaces }) =>
+		Object.entries(surfaces)
+			.filter(([, cell]) => cell.status === "unverified" && cell.cases === undefined)
+			.map(([surface]) => ({ id, surface })),
+	)
+	expect(unassigned).toEqual([])
+})
+
 it("requires installed-client journeys to use the exact qualified package record", () => {
 	const installedGroups = [
 		"clients",
@@ -822,7 +831,8 @@ it("credits the project interfaces only for the actions each performs", () => {
 	}
 	const report = matrix(source, [evidence])
 	expect(report.cases.filter(({ group }) => group === "project")).toMatchObject([
-		{ id: "inbound-integrations", surfaces: ["api"], status: "unverified" },
+		{ id: "inbound-integrations", surfaces: ["api", "cli", "sdk"], status: "unverified" },
+		{ id: "inbound-endpoint-list-mcp", surfaces: ["mcp"], status: "unverified" },
 		{ id: "oauth-native-recovery", surfaces: [], status: "unverified" },
 		{ id: "private-rpc-roles", surfaces: [], status: "unverified" },
 		{ id: "model-request-accounting", surfaces: ["api"], status: "unverified" },
@@ -845,18 +855,11 @@ it("credits the project interfaces only for the actions each performs", () => {
 		expect(report.blockers.some((row) => row.id === id)).toBe(false)
 	}
 	const failedProducer = matrix(source, [{ ...evidence, exitCode: 1 }])
-	expect(
-		failedProducer.cases.filter(({ group }) => group === "project").map(({ status }) => status),
-	).toEqual([
-		"unverified",
-		"unverified",
-		"unverified",
-		"unverified",
-		"unverified",
-		"unverified",
-		"unverified",
-		"unverified",
-	])
+	expect(failedProducer.cases.filter(({ group }) => group === "project")).toMatchObject(
+		report.cases
+			.filter(({ group }) => group === "project")
+			.map(({ id }) => ({ id, status: "unverified" })),
+	)
 })
 
 it("requires evidence for preserving dashboard Automation selections", () => {

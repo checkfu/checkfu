@@ -11,6 +11,9 @@ import type {
 	CreateAgentBody,
 	CreateAutomationBody,
 	CreateSessionBody,
+	InboundBinding,
+	InboundBindingInput,
+	InboundBindingPage,
 	ListSessionEventsResponse,
 	SendSessionEventsBody,
 	SendSessionEventsResponse,
@@ -71,11 +74,11 @@ export const installCodingClients = async () => {
 					JSON.stringify({ url: baseUrl, api_key: TEST_API_KEY }),
 					{ mode: 0o600 },
 				)
-				const cli = async <T>(
+				const runCli = async (
 					args: ReadonlyArray<string>,
 					body?: unknown,
 					options: { readonly yaml?: boolean; readonly cwd?: string } = {},
-				): Promise<T> => {
+				): Promise<string> => {
 					const child = execute(process.execPath, [binary, "--format", "json", ...args], {
 						cwd: options.cwd ?? consumer,
 						env: cliProcessEnv({ CHECKFU_CONFIG_DIR: config }),
@@ -85,8 +88,13 @@ export const installCodingClients = async () => {
 					child.child.stdin?.end(
 						body === undefined ? "" : options.yaml ? stringify(body) : JSON.stringify(body),
 					)
-					return JSON.parse((await child).stdout) as T
+					return (await child).stdout
 				}
+				const cli = async <T>(
+					args: Parameters<typeof runCli>[0],
+					body?: unknown,
+					options?: Parameters<typeof runCli>[2],
+				): Promise<T> => JSON.parse(await runCli(args, body, options)) as T
 				const sdk = async <T>(operation: string, body: unknown): Promise<T> => {
 					const child = execute(process.execPath, [bridge, baseUrl, TEST_API_KEY, operation], {
 						cwd: consumer,
@@ -232,6 +240,24 @@ export const installCodingClients = async () => {
 					sdkSchedule,
 					createAutomation,
 					runAutomation,
+					createInboundBinding: (
+						surface: "cli" | "sdk",
+						body: typeof InboundBindingInput.Encoded,
+					) =>
+						surface === "cli"
+							? cli<InboundBinding>(["inbound-bindings", "create"], body)
+							: sdk<InboundBinding>("createInboundBinding", body),
+					setInboundSigningSecret: async (surface: "cli" | "sdk", id: string, value: string) => {
+						if (surface === "cli") {
+							expect(
+								await runCli(["inbound-bindings", "set-signing-secret", "--binding-id", id], {
+									signing_secret: value,
+								}),
+							).toBe("")
+							return
+						}
+						await sdk("setInboundSigningSecret", { id, value })
+					},
 					cli: cliDriver(false),
 					yaml: cliDriver(true),
 					interruptFromCli: async (id: string) => {
@@ -427,6 +453,13 @@ export const codingMcpClient = async (
 		run: (id) => runAutomation(id, crypto.randomUUID()),
 	}
 	return {
+		inboundBindings: async () => {
+			const tools = (await client.listTools()).tools.filter(({ name }) =>
+				name.startsWith("inbound_bindings_"),
+			)
+			expect(tools.map(({ name }) => name)).toEqual(["inbound_bindings_listBindings"])
+			return call<InboundBindingPage>("inbound_bindings_listBindings", {})
+		},
 		driver,
 		usageRequests: (session_id: string) =>
 			call<UsageRequestPage>("sessions_listUsageRequests", { path: { session_id } }),

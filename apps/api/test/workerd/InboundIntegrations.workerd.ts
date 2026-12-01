@@ -1,11 +1,13 @@
 import { createHmac, generateKeyPairSync, randomBytes, sign } from "node:crypto"
 import { createServer } from "node:http"
+import type { InboundBindingPage } from "@checkfu/sdk/Api"
 import type { JsonObject } from "effect/Schema"
 import { expect, it } from "vitest"
+import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { startGitHubEmulator } from "./GitHubEmulator.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
-import { startAlchemyDev } from "./WorkerdStack.ts"
+import { startAlchemyDev, stripAnsi } from "./WorkerdStack.ts"
 
 const fakeDiscord = async () => {
 	const replies: Array<{ readonly path: string; readonly method: string; readonly body: unknown }> =
@@ -44,9 +46,9 @@ const fakeDiscord = async () => {
 }
 
 it(
-	"runs configured automations from native and generic webhooks and replies to a Discord interaction",
-	{ tags: ["acceptance", "inbound-integrations"], timeout: 300_000 },
-	async ({ signal }) => {
+	"runs configured automations from signed webhooks and rotates credentials through installed clients",
+	{ tags: ["acceptance", "inbound-integrations", "inbound-endpoint-list-mcp"], timeout: 360_000 },
+	async ({ signal, task }) => {
 		const discord = await fakeDiscord()
 		const provider = await startFakeOpenAIResponsesServer((request) => ({
 			kind: "reply",
@@ -56,6 +58,7 @@ it(
 		}))
 		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
 		let githubEmulator: Awaited<ReturnType<typeof startGitHubEmulator>> | undefined
+		let installed: Awaited<ReturnType<typeof installCodingClients>> | undefined
 		try {
 			worker = await startAlchemyDev(provider.baseUrl, provider.baseUrl, undefined, {
 				oauthProviderUrl: discord.url,
@@ -68,6 +71,10 @@ it(
 				},
 			})
 			const baseUrl = worker.baseUrl
+			const mcpAddress = () =>
+				stripAnsi(worker?.logs.join("") ?? "").match(
+					/\[McpWorker\] ready at (http:\/\/[^\s]+)/u,
+				)?.[1]
 			const api = piSessionHelpers({
 				baseUrl: () => baseUrl,
 				agentId: () => "",
@@ -427,7 +434,83 @@ it(
 				204,
 			)
 			expect((await notionPost(notionEvent)).status).toBe(404)
+
+			installed = await installCodingClients()
+			Object.assign(task.meta, { candidateIntegrity: installed.candidateIntegrity })
+			const consumers = await installed.connect(baseUrl, agent.id, env.id, signal)
+			for (const surface of ["cli", "sdk"] as const) {
+				const organizationId = crypto.randomUUID()
+				const previous = randomBytes(32).toString("hex")
+				const next = randomBytes(32).toString("hex")
+				const binding = await consumers.createInboundBinding(surface, {
+					type: "linear",
+					automation_id: automation.id,
+					organization_id: organizationId,
+					event: "Issue.create",
+				})
+				const deliveryFor = (id: string) => {
+					const payload = {
+						type: "Issue",
+						action: "create",
+						webhookTimestamp: Date.now(),
+						organizationId,
+						data: { id, description: privateIssueText },
+					}
+					return (secret: string) =>
+						signedPost(binding.path, payload, secret, "linear-signature", "")
+				}
+				const firstDelivery = deliveryFor(crypto.randomUUID())
+				expect((await firstDelivery(previous)).status).toBe(401)
+				await consumers.setInboundSigningSecret(surface, binding.id, previous)
+				const first = await firstDelivery(previous)
+				expect(first.status, await first.clone().text()).toBe(200)
+				const earlier = (await first.json()) as { readonly session_id: string }
+				await api.waitForSession(
+					earlier.session_id,
+					(session) => session.status === "idle" && session.turn === 1,
+				)
+				await consumers.setInboundSigningSecret(surface, binding.id, next)
+
+				const issue = crypto.randomUUID()
+				const deliver = deliveryFor(issue)
+				const requests = provider.requests.length
+				const runs = (await listRuns()).body.data.length
+				expect((await deliver(previous)).status).toBe(401)
+				const [current, replay] = await Promise.all([deliver(next), deliver(next)])
+				expect(current.status, await current.clone().text()).toBe(200)
+				expect(replay.status).toBe(200)
+				const receipt = (await current.json()) as { readonly session_id: string }
+				expect(receipt.session_id).not.toBe(earlier.session_id)
+				expect(await replay.json()).toEqual(receipt)
+				await api.waitForSession(
+					receipt.session_id,
+					(session) => session.status === "idle" && session.turn === 1,
+				)
+				const history = JSON.stringify(await api.listAllEvents(receipt.session_id))
+				expect(history).toContain(issue)
+				expect(history).not.toContain(privateIssueText)
+				expect(provider.requests).toHaveLength(requests + 1)
+				expect((await listRuns()).body.data).toHaveLength(runs + 1)
+				const publicBindings = await api.apiJson<InboundBindingPage>(bindings)
+				expect(publicBindings.status).toBe(200)
+				expect(publicBindings.body.data.some(({ id }) => id === binding.id)).toBe(true)
+				expect(JSON.stringify(publicBindings.body)).not.toContain(next)
+			}
+			await expect.poll(mcpAddress, { timeout: 30_000 }).toMatch(/^http:/u)
+			const address = mcpAddress()
+			if (address === undefined) {
+				throw new Error("MCP Worker did not announce its address")
+			}
+			const mcp = await codingMcpClient(address + "/mcp", baseUrl, agent.id, env.id)
+			try {
+				const expected = await api.apiJson(bindings)
+				expect(expected.status).toBe(200)
+				expect(await mcp.inboundBindings()).toEqual(expected.body)
+			} finally {
+				await mcp.close()
+			}
 		} finally {
+			await installed?.close()
 			await githubEmulator?.close()
 			await worker?.stop()
 			await provider.close()
