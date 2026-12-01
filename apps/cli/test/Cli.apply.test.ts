@@ -571,7 +571,9 @@ describe("YAML projects", () => {
 						expect(yield* fs.readFileString(lock)).toBe(contents)
 					}
 					expect(requests).toEqual([])
-					expect(yield* fs.exists(`${lock}.apply-lock`)).toBe(false)
+					expect(
+						yield* fs.readDirectory(path.join(path.dirname(lock), ".checkfu-apply-locks")),
+					).toEqual([])
 				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
 			),
 		)
@@ -1208,7 +1210,9 @@ describe("YAML projects", () => {
 						automationId,
 					])
 					expect(JSON.parse(archived.stdout)).toMatchObject({ status: "archived" })
-					expect(yield* fs.exists(`${lockFile}.apply-lock`)).toBe(false)
+					expect(
+						yield* fs.readDirectory(path.join(path.dirname(lockFile), ".checkfu-apply-locks")),
+					).toEqual([])
 				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
 			),
 		)
