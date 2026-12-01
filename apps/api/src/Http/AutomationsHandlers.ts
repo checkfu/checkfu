@@ -756,16 +756,15 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const ref = Automation.ref(id)
 			const compare = order === "asc" ? "gt" : "lt"
 			const inProgress = status === "waiting" || status === "running" || status === "queued"
-			const open = status === undefined || inProgress ? pendingRuns(state) : []
-			const waits = yield* Effect.forEach(
-				open.filter((run) => after === undefined || (order === "asc" ? run > after : run < after)),
-				(run) => waitResource(automationRunId(id, run), true),
-				{ concurrency: 8 },
-			)
-			const waiting = waits.flatMap((run) =>
-				run === null || (inProgress && run.status !== status) ? [] : [run],
-			)
+			const readActive = (runs: ReadonlyArray<number>) =>
+				Effect.forEach(runs, (run) => waitResource(automationRunId(id, run), true), {
+					concurrency: 8,
+				}).pipe(Effect.map((active) => active.filter((run) => run !== null)))
 			if (inProgress) {
+				const open = pendingRuns(state).filter(
+					(run) => after === undefined || (order === "asc" ? run > after : run < after),
+				)
+				const waiting = (yield* readActive(open)).filter((run) => run.status === status)
 				waiting.sort((a, b) => (order === "asc" ? a.run - b.run : b.run - a.run))
 				return listPage(
 					waiting.slice(0, limit),
@@ -801,8 +800,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					},
 				)
 				const byRun = new Map(recorded.map((run) => [run.run, run]))
-				for (const wait of waiting) {
-					if (!byRun.has(wait.run)) {
+				if (status === undefined) {
+					const open = issued.filter((run) => !byRun.has(run) && pendingRun(state, run))
+					for (const wait of yield* readActive(open)) {
 						byRun.set(wait.run, wait)
 					}
 				}

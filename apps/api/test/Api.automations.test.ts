@@ -32,9 +32,10 @@ import { AutomationReadWaitTimeout } from "../src/Http/AutomationsHandlers.ts"
 import { AutomationView } from "@checkfu/domain/Automation/AutomationView.view"
 import { AutomationRunView } from "@checkfu/domain/Automation/AutomationRunView.view"
 import type { AutomationSnapshot } from "@checkfu/domain/Automation/AutomationView.view"
-import { AutomationId } from "@checkfu/domain/Automation/Automation.id"
+import { AutomationId, sessionIdOfNextRun } from "@checkfu/domain/Automation/Automation.id"
 import { FireAutomation } from "@checkfu/domain/Automation/FireAutomation.command"
-import { RunAutomation } from "@checkfu/domain/Automation/RunAutomation.command"
+import { AutomationFired, RunAutomation } from "@checkfu/domain/Automation/RunAutomation.command"
+import { AutomationRunCompleted } from "@checkfu/domain/Automation/RouteAutomationRun.command"
 import type { AutomationGraph, AutomationRunStep } from "@checkfu/sdk/Schemas"
 import { OpenAutomationSession } from "@checkfu/domain/Automation/OpenAutomationSession.command"
 import { OpenAutomationSessionDecision } from "@checkfu/domain/Automation/OpenAutomationSession.decision"
@@ -42,6 +43,7 @@ import { BoundedAgentId, BoundedEnvironmentId } from "@checkfu/domain/Session/Ad
 import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
 import { AutomationRunDeadline } from "@checkfu/domain/Automation/AutomationRunDeadline"
+import { AutomationRunControl } from "@checkfu/domain/Automation/AutomationRunControl.aggregate"
 import { AutomationSlotReleased } from "@checkfu/domain/Automation/ReleaseAutomationSlot.command"
 import * as Domain from "@alchemy.run/domain"
 import * as Option from "effect/Option"
@@ -2525,6 +2527,96 @@ it("lists settled runs across automations and filters their committed history", 
 			expect(absent.body.data).toEqual([])
 		}),
 	))
+
+it("keeps a later live run out of an earlier history page's reads", { timeout: 60_000 }, () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const { agentId, environmentId } = yield* prerequisites(apiFetch)
+			const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				name: "Paged history",
+				agent: agentId,
+				environment_id: environmentId,
+				initial_events: message("Review."),
+				start: "done",
+				nodes: { done: { type: "end" } },
+			})
+			expect(created.status).toBe(201)
+			const automation = `/v1/automations/${created.body.id}`
+			const id = AutomationId.make(created.body.id)
+			const ref = Automation.ref(id)
+			const automations = yield* Automation
+			yield* automations
+				.import(
+					ref,
+					Array.from({ length: 50 }, (_, index) => {
+						const run = { run: index + 1, trigger: "manual" as const, scheduled_at: null }
+						return [
+							new AutomationFired({ ...run, session_id: sessionIdOfNextRun(id, index) }),
+							new AutomationRunCompleted({
+								...run,
+								agent_id: agentId,
+								agent_version: 1,
+								steps: '[{"node":"done","type":"end","exit":null}]',
+							}),
+						]
+					}).flat(),
+					{ commandId: "seed-workflow-history", expectedVersion: 1 },
+				)
+				.pipe(Effect.orDie)
+			yield* (yield* AutomationRunView)
+				.waitFor(ref, { recorded: { gte: 50 } }, { timeout: "10 seconds" })
+				.pipe(Effect.orDie)
+			const updated = yield* call<AutomationBody>(apiFetch, "POST", automation, {
+				start: "review",
+				nodes: {
+					review: {
+						type: "approve",
+						message: "Approve the item",
+						then: { approved: "done", declined: null, timed_out: null },
+					},
+					done: { type: "end" },
+				},
+			})
+			expect(updated.status).toBe(200)
+			const queued = yield* call<RunBody>(apiFetch, "POST", `${automation}/run`)
+			expect(queued.status).toBe(201)
+			const waiting = yield* call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${queued.body.id}`)
+			expect(waiting.body).toMatchObject({ run: 51, status: "waiting" })
+
+			const controls = yield* AutomationRunControl
+			let laterReads = 0
+			const { fetch: observedApi } = yield* makeApiHandler.pipe(
+				Effect.provideService(AutomationRunControl, {
+					...controls,
+					get: (target) => {
+						if (target === queued.body.id) {
+							laterReads += 1
+						}
+						return controls.get(target)
+					},
+				}),
+			)
+			const first = yield* call<{ data: ReadonlyArray<RunBody>; next_page: string | null }>(
+				observedApi,
+				"GET",
+				`${automation}/runs?order=asc&limit=1`,
+			)
+			expect(first.status).toBe(200)
+			expect(first.body.data.map(({ run }) => run)).toEqual([1])
+			expect(first.body.next_page).toBe("1")
+			expect(laterReads).toBe(0)
+
+			const last = yield* call<{ data: ReadonlyArray<RunBody>; next_page: string | null }>(
+				observedApi,
+				"GET",
+				`${automation}/runs?order=desc&limit=1`,
+			)
+			expect(last.status).toBe(200)
+			expect(last.body.data).toMatchObject([{ id: queued.body.id, status: "waiting" }])
+			expect(laterReads).toBe(1)
+		}),
+	),
+)
 
 it("runs an on-demand automation and cancels its schedule without reviving stale alarms", () =>
 	run((apiFetch) =>
