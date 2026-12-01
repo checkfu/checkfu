@@ -49,13 +49,14 @@ it(
 			const tokenOne = "provider-fixture-one"
 			const tokenTwo = "provider-fixture-two"
 			let lastSession = ""
+			let lastAgent = ""
 			for (const [id, key] of [
 				[one, tokenOne],
 				[two, tokenTwo],
 			] as const) {
 				const result = await api.apiFetch(`${path}/${id}`, {
 					method: "PUT",
-					body: { provider: "openai", display_name: id, key },
+					body: { provider: "openai", display_name: "Letters", key },
 				})
 				expect(result.status, await result.clone().text()).toBe(200)
 				expect(await result.text()).not.toContain(key)
@@ -68,6 +69,7 @@ it(
 					environment_id: environment.id,
 				})
 				lastSession = session.id
+				lastAgent = agent.id
 				const selectRuntime = (harness: string, model: string) =>
 					api.apiFetch(`/v1/sessions/${session.id}/runtime`, {
 						method: "POST",
@@ -99,6 +101,36 @@ it(
 				`Bearer ${tokenOne}`,
 				`Bearer ${tokenTwo}`,
 			])
+			const latest = await api.apiFetch(`/v1/agents/${lastAgent}`, {
+				method: "POST",
+				body: { model: { id: "gpt-4o-mini", provider_credential_id: one } },
+			})
+			expect([200, 202]).toContain(latest.status)
+			await expect
+				.poll(async () => (await api.apiJson(`/v1/agents/${lastAgent}`)).body)
+				.toMatchObject({
+					version: 2,
+					model: { provider_credential_id: one },
+				})
+			const versionPath = `/v1/agents/${lastAgent}/versions?limit=1`
+			const versions = await api.apiJson<{ readonly next_page: string }>(versionPath)
+			expect(versions).toMatchObject({
+				status: 200,
+				body: {
+					data: [{ version: 2, model: { provider_credential_id: one } }],
+				},
+			})
+			expect(typeof versions.body.next_page).toBe("string")
+			expect(
+				await api.apiJson(`${versionPath}&page=${encodeURIComponent(versions.body.next_page)}`),
+			).toMatchObject({
+				status: 200,
+				body: { data: [{ version: 1, model: { provider_credential_id: two } }], next_page: null },
+			})
+			expect(await api.apiJson(`/v1/sessions/${lastSession}`)).toMatchObject({
+				status: 200,
+				body: { agent: { id: lastAgent, version: 1, model: { provider_credential_id: two } } },
+			})
 			const usagePath = `/v1/sessions/${lastSession}/usage`
 			const beforeRevocation = await api.apiJson(usagePath)
 			expect(beforeRevocation).toMatchObject({
