@@ -35,6 +35,7 @@ import type { IncomingAutomationEvent } from "./IncomingAutomationEvent.ts"
 import { SuspendAutomation } from "./SuspendAutomation.command.ts"
 import { AutomationUnpaused, ResumeAutomation } from "./ResumeAutomation.command.ts"
 import { AutomationUpdated, AutomationRevisionConflict } from "./UpdateAutomation.command.ts"
+import { automationScheduleFields } from "./Schedule.ts"
 import type { AutomationRunReplay } from "./RunAutomation.command.ts"
 
 export const AutomationState = Schema.Struct({
@@ -51,6 +52,7 @@ export const AutomationState = Schema.Struct({
 	environment_id: Schema.String,
 	schedule_expression: Schema.String,
 	schedule_timezone: Schema.String,
+	schedule_once_at: Schema.optionalKey(NonNegativeInt),
 })
 export type AutomationState = typeof AutomationState.Type
 
@@ -159,7 +161,8 @@ export class Automation extends Domain.Aggregate("Automation", {
 				before.status === "active",
 				command.activation === before.activation,
 				command.scheduled_at > before.last_scheduled_at,
-				before.schedule_expression !== "",
+				before.schedule_expression !== "" ||
+					(before.schedule_once_at ?? 0) === command.scheduled_at,
 				after.runs === before.runs + 1,
 				after.last_scheduled_at === command.scheduled_at,
 			].every((ok) => ok)
@@ -320,7 +323,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 		FireAutomation: (state, cmd, ctx) => {
 			if (
 				state.status !== "active" ||
-				state.schedule_expression === "" ||
+				(state.schedule_expression === "" && (state.schedule_once_at ?? 0) !== cmd.scheduled_at) ||
 				cmd.activation !== state.activation ||
 				cmd.scheduled_at <= state.last_scheduled_at
 			) {
@@ -330,7 +333,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 		},
 		SuspendAutomation: (state, cmd) =>
 			state.status === "active" &&
-			state.schedule_expression !== "" &&
+			(state.schedule_expression !== "" || (state.schedule_once_at ?? 0) > 0) &&
 			(cmd.expected_activation === undefined || cmd.expected_activation === state.activation)
 				? [new AutomationPaused({ reason: cmd.reason })]
 				: [],
@@ -430,8 +433,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 						agent_id: e.agent_id,
 						agent_version: e.agent_version,
 						environment_id: e.environment_id,
-						schedule_expression: e.schedule?.expression ?? "",
-						schedule_timezone: e.schedule?.timezone ?? "",
+						...automationScheduleFields(e.schedule),
 					}
 				: state,
 		"automation.paused": (state) =>
@@ -449,8 +451,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 						agent_id: e.agent_id,
 						agent_version: e.agent_version,
 						environment_id: e.environment_id,
-						schedule_expression: e.schedule?.expression ?? "",
-						schedule_timezone: e.schedule?.timezone ?? "",
+						...automationScheduleFields(e.schedule),
 					}
 				: state,
 		"automation.archived": (state) =>

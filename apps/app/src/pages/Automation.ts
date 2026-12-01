@@ -27,6 +27,7 @@ import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { signInSearch } from "../return-to.ts"
 import { automationInputs } from "./AutomationInputs.ts"
 import { AutomationWorkflow, automationTrace } from "./AutomationWorkflow.ts"
+import { AutomationDecisionFeedback } from "./AutomationDecisionFeedback.ts"
 
 const styles = stylex.create({
 	main: { display: "flex", flexDirection: "column", gap: space.xl },
@@ -521,12 +522,31 @@ export const Automation = Html.component({
 									{
 										key: "path",
 										heading: "Path",
-										cell: ({ steps }) =>
+										cell: ({ id, steps }) =>
 											steps === undefined || steps.length === 0
 												? "—"
 												: h.details.children(
 														h.summary.children("Show path"),
 														automationTrace(h, steps),
+														...steps.flatMap((step) => {
+															if (step.type !== "decide" || step.probabilities === undefined) {
+																return []
+															}
+															const names = Object.keys(step.probabilities)
+															const options = names.every((name) => /^\d+$/u.test(name))
+																? ["pass", "fail"]
+																: names
+															return [
+																AutomationDecisionFeedback(h, {
+																	props: {
+																		automation: automation.id,
+																		run: id,
+																		node: step.node,
+																		options,
+																	},
+																}),
+															]
+														}),
 													),
 									},
 									{
@@ -566,7 +586,7 @@ export const Automation = Html.component({
 					.children(label)
 			const guidance =
 				automation.status === "paused" ? pauseGuidance(automation.pause_reason) : undefined
-			const zone = automation.schedule?.timezone ?? "UTC"
+			const zone = automation.schedule?.type === "cron" ? automation.schedule.timezone : "UTC"
 			const queued = model.queuedRun
 			const endpoint = hrefWith("/integrations", { automation: automation.id })
 			const stillQueued = queued !== null && !runs?.items.some(({ run }) => run === queued)
@@ -674,7 +694,13 @@ export const Automation = Html.component({
 										automation.schedule === null
 											? [h.span.attrs(sx(ui.muted)).children("On demand")]
 											: [
-													h.span.attrs(sx(ui.code)).children(automation.schedule.expression),
+													h.span
+														.attrs(sx(ui.code))
+														.children(
+															automation.schedule.type === "cron"
+																? automation.schedule.expression
+																: firingLabel(automation.schedule.at, "UTC"),
+														),
 													" ",
 													h.span.attrs(sx(ui.muted)).children(zone),
 												],

@@ -1181,11 +1181,18 @@ export const Timezone = Schema.String.check(
 	Schema.isMaxLength(MAX_TIMEZONE_LENGTH),
 )
 
-export const AutomationSchedule = Schema.Struct({
+export const AutomationCronSchedule = Schema.Struct({
 	type: Schema.Literal("cron"),
 	expression: CronExpression,
 	timezone: Timezone,
 })
+export const AutomationOnceSchedule = Schema.Struct({
+	type: Schema.Literal("once"),
+	at: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(35)).annotate({
+		format: "date-time",
+	}),
+})
+export const AutomationSchedule = Schema.Union([AutomationCronSchedule, AutomationOnceSchedule])
 export type AutomationSchedule = typeof AutomationSchedule.Type
 
 export const AutomationTrigger = Schema.Literals(["schedule", "manual"])

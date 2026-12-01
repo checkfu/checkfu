@@ -10,7 +10,11 @@ import * as NodeServices from "@effect/platform-node/NodeServices"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { AutomationId, sessionIdOfNextRun } from "../src/Automation/Automation.id.ts"
-import { isUsableSchedule, upcomingOccurrences } from "../src/Automation/Schedule.ts"
+import {
+	isUsableAutomationSchedule,
+	onceTime,
+	upcomingOccurrences,
+} from "../src/Automation/Schedule.ts"
 import { isUsableGraphText } from "../src/Automation/Graph.ts"
 import {
 	AutomationRuns,
@@ -216,7 +220,8 @@ describe("Automation runs Z3 formal verification", () => {
 					walks: { count: 200, length: 12 },
 					opaque: [
 						sessionIdOfNextRun,
-						isUsableSchedule,
+						isUsableAutomationSchedule,
+						onceTime,
 						isUsableGraphText,
 						upcomingOccurrences,
 						decodeMcpServers,

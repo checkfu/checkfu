@@ -90,6 +90,8 @@ To wait for a signal, use `until: { signal: "ready", timeout: 3600 }` with `out`
 
 ## Run and inspect an Automation
 
+Use `schedule: { type: "once", at: "2027-01-05T14:00:00Z" }` to run at one UTC instant. The schedule retires after firing. In the dashboard, enter the timestamp in **Run once at**.
+
 A manual run works while the Automation is paused and leaves its schedule as configured. You can also trigger an Automation from GitHub, Linear, Notion, Discord, or a signed webhook; see [Start an automation from an incoming integration](/guides/incoming-integrations). Use a stable idempotency key to recover the same run after an uncertain response.
 
 For a manual run with `trigger.body`, use `checkfu automations run-with-input --automation-id "$AUTOMATION_ID" --input '{"title":"Review this issue"}'` or call `client.automations.runWithInput(automationId, { input })`. Retry with the same key and input to recover the original run.
@@ -132,6 +134,8 @@ Set `AUTOMATION_RUN_KEY` from your saved key when using the SDK.
 A run with `status: "started"` opened its terminal agent session. A `succeeded` run finished the graph and can carry a `result` from an `end` node. A `skipped` run followed an exit that stops the path. A `failed` run carries an `error`. A waiting run shows its node and deadline in `wait`. Use `steps` to read the path, probabilities, and any sessions the workflow waited for. [Automation webhooks](/concepts/webhooks#events) report these transitions.
 
 For a skipped delivery that should have run, select **Run anyway**. The new run uses the saved delivery with the current automation configuration and records the original ID in `rerun_of`. By default it goes directly to the agent. You can choose a starting node with `checkfu automation-runs rerun --automation-run-id "$AUTOMATION_RUN_ID" --start worth`. References to steps before that node render empty.
+
+For a typed decision, label the expected answer with `POST /v1/automation_runs/{automation_run_id}/steps/{node}/feedback`. `GET /v1/automations/{automation_id}/nodes/{node}/calibration` compares accuracy and abstention at several thresholds. It reuses recorded probabilities when the question and provider are unchanged. If they change, it sends the original decision inputs to the current provider. Clear the node's labels with `DELETE /v1/automations/{automation_id}/nodes/{node}/feedback`.
 
 ```sh
 checkfu automations list

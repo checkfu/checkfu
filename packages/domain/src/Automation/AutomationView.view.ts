@@ -15,7 +15,7 @@ import { AutomationPaused } from "./PauseAutomation.command.ts"
 import { AutomationRunStarted } from "./RecordAutomationRunStarted.command.ts"
 import { AutomationRunSkipped } from "./RouteAutomationRun.command.ts"
 import { AutomationFired } from "./RunAutomation.command.ts"
-import { UPCOMING_FIRINGS, upcomingOccurrences } from "./Schedule.ts"
+import { UPCOMING_FIRINGS, upcomingOccurrences, automationScheduleFields } from "./Schedule.ts"
 import { AutomationUnpaused } from "./ResumeAutomation.command.ts"
 import { AutomationUpdated } from "./UpdateAutomation.command.ts"
 
@@ -33,18 +33,20 @@ export const AutomationViewState = Schema.Struct({
 })
 export type AutomationSnapshot = typeof AutomationViewState.Type
 
-const upcomingAfter = (schedule: AutomationSnapshot["schedule"], at: DateTime.Utc) =>
-	schedule === null
-		? []
-		: upcomingOccurrences(
-				schedule.expression,
-				schedule.timezone,
-				DateTime.toEpochMillis(at),
-				UPCOMING_FIRINGS,
-			)
+const upcomingAfter = (schedule: AutomationSnapshot["schedule"], at: DateTime.Utc) => {
+	if (schedule === null) {
+		return []
+	}
+	const after = DateTime.toEpochMillis(at)
+	if (schedule.type === "once") {
+		const scheduled = automationScheduleFields(schedule).schedule_once_at
+		return scheduled > after ? [scheduled] : []
+	}
+	return upcomingOccurrences(schedule.expression, schedule.timezone, after, UPCOMING_FIRINGS)
+}
 
 export class AutomationView extends Domain.View("AutomationView", {
-	version: 9,
+	version: 10,
 	from: [Automation],
 	key: Automation,
 	state: Schema.NullOr(AutomationViewState),
@@ -147,7 +149,11 @@ export class AutomationView extends Domain.View("AutomationView", {
 						...state,
 						runs: e.run,
 						upcoming:
-							e.trigger === "schedule" ? upcomingAfter(state.schedule, ctx.at) : state.upcoming,
+							e.trigger === "manual"
+								? state.upcoming
+								: state.schedule?.type === "once"
+									? []
+									: upcomingAfter(state.schedule, ctx.at),
 						last_run_at: ctx.at,
 						...(e.trigger === "schedule" ? { last_scheduled_run_at: ctx.at } : {}),
 						updated_at: ctx.at,

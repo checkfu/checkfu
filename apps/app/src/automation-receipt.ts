@@ -2,6 +2,26 @@ import type { UpdateAutomationBody } from "@checkfu/sdk/Api"
 import type { JsonAutomation } from "@checkfu/sdk/client"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 
+const scheduleMatches = (
+	current: JsonAutomation["schedule"],
+	requested: UpdateAutomationBody["schedule"],
+) => {
+	if (requested === undefined) {
+		return true
+	}
+	if (requested === null) {
+		return current === null
+	}
+	if (requested.type === "once") {
+		return current?.type === "once" && Date.parse(current.at) === Date.parse(requested.at)
+	}
+	return (
+		current?.type === "cron" &&
+		(requested.expression === undefined || current.expression === requested.expression) &&
+		(requested.timezone === undefined || current.timezone === requested.timezone)
+	)
+}
+
 export const showsChanges = (automation: JsonAutomation, changes: UpdateAutomationBody): boolean =>
 	[
 		changes.name === undefined || automation.name === changes.name,
@@ -15,14 +35,7 @@ export const showsChanges = (automation: JsonAutomation, changes: UpdateAutomati
 		changes.environment_id === undefined || automation.environment_id === changes.environment_id,
 		changes.initial_events === undefined ||
 			canonicalJson(automation.initial_events) === canonicalJson(changes.initial_events),
-		changes.schedule === undefined ||
-			(changes.schedule === null
-				? automation.schedule === null
-				: automation.schedule !== null &&
-					(changes.schedule.expression === undefined ||
-						automation.schedule.expression === changes.schedule.expression) &&
-					(changes.schedule.timezone === undefined ||
-						automation.schedule.timezone === changes.schedule.timezone)),
+		scheduleMatches(automation.schedule, changes.schedule),
 		changes.resources === undefined ||
 			canonicalJson(automation.resources) === canonicalJson(changes.resources),
 		changes.vault_ids === undefined ||

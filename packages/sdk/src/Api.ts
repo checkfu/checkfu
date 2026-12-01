@@ -75,6 +75,7 @@ import {
 	AutomationName,
 	AutomationNodeId,
 	AutomationNodes,
+	AutomationOnceSchedule,
 	AutomationRunError,
 	AutomationRunStatus,
 	AutomationRunStep,
@@ -1025,7 +1026,7 @@ export const CreateAutomationBody = Schema.Struct({
 	schedule: Schema.optionalKey(
 		Schema.NullOr(AutomationSchedule).annotate({
 			description:
-				"When the automation fires: a cron expression that names a single minute, so it fires at most once per clock hour, read in an IANA time zone name such as America/New_York. Omit it or send null to run this automation only on demand or from incoming integrations.",
+				"Use a cron expression with a single minute and an IANA timezone, or type once with a UTC timestamp in at. Omit the schedule or send null for manual and incoming runs.",
 		}),
 	),
 	resources: Schema.optionalKey(automationSessionFields.resources),
@@ -1063,11 +1064,14 @@ export const UpdateAutomationBody = Schema.Struct({
 	),
 	schedule: Schema.optionalKey(
 		Schema.NullOr(
-			Schema.Struct({
-				type: Schema.optionalKey(Schema.Literal("cron")),
-				expression: Schema.optionalKey(CronExpression),
-				timezone: Schema.optionalKey(Timezone),
-			}),
+			Schema.Union([
+				Schema.Struct({
+					type: Schema.optionalKey(Schema.Literal("cron")),
+					expression: Schema.optionalKey(CronExpression),
+					timezone: Schema.optionalKey(Timezone),
+				}),
+				AutomationOnceSchedule,
+			]),
 		).annotate({
 			description:
 				"New schedule, with the same rules as on create, or null to remove the schedule. A field left out keeps its value when a schedule is already set; when adding a schedule to an unscheduled automation, supply both expression and timezone. On an active automation the next firing moves to it.",
@@ -1469,6 +1473,21 @@ export const AutomationDeliveryResource = Schema.Struct({
 	event: Schema.NullOr(Schema.String),
 	body: Schema.Json,
 }).annotate({ identifier: "AutomationDelivery" })
+
+export const AutomationDecisionCalibration = Schema.Struct({
+	samples: NonNegativeInt,
+	ignored: NonNegativeInt,
+	suggested_sure_at: Schema.NullOr(Schema.Finite),
+	candidates: Schema.Array(
+		Schema.Struct({
+			sure_at: Schema.Finite,
+			accepted: NonNegativeInt,
+			correct: NonNegativeInt,
+			accuracy: Schema.NullOr(Schema.Finite),
+			abstention: Schema.NullOr(Schema.Finite),
+		}),
+	),
+}).annotate({ identifier: "AutomationDecisionCalibration" })
 
 export const TestAutomationBody = Schema.Struct({
 	...automationGraphFields,
@@ -3835,6 +3854,73 @@ const Automations = HttpApiGroup.make("automations")
 				"x-forge-method-name": "resolveApproval",
 				"x-checkfu-endpoint": { group: "automations", endpoint: "resolveApproval" },
 				"x-checkfu-mcp": { name: "automationRuns_resolveApproval" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post(
+			"labelDecision",
+			"/v1/automation_runs/:automation_run_id/steps/:node/feedback",
+			{
+				params: { automation_run_id: ResourceId, node: AutomationNodeId },
+				payload: Schema.Struct({ expected_exit: AutomationNodeId }),
+				success: Schema.Struct({
+					run_id: ResourceId,
+					node: AutomationNodeId,
+					expected_exit: AutomationNodeId,
+				}),
+				error: BodyErrors,
+			},
+		)
+			.annotate(OpenApi.Summary, "Label a workflow decision")
+			.annotate(
+				OpenApi.Description,
+				"Save the expected exit for a recorded typed decision. Each node keeps its newest 500 labels.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "automationRuns",
+				"x-forge-method-name": "labelDecision",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "labelDecision" },
+				"x-checkfu-mcp": { name: "automationRuns_labelDecision" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get(
+			"calibrateDecision",
+			"/v1/automations/:automation_id/nodes/:node/calibration",
+			{
+				params: { automation_id: AutomationId, node: AutomationNodeId },
+				success: AutomationDecisionCalibration,
+				error: HandlerErrors,
+			},
+		)
+			.annotate(OpenApi.Summary, "Compare thresholds for a workflow decision")
+			.annotate(
+				OpenApi.Description,
+				"Compare labelled examples at candidate thresholds. When the question or its provider changes, the examples are evaluated against the current question.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "automations",
+				"x-forge-method-name": "calibration",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "calibrateDecision" },
+				"x-checkfu-mcp": { name: "automations_calibration" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.delete(
+			"clearDecisionLabels",
+			"/v1/automations/:automation_id/nodes/:node/feedback",
+			{
+				params: { automation_id: AutomationId, node: AutomationNodeId },
+				success: Schema.Struct({ cleared: Schema.Literal(true) }),
+				error: HandlerErrors,
+			},
+		)
+			.annotate(OpenApi.Summary, "Clear a workflow node's calibration labels")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "automations",
+				"x-forge-method-name": "clearDecisionLabels",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "clearDecisionLabels" },
+				"x-checkfu-mcp": { name: "automations_clearDecisionLabels" },
 			}),
 	)
 	.add(

@@ -137,10 +137,31 @@
 					"additionalProperties": false
 				},
 				{
+					"type": "object",
+					"properties": {
+						"type": {
+							"type": "string",
+							"enum": ["once"]
+						},
+						"at": {
+							"type": "string",
+							"minLength": 1,
+							"allOf": [
+								{
+									"maxLength": 35,
+									"format": "date-time"
+								}
+							]
+						}
+					},
+					"required": ["type", "at"],
+					"additionalProperties": false
+				},
+				{
 					"type": "null"
 				}
 			],
-			"description": "When the automation fires: a cron expression that names a single minute, so it fires at most once per clock hour, read in an IANA time zone name such as America/New_York. Omit it or send null to run this automation only on demand or from incoming integrations."
+			"description": "Use a cron expression with a single minute and an IANA timezone, or type once with a UTC timestamp in at. Omit the schedule or send null for manual and incoming runs."
 		},
 		"resources": {
 			"type": "array",

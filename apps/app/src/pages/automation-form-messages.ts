@@ -4,7 +4,14 @@ import { Automation, CustomTools, Draft } from "../effect-ui/AutomationData.ts"
 import { AddKind, ResourceRow, Workspace } from "../effect-ui/WorkspaceData.ts"
 
 const Kind = Schema.Literals(["agent", "environment", "vault"])
-export const Text = Schema.Literals(["name", "description", "message", "expression", "timezone"])
+export const Text = Schema.Literals([
+	"name",
+	"description",
+	"message",
+	"expression",
+	"timezone",
+	"onceAt",
+])
 export const Receipt = Schema.Struct({
 	id: Schema.String,
 	signedOut: Schema.Boolean,

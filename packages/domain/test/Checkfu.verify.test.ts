@@ -54,7 +54,11 @@ import { AutomationId, sessionIdOfNextRun } from "../src/Automation/Automation.i
 import { AutomationCapacity } from "../src/Automation/AutomationCapacity.aggregate.ts"
 import { AutomationRunView } from "../src/Automation/AutomationRunView.view.ts"
 import { AutomationView } from "../src/Automation/AutomationView.view.ts"
-import { isUsableSchedule, upcomingOccurrences } from "../src/Automation/Schedule.ts"
+import {
+	isUsableAutomationSchedule,
+	onceTime,
+	upcomingOccurrences,
+} from "../src/Automation/Schedule.ts"
 import { isUsableGraphText } from "../src/Automation/Graph.ts"
 import { AddArtifactVersion } from "../src/Artifact/AddArtifactVersion.command.ts"
 import { Artifact } from "../src/Artifact/Artifact.aggregate.ts"
@@ -696,7 +700,8 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 				allow: ALLOW_EXPLORATION,
 				opaque: [
 					sessionIdOfNextRun,
-					isUsableSchedule,
+					isUsableAutomationSchedule,
+					onceTime,
 					isUsableGraphText,
 					upcomingOccurrences,
 					decodeMcpServers,
@@ -1364,7 +1369,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 				row.state.name,
 				row.state.agent_version,
 				row.state.activation,
-				row.state.schedule?.expression ?? "",
+				row.state.schedule?.type === "cron" ? row.state.schedule.expression : "",
 			]),
 		).toEqual([["Updated Automation", 1, 1, "0 12 * * *"]])
 		expect(

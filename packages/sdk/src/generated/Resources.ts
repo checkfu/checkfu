@@ -273,6 +273,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"automations", "getRunDelivery">,
 		EndpointJsonBody<"automations", "getRunDelivery">
 	>
+	readonly "automationRuns.labelDecision": OperationShape<
+		EndpointParams<"automations", "labelDecision">,
+		EndpointQuery<"automations", "labelDecision">,
+		RequestBody<"automations", "labelDecision">,
+		EndpointSuccess<"automations", "labelDecision">,
+		EndpointJsonSuccess<"automations", "labelDecision">,
+		EndpointJsonBody<"automations", "labelDecision">
+	>
 	readonly "automationRuns.list": OperationShape<
 		EndpointParams<"automations", "listAutomationRuns">,
 		RelaxOptionalProps<EndpointQuery<"automations", "listAutomationRuns">>,
@@ -320,6 +328,22 @@ export interface CheckfuOperations {
 		EndpointSuccess<"automations", "archive">,
 		EndpointJsonSuccess<"automations", "archive">,
 		EndpointJsonBody<"automations", "archive">
+	>
+	readonly "automations.calibration": OperationShape<
+		EndpointParams<"automations", "calibrateDecision">,
+		EndpointQuery<"automations", "calibrateDecision">,
+		RequestBody<"automations", "calibrateDecision">,
+		EndpointSuccess<"automations", "calibrateDecision">,
+		EndpointJsonSuccess<"automations", "calibrateDecision">,
+		EndpointJsonBody<"automations", "calibrateDecision">
+	>
+	readonly "automations.clearDecisionLabels": OperationShape<
+		EndpointParams<"automations", "clearDecisionLabels">,
+		EndpointQuery<"automations", "clearDecisionLabels">,
+		RequestBody<"automations", "clearDecisionLabels">,
+		EndpointSuccess<"automations", "clearDecisionLabels">,
+		EndpointJsonSuccess<"automations", "clearDecisionLabels">,
+		EndpointJsonBody<"automations", "clearDecisionLabels">
 	>
 	readonly "automations.create": OperationShape<
 		EndpointParams<"automations", "create">,
@@ -2213,6 +2237,56 @@ export class EffectAutomationRunsResource {
 		)
 	}
 
+	/** Save the expected exit for a recorded typed decision. Each node keeps its newest 500 labels. */
+	labelDecision(
+		automationRunId: PathParam<"automations", "labelDecision", "automation_run_id">,
+		node: PathParam<"automations", "labelDecision", "node">,
+		params: RequestBody<"automations", "labelDecision">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"automations", "labelDecision">>, CheckfuSdkError>
+	labelDecision(
+		automationRunId: PathParam<"automations", "labelDecision", "automation_run_id">,
+		node: PathParam<"automations", "labelDecision", "node">,
+		params: RequestBody<"automations", "labelDecision">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"automations", "labelDecision">, CheckfuSdkError>
+	labelDecision(
+		automationRunId: PathParam<"automations", "labelDecision", "automation_run_id">,
+		node: PathParam<"automations", "labelDecision", "node">,
+		params: RequestBody<"automations", "labelDecision">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"automations", "labelDecision">
+		| WithResponse<EndpointSuccess<"automations", "labelDecision">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("automations", "labelDecision", {
+					automation_run_id: automationRunId,
+					node,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("automationRuns.labelDecision", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.automationRuns.labelDecision",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.automations.labelDecision({
+									params: pathParams,
+									payload: dropUndefinedKeys<EndpointBody<"automations", "labelDecision">>(params),
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
 	/** List recorded runs across automations, newest first. Filter by automation ID or run status. */
 	list(
 		params: RelaxOptionalProps<EndpointQuery<"automations", "listAutomationRuns">> | undefined,
@@ -2672,6 +2746,98 @@ export class EffectAutomationsResource {
 									}),
 							),
 							{ kind: "archive" },
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Compare labelled examples at candidate thresholds. When the question or its provider changes, the examples are evaluated against the current question. */
+	calibration(
+		automationId: PathParam<"automations", "calibrateDecision", "automation_id">,
+		node: PathParam<"automations", "calibrateDecision", "node">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"automations", "calibrateDecision">>, CheckfuSdkError>
+	calibration(
+		automationId: PathParam<"automations", "calibrateDecision", "automation_id">,
+		node: PathParam<"automations", "calibrateDecision", "node">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"automations", "calibrateDecision">, CheckfuSdkError>
+	calibration(
+		automationId: PathParam<"automations", "calibrateDecision", "automation_id">,
+		node: PathParam<"automations", "calibrateDecision", "node">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"automations", "calibrateDecision">
+		| WithResponse<EndpointSuccess<"automations", "calibrateDecision">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("automations", "calibrateDecision", {
+					automation_id: automationId,
+					node,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("automations.calibration", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.automations.calibration",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.automations.calibrateDecision({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Clear a workflow node's calibration labels */
+	clearDecisionLabels(
+		automationId: PathParam<"automations", "clearDecisionLabels", "automation_id">,
+		node: PathParam<"automations", "clearDecisionLabels", "node">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"automations", "clearDecisionLabels">>, CheckfuSdkError>
+	clearDecisionLabels(
+		automationId: PathParam<"automations", "clearDecisionLabels", "automation_id">,
+		node: PathParam<"automations", "clearDecisionLabels", "node">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"automations", "clearDecisionLabels">, CheckfuSdkError>
+	clearDecisionLabels(
+		automationId: PathParam<"automations", "clearDecisionLabels", "automation_id">,
+		node: PathParam<"automations", "clearDecisionLabels", "node">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"automations", "clearDecisionLabels">
+		| WithResponse<EndpointSuccess<"automations", "clearDecisionLabels">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("automations", "clearDecisionLabels", {
+					automation_id: automationId,
+					node,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("automations.clearDecisionLabels", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.automations.clearDecisionLabels",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.automations.clearDecisionLabels({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
 						),
 					),
 			),
@@ -7203,6 +7369,21 @@ export class AutomationRunsResource {
 		)
 	}
 
+	/** Save the expected exit for a recorded typed decision. Each node keeps its newest 500 labels. */
+	labelDecision(
+		automationRunId: PathParam<"automations", "labelDecision", "automation_run_id">,
+		node: PathParam<"automations", "labelDecision", "node">,
+		params: RequestBody<"automations", "labelDecision">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"automations", "labelDecision">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectAutomationRunsResource(effectRuntime).labelDecision(automationRunId, node, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
 	/** List recorded runs across automations, newest first. Filter by automation ID or run status. */
 	list(
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "listAutomationRuns">>,
@@ -7348,6 +7529,34 @@ export class AutomationsResource {
 	): APIPromise<EndpointJsonSuccess<"automations", "archive">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationsResource(effectRuntime).archive(automationId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Compare labelled examples at candidate thresholds. When the question or its provider changes, the examples are evaluated against the current question. */
+	calibration(
+		automationId: PathParam<"automations", "calibrateDecision", "automation_id">,
+		node: PathParam<"automations", "calibrateDecision", "node">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"automations", "calibrateDecision">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectAutomationsResource(effectRuntime).calibration(automationId, node, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Clear a workflow node's calibration labels */
+	clearDecisionLabels(
+		automationId: PathParam<"automations", "clearDecisionLabels", "automation_id">,
+		node: PathParam<"automations", "clearDecisionLabels", "node">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"automations", "clearDecisionLabels">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectAutomationsResource(effectRuntime).clearDecisionLabels(automationId, node, {
 				...effectOpts,
 				withResponse: true,
 			}),

@@ -4,7 +4,11 @@ import { AutomationId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
 import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
-import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
+import {
+	JudgmentNetworkInTest,
+	makeTestServer,
+	TEST_API_KEY,
+} from "../../mcp/test/helpers/McpHarness.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
@@ -20,6 +24,12 @@ it.skipIf(!required && !chrome)(
 			Effect.gen(function* () {
 				const { apiFetch } = yield* makeTestServer.pipe(
 					Effect.provideService(IsSupportedAgentModel, () => true),
+					Effect.provideService(JudgmentNetworkInTest, async () =>
+						Response.json({
+							answers: { answer: { type: "noul", noul: 0.1 } },
+							usage: { input_tokens: 10 },
+						}),
+					),
 				)
 				yield* Effect.promise(async () => {
 					const client = new Checkfu({
@@ -133,6 +143,45 @@ it.skipIf(!required && !chrome)(
 								status: "skipped",
 							})
 							expect(runs.data).toMatchObject([{ status: "skipped", session_id: null }])
+							const current = await client.automations.retrieve(automation.id)
+							await client.waitForPending(
+								await client.automations.update(automation.id, {
+									revision: current.revision,
+									start: "gate",
+									nodes: {
+										gate: {
+											type: "decide",
+											input: "Issue selected for review",
+											question: { type: "yes_no", ask: "Review this issue?" },
+											then: { yes: "agent", no: null, unsure: null },
+										},
+										agent: { type: "agent" },
+									},
+								}),
+							)
+							const queued = await client.automations.run(automation.id)
+							expect((await client.automationRuns.retrieve(queued.id)).steps[0]?.exit).toBe("no")
+							await send("Page.reload")
+							await see("Label decision at gate")
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+								const label = Array.from(document.querySelectorAll("summary")).find(summary => summary.textContent.trim() === "Label decision at gate")
+								if (!label) return false
+								label.parentElement.parentElement.open = true
+								label.click()
+								const choice = label.parentElement.querySelector("select")
+								if (!choice) return false
+								choice.value = "yes"
+								choice.dispatchEvent(new Event("change", { bubbles: true }))
+								return true
+							})()`),
+								"selecting the expected decision answer",
+							)
+							await click("Save answer")
+							await see("Answer saved")
+							await click("Compare thresholds")
+							await see("1 labelled examples")
 						}),
 					)
 				})

@@ -1028,6 +1028,154 @@ it(
 	},
 )
 
+it("fires a one-time schedule once and retires its alarm", { timeout: 60_000 }, () => {
+	let now = Date.parse(NOW)
+	const platform = InMemory.make({ now: () => now })
+	const at = new Date(now + 60_000).toISOString()
+	return run(
+		(apiFetch) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const automation = {
+					name: "Once",
+					agent: agentId,
+					environment_id: environmentId,
+					initial_events: message("Finish."),
+					start: "end",
+					nodes: { end: { type: "end", result: "once" } },
+				}
+				const invalid = yield* call<ErrorBody>(apiFetch, "POST", "/v1/automations", {
+					...automation,
+					schedule: { type: "once", at: "2026-02-31T12:00:00Z" },
+				})
+				expect(invalid.status).toBe(400)
+				const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					...automation,
+					schedule: { type: "once", at },
+				})
+				expect(created.status).toBe(201)
+				expect(created.body).toMatchObject({
+					schedule: { type: "once", at },
+					upcoming_runs_at: [at],
+				})
+				yield* platform.control.drain
+				now += 60_001
+				yield* platform.control.drain
+				const path = `/v1/automations/${created.body.id}`
+				const runs = yield* settledRuns(apiFetch, created.body.id, 1)
+				expect(runs.body).toMatchObject({
+					data: [
+						{
+							status: "succeeded",
+							result: "once",
+							trigger: { type: "schedule", scheduled_at: at },
+						},
+					],
+				})
+				now += 3_600_000
+				yield* platform.control.drain
+				const settled = yield* call(apiFetch, "GET", path)
+				expect(settled.body).toMatchObject({
+					run_count: 1,
+					pause_reason: "schedule_exhausted",
+					upcoming_runs_at: [],
+				})
+			}),
+		platform,
+	)
+})
+
+it(
+	"calibrates labelled decisions from saved predictions and replays them after a question edit",
+	{ timeout: 60_000 },
+	() => {
+		const requests: Array<string> = []
+		const judge: typeof fetch = async (input, init) => {
+			const body = Schema.decodeUnknownSync(Schema.Struct({ state: Schema.String }))(
+				await new Request(input, init).json(),
+			)
+			requests.push(body.state)
+			return Response.json({
+				answers: { answer: { type: "noul", noul: body.state === "keep" ? 0.93 : 0.58 } },
+				usage: { input_tokens: 10 },
+			})
+		}
+		return run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const { agentId, environmentId } = yield* prerequisites(apiFetch)
+					const graph = {
+						start: "gate",
+						nodes: {
+							gate: {
+								type: "decide",
+								input: "{{trigger.body.item}}",
+								question: { type: "yes_no", ask: "Keep this?" },
+								then: { yes: "done", no: null, unsure: null },
+							},
+							done: { type: "end" },
+						},
+					} satisfies AutomationGraph
+					const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						...graph,
+						name: "Calibrate",
+						agent: agentId,
+						environment_id: environmentId,
+						initial_events: message("Review."),
+					})
+					expect(saved.status).toBe(201)
+					const path = `/v1/automations/${saved.body.id}`
+					for (const [item, expected_exit] of [
+						["keep", "yes"],
+						["discard", "no"],
+					]) {
+						const queued = yield* call<RunBody>(apiFetch, "POST", `${path}/run_with_input`, {
+							input: { item },
+						})
+						const label = yield* call(
+							apiFetch,
+							"POST",
+							`/v1/automation_runs/${queued.body.id}/steps/gate/feedback`,
+							{ expected_exit },
+						)
+						expect(label.status).toBe(200)
+					}
+					const route = `${path}/nodes/gate/calibration`
+					const calibrated = yield* call(apiFetch, "GET", route)
+					expect(calibrated.body).toMatchObject({ samples: 2, ignored: 0, suggested_sure_at: 0.7 })
+					expect(calibrated.body).toHaveProperty("candidates")
+					expect(requests).toEqual(["keep", "discard"])
+					const updated = yield* call(apiFetch, "POST", path, {
+						start: graph.start,
+						nodes: {
+							...graph.nodes,
+							gate: {
+								...graph.nodes.gate,
+								question: { type: "yes_no", ask: "Does this meet the revised criteria?" },
+							},
+						},
+					})
+					expect(updated.status).toBe(200)
+					const replay = yield* call(apiFetch, "GET", route)
+					expect(replay.body).toEqual(calibrated.body)
+					expect(requests.slice(2).toSorted()).toEqual(["discard", "keep"])
+					const clear = yield* sendRequest(apiFetch, {
+						method: "DELETE",
+						path: `${path}/nodes/gate/feedback`,
+						headers: AUTH_HEADERS,
+					})
+					expect(clear.status).toBe(200)
+					expect((yield* call(apiFetch, "GET", route)).body).toMatchObject({
+						samples: 0,
+						suggested_sure_at: null,
+					})
+				}),
+			undefined,
+			judge,
+		)
+	},
+)
+
 it("lists settled runs across automations and filters their committed history", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {

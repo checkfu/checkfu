@@ -21,7 +21,7 @@ import {
 import { AUTOMATION_CAPACITY } from "./AutomationCapacity.id.ts"
 import { AutomationAlreadyExists, AutomationCreated } from "./CreateAutomation.command.ts"
 import { isUsableGraphText } from "./Graph.ts"
-import { isUsableSchedule } from "./Schedule.ts"
+import { automationScheduleFields, isUsableAutomationSchedule } from "./Schedule.ts"
 
 export class AdmitAutomationDecision extends Domain.Decision(AdmitAutomation, {
 	reads: {
@@ -40,13 +40,11 @@ export class AdmitAutomationDecision extends Domain.Decision(AdmitAutomation, {
 		if (automation.state.status !== "") {
 			return new AutomationAlreadyExists({ automation_id: automation.id })
 		}
-		if (
-			cmd.schedule !== null &&
-			!isUsableSchedule(cmd.schedule.expression, cmd.schedule.timezone)
-		) {
+		if (!isUsableAutomationSchedule(cmd.schedule)) {
+			const fields = automationScheduleFields(cmd.schedule)
 			return new AutomationScheduleUnusable({
-				expression: cmd.schedule.expression,
-				timezone: cmd.schedule.timezone,
+				expression: fields.schedule_expression,
+				timezone: fields.schedule_timezone,
 			})
 		}
 		if (!isUsableGraphText(cmd.graph, cmd.text)) {
@@ -90,8 +88,7 @@ export class AdmitAutomationDecision extends Domain.Decision(AdmitAutomation, {
 	},
 	transitions: {
 		AnAdmittedAutomationHasAUsableSchedule: ({ command }) =>
-			command.schedule === null ||
-			isUsableSchedule(command.schedule.expression, command.schedule.timezone),
+			isUsableAutomationSchedule(command.schedule),
 		AnAdmittedAutomationHasAUsableGraph: ({ command }) =>
 			isUsableGraphText(command.graph, command.text),
 		OnlyActiveAgentAndEnvironmentAdmitAutomation: ({ before, after }) =>

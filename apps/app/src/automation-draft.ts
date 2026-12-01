@@ -51,7 +51,7 @@ export const createBodyOf = (draft: AutomationDraft): CreateAutomationBody => {
 		agent: agentOf(draft),
 		environment_id: draft.environmentId,
 		initial_events: initialEvents(draft.message),
-		schedule: schedule.expression === "" && schedule.timezone === "" ? null : schedule,
+		schedule,
 		...(draft.context.resources.length === 0
 			? {}
 			: { resources: contextBody(draft.context).resources }),
@@ -73,6 +73,7 @@ export const changesOf = (base: AutomationDraft, draft: AutomationDraft): Update
 	const next = createBodyOf(draft)
 	const edited = (field: TextField) => fieldEdited(base, draft, field)
 	const nextSchedule = scheduleOf(draft)
+	const before = scheduleOf(base)
 	return {
 		...(edited("name") ? { name: next.name } : {}),
 		...(edited("description") ? { description: next.description ?? null } : {}),
@@ -82,17 +83,15 @@ export const changesOf = (base: AutomationDraft, draft: AutomationDraft): Update
 		...contextChanges(base.context, draft.context),
 		...(edited("environmentId") ? { environment_id: draft.environmentId } : {}),
 		...(edited("message") ? { initial_events: next.initial_events } : {}),
-		...(edited("expression") || edited("timezone")
+		...(canonicalJson(nextSchedule) !== canonicalJson(before)
 			? {
 					schedule:
-						nextSchedule.expression === "" && nextSchedule.timezone === ""
-							? null
-							: base.expression === "" && base.timezone === ""
-								? nextSchedule
-								: {
-										...(edited("expression") ? { expression: nextSchedule.expression } : {}),
-										...(edited("timezone") ? { timezone: nextSchedule.timezone } : {}),
-									},
+						nextSchedule?.type === "cron" && before?.type === "cron"
+							? {
+									...(edited("expression") ? { expression: nextSchedule.expression } : {}),
+									...(edited("timezone") ? { timezone: nextSchedule.timezone } : {}),
+								}
+							: nextSchedule,
 				}
 			: {}),
 	}
@@ -105,6 +104,10 @@ export const conflictsOf = (
 	current: JsonAutomation,
 	changes: UpdateAutomationBody,
 ) => {
+	const before = base.schedule
+	const after = current.schedule
+	const changed = changes.schedule
+	const cron = changed?.type === "once" ? undefined : changed
 	const fields = [
 		["Name", changes.name, base.name, current.name],
 		["Description", changes.description, base.description, current.description],
@@ -113,15 +116,21 @@ export const conflictsOf = (
 		["Message", changes.initial_events, messageOf(base), messageOf(current)],
 		[
 			"Schedule",
-			changes.schedule === null ? "" : changes.schedule?.expression,
-			base.schedule?.expression ?? "",
-			current.schedule?.expression ?? "",
+			cron === null ? "" : cron?.expression,
+			before?.type === "cron" ? before.expression : "",
+			after?.type === "cron" ? after.expression : "",
 		],
 		[
 			"Timezone",
-			changes.schedule === null ? "" : changes.schedule?.timezone,
-			base.schedule?.timezone ?? "",
-			current.schedule?.timezone ?? "",
+			cron === null ? "" : cron?.timezone,
+			before?.type === "cron" ? before.timezone : "",
+			after?.type === "cron" ? after.timezone : "",
+		],
+		[
+			"One-time schedule",
+			changed?.type === "once" ? changed.at : changed === undefined ? undefined : "",
+			before?.type === "once" ? before.at : "",
+			after?.type === "once" ? after.at : "",
 		],
 		[
 			"Resources",
@@ -167,6 +176,7 @@ export const rebaseDraft = (
 		message: valueOf("message"),
 		expression: valueOf("expression"),
 		timezone: valueOf("timezone"),
+		onceAt: (draft.onceAt ?? "") === (base.onceAt ?? "") ? latest.onceAt : draft.onceAt,
 		context: {
 			resources:
 				inputs.resources === undefined ? latest.context.resources : draft.context.resources,

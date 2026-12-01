@@ -8,7 +8,11 @@ import { Automation } from "./Automation.aggregate.ts"
 import { AutomationArchivedError } from "./AutomationArchived.rejection.ts"
 import { AutomationNotFound } from "./AutomationNotFound.rejection.ts"
 import { isUsableGraphText } from "./Graph.ts"
-import { isUsableSchedule, changesSchedule } from "./Schedule.ts"
+import {
+	automationScheduleFields,
+	isUsableAutomationSchedule,
+	changesSchedule,
+} from "./Schedule.ts"
 import {
 	AutomationRevisionConflict,
 	AutomationUpdated,
@@ -47,11 +51,12 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 		if (!Boolean.some([cmd.content_changed, agentChanged, environmentChanged, scheduleChanged])) {
 			return []
 		}
-		if (
-			cmd.schedule !== null &&
-			!isUsableSchedule(cmd.schedule.expression, cmd.schedule.timezone)
-		) {
-			return new AutomationScheduleUnusable(cmd.schedule)
+		if (!isUsableAutomationSchedule(cmd.schedule)) {
+			const fields = automationScheduleFields(cmd.schedule)
+			return new AutomationScheduleUnusable({
+				expression: fields.schedule_expression,
+				timezone: fields.schedule_timezone,
+			})
 		}
 		if (!isUsableGraphText(cmd.graph, cmd.text)) {
 			return new AutomationGraphUnusable()
@@ -106,8 +111,7 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 			].some((ok) => ok),
 		AnUpdateStoresOnlyAUsableSchedule: ({ before, after, command }) =>
 			after.automation.revision === before.automation.revision ||
-			command.schedule === null ||
-			isUsableSchedule(command.schedule.expression, command.schedule.timezone),
+			isUsableAutomationSchedule(command.schedule),
 		AnUpdateStoresOnlyAUsableGraph: ({ before, after, command }) =>
 			after.automation.revision === before.automation.revision ||
 			isUsableGraphText(command.graph, command.text),

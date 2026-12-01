@@ -2771,6 +2771,59 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		},
 	},
 	{
+		name: "automationRuns_labelDecision",
+		title: "Label a workflow decision",
+		description:
+			"Save the expected exit for a recorded typed decision. Each node keeps its newest 500 labels.",
+		method: "POST",
+		path: "/v1/automation_runs/{automation_run_id}/steps/{node}/feedback",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						automation_run_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+						node: {
+							type: "string",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+							maxLength: 40,
+							allOf: [
+								{
+									pattern: "^[a-z][a-z0-9_]*$",
+								},
+							],
+						},
+					},
+					required: ["automation_run_id", "node"],
+					additionalProperties: false,
+				},
+				body: {
+					type: "object",
+					properties: {
+						expected_exit: {
+							type: "string",
+							pattern: "^[a-z][a-z0-9_]*$",
+							maxLength: 40,
+						},
+					},
+					required: ["expected_exit"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path", "body"],
+			additionalProperties: false,
+		},
+	},
+	{
 		name: "automationRuns_list",
 		title: "List automation runs across automations",
 		description:
@@ -3058,6 +3111,87 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		},
 	},
 	{
+		name: "automations_calibration",
+		title: "Compare thresholds for a workflow decision",
+		description:
+			"Compare labelled examples at candidate thresholds. When the question or its provider changes, the examples are evaluated against the current question.",
+		method: "GET",
+		path: "/v1/automations/{automation_id}/nodes/{node}/calibration",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						automation_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 128,
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+						node: {
+							type: "string",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+							maxLength: 40,
+							allOf: [
+								{
+									pattern: "^[a-z][a-z0-9_]*$",
+								},
+							],
+						},
+					},
+					required: ["automation_id", "node"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "automations_clearDecisionLabels",
+		title: "Clear a workflow node's calibration labels",
+		description: "Clear a workflow node's calibration labels",
+		method: "DELETE",
+		path: "/v1/automations/{automation_id}/nodes/{node}/feedback",
+		readOnly: false,
+		idempotent: true,
+		destructive: true,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						automation_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 128,
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+						node: {
+							type: "string",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+							maxLength: 40,
+							allOf: [
+								{
+									pattern: "^[a-z][a-z0-9_]*$",
+								},
+							],
+						},
+					},
+					required: ["automation_id", "node"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
 		name: "automations_createAutomation",
 		title: "Create an automation",
 		description:
@@ -3190,11 +3324,32 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									additionalProperties: false,
 								},
 								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["once"],
+										},
+										at: {
+											type: "string",
+											minLength: 1,
+											allOf: [
+												{
+													maxLength: 35,
+													format: "date-time",
+												},
+											],
+										},
+									},
+									required: ["type", "at"],
+									additionalProperties: false,
+								},
+								{
 									type: "null",
 								},
 							],
 							description:
-								"When the automation fires: a cron expression that names a single minute, so it fires at most once per clock hour, read in an IANA time zone name such as America/New_York. Omit it or send null to run this automation only on demand or from incoming integrations.",
+								"Use a cron expression with a single minute and an IANA timezone, or type once with a UTC timestamp in at. Omit the schedule or send null for manual and incoming runs.",
 						},
 						resources: {
 							type: "array",
@@ -6695,6 +6850,27 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											maxLength: 64,
 										},
 									},
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["once"],
+										},
+										at: {
+											type: "string",
+											minLength: 1,
+											allOf: [
+												{
+													maxLength: 35,
+													format: "date-time",
+												},
+											],
+										},
+									},
+									required: ["type", "at"],
 									additionalProperties: false,
 								},
 								{

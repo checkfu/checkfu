@@ -169,6 +169,12 @@ describe("Cloudflare Forge pipeline", () => {
 			},
 			{
 				group: "automation-runs",
+				name: "label-decision",
+				httpMethod: "POST",
+				path: "/v1/automation_runs/{automation_run_id}/steps/{node}/feedback",
+			},
+			{
+				group: "automation-runs",
 				name: "list",
 				httpMethod: "GET",
 				path: "/v1/automation_runs",
@@ -202,6 +208,18 @@ describe("Cloudflare Forge pipeline", () => {
 				name: "archive",
 				httpMethod: "POST",
 				path: "/v1/automations/{automation_id}/archive",
+			},
+			{
+				group: "automations",
+				name: "calibration",
+				httpMethod: "GET",
+				path: "/v1/automations/{automation_id}/nodes/{node}/calibration",
+			},
+			{
+				group: "automations",
+				name: "clear-decision-labels",
+				httpMethod: "DELETE",
+				path: "/v1/automations/{automation_id}/nodes/{node}/feedback",
 			},
 			{ group: "automations", name: "create", httpMethod: "POST", path: "/v1/automations" },
 			{ group: "automations", name: "list", httpMethod: "GET", path: "/v1/automations" },
@@ -1168,7 +1186,7 @@ describe("Cloudflare Forge pipeline", () => {
 			group: ReadonlyArray<string>
 			name: string
 		}>
-		expect(inspectedMethods.length).toBe(107)
+		expect(inspectedMethods.length).toBe(110)
 
 		const scratch = mkdtempSync(join(tmpdir(), "checkfu-forge-sdk-"))
 		try {

@@ -271,10 +271,13 @@ export const AutomationForm = Html.component({
 		schedule: {
 			query: PreviewSchedule,
 			args: ({ model: { draft }, props }) => {
-				const { expression, timezone } = scheduleOf(draft)
-				return props.source !== undefined || expression === "" || timezone === ""
+				const schedule = scheduleOf(draft)
+				return props.source !== undefined ||
+					schedule?.type !== "cron" ||
+					schedule.expression === "" ||
+					schedule.timezone === ""
 					? undefined
-					: { expression, timezone }
+					: { expression: schedule.expression, timezone: schedule.timezone }
 			},
 			dropPrevious: true,
 		},
@@ -508,8 +511,14 @@ export const AutomationForm = Html.component({
 			const state = formState(model, h.queries)
 			const { draft, workspace, mounts, credentials, checkingCredentials, servers, unused, retry } =
 				state
-			const { timezone } = scheduleOf(draft)
-			const firings = valueOf(h.queries.schedule) ?? []
+			const schedule = scheduleOf(draft)
+			const timezone = schedule?.type === "cron" ? schedule.timezone : "UTC"
+			const firings =
+				schedule?.type === "once"
+					? Number.isFinite(Date.parse(schedule.at))
+						? [schedule.at]
+						: []
+					: (valueOf(h.queries.schedule) ?? [])
 			const previewMessage = h.queries.schedule.waiting
 				? "Checking the schedule…"
 				: (errorOf(h.queries.schedule)?.message ??
@@ -536,7 +545,7 @@ export const AutomationForm = Html.component({
 					(attrs) => [
 						Input(h)
 							.attrs({ ...attrs, required: options.required ? "" : undefined })
-							.value(draft[field])
+							.value(draft[field] ?? "")
 							.on("input", ({ value }) => Message.ChangeText({ field, value })),
 					],
 				)
@@ -745,15 +754,22 @@ export const AutomationForm = Html.component({
 									eventDriven
 										? null
 										: h.div.attrs(sx(styles.columns)).children(
-												text("expression", "Schedule", {
-													required: true,
-													description:
-														"A five-field cron expression that names one minute, such as 0 9 * * 1-5.",
+												text("onceAt", "Run once at", {
+													description: "Optional UTC timestamp, such as 2027-01-05T14:00:00Z.",
 												}),
-												text("timezone", "Timezone", {
-													required: true,
-													description: "An IANA name, such as America/New_York.",
-												}),
+												schedule?.type === "once"
+													? null
+													: text("expression", "Schedule", {
+															required: true,
+															description:
+																"A five-field cron expression that names one minute, such as 0 9 * * 1-5.",
+														}),
+												schedule?.type === "once"
+													? null
+													: text("timezone", "Timezone", {
+															required: true,
+															description: "An IANA name, such as America/New_York.",
+														}),
 											),
 									eventDriven
 										? null

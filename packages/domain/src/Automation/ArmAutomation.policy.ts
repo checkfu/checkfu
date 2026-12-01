@@ -77,7 +77,7 @@ const reconcileAutomationAlarm = Effect.gen(function* () {
 		const current = yield* automations.get(source.id)
 		if (
 			current.status !== "active" ||
-			current.schedule_expression === "" ||
+			(current.schedule_expression === "" && (current.schedule_once_at ?? 0) === 0) ||
 			current.activation !== state.activation
 		) {
 			return

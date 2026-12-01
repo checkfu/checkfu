@@ -60,6 +60,9 @@ function Schedule({ automation }: { readonly automation: JsonAutomation }): Reac
 	if (automation.schedule === null) {
 		return <span {...stylex.props(ui.muted)}>On demand</span>
 	}
+	if (automation.schedule.type === "once") {
+		return <span {...stylex.props(ui.muted)}>{firingLabel(automation.schedule.at, "UTC")}</span>
+	}
 	return (
 		<span>
 			<span {...stylex.props(ui.code)}>{automation.schedule.expression}</span>{" "}
@@ -210,7 +213,10 @@ export function AutomationView({
 							)
 						}
 					/>
-					<AutomationRuns id={automation.id} zone={automation.schedule?.timezone ?? "UTC"} />
+					<AutomationRuns
+						id={automation.id}
+						zone={automation.schedule?.type === "cron" ? automation.schedule.timezone : "UTC"}
+					/>
 				</>
 			) : (
 				<Suspense fallback={<p role="status">Loading automation editor…</p>}>
@@ -251,7 +257,7 @@ function AutomationDetails({
 	readonly automation: JsonAutomation
 	readonly repin?: React.ReactNode
 }): React.JSX.Element {
-	const zone = automation.schedule?.timezone ?? "UTC"
+	const zone = automation.schedule?.type === "cron" ? automation.schedule.timezone : "UTC"
 	const guidance =
 		automation.status === "paused" ? pauseGuidance(automation.pause_reason) : undefined
 	return (

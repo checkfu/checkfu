@@ -29,6 +29,7 @@ import {
 } from "./Automation/GuardedArchives.ts"
 import { AutomationCapacity } from "./Automation/AutomationCapacity.aggregate.ts"
 import { AutomationRunControl } from "./Automation/AutomationRunControl.aggregate.ts"
+import { AutomationDecisionFeedback } from "./Automation/AutomationDecisionFeedback.aggregate.ts"
 import {
 	SignalAutomationAgent,
 	SignalAutomationAgentLive,
@@ -125,6 +126,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		Automation,
 		AutomationCapacity,
 		AutomationRunControl,
+		AutomationDecisionFeedback,
 		Artifact,
 		File,
 		SessionOutputs,

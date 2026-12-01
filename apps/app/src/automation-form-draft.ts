@@ -11,15 +11,20 @@ export interface AutomationDraft {
 	readonly message: string
 	readonly expression: string
 	readonly timezone: string
+	readonly onceAt?: string | undefined
 	readonly agentPin?: JsonAutomation["agent"] | undefined
 	readonly context: AutomationContext
 }
 
-export const scheduleOf = (draft: AutomationDraft) => ({
-	type: "cron" as const,
-	expression: draft.expression.trim(),
-	timezone: draft.timezone.trim(),
-})
+export const scheduleOf = (draft: AutomationDraft): JsonAutomation["schedule"] => {
+	const at = draft.onceAt?.trim()
+	if (at !== undefined && at !== "") {
+		return { type: "once", at }
+	}
+	const expression = draft.expression.trim()
+	const timezone = draft.timezone.trim()
+	return expression === "" && timezone === "" ? null : { type: "cron", expression, timezone }
+}
 
 export const localTimezone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone
 
@@ -41,8 +46,9 @@ export const draftOf = (automation: JsonAutomation): AutomationDraft => ({
 	agentId: automation.agent.id,
 	environmentId: automation.environment_id,
 	message: messageOf(automation),
-	expression: automation.schedule?.expression ?? "",
-	timezone: automation.schedule?.timezone ?? "",
+	expression: automation.schedule?.type === "cron" ? automation.schedule.expression : "",
+	timezone: automation.schedule?.type === "cron" ? automation.schedule.timezone : "",
+	...(automation.schedule?.type === "once" ? { onceAt: automation.schedule.at } : {}),
 	agentPin: automation.agent,
 	context: contextOf(automation),
 })

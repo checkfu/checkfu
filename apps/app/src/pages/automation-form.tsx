@@ -266,23 +266,36 @@ export function AutomationForm({
 				</Field>
 				<div {...stylex.props(styles.columns)}>
 					<Field
-						label="Schedule"
-						description="A five-field cron expression that names one minute, such as 0 9 * * 1-5."
+						label="Run once at"
+						description="Optional UTC timestamp, such as 2027-01-05T14:00:00Z."
 					>
 						<Input
-							required
-							xstyle={ui.code}
-							value={draft.expression}
-							onChange={(event) => set({ expression: event.target.value })}
+							value={draft.onceAt ?? ""}
+							onChange={(event) => set({ onceAt: event.target.value })}
 						/>
 					</Field>
-					<Field label="Timezone" description="An IANA name, such as America/New_York.">
-						<Input
-							required
-							value={draft.timezone}
-							onChange={(event) => set({ timezone: event.target.value })}
-						/>
-					</Field>
+					{draft.onceAt?.trim() ? null : (
+						<>
+							<Field
+								label="Schedule"
+								description="A five-field cron expression that names one minute, such as 0 9 * * 1-5."
+							>
+								<Input
+									required
+									xstyle={ui.code}
+									value={draft.expression}
+									onChange={(event) => set({ expression: event.target.value })}
+								/>
+							</Field>
+							<Field label="Timezone" description="An IANA name, such as America/New_York.">
+								<Input
+									required
+									value={draft.timezone}
+									onChange={(event) => set({ timezone: event.target.value })}
+								/>
+							</Field>
+						</>
+					)}
 				</div>
 				{error === undefined ? null : <Callout tone="error">{error}</Callout>}
 				<div {...stylex.props(styles.row)}>

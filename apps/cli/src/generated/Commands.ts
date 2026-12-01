@@ -1558,6 +1558,59 @@ const automationRunsDeliveryCommand = CommandMake(
 	),
 )
 
+const automationRunsLabelDecisionCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "automation-runs label-decision",
+	apiGroup: "automations",
+	apiEndpoint: "labelDecision",
+	hasBody: true,
+	flags: [
+		{
+			propName: "automationRunId",
+			flagName: "automation-run-id",
+			wireName: "automation_run_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "node",
+			flagName: "node",
+			wireName: "node",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "expectedExit",
+			flagName: "expected-exit",
+			wireName: "expected_exit",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const automationRunsLabelDecisionCommand = CommandMake(
+	"label-decision",
+	{
+		automationRunId: FlagString("automation-run-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("automation run id parameter"),
+		),
+		node: FlagString("node").pipe(FlagWithMetavar("ID"), FlagWithDescription("node parameter")),
+		expectedExit: FlagString("expected-exit").pipe(
+			FlagWithDescription("Body field expected_exit"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(automationRunsLabelDecisionCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Save the expected exit for a recorded typed decision. Each node keeps its newest 500 labels. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const automationRunsListCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "automation-runs list",
 	apiGroup: "automations",
@@ -1937,6 +1990,84 @@ const automationsArchiveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationsArchiveCommandSpec, flags),
 ).pipe(CommandWithDescription("Archive an automation so it never runs again"))
 
+const automationsCalibrationCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "automations calibration",
+	apiGroup: "automations",
+	apiEndpoint: "calibrateDecision",
+	hasBody: false,
+	flags: [
+		{
+			propName: "automationId",
+			flagName: "automation-id",
+			wireName: "automation_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "node",
+			flagName: "node",
+			wireName: "node",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const automationsCalibrationCommand = CommandMake(
+	"calibration",
+	{
+		automationId: FlagString("automation-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("automation id parameter"),
+		),
+		node: FlagString("node").pipe(FlagWithMetavar("ID"), FlagWithDescription("node parameter")),
+	},
+	(flags) => invokeGeneratedOperation(automationsCalibrationCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Compare labelled examples at candidate thresholds. When the question or its provider changes, the examples are evaluated against the current question.",
+	),
+)
+
+const automationsClearDecisionLabelsCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "automations clear-decision-labels",
+	apiGroup: "automations",
+	apiEndpoint: "clearDecisionLabels",
+	hasBody: false,
+	flags: [
+		{
+			propName: "automationId",
+			flagName: "automation-id",
+			wireName: "automation_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "node",
+			flagName: "node",
+			wireName: "node",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const automationsClearDecisionLabelsCommand = CommandMake(
+	"clear-decision-labels",
+	{
+		automationId: FlagString("automation-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("automation id parameter"),
+		),
+		node: FlagString("node").pipe(FlagWithMetavar("ID"), FlagWithDescription("node parameter")),
+	},
+	(flags) => invokeGeneratedOperation(automationsClearDecisionLabelsCommandSpec, flags),
+).pipe(CommandWithDescription("Clear a workflow node's calibration labels"))
+
 const automationsCreateCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "automations create",
 	apiGroup: "automations",
@@ -2093,7 +2224,7 @@ const automationsCreateCommand = CommandMake(
 		schedule: FlagString("schedule").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"When the automation fires: a cron expression that names a single minute, so it fires at most once per clock hour, read in an IANA time zone name such as America/New_York. Omit it or send null to run this automation only on demand or from incoming integrations. (JSON, YAML, or @file)",
+				"Use a cron expression with a single minute and an IANA timezone, or type once with a UTC timestamp in at. Omit the schedule or send null for manual and incoming runs. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -6694,6 +6825,7 @@ export const buildGeneratedResourceCommands = <
 			CommandWithSubcommands([
 				automationRunsCancelCommand,
 				automationRunsDeliveryCommand,
+				automationRunsLabelDecisionCommand,
 				automationRunsListCommand,
 				automationRunsRerunCommand,
 				automationRunsResolveApprovalCommand,
@@ -6706,6 +6838,8 @@ export const buildGeneratedResourceCommands = <
 			CommandWithDescription("Manage automations"),
 			CommandWithSubcommands([
 				automationsArchiveCommand,
+				automationsCalibrationCommand,
+				automationsClearDecisionLabelsCommand,
 				automationsCreateCommand,
 				automationsListCommand,
 				automationsPauseCommand,

@@ -18,9 +18,7 @@ import {
 	AutomationName,
 	AutomationSchedule,
 	AutomationSessionInputsText,
-	CronExpression,
 	PositiveInt,
-	Timezone,
 } from "./AutomationTypes.ts"
 import { AutomationAlreadyExists, AutomationCreated } from "./CreateAutomation.command.ts"
 import { AutomationGraphText } from "./Graph.ts"
@@ -36,11 +34,11 @@ export class AutomationLimitReached extends Domain.Rejection(
 
 export class AutomationScheduleUnusable extends Domain.Rejection(
 	"AutomationScheduleUnusable",
-	{ expression: CronExpression, timezone: Timezone },
+	{ expression: Schema.String, timezone: Schema.String },
 	{
 		httpApiStatus: 400,
 		description:
-			"The schedule must be a cron expression that names a single minute, so it fires at most once per clock hour, on a date that exists, read in an IANA time zone name such as America/New_York.",
+			"The schedule must be a cron expression that names a single minute, so it fires at most once per clock hour, on a date that exists, read in an IANA time zone name such as America/New_York. A one-time schedule must use a UTC timestamp on a date that exists.",
 	},
 ) {}
 

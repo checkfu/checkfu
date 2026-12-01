@@ -14,6 +14,7 @@ import {
 } from "@checkfu/api/Connection/CredentialCustody"
 import { vaultListingQueriesFrom } from "@checkfu/api/Http/Listing"
 import { makeApiHandler } from "@checkfu/api/Http/Router"
+import { SystemOneJudgmentLive, SystemOneNetwork } from "@checkfu/api/Judgment/SystemOne"
 import { CustomToolFaults } from "@checkfu/api/Http/ToolSchemas"
 import { customToolFaults } from "@checkfu/api/Pi/PiToolSchema"
 import { SkillReader } from "@checkfu/api/Skills/SkillReader"
@@ -63,9 +64,17 @@ const CustomHarnessEnabledInTest = Context.Reference<boolean>("CustomHarnessEnab
 	defaultValue: () => false,
 })
 
+export const JudgmentNetworkInTest = Context.Reference<typeof fetch | null>(
+	"JudgmentNetworkInTest",
+	{
+		defaultValue: () => null,
+	},
+)
+
 export const makeTestServer = Effect.gen(function* () {
 	const memoryIndexInTest = yield* MemoryIndexInTest
 	const customHarnessEnabled = yield* CustomHarnessEnabledInTest
+	const judgmentNetwork = yield* JudgmentNetworkInTest
 	const HarnessLive = boundedHarness(
 		Effect.succeed({
 			runTurn: (args: { readonly input: ReadonlyArray<string> }) =>
@@ -113,6 +122,7 @@ export const makeTestServer = Effect.gen(function* () {
 				Layer.provide(listingStore),
 				Layer.provide(WebhookEventsNoop),
 				Layer.provide(HarnessLive),
+				Layer.provide(SystemOneJudgmentLive),
 			),
 		).pipe(Layer.provide(Domain.InMemory)),
 		Layer.mergeAll(
@@ -125,10 +135,12 @@ export const makeTestServer = Effect.gen(function* () {
 	).pipe(
 		Layer.provideMerge(Digest.layerWebCrypto),
 		Layer.provideMerge(SecureRandom.layerWebCrypto),
+		Layer.provideMerge(Layer.succeed(SystemOneNetwork, judgmentNetwork ?? fetch)),
 		Layer.provideMerge(
 			ConfigProvider.layer(
 				ConfigProvider.fromUnknown({
 					CHECKFU_API_KEY: TEST_API_KEY,
+					...(judgmentNetwork === null ? {} : { TYPESAFE_API_KEY: "fixture-key" }),
 					...(customHarnessEnabled ? { CHECKFU_CUSTOM_HARNESS_ENABLED: "1" } : {}),
 				}),
 			),

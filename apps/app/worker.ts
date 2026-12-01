@@ -8,7 +8,7 @@ import {
 import { ownerOAuthRoutes } from "./oauth.ts"
 import { THEME_SCRIPT } from "@checkfu/ui/theme-script"
 import { UPCOMING_FIRINGS, upcomingOccurrences } from "@checkfu/domain/Automation/Schedule"
-import { AutomationSchedule } from "@checkfu/sdk/Schemas"
+import { AutomationCronSchedule } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 
 interface Env {
@@ -27,7 +27,7 @@ const localHost = (url: URL): string | undefined =>
 		? `app-${url.port === "" ? "local" : url.port}.localhost`
 		: undefined
 const NO_STORE = { "cache-control": "no-store" }
-const validSchedule = Schema.is(AutomationSchedule)
+const validSchedule = Schema.is(AutomationCronSchedule)
 const utf8 = new TextEncoder()
 
 const assetPolicy = async (): Promise<string> => {
