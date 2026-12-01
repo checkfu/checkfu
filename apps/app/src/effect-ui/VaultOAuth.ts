@@ -15,6 +15,7 @@ import {
 	startOAuthConnection,
 } from "../mcp-connection-api.ts"
 import { defaultMcpOAuthScopes, mcpConnectors } from "../mcp-connectors.ts"
+import { canonicalServerUrl } from "../mcp-url.ts"
 
 const styles = stylex.create({
 	stack: { display: "flex", flexDirection: "column", rowGap: space.lg, textAlign: "left" },
@@ -39,17 +40,26 @@ const Values = Schema.Struct({
 	client: Schema.String,
 })
 const initial = { server: "", name: "", scope: "", client: "" }
+const changedResource = (previous: string, next: string) => {
+	const identity = canonicalServerUrl(previous.trim())
+	return identity !== undefined && identity !== canonicalServerUrl(next.trim())
+}
 const Reservation = Schema.Struct({ id: Schema.String, server: Schema.String })
 const Message = UiSchema.TaggedEnum({
 	Toggled: {},
 	ChangedValues: {
-		key: Schema.Literals(["server", "name", "scope", "client"]),
+		key: Schema.Literals(["name", "scope", "client"]),
 		value: Schema.String,
 	},
+	ChangedServer: { value: Schema.String },
 	SelectedConnector: { id: Schema.String },
 	ChangedAdvanced: { open: Schema.Boolean },
 	FocusedRedirect: {},
-	Submitted: { secret: Schema.Redacted(Schema.String) },
+	Submitted: {
+		server: Schema.String,
+		secret: Schema.Redacted(Schema.String),
+		version: Schema.Int,
+	},
 	Refused: {
 		reason: Schema.String,
 		redirect: Schema.NullOr(Schema.String),
@@ -178,19 +188,37 @@ export const VaultOAuth = Html.component({
 			}
 		},
 		update: {
-			Toggled: ($) =>
-				$.model.connecting
-					? $.model
-					: $.evolve({
-							open: !$.model.open,
-							advanced: false,
-							values: initial,
-							connector: "",
-							callback: null,
-							error: null,
-						}),
+			Toggled: ($) => {
+				const { connecting, open, reservation } = $.model
+				if (connecting) {
+					return $.model
+				}
+				if ($.props.credentialId !== undefined || reservation !== null) {
+					return $.evolve({ open: !open, error: null })
+				}
+				return $.evolve({
+					open: !open,
+					advanced: false,
+					values: initial,
+					connector: "",
+					callback: null,
+					error: null,
+				})
+			},
 			ChangedValues: ($, { key, value }) =>
 				$.evolve({ values: { ...$.model.values, [key]: value } }),
+			ChangedServer: ($, { value }) => {
+				const values = { ...$.model.values, server: value }
+				if (!changedResource($.model.values.server, value)) {
+					return $.evolve({ values })
+				}
+				return $.evolve({
+					values: { ...values, scope: "", client: "" },
+					version: $.model.version + 1,
+					callback: null,
+					error: null,
+				})
+			},
 			SelectedConnector: ($, { id }) => {
 				const entry = connectors.find(([key]) => key === id)?.[1]
 				return $.evolve({
@@ -203,18 +231,32 @@ export const VaultOAuth = Html.component({
 			},
 			ChangedAdvanced: ($, { open }) => $.evolve({ advanced: open }),
 			FocusedRedirect: ($) => $.run(HtmlCommand.select(Redirect, silent)),
-			Submitted: ($, { secret }) => {
-				const { connecting, reservation, values } = $.model
-				const server = reservation?.server ?? $.props.serverUrl ?? values.server.trim()
+			Submitted: ($, { server: enteredServer, secret, version }) => {
+				const { connecting, connector, reservation, values } = $.model
+				const server =
+					reservation?.server ??
+					$.props.serverUrl ??
+					(connector === "" ? enteredServer : values.server).trim()
 				if (connecting || server === "") {
 					return $.model
 				}
-				return $.evolve({ connecting: true, error: null, version: $.model.version + 1 }).run(
+				// A submit can arrive before the URL change event or password field rerender.
+				const moved = changedResource(values.server, server)
+				const submitted = moved
+					? { ...values, server, scope: "", client: "" }
+					: { ...values, server }
+				return $.evolve({
+					connecting: true,
+					error: null,
+					values: submitted,
+					callback: moved ? null : $.model.callback,
+					version: $.model.version + 1,
+				}).run(
 					StartOAuth.make({
 						vaultId: $.props.vaultId,
 						credentialId: $.props.credentialId ?? reservation?.id ?? "",
-						values: { ...values, server },
-						secret,
+						values: submitted,
+						secret: moved || version !== $.model.version ? Redacted.make("") : secret,
 					}),
 				)
 			},
@@ -258,7 +300,11 @@ export const VaultOAuth = Html.component({
 					: h.form
 							.attrs({ id, ...sx(styles.form) })
 							.on("submit", ({ fields }) =>
-								Message.Submitted({ secret: Redacted.make(fields.client_secret ?? "") }),
+								Message.Submitted({
+									server: fields.server_url ?? target,
+									secret: Redacted.make(fields.client_secret ?? ""),
+									version,
+								}),
 							)
 							.children(
 								h.fieldset
@@ -295,6 +341,7 @@ export const VaultOAuth = Html.component({
 											Input(h)
 												.attrs({
 													...attrs,
+													name: "server_url",
 													type: "url",
 													required: "",
 													placeholder: "https://tools.example.com/mcp",
@@ -302,9 +349,7 @@ export const VaultOAuth = Html.component({
 												})
 												.disabled(credentialId !== undefined || reservation !== null)
 												.value(target)
-												.on("input", ({ value }) =>
-													Message.ChangedValues({ key: "server", value }),
-												),
+												.on("change", ({ value }) => Message.ChangedServer({ value })),
 										]),
 										credentialId !== undefined
 											? null

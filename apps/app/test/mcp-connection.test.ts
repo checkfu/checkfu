@@ -56,6 +56,11 @@ const mountOAuth = async (existing: { credentialId?: string; serverUrl?: string 
 const enter = (field: HTMLInputElement, value: string) =>
 	fireEvent.input(field, { target: { value } })
 
+const setServer = (field: HTMLInputElement, value: string) => {
+	enter(field, value)
+	fireEvent.change(field)
+}
+
 describe(
 	"connecting an MCP server from a vault",
 	{ tags: ["acceptance", "oauth-dashboard-form"] },
@@ -90,6 +95,67 @@ describe(
 			}
 		})
 
+		it("keeps advanced inputs for an equivalent server URL and clears them for a different resource", async () => {
+			const sent: Array<URLSearchParams> = []
+			vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+				sent.push(submittedFields(url, init))
+				return refusal("unavailable")
+			})
+			const page = await mountOAuth()
+			try {
+				await page.open()
+				setServer(page.get("Server URL"), "https://tools.resource.test/catalog")
+				await waitFor(() =>
+					expect(page.model().values.server).toBe("https://tools.resource.test/catalog"),
+				)
+				within(page.container).getByText("Advanced OAuth settings").click()
+				enter(page.get("Scopes"), "catalog:read")
+				enter(page.get("OAuth client ID"), "catalog-client")
+				enter(page.get("OAuth client secret"), "synthetic-catalog-secret")
+
+				enter(page.get("Server URL"), "")
+				setServer(page.get("Server URL"), "https://TOOLS.RESOURCE.TEST:443/catalog")
+				await waitFor(() =>
+					expect(page.model().values.server).toBe("https://TOOLS.RESOURCE.TEST:443/catalog"),
+				)
+				expect(page.get("Scopes").value).toBe("catalog:read")
+				expect(page.get("OAuth client ID").value).toBe("catalog-client")
+				expect(page.get("OAuth client secret").value).toBe("synthetic-catalog-secret")
+
+				const newServer = "https://tools.resource.test/inventory"
+				setServer(page.get("Server URL"), newServer)
+				await waitFor(() => expect(page.model().values.server).toBe(newServer))
+				expect(page.get("Scopes").value).toBe("")
+				expect(page.get("OAuth client ID").value).toBe("")
+				expect(page.get("OAuth client secret").value).toBe("")
+				page.submit()
+				await waitFor(() => expect(sent).toHaveLength(1))
+				expect(Object.fromEntries(sent[0] ?? [])).toMatchObject({
+					server_url: newServer,
+					scope: "",
+					client_id: "",
+					client_secret: "",
+				})
+
+				await within(page.container).findByRole("alert")
+				enter(page.get("Scopes"), "inventory:read")
+				enter(page.get("OAuth client ID"), "inventory-client")
+				enter(page.get("OAuth client secret"), "synthetic-inventory-secret")
+				const uncommittedServer = "https://tools.resource.test/warehouse"
+				enter(page.get("Server URL"), uncommittedServer)
+				page.submit()
+				await waitFor(() => expect(sent).toHaveLength(2))
+				expect(Object.fromEntries(sent[1] ?? [])).toMatchObject({
+					server_url: uncommittedServer,
+					scope: "",
+					client_id: "",
+					client_secret: "",
+				})
+			} finally {
+				await page.unmount()
+			}
+		})
+
 		it("locks submitted fields and cancels a reservation reply when leaving the form", async () => {
 			const sent: Array<URLSearchParams> = []
 			const first = Promise.withResolvers<Response>()
@@ -105,7 +171,7 @@ describe(
 			const page = await mountOAuth()
 			try {
 				await page.open()
-				enter(page.get("Server URL"), "https://first.resource.test/mcp")
+				setServer(page.get("Server URL"), "https://first.resource.test/mcp")
 				page.submit()
 				await waitFor(() => expect(sent).toHaveLength(1))
 				expect(page.container.querySelector("fieldset")?.disabled).toBe(true)
@@ -117,7 +183,7 @@ describe(
 				const next = await mountOAuth()
 				try {
 					await next.open()
-					enter(next.get("Server URL"), "https://second.resource.test/mcp")
+					setServer(next.get("Server URL"), "https://second.resource.test/mcp")
 					within(next.container).getByText("Advanced OAuth settings").click()
 					enter(next.get("OAuth client secret"), "second-server-secret")
 					first.resolve(refusal("client_required", { credential_id: "vcrd_first" }))
@@ -154,12 +220,14 @@ describe(
 			const page = await mountOAuth()
 			try {
 				await page.open()
-				enter(page.get("Server URL"), "https://tools.resource.test/mcp")
+				setServer(page.get("Server URL"), "https://tools.resource.test/mcp")
 				page.submit()
 				await within(page.container).findByText(/This server requires an OAuth client ID/u)
 				expect(sent).toHaveLength(1)
 				expect(sent[0]?.get("credential_id")).toBe("")
 				expect(page.get("Redirect URI").value).toBe(callback)
+				enter(page.get("OAuth client ID"), "catalog-client")
+				enter(page.get("Scopes"), "catalog:read")
 				enter(page.get("OAuth client secret"), "private-client-secret")
 				expect(page.container.innerHTML).not.toContain("private-client-secret")
 				page.submit()
@@ -167,6 +235,8 @@ describe(
 				expect(sent[1]?.get("credential_id")).toBe("vcrd_reserved")
 				expect(sent[1]?.get("client_secret")).toBe("private-client-secret")
 				await waitFor(() => expect(page.get("OAuth client secret").value).toBe(""))
+				expect(page.get("OAuth client ID").value).toBe("catalog-client")
+				expect(page.get("Scopes").value).toBe("catalog:read")
 				await waitFor(() =>
 					expect(button(page.container, "Connect an MCP server").disabled).toBe(false),
 				)
@@ -177,6 +247,8 @@ describe(
 				page.submit()
 				await waitFor(() => expect(sent).toHaveLength(3))
 				expect(sent[2]?.get("credential_id")).toBe("vcrd_reserved")
+				expect(sent[2]?.get("client_id")).toBe("catalog-client")
+				expect(sent[2]?.get("scope")).toBe("catalog:read")
 				expect(sent[2]?.get("client_secret")).toBe("")
 				expect(JSON.stringify(page.model())).not.toContain("private-client-secret")
 			} finally {
