@@ -195,6 +195,7 @@ interface Journey {
 	readonly surfaces: ReadonlyArray<Surface>
 	readonly boundary: string
 	readonly notApplicable?: string
+	/** The fewest distinct cases the journey must report; adding a case never unverifies it. */
 	readonly expectedCases?: number
 	readonly requiredClauses?: ReadonlyArray<string>
 	readonly usesPackageCandidates?: true
@@ -2207,7 +2208,9 @@ export const matrix = (
 		const observedClauses = new Set(assertions.map(({ meta }) => meta["contractClause"]))
 		const registered =
 			assertions.length > 0 &&
-			assertions.length === (clauses?.length ?? journey.expectedCases ?? 1) &&
+			(clauses === undefined
+				? assertions.length >= (journey.expectedCases ?? 1)
+				: assertions.length === clauses.length) &&
 			(clauses === undefined || clauses.every((clause) => observedClauses.has(clause))) &&
 			new Set(assertions.map(({ fullName }) => fullName)).size === assertions.length &&
 			assertions.every(
