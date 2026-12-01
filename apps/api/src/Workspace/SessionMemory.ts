@@ -168,12 +168,17 @@ export const makeSessionMemory = (
 			const asked = pendingFor(name)
 			const listed = readValue(await calls.list(name, asked))
 			const held = pendingFor(name)
-			const remaining = held.filter(
-				(receipt) =>
-					!asked.some(
-						(shown) => shown.stream === receipt.stream && shown.version >= receipt.version,
-					),
-			)
+			const covered = new Map<string, number>()
+			for (const { stream, version } of asked) {
+				const previous = covered.get(stream)
+				if (previous === undefined || version > previous) {
+					covered.set(stream, version)
+				}
+			}
+			const remaining = held.filter(({ stream, version }) => {
+				const shown = covered.get(stream)
+				return shown === undefined || version > shown
+			})
 			if (remaining.length !== held.length) {
 				keep(name, remaining)
 			}
