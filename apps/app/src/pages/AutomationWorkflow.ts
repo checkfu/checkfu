@@ -20,6 +20,7 @@ import { GetAutomation } from "../effect-ui/AutomationReads.ts"
 import { AgentCredentials } from "../effect-ui/AgentData.ts"
 import { valueOf } from "../effect-ui/query-result.ts"
 import type { CredentialChoice } from "../model-provider-credentials.ts"
+import { automationWorkflowMap } from "./AutomationWorkflowMap.ts"
 
 const styles = stylex.create({
 	stack: { display: "flex", flexDirection: "column", gap: space.md },
@@ -58,6 +59,8 @@ const Message = UiSchema.TaggedEnum({
 	Open: {},
 	Close: {},
 	ShowYaml: {},
+	ToggleMap: {},
+	SelectNode: { node: Schema.String },
 	Yaml: { text: Schema.String },
 	Sample: { text: Schema.String },
 	Prompt: { text: Schema.String },
@@ -175,6 +178,7 @@ const simpleChain = (graph: Graph) => {
 			node.type === "code" ||
 			node.type === "tool" ||
 			node.type === "each" ||
+			node.type === "run" ||
 			node.type === "approve"
 		) {
 			return null
@@ -215,6 +219,7 @@ const repoint = (node: Node, previous: string | undefined, next: string): Node =
 		node.type === "code" ||
 		node.type === "tool" ||
 		node.type === "each" ||
+		node.type === "run" ||
 		node.type === "approve"
 	) {
 		return node
@@ -513,6 +518,8 @@ export const AutomationWorkflow = Html.component({
 	}),
 	model: Schema.Struct({
 		editing: Schema.Boolean,
+		map: Schema.Boolean,
+		selected: Schema.String,
 		graph: AutomationGraph,
 		prompt: Schema.String,
 		source: Schema.NullOr(Schema.String),
@@ -539,6 +546,8 @@ export const AutomationWorkflow = Html.component({
 	.make({
 		init: ({ props }) => ({
 			editing: false,
+			map: false,
+			selected: props.graph.start,
 			graph: props.graph,
 			prompt: props.prompt,
 			source: null,
@@ -562,6 +571,8 @@ export const AutomationWorkflow = Html.component({
 				}),
 			Close: ($) => $.evolve({ editing: false, source: null, error: null, preview: null }),
 			ShowYaml: ($) => $.evolve({ source: automationGraphYaml($.model.graph), error: null }),
+			ToggleMap: ($) => $.evolve({ map: !$.model.map }),
+			SelectNode: ($, { node }) => $.evolve({ selected: node }),
 			Yaml: ($, { text }) => $.evolve({ source: text, preview: null }),
 			Sample: ($, { text }) => $.evolve({ sample: text, preview: null }),
 			Prompt: ($, { text }) => $.evolve({ prompt: text, preview: null }),
@@ -627,6 +638,9 @@ export const AutomationWorkflow = Html.component({
 			const graph = model.editing ? model.graph : h.props.graph
 			const order = simpleChain(graph)
 			const defaultGraph = canonicalJson(graph) === canonicalJson(DEFAULT_AUTOMATION_GRAPH)
+			const showMap = order === null || model.map
+			const selected = Object.hasOwn(graph.nodes, model.selected) ? model.selected : graph.start
+			const selectedNode = graph.nodes[selected]
 			const fields = triggerPaths(model.sampleMeta.body)
 			const credentials = (valueOf(h.queries.credentials) ?? []).filter(
 				({ provider }) => provider === "typesafe",
@@ -658,6 +672,9 @@ export const AutomationWorkflow = Html.component({
 						.attrs(sx(styles.row))
 						.children(
 							h.h2.attrs(sx(ui.label, ui.fill)).children("Before the agent runs"),
+							order === null || defaultGraph || model.source !== null
+								? null
+								: button(showMap ? "Show list" : "Show map", Message.ToggleMap()),
 							model.editing || h.props.archived ? null : button("Edit workflow", Message.Open()),
 						),
 					model.error === null ? null : Callout(h, "error", [model.error]),
@@ -673,8 +690,35 @@ export const AutomationWorkflow = Html.component({
 								),
 								button("Use YAML in editor", Message.Submit({ action: "useYaml" })),
 							]
-						: order === null
-							? h.pre.attrs(sx(styles.detail)).children(automationGraphYaml(graph))
+						: showMap
+							? [
+									automationWorkflowMap(
+										h,
+										Object.entries(graph.nodes).map(([id, node]) => ({
+											id,
+											type: node.type,
+											targets: [...new Set(targets(node).filter((target) => target !== null))],
+										})),
+										selected,
+										(node) => Message.SelectNode({ node }),
+										model.preview?.steps ?? [],
+									),
+									selectedNode === undefined
+										? null
+										: h.section
+												.attrs({ "aria-label": "Selected workflow node", ...sx(styles.node) })
+												.children(
+													h.strong.children(selected),
+													model.editing && order !== null
+														? stepFields(h, selected, selectedNode, credentials)
+														: h.pre.attrs(sx(styles.detail)).children(
+																automationGraphYaml({
+																	start: selected,
+																	nodes: { [selected]: selectedNode },
+																}),
+															),
+												),
+								]
 							: defaultGraph && !model.editing
 								? h.p.attrs(sx(ui.muted)).children("Every firing starts the configured agent.")
 								: h.ol.attrs(sx(styles.stack)).children(

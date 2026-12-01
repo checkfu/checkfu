@@ -8,7 +8,7 @@ import { Automation } from "./Automation.aggregate.ts"
 import { SCHEDULE_EXHAUSTED } from "./AutomationTypes.ts"
 import { AutomationView } from "./AutomationView.view.ts"
 import { AutomationCreated } from "./CreateAutomation.command.ts"
-import { FireAutomation } from "./FireAutomation.command.ts"
+import { AutomationScheduleFiringOmitted, FireAutomation } from "./FireAutomation.command.ts"
 import { AutomationPaused } from "./PauseAutomation.command.ts"
 import { AutomationFired } from "./RunAutomation.command.ts"
 import { SuspendAutomation } from "./SuspendAutomation.command.ts"
@@ -25,6 +25,7 @@ const armEvents = [
 	AutomationUnpaused,
 	AutomationUpdated,
 	AutomationFired,
+	AutomationScheduleFiringOmitted,
 	AutomationPaused,
 	AutomationArchived,
 ] as const

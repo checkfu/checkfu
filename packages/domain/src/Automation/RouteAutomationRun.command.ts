@@ -6,6 +6,7 @@ import { AutomationTrigger, NonNegativeInt, PositiveInt } from "./AutomationType
 import { AutomationResultText, AutomationRunStepsText } from "./Graph.ts"
 import { AutomationPaused } from "./PauseAutomation.command.ts"
 import { AutomationRunFailed } from "./RecordAutomationRunFailed.command.ts"
+import { AutomationRunParent } from "./WorkflowChild.ts"
 
 export class AutomationRunRouted extends Domain.Event("automation.run_routed", {
 	run: PositiveInt,
@@ -20,6 +21,7 @@ const runReportFields = {
 	agent_version: PositiveInt,
 	steps: AutomationRunStepsText,
 	rerun_of: Schema.optionalKey(PositiveInt),
+	parent: Schema.optionalKey(AutomationRunParent),
 } as const
 
 export class AutomationRunSkipped extends Domain.Event("automation.run_skipped", runReportFields) {}
@@ -58,6 +60,7 @@ export class RouteAutomationRun extends Domain.Command("RouteAutomationRun", {
 		agent_version: PositiveInt,
 		steps: AutomationRunStepsText,
 		rerun_of: Schema.optionalKey(PositiveInt),
+		parent: Schema.optionalKey(AutomationRunParent),
 		verdict: AutomationRunVerdict,
 	},
 	events: [

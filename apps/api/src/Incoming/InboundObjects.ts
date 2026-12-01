@@ -187,7 +187,12 @@ const inboundObject = Effect.gen(function* () {
 		incoming?: IncomingAutomationEvent,
 		received?: AutomationDelivery,
 	) {
-		const run = yield* start(automation, id, delivery, incoming, received)
+		const run = yield* start(automation, id, delivery, incoming, received).pipe(
+			Effect.catchTag("AutomationFiringLimitReached", () => Effect.succeed("limited" as const)),
+		)
+		if (run === "limited") {
+			return response(429, { error: "This automation reached its firing limit." })
+		}
 		return run === null
 			? response(404, { error: "Automation not found." })
 			: response(200, {
@@ -201,7 +206,7 @@ const inboundObject = Effect.gen(function* () {
 		run: RunRef,
 	) {
 		const automation = Automation.ref(targetAutomationId(binding))
-		const attempts = yield* runs.list(automation, { after: run.number - 1, take: 1 })
+		const attempts = yield* runs.list(automation, { where: { run: run.number }, take: 1 })
 		const attempt = attempts.entries[0]?.event
 		if (attempt?.run === run.number) {
 			if (attempt._tag === "automation.run_failed") {
@@ -330,7 +335,9 @@ const inboundObject = Effect.gen(function* () {
 				}
 				const run =
 					job.run ??
-					(yield* start(targetAutomationId(binding), job.binding, id, undefined, job.delivery))
+					(yield* start(targetAutomationId(binding), job.binding, id, undefined, job.delivery).pipe(
+						Effect.catchTag("AutomationFiringLimitReached", () => Effect.succeed(null)),
+					))
 				if (job.run === null && run !== null) {
 					yield* storage.put(jobKey(id), { ...job, run })
 				}

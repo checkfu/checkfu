@@ -1,5 +1,6 @@
 import type * as Effect from "effect/Effect"
 import type { SessionId } from "@checkfu/sdk/Schemas"
+import { ResourceId } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { Activity, DurableDeferred } from "effect/workflow"
 import { NonNegativeInt } from "./AutomationTypes.ts"
@@ -8,6 +9,7 @@ import { WorkflowHttpRefused } from "./WorkflowHttp.external.ts"
 import { WorkflowCodeRefused } from "./WorkflowCode.external.ts"
 import { WorkflowToolRefused } from "./WorkflowTool.external.ts"
 import { AutomationWaitResolution } from "./AutomationRunWait.command.ts"
+import { AutomationChildOutcome } from "./WorkflowChild.ts"
 
 const JudgmentAnswer = Schema.Struct({
 	probabilities: Schema.Array(Schema.Finite),
@@ -40,17 +42,11 @@ export const AUTOMATION_RUN_ACTIVITIES = {
 	callTool: { name: "call-tool", success: Schema.Json, error: WorkflowToolRefused },
 	openWait: { name: "open-wait", success: Schema.Void },
 	openAgent: { name: "open-agent", success: AgentOpening },
+	openChild: { name: "open-child", success: Schema.NullOr(ResourceId) },
 	interruptAgent: { name: "interrupt-agent", success: Schema.Void },
 	settleTimer: { name: "settle-wait-timer", success: Schema.NullOr(AutomationWaitResolution) },
 	recordResult: { name: "record-run-result", success: Schema.Void },
 } as const
-
-export const checkEarlierFiring = <R>(attempt: number, execute: Effect.Effect<boolean, never, R>) =>
-	Activity.make({
-		...AUTOMATION_RUN_ACTIVITIES.awaitEarlierReport,
-		name: `${AUTOMATION_RUN_ACTIVITIES.awaitEarlierReport.name}/${attempt}`,
-		execute,
-	})
 
 export const askDecision = <R>(
 	node: string,
@@ -94,6 +90,14 @@ export const sendWorkflowHttp = <R>(
 
 export const automationWaitSignal = (node: string) =>
 	DurableDeferred.make(`wait-resolution/${node}`, { success: AutomationWaitResolution })
+
+export const automationChildSignal = (node: string) =>
+	DurableDeferred.make(`child-completion/${node}`, { success: AutomationChildOutcome })
+
+export const openWorkflowChild = <R>(
+	node: string,
+	execute: Effect.Effect<string | null, never, R>,
+) => Activity.make({ ...AUTOMATION_RUN_ACTIVITIES.openChild, name: `open-child/${node}`, execute })
 
 export const executeWorkflowCode = <R>(
 	node: string,

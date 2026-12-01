@@ -21,6 +21,7 @@ import { AutomationId, automationRunId } from "@checkfu/domain/Automation/Automa
 import { AUTOMATION_CAPACITY } from "@checkfu/domain/Automation/AutomationCapacity.id"
 import { AutomationCapacityScope } from "./AutomationCapacityScope.ts"
 import { AutomationRunView } from "@checkfu/domain/Automation/AutomationRunView.view"
+import { pendingRun, pendingRuns } from "@checkfu/domain/Automation/AutomationRunLedger"
 import { AutomationRunControl } from "@checkfu/domain/Automation/AutomationRunControl.aggregate"
 import { ResolveAutomationRunWait } from "@checkfu/domain/Automation/AutomationRunWait.command"
 import {
@@ -93,15 +94,20 @@ import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import type * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Stream from "effect/Stream"
+import { WaitTimeout } from "@alchemy.run/domain"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
+import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
+import * as Redacted from "effect/Redacted"
 import { normalizeFileMount } from "@checkfu/sdk/PathSegment"
 import * as Schema from "effect/Schema"
 import * as Schedule from "effect/Schedule"
 import { CheckfuApi } from "./Api.ts"
 import type {
 	Automation as AutomationResource,
+	AutomationRun,
 	CreateAutomationBody,
 	TestAutomationBody,
 	UpdateAutomationBody,
@@ -172,7 +178,7 @@ const automationRunResource = (
 			| AutomationRunCancelled
 		readonly envelope: { readonly at: DateTime.Utc }
 	},
-) => ({
+): AutomationRun => ({
 	type: "automation_run" as const,
 	id: automationRunId(automation_id, entry.event.run),
 	automation_id,
@@ -191,6 +197,7 @@ const automationRunResource = (
 	...(entry.event.rerun_of === undefined
 		? {}
 		: { rerun_of: automationRunId(automation_id, entry.event.rerun_of) }),
+	...(entry.event.parent === undefined ? {} : { parent_run_id: entry.event.parent.run_id }),
 	...(entry.event._tag === "automation.run_completed" && entry.event.result !== undefined
 		? { result: entry.event.result }
 		: {}),
@@ -596,24 +603,35 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 
 		const findRun = (id: AutomationId, run: number) =>
 			Effect.gen(function* () {
-				const page = yield* automationRuns.list(Automation.ref(id), { after: run - 1, take: 1 })
+				const page = yield* automationRuns.list(Automation.ref(id), { where: { run }, take: 1 })
 				const entry = page.entries[0]
 				if (entry === undefined || entry.event.run !== run) {
-					return yield* reject(404, `Run ${run} of automation ${id} not found.`)
+					return yield* new WaitTimeout({ view: AutomationRunView.viewName, key: id })
 				}
 				return automationRunResource(id, entry)
 			})
 
-		const waitForRun = Effect.fnUntraced(function* (id: AutomationId, run: number) {
-			yield* automationRuns.waitFor(
-				Automation.ref(id),
-				{ recorded: { gte: run } },
-				{ timeout: yield* AutomationReadWaitTimeout },
-			)
+		const waitForRun = Effect.fnUntraced(function* (
+			id: AutomationId,
+			run: number,
+			parallel: boolean,
+		) {
+			const timeout = yield* AutomationReadWaitTimeout
+			if (parallel) {
+				const missing = new WaitTimeout({ view: AutomationRunView.viewName, key: id })
+				const entry = yield* automationRuns
+					.events(Automation.ref(id), { where: { run } })
+					.pipe(
+						Stream.runHead,
+						Effect.timeoutOrElse({ duration: timeout, orElse: () => Effect.fail(missing) }),
+					)
+				return Option.isSome(entry) ? automationRunResource(id, entry.value) : yield* missing
+			}
+			yield* automationRuns.waitFor(Automation.ref(id), { recorded: { gte: run } }, { timeout })
 			return yield* findRun(id, run)
 		})
 
-		const findRunById = Effect.fnUntraced(function* (raw: string, exposeToken = false) {
+		const findRunById = Effect.fnUntraced(function* (raw: string) {
 			const position = runPosition(raw)
 			if (position === undefined) {
 				return yield* reject(404, `Automation run ${raw} not found.`)
@@ -623,25 +641,97 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			if (run > state.runs) {
 				return yield* reject(404, `Automation run ${raw} not found.`)
 			}
-			if (run <= state.reported) {
-				return yield* waitForRun(id, run).pipe(
+			const parallel = state.pending_runs !== undefined || state.runs - state.reported > 1
+			if (!pendingRun(state, run)) {
+				return yield* waitForRun(id, run, parallel).pipe(
 					Effect.catchTag("WaitTimeout", () =>
 						reject(503, `Automation run ${raw} is still starting.`),
 					),
 				)
 			}
-			const pending = yield* waitResource(raw, exposeToken)
+			const pending = yield* waitResource(raw)
 			if (pending !== null) {
 				return pending
 			}
-			return yield* waitForRun(id, run).pipe(
+			return yield* waitForRun(id, run, parallel).pipe(
 				Effect.catchTag("WaitTimeout", () =>
 					Effect.gen(function* () {
-						const waiting = yield* waitResource(raw, exposeToken)
+						const waiting = yield* waitResource(raw)
 						return waiting ?? (yield* reject(503, `Automation run ${raw} is still starting.`))
 					}),
 				),
 			)
+		})
+
+		const parallelRunPage = Effect.fnUntraced(function* (
+			id: AutomationId,
+			state: Parameters<typeof pendingRuns>[0],
+			after: number | undefined,
+			order: "asc" | "desc",
+			limit: number,
+			status: keyof typeof runEvent | "waiting" | undefined,
+		) {
+			const ref = Automation.ref(id)
+			const compare = order === "asc" ? "gt" : "lt"
+			const open = status === undefined || status === "waiting" ? pendingRuns(state) : []
+			const waits = yield* Effect.forEach(
+				open.filter((run) => after === undefined || (order === "asc" ? run > after : run < after)),
+				(run) => waitResource(automationRunId(id, run)),
+				{ concurrency: 8 },
+			)
+			const waiting = waits.flatMap((run) => (run === null ? [] : [run]))
+			if (status === "waiting") {
+				waiting.sort((a, b) => (order === "asc" ? a.run - b.run : b.run - a.run))
+				return listPage(
+					waiting.slice(0, limit),
+					waiting.length > limit ? String(waiting[limit - 1]?.run) : null,
+				)
+			}
+			const results: Array<AutomationRun> = []
+			let cursor = after
+			for (let batch = 0; batch < 4; batch += 1) {
+				const page = yield* automationViews.list(ref, {
+					where: {
+						_tag: "automation.fired",
+						...(cursor === undefined ? {} : { run: { [compare]: cursor } }),
+					},
+					order,
+					take: 50,
+				})
+				const issued = page.entries.flatMap(({ event }) =>
+					event._tag === "automation.fired" ? [event.run] : [],
+				)
+				if (issued.length === 0) {
+					return listPage(results, null)
+				}
+				const reports = yield* automationRuns.list(ref, {
+					where: { ...(status === undefined ? {} : runEvent[status]), run: { in: issued } },
+					take: issued.length,
+				})
+				const byRun = new Map(
+					reports.entries.map((entry) => [entry.event.run, automationRunResource(id, entry)]),
+				)
+				for (const wait of waiting) {
+					if (!byRun.has(wait.run)) {
+						byRun.set(wait.run, wait)
+					}
+				}
+				for (const run of issued) {
+					const record = byRun.get(run)
+					if (record === undefined) {
+						continue
+					}
+					if (results.length === limit) {
+						return listPage(results, String(results.at(-1)?.run))
+					}
+					results.push(record)
+				}
+				if (page.cursor === null) {
+					return listPage(results, null)
+				}
+				cursor = issued.at(-1)
+			}
+			return listPage(results, cursor === undefined ? null : String(cursor))
 		})
 
 		const getFiring = Effect.fnUntraced(function* (raw: string) {
@@ -674,7 +764,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			return { id, fired: entry.event, snapshot: entry.state, created_at: entry.envelope.at }
 		})
 
-		const waitResource = Effect.fnUntraced(function* (raw: string, exposeToken = false) {
+		const waitResource = Effect.fnUntraced(function* (raw: string) {
 			const { wait, resolution } = yield* controls.get(raw)
 			if (wait === null || resolution !== null) {
 				return null
@@ -686,6 +776,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				type: "automation_run" as const,
 				run: fired.run,
 				status: "waiting" as const,
+				...(fired.parent === undefined ? {} : { parent_run_id: fired.parent.run_id }),
 				trigger:
 					fired.scheduled_at === null
 						? { type: "manual" as const }
@@ -706,9 +797,23 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					kind: wait.kind,
 					message: wait.message,
 					expires_at: DateTime.makeUnsafe(wait.deadline),
-					...(!exposeToken || wait.token === undefined ? {} : { token: wait.token }),
 				},
 			}
+		})
+
+		const signalToken = Effect.fnUntraced(function* (raw: string) {
+			yield* getFiring(raw)
+			const { wait, resolution } = yield* controls.get(raw)
+			const now = yield* Clock.currentTimeMillis
+			if (
+				wait?.kind !== "signal" ||
+				wait.token === undefined ||
+				resolution !== null ||
+				now >= wait.deadline
+			) {
+				return yield* reject(409, "This run has no active signal token.")
+			}
+			return { node: wait.node, token: wait.token }
 		})
 
 		const resolveWait = Effect.fnUntraced(function* <
@@ -1179,10 +1284,18 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			commandId: string | undefined,
 		) {
 			const id = command.automation_id
-			const receipt = yield* automations.send(
-				command,
-				commandId === undefined ? undefined : { commandId },
-			)
+			const receipt = yield* automations
+				.send(command, commandId === undefined ? undefined : { commandId })
+				.pipe(
+					Effect.catchTag("AutomationFiringLimitReached", ({ limit }) =>
+						reject(
+							429,
+							limit === "in_flight"
+								? "This automation has too many unfinished runs."
+								: "This automation reached its firing limit for the last minute.",
+						),
+					),
+				)
 			const queued = receipt.events.find((event) => event._tag === "automation.fired")
 			if (queued === undefined) {
 				return yield* reject(500, "The automation run receipt is missing its session ID.")
@@ -1302,6 +1415,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					const after = query.page === undefined ? undefined : Number(query.page)
 					const order = query.order ?? "asc"
 					const limit = query.limit ?? 50
+					if (state.pending_runs !== undefined || state.runs - state.reported > 1) {
+						return yield* parallelRunPage(id, state, after, order, limit, query.status)
+					}
 					const next = state.reported + 1
 					const includeWait =
 						(query.status === undefined || query.status === "waiting") &&
@@ -1334,11 +1450,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				}).pipe(handled),
 			)
 			.handle("getRun", ({ params }) =>
-				findRunById(automationRunId(params.automation_id, params.run), true).pipe(handled),
+				findRunById(automationRunId(params.automation_id, params.run)).pipe(handled),
 			)
-			.handle("getRunById", ({ params }) =>
-				findRunById(params.automation_run_id, true).pipe(handled),
-			)
+			.handle("getRunById", ({ params }) => findRunById(params.automation_run_id).pipe(handled))
 			.handle("getRunDelivery", ({ params }) => getDelivery(params.automation_run_id).pipe(handled))
 			.handle("rerun", ({ params, query, headers }) =>
 				rerun(params.automation_run_id, query.start, headers["idempotency-key"]).pipe(handled),
@@ -1361,10 +1475,21 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			.handle("cancelRun", ({ params, query }) =>
 				resolveWait(params.automation_run_id, query.node, "cancelled").pipe(handled),
 			)
-			.handle("resumeRun", ({ params, payload }) =>
-				resolveWait(params.automation_run_id, payload.node, "received", payload.token).pipe(
+			.handleRaw("getSignalToken", ({ params }) =>
+				signalToken(params.automation_run_id).pipe(
+					Effect.map((value) =>
+						HttpServerResponse.jsonUnsafe(value, { headers: { "cache-control": "no-store" } }),
+					),
 					handled,
 				),
+			)
+			.handle("resumeRun", ({ params, payload }) =>
+				resolveWait(
+					params.automation_run_id,
+					payload.node,
+					"received",
+					Redacted.value(payload.token),
+				).pipe(handled),
 			)
 			.handle("listAutomationRuns", ({ query }) =>
 				Effect.gen(function* () {

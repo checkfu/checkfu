@@ -28,7 +28,6 @@ export class StartAutomationRun extends Domain.Policy("StartAutomationRun", {
 type RunTrigger = Pick<Policy.TriggerOf<typeof StartAutomationRun>, "source" | "state" | "event">
 
 const startAutomationRun = Effect.gen(function* () {
-	const automations = yield* Automation
 	const execution = yield* makeAutomationRunExecution
 	const workflow = Option.getOrUndefined(yield* Effect.serviceOption(ExecuteAutomationRun))
 	return Effect.fn(function* (trigger: RunTrigger) {
@@ -36,20 +35,13 @@ const startAutomationRun = Effect.gen(function* () {
 		if (state === null) {
 			return
 		}
-		if (workflow !== undefined) {
-			const previousReported = yield* automations.get(source.id)
-			if (
-				state.graph !== undefined ||
-				event.replay !== undefined ||
-				previousReported.reported < event.run - 1
-			) {
-				yield* workflow.start(automationRunId(source.id, event.run), {
-					automation_id: source.id,
-					snapshot: state,
-					firing: event,
-				})
-				return
-			}
+		if (workflow !== undefined && (state.graph !== undefined || event.replay !== undefined)) {
+			yield* workflow.start(automationRunId(source.id, event.run), {
+				automation_id: source.id,
+				snapshot: state,
+				firing: event,
+			})
+			return
 		}
 		yield* execution.execute(trigger)
 	})

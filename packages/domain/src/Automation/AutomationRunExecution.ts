@@ -132,6 +132,7 @@ export const makeAutomationRunExecution = Effect.gen(function* () {
 				agent_version: state.agent_version,
 				steps: steps ?? "[]",
 				...(event.replay === undefined ? {} : { rerun_of: event.replay.from }),
+				...(event.parent === undefined ? {} : { parent: event.parent }),
 				verdict,
 			}),
 			{ commandId: `route:${event.session_id}` },
@@ -239,6 +240,7 @@ export const makeAutomationRunExecution = Effect.gen(function* () {
 			trigger: event.trigger,
 			scheduled_at: event.scheduled_at,
 			...(event.replay === undefined ? {} : { rerun_of: event.replay.from }),
+			...(event.parent === undefined ? {} : { parent: event.parent }),
 		}
 		const routed = yield* route(source, state, event, evaluated)
 		if (!routed.toAgent) {

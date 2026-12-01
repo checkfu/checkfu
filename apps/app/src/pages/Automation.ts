@@ -27,6 +27,7 @@ import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { signInSearch } from "../return-to.ts"
 import { automationInputs } from "./AutomationInputs.ts"
 import { AutomationWorkflow, automationTrace } from "./AutomationWorkflow.ts"
+import { automationPathMap } from "./AutomationWorkflowMap.ts"
 import { AutomationDecisionFeedback } from "./AutomationDecisionFeedback.ts"
 
 const styles = stylex.create({
@@ -527,6 +528,7 @@ export const Automation = Html.component({
 												? "—"
 												: h.details.children(
 														h.summary.children("Show path"),
+														automationPathMap(h, steps),
 														automationTrace(h, steps),
 														...steps.flatMap((step) => {
 															if (step.type !== "decide" || step.probabilities === undefined) {

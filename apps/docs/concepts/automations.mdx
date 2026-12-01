@@ -84,11 +84,13 @@ Use a `code` node to transform data in a JavaScript sandbox. Its `script` can re
 
 Use `each` to run one HTTP request, tool call, or script for every item in a list. Set `items` to a single reference such as `{{trigger.body.entries}}` and put the action configuration under `do`. The action can read `trigger.item` and the zero-based `trigger.index`. Use `max_items` to cap the input and `concurrency` to control how many actions run together. `then.out` receives the results in input order. An invalid list, an action error, or an oversized combined result takes `then.error`. Actions in the group can complete even when another action fails.
 
+Use a `run` node to call another automation by `automation_id`. Its `input` can be JSON with workflow references. The child receives that value as `trigger.body` and records its `parent_run_id`. The parent waits for the child's outcome and can read `{{nodes.<id>.output.result}}` or `{{nodes.<id>.output.run_id}}` on `out`. A child that ends by opening an agent returns the session ID. An unavailable child, failed or cancelled run, timeout, or cycle takes `error`. The `timeout` defaults to 24 hours.
+
 A `tool` node uses a vault credential for a public HTTPS target. Give an MCP target's `url` and tool `name`, or an OpenAPI target's `url` and normalized `operation`. `arguments` accepts templates anywhere in its JSON object. A value that is exactly one reference keeps its type. `then.out` exposes the result under `{{nodes.<id>.output}}`. Missing tools, credential refusals and call failures take `then.error`.
 
 A `wait` node pauses for `for` seconds. An `approve` node displays a message and takes `approved`, `declined`, or `timed_out`. The timeout defaults to 24 hours. Respond from run history or `POST /v1/automation_runs/{automation_run_id}/approval` with the waiting `node` and a `resolution` of `approved` or `declined`. To stop a waiting run, use `POST /v1/automation_runs/{automation_run_id}/cancel?node=review`, replacing `review` with its current node.
 
-To wait for a signal, use `until: { signal: "ready", timeout: 3600 }` with `out` and `timed_out` exits. Retrieve the waiting run directly to get `wait.token`. Send the token and node to `POST /v1/automation_runs/{automation_run_id}/resume` with your API key. A token resumes its step once.
+To wait for a signal, use `until: { signal: "ready", timeout: 3600 }` with `out` and `timed_out` exits. With your API key, request the node and token from `GET /v1/automation_runs/{automation_run_id}/signal_token`. Send them to `POST /v1/automation_runs/{automation_run_id}/resume`. A token resumes its step once. The CLI reads the resume token from standard input.
 
 ## Run and inspect an Automation
 
@@ -133,7 +135,7 @@ Set `AUTOMATION_RUN_KEY` from your saved key when using the SDK.
 
 `POST /v1/automations/{automation_id}/run` returns a `201` queued receipt with its run `id` and reserved `session_id`. `automationRuns.retrieve(queued.id)` (`GET /v1/automation_runs/{automation_run_id}`) waits briefly for the Session opening to settle and returns `503` while still starting, which the SDK retries automatically.
 
-A run with `status: "started"` opened its terminal agent session. A `succeeded` run finished the graph and can carry a `result` from an `end` node. A `skipped` run followed an exit that stops the path. A `failed` run carries an `error`. A waiting run shows its node and deadline in `wait`. Use `steps` to read the path, probabilities, and any sessions the workflow waited for. [Automation webhooks](/concepts/webhooks#events) report these transitions.
+A run with `status: "started"` opened its terminal agent session. A `succeeded` run finished the graph and can carry a `result` from an `end` node. A `skipped` run followed an exit that stops the path. A `failed` run carries an `error`. A waiting run shows its node and deadline in `wait`. Later firings can finish while an earlier run waits. Use `steps` to read the path, probabilities, and any sessions the workflow waited for. [Automation webhooks](/concepts/webhooks#events) report these transitions.
 
 For a skipped delivery that should have run, select **Run anyway**. The new run uses the saved delivery with the current automation configuration and records the original ID in `rerun_of`. By default it goes directly to the agent. You can choose a starting node with `checkfu automation-runs rerun --automation-run-id "$AUTOMATION_RUN_ID" --start worth`. References to steps before that node render empty.
 

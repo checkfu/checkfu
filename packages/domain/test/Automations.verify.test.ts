@@ -59,7 +59,7 @@ const STANDING = {
 	"Automation.EveryResumeStartsANewActivation": "proved",
 	"Automation.ScheduledInstantNeverGoesBack": "proved",
 	"Automation.FiredCarriesTheNewRun": "proved",
-	"Automation.RunsAreReportedInOrder": "proved",
+	"Automation.AtMostOneRunIsReportedPerCommand": "proved",
 	"Automation.AFailedRunPausesOnlyAnActiveAutomation": "proved",
 	"Automation.AFailedRunPausesOnlyWhenUnrecoverableAtTheCurrentRevision": "proved",
 	"Automation.OnlyCreationOrAnUpdateRevisesIt": "proved",

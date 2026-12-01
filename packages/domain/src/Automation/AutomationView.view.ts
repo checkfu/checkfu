@@ -11,6 +11,7 @@ import { AutomationArchived } from "./ArchiveAutomation.command.ts"
 import { Automation } from "./Automation.aggregate.ts"
 import { AutomationCreated } from "./CreateAutomation.command.ts"
 import { AutomationGraphText } from "./Graph.ts"
+import { AutomationScheduleFiringOmitted } from "./FireAutomation.command.ts"
 import { AutomationPaused } from "./PauseAutomation.command.ts"
 import { AutomationRunStarted } from "./RecordAutomationRunStarted.command.ts"
 import { AutomationRunSkipped } from "./RouteAutomationRun.command.ts"
@@ -46,7 +47,7 @@ const upcomingAfter = (schedule: AutomationSnapshot["schedule"], at: DateTime.Ut
 }
 
 export class AutomationView extends Domain.View("AutomationView", {
-	version: 10,
+	version: 11,
 	from: [Automation],
 	key: Automation,
 	state: Schema.NullOr(AutomationViewState),
@@ -56,6 +57,7 @@ export class AutomationView extends Domain.View("AutomationView", {
 		AutomationUnpaused,
 		AutomationUpdated,
 		AutomationFired,
+		AutomationScheduleFiringOmitted,
 		AutomationRunStarted,
 		AutomationRunSkipped,
 		AutomationPaused,
@@ -159,6 +161,13 @@ export class AutomationView extends Domain.View("AutomationView", {
 						updated_at: ctx.at,
 					},
 		"automation.run_routed": (state) => state,
+		"automation.schedule_firing_omitted": (state, _e, ctx) =>
+			state === null
+				? null
+				: {
+						...state,
+						upcoming: state.schedule?.type === "once" ? [] : upcomingAfter(state.schedule, ctx.at),
+					},
 		"automation.run_skipped": (state) =>
 			state === null ? null : { ...state, skipped_count: state.skipped_count + 1 },
 		"automation.run_started": (state) =>

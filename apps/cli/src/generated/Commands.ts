@@ -1888,14 +1888,6 @@ const automationRunsResumeCommandSpec: GeneratedOperationDescriptor = {
 			kind: "string",
 			required: false,
 		},
-		{
-			propName: "token",
-			flagName: "token",
-			wireName: "token",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
 	],
 }
 
@@ -1907,12 +1899,11 @@ const automationRunsResumeCommand = CommandMake(
 			FlagWithDescription("automation run id parameter"),
 		),
 		node: FlagString("node").pipe(FlagWithDescription("Body field node"), FlagOptional),
-		token: FlagString("token").pipe(FlagWithDescription("Body field token"), FlagOptional),
 	},
 	(flags) => invokeGeneratedOperation(automationRunsResumeCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Resume the named waiting step with its one-time token. Read the active run to obtain the token. (accepts flags and/or JSON/YAML on stdin)",
+		"Resume the named waiting step with its one-time token. Use the signal token endpoint to obtain it. (accepts flags and/or JSON/YAML on stdin; token is read only from stdin because it carries a secret)",
 	),
 )
 
@@ -1947,6 +1938,34 @@ const automationRunsRetrieveCommand = CommandMake(
 		"Get a run by ID. Returns 404 if unknown or unissued, or retryable 503 if no result appears after a brief wait.",
 	),
 )
+
+const automationRunsSignalTokenCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "automation-runs signal-token",
+	apiGroup: "automations",
+	apiEndpoint: "getSignalToken",
+	hasBody: false,
+	flags: [
+		{
+			propName: "automationRunId",
+			flagName: "automation-run-id",
+			wireName: "automation_run_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const automationRunsSignalTokenCommand = CommandMake(
+	"signal-token",
+	{
+		automationRunId: FlagString("automation-run-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("automation run id parameter"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(automationRunsSignalTokenCommandSpec, flags),
+).pipe(CommandWithDescription("Read the token for an active workflow signal"))
 
 const automationsArchiveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "automations archive",
@@ -6831,6 +6850,7 @@ export const buildGeneratedResourceCommands = <
 				automationRunsResolveApprovalCommand,
 				automationRunsResumeCommand,
 				automationRunsRetrieveCommand,
+				automationRunsSignalTokenCommand,
 				...(extras?.["automation-runs"] ?? ([] as const)),
 			]),
 		),

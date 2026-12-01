@@ -120,7 +120,7 @@ const STANDING = {
 	"Automation.ARunIsRoutedOnceAndBeforeItIsReported": "proved",
 	"Automation.ARoutedFailurePausesOnlyWhenUnrecoverableAtTheCurrentRevision": "proved",
 	"Automation.RevisedExactlyWhenCreated": "proved",
-	"Automation.RunsAreReportedInOrder": "proved",
+	"Automation.AtMostOneRunIsReportedPerCommand": "proved",
 	"Automation.RunsGrowByOneOrNotAtAll": "proved",
 	"Automation.ScheduledFiringNeedsAnActiveAutomationAndALaterInstant": "proved",
 	"Automation.StaleAlarmSuspensionLeavesStatus": "proved",

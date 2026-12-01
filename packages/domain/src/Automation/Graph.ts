@@ -17,6 +17,7 @@ import type {
 	AutomationCondition,
 	AutomationGuard,
 	AutomationHttpNode,
+	AutomationId,
 	AutomationNode,
 	AutomationQuestion,
 	SessionId,
@@ -429,6 +430,9 @@ const templatesOf = (node: AutomationNode | ActionNode): ReadonlyArray<string> =
 	if (node.type === "each") {
 		return [node.items, ...templatesOf(node.do)]
 	}
+	if (node.type === "run") {
+		return argumentTemplates(node.input ?? null)
+	}
 	if (node.type === "tool") {
 		return argumentTemplates(node.arguments)
 	}
@@ -802,6 +806,12 @@ export interface RenderedAutomationWait {
 	readonly message: string | null
 }
 
+export interface RenderedAutomationChild {
+	readonly automation_id: AutomationId
+	readonly body: string
+	readonly timeout: number
+}
+
 export interface AutomationAgentResult {
 	readonly exit: "done" | "needs_action" | "error" | "not_met"
 	readonly session_id?: SessionId
@@ -832,25 +842,24 @@ export interface AutomationEffects<R> {
 		id: string,
 		request: WorkflowToolRequest,
 	) => Effect.Effect<Json, JudgmentFailure, R>
+	readonly child: (
+		id: string,
+		request: RenderedAutomationChild,
+	) => Effect.Effect<Json, JudgmentFailure, R>
 }
 
-const mapArguments = (
-	args: Schema.JsonObject,
-	render: (text: string) => Json,
-): Schema.JsonObject => {
-	const visit = (value: Json): Json => {
-		if (typeof value === "string") {
-			return render(value)
-		}
-		if (isList(value)) {
-			return value.map(visit)
-		}
-		return isRecord(value)
-			? Object.fromEntries(Object.entries(value).map(([key, child]) => [key, visit(child)]))
-			: value
+const mapArgument = (value: Json, render: (text: string) => Json): Json => {
+	if (typeof value === "string") {
+		return render(value)
 	}
-	return Object.fromEntries(Object.entries(args).map(([key, value]) => [key, visit(value)]))
+	if (isList(value)) {
+		return value.map((child) => mapArgument(child, render))
+	}
+	return isRecord(value) ? mapArguments(value, render) : value
 }
+
+const mapArguments = (args: Schema.JsonObject, render: (text: string) => Json): Schema.JsonObject =>
+	Object.fromEntries(Object.entries(args).map(([key, value]) => [key, mapArgument(value, render)]))
 
 type DecisionRequest = Pick<
 	Extract<AutomationNode, { readonly type: "decide" }>,
@@ -1240,6 +1249,46 @@ export const walkGraph = <R>(
 					return { kind: "failed", steps, ...failure } satisfies GraphOutcome
 				}
 				at = node.then.error
+				continue
+			}
+			if (node.type === "run") {
+				const input = mapArgument(node.input ?? null, (text) =>
+					resolveTemplate(text, context, steps),
+				)
+				const body = JSON.stringify(input)
+				const child =
+					utf8.encode(body).byteLength <= MAX_AUTOMATION_DELIVERY_BODY_LENGTH
+						? effects?.child(id, {
+								automation_id: node.automation_id,
+								body,
+								timeout: node.timeout ?? 86_400,
+							})
+						: Effect.fail({
+								error_type: "workflow_child_input_too_large",
+								message: "The child automation input is too large.",
+								unrecoverable: false,
+							} satisfies JudgmentFailure)
+				if (child === undefined) {
+					steps.push({ node: id, type: "run", exit: null })
+					return { kind: "waiting", steps } satisfies GraphOutcome
+				}
+				const result = yield* Effect.result(child)
+				if (Result.isSuccess(result)) {
+					steps.push({ node: id, type: "run", exit: "out", output: result.success })
+					at = node.then.out
+				} else {
+					const failure = result.failure
+					steps.push({
+						node: id,
+						type: "run",
+						exit: "error",
+						error: { type: failure.error_type, message: failure.message },
+					})
+					if (node.then.error === null) {
+						return { kind: "failed", steps, ...failure } satisfies GraphOutcome
+					}
+					at = node.then.error
+				}
 				continue
 			}
 			if (node.type === "http" || node.type === "code" || node.type === "tool") {

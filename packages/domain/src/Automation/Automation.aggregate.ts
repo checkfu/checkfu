@@ -1,18 +1,27 @@
 import * as Domain from "@alchemy.run/domain"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 import * as Schema from "effect/Schema"
+import * as DateTime from "effect/DateTime"
 import { ArchiveAutomation, AutomationArchived } from "./ArchiveAutomation.command.ts"
 import { AutomationId, sessionIdOfNextRun } from "./Automation.id.ts"
 import { AutomationCapacityId } from "./AutomationCapacity.id.ts"
 import { AutomationArchivedError } from "./AutomationArchived.rejection.ts"
 import { AutomationNotFound } from "./AutomationNotFound.rejection.ts"
-import { NonNegativeInt, PAUSED_MANUALLY } from "./AutomationTypes.ts"
+import { NonNegativeInt, PAUSED_MANUALLY, PositiveInt } from "./AutomationTypes.ts"
+import {
+	admitPendingRun,
+	canRouteRun,
+	claimRunRoute,
+	pendingRun,
+	settlePendingRun,
+} from "./AutomationRunLedger.ts"
 import {
 	AutomationAlreadyExists,
 	AutomationCreated,
 	CreateAutomation,
 } from "./CreateAutomation.command.ts"
-import { FireAutomation } from "./FireAutomation.command.ts"
+import { AutomationScheduleFiringOmitted, FireAutomation } from "./FireAutomation.command.ts"
+import { automationFiringLimit, recordAutomationFiring } from "./AutomationFiringLimits.ts"
 import { AutomationPaused, PauseAutomation } from "./PauseAutomation.command.ts"
 import {
 	AutomationRunFailed,
@@ -29,7 +38,11 @@ import {
 	AutomationRunCancelled,
 	RouteAutomationRun,
 } from "./RouteAutomationRun.command.ts"
-import { AutomationFired, RunAutomation } from "./RunAutomation.command.ts"
+import {
+	AutomationFired,
+	AutomationFiringLimitReached,
+	RunAutomation,
+} from "./RunAutomation.command.ts"
 import type { AutomationDelivery } from "./Graph.ts"
 import type { IncomingAutomationEvent } from "./IncomingAutomationEvent.ts"
 import { SuspendAutomation } from "./SuspendAutomation.command.ts"
@@ -37,6 +50,7 @@ import { AutomationUnpaused, ResumeAutomation } from "./ResumeAutomation.command
 import { AutomationUpdated, AutomationRevisionConflict } from "./UpdateAutomation.command.ts"
 import { automationScheduleFields } from "./Schedule.ts"
 import type { AutomationRunReplay } from "./RunAutomation.command.ts"
+import type { AutomationRunParent } from "./WorkflowChild.ts"
 
 export const AutomationState = Schema.Struct({
 	capacity_id: Schema.optionalKey(AutomationCapacityId),
@@ -44,6 +58,9 @@ export const AutomationState = Schema.Struct({
 	runs: NonNegativeInt,
 	reported: NonNegativeInt,
 	routed: Schema.optionalKey(NonNegativeInt),
+	pending_runs: Schema.optionalKey(Schema.Array(PositiveInt)),
+	routed_runs: Schema.optionalKey(Schema.Array(PositiveInt)),
+	recent_firings: Schema.optionalKey(Schema.Array(NonNegativeInt)),
 	last_scheduled_at: NonNegativeInt,
 	activation: NonNegativeInt,
 	revision: NonNegativeInt,
@@ -71,6 +88,7 @@ const fired = (
 	incoming_event?: IncomingAutomationEvent,
 	delivery?: AutomationDelivery,
 	replay?: AutomationRunReplay,
+	parent?: AutomationRunParent,
 ) =>
 	new AutomationFired({
 		run: state.runs + 1,
@@ -80,6 +98,7 @@ const fired = (
 		...(incoming_event === undefined ? {} : { incoming_event }),
 		...(delivery === undefined ? {} : { delivery }),
 		...(replay === undefined ? {} : { replay }),
+		...(parent === undefined ? {} : { parent }),
 	})
 
 export class Automation extends Domain.Aggregate("Automation", {
@@ -195,7 +214,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 			after.last_scheduled_at >= before.last_scheduled_at,
 		FiredCarriesTheNewRun: ({ after, events }) =>
 			events.every((event) => event._tag !== "automation.fired" || event.run === after.runs),
-		RunsAreReportedInOrder: ({ before, after }) =>
+		AtMostOneRunIsReportedPerCommand: ({ before, after }) =>
 			[after.reported === before.reported, after.reported === before.reported + 1].some((ok) => ok),
 		OnlyCreationOrAnUpdateRevisesIt: ({ before, after, events }) =>
 			[
@@ -213,8 +232,10 @@ export class Automation extends Domain.Aggregate("Automation", {
 				after.reported === before.reported,
 				after.last_scheduled_at === before.last_scheduled_at,
 			].every((ok) => ok),
-		ARunIsRoutedOnceAndBeforeItIsReported: ({ before, after }) =>
-			[after.routed === before.routed, after.routed === before.reported + 1].some((ok) => ok),
+		ARunIsRoutedOnceAndBeforeItIsReported: ({ before, events }) =>
+			events.every(
+				(event) => event._tag !== "automation.run_routed" || canRouteRun(before, event.run),
+			),
 		ARoutedFailurePausesOnlyWhenUnrecoverableAtTheCurrentRevision: ({ before, after, command }) => {
 			if (command._tag !== "RouteAutomationRun") {
 				return true
@@ -318,7 +339,22 @@ export class Automation extends Domain.Aggregate("Automation", {
 					current_revision: state.revision,
 				})
 			}
-			return [fired(ctx.id, state, "manual", null, cmd.incoming_event, cmd.delivery, cmd.replay)]
+			const limit = automationFiringLimit(state, DateTime.toEpochMillis(ctx.now))
+			if (limit !== null) {
+				return new AutomationFiringLimitReached({ automation_id: ctx.id, limit })
+			}
+			return [
+				fired(
+					ctx.id,
+					state,
+					"manual",
+					null,
+					cmd.incoming_event,
+					cmd.delivery,
+					cmd.replay,
+					cmd.parent,
+				),
+			]
 		},
 		FireAutomation: (state, cmd, ctx) => {
 			if (
@@ -329,6 +365,10 @@ export class Automation extends Domain.Aggregate("Automation", {
 			) {
 				return []
 			}
+			const limit = automationFiringLimit(state, DateTime.toEpochMillis(ctx.now))
+			if (limit !== null) {
+				return [new AutomationScheduleFiringOmitted({ scheduled_at: cmd.scheduled_at, limit })]
+			}
 			return [fired(ctx.id, state, "schedule", cmd.scheduled_at)]
 		},
 		SuspendAutomation: (state, cmd) =>
@@ -338,11 +378,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 				? [new AutomationPaused({ reason: cmd.reason })]
 				: [],
 		RouteAutomationRun: (state, cmd) => {
-			if (
-				cmd.run !== state.reported + 1 ||
-				cmd.run > state.runs ||
-				(state.routed !== undefined && state.routed >= cmd.run)
-			) {
+			if (!canRouteRun(state, cmd.run)) {
 				return []
 			}
 			if (cmd.verdict._tag === "Agent") {
@@ -356,6 +392,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 				agent_version: cmd.agent_version,
 				steps: cmd.steps,
 				...(cmd.rerun_of === undefined ? {} : { rerun_of: cmd.rerun_of }),
+				...(cmd.parent === undefined ? {} : { parent: cmd.parent }),
 			}
 			if (cmd.verdict._tag === "Ended") {
 				return [new AutomationRunSkipped(report)]
@@ -384,22 +421,23 @@ export class Automation extends Domain.Aggregate("Automation", {
 				: [failed]
 		},
 		RecordAutomationRunStarted: (state, cmd, ctx) =>
-			cmd.run === state.reported + 1 && cmd.run <= state.runs
+			pendingRun(state, cmd.run)
 				? [
 						new AutomationRunStarted({
 							run: cmd.run,
-							session_id: sessionIdOfNextRun(ctx.id, state.reported),
+							session_id: sessionIdOfNextRun(ctx.id, cmd.run - 1),
 							trigger: cmd.trigger,
 							scheduled_at: cmd.scheduled_at,
 							agent_id: cmd.agent_id,
 							agent_version: cmd.agent_version,
 							...(cmd.steps === undefined ? {} : { steps: cmd.steps }),
 							...(cmd.rerun_of === undefined ? {} : { rerun_of: cmd.rerun_of }),
+							...(cmd.parent === undefined ? {} : { parent: cmd.parent }),
 						}),
 					]
 				: [],
 		RecordAutomationRunFailed: (state, cmd) => {
-			if (cmd.run !== state.reported + 1 || cmd.run > state.runs) {
+			if (!pendingRun(state, cmd.run)) {
 				return []
 			}
 			const failed = new AutomationRunFailed({
@@ -411,6 +449,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 				error: { type: cmd.error_type, message: cmd.message },
 				...(cmd.steps === undefined ? {} : { steps: cmd.steps }),
 				...(cmd.rerun_of === undefined ? {} : { rerun_of: cmd.rerun_of }),
+				...(cmd.parent === undefined ? {} : { parent: cmd.parent }),
 			})
 			return [cmd.unrecoverable, state.status === "active", cmd.revision === state.revision].every(
 				(ok) => ok,
@@ -458,16 +497,20 @@ export class Automation extends Domain.Aggregate("Automation", {
 			[state.status === "active", state.status === "paused"].some((live) => live)
 				? { ...state, status: "archived" as const }
 				: state,
-		"automation.fired": (state, e) => ({
-			...state,
-			runs: e.run,
+		"automation.fired": (state, e, ctx) => ({
+			...admitPendingRun(state, e.run),
+			recent_firings: recordAutomationFiring(state, DateTime.toEpochMillis(ctx.at)),
 			last_scheduled_at: e.scheduled_at === null ? state.last_scheduled_at : e.scheduled_at,
 		}),
-		"automation.run_routed": (state, e) => ({ ...state, routed: e.run }),
-		"automation.run_skipped": (state, e) => ({ ...state, reported: e.run, routed: e.run }),
-		"automation.run_completed": (state, e) => ({ ...state, reported: e.run, routed: e.run }),
-		"automation.run_cancelled": (state, e) => ({ ...state, reported: e.run, routed: e.run }),
-		"automation.run_started": (state, e) => ({ ...state, reported: e.run }),
-		"automation.run_failed": (state, e) => ({ ...state, reported: e.run }),
+		"automation.schedule_firing_omitted": (state, e) => ({
+			...state,
+			last_scheduled_at: e.scheduled_at,
+		}),
+		"automation.run_routed": (state, e) => claimRunRoute(state, e.run),
+		"automation.run_skipped": (state, e) => settlePendingRun(state, e.run),
+		"automation.run_completed": (state, e) => settlePendingRun(state, e.run),
+		"automation.run_cancelled": (state, e) => settlePendingRun(state, e.run),
+		"automation.run_started": (state, e) => settlePendingRun(state, e.run),
+		"automation.run_failed": (state, e) => settlePendingRun(state, e.run),
 	},
 }) {}

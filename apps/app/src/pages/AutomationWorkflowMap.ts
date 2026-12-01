@@ -1,0 +1,199 @@
+import type { AutomationRunStep } from "@checkfu/sdk/Schemas"
+import { sx } from "@checkfu/ui/sx"
+import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
+import type { Html } from "@effect/ui/html"
+import * as stylex from "@stylexjs/stylex"
+
+const CARD_WIDTH = 164
+const CARD_HEIGHT = 52
+const COLUMN_PITCH = 230
+const ROW_PITCH = 76
+const PADDING = 18
+
+const styles = stylex.create({
+	frame: {
+		overflow: "auto",
+		maxHeight: "24rem",
+		maxWidth: "min(100%, 44rem)",
+		borderWidth: 1,
+		borderStyle: "solid",
+		borderColor: color.border,
+		borderRadius: radius.lg,
+	},
+	map: { position: "relative", marginInline: "auto" },
+	lines: { position: "absolute", inset: 0, pointerEvents: "none", color: color.focus },
+	taken: { color: color.blue },
+	card: {
+		position: "absolute",
+		boxSizing: "border-box",
+		display: "flex",
+		flexDirection: "column",
+		justifyContent: "center",
+		alignItems: "flex-start",
+		gap: space.xs,
+		paddingInline: space.md,
+		borderWidth: 1,
+		borderStyle: "solid",
+		borderColor: color.border,
+		borderRadius: radius.md,
+		textAlign: "start",
+		backgroundColor: color.background,
+		color: color.foreground,
+	},
+	button: { cursor: "pointer" },
+	selected: { borderColor: color.foreground, boxShadow: `0 0 0 1px ${color.foreground}` },
+	visited: { backgroundColor: color.blueSurface, borderColor: color.blue },
+	id: {
+		maxWidth: "100%",
+		overflow: "hidden",
+		textOverflow: "ellipsis",
+		whiteSpace: "nowrap",
+		fontFamily: font.mono,
+	},
+	type: { color: color.mutedText },
+})
+
+const nodeLabel: Record<AutomationRunStep["type"], string> = {
+	agent: "Agent",
+	if: "Condition",
+	decide: "Decision",
+	http: "HTTP request",
+	tool: "Tool call",
+	code: "Script",
+	each: "For each",
+	run: "Run automation",
+	wait: "Wait",
+	approve: "Approval",
+	end: "End",
+}
+
+export interface WorkflowMapNode {
+	readonly id: string
+	readonly type: AutomationRunStep["type"]
+	readonly targets: ReadonlyArray<string>
+}
+
+const placeNodes = (nodes: ReadonlyArray<WorkflowMapNode>) => {
+	const incoming = new Map(nodes.map(({ id }) => [id, 0]))
+	const depth = new Map(nodes.map(({ id }) => [id, 0]))
+	const byId = new Map(nodes.map((node) => [node.id, node]))
+	for (const { targets } of nodes) {
+		for (const target of targets) {
+			const count = incoming.get(target)
+			if (count !== undefined) {
+				incoming.set(target, count + 1)
+			}
+		}
+	}
+	const ready = nodes.filter(({ id }) => incoming.get(id) === 0)
+	for (const node of ready) {
+		for (const target of node.targets) {
+			const child = byId.get(target)
+			if (child === undefined) {
+				continue
+			}
+			depth.set(target, Math.max(depth.get(target) ?? 0, (depth.get(node.id) ?? 0) + 1))
+			const count = (incoming.get(target) ?? 0) - 1
+			incoming.set(target, count)
+			if (count === 0) {
+				ready.push(child)
+			}
+		}
+	}
+	const columns = Map.groupBy(nodes, ({ id }) => depth.get(id) ?? 0)
+	const rows = Math.max(1, ...Array.from(columns.values(), (column) => column.length))
+	const width = Math.max(0, ...columns.keys()) * COLUMN_PITCH + CARD_WIDTH + PADDING * 2
+	const height = (rows - 1) * ROW_PITCH + CARD_HEIGHT + PADDING * 2
+	const cards = Array.from(columns.entries()).flatMap(([column, members]) =>
+		members.map((node, row) => ({
+			...node,
+			x: PADDING + column * COLUMN_PITCH,
+			y: PADDING + (row + (rows - members.length) / 2) * ROW_PITCH,
+		})),
+	)
+	return { cards, width, height }
+}
+
+export function automationWorkflowMap<M>(
+	h: Html.H<M>,
+	nodes: ReadonlyArray<WorkflowMapNode>,
+	selected: string,
+	select: ((id: string) => M) | undefined,
+	steps: ReadonlyArray<AutomationRunStep>,
+) {
+	const { cards, width, height } = placeNodes(nodes)
+	const endpoints = new Map(cards.map((card) => [card.id, card]))
+	const visited = new Map(steps.map(({ node, exit }) => [node, exit]))
+	const taken = new Set(steps.slice(1).map(({ node }, index) => `${steps[index]?.node}/${node}`))
+	return h.div
+		.attrs({ ...sx(styles.frame), role: "region", "aria-label": "Workflow map", tabindex: "0" })
+		.children(
+			h.div.attrs({ ...sx(styles.map), style: `width:${width}px;height:${height}px` }).children(
+				h.svg
+					.attrs({
+						...sx(styles.lines),
+						"aria-hidden": "true",
+						width: String(width),
+						height: String(height),
+					})
+					.children(
+						cards.flatMap((from) =>
+							from.targets.flatMap((target) => {
+								const to = endpoints.get(target)
+								if (to === undefined) {
+									return []
+								}
+								const x = from.x + CARD_WIDTH
+								const y1 = from.y + CARD_HEIGHT / 2
+								const y2 = to.y + CARD_HEIGHT / 2
+								const bend = (x + to.x) / 2
+								return [
+									h.path.key(`${from.id}/${target}`).attrs({
+										...sx(taken.has(`${from.id}/${target}`) ? styles.taken : undefined),
+										d: `M ${x} ${y1} C ${bend} ${y1} ${bend} ${y2} ${to.x} ${y2}`,
+										fill: "none",
+										stroke: "currentColor",
+										"stroke-width": "2",
+									}),
+								]
+							}),
+						),
+					),
+				cards.map((card) => {
+					const attrs = {
+						...sx(
+							styles.card,
+							select === undefined ? undefined : styles.button,
+							visited.has(card.id) ? styles.visited : undefined,
+							card.id === selected ? styles.selected : undefined,
+						),
+						style: `width:${CARD_WIDTH}px;height:${CARD_HEIGHT}px;left:${card.x}px;top:${card.y}px`,
+						title: card.id,
+					}
+					const contents = [
+						h.strong.attrs(sx(styles.id)).children(card.id),
+						h.small.attrs(sx(styles.type)).children(visited.get(card.id) ?? nodeLabel[card.type]),
+					]
+					return select === undefined
+						? h.div.key(card.id).attrs(attrs).children(contents)
+						: h.button
+								.key(card.id)
+								.attrs({ ...attrs, type: "button", "aria-pressed": String(card.id === selected) })
+								.on("click", select(card.id))
+								.children(contents)
+				}),
+			),
+		)
+}
+
+export const automationPathMap = <M>(h: Html.H<M>, steps: ReadonlyArray<AutomationRunStep>) =>
+	automationWorkflowMap(
+		h,
+		steps.map(({ node, type }, index) => {
+			const next = steps[index + 1]
+			return { id: node, type, targets: next === undefined ? [] : [next.node] }
+		}),
+		"",
+		undefined,
+		steps,
+	)

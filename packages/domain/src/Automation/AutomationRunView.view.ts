@@ -11,7 +11,7 @@ import {
 } from "./RouteAutomationRun.command.ts"
 
 export class AutomationRunView extends Domain.View("AutomationRunView", {
-	version: 3,
+	version: 4,
 	from: [Automation],
 	key: Automation,
 	state: Schema.Struct({ recorded: NonNegativeInt }),
@@ -24,10 +24,10 @@ export class AutomationRunView extends Domain.View("AutomationRunView", {
 		AutomationRunCancelled,
 	],
 	evolve: {
-		"automation.run_started": (_state, e) => ({ recorded: e.run }),
-		"automation.run_failed": (_state, e) => ({ recorded: e.run }),
-		"automation.run_skipped": (_state, e) => ({ recorded: e.run }),
-		"automation.run_completed": (_state, e) => ({ recorded: e.run }),
-		"automation.run_cancelled": (_state, e) => ({ recorded: e.run }),
+		"automation.run_started": (state) => ({ recorded: state.recorded + 1 }),
+		"automation.run_failed": (state) => ({ recorded: state.recorded + 1 }),
+		"automation.run_skipped": (state) => ({ recorded: state.recorded + 1 }),
+		"automation.run_completed": (state) => ({ recorded: state.recorded + 1 }),
+		"automation.run_cancelled": (state) => ({ recorded: state.recorded + 1 }),
 	},
 }) {}

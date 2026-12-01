@@ -2988,54 +2988,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		},
 	},
 	{
-		name: "automationRuns_resume",
-		title: "Resume a workflow waiting for a signal",
-		description:
-			"Resume the named waiting step with its one-time token. Read the active run to obtain the token.",
-		method: "POST",
-		path: "/v1/automation_runs/{automation_run_id}/resume",
-		readOnly: false,
-		idempotent: false,
-		destructive: true,
-		inputSchema: {
-			type: "object",
-			properties: {
-				path: {
-					type: "object",
-					properties: {
-						automation_run_id: {
-							type: "string",
-							minLength: 1,
-							maxLength: 256,
-							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
-						},
-					},
-					required: ["automation_run_id"],
-					additionalProperties: false,
-				},
-				body: {
-					type: "object",
-					properties: {
-						node: {
-							type: "string",
-							pattern: "^[a-z][a-z0-9_]*$",
-							maxLength: 40,
-						},
-						token: {
-							type: "string",
-							minLength: 1,
-							maxLength: 256,
-						},
-					},
-					required: ["node", "token"],
-					additionalProperties: false,
-				},
-			},
-			required: ["path", "body"],
-			additionalProperties: false,
-		},
-	},
-	{
 		name: "automationRuns_retrieve",
 		title: "Retrieve an automation run by ID",
 		description:
@@ -4134,6 +4086,59 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							properties: {
 								type: {
 									type: "string",
+									enum: ["run"],
+								},
+								automation_id: {
+									type: "string",
+									minLength: 1,
+									maxLength: 128,
+								},
+								input: {},
+								timeout: {
+									type: "integer",
+									minimum: 1,
+									maximum: 2592000,
+								},
+								then: {
+									type: "object",
+									properties: {
+										out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										error: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["out", "error"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "automation_id", "then"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
 									enum: ["end"],
 								},
 								result: {
@@ -4722,6 +4727,12 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											required: ["vault_id", "credential_id"],
 											additionalProperties: false,
 										},
+										guard: {
+											not: {},
+										},
+										then: {
+											not: {},
+										},
 									},
 									required: ["type", "method", "url"],
 									additionalProperties: false,
@@ -4749,6 +4760,12 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 										arguments: {
 											type: "object",
 										},
+										guard: {
+											not: {},
+										},
+										then: {
+											not: {},
+										},
 									},
 									required: ["type", "target", "vault_id", "credential_id", "arguments"],
 									additionalProperties: false,
@@ -4769,6 +4786,12 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											type: "integer",
 											minimum: 1,
 											maximum: 30,
+										},
+										guard: {
+											not: {},
+										},
+										then: {
+											not: {},
 										},
 									},
 									required: ["type", "script"],
@@ -5979,6 +6002,59 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							properties: {
 								type: {
 									type: "string",
+									enum: ["run"],
+								},
+								automation_id: {
+									type: "string",
+									minLength: 1,
+									maxLength: 128,
+								},
+								input: {},
+								timeout: {
+									type: "integer",
+									minimum: 1,
+									maximum: 2592000,
+								},
+								then: {
+									type: "object",
+									properties: {
+										out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										error: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["out", "error"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "automation_id", "then"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
 									enum: ["end"],
 								},
 								result: {
@@ -6567,6 +6643,12 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											required: ["vault_id", "credential_id"],
 											additionalProperties: false,
 										},
+										guard: {
+											not: {},
+										},
+										then: {
+											not: {},
+										},
 									},
 									required: ["type", "method", "url"],
 									additionalProperties: false,
@@ -6594,6 +6676,12 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 										arguments: {
 											type: "object",
 										},
+										guard: {
+											not: {},
+										},
+										then: {
+											not: {},
+										},
 									},
 									required: ["type", "target", "vault_id", "credential_id", "arguments"],
 									additionalProperties: false,
@@ -6614,6 +6702,12 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											type: "integer",
 											minimum: 1,
 											maximum: 30,
+										},
+										guard: {
+											not: {},
+										},
+										then: {
+											not: {},
 										},
 									},
 									required: ["type", "script"],
@@ -7973,6 +8067,59 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							properties: {
 								type: {
 									type: "string",
+									enum: ["run"],
+								},
+								automation_id: {
+									type: "string",
+									minLength: 1,
+									maxLength: 128,
+								},
+								input: {},
+								timeout: {
+									type: "integer",
+									minimum: 1,
+									maximum: 2592000,
+								},
+								then: {
+									type: "object",
+									properties: {
+										out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										error: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["out", "error"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "automation_id", "then"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
 									enum: ["end"],
 								},
 								result: {
@@ -8561,6 +8708,12 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											required: ["vault_id", "credential_id"],
 											additionalProperties: false,
 										},
+										guard: {
+											not: {},
+										},
+										then: {
+											not: {},
+										},
 									},
 									required: ["type", "method", "url"],
 									additionalProperties: false,
@@ -8588,6 +8741,12 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 										arguments: {
 											type: "object",
 										},
+										guard: {
+											not: {},
+										},
+										then: {
+											not: {},
+										},
 									},
 									required: ["type", "target", "vault_id", "credential_id", "arguments"],
 									additionalProperties: false,
@@ -8608,6 +8767,12 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											type: "integer",
 											minimum: 1,
 											maximum: 30,
+										},
+										guard: {
+											not: {},
+										},
+										then: {
+											not: {},
 										},
 									},
 									required: ["type", "script"],

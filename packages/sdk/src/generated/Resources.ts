@@ -321,6 +321,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"automations", "getRunById">,
 		EndpointJsonBody<"automations", "getRunById">
 	>
+	readonly "automationRuns.signalToken": OperationShape<
+		EndpointParams<"automations", "getSignalToken">,
+		EndpointQuery<"automations", "getSignalToken">,
+		RequestBody<"automations", "getSignalToken">,
+		EndpointSuccess<"automations", "getSignalToken">,
+		EndpointJsonSuccess<"automations", "getSignalToken">,
+		EndpointJsonBody<"automations", "getSignalToken">
+	>
 	readonly "automations.archive": OperationShape<
 		EndpointParams<"automations", "archive">,
 		RelaxOptionalProps<EndpointQuery<"automations", "archive">>,
@@ -2469,7 +2477,7 @@ export class EffectAutomationRunsResource {
 		)
 	}
 
-	/** Resume the named waiting step with its one-time token. Read the active run to obtain the token. */
+	/** Resume the named waiting step with its one-time token. Use the signal token endpoint to obtain it. */
 	resume(
 		automationRunId: PathParam<"automations", "resumeRun", "automation_run_id">,
 		params: RequestBody<"automations", "resumeRun">,
@@ -2543,6 +2551,48 @@ export class EffectAutomationRunsResource {
 							options,
 							() =>
 								this.#runtime.raw.automations.getRunById({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Read the token for an active workflow signal */
+	signalToken(
+		automationRunId: PathParam<"automations", "getSignalToken", "automation_run_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"automations", "getSignalToken">>, CheckfuSdkError>
+	signalToken(
+		automationRunId: PathParam<"automations", "getSignalToken", "automation_run_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"automations", "getSignalToken">, CheckfuSdkError>
+	signalToken(
+		automationRunId: PathParam<"automations", "getSignalToken", "automation_run_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"automations", "getSignalToken">
+		| WithResponse<EndpointSuccess<"automations", "getSignalToken">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("automations", "getSignalToken", {
+					automation_run_id: automationRunId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("automationRuns.signalToken", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.automationRuns.signalToken",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.automations.getSignalToken({
 									params: pathParams,
 									responseMode: "decoded-and-response",
 								}),
@@ -7436,7 +7486,7 @@ export class AutomationRunsResource {
 		)
 	}
 
-	/** Resume the named waiting step with its one-time token. Read the active run to obtain the token. */
+	/** Resume the named waiting step with its one-time token. Use the signal token endpoint to obtain it. */
 	resume(
 		automationRunId: PathParam<"automations", "resumeRun", "automation_run_id">,
 		params: RequestBody<"automations", "resumeRun">,
@@ -7457,6 +7507,19 @@ export class AutomationRunsResource {
 	): APIPromise<EndpointJsonSuccess<"automations", "getRunById">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationRunsResource(effectRuntime).retrieve(automationRunId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Read the token for an active workflow signal */
+	signalToken(
+		automationRunId: PathParam<"automations", "getSignalToken", "automation_run_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"automations", "getSignalToken">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectAutomationRunsResource(effectRuntime).signalToken(automationRunId, {
 				...effectOpts,
 				withResponse: true,
 			}),

@@ -7,24 +7,30 @@ import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { DurableClock, DurableDeferred } from "effect/workflow"
-import { MAX_AUTOMATION_CRITERIA_ATTEMPTS, ResourceId, SessionId } from "@checkfu/sdk/Schemas"
+import {
+	MAX_AUTOMATION_CHILD_DEPTH,
+	MAX_AUTOMATION_CRITERIA_ATTEMPTS,
+	ResourceId,
+	SessionId,
+} from "@checkfu/sdk/Schemas"
 import type { AutomationNode, AutomationRunStep } from "@checkfu/sdk/Schemas"
 import { SendUserInterrupt } from "../Session/SendUserInterrupt.command.ts"
 import { messageContent, SendUserMessage } from "../Session/SendUserMessage.command.ts"
 import { Session } from "../Session/Session.aggregate.ts"
 import { Automation } from "./Automation.aggregate.ts"
 import { criteriaAttempt, criteriaQuestions } from "./AgentCriteria.ts"
-import { AutomationId } from "./Automation.id.ts"
+import { AutomationId, automationRunId } from "./Automation.id.ts"
 import {
 	askDecision,
 	askWorkflowCriteria,
 	automationAgentSignal,
+	automationChildSignal,
 	automationWaitSignal,
 	callWorkflowTool,
-	checkEarlierFiring,
 	executeWorkflowCode,
 	interruptWorkflowAgent,
 	openRunWait,
+	openWorkflowChild,
 	recordRunResult,
 	reviseWorkflowAgent,
 	sendWorkflowHttp,
@@ -41,9 +47,15 @@ import { evaluateAutomationRun, makeAutomationRunExecution } from "./AutomationR
 import type { AutomationRunTrigger } from "./AutomationRunExecution.ts"
 import type { AutomationSnapshot } from "./AutomationView.view.ts"
 import { AutomationViewState } from "./AutomationView.view.ts"
-import type { AutomationAgentResult, RenderedAutomationWait } from "./Graph.ts"
+import type {
+	AutomationAgentResult,
+	JudgmentFailure,
+	RenderedAutomationChild,
+	RenderedAutomationWait,
+} from "./Graph.ts"
 import { DEFAULT_DECIDE_MODEL } from "./Graph.ts"
-import { AutomationFired } from "./RunAutomation.command.ts"
+import { AutomationFired, RunAutomation } from "./RunAutomation.command.ts"
+import { AutomationChildOutcome } from "./WorkflowChild.ts"
 import { WorkflowHttp, WorkflowHttpRefused } from "./WorkflowHttp.external.ts"
 import { WorkflowCode, WorkflowCodeRefused } from "./WorkflowCode.external.ts"
 import { WorkflowTool, WorkflowToolRefused } from "./WorkflowTool.external.ts"
@@ -57,6 +69,9 @@ export class ExecuteAutomationRun extends Domain.Saga("ExecuteAutomationRun", {
 	},
 }) {}
 
+const childFailure = (error_type: string, message: string) =>
+	Effect.fail({ error_type, message, unrecoverable: false } satisfies JudgmentFailure)
+
 export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 	Effect.gen(function* () {
 		const automations = yield* Automation
@@ -67,6 +82,70 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 		const http = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowHttp))
 		const code = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowCode))
 		const tools = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowTool))
+		const runChild = Effect.fn(function* (
+			key: string,
+			ancestors: ReadonlyArray<AutomationId>,
+			id: string,
+			request: RenderedAutomationChild,
+		) {
+			if (
+				ancestors.length > MAX_AUTOMATION_CHILD_DEPTH ||
+				ancestors.includes(request.automation_id)
+			) {
+				return yield* childFailure(
+					"workflow_child_cycle_or_depth",
+					"The child automation would repeat an ancestor or exceed the nesting limit.",
+				)
+			}
+			const child = yield* openWorkflowChild(
+				id,
+				automations
+					.send(
+						new RunAutomation({
+							automation_id: request.automation_id,
+							delivery: { source: "manual", body: request.body },
+							parent: { run_id: key, activity: id, ancestors },
+						}),
+						{ commandId: `workflow-child/${key}/${id}` },
+					)
+					.pipe(
+						Effect.map(({ reply }) => automationRunId(request.automation_id, reply.run)),
+						Effect.orElseSucceed(() => null),
+					),
+			)
+			if (child === null) {
+				return yield* childFailure(
+					"workflow_child_unavailable",
+					"The child automation could not be started.",
+				)
+			}
+			const outcome = yield* DurableDeferred.raceAll({
+				name: `child-resolution/${id}`,
+				success: Schema.NullOr(AutomationChildOutcome),
+				error: Schema.Never,
+				effects: [
+					DurableDeferred.await(automationChildSignal(id)),
+					DurableClock.sleep({
+						name: `child-timeout/${id}`,
+						duration: request.timeout * 1000,
+						inMemoryThreshold: 0,
+					}).pipe(Effect.as(null)),
+				],
+			})
+			if (outcome === null) {
+				return yield* childFailure(
+					"workflow_child_timeout",
+					`Child run ${child} did not finish before the deadline.`,
+				)
+			}
+			if (outcome.status === "failed" || outcome.status === "cancelled") {
+				return yield* childFailure(
+					"workflow_child_failed",
+					`Child run ${child} ${outcome.status}${outcome.error === undefined ? "." : ` (${outcome.error}).`}`,
+				)
+			}
+			return { run_id: child, ...outcome }
+		})
 		const prepareWait = Effect.fn(function* (
 			run_id: string,
 			automation_id: AutomationId,
@@ -306,24 +385,6 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			snapshot,
 			firing,
 		}: typeof ExecuteAutomationRun.workflow.payloadSchema.Type) {
-			// The legacy history stream records each firing in order. Wait durably for the
-			// preceding opening verdict so a result cannot jump over an unreported firing.
-			let retry = 0
-			while (
-				!(yield* checkEarlierFiring(
-					retry,
-					automations
-						.get(automation_id)
-						.pipe(Effect.map(({ reported }) => reported >= firing.run - 1)),
-				))
-			) {
-				yield* DurableClock.sleep({
-					name: `prior-run/${retry}`,
-					duration: "1 second",
-					inMemoryThreshold: 0,
-				})
-				retry += 1
-			}
 			const trigger = { source: { id: automation_id }, state: snapshot, event: firing }
 			const outcome =
 				snapshot.graph === undefined && firing.replay === undefined
@@ -334,6 +395,8 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 							{
 								agent: (id, node, steps) => runAgent(key, trigger, id, node, steps),
 								wait: (id, request) => waitFor(key, automation_id, firing.trigger, id, request),
+								child: (id, request) =>
+									runChild(key, [...(firing.parent?.ancestors ?? []), automation_id], id, request),
 								tool: (id, request) =>
 									callWorkflowTool(
 										id,

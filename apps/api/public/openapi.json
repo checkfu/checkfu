@@ -40065,12 +40065,6 @@
 															},
 															"expires_at": {
 																"type": "string"
-															},
-															"token": {
-																"type": "string",
-																"minLength": 1,
-																"maxLength": 256,
-																"description": "One-time signal token, available on a direct run read."
 															}
 														},
 														"required": ["node", "kind", "message", "expires_at"],
@@ -40139,6 +40133,11 @@
 														]
 													},
 													"rerun_of": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256
+													},
+													"parent_run_id": {
 														"type": "string",
 														"minLength": 1,
 														"maxLength": 256
@@ -40654,12 +40653,6 @@
 												},
 												"expires_at": {
 													"type": "string"
-												},
-												"token": {
-													"type": "string",
-													"minLength": 1,
-													"maxLength": 256,
-													"description": "One-time signal token, available on a direct run read."
 												}
 											},
 											"required": ["node", "kind", "message", "expires_at"],
@@ -40728,6 +40721,11 @@
 											]
 										},
 										"rerun_of": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 256
+										},
+										"parent_run_id": {
 											"type": "string",
 											"minLength": 1,
 											"maxLength": 256
@@ -41207,12 +41205,6 @@
 												},
 												"expires_at": {
 													"type": "string"
-												},
-												"token": {
-													"type": "string",
-													"minLength": 1,
-													"maxLength": 256,
-													"description": "One-time signal token, available on a direct run read."
 												}
 											},
 											"required": ["node", "kind", "message", "expires_at"],
@@ -41281,6 +41273,11 @@
 											]
 										},
 										"rerun_of": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 256
+										},
+										"parent_run_id": {
 											"type": "string",
 											"minLength": 1,
 											"maxLength": 256
@@ -44367,6 +44364,402 @@
 				}
 			}
 		},
+		"/v1/automation_runs/{automation_run_id}/signal_token": {
+			"get": {
+				"tags": ["automations"],
+				"operationId": "automations.getSignalToken",
+				"parameters": [
+					{
+						"name": "automation_run_id",
+						"in": "path",
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 256
+						},
+						"required": true
+					}
+				],
+				"security": [
+					{
+						"bearer": []
+					},
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"node": {
+											"type": "string",
+											"pattern": "^[a-z][a-z0-9_]*$",
+											"maxLength": 40
+										},
+										"token": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 256
+										}
+									},
+									"required": ["node", "token"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["invalid_request_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["authentication_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["not_found_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["conflict_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["rate_limit_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["internal_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["service_unavailable"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					}
+				},
+				"summary": "Read the token for an active workflow signal",
+				"x-forge-group-name": "automationRuns",
+				"x-forge-method-name": "signalToken",
+				"x-checkfu-endpoint": {
+					"group": "automations",
+					"endpoint": "getSignalToken"
+				},
+				"x-checkfu-mcp": false
+			}
+		},
 		"/v1/automation_runs/{automation_run_id}/resume": {
 			"post": {
 				"tags": ["automations"],
@@ -44848,7 +45241,7 @@
 						}
 					}
 				},
-				"description": "Resume the named waiting step with its one-time token. Read the active run to obtain the token.",
+				"description": "Resume the named waiting step with its one-time token. Use the signal token endpoint to obtain it.",
 				"summary": "Resume a workflow waiting for a signal",
 				"requestBody": {
 					"content": {
@@ -44864,7 +45257,14 @@
 									"token": {
 										"type": "string",
 										"minLength": 1,
-										"maxLength": 256
+										"allOf": [
+											{
+												"maxLength": 256,
+												"format": "password",
+												"writeOnly": true,
+												"x-forge-sensitive": true
+											}
+										]
 									}
 								},
 								"required": ["node", "token"],
@@ -44880,9 +45280,7 @@
 					"group": "automations",
 					"endpoint": "resumeRun"
 				},
-				"x-checkfu-mcp": {
-					"name": "automationRuns_resume"
-				}
+				"x-checkfu-mcp": false
 			}
 		},
 		"/v1/automation_runs/{automation_run_id}/cancel": {
@@ -45466,12 +45864,6 @@
 															},
 															"expires_at": {
 																"type": "string"
-															},
-															"token": {
-																"type": "string",
-																"minLength": 1,
-																"maxLength": 256,
-																"description": "One-time signal token, available on a direct run read."
 															}
 														},
 														"required": ["node", "kind", "message", "expires_at"],
@@ -45540,6 +45932,11 @@
 														]
 													},
 													"rerun_of": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256
+													},
+													"parent_run_id": {
 														"type": "string",
 														"minLength": 1,
 														"maxLength": 256
@@ -76273,7 +76670,8 @@
 							"approve",
 							"code",
 							"tool",
-							"each"
+							"each",
+							"run"
 						]
 					},
 					"exit": {
@@ -76939,6 +77337,59 @@
 						"properties": {
 							"type": {
 								"type": "string",
+								"enum": ["run"]
+							},
+							"automation_id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 128
+							},
+							"input": {},
+							"timeout": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 2592000
+							},
+							"then": {
+								"type": "object",
+								"properties": {
+									"out": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"error": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									}
+								},
+								"required": ["out", "error"],
+								"additionalProperties": false
+							}
+						},
+						"required": ["type", "automation_id", "then"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
 								"enum": ["end"]
 							},
 							"result": {
@@ -77481,6 +77932,12 @@
 										},
 										"required": ["vault_id", "credential_id"],
 										"additionalProperties": false
+									},
+									"guard": {
+										"not": {}
+									},
+									"then": {
+										"not": {}
 									}
 								},
 								"required": ["type", "method", "url"],
@@ -77508,6 +77965,12 @@
 									},
 									"arguments": {
 										"type": "object"
+									},
+									"guard": {
+										"not": {}
+									},
+									"then": {
+										"not": {}
 									}
 								},
 								"required": ["type", "target", "vault_id", "credential_id", "arguments"],
@@ -77529,6 +77992,12 @@
 										"type": "integer",
 										"minimum": 1,
 										"maximum": 30
+									},
+									"guard": {
+										"not": {}
+									},
+									"then": {
+										"not": {}
 									}
 								},
 								"required": ["type", "script"],
@@ -78398,6 +78867,59 @@
 						"properties": {
 							"type": {
 								"type": "string",
+								"enum": ["run"]
+							},
+							"automation_id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 128
+							},
+							"input": {},
+							"timeout": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 2592000
+							},
+							"then": {
+								"type": "object",
+								"properties": {
+									"out": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"error": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[a-z][a-z0-9_]*$",
+												"maxLength": 40
+											},
+											{
+												"type": "null"
+											}
+										]
+									}
+								},
+								"required": ["out", "error"],
+								"additionalProperties": false
+							}
+						},
+						"required": ["type", "automation_id", "then"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
 								"enum": ["end"]
 							},
 							"result": {
@@ -78940,6 +79462,12 @@
 										},
 										"required": ["vault_id", "credential_id"],
 										"additionalProperties": false
+									},
+									"guard": {
+										"not": {}
+									},
+									"then": {
+										"not": {}
 									}
 								},
 								"required": ["type", "method", "url"],
@@ -78967,6 +79495,12 @@
 									},
 									"arguments": {
 										"type": "object"
+									},
+									"guard": {
+										"not": {}
+									},
+									"then": {
+										"not": {}
 									}
 								},
 								"required": ["type", "target", "vault_id", "credential_id", "arguments"],
@@ -78988,6 +79522,12 @@
 										"type": "integer",
 										"minimum": 1,
 										"maximum": 30
+									},
+									"guard": {
+										"not": {}
+									},
+									"then": {
+										"not": {}
 									}
 								},
 								"required": ["type", "script"],
@@ -79364,7 +79904,8 @@
 							"approve",
 							"code",
 							"tool",
-							"each"
+							"each",
+							"run"
 						]
 					},
 					"exit": {

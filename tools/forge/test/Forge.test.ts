@@ -204,6 +204,12 @@ describe("Cloudflare Forge pipeline", () => {
 				path: "/v1/automation_runs/{automation_run_id}",
 			},
 			{
+				group: "automation-runs",
+				name: "signal-token",
+				httpMethod: "GET",
+				path: "/v1/automation_runs/{automation_run_id}/signal_token",
+			},
+			{
 				group: "automations",
 				name: "archive",
 				httpMethod: "POST",

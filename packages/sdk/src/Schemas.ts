@@ -1226,6 +1226,9 @@ export const MAX_AUTOMATION_EACH_ITEMS = 50
 export const MAX_AUTOMATION_EACH_CONCURRENCY = 8
 export const MAX_AUTOMATION_EACH_OUTPUT_BYTES = 16_384
 export const MAX_AUTOMATION_RUN_STEPS = 100
+export const MAX_AUTOMATION_CHILD_DEPTH = 3
+export const MAX_AUTOMATION_FIRINGS_PER_MINUTE = 60
+export const MAX_AUTOMATION_INFLIGHT_RUNS = 50
 export const MAX_AUTOMATION_CRITERIA = 16
 export const MAX_AUTOMATION_CRITERIA_ATTEMPTS = 5
 export const MAX_WORKFLOW_AGENT_OUTPUT_LENGTH = 2048
@@ -1405,6 +1408,11 @@ const AutomationCodeNode = Schema.Struct({
 	then: AutomationActionExits,
 })
 
+const InlineActionFields = {
+	then: Schema.optionalKey(Schema.Never),
+	guard: Schema.optionalKey(Schema.Never),
+} as const
+
 const AutomationEachNode = Schema.Struct({
 	type: Schema.Literal("each"),
 	items: AutomationTemplate,
@@ -1415,9 +1423,9 @@ const AutomationEachNode = Schema.Struct({
 		PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_EACH_CONCURRENCY)),
 	),
 	do: Schema.Union([
-		AutomationHttpNode.mapFields((fields) => Struct.omit(fields, ["then", "guard"])),
-		AutomationToolNode.mapFields((fields) => Struct.omit(fields, ["then", "guard"])),
-		AutomationCodeNode.mapFields((fields) => Struct.omit(fields, ["then", "guard"])),
+		AutomationHttpNode.mapFields((fields) => ({ ...fields, ...InlineActionFields })),
+		AutomationToolNode.mapFields((fields) => ({ ...fields, ...InlineActionFields })),
+		AutomationCodeNode.mapFields((fields) => ({ ...fields, ...InlineActionFields })),
 	]),
 	then: Schema.Struct({ out: AutomationTarget, error: AutomationTarget }),
 }).annotate({ identifier: "AutomationEachNode" })
@@ -1435,6 +1443,7 @@ export const AutomationRunStep = Schema.Struct({
 		"code",
 		"tool",
 		"each",
+		"run",
 	]),
 	exit: Schema.NullOr(Schema.String),
 	probabilities: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
@@ -2220,6 +2229,15 @@ export const AutomationNode = Schema.Union([
 	AutomationToolNode,
 	AutomationCodeNode,
 	AutomationEachNode,
+	Schema.Struct({
+		type: Schema.Literal("run"),
+		automation_id: AutomationId,
+		input: Schema.optionalKey(Schema.Json),
+		timeout: Schema.optionalKey(
+			PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_WAIT_SECONDS)),
+		),
+		then: Schema.Struct({ out: AutomationTarget, error: AutomationTarget }),
+	}),
 	Schema.Struct({
 		type: Schema.Literal("end"),
 		result: Schema.optionalKey(AutomationTemplate),

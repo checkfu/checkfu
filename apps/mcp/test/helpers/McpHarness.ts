@@ -135,7 +135,7 @@ export const makeTestServer = Effect.gen(function* () {
 	).pipe(
 		Layer.provideMerge(Digest.layerWebCrypto),
 		Layer.provideMerge(SecureRandom.layerWebCrypto),
-		Layer.provideMerge(Layer.succeed(SystemOneNetwork, judgmentNetwork ?? fetch)),
+		Layer.provideMerge(Layer.succeed(SystemOneNetwork, judgmentNetwork ?? globalThis.fetch)),
 		Layer.provideMerge(
 			ConfigProvider.layer(
 				ConfigProvider.fromUnknown({

@@ -9,6 +9,13 @@ import { AutomationTrigger, NonNegativeInt, PositiveInt } from "./AutomationType
 import { AutomationDelivery } from "./Graph.ts"
 import { IncomingAutomationEvent } from "./IncomingAutomationEvent.ts"
 import { AutomationRevisionConflict } from "./UpdateAutomation.command.ts"
+import { AutomationRunParent } from "./WorkflowChild.ts"
+import { AutomationFiringLimit } from "./AutomationFiringLimits.ts"
+
+export class AutomationFiringLimitReached extends Domain.Rejection("AutomationFiringLimitReached", {
+	automation_id: AutomationId,
+	limit: AutomationFiringLimit,
+}) {}
 
 export const AutomationRunReplay = Schema.Struct({
 	from: PositiveInt,
@@ -20,6 +27,7 @@ const incomingEvent = {
 	incoming_event: Schema.optionalKey(IncomingAutomationEvent),
 	delivery: Schema.optionalKey(AutomationDelivery),
 	replay: Schema.optionalKey(AutomationRunReplay),
+	parent: Schema.optionalKey(AutomationRunParent),
 }
 
 export class AutomationFired extends Domain.Event("automation.fired", {
@@ -37,7 +45,12 @@ export class RunAutomation extends Domain.Command("RunAutomation", {
 		...incomingEvent,
 	},
 	events: [AutomationFired],
-	rejects: [AutomationNotFound, AutomationArchivedError, AutomationRevisionConflict],
+	rejects: [
+		AutomationNotFound,
+		AutomationArchivedError,
+		AutomationRevisionConflict,
+		AutomationFiringLimitReached,
+	],
 	reply: {
 		run: PositiveInt,
 	},

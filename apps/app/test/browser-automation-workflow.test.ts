@@ -163,6 +163,19 @@ it.skipIf(!required && !chrome)(
 							expect((await client.automationRuns.retrieve(queued.id)).steps[0]?.exit).toBe("no")
 							await send("Page.reload")
 							await see("Label decision at gate")
+							await click("Show map")
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+									const map = document.querySelector('section[aria-label="Before the agent runs"] [aria-label="Workflow map"]')
+									const agent = map?.querySelector('button[title="agent"]')
+									if (!agent || !map.querySelector('svg path')) return false
+									if (agent.getAttribute('aria-pressed') !== 'true') agent.click()
+									return agent.getAttribute('aria-pressed') === 'true'
+								})()`),
+								"selecting a node on the workflow map",
+							)
+							await click("Show list")
 							await until(
 								() =>
 									evaluate<boolean>(`(() => {

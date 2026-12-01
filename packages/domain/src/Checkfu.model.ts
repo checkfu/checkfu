@@ -47,6 +47,10 @@ import {
 	FreeAutomationSlotLive,
 } from "./Automation/FreeAutomationSlot.policy.ts"
 import { AutomationRunView } from "./Automation/AutomationRunView.view.ts"
+import {
+	SignalAutomationParent,
+	SignalAutomationParentLive,
+} from "./Automation/SignalAutomationParent.policy.ts"
 import { AutomationView } from "./Automation/AutomationView.view.ts"
 import {
 	EnsureAutomationRunStarted,
@@ -181,6 +185,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		StartAutomationRun,
 		EnsureAutomationRunStarted,
 		SignalAutomationRunWait,
+		SignalAutomationParent,
 		SignalAutomationAgent,
 		FreeAutomationSlot,
 		SaveSessionOutputs,
@@ -655,6 +660,7 @@ export const CheckfuHandlersLive = Layer.mergeAll(
 	RunTurnLive,
 	ExecuteAutomationRunLive,
 	SignalAutomationRunWaitLive,
+	SignalAutomationParentLive,
 	SignalAutomationAgentLive,
 	ArmAutomationLive,
 	EnsureAutomationAlarmLive,
