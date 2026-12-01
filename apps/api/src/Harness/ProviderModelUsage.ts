@@ -60,8 +60,11 @@ const openAICounts = (usage: Schema.JsonObject): ProviderTokenCounts | undefined
 	const input = tokenCount(usage["input_tokens"])
 	const output = tokenCount(usage["output_tokens"])
 	const details = usage["input_tokens_details"]
-	const cached = isObject(details) ? (tokenCount(details["cached_tokens"]) ?? 0) : 0
-	return input === undefined || output === undefined || cached > input
+	if (details !== undefined && details !== null && !isObject(details)) {
+		return undefined
+	}
+	const cached = optionalTokenCount(details?.["cached_tokens"])
+	return input === undefined || output === undefined || cached === undefined || cached > input
 		? undefined
 		: {
 				...emptyTokenCounts,
