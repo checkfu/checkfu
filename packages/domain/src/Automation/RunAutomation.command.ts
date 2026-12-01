@@ -5,9 +5,13 @@ import { AutomationId } from "./Automation.id.ts"
 import { AutomationArchivedError } from "./AutomationArchived.rejection.ts"
 import { AutomationNotFound } from "./AutomationNotFound.rejection.ts"
 import { AutomationTrigger, NonNegativeInt, PositiveInt } from "./AutomationTypes.ts"
+import { AutomationDelivery } from "./Graph.ts"
 import { IncomingAutomationEvent } from "./IncomingAutomationEvent.ts"
 
-const incomingEvent = { incoming_event: Schema.optionalKey(IncomingAutomationEvent) }
+const incomingEvent = {
+	incoming_event: Schema.optionalKey(IncomingAutomationEvent),
+	delivery: Schema.optionalKey(AutomationDelivery),
+}
 
 export class AutomationFired extends Domain.Event("automation.fired", {
 	run: PositiveInt,

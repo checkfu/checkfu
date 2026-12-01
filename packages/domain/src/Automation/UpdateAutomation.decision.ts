@@ -3,10 +3,11 @@ import * as Boolean from "effect/Boolean"
 import { Agent } from "../Agent/Agent.aggregate.ts"
 import { Environment } from "../Environment/Environment.aggregate.ts"
 import { agentRefusal, environmentRefusal } from "../Session/AdmissionRefusal.ts"
-import { AutomationScheduleUnusable } from "./AdmitAutomation.command.ts"
+import { AutomationGraphUnusable, AutomationScheduleUnusable } from "./AdmitAutomation.command.ts"
 import { Automation } from "./Automation.aggregate.ts"
 import { AutomationArchivedError } from "./AutomationArchived.rejection.ts"
 import { AutomationNotFound } from "./AutomationNotFound.rejection.ts"
+import { isUsableGraphText } from "./Graph.ts"
 import { isUsableSchedule, changesSchedule } from "./Schedule.ts"
 import {
 	AutomationRevisionConflict,
@@ -52,6 +53,9 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 		) {
 			return new AutomationScheduleUnusable(cmd.schedule)
 		}
+		if (!isUsableGraphText(cmd.graph)) {
+			return new AutomationGraphUnusable()
+		}
 		const agentRefused = agentChanged ? agentRefusal(agent, agentVersion) : undefined
 		if (agentRefused !== undefined) {
 			return agentRefused
@@ -72,6 +76,7 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 					text: cmd.text,
 					schedule: cmd.schedule,
 					...(cmd.session_inputs === undefined ? {} : { session_inputs: cmd.session_inputs }),
+					...(cmd.graph === undefined ? {} : { graph: cmd.graph }),
 					revision: current.revision + 1,
 					activation: rescheduled ? current.activation + 1 : current.activation,
 					rescheduled,
@@ -103,6 +108,8 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 			after.automation.revision === before.automation.revision ||
 			command.schedule === null ||
 			isUsableSchedule(command.schedule.expression, command.schedule.timezone),
+		AnUpdateStoresOnlyAUsableGraph: ({ before, after, command }) =>
+			after.automation.revision === before.automation.revision || isUsableGraphText(command.graph),
 		AnUpdateNeedsTheCurrentRevisionOfALiveAutomation: ({ before, after, command }) =>
 			after.automation.revision === before.automation.revision ||
 			[

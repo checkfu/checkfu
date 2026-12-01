@@ -11,6 +11,7 @@ import { Automation } from "../Automation/Automation.aggregate.ts"
 import { automationRunId } from "../Automation/Automation.id.ts"
 import { AutomationRunStarted } from "../Automation/RecordAutomationRunStarted.command.ts"
 import { AutomationRunFailed } from "../Automation/RecordAutomationRunFailed.command.ts"
+import { AutomationRunSkipped } from "../Automation/RouteAutomationRun.command.ts"
 import { AutomationCreated } from "../Automation/CreateAutomation.command.ts"
 import { AutomationUpdated } from "../Automation/UpdateAutomation.command.ts"
 import { Artifact } from "../Artifact/Artifact.aggregate.ts"
@@ -66,6 +67,7 @@ export class Listing extends Domain.Projection(
 			AutomationArchived,
 			AutomationRunStarted,
 			AutomationRunFailed,
+			AutomationRunSkipped,
 			ArtifactCreated,
 			ArtifactDeleted,
 			FileCreated,
@@ -138,6 +140,7 @@ const changeOf = ({
 			return { kind: "automation", id, created_at, agent_id: event.agent_id, status: LISTED }
 		case "automation.run_started":
 		case "automation.run_failed":
+		case "automation.run_skipped":
 			return {
 				kind: "deployment_run",
 				id: automationRunId(id, event.run),
@@ -167,7 +170,7 @@ const changeOf = ({
 	}
 }
 
-export const LISTING_VERSION = 6
+export const LISTING_VERSION = 7
 
 export const ListingLive = Listing.toLayer(
 	Effect.gen(function* () {

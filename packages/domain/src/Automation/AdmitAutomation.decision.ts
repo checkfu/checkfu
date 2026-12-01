@@ -8,6 +8,7 @@ import { EnvironmentNotFound } from "../Environment/EnvironmentNotFound.rejectio
 import { AgentVersionNotFound } from "../Session/AdmitSession.command.ts"
 import {
 	AdmitAutomation,
+	AutomationGraphUnusable,
 	AutomationLimitReached,
 	AutomationScheduleUnusable,
 } from "./AdmitAutomation.command.ts"
@@ -19,6 +20,7 @@ import {
 } from "./AutomationCapacity.aggregate.ts"
 import { AUTOMATION_CAPACITY } from "./AutomationCapacity.id.ts"
 import { AutomationAlreadyExists, AutomationCreated } from "./CreateAutomation.command.ts"
+import { isUsableGraphText } from "./Graph.ts"
 import { isUsableSchedule } from "./Schedule.ts"
 
 export class AdmitAutomationDecision extends Domain.Decision(AdmitAutomation, {
@@ -46,6 +48,9 @@ export class AdmitAutomationDecision extends Domain.Decision(AdmitAutomation, {
 				expression: cmd.schedule.expression,
 				timezone: cmd.schedule.timezone,
 			})
+		}
+		if (!isUsableGraphText(cmd.graph)) {
+			return new AutomationGraphUnusable()
 		}
 		if (agent.state.status === "") {
 			return new AgentNotFound({ agent_id: agent.id })
@@ -77,6 +82,7 @@ export class AdmitAutomationDecision extends Domain.Decision(AdmitAutomation, {
 					text: cmd.text,
 					schedule: cmd.schedule,
 					...(cmd.session_inputs === undefined ? {} : { session_inputs: cmd.session_inputs }),
+					...(cmd.graph === undefined ? {} : { graph: cmd.graph }),
 				}),
 			),
 			capacity.record(new AutomationSlotReserved({ automation_id: automation.id })),
@@ -86,6 +92,7 @@ export class AdmitAutomationDecision extends Domain.Decision(AdmitAutomation, {
 		AnAdmittedAutomationHasAUsableSchedule: ({ command }) =>
 			command.schedule === null ||
 			isUsableSchedule(command.schedule.expression, command.schedule.timezone),
+		AnAdmittedAutomationHasAUsableGraph: ({ command }) => isUsableGraphText(command.graph),
 		OnlyActiveAgentAndEnvironmentAdmitAutomation: ({ before, after }) =>
 			[
 				before.agent.status === "active",

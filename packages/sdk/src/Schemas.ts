@@ -1612,6 +1612,7 @@ export const WEBHOOK_EVENT_TYPES = [
 	"automation_run.started",
 	"automation_run.succeeded",
 	"automation_run.failed",
+	"automation_run.skipped",
 	"artifact.created",
 	"artifact.version_added",
 	"artifact.published",

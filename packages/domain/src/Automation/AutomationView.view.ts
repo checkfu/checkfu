@@ -10,6 +10,7 @@ import * as Struct from "effect/Struct"
 import { AutomationArchived } from "./ArchiveAutomation.command.ts"
 import { Automation } from "./Automation.aggregate.ts"
 import { AutomationCreated } from "./CreateAutomation.command.ts"
+import { AutomationGraphText } from "./Graph.ts"
 import { AutomationPaused } from "./PauseAutomation.command.ts"
 import { AutomationFired } from "./RunAutomation.command.ts"
 import { UPCOMING_FIRINGS, upcomingOccurrences } from "./Schedule.ts"
@@ -24,6 +25,7 @@ export const AutomationViewState = Schema.Struct({
 		Schema.Struct({ activation: NonNegativeInt, scheduled_at: NonNegativeInt }),
 	),
 	session_inputs: Schema.optionalKey(AutomationSessionInputsText),
+	graph: Schema.optionalKey(AutomationGraphText),
 })
 export type AutomationSnapshot = typeof AutomationViewState.Type
 
@@ -38,7 +40,7 @@ const upcomingAfter = (schedule: AutomationSnapshot["schedule"], at: DateTime.Ut
 			)
 
 export class AutomationView extends Domain.View("AutomationView", {
-	version: 7,
+	version: 8,
 	from: [Automation],
 	key: Automation,
 	state: Schema.NullOr(AutomationViewState),
@@ -66,6 +68,7 @@ export class AutomationView extends Domain.View("AutomationView", {
 						text: e.text,
 						schedule: e.schedule,
 						...(e.session_inputs === undefined ? {} : { session_inputs: e.session_inputs }),
+						...(e.graph === undefined ? {} : { graph: e.graph }),
 						status: "active" as const,
 						pause_reason: null,
 						runs: 0,
@@ -96,8 +99,9 @@ export class AutomationView extends Domain.View("AutomationView", {
 			state === null || state.status === "archived"
 				? state
 				: {
-						...Struct.omit(state, ["session_inputs"]),
+						...Struct.omit(state, ["session_inputs", "graph"]),
 						...(e.session_inputs === undefined ? {} : { session_inputs: e.session_inputs }),
+						...(e.graph === undefined ? {} : { graph: e.graph }),
 						name: e.name,
 						description: e.description,
 						agent_id: e.agent_id,
@@ -140,6 +144,8 @@ export class AutomationView extends Domain.View("AutomationView", {
 						...(e.trigger === "schedule" ? { last_scheduled_run_at: ctx.at } : {}),
 						updated_at: ctx.at,
 					},
+		"automation.run_routed": (state) => state,
+		"automation.run_skipped": (state) => state,
 		"automation.run_started": (state) => state,
 		"automation.run_failed": (state) => state,
 	},

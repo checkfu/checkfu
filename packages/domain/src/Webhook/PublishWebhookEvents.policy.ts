@@ -20,6 +20,7 @@ import { AutomationCreated } from "../Automation/CreateAutomation.command.ts"
 import { AutomationPaused } from "../Automation/PauseAutomation.command.ts"
 import { AutomationRunFailed } from "../Automation/RecordAutomationRunFailed.command.ts"
 import { AutomationRunStarted } from "../Automation/RecordAutomationRunStarted.command.ts"
+import { AutomationRunSkipped } from "../Automation/RouteAutomationRun.command.ts"
 import { AutomationFired } from "../Automation/RunAutomation.command.ts"
 import { AutomationUnpaused } from "../Automation/ResumeAutomation.command.ts"
 import { AutomationUpdated } from "../Automation/UpdateAutomation.command.ts"
@@ -67,6 +68,7 @@ export class PublishWebhookEvents extends Domain.Policy(
 			AutomationFired,
 			AutomationRunStarted,
 			AutomationRunFailed,
+			AutomationRunSkipped,
 			ArtifactCreated,
 			ArtifactVersionAdded,
 			ArtifactPublished,
@@ -144,6 +146,7 @@ export const notificationOf = ({
 		case "automation.fired":
 		case "automation.run_started":
 		case "automation.run_failed":
+		case "automation.run_skipped":
 			if (event.trigger !== "schedule") {
 				return undefined
 			}
@@ -153,7 +156,9 @@ export const notificationOf = ({
 						? "automation_run.started"
 						: event._tag === "automation.run_started"
 							? "automation_run.succeeded"
-							: "automation_run.failed",
+							: event._tag === "automation.run_skipped"
+								? "automation_run.skipped"
+								: "automation_run.failed",
 				resource_type: "automation_run",
 				resource_id: automationRunId(source.id, event.run),
 				automation_id: source.id,

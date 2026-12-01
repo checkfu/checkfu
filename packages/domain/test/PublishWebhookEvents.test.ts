@@ -254,7 +254,8 @@ describe("PublishWebhookEvents policy", () => {
 			const event =
 				tag === "automation.fired" ||
 				tag === "automation.run_started" ||
-				tag === "automation.run_failed"
+				tag === "automation.run_failed" ||
+				tag === "automation.run_skipped"
 					? { _tag: tag, trigger: "schedule" as const, run: 1 }
 					: { _tag: tag }
 			const notification = notificationOf({ source: { id: "fixture" }, event })

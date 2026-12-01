@@ -23,6 +23,7 @@ import {
 	Timezone,
 } from "./AutomationTypes.ts"
 import { AutomationAlreadyExists, AutomationCreated } from "./CreateAutomation.command.ts"
+import { AutomationGraphText } from "./Graph.ts"
 
 export class AutomationLimitReached extends Domain.Rejection(
 	"AutomationLimitReached",
@@ -43,6 +44,16 @@ export class AutomationScheduleUnusable extends Domain.Rejection(
 	},
 ) {}
 
+export class AutomationGraphUnusable extends Domain.Rejection(
+	"AutomationGraphUnusable",
+	{},
+	{
+		httpApiStatus: 400,
+		description:
+			"The automation's nodes cannot be followed: start and every exit must name a node or end the run, every node must be reachable without a loop, and a decide node must wire each exit of its question.",
+	},
+) {}
+
 export class AdmitAutomation extends Domain.Command("AdmitAutomation", {
 	input: {
 		automation_id: AutomationId,
@@ -55,10 +66,12 @@ export class AdmitAutomation extends Domain.Command("AdmitAutomation", {
 		text: MessageText,
 		schedule: Schema.NullOr(AutomationSchedule),
 		session_inputs: Schema.optionalKey(AutomationSessionInputsText),
+		graph: Schema.optionalKey(AutomationGraphText),
 	},
 	events: [AutomationCreated, AutomationSlotReserved],
 	rejects: [
 		AutomationScheduleUnusable,
+		AutomationGraphUnusable,
 		AgentNotFound,
 		AgentArchivedError,
 		AgentVersionNotFound,

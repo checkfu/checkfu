@@ -10,6 +10,7 @@ import {
 	AutomationSessionInputsText,
 	PositiveInt,
 } from "./AutomationTypes.ts"
+import { AutomationGraphText } from "./Graph.ts"
 
 export class AutomationCreated extends Domain.Event("automation.created", {
 	capacity_id: Schema.optionalKey(AutomationCapacityId),
@@ -21,6 +22,7 @@ export class AutomationCreated extends Domain.Event("automation.created", {
 	text: MessageText,
 	schedule: Schema.NullOr(AutomationSchedule),
 	session_inputs: Schema.optionalKey(AutomationSessionInputsText),
+	graph: Schema.optionalKey(AutomationGraphText),
 }) {}
 
 export class AutomationAlreadyExists extends Domain.Rejection(
@@ -40,6 +42,7 @@ export class CreateAutomation extends Domain.Command("CreateAutomation", {
 		text: MessageText,
 		schedule: Schema.NullOr(AutomationSchedule),
 		session_inputs: Schema.optionalKey(AutomationSessionInputsText),
+		graph: Schema.optionalKey(AutomationGraphText),
 	},
 	events: [AutomationCreated],
 	rejects: [AutomationAlreadyExists],
