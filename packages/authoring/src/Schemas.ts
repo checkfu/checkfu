@@ -14,6 +14,15 @@ import {
 } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 
+export const projectSourceExtension =
+	/\.(?:[yY][aA]?[mM][lL]|[jJ][sS][oO][nN]|[mM](?:[dD]|[aA][rR][kK][dD][oO][wW][nN]))$/u
+const localReferencePattern = new RegExp(`(?:^\\.|/|${projectSourceExtension.source})`, "u")
+export const looksLikeProjectPath = (value: string): boolean => localReferencePattern.test(value)
+
+const ScalarResourcePath = Schema.String.check(Schema.isPattern(localReferencePattern)).annotate({
+	description: "A path to a resource file relative to this definition.",
+})
+
 const RelativeResourcePath = Schema.String.check(Schema.isMinLength(1)).annotate({
 	description: "Resource ID or a path to a resource file relative to this definition.",
 })
@@ -45,11 +54,13 @@ const automationProject = Schema.Struct({
 	),
 	agent: Schema.Union([
 		CreateAutomationBody.fields.agent,
+		ScalarResourcePath,
 		Schema.Struct({
 			path: Schema.String.check(Schema.isMinLength(1)),
 			version: Schema.optionalKey(PositiveInt),
 		}),
 	]),
+	environment_id: Schema.Union([CreateAutomationBody.fields.environment_id, ScalarResourcePath]),
 })
 
 export const projectSchemas = {

@@ -406,6 +406,42 @@ it("saves a long custom project lock through apply", () =>
 		),
 	))
 
+it("accepts nested Automation project paths beyond the remote ID length", () =>
+	Effect.runPromise(
+		testProject(({ write, apply }) =>
+			Effect.gen(function* () {
+				const folder = ["a".repeat(85), "b".repeat(85), "c".repeat(85)].join("/")
+				const agent = `${folder}/agent.yaml`
+				const environment = `${folder}/environment.yaml`
+				yield* write(agent, agentSource("Nested agent"))
+				yield* write(environment, "name: Nested environment\n")
+				for (const [index, reference] of [agent, { path: agent, version: 1 }].entries()) {
+					const definition = `automation-${index}.yaml`
+					yield* write(
+						definition,
+						reportSource(
+							`Nested report ${index}`,
+							JSON.stringify(reference),
+							JSON.stringify(environment),
+						),
+					)
+					const result = yield* apply([definition])
+					expect(result.exitCode, result.stderr).toBe(0)
+					expect(rows(result)).toContainEqual(
+						expect.objectContaining({ file: `./${definition}`, action: "create" }),
+					)
+				}
+				yield* write(
+					"bad.yaml",
+					"type: automation\n" + reportSource("Bad reference", "a".repeat(257), "env_example"),
+				)
+				const invalid = yield* apply(["bad.yaml"], ["--dry-run"])
+				expect(invalid.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(invalid.stderr).toContain("agent")
+			}),
+		),
+	))
+
 it("accepts a project-root alias while preserving the physical project's lock and resource identities", () =>
 	Effect.runPromise(
 		testProject(({ fs, file, write, run }) =>
