@@ -35,9 +35,11 @@ curl --fail-with-body "$CHECKFU_BASE_URL/v1/auth/verify" -H "Authorization: Bear
 
 Send `CHECKFU_API_KEY` as `Authorization: Bearer` or `x-api-key`. There is one key per deployment, with full access. A missing or wrong key returns `401`; a deployment with no key configured returns `503`.
 
+`POST /v1/incoming/{binding_id}` authenticates the original delivery bytes with a provider signature. See the [incoming integrations guide](/guides/incoming-integrations) for each sender's setup.
+
 ## Conventions
 
-- JSON endpoints require `Content-Type: application/json`, or the API returns `415`. `POST /v1/files` takes raw bytes.
+- JSON endpoints require `Content-Type: application/json`, or the API returns `415`. `POST /v1/files` and `POST /v1/incoming/{binding_id}` accept raw bytes. Signed deliveries are verified against the bytes exactly as sent, regardless of their content type.
 - Fields are `snake_case`. Timestamps are ISO 8601 UTC. IDs are opaque.
 - Most updates use `POST` to the resource URL (`PUT` is used for Artifact data documents, provider credentials, and inbound signing secrets). Optimistic concurrency uses `version` (Agents, Environments), `revision` (Automations), or `precondition.content_sha256` (Memories); a stale value returns `409`.
 - Body size limits are in [Limits](/reference/limits#request-bodies).
