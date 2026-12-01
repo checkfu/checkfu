@@ -2647,6 +2647,90 @@ it("limits workflow history reads and keeps settling runs visible", { timeout: 6
 	),
 )
 
+it("keeps a closed workflow visible while its result is being recorded", () => {
+	const runtime = InMemory.make({ now: () => Date.parse(NOW) })
+	const recording = Deferred.makeUnsafe<void>()
+	const release = Deferred.makeUnsafe<void>()
+	const layer = Layer.effect(
+		Platform,
+		Effect.map(Platform, (platform) => ({
+			...platform,
+			model: (model) =>
+				Effect.map(platform.model(model), (host) => ({
+					...host,
+					aggregate: (aggregate, kit) =>
+						Effect.map(host.aggregate(aggregate, kit), (store) =>
+							kit.name !== "Automation"
+								? store
+								: {
+										...store,
+										send: (id, command, meta) => {
+											const send = store.send(id, command, meta)
+											return Predicate.hasProperty(command, "_tag") &&
+												command._tag === "RouteAutomationRun"
+												? Deferred.succeed(recording, undefined).pipe(
+														Effect.andThen(Deferred.await(release)),
+														Effect.andThen(send),
+													)
+												: send
+										},
+									},
+						),
+				})),
+		})),
+	).pipe(Layer.provideMerge(runtime.layer))
+
+	return run(
+		(apiFetch) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Workflow result",
+					agent: agentId,
+					environment_id: environmentId,
+					initial_events: message("Record the result."),
+					start: "done",
+					nodes: { done: { type: "end", result: "Recorded" } },
+				})
+				expect(created.status).toBe(201)
+				const path = `/v1/automations/${created.body.id}`
+				const started = yield* call<RunBody>(apiFetch, "POST", `${path}/run`)
+				expect(started.status).toBe(201)
+				yield* Deferred.await(recording).pipe(Effect.timeout("5 seconds"), Effect.orDie)
+				expect(yield* (yield* AutomationRunControl).get(started.body.id)).toMatchObject({
+					stop: "finished",
+					wait: null,
+				})
+				for (const suffix of ["", "?status=running"]) {
+					const history = yield* call(apiFetch, "GET", `${path}/runs${suffix}`)
+					expect(history.status).toBe(200)
+					expect(history.body).toMatchObject({ data: [{ id: started.body.id, status: "running" }] })
+				}
+				const { fetch: readWhileSettling } = yield* makeApiHandler.pipe(
+					Effect.provideService(AutomationReadWaitTimeout, "50 millis"),
+				)
+				for (const route of [`${path}/runs/1`, `/v1/automation_runs/${started.body.id}`]) {
+					const detail = yield* call<RunBody>(readWhileSettling, "GET", route)
+					expect(detail.status).toBe(200)
+					expect(detail.body).toMatchObject({ id: started.body.id, status: "running" })
+				}
+				const all = yield* call(
+					readWhileSettling,
+					"GET",
+					`/v1/automation_runs?automation_id=${created.body.id}&status=running`,
+				)
+				expect(all.status).toBe(200)
+				expect(all.body).toMatchObject({ data: [{ id: started.body.id, status: "running" }] })
+				yield* Deferred.succeed(release, undefined)
+				const finished = yield* settledRuns(apiFetch, created.body.id, 1)
+				expect(finished.body).toMatchObject({
+					data: [{ id: started.body.id, status: "succeeded", result: "Recorded" }],
+				})
+			}).pipe(Effect.ensuring(Deferred.succeed(release, undefined))),
+		{ ...runtime, layer },
+	)
+})
+
 it("runs an on-demand automation and cancels its schedule without reviving stale alarms", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {
