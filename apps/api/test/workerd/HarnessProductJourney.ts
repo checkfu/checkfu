@@ -6,14 +6,23 @@ import type { FakeMcpServer } from "./FakeMcpServer.ts"
 import type { piSessionHelpers } from "./PiSessionStack.ts"
 
 export const productJourneyPrompt = "Build my Checkfu handoff report."
+export const automationTriggerPrompt = "Verify the Automation's Environment and uploaded file."
+export const automationTriggerReply = "The Automation's Environment and upload are ready."
 export const productJourneyRepo = "acme/parity-input"
 export const productJourneyRepoText = "Repository marker REPO-71."
 const skillText = "Skill marker SKILL-52."
-const fileText = "Upload marker UPLOAD-43."
+export const productJourneyFileText = "Upload marker UPLOAD-43."
 const memoryText = "Memory marker MEMORY-64."
 const memoryUpdate = "Remember the finished handoff. ✓\n"
 const environmentText = "Environment setup marker ENV-35."
 const environmentFile = "/tmp/checkfu-handoff-environment.txt"
+export const productJourneyEnvironment = {
+	name: "Report environment",
+	config: {
+		type: "cloud",
+		setup: { script: `printf '%s\\n' '${environmentText}' > "${environmentFile}"` },
+	},
+} as const
 const echoText = "Report check passed."
 const customText = "Application receipt APP-15."
 const artifactName = "Handoff report"
@@ -22,7 +31,7 @@ const artifactText =
 	[
 		productJourneyRepoText,
 		skillText,
-		fileText,
+		productJourneyFileText,
 		memoryText,
 		environmentText,
 		echoText,
@@ -38,17 +47,24 @@ interface Step {
 
 const read = (path: string, expected: string): Step => ({ name: "read", input: { path }, expected })
 
-const steps: ReadonlyArray<Step> = [
+const checkEnvironment: Step = {
+	name: "bash",
+	input: { command: `cat "${environmentFile}"` },
+	expected: environmentText,
+}
+const readUploadedFile = read("/mnt/session/uploads/source.txt", productJourneyFileText)
+const triggerSteps = [checkEnvironment, readUploadedFile]
+const handoffSteps: ReadonlyArray<Step> = [
 	read("/workspace/parity-input/notes.txt", productJourneyRepoText),
 	read("/mnt/skills/handoff/SKILL.md", skillText),
-	read("/mnt/session/uploads/source.txt", fileText),
+	readUploadedFile,
 	read("/mnt/memory/handoff-notes/facts.md", memoryText),
 	{
 		name: "write",
 		input: { path: "/mnt/memory/handoff-notes/outcome.md", content: memoryUpdate },
 		expected: "outcome.md",
 	},
-	{ name: "bash", input: { command: `cat "${environmentFile}"` }, expected: environmentText },
+	checkEnvironment,
 	{ name: "mcp__handoff__echo", input: { text: echoText }, expected: `echo:${echoText}` },
 	{ name: "mcp__orders__lookup", input: {}, expected: "needs a person's approval", isError: true },
 	{ name: "handoff_receipt", input: {}, expected: customText },
@@ -64,15 +80,20 @@ const steps: ReadonlyArray<Step> = [
 	},
 ]
 
+export const productPrompt = (includes: (prompt: string) => boolean) =>
+	[productJourneyPrompt, automationTriggerPrompt].find(includes)
+
 export const productJourneyStep = (
 	resultFor: (
 		id: string,
 		index: number,
 	) => { readonly text: string; readonly isError?: boolean } | undefined,
 	offers: (name: string) => boolean,
+	prompt: string = productJourneyPrompt,
 ):
 	| { readonly text: string }
 	| { readonly tool: string; readonly input: Schema.JsonObject; readonly id: string } => {
+	const steps = prompt === automationTriggerPrompt ? triggerSteps : handoffSteps
 	for (const [index, step] of steps.entries()) {
 		const id = `toolu_handoff_${index}`
 		const result = resultFor(id, index)
@@ -91,13 +112,27 @@ export const productJourneyStep = (
 			return { text: result.text }
 		}
 	}
-	throw new Error("Missing report save step.")
+	return { text: automationTriggerReply }
 }
 
 export interface AutomationHandoffActions {
 	readonly create: (body: typeof CreateAutomationBody.Encoded, key: string) => Promise<string>
 	readonly run: (id: string, key: string) => Promise<{ readonly run: number }>
 	readonly answer: (session: string, body: typeof SendSessionEventsBody.Encoded) => Promise<void>
+}
+
+export const createHandoffAutomation = async (
+	apiJson: ReturnType<typeof piSessionHelpers>["apiJson"],
+	body: typeof CreateAutomationBody.Encoded,
+	key: string,
+) => {
+	const opened = await apiJson<{ readonly id: string }>("/v1/automations", {
+		method: "POST",
+		headers: { "idempotency-key": key },
+		body,
+	})
+	expect([201, 202], JSON.stringify(opened.body)).toContain(opened.status)
+	return opened.body.id
 }
 
 export const runProductJourney = async (
@@ -142,13 +177,7 @@ export const runProductJourney = async (
 			},
 		],
 	})
-	const environment = await createResource("/v1/environments", {
-		name: "Report environment",
-		config: {
-			type: "cloud",
-			setup: { script: `printf '%s\\n' '${environmentText}' > "${environmentFile}"` },
-		},
-	})
+	const environment = await createResource("/v1/environments", productJourneyEnvironment)
 	const skill = await createResource("/v1/artifacts", {
 		name: "Handoff skill",
 		files: [
@@ -163,19 +192,14 @@ export const runProductJourney = async (
 		path: "/facts.md",
 		content: memoryText,
 	})
-	const uploaded = await uploadFile("filename=source.txt", new TextEncoder().encode(fileText))
+	const uploaded = await uploadFile(
+		"filename=source.txt",
+		new TextEncoder().encode(productJourneyFileText),
+	)
 	expect(uploaded.status, await uploaded.clone().text()).toBe(201)
 	const file = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))(await uploaded.json())
 	const actions: AutomationHandoffActions = (await bind?.(agent.id, environment.id)) ?? {
-		create: async (body, key) => {
-			const opened = await apiJson<{ readonly id: string }>("/v1/automations", {
-				method: "POST",
-				headers: { "idempotency-key": key },
-				body,
-			})
-			expect([201, 202], JSON.stringify(opened.body)).toContain(opened.status)
-			return opened.body.id
-		},
+		create: (body, key) => createHandoffAutomation(apiJson, body, key),
 		run: async (id, key) => {
 			const queued = await apiJson<{ readonly run: number }>(`/v1/automations/${id}/run`, {
 				method: "POST",

@@ -1306,6 +1306,18 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"Authenticated HTTP, real Workers and containers, scripted providers, a Linux setup script, counted MCP and Git calls, unattended OpenAPI refusal, and independent Memory and Artifact reads.",
 	},
+	{
+		id: "harness-automation-triggers",
+		feature: "harness-automation-handoff",
+		group: "harnesses",
+		file: suite.harnesses,
+		requiredClauses: AGENT_HARNESSES,
+		promise:
+			"Launch the same Automation on each harness from a real schedule and a signed webhook, using its pinned Agent, Environment setup, and uploaded file",
+		surfaces: ["api"],
+		boundary:
+			"Durable Object alarm, independently signed HTTP delivery, separate public run and Session reads, real tool calls with scripted providers, and a duplicate delivery returning the same run.",
+	},
 	...(["cli", "yaml", "sdk", "mcp"] as const).map((surface) => ({
 		id: `harness-automation-handoff-${surface}`,
 		feature: "harness-automation-handoff" as const,
