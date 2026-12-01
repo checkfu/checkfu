@@ -28,10 +28,10 @@ import {
 	publicationCondition,
 } from "../effect-ui/ArtifactData.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
-import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
+import { artifactPath, hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { ListCatalog } from "./Catalog.ts"
-import { ArtifactFiles, artifactPath } from "./ArtifactFiles.ts"
+import { ArtifactFiles } from "./ArtifactFiles.ts"
 import { AccessSelect, ACCESS_LEVELS, Address, ArtifactLink } from "./ArtifactLink.ts"
 import { signInSearch } from "../return-to.ts"
 
