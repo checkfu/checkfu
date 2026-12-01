@@ -689,6 +689,58 @@ it("rejects repeated JSON members before planning or pruning project ownership",
 		),
 	))
 
+it("rejects malformed lock bytes before apply can prune a Unicode source", () =>
+	Effect.runPromise(
+		testProject(({ apply, file, fs, write }) =>
+			Effect.gen(function* () {
+				const unicode = "agents/café.yaml"
+				const replacement = "agents/replacement-�.yaml"
+				yield* write(unicode, agentSource("Café"))
+				yield* write(replacement, agentSource("Literal replacement character"))
+				const created = rows(yield* apply(["."]))
+				const unicodeId = idOf(created, unicode)
+				const replacementId = idOf(created, replacement)
+				const valid = rows(yield* apply(["."], ["--dry-run", "--prune"]))
+				expect(valid).toContainEqual(
+					expect.objectContaining({ id: unicodeId, file: "./" + unicode, action: "unchanged" }),
+				)
+				expect(valid).toContainEqual(
+					expect.objectContaining({
+						id: replacementId,
+						file: "./" + replacement,
+						action: "unchanged",
+					}),
+				)
+				const lock = file("checkfu-lock.json")
+				const utf8 = yield* fs.readFileString(lock)
+				const corrupt = Buffer.from(utf8.replace("café", "caf\u0000"), "utf8")
+				const invalidByte = corrupt.indexOf(0)
+				expect(invalidByte).toBeGreaterThan(0)
+				corrupt[invalidByte] = 0xe9
+				yield* fs.writeFile(lock, corrupt)
+				const requests: Array<string> = []
+				for (const flags of [
+					["--dry-run", "--prune"],
+					["--yes", "--prune"],
+					["--yes", "--prune", "--force"],
+				]) {
+					const result = yield* apply(["."], flags, {
+						interceptFetch: (next, request) => {
+							requests.push(request.method)
+							return next(request)
+						},
+					})
+					expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
+					expect(result.stderr).toContain(lock)
+					expect(result.stderr).toContain("is not valid UTF-8")
+					expect(requests).toEqual([])
+					expect(Buffer.from(yield* fs.readFile(lock)).equals(corrupt)).toBe(true)
+				}
+				expect(yield* fs.readFileString(file(unicode))).toBe(agentSource("Café"))
+			}),
+		),
+	))
+
 it("keeps project locks strict JSON and accepts repeated field names in separate objects", () =>
 	Effect.runPromise(
 		Effect.gen(function* () {

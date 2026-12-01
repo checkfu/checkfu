@@ -8,8 +8,9 @@ import * as FileSystem from "effect/FileSystem"
 import * as Option from "effect/Option"
 import * as Path from "effect/Path"
 import * as Schema from "effect/Schema"
-import { usageError } from "../Errors.ts"
-import { readIfPresent, writePrivate } from "../PrivateFile.ts"
+import { configError, usageError } from "../Errors.ts"
+import { decodeUtf8Strict } from "../Input.ts"
+import { writePrivate } from "../PrivateFile.ts"
 import { fileType } from "./Source.ts"
 
 const mutexDirectoryName = ".checkfu-apply-locks"
@@ -48,11 +49,18 @@ export const readLockfile = (file: string) =>
 		if (type !== "File") {
 			return yield* usageError(`${file}: expected a regular project lockfile.`)
 		}
-		const contents = yield* readIfPresent(file)
-		if (Option.isNone(contents)) {
-			return yield* usageError(`${file}: the project lockfile disappeared during the read.`)
-		}
-		return yield* Schema.decodeEffect(ProjectLockfile)(contents.value, {
+		const fs = yield* FileSystem.FileSystem
+		const bytes = yield* fs
+			.readFile(file)
+			.pipe(
+				Effect.mapError((error) =>
+					error.reason._tag === "NotFound"
+						? usageError(`${file}: the project lockfile disappeared during the read.`)
+						: configError(`Could not read ${file}: ${error.message}`),
+				),
+			)
+		const contents = yield* decodeUtf8Strict(bytes, file)
+		return yield* Schema.decodeEffect(ProjectLockfile)(contents, {
 			onExcessProperty: "error",
 		}).pipe(
 			Effect.mapError((error) =>
