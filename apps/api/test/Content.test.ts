@@ -901,6 +901,72 @@ describe("Artifact viewing links", () => {
 			}),
 		))
 
+	it("adds UTF-8 to textual files without a charset parameter and shares their representation headers", () =>
+		withContent(({ api, open }) =>
+			Effect.gen(function* () {
+				const content = "<p>café</p>"
+				const cases = [
+					["index.html", "text/html; x-charset=custom", true],
+					["profile.html", 'text/html; profile="urn:charset=v1"', true],
+					["explicit.html", 'text/html; ChArSeT="utf-8"', false],
+					["graphic.svg", "image/svg+xml; profile=small", true],
+					["data.json", "application/vnd.example+json; profile=small", true],
+					["binary", "application/octet-stream; profile=small", false],
+					["plain.html", "text/html", true],
+				] as const
+				const openProfile = 'image/svg+xml; profile="open; charset=looks-like-text'
+				const { id } = yield* createArtifact(api, [
+					...cases.map(([path, content_type]) => ({ path, content, content_type })),
+					{ path: "open-profile.svg", content, content_type: openProfile },
+				])
+				const link = yield* createLink(api, id)
+				for (const [path, contentType, defaultCharset] of cases) {
+					const response = yield* open(`${link.url}${path}`)
+					expect(response.status, path).toBe(200)
+					expect(response.headers.get("content-type"), path).toBe(
+						defaultCharset ? `${contentType}; charset=utf-8` : contentType,
+					)
+					expect(yield* text(response)).toBe(content)
+				}
+				const malformed = yield* open(`${link.url}open-profile.svg`)
+				expect(malformed.headers.get("content-type")).toBe(
+					'image/svg+xml; charset=utf-8; profile="open; charset=looks-like-text',
+				)
+				expect(yield* text(malformed)).toBe(content)
+
+				const url = `${link.url}index.html`
+				const response = yield* open(url)
+				const contentType = response.headers.get("content-type")
+				const etag = response.headers.get("etag") ?? ""
+				expect(etag).toMatch(/^"[0-9a-f]{64}-[0-9a-f]{16}"$/)
+				const head = yield* open(url, "HEAD")
+				const range = yield* open(url, "GET", undefined, { range: "bytes=3-7" })
+				expect(head.status).toBe(200)
+				expect(range.status).toBe(206)
+				expect(yield* text(range)).toBe("café")
+				for (const read of [head, range]) {
+					expect(read.headers.get("content-type")).toBe(contentType)
+					expect(read.headers.get("etag")).toBe(etag)
+				}
+				expect((yield* open(url, "GET", etag)).status).toBe(304)
+
+				const explicitType = "text/html; x-charset=custom; charset=iso-8859-1"
+				const added = yield* api("POST", `/v1/artifacts/${id}/versions`, {
+					version: 1,
+					files: [{ path: "index.html", content, content_type: explicitType }],
+				})
+				expect(added.status).toBe(201)
+				const next = yield* json<LinkBody>(
+					yield* api("POST", `/v1/artifacts/${id}/versions/2/links`, {}),
+				)
+				const explicit = yield* open(`${next.url}index.html`, "GET", etag)
+				expect(explicit.status).toBe(200)
+				expect(explicit.headers.get("content-type")).toBe(explicitType)
+				expect(explicit.headers.get("etag")).not.toBe(etag)
+				expect(yield* text(explicit)).toBe(content)
+			}),
+		))
+
 	it("changes the ETag when a version serves the same bytes as another type", () =>
 		withContent(({ api, open }) =>
 			Effect.gen(function* () {
