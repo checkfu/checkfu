@@ -1721,6 +1721,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"test-only facade to the production executor bindings and Durable Objects; scripted provider",
 	},
+	...(["antigravity", "grok-build"] as const).map((harness): Journey => ({
+		id: `${harness}-turn-executor`,
+		group: "provider-turns",
+		file: suite.turnExecutors,
+		requiredClauses: harnessContractClauses,
+		promise: `Run the shared completion, recovery, scope, continuation and interruption contract for ${harness === "antigravity" ? "Antigravity" : "Grok Build"}`,
+		surfaces: [],
+		boundary:
+			"test-only facade to production executor bindings, Durable Objects, vendor containers and a scripted Chat Completions provider",
+	})),
 	{
 		id: "turn-executor-pin-outage",
 		group: "provider-turns",
