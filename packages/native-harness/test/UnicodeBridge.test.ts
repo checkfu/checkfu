@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url"
 const bridge = fileURLToPath(new URL("../src/antigravity.py", import.meta.url))
 const fixture = `
 import json
+import sys
 from types import SimpleNamespace
 
 LocalOpenAIAgentConfig = lambda **options: options
@@ -39,10 +40,30 @@ class Agent:
         pass
 
     async def chat(self, prompt):
+        parts = json.loads(prompt)
+        response = SimpleNamespace(stop_reason=1)
+
         async def chunks():
-            for part in json.loads(prompt):
-                yield ToolCall() if part is None else Text(part)
-        return SimpleNamespace(chunks=chunks(), stop_reason=0)
+            if isinstance(parts, dict):
+                active_reply = sys._getframe(1).f_locals["chunks"]
+                yield Text("")
+                assert len(active_reply) == 0, "empty text retained before the cap"
+                yield Text("a" * 131072)
+                for _ in range(parts["suffix"]):
+                    yield Text("more")
+                assert len(active_reply) == 1, "empty fragments retained after the cap"
+                if parts["reset"]:
+                    yield ToolCall()
+                    yield Text("")
+                    assert len(active_reply) == 0, "reply was not reset"
+                    yield Text("ok")
+            else:
+                for part in parts:
+                    yield ToolCall() if part is None else Text(part)
+            response.stop_reason = 0
+
+        response.chunks = chunks()
+        return response
 `
 
 await it("keeps Python reply text inside the native stdout byte limit", async () => {
@@ -59,6 +80,9 @@ await it("keeps Python reply text inside the native stdout byte limit", async ()
 			}),
 			[["before", null, "\u0000".repeat(131_072), "excluded"], "\u0000".repeat(131_072)],
 			[["a\\b\n", "\uD800", "after"], "a\\b\n\uD800after"],
+			[{ suffix: 2, reset: false }, "a".repeat(131_072)],
+			[{ suffix: 20_000, reset: false }, "a".repeat(131_072)],
+			[{ suffix: 20_000, reset: true }, "ok"],
 		] as const) {
 			const body = execFileSync("python3", [bridge], {
 				cwd: root,
