@@ -1015,9 +1015,8 @@ describe("deployment downloads", () => {
 				await readFile(join(directory, "deploy", "active.json"), "utf8").catch(() => undefined),
 			).toBeUndefined()
 			broken = false
-			await expect(run()).resolves.toMatchObject({
-				runtimeEnv: { [DEPLOY_SOURCE_REVISION]: first },
-			})
+			const checkout = await run()
+			expect("runtimeEnv" in checkout && checkout.runtimeEnv?.[DEPLOY_SOURCE_REVISION]).toBe(first)
 			expect(attempts).toBe(2)
 		},
 	)
