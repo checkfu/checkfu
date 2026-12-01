@@ -230,6 +230,11 @@ it(
 				readonly run_id: string
 			}
 			expect(await duplicate.json()).toEqual(result)
+			const exactRun = await api.apiJson(`/v1/automation_runs/${result.run_id}`)
+			expect(exactRun).toMatchObject({
+				status: 200,
+				body: { id: result.run_id, session_id: result.session_id, automation_id: automation.id },
+			})
 			await api.waitForSession(
 				result.session_id,
 				(session) => session.status === "idle" && session.turn === 1,
