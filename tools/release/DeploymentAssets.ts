@@ -73,8 +73,6 @@ export const writeDeploymentAssets = async (input: {
 	await mkdir(directory)
 	try {
 		await writeFile(join(directory, RELEASE_SOURCE), archive.stdout, { flag: "wx" })
-		await writeFile(join(directory, cli.metadata.filename), cli.bytes, { flag: "wx" })
-		await writeFile(join(directory, sdk.metadata.filename), sdk.bytes, { flag: "wx" })
 		input.requireOwner()
 		await writeFile(join(directory, RELEASE_MANIFEST), `${JSON.stringify(release, null, "\t")}\n`, {
 			flag: "wx",
