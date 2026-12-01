@@ -46,7 +46,9 @@ const uploadCommand = Command.make(
 			const contentType = Option.isNone(input.contentType)
 				? undefined
 				: yield* Schema.decodeEffect(ArtifactContentType)(input.contentType.value).pipe(
-						Effect.mapError(formatClientError),
+						Effect.mapError(() =>
+							usageError("--content-type must be a valid media type, such as text/plain."),
+						),
 					)
 			const stat = yield* fs
 				.stat(input.path)

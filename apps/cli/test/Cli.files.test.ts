@@ -29,12 +29,26 @@ describe("CLI files", () => {
 				const cli = yield* makeTestServer()
 				yield* fs.writeFile(source, Uint8Array.of(0, 1, 255))
 				const options = { fileSystem: NodeFileSystem.layer }
-				const invalid = yield* cli.run(
-					["files", "upload", source, "--content-type", "invalid"],
+				let invalidRequests = 0
+				const invalid = yield* cli.run(["files", "upload", source, "--content-type", "invalid"], {
+					...options,
+					interceptFetch: (next, request) => {
+						invalidRequests += 1
+						return next(request)
+					},
+				})
+				expect(invalid.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(invalid.stdout).toBe("")
+				expect(invalid.stderr).toContain("--content-type must be a valid media type")
+				expect(invalid.stderr).not.toContain("Idempotency-Key:")
+				expect(invalidRequests).toBe(0)
+				const mediaType = "text/plain; charset=utf-8"
+				const valid = yield* cli.run(
+					["files", "upload", source, "--content-type", mediaType],
 					options,
 				)
-				expect(invalid.exitCode).toBe(1)
-				expect(invalid.stderr).not.toContain("Idempotency-Key:")
+				expect(valid.exitCode, valid.stderr).toBe(0)
+				expect(JSON.parse(valid.stdout)).toMatchObject({ content_type: mediaType, size: 3 })
 				const sends: Array<string | null> = []
 				let preflight = ""
 				let owner: string | undefined
