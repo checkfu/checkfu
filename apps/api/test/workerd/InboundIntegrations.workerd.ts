@@ -228,7 +228,9 @@ it(
 			const seconds = Math.floor(Date.now() / 1000)
 			const signed = delivery(seconds)
 			expect((await post(webhook.path, "a".repeat(65_537), signed)).status).toBe(413)
-			expect((await post(webhook.path, input + " ", signed)).status).toBe(401)
+			const invalid = await post(webhook.path, input + " ", signed)
+			expect(invalid.status).toBe(401)
+			expect(await invalid.json()).toEqual({ error: "Invalid or expired signature." })
 			expect((await post(webhook.path, input, delivery(seconds - 301))).status).toBe(401)
 			const [accepted, duplicate] = await Promise.all([
 				post(webhook.path, input, signed),
@@ -254,7 +256,9 @@ it(
 			expect((await api.apiFetch(`${bindings}/${webhook.id}`, { method: "DELETE" })).status).toBe(
 				204,
 			)
-			expect((await post(webhook.path, input, signed)).status).toBe(404)
+			const revokedWebhook = await post(webhook.path, input, signed)
+			expect(revokedWebhook.status).toBe(404)
+			expect(await revokedWebhook.json()).toEqual({ error: "Inbound endpoint not found." })
 
 			const { publicKey, privateKey } = generateKeyPairSync("ed25519")
 			const channel = await api.createResource<{ readonly id: string; readonly path: string }>(
