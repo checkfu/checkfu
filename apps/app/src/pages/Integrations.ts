@@ -20,7 +20,13 @@ import {
 import { Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { isSource, newEventAutomationHref, sources } from "../incoming-setup-paths.ts"
-import { createBinding, providerEvents, revokeBinding } from "../inbound-endpoints.ts"
+import {
+	createBinding,
+	isUnconfirmedEndpointCreate,
+	providerEvents,
+	revealsSigningSecret,
+	revokeBinding,
+} from "../inbound-endpoints.ts"
 
 const Setup = Component.lazy("InboundSetup", () =>
 	import("./InboundSetup.ts").then(({ InboundSetup }) => InboundSetup),
@@ -56,6 +62,9 @@ const Message = UiSchema.TaggedEnum({
 	ToggleManualAutomation: {},
 	Create: { fields: Fields },
 	Created: { reveal: Reveal },
+	CreateUncertain: { id: Schema.NullOr(Schema.String) },
+	RefreshEndpoints: {},
+	AllowReplacement: {},
 	Clear: {},
 	RequestedRevoke: { id: Schema.String },
 	CancelRevoke: {},
@@ -113,6 +122,9 @@ class Create extends Command.Service<Create>()("dashboard/CreateIncomingEndpoint
 					},
 				})
 			} catch (error) {
+				if (isUnconfirmedEndpointCreate(error)) {
+					return Message.CreateUncertain({ id: error.id })
+				}
 				return Message.Failed({ action: "create", message: errorMessage(error) })
 			}
 		}),
@@ -154,6 +166,7 @@ export const Integrations = Html.component({
 		reveal: Schema.NullOr(Reveal),
 		creating: Schema.Boolean,
 		createError: Schema.NullOr(Schema.String),
+		createRecovery: Schema.NullOr(Schema.Struct({ id: Schema.NullOr(Schema.String) })),
 		revokeTarget: Schema.NullOr(Schema.String),
 		revoking: Schema.Boolean,
 		revokeError: Schema.NullOr(Schema.String),
@@ -179,6 +192,7 @@ export const Integrations = Html.component({
 			reveal: null,
 			creating: false,
 			createError: null,
+			createRecovery: null,
 			revokeTarget: null,
 			revoking: false,
 			revokeError: null,
@@ -188,13 +202,16 @@ export const Integrations = Html.component({
 			SelectedAutomation: ($, { id }) => $.evolve({ automation: id }),
 			ToggleManualAutomation: ($) => $.evolve({ manualAutomation: !$.model.manualAutomation }),
 			Create: ($, { fields }) =>
-				$.model.creating
+				$.model.creating || $.model.createRecovery !== null || $.model.reveal !== null
 					? $.model
 					: $.evolve({ creating: true, createError: null }).run(
 							Create.make({ type: $.model.source, fields }),
 						),
 			Created: ($, { reveal }) =>
 				$.evolve({ reveal, creating: false, version: $.model.version + 1 }),
+			CreateUncertain: ($, { id }) => $.evolve({ creating: false, createRecovery: { id } }),
+			RefreshEndpoints: ($) => $.run(ReloadIncomingEndpoints.make()),
+			AllowReplacement: ($) => $.evolve({ createRecovery: null }),
 			Clear: ($) => $.evolve({ reveal: null }),
 			RequestedRevoke: ($, { id }) =>
 				$.model.revoking ? $.model : $.evolve({ revokeTarget: id, revokeError: null }),
@@ -233,6 +250,7 @@ export const Integrations = Html.component({
 				reveal,
 				creating,
 				createError,
+				createRecovery,
 				revokeTarget,
 				revoking,
 				revokeError,
@@ -274,7 +292,7 @@ export const Integrations = Html.component({
 					.children(
 						h.fieldset
 							.attrs(sx(styles.stack))
-							.disabled(creating)
+							.disabled(creating || createRecovery !== null || reveal !== null)
 							.children(
 								h.h2.attrs(sx(ui.label)).children("Add an incoming endpoint"),
 								Field(h, { id: "incoming-source", label: "Source" }, (attrs) => [
@@ -382,6 +400,33 @@ export const Integrations = Html.component({
 									creating ? "Creating…" : "Create endpoint",
 								),
 							),
+						createRecovery === null
+							? null
+							: Callout(h, "info", [
+									h.p
+										.attr("role", "alert")
+										.children(
+											"Endpoint creation outcome is unknown. Check the endpoint list before creating a replacement.",
+										),
+									createRecovery.id === null
+										? null
+										: h.p.children(`The reply identified endpoint ${createRecovery.id}.`),
+									revealsSigningSecret(source)
+										? h.p.children(
+												"Signing secrets are shown once. Create a replacement if you need a fresh secret.",
+											)
+										: h.p.children("The list shows saved endpoints and their setup controls."),
+									h.div
+										.attrs(sx(styles.actions))
+										.children(
+											Button(h, { type: "button", variant: "outline", size: "sm" })
+												.on("click", Message.RefreshEndpoints())
+												.children("Refresh endpoint list"),
+											Button(h, { type: "button", variant: "outline", size: "sm" })
+												.on("click", Message.AllowReplacement())
+												.children("Allow replacement"),
+										),
+								]),
 					),
 				reveal === null
 					? null
@@ -436,7 +481,7 @@ export const Integrations = Html.component({
 					page?.items.map((binding) =>
 						h.div
 							.key(binding.id)
-							.attrs(sx(styles.card, styles.stack))
+							.attrs({ id: binding.id, ...sx(styles.card, styles.stack) })
 							.children(
 								h.div.attrs(sx(styles.row)).children(
 									h.div.attrs(sx(ui.body)).children(

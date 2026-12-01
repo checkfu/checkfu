@@ -4,6 +4,7 @@ import type {
 	InboundBindingPage as BindingPageSchema,
 	InboundSetup as SetupSchema,
 } from "@checkfu/sdk/Schemas"
+import * as Predicate from "effect/Predicate"
 import { isSource } from "./incoming-setup-paths.ts"
 import type { Source } from "./incoming-setup-paths.ts"
 export { isSource, sources } from "./incoming-setup-paths.ts"
@@ -13,6 +14,24 @@ type InboundBindingPage = typeof BindingPageSchema.Encoded
 export type InboundSetup = typeof SetupSchema.Encoded
 
 const bindingsPath = "/v1/inbound_bindings"
+export const revealsSigningSecret = (source: Source): boolean =>
+	source === "webhook" || source === "github"
+
+class UnconfirmedEndpointCreate extends Error {
+	readonly _tag = "UnconfirmedEndpointCreate"
+	readonly id: string | null
+
+	constructor(id: string | null = null) {
+		super("Endpoint creation outcome is unknown.")
+		this.id = id
+	}
+}
+
+export const isUnconfirmedEndpointCreate = (error: unknown): error is UnconfirmedEndpointCreate =>
+	Predicate.isTagged(error, "UnconfirmedEndpointCreate") &&
+	"id" in error &&
+	(error.id === null || typeof error.id === "string")
+
 export const providerEvents = (source: Source): ReadonlyArray<string> =>
 	source === "webhook" || source === "discord" ? [] : webhooks[source].events
 
@@ -33,15 +52,18 @@ interface Wire {
 
 const isRecord = (value: unknown): value is Wire =>
 	typeof value === "object" && value !== null && !Array.isArray(value)
-const isBinding = (value: unknown): value is InboundBinding =>
+const isBindingIdentity = (value: unknown): value is Omit<InboundBinding, "signing_secret"> =>
 	isRecord(value) &&
 	typeof value.id === "string" &&
 	/^inb_[0-9a-f]{24}$/u.test(value.id) &&
 	value.path === `/v1/incoming/${value.id}` &&
 	typeof value.type === "string" &&
 	isSource(value.type) &&
-	typeof value.automation_id === "string" &&
-	(value.signing_secret === undefined || typeof value.signing_secret === "string")
+	typeof value.automation_id === "string"
+const isBinding = (value: unknown): value is InboundBinding =>
+	isRecord(value) &&
+	(value.signing_secret === undefined || typeof value.signing_secret === "string") &&
+	isBindingIdentity(value)
 const isSummary = (value: unknown): value is InboundBindingPage["data"][number] =>
 	isRecord(value) &&
 	!("signing_secret" in value) &&
@@ -69,15 +91,21 @@ const isSetup = (value: unknown): value is InboundSetup => {
 	)
 }
 
-async function inboundRequest(path: string, init?: RequestInit): Promise<Response> {
-	const response = await fetch(path, {
+const fetchInbound = (path: string, init?: RequestInit): Promise<Response> =>
+	fetch(path, {
 		...init,
 		cache: "no-store",
 		mode: "same-origin",
 		redirect: "error",
 	})
+
+const integrationFailure = (status: number) =>
+	new Error(`The integration request failed (${status}).`)
+
+async function inboundRequest(path: string, init?: RequestInit): Promise<Response> {
+	const response = await fetchInbound(path, init)
 	if (!response.ok) {
-		throw new Error(`The integration request failed (${response.status}).`)
+		throw integrationFailure(response.status)
 	}
 	return response
 }
@@ -112,14 +140,36 @@ export const pageBindings = async (cursor: string | null, signal?: AbortSignal) 
 export const createBinding = async (
 	fields: Readonly<Record<string, FormDataEntryValue>>,
 	signal?: AbortSignal,
-) =>
-	checked(
-		await inboundRequest(bindingsPath, {
-			...json(fields),
-			...(signal === undefined ? {} : { signal }),
-		}),
-		isBinding,
-	)
+): Promise<InboundBinding> => {
+	const response = await fetchInbound(bindingsPath, {
+		...json(fields),
+		...(signal === undefined ? {} : { signal }),
+	}).catch(() => {
+		signal?.throwIfAborted()
+		throw new UnconfirmedEndpointCreate()
+	})
+	if ([400, 401, 403, 404, 405, 413, 415, 422].includes(response.status)) {
+		throw integrationFailure(response.status)
+	}
+	if (response.status !== 201) {
+		throw new UnconfirmedEndpointCreate()
+	}
+	const body: unknown = await response.json().catch(() => null)
+	if (
+		!isBindingIdentity(body) ||
+		body.type !== fields["type"] ||
+		body.automation_id !== fields["automation_id"]
+	) {
+		throw new UnconfirmedEndpointCreate()
+	}
+	if (
+		!isBinding(body) ||
+		(revealsSigningSecret(body.type) ? !body.signing_secret : body.signing_secret !== undefined)
+	) {
+		throw new UnconfirmedEndpointCreate(body.id)
+	}
+	return body
+}
 export const revokeBinding = (id: string, signal?: AbortSignal) =>
 	inboundRequest(bindingPath(id), { method: "DELETE", ...(signal === undefined ? {} : { signal }) })
 export const setBindingSecret = (id: string, secret: string, signal?: AbortSignal) =>

@@ -226,6 +226,19 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "The dashboard catalog opens preselected setup forms",
 	},
 	{
+		id: "browser-incoming-recovery",
+		group: "browser",
+		file: suite.browserIntegrationCatalog,
+		expectedCases: 1,
+		promise:
+			"Recover an uncertain incoming endpoint create with deliberate replacement and revocation",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome and production Dashboard authentication with counted API replies and inventory",
+		notApplicable:
+			"The recovery prompt, inventory refresh, and replacement decision are Dashboard controls",
+	},
+	{
 		id: "inbound-integrations",
 		feature: "inbound-integrations",
 		group: "project",
