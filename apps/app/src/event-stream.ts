@@ -1,3 +1,4 @@
+import type { SessionEventPreview } from "@checkfu/sdk/Api"
 import type { JsonSessionEvent, JsonSessionEventPreview } from "@checkfu/sdk/client"
 import type { SessionEventType } from "@checkfu/sdk/Schemas"
 import { parseApiJson, parseEventJson } from "./json-boundary.ts"
@@ -12,6 +13,13 @@ export interface Source {
 }
 
 export type Connection = "live" | "reconnecting"
+
+const parsePreview = (data: string): JsonSessionEventPreview => {
+	const event = parseApiJson<typeof SessionEventPreview.Encoded>(data)
+	return event.type === "event_delta"
+		? { ...event, delta: { ...event.delta, index: event.delta.index ?? 0 } }
+		: event
+}
 
 const CLOSED = 2
 const QUIET_MS = 5000
@@ -104,9 +112,7 @@ export const follow = ({
 		}
 		if (preview !== undefined) {
 			for (const type of ["event_start", "event_delta"]) {
-				current.addEventListener(type, ({ data }) =>
-					preview(parseApiJson<JsonSessionEventPreview>(data)),
-				)
+				current.addEventListener(type, ({ data }) => preview(parsePreview(data)))
 			}
 		}
 		current.addEventListener("open", () => {

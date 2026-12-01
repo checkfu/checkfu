@@ -99,6 +99,7 @@ import {
 	hasAutomationSessionInputs,
 	overrideAutomationSessionInputs,
 } from "@checkfu/domain/Automation/AutomationTypes"
+import * as Cache from "effect/Cache"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
@@ -257,7 +258,12 @@ const automationRunResource = (
 	created_at: entry.envelope.at,
 })
 
-const runPosition = (raw: string) => {
+interface RunPosition {
+	readonly id: AutomationId
+	readonly run: number
+}
+
+const runPosition = (raw: string): RunPosition | undefined => {
 	const separator = raw.lastIndexOf("_")
 	const id = Schema.decodeOption(AutomationId)(raw.slice("arun_".length, separator))
 	const run = Number(raw.slice(separator + 1))
@@ -717,7 +723,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				const page = yield* automationRuns.list(Automation.ref(id), { where: { run }, take: 1 })
 				const entry = page.entries[0]
 				if (entry === undefined || entry.event.run !== run) {
-					return yield* new WaitTimeout({ view: AutomationRunView.viewName, key: id })
+					return yield* reject(404, `Run ${run} of automation ${id} not found.`)
 				}
 				return yield* recordedResource(id, entry)
 			})
@@ -755,13 +761,16 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			return { ...run, steps }
 		})
 
-		const findRunById = Effect.fnUntraced(function* (raw: string) {
+		const findRunById = Effect.fnUntraced(function* (
+			raw: string,
+			readOwner: (id: AutomationId, run: number) => ReturnType<typeof committed> = committed,
+		) {
 			const position = runPosition(raw)
 			if (position === undefined) {
 				return yield* reject(404, `Automation run ${raw} not found.`)
 			}
 			const { id, run } = position
-			const state = yield* committed(id)
+			const state = yield* readOwner(id, run)
 			if (run > state.runs) {
 				return yield* reject(404, `Automation run ${raw} not found.`)
 			}
@@ -773,14 +782,14 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					),
 				)
 			}
-			const pending = yield* activeRunResource(raw)
+			const pending = yield* activeRunResource(position)
 			if (pending !== null) {
 				return pending
 			}
 			return yield* waitForRun(id, run, parallel).pipe(
 				Effect.catchTag("WaitTimeout", () =>
 					Effect.gen(function* () {
-						const active = yield* activeRunResource(raw, "all")
+						const active = yield* activeRunResource(position, "all")
 						return active ?? (yield* reject(503, `Automation run ${raw} is still starting.`))
 					}),
 				),
@@ -792,7 +801,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			runs: ReadonlyArray<number>,
 			include: ActiveRunStatus | "all",
 		) =>
-			Effect.forEach(runs, (run) => activeRunResource(automationRunId(id, run), include), {
+			Effect.forEach(runs, (run) => activeRunResource({ id, run }, include), {
 				concurrency: 8,
 			}).pipe(Effect.map((active) => active.filter((run) => run !== null)))
 
@@ -895,13 +904,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			return listPage(results, cursor === undefined ? null : String(cursor))
 		})
 
-		const getFiring = Effect.fnUntraced(function* (raw: string) {
-			const position = runPosition(raw)
-			const missing = reject(404, `Automation run ${raw} not found.`)
-			if (position === undefined || position.run > (yield* committed(position.id)).runs) {
-				return yield* missing
-			}
-			const { id, run } = position
+		const readFiring = Effect.fnUntraced(function* ({ id, run }: RunPosition) {
+			const raw = automationRunId(id, run)
 			const ref = Automation.ref(id)
 			yield* automationViews
 				.waitFor(
@@ -920,15 +924,24 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			})
 			const entry = page.entries[0]
 			if (entry?.event._tag !== "automation.fired" || entry.state === null) {
-				return yield* missing
+				return yield* reject(404, `Automation run ${raw} not found.`)
 			}
 			return { id, fired: entry.event, snapshot: entry.state, created_at: entry.envelope.at }
 		})
 
+		const getFiring = Effect.fnUntraced(function* (raw: string) {
+			const position = runPosition(raw)
+			if (position === undefined || position.run > (yield* committed(position.id)).runs) {
+				return yield* reject(404, `Automation run ${raw} not found.`)
+			}
+			return yield* readFiring(position)
+		})
+
 		const activeRunResource = Effect.fnUntraced(function* (
-			raw: string,
+			position: RunPosition,
 			include: ActiveRunStatus | "all" = "waiting",
 		) {
+			const raw = automationRunId(position.id, position.run)
 			const control = yield* controls.get(raw)
 			const wait =
 				control.stop === undefined &&
@@ -942,7 +955,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			if (include !== "all" && include !== runStatus) {
 				return null
 			}
-			const { id, fired, snapshot, created_at } = yield* getFiring(raw)
+			const { id, fired, snapshot, created_at } = yield* readFiring(position)
 			if (
 				wait === null &&
 				snapshot.graph === undefined &&
@@ -1756,6 +1769,15 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					}
 					const { automation_id, status, wait_kind, ...rest } = query
 					const runStatus = status ?? (wait_kind === undefined ? undefined : "waiting")
+					const limit = query.limit ?? 20
+					const owners = yield* Cache.make({ capacity: limit, lookup: automations.get })
+					const readOwner = (id: AutomationId, run: number) =>
+						Cache.get(owners, id).pipe(
+							Effect.filterOrElse(
+								(state) => state.status !== "" && state.runs >= run,
+								() => committed(id),
+							),
+						)
 					const { page } = yield* list.scan(
 						"deployment_run",
 						{
@@ -1764,9 +1786,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 							...(automation_id === undefined ? {} : { deployment_id: automation_id }),
 							...range,
 							order: "desc",
-							limit: query.limit ?? 20,
+							limit,
 						},
-						(id) => findRunById(id),
+						(id) => findRunById(id, readOwner),
 						(resource) =>
 							(runStatus === undefined || resource.status === runStatus) &&
 							(wait_kind === undefined || resource.wait?.kind === wait_kind),

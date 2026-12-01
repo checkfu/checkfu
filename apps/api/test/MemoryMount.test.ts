@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
-import { MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory/MemoryTypes"
+import * as Schema from "effect/Schema"
+import { MAX_MEMORY_CONTENT_BYTES, MemoryPath } from "@checkfu/domain/Memory/MemoryTypes"
 import { makeMemoryMount } from "../src/Workspace/MemoryMount.ts"
 import { withCallSignal } from "../src/Workspace/CallSignal.ts"
 import { makeSessionMemory } from "../src/Workspace/SessionMemory.ts"
@@ -563,6 +564,52 @@ describe("memory mount", () => {
 			"remove /dir/y.md",
 		])
 	})
+
+	it.each(["x".repeat(244), "😀".repeat(122)])(
+		"checks every destination path before moving any memory",
+		async (destination) => {
+			const source = [
+				["/src/a", "First content."],
+				["/src/0123456789", "Second café 🧪."],
+			] as const
+			const invalid = `/${destination}a/0123456789`
+			expect(invalid.length).toBe(257)
+			const validPath = Schema.is(MemoryPath)
+			for (const entries of [source, [...source].reverse()]) {
+				const files = new Map<string, string>(entries)
+				const calls: Array<string> = []
+				const memory = fakeMemory(files, "read_write", calls)
+				const mount = makeMemoryMount({
+					...memory,
+					write: (name, path, content, exclusive) =>
+						validPath(path)
+							? memory.write(name, path, content, exclusive)
+							: Promise.resolve({
+									ok: false,
+									code: "EINVAL",
+									message: `${path} is not a path a memory can have.`,
+								}),
+				})
+				for (const attempt of [1, 2]) {
+					await expect(
+						mount.rename?.("notes/src", `notes/${destination}a`, {}),
+					).rejects.toMatchObject({
+						code: "EINVAL",
+						message: `${invalid} is not a path a memory can have.`,
+					})
+					expect(calls, `attempt ${attempt}`).toEqual([])
+					expect(files).toEqual(new Map(entries))
+				}
+				expect(await code(mount.rename?.("notes/src", `notes/${destination}`, {}))).toBe("ok")
+				expect(files).toEqual(
+					new Map([
+						[`/${destination}/a`, "First content."],
+						[`/${destination}/0123456789`, "Second café 🧪."],
+					]),
+				)
+			}
+		},
+	)
 
 	it("does not remove the source when the destination write reports a full store", async () => {
 		const bytes = "Keep these bytes."

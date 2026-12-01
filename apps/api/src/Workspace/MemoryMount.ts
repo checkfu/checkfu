@@ -4,7 +4,8 @@ import type {
 	PassthroughStat,
 	WorkspaceErrorCode,
 } from "@cloudflare/computer"
-import { MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory/MemoryTypes"
+import { MAX_MEMORY_CONTENT_BYTES, MemoryPath } from "@checkfu/domain/Memory/MemoryTypes"
+import * as Schema from "effect/Schema"
 import { callSignal } from "./CallSignal.ts"
 import type {
 	MemoryFileInfo,
@@ -23,6 +24,7 @@ const refuse = (outcome: MemoryOutcome): string => {
 	return outcome.content_sha256
 }
 
+const isMemoryPath = Schema.is(MemoryPath)
 const encoder = new TextEncoder()
 const strictUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
 
@@ -335,6 +337,10 @@ export const makeMemoryMount = (memory: SessionMemory, walkLimit = Infinity): Pa
 				inside(target.path, source.path)
 			) {
 				throw failure("EINVAL", `A directory cannot be moved into itself: ${from} to ${to}`)
+			}
+			const invalid = moves.find(({ to }) => !isMemoryPath(to.path))
+			if (invalid !== undefined) {
+				throw failure("EINVAL", `${invalid.to.path} is not a path a memory can have.`)
 			}
 			for (const move of moves) {
 				const found = await read(move.from)

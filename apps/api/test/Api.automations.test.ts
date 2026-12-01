@@ -4208,6 +4208,193 @@ describe("Automations API", () => {
 			}),
 		))
 
+	it("reuses the committed owner when hydrating active workflow runs", () =>
+		run((apiFetch) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Shared workflow owner",
+					agent: agentId,
+					environment_id: environmentId,
+					initial_events: message("Review the item."),
+					start: "review",
+					nodes: {
+						review: {
+							type: "approve",
+							message: "Review",
+							then: { approved: "done", declined: null, timed_out: null },
+						},
+						done: { type: "end" },
+					},
+				})
+				expect(created.status).toBe(201)
+				const owner = AutomationId.make(created.body.id)
+				const automations = yield* Automation
+				const start = () => call<RunBody>(apiFetch, "POST", `/v1/automations/${owner}/run`)
+				const first = yield* start()
+				const previous = yield* automations.get(owner)
+				const second = yield* start()
+				const path = `/v1/automation_runs?automation_id=${owner}&status=waiting`
+				yield* call<{ data: ReadonlyArray<RunBody> }>(apiFetch, "GET", path).pipe(
+					Effect.repeat({
+						schedule: Schedule.spaced("5 millis"),
+						times: 500,
+						until: (page) => page.status === 200 && page.body.data.length === 2,
+					}),
+				)
+				let reads = 0
+				let lag = false
+				const { fetch: observed } = yield* makeApiHandler.pipe(
+					Effect.provideService(Automation, {
+						...automations,
+						get: (target) => {
+							if ((typeof target === "string" ? target : target.id) !== owner) {
+								return automations.get(target)
+							}
+							reads += 1
+							if (lag) {
+								lag = false
+								return Effect.succeed(previous)
+							}
+							return automations.get(target)
+						},
+					}),
+				)
+				for (const stale of [false, true]) {
+					lag = stale
+					reads = 0
+					const page = yield* call<{ data: ReadonlyArray<RunBody> }>(observed, "GET", path)
+					expect(page.status).toBe(200)
+					expect(page.body.data.map(({ id }) => id).toSorted()).toEqual(
+						[first.body.id, second.body.id].toSorted(),
+					)
+					expect(reads).toBe(stale ? 2 : 1)
+				}
+			}),
+		))
+
+	it("shares an owner read within a global run page and keeps each run lookup bounded", () =>
+		run(() =>
+			Effect.gen(function* () {
+				const automations = yield* Automation
+				const runView = yield* AutomationRunView
+				const ownerReads: Array<string> = []
+				let waits = 0
+				let runReads = 0
+				const lag = { owner: undefined as string | undefined, run: undefined as number | undefined }
+				const { fetch: apiFetch } = yield* makeApiHandler.pipe(
+					Effect.provideService(Automation, {
+						...automations,
+						get: (owner) => {
+							const id = typeof owner === "string" ? owner : owner.id
+							ownerReads.push(id)
+							return automations.get(owner).pipe(
+								Effect.map((state) => {
+									if (lag.owner !== id) {
+										return state
+									}
+									lag.owner = undefined
+									return { ...state, runs: 0 }
+								}),
+							)
+						},
+					}),
+					Effect.provideService(AutomationRunView, {
+						...runView,
+						waitFor: (...args) => {
+							waits += 1
+							return runView.waitFor(...args)
+						},
+						list: (ref, options) => {
+							runReads += 1
+							const result = runView.list(ref, options)
+							return lag.run !== undefined && options?.where?.run === lag.run && options.take === 1
+								? result.pipe(Effect.map((page) => ({ ...page, entries: [] })))
+								: result
+						},
+					}),
+				)
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const ids: Array<string> = []
+				for (const index of [0, 1, 2, 3]) {
+					const made = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						name: `Report ${index}`,
+						agent: agentId,
+						environment_id: environmentId,
+						initial_events: message("Write the report."),
+						schedule: weekdayMornings,
+					})
+					expect(made.status).toBe(201)
+					ids.push(made.body.id)
+					const count = index === 0 ? 4 : 1
+					for (let run = 0; run < count; run++) {
+						const queued = yield* call<RunBody>(
+							apiFetch,
+							"POST",
+							`/v1/automations/${made.body.id}/run`,
+						)
+						expect(queued.status).toBe(201)
+					}
+					yield* settledRuns(apiFetch, made.body.id, count)
+				}
+				const owner = ids[0]!
+				const base = "/v1/automation_runs?trigger_type=manual&has_error=false"
+				const oneOwner = `${base}&automation_id=${owner}`
+				const read = Effect.fnUntraced(function* (path: string) {
+					ownerReads.length = 0
+					waits = 0
+					runReads = 0
+					const page = yield* call<{
+						readonly data: ReadonlyArray<RunBody>
+						readonly next_page: string | null
+					}>(apiFetch, "GET", path)
+					expect(page.status).toBe(200)
+					return { ...page.body, owners: [...ownerReads], waits, runReads }
+				})
+				const first = yield* read(`${oneOwner}&limit=1`)
+				expect(first.data.map(({ run }) => run)).toEqual([4])
+				expect(first.owners).toEqual([owner])
+				expect([first.waits, first.runReads]).toEqual([1, 1])
+				expect(first.next_page).not.toBeNull()
+				const rest = yield* read(`${oneOwner}&limit=4&page=${encodeURIComponent(first.next_page!)}`)
+				expect(rest.data.map(({ run }) => run)).toEqual([3, 2, 1])
+				expect(rest.owners).toEqual([owner])
+				expect([rest.waits, rest.runReads]).toEqual([3, 3])
+				expect(rest.next_page).toBeNull()
+				const four = yield* read(`${oneOwner}&limit=4`)
+				expect(four.data.map(({ run }) => run)).toEqual([4, 3, 2, 1])
+				expect(four.owners).toEqual([owner])
+				expect([four.waits, four.runReads]).toEqual([4, 4])
+				const mixed = yield* read(`${base}&limit=7`)
+				expect([...new Set(mixed.data.map(({ automation_id }) => automation_id))].sort()).toEqual(
+					[...ids].sort(),
+				)
+				expect(mixed.owners.sort()).toEqual([...ids].sort())
+				expect([mixed.waits, mixed.runReads]).toEqual([7, 7])
+				expect(mixed.next_page).toBeNull()
+
+				lag.owner = owner
+				const refreshed = yield* read(`${oneOwner}&limit=4`)
+				expect(refreshed.data).toEqual(four.data)
+				expect(refreshed.owners.length).toBeGreaterThan(1)
+
+				lag.run = 4
+				const sparse = yield* read(`${oneOwner}&limit=2`)
+				expect(sparse.data.map(({ run }) => run)).toEqual([3])
+				expect(sparse.owners).toEqual([owner])
+				expect([sparse.waits, sparse.runReads]).toEqual([2, 2])
+				expect(sparse.next_page).not.toBeNull()
+				const suffix = yield* read(`${oneOwner}&page=${encodeURIComponent(sparse.next_page!)}`)
+				expect(suffix.data.map(({ run }) => run)).toEqual([2, 1])
+				expect(suffix.next_page).toBeNull()
+
+				const empty = yield* read(
+					`/v1/automation_runs?automation_id=${owner}&trigger_type=schedule`,
+				)
+				expect(empty).toEqual({ data: [], next_page: null, owners: [], waits: 0, runReads: 0 })
+			}),
+		))
+
 	it("waits for queued runs through either lookup and refuses unissued runs immediately", () =>
 		run(() =>
 			Effect.gen(function* () {
