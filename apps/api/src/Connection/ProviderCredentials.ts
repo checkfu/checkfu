@@ -55,12 +55,16 @@ export const PROVIDER_CREDENTIALS_TABLE = `
 	)
 `
 
+export const PROVIDER_CREDENTIALS_ACTIVE_INDEX =
+	"CREATE INDEX IF NOT EXISTS provider_credentials_active ON provider_credentials (created_at DESC, id) WHERE secret IS NOT NULL"
+
 export const makeProviderCredentials = (
 	sql: CustodySql,
 	network: typeof fetch,
 	now: () => number,
 ) => {
 	sql.exec(PROVIDER_CREDENTIALS_TABLE)
+	sql.exec(PROVIDER_CREDENTIALS_ACTIVE_INDEX)
 
 	const first = (query: string, id: ProviderCredentialId) => Array.from(sql.exec(query, id))[0]
 
