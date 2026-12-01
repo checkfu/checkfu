@@ -179,6 +179,8 @@ Both runtime Workers ──► SessionWorkspace & Connection Durable Objects
 Browser viewers      ──► ContentWorker ──► R2 file and site bytes
 ```
 
+The Session domain owns turns, approvals, and saved conversation history. The runtime Workers use Cloudflare Agents for Pi and OpenCode and Alchemy for Durable Object bindings and private containers. Native vendor runtimes and registered HTTPS endpoints receive Checkfu tools through their adapter. Checkfu keeps the workspace, approval state, and model receipts for its own provider requests in the deployment.
+
 ```text
 Session tools
  ├── Filesystem (SessionWorkspace DO)
