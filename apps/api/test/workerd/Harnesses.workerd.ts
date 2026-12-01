@@ -50,6 +50,7 @@ import {
 	TEST_API_KEY,
 	TEST_OPENAI_KEY,
 	TEST_OPENROUTER_KEY,
+	userMessage,
 } from "./WorkerdStack.ts"
 
 let provider: Awaited<ReturnType<typeof startScriptedMessagesServer>>
@@ -202,6 +203,7 @@ const nativePlainMessages = (body: string) =>
 			: content.flatMap((part) => (textPart(part) ? [{ role, content: part.text }] : [])),
 	)
 let claudeReleased = false
+let vendorRequestClosed = false
 
 const productOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction => {
 	if (request.lastUserText === customModelCrashPrompt) {
@@ -455,6 +457,27 @@ beforeAll(async () => {
 				return { text: "Checkfu vendor harness fixture." }
 			}
 			const { task, history, completed_tool_calls: results } = request.prompt
+			switch (task) {
+				case nativeHistory.seed:
+					return { text: nativeHistory.reply }
+				case nativeHistory.interrupt:
+					return {
+						held: () => {
+							vendorRequestClosed = true
+						},
+					}
+				case nativeHistory.recall:
+					return {
+						text:
+							history.some(({ role, text }) => role === "user" && text === nativeHistory.seed) &&
+							history.some(
+								({ role, text }) => role === "assistant" && text === nativeHistory.reply,
+							) &&
+							!history.some(({ text }) => text === nativeHistory.interrupt)
+								? nativeHistory.preserved
+								: "The preserved messages were missing.",
+					}
+			}
 			if (task.startsWith(switchRecall)) {
 				const carries = (role: "user" | "assistant", text: string) =>
 					history.filter((message) => message.role === role && message.text === text).length === 1
@@ -1438,6 +1461,73 @@ it.for(["codex", "claude-code"] as const)(
 						: undefined,
 			).toBe(resultText)
 		}
+	},
+)
+
+it.for(["antigravity", "grok-build"] as const)(
+	"interrupts a held Chat Completions request and preserves only published history using %s",
+	{ tags: ["acceptance", "native-harness-interrupt-history"], timeout: 180_000 },
+	async (harness, { task }) => {
+		Object.assign(task.meta, { contractClause: harness })
+		const { apiJson, createResource, listAllEvents, replyAfterTurn, waitForSession } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "Vendor interruption",
+			harness,
+			model: productModels[harness],
+		})
+		const environment = await createResource("/v1/environments", { name: "Vendor interruption" })
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		const path = `/v1/sessions/${session.id}/events`
+		const post = (event: Schema.JsonObject) =>
+			apiJson(path, { method: "POST", body: { events: [event] } })
+		const firstCall = provider.calls.length
+		const originalRequest = async () =>
+			(await modelReceipts(session.id)).find(({ turn }) => turn === 2)
+		vendorRequestClosed = false
+		expect(await replyAfterTurn(session.id, nativeHistory.seed, 1)).toBe(nativeHistory.reply)
+		expect((await post(userMessage(nativeHistory.interrupt))).status).toBe(200)
+		await expect.poll(originalRequest, { timeout: 45_000 }).toMatchObject({
+			provider: "openrouter",
+			status: "pending",
+			usage: null,
+		})
+		const pending = await originalRequest()
+		const calls = () =>
+			provider.calls.slice(firstCall).flatMap(({ path, body }) => {
+				const request = path?.endsWith("/chat/completions") ? readVendorRequest(body) : undefined
+				return request === undefined ? [] : [request.prompt.task]
+			})
+		await expect
+			.poll(calls, { timeout: 45_000 })
+			.toEqual([nativeHistory.seed, nativeHistory.interrupt])
+		expect((await post({ type: "user.interrupt" })).status).toBe(200)
+		await expect.poll(() => vendorRequestClosed, { timeout: 45_000 }).toBe(true)
+		await waitForSession(session.id, ({ status, turn }) => status === "idle" && turn === 2)
+		await expect.poll(originalRequest, { timeout: 45_000 }).toMatchObject({
+			id: pending?.id,
+			status: "settled",
+			usage: null,
+			cost: { type: "unknown", micro_usd: null },
+		})
+		expect(await replyAfterTurn(session.id, nativeHistory.recall, 3)).toBe(nativeHistory.preserved)
+		expect(calls()).toEqual([nativeHistory.seed, nativeHistory.interrupt, nativeHistory.recall])
+		const events = await listAllEvents(session.id)
+		expect(events.filter(({ type }) => type === "session.error")).toEqual([])
+		expect(
+			events
+				.filter(({ type }) => type === "agent.message")
+				.map(({ content }) => content?.[0]?.text),
+		).toEqual([nativeHistory.reply, nativeHistory.preserved])
+		await expect
+			.poll(() => modelReceipts(session.id), { timeout: 45_000 })
+			.toMatchObject([
+				{ turn: 1, status: "settled", usage: { input_tokens: 19, output_tokens: 7 } },
+				{ turn: 2, id: pending?.id, status: "settled", usage: null },
+				{ turn: 3, status: "settled", usage: { input_tokens: 19, output_tokens: 7 } },
+			])
 	},
 )
 

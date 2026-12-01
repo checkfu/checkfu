@@ -1397,7 +1397,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "native-harness-interrupt-history",
 		group: "harnesses",
 		file: suite.harnesses,
-		requiredClauses: ["codex", "claude-code"],
+		requiredClauses: ["codex", "claude-code", "antigravity", "grok-build"],
 		promise:
 			"Abort the provider request, retain published conversation roles, and reconcile usage when a dispatch is interrupted or final counts are missing",
 		surfaces: ["api"],
