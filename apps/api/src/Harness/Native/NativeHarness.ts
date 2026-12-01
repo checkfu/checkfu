@@ -13,7 +13,7 @@ import type { HarnessToolHost } from "../HarnessTools.ts"
 import { failedHarnessTurn, interruptedTurn } from "../HarnessTurn.ts"
 import type { HarnessTurnDriver } from "../HarnessTurn.ts"
 import type { makeHarnessToolActions } from "../ToolActions.ts"
-import { providerModelPrice } from "../ProviderModelUsage.ts"
+import type { ModelPricingSnapshot } from "@checkfu/sdk/ModelUsageLedger"
 import type { NativeModelBinding } from "./NativeModel.ts"
 import type { NativeChatBinding } from "./NativeChat.ts"
 import type { makeNativeRelay } from "./NativeRelay.ts"
@@ -26,6 +26,7 @@ const zeroUsage = { input_tokens: 0, output_tokens: 0 }
 export const openNativeHarness = (options: {
 	readonly harness: NativeStepRequest["harness"]
 	readonly binding: NativeModelBinding | NativeChatBinding
+	readonly pricing: ModelPricingSnapshot
 	readonly send: (step: NativeStepRequest, signal: AbortSignal) => Promise<NativeStepResult>
 	readonly ctx: RawObject
 	readonly first: HarnessTurnRequest
@@ -39,7 +40,7 @@ export const openNativeHarness = (options: {
 	const retainedSession = (operation: string) => storage.kv.get<string>(sessionKey(operation))
 	const usage = (operation: string, segment: number): ModelUsage =>
 		storage.kv.get<ModelUsage>(usageKey(operation, segment)) ?? zeroUsage
-	const pricing = providerModelPrice(options.binding.provider, options.first.modelId)
+	const { pricing } = options
 	const closeTranscript = (operation: string) => {
 		const session = retainedSession(operation)
 		if (session !== undefined) {

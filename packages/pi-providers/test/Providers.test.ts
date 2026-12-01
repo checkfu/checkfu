@@ -126,6 +126,11 @@ it("pins Chat Completions to each gateway's model, endpoint, and credential", as
 	expect(vercel?.model).toBe("anthropic/claude-sonnet-5.5")
 	expect(vercel?.endpoint.href).toBe("https://ai-gateway.vercel.sh/v1/chat/completions")
 	expect(vercel?.headers.get("authorization")).toBe("Bearer vercel-fixture")
+	expect(vercel?.pricing).toMatchObject({
+		model: { provider: "vercel", id: "anthropic/claude-sonnet-5.5" },
+		evidence: { type: "unknown", reason: "custom_provider" },
+	})
+	expect(openrouter?.pricing.evidence).toMatchObject({ type: "catalog" })
 })
 
 describe("@checkfu/pi-providers catalog & registry", () => {
