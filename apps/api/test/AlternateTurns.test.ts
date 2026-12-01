@@ -171,8 +171,8 @@ it.each(["recover", "alarm"])(
 		])
 		if (trigger === "alarm") {
 			await turns.alarm()
-			expect(alarm).not.toHaveBeenCalled()
 		}
+		expect(alarm).toHaveBeenCalledTimes(trigger === "alarm" ? 1 : 0)
 		await expect(turns.recover(request.operationId)).resolves.toEqual(interruptedTurn)
 		await expect(turns.run(request)).resolves.toEqual(interruptedTurn)
 		expect(submit).toHaveBeenCalledTimes(1)
@@ -399,7 +399,10 @@ it.each(["submit", "abort", "reject"] as const)(
 			const reopened = fixture(open, structuredClone(data), undefined, undefined, cancelled).turns
 			expect(await reopened.recover(request.operationId)).toEqual(interruptedTurn)
 			await reopened.alarm()
-			expect(alarm).not.toHaveBeenCalled()
+			// OpenCode still services its Lifecycle jobs while the cancelled turn stays fenced.
+			expect(alarm).toHaveBeenCalledOnce()
+			expect(submit.mock.calls.map(([input]) => input.turn)).toEqual([1])
+			expect(await reopened.recover(request.operationId)).toEqual(interruptedTurn)
 			expect(await reopened.run(successor)).toEqual(completed)
 			expect(submit.mock.calls.map(([input]) => input.turn)).toEqual([1, 2])
 		} finally {

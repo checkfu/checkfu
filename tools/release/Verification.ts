@@ -1713,6 +1713,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"test-only facade to the production executor bindings and Durable Objects; scripted provider",
 	},
 	{
+		id: "opencode-receipt-alarm",
+		group: "provider-turns",
+		file: suite.turnExecutors,
+		expectedCases: 5,
+		promise:
+			"Recover the exact OpenCode receipt despite a failed alarm or continuing catalog outage, and service idle close with an empty receipt journal",
+		surfaces: [],
+		boundary:
+			"real Workerd SQLite and pinned Agents Lifecycle, real OpenCode driver and cancellation fence, scripted model ledger",
+	},
+	{
 		id: "opencode-turn-executor",
 		group: "provider-turns",
 		file: suite.turnExecutors,
