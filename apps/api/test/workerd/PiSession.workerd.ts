@@ -34,6 +34,7 @@ import {
 	boundEnv,
 	boundNames,
 	userMessage,
+	stageAlchemyDirectory,
 } from "./WorkerdStack.ts"
 import { piSessionHelpers, startPiSessionStack } from "./PiSessionStack.ts"
 
@@ -1055,7 +1056,7 @@ describe("PiSession real Durable Object under workerd", () => {
 	it("keeps every Worker's start-up and size well inside Cloudflare's limits", async () => {
 		for (const worker of ["ApiWorker", "ContentWorker", "PiHarnessWorker"] as const) {
 			const measured = await measureBundle(
-				join(REPO_ROOT, ".alchemy", "bundles", `Checkfu-${stage}-${worker}`),
+				join(stageAlchemyDirectory(stage), "bundles", `Checkfu-${stage}-${worker}`),
 				`${worker}.js`,
 			)
 			process.stdout.write(`${describeMeasured(worker, measured)}\n`)
