@@ -49,7 +49,7 @@ it.skipIf(process.platform === "win32")(
 			})
 			const installed = await prepareManaged(
 				directory,
-				{ operation: "deploy", stage: "staging" },
+				{ operation: "deploy", stage: "staging", edge: true },
 				{
 					distribution: {
 						...makeGithubDistribution(),

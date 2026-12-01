@@ -37,7 +37,15 @@ import {
 	prepareManaged,
 	makeManagedResolver,
 } from "../src/Deployment/Managed.ts"
-import { beginApply, confirmApply, readRevisions } from "../src/Deployment/Revision.ts"
+import {
+	beginApply,
+	confirmApply,
+	confirmReadiness,
+	readRevisions,
+	readVerified,
+} from "../src/Deployment/Revision.ts"
+import { sha256Digest } from "../src/Deployment/Release.ts"
+import type { DeploymentRelease } from "../src/Deployment/Release.ts"
 
 const first = "a".repeat(40)
 const second = "b".repeat(40)
@@ -48,6 +56,9 @@ const applyRevision = async (installed: Awaited<ReturnType<typeof prepareManaged
 	await installed.select()
 	await beginApply(installed.dataRoot, source(installed.revision))
 	await confirmApply(installed.dataRoot, source(installed.revision))
+	if (installed.release !== undefined) {
+		await confirmReadiness(installed.dataRoot, installed.revision)
+	}
 }
 const signal = () => new AbortController().signal
 const directories: Array<string> = []
@@ -97,7 +108,7 @@ it("selects the published native image from a managed source archive", async () 
 	expect(await nativeImageTag(extracted)).not.toBe(published)
 })
 
-const fixture = async (protocol = 3) => {
+const fixture = async (protocol = 3, qualified = false) => {
 	const runtime = await archive({ "bin/bun": "verified runtime" })
 	const runtimeSpec = {
 		version: "1.4.2",
@@ -109,7 +120,11 @@ const fixture = async (protocol = 3) => {
 		},
 	}
 	const source = await archive({
-		"checkfu.deployment.json": JSON.stringify({ protocol, runtime: runtimeSpec }),
+		"checkfu.deployment.json": JSON.stringify({
+			protocol,
+			...(qualified ? { qualified_deployment: true } : {}),
+			runtime: runtimeSpec,
+		}),
 		"alchemy.run.ts": "export default 'production stack'",
 		"bun.lock": "frozen dependencies",
 		"apps/api/test/persisted/Persisted.lock.json": "shipped baseline",
@@ -163,6 +178,126 @@ const fixture = async (protocol = 3) => {
 }
 
 describe("managed deployment lifecycle", () => {
+	it("checks the immutable published manifest before using its release", async () => {
+		const tag = "v1.2.3"
+		const digest = `sha256:${"a".repeat(64)}`
+		const artifact = {
+			version: "1.2.3",
+			filename: "checkfu-1.2.3.tgz",
+			integrity: `sha512-${"A".repeat(86)}==`,
+		}
+		const manifest = {
+			version: 1,
+			tag,
+			revision: first,
+			source_digest: digest,
+			storage_lock_digest: digest,
+			workspace_image: digest,
+			native_image: digest,
+			cli: artifact,
+			sdk: { ...artifact, filename: "checkfu-sdk-1.2.3.tgz" },
+			upgrade_from: [],
+			rollback_to: [],
+		}
+		const body = JSON.stringify(manifest)
+		let immutable = false
+		let asset = body
+		const distribution = makeGithubDistribution(async (input) => {
+			if (String(input).endsWith("/releases/latest")) {
+				return Response.json({
+					tag_name: tag,
+					immutable,
+					draft: false,
+					prerelease: false,
+					assets: [{ name: "checkfu-release.json", digest: sha256Digest(Buffer.from(body)) }],
+				})
+			}
+			return new Response(asset)
+		})
+		await expect(distribution.release?.(undefined, signal())).rejects.toThrow()
+		immutable = true
+		await expect(distribution.release?.(undefined, signal())).resolves.toEqual(manifest)
+		asset = `${body}\n`
+		await expect(distribution.release?.(undefined, signal())).rejects.toThrow(
+			"failed its integrity check",
+		)
+	})
+
+	it("pins qualified releases, retries readiness without reapplying, and allows only a verified rollback", async () => {
+		const directory = await temporary()
+		const f = await fixture(3, true)
+		const release = (tag: string, revision: string): DeploymentRelease => ({
+			version: 1,
+			tag,
+			revision,
+			source_digest: sha256Digest(f.source),
+			storage_lock_digest: sha256Digest(Buffer.from("shipped baseline")),
+			workspace_image: `sha256:${revision[0]!.repeat(64)}`,
+			native_image: `sha256:${"d".repeat(64)}`,
+			cli: { version: "1", filename: "checkfu-1.tgz", integrity: `sha512-${"A".repeat(86)}==` },
+			sdk: { version: "1", filename: "checkfu-sdk-1.tgz", integrity: `sha512-${"B".repeat(86)}==` },
+			upgrade_from: [],
+			rollback_to: [],
+		})
+		const prior = release("v1.0.0", first)
+		let candidate = release("v1.1.0", second)
+		let latest = prior
+		let selections = 0
+		const options = {
+			...f.options,
+			distribution: {
+				...f.distribution,
+				release: async (tag: string | undefined) => {
+					selections++
+					return tag === prior.tag ? prior : tag === candidate.tag ? candidate : latest
+				},
+				download: (url: string, signal: AbortSignal) =>
+					url.endsWith("checkfu-source.tar.gz")
+						? Promise.resolve(f.source)
+						: f.distribution.download(url, signal),
+			},
+		}
+		const select = (release?: string, rollback = false) =>
+			prepareManaged(
+				directory,
+				{
+					operation: "deploy",
+					...(release === undefined ? {} : { release }),
+					...(rollback ? { rollback } : {}),
+				},
+				options,
+				signal(),
+			)
+		const installed = await select()
+		await installed.select()
+		await beginApply(installed.dataRoot, source(first))
+		await confirmApply(installed.dataRoot, source(first))
+		await rename(installed.root, join(directory, "old-source-cache"))
+		latest = candidate
+		await expect(select(candidate.tag)).rejects.toThrow("Finish verifying the recorded deployment")
+		const pending = await select()
+		expect(pending).toMatchObject({ revision: first, verifyOnly: true })
+		expect(selections).toBe(1)
+		await pending.verify()
+		await expect(select()).rejects.toThrow("has no verified upgrade")
+		candidate = { ...candidate, upgrade_from: [first], rollback_to: [first] }
+		latest = candidate
+		const next = await select()
+		await applyRevision(next)
+		await expect(readVerified(next.dataRoot)).resolves.toEqual({
+			current: source(second),
+			previous: source(first),
+		})
+		await expect(select(prior.tag)).rejects.toThrow("has no verified upgrade")
+		const rollback = await select(prior.tag, true)
+		expect(rollback.revision).toBe(first)
+		await beginApply(rollback.dataRoot, source(first))
+		await confirmApply(rollback.dataRoot, source(first))
+		await expect(select(prior.tag, true)).resolves.toMatchObject({
+			revision: first,
+			verifyOnly: true,
+		})
+	})
 	it("explains an incompatible server protocol before downloading or executing its runtime", async () => {
 		const directory = await temporary()
 		const f = await fixture()

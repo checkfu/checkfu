@@ -19,7 +19,8 @@ import { configError } from "../src/Errors.ts"
 
 export const ANSWER_PREFIX = "@checkfu "
 
-const [question = "", profile = "default", envFile = "", statePath = ""] = argv.slice(2)
+const [question = "", profile = "default", envFile = "", statePath = "", nativeDigest] =
+	argv.slice(2)
 const target = { profile, ...(envFile === "" ? {} : { envFile }) }
 
 const account = Effect.gen(function* () {
@@ -66,8 +67,8 @@ const image = Effect.gen(function* () {
 						`\n${SANDBOX_IMAGE_PROGRESS_PREFIX}${JSON.stringify({ image, ...progress })}\n`,
 					)
 				})
-			const image = await copy("workspace", await workspaceImageTag())
-			const nativeImage = await copy("native", await nativeImageTag())
+			const image = await copy("workspace", statePath || (await workspaceImageTag()))
+			const nativeImage = await copy("native", nativeDigest ?? (await nativeImageTag()))
 			return { image, nativeImage }
 		},
 		catch: (error) => configError(error instanceof Error ? error.message : String(error)),

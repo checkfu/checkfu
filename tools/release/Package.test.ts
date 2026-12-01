@@ -1,4 +1,5 @@
 import { execFile, execFileSync } from "node:child_process"
+import { createHash } from "node:crypto"
 import { once } from "node:events"
 import { copyFile, lstat, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { createServer } from "node:http"
@@ -166,15 +167,53 @@ beforeEach(({ task }) => {
 })
 
 it(
-	"resolves the latest main for each deploy with the same installed CLI",
+	"selects a qualified release by default and uses main only for an explicit edge deploy",
 	{ timeout: 20_000, tags: ["acceptance", "deployment-source"] },
 	async () => {
 		const config = join(scratch, "deploy-source")
+		const tag = "v1.2.3"
+		const releaseApi = "https://api.github.com/repos/checkfu/checkfu/releases/latest"
+		const releaseUrl = `https://github.com/checkfu/checkfu/releases/download/${tag}`
+		const digest = `sha256:${"a".repeat(64)}`
+		const integrity = `sha512-${"A".repeat(86)}==`
+		const manifest = JSON.stringify({
+			version: 1,
+			tag,
+			revision: "b".repeat(40),
+			source_digest: digest,
+			storage_lock_digest: digest,
+			workspace_image: digest,
+			native_image: digest,
+			cli: { version: "1.2.3", filename: "checkfu-1.2.3.tgz", integrity },
+			sdk: { version: "1.2.3", filename: "checkfu-sdk-1.2.3.tgz", integrity },
+			upgrade_from: [],
+			rollback_to: [],
+		})
+		const published = {
+			tag_name: tag,
+			draft: false,
+			prerelease: false,
+			immutable: true,
+			assets: [
+				{
+					name: "checkfu-release.json",
+					digest: `sha256:${createHash("sha256").update(manifest).digest("hex")}`,
+				},
+			],
+		}
 		const intercept = new URL(
 			`data:text/javascript,${encodeURIComponent(`
 			globalThis.fetch = async (input) => {
 				const url = typeof input === "object" && "url" in input ? input.url : String(input)
 				process.stderr.write("fixture-request: " + String(url) + "\\n")
+				if (url === ${JSON.stringify(releaseApi)}) {
+					return process.env.UPSTREAM_REVISION === "unavailable"
+						? new Response(null, { status: 404 })
+						: Response.json(${JSON.stringify(published)})
+				}
+				if (url === ${JSON.stringify(releaseUrl + "/checkfu-release.json")}) {
+					return new Response(${JSON.stringify(manifest)})
+				}
 				if (String(url) === "https://api.github.com/repos/checkfu/checkfu/git/ref/heads/main") {
 					return Response.json({ref: "refs/heads/main", object: {type: "commit", sha: process.env.UPSTREAM_REVISION}})
 				}
@@ -197,15 +236,32 @@ it(
 		const rejected = Schema.decodeUnknownSync(
 			Schema.Struct({ code: Schema.Int, stderr: Schema.String }),
 		)
-		for (const revision of ["c".repeat(40), "d".repeat(40)]) {
-			const result = await deploy(revision, "--yes").catch(rejected)
-			const lines = result.stderr.split("\n")
-			const requests = lines
+		const requestsFrom = (stderr: string) =>
+			stderr
+				.split("\n")
 				.filter((line) => line.startsWith("fixture-request: "))
 				.map((line) => line.slice("fixture-request: ".length))
+		const stable = await deploy("stable", "--yes").catch(rejected)
+		expect(stable).toMatchObject({ code: 7 })
+		expect(requestsFrom(stable.stderr)).toEqual([
+			releaseApi,
+			`${releaseUrl}/checkfu-release.json`,
+			`${releaseUrl}/checkfu-source.tar.gz`,
+		])
+		const unavailable = await deploy("unavailable", "--yes").catch(rejected)
+		expect(unavailable).toMatchObject({
+			code: 2,
+			stderr: expect.stringContaining("No qualified Checkfu release was found"),
+		})
+		expect(requestsFrom(unavailable.stderr)).toEqual([releaseApi])
+		for (const revision of ["c".repeat(40), "d".repeat(40)]) {
+			const result = await deploy(revision, "--yes", "--edge", "--stage", "qualification").catch(
+				rejected,
+			)
+			const lines = result.stderr.split("\n")
 			const message = lines.filter((line) => !line.startsWith("fixture-request: ")).join("\n")
 			const sourceUrl = `https://codeload.github.com/checkfu/checkfu/tar.gz/${revision}`
-			expect(requests).toEqual([
+			expect(requestsFrom(result.stderr)).toEqual([
 				"https://api.github.com/repos/checkfu/checkfu/git/ref/heads/main",
 				sourceUrl,
 			])
@@ -274,7 +330,7 @@ it.skipIf(
 			)
 			return execute(
 				consumerNode,
-				["--import", module.href, cli, "deploy", "--yes", "--stage", "qualification"],
+				["--import", module.href, cli, "deploy", "--yes", "--edge", "--stage", "qualification"],
 				{
 					cwd: consumer,
 					env: env({ CHECKFU_CONFIG_DIR: join(scratch, `protocol-${protocol}`) }),

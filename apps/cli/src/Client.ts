@@ -161,6 +161,7 @@ const probeProtectedRoute = (baseUrl: string, apiKey: Option.Option<string>) =>
 			status: response.status,
 			error: refusal?.error,
 			verified: response.status === 200 && isVerified(body),
+			revision: response.headers["checkfu-release-revision"],
 		}
 	}).pipe(
 		Effect.scoped,
@@ -176,6 +177,7 @@ export const isSendableApiKey = (apiKey: string): boolean => /^[!-~]+$/.test(api
 export const verifyApiKey = (
 	baseUrl: string,
 	apiKey: string,
+	revision?: string,
 ): Effect.Effect<void, CliFailure, HttpClient.HttpClient> =>
 	Effect.gen(function* () {
 		const notCheckfu = (status: number) => {
@@ -190,6 +192,11 @@ export const verifyApiKey = (
 		}
 		const authed = yield* probeProtectedRoute(baseUrl, Option.some(apiKey))
 		if (authed.verified) {
+			if (revision !== undefined && authed.revision !== revision) {
+				return yield* networkFailure(
+					`${baseUrl} has not started serving Checkfu revision ${revision}.`,
+				)
+			}
 			return
 		}
 		if (authed.error !== undefined) {

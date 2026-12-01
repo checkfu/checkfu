@@ -56,6 +56,7 @@ const registry = (
 		readonly corrupt?: "short" | "same-length"
 		readonly chunked?: boolean
 		readonly emptyLayer?: boolean
+		readonly wrongManifest?: boolean
 		readonly unsafe?: boolean
 		readonly location?: string
 		readonly unavailable?: boolean
@@ -102,7 +103,7 @@ const registry = (
 				)
 			}
 			if (url.pathname.endsWith(`/manifests/${digest(manifest)}`)) {
-				return new Response(manifest, {
+				return new Response(options.wrongManifest ? bytes("{}") : manifest, {
 					headers: { "Content-Type": "application/vnd.oci.image.manifest.v1+json" },
 				})
 			}
@@ -160,6 +161,20 @@ const registry = (
 	}
 	return { request, calls, stored, manifest, blobs }
 }
+
+it("copies a qualified image by digest and refuses a mismatched registry response before writing", async () => {
+	const source = registry()
+	const reference = digest(source.manifest)
+	await expect(copySandboxImage(reference, target, source.request)).resolves.toBe(
+		`registry.cloudflare.com/${target.repository}@${reference}`,
+	)
+	expect(source.calls.some(({ url }) => url.endsWith(`/manifests/${tag}`))).toBe(false)
+	const bad = registry({ wrongManifest: true })
+	await expect(copySandboxImage(reference, target, bad.request)).rejects.toThrow(
+		"Sandbox image manifest failed its integrity check.",
+	)
+	expect(bad.calls.every(({ url }) => new URL(url).host === "ghcr.io")).toBe(true)
+})
 
 it("copies a verified Linux image over the registry protocol and reuses it without re-uploading", async () => {
 	const r = registry({ chunked: true, emptyLayer: true })

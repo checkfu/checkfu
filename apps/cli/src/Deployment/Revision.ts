@@ -34,6 +34,9 @@ type Revisions = typeof Revisions.Type
 const decode = Schema.decodeUnknownSync(Schema.fromJsonString(Revisions))
 const decodeRevision = Schema.decodeSync(revision)
 const decodeSource = Schema.decodeSync(Source)
+const decodeVerified = Schema.decodeUnknownSync(
+	Schema.fromJsonString(Schema.Struct({ current: Source, previous: Schema.optionalKey(Source) })),
+)
 
 export const DEPLOY_SOURCE_REVISION = "CHECKFU_DEPLOY_SOURCE_REVISION"
 export const DEPLOY_SANDBOX_IMAGE = "CHECKFU_SANDBOX_IMAGE"
@@ -55,15 +58,18 @@ export const writeJson = async (file: string, value: unknown): Promise<void> => 
 }
 
 const revisionPath = (stage: string) => join(stage, ".checkfu", "revision.json")
+const verifiedPath = (stage: string) => join(stage, ".checkfu", "verified.json")
 
-export const readRevisions = async (stage: string): Promise<Revisions> => {
-	const path = revisionPath(stage)
-	const contents = await readFile(path, "utf8").catch((error: unknown) => {
+const readJournal = (path: string) =>
+	readFile(path, "utf8").catch((error: unknown) => {
 		if (Predicate.hasProperty(error, "code") && error.code === "ENOENT") {
 			return undefined
 		}
 		throw error
 	})
+
+export const readRevisions = async (stage: string): Promise<Revisions> => {
+	const contents = await readJournal(revisionPath(stage))
 	return contents === undefined ? { applied: null, candidate: null } : decode(contents)
 }
 
@@ -82,6 +88,28 @@ export const checkDeploymentRevision = (record: Revisions, source: string): stri
 
 const sameImages = (left: Source, right: Source) =>
 	left.image === right.image && left.nativeImage === right.nativeImage
+
+export const readVerified = async (stage: string) => {
+	const contents = await readJournal(verifiedPath(stage))
+	return contents === undefined ? undefined : decodeVerified(contents)
+}
+
+export const isVerified = (verified: Source | undefined, applied: Source) =>
+	verified?.revision === applied.revision && sameImages(verified, applied)
+
+export const confirmReadiness = async (stage: string, revision: string): Promise<void> => {
+	const { applied, candidate } = await readRevisions(stage)
+	if (candidate !== null || applied?.revision !== revision) {
+		throw new Error("The ready deployment does not match the recorded applied revision.")
+	}
+	const verified = await readVerified(stage)
+	if (!isVerified(verified?.current, applied)) {
+		await writeJson(verifiedPath(stage), {
+			current: applied,
+			...(verified === undefined ? {} : { previous: verified.current }),
+		})
+	}
+}
 
 export const destroySource = (record: Revisions, stage: string): Source => {
 	if (
@@ -124,8 +152,11 @@ export const confirmApply = async (stage: string, source: Source): Promise<void>
 	await writeJson(revisionPath(stage), { applied: record.candidate, candidate: null })
 }
 
-export const clearRevisions = (stage: string): Promise<void> =>
-	rm(revisionPath(stage), { force: true })
+export const clearRevisions = async (stage: string): Promise<void> => {
+	await rm(join(stage, ".checkfu", "releases"), { recursive: true, force: true })
+	await rm(verifiedPath(stage), { force: true })
+	await rm(revisionPath(stage), { force: true })
+}
 
 export const prepareDestroy = async (
 	dataRoot: string,

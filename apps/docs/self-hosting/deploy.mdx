@@ -13,7 +13,7 @@ npm install -g checkfu
 checkfu deploy
 ```
 
-The first run signs you in to Cloudflare. Choose OAuth, keep **All Scopes**, and switch on **Account API Token Provisioning** before you approve. It generates the deployment's API key and asks `Deploy Checkfu to "live"?`. When it finishes, it prints your addresses:
+The installed CLI selects the latest immutable, qualified release. The first run signs you in to Cloudflare. Choose OAuth, keep **All Scopes**, and switch on **Account API Token Provisioning** before you approve. It generates the deployment's API key and asks `Deploy Checkfu to "live"?`. When it finishes, it prints your addresses:
 
 ```text
 Checkfu is live at https://<api-worker>.workers.dev
@@ -30,7 +30,9 @@ The CLI now uses that connection. Sign in to the **Dashboard** and add a model p
 
 Run `checkfu deploy --stage <name>` to update that stage. It reuses the saved stage, account, and API key, and stops with `Update refused` if the plan would delete or replace resources. Run `npm install -g checkfu@latest` when updating the CLI itself.
 
-Each server revision is qualified on a fresh stage; test updates on a separate stage (`--stage staging`) before updating a stage that holds data you rely on. Use the [source journal](#inspect-the-recorded-source) to inspect the last applied revision. If it lists a pending `candidate`, run `checkfu deploy --stage <name>` from the same configuration directory to finish that apply before starting another.
+Use `--release v1.2.3` to select a specific release. The CLI checks that the release has a verified upgrade path from the recorded source before updating an existing stage. Use `checkfu deploy --edge --stage staging` to try current `origin/main` on a separate development stage. Use the [source journal](#inspect-the-recorded-source) to inspect the last applied revision. If it lists a pending `candidate`, run `checkfu deploy --stage <name>` from the same configuration directory to finish that apply before starting another. If the apply finished but readiness failed, the retry checks the same revision before selecting a new release.
+
+A release can declare a verified code rollback to an earlier revision. Run `checkfu deploy --stage <name> --release <previous-tag> --rollback` to use that path if the target was previously verified on the same stage. The plan still checks for resource replacements and deletions. Rollback uses the current stored data.
 
 ## Stages
 
