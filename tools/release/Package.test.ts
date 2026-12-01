@@ -295,7 +295,19 @@ it(
 			stderr: expect.stringContaining("No qualified Checkfu release was found"),
 		})
 		expect(requestsFrom(unavailable.stderr)).toEqual([releaseApi])
-		for (const revision of ["c".repeat(40), "d".repeat(40)]) {
+		const edgeFailures = [
+			{
+				revision: "c".repeat(40),
+				diagnostic:
+					"Deployment asset download failed (HTTP 503). Retry when the service is available.",
+			},
+			{
+				revision: "d".repeat(40),
+				diagnostic:
+					"Could not fetch the deployment asset. Check your connection and retry the command.",
+			},
+		]
+		for (const { revision, diagnostic } of edgeFailures) {
 			const result = await deploy(revision, "--yes", "--edge", "--stage", "qualification").catch(
 				rejected,
 			)
@@ -309,8 +321,7 @@ it(
 			)
 			expect(requests[1]).toBe(sourceUrl)
 			expect(result).toMatchObject({ code: 7 })
-			expect(message).toContain(sourceUrl)
-			expect(message).toMatch(/retry/i)
+			expect(message).toContain(diagnostic)
 		}
 	},
 )
