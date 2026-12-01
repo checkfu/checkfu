@@ -197,6 +197,16 @@ export const stopWorkerProcess = async (
 		if (!(await waitForClose(closed, 5000))) {
 			throw new Error("The owned Worker process did not close after SIGKILL.")
 		}
+		return
+	}
+	// SIGTERM reaches only alchemy dev. Workers it started without our pipes can outlive it in its
+	// process group and keep their memory for the rest of the job.
+	if (process.platform !== "win32") {
+		try {
+			process.kill(-pid, "SIGKILL")
+		} catch {
+			// The group is already empty.
+		}
 	}
 }
 

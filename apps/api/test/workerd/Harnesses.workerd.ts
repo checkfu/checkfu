@@ -3,6 +3,7 @@ import { accumulateSessionEvent, Checkfu } from "@checkfu/sdk"
 import type { SessionMessagePreview } from "@checkfu/sdk"
 import * as Schema from "effect/Schema"
 import { execFileSync } from "node:child_process"
+import { readdirSync, readFileSync } from "node:fs"
 import type {
 	CustomHarnessRequest,
 	CustomHarnessResponse,
@@ -378,13 +379,18 @@ const expectWorkspaceWrite = async (sessionId: string, turn: number, path: strin
 	])
 }
 
-const startHarnesses = (stage?: string) =>
-	startAlchemyDev(openAI.baseUrl, github.baseUrl, stage, {
+const startedStages = new Set<string>()
+
+const startHarnesses = async (stage?: string) => {
+	const started = await startAlchemyDev(openAI.baseUrl, github.baseUrl, stage, {
 		anthropicBaseUrl: provider.baseUrl,
 		deepSeekBaseUrl: provider.baseUrl,
 		openRouterBaseUrl: provider.baseUrl,
 		customHarness: custom.registration,
 	})
+	startedStages.add(started.stage)
+	return started
+}
 
 const artifactDataScript = (request: CustomHarnessRequest): CustomHarnessResponse | undefined => {
 	const seed = "Seed workspace data."
@@ -786,9 +792,43 @@ const docker = (...args: Array<string>) =>
 		.split("\n")
 		.filter((line) => line.trim() !== "")
 
+// Processes whose command line or environment names one of this file's stages (ALCHEMY_DIR is
+// $TMPDIR/checkfu-alchemy/<stage>) outlived their stack. Linux only, read from /proc.
+const leftoverStackProcesses = (): Array<number> =>
+	readdirSync("/proc")
+		.map(Number)
+		.filter(Number.isInteger)
+		.filter((pid) => pid !== process.pid && pid !== process.ppid)
+		.filter((pid) => {
+			try {
+				const text = ["cmdline", "environ"]
+					.map((file) => readFileSync(`/proc/${pid}/${file}`, "latin1"))
+					.join("\0")
+				return [...startedStages].some((stage) => text.includes(stage))
+			} catch {
+				return false
+			}
+		})
+
 const removeCrashedRuntimes = () => {
 	if (process.env["GITHUB_ACTIONS"] !== "true") {
 		return
+	}
+	const report = (title: string) =>
+		process.stderr.write(
+			`${title}\n${execFileSync("sh", ["-c", "free -m; ps -eo pid,rss,etime,args --sort=-rss | head -15 | cut -c1-240"], { encoding: "utf8" })}`,
+		)
+	report("Memory and largest processes after the last stack stopped:")
+	const leftovers = leftoverStackProcesses()
+	process.stderr.write(
+		`Killing ${leftovers.length} processes left by stages ${[...startedStages].join(", ")}: ${leftovers.join(" ")}\n`,
+	)
+	for (const pid of leftovers) {
+		try {
+			process.kill(pid, "SIGKILL")
+		} catch {
+			// It exited after the scan.
+		}
 	}
 	const containers = docker("ps", "--all", "--quiet", "--filter", "label=alchemy.runtime")
 	const volumes = docker("volume", "ls", "--quiet", "--filter", "label=dev.workerd.session")
@@ -801,6 +841,7 @@ const removeCrashedRuntimes = () => {
 	if (volumes.length > 0) {
 		docker("volume", "rm", "--force", ...volumes)
 	}
+	report("Memory after removing leftovers:")
 }
 
 afterAll(async () => {
