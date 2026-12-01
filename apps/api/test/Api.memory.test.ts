@@ -1203,6 +1203,46 @@ describe("Memory stores in a session", () => {
 			}),
 		))
 
+	it("preserves a mounted directory when any destination memory path is too long", () =>
+		withSessions((apiFetch, { memoryFiles, onTurn }) =>
+			Effect.gen(function* () {
+				const original = { "/src/a": "First.", "/src/zzzzzzzzzz": "Second café 🧪." }
+				const { store, createSession, stored } = yield* setUp(apiFetch, original)
+				const session = yield* json<{ id: string }>(
+					yield* createSession([{ type: "memory_store", memory_store_id: store.id }]),
+				)
+				const path = `${MOUNT}/src`
+				const destination = "a".repeat(244)
+				const outcomes: Array<string> = []
+				const runPromise = Effect.runPromiseWith(yield* Effect.context<never>())
+				const snapshots: Array<Record<string, string>> = []
+				onTurn(async () => {
+					const files = memoryFiles(session.id)
+					for (const target of [`${destination}a`, `${destination}a`, destination]) {
+						outcomes.push(await outcome(files.rename(path, `${MOUNT}/${target}`)))
+						snapshots.push(await runPromise(stored))
+					}
+				})
+				yield* sendAndSettle(apiFetch, session.id, ["Move both files."], 1)
+				expect(outcomes).toEqual(["EINVAL", "EINVAL", "ok"])
+				const moved = {
+					[`/${destination}/a`]: original["/src/a"],
+					[`/${destination}/zzzzzzzzzz`]: original["/src/zzzzzzzzzz"],
+				}
+				expect(snapshots).toEqual([original, original, moved])
+				const { data } = yield* json<{ data: ReadonlyArray<ListedMemory> }>(
+					yield* request(apiFetch, "GET", `/v1/memory_stores/${store.id}/memories`),
+				)
+				expect(
+					Object.fromEntries(data.map(({ path, content_sha256 }) => [path, content_sha256])),
+				).toEqual(
+					Object.fromEntries(
+						Object.entries(moved).map(([path, content]) => [path, sha256(content)]),
+					),
+				)
+			}),
+		))
+
 	it("writes each change, also content written back and forth in one turn", () =>
 		withSessions((apiFetch, { memoryFiles, onTurn }) =>
 			Effect.gen(function* () {
