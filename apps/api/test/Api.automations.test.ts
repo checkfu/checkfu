@@ -2528,7 +2528,7 @@ it("lists settled runs across automations and filters their committed history", 
 		}),
 	))
 
-it("keeps a later live run out of an earlier history page's reads", { timeout: 60_000 }, () =>
+it("limits workflow history reads and keeps settling runs visible", { timeout: 60_000 }, () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {
 			const { agentId, environmentId } = yield* prerequisites(apiFetch)
@@ -2614,6 +2614,35 @@ it("keeps a later live run out of an earlier history page's reads", { timeout: 6
 			expect(last.status).toBe(200)
 			expect(last.body.data).toMatchObject([{ id: queued.body.id, status: "waiting" }])
 			expect(laterReads).toBe(1)
+
+			const runs = yield* AutomationRunView
+			const runPath = `/v1/automation_runs/${queued.body.id}`
+			const { fetch: settlingApi } = yield* makeApiHandler.pipe(
+				Effect.provideService(AutomationRunView, {
+					...runs,
+					list: (target, options) =>
+						runs.list(target, options).pipe(
+							Effect.tap(() =>
+								Effect.gen(function* () {
+									const approved = yield* call(apiFetch, "POST", `${runPath}/approval`, {
+										node: "review",
+										resolution: "approved",
+									})
+									expect(approved.status).toBe(200)
+									const finished = yield* call<RunBody>(apiFetch, "GET", runPath)
+									expect(finished.body.status).toBe("succeeded")
+								}),
+							),
+						),
+				}),
+			)
+			const duringSettlement = yield* call<{
+				data: ReadonlyArray<RunBody>
+				next_page: string | null
+			}>(settlingApi, "GET", `${automation}/runs?order=desc&limit=1`)
+			expect(duringSettlement.status).toBe(200)
+			expect(duringSettlement.body.data).toMatchObject([{ id: queued.body.id }])
+			expect(duringSettlement.body.next_page).toBe("51")
 		}),
 	),
 )

@@ -788,6 +788,11 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				if (issued.length === 0) {
 					return listPage(results, null)
 				}
+				// Read live state before reports so a run settling between reads stays visible.
+				const active =
+					status === undefined
+						? yield* readActive(issued.filter((run) => pendingRun(state, run)))
+						: []
 				const reports = yield* automationRuns.list(ref, {
 					where: { ...(status === undefined ? {} : runEvent[status]), run: { in: issued } },
 					take: issued.length,
@@ -799,13 +804,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						concurrency: 8,
 					},
 				)
-				const byRun = new Map(recorded.map((run) => [run.run, run]))
-				if (status === undefined) {
-					const open = issued.filter((run) => !byRun.has(run) && pendingRun(state, run))
-					for (const wait of yield* readActive(open)) {
-						byRun.set(wait.run, wait)
-					}
-				}
+				const byRun = new Map([...active, ...recorded].map((run) => [run.run, run]))
 				for (const run of issued) {
 					const record = byRun.get(run)
 					if (record === undefined) {
