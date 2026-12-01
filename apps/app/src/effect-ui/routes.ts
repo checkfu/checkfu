@@ -2,6 +2,11 @@ import { Route } from "@effect/ui"
 import { Schema } from "effect"
 
 const page = Schema.optional(Schema.String)
+export const IntegrationCatalogFilters = Schema.Struct({
+	category: Schema.optional(Schema.String),
+	q: Schema.optional(Schema.String),
+	setup: Schema.optional(Schema.String),
+})
 
 export const DashboardRoute = Route.union({
 	Home: Route.make("/"),
@@ -63,6 +68,7 @@ export const DashboardRoute = Route.union({
 			view: Schema.optionalKey(Schema.String),
 			source: Schema.optionalKey(Schema.String),
 			automation: Schema.optionalKey(Schema.String),
+			...IntegrationCatalogFilters.fields,
 		},
 	}),
 	Webhooks: Route.make("/webhooks"),
