@@ -130,7 +130,12 @@ export type AgentHarness = typeof AgentHarness.Type
 export const ProviderCredentialId = Schema.String.check(Schema.isPattern(/^pcrd_[0-9a-f]{32}$/u))
 export type ProviderCredentialId = typeof ProviderCredentialId.Type
 
-export const ProviderCredentialProvider = Schema.Literals(["openai", "anthropic", "openrouter"])
+export const ProviderCredentialProvider = Schema.Literals([
+	"openai",
+	"anthropic",
+	"openrouter",
+	"typesafe",
+])
 export type ProviderCredentialProvider = typeof ProviderCredentialProvider.Type
 
 export const AgentModel = Schema.Struct({ id: NonEmptyString })
@@ -1183,6 +1188,128 @@ export const AutomationRunError = Schema.Struct({
 	message: Schema.String,
 })
 export type AutomationRunError = typeof AutomationRunError.Type
+
+export const MAX_AUTOMATION_NODES = 32
+export const MAX_AUTOMATION_NODE_ID_LENGTH = 40
+export const MAX_AUTOMATION_TEMPLATE_LENGTH = 4096
+export const MAX_AUTOMATION_QUESTION_LENGTH = 4096
+export const MAX_AUTOMATION_CRITERION_LENGTH = 1024
+export const MAX_AUTOMATION_CHOICES = 32
+export const MAX_AUTOMATION_SCORE_LEVELS = 10
+export const MAX_AUTOMATION_IF_CASES = 16
+export const MAX_AUTOMATION_CONDITIONS = 8
+export const MAX_AUTOMATION_MODEL_LENGTH = 128
+
+export const AutomationNodeId = Schema.String.check(
+	Schema.isPattern(/^[a-z][a-z0-9_]*$/u),
+	Schema.isMaxLength(MAX_AUTOMATION_NODE_ID_LENGTH),
+)
+export type AutomationNodeId = typeof AutomationNodeId.Type
+
+export const AutomationTarget = Schema.NullOr(AutomationNodeId)
+export type AutomationTarget = typeof AutomationTarget.Type
+
+export const AutomationTemplate = Schema.String.check(
+	Schema.isMaxLength(MAX_AUTOMATION_TEMPLATE_LENGTH),
+)
+
+const AutomationQuestionText = Schema.String.check(
+	Schema.isMinLength(1),
+	Schema.isMaxLength(MAX_AUTOMATION_QUESTION_LENGTH),
+)
+const AutomationCriterion = Schema.String.check(
+	Schema.isMinLength(1),
+	Schema.isMaxLength(MAX_AUTOMATION_CRITERION_LENGTH),
+)
+const AutomationSureAt = Schema.Finite.check(
+	Schema.isGreaterThanOrEqualTo(0.5),
+	Schema.isLessThanOrEqualTo(1),
+)
+
+export const AutomationQuestion = Schema.Union([
+	Schema.Struct({
+		type: Schema.Literal("yes_no"),
+		ask: AutomationQuestionText,
+		yes: Schema.optionalKey(AutomationCriterion),
+		no: Schema.optionalKey(AutomationCriterion),
+		sure_at: Schema.optionalKey(AutomationSureAt),
+	}),
+	Schema.Struct({
+		type: Schema.Literal("choose"),
+		ask: AutomationQuestionText,
+		options: Schema.Record(AutomationNodeId, AutomationCriterion),
+		sure_at: Schema.optionalKey(AutomationSureAt),
+	}),
+	Schema.Struct({
+		type: Schema.Literal("score"),
+		ask: AutomationQuestionText,
+		levels: Schema.Array(AutomationCriterion).check(
+			Schema.isMinLength(2),
+			Schema.isMaxLength(MAX_AUTOMATION_SCORE_LEVELS),
+		),
+		pass_at: PositiveInt,
+		sure_at: Schema.optionalKey(AutomationSureAt),
+	}),
+])
+export type AutomationQuestion = typeof AutomationQuestion.Type
+
+export const AutomationComparison = Schema.Struct({
+	value: AutomationTemplate,
+	op: Schema.Literals(["equals", "not_equals", "contains", "exists", "gt", "gte", "lt", "lte"]),
+	to: Schema.optionalKey(Schema.Union([Schema.String, Schema.Finite, Schema.Boolean])),
+})
+export type AutomationComparison = typeof AutomationComparison.Type
+
+const AutomationComparisons = Schema.Array(AutomationComparison).check(
+	Schema.isMinLength(1),
+	Schema.isMaxLength(MAX_AUTOMATION_CONDITIONS),
+)
+
+export const AutomationCondition = Schema.Union([
+	Schema.Struct({ all: AutomationComparisons }),
+	Schema.Struct({ any: AutomationComparisons }),
+])
+export type AutomationCondition = typeof AutomationCondition.Type
+
+export const AutomationNode = Schema.Union([
+	Schema.Struct({ type: Schema.Literal("agent") }),
+	Schema.Struct({
+		type: Schema.Literal("if"),
+		cases: Schema.Array(Schema.Struct({ when: AutomationCondition, then: AutomationTarget })).check(
+			Schema.isMinLength(1),
+			Schema.isMaxLength(MAX_AUTOMATION_IF_CASES),
+		),
+		else: AutomationTarget,
+	}),
+	Schema.Struct({
+		type: Schema.Literal("decide"),
+		input: AutomationTemplate,
+		question: AutomationQuestion,
+		model: Schema.optionalKey(
+			Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_AUTOMATION_MODEL_LENGTH)),
+		),
+		provider_credential_id: Schema.optionalKey(ProviderCredentialId),
+		then: Schema.Record(AutomationNodeId, AutomationTarget),
+	}),
+])
+export type AutomationNode = typeof AutomationNode.Type
+
+export const AutomationNodes = Schema.Record(AutomationNodeId, AutomationNode)
+export type AutomationNodes = typeof AutomationNodes.Type
+
+export const AutomationGraph = Schema.Struct({
+	start: AutomationNodeId,
+	nodes: AutomationNodes,
+})
+export type AutomationGraph = typeof AutomationGraph.Type
+
+export const AutomationRunStep = Schema.Struct({
+	node: AutomationNodeId,
+	type: Schema.Literals(["agent", "if", "decide"]),
+	exit: Schema.NullOr(Schema.String),
+	probabilities: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
+})
+export type AutomationRunStep = typeof AutomationRunStep.Type
 
 export const AutomationSnapshot = Schema.Struct({
 	id: AutomationId,

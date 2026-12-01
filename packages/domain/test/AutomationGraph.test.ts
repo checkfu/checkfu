@@ -1,0 +1,301 @@
+import { describe, expect, it } from "@effect/vitest"
+import type { AutomationGraph, AutomationQuestion } from "@checkfu/sdk/Schemas"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import {
+	DEFAULT_GRAPH,
+	conditionHolds,
+	decideExit,
+	decodeGraph,
+	encodeGraph,
+	graphProblems,
+	isUsableGraphText,
+	renderTemplate,
+	triggerContext,
+	walkGraph,
+} from "../src/Automation/Graph.ts"
+
+const issue = triggerContext({
+	trigger: "manual",
+	scheduled_at: null,
+	delivery: {
+		source: "github",
+		event: "issues.opened",
+		body: JSON.stringify({
+			action: "opened",
+			issue: { title: "Crash on launch", comments: 3, labels: ["bug", "p1"] },
+		}),
+	},
+})
+
+const yesNo: AutomationQuestion = { type: "yes_no", ask: "Does this need a maintainer?" }
+
+const gated: AutomationGraph = {
+	start: "opened",
+	nodes: {
+		opened: {
+			type: "if",
+			cases: [
+				{
+					when: { all: [{ value: "{{trigger.body.action}}", op: "equals", to: "opened" }] },
+					then: "worth",
+				},
+			],
+			else: null,
+		},
+		worth: {
+			type: "decide",
+			input: "{{trigger.body.issue.title}}",
+			question: yesNo,
+			then: { yes: "agent", no: null, unsure: "agent" },
+		},
+		agent: { type: "agent" },
+	},
+}
+
+const answering = (probabilities: ReadonlyArray<number>) => () => Effect.succeed(probabilities)
+
+describe("automation graph", () => {
+	it("reads the default graph as the automation's agent alone", () => {
+		expect(graphProblems(DEFAULT_GRAPH)).toEqual([])
+		expect(isUsableGraphText(undefined)).toBe(true)
+		expect(Option.getOrNull(decodeGraph(encodeGraph(gated)))).toEqual(gated)
+	})
+
+	it("renders references to the delivery, and leaves a missing one empty", () => {
+		expect(renderTemplate("{{trigger.source}}/{{ trigger.event }}", issue)).toBe(
+			"github/issues.opened",
+		)
+		expect(renderTemplate("Title: {{trigger.body.issue.title}}", issue)).toBe(
+			"Title: Crash on launch",
+		)
+		expect(renderTemplate("{{trigger.body.issue.labels.1}}", issue)).toBe("p1")
+		expect(renderTemplate("{{trigger.body.issue}}", issue)).toBe(
+			'{"title":"Crash on launch","comments":3,"labels":["bug","p1"]}',
+		)
+		expect(renderTemplate("[{{trigger.body.missing.deeper}}]", issue)).toBe("[]")
+		expect(renderTemplate("{{trigger.body.__proto__}}", issue)).toBe("")
+	})
+
+	it("keeps a body that is not JSON as text", () => {
+		const plain = triggerContext({
+			trigger: "manual",
+			scheduled_at: null,
+			delivery: { source: "webhook", body: "hello" },
+		})
+		expect(renderTemplate("{{trigger.body}}", plain)).toBe("hello")
+		expect(renderTemplate("{{trigger.event}}", plain)).toBe("")
+	})
+
+	it("compares text, numbers, lists and presence", () => {
+		const holds = (
+			value: string,
+			op: "equals" | "contains" | "exists" | "gte" | "lt",
+			to?: string | number,
+		) => conditionHolds({ all: [{ value, op, ...(to === undefined ? {} : { to }) }] }, issue)
+		expect(holds("{{trigger.body.issue.comments}}", "equals", 3)).toBe(true)
+		expect(holds("{{trigger.body.issue.comments}}", "gte", 3)).toBe(true)
+		expect(holds("{{trigger.body.issue.comments}}", "lt", "3")).toBe(false)
+		expect(holds("{{trigger.body.issue.title}}", "gte", 1)).toBe(false)
+		expect(holds("{{trigger.body.issue.labels}}", "contains", "p1")).toBe(true)
+		expect(holds("{{trigger.body.issue.title}}", "contains", "crash")).toBe(false)
+		expect(holds("{{trigger.body.issue.assignee}}", "exists")).toBe(false)
+		expect(holds("{{trigger.body.issue.title}}", "exists")).toBe(true)
+		expect(
+			conditionHolds(
+				{
+					any: [
+						{ value: "{{trigger.event}}", op: "equals", to: "issues.closed" },
+						{ value: "{{trigger.source}}", op: "equals", to: "github" },
+					],
+				},
+				issue,
+			),
+		).toBe(true)
+	})
+
+	it("answers only outside the unsure band", () => {
+		expect(decideExit(yesNo, [0.7])).toBe("yes")
+		expect(decideExit(yesNo, [0.69])).toBe("unsure")
+		expect(decideExit(yesNo, [0.31])).toBe("unsure")
+		expect(decideExit(yesNo, [0.3])).toBe("no")
+		expect(decideExit({ ...yesNo, sure_at: 0.5 }, [0.5])).toBe("yes")
+		expect(decideExit({ ...yesNo, sure_at: 0.5 }, [0.49])).toBe("no")
+		const choose: AutomationQuestion = {
+			type: "choose",
+			ask: "Which team?",
+			options: { billing: "Money", bugs: "Defects", other: "Anything else" },
+		}
+		expect(decideExit(choose, [0.1, 0.8, 0.1])).toBe("bugs")
+		expect(decideExit(choose, [0.4, 0.35, 0.25])).toBe("unsure")
+		expect(decideExit({ ...choose, sure_at: 0.4 }, [0.4, 0.35, 0.25])).toBe("billing")
+		const score: AutomationQuestion = {
+			type: "score",
+			ask: "How urgent?",
+			levels: ["Not urgent", "Soon", "Now"],
+			pass_at: 1,
+		}
+		expect(decideExit(score, [0.1, 0.5, 0.4])).toBe("pass")
+		expect(decideExit(score, [0.8, 0.15, 0.05])).toBe("fail")
+		expect(decideExit(score, [0.5, 0.3, 0.2])).toBe("unsure")
+	})
+
+	it.effect(
+		"follows a confident yes and an unsure answer to the agent, and ends on a confident no",
+		() =>
+			Effect.gen(function* () {
+				const yes = yield* walkGraph(gated, issue, answering([0.93]))
+				expect(yes.kind).toBe("agent")
+				expect(yes.steps).toEqual([
+					{ node: "opened", type: "if", exit: "case_1" },
+					{
+						node: "worth",
+						type: "decide",
+						exit: "yes",
+						probabilities: { yes: 0.93, no: 1 - 0.93 },
+					},
+					{ node: "agent", type: "agent", exit: null },
+				])
+				const unsure = yield* walkGraph(gated, issue, answering([0.5]))
+				expect(unsure.kind).toBe("agent")
+				expect(unsure.steps[1]?.exit).toBe("unsure")
+				const no = yield* walkGraph(gated, issue, answering([0.02]))
+				expect(no.kind).toBe("ended")
+				expect(no.steps.map((step) => step.exit)).toEqual(["case_1", "no"])
+			}),
+	)
+
+	it.effect("asks nothing when a condition already ends the run", () =>
+		Effect.gen(function* () {
+			let asked = 0
+			const closed = triggerContext({
+				trigger: "manual",
+				scheduled_at: null,
+				delivery: { source: "github", event: "issues.closed", body: '{"action":"closed"}' },
+			})
+			const outcome = yield* walkGraph(gated, closed, () =>
+				Effect.sync(() => {
+					asked += 1
+					return [1]
+				}),
+			)
+			expect(outcome).toEqual({
+				kind: "ended",
+				steps: [{ node: "opened", type: "if", exit: "else" }],
+			})
+			expect(asked).toBe(0)
+		}),
+	)
+
+	it.effect("fails the run when the model cannot answer, unless the error exit is wired", () =>
+		Effect.gen(function* () {
+			const refusal = {
+				error_type: "judgment_unavailable",
+				message: "No key.",
+				unrecoverable: true,
+			}
+			const failed = yield* walkGraph(gated, issue, () => Effect.fail(refusal))
+			expect(failed).toMatchObject({ kind: "failed", ...refusal })
+			const worth = gated.nodes["worth"]
+			if (worth?.type !== "decide") {
+				throw new Error("The fixture lost its decide node.")
+			}
+			const tolerant: AutomationGraph = {
+				...gated,
+				nodes: { ...gated.nodes, worth: { ...worth, then: { ...worth.then, error: "agent" } } },
+			}
+			const routed = yield* walkGraph(tolerant, issue, () => Effect.fail(refusal))
+			expect(routed.kind).toBe("agent")
+			expect(routed.steps[1]).toEqual({ node: "worth", type: "decide", exit: "error" })
+			const misfit = yield* walkGraph(gated, issue, answering([0.5, 0.5]))
+			expect(misfit).toMatchObject({ kind: "failed", error_type: "judgment_invalid" })
+		}),
+	)
+
+	it("refuses graphs that cannot be followed", () => {
+		const problems = (nodes: AutomationGraph["nodes"], start = "agent") =>
+			graphProblems({ start, nodes })
+		expect(problems({ agent: { type: "agent" } }, "missing")).toEqual([
+			'start names "missing", which is not a node.',
+		])
+		expect(
+			problems(
+				{
+					gate: {
+						type: "decide",
+						input: "{{trigger.body}}",
+						question: yesNo,
+						then: { yes: "agent", no: null },
+					},
+					agent: { type: "agent" },
+				},
+				"gate",
+			),
+		).toEqual(['gate: wire the "unsure" exit in "then".'])
+		expect(
+			problems(
+				{
+					gate: {
+						type: "decide",
+						input: "{{body}}",
+						question: yesNo,
+						then: { yes: "agent", no: "nowhere", unsure: null, maybe: null },
+					},
+					agent: { type: "agent" },
+				},
+				"gate",
+			),
+		).toEqual([
+			'gate: "nowhere" is not a node.',
+			"gate: a reference must read {{trigger.…}}.",
+			'gate: "maybe" is not an exit of this question.',
+		])
+		expect(
+			problems(
+				{
+					a: {
+						type: "if",
+						cases: [{ when: { all: [{ value: "x", op: "exists" }] }, then: "b" }],
+						else: null,
+					},
+					b: {
+						type: "if",
+						cases: [{ when: { all: [{ value: "x", op: "exists" }] }, then: "a" }],
+						else: "agent",
+					},
+					agent: { type: "agent" },
+				},
+				"a",
+			),
+		).toEqual(["A node cannot lead back to itself."])
+		expect(problems({ agent: { type: "agent" }, spare: { type: "agent" } })).toEqual([
+			"spare: nothing leads to this node.",
+		])
+		expect(
+			problems(
+				{
+					only: {
+						type: "if",
+						cases: [{ when: { all: [{ value: "x", op: "gt", to: "many" }] }, then: null }],
+						else: null,
+					},
+				},
+				"only",
+			),
+		).toEqual(['only: gt needs a number in "to".'])
+		expect(
+			problems(
+				{
+					only: {
+						type: "if",
+						cases: [{ when: { all: [{ value: "x", op: "exists" }] }, then: null }],
+						else: null,
+					},
+				},
+				"only",
+			),
+		).toEqual(["An automation needs a node that runs its agent."])
+		expect(isUsableGraphText('{"start":"agent","nodes":{}}')).toBe(false)
+		expect(isUsableGraphText("not json")).toBe(false)
+	})
+})
