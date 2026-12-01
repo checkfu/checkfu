@@ -2257,6 +2257,14 @@ const automationsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "polling",
+			flagName: "polling",
+			wireName: "polling",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "idempotencyKey",
 			flagName: "idempotency-key",
 			wireName: "idempotency-key",
@@ -2354,6 +2362,11 @@ const automationsCreateCommand = CommandMake(
 		platformTriggers: FlagString("platform-triggers").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription("Body field platform_triggers (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+		polling: FlagString("polling").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field polling (JSON, YAML, or @file)"),
 			FlagOptional,
 		),
 		idempotencyKey: FlagString("idempotency-key").pipe(
@@ -2864,6 +2877,14 @@ const automationsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "structured",
 			required: false,
 		},
+		{
+			propName: "polling",
+			flagName: "polling",
+			wireName: "polling",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
 	],
 }
 
@@ -2962,6 +2983,11 @@ const automationsUpdateCommand = CommandMake(
 		platformTriggers: FlagString("platform-triggers").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription("Body field platform_triggers (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+		polling: FlagString("polling").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field polling (JSON, YAML, or @file)"),
 			FlagOptional,
 		),
 	},

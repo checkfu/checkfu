@@ -85,6 +85,7 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 					...(cmd.platform_triggers === undefined
 						? {}
 						: { platform_triggers: cmd.platform_triggers }),
+					...(cmd.polling === undefined ? {} : { polling: cmd.polling }),
 					revision: current.revision + 1,
 					activation: rescheduled ? current.activation + 1 : current.activation,
 					rescheduled,

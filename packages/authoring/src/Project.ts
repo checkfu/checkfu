@@ -40,6 +40,7 @@ type SavedAutomation = Pick<
 	| "start"
 	| "nodes"
 	| "platform_triggers"
+	| "polling"
 >
 
 export const automationSessionDefaults = {
@@ -80,6 +81,7 @@ export const savedAutomationDefinition = ({
 	start,
 	nodes,
 	platform_triggers,
+	polling,
 }: SavedAutomation) => ({
 	kind: "automation" as const,
 	body: {
@@ -96,6 +98,7 @@ export const savedAutomationDefinition = ({
 		...(custom_tools === automationSessionDefaults.custom_tools ? {} : { custom_tools }),
 		...unlessDefaultGraph(start, nodes),
 		...unlessEmpty("platform_triggers", platform_triggers),
+		...(polling === undefined ? {} : { polling }),
 	},
 })
 
@@ -114,6 +117,7 @@ export const automationProjectDefinition = ({
 	start,
 	nodes,
 	platform_triggers,
+	polling,
 }: CreateAutomationBody) => ({
 	kind: "automation" as const,
 	body: {
@@ -149,5 +153,6 @@ export const automationProjectDefinition = ({
 			: { custom_tools }),
 		...unlessDefaultGraph(start, nodes),
 		...unlessEmpty("platform_triggers", platform_triggers),
+		...(polling === undefined || polling === null ? {} : { polling }),
 	},
 })

@@ -45,12 +45,12 @@ import {
 } from "./AutomationRunActivities.ts"
 import { AutomationRunControl } from "./AutomationRunControl.aggregate.ts"
 import { AutomationRunDeadline } from "./AutomationRunDeadline.ts"
+import { makeAutomationRunProgressReader } from "./AutomationRunProgress.view.ts"
 import {
 	CloseAutomationRunExecution,
 	OpenAutomationRunExecution,
 	RecordAutomationRunStep,
 	decodeRecordedStep,
-	decodeRecordedSteps,
 	encodeRecordedStep,
 } from "./AutomationRunLifecycle.command.ts"
 import {
@@ -101,6 +101,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 	Effect.gen(function* () {
 		const automations = yield* Automation
 		const controls = yield* AutomationRunControl
+		const readProgress = yield* makeAutomationRunProgressReader
 		const sessions = yield* Session
 		const random = yield* SecureRandom.SecureRandom
 		const execution = yield* makeAutomationRunExecution
@@ -603,7 +604,9 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 				const steps =
 					stop === "finished"
 						? outcome.steps
-						: decodeRecordedSteps((yield* controls.get(key)).steps)
+						: yield* readProgress(key, (yield* controls.get(key)).step_count ?? 0).pipe(
+								Effect.orDie,
+							)
 				const final =
 					stop === "cancelled"
 						? { ...cancelledRun, steps }

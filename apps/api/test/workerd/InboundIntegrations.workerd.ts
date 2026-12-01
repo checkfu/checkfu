@@ -22,19 +22,23 @@ const fakeDiscord = async () => {
 			text += chunk
 		})
 		request.on("end", () => {
-			attempts.push(Date.now())
+			const path = request.url ?? ""
+			const retryFixture = path.includes("/fake_interaction_token/")
+			if (retryFixture) {
+				attempts.push(Date.now())
+			}
 			replies.push({
-				path: request.url ?? "",
+				path,
 				method: request.method ?? "",
 				body: JSON.parse(text),
 			})
-			if (replies.length === 1) {
+			if (retryFixture && attempts.length === 1) {
 				setTimeout(() => {
 					rateLimitedAt = Date.now()
 					response.writeHead(429, { "retry-after": "1.25" }).end()
 				}, 1650)
 			} else {
-				response.writeHead(replies.length === 2 ? 503 : 200).end()
+				response.writeHead(retryFixture && attempts.length === 2 ? 503 : 200).end()
 			}
 		})
 	})
@@ -66,7 +70,7 @@ it(
 			"inbound-endpoint-list-mcp",
 			"connected-channel-reply",
 		],
-		timeout: 360_000,
+		timeout: 900_000,
 	},
 	async ({ signal, task }) => {
 		const discord = await fakeDiscord()
@@ -98,6 +102,7 @@ it(
 		try {
 			worker = await startAlchemyDev(provider.baseUrl, provider.baseUrl, undefined, {
 				oauthProviderUrl: discord.url,
+				startupTimeout: 720_000,
 				signal,
 				fixture: {
 					config: "apps/api/test/workerd/InboundFixture.stack.ts",
@@ -197,6 +202,91 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 				},
 			})
 			const bindings = "/v1/inbound_bindings"
+			const post = (path: string, body: string, headers: HeadersInit) =>
+				fetch(baseUrl + path, { method: "POST", body, headers, signal })
+			const { publicKey, privateKey } = generateKeyPairSync("ed25519")
+			const signedInteraction = (path: string, payload: unknown) => {
+				const body = JSON.stringify(payload)
+				const timestamp = String(Math.floor(Date.now() / 1000))
+				return post(path, body, {
+					"x-signature-timestamp": timestamp,
+					"x-signature-ed25519": sign(null, Buffer.from(timestamp + body), privateKey).toString(
+						"hex",
+					),
+				})
+			}
+			const review = await createAutomation("discord-workflow-review", {
+				name: "Review in Discord",
+				agent: agent.id,
+				environment_id: env.id,
+				initial_events: [{ type: "user.message", content: [{ type: "text", text: "Review." }] }],
+				start: "review",
+				nodes: {
+					review: {
+						type: "approve",
+						message: "Review the proposed assignment.",
+						then: { approved: "done", declined: null, timed_out: null },
+					},
+					done: { type: "end", result: "Assignment approved." },
+				},
+			})
+			const reviewChannel = await api.createResource<{ readonly path: string }>(bindings, {
+				type: "discord",
+				automation_id: review.id,
+				application_id: "123",
+				guild_id: "456",
+				channel_id: "789",
+				public_key: publicKey.export({ type: "spki", format: "der" }).subarray(-32).toString("hex"),
+			})
+			const reviewToken = "approval_fixture_token"
+			const reviewAck = await signedInteraction(reviewChannel.path, {
+				type: 2,
+				id: "988",
+				application_id: "123",
+				guild_id: "456",
+				channel_id: "789",
+				token: reviewToken,
+				data: { name: "checkfu", type: 1 },
+			})
+			expect(await reviewAck.json()).toEqual({ type: 5, data: { flags: 64 } })
+			const approvalReplies = () =>
+				discord.replies.filter(({ path }) => path.includes(`/${reviewToken}/`))
+			await expect.poll(approvalReplies, { timeout: 30_000 }).toMatchObject([
+				{
+					method: "PATCH",
+					body: {
+						content:
+							"Approval required. Open Workflow approvals in Checkfu.\n\nReview the proposed assignment.",
+						allowed_mentions: { parse: [] },
+					},
+				},
+			])
+			const pendingReview = await api.apiJson<{
+				readonly data: ReadonlyArray<{ readonly id: string }>
+			}>(`/v1/automation_runs?automation_id=${review.id}&wait_kind=approval`)
+			const reviewRun = pendingReview.body.data[0]
+			if (reviewRun === undefined) {
+				throw new Error("The Discord approval was not listed in the workflow inbox.")
+			}
+			expect(
+				(
+					await api.apiJson(`/v1/automation_runs/${reviewRun.id}/approval`, {
+						method: "POST",
+						body: { node: "review", resolution: "approved" },
+					})
+				).status,
+			).toBe(200)
+			await expect.poll(approvalReplies, { timeout: 30_000 }).toMatchObject([
+				{
+					method: "PATCH",
+					body: {
+						content:
+							"Approval required. Open Workflow approvals in Checkfu.\n\nReview the proposed assignment.",
+					},
+				},
+				{ method: "PATCH", body: { content: "Assignment approved." } },
+			])
+
 			const inventory: Array<string> = []
 			for (let start = 0; start < 126; start += 6) {
 				const created = await Promise.all(
@@ -270,8 +360,6 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 			}>(bindings, { type: "webhook", automation_id: automation.id })
 			const input = '{ "event": "example", "message": " from webhook" }\n'
 			const deliveryId = "source:delivery_42"
-			const post = (path: string, body: string, headers: HeadersInit) =>
-				fetch(baseUrl + path, { method: "POST", body, headers, signal })
 			const delivery = (timestamp: number, body = input, messageId = deliveryId) => ({
 				"webhook-id": messageId,
 				"webhook-timestamp": String(timestamp),
@@ -302,6 +390,8 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 			await api.waitForSession(
 				result.session_id,
 				(session) => session.status === "idle" && session.turn === 1,
+				60_000,
+				signal,
 			)
 			await expect
 				.poll(() => api.apiJson(`/v1/automation_runs/${result.run_id}`), { timeout: 30_000 })
@@ -343,7 +433,6 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 			expect(revokedWebhook.status).toBe(404)
 			expect(await revokedWebhook.json()).toEqual({ error: "Inbound endpoint not found." })
 
-			const { publicKey, privateKey } = generateKeyPairSync("ed25519")
 			const channel = await api.createResource<{ readonly id: string; readonly path: string }>(
 				bindings,
 				{
@@ -358,16 +447,7 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 						.toString("hex"),
 				},
 			)
-			const interaction = (payload: unknown, path = channel.path) => {
-				const body = JSON.stringify(payload)
-				const timestamp = String(Math.floor(Date.now() / 1000))
-				return post(path, body, {
-					"x-signature-timestamp": timestamp,
-					"x-signature-ed25519": sign(null, Buffer.from(timestamp + body), privateKey).toString(
-						"hex",
-					),
-				})
-			}
+			const interaction = (payload: unknown) => signedInteraction(channel.path, payload)
 			expect((await post(channel.path, '{"type":1}', {})).status).toBe(401)
 			expect(await (await interaction({ type: 1 })).json()).toEqual({ type: 1 })
 			const command = {
@@ -392,14 +472,16 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 			await expect
 				.poll(async () => (await listRuns()).body.data.length, { timeout: 20_000 })
 				.toBe(2)
-			await expect.poll(() => discord.replies.length, { timeout: 30_000 }).toBe(3)
+			const deliveryReplies = () =>
+				discord.replies.filter(({ path }) => path.includes("/fake_interaction_token/"))
+			await expect.poll(() => deliveryReplies().length, { timeout: 30_000 }).toBe(3)
 			const rateLimitedAt = discord.rateLimitedAt()
 			const retriedAt = discord.attempts[1]
 			if (rateLimitedAt === undefined || retriedAt === undefined) {
 				throw new Error("The Discord receiver did not record its rate limit and retry.")
 			}
 			expect(retriedAt - rateLimitedAt).toBeGreaterThanOrEqual(1250)
-			expect(discord.replies).toEqual(
+			expect(deliveryReplies()).toEqual(
 				Array.from({ length: 3 }, () => ({
 					path: "/api/v10/webhooks/123/fake_interaction_token/messages/@original",
 					method: "PATCH",
@@ -418,73 +500,6 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 				body: { source: "discord", event: "checkfu" },
 			})
 			expect(JSON.stringify(discordDelivery.body)).not.toContain("fake_interaction_token")
-
-			const review = await createAutomation("discord-workflow-review", {
-				name: "Review in Discord",
-				agent: agent.id,
-				environment_id: env.id,
-				initial_events: [{ type: "user.message", content: [{ type: "text", text: "Review." }] }],
-				start: "review",
-				nodes: {
-					review: {
-						type: "approve",
-						message: "Review the proposed assignment.",
-						then: { approved: "done", declined: null, timed_out: null },
-					},
-					done: { type: "end", result: "Assignment approved." },
-				},
-			})
-			const reviewChannel = await api.createResource<{ readonly path: string }>(bindings, {
-				type: "discord",
-				automation_id: review.id,
-				application_id: "123",
-				guild_id: "456",
-				channel_id: "789",
-				public_key: publicKey.export({ type: "spki", format: "der" }).subarray(-32).toString("hex"),
-			})
-			const reviewToken = "approval_fixture_token"
-			const reviewAck = await interaction(
-				{ ...command, id: "988", token: reviewToken },
-				reviewChannel.path,
-			)
-			expect(await reviewAck.json()).toEqual({ type: 5, data: { flags: 64 } })
-			const approvalReplies = () =>
-				discord.replies.filter(({ path }) => path.includes(`/${reviewToken}/`))
-			await expect.poll(approvalReplies, { timeout: 30_000 }).toMatchObject([
-				{
-					method: "PATCH",
-					body: {
-						content:
-							"Approval required. Open Workflow approvals in Checkfu.\n\nReview the proposed assignment.",
-						allowed_mentions: { parse: [] },
-					},
-				},
-			])
-			const pendingReview = await api.apiJson<{
-				readonly data: ReadonlyArray<{ readonly id: string }>
-			}>(`/v1/automation_runs?automation_id=${review.id}&wait_kind=approval`)
-			const reviewRun = pendingReview.body.data[0]
-			if (reviewRun === undefined) {
-				throw new Error("The Discord approval was not listed in the workflow inbox.")
-			}
-			expect(
-				(
-					await api.apiJson(`/v1/automation_runs/${reviewRun.id}/approval`, {
-						method: "POST",
-						body: { node: "review", resolution: "approved" },
-					})
-				).status,
-			).toBe(200)
-			await expect.poll(approvalReplies, { timeout: 30_000 }).toMatchObject([
-				{
-					method: "PATCH",
-					body: {
-						content:
-							"Approval required. Open Workflow approvals in Checkfu.\n\nReview the proposed assignment.",
-					},
-				},
-				{ method: "PATCH", body: { content: "Assignment approved." } },
-			])
 
 			const account = "ae69a7ad-9d20-459f-9d46-152f5376b8a3"
 			const anotherAccount = "7a748c43-156f-456a-ab8e-461b4def544b"

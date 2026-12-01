@@ -111,6 +111,21 @@ it.skipIf(!required && !chrome)(
 							}
 							await click("Sign in")
 							await click("Edit workflow")
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+									const recipes = [...document.querySelectorAll("summary")].find(summary => summary.textContent.trim() === "Start with a recipe")
+									if (!recipes) return false
+									recipes.parentElement.open = true
+									return true
+								})()`),
+								"the workflow recipe gallery",
+							)
+							await click("Revise a draft against criteria")
+							await see("next_action")
+							await click("Cancel")
+							expect((await client.automations.retrieve(automation.id)).start).toBe("agent")
+							await click("Edit workflow")
 							await click("Add condition")
 							await fill("workflow-sample", '{"action":"closed","title":"Log in"}')
 							await click("Test workflow")
@@ -195,7 +210,7 @@ it.skipIf(!required && !chrome)(
 							await see("Answer saved")
 							await click("Compare thresholds")
 							await see("1 labelled examples")
-							await click("Edit platform events")
+							await click("Edit triggers")
 							await until(
 								() =>
 									evaluate<boolean>(`(() => {
@@ -209,14 +224,19 @@ it.skipIf(!required && !chrome)(
 							)
 							await fill("platform-event-dedupe", "{{trigger.body.resource.id}}")
 							await click("Add event")
-							await click("Save events")
-							await until(
-								async () =>
-									(await client.automations.retrieve(automation.id)).platform_triggers?.[0]
-										?.event === "memory_store.created",
-								"saving the platform trigger",
-							)
-							await see("Edit platform events")
+							await fill("poll-url", "https://poll.example.com/feed")
+							await fill("poll-interval", "86400")
+							await fill("poll-cursor", "offset")
+							await click("Save triggers")
+							await until(async () => {
+								const saved = await client.automations.retrieve(automation.id)
+								return (
+									saved.platform_triggers?.[0]?.event === "memory_store.created" &&
+									saved.polling?.every_seconds === 86_400 &&
+									saved.polling.cursor_parameter === "offset"
+								)
+							}, "saving the event and polling triggers")
+							await see("Edit triggers")
 							const review = await client.waitForPending(
 								await client.automations.create(
 									{

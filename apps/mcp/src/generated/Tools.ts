@@ -3667,6 +3667,50 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							},
 							maxItems: 16,
 						},
+						polling: {
+							anyOf: [
+								{
+									type: "object",
+									properties: {
+										url: {
+											type: "string",
+											maxLength: 4096,
+										},
+										every_seconds: {
+											type: "integer",
+											minimum: 60,
+											maximum: 86400,
+										},
+										cursor_parameter: {
+											type: "string",
+											pattern: "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+										},
+										credential: {
+											type: "object",
+											properties: {
+												vault_id: {
+													type: "string",
+													minLength: 1,
+													maxLength: 256,
+												},
+												credential_id: {
+													type: "string",
+													minLength: 1,
+													maxLength: 256,
+												},
+											},
+											required: ["vault_id", "credential_id"],
+											additionalProperties: false,
+										},
+									},
+									required: ["url", "every_seconds"],
+									additionalProperties: false,
+								},
+								{
+									type: "null",
+								},
+							],
+						},
 					},
 					required: ["name", "agent", "environment_id", "initial_events"],
 					additionalProperties: false,
@@ -5642,7 +5686,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							properties: {
 								type: {
 									type: "string",
-									enum: ["manual", "schedule", "incoming", "platform"],
+									enum: ["manual", "schedule", "incoming", "platform", "poll"],
 								},
 								source: {
 									type: "string",
@@ -7819,6 +7863,50 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								additionalProperties: false,
 							},
 							maxItems: 16,
+						},
+						polling: {
+							anyOf: [
+								{
+									type: "object",
+									properties: {
+										url: {
+											type: "string",
+											maxLength: 4096,
+										},
+										every_seconds: {
+											type: "integer",
+											minimum: 60,
+											maximum: 86400,
+										},
+										cursor_parameter: {
+											type: "string",
+											pattern: "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+										},
+										credential: {
+											type: "object",
+											properties: {
+												vault_id: {
+													type: "string",
+													minLength: 1,
+													maxLength: 256,
+												},
+												credential_id: {
+													type: "string",
+													minLength: 1,
+													maxLength: 256,
+												},
+											},
+											required: ["vault_id", "credential_id"],
+											additionalProperties: false,
+										},
+									},
+									required: ["url", "every_seconds"],
+									additionalProperties: false,
+								},
+								{
+									type: "null",
+								},
+							],
 						},
 					},
 					additionalProperties: false,

@@ -5,11 +5,13 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import { AutomationArchived } from "./ArchiveAutomation.command.ts"
 import { Automation } from "./Automation.aggregate.ts"
+import { RequestAutomationPoll } from "./AutomationPoll.command.ts"
 import { SCHEDULE_EXHAUSTED } from "./AutomationTypes.ts"
 import { AutomationView } from "./AutomationView.view.ts"
 import { AutomationCreated } from "./CreateAutomation.command.ts"
 import { AutomationScheduleFiringOmitted, FireAutomation } from "./FireAutomation.command.ts"
 import { AutomationPaused } from "./PauseAutomation.command.ts"
+import { automationPollKey, decodeAutomationPolling } from "./Polling.ts"
 import { AutomationFired } from "./RunAutomation.command.ts"
 import { SuspendAutomation } from "./SuspendAutomation.command.ts"
 import { AutomationUnpaused } from "./ResumeAutomation.command.ts"
@@ -42,6 +44,30 @@ const reconcileAutomationAlarm = Effect.gen(function* () {
 	return Effect.fn(function* ({ source, state, event }: ArmTrigger) {
 		if (state === null) {
 			return
+		}
+		if (
+			state.status === "active" &&
+			(event._tag === "automation.created" ||
+				event._tag === "automation.updated" ||
+				event._tag === "automation.unpaused")
+		) {
+			const polling = decodeAutomationPolling(state.polling)
+			if (polling !== undefined) {
+				const { revision, activation } = state
+				const scheduled_at = DateTime.toEpochMillis(state.updated_at) + polling.every_seconds * 1000
+				yield* automations.schedule(
+					new RequestAutomationPoll({
+						automation_id: source.id,
+						revision,
+						activation,
+						scheduled_at,
+					}),
+					{
+						at: DateTime.makeUnsafe(scheduled_at),
+						commandId: automationPollKey(revision, activation, scheduled_at),
+					},
+				)
+			}
 		}
 		const next = state.upcoming[0]
 		const unschedule = (key: string) =>
@@ -84,6 +110,9 @@ const reconcileAutomationAlarm = Effect.gen(function* () {
 			return
 		}
 		if (next === undefined) {
+			if (state.polling !== undefined || state.platform_triggers !== undefined) {
+				return
+			}
 			yield* automations.send(
 				new SuspendAutomation({
 					automation_id: source.id,

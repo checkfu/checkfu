@@ -23,6 +23,7 @@ import {
 import { AutomationAlreadyExists, AutomationCreated } from "./CreateAutomation.command.ts"
 import { AutomationGraphText } from "./Graph.ts"
 import { PlatformAutomationConfigText } from "./PlatformAutomationTrigger.ts"
+import { AutomationPollingText } from "./Polling.ts"
 
 export class AutomationLimitReached extends Domain.Rejection(
 	"AutomationLimitReached",
@@ -67,6 +68,7 @@ export class AdmitAutomation extends Domain.Command("AdmitAutomation", {
 		session_inputs: Schema.optionalKey(AutomationSessionInputsText),
 		graph: Schema.optionalKey(AutomationGraphText),
 		platform_triggers: Schema.optionalKey(PlatformAutomationConfigText),
+		polling: Schema.optionalKey(AutomationPollingText),
 	},
 	events: [AutomationCreated, AutomationSlotReserved],
 	rejects: [

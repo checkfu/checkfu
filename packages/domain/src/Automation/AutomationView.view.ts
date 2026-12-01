@@ -9,9 +9,11 @@ import * as Schema from "effect/Schema"
 import * as Struct from "effect/Struct"
 import { AutomationArchived } from "./ArchiveAutomation.command.ts"
 import { Automation } from "./Automation.aggregate.ts"
+import { AutomationPollSettled } from "./AutomationPoll.command.ts"
 import { AutomationCreated } from "./CreateAutomation.command.ts"
 import { AutomationGraphText } from "./Graph.ts"
 import { PlatformAutomationConfigText } from "./PlatformAutomationTrigger.ts"
+import { AutomationPollingText } from "./Polling.ts"
 import { AutomationScheduleFiringOmitted } from "./FireAutomation.command.ts"
 import { AutomationPaused } from "./PauseAutomation.command.ts"
 import { AutomationRunStarted } from "./RecordAutomationRunStarted.command.ts"
@@ -31,6 +33,10 @@ export const AutomationViewState = Schema.Struct({
 	session_inputs: Schema.optionalKey(AutomationSessionInputsText),
 	graph: Schema.optionalKey(AutomationGraphText),
 	platform_triggers: Schema.optionalKey(PlatformAutomationConfigText),
+	polling: Schema.optionalKey(AutomationPollingText),
+	last_poll: Schema.optionalKey(
+		Schema.Struct({ at: Schema.DateTimeUtc, problem: Schema.NullOr(Schema.String) }),
+	),
 	started_count: NonNegativeInt,
 	skipped_count: NonNegativeInt,
 })
@@ -49,7 +55,7 @@ const upcomingAfter = (schedule: AutomationSnapshot["schedule"], at: DateTime.Ut
 }
 
 export class AutomationView extends Domain.View("AutomationView", {
-	version: 12,
+	version: 13,
 	from: [Automation],
 	key: Automation,
 	state: Schema.NullOr(AutomationViewState),
@@ -60,6 +66,7 @@ export class AutomationView extends Domain.View("AutomationView", {
 		AutomationUpdated,
 		AutomationFired,
 		AutomationScheduleFiringOmitted,
+		AutomationPollSettled,
 		AutomationRunStarted,
 		AutomationRunSkipped,
 		AutomationPaused,
@@ -81,6 +88,7 @@ export class AutomationView extends Domain.View("AutomationView", {
 						schedule: e.schedule,
 						...(e.session_inputs === undefined ? {} : { session_inputs: e.session_inputs }),
 						...(e.graph === undefined ? {} : { graph: e.graph }),
+						...(e.polling === undefined ? {} : { polling: e.polling }),
 						...(e.platform_triggers === undefined
 							? {}
 							: { platform_triggers: e.platform_triggers }),
@@ -116,7 +124,17 @@ export class AutomationView extends Domain.View("AutomationView", {
 			state === null || state.status === "archived"
 				? state
 				: {
-						...Struct.omit(state, ["session_inputs", "graph", "platform_triggers"]),
+						...Struct.omit(state, [
+							"session_inputs",
+							"graph",
+							"platform_triggers",
+							"polling",
+							"last_poll",
+						]),
+						...(e.polling === undefined ? {} : { polling: e.polling }),
+						...(e.polling === state.polling && state.last_poll !== undefined
+							? { last_poll: state.last_poll }
+							: {}),
 						...(e.session_inputs === undefined ? {} : { session_inputs: e.session_inputs }),
 						...(e.graph === undefined ? {} : { graph: e.graph }),
 						...(e.platform_triggers === undefined
@@ -178,6 +196,8 @@ export class AutomationView extends Domain.View("AutomationView", {
 					},
 		"automation.run_skipped": (state) =>
 			state === null ? null : { ...state, skipped_count: state.skipped_count + 1 },
+		"automation.poll_settled": (state, e, ctx) =>
+			state === null ? null : { ...state, last_poll: { at: ctx.at, problem: e.problem } },
 		"automation.run_started": (state) =>
 			state === null ? null : { ...state, started_count: state.started_count + 1 },
 		"automation.run_failed": (state) => state,

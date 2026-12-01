@@ -1,5 +1,10 @@
 import { Effect, Schema } from "effect"
-import { AutomationGraph, DEFAULT_AUTOMATION_GRAPH } from "@checkfu/sdk/Schemas"
+import {
+	AutomationGraph,
+	AutomationIncomingTrigger,
+	AutomationPolling,
+	DEFAULT_AUTOMATION_GRAPH,
+} from "@checkfu/sdk/Schemas"
 import { AutomationPlatformTriggers } from "@checkfu/sdk/AutomationTriggers"
 import { AutomationMounts, Workspace } from "./WorkspaceData.ts"
 
@@ -70,6 +75,13 @@ export const Automation = Schema.Struct({
 	),
 	upcoming_runs_at: Schema.Array(Schema.String),
 	platform_triggers: Schema.optionalKey(AutomationPlatformTriggers),
+	triggers: Schema.optionalKey(
+		Schema.Struct({ incoming: Schema.Array(AutomationIncomingTrigger) }),
+	),
+	polling: Schema.optionalKey(AutomationPolling),
+	last_poll: Schema.optionalKey(
+		Schema.Struct({ at: Schema.String, problem: Schema.NullOr(Schema.String) }),
+	),
 })
 export type Automation = typeof Automation.Type
 

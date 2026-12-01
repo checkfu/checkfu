@@ -26,7 +26,7 @@ import { SessionsChanged } from "../effect-ui/SessionCache.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { signInSearch } from "../return-to.ts"
 import { automationInputs } from "./AutomationInputs.ts"
-import { AutomationPlatformTriggers } from "./AutomationPlatformTriggers.ts"
+import { AutomationTriggerSettings } from "./AutomationTriggerSettings.ts"
 import { AutomationWorkflow, automationTrace } from "./AutomationWorkflow.ts"
 import { automationPathMap } from "./AutomationWorkflowMap.ts"
 import { AutomationDecisionFeedback } from "./AutomationDecisionFeedback.ts"
@@ -454,7 +454,9 @@ export const Automation = Html.component({
 												? "On request"
 												: trigger.type === "platform"
 													? "Platform event"
-													: `Scheduled for ${firingLabel(trigger.scheduled_at, zone)}`,
+													: trigger.type === "poll"
+														? "Polling"
+														: `Scheduled for ${firingLabel(trigger.scheduled_at, zone)}`,
 									},
 									{
 										key: "status",
@@ -752,11 +754,17 @@ export const Automation = Html.component({
 									]),
 									...Description(h, "Created", [timeAgo(automation.created_at)]),
 								]),
-								AutomationPlatformTriggers(h, {
+								AutomationTriggerSettings(h, {
 									props: {
 										id: automation.id,
 										revision: automation.revision,
 										triggers: automation.platform_triggers ?? [],
+										incoming: automation.triggers?.incoming ?? [],
+										integrations_href: endpoint,
+										polling: automation.polling ?? null,
+										...(automation.last_poll === undefined
+											? {}
+											: { last_poll: automation.last_poll }),
 										archived,
 									},
 								}),

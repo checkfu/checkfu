@@ -24,6 +24,7 @@ import {
 } from "./AutomationTypes.ts"
 import { AutomationGraphText } from "./Graph.ts"
 import { PlatformAutomationConfigText } from "./PlatformAutomationTrigger.ts"
+import { AutomationPollingText } from "./Polling.ts"
 
 const AutomationConfiguration = {
 	name: AutomationName,
@@ -33,6 +34,7 @@ const AutomationConfiguration = {
 	session_inputs: Schema.optionalKey(AutomationSessionInputsText),
 	graph: Schema.optionalKey(AutomationGraphText),
 	platform_triggers: Schema.optionalKey(PlatformAutomationConfigText),
+	polling: Schema.optionalKey(AutomationPollingText),
 }
 
 export class AutomationUpdated extends Domain.Event("automation.updated", {

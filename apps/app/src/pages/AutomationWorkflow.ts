@@ -21,6 +21,7 @@ import { AgentCredentials } from "../effect-ui/AgentData.ts"
 import { valueOf } from "../effect-ui/query-result.ts"
 import type { CredentialChoice } from "../model-provider-credentials.ts"
 import { automationWorkflowMap } from "./AutomationWorkflowMap.ts"
+import { workflowRecipeIds, workflowRecipes } from "./AutomationWorkflowRecipes.ts"
 
 const styles = stylex.create({
 	stack: { display: "flex", flexDirection: "column", gap: space.md },
@@ -59,6 +60,7 @@ const Message = UiSchema.TaggedEnum({
 	Open: {},
 	Close: {},
 	ShowYaml: {},
+	Recipe: { id: Schema.Literals(workflowRecipeIds) },
 	ToggleMap: {},
 	SelectNode: { node: Schema.String },
 	Yaml: { text: Schema.String },
@@ -607,6 +609,18 @@ export const AutomationWorkflow = Html.component({
 					baseRevision: $.props.revision,
 					basePrompt: $.props.prompt,
 				}),
+			Recipe: ($, { id }) => {
+				const recipe = workflowRecipes[id]
+				return $.evolve({
+					graph: recipe.graph,
+					selected: recipe.graph.start,
+					prompt: recipe.prompt ?? $.model.prompt,
+					sample: JSON.stringify(recipe.sample, null, 2),
+					sampleMeta: { body: recipe.sample },
+					preview: null,
+					error: null,
+				})
+			},
 			Close: ($) => $.evolve({ editing: false, source: null, error: null, preview: null }),
 			ShowYaml: ($) => $.evolve({ source: automationGraphYaml($.model.graph), error: null }),
 			ToggleMap: ($) => $.evolve({ map: !$.model.map }),
@@ -716,6 +730,22 @@ export const AutomationWorkflow = Html.component({
 							model.editing || h.props.archived ? null : button("Edit workflow", Message.Open()),
 						),
 					model.error === null ? null : Callout(h, "error", [model.error]),
+					model.editing && defaultGraph && model.source === null
+						? h.details.children(
+								h.summary.children("Start with a recipe"),
+								h.ul.attrs(sx(styles.stack)).children(
+									workflowRecipeIds.map((id) => {
+										const recipe = workflowRecipes[id]
+										return h.li
+											.key(id)
+											.children(
+												button(recipe.title, Message.Recipe({ id })),
+												h.p.attrs(sx(ui.hint)).children(recipe.description),
+											)
+									}),
+								),
+							)
+						: null,
 					model.source !== null && model.editing
 						? [
 								text(

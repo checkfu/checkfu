@@ -23,10 +23,8 @@ import { AutomationCapacityScope } from "./AutomationCapacityScope.ts"
 import { AutomationRunView } from "@checkfu/domain/Automation/AutomationRunView.view"
 import { pendingRun, pendingRuns } from "@checkfu/domain/Automation/AutomationRunLedger"
 import { AutomationRunControl } from "@checkfu/domain/Automation/AutomationRunControl.aggregate"
-import {
-	RequestAutomationRunCancellation,
-	decodeRecordedSteps,
-} from "@checkfu/domain/Automation/AutomationRunLifecycle.command"
+import { RequestAutomationRunCancellation } from "@checkfu/domain/Automation/AutomationRunLifecycle.command"
+import { makeAutomationRunProgressReader } from "@checkfu/domain/Automation/AutomationRunProgress.view"
 import { ResolveAutomationRunWait } from "@checkfu/domain/Automation/AutomationRunWait.command"
 import {
 	AutomationDecisionFeedback,
@@ -37,6 +35,10 @@ import {
 import { calibrateDecision, runProbabilities } from "@checkfu/domain/Automation/DecisionCalibration"
 import { AutomationView } from "@checkfu/domain/Automation/AutomationView.view"
 import type { AutomationSnapshot } from "@checkfu/domain/Automation/AutomationView.view"
+import {
+	decodeAutomationPolling,
+	encodeAutomationPolling,
+} from "@checkfu/domain/Automation/Polling"
 import {
 	decodePlatformAutomationConfig,
 	encodePlatformAutomationConfig,
@@ -67,6 +69,7 @@ import type {
 	AutomationRunSkipped,
 } from "@checkfu/domain/Automation/RouteAutomationRun.command"
 import { RunAutomation } from "@checkfu/domain/Automation/RunAutomation.command"
+import type { AutomationFired } from "@checkfu/domain/Automation/RunAutomation.command"
 import {
 	firingsAhead,
 	isUsableAutomationSchedule,
@@ -127,6 +130,7 @@ import {
 	SystemOneJudgmentLive,
 } from "../Judgment/SystemOne.ts"
 import { optionalSecret } from "../Secrets.ts"
+import { Inbound } from "../Incoming/Inbound.ts"
 import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import { creationTimeRange, listPage, makeLister } from "./Listing.ts"
@@ -147,7 +151,13 @@ export const AutomationReadWaitTimeout = Context.Reference<Duration.Input>(
 	{ defaultValue: () => "5 seconds" },
 )
 
-const automationResource = (snapshot: AutomationSnapshot, now: number): AutomationResource => {
+type IncomingTriggers = NonNullable<AutomationResource["triggers"]>["incoming"]
+
+const automationResource = (
+	snapshot: AutomationSnapshot,
+	now: number,
+	incoming: IncomingTriggers = [],
+): AutomationResource => {
 	const {
 		agent_id,
 		agent_version,
@@ -160,15 +170,24 @@ const automationResource = (snapshot: AutomationSnapshot, now: number): Automati
 		session_inputs,
 		graph,
 		platform_triggers,
+		polling,
 		...rest
 	} = snapshot
+	const poll = decodeAutomationPolling(polling)
+	const platform = decodePlatformAutomationConfig(platform_triggers)
 	return {
 		...rest,
 		...sessionInputsOfSnapshot(session_inputs),
 		...graphOfSnapshot(graph),
-		...(platform_triggers === undefined
-			? {}
-			: { platform_triggers: decodePlatformAutomationConfig(platform_triggers) }),
+		...(platform_triggers === undefined ? {} : { platform_triggers: platform }),
+		...(poll === undefined ? {} : { polling: poll }),
+		triggers: {
+			manual: true,
+			schedule: snapshot.schedule,
+			platform,
+			polling: poll !== undefined,
+			incoming,
+		},
 		agent: { id: agent_id, version: agent_version },
 		initial_events: [{ type: "user.message" as const, content: [{ type: "text" as const, text }] }],
 		run_count: runs,
@@ -178,6 +197,14 @@ const automationResource = (snapshot: AutomationSnapshot, now: number): Automati
 				: [],
 	}
 }
+
+const runTriggerOf = ({
+	trigger,
+	scheduled_at,
+}: Pick<AutomationFired, "trigger" | "scheduled_at">): AutomationRun["trigger"] =>
+	scheduled_at === null
+		? { type: trigger === "schedule" ? "manual" : trigger }
+		: { type: "schedule", scheduled_at: DateTime.makeUnsafe(scheduled_at) }
 
 const automationRunResource = (
 	automation_id: AutomationId,
@@ -213,13 +240,7 @@ const automationRunResource = (
 	...(entry.event._tag === "automation.run_completed" && entry.event.result !== undefined
 		? { result: entry.event.result }
 		: {}),
-	trigger:
-		entry.event.scheduled_at === null
-			? { type: entry.event.trigger === "platform" ? ("platform" as const) : ("manual" as const) }
-			: {
-					type: "schedule" as const,
-					scheduled_at: DateTime.makeUnsafe(entry.event.scheduled_at),
-				},
+	trigger: runTriggerOf(entry.event),
 	agent: { id: entry.event.agent_id, version: entry.event.agent_version },
 	session_id: entry.event._tag === "automation.run_started" ? entry.event.session_id : null,
 	error: entry.event._tag === "automation.run_failed" ? entry.event.error : null,
@@ -441,8 +462,8 @@ const testAutomation = Effect.fnUntraced(function* ({
 	const context = {
 		type:
 			trigger.type ??
-			(trigger.source === "platform"
-				? "platform"
+			(trigger.source === "platform" || trigger.source === "poll"
+				? trigger.source
 				: trigger.source === undefined
 					? "manual"
 					: "incoming"),
@@ -531,6 +552,27 @@ const runEvent = {
 const present = (snapshot: AutomationSnapshot) =>
 	Effect.map(Clock.currentTimeMillis, (now) => automationResource(snapshot, now))
 
+const presentWithIncoming = Effect.fnUntraced(function* (snapshot: AutomationSnapshot) {
+	const inbound = yield* Inbound
+	const incoming: Array<IncomingTriggers[number]> = []
+	if (inbound !== null) {
+		let cursor: string | undefined
+		for (;;) {
+			const page = yield* inbound.list(cursor)
+			for (const { automation_id, id, type, event } of page.data) {
+				if (automation_id === snapshot.id) {
+					incoming.push({ id, type, ...(event === undefined ? {} : { event }) })
+				}
+			}
+			if (page.next_page === null) {
+				break
+			}
+			cursor = page.next_page
+		}
+	}
+	return automationResource(snapshot, yield* Clock.currentTimeMillis, incoming)
+})
+
 export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (handlers) =>
 	Effect.gen(function* () {
 		const admission = yield* AdmitAutomationDecision
@@ -540,6 +582,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		const automationViews = yield* AutomationView
 		const automationRuns = yield* AutomationRunView
 		const controls = yield* AutomationRunControl
+		const readProgress = yield* makeAutomationRunProgressReader
 		const feedback = yield* AutomationDecisionFeedback
 		const list = yield* makeLister
 		const digest = yield* Digest.Digest
@@ -801,7 +844,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			) {
 				return null
 			}
-			const steps = decodeRecordedSteps(status.steps)
+			const steps = yield* readProgress(raw, status.step_count ?? 0).pipe(Effect.orDie)
 			return {
 				id: raw,
 				automation_id: id,
@@ -814,10 +857,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 							? ("queued" as const)
 							: ("running" as const),
 				...(fired.parent === undefined ? {} : { parent_run_id: fired.parent.run_id }),
-				trigger:
-					fired.scheduled_at === null
-						? { type: fired.trigger === "platform" ? ("platform" as const) : ("manual" as const) }
-						: { type: "schedule" as const, scheduled_at: DateTime.makeUnsafe(fired.scheduled_at) },
+				trigger: runTriggerOf(fired),
 				agent: { id: snapshot.agent_id, version: snapshot.agent_version },
 				steps:
 					wait === null
@@ -1165,6 +1205,10 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const text = yield* textOf(payload.initial_events)
 			yield* validateGraph(graph, text)
 			const platform_triggers = encodePlatformAutomationConfig(payload.platform_triggers ?? [])
+			const polling =
+				payload.polling === undefined || payload.polling === null
+					? undefined
+					: encodeAutomationPolling(payload.polling)
 			const command = {
 				// Keep the create receipt compatible when a deployment changes capacity assignment.
 				capacity_id: AUTOMATION_CAPACITY,
@@ -1178,6 +1222,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				...(yield* storedSessionInputs(inputs)),
 				...(yield* storedGraph(graph)),
 				...(platform_triggers === undefined ? {} : { platform_triggers }),
+				...(polling === undefined ? {} : { polling }),
 			}
 			const identity = yield* createIdentity(digest, random, {
 				resource: "automation",
@@ -1287,6 +1332,12 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					payload.platform_triggers === undefined
 						? current.platform_triggers
 						: encodePlatformAutomationConfig(payload.platform_triggers)
+				const polling =
+					payload.polling === undefined
+						? current.polling
+						: payload.polling === null
+							? undefined
+							: encodeAutomationPolling(payload.polling)
 				yield* validateGraph(graph, text ?? current.text)
 				if (graphChanged) {
 					yield* requireJudgment(graph)
@@ -1332,6 +1383,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					!sameSessionInputs(inputs, currentInputs),
 					graphChanged,
 					platform_triggers !== current.platform_triggers,
+					polling !== current.polling,
 				].includes(true)
 				const receipt = yield* updates.send(
 					new UpdateAutomation({
@@ -1341,6 +1393,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						...(yield* storedSessionInputs(inputs)),
 						...(yield* storedGraph(graph)),
 						...(platform_triggers === undefined ? {} : { platform_triggers }),
+						...(polling === undefined ? {} : { polling }),
 						content_changed,
 					}),
 				)
@@ -1492,7 +1545,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				).pipe(handled),
 			)
 			.handle("get", ({ params }) =>
-				Effect.flatMap(currentOf(params.automation_id), present).pipe(handled),
+				Effect.flatMap(currentOf(params.automation_id), presentWithIncoming).pipe(handled),
 			)
 			.handle("pause", ({ params }) => pause(params.automation_id).pipe(handled))
 			.handle("unpause", ({ params }) => unpause(params.automation_id).pipe(handled))

@@ -8,7 +8,7 @@ import {
 	MAX_MACHINE_CREDENTIAL_ENV_LENGTH,
 	isReservedMachineEnv,
 } from "./MachineCredentialEnv.ts"
-import { isLocalOrPrivateHost } from "./WebhookUrl.ts"
+import { isLocalOrPrivateHost, isPublicHttpsWebhookUrl } from "./WebhookUrl.ts"
 
 export { matchesAnyTarget, matchesBinding } from "./CredentialTarget.ts"
 
@@ -1195,7 +1195,7 @@ export const AutomationOnceSchedule = Schema.Struct({
 export const AutomationSchedule = Schema.Union([AutomationCronSchedule, AutomationOnceSchedule])
 export type AutomationSchedule = typeof AutomationSchedule.Type
 
-export const AutomationTrigger = Schema.Literals(["schedule", "manual", "platform"])
+export const AutomationTrigger = Schema.Literals(["schedule", "manual", "platform", "poll"])
 export type AutomationTrigger = typeof AutomationTrigger.Type
 export {
 	AUTOMATION_PLATFORM_EVENTS,
@@ -1377,6 +1377,25 @@ export const AutomationHttpNode = Schema.Struct({
 	then: AutomationActionExits,
 }).annotate({ identifier: "AutomationHttpNode" })
 export type AutomationHttpNode = typeof AutomationHttpNode.Type
+
+export const MIN_AUTOMATION_POLL_SECONDS = 60
+export const MAX_AUTOMATION_POLL_SECONDS = 86_400
+
+export const AutomationPolling = Schema.Struct({
+	url: Schema.String.check(
+		Schema.isMaxLength(4096),
+		Schema.makeFilter(isPublicHttpsWebhookUrl, { expected: "a public HTTPS URL" }),
+	),
+	every_seconds: PositiveInt.check(
+		Schema.isGreaterThanOrEqualTo(MIN_AUTOMATION_POLL_SECONDS),
+		Schema.isLessThanOrEqualTo(MAX_AUTOMATION_POLL_SECONDS),
+	),
+	cursor_parameter: Schema.optionalKey(
+		Schema.String.check(Schema.isPattern(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/u)),
+	),
+	credential: AutomationHttpNode.fields.credential,
+})
+export type AutomationPolling = typeof AutomationPolling.Type
 
 export const AutomationToolTarget = Schema.Union([
 	Schema.Struct({
@@ -2339,11 +2358,16 @@ export const InboundBinding = Schema.Struct({
 	signing_secret: Schema.optionalKey(Schema.String.annotate({ format: "password" })),
 })
 export type InboundBinding = typeof InboundBinding.Type
-const InboundBindingSummary = Schema.Struct({
+export const InboundBindingSummary = Schema.Struct({
 	...inboundBindingFields,
 	event: Schema.optionalKey(Schema.String),
 	source_account: Schema.optionalKey(Schema.String),
 	needs_signing_secret: Schema.optionalKey(Schema.Boolean),
+})
+export const AutomationIncomingTrigger = Schema.Struct({
+	id: InboundBindingId,
+	type: inboundBindingFields.type,
+	event: Schema.optionalKey(Schema.String),
 })
 export const InboundBindingPage = Schema.Struct({
 	data: Schema.Array(InboundBindingSummary),
