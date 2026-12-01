@@ -130,12 +130,7 @@ export type AgentHarness = typeof AgentHarness.Type
 export const ProviderCredentialId = Schema.String.check(Schema.isPattern(/^pcrd_[0-9a-f]{32}$/u))
 export type ProviderCredentialId = typeof ProviderCredentialId.Type
 
-export const ProviderCredentialProvider = Schema.Literals([
-	"openai",
-	"anthropic",
-	"openrouter",
-	"typesafe",
-])
+export const ProviderCredentialProvider = Schema.Literals(["openai", "anthropic", "openrouter"])
 export type ProviderCredentialProvider = typeof ProviderCredentialProvider.Type
 
 export const AgentModel = Schema.Struct({ id: NonEmptyString })
@@ -1288,7 +1283,6 @@ export const AutomationNode = Schema.Union([
 		model: Schema.optionalKey(
 			Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_AUTOMATION_MODEL_LENGTH)),
 		),
-		provider_credential_id: Schema.optionalKey(ProviderCredentialId),
 		then: Schema.Record(AutomationNodeId, AutomationTarget),
 	}),
 ])

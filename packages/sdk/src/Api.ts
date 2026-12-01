@@ -72,7 +72,10 @@ import {
 	AutomationId,
 	AutomationDescription,
 	AutomationName,
+	AutomationNodeId,
+	AutomationNodes,
 	AutomationRunError,
+	AutomationRunStep,
 	AutomationSchedule,
 	CronExpression,
 	AutomationSnapshot,
@@ -992,6 +995,17 @@ const AutomationInitialEvents = Schema.Array(AutomationInitialEvent).check(
 	Schema.isMaxLength(1),
 )
 
+const automationGraphFields = {
+	start: AutomationNodeId.annotate({
+		description:
+			'The node each run begins at. Defaults to "agent", the node that runs the automation\'s agent.',
+	}),
+	nodes: AutomationNodes.annotate({
+		description:
+			'What a run does before its agent starts, as nodes keyed by a name. An "agent" node runs the automation\'s agent in a new session. An "if" node compares values from the trigger and takes its first matching case, or else. A "decide" node asks a decision model one typed question about its input and takes the exit its answer names: yes, no or unsure for yes_no; an option name or unsure for choose; pass, fail or unsure for score. Every exit names the next node, or null to end the run without starting the agent. Text may reference the trigger with {{trigger.type}}, {{trigger.source}}, {{trigger.event}} and {{trigger.body.path}}. Send start and nodes together.',
+	}),
+}
+
 export const CreateAutomationBody = Schema.Struct({
 	name: AutomationName.annotate({ description: "Human-readable automation name" }),
 	description: Schema.optionalKey(
@@ -1015,6 +1029,8 @@ export const CreateAutomationBody = Schema.Struct({
 	mcp_server_credentials: Schema.optionalKey(automationSessionFields.mcp_server_credentials),
 	machine_credentials: Schema.optionalKey(automationSessionFields.machine_credentials),
 	custom_tools: Schema.optionalKey(automationSessionFields.custom_tools),
+	start: Schema.optionalKey(automationGraphFields.start),
+	nodes: Schema.optionalKey(automationGraphFields.nodes),
 })
 export type CreateAutomationBody = typeof CreateAutomationBody.Type
 
@@ -1075,6 +1091,8 @@ export const UpdateAutomationBody = Schema.Struct({
 		}),
 	),
 	custom_tools: Schema.optionalKey(automationSessionFields.custom_tools),
+	start: Schema.optionalKey(automationGraphFields.start),
+	nodes: Schema.optionalKey(automationGraphFields.nodes),
 })
 export type UpdateAutomationBody = typeof UpdateAutomationBody.Type
 
@@ -1386,6 +1404,7 @@ export const AutomationResource = Schema.Struct({
 	agent: Schema.Struct({ id: Schema.String, version: PositiveInt }),
 	initial_events: AutomationInitialEvents,
 	...AutomationSessionInputs.fields,
+	...automationGraphFields,
 	run_count: Schema.Int,
 	upcoming_runs_at: Schema.Array(Schema.DateTimeUtc),
 })
@@ -1396,7 +1415,14 @@ export const AutomationRunResource = Schema.Struct({
 	type: Schema.Literal("automation_run"),
 	automation_id: AutomationId,
 	run: PositiveInt,
-	status: Schema.Literals(["started", "failed"]),
+	status: Schema.Literals(["started", "failed", "skipped"]).annotate({
+		description:
+			"started: the run opened its session. skipped: the automation's nodes ended the run before its agent. failed: the run could not start.",
+	}),
+	steps: Schema.Array(AutomationRunStep).annotate({
+		description:
+			"The nodes the run passed through, in order, with the exit each took. A decide step carries the probability the model gave each answer.",
+	}),
 	trigger: Schema.Union([
 		Schema.Struct({ type: Schema.Literal("schedule"), scheduled_at: Schema.DateTimeUtc }),
 		Schema.Struct({ type: Schema.Literal("manual") }),

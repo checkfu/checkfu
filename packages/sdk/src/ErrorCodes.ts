@@ -5,6 +5,7 @@ export const ERROR_CODES = {
 	automationReferenceUnavailable: "automation_reference_unavailable",
 	automationMemoryStoreArchived: "automation_memory_store_archived",
 	automationScheduleUnusable: "automation_schedule_unusable",
+	automationGraphUnusable: "automation_graph_unusable",
 	automationCapacityReached: "automation_capacity_reached",
 	credentialUrlTaken: "credential_url_taken",
 	mcpServerBlocked: "mcp_server_blocked",

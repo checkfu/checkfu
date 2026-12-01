@@ -9,6 +9,7 @@ import { AgentArchivedError } from "@checkfu/domain/Agent/AgentArchived.rejectio
 import { EnvironmentArchivedError } from "@checkfu/domain/Environment/EnvironmentArchived.rejection"
 import {
 	AdmitAutomation,
+	AutomationGraphUnusable,
 	AutomationLimitReached,
 	AutomationScheduleUnusable,
 } from "@checkfu/domain/Automation/AdmitAutomation.command"
@@ -22,9 +23,19 @@ import { AutomationCapacityScope } from "./AutomationCapacityScope.ts"
 import { AutomationRunView } from "@checkfu/domain/Automation/AutomationRunView.view"
 import { AutomationView } from "@checkfu/domain/Automation/AutomationView.view"
 import type { AutomationSnapshot } from "@checkfu/domain/Automation/AutomationView.view"
+import {
+	DEFAULT_GRAPH,
+	decodeGraph,
+	decodeRunSteps,
+	encodeGraph,
+	graphProblems,
+	isDefaultGraph,
+} from "@checkfu/domain/Automation/Graph"
+import type { AutomationGraph } from "@checkfu/domain/Automation/Graph"
 import { PauseAutomation } from "@checkfu/domain/Automation/PauseAutomation.command"
 import type { AutomationRunFailed } from "@checkfu/domain/Automation/RecordAutomationRunFailed.command"
 import type { AutomationRunStarted } from "@checkfu/domain/Automation/RecordAutomationRunStarted.command"
+import type { AutomationRunSkipped } from "@checkfu/domain/Automation/RouteAutomationRun.command"
 import { RunAutomation } from "@checkfu/domain/Automation/RunAutomation.command"
 import { firingsAhead, isUsableSchedule, sameSchedule } from "@checkfu/domain/Automation/Schedule"
 import { ResumeAutomation } from "@checkfu/domain/Automation/ResumeAutomation.command"
@@ -97,11 +108,13 @@ const automationResource = (snapshot: AutomationSnapshot, now: number): Automati
 		last_scheduled_run_at: _lastScheduledRunAt,
 		upcoming,
 		session_inputs,
+		graph,
 		...rest
 	} = snapshot
 	return {
 		...rest,
 		...sessionInputsOfSnapshot(session_inputs),
+		...graphOfSnapshot(graph),
 		agent: { id: agent_id, version: agent_version },
 		initial_events: [{ type: "user.message" as const, content: [{ type: "text" as const, text }] }],
 		run_count: runs,
@@ -115,7 +128,7 @@ const automationResource = (snapshot: AutomationSnapshot, now: number): Automati
 const automationRunResource = (
 	automation_id: AutomationId,
 	entry: {
-		readonly event: AutomationRunStarted | AutomationRunFailed
+		readonly event: AutomationRunStarted | AutomationRunFailed | AutomationRunSkipped
 		readonly envelope: { readonly at: DateTime.Utc }
 	},
 ) => ({
@@ -124,7 +137,12 @@ const automationRunResource = (
 	automation_id,
 	run: entry.event.run,
 	status:
-		entry.event._tag === "automation.run_started" ? ("started" as const) : ("failed" as const),
+		entry.event._tag === "automation.run_started"
+			? ("started" as const)
+			: entry.event._tag === "automation.run_skipped"
+				? ("skipped" as const)
+				: ("failed" as const),
+	steps: decodeRunSteps(entry.event.steps),
 	trigger:
 		entry.event.scheduled_at === null
 			? { type: "manual" as const }
@@ -246,6 +264,45 @@ const storedSessionInputs = (inputs: AutomationSessionInputs) => {
 		? reject(400, "The automation's resources and credentials are too long to store.")
 		: Effect.succeed({ session_inputs })
 }
+
+const graphOfSnapshot = (text: string | undefined): AutomationGraph =>
+	Option.getOrThrowWith(
+		decodeGraph(text),
+		() => new Error("The automation's stored nodes cannot be read."),
+	)
+
+const graphOf = (
+	payload: Pick<UpdateAutomationBody, "start" | "nodes">,
+	current: AutomationGraph,
+) =>
+	Effect.gen(function* () {
+		if (payload.start === undefined && payload.nodes === undefined) {
+			return current
+		}
+		if (payload.start === undefined || payload.nodes === undefined) {
+			return yield* reject(400, "Send start and nodes together.")
+		}
+		const graph = { start: payload.start, nodes: payload.nodes }
+		const problems = graphProblems(graph)
+		return problems.length === 0
+			? graph
+			: yield* reject(400, problems.join(" "), { code: ERROR_CODES.automationGraphUnusable })
+	})
+
+const storedGraph = (graph: AutomationGraph) => {
+	if (isDefaultGraph(graph)) {
+		return Effect.succeed({})
+	}
+	const text = encodeGraph(graph)
+	return text === undefined
+		? reject(400, "The automation's nodes are too long to store.")
+		: Effect.succeed({ graph: text })
+}
+
+const rejectUnusableGraph = () =>
+	reject(400, AutomationGraphUnusable.annotations.description ?? "Invalid nodes.", {
+		code: ERROR_CODES.automationGraphUnusable,
+	})
 
 const sameSessionInputs = (left: AutomationSessionInputs, right: AutomationSessionInputs) =>
 	JSON.stringify(left) === JSON.stringify(right)
@@ -448,6 +505,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const { agent_id, agent_version } = yield* agentOf(payload.agent)
 			const environment_id = yield* environmentOf(payload.environment_id)
 			const inputs = yield* sessionInputsOf(payload, NO_SESSION_INPUTS)
+			const graph = yield* graphOf(payload, DEFAULT_GRAPH)
 			const command = {
 				// Keep the create receipt compatible when a deployment changes capacity assignment.
 				capacity_id: AUTOMATION_CAPACITY,
@@ -459,6 +517,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				text: yield* textOf(payload.initial_events),
 				schedule: payload.schedule ?? null,
 				...(yield* storedSessionInputs(inputs)),
+				...(yield* storedGraph(graph)),
 			}
 			const identity = yield* createIdentity(digest, random, {
 				resource: "automation",
@@ -503,6 +562,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 								? reusedKey
 								: rejectUnusableSchedule(),
 						AutomationScheduleUnusable: rejectUnusableSchedule,
+						AutomationGraphUnusable: rejectUnusableGraph,
 						AgentNotFound: () =>
 							rejectUnavailableReference(404, AgentNotFound.annotations.description),
 						AgentVersionNotFound: () =>
@@ -550,6 +610,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 								}
 				const currentInputs = sessionInputsOfSnapshot(current.session_inputs)
 				const inputs = yield* sessionInputsOf(payload, currentInputs)
+				const currentGraph = graphOfSnapshot(current.graph)
+				const graph = yield* graphOf(payload, currentGraph)
 				const next = {
 					name: payload.name ?? current.name,
 					description:
@@ -581,6 +643,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					next.description !== current.description,
 					next.text !== current.text,
 					!sameSessionInputs(inputs, currentInputs),
+					encodeGraph(graph) !== encodeGraph(currentGraph),
 				].includes(true)
 				const receipt = yield* updates.send(
 					new UpdateAutomation({
@@ -588,6 +651,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						expected_revision: current.revision,
 						...next,
 						...(yield* storedSessionInputs(inputs)),
+						...(yield* storedGraph(graph)),
 						content_changed,
 					}),
 				)

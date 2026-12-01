@@ -1,10 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
-import {
-	AutomationId,
-	AutomationNodeId,
-	AutomationQuestion,
-	ProviderCredentialId,
-} from "@checkfu/sdk/Schemas"
+import { AutomationId, AutomationNodeId, AutomationQuestion } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { ErrorMessage, ErrorType, PositiveInt } from "../Session/SessionTypes.ts"
@@ -25,7 +20,6 @@ export class Judgment extends Domain.ExternalSystem("Judgment", {
 			run: PositiveInt,
 			node: AutomationNodeId,
 			model: Schema.String,
-			provider_credential_id: Schema.NullOr(ProviderCredentialId),
 			state: Schema.String,
 			question: AutomationQuestion,
 		},

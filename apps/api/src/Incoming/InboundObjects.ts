@@ -5,6 +5,7 @@ import { AutomationView } from "@checkfu/domain/Automation/AutomationView.view"
 import { RunAutomation } from "@checkfu/domain/Automation/RunAutomation.command"
 import { LinearIssueEvent, LinearIssueId } from "@checkfu/domain/Automation/IncomingAutomationEvent"
 import type { IncomingAutomationEvent } from "@checkfu/domain/Automation/IncomingAutomationEvent"
+import type { AutomationDelivery } from "@checkfu/domain/Automation/Graph"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import type { SessionId } from "@checkfu/domain/Session/Session.id"
 import { SessionView } from "@checkfu/domain/Session/SessionView.view"
@@ -82,6 +83,17 @@ const linearIssueContext = (
 		return undefined
 	}
 }
+const deliveryOf = (
+	source: string,
+	event: string | undefined,
+	bytes: Uint8Array,
+): AutomationDelivery | undefined => {
+	try {
+		return { source, ...(event === undefined ? {} : { event }), body: decodeBody.decode(bytes) }
+	} catch {
+		return undefined
+	}
+}
 const readInteraction = (bytes: Uint8Array) => {
 	try {
 		return Option.getOrNull(decodeInteraction(decodeBody.decode(bytes)))
@@ -144,6 +156,7 @@ const inboundObject = Effect.gen(function* () {
 		bindingId: string,
 		deliveryId: string,
 		incoming_event?: IncomingAutomationEvent,
+		delivery?: AutomationDelivery,
 	) {
 		const commandId = yield* idempotentCommandId(digest, "inbound-run", [bindingId, deliveryId])
 		return yield* automations
@@ -151,6 +164,7 @@ const inboundObject = Effect.gen(function* () {
 				new RunAutomation({
 					automation_id: id,
 					...(incoming_event === undefined ? {} : { incoming_event }),
+					...(delivery === undefined ? {} : { delivery }),
 				}),
 				{ commandId },
 			)
@@ -170,8 +184,9 @@ const inboundObject = Effect.gen(function* () {
 		id: string,
 		delivery: string,
 		incoming?: IncomingAutomationEvent,
+		received?: AutomationDelivery,
 	) {
-		const run = yield* start(automation, id, delivery, incoming)
+		const run = yield* start(automation, id, delivery, incoming, received)
 		return run === null
 			? response(404, { error: "Automation not found." })
 			: response(200, {
@@ -522,7 +537,13 @@ const inboundObject = Effect.gen(function* () {
 						if ((yield* loadBinding(id))?.type !== "webhook") {
 							return missing
 						}
-						return yield* dispatch(targetAutomationId(binding), id, delivery)
+						return yield* dispatch(
+							targetAutomationId(binding),
+							id,
+							delivery,
+							undefined,
+							deliveryOf("webhook", undefined, bytes),
+						)
 					}
 					if (binding.type !== "discord") {
 						if (binding.type === "notion" && binding.pendingUntil !== null) {
@@ -583,7 +604,13 @@ const inboundObject = Effect.gen(function* () {
 						}
 						const incoming =
 							binding.type === "linear" ? linearIssueContext(delivery.event, bytes) : undefined
-						return yield* dispatch(targetAutomationId(route), id, delivery.id, incoming)
+						return yield* dispatch(
+							targetAutomationId(route),
+							id,
+							delivery.id,
+							incoming,
+							deliveryOf(binding.type, delivery.event, bytes),
+						)
 					}
 					const verified = yield* Effect.promise(() =>
 						verifyDiscordInteraction(bytes, signedHeaders, binding.public_key, now),

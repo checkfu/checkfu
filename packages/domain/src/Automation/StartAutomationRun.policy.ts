@@ -84,7 +84,6 @@ const startAutomationRun = Effect.gen(function* () {
 								run: event.run,
 								node,
 								model: decide.model ?? DEFAULT_DECIDE_MODEL,
-								provider_credential_id: decide.provider_credential_id ?? null,
 								state: text,
 								question: decide.question,
 							})
