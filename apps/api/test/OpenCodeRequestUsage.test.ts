@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest"
+import { makeHarnessUsageReceipts } from "../src/Harness/HarnessUsageReceipts.ts"
 import { openCodeRequestUsage } from "../src/Harness/OpenCodeRequestUsage.ts"
 import type { HarnessTurnRequest } from "../src/Harness/TurnContract.ts"
 import type { ModelUsageRecorder } from "../src/Pi/ModelUsageCalls.ts"
@@ -35,15 +36,19 @@ const receiptStorage = () => {
 		sync: vi.fn(async () => {}),
 	}
 }
-const transport = (record: ModelUsageRecorder, storage = receiptStorage(), turns = [owner]) =>
+const openTransport = (
+	receipts: ReturnType<typeof makeHarnessUsageReceipts>["openCode"],
+	turns = [owner],
+) =>
 	openCodeRequestUsage({
 		endpoint,
 		session: "sess_00000000000000000000000000000000",
-		record,
-		storage,
+		receipts,
 		readRequest: (operation) => turns.find(({ operationId }) => operationId === operation),
 		ownsRequest: (operation, id) => id === `msg_${operation.replace(":", "-")}`,
 	})
+const transport = (record: ModelUsageRecorder, storage = receiptStorage(), turns = [owner]) =>
+	openTransport(makeHarnessUsageReceipts(storage, record).openCode, turns)
 
 it("persists the receipt before admission, dispatch, and final acknowledgement", async () => {
 	const storage = receiptStorage()
@@ -212,6 +217,51 @@ it("fences retries after a dispatched request cannot settle its receipt", async 
 		fetcher.mockRestore()
 	}
 })
+
+it.each(["idle", "interrupted"] as const)(
+	"reconciles a warm %s turn's receipt on the shared alarm",
+	async (state) => {
+		const storage = receiptStorage()
+		const caller = new AbortController()
+		const begin = vi.fn<ModelUsageRecorder["begin"]>(async () => {})
+		const settle = vi
+			.fn<ModelUsageRecorder["settle"]>(async () => {})
+			.mockRejectedValueOnce(new Error("Meter unavailable."))
+		const sent = Promise.withResolvers<void>()
+		const response = Promise.withResolvers<Response>()
+		const send = vi.spyOn(globalThis, "fetch").mockImplementation(() => {
+			sent.resolve()
+			return response.promise
+		})
+		const receipts = makeHarnessUsageReceipts(storage, { begin, settle })
+		const relay = openTransport(receipts.openCode)
+		try {
+			const completed = expect(relay.fetch(request(caller.signal))).rejects.toThrow(
+				"Meter unavailable.",
+			)
+			await sent.promise
+			await receipts.recover()
+			expect(settle).not.toHaveBeenCalled()
+			if (state === "interrupted") {
+				caller.abort()
+				response.reject(caller.signal.reason)
+			} else {
+				response.resolve(new Response(null, { status: 429 }))
+			}
+			await completed
+			const pending = storage.kv.get(receiptKey)
+			expect(pending).toMatchObject({ request_id: begin.mock.calls[0]?.[0].request_id })
+			await Promise.all([receipts.recover(), receipts.recover()])
+			await receipts.recover()
+			expect(settle).toHaveBeenCalledTimes(2)
+			expect(settle.mock.calls).toEqual([[pending], [pending]])
+			expect(storage.kv.get(receiptKey)).toBeUndefined()
+			expect(send).toHaveBeenCalledOnce()
+		} finally {
+			send.mockRestore()
+		}
+	},
+)
 
 it("reconciles a dispatched receipt when the runtime is reopened before settlement", async () => {
 	const storage = receiptStorage()

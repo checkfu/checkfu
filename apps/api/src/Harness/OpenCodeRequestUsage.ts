@@ -2,14 +2,14 @@ import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { emptyTokenCounts } from "@checkfu/domain/Usage/UsageTypes"
 import * as Schema from "effect/Schema"
 import type { SessionRequest } from "@opencode/plugin/promise/session"
-import type { ModelUsageRecorder, SettleUsageInput } from "../Pi/ModelUsageCalls.ts"
+import type { SettleUsageInput } from "../Pi/ModelUsageCalls.ts"
 import type { HarnessTurnRequest } from "./TurnContract.ts"
-import type { ModelReceiptStorage } from "./ModelReceiptCheckpoint.ts"
 import { readNativeBody } from "./Native/NativeBody.ts"
 import { openCodeOperationOf } from "./OpenCodeToolPauses.ts"
 import { meteredModelStream, modelRequestCost, providerModelPrice } from "./ProviderModelUsage.ts"
 import type { ProviderTokenCounts } from "./ProviderModelUsage.ts"
-import { cancelledRequest, makeProviderUsageReceipts } from "./ProviderUsageReceipts.ts"
+import { cancelledRequest } from "./ProviderUsageReceipts.ts"
+import type { makeProviderUsageReceipts } from "./ProviderUsageReceipts.ts"
 
 const decodePayload = Schema.decodeUnknownSync(
 	Schema.Struct({
@@ -20,18 +20,16 @@ const decodePayload = Schema.decodeUnknownSync(
 )
 
 const decodeObject = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))
-const pendingReceipt = "checkfu/opencode/pending-model-receipt"
 
 export const openCodeRequestUsage = (options: {
 	readonly endpoint: URL
 	readonly session: string
-	readonly record: ModelUsageRecorder
-	readonly storage: ModelReceiptStorage
+	readonly receipts: ReturnType<typeof makeProviderUsageReceipts>
 	readonly readRequest: (operation: string) => HarnessTurnRequest | undefined
 	readonly ownsRequest: (operation: string, message: string) => boolean
 }) => {
 	const session_id = SessionId.make(options.session)
-	const receipts = makeProviderUsageReceipts(options.storage, pendingReceipt, options.record)
+	const { receipts } = options
 	let inFlight = false
 	let failedSegment: string | undefined
 	return {
