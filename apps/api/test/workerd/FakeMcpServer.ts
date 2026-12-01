@@ -38,7 +38,7 @@ export const startFakeMcpServer = async (
 		readonly stateful?: boolean
 		readonly modern?: boolean
 		readonly onToolCall?: (count: number) => void
-		readonly issue?: { readonly id: string; readonly title: string }
+		readonly readIssue?: (id: string) => string | undefined | Promise<string | undefined>
 	} = {},
 ): Promise<FakeMcpServer> => {
 	const calls: Array<RecordedMcpToolCall> = []
@@ -55,18 +55,19 @@ export const startFakeMcpServer = async (
 
 	const serverFor = (token: string | undefined, session: () => string | undefined): McpServer => {
 		const server = new McpServer({ name: "fake-mcp", version: "1.0.0" })
-		const issue = options.issue
-		if (issue !== undefined) {
+		const readIssue = options.readIssue
+		if (readIssue !== undefined) {
 			server.registerTool(
 				"get_issue",
 				{
 					description: "Read an issue by its ID.",
 					inputSchema: z.object({ id: z.string() }),
 				},
-				(args) => {
+				async (args) => {
 					recordCall({ tool: "get_issue", arguments: args, token, session: session() })
-					return args.id === issue.id
-						? { content: [{ type: "text", text: issue.title }] }
+					const title = await readIssue(args.id)
+					return title !== undefined
+						? { content: [{ type: "text", text: title }] }
 						: { isError: true, content: [{ type: "text", text: "Issue not found." }] }
 				},
 			)

@@ -818,6 +818,10 @@ it("credits the project interfaces only for the actions each performs", () => {
 			success: true,
 			testResults: [
 				{
+					name: "/checkout/apps/api/test/workerd/InboundIntegrations.workerd.ts",
+					assertionResults: [{ ...template!, tags: ["acceptance", "connected-channel-reply"] }],
+				},
+				{
 					name: "/checkout/apps/api/test/workerd/PiSession.workerd.ts",
 					assertionResults: [
 						{
@@ -832,6 +836,7 @@ it("credits the project interfaces only for the actions each performs", () => {
 	const report = matrix(source, [evidence])
 	expect(report.cases.filter(({ group }) => group === "project")).toMatchObject([
 		{ id: "inbound-integrations", surfaces: ["api", "cli", "sdk"], status: "unverified" },
+		{ id: "connected-channel-reply", surfaces: ["api"], status: "passed" },
 		{ id: "inbound-endpoint-list-mcp", surfaces: ["mcp"], status: "unverified" },
 		{ id: "oauth-native-recovery", surfaces: [], status: "unverified" },
 		{ id: "private-rpc-roles", surfaces: [], status: "unverified" },
@@ -842,6 +847,7 @@ it("credits the project interfaces only for the actions each performs", () => {
 		{ id: "output-history-clients", surfaces: ["sdk", "cli", "mcp"], status: "unverified" },
 	])
 	for (const [id, owners] of [
+		["connected-channel-reply", ["api"]],
 		["authored-project-cli", ["cli", "yaml"]],
 		["authored-project-mcp", ["mcp"]],
 	] as const) {

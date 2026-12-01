@@ -238,6 +238,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Installed CLI and SDK with production HTTP through Workerd and native storage and alarms, GitHub delivery through Emulate, and scripted model and Discord HTTP endpoints",
 	},
 	{
+		id: "connected-channel-reply",
+		group: "project",
+		file: suite.inboundIntegrations,
+		promise:
+			"A signed channel interaction reads emulated service data through a saved connection, starts one run on duplicate delivery, and replies to the original interaction",
+		surfaces: ["api"],
+		boundary:
+			"Native API, credential custody and harness Workers, a fixture MCP server reading an issue from Emulate, and a signed Discord interaction and HTTP reply receiver",
+		notApplicable: "The signed interaction and authenticated checks use the HTTP API",
+	},
+	{
 		id: "inbound-endpoint-list-mcp",
 		group: "project",
 		file: suite.inboundIntegrations,
