@@ -37,6 +37,10 @@ const decodeCancellation = Schema.decodeUnknownOption(
 	),
 )
 
+const decodeToolCall = Schema.decodeUnknownOption(
+	Schema.fromJsonString(Schema.Struct({ method: Schema.Literal(McpSchema.CallTool._tag) })),
+)
+
 const metered = (response: Response, budget: McpCallScope["budget"]): Response => {
 	if (response.body === null) {
 		return response
@@ -78,45 +82,58 @@ const leaving = (target: string, exit: McpExit, fetchFn: typeof fetch): HttpClie
 				body !== undefined &&
 				Option.isSome(decodeCancellation(body))
 			const call = cancelling ? { ...scope, signal: undefined } : scope
-			const pass = yield* Effect.tryPromise({
-				try: async () => exit(target, call),
-				catch: () => refuse("The connection could not be authorized."),
-			})
-			if ("refused" in pass) {
-				return yield* refuse(pass.refused)
-			}
-			const headers = new Headers(
-				Object.entries(request.headers).filter(([name]) => passesOut(name)),
-			)
-			for (const [name, value] of pass.headers) {
-				headers.set(name, value)
-				call.sent.add(value)
-			}
-			for (const secret of pass.secrets) {
-				call.sent.add(secret)
-			}
-			const response = yield* Effect.tryPromise({
-				try: () => {
-					call.signal?.throwIfAborted()
-					if (pass.valid?.() === false) {
-						throw new Error("The connection changed before this request.")
-					}
-					return fetchFn(target, {
-						method: request.method,
-						headers,
-						...(body === undefined ? {} : { body }),
-						redirect: "manual",
-						signal:
-							call.signal === undefined ? interrupted : AbortSignal.any([interrupted, call.signal]),
-					}).then((response) => {
-						if (response.status === 401) {
-							pass.rejected?.()
+			const send = Effect.gen(function* () {
+				const pass = yield* Effect.tryPromise({
+					try: async () => exit(target, call),
+					catch: () => refuse("The connection could not be authorized."),
+				})
+				if ("refused" in pass) {
+					return yield* refuse(pass.refused)
+				}
+				const headers = new Headers(
+					Object.entries(request.headers).filter(([name]) => passesOut(name)),
+				)
+				for (const [name, value] of pass.headers) {
+					headers.set(name, value)
+					call.sent.add(value)
+				}
+				for (const secret of pass.secrets) {
+					call.sent.add(secret)
+				}
+				const response = yield* Effect.tryPromise({
+					try: () => {
+						call.signal?.throwIfAborted()
+						if (pass.valid?.() === false) {
+							throw new Error("The connection changed before this request.")
 						}
-						return response
-					})
-				},
-				catch: (cause) => refuse(`The MCP server request failed: ${String(cause)}`),
+						return fetchFn(target, {
+							method: request.method,
+							headers,
+							...(body === undefined ? {} : { body }),
+							redirect: "manual",
+							signal:
+								call.signal === undefined
+									? interrupted
+									: AbortSignal.any([interrupted, call.signal]),
+						})
+					},
+					catch: (cause) => refuse(`The MCP server request failed: ${String(cause)}`),
+				})
+				if (response.status === 401) {
+					pass.rejected?.()
+				}
+				return { response, renewable: pass.rejected !== undefined }
 			})
+			const first = yield* send
+			// A token can lapse in flight. Discovery is safe to resend with a renewed token; a tool call is not.
+			const replays =
+				first.response.status === 401 &&
+				first.renewable &&
+				!(body !== undefined && Option.isSome(decodeToolCall(body)))
+			if (replays) {
+				yield* Effect.promise(async () => first.response.body?.cancel().catch(() => undefined))
+			}
+			const { response } = replays ? yield* send : first
 			return HttpClientResponse.fromWeb(request, metered(response, call.budget))
 		}),
 	)
