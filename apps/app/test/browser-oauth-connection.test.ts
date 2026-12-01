@@ -263,25 +263,35 @@ it.skipIf(!required && !chrome)(
 						}, "the created session")
 						await contains("echo:first-connection")
 						await api.waitForSession(id, (state) => state.status === "idle" && state.turn === 1)
-						await until(
+						const renderedToolResult = await until(
 							() =>
-								evaluate<boolean>(`(() => {
+								evaluate<string | null>(`(() => {
 									const summary = [...document.querySelectorAll("details > summary")]
 										.find(control => control.firstElementChild?.textContent === "codemode");
 									const row = summary?.parentElement;
-									if (!(row instanceof HTMLDetailsElement)) return false;
+									if (!(row instanceof HTMLDetailsElement)) return null;
 									if (!row.open) {
 										summary.click();
-										return false;
+										return null;
 									}
-									return [...row.querySelectorAll("p")].some(label =>
-										label.textContent === "Result" &&
-										label.nextElementSibling?.matches("pre") &&
-										label.nextElementSibling.innerText.includes("echo:first-connection")
-									);
+									const result = [...row.querySelectorAll("p")]
+										.find(label => label.textContent === "Result")?.nextElementSibling;
+									return result?.matches("pre") ? result.textContent : null;
 								})()`),
 							"the connected tool result in the transcript",
 						)
+						const events = await api.listAllEvents(id)
+						const call = events.find(
+							({ type, name }) => type === "agent.tool_use" && name === "codemode",
+						)
+						assert.ok(call?.tool_use_id)
+						const result = events.find(
+							({ type, tool_use_id }) =>
+								type === "agent.tool_result" && tool_use_id === call.tool_use_id,
+						)
+						expect(result?.is_error).toBe(false)
+						expect(renderedToolResult).toContain("echo:first-connection")
+						expect(renderedToolResult).toBe(result?.content?.map(({ text }) => text).join(""))
 						expect(await api.apiJson(`/v1/sessions/${id}`)).toMatchObject({
 							status: 200,
 							body: {
