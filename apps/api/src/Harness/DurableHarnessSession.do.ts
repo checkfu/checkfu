@@ -34,12 +34,11 @@ import { workspaceToolDeclarations } from "../Workspace/WorkspaceTools.ts"
 import { resolveCustomManagedModel } from "./AgentHarnessAdmission.ts"
 import { makeAlternateTurns } from "./AlternateTurns.ts"
 import { customHarnessRegistration } from "./CustomHarnessDeployment.ts"
-import { makeDeepSeekReceipts } from "./DeepSeek/RequestUsage.ts"
 import { failedHarnessTurn } from "./HarnessTurn.ts"
 import { makeNativeContainer, NativeHarnessMachine } from "./Native/NativeContainer.ts"
 import { makeNativeRelay } from "./Native/NativeRelay.ts"
 import { cancelOpenCodeOperation } from "./OpenCodeToolPauses.ts"
-import { makeProviderUsageReceipts } from "./ProviderUsageReceipts.ts"
+import { makeHarnessUsageReceipts } from "./HarnessUsageReceipts.ts"
 import { makeTurnPreviews } from "./TurnPreviews.ts"
 import type { PreviewPacket } from "./TurnPreviews.ts"
 import type { ModelUsageRecorder } from "../Pi/ModelUsageCalls.ts"
@@ -116,12 +115,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 					},
 				}
 				const relay = makeNativeRelay({ session, storage, record: modelUsage })
-				const deepSeekReceipts = makeDeepSeekReceipts(storage, modelUsage)
-				const customReceipts = makeProviderUsageReceipts(
-					storage,
-					"custom-pending-model-receipt",
-					modelUsage,
-				)
+				const receipts = makeHarnessUsageReceipts(storage, modelUsage)
 				const sql = {
 					exec: (query: string, ...args: ReadonlyArray<unknown>) =>
 						storage.sql.exec(query, ...args),
@@ -288,7 +282,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 									baseUrl: openRouter
 										? (openRouterBaseUrl ?? DEFAULT_OPENROUTER_BASE_URL)
 										: deepSeekBaseUrl,
-									usage: { session, receipts: deepSeekReceipts },
+									usage: { session, receipts: receipts.deepSeek },
 								})
 							}
 							case "opencode": {
@@ -297,7 +291,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 									...host,
 									apiKey: anthropic === null ? null : Redacted.value(anthropic),
 									baseUrl,
-									usage: { session, record: modelUsage },
+									usage: { session, receipts: receipts.openCode },
 									readRequest: (id) => alternate.request(id),
 								})
 							}
@@ -328,7 +322,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 										),
 										selection,
 										session,
-										receipts: customReceipts,
+										receipts: receipts.custom,
 									})
 								}
 								return openCustomHarness({
@@ -379,11 +373,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 					alarm: () =>
 						Effect.promise(async () => {
 							try {
-								await Promise.all([
-									relay.recoverUsage(),
-									deepSeekReceipts.recover(),
-									customReceipts.recover(),
-								])
+								await Promise.all([relay.recoverUsage(), receipts.recover()])
 							} finally {
 								await alternate.alarm()
 							}
