@@ -1,14 +1,15 @@
-import type { DurableObjectState } from "@alchemy.run/cloudflare"
 import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { emptyTokenCounts } from "@checkfu/domain/Usage/UsageTypes"
 import * as Schema from "effect/Schema"
 import type { SessionRequest } from "@opencode/plugin/promise/session"
 import type { ModelUsageRecorder, SettleUsageInput } from "../Pi/ModelUsageCalls.ts"
 import type { HarnessTurnRequest } from "./TurnContract.ts"
+import type { ModelReceiptStorage } from "./ModelReceiptCheckpoint.ts"
 import { readNativeBody } from "./Native/NativeBody.ts"
 import { openCodeOperationOf } from "./OpenCodeToolPauses.ts"
 import { meteredModelStream, modelRequestCost, providerModelPrice } from "./ProviderModelUsage.ts"
 import type { ProviderTokenCounts } from "./ProviderModelUsage.ts"
+import { cancelledRequest, makeProviderUsageReceipts } from "./ProviderUsageReceipts.ts"
 
 const decodePayload = Schema.decodeUnknownSync(
 	Schema.Struct({
@@ -20,34 +21,21 @@ const decodePayload = Schema.decodeUnknownSync(
 
 const decodeObject = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))
 const pendingReceipt = "checkfu/opencode/pending-model-receipt"
-type ReceiptStorage = Pick<
-	DurableObjectState["Service"]["raw"]["storage"]["kv"],
-	"get" | "put" | "delete"
->
 
 export const openCodeRequestUsage = (options: {
 	readonly endpoint: URL
 	readonly session: string
 	readonly record: ModelUsageRecorder
-	readonly storage: ReceiptStorage
+	readonly storage: ModelReceiptStorage
 	readonly readRequest: (operation: string) => HarnessTurnRequest | undefined
 	readonly ownsRequest: (operation: string, message: string) => boolean
 }) => {
 	const session_id = SessionId.make(options.session)
+	const receipts = makeProviderUsageReceipts(options.storage, pendingReceipt, options.record)
 	let inFlight = false
 	let failedSegment: string | undefined
-	const settleSaved = async (receipt: SettleUsageInput) => {
-		await options.record.settle(receipt)
-		options.storage.delete(pendingReceipt)
-	}
-	const recover = async () => {
-		const receipt = options.storage.get<SettleUsageInput>(pendingReceipt)
-		if (receipt !== undefined) {
-			await settleSaved(receipt)
-		}
-	}
 	return {
-		recover,
+		recover: receipts.recover,
 		mark: (request: SessionRequest, boundary: string | undefined) => {
 			if (boundary !== undefined) {
 				// Request options survive provider retries and compaction's transcript reduction.
@@ -100,45 +88,33 @@ export const openCodeRequestUsage = (options: {
 			const receiptOf = (counts?: ProviderTokenCounts): SettleUsageInput => ({
 				session_id,
 				request_id,
-				usage_known: !dispatched || counts !== undefined,
-				...(counts ?? emptyTokenCounts),
-				...(dispatched ? {} : { close_unadmitted: true as const }),
-				cost: dispatched
-					? modelRequestCost(pricing, counts)
-					: { type: "cancelled_before_dispatch", micro_usd: 0 },
+				...(dispatched
+					? {
+							usage_known: counts !== undefined,
+							...(counts ?? emptyTokenCounts),
+							cost: modelRequestCost(pricing, counts),
+						}
+					: { ...cancelledRequest, close_unadmitted: true as const }),
 			})
 			inFlight = true
 			try {
-				await recover()
-				if (!active()) {
-					throw new Error("OpenCode's model request belongs to an inactive turn segment.")
-				}
-				// Save the request ID before admission so recovery can close a lost reply.
-				options.storage.put(pendingReceipt, receiptOf())
-				await options.record
-					.begin({
-						session_id,
-						request_id,
-						turn: owner.turn,
-						provider: owner.provider,
-						model,
-						pricing_json: JSON.stringify(pricing),
-					})
-					.catch(async (error: unknown) => {
-						await recover().catch(() => undefined)
-						throw error
-					})
+				await receipts.begin({
+					session_id,
+					request_id,
+					turn: owner.turn,
+					provider: owner.provider,
+					model,
+					pricing_json: JSON.stringify(pricing),
+				})
 			} catch (error) {
 				failedSegment = message
+				await receipts.recover().catch(() => undefined)
 				inFlight = false
 				throw error
 			}
 			const settle = (counts?: ProviderTokenCounts) =>
-				(settlement ??= (async () => {
-					const receipt = receiptOf(counts)
-					options.storage.put(pendingReceipt, receipt)
-					await settleSaved(receipt)
-				})()
+				(settlement ??= receipts
+					.settle(receiptOf(counts))
 					.catch((error: unknown) => {
 						failedSegment = message
 						throw error
@@ -150,9 +126,11 @@ export const openCodeRequestUsage = (options: {
 				if (!active()) {
 					throw new Error("OpenCode's model request lost its turn before dispatch.")
 				}
-				// Losing this runtime after dispatch can leave the provider cost unknown.
+				await receipts.beforeDispatch(session_id, request_id)
+				if (!active()) {
+					throw new Error("OpenCode's model request lost its turn before dispatch.")
+				}
 				dispatched = true
-				options.storage.put(pendingReceipt, receiptOf())
 				const upstream = await fetch(upstreamRequest)
 				if (
 					!upstream.ok ||

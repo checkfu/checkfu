@@ -9,14 +9,10 @@ import type { DeepSeekDispatch } from "deepseek-durable-objects/transport"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as Sse from "effect/encoding/Sse"
-import type {
-	BeginUsageInput,
-	ModelUsageRecorder,
-	SettleUsageInput,
-} from "../../Pi/ModelUsageCalls.ts"
+import type { ModelUsageRecorder, SettleUsageInput } from "../../Pi/ModelUsageCalls.ts"
 import { providerReportedCost } from "../../Pi/PiRequestPricing.ts"
-import { makeModelReceiptCheckpoint } from "../ModelReceiptCheckpoint.ts"
 import type { ModelReceiptStorage } from "../ModelReceiptCheckpoint.ts"
+import { cancelledRequest, makeProviderUsageReceipts } from "../ProviderUsageReceipts.ts"
 
 type Usage = Extract<StreamChunk, { type: "usage" }>["usage"]
 
@@ -133,37 +129,8 @@ const pricing_json = JSON.stringify({
 	reason: "price_unavailable",
 } satisfies ModelPricingSnapshot)
 
-export const makeDeepSeekReceipts = (storage: ModelReceiptStorage, record: ModelUsageRecorder) => {
-	const journal = makeModelReceiptCheckpoint(storage, "dsh-pending-model-receipt", record)
-	let owner: string | undefined
-	const recover = async () => {
-		if (owner === undefined) {
-			await journal.recover()
-		}
-	}
-	return {
-		recover,
-		begin: async (input: BeginUsageInput, undispatched: SettleUsageInput) => {
-			await recover()
-			if (owner !== undefined) {
-				throw new Error("A DeepSeek provider request is still active.")
-			}
-			owner = input.request_id
-			await journal.checkpoint(undispatched)
-			await record.begin(input)
-		},
-		checkpoint: journal.checkpoint,
-		settle: async (receipt: SettleUsageInput) => {
-			if (owner === receipt.request_id) {
-				try {
-					await journal.settle(receipt)
-				} finally {
-					owner = undefined
-				}
-			}
-		},
-	}
-}
+export const makeDeepSeekReceipts = (storage: ModelReceiptStorage, record: ModelUsageRecorder) =>
+	makeProviderUsageReceipts(storage, "dsh-pending-model-receipt", record)
 
 export const recordRequestsForTurn = (options: {
 	readonly session: string
@@ -181,23 +148,21 @@ export const recordRequestsForTurn = (options: {
 		usage?: Usage,
 		cost?: number,
 	): SettleUsageInput => {
+		if (!dispatched) {
+			return { session_id, request_id, ...cancelledRequest, close_unadmitted: true }
+		}
 		const cacheWrite = usage?.cacheWriteTokens ?? 0
 		return {
 			session_id,
 			request_id,
-			usage_known: !dispatched || usage !== undefined,
+			usage_known: usage !== undefined,
 			...emptyTokenCounts,
 			input_tokens: usage?.inputTokens ?? 0,
 			output_tokens: usage?.outputTokens ?? 0,
 			cache_read_input_tokens: usage?.cacheReadTokens ?? 0,
 			cache_creation_input_tokens: cacheWrite,
 			cache_creation_5m_input_tokens: cacheWrite,
-			...(dispatched ? {} : { close_unadmitted: true as const }),
-			cost: !dispatched
-				? { type: "cancelled_before_dispatch", micro_usd: 0 }
-				: cost === undefined
-					? { type: "unknown", micro_usd: null }
-					: providerReportedCost(cost),
+			cost: cost === undefined ? { type: "unknown", micro_usd: null } : providerReportedCost(cost),
 		}
 	}
 	let accountingFailed = false
@@ -215,16 +180,20 @@ export const recordRequestsForTurn = (options: {
 				return
 			}
 			current.settlement ??= current.admission
-				.catch(() => undefined)
-				.then(() => {
-					const usage =
-						reported !== undefined && current.matchesUsage?.(reported) === true
-							? knownUsage(reported)
-							: undefined
-					const cost =
-						usage !== undefined && provider === "openrouter" ? current.reportedCost?.() : undefined
-					return receipts.settle(receiptOf(current.id, current.dispatched, usage, cost))
-				})
+				.then(
+					() => {
+						const usage =
+							reported !== undefined && current.matchesUsage?.(reported) === true
+								? knownUsage(reported)
+								: undefined
+						const cost =
+							usage !== undefined && provider === "openrouter"
+								? current.reportedCost?.()
+								: undefined
+						return receipts.settle(receiptOf(current.id, current.dispatched, usage, cost))
+					},
+					() => receipts.recover(),
+				)
 				.catch(failed)
 			await current.settlement
 		}
@@ -243,17 +212,14 @@ export const recordRequestsForTurn = (options: {
 			const request: Attempt = {
 				id: request_id,
 				admission: receipts
-					.begin(
-						{ session_id, request_id, turn, provider, model, pricing_json },
-						receiptOf(request_id, false),
-					)
+					.begin({ session_id, request_id, turn, provider, model, pricing_json })
 					.catch(failed),
 				dispatched: false,
 			}
 			attempt = request
 			await request.admission
 			check(signal)
-			await receipts.checkpoint(receiptOf(request_id, true))
+			await receipts.beforeDispatch(session_id, request_id)
 			check(signal)
 			request.dispatched = true
 			const response = await send()
