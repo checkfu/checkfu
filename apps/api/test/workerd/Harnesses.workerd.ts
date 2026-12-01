@@ -1685,7 +1685,7 @@ it(
 
 it(
 	"passes the original published assistant text to a different runtime after reopening",
-	{ timeout: 300_000 },
+	{ tags: ["acceptance", "session-runtime-published-text"], timeout: 300_000 },
 	async () => {
 		const { apiJson, createResource, listAllEvents, replyAfterTurn } = helpers()
 		const agent = await createResource("/v1/agents", {
@@ -2649,8 +2649,10 @@ it(
 			agent: agent.id,
 			environment_id: environment.id,
 		})
+		const seed = "Remember the otter for the next turn."
+		expect(await replyAfterTurn(session.id, seed, 1)).toBe("I will remember the otter.")
 		const text = "Check the provider redirect."
-		expect(await replyAfterTurn(session.id, text, 1)).toBe("")
+		expect(await replyAfterTurn(session.id, text, 2)).toBe("")
 		expect(await listAllEvents(session.id)).toContainEqual(
 			expect.objectContaining({ type: "session.error" }),
 		)
