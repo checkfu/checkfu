@@ -65,6 +65,15 @@ const env = (extra: Readonly<Record<string, string>> = {}) => ({
 	...extra,
 })
 
+const verifyInstalledInbound = async () => {
+	const { stdout } = await execute(consumerNode, [join(consumer, "InboundSdk.mjs"), cli], {
+		cwd: consumer,
+		env: env(),
+		timeout: 30_000,
+	})
+	return decodeCoverage(stdout)
+}
+
 const installTarballs = (directory: string, tarballs: ReadonlyArray<string>) =>
 	execFileSync(
 		"npm",
@@ -438,11 +447,7 @@ it(
 			source,
 			openapi: { sha256: createHash("sha256").update(openapi).digest("hex") },
 		})
-		await execute(consumerNode, [join(consumer, "InboundSdk.mjs"), cli], {
-			cwd: consumer,
-			env: env(),
-			timeout: 30_000,
-		})
+		await verifyInstalledInbound()
 		const cliManifest = Schema.decodeSync(
 			Schema.fromJsonString(Schema.Struct({ engines: Schema.Struct({ node: Schema.String }) })),
 		)(await readFile(join(consumer, "node_modules", "checkfu", "package.json"), "utf8"))
@@ -1367,12 +1372,14 @@ it(
 				},
 			)
 			const coverage = decodeCoverage(journey.stdout)
+			const inbound = await verifyInstalledInbound()
+			const covered = new Set([...coverage.commands, ...inbound.commands])
 			const generated = [
 				...(await readFile(join(repoRoot, "apps/cli/src/generated/Commands.ts"), "utf8")).matchAll(
 					/cliLabel: "([^"]+)"/g,
 				),
 			].map((match) => match[1])
-			expect(generated.filter((command) => !coverage.commands.includes(command ?? ""))).toEqual([])
+			expect(generated.filter((command) => !covered.has(command ?? ""))).toEqual([])
 			await expect(readFile(join(hostile, "PRELOAD_RAN"))).rejects.toMatchObject({
 				code: "ENOENT",
 			})

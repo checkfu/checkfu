@@ -152,6 +152,7 @@ try {
 		}),
 	)
 	const execute = promisify(execFile)
+	const commands = []
 	const run = async (args, payload) => {
 		const running = execute(
 			process.execPath,
@@ -162,7 +163,9 @@ try {
 			},
 		)
 		running.child.stdin.end(payload === undefined ? "" : JSON.stringify(payload))
-		return (await running).stdout
+		const { stdout } = await running
+		commands.push(`inbound-bindings ${args[0]}`)
+		return stdout
 	}
 	assert.deepEqual(JSON.parse(await run(["list", "--cursor", cursor])), page)
 	assert.deepEqual(JSON.parse(await run(["create"], input)), receipt)
@@ -171,6 +174,7 @@ try {
 	assert.equal(await run(["set-signing-secret", "--binding-id", linearId], setSecret), "")
 	assert.equal(await run(["revoke", "--binding-id", id]), "")
 	assert.equal(calls, expected.length * 4)
+	process.stdout.write(JSON.stringify({ commands }) + "\n")
 } finally {
 	server.close()
 	await rm(config, { recursive: true, force: true })
