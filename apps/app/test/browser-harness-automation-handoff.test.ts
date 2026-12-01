@@ -166,13 +166,19 @@ it.skipIf(!required && !chrome)(
 										await field("File mount path", file.mount_path)
 										await choose("Application tools", "wait")
 										await click("Create automation")
-										return until(
+										const id = await until(
 											() =>
 												evaluate<string | undefined>(
 													String.raw`location.pathname.match(/^\/automations\/(auto_[^/]+)$/u)?.[1]`,
 												),
 											"the saved Automation detail",
 										)
+										const saved = await client.automations.retrieve(id)
+										expect(
+											saved.resources.find((resource) => resource.type === "file"),
+											"the saved Automation File mount",
+										).toMatchObject({ file_id: file.file_id, mount_path: file.mount_path })
+										return id
 									},
 									run: async (id) => {
 										expect(await evaluate<string>("location.pathname")).toBe("/automations/" + id)
