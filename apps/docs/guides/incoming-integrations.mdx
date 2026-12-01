@@ -23,6 +23,8 @@ After a successful create, copy the URL and any signing secret, then select **Do
 
 For tools, add the **GitHub** connector to the agent. In its Vault, use **Add a credential → GitHub** and a repository-scoped personal access token with the permissions required by the tools you use.
 
+For a verified issue or pull request, the session starts with the event type, repository, and issue or pull request number alongside your automation's starting message.
+
 ## Linear
 
 1. Choose **Linear**, enter the organization ID, and select **Issue.create** or **Issue.update**. The organization ID is available as `organization.id` through the Linear GraphQL API.
@@ -41,6 +43,8 @@ For a verified issue delivery, the session starts with the Linear issue ID and e
 4. Create a page or edit its content, depending on the event you selected. Notion can aggregate content updates before sending them. [Notion webhook setup](https://developers.notion.com/reference/webhooks)
 
 For tools, choose **Notion** under **Vaults → Connect an MCP server** and sign in. Add Notion to the agent's MCP servers and attach the same Vault to its session or automation. The webhook subscription has its own verification token.
+
+For a verified page event, the session starts with the event type and page ID alongside your automation's starting message. The agent can use the configured Notion connection to read the page if it has access.
 
 ## Signed webhook
 

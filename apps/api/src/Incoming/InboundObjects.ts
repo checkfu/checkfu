@@ -3,7 +3,15 @@ import { automationRunId } from "@checkfu/domain/Automation/Automation.id"
 import { AutomationRunView } from "@checkfu/domain/Automation/AutomationRunView.view"
 import { AutomationView } from "@checkfu/domain/Automation/AutomationView.view"
 import { RunAutomation } from "@checkfu/domain/Automation/RunAutomation.command"
-import { LinearIssueEvent, LinearIssueId } from "@checkfu/domain/Automation/IncomingAutomationEvent"
+import {
+	GitHubTriggerEvent,
+	GitHubTriggerNumber,
+	GitHubTriggerRepository,
+	LinearIssueEvent,
+	LinearIssueId,
+	NotionPageEvent,
+	NotionPageId,
+} from "@checkfu/domain/Automation/IncomingAutomationEvent"
 import type { IncomingAutomationEvent } from "@checkfu/domain/Automation/IncomingAutomationEvent"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import type { SessionId } from "@checkfu/domain/Session/Session.id"
@@ -59,28 +67,62 @@ const decodeInteraction = Schema.decodeUnknownOption(
 )
 const decodeBody = new TextDecoder("utf-8", { fatal: true })
 const isLinearIssueEvent = Schema.is(LinearIssueEvent)
-const linearUuid = LinearIssueId.check(
-	Schema.isPattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu),
-)
+const uuid = Schema.isPattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu)
 const readLinearIssue = Schema.decodeUnknownOption(
-	Schema.fromJsonString(Schema.Struct({ data: Schema.Struct({ id: linearUuid }) })),
+	Schema.fromJsonString(Schema.Struct({ data: Schema.Struct({ id: LinearIssueId.check(uuid) }) })),
+)
+const isGitHubTriggerEvent = Schema.is(GitHubTriggerEvent)
+const gitHubRepository = GitHubTriggerRepository.check(
+	Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$/u),
+)
+const readGitHubObject = Schema.decodeUnknownOption(
+	Schema.fromJsonString(
+		Schema.Struct({
+			repository: Schema.Struct({ full_name: gitHubRepository }),
+			issue: Schema.optionalKey(Schema.Struct({ number: GitHubTriggerNumber })),
+			number: Schema.optionalKey(GitHubTriggerNumber),
+		}),
+	),
+)
+const isNotionPageEvent = Schema.is(NotionPageEvent)
+const readNotionPage = Schema.decodeUnknownOption(
+	Schema.fromJsonString(
+		Schema.Struct({
+			entity: Schema.Struct({ type: Schema.Literal("page"), id: NotionPageId.check(uuid) }),
+		}),
+	),
 )
 
-const linearIssueContext = (
+const incomingContext = (
+	source: NativeWebhookId,
 	event: string,
 	bytes: Uint8Array,
 ): IncomingAutomationEvent | undefined => {
-	if (!isLinearIssueEvent(event)) {
-		return undefined
-	}
+	let body: string
 	try {
-		const issue = readLinearIssue(decodeBody.decode(bytes))
-		return Option.isSome(issue)
-			? { source: "linear", event, issue_id: issue.value.data.id }
-			: undefined
+		body = decodeBody.decode(bytes)
 	} catch {
 		return undefined
 	}
+	if (source === "linear" && isLinearIssueEvent(event)) {
+		const issue = readLinearIssue(body)
+		return Option.isSome(issue) ? { source, event, issue_id: issue.value.data.id } : undefined
+	}
+	if (source === "github" && isGitHubTriggerEvent(event)) {
+		const object = readGitHubObject(body)
+		if (Option.isSome(object)) {
+			const { repository, issue, number } = object.value
+			const ref = event.startsWith("issues.") ? issue?.number : number
+			if (ref !== undefined) {
+				return { source, event, repository: repository.full_name, number: ref }
+			}
+		}
+	}
+	if (source === "notion" && isNotionPageEvent(event)) {
+		const page = readNotionPage(body)
+		return Option.isSome(page) ? { source, event, page_id: page.value.entity.id } : undefined
+	}
+	return undefined
 }
 const readInteraction = (bytes: Uint8Array) => {
 	try {
@@ -571,8 +613,7 @@ const inboundObject = Effect.gen(function* () {
 						) {
 							return response(200, { status: "ignored" })
 						}
-						const incoming =
-							binding.type === "linear" ? linearIssueContext(delivery.event, bytes) : undefined
+						const incoming = incomingContext(binding.type, delivery.event, bytes)
 						return yield* dispatch(targetAutomationId(binding), id, delivery.id, incoming)
 					}
 					const verified = yield* Effect.promise(() =>

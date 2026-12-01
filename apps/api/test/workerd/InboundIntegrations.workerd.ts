@@ -374,6 +374,11 @@ it(
 				githubRun.session_id,
 				(session) => session.status === "idle" && session.turn === 1,
 			)
+			const githubEvents = JSON.stringify(await api.listAllEvents(githubRun.session_id))
+			expect(githubEvents).toContain(
+				`GitHub issue: checkfu-fixture/event-routing#${openedIssue.number}`,
+			)
+			expect(githubEvents).not.toContain(issueTitle)
 			expect(await emulatedGitHub.redeliver(firstIssueDelivery.id)).toMatchObject({
 				status_code: 200,
 			})
@@ -421,10 +426,13 @@ it(
 			})
 			const setupPath = `${bindings}/${notion.id}/setup`
 			const confirmPath = `${bindings}/${notion.id}/confirm`
+			const notionPage = "59abb10e-7c88-42d5-be15-866b3368f400"
 			const notionEvent = {
 				type: "page.content_updated",
 				workspace_id: account,
 				id: "2c26bb18-a2e7-40d7-a556-319b8ef4be63",
+				entity: { type: "page", id: notionPage },
+				data: { title: "Raw page title must stay out of the session." },
 			}
 			const notionPost = (event: JsonObject) =>
 				signedPost(notion.path, event, token, "x-notion-signature")
@@ -484,6 +492,8 @@ it(
 				)
 				const events = JSON.stringify(await api.listAllEvents(run.session_id))
 				expect(events.includes(issueId)).toBe(type === "linear")
+				expect(events.includes(`Notion page ID: ${notionPage}`)).toBe(type === "notion")
+				expect(events).not.toContain(notionEvent.data.title)
 				expect(events).not.toContain(privateIssueText)
 			}
 			expect(provider.requests).toHaveLength(5)
