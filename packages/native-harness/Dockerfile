@@ -14,10 +14,12 @@ FROM node:24-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1
 ARG TARGETARCH
 RUN apt-get update && \
 	apt-get install -y --no-install-recommends ca-certificates curl python3-venv zstd && \
-	rm -rf /var/lib/apt/lists/* && \
+	rm -rf /var/lib/apt/lists/*
+RUN --mount=type=bind,source=packages/native-harness/antigravity-requirements.txt,target=/tmp/antigravity-requirements.txt \
 	python3 -m venv /opt/checkfu-antigravity && \
-	/opt/checkfu-antigravity/bin/pip install --disable-pip-version-check --no-cache-dir 'google-antigravity==0.1.24' && \
-	case "$TARGETARCH" in \
+	/opt/checkfu-antigravity/bin/pip install --disable-pip-version-check --no-cache-dir \
+		--require-hashes --only-binary=:all: -r /tmp/antigravity-requirements.txt
+RUN case "$TARGETARCH" in \
 		amd64) platform=linux-x86_64; digest=1a2fff29072ddda23562d9482de62c34128e3d34a0275652eeb0391052de6933 ;; \
 		arm64) platform=linux-aarch64; digest=7e1edaca2ec8956c0200e3d65c54677f9edf3a55dba297aaadeb4ef252221046 ;; \
 		*) exit 1 ;; \
