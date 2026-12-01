@@ -487,13 +487,16 @@ it("requires OAuth evidence on the surfaces each journey exercises", () => {
 	}
 })
 
-it("requires every OAuth dispatch case with distinct identities, matching source and the registered owning file", () => {
+it("requires the named OAuth dispatch guarantees alongside the case count", () => {
 	const template = execution()
 	const assertion = template.runner!.testResults[0]!.assertionResults[0]!
 	const run = (
-		names: ReadonlyArray<string>,
-		statuses = names.map(() => "passed"),
-		file = "/checkout/apps/api/test/OAuthCredentials.test.ts",
+		clauses: ReadonlyArray<string | undefined>,
+		options: {
+			readonly firstStatus?: string
+			readonly file?: string
+			readonly duplicateName?: boolean
+		} = {},
 	) => {
 		const input: Evidence = {
 			...template,
@@ -503,12 +506,13 @@ it("requires every OAuth dispatch case with distinct identities, matching source
 				success: true,
 				testResults: [
 					{
-						name: file,
-						assertionResults: names.map((name, index) => ({
+						name: options.file ?? "/checkout/apps/api/test/OAuthCredentials.test.ts",
+						assertionResults: clauses.map((clause, index) => ({
 							...assertion,
-							fullName: name,
-							status: statuses[index]!,
+							fullName: options.duplicateName === true ? "duplicate" : `renamed case ${index}`,
+							status: index === 0 ? (options.firstStatus ?? "passed") : "passed",
 							tags: ["acceptance", "oauth-request-dispatch"],
+							meta: clause === undefined ? {} : { contractClause: clause },
 						})),
 					},
 				],
@@ -517,24 +521,19 @@ it("requires every OAuth dispatch case with distinct identities, matching source
 		return matrix(source, [input]).cases.find(({ id }) => id === "oauth-request-dispatch")?.status
 	}
 	const expected = journeys.find(({ id }) => id === "oauth-request-dispatch")?.expectedCases ?? 0
-	const names = Array.from({ length: expected }, (_, i) => `case ${i}`)
-	expect(run(names)).toBe("passed")
-	expect(run(names.slice(1))).toBe("unverified")
-	expect(run([...names, "extra"])).toBe("passed")
-	expect(run(names.map(() => "duplicate"))).toBe("unverified")
-	expect(
-		run(
-			names,
-			names.map((_, i) => (i === 0 ? "failed" : "passed")),
-		),
-	).toBe("failed")
-	expect(
-		run(
-			names,
-			names.map((_, i) => (i === 0 ? "skipped" : "passed")),
-		),
-	).toBe("unverified")
-	expect(run(names, undefined, "/checkout/other.test.ts")).toBe("unverified")
+	const required = ["shared-refresh", "late-revocation", "tool-call-no-replay"]
+	const cases = Array.from({ length: expected }, (_, index) => required[index])
+	expect(run(cases.toReversed())).toBe("passed")
+	expect(run(cases.slice(0, -1))).toBe("unverified")
+	expect(run([...cases, undefined])).toBe("passed")
+	for (const missing of required) {
+		expect(run(cases.map((clause) => (clause === missing ? undefined : clause)))).toBe("unverified")
+	}
+	expect(run([...cases, required[0]])).toBe("unverified")
+	expect(run(cases, { duplicateName: true })).toBe("unverified")
+	expect(run(cases, { firstStatus: "failed" })).toBe("failed")
+	expect(run(cases, { firstStatus: "skipped" })).toBe("unverified")
+	expect(run(cases, { file: "/checkout/other.test.ts" })).toBe("unverified")
 })
 
 it("requires each admission guard independently and preserves its proof scope", () => {
