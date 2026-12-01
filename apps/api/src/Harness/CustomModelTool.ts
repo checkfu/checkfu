@@ -1,3 +1,4 @@
+import { decodeAgentTools } from "@checkfu/domain/Mcp/McpServers"
 import { truncateText } from "@checkfu/domain/Session/TextBounds"
 import type { ProviderRuntimeConfig } from "@checkfu/pi-providers/catalog"
 import { createProviderModels, modelPriceEvidence } from "@checkfu/pi-providers/runtime"
@@ -7,6 +8,10 @@ import * as Schema from "effect/Schema"
 import { recordModelRequests } from "../Pi/PiModelUsage.ts"
 import { toolParameters } from "../Workspace/WorkspaceTools.ts"
 import type { WorkspaceTool } from "../Workspace/WorkspaceTools.ts"
+import {
+	CUSTOM_MANAGED_MODEL_TOOL_NAME,
+	declaresManagedModelTool,
+} from "./AgentHarnessAdmission.ts"
 import type { resolveCustomManagedModel } from "./AgentHarnessAdmission.ts"
 import type { HarnessToolHost } from "./HarnessTools.ts"
 import type { HarnessTurnRequest } from "./TurnContract.ts"
@@ -17,10 +22,14 @@ import type { ManagedToolResult, makeHarnessToolActions } from "./ToolActions.ts
 const Prompt = Schema.Struct({ prompt: Schema.String.check(Schema.isMinLength(1)) })
 const readPrompt = Schema.decodeUnknownOption(Prompt, { onExcessProperty: "error" })
 const declaration: WorkspaceTool = {
-	name: "checkfu_generate_text",
+	name: CUSTOM_MANAGED_MODEL_TOOL_NAME,
 	description: "Generate text using the model selected for this Checkfu Session.",
 	parameters: toolParameters(Prompt),
 }
+
+// Earlier Agent versions could use this name. Keep their original dispatch on every turn.
+const hasAgentTool = ({ tools }: HarnessTurnRequest): boolean =>
+	tools !== undefined && declaresManagedModelTool(decodeAgentTools(tools))
 
 export const withCustomModelTool = (options: {
 	readonly tools: HarnessToolHost
@@ -74,12 +83,12 @@ export const withCustomModelTool = (options: {
 		}
 	}
 	return {
-		list: async (request, signal) => [
-			...(await tools.list(request, signal)).filter(({ name }) => name !== declaration.name),
-			declaration,
-		],
+		list: async (request, signal) => {
+			const offered = await tools.list(request, signal)
+			return hasAgentTool(request) ? offered : [...offered, declaration]
+		},
 		call: (request, call, signal) =>
-			call.name === declaration.name
+			call.name === declaration.name && !hasAgentTool(request)
 				? actions.invoke(
 						request,
 						call,
