@@ -2,6 +2,7 @@ import { toolUseEventId } from "@checkfu/domain/Session/Session.id"
 import { accumulateSessionEvent, Checkfu } from "@checkfu/sdk"
 import type { SessionMessagePreview } from "@checkfu/sdk"
 import * as Schema from "effect/Schema"
+import { execFileSync } from "node:child_process"
 import type {
 	CustomHarnessRequest,
 	CustomHarnessResponse,
@@ -771,20 +772,48 @@ beforeAll(async () => {
 	worker = await startHarnesses()
 }, 480_000)
 
+// A crashed stack is SIGKILLed, so Alchemy never removes its harness machines and they run until
+// the runner ends. This file runs one stack at a time and CI gives it its own runner, so every
+// Alchemy-labelled container left there is a crashed runtime's. Local Docker is shared, so skip it.
+const removeCrashedRuntimes = () => {
+	if (process.env["GITHUB_ACTIONS"] !== "true") {
+		return
+	}
+	const docker = (...args: Array<string>) =>
+		execFileSync("docker", args, { encoding: "utf8", timeout: 60_000 })
+			.split("\n")
+			.filter((line) => line.trim() !== "")
+	const containers = docker("ps", "--all", "--quiet", "--filter", "label=alchemy.runtime")
+	const volumes = docker("volume", "ls", "--quiet", "--filter", "label=dev.workerd.session")
+	process.stderr.write(
+		`Removing ${containers.length} containers and ${volumes.length} volumes left by crashed stacks.\n${execFileSync("sh", ["-c", "free -m; df -h /"], { encoding: "utf8" })}`,
+	)
+	if (containers.length > 0) {
+		docker("rm", "--force", "--volumes", ...containers)
+	}
+	if (volumes.length > 0) {
+		docker("volume", "rm", "--force", ...volumes)
+	}
+}
+
 afterAll(async () => {
 	try {
 		await worker?.stop()
 	} finally {
-		await Promise.all([
-			openAI?.close(),
-			provider?.close(),
-			redirectTarget?.close(),
-			custom?.close(),
-			github?.close(),
-			handoffClients?.close(),
-		])
+		try {
+			removeCrashedRuntimes()
+		} finally {
+			await Promise.all([
+				openAI?.close(),
+				provider?.close(),
+				redirectTarget?.close(),
+				custom?.close(),
+				github?.close(),
+				handoffClients?.close(),
+			])
+		}
 	}
-}, 60_000)
+}, 120_000)
 
 const productModels = {
 	pi: "gpt-4o-mini",
