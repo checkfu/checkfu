@@ -37,7 +37,7 @@
 		"@platformatic/vfs": "catalog:",
 		"agents": "catalog:",
 		"alchemy": "catalog:",
-		"deepseek-durable-objects": "workspace:*",
+		"deepseek-durable-objects": "catalog:",
 		"effect": "catalog:",
 		"modern-tar": "catalog:",
 		"zod": "catalog:"
