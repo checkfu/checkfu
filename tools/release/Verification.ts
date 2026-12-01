@@ -1001,11 +1001,12 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "browser-dashboard-auth",
 		group: "browser",
 		file: suite.browserAuth,
+		expectedCases: 3,
 		promise:
-			"Recover malformed links, preserve sign-in destinations and drafts, and recheck access before opening a page",
+			"Keep sign-in destinations and drafts, recheck dashboard access, and return to an Artifact after either protected read asks for sign-in",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome, built dashboard and signed-cookie Worker; a controlled delay on session revalidation, with API responses substituted",
+			"Chrome, built dashboard and signed-cookie Worker; controlled revalidation delay and independent 401 responses at historical manifest and latest file reads",
 		notApplicable: "Sign-in navigation and in-progress dashboard drafts belong to the browser",
 	},
 	{
