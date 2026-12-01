@@ -212,6 +212,35 @@ describe(
 			expect(upstream.authorizations.at(-1)).toBe("Bearer private-third-access")
 		})
 
+		it("renews an access token that lapses in flight and lists the tools once more", async () => {
+			const upstream = await startScriptedMcpServer()
+			closing.push(() => upstream.close())
+			const f = fixture({ expires: 3000 })
+			let rejected = 0
+			const vault = makeVaultMcp(
+				f.custody,
+				async (input, init) => {
+					const request = new Request(input, init)
+					if (request.headers.get("authorization") === `Bearer ${original.access_token}`) {
+						rejected++
+						return new Response(null, { status: 401 })
+					}
+					return fetch(new Request(upstream.url, request))
+				},
+				f.credentials.resolve,
+			)
+			closing.push(() => vault.drop())
+			expect(await vault.list(credential, "session", server, 100_000, "list")).toMatchObject({
+				ok: true,
+				tools: expect.arrayContaining([expect.objectContaining({ name: "echo" })]),
+			})
+			expect(rejected).toBe(1)
+			expect(f.sent).toHaveLength(1)
+			expect(
+				upstream.authorizations.every((value) => value === `Bearer ${reply.access_token}`),
+			).toBe(true)
+		})
+
 		it("checks a resolved lease at the actual MCP fetch boundary after owner revocation", async () => {
 			const f = fixture({ expires: null })
 			let sent = 0
