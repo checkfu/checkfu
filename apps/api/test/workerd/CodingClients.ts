@@ -180,32 +180,52 @@ export const installCodingClients = async () => {
 					child.stdin.end(surface === "sdk" ? JSON.stringify({ id }) : "")
 					return child
 				}
+				const createAutomation = async (
+					surface: "sdk" | "cli",
+					body: typeof CreateDeploymentBody.Encoded,
+					key: string,
+				) =>
+					decodeId(
+						await (surface === "sdk"
+							? sdk("createAutomation", { body, idempotencyKey: key })
+							: cli(["automations", "create", "--idempotency-key", key], body)),
+					).id
+				const runAutomation = async (surface: "sdk" | "cli", id: string, key: string) => {
+					const run = () =>
+						surface === "sdk"
+							? sdk<typeof AutomationRunQueued.Encoded>("runAutomation", {
+									id,
+									idempotencyKey: key,
+								})
+							: cli<typeof AutomationRunQueued.Encoded>([
+									"automations",
+									"run",
+									"--automation-id",
+									id,
+									"--idempotency-key",
+									key,
+								])
+					const queued = await run()
+					expect(await run()).toEqual(queued)
+					return queued
+				}
 				const sdkSchedule: ScheduleDriver = {
 					upload: async (filename, text) =>
 						(await sdkDriver.upload(filename, new TextEncoder().encode(text))).id,
-					create: async (input) =>
-						(
-							await sdk<{ readonly id: string }>("createAutomation", {
-								body: automationBody(input),
-								idempotencyKey: crypto.randomUUID(),
-							})
-						).id,
+					create: (input) => createAutomation("sdk", automationBody(input), crypto.randomUUID()),
 					edit: async (id, revision, message) => {
 						await sdk("editAutomation", {
 							id,
 							body: { revision, initial_events: [userMessage(message)] },
 						})
 					},
-					run: async (id) => {
-						const input = { id, idempotencyKey: crypto.randomUUID() }
-						const queued = await sdk<typeof AutomationRunQueued.Encoded>("runAutomation", input)
-						expect(await sdk("runAutomation", input)).toEqual(queued)
-						return queued
-					},
+					run: (id) => runAutomation("sdk", id, crypto.randomUUID()),
 				}
 				return {
 					sdk: sdkDriver,
 					sdkSchedule,
+					createAutomation,
+					runAutomation,
 					cli: cliDriver(false),
 					yaml: cliDriver(true),
 					interruptFromCli: async (id: string) => {
@@ -307,19 +327,7 @@ export const installCodingClients = async () => {
 								>(["--yes"])
 								expect(applied).toMatchObject([{ action: "update", id }])
 							},
-							run: async () => {
-								const args = [
-									"automations",
-									"run",
-									"--automation-id",
-									id,
-									"--idempotency-key",
-									crypto.randomUUID(),
-								]
-								const queued = await cli<typeof AutomationRunQueued.Encoded>(args)
-								expect(await cli(args)).toEqual(queued)
-								return queued
-							},
+							run: () => runAutomation("cli", id, crypto.randomUUID()),
 							archive: () => cli(["automations", "archive", "--automation-id", id]),
 						}
 					},
@@ -386,44 +394,40 @@ export const codingMcpClient = async (
 			await call("sessions_archiveSession", { path: { session_id } })
 		},
 	}
+	const createAutomation = async (body: typeof CreateDeploymentBody.Encoded, key: string) => {
+		const discovered = await client.listTools()
+		expect(discovered.tools.map(({ name }) => name)).toEqual(
+			expect.arrayContaining([
+				"automations_createAutomation",
+				"automations_updateAutomation",
+				"automations_runAutomation",
+			]),
+		)
+		return decodeId(await call("automations_createAutomation", { body, idempotency_key: key })).id
+	}
+	const runAutomation = async (automation_id: string, key: string) => {
+		const args = { path: { automation_id }, idempotency_key: key }
+		const queued = await call<typeof AutomationRunQueued.Encoded>("automations_runAutomation", args)
+		expect(await call("automations_runAutomation", args)).toEqual(queued)
+		return queued
+	}
 	const schedule: ScheduleDriver = {
 		upload: async (filename, text) =>
 			(await driver.upload(filename, new TextEncoder().encode(text))).id,
-		create: async (input) => {
-			const discovered = await client.listTools()
-			expect(discovered.tools.map(({ name }) => name)).toEqual(
-				expect.arrayContaining([
-					"automations_createAutomation",
-					"automations_updateAutomation",
-					"automations_runAutomation",
-				]),
-			)
-			return (
-				await call<{ readonly id: string }>("automations_createAutomation", {
-					body: automationBody(input),
-					idempotency_key: crypto.randomUUID(),
-				})
-			).id
-		},
+		create: (input) => createAutomation(automationBody(input), crypto.randomUUID()),
 		edit: async (automation_id, revision, message) => {
 			await call("automations_updateAutomation", {
 				path: { automation_id },
 				body: { revision, initial_events: [userMessage(message)] },
 			})
 		},
-		run: async (automation_id) => {
-			const args = { path: { automation_id }, idempotency_key: crypto.randomUUID() }
-			const queued = await call<typeof AutomationRunQueued.Encoded>(
-				"automations_runAutomation",
-				args,
-			)
-			expect(await call("automations_runAutomation", args)).toEqual(queued)
-			return queued
-		},
+		run: (id) => runAutomation(id, crypto.randomUUID()),
 	}
 	return {
 		driver,
 		schedule,
+		createAutomation,
+		runAutomation,
 		eventTools: async () => {
 			const { tools } = await client.listTools()
 			expect(tools.map(({ name }) => name)).toEqual(

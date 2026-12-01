@@ -1,3 +1,4 @@
+import type { CreateDeploymentBody, SendSessionEventsBody } from "@checkfu/sdk/Api"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { expect } from "vitest"
@@ -76,10 +77,17 @@ export const productJourneyStep = (
 	throw new Error("Missing report save step.")
 }
 
+export interface AutomationHandoffActions {
+	readonly create: (body: typeof CreateDeploymentBody.Encoded, key: string) => Promise<string>
+	readonly run: (id: string, key: string) => Promise<{ readonly run: number }>
+	readonly answer: (session: string, body: typeof SendSessionEventsBody.Encoded) => Promise<void>
+}
+
 export const runProductJourney = async (
 	helpers: ReturnType<typeof piSessionHelpers>,
 	engine: { readonly harness: AgentHarness; readonly model: string },
 	mcp: FakeMcpServer,
+	bind?: (agent: string, environment: string) => Promise<AutomationHandoffActions>,
 ) => {
 	const { createResource, apiJson, pollResourceReady, uploadFile, listAllEvents } = helpers
 	const agent = await createResource("/v1/agents", {
@@ -134,12 +142,33 @@ export const runProductJourney = async (
 	const uploaded = await uploadFile("filename=source.txt", new TextEncoder().encode(fileText))
 	expect(uploaded.status, await uploaded.clone().text()).toBe(201)
 	const file = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))(await uploaded.json())
-	const automation = await apiJson<{ readonly id: string }>("/v1/automations", {
-		method: "POST",
-		headers: { "idempotency-key": `handoff-${engine.harness}` },
-		body: {
+	const actions: AutomationHandoffActions = (await bind?.(agent.id, environment.id)) ?? {
+		create: async (body, key) => {
+			const opened = await apiJson<{ readonly id: string }>("/v1/automations", {
+				method: "POST",
+				headers: { "idempotency-key": key },
+				body,
+			})
+			expect([201, 202], JSON.stringify(opened.body)).toContain(opened.status)
+			return opened.body.id
+		},
+		run: async (id, key) => {
+			const queued = await apiJson<{ readonly run: number }>(`/v1/automations/${id}/run`, {
+				method: "POST",
+				headers: { "idempotency-key": key },
+			})
+			expect(queued.status, JSON.stringify(queued.body)).toBe(201)
+			return queued.body
+		},
+		answer: async (session, body) => {
+			const submitted = await apiJson(`/v1/sessions/${session}/events`, { method: "POST", body })
+			expect(submitted.status).toBe(200)
+		},
+	}
+	const id = await actions.create(
+		{
 			name: "Scheduled handoff report",
-			agent: agent.id,
+			agent: { type: "agent", id: agent.id, version: 1 },
 			environment_id: environment.id,
 			custom_tools: "wait",
 			schedule: { type: "cron", expression: "0 0 1 1 *", timezone: "UTC" },
@@ -157,14 +186,17 @@ export const runProductJourney = async (
 				{ type: "file", file_id: file.id, mount_path: "source.txt" },
 			],
 		},
+		`handoff-${agent.id}`,
+	)
+	const automationPath = `/v1/automations/${id}`
+	const savedAutomation = await pollResourceReady(automationPath)
+	expect(savedAutomation).toMatchObject({
+		agent: { id: agent.id, version: 1 },
+		custom_tools: "wait",
 	})
-	expect([201, 202], JSON.stringify(automation.body)).toContain(automation.status)
-	const automationPath = `/v1/automations/${automation.body.id}`
-	await pollResourceReady(automationPath)
-	const run = await apiJson<{ readonly run: number }>(`${automationPath}/run`, { method: "POST" })
-	expect(run.status, JSON.stringify(run.body)).toBe(201)
+	const run = await actions.run(id, `handoff-run-${id}`)
 	const { session_id: session } = await pollResourceReady<{ readonly session_id: string }>(
-		`${automationPath}/runs/${run.body.run}`,
+		`${automationPath}/runs/${run.run}`,
 		(row) => typeof row.session_id === "string",
 	)
 	const stopped = async () => {
@@ -184,27 +216,26 @@ export const runProductJourney = async (
 	if (pending?.tool_use_id === undefined) {
 		throw new Error("Expected the handoff to wait for an application receipt.")
 	}
-	const submitted = await apiJson(`/v1/sessions/${session}/events`, {
-		method: "POST",
-		body: {
-			events: [
-				{
-					type: "user.custom_tool_result",
-					custom_tool_use_id: pending.tool_use_id,
-					content: [{ type: "text", text: customText }],
-				},
-			],
-		},
+	await actions.answer(session, {
+		events: [
+			{
+				type: "user.custom_tool_result",
+				custom_tool_use_id: pending.tool_use_id,
+				content: [{ type: "text", text: customText }],
+			},
+		],
 	})
-	expect(submitted.status).toBe(200)
 	await expect.poll(async () => (await stopped()).stop, { timeout: 90_000 }).toBe("end_turn")
 	const events = await listAllEvents(session)
 	expect(events.filter(({ type }) => type === "session.error")).toEqual([])
 	const answer = events.findLast(({ type }) => type === "agent.message")?.content?.[0]?.text ?? ""
 	const artifact = /art_[0-9a-f]{32}/u.exec(answer)?.[0]
-	expect(artifact, answer).toBeDefined()
+	if (artifact === undefined) {
+		throw new Error(`The handoff reply did not identify its saved Artifact. ${answer}`)
+	}
 	const saved = await apiJson(`/v1/artifacts/${artifact}/versions/1/file?file=${artifactPath}`)
 	expect(saved.status).toBe(200)
 	expect(saved.body).toMatchObject({ content: artifactText, encoding: "utf8" })
 	expect(mcp.calls).toMatchObject([{ tool: "echo", arguments: { text: echoText } }])
+	return { artifact, artifactPath, artifactText }
 }
