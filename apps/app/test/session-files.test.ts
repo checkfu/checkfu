@@ -257,12 +257,14 @@ it("uses HEAD before a native download and handles failed checks independently",
 	try {
 		await waitFor(() => expect(page.container.textContent).toContain(file.filename))
 		await download()
-		expect(page.container.textContent).toContain("Could not check résumé.csv.")
+		await waitFor(() => expect(page.container.textContent).toContain("Could not check résumé.csv."))
 		await download()
-		expect(page.container.textContent).toContain("Sign in again to download saved files.")
+		await waitFor(() =>
+			expect(page.container.textContent).toContain("Sign in again to download saved files."),
+		)
 		expect(downloads).toEqual([])
 		await download()
-		expect(downloads).toEqual([{ href: url, suggested: "" }])
+		await waitFor(() => expect(downloads).toEqual([{ href: url, suggested: "" }]))
 		await download()
 		await waitFor(() =>
 			expect(page.container.textContent).toContain("No saved files are available."),
