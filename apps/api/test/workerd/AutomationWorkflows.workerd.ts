@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises"
 import type { CreateAutomationBody, TestAutomationBody } from "@checkfu/sdk/Api"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
@@ -183,6 +184,55 @@ describe("automation workflows through native Workers", () => {
 			)
 		}
 	})
+
+	it(
+		"fires a one-time workflow once after the Worker misses its scheduled instant",
+		{ timeout: 240_000, tags: ["acceptance", "workflow-schedule-restart"] },
+		async ({ signal }) => {
+			const due = Date.now() + 35_000
+			const at = new Date(due).toISOString()
+			const created = await apiJson<{ readonly id: string }>("/v1/automations", {
+				method: "POST",
+				headers: { "idempotency-key": crypto.randomUUID() },
+				body: {
+					...workflow("Recover scheduled run", {
+						start: "done",
+						nodes: { done: { type: "end", result: "The scheduled workflow finished." } },
+					}),
+					schedule: { type: "once", at },
+				},
+			})
+			expect(created).toMatchObject({ status: 201, body: { schedule: { type: "once", at } } })
+			const automation = `/v1/automations/${created.body.id}`
+			const history = () => apiJson(`${automation}/runs`)
+			expect(await history()).toMatchObject({ status: 200, body: { data: [] } })
+
+			const stage = worker.stage
+			await worker.crash()
+			expect(Date.now()).toBeLessThan(due)
+			await sleep(due - Date.now() + 100, undefined, { signal })
+			worker = await start(stage)
+
+			const { id } = created.body
+			const completed = {
+				id: `arun_${id}_1`,
+				run: 1,
+				status: "succeeded",
+				result: "The scheduled workflow finished.",
+				trigger: { type: "schedule", scheduled_at: at },
+			}
+			await expect.poll(history, { timeout: 30_000 }).toMatchObject({
+				status: 200,
+				body: { data: [completed], next_page: null },
+			})
+			await expect
+				.poll(() => apiJson(automation), { timeout: 30_000 })
+				.toMatchObject({ status: 200, body: { status: "paused", run_count: 1 } })
+			await expect
+				.poll(() => apiJson(`/v1/automation_runs?automation_id=${id}`), { timeout: 30_000 })
+				.toMatchObject({ status: 200, body: { data: [completed], next_page: null } })
+		},
+	)
 
 	it(
 		"cancels a delegated workflow after a same-stage Worker crash",
