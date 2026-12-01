@@ -22,7 +22,7 @@ export type Group = keyof typeof groupRunners
 
 const suite = {
 	clients: "tools/release/Package.test.ts",
-	ui: "apps/app/test/user-journey.test.tsx",
+	ui: "apps/app/test/user-journey.test.ts",
 	uiSessionDiagnostics: "apps/app/test/session-diagnostics.test.ts",
 	browserSessionToolIssues: "apps/app/test/browser-session-tool-issues.test.ts",
 	browserSessionToolPause: "apps/app/test/browser-session-tool-pause.test.ts",
@@ -51,7 +51,7 @@ const suite = {
 	api: "apps/api/test/Api.mounted-admission.test.ts",
 	mountedAdmission: "apps/api/test/workerd/SessionAdmission.workerd.ts",
 	outputs: "apps/api/test/Api.outputs.test.ts",
-	outputUi: "apps/app/test/session-files.test.tsx",
+	outputUi: "apps/app/test/session-files.test.ts",
 	outputBrowser: "apps/app/test/browser-output-history.test.ts",
 	automationApi: "apps/api/test/Api.automations.test.ts",
 	project: "apps/api/test/workerd/PiSession.workerd.ts",
@@ -70,7 +70,7 @@ const suite = {
 	mountDecision: "packages/domain/test/MountedSession.test.ts",
 	usage: "apps/api/test/Api.model-usage.test.ts",
 	providerUsage: "apps/api/test/PiModelUsage.test.ts",
-	usageUi: "apps/app/test/session-usage.test.tsx",
+	usageUi: "apps/app/test/session-usage.test.ts",
 	usageProof: "packages/domain/test/ModelUsage.verify.test.ts",
 	oauthStorage: "apps/api/test/OAuthGrantStore.test.ts",
 	oauthRecovery: "apps/api/test/OAuthCustody.qualification.test.ts",
@@ -82,9 +82,9 @@ const suite = {
 	oauthClaims: "apps/api/test/OAuthAuthorizations.test.ts",
 	oauthOwner: "apps/api/test/OAuthOwner.test.ts",
 	oauthDashboard: "apps/app/test/oauth.test.ts",
-	oauthForm: "apps/app/test/mcp-connection.test.tsx",
+	oauthForm: "apps/app/test/mcp-connection.test.ts",
 	oauthBrowser: "apps/app/test/browser-oauth-connection.test.ts",
-	oauthVault: "apps/app/test/vaults.test.tsx",
+	oauthVault: "apps/app/test/vaults.test.ts",
 } as const
 
 interface SurfaceCell {

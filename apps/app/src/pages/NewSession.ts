@@ -1,3 +1,4 @@
+import { credentialErrorFor } from "../session-errors.ts"
 import { PageHeader } from "@checkfu/ui/compact-page-header"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { MAX_MESSAGE_TEXT_LENGTH, MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
@@ -5,10 +6,10 @@ import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Query, UiSchema } from "@effect/ui"
+import { Command, Component, Query, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
-import { Effect, Schema } from "effect"
+import { Effect, Schema, Stream } from "effect"
 import {
 	ApiError,
 	checkfu,
@@ -53,6 +54,7 @@ import { WorkspaceFileUpload, WorkspaceSavedFiles } from "./WorkspaceFiles.ts"
 import { SessionsChanged } from "../effect-ui/SessionCache.ts"
 import { chosenItem, workspaceChoice } from "./WorkspaceSelections.ts"
 import { mountStatus } from "./workspace-mount-status.ts"
+import { SetupChoice } from "./session-setup-choice.ts"
 
 const SessionResourceSetup = Component.lazy("SessionResourceSetup", () =>
 	import("./SessionResourceSetup.ts").then(({ SessionResourceSetup }) => SessionResourceSetup),
@@ -141,7 +143,9 @@ const StartAttempt = Schema.Struct({
 const Model = Schema.Struct({
 	agent: Schema.NullOr(Schema.String),
 	environment: Schema.NullOr(Schema.String),
-	createdAgent: Schema.NullOr(Choice),
+	createdAgent: Schema.NullOr(SetupChoice),
+	latestCreatedAgent: Schema.NullOr(WorkspaceItem),
+	createdAgentGone: Schema.Boolean,
 	createdEnvironment: Schema.NullOr(Choice),
 	creatingAgent: Schema.Boolean,
 	creatingEnvironment: Schema.Boolean,
@@ -169,7 +173,9 @@ const Message = UiSchema.TaggedEnum({
 	ChangedChoice: { kind: Kind, id: Schema.String },
 	StartSetup: { kind: Kind },
 	RefusedSetup: { kind: Kind },
-	SetupSelected: { kind: Kind, choice: Choice },
+	SetupSelected: { kind: Kind, choice: SetupChoice },
+	AgentObserved: {},
+	AgentListed: { item: WorkspaceItem },
 	RetryList: { kind: Kind },
 	MoreList: { kind: Kind },
 	ChangedTask: { value: Schema.String },
@@ -310,6 +316,16 @@ const selectedAgentKey = (model: Model, props: Props) => {
 		? undefined
 		: { id, ...(props.pin?.id !== id ? {} : { version: props.pin.version }) }
 }
+const selectedAgent = (
+	model: Model,
+	props: Props,
+	query: Component.QueryResultOf<Component.QueryOne<typeof GetAgent>>,
+) => {
+	const id = agentIdOf(model, props)
+	const created = model.createdAgent?.id === id ? model.createdAgent : null
+	return valueOf(query) ?? (created !== null && !model.createdAgentGone ? created.agent : undefined)
+}
+
 const sessionState = (
 	model: Model,
 	props: Props,
@@ -327,13 +343,15 @@ const sessionState = (
 ) => {
 	const agentId = agentIdOf(model, props)
 	const environmentId = environmentIdOf(model, props)
-	const agent = valueOf(queries.agent)
+	const agent = selectedAgent(model, props, queries.agent)
 	const pinned = props.pin?.id === agentId
 	const owner = valueOf(queries.owner)
 	const ownerGone =
-		pinned &&
-		(errorOf(queries.owner)?.unavailable === true ||
-			(owner !== undefined && owner.archived_at !== null))
+		errorOf(queries.agent)?.unavailable === true ||
+		(model.createdAgent?.id === agentId && model.createdAgentGone) ||
+		(pinned &&
+			(errorOf(queries.owner)?.unavailable === true ||
+				(owner !== undefined && owner.archived_at !== null)))
 	const checking =
 		queries.agent.waiting || (pinned && (queries.owner.waiting || owner === undefined))
 	const resources = resourcesOf(model, props.search)
@@ -363,7 +381,9 @@ const sessionState = (
 		forMachine: workspace.forMachine,
 		machine: workspace.machine,
 	})
-	const noAgent = ownerGone || agent?.archived_at !== null
+	const noAgent = ownerGone || (agent !== undefined && agent.archived_at !== null)
+	const newest = model.latestCreatedAgent?.id === agentId ? model.latestCreatedAgent.version : null
+	const agentVersion = agent === undefined ? null : Math.max(agent.version, newest ?? agent.version)
 	const retry =
 		model.attempt?.intent === intent &&
 		model.attempt.retry &&
@@ -379,7 +399,8 @@ const sessionState = (
 	const ready =
 		agent !== undefined &&
 		!noAgent &&
-		!checking &&
+		(!checking || (model.createdAgent?.agent !== undefined && model.createdAgent.id === agentId)) &&
+		(workspace.vaultIds.length === 0 || agentVersion === agent.version) &&
 		environment !== undefined &&
 		mounts.valid &&
 		!credentialProblem.failed &&
@@ -388,10 +409,10 @@ const sessionState = (
 		(!workspace.forMachine || (!machine.invalid && machine.gone.length === 0))
 	const resourceInputs = resources.length === 0 ? {} : { resources: resources.map(resourceBody) }
 	const request: typeof SessionRequest.Type | undefined =
-		!ready || agent === undefined
+		!ready || agent === undefined || agentVersion === null
 			? undefined
 			: {
-					agent: { type: "agent", id: agent.id, version: agent.version },
+					agent: { type: "agent", id: agent.id, version: agentVersion },
 					environment_id: environmentId,
 					title,
 					...(task === undefined
@@ -489,6 +510,7 @@ const SessionForm = Html.component({
 			query: GetAgent,
 			args: ({ model, props }) => selectedAgentKey(model, props),
 			dropPrevious: true,
+			onChange: () => Message.AgentObserved(),
 		},
 		owner: {
 			query: GetAgent,
@@ -536,6 +558,8 @@ const SessionForm = Html.component({
 			agent: props.pin?.id ?? props.agents.items[0]?.id ?? null,
 			environment: props.environments.items[0]?.id ?? null,
 			createdAgent: null,
+			latestCreatedAgent: null,
+			createdAgentGone: false,
 			createdEnvironment: null,
 			creatingAgent: false,
 			creatingEnvironment: false,
@@ -551,7 +575,41 @@ const SessionForm = Html.component({
 			errorCode: null,
 			receipt: null,
 		}),
+		subscriptions: ({ model, props }) => {
+			const item = props.agents.items.find(({ id }) => id === model.createdAgent?.id)
+			return item === undefined
+				? []
+				: [
+						Subscription.make("listed-created-agent", [item.id, item.version, item.name], () =>
+							Stream.make(Message.AgentListed({ item })),
+						),
+					]
+		},
 		update: {
+			AgentObserved: ($) => {
+				if ($.model.createdAgent?.id !== agentIdOf($.model, $.props)) {
+					return $.model
+				}
+				const result = $.queries.agent
+				const agent = valueOf(result)
+				if (
+					errorOf(result)?.unavailable === true ||
+					(agent !== undefined && agent.archived_at !== null)
+				) {
+					return $.evolve({ createdAgentGone: true })
+				}
+				return result._tag === "Success" && !result.waiting && agent !== undefined
+					? $.evolve({
+							createdAgentGone: false,
+							createdAgent: { id: agent.id, name: agent.name, version: agent.version, agent },
+						})
+					: $.model
+			},
+			AgentListed: ($, { item }) =>
+				item.id === $.model.createdAgent?.id &&
+				(item.version ?? 0) > ($.model.latestCreatedAgent?.version ?? 0)
+					? $.evolve({ latestCreatedAgent: item })
+					: $.model,
 			ChangedChoice: ($, { kind, id }) =>
 				kind === "agent"
 					? $.evolve({
@@ -569,7 +627,13 @@ const SessionForm = Html.component({
 					: $.evolve({ creatingEnvironment: false }),
 			SetupSelected: ($, { kind, choice }) =>
 				kind === "agent"
-					? $.evolve({ creatingAgent: false, createdAgent: choice, agent: choice.id })
+					? $.evolve({
+							creatingAgent: false,
+							createdAgent: choice,
+							latestCreatedAgent: null,
+							createdAgentGone: false,
+							agent: choice.id,
+						})
 					: $.evolve({
 							creatingEnvironment: false,
 							createdEnvironment: choice,
@@ -754,10 +818,17 @@ const SessionForm = Html.component({
 				(item) =>
 					item.id !== id || (!ownerGone && (current === undefined || current.archived_at === null)),
 			)
+			const preview =
+				current === undefined || current.archived_at !== null || ownerGone
+					? undefined
+					: model.latestCreatedAgent?.id === current.id &&
+						  (model.latestCreatedAgent.version ?? 0) > current.version
+						? model.latestCreatedAgent
+						: previewItem(current, current.model.id)
 			const agents =
-				current !== undefined && current.archived_at === null && !ownerGone
-					? [previewItem(current, current.model.id), ...agentItems.filter((item) => item.id !== id)]
-					: agentItems
+				preview === undefined
+					? agentItems
+					: [preview, ...agentItems.filter((item) => item.id !== id)]
 			const needsAgent =
 				model.creatingAgent ||
 				(id === "" &&
@@ -773,18 +844,7 @@ const SessionForm = Html.component({
 					!props.environments.more &&
 					props.environments.failed === null)
 			const setup = info.retry === null && (needsAgent || needsEnvironment)
-			const selectedError =
-				model.error !== null &&
-				model.errorCode !== null &&
-				[
-					ERROR_CODES.mcpServerBlocked,
-					ERROR_CODES.mcpServerCredentialInvalid,
-					ERROR_CODES.mcpServerCredentialsAmbiguous,
-				].some((code) => code === model.errorCode)
-					? servers.find(
-							({ name }) => name === /MCP server "([^"]+)"/u.exec(model.error ?? "")?.[1],
-						)
-					: undefined
+			const selectedError = credentialErrorFor(model.error, model.errorCode, servers)
 			const blocked = model.saving || model.receipt !== null
 			const choice = (
 				kind: Kind,
@@ -948,9 +1008,7 @@ const SessionForm = Html.component({
 											retryVaults: Message.RetryVaults(),
 											moreVaults: Message.MoreVaults(),
 										},
-										selectedError === undefined || model.error === null
-											? undefined
-											: { server: selectedError.name, message: model.error },
+										selectedError,
 									),
 									model.error === null || selectedError !== undefined
 										? null

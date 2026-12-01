@@ -1,53 +1,28 @@
 // @vitest-environment happy-dom
-import { createMemoryHistory } from "@tanstack/react-router"
-import { waitFor } from "@testing-library/react"
+import { waitFor } from "@testing-library/dom"
 import { describe, expect, it, vi } from "vitest"
-import { ApiError } from "../src/api.ts"
-import { lookup, present } from "../src/queries.ts"
 import { returnTo } from "../src/return-to.ts"
-import { queryClient, router } from "../src/router.tsx"
 import { selection } from "../src/selection.ts"
 import { sessionTitle } from "../src/session-title.ts"
-import { stubApi } from "./dom.tsx"
+import { mountRoute, refreshFromVisibility, stubApi } from "./native-dom.ts"
 
 describe("returning after sign-in", () => {
 	it("keeps a same-origin path with its search and hash", () => {
 		expect(returnTo("/sessions/sess_1?x=1#end")).toBe("/sessions/sess_1?x=1#end")
 	})
 
-	it("preserves the return URL when another unauthorized query fails on sign-in", async () => {
-		const target = "/sessions/sess_1?view=details#end"
-		router.update({
-			context: { queryClient },
-			history: createMemoryHistory({ initialEntries: [target] }),
-		})
-		stubApi(({ path }) =>
-			path.includes("/events")
-				? { body: { data: [], next_page: null } }
-				: { body: { id: "sess_1" } },
-		)
-		const unauthorized = new ApiError(401, "authentication_error", "Sign in again.")
-		const fail = (key: string) =>
-			queryClient.fetchQuery({
-				queryKey: [key],
-				queryFn: async () => {
-					throw unauthorized
-				},
-			})
+	it("preserves the return URL and does not recheck access on the sign-in page", async () => {
+		const target = "/sessions/sess_1?details=true#end"
+		const calls = stubApi(() => ({ status: 401, body: { error: { message: "Sign in again." } } }))
 		try {
-			await router.load()
-			expect(router.state.location.href).toBe(target)
-			await expect(fail("first")).rejects.toBe(unauthorized)
-			await waitFor(() => expect(router.state.location.pathname).toBe("/sign-in"))
-			expect(new URLSearchParams(router.state.location.searchStr).get("redirect")).toBe(target)
-			const href = router.state.location.href
-			await expect(fail("second")).rejects.toBe(unauthorized)
-			await new Promise<void>((resolve) => {
-				setTimeout(resolve, 0)
-			})
-			expect(router.state.location.href).toBe(href)
+			const page = await mountRoute(target)
+			await waitFor(() => expect(page.location().url).toContain("/sign-in"))
+			const href = page.location().url
+			expect(new URL(href, "https://dashboard.test").searchParams.get("redirect")).toBe(target)
+			await refreshFromVisibility()
+			await waitFor(() => expect(page.location().url).toBe(href))
+			expect(calls.filter(({ path }) => path === "/auth/session")).toHaveLength(1)
 		} finally {
-			queryClient.clear()
 			vi.unstubAllGlobals()
 		}
 	})
@@ -79,44 +54,6 @@ describe("choosing an agent or environment", () => {
 	it("asks for a new choice when the chosen one disappears, instead of substituting another", () => {
 		expect(selection(options, "c")).toEqual({ id: "", gone: true })
 		expect(selection([], "a")).toEqual({ id: "", gone: true })
-	})
-})
-
-describe("detail pages", () => {
-	it("stop showing cached data once the server confirms the resource is gone", () => {
-		const cached = { name: "env" }
-		expect(present({ data: cached, error: null })).toBe(cached)
-		expect(present({ data: cached, error: new ApiError(503, "overloaded_error", "busy") })).toBe(
-			cached,
-		)
-		expect(() =>
-			present({
-				data: cached,
-				error: new ApiError(404, "not_found_error", "Environment not found."),
-			}),
-		).toThrow("Environment not found.")
-	})
-
-	it("read one resource as pending, active, gone or failed, a failed recheck failing despite cached data", () => {
-		const vault = { archived_at: null as string | null }
-		const active = (found: typeof vault) => found.archived_at === null
-		expect(lookup({ data: undefined, error: null }, active)).toEqual({ state: "pending" })
-		expect(lookup({ data: vault, error: null }, active)).toEqual({ state: "active", found: vault })
-		expect(lookup({ data: { archived_at: "2026-11-24" }, error: null }, active)).toEqual({
-			state: "gone",
-		})
-		expect(lookup({ data: vault, error: new ApiError(404, null, "gone") }, active)).toEqual({
-			state: "gone",
-		})
-		expect(lookup({ data: undefined, error: new ApiError(404, null, "gone") }, active)).toEqual({
-			state: "gone",
-		})
-		expect(lookup({ data: undefined, error: new ApiError(503, null, "busy") }, active)).toEqual({
-			state: "failed",
-		})
-		expect(lookup({ data: vault, error: new ApiError(503, null, "busy") }, active)).toEqual({
-			state: "failed",
-		})
 	})
 })
 

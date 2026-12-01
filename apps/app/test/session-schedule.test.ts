@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest"
 import { checkfu } from "../src/api.ts"
-import { stubApi } from "./dom.tsx"
+import { stubApi } from "./native-dom.ts"
 
 afterEach(() => vi.unstubAllGlobals())
 

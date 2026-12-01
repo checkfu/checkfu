@@ -1,42 +1,44 @@
 import { execFile } from "node:child_process"
-import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs"
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, relative, resolve, sep } from "node:path"
+import { join, resolve } from "node:path"
 import { brotliCompressSync } from "node:zlib"
 import { promisify } from "node:util"
 import { build } from "vite"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
-import { catalogPaths } from "../src/effect-ui/paths.ts"
+import { DashboardRoute } from "../src/effect-ui/routes.ts"
 
 const COLD_ENTRY_JS = 151_000
 const ROUTE_JS = 50_000
 const FIRST_VIEW_CSS = 20_000
 
 const NATIVE_PAGES = new Map<string, string>([
-	["src/routes/sign-in.tsx", "src/pages/SignIn.ts"],
-	["src/routes/_app/sessions/index.tsx", "src/pages/Sessions.ts"],
-	["src/routes/_app/sessions/$sessionId.tsx", "src/pages/SessionDetail.ts"],
-	["src/routes/_app/sessions/new.tsx", "src/pages/NewSession.ts"],
-	["src/routes/_app/automations/new.tsx", "src/pages/NewAutomation.ts"],
-	["src/routes/_app/automations/$automationId.tsx", "src/pages/Automation.ts"],
-	["src/routes/_app/agents/new.tsx", "src/pages/NewAgent.ts"],
-	["src/routes/_app/agents/$agentId.tsx", "src/pages/Agent.ts"],
-	["src/routes/_app/artifacts/$artifactId.tsx", "src/pages/Artifact.ts"],
-	["src/routes/_app/integrations.tsx", "src/pages/Integrations.ts"],
-	["src/routes/_app/webhooks/index.tsx", "src/pages/Webhooks.ts"],
-	["src/routes/_app/webhooks/$webhookId/index.tsx", "src/pages/Webhooks.ts"],
-	["src/routes/_app/webhooks/$webhookId/deliveries/$deliveryId.tsx", "src/pages/Webhooks.ts"],
-	["src/routes/_app/vaults/index.tsx", "src/pages/VaultsIndex.ts"],
-	["src/routes/_app/vaults/$vaultId.tsx", "src/pages/VaultDetail.ts"],
-	["src/routes/_app/vaults/new.tsx", "src/pages/CreateResource.ts"],
-	["src/routes/_app/memory-stores/new.tsx", "src/pages/CreateResource.ts"],
-	["src/routes/_app/memory-stores/$memoryStoreId/index.tsx", "src/pages/Memory.ts"],
-	["src/routes/_app/memory-stores/$memoryStoreId/memories/$memoryId.tsx", "src/pages/Memory.ts"],
-	["src/routes/_app/environments/new.tsx", "src/pages/NewEnvironment.ts"],
-	["src/routes/_app/environments/$environmentId.tsx", "src/pages/Environment.ts"],
-	...catalogPaths.map(
-		(kind) => [`src/routes/_app/${kind}/index.tsx`, "src/effect-ui/NativeCatalog.ts"] as const,
-	),
+	["SignIn", "src/pages/SignIn.ts"],
+	["Sessions", "src/pages/Sessions.ts"],
+	["SessionDetail", "src/pages/SessionDetail.ts"],
+	["NewSession", "src/pages/NewSession.ts"],
+	["NewAutomation", "src/pages/NewAutomation.ts"],
+	["Automation", "src/pages/Automation.ts"],
+	["NewAgent", "src/pages/NewAgent.ts"],
+	["AgentDetail", "src/pages/Agent.ts"],
+	["ArtifactDetail", "src/pages/Artifact.ts"],
+	["Integrations", "src/pages/Integrations.ts"],
+	["Webhooks", "src/pages/Webhooks.ts"],
+	["Webhook", "src/pages/Webhooks.ts"],
+	["WebhookDelivery", "src/pages/Webhooks.ts"],
+	["Vaults", "src/pages/VaultsIndex.ts"],
+	["VaultDetail", "src/pages/VaultDetail.ts"],
+	["NewVault", "src/pages/CreateResource.ts"],
+	["NewMemoryStore", "src/pages/CreateResource.ts"],
+	["MemoryStore", "src/pages/Memory.ts"],
+	["MemoryEntry", "src/pages/Memory.ts"],
+	["NewEnvironment", "src/pages/NewEnvironment.ts"],
+	["Environment", "src/pages/Environment.ts"],
+	["Agents", "src/effect-ui/NativeCatalog.ts"],
+	["Environments", "src/effect-ui/NativeCatalog.ts"],
+	["Automations", "src/effect-ui/NativeCatalog.ts"],
+	["Artifacts", "src/effect-ui/NativeCatalog.ts"],
+	["Memory", "src/effect-ui/NativeCatalog.ts"],
 ])
 
 interface Chunk {
@@ -49,7 +51,7 @@ interface Chunk {
 const root = resolve(import.meta.dirname, "..")
 const outDir = mkdtempSync(join(tmpdir(), "checkfu-app-build-"))
 let manifest: Record<string, Chunk> = {}
-const compiledReact = new Set<string>()
+const legacyModules = new Set<string>()
 
 beforeAll(async () => {
 	// The build resolves production package exports before applying source definitions.
@@ -74,7 +76,7 @@ beforeAll(async () => {
 										id,
 									)
 								) {
-									compiledReact.add(id)
+									legacyModules.add(id)
 								}
 							}
 						}
@@ -128,22 +130,8 @@ const brotli = (files: Iterable<string>): number =>
 const jsOf = (keys: Iterable<string>) => [...keys].flatMap((key) => manifest[key]?.file ?? [])
 const cssOf = (keys: Iterable<string>) => [...keys].flatMap((key) => manifest[key]?.css ?? [])
 
-const NON_SCREEN_ROUTES = new Set([
-	"src/routes/__root.tsx", // Root outlet.
-	"src/routes/_app.tsx", // Signed-in layout, measured with each child screen.
-	"src/routes/_app/index.tsx", // Redirects to sessions.
-])
-
-const isScreenRoute = (path: string): boolean =>
-	path.startsWith("src/routes/") &&
-	/\.[jt]sx?$/u.test(path) &&
-	!path.split("/").some((segment) => segment.startsWith(".") || segment.startsWith("-")) &&
-	!NON_SCREEN_ROUTES.has(path)
-
-const ROUTES = readdirSync(join(root, "src/routes"), { recursive: true, withFileTypes: true })
-	.filter((entry) => entry.isFile())
-	.map((entry) => relative(root, join(entry.parentPath, entry.name)).replaceAll(sep, "/"))
-	.filter(isScreenRoute)
+const ROUTES = Object.keys(DashboardRoute.routes)
+	.filter((tag) => tag !== "Home" && tag !== "NotFound")
 	.sort()
 
 function expectWithinBudget(route: string, name: string, initialDynamic: ReadonlyArray<string>) {
@@ -209,7 +197,7 @@ describe("first view", () => {
 	it("measures every screen in the production manifest", () => {
 		expect(ROUTES).toEqual([...NATIVE_PAGES.keys()].sort())
 		expect(Object.keys(manifest).filter((key) => key.startsWith("src/routes/"))).toEqual([])
-		expect([...compiledReact]).toEqual([])
+		expect([...legacyModules]).toEqual([])
 	})
 
 	it.each(ROUTES)("keeps a cold load of %s within budget", (route) => {
@@ -217,14 +205,10 @@ describe("first view", () => {
 	})
 
 	it("keeps the form opened from a session within budget", () => {
-		expectWithinBudget("src/routes/_app/automations/new.tsx", "Session scheduling form", [
-			"src/session-schedule.ts",
-		])
+		expectWithinBudget("NewAutomation", "Session scheduling form", ["src/session-schedule.ts"])
 	})
 
 	it("keeps the integration catalog within budget", () => {
-		expectWithinBudget("src/routes/_app/integrations.tsx", "Integration catalog", [
-			"src/pages/IntegrationCatalog.ts",
-		])
+		expectWithinBudget("Integrations", "Integration catalog", ["src/pages/IntegrationCatalog.ts"])
 	})
 })

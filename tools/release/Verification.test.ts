@@ -712,7 +712,7 @@ it("decodes a hosted browser report and credits only the passing case in its own
 	for (const [sourceFile, status, expected] of [
 		[file, "passed", "passed"],
 		[file, "skipped", "unverified"],
-		["/checkout/apps/app/test/user-journey.test.tsx", "passed", "unverified"],
+		["/checkout/apps/app/test/user-journey.test.ts", "passed", "unverified"],
 	]) {
 		const evidence = decode(JSON.stringify(report(sourceFile!, status!)))
 		const result = matrix(source, [evidence])

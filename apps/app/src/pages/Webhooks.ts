@@ -539,5 +539,3 @@ export const Webhooks = Html.component({
 			ReloadWebhook.layer,
 		]),
 	)
-
-export { WebhooksProps }

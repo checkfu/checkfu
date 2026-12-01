@@ -7,7 +7,6 @@ import type {
 import * as Predicate from "effect/Predicate"
 import { isSource } from "./incoming-setup-paths.ts"
 import type { Source } from "./incoming-setup-paths.ts"
-export { isSource, sources } from "./incoming-setup-paths.ts"
 
 export type InboundBinding = typeof BindingSchema.Encoded
 type InboundBindingPage = typeof BindingPageSchema.Encoded

@@ -69,6 +69,7 @@ export function WorkspaceResources<M>(
 								.children(h.span.attr("aria-hidden", "true").children("×")),
 						),
 					WorkspaceResourceRow(h, {
+						key: draft.key,
 						props: {
 							draft,
 							check: checks.get(draft.key) ?? null,
