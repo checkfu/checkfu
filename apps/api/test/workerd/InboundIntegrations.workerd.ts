@@ -130,6 +130,63 @@ it(
 				],
 			})
 			const bindings = "/v1/inbound_bindings"
+			const inventory: Array<string> = []
+			for (let start = 0; start < 126; start += 6) {
+				const created = await Promise.all(
+					Array.from({ length: 6 }, () =>
+						api.createResource(bindings, {
+							type: "linear",
+							automation_id: automation.id,
+							organization_id: "32bf886a-8150-460a-b5ba-5e2873e83606",
+							event: "Issue.create",
+						}),
+					),
+				)
+				inventory.push(...created.map(({ id }) => id))
+			}
+			inventory.sort()
+			const revoke = async (id: string) => {
+				expect((await api.apiFetch(`${bindings}/${id}`, { method: "DELETE" })).status).toBe(204)
+			}
+			for (const id of inventory.slice(0, 100)) {
+				await revoke(id)
+			}
+			const live = inventory.slice(100)
+			const listInventory = async (cursor?: string) => {
+				const url =
+					cursor === undefined ? bindings : `${bindings}?cursor=${encodeURIComponent(cursor)}`
+				const { status, body } = await api.apiJson<InboundBindingPage>(url)
+				expect(status).toBe(200)
+				return body
+			}
+			const first = await listInventory()
+			expect(first.data.map(({ id }) => id)).toEqual(live.slice(0, 25))
+			expect(first.next_cursor).toBe(live[24])
+			const firstId = live[0]
+			const cursor = live[24]
+			if (firstId === undefined || cursor === undefined) {
+				throw new Error("The binding test did not create a complete inventory.")
+			}
+			expect(first.data[0]).toEqual({
+				id: firstId,
+				path: `/v1/incoming/${firstId}`,
+				type: "linear",
+				source_account: "32bf886a-8150-460a-b5ba-5e2873e83606",
+				needs_signing_secret: true,
+				automation_id: automation.id,
+				event: "Issue.create",
+			})
+			await revoke(firstId)
+			const second = await listInventory(cursor)
+			expect(second.data.map(({ id }) => id)).toEqual(live.slice(25))
+			expect(second.next_cursor).toBeNull()
+			const single = await listInventory()
+			expect(single.data.map(({ id }) => id)).toEqual(live.slice(1))
+			expect(single.next_cursor).toBeNull()
+			for (const id of live.slice(1)) {
+				await revoke(id)
+			}
+			expect(await listInventory()).toEqual({ data: [], next_cursor: null })
 			expect(
 				(
 					await fetch(baseUrl + bindings, {

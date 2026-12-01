@@ -502,7 +502,7 @@ export const Integrations = Html.component({
 					page === undefined && error === undefined
 						? h.p.attr("role", "status").children("Loading endpoints…")
 						: null,
-					page?.items.length === 0
+					page?.items.length === 0 && page.more._tag === "End"
 						? h.p.attrs(sx(ui.hint)).children("No incoming endpoints.")
 						: null,
 					revokeError === null ? null : Callout(h, "error", [revokeError]),
@@ -566,7 +566,9 @@ export const Integrations = Html.component({
 						: Button(h, { size: "sm", variant: "outline" })
 								.disabled(page.more._tag === "Loading")
 								.on("click", Message.More())
-								.children("More endpoints"),
+								.children(
+									page.more._tag === "Failed" ? "Retry loading endpoints" : "More endpoints",
+								),
 				),
 			)
 		},

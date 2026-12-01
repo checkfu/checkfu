@@ -59,6 +59,9 @@ it.skipIf(!required && !chrome)(
 			channel_id: "303003003003003003",
 			public_key: "11".repeat(32),
 		}
+		const savedId = "inb_000000000000000000000002"
+		const inventoryCursor = "inb_000000000000000000000001"
+		let inventoryContinuations = 0
 		const forward: typeof fetch = async (input, init) => {
 			const request = new Request(input, init)
 			const url = new URL(request.url)
@@ -84,7 +87,24 @@ it.skipIf(!required && !chrome)(
 				case `/v1/vaults/${vault.id}`:
 					return Response.json(vault)
 				case "/v1/inbound_bindings":
-					return Response.json({ data: [], next_cursor: null })
+					if (url.searchParams.get("cursor") === null) {
+						return Response.json({ data: [], next_cursor: inventoryCursor })
+					}
+					expect(url.searchParams.get("cursor")).toBe(inventoryCursor)
+					inventoryContinuations += 1
+					return inventoryContinuations === 1
+						? new Response(null, { status: 503 })
+						: Response.json({
+								data: [
+									{
+										id: savedId,
+										path: `/v1/incoming/${savedId}`,
+										type: "webhook",
+										automation_id: automation.id,
+									},
+								],
+								next_cursor: null,
+							})
 				case "/v1/automations": {
 					const page = url.searchParams.get("page")
 					if (page === null) {
@@ -171,6 +191,34 @@ it.skipIf(!required && !chrome)(
 					await openEndpoints()
 					await fill('input[name="key"]', apiKey)
 					await click("Sign in", "button")
+					const noEndpoints = () =>
+						evaluate<boolean>('document.body.innerText.includes("No incoming endpoints.")')
+					await until(
+						() =>
+							evaluate<boolean>(
+								'[...document.querySelectorAll("button")].some(button => button.textContent === "More endpoints")',
+							),
+						"an empty page that can continue",
+					)
+					expect(await noEndpoints()).toBe(false)
+					await click("More endpoints", "button")
+					await until(
+						() =>
+							evaluate<boolean>(
+								'[...document.querySelectorAll("button")].some(button => button.textContent === "Retry loading endpoints")',
+							),
+						"a retry for the failed endpoint page",
+					)
+					expect(await noEndpoints()).toBe(false)
+					await click("Retry loading endpoints", "button")
+					await until(
+						() =>
+							evaluate<boolean>(
+								`document.getElementById(${JSON.stringify(savedId + "-endpoint-url")}) !== null`,
+							),
+						"the endpoint from a later page",
+					)
+					expect(inventoryContinuations).toBe(2)
 					await browse()
 
 					await find("Providers", "gemini")

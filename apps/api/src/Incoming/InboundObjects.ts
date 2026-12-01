@@ -37,7 +37,7 @@ import { InboundSecrets } from "./InboundSecrets.ts"
 const objectId = "bindings"
 const bindingPrefix = "binding:"
 const bindingKey = (id: string) => bindingPrefix + id
-const routeKey = (id: string) => `route:${id}`
+const revokedKey = (id: string) => `revoked:${id}`
 const jobKey = (id: string) => `discord:${id}`
 const response = (status: number, body: Schema.JsonObject): InboundReply => ({ status, body })
 const missing = response(404, { error: "Inbound endpoint not found." })
@@ -102,15 +102,13 @@ type Binding =
 			StoredTarget &
 			({ readonly secret: string } | { readonly sealed: string }))
 	| (Omit<Extract<InboundBindingInput, { type: "discord" }>, "automation_id"> & StoredTarget)
-	| {
+	| (StoredTarget & {
 			readonly type: NativeWebhookId
 			readonly account: string
+			readonly event: string
 			readonly sealed: string | null
 			readonly pendingUntil: number | null
-	  }
-type EventRoute = StoredTarget & {
-	readonly event: string
-}
+	  })
 
 type RunRef = {
 	readonly number: number
@@ -230,39 +228,32 @@ const inboundObject = Effect.gen(function* () {
 						limit: 26,
 					})
 					const page = [...records].slice(0, 25)
-					const data = yield* Effect.forEach(page, ([key, binding]) =>
-						Effect.gen(function* () {
-							if (binding === null) {
-								return null
-							}
-							const id = key.slice(bindingPrefix.length)
-							const path = `/v1/incoming/${id}`
-							if (binding.type === "webhook" || binding.type === "discord") {
-								return {
-									id,
-									path,
-									type: binding.type,
-									automation_id: targetAutomationId(binding),
-								}
-							}
-							const route = yield* storage.get<EventRoute>(routeKey(id))
-							return route === undefined
-								? null
+					const data = page.flatMap(([key, binding]) => {
+						if (binding === null) {
+							return []
+						}
+						const id = key.slice(bindingPrefix.length)
+						const summary = {
+							id,
+							path: `/v1/incoming/${id}`,
+							type: binding.type,
+							automation_id: targetAutomationId(binding),
+						}
+						return [
+							binding.type === "webhook" || binding.type === "discord"
+								? summary
 								: {
-										id,
-										path,
-										type: binding.type,
+										...summary,
 										source_account: binding.account,
+										event: binding.event,
 										...(binding.type === "linear"
 											? { needs_signing_secret: binding.sealed === null }
 											: {}),
-										automation_id: targetAutomationId(route),
-										event: route.event,
-									}
-						}),
-					)
+									},
+						]
+					})
 					return {
-						data: data.filter((binding) => binding !== null),
+						data,
 						next_cursor:
 							records.size > page.length
 								? (page.at(-1)?.[0].slice(bindingPrefix.length) ?? null)
@@ -386,7 +377,6 @@ const inboundObject = Effect.gen(function* () {
 					const pendingUntil =
 						input.type === "notion" ? (yield* Clock.currentTimeMillis) + SETUP_WINDOW_MS : null
 					let binding: Binding
-					let route: EventRoute | null = null
 					switch (input.type) {
 						case "discord":
 							binding = input
@@ -400,6 +390,8 @@ const inboundObject = Effect.gen(function* () {
 						default:
 							binding = {
 								type: input.type,
+								automation_id: input.automation_id,
+								event: input.event,
 								account: (input.type === "github"
 									? input.repository_id
 									: input.type === "linear"
@@ -409,17 +401,16 @@ const inboundObject = Effect.gen(function* () {
 								sealed,
 								pendingUntil,
 							}
-							route = { automation_id: input.automation_id, event: input.event }
 					}
 					return yield* storage.transaction(
 						Effect.gen(function* () {
-							if ((yield* loadBinding(id)) !== undefined) {
+							if (
+								(yield* loadBinding(id)) !== undefined ||
+								(yield* storage.get<boolean>(revokedKey(id))) === true
+							) {
 								return null
 							}
 							yield* storage.put(bindingKey(id), binding)
-							if (route !== null) {
-								yield* storage.put(routeKey(id), route)
-							}
 							if (pendingUntil !== null) {
 								yield* expireSetup.schedule(id, { at: pendingUntil, payload: id })
 							}
@@ -566,9 +557,8 @@ const inboundObject = Effect.gen(function* () {
 						if (delivery.type === "invalid") {
 							return unauthorized
 						}
-						const route = yield* storage.get<EventRoute>(routeKey(id))
 						const current = yield* loadBinding(id)
-						if (current?.type !== binding.type || route === undefined) {
+						if (current?.type !== binding.type) {
 							return missing
 						}
 						if (current.sealed !== binding.sealed) {
@@ -577,13 +567,13 @@ const inboundObject = Effect.gen(function* () {
 						if (
 							delivery.type !== "event" ||
 							delivery.account !== binding.account ||
-							delivery.event !== route.event
+							delivery.event !== binding.event
 						) {
 							return response(200, { status: "ignored" })
 						}
 						const incoming =
 							binding.type === "linear" ? linearIssueContext(delivery.event, bytes) : undefined
-						return yield* dispatch(targetAutomationId(route), id, delivery.id, incoming)
+						return yield* dispatch(targetAutomationId(binding), id, delivery.id, incoming)
 					}
 					const verified = yield* Effect.promise(() =>
 						verifyDiscordInteraction(bytes, signedHeaders, binding.public_key, now),
@@ -639,8 +629,8 @@ const inboundObject = Effect.gen(function* () {
 						Effect.orDie(
 							storage.transaction(
 								Effect.gen(function* () {
-									yield* storage.put(bindingKey(id), null)
-									yield* storage.delete(routeKey(id))
+									yield* storage.put(revokedKey(id), true)
+									yield* storage.delete(bindingKey(id))
 								}),
 							),
 						),
