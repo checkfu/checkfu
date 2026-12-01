@@ -1,7 +1,11 @@
-import { execFileSync } from "node:child_process"
+import { execFile, execFileSync } from "node:child_process"
 import { realpathSync } from "node:fs"
-import { writeFile } from "node:fs/promises"
+import { mkdir, writeFile } from "node:fs/promises"
+import { devNull } from "node:os"
 import { basename, join, relative, sep } from "node:path"
+import { promisify } from "node:util"
+
+const run = promisify(execFile)
 
 const localGitVariables = execFileSync("git", ["rev-parse", "--local-env-vars"], {
 	encoding: "utf8",
@@ -10,17 +14,49 @@ const localGitVariables = execFileSync("git", ["rev-parse", "--local-env-vars"],
 	.trim()
 	.split("\n")
 
-export const releaseGit = (cwd: string, ...arguments_: ReadonlyArray<string>) => {
+const releaseGitEnvironment = () => {
 	const env: NodeJS.ProcessEnv = { ...process.env, GIT_ATTR_NOSYSTEM: "1" }
 	for (const name of localGitVariables) {
 		delete env[name]
 	}
-	return execFileSync("git", ["--no-replace-objects", ...arguments_], {
+	return env
+}
+
+export const releaseGit = (cwd: string, ...arguments_: ReadonlyArray<string>) =>
+	execFileSync("git", ["--no-replace-objects", ...arguments_], {
 		cwd,
 		encoding: "utf8",
 		timeout: 15_000,
-		env,
+		env: releaseGitEnvironment(),
 	})
+
+export const archiveReleaseSource = async (source: string, commit: string, prefix: string) => {
+	const info = join(source, ".git", "info")
+	await mkdir(info, { recursive: true })
+	// Retain the paths and blob contents seen by the package build.
+	await writeFile(join(info, "attributes"), "* -export-ignore -export-subst\n", {
+		flag: "wx",
+	})
+	const { stdout } = await run(
+		"git",
+		[
+			"--no-replace-objects",
+			"-c",
+			`core.attributesFile=${devNull}`,
+			"archive",
+			"--format=tar.gz",
+			`--prefix=${prefix}`,
+			commit,
+		],
+		{
+			cwd: source,
+			encoding: "buffer",
+			maxBuffer: 150 * 1024 * 1024,
+			timeout: 60_000,
+			env: { ...releaseGitEnvironment(), GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: "1" },
+		},
+	)
+	return stdout
 }
 
 const paths = (text: string) => text.split("\0").filter(Boolean)

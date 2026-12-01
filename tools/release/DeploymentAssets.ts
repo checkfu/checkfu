@@ -1,9 +1,9 @@
-import { execFile } from "node:child_process"
 import { createHash } from "node:crypto"
-import { mkdir, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { promisify } from "node:util"
 import * as Schema from "effect/Schema"
+import { unpackTar } from "modern-tar"
 import { nativeImageTag, workspaceImageTag } from "../../apps/cli/scripts/Image.ts"
 import { publishedSandboxDigest } from "../../apps/cli/scripts/Registry.ts"
 import { makeGithubDistribution } from "../../apps/cli/src/Deployment/Distribution.ts"
@@ -14,17 +14,46 @@ import {
 	RELEASE_TAG,
 } from "../../apps/cli/src/Deployment/Release.ts"
 import type { qualifiedPackages } from "./Build.ts"
+import { archiveReleaseSource, checkoutReleaseSource } from "./ReleaseSource.ts"
 import type { Source } from "./Verification.ts"
 import { verifySource } from "./VerifySource.ts"
 
-const run = promisify(execFile)
 const lockPath = "apps/api/test/persisted/Persisted.lock.json"
+const archivePrefix = "checkfu/"
 const digest = (input: Uint8Array) => `sha256:${createHash("sha256").update(input).digest("hex")}`
 const releaseMetadata = ({ version, filename, integrity }: typeof DeploymentRelease.Type.cli) => ({
 	version,
 	filename,
 	integrity,
 })
+
+const prepareDeploymentTree = async (root: string, commit: string) => {
+	const scratch = await mkdtemp(join(tmpdir(), "checkfu-deployment-source-"))
+	try {
+		const source = await checkoutReleaseSource(root, commit, scratch)
+		const archive = await archiveReleaseSource(source, commit, archivePrefix)
+		const expanded = new Blob([new Uint8Array(archive)])
+			.stream()
+			.pipeThrough(new DecompressionStream("gzip"))
+		const entries = await unpackTar(expanded, {
+			filter: ({ name, type, size }) =>
+				name === archivePrefix + lockPath && type === "file" && size <= 32 * 1024 * 1024,
+		})
+		const archivedLock = entries[0]?.data
+		if (
+			entries.length !== 1 ||
+			archivedLock === undefined ||
+			!(await readFile(join(source, lockPath))).equals(archivedLock)
+		) {
+			throw new Error("The deployment archive must contain the committed persisted schema lock.")
+		}
+		const workspaceTag = await workspaceImageTag(source)
+		const nativeTag = await nativeImageTag(source)
+		return { archive, archivedLock, workspaceTag, nativeTag }
+	} finally {
+		await rm(scratch, { recursive: true, force: true })
+	}
+}
 
 export const writeDeploymentAssets = async (input: {
 	readonly root: string
@@ -49,13 +78,13 @@ export const writeDeploymentAssets = async (input: {
 		fetch,
 		process.env["CHECKFU_RELEASE_READ_TOKEN"],
 	).release(undefined, AbortSignal.timeout(60_000))
-	const git = (args: ReadonlyArray<string>, maxBuffer: number) =>
-		run("git", args, { cwd: input.root, encoding: "buffer", maxBuffer, timeout: 60_000 })
-	const [archive, lock, workspace, native] = await Promise.all([
-		git(["archive", "--format=tar.gz", "--prefix=checkfu/", commit], 150 * 1024 * 1024),
-		git(["show", `${commit}:${lockPath}`], 32 * 1024 * 1024),
-		workspaceImageTag().then(publishedSandboxDigest),
-		nativeImageTag(input.root).then(publishedSandboxDigest),
+	const { archive, archivedLock, workspaceTag, nativeTag } = await prepareDeploymentTree(
+		input.root,
+		commit,
+	)
+	const [workspace, native] = await Promise.all([
+		publishedSandboxDigest(workspaceTag),
+		publishedSandboxDigest(nativeTag),
 	])
 	assertSource()
 	const [cli, sdk] = input.packages
@@ -63,8 +92,8 @@ export const writeDeploymentAssets = async (input: {
 		version: 1,
 		tag: input.tag,
 		revision: commit,
-		source_digest: digest(archive.stdout),
-		storage_lock_digest: digest(lock.stdout),
+		source_digest: digest(archive),
+		storage_lock_digest: digest(archivedLock),
 		workspace_image: workspace,
 		native_image: native,
 		cli: releaseMetadata(cli.metadata),
@@ -76,7 +105,7 @@ export const writeDeploymentAssets = async (input: {
 	const directory = join(input.directory, "deployment")
 	await mkdir(directory)
 	try {
-		await writeFile(join(directory, RELEASE_SOURCE), archive.stdout, { flag: "wx" })
+		await writeFile(join(directory, RELEASE_SOURCE), archive, { flag: "wx" })
 		input.requireOwner()
 		await writeFile(join(directory, RELEASE_MANIFEST), `${JSON.stringify(release, null, "\t")}\n`, {
 			flag: "wx",
