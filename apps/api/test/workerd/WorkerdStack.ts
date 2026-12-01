@@ -18,7 +18,7 @@ export const stageAlchemyDirectory = (stage: string): string =>
 export const TEST_API_KEY = "ck_workerd_test_key"
 export const TEST_OPENAI_KEY = "sk-workerd-fake-key"
 const TEST_ANTHROPIC_KEY = "sk-ant-workerd-fake-key"
-const TEST_OPENROUTER_KEY = "sk-or-v1-workerd-fake-key"
+export const TEST_OPENROUTER_KEY = "sk-or-v1-workerd-fake-key"
 const TEST_CLOUDFLARE_AI_KEY = "cf-ai-workerd-fake-key"
 export const TEST_CUSTOM_PROVIDER_ID = "custom-local"
 export const TEST_CUSTOM_API_KEY = "sk-custom-workerd-fake-key"

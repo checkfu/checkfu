@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { promisify } from "node:util"
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client"
 import type { CallToolRequestParams } from "@modelcontextprotocol/client"
+import type { ModelRequestUsage } from "@checkfu/sdk/ModelUsageLedger"
 import type {
 	AutomationRunQueued,
 	CreateAgentBody,
@@ -28,6 +29,7 @@ import { AUTH_HEADERS, TEST_API_KEY } from "./WorkerdStack.ts"
 const execute = promisify(execFile)
 const decodeId = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))
 const decodeBytes = Schema.decodeUnknownSync(Schema.Struct({ bytes: Schema.String }))
+type UsageRequestPage = { readonly data: ReadonlyArray<typeof ModelRequestUsage.Encoded> }
 
 export const installCodingClients = async () => {
 	const root = await mkdtemp(join(tmpdir(), "coding-clients-"))
@@ -223,6 +225,10 @@ export const installCodingClients = async () => {
 				}
 				return {
 					sdk: sdkDriver,
+					usageRequests: (surface: "sdk" | "cli" | "yaml", id: string) =>
+						surface === "sdk"
+							? sdk<UsageRequestPage>("usageRequests", { id })
+							: cli<UsageRequestPage>(["sessions:usage:requests", "list", "--session-id", id]),
 					sdkSchedule,
 					createAutomation,
 					runAutomation,
@@ -422,6 +428,8 @@ export const codingMcpClient = async (
 	}
 	return {
 		driver,
+		usageRequests: (session_id: string) =>
+			call<UsageRequestPage>("sessions_listUsageRequests", { path: { session_id } }),
 		schedule,
 		createAutomation,
 		runAutomation,
