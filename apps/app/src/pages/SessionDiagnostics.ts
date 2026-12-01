@@ -1,4 +1,5 @@
-import { SessionEventTypes } from "@checkfu/sdk/Api"
+import { SessionEventFields } from "@checkfu/sdk/Schemas"
+import type { SessionEventType } from "@checkfu/sdk/Schemas"
 import type { JsonSessionEvent } from "@checkfu/sdk/client"
 import { AGENT_HARNESSES, isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { Description, DescriptionList } from "@checkfu/ui/collection"
@@ -10,7 +11,7 @@ import { Command, Component, Query, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
-import { checkfu, errorMessage } from "../api.ts"
+import { apiRequest, checkfu, errorMessage } from "../api.ts"
 import { CollectionError, collectionError } from "../effect-ui/Collection.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import {
@@ -276,7 +277,9 @@ const RuntimeSettings = Html.component({
 	})
 	.pipe(Component.provide([FindModels.layer, ChangeRuntime.layer]))
 
-const eventTypes = SessionEventTypes.value.literals.toSorted()
+const isEventType = (type: string): type is SessionEventType =>
+	Object.hasOwn(SessionEventFields, type)
+const eventTypes = Object.keys(SessionEventFields).filter(isEventType).sort()
 const EventFilter = Schema.Literals(["", "tools", "model", ...eventTypes])
 const toolEventTypes = [
 	"agent.tool_use",
@@ -288,7 +291,12 @@ const toolEventTypes = [
 	"user.tool_confirmation",
 ] as const
 const modelEventTypes = ["span.model_request_start", "span.model_request_end"] as const
-const EventArgs = { ...SessionKey, filter: EventFilter, cursor: Schema.NullOr(Schema.String) }
+const EventArgs = {
+	...SessionKey,
+	filter: EventFilter,
+	cursor: Schema.NullOr(Schema.String),
+	revision: Schema.Int,
+}
 class ReadEvents extends Query.Service<ReadEvents>()("dashboard/ReadDiagnosticEvents", {
 	args: EventArgs,
 	success: EventPage,
@@ -307,19 +315,28 @@ class ReadEvents extends Query.Service<ReadEvents>()("dashboard/ReadDiagnosticEv
 							: filter === ""
 								? undefined
 								: [filter]
-				return checkfu.sessions.events(sessionId, cursor ?? undefined, signal, { types, limit: 20 })
+				return apiRequest("sessions.events.list", {
+					path: { session_id: sessionId },
+					query: {
+						order: "desc",
+						limit: 20,
+						...(types === undefined ? {} : { types }),
+						...(cursor === null ? {} : { page: cursor }),
+					},
+					signal,
+				})
 			},
 			catch: collectionError,
 		}),
 	)
 }
-class ReloadEvents extends Command.Service<ReloadEvents>()("dashboard/ReloadDiagnosticEvents", {
-	args: { ...EventArgs, refreshSession: Schema.Boolean },
-	invalidates: ({ refreshSession, ...args }) =>
-		refreshSession
-			? [ReadEvents.entry(args), ReadSession.entry({ sessionId: args.sessionId })]
-			: [ReadEvents.entry(args)],
-}) {
+class RefreshDetails extends Command.Service<RefreshDetails>()(
+	"dashboard/RefreshDiagnosticSession",
+	{
+		args: SessionKey,
+		invalidates: (args) => [ReadSession.entry(args)],
+	},
+) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 
@@ -466,6 +483,7 @@ export const SessionDiagnostics = Html.component({
 	model: Schema.Struct({
 		filter: EventFilter,
 		cursors: Schema.Array(Schema.String),
+		revision: Schema.Int,
 		exporting: Schema.Boolean,
 		exportError: Schema.NullOr(Schema.String),
 	}),
@@ -478,6 +496,7 @@ export const SessionDiagnostics = Html.component({
 				sessionId: session.id,
 				filter: model.filter,
 				cursor: model.cursors.at(-1) ?? null,
+				revision: model.revision,
 			}),
 			restore: false,
 			dropPrevious: true,
@@ -485,27 +504,14 @@ export const SessionDiagnostics = Html.component({
 	},
 })
 	.make({
-		init: () => ({ filter: "", cursors: [], exporting: false, exportError: null }),
+		init: () => ({ filter: "", cursors: [], revision: 0, exporting: false, exportError: null }),
 		update: {
 			Filter: ($, { value }) => $.evolve({ filter: value, cursors: [] }),
 			Refresh: ($) =>
-				$.evolve({ cursors: [] }).run(
-					ReloadEvents.make({
-						sessionId: $.props.session.id,
-						filter: $.model.filter,
-						cursor: null,
-						refreshSession: true,
-					}),
+				$.evolve({ cursors: [], revision: $.model.revision + 1 }).run(
+					RefreshDetails.make({ sessionId: $.props.session.id }),
 				),
-			Retry: ($) =>
-				$.run(
-					ReloadEvents.make({
-						sessionId: $.props.session.id,
-						filter: $.model.filter,
-						cursor: $.model.cursors.at(-1) ?? null,
-						refreshSession: false,
-					}),
-				),
+			Retry: ($) => $.evolve({ revision: $.model.revision + 1 }),
 			Older: ($) => {
 				const next = valueOf($.queries.events)?.next_page
 				return next === undefined ||
@@ -681,4 +687,4 @@ export const SessionDiagnostics = Html.component({
 			)
 		},
 	})
-	.pipe(Component.provide([ReadEvents.layer, ReloadEvents.layer, ExportTrace.layer]))
+	.pipe(Component.provide([ReadEvents.layer, RefreshDetails.layer, ExportTrace.layer]))
