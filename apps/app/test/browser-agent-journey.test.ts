@@ -17,7 +17,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 const model = "browser-journey-model"
 
 it.skipIf(!required && !chrome)(
-	"recovers a committed Agent after its create reply is lost in Chrome",
+	"restores valid Agent YAML and recovers its committed create after a lost reply in Chrome",
 	{ timeout: 45_000, tags: ["acceptance", "browser-agent-create-recovery"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to run the Agent recovery journey.")
@@ -28,6 +28,15 @@ it.skipIf(!required && !chrome)(
 				)
 				yield* Effect.promise(async () => {
 					const title = "Reading list helper"
+					const system = "Keep the original title spelling."
+					const metadata = { project: "reading-list" }
+					const source = [
+						"# Reading list configuration",
+						`name: ${title}`,
+						`model: ${model}`,
+						`system: ${system}`,
+						`metadata: ${JSON.stringify(metadata)}`,
+					].join("\n")
 					const lost = "The Agent create reply was lost."
 					const requests: Array<{ key: string | null; body: unknown }> = []
 					let committed: string | undefined
@@ -87,6 +96,49 @@ it.skipIf(!required && !chrome)(
 							await click("Sign in")
 							await fill("agent-name", title)
 							await fill("agent-model", model)
+							await click("YAML")
+							await fill("agent-definition", source)
+							const buttonEnabled = (label: string) =>
+								evaluate<boolean>(`
+									Array.from(document.querySelectorAll("button")).some(button =>
+										button.textContent.trim() === ${JSON.stringify(label)} && !button.disabled)
+								`)
+							await until(() => buttonEnabled("Form"), "the valid YAML draft")
+							const invalid = source.replace(title, "Discarded name") + "\nunknown_field: true"
+							await fill("agent-definition", invalid)
+							await until(
+								() =>
+									evaluate<boolean>(`
+									document.getElementById("agent-definition")?.getAttribute("aria-invalid") === "true"
+									&& document.body.innerText.includes("unknown_field")
+								`),
+								"the YAML validation error",
+							)
+							expect(await buttonEnabled("Create agent")).toBe(false)
+							expect(
+								await evaluate<string>('document.getElementById("agent-definition").value'),
+							).toBe(invalid)
+							expect(requests).toHaveLength(0)
+							await click("Discard invalid YAML")
+							await until(
+								() => evaluate<boolean>('document.activeElement?.id === "agent-name"'),
+								"focus on the restored Agent form",
+							)
+							expect(await evaluate<string>('document.getElementById("agent-name").value')).toBe(
+								title,
+							)
+							expect(await evaluate<string>('document.getElementById("agent-system").value')).toBe(
+								system,
+							)
+							await click("YAML")
+							await until(
+								() =>
+									evaluate<boolean>(`
+										document.getElementById("agent-definition")?.value === ${JSON.stringify(source)}
+									`),
+								"the previous valid YAML including its comments",
+							)
+							await click("Form")
 							await click("Create agent")
 							await until(
 								() =>
@@ -119,7 +171,7 @@ it.skipIf(!required && !chrome)(
 					})
 					try {
 						expect((await owner.agents.list()).data).toMatchObject([
-							{ id: committed, name: title, model: { id: model }, version: 1 },
+							{ id: committed, name: title, model: { id: model }, system, metadata, version: 1 },
 						])
 					} finally {
 						await owner.close()
