@@ -131,7 +131,7 @@ const leaving = (target: string, exit: McpExit, fetchFn: typeof fetch): HttpClie
 				first.renewable &&
 				!(body !== undefined && Option.isSome(decodeToolCall(body)))
 			if (replays) {
-				yield* Effect.promise(async () => first.response.body?.cancel().catch(() => undefined))
+				void first.response.body?.cancel().catch(() => undefined)
 			}
 			const { response } = replays ? yield* send : first
 			return HttpClientResponse.fromWeb(request, metered(response, call.budget))
