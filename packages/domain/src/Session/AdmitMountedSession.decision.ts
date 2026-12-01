@@ -5,6 +5,10 @@ import { Agent } from "../Agent/Agent.aggregate.ts"
 import { Artifact } from "../Artifact/Artifact.aggregate.ts"
 import { ArtifactNotFound } from "../Artifact/ArtifactNotFound.rejection.ts"
 import { ArtifactVersionNotFound } from "../Artifact/PublishArtifact.command.ts"
+import {
+	IncomingAutomationEvent,
+	incomingEventMessage,
+} from "../Automation/IncomingAutomationEvent.ts"
 import { Environment } from "../Environment/Environment.aggregate.ts"
 import { File } from "../File/File.aggregate.ts"
 import { FileNotFound } from "../File/FileNotFound.rejection.ts"
@@ -31,6 +35,7 @@ export class AdmitMountedSession extends Domain.Command("AdmitMountedSession", {
 			Schema.Struct({
 				type: Schema.Literal("start"),
 				content: UserMessageContent,
+				incoming_event: Schema.optionalKey(IncomingAutomationEvent),
 			}),
 			Schema.Struct({ type: Schema.Literal("queue"), plan: InitialMessages }),
 		]),
@@ -97,6 +102,9 @@ export class AdmitMountedSessionDecision extends Domain.Decision(AdmitMountedSes
 		return cmd.initial.type === "start"
 			? [
 					created,
+					...(cmd.initial.incoming_event === undefined
+						? []
+						: [session.record(incomingEventMessage(cmd.initial.incoming_event))]),
 					session.record(
 						new UserMessage({
 							content: cmd.initial.content,

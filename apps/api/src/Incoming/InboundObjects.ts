@@ -3,6 +3,8 @@ import { automationRunId } from "@checkfu/domain/Automation/Automation.id"
 import { AutomationRunView } from "@checkfu/domain/Automation/AutomationRunView.view"
 import { AutomationView } from "@checkfu/domain/Automation/AutomationView.view"
 import { RunAutomation } from "@checkfu/domain/Automation/RunAutomation.command"
+import { LinearIssueEvent, LinearIssueId } from "@checkfu/domain/Automation/IncomingAutomationEvent"
+import type { IncomingAutomationEvent } from "@checkfu/domain/Automation/IncomingAutomationEvent"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import type { SessionId } from "@checkfu/domain/Session/Session.id"
 import { SessionView } from "@checkfu/domain/Session/SessionView.view"
@@ -56,6 +58,30 @@ const decodeInteraction = Schema.decodeUnknownOption(
 	Schema.fromJsonString(Schema.Union([Schema.Struct({ type: Schema.Literal(1) }), DiscordCommand])),
 )
 const decodeBody = new TextDecoder("utf-8", { fatal: true })
+const isLinearIssueEvent = Schema.is(LinearIssueEvent)
+const linearUuid = LinearIssueId.check(
+	Schema.isPattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu),
+)
+const readLinearIssue = Schema.decodeUnknownOption(
+	Schema.fromJsonString(Schema.Struct({ data: Schema.Struct({ id: linearUuid }) })),
+)
+
+const linearIssueContext = (
+	event: string,
+	bytes: Uint8Array,
+): IncomingAutomationEvent | undefined => {
+	if (!isLinearIssueEvent(event)) {
+		return undefined
+	}
+	try {
+		const issue = readLinearIssue(decodeBody.decode(bytes))
+		return Option.isSome(issue)
+			? { source: "linear", event, issue_id: issue.value.data.id }
+			: undefined
+	} catch {
+		return undefined
+	}
+}
 const readInteraction = (bytes: Uint8Array) => {
 	try {
 		return Option.getOrNull(decodeInteraction(decodeBody.decode(bytes)))
@@ -117,25 +143,35 @@ const inboundObject = Effect.gen(function* () {
 		id: InboundBinding["automation_id"],
 		bindingId: string,
 		deliveryId: string,
+		incoming_event?: IncomingAutomationEvent,
 	) {
 		const commandId = yield* idempotentCommandId(digest, "inbound-run", [bindingId, deliveryId])
-		return yield* automations.send(new RunAutomation({ automation_id: id }), { commandId }).pipe(
-			Effect.map((receipt): RunRef | null => {
-				const event = receipt.events.find((item) => item._tag === "automation.fired")
-				return event === undefined ? null : { number: event.run, session: event.session_id }
-			}),
-			Effect.catchTag(["AutomationNotFound", "AutomationArchivedError"], () =>
-				Effect.succeed(null),
-			),
-		)
+		return yield* automations
+			.send(
+				new RunAutomation({
+					automation_id: id,
+					...(incoming_event === undefined ? {} : { incoming_event }),
+				}),
+				{ commandId },
+			)
+			.pipe(
+				Effect.map((receipt): RunRef | null => {
+					const event = receipt.events.find((item) => item._tag === "automation.fired")
+					return event === undefined ? null : { number: event.run, session: event.session_id }
+				}),
+				Effect.catchTag(["AutomationNotFound", "AutomationArchivedError"], () =>
+					Effect.succeed(null),
+				),
+			)
 	})
 
 	const dispatch = Effect.fnUntraced(function* (
 		automation: InboundBinding["automation_id"],
 		id: string,
 		delivery: string,
+		incoming?: IncomingAutomationEvent,
 	) {
-		const run = yield* start(automation, id, delivery)
+		const run = yield* start(automation, id, delivery, incoming)
 		return run === null
 			? response(404, { error: "Automation not found." })
 			: response(200, {
@@ -545,7 +581,9 @@ const inboundObject = Effect.gen(function* () {
 						) {
 							return response(200, { status: "ignored" })
 						}
-						return yield* dispatch(targetAutomationId(route), id, delivery.id)
+						const incoming =
+							binding.type === "linear" ? linearIssueContext(delivery.event, bytes) : undefined
+						return yield* dispatch(targetAutomationId(route), id, delivery.id, incoming)
 					}
 					const verified = yield* Effect.promise(() =>
 						verifyDiscordInteraction(bytes, signedHeaders, binding.public_key, now),

@@ -11,6 +11,7 @@ import { MemoryStore } from "../src/Memory/MemoryStore.aggregate.ts"
 import { MemoryStoreId } from "../src/Memory/MemoryStore.id.ts"
 import { SessionResourceId, memoryMountPath } from "../src/Session/SessionResource.ts"
 import type { SessionResources } from "../src/Session/SessionResource.ts"
+import { MAX_MESSAGE_TEXT_LENGTH } from "../src/Session/SessionTypes.ts"
 import { describe, it } from "@effect/vitest"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
@@ -248,7 +249,12 @@ const opened = (
 	{
 		resources,
 		custom_tools,
-	}: { readonly resources?: SessionResources; readonly custom_tools?: "refuse" | "wait" } = {},
+		incomingContext,
+	}: {
+		readonly resources?: SessionResources
+		readonly custom_tools?: "refuse" | "wait"
+		readonly incomingContext?: string
+	} = {},
 ) => [
 	Story.then(
 		sessionOf(run),
@@ -262,6 +268,9 @@ const opened = (
 			resources: resources ?? [],
 			...(resources === undefined ? {} : { mcp_server_credentials: NO_MCP_SERVER_CREDENTIALS }),
 		}),
+		...(incomingContext === undefined
+			? []
+			: [new UserMessage({ content: [{ type: "text", text: incomingContext }] })]),
 		new UserMessage({ content: [{ type: "text", text }] }),
 		new SessionStatusRunning({ turn: 1 }),
 		new SpanModelRequestStart({ model_request_start_id: `${sessionOf(run).id}:turn:1:req:1` }),
@@ -297,6 +306,43 @@ const opened = (
 ]
 
 describe("Checkfu automations", () => {
+	it.effect(
+		"records the incoming issue before a maximum-length starting message and starts one turn",
+		() => {
+			const incoming_event = {
+				source: "linear",
+				event: "Issue.update",
+				issue_id: "f862037b-40f9-4ae2-a21e-8831092af26d",
+			} as const
+			const longest = {
+				...config,
+				text: "Read the triggering issue.".padEnd(MAX_MESSAGE_TEXT_LENGTH, "x"),
+			}
+			return story(
+				...world,
+				Story.when(admit({ text: longest.text })),
+				Story.then(automation, new AutomationCreated({ ...longest, agent_version: 1 })),
+				Story.then(capacity, new AutomationSlotReserved({ automation_id: automation.id })),
+				Story.when(new RunAutomation({ automation_id: automation.id, incoming_event })),
+				Story.then(
+					automation,
+					new AutomationFired({
+						run: 1,
+						session_id: sessionOf(1).id,
+						trigger: "manual",
+						scheduled_at: null,
+						incoming_event,
+					}),
+					startedOn(1, null),
+				),
+				...opened(1, 1, longest, {
+					incomingContext:
+						"Linear webhook event: Issue.update\nLinear issue ID: f862037b-40f9-4ae2-a21e-8831092af26d",
+				}),
+			)
+		},
+	)
+
 	it.effect("opens a fresh session with the automation's message at every firing", () =>
 		story(
 			...created(),

@@ -5,6 +5,7 @@ import { admissionRefusal } from "../Session/AdmissionRefusal.ts"
 import { SessionAlreadyExists, SessionCreated } from "../Session/CreateSession.command.ts"
 import { SessionStatusRunning, UserMessage } from "../Session/SendUserMessage.command.ts"
 import { Session } from "../Session/Session.aggregate.ts"
+import { incomingEventMessage } from "./IncomingAutomationEvent.ts"
 import { OpenAutomationSession } from "./OpenAutomationSession.command.ts"
 
 export class OpenAutomationSessionDecision extends Domain.Decision(OpenAutomationSession, {
@@ -45,6 +46,9 @@ export class OpenAutomationSessionDecision extends Domain.Decision(OpenAutomatio
 						: { machine_credentials: cmd.machine_credentials }),
 				}),
 			),
+			...(cmd.incoming_event === undefined
+				? []
+				: [session.record(incomingEventMessage(cmd.incoming_event))]),
 			session.record(new UserMessage({ content: cmd.content })),
 			session.record(new SessionStatusRunning({ turn: 1 })),
 		]
@@ -57,11 +61,11 @@ export class OpenAutomationSessionDecision extends Domain.Decision(OpenAutomatio
 				before.session._tag === "Uninitialized",
 				after.session._tag === "Running",
 			].every((ok) => ok),
-		AnAutomationSessionOpensOnItsFirstTurnWithNothingQueued: ({ after, events }) =>
+		AnAutomationSessionOpensOnItsFirstTurnWithNothingQueued: ({ after, command, events }) =>
 			after.session._tag === "Running" &&
 			after.session.turn === 1 &&
 			after.session.pending_user_messages === 0 &&
-			events.length === 3,
+			events.length === (command.incoming_event === undefined ? 3 : 4),
 		AnAutomationSessionPinsAVersionWithinTheAgentHead: ({ before, command }) =>
 			command.agent_version === null || command.agent_version <= before.agent.version,
 		AnAutomationSessionRecordsItsAutomation: ({ command, events }) =>
