@@ -115,6 +115,10 @@ The Session's `usage` totals reflect token counts reported by its harness. `GET 
 
 `known_cost_micro_usd` is null until a settled request has a known cost.
 
+In the Dashboard, select **Show requests** under **Model usage** and use **Load more requests** to continue in request order, oldest first. Pending receipts and settled receipts marked **Cost unavailable** are excluded from the subtotal. A receipt can show **Reported** cost even when token usage is unavailable.
+
+To inspect the same receipts in the CLI, run `checkfu sessions:usage:requests list --session-id "$SESSION_ID"` and pass the returned `next_page` as `--page` to continue. The SDK exposes the same pages through `client.sessions.usage.requests.list(session.id, { page })`.
+
 ## Archive
 
 Archiving stops any running turn. The event history and saved outputs remain readable.
