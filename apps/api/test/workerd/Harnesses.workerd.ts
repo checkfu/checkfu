@@ -17,6 +17,14 @@ import { startFakeMcpServer } from "./FakeMcpServer.ts"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import type { FakeOpenAIAction, RecordedOpenAIRequest } from "./FakeOpenAIResponsesServer.ts"
 import {
+	aliasOf,
+	decodeProductResults,
+	isToolResult,
+	modelToolName,
+	offersTool,
+	productModelAnswer,
+} from "./HarnessProductMessages.ts"
+import {
 	productJourneyPrompt,
 	productJourneyRepo,
 	productJourneyRepoText,
@@ -136,56 +144,6 @@ const expectCatalogSystem = (body: string) => {
 	const request = modelRequest(body)
 	expect(JSON.stringify(request.system).split(catalogSystem)).toHaveLength(2)
 	expect(JSON.stringify(request.messages)).not.toContain(catalogSystem)
-}
-
-const declaredTools = Schema.decodeUnknownSync(
-	Schema.fromJsonString(
-		Schema.Struct({
-			tools: Schema.optionalKey(Schema.Array(Schema.Struct({ name: Schema.String }))),
-		}),
-	),
-)
-const offersTool = (body: string, name: string) =>
-	declaredTools(body).tools?.some((tool) => tool.name === name) === true
-
-const messageContent = Schema.Union([Schema.String, Schema.Array(Schema.Unknown)])
-const decodeProductResults = Schema.decodeUnknownSync(
-	Schema.fromJsonString(
-		Schema.Struct({
-			messages: Schema.Array(Schema.Struct({ role: Schema.String, content: messageContent })),
-		}),
-	),
-)
-const isToolResult = Schema.is(
-	Schema.Struct({
-		type: Schema.Literal("tool_result"),
-		tool_use_id: Schema.String,
-		content: Schema.Unknown,
-		is_error: Schema.optionalKey(Schema.Boolean),
-	}),
-)
-
-const aliasOf = (name: string) => /^(?:mcp__checkfu__)?cf\d+_(.*)$/u.exec(name)?.[1]
-
-const modelToolName = (body: string, canonical: string, native: boolean) =>
-	declaredTools(body).tools?.find(({ name }) => (native ? aliasOf(name) : name) === canonical)?.name
-
-const productModelAnswer = (body: string, native = false) => {
-	const results = decodeProductResults(body).messages.flatMap(({ content }) =>
-		typeof content === "string" ? [] : content.filter(isToolResult),
-	)
-	const step = productJourneyStep(
-		(id) => {
-			const result = results.find(({ tool_use_id }) => tool_use_id === id)
-			return result === undefined
-				? undefined
-				: { text: JSON.stringify(result.content), isError: result.is_error === true }
-		},
-		(name) => modelToolName(body, name, native) !== undefined,
-	)
-	return "tool" in step
-		? { ...step, tool: modelToolName(body, step.tool, native) ?? step.tool }
-		: step
 }
 
 const productCustomAnswer = (request: CustomHarnessRequest): CustomHarnessResponse => {
