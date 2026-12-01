@@ -1744,11 +1744,11 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "mixed-mount-capacity",
 		group: "machines",
 		file: suite.mountedAdmission,
-		promise: "Refuse a retired owner at mixed mount capacity and admit the repaired request once",
+		promise: "Refuse retirement at every mixed mount position and admit the repaired request once",
 		surfaces: ["api"],
 		notApplicable: "The Workerd fixture retires each owner inside the server admission path",
 		boundary:
-			"Authenticated HTTP, Workerd Durable Objects and D1 at all guarded resource limits. A ready upload with identical bytes cannot substitute for the retired File.",
+			"Authenticated HTTP, Workerd Durable Objects and D1. Retire each file, artifact, skill and memory-store slot in a full mixed set. Files use identical bytes to check owner identity.",
 	},
 	{
 		id: "artifact-mount",
@@ -1985,6 +1985,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"Alchemy/Z3; shared production mount guard with one memory-store participant; full multi-participant admission is separate",
 	},
+	{
+		id: "mixed-mount-admission-guard",
+		group: "domain",
+		file: suite.mounts,
+		promise:
+			"Prove that every owner must satisfy admission when a file, artifact, skill and memory store are mounted together",
+		surfaces: [],
+		boundary:
+			"Alchemy/Z3 uses production keys and refusal guards on one of each mount type. Full-capacity admission and the Session's commit are exercised separately.",
+	},
 ]
 
 export const groups = (group: Group) => {
@@ -2018,7 +2028,7 @@ const gaps = [
 		id: "mounted-admission-proof",
 		status: "unverified",
 		reason:
-			"Mounted file admission is bounded to two items; the full admission report is opt-in and accepts path-limit Unknown verdicts. The single-participant artifact/skill and memory-store guards are proved separately. These do not establish an unbounded full-admission proof.",
+			"Alchemy/Z3 proves the guard for one file, artifact, skill and memory store together. Workerd checks retirement at every supported slot in a full mixed set. The full symbolic decision still reaches the path limit.",
 		source: "packages/domain/test/MountedSession.verify.test.ts",
 	},
 ] as const

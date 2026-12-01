@@ -129,3 +129,76 @@ export class CheckMemoryStoreDecision extends Domain.Decision(CheckMemoryStore, 
 			]),
 	},
 }) {}
+
+const ArtifactEvidence = Schema.Struct({
+	artifact_id: ArtifactMount.fields.artifact_id,
+	version: ArtifactMount.fields.version,
+})
+const MixedEvidence = Schema.Struct({
+	file: FileEvidence,
+	artifact: ArtifactEvidence,
+	skill: ArtifactEvidence,
+	memory_store_id: MemoryStoreResource.fields.memory_store_id,
+})
+
+// Give the solver valid distinct paths while it varies the owner IDs, versions and file content.
+const mixedMounts = (cmd: typeof MixedEvidence.Type) => [
+	...fileMounts([cmd.file]),
+	{
+		...cmd.artifact,
+		id: SessionResourceId.make("mount-artifact"),
+		type: "artifact" as const,
+		manifest: "manifest",
+		name: "Reference",
+		mount_path: "/mnt/artifacts/reference",
+	},
+	{
+		...cmd.skill,
+		id: SessionResourceId.make("mount-skill"),
+		type: "skill" as const,
+		manifest: "manifest",
+		name: "reading",
+		description: "Read the label.",
+		mount_path: "/mnt/skills/reading",
+	},
+	{
+		id: SessionResourceId.make("mount-memory"),
+		type: "memory_store" as const,
+		memory_store_id: cmd.memory_store_id,
+		access: "read_only" as const,
+		instructions: null,
+		name: "Labels",
+		description: "Saved labels.",
+		mount_path: "/mnt/memory/labels",
+	},
+]
+
+export class CheckMixedMounts extends Domain.Command("CheckMixedMounts", {
+	input: MixedEvidence.fields,
+	events: [MountAccepted],
+	rejects,
+}) {}
+export class CheckMixedMountsDecision extends Domain.Decision(CheckMixedMounts, {
+	reads: { marker: MountCheck, files: File, artifacts: Artifact, memoryStores: MemoryStore },
+	keyOf: (cmd) => ({ marker: "check", ...mountedKeys(mixedMounts(cmd)) }),
+	decide: ({ marker, files, artifacts, memoryStores }, cmd) =>
+		mountedRefusal(mixedMounts(cmd), files, artifacts, memoryStores) ?? [
+			marker.record(new MountAccepted()),
+		],
+	transitions: {
+		MixedAdmissionRequiresEveryMount: ({ before, command }) =>
+			Boolean.every([
+				before.files.length === 1,
+				before.artifacts.length === 2,
+				before.memoryStores.length === 1,
+				before.files[0]?.status === "ready",
+				before.files[0]?.size === command.file.size,
+				before.files[0]?.sha256 === command.file.sha256,
+				before.artifacts[0]?.status === "active",
+				command.artifact.version <= (before.artifacts[0]?.version ?? 0),
+				before.artifacts[1]?.status === "active",
+				command.skill.version <= (before.artifacts[1]?.version ?? 0),
+				before.memoryStores[0]?.status === "active",
+			]),
+	},
+}) {}
