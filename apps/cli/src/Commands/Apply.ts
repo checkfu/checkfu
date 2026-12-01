@@ -38,7 +38,9 @@ const flags = {
 	),
 	prune: Flag.Boolean("prune").pipe(
 		Flag.withDefault(false),
-		Flag.withDescription("Archive tracked resources whose source files are gone"),
+		Flag.withDescription(
+			"Archive tracked Agents, Environments, and Automations whose files are gone",
+		),
 	),
 }
 
@@ -132,6 +134,6 @@ export const applyCommand = Command.make("apply", flags, (options) =>
 	}),
 ).pipe(
 	Command.withDescription(
-		"Apply agent, environment and automation definitions from YAML, JSON or Markdown files",
+		"Preview and apply Agent, Environment, Automation, Memory Store, and Vault definitions from YAML, JSON, or Markdown files. Start with checkfu apply . --dry-run.",
 	),
 )

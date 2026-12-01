@@ -18,7 +18,13 @@ const command = (group: Group) => {
 }
 
 const execution = (
-	options: { file?: string; status?: string; success?: boolean; duplicate?: boolean } = {},
+	options: {
+		file?: string
+		status?: string
+		success?: boolean
+		duplicate?: boolean
+		apiReplyRecovery?: boolean
+	} = {},
 ): Evidence => ({
 	group: "mcp",
 	source,
@@ -35,15 +41,16 @@ const execution = (
 			{
 				name: options.file ?? "/checkout/apps/mcp/test/Mcp.interoperability.test.ts",
 				assertionResults: [
-					{
-						title: "retry",
-						fullName: "independent retry",
-						status: options.status ?? "passed",
-						tags: ["acceptance", "mcp-uncertain-create"],
-						failureMessages: [],
-						meta: {},
-					},
-				],
+					"mcp-uncertain-create",
+					...(options.apiReplyRecovery === true ? ["mcp-agent-create-api-reply"] : []),
+				].map((id) => ({
+					title: "retry",
+					fullName: `independent retry ${id}`,
+					status: options.status ?? "passed",
+					tags: ["acceptance", id],
+					failureMessages: [],
+					meta: {},
+				})),
 			},
 		].flatMap((file) => (options.duplicate === true ? [file, file] : [file])),
 	},
@@ -704,7 +711,10 @@ it("never promotes skipped, absent, duplicated or interrupted runner results to 
 })
 
 it("keeps untouched surfaces, actual browser behavior and unsupported promises outside passing evidence", () => {
-	const report = matrix(source, [execution()])
+	const partial = matrix(source, [execution()])
+	const incomplete = partial.cells.find((row) => row.id === "agent-create-recovery")
+	expect(incomplete?.surfaces["mcp"]).toMatchObject({ status: "unverified" })
+	const report = matrix(source, [execution({ apiReplyRecovery: true })])
 	const cell = report.cells.find((row) => row.id === "agent-create-recovery")
 	expect(cell?.surfaces["mcp"]).toMatchObject({ status: "passed" })
 	for (const surface of ["api", "cli", "sdk", "ui", "yaml"]) {

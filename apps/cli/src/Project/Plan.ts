@@ -130,7 +130,8 @@ export const planProject = (
 					file,
 					action: "blocked",
 					id: current.id,
-					reason: "Remote configuration changed. Use --force to apply the file.",
+					reason:
+						"Remote configuration changed. Update the file to match the remote configuration, or use --force to overwrite it.",
 					fields: Object.keys(configurationChanges(current, desired.body)),
 				}
 			} else {

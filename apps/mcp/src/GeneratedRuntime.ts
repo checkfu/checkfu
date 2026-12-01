@@ -151,12 +151,14 @@ const toolError = (type: string, message: string) => ({
 	error: { type, message },
 })
 
-const noUsableReply = (tool: GeneratedToolDescriptor) =>
+const sameKeyRetry = "Retry this tool with the same arguments and idempotency_key."
+
+const noUsableReply = (readOnly: boolean, hasRetryKey: boolean) =>
 	toolError(
 		"service_unavailable",
-		tool.readOnly
+		readOnly
 			? "The Checkfu API did not return a usable response. Retrying is safe."
-			: "The Checkfu API did not return a usable response, so whether this call took effect is unknown. Check the resource before retrying.",
+			: `The Checkfu API did not return a usable response, so whether this call took effect is unknown. ${hasRetryKey ? sameKeyRetry : "Check the resource before retrying."}`,
 	)
 
 const callerCredentials = Effect.map(
@@ -196,11 +198,11 @@ export const makeToolHandler = (client: HttpClient.HttpClient, tool: GeneratedTo
 				args.body === undefined ? (self) => self : HttpClientRequest.bodyJsonUnsafe(args.body),
 				requestScopedCredentials,
 			)
+			const hasRetryKey = args.idempotency_key !== undefined
+			const unknownOutcome = () => noUsableReply(tool.readOnly, hasRetryKey)
 			let successful = false
 			return yield* Effect.gen(function* () {
-				const response = yield* Effect.mapError(scopedClient.execute(request), () =>
-					noUsableReply(tool),
-				)
+				const response = yield* Effect.mapError(scopedClient.execute(request), unknownOutcome)
 				successful = response.status >= 200 && response.status < 300
 				const text = yield* readToolBody(response).pipe(
 					Effect.catch((error) =>
@@ -214,14 +216,14 @@ export const makeToolHandler = (client: HttpClient.HttpClient, tool: GeneratedTo
 									tool.readOnly ? "invalid_request_error" : "response_too_large",
 									`The result exceeds the ${MAX_TOOL_RESULT_CHARACTERS}-character limit for tool results. ${sizeHint}`,
 								)
-							: noUsableReply(tool),
+							: unknownOutcome(),
 					)
 				}
 				const body = text === undefined ? undefined : Option.getOrUndefined(decodeJsonObject(text))
 				if (successful && body !== undefined) {
 					return body
 				}
-				return yield* Effect.fail(isApiError(body) ? body : noUsableReply(tool))
+				return yield* Effect.fail(isApiError(body) ? body : unknownOutcome())
 			}).pipe(
 				Effect.scoped,
 				Effect.timeoutOrElse({
@@ -231,9 +233,9 @@ export const makeToolHandler = (client: HttpClient.HttpClient, tool: GeneratedTo
 							successful && !tool.readOnly
 								? toolError(
 										"service_unavailable",
-										"The Checkfu API accepted this call, but the response data did not arrive before the deadline. Read the resource to confirm the result before retrying.",
+										`The Checkfu API accepted this call, but the response data did not arrive before the deadline. ${hasRetryKey ? sameKeyRetry : "Read the resource to confirm the result before retrying."}`,
 									)
-								: noUsableReply(tool),
+								: unknownOutcome(),
 						),
 				}),
 				Effect.interruptible,

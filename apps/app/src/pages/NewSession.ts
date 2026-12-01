@@ -874,6 +874,8 @@ const SessionForm = Html.component({
 						Selected: ({ kind, choice }) => Message.SetupSelected({ kind, choice }),
 					},
 				})
+			const formId = "create-session"
+			const form = h.form.attr("id", formId)
 			return h.div.attrs(sx(styles.form)).children(
 				model.receipt === null
 					? null
@@ -921,6 +923,13 @@ const SessionForm = Html.component({
 							.on("input", ({ value }) => Message.ChangedTask({ value })),
 					],
 				),
+				Field(h, { id: "session-title", label: "Title", description: "Optional." }, (attrs) => [
+					Input(h)
+						.attrs({ ...attrs, form: formId })
+						.disabled(blocked)
+						.value(model.title)
+						.on("input", ({ value }) => Message.ChangedTitle({ value })),
+				]),
 				setup
 					? h.div
 							.attrs(sx(styles.fields))
@@ -928,7 +937,7 @@ const SessionForm = Html.component({
 								needsAgent ? setupChoice("agent", agents) : null,
 								needsEnvironment ? setupChoice("environment", environments) : null,
 							)
-					: h.form.on("submit", Message.Submit()).children(
+					: form.on("submit", Message.Submit()).children(
 							h.fieldset
 								.attrs(sx(styles.fields))
 								.disabled(blocked)
@@ -954,12 +963,6 @@ const SessionForm = Html.component({
 										environmentIdOf(model, props),
 										props.environments,
 									),
-									Field(h, { id: "session-title", label: "Title" }, (attrs) => [
-										Input(h)
-											.attrs(attrs)
-											.value(model.title)
-											.on("input", ({ value }) => Message.ChangedTitle({ value })),
-									]),
 									WorkspaceResources(h, resources, mounts.checks, mounts.errors, {
 										tokens: true,
 										add: (kind) => Message.AddedResource({ kind }),
