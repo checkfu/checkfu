@@ -411,12 +411,8 @@ for (const mode of ["cold", "warm", "idle-close", "cold-catalog"] as const) {
 				expect(result.status).toBe(200)
 				return result.body
 			}
-			const errors =
-				mode === "idle-close"
-					? []
-					: ["Error: The ledger is unavailable outside its scheduled retry."]
+			const errors = mode === "cold-catalog" ? ["Error: The tool catalog is unavailable."] : []
 			if (mode === "cold-catalog") {
-				errors.push("Error: The tool catalog is unavailable.")
 				await expect
 					.poll(
 						async () => {

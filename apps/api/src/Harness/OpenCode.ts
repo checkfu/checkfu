@@ -1,7 +1,6 @@
 import type { PublishedTurn } from "@checkfu/domain/Session/PublishedTurn"
 import type { DurableObjectState } from "@alchemy.run/cloudflare"
 import { DEFAULT_ANTHROPIC_BASE_URL } from "@checkfu/pi-providers/catalog"
-import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import type { SessionRequest } from "@opencode/plugin/promise/session"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/domain/Session/SessionTypes"
@@ -82,9 +81,6 @@ export const openOpenCode = async (options: {
 		ownsRequest: pauses.ownsRequest,
 		scheduleRecovery: () => receiptRecovery.schedule(),
 	})
-	if (!receiptRecovery.scheduled()) {
-		await usage.recover()
-	}
 	const foregroundContext = (request: SessionRequest) => {
 		if (request.sessionID !== ROOT_SESSION) {
 			return
@@ -526,12 +522,9 @@ export const openOpenCode = async (options: {
 				try {
 					await usage.recover()
 				} catch (error) {
-					await lifecycle.alarm().catch(() => {
-						Effect.runSync(
-							Effect.logError("OpenCode Lifecycle alarm failed during model receipt recovery."),
-						)
-					})
-					throw error
+					if (!receiptRecovery.scheduled()) {
+						throw error
+					}
 				}
 			}
 			await lifecycle.alarm()

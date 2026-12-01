@@ -1,12 +1,10 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { SessionId } from "@checkfu/sdk/Schemas"
-import { Lifecycle, LifecycleCapability } from "agents/lifecycle"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { makeAlternateTurns } from "../../src/Harness/AlternateTurns.ts"
 import { makeHarnessUsageReceipts } from "../../src/Harness/HarnessUsageReceipts.ts"
 import { interruptedTurn } from "../../src/Harness/HarnessTurn.ts"
-import { openOpenCode } from "../../src/Harness/OpenCode.ts"
 import { cancelOpenCodeOperation } from "../../src/Harness/OpenCodeToolPauses.ts"
 import { unknownRequest } from "../../src/Harness/ProviderUsageReceipts.ts"
 import type { HarnessTurnRequest } from "../../src/Harness/TurnContract.ts"
@@ -27,26 +25,27 @@ const request = {
 	unpublishedOperationIds: [],
 } as const satisfies HarnessTurnRequest
 
-// Recreate the idle-close job left by a previous pinned SDK invocation.
-class PriorOpenCodeJobs extends LifecycleCapability {
-	constructor() {
-		super("opencode-harness")
-	}
-
-	async closeWhenIdle(): Promise<void> {
-		await this.lifecycle.jobs.push({
-			id: "opencode-close",
-			fn: "close",
-			time: Date.now(),
-			singleflight: true,
-		})
-	}
-}
-
 export class OpenCodeReceiptProbe extends Cloudflare.DurableObject<OpenCodeReceiptProbe>()(
 	"OpenCodeReceiptProbe",
 	Effect.map(Cloudflare.DurableObjectState, ({ raw }) =>
-		Effect.sync(() => {
+		Effect.promise(async () => {
+			const { Lifecycle, LifecycleCapability } = await import("agents/lifecycle")
+			const { openOpenCode } = await import("../../src/Harness/OpenCode.ts")
+			// Recreate the idle-close job left by a previous pinned SDK invocation.
+			class PriorOpenCodeJobs extends LifecycleCapability {
+				constructor() {
+					super("opencode-harness")
+				}
+
+				async closeWhenIdle(): Promise<void> {
+					await this.lifecycle.jobs.push({
+						id: "opencode-close",
+						fn: "close",
+						time: Date.now(),
+						singleflight: true,
+					})
+				}
+			}
 			const { storage } = raw
 			const settlements: Array<{ readonly receipt: SettleUsageInput; readonly fromJob: boolean }> =
 				[]
