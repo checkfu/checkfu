@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { Checkfu } from "@checkfu/sdk"
+import { Checkfu, secret } from "@checkfu/sdk"
 
 const [baseUrl, apiKey, operation] = process.argv.slice(2)
 const chunks = []
@@ -38,6 +38,15 @@ const operations = {
 	editAutomation: async () =>
 		client.waitForPending(await client.automations.update(input.id, input.body)),
 	runAutomation: () => client.automations.run(input.id, { idempotencyKey: input.idempotencyKey }),
+	createInboundBinding: () => client.inboundBindings.create(input),
+	setInboundSigningSecret: async () => {
+		const request = client.inboundBindings.setSigningSecret(input.id, {
+			signing_secret: secret(input.value),
+		})
+		const { response } = await request.withResponse()
+		assert.equal(response.status, 204)
+		return null
+	},
 }
 if (operation === "stream") {
 	try {

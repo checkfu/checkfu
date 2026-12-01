@@ -103,10 +103,8 @@ const features = {
 		promise:
 			"Configure signed incoming endpoints, rotate a provider secret, and start each accepted delivery once",
 		notApplicable: {
-			mcp: "Incoming endpoint management is excluded from generated MCP tools",
-			sdk: "Incoming endpoint management is excluded from the generated SDK",
+			mcp: "Management MCP can list endpoints. Configuration and secret rotation use a write surface.",
 			yaml: "Project YAML has no incoming endpoint resource",
-			cli: "Incoming endpoint management is excluded from generated CLI commands",
 		},
 	},
 	"external-mcp-tools": {
@@ -232,11 +230,22 @@ export const journeys: ReadonlyArray<Journey> = [
 		feature: "inbound-integrations",
 		group: "project",
 		file: suite.inboundIntegrations,
+		usesPackageCandidates: true,
 		promise:
-			"Verify signed webhook and Discord deliveries, handle native credential setup and rotation, run each delivery only once, and reply to the originating Discord interaction",
-		surfaces: ["api"],
+			"Verify signed webhook and Discord deliveries, rotate credentials through installed clients, run each delivery once, and reply to the originating Discord interaction",
+		surfaces: ["api", "cli", "sdk"],
 		boundary:
-			"HTTP through Workerd, native Durable Object storage and alarms, GitHub issue creation and signed redelivery through Emulate, and simulated model and Discord HTTP services",
+			"Installed CLI and SDK with production HTTP through Workerd and native storage and alarms, GitHub delivery through Emulate, and scripted model and Discord HTTP endpoints",
+	},
+	{
+		id: "inbound-endpoint-list-mcp",
+		group: "project",
+		file: suite.inboundIntegrations,
+		promise: "Discover and list saved endpoints through management MCP after credential changes",
+		surfaces: ["mcp"],
+		boundary:
+			"An independent MCP protocol client calls the production Worker against native API state and compares the full list with an authenticated HTTP read",
+		notApplicable: "This journey checks the management MCP tool catalog and transport",
 	},
 	{
 		id: "browser-linear-automation",
@@ -247,6 +256,8 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui", "api"],
 		boundary:
 			"Chrome and the built dashboard with native API, Connection and harness Workers, signed Linear event fixture, and local model and OAuth MCP services",
+		notApplicable:
+			"This journey uses dashboard controls for credential setup and transcript navigation",
 	},
 	{
 		id: "browser-inbound-delivery",
