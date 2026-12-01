@@ -1,9 +1,9 @@
 import type { SessionStatus } from "@checkfu/sdk/Schemas"
 
-export const pageSearch = (search: { readonly page?: unknown }): { readonly page?: string } =>
+const pageSearch = (search: { readonly page?: unknown }): { readonly page?: string } =>
 	typeof search.page === "string" ? { page: search.page } : {}
 
-// Route search runs in the shared route tree, so it must not load the SDK schemas at runtime.
+// Route search runs in the route parser, so it must not load the SDK schemas at runtime.
 const SESSION_STATUSES = [
 	"idle",
 	"running",

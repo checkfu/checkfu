@@ -57,7 +57,11 @@ class DeploymentUrl extends Query.Service<DeploymentUrl>()("dashboard/AgentExamp
 }) {
 	static readonly layer = this.toLayer(() =>
 		Effect.tryPromise({
-			try: async () => normalizeIntegrationUrl(await deploymentApiUrl()),
+			try: async () => {
+				const url = await deploymentApiUrl()
+				normalizeIntegrationUrl(url)
+				return url
+			},
 			catch: collectionError,
 		}),
 	)
@@ -123,10 +127,11 @@ export const AgentExamples = Html.component({
 			const page = valueOf(h.queries.environments)
 			const items = (page?.items ?? []).filter(({ archived_at }) => archived_at === null)
 			const selected = selection(items, environment ?? undefined)
-			const baseUrl = valueOf(h.queries.url)
+			const urlError = errorOf(h.queries.url)
+			const baseUrl = urlError === undefined ? valueOf(h.queries.url) : undefined
 			const error =
 				errorOf(h.queries.environments) ??
-				errorOf(h.queries.url) ??
+				urlError ??
 				(page?.more._tag === "Failed" ? page.more.error : undefined)
 			const taskError =
 				task.length > MAX_MESSAGE_TEXT_LENGTH

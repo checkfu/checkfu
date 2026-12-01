@@ -441,7 +441,7 @@ export const EnvironmentPage = Html.component({
 			const error = errorOf(h.queries.environment)
 			const { edit, receipt } = model
 			const blocked = receipt !== null || model.writing
-			if (current === undefined) {
+			if (current === undefined || error?.unavailable === true) {
 				return error === undefined
 					? h.p.attr("role", "status").children("Loading environment…")
 					: Callout(h, "error", [

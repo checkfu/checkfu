@@ -1,8 +1,6 @@
 import { verificationTags } from "../../tools/release/Verification.ts"
 import { THEME_SCRIPT } from "@checkfu/ui/theme-script"
 import stylex from "@stylexjs/unplugin"
-import { tanstackRouter } from "@tanstack/router-plugin/vite"
-import react from "@vitejs/plugin-react"
 import type { Plugin } from "vite"
 import { defineConfig } from "vitest/config"
 
@@ -33,7 +31,7 @@ const browserRuntime = (id: string) => {
 	)
 }
 
-export default defineConfig(({ mode }) => ({
+export default defineConfig({
 	test: { tags: verificationTags },
 	environments: {
 		client: {
@@ -57,9 +55,6 @@ export default defineConfig(({ mode }) => ({
 		},
 	},
 	plugins: [
-		...(mode === "test"
-			? [tanstackRouter({ target: "react", autoCodeSplitting: false }), react()]
-			: []),
 		styleCompiler,
 		{
 			name: "checkfu-theme",
@@ -68,4 +63,4 @@ export default defineConfig(({ mode }) => ({
 			],
 		},
 	],
-}))
+})

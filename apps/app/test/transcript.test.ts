@@ -1,11 +1,9 @@
 import { foldSessionEvents, outstandingCalls } from "@checkfu/sdk/SessionFold"
 import type { JsonSessionEvent } from "@checkfu/sdk/client"
-import { infiniteQueryOptions, QueryClient } from "@tanstack/react-query"
 import { describe, expect, it } from "vitest"
 import type { EventPage } from "../src/api.ts"
 import { EventBatch, mergeBySeq, transcriptEvents } from "../src/event-tail.ts"
-import { eventsOf, isFinal, liveQuery, newestSeqOf, transcriptQuery } from "../src/queries.ts"
-import type { Transcript } from "../src/queries.ts"
+import { ReadSessionHistory } from "../src/effect-ui/SessionData.ts"
 
 import { sessionCallsOf } from "../src/tool-calls.ts"
 import {
@@ -26,23 +24,16 @@ const message = (seq: number): JsonSessionEvent => ({
 	content: [{ type: "text", text: `message ${seq}` }],
 })
 
-const archived = (seq: number): JsonSessionEvent => ({
-	id: `evt_${seq}`,
-	seq,
-	type: "session.archived",
-	created_at: at,
-	processed_at: at,
-})
-
 const page = (seqs: ReadonlyArray<number>, next: number | null): EventPage => ({
 	data: seqs.map(message),
 	next_page: next === null ? null : String(next),
 })
 
-const transcript = (...pages: ReadonlyArray<EventPage>): Transcript => ({
-	pages: [...pages],
-	pageParams: pages.map((_, index) => (index === 0 ? undefined : String(index))),
-})
+const transcript = (...pages: ReadonlyArray<EventPage>) =>
+	pages.map((page, index) => ({ page, cursor: index === 0 ? null : String(index) }))
+
+const eventsOf = (pages: ReturnType<typeof transcript>) =>
+	ReadSessionHistory.items(pages).toReversed()
 
 const seqs = (events: ReadonlyArray<JsonSessionEvent>) => events.map((event) => event.seq)
 
@@ -60,38 +51,16 @@ describe("transcript", () => {
 	})
 
 	it("keeps a live event that arrives while an older page is loading", async () => {
-		const client = new QueryClient()
-		let release: (value: EventPage) => void = () => undefined
-		let started: () => void = () => undefined
-		const olderRequested = new Promise<void>((resolve) => {
-			started = resolve
+		const older = Promise.withResolvers<EventPage>()
+		let tail: ReadonlyArray<JsonSessionEvent> = []
+		const batch = new EventBatch((events) => {
+			tail = mergeBySeq(tail, events)
 		})
-		const options = infiniteQueryOptions({
-			queryKey: transcriptQuery("sess_race").queryKey,
-			queryFn: ({ pageParam }): Promise<EventPage> =>
-				pageParam === undefined
-					? Promise.resolve(page([4, 3], 3))
-					: new Promise((resolve) => {
-							release = resolve
-							started()
-						}),
-			initialPageParam: undefined as string | undefined,
-			getNextPageParam: (last) => last.next_page ?? undefined,
-		})
-		await client.fetchInfiniteQuery(options)
-		const live = liveQuery("sess_race").queryKey
-		const batch = new EventBatch((events) =>
-			client.setQueryData(live, (seen = []) => mergeBySeq(seen, events)),
-		)
-		const older = client.fetchInfiniteQuery({ ...options, pages: 2 })
-		await olderRequested
+		const history = older.promise.then((result) => transcript(page([4, 3], 3), result))
 		batch.add([message(5)])
 		batch.flush()
-		release(page([2, 1], null))
-		const history = await older
-		expect(seqs(transcriptEvents(eventsOf(history), client.getQueryData(live) ?? []))).toEqual([
-			1, 2, 3, 4, 5,
-		])
+		older.resolve(page([2, 1], null))
+		expect(seqs(transcriptEvents(eventsOf(await history), tail))).toEqual([1, 2, 3, 4, 5])
 	})
 
 	it("writes once per batch however many events a catch-up delivers", () => {
@@ -103,32 +72,6 @@ describe("transcript", () => {
 		expect(batch.newestSeq()).toBe(2000)
 		batch.flush()
 		expect(writes).toEqual([2000])
-	})
-
-	it("keeps live events in the cache through refetches, and resumes after the newest one seen", async () => {
-		const client = new QueryClient()
-		const history = transcriptQuery("sess_1").queryKey
-		const live = liveQuery("sess_1").queryKey
-		client.setQueryData(history, transcript(page([2, 1], null)))
-		client.setQueryData(live, [message(3), message(4)])
-		await client.invalidateQueries()
-		await client.refetchQueries()
-		expect(seqs(client.getQueryData(live) ?? [])).toEqual([3, 4])
-		expect(newestSeqOf(client.getQueryData(history))).toBe(2)
-		expect(newestSeqOf(undefined)).toBe(0)
-	})
-
-	it("keeps streamed events when session metadata is refreshed", async () => {
-		const client = new QueryClient()
-		const key = transcriptQuery("sess_1").queryKey
-		client.setQueryData(key, transcript(page([2, 1], null)))
-		await client.invalidateQueries({ queryKey: ["sessions"], refetchType: "none" })
-		expect(client.getQueryState(key)?.isInvalidated).toBe(false)
-	})
-
-	it("is final only when the transcript itself holds the archive event", () => {
-		expect(isFinal([message(1)])).toBe(false)
-		expect(isFinal([message(1), archived(2)])).toBe(true)
 	})
 })
 

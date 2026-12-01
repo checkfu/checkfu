@@ -2,7 +2,7 @@ import type { CreateAutomationBody } from "@checkfu/sdk/Api"
 import type { JsonAutomation } from "@checkfu/sdk/client"
 import { canonicalProjectJson } from "@checkfu/authoring/project"
 import type { MachineChoices } from "./pages/session-machine-choices.ts"
-import type { ResourceDraftRow } from "./pages/resource-checks.ts"
+import type { ResourceDraftRow } from "./pages/resource-mount-errors.ts"
 import { resourceBody } from "./session-resources.ts"
 import type { ResourceDraft } from "./session-resources.ts"
 

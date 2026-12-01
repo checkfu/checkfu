@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
 import type { JsonSession, JsonSessionEvent } from "@checkfu/sdk/client"
 import { BrowserHost } from "@effect/ui/html"
-import { fireEvent, waitFor, within } from "@testing-library/react"
+import { fireEvent, waitFor, within } from "@testing-library/dom"
 import { Effect } from "effect"
 import { afterEach, expect, it, vi } from "vitest"
 import { SessionDiagnostics } from "../src/pages/SessionDiagnostics.ts"
 import { loadSessionTrace } from "../src/session-diagnostics.ts"
 import { modelRequestsOf, toolElapsedOf } from "../src/session-timing.ts"
-import { button, stubApi } from "./dom.tsx"
+import { button, stubApi } from "./native-dom.ts"
 
 const at = "2026-11-28T12:00:00.000Z"
 const session: JsonSession = {

@@ -71,7 +71,9 @@ export function watchSessionActivity({
 				event.type === "span.model_request_end" ||
 				event.type === "user.tool_confirmation" ||
 				event.type === "user.custom_tool_result" ||
-				event.type === "session.status_idle"
+				event.type === "session.status_idle" ||
+				event.type === "session.status_terminated" ||
+				event.type === "session.archived"
 			) {
 				batch.flush()
 			}

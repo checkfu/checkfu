@@ -22,3 +22,30 @@ export const answerFailure = (error: unknown): Error =>
 			: new Error(errorMessage(error))
 
 export const MAX_RESULT_LENGTH = 16_384
+
+export const credentialErrorFor = (
+	message: string | null | undefined,
+	code: string | null | undefined,
+	servers: ReadonlyArray<{ readonly name: string }>,
+) => {
+	const networkBlocked = code === ERROR_CODES.mcpServerBlocked
+	if (
+		message === null ||
+		message === undefined ||
+		(!networkBlocked &&
+			code !== ERROR_CODES.mcpServerCredentialInvalid &&
+			code !== ERROR_CODES.mcpServerCredentialsAmbiguous)
+	) {
+		return undefined
+	}
+	const server = /MCP server "([^"]+)"/u.exec(message)?.[1]
+	return server === undefined || !servers.some(({ name }) => name === server)
+		? undefined
+		: {
+				server,
+				message: networkBlocked
+					? message +
+						" Allow its host in the environment's networking, or choose another environment."
+					: message,
+			}
+}
