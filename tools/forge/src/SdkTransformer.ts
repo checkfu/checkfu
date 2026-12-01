@@ -78,6 +78,7 @@ const generateOperationBindingsFile = (
 		out("readonly hasBody: boolean")
 		out("readonly bodyRequired: boolean")
 		out("readonly supportsPending: boolean")
+		out("readonly noContent?: true")
 	})
 	out("}")
 	out()
@@ -109,6 +110,9 @@ const generateOperationBindingsFile = (
 				out("hasBody: ", op.hasBody, ",")
 				out("bodyRequired: ", op.bodyRequired, ",")
 				out("supportsPending: ", op.supportsPending, ",")
+				if (op.noContent) {
+					out("noContent: true,")
+				}
 			})
 			out("},")
 		}

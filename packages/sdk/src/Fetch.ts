@@ -359,6 +359,9 @@ export const createFetchClient = (options: FetchClientOptions = {}): FetchClient
 				},
 			)
 		}
+		if (response.status === 204 && "noContent" in binding) {
+			return undefined
+		}
 		const text = await response.text()
 		if (text === "") {
 			throw new Error(`${operationId} answered ${response.status} with an empty body.`)

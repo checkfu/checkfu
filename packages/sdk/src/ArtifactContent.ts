@@ -1,5 +1,6 @@
 import * as Effect from "effect/Effect"
-import { collectBinaryContent } from "./BinaryContent.ts"
+import { collectBinaryContent, downloadByteLimit } from "./BinaryContent.ts"
+import type { DownloadLimits } from "./BinaryContent.ts"
 import type { CheckfuSdkError } from "./Errors.ts"
 import {
 	ArtifactsResource,
@@ -44,25 +45,26 @@ class EffectArtifactFileVersions extends EffectArtifactsVersionsResource {
 		artifactId: ArtifactId,
 		version: ArtifactVersion,
 		query: ArtifactContentQuery,
-		options: WithResponseRequestOptions<never>,
+		options: WithResponseRequestOptions<never> & DownloadLimits,
 	): Effect.Effect<WithResponse<Uint8Array>, CheckfuSdkError>
 	content(
 		artifactId: ArtifactId,
 		version: ArtifactVersion,
 		query: ArtifactContentQuery,
-		options?: RequestOptions<never>,
+		options?: RequestOptions<never> & DownloadLimits,
 	): Effect.Effect<Uint8Array, CheckfuSdkError>
 	content(
 		artifactId: ArtifactId,
 		version: ArtifactVersion,
 		query: ArtifactContentQuery,
-		options?: AnyRequestOptions<never>,
+		options?: AnyRequestOptions<never> & DownloadLimits,
 	): Effect.Effect<unknown, CheckfuSdkError> {
 		const runtime = this.#runtime
 		const requestOptions = snapshotRequestOptions(options)
 		return unwrapResponse(
 			Effect.gen(function* () {
 				yield* forbidIdempotencyKey("artifacts.versions.content", requestOptions)
+				const maxBytes = yield* downloadByteLimit(requestOptions?.maxBytes, MAX_ARTIFACT_FILE_BYTES)
 				const { file } = query
 				const params = yield* decodeEndpointParams("artifacts", "getFileContent", {
 					artifact_id: artifactId,
@@ -80,11 +82,7 @@ class EffectArtifactFileVersions extends EffectArtifactsVersionsResource {
 								query: { file },
 								responseMode: "decoded-and-response",
 							})
-							const bytes = yield* collectBinaryContent(
-								response,
-								MAX_ARTIFACT_FILE_BYTES,
-								"Artifact file content",
-							)
+							const bytes = yield* collectBinaryContent(response, maxBytes, "Artifact file content")
 							return [bytes, response] as const
 						}),
 				)
@@ -107,11 +105,13 @@ class ArtifactFileVersions extends ArtifactsVersionsResource {
 		artifactId: ArtifactId,
 		version: ArtifactVersion,
 		query: ArtifactContentQuery,
-		options?: PromiseRequestOptions<never>,
+		options?: PromiseRequestOptions<never> & DownloadLimits,
 	): APIPromise<Uint8Array> {
-		return executeUnaryPromise(this.#runtime, options, (runtime, effectOptions) =>
+		const maxBytes = options?.maxBytes
+		return executeUnaryPromise<Uint8Array>(this.#runtime, options, (runtime, effectOptions) =>
 			new EffectArtifactFileVersions(runtime).content(artifactId, version, query, {
 				...effectOptions,
+				maxBytes,
 				withResponse: true,
 			}),
 		)

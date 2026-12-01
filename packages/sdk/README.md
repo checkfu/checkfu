@@ -6,6 +6,8 @@ npm install @checkfu/sdk
 
 Requires Node.js 22.0.0 or later. The published package contains JavaScript and TypeScript declarations; it does not require Bun or a TypeScript runtime loader.
 
+Use `@checkfu/sdk/provenance.json` to identify the package version, source commit, and OpenAPI SHA-256. The tarball includes that schema at `@checkfu/sdk/openapi.json`. Compare its bytes with `GET /openapi.json` on the Checkfu deployment when you need to verify an exact wire match. Candidate builds record whether they used a commit or a working tree.
+
 Effect-native TypeScript SDK for the Checkfu API, with a thin Promise / `AsyncIterable` client built on top of the same core.
 
 Create an agent and an environment, then create a session that references both. Use `client.sessions.events` to send a `user.message` event, list the session's event history, or follow its live event stream.
@@ -14,6 +16,8 @@ Create an agent and an environment, then create a session that references both. 
 - **Forge-generated resources:** resource classes (`EffectResources` / `PromiseResources`), `CheckfuOperations` (`Op<Id>` / `BodyOf` / `QueryOf` / `ResultOf`), and `SDK_OPERATION_BINDINGS` are generated directly from `openapi.json` via `@cloudflare/forge` in lockstep with the CLI.
 - **Core clients:** use `effect` and standard Web APIs (`fetch`, `ReadableStream`, `AbortController`, WebCrypto).
 - **Resources:** `agents`, `environments`, `sessions`, `automations`, `automationRuns`, `files`, `artifacts`, `memoryStores`, `vaults`, `webhooks`, and `models`. Use `waitForPending` when a mutation returns a receipt with `pending: true` and you need the settled resource.
+
+Use `client.inboundBindings` to list, create, check Notion setup, confirm Notion verification, set a Linear signing secret, or revoke an incoming endpoint. Save the create response's signing secret for Standard Webhooks and GitHub. Reconcile a timed-out create before retrying because each accepted create allocates a new binding.
 
 Use a model ID configured for your deployment in the examples below.
 
@@ -184,6 +188,18 @@ const bytes: Uint8Array = await client.files.content(file.id) // or client.files
 
 `body` can be a `Uint8Array`, `ArrayBuffer` or `Blob`. Attach a file to a session with
 `resources: [{ type: "file", file_id: file.id }]`, or use it in an artifact version.
+
+Set `maxBytes` on `files.content` (or `files.download`) and
+`artifacts.versions.content` to limit the bytes buffered by the Promise or Effect client.
+The SDK cancels a response that exceeds the limit and returns an error without retrying.
+The option takes a non-negative safe integer and cannot raise the SDK's download limit.
+
+```ts
+const preview = await client.files.content(file.id, { maxBytes: 16 * 1024 })
+const versionFile = await client.artifacts.versions.content(artifactId, version, { file: "report.txt" }, {
+	maxBytes: 16 * 1024,
+})
+```
 
 ## Pausing and resuming a turn
 

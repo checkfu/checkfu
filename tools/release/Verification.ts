@@ -845,9 +845,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "clients",
 		file: suite.clients,
 		promise:
-			"Install candidate packages outside the checkout and use strict TypeScript and JavaScript",
+			"Install candidate packages outside the checkout, verify SDK schema provenance, and exercise generated inbound clients",
 		surfaces: ["cli", "sdk"],
-		boundary: "installed candidate tarballs; supported Node; strict NodeNext consumer",
+		boundary:
+			"installed candidate tarballs; supported Node; strict NodeNext consumer; synthetic HTTP verification of inbound requests and replies",
 	},
 	{
 		id: "package-integrity",
@@ -870,6 +871,18 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "The CLI and SDK are the installable packages covered by this journey",
 		boundary:
 			"installed candidate tarballs; production HTTP/domain; bounded echo runtime, not agent execution",
+	},
+	{
+		id: "installed-download-caps",
+		usesPackageCandidates: true,
+		group: "clients",
+		file: suite.clients,
+		promise:
+			"Accept private artifact and file content at the caller cap and cancel an oversized body while streaming",
+		surfaces: ["sdk"],
+		boundary:
+			"installed Promise and Effect SDK tarball with a streamed authenticated HTTP response fixture",
+		notApplicable: "The per-download cap is an SDK option",
 	},
 	{
 		id: "installed-file-downloads",

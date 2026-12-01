@@ -362,7 +362,9 @@ export const invokeGeneratedOperation = (
 			}),
 		)
 
-		yield* renderOutput(result)
+		if (result !== undefined) {
+			yield* renderOutput(result)
+		}
 	})
 
 type UntypedStreamMethod = (request: {

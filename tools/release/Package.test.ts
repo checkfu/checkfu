@@ -65,6 +65,15 @@ const env = (extra: Readonly<Record<string, string>> = {}) => ({
 	...extra,
 })
 
+const verifyInstalledInbound = async () => {
+	const { stdout } = await execute(consumerNode, [join(consumer, "InboundSdk.mjs"), cli], {
+		cwd: consumer,
+		env: env(),
+		timeout: 30_000,
+	})
+	return decodeCoverage(stdout)
+}
+
 const installTarballs = (directory: string, tarballs: ReadonlyArray<string>) =>
 	execFileSync(
 		"npm",
@@ -136,6 +145,10 @@ beforeAll(async () => {
 	await copyFile(
 		fileURLToPath(new URL("fixtures/Consumer.mjs", import.meta.url)),
 		join(consumer, "Consumer.mjs"),
+	)
+	await copyFile(
+		fileURLToPath(new URL("fixtures/InboundSdk.mjs", import.meta.url)),
+		join(consumer, "InboundSdk.mjs"),
 	)
 	await copyFile(
 		fileURLToPath(new URL("fixtures/Cli.mjs", import.meta.url)),
@@ -390,6 +403,7 @@ it(
 		expect((await lstat(join(consumer, "node_modules", "@checkfu", "sdk"))).isSymbolicLink()).toBe(
 			false,
 		)
+		const installedSdk = join(consumer, "node_modules", "@checkfu", "sdk")
 		const sdk = Schema.decodeSync(
 			Schema.fromJsonString(
 				Schema.Struct({
@@ -398,11 +412,14 @@ it(
 					engines: Schema.Struct({ node: Schema.String }),
 					exports: Schema.Record(
 						Schema.String,
-						Schema.Struct({ types: Schema.String, default: Schema.String }),
+						Schema.Union([
+							Schema.String,
+							Schema.Struct({ types: Schema.String, default: Schema.String }),
+						]),
 					),
 				}),
 			),
-		)(await readFile(join(consumer, "node_modules", "@checkfu", "sdk", "package.json"), "utf8"))
+		)(await readFile(join(installedSdk, "package.json"), "utf8"))
 		expect(sdk.version).toBe(sdkVersion)
 		expect(sdk.engines.node).toBe(">=22.0.0")
 		expect(Object.keys(sdk.exports)).toEqual(
@@ -415,6 +432,22 @@ it(
 			]),
 		)
 		expect(Object.keys(sdk.exports).some((key) => key.includes("*"))).toBe(false)
+		expect(sdk.exports["./openapi.json"]).toBe("./openapi.json")
+		expect(sdk.exports["./provenance.json"]).toBe("./provenance.json")
+		const { commit, source } = Schema.decodeSync(
+			Schema.fromJsonString(Schema.Struct({ commit: Schema.String, source: Schema.String })),
+		)(await readFile(recordPath, "utf8"))
+		const openapi = await readFile(join(installedSdk, "openapi.json"))
+		expect(openapi.equals(await readFile(join(repoRoot, "apps/api/public/openapi.json")))).toBe(
+			true,
+		)
+		expect(JSON.parse(await readFile(join(installedSdk, "provenance.json"), "utf8"))).toEqual({
+			version: sdkVersion,
+			commit,
+			source,
+			openapi: { sha256: createHash("sha256").update(openapi).digest("hex") },
+		})
+		await verifyInstalledInbound()
 		const cliManifest = Schema.decodeSync(
 			Schema.fromJsonString(Schema.Struct({ engines: Schema.Struct({ node: Schema.String }) })),
 		)(await readFile(join(consumer, "node_modules", "checkfu", "package.json"), "utf8"))
@@ -996,6 +1029,19 @@ it.skipIf(process.platform === "win32")(
 )
 
 it(
+	"cancels private artifact and file downloads at the caller limit through both installed SDK clients",
+	{ timeout: 30_000, tags: ["acceptance", "installed-download-caps"] },
+	async () => {
+		const fixture = join(consumer, "BoundedDownloads.mjs")
+		await copyFile(
+			fileURLToPath(new URL("fixtures/BoundedDownloads.mjs", import.meta.url)),
+			fixture,
+		)
+		await execute(consumerNode, [fixture], { cwd: consumer, env: env(), timeout: 15_000 })
+	},
+)
+
+it(
 	"preserves ranges and conditional responses through both installed SDK clients",
 	{ timeout: 30_000, tags: ["acceptance", "installed-file-downloads"] },
 	async () => {
@@ -1339,12 +1385,14 @@ it(
 				},
 			)
 			const coverage = decodeCoverage(journey.stdout)
+			const inbound = await verifyInstalledInbound()
+			const covered = new Set([...coverage.commands, ...inbound.commands])
 			const generated = [
 				...(await readFile(join(repoRoot, "apps/cli/src/generated/Commands.ts"), "utf8")).matchAll(
 					/cliLabel: "([^"]+)"/g,
 				),
 			].map((match) => match[1])
-			expect(generated.filter((command) => !coverage.commands.includes(command ?? ""))).toEqual([])
+			expect(generated.filter((command) => !covered.has(command ?? ""))).toEqual([])
 			await expect(readFile(join(hostile, "PRELOAD_RAN"))).rejects.toMatchObject({
 				code: "ENOENT",
 			})

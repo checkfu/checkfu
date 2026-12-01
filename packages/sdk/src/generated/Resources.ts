@@ -425,6 +425,54 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"files", "get">,
 		EndpointJsonBody<"files", "get">
 	>
+	readonly "inboundBindings.confirm": OperationShape<
+		EndpointParams<"inbound_bindings", "confirm">,
+		EndpointQuery<"inbound_bindings", "confirm">,
+		RequestBody<"inbound_bindings", "confirm">,
+		EndpointSuccess<"inbound_bindings", "confirm">,
+		EndpointJsonSuccess<"inbound_bindings", "confirm">,
+		EndpointJsonBody<"inbound_bindings", "confirm">
+	>
+	readonly "inboundBindings.create": OperationShape<
+		EndpointParams<"inbound_bindings", "create">,
+		EndpointQuery<"inbound_bindings", "create">,
+		RequestBody<"inbound_bindings", "create">,
+		EndpointSuccess<"inbound_bindings", "create">,
+		EndpointJsonSuccess<"inbound_bindings", "create">,
+		EndpointJsonBody<"inbound_bindings", "create">
+	>
+	readonly "inboundBindings.list": OperationShape<
+		EndpointParams<"inbound_bindings", "list">,
+		RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list">>,
+		RequestBody<"inbound_bindings", "list">,
+		EndpointSuccess<"inbound_bindings", "list">,
+		EndpointJsonSuccess<"inbound_bindings", "list">,
+		EndpointJsonBody<"inbound_bindings", "list">
+	>
+	readonly "inboundBindings.revoke": OperationShape<
+		EndpointParams<"inbound_bindings", "revoke">,
+		EndpointQuery<"inbound_bindings", "revoke">,
+		RequestBody<"inbound_bindings", "revoke">,
+		EndpointSuccess<"inbound_bindings", "revoke">,
+		EndpointJsonSuccess<"inbound_bindings", "revoke">,
+		EndpointJsonBody<"inbound_bindings", "revoke">
+	>
+	readonly "inboundBindings.setSigningSecret": OperationShape<
+		EndpointParams<"inbound_bindings", "set_signing_secret">,
+		EndpointQuery<"inbound_bindings", "set_signing_secret">,
+		RequestBody<"inbound_bindings", "set_signing_secret">,
+		EndpointSuccess<"inbound_bindings", "set_signing_secret">,
+		EndpointJsonSuccess<"inbound_bindings", "set_signing_secret">,
+		EndpointJsonBody<"inbound_bindings", "set_signing_secret">
+	>
+	readonly "inboundBindings.setup": OperationShape<
+		EndpointParams<"inbound_bindings", "setup">,
+		EndpointQuery<"inbound_bindings", "setup">,
+		RequestBody<"inbound_bindings", "setup">,
+		EndpointSuccess<"inbound_bindings", "setup">,
+		EndpointJsonSuccess<"inbound_bindings", "setup">,
+		EndpointJsonBody<"inbound_bindings", "setup">
+	>
 	readonly "memoryStores.archive": OperationShape<
 		EndpointParams<"memory_stores", "archive">,
 		RelaxOptionalProps<EndpointQuery<"memory_stores", "archive">>,
@@ -3087,6 +3135,260 @@ export class EffectFilesResource {
 						}),
 					),
 				),
+			),
+			options,
+		)
+	}
+}
+
+export class EffectInboundBindingsResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Confirm a Notion webhook after verifying its subscription */
+	confirm(
+		bindingId: PathParam<"inbound_bindings", "confirm", "binding_id">,
+		params: RequestBody<"inbound_bindings", "confirm">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"inbound_bindings", "confirm">>, CheckfuSdkError>
+	confirm(
+		bindingId: PathParam<"inbound_bindings", "confirm", "binding_id">,
+		params: RequestBody<"inbound_bindings", "confirm">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"inbound_bindings", "confirm">, CheckfuSdkError>
+	confirm(
+		bindingId: PathParam<"inbound_bindings", "confirm", "binding_id">,
+		params: RequestBody<"inbound_bindings", "confirm">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"inbound_bindings", "confirm">
+		| WithResponse<EndpointSuccess<"inbound_bindings", "confirm">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("inbound_bindings", "confirm", { binding_id: bindingId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("inboundBindings.confirm", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.inboundBindings.confirm",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.inbound_bindings.confirm({
+									params: pathParams,
+									payload: dropUndefinedKeys<EndpointBody<"inbound_bindings", "confirm">>(params),
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Create a new binding. For Standard Webhooks and GitHub, save the signing secret returned by this call. */
+	create(
+		params: RequestBody<"inbound_bindings", "create">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"inbound_bindings", "create">>, CheckfuSdkError>
+	create(
+		params: RequestBody<"inbound_bindings", "create">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"inbound_bindings", "create">, CheckfuSdkError>
+	create(
+		params: RequestBody<"inbound_bindings", "create">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"inbound_bindings", "create">
+		| WithResponse<EndpointSuccess<"inbound_bindings", "create">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("inboundBindings.create", options), () =>
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.inboundBindings.create",
+					"pre-commit-only",
+					options,
+					() =>
+						this.#runtime.raw.inbound_bindings.create({
+							payload: dropUndefinedKeys<EndpointBody<"inbound_bindings", "create">>(params),
+							responseMode: "decoded-and-response",
+						}),
+				),
+			),
+			options,
+		)
+	}
+
+	/** List incoming endpoints without credential material */
+	list(
+		params: RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"inbound_bindings", "list">>, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"inbound_bindings", "list">, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"inbound_bindings", "list">
+		| WithResponse<EndpointSuccess<"inbound_bindings", "list">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("inboundBindings.list", options), () =>
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.inboundBindings.list",
+					"idempotent",
+					options,
+					() =>
+						this.#runtime.raw.inbound_bindings.list({
+							query: params?.["cursor"] === undefined ? {} : { cursor: params?.["cursor"] },
+							responseMode: "decoded-and-response",
+						}),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Revoke a signed endpoint */
+	revoke(
+		bindingId: PathParam<"inbound_bindings", "revoke", "binding_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"inbound_bindings", "revoke">>, CheckfuSdkError>
+	revoke(
+		bindingId: PathParam<"inbound_bindings", "revoke", "binding_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"inbound_bindings", "revoke">, CheckfuSdkError>
+	revoke(
+		bindingId: PathParam<"inbound_bindings", "revoke", "binding_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"inbound_bindings", "revoke">
+		| WithResponse<EndpointSuccess<"inbound_bindings", "revoke">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("inbound_bindings", "revoke", { binding_id: bindingId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("inboundBindings.revoke", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.inboundBindings.revoke",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.inbound_bindings.revoke({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Install or replace a Linear webhook signing secret */
+	setSigningSecret(
+		bindingId: PathParam<"inbound_bindings", "set_signing_secret", "binding_id">,
+		params: RequestBody<"inbound_bindings", "set_signing_secret">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<
+		WithResponse<EndpointSuccess<"inbound_bindings", "set_signing_secret">>,
+		CheckfuSdkError
+	>
+	setSigningSecret(
+		bindingId: PathParam<"inbound_bindings", "set_signing_secret", "binding_id">,
+		params: RequestBody<"inbound_bindings", "set_signing_secret">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"inbound_bindings", "set_signing_secret">, CheckfuSdkError>
+	setSigningSecret(
+		bindingId: PathParam<"inbound_bindings", "set_signing_secret", "binding_id">,
+		params: RequestBody<"inbound_bindings", "set_signing_secret">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"inbound_bindings", "set_signing_secret">
+		| WithResponse<EndpointSuccess<"inbound_bindings", "set_signing_secret">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("inbound_bindings", "set_signing_secret", { binding_id: bindingId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("inboundBindings.setSigningSecret", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.inboundBindings.setSigningSecret",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.inbound_bindings.set_signing_secret({
+									params: pathParams,
+									payload:
+										dropUndefinedKeys<EndpointBody<"inbound_bindings", "set_signing_secret">>(
+											params,
+										),
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Read Notion webhook setup and its pending verification token, when available. */
+	setup(
+		bindingId: PathParam<"inbound_bindings", "setup", "binding_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"inbound_bindings", "setup">>, CheckfuSdkError>
+	setup(
+		bindingId: PathParam<"inbound_bindings", "setup", "binding_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"inbound_bindings", "setup">, CheckfuSdkError>
+	setup(
+		bindingId: PathParam<"inbound_bindings", "setup", "binding_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"inbound_bindings", "setup">
+		| WithResponse<EndpointSuccess<"inbound_bindings", "setup">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("inbound_bindings", "setup", { binding_id: bindingId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("inboundBindings.setup", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.inboundBindings.setup",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.inbound_bindings.setup({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
 			),
 			options,
 		)
@@ -6076,6 +6378,7 @@ export class EffectResources {
 	readonly automations: EffectAutomationsResource
 	readonly environments: EffectEnvironmentsResource
 	readonly files: EffectFilesResource
+	readonly inboundBindings: EffectInboundBindingsResource
 	readonly memoryStores: EffectMemoryStoresResource
 	readonly models: EffectModelsResource
 	readonly sessions: EffectSessionsResource
@@ -6089,6 +6392,7 @@ export class EffectResources {
 		this.automations = new EffectAutomationsResource(runtime)
 		this.environments = new EffectEnvironmentsResource(runtime)
 		this.files = new EffectFilesResource(runtime)
+		this.inboundBindings = new EffectInboundBindingsResource(runtime)
 		this.memoryStores = new EffectMemoryStoresResource(runtime)
 		this.models = new EffectModelsResource(runtime)
 		this.sessions = new EffectSessionsResource(runtime)
@@ -6867,6 +7171,94 @@ export class FilesResource {
 	): APIPromise<EndpointJsonSuccess<"files", "get">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectFilesResource(effectRuntime).retrieve(fileId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+}
+
+export class InboundBindingsResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Confirm a Notion webhook after verifying its subscription */
+	confirm(
+		bindingId: PathParam<"inbound_bindings", "confirm", "binding_id">,
+		params: RequestBody<"inbound_bindings", "confirm">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"inbound_bindings", "confirm">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectInboundBindingsResource(effectRuntime).confirm(bindingId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Create a new binding. For Standard Webhooks and GitHub, save the signing secret returned by this call. */
+	create(
+		params: RequestBody<"inbound_bindings", "create">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"inbound_bindings", "create">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectInboundBindingsResource(effectRuntime).create(params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** List incoming endpoints without credential material */
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list">>,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"inbound_bindings", "list">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectInboundBindingsResource(effectRuntime).list(params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Revoke a signed endpoint */
+	revoke(
+		bindingId: PathParam<"inbound_bindings", "revoke", "binding_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"inbound_bindings", "revoke">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectInboundBindingsResource(effectRuntime).revoke(bindingId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Install or replace a Linear webhook signing secret */
+	setSigningSecret(
+		bindingId: PathParam<"inbound_bindings", "set_signing_secret", "binding_id">,
+		params: RequestBody<"inbound_bindings", "set_signing_secret">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"inbound_bindings", "set_signing_secret">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectInboundBindingsResource(effectRuntime).setSigningSecret(bindingId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Read Notion webhook setup and its pending verification token, when available. */
+	setup(
+		bindingId: PathParam<"inbound_bindings", "setup", "binding_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"inbound_bindings", "setup">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectInboundBindingsResource(effectRuntime).setup(bindingId, {
 				...effectOpts,
 				withResponse: true,
 			}),
@@ -8009,6 +8401,7 @@ export class PromiseResources {
 	readonly automations: AutomationsResource
 	readonly environments: EnvironmentsResource
 	readonly files: FilesResource
+	readonly inboundBindings: InboundBindingsResource
 	readonly memoryStores: MemoryStoresResource
 	readonly models: ModelsResource
 	readonly sessions: SessionsResource
@@ -8022,6 +8415,7 @@ export class PromiseResources {
 		this.automations = new AutomationsResource(runtime)
 		this.environments = new EnvironmentsResource(runtime)
 		this.files = new FilesResource(runtime)
+		this.inboundBindings = new InboundBindingsResource(runtime)
 		this.memoryStores = new MemoryStoresResource(runtime)
 		this.models = new ModelsResource(runtime)
 		this.sessions = new SessionsResource(runtime)

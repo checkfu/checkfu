@@ -247,6 +247,37 @@ describe("Cloudflare Forge pipeline", () => {
 			{ group: "files", name: "list", httpMethod: "GET", path: "/v1/files" },
 			{ group: "files", name: "retrieve", httpMethod: "GET", path: "/v1/files/{file_id}" },
 			{
+				group: "inbound-bindings",
+				name: "confirm",
+				httpMethod: "POST",
+				path: "/v1/inbound_bindings/{binding_id}/confirm",
+			},
+			{
+				group: "inbound-bindings",
+				name: "create",
+				httpMethod: "POST",
+				path: "/v1/inbound_bindings",
+			},
+			{ group: "inbound-bindings", name: "list", httpMethod: "GET", path: "/v1/inbound_bindings" },
+			{
+				group: "inbound-bindings",
+				name: "revoke",
+				httpMethod: "DELETE",
+				path: "/v1/inbound_bindings/{binding_id}",
+			},
+			{
+				group: "inbound-bindings",
+				name: "set-signing-secret",
+				httpMethod: "PUT",
+				path: "/v1/inbound_bindings/{binding_id}/signing_secret",
+			},
+			{
+				group: "inbound-bindings",
+				name: "setup",
+				httpMethod: "GET",
+				path: "/v1/inbound_bindings/{binding_id}/setup",
+			},
+			{
 				group: "memory-stores",
 				name: "archive",
 				httpMethod: "POST",
@@ -834,6 +865,8 @@ describe("Cloudflare Forge pipeline", () => {
 				?.retrySafety
 		expect(safety("memory_stores", "deleteMemory")).toBe("pre-commit-only")
 		expect(safety("memory_stores", "delete")).toBe("idempotent")
+		expect(safety("inbound_bindings", "create")).toBe("pre-commit-only")
+		expect(safety("inbound_bindings", "set_signing_secret")).toBe("pre-commit-only")
 
 		expect(sortUnique(catalog.operations.map((op) => `${op.apiGroup}.${op.apiEndpoint}`))).toEqual(
 			expectedEndpoints,
@@ -1093,7 +1126,7 @@ describe("Cloudflare Forge pipeline", () => {
 			group: ReadonlyArray<string>
 			name: string
 		}>
-		expect(inspectedMethods.length).toBe(94)
+		expect(inspectedMethods.length).toBe(100)
 
 		const scratch = mkdtempSync(join(tmpdir(), "checkfu-forge-sdk-"))
 		try {

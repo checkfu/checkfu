@@ -80,16 +80,19 @@ it("uses delivered bytes when the transport has decoded the file", async () => {
 it("accepts an empty file with an explicit zero length", async () => {
 	const fetch: typeof globalThis.fetch = async () =>
 		new Response(null, { headers: { "content-length": "0" } })
-	expect(await effectContent(fetch, (sdk) => sdk.files.content(id))).toEqual(new Uint8Array())
+	expect(await effectContent(fetch, (sdk) => sdk.files.content(id, { maxBytes: 0 }))).toEqual(
+		new Uint8Array(),
+	)
 })
 
 it.each([
+	{ status: 200, headers: { "content-length": "4" }, maxBytes: 3 },
 	{ status: 206, headers: { "content-length": "4", "content-range": "bytes 1-2/9" } },
 	{ status: 200, headers: { "content-length": "9007199254740992" } },
 	{ status: 206, headers: { "content-range": "bytes 0-9007199254740992/*" } },
 ])(
 	"cancels contradictory or oversized $status bodies before reading",
-	async ({ status, headers }) => {
+	async ({ status, headers, maxBytes }) => {
 		let calls = 0
 		let reads = 0
 		let cancellations = 0
@@ -116,7 +119,7 @@ it.each([
 			},
 		})
 		try {
-			await expect(client.files.content(id)).rejects.toMatchObject({
+			await expect(client.files.content(id, { maxBytes })).rejects.toMatchObject({
 				_tag: "APIConnectionError",
 				transient: false,
 			})

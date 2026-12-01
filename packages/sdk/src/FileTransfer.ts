@@ -4,7 +4,8 @@
 import * as Effect from "effect/Effect"
 import * as HttpApiClient from "effect/http-api/HttpApiClient"
 import { CheckfuApi } from "./Api.ts"
-import { collectBinaryContent } from "./BinaryContent.ts"
+import { collectBinaryContent, downloadByteLimit } from "./BinaryContent.ts"
+import type { DownloadLimits } from "./BinaryContent.ts"
 import type { IsoDateTimes } from "./Boundary.ts"
 import { CheckfuConfigError } from "./Errors.ts"
 import type { CheckfuSdkError } from "./Errors.ts"
@@ -140,21 +141,22 @@ export class EffectFiles extends EffectFilesResource {
 	/** Download a file's bytes. An unchanged response has zero bytes and status 304. */
 	content(
 		fileId: PathParam<"files", "content", "file_id">,
-		options: WithResponseRequestOptions<never>,
+		options: WithResponseRequestOptions<never> & DownloadLimits,
 	): Effect.Effect<WithResponse<Uint8Array>, CheckfuSdkError>
 	content(
 		fileId: PathParam<"files", "content", "file_id">,
-		options?: RequestOptions<never>,
+		options?: RequestOptions<never> & DownloadLimits,
 	): Effect.Effect<Uint8Array, CheckfuSdkError>
 	content(
 		fileId: PathParam<"files", "content", "file_id">,
-		options?: AnyRequestOptions<never>,
+		options?: AnyRequestOptions<never> & DownloadLimits,
 	): Effect.Effect<unknown, CheckfuSdkError> {
 		const rt = this.#rt
 		const requestOptions = snapshotRequestOptions(options)
 		return unwrapResponse(
 			Effect.gen(function* () {
 				yield* forbidIdempotencyKey("files.content", requestOptions)
+				const maxBytes = yield* downloadByteLimit(requestOptions?.maxBytes, MAX_FILE_BYTES)
 				const params = yield* decodeEndpointParams("files", "content", { file_id: fileId })
 				return yield* executeWithRetries(
 					rt,
@@ -171,7 +173,7 @@ export class EffectFiles extends EffectFilesResource {
 								return [new Uint8Array(0), response] as const
 							}
 							if (response.status === 200 || response.status === 206) {
-								const bytes = yield* collectBinaryContent(response, MAX_FILE_BYTES, "File content")
+								const bytes = yield* collectBinaryContent(response, maxBytes, "File content")
 								return [bytes, response] as const
 							}
 							yield* decodeFileContentResponse(response)
@@ -211,10 +213,15 @@ export class Files extends FilesResource {
 	/** Download a file's bytes. */
 	content(
 		fileId: PathParam<"files", "content", "file_id">,
-		options?: PromiseRequestOptions<never>,
+		options?: PromiseRequestOptions<never> & DownloadLimits,
 	): APIPromise<Uint8Array> {
-		return executeUnaryPromise(this.#rt, options, (effectRuntime, effectOpts) =>
-			new EffectFiles(effectRuntime).content(fileId, { ...effectOpts, withResponse: true }),
+		const maxBytes = options?.maxBytes
+		return executeUnaryPromise<Uint8Array>(this.#rt, options, (effectRuntime, effectOpts) =>
+			new EffectFiles(effectRuntime).content(fileId, {
+				...effectOpts,
+				maxBytes,
+				withResponse: true,
+			}),
 		)
 	}
 

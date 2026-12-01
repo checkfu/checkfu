@@ -62,6 +62,9 @@ describe("MCP tool projection", () => {
 		expect(tools.map((tool) => tool.name)).toEqual([...byName.keys()].toSorted())
 		expect(tools.some((tool) => tool.path.endsWith("/events/stream"))).toBe(false)
 		expect(tools.some((tool) => tool.path === "/health")).toBe(false)
+		expect(tools.filter((tool) => tool.path.startsWith("/v1/inbound_bindings"))).toMatchObject([
+			{ name: "inbound_bindings_listBindings", method: "GET", readOnly: true },
+		])
 
 		expect(byName.get("agents_createAgent")).toMatchObject({
 			method: "POST",

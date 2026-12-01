@@ -58,7 +58,12 @@ describe("version-pinned artifact bytes", () => {
 		}
 		const client = new Checkfu({ ...config, fetch })
 		try {
-			const call = client.artifacts.versions.content(artifact, version, { file })
+			const call = client.artifacts.versions.content(
+				artifact,
+				version,
+				{ file },
+				{ maxBytes: bytes.length },
+			)
 			expect(await call).toEqual(bytes)
 			const response = await call.asResponse()
 			expect(response.headers.get("content-type")).toBe("application/x-report")
@@ -78,7 +83,7 @@ describe("version-pinned artifact bytes", () => {
 					artifact,
 					version,
 					{ file },
-					{ withResponse: true },
+					{ withResponse: true, maxBytes: bytes.length },
 				)
 			}).pipe(Effect.provide(CheckfuClient.layerFetch({ ...config, fetch }))),
 		)
@@ -109,6 +114,9 @@ describe("version-pinned artifact bytes", () => {
 			await expect(
 				content(artifact, version, { file }, { headers: { "Idempotency-Key": "key" } }),
 			).rejects.toMatchObject({
+				_tag: "CheckfuConfigError",
+			})
+			await expect(content(artifact, version, { file }, { maxBytes: -1 })).rejects.toMatchObject({
 				_tag: "CheckfuConfigError",
 			})
 			expect(calls).toBe(0)
@@ -176,8 +184,9 @@ describe("version-pinned artifact bytes", () => {
 		}
 	}, 2000)
 
-	it("stops collection when a response exceeds the Artifact file size limit", async () => {
-		const chunk = new Uint8Array(MAX_ARTIFACT_FILE_BYTES / 8)
+	it.each([undefined, 8])("bounds artifact downloads (%s)", async (maxBytes) => {
+		const limit = maxBytes ?? MAX_ARTIFACT_FILE_BYTES
+		const chunk = new Uint8Array(limit / 8)
 		let pulls = 0
 		let requests = 0
 		const client = new Checkfu({
@@ -199,11 +208,11 @@ describe("version-pinned artifact bytes", () => {
 		})
 		try {
 			await expect(
-				client.artifacts.versions.content(artifact, version, { file }),
+				client.artifacts.versions.content(artifact, version, { file }, { maxBytes }),
 			).rejects.toMatchObject({
 				_tag: "APIConnectionError",
 				retryable: false,
-				message: `Artifact file content exceeds ${MAX_ARTIFACT_FILE_BYTES} bytes.`,
+				message: `Artifact file content exceeds ${limit} bytes.`,
 			})
 			expect(requests).toBe(1)
 			expect(pulls).toBeLessThan(12)

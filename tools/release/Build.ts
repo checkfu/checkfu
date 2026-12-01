@@ -161,12 +161,19 @@ export const buildCliPackage = async (
 export const buildSdkPackage = async (
 	root = releaseRoot,
 	sourceRoot = repoRoot,
+	sourceKind: Candidates["source"] = isDirtyCheckout(sourceRoot) ? "working-tree" : "commit",
 ): Promise<string> => {
 	const source = "packages/sdk"
 	const { version, exports: sourceExports } = await manifest(source, sourceRoot)
 	const workspace = Schema.decodeSync(WorkspaceManifest)(
 		await readFile(join(sourceRoot, "package.json"), "utf8"),
 	)
+	const commit = releaseGit(sourceRoot, "rev-parse", "HEAD").trim()
+	const openapi = await readFile(join(sourceRoot, "openapi.json"))
+	const served = await readFile(join(sourceRoot, "apps/api/public/openapi.json"))
+	if (!openapi.equals(served)) {
+		throw new Error("The SDK OpenAPI schema differs from the API schema. Run bun run generate.")
+	}
 	const directory = await prepare(root, "sdk", source, sourceRoot)
 	execFileSync(
 		"bun",
@@ -201,9 +208,27 @@ export const buildSdkPackage = async (
 				sideEffects: false,
 				main: "./dist/index.js",
 				types: "./dist/index.d.ts",
-				exports,
-				files: ["dist", "README.md", "LICENSE"],
+				exports: {
+					...exports,
+					"./openapi.json": "./openapi.json",
+					"./provenance.json": "./provenance.json",
+				},
+				files: ["dist", "README.md", "LICENSE", "openapi.json", "provenance.json"],
 				dependencies: { effect: workspace.workspaces.catalog.effect },
+			},
+			null,
+			2,
+		) + "\n",
+	)
+	await writeFile(join(directory, "openapi.json"), openapi)
+	await writeFile(
+		join(directory, "provenance.json"),
+		JSON.stringify(
+			{
+				version,
+				commit,
+				source: sourceKind,
+				openapi: { sha256: createHash("sha256").update(openapi).digest("hex") },
 			},
 			null,
 			2,
@@ -336,7 +361,7 @@ const buildCandidates = async (directory: string, commit: string, source: Candid
 			})
 		}
 		const cli = await buildCliPackage(scratch, sourceRoot)
-		const sdk = await buildSdkPackage(scratch, sourceRoot)
+		const sdk = await buildSdkPackage(scratch, sourceRoot, source)
 		return await packBuiltPackages([cli, sdk], directory, { commit, source })
 	} finally {
 		if (previous === undefined) {
