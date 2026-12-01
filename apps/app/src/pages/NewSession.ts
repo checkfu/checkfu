@@ -2,7 +2,6 @@ import { credentialErrorFor } from "../session-errors.ts"
 import { PageHeader } from "@checkfu/ui/compact-page-header"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { MAX_MESSAGE_TEXT_LENGTH, MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
-import { MAX_TITLE_LENGTH } from "@checkfu/sdk/Schemas"
 import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -924,9 +923,9 @@ const SessionForm = Html.component({
 							.on("input", ({ value }) => Message.ChangedTask({ value })),
 					],
 				),
-				Field(h, { id: "session-title", label: "Session title (optional)" }, (attrs) => [
+				Field(h, { id: "session-title", label: "Title", description: "Optional." }, (attrs) => [
 					Input(h)
-						.attrs({ ...attrs, form: formId, maxlength: String(MAX_TITLE_LENGTH) })
+						.attrs({ ...attrs, form: formId })
 						.disabled(blocked)
 						.value(model.title)
 						.on("input", ({ value }) => Message.ChangedTitle({ value })),
