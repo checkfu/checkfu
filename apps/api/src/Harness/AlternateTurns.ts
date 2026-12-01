@@ -14,7 +14,7 @@ import type { makeTurnPreviews } from "./TurnPreviews.ts"
 import type { makeHarnessToolActions } from "./ToolActions.ts"
 import type { SqliteTurnFence } from "../Pi/TurnFence.ts"
 import { readHarnessRecord } from "./StoredHarnessRecord.ts"
-import { failedHarnessTurn, interruptedTurn } from "./HarnessTurn.ts"
+import { failedHarnessTurn, interruptedTurn, unavailableModelCredential } from "./HarnessTurn.ts"
 import type { AlternateHarness, HarnessDriverOutcome, HarnessTurnDriver } from "./HarnessTurn.ts"
 
 const HARNESS = "checkfu-session-harness"
@@ -43,7 +43,11 @@ type DurableStorage = DurableObjectState["Service"]["raw"]["storage"]
 type TurnStorage = Pick<DurableStorage, "transactionSync"> & {
 	readonly kv: Pick<DurableStorage["kv"], "get" | "put">
 }
-interface RuntimeStop {
+interface RuntimeControls {
+	readonly checkModelCredential?: (
+		request: AlternateTurnRequest,
+		signal: AbortSignal,
+	) => Promise<boolean>
 	readonly graceMs: number
 	readonly markNativeCancelled: (request: AlternateTurnRequest) => void
 	readonly reset: () => Promise<void>
@@ -65,7 +69,7 @@ export const makeAlternateTurns = (
 	enterWorkspace: (turn: number) => Promise<boolean>,
 	open: (request: AlternateTurnRequest) => Promise<HarnessTurnDriver>,
 	actions: Pick<ReturnType<typeof makeHarnessToolActions>, "ready" | "events" | "answerCall">,
-	stop: RuntimeStop,
+	runtime: RuntimeControls,
 	previews?: Pick<ReturnType<typeof makeTurnPreviews>, "start">,
 ) => {
 	const active = new Map<
@@ -266,7 +270,7 @@ export const makeAlternateTurns = (
 		storage.transactionSync(() => {
 			fence.markCancelled(id)
 			if (pending !== undefined) {
-				stop.markNativeCancelled(pending)
+				runtime.markNativeCancelled(pending)
 			}
 		})
 		const cancellation = active.get(id)?.cancellation
@@ -288,12 +292,12 @@ export const makeAlternateTurns = (
 						() => false,
 					),
 					new Promise<boolean>((resolve) => {
-						timer = setTimeout(() => resolve(false), stop.graceMs)
+						timer = setTimeout(() => resolve(false), runtime.graceMs)
 					}),
 				])
 				finalize(id, interruptedTurn)
 				if (!graceful) {
-					await stop.reset()
+					await runtime.reset()
 				}
 				return true
 			} finally {
@@ -302,7 +306,7 @@ export const makeAlternateTurns = (
 			}
 		})()
 		aborting.set(id, stopping)
-		stop.keepAlive(stopping.catch(() => undefined))
+		runtime.keepAlive(stopping.catch(() => undefined))
 		return stopping
 	}
 	const cancelledOutcome = async (id: string): Promise<HarnessTurnOutcome> => {
@@ -378,6 +382,16 @@ export const makeAlternateTurns = (
 		const closePreviews = previews?.start(id, pending.turn, currentSegment, signal)
 		const work = (async () => {
 			try {
+				if (pending.modelCredentialId !== undefined && runtime.checkModelCredential !== undefined) {
+					const usable = await runtime.checkModelCredential(pending, signal)
+					signal.throwIfAborted()
+					if (!usable) {
+						if (lastPause !== undefined) {
+							await (await getDriver(pending)).abort(id)
+						}
+						return finalize(id, unavailableModelCredential())
+					}
+				}
 				const entered = await enterWorkspace(pending.turn)
 				signal.throwIfAborted()
 				if (!entered) {

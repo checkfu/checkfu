@@ -1,3 +1,4 @@
+import { ConnectionLive } from "../src/Connection/Connection.do.ts"
 import { AlternateHarnessWorker } from "../src/Harness/AlternateHarness.ts"
 import * as Stream from "effect/Stream"
 import { mkdtemp, rm } from "node:fs/promises"
@@ -246,7 +247,7 @@ describe("PiProviderRuntime", () => {
 								apiCall: () => Effect.die(new Error("Unexpected OpenAPI call")),
 								readSkill: () => Effect.die(new Error("plan only")),
 							})
-						}).pipe(Effect.provide(providerLayer)),
+						}).pipe(Effect.provide(providerLayer.pipe(Layer.provide(ConnectionLive)))),
 					)
 					const stack = Alchemy.Stack(
 						"PiProviderRuntimePlanTest",

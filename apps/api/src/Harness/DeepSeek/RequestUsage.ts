@@ -138,6 +138,7 @@ export const recordRequestsForTurn = (options: {
 	readonly provider: string
 	readonly model: string
 	readonly active: () => boolean
+	readonly modelFetch?: typeof fetch
 	readonly receipts: ReturnType<typeof makeDeepSeekReceipts>
 }) => {
 	const { session, turn, provider, model, active, receipts } = options
@@ -234,7 +235,12 @@ export const recordRequestsForTurn = (options: {
 		const iterator = source[Symbol.asyncIterator]()
 		try {
 			for (;;) {
-				const next = await withDeepSeekDispatch(provider, dispatch, () => iterator.next())
+				const next = await withDeepSeekDispatch(
+					provider,
+					dispatch,
+					() => iterator.next(),
+					options.modelFetch,
+				)
 				if (next.done === true) {
 					return
 				}

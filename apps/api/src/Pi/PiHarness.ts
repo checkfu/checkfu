@@ -1,3 +1,4 @@
+import type { Connection } from "../Connection/Connection.do.ts"
 import type { TurnToken } from "../Workspace/WorkspaceShapes.ts"
 import type { WorkspaceToolCall, WorkspaceToolResult } from "../Workspace/WorkspaceTools.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
@@ -41,6 +42,8 @@ export type PiHarnessShape = {
 		) => Effect.Effect<void>
 	}
 
-export class PiHarnessWorker extends Cloudflare.Worker<PiHarnessWorker, PiHarnessShape>()(
-	"PiHarnessWorker",
-) {}
+export class PiHarnessWorker extends Cloudflare.Worker<
+	PiHarnessWorker,
+	PiHarnessShape,
+	Connection
+>()("PiHarnessWorker") {}

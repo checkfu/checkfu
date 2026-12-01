@@ -37,6 +37,11 @@ export const resolveCustomManagedModel = (id: string) => {
 	return { provider: model.provider, id: model.modelId }
 }
 
+// The runtime identifies externally managed BYOH models as "custom". A
+// Checkfu-managed BYOH model uses the provider of the nested model instead.
+export const harnessModelProvider = (harness: AgentHarness, provider: string, modelId: string) =>
+	harness === "custom" ? resolveCustomManagedModel(modelId)?.provider : provider
+
 const deepSeekOpenRouterId = "deepseek/deepseek-v4.1-flash"
 const deepSeekOpenRouterSpecifier = `openrouter/${deepSeekOpenRouterId}` as const
 

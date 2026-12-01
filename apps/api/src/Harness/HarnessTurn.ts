@@ -46,4 +46,10 @@ export const failedHarnessTurn = (
 	},
 })
 
+export const unavailableModelCredential = () =>
+	failedHarnessTurn(
+		"model_credential_unavailable",
+		"This session’s model credential is no longer available. Choose an active model credential on the agent and start a new session.",
+	)
+
 export const nativeOperationId = (operationId: string): string => operationId.replace(":", "-")
