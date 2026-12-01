@@ -5,12 +5,13 @@ import { Button, Field, Input } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
-import { UiSchema } from "@effect/ui"
+import { Command, Component, Router, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
 import { actionLink, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
+import { DashboardRoute, IntegrationCatalogFilters } from "../effect-ui/routes.ts"
 import { isSource } from "../incoming-setup-paths.ts"
 import { mcpConnector } from "../mcp-connectors.ts"
 import { isProvider } from "../model-provider-credentials.ts"
@@ -48,6 +49,7 @@ const styles = stylex.create({
 })
 
 const Filter = Schema.Literals(["all", "provider", "connector", "trigger", "channel"])
+const isFilter = Schema.is(Filter)
 const filterNames = {
 	all: "All",
 	provider: "Providers",
@@ -110,118 +112,135 @@ function setupAction(id: string, name: string, surface: CatalogCapability["surfa
 const searchText = ({ id, name, domain, categories }: CatalogEntry) =>
 	[name, id, domain, ...(categories ?? [])].join(" ").toLowerCase()
 
+const patchFilters = (
+	filters: Partial<Record<keyof typeof IntegrationCatalogFilters.Type, string | undefined>>,
+) =>
+	Router.patchSearch(
+		DashboardRoute,
+		{ _tag: "Integrations", params: {}, search: { view: "catalog" } },
+		filters,
+	).pipe(Command.asNoop)
+
 export const IntegrationCatalog = Html.component({
 	name: "IntegrationCatalog",
-	model: Schema.Struct({ kind: Filter, query: Schema.String, availableOnly: Schema.Boolean }),
+	props: IntegrationCatalogFilters,
+	model: Schema.Null,
 	message: Message,
 	restore: false,
-}).make({
-	init: () => ({ kind: "all", query: "", availableOnly: false }),
-	update: {
-		SelectedFilter: ($, { kind }) => $.evolve({ kind }),
-		ChangedSearch: ($, { query }) => $.evolve({ query }),
-		ToggleAvailable: ($) => $.evolve({ availableOnly: !$.model.availableOnly }),
-		Navigate: ($, { href }) => $.run(Navigate.make({ href })),
-	},
-	view: (h, { kind, query, availableOnly }) => {
-		const candidates = kind === "all" ? catalog : catalogByKind[kind]
-		const term = query.trim().toLowerCase()
-		const results = candidates
-			.filter((entry) => searchText(entry).includes(term))
-			.map((entry) => ({
-				...entry,
-				rows: entry.capabilities
-					.filter((capability) => kind === "all" || capability.kind === kind)
-					.map(({ surface }) => ({ surface, action: setupAction(entry.id, entry.name, surface) }))
-					.filter(({ action }) => !availableOnly || action !== undefined),
-			}))
-			.filter(({ rows }) => rows.length > 0)
-			.sort((left, right) => left.name.localeCompare(right.name))
-		return h.div.attrs(sx(styles.root)).children(
-			PageHeader(h, {
-				title: "Integration catalog",
-				description: "Browse providers, connectors, triggers, and channels.",
-				breadcrumb: [
-					routeLink(h, "/integrations", Message.Navigate({ href: "/integrations" })).children(
-						"Integrations",
-					),
-				],
-			}),
-			h.div.attrs(sx(styles.search)).children(
-				Field(h, { id: "integration-search", label: "Search integrations" }, (attrs) => [
-					Input(h)
-						.attrs({ ...attrs, type: "search" })
-						.value(query)
-						.on("input", ({ value }) => Message.ChangedSearch({ query: value })),
-				]),
-			),
-			h.div
-				.attrs({ role: "group", "aria-label": "Integration type", ...sx(styles.filters) })
-				.children(
-					Filter.literals.map((filter) =>
-						Button(h, { size: "sm", variant: filter === kind ? "default" : "ghost" })
-							.key(filter)
-							.attrs({ "aria-pressed": String(filter === kind) })
-							.on("click", Message.SelectedFilter({ kind: filter }))
-							.children(filterNames[filter]),
-					),
-					Button(h, { size: "sm", variant: "outline" })
-						.attrs({ "aria-pressed": String(availableOnly) })
-						.on("click", Message.ToggleAvailable())
-						.children("Setup available"),
+})
+	.make({
+		init: () => null,
+		update: {
+			SelectedFilter: ($, { kind }) =>
+				$.run(patchFilters({ category: kind === "all" ? undefined : kind })),
+			ChangedSearch: ($, { query }) => $.run(patchFilters({ q: query === "" ? undefined : query })),
+			ToggleAvailable: ($) =>
+				$.run(patchFilters({ setup: $.props.setup === "true" ? undefined : "true" })),
+			Navigate: ($, { href }) => $.run(Navigate.make({ href })),
+		},
+		view: (h) => {
+			const { category, q: query = "", setup } = h.props
+			const kind = isFilter(category) ? category : "all"
+			const availableOnly = setup === "true"
+			const candidates = kind === "all" ? catalog : catalogByKind[kind]
+			const term = query.trim().toLowerCase()
+			const results = candidates
+				.filter((entry) => searchText(entry).includes(term))
+				.map((entry) => ({
+					...entry,
+					rows: entry.capabilities
+						.filter((capability) => kind === "all" || capability.kind === kind)
+						.map(({ surface }) => ({ surface, action: setupAction(entry.id, entry.name, surface) }))
+						.filter(({ action }) => !availableOnly || action !== undefined),
+				}))
+				.filter(({ rows }) => rows.length > 0)
+				.sort((left, right) => left.name.localeCompare(right.name))
+			return h.div.attrs(sx(styles.root)).children(
+				PageHeader(h, {
+					title: "Integration catalog",
+					description: "Browse providers, connectors, triggers, and channels.",
+					breadcrumb: [
+						routeLink(h, "/integrations", Message.Navigate({ href: "/integrations" })).children(
+							"Integrations",
+						),
+					],
+				}),
+				h.div.attrs(sx(styles.search)).children(
+					Field(h, { id: "integration-search", label: "Search integrations" }, (attrs) => [
+						Input(h)
+							.attrs({ ...attrs, type: "search" })
+							.value(query)
+							.on("input", ({ value }) => Message.ChangedSearch({ query: value })),
+					]),
 				),
-			h.p
-				.attrs({ role: "status", ...sx(ui.hint) })
-				.children(
-					results.length === 0
-						? "No matching integrations."
-						: `${results.length} ${results.length === 1 ? "integration" : "integrations"}`,
-				),
-			results.length === 0
-				? null
-				: h.ul.attrs(sx(styles.results)).children(
-						results.map(({ id, name, source, rows }) =>
-							h.li
-								.key(id)
-								.attrs(sx(styles.entry))
-								.children(
-									h.div.attrs(sx(styles.row)).children(
-										h.h2.attrs(sx(ui.label)).children(name),
-										source === undefined
-											? null
-											: h.a
-													.attrs({
-														href: source,
-														target: "_blank",
-														rel: "noreferrer",
-														"aria-label": `${name} source YAML`,
-														...sx(ui.link),
-													})
-													.children("Source YAML"),
-									),
-									h.ul.attrs(sx(styles.capabilities)).children(
-										rows.map(({ surface, action }) =>
-											h.li
-												.key(surface)
-												.attrs(sx(styles.row))
-												.children(
-													h.span.attrs(sx(ui.hint)).children(surfaceNames[surface]),
-													action === undefined
-														? h.span.attrs(sx(ui.hint)).children("Catalog only")
-														: actionLink(
-																h,
-																action.href,
-																Message.Navigate({ href: action.href }),
-																"outline",
-															)
-																.attr("aria-label", action.accessibleName)
-																.children(action.label),
-												),
+				h.div
+					.attrs({ role: "group", "aria-label": "Integration type", ...sx(styles.filters) })
+					.children(
+						Filter.literals.map((filter) =>
+							Button(h, { size: "sm", variant: filter === kind ? "default" : "ghost" })
+								.key(filter)
+								.attrs({ "aria-pressed": String(filter === kind) })
+								.on("click", Message.SelectedFilter({ kind: filter }))
+								.children(filterNames[filter]),
+						),
+						Button(h, { size: "sm", variant: "outline" })
+							.attrs({ "aria-pressed": String(availableOnly) })
+							.on("click", Message.ToggleAvailable())
+							.children("Setup available"),
+					),
+				h.p
+					.attrs({ role: "status", ...sx(ui.hint) })
+					.children(
+						results.length === 0
+							? "No matching integrations."
+							: `${results.length} ${results.length === 1 ? "integration" : "integrations"}`,
+					),
+				results.length === 0
+					? null
+					: h.ul.attrs(sx(styles.results)).children(
+							results.map(({ id, name, source, rows }) =>
+								h.li
+									.key(id)
+									.attrs(sx(styles.entry))
+									.children(
+										h.div.attrs(sx(styles.row)).children(
+											h.h2.attrs(sx(ui.label)).children(name),
+											source === undefined
+												? null
+												: h.a
+														.attrs({
+															href: source,
+															target: "_blank",
+															rel: "noreferrer",
+															"aria-label": `${name} source YAML`,
+															...sx(ui.link),
+														})
+														.children("Source YAML"),
+										),
+										h.ul.attrs(sx(styles.capabilities)).children(
+											rows.map(({ surface, action }) =>
+												h.li
+													.key(surface)
+													.attrs(sx(styles.row))
+													.children(
+														h.span.attrs(sx(ui.hint)).children(surfaceNames[surface]),
+														action === undefined
+															? h.span.attrs(sx(ui.hint)).children("Catalog only")
+															: actionLink(
+																	h,
+																	action.href,
+																	Message.Navigate({ href: action.href }),
+																	"outline",
+																)
+																	.attr("aria-label", action.accessibleName)
+																	.children(action.label),
+													),
+											),
 										),
 									),
-								),
+							),
 						),
-					),
-		)
-	},
-})
+			)
+		},
+	})
+	.pipe(Component.provide(Router.PatchSearch.layer))

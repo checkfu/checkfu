@@ -347,12 +347,12 @@ export const Dashboard = Html.component({
 			const content = () => {
 				switch (route._tag) {
 					case "Integrations": {
-						const { view, ...setup } = route.search
+						const { view, category, q, setup, ...destination } = route.search
 						return view === "catalog"
-							? IntegrationCatalog(h, { fallback })
+							? IntegrationCatalog(h, { props: { category, q, setup }, fallback })
 							: Integrations(h, {
-									key: JSON.stringify([setup.source, setup.automation]),
-									props: setup,
+									key: JSON.stringify([destination.source, destination.automation]),
+									props: destination,
 									fallback,
 								})
 					}
