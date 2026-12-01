@@ -21,6 +21,7 @@ import {
 	EnsureAutomationAlarm,
 	EnsureAutomationAlarmLive,
 } from "./Automation/ArmAutomation.policy.ts"
+import { RunAutomationPoll, RunAutomationPollLive } from "./Automation/RunAutomationPoll.policy.ts"
 import { Automation } from "./Automation/Automation.aggregate.ts"
 import {
 	ArchiveAgentIfCurrentDecision,
@@ -29,6 +30,7 @@ import {
 } from "./Automation/GuardedArchives.ts"
 import { AutomationCapacity } from "./Automation/AutomationCapacity.aggregate.ts"
 import { AutomationRunControl } from "./Automation/AutomationRunControl.aggregate.ts"
+import { AutomationRunProgress } from "./Automation/AutomationRunProgress.view.ts"
 import { AutomationDecisionFeedback } from "./Automation/AutomationDecisionFeedback.aggregate.ts"
 import {
 	SignalAutomationAgent,
@@ -170,6 +172,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		TurnInput,
 		AutomationView,
 		AutomationRunView,
+		AutomationRunProgress,
 		ArtifactVersionView,
 		MemoryStoreView,
 		MemoryView,
@@ -182,6 +185,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		EnsureTurnStopped,
 		ArmAutomation,
 		EnsureAutomationAlarm,
+		RunAutomationPoll,
 		StartAutomationRun,
 		EnsureAutomationRunStarted,
 		SignalAutomationRunWait,
@@ -664,6 +668,7 @@ export const CheckfuHandlersLive = Layer.mergeAll(
 	SignalAutomationAgentLive,
 	ArmAutomationLive,
 	EnsureAutomationAlarmLive,
+	RunAutomationPollLive,
 	StartAutomationRunLive,
 	EnsureAutomationRunStartedLive,
 	FreeAutomationSlotLive,

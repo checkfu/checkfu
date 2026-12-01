@@ -1830,6 +1830,108 @@ it(
 	},
 )
 
+it(
+	"polls on its alarm, retains cursors on failure, and fires only for new pages",
+	{ timeout: 60_000 },
+	() => {
+		let now = Date.parse(NOW)
+		const platform = InMemory.make({ now: () => now })
+		const cursors: Array<string | null> = []
+		const network = (async (input: RequestInfo | URL) => {
+			const url = new URL(input instanceof Request ? input.url : String(input))
+			cursors.push(url.searchParams.get("offset"))
+			if (cursors.length === 3) {
+				return new Response(null, { status: 503 })
+			}
+			const cursor = cursors.length < 4 ? "alpha + one" : "beta"
+			return Response.json({ items: [{ id: cursor }], cursor })
+		}) as typeof fetch
+		return run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const { agentId, environmentId } = yield* prerequisites(apiFetch)
+					const automation = {
+						name: "Cursor polling",
+						agent: agentId,
+						environment_id: environmentId,
+						initial_events: message("Process the page."),
+						start: "done",
+						nodes: { done: { type: "end", result: "{{trigger.body.cursor}}" } },
+					}
+					const polling = {
+						url: "https://poll.example.com/feed",
+						every_seconds: 60,
+						cursor_parameter: "offset",
+					}
+					expect(
+						(yield* call(apiFetch, "POST", "/v1/automations", {
+							...automation,
+							polling: { ...polling, url: "https://127.0.0.1/feed" },
+						})).status,
+					).toBe(400)
+					const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						...automation,
+						polling,
+					})
+					expect(saved.status).toBe(201)
+					expect(saved.body).toMatchObject({
+						polling,
+						triggers: { manual: true, polling: true, incoming: [] },
+					})
+					const path = `/v1/automations/${saved.body.id}`
+					yield* platform.control.drain
+					const tick = Effect.gen(function* () {
+						now += 60_001
+						yield* platform.control.drain
+					})
+					const poll = Effect.gen(function* () {
+						const expected = new Date(now).toISOString()
+						const read = call<{
+							readonly last_poll?: { readonly at: string; readonly problem: string | null }
+						}>(apiFetch, "GET", path)
+						return yield* read.pipe(
+							Effect.repeat({
+								schedule: Schedule.spaced("100 millis"),
+								times: 100,
+								until: ({ body }) => body.last_poll?.at === expected,
+							}),
+						)
+					})
+					yield* tick
+					expect(
+						(yield* poll).body,
+						JSON.stringify({ cursors, failures: platform.control.failures }),
+					).toMatchObject({
+						last_poll: { at: new Date(now).toISOString(), problem: null },
+					})
+					const first = yield* settledRuns(apiFetch, saved.body.id, 1)
+					expect(first.body).toMatchObject({
+						data: [{ status: "succeeded", trigger: { type: "poll" }, result: "alpha + one" }],
+					})
+					yield* tick
+					expect((yield* poll).body).toMatchObject({ run_count: 1, last_poll: { problem: null } })
+					yield* tick
+					expect((yield* poll).body).toMatchObject({
+						run_count: 1,
+						last_poll: { problem: "The polling endpoint could not be reached." },
+					})
+					yield* tick
+					const updated = yield* settledRuns(apiFetch, saved.body.id, 2)
+					expect(updated.body).toMatchObject({
+						data: [{ result: "alpha + one" }, { result: "beta" }],
+					})
+					expect(cursors).toEqual([null, "alpha + one", "alpha + one", "alpha + one"])
+					expect((yield* call(apiFetch, "POST", path, { polling: null })).status).toBe(200)
+					yield* tick
+					expect(cursors).toHaveLength(4)
+				}),
+			platform,
+			undefined,
+			network,
+		)
+	},
+)
+
 it("fires a one-time schedule once and retires its alarm", { timeout: 60_000 }, () => {
 	let now = Date.parse(NOW)
 	const platform = InMemory.make({ now: () => now })

@@ -1,3 +1,8 @@
+import {
+	parseCustomProvidersManifest,
+	resolveChatCompletionsDispatch,
+} from "@checkfu/pi-providers/runtime"
+import { snapshotRequestPricing } from "../src/Pi/PiRequestPricing.ts"
 import { meteredModelStream, providerModelPrice } from "../src/Harness/ProviderModelUsage.ts"
 import { MAX_NATIVE_REQUEST_BYTES } from "@checkfu/native-harness/protocol"
 import type * as Schema from "effect/Schema"
@@ -116,6 +121,90 @@ it("pins vendor Chat Completions and settles real work separately from Grok's lo
 		}),
 	)
 })
+
+it.each([
+	{ grokBuild: false, reported: {} },
+	{ grokBuild: false, reported: { cost: 0.000014 } },
+	{ grokBuild: true, reported: {} },
+	{ grokBuild: true, reported: { cost: 0.000014 } },
+])(
+	"records configured pricing evidence before the native request",
+	async ({ grokBuild, reported }) => {
+		const signal = AbortSignal.timeout(10_000)
+		const customProviders = parseCustomProvidersManifest(
+			JSON.stringify({
+				"fixture-gateway": {
+					name: "Fixture gateway",
+					format: "openai-completions",
+					base_url: "https://gateway.example/v1",
+					api_key_env: "CHECKFU_PROVIDER_SECRET_FIXTURE",
+					default_model: model,
+				},
+			}),
+		)
+		const resolved = await resolveChatCompletionsDispatch(
+			{ env: { CHECKFU_PROVIDER_SECRET_FIXTURE: "fixture-key" }, customProviders },
+			{ provider: "fixture-gateway", modelId: model },
+			signal,
+		)
+		if (resolved === undefined) {
+			throw new Error("The fixture provider did not resolve.")
+		}
+		const { pricing: evidence, ...binding } = resolved
+		const expectedPricing = { type: "unknown", reason: "custom_provider" }
+		const frames = `data: ${JSON.stringify({
+			choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+			usage: { prompt_tokens: 6, completion_tokens: 2, ...reported },
+		})}\n\ndata: [DONE]\n\n`
+		const record = {
+			begin: vi.fn<NativeModelScope["record"]["begin"]>(async (input) => {
+				expect(JSON.parse(input.pricing_json)).toEqual(expectedPricing)
+			}),
+			settle: vi.fn<NativeModelScope["record"]["settle"]>(async () => {}),
+		}
+		const upstream = vi.fn<typeof fetch>(async () => {
+			expect(record.begin).toHaveBeenCalledOnce()
+			return new Response(frames, { headers: { "content-type": "text/event-stream" } })
+		})
+		const relay = makeNativeChat(
+			{ ...binding, format: "chat-completions", fetch: upstream },
+			{
+				session,
+				turn: 1,
+				model,
+				pricing: snapshotRequestPricing(evidence.model, evidence.evidence),
+				history: [],
+				names: new Set(),
+				active: () => true,
+				signal,
+				record,
+				checkpoint: async () => {},
+				observed: () => {},
+			},
+			grokBuild,
+		)
+		const response = await relay(
+			new Request("http://checkfu-native.internal", {
+				method: "POST",
+				body: JSON.stringify({
+					model,
+					stream: true,
+					messages: [{ role: "user", content: "Hello" }],
+				}),
+			}),
+		)
+		expect(await response.text()).toBe(frames)
+		expect(upstream).toHaveBeenCalledOnce()
+		expect(record.settle).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				usage_known: true,
+				input_tokens: 6,
+				output_tokens: 2,
+				cost: { type: "unknown", micro_usd: null },
+			}),
+		)
+	},
+)
 
 const request = () =>
 	new Request("http://checkfu-native.internal/v1/responses", {

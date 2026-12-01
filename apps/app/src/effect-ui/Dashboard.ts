@@ -394,7 +394,7 @@ export const Dashboard = Html.component({
 					case "Environment":
 						return EnvironmentDetail(h, { key: route.params.id, props: route.params, fallback })
 					case "NewEnvironment":
-						return NewEnvironment(h, { fallback })
+						return NewEnvironment(h, { props: {}, fallback })
 					case "Vaults": {
 						const { page, ...search } = route.search
 						return Vaults(h, { props: page === undefined ? search : { ...search, page }, fallback })

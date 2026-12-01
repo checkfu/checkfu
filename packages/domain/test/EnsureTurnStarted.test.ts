@@ -23,6 +23,7 @@ import {
 	ArmAutomationLive,
 	EnsureAutomationAlarmLive,
 } from "../src/Automation/ArmAutomation.policy.ts"
+import { RunAutomationPollLive } from "../src/Automation/RunAutomationPoll.policy.ts"
 import { FreeAutomationSlotLive } from "../src/Automation/FreeAutomationSlot.policy.ts"
 import {
 	EnsureAutomationRunStartedLive,
@@ -199,6 +200,7 @@ const handlersOf =
 			RunTurnLive,
 			ArmAutomationLive,
 			EnsureAutomationAlarmLive,
+			RunAutomationPollLive,
 			StartAutomationRunLive,
 			ExecuteAutomationRunLive,
 			SignalAutomationRunWaitLive,

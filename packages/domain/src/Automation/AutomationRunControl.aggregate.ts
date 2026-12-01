@@ -13,7 +13,6 @@ import {
 	OpenAutomationRunExecution,
 	QueueAutomationRunExecution,
 	RecordAutomationRunStep,
-	RecordedAutomationStep,
 	RequestAutomationRunCancellation,
 } from "./AutomationRunLifecycle.command.ts"
 import {
@@ -32,8 +31,11 @@ const AutomationRunControlState = Schema.Struct({
 	queued: Schema.optionalKey(Schema.Literal(true)),
 	cancellation_requested: Schema.optionalKey(Schema.Literal(true)),
 	stop: Schema.optionalKey(AutomationExecutionStop),
-	steps: Schema.optionalKey(
-		Schema.Array(RecordedAutomationStep).check(Schema.isMaxLength(MAX_AUTOMATION_RUN_STEPS)),
+	step_count: Schema.optionalKey(
+		Schema.Int.check(
+			Schema.isGreaterThanOrEqualTo(0),
+			Schema.isLessThanOrEqualTo(MAX_AUTOMATION_RUN_STEPS),
+		),
 	),
 })
 
@@ -78,7 +80,8 @@ export class AutomationRunControl extends Domain.Aggregate("AutomationRunControl
 		AClosedRunRemainsClosed: ({ before, after }) =>
 			before.stop === undefined || before.stop === after.stop,
 		StepsOnlyAppend: ({ before, after }) =>
-			(after.steps?.length ?? 0) >= (before.steps?.length ?? 0),
+			(after.step_count ?? 0) === (before.step_count ?? 0) ||
+			(after.step_count ?? 0) === (before.step_count ?? 0) + 1,
 	},
 	decide: {
 		QueueAutomationRunExecution: (state, command) =>
@@ -91,7 +94,9 @@ export class AutomationRunControl extends Domain.Aggregate("AutomationRunControl
 						}),
 					],
 		RecordAutomationRunStep: (state, { position, step }) =>
-			state.stop === undefined && position === (state.steps?.length ?? 0) + 1
+			state.stop === undefined &&
+			state.execution_deadline !== undefined &&
+			position === (state.step_count ?? 0) + 1
 				? [new AutomationRunStepRecorded({ position, step })]
 				: [],
 		OpenAutomationRunExecution: (state, cmd) =>
@@ -195,9 +200,9 @@ export class AutomationRunControl extends Domain.Aggregate("AutomationRunControl
 			wait: null,
 			resolution: null,
 		}),
-		"automation_run.step_recorded": (state, { step }) => ({
+		"automation_run.step_recorded": (state, { position }) => ({
 			...state,
-			steps: [...(state.steps ?? []), step],
+			step_count: position,
 		}),
 		"automation_run.wait_opened": (state, { wait }) => ({ ...state, wait, resolution: null }),
 		"automation_run.wait_resolved": (state, { resolution }) => ({ ...state, resolution }),

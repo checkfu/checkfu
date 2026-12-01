@@ -210,7 +210,7 @@ it.skipIf(!required && !chrome)(
 							await see("Answer saved")
 							await click("Compare thresholds")
 							await see("1 labelled examples")
-							await click("Edit platform events")
+							await click("Edit triggers")
 							await until(
 								() =>
 									evaluate<boolean>(`(() => {
@@ -224,14 +224,19 @@ it.skipIf(!required && !chrome)(
 							)
 							await fill("platform-event-dedupe", "{{trigger.body.resource.id}}")
 							await click("Add event")
-							await click("Save events")
-							await until(
-								async () =>
-									(await client.automations.retrieve(automation.id)).platform_triggers?.[0]
-										?.event === "memory_store.created",
-								"saving the platform trigger",
-							)
-							await see("Edit platform events")
+							await fill("poll-url", "https://poll.example.com/feed")
+							await fill("poll-interval", "86400")
+							await fill("poll-cursor", "offset")
+							await click("Save triggers")
+							await until(async () => {
+								const saved = await client.automations.retrieve(automation.id)
+								return (
+									saved.platform_triggers?.[0]?.event === "memory_store.created" &&
+									saved.polling?.every_seconds === 86_400 &&
+									saved.polling.cursor_parameter === "offset"
+								)
+							}, "saving the event and polling triggers")
+							await see("Edit triggers")
 							const review = await client.waitForPending(
 								await client.automations.create(
 									{

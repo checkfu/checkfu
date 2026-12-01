@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { expect, it } from "vitest"
-import { until, withChrome } from "./helpers/Chrome.ts"
+import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
@@ -147,6 +147,264 @@ it.skipIf(!required && !chrome)(
 							`performance.getEntriesByType("resource").some(entry => new URL(entry.name).pathname === "/auth/deployment")`,
 						),
 					).toBe(false)
+				}),
+			key,
+		)
+	},
+)
+
+it.skipIf(!required && !chrome).each([
+	{ read: "historical manifest", version: 1 },
+	{ read: "latest file", version: undefined },
+])(
+	"returns to the selected Artifact after a 401 on the $read",
+	{ timeout: 75_000, tags: ["acceptance", "browser-dashboard-auth"] },
+	async ({ version }) => {
+		assert.ok(chrome, "Set CHROME_PATH to run the dashboard authentication journey.")
+		const key = "ck_artifact_auth_fixture"
+		const id = "art_fixture"
+		const path = "reports/today + notes.txt"
+		const date = "2026-11-29T00:00:00.000Z"
+		const file = {
+			type: "artifact_file",
+			path,
+			size: 12,
+			content_type: "text/plain",
+			sha256: "a".repeat(64),
+		}
+		const fallback = { ...file, path: "reports/other.txt" }
+		const unavailable = { ...file, path: "reports/unavailable.txt" }
+		const slowFile = { ...file, path: "reports/slow.txt" }
+		const records = [file, fallback, unavailable, slowFile]
+		const artifact = {
+			id,
+			type: "artifact",
+			name: "Published reports",
+			capabilities: {},
+			version: 2,
+			made_from: null,
+			file_count: records.length,
+			total_bytes: records.length * file.size,
+			files: records,
+			publication: null,
+			created_at: date,
+			updated_at: date,
+		}
+		const old = {
+			type: "artifact_version",
+			artifact_id: id,
+			version: 1,
+			file_count: 1,
+			files: [file],
+			total_bytes: 12,
+			capabilities: {},
+			made_from: null,
+			created_at: date,
+		}
+		const resource = `/v1/artifacts/${id}`
+		const triggering =
+			version === undefined ? `${resource}/versions/2/file` : `${resource}/versions/1`
+		const query = new URLSearchParams({
+			...(version === undefined ? {} : { version: String(version) }),
+			path,
+		})
+		const destination = `/artifacts/${id}?${query}`
+		const preview = version === undefined ? "Latest notes" : "Historical notes"
+		const release = Promise.withResolvers<void>()
+		let slowRequested = false
+		const resolveSlow = Promise.withResolvers<void>()
+		const methods: Array<string> = []
+		const urls: Array<string> = []
+		let selectedReads = 0
+		await withDashboard(
+			async (input, init) => {
+				const request = new Request(input, init)
+				const url = new URL(request.url)
+				const { pathname } = url
+				urls.push(pathname + url.search)
+				if (pathname.startsWith(resource)) {
+					methods.push(request.method)
+				}
+				if (
+					pathname === triggering &&
+					(version !== undefined || url.searchParams.get("file") === path)
+				) {
+					selectedReads += 1
+					if (selectedReads === 1) {
+						await release.promise
+						return Response.json(
+							{
+								type: "error",
+								error: { type: "authentication_error", message: "Session expired." },
+								request_id: "req_expired",
+							},
+							{ status: 401 },
+						)
+					}
+				}
+				if (pathname === resource) {
+					return Response.json(artifact)
+				}
+				if (pathname === `${resource}/versions/1`) {
+					return Response.json(old)
+				}
+				if (pathname.endsWith("/file")) {
+					const requested = url.searchParams.get("file")
+					if (requested === slowFile.path) {
+						slowRequested = true
+						await resolveSlow.promise
+						return Response.json(
+							{
+								type: "error",
+								error: { type: "authentication_error", message: "Old selection expired." },
+								request_id: "req_old_selection",
+							},
+							{ status: 401 },
+						)
+					}
+					if (requested === fallback.path || requested === unavailable.path) {
+						const missing = requested === fallback.path
+						return Response.json(
+							{
+								type: "error",
+								error: {
+									type: missing ? "not_found_error" : "service_unavailable",
+									message: missing ? "File is missing." : "Preview is temporarily unavailable.",
+								},
+								request_id: "req_preview",
+							},
+							{ status: missing ? 404 : 503 },
+						)
+					}
+					return Response.json({
+						...file,
+						type: "artifact_file",
+						encoding: "utf8",
+						content: preview,
+					})
+				}
+				return Response.json({ data: [], next_page: null })
+			},
+			(origin) =>
+				withChrome(chrome, async (browser) => {
+					const { evaluate, send, errors } = browser
+					const signIn = async () => {
+						await enterDashboardKey(browser, key)
+						await evaluate<void>(`document.querySelector('button[type="submit"]').click()`)
+					}
+					const redirect = () =>
+						evaluate<string>(
+							`location.pathname === "/sign-in" && new URLSearchParams(location.search).get("redirect")`,
+						)
+					await send("Page.navigate", { url: origin + destination })
+					await signIn()
+					try {
+						await until(() => selectedReads === 1, `the selected read ${triggering}`, 6000).catch(
+							async (error: unknown) => {
+								const visible = await evaluate<string>(
+									"location.href + ' ' + document.body.innerText",
+								)
+								throw new Error(
+									`No selection read. Requests: ${urls.join(", ")}. Page: ${visible}. Errors: ${errors.join(" / ")}`,
+									{ cause: error },
+								)
+							},
+						)
+						await until(
+							() =>
+								evaluate<boolean>(`document.querySelector("main").innerText.includes("Loading…")`),
+							"the pending selected Artifact read",
+						)
+					} finally {
+						release.resolve()
+					}
+					expect(await until(redirect, "sign-in after the selected Artifact read")).toBe(
+						destination,
+					)
+					await signIn()
+					await until(
+						() =>
+							evaluate<boolean>(`location.pathname + location.search === ${JSON.stringify(destination)} &&
+						document.querySelector("main pre")?.textContent === ${JSON.stringify(preview)}`),
+						"the exact Artifact selection after authentication",
+					)
+					expect(selectedReads).toBe(2)
+					if (version === undefined) {
+						const openFile = (name: string) =>
+							evaluate<void>(`[...document.querySelectorAll("main a")]
+							.find(link => link.textContent === ${JSON.stringify(name)}).click()`)
+						const seen = (text: string) =>
+							until(
+								() =>
+									evaluate<boolean>(
+										`document.querySelector("main").innerText.includes(${JSON.stringify(text)})`,
+									),
+								text,
+							)
+						await openFile(fallback.path)
+						await seen("File is missing.")
+						await openFile(unavailable.path)
+						await seen("Preview is temporarily unavailable.")
+						let slowRequestId: string | undefined
+						let slowFinished = false
+						const requestId = (params: unknown) =>
+							typeof params === "object" &&
+							params !== null &&
+							"requestId" in params &&
+							typeof params.requestId === "string"
+								? params.requestId
+								: undefined
+						browser.onEvent("Network.requestWillBeSent", (params) => {
+							if (typeof params !== "object" || params === null || !("request" in params)) {
+								return
+							}
+							const { request } = params
+							if (
+								typeof request !== "object" ||
+								request === null ||
+								!("url" in request) ||
+								typeof request.url !== "string"
+							) {
+								return
+							}
+							const url = new URL(request.url)
+							if (
+								url.pathname.endsWith(triggering) &&
+								url.searchParams.get("file") === slowFile.path
+							) {
+								slowRequestId = requestId(params)
+							}
+						})
+						const finished = (params: unknown) => {
+							if (slowRequestId !== undefined && requestId(params) === slowRequestId) {
+								slowFinished = true
+							}
+						}
+						browser.onEvent("Network.loadingFailed", finished)
+						browser.onEvent("Network.loadingFinished", finished)
+						await send("Network.enable")
+						await openFile(slowFile.path)
+						try {
+							await until(() => slowRequested, "the slow preview request")
+							await openFile(path)
+							await seen(preview)
+						} finally {
+							resolveSlow.resolve()
+						}
+						await until(() => slowFinished, "Chrome to finish or cancel the old preview request")
+						expect(
+							await evaluate<boolean>(`new Promise(resolve => requestAnimationFrame(() =>
+								requestAnimationFrame(() => resolve(
+									location.pathname === ${JSON.stringify(`/artifacts/${id}`)} &&
+									new URLSearchParams(location.search).get("path") === ${JSON.stringify(path)} &&
+									!new URLSearchParams(location.search).has("version") &&
+									document.querySelector("main pre")?.textContent === ${JSON.stringify(preview)},
+								)),
+							))`),
+						).toBe(true)
+						expect(await redirect()).toBe(false)
+					}
+					expect(methods.every((method) => method === "GET")).toBe(true)
 				}),
 			key,
 		)

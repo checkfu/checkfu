@@ -8,11 +8,14 @@ import { Html } from "@effect/ui/html"
 import { Effect, Option, Schema } from "effect"
 import { integrationStyles as styles } from "../agent-styles.ts"
 import { checkfu, deploymentApiUrl } from "../api.ts"
-import { CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
-import { Navigate } from "../effect-ui/Navigation.ts"
+import { CollectionError, collectionError } from "../effect-ui/Collection.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { integrationExamples, normalizeIntegrationUrl } from "../integration-examples.ts"
 import { selection } from "../selection.ts"
+
+const NewEnvironment = Component.lazy("ExampleEnvironment", () =>
+	import("./NewEnvironment.ts").then(({ NewEnvironment }) => NewEnvironment),
+)
 
 const EnvironmentPage = Schema.Struct({
 	rows: Schema.Array(
@@ -28,6 +31,7 @@ const EnvironmentPage = Schema.Struct({
 class ListEnvironments extends Query.InfiniteService<ListEnvironments>()(
 	"dashboard/AgentExampleEnvironments",
 	{
+		args: { created: Schema.NullOr(Schema.String) },
 		page: EnvironmentPage,
 		items: (page: typeof EnvironmentPage.Type) => page.rows,
 		key: ({ id }) => id,
@@ -38,6 +42,7 @@ class ListEnvironments extends Query.InfiniteService<ListEnvironments>()(
 				: Option.some(next),
 		error: CollectionError,
 		staleTime: 0,
+		idleTimeToLive: 0,
 	},
 ) {
 	static readonly layer = this.toLayer((_, cursor) =>
@@ -67,7 +72,8 @@ class DeploymentUrl extends Query.Service<DeploymentUrl>()("dashboard/AgentExamp
 	)
 }
 class RetryExamples extends Command.Service<RetryExamples>()("dashboard/RetryAgentExamples", {
-	invalidates: () => [ListEnvironments.entry({}), DeploymentUrl.entry({})],
+	args: { created: Schema.NullOr(Schema.String) },
+	invalidates: ({ created }) => [ListEnvironments.entry({ created }), DeploymentUrl.entry({})],
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }
@@ -81,6 +87,8 @@ const Message = UiSchema.TaggedEnum({
 	LoadMore: {},
 	Retry: {},
 	CreateEnvironment: {},
+	EnvironmentCreated: { id: Schema.String },
+	CancelEnvironment: {},
 })
 type Message = typeof Message.Type
 
@@ -95,19 +103,27 @@ export const AgentExamples = Html.component({
 	props: Schema.Struct({ id: Schema.String, version: Schema.Finite }),
 	model: Schema.Struct({
 		environment: Schema.NullOr(Schema.String),
+		creatingEnvironment: Schema.Boolean,
+		createdEnvironment: Schema.NullOr(Schema.String),
 		language: Language,
 		task: Schema.String,
 	}),
 	message: Message,
 	restore: false,
 	queries: {
-		environments: { query: ListEnvironments, args: () => ({}) },
+		environments: {
+			query: ListEnvironments,
+			args: ({ model }) => ({ created: model.createdEnvironment }),
+			dropPrevious: true,
+		},
 		url: { query: DeploymentUrl, args: () => ({}) },
 	},
 })
 	.make({
 		init: () => ({
 			environment: null,
+			creatingEnvironment: false,
+			createdEnvironment: null,
 			language: "TypeScript",
 			task: "Describe what you can help with.",
 		}),
@@ -119,14 +135,23 @@ export const AgentExamples = Html.component({
 			Retry: ($) =>
 				valueOf($.queries.environments)?.more._tag === "Failed"
 					? $.loadMore("environments")
-					: $.run(RetryExamples.make()),
-			CreateEnvironment: ($) => $.run(Navigate.make({ href: "/environments/new" })),
+					: $.run(RetryExamples.make({ created: $.model.createdEnvironment })),
+			CreateEnvironment: ($) => $.evolve({ creatingEnvironment: true }),
+			CancelEnvironment: ($) => $.evolve({ creatingEnvironment: false }),
+			EnvironmentCreated: ($, { id }) =>
+				$.evolve({
+					creatingEnvironment: false,
+					createdEnvironment: id,
+					environment: id,
+				}),
 		},
-		view: (h, { environment, language, task }) => {
+		view: (h, { environment, creatingEnvironment, createdEnvironment, language, task }) => {
 			const { id, version } = h.props
 			const page = valueOf(h.queries.environments)
 			const items = (page?.items ?? []).filter(({ archived_at }) => archived_at === null)
 			const selected = selection(items, environment ?? undefined)
+			const selectionMissing =
+				selected.gone && page?.more._tag === "End" && !h.queries.environments.waiting
 			const urlError = errorOf(h.queries.url)
 			const baseUrl = urlError === undefined ? valueOf(h.queries.url) : undefined
 			const error =
@@ -138,7 +163,11 @@ export const AgentExamples = Html.component({
 					? `Enter up to ${MAX_MESSAGE_TEXT_LENGTH.toLocaleString("en-US")} UTF-16 code units.`
 					: undefined
 			const code =
-				baseUrl === undefined || selected.id === "" || task.trim() === "" || taskError !== undefined
+				creatingEnvironment ||
+				baseUrl === undefined ||
+				selected.id === "" ||
+				task.trim() === "" ||
+				taskError !== undefined
 					? undefined
 					: integrationExamples({
 							baseUrl,
@@ -168,7 +197,7 @@ export const AgentExamples = Html.component({
 						{
 							id: "agent-example-environment",
 							label: "Example environment",
-							...(selected.gone
+							...(selectionMissing
 								? {
 										error:
 											"The example environment you chose is no longer available. Choose another.",
@@ -201,16 +230,42 @@ export const AgentExamples = Html.component({
 								.disabled(h.queries.environments.waiting || page.more._tag === "Loading")
 								.on("click", Message.LoadMore())
 								.children("Load more environments"),
-					page?.more._tag === "End" && items.length === 0
-						? h.p
-								.attrs(sx(ui.hint))
-								.children(
-									routeLink<Message>(h, "/environments/new", Message.CreateEnvironment())
-										.attrs(sx(ui.underlined))
-										.children("Create an environment"),
-									" to generate an example.",
-								)
+					selectionMissing && createdEnvironment === environment
+						? Button(h, { variant: "ghost", size: "sm" })
+								.on("click", Message.Retry())
+								.children("Reload environments")
 						: null,
+					creatingEnvironment
+						? NewEnvironment(h, {
+								props: { embedded: true },
+								onEmit: {
+									Created: ({ id }) => Message.EnvironmentCreated({ id }),
+									Cancelled: () => Message.CancelEnvironment(),
+								},
+								fallback: (result) =>
+									h.div.children(
+										h.p
+											.attr("role", "status")
+											.children(
+												result._tag === "Failure"
+													? "Could not load environment setup. Reload to try again."
+													: "Loading environment setup…",
+											),
+										Button(h, { variant: "ghost" })
+											.on("click", Message.CancelEnvironment())
+											.children("Cancel environment setup"),
+									),
+							})
+						: page?.more._tag === "End" && items.length === 0
+							? h.p
+									.attrs(sx(ui.hint))
+									.children(
+										Button(h, { variant: "outline", size: "sm" })
+											.on("click", Message.CreateEnvironment())
+											.children("Create an environment"),
+										" to generate an example.",
+									)
+							: null,
 					Field(
 						h,
 						{
@@ -237,32 +292,36 @@ export const AgentExamples = Html.component({
 					error === undefined && (page === undefined || baseUrl === undefined)
 						? h.p.attrs({ role: "status", ...sx(ui.hint) }).children("Loading examples…")
 						: null,
-					code === undefined
-						? null
-						: h.div.attrs(sx(styles.panel)).children(
-								h.div.attrs(sx(styles.toolbar)).children(
-									h.div
-										.attrs({ role: "group", "aria-label": "Example language", ...sx(styles.row) })
-										.children(
-											languages.map((option) =>
-												Button(h, {
-													size: "sm",
-													variant: option === language ? "outline" : "ghost",
-												})
-													.key(option)
-													.attr("aria-pressed", String(option === language))
-													.on("click", Message.ChangedLanguage({ language: option }))
-													.children(option),
-											),
-										),
-									CopyButton(h, {
+					h.div.attrs(sx(styles.panel)).children(
+						h.div.attrs(sx(styles.toolbar)).children(
+							h.div
+								.attrs({ role: "group", "aria-label": "Example language", ...sx(styles.row) })
+								.children(
+									languages.map((option) =>
+										Button(h, {
+											size: "sm",
+											variant: option === language ? "outline" : "ghost",
+										})
+											.key(option)
+											.attr("aria-pressed", String(option === language))
+											.on("click", Message.ChangedLanguage({ language: option }))
+											.children(option),
+									),
+								),
+							code === undefined
+								? null
+								: CopyButton(h, {
 										key: language,
 										props: { value: code, label: `Copy ${language} example` },
 									}),
-								),
-								h.p.attrs(sx(styles.exampleInstructions)).children(instructions[language]),
-								h.pre.attrs(sx(styles.preview)).children(h.code.children(code)),
-							),
+						),
+						code === undefined
+							? null
+							: [
+									h.p.attrs(sx(styles.exampleInstructions)).children(instructions[language]),
+									h.pre.attrs(sx(styles.preview)).children(h.code.children(code)),
+								],
+					),
 				)
 		},
 	})

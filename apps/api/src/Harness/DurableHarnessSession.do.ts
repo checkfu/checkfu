@@ -1,3 +1,5 @@
+import { snapshotRequestPricing } from "../Pi/PiRequestPricing.ts"
+import { providerModelPrice } from "./ProviderModelUsage.ts"
 import type { PublishedTurn } from "@checkfu/domain/Session/PublishedTurn"
 import { canonicalSessionOf } from "./RuntimeConversation.ts"
 import { ApiWorker, bindApiAs } from "../Api.ts"
@@ -32,12 +34,11 @@ import { workspaceToolDeclarations } from "../Workspace/WorkspaceTools.ts"
 import { resolveCustomManagedModel } from "./AgentHarnessAdmission.ts"
 import { makeAlternateTurns } from "./AlternateTurns.ts"
 import { customHarnessRegistration } from "./CustomHarnessDeployment.ts"
-import { makeDeepSeekReceipts } from "./DeepSeek/RequestUsage.ts"
 import { failedHarnessTurn } from "./HarnessTurn.ts"
 import { makeNativeContainer, NativeHarnessMachine } from "./Native/NativeContainer.ts"
 import { makeNativeRelay } from "./Native/NativeRelay.ts"
 import { cancelOpenCodeOperation } from "./OpenCodeToolPauses.ts"
-import { makeProviderUsageReceipts } from "./ProviderUsageReceipts.ts"
+import { makeHarnessUsageReceipts } from "./HarnessUsageReceipts.ts"
 import { makeTurnPreviews } from "./TurnPreviews.ts"
 import type { PreviewPacket } from "./TurnPreviews.ts"
 import type { ModelUsageRecorder } from "../Pi/ModelUsageCalls.ts"
@@ -114,12 +115,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 					},
 				}
 				const relay = makeNativeRelay({ session, storage, record: modelUsage })
-				const deepSeekReceipts = makeDeepSeekReceipts(storage, modelUsage)
-				const customReceipts = makeProviderUsageReceipts(
-					storage,
-					"custom-pending-model-receipt",
-					modelUsage,
-				)
+				const receipts = makeHarnessUsageReceipts(storage, modelUsage)
 				const sql = {
 					exec: (query: string, ...args: ReadonlyArray<unknown>) =>
 						storage.sql.exec(query, ...args),
@@ -205,7 +201,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 						switch (first.harness) {
 							case "antigravity":
 							case "grok-build": {
-								const binding = await resolveChatCompletionsDispatch(
+								const resolved = await resolveChatCompletionsDispatch(
 									providerConfig,
 									{
 										provider: first.provider,
@@ -213,7 +209,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 									},
 									AbortSignal.timeout(10_000),
 								)
-								if (binding === undefined) {
+								if (resolved === undefined) {
 									return {
 										submit: async () => {},
 										settle: async () =>
@@ -226,11 +222,13 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 										alarm: async () => {},
 									}
 								}
+								const { pricing, ...binding } = resolved
 								const { openNativeHarness } = await import("./Native/NativeHarness.ts")
 								return openNativeHarness({
 									...host,
 									harness: first.harness,
 									binding: { ...binding, format: "chat-completions" },
+									pricing: snapshotRequestPricing(pricing.model, pricing.evidence),
 									relay,
 									send: (step, signal) => runNative(native.step(step), { signal }),
 									history: (request) => alternate.history(request),
@@ -240,6 +238,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 							case "codex":
 							case "claude-code": {
 								const codex = first.harness === "codex"
+								const provider = codex ? "openai" : "anthropic"
 								const credentials = codex ? openai : anthropic
 								if (credentials === null) {
 									return {
@@ -262,10 +261,11 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 									...host,
 									harness: first.harness,
 									binding: {
-										provider: codex ? "openai" : "anthropic",
+										provider,
 										endpoint,
 										key: Redacted.value(credentials),
 									},
+									pricing: providerModelPrice(provider, first.modelId),
 									relay,
 									send: (step, signal) => runNative(native.step(step), { signal }),
 									history: (request) => alternate.history(request),
@@ -282,7 +282,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 									baseUrl: openRouter
 										? (openRouterBaseUrl ?? DEFAULT_OPENROUTER_BASE_URL)
 										: deepSeekBaseUrl,
-									usage: { session, receipts: deepSeekReceipts },
+									usage: { session, receipts: receipts.deepSeek },
 								})
 							}
 							case "opencode": {
@@ -291,7 +291,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 									...host,
 									apiKey: anthropic === null ? null : Redacted.value(anthropic),
 									baseUrl,
-									usage: { session, record: modelUsage },
+									usage: { session, receipts: receipts.openCode },
 									readRequest: (id) => alternate.request(id),
 								})
 							}
@@ -322,7 +322,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 										),
 										selection,
 										session,
-										receipts: customReceipts,
+										receipts: receipts.custom,
 									})
 								}
 								return openCustomHarness({
@@ -373,11 +373,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 					alarm: () =>
 						Effect.promise(async () => {
 							try {
-								await Promise.all([
-									relay.recoverUsage(),
-									deepSeekReceipts.recover(),
-									customReceipts.recover(),
-								])
+								await Promise.all([relay.recoverUsage(), receipts.recover()])
 							} finally {
 								await alternate.alarm()
 							}

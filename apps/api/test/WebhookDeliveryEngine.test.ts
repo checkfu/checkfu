@@ -806,6 +806,62 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 			}).pipe(Effect.provide(CryptoLive)),
 	)
 
+	it.effect("retries a throttled receiver on the delivery clock until it recovers", () =>
+		Effect.gen(function* () {
+			yield* TestClock.setTime(T0)
+			const { engine } = engineOver(WebhookId.make("whe_throttled"))
+			const delivery = WebhookDeliveryId.make("wdel_throttled")
+			const mac = yield* Mac.Mac
+			const masterKey = yield* makeWebhookMasterKey("throttle-master")
+			const endpoint = activeEndpoint()
+			const attempts: Array<number> = []
+			let startedAt = T0
+			engine.enqueue(
+				{
+					delivery_id: delivery,
+					event_id: WebhookEventId.make("evt_throttled"),
+					event_type: "agent.created",
+					dedupe_key: "throttled",
+					payload_json: "{}",
+				},
+				T0,
+			)
+			const drain = () =>
+				engine.drainDue({
+					readEndpoint: Effect.succeed(endpoint),
+					recordOutcome: () => Effect.succeed(endpoint),
+					mac,
+					masterKey: Effect.succeed(masterKey),
+					sender: {
+						send: () =>
+							Effect.gen(function* () {
+								attempts.push(startedAt)
+								yield* TestClock.setTime(startedAt + 2500)
+								return { kind: "response" as const, status: startedAt >= T0 + 120_000 ? 200 : 429 }
+							}),
+					},
+				})
+			for (const [start, next] of [
+				[T0, T0 + 32_500],
+				[T0 + 32_500, T0 + 155_000],
+			] as const) {
+				startedAt = start
+				yield* TestClock.setTime(start)
+				const result = yield* drain()
+				expect(result.nextAlarmAt).toBe(next)
+			}
+			startedAt = T0 + 155_000
+			yield* TestClock.setTime(startedAt)
+			yield* drain()
+			expect(attempts).toEqual([T0, T0 + 32_500, T0 + 155_000])
+			expect(engine.getDelivery(delivery, T0 + 157_500)).toMatchObject({
+				status: "succeeded",
+				attempt_count: 3,
+				last_http_status: 200,
+			})
+		}).pipe(Effect.provide(CryptoLive)),
+	)
+
 	it.effect(
 		"never evicts pending rows during 500-row terminal history pruning, bounds pending queue with backpressure, and self-purges on delete",
 		() =>

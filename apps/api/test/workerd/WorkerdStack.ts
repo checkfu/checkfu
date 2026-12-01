@@ -39,6 +39,7 @@ export interface SessionEventItem {
 	readonly seq: number
 	readonly type: string
 	readonly processed_at?: string | null
+	readonly turn?: number
 	readonly content?: ReadonlyArray<{ readonly type: string; readonly text?: string }>
 	readonly is_error?: boolean
 	readonly tool_use_id?: string
@@ -367,6 +368,7 @@ interface WorkerdDevOptions {
 	readonly canonicalOpenAI?: boolean
 	readonly viteAllowedHost?: string
 	readonly signal?: AbortSignal
+	readonly startupTimeout?: number
 	readonly logs?: Array<string>
 }
 
@@ -619,7 +621,7 @@ const startAlchemyDevOnce = async (
 		if (readyUrl === null) {
 			rejectReady(new Error(`Timed out waiting for alchemy dev\n${logs.join("")}`))
 		}
-	}, 360_000)
+	}, options?.startupTimeout ?? 360_000)
 
 	let shutdown: Promise<void> | undefined
 	const finish = (force: boolean) =>

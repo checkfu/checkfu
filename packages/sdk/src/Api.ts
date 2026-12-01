@@ -52,6 +52,8 @@ import {
 	AgentName,
 	AgentSnapshot,
 	AgentSystem,
+	AutomationPolling,
+	AutomationIncomingTrigger,
 	ArtifactAccessLevel,
 	ArtifactCapabilities,
 	ArtifactCollectionName,
@@ -1039,6 +1041,7 @@ export const CreateAutomationBody = Schema.Struct({
 	start: Schema.optionalKey(automationGraphFields.start),
 	nodes: Schema.optionalKey(automationGraphFields.nodes),
 	platform_triggers: Schema.optionalKey(AutomationPlatformTriggers),
+	polling: Schema.optionalKey(Schema.NullOr(AutomationPolling)),
 })
 export type CreateAutomationBody = typeof CreateAutomationBody.Type
 
@@ -1105,6 +1108,7 @@ export const UpdateAutomationBody = Schema.Struct({
 	start: Schema.optionalKey(automationGraphFields.start),
 	nodes: Schema.optionalKey(automationGraphFields.nodes),
 	platform_triggers: Schema.optionalKey(AutomationPlatformTriggers),
+	polling: Schema.optionalKey(Schema.NullOr(AutomationPolling)),
 })
 export type UpdateAutomationBody = typeof UpdateAutomationBody.Type
 
@@ -1423,6 +1427,24 @@ export const AutomationResource = Schema.Struct({
 		Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_AUTOMATION_GRAPH.nodes)),
 	),
 	platform_triggers: Schema.optionalKey(AutomationPlatformTriggers),
+	polling: Schema.optionalKey(AutomationPolling),
+	triggers: Schema.optionalKey(
+		Schema.Struct({
+			manual: Schema.Literal(true),
+			schedule: Schema.NullOr(AutomationSchedule),
+			platform: AutomationPlatformTriggers,
+			polling: Schema.Boolean,
+			incoming: Schema.Array(AutomationIncomingTrigger),
+		}).annotate({
+			description: "The ways this automation can fire. Incoming bindings appear on retrieval.",
+		}),
+	),
+	last_poll: Schema.optionalKey(
+		Schema.Struct({
+			at: Schema.DateTimeUtc,
+			problem: Schema.NullOr(Schema.String),
+		}),
+	),
 	run_count: Schema.Int,
 	started_count: Schema.optionalKey(NonNegativeInt),
 	skipped_count: Schema.optionalKey(NonNegativeInt),
@@ -1458,6 +1480,7 @@ export const AutomationRunResource = Schema.Struct({
 		Schema.Struct({ type: Schema.Literal("schedule"), scheduled_at: Schema.DateTimeUtc }),
 		Schema.Struct({ type: Schema.Literal("manual") }),
 		Schema.Struct({ type: Schema.Literal("platform") }),
+		Schema.Struct({ type: Schema.Literal("poll") }),
 	]),
 	agent: Schema.Struct({ id: Schema.String, version: PositiveInt }).annotate({
 		description: "The agent and version pinned for this run.",
@@ -1496,7 +1519,9 @@ export const TestAutomationBody = Schema.Struct({
 	...automationGraphFields,
 	text: Schema.optionalKey(MessageText),
 	trigger: Schema.Struct({
-		type: Schema.optionalKey(Schema.Literals(["manual", "schedule", "incoming", "platform"])),
+		type: Schema.optionalKey(
+			Schema.Literals(["manual", "schedule", "incoming", "platform", "poll"]),
+		),
 		source: Schema.optionalKey(Schema.String),
 		event: Schema.optionalKey(Schema.String),
 		scheduled_at: Schema.optionalKey(Schema.DateTimeUtc),

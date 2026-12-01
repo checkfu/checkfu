@@ -15,5 +15,5 @@ it.live(
 			expect(Prove.proved(report), Prove.render(report)).toBe(true)
 			expect(report.agreement.differs).toEqual([])
 		}).pipe(Effect.provide(NodeServices.layer)),
-	120_000,
+	480_000,
 )

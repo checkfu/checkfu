@@ -2,11 +2,18 @@ import * as Domain from "@alchemy.run/domain"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 import * as Schema from "effect/Schema"
 import * as DateTime from "effect/DateTime"
+import * as Struct from "effect/Struct"
 import { ArchiveAutomation, AutomationArchived } from "./ArchiveAutomation.command.ts"
 import { AutomationId, sessionIdOfNextRun } from "./Automation.id.ts"
 import { AutomationCapacityId } from "./AutomationCapacity.id.ts"
 import { AutomationArchivedError } from "./AutomationArchived.rejection.ts"
 import { AutomationNotFound } from "./AutomationNotFound.rejection.ts"
+import {
+	AutomationPollRequested,
+	AutomationPollSettled,
+	RequestAutomationPoll,
+	SettleAutomationPoll,
+} from "./AutomationPoll.command.ts"
 import { NonNegativeInt, PAUSED_MANUALLY, PositiveInt } from "./AutomationTypes.ts"
 import {
 	admitPendingRun,
@@ -23,6 +30,7 @@ import {
 import { AutomationScheduleFiringOmitted, FireAutomation } from "./FireAutomation.command.ts"
 import { automationFiringLimit, recordAutomationFiring } from "./AutomationFiringLimits.ts"
 import { AutomationPaused, PauseAutomation } from "./PauseAutomation.command.ts"
+import { AutomationPollCursor, AutomationPollingText, decodeAutomationPolling } from "./Polling.ts"
 import {
 	AutomationRunFailed,
 	RecordAutomationRunFailed,
@@ -72,6 +80,10 @@ export const AutomationState = Schema.Struct({
 	schedule_expression: Schema.String,
 	schedule_timezone: Schema.String,
 	schedule_once_at: Schema.optionalKey(NonNegativeInt),
+	polling: Schema.optionalKey(AutomationPollingText),
+	poll_cursor: Schema.optionalKey(Schema.NullOr(AutomationPollCursor)),
+	poll_requested_at: Schema.optionalKey(NonNegativeInt),
+	poll_settled_at: Schema.optionalKey(NonNegativeInt),
 })
 export type AutomationState = typeof AutomationState.Type
 
@@ -85,7 +97,7 @@ export const AutomationStateSnapshot = versionedSnapshot({
 const fired = (
 	automation_id: AutomationId,
 	state: AutomationState,
-	trigger: "schedule" | "manual" | "platform",
+	trigger: "schedule" | "manual" | "platform" | "poll",
 	scheduled_at: number | null,
 	incoming_event?: IncomingAutomationEvent,
 	delivery?: AutomationDelivery,
@@ -129,6 +141,8 @@ export class Automation extends Domain.Aggregate("Automation", {
 		RunAutomation,
 		FireAutomation,
 		FirePlatformAutomation,
+		RequestAutomationPoll,
+		SettleAutomationPoll,
 		SuspendAutomation,
 		RouteAutomationRun,
 		RecordAutomationRunStarted,
@@ -177,6 +191,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 				command._tag === "RunAutomation",
 				command._tag === "FireAutomation",
 				command._tag === "FirePlatformAutomation",
+				command._tag === "SettleAutomationPoll",
 			].some((ok) => ok),
 		ScheduledFiringNeedsAnActiveAutomationAndALaterInstant: ({ before, after, command }) => {
 			if (command._tag !== "FireAutomation") {
@@ -294,6 +309,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 					...(cmd.platform_triggers === undefined
 						? {}
 						: { platform_triggers: cmd.platform_triggers }),
+					...(cmd.polling === undefined ? {} : { polling: cmd.polling }),
 				}),
 			]
 		},
@@ -384,6 +400,63 @@ export class Automation extends Domain.Aggregate("Automation", {
 						),
 					]
 				: [],
+		RequestAutomationPoll: (state, cmd, ctx) => {
+			const now = DateTime.toEpochMillis(ctx.now)
+			if (
+				state.status !== "active" ||
+				state.polling === undefined ||
+				state.revision !== cmd.revision ||
+				state.activation !== cmd.activation ||
+				cmd.scheduled_at <= (state.poll_requested_at ?? 0) ||
+				cmd.scheduled_at > now
+			) {
+				return []
+			}
+			const spec = decodeAutomationPolling(state.polling)
+			return spec === undefined
+				? []
+				: [
+						new AutomationPollRequested({
+							revision: cmd.revision,
+							activation: cmd.activation,
+							scheduled_at: cmd.scheduled_at,
+							next_at: now + spec.every_seconds * 1000,
+							config: state.polling,
+							cursor: state.poll_cursor ?? null,
+						}),
+					]
+		},
+		SettleAutomationPoll: (state, cmd, ctx) => {
+			if (
+				state.status !== "active" ||
+				state.revision !== cmd.revision ||
+				state.activation !== cmd.activation ||
+				state.poll_requested_at !== cmd.scheduled_at ||
+				state.poll_settled_at === cmd.scheduled_at
+			) {
+				return []
+			}
+			const available = automationFiringLimit(state, DateTime.toEpochMillis(ctx.now)) === null
+			const delivery =
+				cmd.problem === null && cmd.cursor !== null && cmd.cursor !== state.poll_cursor
+					? cmd.delivery
+					: undefined
+			const deferred = !available && delivery !== undefined
+			return [
+				new AutomationPollSettled({
+					revision: cmd.revision,
+					activation: cmd.activation,
+					scheduled_at: cmd.scheduled_at,
+					cursor: deferred ? (state.poll_cursor ?? null) : cmd.cursor,
+					problem: deferred
+						? "The automation reached its firing limit. The next poll will retry."
+						: cmd.problem,
+				}),
+				...(delivery === undefined || deferred
+					? []
+					: [fired(ctx.id, state, "poll", null, undefined, delivery)]),
+			]
+		},
 		FireAutomation: (state, cmd, ctx) => {
 			if (
 				state.status !== "active" ||
@@ -497,6 +570,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 						status: "active" as const,
 						revision: 1,
 						...(e.capacity_id === undefined ? {} : { capacity_id: e.capacity_id }),
+						...(e.polling === undefined ? {} : { polling: e.polling }),
 						agent_id: e.agent_id,
 						agent_version: e.agent_version,
 						environment_id: e.environment_id,
@@ -512,7 +586,11 @@ export class Automation extends Domain.Aggregate("Automation", {
 		"automation.updated": (state, e) =>
 			[state.status === "active", state.status === "paused"].some((live) => live)
 				? {
-						...state,
+						...Struct.omit(state, ["polling"]),
+						...(e.polling === undefined ? {} : { polling: e.polling }),
+						...(e.polling === state.polling
+							? {}
+							: { poll_cursor: null, poll_requested_at: 0, poll_settled_at: 0 }),
 						revision: e.revision,
 						activation: e.activation,
 						agent_id: e.agent_id,
@@ -533,6 +611,12 @@ export class Automation extends Domain.Aggregate("Automation", {
 		"automation.schedule_firing_omitted": (state, e) => ({
 			...state,
 			last_scheduled_at: e.scheduled_at,
+		}),
+		"automation.poll_requested": (state, e) => ({ ...state, poll_requested_at: e.scheduled_at }),
+		"automation.poll_settled": (state, e) => ({
+			...state,
+			poll_cursor: e.cursor,
+			poll_settled_at: e.scheduled_at,
 		}),
 		"automation.run_routed": (state, e) => claimRunRoute(state, e.run),
 		"automation.run_skipped": (state, e) => settlePendingRun(state, e.run),

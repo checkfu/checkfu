@@ -116,6 +116,23 @@ The workflow can read the event ID at `trigger.body.id`, its event name at `trig
 
 Platform events run active automations only. A workflow cannot fire itself or an earlier automation in the same chain. A chain can advance through three platform-triggered runs.
 
+### Polling
+
+Use a polling trigger to fetch new records from a public HTTPS endpoint. In the dashboard, choose **Edit triggers** and fill in **Polling endpoint**. The same settings are available in the automation definition.
+
+```yaml
+polling:
+  url: https://example.com/api/changes
+  every_seconds: 300
+  cursor_parameter: after
+```
+
+The endpoint receives a `GET` request. It returns a JSON object with an `items` list and a `cursor` string. Checkfu sends the saved cursor as a query parameter on subsequent polls. Use `polling.credential` with a Vault and credential ID for authenticated endpoints.
+
+Retrieve an automation to see its `triggers` summary, including any registered incoming endpoints.
+
+A page with new items and an advanced cursor starts one run. Read `trigger.body.items` in an `each` step to process the items in order. The cursor stays available after request failures or firing limits. The dashboard shows the last check and any error. Pausing the automation suspends polls. Updating with `polling: null` removes the trigger.
+
 For a manual run with `trigger.body`, use `checkfu automations run-with-input --automation-id "$AUTOMATION_ID" --input '{"title":"Review this issue"}'` or call `client.automations.runWithInput(automationId, { input })`. Retry with the same key and input to recover the original run.
 
 Save a separate key for each intended run before sending it. For example, run `uuidgen > .report-run-key` once for a new run, then read that file for every retry. Keep the Automation ID with the key.
@@ -169,7 +186,7 @@ checkfu sessions retrieve --session-id "$SESSION_ID"
 
 ## Pause and archive
 
-- **Pause** suspends scheduled and platform-triggered runs and keeps manual runs available.
+- **Pause** suspends schedules, platform events, and polling and keeps manual runs available.
 - **Unpause** resumes scheduling from the current time. Missed scheduled runs are skipped.
 - **Archive** stops the Automation permanently and frees a live slot. [Automation limits](/reference/limits#vaults-automations-webhooks)
 

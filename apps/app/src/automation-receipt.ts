@@ -53,4 +53,6 @@ export const showsChanges = (automation: JsonAutomation, changes: AutomationUpda
 		changes.platform_triggers === undefined ||
 			canonicalJson(automation.platform_triggers ?? []) ===
 				canonicalJson(changes.platform_triggers),
+		changes.polling === undefined ||
+			canonicalJson(automation.polling ?? null) === canonicalJson(changes.polling),
 	].every(Boolean)

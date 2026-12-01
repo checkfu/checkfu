@@ -6,7 +6,6 @@ import type { SessionRequest } from "@opencode/plugin/promise/session"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/domain/Session/SessionTypes"
 import { truncateText } from "@checkfu/domain/Session/TextBounds"
 import { SESSION_OUTPUTS_PATH } from "../Workspace/SessionOutputs.ts"
-import type { ModelUsageRecorder } from "../Pi/ModelUsageCalls.ts"
 import { openCodeRequestUsage } from "./OpenCodeRequestUsage.ts"
 import type { HarnessTurnRequest } from "./TurnContract.ts"
 import type { StartRuntimePreview } from "./TurnPreviews.ts"
@@ -53,7 +52,7 @@ export const openOpenCode = async (options: {
 	readonly startPreview?: StartRuntimePreview
 	readonly apiKey: string | null
 	readonly baseUrl: string | null
-	readonly usage: { readonly session: string; readonly record: ModelUsageRecorder }
+	readonly usage: Pick<Parameters<typeof openCodeRequestUsage>[0], "session" | "receipts">
 	readonly readRequest: (operationId: string) => HarnessTurnRequest | undefined
 }): Promise<HarnessTurnDriver> => {
 	const [
@@ -74,7 +73,6 @@ export const openOpenCode = async (options: {
 	const usage = openCodeRequestUsage({
 		...options.usage,
 		endpoint: new URL(baseURL + "/messages"),
-		storage: options.ctx.storage,
 		readRequest: options.readRequest,
 		ownsRequest: pauses.ownsRequest,
 	})

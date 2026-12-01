@@ -761,6 +761,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 		expect(report.explored.idle.filter((policy) => policy !== INTERRUPT_POLICY)).toEqual([
 			"ArmAutomation",
 			"EnsureAutomationAlarm",
+			"RunAutomationPoll",
 			"StartAutomationRun",
 			"EnsureAutomationRunStarted",
 			"SignalAutomationRunWait",

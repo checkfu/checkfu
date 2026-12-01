@@ -27,7 +27,7 @@ const declaration: WorkspaceTool = {
 	parameters: toolParameters(Prompt),
 }
 
-// Earlier Agent versions could use this name. Keep their original dispatch on every turn.
+// A pinned Agent declaration takes precedence over the optional managed model tool.
 const hasAgentTool = ({ tools }: HarnessTurnRequest): boolean =>
 	tools !== undefined && declaresManagedModelTool(decodeAgentTools(tools))
 

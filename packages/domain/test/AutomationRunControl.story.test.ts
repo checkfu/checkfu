@@ -7,9 +7,11 @@ import { AutomationRunControl } from "../src/Automation/AutomationRunControl.agg
 import {
 	AutomationRunCancellationRequested,
 	AutomationRunExecutionClosed,
+	AutomationRunExecutionOpened,
 	AutomationRunStepRecorded,
 	CloseAutomationRunExecution,
 	encodeRecordedStep,
+	OpenAutomationRunExecution,
 	RecordAutomationRunStep,
 	RequestAutomationRunCancellation,
 } from "../src/Automation/AutomationRunLifecycle.command.ts"
@@ -25,6 +27,7 @@ class WorkflowRunControls extends Domain.Model("WorkflowRunControls", {
 
 const story = Story.make(WorkflowRunControls, { layer: Layer.empty })
 const run = AutomationRunControl.ref("arun_auto_controls_1")
+const firing = { automation_id: AutomationId.make("auto_controls"), trigger: "manual" } as const
 const step = encodeRecordedStep({
 	node: "policy",
 	type: "if",
@@ -43,6 +46,8 @@ it.effect("keeps the recorded path and gives an accepted stop precedence over a 
 	story(
 		Story.when(new RecordAutomationRunStep({ run_id: run.id, position: 2, step })),
 		Story.then(run),
+		Story.when(new OpenAutomationRunExecution({ run_id: run.id, ...firing, deadline: 200 })),
+		Story.then(run, new AutomationRunExecutionOpened({ ...firing, deadline: 200 })),
 		Story.when(new RecordAutomationRunStep({ run_id: run.id, position: 1, step })),
 		Story.then(run, new AutomationRunStepRecorded({ position: 1, step })),
 		Story.when(new RecordAutomationRunStep({ run_id: run.id, position: 1, step })),
@@ -78,6 +83,6 @@ it.effect("keeps the recorded path and gives an accepted stop precedence over a 
 		Story.then(run, new AutomationRunExecutionClosed({ stop: "cancelled" })),
 		Story.when(new RecordAutomationRunStep({ run_id: run.id, position: 2, step })),
 		Story.then(run),
-		Story.state(run, { steps: [step], wait: null, resolution: null, stop: "cancelled" }),
+		Story.state(run, { step_count: 1, wait: null, resolution: null, stop: "cancelled" }),
 	),
 )

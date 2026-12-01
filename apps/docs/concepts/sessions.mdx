@@ -111,9 +111,9 @@ const outputs = await client.sessions.outputs.retrieve(session.id)
 
 ## Usage
 
-The Session's `usage` totals reflect token counts reported by its harness. `GET /v1/sessions/{session_id}/usage` counts individual provider requests recorded by Pi and reports the cost supported by those records.
+The Session's `usage` totals reflect token counts reported by its harness. `GET /v1/sessions/{session_id}/usage` summarizes the model requests Checkfu recorded, and `/v1/sessions/{session_id}/usage/requests` lists the individual receipts. Built-in harnesses and custom harnesses using Checkfu-managed models write these receipts. A custom harness can also report token usage for its own provider calls. Those calls have no Checkfu request receipt.
 
-A Session can have token usage with no recorded provider requests. `known_cost_micro_usd` is null until a settled request has a known cost.
+`known_cost_micro_usd` is null until a settled request has a known cost.
 
 ## Archive
 

@@ -16,7 +16,7 @@ import { afterAll, beforeAll, expect, it } from "vitest"
 import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
 import { startFakeMcpServer } from "./FakeMcpServer.ts"
-import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
+import { codexToolOutputs, startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import type { FakeOpenAIAction, RecordedOpenAIRequest } from "./FakeOpenAIResponsesServer.ts"
 import {
 	aliasOf,
@@ -176,16 +176,6 @@ const productCustomAnswer = (request: CustomHarnessRequest): CustomHarnessRespon
 		: { version: 1, type: "reply", text: step.text }
 }
 
-const isOutput = Schema.is(
-	Schema.Struct({ type: Schema.Literal("function_call_output"), output: Schema.String }),
-)
-const codexOutputs = (request: RecordedOpenAIRequest) => {
-	const input = request.body["input"]
-	return Schema.is(Schema.Array(Schema.Unknown))(input)
-		? input.flatMap((item) => (isOutput(item) ? [item.output] : []))
-		: []
-}
-
 const nativeHistory = {
 	seed: "Remember that the release marker is juniper.",
 	reply: "I will remember juniper.",
@@ -279,7 +269,7 @@ const productOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction =
 			const call = durableToolScript((prompt) => request.userTexts.includes(prompt))
 			if (call !== undefined) {
 				const tool = request.toolNames.find((name) => aliasOf(name) === call.tool)
-				const result = codexOutputs(request).at(-1)
+				const result = codexToolOutputs(request).at(-1)
 				if (tool !== undefined) {
 					return result === undefined
 						? { kind: "tool_call", name: tool, callId: call.id, arguments: call.input }
@@ -289,7 +279,7 @@ const productOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction =
 		}
 		return { kind: "http_error", status: 400, message: "Unknown scripted request." }
 	}
-	const outputs = codex ? codexOutputs(request) : request.toolOutputs.slice(1)
+	const outputs = codex ? codexToolOutputs(request) : request.toolOutputs.slice(1)
 	if (!codex && request.toolOutputs.length === 0) {
 		return { kind: "tool_call", name: "tool_search", arguments: { query: "echo lookup" } }
 	}
@@ -1685,7 +1675,7 @@ it(
 
 it(
 	"passes the original published assistant text to a different runtime after reopening",
-	{ timeout: 300_000 },
+	{ tags: ["acceptance", "session-runtime-published-text"], timeout: 300_000 },
 	async () => {
 		const { apiJson, createResource, listAllEvents, replyAfterTurn } = helpers()
 		const agent = await createResource("/v1/agents", {
@@ -2649,8 +2639,10 @@ it(
 			agent: agent.id,
 			environment_id: environment.id,
 		})
+		const seed = "Remember the otter for the next turn."
+		expect(await replyAfterTurn(session.id, seed, 1)).toBe("I will remember the otter.")
 		const text = "Check the provider redirect."
-		expect(await replyAfterTurn(session.id, text, 1)).toBe("")
+		expect(await replyAfterTurn(session.id, text, 2)).toBe("")
 		expect(await listAllEvents(session.id)).toContainEqual(
 			expect.objectContaining({ type: "session.error" }),
 		)
@@ -2658,15 +2650,18 @@ it(
 			expect.objectContaining({ model: "deepseek-flash", apiKey: "deepseek-test-key" }),
 		)
 		expect(redirectTarget.calls).toEqual([])
-		const receipts = await modelReceipts(session.id)
-		expect(receipts).toHaveLength(provider.calls.filter(({ body }) => body.includes(text)).length)
-		for (const receipt of receipts) {
-			expect(receipt).toMatchObject({
-				status: "settled",
-				usage: null,
-				cost: { type: "unknown", micro_usd: null },
-			})
-		}
+		const redirects = provider.calls.filter(({ body }) => body.includes(text))
+		await expect
+			.poll(() => modelReceipts(session.id), { timeout: 15_000 })
+			.toMatchObject([
+				{ turn: 1, status: "settled", usage: { input_tokens: 19, output_tokens: 7 } },
+				...redirects.map(() => ({
+					turn: 2,
+					status: "settled",
+					usage: null,
+					cost: { type: "unknown", micro_usd: null },
+				})),
+			])
 	},
 )
 

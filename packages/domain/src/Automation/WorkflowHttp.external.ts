@@ -20,7 +20,7 @@ export const WorkflowHttpRefused = Schema.TaggedStruct("WorkflowHttpRefused", {
 export class WorkflowHttp extends Domain.ExternalSystem("WorkflowHttp", {
 	send: {
 		args: { call_id: Schema.String, request: WorkflowHttpRequest },
-		success: { output: Schema.Json },
+		success: { output: Schema.Struct({ status: Schema.Int, body: Schema.Json }) },
 		error: [WorkflowHttpRefused],
 	},
 }) {}

@@ -251,7 +251,7 @@ it("requires every distinct case of a registered journey to pass", () => {
 	expect(status(run("passed", true))).toBe("unverified")
 })
 
-it.each(["deepseek", "opencode", "custom"])(
+it.each(["deepseek", "opencode", "codex", "claude-code", "antigravity", "grok-build", "custom"])(
 	"requires the %s executor contract as a runtime guarantee",
 	(harness) => {
 		const id = `${harness}-turn-executor`
