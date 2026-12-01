@@ -108,7 +108,7 @@ export const makeOAuthGrantStore = (
 	const commit = (
 		credentialId: string,
 		epoch: number,
-		tokens: OAuthTokenPair,
+		tokens: OAuthTokenPair | null,
 		transition: (state: OAuthLifecycle, epoch: number) => OAuthLifecycle,
 		hooks?: { readonly admitted?: () => boolean; readonly committed?: () => void },
 	): boolean =>
@@ -127,14 +127,19 @@ export const makeOAuthGrantStore = (
 			if (next === grant.lifecycle) {
 				return false
 			}
-			write(credentialId, {
-				...grant,
-				access_token: tokens.access_token,
-				refresh_token: tokens.refresh_token,
-				expires_at: tokens.expires_at,
-				scope: tokens.scope,
-				lifecycle: next,
-			})
+			const updated = { ...grant, lifecycle: next }
+			write(
+				credentialId,
+				tokens === null
+					? updated
+					: {
+							...updated,
+							access_token: tokens.access_token,
+							refresh_token: tokens.refresh_token,
+							expires_at: tokens.expires_at,
+							scope: tokens.scope,
+						},
+			)
 			hooks?.committed?.()
 			return true
 		})
@@ -204,6 +209,8 @@ export const makeOAuthGrantStore = (
 			}),
 		commitRefresh: (credentialId: string, epoch: number, tokens: OAuthTokenPair) =>
 			commit(credentialId, epoch, tokens, oauthRefreshCommitted),
+		deferRefresh: (credentialId: string, epoch: number) =>
+			commit(credentialId, epoch, null, oauthRefreshCommitted),
 		rejectAccess: (credentialId: string, epoch: number, token: string): boolean =>
 			sql.transaction(() => {
 				const current = read(credentialId)
