@@ -1029,6 +1029,19 @@ it.skipIf(process.platform === "win32")(
 )
 
 it(
+	"cancels private artifact and file downloads at the caller limit through both installed SDK clients",
+	{ timeout: 30_000, tags: ["acceptance", "installed-download-caps"] },
+	async () => {
+		const fixture = join(consumer, "BoundedDownloads.mjs")
+		await copyFile(
+			fileURLToPath(new URL("fixtures/BoundedDownloads.mjs", import.meta.url)),
+			fixture,
+		)
+		await execute(consumerNode, [fixture], { cwd: consumer, env: env(), timeout: 15_000 })
+	},
+)
+
+it(
 	"preserves ranges and conditional responses through both installed SDK clients",
 	{ timeout: 30_000, tags: ["acceptance", "installed-file-downloads"] },
 	async () => {

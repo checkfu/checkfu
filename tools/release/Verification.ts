@@ -873,6 +873,18 @@ export const journeys: ReadonlyArray<Journey> = [
 			"installed candidate tarballs; production HTTP/domain; bounded echo runtime, not agent execution",
 	},
 	{
+		id: "installed-download-caps",
+		usesPackageCandidates: true,
+		group: "clients",
+		file: suite.clients,
+		promise:
+			"Accept private artifact and file content at the caller cap and cancel an oversized body while streaming",
+		surfaces: ["sdk"],
+		boundary:
+			"installed Promise and Effect SDK tarball with a streamed authenticated HTTP response fixture",
+		notApplicable: "The per-download cap is an SDK option",
+	},
+	{
 		id: "installed-file-downloads",
 		usesPackageCandidates: true,
 		group: "clients",
