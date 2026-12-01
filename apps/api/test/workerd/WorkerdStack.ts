@@ -1,13 +1,20 @@
 import { execFileSync, spawn } from "node:child_process"
 import { createHash, createHmac } from "node:crypto"
 import type { ChildProcess } from "node:child_process"
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import type * as Schema from "effect/Schema"
 import { removeStage } from "./StageCleanup.ts"
 
 export const REPO_ROOT = resolve(import.meta.dirname, "../../../..")
+
+// workerd keeps one metadata.sqlite per Durable Object namespace directory, and every local D1
+// database lives in the same namespace. Stacks that shared `.alchemy/local` opened that file
+// from every dev runtime and D1 migration gateway in the job, and a busy open failed a
+// migration. Each stage owns its Alchemy directory, so no two stacks share a SQLite file.
+export const stageAlchemyDirectory = (stage: string): string =>
+	join(tmpdir(), "checkfu-alchemy", stage)
 export const TEST_API_KEY = "ck_workerd_test_key"
 export const TEST_OPENAI_KEY = "sk-workerd-fake-key"
 const TEST_ANTHROPIC_KEY = "sk-ant-workerd-fake-key"
@@ -110,7 +117,7 @@ export const localR2 = (
 export const artifactBucketName = (stage: string): string => {
 	const saved = JSON.parse(
 		readFileSync(
-			join(REPO_ROOT, ".alchemy", "state", "Checkfu", stage, "ArtifactBucket.json"),
+			join(stageAlchemyDirectory(stage), "state", "Checkfu", stage, "ArtifactBucket.json"),
 			"utf8",
 		),
 	) as { readonly attr?: { readonly bucketName?: unknown } }
@@ -206,7 +213,10 @@ const WORKERS = ["ApiWorker", "PiHarnessWorker"] as const
 
 export const boundEnv = (stage: string, worker: (typeof WORKERS)[number]): object => {
 	const saved = JSON.parse(
-		readFileSync(join(REPO_ROOT, ".alchemy", "state", "Checkfu", stage, `${worker}.json`), "utf8"),
+		readFileSync(
+			join(stageAlchemyDirectory(stage), "state", "Checkfu", stage, `${worker}.json`),
+			"utf8",
+		),
 	) as { readonly props?: { readonly env?: object } }
 	return saved.props?.env ?? {}
 }
@@ -312,7 +322,8 @@ const startAlchemyDevOnce = async (
 	options?.signal?.throwIfAborted()
 	const fixture = options?.fixture
 	const root = options?.source?.root ?? REPO_ROOT
-	const alchemyDirectory = options?.source?.alchemyDirectory ?? join(root, ".alchemy")
+	const alchemyDirectory = options?.source?.alchemyDirectory ?? stageAlchemyDirectory(stage)
+	const startedAt = Date.now()
 	if (fixture === undefined) {
 		const start = performance.now()
 		const version = await waitForDocker()
@@ -386,10 +397,7 @@ const startAlchemyDevOnce = async (
 		rmSync(envDir, { recursive: true, force: true })
 		throw error
 	}
-	const childEnv = { ...process.env }
-	if (options?.source !== undefined) {
-		childEnv.ALCHEMY_DIR = alchemyDirectory
-	}
+	const childEnv: NodeJS.ProcessEnv = { ...process.env, ALCHEMY_DIR: alchemyDirectory }
 	if (options?.viteAllowedHost !== undefined) {
 		childEnv.__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS = options.viteAllowedHost
 	}
@@ -578,7 +586,11 @@ const startAlchemyDevOnce = async (
 	let stopping: Promise<void> | undefined
 	const stop = () =>
 		(stopping ??= halt().then(() => {
-			removeStage(alchemyDirectory, fixture?.stack ?? "Checkfu", stage)
+			if (options?.source === undefined) {
+				rmSync(alchemyDirectory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+			} else {
+				removeStage(alchemyDirectory, fixture?.stack ?? "Checkfu", stage)
+			}
 		}))
 
 	const aborted = () => {
@@ -663,7 +675,8 @@ const startAlchemyDevOnce = async (
 			}
 		}
 		throw new Error(`Worker at ${baseUrl} did not become ready. ${lastProbe}\n${logs.join("")}`)
-	} catch (error) {
+	} catch (error_) {
+		const error = withRunLog(error_, alchemyDirectory, startedAt)
 		try {
 			await stop()
 		} catch (cleanupError) {
@@ -673,6 +686,65 @@ const startAlchemyDevOnce = async (
 		}
 		throw error
 	}
+}
+
+// Alchemy prints a failed local D1 query as `LocalD1QueryError: [object Object]`; its run log
+// keeps every record of the run, including the runtime's own output, so a failed start carries
+// the records that name the real error.
+export const runLogDetails = (alchemyDirectory: string, since: number): ReadonlyArray<string> => {
+	const directory = join(alchemyDirectory, "log")
+	let files: ReadonlyArray<string>
+	try {
+		files = readdirSync(directory).filter((file) => file.endsWith(".ndjson"))
+	} catch {
+		return []
+	}
+	return files.flatMap((file) =>
+		readFileSync(join(directory, file), "utf8")
+			.split("\n")
+			.flatMap((line) => {
+				try {
+					const record = JSON.parse(line) as {
+						readonly time?: number
+						readonly level?: string
+						readonly process?: string
+						readonly attributes?: { readonly fqn?: string }
+						readonly data?: { readonly message?: unknown; readonly cause?: unknown }
+					}
+					const text = [record.data?.message, record.data?.cause]
+						.flatMap((part) =>
+							part === undefined || part === null
+								? []
+								: [typeof part === "string" ? part : JSON.stringify(part)],
+						)
+						.join("\n")
+					const notable =
+						record.level === "error" ||
+						record.level === "fatal" ||
+						/sqlite|database is locked|LocalD1|D1_ERROR/i.test(text)
+					return (record.time ?? 0) >= since && notable && text.length > 0
+						? [
+								`[${record.level ?? "?"} ${record.process ?? "?"}${record.attributes?.fqn === undefined ? "" : ` ${record.attributes.fqn}`}] ${text.slice(0, 2000)}`,
+							]
+						: []
+				} catch {
+					return []
+				}
+			}),
+	)
+}
+
+const withRunLog = <E>(error: E, alchemyDirectory: string, since: number): E | Error => {
+	if (!(error instanceof Error)) {
+		return error
+	}
+	const details = runLogDetails(alchemyDirectory, since)
+	if (details.length === 0) {
+		return error
+	}
+	return new Error(`${error.message}\n\nAlchemy run log:\n${details.join("\n").slice(0, 12_000)}`, {
+		cause: error,
+	})
 }
 
 const mentions = (error: unknown, text: string): boolean =>
@@ -692,7 +764,7 @@ export const startAlchemyDev = async (
 		if (
 			options?.source !== undefined ||
 			options?.signal?.aborted === true ||
-			!mentions(error, "D1 migration batch failed")
+			!(mentions(error, "D1 migration batch failed") || mentions(error, "LocalD1QueryError"))
 		) {
 			throw error
 		}
