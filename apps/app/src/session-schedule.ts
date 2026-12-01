@@ -2,7 +2,7 @@ import type { CreateAutomationBody } from "@checkfu/sdk/Api"
 import type { JsonSession } from "@checkfu/sdk/client"
 import { ARTIFACT_MOUNT_ROOT, FILE_MOUNT_ROOT } from "@checkfu/sdk/PathSegment"
 import { checkfu } from "./api.ts"
-import { emptyContext, resourceDraftsOf } from "./automation-context.ts"
+import { resourceDraftsOf } from "./automation-context.ts"
 import { emptyDraft, localTimezone } from "./automation-form-draft.ts"
 import type { AutomationDraft } from "./automation-form-draft.ts"
 import { sessionTitle } from "./session-title.ts"
@@ -19,13 +19,12 @@ export interface SessionScheduleSeed {
 	readonly startingEvents: StartingEvents
 	readonly runtime: ScheduleRuntime
 	readonly hasRepositories: boolean
-	readonly hasMachineCredentials: boolean
 }
 
 const relativeMount = (path: string, root: string) => {
 	const prefix = root + "/"
 	if (!path.startsWith(prefix)) {
-		throw new Error("The session returned an invalid resource mount path.")
+		throw new Error("Invalid Session resource mount path.")
 	}
 	return path.slice(prefix.length)
 }
@@ -70,31 +69,29 @@ const scheduleSeed = (
 	startingEvents: StartingEvents,
 ): SessionScheduleSeed => {
 	const title = sessionTitle(session) ?? "Scheduled session"
-	const runtime = session.runtime ?? session.agent
+	const { agent, machine_credentials, resources } = session
+	const runtime = session.runtime ?? agent
+	const draft = emptyDraft(localTimezone())
 	return {
 		sessionId: session.id,
 		title,
 		startingEvents,
 		runtime: { harness: runtime.harness, model: runtime.model.id },
-		hasRepositories: session.resources.some((resource) => resource.type === "github_repository"),
-		hasMachineCredentials: session.machine_credentials.length > 0,
+		hasRepositories: resources.some((resource) => resource.type === "github_repository"),
 		draft: {
-			...emptyDraft(localTimezone()),
+			...draft,
 			name: title,
-			agentId: session.agent.id,
-			agentPin: { id: session.agent.id, version: session.agent.version },
+			agentId: agent.id,
+			agentPin: { id: agent.id, version: agent.version },
 			environmentId: session.environment_id,
-			message: startingEvents
-				.flatMap((event) => event.content)
-				.map((block) => block.text)
-				.join("\n"),
+			message: startingEvents.flatMap(({ content }) => content.map(({ text }) => text)).join("\n"),
 			context: {
-				...emptyContext(),
-				resources: resourceDraftsOf(session.resources.map(resourceInput)),
+				...draft.context,
+				resources: resourceDraftsOf(resources.map(resourceInput)),
 				bindings: session.mcp_server_credentials,
-				forMachine: session.machine_credentials.length > 0,
+				forMachine: machine_credentials.length > 0,
 				machine: Object.fromEntries(
-					session.machine_credentials.map(({ credential_id, env }) => [credential_id, env ?? ""]),
+					machine_credentials.map(({ credential_id, env }) => [credential_id, env ?? ""]),
 				),
 			},
 		},

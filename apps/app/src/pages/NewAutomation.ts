@@ -80,9 +80,7 @@ export const NewAutomation = Html.component({
 					? null
 					: h.p
 							.attrs(sx(ui.hint))
-							.children(
-								`Choose what runs for ${sources[source]}. After saving, you’ll finish connecting the endpoint.`,
-							),
+							.children(`Save what runs for ${sources[source]}, then connect the endpoint.`),
 				error === undefined
 					? null
 					: Callout(h, "error", [
@@ -98,17 +96,15 @@ export const NewAutomation = Html.component({
 							h.p.children(
 								"Starting from ",
 								link(`/sessions/${encodeURIComponent(seed.sessionId)}`, seed.title),
-								". Each run starts a new workspace. Review the task copied from the first message.",
+								". Review the first message's task. Each run starts a new workspace.",
 							),
-							seed.hasMachineCredentials
+							seed.draft.context.forMachine
 								? h.p.children(
-										"Machine credential bindings were copied. Select their vaults below to authorize scheduled runs. Selected vaults may also supply matching MCP credentials.",
+										"Select Vaults for the copied machine bindings. Those Vaults can also supply matching MCP credentials.",
 									)
 								: null,
 							seed.hasRepositories
-								? h.p.children(
-										"Repository credentials are not copied. Scheduled runs currently support public repositories.",
-									)
+								? h.p.children("Repository credentials are not copied. Use public repositories.")
 								: null,
 						]),
 				h.props.fromSession !== undefined && seed === undefined

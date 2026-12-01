@@ -145,6 +145,11 @@ it(
 						.toString("hex"),
 				},
 			)
+			const summary = yield* request("GET", `/v1/automations/${automation_id}`)
+			expect(summary).toMatchObject({
+				status: 200,
+				body: { triggers: { manual: true, incoming: [{ id: binding.id, type: "discord" }] } },
+			})
 			const command = {
 				type: 2,
 				id: "987",

@@ -61,10 +61,12 @@ const Draft = Schema.Struct({
 const Submission = Schema.Struct({ body: Schema.String, key: Schema.String })
 const Receipt = Schema.Struct({
 	id: Schema.String,
-	result: Schema.Literals(["pending", "visible", "signed-out"]),
+	result: Schema.Literals(["pending", "visible", "archived", "signed-out"]),
 })
 const NewEnvironmentMessage = UiSchema.TaggedEnum({
 	ClickedEnvironments: {},
+	Cancelled: {},
+	UseReceipt: {},
 	ChangedName: { name: Schema.String },
 	ChangedDescription: { description: Schema.String },
 	ChangedNetwork: { type: NetworkMode },
@@ -75,12 +77,17 @@ const NewEnvironmentMessage = UiSchema.TaggedEnum({
 	ToggledPackageManagers: { allowed: Schema.Boolean },
 	ChangedSetup: { field: PackageField, value: Schema.String },
 	SubmittedEnvironment: {},
-	SucceededCreateEnvironment: { id: Schema.String },
+	SucceededCreateEnvironment: { id: Schema.String, archived: Schema.Boolean },
 	AcceptedCreateEnvironment: { receipt: Receipt },
 	FailedCreateEnvironment: { message: Schema.String, previous: Submission },
 	LostSession: {},
 	ClickedCheckReceipt: {},
 	CheckedReceipt: { receipt: Receipt },
+})
+
+const Events = UiSchema.TaggedEnum({
+	Created: { id: Schema.String },
+	Cancelled: {},
 })
 
 class CreateEnvironment extends Command.Service<CreateEnvironment>()(
@@ -101,11 +108,17 @@ class CreateEnvironment extends Command.Service<CreateEnvironment>()(
 			const key = previous?.body === json ? previous.key : newIdempotencyKey()
 			try {
 				const saved = await checkfu.environments.create(body, key)
-				return NewEnvironmentMessage.SucceededCreateEnvironment({ id: saved.id })
+				return NewEnvironmentMessage.SucceededCreateEnvironment({
+					id: saved.id,
+					archived: saved.archived_at !== null,
+				})
 			} catch (error) {
 				if (isAcceptedReceipt(error)) {
 					return NewEnvironmentMessage.AcceptedCreateEnvironment({
-						receipt: { id: error.id, result: isSignedOut(error.cause) ? "signed-out" : "pending" },
+						receipt: {
+							id: error.id,
+							result: isSignedOut(error.cause) ? "signed-out" : "pending",
+						},
 					})
 				}
 				return isSignedOut(error)
@@ -120,17 +133,22 @@ class CreateEnvironment extends Command.Service<CreateEnvironment>()(
 }
 
 class CheckEnvironment extends Command.Service<CheckEnvironment>()("dashboard/CheckEnvironment", {
-	args: { id: Schema.String },
+	args: { id: Schema.String, requireActive: Schema.Boolean },
 	success: NewEnvironmentMessage,
 }) {
-	static readonly layer = this.toLayer(({ id }) =>
+	static readonly layer = this.toLayer(({ id, requireActive }) =>
 		Effect.tryPromise({
 			try: (signal) => checkfu.environments.retrieve(id, signal),
 			catch: (error) => (isSignedOut(error) ? ("signed-out" as const) : ("pending" as const)),
 		}).pipe(
 			Effect.match({
-				onSuccess: () =>
-					NewEnvironmentMessage.CheckedReceipt({ receipt: { id, result: "visible" } }),
+				onSuccess: (environment) =>
+					NewEnvironmentMessage.CheckedReceipt({
+						receipt: {
+							id,
+							result: requireActive && environment.archived_at !== null ? "archived" : "visible",
+						},
+					}),
 				onFailure: (result) => NewEnvironmentMessage.CheckedReceipt({ receipt: { id, result } }),
 			}),
 		),
@@ -139,12 +157,15 @@ class CheckEnvironment extends Command.Service<CheckEnvironment>()("dashboard/Ch
 
 export const NewEnvironment = Html.component({
 	name: "NewEnvironment",
+	props: Schema.Struct({ embedded: Schema.optionalKey(Schema.Boolean) }),
+	events: Events,
 	model: Schema.Struct({
 		draft: Draft,
 		saving: Schema.Boolean,
 		previous: Schema.NullOr(Submission),
 		receipt: Schema.NullOr(Receipt),
 		error: Schema.NullOr(Schema.String),
+		requiresSignIn: Schema.Boolean,
 	}),
 	message: NewEnvironmentMessage,
 	restore: false,
@@ -161,9 +182,20 @@ export const NewEnvironment = Html.component({
 			previous: null,
 			receipt: null,
 			error: null,
+			requiresSignIn: false,
 		}),
 		update: {
 			ClickedEnvironments: ($) => $.run(Navigate.make({ href: "/environments" })),
+			Cancelled: ($) => {
+				const { saving, receipt } = $.model
+				return saving || (receipt !== null && receipt.result !== "archived")
+					? $.model
+					: $.emit(Events.Cancelled())
+			},
+			UseReceipt: ($) => {
+				const { receipt } = $.model
+				return receipt?.result !== "visible" ? $.model : $.emit(Events.Created({ id: receipt.id }))
+			},
 			ChangedName: ($, { name }) => $.evolve({ draft: (draft) => ({ ...draft, name }) }),
 			ChangedDescription: ($, { description }) =>
 				$.evolve({ draft: (draft) => ({ ...draft, description }) }),
@@ -208,36 +240,60 @@ export const NewEnvironment = Html.component({
 				const { saving, receipt, draft, previous } = $.model
 				return saving || receipt !== null || draft.name.trim() === ""
 					? $.model
-					: $.evolve({ saving: true, error: null }).run(CreateEnvironment.make({ draft, previous }))
+					: $.evolve({ saving: true, error: null, requiresSignIn: false }).run(
+							CreateEnvironment.make({ draft, previous }),
+						)
 			},
-			SucceededCreateEnvironment: ($, { id }) =>
-				$.evolve({ saving: false, previous: null }).run(
-					Navigate.make({ href: `/environments/${encodeURIComponent(id)}` }),
-				),
+			SucceededCreateEnvironment: ($, { id, archived }) => {
+				const done = $.evolve({ saving: false, previous: null })
+				if (!$.props.embedded) {
+					return done.run(Navigate.make({ href: `/environments/${encodeURIComponent(id)}` }))
+				}
+				return archived
+					? $.evolve({ saving: false, previous: null, receipt: { id, result: "archived" } })
+					: done.emit(Events.Created({ id }))
+			},
 			AcceptedCreateEnvironment: ($, { receipt }) => $.evolve({ receipt, saving: false }),
 			FailedCreateEnvironment: ($, { message, previous }) =>
 				$.evolve({ previous, saving: false, error: message }),
 			LostSession: ($) =>
-				$.evolve({ saving: false }).run(
-					Navigate.make({
-						href: hrefWith("/sign-in", signInSearch("/environments/new")),
-						replace: true,
-					}),
-				),
+				$.props.embedded
+					? $.evolve({ saving: false, requiresSignIn: true })
+					: $.evolve({ saving: false }).run(
+							Navigate.make({
+								href: hrefWith("/sign-in", signInSearch("/environments/new")),
+								replace: true,
+							}),
+						),
 			ClickedCheckReceipt: ($) =>
 				$.model.receipt === null
 					? $.model
-					: $.run(CheckEnvironment.make({ id: $.model.receipt.id })),
+					: $.run(
+							CheckEnvironment.make({
+								id: $.model.receipt.id,
+								requireActive: $.props.embedded === true,
+							}),
+						),
 			CheckedReceipt: ($, { receipt }) => $.evolve({ receipt }),
 		},
-		view: (h, { draft, receipt, saving, error }) => {
+		view: (h, { draft, receipt, saving, error, requiresSignIn }) => {
 			const { network, setup } = draft
 			const blocked = saving || receipt !== null
+			const canCancel = !saving && (receipt === null || receipt.result === "archived")
 			const setupBlocked =
 				network.type === "limited" &&
 				!network.packageManagers &&
 				MANAGERS.some(({ key }) => packageLines(setup[key]).length > 0)
 			const checking = h.isRunning(CheckEnvironment)
+			const signInLink = () =>
+				h.a
+					.attrs({
+						href: "/sign-in",
+						target: "_blank",
+						rel: "noopener noreferrer",
+						...sx(ui.underlined),
+					})
+					.children("Sign in (new tab)")
 			return h.div.attrs(sx(styles.root)).children(
 				receipt === null
 					? null
@@ -252,41 +308,40 @@ export const NewEnvironment = Html.component({
 										? "The change is now visible."
 										: receipt.result === "signed-out"
 											? "Sign in again before checking this change."
-											: "The change is not visible yet.",
+											: receipt.result === "archived"
+												? "This environment is archived. Close setup to choose or create another environment."
+												: "The change is not visible yet.",
 								),
 							h.div.attrs(sx(styles.receiptActions)).children(
 								Button(h, { size: "sm", variant: "outline" })
 									.disabled(checking)
 									.on("click", NewEnvironmentMessage.ClickedCheckReceipt())
 									.children(checking ? "Checking…" : "Check change"),
-								receipt.result === "signed-out"
-									? h.a
-											.attrs({
-												href: "/sign-in",
-												target: "_blank",
-												rel: "noopener noreferrer",
-												...sx(ui.underlined),
-											})
-											.children("Sign in (new tab)")
-									: null,
+								receipt.result === "signed-out" ? signInLink() : null,
 								receipt.result === "visible"
-									? h.a
-											.attrs({
-												href: `/environments/${encodeURIComponent(receipt.id)}`,
-												...sx(ui.underlined),
-											})
-											.children("Open resource")
+									? h.props.embedded
+										? Button(h, { size: "sm" })
+												.on("click", NewEnvironmentMessage.UseReceipt())
+												.children("Use this environment")
+										: h.a
+												.attrs({
+													href: `/environments/${encodeURIComponent(receipt.id)}`,
+													...sx(ui.underlined),
+												})
+												.children("Open environment")
 									: null,
 							),
 						]),
-				PageHeader(h, {
-					title: "New environment",
-					breadcrumb: [
-						routeLink(h, "/environments", NewEnvironmentMessage.ClickedEnvironments()).children(
-							"Environments",
-						),
-					],
-				}),
+				h.props.embedded
+					? h.h3.attrs(sx(ui.label)).children("New environment")
+					: PageHeader(h, {
+							title: "New environment",
+							breadcrumb: [
+								routeLink(h, "/environments", NewEnvironmentMessage.ClickedEnvironments()).children(
+									"Environments",
+								),
+							],
+						}),
 				h.form
 					.attrs(sx(styles.form))
 					.on("submit", NewEnvironmentMessage.SubmittedEnvironment())
@@ -416,10 +471,23 @@ export const NewEnvironment = Html.component({
 										],
 									),
 								),
-								error === null || receipt !== null ? null : Callout(h, "error", [error]),
+								requiresSignIn
+									? Callout(h, "error", [
+											"Sign in again before creating the environment. ",
+											signInLink(),
+										])
+									: error === null || receipt !== null
+										? null
+										: Callout(h, "error", [error]),
 								Button(h, { type: "submit" }).disabled(blocked).children("Create environment"),
 							),
 					),
+				h.props.embedded
+					? Button(h, { variant: "ghost" })
+							.disabled(!canCancel)
+							.on("click", NewEnvironmentMessage.Cancelled())
+							.children("Cancel environment setup")
+					: null,
 			)
 		},
 	})

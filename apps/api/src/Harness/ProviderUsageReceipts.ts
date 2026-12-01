@@ -1,5 +1,9 @@
 import { emptyTokenCounts } from "@checkfu/domain/Usage/UsageTypes"
-import type { ModelUsageRecorder, SettleUsageInput } from "../Pi/ModelUsageCalls.ts"
+import type {
+	BeginUsageInput,
+	ModelUsageRecorder,
+	SettleUsageInput,
+} from "../Pi/ModelUsageCalls.ts"
 import { makeModelReceiptCheckpoint } from "./ModelReceiptCheckpoint.ts"
 import type { ModelReceiptStorage } from "./ModelReceiptCheckpoint.ts"
 
@@ -26,7 +30,7 @@ export const makeProviderUsageReceipts = (
 	storage: ModelReceiptStorage,
 	key: string,
 	record: ModelUsageRecorder,
-): Required<ProviderUsageRecorder> & { readonly recover: () => Promise<void> } => {
+) => {
 	const journal = makeModelReceiptCheckpoint(storage, key, record)
 	let owner: string | undefined
 	const recover = async () => {
@@ -41,11 +45,12 @@ export const makeProviderUsageReceipts = (
 	}
 	return {
 		recover,
-		begin: async (input) => {
+		begin: async (input: BeginUsageInput, assertActive?: () => void) => {
 			await recover()
 			if (owner !== undefined) {
 				throw new Error("A model request is still active.")
 			}
+			assertActive?.()
 			owner = input.request_id
 			try {
 				await journal.checkpoint({
@@ -54,17 +59,18 @@ export const makeProviderUsageReceipts = (
 					...cancelledRequest,
 					close_unadmitted: true,
 				})
+				assertActive?.()
 				await record.begin(input)
 			} catch (error) {
 				owner = undefined
 				throw error
 			}
 		},
-		beforeDispatch: async (session_id, request_id) => {
+		beforeDispatch: async (session_id: SettleUsageInput["session_id"], request_id: string) => {
 			requireOwner(request_id)
 			await journal.checkpoint({ session_id, request_id, ...unknownRequest })
 		},
-		settle: async (receipt) => {
+		settle: async (receipt: SettleUsageInput) => {
 			requireOwner(receipt.request_id)
 			try {
 				await journal.settle(receipt)

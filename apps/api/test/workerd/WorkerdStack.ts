@@ -39,6 +39,7 @@ export interface SessionEventItem {
 	readonly seq: number
 	readonly type: string
 	readonly processed_at?: string | null
+	readonly turn?: number
 	readonly content?: ReadonlyArray<{ readonly type: string; readonly text?: string }>
 	readonly is_error?: boolean
 	readonly tool_use_id?: string

@@ -109,6 +109,7 @@ export class GetArtifactVersion extends Query.Service<GetArtifactVersion>()(
 		}),
 		error: CollectionError,
 		staleTime: "1 minute",
+		idleTimeToLive: 0,
 	},
 ) {
 	static readonly layer = this.toLayer(({ id, version }) =>
@@ -128,6 +129,7 @@ export class GetArtifactFile extends Query.Service<GetArtifactFile>()("dashboard
 	}),
 	error: CollectionError,
 	staleTime: "1 minute",
+	idleTimeToLive: 0,
 }) {
 	static readonly layer = this.toLayer(({ id, version, path }) =>
 		Effect.tryPromise({

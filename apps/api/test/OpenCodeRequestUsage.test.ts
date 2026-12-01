@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest"
+import { makeHarnessUsageReceipts } from "../src/Harness/HarnessUsageReceipts.ts"
 import { openCodeRequestUsage } from "../src/Harness/OpenCodeRequestUsage.ts"
 import type { HarnessTurnRequest } from "../src/Harness/TurnContract.ts"
 import type { ModelUsageRecorder } from "../src/Pi/ModelUsageCalls.ts"
@@ -16,11 +17,11 @@ const owner: HarnessTurnRequest = {
 	unpublishedOperationIds: [],
 }
 const message = "msg_turn-1"
-const request = (signal: AbortSignal = AbortSignal.timeout(10_000)) =>
+const request = (signal: AbortSignal = AbortSignal.timeout(10_000), boundary = message) =>
 	new Request(endpoint, {
 		method: "POST",
 		signal,
-		body: JSON.stringify({ model: owner.modelId, stream: true, metadata: { user_id: message } }),
+		body: JSON.stringify({ model: owner.modelId, stream: true, metadata: { user_id: boundary } }),
 	})
 const receiptStorage = () => {
 	const rows = new Map<string, unknown>()
@@ -35,15 +36,19 @@ const receiptStorage = () => {
 		sync: vi.fn(async () => {}),
 	}
 }
-const transport = (record: ModelUsageRecorder, storage = receiptStorage()) =>
+const openTransport = (
+	receipts: ReturnType<typeof makeHarnessUsageReceipts>["openCode"],
+	turns = [owner],
+) =>
 	openCodeRequestUsage({
 		endpoint,
 		session: "sess_00000000000000000000000000000000",
-		record,
-		storage,
-		readRequest: (operation) => (operation === owner.operationId ? owner : undefined),
-		ownsRequest: (operation, id) => operation === owner.operationId && id === message,
+		receipts,
+		readRequest: (operation) => turns.find(({ operationId }) => operationId === operation),
+		ownsRequest: (operation, id) => id === `msg_${operation.replace(":", "-")}`,
 	})
+const transport = (record: ModelUsageRecorder, storage = receiptStorage(), turns = [owner]) =>
+	openTransport(makeHarnessUsageReceipts(storage, record).openCode, turns)
 
 it("persists the receipt before admission, dispatch, and final acknowledgement", async () => {
 	const storage = receiptStorage()
@@ -93,6 +98,60 @@ it("does not dispatch when the turn is interrupted during durable checkpointing"
 		expect(settle).toHaveBeenCalledExactlyOnceWith(
 			expect.objectContaining({
 				request_id: begin.mock.calls[0]?.[0].request_id,
+				usage_known: true,
+				cost: { type: "cancelled_before_dispatch", micro_usd: 0 },
+			}),
+		)
+		expect(storage.kv.get(receiptKey)).toBeUndefined()
+	} finally {
+		fetcher.mockRestore()
+	}
+})
+
+it("does not admit an interrupted turn while recovering a previous receipt", async () => {
+	const caller = new AbortController()
+	const storage = receiptStorage()
+	const begin = vi.fn<ModelUsageRecorder["begin"]>(async () => {})
+	const settle = vi
+		.fn<ModelUsageRecorder["settle"]>(async () => {})
+		.mockRejectedValueOnce(new Error("Ledger acknowledgement was lost."))
+		.mockImplementationOnce(async () => caller.abort())
+	const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+		return new Response(null, { status: 429 })
+	})
+	try {
+		const next = { ...owner, operationId: "turn:2", turn: 2 }
+		const relay = transport({ begin, settle }, storage, [owner, next])
+		await expect(relay.fetch(request())).rejects.toThrow("Ledger acknowledgement was lost.")
+		await expect(relay.fetch(request(caller.signal, "msg_turn-2"))).rejects.toThrow(
+			"lost its turn before dispatch",
+		)
+		expect(begin.mock.calls.map(([input]) => input.turn)).toEqual([1])
+		expect(fetcher).toHaveBeenCalledOnce()
+		expect(settle.mock.calls).toHaveLength(2)
+		expect(settle.mock.calls[1]).toEqual(settle.mock.calls[0])
+		expect(storage.kv.get(receiptKey)).toBeUndefined()
+	} finally {
+		fetcher.mockRestore()
+	}
+})
+
+it("does not admit a turn interrupted while saving the admission checkpoint", async () => {
+	const caller = new AbortController()
+	const storage = receiptStorage()
+	storage.sync.mockImplementationOnce(async () => caller.abort())
+	const begin = vi.fn<ModelUsageRecorder["begin"]>(async () => {})
+	const settle = vi.fn<ModelUsageRecorder["settle"]>(async () => {})
+	const fetcher = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null))
+	try {
+		await expect(
+			transport({ begin, settle }, storage).fetch(request(caller.signal)),
+		).rejects.toThrow("lost its turn before dispatch")
+		expect(begin).not.toHaveBeenCalled()
+		expect(fetcher).not.toHaveBeenCalled()
+		expect(settle).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				close_unadmitted: true,
 				usage_known: true,
 				cost: { type: "cancelled_before_dispatch", micro_usd: 0 },
 			}),
@@ -158,6 +217,51 @@ it("fences retries after a dispatched request cannot settle its receipt", async 
 		fetcher.mockRestore()
 	}
 })
+
+it.each(["idle", "interrupted"] as const)(
+	"reconciles a warm %s turn's receipt on the shared alarm",
+	async (state) => {
+		const storage = receiptStorage()
+		const caller = new AbortController()
+		const begin = vi.fn<ModelUsageRecorder["begin"]>(async () => {})
+		const settle = vi
+			.fn<ModelUsageRecorder["settle"]>(async () => {})
+			.mockRejectedValueOnce(new Error("Meter unavailable."))
+		const sent = Promise.withResolvers<void>()
+		const response = Promise.withResolvers<Response>()
+		const send = vi.spyOn(globalThis, "fetch").mockImplementation(() => {
+			sent.resolve()
+			return response.promise
+		})
+		const receipts = makeHarnessUsageReceipts(storage, { begin, settle })
+		const relay = openTransport(receipts.openCode)
+		try {
+			const completed = expect(relay.fetch(request(caller.signal))).rejects.toThrow(
+				"Meter unavailable.",
+			)
+			await sent.promise
+			await receipts.recover()
+			expect(settle).not.toHaveBeenCalled()
+			if (state === "interrupted") {
+				caller.abort()
+				response.reject(caller.signal.reason)
+			} else {
+				response.resolve(new Response(null, { status: 429 }))
+			}
+			await completed
+			const pending = storage.kv.get(receiptKey)
+			expect(pending).toMatchObject({ request_id: begin.mock.calls[0]?.[0].request_id })
+			await Promise.all([receipts.recover(), receipts.recover()])
+			await receipts.recover()
+			expect(settle).toHaveBeenCalledTimes(2)
+			expect(settle.mock.calls).toEqual([[pending], [pending]])
+			expect(storage.kv.get(receiptKey)).toBeUndefined()
+			expect(send).toHaveBeenCalledOnce()
+		} finally {
+			send.mockRestore()
+		}
+	},
+)
 
 it("reconciles a dispatched receipt when the runtime is reopened before settlement", async () => {
 	const storage = receiptStorage()

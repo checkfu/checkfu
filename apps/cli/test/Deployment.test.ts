@@ -38,6 +38,7 @@ import {
 	makeManagedResolver,
 } from "../src/Deployment/Managed.ts"
 import {
+	DEPLOY_SOURCE_REVISION,
 	beginApply,
 	confirmApply,
 	confirmReadiness,
@@ -849,7 +850,7 @@ describe("deployment downloads", () => {
 			),
 		).rejects.toThrow("HTTP 403")
 	})
-	it("makes connection failures retryable and identifies the failed source download", async () => {
+	it("makes connection failures retryable for metadata and source downloads", async () => {
 		const distribution = makeGithubDistribution(async () => {
 			throw new TypeError("fetch failed")
 		})
@@ -859,9 +860,7 @@ describe("deployment downloads", () => {
 		})
 		await expect(distribution.source(first, signal())).rejects.toMatchObject({
 			exitCode: 7,
-			message: expect.stringContaining(
-				`https://codeload.github.com/checkfu/checkfu/tar.gz/${first}`,
-			),
+			message: expect.stringContaining("the deployment asset"),
 		})
 	})
 	it.each([
@@ -912,6 +911,154 @@ describe("deployment downloads", () => {
 			expect(f.calls).toEqual([])
 		},
 	)
+	it.each(["manifest", "released source", "edge source"] as const)(
+		"reports a disconnect during the %s stream as a retryable deployment failure",
+		async (asset) => {
+			const f = await fixture(3, asset !== "edge source")
+			const directory = await temporary()
+			const secret = "sensitive-stream-failure"
+			const published: DeploymentRelease = {
+				version: 1,
+				tag: "v1.0.0",
+				revision: first,
+				source_digest: sha256Digest(f.source),
+				storage_lock_digest: sha256Digest(Buffer.from("shipped baseline")),
+				workspace_image: `sha256:${"a".repeat(64)}`,
+				native_image: `sha256:${"b".repeat(64)}`,
+				cli: { version: "1", filename: "checkfu-1.tgz", integrity: `sha512-${"A".repeat(86)}==` },
+				sdk: {
+					version: "1",
+					filename: "checkfu-sdk-1.tgz",
+					integrity: `sha512-${"B".repeat(86)}==`,
+				},
+				upgrade_from: [],
+				rollback_to: [],
+			}
+			const manifest = new TextEncoder().encode(JSON.stringify(published))
+			const target =
+				asset === "manifest"
+					? "checkfu-release.json"
+					: asset === "released source"
+						? "checkfu-source.tar.gz"
+						: first
+			const paths: Array<string> = []
+			let attempts = 0
+			let broken = true
+			const distribution = makeGithubDistribution(async (input) => {
+				const path = new URL(String(input)).pathname
+				paths.push(path)
+				if (path.endsWith("/releases/latest")) {
+					return Response.json({
+						tag_name: published.tag,
+						immutable: true,
+						draft: false,
+						prerelease: false,
+						assets: [{ name: "checkfu-release.json", digest: sha256Digest(manifest) }],
+					})
+				}
+				if (path.endsWith("/git/ref/heads/main")) {
+					return Response.json({ ref: "refs/heads/main", object: { type: "commit", sha: first } })
+				}
+				if (path.endsWith(target)) {
+					attempts += 1
+					if (broken) {
+						let sent = false
+						return new Response(
+							new ReadableStream<Uint8Array>(
+								{
+									pull(controller) {
+										if (sent) {
+											controller.error(new TypeError(secret))
+										} else {
+											sent = true
+											controller.enqueue(Uint8Array.of(31, 139))
+										}
+									},
+								},
+								{ highWaterMark: 0 },
+							),
+						)
+					}
+				}
+				if (path.endsWith("checkfu-release.json")) {
+					return new Response(manifest)
+				}
+				const contents = path.endsWith("runtime.tgz")
+					? await f.distribution.download(path, signal())
+					: f.source
+				return new Response(Uint8Array.from(contents))
+			})
+			const resolve = makeManagedResolver({ ...f.options, distribution })
+			const run = () =>
+				Effect.runPromise(
+					resolve({
+						operation: "deploy",
+						...(asset === "edge source" ? { edge: true, stage: "development" } : {}),
+					}).pipe(
+						Effect.scoped,
+						Effect.provide([
+							NodeServices.layer,
+							ConfigProvider.layer(ConfigProvider.fromUnknown({ CHECKFU_CONFIG_DIR: directory })),
+						]),
+					),
+				)
+			await expect(run()).rejects.toMatchObject({
+				exitCode: 7,
+				message:
+					"Could not fetch the deployment asset. Check your connection and retry the command.",
+			})
+			expect(attempts).toBe(1)
+			expect(paths.at(-1)?.endsWith(target)).toBe(true)
+			expect(f.calls).toEqual([])
+			expect(await readdir(join(directory, "deploy", "sources")).catch(() => [])).toEqual([])
+			expect(
+				await readFile(join(directory, "deploy", "active.json"), "utf8").catch(() => undefined),
+			).toBeUndefined()
+			broken = false
+			const checkout = await run()
+			expect("runtimeEnv" in checkout && checkout.runtimeEnv?.[DEPLOY_SOURCE_REVISION]).toBe(first)
+			expect(attempts).toBe(2)
+		},
+	)
+
+	it("preserves the caller's reason when a source body is canceled", async () => {
+		const caller = new AbortController()
+		const reason = new Error("Download canceled.")
+		const distribution = makeGithubDistribution(
+			async () =>
+				new Response(
+					new ReadableStream<Uint8Array>({
+						pull(controller) {
+							caller.abort(reason)
+							controller.error(new TypeError("Body closed"))
+						},
+					}),
+				),
+		)
+		await expect(distribution.source(first, caller.signal)).rejects.toBe(reason)
+	})
+
+	it("preserves cancellation as the last asset bytes arrive", async () => {
+		const caller = new AbortController()
+		const reason = new Error("Download canceled.")
+		const distribution = makeGithubDistribution(
+			async () =>
+				new Response(
+					new ReadableStream<Uint8Array>(
+						{
+							pull(controller) {
+								controller.enqueue(Uint8Array.of(31, 139))
+								controller.close()
+								caller.abort(reason)
+							},
+						},
+						{ highWaterMark: 0 },
+					),
+				),
+		)
+		await expect(distribution.source(first, caller.signal)).rejects.toBe(reason)
+	})
+
 	it("preserves cancellation during release selection", async () => {
 		const caller = new AbortController()
 		const reason = new Error("Selection canceled.")

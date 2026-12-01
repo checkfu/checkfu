@@ -17,7 +17,14 @@ import {
 } from "../TurnExecutorContract.ts"
 import type { TurnExecutorService } from "../../src/Harness/TurnExecutor.ts"
 import type { ExecutorFactory, ModelMove, ModelScript, Seen } from "../TurnExecutorContract.ts"
-import { readVendorRequest, vendorToolAnswer } from "./HarnessProductMessages.ts"
+import { codexToolOutputs, startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
+import type { FakeOpenAIAction, RecordedOpenAIRequest } from "./FakeOpenAIResponsesServer.ts"
+import {
+	aliasOf,
+	modelToolName,
+	readVendorRequest,
+	vendorToolAnswer,
+} from "./HarnessProductMessages.ts"
 import { startScriptedMessagesServer } from "./ScriptedMessagesServer.ts"
 import type { TurnProbe } from "./TurnExecutorFixture.ts"
 import { apiAt, startAlchemyDev } from "./WorkerdStack.ts"
@@ -33,10 +40,18 @@ const customModel = {
 	provider: "custom",
 	modelId: "fixture-custom-model",
 } as const
+const codexModel = { harness: "codex", provider: "openai", modelId: "gpt-5.4" } as const
+const claudeModel = {
+	harness: "claude-code",
+	provider: "anthropic",
+	modelId: "claude-sonnet-4-6",
+} as const
 
 const models = [
 	{ harness: "deepseek", provider: "deepseek", modelId: "deepseek-flash" },
 	{ harness: "opencode", provider: "anthropic", modelId: "claude-sonnet-5-5" },
+	codexModel,
+	claudeModel,
 	{ harness: "antigravity", provider: "openrouter", modelId: "deepseek/deepseek-v4.1-flash" },
 	{ harness: "grok-build", provider: "openrouter", modelId: "deepseek/deepseek-v4.1-flash" },
 	customModel,
@@ -67,6 +82,34 @@ const answer = (model: string, seen: Seen) => {
 		}
 	}
 	return move
+}
+
+const openAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction => {
+	const seen = seenInMessages(request.messages.map(({ role, text }) => ({ role, content: text })))
+	// The App Server prepends its workspace context as a user message.
+	const first = seen.dialogue[0]
+	const hasEnvironmentContext =
+		first?.role === "user" &&
+		first.text.startsWith("<environment_context>") &&
+		first.text.trimEnd().endsWith("</environment_context>")
+	const dialogue = hasEnvironmentContext ? seen.dialogue.slice(1) : seen.dialogue
+	const move = answer(request.model ?? "", {
+		...seen,
+		dialogue,
+		toolResult: codexToolOutputs(request).at(-1) ?? null,
+	})
+	if ("held" in move) {
+		void request.waitAborted.then(move.held)
+		return { kind: "hold" }
+	}
+	if ("call" in move) {
+		const name = request.toolNames.find((tool) => aliasOf(tool) === move.call.name)
+		if (name === undefined) {
+			throw new Error(`Codex did not advertise ${move.call.name}.`)
+		}
+		return { kind: "tool_call", name, callId: move.call.id, arguments: move.call.input }
+	}
+	return { kind: "reply", text: move.reply }
 }
 
 const messagesFor = Schema.decodeUnknownSync(
@@ -127,11 +170,27 @@ const messages = () =>
 		}
 		const { messages } = messagesFor(body)
 		const seen = seenInMessages(messages)
-		const move = answer(model, { ...seen, toolResult: nativeResult(messages.at(-1)?.content) })
+		const claude = model === claudeModel.modelId
+		// The Claude SDK inserts reminders before the user's text in the same message.
+		const prompt = claude
+			? seen.prompt.replace(/^(?:<system-reminder>[\s\S]*?<\/system-reminder>\n*)+/u, "")
+			: seen.prompt
+		const move = answer(model, {
+			...seen,
+			prompt,
+			toolResult: nativeResult(messages.at(-1)?.content),
+		})
 		if ("held" in move) {
 			return move
 		}
 		if ("call" in move) {
+			if (claude) {
+				const tool = modelToolName(body, move.call.name, true)
+				if (tool === undefined) {
+					throw new Error(`Claude Code did not advertise ${move.call.name}.`)
+				}
+				return { tool, id: `toolu_${move.call.id}`, input: move.call.input }
+			}
 			return { tool: move.call.name, id: move.call.id, input: move.call.input }
 		}
 		return { text: move.reply }
@@ -197,13 +256,15 @@ const customSteps = async () => {
 }
 
 let provider: Awaited<ReturnType<typeof messages>>
+let openAI: Awaited<ReturnType<typeof startFakeOpenAIResponsesServer>>
 let custom: Awaited<ReturnType<typeof customSteps>>
 let worker: Awaited<ReturnType<typeof startAlchemyDev>>
 
 beforeAll(async () => {
 	provider = await messages()
+	openAI = await startFakeOpenAIResponsesServer(openAIAnswer)
 	custom = await customSteps()
-	worker = await startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", undefined, {
+	worker = await startAlchemyDev(openAI.baseUrl, "http://127.0.0.1:1", undefined, {
 		anthropicBaseUrl: provider.baseUrl,
 		deepSeekBaseUrl: provider.baseUrl,
 		openRouterBaseUrl: provider.baseUrl,
@@ -216,7 +277,7 @@ afterAll(async () => {
 	try {
 		await worker?.stop()
 	} finally {
-		await Promise.all([provider?.close(), custom?.close()])
+		await Promise.all([provider?.close(), openAI?.close(), custom?.close()])
 	}
 }, 60_000)
 
@@ -289,10 +350,15 @@ const executor: TurnExecutorService = {
 		execute({ kind: "answer", conversation, toolUseId, answer, harness }, decodeDelivery),
 }
 
+const usageByHarness = new Map([
+	["custom", { input: 0, output: 0 }],
+	["codex", { input: 12, output: 6 }],
+])
+
 const backend = (model: ExecutorFactory["model"]): ExecutorFactory => ({
 	model,
 	providerStartTimeout: "30 seconds",
-	parkedUsage: model.harness === "custom" ? { input: 0, output: 0 } : { input: 19, output: 7 },
+	parkedUsage: usageByHarness.get(model.harness) ?? { input: 19, output: 7 },
 	make: (answer) =>
 		Effect.acquireRelease(
 			Effect.sync(() => {

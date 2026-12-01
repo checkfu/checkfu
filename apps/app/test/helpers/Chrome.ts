@@ -97,6 +97,7 @@ export const openDevtools = async (url: string) => {
 		ReturnType<typeof Promise.withResolvers<ProtocolResult | undefined>>
 	>()
 	const listeners = new Set<(progress: DownloadProgress) => void>()
+	const eventListeners = new Map<string, Set<(params: unknown) => void>>()
 	const errors: Array<string> = []
 
 	socket.addEventListener("message", (event) => {
@@ -112,6 +113,9 @@ export const openDevtools = async (url: string) => {
 				for (const listener of listeners) {
 					listener(frame.params)
 				}
+			}
+			for (const listener of eventListeners.get(frame.method ?? "") ?? []) {
+				listener(frame.params)
 			}
 			return
 		}
@@ -153,6 +157,11 @@ export const openDevtools = async (url: string) => {
 		onDownloadProgress: (listener: (progress: DownloadProgress) => void) => {
 			listeners.add(listener)
 			return () => listeners.delete(listener)
+		},
+		onEvent: (method: string, listener: (params: unknown) => void) => {
+			const handlers = eventListeners.get(method) ?? new Set()
+			handlers.add(listener)
+			eventListeners.set(method, handlers)
 		},
 		send,
 		evaluate: async <A>(expression: string): Promise<A> => {

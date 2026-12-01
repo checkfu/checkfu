@@ -420,7 +420,7 @@ const PublicationPanel = Html.component({
 const Message = UiSchema.TaggedEnum({
 	Back: {},
 	Retry: {},
-	CheckedSession: { signedOut: Schema.Boolean },
+	RecoverSession: { signedOut: Schema.Boolean, returnTo: Schema.optionalKey(Schema.String) },
 	AskDelete: {},
 	Cancel: {},
 	Delete: {},
@@ -452,6 +452,7 @@ const ArtifactDetail = Html.component({
 	props: DetailProps,
 	model: Schema.Struct({
 		confirming: Schema.Boolean,
+		recoveringSession: Schema.Boolean,
 		deleting: Schema.Boolean,
 		error: Schema.NullOr(Schema.String),
 	}),
@@ -463,7 +464,7 @@ const ArtifactDetail = Html.component({
 			query: GetArtifact,
 			args: ({ props }) => ({ id: props.id }),
 			onChange: (result) =>
-				Message.CheckedSession({ signedOut: errorOf(result)?.signedOut === true }),
+				Message.RecoverSession({ signedOut: errorOf(result)?.signedOut === true }),
 		},
 		database: {
 			query: GetArtifactDatabase,
@@ -473,22 +474,23 @@ const ArtifactDetail = Html.component({
 	},
 })
 	.make({
-		init: () => ({ confirming: false, deleting: false, error: null }),
+		init: () => ({ confirming: false, recoveringSession: false, deleting: false, error: null }),
 		update: {
 			Back: ($) => $.run(Navigate.make({ href: "/artifacts" })),
 			Retry: ($) => $.run(RefreshArtifact.make({ id: $.props.id })),
-			CheckedSession: ($, { signedOut }) =>
-				signedOut
-					? $.run(
+			RecoverSession: ($, { signedOut, returnTo }) => {
+				const selected = artifactPath($.props.id, $.props.version, $.props.path)
+				return !signedOut ||
+					$.model.recoveringSession ||
+					(returnTo !== undefined && returnTo !== selected)
+					? $.model
+					: $.evolve({ recoveringSession: true }).run(
 							Navigate.make({
-								href: hrefWith(
-									"/sign-in",
-									signInSearch(artifactPath($.props.id, $.props.version, $.props.path)),
-								),
+								href: hrefWith("/sign-in", signInSearch(selected)),
 								replace: true,
 							}),
 						)
-					: $.model,
+			},
 			AskDelete: ($) => $.evolve({ confirming: true }),
 			Cancel: ($) => ($.model.deleting ? $.model : $.evolve({ confirming: false })),
 			Delete: ($) =>
@@ -567,7 +569,10 @@ const ArtifactDetail = Html.component({
 					["Updated", timeAgo(artifact.updated_at)],
 				]),
 				ArtifactFiles(h, {
-					key: String(pinned ?? "latest"),
+					key: artifactPath(artifact.id, pinned, path),
+					onEmit: {
+						Unauthorized: ({ returnTo }) => Message.RecoverSession({ signedOut: true, returnTo }),
+					},
 					props: {
 						artifact,
 						...(pinned === undefined ? {} : { version: pinned }),

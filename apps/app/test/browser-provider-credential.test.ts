@@ -182,7 +182,7 @@ it.skipIf(!required && !chrome)(
 
 						await go("/vaults")
 						await click("button", `Revoke ${duplicateLabel}`)
-						await contains(`Credential ID ${duplicate}`)
+						await contains(`Revoke ${name} for OpenAI? Credential ID ${duplicate}`)
 						await click("button", "Cancel")
 						expect(deletes).toEqual([])
 						await click("button", `Revoke ${credentialLabel}`)

@@ -1,3 +1,5 @@
+import { ClientEventId } from "@checkfu/sdk/Api"
+import { CLIENT_EVENT_ID_MESSAGE } from "@checkfu/sdk/IdempotencyKey"
 import { decodeFileContentResponse } from "@checkfu/sdk/FileTransfer"
 import { ArtifactContentType, FileId, FileName, MAX_FILE_BYTES } from "@checkfu/sdk/Schemas"
 import { cancelResponseBody, streamResponseBody } from "@checkfu/sdk/Transport"
@@ -50,6 +52,20 @@ const uploadCommand = Command.make(
 							usageError("--content-type must be a valid media type, such as text/plain."),
 						),
 					)
+			const idempotencyKey = Option.isNone(input.idempotencyKey)
+				? undefined
+				: yield* Schema.decodeEffect(ClientEventId)(input.idempotencyKey.value).pipe(
+						Effect.mapError(() => usageError(`--idempotency-key ${CLIENT_EVENT_ID_MESSAGE}.`)),
+						Effect.flatMap((key) =>
+							Effect.try({
+								try: () => {
+									new Headers({ "idempotency-key": key })
+									return key
+								},
+								catch: () => usageError("--idempotency-key must be valid text for an HTTP header."),
+							}),
+						),
+					)
 			const stat = yield* fs
 				.stat(input.path)
 				.pipe(Effect.mapError(() => usageError(`${input.path}: no such file.`)))
@@ -81,9 +97,7 @@ const uploadCommand = Command.make(
 			const client = yield* getClient
 			const headers = yield* ensureIdempotencyKeyHeader(
 				client,
-				Option.isSome(input.idempotencyKey)
-					? { "idempotency-key": input.idempotencyKey.value }
-					: {},
+				idempotencyKey === undefined ? {} : { "idempotency-key": idempotencyKey },
 			)
 			const file = yield* client.api.files
 				.upload({

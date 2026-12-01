@@ -761,7 +761,9 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "ui-integration-examples",
 		group: "ui",
 		file: suite.ui,
-		promise: "Copy examples for the selected deployment, environment and saved agent version",
+		expectedCases: 3,
+		promise:
+			"Copy examples for the selected deployment and Agent version, including after immediate or delayed creation of the first Environment",
 		surfaces: ["ui"],
 		boundary:
 			"happy-dom; production dashboard Worker and HTTP/domain; clipboard adapter, not native browser",
@@ -1646,6 +1648,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Workspace data tools run inside the Session harness and are verified through HTTP",
 	},
 	{
+		id: "session-runtime-published-text",
+		feature: "session-runtime-context",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise: "Preserve the exact published assistant text when reopening and changing harnesses",
+		surfaces: ["api"],
+		boundary:
+			"Authenticated HTTP, same-stage Workerd restart and an independent custom endpoint comparing the exact prior text and message roles after a runtime change.",
+	},
+	{
 		id: "session-runtime-selection",
 		feature: "session-runtime-context",
 		group: "harnesses",
@@ -1748,15 +1760,21 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"test-only facade to the production executor bindings and Durable Objects; scripted provider",
 	},
-	...(["antigravity", "grok-build"] as const).map((harness): Journey => ({
+	...(
+		[
+			{ harness: "codex", label: "Codex", providerProtocol: "Responses" },
+			{ harness: "claude-code", label: "Claude Code", providerProtocol: "Messages" },
+			{ harness: "antigravity", label: "Antigravity", providerProtocol: "Chat Completions" },
+			{ harness: "grok-build", label: "Grok Build", providerProtocol: "Chat Completions" },
+		] as const
+	).map(({ harness, label, providerProtocol }): Journey => ({
 		id: `${harness}-turn-executor`,
 		group: "provider-turns",
 		file: suite.turnExecutors,
 		requiredClauses: harnessContractClauses,
-		promise: `Run the shared completion, recovery, scope, continuation and interruption contract for ${harness === "antigravity" ? "Antigravity" : "Grok Build"}`,
+		promise: `Run the shared completion, recovery, scope, continuation and interruption contract for ${label}`,
 		surfaces: [],
-		boundary:
-			"test-only facade to production executor bindings, Durable Objects, vendor containers and a scripted Chat Completions provider",
+		boundary: `test-only facade to production executor bindings, Durable Objects, vendor containers and a scripted ${providerProtocol} provider`,
 	})),
 	{
 		id: "turn-executor-pin-outage",

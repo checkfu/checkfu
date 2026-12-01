@@ -2,7 +2,7 @@ import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import { Command, Query } from "@effect/ui"
 import { Effect, Option, Schema } from "effect"
 import { checkfu } from "../api.ts"
-import { listProviderCredentials, providerNames } from "../model-provider-credentials.ts"
+import { listProviderCredentials } from "../model-provider-credentials.ts"
 import { ProviderCredentialProvider } from "@checkfu/sdk/Schemas"
 import { CollectionError, collectionError } from "./Collection.ts"
 
@@ -147,4 +147,3 @@ export class AgentCredentials extends Query.Service<AgentCredentials>()(
 	)
 }
 export { Agent, AgentKey, GetAgent, RefreshAgent } from "./AgentReads.ts"
-export { providerNames }
