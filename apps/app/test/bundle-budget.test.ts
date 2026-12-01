@@ -1,10 +1,12 @@
 import { execFile } from "node:child_process"
+import { createHash } from "node:crypto"
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { join, relative, resolve } from "node:path"
 import { brotliCompressSync } from "node:zlib"
 import { promisify } from "node:util"
 import { build } from "vite"
+import type { Rolldown } from "vite"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { DashboardRoute } from "../src/effect-ui/routes.ts"
 
@@ -49,6 +51,23 @@ interface Chunk {
 }
 
 const root = resolve(import.meta.dirname, "..")
+const repo = resolve(root, "../..")
+
+// Production names chunks by content hash, and the cold entry's preload table
+// lists dozens of them, so any edit anywhere re-rolls those bytes and moves the
+// Brotli total by about 100 bytes. Same-length names derived from chunk identity
+// keep the measured bytes representative and make them change only with code.
+const stableId = (key: string) => createHash("sha256").update(key).digest("base64url").slice(0, 8)
+const fromRepo = (id: string) =>
+	id.startsWith(repo) ? relative(repo, id).replaceAll("\\", "/") : id
+const chunkId = (chunk: Rolldown.PreRenderedChunk) =>
+	stableId(
+		`${chunk.name}\0${fromRepo(chunk.facadeModuleId ?? chunk.moduleIds.toSorted()[0] ?? "")}`,
+	)
+const assetFileNames = (asset: Rolldown.PreRenderedAsset) =>
+	`assets/[name]-${stableId([...asset.names, ...asset.originalFileNames.map(fromRepo)].join("\0"))}[extname]`
+const entryFileNames = (chunk: Rolldown.PreRenderedChunk) => `assets/[name]-${chunkId(chunk)}.js`
+const chunkFileNames = (chunk: Rolldown.PreRenderedChunk) => `assets/${chunkId(chunk)}.js`
 const outDir = mkdtempSync(join(tmpdir(), "checkfu-app-build-"))
 let manifest: Record<string, Chunk> = {}
 const legacyModules = new Set<string>()
@@ -62,6 +81,13 @@ beforeAll(async () => {
 			mode: "production",
 			logLevel: "silent",
 			build: { outDir, manifest: true, emptyOutDir: true },
+			environments: {
+				client: {
+					build: {
+						rolldownOptions: { output: { assetFileNames, entryFileNames, chunkFileNames } },
+					},
+				},
+			},
 			plugins: [
 				{
 					name: "verify-native-dashboard",
