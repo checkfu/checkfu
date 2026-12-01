@@ -7,6 +7,7 @@ import type { OAuthStatus } from "./OAuthCalls.ts"
 
 const AUTHORIZE = "This connection needs authorization. Reconnect it from the dashboard."
 const CHANGED = "The connection changed before the request could be sent. Try again."
+const RETRY_REFRESH = "The connection could not be refreshed. Try again."
 
 const waiting = <A>(promise: Promise<A>, signal?: AbortSignal): Promise<A> => {
 	if (signal === undefined) {
@@ -41,17 +42,24 @@ export const makeOAuthCredentials = (
 ) => {
 	const flights = new Map<
 		string,
-		{ readonly epoch: number; readonly abort: AbortController; readonly promise: Promise<boolean> }
+		{
+			readonly epoch: number
+			readonly abort: AbortController
+			readonly promise: Promise<string | null>
+		}
 	>()
-	const owns = (credentialId: string, epoch: number, phase: "ready" | "refreshing") => {
+	const ownsRefresh = (credentialId: string, epoch: number) => {
 		const current = grants.read(credentialId)
 		return (
 			current.type === "held" &&
-			current.grant.lifecycle.phase === phase &&
+			current.grant.lifecycle.phase === "refreshing" &&
 			current.grant.lifecycle.epoch === epoch
 		)
 	}
-	const refresh = (credentialId: string, ready: StoredOAuthGrant): Promise<boolean> | null => {
+	const refresh = (
+		credentialId: string,
+		ready: StoredOAuthGrant,
+	): Promise<string | null> | null => {
 		const grant = grants.beginRefresh(credentialId, ready.lifecycle.epoch)
 		if (grant === null) {
 			return null
@@ -59,22 +67,40 @@ export const makeOAuthCredentials = (
 		const epoch = grant.lifecycle.epoch
 		const abort = new AbortController()
 		const promise = Promise.resolve().then(async () => {
+			let retryable = true
 			try {
 				const tokens = await refreshOAuthTokens(grant, {
-					fetch: options.fetch,
+					fetch: (input, init) => {
+						// The authority check awaited RPC. Recheck custody at the network boundary.
+						if (!ownsRefresh(credentialId, epoch)) {
+							throw new Error(CHANGED)
+						}
+						init?.signal?.throwIfAborted()
+						// A lost response may hide a successful token rotation once fetch starts.
+						retryable = false
+						return options.fetch(input, init)
+					},
 					now: options.now,
 					signal: abort.signal,
-					mayDispatch: async () =>
-						(await options.live(credentialId)) && owns(credentialId, epoch, "refreshing"),
+					mayDispatch: async () => {
+						if (await options.live(credentialId)) {
+							return true
+						}
+						retryable = false
+						return false
+					},
 				})
 				if (!(await options.live(credentialId))) {
 					grants.lose(credentialId, epoch)
-					return false
+					return AUTHORIZE
 				}
-				return grants.commitRefresh(credentialId, epoch, tokens)
+				return grants.commitRefresh(credentialId, epoch, tokens) ? null : AUTHORIZE
 			} catch {
+				if (retryable && !abort.signal.aborted && grants.deferRefresh(credentialId, epoch)) {
+					return RETRY_REFRESH
+				}
 				grants.lose(credentialId, epoch)
-				return false
+				return AUTHORIZE
 			} finally {
 				if (flights.get(credentialId)?.epoch === epoch) {
 					flights.delete(credentialId)
@@ -146,8 +172,9 @@ export const makeOAuthCredentials = (
 						grants.lose(credentialId, epoch)
 						return { refused: AUTHORIZE }
 					}
-					if (!(await waiting(promise, signal))) {
-						return { refused: AUTHORIZE }
+					const refused = await waiting(promise, signal)
+					if (refused !== null) {
+						return { refused }
 					}
 					refreshed = true
 					continue

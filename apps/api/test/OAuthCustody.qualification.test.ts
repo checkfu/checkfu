@@ -109,6 +109,45 @@ describe(
 			expect(f.sent).toHaveLength(1)
 		})
 
+		it("keeps an expired grant retryable when the authority check fails before dispatch", async () => {
+			const f = fixture()
+			const authority = Promise.withResolvers<boolean>()
+			const checking = Promise.withResolvers<void>()
+			let checks = 0
+			const { credentials, grants } = f.reopen(async () => {
+				checks++
+				if (checks === 1) {
+					checking.resolve()
+					return authority.promise
+				}
+				return true
+			})
+			const first = credentials.resolve(credential, target)
+			await checking.promise
+			const second = credentials.resolve(credential, target)
+			authority.reject(new Error("The authority service is temporarily unavailable."))
+			const retry = { refused: "The connection could not be refreshed. Try again." }
+			expect(await Promise.all([first, second])).toEqual([retry, retry])
+			expect(f.sent).toHaveLength(0)
+			expect(grants.read(credential)).toMatchObject({
+				type: "held",
+				grant: { ...initialTokens, lifecycle: { phase: "ready" } },
+			})
+			expect(token(await credentials.resolve(credential, target))).toBe(rotation.access_token)
+			expect(f.sent).toHaveLength(1)
+		})
+
+		it("clears the grant without sending a refresh if the authority check denies access", async () => {
+			const f = fixture()
+			const { credentials, grants } = f.reopen(async () => false)
+			expect(await credentials.resolve(credential, target)).toHaveProperty("refused")
+			expect(grants.read(credential)).toMatchObject({
+				type: "held",
+				grant: { lifecycle: { phase: "reauthorize" }, access_token: null, refresh_token: null },
+			})
+			expect(f.sent).toHaveLength(0)
+		})
+
 		it("does not send a recorded intent after another owner recovers it before dispatch", async () => {
 			const f = fixture()
 			const checking = Promise.withResolvers<void>()
@@ -126,12 +165,12 @@ describe(
 			expect(f.sent).toHaveLength(0)
 		})
 
-		it.each(["lost reply", "failed commit"] as const)(
+		it.each(["timed-out reply", "failed commit"] as const)(
 			"requires a new authorization after a %s without replaying a rotating token",
 			async (failure) => {
 				const f = fixture(async () => {
-					if (failure === "lost reply") {
-						throw new Error("The rotating reply was lost")
+					if (failure === "timed-out reply") {
+						throw new DOMException("The rotating reply was lost", "TimeoutError")
 					}
 					f.db.failCommit()
 					return Response.json(rotation)

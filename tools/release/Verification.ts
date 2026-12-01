@@ -332,11 +332,11 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "api",
 		file: suite.oauthRecovery,
 		promise:
-			"Do not replay an uncertain rotating token, revive erased access or overwrite a newer authorization",
+			"Keep an expired grant after a transient failure before dispatch, and refuse uncertain refresh replays, erased access and stale replies",
 		surfaces: [],
 		boundary:
-			"Production private stores and credential resolver replayed against actual SQLite; only the external token response is substituted",
-		expectedCases: 10,
+			"Production private stores and credential resolver against actual SQLite with controlled authority and token server responses",
+		expectedCases: 12,
 	},
 	{
 		id: "oauth-request-dispatch",
