@@ -166,29 +166,35 @@ it(
 			expect(overCapacity.headers.get("x-checkfu-fixture-session")).toBeNull()
 
 			for (const { type, count } of mountLimits) {
-				const index = mounts.findLastIndex(({ input }) => input.type === type)
-				const stale = mounts[index]
-				if (stale === undefined) {
-					throw new Error(`Expected a ${type} at the admission limit.`)
+				const positions = mounts.flatMap(({ id, input }, index) =>
+					input.type === type ? [{ id, index }] : [],
+				)
+				expect(positions, type).toHaveLength(count)
+				for (const [slot, { id, index }] of positions.entries()) {
+					const response = await apiFetch("/v1/sessions", {
+						method: "POST",
+						body: body(),
+						headers: { "x-checkfu-fixture-stale-owner": id },
+					})
+					const error: unknown = await response.json()
+					const message =
+						type === "memory_store"
+							? `Memory store ${id} is archived.`
+							: `${type === "file" ? "File" : "Artifact"} ${id} not found.`
+					expect(response.status, `${type} slot ${slot + 1} of ${count}`).toBe(
+						type === "memory_store" ? 409 : 404,
+					)
+					expect(error).toMatchObject({ error: { message } })
+					const refusedId = response.headers.get("x-checkfu-fixture-session")
+					expect(refusedId).toMatch(/^sess_/)
+					expect(response.headers.get("x-checkfu-fixture-session-state")).toBe("Uninitialized")
+					expect(response.headers.get("x-checkfu-fixture-mount-count")).toBe(
+						String(guardedCapacity),
+					)
+					expect((await apiFetch(`/v1/sessions/${refusedId}/events`)).status).toBe(404)
+					mounts[index] =
+						type === "file" && slot === 0 ? extraFile : await createMount(type, count + slot)
 				}
-				const response = await apiFetch("/v1/sessions", {
-					method: "POST",
-					body: body(),
-					headers: { "x-checkfu-fixture-stale-owner": stale.id },
-				})
-				const error: unknown = await response.json()
-				const message =
-					type === "memory_store"
-						? `Memory store ${stale.id} is archived.`
-						: `${type === "file" ? "File" : "Artifact"} ${stale.id} not found.`
-				expect(response.status, JSON.stringify(error)).toBe(type === "memory_store" ? 409 : 404)
-				expect(error).toMatchObject({ error: { message } })
-				const refusedId = response.headers.get("x-checkfu-fixture-session")
-				expect(refusedId).toMatch(/^sess_/)
-				expect(response.headers.get("x-checkfu-fixture-session-state")).toBe("Uninitialized")
-				expect(response.headers.get("x-checkfu-fixture-mount-count")).toBe(String(guardedCapacity))
-				expect((await apiFetch(`/v1/sessions/${refusedId}/events`)).status).toBe(404)
-				mounts[index] = type === "file" ? extraFile : await createMount(type, count)
 			}
 
 			const admit = () =>
