@@ -48,6 +48,7 @@ const objectId = "bindings"
 const bindingPrefix = "binding:"
 const bindingKey = (id: string) => bindingPrefix + id
 const routeKey = (id: string) => `route:${id}`
+const revokedKey = (id: string) => `revoked:${id}`
 const jobKey = (id: string) => `discord:${id}`
 const response = (status: number, body: Schema.JsonObject): InboundReply => ({ status, body })
 const missing = response(404, { error: "Inbound endpoint not found." })
@@ -306,53 +307,54 @@ const inboundObject = Effect.gen(function* () {
 					storage.get<EventRoute>(routeKey(id)),
 					(route) => route ?? ("event" in binding ? binding : undefined),
 				)
-			const list = (cursor?: string) =>
-				Effect.gen(function* () {
+			const summarize = Effect.fnUntraced(function* (id: string, binding: Binding) {
+				const base = { id, path: `/v1/incoming/${id}`, type: binding.type }
+				if (binding.type === "webhook" || binding.type === "discord") {
+					return { ...base, automation_id: targetAutomationId(binding) }
+				}
+				const route = yield* loadRoute(id, binding)
+				return route === undefined
+					? null
+					: {
+							...base,
+							source_account: binding.account,
+							...(binding.type === "linear"
+								? { needs_signing_secret: binding.sealed === null }
+								: {}),
+							automation_id: targetAutomationId(route),
+							event: route.event,
+						}
+			})
+			const list = Effect.fnUntraced(function* (cursor?: string) {
+				const data: Array<InboundBinding> = []
+				let startAfter = cursor === undefined ? undefined : bindingKey(cursor)
+				for (;;) {
 					const records = yield* storage.list<Binding | null>({
 						prefix: bindingPrefix,
-						...(cursor === undefined ? {} : { startAfter: bindingKey(cursor) }),
+						...(startAfter === undefined ? {} : { startAfter }),
 						limit: 26,
 					})
-					const page = [...records].slice(0, 25)
-					const data = yield* Effect.forEach(page, ([key, binding]) =>
-						Effect.gen(function* () {
-							if (binding === null) {
-								return null
-							}
-							const id = key.slice(bindingPrefix.length)
-							const path = `/v1/incoming/${id}`
-							if (binding.type === "webhook" || binding.type === "discord") {
-								return {
-									id,
-									path,
-									type: binding.type,
-									automation_id: targetAutomationId(binding),
-								}
-							}
-							const route = yield* loadRoute(id, binding)
-							return route === undefined
-								? null
-								: {
-										id,
-										path,
-										type: binding.type,
-										source_account: binding.account,
-										...(binding.type === "linear"
-											? { needs_signing_secret: binding.sealed === null }
-											: {}),
-										automation_id: targetAutomationId(route),
-										event: route.event,
-									}
-						}),
-					)
-					return {
-						data: data.filter((binding) => binding !== null),
-						next_page:
-							records.size > page.length
-								? (page.at(-1)?.[0].slice(bindingPrefix.length) ?? null)
-								: null,
-					} satisfies InboundBindingPage
-				})
+					for (const [key, binding] of records) {
+						startAfter = key
+						if (binding === null) {
+							continue
+						}
+						const entry = yield* summarize(key.slice(bindingPrefix.length), binding)
+						if (entry !== null) {
+							data.push(entry)
+						}
+						if (data.length === 26) {
+							return {
+								data: data.slice(0, 25),
+								next_page: data[24]?.id ?? null,
+							} satisfies InboundBindingPage
+						}
+					}
+					if (records.size < 26) {
+						return { data, next_page: null } satisfies InboundBindingPage
+					}
+				}
+			})
 
 			const afterAttempt = (id: string, at: number) =>
 				Effect.gen(function* () {
@@ -507,7 +509,10 @@ const inboundObject = Effect.gen(function* () {
 					}
 					return yield* storage.transaction(
 						Effect.gen(function* () {
-							if ((yield* loadBinding(id)) !== undefined) {
+							if (
+								(yield* loadBinding(id)) !== undefined ||
+								(yield* storage.get<boolean>(revokedKey(id))) === true
+							) {
 								return null
 							}
 							yield* storage.put(bindingKey(id), binding)
@@ -758,7 +763,8 @@ const inboundObject = Effect.gen(function* () {
 						Effect.orDie(
 							storage.transaction(
 								Effect.gen(function* () {
-									yield* storage.put(bindingKey(id), null)
+									yield* storage.put(revokedKey(id), true)
+									yield* storage.delete(bindingKey(id))
 									yield* storage.delete(routeKey(id))
 								}),
 							),
