@@ -26,6 +26,7 @@ export const headerStyles = stylex.create({
 		display: "flex",
 		flexShrink: 0,
 		flexWrap: "wrap",
+		maxWidth: "100%",
 		alignItems: "center",
 		gap: space.md,
 	},

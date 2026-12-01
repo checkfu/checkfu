@@ -266,6 +266,12 @@ describe("YAML projects", () => {
 					const storeFile = path.join(root, "memory_store.yaml")
 					const vaultFile = path.join(root, "vault.yaml")
 					const fileSystem = NodeFileSystem.layer
+					const help = yield* cli.run(["apply", "--help"], { env: {} })
+					expect(help.exitCode).toBe(0)
+					expect(help.stdout).toContain("Memory Store")
+					expect(help.stdout).toContain("Vault definitions")
+					expect(help.stdout).toContain("checkfu apply . --dry-run")
+					expect(help.stdout).toContain("Archive tracked Agents, Environments, and Automations")
 					const pendingWrites: Array<string> = []
 					const apply = (...flags: ReadonlyArray<string>) =>
 						cli.run(["apply", "--lock-file", lockFile, ...flags, root], {
@@ -1104,7 +1110,9 @@ describe("YAML projects", () => {
 									file: `./${file}`,
 									id: saved.id,
 									action: "blocked",
-									reason: expect.stringContaining("Remote configuration changed"),
+									reason: expect.stringContaining(
+										"Update the file to match the remote configuration",
+									),
 								},
 							])
 							expect(requests).toEqual([`GET /v1/environments/${saved.id}`])
@@ -1116,6 +1124,27 @@ describe("YAML projects", () => {
 							expect(foreign.exitCode).toBe(USAGE_EXIT_CODE)
 							expect(foreign.stderr).toContain(`belongs to ${baseUrl}`)
 							expect(requests).toEqual([])
+
+							const remote = JSON.parse(changed.stdout) as JsonEnvironment
+							const adopted = { ...body, config: remote.config }
+							yield* fs.writeFileString(
+								path.join(root, file),
+								stringify({ type: "environment", ...adopted }, { lineWidth: 0 }),
+							)
+							const reconciled = yield* cli.run(
+								["apply", "--lock-file", lock, "--yes", root],
+								options,
+							)
+							expect(plan(reconciled)).toMatchObject([
+								{ file: `./${file}`, id: saved.id, action: "unchanged" },
+							])
+							expect(requests).toEqual([`GET /v1/environments/${saved.id}`])
+							const adoptedLock = yield* Schema.decodeEffect(ProjectLockfile)(
+								yield* fs.readFileString(lock),
+							)
+							expect(adoptedLock.resources[`./${file}`]?.hash).toBe(
+								fingerprint({ kind: "environment", body: adopted }),
+							)
 						}
 					}
 				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),

@@ -12,6 +12,7 @@ import type { CallToolRequestParams } from "@modelcontextprotocol/client"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
+import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
 import {
 	alternateRuntime,
 	incompatibleRuntime,
@@ -563,5 +564,66 @@ describe("independent MCP SDK interoperability", () => {
 				yield* Effect.promise(() => exerciseRetry(server.fetchWeb))
 			}).pipe(Effect.scoped),
 		{ tags: ["acceptance", "mcp-uncertain-create"] },
+	)
+	it.live(
+		"recovers the committed Agent when the MCP bridge loses the API reply",
+		() =>
+			Effect.gen(function* () {
+				const server = yield* makeTestServer.pipe(
+					Effect.provideService(IsSupportedAgentModel, (model) => model === "reading-list-model"),
+				)
+				let lostReply = false
+				const fetchApi: typeof globalThis.fetch = async (input, init) => {
+					const request = new Request(input, init)
+					const response = await server.apiFetch(request)
+					if (
+						!lostReply &&
+						request.method === "POST" &&
+						new URL(request.url).pathname === "/v1/agents"
+					) {
+						lostReply = true
+						expect(response.ok).toBe(true)
+						await response.body?.cancel()
+						throw new TypeError("The API reply was lost after commit")
+					}
+					return response
+				}
+				const run = Effect.runPromiseWith(yield* Effect.context<never>())
+				const fetchMcp: typeof globalThis.fetch = (input, init) =>
+					run(server.fetch(new Request(input, init), { fetch: fetchApi }))
+				yield* Effect.promise(async () => {
+					const client = await connected(fetchMcp)
+					const inspector = new Checkfu({
+						baseUrl: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: server.apiFetch,
+					})
+					try {
+						const create = {
+							name: "agents_createAgent",
+							arguments: {
+								body: { name: "Reading list reviewer", model: "reading-list-model" },
+								idempotency_key: "recover-the-reading-list",
+							},
+						}
+						const response = await client.callTool(create)
+						expect(lostReply).toBe(true)
+						expect(response.isError).toBe(true)
+						const beforeRetry = await inspector.agents.list()
+						expect(beforeRetry.data).toMatchObject([{ name: "Reading list reviewer", version: 1 }])
+						expect(JSON.stringify(response.content)).toContain(
+							"Retry this tool with the same arguments and idempotency_key.",
+						)
+						expect(JSON.stringify(response.content)).not.toContain(create.arguments.idempotency_key)
+						const recovered = await callOk(client, create)
+						expect(recovered).toMatchObject({ id: beforeRetry.data[0]?.id, version: 1 })
+						expect(await inspector.agents.list()).toEqual(beforeRetry)
+					} finally {
+						await inspector.close()
+						await client.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		{ tags: ["acceptance", "mcp-agent-create-api-reply"] },
 	)
 })

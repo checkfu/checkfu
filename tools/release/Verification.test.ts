@@ -18,7 +18,13 @@ const command = (group: Group) => {
 }
 
 const execution = (
-	options: { file?: string; status?: string; success?: boolean; duplicate?: boolean } = {},
+	options: {
+		file?: string
+		status?: string
+		success?: boolean
+		duplicate?: boolean
+		apiReplyRecovery?: boolean
+	} = {},
 ): Evidence => ({
 	group: "mcp",
 	source,
@@ -35,15 +41,16 @@ const execution = (
 			{
 				name: options.file ?? "/checkout/apps/mcp/test/Mcp.interoperability.test.ts",
 				assertionResults: [
-					{
-						title: "retry",
-						fullName: "independent retry",
-						status: options.status ?? "passed",
-						tags: ["acceptance", "mcp-uncertain-create"],
-						failureMessages: [],
-						meta: {},
-					},
-				],
+					"mcp-uncertain-create",
+					...(options.apiReplyRecovery === true ? ["mcp-agent-create-api-reply"] : []),
+				].map((id) => ({
+					title: "retry",
+					fullName: `independent retry ${id}`,
+					status: options.status ?? "passed",
+					tags: ["acceptance", id],
+					failureMessages: [],
+					meta: {},
+				})),
 			},
 		].flatMap((file) => (options.duplicate === true ? [file, file] : [file])),
 	},
@@ -250,6 +257,36 @@ it("requires every distinct case of a registered journey to pass", () => {
 	expect(status(run("failed"))).toBe("failed")
 	expect(status(run("skipped"))).toBe("unverified")
 	expect(status(run("passed", true))).toBe("unverified")
+})
+
+it("accepts a registered journey that reports more cases than its minimum", () => {
+	const journey = journeys.find(
+		(row) => (row.expectedCases ?? 1) > 1 && row.requiredClauses === undefined,
+	)!
+	const evidence: Evidence = {
+		...execution(),
+		group: journey.group,
+		command: command(journey.group),
+		runner: {
+			success: true,
+			testResults: [
+				{
+					name: `/checkout/${journey.file}`,
+					assertionResults: Array.from({ length: journey.expectedCases! + 1 }, (_, index) => ({
+						title: `case ${index}`,
+						fullName: `distinct case ${index}`,
+						status: "passed",
+						tags: ["acceptance", journey.id],
+						failureMessages: [],
+						meta: {},
+					})),
+				},
+			],
+		},
+	}
+	expect(matrix(source, [evidence]).cases.find((row) => row.id === journey.id)?.status).toBe(
+		"passed",
+	)
 })
 
 it.each(["deepseek", "opencode", "codex", "claude-code", "antigravity", "grok-build", "custom"])(
@@ -484,7 +521,7 @@ it("requires every OAuth dispatch case with distinct identities, matching source
 	const names = Array.from({ length: expected }, (_, i) => `case ${i}`)
 	expect(run(names)).toBe("passed")
 	expect(run(names.slice(1))).toBe("unverified")
-	expect(run([...names, "extra"])).toBe("unverified")
+	expect(run([...names, "extra"])).toBe("passed")
 	expect(run(names.map(() => "duplicate"))).toBe("unverified")
 	expect(
 		run(
@@ -557,7 +594,7 @@ it("requires the mixed mount proof and the full-capacity Worker case independent
 	const proofFile = "packages/domain/test/MountedSession.verify.test.ts"
 	const capacityFile = "apps/api/test/workerd/SessionAdmission.workerd.ts"
 	const proofRun = run(proof, "domain", proofFile)
-	const capacityRun = run(capacity, "machines", capacityFile)
+	const capacityRun = run(capacity, "provider-turns", capacityFile)
 	const blockersFor = (runs: ReadonlyArray<Evidence>) =>
 		new Set(
 			matrix(source, runs)
@@ -566,7 +603,7 @@ it("requires the mixed mount proof and the full-capacity Worker case independent
 		)
 	expect(blockersFor([proofRun])).toEqual(new Set([capacity]))
 	expect(blockersFor([capacityRun])).toEqual(new Set([proof]))
-	expect(blockersFor([proofRun, run(capacity, "machines", capacityFile, "failed")])).toEqual(
+	expect(blockersFor([proofRun, run(capacity, "provider-turns", capacityFile, "failed")])).toEqual(
 		new Set([capacity]),
 	)
 	expect(blockersFor([run(proof, "domain", proofFile, "failed"), capacityRun])).toEqual(
@@ -675,7 +712,10 @@ it("never promotes skipped, absent, duplicated or interrupted runner results to 
 })
 
 it("keeps untouched surfaces, actual browser behavior and unsupported promises outside passing evidence", () => {
-	const report = matrix(source, [execution()])
+	const partial = matrix(source, [execution()])
+	const incomplete = partial.cells.find((row) => row.id === "agent-create-recovery")
+	expect(incomplete?.surfaces["mcp"]).toMatchObject({ status: "unverified" })
+	const report = matrix(source, [execution({ apiReplyRecovery: true })])
 	const cell = report.cells.find((row) => row.id === "agent-create-recovery")
 	expect(cell?.surfaces["mcp"]).toMatchObject({ status: "passed" })
 	for (const surface of ["api", "cli", "sdk", "ui", "yaml"]) {

@@ -93,6 +93,75 @@ import type {
 
 describe("stable JSON retry", () => {
 	it.each(["promise", "effect"] as const)(
+		"rejects an unencodable idempotency header before the %s transport can retry",
+		async (facade) => {
+			const attempts: Array<{ key: string | null; body: string }> = []
+			let adapterCalls = 0
+			const fetch: typeof globalThis.fetch = async (input, init) => {
+				adapterCalls++
+				const request = toWebRequest(input, init)
+				attempts.push({ key: request.headers.get("idempotency-key"), body: await request.text() })
+				if (attempts.length === 1) {
+					throw new TypeError("The connection closed after sending the request.")
+				}
+				return jsonResponse(sampleAgent(), 201)
+			}
+			const config = { apiKey: "ck_test", baseUrl: "http://localhost:1337", fetch, maxRetries: 1 }
+			const body = { name: "Stable key", model: "fixture-model" }
+			const check = async (
+				create: (options?: {
+					idempotencyKey?: string
+					headers?: Readonly<Record<string, string>>
+				}) => Promise<void>,
+			) => {
+				for (const options of [
+					{ idempotencyKey: "business-界" },
+					{ idempotencyKey: "business\u007fkey" },
+					{
+						headers: { "IdEmPoTeNcY-kEy": "business\u0001key" },
+						idempotencyKey: "valid-but-overridden",
+					},
+				]) {
+					const result = create(options)
+					await expect(result).rejects.toBeInstanceOf(BadRequestError)
+					await expect(result).rejects.toThrow(
+						/^Invalid idempotencyKey: must be valid text for an HTTP header\.$/,
+					)
+				}
+				expect(adapterCalls).toBe(0)
+				await create()
+				expect(adapterCalls).toBe(2)
+				expect(attempts[0]?.key).toMatch(/^sdk_[0-9a-f]{24}$/)
+				expect(attempts[1]).toEqual(attempts[0])
+				expect(attempts[0]?.body).toBe(JSON.stringify(body))
+			}
+			if (facade === "promise") {
+				const client = new Checkfu(config)
+				try {
+					await check(async (options) => {
+						await client.agents.create(body, options)
+					})
+				} finally {
+					await client.close()
+				}
+			} else {
+				const runtime = ManagedRuntime.make(CheckfuClient.layerFetch(config))
+				try {
+					await check((options) =>
+						runtime.runPromise(
+							Effect.asVoid(
+								Effect.flatMap(CheckfuClient, (client) => client.agents.create(body, options)),
+							),
+						),
+					)
+				} finally {
+					await runtime.dispose()
+				}
+			}
+		},
+	)
+
+	it.each(["promise", "effect"] as const)(
 		"replays an eligible unkeyed write with the original encoded body in %s",
 		async (facade) => {
 			const firstRequest = Promise.withResolvers<void>()

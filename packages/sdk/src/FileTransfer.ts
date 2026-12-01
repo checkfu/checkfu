@@ -115,8 +115,8 @@ export class EffectFiles extends EffectFilesResource {
 		return unwrapResponse(
 			Effect.gen(function* () {
 				const { body, filename, content_type } = params
-				const bytes = yield* snapshotUploadBytes(body)
 				const key = yield* resolveCallIdempotencyKey(rt, requestOptions)
+				const bytes = yield* snapshotUploadBytes(body)
 				return yield* executeWithRetries(
 					rt,
 					"checkfu.files.upload",

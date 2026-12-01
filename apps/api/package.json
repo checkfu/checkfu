@@ -18,6 +18,7 @@
 		"@alchemy.run/cloudflare": "catalog:",
 		"@alchemy.run/domain": "catalog:",
 		"@checkfu/authoring": "workspace:*",
+		"@checkfu/deepseek-durable-objects": "catalog:",
 		"@checkfu/domain": "workspace:*",
 		"@checkfu/integrations": "catalog:",
 		"@checkfu/native-harness": "workspace:*",
@@ -37,7 +38,6 @@
 		"@platformatic/vfs": "catalog:",
 		"agents": "catalog:",
 		"alchemy": "catalog:",
-		"deepseek-durable-objects": "catalog:",
 		"effect": "catalog:",
 		"modern-tar": "catalog:",
 		"zod": "catalog:"

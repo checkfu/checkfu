@@ -268,20 +268,23 @@ await listed(["vaults:credentials", "list", ...vaultId], credential.id)
 await run(["vaults:credentials", "archive", ...credentialId])
 await run(["vaults:credentials", "delete", ...credentialId])
 
-// Sessions pin references; repository credential replacement must never echo the secret.
-const session = await run(["sessions", "create"], {
-	agent: agent.id,
-	environment_id: environment.id,
-	resources: [
-		{ type: "memory_store", memory_store_id: store.id },
-		{ type: "artifact", artifact_id: artifact.id },
-		{
-			type: "github_repository",
-			url: "https://github.com/checkfu/checkfu",
-			authorization_token: "original_repository_secret",
-		},
-	],
-})
+// The Agent and Environment IDs come from flags while the repository token stays on stdin.
+const session = await run(
+	["sessions", "create", "--agent", agent.id, "--environment-id", environment.id],
+	{
+		resources: [
+			{ type: "memory_store", memory_store_id: store.id },
+			{ type: "artifact", artifact_id: artifact.id },
+			{
+				type: "github_repository",
+				url: "https://github.com/checkfu/checkfu",
+				authorization_token: "original_repository_secret",
+			},
+		],
+	},
+)
+assert.equal(JSON.stringify(session).includes("original_repository_secret"), false)
+assert.deepEqual((await get(`sessions/${session.id}`)).resources, session.resources)
 const sessionId = ["--session-id", session.id]
 const selected = await run([
 	"sessions",

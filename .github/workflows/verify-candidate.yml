@@ -111,7 +111,8 @@ jobs:
     name: Verify (${{ matrix.group }})
     needs: packages
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ (matrix.group == 'harnesses' || matrix.group == 'provider-turns') && 16 || 10 }}
+    # Chrome journeys build and open independent Workerd stages before reporting.
+    timeout-minutes: ${{ (matrix.group == 'browser' || matrix.group == 'harnesses' || matrix.group == 'provider-turns') && 16 || 10 }}
     strategy:
       fail-fast: false
       matrix:

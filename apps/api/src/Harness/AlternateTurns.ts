@@ -460,16 +460,13 @@ export const makeAlternateTurns = (
 			const pending = id === undefined ? undefined : request(id)
 			if (pending !== undefined) {
 				reported(pending.operationId)
-				if (fence.isCancelled(pending.operationId)) {
+				const cancelled = fence.isCancelled(pending.operationId)
+				if (cancelled) {
 					await abort(pending.operationId)
-					return
-				}
-				if (pendingPause(pending.operationId) !== undefined) {
-					return
 				}
 				if (pending.harness === "opencode") {
 					await (await getDriver(pending)).alarm()
-				} else {
+				} else if (!cancelled && pendingPause(pending.operationId) === undefined) {
 					await run(pending)
 				}
 			}

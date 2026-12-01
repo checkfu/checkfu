@@ -6,6 +6,8 @@ import type { SessionRequest } from "@opencode/plugin/promise/session"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/domain/Session/SessionTypes"
 import { truncateText } from "@checkfu/domain/Session/TextBounds"
 import { SESSION_OUTPUTS_PATH } from "../Workspace/SessionOutputs.ts"
+import type { CapabilityStartContext, LifecycleJobContext } from "agents/lifecycle"
+import { OpenCodeReceiptRecovery } from "./OpenCodeReceiptRecovery.ts"
 import { openCodeRequestUsage } from "./OpenCodeRequestUsage.ts"
 import type { HarnessTurnRequest } from "./TurnContract.ts"
 import type { StartRuntimePreview } from "./TurnPreviews.ts"
@@ -18,6 +20,7 @@ import { openCodeOperationOf, openCodeToolPauses } from "./OpenCodeToolPauses.ts
 
 const PROVIDER = "checkfu"
 const PROVIDER_PACKAGE = "@opencode/ai/providers/anthropic"
+type OpenCodeToolRegistry = { reload?: () => Promise<void> }
 const messageIdOf = (operationId: string) => `msg_${nativeOperationId(operationId)}`
 const isMissingMessage = Schema.is(Schema.TaggedStruct("MessageNotFoundError", {}))
 const decodeJsonObject = Schema.decodeUnknownSync(Schema.JsonObject)
@@ -69,14 +72,20 @@ export const openOpenCode = async (options: {
 	const providerID = Provider.ID.make(PROVIDER)
 	const modelID = Model.ID.make(options.first.modelId)
 	const pauses = openCodeToolPauses(options.ctx.storage, options.tools)
+	let resumeStartup: (() => Promise<void>) | undefined
+	const receiptRecovery = new OpenCodeReceiptRecovery(async () => {
+		await options.usage.receipts.recover()
+		await resumeStartup?.()
+	})
+	const lifecycle = new Lifecycle({ ctx: options.ctx }).use(receiptRecovery)
 	const baseURL = (options.baseUrl ?? DEFAULT_ANTHROPIC_BASE_URL) + "/v1"
 	const usage = openCodeRequestUsage({
 		...options.usage,
 		endpoint: new URL(baseURL + "/messages"),
 		readRequest: options.readRequest,
 		ownsRequest: pauses.ownsRequest,
+		scheduleRecovery: () => receiptRecovery.schedule(),
 	})
-	await usage.recover()
 	const foregroundContext = (request: SessionRequest) => {
 		if (request.sessionID !== ROOT_SESSION) {
 			return
@@ -106,13 +115,67 @@ export const openOpenCode = async (options: {
 		}
 		return restored
 	}
-	let tools = await options.tools.list(options.first)
-	let catalogOperation = options.first.operationId
-	let reloadTools: (() => Promise<void>) | undefined
-	const harness = new OpenCodeHarness({
+	let tools: Awaited<ReturnType<HarnessToolHost["list"]>> = []
+	let catalogOperation: string | undefined
+	const loadTools = async (
+		request: HarnessTurnRequest,
+		assertCurrent: () => void,
+		signal?: AbortSignal,
+	) => {
+		const declarations = await options.tools.list(request, signal)
+		assertCurrent()
+		tools = declarations
+	}
+	let registry: OpenCodeToolRegistry = {}
+	class CheckfuOpenCodeHarness extends OpenCodeHarness {
+		override async onStart(context: CapabilityStartContext): Promise<void> {
+			if (pauses.isBlocked()) {
+				return
+			}
+			if (receiptRecovery.nextAttemptAt() !== undefined) {
+				// Settle the queued receipt before SDK startup can block on tool discovery.
+				resumeStartup = async () => {
+					if (!pauses.isBlocked()) {
+						await super.onStart(context)
+					}
+					resumeStartup = undefined
+				}
+				return
+			}
+			await super.onStart(context)
+		}
+
+		override async onJob(context: LifecycleJobContext) {
+			if (context.job.recoveryLoop) {
+				if (pauses.isBlocked()) {
+					return
+				}
+				if (resumeStartup !== undefined) {
+					// Preserve inbox wakes that SDK startup would not re-enqueue.
+					const retryAt = receiptRecovery.nextAttemptAt() ?? Date.now()
+					return { rescheduleAt: Math.max(retryAt + 1, Date.now() + 1000) }
+				}
+			}
+			return super.onJob(context)
+		}
+	}
+	const harness = new CheckfuOpenCodeHarness({
 		defaults: { model: { providerID, id: modelID } },
-		opencode: ({ storage }: { readonly storage: typeof options.ctx.storage }) =>
-			OpenCodeWorkerd.create({
+		opencode: async ({ storage }: { readonly storage: typeof options.ctx.storage }) => {
+			const currentRegistry: typeof registry = {}
+			registry = currentRegistry
+			const operation = pauses.active()
+			const initial =
+				(operation === undefined ? undefined : options.readRequest(operation)) ?? options.first
+			const hydrate = !pauses.isBlocked() && catalogOperation !== initial.operationId
+			if (hydrate) {
+				await loadTools(initial, () => {
+					if (pauses.isBlocked() || pauses.active() !== operation) {
+						throw new Error("OpenCode's active operation changed during startup.")
+					}
+				})
+			}
+			const opened = await OpenCodeWorkerd.create({
 				storage,
 				models: { fetch: false, snapshot: false },
 				fetch: usage.fetch,
@@ -192,7 +255,7 @@ export const openOpenCode = async (options: {
 								pauses.recordCompactionOwner(checkpoint.id, boundary)
 								usage.mark(request, boundary)
 							})
-							reloadTools = () => context.tool.reload()
+							currentRegistry.reload = () => context.tool.reload()
 							await context.tool.transform((editor) => {
 								for (const existing of editor.list()) {
 									editor.remove(existing.id)
@@ -263,9 +326,14 @@ export const openOpenCode = async (options: {
 						},
 					},
 				],
-			}),
+			})
+			if (hydrate) {
+				catalogOperation = initial.operationId
+			}
+			return opened
+		},
 	})
-	const lifecycle = new Lifecycle({ ctx: options.ctx }).use(harness)
+	lifecycle.use(harness)
 	let previewController: AbortController | undefined
 	const closePreviews = () => {
 		previewController?.abort()
@@ -352,18 +420,18 @@ export const openOpenCode = async (options: {
 		if (catalogOperation === request.operationId) {
 			return
 		}
-		const declarations = await options.tools.list(request, signal)
-		assertActive(request, signal)
 		await harness.use(async () => {
 			assertActive(request, signal)
-			if (reloadTools === undefined) {
-				throw new Error("OpenCode did not initialize the Checkfu tool registry.")
+			if (catalogOperation === request.operationId) {
+				return
 			}
-			tools = declarations
-			await reloadTools()
+			await loadTools(request, () => assertActive(request, signal), signal)
+			// A cold host can open for abort before it initializes the plugin. Its first
+			// tool transform will read the declarations loaded here.
+			await registry.reload?.()
+			assertActive(request, signal)
+			catalogOperation = request.operationId
 		})
-		assertActive(request, signal)
-		catalogOperation = request.operationId
 	}
 	return {
 		submit: async (request, signal) => {
@@ -473,6 +541,17 @@ export const openOpenCode = async (options: {
 			}
 		},
 		abort: (id) => harness.abort({ operationId: pauses.cancel(id) }),
-		alarm: () => (pauses.isBlocked() ? Promise.resolve() : lifecycle.alarm()),
+		alarm: async () => {
+			if (receiptRecovery.nextAttemptAt() === undefined) {
+				try {
+					await usage.recover()
+				} catch (error) {
+					if (receiptRecovery.nextAttemptAt() === undefined) {
+						throw error
+					}
+				}
+			}
+			await lifecycle.alarm()
+		},
 	}
 }

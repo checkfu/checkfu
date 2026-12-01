@@ -3,7 +3,7 @@ import type { IsoDateTimes } from "./Boundary.ts"
 import { CREDENTIAL_FORMAT_HEADER, hasCredentialFormat } from "./CredentialRepresentation.ts"
 import { ERROR_CODES } from "./ErrorCodes.ts"
 import type { ErrorCode } from "./ErrorCodes.ts"
-import { CLIENT_EVENT_ID_MESSAGE, isClientEventId } from "./IdempotencyKey.ts"
+import { idempotencyHeaderError } from "./IdempotencyKey.ts"
 import { MAX_EVENTS_BODY_BYTES } from "./Limits.ts"
 import { SDK_OPERATION_BINDINGS } from "./generated/OperationBindings.ts"
 import type { CheckfuOperations } from "./generated/Resources.ts"
@@ -314,8 +314,9 @@ export const createFetchClient = (options: FetchClientOptions = {}): FetchClient
 					`${operationId} takes no idempotency key; retrying it with one would not prevent a duplicate.`,
 				)
 			}
-			if (!isClientEventId(fields.idempotencyKey)) {
-				throw new Error(`Invalid idempotencyKey: ${CLIENT_EVENT_ID_MESSAGE}.`)
+			const error = idempotencyHeaderError(fields.idempotencyKey)
+			if (error !== undefined) {
+				throw new Error(`Invalid idempotencyKey: ${error}.`)
 			}
 			headers.set("idempotency-key", fields.idempotencyKey)
 		} else if (binding.requiresIdempotencyKey) {

@@ -13,6 +13,7 @@ import type * as HttpClientResponse from "effect/http/HttpClientResponse"
 import * as Option from "effect/Option"
 import type * as Path from "effect/Path"
 import * as Schema from "effect/Schema"
+import * as SchemaAST from "effect/SchemaAST"
 import type * as Stdio from "effect/Stdio"
 import * as Stream from "effect/Stream"
 import { formatClientError, usageError } from "./Errors.ts"
@@ -147,9 +148,17 @@ const unwrapFlagValue = (
 ): Option.Option<string | number | boolean | ReadonlyArray<string>> =>
 	raw === undefined ? Option.none() : Option.isOption(raw) ? raw : Option.some(raw)
 
+const payloadFieldNames = (ast: SchemaAST.AST): ReadonlyArray<PropertyKey> => {
+	if (SchemaAST.isObjects(ast)) {
+		return ast.propertySignatures.map(({ name }) => name)
+	}
+	return SchemaAST.isUnion(ast) ? ast.types.flatMap(payloadFieldNames) : []
+}
+
 const collectRequestParts = (
 	spec: GeneratedOperationDescriptor,
 	rawFlags: RawFlagsRecord,
+	payloadSchema?: Schema.Top,
 ): Effect.Effect<RequestParts, CliFailure, FileSystem.FileSystem | Stdio.Stdio> =>
 	Effect.gen(function* () {
 		const params: Record<string, string> = {}
@@ -169,9 +178,6 @@ const collectRequestParts = (
 						`Provide ${repeatFlag.wireName} via either --${repeatFlag.flagName} or stdin, not both.`,
 					)
 				}
-				const bodyFields = new Set(
-					spec.flags.filter((fl) => fl.location === "body").map((fl) => fl.wireName),
-				)
 				if (items.length > 0) {
 					const parsed: Array<StructuredValue> = []
 					for (const [index, entry] of items.entries()) {
@@ -188,13 +194,17 @@ const collectRequestParts = (
 					const val = stdinVal.value
 					if (Array.isArray(val)) {
 						body = { [repeatFlag.wireName]: val }
-					} else if (
-						isPlainRecord(val) &&
-						(Object.keys(val).length === 0 || Object.keys(val).some((key) => bodyFields.has(key)))
-					) {
-						body = Object.fromEntries(Object.entries(val))
 					} else if (isPlainRecord(val)) {
-						body = { [repeatFlag.wireName]: [val] }
+						// The payload can declare fields that are accepted only through stdin.
+						const fields =
+							payloadSchema === undefined
+								? []
+								: payloadFieldNames(SchemaAST.toEncoded(payloadSchema.ast))
+						const keys = Object.keys(val)
+						body =
+							keys.length === 0 || keys.some((key) => fields.includes(key))
+								? Object.fromEntries(Object.entries(val))
+								: { [repeatFlag.wireName]: [val] }
 					} else {
 						return yield* usageError(
 							`Expected stdin to be { ${repeatFlag.wireName}: [...] }, an array, or a single item object.`,
@@ -295,7 +305,14 @@ export const invokeGeneratedOperation = (
 > =>
 	Effect.gen(function* () {
 		const endpoint = yield* lookupEndpoint(spec.apiGroup, spec.apiEndpoint)
-		const parts = yield* collectRequestParts(spec, rawFlags)
+		const jsonEntry = endpoint.payload.get("application/json")
+		const payloadSchema =
+			jsonEntry === undefined
+				? undefined
+				: jsonEntry.schemas.length === 1
+					? jsonEntry.schemas[0]
+					: Schema.Union(jsonEntry.schemas)
+		const parts = yield* collectRequestParts(spec, rawFlags, payloadSchema)
 
 		const request: RuntimeClientRequest = {}
 		if (endpoint.params !== undefined) {
@@ -309,13 +326,15 @@ export const invokeGeneratedOperation = (
 			request.query = yield* decodeWithTop(endpoint.query, parts.query, `${spec.cliLabel} query`)
 		}
 		if (spec.hasBody) {
-			const jsonEntry = endpoint.payload.get("application/json")
-			if (jsonEntry !== undefined) {
-				const schema =
-					jsonEntry.schemas.length === 1 ? jsonEntry.schemas[0] : Schema.Union(jsonEntry.schemas)
-				request.payload = yield* decodeWithTop(schema, parts.body, `${spec.cliLabel} payload`, {
-					onExcessProperty: "error",
-				})
+			if (payloadSchema !== undefined) {
+				request.payload = yield* decodeWithTop(
+					payloadSchema,
+					parts.body,
+					`${spec.cliLabel} payload`,
+					{
+						onExcessProperty: "error",
+					},
+				)
 			} else {
 				request.payload = parts.body
 			}
