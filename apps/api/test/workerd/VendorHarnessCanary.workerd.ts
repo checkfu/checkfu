@@ -1,3 +1,4 @@
+import type { ModelRequestUsage } from "@checkfu/sdk/ModelUsageLedger"
 import { once } from "node:events"
 import { createServer } from "node:http"
 import { text } from "node:stream/consumers"
@@ -13,9 +14,13 @@ const model = "openrouter/deepseek/deepseek-v4.1-flash"
 const order = { order: "canary-42" }
 const receipt = "CHECKFU_VENDOR_CANARY_RECEIPT"
 
+function isSettledOpenRouterReceipt(row: typeof ModelRequestUsage.Encoded) {
+	return row.provider === "openrouter" && row.status === "settled" && row.usage !== null
+}
+
 it.runIf(process.env["CHECKFU_VENDOR_HARNESS_CANARY"] === "1")(
 	"runs Antigravity and unified Grok Build against OpenRouter and resumes after a same-stage restart",
-	{ timeout: 480_000 },
+	{ timeout: 660_000 },
 	async () => {
 		const key = process.env["OPENROUTER_API_KEY"]
 		if (key === undefined) {
@@ -83,6 +88,13 @@ it.runIf(process.env["CHECKFU_VENDOR_HARNESS_CANARY"] === "1")(
 				agentId: () => "",
 				environmentId: () => "",
 			})
+			const receipts = async (session: string) => {
+				const response = await helpers.apiJson<{
+					readonly data: ReadonlyArray<typeof ModelRequestUsage.Encoded>
+				}>(`/v1/sessions/${session}/usage/requests`)
+				expect(response.status).toBe(200)
+				return response.body.data
+			}
 			const environment = await helpers.createResource("/v1/environments", {
 				name: "Vendor canary",
 			})
@@ -130,10 +142,20 @@ it.runIf(process.env["CHECKFU_VENDOR_HARNESS_CANARY"] === "1")(
 					(await helpers.listAllEvents(session.id)).find(
 						(event) => event.type === "agent.custom_tool_use",
 					)
-				await expect.poll(async () => (await tool())?.input, { timeout: 100_000 }).toEqual(order)
+				await expect
+					.poll(async () => (await tool())?.input, { timeout: 100_000, message: harness })
+					.toEqual(order)
 				const id = (await tool())?.tool_use_id
 				expect(id, harness).toBeDefined()
-				pending.push({ harness, session: session.id, id, events })
+				await expect
+					.poll(async () => (await receipts(session.id)).some(isSettledOpenRouterReceipt), {
+						timeout: 45_000,
+						interval: 1000,
+						message: `${harness} usage before restart`,
+					})
+					.toBe(true)
+				const beforeRestart = await receipts(session.id)
+				pending.push({ harness, session: session.id, id, events, beforeRestart })
 			}
 			const stage = worker.stage
 			await worker.crash()
@@ -161,7 +183,7 @@ it.runIf(process.env["CHECKFU_VENDOR_HARNESS_CANARY"] === "1")(
 						async () =>
 							(await committed()).findLast((event) => event.type === "agent.message")?.content?.[0]
 								?.text,
-						{ timeout: 100_000 },
+						{ timeout: 100_000, message: entry.harness },
 					)
 					.toBe(receipt)
 				const events = await committed()
@@ -173,20 +195,27 @@ it.runIf(process.env["CHECKFU_VENDOR_HARNESS_CANARY"] === "1")(
 					events.filter((event) => event.type === "session.error"),
 					entry.harness,
 				).toEqual([])
-				const receipts = async () =>
-					(
-						await helpers.apiJson<{
-							readonly data: ReadonlyArray<{ readonly provider: string; readonly status: string }>
-						}>(`/v1/sessions/${entry.session}/usage/requests`)
-					).body.data
+				const originalIds = new Set(entry.beforeRestart.map(({ id }) => id))
 				await expect
 					.poll(
 						async () =>
-							(await receipts()).filter(
-								(row) => row.provider === "openrouter" && row.status === "settled",
-							).length,
+							(await receipts(entry.session)).some(
+								(row) => !originalIds.has(row.id) && isSettledOpenRouterReceipt(row),
+							),
+						{
+							timeout: 45_000,
+							interval: 1000,
+							message: `${entry.harness} usage after resume`,
+						},
 					)
-					.toBeGreaterThanOrEqual(2)
+					.toBe(true)
+				const afterResume = await receipts(entry.session)
+				for (const original of entry.beforeRestart.filter(({ status }) => status === "settled")) {
+					expect(
+						afterResume.find(({ id }) => id === original.id),
+						entry.harness,
+					).toEqual(original)
+				}
 			}
 			expect(unrelated.requests).toHaveLength(0)
 		} finally {
