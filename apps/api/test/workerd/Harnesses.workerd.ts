@@ -16,7 +16,7 @@ import { afterAll, beforeAll, expect, it } from "vitest"
 import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
 import { startFakeMcpServer } from "./FakeMcpServer.ts"
-import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
+import { codexToolOutputs, startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import type { FakeOpenAIAction, RecordedOpenAIRequest } from "./FakeOpenAIResponsesServer.ts"
 import {
 	aliasOf,
@@ -176,16 +176,6 @@ const productCustomAnswer = (request: CustomHarnessRequest): CustomHarnessRespon
 		: { version: 1, type: "reply", text: step.text }
 }
 
-const isOutput = Schema.is(
-	Schema.Struct({ type: Schema.Literal("function_call_output"), output: Schema.String }),
-)
-const codexOutputs = (request: RecordedOpenAIRequest) => {
-	const input = request.body["input"]
-	return Schema.is(Schema.Array(Schema.Unknown))(input)
-		? input.flatMap((item) => (isOutput(item) ? [item.output] : []))
-		: []
-}
-
 const nativeHistory = {
 	seed: "Remember that the release marker is juniper.",
 	reply: "I will remember juniper.",
@@ -279,7 +269,7 @@ const productOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction =
 			const call = durableToolScript((prompt) => request.userTexts.includes(prompt))
 			if (call !== undefined) {
 				const tool = request.toolNames.find((name) => aliasOf(name) === call.tool)
-				const result = codexOutputs(request).at(-1)
+				const result = codexToolOutputs(request).at(-1)
 				if (tool !== undefined) {
 					return result === undefined
 						? { kind: "tool_call", name: tool, callId: call.id, arguments: call.input }
@@ -289,7 +279,7 @@ const productOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction =
 		}
 		return { kind: "http_error", status: 400, message: "Unknown scripted request." }
 	}
-	const outputs = codex ? codexOutputs(request) : request.toolOutputs.slice(1)
+	const outputs = codex ? codexToolOutputs(request) : request.toolOutputs.slice(1)
 	if (!codex && request.toolOutputs.length === 0) {
 		return { kind: "tool_call", name: "tool_search", arguments: { query: "echo lookup" } }
 	}
