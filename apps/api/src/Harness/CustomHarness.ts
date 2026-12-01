@@ -104,7 +104,7 @@ const readBody = (body: ReadableStream<Uint8Array>): StepBody =>
 const streamedOutcome = (body: StepBody, preview: RuntimeResponsePreview | undefined) =>
 	body.pipe(
 		Stream.pipeThroughChannel(Ndjson.decode({ ignoreEmptyLines: true })),
-		Stream.mapEffect(decodeFrame),
+		Stream.mapEffect((frame) => decodeFrame(frame)),
 		Stream.runFoldEffect(
 			(): CustomHarnessResponse | undefined => undefined,
 			(terminal, frame) => {

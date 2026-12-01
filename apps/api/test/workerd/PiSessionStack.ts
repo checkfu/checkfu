@@ -1,3 +1,4 @@
+import type { SendSessionEventsResponse } from "@checkfu/sdk/Api"
 import { CREDENTIAL_FORMAT_HEADER } from "@checkfu/sdk/CredentialRepresentation"
 import { expect } from "vitest"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
@@ -154,14 +155,58 @@ export const piSessionHelpers = (at: {
 	}
 
 	const replyAfterTurn = async (sessionId: string, text: string, number: number) => {
-		const sent = await apiJson(`/v1/sessions/${sessionId}/events`, {
+		const path = `/v1/sessions/${sessionId}/events`
+		const sent = await apiJson<typeof SendSessionEventsResponse.Encoded>(path, {
 			method: "POST",
 			body: { events: [{ type: "user.message", content: [{ type: "text", text }] }] },
 		})
 		expect(sent.status).toBe(200)
+		const event = sent.body.data[0]
+		if (event?.type !== "user.message" || event.turn !== number) {
+			throw new Error(`Expected a user message receipt for Session ${sessionId} turn ${number}.`)
+		}
 		await waitForSession(sessionId, (s) => s.status === "idle" && s.turn === number, 240_000)
-		const replies = (await listAllEvents(sessionId)).filter((e) => e.type === "agent.message")
-		return replies.at(-1)?.content?.[0]?.text ?? ""
+		let reply: string | undefined
+		await expect
+			.poll(
+				async () => {
+					const query = new URLSearchParams({ order: "desc", limit: "100" })
+					for (const type of ["session.status_idle", "agent.message", "user.message"]) {
+						query.append("types[]", type)
+					}
+					let finished = false
+					let lastMessage: SessionEventItem | undefined
+					for (;;) {
+						const page = await apiJson<{
+							readonly data: ReadonlyArray<SessionEventItem>
+							readonly next_page: string | null
+						}>(`${path}?${query}`)
+						expect(page.status).toBe(200)
+						for (const recorded of page.body.data) {
+							if (recorded.id === event.id) {
+								if (!finished) {
+									return undefined
+								}
+								reply = lastMessage?.content?.[0]?.text ?? ""
+								return reply
+							}
+							if (recorded.type === "session.status_idle" && recorded.turn === number) {
+								finished ||= recorded.stop_reason?.type !== "requires_action"
+							}
+							if (finished && recorded.type === "agent.message") {
+								lastMessage ??= recorded
+							}
+						}
+						if (page.body.next_page === null) {
+							return undefined
+						}
+						query.set("page", page.body.next_page)
+					}
+				},
+				{ timeout: 20_000, message: `Wait for Session ${sessionId} turn ${number} in history` },
+			)
+			.toBeTypeOf("string")
+		return reply ?? ""
 	}
 
 	const outputsAt = async (sessionId: string, turn: number): Promise<SavedOutputs> => {

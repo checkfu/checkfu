@@ -1619,6 +1619,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Workspace data tools run inside the Session harness and are verified through HTTP",
 	},
 	{
+		id: "session-runtime-published-text",
+		feature: "session-runtime-context",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise: "Preserve the exact published assistant text when reopening and changing harnesses",
+		surfaces: ["api"],
+		boundary:
+			"Authenticated HTTP, same-stage Workerd restart and an independent custom endpoint comparing the exact prior text and message roles after a runtime change.",
+	},
+	{
 		id: "session-runtime-selection",
 		feature: "session-runtime-context",
 		group: "harnesses",
