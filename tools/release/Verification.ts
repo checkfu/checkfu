@@ -1829,7 +1829,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "mixed-mount-capacity",
-		group: "machines",
+		group: "provider-turns",
 		file: suite.mountedAdmission,
 		promise: "Refuse retirement at every mixed mount position and admit the repaired request once",
 		surfaces: ["api"],
