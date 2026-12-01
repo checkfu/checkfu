@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { expect, it } from "vitest"
-import { until, withChrome } from "./helpers/Chrome.ts"
+import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
@@ -214,6 +214,217 @@ it.skipIf(!required && !chrome)(
 					expect(
 						await evaluate<boolean>('document.getElementById("created-endpoint-secret") === null'),
 					).toBe(true)
+				}),
+			apiKey,
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
+	"recovers from an uncertain endpoint create before deliberately replacing it",
+	{ timeout: 75_000, tags: ["acceptance", "browser-incoming-recovery"] },
+	async () => {
+		assert.ok(chrome, "Set CHROME_PATH to verify endpoint recovery in Chrome.")
+		const apiKey = "ck_incoming_recovery_fixture"
+		const automation = {
+			id: "aut_000000000000000000000001",
+			name: "Issue triage",
+			status: "active",
+			archived_at: null,
+		}
+		const binding = (sequence: number) => {
+			const id = `inb_${String(sequence).padStart(24, "0")}`
+			return { id, path: `/v1/incoming/${id}`, type: "github", automation_id: automation.id }
+		}
+		const lost = binding(1)
+		const incomplete = binding(2)
+		const independent = binding(3)
+		const replacement = binding(4)
+		const later = binding(5)
+		const signingSecret = "fixture_replacement_signing_secret"
+		const inventory = new Map<string, ReturnType<typeof binding>>()
+		let showInventory = false
+		let reads = 0
+		let creates = 0
+		const revoked: Array<string> = []
+		const forward: typeof fetch = async (input, init) => {
+			const request = new Request(input, init)
+			expect(request.headers.get("authorization")).toBe(`Bearer ${apiKey}`)
+			const { pathname } = new URL(request.url)
+			if (pathname === "/v1/inbound_bindings" && request.method === "POST") {
+				expect(await request.json()).toMatchObject({
+					type: "github",
+					automation_id: automation.id,
+					repository_id: "1234",
+				})
+				switch (++creates) {
+					case 1:
+						return Response.json({ error: { message: "Request refused" } }, { status: 400 })
+					case 2:
+						inventory.set(lost.id, lost)
+						return new Response(null, { status: 502 })
+					case 3:
+						inventory.set(incomplete.id, incomplete)
+						return Response.json(incomplete, { status: 201 })
+					case 4:
+						inventory.set(replacement.id, replacement)
+						return Response.json({ ...replacement, signing_secret: signingSecret }, { status: 201 })
+					case 5:
+						inventory.set(later.id, later)
+						return new Response(null, { status: 502 })
+					default:
+						throw new Error("Unexpected extra endpoint create.")
+				}
+			}
+			if (request.method === "DELETE" && pathname.startsWith("/v1/inbound_bindings/")) {
+				const id = pathname.slice("/v1/inbound_bindings/".length)
+				revoked.push(id)
+				inventory.delete(id)
+				return new Response(null, { status: 204 })
+			}
+			if (pathname === "/v1/inbound_bindings") {
+				reads++
+				return Response.json({
+					data: showInventory ? [...inventory.values()] : [],
+					next_cursor: null,
+				})
+			}
+			if (pathname === `/v1/automations/${automation.id}`) {
+				return Response.json(automation)
+			}
+			return Response.json({
+				data: pathname === "/v1/automations" ? [automation] : [],
+				next_page: null,
+			})
+		}
+
+		await withDashboard(
+			forward,
+			(origin) =>
+				withChrome(chrome, async (browser) => {
+					const { evaluate, send } = browser
+					const click = (label: string) =>
+						until(
+							() =>
+								evaluate<boolean>(`[...document.querySelectorAll("button")].some(button => {
+									if (button.matches(":disabled") || button.textContent.trim() !== ${JSON.stringify(label)}) return false
+									button.click()
+									return true
+								})`),
+							label,
+						)
+					const contains = (text: string) =>
+						until(
+							() => evaluate<boolean>(`document.body.innerText.includes(${JSON.stringify(text)})`),
+							text,
+						)
+					const inventoryHas = (id: string) =>
+						until(
+							() =>
+								evaluate<boolean>(
+									`Boolean(document.querySelector(${JSON.stringify(`#${id}-endpoint-url`)}))`,
+								),
+							`the inventory row for ${id}`,
+						)
+					await send("Page.navigate", {
+						url: `${origin}/integrations?source=github&automation=${automation.id}`,
+					})
+					await enterDashboardKey(browser, apiKey)
+					await click("Sign in")
+					const fillRepository = async () => {
+						await until(
+							() =>
+								evaluate<boolean>(`(() => {
+									const field = document.querySelector("#incoming-repository_id")
+									if (!field) return false
+									field.focus()
+									return document.activeElement === field
+								})()`),
+							"the repository field",
+						)
+						await send("Input.insertText", { text: "1234" })
+					}
+					await fillRepository()
+					await click("Create endpoint")
+					await contains("The integration request failed (400).")
+					expect(creates).toBe(1)
+					expect(inventory.size).toBe(0)
+
+					await click("Create endpoint")
+					await contains("Endpoint creation outcome is unknown.")
+					expect(
+						await evaluate<boolean>(
+							'[...document.querySelectorAll("[role=alert]")].some(alert => alert.textContent.includes("Endpoint creation outcome is unknown."))',
+						),
+					).toBe(true)
+					expect(
+						await evaluate<string>('document.querySelector("#incoming-repository_id").value'),
+					).toBe("1234")
+					expect(
+						await evaluate<boolean>(
+							'document.querySelector("form button[type=submit]").matches(":disabled")',
+						),
+					).toBe(true)
+					expect(creates).toBe(2)
+					inventory.set(independent.id, independent)
+					showInventory = true
+					const before = reads
+					await click("Refresh endpoint list")
+					await inventoryHas(lost.id)
+					await inventoryHas(independent.id)
+					expect(reads).toBeGreaterThan(before)
+					expect(creates).toBe(2)
+					expect(revoked).toEqual([])
+
+					await click("Allow replacement")
+					expect(creates).toBe(2)
+					await click("Create endpoint")
+					await contains(`The reply identified endpoint ${incomplete.id}.`)
+					await inventoryHas(incomplete.id)
+					expect(creates).toBe(3)
+					expect(
+						await evaluate<boolean>('document.querySelector("#created-endpoint-secret") === null'),
+					).toBe(true)
+					await until(
+						() =>
+							evaluate<boolean>(`(() => {
+								const endpoint = document.getElementById(${JSON.stringify(incomplete.id)})
+								const revoke = endpoint?.querySelector("button")
+								if (revoke?.textContent.trim() !== "Revoke") return false
+								revoke.click()
+								return true
+							})()`),
+						"the revoke control for the identified endpoint",
+					)
+					await click("Revoke endpoint")
+					await until(() => revoked.length === 1, "the chosen revocation")
+					expect(revoked).toEqual([incomplete.id])
+					expect(inventory.has(independent.id)).toBe(true)
+
+					await click("Allow replacement")
+					expect(creates).toBe(3)
+					await click("Create endpoint")
+					await contains("GitHub endpoint created")
+					expect(
+						await evaluate<string>('document.querySelector("#created-endpoint-secret").value'),
+					).toBe(signingSecret)
+					expect(
+						await evaluate<boolean>(
+							'document.querySelector("form button[type=submit]").matches(":disabled")',
+						),
+					).toBe(true)
+					expect(creates).toBe(4)
+					await click("Done")
+					expect(
+						await evaluate<boolean>('document.querySelector("#created-endpoint-secret") === null'),
+					).toBe(true)
+					await fillRepository()
+					await click("Create endpoint")
+					await contains("Endpoint creation outcome is unknown.")
+					expect(
+						await evaluate<boolean>('document.querySelector("#created-endpoint-secret") === null'),
+					).toBe(true)
+					expect(creates).toBe(5)
 				}),
 			apiKey,
 		)

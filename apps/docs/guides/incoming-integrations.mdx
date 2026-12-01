@@ -7,6 +7,14 @@ Open **Integrations**, choose a source, and select an existing automation by nam
 
 You can also start from **Integrations → Browse catalog** and choose **Add endpoint** for a supported trigger or channel. Copy the generated endpoint URL into the sending service and follow the setup instructions for that source. After a test delivery, select **View automation runs** to check the resulting session.
 
+## Recover an uncertain creation
+
+If the Dashboard loses the creation reply, choose **Refresh endpoint list** and look for the endpoint by ID when the reply supplied one. The list shows the endpoint URL and available setup controls. GitHub and signed webhook secrets appear only in the successful creation reply. Linear and Notion use the setup controls on their saved endpoints. Discord uses the saved endpoint URL.
+
+If you need a fresh signing secret or choose to replace the endpoint, select **Allow replacement**, then **Create endpoint**. Revoke an earlier endpoint by selecting its specific row and confirming the revocation. Separate endpoints can share the same settings.
+
+After a successful create, copy the URL and any signing secret, then select **Done** before creating another endpoint.
+
 ## GitHub
 
 1. Choose **GitHub**, enter the numeric repository ID, and select an issue or pull request event. The repository ID is returned by the GitHub repository API, for example `gh api repos/OWNER/REPO --jq .id`.
