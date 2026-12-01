@@ -1,5 +1,6 @@
 import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
 import { automationRunId } from "@checkfu/domain/Automation/Automation.id"
+import { AutomationRunControl } from "@checkfu/domain/Automation/AutomationRunControl.aggregate"
 import { AutomationRunView } from "@checkfu/domain/Automation/AutomationRunView.view"
 import { AutomationView } from "@checkfu/domain/Automation/AutomationView.view"
 import { RunAutomation } from "@checkfu/domain/Automation/RunAutomation.command"
@@ -185,6 +186,7 @@ type Job =
 			readonly until: number
 			readonly run: RunRef | null
 			readonly delivery?: AutomationDelivery
+			readonly lastApproval?: string
 	  } & ({ readonly token: string } | { readonly sealedToken: string }))
 	| { readonly type: "done"; readonly until: number }
 
@@ -195,6 +197,7 @@ const inboundObject = Effect.gen(function* () {
 	const automations = yield* Automation
 	const automationViews = yield* AutomationView
 	const runs = yield* AutomationRunView
+	const controls = yield* AutomationRunControl
 	const sessions = yield* SessionView
 	const digest = yield* Digest.Digest
 	const network = yield* DiscordNetwork
@@ -295,9 +298,32 @@ const inboundObject = Effect.gen(function* () {
 			: discordReplyText([])
 	})
 
-	return { automationViews, start, dispatch, result, network, secrets }
+	const pendingApproval = Effect.fnUntraced(function* (
+		binding: Extract<Binding, { type: "discord" }>,
+		run: RunRef,
+	) {
+		const { wait, stop, cancellation_requested, resolution } = yield* controls.get(
+			automationRunId(targetAutomationId(binding), run.number),
+		)
+		if (
+			wait?.kind !== "approval" ||
+			stop !== undefined ||
+			cancellation_requested === true ||
+			resolution !== null ||
+			wait.deadline <= (yield* Clock.currentTimeMillis)
+		) {
+			return null
+		}
+		const message = wait.message ?? `Approve the action in ${wait.node}.`
+		return {
+			key: `${wait.node}/${wait.visit ?? 1}`,
+			text: `Approval required. Open Workflow approvals in Checkfu.\n\n${message}`,
+		}
+	})
+
+	return { automationViews, start, dispatch, result, pendingApproval, network, secrets }
 }).pipe(
-	Effect.map(({ automationViews, start, dispatch, result, network, secrets }) =>
+	Effect.map(({ automationViews, start, dispatch, result, pendingApproval, network, secrets }) =>
 		Effect.gen(function* () {
 			const { storage } = yield* ObjectState
 			const loadBinding = (id: string) => storage.get<Binding | null>(bindingKey(id))
@@ -395,8 +421,12 @@ const inboundObject = Effect.gen(function* () {
 				if (job.run === null && run !== null) {
 					yield* storage.put(jobKey(id), { ...job, run })
 				}
-				const reply =
+				const final =
 					run === null ? "Checkfu could not start the automation." : yield* result(binding, run)
+				const approval =
+					final === null && run !== null ? yield* pendingApproval(binding, run) : null
+				const reply =
+					final ?? (approval === null || job.lastApproval === approval.key ? null : approval.text)
 				if (reply === null) {
 					const checkedAt = yield* Clock.currentTimeMillis
 					yield* afterAttempt(id, Math.min(job.until, checkedAt + 3000))
@@ -437,6 +467,15 @@ const inboundObject = Effect.gen(function* () {
 				) {
 					const delay = sent.status === 429 ? sent.retryDelay : 3000
 					yield* afterAttempt(id, Math.min(job.until, settledAt + delay))
+					return
+				}
+				if (approval !== null && run !== null) {
+					yield* storage.transaction(
+						Effect.gen(function* () {
+							yield* storage.put(jobKey(id), { ...job, run, lastApproval: approval.key })
+							yield* afterAttempt(id, Math.min(job.until, settledAt + 3000))
+						}),
+					)
 					return
 				}
 				yield* finish(id, job.until)

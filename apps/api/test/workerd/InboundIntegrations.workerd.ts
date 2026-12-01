@@ -413,6 +413,73 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 			})
 			expect(JSON.stringify(discordDelivery.body)).not.toContain("fake_interaction_token")
 
+			const review = await createAutomation("discord-workflow-review", {
+				name: "Review in Discord",
+				agent: agent.id,
+				environment_id: env.id,
+				initial_events: [{ type: "user.message", content: [{ type: "text", text: "Review." }] }],
+				start: "review",
+				nodes: {
+					review: {
+						type: "approve",
+						message: "Review the proposed assignment.",
+						then: { approved: "done", declined: null, timed_out: null },
+					},
+					done: { type: "end", result: "Assignment approved." },
+				},
+			})
+			const reviewChannel = await api.createResource<{ readonly path: string }>(bindings, {
+				type: "discord",
+				automation_id: review.id,
+				application_id: "123",
+				guild_id: "456",
+				channel_id: "789",
+				public_key: publicKey.export({ type: "spki", format: "der" }).subarray(-32).toString("hex"),
+			})
+			const reviewToken = "approval_fixture_token"
+			const reviewAck = await interaction(
+				{ ...command, id: "988", token: reviewToken },
+				reviewChannel.path,
+			)
+			expect(await reviewAck.json()).toEqual({ type: 5, data: { flags: 64 } })
+			const approvalReplies = () =>
+				discord.replies.filter(({ path }) => path.includes(`/${reviewToken}/`))
+			await expect.poll(approvalReplies, { timeout: 30_000 }).toMatchObject([
+				{
+					method: "PATCH",
+					body: {
+						content:
+							"Approval required. Open Workflow approvals in Checkfu.\n\nReview the proposed assignment.",
+						allowed_mentions: { parse: [] },
+					},
+				},
+			])
+			const pendingReview = await api.apiJson<{
+				readonly data: ReadonlyArray<{ readonly id: string }>
+			}>(`/v1/automation_runs?automation_id=${review.id}&wait_kind=approval`)
+			const reviewRun = pendingReview.body.data[0]
+			if (reviewRun === undefined) {
+				throw new Error("The Discord approval was not listed in the workflow inbox.")
+			}
+			expect(
+				(
+					await api.apiJson(`/v1/automation_runs/${reviewRun.id}/approval`, {
+						method: "POST",
+						body: { node: "review", resolution: "approved" },
+					})
+				).status,
+			).toBe(200)
+			await expect.poll(approvalReplies, { timeout: 30_000 }).toMatchObject([
+				{
+					method: "PATCH",
+					body: {
+						content:
+							"Approval required. Open Workflow approvals in Checkfu.\n\nReview the proposed assignment.",
+					},
+				},
+				{ method: "PATCH", body: { content: "Assignment approved." } },
+			])
+
 			const account = "ae69a7ad-9d20-459f-9d46-152f5376b8a3"
 			const anotherAccount = "7a748c43-156f-456a-ab8e-461b4def544b"
 			const token = randomBytes(32).toString("base64url")
