@@ -9,6 +9,11 @@
 	</head>
 	<body>
 		<div id="root"><p role="status">Loading Checkfu…</p></div>
+		<section id="session-restore" aria-label="Dashboard session" hidden>
+			<p role="status">Checking session…</p>
+			<button id="restore-reload" type="button">Reload page</button>
+			<button id="restore-retry" type="button" hidden>Try again</button>
+		</section>
 		<script type="module" src="/src/main.ts"></script>
 	</body>
 </html>
