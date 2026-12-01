@@ -729,8 +729,7 @@ const generateResourcesFile = (
 				if (
 					!op.supportsPending ||
 					op.operationId === "agents.update" ||
-					op.operationId === "automations.update" ||
-					op.operationId === "deployments.update"
+					op.operationId === "automations.update"
 				) {
 					emitRawInvoke()
 					return

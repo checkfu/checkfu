@@ -16,10 +16,14 @@ export const showsChanges = (automation: JsonAutomation, changes: UpdateAutomati
 		changes.initial_events === undefined ||
 			canonicalProjectJson(automation.initial_events) ===
 				canonicalProjectJson(changes.initial_events),
-		changes.schedule?.expression === undefined ||
-			automation.schedule.expression === changes.schedule.expression,
-		changes.schedule?.timezone === undefined ||
-			automation.schedule.timezone === changes.schedule.timezone,
+		changes.schedule === undefined ||
+			(changes.schedule === null
+				? automation.schedule === null
+				: automation.schedule !== null &&
+					(changes.schedule.expression === undefined ||
+						automation.schedule.expression === changes.schedule.expression) &&
+					(changes.schedule.timezone === undefined ||
+						automation.schedule.timezone === changes.schedule.timezone)),
 		changes.resources === undefined ||
 			canonicalProjectJson(automation.resources) === canonicalProjectJson(changes.resources),
 		changes.vault_ids === undefined ||

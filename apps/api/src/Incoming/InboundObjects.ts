@@ -64,18 +64,25 @@ const readInteraction = (bytes: Uint8Array) => {
 	}
 }
 
+type StoredTarget =
+	| { readonly automation_id: InboundBinding["automation_id"] }
+	| { readonly deployment_id: InboundBinding["automation_id"] }
+
+const targetAutomationId = (target: StoredTarget): InboundBinding["automation_id"] =>
+	"automation_id" in target ? target.automation_id : target.deployment_id
+
 type Binding =
-	| (Extract<InboundBindingInput, { type: "webhook" }> &
+	| (Omit<Extract<InboundBindingInput, { type: "webhook" }>, "automation_id"> &
+			StoredTarget &
 			({ readonly secret: string } | { readonly sealed: string }))
-	| Extract<InboundBindingInput, { type: "discord" }>
+	| (Omit<Extract<InboundBindingInput, { type: "discord" }>, "automation_id"> & StoredTarget)
 	| {
 			readonly type: NativeWebhookId
 			readonly account: string
 			readonly sealed: string | null
 			readonly pendingUntil: number | null
 	  }
-type EventRoute = {
-	readonly deployment_id: InboundBinding["deployment_id"]
+type EventRoute = StoredTarget & {
 	readonly event: string
 }
 
@@ -99,7 +106,7 @@ const SETUP_WINDOW_MS = 30 * 60 * 1000
 
 const inboundObject = Effect.gen(function* () {
 	const automations = yield* Automation
-	const deploymentViews = yield* AutomationView
+	const automationViews = yield* AutomationView
 	const runs = yield* AutomationRunView
 	const sessions = yield* SessionView
 	const digest = yield* Digest.Digest
@@ -107,7 +114,7 @@ const inboundObject = Effect.gen(function* () {
 	const secrets = yield* InboundSecrets
 
 	const start = Effect.fnUntraced(function* (
-		id: InboundBinding["deployment_id"],
+		id: InboundBinding["automation_id"],
 		bindingId: string,
 		deliveryId: string,
 	) {
@@ -124,15 +131,15 @@ const inboundObject = Effect.gen(function* () {
 	})
 
 	const dispatch = Effect.fnUntraced(function* (
-		deployment: InboundBinding["deployment_id"],
+		automation: InboundBinding["automation_id"],
 		id: string,
 		delivery: string,
 	) {
-		const run = yield* start(deployment, id, delivery)
+		const run = yield* start(automation, id, delivery)
 		return run === null
-			? response(404, { error: "Deployment not found." })
+			? response(404, { error: "Automation not found." })
 			: response(200, {
-					run_id: automationRunId(deployment, run.number),
+					run_id: automationRunId(automation, run.number),
 					session_id: run.session,
 				})
 	})
@@ -141,11 +148,11 @@ const inboundObject = Effect.gen(function* () {
 		binding: Extract<Binding, { type: "discord" }>,
 		run: RunRef,
 	) {
-		const deployment = Automation.ref(binding.deployment_id)
-		const attempts = yield* runs.list(deployment, { after: run.number - 1, take: 1 })
+		const automation = Automation.ref(targetAutomationId(binding))
+		const attempts = yield* runs.list(automation, { after: run.number - 1, take: 1 })
 		const attempt = attempts.entries[0]?.event
 		if (attempt?.run === run.number && attempt._tag === "automation.run_failed") {
-			return "Checkfu could not start the deployment."
+			return "Checkfu could not start the automation."
 		}
 		const ref = Session.ref(run.session)
 		const ended = yield* sessions.list(ref, {
@@ -172,11 +179,10 @@ const inboundObject = Effect.gen(function* () {
 		return text.trim() === "" ? "The Checkfu run ended without a text reply." : text
 	})
 
-	return { deploymentViews, start, dispatch, result, network, secrets }
+	return { automationViews, start, dispatch, result, network, secrets }
 }).pipe(
-	Effect.map(({ deploymentViews, start, dispatch, result, network, secrets }) =>
+	Effect.map(({ automationViews, start, dispatch, result, network, secrets }) =>
 		Effect.gen(function* () {
-			// Keep protocol tokens inside object storage. Alarm jobs carry only an interaction ID.
 			const { storage } = yield* ObjectState
 			const loadBinding = (id: string) => storage.get<Binding | null>(bindingKey(id))
 			const loadJob = (id: string) => storage.get<Job>(jobKey(id))
@@ -195,8 +201,13 @@ const inboundObject = Effect.gen(function* () {
 							}
 							const id = key.slice(bindingPrefix.length)
 							const path = `/v1/incoming/${id}`
-							if ("deployment_id" in binding) {
-								return { id, path, type: binding.type, deployment_id: binding.deployment_id }
+							if (binding.type === "webhook" || binding.type === "discord") {
+								return {
+									id,
+									path,
+									type: binding.type,
+									automation_id: targetAutomationId(binding),
+								}
 							}
 							const route = yield* storage.get<EventRoute>(routeKey(id))
 							return route === undefined
@@ -209,7 +220,8 @@ const inboundObject = Effect.gen(function* () {
 										...(binding.type === "linear"
 											? { needs_signing_secret: binding.sealed === null }
 											: {}),
-										...route,
+										automation_id: targetAutomationId(route),
+										event: route.event,
 									}
 						}),
 					)
@@ -253,12 +265,12 @@ const inboundObject = Effect.gen(function* () {
 					yield* finish(id, job.until)
 					return
 				}
-				const run = job.run ?? (yield* start(binding.deployment_id, job.binding, id))
+				const run = job.run ?? (yield* start(targetAutomationId(binding), job.binding, id))
 				if (job.run === null && run !== null) {
 					yield* storage.put(jobKey(id), { ...job, run })
 				}
 				const reply =
-					run === null ? "Checkfu could not start the deployment." : yield* result(binding, run)
+					run === null ? "Checkfu could not start the automation." : yield* result(binding, run)
 				if (reply === null) {
 					yield* afterAttempt(id, Math.min(job.until, now + 3000))
 					return
@@ -324,10 +336,10 @@ const inboundObject = Effect.gen(function* () {
 
 			const create = (id: string, input: InboundBindingInput) =>
 				Effect.gen(function* () {
-					const deployment = Option.getOrNull(
-						yield* deploymentViews.get(Automation.ref(input.deployment_id)),
+					const automation = Option.getOrNull(
+						yield* automationViews.get(Automation.ref(input.automation_id)),
 					)
-					if (deployment?.status !== "active") {
+					if (automation?.status !== "active") {
 						return null
 					}
 					const random =
@@ -361,7 +373,7 @@ const inboundObject = Effect.gen(function* () {
 								sealed,
 								pendingUntil,
 							}
-							route = { deployment_id: input.deployment_id, event: input.event }
+							route = { automation_id: input.automation_id, event: input.event }
 					}
 					return yield* storage.transaction(
 						Effect.gen(function* () {
@@ -378,7 +390,7 @@ const inboundObject = Effect.gen(function* () {
 							return {
 								id,
 								type: input.type,
-								deployment_id: input.deployment_id,
+								automation_id: input.automation_id,
 								path: `/v1/incoming/${id}`,
 								...(random === null ? {} : { signing_secret: random }),
 							} satisfies InboundBinding
@@ -474,7 +486,7 @@ const inboundObject = Effect.gen(function* () {
 						if ((yield* loadBinding(id))?.type !== "webhook") {
 							return missing
 						}
-						return yield* dispatch(binding.deployment_id, id, delivery)
+						return yield* dispatch(targetAutomationId(binding), id, delivery)
 					}
 					if (binding.type !== "discord") {
 						if (binding.type === "notion" && binding.pendingUntil !== null) {
@@ -533,7 +545,7 @@ const inboundObject = Effect.gen(function* () {
 						) {
 							return response(200, { status: "ignored" })
 						}
-						return yield* dispatch(route.deployment_id, id, delivery.id)
+						return yield* dispatch(targetAutomationId(route), id, delivery.id)
 					}
 					const verified = yield* Effect.promise(() =>
 						verifyDiscordInteraction(bytes, signedHeaders, binding.public_key, now),

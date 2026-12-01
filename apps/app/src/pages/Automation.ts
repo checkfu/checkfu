@@ -361,35 +361,6 @@ export const Automation = Html.component({
 								.on("click", Message.MoreRuns())
 								.children(runs.more._tag === "Failed" ? "Retry older runs" : "Older runs"),
 				)
-			if (automation.type === "deployment") {
-				const status = automation.archived_at === null ? automation.status : "archived"
-				const endpoint = hrefWith("/integrations", { automation: automation.id })
-				return h.div.attrs(sx(styles.main)).children(
-					PageHeader(h, {
-						title: automation.name,
-						id: automation.id,
-						breadcrumb: [link("/integrations", "Integrations")],
-						...(automation.description === null ? {} : { description: automation.description }),
-						...(status === "active"
-							? {
-									actions: [
-										actionLink(h, endpoint, Message.Link({ href: endpoint }), "outline").children(
-											"Connect endpoint",
-										),
-									],
-								}
-							: {}),
-						accessory: [
-							Chip(
-								h,
-								status,
-								status === "archived" ? "gray" : status === "active" ? "green" : "yellow",
-							),
-						],
-					}),
-					renderRuns(automation.schedule?.timezone ?? "UTC"),
-				)
-			}
 			const archived = automation.status === "archived"
 			const busy = model.pending || model.receipt !== null
 			const agent = valueOf(h.queries.agent)
@@ -411,7 +382,7 @@ export const Automation = Html.component({
 					.children(label)
 			const guidance =
 				automation.status === "paused" ? pauseGuidance(automation.pause_reason) : undefined
-			const zone = automation.schedule.timezone
+			const zone = automation.schedule?.timezone ?? "UTC"
 			const queued = model.queuedRun
 			const endpoint = hrefWith("/integrations", { automation: automation.id })
 			const stillQueued = queued !== null && !runs?.items.some(({ run }) => run === queued)
@@ -515,11 +486,17 @@ export const Automation = Html.component({
 											shortId(automation.environment_id),
 										),
 									]),
-									...Description(h, "Schedule", [
-										h.span.attrs(sx(ui.code)).children(automation.schedule.expression),
-										" ",
-										h.span.attrs(sx(ui.muted)).children(zone),
-									]),
+									...Description(
+										h,
+										"Schedule",
+										automation.schedule === null
+											? [h.span.attrs(sx(ui.muted)).children("On demand")]
+											: [
+													h.span.attrs(sx(ui.code)).children(automation.schedule.expression),
+													" ",
+													h.span.attrs(sx(ui.muted)).children(zone),
+												],
+									),
 									...Description(h, "Next runs", [
 										automation.upcoming_runs_at.length === 0
 											? "None"

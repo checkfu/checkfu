@@ -1,7 +1,6 @@
 import {
 	CreateAgentBody,
 	CreateAutomationBody,
-	CreateDeploymentBody,
 	CreateEnvironmentBody,
 	CreateMemoryStoreBody,
 	CreateVaultBody,
@@ -32,7 +31,6 @@ const markdownExtension = /\.(?:md|markdown)$/iu
 interface Source {
 	readonly key: string
 	readonly kind: ResourceKind
-	readonly deployment: boolean
 	readonly body: Schema.JsonObject
 }
 
@@ -41,14 +39,9 @@ export type Definition =
 	| { readonly kind: "vault"; readonly body: CreateVaultBody }
 	| { readonly kind: "agent"; readonly body: CreateAgentBody }
 	| { readonly kind: "environment"; readonly body: CreateEnvironmentBody }
-	| { readonly kind: "automation"; readonly body: CreateDeploymentBody }
+	| { readonly kind: "automation"; readonly body: CreateAutomationBody }
 
-export const decodeDefinition = (
-	kind: ResourceKind,
-	body: unknown,
-	label: string,
-	deployment = false,
-) => {
+export const decodeDefinition = (kind: ResourceKind, body: unknown, label: string) => {
 	switch (kind) {
 		case "agent":
 			return decode(CreateAgentBody, body, label).pipe(
@@ -67,7 +60,7 @@ export const decodeDefinition = (
 				Effect.map((body): Definition => ({ kind, body })),
 			)
 		case "automation":
-			return decode(deployment ? CreateDeploymentBody : CreateAutomationBody, body, label).pipe(
+			return decode(CreateAutomationBody, body, label).pipe(
 				Effect.map((body): Definition => ({ kind, body })),
 			)
 	}
@@ -105,9 +98,6 @@ export const readSource = (
 		const directory = path.basename(path.dirname(file))
 		const located =
 			resourceKinds.find((kind) => directories[kind] === directory) ??
-			(directory === "deployments" || /^deployment(?:[-_.].+)?$/u.test(filename)
-				? "automation"
-				: undefined) ??
 			resourceKinds.find(
 				(kind) => filename === kind || new RegExp(`^${kind}[-_.].+`, "u").test(filename),
 			)
@@ -144,12 +134,11 @@ export const readSource = (
 		if (markdown && !hasFrontmatter && !named) {
 			return undefined
 		}
-		const declared =
-			type === "deployment" ? "automation" : resourceKinds.find((kind) => kind === type)
+		const declared = resourceKinds.find((kind) => kind === type)
 		if (declared === undefined && type !== undefined) {
 			if (named || located !== undefined) {
 				return yield* usageError(
-					`${key}: supported resource types are ${[...resourceKinds, "deployment"].join(", ")}.`,
+					`${key}: supported resource types are ${resourceKinds.join(", ")}.`,
 				)
 			}
 			return undefined
@@ -174,12 +163,7 @@ export const readSource = (
 			return yield* usageError(`${key}: put the vault configuration in its frontmatter.`)
 		}
 		const filled = yield* withSourceError(key, () => fillProjectProse(body, prose, field))
-		const deployment =
-			type === "deployment" ||
-			(type === undefined &&
-				kind === "automation" &&
-				(directory === "deployments" || /^deployment(?:[-_.].+)?$/u.test(filename)))
-		return { key, kind, deployment, body: filled } satisfies Source
+		return { key, kind, body: filled } satisfies Source
 	})
 
 export const fileType = (file: string) =>
@@ -532,7 +516,7 @@ export const loadProject = (
 					body[reference.field] = { ...fields, type: "agent", id: placeholder }
 				}
 			}
-			const definition = yield* decodeDefinition(source.kind, body, key, source.deployment)
+			const definition = yield* decodeDefinition(source.kind, body, key)
 			resources.set(key, { key, definition, document: source.body, references })
 		})
 

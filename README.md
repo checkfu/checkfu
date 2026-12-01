@@ -4,7 +4,7 @@
 
 # Checkfu
 
-**Open-source managed agents for any model. Runs in your own Cloudflare account.**
+**Open-source managed agents for any harness. Runs in your own Cloudflare account.**
 
 [![CI](https://github.com/checkfu/checkfu/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/checkfu/checkfu/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
@@ -29,7 +29,7 @@ Every interface calls the same `/v1` HTTP API.
 
 ### CLI
 
-Interactive sessions, deployments, resource commands, `--format`, and GJSON `--transform`. See [`apps/cli`](apps/cli/README.md).
+Interactive sessions, automations, `checkfu deploy`, resource commands, `--format`, and GJSON `--transform`. See [`apps/cli`](apps/cli/README.md).
 
 ```sh
 checkfu agents create --name Assistant --model your-model-id
@@ -96,7 +96,7 @@ Streamable HTTP tools for any MCP client. With `@modelcontextprotocol/client`, s
 
 ### YAML and Markdown
 
-Sync Agent, Environment, Deployment, Memory Store, and Vault files through `checkfu-lock.json`. See [Agents as code](apps/docs/guides/agents-as-code.mdx).
+Sync Agent, Environment, Automation, Memory Store, and Vault files through `checkfu-lock.json`. See [Agents as code](apps/docs/guides/agents-as-code.mdx).
 
 ```md
 ---
@@ -128,7 +128,7 @@ Open the Dashboard URL printed by `checkfu deploy` and sign in with `CHECKFU_API
 | **File** | `/v1/files` | Immutable uploads or saved `/mnt/session/outputs`, downloaded from `GET /v1/files/{id}/content`. |
 | **Artifact** | `/v1/artifacts` | Versioned file sets with document collections. Mount in a session, share by signed link, or publish as a sandboxed site. |
 | **Vault** | `/v1/vaults` | Scoped secrets and OAuth connectors for MCP servers, OpenAPI toolsets, and workspace requests, isolated in a `Connection` Durable Object. Model provider keys live at `/v1/provider_credentials`. |
-| **Deployment** | `/v1/deployments` | Cron, manual, or [incoming integration](apps/docs/guides/incoming-integrations.mdx) runs from GitHub, Linear, Notion, Discord, and signed webhooks. `/v1/automations` remains supported. |
+| **Automation** | `/v1/automations` | Cron, manual, or [incoming integration](apps/docs/guides/incoming-integrations.mdx) runs from GitHub, Linear, Notion, Discord, and signed webhooks. |
 | **Webhook** | `/v1/webhooks` | Standard Webhooks HMAC-signed event subscriptions with Durable Object fan-out, retries, and delivery history. |
 
 ## Agent harnesses
@@ -147,9 +147,9 @@ Choose a harness when creating or updating an Agent. A Session starts with the h
 checkfu agents create --name Reviewer --harness opencode --model anthropic/claude-sonnet-5-5
 ```
 
-Every harness shares Checkfu's workspace tools, mounts, MCP and OpenAPI toolsets, approvals, and custom tools. Managed deployments pin the native harness container by image digest. See [Bring a custom harness](apps/docs/guides/bring-a-custom-harness.mdx) for the HTTP protocol and an example Worker.
+Every harness shares Checkfu's workspace tools, mounts, MCP and OpenAPI toolsets, approvals, and custom tools. `checkfu deploy` pins the native harness container by image digest. See [Bring a custom harness](apps/docs/guides/bring-a-custom-harness.mdx) for the HTTP protocol and an example Worker.
 
-To use OpenRouter with the DeepSeek harness, set `OPENROUTER_API_KEY` for the deployment and select `openrouter/deepseek/deepseek-v4.1-flash`.
+To use OpenRouter with the DeepSeek harness, set `OPENROUTER_API_KEY` on the server and select `openrouter/deepseek/deepseek-v4.1-flash`.
 
 ## Architecture
 
@@ -226,6 +226,7 @@ Run Candidate verification with group `all` and a stable `deployment_tag` to gen
 - [`apps/mcp`](apps/mcp): Generated HTTP MCP Worker
 - [`contracts`](contracts): Public API, SDK, CLI, MCP, and schema compatibility baselines
 - [`packages/authoring`](packages/authoring): Markdown/YAML project parser, validator, and `checkfu-lock.json` codec
+- [`packages/deepseek-durable-objects`](packages/deepseek-durable-objects): Durable DeepSeek session loop for SQLite-backed Durable Objects
 - [`packages/domain`](packages/domain): Event-sourced aggregates, decisions, policies, sagas, views, and Z3 proofs
 - [`packages/native-harness`](packages/native-harness): Container runtime for the native provider SDK harnesses
 - [`packages/pi-providers`](packages/pi-providers): Model catalog, custom provider manifests, and wire adapters

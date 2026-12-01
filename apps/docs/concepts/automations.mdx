@@ -1,9 +1,9 @@
 ---
-title: "Deployments"
-description: "Run an Agent on demand or on a schedule and find the Session created by each run."
+title: "Automations"
+description: "Run an Agent on a schedule, on demand, or from incoming integrations and find the Session created by each run."
 ---
 
-A Deployment pins an Agent version, an Environment, and the inputs for each run. A successful run opens a fresh [Session](/concepts/sessions). Create a Deployment without a schedule to run it on demand, or supply a cron expression for recurring work.
+An Automation pins an Agent version, an Environment, and the inputs for each run. A successful run opens a fresh [Session](/concepts/sessions). Create an Automation without a schedule to run it on demand or from incoming integrations, or supply a cron expression for recurring work.
 
 Save a unique create key with the intended request before you send it. For a shell workflow, generate it once with `uuidgen > .report-create-key`. Load the same file when retrying after a restart.
 
@@ -13,11 +13,11 @@ Save a unique create key with the intended request before you send it. For a she
 import Checkfu from "@checkfu/sdk"
 
 const client = new Checkfu()
-const key = process.env.DEPLOYMENT_CREATE_KEY
-if (!key) throw new Error("Load the saved DEPLOYMENT_CREATE_KEY before creating the Deployment.")
+const key = process.env.AUTOMATION_CREATE_KEY
+if (!key) throw new Error("Load the saved AUTOMATION_CREATE_KEY before creating the Automation.")
 
-const deployment = await client.waitForPending(
-	await client.deployments.create(
+const automation = await client.waitForPending(
+	await client.automations.create(
 		{
 			name: "Morning report",
 			agent: process.env.AGENT_ID!,
@@ -30,12 +30,12 @@ const deployment = await client.waitForPending(
 		{ idempotencyKey: key },
 	),
 )
-console.log(deployment.id)
+console.log(automation.id)
 ```
 
 ```sh CLI
-export DEPLOYMENT_CREATE_KEY="$(cat .report-create-key)"
-checkfu deployments create --idempotency-key "${DEPLOYMENT_CREATE_KEY:?Load the saved create key}" \
+export AUTOMATION_CREATE_KEY="$(cat .report-create-key)"
+checkfu automations create --idempotency-key "${AUTOMATION_CREATE_KEY:?Load the saved create key}" \
   --name "Morning report" --agent "$AGENT_ID" --environment-id "$ENVIRONMENT_ID" <<'JSON'
 {
   "initial_events": [{"type":"user.message","content":[{"type":"text","text":"Write the morning report."}]}],
@@ -46,25 +46,25 @@ JSON
 
 </CodeGroup>
 
-Send the same `Idempotency-Key` and body when retrying a create. Set `DEPLOYMENT_CREATE_KEY` from your saved key when using the SDK.
+Send the same `Idempotency-Key` and body when retrying a create. Set `AUTOMATION_CREATE_KEY` from your saved key when using the SDK.
 
-Cron expressions run in the supplied IANA time zone. This schedule fires at 09:00 New York time on weekdays, including daylight saving changes. Each Deployment can fire on a schedule at most once per hour. To remove its schedule, update it with `schedule: null`.
+Cron expressions run in the supplied IANA time zone. This schedule fires at 09:00 New York time on weekdays, including daylight saving changes. Each Automation can fire on a schedule at most once per hour. To remove its schedule, update it with `schedule: null`.
 
-Passing an Agent ID pins its latest version. To move to a newer version, update the Deployment's `agent`.
+Passing an Agent ID pins its latest version. To move to a newer version, update the Automation's `agent`.
 
 ## Session inputs
 
 `resources` mounts memory stores, files, artifacts, skills, and GitHub repositories in each new Session. An artifact or skill without a `version` uses the current one when the run starts. `vault_ids` and `mcp_server_credentials` choose the credentials for the Agent's MCP servers. The credentials are resolved when the run starts, so rotations apply to subsequent runs.
 
-Updates replace a resource or credential list when you supply it and retain the list when you omit it. A run that already started keeps its own Session inputs. A missing resource can cause a run to fail with `resource_unavailable`. Repository resources in a Deployment cannot include `authorization_token`.
+Updates replace a resource or credential list when you supply it and retain the list when you omit it. A run that already started keeps its own Session inputs. A missing resource can cause a run to fail with `resource_unavailable`. Repository resources in an Automation cannot include `authorization_token`.
 
-By default a Deployment refuses custom tool calls. Set `custom_tools: "wait"` if your application will answer them. Read the Session's `session.status_idle` event for `stop_reason.type` equal to `requires_action`, then send `user.custom_tool_result`. MCP tools that need a person's approval are refused in Deployment Sessions. [Handle tool calls](/guides/add-an-agent-to-your-app#handle-tool-calls)
+By default an Automation refuses custom tool calls. Set `custom_tools: "wait"` if your application will answer them. Read the Session's `session.status_idle` event for `stop_reason.type` equal to `requires_action`, then send `user.custom_tool_result`. MCP tools that need a person's approval are refused in Automation Sessions. [Handle tool calls](/guides/add-an-agent-to-your-app#handle-tool-calls)
 
-## Run and inspect a Deployment
+## Run and inspect an Automation
 
-A manual run works while the Deployment is paused and leaves its schedule as configured. You can also trigger an on-demand Deployment from GitHub, Linear, Notion, Discord, or a signed webhook; see [Start a deployment from an incoming integration](/guides/incoming-integrations). Use a stable idempotency key to recover the same run after an uncertain response.
+A manual run works while the Automation is paused and leaves its schedule as configured. You can also trigger an Automation from GitHub, Linear, Notion, Discord, or a signed webhook; see [Start an automation from an incoming integration](/guides/incoming-integrations). Use a stable idempotency key to recover the same run after an uncertain response.
 
-Save a separate key for each intended run before sending it. For example, run `uuidgen > .report-run-key` once for a new run, then read that file for every retry. Keep the Deployment ID with the key.
+Save a separate key for each intended run before sending it. For example, run `uuidgen > .report-run-key` once for a new run, then read that file for every retry. Keep the Automation ID with the key.
 
 <CodeGroup>
 
@@ -72,11 +72,10 @@ Save a separate key for each intended run before sending it. For example, run `u
 import Checkfu from "@checkfu/sdk"
 
 const client = new Checkfu()
-const key = process.env.DEPLOYMENT_RUN_KEY
-if (!key) throw new Error("Load the saved DEPLOYMENT_RUN_KEY before starting the run.")
-const run = await client.waitForPending(
-	await client.deployments.run(process.env.DEPLOYMENT_ID!, { idempotencyKey: key }),
-)
+const key = process.env.AUTOMATION_RUN_KEY
+if (!key) throw new Error("Load the saved AUTOMATION_RUN_KEY before starting the run.")
+const queued = await client.automations.run(process.env.AUTOMATION_ID!, { idempotencyKey: key })
+const run = await client.automationRuns.retrieve(queued.id)
 
 if (run.session_id !== null) {
 	const session = await client.sessions.retrieve(run.session_id)
@@ -87,37 +86,33 @@ if (run.session_id !== null) {
 ```
 
 ```sh CLI
-export DEPLOYMENT_RUN_KEY="$(cat .report-run-key)"
-checkfu deployments run --deployment-id "$DEPLOYMENT_ID" \
-  --idempotency-key "${DEPLOYMENT_RUN_KEY:?Load the saved run key}"
-checkfu deployment-runs list --deployment-id "$DEPLOYMENT_ID" --trigger-type manual
-checkfu deployment-runs retrieve --deployment-run-id "$DEPLOYMENT_RUN_ID"
+export AUTOMATION_RUN_KEY="$(cat .report-run-key)"
+checkfu automations run --automation-id "$AUTOMATION_ID" \
+  --idempotency-key "${AUTOMATION_RUN_KEY:?Load the saved run key}"
+checkfu automation-runs list --automation-id "$AUTOMATION_ID" --trigger-type manual
+checkfu automation-runs retrieve --automation-run-id "$AUTOMATION_RUN_ID"
 ```
 
 </CodeGroup>
 
-Set `DEPLOYMENT_RUN_KEY` from your saved key when using the SDK.
+Set `AUTOMATION_RUN_KEY` from your saved key when using the SDK.
 
-The manual endpoint can return `202` with a pending receipt while the Session is opening. Keep its run `id`. The SDK's `waitForPending` polls that ID. If polling directly, use `/v1/deployment_runs/{deployment_run_id}` and back off on `503` while it settles.
+`POST /v1/automations/{automation_id}/run` returns a `201` queued receipt with its run `id` and reserved `session_id`. `automationRuns.retrieve(queued.id)` (`GET /v1/automation_runs/{automation_run_id}`) waits briefly for the Session opening to settle and returns `503` while still starting, which the SDK retries automatically.
 
-A settled run with a `session_id` has opened a Session. A failed admission returns an `error`. Inspect the Session or its events for the agent's eventual result. [Deployment webhooks](/concepts/webhooks#events) report scheduled run transitions.
-
-The Dashboard's Automations page shows Deployments with a schedule. To find an on-demand Deployment or inspect runs after removing its schedule, use the Deployment and Deployment Run commands. If you have the Deployment ID, start with `retrieve`.
+A settled run with `status: "started"` has opened `session_id`. A failed admission has `status: "failed"` and an `error`. Inspect the Session or its events for the agent's eventual result. [Automation webhooks](/concepts/webhooks#events) report scheduled run transitions.
 
 ```sh
-checkfu deployments list
-checkfu deployments retrieve --deployment-id "$DEPLOYMENT_ID"
-checkfu deployment-runs list --deployment-id "$DEPLOYMENT_ID" --trigger-type manual
-checkfu deployment-runs retrieve --deployment-run-id "$DEPLOYMENT_RUN_ID"
+checkfu automations list
+checkfu automations retrieve --automation-id "$AUTOMATION_ID"
+checkfu automation-runs list --automation-id "$AUTOMATION_ID" --trigger-type manual
+checkfu automation-runs retrieve --automation-run-id "$AUTOMATION_RUN_ID"
 checkfu sessions retrieve --session-id "$SESSION_ID"
 ```
-
-Use the `id` from the run list and the `session_id` from that run. These commands read existing runs and Sessions.
 
 ## Pause and archive
 
 - **Pause** suspends scheduled runs and keeps manual runs available.
 - **Unpause** resumes scheduling from the current time. Missed scheduled runs are skipped.
-- **Archive** stops the Deployment permanently and frees a live slot. [Deployment limits](/reference/limits#vaults-automations-webhooks)
+- **Archive** stops the Automation permanently and frees a live slot. [Automation limits](/reference/limits#vaults-automations-webhooks)
 
-An unrecoverable scheduled run error can pause a Deployment. Read `paused_reason`, fix the underlying issue, and unpause.
+An unrecoverable scheduled run error can pause an Automation. Read `pause_reason`, fix the underlying issue, and unpause.

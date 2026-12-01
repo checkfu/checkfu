@@ -16,7 +16,7 @@ checkfu agents list
 checkfu sessions connect SESSION_ID
 ```
 
-Author agents, environments, deployments, memory stores, and vaults in YAML, JSON, or Markdown, preview the changes, then apply them:
+Author agents, environments, automations, memory stores, and vaults in YAML, JSON, or Markdown, preview the changes, then apply them:
 
 ```sh
 checkfu agent info agents/assistant.md

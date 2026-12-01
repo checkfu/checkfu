@@ -43,25 +43,28 @@ const contextChanges = (base: AutomationContext, draft: AutomationContext) => {
 	}
 }
 
-export const createBodyOf = (draft: AutomationDraft): CreateAutomationBody => ({
-	name: draft.name.trim(),
-	description: descriptionOf(draft),
-	agent: agentOf(draft),
-	environment_id: draft.environmentId,
-	initial_events: initialEvents(draft.message),
-	schedule: scheduleOf(draft),
-	...(draft.context.resources.length === 0
-		? {}
-		: { resources: contextBody(draft.context).resources }),
-	...(draft.context.vaultIds.length === 0 ? {} : { vault_ids: draft.context.vaultIds }),
-	...(draft.context.bindings.length === 0
-		? {}
-		: { mcp_server_credentials: contextBody(draft.context).mcp_server_credentials }),
-	...(contextBody(draft.context).machine_credentials.length === 0
-		? {}
-		: { machine_credentials: contextBody(draft.context).machine_credentials }),
-	...(draft.context.customTools === "refuse" ? {} : { custom_tools: draft.context.customTools }),
-})
+export const createBodyOf = (draft: AutomationDraft): CreateAutomationBody => {
+	const schedule = scheduleOf(draft)
+	return {
+		name: draft.name.trim(),
+		description: descriptionOf(draft),
+		agent: agentOf(draft),
+		environment_id: draft.environmentId,
+		initial_events: initialEvents(draft.message),
+		schedule: schedule.expression === "" && schedule.timezone === "" ? null : schedule,
+		...(draft.context.resources.length === 0
+			? {}
+			: { resources: contextBody(draft.context).resources }),
+		...(draft.context.vaultIds.length === 0 ? {} : { vault_ids: draft.context.vaultIds }),
+		...(draft.context.bindings.length === 0
+			? {}
+			: { mcp_server_credentials: contextBody(draft.context).mcp_server_credentials }),
+		...(contextBody(draft.context).machine_credentials.length === 0
+			? {}
+			: { machine_credentials: contextBody(draft.context).machine_credentials }),
+		...(draft.context.customTools === "refuse" ? {} : { custom_tools: draft.context.customTools }),
+	}
+}
 
 const fieldEdited = (base: AutomationDraft, draft: AutomationDraft, field: TextField): boolean =>
 	draft[field] !== base[field] && draft[field].trim() !== base[field]
@@ -69,6 +72,7 @@ const fieldEdited = (base: AutomationDraft, draft: AutomationDraft, field: TextF
 export const changesOf = (base: AutomationDraft, draft: AutomationDraft): UpdateAutomationBody => {
 	const next = createBodyOf(draft)
 	const edited = (field: TextField) => fieldEdited(base, draft, field)
+	const nextSchedule = scheduleOf(draft)
 	return {
 		...(edited("name") ? { name: next.name } : {}),
 		...(edited("description") ? { description: next.description ?? null } : {}),
@@ -80,10 +84,15 @@ export const changesOf = (base: AutomationDraft, draft: AutomationDraft): Update
 		...(edited("message") ? { initial_events: next.initial_events } : {}),
 		...(edited("expression") || edited("timezone")
 			? {
-					schedule: {
-						...(edited("expression") ? { expression: next.schedule.expression } : {}),
-						...(edited("timezone") ? { timezone: next.schedule.timezone } : {}),
-					},
+					schedule:
+						nextSchedule.expression === "" && nextSchedule.timezone === ""
+							? null
+							: base.expression === "" && base.timezone === ""
+								? nextSchedule
+								: {
+										...(edited("expression") ? { expression: nextSchedule.expression } : {}),
+										...(edited("timezone") ? { timezone: nextSchedule.timezone } : {}),
+									},
 				}
 			: {}),
 	}
@@ -104,11 +113,16 @@ export const conflictsOf = (
 		["Message", changes.initial_events, messageOf(base), messageOf(current)],
 		[
 			"Schedule",
-			changes.schedule?.expression,
-			base.schedule.expression,
-			current.schedule.expression,
+			changes.schedule === null ? "" : changes.schedule?.expression,
+			base.schedule?.expression ?? "",
+			current.schedule?.expression ?? "",
 		],
-		["Timezone", changes.schedule?.timezone, base.schedule.timezone, current.schedule.timezone],
+		[
+			"Timezone",
+			changes.schedule === null ? "" : changes.schedule?.timezone,
+			base.schedule?.timezone ?? "",
+			current.schedule?.timezone ?? "",
+		],
 		[
 			"Resources",
 			changes.resources,

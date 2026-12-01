@@ -1004,10 +1004,12 @@ export const CreateAutomationBody = Schema.Struct({
 	initial_events: AutomationInitialEvents.annotate({
 		description: `Initial events sent when each run creates a session. Supply one text user.message event of up to ${MAX_MESSAGE_TEXT_LENGTH} UTF-16 code units after its text blocks are joined with newlines.`,
 	}),
-	schedule: AutomationSchedule.annotate({
-		description:
-			"When the automation fires: a cron expression that names a single minute, so it fires at most once per clock hour, read in an IANA time zone name such as America/New_York",
-	}),
+	schedule: Schema.optionalKey(
+		Schema.NullOr(AutomationSchedule).annotate({
+			description:
+				"When the automation fires: a cron expression that names a single minute, so it fires at most once per clock hour, read in an IANA time zone name such as America/New_York. Omit it or send null to run this automation only on demand or from incoming integrations.",
+		}),
+	),
 	resources: Schema.optionalKey(automationSessionFields.resources),
 	vault_ids: Schema.optionalKey(automationSessionFields.vault_ids),
 	mcp_server_credentials: Schema.optionalKey(automationSessionFields.mcp_server_credentials),
@@ -1040,13 +1042,15 @@ export const UpdateAutomationBody = Schema.Struct({
 		}),
 	),
 	schedule: Schema.optionalKey(
-		Schema.Struct({
-			type: Schema.optionalKey(Schema.Literal("cron")),
-			expression: Schema.optionalKey(CronExpression),
-			timezone: Schema.optionalKey(Timezone),
-		}).annotate({
+		Schema.NullOr(
+			Schema.Struct({
+				type: Schema.optionalKey(Schema.Literal("cron")),
+				expression: Schema.optionalKey(CronExpression),
+				timezone: Schema.optionalKey(Timezone),
+			}),
+		).annotate({
 			description:
-				"New schedule, with the same rules as on create. A field left out keeps its value, so the expression and the timezone can change separately. On an active automation the next firing moves to it.",
+				"New schedule, with the same rules as on create, or null to remove the schedule. A field left out keeps its value when a schedule is already set; when adding a schedule to an unscheduled automation, supply both expression and timezone. On an active automation the next firing moves to it.",
 		}),
 	),
 	resources: Schema.optionalKey(
@@ -1073,28 +1077,6 @@ export const UpdateAutomationBody = Schema.Struct({
 	custom_tools: Schema.optionalKey(automationSessionFields.custom_tools),
 })
 export type UpdateAutomationBody = typeof UpdateAutomationBody.Type
-
-export const CreateDeploymentBody = Schema.Struct({
-	...CreateAutomationBody.fields,
-	schedule: Schema.optionalKey(
-		Schema.NullOr(AutomationSchedule).annotate({
-			description:
-				"Recurring cron schedule. Omit it or send null to start this deployment only on demand.",
-		}),
-	),
-})
-export type CreateDeploymentBody = typeof CreateDeploymentBody.Type
-
-export const UpdateDeploymentBody = Schema.Struct({
-	...UpdateAutomationBody.fields,
-	schedule: Schema.optionalKey(
-		Schema.NullOr(AutomationSchedule).annotate({
-			description:
-				"Replace the cron schedule, send null to remove it, or omit it to keep the current schedule.",
-		}),
-	),
-})
-export type UpdateDeploymentBody = typeof UpdateDeploymentBody.Type
 
 export const ClientEventId = Schema.String.check(
 	Schema.isTrimmed(),
@@ -1409,41 +1391,6 @@ export const AutomationResource = Schema.Struct({
 })
 export type Automation = typeof AutomationResource.Type
 
-export const DeploymentResource = Schema.Struct({
-	...Struct.omit(AutomationResource.fields, [
-		"type",
-		"status",
-		"agent",
-		"pause_reason",
-		"run_count",
-		"last_run_at",
-		"upcoming_runs_at",
-	]),
-	type: Schema.Literal("deployment"),
-	status: Schema.Literals(["active", "paused"]),
-	agent: Schema.Struct({
-		type: Schema.Literal("agent"),
-		...AutomationResource.fields.agent.fields,
-	}),
-	paused_reason: Schema.NullOr(
-		Schema.Union([
-			Schema.Struct({ type: Schema.Literal("manual") }),
-			Schema.Struct({
-				type: Schema.Literal("error"),
-				error: Schema.Struct({ type: Schema.String }),
-			}),
-		]),
-	),
-	schedule: Schema.NullOr(
-		Schema.Struct({
-			...AutomationSchedule.fields,
-			last_run_at: Schema.NullOr(Schema.DateTimeUtc),
-			upcoming_runs_at: Schema.Array(Schema.DateTimeUtc),
-		}),
-	),
-})
-export type Deployment = typeof DeploymentResource.Type
-
 export const AutomationRunResource = Schema.Struct({
 	id: ResourceId,
 	type: Schema.Literal("automation_run"),
@@ -1462,18 +1409,6 @@ export const AutomationRunResource = Schema.Struct({
 	created_at: Schema.DateTimeUtc,
 })
 export type AutomationRun = typeof AutomationRunResource.Type
-
-export const DeploymentRunResource = Schema.Struct({
-	id: ResourceId,
-	type: Schema.Literal("deployment_run"),
-	deployment_id: AutomationId,
-	agent: Schema.Struct({ type: Schema.Literal("agent"), id: Schema.String, version: PositiveInt }),
-	session_id: AutomationRunResource.fields.session_id,
-	error: AutomationRunResource.fields.error,
-	trigger_context: AutomationRunResource.fields.trigger,
-	created_at: AutomationRunResource.fields.created_at,
-})
-export type DeploymentRun = typeof DeploymentRunResource.Type
 
 export const AutomationRunQueued = Schema.Struct({
 	id: ResourceId,
@@ -1759,7 +1694,7 @@ export const WebhookEventSubscriptions = Schema.Array(WebhookEventSubscription)
 	.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_WEBHOOK_EVENT_TYPES))
 	.annotate({
 		description:
-			'Subscribed event types (or ["*"] for the default event names). Select deployment or deployment_run event names explicitly. A subscriber naming both forms receives one delivery for each occurrence, using the deployment form. Scheduled runs emit started at the trigger, then succeeded or failed when the session opening is recorded. Manual runs do not send run notifications. session.status_idled is sent when a turn ends or pauses for input, including tool approval.',
+			'Subscribed event types (or ["*"] for all event types). Scheduled runs emit started at the trigger, then succeeded or failed when the session opening is recorded. Manual runs do not send run notifications. session.status_idled is sent when a turn ends or pauses for input, including tool approval.',
 	})
 
 export const CreateWebhookBody = Schema.Struct({
@@ -1874,8 +1809,6 @@ export type PendingResourceType =
 	| "environment"
 	| "session"
 	| "automation"
-	| "deployment"
-	| "deployment_run"
 	| "artifact"
 	| "artifact_version"
 	| "vault"
@@ -1917,19 +1850,6 @@ export const PendingAutomationUpdate = Schema.Struct({
 }).pipe(HttpApiSchema.status(202))
 export type PendingAutomationUpdate = typeof PendingAutomationUpdate.Type
 
-export const PendingDeployment = pendingResource("deployment")
-export type PendingDeployment = typeof PendingDeployment.Type
-
-export const PendingDeploymentRun = pendingResource("deployment_run")
-export type PendingDeploymentRun = typeof PendingDeploymentRun.Type
-
-export const PendingDeploymentUpdate = Schema.Struct({
-	...PendingDeployment.fields,
-	revision: PositiveInt.annotate({
-		description: "The deployment revision resulting from the update",
-	}),
-}).pipe(HttpApiSchema.status(202))
-export type PendingDeploymentUpdate = typeof PendingDeploymentUpdate.Type
 export const PendingArtifact = pendingResource("artifact")
 export type PendingArtifact = typeof PendingArtifact.Type
 
@@ -1980,9 +1900,6 @@ export const PendingResource = Schema.Union([
 	PendingSession,
 	PendingAutomationUpdate,
 	PendingAutomation,
-	PendingDeploymentUpdate,
-	PendingDeployment,
-	PendingDeploymentRun,
 	PendingArtifact,
 	PendingArtifactVersion,
 	PendingVault,
@@ -2647,11 +2564,11 @@ const LinearSigningSecret = Schema.Redacted(
 export const InboundBindingInput = Schema.Union([
 	Schema.Struct({
 		type: Schema.Literal("webhook"),
-		deployment_id: AutomationId,
+		automation_id: AutomationId,
 	}),
 	Schema.Struct({
 		type: Schema.Literal("discord"),
-		deployment_id: AutomationId,
+		automation_id: AutomationId,
 		application_id: DiscordSnowflake,
 		guild_id: DiscordSnowflake,
 		channel_id: DiscordSnowflake,
@@ -2659,7 +2576,7 @@ export const InboundBindingInput = Schema.Union([
 	}),
 	Schema.Struct({
 		type: Schema.Literal("github"),
-		deployment_id: AutomationId,
+		automation_id: AutomationId,
 		repository_id: DiscordSnowflake,
 		event: Schema.Literals([
 			"issues.opened",
@@ -2670,13 +2587,13 @@ export const InboundBindingInput = Schema.Union([
 	}),
 	Schema.Struct({
 		type: Schema.Literal("linear"),
-		deployment_id: AutomationId,
+		automation_id: AutomationId,
 		organization_id: InboundAccountId,
 		event: Schema.Literals(["Issue.create", "Issue.update"]),
 	}),
 	Schema.Struct({
 		type: Schema.Literal("notion"),
-		deployment_id: AutomationId,
+		automation_id: AutomationId,
 		workspace_id: InboundAccountId,
 		event: Schema.Literals(["page.created", "page.content_updated"]),
 	}),
@@ -2700,7 +2617,7 @@ const InboundBindings = HttpApiGroup.make("inbound_bindings")
 			success: InboundBinding.pipe(HttpApiSchema.status(201)),
 			error: BodyErrors,
 		})
-			.annotate(OpenApi.Summary, "Create a signed endpoint for a deployment")
+			.annotate(OpenApi.Summary, "Create a signed endpoint for an automation")
 			.annotate(OpenApi.Override, { "x-forge-skip": true }),
 	)
 	.add(
@@ -3078,8 +2995,8 @@ const Sessions = HttpApiGroup.make("sessions")
 						description: "Only sessions on this agent version when agent_id is set.",
 					}),
 				),
-				deployment_id: Schema.optionalKey(
-					AutomationId.annotate({ description: "Only sessions created by this deployment." }),
+				automation_id: Schema.optionalKey(
+					AutomationId.annotate({ description: "Only sessions created by this automation." }),
 				),
 				memory_store_id: Schema.optionalKey(
 					MemoryStoreId.annotate({ description: "Only sessions that mount this memory store." }),
@@ -3457,8 +3374,6 @@ const Sessions = HttpApiGroup.make("sessions")
 	.annotate(OpenApi.Description, "Run agents in sessions and follow their events")
 	.middleware(Authentication)
 
-const deploymentParams = { deployment_id: AutomationId.annotate({ description: "Deployment ID" }) }
-
 const Automations = HttpApiGroup.make("automations")
 	.add(
 		HttpApiEndpoint.post("create", "/v1/automations", {
@@ -3470,7 +3385,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "Create an automation")
 			.annotate(
 				OpenApi.Description,
-				"Create an automation that runs an agent on a cron schedule. Each run starts a new session in the configured environment and sends the initial events.",
+				"Create an automation that runs an agent on a cron schedule, on demand, or from incoming integrations. Each run starts a new session in the configured environment and sends the initial events.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automations",
@@ -3701,30 +3616,12 @@ const Automations = HttpApiGroup.make("automations")
 			}),
 	)
 	.add(
-		HttpApiEndpoint.get("getDeploymentRun", "/v1/deployment_runs/:deployment_run_id", {
-			params: { deployment_run_id: ResourceId },
-			success: DeploymentRunResource,
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "Retrieve a deployment run")
-			.annotate(
-				OpenApi.Description,
-				"Retrieve the recorded result of opening a session for a deployment. A run still opening a session returns retryable 503.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "deploymentRuns",
-				"x-forge-method-name": "retrieve",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "getDeploymentRun" },
-				"x-checkfu-mcp": { name: "deploymentRuns_retrieve" },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.get("listDeploymentRuns", "/v1/deployment_runs", {
+		HttpApiEndpoint.get("listAutomationRuns", "/v1/automation_runs", {
 			query: {
-				deployment_id: Schema.optionalKey(deploymentParams.deployment_id),
+				automation_id: Schema.optionalKey(automationParams.automation_id),
 				page: Schema.optionalKey(ResourceListCursor),
 				limit: Schema.optionalKey(
-					positiveIntegerFromString("Deployment run page size").check(
+					positiveIntegerFromString("Automation run page size").check(
 						Schema.isLessThanOrEqualTo(1000),
 					),
 				),
@@ -3737,158 +3634,23 @@ const Automations = HttpApiGroup.make("automations")
 				),
 				trigger_type: Schema.optionalKey(Schema.Literals(["manual", "schedule"])),
 			},
-			success: listResponse(DeploymentRunResource),
+			success: ListAutomationRunsResponse,
 			error: HandlerErrors,
 		})
-			.annotate(OpenApi.Summary, "List deployment runs")
+			.annotate(OpenApi.Summary, "List automation runs across automations")
 			.annotate(
 				OpenApi.Description,
-				"List recorded session opening results across deployments, newest first. A deployment ID narrows the list to that deployment.",
+				"List recorded session opening results across automations, newest first. An automation ID narrows the list to that automation.",
 			)
 			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "deploymentRuns",
+				"x-forge-group-name": "automationRuns",
 				"x-forge-method-name": "list",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "listDeploymentRuns" },
-				"x-checkfu-mcp": { name: "deploymentRuns_list" },
+				"x-checkfu-endpoint": { group: "automations", endpoint: "listAutomationRuns" },
+				"x-checkfu-mcp": { name: "automationRuns_list" },
 				"x-checkfu-cli": { intQueryParams: { limit: { min: 1, max: 1000, metavar: "N" } } },
 			}),
 	)
-	.add(
-		HttpApiEndpoint.get("getDeployment", "/v1/deployments/:deployment_id", {
-			params: deploymentParams,
-			success: DeploymentResource,
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "Retrieve a deployment")
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "deployments",
-				"x-forge-method-name": "retrieve",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "getDeployment" },
-				"x-checkfu-mcp": { name: "deployments_retrieve" },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.get("listDeployments", "/v1/deployments", {
-			query: {
-				...resourceListQuery,
-				agent_id: Schema.optionalKey(
-					ResourceId.annotate({ description: "Only deployments that use this agent." }),
-				),
-			},
-			success: listResponse(DeploymentResource),
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "List deployments")
-			.annotate(
-				OpenApi.Description,
-				"List deployments in creation order. Archived deployments are excluded unless include_archived is true.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "deployments",
-				"x-forge-method-name": "list",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "listDeployments" },
-				"x-checkfu-mcp": { name: "deployments_list" },
-				"x-checkfu-cli": resourceListCli,
-			}),
-	)
-	.add(
-		HttpApiEndpoint.post("createDeployment", "/v1/deployments", {
-			headers: RequiredIdempotencyHeaders,
-			payload: CreateDeploymentBody,
-			success: [DeploymentResource.pipe(HttpApiSchema.status(201)), PendingDeployment],
-			error: BodyErrors,
-		})
-			.annotate(OpenApi.Summary, "Create a deployment")
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "deployments",
-				"x-forge-method-name": "create",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "createDeployment" },
-				"x-checkfu-mcp": { name: "deployments_create", destructive: false },
-				"x-checkfu-cli": { textOrObjectFields: ["agent"] },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.post("updateDeployment", "/v1/deployments/:deployment_id", {
-			params: deploymentParams,
-			payload: UpdateDeploymentBody,
-			success: [DeploymentResource, PendingDeploymentUpdate],
-			error: BodyErrors,
-		})
-			.annotate(OpenApi.Summary, "Update a deployment")
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "deployments",
-				"x-forge-method-name": "update",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "updateDeployment" },
-				"x-checkfu-mcp": { name: "deployments_update" },
-				"x-checkfu-cli": { textOrObjectFields: ["agent"] },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.post("runDeployment", "/v1/deployments/:deployment_id/run", {
-			params: deploymentParams,
-			headers: IdempotencyHeaders,
-			success: [DeploymentRunResource, PendingDeploymentRun],
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "Run a deployment now")
-			.annotate(
-				OpenApi.Description,
-				"Start an on-demand run and return its session or admission error. If the result is still pending, retrieve the run by ID.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "deployments",
-				"x-forge-method-name": "run",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "runDeployment" },
-				"x-checkfu-mcp": { name: "deployments_run", destructive: true },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.post("pauseDeployment", "/v1/deployments/:deployment_id/pause", {
-			params: deploymentParams,
-			success: [DeploymentResource, PendingDeployment],
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "Pause a deployment's schedule")
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "deployments",
-				"x-forge-method-name": "pause",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "pauseDeployment" },
-				"x-checkfu-mcp": { name: "deployments_pause" },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.post("unpauseDeployment", "/v1/deployments/:deployment_id/unpause", {
-			params: deploymentParams,
-			success: [DeploymentResource, PendingDeployment],
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "Resume a deployment's schedule")
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "deployments",
-				"x-forge-method-name": "unpause",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "unpauseDeployment" },
-				"x-checkfu-mcp": { name: "deployments_unpause" },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.post("archiveDeployment", "/v1/deployments/:deployment_id/archive", {
-			params: deploymentParams,
-			query: {
-				revision: Schema.optionalKey(positiveIntegerFromString("Expected deployment revision")),
-			},
-			success: [DeploymentResource, PendingDeployment],
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "Archive a deployment")
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "deployments",
-				"x-forge-method-name": "archive",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "archiveDeployment" },
-				"x-checkfu-mcp": { name: "deployments_archive", destructive: true },
-				"x-checkfu-idempotent": true,
-			}),
-	)
-	.annotate(OpenApi.Description, "Run agents on a schedule and inspect their runs")
+	.annotate(OpenApi.Description, "Run agents on a schedule or on demand and inspect their runs")
 	.middleware(Authentication)
 
 const fileParams = { file_id: FileId.annotate({ description: "File ID" }) }

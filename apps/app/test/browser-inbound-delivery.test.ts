@@ -59,7 +59,7 @@ it.skipIf(!required && !chrome)(
 				if (
 					request.method === "GET" &&
 					createdAutomation !== undefined &&
-					pathname === `/v1/deployments/${createdAutomation}` &&
+					pathname === `/v1/automations/${createdAutomation}` &&
 					staleListReads > 0
 				) {
 					selectedReads++
@@ -71,7 +71,7 @@ it.skipIf(!required && !chrome)(
 					}
 				}
 				const response = await fetch(new Request(baseUrl + pathname + search, request))
-				if (pathname !== "/v1/deployments" || !response.ok) {
+				if (pathname !== "/v1/automations" || !response.ok) {
 					return response
 				}
 				if (request.method === "POST") {
@@ -142,21 +142,21 @@ it.skipIf(!required && !chrome)(
 							await evaluate<boolean>('document.getElementById("automation-expression") === null'),
 						).toBe(true)
 						await click("Create and continue")
-						const deploymentId = await until(
+						const automationId = await until(
 							() =>
 								evaluate<string | null>(
 									'location.pathname === "/integrations" ? new URL(location.href).searchParams.get("automation") : null',
 								),
 							"return to endpoint setup with an automation ID",
 						)
-						const deployment = await api.pollResourceReady<{
+						const automation = await api.pollResourceReady<{
 							readonly id: string
 							readonly status: string
 							readonly schedule: unknown
 							readonly agent: { readonly id: string }
 							readonly environment_id: string
-						}>(`/v1/deployments/${deploymentId}`, (resource) => resource.status === "active")
-						expect(deployment).toMatchObject({
+						}>(`/v1/automations/${automationId}`, (resource) => resource.status === "active")
+						expect(automation).toMatchObject({
 							schedule: null,
 							agent: { id: agent.id },
 							environment_id: environment.id,
@@ -164,13 +164,13 @@ it.skipIf(!required && !chrome)(
 						await until(
 							() =>
 								evaluate<boolean>(`[...document.querySelectorAll("#incoming-automation-id option")].some(option =>
-									option.value === ${JSON.stringify(deployment.id)} && option.textContent.trim() === ${JSON.stringify(automationName)}
+									option.value === ${JSON.stringify(automation.id)} && option.textContent.trim() === ${JSON.stringify(automationName)}
 								)`),
 							"the saved automation in the endpoint form",
 						)
 						expect(
 							await evaluate<string>('document.getElementById("incoming-automation-id").value'),
-						).toBe(deployment.id)
+						).toBe(automation.id)
 						expect(staleListReads).toBeGreaterThan(0)
 						expect(selectedReads).toBeGreaterThanOrEqual(2)
 						await click("Create endpoint")
@@ -248,7 +248,7 @@ it.skipIf(!required && !chrome)(
 						await go("/integrations")
 						await contains("No incoming endpoints.")
 						const runs = await api.apiJson<{ readonly data: ReadonlyArray<unknown> }>(
-							`/v1/deployment_runs?deployment_id=${deployment.id}`,
+							`/v1/automation_runs?automation_id=${automation.id}`,
 						)
 						expect(
 							runs.status,
@@ -261,7 +261,7 @@ it.skipIf(!required && !chrome)(
 						const organization = "ae69a7ad-9d20-459f-9d46-152f5376b8a3"
 						const originalSecret = randomBytes(32).toString("base64url")
 						const newSecret = randomBytes(32).toString("base64url")
-						await go(`/integrations?source=linear&automation=${deployment.id}`)
+						await go(`/integrations?source=linear&automation=${automation.id}`)
 						await fill("#incoming-organization_id", organization)
 						await click("Create endpoint")
 						await contains("Linear endpoint created")

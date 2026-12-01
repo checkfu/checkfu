@@ -172,7 +172,7 @@ const FixtureLive = FanoutFixture.make(
 												url: "https://receiver.example.test/callback",
 												description: "Fan-out fixture subscriber",
 												event_types:
-													webhook_id === retrySubscriberId ? "deployment_run.succeeded" : "*",
+													webhook_id === retrySubscriberId ? "automation_run.succeeded" : "*",
 												secret_salt: "0123456789abcdef0123456789abcdef",
 											}),
 										)

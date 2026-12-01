@@ -13,7 +13,7 @@ Create an agent and an environment, then create a session that references both. 
 - **Single-source contract:** shares `CheckfuApi` (`effect/http-api/HttpApi`) and Effect `Schema` definitions directly with the Checkfu API server.
 - **Forge-generated resources:** resource classes (`EffectResources` / `PromiseResources`), `CheckfuOperations` (`Op<Id>` / `BodyOf` / `QueryOf` / `ResultOf`), and `SDK_OPERATION_BINDINGS` are generated directly from `openapi.json` via `@cloudflare/forge` in lockstep with the CLI.
 - **Core clients:** use `effect` and standard Web APIs (`fetch`, `ReadableStream`, `AbortController`, WebCrypto).
-- **Resources:** `agents`, `environments`, `sessions`, `deployments`, `deploymentRuns`, `automations`, `automationRuns`, `files`, `artifacts`, `memoryStores`, `vaults`, `webhooks`, and `models`. Use `waitForPending` when a mutation returns a receipt with `pending: true` and you need the settled resource.
+- **Resources:** `agents`, `environments`, `sessions`, `automations`, `automationRuns`, `files`, `artifacts`, `memoryStores`, `vaults`, `webhooks`, and `models`. Use `waitForPending` when a mutation returns a receipt with `pending: true` and you need the settled resource.
 
 Use a model ID configured for your deployment in the examples below.
 
@@ -250,7 +250,7 @@ When a receipt reports `erasing`, deletion is recorded and background erasure is
 
 ## Checking a queued run
 
-`deployments.run` (and `automations.run`) can return a pending receipt while the session opens; pass it to `waitForPending`, or poll `deploymentRuns.retrieve(run.id)` (`automationRuns.retrieve(run.id)`), which waits briefly and returns `ServiceUnavailableError` (HTTP 503) until settled. Settled runs return `session_id` on success or `error` on admission failure.
+`automations.run` returns a `201` queued receipt (`status: "queued"`) with the run `id` and reserved `session_id`. Call `automationRuns.retrieve(queued.id)`, which waits briefly for the session opening to settle and returns `ServiceUnavailableError` (HTTP 503) while still starting (automatically retried by the SDK). Settled runs return `session_id` on success or `error` on admission failure.
 
 ## Operation type helpers
 

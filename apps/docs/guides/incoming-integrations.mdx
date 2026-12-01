@@ -1,5 +1,5 @@
 ---
-title: Start a deployment from an incoming integration
+title: Start an automation from an incoming integration
 description: Start a Checkfu automation from GitHub, Linear, Notion, Discord, or any Standard Webhooks sender.
 ---
 
@@ -34,20 +34,20 @@ For tools, choose **Notion** under **Vaults → Connect an MCP server** and sign
 
 ## Signed webhook
 
-With your Checkfu API key, create a binding for the deployment.
+With your Checkfu API key, create a binding for the automation.
 
 ```sh
 curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/inbound_bindings" \
   -H "Authorization: Bearer $CHECKFU_API_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"type":"webhook","deployment_id":"YOUR_DEPLOYMENT_ID"}'
+  -d '{"type":"webhook","automation_id":"YOUR_AUTOMATION_ID"}'
 ```
 
-Append the returned `path` to your Checkfu API URL and save `signing_secret` in the sender's secret store (it is returned once). Sign requests over the exact body bytes with `webhook-id`, `webhook-timestamp`, and `webhook-signature` per the [Standard Webhooks specification](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md). Reuse `webhook-id` on retries to get back the same run and session IDs. Inbound payloads only trigger the deployment; they cannot override deployment settings or agent instructions.
+Append the returned `path` to your Checkfu API URL and save `signing_secret` in the sender's secret store (it is returned once). Sign requests over the exact body bytes with `webhook-id`, `webhook-timestamp`, and `webhook-signature` per the [Standard Webhooks specification](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md). Reuse `webhook-id` on retries to get back the same run and session IDs. Inbound payloads only trigger the automation; they cannot override automation settings or agent instructions.
 
 ## Discord
 
-Create a Discord application and register a guild slash command named `checkfu`. Bind the deployment with the application's public key and the allowed guild and channel IDs ([Discord application commands](https://docs.discord.com/developers/interactions/application-commands)):
+Create a Discord application and register a guild slash command named `checkfu`. Bind the automation with the application's public key and the allowed guild and channel IDs ([Discord application commands](https://docs.discord.com/developers/interactions/application-commands)):
 
 ```sh
 curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/inbound_bindings" \
@@ -55,7 +55,7 @@ curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/inbound_bindings" \
   -H "Content-Type: application/json" \
   -d '{
     "type":"discord",
-    "deployment_id":"YOUR_DEPLOYMENT_ID",
+    "automation_id":"YOUR_AUTOMATION_ID",
     "application_id":"YOUR_DISCORD_APPLICATION_ID",
     "guild_id":"YOUR_DISCORD_SERVER_ID",
     "channel_id":"YOUR_DISCORD_CHANNEL_ID",
@@ -63,7 +63,7 @@ curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/inbound_bindings" \
   }'
 ```
 
-Set the Discord application's **Interactions Endpoint URL** to your Checkfu API URL plus the returned `path`. In the configured channel, run `/checkfu` to start the deployment. Checkfu acknowledges the interaction privately and edits that response when the first agent turn finishes. If the session needs an approval, continue it in Checkfu. Replies use Discord's short-lived interaction token. A longer-running deployment can finish in Checkfu after the Discord reply window closes. [Discord interactions](https://docs.discord.com/developers/interactions/receiving-and-responding)
+Set the Discord application's **Interactions Endpoint URL** to your Checkfu API URL plus the returned `path`. In the configured channel, run `/checkfu` to start the automation. Checkfu acknowledges the interaction privately and edits that response when the first agent turn finishes. If the session needs an approval, continue it in Checkfu. Replies use Discord's short-lived interaction token. A longer-running automation can finish in Checkfu after the Discord reply window closes. [Discord interactions](https://docs.discord.com/developers/interactions/receiving-and-responding)
 
 ## Revoke a binding
 

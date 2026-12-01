@@ -1550,7 +1550,7 @@ it("blocks pruning a dependency used by an on-demand automation outside the proj
 				const agent = idOf(dependencies, reporter)
 				const environment = idOf(dependencies, cloud)
 				const created = yield* run([
-					"deployments",
+					"automations",
 					"create",
 					"--idempotency-key",
 					"external-on-demand",
@@ -1560,10 +1560,11 @@ it("blocks pruning a dependency used by an on-demand automation outside the proj
 					agent,
 					"--environment-id",
 					environment,
-					"--initial-events",
-					JSON.stringify([
-						{ type: "user.message", content: [{ type: "text", text: "Write the report." }] },
-					]),
+					"--initial-event",
+					JSON.stringify({
+						type: "user.message",
+						content: [{ type: "text", text: "Write the report." }],
+					}),
 				])
 				expect(created.stderr).toBe("")
 				expect(created.exitCode).toBe(0)
@@ -1577,7 +1578,7 @@ it("blocks pruning a dependency used by an on-demand automation outside the proj
 					interceptFetch: (next, request) => {
 						expect(request.method).toBe("GET")
 						const url = new URL(request.url)
-						if (url.pathname !== "/v1/deployments") {
+						if (url.pathname !== "/v1/automations") {
 							return next(request)
 						}
 						const cursor = url.searchParams.get("page")
@@ -1597,7 +1598,7 @@ it("blocks pruning a dependency used by an on-demand automation outside the proj
 				let listings = 0
 				const late = yield* apply([reporter], ["--yes", "--prune"], {
 					interceptFetch: async (next, request) => {
-						if (new URL(request.url).pathname === "/v1/deployments") {
+						if (new URL(request.url).pathname === "/v1/automations") {
 							listings++
 							return Response.json({ data: [], next_page: null })
 						}

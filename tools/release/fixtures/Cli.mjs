@@ -363,7 +363,7 @@ assert.equal(
 )
 await run(["automations", "archive", ...automationId])
 
-const deployment = await run(["deployments", "create"], {
+const onDemand = await run(["automations", "create"], {
 	name: "CLI on-demand report",
 	agent: agent.id,
 	environment_id: environment.id,
@@ -371,29 +371,29 @@ const deployment = await run(["deployments", "create"], {
 		{ type: "user.message", content: [{ type: "text", text: "Deploy the report" }] },
 	],
 })
-assert.equal(deployment.schedule, null)
-const deploymentId = ["--deployment-id", deployment.id]
-await listed(["deployments", "list"], deployment.id)
-const schedule = { type: "cron", expression: "0 9 * * *", timezone: "UTC" }
-const scheduled = await run(["deployments", "update", ...deploymentId], { schedule })
-assert.equal(scheduled.schedule.expression, schedule.expression)
-assert.equal((await run(["deployments", "pause", ...deploymentId])).status, "paused")
-assert.equal((await run(["deployments", "unpause", ...deploymentId])).status, "active")
-const onDemand = await run(["deployments", "update", ...deploymentId], { schedule: null })
 assert.equal(onDemand.schedule, null)
-assert.deepEqual(await run(["deployments", "retrieve", ...deploymentId]), onDemand)
-const manual = await run(["deployments", "run", ...deploymentId])
+const onDemandId = ["--automation-id", onDemand.id]
+await listed(["automations", "list"], onDemand.id)
+const schedule = { type: "cron", expression: "0 9 * * *", timezone: "UTC" }
+const scheduled = await run(["automations", "update", ...onDemandId], { schedule })
+assert.equal(scheduled.schedule.expression, schedule.expression)
+assert.equal((await run(["automations", "pause", ...onDemandId])).status, "paused")
+assert.equal((await run(["automations", "unpause", ...onDemandId])).status, "active")
+const unscheduled = await run(["automations", "update", ...onDemandId], { schedule: null })
+assert.equal(unscheduled.schedule, null)
+assert.deepEqual(await run(["automations", "retrieve", ...onDemandId]), unscheduled)
+const manual = await run(["automations", "run", ...onDemandId])
 const manualRuns = await listed(
-	["deployment-runs", "list", ...deploymentId, "--trigger-type", "manual"],
+	["automation-runs", "list", ...onDemandId, "--trigger-type", "manual"],
 	manual.id,
 )
-const recorded = await run(["deployment-runs", "retrieve", "--deployment-run-id", manual.id])
+const recorded = await run(["automation-runs", "retrieve", "--automation-run-id", manual.id])
 assert.deepEqual(manualRuns.data, [recorded])
-assert.equal(recorded.deployment_id, deployment.id)
+assert.equal(recorded.automation_id, onDemand.id)
 assert.equal(recorded.error, null)
-assert.deepEqual(recorded.trigger_context, { type: "manual" })
+assert.deepEqual(recorded.trigger, { type: "manual" })
 assert.ok(recorded.session_id)
-assert.ok((await run(["deployments", "archive", ...deploymentId])).archived_at)
+assert.ok((await run(["automations", "archive", ...onDemandId])).archived_at)
 
 const webhook = await run(["webhooks", "create"], {
 	url: "https://hooks.example.com/checkfu",

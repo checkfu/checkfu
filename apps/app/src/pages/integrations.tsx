@@ -123,7 +123,7 @@ export function IntegrationsPage() {
 								<Link
 									className="underline"
 									to="/automations/$automationId"
-									params={{ automationId: binding.deployment_id }}
+									params={{ automationId: binding.automation_id }}
 								>
 									Automation
 								</Link>
@@ -226,7 +226,7 @@ function EndpointForm({
 					</Select>
 				</Field>
 				<Field label="Automation ID" description="Choose an automation or paste its ID.">
-					<Input name="deployment_id" list="incoming-automation-ids" required />
+					<Input name="automation_id" list="incoming-automation-ids" required />
 				</Field>
 				<datalist id="incoming-automation-ids">
 					{choices.data?.data

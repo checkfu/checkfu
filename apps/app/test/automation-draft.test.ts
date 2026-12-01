@@ -12,6 +12,12 @@ import {
 } from "../src/automation-draft.ts"
 import { goneMachine, shownMachine } from "../src/pages/session-machine-choices.ts"
 
+const schedule = {
+	type: "cron" as const,
+	expression: "0 9 * * 1-5",
+	timezone: "America/New_York",
+}
+
 const automation: JsonAutomation = {
 	id: "auto_1",
 	type: "automation",
@@ -22,7 +28,7 @@ const automation: JsonAutomation = {
 	initial_events: [
 		{ type: "user.message", content: [{ type: "text", text: "Write the morning report." }] },
 	],
-	schedule: { type: "cron", expression: "0 9 * * 1-5", timezone: "America/New_York" },
+	schedule,
 	status: "active",
 	pause_reason: null,
 	resources: [],
@@ -196,7 +202,7 @@ describe("editing against the snapshot the editor opened", () => {
 			...automation,
 			name: "Server name",
 			agent: { ...automation.agent, version: 3 },
-			schedule: { ...automation.schedule, timezone: "Asia/Tokyo" },
+			schedule: { ...schedule, timezone: "Asia/Tokyo" },
 			revision: 2,
 		}
 		const opened = draftOf(automation)
@@ -224,7 +230,7 @@ describe("editing against the snapshot the editor opened", () => {
 		const latest = {
 			...automation,
 			agent: { ...automation.agent, version: 3 },
-			schedule: { ...automation.schedule, expression: "0 18 * * *" },
+			schedule: { ...schedule, expression: "0 18 * * *" },
 			revision: 2,
 		}
 		const opened = draftOf(automation)
@@ -279,7 +285,7 @@ describe("waiting for an update to show", () => {
 	it("accepts a read only once every submitted field is visible", () => {
 		const changes = {
 			name: "Noon report",
-			schedule: { ...automation.schedule, expression: "0 12 * * *" },
+			schedule: { ...schedule, expression: "0 12 * * *" },
 		}
 		expect(showsChanges(automation, changes)).toBe(false)
 		expect(showsChanges({ ...automation, name: "Noon report" }, changes)).toBe(false)

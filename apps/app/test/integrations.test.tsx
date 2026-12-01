@@ -11,11 +11,11 @@ it("sets up native endpoints and clears credentials after setup", async () => {
 	const path = "/v1/incoming/" + id
 	const notion = "inb_000000000000000000000001"
 	const linear = "inb_000000000000000000000002"
-	const deployment = "aut_000000000000000000000000"
+	const automation = "aut_000000000000000000000000"
 	const account = "ae69a7ad-9d20-459f-9d46-152f5376b8a3"
 	const signingSecret = "fixture_webhook_signing_secret"
 	const token = "fixture_notion_verification_token"
-	const endpoint = { id, path, deployment_id: deployment }
+	const endpoint = { id, path, automation_id: automation }
 	let created = false
 	const sent = stubApi((request) => {
 		switch (request.path) {
@@ -72,7 +72,7 @@ it("sets up native endpoints and clears credentials after setup", async () => {
 		const source = form.querySelector("select")
 		await choose(source, "github")
 		await type(form.querySelector('input[name="repository_id"]'), "1234")
-		await type(form.querySelector('input[name="deployment_id"]'), deployment)
+		await type(form.querySelector('input[name="automation_id"]'), automation)
 		await submit(form)
 		expect(sent).toContainEqual(
 			expect.objectContaining({
@@ -82,7 +82,7 @@ it("sets up native endpoints and clears credentials after setup", async () => {
 					type: "github",
 					event: "issues.opened",
 					repository_id: "1234",
-					deployment_id: deployment,
+					automation_id: automation,
 				},
 			}),
 		)

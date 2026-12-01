@@ -1193,7 +1193,7 @@ export const AutomationSnapshot = Schema.Struct({
 	agent_version: PositiveInt,
 	environment_id: ResourceId,
 	text: MessageText,
-	schedule: AutomationSchedule,
+	schedule: Schema.NullOr(AutomationSchedule),
 	status: Schema.Literals(["active", "paused", "archived"]),
 	pause_reason: Schema.NullOr(Schema.String),
 	runs: NonNegativeInt,
@@ -1485,14 +1485,6 @@ export const WEBHOOK_EVENT_TYPES = [
 	"automation_run.started",
 	"automation_run.succeeded",
 	"automation_run.failed",
-	"deployment.created",
-	"deployment.updated",
-	"deployment.archived",
-	"deployment.paused",
-	"deployment.unpaused",
-	"deployment_run.started",
-	"deployment_run.succeeded",
-	"deployment_run.failed",
 	"artifact.created",
 	"artifact.version_added",
 	"artifact.published",
@@ -1896,7 +1888,7 @@ export const InboundBindingId = Schema.String.check(Schema.isPattern(/^inb_[0-9a
 const inboundBindingFields = {
 	id: InboundBindingId,
 	type: Schema.Literals(["webhook", "discord", "github", "linear", "notion"]),
-	deployment_id: AutomationId,
+	automation_id: AutomationId,
 	path: Schema.String,
 }
 export const InboundBinding = Schema.Struct({

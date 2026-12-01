@@ -20,7 +20,7 @@ interface Wire {
 	readonly id?: unknown
 	readonly path?: unknown
 	readonly type?: unknown
-	readonly deployment_id?: unknown
+	readonly automation_id?: unknown
 	readonly signing_secret?: unknown
 	readonly event?: unknown
 	readonly source_account?: unknown
@@ -40,7 +40,7 @@ const isBinding = (value: unknown): value is InboundBinding =>
 	value.path === `/v1/incoming/${value.id}` &&
 	typeof value.type === "string" &&
 	isSource(value.type) &&
-	typeof value.deployment_id === "string" &&
+	typeof value.automation_id === "string" &&
 	(value.signing_secret === undefined || typeof value.signing_secret === "string")
 const isSummary = (value: unknown): value is InboundBindingPage["data"][number] =>
 	isRecord(value) &&

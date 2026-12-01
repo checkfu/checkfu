@@ -1,6 +1,6 @@
 import { Command, Query } from "@effect/ui"
 import { Effect, Option, Schema } from "effect"
-import { checkfu, retrieveAutomationDetail } from "../api.ts"
+import { checkfu } from "../api.ts"
 import { Automation } from "./AutomationData.ts"
 import { AutomationChanged } from "./AutomationCache.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
@@ -23,26 +23,16 @@ const RunPage = Schema.Struct({
 	next: Schema.NullOr(Schema.String),
 })
 
-const DeploymentDetail = Schema.Struct({
-	type: Schema.Literal("deployment"),
-	id: Schema.String,
-	name: Schema.String,
-	description: Schema.NullOr(Schema.String),
-	schedule: Schema.NullOr(Schema.Struct({ timezone: Schema.String })),
-	status: Schema.Literals(["active", "paused"]),
-	archived_at: Schema.NullOr(Schema.String),
-})
-
 export class GetAutomation extends Query.Service<GetAutomation>()("dashboard/GetAutomation", {
 	args: Id,
-	success: Schema.Union([Automation, DeploymentDetail]),
+	success: Automation,
 	tags: [AutomationChanged],
 	error: CollectionError,
 	staleTime: 0,
 }) {
 	static readonly layer = this.toLayer(({ id }) =>
 		Effect.tryPromise({
-			try: (signal) => retrieveAutomationDetail(id, signal),
+			try: (signal) => checkfu.automations.retrieve(id, signal),
 			catch: collectionError,
 		}),
 	)

@@ -168,9 +168,10 @@ class Save extends Command.Service<Save>()("dashboard/SaveAutomationForm", {
 				if (base === null) {
 					const { scheduledBody } = await import("../automation-draft.ts")
 					const body = scheduledBody(submitted, seed ?? undefined)
-					const automation = eventDriven
-						? await checkfu.deployments.create({ ...body, schedule: null }, attempt.key)
-						: await checkfu.automations.create(body, attempt.key)
+					const automation = await checkfu.automations.create(
+						eventDriven ? { ...body, schedule: null } : body,
+						attempt.key,
+					)
 					return Message.Saved({ id: automation.id })
 				}
 				const [{ saveAutomationEdit }, { rebaseDraft }] = await Promise.all([
@@ -202,19 +203,15 @@ class Save extends Command.Service<Save>()("dashboard/SaveAutomationForm", {
 	)
 }
 class CheckReceipt extends Command.Service<CheckReceipt>()("dashboard/CheckAutomationFormReceipt", {
-	args: { receipt: Receipt, base: Schema.NullOr(Automation), eventDriven: Schema.Boolean },
+	args: { receipt: Receipt, base: Schema.NullOr(Automation) },
 	success: Message,
 	invalidates: () => [CatalogChanged, AutomationChanged],
 }) {
-	static readonly layer = this.toLayer(({ receipt, base, eventDriven }) =>
+	static readonly layer = this.toLayer(({ receipt, base }) =>
 		Effect.promise(async (signal) => {
 			let visible = false
 			let signedOut = false
 			try {
-				if (eventDriven) {
-					await checkfu.deployments.retrieve(receipt.id, signal)
-					return Message.Checked({ id: receipt.id, visible: true, signedOut: false })
-				}
 				const saved = await checkfu.automations.retrieve(receipt.id, signal)
 				if (base === null) {
 					visible = true
@@ -491,7 +488,6 @@ export const AutomationForm = Html.component({
 							CheckReceipt.make({
 								receipt: $.model.receipt,
 								base: $.model.base,
-								eventDriven: $.props.source !== undefined,
 							}),
 						),
 			Checked: ($, { id, visible, signedOut }) => {
@@ -507,7 +503,8 @@ export const AutomationForm = Html.component({
 			Cancel: ($) => $.emit(Events.Closed()),
 		},
 		view: (h, model) => {
-			const eventDriven = h.props.source !== undefined
+			const eventDriven =
+				h.props.source !== undefined || (model.base !== null && model.base.schedule === null)
 			const state = formState(model, h.queries)
 			const { draft, workspace, mounts, credentials, checkingCredentials, servers, unused, retry } =
 				state

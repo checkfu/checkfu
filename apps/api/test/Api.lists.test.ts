@@ -329,7 +329,7 @@ describe("List endpoints", () => {
 				expect(idsOf(forEarlierVersion)).toEqual([v1])
 				expect(forEarlierVersion.body).toMatchObject({ next_page: null, prev_page: null })
 				expect(
-					idsOf(yield* call<ListBody>(apiFetch, "GET", idle + "&deployment_id=auto_nonexistent")),
+					idsOf(yield* call<ListBody>(apiFetch, "GET", idle + "&automation_id=auto_nonexistent")),
 				).toEqual([])
 				const created = yield* call<Resource>(
 					apiFetch,
@@ -345,7 +345,7 @@ describe("List endpoints", () => {
 						],
 						resources,
 					},
-					{ "idempotency-key": "list-session-deployment" },
+					{ "idempotency-key": "list-session-automation" },
 				)
 				expect(created.status).toBe(201)
 				const automation = created.body.id
@@ -356,7 +356,7 @@ describe("List endpoints", () => {
 				)
 				expect(fired.status).toBe(201)
 				expect(
-					idsOf(yield* listed(apiFetch, collection + `&deployment_id=${automation}`, 1)),
+					idsOf(yield* listed(apiFetch, collection + `&automation_id=${automation}`, 1)),
 				).toEqual([fired.body.session_id])
 				expect((yield* call(apiFetch, "POST", `/v1/sessions/${second}/archive`)).status).toBe(200)
 				expect(

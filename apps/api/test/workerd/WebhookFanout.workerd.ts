@@ -64,13 +64,13 @@ it("retries one failed enqueue after the durable fan-out scan completes", async 
 		)
 		expect(retried).toHaveLength(2)
 		expect(retried[1]).toEqual(retried[0])
-		expect(retried[0]?.eventType).toBe("deployment_run.succeeded")
+		expect(retried[0]?.eventType).toBe("automation_run.succeeded")
 		const canonical = decodeEnvelope(retried[0]?.payload)
 		expect(canonical.id).toBe(legacy.id)
 		expect(canonical.data).toEqual({
-			type: "deployment_run.succeeded",
+			type: "automation_run.succeeded",
 			id: "arun_auto_fanout_retry_fixture_1",
-			deployment_id: "auto_fanout_retry_fixture",
+			automation_id: "auto_fanout_retry_fixture",
 		})
 		expect(
 			settled.attempts.filter(({ webhookId }) => webhookId !== settled.retrySubscriberId),

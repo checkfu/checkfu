@@ -178,16 +178,16 @@ const run = async <A>(
 	}
 }
 
-it("lists settled runs across deployments and filters their committed history", () =>
+it("lists settled runs across automations and filters their committed history", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {
 			const { agentId, environmentId } = yield* prerequisites(apiFetch)
-			const runs: Array<{ readonly deployment: string; readonly id: string }> = []
+			const runs: Array<{ readonly automation: string; readonly id: string }> = []
 			for (const key of ["index-first", "index-second"]) {
-				const deployment = yield* call<{ readonly id: string }>(
+				const automation = yield* call<{ readonly id: string }>(
 					apiFetch,
 					"POST",
-					"/v1/deployments",
+					"/v1/automations",
 					{
 						name: key,
 						agent: agentId,
@@ -196,19 +196,19 @@ it("lists settled runs across deployments and filters their committed history", 
 					},
 					{ "idempotency-key": key },
 				)
-				expect(deployment.status).toBe(201)
+				expect(automation.status).toBe(201)
 				const opening = yield* call<{ readonly id: string }>(
 					apiFetch,
 					"POST",
-					`/v1/deployments/${deployment.body.id}/run`,
+					`/v1/automations/${automation.body.id}/run`,
 				)
-				expect(opening.status).toBe(200)
+				expect(opening.status).toBe(201)
 				expect(
-					(yield* call(apiFetch, "GET", `/v1/deployment_runs/${opening.body.id}`)).status,
+					(yield* call(apiFetch, "GET", `/v1/automation_runs/${opening.body.id}`)).status,
 				).toBe(200)
-				runs.push({ deployment: deployment.body.id, id: opening.body.id })
+				runs.push({ automation: automation.body.id, id: opening.body.id })
 			}
-			const collection = "/v1/deployment_runs"
+			const collection = "/v1/automation_runs"
 			const list = (query = "") =>
 				call<{ readonly data: ReadonlyArray<{ id: string }>; readonly next_page: string | null }>(
 					apiFetch,
@@ -232,32 +232,32 @@ it("lists settled runs across deployments and filters their committed history", 
 			expect(next.body.next_page).toBeNull()
 			expect(
 				(yield* list(
-					`?page=${encodeURIComponent(first.body.next_page!)}&deployment_id=auto_unknown`,
+					`?page=${encodeURIComponent(first.body.next_page!)}&automation_id=auto_unknown`,
 				)).status,
 			).toBe(400)
 
 			expect(
 				(yield* list(
-					`?deployment_id=${runs[0]!.deployment}&trigger_type=manual&has_error=false`,
+					`?automation_id=${runs[0]!.automation}&trigger_type=manual&has_error=false`,
 				)).body.data.map(({ id }) => id),
 			).toEqual([runs[0]!.id])
 			expect((yield* list("?trigger_type=schedule")).body.data).toEqual([])
 			expect((yield* list("?has_error=true")).body.data).toEqual([])
 			expect((yield* list(`?created_at[gt]=${encodeURIComponent(NOW)}`)).body.data).toEqual([])
-			const absent = yield* list("?deployment_id=auto_unknown")
+			const absent = yield* list("?automation_id=auto_unknown")
 			expect(absent.status).toBe(200)
 			expect(absent.body.data).toEqual([])
 		}),
 	))
 
-it("runs an on-demand deployment and cancels its schedule without reviving stale alarms", () =>
+it("runs an on-demand automation and cancels its schedule without reviving stale alarms", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {
 			const { agentId, environmentId } = yield* prerequisites(apiFetch)
 			const created = yield* call<{ id: string }>(
 				apiFetch,
 				"POST",
-				"/v1/deployments",
+				"/v1/automations",
 				{
 					name: "On-demand reporter",
 					agent: agentId,
@@ -268,11 +268,9 @@ it("runs an on-demand deployment and cancels its schedule without reviving stale
 			)
 			expect(created.status).toBe(201)
 			const { id } = created.body
-			const path = `/v1/deployments/${id}`
-			const legacy = `/v1/automations/${id}`
+			const path = `/v1/automations/${id}`
 			expect(created.body).toMatchObject({ schedule: null, status: "active", revision: 1 })
-			expect((yield* call(apiFetch, "GET", legacy)).status).toBe(404)
-			expect((yield* call(apiFetch, "POST", `${legacy}/archive`)).status).toBe(404)
+			expect((yield* call(apiFetch, "GET", path)).status).toBe(200)
 			const owner = yield* Automation
 			const automation_id = AutomationId.make(id)
 			const scheduled_at = Date.parse(NOW) + 60_000
@@ -283,35 +281,42 @@ it("runs an on-demand deployment and cancels its schedule without reviving stale
 				)).events,
 			).toEqual([])
 			const manualKey = { "idempotency-key": "manual-report" }
-			const opened = yield* call<{ readonly id: string; readonly session_id: string }>(
+			const queued = yield* call<{ readonly id: string; readonly session_id: string }>(
 				apiFetch,
 				"POST",
 				`${path}/run`,
 				undefined,
 				manualKey,
 			)
-			expect(opened.status).toBe(200)
-			expect(opened.body).toMatchObject({
-				type: "deployment_run",
-				deployment_id: id,
-				trigger_context: { type: "manual" },
-				agent: { type: "agent", id: agentId, version: 1 },
+			expect(queued.status).toBe(201)
+			expect(queued.body).toMatchObject({
+				type: "automation_run",
+				automation_id: id,
+				status: "queued",
+				trigger: { type: "manual" },
+				session_id: `sess_${id}_1`,
+			})
+			expect((yield* call(apiFetch, "POST", `${path}/run`, undefined, manualKey)).body).toEqual(
+				queued.body,
+			)
+			const result = yield* call(apiFetch, "GET", `/v1/automation_runs/${queued.body.id}`)
+			expect(result.status).toBe(200)
+			expect(result.body).toMatchObject({
+				id: queued.body.id,
+				type: "automation_run",
+				automation_id: id,
+				status: "started",
+				trigger: { type: "manual" },
+				agent: { id: agentId, version: 1 },
+				session_id: `sess_${id}_1`,
 				error: null,
 			})
-			expect(opened.body.session_id).toEqual(`sess_${id}_1`)
-			expect((yield* call(apiFetch, "POST", `${path}/run`, undefined, manualKey)).body).toEqual(
-				opened.body,
-			)
-			const result = yield* call(apiFetch, "GET", `/v1/deployment_runs/${opened.body.id}`)
-			expect(result.status).toBe(200)
-			expect(result.body).toEqual(opened.body)
 			const scheduled = yield* call(apiFetch, "POST", path, {
 				schedule: weekdayMornings,
 				revision: 1,
 			})
 			expect(scheduled.status).toBe(200)
 			expect(scheduled.body).toMatchObject({ schedule: weekdayMornings, revision: 2 })
-			expect((yield* call(apiFetch, "GET", legacy)).status).toBe(200)
 			const active = yield* owner.get(automation_id)
 			const unscheduled = yield* call(apiFetch, "POST", path, { schedule: null, revision: 2 })
 			expect(unscheduled.status).toBe(200)
@@ -776,7 +781,7 @@ it.each([
 					const discovered = yield* call<{ data: ReadonlyArray<{ id: string }> }>(
 						apiFetch,
 						"GET",
-						`/v1/sessions?deployment_id=${id}&statuses=idle&order=asc`,
+						`/v1/sessions?automation_id=${id}&statuses=idle&order=asc`,
 					)
 					expect(discovered.status).toBe(200)
 					expect(discovered.body.data.map(({ id }) => id)).toEqual([firstSession, secondSession])
@@ -971,15 +976,15 @@ describe("Automations API", () => {
 				)
 				expect(fetched.status).toBe(200)
 				expect(fetched.body).toEqual(created.body)
-				const deployed = yield* call(apiFetch, "POST", "/v1/deployments", body, key)
-				expect(deployed.status).toBe(201)
-				expect(deployed.body).toMatchObject({
+				const replayed = yield* call(apiFetch, "POST", "/v1/automations", body, key)
+				expect(replayed.status).toBe(201)
+				expect(replayed.body).toMatchObject({
 					id: created.body.id,
-					type: "deployment",
+					type: "automation",
 					revision: 1,
 				})
-				const deploymentPath = `/v1/deployments/${created.body.id}`
-				const updated = yield* call(apiFetch, "POST", deploymentPath, {
+				const automationPath = `/v1/automations/${created.body.id}`
+				const updated = yield* call(apiFetch, "POST", automationPath, {
 					name: "Morning summary",
 					revision: 1,
 				})
@@ -1475,28 +1480,9 @@ describe("Automations API", () => {
 				expect([one.status, one.body]).toEqual([200, recorded])
 				const byId = yield* call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${first.body.id}`)
 				expect([byId.status, byId.body]).toEqual([200, recorded])
-				const deploymentRun = yield* call<unknown>(
-					apiFetch,
-					"GET",
-					`/v1/deployment_runs/${first.body.id}`,
-				)
-				expect([deploymentRun.status, deploymentRun.body]).toEqual([
-					200,
-					{
-						type: "deployment_run",
-						id: recorded.id,
-						deployment_id: id,
-						agent: { type: "agent", ...recorded.agent },
-						session_id: recorded.session_id,
-						error: null,
-						trigger_context: { type: "manual" },
-						created_at: recorded.created_at,
-					},
-				])
 				for (const [path, status] of [
 					[`/v1/automation_runs/arun_${id}_02`, 404],
 					[`/v1/automation_runs/arun_${id}_2`, 404],
-					[`/v1/deployment_runs/arun_${id}_2`, 404],
 					[`/v1/automations/${id}/runs/2`, 404],
 					[`/v1/automations/auto_missing/runs/1`, 404],
 					[`/v1/automations/${id}/runs/0`, 400],
@@ -1636,14 +1622,6 @@ describe("Automations API", () => {
 					expect(pending.body.error.message).toContain("is still starting")
 				}
 				expect([waits, reads]).toEqual([2, 0])
-				const canonicalRun = call(apiFetch, "POST", `/v1/deployments/${id}/run`, undefined, key)
-				const canonicalPending = yield* canonicalRun
-				expect(canonicalPending.status).toBe(202)
-				expect(canonicalPending.body).toEqual({
-					id: queued.body.id,
-					type: "deployment_run",
-					pending: true,
-				})
 				lag = false
 				const started = yield* lookup<RunBody>(byId(queued.body.id))
 				expect(started.body).toMatchObject({
@@ -1651,14 +1629,6 @@ describe("Automations API", () => {
 					session_id: queued.body.session_id,
 				})
 				expect(yield* lookup<RunBody>(numbered(id, queued.body.run))).toEqual(started)
-				const canonicalStarted = yield* canonicalRun
-				expect(canonicalStarted.status).toBe(200)
-				expect(canonicalStarted.body).toMatchObject({
-					id: queued.body.id,
-					session_id: queued.body.session_id,
-					trigger_context: { type: "manual" },
-					error: null,
-				})
 				expect((yield* (yield* Automation).get(AutomationId.make(id))).runs).toBe(1)
 			}),
 		))
@@ -1707,7 +1677,7 @@ describe("Automations API", () => {
 					readonly data: ReadonlyArray<{ readonly id: string }>
 					readonly next_page: string | null
 				}
-				const runs = `/v1/deployment_runs?deployment_id=${id}`
+				const runs = `/v1/automation_runs?automation_id=${id}`
 				const manual = `${runs}&has_error=false&trigger_type=manual`
 				const page = yield* call<RunPage>(apiFetch, "GET", `${manual}&limit=1`)
 				expect(page.status).toBe(200)
@@ -1839,17 +1809,6 @@ describe("Automations API", () => {
 					pause_reason: "manual",
 					upcoming_runs_at: [],
 				})
-				const deploymentPath = `/v1/deployments/${id}`
-				const pausedDeployment = yield* call(apiFetch, "GET", deploymentPath)
-				expect(pausedDeployment.status).toBe(200)
-				expect(pausedDeployment.body).toMatchObject({
-					type: "deployment",
-					id,
-					agent: { type: "agent", id: agentId, version: 1 },
-					status: "paused",
-					paused_reason: { type: "manual" },
-					schedule: { ...weekdayMornings, upcoming_runs_at: [] },
-				})
 				const pausedAgain = yield* call<AutomationBody>(
 					apiFetch,
 					"POST",
@@ -1877,16 +1836,8 @@ describe("Automations API", () => {
 				expect(archived.body.status).toBe("archived")
 				expect(archived.body.archived_at).not.toBeNull()
 				expect(archived.body.upcoming_runs_at).toEqual([])
-				const archivedDeployment = yield* call(apiFetch, "GET", deploymentPath)
-				expect(archivedDeployment.body).toMatchObject({
-					id,
-					status: "active",
-					archived_at: archived.body.archived_at,
-					paused_reason: null,
-					schedule: { ...weekdayMornings, upcoming_runs_at: [] },
-				})
-				const listed = yield* call(apiFetch, "GET", "/v1/deployments?include_archived=true")
-				expect(listed.body).toEqual({ data: [archivedDeployment.body], next_page: null })
+				const listed = yield* call(apiFetch, "GET", "/v1/automations?include_archived=true")
+				expect(listed.body).toEqual({ data: [archived.body], next_page: null })
 
 				for (const action of ["pause", "unpause", "run"]) {
 					const refused = yield* call<ErrorBody>(

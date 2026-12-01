@@ -4,7 +4,7 @@ import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import { AlternateHarnessWorker } from "../../src/Harness/AlternateHarness.ts"
 
 const unavailable = () =>
-	Effect.die(new Error("The inbound fixture runs deployments on the default harness."))
+	Effect.die(new Error("The inbound fixture runs automations on the default harness."))
 
 export default AlternateHarnessWorker.make(
 	{

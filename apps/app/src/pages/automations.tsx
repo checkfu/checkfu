@@ -57,6 +57,9 @@ const AutomationEditor = lazy(async () => ({
 const detail = getRouteApi("/_app/automations/$automationId")
 
 function Schedule({ automation }: { readonly automation: JsonAutomation }): React.JSX.Element {
+	if (automation.schedule === null) {
+		return <span {...stylex.props(ui.muted)}>On demand</span>
+	}
 	return (
 		<span>
 			<span {...stylex.props(ui.code)}>{automation.schedule.expression}</span>{" "}
@@ -68,23 +71,7 @@ function Schedule({ automation }: { readonly automation: JsonAutomation }): Reac
 export function AutomationPage(): React.JSX.Element {
 	const { automationId } = detail.useParams()
 	const automation = present(useSuspenseQuery(automationDetailQuery(automationId)))
-	if (automation.type === "automation") {
-		return <AutomationView key={automation.id} automation={automation} />
-	}
-	return (
-		<>
-			<PageHeader
-				title={automation.name}
-				id={automation.id}
-				breadcrumb={<Link to="/integrations">Integrations</Link>}
-				accessory={
-					<Status status={automation.archived_at === null ? automation.status : "archived"} />
-				}
-				description={automation.description ?? undefined}
-			/>
-			<AutomationRuns id={automation.id} zone={automation.schedule?.timezone ?? "UTC"} />
-		</>
-	)
+	return <AutomationView key={automation.id} automation={automation} />
 }
 
 const invalidates = [["automations"]] as const
@@ -223,7 +210,7 @@ export function AutomationView({
 							)
 						}
 					/>
-					<AutomationRuns id={automation.id} zone={automation.schedule.timezone} />
+					<AutomationRuns id={automation.id} zone={automation.schedule?.timezone ?? "UTC"} />
 				</>
 			) : (
 				<Suspense fallback={<p role="status">Loading automation editor…</p>}>
@@ -264,7 +251,7 @@ function AutomationDetails({
 	readonly automation: JsonAutomation
 	readonly repin?: React.ReactNode
 }): React.JSX.Element {
-	const zone = automation.schedule.timezone
+	const zone = automation.schedule?.timezone ?? "UTC"
 	const guidance =
 		automation.status === "paused" ? pauseGuidance(automation.pause_reason) : undefined
 	return (

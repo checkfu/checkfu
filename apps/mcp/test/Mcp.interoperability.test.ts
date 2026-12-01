@@ -1,11 +1,11 @@
 import { Checkfu } from "@checkfu/sdk"
 import {
 	AgentResource,
-	DeploymentResource,
-	DeploymentRunResource,
+	AutomationResource,
+	AutomationRunQueued,
+	AutomationRunResource,
 	ListAgentsResponse,
-	PendingDeployment,
-	PendingDeploymentRun,
+	PendingAutomation,
 } from "@checkfu/sdk/Api"
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client"
 import type { CallToolRequestParams } from "@modelcontextprotocol/client"
@@ -206,14 +206,13 @@ const exerciseRetry = async (fetch: typeof globalThis.fetch) => {
 	}
 }
 
-const decodeDeployment = Schema.decodeUnknownSync(
-	Schema.toCodecJson(Schema.Union([DeploymentResource, PendingDeployment])),
+const decodeAutomation = Schema.decodeUnknownSync(
+	Schema.toCodecJson(Schema.Union([AutomationResource, PendingAutomation])),
 )
-const decodeRun = Schema.decodeUnknownSync(
-	Schema.toCodecJson(Schema.Union([DeploymentRunResource, PendingDeploymentRun])),
-)
+const decodeQueuedRun = Schema.decodeUnknownSync(Schema.toCodecJson(AutomationRunQueued))
+const decodeRun = Schema.decodeUnknownSync(Schema.toCodecJson(AutomationRunResource))
 const decodeRuns = Schema.decodeUnknownSync(
-	Schema.toCodecJson(Schema.Struct({ data: Schema.Array(DeploymentRunResource) })),
+	Schema.toCodecJson(Schema.Struct({ data: Schema.Array(AutomationRunResource) })),
 )
 
 describe("independent MCP SDK interoperability", () => {
@@ -239,7 +238,7 @@ describe("independent MCP SDK interoperability", () => {
 	)
 
 	it.live(
-		"creates an on-demand deployment and replays one settled run through its generated tools",
+		"creates an on-demand automation and replays one settled run through its generated tools",
 		() =>
 			Effect.gen(function* () {
 				const server = yield* makeTestServer
@@ -254,11 +253,11 @@ describe("independent MCP SDK interoperability", () => {
 						const { tools } = await client.listTools()
 						expect(tools.map(({ name }) => name)).toEqual(
 							expect.arrayContaining([
-								"deployments_create",
-								"deployments_retrieve",
-								"deployments_run",
-								"deploymentRuns_retrieve",
-								"deploymentRuns_list",
+								"automations_createAutomation",
+								"automations_getAutomation",
+								"automations_runAutomation",
+								"automationRuns_retrieve",
+								"automationRuns_list",
 							]),
 						)
 						const agent = await inspector.waitForPending(
@@ -268,9 +267,9 @@ describe("independent MCP SDK interoperability", () => {
 							await inspector.environments.create({ name: "Reports" }),
 						)
 						const pin = { type: "agent", id: agent.id, version: 1 } as const
-						const created = decodeDeployment(
+						const created = decodeAutomation(
 							await callOk(client, {
-								name: "deployments_create",
+								name: "automations_createAutomation",
 								arguments: {
 									body: {
 										name: "On-demand report",
@@ -283,53 +282,54 @@ describe("independent MCP SDK interoperability", () => {
 											},
 										],
 									},
-									idempotency_key: "independent-deployment-create",
+									idempotency_key: "independent-automation-create",
 								},
 							}),
 						)
 						if ("pending" in created) {
 							await inspector.waitForPending(created)
 						}
-						const path = { deployment_id: created.id }
-						const deployment = await callOk(client, {
-							name: "deployments_retrieve",
+						const path = { automation_id: created.id }
+						const automation = await callOk(client, {
+							name: "automations_getAutomation",
 							arguments: { path },
 						})
-						expect(deployment).toMatchObject({
+						expect(automation).toMatchObject({
 							id: created.id,
-							type: "deployment",
+							type: "automation",
 							schedule: null,
 							agent: { id: agent.id, version: 1 },
 						})
 						const run = {
-							name: "deployments_run",
-							arguments: { path, idempotency_key: "independent-deployment-run" },
+							name: "automations_runAutomation",
+							arguments: { path, idempotency_key: "independent-automation-run" },
 						}
-						const receipt = decodeRun(await callOk(client, run))
-						const settled = "pending" in receipt ? await inspector.waitForPending(receipt) : receipt
-						expect(decodeRun(await callOk(client, run)).id).toBe(settled.id)
-						const retrieved = await callOk(client, {
-							name: "deploymentRuns_retrieve",
-							arguments: { path: { deployment_run_id: settled.id } },
-						})
-						expect(retrieved).toMatchObject({
-							id: settled.id,
-							type: "deployment_run",
-							deployment_id: created.id,
-							agent: pin,
-							trigger_context: { type: "manual" },
-							session_id: settled.session_id,
+						const queued = decodeQueuedRun(await callOk(client, run))
+						expect(decodeQueuedRun(await callOk(client, run)).id).toBe(queued.id)
+						const settled = decodeRun(
+							await callOk(client, {
+								name: "automationRuns_retrieve",
+								arguments: { path: { automation_run_id: queued.id } },
+							}),
+						)
+						expect(settled).toMatchObject({
+							id: queued.id,
+							type: "automation_run",
+							automation_id: created.id,
+							agent: { id: agent.id, version: 1 },
+							trigger: { type: "manual" },
+							session_id: queued.session_id,
 							error: null,
 						})
 						const page = decodeRuns(
 							await callOk(client, {
-								name: "deploymentRuns_list",
-								arguments: { query: { deployment_id: created.id, trigger_type: "manual" } },
+								name: "automationRuns_list",
+								arguments: { query: { automation_id: created.id, trigger_type: "manual" } },
 							}),
 						)
 						expect(page.data.map(({ id }) => id)).toEqual([settled.id])
 						if (settled.session_id === null) {
-							throw new Error("The successful deployment run did not return a Session")
+							throw new Error("The successful automation run did not return a Session")
 						}
 						const session = await inspector.sessions.retrieve(settled.session_id)
 						expect(session).toMatchObject({

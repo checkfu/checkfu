@@ -1,0 +1,7 @@
+{
+	"before": "19b89be36448c99ea0b9c2a92c9eadef6dd260e1dc7b2f162a0415d7c13eb07e",
+	"after": "25f71aa8f26688616348aff07a3883791e2660875e78a3e6c9e432904c0a41d0",
+	"change": "Unify scheduled, on-demand, and incoming-integration runs on Automations (/v1/automations and /v1/automation_runs), make schedule optional and nullable on Automations, add GET /v1/automation_runs listing, use automation_id on /v1/sessions and /v1/inbound_bindings, and remove /v1/deployments, /v1/deployment_runs, deployment.json, and deployment webhook aliases.",
+	"compatibility": "All scheduled, on-demand, and incoming-integration workflows are served directly by /v1/automations and /v1/automation_runs, backed by the same Automation aggregate, D1 listing index, and Durable Object storage.",
+	"evidence": "Verified across API, SDK, CLI, MCP, authoring, dashboard, persisted snapshot, contract, and documentation suites."
+}

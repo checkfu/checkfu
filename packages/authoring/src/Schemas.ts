@@ -1,7 +1,6 @@
 import {
 	CreateAgentBody,
 	CreateAutomationBody,
-	CreateDeploymentBody,
 	CreateEnvironmentBody,
 	CreateMemoryStoreBody,
 	CreateVaultBody,
@@ -24,41 +23,39 @@ const metadata = (kind: string) => ({
 	$schema: Schema.optionalKey(Schema.String),
 })
 
-const scheduledProject = (kind: "automation" | "deployment") =>
-	Schema.Struct({
-		...(kind === "deployment" ? CreateDeploymentBody.fields : CreateAutomationBody.fields),
-		...metadata(kind),
-		vault_ids: Schema.optionalKey(
-			Schema.Array(RelativeResourcePath).check(Schema.isMaxLength(MAX_SESSION_VAULTS)),
-		),
-		resources: Schema.optionalKey(
-			Schema.Array(
-				Schema.Union([
-					...AutomationSessionResourceInput.members.filter(
-						(resource) => resource !== MemoryStoreParams,
-					),
-					Schema.Struct({ ...MemoryStoreParams.fields, memory_store_id: RelativeResourcePath }),
-				]),
-			)
-				.check(Schema.isMaxLength(MAX_SESSION_RESOURCES))
-				.annotate({
-					description: "Resources to mount for each run. Use a Vault for repository authorization.",
-				}),
-		),
-		agent: Schema.Union([
-			CreateAutomationBody.fields.agent,
-			Schema.Struct({
-				path: Schema.String.check(Schema.isMinLength(1)),
-				version: Schema.optionalKey(PositiveInt),
+const automationProject = Schema.Struct({
+	...CreateAutomationBody.fields,
+	...metadata("automation"),
+	vault_ids: Schema.optionalKey(
+		Schema.Array(RelativeResourcePath).check(Schema.isMaxLength(MAX_SESSION_VAULTS)),
+	),
+	resources: Schema.optionalKey(
+		Schema.Array(
+			Schema.Union([
+				...AutomationSessionResourceInput.members.filter(
+					(resource) => resource !== MemoryStoreParams,
+				),
+				Schema.Struct({ ...MemoryStoreParams.fields, memory_store_id: RelativeResourcePath }),
+			]),
+		)
+			.check(Schema.isMaxLength(MAX_SESSION_RESOURCES))
+			.annotate({
+				description: "Resources to mount for each run. Use a Vault for repository authorization.",
 			}),
-		]),
-	})
+	),
+	agent: Schema.Union([
+		CreateAutomationBody.fields.agent,
+		Schema.Struct({
+			path: Schema.String.check(Schema.isMinLength(1)),
+			version: Schema.optionalKey(PositiveInt),
+		}),
+	]),
+})
 
 export const projectSchemas = {
 	agent: Schema.Struct({ ...CreateAgentBody.fields, ...metadata("agent") }),
 	environment: Schema.Struct({ ...CreateEnvironmentBody.fields, ...metadata("environment") }),
 	memory_store: Schema.Struct({ ...CreateMemoryStoreBody.fields, ...metadata("memory_store") }),
 	vault: Schema.Struct({ ...CreateVaultBody.fields, ...metadata("vault") }),
-	automation: scheduledProject("automation"),
-	deployment: scheduledProject("deployment"),
+	automation: automationProject,
 }

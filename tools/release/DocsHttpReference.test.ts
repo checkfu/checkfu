@@ -50,7 +50,7 @@ it("documents every method accepting an idempotency key with its requiredness", 
 		)
 		.sort(alphabetical)
 	expect(keysIn(http)).toEqual(expected)
-	expect(keysIn(http.replace("`/v1/deployments`", "`/v1/oops`"))).not.toEqual(expected)
+	expect(keysIn(http.replace("`/v1/automations`", "`/v1/oops`"))).not.toEqual(expected)
 	expect(keysIn(http.replace("Required", "Optional"))).not.toEqual(expected)
 	expect(keysIn(http + "\n| `PUT` | `/v1/extra` | Optional |\n")).not.toEqual(expected)
 })

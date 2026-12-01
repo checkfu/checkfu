@@ -87,7 +87,6 @@ export const WEBHOOK_TEST_EVENT_TYPE = "webhook.test"
 export const buildWebhookEventEnvelopeJson = (
 	event: Omit<WebhookEventPublication, "event_type"> & {
 		readonly event_type: WebhookEventType
-		readonly deployment_id?: string
 	},
 ): string =>
 	JSON.stringify({
@@ -99,7 +98,6 @@ export const buildWebhookEventEnvelopeJson = (
 			id: event.resource_id,
 			...(event.vault_id === undefined ? {} : { vault_id: event.vault_id }),
 			...(event.automation_id === undefined ? {} : { automation_id: event.automation_id }),
-			...(event.deployment_id === undefined ? {} : { deployment_id: event.deployment_id }),
 		},
 	})
 

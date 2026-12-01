@@ -80,9 +80,9 @@ it(
 			const env = await api.createResource<{ readonly id: string }>("/v1/environments", {
 				name: "Inbound environment",
 			})
-			const created = await api.apiJson<{ readonly id: string }>("/v1/deployments", {
+			const created = await api.apiJson<{ readonly id: string }>("/v1/automations", {
 				method: "POST",
-				headers: { "idempotency-key": "inbound-deployment-fixture" },
+				headers: { "idempotency-key": "inbound-automation-fixture" },
 				body: {
 					name: "External deliveries",
 					agent: agent.id,
@@ -93,8 +93,8 @@ it(
 				},
 			})
 			expect([201, 202], JSON.stringify(created.body)).toContain(created.status)
-			const deployment = await api.pollResourceReady<{ readonly id: string }>(
-				`/v1/deployments/${created.body.id}`,
+			const automation = await api.pollResourceReady<{ readonly id: string }>(
+				`/v1/automations/${created.body.id}`,
 			)
 			const bindings = "/v1/inbound_bindings"
 			expect(
@@ -102,7 +102,7 @@ it(
 					await fetch(baseUrl + bindings, {
 						method: "POST",
 						headers: { "content-type": "application/json" },
-						body: JSON.stringify({ type: "webhook", deployment_id: deployment.id }),
+						body: JSON.stringify({ type: "webhook", automation_id: automation.id }),
 					})
 				).status,
 			).toBe(401)
@@ -110,7 +110,7 @@ it(
 				readonly id: string
 				readonly path: string
 				readonly signing_secret: string
-			}>(bindings, { type: "webhook", deployment_id: deployment.id })
+			}>(bindings, { type: "webhook", automation_id: automation.id })
 			const input = '{ "event": "example" }\n'
 			const deliveryId = "source:delivery_42"
 			const post = (path: string, body: string, headers: HeadersInit) =>
@@ -155,7 +155,7 @@ it(
 				bindings,
 				{
 					type: "discord",
-					deployment_id: deployment.id,
+					automation_id: automation.id,
 					application_id: "123",
 					guild_id: "456",
 					channel_id: "789",
@@ -194,7 +194,7 @@ it(
 			expect(await replay.json()).toEqual({ type: 5, data: { flags: 64 } })
 			const listRuns = () =>
 				api.apiJson<{ readonly data: ReadonlyArray<{ session_id: string }> }>(
-					`/v1/deployment_runs?deployment_id=${deployment.id}`,
+					`/v1/automation_runs?automation_id=${automation.id}`,
 				)
 			await expect
 				.poll(async () => (await listRuns()).body.data.length, { timeout: 20_000 })
@@ -220,7 +220,7 @@ it(
 					readonly id: string
 					readonly path: string
 					readonly signing_secret?: string
-				}>(bindings, { ...payload, deployment_id: deployment.id })
+				}>(bindings, { ...payload, automation_id: automation.id })
 			const signedPost = (
 				path: string,
 				payload: JsonObject,
