@@ -30,7 +30,7 @@ const PollDraft = Schema.Struct({
 	vault: Schema.String,
 	credential: Schema.String,
 })
-const pollDraftOf = (poll: typeof AutomationPolling.Type | null): typeof PollDraft.Type => ({
+const pollDraftOf = (poll: AutomationPolling | null): typeof PollDraft.Type => ({
 	url: poll?.url ?? "",
 	interval: String(poll?.every_seconds ?? 60),
 	cursor: poll?.cursor_parameter ?? "",
@@ -148,7 +148,9 @@ export const AutomationTriggerSettings = Html.component({
 				$.evolve({ triggers: $.model.triggers.filter((trigger) => trigger.event !== event) }),
 			Save: ($) => {
 				const { pending, revision, triggers } = $.model
-				if (pending || revision === null) return $.model
+				if (pending || revision === null) {
+					return $.model
+				}
 				const polling = pollingOf($.model.polling)
 				if (Option.isNone(polling)) {
 					return $.evolve({

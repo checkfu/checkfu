@@ -171,7 +171,7 @@ it(
 			})
 			expect(ack).toEqual({ status: 200, body: { type: 5, data: { flags: 64 } } })
 			const advance = Effect.gen(function* () {
-				now += 3_001
+				now += 3001
 				yield* host.fire
 				yield* platform.control.drain
 			})
