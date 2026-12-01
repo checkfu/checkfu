@@ -406,7 +406,7 @@ export const executeWithRetries = <A, E, ReplayError = never>(
 				let lastResponse: HttpClientResponse.HttpClientResponse | undefined
 				const meta = {
 					headers: options?.headers,
-					...(decodeReplay === undefined
+					...(decodeReplay === undefined || maxRetries === 0
 						? {}
 						: {
 								onReplay: (transport: ReplayRequest) => {

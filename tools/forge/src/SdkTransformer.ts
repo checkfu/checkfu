@@ -711,10 +711,10 @@ const generateResourcesFile = (
 					})
 					out("}),")
 				})
-				if (op.supportsIdempotencyKey && (op.hasBody || op.queryParams.length > 0)) {
+				if (op.hasBody || (op.supportsIdempotencyKey && op.queryParams.length > 0)) {
 					out.indent(() =>
 						out(
-							"key === undefined ? undefined : ",
+							op.hasBody ? "" : "key === undefined ? undefined : ",
 							decodeResponse,
 							"(",
 							CheckfuApi,
