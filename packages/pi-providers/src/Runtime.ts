@@ -48,7 +48,8 @@ import { DEFAULT_MIN_CONTEXT_WINDOW, DEFAULT_SYNTHESIZED_MAX_TOKENS, ownProperty
 import type { ProviderAuthSpec, ProviderRuntimeConfig, ProviderSpec, WireFormat } from "./Types.ts"
 import { createWireFormatStreams } from "./WireFormats.ts"
 import type { WireFormatOptions } from "./WireFormats.ts"
-export { modelPriceEvidence } from "./Pricing.ts"
+import { modelPriceEvidence } from "./Pricing.ts"
+export { modelPriceEvidence }
 export type { ModelPriceEvidence } from "./Pricing.ts"
 export { observeProviderRequests } from "./RequestObserver.ts"
 export type { ProviderRequestObserver } from "./RequestObserver.ts"
@@ -1579,6 +1580,7 @@ export const resolveChatCompletionsDispatch = async (
 	if (auth === undefined) {
 		return undefined
 	}
+	const pricing = { model, evidence: modelPriceEvidence(config, model) }
 	const headers = new Headers()
 	for (const [name, value] of Object.entries(auth.auth.headers ?? {})) {
 		if (value !== null) {
@@ -1622,6 +1624,7 @@ export const resolveChatCompletionsDispatch = async (
 		headers.set("cf-aig-gateway-id", id)
 		return {
 			provider: spec.id,
+			pricing,
 			model: (gatewayModel ?? model.id).replace(/^workers-ai\/(?=@cf\/)/u, ""),
 			endpoint: new URL(
 				`${DEFAULT_CLOUDFLARE_WORKERS_AI_BASE_ROOT}/${encodeURIComponent(account)}/ai/v1/chat/completions`,
@@ -1638,6 +1641,7 @@ export const resolveChatCompletionsDispatch = async (
 	}
 	return {
 		provider: spec.id,
+		pricing,
 		model: gatewayModel ?? model.id,
 		endpoint,
 		headers,

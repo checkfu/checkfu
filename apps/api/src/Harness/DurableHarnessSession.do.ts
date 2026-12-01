@@ -1,3 +1,5 @@
+import { snapshotRequestPricing } from "../Pi/PiRequestPricing.ts"
+import { providerModelPrice } from "./ProviderModelUsage.ts"
 import type { PublishedTurn } from "@checkfu/domain/Session/PublishedTurn"
 import { canonicalSessionOf } from "./RuntimeConversation.ts"
 import { ApiWorker, bindApiAs } from "../Api.ts"
@@ -205,7 +207,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 						switch (first.harness) {
 							case "antigravity":
 							case "grok-build": {
-								const binding = await resolveChatCompletionsDispatch(
+								const resolved = await resolveChatCompletionsDispatch(
 									providerConfig,
 									{
 										provider: first.provider,
@@ -213,7 +215,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 									},
 									AbortSignal.timeout(10_000),
 								)
-								if (binding === undefined) {
+								if (resolved === undefined) {
 									return {
 										submit: async () => {},
 										settle: async () =>
@@ -226,11 +228,13 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 										alarm: async () => {},
 									}
 								}
+								const { pricing, ...binding } = resolved
 								const { openNativeHarness } = await import("./Native/NativeHarness.ts")
 								return openNativeHarness({
 									...host,
 									harness: first.harness,
 									binding: { ...binding, format: "chat-completions" },
+									pricing: snapshotRequestPricing(pricing.model, pricing.evidence),
 									relay,
 									send: (step, signal) => runNative(native.step(step), { signal }),
 									history: (request) => alternate.history(request),
@@ -240,6 +244,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 							case "codex":
 							case "claude-code": {
 								const codex = first.harness === "codex"
+								const provider = codex ? "openai" : "anthropic"
 								const credentials = codex ? openai : anthropic
 								if (credentials === null) {
 									return {
@@ -262,10 +267,11 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 									...host,
 									harness: first.harness,
 									binding: {
-										provider: codex ? "openai" : "anthropic",
+										provider,
 										endpoint,
 										key: Redacted.value(credentials),
 									},
+									pricing: providerModelPrice(provider, first.modelId),
 									relay,
 									send: (step, signal) => runNative(native.step(step), { signal }),
 									history: (request) => alternate.history(request),
