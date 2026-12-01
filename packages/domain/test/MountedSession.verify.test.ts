@@ -8,6 +8,7 @@ import {
 	CheckArtifactDecision,
 	CheckFileDecision,
 	CheckMemoryStoreDecision,
+	CheckMixedMountsDecision,
 } from "./fixtures/MountedResourceGuard.ts"
 
 const checks = [
@@ -32,6 +33,13 @@ const checks = [
 		rule: "TheAcceptedMemoryStoreIsActive",
 		verdict: { _tag: "Proved" },
 	},
+	{
+		name: "file, artifact, skill and memory store together",
+		id: "mixed-mount-admission-guard",
+		decision: CheckMixedMountsDecision,
+		rule: "MixedAdmissionRequiresEveryMount",
+		verdict: { _tag: "Proved" },
+	},
 ]
 
 for (const { name, id, decision, rule, verdict } of checks) {
@@ -48,12 +56,13 @@ for (const { name, id, decision, rule, verdict } of checks) {
 			Object.assign(task.meta, {
 				admission: {
 					rule,
+					paths: report.paths,
 					schema: report.schema,
 					rules: report.rules.map(({ name, verdict }) => ({ name, verdict })),
 				},
 			})
 			expect(report.accepted, description).toBe(true)
-			if (id === "file-admission-guard") {
+			if (id === "file-admission-guard" || id === "mixed-mount-admission-guard") {
 				expect(report.unread, description).toEqual([])
 			}
 			expect(report.rules.find((entry) => entry.name === rule)?.verdict, description).toEqual(
