@@ -24,6 +24,6 @@ Open **Choose a saved File** to attach an earlier upload or Session output. The 
 
 Open **Webhooks** to inspect registered endpoints and their delivery attempts. Use the [CLI](/reference/cli) or [HTTP API](/reference/http-api) to register, rotate, or redeliver.
 
-**Export as code** downloads `agents/<name>.md` and a `checkfu-lock.json`. Unzip it into a project and run `checkfu apply . --dry-run`. See [Agents as code](/guides/agents-as-code).
+**Export as code** downloads `agents/<name>.md` and a `checkfu-lock.json`. Unzip it into a new directory. The included lock tracks only the exported Agent. Connect the CLI to the deployment in the lock and run `checkfu apply . --dry-run` from that directory. See [Agents as code](/guides/agents-as-code).
 
 In an Agent's **Version** row, choose **View revision** to open the previous saved configuration. The revision is read-only and has its own URL. Choose **View current agent** to return to the latest configuration.

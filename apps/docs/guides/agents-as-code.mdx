@@ -131,9 +131,16 @@ The preview reflects the deployment at the time of the check. `create` and `upda
 
 ## Export from the Dashboard
 
-In the [Dashboard](/dashboard), open an Agent and click **Export as code**. The download contains `agents/<name>.md` and a `checkfu-lock.json` already linked to that Agent:
+In the [Dashboard](/dashboard), open an Agent and click **Export as code**. The download contains `agents/<name>.md` and a `checkfu-lock.json` already linked to that Agent. Treat each export as a separate project. The lock records the deployment URL and tracks only that Agent. Extracting it into an existing project can overwrite that project's lock and definitions.
+
+Before previewing, [connect the CLI to the export’s deployment](/reference/cli#connect-to-a-deployment). The lock’s `base_url` identifies the deployment.
+
+Create a new directory before extracting. If the directory already exists, the command stops before writing any files.
 
 ```sh
-unzip support.zip -d support-bot && cd support-bot
-checkfu apply . --dry-run   # shows the agent as unchanged
+mkdir support-bot &&
+  unzip support.zip -d support-bot &&
+  (cd support-bot && checkfu apply . --dry-run)
 ```
+
+An unchanged Agent appears as `unchanged` in the preview. Use a separate new directory for each download, even when two exports have the same ZIP filename.
