@@ -118,7 +118,7 @@ it("keeps the current provider and ID visible and blocks stale confirmations", a
 	const revoke = await vault.findByRole("button", { name: "Revoke Research · OpenRouter" })
 	await click(revoke)
 	await vault.findByText(
-		`Revoke Research for OpenRouter? Credential ID ${router.id}. Agents using it will need a different credential.`,
+		`Revoke Research for OpenRouter? Credential ID ${router.id}. Every Agent version that uses it, including those pinned by existing Sessions, will lose access.`,
 	)
 	const cancel = vault.getByRole("button", { name: "Cancel" })
 	expect(document.activeElement).toBe(cancel)
