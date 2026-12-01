@@ -46,11 +46,24 @@ it("writes only server assets and records the qualified client packages", async 
 			execFileSync("git", args, { cwd: root, stdio: ["ignore", "pipe", "pipe"] })
 		git("init", "--quiet")
 		const path = "apps/api/test/persisted/Persisted.lock.json"
+		const server = "alchemy.run.ts"
 		const lock = Buffer.from('{"committed":true}\n')
 		await mkdir(join(root, dirname(path)), { recursive: true })
 		await writeFile(join(root, path), lock)
-		git("add", "--", path)
-		git("-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-m", "Fixture")
+		await writeFile(join(root, server), "export default {}\n")
+		await writeFile(join(root, ".gitattributes"), `${server} export-ignore\n`)
+		git("add", "--", path, server, ".gitattributes")
+		git(
+			"-c",
+			"user.name=Test",
+			"-c",
+			"user.email=test@example.test",
+			"-c",
+			"commit.gpgsign=false",
+			"commit",
+			"-m",
+			"Fixture",
+		)
 		const pack = (name: "checkfu" | "@checkfu/sdk", version: string, filename: string) => {
 			const bytes = Buffer.from(`verified ${name} archive`)
 			return {
@@ -86,6 +99,9 @@ it("writes only server assets and records the qualified client packages", async 
 		)
 		const archive = join(bundle, RELEASE_SOURCE)
 		expect(execFileSync("tar", ["-xOzf", archive, `checkfu/${path}`])).toEqual(lock)
+		expect(execFileSync("tar", ["-xOzf", archive, `checkfu/${server}`], { encoding: "utf8" })).toBe(
+			"export default {}\n",
+		)
 		expect(release).toMatchObject({
 			tag: input.tag,
 			revision: input.source.commit,
@@ -106,12 +122,68 @@ it("writes only server assets and records the qualified client packages", async 
 			upgrade_from: [published.revision],
 			rollback_to: [],
 		})
+
+		const alternate = join(scratch, "alternate")
+		const alternateReports = join(scratch, "alternate-reports")
+		await mkdir(alternateReports)
+		git("clone", "--quiet", "--no-hardlinks", root, alternate)
+		await writeFile(
+			join(alternate, ".git/info/attributes"),
+			`${server} export-ignore\n${path} export-ignore\n`,
+		)
+		expect(verifySource(alternate)).toEqual(input.source)
+		await writeDeploymentAssets({ ...input, root: alternate, directory: alternateReports })
+		const alternateBundle = join(alternateReports, "deployment")
+		expect(sha256(await readFile(join(alternateBundle, RELEASE_SOURCE)))).toBe(
+			release.source_digest,
+		)
+		expect(await readFile(join(alternateBundle, RELEASE_MANIFEST))).toEqual(
+			await readFile(join(bundle, RELEASE_MANIFEST)),
+		)
+
 		await expect(writeDeploymentAssets(input)).rejects.toMatchObject({ code: "EEXIST" })
+		const interruptedReports = join(scratch, "interrupted-reports")
+		await mkdir(interruptedReports)
+		let ownershipChecks = 0
+		await expect(
+			writeDeploymentAssets({
+				...input,
+				directory: interruptedReports,
+				requireOwner: () => {
+					if (++ownershipChecks === 2) {
+						throw new Error("Owner changed before writing the manifest.")
+					}
+				},
+			}),
+		).rejects.toThrow("Owner changed before writing the manifest.")
+		expect(await readdir(interruptedReports)).toEqual([])
+
 		await writeFile(join(root, path), '{"committed":false}\n')
 		await expect(writeDeploymentAssets(input)).rejects.toThrow(
 			"The checkout differs from the qualified release source.",
 		)
 		expect(sha256(await readFile(archive))).toBe(release.source_digest)
+
+		git("rm", "--force", "--", path)
+		git(
+			"-c",
+			"user.name=Test",
+			"-c",
+			"user.email=test@example.test",
+			"-c",
+			"commit.gpgsign=false",
+			"commit",
+			"-m",
+			"Remove persisted lock",
+		)
+		await expect(
+			writeDeploymentAssets({
+				...input,
+				directory: interruptedReports,
+				source: verifySource(root),
+			}),
+		).rejects.toThrow("The deployment archive must contain the committed persisted schema lock.")
+		expect(await readdir(interruptedReports)).toEqual([])
 	} finally {
 		await rm(scratch, { recursive: true, force: true })
 	}

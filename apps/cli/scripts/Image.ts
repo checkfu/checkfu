@@ -30,9 +30,9 @@ export const sandboxImageTag = async (directory: string): Promise<string> => {
 }
 
 const checkoutRoot = fileURLToPath(new URL("../../../", import.meta.url))
-const workspaceImage = fileURLToPath(new URL("../../api/src/Sandbox/image", import.meta.url))
 
-export const workspaceImageTag = () => sandboxImageTag(workspaceImage)
+export const workspaceImageTag = (root = checkoutRoot) =>
+	sandboxImageTag(join(root, "apps/api/src/Sandbox/image"))
 
 export const nativeImageTag = async (root = checkoutRoot) => {
 	const [
