@@ -132,7 +132,7 @@ const features = {
 	},
 	"harness-automation-handoff": {
 		promise:
-			"Author and run a handoff Automation with GitHub, skills, uploads and memory, enforce tool policy, and read the exact saved Artifact",
+			"Run a handoff Automation with its Environment, GitHub, skills, and uploads, save a Memory, enforce tool policy, and read the exact Artifact",
 	},
 	"coding-task": {
 		promise: "Fix an attached coding project, follow up and independently run both saved versions",
@@ -1072,9 +1072,9 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "browser-dashboard-auth",
 		group: "browser",
 		file: suite.browserAuth,
-		expectedCases: 3,
+		expectedCases: 4,
 		promise:
-			"Keep sign-in destinations and drafts, recheck dashboard access, and return to an Artifact after either protected read asks for sign-in",
+			"Keep sign-in destinations and drafts, retry a stalled session check after browser history restoration, and return to an Artifact after either protected read asks for sign-in",
 		surfaces: ["ui"],
 		boundary:
 			"Chrome, built dashboard and signed-cookie Worker; controlled revalidation delay and independent 401 responses at historical manifest and latest file reads",
@@ -1346,10 +1346,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		file: suite.harnesses,
 		requiredClauses: AGENT_HARNESSES,
 		promise:
-			"Run the same Automation for each harness with GitHub, skills, uploads and memory, enforce tool policy, and read back the exact saved Artifact",
+			"Run the same Automation for each harness with Environment setup, GitHub, skills, uploads, and a durable Memory write, enforce tool policy, and read the exact Artifact",
 		surfaces: ["api"],
 		boundary:
-			"authenticated HTTP, actual Workers and native SDK containers, scripted providers, counted MCP and Git endpoints, and an independent Artifact file read; OpenAPI covers unattended refusal",
+			"Authenticated HTTP, real Workers and containers, scripted providers, a Linux setup script, counted MCP and Git calls, unattended OpenAPI refusal, and independent Memory and Artifact reads.",
 	},
 	...(["cli", "yaml", "sdk", "mcp"] as const).map((surface) => ({
 		id: `harness-automation-handoff-${surface}`,
@@ -1360,7 +1360,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: features["harness-automation-handoff"].promise,
 		surfaces: [surface],
 		boundary:
-			"Author the Automation, run it idempotently, and submit a result through that surface. Workerd independently checks the saved Agent pin, tool calls, and Artifact bytes.",
+			"Author the Automation, run it idempotently, and submit a result through that surface. Independent reads verify the Agent and Environment selections, persistent Memory, and exact Artifact bytes.",
 	})),
 	{
 		id: "harness-automation-handoff-ui",
@@ -1368,10 +1368,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.handoffBrowser,
 		promise:
-			"Author a DeepSeek Automation, answer its paused tool, and read back the saved Artifact in the dashboard",
+			"Author a DeepSeek Automation with a selected Environment and writable Memory, answer its paused tool, and read the saved Artifact in the dashboard",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome and the built dashboard over Workerd. The form authors the mounts and tool policy. Chrome follows the run to its Session, submits the tool result, and opens the saved file preview. The harness and independent API reads check the exact bytes.",
+			"Chrome selects the Environment, authors the mounts and tool policy, follows the run, submits the tool result, and opens the saved file preview. Workerd executes the setup script and independent API reads confirm the saved Memory and Artifact.",
 	},
 	{
 		id: "harness-live-previews",

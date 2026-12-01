@@ -36,6 +36,7 @@ export default defineConfig({
 	environments: {
 		client: {
 			build: {
+				modulePreload: { polyfill: false },
 				rolldownOptions: {
 					output: {
 						// Chunk URLs also appear in the route preload table.

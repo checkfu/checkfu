@@ -11,12 +11,23 @@ export const productJourneyRepoText = "Repository marker REPO-71."
 const skillText = "Skill marker SKILL-52."
 const fileText = "Upload marker UPLOAD-43."
 const memoryText = "Memory marker MEMORY-64."
+const memoryUpdate = "Remember the finished handoff. ✓\n"
+const environmentText = "Environment setup marker ENV-35."
+const environmentFile = "/tmp/checkfu-handoff-environment.txt"
 const echoText = "Report check passed."
 const customText = "Application receipt APP-15."
 const artifactName = "Handoff report"
 const artifactPath = "report.txt"
 const artifactText =
-	[productJourneyRepoText, skillText, fileText, memoryText, echoText, customText].join("\n") + "\n"
+	[
+		productJourneyRepoText,
+		skillText,
+		fileText,
+		memoryText,
+		environmentText,
+		echoText,
+		customText,
+	].join("\n") + "\n"
 
 interface Step {
 	readonly name: string
@@ -32,6 +43,12 @@ const steps: ReadonlyArray<Step> = [
 	read("/mnt/skills/handoff/SKILL.md", skillText),
 	read("/mnt/session/uploads/source.txt", fileText),
 	read("/mnt/memory/handoff-notes/facts.md", memoryText),
+	{
+		name: "write",
+		input: { path: "/mnt/memory/handoff-notes/outcome.md", content: memoryUpdate },
+		expected: "outcome.md",
+	},
+	{ name: "bash", input: { command: `cat "${environmentFile}"` }, expected: environmentText },
 	{ name: "mcp__handoff__echo", input: { text: echoText }, expected: `echo:${echoText}` },
 	{ name: "mcp__orders__lookup", input: {}, expected: "needs a person's approval", isError: true },
 	{ name: "handoff_receipt", input: {}, expected: customText },
@@ -89,7 +106,8 @@ export const runProductJourney = async (
 	mcp: FakeMcpServer,
 	bind?: (agent: string, environment: string) => Promise<AutomationHandoffActions>,
 ) => {
-	const { createResource, apiJson, pollResourceReady, uploadFile, listAllEvents } = helpers
+	const { createResource, apiJson, pollResourceReady, uploadFile, listAllEvents, storedMemories } =
+		helpers
 	const agent = await createResource("/v1/agents", {
 		name: "Handoff agent",
 		...engine,
@@ -124,7 +142,13 @@ export const runProductJourney = async (
 			},
 		],
 	})
-	const environment = await createResource("/v1/environments", { name: "Report environment" })
+	const environment = await createResource("/v1/environments", {
+		name: "Report environment",
+		config: {
+			type: "cloud",
+			setup: { script: `printf '%s\\n' '${environmentText}' > "${environmentFile}"` },
+		},
+	})
 	const skill = await createResource("/v1/artifacts", {
 		name: "Handoff skill",
 		files: [
@@ -182,7 +206,7 @@ export const runProductJourney = async (
 					access: "read_only",
 				},
 				{ type: "skill", artifact_id: skill.id },
-				{ type: "memory_store", memory_store_id: memory.id, access: "read_only" },
+				{ type: "memory_store", memory_store_id: memory.id, access: "read_write" },
 				{ type: "file", file_id: file.id, mount_path: "source.txt" },
 			],
 		},
@@ -192,6 +216,7 @@ export const runProductJourney = async (
 	const savedAutomation = await pollResourceReady(automationPath)
 	expect(savedAutomation).toMatchObject({
 		agent: { id: agent.id, version: 1 },
+		environment_id: environment.id,
 		custom_tools: "wait",
 	})
 	const run = await actions.run(id, `handoff-run-${id}`)
@@ -199,6 +224,9 @@ export const runProductJourney = async (
 		`${automationPath}/runs/${run.run}`,
 		(row) => typeof row.session_id === "string",
 	)
+	expect(await helpers.waitForSession(session, () => true)).toMatchObject({
+		environment_id: environment.id,
+	})
 	const stopped = async () => {
 		const events = await listAllEvents(session)
 		const stop = events.findLast(({ type }) => type === "session.status_idle")?.stop_reason?.type
@@ -236,6 +264,12 @@ export const runProductJourney = async (
 	const saved = await apiJson(`/v1/artifacts/${artifact}/versions/1/file?file=${artifactPath}`)
 	expect(saved.status).toBe(200)
 	expect(saved.body).toMatchObject({ content: artifactText, encoding: "utf8" })
+	await expect
+		.poll(() => storedMemories(memory.id))
+		.toEqual({
+			"/facts.md": memoryText,
+			"/outcome.md": memoryUpdate,
+		})
 	expect(mcp.calls).toMatchObject([{ tool: "echo", arguments: { text: echoText } }])
 	return { artifact, artifactPath, artifactText }
 }
