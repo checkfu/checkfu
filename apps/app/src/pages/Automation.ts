@@ -26,6 +26,7 @@ import { SessionsChanged } from "../effect-ui/SessionCache.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { signInSearch } from "../return-to.ts"
 import { automationInputs } from "./AutomationInputs.ts"
+import { AutomationPlatformTriggers } from "./AutomationPlatformTriggers.ts"
 import { AutomationWorkflow, automationTrace } from "./AutomationWorkflow.ts"
 import { automationPathMap } from "./AutomationWorkflowMap.ts"
 import { AutomationDecisionFeedback } from "./AutomationDecisionFeedback.ts"
@@ -340,11 +341,14 @@ export const Automation = Html.component({
 					Rerun.make({ id: automation.id, replay }),
 				)
 			},
-			ResolveWait: ($, { runId, node, resolution }) =>
+			ResolveWait: ($, { runId, node, resolution, visit }) =>
 				$.model.pending || $.model.receipt !== null
 					? $.model
 					: $.evolve({ pending: true, error: null }).run(
-							ResolveWait.make({ id: $.props.id, decision: { runId, node, resolution } }),
+							ResolveWait.make({
+								id: $.props.id,
+								decision: { runId, node, resolution, ...(visit === undefined ? {} : { visit }) },
+							}),
 						),
 			Changed: ($, { action, queuedRun }) =>
 				$.evolve({
@@ -448,7 +452,9 @@ export const Automation = Html.component({
 										cell: ({ trigger }) =>
 											trigger.type === "manual"
 												? "On request"
-												: `Scheduled for ${firingLabel(trigger.scheduled_at, zone)}`,
+												: trigger.type === "platform"
+													? "Platform event"
+													: `Scheduled for ${firingLabel(trigger.scheduled_at, zone)}`,
 									},
 									{
 										key: "status",
@@ -746,6 +752,14 @@ export const Automation = Html.component({
 									]),
 									...Description(h, "Created", [timeAgo(automation.created_at)]),
 								]),
+								AutomationPlatformTriggers(h, {
+									props: {
+										id: automation.id,
+										revision: automation.revision,
+										triggers: automation.platform_triggers ?? [],
+										archived,
+									},
+								}),
 								automationInputs(h, automation, link),
 								AutomationWorkflow(h, {
 									props: {

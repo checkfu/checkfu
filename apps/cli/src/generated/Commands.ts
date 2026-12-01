@@ -2249,6 +2249,14 @@ const automationsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "platformTriggers",
+			flagName: "platform-triggers",
+			wireName: "platform_triggers",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "idempotencyKey",
 			flagName: "idempotency-key",
 			wireName: "idempotency-key",
@@ -2341,6 +2349,11 @@ const automationsCreateCommand = CommandMake(
 			FlagWithDescription(
 				'What a run does before its agent starts, as nodes keyed by a name. An "agent" node runs the automation\'s agent in a new session. An "if" node compares values from the trigger and takes its first matching case, or else. A "decide" node asks a decision model one typed question about its input and takes the exit its answer names: yes, no or unsure for yes_no; an option name or unsure for choose; pass, fail or unsure for score. Every exit names the next node, or null to end the run without starting the agent. Text may reference the trigger with {{trigger.type}}, {{trigger.source}}, {{trigger.event}} and {{trigger.body.path}}. Send start and nodes together. (JSON, YAML, or @file)',
 			),
+			FlagOptional,
+		),
+		platformTriggers: FlagString("platform-triggers").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field platform_triggers (JSON, YAML, or @file)"),
 			FlagOptional,
 		),
 		idempotencyKey: FlagString("idempotency-key").pipe(
@@ -2843,6 +2856,14 @@ const automationsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "structured",
 			required: false,
 		},
+		{
+			propName: "platformTriggers",
+			flagName: "platform-triggers",
+			wireName: "platform_triggers",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
 	],
 }
 
@@ -2936,6 +2957,11 @@ const automationsUpdateCommand = CommandMake(
 			FlagWithDescription(
 				'What a run does before its agent starts, as nodes keyed by a name. An "agent" node runs the automation\'s agent in a new session. An "if" node compares values from the trigger and takes its first matching case, or else. A "decide" node asks a decision model one typed question about its input and takes the exit its answer names: yes, no or unsure for yes_no; an option name or unsure for choose; pass, fail or unsure for score. Every exit names the next node, or null to end the run without starting the agent. Text may reference the trigger with {{trigger.type}}, {{trigger.source}}, {{trigger.event}} and {{trigger.body.path}}. Send start and nodes together. (JSON, YAML, or @file)',
 			),
+			FlagOptional,
+		),
+		platformTriggers: FlagString("platform-triggers").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field platform_triggers (JSON, YAML, or @file)"),
 			FlagOptional,
 		),
 	},

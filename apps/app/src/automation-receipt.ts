@@ -50,4 +50,7 @@ export const showsChanges = (automation: JsonAutomation, changes: AutomationUpda
 		changes.custom_tools === undefined || automation.custom_tools === changes.custom_tools,
 		changes.start === undefined || automation.start === changes.start,
 		changes.nodes === undefined || canonicalJson(automation.nodes) === canonicalJson(changes.nodes),
+		changes.platform_triggers === undefined ||
+			canonicalJson(automation.platform_triggers ?? []) ===
+				canonicalJson(changes.platform_triggers),
 	].every(Boolean)

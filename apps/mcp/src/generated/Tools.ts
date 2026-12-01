@@ -3629,6 +3629,44 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							description:
 								'What a run does before its agent starts, as nodes keyed by a name. An "agent" node runs the automation\'s agent in a new session. An "if" node compares values from the trigger and takes its first matching case, or else. A "decide" node asks a decision model one typed question about its input and takes the exit its answer names: yes, no or unsure for yes_no; an option name or unsure for choose; pass, fail or unsure for score. Every exit names the next node, or null to end the run without starting the agent. Text may reference the trigger with {{trigger.type}}, {{trigger.source}}, {{trigger.event}} and {{trigger.body.path}}. Send start and nodes together.',
 						},
+						platform_triggers: {
+							type: "array",
+							items: {
+								type: "object",
+								properties: {
+									event: {
+										type: "string",
+										enum: [
+											"session.status_idled",
+											"session.status_terminated",
+											"automation_run.succeeded",
+											"automation_run.failed",
+											"automation_run.skipped",
+											"automation_run.cancelled",
+											"artifact.created",
+											"artifact.version_added",
+											"artifact.published",
+											"artifact.unpublished",
+											"artifact.deleted",
+											"memory_store.created",
+											"memory_store.archived",
+											"memory_store.deleted",
+											"file.created",
+											"file.deleted",
+										],
+									},
+									dedupe: {
+										type: "string",
+										maxLength: 256,
+										pattern:
+											"^\\{\\{\\s*trigger\\.body((?:\\.[A-Za-z_][A-Za-z0-9_-]*)+)\\s*\\}\\}$",
+									},
+								},
+								required: ["event"],
+								additionalProperties: false,
+							},
+							maxItems: 16,
+						},
 					},
 					required: ["name", "agent", "environment_id", "initial_events"],
 					additionalProperties: false,
@@ -5604,7 +5642,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							properties: {
 								type: {
 									type: "string",
-									enum: ["manual", "schedule", "incoming"],
+									enum: ["manual", "schedule", "incoming", "platform"],
 								},
 								source: {
 									type: "string",
@@ -7743,6 +7781,44 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							},
 							description:
 								'What a run does before its agent starts, as nodes keyed by a name. An "agent" node runs the automation\'s agent in a new session. An "if" node compares values from the trigger and takes its first matching case, or else. A "decide" node asks a decision model one typed question about its input and takes the exit its answer names: yes, no or unsure for yes_no; an option name or unsure for choose; pass, fail or unsure for score. Every exit names the next node, or null to end the run without starting the agent. Text may reference the trigger with {{trigger.type}}, {{trigger.source}}, {{trigger.event}} and {{trigger.body.path}}. Send start and nodes together.',
+						},
+						platform_triggers: {
+							type: "array",
+							items: {
+								type: "object",
+								properties: {
+									event: {
+										type: "string",
+										enum: [
+											"session.status_idled",
+											"session.status_terminated",
+											"automation_run.succeeded",
+											"automation_run.failed",
+											"automation_run.skipped",
+											"automation_run.cancelled",
+											"artifact.created",
+											"artifact.version_added",
+											"artifact.published",
+											"artifact.unpublished",
+											"artifact.deleted",
+											"memory_store.created",
+											"memory_store.archived",
+											"memory_store.deleted",
+											"file.created",
+											"file.deleted",
+										],
+									},
+									dedupe: {
+										type: "string",
+										maxLength: 256,
+										pattern:
+											"^\\{\\{\\s*trigger\\.body((?:\\.[A-Za-z_][A-Za-z0-9_-]*)+)\\s*\\}\\}$",
+									},
+								},
+								required: ["event"],
+								additionalProperties: false,
+							},
+							maxItems: 16,
 						},
 					},
 					additionalProperties: false,
@@ -12377,6 +12453,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									"memory_store.created",
 									"memory_store.archived",
 									"memory_store.deleted",
+									"file.created",
+									"file.deleted",
 									"webhook.test",
 								],
 							},
@@ -12854,6 +12932,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									"memory_store.created",
 									"memory_store.archived",
 									"memory_store.deleted",
+									"file.created",
+									"file.deleted",
 									"webhook.test",
 								],
 							},

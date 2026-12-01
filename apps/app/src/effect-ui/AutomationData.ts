@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect"
 import { AutomationGraph, DEFAULT_AUTOMATION_GRAPH } from "@checkfu/sdk/Schemas"
+import { AutomationPlatformTriggers } from "@checkfu/sdk/AutomationTriggers"
 import { AutomationMounts, Workspace } from "./WorkspaceData.ts"
 
 const TextBlock = Schema.Struct({ type: Schema.Literal("text"), text: Schema.String })
@@ -68,6 +69,7 @@ export const Automation = Schema.Struct({
 		Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_AUTOMATION_GRAPH.nodes)),
 	),
 	upcoming_runs_at: Schema.Array(Schema.String),
+	platform_triggers: Schema.optionalKey(AutomationPlatformTriggers),
 })
 export type Automation = typeof Automation.Type
 

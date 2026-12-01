@@ -41,6 +41,7 @@ import {
 import {
 	AutomationFired,
 	AutomationFiringLimitReached,
+	FirePlatformAutomation,
 	RunAutomation,
 } from "./RunAutomation.command.ts"
 import type { AutomationDelivery } from "./Graph.ts"
@@ -51,6 +52,7 @@ import { AutomationUpdated, AutomationRevisionConflict } from "./UpdateAutomatio
 import { automationScheduleFields } from "./Schedule.ts"
 import type { AutomationRunReplay } from "./RunAutomation.command.ts"
 import type { AutomationRunParent } from "./WorkflowChild.ts"
+import type { PlatformAutomationOrigin } from "./PlatformAutomationTrigger.ts"
 
 export const AutomationState = Schema.Struct({
 	capacity_id: Schema.optionalKey(AutomationCapacityId),
@@ -83,12 +85,13 @@ export const AutomationStateSnapshot = versionedSnapshot({
 const fired = (
 	automation_id: AutomationId,
 	state: AutomationState,
-	trigger: "schedule" | "manual",
+	trigger: "schedule" | "manual" | "platform",
 	scheduled_at: number | null,
 	incoming_event?: IncomingAutomationEvent,
 	delivery?: AutomationDelivery,
 	replay?: AutomationRunReplay,
 	parent?: AutomationRunParent,
+	platformOrigin?: PlatformAutomationOrigin,
 ) =>
 	new AutomationFired({
 		run: state.runs + 1,
@@ -99,6 +102,7 @@ const fired = (
 		...(delivery === undefined ? {} : { delivery }),
 		...(replay === undefined ? {} : { replay }),
 		...(parent === undefined ? {} : { parent }),
+		...(platformOrigin === undefined ? {} : { platform_origin: platformOrigin }),
 	})
 
 export class Automation extends Domain.Aggregate("Automation", {
@@ -124,6 +128,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 		ArchiveAutomation,
 		RunAutomation,
 		FireAutomation,
+		FirePlatformAutomation,
 		SuspendAutomation,
 		RouteAutomationRun,
 		RecordAutomationRunStarted,
@@ -171,6 +176,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 				after.runs === before.runs,
 				command._tag === "RunAutomation",
 				command._tag === "FireAutomation",
+				command._tag === "FirePlatformAutomation",
 			].some((ok) => ok),
 		ScheduledFiringNeedsAnActiveAutomationAndALaterInstant: ({ before, after, command }) => {
 			if (command._tag !== "FireAutomation") {
@@ -285,6 +291,9 @@ export class Automation extends Domain.Aggregate("Automation", {
 					schedule: cmd.schedule,
 					...(cmd.session_inputs === undefined ? {} : { session_inputs: cmd.session_inputs }),
 					...(cmd.graph === undefined ? {} : { graph: cmd.graph }),
+					...(cmd.platform_triggers === undefined
+						? {}
+						: { platform_triggers: cmd.platform_triggers }),
 				}),
 			]
 		},
@@ -353,9 +362,28 @@ export class Automation extends Domain.Aggregate("Automation", {
 					cmd.delivery,
 					cmd.replay,
 					cmd.parent,
+					cmd.platform_origin,
 				),
 			]
 		},
+		FirePlatformAutomation: (state, cmd, ctx) =>
+			state.status === "active" &&
+			cmd.expected_revision === state.revision &&
+			automationFiringLimit(state, DateTime.toEpochMillis(ctx.now)) === null
+				? [
+						fired(
+							ctx.id,
+							state,
+							"platform",
+							null,
+							undefined,
+							cmd.delivery,
+							undefined,
+							undefined,
+							cmd.platform_origin,
+						),
+					]
+				: [],
 		FireAutomation: (state, cmd, ctx) => {
 			if (
 				state.status !== "active" ||

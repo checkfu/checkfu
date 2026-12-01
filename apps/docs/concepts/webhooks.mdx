@@ -172,6 +172,7 @@ A wildcard subscription also receives new event types as they are added. Use the
 - **Vault:** `vault.created`, `vault.archived`, `vault.deleted`
 - **Vault credential:** `vault_credential.created`, `vault_credential.archived`, `vault_credential.deleted`
 - **Memory store:** `memory_store.created`, `memory_store.archived`, `memory_store.deleted`
+- **File:** `file.created`, `file.deleted`
 - **Webhook:** `webhook.test` (sent only by the test endpoint)
 
 `automation_run.succeeded` is sent when a graph finishes or when an automation opens a terminal agent session. Read the run to see its status and path. On a terminal agent session, a `session.status_idled` notification signals either a pause for input or the end of a turn. Read its `session.status_idle` events to check `turn` and `stop_reason`. See [Handle tool calls](/guides/add-an-agent-to-your-app#handle-tool-calls) for how to resume a paused turn.

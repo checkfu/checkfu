@@ -195,6 +195,28 @@ it.skipIf(!required && !chrome)(
 							await see("Answer saved")
 							await click("Compare thresholds")
 							await see("1 labelled examples")
+							await click("Edit platform events")
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+									const field = document.getElementById("platform-event")
+									if (!field || field.disabled) return false
+									field.value = "memory_store.created"
+									field.dispatchEvent(new Event("change", { bubbles: true }))
+									return true
+								})()`),
+								"selecting the platform event",
+							)
+							await fill("platform-event-dedupe", "{{trigger.body.resource.id}}")
+							await click("Add event")
+							await click("Save events")
+							await until(
+								async () =>
+									(await client.automations.retrieve(automation.id)).platform_triggers?.[0]
+										?.event === "memory_store.created",
+								"saving the platform trigger",
+							)
+							await see("Edit platform events")
 							const review = await client.waitForPending(
 								await client.automations.create(
 									{

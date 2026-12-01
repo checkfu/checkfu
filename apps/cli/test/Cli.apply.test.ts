@@ -129,11 +129,15 @@ describe("YAML projects", () => {
 					const target = path.join(root, project.definitionFile)
 					const parsed = parseProjectDocument(yield* fs.readFileString(target), "mapping")
 					expect(parsed.body).toMatchObject({ start: "gate", nodes })
+					const platform_triggers = [
+						{ event: "memory_store.created", dedupe: "{{trigger.body.resource.id}}" },
+					]
 					yield* fs.writeFileString(
 						target,
 						stringify({
 							...parsed.body,
 							type: "automation",
+							platform_triggers,
 							nodes: {
 								...nodes,
 								gate: {
@@ -145,14 +149,18 @@ describe("YAML projects", () => {
 						}),
 					)
 					expect(plan(yield* apply("--dry-run"))).toMatchObject([
-						{ action: "update", id, fields: ["nodes"] },
+						{ action: "update", id, fields: ["nodes", "platform_triggers"] },
 					])
 					expect(plan(yield* apply("--yes"))).toMatchObject([{ action: "update", id }])
 					expect(plan(yield* apply("--dry-run"))).toMatchObject([{ action: "unchanged", id }])
+					const updated = yield* cli.run(["automations", "retrieve", "--automation-id", id])
+					expect(JSON.parse(updated.stdout)).toMatchObject({ platform_triggers })
 					const { start: _start, nodes: _nodes, ...simple } = parsed.body
 					yield* fs.writeFileString(target, stringify({ ...simple, type: "automation" }))
 					expect(plan(yield* apply("--yes"))).toMatchObject([{ action: "update", id }])
 					expect(plan(yield* apply("--dry-run"))).toMatchObject([{ action: "unchanged", id }])
+					const reset = yield* cli.run(["automations", "retrieve", "--automation-id", id])
+					expect(JSON.parse(reset.stdout)).not.toHaveProperty("platform_triggers")
 				}).pipe(Effect.provide([NodeFileSystem.layer, Path.layer])),
 			),
 		)

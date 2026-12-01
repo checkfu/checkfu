@@ -200,7 +200,12 @@ export const configurationFields = (
 	kind === "agent"
 		? { mcp_servers: [], tools: [], metadata: {}, ...body }
 		: kind === "automation"
-			? { ...automationSessionDefaults, ...DEFAULT_AUTOMATION_GRAPH, ...body }
+			? {
+					...automationSessionDefaults,
+					...DEFAULT_AUTOMATION_GRAPH,
+					platform_triggers: [],
+					...body,
+				}
 			: { metadata: {}, ...body }
 
 export const configurationChanges = (

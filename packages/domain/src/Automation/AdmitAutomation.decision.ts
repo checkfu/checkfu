@@ -81,6 +81,9 @@ export class AdmitAutomationDecision extends Domain.Decision(AdmitAutomation, {
 					schedule: cmd.schedule,
 					...(cmd.session_inputs === undefined ? {} : { session_inputs: cmd.session_inputs }),
 					...(cmd.graph === undefined ? {} : { graph: cmd.graph }),
+					...(cmd.platform_triggers === undefined
+						? {}
+						: { platform_triggers: cmd.platform_triggers }),
 				}),
 			),
 			capacity.record(new AutomationSlotReserved({ automation_id: automation.id })),

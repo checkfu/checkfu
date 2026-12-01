@@ -1195,8 +1195,14 @@ export const AutomationOnceSchedule = Schema.Struct({
 export const AutomationSchedule = Schema.Union([AutomationCronSchedule, AutomationOnceSchedule])
 export type AutomationSchedule = typeof AutomationSchedule.Type
 
-export const AutomationTrigger = Schema.Literals(["schedule", "manual"])
+export const AutomationTrigger = Schema.Literals(["schedule", "manual", "platform"])
 export type AutomationTrigger = typeof AutomationTrigger.Type
+export {
+	AUTOMATION_PLATFORM_EVENTS,
+	AutomationPlatformTrigger,
+	AutomationPlatformTriggers,
+	AutomationTriggerDedupe,
+} from "./AutomationTriggers.ts"
 
 export const AutomationRunError = Schema.Struct({
 	type: Schema.String,
@@ -1815,6 +1821,8 @@ export const WEBHOOK_EVENT_TYPES = [
 	"memory_store.created",
 	"memory_store.archived",
 	"memory_store.deleted",
+	"file.created",
+	"file.deleted",
 	"webhook.test",
 ] as const
 

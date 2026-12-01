@@ -69,7 +69,7 @@ const reconcileAutomationAlarm = Effect.gen(function* () {
 			}
 			return
 		}
-		if (event._tag === "automation.fired" && event.trigger === "manual") {
+		if (event._tag === "automation.fired" && event.trigger !== "schedule") {
 			return
 		}
 		if (event._tag === "automation.updated" && !event.rescheduled) {

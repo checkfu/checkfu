@@ -11,6 +11,7 @@ import { IncomingAutomationEvent } from "./IncomingAutomationEvent.ts"
 import { AutomationRevisionConflict } from "./UpdateAutomation.command.ts"
 import { AutomationRunParent } from "./WorkflowChild.ts"
 import { AutomationFiringLimit } from "./AutomationFiringLimits.ts"
+import { PlatformAutomationOrigin } from "./PlatformAutomationTrigger.ts"
 
 export class AutomationFiringLimitReached extends Domain.Rejection("AutomationFiringLimitReached", {
 	automation_id: AutomationId,
@@ -28,6 +29,7 @@ const incomingEvent = {
 	delivery: Schema.optionalKey(AutomationDelivery),
 	replay: Schema.optionalKey(AutomationRunReplay),
 	parent: Schema.optionalKey(AutomationRunParent),
+	platform_origin: Schema.optionalKey(PlatformAutomationOrigin),
 }
 
 export class AutomationFired extends Domain.Event("automation.fired", {
@@ -54,4 +56,14 @@ export class RunAutomation extends Domain.Command("RunAutomation", {
 	reply: {
 		run: PositiveInt,
 	},
+}) {}
+
+export class FirePlatformAutomation extends Domain.Command("FirePlatformAutomation", {
+	input: {
+		automation_id: AutomationId,
+		expected_revision: PositiveInt,
+		delivery: AutomationDelivery,
+		platform_origin: PlatformAutomationOrigin,
+	},
+	events: [AutomationFired],
 }) {}

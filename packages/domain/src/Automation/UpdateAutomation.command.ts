@@ -23,6 +23,7 @@ import {
 	PositiveInt,
 } from "./AutomationTypes.ts"
 import { AutomationGraphText } from "./Graph.ts"
+import { PlatformAutomationConfigText } from "./PlatformAutomationTrigger.ts"
 
 const AutomationConfiguration = {
 	name: AutomationName,
@@ -31,6 +32,7 @@ const AutomationConfiguration = {
 	schedule: Schema.NullOr(AutomationSchedule),
 	session_inputs: Schema.optionalKey(AutomationSessionInputsText),
 	graph: Schema.optionalKey(AutomationGraphText),
+	platform_triggers: Schema.optionalKey(PlatformAutomationConfigText),
 }
 
 export class AutomationUpdated extends Domain.Event("automation.updated", {

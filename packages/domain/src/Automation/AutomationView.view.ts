@@ -11,6 +11,7 @@ import { AutomationArchived } from "./ArchiveAutomation.command.ts"
 import { Automation } from "./Automation.aggregate.ts"
 import { AutomationCreated } from "./CreateAutomation.command.ts"
 import { AutomationGraphText } from "./Graph.ts"
+import { PlatformAutomationConfigText } from "./PlatformAutomationTrigger.ts"
 import { AutomationScheduleFiringOmitted } from "./FireAutomation.command.ts"
 import { AutomationPaused } from "./PauseAutomation.command.ts"
 import { AutomationRunStarted } from "./RecordAutomationRunStarted.command.ts"
@@ -29,6 +30,7 @@ export const AutomationViewState = Schema.Struct({
 	),
 	session_inputs: Schema.optionalKey(AutomationSessionInputsText),
 	graph: Schema.optionalKey(AutomationGraphText),
+	platform_triggers: Schema.optionalKey(PlatformAutomationConfigText),
 	started_count: NonNegativeInt,
 	skipped_count: NonNegativeInt,
 })
@@ -47,7 +49,7 @@ const upcomingAfter = (schedule: AutomationSnapshot["schedule"], at: DateTime.Ut
 }
 
 export class AutomationView extends Domain.View("AutomationView", {
-	version: 11,
+	version: 12,
 	from: [Automation],
 	key: Automation,
 	state: Schema.NullOr(AutomationViewState),
@@ -79,6 +81,9 @@ export class AutomationView extends Domain.View("AutomationView", {
 						schedule: e.schedule,
 						...(e.session_inputs === undefined ? {} : { session_inputs: e.session_inputs }),
 						...(e.graph === undefined ? {} : { graph: e.graph }),
+						...(e.platform_triggers === undefined
+							? {}
+							: { platform_triggers: e.platform_triggers }),
 						status: "active" as const,
 						pause_reason: null,
 						runs: 0,
@@ -111,9 +116,12 @@ export class AutomationView extends Domain.View("AutomationView", {
 			state === null || state.status === "archived"
 				? state
 				: {
-						...Struct.omit(state, ["session_inputs", "graph"]),
+						...Struct.omit(state, ["session_inputs", "graph", "platform_triggers"]),
 						...(e.session_inputs === undefined ? {} : { session_inputs: e.session_inputs }),
 						...(e.graph === undefined ? {} : { graph: e.graph }),
+						...(e.platform_triggers === undefined
+							? {}
+							: { platform_triggers: e.platform_triggers }),
 						name: e.name,
 						description: e.description,
 						agent_id: e.agent_id,

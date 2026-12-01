@@ -29,6 +29,7 @@ const Run = Schema.Struct({
 	),
 	trigger: Schema.Union([
 		Schema.Struct({ type: Schema.Literal("manual") }),
+		Schema.Struct({ type: Schema.Literal("platform") }),
 		Schema.Struct({ type: Schema.Literal("schedule"), scheduled_at: Schema.String }),
 	]),
 	session_id: Schema.NullOr(Schema.String),

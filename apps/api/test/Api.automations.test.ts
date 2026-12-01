@@ -1141,6 +1141,157 @@ it("waits for a child's terminal agent response", { timeout: 60_000 }, () =>
 )
 
 it(
+	"fires from platform events with typed delivery metadata and deduplicates repeats",
+	{ timeout: 60_000 },
+	() => {
+		const platform = InMemory.make({ now: () => Date.parse(NOW) })
+		return run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const { agentId, environmentId } = yield* prerequisites(apiFetch)
+					const platform_triggers = [
+						{ event: "memory_store.created", dedupe: "{{trigger.body.resource.type}}" },
+						{ event: "automation_run.succeeded" },
+					]
+					const automation = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						name: "Observe a new memory store",
+						agent: agentId,
+						environment_id: environmentId,
+						initial_events: message("Observe."),
+						platform_triggers,
+						start: "finish",
+						nodes: {
+							finish: { type: "end", result: "{{trigger.body.type}} {{trigger.body.resource.id}}" },
+						},
+					})
+					expect(automation.status).toBe(201)
+					expect(automation.body).toMatchObject({ platform_triggers })
+					const createStore = (name: string) =>
+						call<{ readonly id: string }>(
+							apiFetch,
+							"POST",
+							"/v1/memory_stores",
+							{ name },
+							{ "idempotency-key": name },
+						)
+					const first = yield* createStore("platform-trigger-first")
+					expect(first.status).toBe(201)
+					const path = `/v1/automations/${automation.body.id}`
+					const fired = yield* call<RunBody>(apiFetch, "GET", `${path}/runs/1`).pipe(
+						Effect.repeat({
+							schedule: Schedule.recurs(120).pipe(
+								Schedule.addDelay(() => Effect.succeed("25 millis" as const)),
+							),
+							until: ({ status, body }) => status === 200 && body.status === "succeeded",
+						}),
+					)
+					expect(fired.body).toMatchObject({
+						status: "succeeded",
+						trigger: { type: "platform" },
+						result: `memory_store.created ${first.body.id}`,
+					})
+					expect(
+						(yield* call(apiFetch, "GET", `/v1/automation_runs/${fired.body.id}/delivery`)).body,
+					).toMatchObject({
+						source: "platform",
+						event: "memory_store.created",
+						body: { resource: { type: "memory_store", id: first.body.id } },
+					})
+					expect((yield* createStore("platform-trigger-duplicate")).status).toBe(201)
+					yield* platform.control.drain
+					expect((yield* call(apiFetch, "GET", path)).body).toMatchObject({ run_count: 1 })
+					expect((yield* call(apiFetch, "POST", path, { platform_triggers: [] })).status).toBe(200)
+					expect((yield* createStore("platform-trigger-removed")).status).toBe(201)
+					yield* platform.control.drain
+					expect((yield* call(apiFetch, "GET", path)).body).toMatchObject({ run_count: 1 })
+				}),
+			platform,
+		)
+	},
+)
+
+it("stops a platform event chain after three firings", { timeout: 60_000 }, () => {
+	const platform = InMemory.make({ now: () => Date.parse(NOW) })
+	return run(
+		(apiFetch) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const observer = (name: string, from?: string) =>
+					call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						name,
+						agent: agentId,
+						environment_id: environmentId,
+						initial_events: message("Observe."),
+						platform_triggers: [
+							{ event: from === undefined ? "memory_store.created" : "automation_run.succeeded" },
+						],
+						start: from === undefined ? "finish" : "source",
+						nodes: {
+							finish: { type: "end", result: name },
+							...(from === undefined
+								? {}
+								: {
+										source: {
+											type: "if",
+											cases: [
+												{
+													when: {
+														all: [
+															{ value: "{{trigger.body.automation_id}}", op: "equals", to: from },
+														],
+													},
+													then: "finish",
+												},
+											],
+											else: null,
+										},
+									}),
+						},
+					})
+				const first = yield* observer("First observer")
+				const second = yield* observer("Second observer", first.body.id)
+				const third = yield* observer("Third observer", second.body.id)
+				const fourth = yield* observer("Fourth observer", third.body.id)
+				expect([first.status, second.status, third.status, fourth.status]).toEqual([
+					201, 201, 201, 201,
+				])
+				expect(
+					(yield* call(
+						apiFetch,
+						"POST",
+						"/v1/memory_stores",
+						{ name: "Platform chain" },
+						{
+							"idempotency-key": "platform-chain",
+						},
+					)).status,
+				).toBe(201)
+				yield* platform.control.drain
+				const succeeded = (id: string) =>
+					call<{ data: ReadonlyArray<RunBody> }>(
+						apiFetch,
+						"GET",
+						`/v1/automations/${id}/runs?status=succeeded`,
+					)
+				const waitForSuccess = (id: string) =>
+					succeeded(id).pipe(
+						Effect.repeat({
+							schedule: Schedule.recurs(150).pipe(
+								Schedule.addDelay(() => Effect.succeed("25 millis" as const)),
+							),
+							until: ({ status, body }) => status === 200 && body.data.length > 0,
+						}),
+					)
+				expect((yield* waitForSuccess(second.body.id)).body.data).toHaveLength(1)
+				expect((yield* waitForSuccess(third.body.id)).body.data).toHaveLength(1)
+				yield* platform.control.drain
+				expect((yield* succeeded(fourth.body.id)).body.data).toEqual([])
+			}),
+		platform,
+	)
+})
+
+it(
 	"bounds admission under concurrent manual requests without counting retries",
 	{ timeout: 120_000 },
 	() =>

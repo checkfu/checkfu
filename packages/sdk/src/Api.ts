@@ -12,6 +12,7 @@ import type * as HttpClientError from "effect/http/HttpClientError"
 import type { JsonSchema } from "effect/JsonSchema"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import { AutomationPlatformTriggers } from "./AutomationTriggers.ts"
 import { ERROR_CODES } from "./ErrorCodes.ts"
 import type { ErrorCode } from "./ErrorCodes.ts"
 import { CLIENT_EVENT_ID_MAX_LENGTH } from "./IdempotencyKey.ts"
@@ -1037,6 +1038,7 @@ export const CreateAutomationBody = Schema.Struct({
 	custom_tools: Schema.optionalKey(automationSessionFields.custom_tools),
 	start: Schema.optionalKey(automationGraphFields.start),
 	nodes: Schema.optionalKey(automationGraphFields.nodes),
+	platform_triggers: Schema.optionalKey(AutomationPlatformTriggers),
 })
 export type CreateAutomationBody = typeof CreateAutomationBody.Type
 
@@ -1102,6 +1104,7 @@ export const UpdateAutomationBody = Schema.Struct({
 	custom_tools: Schema.optionalKey(automationSessionFields.custom_tools),
 	start: Schema.optionalKey(automationGraphFields.start),
 	nodes: Schema.optionalKey(automationGraphFields.nodes),
+	platform_triggers: Schema.optionalKey(AutomationPlatformTriggers),
 })
 export type UpdateAutomationBody = typeof UpdateAutomationBody.Type
 
@@ -1419,6 +1422,7 @@ export const AutomationResource = Schema.Struct({
 	nodes: automationGraphFields.nodes.pipe(
 		Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_AUTOMATION_GRAPH.nodes)),
 	),
+	platform_triggers: Schema.optionalKey(AutomationPlatformTriggers),
 	run_count: Schema.Int,
 	started_count: Schema.optionalKey(NonNegativeInt),
 	skipped_count: Schema.optionalKey(NonNegativeInt),
@@ -1453,6 +1457,7 @@ export const AutomationRunResource = Schema.Struct({
 	trigger: Schema.Union([
 		Schema.Struct({ type: Schema.Literal("schedule"), scheduled_at: Schema.DateTimeUtc }),
 		Schema.Struct({ type: Schema.Literal("manual") }),
+		Schema.Struct({ type: Schema.Literal("platform") }),
 	]),
 	agent: Schema.Struct({ id: Schema.String, version: PositiveInt }).annotate({
 		description: "The agent and version pinned for this run.",
@@ -1491,7 +1496,7 @@ export const TestAutomationBody = Schema.Struct({
 	...automationGraphFields,
 	text: Schema.optionalKey(MessageText),
 	trigger: Schema.Struct({
-		type: Schema.optionalKey(Schema.Literals(["manual", "schedule", "incoming"])),
+		type: Schema.optionalKey(Schema.Literals(["manual", "schedule", "incoming", "platform"])),
 		source: Schema.optionalKey(Schema.String),
 		event: Schema.optionalKey(Schema.String),
 		scheduled_at: Schema.optionalKey(Schema.DateTimeUtc),
@@ -5401,23 +5406,46 @@ const Webhooks = HttpApiGroup.make("webhooks")
 	.annotate(OpenApi.Description, "Manage outbound webhooks")
 	.middleware(Authentication)
 
-export const CheckfuApi = HttpApi.make("checkfu")
-	.add(Health)
-	.add(Auth)
-	.add(Agents)
-	.add(Models)
-	.add(ProviderCredentials)
-	.add(InboundBindings)
-	.add(InboundDeliveries)
-	.add(Environments)
-	.add(Sessions)
-	.add(Automations)
-	.add(Artifacts)
-	.add(ArtifactData)
-	.add(Files)
-	.add(Vaults)
-	.add(Webhooks)
-	.add(MemoryStores)
+type CheckfuApiGroup =
+	| typeof Health
+	| typeof Auth
+	| typeof Agents
+	| typeof Models
+	| typeof ProviderCredentials
+	| typeof InboundBindings
+	| typeof InboundDeliveries
+	| typeof Environments
+	| typeof Sessions
+	| typeof Automations
+	| typeof Artifacts
+	| typeof ArtifactData
+	| typeof Files
+	| typeof Vaults
+	| typeof Webhooks
+	| typeof MemoryStores
+
+export const CheckfuApi: HttpApi.HttpApi<
+	"checkfu",
+	HttpApiGroup.AddMiddleware<CheckfuApiGroup, RequestValidation>
+> = HttpApi.make("checkfu")
+	.add(
+		Health,
+		Auth,
+		Agents,
+		Models,
+		ProviderCredentials,
+		InboundBindings,
+		InboundDeliveries,
+		Environments,
+		Sessions,
+		Automations,
+		Artifacts,
+		ArtifactData,
+		Files,
+		Vaults,
+		Webhooks,
+		MemoryStores,
+	)
 	.annotate(OpenApi.Title, "Checkfu API")
 	.annotate(OpenApi.Version, "0.0.1")
 	.annotate(

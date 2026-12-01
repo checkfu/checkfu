@@ -38,6 +38,10 @@ import { calibrateDecision, runProbabilities } from "@checkfu/domain/Automation/
 import { AutomationView } from "@checkfu/domain/Automation/AutomationView.view"
 import type { AutomationSnapshot } from "@checkfu/domain/Automation/AutomationView.view"
 import {
+	decodePlatformAutomationConfig,
+	encodePlatformAutomationConfig,
+} from "@checkfu/domain/Automation/PlatformAutomationTrigger"
+import {
 	DEFAULT_GRAPH,
 	DEFAULT_DECIDE_MODEL,
 	MAX_AUTOMATION_DELIVERY_BODY_LENGTH,
@@ -155,12 +159,16 @@ const automationResource = (snapshot: AutomationSnapshot, now: number): Automati
 		upcoming,
 		session_inputs,
 		graph,
+		platform_triggers,
 		...rest
 	} = snapshot
 	return {
 		...rest,
 		...sessionInputsOfSnapshot(session_inputs),
 		...graphOfSnapshot(graph),
+		...(platform_triggers === undefined
+			? {}
+			: { platform_triggers: decodePlatformAutomationConfig(platform_triggers) }),
 		agent: { id: agent_id, version: agent_version },
 		initial_events: [{ type: "user.message" as const, content: [{ type: "text" as const, text }] }],
 		run_count: runs,
@@ -207,7 +215,7 @@ const automationRunResource = (
 		: {}),
 	trigger:
 		entry.event.scheduled_at === null
-			? { type: "manual" as const }
+			? { type: entry.event.trigger === "platform" ? ("platform" as const) : ("manual" as const) }
 			: {
 					type: "schedule" as const,
 					scheduled_at: DateTime.makeUnsafe(entry.event.scheduled_at),
@@ -431,7 +439,13 @@ const testAutomation = Effect.fnUntraced(function* ({
 		return yield* reject(400, "The sample trigger body is too large.")
 	}
 	const context = {
-		type: trigger.type ?? (trigger.source === undefined ? "manual" : "incoming"),
+		type:
+			trigger.type ??
+			(trigger.source === "platform"
+				? "platform"
+				: trigger.source === undefined
+					? "manual"
+					: "incoming"),
 		source: trigger.source ?? null,
 		event: trigger.event ?? null,
 		scheduled_at:
@@ -802,7 +816,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				...(fired.parent === undefined ? {} : { parent_run_id: fired.parent.run_id }),
 				trigger:
 					fired.scheduled_at === null
-						? { type: "manual" as const }
+						? { type: fired.trigger === "platform" ? ("platform" as const) : ("manual" as const) }
 						: { type: "schedule" as const, scheduled_at: DateTime.makeUnsafe(fired.scheduled_at) },
 				agent: { id: snapshot.agent_id, version: snapshot.agent_version },
 				steps:
@@ -1150,6 +1164,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const graph = yield* graphOf(payload, DEFAULT_GRAPH)
 			const text = yield* textOf(payload.initial_events)
 			yield* validateGraph(graph, text)
+			const platform_triggers = encodePlatformAutomationConfig(payload.platform_triggers ?? [])
 			const command = {
 				// Keep the create receipt compatible when a deployment changes capacity assignment.
 				capacity_id: AUTOMATION_CAPACITY,
@@ -1162,6 +1177,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				schedule: payload.schedule ?? null,
 				...(yield* storedSessionInputs(inputs)),
 				...(yield* storedGraph(graph)),
+				...(platform_triggers === undefined ? {} : { platform_triggers }),
 			}
 			const identity = yield* createIdentity(digest, random, {
 				resource: "automation",
@@ -1267,6 +1283,10 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				const currentGraph = graphOfSnapshot(current.graph)
 				const graph = yield* graphOf(payload, currentGraph)
 				const graphChanged = canonicalJson(graph) !== canonicalJson(currentGraph)
+				const platform_triggers =
+					payload.platform_triggers === undefined
+						? current.platform_triggers
+						: encodePlatformAutomationConfig(payload.platform_triggers)
 				yield* validateGraph(graph, text ?? current.text)
 				if (graphChanged) {
 					yield* requireJudgment(graph)
@@ -1311,6 +1331,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					next.text !== current.text,
 					!sameSessionInputs(inputs, currentInputs),
 					graphChanged,
+					platform_triggers !== current.platform_triggers,
 				].includes(true)
 				const receipt = yield* updates.send(
 					new UpdateAutomation({
@@ -1319,6 +1340,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						...next,
 						...(yield* storedSessionInputs(inputs)),
 						...(yield* storedGraph(graph)),
+						...(platform_triggers === undefined ? {} : { platform_triggers }),
 						content_changed,
 					}),
 				)

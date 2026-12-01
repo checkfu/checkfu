@@ -72,6 +72,7 @@ import { DEFAULT_DECIDE_MODEL, GraphOutcome, WORKFLOW_DEADLINE } from "./Graph.t
 import { JudgmentRefused } from "./Judgment.external.ts"
 import { AutomationFired, RunAutomation } from "./RunAutomation.command.ts"
 import { AutomationChildOutcome } from "./WorkflowChild.ts"
+import type { PlatformAutomationOrigin } from "./PlatformAutomationTrigger.ts"
 import { WorkflowHttp, WorkflowHttpRefused } from "./WorkflowHttp.external.ts"
 import { WorkflowCode, WorkflowCodeRefused } from "./WorkflowCode.external.ts"
 import { WorkflowTool, WorkflowToolRefused } from "./WorkflowTool.external.ts"
@@ -150,6 +151,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			ancestors: ReadonlyArray<AutomationId>,
 			id: string,
 			request: RenderedAutomationChild,
+			platform_origin?: PlatformAutomationOrigin,
 		) {
 			if (
 				ancestors.length > MAX_AUTOMATION_CHILD_DEPTH ||
@@ -168,6 +170,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 							automation_id: request.automation_id,
 							delivery: { source: "manual", body: request.body },
 							parent: { run_id: key, activity: id, ancestors },
+							...(platform_origin === undefined ? {} : { platform_origin }),
 						}),
 						{ commandId: `workflow-child/${key}/${id}` },
 					)
@@ -497,7 +500,13 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 					wait: (id, request, visit) =>
 						waitFor(key, automation_id, firing.trigger, id, request, visit),
 					child: (id, request) =>
-						runChild(key, [...(firing.parent?.ancestors ?? []), automation_id], id, request),
+						runChild(
+							key,
+							[...(firing.parent?.ancestors ?? []), automation_id],
+							id,
+							request,
+							firing.platform_origin,
+						),
 					tool: (id, request) =>
 						callWorkflowTool(
 							id,

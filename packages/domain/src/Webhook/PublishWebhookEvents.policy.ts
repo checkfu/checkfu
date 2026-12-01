@@ -2,6 +2,7 @@ import * as Domain from "@alchemy.run/domain"
 import type * as Policy from "@alchemy.run/domain/Policy"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
 import * as Schedule from "effect/Schedule"
 import { Agent } from "../Agent/Agent.aggregate.ts"
 import { AgentArchived } from "../Agent/ArchiveAgent.command.ts"
@@ -19,6 +20,7 @@ import { AutomationRunControl } from "../Automation/AutomationRunControl.aggrega
 import { AutomationRunWaitOpened } from "../Automation/AutomationRunWait.command.ts"
 import { automationRunId } from "../Automation/Automation.id.ts"
 import { AutomationCreated } from "../Automation/CreateAutomation.command.ts"
+import { makePlatformAutomationDispatch } from "../Automation/DispatchPlatformAutomations.ts"
 import { AutomationPaused } from "../Automation/PauseAutomation.command.ts"
 import { AutomationRunFailed } from "../Automation/RecordAutomationRunFailed.command.ts"
 import { AutomationRunStarted } from "../Automation/RecordAutomationRunStarted.command.ts"
@@ -35,6 +37,10 @@ import { EnvironmentCreated } from "../Environment/CreateEnvironment.command.ts"
 import { EnvironmentDeleted } from "../Environment/DeleteEnvironment.command.ts"
 import { Environment } from "../Environment/Environment.aggregate.ts"
 import { EnvironmentUpdated } from "../Environment/UpdateEnvironment.command.ts"
+import { File } from "../File/File.aggregate.ts"
+import { FileCreated } from "../File/CreateFile.command.ts"
+import { FileDeleted } from "../File/DeleteFile.command.ts"
+import { ListingStore } from "../Listing/ListingStore.ts"
 import { MemoryStoreArchived } from "../Memory/ArchiveMemoryStore.command.ts"
 import { MemoryStoreCreated } from "../Memory/CreateMemoryStore.command.ts"
 import { MemoryStoreDeleted } from "../Memory/DeleteMemoryStore.command.ts"
@@ -61,6 +67,7 @@ export class PublishWebhookEvents extends Domain.Policy(
 			AutomationRunControl,
 			Artifact,
 			MemoryStore,
+			File,
 		],
 		on: [
 			AgentCreated,
@@ -95,6 +102,8 @@ export class PublishWebhookEvents extends Domain.Policy(
 			MemoryStoreCreated,
 			MemoryStoreArchived,
 			MemoryStoreDeleted,
+			FileCreated,
+			FileDeleted,
 		],
 	},
 	{
@@ -201,23 +210,33 @@ export const notificationOf = ({
 		case "artifact.unpublished":
 		case "artifact.deleted":
 			return { event_type: event._tag, resource_type: "artifact", resource_id: source.id }
+		case "file.created":
+		case "file.deleted":
+			return { event_type: event._tag, resource_type: "file", resource_id: source.id }
 	}
 }
 
 export const PublishWebhookEventsLive = PublishWebhookEvents.toLayer(
 	Effect.gen(function* () {
 		const events = yield* WebhookEvents
+		const listing = Option.getOrUndefined(yield* Effect.serviceOption(ListingStore))
+		const dispatch =
+			listing === undefined ? undefined : yield* makePlatformAutomationDispatch(listing)
 		return Effect.fn(function* (trigger) {
 			const notification = notificationOf(trigger)
 			if (notification === undefined) {
 				return
 			}
-			const { stream = notification.resource_type, ...publication } = notification
-			yield* events.publish({
+			const { stream = notification.resource_type, ...details } = notification
+			const publication = {
 				event_id: `evt_${stream}_${trigger.source.id}_${trigger.envelope.seq}`,
-				...publication,
+				...details,
 				occurred_at: DateTime.toEpochMillis(trigger.envelope.at),
-			})
+			}
+			yield* events.publish(publication)
+			if (dispatch !== undefined) {
+				yield* dispatch(publication).pipe(Effect.orDie)
+			}
 		})
 	}),
 	{ retry: Schedule.max([Schedule.exponential("200 millis"), Schedule.recurs(6)]) },

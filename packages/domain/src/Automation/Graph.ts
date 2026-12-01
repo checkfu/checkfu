@@ -85,7 +85,7 @@ const RUN_FIELDS: ReadonlySet<string> = new Set(["answer", "probability"])
 type Json = Schema.Json
 
 export interface AutomationTriggerContext {
-	readonly type: "schedule" | "manual" | "incoming"
+	readonly type: "schedule" | "manual" | "incoming" | "platform"
 	readonly scheduled_at: string | null
 	readonly source: string | null
 	readonly event: string | null
@@ -764,16 +764,18 @@ export const encodeRunSteps = (steps: ReadonlyArray<AutomationRunStep>): string 
 const parseBody = Schema.decodeOption(Schema.fromJsonString(Schema.Json))
 
 export const triggerContext = (fired: {
-	readonly trigger: "schedule" | "manual"
+	readonly trigger: "schedule" | "manual" | "platform"
 	readonly scheduled_at: number | null
 	readonly delivery?: AutomationDelivery | undefined
 }): AutomationTriggerContext => {
 	const parsed = fired.delivery === undefined ? Option.none() : parseBody(fired.delivery.body)
 	return {
 		type:
-			fired.delivery === undefined || fired.delivery.source === "manual"
-				? fired.trigger
-				: "incoming",
+			fired.delivery?.source === "platform"
+				? "platform"
+				: fired.delivery === undefined || fired.delivery.source === "manual"
+					? fired.trigger
+					: "incoming",
 		scheduled_at: fired.scheduled_at === null ? null : new Date(fired.scheduled_at).toISOString(),
 		source: fired.delivery?.source ?? null,
 		event: fired.delivery?.event ?? null,
