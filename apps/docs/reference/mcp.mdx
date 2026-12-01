@@ -54,13 +54,18 @@ A missing or wrong key returns `401`. If the API cannot verify the key, the serv
 
 Each tool wraps one HTTP operation and is named `<resource>_<operation>`, such as `agents_createAgent` for `POST /v1/agents`. Call `tools/list` for the full set.
 
-Tool arguments accept up to four top-level keys; unknown keys are rejected:
+Use only the argument groups listed in the tool's input schema. The server rejects unknown keys.
+
+- `path` supplies route parameters.
+- `query` supplies query parameters.
+- `body` supplies the request body.
+- `idempotency_key` supplies a key for writes that support deduplication.
+
+To create an Agent, call `agents_createAgent` with these arguments.
 
 ```json
 {
-	"path": { "agent_id": "agent_..." },
-	"query": { "limit": 10 },
-	"body": { "name": "Assistant", "model": "claude-sonnet-5-5" },
+	"body": { "name": "Assistant", "model": "gpt-6.2-sol" },
 	"idempotency_key": "create-assistant-1"
 }
 ```
