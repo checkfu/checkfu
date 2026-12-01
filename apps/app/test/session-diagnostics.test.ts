@@ -225,6 +225,49 @@ it(
 	},
 )
 
+it("aborts a retried event read when the event filter changes", async () => {
+	const started = Promise.withResolvers<void>()
+	const aborted = Promise.withResolvers<void>()
+	let first = true
+	vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+		const url = new URL(input, "https://app.test")
+		if (url.searchParams.getAll("types").includes("agent.message")) {
+			return Response.json({ data: [], next_page: null })
+		}
+		if (first) {
+			first = false
+			return Response.json(
+				{ type: "error", error: { type: "permission_error", message: "Try again." } },
+				{ status: 403 },
+			)
+		}
+		started.resolve()
+		return new Promise<Response>((_, reject) => {
+			init?.signal?.addEventListener(
+				"abort",
+				() => {
+					aborted.resolve()
+					reject(init.signal?.reason)
+				},
+				{ once: true },
+			)
+		})
+	})
+	await withDiagnostics({ session, canChange: false }, async (container) => {
+		const summary = await within(container).findByText("Recorded events")
+		summary.click()
+		const panel = within(container).getByRole("region", { name: "Recorded events" })
+		const retry = await within(panel).findByRole("button", { name: "Retry events" })
+		retry.click()
+		await started.promise
+		fireEvent.change(within(panel).getByLabelText("Event type"), {
+			target: { value: "agent.message" },
+		})
+		await within(panel).findByText("No matching events.")
+		await aborted.promise
+	})
+})
+
 it("selects a new runtime for future turns from Session details", async () => {
 	const next = {
 		...session,
