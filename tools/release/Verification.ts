@@ -33,6 +33,7 @@ const suite = {
 	browserSessionInterruption: "apps/app/test/browser-session-interruption.test.ts",
 	runtimeBrowser: "apps/app/test/browser-session-runtime.test.ts",
 	automationBrowser: "apps/app/test/browser-automation-context.test.ts",
+	handoffBrowser: "apps/app/test/browser-harness-automation-handoff.test.ts",
 	automationPreviewBrowser: "apps/app/test/browser-automation-preview.test.ts",
 	automationEditRetryBrowser: "apps/app/test/browser-automation-edit-retry.test.ts",
 	codingBrowser: "apps/app/test/browser-coding-journey.test.ts",
@@ -1177,6 +1178,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"Author the Automation, run it idempotently, and submit a result through that surface. Workerd independently checks the saved Agent pin, tool calls, and Artifact bytes.",
 	})),
+	{
+		id: "harness-automation-handoff-ui",
+		feature: "harness-automation-handoff",
+		group: "browser",
+		file: suite.handoffBrowser,
+		promise:
+			"Author a DeepSeek Automation, answer its paused tool, and read back the saved Artifact in the dashboard",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome and the built dashboard over Workerd. The form authors the mounts and tool policy. Chrome follows the run to its Session, submits the tool result, and opens the saved file preview. The harness and independent API reads check the exact bytes.",
+	},
 	{
 		id: "harness-live-previews",
 		feature: "live-reply",
