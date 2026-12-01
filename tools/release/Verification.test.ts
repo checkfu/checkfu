@@ -291,19 +291,26 @@ it("requires the turn executor pin outage case without client surface cells", ()
 	expect(report.blockers.some((row) => row.id === id)).toBe(true)
 })
 
-it.each(["deepseek-redirect", "deepseek-receipt-recovery", "messages-harness-request-accounting"])(
-	"requires the server-side %s check without client journeys",
-	(id) => {
-		const report = matrix(source, [])
-		const cell = report.cells.find((row) => row.id === id)
-		for (const surface of surfaces) {
-			expect(cell?.surfaces[surface]?.status).toBe(
-				surface === "api" ? "unverified" : "not applicable",
-			)
-		}
-		expect(report.blockers.some((row) => row.id === id)).toBe(true)
-	},
-)
+it.each([
+	"deepseek-redirect",
+	"deepseek-receipt-recovery",
+	"messages-harness-request-accounting",
+	"native-harness-interrupt-history",
+	"opencode-catalog",
+	"opencode-history",
+	"deepseek-history",
+	"managed-harness-tools",
+	"alternate-approved-after-restart",
+])("requires server-side runtime evidence for %s", (id) => {
+	const report = matrix(source, [])
+	const cell = report.cells.find((row) => row.id === id)
+	for (const surface of surfaces) {
+		expect(cell?.surfaces[surface]?.status).toBe(
+			surface === "api" ? "unverified" : "not applicable",
+		)
+	}
+	expect(report.blockers.some((row) => row.id === id)).toBe(true)
+})
 
 it("selects the versioned mount cases in the default coding runs", () => {
 	const installed = groups("coding-sdk-mcp").tagsFilter.split(" || ")
