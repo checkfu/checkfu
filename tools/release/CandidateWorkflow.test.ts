@@ -74,6 +74,7 @@ it("queues distinct exact-commit candidate requests for the same operator and gr
 						name: "Run the registered journey",
 						env: expect.objectContaining({
 							CHECKFU_RELEASE_CANDIDATES_INTEGRITY: "${{ needs.packages.outputs.integrity }}",
+							CHECKFU_RELEASE_READ_TOKEN: "${{ matrix.group == 'upgrade' && github.token || '' }}",
 						}),
 					}),
 					expect.objectContaining({
@@ -96,6 +97,7 @@ it("queues distinct exact-commit candidate requests for the same operator and gr
 					qualifiedArtifact,
 					expect.objectContaining({
 						name: "Qualify the combined verification evidence",
+						env: { CHECKFU_RELEASE_READ_TOKEN: "${{ github.token }}" },
 						run: expect.stringContaining('[[ "$VERIFY_RESULT" == "success" ]]'),
 					}),
 					expect.objectContaining({

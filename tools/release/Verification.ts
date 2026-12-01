@@ -1663,7 +1663,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Read saved output from the retained build, resume its parked Session exactly once, and read the result after a code rollback",
 		surfaces: ["api", "sdk", "ui"],
 		boundary:
-			"Two source builds using shared local Workerd state, an installed previous SDK, a Chrome tab left open across the upgrade, and independent file and event reads",
+			"Published immutable server and exact npm SDK, candidate source on shared Workerd state, Chrome tab left open across the upgrade, and independent file and event reads",
 		notApplicable: "This rehearsal checks retained HTTP, installed SDK and dashboard consumers",
 	},
 	{

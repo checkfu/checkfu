@@ -148,6 +148,7 @@ jobs:
         env:
           CHECKFU_RELEASE_CANDIDATES: ${{ runner.temp }}/candidate-packages/qualified.json
           CHECKFU_RELEASE_CANDIDATES_INTEGRITY: ${{ needs.packages.outputs.integrity }}
+          CHECKFU_RELEASE_READ_TOKEN: ${{ matrix.group == 'upgrade' && github.token || '' }}
           CHECKFU_VERIFICATION_DIR: .checkfu/verification
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -187,6 +188,8 @@ jobs:
           path: ${{ runner.temp }}/journeys
       - name: Qualify the combined verification evidence
         shell: bash
+        env:
+          CHECKFU_RELEASE_READ_TOKEN: ${{ github.token }}
         run: |
           mapfile -t groups < <(node -e 'for (const group of JSON.parse(process.env.VERIFY_GROUPS)) console.log(group)')
           evidence=()

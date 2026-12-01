@@ -4,14 +4,15 @@ import { mkdir, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { promisify } from "node:util"
 import * as Schema from "effect/Schema"
-import { upgradeFrom } from "../../apps/api/test/persisted/RetainedRelease.ts"
 import { nativeImageTag, workspaceImageTag } from "../../apps/cli/scripts/Image.ts"
 import { publishedSandboxDigest } from "../../apps/cli/scripts/Registry.ts"
+import { makeGithubDistribution } from "../../apps/cli/src/Deployment/Distribution.ts"
 import {
 	DeploymentRelease,
 	RELEASE_MANIFEST,
 	RELEASE_SOURCE,
 	RELEASE_TAG,
+	REVISION,
 } from "../../apps/cli/src/Deployment/Release.ts"
 import type { qualifiedPackages } from "./Build.ts"
 import type { Source } from "./Verification.ts"
@@ -26,12 +27,20 @@ const releaseMetadata = ({ version, filename, integrity }: typeof DeploymentRele
 	integrity,
 })
 
+export const UpgradeEvidence = Schema.Struct({
+	retainedTag: Schema.String.check(Schema.isPattern(RELEASE_TAG)),
+	retainedRevision: Schema.String.check(Schema.isPattern(REVISION)),
+	retainedSdkVersion: DeploymentRelease.fields.sdk.fields.version,
+	retainedSdkIntegrity: DeploymentRelease.fields.sdk.fields.integrity,
+})
+
 export const writeDeploymentAssets = async (input: {
 	readonly root: string
 	readonly directory: string
 	readonly tag: string
 	readonly source: Source
 	readonly packages: Awaited<ReturnType<typeof qualifiedPackages>>
+	readonly upgrade: typeof UpgradeEvidence.Type | undefined
 	readonly requireOwner: () => void
 }) => {
 	if (!RELEASE_TAG.test(input.tag)) {
@@ -45,6 +54,16 @@ export const writeDeploymentAssets = async (input: {
 		}
 	}
 	assertSource()
+	const previous = await makeGithubDistribution(
+		fetch,
+		process.env["CHECKFU_RELEASE_READ_TOKEN"],
+	).release(undefined, AbortSignal.timeout(60_000))
+	if (
+		input.upgrade?.retainedTag !== previous.tag ||
+		input.upgrade.retainedRevision !== previous.revision
+	) {
+		throw new Error(`Upgrade verification must cover the current server release ${previous.tag}.`)
+	}
 	const git = (args: ReadonlyArray<string>, maxBuffer: number) =>
 		run("git", args, { cwd: input.root, encoding: "buffer", maxBuffer, timeout: 60_000 })
 	const [archive, lock, workspace, native] = await Promise.all([
@@ -65,7 +84,7 @@ export const writeDeploymentAssets = async (input: {
 		native_image: native,
 		cli: releaseMetadata(cli.metadata),
 		sdk: releaseMetadata(sdk.metadata),
-		upgrade_from: [upgradeFrom],
+		upgrade_from: [previous.revision],
 		rollback_to: [],
 	})
 	input.requireOwner()

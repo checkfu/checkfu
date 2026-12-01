@@ -261,9 +261,6 @@ const pack = (sourceDirectory: string, destination: string): string => {
 export const integrityOf = (contents: Uint8Array | string): string =>
 	`sha512-${createHash("sha512").update(contents).digest("base64")}`
 
-export const packRetainedSdk = async (directory: string, sourceRoot: string): Promise<string> =>
-	pack(await buildSdkPackage(directory, sourceRoot), directory)
-
 const packedPackage = async (file: string, expected?: Candidate) => {
 	const bytes = await readFile(file)
 	const filename = basename(file)

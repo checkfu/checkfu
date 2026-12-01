@@ -202,8 +202,12 @@ describe("managed deployment lifecycle", () => {
 		const body = JSON.stringify(manifest)
 		let immutable = false
 		let asset = body
-		const distribution = makeGithubDistribution(async (input) => {
+		const distribution = makeGithubDistribution(async (input, init) => {
+			const authorization = new Headers(init?.headers).get("Authorization")
 			if (String(input).endsWith("/releases/latest")) {
+				expect(String(input)).toBe("https://api.github.com/repos/checkfu/checkfu/releases/latest")
+				expect(authorization).toBe("Bearer fixture-release-reader")
+				expect(init?.redirect).toBe("error")
 				return Response.json({
 					tag_name: tag,
 					immutable,
@@ -212,8 +216,9 @@ describe("managed deployment lifecycle", () => {
 					assets: [{ name: "checkfu-release.json", digest: sha256Digest(Buffer.from(body)) }],
 				})
 			}
+			expect(authorization).toBeNull()
 			return new Response(asset)
-		})
+		}, "fixture-release-reader")
 		await expect(distribution.release?.(undefined, signal())).rejects.toThrow()
 		immutable = true
 		await expect(distribution.release?.(undefined, signal())).resolves.toEqual(manifest)

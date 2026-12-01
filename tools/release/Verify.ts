@@ -274,14 +274,17 @@ try {
 	process.stdout.write(`Verification evidence: ${directory}\n`)
 	const deploymentTag = process.env["CHECKFU_DEPLOYMENT_RELEASE_TAG"]
 	if (action === "release" && deploymentTag && report.releaseQualified && candidate !== undefined) {
-		await (
-			await import("./DeploymentAssets.ts")
-		).writeDeploymentAssets({
+		const { UpgradeEvidence, writeDeploymentAssets } = await import("./DeploymentAssets.ts")
+		const upgrade = Schema.decodeUnknownOption(UpgradeEvidence)(
+			report.cases.find(({ id }) => id === "retained-session-upgrade")?.evidence[0]?.meta,
+		)
+		await writeDeploymentAssets({
 			root,
 			directory,
 			tag: deploymentTag,
 			source: report.source,
 			packages: candidate.packages,
+			upgrade: Option.getOrUndefined(upgrade),
 			requireOwner,
 		})
 	}
