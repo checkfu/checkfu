@@ -10,7 +10,7 @@ import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
 import { AnswerKind } from "../effect-ui/SessionActions.ts"
-import { MAX_RESULT_LENGTH } from "../session-errors.ts"
+import { denialLengthError, MAX_RESULT_LENGTH } from "../session-errors.ts"
 import { TOOL_REJECTIONS } from "../tool-calls.ts"
 import type { ToolCall, ToolCallStatus } from "../tool-calls.ts"
 import type { AnswerView } from "./SessionTranscript.ts"
@@ -72,13 +72,9 @@ function block<M>(h: Html.H<M>, label: string, contents: string, truncated = fal
 		)
 }
 
-function answerForm<M>(
-	h: Html.H<M>,
-	kind: ToolCall["kind"],
-	answer: AnswerView<M>,
-): View.Content<M> {
+function answerForm<M>(h: Html.H<M>, call: ToolCall, answer: AnswerView<M>): View.Content<M> {
 	const problem = answer.error === null ? null : Callout(h, "error", [answer.error])
-	if (kind === "custom") {
+	if (call.kind === "custom") {
 		const tooLong = answer.draft.length > MAX_RESULT_LENGTH
 		return h.form
 			.attrs(sx(styles.answerForm))
@@ -109,27 +105,31 @@ function answerForm<M>(
 				problem,
 			)
 	}
+	const denialError = denialLengthError(answer.draft)
+	const denialErrorId = `tool-denial-error-${call.id}`
 	return h.div.attrs(sx(styles.answerForm)).children(
 		h.p.attrs(sx(ui.body)).children("The agent wants to run this call. It waits until you answer."),
-		Input(h)
+		Input(h, { invalid: denialError !== undefined })
 			.attrs({
 				"aria-label": "Reason for denying (optional)",
+				"aria-describedby": denialError === undefined ? undefined : denialErrorId,
 				placeholder: "Reason for denying (optional; the agent reads it)",
 			})
 			.value(answer.draft)
 			.on("input", ({ value }) => answer.changed(value)),
-		h.div
-			.attrs(sx(styles.row))
-			.children(
-				Button(h, { size: "sm" })
-					.disabled(answer.disabled)
-					.on("click", answer.send("allow"))
-					.children("Allow"),
-				Button(h, { size: "sm", variant: "destructive" })
-					.disabled(answer.disabled)
-					.on("click", answer.send("deny"))
-					.children("Deny"),
-			),
+		denialError === undefined
+			? null
+			: h.p.attrs({ id: denialErrorId, ...sx(ui.controlError) }).children(denialError),
+		h.div.attrs(sx(styles.row)).children(
+			Button(h, { size: "sm" })
+				.disabled(answer.disabled)
+				.on("click", answer.send("allow"))
+				.children("Allow"),
+			Button(h, { size: "sm", variant: "destructive" })
+				.disabled(answer.disabled || denialError !== undefined)
+				.on("click", answer.send("deny"))
+				.children("Deny"),
+		),
 		problem,
 	)
 }
@@ -215,7 +215,7 @@ function toolCard<M>(
 								.attrs(sx(ui.controlHint))
 								.children(`This call did not run: ${TOOL_REJECTIONS[outcome.rejected]}.`),
 					waiting && answer !== undefined
-						? answerForm(h, call.kind, answer)
+						? answerForm(h, call, answer)
 						: answerReceipt(h, call.answer),
 					outcome === undefined
 						? null
