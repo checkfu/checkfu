@@ -87,6 +87,106 @@ const permissions = (container: HTMLElement): ReadonlyArray<string> =>
 
 afterEach(() => vi.unstubAllGlobals())
 
+const validInputSchemaText = `{
+  "type": "object",
+  "properties": {
+    "a": {"type":"number", "maximum":1e4},
+    "b": {"type":["string","null"], "default":null}
+  },
+  "required": ["a", "b"]
+}`
+const validInputSchema = {
+	type: "object",
+	properties: {
+		a: { type: "number", maximum: 10_000 },
+		b: { type: ["string", "null"], default: null },
+	},
+	required: ["a", "b"],
+}
+
+it("rejects duplicate schema members during Agent creation and preserves the corrected request on retry", async () => {
+	const saved = { ...agent, name: "Schema author" }
+	let writes = 0
+	const sent = stubApi(({ path, method }) => {
+		switch (new URL(path, "https://dashboard.test").pathname) {
+			case "/auth/session":
+				return { body: {} }
+			case "/v1/provider_credentials":
+			case "/v1/models":
+				return { body: { data: [], next_page: null } }
+			case "/v1/agents":
+				if (method === "POST" && ++writes === 1) {
+					return {
+						status: 502,
+						body: { error: { type: "api_error", message: "The save response was interrupted." } },
+					}
+				}
+				return { body: saved }
+			case `/v1/agents/${saved.id}`:
+				return { body: saved }
+			default:
+				throw new Error(`Unexpected request ${path}`)
+		}
+	})
+	const posts = () => sent.filter(({ path, method }) => path === "/v1/agents" && method === "POST")
+	const view = await mountRoute("/agents/new")
+	await view.findByRole("heading", { name: "New agent" })
+	await view.findByRole("textbox", { name: "Name" })
+	const input = (id: string) => view.container.querySelector<HTMLInputElement>(`#${id}`)
+	const schema = () =>
+		view.container.querySelector<HTMLTextAreaElement>("#agent-custom-tool-0-schema")
+	await type(input("agent-name"), saved.name)
+	await type(input("agent-model"), "configured-model")
+	await click(view.getByRole("button", { name: "Add custom tool" }))
+	const name = () => input("agent-custom-tool-0-name")
+	await waitFor(() => expect(name()).not.toBeNull())
+	await type(name(), "?")
+	await type(input("agent-custom-tool-0-description"), "Look up a value.")
+	await view.findByText("Use 1 to 64 letters, digits, underscores or hyphens.")
+	expect(name()?.getAttribute("aria-describedby")).toBe("agent-custom-tool-0-name-error")
+	await type(name(), "lookup")
+	const duplicate = String.raw`{
+  "type":"object", "required":["a"], "\u0072equired":["b"]
+}`
+	await type(schema(), duplicate)
+	await submit(view.container.querySelector("form"))
+	expect(posts()).toHaveLength(0)
+	await view.findByText(/Duplicate object member at line 2, column \d+\./)
+	expect(schema()?.value).toBe(duplicate)
+	expect(schema()?.getAttribute("aria-invalid")).toBe("true")
+	expect(schema()?.getAttribute("aria-describedby")).toContain("agent-custom-tool-0-schema-error")
+	expect(name()?.getAttribute("aria-describedby")).toBeNull()
+	expect(button(view.container, "Create agent").disabled).toBe(true)
+
+	await type(schema(), validInputSchemaText)
+	await submit(view.container.querySelector("form"))
+	await view.findByText("The save response was interrupted.")
+	expect(posts()).toHaveLength(1)
+	expect(posts()[0]?.body).toEqual({
+		name: saved.name,
+		harness: "pi",
+		model: { id: "configured-model" },
+		description: null,
+		system: null,
+		tools: [
+			{
+				type: "custom",
+				name: "lookup",
+				description: "Look up a value.",
+				input_schema: validInputSchema,
+			},
+		],
+	})
+	expect(schema()?.value).toBe(validInputSchemaText)
+	const key = posts()[0]?.headers.get("idempotency-key")
+	expect(key).toBeTruthy()
+	await submit(view.container.querySelector("form"))
+	await view.findByRole("heading", { name: saved.name })
+	expect(posts()).toHaveLength(2)
+	expect(posts()[1]?.headers.get("idempotency-key")).toBe(key)
+	expect(posts()[1]?.body).toEqual(posts()[0]?.body)
+})
+
 describe("the agent form's MCP servers", () => {
 	it("uses the catalog URL as the agent server's credential match", async () => {
 		const form = await open()
@@ -593,6 +693,51 @@ describe("agent revision navigation", () => {
 		await click(await view.findByRole("button", { name: "Edit" }, routeRenderWait))
 		return view
 	}
+
+	it("preserves invalid schema text during a concurrent Agent edit and saves only a corrected schema", async () => {
+		const view = await editExactAgent()
+		const schema = () =>
+			view.container.querySelector<HTMLTextAreaElement>("#agent-custom-tool-0-schema")
+		const otherSchema = () =>
+			view.container.querySelector<HTMLTextAreaElement>("#agent-custom-tool-1-schema")
+		const invalid = '{\n  "type":"object", "properties":{"a":{"maximum":1e400}}\n}'
+		await type(schema(), invalid)
+		const reformatted = '{ "type": "object" }'
+		await type(otherSchema(), reformatted)
+		await submit(view.container.querySelector("form"))
+		expect(view.posts()).toHaveLength(0)
+		await view.findByText(/finite numbers/)
+		expect(schema()?.getAttribute("aria-describedby")).toContain("agent-custom-tool-0-schema-error")
+		const latestTools = exactAgent.tools.map((tool) =>
+			tool.type === "custom" && tool.name === "after"
+				? { ...tool, description: "Store the report for later." }
+				: tool,
+		)
+		await view.updateAgent({ tools: latestTools })
+		const apply = await view.findByRole("button", { name: "Apply my edits to v3" }, routeRenderWait)
+		expect(apply.hasAttribute("disabled")).toBe(true)
+		expect(schema()?.value).toBe(invalid)
+		expect(view.posts()).toHaveLength(0)
+
+		await type(schema(), validInputSchemaText)
+		await waitFor(() => expect(button(view.container, "Apply my edits to v3").disabled).toBe(false))
+		await click(button(view.container, "Apply my edits to v3"))
+		expect(schema()?.value).toBe(validInputSchemaText)
+		expect(otherSchema()?.value).toBe(reformatted)
+		await submit(view.container.querySelector("form"))
+		await view.findByRole("button", { name: "Edit" }, routeRenderWait)
+		expect(view.posts()).toEqual([
+			{
+				version: 3,
+				mcp_servers: exactAgent.mcp_servers,
+				tools: latestTools.map((tool) =>
+					tool.type === "custom" && tool.name === "before"
+						? { ...tool, input_schema: validInputSchema }
+						: tool,
+				),
+			},
+		])
+	})
 
 	it.each(["server default", "named tool"] as const)(
 		"preserves disabled tools when saving the %s permission",

@@ -485,6 +485,8 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 			fromHarness(Effect.orDie(artifacts.artifactFiles(sessionId, mountPath, path))),
 		artifactRead: (sessionId, mountPath, path, offset, length) =>
 			fromHarness(Effect.orDie(artifacts.artifactRead(sessionId, mountPath, path, offset, length))),
+		sessionArtifactSourceCheck: (...args) =>
+			fromHarness(Effect.flatMap(saves, (service) => service.sessionArtifactSourceCheck(...args))),
 		sessionFileSave: (...args) =>
 			fromHarness(Effect.flatMap(saves, (service) => service.sessionFileSave(...args))),
 		sessionArtifactSave: (...args) =>

@@ -307,6 +307,7 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shape 
 						"memoryWrite",
 						"sessionArtifactData",
 						"sessionArtifactSave",
+						"sessionArtifactSourceCheck",
 						"sessionFileSave",
 					].flatMap((method) => [`api-call:Api.${method}/args`, `api-call:Api.${method}/result`]),
 				].toSorted(),

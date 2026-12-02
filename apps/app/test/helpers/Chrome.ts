@@ -58,6 +58,37 @@ const isDownloadProgress = (value: unknown): value is DownloadProgress =>
 	"state" in value &&
 	(value.state === "inProgress" || value.state === "completed" || value.state === "canceled")
 
+const PAGE_STATE = `JSON.stringify({
+	href: location.href,
+	main: document.querySelector("main")?.innerText.slice(0, 1000) ?? null,
+})`
+
+const requestOf = (value: unknown) =>
+	typeof value === "object" &&
+	value !== null &&
+	"requestId" in value &&
+	typeof value.requestId === "string" &&
+	"request" in value &&
+	typeof value.request === "object" &&
+	value.request !== null &&
+	"url" in value.request &&
+	typeof value.request.url === "string"
+		? { id: value.requestId, url: value.request.url }
+		: undefined
+
+const requestIdOf = (value: unknown) =>
+	typeof value === "object" &&
+	value !== null &&
+	"requestId" in value &&
+	typeof value.requestId === "string"
+		? value.requestId
+		: undefined
+
+const pathOf = (url: string) => {
+	const { pathname, search } = new URL(url)
+	return pathname + search
+}
+
 interface ProtocolReply {
 	readonly method?: string
 	readonly params?: unknown
@@ -100,10 +131,23 @@ export const openDevtools = async (url: string) => {
 	const listeners = new Set<(progress: DownloadProgress) => void>()
 	const eventListeners = new Map<string, Set<(params: unknown) => void>>()
 	const errors: Array<string> = []
+	const unanswered = new Map<string, { readonly url: string; readonly at: number }>()
 
 	socket.addEventListener("message", (event) => {
 		const frame = JSON.parse(String(event.data)) as ProtocolReply
 		if (frame.id === undefined) {
+			if (frame.method === "Network.requestWillBeSent") {
+				const request = requestOf(frame.params)
+				if (request !== undefined) {
+					unanswered.set(request.id, { url: request.url, at: performance.now() })
+				}
+			}
+			if (frame.method === "Network.loadingFinished" || frame.method === "Network.loadingFailed") {
+				const id = requestIdOf(frame.params)
+				if (id !== undefined) {
+					unanswered.delete(id)
+				}
+			}
 			if (frame.method === "Runtime.exceptionThrown" || frame.method === "Log.entryAdded") {
 				errors.push(JSON.stringify(frame.params).slice(0, 2000))
 				if (errors.length > 20) {
@@ -153,6 +197,17 @@ export const openDevtools = async (url: string) => {
 			replies.delete(id)
 		}
 	}
+	const evaluate = async <A>(expression: string): Promise<A> => {
+		const value = await send("Runtime.evaluate", {
+			expression,
+			awaitPromise: true,
+			returnByValue: true,
+		})
+		if (value?.result === undefined || value.exceptionDetails !== undefined) {
+			throw new Error(`Browser evaluation failed: ${JSON.stringify(value?.exceptionDetails)}`)
+		}
+		return value.result.value as A
+	}
 	return {
 		errors,
 		onDownloadProgress: (listener: (progress: DownloadProgress) => void) => {
@@ -165,16 +220,15 @@ export const openDevtools = async (url: string) => {
 			eventListeners.set(method, handlers)
 		},
 		send,
-		evaluate: async <A>(expression: string): Promise<A> => {
-			const value = await send("Runtime.evaluate", {
-				expression,
-				awaitPromise: true,
-				returnByValue: true,
-			})
-			if (value?.result === undefined || value.exceptionDetails !== undefined) {
-				throw new Error(`Browser evaluation failed: ${JSON.stringify(value?.exceptionDetails)}`)
-			}
-			return value.result.value as A
+		evaluate,
+		// Where the page stopped: its URL and text, the requests it is still waiting on, and its errors.
+		pageState: async () => {
+			const page = await evaluate<string>(PAGE_STATE).catch(String)
+			const now = performance.now()
+			const pending = [...unanswered.values()].map(
+				({ url, at }) => `${pathOf(url)} for ${Math.round(now - at)} ms`,
+			)
+			return `Page: ${page}\nUnanswered requests: ${JSON.stringify(pending)}\nPage errors: ${JSON.stringify(errors.slice(-5))}`
 		},
 		close: () => socket.close(),
 	}
@@ -198,6 +252,17 @@ export const enterDashboardKey = async (
 }
 
 type ChromeTab = Awaited<ReturnType<typeof openDevtools>>
+
+// A failed step inside a Chrome journey says what every tab showed and was waiting on.
+const withPageState = async (error: unknown, tabs: ReadonlyArray<ChromeTab>) => {
+	const pages = await Promise.all(tabs.map((tab) => tab.pageState()))
+	const state = pages.map((page, index) => `Tab ${index + 1}:\n${page}`).join("\n")
+	if (error instanceof Error) {
+		error.message += "\n" + state
+		return error
+	}
+	return new Error(`${String(error)}\n${state}`, { cause: error })
+}
 
 export const withChrome = async <A>(
 	executable: string,
@@ -283,6 +348,9 @@ export const withChrome = async <A>(
 			const tab = await openDevtools(page.webSocketDebuggerUrl)
 			tabs.push(tab)
 			await tab.send("Page.enable")
+			await tab.send("Network.enable")
+			await tab.send("Runtime.enable")
+			await tab.send("Log.enable")
 			return tab
 		}
 		const browser = await openTab("about:blank")
@@ -291,7 +359,9 @@ export const withChrome = async <A>(
 			"the browser's version",
 			(body) => typeof body.Browser === "string",
 		)
-		return await run({ ...browser, openTab }, version.Browser)
+		return await run({ ...browser, openTab }, version.Browser).catch(async (error: unknown) => {
+			throw await withPageState(error, tabs)
+		})
 	} finally {
 		for (const tab of tabs) {
 			tab.close()

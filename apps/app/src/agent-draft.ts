@@ -1,18 +1,14 @@
 import type { AgentHarness, ProviderCredentialId, ResourceMetadata } from "@checkfu/sdk/Schemas"
-import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import {
 	DEFAULT_AGENT_HARNESS,
 	isAgentHarness,
 	normalizeAgentCreateBody,
 } from "@checkfu/sdk/AgentInput"
 import type { AgentToolInput, CreateAgentBody } from "@checkfu/sdk/Api"
+import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import type { JsonAgent } from "@checkfu/sdk/client"
-import { parseJsonObject } from "./json-boundary.ts"
-
-type InputSchema = Extract<
-	NonNullable<CreateAgentBody["tools"]>[number],
-	{ readonly type: "custom" }
->["input_schema"]
+import { duplicateJsonMember } from "@checkfu/authoring/json-members"
+import { is, JsonObject } from "effect/Schema"
 
 export type Policy = "always_allow" | "always_ask"
 
@@ -20,7 +16,7 @@ export const isPolicy = (value: string): value is Policy =>
 	value === "always_allow" || value === "always_ask"
 
 type StoredToolset = Extract<JsonAgent["tools"][number], { readonly type: "mcp_toolset" }>
-export type StoredCustomTool = Extract<JsonAgent["tools"][number], { readonly type: "custom" }>
+type StoredCustomTool = Extract<JsonAgent["tools"][number], { readonly type: "custom" }>
 type OpenApiTool = Extract<AgentToolInput, { readonly type: "openapi_toolset" }>
 
 const schemaText = (schema: unknown): string => JSON.stringify(schema, null, 2)
@@ -86,13 +82,13 @@ export const same = (a: unknown, b: unknown): boolean => canonicalJson(a) === ca
 const savedRow = (name: string): string => `saved:${name}`
 
 export const toolKey = (
-	tool: JsonAgent["tools"][number] | NonNullable<CreateAgentBody["tools"]>[number],
+	tool:
+		| { readonly type: "custom" | "openapi_toolset"; readonly name: string }
+		| { readonly type: "mcp_toolset"; readonly mcp_server_name: string },
 ): string =>
-	tool.type === "custom"
-		? `custom:${tool.name}`
-		: tool.type === "openapi_toolset"
-			? `openapi:${tool.name}`
-			: `mcp:${tool.mcp_server_name}`
+	tool.type === "mcp_toolset"
+		? `mcp:${tool.mcp_server_name}`
+		: `${tool.type === "openapi_toolset" ? "openapi" : "custom"}:${tool.name}`
 
 export const newServer = (): ServerDraft => ({
 	row: `new:${crypto.randomUUID()}`,
@@ -177,12 +173,46 @@ export const draftOf = ({
 const SERVER_NAME = /^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$/u
 const CUSTOM_TOOL_NAME = /^[A-Za-z0-9_-]{1,64}$/u
 
-export const parseSchema = (text: string): InputSchema | undefined =>
-	parseJsonObject<InputSchema>(text)
+type InputSchema = Extract<
+	NonNullable<CreateAgentBody["tools"]>[number],
+	{ readonly type: "custom" }
+>["input_schema"]
+
+const isJsonObject = is(JsonObject)
+
+export const parseCustomToolSchema = (
+	text: string,
+): { schema: InputSchema } | { error: string } => {
+	const objectError = "The input schema must be a JSON object."
+	try {
+		const duplicate = duplicateJsonMember(text)
+		if (duplicate !== undefined) {
+			return { error: duplicate }
+		}
+		const schema: unknown = JSON.parse(text)
+		if (typeof schema !== "object" || schema === null || Array.isArray(schema)) {
+			return { error: objectError }
+		}
+		if (!isJsonObject(schema)) {
+			return { error: "The input schema must contain only finite numbers." }
+		}
+		if (schema["type"] !== "object") {
+			return { error: 'The input schema must have "type": "object".' }
+		}
+		return { schema }
+	} catch {
+		return { error: objectError }
+	}
+}
+
+export interface CustomToolProblem {
+	readonly field: "name" | "description" | "schema"
+	readonly message: string
+}
 
 export interface DraftProblems {
 	readonly servers: ReadonlyMap<number, string>
-	readonly customTools: ReadonlyMap<number, string>
+	readonly customTools: ReadonlyMap<number, CustomToolProblem>
 }
 
 export const duplicates = (names: ReadonlyArray<string>, index: number): boolean =>
@@ -209,18 +239,29 @@ export const problemsOf = (draft: AgentDraft): DraftProblems => {
 			servers.set(index, "Set at most one permission for each tool.")
 		}
 	})
-	const customTools = new Map<number, string>()
+	const customTools = new Map<number, CustomToolProblem>()
 	draft.customTools.forEach((tool, index) => {
-		if (!CUSTOM_TOOL_NAME.test(toolNames[index] ?? "")) {
-			customTools.set(index, "Use 1 to 64 letters, digits, underscores or hyphens.")
+		const name = toolNames[index] ?? ""
+		if (!CUSTOM_TOOL_NAME.test(name)) {
+			customTools.set(index, {
+				field: "name",
+				message: "Use 1 to 64 letters, digits, underscores or hyphens.",
+			})
 		} else if (duplicates(toolNames, index)) {
-			customTools.set(index, `Another custom tool is already named ${toolNames[index]}.`)
+			customTools.set(index, {
+				field: "name",
+				message: `Another custom tool is already named ${name}.`,
+			})
 		} else if (tool.description.trim() === "") {
-			customTools.set(index, "Describe what the tool does; the model reads it.")
-		} else if (parseSchema(tool.schema) === undefined) {
-			customTools.set(index, "The input schema must be a JSON object.")
-		} else if (parseSchema(tool.schema)?.["type"] !== "object") {
-			customTools.set(index, 'The input schema must have "type": "object".')
+			customTools.set(index, {
+				field: "description",
+				message: "Describe what the tool does. The model reads it.",
+			})
+		} else {
+			const parsed = parseCustomToolSchema(tool.schema)
+			if ("error" in parsed) {
+				customTools.set(index, { field: "schema", message: parsed.error })
+			}
 		}
 	})
 	return { servers, customTools }
@@ -281,9 +322,8 @@ export const toolsetOf = (server: ServerDraft, preserveEmpty: boolean) => {
 	]
 }
 
-export const customToolOf = (tool: CustomToolDraft): StoredCustomTool => ({
-	type: "custom",
+export const customToolFieldsOf = (tool: CustomToolDraft) => ({
+	type: "custom" as const,
 	name: tool.name === tool.stored?.name ? tool.name : tool.name.trim(),
 	description: exactOrTrimmed(tool.description, tool.savedDescription ?? tool.stored?.description),
-	input_schema: parseSchema(tool.schema) ?? {},
 })

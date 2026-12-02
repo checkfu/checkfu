@@ -103,6 +103,25 @@ describe("agent drafts", () => {
 		},
 	)
 
+	it.each([false, true])(
+		"keeps the local text when a rebase selects the same schema value (%s)",
+		(bothEdited) => {
+			const first = tool("first")
+			const base = agent(1, { tools: [first] })
+			const draft = draftOf(base)
+			const input_schema = bothEdited
+				? { ...first.input_schema, additionalProperties: false }
+				: first.input_schema
+			const schema = JSON.stringify(input_schema)
+			const mine = { ...draft, customTools: [{ ...draft.customTools[0]!, schema }] }
+			const latest = agent(2, { tools: [{ ...first, description: "Remote change", input_schema }] })
+			const result = rebase(base, mine, latest)
+			expect(result.overlapping).toEqual([])
+			expect(result.draft.customTools).toMatchObject([{ description: "Remote change", schema }])
+			expect(changesFrom(latest, result.draft)).toEqual({})
+		},
+	)
+
 	it("keeps every invalid draft row when several tools have the same name", () => {
 		const base = agent(1, { tools: [tool("first"), tool("second")] })
 		const draft = draftOf(base)
@@ -748,7 +767,7 @@ describe("agent drafts with MCP servers and tools", () => {
 			problemsOf({
 				...emptyDraft,
 				customTools: [{ name: "ping", description: "Pong.", schema }],
-			}).customTools.get(0)
+			}).customTools.get(0)?.message
 		expect(problem("{not json")).toContain("JSON object")
 		expect(problem("[]")).toContain("JSON object")
 		expect(problem('{"type":"object"}')).toBeUndefined()
@@ -759,10 +778,83 @@ describe("agent drafts with MCP servers and tools", () => {
 			problemsOf({
 				...emptyDraft,
 				customTools: [{ name: "ping", description: "Pong.", schema }],
-			}).customTools.get(0)
+			}).customTools.get(0)?.message
 		expect(problem("{}")).toBe('The input schema must have "type": "object".')
 		expect(problem('{"type":"string"}')).toBe('The input schema must have "type": "object".')
 		expect(problem('{"type":"object","properties":{}}')).toBeUndefined()
+	})
+
+	it.each([
+		['{"type":"object","required":["a"],"required":["b"]}', "Duplicate object member"],
+		['{"type":"object","properties":{"a":{"maximum":3,"maximum":4}}}', "Duplicate object member"],
+		[String.raw`{"type":"object","required":[],"\u0072equired":[]}`, "Duplicate object member"],
+		['{"type":"object","properties":{"a":{"maximum":1e400}}}', "finite"],
+		['{"type":"object","examples":[-1e400]}', "finite"],
+		['{"type":"object",}', "JSON object"],
+		['{"type":"object" /* comment */}', "JSON object"],
+		['{"type":"object","examples":["type":0]}', "JSON object"],
+		['{"type":"object","description":"type":0}', "JSON object"],
+		['{"type":"object","examples":[1}, "type":0]}', "JSON object"],
+	])("rejects lossy or invalid custom tool schema %s", (schema, error) => {
+		const draft = {
+			...emptyDraft,
+			customTools: [{ name: "ping", description: "Pong.", schema }],
+		}
+		expect(problemsOf(draft).customTools.get(0)).toEqual({
+			field: "schema",
+			message: expect.stringContaining(error),
+		})
+		expect(() => bodyOf(draft)).toThrow(error)
+	})
+
+	it("preserves independent members, finite numbers and null in a custom tool schema", () => {
+		const draft = {
+			...emptyDraft,
+			customTools: [
+				{
+					name: "ping",
+					description: "Pong.",
+					schema:
+						'{"type":"object","properties":{"a":{"type":"number","maximum":1e4},"b":{"type":["string","null"],"default":null}},"required":["a","b"]}',
+				},
+			],
+		}
+		expect(hasProblems(problemsOf(draft))).toBe(false)
+		expect(bodyOf(draft).tools).toEqual([
+			{
+				type: "custom",
+				name: "ping",
+				description: "Pong.",
+				input_schema: {
+					type: "object",
+					properties: {
+						a: { type: "number", maximum: 10_000 },
+						b: { type: ["string", "null"], default: null },
+					},
+					required: ["a", "b"],
+				},
+			},
+		])
+	})
+
+	it("checks deeply nested valid schemas and duplicate names without a recursive JSON scan", () => {
+		const open = "[".repeat(7000)
+		const close = "]".repeat(7000)
+		const draft = (example: string) => ({
+			...emptyDraft,
+			customTools: [
+				{
+					name: "ping",
+					description: "Pong.",
+					schema: `{"type":"object","examples":${open}${example}${close}}`,
+				},
+			],
+		})
+		expect(hasProblems(problemsOf(draft('{"n":1}')))).toBe(false)
+		expect(bodyOf(draft('{"n":1}')).tools[0]?.type).toBe("custom")
+		expect(problemsOf(draft('{"n":1,"n":2}')).customTools.get(0)?.message).toContain(
+			"Duplicate object member",
+		)
 	})
 })
 

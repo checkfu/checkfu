@@ -121,6 +121,8 @@ const probes: Record<
 	artifactMounts: (api, session) => probe(api.artifactMounts(session)),
 	artifactFiles: (api, session) => probe(api.artifactFiles(session, mount, null)),
 	artifactRead: (api, session) => probe(api.artifactRead(session, mount, "probe.md", 0, 1)),
+	sessionArtifactSourceCheck: (api, session) =>
+		probe(api.sessionArtifactSourceCheck(session, 1, mount, ["probe.md"])),
 	sessionFileSave: (api, session) =>
 		probe(
 			api.sessionFileSave(

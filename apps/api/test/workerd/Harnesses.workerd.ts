@@ -3718,12 +3718,21 @@ it(
 		try {
 			const { createResource, apiJson, listAllEvents } = helpers()
 			const environment = await createResource("/v1/environments", { name: "Replies only" })
-			const decodeModelTools = Schema.decodeUnknownSync(
+			const agentSystem = "Explain how a workspace tool would work if asked."
+			const sessionContext = "Keep the Session context marker river-coral."
+			const decodeModelPrompt = Schema.decodeUnknownSync(
 				Schema.fromJsonString(
-					Schema.Struct({ tools: Schema.optionalKey(Schema.Array(Schema.Unknown)) }),
+					Schema.Struct({
+						tools: Schema.optionalKey(Schema.Array(Schema.Unknown)),
+						system: Schema.optionalKey(Schema.Unknown),
+					}),
 				),
 			)
-			const open = async (harness: (typeof AGENT_HARNESSES)[number], model: string) => {
+			const open = async (
+				harness: (typeof AGENT_HARNESSES)[number],
+				model: string,
+				repliesOnly = true,
+			) => {
 				const agent = await createResource<{
 					readonly id: string
 					readonly replies_only?: boolean
@@ -3731,7 +3740,8 @@ it(
 					name: "Replies only",
 					harness,
 					model,
-					replies_only: true,
+					replies_only: repliesOnly,
+					system: agentSystem,
 					mcp_servers: [{ type: "url", name: "replies", url: mcp.url }],
 					tools: [
 						{
@@ -3742,7 +3752,7 @@ it(
 						},
 					],
 				})
-				expect(agent.replies_only).toBe(true)
+				expect(agent.replies_only ?? false).toBe(repliesOnly)
 				return createResource("/v1/sessions", { agent: agent.id, environment_id: environment.id })
 			}
 			const reply = async (id: string, marker: string) => {
@@ -3773,14 +3783,49 @@ it(
 				).toEqual([repliesOnlyReply])
 				const upstream = [
 					...openAI.requests
-						.filter(({ userTexts }) => userTexts.includes(prompt))
-						.map(({ toolNames }) => toolNames),
-					...provider.calls
-						.filter(({ body }) => body.includes(prompt))
-						.map(({ body }) => decodeModelTools(body).tools ?? []),
+						.filter(({ lastUserText }) => lastUserText === prompt)
+						.map(({ toolNames, body, messages }) => ({
+							tools: toolNames,
+							system: [
+								modelResultText(body.instructions),
+								...messages
+									.filter(({ role }) => role === "system" || role === "developer")
+									.map(({ text }) => text),
+							].join("\n"),
+						})),
+					...provider.calls.flatMap(({ body, path }) => {
+						if (!body.includes(prompt)) {
+							return []
+						}
+						const { tools, system } = decodeModelPrompt(body)
+						if (path?.endsWith("/chat/completions")) {
+							const request = readVendorRequest(body)
+							return request?.prompt.task === prompt
+								? [{ tools: tools ?? [], system: request.system }]
+								: []
+						}
+						const user = decodeProductResults(body).messages.findLast(({ role }) => role === "user")
+						return modelResultText(user?.content).includes(prompt)
+							? [{ tools: tools ?? [], system: modelResultText(system) }]
+							: []
+					}),
 				]
 				const external = custom.calls.filter(({ input }) => input === prompt)
 				return { upstream, external }
+			}
+			const expectRepliesOnlyPrompt = (system: string, harness: string) => {
+				expect(system, harness).toContain(agentSystem)
+				for (const guidance of [
+					"Use the read, ls, find, grep",
+					"Use Checkfu workspace tools",
+					"Save files to share under",
+					"Use Checkfu's workspace tools for files and commands",
+					"Use Checkfu's MCP tools for all workspace operations",
+					"Use GetMcpTools to discover tools",
+					"CallMcpTool to call them",
+				]) {
+					expect(system, harness).not.toContain(guidance)
+				}
 			}
 			let deepSeek: string | undefined
 			for (const harness of AGENT_HARNESSES) {
@@ -3789,12 +3834,13 @@ it(
 				if (harness === "custom") {
 					expect(external.map(({ tools }) => tools)).toEqual([[]])
 					expect(upstream).toEqual([])
+					expectRepliesOnlyPrompt(external[0]?.system ?? "", harness)
 				} else {
 					expect(upstream.length, harness).toBeGreaterThan(0)
-					expect(
-						upstream.every((tools) => tools.length === 0),
-						harness,
-					).toBe(true)
+					for (const { tools, system } of upstream) {
+						expect(tools, harness).toEqual([])
+						expectRepliesOnlyPrompt(system, harness)
+					}
 				}
 				if (harness === "deepseek") {
 					deepSeek = session.id
@@ -3802,7 +3848,7 @@ it(
 			}
 			const managed = await open("custom", customManagedModel)
 			const { upstream, external } = await reply(managed.id, "managed BYOH")
-			expect(upstream).toEqual([[]])
+			expect(upstream.map(({ tools }) => tools)).toEqual([[]])
 			expect(external.map(({ tools }) => tools.map(({ name }) => name))).toEqual([
 				[customModelTool],
 				[customModelTool],
@@ -3810,9 +3856,24 @@ it(
 			expect(external[1]?.tool_results).toMatchObject([
 				{ id: "replies-only-model", text: repliesOnlyReply, is_error: false },
 			])
+			for (const { system } of external) {
+				expectRepliesOnlyPrompt(system ?? "", "managed BYOH")
+			}
 			if (deepSeek === undefined) {
 				throw new Error("The DeepSeek Session was not created.")
 			}
+			const context = await apiJson(`/v1/sessions/${deepSeek}/events`, {
+				method: "POST",
+				body: {
+					events: [{ type: "system.message", content: [{ type: "text", text: sessionContext }] }],
+				},
+			})
+			expect(context.status).toBe(200)
+			await expect
+				.poll(async () => (await listAllEvents(deepSeek)).map(({ type }) => type), {
+					timeout: 30_000,
+				})
+				.toContain("system.message")
 			const stage = worker.stage
 			await worker.halt()
 			worker = await startHarnesses(stage)
@@ -3821,8 +3882,30 @@ it(
 				body: { harness: "codex", model: productModels.codex },
 			})
 			expect(selected).toMatchObject({ status: 200, body: { runtime: { harness: "codex" } } })
-			expect((await reply(deepSeek, "after selecting Codex")).upstream).toEqual([[]])
+			const switched = await reply(deepSeek, "after selecting Codex")
+			expect(switched.upstream.map(({ tools }) => tools)).toEqual([[]])
+			const switchedSystem = switched.upstream[0]?.system ?? ""
+			expectRepliesOnlyPrompt(switchedSystem, "after switching runtimes")
+			expect(switchedSystem).toContain(sessionContext)
+			const switchedRequest = openAI.requests.find(
+				({ lastUserText }) => lastUserText === `${repliesOnlyPrompt} after selecting Codex.`,
+			)
+			expect(switchedRequest?.messages).toContainEqual({
+				role: "assistant",
+				text: repliesOnlyReply,
+			})
 			expect(mcp.calls).toEqual([])
+			for (const [harness, guidance] of [
+				["pi", "Use the read, ls, find, grep"],
+				["deepseek", "Use Checkfu workspace tools"],
+			] as const) {
+				const ordinary = await open(harness, productModels[harness], false)
+				const ordinaryPrompt = await reply(ordinary.id, `${harness} with tools enabled`)
+				expect(ordinaryPrompt.upstream).toHaveLength(1)
+				expect(ordinaryPrompt.upstream[0]?.tools.length ?? 0).toBeGreaterThan(0)
+				expect(ordinaryPrompt.upstream[0]?.system).toContain(agentSystem)
+				expect(ordinaryPrompt.upstream[0]?.system).toContain(guidance)
+			}
 		} finally {
 			await mcp.close()
 		}

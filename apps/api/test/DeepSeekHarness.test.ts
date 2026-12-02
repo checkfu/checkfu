@@ -2,12 +2,19 @@ import {
 	MAX_MESSAGE_TEXT_LENGTH,
 	MAX_TOOL_RESULT_TEXT_LENGTH,
 } from "@checkfu/domain/Session/SessionTypes"
+import * as Schema from "effect/Schema"
 import { expect, it, vi } from "vitest"
 import { openDeepSeek } from "../src/Harness/DeepSeek/DeepSeek.ts"
 import { makeDeepSeekReceipts } from "../src/Harness/DeepSeek/RequestUsage.ts"
+import { withRepliesOnly } from "../src/Harness/HarnessTools.ts"
 import type { HarnessToolHost } from "../src/Harness/HarnessTools.ts"
 import { interruptedTurn } from "../src/Harness/HarnessTurn.ts"
 import type { HarnessTurnRequest } from "../src/Harness/TurnContract.ts"
+import {
+	decodeProductResults,
+	modelResultText,
+	offersTool,
+} from "./workerd/HarnessProductMessages.ts"
 import { startScriptedMessagesServer } from "./workerd/ScriptedMessagesServer.ts"
 
 const first: HarnessTurnRequest = {
@@ -33,6 +40,7 @@ const fixture = async (
 		list: async () => [],
 		call: async () => ({ kind: "result", result: { content: [], isError: false } }),
 	},
+	initial = first,
 ) => {
 	const rows = new Map<string, unknown>()
 	const storage = {
@@ -52,7 +60,7 @@ const fixture = async (
 	const reopen = () =>
 		openDeepSeek({
 			ctx: { storage },
-			first,
+			first: initial,
 			tools,
 			apiKey: "fixture",
 			baseUrl,
@@ -63,6 +71,65 @@ const fixture = async (
 		})
 	return { driver: await reopen(), reopen, rows }
 }
+
+it.each([false, true])(
+	"sends matching workspace instructions and tools with repliesOnly=%s",
+	async (repliesOnly) => {
+		const provider = await startScriptedMessagesServer(() => ({ text: "Finished." }))
+		try {
+			const system = "Answer briefly and explain how the read tool works if asked."
+			const systemContext = "Keep the caller's context in the answer."
+			const request: HarnessTurnRequest = {
+				...first,
+				system,
+				systemContext,
+				...(repliesOnly ? { repliesOnly: true } : {}),
+			}
+			const host = withRepliesOnly({
+				list: async () => [
+					{ name: "read", description: "Read a file.", parameters: { type: "object" } },
+				],
+				call: async () => {
+					throw new Error("The fixture provider should reply without a tool call.")
+				},
+			})
+			const { driver } = await fixture(
+				provider.baseUrl,
+				undefined,
+				undefined,
+				undefined,
+				host,
+				request,
+			)
+			const { signal } = new AbortController()
+			await driver.submit(request, signal)
+			await expect(driver.settle(request, signal)).resolves.toMatchObject({ ok: true })
+			expect(provider.calls).toHaveLength(1)
+			const { body = "" } = provider.calls[0] ?? {}
+			const { tools } = Schema.decodeSync(
+				Schema.fromJsonString(
+					Schema.Struct({
+						tools: Schema.optionalKey(Schema.Array(Schema.Unknown)),
+					}),
+				),
+			)(body)
+			const instructions = modelResultText(decodeProductResults(body).system)
+			expect(instructions).toContain(system)
+			expect(instructions).toContain(systemContext)
+			if (repliesOnly) {
+				expect(tools ?? []).toHaveLength(0)
+				expect(instructions).not.toContain("Use Checkfu workspace tools")
+				expect(instructions).not.toContain("Save files to share")
+			} else {
+				expect(offersTool(body, "read")).toBe(true)
+				expect(instructions).toContain("Use Checkfu workspace tools")
+				expect(instructions).toContain("Save files to share")
+			}
+		} finally {
+			await provider.close()
+		}
+	},
+)
 
 const replyAtLimit = "a".repeat(MAX_MESSAGE_TEXT_LENGTH)
 const completionCases = [

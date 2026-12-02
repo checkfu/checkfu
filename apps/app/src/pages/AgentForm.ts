@@ -16,6 +16,7 @@ import {
 	newIdempotencyKey,
 } from "../api.ts"
 import { draftOf, emptyDraft, hasProblems, problemsOf } from "../agent-draft.ts"
+import type { DraftProblems } from "../agent-draft.ts"
 import { loadAgentSource, readAgentSource } from "../agent-source.ts"
 import { agentStyles as styles, sourceStyles } from "../agent-styles.ts"
 import {
@@ -269,9 +270,8 @@ const needsReview = (model: FormModel, current: Agent | null) =>
 	model.base !== null &&
 	current !== null &&
 	(current.archived_at !== null || current.version > model.base.version || model.stale)
-const canSubmit = (model: FormModel, current: Agent | null) => {
+const canSubmit = (model: FormModel, current: Agent | null, problems: DraftProblems) => {
 	const { draft, source, showYaml } = model
-	const problems = problemsOf(draft)
 	return (
 		!model.pending &&
 		model.receipt === null &&
@@ -411,7 +411,7 @@ export const AgentForm = Html.component({
 			Cancel: ($) => $.emit(Events.Cancelled()),
 			Submit: ($) => {
 				const { base, draft, source, showYaml, submission } = $.model
-				if (!canSubmit($.model, $.props.current)) {
+				if (!canSubmit($.model, $.props.current, problemsOf(draft))) {
 					return $.model
 				}
 				const text = showYaml || source?.touched === true ? (source?.text ?? null) : null
@@ -471,6 +471,7 @@ export const AgentForm = Html.component({
 		view: (h, model) => {
 			const { draft, base, showYaml, source, loadingYaml, yamlError, pending, receipt, error } =
 				model
+			const problems = problemsOf(draft)
 			const blocked = pending || receipt !== null
 			const review = needsReview(model, h.props.current)
 			const unavailable = draft.harness === ""
@@ -717,7 +718,7 @@ export const AgentForm = Html.component({
 														),
 												],
 											),
-											...AgentToolFields(h, draft, problemsOf(draft), (draft) =>
+											...AgentToolFields(h, draft, problems, (draft) =>
 												Message.ChangedDraft({ draft }),
 											),
 										),
@@ -739,7 +740,7 @@ export const AgentForm = Html.component({
 											current: h.props.current,
 											baseVersion: base.version,
 											invalidSource: sourceInvalid(source),
-											invalidTools: problemsOf(draft).customTools.size > 0,
+											invalidTools: problems.customTools.size > 0,
 											prepared: valueOf(h.queries.review) ?? null,
 											problem: errorOf(h.queries.review)?.message ?? null,
 										},
@@ -756,7 +757,7 @@ export const AgentForm = Html.component({
 											.on("click", Message.Cancel())
 											.children("Cancel"),
 								Button(h, { type: "submit" })
-									.disabled(!canSubmit(model, h.props.current))
+									.disabled(!canSubmit(model, h.props.current, problems))
 									.children(base === null ? "Create agent" : "Save new version"),
 							),
 						),

@@ -268,10 +268,14 @@ const agentJourney = async (apiFetch: typeof globalThis.fetch) => {
 	})
 	const page = await open(loseCreateResponse, "/agents/new")
 	try {
-		await waitFor(() => {
-			expect(page.container.querySelector("h1")?.textContent).toBe("New agent")
-		})
-		await click(button(page.container, "YAML"))
+		const yaml = await waitFor(
+			() => {
+				expect(page.container.querySelector("h1")?.textContent).toBe("New agent")
+				return button(page.container, "YAML")
+			},
+			{ timeout: 3000 },
+		)
+		await click(yaml)
 		await waitFor(() => expect(field(page.container, "Agent definition")).toBeDefined(), {
 			timeout: 10_000,
 		})

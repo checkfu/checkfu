@@ -2,14 +2,19 @@ import { File } from "@checkfu/domain/File/File.aggregate"
 import { FileId } from "@checkfu/domain/File/File.id"
 import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { describe, expect, it } from "@effect/vitest"
+import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Schedule from "effect/Schedule"
 import { FileStore } from "../src/Files/FileStore.ts"
-import { SessionArtifactSaves } from "../src/SessionArtifactSaves.ts"
+import { sessionFileId } from "../src/Files/OutputsSaverLive.ts"
+import { SessionArtifactSaves, sessionArtifactId } from "../src/SessionArtifactSaves.ts"
 import { artifactData } from "../src/Workspace/ArtifactDataTool.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
-import { MAX_TOOL_ARTIFACT_FILES } from "../src/Workspace/SessionArtifactTool.ts"
+import {
+	MAX_TOOL_ARTIFACT_FILES,
+	MAX_TOOL_ARTIFACT_FILE_BYTES,
+} from "../src/Workspace/SessionArtifactTool.ts"
 import {
 	AUTH_HEADERS,
 	makeAssistantReply,
@@ -40,6 +45,27 @@ const json = <A>(response: Response) => Effect.promise(() => response.json() as 
 const captured = (path: string) => ({ directory: "/workspace", path })
 
 const idIn = (text: string) => /art_[0-9a-f]{32}/u.exec(text)?.[0] ?? ""
+
+const captureIds = (
+	sessionId: string,
+	name: string,
+	directory: string,
+	path: string,
+	content: string,
+) =>
+	Effect.gen(function* () {
+		const digest = yield* Digest.Digest
+		const sha256 = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(content))
+		return {
+			file: yield* sessionFileId(
+				digest,
+				sessionId,
+				{ type: "artifact-tool", directory, path },
+				sha256,
+			),
+			artifact: yield* sessionArtifactId(digest, sessionId, name),
+		}
+	}).pipe(Effect.provide(Digest.layerWebCrypto))
 
 const withSessions = async (
 	run: (
@@ -1166,10 +1192,14 @@ describe("An artifact the agent saves", () => {
 					"is unchanged",
 				)
 
-				yield* request(apiFetch, "POST", `/v1/artifacts/${type.id}/versions`, {
+				const advanced = yield* request(apiFetch, "POST", `/v1/artifacts/${type.id}/versions`, {
 					version: 1,
-					files: typeFiles("page v2"),
+					files: [
+						...typeFiles("page v2").filter(({ path }) => path !== "index.html"),
+						{ path: "content.md", content: "Added only to the live version." },
+					],
 				})
+				expect((yield* json<{ version: number }>(advanced)).version).toBe(2)
 				files.set("/workspace/notes/content.md", "# Q3, revised")
 				expect(yield* save(session.id, "Q3 notes", "/workspace/notes", mount)).toContain(
 					"version 2",
@@ -1205,6 +1235,176 @@ describe("An artifact the agent saves", () => {
 						),
 					)).made_from,
 				).toBeNull()
+			}),
+		))
+
+	it.each([
+		{
+			label: "an unattached source",
+			source: "/mnt/artifacts/unattached",
+			path: "note.txt",
+			inherited: "index.html",
+			result: "unattached",
+		},
+		{
+			label: "an inherited path",
+			source: "/mnt/artifacts/template",
+			path: "index.html",
+			inherited: "index.html",
+			result: "inherited",
+		},
+		{
+			label: "a file replacing an inherited folder",
+			source: "/mnt/artifacts/template",
+			path: "assets",
+			inherited: "assets/logo.png",
+			result: "folder",
+		},
+		{
+			label: "a folder replacing an inherited file",
+			source: "/mnt/artifacts/template",
+			path: "assets/logo.png",
+			inherited: "assets",
+			result: "folder",
+		},
+		{
+			label: "a distinct path",
+			source: "/mnt/artifacts/template",
+			path: "content.md",
+			inherited: "index.html",
+			result: "saved",
+		},
+	] as const)(
+		"checks Files and Artifacts for a save with $label",
+		({ label, source, path, inherited, result }) =>
+			withSessions((apiFetch, { createSessionWith, workspaceFiles, save }) =>
+				Effect.gen(function* () {
+					const { id: sourceId } = yield* json<{ id: string }>(
+						yield* request(apiFetch, "POST", "/v1/artifacts", {
+							name: "template",
+							files: [{ path: inherited, content: "Original template." }],
+						}),
+					)
+					const session = yield* createSessionWith([{ type: "artifact", artifact_id: sourceId }])
+					const directory = "/workspace/derived"
+					const name = "Derived"
+					const content = `New file for ${label}.`
+					const ids = yield* captureIds(session.id, name, directory, path, content)
+					const fileUrl = `/v1/files/${ids.file}`
+					const artifactUrl = `/v1/artifacts/${ids.artifact}`
+					workspaceFiles(session.id).set(`${directory}/${path}`, content)
+					expect((yield* request(apiFetch, "GET", fileUrl)).status).toBe(404)
+					expect((yield* request(apiFetch, "GET", artifactUrl)).status).toBe(404)
+
+					const message = yield* save(session.id, name, directory, source)
+					const file = yield* request(apiFetch, "GET", fileUrl)
+					const artifact = yield* request(apiFetch, "GET", artifactUrl)
+					if (result === "saved") {
+						expect(message).toBe(
+							`Saved "Derived" as artifact ${ids.artifact}, version 1, with 2 files.`,
+						)
+						expect([file.status, artifact.status]).toEqual([200, 200])
+						const saved = yield* json<ArtifactBody & { made_from: unknown }>(artifact)
+						expect(saved.files.map(({ path }) => path)).toEqual(["content.md", "index.html"])
+						expect(saved.made_from).toEqual({ artifact_id: sourceId, version: 1 })
+					} else {
+						const expected = {
+							unattached: `${source} is not an artifact attached to this session. made_from takes the mount path of one, such as /mnt/artifacts/document.`,
+							inherited: `index.html comes from artifact ${sourceId} and cannot be replaced. Leave it out, or make the version without made_from.`,
+							folder:
+								'File path "assets" is also a folder of "assets/logo.png"; a path cannot be both.',
+						}
+						expect(message).toBe(expected[result])
+						expect([file.status, artifact.status]).toEqual([404, 404])
+					}
+				}),
+			),
+	)
+
+	it.each([
+		{ label: "an oversized File", bytes: MAX_TOOL_ARTIFACT_FILE_BYTES + 1, copies: 1 },
+		{ label: "an oversized total", bytes: MAX_TOOL_ARTIFACT_FILE_BYTES, copies: 9 },
+	])("refuses $label in the pinned source before saving new Files", ({ bytes, copies }) =>
+		withSessions((apiFetch, { createSessionWith, workspaceFiles, save }) =>
+			Effect.gen(function* () {
+				const upload = yield* sendRequest(apiFetch, {
+					method: "POST",
+					path: "/v1/files?filename=template.bin",
+					headers: {
+						...AUTH_HEADERS,
+						"content-type": "application/octet-stream",
+						"content-length": String(bytes),
+					},
+					rawBody: new Blob([new Uint8Array(bytes)]).stream(),
+				})
+				expect(upload.status).toBe(201)
+				const file = yield* json<{ id: string }>(upload)
+				const artifact = yield* request(apiFetch, "POST", "/v1/artifacts", {
+					name: "template",
+					files: Array.from({ length: copies }, (_, index) => ({
+						path: `part-${index}.bin`,
+						file_id: file.id,
+					})),
+				})
+				expect(artifact.status).toBe(201)
+				const source = yield* json<{ id: string }>(artifact)
+				const session = yield* createSessionWith([{ type: "artifact", artifact_id: source.id }])
+				workspaceFiles(session.id).set("/workspace/derived/content.md", "Fresh content.")
+				const ids = yield* captureIds(
+					session.id,
+					"Derived",
+					"/workspace/derived",
+					"content.md",
+					"Fresh content.",
+				)
+				expect(
+					yield* save(session.id, "Derived", "/workspace/derived", "/mnt/artifacts/template"),
+				).toBe("The files exceed the artifact size limits.")
+				expect((yield* request(apiFetch, "GET", `/v1/files/${ids.file}`)).status).toBe(404)
+				expect((yield* request(apiFetch, "GET", `/v1/artifacts/${ids.artifact}`)).status).toBe(404)
+			}),
+		),
+	)
+
+	it("checks the source again if it is deleted while the new File is being saved", () =>
+		withSessions((apiFetch, { createSessionWith, fileStore, workspaceFiles, save }) =>
+			Effect.gen(function* () {
+				const { id: sourceId } = yield* json<{ id: string }>(
+					yield* request(apiFetch, "POST", "/v1/artifacts", {
+						name: "template",
+						files: [{ path: "index.html", content: "Template to remove." }],
+					}),
+				)
+				const session = yield* createSessionWith([{ type: "artifact", artifact_id: sourceId }])
+				const directory = "/workspace/derived"
+				const path = "report.md"
+				const content = "Report stored before the source was removed."
+				const name = "Race"
+				const ids = yield* captureIds(session.id, name, directory, path, content)
+				const fileUrl = `/v1/files/${ids.file}`
+				const artifactUrl = `/v1/artifacts/${ids.artifact}`
+				expect((yield* request(apiFetch, "GET", fileUrl)).status).toBe(404)
+				expect((yield* request(apiFetch, "GET", artifactUrl)).status).toBe(404)
+				workspaceFiles(session.id).set(`${directory}/${path}`, content)
+				let stores = 0
+				fileStore.setBeforeStore(
+					Effect.gen(function* () {
+						stores++
+						expect((yield* request(apiFetch, "DELETE", `/v1/artifacts/${sourceId}`)).status).toBe(
+							200,
+						)
+					}),
+				)
+				const result = yield* save(session.id, name, directory, "/mnt/artifacts/template").pipe(
+					Effect.ensuring(Effect.sync(() => fileStore.setBeforeStore(Effect.void))),
+				)
+				expect(stores).toBe(1)
+				expect(result).toBe(`Artifact ${sourceId} not found.`)
+				expect((yield* request(apiFetch, "GET", artifactUrl)).status).toBe(404)
+				expect((yield* request(apiFetch, "GET", fileUrl)).status).toBe(200)
+				const downloaded = yield* request(apiFetch, "GET", `${fileUrl}/content`)
+				expect(downloaded.status).toBe(200)
+				expect(yield* Effect.promise(() => downloaded.text())).toBe(content)
 			}),
 		))
 
@@ -1284,6 +1484,13 @@ describe("An artifact the agent saves", () => {
 				)
 				const session = yield* createSessionWith([{ type: "artifact", artifact_id: id }])
 				workspaceFiles(session.id).set("/workspace/out/content.md", "# Report")
+				const ids = yield* captureIds(
+					session.id,
+					"Report",
+					"/workspace/out",
+					"content.md",
+					"# Report",
+				)
 				artifactStore.setBeforeDelete(Effect.sync(() => artifactStore.setFailing(true)))
 				try {
 					const deleted = yield* request(apiFetch, "DELETE", `/v1/artifacts/${id}`)
@@ -1295,6 +1502,10 @@ describe("An artifact the agent saves", () => {
 					expect(
 						yield* save(session.id, "Report", "/workspace/out", "/mnt/artifacts/template"),
 					).toBe(`Artifact ${id} not found.`)
+					expect((yield* request(apiFetch, "GET", `/v1/files/${ids.file}`)).status).toBe(404)
+					expect((yield* request(apiFetch, "GET", `/v1/artifacts/${ids.artifact}`)).status).toBe(
+						404,
+					)
 				} finally {
 					artifactStore.setBeforeDelete(Effect.void)
 					artifactStore.setFailing(false)
@@ -1319,6 +1530,15 @@ describe("An artifact the agent saves", () => {
 				expect(yield* save(session.id, "Report", "/workspace/out", "/mnt/artifacts/template")).toBe(
 					`An artifact holds 1 to ${MAX_TOOL_ARTIFACT_FILES} files.`,
 				)
+				const ids = yield* captureIds(
+					session.id,
+					"Report",
+					"/workspace/out",
+					"content.md",
+					"# Report",
+				)
+				expect((yield* request(apiFetch, "GET", `/v1/files/${ids.file}`)).status).toBe(404)
+				expect((yield* request(apiFetch, "GET", `/v1/artifacts/${ids.artifact}`)).status).toBe(404)
 			}),
 		))
 

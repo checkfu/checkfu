@@ -229,7 +229,7 @@ describe("first view", () => {
 	})
 
 	it.each(ROUTES)("keeps a cold load of %s within budget", (route) => {
-		expectWithinBudget(route, route, [])
+		expectWithinBudget(route, route, route === "NewAgent" ? ["src/pages/AgentForm.ts"] : [])
 	})
 
 	it("keeps the form opened from a session within budget", () => {

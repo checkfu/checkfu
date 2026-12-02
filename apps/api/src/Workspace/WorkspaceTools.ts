@@ -232,7 +232,13 @@ export const workspaceExtension = (
 	) => Promise<WorkspaceToolResult>,
 ): Extension => ({
 	name: WORKSPACE_EXTENSION,
-	sections: [{ key: "workspace", render: () => WORKSPACE_PROMPT }],
+	sections: [
+		{
+			key: "workspace",
+			render: ({ agent }) =>
+				agent.tools.some(({ name }) => name === BASH_TOOL.name) ? WORKSPACE_PROMPT : undefined,
+		},
+	],
 	tools: tools.map((tool): ToolRegistration => ({
 		name: tool.name,
 		description: tool.description,

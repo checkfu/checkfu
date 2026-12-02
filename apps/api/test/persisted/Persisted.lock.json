@@ -44,6 +44,8 @@
 		"api-call:Api.sessionArtifactData/result": "157f75be7cddb83282080c39c19b9388e0de2bb03a6927b1a4c321ec11c77b60",
 		"api-call:Api.sessionArtifactSave/args": "e1d6c53bf6513ee9abdc5fd2bacddda4d0ee9441194d0cf06d40b1a97494b5d7",
 		"api-call:Api.sessionArtifactSave/result": "6909679e100df092df688ab9e5b6d825a1c53e8ba7b551b7b4af13a7aec51c12",
+		"api-call:Api.sessionArtifactSourceCheck/args": "7834cfb341581f41f2d5187d04196f669911413f16779a45bb76e5fb3e32b32b",
+		"api-call:Api.sessionArtifactSourceCheck/result": "3babded41e607267fb07923206e6a7b9e73f958bc60b5c7d72f380b8015867c2",
 		"api-call:Api.sessionFileSave/args": "146b49ded7ab7dd5199184d6b7354276eb79a6eed3a8780078f67e3350b0a0dd",
 		"api-call:Api.sessionFileSave/result": "5202d677d6d59fe97ce65457968dd7b6729c47c2db5e846dc9956cdf74968ea5",
 		"api-call:Api.settleModelUsage/args": "c08e8b496b1a1564ec3c90b0a6c7b8b4be318593c7d94054572e7486b7af5c65",
