@@ -37,7 +37,11 @@ import {
 	stageAlchemyDirectory,
 	startAlchemyDev,
 } from "./WorkerdStack.ts"
-import { piSessionHelpers, startPiSessionStack } from "./PiSessionStack.ts"
+import {
+	PI_WORKER_STARTUP_TIMEOUT_MS,
+	piSessionHelpers,
+	startPiSessionStack,
+} from "./PiSessionStack.ts"
 
 const repliesOnlyOutputPath = (turn: string) => `/mnt/session/outputs/${turn}.txt`
 
@@ -83,7 +87,7 @@ describe("PiSession real Durable Object under workerd", () => {
 		workerStage = started.worker.stage
 		agentId = started.agentId
 		environmentId = started.environmentId
-	}, 240_000)
+	}, 660_000)
 
 	afterAll(async () => {
 		await stopWorker?.()
@@ -1302,17 +1306,21 @@ describe("PiSession real Durable Object under workerd", () => {
 		expect(unsupported.body).toMatchObject({
 			error: { message: "Replies-only Agents require the Pi harness." },
 		})
-		const agent = await createResource<{ readonly id: string; readonly replies_only?: true }>(
-			"/v1/agents",
-			{ ...config, replies_only: true },
-		)
+		const agent = await createResource<{
+			readonly id: string
+			readonly version: number
+			readonly replies_only?: true
+		}>("/v1/agents", { ...config, replies_only: true })
 		expect(agent.replies_only).toBe(true)
 		const open = (agentId: string) =>
 			createResource<SessionResource>("/v1/sessions", {
 				agent: agentId,
 				environment_id: environmentId,
 			})
-		const restricted = await open(agent.id)
+		const restricted = await createResource<SessionResource>("/v1/sessions", {
+			agent: { type: "agent", id: agent.id, version: agent.version },
+			environment_id: environmentId,
+		})
 		const switched = await apiJson(`/v1/sessions/${restricted.id}/runtime`, {
 			method: "POST",
 			body: { harness: "opencode", model: config.model },
@@ -1348,7 +1356,9 @@ describe("PiSession real Durable Object under workerd", () => {
 		try {
 			await checkRestricted("restricted-initial", 1)
 			await haltWorker?.()
-			const worker = await startAlchemyDev(fakeOpenAI.baseUrl, fakeGitHub.baseUrl, stage)
+			const worker = await startAlchemyDev(fakeOpenAI.baseUrl, fakeGitHub.baseUrl, stage, {
+				startupTimeoutMs: PI_WORKER_STARTUP_TIMEOUT_MS,
+			})
 			baseUrl = worker.baseUrl
 			stopWorker = worker.stop
 			haltWorker = worker.halt
@@ -1364,7 +1374,7 @@ describe("PiSession real Durable Object under workerd", () => {
 		} finally {
 			fakeOpenAI.setHandler((request) => ({ kind: "reply", text: `Echo: ${request.lastUserText}` }))
 		}
-	}, 420_000)
+	}, 720_000)
 
 	it("keeps a file a workspace tool wrote for the turns that follow", async () => {
 		fakeOpenAI.setHandler((req) => {

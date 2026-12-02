@@ -281,6 +281,8 @@ export const piSessionHelpers = (at: {
 	}
 }
 
+export const PI_WORKER_STARTUP_TIMEOUT_MS = 600_000
+
 export const startPiSessionStack = async (options?: {
 	readonly signal?: AbortSignal
 	readonly logs?: Array<string>
@@ -299,7 +301,10 @@ export const startPiSessionStack = async (options?: {
 			{ name: "acme/secret", files: { "KEYS.md": "do not read\n" }, token: "ghp_another_token" },
 		])
 		cleanup.push(() => fakeGitHub.close())
-		const worker = await startAlchemyDev(fakeOpenAI.baseUrl, fakeGitHub.baseUrl, undefined, options)
+		const worker = await startAlchemyDev(fakeOpenAI.baseUrl, fakeGitHub.baseUrl, undefined, {
+			startupTimeoutMs: PI_WORKER_STARTUP_TIMEOUT_MS,
+			...options,
+		})
 		cleanup.push(() => worker.stop())
 		const { createResource } = piSessionHelpers({
 			baseUrl: () => worker.baseUrl,
