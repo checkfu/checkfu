@@ -283,48 +283,50 @@ const scriptedOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction 
 	if (product !== undefined) {
 		return product
 	}
-	if (codex) {
-		const call = durableToolScript((prompt) => request.userTexts.includes(prompt))
-		if (call !== undefined) {
-			const tool = request.toolNames.find((name) => aliasOf(name) === call.tool)
-			const result = codexToolOutputs(request).at(-1)
-			if (tool !== undefined) {
-				return result === undefined
-					? { kind: "tool_call", name: tool, callId: call.id, arguments: call.input }
-					: { kind: "reply", text: call.reply(result) }
-			}
+	const call = codex
+		? durableToolScript((prompt) => request.userTexts.includes(prompt))
+		: restartedApprovalCases.find(({ prompt }) => request.userTexts.includes(prompt))
+	if (call !== undefined) {
+		const tool = request.toolNames.find((name) => (codex ? aliasOf(name) : name) === call.tool)
+		if (tool === undefined && !codex && request.toolNames.includes("tool_search")) {
+			return { kind: "tool_call", name: "tool_search", arguments: { query: "echo" } }
+		}
+		if (tool !== undefined) {
+			const outputs = codex ? codexToolOutputs(request) : request.toolOutputs.slice(1)
+			const result = outputs.at(-1)
+			return result === undefined
+				? { kind: "tool_call", name: tool, callId: call.id, arguments: call.input }
+				: { kind: "reply", text: call.reply(result) }
 		}
 	}
 	return { kind: "http_error", status: 400, message: "Unknown scripted request." }
 }
 
 // Longer than the external custom protocol permits, within the managed MCP limit.
-const nativeEchoText = (harness: string) => `${"x".repeat(10_000)}:${harness}:tail`
+const restartedApprovalInput = (harness: string) =>
+	harness === "codex" || harness === "claude-code"
+		? `${"x".repeat(10_000)}:${harness}:tail`
+		: harness
+
+const restartedApprovalCases = AGENT_HARNESSES.filter((harness) => harness !== "custom").map(
+	(harness) => {
+		const text = restartedApprovalInput(harness)
+		return {
+			prompt: restartedApprovalPrompt(harness),
+			tool: restartedApprovalTool,
+			id: restartedApprovalCall,
+			input: { text },
+			reply: (answer: string) =>
+				answer.includes(`echo:${text}`) ? `Approved echo:${harness}` : "Incomplete tool result.",
+		}
+	},
+)
 
 const orderPrompt = "Fetch test order 42."
 const approvalPrompt = "Ask before loading the order."
 const durableToolCases = [
 	memorySeedCall,
-	{
-		prompt: restartedApprovalPrompt("codex"),
-		tool: restartedApprovalTool,
-		id: restartedApprovalCall,
-		input: { text: nativeEchoText("codex") },
-		reply: (answer: string) =>
-			answer.includes(`echo:${nativeEchoText("codex")}`)
-				? "Approved echo:codex"
-				: "Incomplete tool result.",
-	},
-	{
-		prompt: restartedApprovalPrompt("claude-code"),
-		tool: restartedApprovalTool,
-		id: restartedApprovalCall,
-		input: { text: nativeEchoText("claude-code") },
-		reply: (answer: string) =>
-			answer.includes(`echo:${nativeEchoText("claude-code")}`)
-				? "Approved echo:claude-code"
-				: "Incomplete tool result.",
-	},
+	...restartedApprovalCases,
 	{
 		prompt: orderPrompt,
 		tool: "lookup_order",
@@ -591,14 +593,6 @@ beforeAll(async () => {
 		}
 		if (body.includes(catalogBefore)) {
 			return { text: "The first catalog was offered." }
-		}
-		if (
-			body.includes(restartedApprovalPrompt("deepseek")) &&
-			offersTool(body, restartedApprovalTool)
-		) {
-			return body.includes(`"tool_use_id":"${restartedApprovalCall}"`)
-				? { text: body.includes("echo:deepseek") ? "Approved echo:deepseek" : "Incorrect result." }
-				: { tool: restartedApprovalTool, id: restartedApprovalCall, input: { text: "deepseek" } }
 		}
 		const native = model === "claude-sonnet-4-6"
 		if (native && body.includes(nativeHistory.recall)) {
@@ -3256,16 +3250,15 @@ it(
 )
 
 it(
-	"executes each approved Connection call once across runtime restarts",
+	"executes approved Connection calls once on every harness after a Worker restart",
 	{ tags: ["acceptance", "alternate-approved-after-restart"], timeout: 480_000 },
 	async () => {
 		const mcp = await startFakeMcpServer(null, { modern: true })
 		try {
-			const { createResource, apiJson, listAllEvents, waitForSession } = helpers()
+			const { createResource, apiJson, listAllEvents } = helpers()
 			const environment = await createResource("/v1/environments", { name: "Restart approvals" })
-			const agents = ["deepseek", "custom", "codex", "claude-code"] as const
 			const pending = []
-			for (const harness of agents) {
+			for (const harness of AGENT_HARNESSES) {
 				const agent = await createResource("/v1/agents", {
 					name: "Restart approvals",
 					harness,
@@ -3289,7 +3282,15 @@ it(
 					},
 				})
 				expect(sent.status).toBe(200)
-				await waitForSession(session.id, (state) => state.status === "idle" && state.turn === 1)
+				await expect
+					.poll(
+						async () =>
+							(await listAllEvents(session.id)).findLast(
+								({ type }) => type === "session.status_idle",
+							)?.stop_reason?.type,
+						{ timeout: 45_000, message: `Wait for ${harness} approval` },
+					)
+					.toBe("requires_action")
 				const events = await listAllEvents(session.id)
 				const call = events.find(
 					({ type, name }) => type === "agent.mcp_tool_use" && name === "echo",
@@ -3297,7 +3298,13 @@ it(
 				if (call?.tool_use_id === undefined) {
 					throw new Error(`The ${harness} output has no pending approval.`)
 				}
-				pending.push({ harness, path, sessionId: session.id, action: call.tool_use_id })
+				pending.push({
+					harness,
+					path,
+					sessionId: session.id,
+					action: call.tool_use_id,
+					parkedAt: events.at(-1)?.seq ?? call.seq,
+				})
 			}
 			expect(mcp.calls).toEqual([])
 			const stage = worker.stage
@@ -3318,30 +3325,33 @@ it(
 					},
 				})
 				expect(accepted.status).toBe(200)
-				const reply = async () =>
-					(await listAllEvents(entry.sessionId)).findLast(({ type }) => type === "agent.message")
-						?.content?.[0]?.text
-				await expect.poll(reply, { timeout: 60_000 }).toBeDefined()
-				const events = await listAllEvents(entry.sessionId)
-				const results = events.filter(({ type }) => type === "agent.mcp_tool_result")
-				const modelResult = provider.calls
-					.filter(({ body }) => body.includes(restartedApprovalPrompt(entry.harness)))
-					.flatMap(({ body }) => decodeProductResults(body).messages)
-					.flatMap(({ content }) =>
-						typeof content === "string" ? [] : content.filter(isToolResult),
+				await expect
+					.poll(
+						async () =>
+							(await listAllEvents(entry.sessionId)).some(
+								({ type, seq, stop_reason }) =>
+									type === "session.status_idle" &&
+									seq > entry.parkedAt &&
+									stop_reason?.type === "end_turn",
+							),
+						{ timeout: 60_000, message: `Wait for ${entry.harness} to finish after approval` },
 					)
+					.toBe(true)
+				const events = await listAllEvents(entry.sessionId)
+				const reply = events.findLast(({ type }) => type === "agent.message")?.content?.[0]?.text
+				expect(reply, `${entry.harness} reply after the approved call`).toBe(
+					`Approved echo:${entry.harness}`,
+				)
 				expect(
-					await reply(),
-					JSON.stringify({ results, modelResult, effect: mcp.calls.at(index) }),
-				).toBe(`Approved echo:${entry.harness}`)
-				expect(events.filter(({ type }) => type === "agent.mcp_tool_result")).toMatchObject([
+					events.filter(({ type }) => type === "agent.mcp_tool_result" || type === "session.error"),
+				).toMatchObject([
 					{
 						tool_use_id: entry.action,
 						is_error: false,
 						content: [
 							{
 								type: "text",
-								text: `echo:${entry.harness === "codex" || entry.harness === "claude-code" ? nativeEchoText(entry.harness) : entry.harness}`,
+								text: `echo:${restartedApprovalInput(entry.harness)}`,
 							},
 						],
 					},
@@ -3349,12 +3359,9 @@ it(
 				expect(mcp.calls).toHaveLength(index + 1)
 			}
 			expect(mcp.calls.map(({ tool, arguments: args }) => ({ tool, args }))).toEqual(
-				agents.map((harness) => ({
+				AGENT_HARNESSES.map((harness) => ({
 					tool: "echo",
-					args: {
-						text:
-							harness === "codex" || harness === "claude-code" ? nativeEchoText(harness) : harness,
-					},
+					args: { text: restartedApprovalInput(harness) },
 				})),
 			)
 		} finally {

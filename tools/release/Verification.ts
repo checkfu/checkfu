@@ -1836,12 +1836,11 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "alternate-approved-after-restart",
 		group: "harnesses",
 		file: suite.harnesses,
-		promise:
-			"Execute an approved Connection call once after a same-stage restart on DeepSeek, custom, Codex, and Claude Code",
+		promise: "Execute one approved Connection call on each harness after a same-stage restart",
 		surfaces: ["api"],
 		notApplicable: "The test restarts the Worker and counts the recovered server dispatch",
 		boundary:
-			"authenticated HTTP, Durable Objects and native SDK containers, scripted providers and custom endpoint, and independently counted Connection effects",
+			"Authenticated HTTP, Durable Objects and native SDK containers. Wait for durable approval, restart, then verify the exact reply and public tool result against one independently counted Connection effect per harness.",
 	},
 	{
 		id: "deepseek-turn-executor",
