@@ -248,6 +248,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          machine-images: "true"
       - if: matrix.leg.evidence == ''
         run: bun run test:workerd ${{ matrix.leg.args }}
         timeout-minutes: ${{ matrix.leg.timeout || 12 }}
@@ -298,6 +300,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          machine-images: ${{ matrix.group == 'browser' }}
       - if: matrix.group == 'browser'
         name: Locate Chrome
         run: |
