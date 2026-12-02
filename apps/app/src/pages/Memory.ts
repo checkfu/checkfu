@@ -1,3 +1,4 @@
+import { memoryStoreWrites } from "../resource-writes-api.ts"
 import type { CreateMemoryBody, UpdateMemoryBody } from "@checkfu/sdk/Api"
 import { MAX_MEMORY_PATH_LENGTH, MemoryPath } from "@checkfu/sdk/Schemas"
 import type { JsonMemory } from "@checkfu/sdk/client"
@@ -223,7 +224,7 @@ class WriteMemory extends Command.Service<WriteMemory>()("dashboard/WriteMemory"
 			try {
 				switch (mutation._tag) {
 					case "Archive":
-						await checkfu.memoryStores.archive(store)
+						await memoryStoreWrites.archive(store)
 						break
 					case "Add": {
 						const memory = await memoryEntries.createMemory(store, {

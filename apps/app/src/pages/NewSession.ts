@@ -1,3 +1,4 @@
+import { sessionWrites } from "../resource-writes-api.ts"
 import { credentialErrorFor, lengthError } from "../session-errors.ts"
 import { PageHeader } from "@checkfu/ui/compact-page-header"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
@@ -259,7 +260,7 @@ class StartSession extends Command.Service<StartSession>()("dashboard/StartSessi
 			}
 			return yield* Effect.promise(async () => {
 				try {
-					const session = await checkfu.sessions.create(body, key)
+					const session = await sessionWrites.create(body, key)
 					return Message.Saved({ id: session.id })
 				} catch (error) {
 					if (isAcceptedReceipt(error)) {

@@ -1,3 +1,4 @@
+import { agentWrites } from "../resource-writes-api.ts"
 import { isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { CopyButton } from "@checkfu/ui/clipboard"
 import { Chip, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
@@ -128,7 +129,7 @@ class ArchiveAgent extends Command.Service<ArchiveAgent>()("dashboard/ArchiveAge
 	static readonly layer = this.toLayer(({ id, version }) =>
 		Effect.promise(async () => {
 			try {
-				await checkfu.agents.archive(id, version)
+				await agentWrites.archive(id, version)
 				return Message.Archived()
 			} catch (error) {
 				if (isAcceptedReceipt(error)) {

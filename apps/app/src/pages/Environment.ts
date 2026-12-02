@@ -1,3 +1,4 @@
+import { environmentWrites } from "../resource-writes-api.ts"
 import { Chip, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
 import { timeAgo } from "@checkfu/ui/format"
@@ -195,9 +196,9 @@ class WriteEnvironment extends Command.Service<WriteEnvironment>()("dashboard/Wr
 			const operation = draft === null ? "archive" : "save"
 			try {
 				if (draft === null) {
-					await checkfu.environments.archive(base.id, base.version)
+					await environmentWrites.archive(base.id, base.version)
 				} else {
-					await checkfu.environments.update(base.id, changesOf(base, draft))
+					await environmentWrites.update(base.id, changesOf(base, draft))
 				}
 				return Message.Succeeded()
 			} catch (error) {

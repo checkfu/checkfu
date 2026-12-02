@@ -1,3 +1,4 @@
+import { environmentWrites } from "../resource-writes-api.ts"
 import { PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
@@ -107,7 +108,7 @@ class CreateEnvironment extends Command.Service<CreateEnvironment>()(
 			const json = JSON.stringify(body)
 			const key = previous?.body === json ? previous.key : newIdempotencyKey()
 			try {
-				const saved = await checkfu.environments.create(body, key)
+				const saved = await environmentWrites.create(body, key)
 				return NewEnvironmentMessage.SucceededCreateEnvironment({
 					id: saved.id,
 					archived: saved.archived_at !== null,

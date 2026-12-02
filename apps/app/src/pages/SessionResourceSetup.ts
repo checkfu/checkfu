@@ -1,3 +1,4 @@
+import { agentWrites, environmentWrites } from "../resource-writes-api.ts"
 import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -85,7 +86,7 @@ class CreateChoice extends Command.Service<CreateChoice>()("dashboard/SessionCre
 			try {
 				const choice =
 					kind === "agent"
-						? await checkfu.agents.create(
+						? await agentWrites.create(
 								{
 									name,
 									model: { id: model },
@@ -93,7 +94,7 @@ class CreateChoice extends Command.Service<CreateChoice>()("dashboard/SessionCre
 								},
 								key,
 							)
-						: await checkfu.environments.create({ name }, key)
+						: await environmentWrites.create({ name }, key)
 				return Message.Saved({ choice: setupChoiceOf(choice) })
 			} catch (error) {
 				return isAcceptedReceipt(error)

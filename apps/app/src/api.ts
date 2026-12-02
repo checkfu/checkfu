@@ -1,16 +1,6 @@
 import { CheckfuFetchError, createFetchClient } from "@checkfu/sdk/fetch"
-import { MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
 import * as Schema from "effect/Schema"
-import type { FetchInput, FetchResult, JsonOperationId } from "@checkfu/sdk/fetch"
-import type {
-	CreateAgentBody,
-	CreateAutomationBody,
-	CreateEnvironmentBody,
-	CreateMemoryStoreBody,
-	UpdateAgentBody,
-	UpdateAutomationBody,
-	UpdateEnvironmentBody,
-} from "@checkfu/sdk/Api"
+import type { FetchResult } from "@checkfu/sdk/fetch"
 import type {
 	JsonAgent,
 	JsonArtifact,
@@ -99,22 +89,6 @@ export const settled = async <T>(
 	throw new AcceptedReceipt(result.id, check, cause)
 }
 
-export const requireAutomationRevision = (revision: number): number => {
-	if (!Number.isSafeInteger(revision) || revision < 1) {
-		throw new Error(
-			"The API did not return a usable automation revision. Your edits are still here.",
-		)
-	}
-	return revision
-}
-
-const requireArchiveVersion = (version: number): number => {
-	if (!Number.isInteger(version) || version < 1 || version > MAX_QUERY_INTEGER) {
-		throw new Error("The API did not return a usable version. Reload before archiving.")
-	}
-	return version
-}
-
 export const isArchived = (value: unknown): boolean =>
 	typeof value === "object" &&
 	value !== null &&
@@ -167,9 +141,6 @@ const retrieveMemoryStore = (
 	signal?: AbortSignal,
 ): Promise<JsonMemoryStore> =>
 	request("memoryStores.retrieve", { path: { memory_store_id }, ...withSignal(signal) })
-type BodyOf<Op extends JsonOperationId> =
-	FetchInput<Op> extends { readonly body: infer Body } ? Body : never
-
 const retrieveVault = (vault_id: string, signal?: AbortSignal) =>
 	request("vaults.retrieve", { path: { vault_id }, ...withSignal(signal) })
 const retrieveCredential = (vault_id: string, credential_id: string, signal?: AbortSignal) =>
@@ -184,11 +155,6 @@ const vaults = {
 			...withSignal(signal),
 		}),
 	retrieve: retrieveVault,
-	create: async (body: BodyOf<"vaults.create">, idempotencyKey: string) =>
-		settled(retrieveVault, await request("vaults.create", { body, idempotencyKey })),
-	archive: async (vault_id: string) =>
-		settled(retrieveVault, await request("vaults.archive", { path: { vault_id } }), isArchived),
-	delete: (vault_id: string) => request("vaults.delete", { path: { vault_id } }),
 	credentials: {
 		list: (vault_id: string, includeArchived: boolean, token?: string, signal?: AbortSignal) =>
 			request("vaults.credentials.list", {
@@ -209,98 +175,20 @@ export const checkfu = {
 		list: (page?: string, signal?: AbortSignal) =>
 			request("agents.list", { query: newestFirst(page), ...withSignal(signal) }),
 		retrieve: retrieveAgent,
-		create: async (
-			body: CreateAgentBody,
-			idempotencyKey: string,
-			onReceiptVisible?: (resource: JsonAgent) => void,
-		) =>
-			settled(
-				retrieveAgent,
-				await request("agents.create", { body, idempotencyKey }),
-				undefined,
-				undefined,
-				onReceiptVisible,
-			),
-		update: async (agent_id: string, body: UpdateAgentBody & { readonly version: number }) => {
-			const result = await request("agents.update", { path: { agent_id }, body })
-			return settled(retrieveAgent, result, (saved) => saved.version >= result.version)
-		},
-		archive: async (agent_id: string, version: number) =>
-			settled(
-				retrieveAgent,
-				await request("agents.archive", {
-					path: { agent_id },
-					query: { version: requireArchiveVersion(version) },
-				}),
-				isArchived,
-			),
 	},
 	environments: {
 		list: (page?: string, signal?: AbortSignal) =>
 			request("environments.list", { query: newestFirst(page), ...withSignal(signal) }),
 		retrieve: retrieveEnvironment,
-		create: async (
-			body: CreateEnvironmentBody,
-			idempotencyKey: string,
-			onReceiptVisible?: (resource: JsonEnvironment) => void,
-		) =>
-			settled(
-				retrieveEnvironment,
-				await request("environments.create", { body, idempotencyKey }),
-				undefined,
-				undefined,
-				onReceiptVisible,
-			),
-		update: async (environment_id: string, body: UpdateEnvironmentBody) =>
-			settled(
-				retrieveEnvironment,
-				await request("environments.update", { path: { environment_id }, body }),
-				(saved) => saved.version > body.version,
-			),
-		archive: async (environment_id: string, version: number) =>
-			settled(
-				retrieveEnvironment,
-				await request("environments.archive", {
-					path: { environment_id },
-					query: { version: requireArchiveVersion(version) },
-				}),
-				isArchived,
-			),
 	},
 	automations: {
 		list: (page?: string, signal?: AbortSignal) =>
 			request("automations.list", { query: newestFirst(page), ...withSignal(signal) }),
 		retrieve: retrieveAutomation,
-		create: async (body: CreateAutomationBody, idempotencyKey: string) =>
-			settled(retrieveAutomation, await request("automations.create", { body, idempotencyKey })),
-		update: async (
-			automation_id: string,
-			body: UpdateAutomationBody & { readonly revision: number },
-		) => {
-			requireAutomationRevision(body.revision)
-			const { showsChanges } = await import("./automation-receipt.ts")
-			const result = await request("automations.update", { path: { automation_id }, body })
-			return settled(
-				retrieveAutomation,
-				result,
-				(saved) => saved.revision >= result.revision && showsChanges(saved, body),
-			)
-		},
-		archive: async (automation_id: string, revision: number) =>
-			settled(
-				retrieveAutomation,
-				await request("automations.archive", {
-					path: { automation_id },
-					query: { revision: requireArchiveVersion(revision) },
-				}),
-				isArchived,
-			),
 	},
 	vaults,
 	sessions: {
 		retrieve: retrieveSession,
-		create: async (body: BodyOf<"sessions.create">, idempotencyKey: string) =>
-			settled(retrieveSession, await request("sessions.create", { body, idempotencyKey })),
 		startingEvents: async (session_id: string, signal?: AbortSignal) => {
 			let page: string | undefined
 			const seen = new Set<string>()
@@ -339,14 +227,6 @@ export const checkfu = {
 				...withSignal(signal),
 			}),
 		retrieve: retrieveMemoryStore,
-		create: async (body: typeof CreateMemoryStoreBody.Type, idempotencyKey: string) =>
-			settled(retrieveMemoryStore, await request("memoryStores.create", { body, idempotencyKey })),
-		archive: async (memory_store_id: string) =>
-			settled(
-				retrieveMemoryStore,
-				await request("memoryStores.archive", { path: { memory_store_id } }),
-				isArchived,
-			),
 	},
 	artifacts: {
 		list: (page?: string, signal?: AbortSignal) =>

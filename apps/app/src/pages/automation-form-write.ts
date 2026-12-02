@@ -1,3 +1,4 @@
+import { automationWrites } from "../resource-writes-api.ts"
 import { ApiError, checkfu, errorMessage, isAcceptedReceipt, isSignedOut } from "../api.ts"
 import { changesOf, rebaseDraft, scheduledBody } from "../automation-draft.ts"
 import { saveAutomationEdit } from "../automation-edit.ts"
@@ -22,7 +23,7 @@ export const saveAutomation = async ({
 	try {
 		if (base === null) {
 			const body = scheduledBody(submitted, seed ?? undefined)
-			const automation = await checkfu.automations.create(
+			const automation = await automationWrites.create(
 				eventDriven ? { ...body, schedule: null } : body,
 				key,
 			)
