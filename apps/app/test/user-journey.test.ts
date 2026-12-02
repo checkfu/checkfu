@@ -178,14 +178,17 @@ const memoryJourney = async (apiFetch: typeof globalThis.fetch) => {
 		)
 		await type(field(page.container, "Name"), "Shared handbook")
 		await click(button(page.container, "Create store"))
-		await waitFor(() =>
-			expect(page.container.querySelector("h1")?.textContent).toBe("Shared handbook"),
+		await waitFor(
+			() => expect(page.container.querySelector("h1")?.textContent).toBe("Shared handbook"),
+			{ timeout: 5000 },
 		)
 		await type(field(page.container, "Path"), "/notes/guide.md")
 		await type(field(page.container, "Content"), "Original café 🧪\n")
 		await click(button(page.container, "Add memory"))
-		await waitFor(() => expect(page.container.textContent).toContain("/notes/guide.md"))
-		await click(link(page.container, "/notes/guide.md"))
+		await waitFor(
+			() => expect(page.container.querySelector("h1")?.textContent).toBe("/notes/guide.md"),
+			{ timeout: 5000 },
+		)
 		await waitFor(() => expect(field(page.container, "Content").value).toBe("Original café 🧪\n"))
 		await type(field(page.container, "Content"), "My unsaved draft\n")
 		const stores = await otherUser.memoryStores.list()
@@ -209,6 +212,7 @@ const memoryJourney = async (apiFetch: typeof globalThis.fetch) => {
 		)
 		// Refetch through navigation, as a user returning to the file would.
 		await click(link(page.container, "Shared handbook"))
+		await waitFor(() => expect(link(page.container, "/notes/guide.md")).toBeDefined())
 		await click(link(page.container, "/notes/guide.md"))
 		await waitFor(() =>
 			expect(field(page.container, "Content").value).toBe("A teammate's new version\n"),

@@ -3,15 +3,15 @@ import { Checkfu } from "@checkfu/sdk"
 import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
-import { until, withChrome } from "./helpers/Chrome.ts"
+import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"keeps a Chrome memory draft through a stale save and requires a deliberate overwrite",
-	{ timeout: 75_000, tags: ["acceptance", "browser-memory-conflict"] },
+	"opens a memory saved in Chrome and requires a deliberate overwrite after a stale edit",
+	{ timeout: 75_000, tags: ["acceptance", "browser-memory-create", "browser-memory-conflict"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to the Chrome executable for this verification.")
 		await Effect.runPromise(
@@ -24,21 +24,15 @@ it.skipIf(!required && !chrome)(
 						fetch: apiFetch,
 					})
 					try {
-						const store = await client.waitForPending(
-							await client.memoryStores.create({ name: "Browser memory review" }),
-						)
+						const name = "Browser memory review"
+						const description = "Stores reading notes."
+						const notePath = "/notes/guide.md"
 						const original = "Original café notes.\n"
 						const newer = "A teammate's saved revision.\n"
 						const draft = "My browser draft.\n"
-						const memory = await client.waitForPending(
-							await client.memoryStores.memories.create(store.id, {
-								path: "/notes/guide.md",
-								content: original,
-							}),
-						)
-						const retrieve = () => client.memoryStores.memories.retrieve(store.id, memory.id)
 						await withDashboard(apiFetch, (origin) =>
-							withChrome(chrome, async ({ evaluate, send }, browser) => {
+							withChrome(chrome, async (tab, browser) => {
+								const { evaluate, send } = tab
 								const field = "document.querySelector('textarea[aria-label=\"Content\"]')"
 								const hasText = (value: string) =>
 									until(
@@ -65,19 +59,50 @@ it.skipIf(!required && !chrome)(
 										() => evaluate<boolean>(`${field}?.value === ${JSON.stringify(value)}`),
 										"the expected editor content",
 									)
-								const path = `/memory-stores/${store.id}/memories/${memory.id}`
-								await send("Page.navigate", { url: origin + path })
-								await hasText("Sign in")
+								const fill = async (id: string, text: string) => {
+									await until(
+										() =>
+											evaluate<boolean>(`(() => {
+												const field = document.getElementById(${JSON.stringify(id)})
+												if (!field || field.disabled) return false
+												field.focus()
+												return document.activeElement === field
+											})()`),
+										id,
+									)
+									await send("Input.insertText", { text })
+								}
+								await send("Page.navigate", { url: origin + "/memory-stores/new" })
+								await enterDashboardKey(tab, TEST_API_KEY)
+								await click("Sign in")
+								await fill("resource-name", name)
+								await fill("resource-description", description)
+								await click("Create store")
+								await fill("memory-path", notePath)
+								await fill("memory-content", original)
+								await click("Add memory")
 								await until(
 									() =>
 										evaluate<boolean>(
-											"(() => { const field = document.querySelector('input[name=key]'); if (!field) return false; field.focus(); return true })()",
+											String.raw`/^\/memory-stores\/[^/]+\/memories\/[^/]+$/.test(location.pathname)`,
 										),
-									"the sign-in field",
+									"the saved memory to open",
 								)
-								await send("Input.insertText", { text: TEST_API_KEY })
-								await click("Sign in")
 								await contentIs(original)
+								const stores = await client.memoryStores.list()
+								const [store] = stores.data
+								expect(stores.data).toHaveLength(1)
+								assert.ok(store)
+								expect(store).toMatchObject({ name, description })
+								const notes = await client.memoryStores.memories.list(store.id)
+								const [note] = notes.data
+								expect(notes.data).toHaveLength(1)
+								assert.ok(note)
+								const retrieve = () => client.memoryStores.memories.retrieve(store.id, note.id)
+								const memory = await retrieve()
+								expect(memory).toMatchObject({ path: notePath, version: 1, content: original })
+								const path = `/memory-stores/${store.id}/memories/${memory.id}`
+								expect(await evaluate<string>("location.pathname")).toBe(path)
 								await evaluate(`${field}.select()`)
 								await send("Input.insertText", { text: draft })
 								await contentIs(draft)

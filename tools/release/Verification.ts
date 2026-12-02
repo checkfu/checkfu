@@ -1098,6 +1098,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Chrome, production dashboard build, real Worker handler and API domain, loopback origin",
 	},
 	{
+		id: "browser-memory-create",
+		group: "browser",
+		file: suite.browserMemory,
+		promise: "Create a store and open the newly saved memory in Chrome",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome, dashboard Worker and HTTP/domain; an independent SDK read confirms the store, note identity, path and exact content",
+		notApplicable: "Opening the new entry is a dashboard navigation behavior",
+	},
+	{
 		id: "browser-memory-conflict",
 		group: "browser",
 		file: suite.browserMemory,
