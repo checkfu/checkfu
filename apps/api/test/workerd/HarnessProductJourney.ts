@@ -4,6 +4,7 @@ import type {
 	SendSessionEventsBody,
 	SessionResource,
 } from "@checkfu/sdk/Api"
+import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { expect } from "vitest"
@@ -36,6 +37,8 @@ export const productModels = {
 
 export const productJourneyRepo = "acme/parity-input"
 export const productJourneyRepoText = "Repository marker REPO-71."
+export const privateHandoffRepo = "acme/parity-private"
+export const repositoryPushReply = "Pushed the mounted repository branch."
 const skillText = "Skill marker SKILL-52."
 export const productJourneyFileText = "Upload marker UPLOAD-43."
 const memoryText = "Memory marker MEMORY-64."
@@ -95,6 +98,43 @@ const checkEnvironment: Step = {
 	expected: environmentText,
 }
 const readUploadedFile = read("/mnt/session/uploads/source.txt", productJourneyFileText)
+export const repositoryPushCases = AGENT_HARNESSES.map((harness) => ({
+	harness,
+	prompt: `Publish the ${harness} handoff branch.`,
+	branch: `checkfu-parity-${harness}`,
+	file: "handoff.txt",
+	text: `Handoff verified using ${harness}.\n`,
+}))
+
+const repositoryPushSteps = ({
+	branch,
+	file,
+	text,
+}: (typeof repositoryPushCases)[number]): ReadonlyArray<Step> => [
+	{
+		name: "bash",
+		input: {
+			cwd: "/workspace/parity-input",
+			command: `git push origin HEAD:refs/heads/${branch} 2>&1 || true`,
+		},
+		expected: "403",
+	},
+	{
+		name: "bash",
+		input: {
+			cwd: "/workspace/parity-private",
+			command: [
+				`test "$(git remote get-url origin)" = "https://github.com/${privateHandoffRepo}"`,
+				`printf '%s' '${text}' > ${file}`,
+				`git add ${file}`,
+				'git commit -qm "Publish handoff"',
+				`git push -q origin HEAD:refs/heads/${branch}`,
+				`printf '%s\\n' '${repositoryPushReply}'`,
+			].join(" && "),
+		},
+		expected: repositoryPushReply,
+	},
+]
 const triggerMemory = (name: string) => `/mnt/memory/trigger-notes/${name}.md`
 const triggerWrite = (name: string, content: string): Step => ({
 	name: "write",
@@ -156,7 +196,7 @@ const handoffSteps: ReadonlyArray<Step> = [
 		input: { path: "/mnt/memory/handoff-notes/outcome.md", content: memoryUpdate },
 		expected: "outcome.md",
 	},
-	// Verify both files in one call so the handoff fits the custom protocol's tool limit.
+	// Verify both files in one call.
 	{
 		name: "bash",
 		input: { command: `cat "${environmentFile}" "${scriptPath}"` },
@@ -187,8 +227,22 @@ const handoffSteps: ReadonlyArray<Step> = [
 	},
 ]
 
+const handoff = { steps: handoffSteps, reply: automationTriggerReply }
+const productJourneys = new Map<
+	string,
+	{ readonly steps: ReadonlyArray<Step>; readonly reply: string }
+>([
+	[productJourneyPrompt, handoff],
+	[automationTriggerPrompt, { steps: scheduleSteps, reply: automationTriggerReply }],
+	[automationWebhookPrompt, { steps: webhookSteps, reply: automationTriggerReply }],
+	...repositoryPushCases.map(
+		(entry) =>
+			[entry.prompt, { steps: repositoryPushSteps(entry), reply: repositoryPushReply }] as const,
+	),
+])
+const productPrompts = [...productJourneys.keys()]
 export const productPrompt = (includes: (prompt: string) => boolean) =>
-	[productJourneyPrompt, automationTriggerPrompt, automationWebhookPrompt].find(includes)
+	productPrompts.find(includes)
 
 export const productJourneyStep = (
 	resultFor: (
@@ -200,12 +254,7 @@ export const productJourneyStep = (
 ):
 	| { readonly text: string }
 	| { readonly tool: string; readonly input: Schema.JsonObject; readonly id: string } => {
-	const steps =
-		prompt === automationTriggerPrompt
-			? scheduleSteps
-			: prompt === automationWebhookPrompt
-				? webhookSteps
-				: handoffSteps
+	const { steps, reply } = productJourneys.get(prompt) ?? handoff
 	let artifactReply: string | undefined
 	for (const [index, step] of steps.entries()) {
 		const id = `toolu_handoff_${index}`
@@ -225,7 +274,7 @@ export const productJourneyStep = (
 			artifactReply = result.text
 		}
 	}
-	return { text: artifactReply ?? automationTriggerReply }
+	return { text: artifactReply ?? reply }
 }
 
 export interface AutomationHandoffActions {

@@ -1,14 +1,17 @@
 import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
-import { afterAll, beforeAll, it } from "vitest"
+import { afterAll, beforeAll, expect, it } from "vitest"
 import { removeCrashedRuntimes } from "./CrashedRuntimes.ts"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { verifyAutomationTriggers } from "./HarnessAutomationTriggerJourney.ts"
 import {
+	privateHandoffRepo,
 	productJourneyRepo,
 	productJourneyRepoText,
 	productModels,
 	productPrompt,
+	repositoryPushCases,
+	repositoryPushReply,
 	runProductJourney,
 	startHandoffMcpServer,
 } from "./HarnessProductJourney.ts"
@@ -22,7 +25,7 @@ import {
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import { startScriptedCustomHarnessServer } from "./ScriptedCustomHarnessServer.ts"
 import { startScriptedMessagesServer } from "./ScriptedMessagesServer.ts"
-import { startAlchemyDev } from "./WorkerdStack.ts"
+import { TEST_GITHUB_TOKEN, startAlchemyDev, userMessage } from "./WorkerdStack.ts"
 
 // The Automation journeys on every harness, split from Harnesses.workerd.ts so each file fits
 // one CI runner's time budget.
@@ -51,6 +54,11 @@ beforeAll(async () => {
 	)
 	github = await startFakeGitHubServer([
 		{ name: productJourneyRepo, files: { "notes.txt": productJourneyRepoText } },
+		{
+			name: privateHandoffRepo,
+			files: { "notes.txt": productJourneyRepoText },
+			token: TEST_GITHUB_TOKEN,
+		},
 	])
 	provider = await startScriptedMessagesServer(({ body, model, path }) => {
 		if (path?.endsWith("/chat/completions")) {
@@ -117,5 +125,84 @@ it.for(AGENT_HARNESSES)(
 			custom.calls,
 			context,
 		)
+	},
+)
+
+it.for(repositoryPushCases)(
+	"pushes exact GitHub bytes with the mounted credential and refuses a read-only push using $harness",
+	{ tags: ["acceptance", "harness-github-branch"], timeout: 120_000 },
+	async ({ harness, prompt, branch, file, text }, { task }) => {
+		Object.assign(task.meta, { contractClause: harness })
+		const { createResource, listAllEvents } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "Publish a repository branch",
+			harness,
+			model: productModels[harness],
+		})
+		const environment = await createResource("/v1/environments", { name: "Repository handoff" })
+		const begin = github.requests.length
+		const main = github.git(privateHandoffRepo, "rev-parse", "main")
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+			resources: [
+				{
+					type: "github_repository",
+					url: `https://github.com/${productJourneyRepo}`,
+					access: "read_only",
+				},
+				{
+					type: "github_repository",
+					url: `https://github.com/${privateHandoffRepo}`,
+					authorization_token: TEST_GITHUB_TOKEN,
+				},
+			],
+			initial_events: [userMessage(prompt)],
+		})
+		await expect
+			.poll(
+				async () =>
+					(await listAllEvents(session.id)).some(({ type }) => type === "session.status_idle"),
+				{
+					timeout: 90_000,
+					message: `Wait for the ${harness} GitHub Session to finish`,
+				},
+			)
+			.toBe(true)
+		const events = await listAllEvents(session.id)
+		expect(events.filter(({ type }) => type === "session.error")).toEqual([])
+		expect(events.findLast(({ type }) => type === "session.status_idle")?.stop_reason?.type).toBe(
+			"end_turn",
+		)
+		expect(events.findLast(({ type }) => type === "agent.message")?.content).toEqual([
+			{ type: "text", text: repositoryPushReply },
+		])
+		expect(github.git(privateHandoffRepo, "show", `${branch}:${file}`)).toBe(text)
+		expect(github.git(privateHandoffRepo, "rev-parse", "main")).toBe(main)
+		expect(github.git(productJourneyRepo, "branch", "--list", branch)).toBe("")
+		const requests = github.requests.slice(begin)
+		const basic = `Basic ${Buffer.from(`x-access-token:${TEST_GITHUB_TOKEN}`).toString("base64")}`
+		expect(requests.filter(({ path }) => path.endsWith("/git-receive-pack"))).toEqual([
+			expect.objectContaining({
+				path: `/${privateHandoffRepo}/git-receive-pack`,
+				method: "POST",
+				authorization: basic,
+				status: 200,
+			}),
+		])
+		const publicRequests = requests.filter(({ path }) => path.startsWith(`/${productJourneyRepo}/`))
+		expect(publicRequests.map(({ authorization }) => authorization)).toEqual(
+			publicRequests.map(() => undefined),
+		)
+		const upstream = JSON.stringify([
+			...openAI.requests
+				.filter(({ userTexts }) => userTexts.includes(prompt))
+				.map(({ body }) => body),
+			...provider.calls.filter(({ body }) => body.includes(prompt)).map(({ body }) => body),
+			...custom.calls.filter(({ session_id }) => session_id === session.id),
+		])
+		const exposed = JSON.stringify([session, events, upstream])
+		expect(exposed).not.toContain(TEST_GITHUB_TOKEN)
+		expect(exposed).not.toContain(basic)
 	},
 )
