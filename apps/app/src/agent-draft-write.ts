@@ -2,11 +2,27 @@ import { DEFAULT_AGENT_HARNESS, normalizeAgentCreateBody } from "@checkfu/sdk/Ag
 import type { CreateAgentBody } from "@checkfu/sdk/Api"
 import type { JsonAgent } from "@checkfu/sdk/client"
 import type { ResourceMetadata } from "@checkfu/sdk/Schemas"
-import { customToolOf, exactOrTrimmed, same, serverOf, toolKey, toolsetOf } from "./agent-draft.ts"
-import type { AgentDraft } from "./agent-draft.ts"
+import {
+	parseCustomToolSchema,
+	customToolFieldsOf,
+	exactOrTrimmed,
+	same,
+	serverOf,
+	toolKey,
+	toolsetOf,
+} from "./agent-draft.ts"
+import type { AgentDraft, CustomToolDraft } from "./agent-draft.ts"
 
 const serversOf = (draft: AgentDraft, preserveSaved: boolean) =>
 	draft.servers.map((server) => serverOf(server, preserveSaved))
+
+const customToolOf = (tool: CustomToolDraft) => {
+	const parsed = parseCustomToolSchema(tool.schema)
+	if ("error" in parsed) {
+		throw new Error(parsed.error)
+	}
+	return { ...customToolFieldsOf(tool), input_schema: parsed.schema }
+}
 
 const toolsOf = (draft: AgentDraft, preserveSaved: boolean) => {
 	const candidates = [
