@@ -337,6 +337,12 @@ describe("Agent model credentials through public clients", () => {
 			...(model === deepSeekWireModel && path?.endsWith("/messages") === true
 				? {
 						usageFrames: {
+							start: {
+								input_tokens: 19,
+								output_tokens: 0,
+								cache_read_input_tokens: 0,
+								cache_creation_input_tokens: 0,
+							},
 							delta: { input_tokens: 19, output_tokens: 7, cost: reportedDeepSeekCost / 1_000_000 },
 						},
 					}
