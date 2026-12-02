@@ -1,10 +1,33 @@
 import { Command, Query } from "@effect/ui"
 import { Effect, Option, Schema } from "effect"
-import { AutomationRunStatus, AutomationRunStep } from "@checkfu/sdk/Schemas"
+import {
+	AutomationRunStatus,
+	AutomationRunStep,
+	DEFAULT_AUTOMATION_GRAPH,
+} from "@checkfu/sdk/AutomationRuns"
+import {
+	AutomationIncomingTrigger,
+	AutomationPlatformTriggers,
+	AutomationPollingShape,
+} from "@checkfu/sdk/AutomationTriggers"
 import { checkfu } from "../api.ts"
-import { Automation } from "./AutomationData.ts"
+import { WorkflowOverview, describeWorkflow } from "../workflow-overview.ts"
+import { Automation as AutomationDetails } from "./AutomationData.ts"
 import { AutomationChanged, AutomationRunsChanged } from "./AutomationCache.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
+
+const Automation = Schema.Struct({
+	...AutomationDetails.fields,
+	workflow: WorkflowOverview,
+	platform_triggers: Schema.optionalKey(AutomationPlatformTriggers),
+	triggers: Schema.optionalKey(
+		Schema.Struct({ incoming: Schema.Array(AutomationIncomingTrigger) }),
+	),
+	polling: Schema.optionalKey(AutomationPollingShape),
+	last_poll: Schema.optionalKey(
+		Schema.Struct({ at: Schema.String, problem: Schema.NullOr(Schema.String) }),
+	),
+})
 
 const Id = Schema.Struct({ id: Schema.String })
 const RunFilter = Schema.Struct({
@@ -82,7 +105,12 @@ export class GetAutomation extends Query.Service<GetAutomation>()("dashboard/Get
 }) {
 	static readonly layer = this.toLayer(({ id }) =>
 		Effect.tryPromise({
-			try: (signal) => checkfu.automations.retrieve(id, signal),
+			try: async (signal) => {
+				const automation = await checkfu.automations.retrieve(id, signal)
+				const start = automation.start ?? DEFAULT_AUTOMATION_GRAPH.start
+				const nodes = automation.nodes ?? DEFAULT_AUTOMATION_GRAPH.nodes
+				return { ...automation, workflow: describeWorkflow({ start, nodes }) }
+			},
 			catch: collectionError,
 		}),
 	)

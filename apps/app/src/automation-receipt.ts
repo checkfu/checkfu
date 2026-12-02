@@ -1,11 +1,11 @@
 import type { UpdateAutomationBody } from "@checkfu/sdk/Api"
-import type { Automation } from "./effect-ui/AutomationData.ts"
+import type { JsonAutomation } from "@checkfu/sdk/client"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 
 type AutomationUpdate = typeof UpdateAutomationBody.Encoded
 
 const scheduleMatches = (
-	current: Automation["schedule"],
+	current: JsonAutomation["schedule"],
 	requested: AutomationUpdate["schedule"],
 ) => {
 	if (requested === undefined) {
@@ -24,7 +24,7 @@ const scheduleMatches = (
 	)
 }
 
-export const showsChanges = (automation: Automation, changes: AutomationUpdate): boolean =>
+export const showsChanges = (automation: JsonAutomation, changes: AutomationUpdate): boolean =>
 	[
 		changes.name === undefined || automation.name === changes.name,
 		changes.description === undefined || automation.description === changes.description,

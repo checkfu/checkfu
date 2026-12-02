@@ -111,22 +111,45 @@ it.skipIf(!required && !chrome)(
 							}
 							await click("Sign in")
 							await click("Edit workflow")
-							await until(
-								() =>
-									evaluate<boolean>(`(() => {
-									const recipes = [...document.querySelectorAll("summary")].find(summary => summary.textContent.trim() === "Start with a recipe")
-									if (!recipes) return false
-									recipes.parentElement.open = true
-									return true
-								})()`),
-								"the workflow recipe gallery",
-							)
+							try {
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+										const recipes = [...document.querySelectorAll("summary")].find(summary => summary.textContent.trim() === "Start with a recipe")
+										if (!recipes) return false
+										recipes.parentElement.open = true
+										return true
+									})()`),
+									"the workflow recipe gallery",
+								)
+							} catch (error) {
+								const page = await evaluate(
+									`({ path: location.pathname, text: document.body?.innerText })`,
+								)
+								throw new Error(
+									`Workflow editor did not open: ${JSON.stringify({ page, errors: browser.errors })}`,
+									{ cause: error },
+								)
+							}
 							await click("Revise a draft against criteria")
 							await see("next_action")
 							await click("Cancel")
 							expect((await client.automations.retrieve(automation.id)).start).toBe("agent")
 							await click("Edit workflow")
 							await click("Add condition")
+							await click("Edit workflow YAML")
+							await until(
+								() =>
+									evaluate<boolean>(
+										`document.getElementById("workflow-yaml")?.value.includes("if_1:") === true`,
+									),
+								"loading the workflow YAML",
+							)
+							await click("Use YAML in editor")
+							await until(
+								() => evaluate<boolean>(`document.getElementById("workflow-yaml") === null`),
+								"applying the workflow YAML",
+							)
 							await fill("workflow-sample", '{"action":"closed","title":"Log in"}')
 							await click("Test workflow")
 							await see("Would skip")
@@ -199,6 +222,21 @@ it.skipIf(!required && !chrome)(
 							const queued = await client.automations.run(automation.id)
 							expect((await client.automationRuns.retrieve(queued.id)).steps[0]?.exit).toBe("no")
 							await send("Page.reload")
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+										const row = [...document.querySelectorAll("tbody tr")].find(
+											(row) => row.cells[0]?.textContent.trim() === ${JSON.stringify(`#${queued.run}`)},
+										)
+										const path = [...(row?.querySelectorAll("summary") ?? [])].find(
+											(summary) => summary.textContent.trim() === "Show path",
+										)
+										if (!path?.parentElement) return false
+										if (!path.parentElement.open) path.click()
+										return path.parentElement.open
+									})()`),
+								"opening the decision run path",
+							)
 							await see("Label decision at gate")
 							await click("Show map")
 							await until(

@@ -1,6 +1,6 @@
 import { Chip, DataTable, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Select } from "@checkfu/ui/controls"
-import { AutomationRunStatus, defaultAutomationReplayNode } from "@checkfu/sdk/Schemas"
+import { AutomationRunStatus } from "@checkfu/sdk/AutomationRuns"
 import type { AutomationRunStep } from "@checkfu/sdk/Schemas"
 import { shortId, timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
@@ -27,9 +27,7 @@ import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { signInSearch } from "../return-to.ts"
 import { automationInputs } from "./AutomationInputs.ts"
 import { AutomationTriggerSettings } from "./AutomationTriggerSettings.ts"
-import { AutomationWorkflow, automationTrace } from "./AutomationWorkflow.ts"
-import { automationPathMap } from "./AutomationWorkflowMap.ts"
-import { AutomationDecisionFeedback } from "./AutomationDecisionFeedback.ts"
+import { AutomationWorkflowPanel } from "./AutomationWorkflowPanel.ts"
 
 const styles = stylex.create({
 	main: { display: "flex", flexDirection: "column", gap: space.xl },
@@ -48,6 +46,9 @@ const styles = stylex.create({
 })
 const Editor = Component.lazy("AutomationForm", () =>
 	import("./AutomationForm.ts").then(({ AutomationForm }) => AutomationForm),
+)
+const RunPath = Component.lazy("AutomationRunPath", () =>
+	import("./AutomationRunPath.ts").then(({ AutomationRunPath }) => AutomationRunPath),
 )
 const Action = Schema.Literals(["run", "pause", "resume", "archive", "repin"])
 const Change = Schema.Struct({
@@ -69,6 +70,7 @@ const Message = UiSchema.TaggedEnum({
 	Link: { href: Schema.String },
 	Retry: {},
 	MoreRuns: {},
+	OpenPath: { id: Schema.String },
 	FilterRuns: { status: Schema.NullOr(AutomationRunStatus) },
 	Edit: {},
 	Closed: {},
@@ -249,6 +251,7 @@ export const Automation = Html.component({
 		runKey: Schema.NullOr(Schema.String),
 		queuedRun: Schema.NullOr(Schema.Finite),
 		runStatus: Schema.NullOr(AutomationRunStatus),
+		openedPaths: Schema.Array(Schema.String),
 		replay: Schema.NullOr(Replay),
 	}),
 	message: Message,
@@ -289,12 +292,17 @@ export const Automation = Html.component({
 			runKey: null,
 			queuedRun: null,
 			runStatus: null,
+			openedPaths: [],
 			replay: null,
 		}),
 		update: {
 			Link: ($, { href }) => $.run(Navigate.make({ href })),
 			Retry: ($) => $.run(ReloadAutomation.make($.props)),
 			MoreRuns: ($) => $.loadMore("runs"),
+			OpenPath: ($, { id }) =>
+				$.model.openedPaths.includes(id)
+					? $.model
+					: $.evolve({ openedPaths: [...$.model.openedPaths, id] }),
 			FilterRuns: ($, { status }) => $.evolve({ runStatus: status }),
 			Edit: ($) => {
 				const edit = valueOf($.queries.automation)
@@ -411,7 +419,7 @@ export const Automation = Html.component({
 			}
 			const runs = valueOf(h.queries.runs)
 			const runError = errorOf(h.queries.runs)
-			const replayAgent = defaultAutomationReplayNode(automation.nodes)
+			const replayAgent = automation.workflow.replayAgent
 			const renderRuns = (zone: string) =>
 				h.section.attrs({ "aria-label": "Runs", ...sx(styles.stack) }).children(
 					h.div.attrs(sx(styles.row)).children(
@@ -508,7 +516,10 @@ export const Automation = Html.component({
 															.disabled(busy)
 															.on(
 																"click",
-																Message.Rerun({ runId: id, start: bypass ?? automation.start }),
+																Message.Rerun({
+																	runId: id,
+																	start: bypass ?? automation.workflow.start,
+																}),
 															)
 															.children(bypass === undefined ? "Rerun" : "Run anyway"),
 											)
@@ -573,32 +584,14 @@ export const Automation = Html.component({
 											steps === undefined || steps.length === 0
 												? "—"
 												: h.details.children(
-														h.summary.children("Show path"),
-														automationPathMap(h, steps),
-														automationTrace(h, steps),
-														...steps.flatMap((step, index) => {
-															if (
-																step.type !== "decide" ||
-																step.probabilities === undefined ||
-																steps.findLastIndex(({ node }) => node === step.node) !== index
-															) {
-																return []
-															}
-															const names = Object.keys(step.probabilities)
-															const options = names.every((name) => /^\d+$/u.test(name))
-																? ["pass", "fail"]
-																: names
-															return [
-																AutomationDecisionFeedback(h, {
-																	props: {
-																		automation: automation.id,
-																		run: id,
-																		node: step.node,
-																		options,
-																	},
-																}),
-															]
-														}),
+														h.summary.on("click", Message.OpenPath({ id })).children("Show path"),
+														model.openedPaths.includes(id)
+															? RunPath(h, {
+																	props: { automation: automation.id, run: id, steps },
+																	fallback: () =>
+																		h.p.attr("role", "status").children("Loading run path…"),
+																})
+															: null,
 													),
 									},
 									{
@@ -787,13 +780,13 @@ export const Automation = Html.component({
 									},
 								}),
 								automationInputs(h, automation, link),
-								AutomationWorkflow(h, {
+								AutomationWorkflowPanel(h, {
 									props: {
 										id: automation.id,
 										revision: automation.revision,
 										archived,
 										prompt: messageOf(automation),
-										graph: { start: automation.start, nodes: automation.nodes },
+										workflow: automation.workflow,
 										runs: runs?.items.map(({ id, run }) => ({ id, run })) ?? [],
 									},
 								}),

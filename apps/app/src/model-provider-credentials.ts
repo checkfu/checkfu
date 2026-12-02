@@ -3,9 +3,8 @@ import type {
 	ProviderCredentialId,
 	ProviderCredentialProvider,
 } from "@checkfu/sdk/Schemas"
+import { Schema } from "effect"
 import { distinctOptionLabels } from "./option-labels.ts"
-
-export { ProviderCredentialProvider as Provider } from "@checkfu/sdk/Schemas"
 
 export const providerNames = {
 	openai: "OpenAI",
@@ -19,6 +18,7 @@ export const isProviderCredentialId = (value: string): value is ProviderCredenti
 	/^pcrd_[0-9a-f]{32}$/u.test(value)
 export const isProvider = (value: string): value is ProviderCredentialProvider =>
 	Object.hasOwn(providerNames, value)
+export const Provider = Schema.Literals(Object.keys(providerNames).filter(isProvider))
 export type CredentialChoice = Pick<ProviderCredential, "id" | "provider" | "display_name">
 type CredentialLabel = Omit<CredentialChoice, "id"> & { readonly id: string }
 const credentialLabel = ({ display_name, provider }: CredentialLabel) =>

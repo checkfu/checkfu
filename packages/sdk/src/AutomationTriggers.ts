@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema"
+import { PositiveInt, ResourceId } from "./SchemaPrimitives.ts"
 
 export const AUTOMATION_PLATFORM_EVENTS = [
 	"session.status_idled",
@@ -38,3 +39,29 @@ export const AutomationPlatformTriggers = Schema.Array(AutomationPlatformTrigger
 		{ title: "Each platform event must appear at most once." },
 	),
 )
+
+export const AutomationCredential = Schema.optionalKey(
+	Schema.Struct({ vault_id: ResourceId, credential_id: ResourceId }),
+)
+
+export const InboundBindingId = Schema.String.check(Schema.isPattern(/^inb_[0-9a-f]{24}$/u))
+export const InboundBindingType = Schema.Literals([
+	"webhook",
+	"discord",
+	"github",
+	"linear",
+	"notion",
+])
+export const AutomationIncomingTrigger = Schema.Struct({
+	id: InboundBindingId,
+	type: InboundBindingType,
+	event: Schema.optionalKey(Schema.String),
+})
+
+// Accept changes with the polling codec, which adds the outbound URL policy and interval limits.
+export const AutomationPollingShape = Schema.Struct({
+	url: Schema.String,
+	every_seconds: PositiveInt,
+	cursor_parameter: Schema.optionalKey(Schema.String),
+	credential: AutomationCredential,
+})
