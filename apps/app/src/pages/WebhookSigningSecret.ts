@@ -1,7 +1,5 @@
-import { isTransientHttpStatus } from "@checkfu/sdk/Errors"
 import { CopyButton } from "@checkfu/ui/clipboard"
 import { Button, Callout } from "@checkfu/ui/controls"
-import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, UiSchema } from "@effect/ui"
@@ -21,13 +19,12 @@ const Receipt = Schema.Struct({
 	previousExpiresAt: Schema.NullOr(Schema.String),
 })
 const Message = UiSchema.TaggedEnum({
-	Opened: {},
 	Closed: {},
 	Submitted: {},
 	Rotated: { receipt: Receipt },
 	Failed: { message: Schema.String, unconfirmed: Schema.Boolean },
 })
-const Events = UiSchema.TaggedEnum({ Changed: {} })
+const Events = UiSchema.TaggedEnum({ Changed: {}, Closed: {} })
 
 class RotateSecret extends Command.Service<RotateSecret>()("dashboard/RotateWebhookSecret", {
 	args: { endpoint: Schema.String, key: Schema.String },
@@ -50,7 +47,11 @@ class RotateSecret extends Command.Service<RotateSecret>()("dashboard/RotateWebh
 			} catch (error) {
 				return Message.Failed({
 					message: errorMessage(error),
-					unconfirmed: !(error instanceof ApiError) || isTransientHttpStatus(error.status),
+					unconfirmed:
+						!(error instanceof ApiError) ||
+						error.status === 408 ||
+						error.status === 429 ||
+						error.status >= 500,
 				})
 			}
 		}),
@@ -72,7 +73,6 @@ export const WebhookSigningSecret = Html.component({
 		previousExpiresAt: Schema.NullOr(Schema.String),
 	}),
 	model: Schema.Struct({
-		confirming: Schema.Boolean,
 		busy: Schema.Boolean,
 		key: Schema.NullOr(Schema.String),
 		error: Schema.NullOr(Schema.String),
@@ -83,19 +83,12 @@ export const WebhookSigningSecret = Html.component({
 	restore: false,
 })
 	.make({
-		init: () => ({ confirming: false, busy: false, key: null, error: null, receipt: null }),
+		init: () => ({ busy: false, key: null, error: null, receipt: null }),
 		update: {
-			Opened: ($) =>
-				graceIsActive($.props.previousExpiresAt)
-					? $.model
-					: $.evolve({ confirming: true, error: null }),
-			Closed: ($) =>
-				$.model.busy || $.model.key !== null
-					? $.model
-					: $.evolve({ confirming: false, error: null, receipt: null }),
+			Closed: ($) => ($.model.busy || $.model.key !== null ? $.model : $.emit(Events.Closed())),
 			Submitted: ($) => {
-				const { busy, confirming, key } = $.model
-				if (busy || !confirming || (key === null && graceIsActive($.props.previousExpiresAt))) {
+				const { busy, key } = $.model
+				if (busy || (key === null && graceIsActive($.props.previousExpiresAt))) {
 					return $.model
 				}
 				const requestKey = key ?? newIdempotencyKey()
@@ -104,7 +97,7 @@ export const WebhookSigningSecret = Html.component({
 				)
 			},
 			Rotated: ($, { receipt }) =>
-				$.evolve({ confirming: false, busy: false, key: null, receipt }).emit(Events.Changed()),
+				$.evolve({ busy: false, key: null, receipt }).emit(Events.Changed()),
 			Failed: ($, { message, unconfirmed }) => {
 				const result = $.evolve({
 					busy: false,
@@ -114,61 +107,50 @@ export const WebhookSigningSecret = Html.component({
 				return unconfirmed ? result : result.emit(Events.Changed())
 			},
 		},
-		view: (h, { busy, confirming, key, error, receipt }) => {
-			const { previousExpiresAt } = h.props
-			const activeGrace = graceIsActive(previousExpiresAt)
-			return h.section.attrs({ "aria-label": "Signing secret", ...sx(styles.section) }).children(
-				h.h2.attrs(sx(ui.medium)).children("Signing secret"),
-				receipt !== null
-					? [
-							h.p
-								.attr("role", "status")
-								.children("Signing secret rotated. Copy it before leaving this page."),
-							h.code.attrs(sx(styles.secret)).children(Redacted.value(receipt.secret)),
-							receipt.previousExpiresAt === null
-								? null
-								: PreviousSecretExpiry(h, receipt.previousExpiresAt),
-							h.div.attrs(sx(styles.actions)).children(
-								CopyButton(h, {
-									props: { value: Redacted.value(receipt.secret), label: "Copy signing secret" },
-								}),
+		view: (h, { busy, key, error, receipt }) => {
+			if (receipt !== null) {
+				const secret = Redacted.value(receipt.secret)
+				return h.div
+					.attrs(sx(styles.section))
+					.children(
+						h.p
+							.attr("role", "status")
+							.children("Signing secret rotated. Copy it before leaving this page."),
+						h.code.attrs(sx(styles.secret)).children(secret),
+						receipt.previousExpiresAt === null
+							? null
+							: PreviousSecretExpiry(h, receipt.previousExpiresAt),
+						h.div
+							.attrs(sx(styles.actions))
+							.children(
+								CopyButton(h, { props: { value: secret, label: "Copy signing secret" } }),
 								Button(h, { variant: "outline" }).on("click", Message.Closed()).children("Done"),
 							),
-						]
-					: confirming
-						? h.form
-								.attrs({ "aria-label": "Rotate signing secret", ...sx(styles.section) })
-								.on("submit", Message.Submitted())
-								.children(
-									h.p.children(
-										"The previous secret keeps working during the grace period. Update your receiver with the new secret before it ends.",
-									),
-									error === null
-										? null
-										: Callout(h, "error", [
-												key === null
-													? error
-													: "Could not confirm the rotation. Retry to recover the same signing secret. Keep this page open until you copy it.",
-											]),
-									h.div.attrs(sx(styles.actions)).children(
-										Button(h, { type: "submit" })
-											.disabled(busy || (key === null && activeGrace))
-											.children(
-												busy ? "Rotating…" : key === null ? "Rotate and reveal" : "Retry rotation",
-											),
-										key === null
-											? Button(h, { variant: "outline" })
-													.on("click", Message.Closed())
-													.children("Cancel")
-											: null,
-									),
-								)
-						: activeGrace && previousExpiresAt !== null
-							? PreviousSecretExpiry(h, previousExpiresAt)
-							: Button(h, { variant: "outline", size: "sm" })
-									.on("click", Message.Opened())
-									.children("Rotate signing secret"),
-			)
+					)
+			}
+			return h.form
+				.attrs({ "aria-label": "Rotate signing secret", ...sx(styles.section) })
+				.on("submit", Message.Submitted())
+				.children(
+					h.p.children(
+						"The previous secret keeps working during the grace period. Update your receiver with the new secret before it ends.",
+					),
+					error === null
+						? null
+						: Callout(h, "error", [
+								key === null
+									? error
+									: "Could not confirm the rotation. Retry to recover the same signing secret. Keep this page open until you copy it.",
+							]),
+					h.div.attrs(sx(styles.actions)).children(
+						Button(h, { type: "submit" })
+							.disabled(busy || (key === null && graceIsActive(h.props.previousExpiresAt)))
+							.children(busy ? "Rotating…" : key === null ? "Rotate and reveal" : "Retry rotation"),
+						key === null
+							? Button(h, { variant: "outline" }).on("click", Message.Closed()).children("Cancel")
+							: null,
+					),
+				)
 		},
 	})
 	.pipe(Component.provide([RotateSecret.layer]))
