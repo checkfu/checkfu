@@ -1,4 +1,5 @@
 import type { CreateMemoryBody, UpdateMemoryBody } from "@checkfu/sdk/Api"
+import { MAX_MEMORY_PATH_LENGTH, MemoryPath } from "@checkfu/sdk/Schemas"
 import type { JsonMemory } from "@checkfu/sdk/client"
 import { Chip, DataTable, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
@@ -55,6 +56,20 @@ const memoryEntries = {
 			path: { memory_store_id, memory_id: memory.id },
 			query: { expected_content_sha256: memory.content_sha256 },
 		}),
+}
+
+const validPath: (path: string) => boolean = Schema.is(MemoryPath)
+
+const invalidPathMessage = (path: string) => {
+	if (path === "" || validPath(path)) {
+		return undefined
+	}
+	if (!path.startsWith("/")) {
+		return "Start the path with /, for example /notes/reading.md."
+	}
+	return path.length > MAX_MEMORY_PATH_LENGTH
+		? `Use up to ${MAX_MEMORY_PATH_LENGTH} characters for the path.`
+		: "Enter a file path inside the store, such as /notes/reading.md."
 }
 
 const styles = stylex.create({
@@ -361,7 +376,7 @@ const Memory = Html.component({
 			ClickedRetryRead: ($) => $.run(RefreshMemory.make($.props)),
 			InvalidatedMemoryRead: ($) => $.run(RefreshMemory.make($.props)),
 			ClickedLoadMore: ($) => $.loadMore("rows"),
-			ChangedPath: ($, { path }) => $.evolve({ path }),
+			ChangedPath: ($, { path }) => $.evolve({ path, error: null }),
 			ChangedContent: ($, { text }) => {
 				if ($.props.id === undefined) {
 					return $.evolve({ content: text })
@@ -376,7 +391,7 @@ const Memory = Html.component({
 				if (
 					pending !== null ||
 					receipt !== null ||
-					path.trim() === "" ||
+					!validPath(path.trim()) ||
 					value($.queries.store)?.archived_at !== null
 				) {
 					return $.model
@@ -492,6 +507,8 @@ const Memory = Html.component({
 				errorOf(h.queries.store) ?? errorOf(h.queries.entry) ?? errorOf(h.queries.rows)
 			const blocked = model.pending !== null || model.receipt !== null
 			const writable = store?.archived_at === null
+			const path = model.path.trim()
+			const pathError = invalidPathMessage(path)
 			const writeError = model.error === null ? null : Callout(h, "error", [model.error])
 			const receipt =
 				model.receipt === null
@@ -628,11 +645,12 @@ const Memory = Html.component({
 												{
 													id: "memory-path",
 													label: "Path",
-													description: "Inside the store, such as /notes/style.md.",
+													description: "Use a path inside this store, such as /notes/reading.md.",
+													...(pathError === undefined ? {} : { error: pathError }),
 												},
 												(attrs) => [
-													Input(h, { style: ui.code })
-														.attrs({ ...attrs, required: "" })
+													Input(h, { style: ui.code, invalid: pathError !== undefined })
+														.attrs({ ...attrs, required: "", placeholder: "/notes/reading.md" })
 														.value(model.path)
 														.on("input", ({ value }) => MemoryMessage.ChangedPath({ path: value })),
 												],
@@ -647,7 +665,7 @@ const Memory = Html.component({
 											]),
 											writeError,
 											Button(h, { type: "submit", variant: "outline", style: styles.leftControl })
-												.disabled(blocked || model.path.trim() === "")
+												.disabled(blocked || path === "" || pathError !== undefined)
 												.children("Add memory"),
 										),
 								)

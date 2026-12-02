@@ -576,24 +576,30 @@ export const Automation = Html.component({
 														),
 											archived
 												? null
-												: h.div.attrs(sx(styles.actions)).children(
-														automation.status === "active"
-															? actionLink(
-																	h,
-																	endpoint,
-																	Message.Link({ href: endpoint }),
-																	"outline",
-																).children("Connect endpoint")
-															: null,
-														Button(h, { size: "sm", variant: "outline" })
-															.disabled(model.exporting)
-															.on("click", Message.Export())
-															.children(model.exporting ? "Exporting…" : "Export as code"),
-														automation.status === "paused"
-															? action("resume", "Resume", "outline")
-															: action("pause", "Pause", "outline"),
-														action("archive", "Archive", "destructive"),
-													),
+												: h.div
+														.attrs({
+															role: "group",
+															"aria-label": "Automation actions",
+															...sx(styles.actions),
+														})
+														.children(
+															automation.status === "active"
+																? actionLink(
+																		h,
+																		endpoint,
+																		Message.Link({ href: endpoint }),
+																		"outline",
+																	).children("Connect endpoint")
+																: null,
+															Button(h, { size: "sm", variant: "outline" })
+																.disabled(model.exporting)
+																.on("click", Message.Export())
+																.children(model.exporting ? "Exporting…" : "Export as code"),
+															automation.status === "paused"
+																? action("resume", "Resume", "outline")
+																: action("pause", "Pause", "outline"),
+															action("archive", "Archive", "destructive"),
+														),
 										),
 								),
 								h.section

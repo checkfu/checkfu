@@ -1164,10 +1164,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "browser-memory-create",
 		group: "browser",
 		file: suite.browserMemory,
-		promise: "Create a store and open the newly saved memory in Chrome",
+		promise: "Correct an invalid path, then open the newly saved memory in Chrome",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome, dashboard Worker and HTTP/domain; an independent SDK read confirms the store, note identity, path and exact content",
+			"Chrome verifies that an invalid path stays in the form before any write. The production HTTP handlers save the corrected path, and an independent SDK read checks the store, note identity, and exact content.",
 		notApplicable: "Opening the new entry is a dashboard navigation behavior",
 	},
 	{

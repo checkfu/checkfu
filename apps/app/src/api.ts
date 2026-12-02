@@ -1,7 +1,7 @@
 import { CheckfuFetchError, createFetchClient, operationUrl } from "@checkfu/sdk/fetch"
 import { MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
 import * as Schema from "effect/Schema"
-import type { AgentHarness, SessionStatus } from "@checkfu/sdk/Schemas"
+import type { SessionStatus } from "@checkfu/sdk/Schemas"
 import type { FetchInput, FetchResult, JsonOperationId } from "@checkfu/sdk/fetch"
 import type {
 	CreateAgentBody,
@@ -255,17 +255,6 @@ export const checkfu = {
 			}),
 		retrieve: (file_id: string, signal?: AbortSignal) =>
 			request("files.retrieve", { path: { file_id }, ...withSignal(signal) }),
-	},
-	models: {
-		list: (search: string, harness?: AgentHarness, page?: string, signal?: AbortSignal) =>
-			request("models.list", {
-				query: {
-					...(harness === undefined ? {} : { harness }),
-					...(search === "" ? {} : { search }),
-					...(page === undefined ? {} : { page }),
-				},
-				...withSignal(signal),
-			}),
 	},
 	agents: {
 		list: (page?: string, signal?: AbortSignal) =>

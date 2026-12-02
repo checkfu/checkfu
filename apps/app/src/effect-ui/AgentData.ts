@@ -1,7 +1,7 @@
 import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import { Command, Query } from "@effect/ui"
 import { Effect, Option, Schema } from "effect"
-import { checkfu } from "../api.ts"
+import { listModels } from "../model-search-api.ts"
 import { listProviderCredentials, Provider } from "../model-provider-credentials.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
 
@@ -104,12 +104,7 @@ export class ListModels extends Query.InfiniteService<ListModels>()("dashboard/A
 	static readonly layer = this.toLayer(({ search, harness }, cursor) =>
 		Effect.tryPromise({
 			try: async (signal) => {
-				const page = await checkfu.models.list(
-					search,
-					harness,
-					Option.getOrUndefined(cursor),
-					signal,
-				)
+				const page = await listModels(search, harness, Option.getOrUndefined(cursor), signal)
 				return { rows: page.data, cursor: Option.getOrNull(cursor), next: page.next_page }
 			},
 			catch: collectionError,
