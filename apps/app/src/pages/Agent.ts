@@ -326,6 +326,17 @@ export const AgentPage = Html.component({
 			const { editing, examples, exporting, exportError, receipt, archiving, archiveError } = state
 			const start = hrefWith("/sessions/new", { agent: agent.id, agent_version: agent.version })
 			const current = agentPath({ id: agent.id })
+			const sessions = hrefWith("/sessions", {
+				agent: agent.id,
+				agent_version: h.props.version,
+			})
+			const viewSessions = actionLink<Message>(
+				h,
+				sessions,
+				Message.Link({ href: sessions }),
+				"outline",
+			).children("View sessions")
+
 			const startSession = actionLink<Message>(
 				h,
 				start,
@@ -339,6 +350,7 @@ export const AgentPage = Html.component({
 			const actions = readOnly
 				? [
 						active ? startSession : null,
+						viewSessions,
 						active ? useWithCode : null,
 						actionLink<Message>(h, current, Message.Link({ href: current }), "outline").children(
 							"View current agent",
@@ -347,6 +359,7 @@ export const AgentPage = Html.component({
 				: active && !editing
 					? [
 							startSession,
+							viewSessions,
 							useWithCode,
 							Button(h, { size: "sm", variant: "ghost" })
 								.disabled(exporting || !isAgentHarness(agent.harness))
@@ -361,7 +374,9 @@ export const AgentPage = Html.component({
 								.on("click", Message.Archive())
 								.children("Archive"),
 						]
-					: []
+					: editing
+						? []
+						: [viewSessions]
 			return h.div.attrs(sx(styles.root)).children(
 				receipt === null
 					? null

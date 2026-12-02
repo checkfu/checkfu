@@ -1240,10 +1240,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browserSessionNavigation,
 		promise:
-			"Find the conversation and session tools across viewport sizes, then return to the same filtered session list page after reloading",
+			"Find the conversation and session tools across viewport sizes, then open an agent’s session history and return to the same filtered results",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome checks the conversation and inspector at desktop and narrow widths. Production HTTP persists the sessions, and limiting the page to one entry exercises the real cursor.",
+			"Chrome checks the conversation at desktop and narrow widths. Production HTTP lists two versions of one agent and a different agent, and limiting the page to one entry exercises the real cursor.",
 		notApplicable: "The session breadcrumb and browser URL belong to the dashboard",
 	},
 	{
