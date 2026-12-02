@@ -302,27 +302,11 @@ export class Automation extends Domain.Aggregate("Automation", {
 		},
 	},
 	decide: {
-		CreateAutomation: (state, cmd, ctx) => {
+		CreateAutomation: (state, { _tag, automation_id, ...creation }, ctx) => {
 			if (state.status !== "") {
 				return new AutomationAlreadyExists({ automation_id: ctx.id })
 			}
-			return [
-				new AutomationCreated({
-					name: cmd.name,
-					description: cmd.description,
-					agent_id: cmd.agent_id,
-					agent_version: cmd.agent_version,
-					environment_id: cmd.environment_id,
-					text: cmd.text,
-					schedule: cmd.schedule,
-					...(cmd.session_inputs === undefined ? {} : { session_inputs: cmd.session_inputs }),
-					...(cmd.graph === undefined ? {} : { graph: cmd.graph }),
-					...(cmd.platform_triggers === undefined
-						? {}
-						: { platform_triggers: cmd.platform_triggers }),
-					...(cmd.polling === undefined ? {} : { polling: cmd.polling }),
-				}),
-			]
+			return [new AutomationCreated(creation)]
 		},
 		PauseAutomation: (state, _cmd, ctx) => {
 			if (state.status === "") {
