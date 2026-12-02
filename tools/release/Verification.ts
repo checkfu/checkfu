@@ -1752,6 +1752,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Authenticated HTTP, same-stage Workerd restart and an independent custom endpoint comparing the exact prior text and message roles after a runtime change.",
 	},
 	{
+		id: "session-runtime-memory",
+		feature: "session-runtime-context",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise:
+			"Read and update the same durable Checkfu Memory after switching a Session from DeepSeek to Codex",
+		surfaces: ["api"],
+		boundary:
+			"Authenticated HTTP, actual Durable Object and Codex app server runtimes with scripted model responses, and independent exact Memory reads before and after runtime selection.",
+	},
+	{
 		id: "session-runtime-selection",
 		feature: "session-runtime-context",
 		group: "harnesses",
