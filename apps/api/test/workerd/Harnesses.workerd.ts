@@ -143,6 +143,23 @@ const customModelBadPrompt = "Never dispatch this invalid request."
 const customModelTitles = ["Trains at a Glance", "The Weekday Rail Guide"] as const
 const customModelCrashTurn = "Hold the custom generation through a Worker crash."
 const customModelCrashPrompt = "Hold this provider call for a Worker crash."
+const customOutcomeCases = [
+	{
+		outcome: "length",
+		prompt: "Keep the partial BYOH output.",
+		reply: { text: "The available BYOH output.", truncated: true as const },
+		stop: "end_turn",
+	},
+	{
+		outcome: "refusal",
+		prompt: "Keep the BYOH provider refusal.",
+		reply: { text: "The provider refused this BYOH request.", stop_reason: "refusal" as const },
+		stop: "refusal",
+	},
+] as const
+const customOutcomeQueued = "Follow up on the BYOH outcome."
+const customOutcomeReply = "The BYOH follow-up finished."
+let customOutcomeRelease = Promise.resolve()
 const deepSeekReceiptCrashPrompt = "Hold this DeepSeek request across a Worker crash."
 const deepSeekReceiptFollowUp = "Complete the DeepSeek request after the crash."
 const usageInterruptPartial = "The first tokens arrived. "
@@ -793,6 +810,19 @@ beforeAll(async () => {
 		}
 	})
 	custom = await startScriptedCustomHarnessServer((request) => {
+		const terminal = customOutcomeCases.find(({ prompt }) => prompt === request.input)
+		if (terminal !== undefined) {
+			const release = customOutcomeRelease
+			return {
+				frames: (async function* (): AsyncGenerator<CustomHarnessStreamFrame> {
+					await release
+					yield { version: 1, type: "reply", ...terminal.reply }
+				})(),
+			}
+		}
+		if (request.input.includes(customOutcomeQueued)) {
+			return { version: 1, type: "reply", text: customOutcomeReply }
+		}
 		if (request.input.startsWith(repliesOnlyPrompt)) {
 			if (request.model !== customManagedModel) {
 				return { version: 1, type: "reply", text: repliesOnlyReply }
@@ -2868,6 +2898,75 @@ it(
 			openAI.requests.filter(({ lastUserText }) => lastUserText === customModelCrashPrompt),
 		).toEqual([dispatch])
 		expect(await modelReceipts(session.id)).toMatchObject([recovered, { turn: 2 }, { turn: 2 }])
+	},
+)
+
+it.for(customOutcomeCases)(
+	"preserves the BYOH provider $outcome and handles its queued message",
+	{ tags: ["acceptance", "custom-harness-reply-stops"], timeout: 120_000 },
+	async ({ outcome, prompt, reply, stop }, { task }) => {
+		Object.assign(task.meta, { contractClause: outcome })
+		const { createResource, apiJson, listAllEvents, waitForSession } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "BYOH provider stop",
+			harness: "custom",
+			model: productModels.custom,
+		})
+		const environment = await createResource("/v1/environments", { name: "BYOH provider stop" })
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		const send = (text: string) =>
+			apiJson<{ readonly data: ReadonlyArray<{ readonly queued: boolean }> }>(
+				`/v1/sessions/${session.id}/events`,
+				{ method: "POST", body: { events: [userMessage(text)] } },
+			)
+		const dispatched = () =>
+			custom.calls.filter(({ session_id }) => session_id === session.id).map(({ input }) => input)
+		const release = Promise.withResolvers<void>()
+		customOutcomeRelease = release.promise
+		try {
+			expect((await send(prompt)).status).toBe(200)
+			await expect.poll(dispatched, { timeout: 45_000 }).toEqual([prompt])
+			const queued = await send(customOutcomeQueued)
+			expect(queued).toMatchObject({ status: 200, body: { data: [{ queued: true }] } })
+			expect(dispatched()).toEqual([prompt])
+		} finally {
+			release.resolve()
+		}
+		const events = () => listAllEvents(session.id)
+		const statuses = async () =>
+			(await events()).filter(({ type }) => type === "session.status_idle")
+		await expect
+			.poll(statuses, { timeout: 30_000 })
+			.toMatchObject([
+				{ turn: 1, stop_reason: { type: stop } },
+				...(stop === "end_turn" ? [{ turn: 2, stop_reason: { type: "end_turn" } }] : []),
+			])
+		let followUp = customOutcomeQueued
+		if (stop === "refusal") {
+			await waitForSession(session.id, ({ turn, status }) => turn === 1 && status === "idle")
+			expect(dispatched()).toEqual([prompt])
+			const resume = "Start a new BYOH turn."
+			followUp += `\n${resume}`
+			expect((await send(resume)).status).toBe(200)
+		}
+		await waitForSession(session.id, ({ turn, status }) => turn === 2 && status === "idle")
+		await expect.poll(statuses, { timeout: 30_000 }).toMatchObject([
+			{ turn: 1, stop_reason: { type: stop } },
+			{ turn: 2, stop_reason: { type: "end_turn" } },
+		])
+		const transcript = await events()
+		expect(transcript.filter(({ type }) => type === "session.error")).toEqual([])
+		expect(transcript.filter(({ type }) => type === "agent.message")).toMatchObject([
+			{
+				content: [{ type: "text", text: reply.text }],
+				...("truncated" in reply ? { truncated: true } : {}),
+			},
+			{ content: [{ type: "text", text: customOutcomeReply }] },
+		])
+		expect(dispatched()).toEqual([prompt, followUp])
 	},
 )
 

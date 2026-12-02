@@ -71,10 +71,11 @@ const outcomeOf = (response: CustomHarnessResponse, startedAt?: number): StepOut
 					...(startedAt === undefined ? {} : { response_started_at: startedAt }),
 					thinking: null,
 					text: response.text,
+					...(response.truncated === true ? { truncated: true as const } : {}),
 					input_tokens: 0,
 					output_tokens: 0,
 					...response.usage,
-					stop_reason: { type: "end_turn" },
+					stop_reason: { type: response.stop_reason ?? "end_turn" },
 				},
 			}
 	}
