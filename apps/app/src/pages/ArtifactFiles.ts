@@ -51,10 +51,12 @@ const filesStyles = stylex.create({
 		gap: space.sm,
 		padding: space.sm,
 		borderRadius: radius.md,
-		textDecoration: "none",
 		fontSize: font.xs,
-		color: color.foreground,
 		backgroundColor: { default: null, ":hover": color.muted },
+	},
+	link: {
+		color: color.foreground,
+		textDecorationLine: { default: "none", ":hover": "underline" },
 	},
 	active: {
 		backgroundColor: color.muted,
@@ -285,24 +287,24 @@ export const ArtifactFiles = Html.component({
 															.attrs({ role: "status", ...sx(ui.controlHint, filesStyles.empty) })
 															.children("No files match this path.")
 													: matching.map((file) =>
-															h.li.key(file.path).children(
-																routeLink<Message>(
-																	h,
-																	artifactPath(artifact.id, pinned, file.path),
-																	Message.ClickedFile({ path: file.path }),
+															h.li
+																.key(file.path)
+																.attrs(
+																	sx(filesStyles.entry, file.path === path && filesStyles.active),
 																)
-																	.attrs({
-																		"aria-current": file.path === path ? "true" : undefined,
-																		...sx(
-																			filesStyles.entry,
-																			file.path === path && filesStyles.active,
-																		),
-																	})
-																	.children(
-																		h.span.attrs(sx(filesStyles.path)).children(file.path),
-																		h.span.attrs(sx(ui.muted)).children(byteSize(file.size)),
-																	),
-															),
+																.children(
+																	routeLink<Message>(
+																		h,
+																		artifactPath(artifact.id, pinned, file.path),
+																		Message.ClickedFile({ path: file.path }),
+																	)
+																		.attrs({
+																			"aria-current": file.path === path ? "true" : undefined,
+																			...sx(filesStyles.link, filesStyles.path),
+																		})
+																		.children(file.path),
+																	h.span.attrs(sx(ui.muted)).children(byteSize(file.size)),
+																),
 														),
 											),
 							),
