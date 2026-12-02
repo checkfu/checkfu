@@ -1,4 +1,9 @@
-import type { CreateAutomationBody, SendSessionEventsBody } from "@checkfu/sdk/Api"
+import type {
+	AutomationRunResource,
+	CreateAutomationBody,
+	SendSessionEventsBody,
+	SessionResource,
+} from "@checkfu/sdk/Api"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { expect } from "vitest"
@@ -10,6 +15,7 @@ export const startHandoffMcpServer = () =>
 	startFakeMcpServer(null, { modern: true, structuredReport: true })
 
 export const productJourneyPrompt = "Build my Checkfu handoff report."
+export const productJourneyInstructions = "Use the Handoff Agent instructions marked HANDOFF-82."
 export const automationTriggerPrompt = "Verify the Automation's Environment and uploaded file."
 export const automationWebhookPrompt = "Verify the Automation's notes from the scheduled run."
 export const automationTriggerReply = "The Automation's inputs and tool connection are ready."
@@ -33,6 +39,10 @@ export const productJourneyRepoText = "Repository marker REPO-71."
 const skillText = "Skill marker SKILL-52."
 export const productJourneyFileText = "Upload marker UPLOAD-43."
 const memoryText = "Memory marker MEMORY-64."
+const inputArtifactName = "Handoff source"
+const inputArtifactDirectory = "/mnt/artifacts/handoff-source"
+const inputArtifactPath = "reference.txt"
+const inputArtifactText = "Artifact marker SOURCE-56.\n"
 const scriptPath = "/workspace/codemode-handoff.txt"
 const scriptResult = "Code Mode completed the handoff check."
 const memoryUpdate = "Remember the finished handoff. ✓\n"
@@ -49,17 +59,26 @@ const echoText = "Report check passed."
 const customText = "Application receipt APP-15."
 const artifactName = "Handoff report"
 const artifactPath = "report.txt"
-const artifactData = { status: "handoff-complete", checks: 7 }
+const artifactData = { status: "handoff-complete", checks: 8 }
 const artifactText =
 	[
 		productJourneyRepoText,
 		skillText,
 		productJourneyFileText,
+		inputArtifactText.trimEnd(),
 		memoryText,
 		environmentText,
 		echoText,
 		customText,
 	].join("\n") + "\n"
+
+export const productJourneyMountDescriptions = [
+	`- /workspace/parity-input: https://github.com/${productJourneyRepo} (default branch, read-only: pushing is refused)`,
+	"- /mnt/skills/handoff/SKILL.md: handoff. Build a handoff.",
+	`- /mnt/session/uploads/source.txt (${Buffer.byteLength(productJourneyFileText)} bytes)`,
+	"- /mnt/memory/handoff-notes (read and write): Handoff Notes.",
+	`- ${inputArtifactDirectory}: ${inputArtifactName} (version 1)`,
+]
 
 interface Step {
 	readonly name: string
@@ -104,6 +123,17 @@ const handoffSteps: ReadonlyArray<Step> = [
 	read("/workspace/parity-input/notes.txt", productJourneyRepoText),
 	read("/mnt/skills/handoff/SKILL.md", skillText),
 	readUploadedFile,
+	read(`${inputArtifactDirectory}/${inputArtifactPath}`, inputArtifactText.trimEnd()),
+	{
+		name: "write",
+		input: {
+			path: `${inputArtifactDirectory}/${inputArtifactPath}`,
+			content: "The input Artifact must refuse this edit.",
+		},
+		expected: "read-only mount at /mnt/artifacts: cannot modify",
+		isError: true,
+	},
+	read(`${inputArtifactDirectory}/${inputArtifactPath}`, inputArtifactText.trimEnd()),
 	read("/mnt/memory/handoff-notes/facts.md", memoryText),
 	{
 		name: "codemode",
@@ -197,9 +227,11 @@ export const productJourneyStep = (
 
 export interface AutomationHandoffActions {
 	readonly create: (body: typeof CreateAutomationBody.Encoded, key: string) => Promise<string>
-	readonly run: (id: string, key: string) => Promise<{ readonly run: number }>
+	readonly run: (id: string, key: string) => Promise<HandoffRun>
 	readonly answer: (session: string, body: typeof SendSessionEventsBody.Encoded) => Promise<void>
 }
+
+type HandoffRun = Pick<typeof AutomationRunResource.Encoded, "id" | "run" | "session_id">
 
 export const createHandoffAutomation = async (
 	apiJson: ReturnType<typeof piSessionHelpers>["apiJson"],
@@ -221,11 +253,21 @@ export const runProductJourney = async (
 	mcp: FakeMcpServer,
 	bind?: (agent: string, environment: string) => Promise<AutomationHandoffActions>,
 ) => {
-	const { createResource, apiJson, pollResourceReady, uploadFile, listAllEvents, storedMemories } =
-		helpers
+	const {
+		createResource,
+		apiJson,
+		apiFetch,
+		pollResourceReady,
+		uploadFile,
+		listAllEvents,
+		storedMemories,
+		outputsAt,
+		fileBytes,
+	} = helpers
 	const agent = await createResource("/v1/agents", {
 		name: "Handoff agent",
 		...engine,
+		system: productJourneyInstructions,
 		mcp_servers: [{ type: "url", name: "handoff", url: mcp.url }],
 		tools: [
 			{
@@ -267,6 +309,10 @@ export const runProductJourney = async (
 			},
 		],
 	})
+	const inputArtifact = await createResource("/v1/artifacts", {
+		name: inputArtifactName,
+		files: [{ path: inputArtifactPath, content: inputArtifactText }],
+	})
 	const memory = await createResource("/v1/memory_stores", { name: "Handoff Notes" })
 	await createResource(`/v1/memory_stores/${memory.id}/memories`, {
 		path: "/facts.md",
@@ -281,11 +327,16 @@ export const runProductJourney = async (
 	const actions: AutomationHandoffActions = (await bind?.(agent.id, environment.id)) ?? {
 		create: (body, key) => createHandoffAutomation(apiJson, body, key),
 		run: async (id, key) => {
-			const queued = await apiJson<{ readonly run: number }>(`/v1/automations/${id}/run`, {
-				method: "POST",
-				headers: { "idempotency-key": key },
-			})
+			const run = () =>
+				apiJson<HandoffRun>(`/v1/automations/${id}/run`, {
+					method: "POST",
+					headers: { "idempotency-key": key },
+				})
+			const queued = await run()
 			expect(queued.status, JSON.stringify(queued.body)).toBe(201)
+			const retried = await run()
+			expect(retried.status).toBe(queued.status)
+			expect(retried.body).toEqual(queued.body)
 			return queued.body
 		},
 		answer: async (session, body) => {
@@ -310,6 +361,7 @@ export const runProductJourney = async (
 					access: "read_only",
 				},
 				{ type: "skill", artifact_id: skill.id },
+				{ type: "artifact", artifact_id: inputArtifact.id, version: 1 },
 				{ type: "memory_store", memory_store_id: memory.id, access: "read_write" },
 				{ type: "file", file_id: file.id, mount_path: "source.txt" },
 			],
@@ -324,12 +376,25 @@ export const runProductJourney = async (
 		custom_tools: "wait",
 	})
 	const run = await actions.run(id, `handoff-run-${id}`)
-	const { session_id: session } = await pollResourceReady<{ readonly session_id: string }>(
+	const started = await pollResourceReady<HandoffRun>(
 		`${automationPath}/runs/${run.run}`,
 		(row) => typeof row.session_id === "string",
 	)
-	expect(await helpers.waitForSession(session, () => true)).toMatchObject({
+	expect(started).toMatchObject({ id: run.id, run: run.run, session_id: run.session_id })
+	const session = started.session_id
+	if (session === null) {
+		throw new Error("The handoff run did not start a Session.")
+	}
+	const publishedSession = await pollResourceReady<typeof SessionResource.Encoded>(
+		`/v1/sessions/${session}`,
+	)
+	expect(publishedSession).toMatchObject({
+		agent: { id: agent.id, version: 1, harness: engine.harness },
 		environment_id: environment.id,
+	})
+	expect(publishedSession.resources.find(({ type }) => type === "artifact")).toMatchObject({
+		artifact_id: inputArtifact.id,
+		version: 1,
 	})
 	const stopped = async () => {
 		const events = await listAllEvents(session)
@@ -379,6 +444,22 @@ export const runProductJourney = async (
 	)
 	expect(rows.status).toBe(200)
 	expect(rows.body.data.map(({ data }) => data)).toEqual([artifactData])
+	const original = await apiFetch(
+		`/v1/artifacts/${inputArtifact.id}/versions/1/content?file=${inputArtifactPath}`,
+	)
+	expect(original.status).toBe(200)
+	expect(Buffer.from(await original.arrayBuffer())).toEqual(Buffer.from(inputArtifactText))
+	const outputs = await outputsAt(session, 1)
+	expect(outputs).toMatchObject({ turn: 1, status: "saved", skipped: [] })
+	expect(outputs.files.map(({ origin }) => origin)).toMatchObject([{ path: artifactPath, turn: 1 }])
+	const [output] = outputs.files
+	if (output === undefined) {
+		throw new Error("The handoff did not publish the automatically captured Session File.")
+	}
+	expect(await fileBytes(output.id)).toEqual(Buffer.from(artifactText))
+	const runs = await apiJson<{ readonly data: ReadonlyArray<HandoffRun> }>(`${automationPath}/runs`)
+	expect(runs.status).toBe(200)
+	expect(runs.body.data).toMatchObject([{ id: run.id, run: run.run, session_id: session }])
 	await expect
 		.poll(() => storedMemories(memory.id))
 		.toEqual({
