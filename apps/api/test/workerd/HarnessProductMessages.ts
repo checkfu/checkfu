@@ -46,7 +46,7 @@ export const productModelAnswer = (body: string, native = false, prompt?: string
 			const result = results.find(({ tool_use_id }) => tool_use_id === id)
 			return result === undefined
 				? undefined
-				: { text: JSON.stringify(result.content), isError: result.is_error === true }
+				: { text: modelResultText(result.content), isError: result.is_error === true }
 		},
 		(name) => modelToolName(body, name, native) !== undefined,
 		prompt,

@@ -44,6 +44,7 @@ const echoText = "Report check passed."
 const customText = "Application receipt APP-15."
 const artifactName = "Handoff report"
 const artifactPath = "report.txt"
+const artifactData = { status: "handoff-complete", checks: 7 }
 const artifactText =
 	[
 		productJourneyRepoText,
@@ -118,6 +119,11 @@ const handoffSteps: ReadonlyArray<Step> = [
 		input: { name: artifactName, directory: "/mnt/session/outputs" },
 		expected: `Saved "${artifactName}"`,
 	},
+	{
+		name: "artifact_data",
+		input: { name: artifactName, collection: "handoffs", operation: "add", data: artifactData },
+		expected: artifactData.status,
+	},
 ]
 
 export const productPrompt = (includes: (prompt: string) => boolean) =>
@@ -134,6 +140,7 @@ export const productJourneyStep = (
 	| { readonly text: string }
 	| { readonly tool: string; readonly input: Schema.JsonObject; readonly id: string } => {
 	const steps = prompt === automationTriggerPrompt ? triggerSteps : handoffSteps
+	let artifactReply: string | undefined
 	for (const [index, step] of steps.entries()) {
 		const id = `toolu_handoff_${index}`
 		const result = resultFor(id, index)
@@ -149,10 +156,10 @@ export const productJourneyStep = (
 			return { text: `Unexpected ${step.name} result: ${result.text}` }
 		}
 		if (step.name === "save_artifact") {
-			return { text: result.text }
+			artifactReply = result.text
 		}
 	}
-	return { text: automationTriggerReply }
+	return { text: artifactReply ?? automationTriggerReply }
 }
 
 export interface AutomationHandoffActions {
@@ -326,6 +333,7 @@ export const runProductJourney = async (
 		toolUses.filter(({ name, input }) => name === "write" && input?.["path"] === scriptPath),
 	).toEqual([])
 	const answer = events.findLast(({ type }) => type === "agent.message")?.content?.[0]?.text ?? ""
+	expect(answer).toMatch(/^Saved "Handoff report" as artifact /u)
 	const artifact = /art_[0-9a-f]{32}/u.exec(answer)?.[0]
 	if (artifact === undefined) {
 		throw new Error(`The handoff reply did not identify its saved Artifact. ${answer}`)
@@ -333,6 +341,11 @@ export const runProductJourney = async (
 	const saved = await apiJson(`/v1/artifacts/${artifact}/versions/1/file?file=${artifactPath}`)
 	expect(saved.status).toBe(200)
 	expect(saved.body).toMatchObject({ content: artifactText, encoding: "utf8" })
+	const rows = await apiJson<{ readonly data: ReadonlyArray<{ readonly data: Schema.Json }> }>(
+		`/v1/artifacts/${artifact}/data/handoffs`,
+	)
+	expect(rows.status).toBe(200)
+	expect(rows.body.data.map(({ data }) => data)).toEqual([artifactData])
 	await expect
 		.poll(() => storedMemories(memory.id))
 		.toEqual({
