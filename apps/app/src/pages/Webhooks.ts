@@ -27,6 +27,7 @@ import type { JsonWebhook, JsonWebhookDelivery } from "../api.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { signInSearch } from "../return-to.ts"
+import { WebhookSigningSecret } from "./WebhookSigningSecret.ts"
 
 const styles = stylex.create({
 	root: { display: "contents" },
@@ -195,16 +196,22 @@ class ListWebhooks extends Query.InfiniteService<ListWebhooks>()("dashboard/List
 
 class ReadWebhook extends Query.Service<ReadWebhook>()("dashboard/ReadWebhook", {
 	args: { endpoint: Schema.String },
-	success: Schema.Struct({ ...Endpoint.fields, url: Schema.String }),
+	success: Schema.Struct({
+		...Endpoint.fields,
+		url: Schema.String,
+		previousExpiresAt: Schema.NullOr(Schema.String),
+	}),
 	error: ReadFailure,
 	staleTime: 0,
 }) {
 	static readonly layer = this.toLayer(({ endpoint }) =>
 		Effect.tryPromise({
 			try: (signal) =>
-				checkfu.webhooks
-					.retrieve(endpoint, signal)
-					.then((webhook) => ({ ...endpointOf(webhook), url: webhook.url })),
+				checkfu.webhooks.retrieve(endpoint, signal).then((webhook) => ({
+					...endpointOf(webhook),
+					url: webhook.url,
+					previousExpiresAt: webhook.previous_secret_expires_at,
+				})),
 			catch: failure,
 		}),
 	)
@@ -959,6 +966,11 @@ export const Webhooks = Html.component({
 											"Could not confirm the test delivery. Check delivery history before sending another test.",
 										])
 									: null,
+								WebhookSigningSecret(h, {
+									key: endpoint.id,
+									props: { endpoint: endpoint.id, previousExpiresAt: endpoint.previousExpiresAt },
+									onEmit: { Changed: () => WebhooksMessage.ClickedRetryEndpoint() },
+								}),
 								h.section.attrs({ "aria-label": "Deliveries", ...sx(styles.section) }).children(
 									h.div.attrs(sx(styles.toolbar)).children(
 										h.h2.attrs(sx(ui.medium)).children("Deliveries"),
