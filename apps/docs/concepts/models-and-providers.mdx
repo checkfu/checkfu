@@ -66,3 +66,5 @@ export CHECKFU_PROVIDERS='{"vercel":{"name":"Vercel AI Gateway","format":"openai
 export CHECKFU_PROVIDER_SECRET_VERCEL_API_KEY=...
 checkfu deploy
 ```
+
+For Codex, set the same gateway entry to `openai-responses` with the `/v1` base URL. For Claude Code, OpenCode, or a DeepSeek V4.1 Flash model in the DeepSeek harness, set the format to `anthropic-messages`, use `https://ai-gateway.vercel.sh` as the base URL, and set `"auth": {"type": "bearer", "env": "CHECKFU_PROVIDER_SECRET_VERCEL_API_KEY"}` in place of `api_key_env`. Choose a model that Vercel lists for the selected protocol, such as `vercel/deepseek/deepseek-v4.1-flash` for the DeepSeek harness. [Vercel Anthropic Messages API](https://vercel.com/docs/ai-gateway/sdks-and-apis/anthropic-messages-api)
