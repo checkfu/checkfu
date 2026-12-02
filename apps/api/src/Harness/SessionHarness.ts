@@ -620,7 +620,10 @@ export const SessionHarnessLive = boundedHarness(
 					const machine = describeMachineCredentials(machineCredentials)
 					const systemContext = [mounts, machine, args.system_context].filter(Boolean).join("\n\n")
 
-					const toolServers = [...version.mcp_servers, ...openApiServers(version.tools)]
+					const toolServers =
+						version.replies_only === true
+							? []
+							: [...version.mcp_servers, ...openApiServers(version.tools)]
 					const mcp =
 						toolServers.length === 0 || !sessionWasAdmitted(yield* sessions.get(args.session_id))
 							? undefined
@@ -653,10 +656,14 @@ export const SessionHarnessLive = boundedHarness(
 										)?.networking ?? null,
 								}
 
-					const tools = version.tools.length === 0 ? undefined : encodeAgentTools(version.tools)
+					const tools =
+						version.replies_only === true || version.tools.length === 0
+							? undefined
+							: encodeAgentTools(version.tools)
 
 					const request: HarnessTurnRequest = {
 						...(harness === "pi" ? {} : { harness }),
+						...(version.replies_only === true ? { repliesOnly: true as const } : {}),
 						operationId,
 						turn: args.turn,
 						provider: resolved.provider,

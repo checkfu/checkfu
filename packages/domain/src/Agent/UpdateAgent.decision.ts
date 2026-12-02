@@ -24,10 +24,12 @@ export class UpdateAgentDecision extends Domain.Decision(UpdateAgent, {
 			})
 		}
 		const configuration = cmd.configuration
+		const repliesOnly = configuration.replies_only ?? head.replies_only
 		if (
 			[
 				configuration.name === head.name,
 				configuration.harness === head.harness,
+				(repliesOnly === true) === (head.replies_only === true),
 				configuration.model.id === head.model_id,
 				configuration.model.provider_credential_id === head.provider_credential_id,
 				configuration.system === (head.has_system ? head.system : null),
@@ -45,6 +47,7 @@ export class UpdateAgentDecision extends Domain.Decision(UpdateAgent, {
 					version: head.version + 1,
 					version_id: cmd.next_version_id,
 					...configuration,
+					...(repliesOnly === undefined ? {} : { replies_only: repliesOnly }),
 				}),
 			),
 		]
@@ -57,6 +60,8 @@ export class UpdateAgentDecision extends Domain.Decision(UpdateAgent, {
 			const unchanged = [
 				config.name === before.agent.name,
 				config.harness === before.agent.harness,
+				((config.replies_only ?? before.agent.replies_only) === true) ===
+					(before.agent.replies_only === true),
 				config.model.id === before.agent.model_id,
 				config.model.provider_credential_id === before.agent.provider_credential_id,
 				config.system === (before.agent.has_system ? before.agent.system : null),
@@ -80,6 +85,7 @@ export class UpdateAgentDecision extends Domain.Decision(UpdateAgent, {
 						after.agent.current_version_id === command.next_version_id,
 						after.agent.name === config.name,
 						after.agent.harness === config.harness,
+						after.agent.replies_only === (config.replies_only ?? before.agent.replies_only),
 						after.agent.model_id === config.model.id,
 						after.agent.provider_credential_id === config.model.provider_credential_id,
 						after.agent.has_system === (config.system !== null),
@@ -99,6 +105,8 @@ export class UpdateAgentDecision extends Domain.Decision(UpdateAgent, {
 				before.agent.status !== "active",
 				config.name !== before.agent.name,
 				config.harness !== before.agent.harness,
+				((config.replies_only ?? before.agent.replies_only) === true) !==
+					(before.agent.replies_only === true),
 				config.model.id !== before.agent.model_id,
 				config.model.provider_credential_id !== before.agent.provider_credential_id,
 				config.system !== (before.agent.has_system ? before.agent.system : null),

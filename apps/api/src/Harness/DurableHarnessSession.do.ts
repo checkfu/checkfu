@@ -8,6 +8,7 @@ import { makeProviderCredentialClient } from "../Connection/ProviderCredentialCl
 import { PROVIDER_CREDENTIAL_REGISTRY } from "../Connection/ProviderCredentialRegistry.ts"
 import { placedStub, placement } from "../Placement.ts"
 import type { ModelUsage } from "@checkfu/domain/Session/SessionTypes"
+import { withRepliesOnly } from "./HarnessTools.ts"
 import type { HarnessToolHost } from "./HarnessTools.ts"
 import { makeManagedToolHost } from "./ManagedToolHost.ts"
 import { makeHarnessToolActions } from "./ToolActions.ts"
@@ -46,6 +47,7 @@ import { cancelOpenCodeOperation } from "./OpenCodeToolPauses.ts"
 import { makeHarnessUsageReceipts } from "./HarnessUsageReceipts.ts"
 import { makeTurnPreviews } from "./TurnPreviews.ts"
 import type { PreviewPacket } from "./TurnPreviews.ts"
+import { ModelSpendRefused } from "../Pi/ModelUsageCalls.ts"
 import type { ModelUsageRecorder } from "../Pi/ModelUsageCalls.ts"
 
 const CODEMODE_LOADER = "CODEMODE_LOADER"
@@ -142,6 +144,9 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 					begin: async (input) => {
 						const result = await run(api.beginModelUsage(input).pipe(Effect.retry({ times: 2 })))
 						if (!result.ok) {
+							if (result.stop_reason !== undefined) {
+								throw new ModelSpendRefused({ reason: result.stop_reason })
+							}
 							throw new Error("Model usage admission refused.")
 						}
 					},
@@ -232,13 +237,15 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 								}),
 						})
 						const { withHarnessCodeMode } = await import("./HarnessCodeMode.ts")
-						const tools = withHarnessCodeMode({
-							host: managedTools,
-							actions,
-							readRequest: (id) => alternate.request(id),
-							storage,
-							loader: () => workspaceScriptLoader(workerEnv),
-						})
+						const tools = withRepliesOnly(
+							withHarnessCodeMode({
+								host: managedTools,
+								actions,
+								readRequest: (id) => alternate.request(id),
+								storage,
+								loader: () => workspaceScriptLoader(workerEnv),
+							}),
+						)
 						const seedKey = "harness-published-seed"
 						const publishedSeed =
 							storage.kv.get<ReadonlyArray<PublishedTurn>>(seedKey) ?? first.published

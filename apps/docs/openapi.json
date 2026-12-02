@@ -418,6 +418,9 @@
 											"type": "string",
 											"minLength": 1
 										},
+										"replies_only": {
+											"type": "boolean"
+										},
 										"model": {
 											"type": "object",
 											"properties": {
@@ -1373,6 +1376,10 @@
 										"maxLength": 256,
 										"description": "Human-readable agent name"
 									},
+									"replies_only": {
+										"type": "boolean",
+										"description": "Run turns without advertising or executing Checkfu Session tools. Defaults to false."
+									},
 									"harness": {
 										"type": "string",
 										"enum": [
@@ -2166,6 +2173,9 @@
 													"harness": {
 														"type": "string",
 														"minLength": 1
+													},
+													"replies_only": {
+														"type": "boolean"
 													},
 													"model": {
 														"type": "object",
@@ -3095,6 +3105,9 @@
 											"type": "string",
 											"minLength": 1
 										},
+										"replies_only": {
+											"type": "boolean"
+										},
 										"model": {
 											"type": "object",
 											"properties": {
@@ -3987,6 +4000,9 @@
 										"harness": {
 											"type": "string",
 											"minLength": 1
+										},
+										"replies_only": {
+											"type": "boolean"
 										},
 										"model": {
 											"type": "object",
@@ -4955,6 +4971,10 @@
 										"maxLength": 256,
 										"description": "Updated agent name"
 									},
+									"replies_only": {
+										"type": "boolean",
+										"description": "Run turns without advertising or executing Checkfu Session tools. Defaults to false."
+									},
 									"harness": {
 										"type": "string",
 										"enum": [
@@ -5743,6 +5763,9 @@
 													"harness": {
 														"type": "string",
 														"minLength": 1
+													},
+													"replies_only": {
+														"type": "boolean"
 													},
 													"model": {
 														"type": "object",
@@ -6673,6 +6696,9 @@
 										"harness": {
 											"type": "string",
 											"minLength": 1
+										},
+										"replies_only": {
+											"type": "boolean"
 										},
 										"model": {
 											"type": "object",

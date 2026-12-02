@@ -33,6 +33,7 @@ export const Message = UiSchema.TaggedEnum({
 	RemoveBinding: { name: Schema.String },
 	More: { kind: Kind },
 	Retry: { kind: Kind },
+	RefreshChoices: {},
 	RetryAgent: {},
 	RetryEnvironment: {},
 	RetryMounts: {},

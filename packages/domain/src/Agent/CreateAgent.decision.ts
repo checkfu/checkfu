@@ -17,6 +17,7 @@ export class CreateAgentDecision extends Domain.Decision(CreateAgent, {
 					version_id: cmd.version_id,
 					name: cmd.name,
 					harness: cmd.harness,
+					...(cmd.replies_only === undefined ? {} : { replies_only: cmd.replies_only }),
 					model: cmd.model,
 					system: cmd.system,
 					description: cmd.description,
@@ -35,6 +36,7 @@ export class CreateAgentDecision extends Domain.Decision(CreateAgent, {
 				after.agent.version === 1,
 				after.agent.current_version_id === command.version_id,
 				after.agent.harness === command.harness,
+				after.agent.replies_only === command.replies_only,
 			].every((ok) => ok),
 		NewAgentKeepsItsDeclaredServers: ({ before, after, command }) =>
 			before.agent.status !== "" || after.agent.mcp_servers === command.mcp_servers,

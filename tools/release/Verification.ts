@@ -268,6 +268,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "This journey exercises the dashboard's setup form and one-time secret display",
 	},
 	{
+		id: "browser-outbound-webhook-delivery-controls",
+		group: "browser",
+		file: suite.browserOutboundWebhook,
+		promise:
+			"Recover a redirect-disabled webhook after a lost resume reply, send one new delivery, and pause while retaining its history",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome and production Dashboard and HTTP/domain handlers, with an instrumented receiver and independent API reads of endpoint state and delivery history.",
+		notApplicable: "This journey exercises dashboard delivery controls",
+	},
+	{
 		id: "browser-outbound-webhook",
 		group: "browser",
 		file: suite.browserOutboundWebhook,
@@ -673,7 +684,8 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "browser-automation-preview",
 		group: "browser",
 		file: suite.automationPreviewBrowser,
-		promise: "Preview the next local firings before saving a schedule that crosses daylight saving",
+		promise:
+			"Draft and preview a schedule that crosses daylight saving before setup, then save it with the first Agent and Environment",
 		surfaces: ["ui"],
 		notApplicable: "The dashboard previews upcoming firings in the unsaved form",
 		boundary:
@@ -957,6 +969,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Chrome drives the built Agent form and Session composer over Workerd. Separate harness and provider fixtures confirm which model was dispatched.",
 	},
 	{
+		id: "pi-replies-only-restart",
+		group: "project",
+		file: suite.project,
+		promise: "Keep a pinned Pi Agent replies-only after restarting its Session runtime",
+		surfaces: ["api"],
+		boundary:
+			"authenticated HTTP, the same Workerd stage and retained Session, a scripted model recording tool declarations, and a default Agent that writes a control file",
+		notApplicable:
+			"The fixture drives the Workerd restart and verifies the resulting model requests through the API",
+	},
+	{
 		id: "model-request-accounting",
 		notApplicable:
 			"Provider dispatch and durable receipts are server behavior; client queries and UI rendering have separate journeys",
@@ -1154,6 +1177,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		boundary:
 			"Chrome, production dashboard build, real Worker handler and API domain, loopback origin",
+	},
+	{
+		id: "browser-memory-create",
+		group: "browser",
+		file: suite.browserMemory,
+		promise: "Create a store and open the newly saved memory in Chrome",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome, dashboard Worker and HTTP/domain; an independent SDK read confirms the store, note identity, path and exact content",
+		notApplicable: "Opening the new entry is a dashboard navigation behavior",
 	},
 	{
 		id: "browser-memory-conflict",
@@ -1541,6 +1574,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		boundary:
 			"Chrome selects the Environment, authors the mounts and tool policy, follows the run, submits the tool result, and opens the saved file preview. Workerd executes the setup script and independent API reads confirm the saved Memory and Artifact.",
+	},
+	{
+		id: "harness-replies-only",
+		feature: "session-runtime-context",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise:
+			"Keep replies-only Agents free of Session tool use across every harness, a restart, and a runtime change",
+		surfaces: ["api"],
+		boundary:
+			"Authenticated HTTP through actual Workers and SDK containers. Independent providers see no Session tools. The BYOH reference keeps metered model access, and the external MCP server receives zero calls.",
 	},
 	{
 		id: "harness-live-previews",

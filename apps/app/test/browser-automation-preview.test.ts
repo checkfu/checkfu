@@ -11,7 +11,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"previews local firing times before saving a schedule that crosses daylight saving",
+	"drafts a schedule in an empty workspace and keeps the expected local times after setup",
 	{ timeout: 75_000, tags: ["acceptance", "browser-automation-preview"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to verify the schedule in Chrome")
@@ -37,12 +37,6 @@ it.skipIf(!required && !chrome)(
 							apiKey: TEST_API_KEY,
 							fetch: apiFetch,
 						})
-						await client.waitForPending(
-							await client.agents.create({ name: "Reading list helper", model: "fixture" }),
-						)
-						await client.waitForPending(
-							await client.environments.create({ name: "Reading list workspace" }),
-						)
 						const writes = () =>
 							apiRequests.filter(
 								(request) =>
@@ -98,6 +92,12 @@ it.skipIf(!required && !chrome)(
 								await send("Page.navigate", { url: origin + "/automations/new" })
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
+								await until(
+									() =>
+										evaluate<boolean>(`["/agents/new", "/environments/new"].every(path =>
+										document.querySelector('a[href="' + path + '"][target="_blank"]') !== null)`),
+									"both setup links to open alongside the automation draft",
+								)
 								await fill("Name", "Daily reading list")
 								await fill("Message", "Review the reading list.")
 								await fill("Schedule", "0 9 * * *")
@@ -126,7 +126,20 @@ it.skipIf(!required && !chrome)(
 									newYork.map((at) => at.replace(":00.000Z", ":30.000Z")),
 								)
 								expect((await preview()).every(({ label }) => label.includes("9:00:30"))).toBe(true)
+								expect(
+									await evaluate<boolean>(
+										`Array.from(document.querySelectorAll("button")).some(button =>
+										button.textContent.trim() === "Create automation" && button.disabled)`,
+									),
+								).toBe(true)
 								expect(writes()).toHaveLength(0)
+								const agent = await client.waitForPending(
+									await client.agents.create({ name: "Reading list helper", model: "fixture" }),
+								)
+								const environment = await client.waitForPending(
+									await client.environments.create({ name: "Reading list workspace" }),
+								)
+								await click("Refresh choices")
 								await click("Create automation")
 								const id = await until(
 									() =>
@@ -136,6 +149,17 @@ it.skipIf(!required && !chrome)(
 									"the newly saved automation",
 								)
 								const saved = await client.automations.retrieve(id)
+								expect(saved).toMatchObject({
+									name: "Daily reading list",
+									agent: { id: agent.id, version: agent.version },
+									environment_id: environment.id,
+									initial_events: [
+										{
+											type: "user.message",
+											content: [{ type: "text", text: "Review the reading list." }],
+										},
+									],
+								})
 								expect(saved.schedule).toEqual({
 									type: "cron",
 									expression: "30 0 9 * * *",

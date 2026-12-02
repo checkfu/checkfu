@@ -474,6 +474,7 @@ export const AgentSnapshot = Schema.Struct({
 	current_version_id: AgentVersionId,
 	name: AgentName,
 	harness: NonEmptyString,
+	replies_only: Schema.optionalKey(Schema.Boolean),
 	model: AgentModelWithCredential,
 	system: Schema.NullOr(AgentSystem),
 	description: Schema.NullOr(AgentDescription),

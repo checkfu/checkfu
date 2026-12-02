@@ -45,6 +45,7 @@ const open = async (
 		method: string,
 		owner: string,
 	) => ReturnType<Parameters<typeof stubApi>[0]>,
+	entries: ReadonlyArray<JsonMemoryEntry & { content: string; version: number }> = [],
 ) => {
 	const requested: Array<string | null> = []
 	const stores = new Map<string, JsonMemoryStore>([
@@ -53,6 +54,13 @@ const open = async (
 	])
 	const requests = stubApi(({ path, method }) => {
 		const url = new URL(path, "https://dashboard.test")
+		const entry = entries.find(
+			({ id, memory_store_id }) =>
+				url.pathname === `/v1/memory_stores/${memory_store_id}/memories/${id}`,
+		)
+		if (method === "GET" && entry !== undefined) {
+			return { body: entry }
+		}
 		for (const [id, saved] of stores) {
 			const base = "/v1/memory_stores/" + id
 			if (url.pathname === base) {
@@ -98,17 +106,21 @@ const changeStore = (page: Awaited<ReturnType<typeof open>>, id: string) =>
 	page.navigate(`/memory-stores/${id}`)
 
 it("isolates drafts between stores and preserves a draft across refresh and paging", async () => {
-	const page = await open((cursor, method, owner) => {
-		if (method === "POST") {
-			return { status: 201, body: { ...row(3, owner), content: "Other content", version: 1 } }
-		}
-		return {
-			body: {
-				data: [row(cursor === null ? 1 : 2, owner)],
-				next_page: cursor === null ? "2" : null,
-			},
-		}
-	})
+	const saved = { ...row(3, other.id), path: "/other.md", content: "Other content", version: 1 }
+	const page = await open(
+		(cursor, method, owner) => {
+			if (method === "POST") {
+				return { status: 201, body: saved }
+			}
+			return {
+				body: {
+					data: [row(cursor === null ? 1 : 2, owner)],
+					next_page: cursor === null ? "2" : null,
+				},
+			}
+		},
+		[saved],
+	)
 	const path = () => page.container.querySelector("input")
 	const content = () => page.container.querySelector("textarea")
 	await type(path(), "/private-note.md")
@@ -125,7 +137,7 @@ it("isolates drafts between stores and preserves a draft across refresh and pagi
 	expect(path()?.value).toBe("/other.md")
 	expect(content()?.value).toBe("Other content")
 	await submit(page.container.querySelector("form"))
-	await settle()
+	await page.findByRole("heading", { name: saved.path })
 	expect(
 		page.requests
 			.filter(({ method }) => method === "POST")
@@ -136,6 +148,8 @@ it("isolates drafts between stores and preserves a draft across refresh and pagi
 			body: { path: "/other.md", content: "Other content" },
 		},
 	])
+	await click(page.getByRole("link", { name: other.name }))
+	await page.findByRole("heading", { name: other.name })
 	await type(path(), "/disappears-after-archive.md")
 	page.archive(other.id)
 	await refreshFromVisibility()
@@ -282,20 +296,26 @@ it("keeps existing rows if a continuation fails and lets the operator retry it",
 	expect(page.requested).toEqual([null, "2", "2"])
 })
 
-it("refreshes the open store listing after adding a memory", async () => {
+it("opens the new memory and shows it when the user returns to the store", async () => {
 	let created = false
-	const page = await open((_cursor, method) => {
-		if (method === "POST") {
-			created = true
-			return { status: 201, body: { ...row(2), content: "Remember it.", version: 1 } }
-		}
-		return { body: { data: created ? [row(1), row(2)] : [row(1)], next_page: null } }
-	})
+	const saved = { ...row(2), content: "Remember it.", version: 1 }
+	const page = await open(
+		(_cursor, method) => {
+			if (method === "POST") {
+				created = true
+				return { status: 201, body: saved }
+			}
+			return { body: { data: created ? [row(1), row(2)] : [row(1)], next_page: null } }
+		},
+		[saved],
+	)
 	await type(page.container.querySelector("input"), "/note-2.md")
 	await type(page.container.querySelector("textarea"), "Remember it.")
 	await submit(page.container.querySelector("form"))
-	expect(await page.findByText("/note-2.md")).toBeDefined()
-	expect(page.requested).toEqual([null, null])
+	await page.findByRole("heading", { name: saved.path })
+	expect(page.container.querySelector("textarea")?.value).toBe(saved.content)
+	await click(page.getByRole("link", { name: store.name }))
+	expect(await page.findByRole("link", { name: saved.path })).toBeDefined()
 })
 
 it("keeps the first row visible while a continuation waits and cancels it on navigation", async () => {

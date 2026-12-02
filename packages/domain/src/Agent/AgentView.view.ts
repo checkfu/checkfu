@@ -13,7 +13,7 @@ export const AgentSnapshot = Schema.Struct({
 export type AgentSnapshot = typeof AgentSnapshot.Type
 
 export class AgentView extends Domain.View("AgentView", {
-	version: 10,
+	version: 11,
 	from: [Agent],
 	key: Agent,
 	state: Schema.NullOr(AgentSnapshot),
@@ -26,6 +26,7 @@ export class AgentView extends Domain.View("AgentView", {
 			current_version_id: e.version_id,
 			name: e.name,
 			harness: e.harness,
+			...(e.replies_only === undefined ? {} : { replies_only: e.replies_only }),
 			model: e.model,
 			system: e.system,
 			description: e.description,
@@ -45,6 +46,7 @@ export class AgentView extends Domain.View("AgentView", {
 						current_version_id: e.version_id,
 						name: e.name,
 						harness: e.harness,
+						...(e.replies_only === undefined ? {} : { replies_only: e.replies_only }),
 						model: e.model,
 						system: e.system,
 						description: e.description,

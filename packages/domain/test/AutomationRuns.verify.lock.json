@@ -12,7 +12,7 @@
 			},
 			"Agent.ConfigurationIsStableWithinAVersion": {
 				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.status === \"\",\n\t\t\t\tafter.version !== before.version,\n\t\t\t\t[\n\t\t\t\t\tafter.current_version_id === before.current_version_id,\n\t\t\t\t\tafter.name === before.name,\n\t\t\t\t\tafter.harness === before.harness,\n\t\t\t\t\tafter.model_id === before.model_id,\n\t\t\t\t\tafter.provider_credential_id === before.provider_credential_id,\n\t\t\t\t\tafter.has_system === before.has_system,\n\t\t\t\t\tafter.system === before.system,\n\t\t\t\t\tafter.has_description === before.has_description,\n\t\t\t\t\tafter.description === before.description,\n\t\t\t\t\tafter.mcp_servers === before.mcp_servers,\n\t\t\t\t\tafter.tools === before.tools,\n\t\t\t\t\tafter.metadata === before.metadata,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.status === \"\",\n\t\t\t\tafter.version !== before.version,\n\t\t\t\t[\n\t\t\t\t\tafter.current_version_id === before.current_version_id,\n\t\t\t\t\tafter.name === before.name,\n\t\t\t\t\tafter.harness === before.harness,\n\t\t\t\t\tafter.replies_only === before.replies_only,\n\t\t\t\t\tafter.model_id === before.model_id,\n\t\t\t\t\tafter.provider_credential_id === before.provider_credential_id,\n\t\t\t\t\tafter.has_system === before.has_system,\n\t\t\t\t\tafter.system === before.system,\n\t\t\t\t\tafter.has_description === before.has_description,\n\t\t\t\t\tafter.description === before.description,\n\t\t\t\t\tafter.mcp_servers === before.mcp_servers,\n\t\t\t\t\tafter.tools === before.tools,\n\t\t\t\t\tafter.metadata === before.metadata,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
 			},
 			"Agent.CreatedAgentNeverReturnsToUninitialized": {
 				"kind": "transition",
@@ -20,7 +20,7 @@
 			},
 			"Agent.ArchivedAgentStaysArchived": {
 				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.status !== \"archived\",\n\t\t\t\t[\n\t\t\t\t\tafter.status === \"archived\",\n\t\t\t\t\tafter.version === before.version,\n\t\t\t\t\tafter.current_version_id === before.current_version_id,\n\t\t\t\t\tafter.name === before.name,\n\t\t\t\t\tafter.harness === before.harness,\n\t\t\t\t\tafter.model_id === before.model_id,\n\t\t\t\t\tafter.provider_credential_id === before.provider_credential_id,\n\t\t\t\t\tafter.has_system === before.has_system,\n\t\t\t\t\tafter.system === before.system,\n\t\t\t\t\tafter.has_description === before.has_description,\n\t\t\t\t\tafter.description === before.description,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.status !== \"archived\",\n\t\t\t\t[\n\t\t\t\t\tafter.status === \"archived\",\n\t\t\t\t\tafter.version === before.version,\n\t\t\t\t\tafter.current_version_id === before.current_version_id,\n\t\t\t\t\tafter.name === before.name,\n\t\t\t\t\tafter.harness === before.harness,\n\t\t\t\t\tafter.replies_only === before.replies_only,\n\t\t\t\t\tafter.model_id === before.model_id,\n\t\t\t\t\tafter.provider_credential_id === before.provider_credential_id,\n\t\t\t\t\tafter.has_system === before.has_system,\n\t\t\t\t\tafter.system === before.system,\n\t\t\t\t\tafter.has_description === before.has_description,\n\t\t\t\t\tafter.description === before.description,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
 			},
 			"Agent.VersionGrowsByOneOrNotAtAll": {
 				"kind": "transition",
@@ -300,7 +300,7 @@
 			},
 			"CreateAgent.NewAgentStartsAtVersionOne": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\t[\n\t\t\t\tbefore.agent.status === \"\",\n\t\t\t\tafter.agent.status === \"active\",\n\t\t\t\tafter.agent.version === 1,\n\t\t\t\tafter.agent.current_version_id === command.version_id,\n\t\t\t\tafter.agent.harness === command.harness,\n\t\t\t].every((ok) => ok)"
+				"source": "({ before, after, command }) =>\n\t\t\t[\n\t\t\t\tbefore.agent.status === \"\",\n\t\t\t\tafter.agent.status === \"active\",\n\t\t\t\tafter.agent.version === 1,\n\t\t\t\tafter.agent.current_version_id === command.version_id,\n\t\t\t\tafter.agent.harness === command.harness,\n\t\t\t\tafter.agent.replies_only === command.replies_only,\n\t\t\t].every((ok) => ok)"
 			},
 			"CreateAgent.NewAgentKeepsItsDeclaredServers": {
 				"kind": "transition",
@@ -465,6 +465,14 @@
 			"Automation.AtMostOneRunIsReportedPerCommand": {
 				"kind": "transition",
 				"source": "({ before, after }) =>\n\t\t\t[after.reported === before.reported, after.reported === before.reported + 1].some((ok) => ok)"
+			},
+			"Session.OnlyTheCurrentTurnCanRecordASpendBlock": {
+				"kind": "transition",
+				"source": "({ before, after, events }) =>\n\t\t\tevents.every(\n\t\t\t\t(event) =>\n\t\t\t\t\tevent._tag !== \"session.model_spend_blocked\" ||\n\t\t\t\t\t(before._tag === \"Running\" &&\n\t\t\t\t\t\t!before.interrupted &&\n\t\t\t\t\t\tbefore.turn === event.turn &&\n\t\t\t\t\t\tafter._tag === \"Running\" &&\n\t\t\t\t\t\tafter.turn === event.turn &&\n\t\t\t\t\t\tafter.model_spend_stop === event.reason),\n\t\t\t)"
+			},
+			"Session.ChangingTheSpendLimitKeepsTheCurrentTurn": {
+				"kind": "transition",
+				"source": "({ before, after, events }) =>\n\t\t\t!events.some((event) => event._tag === \"session.model_spend_limit_changed\") ||\n\t\t\t((before._tag === \"Idle\" || before._tag === \"Running\") &&\n\t\t\t\t(after._tag === \"Idle\" || after._tag === \"Running\") &&\n\t\t\t\tafter._tag === before._tag &&\n\t\t\t\tafter.turn === before.turn)"
 			}
 		}
 	}

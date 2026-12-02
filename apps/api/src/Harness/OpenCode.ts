@@ -196,7 +196,9 @@ export const openOpenCode = async (options: {
 						build: {
 							system: [
 								options.first.system,
-								`Use Checkfu's workspace tools for files and commands. Files saved in ${SESSION_OUTPUTS_PATH} are collected after the turn.`,
+								options.first.repliesOnly === true
+									? undefined
+									: `Use Checkfu's workspace tools for files and commands. Files saved in ${SESSION_OUTPUTS_PATH} are collected after the turn.`,
 							]
 								.filter(Boolean)
 								.join("\n\n"),
