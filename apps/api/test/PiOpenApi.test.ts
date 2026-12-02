@@ -1,6 +1,7 @@
 import type { OpenApiToolset } from "@checkfu/domain/Mcp/McpServers"
 import { resolveMcpServerCredentials } from "@checkfu/domain/Mcp/McpServers"
 import { describe, expect, it } from "@effect/vitest"
+import * as Effect from "effect/Effect"
 import * as Result from "effect/Result"
 import type * as Schema from "effect/Schema"
 import { gateDecision } from "../src/Pi/PiActions.ts"
@@ -8,6 +9,7 @@ import { makeSessionMcp } from "../src/Pi/PiMcpSession.ts"
 import type { SessionVaults } from "../src/Pi/PiMcpSession.ts"
 import { MAX_API_RESPONSE_BYTES } from "../src/OpenApi/OpenApiCall.ts"
 import type { ApiRequest } from "../src/OpenApi/OpenApiCall.ts"
+import { importOpenApi } from "../src/OpenApi/OpenApiImport.ts"
 
 const BASE = "https://api.example.com/v1"
 
@@ -41,7 +43,7 @@ const toolset = (overrides: Partial<OpenApiToolset> = {}): OpenApiToolset => ({
 })
 
 const session = (options: {
-	readonly answer?: () => Response
+	readonly answer?: (request: Request) => Response
 	readonly credential?: { readonly vault_id: string; readonly credential_id: string }
 	readonly hosts?: ReadonlyArray<string>
 	readonly tools?: ReadonlyArray<OpenApiToolset>
@@ -67,9 +69,10 @@ const session = (options: {
 		admittedTurn: () => 1,
 		agentTools: () => options.tools ?? [toolset()],
 		fetch: async (input: RequestInfo | URL) => {
-			fetched.push(input as Request)
+			const request = new Request(input)
+			fetched.push(request)
 			return (
-				options.answer?.() ??
+				options.answer?.(request) ??
 				new Response('{"id":"inv_1"}', { headers: { "content-type": "application/json" } })
 			)
 		},
@@ -303,6 +306,94 @@ describe("an agent's OpenAPI toolset in a session", () => {
 		expect(result).toMatchObject({ isError: true })
 		expect(fetched).toEqual([])
 	})
+
+	it.each(["stored", "imported"] as const)(
+		"requires a representable query collection before dispatching a %s operation",
+		async (source) => {
+			const array = { type: "array", items: { type: "string" } }
+			const required = {
+				name: "requiredTags",
+				description: "",
+				path: "/required",
+				method: "get",
+				parameters: [{ in: "query", name: "tags", required: true, style: "form", explode: true }],
+				input_schema: {
+					type: "object",
+					required: ["query"],
+					properties: {
+						query: { type: "object", required: ["tags"], properties: { tags: array } },
+					},
+				},
+			} as const
+			const optional = {
+				...required,
+				name: "optionalTags",
+				path: "/optional",
+				parameters: [{ in: "query", name: "tags", required: false, style: "form", explode: true }],
+				input_schema: {
+					type: "object",
+					properties: { query: { type: "object", properties: { tags: array } } },
+				},
+			} as const
+			const declaration = (operationId: string, required: boolean) => ({
+				get: {
+					operationId,
+					parameters: [{ in: "query", name: "tags", required, schema: array }],
+					responses: { "200": { description: "ok" } },
+				},
+			})
+			const operations =
+				source === "stored"
+					? [required, optional]
+					: (
+							await Effect.runPromise(
+								importOpenApi({
+									openapi: "3.1.0",
+									info: { title: "Query fixture", version: "1" },
+									paths: {
+										"/required": declaration("requiredTags", true),
+										"/optional": declaration("optionalTags", false),
+									},
+								}),
+							)
+						).operations
+
+			for (const rejectsMissing of [false, true]) {
+				const { call, fetched, vaulted } = session({
+					tools: [toolset({ operations })],
+					answer(request) {
+						const tags = new URL(request.url).searchParams.getAll("tags")
+						return tags.length === 0 && rejectsMissing
+							? Response.json({ error: "Missing tags" }, { status: 400 })
+							: Response.json({ tags })
+					},
+				})
+				expect(await call("mcp__billing__requiredTags", { query: { tags: [] } })).toMatchObject({
+					isError: true,
+					output: [
+						{
+							type: "text",
+							text: 'The required query parameter "tags" needs at least one item or property with its declared serialization.',
+						},
+					],
+				})
+				expect(fetched).toEqual([])
+				expect(vaulted).toEqual([])
+				expect(await call("mcp__billing__optionalTags", {})).toMatchObject({
+					isError: rejectsMissing,
+				})
+				expect(
+					await call("mcp__billing__requiredTags", { query: { tags: ["one"] } }),
+				).toMatchObject({
+					isError: false,
+				})
+				expect(fetched.map(({ url }) => Array.from(new URL(url).searchParams))).toEqual([
+					[],
+					[["tags", "one"]],
+				])
+			}
+		},
+	)
 
 	it("refuses a call the environment's network rules do not allow", async () => {
 		const { call, fetched } = session({ hosts: ["other.example.com"] })

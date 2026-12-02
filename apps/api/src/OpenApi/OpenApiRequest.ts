@@ -249,7 +249,15 @@ export const buildRequest = (
 		for (const spec of declared("query")) {
 			const value = own(queryArgs, spec.name)
 			if (!absent(value, spec)) {
-				query.push(...(yield* queryPairs(spec, value)))
+				const pairs = yield* queryPairs(spec, value)
+				if (spec.required && pairs.length === 0) {
+					return yield* fail(
+						"unsupported_value",
+						`The required query parameter "${spec.name}" needs at least one item or property with its declared serialization.`,
+						spec.name,
+					)
+				}
+				query.push(...pairs)
 			} else if (spec.required) {
 				return yield* fail(
 					"missing_argument",
