@@ -13,6 +13,7 @@ import { AgentToolsText, McpServersText } from "../Mcp/McpServers.ts"
 export const agentConfigurationFields = {
 	name: AgentName,
 	harness: AgentHarness,
+	replies_only: Schema.optionalKey(Schema.Boolean),
 	model: AgentModel,
 	system: Schema.NullOr(AgentSystem),
 	description: Schema.NullOr(AgentDescription),

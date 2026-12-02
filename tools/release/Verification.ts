@@ -888,6 +888,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Chrome drives the built Agent form and Session composer over Workerd. Separate harness and provider fixtures confirm which model was dispatched.",
 	},
 	{
+		id: "pi-replies-only-restart",
+		group: "project",
+		file: suite.project,
+		promise: "Keep a pinned Pi Agent replies-only after restarting its Session runtime",
+		surfaces: ["api"],
+		boundary:
+			"authenticated HTTP, the same Workerd stage and retained Session, a scripted model recording tool declarations, and a default Agent that writes a control file",
+		notApplicable:
+			"The fixture drives the Workerd restart and verifies the resulting model requests through the API",
+	},
+	{
 		id: "model-request-accounting",
 		notApplicable:
 			"Provider dispatch and durable receipts are server behavior; client queries and UI rendering have separate journeys",

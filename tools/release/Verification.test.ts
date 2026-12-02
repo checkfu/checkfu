@@ -193,7 +193,7 @@ it("reports public contract drift as a release blocker with passing journey evid
 })
 
 it("binds the installed-client case without requiring packages for a server-only case in the same group", () => {
-	const ids = ["model-request-accounting", "model-usage-clients"]
+	const ids = ["model-request-accounting", "model-usage-clients", "pi-replies-only-restart"]
 	const run: Evidence = {
 		...execution(),
 		group: "project",
@@ -220,6 +220,7 @@ it("binds the installed-client case without requiring packages for a server-only
 		contract: { baselineDigest: "same", candidateDigest: "same", differences: [] },
 	})
 	expect(report.cases.find(({ id }) => id === ids[0])?.status).toBe("passed")
+	expect(report.cases.find(({ id }) => id === ids[2])?.status).toBe("passed")
 	expect(report.cases.find(({ id }) => id === ids[1])).toMatchObject({
 		status: "unverified",
 		reason: "Installed package evidence does not match the qualified release record",
@@ -924,6 +925,7 @@ it("credits the project interfaces only for the actions each performs", () => {
 		{ id: "oauth-native-recovery", surfaces: [], status: "unverified" },
 		{ id: "private-rpc-roles", surfaces: [], status: "unverified" },
 		{ id: "mounted-memory-stat", surfaces: [], status: "unverified" },
+		{ id: "pi-replies-only-restart", surfaces: ["api"], status: "unverified" },
 		{ id: "model-request-accounting", surfaces: ["api"], status: "unverified" },
 		{ id: "model-usage-clients", surfaces: ["yaml", "cli", "sdk", "mcp"], status: "unverified" },
 		{ id: "authored-project-cli", surfaces: ["yaml", "cli"], status: "passed" },

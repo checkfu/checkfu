@@ -191,7 +191,7 @@ export const configurationFields = (
 	body: Definition["body"] | ReturnType<typeof remoteBody>["body"],
 ) =>
 	kind === "agent"
-		? { mcp_servers: [], tools: [], metadata: {}, ...body }
+		? { mcp_servers: [], tools: [], replies_only: false, metadata: {}, ...body }
 		: kind === "automation"
 			? { ...automationSessionDefaults, ...body }
 			: { metadata: {}, ...body }

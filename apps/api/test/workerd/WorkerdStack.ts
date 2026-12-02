@@ -368,6 +368,7 @@ interface WorkerdDevOptions {
 	readonly oauthProviderUrl?: string
 	readonly canonicalOpenAI?: boolean
 	readonly viteAllowedHost?: string
+	readonly startupTimeoutMs?: number
 	readonly signal?: AbortSignal
 	readonly logs?: Array<string>
 }
@@ -640,7 +641,7 @@ const startAlchemyDevOnce = async (
 		if (readyUrl === null) {
 			rejectReady(new Error(`Timed out waiting for alchemy dev\n${logs.join("")}`))
 		}
-	}, 360_000)
+	}, options?.startupTimeoutMs ?? 360_000)
 
 	let shutdown: Promise<void> | undefined
 	const finish = (force: boolean) =>

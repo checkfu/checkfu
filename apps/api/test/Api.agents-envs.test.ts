@@ -1343,6 +1343,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 											next_version_id: AgentVersionId.make("aver_writer_b_v3"),
 											configuration: {
 												harness: "pi",
+												replies_only: false,
 												metadata: "{}",
 												mcp_servers: NO_MCP_SERVERS,
 												tools: NO_AGENT_TOOLS,
@@ -1372,13 +1373,20 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 						method: "POST",
 						path: "/v1/agents",
 						headers: AUTH_HEADERS,
-						body: { name: "Original v1", model: "gpt-4o-mini", system: "System 1" },
+						body: {
+							name: "Original v1",
+							model: "gpt-4o-mini",
+							system: "System 1",
+							replies_only: true,
+						},
 					})
 					expect(createRes.status).toBe(201)
 					const created = (yield* Effect.promise(() => createRes.json())) as {
 						id: string
 						created_at: string
 					}
+
+					expect(created).toMatchObject({ replies_only: true })
 
 					raceVersion3OnNextAtLeast = true
 					const updateRes = yield* sendRequest(apiFetch, {
@@ -1407,6 +1415,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 						id: created.id,
 						version: 2,
 						name: "Writer A v2",
+						replies_only: true,
 						model: { id: "gpt-4o-mini" },
 						system: "System A",
 						description: "Desc A",
@@ -1422,6 +1431,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					expect(yield* Effect.promise(() => headRes.json())).toMatchObject({
 						version: 3,
 						name: "Writer B v3",
+						replies_only: false,
 						model: { id: "gpt-4o" },
 					})
 				}).pipe(Effect.scoped, Effect.provide(layer)),
