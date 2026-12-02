@@ -1343,10 +1343,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browserSessionNavigation,
 		promise:
-			"Find the conversation and session tools across viewport sizes, then open an agent’s session history and return to the same filtered results",
+			"Read pinned Agent names and revisions, filter Sessions by agent and status, find the conversation and tools across viewport sizes, and return to the same history",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome checks desktop and narrow conversation layouts. The production list opens with 25 sessions and uses a real cursor to find the oldest session. Separate saved Agent revisions verify that the history and return path keep their filters.",
+			"Chrome checks desktop and narrow layouts with production cursors. Renaming an Agent verifies the pinned label. On-demand lookup reaches an archived Agent on the second page, resets the Session cursor, keeps the status filter and returns keyboard focus.",
 		notApplicable: "The session breadcrumb and browser URL belong to the dashboard",
 	},
 	{

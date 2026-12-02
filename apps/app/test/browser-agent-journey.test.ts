@@ -108,7 +108,7 @@ it.skipIf(!required && !chrome)(
 										await until(
 											() =>
 												pinned.evaluate<boolean>(`(() => {
-					const link = ${textLink("Agent v1")};
+					const link = ${textLink(`${agent.name} v${agent.version}`)};
 					if (!link) return false;
 					link.click();
 					return true;

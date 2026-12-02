@@ -9,15 +9,12 @@ import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Option from "effect/Option"
 import { vi } from "vitest"
-import {
-	OpenApiDocumentFetch,
-	importedTools,
-	publicDocumentHost,
-} from "../src/Http/OpenApiTools.ts"
+import { OpenApiDocumentFetch, importedTools } from "../src/Http/OpenApiTools.ts"
 import { CustomToolFaults, OpenApiImporter } from "../src/Http/ToolSchemas.ts"
 import { requestOf } from "../src/OpenApi/OpenApiCall.ts"
 import { importOpenApi } from "../src/OpenApi/OpenApiImport.ts"
 import { buildRequest } from "../src/OpenApi/OpenApiRequest.ts"
+import { publicDocumentHost } from "../src/OpenApi/OpenApiUrl.ts"
 import { customToolFaults } from "../src/Pi/PiToolSchema.ts"
 
 const billing = (parameterSchema: Schema.JsonObject = { type: "string" }): Schema.JsonObject => ({
@@ -464,7 +461,7 @@ describe("diagnosing omitted OpenAPI operations", () => {
 			responses: { "204": { description: "ok" } },
 		},
 	})
-	const document = (paths: Schema.JsonObject): Schema.JsonObject => ({
+	const document = (paths: Schema.JsonObject) => ({
 		openapi: "3.1.0",
 		info: { title: "Billing", version: "1" },
 		servers: [{ url: "https://billing.example.com/v1" }],
@@ -476,6 +473,139 @@ describe("diagnosing omitted OpenAPI operations", () => {
 		name: "billing",
 		document: source,
 		...(include === undefined ? {} : { include: { operations: include } }),
+	})
+
+	it.each(["3.0.3", "3.1.0"])(
+		"only pins implicit operations that serve the chosen base in OpenAPI %s",
+		async (openapi) => {
+			const base = "https://billing.example.com/v1"
+			const v2 = "https://billing.example.com/reports/v2"
+			const v3 = "https://billing.example.com/reports/v3"
+			const get = (operationId: string) => ({ ...getInvoice, operationId })
+			const source = {
+				...document({
+					"/root": { get: get("root") },
+					"/monthly": { servers: [{ url: v2 }], get: get("monthly") },
+					"/annual": {
+						servers: [{ url: base }],
+						get: { ...get("annual"), servers: [{ url: v3 }] },
+					},
+					"/override": {
+						servers: [{ url: v2 }],
+						get: { ...get("override"), servers: [{ url: `${base}/` }] },
+					},
+					"/alternative": {
+						get: {
+							...get("alternative"),
+							servers: [{ url: v2 }, { url: "https://BILLING.example.com:443/v1/" }],
+						},
+					},
+					"/variable": {
+						get: { ...get("variable"), servers: [{ url: `${base}/{region}` }] },
+					},
+					"/empty-path": { servers: [], get: get("emptyPath") },
+					"/empty-operation": {
+						servers: [{ url: base }],
+						get: { ...get("emptyOperation"), servers: [] },
+					},
+					"/prefix": {
+						get: { ...get("prefix"), servers: [{ url: "https://billing.example.com/v10" }] },
+					},
+				}),
+				openapi,
+				servers: [{ url: base }, { url: v2 }],
+			}
+			const urls = async (tool: AgentToolInput) => {
+				const exit = await run([tool])
+				const compiled = Exit.isSuccess(exit) ? exit.value[0] : undefined
+				if (compiled?.type !== "openapi_toolset") {
+					throw new Error("Expected a compiled OpenAPI toolset.")
+				}
+				return Promise.all(
+					compiled.operations.map(async (operation) => ({
+						name: operation.name,
+						url: (await Effect.runPromise(buildRequest(operation, {}, compiled.base_url))).url,
+					})),
+				)
+			}
+			expect(await urls(inline(source))).toEqual([
+				{ name: "root", url: `${base}/root` },
+				{ name: "override", url: `${base}/override` },
+				{ name: "alternative", url: `${base}/alternative` },
+			])
+			expect(await urls(inline(source, ["monthly", "override"]))).toEqual([
+				{ name: "override", url: `${base}/override` },
+			])
+			const staging = "https://staging.example.com/api"
+			expect(
+				await urls({
+					type: "openapi_toolset",
+					name: "billing",
+					document: source,
+					base_url: staging,
+					include: { operations: ["root", "monthly", "annual"] },
+				}),
+			).toEqual([
+				{ name: "root", url: `${staging}/root` },
+				{ name: "monthly", url: `${staging}/monthly` },
+				{ name: "annual", url: `${staging}/annual` },
+			])
+			const detail = await refusal([inline(source, ["monthly"])])
+			expect(detail).toContain("GET /monthly")
+			expect(detail).toContain("Supply an explicit base_url")
+			expect(detail).not.toContain(v2)
+			const redacted = await refusal(
+				[
+					{
+						type: "openapi_toolset",
+						name: "billing",
+						document_url: "https://billing.example.com/api.json",
+						include: { operations: ["monthly"] },
+					},
+				],
+				async () => Response.json(source),
+			)
+			expect(redacted).toContain("offers no operation an agent can call")
+			expect(redacted).not.toContain("/monthly")
+			expect(redacted).not.toContain(v2)
+		},
+	)
+
+	it("checks server declarations on local Path Item references", async () => {
+		const base = "https://billing.example.com/v1"
+		const reports = [{ url: "https://billing.example.com/reports" }]
+		const ref = (name: string) => ({ $ref: `#/components/pathItems/${name}` })
+		const result = await run([
+			inline({
+				...document({
+					"/outer": { ...ref("plain"), servers: reports },
+					"/middle": ref("forwarded"),
+					"/conflict": { ...ref("different"), servers: [{ url: base }] },
+					"/same": { ...ref("same"), servers: [{ url: `${base}/` }] },
+					"/override": { ...ref("overridden"), servers: reports },
+				}),
+				components: {
+					pathItems: {
+						plain: { get: { ...getInvoice, operationId: "outer" } },
+						forwarded: { ...ref("terminal"), servers: reports },
+						terminal: { get: { ...getInvoice, operationId: "middle" } },
+						different: { servers: reports, get: { ...getInvoice, operationId: "conflict" } },
+						same: { servers: [{ url: base }], get: { ...getInvoice, operationId: "same" } },
+						overridden: {
+							servers: [{ url: "https://billing.example.com/elsewhere" }],
+							get: { ...getInvoice, operationId: "override", servers: [{ url: base }] },
+						},
+					},
+				},
+			}),
+		])
+		expect(Exit.isSuccess(result) && result.value[0]).toMatchObject({
+			base_url: base,
+			operations: [
+				{ name: "same", path: "/same" },
+				{ name: "override", path: "/override" },
+			],
+		})
 	})
 
 	it("distinguishes a deliberate selection from a skipped operation in an inline document", async () => {

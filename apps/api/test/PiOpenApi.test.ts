@@ -10,6 +10,7 @@ import type { SessionVaults } from "../src/Pi/PiMcpSession.ts"
 import { MAX_API_RESPONSE_BYTES } from "../src/OpenApi/OpenApiCall.ts"
 import type { ApiRequest } from "../src/OpenApi/OpenApiCall.ts"
 import { importOpenApi } from "../src/OpenApi/OpenApiImport.ts"
+import { negotiateResponse } from "./helpers/NegotiateResponse.ts"
 
 const BASE = "https://api.example.com/v1"
 
@@ -123,6 +124,89 @@ describe("an agent's OpenAPI toolset in a session", () => {
 		expect(fetched[0]?.redirect).toBe("manual")
 		expect(vaulted).toEqual([])
 		expect(result).toMatchObject({ isError: false })
+	})
+
+	const jsonReport = { type: "application/json", body: '"ready"' }
+	const textReport = { type: "text/plain", body: "ready" }
+	const vendorReport = { type: "application/vnd.report+json", body: '"ready"' }
+	it.each([
+		{ name: "JSON", offers: [jsonReport], served: jsonReport, structured: true },
+		{ name: "plain text", offers: [textReport], served: textReport, structured: false },
+		{ name: "vendor JSON", offers: [vendorReport], served: vendorReport, structured: true },
+		{
+			name: "JSON before text",
+			offers: [textReport, jsonReport],
+			served: jsonReport,
+			structured: true,
+		},
+		{
+			name: "text before vendor JSON",
+			offers: [vendorReport, textReport],
+			served: textReport,
+			structured: false,
+		},
+	])("negotiates $name with one imported request", async ({ offers, served, structured }) => {
+		const imported = await Effect.runPromise(
+			importOpenApi({
+				openapi: "3.1.0",
+				info: { title: "Reports", version: "1" },
+				servers: [{ url: BASE }],
+				paths: {
+					"/report": {
+						get: {
+							operationId: "readReport",
+							responses: {
+								"200": {
+									description: "Report status",
+									content: Object.fromEntries(
+										offers.map(({ type }) => [type, { schema: { type: "string" } }]),
+									),
+								},
+							},
+						},
+					},
+				},
+			}),
+		)
+		const { call, fetched, vaulted } = session({
+			tools: [toolset({ operations: imported.operations })],
+			answer: (request) => negotiateResponse(request, offers),
+		})
+		expect(await call("mcp__billing__readReport", {})).toEqual({
+			isError: false,
+			output: [{ type: "text", text: `HTTP 200\ncontent-type: ${served.type}\n\n${served.body}` }],
+			...(structured ? { structuredOutput: "ready" } : {}),
+		})
+		expect(fetched.map(({ method, url }) => [method, url])).toEqual([["GET", `${BASE}/report`]])
+		expect(vaulted).toEqual([])
+	})
+
+	it("negotiates a text reply for a supplied operation without response metadata", async () => {
+		const type = "text/plain; charset=utf-8"
+		const { call, fetched } = session({
+			answer: (request) => negotiateResponse(request, [{ ...textReport, type }]),
+		})
+		expect(await call("mcp__billing__getInvoice", { path: { id: "inv_1" } })).toEqual({
+			isError: false,
+			output: [{ type: "text", text: `HTTP 200\ncontent-type: ${type}\n\nready` }],
+		})
+		expect(fetched).toHaveLength(1)
+	})
+
+	it("returns an upstream 406 for application/octet-stream without repeating the POST", async () => {
+		const invoice = toolset().operations[0]!
+		const { call, fetched } = session({
+			tools: [toolset({ operations: [{ ...invoice, method: "post" }] })],
+			answer: (request) =>
+				negotiateResponse(request, [
+					{ type: "application/octet-stream", body: new Uint8Array([255, 0]) },
+				]),
+		})
+		expect(await call("mcp__billing__getInvoice", { path: { id: "inv_1" } })).toMatchObject({
+			isError: true,
+			output: [{ type: "text", text: expect.stringContaining("HTTP 406") }],
+		})
+		expect(fetched.map(({ method }) => method)).toEqual(["POST"])
 	})
 
 	it.each([

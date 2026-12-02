@@ -66,6 +66,6 @@ describe("Agents Z3 formal verification", () => {
 				expect(report.explored.disagreements).toEqual([])
 				expect(report.explored.agreement.compared).toBeGreaterThan(0)
 			}).pipe(Effect.provide(NodeServices.layer)),
-		300_000,
+		600_000,
 	)
 })

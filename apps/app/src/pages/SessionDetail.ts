@@ -75,6 +75,7 @@ const styles = stylex.create({
 	panel: { minWidth: 0 },
 	inspector: {
 		minWidth: 0,
+		overflowWrap: "anywhere",
 		display: "flex",
 		flexDirection: "column",
 		gap: space.lg,
@@ -729,7 +730,7 @@ export const SessionDetail = Html.component({
 								.children(
 									routeLink(h, agentHref, to(agentHref))
 										.attrs(sx(ui.underlined))
-										.children(`Agent v${session.agent.version}`),
+										.children(`${session.agent.name} v${session.agent.version}`),
 									" · ",
 									routeLink(h, environmentHref, to(environmentHref))
 										.attrs(sx(ui.underlined))

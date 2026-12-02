@@ -1,5 +1,5 @@
 import { MAX_AGENT_TOOLS_TEXT_LENGTH } from "@checkfu/domain/Mcp/McpServers"
-import { OpenApiOperation } from "@checkfu/sdk/Schemas"
+import { OpenApiBaseUrl, OpenApiOperation } from "@checkfu/sdk/Schemas"
 import type * as JsonSchema from "effect/JsonSchema"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
@@ -29,13 +29,18 @@ export class OpenApiImportError extends Schema.TaggedError<
 }) {}
 
 export const OpenApiImported = Schema.Struct({
-	servers: Schema.Array(Schema.String),
+	base_url: Schema.optionalKey(OpenApiBaseUrl),
 	operations: Schema.Array(OpenApiOperation),
 	skipped: Schema.Array(
 		Schema.Struct({ method: Schema.String, path: Schema.String, reason: Schema.String }),
 	),
 })
 export type OpenApiImported = typeof OpenApiImported.Type
+
+export const OpenApiImportOptions = Schema.Struct({
+	base_url: Schema.optionalKey(OpenApiBaseUrl),
+})
+export type OpenApiImportOptions = typeof OpenApiImportOptions.Type
 
 // The import runs in the harness Worker, which owns the schema compiler, and
 // answers the API Worker with plain data.

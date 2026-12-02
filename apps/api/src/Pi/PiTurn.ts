@@ -25,7 +25,7 @@ import {
 import { ProviderCredentialCalls } from "../Connection/ProviderCredentialRegistry.ts"
 import { OAuthHarnessCalls } from "../Connection/OAuthCalls.ts"
 import { SkillReading } from "../Skills/SkillReader.ts"
-import { OpenApiImportOutcome } from "../OpenApi/OpenApiTypes.ts"
+import { OpenApiImportOptions, OpenApiImportOutcome } from "../OpenApi/OpenApiTypes.ts"
 import { RepositoryMount, TurnToken, WorkspacePreparation } from "../Workspace/WorkspaceShapes.ts"
 
 export const PiAdmittedExecution = Schema.Struct({
@@ -115,6 +115,7 @@ export const PiHarnessCalls = {
 		args: Schema.Tuple([
 			Schema.Union([Schema.String, Schema.JsonObject]),
 			Schema.UndefinedOr(OpenApiSelection),
+			OpenApiImportOptions,
 		]),
 		result: OpenApiImportOutcome,
 	},

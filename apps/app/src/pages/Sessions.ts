@@ -6,7 +6,7 @@ import { ui } from "@checkfu/ui/layout-styles"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
 import { sx } from "@checkfu/ui/sx"
 import { Command, Component, Query, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -29,6 +29,8 @@ import { sessionTitle } from "../session-title.ts"
 const styles = stylex.create({
 	root: { display: "contents" },
 	filter: { width: "10rem" },
+	filters: { display: "flex", flexWrap: "wrap", alignItems: "end", gap: space.md },
+	agent: { maxWidth: "18rem", whiteSpace: "normal", overflowWrap: "anywhere" },
 	empty: {
 		border: `1px solid ${color.border}`,
 		borderRadius: radius.lg,
@@ -61,7 +63,7 @@ const SessionRow = Schema.Struct({
 	title: Schema.NullOr(Schema.String),
 	status: Status,
 	archived_at: Schema.NullOr(Schema.String),
-	agent: Schema.Struct({ id: Schema.String, version: Schema.Finite }),
+	agent: Schema.Struct({ id: Schema.String, name: Schema.String, version: Schema.Finite }),
 	turn: Schema.Finite,
 	updated_at: Schema.String,
 })
@@ -115,10 +117,16 @@ class GetAgentScope extends Query.Service<GetAgentScope>()("dashboard/GetSession
 
 const SessionsMessage = UiSchema.TaggedEnum({
 	ChangedStatus: { value: Schema.String },
+	ToggleAgentFilter: {},
+	ChangedAgent: { id: Schema.String },
 	ClickedLink: { href: Schema.String },
 	ClickedRetry: {},
 	ChangedSessionsQuery: { signedOut: Schema.Boolean },
 })
+const AgentFilterTrigger = Html.ref("Sessions.agentFilter", "button")
+const SessionAgentFilter = Component.lazy("SessionAgentFilter", () =>
+	import("./SessionAgentFilter.ts").then(({ SessionAgentFilter }) => SessionAgentFilter),
+)
 
 class ReloadSessions extends Command.Service<ReloadSessions>()("dashboard/ReloadSessions", {
 	args: SessionsProps,
@@ -130,7 +138,7 @@ class ReloadSessions extends Command.Service<ReloadSessions>()("dashboard/Reload
 const Sessions = Html.component({
 	name: "Sessions",
 	props: SessionsProps,
-	model: Schema.Struct({}),
+	model: Schema.Struct({ agentFilterOpen: Schema.Boolean }),
 	message: SessionsMessage,
 	restore: false,
 	queries: {
@@ -156,7 +164,7 @@ const Sessions = Html.component({
 		},
 	},
 }).make({
-	init: () => ({}),
+	init: () => ({ agentFilterOpen: false }),
 	update: {
 		ClickedLink: ($, { href }) => $.run(Navigate.make({ href })),
 		ChangedStatus: ($, { value }) =>
@@ -169,6 +177,14 @@ const Sessions = Html.component({
 					}),
 				}),
 			),
+		ToggleAgentFilter: ($) => $.evolve({ agentFilterOpen: !$.model.agentFilterOpen }),
+		ChangedAgent: ($, { id }) =>
+			$.evolve({ agentFilterOpen: false }).run(
+				Navigate.make({
+					href: sessionListHref({ agent: id || undefined, status: $.props.status }),
+				}),
+				HtmlCommand.focus(AgentFilterTrigger, () => Component.noop),
+			),
 		ClickedRetry: ($) => $.run(ReloadSessions.make($.props)),
 		ChangedSessionsQuery: ($, { signedOut }) =>
 			!signedOut
@@ -180,7 +196,7 @@ const Sessions = Html.component({
 						}),
 					),
 	},
-	view: (h) => {
+	view: (h, model) => {
 		const {
 			props,
 			queries: { page },
@@ -231,22 +247,45 @@ const Sessions = Html.component({
 			}),
 			firstSession
 				? null
-				: Field(
-						h,
-						{ id: "session-list-status", label: "Status", style: styles.filter },
-						(attrs) => [
-							Select(h)
-								.attrs(attrs)
-								.value(props.status ?? "")
-								.on("change", ({ value }) => SessionsMessage.ChangedStatus({ value }))
-								.children(
-									h.option.attr("value", "").children("All statuses"),
-									h.option.attr("value", "running").children("Running"),
-									h.option.attr("value", "idle").children("Idle"),
-									h.option.attr("value", "terminated").children("Terminated"),
-								),
-						],
+				: h.div.attrs(sx(styles.filters)).children(
+						Field(
+							h,
+							{ id: "session-list-status", label: "Status", style: styles.filter },
+							(attrs) => [
+								Select(h)
+									.attrs(attrs)
+									.value(props.status ?? "")
+									.on("change", ({ value }) => SessionsMessage.ChangedStatus({ value }))
+									.children(
+										h.option.attr("value", "").children("All statuses"),
+										h.option.attr("value", "running").children("Running"),
+										h.option.attr("value", "idle").children("Idle"),
+										h.option.attr("value", "terminated").children("Terminated"),
+									),
+							],
+						),
+						Button(h, { variant: "outline" })
+							.ref(AgentFilterTrigger)
+							.attr("aria-expanded", String(model.agentFilterOpen))
+							.attr("aria-controls", model.agentFilterOpen ? "session-agent-filter" : undefined)
+							.on("click", SessionsMessage.ToggleAgentFilter())
+							.children("Filter by agent"),
 					),
+			model.agentFilterOpen
+				? h.div.attr("id", "session-agent-filter").children(
+						SessionAgentFilter(h, {
+							props: {
+								selected: props.agent ?? "",
+								...(agent === undefined ? {} : { name: agent.name }),
+							},
+							fallback: () => h.p.attr("role", "status").children("Loading agents…"),
+							onEmit: (event) =>
+								event._tag === "Selected"
+									? SessionsMessage.ChangedAgent({ id: event.id })
+									: SessionsMessage.ChangedSessionsQuery({ signedOut: true }),
+						}),
+					)
+				: null,
 			agentPath === undefined
 				? null
 				: routeLink(h, "/sessions", link("/sessions"))
@@ -312,13 +351,18 @@ const Sessions = Html.component({
 								{
 									key: "agent",
 									heading: "Agent",
+									style: styles.agent,
 									cell: ({ agent }) => {
 										const href = hrefWith(`/agents/${encodeURIComponent(agent.id)}`, {
 											version: agent.version,
 										})
 										return routeLink(h, href, link(href))
-											.attrs(sx(ui.codeSmall, ui.link))
-											.children(`${shortId(agent.id)} v${agent.version}`)
+											.attrs(sx(ui.link))
+											.children(
+												agent.name,
+												" ",
+												h.span.attrs(sx(ui.codeMuted)).children(`v${agent.version}`),
+											)
 									},
 								},
 								{
