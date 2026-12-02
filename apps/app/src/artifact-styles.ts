@@ -58,13 +58,6 @@ export const styles = stylex.create({
 	field: {
 		width: "6rem",
 	},
-	detailsLink: {
-		fontFamily: font.mono,
-		fontSize: font.xs,
-		lineHeight: "1rem",
-		textDecorationLine: { default: null, ":hover": "underline" },
-	},
-	selectedFile: { fontWeight: 600 },
 	stack: {
 		display: "flex",
 		flexDirection: "column",
@@ -79,9 +72,7 @@ export const styles = stylex.create({
 	},
 	heading: {
 		minWidth: "0",
-		overflow: "hidden",
-		textOverflow: "ellipsis",
-		whiteSpace: "nowrap",
+		overflowWrap: "anywhere",
 		fontFamily: font.mono,
 		fontSize: font.xs,
 		lineHeight: "1rem",
