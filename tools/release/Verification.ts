@@ -769,12 +769,12 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.automationRunHistoryBrowser,
 		promise:
-			"Find a failed start beyond the first page and open the exact session for a successful run",
+			"Find older run outcomes, see a new run acknowledged before history catches up, and open its exact session",
 		surfaces: ["ui"],
 		notApplicable:
 			"The dashboard filters its run history and returns to the newest run after starting one",
 		boundary:
-			"Chrome uses one-row pages through real HTTP and domain handlers. A separate SDK client records a failed start, a failure from another automation and successful runs, then checks the session link for the new run.",
+			"Chrome uses one-row pages through real HTTP and domain handlers. It acknowledges a committed run while reads are held, finds its exact Session before it appears in history, and shows the persisted cause of a failed start. An independent SDK client also checks run isolation.",
 	},
 	{
 		id: "browser-automation-edit-retry",

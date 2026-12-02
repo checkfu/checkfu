@@ -336,18 +336,6 @@ export const checkfu = {
 				(saved) => saved.revision >= result.revision && showsChanges(saved, body),
 			)
 		},
-		pause: async (automation_id: string) =>
-			settled(
-				retrieveAutomation,
-				await request("automations.pause", { path: { automation_id } }),
-				(automation) => automation.status !== "active",
-			),
-		unpause: async (automation_id: string) =>
-			settled(
-				retrieveAutomation,
-				await request("automations.unpause", { path: { automation_id } }),
-				(automation) => automation.status !== "paused",
-			),
 		archive: async (automation_id: string, revision: number) =>
 			settled(
 				retrieveAutomation,
@@ -357,18 +345,6 @@ export const checkfu = {
 				}),
 				isArchived,
 			),
-		run: async (
-			automation_id: string,
-			idempotencyKey: string,
-		): Promise<{ readonly run: number; readonly listed: JsonAutomationRun | null }> => {
-			const queued = await request("automations.run", { path: { automation_id }, idempotencyKey })
-			const listed = await settled(
-				(run) =>
-					request("automations.runs.retrieve", { path: { automation_id, run: Number(run) } }),
-				{ id: String(queued.run), pending: true },
-			).catch(() => null)
-			return { run: queued.run, listed }
-		},
 	},
 	vaults,
 	sessions: {
