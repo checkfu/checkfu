@@ -4,7 +4,7 @@ import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/con
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { Command, Component, Query, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Html, HtmlCommand } from "@effect/ui/html"
 import { Effect, Schema } from "effect"
 import {
 	ApiError,
@@ -42,7 +42,9 @@ const Source = Schema.Struct({
 	error: Schema.NullOr(Schema.String),
 	touched: Schema.Boolean,
 	parsing: Schema.Boolean,
+	lastValid: Schema.NullOr(Schema.String),
 })
+const DraftField = Html.ref("AgentForm.field", "input")
 const Receipt = Schema.Struct({
 	id: Schema.String,
 	previous: Schema.Finite,
@@ -60,6 +62,7 @@ const Message = UiSchema.TaggedEnum({
 	LoadedYaml: { text: Schema.String },
 	FailedYaml: { error: Schema.String },
 	ChangedYaml: { text: Schema.String },
+	DiscardInvalidYaml: {},
 	ParsedYaml: {
 		text: Schema.String,
 		draft: Schema.NullOr(Draft),
@@ -354,20 +357,46 @@ export const AgentForm = Html.component({
 			LoadedYaml: ($, { text }) =>
 				$.evolve({
 					loadingYaml: false,
-					source: { text, touched: false, parsing: false, error: null },
+					source: { text, touched: false, parsing: false, error: null, lastValid: null },
 				}),
 			FailedYaml: ($, { error }) => $.evolve({ loadingYaml: false, yamlError: error }),
 			ChangedYaml: ($, { text }) =>
-				$.evolve({ source: { text, touched: true, parsing: true, error: null } }).run(
-					ParseYaml.make({ text }),
-				),
+				$.evolve({
+					source: {
+						text,
+						touched: true,
+						parsing: true,
+						error: null,
+						lastValid: $.model.source?.lastValid ?? null,
+					},
+				}).run(ParseYaml.make({ text })),
 			ParsedYaml: ($, { text, draft, error }) =>
 				$.model.source?.text !== text
 					? $.model
 					: $.evolve({
-							source: { text, touched: true, parsing: false, error },
+							source: {
+								text,
+								touched: true,
+								parsing: false,
+								error,
+								lastValid: draft === null ? $.model.source.lastValid : text,
+							},
 							...(draft === null ? {} : { draft }),
 						}),
+			DiscardInvalidYaml: ($) => {
+				const { source } = $.model
+				if (source === null || source.error === null) {
+					return $.model
+				}
+				const { lastValid } = source
+				return $.evolve({
+					showYaml: false,
+					source:
+						lastValid === null
+							? null
+							: { text: lastValid, touched: true, parsing: false, error: null, lastValid },
+				}).run(HtmlCommand.focus(DraftField.at("name"), () => Component.noop))
+			},
 			FindModels: ($) => $.evolve({ findingModels: true }),
 			LoadModels: ($) => $.loadMore("models"),
 			RetryModels: ($) =>
@@ -653,6 +682,16 @@ export const AgentForm = Html.component({
 											Message.ChangedDraft({ draft }),
 										),
 									),
+							showYaml && source !== null && source.error !== null
+								? h.div
+										.attrs(sx(styles.row))
+										.children(
+											Button(h, { type: "button", size: "sm", variant: "outline" })
+												.on("click", Message.DiscardInvalidYaml())
+												.children("Discard invalid YAML"),
+											h.p.attrs(sx(ui.hint)).children("Return to your last valid draft."),
+										)
+								: null,
 							error === null || receipt !== null || review ? null : Callout(h, "error", [error]),
 							review && h.props.current !== null && base !== null
 								? DraftReview(h, {
@@ -712,6 +751,7 @@ function textField(
 		{ id: `agent-${field}`, label, ...(description === undefined ? {} : { description }) },
 		(attrs) => [
 			Input(h)
+				.ref(DraftField.at(field))
 				.attrs({ ...attrs, required: required ? "" : undefined })
 				.value(value)
 				.on("input", ({ value }) => Message.ChangedText({ field, value })),

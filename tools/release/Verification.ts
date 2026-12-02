@@ -1201,7 +1201,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: features["agent-create-recovery"].promise,
 		surfaces: ["ui"],
 		boundary:
-			"Chrome and the built dashboard, with a failed reply substituted only after production HTTP/domain accepts a write; independent Agent reads",
+			"Chrome and the built dashboard, with invalid YAML draft recovery and a lost reply after the production HTTP/domain write; independent Agent reads",
 	},
 	{
 		id: "deployment-mcp-run",
