@@ -1,6 +1,9 @@
+import type { CustomHarnessRequest, CustomHarnessResponse } from "@checkfu/sdk/CustomHarness"
 import * as Schema from "effect/Schema"
 import * as Result from "effect/Result"
-import { productJourneyStep } from "./HarnessProductJourney.ts"
+import { codexToolOutputs } from "./FakeOpenAIResponsesServer.ts"
+import type { FakeOpenAIAction, RecordedOpenAIRequest } from "./FakeOpenAIResponsesServer.ts"
+import { productJourneyStep, productPrompt } from "./HarnessProductJourney.ts"
 
 const declaredTools = Schema.decodeUnknownSync(
 	Schema.fromJsonString(
@@ -166,3 +169,50 @@ export const productVendorAnswer = (request: VendorRequest) =>
 			request.prompt.task,
 		),
 	)
+
+export const productCustomAnswer = (request: CustomHarnessRequest): CustomHarnessResponse => {
+	const step = productJourneyStep(
+		(id) => {
+			const result = request.tool_results.find((result) => result.id === id)
+			return result === undefined ? undefined : { text: result.text, isError: result.is_error }
+		},
+		(name) => request.tools.some((tool) => tool.name === name),
+		request.input,
+	)
+	return "tool" in step
+		? { version: 1, type: "tool_call", id: step.id, name: step.tool, arguments: step.input }
+		: { version: 1, type: "reply", text: step.text }
+}
+
+// The next Responses action for a product journey prompt, or undefined for any other request.
+export const productOpenAIAnswer = (
+	request: RecordedOpenAIRequest,
+): FakeOpenAIAction | undefined => {
+	const prompt = productPrompt((text) => request.userTexts.includes(text))
+	if (prompt === undefined) {
+		return undefined
+	}
+	const codex = request.model === "gpt-5.4"
+	const outputs = codex ? codexToolOutputs(request) : request.toolOutputs.slice(1)
+	if (!codex && request.toolOutputs.length === 0) {
+		return { kind: "tool_call", name: "tool_search", arguments: { query: "echo" } }
+	}
+	const actualName = (name: string) =>
+		request.toolNames.find((tool) => (codex ? aliasOf(tool) : tool) === name)
+	const step = productJourneyStep(
+		(_id, index) => {
+			const text = outputs[index]
+			return text === undefined ? undefined : { text }
+		},
+		(name) => actualName(name) !== undefined,
+		prompt,
+	)
+	return "tool" in step
+		? {
+				kind: "tool_call",
+				name: actualName(step.tool) ?? step.tool,
+				arguments: step.input,
+				callId: `call_${step.id}`,
+			}
+		: { kind: "reply", text: step.text }
+}
