@@ -51,6 +51,7 @@ const Message = UiSchema.TaggedEnum({
 		key: Schema.Literals(["name", "scope", "client"]),
 		value: Schema.String,
 	},
+	EditedServer: { value: Schema.String },
 	ChangedServer: { value: Schema.String },
 	SelectedConnector: { id: Schema.String },
 	ChangedAdvanced: { open: Schema.Boolean },
@@ -154,6 +155,7 @@ export const VaultOAuth = Html.component({
 		connecting: Schema.Boolean,
 		version: Schema.Int,
 		connector: Schema.String,
+		serverDraft: Schema.String,
 		reservation: Schema.NullOr(Reservation),
 		callback: Schema.NullOr(Schema.String),
 		error: Schema.NullOr(Schema.String),
@@ -175,16 +177,18 @@ export const VaultOAuth = Html.component({
 	.make({
 		init: ({ props }) => {
 			const selected = connectors.find(([id]) => id === props.initialConnector)
+			const server = selected?.[1].mcp.url ?? ""
 			return {
 				open: selected !== undefined,
 				advanced: false,
 				connecting: false,
 				version: 0,
 				connector: selected?.[0] ?? "",
+				serverDraft: server,
 				reservation: null,
 				callback: null,
 				error: null,
-				values: { ...initial, server: selected?.[1].mcp.url ?? "", name: selected?.[1].name ?? "" },
+				values: { ...initial, server, name: selected?.[1].name ?? "" },
 			}
 		},
 		update: {
@@ -201,19 +205,22 @@ export const VaultOAuth = Html.component({
 					advanced: false,
 					values: initial,
 					connector: "",
+					serverDraft: "",
 					callback: null,
 					error: null,
 				})
 			},
 			ChangedValues: ($, { key, value }) =>
 				$.evolve({ values: { ...$.model.values, [key]: value } }),
+			EditedServer: ($, { value }) => $.evolve({ serverDraft: value }),
 			ChangedServer: ($, { value }) => {
 				const values = { ...$.model.values, server: value }
 				if (!changedResource($.model.values.server, value)) {
-					return $.evolve({ values })
+					return $.evolve({ values, serverDraft: value })
 				}
 				return $.evolve({
 					values: { ...values, scope: "", client: "" },
+					serverDraft: value,
 					version: $.model.version + 1,
 					callback: null,
 					error: null,
@@ -221,9 +228,11 @@ export const VaultOAuth = Html.component({
 			},
 			SelectedConnector: ($, { id }) => {
 				const entry = connectors.find(([key]) => key === id)?.[1]
+				const server = entry?.mcp.url ?? ""
 				return $.evolve({
 					connector: id,
-					values: { ...initial, name: entry?.name ?? "", server: entry?.mcp.url ?? "" },
+					values: { ...initial, name: entry?.name ?? "", server },
+					serverDraft: server,
 					advanced: false,
 					callback: null,
 					version: $.model.version + 1,
@@ -249,6 +258,7 @@ export const VaultOAuth = Html.component({
 					connecting: true,
 					error: null,
 					values: submitted,
+					serverDraft: server,
 					callback: moved ? null : $.model.callback,
 					version: $.model.version + 1,
 				}).run(
@@ -276,14 +286,25 @@ export const VaultOAuth = Html.component({
 		},
 		view: (
 			h,
-			{ open, connecting, values, connector, reservation, version, advanced, callback, error },
+			{
+				open,
+				connecting,
+				values,
+				connector,
+				serverDraft,
+				reservation,
+				version,
+				advanced,
+				callback,
+				error,
+			},
 		) => {
 			const { vaultId, credentialId, serverUrl } = h.props
 			const id = `oauth-${vaultId}-${credentialId ?? "new"}`
 			const status = Option.getOrUndefined(AsyncResult.value(h.queries.status)) ?? ""
 			const label =
 				status === "connected" || status === "refreshing" ? "Reconnect" : "Connect with OAuth"
-			const target = reservation?.server ?? serverUrl ?? values.server
+			const target = reservation?.server ?? serverUrl ?? serverDraft
 			return h.div.attrs(sx(styles.stack)).children(
 				h.div.attrs(sx(styles.row)).children(
 					oauthStatusLabels.has(status)
@@ -349,6 +370,7 @@ export const VaultOAuth = Html.component({
 												})
 												.disabled(credentialId !== undefined || reservation !== null)
 												.value(target)
+												.on("input", ({ value }) => Message.EditedServer({ value }))
 												.on("change", ({ value }) => Message.ChangedServer({ value })),
 										]),
 										credentialId !== undefined
