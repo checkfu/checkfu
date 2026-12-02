@@ -6,7 +6,7 @@
 		"Apply environment.json": "8156995dc67f7e13b6c6eac25518e2088b6ad7f846aed24648d1a10b9cf6c372",
 		"Apply memory_store.json": "74c337f1430083a0d04e39ce78de66258603c5d0bd5f522b24e5a6c0fcf17eee",
 		"Apply vault.json": "4dbc60a5f03c61ae7267cbe26e8d436c1c4337caf5f3cdd3f3ca4cc73380443b",
-		"CLI generated commands": "7796c6985e8880df7df1727bd0918bca6fc56d3076ea58ea5937313bb065df46",
+		"CLI generated commands": "6e562a1fa14b0c504966d3fbd19707124f9f424aff00e0aaab67d6fd3bcfcee9",
 		"HTTP DELETE /v1/artifacts/{artifact_id}": "00f4dfbf95e62ca2ba67c5c77ce1e4cc890237341da48ba2ef641b0475f09e38",
 		"HTTP DELETE /v1/artifacts/{artifact_id}/data/{collection}/{document_id}": "3b8d418db5c2d126b9480bf21ccd980f363d5c7b13453967e56d8165093b0914",
 		"HTTP DELETE /v1/artifacts/{artifact_id}/publication": "d0d2d311137cf6fb6ef0b086a4a48ad2b39748e7c44339fe6c0e9b4d621b4895",

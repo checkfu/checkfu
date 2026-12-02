@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
+import { IdleStopReason } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
 
@@ -59,6 +60,21 @@ it("documents every registered public error code", () => {
 	const expected = Object.values(ERROR_CODES).sort(alphabetical)
 	expect(codesIn(error)).toEqual(expected)
 	expect(codesIn(error.replace("machine_credential_invalid", "undefined_code"))).not.toEqual(
+		expected,
+	)
+})
+
+it("documents every idle stop reason once in the Stop reasons table", () => {
+	const documentedReasons = (source: string) => {
+		const section = source.split("\n## Stop reasons\n")[1]?.split("\n## ")[0] ?? ""
+		return [...section.matchAll(/^\|\s*`([a-z_]+)`\s*\|/gmu)]
+			.flatMap(([, reason]) => (reason === undefined ? [] : [reason]))
+			.sort(alphabetical)
+	}
+	const expected = [...IdleStopReason.fields.type.literals].sort(alphabetical)
+	const events = read("apps/docs/reference/events.mdx")
+	expect(documentedReasons(events)).toEqual(expected)
+	expect(documentedReasons(events.replace(/^\|\s*`budget_unavailable`[^\n]*\n/mu, ""))).not.toEqual(
 		expected,
 	)
 })

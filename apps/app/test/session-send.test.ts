@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
 import { MAX_DENY_MESSAGE_LENGTH, MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
+import type { JsonSessionEvent } from "@checkfu/sdk/client"
 import { Router } from "@effect/ui"
 import { BrowserHost } from "@effect/ui/html"
 import { fireEvent, waitFor, within } from "@testing-library/dom"
 import { Effect, Exit, Layer, Scheduler, Scope } from "effect"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import type { JsonSessionOutputs } from "../src/api.ts"
 import { Navigate } from "../src/effect-ui/Navigation.ts"
 import { DashboardRoute } from "../src/effect-ui/routes.ts"
 import { SessionDetail } from "../src/pages/SessionDetail.ts"
@@ -82,9 +84,8 @@ const settled = [
 	{ ...envelope(1), type: "user.message", content: [{ type: "text", text: "Hello." }] },
 ]
 
-class QuietEventSource {
+class QuietEventSource extends EventTarget {
 	readonly readyState = 1
-	addEventListener(): void {}
 	close(): void {}
 }
 
@@ -95,14 +96,24 @@ const open = async (
 		readonly files?: ReadonlyArray<unknown>
 		readonly outputTurn?: number
 		readonly previousEvents?: ReadonlyArray<unknown>
+		readonly readOutputs?: () => JsonSessionOutputs
 	} = {},
 ) => {
-	vi.stubGlobal("EventSource", QuietEventSource)
+	let source: QuietEventSource | undefined
+	vi.stubGlobal(
+		"EventSource",
+		class extends QuietEventSource {
+			constructor() {
+				super()
+				source = this
+			}
+		},
+	)
 	let status = firstPostFailure
 	const sent = stubApi(({ method, path }) => {
 		if (path.endsWith("/outputs")) {
 			return {
-				body: {
+				body: fixtures.readOutputs?.() ?? {
 					type: "session_outputs",
 					session_id: "sesn_1",
 					status: fixtures.outputTurn === undefined ? "none" : "saved",
@@ -173,6 +184,12 @@ const open = async (
 		return {
 			container,
 			messages: () => sent.filter(({ method }) => method === "POST"),
+			sendEvent: (event: JsonSessionEvent) => {
+				if (source === undefined) {
+					throw new Error("Session event stream is missing.")
+				}
+				source.dispatchEvent(new MessageEvent(event.type, { data: JSON.stringify(event) }))
+			},
 			sessionReads: () =>
 				sent.filter(({ method, path }) => method === "GET" && path === `/v1/sessions/${session.id}`)
 					.length,
@@ -217,6 +234,67 @@ it("keeps the session transcript usable when the server returns a malformed file
 		await page.unmount()
 	}
 })
+
+it.each(["live", "history"] as const)(
+	"refreshes the Files panel after an unpriced request from %s",
+	async (source) => {
+		const stopped = {
+			...envelope(3),
+			type: "session.status_idle",
+			turn: 2,
+			stop_reason: { type: "budget_unavailable" },
+			stop_details: null,
+		} satisfies JsonSessionEvent
+		const outputsFor = (turn: number): JsonSessionOutputs => ({
+			type: "session_outputs",
+			session_id: session.id,
+			status: "saved",
+			turn,
+			reason: null,
+			recorded_at: AT,
+			files: [
+				{
+					id: `file_report${turn}`,
+					type: "file",
+					filename: `report-${turn}.txt`,
+					content_type: "text/plain",
+					size: 6,
+					sha256: "a".repeat(64),
+					origin: {
+						type: "session",
+						session_id: session.id,
+						turn,
+						path: `report-${turn}.txt`,
+					},
+					created_at: AT,
+				},
+			],
+			skipped: [],
+		})
+		let outputs = outputsFor(1)
+		const page = await open(source === "history" ? [stopped, ...settled] : settled, undefined, {
+			readOutputs: () => outputs,
+		})
+		try {
+			const files = within(page.container).getByRole("region", { name: "Files" })
+			await within(files).findByText("report-1.txt")
+			if (source === "live") {
+				page.sendEvent(stopped)
+			}
+			await within(files).findByText("Waiting for files from turn 2…")
+			expect(files.textContent).toContain("Saved in turn 1")
+			expect(files.textContent).toContain("Turn 1 · report-1.txt")
+			expect(files.textContent).not.toContain("Saved in turn 2")
+
+			outputs = outputsFor(2)
+			await within(files).findByText("report-2.txt", undefined, { timeout: 2000 })
+			expect(files.textContent).toContain("Saved in turn 2")
+			expect(files.textContent).not.toContain("report-1.txt")
+		} finally {
+			await page.unmount()
+		}
+	},
+)
 
 it("identifies the saved turn when its reply is off-page and moves the shortcut to the reply", async () => {
 	const reply = (seq: number, text: string) => ({

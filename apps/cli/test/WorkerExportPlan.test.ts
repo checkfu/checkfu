@@ -1,9 +1,11 @@
 import { CloudflareEnvironment, LiveWorkerProvider, Worker } from "@alchemy.run/cloudflare"
 import type { WorkerProps } from "@alchemy.run/cloudflare"
+import { makeSourceContext, resolveSource } from "@alchemy.run/cloudflare/Workers"
 import { Credentials } from "@distilled.cloud/cloudflare/Credentials"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { expect, it } from "@effect/vitest"
 import type { ResourceBinding } from "alchemy/Resource"
+import { Artifacts, createArtifactStore, makeScopedArtifacts } from "alchemy/Artifacts"
 import { havePropsChanged } from "alchemy/Diff"
 import { Provider } from "alchemy/Provider"
 import { Stack } from "alchemy/Stack"
@@ -45,12 +47,21 @@ const changedBindings: Array<ResourceBinding<Worker["Binding"]>> = [
 	},
 ]
 const fixtureLayer = LiveWorkerProvider().pipe(Layer.provideMerge(NodeServices.layer))
-const desired = Effect.gen(function* () {
-	const { diff: compare } = yield* Provider<Worker>(Worker.Type)
-	if (compare === undefined) {
-		return yield* Effect.die(new Error("Worker diff is unavailable"))
-	}
-	const output = {
+const metadataHash = (
+	bindings: Array<ResourceBinding<Worker["Binding"]>> = [],
+	runtime: WorkerProps["compatibility"] = compatibility,
+) =>
+	sha256Object({
+		metadata: {
+			accountId,
+			stack: stage,
+			compatibility: runtime,
+			bindings,
+			workersDev: { enabled: false, previewsEnabled: false },
+		},
+	})
+const makeOutput = Effect.gen(function* () {
+	return {
 		accountId,
 		workerId: "already-deployed-id",
 		workerName: "offline-counter",
@@ -68,17 +79,20 @@ const desired = Effect.gen(function* () {
 			input: undefined,
 			additionalWorkspaces: undefined,
 			bundle: yield* sha256(script),
-			metadata: yield* sha256Object({
-				metadata: {
-					accountId,
-					stack: stage,
-					compatibility,
-					bindings: [],
-					workersDev: { enabled: false, previewsEnabled: false },
-				},
-			}),
+			metadata: yield* metadataHash(),
 		},
 	}
+})
+const workerDiff = Effect.gen(function* () {
+	const { diff } = yield* Provider<Worker>(Worker.Type)
+	if (diff === undefined) {
+		return yield* Effect.die(new Error("Worker diff is unavailable"))
+	}
+	return diff
+})
+const desired = Effect.gen(function* () {
+	const compare = yield* workerDiff
+	const output = yield* makeOutput
 	const diff = (
 		news: WorkerProps,
 		olds: WorkerProps = persisted,
@@ -113,31 +127,35 @@ const desired = Effect.gen(function* () {
 		bindingChanged: yield* diff(props, persisted, changedBindings),
 		codeChanged: yield* diff({ ...props, script: script + "\nexport const release = true" }),
 	}
-}).pipe(
-	Effect.provide(fixtureLayer),
-	Effect.provideService(Stage, stage.stage),
-	Effect.provideService(
-		Credentials,
-		Effect.die(new Error("Fixture has no Cloudflare credentials")),
-	),
-	Effect.provideService(
-		HttpClient.HttpClient,
-		HttpClient.make(() => Effect.die(new Error("Worker diff fixture attempted a network request"))),
-	),
-	Effect.provideService(Stack, { ...stage, resources: {}, bindings: {}, actions: {} }),
-	Effect.provideService(
-		CloudflareEnvironment,
-		Effect.succeed({
-			type: "apiToken",
-			accountId,
-			apiToken: Redacted.make("synthetic-only"),
-			source: { type: "env" },
-		}),
-	),
-)
+})
+const withFixture = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+	effect.pipe(
+		Effect.provide(fixtureLayer),
+		Effect.provideService(Stage, stage.stage),
+		Effect.provideService(
+			Credentials,
+			Effect.die(new Error("Fixture has no Cloudflare credentials")),
+		),
+		Effect.provideService(
+			HttpClient.HttpClient,
+			HttpClient.make(() =>
+				Effect.die(new Error("Worker diff fixture attempted a network request")),
+			),
+		),
+		Effect.provideService(Stack, { ...stage, resources: {}, bindings: {}, actions: {} }),
+		Effect.provideService(
+			CloudflareEnvironment,
+			Effect.succeed({
+				type: "apiToken",
+				accountId,
+				apiToken: Redacted.make("synthetic-only"),
+				source: { type: "env" },
+			}),
+		),
+	)
 it.live("compares persisted Worker export descriptors without their runtime wiring", () =>
 	Effect.gen(function* () {
-		const plans = yield* desired
+		const plans = yield* withFixture(desired)
 		expect(plans.baseline).toEqual({ provider: "noop", planned: "noop" })
 		expect(plans.representation).toEqual({ provider: "noop", planned: "noop" })
 		expect(plans.renamed.planned).toBe("update")
@@ -146,4 +164,110 @@ it.live("compares persisted Worker export descriptors without their runtime wiri
 		expect(plans.bindingChanged.provider).toBe("update")
 		expect(plans.codeChanged.provider).toBe("update")
 	}),
+)
+
+const bundledCompatibility = { ...compatibility, flags: ["new_module_registry"] }
+const activeProps = {
+	main: new URL("./helpers/worker-export-plan-entry.ts", import.meta.url).href,
+	compatibility: bundledCompatibility,
+	workersDev: false,
+	exports: { Counter: current },
+} satisfies WorkerProps
+const rawProps = { ...activeProps, exports: { ...activeProps.exports, Retiring: current } }
+const retiringBindings: Array<ResourceBinding<Worker["Binding"]>> = [
+	{
+		sid: "retirement",
+		data: {
+			bindings: [{ type: "durable_object_namespace", name: "Retiring", className: "Retiring" }],
+			retiringClasses: [{ group: "legacy", className: "Retiring", binding: "Retiring" }],
+		},
+	},
+]
+const sourceContext = (props: WorkerProps) =>
+	makeSourceContext({
+		id: "Counter",
+		fqn: "Worker.Counter",
+		workerName: "offline-counter",
+		props,
+		compatibility: bundledCompatibility,
+		stack: stage,
+	})
+
+it.live("uses the requested effect entry after a raw Worker build or hash", () =>
+	withFixture(
+		Effect.gen(function* () {
+			const source = yield* resolveSource(rawProps)
+			const raw = yield* source.build(sourceContext(rawProps))
+			const afterBuild = yield* source.build(sourceContext(activeProps))
+			expect(afterBuild.hash.bundle).not.toEqual(raw.hash.bundle)
+			expect(afterBuild.bundle?.files[0].content).toContain("Counter")
+			expect(afterBuild.bundle?.files[0].content).not.toContain("Retiring")
+
+			yield* Effect.gen(function* () {
+				const hash = yield* source.hash(sourceContext(rawProps), undefined)
+				const afterHash = yield* source.build(sourceContext(activeProps))
+				expect(hash.bundle).toEqual(raw.hash.bundle)
+				expect(afterHash).toEqual(afterBuild)
+			}).pipe(
+				Effect.provideService(
+					Artifacts,
+					makeScopedArtifacts(createArtifactStore(), "Worker.Counter"),
+				),
+			)
+		}).pipe(
+			Effect.provideService(
+				Artifacts,
+				makeScopedArtifacts(createArtifactStore(), "Worker.Counter"),
+			),
+		),
+	),
+)
+
+it.live(
+	"compares a retired Worker against its effective bundle while preserving hosted classes",
+	() =>
+		withFixture(
+			Effect.gen(function* () {
+				const compare = yield* workerDiff
+				const source = yield* resolveSource(activeProps)
+				const active = yield* source.hash(sourceContext(activeProps), undefined)
+				const raw = yield* source.hash(sourceContext(rawProps), undefined)
+				const output = yield* makeOutput
+				const filtered = yield* metadataHash(
+					[{ sid: "retirement", data: { bindings: [], retiringClasses: [] } }],
+					bundledCompatibility,
+				)
+				const unfiltered = yield* metadataHash(retiringBindings, bundledCompatibility)
+				const compareBundle = (
+					durableObjectNamespaces: Record<string, string>,
+					bundle: string | undefined,
+					metadata: string,
+				) =>
+					compare({
+						id: "Counter",
+						fqn: "Worker.Counter",
+						instanceId: "retained-instance",
+						olds: rawProps,
+						news: rawProps,
+						output: {
+							...output,
+							durableObjectNamespaces,
+							hash: { ...output.hash, bundle, metadata },
+						},
+						oldBindings: retiringBindings,
+						newBindings: retiringBindings,
+					})
+				const absent = { Counter: "retained-counter" }
+				const hosted = { ...absent, Retiring: "live-retiring" }
+				expect((yield* compareBundle(absent, active.bundle, filtered))?.action).toBe("noop")
+				expect((yield* compareBundle(absent, raw.bundle, filtered))?.action).toBe("update")
+				expect((yield* compareBundle(hosted, raw.bundle, unfiltered))?.action).toBe("noop")
+				expect((yield* compareBundle(hosted, active.bundle, unfiltered))?.action).toBe("update")
+			}).pipe(
+				Effect.provideService(
+					Artifacts,
+					makeScopedArtifacts(createArtifactStore(), "Worker.Counter"),
+				),
+			),
+		),
 )

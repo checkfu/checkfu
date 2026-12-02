@@ -1,6 +1,6 @@
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import { DataTable, PageHeader } from "@checkfu/ui/collection"
-import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
+import { Button, Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
@@ -14,10 +14,12 @@ import type { JsonWebhook, JsonWebhookDelivery } from "../api.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { signInSearch } from "../return-to.ts"
+import { DestinationInput } from "./WebhookDestinationInput.ts"
 
-const SetupForm = Component.lazy("WebhookSetupForm", () =>
-	import("./WebhookSetupForm.ts").then(({ WebhookSetupForm }) => WebhookSetupForm),
+const WebhookRegistration = Component.lazy("WebhookRegistration", () =>
+	import("./WebhookRegistration.ts").then(({ WebhookRegistration }) => WebhookRegistration),
 )
+
 const WebhookSigningSecret = Component.lazy("WebhookSigningSecret", () =>
 	import("./WebhookSigningSecret.ts").then(({ WebhookSigningSecret }) => WebhookSigningSecret),
 )
@@ -43,7 +45,7 @@ const styles = stylex.create({
 })
 
 const WebhooksProps = UiSchema.TaggedEnum({
-	Directory: {},
+	Directory: { signedOut: Schema.Boolean },
 	Endpoint: { endpoint: Schema.String },
 	Delivery: { endpoint: Schema.String, delivery: Schema.String },
 })
@@ -268,14 +270,21 @@ const WebhooksMessage = UiSchema.TaggedEnum({
 	SavedDestination: {},
 	FailedDestination: { message: Schema.String },
 	ClickedAdd: {},
-	ClickedCloseSetup: {},
-	CreatedEndpoint: {},
+	ClosedRegistration: {},
+	SubmittedRegistration: {},
+	RegistrationSignedOut: {},
+	RejectedRegistration: {},
+	CreatedRegistration: {},
 	TestSent: { delivery: Schema.String },
 	TestUnconfirmed: { signedOut: Schema.Boolean },
 	ChangedWebhookQuery: { signedOut: Schema.Boolean },
 })
 
 type WebhooksMessage = typeof WebhooksMessage.Type
+
+const WebhookEvents = UiSchema.TaggedEnum({
+	ChangedSetup: { pending: Schema.Boolean },
+})
 
 class ChangeDeliveryStatus extends Command.Service<ChangeDeliveryStatus>()(
 	"dashboard/ChangeWebhookDeliveryStatus",
@@ -391,40 +400,13 @@ const observed = (result: AsyncResult.AsyncResult<unknown, typeof ReadFailure.Ty
 		signedOut: Option.getOrUndefined(AsyncResult.error(result)) === "unauthenticated",
 	})
 
-const DestinationInput = (
-	h: Html.H<WebhooksMessage>,
-	value: string,
-	disabled: boolean,
-	onChange: (value: string) => WebhooksMessage,
-) =>
-	Field(
-		h,
-		{
-			id: "webhook-destination",
-			label: "Destination URL",
-			...(value.trim() !== "" && parsePublicHttpsWebhookUrl(value) === null
-				? { error: "Enter a public HTTPS URL." }
-				: {}),
-		},
-		(attrs) => [
-			Input(h)
-				.attrs({
-					...attrs,
-					value,
-					placeholder: "https://hooks.example.com/checkfu",
-				})
-				.disabled(disabled)
-				.on("input", ({ value }) => onChange(value)),
-		],
-	)
-
 export const Webhooks = Html.component({
 	name: "Webhooks",
 	props: WebhooksProps,
 	model: Schema.Struct({
 		sendingTest: Schema.Boolean,
 		testUnconfirmed: Schema.Boolean,
-		settingUp: Schema.Boolean,
+		registration: Schema.Literals(["closed", "draft", "pending", "signed-out", "receipt"]),
 		deliveryAction: Schema.NullOr(DeliveryAction),
 		deliveryActionError: Schema.NullOr(Schema.String),
 		editingDestination: Schema.NullOr(
@@ -439,6 +421,7 @@ export const Webhooks = Html.component({
 		showSigningSecret: Schema.Boolean,
 	}),
 	message: WebhooksMessage,
+	events: WebhookEvents,
 	restore: false,
 	queries: {
 		directory: {
@@ -473,7 +456,7 @@ export const Webhooks = Html.component({
 		init: () => ({
 			sendingTest: false,
 			testUnconfirmed: false,
-			settingUp: false,
+			registration: "closed",
 			deliveryAction: null,
 			deliveryActionError: null,
 			editingDestination: null,
@@ -481,11 +464,19 @@ export const Webhooks = Html.component({
 			showSigningSecret: false,
 		}),
 		update: {
-			ClickedAdd: ($) => $.evolve({ settingUp: true }),
-			ClickedCloseSetup: ($) => $.evolve({ settingUp: false }),
-			CreatedEndpoint: ($) => $.run(ReloadWebhook.make({ target: WebhooksProps.Directory() })),
+			ClickedAdd: ($) => $.evolve({ registration: "draft" }),
+			ClosedRegistration: ($) => $.evolve({ registration: "closed" }),
+			SubmittedRegistration: ($) =>
+				$.evolve({ registration: "pending" }).emit(WebhookEvents.ChangedSetup({ pending: true })),
+			RegistrationSignedOut: ($) => $.evolve({ registration: "signed-out" }),
+			RejectedRegistration: ($) =>
+				$.evolve({ registration: "draft" }).emit(WebhookEvents.ChangedSetup({ pending: false })),
+			CreatedRegistration: ($) =>
+				$.evolve({ registration: "receipt" })
+					.emit(WebhookEvents.ChangedSetup({ pending: false }))
+					.run(ReloadWebhook.make({ target: $.props })),
 			ClickedLink: ($, { href }) =>
-				$.evolve({ settingUp: false, editingDestination: null, destinationSaved: false }).run(
+				$.evolve({ registration: "closed", editingDestination: null, destinationSaved: false }).run(
 					Navigate.make({ href }),
 				),
 			ClickedMoreEndpoints: ($) => $.loadMore("directory"),
@@ -494,7 +485,7 @@ export const Webhooks = Html.component({
 			ClickedRetryEndpoints: ($) =>
 				Option.getOrUndefined(AsyncResult.value($.queries.directory))?.more._tag === "Failed"
 					? $.loadMore("directory")
-					: $.run(ReloadWebhook.make({ target: WebhooksProps.Directory() })),
+					: $.run(ReloadWebhook.make({ target: $.props })),
 			ClickedRetryEndpoint: ($) =>
 				$.props._tag === "Endpoint" ? $.run(ReloadWebhook.make({ target: $.props })) : $.model,
 			ClickedRetryDeliveries: ($) =>
@@ -605,10 +596,16 @@ export const Webhooks = Html.component({
 					: next
 			},
 			ChangedWebhookQuery: ($, { signedOut }) => {
-				if (!signedOut) {
+				const props = $.props
+				if (
+					!signedOut ||
+					(props._tag === "Directory" &&
+						($.model.registration === "pending" ||
+							$.model.registration === "signed-out" ||
+							$.model.registration === "receipt"))
+				) {
 					return $.model
 				}
-				const props = $.props
 				const href =
 					props._tag === "Directory"
 						? "/webhooks"
@@ -620,42 +617,58 @@ export const Webhooks = Html.component({
 				)
 			},
 		},
-		view: (
-			h,
-			{
+		view: (h, model) => {
+			const {
 				sendingTest,
 				testUnconfirmed,
-				settingUp,
+				registration,
 				deliveryAction,
 				deliveryActionError,
 				editingDestination,
 				destinationSaved,
 				showSigningSecret,
-			},
-		) => {
+			} = model
 			const { props, queries } = h
 			if (props._tag === "Directory") {
-				const directory = Option.getOrUndefined(AsyncResult.value(queries.directory))
+				const { signedOut } = props
+				const directorySignedOut =
+					(registration === "pending" || registration === "signed-out") &&
+					Option.getOrUndefined(AsyncResult.error(queries.directory)) === "unauthenticated"
+				const setupSignedOut = signedOut || registration === "signed-out" || directorySignedOut
+				const directory = setupSignedOut
+					? undefined
+					: Option.getOrUndefined(AsyncResult.value(queries.directory))
 				const showError =
-					AsyncResult.isFailure(queries.directory) || directory?.more._tag === "Failed"
+					!setupSignedOut &&
+					(AsyncResult.isFailure(queries.directory) || directory?.more._tag === "Failed")
 				return h.div.attrs(sx(styles.root)).children(
 					PageHeader(h, {
 						title: "Webhooks",
 						focus: true,
-						actions: settingUp
-							? []
-							: [Button(h).on("click", WebhooksMessage.ClickedAdd()).children("Add webhook")],
+						actions:
+							registration === "closed" && !signedOut
+								? [Button(h).on("click", WebhooksMessage.ClickedAdd()).children("Add webhook")]
+								: [],
 					}),
-					settingUp
-						? SetupForm(h, {
+					registration === "closed"
+						? null
+						: WebhookRegistration(h, {
+								props: { signedOut, directorySignedOut },
 								onEmit: {
-									Created: () => WebhooksMessage.CreatedEndpoint(),
-									Closed: () => WebhooksMessage.ClickedCloseSetup(),
-									Opened: ({ href }) => WebhooksMessage.ClickedLink({ href }),
+									Closed: () => WebhooksMessage.ClosedRegistration(),
+									Submitted: () => WebhooksMessage.SubmittedRegistration(),
+									SignedOut: () => WebhooksMessage.RegistrationSignedOut(),
+									Rejected: () => WebhooksMessage.RejectedRegistration(),
+									Created: () => WebhooksMessage.CreatedRegistration(),
+									OpenedEndpoint: WebhooksMessage.ClickedLink,
 								},
-								fallback: () => Loading(h, "Loading webhook setup…"),
-							})
-						: null,
+								fallback: (result) =>
+									AsyncResult.isFailure(result)
+										? Callout(h, "error", [
+												"Could not load the registration form. Reload the page and try again.",
+											])
+										: Loading(h, "Loading registration form…"),
+							}),
 					AsyncResult.isInitial(queries.directory)
 						? Loading(h, "Loading webhook endpoints…")
 						: null,

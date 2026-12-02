@@ -5,6 +5,7 @@ import {
 	toolResultText,
 } from "../src/Session/ReturnCustomToolResult.command.ts"
 import { decodeSystemMessage } from "../src/Session/SendSystemMessage.command.ts"
+import * as Domain from "@alchemy.run/domain"
 import * as Verify from "@alchemy.run/domain/Verify"
 import {
 	decodeAgentTools,
@@ -21,13 +22,19 @@ import { PROVED, SESSIONS_PROOF_DEADLINE_MS, STANDING } from "./Sessions.verify.
 
 const RERUN_WALKS = 100
 
+// The spend controls the API and the model-request path send, explored beside the caller commands.
+class SessionSpendLimitApi extends Domain.Api("SessionSpendLimitApi", {
+	model: Sessions,
+	commands: ["SetSessionModelSpendLimit", "MarkSessionModelSpendBlocked"],
+}) {}
+
 describe("Sessions Z3 formal verification", () => {
 	it.live(
 		"proves every Session invariant and transition in Z3 and checks step reruns in seeded turn sequences",
 		() =>
 			Effect.gen(function* () {
 				const report = yield* Verify.model(Sessions, {
-					apis: [SessionsApi],
+					apis: [SessionsApi, SessionSpendLimitApi],
 					instances: 1,
 					// Replay exhausts depth two without step reruns. The longer walks exercise reruns.
 					depth: 1,

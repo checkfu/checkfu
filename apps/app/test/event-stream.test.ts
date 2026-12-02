@@ -344,3 +344,49 @@ it("replaces the preview with the saved message and resumes from that event afte
 	stop()
 	expect(resumed.closed).toBe(true)
 })
+
+it("requests output refresh only for idle reasons that save files", () => {
+	const reasons = [
+		[{ type: "end_turn" }, true],
+		[{ type: "interrupted" }, false],
+		[{ type: "retries_exhausted" }, false],
+		[{ type: "budget_reached" }, true],
+		[{ type: "budget_unavailable" }, true],
+		[{ type: "refusal" }, true],
+		[{ type: "requires_action", event_ids: ["tool_1"] }, false],
+	] as const
+	const source = new FakeSource()
+	const received: Array<number> = []
+	const onCapture = vi.fn()
+	const stop = watchSessionActivity({
+		batch: new EventBatch((events) => received.push(...events.map((event) => event.seq))),
+		open: () => source,
+		storedCursor: () => 0,
+		mayRetry: () => Promise.resolve("retry"),
+		onPreview: vi.fn(),
+		onConnection: vi.fn(),
+		onSnapshotChange: vi.fn(),
+		onCapture,
+		onRecovery: vi.fn(),
+	})
+	try {
+		source.opened()
+		for (const [index, [stop_reason, captures]] of reasons.entries()) {
+			onCapture.mockClear()
+			source.send({
+				id: `evt_${index + 1}`,
+				type: "session.status_idle",
+				seq: index + 1,
+				turn: index + 1,
+				created_at: "2026-11-24T00:00:00.000Z",
+				processed_at: "2026-11-24T00:00:00.000Z",
+				stop_details: null,
+				stop_reason,
+			})
+			expect(received.at(-1)).toBe(index + 1)
+			expect(onCapture, stop_reason.type).toHaveBeenCalledTimes(captures ? 1 : 0)
+		}
+	} finally {
+		stop()
+	}
+})

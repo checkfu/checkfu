@@ -1,0 +1,7 @@
+{
+	"before": "26f34f7229728a465f7214672c45872c785bf07a0e6c9b4972b16cf77a6fbe2b",
+	"after": "2f099f845a4029a76601b74101e887f36d3c97e60e8c8463def114c2c710c7b7",
+	"change": "Session output retrieval help includes budget_unavailable among the stop reasons that capture files.",
+	"compatibility": "The retrieval operation keeps its request and response shapes. The CLI help describes the existing capture behavior.",
+	"evidence": "The Session event-stream and Files panel tests exercise output capture after budget_unavailable. The HTTP reference test checks the seven public idle reasons, and Forge regenerates the CLI help from the endpoint description."
+}
