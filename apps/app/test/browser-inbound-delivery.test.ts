@@ -217,7 +217,10 @@ it.skipIf(!required && !chrome)(
 						}
 						const accepted = await deliver("reading_list_1")
 						expect(accepted.status, await accepted.clone().text()).toBe(200)
-						const received = (await accepted.json()) as { readonly session_id: string }
+						const received = (await accepted.json()) as {
+							readonly run_id: string
+							readonly session_id: string
+						}
 						await api.waitForSession(
 							received.session_id,
 							(session) => session.status === "idle" && session.turn === 1,
@@ -227,7 +230,19 @@ it.skipIf(!required && !chrome)(
 						expect(provider.requests.map((request) => request.lastUserText)).toEqual([prompt])
 						await click("Automation", 'section[aria-label="Incoming endpoints"] a')
 						await contains(automationName)
-						const sessionLink = `table a[href="/sessions/${received.session_id}"]`
+						const recorded = await api.apiJson<{
+							readonly run: number
+							readonly automation_id: string
+							readonly session_id: string
+						}>(`/v1/automation_runs/${encodeURIComponent(received.run_id)}`)
+						expect(recorded.status).toBe(200)
+						expect(recorded.body).toMatchObject({
+							automation_id: automation.id,
+							session_id: received.session_id,
+						})
+						const runHref = `/automations/${automation.id}/runs/${recorded.body.run}`
+						const sessionHref = `/sessions/${received.session_id}?from=${encodeURIComponent(runHref)}`
+						const sessionLink = `table a[href="${sessionHref}"]`
 						await until(
 							() =>
 								evaluate<boolean>(`(() => {
@@ -239,6 +254,13 @@ it.skipIf(!required && !chrome)(
 							"the run's session link",
 						)
 						await contains(reply)
+						await click(`Run #${recorded.body.run}`, 'main [aria-label="Breadcrumb"] a')
+						await until(
+							() =>
+								evaluate<boolean>(`location.pathname === ${JSON.stringify(runHref)} &&
+									document.querySelector('[aria-label="Run details"]') !== null`),
+							"the saved webhook run reached from its Session",
+						)
 
 						await go("/integrations")
 						await click("Revoke")
