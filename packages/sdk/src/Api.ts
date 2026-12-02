@@ -3233,6 +3233,17 @@ const Sessions = HttpApiGroup.make("sessions")
 							command: "checkfu sessions create --agent agent_123 --environment-id env_456",
 							description: "Create a session using the latest agent version",
 						},
+						{
+							command: [
+								"printf '%s\\n' 'resources:' \\",
+								"    '  - { type: file, file_id: file_123 }' \\",
+								"    '  - { type: skill, artifact_id: art_123, version: 1 }' \\",
+								"    '  - { type: github_repository, url: https://github.com/example/project, access: read_only }' |",
+								"    checkfu sessions create --agent agent_123 --environment-id env_456",
+							].join("\n"),
+							description:
+								"Mount an uploaded file, a pinned Skill, and a read-only public repository",
+						},
 					],
 				},
 			})

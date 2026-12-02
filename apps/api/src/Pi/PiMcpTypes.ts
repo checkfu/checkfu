@@ -13,7 +13,7 @@ export type McpToolDescriptor = typeof McpToolDescriptor.Type
 
 export const McpToolDescriptors = Schema.Array(McpToolDescriptor)
 
-const McpContent = Schema.Union([
+export const McpContent = Schema.Union([
 	Schema.Struct({ type: Schema.Literal("text"), text: Schema.String }),
 	Schema.Struct({ type: Schema.Literal("image"), data: Schema.String, mimeType: Schema.String }),
 ])

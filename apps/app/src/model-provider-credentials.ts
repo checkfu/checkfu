@@ -5,12 +5,15 @@ import type {
 } from "@checkfu/sdk/Schemas"
 import { distinctOptionLabels } from "./option-labels.ts"
 
+export { ProviderCredentialProvider as Provider } from "@checkfu/sdk/Schemas"
+
 export const providerNames = {
 	openai: "OpenAI",
 	anthropic: "Anthropic",
 	openrouter: "OpenRouter",
 	typesafe: "TypeSafe System One",
-} as const
+	deepseek: "DeepSeek",
+} as const satisfies Record<ProviderCredentialProvider, string>
 
 export const isProviderCredentialId = (value: string): value is ProviderCredentialId =>
 	/^pcrd_[0-9a-f]{32}$/u.test(value)

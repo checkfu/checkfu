@@ -1,3 +1,4 @@
+import type { ProviderTransport } from "../ProviderTransport.ts"
 import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { emptyTokenCounts } from "@checkfu/domain/Usage/UsageTypes"
 import type { NativeStepRequest } from "@checkfu/native-harness/protocol"
@@ -9,15 +10,15 @@ import * as Schema from "effect/Schema"
 import type { ModelUsageRecorder, SettleUsageInput } from "../../Pi/ModelUsageCalls.ts"
 import { providerReportedCost } from "../../Pi/PiRequestPricing.ts"
 import type { RuntimeResponsePreview } from "../TurnPreviews.ts"
+import type { HarnessToolImage } from "../HarnessTools.ts"
 
 const isObject = Schema.is(Schema.JsonObject)
+const isJsonArray = Schema.is(Schema.Array(Schema.Json))
 const decodeObject = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))
 
-export interface NativeModelBinding {
-	readonly provider: MeteredProvider
-	readonly endpoint: string
-	readonly key: string | null
-	readonly fetch?: typeof fetch
+export interface NativeModelBinding extends ProviderTransport {
+	readonly format: "openai-responses" | "anthropic-messages"
+	readonly provider: string
 }
 
 export interface NativeModelScope {
@@ -26,6 +27,7 @@ export interface NativeModelScope {
 	readonly model: string
 	readonly pricing: ModelPricingSnapshot
 	readonly history: NativeStepRequest["history"]
+	readonly toolImages?: ReadonlyMap<string, ReadonlyArray<HarnessToolImage>> | undefined
 	readonly names: ReadonlySet<string>
 	readonly active: () => boolean
 	readonly signal: AbortSignal
@@ -67,6 +69,41 @@ const anthropicFields = [
 	"top_k",
 ]
 
+const openAIInputWithToolImages = (
+	input: Schema.Json | undefined,
+	images: NativeModelScope["toolImages"],
+) => {
+	if (images === undefined || images.size === 0 || !isJsonArray(input)) {
+		return input
+	}
+	return input.map((item: Schema.Json): Schema.Json => {
+		if (
+			!isObject(item) ||
+			item["type"] !== "function_call_output" ||
+			typeof item["call_id"] !== "string" ||
+			typeof item["output"] !== "string"
+		) {
+			return item
+		}
+		const returned = images.get(item["call_id"])
+		return returned === undefined
+			? item
+			: {
+					type: "function_call_output",
+					call_id: item["call_id"],
+					...(typeof item["id"] === "string" ? { id: item["id"] } : {}),
+					...(typeof item["status"] === "string" ? { status: item["status"] } : {}),
+					output: [
+						{ type: "input_text", text: item["output"] },
+						...returned.map(({ mimeType, data }) => ({
+							type: "input_image",
+							image_url: `data:${mimeType};base64,${data}`,
+						})),
+					],
+				}
+	})
+}
+
 const providerBody = (
 	body: Schema.JsonObject,
 	scope: NativeModelScope,
@@ -88,7 +125,15 @@ const providerBody = (
 			)
 		: []
 	if (provider === "openai") {
-		return { ...payload, tools, tool_choice: "auto", parallel_tool_calls: false, store: false }
+		const input = openAIInputWithToolImages(payload["input"], scope.toolImages)
+		return {
+			...payload,
+			...(input === undefined ? {} : { input }),
+			tools,
+			tool_choice: "auto",
+			parallel_tool_calls: false,
+			store: false,
+		}
 	}
 	const thinking: unknown = payload["thinking"]
 	if (isObject(thinking) && thinking["display"] === "updates") {
@@ -397,6 +442,7 @@ export const makeNativeDispatch = (
 }
 
 export const makeNativeModel = (binding: NativeModelBinding, scope: NativeModelScope) => {
+	const dialect = binding.format === "openai-responses" ? "openai" : "anthropic"
 	const dispatch = makeNativeDispatch(binding.provider, scope)
 	return async (request: Request): Promise<Response> => {
 		const signal = AbortSignal.any([request.signal, scope.signal])
@@ -404,21 +450,17 @@ export const makeNativeModel = (binding: NativeModelBinding, scope: NativeModelS
 		if (raw === null) {
 			return new Response(null, { status: 413 })
 		}
-		const body = providerBody(decodeObject(raw), scope, binding.provider)
+		const body = providerBody(decodeObject(raw), scope, dialect)
 		if (body === undefined) {
 			return new Response(null, { status: 403 })
 		}
-		const headers = new Headers({ "content-type": "application/json", accept: "text/event-stream" })
-		if (binding.provider === "openai") {
-			if (binding.key !== null) {
-				headers.set("authorization", `Bearer ${binding.key}`)
-			}
-		} else {
-			if (binding.key !== null) {
-				headers.set("x-api-key", binding.key)
-			}
+		const headers = new Headers(binding.headers)
+		headers.set("content-type", "application/json")
+		headers.set("accept", "text/event-stream")
+		if (dialect === "anthropic") {
 			headers.set("anthropic-version", "2023-06-01")
 			if (
+				binding.provider === "anthropic" &&
 				"messages" in body &&
 				body.messages.some((message) => {
 					const outputConfig: unknown = message["output_config"]
@@ -437,7 +479,7 @@ export const makeNativeModel = (binding: NativeModelBinding, scope: NativeModelS
 			fetchUpstream: () =>
 				(binding.fetch ?? fetch)(binding.endpoint, {
 					method: "POST",
-					body: JSON.stringify(body),
+					body: JSON.stringify({ ...body, model: binding.model }),
 					headers,
 					signal,
 					redirect: "manual",
@@ -447,7 +489,7 @@ export const makeNativeModel = (binding: NativeModelBinding, scope: NativeModelS
 				const previews = observePreview(scope, active)
 				return meteredModelStream(
 					upstream,
-					binding.provider,
+					dialect,
 					{
 						active,
 						signal,

@@ -135,6 +135,7 @@ export const ProviderCredentialProvider = Schema.Literals([
 	"anthropic",
 	"openrouter",
 	"typesafe",
+	"deepseek",
 ])
 export type ProviderCredentialProvider = typeof ProviderCredentialProvider.Type
 

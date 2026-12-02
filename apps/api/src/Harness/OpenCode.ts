@@ -1,3 +1,5 @@
+import type { ModelPricingSnapshot } from "@checkfu/sdk/ModelUsageLedger"
+import type { ProviderTransport } from "./ProviderTransport.ts"
 import type { PublishedTurn } from "@checkfu/domain/Session/PublishedTurn"
 import type { DurableObjectState } from "@alchemy.run/cloudflare"
 import { DEFAULT_ANTHROPIC_BASE_URL } from "@checkfu/pi-providers/catalog"
@@ -16,7 +18,11 @@ import { modelToolText } from "./HarnessTools.ts"
 import type { HarnessToolHost } from "./HarnessTools.ts"
 import { failedHarnessTurn, interruptedTurn, nativeOperationId } from "./HarnessTurn.ts"
 import type { HarnessTurnDriver } from "./HarnessTurn.ts"
-import { openCodeOperationOf, openCodeToolPauses } from "./OpenCodeToolPauses.ts"
+import {
+	openCodeOperationOf,
+	openCodeToolContent,
+	openCodeToolPauses,
+} from "./OpenCodeToolPauses.ts"
 
 const PROVIDER = "checkfu"
 const PROVIDER_PACKAGE = "@opencode/ai/providers/anthropic"
@@ -48,6 +54,7 @@ const decodeUsage = Schema.decodeUnknownOption(
 )
 
 export const openOpenCode = async (options: {
+	readonly imageInput?: boolean
 	readonly ctx: DurableObjectState["Service"]["raw"]
 	readonly first: HarnessTurnRequest
 	readonly publishedSeed?: ReadonlyArray<PublishedTurn>
@@ -55,7 +62,7 @@ export const openOpenCode = async (options: {
 	readonly startPreview?: StartRuntimePreview
 	readonly apiKey: string | null
 	readonly baseUrl: string | null
-	readonly modelFetch?: typeof fetch
+	readonly dispatch?: ProviderTransport & { readonly pricing: ModelPricingSnapshot }
 	readonly usage: Pick<Parameters<typeof openCodeRequestUsage>[0], "session" | "receipts">
 	readonly readRequest: (operationId: string) => HarnessTurnRequest | undefined
 }): Promise<HarnessTurnDriver> => {
@@ -83,7 +90,7 @@ export const openOpenCode = async (options: {
 	const usage = openCodeRequestUsage({
 		...options.usage,
 		endpoint: new URL(baseURL + "/messages"),
-		...(options.modelFetch === undefined ? {} : { modelFetch: options.modelFetch }),
+		...(options.dispatch === undefined ? {} : { dispatch: options.dispatch }),
 		readRequest: options.readRequest,
 		ownsRequest: pauses.ownsRequest,
 		scheduleRecovery: () => receiptRecovery.schedule(),
@@ -225,6 +232,15 @@ export const openOpenCode = async (options: {
 									models: [
 										{
 											...Model.Info.default(providerID, modelID),
+											...(options.imageInput
+												? {
+														capabilities: {
+															tools: true,
+															input: ["text", "image"],
+															output: ["text"],
+														},
+													}
+												: {}),
 											package: PROVIDER_PACKAGE,
 											limit: { context: 128_000, output: 8192 },
 										},
@@ -316,11 +332,15 @@ export const openOpenCode = async (options: {
 												return { content, metadata: {} }
 											}
 											const { result } = outcome
-											const text = modelToolText(result, outcome.truncated)
 											if (result.isError) {
-												throw new Error(text || "Workspace tool failed.")
+												throw new Error(
+													modelToolText(result, outcome.truncated) || "Workspace tool failed.",
+												)
 											}
-											return { content: text, metadata: {} }
+											return {
+												content: openCodeToolContent(result, outcome.truncated),
+												metadata: {},
+											}
 										},
 									})
 								}

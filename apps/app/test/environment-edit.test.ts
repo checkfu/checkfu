@@ -690,13 +690,40 @@ it("sends the setup with the unchanged network when only a package is added", as
 	}
 })
 
-it("warns when the network blocks the package managers the setup needs", async () => {
+it("preserves the setup draft until its revised network can reach every required registry", async () => {
 	const page = await editor()
 	try {
-		expect(page.container.textContent).not.toContain("cannot install")
 		await type(setupField(page.container, "pip packages"), "httpie")
 		await click(field(page.container, "Allow package managers"))
-		expect(page.container.textContent).toContain("these packages cannot install")
+		expect(page.container.textContent).toContain(
+			"Add pypi.org, files.pythonhosted.org to allowed hosts",
+		)
+		await click(button(page.container, "Add host"))
+		await type(host(page.container, 2), "pypi.org")
+		expect(page.container.textContent).toContain("Add files.pythonhosted.org to allowed hosts")
+		expect(button(page.container, "Save changes").disabled).toBe(true)
+		await submit(page.container.querySelector("form"))
+		expect(page.writes()).toEqual([])
+
+		await click(button(page.container, "Add host"))
+		await type(host(page.container, 3), "files.pythonhosted.org")
+		expect(page.container.textContent).not.toContain("cannot install")
+		await click(button(page.container, "Save changes"))
+		expect(page.writes().map(({ body }) => body)).toEqual([
+			{
+				version: 1,
+				config: {
+					type: "cloud",
+					networking: {
+						type: "limited",
+						allow_mcp_servers: false,
+						allow_package_managers: false,
+						allowed_hosts: ["reports.example.test", "pypi.org", "files.pythonhosted.org"],
+					},
+					setup: { packages: { pip: ["httpie"] } },
+				},
+			},
+		])
 	} finally {
 		await page.unmount()
 	}

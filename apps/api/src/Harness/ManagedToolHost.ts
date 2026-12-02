@@ -12,7 +12,7 @@ import type { WorkspaceTool } from "../Workspace/WorkspaceTools.ts"
 import { MAX_INLINE_IMAGE_BYTES } from "../Workspace/WorkspaceTools.ts"
 import { toolResultFilePath } from "../Workspace/ToolResultFiles.ts"
 import type { ToolResultFile } from "../Workspace/ToolResultFiles.ts"
-import type { HarnessToolHost, HarnessToolOutcome } from "./HarnessTools.ts"
+import type { HarnessToolHost, HarnessToolImage, HarnessToolOutcome } from "./HarnessTools.ts"
 import { toolError } from "./ToolActions.ts"
 import type { ManagedTool, ManagedToolResult, makeHarnessToolActions } from "./ToolActions.ts"
 
@@ -45,12 +45,14 @@ const resultOf = async (
 	taskId: number,
 	signal: AbortSignal,
 	save: SaveFiles,
+	inlineImages: boolean,
 ): Promise<ManagedToolResult> => {
 	if (!outcome.ok) {
 		return toolError(outcome.message)
 	}
 	const content = outcome.content.flatMap((part) => (part.type === "text" ? [part.text] : []))
 	const files: Array<ToolResultFile> = []
+	const images: Array<HarnessToolImage> = []
 	let omitted = 0
 	for (const [index, part] of outcome.content.entries()) {
 		if (part.type === "image") {
@@ -63,6 +65,9 @@ const resultOf = async (
 				files.length < maxImages
 			) {
 				files.push({ name: `${index + 1}.${extension}`, content: decoded.success })
+				if (inlineImages) {
+					images.push(part)
+				}
 			} else {
 				omitted++
 			}
@@ -91,7 +96,7 @@ const resultOf = async (
 		...content,
 	]
 	return {
-		content: text.map((text) => ({ type: "text", text })),
+		content: [...text.map((text) => ({ type: "text" as const, text })), ...(saved ? images : [])],
 		isError: outcome.isError || !saved,
 		...(truncated ? { truncated: true } : {}),
 	}
@@ -108,7 +113,8 @@ export const makeManagedToolHost = (options: {
 	readonly actions: ReturnType<typeof makeHarnessToolActions>
 	readonly createMcp: (turn: () => number, tools: () => ReadonlyArray<AgentTool>) => SessionMcp
 	readonly saveFiles: SaveFiles
-}): HarnessToolHost => {
+	readonly inlineImages?: boolean
+}) => {
 	const names = new Set(options.workspace.map(({ name }) => name))
 	let admitted:
 		| { readonly request: HarnessTurnRequest; readonly declared: ReadonlyArray<AgentTool> }
@@ -161,7 +167,14 @@ export const makeManagedToolHost = (options: {
 					server: tool.server,
 					awaits: tool.permission === "ask" ? "confirmation" : null,
 					execute: async (args, active, taskId) =>
-						resultOf(await tool.execute(args, active), request, taskId, active, options.saveFiles),
+						resultOf(
+							await tool.execute(args, active),
+							request,
+							taskId,
+							active,
+							options.saveFiles,
+							options.inlineImages === true,
+						),
 				},
 			})
 		}
@@ -183,27 +196,36 @@ export const makeManagedToolHost = (options: {
 		return loading
 	}
 
-	return {
-		list: async (request, signal) => [
-			...options.workspace,
-			...Array.from((await catalog(request, signal)).values(), ({ declaration }) => declaration),
-		],
-		call: async (request, call, signal) => {
-			signal.throwIfAborted()
-			if (names.has(call.name)) {
-				return options.executeWorkspace(request, call, signal)
-			}
-			const target = (await catalog(request, signal)).get(call.name)
-			if (
-				target === undefined ||
-				!compile(target.declaration.parameters, { formats }).check(call.arguments)
-			) {
-				return {
-					kind: "result",
-					result: toolError("This tool and its arguments must match the offered catalog."),
-				} satisfies HarnessToolOutcome
-			}
-			return options.actions.invoke(request, call, target.policy, signal)
-		},
+	const list: HarnessToolHost["list"] = async (request, signal) => [
+		...options.workspace,
+		...Array.from((await catalog(request, signal)).values(), ({ declaration }) => declaration),
+	]
+	const listAutomaticallyAllowed: HarnessToolHost["list"] = async (request, signal) => [
+		...options.workspace,
+		...Array.from((await catalog(request, signal)).values())
+			.filter(({ policy }) => policy.awaits === null)
+			.map(({ declaration }) => declaration),
+	]
+	const listConnectors: HarnessToolHost["list"] = async (request, signal) =>
+		Array.from((await catalog(request, signal)).values())
+			.filter(({ policy }) => policy.server !== "")
+			.map(({ declaration }) => declaration)
+	const call: HarnessToolHost["call"] = async (request, call, signal, visibility) => {
+		signal.throwIfAborted()
+		if (names.has(call.name)) {
+			return options.executeWorkspace(request, call, signal, visibility)
+		}
+		const target = (await catalog(request, signal)).get(call.name)
+		if (
+			target === undefined ||
+			!compile(target.declaration.parameters, { formats }).check(call.arguments)
+		) {
+			return {
+				kind: "result",
+				result: toolError("This tool and its arguments must match the offered catalog."),
+			} satisfies HarnessToolOutcome
+		}
+		return options.actions.invoke(request, call, target.policy, signal, visibility)
 	}
+	return { call, list, listAutomaticallyAllowed, listConnectors }
 }

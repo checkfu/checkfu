@@ -18,7 +18,7 @@ import type * as Stdio from "effect/Stdio"
 import * as Stream from "effect/Stream"
 import { formatClientError, usageError } from "./Errors.ts"
 import type { CliFailure } from "./Errors.ts"
-import { ensureIdempotencyKeyHeader } from "./Hooks.ts"
+import { ensureIdempotencyKeyHeader, validateIdempotencyKeyHeader } from "./Hooks.ts"
 import {
 	emitYamlWarnings,
 	inputBudget,
@@ -166,6 +166,16 @@ const collectRequestParts = (
 		const headers: Record<string, string> = {}
 		let body: StructuredRecord | undefined
 
+		const idempotencyKey = spec.flags.find(
+			(flag) => flag.location === "header" && flag.wireName === "idempotency-key",
+		)
+		if (idempotencyKey !== undefined) {
+			const supplied = unwrapFlagValue(rawFlags[idempotencyKey.propName])
+			if (Option.isSome(supplied)) {
+				headers["idempotency-key"] = yield* validateIdempotencyKeyHeader(String(supplied.value))
+			}
+		}
+
 		const maxBytes = spec.maxInputBytes === undefined ? undefined : inputBudget(spec.maxInputBytes)
 		const repeatFlag = spec.flags.find((fl) => fl.kind === "repeat-structured")
 		if (spec.hasBody) {
@@ -256,7 +266,9 @@ const collectRequestParts = (
 				continue
 			}
 			if (fl.location === "header") {
-				headers[fl.wireName] = String(value)
+				if (fl.wireName !== "idempotency-key") {
+					headers[fl.wireName] = String(value)
+				}
 				continue
 			}
 			if (body !== undefined) {

@@ -179,7 +179,9 @@ writeFileSync(file, JSON.stringify({
 	testResults: names.map((name) => ({
 		name: join(process.cwd(), name),
 		assertionResults: registered.filter((journey) => journey.file === name).flatMap((journey) => {
-			const clauses = journey.requiredClauses ?? Array(journey.expectedCases ?? 1).fill(undefined);
+			const named = journey.requiredClauses ?? [];
+			const count = Math.max(journey.expectedCases ?? 1, named.length);
+			const clauses = Array.from({ length: count }, (_, index) => named[index]);
 			return clauses.map((clause, index) => ({
 				title: id, fullName: id + " " + journey.id + " " + index, status, tags: ["acceptance", journey.id],
 				failureMessages: status === "failed" ? ["fixture failure"] : [],

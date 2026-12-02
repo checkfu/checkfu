@@ -1,3 +1,4 @@
+import { MIMEType } from "node:util"
 import { inputEnvelope } from "@checkfu/authoring/openapi"
 import type { OpenApiOperation, OpenApiParameter } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
@@ -68,6 +69,47 @@ const jsonObjectOr = (value: unknown, fallback: Schema.JsonObject): Schema.JsonO
 const MAX_SKIPPED = 100
 const JSON_MEDIA_TYPE = /^application\/(?:[\w.-]+\+)?json$/iu
 
+const defaultEncoding = new TextDecoder().encoding
+const JSON_REQUEST_ESSENCE = /^application\/(?:json|[a-z0-9][a-z0-9!#$&^_.+-]{0,121}\+json)$/iu
+
+const MEDIA_TOKEN = "[!#$%&'*+.^_`|~0-9A-Za-z-]+"
+const QUOTED_MEDIA_VALUE = String.raw`"(?:[\t !#-\[\]-~\x80-\xff]|\\[\t -~\x80-\xff])*"`
+const MEDIA_PARAMETER = String.raw`[ \t]*;[ \t]*(${MEDIA_TOKEN})=(?:${MEDIA_TOKEN}|${QUOTED_MEDIA_VALUE})`
+const REQUEST_MEDIA = new RegExp(
+	String.raw`^${MEDIA_TOKEN}/${MEDIA_TOKEN}(?:${MEDIA_PARAMETER})*$`,
+	"u",
+)
+const REQUEST_PARAMETERS = new RegExp(MEDIA_PARAMETER, "gu")
+const MAX_REQUEST_MEDIA_LENGTH = 256
+
+const jsonRequestMedia = (key: string): MIMEType | undefined => {
+	if (key.length > MAX_REQUEST_MEDIA_LENGTH || !REQUEST_MEDIA.test(key)) {
+		return undefined
+	}
+	// The MIME parser keeps only the first value for case-insensitive parameter names.
+	const names = new Set<string>()
+	for (const match of key.matchAll(REQUEST_PARAMETERS)) {
+		const name = match[1]?.toLowerCase()
+		if (name === undefined || names.has(name)) {
+			return undefined
+		}
+		names.add(name)
+	}
+	try {
+		const media = new MIMEType(key)
+		const charset = media.params.get("charset")
+		if (
+			JSON_REQUEST_ESSENCE.test(media.essence) &&
+			(charset === null || new TextDecoder(charset).encoding === defaultEncoding)
+		) {
+			return media
+		}
+	} catch {
+		return undefined
+	}
+	return undefined
+}
+
 const text = (value: Schema.Json | undefined): string | undefined =>
 	typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined
 
@@ -122,6 +164,33 @@ const jsonMedia = (content: Schema.Json | undefined) => {
 	const media = content[chosen.key]
 	return { contentType: chosen.type, schema: isJsonObject(media) ? media["schema"] : undefined }
 }
+
+const jsonBodyMedia = (content: Schema.Json | undefined) => {
+	if (!isJsonObject(content)) {
+		return undefined
+	}
+	let first: { readonly contentType: string; readonly schema: Schema.Json | undefined } | undefined
+	for (const [key, value] of Object.entries(content)) {
+		const media = jsonRequestMedia(key)
+		if (media === undefined) {
+			continue
+		}
+		const contentType = media.toString()
+		if (contentType.length > MAX_REQUEST_MEDIA_LENGTH) {
+			continue
+		}
+		const candidate = { contentType, schema: isJsonObject(value) ? value["schema"] : undefined }
+		if (media.essence === "application/json") {
+			return candidate
+		}
+		first ??= candidate
+	}
+	return first
+}
+
+const declaresJsonBody = (content: Schema.Json | undefined): boolean =>
+	isJsonObject(content) &&
+	Object.keys(content).some((key) => JSON_REQUEST_ESSENCE.test((key.split(";")[0] ?? "").trim()))
 
 const parameterStyle = (
 	location: OpenApiParameter["in"],
@@ -276,10 +345,14 @@ export const importOpenApi = (
 				return parameters
 			}
 			const body = dereference(root, operation["requestBody"])
-			const media = jsonMedia(body?.["content"])
+			const media = jsonBodyMedia(body?.["content"])
 			const required = body?.["required"] === true
 			if (body !== undefined && media === undefined && required) {
-				return { skip: "The request body is not JSON." }
+				return {
+					skip: declaresJsonBody(body["content"])
+						? "The request body has no supported JSON media type."
+						: "The request body is not JSON.",
+				}
 			}
 			return {
 				parameters,
@@ -438,17 +511,11 @@ export const importOpenApi = (
 				}
 				continue
 			}
-			if (operations.length >= limits.maxOperations) {
-				return yield* new OpenApiImportError({
-					reason: "too_many_operations",
-					message: `The document has more than ${limits.maxOperations} usable operations. Choose some with include.`,
-				})
-			}
 			const summary = text(operation["summary"])
 			const description = text(operation["description"])
 			const compiled = yield* Effect.try({
 				try: () => {
-					let parts = used
+					let parts = 2
 					const accountFor: AccountFor = (part) => {
 						// Count the contents of small wrapper objects within the eventual schema.
 						parts += JSON.stringify(part).length - 2
@@ -494,6 +561,12 @@ export const importOpenApi = (
 					skipped.push({ method, path: truncate(path, 200), reason: compiled.skip })
 				}
 				continue
+			}
+			if (operations.length >= limits.maxOperations) {
+				return yield* new OpenApiImportError({
+					reason: "too_many_operations",
+					message: `The document has more than ${limits.maxOperations} usable operations. Choose some with include.`,
+				})
 			}
 			used += compiled.length + (operations.length === 0 ? 0 : 1)
 			if (used > limits.maxCompiledLength) {

@@ -45,6 +45,7 @@ interface Lease {
 	readonly signal: AbortSignal
 	readonly observed: NativeModelScope["observed"]
 	readonly pricing: NativeModelScope["pricing"]
+	readonly toolImages?: NativeModelScope["toolImages"]
 	readonly startPreview?: () => RuntimeResponsePreview | undefined
 	readonly tools: ReturnType<typeof nativeToolAliases>
 }
@@ -127,7 +128,11 @@ const mcp = async (request: Request, lease: Lease, current: () => boolean) => {
 		) {
 			throw new ProtocolError(ProtocolErrorCode.InvalidParams, "No retained result for this call")
 		}
-		return { content: [{ type: "text", text: result.text }], isError: result.isError }
+		const images = lease.toolImages?.get(result.id) ?? []
+		return {
+			content: [{ type: "text", text: result.text }, ...images],
+			isError: result.isError,
+		}
 	})
 	// Claude opens a fresh legacy connection on every resumed step and accepts JSON replies.
 	const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true })
@@ -198,6 +203,7 @@ export const makeNativeRelay = (options: {
 				model: lease.step.model,
 				pricing: lease.pricing,
 				history: lease.step.history,
+				toolImages: lease.toolImages,
 				names,
 				active: () => admitted?.token === token && !lease.signal.aborted,
 				signal: lease.signal,
@@ -225,7 +231,7 @@ export const makeNativeRelay = (options: {
 				token,
 				tools,
 				fetchModel:
-					"format" in lease.binding
+					lease.binding.format === "chat-completions"
 						? makeNativeChat(lease.binding, scope, lease.step.harness === "grok-build")
 						: makeNativeModel(lease.binding, scope),
 			} satisfies Lease
@@ -266,12 +272,12 @@ export const makeNativeRelay = (options: {
 				if (request.method !== "POST") {
 					return empty(405)
 				}
-				if ("format" in lease.binding) {
+				if (lease.binding.format === "chat-completions") {
 					return privateAntigravityPath || url.pathname === "/v1/chat/completions"
 						? await lease.fetchModel(request)
 						: empty(404)
 				}
-				const path = lease.binding.provider === "openai" ? "/v1/responses" : "/v1/messages"
+				const path = lease.binding.format === "openai-responses" ? "/v1/responses" : "/v1/messages"
 				if (url.pathname === path) {
 					return await lease.fetchModel(request)
 				}

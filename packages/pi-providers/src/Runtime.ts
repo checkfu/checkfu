@@ -28,7 +28,11 @@ import {
 	getOpenRouterCatalogIndex,
 } from "./CatalogIndex.ts"
 import { parseLoopbackBaseUrl, parsePinnedProviderBaseUrl } from "./Fetch.ts"
-import { resolveProviderModelPlan, stripVariantSuffix } from "./ModelResolution.ts"
+import {
+	resolveProviderDispatchPlan,
+	resolveProviderModelPlan,
+	stripVariantSuffix,
+} from "./ModelResolution.ts"
 import type { ModelRoute, ResolvedProviderModelPlan } from "./ModelResolution.ts"
 import {
 	BUILTIN_PROVIDERS,
@@ -41,6 +45,7 @@ import {
 	DEFAULT_OPENROUTER_BASE_URL,
 	allProviders,
 	assertValidProviderSpec,
+	findProvider,
 	isCatalogOnlyProviderSpec,
 	resolveCloudflareGatewayAuthMode,
 } from "./Providers.ts"
@@ -1398,18 +1403,55 @@ export const buildPiProvider = (
 			apiMap[format] = streams
 			continue
 		}
-		const optionsFor = <TOptions extends { readonly fetch?: typeof fetch }>(
+		const canonicalConfig =
+			(config.baseUrlOverrides?.[spec.id] ?? null) === null
+				? config
+				: { ...config, baseUrlOverrides: { ...config.baseUrlOverrides, [spec.id]: null } }
+		const canonicalWireOptions =
+			canonicalConfig === config
+				? wireOptions
+				: providerWireOptions(
+						spec,
+						format,
+						resolveProviderBaseUrl(spec, canonicalConfig),
+						canonicalConfig,
+					)
+		const canonicalStreams =
+			canonicalConfig === config
+				? streams
+				: wrapCloudflareStreams(
+						wrapCustomAuthStreams(
+							createWireFormatStreams(format, canonicalWireOptions),
+							spec,
+							format,
+						),
+						spec,
+						canonicalConfig,
+					)
+		const route = <TOptions extends { readonly fetch?: typeof fetch }>(
+			model: Model<Api>,
 			options: TOptions | undefined,
 		) => {
 			const transport = managed(spec.id)
-			return transport === undefined
-				? options
-				: { ...options, fetch: transport, apiKey: PLACEHOLDER_SDK_API_KEY }
+			if (transport === undefined) {
+				return { streams, model, options }
+			}
+			const baseUrl = canonicalWireOptions.expectedBaseUrl
+			return {
+				streams: canonicalStreams,
+				model: baseUrl === undefined || model.baseUrl === baseUrl ? model : { ...model, baseUrl },
+				options: { ...options, fetch: transport, apiKey: PLACEHOLDER_SDK_API_KEY },
+			}
 		}
 		apiMap[format] = {
-			stream: (model, context, options) => streams.stream(model, context, optionsFor(options)),
-			streamSimple: (model, context, options) =>
-				streams.streamSimple(model, context, optionsFor(options)),
+			stream: (model, context, options) => {
+				const target = route(model, options)
+				return target.streams.stream(target.model, context, target.options)
+			},
+			streamSimple: (model, context, options) => {
+				const target = route(model, options)
+				return target.streams.streamSimple(target.model, context, target.options)
+			},
 		}
 	}
 	const provider = createProvider<WireFormat>({
@@ -1562,89 +1604,144 @@ export const createProviderModels = (config: ProviderRuntimeConfig): MutableMode
 	return withDynamicModelLookup(models, config)
 }
 
-export const resolveChatCompletionsDispatch = async (
+const dispatchPaths = {
+	"anthropic-messages": "/v1/messages",
+	"openai-responses": "/responses",
+	"openai-completions": "/chat/completions",
+} satisfies Record<WireFormat, string>
+
+const isManagedTransportSupported = (spec: ProviderSpec) =>
+	spec.source === "builtin" && (spec.auth.kind === "bearer" || spec.auth.kind === "api_key_header")
+
+/** Resolves the provider wire route for an SDK or harness that owns its own model request. */
+export const resolveProviderDispatch = async (
 	config: ProviderRuntimeConfig,
-	selection: { readonly provider: string; readonly modelId: string },
+	selection: {
+		readonly provider: string
+		readonly modelId: string
+		readonly wireFormat: WireFormat
+	},
 	signal: AbortSignal,
 ) => {
-	const spec = allProviders(config.customProviders).find(({ id }) => id === selection.provider)
-	if (spec === undefined || !spec.formats.includes("openai-completions")) {
+	signal.throwIfAborted()
+	const { provider, modelId, wireFormat } = selection
+	const spec = findProvider(provider, config.customProviders)
+	if (spec === undefined) {
 		return undefined
 	}
-	const models = createProviderModels(config)
-	const model = models.getModel(spec.id, selection.modelId)
+	const plan = resolveProviderDispatchPlan(spec, modelId, wireFormat, config.minContextWindow)
+	if (plan === undefined) {
+		return undefined
+	}
+	const managed = config.managedProviderFetch?.(spec.id)
+	if (managed !== undefined && !isManagedTransportSupported(spec)) {
+		return undefined
+	}
+	// Custody uses the canonical provider endpoint. Deployment loopback overrides only take
+	// effect for deployment credentials.
+	const runtimeConfig =
+		managed === undefined
+			? config
+			: { ...config, baseUrlOverrides: { ...config.baseUrlOverrides, [spec.id]: null } }
+	const model = materializeModelPlan(
+		spec,
+		plan,
+		resolveRouteBaseUrl(spec, plan.route, runtimeConfig),
+	)
 	if (model === undefined) {
 		return undefined
 	}
-	const auth = await models.getAuth(model, { signal })
-	if (auth === undefined) {
-		return undefined
-	}
 	const pricing = { model, evidence: modelPriceEvidence(config, model) }
+	const route = { provider, wireFormat, pricing }
 	const headers = new Headers()
-	for (const [name, value] of Object.entries(auth.auth.headers ?? {})) {
-		if (value !== null) {
-			headers.set(name, value)
-		}
+	if (wireFormat === "anthropic-messages") {
+		headers.set("anthropic-version", "2023-06-01")
 	}
-	if (
-		(spec.auth.kind === "bearer" || spec.auth.kind === "cloudflare_workers_ai") &&
-		auth.auth.apiKey !== undefined &&
-		!headers.has("authorization")
-	) {
-		headers.set("authorization", `Bearer ${auth.auth.apiKey}`)
-	}
-	const gateway =
-		spec.auth.kind === "cloudflare_ai_gateway"
-			? resolveCloudflareGatewayTransport(spec, config)
-			: undefined
-	const plan =
-		gateway === undefined
-			? undefined
-			: resolveProviderModelPlan(
-					spec,
-					selection.modelId,
-					config.minContextWindow ?? DEFAULT_MIN_CONTEXT_WINDOW,
-				)
-	const gatewayModel =
-		plan?.route === "gateway-anthropic"
-			? `anthropic/${plan.wireModelId}`
-			: plan?.route === "gateway-openai"
-				? `openai/${plan.wireModelId}`
-				: plan?.wireModelId
-	if (gateway?.mode === "https" && spec.auth.kind === "cloudflare_ai_gateway") {
-		const account = trimmedEnv(config.env, spec.auth.accountIdEnv)
-		const id = trimmedEnv(config.env, spec.auth.gatewayIdEnv)
-		const authorization = headers.get("cf-aig-authorization")
-		if (account === undefined || id === undefined || authorization === null) {
+	if (managed === undefined) {
+		const models = createModels({ authContext: EMPTY_AUTH_CONTEXT })
+		models.setProvider(buildPiProvider(spec, runtimeConfig))
+		const auth = await models.getAuth(model, { signal })
+		if (auth === undefined) {
 			return undefined
 		}
-		headers.delete("cf-aig-authorization")
-		headers.set("authorization", authorization)
-		headers.set("cf-aig-gateway-id", id)
+		for (const [name, value] of Object.entries(auth.auth.headers ?? {})) {
+			if (value !== null) {
+				headers.set(name, value)
+			}
+		}
+		if (auth.auth.apiKey !== undefined) {
+			if (spec.auth.kind === "api_key_header" && !headers.has(spec.auth.header)) {
+				headers.set(spec.auth.header, auth.auth.apiKey)
+			}
+			if (
+				(spec.auth.kind === "bearer" || spec.auth.kind === "cloudflare_workers_ai") &&
+				!headers.has("authorization")
+			) {
+				headers.set("authorization", `Bearer ${auth.auth.apiKey}`)
+			}
+		}
+	}
+	if (spec.auth.kind === "cloudflare_ai_gateway") {
+		const gateway = resolveCloudflareGatewayTransport(spec, runtimeConfig)
+		const gatewayModel =
+			plan.route === "gateway-anthropic"
+				? `anthropic/${plan.wireModelId}`
+				: plan.route === "gateway-openai"
+					? `openai/${plan.wireModelId}`
+					: plan.wireModelId
+		if (gateway.mode === "https") {
+			const account = trimmedEnv(config.env, spec.auth.accountIdEnv)
+			const id = trimmedEnv(config.env, spec.auth.gatewayIdEnv)
+			const authorization = headers.get("cf-aig-authorization")
+			if (account === undefined || id === undefined || authorization === null) {
+				return undefined
+			}
+			headers.delete("cf-aig-authorization")
+			headers.set("authorization", authorization)
+			headers.set("cf-aig-gateway-id", id)
+			const path = wireFormat === "anthropic-messages" ? "/messages" : dispatchPaths[wireFormat]
+			return {
+				...route,
+				model: gatewayModel.replace(/^workers-ai\/(?=@cf\/)/u, ""),
+				endpoint: new URL(
+					`${DEFAULT_CLOUDFLARE_WORKERS_AI_BASE_ROOT}/${encodeURIComponent(account)}/ai/v1${path}`,
+				),
+				headers,
+			}
+		}
+		const binding = gateway.mode === "binding" ? config.aiBinding : undefined
+		if (binding?.fetch !== undefined) {
+			headers.delete("cf-aig-authorization")
+		}
 		return {
-			provider: spec.id,
-			pricing,
-			model: (gatewayModel ?? model.id).replace(/^workers-ai\/(?=@cf\/)/u, ""),
+			...route,
+			model: wireFormat === "openai-completions" ? gatewayModel : plan.wireModelId,
 			endpoint: new URL(
-				`${DEFAULT_CLOUDFLARE_WORKERS_AI_BASE_ROOT}/${encodeURIComponent(account)}/ai/v1/chat/completions`,
+				`${gateway.root}${gatewaySuffixForFormat(wireFormat)}${dispatchPaths[wireFormat]}`,
 			),
 			headers,
+			...(binding?.fetch === undefined ? {} : { fetch: binding.fetch.bind(binding) }),
 		}
 	}
 	const baseUrl =
-		gateway === undefined ? resolveProviderBaseUrl(spec, config) : `${gateway.root}/compat`
-	const endpoint = new URL(`${baseUrl.replace(/\/$/u, "")}/chat/completions`)
-	const binding = gateway?.mode === "binding" ? config.aiBinding : undefined
-	if (binding?.fetch !== undefined) {
-		headers.delete("cf-aig-authorization")
-	}
+		spec.id === "openrouter"
+			? resolveRouteBaseUrl(
+					spec,
+					wireFormat === "anthropic-messages" ? "openrouter-anthropic" : "openrouter-completions",
+					runtimeConfig,
+				)
+			: resolveProviderBaseUrl(spec, runtimeConfig)
 	return {
-		provider: spec.id,
-		pricing,
-		model: gatewayModel ?? model.id,
-		endpoint,
+		...route,
+		model: plan.wireModelId,
+		endpoint: new URL(`${baseUrl.replace(/\/$/u, "")}${dispatchPaths[wireFormat]}`),
 		headers,
-		...(binding?.fetch === undefined ? {} : { fetch: binding.fetch.bind(binding) }),
+		...(managed === undefined ? {} : { fetch: managed }),
 	}
 }
+
+export const resolveChatCompletionsDispatch = (
+	config: ProviderRuntimeConfig,
+	selection: { readonly provider: string; readonly modelId: string },
+	signal: AbortSignal,
+) => resolveProviderDispatch(config, { ...selection, wireFormat: "openai-completions" }, signal)

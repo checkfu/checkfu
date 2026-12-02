@@ -1,6 +1,6 @@
 import { Effect } from "effect"
 import { byteSize, publicationLabel } from "../artifact-view.ts"
-import { firingLabel } from "../automation-draft.ts"
+import { makeFiringLabel } from "../automation-labels.ts"
 import { checkfu } from "../api.ts"
 import { idCell, lifecycle, ListCatalog, text, updated } from "../pages/Catalog.ts"
 import type { CatalogKind, CatalogRow } from "../pages/Catalog.ts"
@@ -20,11 +20,11 @@ const direct = {
 	"memory-stores": checkfu.memoryStores.list,
 }
 
-const read = async (
-	readers: typeof direct,
+export const readCatalogPage = async (
 	kind: CatalogKind,
 	page: string | undefined,
 	signal: AbortSignal,
+	readers = direct,
 ) => {
 	switch (kind) {
 		case "agents":
@@ -80,8 +80,10 @@ const read = async (
 					],
 				}
 			})
-		case "automations":
-			return pageOf(await readers.automations(page, signal), (automation) => {
+		case "automations": {
+			const response = await readers.automations(page, signal)
+			const firingLabel = makeFiringLabel()
+			return pageOf(response, (automation) => {
 				const schedule = automation.schedule
 				const next = automation.upcoming_runs_at[0]
 				return {
@@ -119,13 +121,14 @@ const read = async (
 					],
 				}
 			})
+		}
 	}
 }
 
 export const catalogQueries = (readers = direct) =>
 	ListCatalog.toLayer(({ kind, page }) =>
 		Effect.tryPromise({
-			try: (signal) => read(readers, kind, page, signal),
+			try: (signal) => readCatalogPage(kind, page, signal, readers),
 			catch: collectionError,
 		}),
 	)

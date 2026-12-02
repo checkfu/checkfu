@@ -3,6 +3,7 @@ import { createServer } from "node:http"
 import type { InboundBindingPage } from "@checkfu/sdk/Api"
 import type { JsonObject } from "effect/Schema"
 import { expect, it } from "vitest"
+import { signedWebhookHeaders } from "./AutomationTriggerFixtures.ts"
 import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
 import { startFakeMcpServer } from "./FakeMcpServer.ts"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
@@ -384,15 +385,8 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 			}>(bindings, { type: "webhook", automation_id: automation.id })
 			const input = '{ "event": "example", "message": " from webhook" }\n'
 			const deliveryId = "source:delivery_42"
-			const delivery = (timestamp: number, body = input, messageId = deliveryId) => ({
-				"webhook-id": messageId,
-				"webhook-timestamp": String(timestamp),
-				"webhook-signature":
-					"v1," +
-					createHmac("sha256", Buffer.from(webhook.signing_secret.slice("whsec_".length), "base64"))
-						.update(`${messageId}.${timestamp}.${body}`)
-						.digest("base64"),
-			})
+			const delivery = (timestamp: number, body = input, messageId = deliveryId) =>
+				signedWebhookHeaders(webhook.signing_secret, messageId, timestamp, body)
 			const seconds = Math.floor(Date.now() / 1000)
 			const signed = delivery(seconds)
 			expect((await post(webhook.path, "a".repeat(65_537), signed)).status).toBe(413)

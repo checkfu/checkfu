@@ -1,4 +1,6 @@
+import { ToolEvent } from "@checkfu/domain/Session/SessionTypes"
 import { turnCalls } from "@checkfu/domain/Session/ToolEventBounds"
+import * as Schema from "effect/Schema"
 import { expect, it, vi } from "vitest"
 import { makeManagedToolHost } from "../src/Harness/ManagedToolHost.ts"
 import { makeHarnessToolActions } from "../src/Harness/ToolActions.ts"
@@ -21,10 +23,11 @@ const result = {
 	isError: false,
 }
 const resultTool = { name: "lookup", server: "", awaits: "result" as const }
+const isToolEvent = Schema.is(ToolEvent)
 const confirmation = { type: "confirmation" as const, allow: true, deny_message: "" }
 const signal = () => new AbortController().signal
 
-const fixture = () => {
+const fixture = (inlineImages = false) => {
 	const data = new Map<string, unknown>()
 	const cancelled = new Set<string>()
 	const calls = turnCalls()
@@ -42,6 +45,7 @@ const fixture = () => {
 			},
 			(operation) => cancelled.has(operation),
 			() => calls,
+			() => inlineImages,
 		)
 	return { open, cancelled, calls, snapshot: () => structuredClone(data) }
 }
@@ -204,6 +208,132 @@ it.each([
 		])
 	},
 )
+
+it("retains an admitted image for private replay without adding it to public tool events", async () => {
+	const { open, snapshot } = fixture(true)
+	const first = open()
+	const selected = { ...request, harness: "codex" }
+	const oversized = { ...image, data: "A".repeat(128 * 1024) }
+	const execute = vi.fn(async () => ({ content: [caption, image, oversized], isError: false }))
+	const tool = { name: "lookup", server: "reports", awaits: null, execute }
+	expect(await first.invoke(selected, call, tool, signal())).toEqual({
+		kind: "result",
+		result: { content: [caption, image], isError: false },
+		truncated: true,
+	})
+	const reopened = open(snapshot())
+	expect(reopened.resultContent(selected, call.id)).toEqual([caption, image])
+	expect(reopened.resultContent({ ...selected, turn: 2, operationId: "turn:2" }, call.id)).toEqual(
+		[],
+	)
+	expect(reopened.events(selected)).toMatchObject([
+		{ type: "tool_use", tool_use_id: "tu_1_1" },
+		{ type: "tool_result", tool_use_id: "tu_1_1", truncated: true, content: [caption] },
+	])
+	expect(JSON.stringify(reopened.events(selected))).not.toContain(image.data)
+	expect(execute).toHaveBeenCalledTimes(1)
+})
+
+it("reopens a resumable script on the same durable call and cannot reinterpret it as an ordinary tool", async () => {
+	const { open, snapshot } = fixture()
+	const began = Promise.withResolvers<void>()
+	const release = Promise.withResolvers<void>()
+	const scriptCall = { ...call, name: "codemode", arguments: { code: "return 42" } }
+	const script = { name: scriptCall.name, server: "", awaits: null, resumable: true as const }
+	const original = open().invoke(
+		request,
+		scriptCall,
+		{
+			...script,
+			execute: async () => {
+				began.resolve()
+				await release.promise
+				return result
+			},
+		},
+		signal(),
+	)
+	try {
+		await began.promise
+		const restored = open(snapshot())
+		expect(restored.ownsResumableCall(request, 1)).toBe(true)
+		expect(restored.ownsResumableCall({ ...request, operationId: "turn:2" }, 1)).toBe(false)
+		const execute = vi.fn(async () => result)
+		await expect(
+			restored.invoke(
+				request,
+				scriptCall,
+				{
+					name: scriptCall.name,
+					server: "",
+					awaits: null,
+					execute,
+				},
+				signal(),
+			),
+		).resolves.toMatchObject({ kind: "result", result: { isError: true } })
+		expect(execute).not.toHaveBeenCalled()
+		await expect(
+			restored.invoke(request, scriptCall, { ...script, execute }, signal()),
+		).resolves.toMatchObject({
+			kind: "result",
+			result,
+		})
+		expect(execute).toHaveBeenCalledExactlyOnceWith(
+			scriptCall.arguments,
+			expect.any(AbortSignal),
+			1,
+		)
+		expect(restored.ownsResumableCall(request, 1)).toBe(false)
+	} finally {
+		release.resolve()
+		await original
+	}
+})
+
+it("keeps a script’s tool results private and isolates their call IDs from model calls", async () => {
+	const { open, snapshot } = fixture()
+	const first = open()
+	const privateOutput = {
+		content: [{ type: "text" as const, text: "Internal step." }],
+		isError: false,
+	}
+	const executePrivate = vi.fn(async () => privateOutput)
+	const tool = { name: "lookup", server: "reports", awaits: null }
+	const privateTool = { ...tool, execute: executePrivate }
+	await expect(first.invoke(request, call, privateTool, signal(), "private")).resolves.toEqual({
+		kind: "result",
+		result: privateOutput,
+	})
+	const reopened = open(snapshot())
+	expect(reopened.events(request)).toEqual([])
+	expect(reopened.resultContent(request, call.id)).toEqual([])
+	await expect(reopened.invoke(request, call, privateTool, signal(), "private")).resolves.toEqual({
+		kind: "result",
+		result: privateOutput,
+	})
+	expect(executePrivate).toHaveBeenCalledTimes(1)
+	await expect(
+		reopened.invoke(request, call, { ...tool, execute: async () => result }, signal()),
+	).resolves.toEqual({ kind: "result", result })
+	expect(reopened.events(request)).toMatchObject([
+		{ type: "tool_use", tool_use_id: "tu_1_2" },
+		{ type: "tool_result", tool_use_id: "tu_1_2", content: result.content },
+	])
+})
+
+it("records a tool without an MCP server under its own name", async () => {
+	const { open } = fixture()
+	const search = { id: "search-call", name: "tool_search", arguments: { query: "order" } }
+	const tool = { name: "tool_search", server: "", awaits: null, execute: async () => result }
+	await open().invoke(request, search, tool, signal())
+	const events = open().events(request)
+	expect(events).toEqual([
+		{ type: "tool_use", tool_use_id: "tu_1_1", name: "tool_search", input: search.arguments },
+		{ type: "tool_result", tool_use_id: "tu_1_1", content: result.content, is_error: false },
+	])
+	expect(events.every(isToolEvent)).toBe(true)
+})
 
 it("parks for a customer result and keeps the first answer through a reopen", async () => {
 	const { open } = fixture()

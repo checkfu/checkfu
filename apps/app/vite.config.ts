@@ -32,7 +32,7 @@ const browserRuntime = (id: string) => {
 }
 
 export default defineConfig({
-	test: { tags: verificationTags },
+	test: { tags: verificationTags, globalSetup: ["test/helpers/MachineImages.ts"] },
 	environments: {
 		client: {
 			build: {

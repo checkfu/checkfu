@@ -26,7 +26,7 @@ import type {
 	TurnPaused,
 } from "@checkfu/domain/Session/Harness.external"
 import { PublishMcpToolResultDecision } from "@checkfu/domain/Session/PublishMcpToolResult.decision"
-import { recordToolEvents } from "@checkfu/domain/Session/RecordToolEvents"
+import { recordToolEvents, validCommand } from "@checkfu/domain/Session/RecordToolEvents"
 import { RequestToolAction } from "@checkfu/domain/Session/RequestToolAction.command"
 import { RequestToolActionDecision } from "@checkfu/domain/Session/RequestToolAction.decision"
 import { segmentKey } from "@checkfu/domain/Session/RunTurn.saga"
@@ -357,22 +357,22 @@ export const SessionHarnessLive = boundedHarness(
 				}> = []
 				for (const call of calls) {
 					const confirmation_id = toolConfirmationId(args.session_id, call.tool_use_id)
+					const command = yield* validCommand(
+						RequestToolAction.makeEffect({
+							session_id: args.session_id,
+							confirmation_id,
+							turn: args.turn,
+							model_request_start_id: requestId,
+							tool_use_id: call.tool_use_id,
+							name: call.name,
+							input: call.input,
+							awaits: call.awaits,
+							mcp_server_name: call.mcp_server_name,
+						}),
+					)
 					yield* retryRecording(
 						requestAction
-							.send(
-								new RequestToolAction({
-									session_id: args.session_id,
-									confirmation_id,
-									turn: args.turn,
-									model_request_start_id: requestId,
-									tool_use_id: call.tool_use_id,
-									name: call.name,
-									input: call.input,
-									awaits: call.awaits,
-									mcp_server_name: call.mcp_server_name,
-								}),
-								{ commandId: `action:${args.session_id}:${call.tool_use_id}` },
-							)
+							.send(command, { commandId: `action:${args.session_id}:${call.tool_use_id}` })
 							.pipe(
 								Effect.catchTag(
 									["UnknownModelRequest", "SessionNotFound", "SessionNotRunning", "StaleTurn"],
@@ -523,6 +523,7 @@ export const SessionHarnessLive = boundedHarness(
 						harness,
 						modelId,
 						resolveCatalogModel(modelId, customProviders),
+						customProviders,
 					)
 					if (resolved === null || !supportsHarnessModel(harness, resolved, customProviders)) {
 						return yield* Effect.fail<TurnFailed>({

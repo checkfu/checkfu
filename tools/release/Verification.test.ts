@@ -378,6 +378,13 @@ it("selects the versioned mount cases in the default coding runs", () => {
 	expect(commands).toContain("automation-schedule-cli-yaml")
 })
 
+it("runs the harness Automation journeys from their own file", () => {
+	expect(groups("harness-automations").files).toEqual([
+		"test/workerd/HarnessAutomations.workerd.ts",
+	])
+	expect(groups("harnesses").files).toEqual(["test/workerd/Harnesses.workerd.ts"])
+})
+
 it("combines only the independently executed coding drivers into their feature's surface cells", () => {
 	const coding = journeys.filter(({ feature }) => feature === "coding-task")
 	const runs = (
@@ -535,6 +542,42 @@ it("requires the named OAuth dispatch guarantees alongside the case count", () =
 	expect(run(cases, { firstStatus: "failed" })).toBe("failed")
 	expect(run(cases, { firstStatus: "skipped" })).toBe("unverified")
 	expect(run(cases, { file: "/checkout/other.test.ts" })).toBe("unverified")
+})
+
+it("blocks release when OAuth form evidence omits resource-scoped settings", () => {
+	const id = "oauth-dashboard-form"
+	const report = (hasResourceSettings: boolean) =>
+		matrix(source, [
+			{
+				...execution(),
+				group: "ui",
+				command: command("ui"),
+				runner: {
+					success: true,
+					testResults: [
+						{
+							name: "/checkout/apps/app/test/mcp-connection.test.ts",
+							assertionResults: Array.from({ length: 5 }, (_, index) => ({
+								title: `case ${index}`,
+								fullName: `OAuth form case ${index}`,
+								status: "passed",
+								tags: ["acceptance", id],
+								failureMessages: [],
+								meta:
+									hasResourceSettings && index === 4
+										? { contractClause: "scope-settings-to-resource" }
+										: {},
+							})),
+						},
+					],
+				},
+			},
+		])
+	expect(report(true).blockers.some((blocker) => blocker.id === id)).toBe(false)
+	expect(report(false).blockers).toContainEqual({
+		id,
+		reason: "Required case missing, duplicated or in the wrong file",
+	})
 })
 
 it("requires each admission guard independently and preserves its proof scope", () => {

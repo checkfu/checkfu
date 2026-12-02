@@ -78,6 +78,9 @@ it("pins vendor Chat Completions and settles real work separately from Grok's lo
 			pricing,
 			history: [],
 			names: new Set(["CallMcpTool"]),
+			toolImages: new Map([
+				["receipt42", [{ type: "image", mimeType: "image/png", data: "iVBORw==" }]],
+			]),
 			active: () => true,
 			signal: AbortSignal.timeout(5000),
 			record,
@@ -111,6 +114,16 @@ it("pins vendor Chat Completions and settles real work separately from Grok's lo
 	expect(new Headers(init?.headers).has("cf-aig-gateway-id")).toBe(false)
 	const sent = JSON.parse(String(init?.body))
 	expect(sent.tools).toMatchObject([{ function: { name: "CallMcpTool" } }])
+	expect(sent.messages).toEqual([
+		{ role: "user", content: "Say hello." },
+		{
+			role: "user",
+			content: [
+				{ type: "text", text: "Images from completed Checkfu tool call receipt42." },
+				{ type: "image_url", image_url: { url: "data:image/png;base64,iVBORw==" } },
+			],
+		},
+	])
 	expect(sent).not.toHaveProperty("store")
 	expect(record.settle).toHaveBeenCalledExactlyOnceWith(
 		expect.objectContaining({
@@ -224,16 +237,27 @@ const request = () =>
 		}),
 	})
 
-const fixture = async (record: NativeModelScope["record"], signal: AbortSignal) => {
+const fixture = async (
+	record: NativeModelScope["record"],
+	signal: AbortSignal,
+	toolImages?: NativeModelScope["toolImages"],
+) => {
 	const provider = await startFakeOpenAIResponsesServer(() => ({ kind: "reply", text: "Checked." }))
 	const relay = makeNativeModel(
-		{ provider: "openai", endpoint: `${provider.baseUrl}/responses`, key: "worker-credential" },
+		{
+			format: "openai-responses",
+			provider: "openai",
+			model,
+			endpoint: new URL(`${provider.baseUrl}/responses`),
+			headers: { authorization: "Bearer worker-credential" },
+		},
 		{
 			session,
 			turn: 1,
 			model,
 			pricing,
 			history: [],
+			toolImages,
 			names: new Set([tool]),
 			active: () => !signal.aborted,
 			signal,
@@ -244,6 +268,44 @@ const fixture = async (record: NativeModelScope["record"], signal: AbortSignal) 
 	)
 	return { provider, relay }
 }
+
+it("adds a retained image only to the matching Responses function call output", async () => {
+	const type = "function_call_output"
+	const { provider, relay } = await fixture(
+		{ begin: async () => {}, settle: async () => {} },
+		AbortSignal.timeout(10_000),
+		new Map([["call_retained", [{ type: "image", mimeType: "image/png", data: "iVBORw==" }]]]),
+	)
+	try {
+		const input = [
+			{ type, call_id: "call_other", output: "Another result." },
+			{ type, call_id: "call_retained", output: "Retained result." },
+		]
+		const response = await relay(
+			new Request("http://checkfu-native.internal/v1/responses", {
+				method: "POST",
+				body: JSON.stringify({ model, stream: true, input }),
+			}),
+		)
+		expect(response.status).toBe(200)
+		await response.text()
+		expect(provider.requests.map(({ body }) => body.input)).toEqual([
+			[
+				input[0],
+				{
+					type,
+					call_id: "call_retained",
+					output: [
+						{ type: "input_text", text: "Retained result." },
+						{ type: "input_image", image_url: "data:image/png;base64,iVBORw==" },
+					],
+				},
+			],
+		])
+	} finally {
+		await provider.close()
+	}
+})
 
 const cacheCases = [
 	{ name: "absent details", details: undefined, cached: 0 },
@@ -611,7 +673,13 @@ it("preserves a completed provider response when closing its connection fails", 
 	const receipts = vi.fn(async () => {})
 	try {
 		const relay = makeNativeModel(
-			{ provider: "openai", endpoint: "https://provider.test/v1/responses", key: "test-key" },
+			{
+				format: "openai-responses",
+				provider: "openai",
+				model,
+				endpoint: new URL("https://provider.test/v1/responses"),
+				headers: { authorization: "Bearer test-key" },
+			},
 			{
 				session,
 				turn: 1,
@@ -793,9 +861,11 @@ it.each([
 		try {
 			const relay = makeNativeModel(
 				{
+					format: "anthropic-messages",
 					provider: "anthropic",
-					endpoint: "https://messages.example.test/v1/messages",
-					key: "worker-credential",
+					model: messagesModel,
+					endpoint: new URL("https://messages.example.test/v1/messages"),
+					headers: { "x-api-key": "worker-credential" },
 				},
 				{
 					session,

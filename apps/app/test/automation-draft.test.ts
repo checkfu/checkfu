@@ -1,6 +1,7 @@
 import { showsChanges } from "../src/automation-receipt.ts"
 import type { JsonAutomation } from "@checkfu/sdk/client"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
+import { makeFiringLabel } from "../src/automation-labels.ts"
 import {
 	changesOf,
 	conflictsOf,
@@ -367,6 +368,49 @@ describe("firing times", () => {
 		const future = firingLabel("2032-03-13T14:00:30Z", "UTC", now)
 		expect(future).toContain("2032")
 		expect(future).toContain(":00:30")
+	})
+
+	it("uses two formatters for a page of 100 runs with the same zone and precision", () => {
+		const now = Date.parse("2027-03-12T12:00:00Z")
+		const zone = "America/New_York"
+		const times = Array.from({ length: 100 }, (_, hour) =>
+			new Date(Date.parse("2027-03-12T14:00:00Z") + hour * 3_600_000).toISOString(),
+		)
+		const DateTimeFormat = Intl.DateTimeFormat
+		function measuredDateTimeFormat(...args: Parameters<typeof DateTimeFormat>) {
+			return new DateTimeFormat(...args)
+		}
+		const constructors = vi.spyOn(Intl, "DateTimeFormat").mockImplementation(measuredDateTimeFormat)
+		try {
+			const expected = times.map((time) => firingLabel(time, zone, now))
+			expect(constructors).toHaveBeenCalledTimes(200)
+			constructors.mockClear()
+
+			const label = makeFiringLabel(now)
+			expect(times.map((time) => label(time, zone))).toEqual(expected)
+			expect(constructors).toHaveBeenCalledTimes(2)
+		} finally {
+			constructors.mockRestore()
+		}
+	})
+
+	it("keeps date choices local to each page and each time zone", () => {
+		const before = Date.parse("2026-12-31T23:00:00Z")
+		const after = Date.parse("2027-01-01T04:00:00Z")
+		const times = [
+			["2027-01-01T02:00:00Z", "America/Los_Angeles"],
+			["2027-01-01T02:00:30Z", "Pacific/Kiritimati"],
+			["2027-01-01T02:00:30Z", "Mars/Olympus"],
+			["2027-03-13T14:00:00Z", "America/New_York"],
+			["2027-03-14T13:00:30Z", "America/New_York"],
+			["2032-03-14T13:00:00Z", "America/New_York"],
+		] as const
+		for (const now of [before, after]) {
+			const label = makeFiringLabel(now)
+			expect(times.map(([time, zone]) => label(time, zone))).toEqual(
+				times.map(([time, zone]) => firingLabel(time, zone, now)),
+			)
+		}
 	})
 
 	it("are shown in the automation's own timezone", () => {

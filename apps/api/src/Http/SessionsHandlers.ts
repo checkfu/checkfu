@@ -1086,6 +1086,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						harness,
 						model.id,
 						resolveCatalogModel(model.id, customProviders),
+						customProviders,
 					)
 					if (
 						model.id.length > MAX_MODEL_ID_LENGTH ||
@@ -1111,7 +1112,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						if (
 							credential === null ||
 							credential.provider !==
-								harnessModelProvider(harness, resolved.provider, resolved.modelId)
+								harnessModelProvider(harness, resolved.provider, resolved.modelId, customProviders)
 						) {
 							return yield* reject(
 								400,

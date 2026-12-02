@@ -2,8 +2,6 @@ import { toolUseEventId } from "@checkfu/domain/Session/Session.id"
 import { accumulateSessionEvent, Checkfu } from "@checkfu/sdk"
 import type { SessionMessagePreview } from "@checkfu/sdk"
 import * as Schema from "effect/Schema"
-import { execFileSync } from "node:child_process"
-import { readdirSync, readFileSync } from "node:fs"
 import type {
 	CustomHarnessRequest,
 	CustomHarnessResponse,
@@ -11,9 +9,9 @@ import type {
 } from "@checkfu/sdk/CustomHarness"
 import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import type { ModelRequestUsage, SessionUsage } from "@checkfu/sdk/ModelUsageLedger"
-import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import { afterAll, beforeAll, expect, it } from "vitest"
 import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
+import { removeCrashedRuntimes } from "./CrashedRuntimes.ts"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
 import { mcpSamplePng, mcpSampleStructure, startFakeMcpServer } from "./FakeMcpServer.ts"
 import { codexToolOutputs, startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
@@ -22,18 +20,21 @@ import {
 	aliasOf,
 	decodeProductResults,
 	isToolResult,
+	modelResultText,
 	modelToolName,
 	offersTool,
+	productCustomAnswer,
 	productModelAnswer,
+	productOpenAIAnswer,
 	productVendorAnswer,
 	readVendorRequest,
 	vendorToolAnswer,
 } from "./HarnessProductMessages.ts"
 import {
-	productJourneyPrompt,
+	productPrompt,
 	productJourneyRepo,
 	productJourneyRepoText,
-	productJourneyStep,
+	productModels,
 	runProductJourney,
 } from "./HarnessProductJourney.ts"
 import {
@@ -49,6 +50,7 @@ import {
 	startAlchemyDev,
 	stripAnsi,
 	TEST_API_KEY,
+	TEST_CUSTOM_PROVIDER_ID,
 	TEST_OPENAI_KEY,
 	TEST_OPENROUTER_KEY,
 	userMessage,
@@ -164,19 +166,6 @@ const expectCatalogSystem = (body: string) => {
 	expect(JSON.stringify(request.messages)).not.toContain(catalogSystem)
 }
 
-const productCustomAnswer = (request: CustomHarnessRequest): CustomHarnessResponse => {
-	const step = productJourneyStep(
-		(id) => {
-			const result = request.tool_results.find((result) => result.id === id)
-			return result === undefined ? undefined : { text: result.text, isError: result.is_error }
-		},
-		(name) => request.tools.some((tool) => tool.name === name),
-	)
-	return "tool" in step
-		? { version: 1, type: "tool_call", id: step.id, name: step.tool, arguments: step.input }
-		: { version: 1, type: "reply", text: step.text }
-}
-
 const nativeHistory = {
 	seed: "Remember that the release marker is juniper.",
 	reply: "I will remember juniper.",
@@ -201,7 +190,7 @@ const nativePlainMessages = (body: string) =>
 let claudeReleased = false
 let vendorRequestClosed = false
 
-const productOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction => {
+const scriptedOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction => {
 	if (request.lastUserText === customModelCrashPrompt) {
 		return { kind: "hold" }
 	}
@@ -280,42 +269,23 @@ const productOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction =
 				}
 		}
 	}
-	if (!request.userTexts.includes(productJourneyPrompt)) {
-		if (codex) {
-			const call = durableToolScript((prompt) => request.userTexts.includes(prompt))
-			if (call !== undefined) {
-				const tool = request.toolNames.find((name) => aliasOf(name) === call.tool)
-				const result = codexToolOutputs(request).at(-1)
-				if (tool !== undefined) {
-					return result === undefined
-						? { kind: "tool_call", name: tool, callId: call.id, arguments: call.input }
-						: { kind: "reply", text: call.reply(result) }
-				}
+	const product = productOpenAIAnswer(request)
+	if (product !== undefined) {
+		return product
+	}
+	if (codex) {
+		const call = durableToolScript((prompt) => request.userTexts.includes(prompt))
+		if (call !== undefined) {
+			const tool = request.toolNames.find((name) => aliasOf(name) === call.tool)
+			const result = codexToolOutputs(request).at(-1)
+			if (tool !== undefined) {
+				return result === undefined
+					? { kind: "tool_call", name: tool, callId: call.id, arguments: call.input }
+					: { kind: "reply", text: call.reply(result) }
 			}
 		}
-		return { kind: "http_error", status: 400, message: "Unknown scripted request." }
 	}
-	const outputs = codex ? codexToolOutputs(request) : request.toolOutputs.slice(1)
-	if (!codex && request.toolOutputs.length === 0) {
-		return { kind: "tool_call", name: "tool_search", arguments: { query: "echo lookup" } }
-	}
-	const actualName = (name: string) =>
-		request.toolNames.find((tool) => (codex ? aliasOf(tool) : tool) === name)
-	const step = productJourneyStep(
-		(_id, index) => {
-			const text = outputs[index]
-			return text === undefined ? undefined : { text }
-		},
-		(name) => actualName(name) !== undefined,
-	)
-	return "tool" in step
-		? {
-				kind: "tool_call",
-				name: actualName(step.tool) ?? step.tool,
-				arguments: step.input,
-				callId: `call_${step.id}`,
-			}
-		: { kind: "reply", text: step.text }
+	return { kind: "http_error", status: 400, message: "Unknown scripted request." }
 }
 
 // Longer than the external custom protocol permits, within the managed MCP limit.
@@ -456,7 +426,7 @@ const artifactDataScript = (request: CustomHarnessRequest): CustomHarnessRespons
 }
 
 beforeAll(async () => {
-	openAI = await startFakeOpenAIResponsesServer(productOpenAIAnswer)
+	openAI = await startFakeOpenAIResponsesServer(scriptedOpenAIAnswer)
 	github = await startFakeGitHubServer([
 		{
 			name: productJourneyRepo,
@@ -514,7 +484,7 @@ beforeAll(async () => {
 				})
 				return vendorToolAnswer(request, step)
 			}
-			if (task === productJourneyPrompt) {
+			if (productPrompt((prompt) => task === prompt) !== undefined) {
 				return productVendorAnswer(request)
 			}
 			const ordered = durableToolScript((prompt) => prompt === task)
@@ -587,13 +557,7 @@ beforeAll(async () => {
 				if (output === undefined) {
 					return undefined
 				}
-				const text =
-					typeof output.content === "string"
-						? output.content
-						: Schema.is(Schema.Array(Schema.Struct({ text: Schema.String })))(output.content)
-							? output.content.map(({ text }) => text).join("\n")
-							: JSON.stringify(output.content)
-				return { text, isError: output.is_error === true }
+				return { text: modelResultText(output.content), isError: output.is_error === true }
 			})
 			return "text" in step
 				? step
@@ -602,8 +566,9 @@ beforeAll(async () => {
 						tool: modelToolName(body, step.tool, model === "claude-sonnet-4-6") ?? step.tool,
 					}
 		}
-		if (body.includes(productJourneyPrompt)) {
-			return productModelAnswer(body, model === "claude-sonnet-4-6")
+		const prompt = productPrompt((text) => body.includes(text))
+		if (prompt !== undefined) {
+			return productModelAnswer(body, model === "claude-sonnet-4-6", prompt)
 		}
 		if (body.includes(catalogAfter)) {
 			if (!offersTool(body, refreshedTool)) {
@@ -899,80 +864,19 @@ beforeAll(async () => {
 				text: verified ? switchRecallReply : "Published messages missing or repeated.",
 			}
 		}
-		return request.input === productJourneyPrompt
+		return productPrompt((prompt) => request.input === prompt) !== undefined
 			? productCustomAnswer(request)
 			: artifactDataScript(request)
 	})
 	worker = await startHarnesses()
 }, 480_000)
 
-// A crashed stack is SIGKILLed, so Alchemy never removes its harness machines and they run until
-// the runner ends. This file runs one stack at a time and CI gives it its own runner, so every
-// Alchemy-labelled container left there is a crashed runtime's. Local Docker is shared, so skip it.
-const docker = (...args: Array<string>) =>
-	execFileSync("docker", args, { encoding: "utf8", timeout: 60_000 })
-		.split("\n")
-		.filter((line) => line.trim() !== "")
-
-// Processes whose command line or environment names one of this file's stages (ALCHEMY_DIR is
-// $TMPDIR/checkfu-alchemy/<stage>) outlived their stack. Linux only, read from /proc.
-const leftoverStackProcesses = (): Array<number> =>
-	readdirSync("/proc")
-		.map(Number)
-		.filter(Number.isInteger)
-		.filter((pid) => pid !== process.pid && pid !== process.ppid)
-		.filter((pid) => {
-			try {
-				const text = ["cmdline", "environ"]
-					.map((file) => readFileSync(`/proc/${pid}/${file}`, "latin1"))
-					.join("\0")
-				return [...startedStages].some((stage) => text.includes(stage))
-			} catch {
-				return false
-			}
-		})
-
-const report = (title: string) =>
-	process.stderr.write(
-		`${title}\n${execFileSync("sh", ["-c", "free -m; ps -eo pid,rss,etime,args --sort=-rss | head -15 | cut -c1-240"], { encoding: "utf8" })}`,
-	)
-
-const removeCrashedRuntimes = () => {
-	if (process.env["GITHUB_ACTIONS"] !== "true") {
-		return
-	}
-	report("Memory and largest processes after the last stack stopped:")
-	const leftovers = leftoverStackProcesses()
-	process.stderr.write(
-		`Killing ${leftovers.length} processes left by stages ${[...startedStages].join(", ")}: ${leftovers.join(" ")}\n`,
-	)
-	for (const pid of leftovers) {
-		try {
-			process.kill(pid, "SIGKILL")
-		} catch {
-			// It exited after the scan.
-		}
-	}
-	const containers = docker("ps", "--all", "--quiet", "--filter", "label=alchemy.runtime")
-	const volumes = docker("volume", "ls", "--quiet", "--filter", "label=dev.workerd.session")
-	process.stderr.write(
-		`Removing ${containers.length} containers and ${volumes.length} volumes left by crashed stacks.\n${execFileSync("sh", ["-c", "free -m; df -h /"], { encoding: "utf8" })}`,
-	)
-	if (containers.length > 0) {
-		docker("rm", "--force", "--volumes", ...containers)
-	}
-	if (volumes.length > 0) {
-		docker("volume", "rm", "--force", ...volumes)
-	}
-	report("Memory after removing leftovers:")
-}
-
 afterAll(async () => {
 	try {
 		await worker?.stop()
 	} finally {
 		try {
-			removeCrashedRuntimes()
+			await removeCrashedRuntimes(startedStages)
 		} finally {
 			await Promise.all([
 				openAI?.close(),
@@ -986,29 +890,20 @@ afterAll(async () => {
 	}
 }, 120_000)
 
-const productModels = {
-	pi: "gpt-4o-mini",
-	opencode: "anthropic/claude-sonnet-5-5",
-	deepseek: "deepseek-flash",
-	custom: "research-v1",
-	codex: "gpt-5.4",
-	"claude-code": "anthropic/claude-sonnet-4-6",
-	antigravity: "openrouter/deepseek/deepseek-v4.1-flash",
-	"grok-build": "openrouter/deepseek/deepseek-v4.1-flash",
-} satisfies Record<AgentHarness, string>
-
 it.for(AGENT_HARNESSES.filter((harness) => harness !== "pi"))(
 	"publishes exact image bytes and preserves structured MCP output through %s",
 	{ tags: ["acceptance", "harness-rich-mcp-result"], timeout: 120_000 },
 	async (harness, { task }) => {
 		Object.assign(task.meta, { contractClause: harness })
+		const vendor = harness === "antigravity" || harness === "grok-build"
+		const selectedModel = vendor ? "openrouter/anthropic/claude-sonnet-5.5" : productModels[harness]
 		const { createResource, replyAfterTurn, listAllEvents, outputsAt, fileBytes } = helpers()
 		const mcp = await startFakeMcpServer(null, { modern: true, richResults: true })
 		try {
 			const agent = await createResource("/v1/agents", {
 				name: "Image report agent",
 				harness,
-				model: productModels[harness],
+				model: selectedModel,
 				mcp_servers: [{ type: "url", name: "reports", url: mcp.url }],
 				tools: [
 					{
@@ -1037,6 +932,31 @@ it.for(AGENT_HARNESSES.filter((harness) => harness !== "pi"))(
 			expect(events[0]?.content?.[0]?.text).toMatch(/^Tool result image: \/workspace\//u)
 			expect(events[1]?.content?.[0]?.text).toContain(JSON.stringify(mcpSampleStructure))
 			expect(JSON.stringify(events)).not.toContain(mcpSamplePng)
+			if (harness === "codex") {
+				const requests = openAI.requests
+					.filter(({ userTexts }) => userTexts.includes(richMcpPrompt))
+					.map(({ body }) => JSON.stringify(body.input))
+				expect(requests).toContainEqual(
+					expect.stringContaining(`data:image/png;base64,${mcpSamplePng}`),
+				)
+			} else if (harness === "claude-code" || harness === "opencode") {
+				const modelId = productModels[harness].slice("anthropic/".length)
+				const requests = provider.calls
+					.filter(({ body, model }) => model === modelId && body.includes(richMcpPrompt))
+					.map(({ body }) => body)
+				expect(requests).toContainEqual(expect.stringContaining(mcpSamplePng))
+			} else if (vendor) {
+				const requests = provider.calls
+					.filter(
+						({ body, path }) =>
+							path?.endsWith("/chat/completions") &&
+							readVendorRequest(body)?.prompt.task === richMcpPrompt,
+					)
+					.map(({ body }) => body)
+				expect(requests).toContainEqual(
+					expect.stringContaining(`data:image/png;base64,${mcpSamplePng}`),
+				)
+			}
 			const { files } = await outputsAt(session.id, 1)
 			expect(files.map(({ origin }) => origin.path)).toEqual([richMcpFile])
 			const [saved] = files
@@ -1222,20 +1142,6 @@ it(
 		} finally {
 			approvalPreview.resolve()
 			replyPreview.resolve()
-		}
-	},
-)
-
-it.for(AGENT_HARNESSES)(
-	"completes the same Automation handoff using %s",
-	{ tags: ["acceptance", "harness-automation-handoff"], timeout: 300_000 },
-	async (harness, { task }) => {
-		Object.assign(task.meta, { contractClause: harness })
-		const mcp = await startFakeMcpServer(null, { modern: true })
-		try {
-			await runProductJourney(helpers(), { harness, model: productModels[harness] }, mcp)
-		} finally {
-			await mcp.close()
 		}
 	},
 )
@@ -2820,11 +2726,19 @@ it(
 		expect(results.status).toBe(200)
 		expect(results.body.data.map(({ id }) => id)).toEqual([
 			expect.stringMatching(/^checkfu\/anthropic\//u),
+			expect.stringMatching(/^checkfu\/cloudflare-ai-gateway\//u),
+			expect.stringMatching(/^checkfu\/cloudflare-workers-ai\//u),
+			`checkfu/${TEST_CUSTOM_PROVIDER_ID}/custom-model-v1`,
 			expect.stringMatching(/^checkfu\/openai\//u),
+			expect.stringMatching(/^checkfu\/openrouter\//u),
 		])
 		const forbidden = await apiJson("/v1/agents", {
 			method: "POST",
-			body: { name: "Unsupported model", harness: "custom", model: "checkfu/openai/never-listed" },
+			body: {
+				name: "Unsupported model",
+				harness: "custom",
+				model: "checkfu/unconfigured/never-listed",
+			},
 		})
 		expect(forbidden.status).toBe(400)
 

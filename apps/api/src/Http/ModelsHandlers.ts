@@ -3,7 +3,6 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as Base64Url from "effect/encoding/Base64Url"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
-import { DEFAULT_PROVIDER_MODELS } from "@checkfu/pi-providers/catalog"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import {
 	CUSTOM_MANAGED_MODEL_PREFIX,
@@ -37,21 +36,28 @@ export const ModelsLive = HttpApiBuilder.group(CheckfuApi, "models", (handlers) 
 			ids.filter((id) =>
 				supportsHarnessModel(
 					harness,
-					resolveHarnessModel(harness, id, resolveCatalogModel(id, providers)),
+					resolveHarnessModel(harness, id, resolveCatalogModel(id, providers), providers),
 					providers,
 				),
 			)
 		const anthropic = modelsFor("opencode")
 		const byHarness = {
 			pi: ids,
-			deepseek: DEEPSEEK_HARNESS_MODELS,
+			deepseek: [...new Set([...DEEPSEEK_HARNESS_MODELS, ...modelsFor("deepseek")])].sort(),
 			opencode: anthropic,
 			custom: customHarness
-				? DEFAULT_PROVIDER_MODELS.map(
-						({ provider, modelId }) => `${CUSTOM_MANAGED_MODEL_PREFIX}${provider}/${modelId}`,
-					)
-						.filter((id) => resolveCustomManagedModel(id) !== null)
-						.sort()
+				? Array.from(
+						new Set(
+							ids.flatMap((id) => {
+								const model = resolveCatalogModel(id, providers)
+								if (model === null) {
+									return []
+								}
+								const managed = `${CUSTOM_MANAGED_MODEL_PREFIX}${model.provider}/${model.modelId}`
+								return resolveCustomManagedModel(managed, providers) === null ? [] : [managed]
+							}),
+						),
+					).sort()
 				: [],
 			codex: modelsFor("codex"),
 			"claude-code": anthropic,

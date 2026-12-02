@@ -2,8 +2,7 @@ import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import { Command, Query } from "@effect/ui"
 import { Effect, Option, Schema } from "effect"
 import { checkfu } from "../api.ts"
-import { listProviderCredentials } from "../model-provider-credentials.ts"
-import { ProviderCredentialProvider } from "@checkfu/sdk/Schemas"
+import { listProviderCredentials, Provider } from "../model-provider-credentials.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
 
 // Browser projections of the SDK's wire resource. Writes still go through the
@@ -130,7 +129,7 @@ export class RefreshModels extends Command.Service<RefreshModels>()(
 const Credential = Schema.Struct({
 	id: Schema.String,
 	display_name: Schema.String,
-	provider: ProviderCredentialProvider,
+	provider: Provider,
 })
 export class AgentCredentials extends Query.Service<AgentCredentials>()(
 	"dashboard/AgentCredentials",

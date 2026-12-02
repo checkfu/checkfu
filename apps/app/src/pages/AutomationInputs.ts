@@ -5,6 +5,7 @@ import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
+import { artifactPath } from "../effect-ui/Navigation.ts"
 import type { Automation } from "../effect-ui/AutomationData.ts"
 
 const styles = stylex.create({
@@ -62,7 +63,7 @@ export function automationInputs<M>(
 			case "skill":
 				return [
 					link(
-						`/artifacts/${encodeURIComponent(row.artifact_id)}`,
+						artifactPath(row.artifact_id, row.version ?? undefined),
 						`${row.type === "skill" ? "Skill" : "Artifact"} ${row.artifact_id}`,
 					),
 					pin(row.version),

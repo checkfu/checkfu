@@ -13,6 +13,7 @@ const groupRunners = {
 	project: { cwd: "apps/api", script: "test:workerd" },
 	machines: { cwd: "apps/api", script: "test:workerd" },
 	harnesses: { cwd: "apps/api", script: "test:workerd" },
+	"harness-automations": { cwd: "apps/api", script: "test:workerd" },
 	"provider-turns": { cwd: "apps/api", script: "test:workerd" },
 	"coding-sdk-mcp": { cwd: "apps/api", script: "test:workerd" },
 	"coding-cli-yaml": { cwd: "apps/api", script: "test:workerd" },
@@ -43,6 +44,7 @@ const suite = {
 	codingBrowser: "apps/app/test/browser-coding-journey.test.ts",
 	browserFiles: "apps/app/test/browser-file-upload.test.ts",
 	browserInbound: "apps/app/test/browser-inbound-delivery.test.ts",
+	browserOutboundWebhook: "apps/app/test/browser-outbound-webhook.test.ts",
 	browserLinearAutomation: "apps/app/test/browser-linear-automation.test.ts",
 	browserIntegrationCatalog: "apps/app/test/browser-integration-catalog.test.ts",
 	browserMemory: "apps/app/test/browser-memory-journey.test.ts",
@@ -62,6 +64,7 @@ const suite = {
 	machines: "apps/api/test/workerd/PiSessionMachines.workerd.ts",
 	piReceiptRecovery: "apps/api/test/workerd/PiModelReceiptRecovery.workerd.ts",
 	harnesses: "apps/api/test/workerd/Harnesses.workerd.ts",
+	harnessAutomations: "apps/api/test/workerd/HarnessAutomations.workerd.ts",
 	providerCredentials: "apps/api/test/workerd/ProviderCredentials.workerd.ts",
 	providerCredentialDispatch: "apps/api/test/ProviderCredentials.test.ts",
 	inboundIntegrations: "apps/api/test/workerd/InboundIntegrations.workerd.ts",
@@ -229,7 +232,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		file: suite.browserIntegrationCatalog,
 		expectedCases: 1,
 		promise:
-			"Browse the full integration catalog and open supported provider, MCP, webhook and channel setup with the integration selected",
+			"Open the integration catalog from the dashboard navigation and open supported provider, MCP, webhook, and channel setup with the integration selected",
 		surfaces: ["ui"],
 		boundary:
 			"Chrome, production Effect UI assets, dashboard authentication and controlled API replies",
@@ -247,6 +250,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Chrome and production Dashboard authentication with counted API replies and inventory",
 		notApplicable:
 			"The recovery prompt, inventory refresh, and replacement decision are Dashboard controls",
+	},
+	{
+		id: "browser-outbound-webhook",
+		group: "browser",
+		file: suite.browserOutboundWebhook,
+		promise:
+			"Send a test webhook, recover the delivered receipt after a lost reply, and diagnose a destination redirect",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome, production Dashboard and HTTP/domain handlers, a controlled receiver, and independent delivery reads",
+		notApplicable: "This journey operates the Dashboard test and delivery history controls",
 	},
 	{
 		id: "inbound-integrations",
@@ -569,11 +583,12 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "oauth-dashboard-form",
-		expectedCases: 4,
+		expectedCases: 5,
+		requiredClauses: ["scope-settings-to-resource"],
 		group: "ui",
 		file: suite.oauthForm,
 		promise:
-			"Keep the submitted OAuth settings together, discard stale replies and retry manual setup with the reserved credential, exact callback and cleared secret",
+			"Keep OAuth settings scoped to the resource, discard stale replies and retry manual setup with the reserved credential, exact callback and cleared secret",
 		surfaces: ["ui"],
 		boundary:
 			"Production Vault OAuth form with BrowserHost, real form submission and controlled dashboard HTTP responses",
@@ -846,6 +861,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"Chrome and production dashboard build, Worker and HTTP/domain; bounded echo runtime, not scheduled model execution",
 		notApplicable: "Only the dashboard offers the session scheduling link",
+	},
+	{
+		id: "browser-environment-setup",
+		group: "browser",
+		file: suite.browser,
+		promise:
+			"Create a restricted Environment with an allowlist and setup script in Chrome, and recover the draft after a package conflicts with its network policy",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome, production dashboard and HTTP/domain handlers. Verify the saved configuration through the API; workspace execution is covered by the harness journeys.",
+		notApplicable: "This journey drives dashboard form validation and a saved Environment read",
 	},
 	{
 		id: "browser-integration-examples",
@@ -1157,6 +1183,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "Transcript search finds and highlights recorded messages in the dashboard",
 	},
 	{
+		id: "browser-agent-revision-comparison",
+		group: "browser",
+		file: suite.browser,
+		promise:
+			"Compare a Session’s pinned Agent configuration with another exact revision in a second tab",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome with the built Dashboard and production Agent and Session routes, including archived owner reads after reload",
+		notApplicable: "The workflow compares two Dashboard tabs",
+	},
+	{
 		id: "browser-agent-version-history",
 		group: "browser",
 		file: suite.browser,
@@ -1281,7 +1318,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: features["agent-create-recovery"].promise,
 		surfaces: ["ui"],
 		boundary:
-			"Chrome and the built dashboard, with a failed reply substituted only after production HTTP/domain accepts a write; independent Agent reads",
+			"Chrome and the built dashboard, with invalid YAML draft recovery and a lost reply after the production HTTP/domain write; independent Agent reads",
 	},
 	{
 		id: "deployment-mcp-run",
@@ -1330,11 +1367,35 @@ export const journeys: ReadonlyArray<Journey> = [
 			"authenticated HTTP, actual Workers and Durable Objects, independent usage reads, and a scripted provider that records outgoing credential use",
 	},
 	{
+		id: "harness-configured-gateway-protocols",
+		feature: "provider-model-binding",
+		group: "provider-turns",
+		file: suite.providerCredentials,
+		requiredClauses: ["codex", "claude-code", "deepseek", "grok-build"],
+		promise:
+			"Run native Responses, Messages and Chat Completions through a gateway configured in the deployment",
+		surfaces: ["api"],
+		boundary:
+			"Authenticated HTTP, native Workers and containers, a configured compatible gateway substitute, exact provider authentication and a settled receipt.",
+	},
+	{
+		id: "harness-openrouter-protocols",
+		feature: "provider-model-binding",
+		group: "provider-turns",
+		file: suite.providerCredentials,
+		requiredClauses: ["pi", "codex", "claude-code", "opencode", "custom"],
+		promise:
+			"Use the same saved OpenRouter credential form to send a request over each harness’s provider protocol and record it under OpenRouter",
+		surfaces: ["api"],
+		boundary:
+			"Authenticated HTTP, native Workers and containers, exact Responses, Messages and Chat endpoint capture, and an independent usage request receipt.",
+	},
+	{
 		id: "harness-model-credential-custody",
 		feature: "provider-model-binding",
 		group: "provider-turns",
 		file: suite.providerCredentials,
-		requiredClauses: AGENT_HARNESSES,
+		requiredClauses: [...AGENT_HARNESSES, "deepseek-direct"],
 		promise:
 			"Use a saved compatible model credential in every harness and refuse a revoked credential before recording another request",
 		surfaces: ["api"],
@@ -1377,14 +1438,26 @@ export const journeys: ReadonlyArray<Journey> = [
 	{
 		id: "harness-automation-handoff",
 		feature: "harness-automation-handoff",
-		group: "harnesses",
-		file: suite.harnesses,
+		group: "harness-automations",
+		file: suite.harnessAutomations,
 		requiredClauses: AGENT_HARNESSES,
 		promise:
-			"Run the same Automation for each harness with Environment setup, GitHub, skills, uploads, and a durable Memory write, enforce tool policy, and read the exact Artifact",
+			"Run the same Automation for each harness with Environment setup, GitHub, skills, uploads, durable Memory, Code Mode, and tool search, enforce tool policy, and read the exact Artifact",
 		surfaces: ["api"],
 		boundary:
 			"Authenticated HTTP, real Workers and containers, scripted providers, a Linux setup script, counted MCP and Git calls, unattended OpenAPI refusal, and independent Memory and Artifact reads.",
+	},
+	{
+		id: "harness-automation-triggers",
+		feature: "harness-automation-handoff",
+		group: "harness-automations",
+		file: suite.harnessAutomations,
+		requiredClauses: AGENT_HARNESSES,
+		promise:
+			"Launch the same Automation on each harness from a real schedule and a signed webhook, using its pinned Agent, Environment setup, and uploaded file",
+		surfaces: ["api"],
+		boundary:
+			"Durable Object alarm, independently signed HTTP delivery, separate public run and Session reads, real tool calls with scripted providers, and a duplicate delivery returning the same run.",
 	},
 	...(["cli", "yaml", "sdk", "mcp"] as const).map((surface) => ({
 		id: `harness-automation-handoff-${surface}`,
@@ -1825,7 +1898,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Preserve MCP image bytes and structured results across managed harnesses",
 		surfaces: ["api"],
 		boundary:
-			"Authenticated HTTP, real MCP and harness Workers, scripted providers and BYOH endpoint, published Session events, and exact downloaded output bytes",
+			"Authenticated HTTP, real MCP and harness Workers, provider requests with image input on Codex, Claude Code, OpenCode, Antigravity, and Grok Build, BYOH steps, published Session events, and exact downloaded output bytes",
 		notApplicable: "Tool results run within the Session and are verified through HTTP",
 	},
 	{

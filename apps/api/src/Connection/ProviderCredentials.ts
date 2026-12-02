@@ -20,11 +20,13 @@ import { SYSTEM_ONE_URL } from "./ProviderCredentialRegistry.ts"
 
 const endpoints: Readonly<Record<ProviderCredentialProvider, ReadonlyArray<string>>> = {
 	openai: [`${DEFAULT_OPENAI_BASE_URL}/responses`],
+	deepseek: ["https://api.deepseek.com/anthropic/v1/messages"],
 	anthropic: [
 		`${DEFAULT_ANTHROPIC_BASE_URL}/v1/messages`,
 		`${DEFAULT_ANTHROPIC_BASE_URL}/v1/messages?beta=true`,
 	],
 	openrouter: [
+		`${DEFAULT_OPENROUTER_BASE_URL}/responses`,
 		`${DEFAULT_OPENROUTER_BASE_URL}/messages`,
 		`${DEFAULT_OPENROUTER_BASE_URL}/messages?beta=true`,
 		`${DEFAULT_OPENROUTER_BASE_URL}/chat/completions`,
@@ -132,7 +134,7 @@ export const makeProviderCredentials = (
 					type: "static_secret",
 					scope: { match: "exact", targets: [request.url] },
 					send:
-						provider === "anthropic"
+						provider === "anthropic" || provider === "deepseek"
 							? { type: "header", name: "x-api-key", value: TOKEN_PLACEHOLDER }
 							: BEARER_SEND,
 				},
