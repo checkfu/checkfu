@@ -1,3 +1,4 @@
+import { isTransientHttpStatus } from "@checkfu/sdk/Errors"
 import { CopyButton } from "@checkfu/ui/clipboard"
 import { Button, Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
@@ -49,7 +50,7 @@ class RotateSecret extends Command.Service<RotateSecret>()("dashboard/RotateWebh
 			} catch (error) {
 				return Message.Failed({
 					message: errorMessage(error),
-					unconfirmed: !(error instanceof ApiError) || error.status >= 500 || error.status === 408,
+					unconfirmed: !(error instanceof ApiError) || isTransientHttpStatus(error.status),
 				})
 			}
 		}),

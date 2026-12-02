@@ -281,7 +281,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browserOutboundWebhook,
 		promise:
-			"Recover the new signing secret after a lost rotation reply and verify that both secrets sign the next delivery during the grace period",
+			"Recover the signing secret after a lost rotation reply and a throttled retry, then verify the next delivery with both secrets",
 		surfaces: ["ui"],
 		boundary:
 			"Chrome, production HTTP and domain handlers, an independent endpoint read, and signature checks on the observed receiver request. Reload keeps the expiry visible without revealing the secret.",
