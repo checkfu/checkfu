@@ -41,7 +41,7 @@ export class StartWorkflowChild extends Domain.Command("StartWorkflowChild", {
 export class StartWorkflowChildDecision extends Domain.Decision(StartWorkflowChild, {
 	reads: { automation: Automation, run: AutomationRunControl },
 	keyOf: (command) => ({ automation: command.automation_id, run: command.parent.run_id }),
-	decide: ({ automation, run }, { position, ...command }, ctx) => {
+	decide: ({ automation, run }, { _tag, automation_id, position, ...details }, ctx) => {
 		const now = DateTime.toEpochMillis(ctx.now)
 		if (run.state.delegation !== undefined || !runCanDelegate(run.state, position, now)) {
 			return []
@@ -53,7 +53,7 @@ export class StartWorkflowChildDecision extends Domain.Decision(StartWorkflowChi
 		) {
 			return []
 		}
-		const firing = manualAutomationFired(automation.state, command)
+		const firing = manualAutomationFired(automation.state, automation_id, details)
 		return [
 			automation.record(firing),
 			run.record(

@@ -54,15 +54,10 @@ import {
 	FirePlatformAutomation,
 	RunAutomation,
 } from "./RunAutomation.command.ts"
-import type { AutomationDelivery } from "./Graph.ts"
-import type { IncomingAutomationEvent } from "./IncomingAutomationEvent.ts"
 import { SuspendAutomation } from "./SuspendAutomation.command.ts"
 import { AutomationUnpaused, ResumeAutomation } from "./ResumeAutomation.command.ts"
 import { AutomationUpdated, AutomationRevisionConflict } from "./UpdateAutomation.command.ts"
 import { automationScheduleFields } from "./Schedule.ts"
-import type { AutomationRunReplay } from "./RunAutomation.command.ts"
-import type { AutomationRunParent } from "./WorkflowChild.ts"
-import type { PlatformAutomationOrigin } from "./PlatformAutomationTrigger.ts"
 
 export const AutomationState = Schema.Struct({
 	capacity_id: Schema.optionalKey(AutomationCapacityId),
@@ -96,47 +91,31 @@ export const AutomationStateSnapshot = versionedSnapshot({
 	schema: AutomationState,
 })
 
+type FiringDetails = Pick<
+	AutomationFired,
+	"incoming_event" | "delivery" | "replay" | "parent" | "platform_origin"
+>
+
 const fired = (
-	automation_id: AutomationId,
+	automationId: AutomationId,
 	state: AutomationState,
-	trigger: "schedule" | "manual" | "platform" | "poll",
-	scheduled_at: number | null,
-	incoming_event?: IncomingAutomationEvent,
-	delivery?: AutomationDelivery,
-	replay?: AutomationRunReplay,
-	parent?: AutomationRunParent,
-	platformOrigin?: PlatformAutomationOrigin,
+	trigger: AutomationFired["trigger"],
+	scheduledAt: number | null,
+	details: FiringDetails,
 ) =>
 	new AutomationFired({
+		...details,
 		run: state.runs + 1,
-		session_id: sessionIdOfNextRun(automation_id, state.runs),
+		session_id: sessionIdOfNextRun(automationId, state.runs),
 		trigger,
-		scheduled_at,
-		...(incoming_event === undefined ? {} : { incoming_event }),
-		...(delivery === undefined ? {} : { delivery }),
-		...(replay === undefined ? {} : { replay }),
-		...(parent === undefined ? {} : { parent }),
-		...(platformOrigin === undefined ? {} : { platform_origin: platformOrigin }),
+		scheduled_at: scheduledAt,
 	})
 
 export const manualAutomationFired = (
 	state: AutomationState,
-	cmd: Pick<
-		RunAutomation,
-		"automation_id" | "incoming_event" | "delivery" | "replay" | "parent" | "platform_origin"
-	>,
-) =>
-	fired(
-		cmd.automation_id,
-		state,
-		"manual",
-		null,
-		cmd.incoming_event,
-		cmd.delivery,
-		cmd.replay,
-		cmd.parent,
-		cmd.platform_origin,
-	)
+	automationId: AutomationId,
+	details: FiringDetails,
+) => fired(automationId, state, "manual", null, details)
 
 export class Automation extends Domain.Aggregate("Automation", {
 	id: AutomationId,
@@ -379,25 +358,26 @@ export class Automation extends Domain.Aggregate("Automation", {
 			]
 		},
 		RunAutomation: (state, cmd, ctx) => {
+			const { _tag, automation_id, expected_revision, invalid_replay_start, ...details } = cmd
 			if (state.status === "") {
 				return new AutomationNotFound({ automation_id: ctx.id })
 			}
 			if (state.status === "archived") {
 				return new AutomationArchivedError({ automation_id: ctx.id })
 			}
-			if (cmd.expected_revision !== undefined && cmd.expected_revision !== state.revision) {
+			if (expected_revision !== undefined && expected_revision !== state.revision) {
 				return new AutomationRevisionConflict({
 					automation_id: ctx.id,
-					expected_revision: cmd.expected_revision,
+					expected_revision,
 					current_revision: state.revision,
 				})
 			}
-			if (cmd.invalid_replay_start === true) {
+			if (invalid_replay_start === true) {
 				return new AutomationReplayStartInvalid({ automation_id: ctx.id })
 			}
 			const limit = automationFiringLimit(state, DateTime.toEpochMillis(ctx.now))
 			return limit === null
-				? [manualAutomationFired(state, cmd)]
+				? [manualAutomationFired(state, automation_id, details)]
 				: new AutomationFiringLimitReached({ automation_id: ctx.id, limit })
 		},
 		FirePlatformAutomation: (state, cmd, ctx) => {
@@ -416,17 +396,10 @@ export class Automation extends Domain.Aggregate("Automation", {
 				return new AutomationFiringLimitReached({ automation_id: ctx.id, limit })
 			}
 			return [
-				fired(
-					ctx.id,
-					state,
-					"platform",
-					null,
-					undefined,
-					cmd.delivery,
-					undefined,
-					undefined,
-					cmd.platform_origin,
-				),
+				fired(ctx.id, state, "platform", null, {
+					delivery: cmd.delivery,
+					platform_origin: cmd.platform_origin,
+				}),
 			]
 		},
 		RequestAutomationPoll: (state, cmd, ctx) => {
@@ -483,7 +456,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 				}),
 				...(delivery === undefined || deferred
 					? []
-					: [fired(ctx.id, state, "poll", null, undefined, delivery)]),
+					: [fired(ctx.id, state, "poll", null, { delivery })]),
 			]
 		},
 		FireAutomation: (state, cmd, ctx) => {
@@ -499,7 +472,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 			if (limit !== null) {
 				return [new AutomationScheduleFiringOmitted({ scheduled_at: cmd.scheduled_at, limit })]
 			}
-			return [fired(ctx.id, state, "schedule", cmd.scheduled_at)]
+			return [fired(ctx.id, state, "schedule", cmd.scheduled_at, {})]
 		},
 		SuspendAutomation: (state, cmd) =>
 			state.status === "active" &&
