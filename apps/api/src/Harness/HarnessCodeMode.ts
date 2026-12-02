@@ -56,21 +56,7 @@ interface Config {
 	readonly loader: () => WorkspaceRuntimeLoader
 }
 
-export const CODEMODE_LOADER = "CODEMODE_LOADER"
 const scriptStoreKey = "harness-codemode-store"
-
-const isWorkspaceLoader = (value: unknown): value is WorkspaceRuntimeLoader =>
-	typeof value === "object" && value !== null && "load" in value && typeof value.load === "function"
-
-export const workspaceScriptLoader = (env: unknown): WorkspaceRuntimeLoader => {
-	if (typeof env === "object" && env !== null && CODEMODE_LOADER in env) {
-		const binding = env[CODEMODE_LOADER]
-		if (isWorkspaceLoader(binding)) {
-			return binding
-		}
-	}
-	throw new Error("The Code Mode Worker Loader is unavailable.")
-}
 
 const describeTool = (tool: WorkspaceTool) =>
 	renderToolSample({ ...tool, inputSchema: tool.parameters }, { inputMaxChars: 2000 })

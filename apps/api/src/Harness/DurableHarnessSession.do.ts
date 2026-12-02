@@ -1,4 +1,4 @@
-import { CODEMODE_LOADER, withHarnessCodeMode, workspaceScriptLoader } from "./HarnessCodeMode.ts"
+import type { WorkspaceRuntimeLoader } from "@cloudflare/computer"
 import { snapshotRequestPricing } from "../Pi/PiRequestPricing.ts"
 import { providerModelHasVision, providerModelPrice } from "./ProviderModelUsage.ts"
 import type { PublishedTurn } from "@checkfu/domain/Session/PublishedTurn"
@@ -47,7 +47,21 @@ import { makeTurnPreviews } from "./TurnPreviews.ts"
 import type { PreviewPacket } from "./TurnPreviews.ts"
 import type { ModelUsageRecorder } from "../Pi/ModelUsageCalls.ts"
 
+const CODEMODE_LOADER = "CODEMODE_LOADER"
 const MANAGED_API_KEY = "checkfu-managed"
+
+const isWorkspaceLoader = (value: unknown): value is WorkspaceRuntimeLoader =>
+	typeof value === "object" && value !== null && "load" in value && typeof value.load === "function"
+
+const workspaceScriptLoader = (env: unknown): WorkspaceRuntimeLoader => {
+	if (typeof env === "object" && env !== null && CODEMODE_LOADER in env) {
+		const binding = env[CODEMODE_LOADER]
+		if (isWorkspaceLoader(binding)) {
+			return binding
+		}
+	}
+	throw new Error("The Code Mode Worker Loader is unavailable.")
+}
 
 export interface DurableHarnessSessionShape {
 	readonly watchPreviews: (session: string) => Stream.Stream<PreviewPacket>
@@ -216,6 +230,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 									agentTools,
 								}),
 						})
+						const { withHarnessCodeMode } = await import("./HarnessCodeMode.ts")
 						const tools = withHarnessCodeMode({
 							host: managedTools,
 							actions,
