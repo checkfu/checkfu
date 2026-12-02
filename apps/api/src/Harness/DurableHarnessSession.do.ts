@@ -96,7 +96,11 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 		const deepSeekBaseUrl = yield* localDevBaseUrl("CHECKFU_DEEPSEEK_BASE_URL")
 		const openRouterKey = yield* Effect.orDie(optionalSecret("OPENROUTER_API_KEY"))
 		const openRouterBaseUrl = yield* localDevBaseUrl(OPENROUTER_BASE_URL_ENV)
-		const providerConfig = yield* loadEnvProviderConfig
+		const configuredProviders = yield* loadEnvProviderConfig
+		const providerConfig = {
+			...configuredProviders,
+			baseUrlOverrides: { ...configuredProviders.baseUrlOverrides, anthropic: baseUrl },
+		}
 		return yield* Effect.succeed(
 			Effect.gen(function* () {
 				const session = canonicalSessionOf(raw.id.name)
