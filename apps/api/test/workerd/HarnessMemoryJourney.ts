@@ -7,6 +7,8 @@ import type { piSessionHelpers } from "./PiSessionStack.ts"
 const path = "/mnt/memory/runtime-handoff/note.md"
 const writtenByDeepSeek = "Saved on DeepSeek. Café ✓\nKeep this exact text.\n"
 const writtenByCodex = "Updated on Codex. 東京 ✓\nSame Checkfu Memory Store.\n"
+const readCall = "call_read_runtime_memory"
+const writeCall = "call_update_runtime_memory"
 const updateReply = "Read the saved Memory and replaced it."
 export const memoryUpdatePrompt = "Read the Checkfu Memory from the previous runtime and update it."
 
@@ -20,7 +22,8 @@ export const memorySeedCall = {
 }
 
 export const codexMemoryAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction => {
-	const [read, write] = codexToolOutputs(request)
+	const read = codexToolOutputs(request, readCall).at(-1)
+	const write = codexToolOutputs(request, writeCall).at(-1)
 	if (read !== undefined && !read.includes("Saved on DeepSeek. Café ✓")) {
 		return { kind: "reply", text: `The stored Memory was missing from the tool result: ${read}` }
 	}
@@ -32,10 +35,10 @@ export const codexMemoryAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAct
 	}
 	const step =
 		read === undefined
-			? { tool: "read", id: "call_read_runtime_memory", input: { path } }
+			? { tool: "read", id: readCall, input: { path } }
 			: {
 					tool: "write",
-					id: "call_update_runtime_memory",
+					id: writeCall,
 					input: { path, content: writtenByCodex },
 				}
 	const name = request.toolNames.find((tool) => aliasOf(tool) === step.tool)
