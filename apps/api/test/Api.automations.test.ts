@@ -1136,59 +1136,99 @@ it(
 		),
 )
 
-it("waits for a child's terminal agent response", { timeout: 60_000 }, () =>
-	run((apiFetch) =>
-		Effect.gen(function* () {
-			const { agentId, environmentId } = yield* prerequisites(apiFetch)
-			const defaults = {
-				agent: agentId,
-				environment_id: environmentId,
-				initial_events: message("Review the child request."),
-			}
-			const child = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
-				...defaults,
-				name: "Terminal agent",
-			})
-			expect(child.status).toBe(201)
-			const parent = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
-				...defaults,
-				name: "Await terminal agent",
-				start: "call_child",
-				nodes: {
-					call_child: {
-						type: "run",
-						automation_id: child.body.id,
-						then: { out: "complete", error: null },
-					},
-					complete: { type: "end", result: "{{nodes.call_child.output.result}}" },
-				},
-			})
-			expect(parent.status).toBe(201)
-			const run = yield* call<RunBody>(apiFetch, "POST", `/v1/automations/${parent.body.id}/run`)
-			expect(run.status).toBe(201)
-			const outcome = yield* readSettledRun(
-				call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${run.body.id}`),
-			)
-			expect(outcome.status).toBe(200)
-			expect(outcome.body).toMatchObject({
-				status: "succeeded",
-				result: "Done: Review the child request.",
-				steps: [
-					{ node: "call_child", exit: "out", output: { status: "succeeded" } },
-					{ node: "complete" },
-				],
-			})
-			const result = yield* readSettledRun(
-				call<RunBody>(apiFetch, "GET", `/v1/automations/${child.body.id}/runs/1`),
-			)
-			expect(result.status).toBe(200)
-			expect(result.body).toMatchObject({
-				status: "succeeded",
-				parent_run_id: run.body.id,
-				steps: [{ type: "agent", exit: "done", session_id: expect.any(String) }],
-			})
-		}),
-	),
+it(
+	"waits for a child's terminal agent response when view deliveries are suppressed",
+	{ timeout: 60_000 },
+	() => {
+		const runtime = InMemory.make({ now: () => Date.parse(NOW) })
+		const sources = new Map<string, string>()
+		const layer = Layer.effect(
+			Platform,
+			Effect.map(Platform, (platform) => ({
+				...platform,
+				model: (model) =>
+					Effect.map(platform.model(model), (host) => ({
+						...host,
+						policy: (policy, kit) =>
+							Effect.map(host.policy(policy, kit), (store) => {
+								if (kit.name !== "SignalAutomationAgent" && kit.name !== "SignalAutomationParent") {
+									return store
+								}
+								return {
+									...store,
+									receive: (delivery) => {
+										sources.set(kit.name, delivery.origin)
+										return delivery.origin === "SessionView" ||
+											delivery.origin === "AutomationRunView"
+											? Effect.void
+											: store.receive(delivery)
+									},
+								}
+							}),
+					})),
+			})),
+		).pipe(Layer.provideMerge(runtime.layer))
+		return run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const { agentId, environmentId } = yield* prerequisites(apiFetch)
+					const defaults = {
+						agent: agentId,
+						environment_id: environmentId,
+						initial_events: message("Review the child request."),
+					}
+					const child = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						...defaults,
+						name: "Terminal agent",
+					})
+					expect(child.status).toBe(201)
+					const parent = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						...defaults,
+						name: "Await terminal agent",
+						start: "call_child",
+						nodes: {
+							call_child: {
+								type: "run",
+								automation_id: child.body.id,
+								then: { out: "complete", error: null },
+							},
+							complete: { type: "end", result: "{{nodes.call_child.output.result}}" },
+						},
+					})
+					expect(parent.status).toBe(201)
+					const run = yield* call<RunBody>(
+						apiFetch,
+						"POST",
+						`/v1/automations/${parent.body.id}/run`,
+					)
+					expect(run.status).toBe(201)
+					const outcome = yield* readSettledRun(
+						call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${run.body.id}`),
+					)
+					expect(outcome.status).toBe(200)
+					expect(outcome.body).toMatchObject({
+						status: "succeeded",
+						result: "Done: Review the child request.",
+						steps: [
+							{ node: "call_child", exit: "out", output: { status: "succeeded" } },
+							{ node: "complete" },
+						],
+					})
+					const result = yield* readSettledRun(
+						call<RunBody>(apiFetch, "GET", `/v1/automations/${child.body.id}/runs/1`),
+					)
+					expect(result.status).toBe(200)
+					expect(result.body).toMatchObject({
+						status: "succeeded",
+						parent_run_id: run.body.id,
+						steps: [{ type: "agent", exit: "done", session_id: expect.any(String) }],
+					})
+					expect(sources.get("SignalAutomationAgent")).toBe("Session")
+					expect(sources.get("SignalAutomationParent")).toBe("Automation")
+				}),
+			{ ...runtime, layer },
+		)
+	},
 )
 
 it(

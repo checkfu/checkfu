@@ -1,7 +1,7 @@
 import * as Domain from "@alchemy.run/domain"
 import * as Effect from "effect/Effect"
+import { Automation } from "./Automation.aggregate.ts"
 import { automationChildSignal } from "./AutomationRunActivities.ts"
-import { AutomationRunView } from "./AutomationRunView.view.ts"
 import { ExecuteAutomationRun } from "./ExecuteAutomationRun.saga.ts"
 import { AutomationRunFailed } from "./RecordAutomationRunFailed.command.ts"
 import { AutomationRunStarted } from "./RecordAutomationRunStarted.command.ts"
@@ -13,7 +13,7 @@ import {
 import type { AutomationChildOutcome } from "./WorkflowChild.ts"
 
 export class SignalAutomationParent extends Domain.Policy("SignalAutomationParent", {
-	from: AutomationRunView,
+	from: Automation,
 	on: [
 		AutomationRunStarted,
 		AutomationRunFailed,
