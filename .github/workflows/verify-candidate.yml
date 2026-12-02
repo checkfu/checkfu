@@ -143,7 +143,15 @@ jobs:
           actual="$(git rev-parse HEAD)"
           [[ "$actual" == "$VERIFY_COMMIT" ]]
           echo "Verifying $actual ($VERIFY_GROUP)" >> "$GITHUB_STEP_SUMMARY"
-          bun run verify "$VERIFY_GROUP"
+          if [[ "$VERIFY_GROUP" == "harnesses" ]]; then
+            mkdir -p .checkfu/verification
+            printf '%s\n' "$actual" > .checkfu/verification/focused-source.txt
+            bun run --cwd apps/api test:workerd test/workerd/Harnesses.workerd.ts \
+              --tagsFilter session-runtime-memory --reporter=default --reporter=json \
+              "--outputFile.json=$GITHUB_WORKSPACE/.checkfu/verification/session-runtime-memory.vitest.json"
+          else
+            bun run verify "$VERIFY_GROUP"
+          fi
         env:
           CHECKFU_RELEASE_CANDIDATES: ${{ runner.temp }}/candidate-packages/qualified.json
           CHECKFU_RELEASE_CANDIDATES_INTEGRITY: ${{ needs.packages.outputs.integrity }}
