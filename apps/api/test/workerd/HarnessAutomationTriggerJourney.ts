@@ -1,6 +1,6 @@
 import type { AutomationResource, AutomationRunResource, SessionResource } from "@checkfu/sdk/Api"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
-import { expect } from "vitest"
+import type { TestContext } from "vitest"
 import {
 	automationCron,
 	signedWebhookHeaders,
@@ -32,7 +32,7 @@ export const verifyAutomationTriggers = async (
 	}: ReturnType<typeof piSessionHelpers>,
 	baseUrl: string,
 	engine: { readonly harness: AgentHarness; readonly model: string },
-	signal: AbortSignal,
+	{ expect, signal }: Pick<TestContext, "expect" | "signal">,
 ) => {
 	const agent = await createResource("/v1/agents", { name: "Triggered report agent", ...engine })
 	const environment = await createResource("/v1/environments", productJourneyEnvironment)
@@ -65,7 +65,14 @@ export const verifyAutomationTriggers = async (
 			body: { name: "New Agent version" },
 			signal,
 		})
-		expect(updated).toMatchObject({ status: 200, body: { version: 2 } })
+		expect([200, 202], JSON.stringify(updated.body)).toContain(updated.status)
+		const latest = await pollResourceReady<{ readonly version: number }>(
+			`/v1/agents/${agent.id}?version=2`,
+			undefined,
+			15_000,
+			signal,
+		)
+		expect(latest.version).toBe(2)
 
 		const verifyRun = async (run: Run, ordinal: number) => {
 			expect(run).toMatchObject({

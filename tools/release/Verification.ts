@@ -13,6 +13,7 @@ const groupRunners = {
 	project: { cwd: "apps/api", script: "test:workerd" },
 	machines: { cwd: "apps/api", script: "test:workerd" },
 	harnesses: { cwd: "apps/api", script: "test:workerd" },
+	"automation-triggers": { cwd: "apps/api", script: "test:workerd" },
 	"provider-turns": { cwd: "apps/api", script: "test:workerd" },
 	"coding-sdk-mcp": { cwd: "apps/api", script: "test:workerd" },
 	"coding-cli-yaml": { cwd: "apps/api", script: "test:workerd" },
@@ -1309,7 +1310,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	{
 		id: "harness-automation-triggers",
 		feature: "harness-automation-handoff",
-		group: "harnesses",
+		group: "automation-triggers",
 		file: suite.harnesses,
 		requiredClauses: AGENT_HARNESSES,
 		promise:

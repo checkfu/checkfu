@@ -29,6 +29,7 @@ on:
           - project
           - machines
           - harnesses
+          - automation-triggers
           - provider-turns
           - coding-sdk-mcp
           - coding-cli-yaml

@@ -1248,13 +1248,13 @@ it.for(AGENT_HARNESSES)(
 it.for(AGENT_HARNESSES)(
 	"starts the same Automation by real cron and signed webhook using %s",
 	{ concurrent: true, tags: ["acceptance", "harness-automation-triggers"], timeout: 300_000 },
-	async (harness, { signal, task }) => {
-		Object.assign(task.meta, { contractClause: harness })
+	async (harness, context) => {
+		Object.assign(context.task.meta, { contractClause: harness })
 		await verifyAutomationTriggers(
 			helpers(),
 			worker.baseUrl,
 			{ harness, model: productModels[harness] },
-			signal,
+			context,
 		)
 	},
 )
