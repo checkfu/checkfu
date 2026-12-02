@@ -1,3 +1,4 @@
+import { sessionModelSpendLimitOf } from "../Session/SetSessionModelSpendLimit.command.ts"
 import * as Domain from "@alchemy.run/domain"
 import { Agent } from "../Agent/Agent.aggregate.ts"
 import { Environment } from "../Environment/Environment.aggregate.ts"
@@ -37,6 +38,7 @@ export class OpenAutomationSessionDecision extends Domain.Decision(OpenAutomatio
 								unattended: { custom_tools: "refuse" as const },
 							}),
 					title: cmd.title,
+					...sessionModelSpendLimitOf(cmd),
 					resources: cmd.resources,
 					...(cmd.mcp_server_credentials === undefined
 						? {}

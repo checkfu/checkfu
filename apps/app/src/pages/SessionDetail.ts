@@ -609,7 +609,14 @@ export const SessionDetail = Html.component({
 						])
 					: null,
 				SessionUsage(h, {
-					props: { sessionId: session.id, running: !archived && session.status === "running" },
+					props: {
+						sessionId: session.id,
+						running: !archived && session.status === "running",
+						readOnly: archived || session.status === "terminated",
+						...(session.model_spend_limit_micro_usd === undefined
+							? {}
+							: { limit: session.model_spend_limit_micro_usd }),
+					},
 					fallback: () => h.p.attr("role", "status").children("Loading model usage…"),
 				}),
 				session.resources.length +

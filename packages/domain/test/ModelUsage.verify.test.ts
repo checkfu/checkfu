@@ -36,6 +36,7 @@ for (const [decision, id] of [
 								"OnlyTheRunningTurnStartsARequest",
 								"AStartedRequestBelongsToItsSession",
 								"RegistrationRetriesDoNotCountAgain",
+								"OnlyConfirmedSpendBelowTheLimitStartsARequest",
 								"TheRecordedPriceIsTheAdmittedPrice",
 							]
 						: [

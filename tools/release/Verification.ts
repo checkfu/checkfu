@@ -51,6 +51,7 @@ const suite = {
 	browserStaticMcp: "apps/app/test/browser-static-mcp-revocation.test.ts",
 	mcp: "apps/mcp/test/Mcp.interoperability.test.ts",
 	api: "apps/api/test/Api.mounted-admission.test.ts",
+	sessionsApi: "apps/api/test/Api.sessions.test.ts",
 	mountedAdmission: "apps/api/test/workerd/SessionAdmission.workerd.ts",
 	outputs: "apps/api/test/Api.outputs.test.ts",
 	outputUi: "apps/app/test/session-files.test.ts",
@@ -145,6 +146,10 @@ const features = {
 	"provider-model-binding": {
 		promise:
 			"Use the Agent's selected model credential, then refuse further turns after revocation without making another provider request or changing recorded usage",
+	},
+	"session-spend-limit": {
+		promise:
+			"Set or remove a Session model spend limit, stop new requests when the recorded cost reaches the limit, and continue after raising it",
 	},
 	"deepseek-openrouter": {
 		promise:
@@ -1231,6 +1236,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Chrome and the production dashboard and HTTP/domain handlers, with a simulated model and independent reads for the saved Agent instructions, Environment, and Session",
 	},
 	{
+		id: "browser-session-spend-limit",
+		feature: "session-spend-limit",
+		group: "browser",
+		file: suite.browser,
+		promise:
+			"Reject an invalid starting limit, recover a saved edit after losing its reply, and keep the draft if the edit failed",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome and the production dashboard and HTTP/domain handlers, with a simulated model and independent reads of both saved limits.",
+	},
+	{
 		id: "browser-agent-create-recovery",
 		feature: "agent-create-recovery",
 		group: "browser",
@@ -1286,6 +1302,40 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"authenticated HTTP, actual Workers and Durable Objects, independent usage reads, and a scripted provider that records outgoing credential use",
 	},
+	{
+		id: "api-session-spend-limit",
+		feature: "session-spend-limit",
+		group: "api",
+		file: suite.sessionsApi,
+		promise:
+			"Reject reuse of a create key with a different limit and refuse edits to archived Sessions",
+		surfaces: ["api"],
+		boundary:
+			"HTTP handlers and Session persistence. Independent reads check the saved amount, turn and archived state.",
+	},
+	{
+		id: "harness-session-spend-limit",
+		feature: "session-spend-limit",
+		group: "provider-turns",
+		file: suite.providerCredentials,
+		requiredClauses: ["pi", "codex"],
+		promise:
+			"Stop a Session at its model spend limit without dispatching another provider request, then continue after raising the limit",
+		surfaces: ["api"],
+		boundary:
+			"Authenticated HTTP, production Workers, SQLite Durable Objects and a native container. A simulated provider records exact requests; independent reads verify the ledger and retained history.",
+	},
+	...(["sdk", "cli", "yaml", "mcp"] as const).map((surface): Journey => ({
+		id: `session-spend-limit-${surface}`,
+		feature: "session-spend-limit",
+		group: "provider-turns",
+		file: suite.providerCredentials,
+		usesPackageCandidates: true,
+		promise: "Create a Session with a limit, set it to zero, and clear it without starting a turn",
+		surfaces: [surface],
+		boundary:
+			"Installed SDK, installed CLI with JSON or YAML, or MCP against production Workers. Authenticated HTTP independently checks the saved values and empty usage ledger.",
+	})),
 	{
 		id: "harness-configured-gateway-protocols",
 		feature: "provider-model-binding",

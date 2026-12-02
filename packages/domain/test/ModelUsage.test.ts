@@ -18,10 +18,17 @@ import {
 } from "../src/Session/AdmitSession.command.ts"
 import { AdmitSessionDecision } from "../src/Session/AdmitSession.decision.ts"
 import { ArchiveSession } from "../src/Session/ArchiveSession.command.ts"
+import { CreateSession } from "../src/Session/CreateSession.command.ts"
+import { FailModelRequest } from "../src/Session/FailModelRequest.command.ts"
+import { RecordModelRequestStart } from "../src/Session/RecordModelRequestStart.command.ts"
 import { Session } from "../src/Session/Session.aggregate.ts"
 import { SessionId } from "../src/Session/Session.id.ts"
 import { messageContent, SendUserMessage } from "../src/Session/SendUserMessage.command.ts"
 import { SendUserInterrupt } from "../src/Session/SendUserInterrupt.command.ts"
+import {
+	MarkSessionModelSpendBlocked,
+	SetSessionModelSpendLimit,
+} from "../src/Session/SetSessionModelSpendLimit.command.ts"
 import { ModelRequest } from "../src/Usage/ModelRequest.aggregate.ts"
 import { BeginModelUsage, SettleModelUsage } from "../src/Usage/RecordModelUsage.command.ts"
 import {
@@ -303,6 +310,165 @@ it.effect(
 				requests_started: 0,
 				requests_settled: 0,
 				known_cost_micro_usd: 0,
+			})
+		}).pipe(
+			Effect.provide(AccountingModel.layer(Layer.empty).pipe(Layer.provide(Domain.InMemory))),
+			Effect.scoped,
+		),
+)
+
+it.effect(
+	"refuses new model requests at the session spend limit while retaining pending receipts and unknown costs",
+	() =>
+		Effect.gen(function* () {
+			const sessions = yield* Session
+			const begin = yield* BeginModelUsageDecision
+			const settle = yield* SettleModelUsageDecision
+			const usage = yield* SessionUsage
+			const requests = yield* ModelRequest
+			const session_id = SessionId.make("sess_spending")
+			yield* sessions.send(
+				new CreateSession({
+					session_id,
+					agent_id: "agent_spending",
+					agent_version: 1,
+					environment_id: "env_spending",
+					title: null,
+					model_spend_limit_micro_usd: 42,
+				}),
+			)
+			yield* sessions.send(
+				new SendUserMessage({
+					session_id,
+					content: messageContent("Review the reading list."),
+				}),
+			)
+			const modelRequest = {
+				session_id,
+				turn: 1,
+				request_seq: 1,
+				model_request_start_id: "reading-list-first-span",
+			}
+			yield* sessions.send(new RecordModelRequestStart(modelRequest))
+			const request = (request_id: string, turn = 1) =>
+				new BeginModelUsage({
+					session_id,
+					request_id,
+					turn,
+					provider: "fixture",
+					model: "test-model",
+					pricing_json: '{"type":"unknown","reason":"unlisted_model"}',
+				})
+			const first = request("limited_first")
+			const second = request("limited_second")
+			const third = request("limited_third", 2)
+			const clearOrChangeLimit = (limit_micro_usd: number | null) =>
+				sessions.send(new SetSessionModelSpendLimit({ session_id, limit_micro_usd }))
+			yield* begin.send(first)
+			yield* begin.send(first)
+			expect(yield* Effect.result(begin.send(second))).toMatchObject({
+				_tag: "Failure",
+				failure: { _tag: "ModelSpendUnconfirmed", reason: "pending" },
+			})
+			expect(yield* requests.get(second.request_id)).toMatchObject({ status: "", sequence: 0 })
+			expect(yield* usage.get(session_id)).toMatchObject({
+				requests_started: 1,
+				requests_settled: 0,
+			})
+
+			yield* settle.send(
+				new SettleModelUsage({
+					session_id,
+					request_id: first.request_id,
+					usage_known: true,
+					cost: { type: "provider_reported", micro_usd: 42 },
+					...emptyTokenCounts,
+				}),
+			)
+			expect(yield* Effect.result(begin.send(second))).toMatchObject({
+				_tag: "Failure",
+				failure: { _tag: "ModelSpendLimitReached" },
+			})
+			expect(yield* requests.get(second.request_id)).toMatchObject({ status: "", sequence: 0 })
+			expect(yield* usage.get(session_id)).toMatchObject({
+				requests_started: 1,
+				requests_settled: 1,
+				known_cost_micro_usd: 42,
+			})
+
+			yield* sessions.send(
+				new MarkSessionModelSpendBlocked({
+					session_id,
+					turn: 1,
+					reason: "budget_reached",
+				}),
+			)
+			yield* clearOrChangeLimit(43)
+			expect(yield* Effect.result(begin.send(second))).toMatchObject({
+				_tag: "Failure",
+				failure: { _tag: "ModelSpendLimitReached" },
+			})
+			const stopped = yield* sessions.send(
+				new FailModelRequest({
+					...modelRequest,
+					error_type: "fixture_model_refused",
+					message: "The model request was refused.",
+					disposition: "terminal",
+					model_usage: { input_tokens: 4, output_tokens: 2 },
+				}),
+			)
+			expect(stopped.events).toEqual([
+				expect.objectContaining({
+					_tag: "span.model_request_end",
+					model_usage: { input_tokens: 4, output_tokens: 2 },
+				}),
+				expect.objectContaining({
+					_tag: "session.status_idle",
+					stop_reason: { type: "budget_reached" },
+				}),
+			])
+			expect(yield* sessions.get(session_id)).toMatchObject({
+				_tag: "Idle",
+				turn: 1,
+				model_spend_limit_micro_usd: 43,
+			})
+			yield* sessions.send(
+				new SendUserMessage({ session_id, content: messageContent("Continue the review.") }),
+			)
+			yield* sessions.send(
+				new MarkSessionModelSpendBlocked({
+					session_id,
+					turn: 1,
+					reason: "budget_unavailable",
+				}),
+			)
+			yield* begin.send(request(second.request_id, 2))
+			yield* settle.send(
+				new SettleModelUsage({
+					session_id,
+					request_id: second.request_id,
+					usage_known: false,
+					cost: { type: "unknown", micro_usd: null },
+					...emptyTokenCounts,
+				}),
+			)
+			expect(yield* Effect.result(begin.send(third))).toMatchObject({
+				_tag: "Failure",
+				failure: { _tag: "ModelSpendUnconfirmed", reason: "unknown" },
+			})
+			expect(yield* requests.get(third.request_id)).toMatchObject({ status: "", sequence: 0 })
+			expect(yield* usage.get(session_id)).toMatchObject({
+				requests_started: 2,
+				requests_settled: 2,
+				known_cost_micro_usd: 42,
+				unpriced_requests: 1,
+			})
+
+			yield* clearOrChangeLimit(null)
+			yield* begin.send(third)
+			expect(yield* requests.get(third.request_id)).toMatchObject({
+				status: "pending",
+				sequence: 3,
 			})
 		}).pipe(
 			Effect.provide(AccountingModel.layer(Layer.empty).pipe(Layer.provide(Domain.InMemory))),

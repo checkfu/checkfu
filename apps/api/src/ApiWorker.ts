@@ -1,5 +1,8 @@
 import { MachineCredentialAccess } from "./MachineCredentialAccess.ts"
 import { SessionPreviewSource } from "./Http/SessionPreviewSource.ts"
+import { Session } from "@checkfu/domain/Session/Session.aggregate"
+import { MarkSessionModelSpendBlocked } from "@checkfu/domain/Session/SetSessionModelSpendLimit.command"
+import type { ModelSpendStopReason } from "@checkfu/domain/Session/SetSessionModelSpendLimit.command"
 import { AlternateHarnessWorker } from "./Harness/AlternateHarness.ts"
 import { BeginModelUsage, SettleModelUsage } from "@checkfu/domain/Usage/RecordModelUsage.command"
 import {
@@ -389,8 +392,28 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 				Effect.gen(function* () {
 					yield* decodeUsagePricing(input.pricing_json)
 					const decision = yield* BeginModelUsageDecision
-					yield* decision.send(new BeginModelUsage(input))
-					return { ok: true as const }
+					const refuse = (reason: typeof ModelSpendStopReason.Type) =>
+						Effect.gen(function* () {
+							const sessions = yield* Session
+							yield* sessions.send(
+								new MarkSessionModelSpendBlocked({
+									session_id: input.session_id,
+									turn: input.turn,
+									reason,
+								}),
+							)
+							return { ok: false as const }
+						})
+					return yield* decision.send(new BeginModelUsage(input)).pipe(
+						Effect.as({ ok: true as const }),
+						Effect.catchTags({
+							ModelSpendLimitReached: () => refuse("budget_reached"),
+							ModelSpendUnconfirmed: ({ reason }) =>
+								reason === "unknown"
+									? refuse("budget_unavailable")
+									: Effect.succeed({ ok: false as const }),
+						}),
+					)
 				}).pipe(
 					Effect.provide(services),
 					Effect.orElseSucceed(() => ({ ok: false as const })),

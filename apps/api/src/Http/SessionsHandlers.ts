@@ -1,6 +1,10 @@
 import * as SubscriptionRef from "effect/SubscriptionRef"
 import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
 import { SelectSessionRuntime } from "@checkfu/domain/Session/SelectSessionRuntime.command"
+import {
+	SetSessionModelSpendLimit,
+	sessionModelSpendLimitOf,
+} from "@checkfu/domain/Session/SetSessionModelSpendLimit.command"
 import { isAgentHarness, normalizeAgentModel } from "@checkfu/sdk/AgentInput"
 import {
 	harnessModelProvider,
@@ -784,6 +788,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							agent_version: agentVersion,
 							environment_id: environmentId,
 							title,
+							...sessionModelSpendLimitOf(payload),
 							initial_events: messages,
 							vault_ids: payload.vault_ids,
 							mcp_server_credentials: payload.mcp_server_credentials,
@@ -840,6 +845,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						...(given.machine === undefined ? {} : { machine_credentials: given.machine }),
 						environment_id: environmentId,
 						title,
+						...sessionModelSpendLimitOf(payload),
 						resources,
 					}
 					const refused = {
@@ -1075,6 +1081,21 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}).pipe(handled),
 			)
 			.handle("get", ({ params }) => retrieve(params.session_id).pipe(handled))
+			.handle("setModelSpendLimit", ({ params, payload }) =>
+				Effect.gen(function* () {
+					yield* sessions.send(
+						new SetSessionModelSpendLimit({
+							session_id: params.session_id,
+							limit_micro_usd: payload.limit_micro_usd,
+						}),
+					)
+					return {
+						type: "session_model_spend_limit" as const,
+						session_id: params.session_id,
+						limit_micro_usd: payload.limit_micro_usd,
+					}
+				}).pipe(handled),
+			)
 			.handle("selectRuntime", ({ params, payload }) =>
 				Effect.gen(function* () {
 					const model = normalizeAgentModel(payload.model)

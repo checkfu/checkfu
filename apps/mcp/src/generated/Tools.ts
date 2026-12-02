@@ -5335,6 +5335,13 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							description:
 								'Agent to run in the session. Pass an ID to pin the latest version, or pass an object with type "agent", id, and version to pin a specific version.',
 						},
+						model_spend_limit_micro_usd: {
+							type: "integer",
+							minimum: 0,
+							maximum: 999999999999999,
+							description:
+								"Model spend limit in millionths of a US dollar. Checkfu checks confirmed spend before another managed model request; a request already in flight may exceed the limit.",
+						},
 						initial_events: {
 							type: "array",
 							items: {
@@ -6481,6 +6488,61 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 					maxLength: 128,
 					description:
 						"Stable retry key of printable ASCII characters; reuse the same key and request body for every retry.",
+				},
+			},
+			required: ["path", "body"],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "sessions_setModelSpendLimit",
+		title: "Set or remove a session model spend limit",
+		description:
+			"The new model spend limit applies to subsequent requests billed through Checkfu. Increasing or removing the limit does not start a turn.",
+		method: "POST",
+		path: "/v1/sessions/{session_id}/usage/limit",
+		readOnly: false,
+		idempotent: false,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						session_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+							description: "Session ID",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["session_id"],
+					additionalProperties: false,
+				},
+				body: {
+					type: "object",
+					properties: {
+						limit_micro_usd: {
+							anyOf: [
+								{
+									type: "integer",
+									minimum: 0,
+									maximum: 999999999999999,
+									description:
+										"Model spend limit in millionths of a US dollar. Checkfu checks confirmed spend before another managed model request; a request already in flight may exceed the limit.",
+								},
+								{
+									type: "null",
+								},
+							],
+							description:
+								"Limit in millionths of one US dollar. Send a JSON or YAML null to clear it.",
+						},
+					},
+					required: ["limit_micro_usd"],
+					additionalProperties: false,
 				},
 			},
 			required: ["path", "body"],

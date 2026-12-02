@@ -20,7 +20,12 @@ export const SaveSessionOutputsLive = SaveSessionOutputs.toLayer(
 				return yield* harness.discardWorkspace({ session_id: source.id })
 			}
 			const stop = event.stop_reason.type
-			if (stop !== "end_turn" && stop !== "budget_reached" && stop !== "refusal") {
+			if (
+				stop !== "end_turn" &&
+				stop !== "budget_reached" &&
+				stop !== "budget_unavailable" &&
+				stop !== "refusal"
+			) {
 				return
 			}
 			yield* outputs.save({ session_id: source.id, turn: event.turn })

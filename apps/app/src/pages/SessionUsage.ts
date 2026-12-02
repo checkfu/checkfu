@@ -1,4 +1,5 @@
-import { Button, Callout } from "@checkfu/ui/controls"
+import { SessionModelSpendLimit } from "@checkfu/sdk/Schemas"
+import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
@@ -6,12 +7,17 @@ import { Command, Component, Query, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema, Stream } from "effect"
-import { checkfu } from "../api.ts"
+import { ApiError, apiRequest, checkfu, errorMessage } from "../api.ts"
 import { collectionError, CollectionError } from "../effect-ui/Collection.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
-import { SessionKey, SessionUsageChanged } from "../effect-ui/SessionData.ts"
+import { ReadSession, SessionKey, SessionUsageChanged } from "../effect-ui/SessionData.ts"
 
-import { providerReceiptScope, usd } from "../session-usage-format.ts"
+import {
+	editModelSpendLimit,
+	parseModelSpendLimit,
+	providerReceiptScope,
+	usd,
+} from "../session-usage-format.ts"
 
 const SessionUsageHistory = Component.lazy("SessionUsageHistory", () =>
 	import("./SessionUsageHistory.ts").then(({ SessionUsageHistory }) => SessionUsageHistory),
@@ -62,12 +68,59 @@ class RefreshUsage extends Command.Service<RefreshUsage>()("dashboard/RefreshSes
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 
-const Message = UiSchema.TaggedEnum({ Toggle: {}, Refresh: {}, Poll: {} })
+const Message = UiSchema.TaggedEnum({
+	Toggle: {},
+	Refresh: {},
+	Poll: {},
+	EditLimit: {},
+	CancelLimit: {},
+	ChangeLimit: { value: Schema.String },
+	SaveLimit: {},
+	LimitSaved: {},
+	LimitFailed: { error: Schema.String },
+})
+
+class SaveLimit extends Command.Service<SaveLimit>()("dashboard/SaveSessionModelSpendLimit", {
+	args: { ...SessionKey, limit: Schema.NullOr(SessionModelSpendLimit) },
+	success: Message,
+	invalidates: ({ sessionId }) => [ReadSession.entry({ sessionId })],
+}) {
+	static readonly layer = this.toLayer(({ sessionId, limit }) =>
+		Effect.promise(async (signal) => {
+			try {
+				await apiRequest("sessions.usage.setLimit", {
+					path: { session_id: sessionId },
+					body: { limit_micro_usd: limit },
+					signal,
+				})
+				return Message.LimitSaved()
+			} catch (error) {
+				if (!signal.aborted && (!(error instanceof ApiError) || error.status >= 500)) {
+					const saved = await checkfu.sessions.retrieve(sessionId, signal).catch(() => undefined)
+					if (saved !== undefined && (saved.model_spend_limit_micro_usd ?? null) === limit) {
+						return Message.LimitSaved()
+					}
+				}
+				return Message.LimitFailed({ error: errorMessage(error) })
+			}
+		}),
+	)
+}
 
 export const SessionUsage = Html.component({
 	name: "SessionUsage",
-	props: Schema.Struct({ ...SessionKey, running: Schema.Boolean }),
-	model: Schema.Boolean,
+	props: Schema.Struct({
+		...SessionKey,
+		running: Schema.Boolean,
+		readOnly: Schema.optionalKey(Schema.Boolean),
+		limit: Schema.optionalKey(SessionModelSpendLimit),
+	}),
+	model: Schema.Struct({
+		expanded: Schema.Boolean,
+		draft: Schema.NullOr(Schema.String),
+		saving: Schema.Boolean,
+		error: Schema.NullOr(Schema.String),
+	}),
 	message: Message,
 	restore: false,
 	queries: {
@@ -79,7 +132,7 @@ export const SessionUsage = Html.component({
 	},
 })
 	.make({
-		init: () => false,
+		init: () => ({ expanded: false, draft: null, saving: false, error: null }),
 		subscriptions: ({ props }) => [
 			props.running &&
 				Subscription.make("usage-while-running", props.sessionId, () =>
@@ -87,11 +140,31 @@ export const SessionUsage = Html.component({
 				),
 		],
 		update: {
-			Toggle: ($) => !$.model,
-			Refresh: ($) => $.run(RefreshUsage.make({ sessionId: $.props.sessionId, requests: $.model })),
+			Toggle: ($) => $.evolve({ expanded: !$.model.expanded }),
+			Refresh: ($) =>
+				$.run(RefreshUsage.make({ sessionId: $.props.sessionId, requests: $.model.expanded })),
+			EditLimit: ($) => $.evolve({ draft: editModelSpendLimit($.props.limit), error: null }),
+			CancelLimit: ($) => $.evolve({ draft: null, error: null }),
+			ChangeLimit: ($, { value }) => $.evolve({ draft: value, error: null }),
+			SaveLimit: ($) => {
+				const { draft, saving } = $.model
+				const limit = draft === null ? undefined : parseModelSpendLimit(draft)
+				return $.props.readOnly === true ||
+					saving ||
+					limit === undefined ||
+					limit === ($.props.limit ?? null)
+					? $.model
+					: $.evolve({ saving: true, error: null }).run(
+							SaveLimit.make({ sessionId: $.props.sessionId, limit }),
+						)
+			},
+			LimitSaved: ($) => $.evolve({ draft: null, saving: false, error: null }),
+			LimitFailed: ($, { error }) => $.evolve({ saving: false, error }),
 			Poll: ($) => $.run(RefreshUsage.make({ sessionId: $.props.sessionId, requests: false })),
 		},
-		view: (h, expanded) => {
+		view: (h, { expanded, draft, saving, error: saveError }) => {
+			const limit = h.props.limit
+			const nextLimit = draft === null ? undefined : parseModelSpendLimit(draft)
 			const data = valueOf(h.queries.usage)
 			const failure = errorOf(h.queries.usage)
 			return h.section.attrs({ "aria-label": "Model usage", ...sx(styles.section) }).children(
@@ -120,6 +193,51 @@ export const SessionUsage = Html.component({
 							.children("Refresh usage"),
 					),
 				),
+				h.div
+					.attrs(sx(styles.toolbar))
+					.children(
+						h.p.children(
+							limit === undefined ? "No model spend limit" : `Model spend limit ${usd(limit)}`,
+						),
+						h.props.readOnly === true || draft !== null
+							? null
+							: Button(h, { size: "sm", variant: "outline" })
+									.on("click", Message.EditLimit())
+									.children("Edit spend limit"),
+					),
+				draft === null || h.props.readOnly === true
+					? null
+					: h.form.on("submit", Message.SaveLimit()).children(
+							Field(
+								h,
+								{
+									id: "session-model-spend-limit",
+									label: "Model spend limit (USD)",
+									description:
+										"Leave empty for no limit. This applies to Checkfu-managed requests. Requests already in flight can finish.",
+									...(nextLimit === undefined
+										? { error: "Enter a dollar amount with at most six decimal places." }
+										: {}),
+								},
+								(attrs) => [
+									Input(h)
+										.attrs({ ...attrs, inputmode: "decimal" })
+										.value(draft)
+										.disabled(saving)
+										.on("input", ({ value }) => Message.ChangeLimit({ value })),
+								],
+							),
+							saveError === null ? null : Callout(h, "error", [saveError]),
+							h.div.attrs(sx(styles.row)).children(
+								Button(h, { type: "submit", size: "sm" })
+									.disabled(saving || nextLimit === undefined || nextLimit === (limit ?? null))
+									.children("Save spend limit"),
+								Button(h, { size: "sm", variant: "ghost" })
+									.disabled(saving)
+									.on("click", Message.CancelLimit())
+									.children("Cancel"),
+							),
+						),
 				data === undefined
 					? null
 					: h.p
@@ -131,6 +249,11 @@ export const SessionUsage = Html.component({
 								" The subtotal excludes pending and unpriced requests, earlier usage, infrastructure and tool charges. Estimates use the price saved with each request.",
 								` ${providerReceiptScope}`,
 							),
+				limit === undefined || data === undefined || data.unpriced_requests === 0
+					? null
+					: Callout(h, "info", [
+							"This session has unpriced requests. Remove the limit or start a new session to continue.",
+						]),
 				failure === undefined ? null : Callout(h, "error", [failure.message]),
 				!expanded
 					? null
@@ -141,4 +264,4 @@ export const SessionUsage = Html.component({
 			)
 		},
 	})
-	.pipe(Component.provide([ReadUsage.layer, RefreshUsage.layer]))
+	.pipe(Component.provide([ReadUsage.layer, RefreshUsage.layer, SaveLimit.layer]))

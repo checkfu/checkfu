@@ -233,6 +233,24 @@ export const installCodingClients = async () => {
 				}
 				return {
 					sdk: sdkDriver,
+					spendLimit: (surface: "sdk" | "cli" | "yaml") => ({
+						create: (limit: number) => {
+							const body = { agent, environment_id, model_spend_limit_micro_usd: limit }
+							return surface === "sdk"
+								? sdk<{ readonly id: string }>("create", body)
+								: cli<{ readonly id: string }>(["sessions", "create"], body, {
+										yaml: surface === "yaml",
+									})
+						},
+						set: (id: string, limit: number | null) => {
+							const body = { limit_micro_usd: limit }
+							return surface === "sdk"
+								? sdk("setSpendLimit", { id, body })
+								: cli(["sessions:usage", "set-limit", "--session-id", id], body, {
+										yaml: surface === "yaml",
+									})
+						},
+					}),
 					usageRequests: (surface: "sdk" | "cli" | "yaml", id: string) =>
 						surface === "sdk"
 							? sdk<UsageRequestPage>("usageRequests", { id })
@@ -461,6 +479,19 @@ export const codingMcpClient = async (
 			return call<InboundBindingPage>("inbound_bindings_listBindings", {})
 		},
 		driver,
+		spendLimit: {
+			create: async (limit: number) =>
+				decodeId(
+					await call("sessions_createSession", {
+						body: { agent, environment_id, model_spend_limit_micro_usd: limit },
+					}),
+				),
+			set: (session_id: string, limit: number | null) =>
+				call("sessions_setModelSpendLimit", {
+					path: { session_id },
+					body: { limit_micro_usd: limit },
+				}),
+		},
 		usageRequests: (session_id: string) =>
 			call<UsageRequestPage>("sessions_listUsageRequests", { path: { session_id } }),
 		schedule,

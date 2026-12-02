@@ -7,8 +7,14 @@ export const RUNTIME_OWNERSHIP_STANDING = {
 	"Session.StartedAndStoppedTurnsNameTheirRuntime": "proved",
 } as const
 
+export const SESSION_SPEND_LIMIT_STANDING = {
+	"Session.OnlyTheCurrentTurnCanRecordASpendBlock": "proved",
+	"Session.ChangingTheSpendLimitKeepsTheCurrentTurn": "proved",
+} as const
+
 export const STANDING = {
 	...RUNTIME_OWNERSHIP_STANDING,
+	...SESSION_SPEND_LIMIT_STANDING,
 	"Session.RunningTurnIsPositive": "proved",
 	"Session.IdleTurnIsNonNegative": "proved",
 	"SystemContext.LengthStaysWithinCapacity": "proved",

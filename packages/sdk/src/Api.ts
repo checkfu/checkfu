@@ -142,6 +142,7 @@ import {
 	SessionId,
 	SessionResourceId,
 	SessionSnapshot,
+	SessionModelSpendLimit,
 	SessionStatus,
 	SessionTitle,
 	Sha256Hex,
@@ -943,6 +944,7 @@ const AutomationAgentReference = AgentReference.annotate({
 
 export const CreateSessionBody = Schema.Struct({
 	agent: SessionAgentReference,
+	model_spend_limit_micro_usd: Schema.optionalKey(SessionModelSpendLimit),
 	initial_events: Schema.optionalKey(
 		Schema.Array(Schema.Struct({ type: Schema.Literal("user.message"), content: TextBlocks }))
 			.check(Schema.isMaxLength(MAX_SESSION_INITIAL_EVENTS))
@@ -1348,6 +1350,17 @@ export const SessionResourceItem = Schema.Union([
 	Schema.Struct({ ...FileMount.fields, ...resourceTimestamps }),
 ])
 export type SessionResourceItem = typeof SessionResourceItem.Type
+
+export const SetSessionModelSpendLimitBody = Schema.Struct({
+	limit_micro_usd: Schema.NullOr(SessionModelSpendLimit).annotate({
+		description: "Limit in millionths of one US dollar. Send a JSON or YAML null to clear it.",
+	}),
+})
+export const SessionModelSpendLimitResource = Schema.Struct({
+	type: Schema.Literal("session_model_spend_limit"),
+	session_id: SessionId,
+	...SetSessionModelSpendLimitBody.fields,
+})
 
 export const UpdateSessionResourceBody = Schema.Struct({
 	authorization_token: RepositoryTokenText.annotate({
@@ -3381,6 +3394,25 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-checkfu-cli": {
 					groupDescription: "Retrieve the files a session saved from its outputs directory",
 				},
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("setModelSpendLimit", "/v1/sessions/:session_id/usage/limit", {
+			params: sessionParams,
+			payload: SetSessionModelSpendLimitBody,
+			success: SessionModelSpendLimitResource,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Set or remove a session model spend limit")
+			.annotate(
+				OpenApi.Description,
+				"The new model spend limit applies to subsequent requests billed through Checkfu. Increasing or removing the limit does not start a turn.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.usage",
+				"x-forge-method-name": "setLimit",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "setModelSpendLimit" },
+				"x-checkfu-mcp": { name: "sessions_setModelSpendLimit", destructive: false },
 			}),
 	)
 	.add(

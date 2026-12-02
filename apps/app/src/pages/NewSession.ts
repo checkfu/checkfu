@@ -46,6 +46,7 @@ import {
 } from "../effect-ui/WorkspaceData.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { signInSearch } from "../return-to.ts"
+import { parseModelSpendLimit } from "../session-usage-format.ts"
 import { emptyDraft, resourceBody, resourceIdentity } from "../session-resources.ts"
 import { WorkspaceResources } from "./WorkspaceResources.ts"
 import { WorkspaceCredentialFields } from "./WorkspaceCredentialFields.ts"
@@ -106,6 +107,12 @@ const SessionRequest = Schema.Struct({
 	}),
 	environment_id: Schema.String,
 	title: Schema.NullOr(Schema.String),
+	model_spend_limit_micro_usd: Schema.optionalKey(
+		Schema.Int.check(
+			Schema.isGreaterThanOrEqualTo(0),
+			Schema.isLessThanOrEqualTo(MAX_QUERY_INTEGER),
+		),
+	),
 	initial_events: Schema.optionalKey(
 		Schema.Array(
 			Schema.Struct({
@@ -151,6 +158,7 @@ const Model = Schema.Struct({
 	creatingEnvironment: Schema.Boolean,
 	task: Schema.String,
 	title: Schema.String,
+	spendLimit: Schema.String,
 	workspace: Workspace,
 	filePath: Schema.NullOr(Schema.Struct({ id: Schema.String, value: Schema.String })),
 	choosingFile: Schema.Boolean,
@@ -180,6 +188,7 @@ const Message = UiSchema.TaggedEnum({
 	MoreList: { kind: Kind },
 	ChangedTask: { value: Schema.String },
 	ChangedTitle: { value: Schema.String },
+	ChangedSpendLimit: { value: Schema.String },
 	ReplaceWorkspace: { workspace: Workspace },
 	AddedResource: { kind: AddKind },
 	ChangedResource: { row: ResourceRow },
@@ -370,11 +379,13 @@ const sessionState = (
 		(queries.credentials.waiting || valueOf(queries.credentials) === undefined)
 	const task = model.task.trim() === "" ? undefined : model.task
 	const title = model.title.trim() || null
+	const spendLimit = parseModelSpendLimit(model.spendLimit)
 	const intent = JSON.stringify({
 		agentId,
 		environmentId,
 		task,
 		title,
+		spendLimit,
 		mounts: resources.map(resourceIdentity),
 		vaultIds: workspace.vaultIds,
 		explicit: workspace.explicit,
@@ -413,6 +424,9 @@ const sessionState = (
 					agent: { type: "agent", id: agent.id, version: agentVersion },
 					environment_id: environmentId,
 					title,
+					...(spendLimit === undefined || spendLimit === null
+						? {}
+						: { model_spend_limit_micro_usd: spendLimit }),
 					...(task === undefined
 						? {}
 						: {
@@ -445,11 +459,13 @@ const sessionState = (
 		intent,
 		taskError,
 		titleError,
+		spendLimitInvalid: spendLimit === undefined,
 		credentialProblem,
 		canStart:
 			!model.uploadBlocked &&
 			taskError === undefined &&
 			titleError === undefined &&
+			spendLimit !== undefined &&
 			(retry !== null || request !== undefined),
 	}
 }
@@ -567,6 +583,7 @@ const SessionForm = Html.component({
 			creatingEnvironment: false,
 			task: "",
 			title: "",
+			spendLimit: "",
 			workspace: emptyWorkspace,
 			filePath: null,
 			choosingFile: false,
@@ -645,6 +662,7 @@ const SessionForm = Html.component({
 			MoreList: ($, { kind }) => $.emit(ListEvent.More({ kind })),
 			ChangedTask: ($, { value }) => $.evolve({ task: value }),
 			ChangedTitle: ($, { value }) => $.evolve({ title: value }),
+			ChangedSpendLimit: ($, { value }) => $.evolve({ spendLimit: value }),
 			ReplaceWorkspace: ($, { workspace }) => $.evolve({ workspace }),
 			AddedResource: ($, { kind }) =>
 				$.evolve({
@@ -939,6 +957,24 @@ const SessionForm = Html.component({
 							.disabled(blocked)
 							.value(model.title)
 							.on("input", ({ value }) => Message.ChangedTitle({ value })),
+					],
+				),
+				Field(
+					h,
+					{
+						id: "session-start-spend-limit",
+						label: "Model spend limit (USD)",
+						description: "Optional. Applies to managed model requests.",
+						...(info.spendLimitInvalid
+							? { error: "Enter a dollar amount with at most six decimal places." }
+							: {}),
+					},
+					(attrs) => [
+						Input(h, { invalid: info.spendLimitInvalid })
+							.attrs({ ...attrs, form: formId, inputmode: "decimal" })
+							.disabled(blocked)
+							.value(model.spendLimit)
+							.on("input", ({ value }) => Message.ChangedSpendLimit({ value })),
 					],
 				),
 				setup

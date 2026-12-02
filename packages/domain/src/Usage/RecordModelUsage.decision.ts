@@ -16,6 +16,8 @@ import {
 	ModelUsageCapacityReached,
 	ModelUsageConflict,
 	ModelUsageStopped,
+	ModelSpendLimitReached,
+	ModelSpendUnconfirmed,
 	SettleModelUsage,
 } from "./RecordModelUsage.command.ts"
 import {
@@ -60,6 +62,24 @@ export class BeginModelUsageDecision extends Domain.Decision(BeginModelUsage, {
 				? []
 				: new ModelUsageConflict({ request_id: request.id })
 		}
+		if (session.state.model_spend_stop === "budget_reached") {
+			return new ModelSpendLimitReached({ session_id: session.id })
+		}
+		if (session.state.model_spend_stop === "budget_unavailable") {
+			return new ModelSpendUnconfirmed({ session_id: session.id, reason: "unknown" })
+		}
+		const limit = session.state.model_spend_limit_micro_usd
+		if (limit !== undefined) {
+			if (usage.state.known_cost_micro_usd >= limit) {
+				return new ModelSpendLimitReached({ session_id: session.id })
+			}
+			if (usage.state.unpriced_requests > 0) {
+				return new ModelSpendUnconfirmed({ session_id: session.id, reason: "unknown" })
+			}
+			if (usage.state.requests_started > usage.state.requests_settled) {
+				return new ModelSpendUnconfirmed({ session_id: session.id, reason: "pending" })
+			}
+		}
 		if (usage.state.requests_started >= MAX_QUERY_INTEGER) {
 			return new ModelUsageCapacityReached({ session_id: session.id })
 		}
@@ -90,6 +110,14 @@ export class BeginModelUsageDecision extends Domain.Decision(BeginModelUsage, {
 		RegistrationRetriesDoNotCountAgain: ({ before, after }) =>
 			after.usage.requests_started ===
 			before.usage.requests_started + (before.request.status === "" ? 1 : 0),
+		OnlyConfirmedSpendBelowTheLimitStartsARequest: ({ before, after }) =>
+			after.usage.requests_started === before.usage.requests_started ||
+			(before.session._tag === "Running" &&
+				before.session.model_spend_stop === undefined &&
+				(before.session.model_spend_limit_micro_usd === undefined ||
+					(before.usage.known_cost_micro_usd < before.session.model_spend_limit_micro_usd &&
+						before.usage.requests_started === before.usage.requests_settled &&
+						before.usage.unpriced_requests === 0))),
 		TheRecordedPriceIsTheAdmittedPrice: ({ after, command }) =>
 			after.request.pricing_json === command.pricing_json,
 	},
