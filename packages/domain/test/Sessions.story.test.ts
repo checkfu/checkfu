@@ -189,6 +189,7 @@ describe("Sessions", () => {
 			system_context: "Queued context",
 			unsent: [],
 			last_reply_turn: 0,
+			last_context_turn: 0,
 			segment: 1,
 			published: [],
 		}
@@ -2288,6 +2289,7 @@ describe("Sessions", () => {
 					input: [],
 					unsent: [queued],
 					last_reply_turn: 2,
+					last_context_turn: 1,
 					published,
 				}),
 				Story.call(OutputsSaver.save, { session_id: session.id, turn: 2 }),
@@ -2309,6 +2311,7 @@ describe("Sessions", () => {
 				Story.view(TurnInput, session, {
 					input: [],
 					last_reply_turn: 3,
+					last_context_turn: 3,
 					published: [
 						...published,
 						{ turn: 3, user: [queued, fresh].join("\n"), assistant: "Done." },

@@ -32,6 +32,7 @@ export const TurnInputState = Schema.Struct({
 	unattended: Schema.optionalKey(Unattended),
 	unsent: Schema.Array(MessageText),
 	last_reply_turn: NonNegativeInt,
+	last_context_turn: NonNegativeInt,
 	segment: PositiveInt,
 	runtime: Schema.optionalKey(SessionRuntime),
 	published: Schema.Array(PublishedTurn),
@@ -41,11 +42,6 @@ export type TurnInputState = typeof TurnInputState.Type
 
 export const systemContextForSegment = (state: TurnInputState): string | undefined =>
 	state.turn_system_context ?? undefined
-
-export const modelHistoryBoundary = (state: TurnInputState) => {
-	const lastContextTurn = state.published.at(-1)?.turn ?? 0
-	return lastContextTurn === state.last_reply_turn ? {} : { last_context_turn: lastContextTurn }
-}
 
 export class TurnInput extends Domain.View("TurnInput", {
 	version: 15,
@@ -76,6 +72,7 @@ export class TurnInput extends Domain.View("TurnInput", {
 						turn_system_context: null,
 						unsent: [],
 						last_reply_turn: 0,
+						last_context_turn: 0,
 						segment: 1,
 						published: [],
 					},
@@ -129,14 +126,15 @@ export class TurnInput extends Domain.View("TurnInput", {
 			if (state === null || e.turn !== state.turn || e.stop_reason.type === "requires_action") {
 				return state
 			}
-			const { pending_reply, ...closed } = state
+			const { pending_reply, ...remaining } = state
+			const closed = { ...remaining, input: [] }
+			if (pending_reply === undefined || e.stop_reason.type === "refusal") {
+				return closed
+			}
 			return {
 				...closed,
-				input: [],
-				published:
-					pending_reply === undefined || e.stop_reason.type === "refusal"
-						? state.published
-						: retainPublishedTurn(state.published, state.turn, state.input, pending_reply),
+				last_context_turn: state.turn,
+				published: retainPublishedTurn(state.published, state.turn, state.input, pending_reply),
 			}
 		},
 		"session.status_terminated": (state) => {

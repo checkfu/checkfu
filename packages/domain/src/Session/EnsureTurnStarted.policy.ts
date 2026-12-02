@@ -10,7 +10,7 @@ import { TurnContinued } from "./PauseTurn.command.ts"
 import { RunTurn, segmentKey } from "./RunTurn.saga.ts"
 import { SessionStatusRunning } from "./SendUserMessage.command.ts"
 import { Session } from "./Session.aggregate.ts"
-import { modelHistoryBoundary, systemContextForSegment, TurnInput } from "./TurnInput.view.ts"
+import { systemContextForSegment, TurnInput } from "./TurnInput.view.ts"
 
 export const ENSURED_TURN_DEADLINE = "ensured-turn-deadline"
 
@@ -86,7 +86,7 @@ export const ensureTurnStarted = Effect.gen(function* () {
 			...(systemContext === undefined ? {} : { system_context: systemContext }),
 			...(state.unattended === undefined ? {} : { unattended: state.unattended }),
 			last_reply_turn: state.last_reply_turn,
-			...modelHistoryBoundary(state),
+			last_context_turn: state.last_context_turn,
 			...(state.runtime === undefined
 				? {}
 				: { runtime: state.runtime, published: state.published }),
