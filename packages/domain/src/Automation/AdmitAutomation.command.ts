@@ -9,21 +9,15 @@ import {
 	BoundedAgentId,
 	BoundedEnvironmentId,
 } from "../Session/AdmitSession.command.ts"
-import { MessageText } from "../Session/SessionTypes.ts"
 import { AutomationId } from "./Automation.id.ts"
 import { AutomationSlotReserved } from "./AutomationCapacity.aggregate.ts"
 import { AutomationCapacityId } from "./AutomationCapacity.id.ts"
+import { PositiveInt } from "./AutomationTypes.ts"
 import {
-	AutomationDescription,
-	AutomationName,
-	AutomationSchedule,
-	AutomationSessionInputsText,
-	PositiveInt,
-} from "./AutomationTypes.ts"
-import { AutomationAlreadyExists, AutomationCreated } from "./CreateAutomation.command.ts"
-import { AutomationGraphText } from "./Graph.ts"
-import { PlatformAutomationConfigText } from "./PlatformAutomationTrigger.ts"
-import { AutomationPollingText } from "./Polling.ts"
+	AutomationAlreadyExists,
+	AutomationCreated,
+	AutomationCreationFields,
+} from "./CreateAutomation.command.ts"
 
 export class AutomationLimitReached extends Domain.Rejection(
 	"AutomationLimitReached",
@@ -58,17 +52,10 @@ export class AdmitAutomation extends Domain.Command("AdmitAutomation", {
 	input: {
 		automation_id: AutomationId,
 		capacity_id: AutomationCapacityId,
-		name: AutomationName,
-		description: Schema.NullOr(AutomationDescription),
+		...AutomationCreationFields,
 		agent_id: BoundedAgentId,
 		agent_version: Schema.NullOr(PositiveInt),
 		environment_id: BoundedEnvironmentId,
-		text: MessageText,
-		schedule: Schema.NullOr(AutomationSchedule),
-		session_inputs: Schema.optionalKey(AutomationSessionInputsText),
-		graph: Schema.optionalKey(AutomationGraphText),
-		platform_triggers: Schema.optionalKey(PlatformAutomationConfigText),
-		polling: Schema.optionalKey(AutomationPollingText),
 	},
 	events: [AutomationCreated, AutomationSlotReserved],
 	rejects: [

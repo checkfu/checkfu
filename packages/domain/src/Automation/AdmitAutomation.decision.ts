@@ -68,23 +68,15 @@ export class AdmitAutomationDecision extends Domain.Decision(AdmitAutomation, {
 		if (capacity.state.reserved >= MAX_LIVE_AUTOMATIONS) {
 			return new AutomationLimitReached({ limit: MAX_LIVE_AUTOMATIONS })
 		}
+		const { _tag, automation_id: _automationId, capacity_id, ...creation } = cmd
 		return [
 			automation.record(
 				new AutomationCreated({
-					...(cmd.capacity_id === AUTOMATION_CAPACITY ? {} : { capacity_id: cmd.capacity_id }),
-					name: cmd.name,
-					description: cmd.description,
+					...(capacity_id === AUTOMATION_CAPACITY ? {} : { capacity_id }),
+					...creation,
 					agent_id: agent.id,
-					agent_version: cmd.agent_version ?? agent.state.version,
+					agent_version: creation.agent_version ?? agent.state.version,
 					environment_id: environment.id,
-					text: cmd.text,
-					schedule: cmd.schedule,
-					...(cmd.session_inputs === undefined ? {} : { session_inputs: cmd.session_inputs }),
-					...(cmd.graph === undefined ? {} : { graph: cmd.graph }),
-					...(cmd.platform_triggers === undefined
-						? {}
-						: { platform_triggers: cmd.platform_triggers }),
-					...(cmd.polling === undefined ? {} : { polling: cmd.polling }),
 				}),
 			),
 			capacity.record(new AutomationSlotReserved({ automation_id: automation.id })),

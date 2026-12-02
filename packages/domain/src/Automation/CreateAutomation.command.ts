@@ -14,7 +14,7 @@ import { AutomationGraphText } from "./Graph.ts"
 import { PlatformAutomationConfigText } from "./PlatformAutomationTrigger.ts"
 import { AutomationPollingText } from "./Polling.ts"
 
-const creationFields = {
+export const AutomationCreationFields = {
 	name: AutomationName,
 	description: Schema.NullOr(AutomationDescription),
 	agent_id: ResourceId,
@@ -30,7 +30,7 @@ const creationFields = {
 
 export class AutomationCreated extends Domain.Event("automation.created", {
 	capacity_id: Schema.optionalKey(AutomationCapacityId),
-	...creationFields,
+	...AutomationCreationFields,
 }) {}
 
 export class AutomationAlreadyExists extends Domain.Rejection(
@@ -42,7 +42,7 @@ export class AutomationAlreadyExists extends Domain.Rejection(
 export class CreateAutomation extends Domain.Command("CreateAutomation", {
 	input: {
 		automation_id: AutomationId,
-		...creationFields,
+		...AutomationCreationFields,
 	},
 	events: [AutomationCreated],
 	rejects: [AutomationAlreadyExists],
