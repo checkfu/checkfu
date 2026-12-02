@@ -200,7 +200,8 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 		) {
 			if (
 				ancestors.length > MAX_AUTOMATION_CHILD_DEPTH ||
-				ancestors.includes(request.automation_id)
+				ancestors.includes(request.automation_id) ||
+				platform_origin?.ancestors.includes(request.automation_id)
 			) {
 				return yield* childFailure(
 					"workflow_child_cycle_or_depth",

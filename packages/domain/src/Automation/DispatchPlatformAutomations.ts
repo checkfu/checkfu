@@ -68,7 +68,7 @@ export const makePlatformAutomationDispatch = (listing: ListingStore["Service"])
 							where: { _tag: "automation.fired", run: position },
 							take: 1,
 						})).entries[0]?.event
-			const origin = prior?._tag === "automation.fired" ? prior.platform_origin : undefined
+			const firing = prior?._tag === "automation.fired" ? prior : undefined
 			const body = {
 				id: event.event_id,
 				type: event.event_type,
@@ -94,7 +94,12 @@ export const makePlatformAutomationDispatch = (listing: ListingStore["Service"])
 					page.entries,
 					Effect.fn(function* ({ id: raw }) {
 						const id = AutomationId.make(raw)
-						const next = nextPlatformAutomationOrigin(id, source, origin)
+						const next = nextPlatformAutomationOrigin(
+							id,
+							source,
+							firing?.platform_origin,
+							firing?.parent?.ancestors,
+						)
 						if (next === null) {
 							return
 						}

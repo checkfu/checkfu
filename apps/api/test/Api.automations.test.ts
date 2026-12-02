@@ -1432,6 +1432,161 @@ it(
 	},
 )
 
+it(
+	"keeps a delegated child's platform event from restarting its parent",
+	{ timeout: 60_000 },
+	() => {
+		const platform = InMemory.make({ now: () => Date.parse(NOW) })
+		return run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const { agentId, environmentId } = yield* prerequisites(apiFetch)
+					const definition = {
+						agent: agentId,
+						environment_id: environmentId,
+						initial_events: message("Observe."),
+					}
+					const child = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						...definition,
+						name: "Child that completes",
+						start: "finish",
+						nodes: { finish: { type: "end", result: "Child finished" } },
+					})
+					const parent = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						...definition,
+						name: "Parent that delegates",
+						platform_triggers: [
+							{ event: "memory_store.created" },
+							{ event: "automation_run.succeeded" },
+						],
+						start: "source",
+						nodes: {
+							source: {
+								type: "if",
+								cases: [
+									{
+										when: {
+											all: [
+												{
+													value: "{{trigger.body.type}}",
+													op: "equals",
+													to: "memory_store.created",
+												},
+											],
+										},
+										then: "child",
+									},
+								],
+								else: "finish",
+							},
+							child: {
+								type: "run",
+								automation_id: child.body.id,
+								input: null,
+								then: { out: "finish", error: null },
+							},
+							finish: { type: "end", result: "Parent finished" },
+						},
+					})
+					expect([child.status, parent.status]).toEqual([201, 201])
+					expect(
+						(yield* call(
+							apiFetch,
+							"POST",
+							"/v1/memory_stores",
+							{ name: "Mixed lineage" },
+							{ "idempotency-key": "mixed-lineage" },
+						)).status,
+					).toBe(201)
+					const first = yield* call<RunBody>(
+						apiFetch,
+						"GET",
+						`/v1/automations/${parent.body.id}/runs/1`,
+					).pipe(
+						Effect.repeat({
+							schedule: Schedule.recurs(120).pipe(
+								Schedule.addDelay(() => Effect.succeed("25 millis" as const)),
+							),
+							until: ({ status, body }) => status === 200 && body.status === "succeeded",
+						}),
+					)
+					expect(first.body).toMatchObject({ status: "succeeded", result: "Parent finished" })
+					const delegated = yield* call<RunBody>(
+						apiFetch,
+						"GET",
+						`/v1/automations/${child.body.id}/runs/1`,
+					)
+					expect(delegated.body).toMatchObject({ status: "succeeded", result: "Child finished" })
+					yield* platform.control.drain
+					const automations = yield* Automation
+					expect((yield* automations.get(AutomationId.make(parent.body.id))).runs).toBe(1)
+				}),
+			platform,
+		)
+	},
+)
+
+it("refuses to delegate back to a platform trigger ancestor", { timeout: 60_000 }, () => {
+	const platform = InMemory.make({ now: () => Date.parse(NOW) })
+	return run(
+		(apiFetch) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const definition = {
+					agent: agentId,
+					environment_id: environmentId,
+					initial_events: message("Observe."),
+				}
+				const ancestor = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					...definition,
+					name: "Platform trigger ancestor",
+					start: "finish",
+					nodes: { finish: { type: "end", result: "Ancestor finished" } },
+				})
+				const fallback = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					...definition,
+					name: "Delegates back to its trigger source",
+					platform_triggers: [{ event: "automation_run.succeeded" }],
+					start: "delegate",
+					nodes: {
+						delegate: {
+							type: "run",
+							automation_id: ancestor.body.id,
+							then: { out: "unexpected", error: "blocked" },
+						},
+						unexpected: { type: "end", result: "Ancestor ran again" },
+						blocked: { type: "end", result: "Ancestor was blocked" },
+					},
+				})
+				expect([ancestor.status, fallback.status]).toEqual([201, 201])
+				expect(
+					(yield* call(apiFetch, "POST", `/v1/automations/${ancestor.body.id}/run`)).status,
+				).toBe(201)
+				const result = yield* call<RunBody>(
+					apiFetch,
+					"GET",
+					`/v1/automations/${fallback.body.id}/runs/1`,
+				).pipe(
+					Effect.repeat({
+						schedule: Schedule.recurs(120).pipe(
+							Schedule.addDelay(() => Effect.succeed("25 millis" as const)),
+						),
+						until: ({ status, body }) => status === 200 && body.status === "succeeded",
+					}),
+				)
+				expect(result.body).toMatchObject({ status: "succeeded", result: "Ancestor was blocked" })
+				expect(result.body.steps?.[0]).toMatchObject({
+					node: "delegate",
+					exit: "error",
+					error: { type: "workflow_child_cycle_or_depth" },
+				})
+				const automations = yield* Automation
+				expect((yield* automations.get(AutomationId.make(ancestor.body.id))).runs).toBe(1)
+			}),
+		platform,
+	)
+})
+
 it("stops a platform event chain after three firings", { timeout: 60_000 }, () => {
 	const platform = InMemory.make({ now: () => Date.parse(NOW) })
 	return run(

@@ -1,9 +1,15 @@
-import { AutomationPlatformTriggers, AutomationTriggerDedupe } from "@checkfu/sdk/Schemas"
+import {
+	AutomationPlatformTriggers,
+	AutomationTriggerDedupe,
+	MAX_AUTOMATION_CHILD_DEPTH,
+} from "@checkfu/sdk/Schemas"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { AutomationId } from "./Automation.id.ts"
 
 export const MAX_PLATFORM_TRIGGER_DEPTH = 3
+// Each platform hop can come from the end of a full child workflow chain.
+const MAX_PLATFORM_TRIGGER_ANCESTORS = MAX_PLATFORM_TRIGGER_DEPTH * (MAX_AUTOMATION_CHILD_DEPTH + 1)
 export const PlatformAutomationConfigText = Schema.String.check(Schema.isMaxLength(12_288))
 
 const configJson = Schema.fromJsonString(AutomationPlatformTriggers)
@@ -51,7 +57,7 @@ export const PlatformAutomationOrigin = Schema.Struct({
 		Schema.isGreaterThanOrEqualTo(1),
 		Schema.isLessThanOrEqualTo(MAX_PLATFORM_TRIGGER_DEPTH),
 	),
-	ancestors: Schema.Array(AutomationId).check(Schema.isMaxLength(MAX_PLATFORM_TRIGGER_DEPTH)),
+	ancestors: Schema.Array(AutomationId).check(Schema.isMaxLength(MAX_PLATFORM_TRIGGER_ANCESTORS)),
 })
 export type PlatformAutomationOrigin = typeof PlatformAutomationOrigin.Type
 
@@ -59,13 +65,19 @@ export const nextPlatformAutomationOrigin = (
 	target: AutomationId,
 	source: AutomationId | undefined,
 	origin: PlatformAutomationOrigin | undefined,
+	parents: ReadonlyArray<AutomationId> = [],
 ): PlatformAutomationOrigin | null => {
 	const depth = (origin?.depth ?? 0) + 1
-	const ancestors =
-		source === undefined ? (origin?.ancestors ?? []) : [...(origin?.ancestors ?? []), source]
+	const ancestors = [
+		...new Set([
+			...(origin?.ancestors ?? []),
+			...parents,
+			...(source === undefined ? [] : [source]),
+		]),
+	]
 	if (
 		depth > MAX_PLATFORM_TRIGGER_DEPTH ||
-		ancestors.length > MAX_PLATFORM_TRIGGER_DEPTH ||
+		ancestors.length > MAX_PLATFORM_TRIGGER_ANCESTORS ||
 		ancestors.includes(target)
 	) {
 		return null
