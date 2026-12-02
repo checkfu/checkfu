@@ -13,6 +13,7 @@ export interface Source {
 }
 
 export type Connection = "live" | "reconnecting"
+export type RetryDecision = "retry" | "signed-out"
 
 const parsePreview = (data: string): JsonSessionEventPreview => {
 	const event = parseApiJson<typeof SessionEventPreview.Encoded>(data)
@@ -23,6 +24,7 @@ const parsePreview = (data: string): JsonSessionEventPreview => {
 
 const CLOSED = 2
 const QUIET_MS = 5000
+const RETRY_PROBE_MS = 5000
 const BACKOFF_MS = [1000, 2000, 5000, 10_000, 30_000] as const
 
 const EVENT_TYPES: Record<SessionEventType, true> = {
@@ -55,14 +57,16 @@ export const follow = ({
 	mayRetry,
 	connection,
 	recovered,
+	signedOut,
 }: {
 	readonly open: (after: number) => Source
 	readonly cursor: () => number
 	readonly preview?: (event: JsonSessionEventPreview) => void
 	readonly receive: (event: JsonSessionEvent) => void
-	readonly mayRetry: () => Promise<boolean>
+	readonly mayRetry: (signal: AbortSignal) => Promise<RetryDecision>
 	readonly connection: (state: Connection) => void
 	readonly recovered?: () => void
+	readonly signedOut?: () => void
 }): (() => void) => {
 	let source: Source | undefined
 	let stopped = false
@@ -70,6 +74,8 @@ export const follow = ({
 	let interruptedSinceOpen = false
 	let retry: ReturnType<typeof setTimeout> | undefined
 	let quiet: ReturnType<typeof setTimeout> | undefined
+	let probe: AbortController | undefined
+	let probeDeadline: ReturnType<typeof setTimeout> | undefined
 	const interrupted = () => {
 		interruptedSinceOpen = true
 		if (quiet === undefined) {
@@ -80,20 +86,43 @@ export const follow = ({
 		stopped = true
 		clearTimeout(retry)
 		clearTimeout(quiet)
-		source?.close()
+		clearTimeout(probeDeadline)
+		const last = source
+		source = undefined
+		const check = probe
+		probe = undefined
+		check?.abort()
+		last?.close()
 	}
 	const reconnect = () => {
 		const delay = BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)]
 		attempt += 1
 		retry = setTimeout(connect, delay)
 	}
-	const closed = () => {
-		source?.close()
+	const closed = (current: Source) => {
+		source = undefined
+		current.close()
 		interrupted()
-		mayRetry().then(
-			(allowed) => (allowed && !stopped ? reconnect() : stop()),
-			() => (stopped ? undefined : reconnect()),
-		)
+		const check = new AbortController()
+		probe = check
+		const finish = (decision: RetryDecision) => {
+			if (probe !== check) {
+				return
+			}
+			probe = undefined
+			clearTimeout(probeDeadline)
+			if (decision === "retry") {
+				reconnect()
+			} else {
+				stop()
+				signedOut?.()
+			}
+		}
+		probeDeadline = setTimeout(() => {
+			check.abort()
+			finish("retry")
+		}, RETRY_PROBE_MS)
+		mayRetry(check.signal).then(finish, () => finish("retry"))
 	}
 	function connect() {
 		if (stopped) {
@@ -103,6 +132,9 @@ export const follow = ({
 		source = current
 		for (const type of Object.keys(EVENT_TYPES)) {
 			current.addEventListener(type, (message) => {
+				if (source !== current) {
+					return
+				}
 				const event = parseEventJson(message.data)
 				receive(event)
 				if (event.type === "session.archived") {
@@ -112,10 +144,17 @@ export const follow = ({
 		}
 		if (preview !== undefined) {
 			for (const type of ["event_start", "event_delta"]) {
-				current.addEventListener(type, ({ data }) => preview(parsePreview(data)))
+				current.addEventListener(type, ({ data }) => {
+					if (source === current) {
+						preview(parsePreview(data))
+					}
+				})
 			}
 		}
 		current.addEventListener("open", () => {
+			if (source !== current) {
+				return
+			}
 			attempt = 0
 			clearTimeout(quiet)
 			quiet = undefined
@@ -126,8 +165,11 @@ export const follow = ({
 			}
 		})
 		current.addEventListener("error", () => {
+			if (source !== current) {
+				return
+			}
 			if (current.readyState === CLOSED) {
-				closed()
+				closed(current)
 			} else {
 				interrupted()
 			}

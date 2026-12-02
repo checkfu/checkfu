@@ -3,7 +3,7 @@ import type { JsonSessionEvent, SessionMessagePreview } from "@checkfu/sdk/clien
 import type { SessionEventType } from "@checkfu/sdk/Schemas"
 import type { EventBatch } from "./event-tail.ts"
 import { follow } from "./event-stream.ts"
-import type { Connection, Source } from "./event-stream.ts"
+import type { Connection, RetryDecision, Source } from "./event-stream.ts"
 
 const REFRESH_MS = 250
 
@@ -25,12 +25,13 @@ interface SessionActivity {
 	readonly batch: EventBatch
 	readonly open: (after: number) => Source
 	readonly storedCursor: () => number
-	readonly mayRetry: () => Promise<boolean>
+	readonly mayRetry: (signal: AbortSignal) => Promise<RetryDecision>
 	readonly onPreview: (preview: SessionMessagePreview | undefined) => void
 	readonly onConnection: (connection: Connection) => void
 	readonly onSnapshotChange: () => void
 	readonly onCapture: () => void
 	readonly onRecovery: () => void
+	readonly onSignedOut?: () => void
 }
 
 export function watchSessionActivity({
@@ -43,6 +44,7 @@ export function watchSessionActivity({
 	onSnapshotChange,
 	onCapture,
 	onRecovery,
+	onSignedOut,
 }: SessionActivity): () => void {
 	let preview: SessionMessagePreview | undefined
 	let refresh: ReturnType<typeof setTimeout> | undefined
@@ -101,6 +103,7 @@ export function watchSessionActivity({
 			}
 		},
 		recovered: onRecovery,
+		...(onSignedOut === undefined ? {} : { signedOut: onSignedOut }),
 	})
 	return () => {
 		stop()
