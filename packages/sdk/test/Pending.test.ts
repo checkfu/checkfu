@@ -479,6 +479,141 @@ const settledEnvironment = {
 	archived_at: null,
 }
 
+describe.each(["Promise", "Effect"] as const)("%s wait target", (facade) => {
+	it("keeps environment identity and readiness after the first read", async () => {
+		const receipt = { ...pendingEnvironment, id: String(pendingEnvironment.id) }
+		const reads: Array<string> = []
+		const fetch: typeof globalThis.fetch = async (input, init) => {
+			const path = new URL(new Request(input, init).url).pathname
+			reads.push(path)
+			if (reads.length === 1) {
+				receipt.id = "env_other"
+				return Response.json({ ...settledEnvironment, version: 1 })
+			}
+			return Response.json({ ...settledEnvironment, id: path.split("/").at(-1) })
+		}
+		const config = { apiKey: "ck_test_key", baseUrl: "http://localhost:1337", fetch }
+		const options = {
+			...poll,
+			until: (environment: { readonly version: number }) => environment.version >= 2,
+		}
+		if (facade === "Promise") {
+			const client = new Checkfu(config)
+			try {
+				const waiting = client.waitForPending(receipt, options)
+				receipt.id = "env_changed_before_dispatch"
+				expect(await waiting).toMatchObject({ id: pendingEnvironment.id, version: 2 })
+			} finally {
+				await client.close()
+			}
+		} else {
+			const waiting = Effect.flatMap(CheckfuClient, (client) =>
+				client.waitForPending(receipt, options),
+			).pipe(Effect.provide(CheckfuClient.layerFetch(config)))
+			expect(await Effect.runPromise(waiting)).toMatchObject({
+				id: pendingEnvironment.id,
+				version: 2,
+			})
+		}
+		expect(reads).toEqual(["/v1/environments/env_waiting", "/v1/environments/env_waiting"])
+	})
+
+	it("keeps the parent ID and exact Artifact revision across reads", async () => {
+		const cases = [
+			{
+				receipt: { ...memoryReceipt },
+				change: { id: "mem_other", memory_store_id: "store_other" },
+				path: "/v1/memory_stores/store_1/memories/res_1",
+			},
+			{
+				receipt: { ...versionReceipt },
+				change: { id: "art_other", version: 7 },
+				path: "/v1/artifacts/res_1/versions/2",
+			},
+		]
+		for (const { receipt, change, path } of cases) {
+			const reads: Array<string> = []
+			const fetch: typeof globalThis.fetch = async (input, init) => {
+				reads.push(new URL(new Request(input, init).url).pathname)
+				Object.assign(receipt, change)
+				return pendingReadFailure(reads.length === 1 ? 503 : 400)
+			}
+			const config = { apiKey: "ck_test_key", baseUrl: "http://localhost:1337", fetch }
+			if (facade === "Promise") {
+				const client = new Checkfu(config)
+				try {
+					await expect(client.waitForPending(receipt, poll)).rejects.toMatchObject({
+						_tag: "BadRequestError",
+					})
+				} finally {
+					await client.close()
+				}
+			} else {
+				const error = await Effect.runPromise(
+					Effect.flatMap(CheckfuClient, (client) =>
+						client.waitForPending<PendingResourceType>(receipt, poll),
+					).pipe(Effect.flip, Effect.provide(CheckfuClient.layerFetch(config))),
+				)
+				expect(error._tag).toBe("BadRequestError")
+			}
+			expect(reads).toEqual([path, path])
+		}
+	})
+})
+
+it("captures plain, inherited, and non-enumerable receipt fields", async () => {
+	const inherited = Object.create(pendingEnvironment) as typeof pendingEnvironment
+	const hidden = { ...pendingEnvironment }
+	Object.defineProperty(hidden, "id", { enumerable: false })
+	const client = new Checkfu({
+		apiKey: "ck_test_key",
+		baseUrl: "http://localhost:1337",
+		fetch: async (input, init) => {
+			expect(new URL(new Request(input, init).url).pathname).toBe("/v1/environments/env_waiting")
+			return Response.json(settledEnvironment)
+		},
+	})
+	try {
+		for (const receipt of [pendingEnvironment, inherited, hidden]) {
+			expect(await client.waitForPending(receipt, poll)).toEqual(settledEnvironment)
+		}
+	} finally {
+		await client.close()
+	}
+})
+
+it("captures a fresh target on each execution of a cold Effect", async () => {
+	const receipt = { ...pendingEnvironment, id: String(pendingEnvironment.id) }
+	const reads: Array<string> = []
+	const fetch: typeof globalThis.fetch = async (input, init) => {
+		const path = new URL(new Request(input, init).url).pathname
+		reads.push(path)
+		return Response.json({ ...settledEnvironment, id: path.split("/").at(-1) })
+	}
+	await Effect.runPromise(
+		Effect.gen(function* () {
+			const client = yield* CheckfuClient
+			const waiting = client.waitForPending(receipt, poll)
+			receipt.id = "env_before_first_run"
+			expect((yield* waiting).id).toBe("env_before_first_run")
+			receipt.id = "env_before_second_run"
+			expect((yield* waiting).id).toBe("env_before_second_run")
+		}).pipe(
+			Effect.provide(
+				CheckfuClient.layerFetch({
+					apiKey: "ck_test_key",
+					baseUrl: "http://localhost:1337",
+					fetch,
+				}),
+			),
+		),
+	)
+	expect(reads).toEqual([
+		"/v1/environments/env_before_first_run",
+		"/v1/environments/env_before_second_run",
+	])
+})
+
 const pendingReadFailure = (status: number, headers?: HeadersInit): Response =>
 	Response.json(
 		{ type: "error", error: { type: "api_error", message: "Fixture response" } },

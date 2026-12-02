@@ -31,7 +31,12 @@ import { CheckfuConfigError, ConflictError, NotFoundError } from "./Errors.ts"
 import type { CheckfuSdkError } from "./Errors.ts"
 import { EffectResources } from "./generated/Resources.ts"
 import type { Op } from "./generated/Resources.ts"
-import { normalizeMaxRetries, pollPending, resolveTimeout } from "./Runtime.ts"
+import {
+	capturePendingReceipt,
+	normalizeMaxRetries,
+	pollPending,
+	resolveTimeout,
+} from "./Runtime.ts"
 import type {
 	AnyRequestOptions,
 	BodyOf,
@@ -199,12 +204,12 @@ const retrievePending = (
 
 export const waitForPendingResource = (
 	client: CheckfuSdkClient,
-	pending: PendingResource,
+	receipt: ReturnType<typeof capturePendingReceipt>,
 	options?: WaitForPendingOptions<PendingResolvedResource>,
 ): Effect.Effect<PendingResolvedResource, CheckfuSdkError> =>
 	pollPending(
-		pending,
-		(_id, requestOptions) => retrievePending(client, pending, requestOptions),
+		receipt,
+		(requestOptions) => retrievePending(client, receipt.target, requestOptions),
 		options,
 	)
 
@@ -253,7 +258,7 @@ export class CheckfuSdkClient extends EffectResources {
 		options?: WaitForPendingOptions<PendingResolvedResource>,
 	): Effect.Effect<PendingResolvedResource, CheckfuSdkError> {
 		return isPendingResource(result)
-			? waitForPendingResource(this, result, options)
+			? Effect.suspend(() => waitForPendingResource(this, capturePendingReceipt(result), options))
 			: Effect.succeed(result)
 	}
 }
