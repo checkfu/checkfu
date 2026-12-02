@@ -423,7 +423,7 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 									reason,
 								}),
 							)
-							return { ok: false as const }
+							return { ok: false as const, stop_reason: reason }
 						})
 					return yield* decision.send(new BeginModelUsage(input)).pipe(
 						Effect.as({ ok: true as const }),

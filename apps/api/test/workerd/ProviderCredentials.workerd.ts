@@ -123,7 +123,9 @@ const startCustodyProxy = async (openAIUrl: string, messagesUrl: string) => {
 	}
 }
 
-const openRouterModel = "openrouter/deepseek/deepseek-v4.1-flash"
+const deepSeekWireModel = "deepseek/deepseek-v4.1-flash"
+const openRouterModel = `openrouter/${deepSeekWireModel}`
+const reportedDeepSeekCost = 15
 const credentialHarnesses = {
 	pi: { provider: "openai", model: "gpt-4o-mini", endpoint: openAIEndpoint },
 	codex: { provider: "openai", model: "gpt-5.4", endpoint: openAIEndpoint },
@@ -330,7 +332,22 @@ describe("Agent model credentials through public clients", () => {
 			kind: "reply",
 			text: `Echo: ${request.lastUserText}`,
 		}))
-		messages = await startScriptedMessagesServer(() => ({ text: credentialReply }))
+		messages = await startScriptedMessagesServer(({ model, path }) => ({
+			text: credentialReply,
+			...(model === deepSeekWireModel && path?.endsWith("/messages") === true
+				? {
+						usageFrames: {
+							start: {
+								input_tokens: 19,
+								output_tokens: 0,
+								cache_read_input_tokens: 0,
+								cache_creation_input_tokens: 0,
+							},
+							delta: { input_tokens: 19, output_tokens: 7, cost: reportedDeepSeekCost / 1_000_000 },
+						},
+					}
+				: {}),
+		}))
 		custody = await startCustodyProxy(provider.baseUrl, messages.baseUrl)
 		custom = await startScriptedCustomHarnessServer((request) => {
 			if (!request.tools.some(({ name }) => name === customModelTool)) {
@@ -557,14 +574,25 @@ describe("Agent model credentials through public clients", () => {
 				expect(result.status).toBe(200)
 				return result.body.known_cost_micro_usd
 			}
-			await expect.poll(spent).toBeGreaterThan(0)
+			await expect.poll(async () => (await spent()) ?? 0).toBeGreaterThan(0)
 			const total = await spent()
 			if (typeof total !== "number" || total <= 0) {
 				throw new Error("The successful provider reply did not settle a positive cost.")
 			}
 			await expect.poll(receipts).toMatchObject({
 				status: 200,
-				body: { data: [{ provider: providerId, status: "settled", turn: 2 }] },
+				body: {
+					data: [
+						{
+							provider: providerId,
+							status: "settled",
+							turn: 2,
+							...(harness === "deepseek"
+								? { cost: { type: "provider_reported", micro_usd: reportedDeepSeekCost } }
+								: {}),
+						},
+					],
+				},
 			})
 			const settled = await receipts()
 			await setLimit(total)
