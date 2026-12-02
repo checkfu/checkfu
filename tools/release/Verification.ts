@@ -135,7 +135,7 @@ const features = {
 	},
 	"harness-automation-handoff": {
 		promise:
-			"Run a handoff Automation with its Environment, GitHub, skills, and uploads, save a Memory, enforce tool policy, and read the exact Artifact",
+			"Run a handoff Automation with its Agent instructions and mounts, preserve a read-only Artifact, save Memory, enforce tool policy, and read the exact Session File and Artifact",
 	},
 	"coding-task": {
 		promise: "Fix an attached coding project, follow up and independently run both saved versions",
@@ -1529,10 +1529,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		file: suite.harnessAutomations,
 		requiredClauses: AGENT_HARNESSES,
 		promise:
-			"Run the same Automation for each harness with Environment setup, GitHub, skills, uploads, durable Memory, Code Mode, and tool search, enforce tool policy, and read the exact Artifact file and data",
+			"Run the same Automation for each harness with Agent instructions, Environment setup, GitHub, skills, uploads, a read-only Artifact, durable Memory, Code Mode, and tool search",
 		surfaces: ["api"],
 		boundary:
-			"Authenticated HTTP, real Workers and containers, scripted providers, a Linux setup script, counted MCP and Git calls, unattended OpenAPI refusal, and independent reads of Memory, Artifact bytes, and the structured Artifact Data row.",
+			"Authenticated HTTP, real Workers and containers, system-context checks at the provider boundary, a Linux setup script, counted MCP and Git calls, unattended OpenAPI refusal, and independent reads of Memory, captured Session File bytes, original and saved Artifact bytes, and the structured Artifact Data row.",
 	},
 	{
 		id: "harness-automation-triggers",
@@ -1541,10 +1541,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		file: suite.harnessAutomations,
 		requiredClauses: AGENT_HARNESSES,
 		promise:
-			"Launch the same Automation on each harness from a real schedule and a signed webhook, using its pinned Agent, Environment setup, and uploaded file",
+			"Launch the same Automation on each harness from a real schedule and a signed webhook, keeping the pinned runtime and Memory after replacing its MCP credential",
 		surfaces: ["api"],
 		boundary:
-			"Durable Object alarm, independently signed HTTP delivery, separate public run and Session reads, real tool calls with scripted providers, and a duplicate delivery returning the same run.",
+			"Durable Object alarm, independently signed HTTP delivery, native runtimes, exact Vault token at the MCP boundary, original Model, Environment setup and uploaded bytes, durable cross-run Memory, and a duplicate delivery returning the same run.",
 	},
 	...(["cli", "yaml", "sdk", "mcp"] as const).map((surface) => ({
 		id: `harness-automation-handoff-${surface}`,
@@ -1555,7 +1555,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: features["harness-automation-handoff"].promise,
 		surfaces: [surface],
 		boundary:
-			"Author the Automation, run it idempotently, and submit a result through that surface. Independent reads verify the Agent and Environment selections, persistent Memory, and exact Artifact bytes.",
+			"Author the Automation, run it idempotently, and submit a result through that surface. Independent reads verify one run and Session, pinned inputs, persistent Memory, and exact Session File and Artifact bytes.",
 	})),
 	{
 		id: "harness-automation-handoff-ui",
@@ -1563,7 +1563,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.handoffBrowser,
 		promise:
-			"Author a DeepSeek Automation with a selected Environment and writable Memory, answer its paused tool, and read the saved Artifact in the dashboard",
+			"Author a DeepSeek Automation with a selected Environment, read-only Artifact, and writable Memory, answer its paused tool, and read the saved Artifact in the dashboard",
 		surfaces: ["ui"],
 		boundary:
 			"Chrome selects the Environment, authors the mounts and tool policy, follows the run, submits the tool result, and opens the saved file preview. Workerd executes the setup script and independent API reads confirm the saved Memory and Artifact.",
@@ -1969,10 +1969,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "harnesses",
 		file: suite.harnesses,
 		promise:
-			"Select every runtime for one Session while preserving published conversation, Agent and Environment pins, and saved File bytes",
+			"Select every runtime for one Session while preserving public system instructions, published conversation, Agent and Environment pins, and saved File bytes",
 		surfaces: ["api"],
 		boundary:
-			"authenticated HTTP, production runtime adapters, Durable Objects and containers, independent model requests and saved File reads",
+			"Authenticated HTTP, production runtime adapters, Durable Objects and containers, instructions asserted in each adapter's system context, and independent saved File reads.",
 	},
 	...(["cli", "sdk", "yaml"] as const).map((surface): Journey => ({
 		id: `session-runtime-selection-${surface}`,

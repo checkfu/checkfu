@@ -1,4 +1,11 @@
-import type { AutomationResource, AutomationRunResource, SessionResource } from "@checkfu/sdk/Api"
+import type {
+	AgentResource,
+	AutomationResource,
+	AutomationRunResource,
+	SessionResource,
+} from "@checkfu/sdk/Api"
+import type { CustomHarnessRequest } from "@checkfu/sdk/CustomHarness"
+import type { ModelRequestUsage } from "@checkfu/sdk/ModelUsageLedger"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import type { TestContext } from "vitest"
 import {
@@ -6,12 +13,19 @@ import {
 	signedWebhookHeaders,
 	upcomingAutomationFiring,
 } from "./AutomationTriggerFixtures.ts"
+import { startFakeMcpServer } from "./FakeMcpServer.ts"
 import {
+	automationScheduleEcho,
+	automationScheduleNote,
 	automationTriggerPrompt,
 	automationTriggerReply,
+	automationWebhookEcho,
+	automationWebhookNote,
+	automationWebhookPrompt,
 	createHandoffAutomation,
 	productJourneyEnvironment,
 	productJourneyFileText,
+	productModels,
 } from "./HarnessProductJourney.ts"
 import type { piSessionHelpers } from "./PiSessionStack.ts"
 import { userMessage } from "./WorkerdStack.ts"
@@ -19,6 +33,7 @@ import { userMessage } from "./WorkerdStack.ts"
 type Run = typeof AutomationRunResource.Encoded
 type Automation = typeof AutomationResource.Encoded
 type Session = typeof SessionResource.Encoded
+type Agent = typeof AgentResource.Encoded
 
 export const verifyAutomationTriggers = async (
 	{
@@ -29,13 +44,50 @@ export const verifyAutomationTriggers = async (
 		uploadFile,
 		listAllEvents,
 		fileBytes,
+		storedMemories,
 	}: ReturnType<typeof piSessionHelpers>,
 	baseUrl: string,
 	engine: { readonly harness: AgentHarness; readonly model: string },
-	{ expect, signal }: Pick<TestContext, "expect" | "signal">,
+	customCalls: ReadonlyArray<CustomHarnessRequest>,
+	{ expect, signal, onTestFinished }: Pick<TestContext, "expect" | "signal" | "onTestFinished">,
 ) => {
-	const agent = await createResource("/v1/agents", { name: "Triggered report agent", ...engine })
+	const scheduleToken = "trigger-schedule-credential"
+	const webhookToken = "trigger-webhook-credential"
+	const mcp = await startFakeMcpServer([scheduleToken, webhookToken], { modern: true })
+	onTestFinished(() => mcp.close())
+	const createCredential = async (name: string, token: string) => {
+		const vault = await createResource("/v1/vaults", { display_name: name })
+		const credential = await createResource(`/v1/vaults/${vault.id}/credentials`, {
+			display_name: name,
+			auth: {
+				type: "static_secret",
+				scope: { match: "exact", targets: [mcp.url] },
+				send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+				token,
+			},
+		})
+		return { mcp_server_name: "trigger_docs", credential_id: credential.id, vault_id: vault.id }
+	}
+	const scheduledCredential = await createCredential("Scheduled reports", scheduleToken)
+	const webhookCredential = await createCredential("Webhook reports", webhookToken)
+	const credentials = ({ vault_id, ...binding }: typeof scheduledCredential) => ({
+		vault_ids: [vault_id],
+		mcp_server_credentials: [binding],
+	})
+	const agent = await createResource("/v1/agents", {
+		name: "Triggered report agent",
+		...engine,
+		mcp_servers: [{ type: "url", name: "trigger_docs", url: mcp.url }],
+		tools: [
+			{
+				type: "mcp_toolset",
+				mcp_server_name: "trigger_docs",
+				default_config: { permission_policy: { type: "always_allow" } },
+			},
+		],
+	})
 	const environment = await createResource("/v1/environments", productJourneyEnvironment)
+	const memory = await createResource("/v1/memory_stores", { name: "Trigger Notes" })
 	const uploaded = await uploadFile(
 		"filename=source.txt",
 		new TextEncoder().encode(productJourneyFileText),
@@ -50,8 +102,12 @@ export const verifyAutomationTriggers = async (
 			name: "Triggered report",
 			agent: { type: "agent", ...pinnedAgent },
 			environment_id: environment.id,
+			...credentials(scheduledCredential),
 			initial_events: [userMessage(automationTriggerPrompt)],
-			resources: [{ type: "file", file_id: file.id, mount_path: "source.txt" }],
+			resources: [
+				{ type: "file", file_id: file.id, mount_path: "source.txt" },
+				{ type: "memory_store", memory_store_id: memory.id, access: "read_write" },
+			],
 			schedule: { type: "cron", expression: automationCron(firing), timezone: "UTC" },
 		},
 		`triggered-report-${agent.id}`,
@@ -60,21 +116,28 @@ export const verifyAutomationTriggers = async (
 	try {
 		const automation = await pollResourceReady<Automation>(path, undefined, 15_000, signal)
 		expect(automation.upcoming_runs_at[0]).toBe(firing.toISOString())
+		const nextHarness = engine.harness === "pi" ? "codex" : "pi"
+		const nextModel = productModels[nextHarness]
 		const updated = await apiJson(`/v1/agents/${agent.id}`, {
 			method: "POST",
-			body: { name: "New Agent version" },
+			body: { harness: nextHarness, model: nextModel },
 			signal,
 		})
 		expect([200, 202], JSON.stringify(updated.body)).toContain(updated.status)
-		const latest = await pollResourceReady<{ readonly version: number }>(
+		const latest = await pollResourceReady<Agent>(
 			`/v1/agents/${agent.id}?version=2`,
 			undefined,
 			15_000,
 			signal,
 		)
-		expect(latest.version).toBe(2)
+		expect(latest).toMatchObject({ version: 2, harness: nextHarness, model: { id: nextModel } })
 
-		const verifyRun = async (run: Run, ordinal: number) => {
+		const verifyRun = async (
+			run: Run,
+			ordinal: number,
+			prompt: string,
+			credential: typeof scheduledCredential,
+		) => {
 			expect(run).toMatchObject({
 				automation_id: automationId,
 				run: ordinal,
@@ -92,9 +155,13 @@ export const verifyAutomationTriggers = async (
 				signal,
 			)
 			expect(session).toMatchObject({
-				agent: { ...pinnedAgent, harness: engine.harness },
+				agent: { ...pinnedAgent, harness: engine.harness, model: { id: engine.model } },
 				environment_id: environment.id,
-				resources: [expect.objectContaining({ type: "file", file_id: file.id })],
+				mcp_server_credentials: [credential],
+				resources: [
+					expect.objectContaining({ type: "file", file_id: file.id }),
+					expect.objectContaining({ type: "memory_store", memory_store_id: memory.id }),
+				],
 			})
 			await expect
 				.poll(
@@ -113,7 +180,7 @@ export const verifyAutomationTriggers = async (
 				stop_reason: { type: "end_turn" },
 			})
 			expect(events.filter(({ type }) => type === "user.message")).toMatchObject([
-				userMessage(automationTriggerPrompt),
+				userMessage(prompt),
 			])
 			expect(
 				events
@@ -121,12 +188,60 @@ export const verifyAutomationTriggers = async (
 					?.content?.map(({ text }) => text)
 					.join(""),
 			).toBe(automationTriggerReply)
+			if (engine.harness === "custom") {
+				const observed = customCalls.filter(({ session_id }) => session_id === session.id)
+				expect(observed.map(({ model }) => model)).not.toHaveLength(0)
+				expect(new Set(observed.map(({ model }) => model))).toEqual(new Set([engine.model]))
+			} else {
+				const model = engine.model.replace(/^(?:anthropic|openrouter)\//u, "")
+				await expect
+					.poll(async () => {
+						const usage = await apiJson<{ data: ReadonlyArray<typeof ModelRequestUsage.Encoded> }>(
+							`/v1/sessions/${session.id}/usage/requests`,
+						)
+						expect(usage.status).toBe(200)
+						return [...new Set(usage.body.data.map((receipt) => receipt.model))]
+					})
+					.toEqual([model])
+			}
+			expect(JSON.stringify([session, events])).not.toContain(scheduleToken)
+			expect(JSON.stringify([session, events])).not.toContain(webhookToken)
 			return session.id
 		}
 
 		const scheduled = await pollResourceReady<Run>(`${path}/runs/1`, undefined, 120_000, signal)
 		expect(scheduled.trigger).toEqual({ type: "schedule", scheduled_at: firing.toISOString() })
-		const scheduledSession = await verifyRun(scheduled, 1)
+		const scheduledSession = await verifyRun(
+			scheduled,
+			1,
+			automationTriggerPrompt,
+			scheduledCredential,
+		)
+		expect(await storedMemories(memory.id)).toEqual({ "/scheduled.md": automationScheduleNote })
+		const calls = () => mcp.calls.map(({ tool, arguments: args, token }) => ({ tool, args, token }))
+		const scheduledCall = {
+			tool: "echo",
+			args: { text: automationScheduleEcho },
+			token: scheduleToken,
+		}
+		expect(calls()).toEqual([scheduledCall])
+		const edit = await apiJson(path, {
+			method: "POST",
+			body: {
+				revision: automation.revision,
+				...credentials(webhookCredential),
+				initial_events: [userMessage(automationWebhookPrompt)],
+			},
+			signal,
+		})
+		expect([200, 202], JSON.stringify(edit.body)).toContain(edit.status)
+		const edited = await pollResourceReady<Automation>(
+			path,
+			(saved) => saved.revision > automation.revision,
+			15_000,
+			signal,
+		)
+		expect(edited).toMatchObject({ agent: pinnedAgent, ...credentials(webhookCredential) })
 
 		const webhook = await createResource<{
 			readonly id: string
@@ -160,7 +275,21 @@ export const verifyAutomationTriggers = async (
 				signal,
 			)
 			expect(inbound.session_id).toBe(delivery.session_id)
-			expect(await verifyRun(inbound, 2)).not.toBe(scheduledSession)
+			expect(await verifyRun(inbound, 2, automationWebhookPrompt, webhookCredential)).not.toBe(
+				scheduledSession,
+			)
+			expect(calls()).toEqual([
+				scheduledCall,
+				{ tool: "echo", args: { text: automationWebhookEcho }, token: webhookToken },
+			])
+			expect(await storedMemories(memory.id)).toEqual({
+				"/scheduled.md": automationScheduleNote,
+				"/webhook.md": automationWebhookNote,
+			})
+			expect((await apiJson(`/v1/sessions/${scheduledSession}`)).body).toMatchObject({
+				agent: { ...pinnedAgent, harness: engine.harness },
+				mcp_server_credentials: [scheduledCredential],
+			})
 			const runs = await apiJson<{ readonly data: ReadonlyArray<Run> }>(`${path}/runs`)
 			expect(runs.status).toBe(200)
 			expect(runs.body.data.map(({ id }) => id).sort()).toEqual([scheduled.id, inbound.id].sort())

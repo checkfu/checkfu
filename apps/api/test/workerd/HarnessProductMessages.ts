@@ -3,7 +3,13 @@ import * as Schema from "effect/Schema"
 import * as Result from "effect/Result"
 import { codexToolOutputs } from "./FakeOpenAIResponsesServer.ts"
 import type { FakeOpenAIAction, RecordedOpenAIRequest } from "./FakeOpenAIResponsesServer.ts"
-import { productJourneyStep, productPrompt } from "./HarnessProductJourney.ts"
+import {
+	productJourneyInstructions,
+	productJourneyMountDescriptions,
+	productJourneyPrompt,
+	productJourneyStep,
+	productPrompt,
+} from "./HarnessProductJourney.ts"
 
 const declaredTools = Schema.decodeUnknownSync(
 	Schema.fromJsonString(
@@ -19,6 +25,7 @@ const messageContent = Schema.Union([Schema.String, Schema.Array(Schema.Unknown)
 export const decodeProductResults = Schema.decodeUnknownSync(
 	Schema.fromJsonString(
 		Schema.Struct({
+			system: Schema.optionalKey(messageContent),
 			messages: Schema.Array(Schema.Struct({ role: Schema.String, content: messageContent })),
 		}),
 	),
@@ -37,8 +44,27 @@ export const aliasOf = (name: string) => /^(?:mcp__checkfu__)?cf\d+_(.*)$/u.exec
 export const modelToolName = (body: string, canonical: string, native: boolean) =>
 	declaredTools(body).tools?.find(({ name }) => (native ? aliasOf(name) : name) === canonical)?.name
 
+const missingHandoffContext = (instructions: string, mounts = instructions) => {
+	if (!instructions.includes(productJourneyInstructions)) {
+		return "The provider request was missing the handoff Agent instructions."
+	}
+	const missingMount = productJourneyMountDescriptions.find(
+		(description) => !mounts.includes(description),
+	)
+	return missingMount === undefined
+		? undefined
+		: `The provider request was missing this mount description: ${missingMount}`
+}
+
 export const productModelAnswer = (body: string, native = false, prompt?: string) => {
-	const results = decodeProductResults(body).messages.flatMap(({ content }) =>
+	const { messages, system } = decodeProductResults(body)
+	if (prompt === undefined || prompt === productJourneyPrompt) {
+		const missing = missingHandoffContext(modelResultText(system))
+		if (missing !== undefined) {
+			return { text: missing }
+		}
+	}
+	const results = messages.flatMap(({ content }) =>
 		typeof content === "string" ? [] : content.filter(isToolResult),
 	)
 	const step = productJourneyStep(
@@ -101,6 +127,13 @@ export const modelResultText = (content: unknown): string =>
 
 export const readVendorRequest = (body: string) => {
 	const { messages, tools } = decodeChat(body)
+	const system = messages
+		.flatMap((message) =>
+			message["role"] === "system" || message["role"] === "developer"
+				? [modelResultText(message["content"])]
+				: [],
+		)
+		.join("\n")
 	for (const message of messages.toReversed()) {
 		if (message["role"] !== "user") {
 			continue
@@ -123,6 +156,7 @@ export const readVendorRequest = (body: string) => {
 		if (Result.isSuccess(prompt)) {
 			return {
 				prompt: prompt.success,
+				system,
 				grok: tools?.some((tool) => tool.function.name === "CallMcpTool") === true,
 				discovered: messages.some((item) => item["tool_call_id"] === "fixture-discovery"),
 			}
@@ -157,8 +191,14 @@ export const vendorToolAnswer = (
 		: { tool: "GetMcpTools", id: "fixture-discovery", input: { server: "checkfu", toolName: tool } }
 }
 
-export const productVendorAnswer = (request: VendorRequest) =>
-	vendorToolAnswer(
+export const productVendorAnswer = (request: VendorRequest) => {
+	if (request.prompt.task === productJourneyPrompt) {
+		const missing = missingHandoffContext(request.system)
+		if (missing !== undefined) {
+			return { text: missing }
+		}
+	}
+	return vendorToolAnswer(
 		request,
 		productJourneyStep(
 			(_id, index) => {
@@ -169,8 +209,15 @@ export const productVendorAnswer = (request: VendorRequest) =>
 			request.prompt.task,
 		),
 	)
+}
 
 export const productCustomAnswer = (request: CustomHarnessRequest): CustomHarnessResponse => {
+	if (request.input === productJourneyPrompt) {
+		const missing = missingHandoffContext(request.system ?? "", request.system_context ?? "")
+		if (missing !== undefined) {
+			return { version: 1, type: "reply", text: missing }
+		}
+	}
 	const step = productJourneyStep(
 		(id) => {
 			const result = request.tool_results.find((result) => result.id === id)
@@ -191,6 +238,18 @@ export const productOpenAIAnswer = (
 	const prompt = productPrompt((text) => request.userTexts.includes(text))
 	if (prompt === undefined) {
 		return undefined
+	}
+	if (prompt === productJourneyPrompt) {
+		const system = [
+			modelResultText(request.body.instructions),
+			...request.messages.flatMap(({ role, text }) =>
+				role === "system" || role === "developer" ? [text] : [],
+			),
+		].join("\n")
+		const missing = missingHandoffContext(system)
+		if (missing !== undefined) {
+			return { kind: "reply", text: missing }
+		}
 	}
 	const codex = request.model === "gpt-5.4"
 	const outputs = codex ? codexToolOutputs(request) : request.toolOutputs.slice(1)

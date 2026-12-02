@@ -94,6 +94,8 @@ const heldPreview = () => ({
 
 const switchSeed = "SESSION_SWITCH_SEED"
 const switchSeedReply = "SESSION_SWITCH_PUBLISHED_REPLY"
+const switchAgentSystem = "Follow the pinned Agent instructions for Session continuity."
+const switchSessionSystem = "Use the Session context marker winter-orchid."
 const fragmentedReplyPrompt = "Compose the fragmented reply."
 const fragmentFollowup = "Read the earlier fragmented reply."
 const fragmentBlocks = [{ text: "hel" }, { text: "lo\nworld" }]
@@ -191,6 +193,19 @@ const usagePresenceCases = [
 const modelRequest = Schema.decodeUnknownSync(
 	Schema.fromJsonString(Schema.Struct({ system: Schema.Unknown, messages: Schema.Unknown })),
 )
+const expectSwitchSystem = (
+	harness: string,
+	system: string,
+	wire: unknown,
+	agentSystem = system,
+) => {
+	expect(agentSystem, `${harness} pinned Agent instructions`).toContain(switchAgentSystem)
+	expect(system, `${harness} Session system context`).toContain(switchSessionSystem)
+	expect(
+		JSON.stringify(wire).split(switchSessionSystem),
+		`${harness} dedicated system context occurs exactly once on the wire`,
+	).toHaveLength(2)
+}
 const expectCatalogSystem = (body: string) => {
 	const request = modelRequest(body)
 	expect(JSON.stringify(request.system).split(catalogSystem)).toHaveLength(2)
@@ -1664,7 +1679,7 @@ it.for(["antigravity", "grok-build"] as const)(
 )
 
 it(
-	"keeps one Session and its published history across every runtime",
+	"keeps one Session with its system context and published history across every runtime",
 	{ tags: ["acceptance", "session-runtime-selection"], timeout: 300_000 },
 	async () => {
 		const {
@@ -1680,6 +1695,7 @@ it(
 			name: "Pinned Session instructions",
 			harness: "deepseek",
 			model: productModels.deepseek,
+			system: switchAgentSystem,
 			tools: [
 				{
 					type: "custom",
@@ -1737,6 +1753,22 @@ it(
 			throw new Error("The original runtime did not save its output.")
 		}
 		expect(await fileBytes(saved.id)).toEqual(Buffer.from(switchFileText))
+		const systemMessage = {
+			type: "system.message",
+			content: [{ type: "text", text: switchSessionSystem }],
+		}
+		expect((await send(systemMessage)).status).toBe(200)
+		expect((await apiJson(`/v1/sessions/${session.id}`)).body).toMatchObject({
+			status: "idle",
+			turn: 1,
+		})
+		await expect
+			.poll(
+				async () =>
+					(await listAllEvents(session.id)).filter(({ type }) => type === "system.message"),
+				{ timeout: 30_000 },
+			)
+			.toMatchObject([systemMessage])
 		const sequence = [
 			"opencode",
 			"pi",
@@ -1767,24 +1799,42 @@ it(
 			if (harness === "pi" || harness === "codex") {
 				const matched = openAI.requests.filter(({ lastUserText }) => lastUserText === prompt)
 				expect(matched.map(({ model }) => model)).toEqual([productModels[harness]])
+				for (const { body, messages } of matched) {
+					const system = [
+						modelResultText(body.instructions),
+						...messages
+							.filter(({ role }) => role === "system" || role === "developer")
+							.map(({ text }) => text),
+					].join("\n")
+					expectSwitchSystem(harness, system, body)
+				}
 			} else if (harness === "custom") {
 				const matched = custom.calls.filter(({ input }) => input === prompt)
 				expect(matched.map(({ session_id, model }) => ({ session_id, model }))).toEqual([
 					{ session_id: session.id, model: productModels.custom },
 				])
+				for (const request of matched) {
+					expectSwitchSystem(harness, request.system_context ?? "", request, request.system ?? "")
+				}
 			} else if (harness === "antigravity" || harness === "grok-build") {
-				const matched = provider.calls.filter(
-					({ body, path }) =>
-						path?.endsWith("/chat/completions") && readVendorRequest(body)?.prompt.task === prompt,
-				)
+				const matched = provider.calls.flatMap(({ body, model, path }) => {
+					const request = path?.endsWith("/chat/completions") ? readVendorRequest(body) : undefined
+					return request?.prompt.task === prompt ? [{ body, model, system: request.system }] : []
+				})
 				expect(new Set(matched.map(({ model }) => model))).toEqual(
 					new Set([productModels[harness].slice("openrouter/".length)]),
 				)
+				for (const { body, system } of matched) {
+					expectSwitchSystem(harness, system, body)
+				}
 			} else {
 				const matched = provider.calls.filter(({ body }) => body.includes(JSON.stringify(prompt)))
 				expect(matched.map(({ model }) => model)).toEqual([
 					productModels[harness].split("/").at(-1),
 				])
+				for (const { body } of matched) {
+					expectSwitchSystem(harness, modelResultText(modelRequest(body).system), body)
+				}
 			}
 		}
 		const final = await apiJson(`/v1/sessions/${session.id}`)
