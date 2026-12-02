@@ -728,10 +728,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		feature: "automation-workflow",
 		group: "project",
 		file: suite.inboundIntegrations,
-		promise: "Resume a waiting workflow after a Worker crash and deliver its approved result",
+		promise: "Recover a waiting workflow and its recorded agent answer after a Worker crash",
 		surfaces: ["api"],
 		boundary:
-			"A signed Discord interaction opens the approval. A same-stage Workerd restart preserves the wait, and independent HTTP and Discord reads verify the final result.",
+			"A signed Discord interaction starts a real agent step. A same-stage Workerd restart preserves its answer and waiting approval. Independent HTTP reads check the linked Session and Discord receives the approved result.",
 	},
 	{
 		id: "workflow-schedule-restart",

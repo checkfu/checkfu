@@ -1,6 +1,6 @@
 import { createHmac, generateKeyPairSync, randomBytes, sign } from "node:crypto"
 import { createServer } from "node:http"
-import type { InboundBindingPage } from "@checkfu/sdk/Api"
+import type { AutomationRunResource, InboundBindingPage } from "@checkfu/sdk/Api"
 import type { JsonObject } from "effect/Schema"
 import { expect, it } from "vitest"
 import { signedWebhookHeaders } from "./AutomationTriggerFixtures.ts"
@@ -836,14 +836,20 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 )
 
 it(
-	"resumes a signed Discord workflow approval after the Worker crashes",
+	"resumes a signed Discord approval with its recorded agent answer after the Worker crashes",
 	{ tags: ["acceptance", "workflow-approval-restart"], timeout: 480_000 },
 	async ({ signal }) => {
 		const discord = await fakeDiscord()
-		const unusedProvider = "http://127.0.0.1:1"
+		const assignment = "Review the proposed assignment."
+		const approval = `Approval required. Open Workflow approvals in Checkfu.\n\n${assignment}`
+		const approved = `Assignment approved. ${assignment}`
+		const provider = await startFakeOpenAIResponsesServer(() => ({
+			kind: "reply",
+			text: assignment,
+		}))
 		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
 		try {
-			worker = await startInbound(unusedProvider, discord.url, signal)
+			worker = await startInbound(provider.baseUrl, discord.url, signal)
 			const baseUrl = () => {
 				if (worker === undefined) {
 					throw new Error("The inbound Worker did not start.")
@@ -866,14 +872,18 @@ it(
 				agent: agent.id,
 				environment_id: env.id,
 				initial_events: [{ type: "user.message", content: [{ type: "text", text: "Review." }] }],
-				start: "review",
+				start: "ask",
 				nodes: {
+					ask: {
+						type: "agent",
+						then: { done: "review", needs_action: null, error: null },
+					},
 					review: {
 						type: "approve",
-						message: "Review the proposed assignment.",
+						message: "{{nodes.ask.output.text}}",
 						then: { approved: "done", declined: null, timed_out: null },
 					},
-					done: { type: "end", result: "Assignment approved." },
+					done: { type: "end", result: "Assignment approved. {{nodes.ask.output.text}}" },
 				},
 			})
 			const reviewChannel = await api.createResource<{
@@ -904,8 +914,7 @@ it(
 				{
 					method: "PATCH",
 					body: {
-						content:
-							"Approval required. Open Workflow approvals in Checkfu.\n\nReview the proposed assignment.",
+						content: approval,
 						allowed_mentions: { parse: [] },
 					},
 				},
@@ -917,47 +926,70 @@ it(
 			if (reviewRun === undefined) {
 				throw new Error("The Discord approval was not listed in the workflow inbox.")
 			}
+			const runPath = `/v1/automation_runs/${reviewRun.id}`
+			const readRun = () => api.apiJson<typeof AutomationRunResource.Encoded>(runPath)
+			const waiting = await readRun()
+			const [agentStep] = waiting.body.steps ?? []
+			expect(agentStep).toMatchObject({ node: "ask", exit: "done", output: { text: assignment } })
+			if (typeof agentStep?.session_id !== "string") {
+				throw new Error("The completed agent step has no Session.")
+			}
+			const waitingApproval = {
+				status: 200,
+				body: {
+					status: "waiting",
+					wait: { node: "review", kind: "approval" },
+					steps: [agentStep, { node: "review", type: "approve", exit: null }],
+				},
+			}
+			expect(waiting).toMatchObject(waitingApproval)
+			const sessionPath = `/v1/sessions/${agentStep.session_id}`
+			const ownedSession = {
+				status: 200,
+				body: {
+					status: "idle",
+					turn: 1,
+					automation_run: { automation_id: review.id, run_id: reviewRun.id, node: "ask" },
+				},
+			}
+			expect(await api.apiJson(sessionPath)).toMatchObject(ownedSession)
+
 			const stage = worker.stage
 			await worker.crash()
-			worker = await startInbound(unusedProvider, discord.url, signal, stage)
-			expect(await api.apiJson(`/v1/automation_runs/${reviewRun.id}`)).toMatchObject({
-				status: 200,
-				body: { status: "waiting", wait: { node: "review", kind: "approval" } },
-			})
+			worker = await startInbound(provider.baseUrl, discord.url, signal, stage)
+			expect(await readRun()).toMatchObject(waitingApproval)
+			expect(await api.apiJson(sessionPath)).toMatchObject(ownedSession)
 			expect(
 				(
-					await api.apiJson(`/v1/automation_runs/${reviewRun.id}/approval`, {
+					await api.apiJson(`${runPath}/approval`, {
 						method: "POST",
 						body: { node: "review", resolution: "approved" },
 					})
 				).status,
 			).toBe(200)
-			await expect
-				.poll(() => api.apiJson(`/v1/automation_runs/${reviewRun.id}`), { timeout: 30_000 })
-				.toMatchObject({
-					status: 200,
-					body: {
-						status: "succeeded",
-						result: "Assignment approved.",
-						steps: [{ node: "review", exit: "approved" }, { node: "done" }],
-					},
-				})
+			await expect.poll(readRun, { timeout: 30_000 }).toMatchObject({
+				status: 200,
+				body: {
+					status: "succeeded",
+					result: approved,
+					steps: [agentStep, { node: "review", exit: "approved" }, { node: "done" }],
+				},
+			})
 			await expect.poll(approvalReplies, { timeout: 30_000 }).toMatchObject([
 				{
 					method: "PATCH",
 					body: {
-						content:
-							"Approval required. Open Workflow approvals in Checkfu.\n\nReview the proposed assignment.",
+						content: approval,
 					},
 				},
-				{ method: "PATCH", body: { content: "Assignment approved." } },
+				{ method: "PATCH", body: { content: approved } },
 			])
+			expect(provider.requests).toHaveLength(1)
 			expect(
 				(await api.apiFetch(`${bindings}/${reviewChannel.id}`, { method: "DELETE" })).status,
 			).toBe(204)
 		} finally {
-			await worker?.stop()
-			await discord.close()
+			await Promise.all([worker?.stop(), provider.close(), discord.close()])
 		}
 	},
 )
