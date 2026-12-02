@@ -16,30 +16,32 @@ export interface DirectiveViolation {
 	readonly directive: string
 }
 
-const countNewlinesBefore = (text: string, endIndex: number): number => {
-	let count = 0
-	const limit = Math.min(endIndex, text.length)
-	for (let i = 0; i < limit; i++) {
-		if (text.charCodeAt(i) === 0x0a) {
-			count++
-		}
-	}
-	return count
-}
-
 export const findDirectiveViolationsInSource = (
 	file: string,
 	src: string,
 ): ReadonlyArray<DirectiveViolation> => {
 	const parsed = parseSync(file, src)
 	const violations: Array<DirectiveViolation> = []
+	let cursor = 0
+	let line = 1
 	for (const comment of parsed.comments) {
-		const commentLine = countNewlinesBefore(src, comment.start) + 1
 		for (const match of comment.value.matchAll(FORBIDDEN_DIRECTIVE)) {
-			const offsetLines = countNewlinesBefore(comment.value, match.index)
+			// OXC's comment offsets and regex match offsets are both UTF-16.
+			// The comment value starts two code units after the comment's start.
+			const matchStart = comment.start + 2 + match.index
+			while (cursor < matchStart) {
+				const code = src.charCodeAt(cursor)
+				cursor++
+				if (code === 0x0d && src.charCodeAt(cursor) === 0x0a) {
+					cursor++
+				}
+				if (code === 0x0a || code === 0x0d || code === 0x20_28 || code === 0x20_29) {
+					line++
+				}
+			}
 			violations.push({
 				file,
-				line: commentLine + offsetLines,
+				line,
 				directive: match[0],
 			})
 		}
