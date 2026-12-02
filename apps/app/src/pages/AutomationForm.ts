@@ -362,6 +362,11 @@ export const AutomationForm = Html.component({
 					? $.loadMore(key)
 					: $.run(ReloadWorkspaceItems.make({ kind: key }))
 			},
+			RefreshChoices: ($) =>
+				$.run(
+					ReloadWorkspaceItems.make({ kind: "agents" }),
+					ReloadWorkspaceItems.make({ kind: "environments" }),
+				),
 			RetryAgent: ($) => {
 				const id =
 					$.model.draft.agentId ||
@@ -554,6 +559,10 @@ export const AutomationForm = Html.component({
 					.children(title)
 			const empty = (pages: typeof agents) =>
 				pages?.more._tag === "End" && pages.items.every(({ archived }) => archived)
+			const needsAgent = empty(agents)
+			const needsEnvironment = draft.environmentId === "" && empty(environments)
+			const setupLink = (href: string, label: string) =>
+				h.a.attrs({ href, target: "_blank", rel: "noopener", ...sx(ui.underlined) }).children(label)
 			return h.div.attrs(sx(styles.form)).children(
 				model.receipt === null
 					? null
@@ -603,173 +612,174 @@ export const AutomationForm = Html.component({
 										),
 									),
 						]),
-				model.base === null &&
-					retry === null &&
-					(empty(agents) || (draft.environmentId === "" && empty(environments)))
+				model.base === null && retry === null && (needsAgent || needsEnvironment)
 					? Callout(h, "info", [
-							"An automation needs an ",
-							link("/agents/new", "agent"),
-							" and an ",
-							link("/environments/new", "environment"),
-							".",
+							h.p.children(
+								"Set up the missing resources to save this automation. You can keep drafting here.",
+							),
+							h.div.attrs(sx(styles.row)).children(
+								needsAgent ? setupLink("/agents/new", "Create agent (new tab)") : null,
+								needsEnvironment
+									? setupLink("/environments/new", "Create environment (new tab)")
+									: null,
+								Button(h, { size: "sm", variant: "outline" })
+									.disabled(h.queries.agents.waiting || h.queries.environments.waiting)
+									.on("click", Message.RefreshChoices())
+									.children("Refresh choices"),
+							),
 						])
-					: h.form.on("submit", Message.Submit()).children(
-							h.fieldset
-								.attrs(sx(styles.fields))
-								.disabled(blocked)
-								.children(
-									text("name", "Name", { required: true }),
-									text("description", "Description"),
-									picker("agent", draft.agentId),
-									picker("environment", draft.environmentId),
-									retry?.submitted.agentPin !== undefined
-										? h.p
-												.attrs(sx(ui.hint))
-												.children(
-													`Retry uses agent v${retry.submitted.agentPin.version} from the original request.`,
-												)
-										: modelText !== undefined
-											? Callout(h, "error", [
-													`The agent could not be loaded: ${modelText} `,
-													Button(h, { variant: "outline", size: "sm" })
-														.on("click", Message.RetryAgent())
-														.children("Retry"),
-												])
-											: waiting
-												? h.p.attr("role", "status").children("Loading agent configuration…")
-												: h.p
-														.attrs(sx(ui.hint))
-														.children(`Runs use agent v${state.agent?.version}.`),
-									runtimeDiffers
-										? h.p
-												.attrs(sx(ui.hint))
-												.children(
-													`The source session uses ${harnessLabel(sourceRuntime.harness)} with ${sourceRuntime.model}. Scheduled runs use agent v${reviewedAgent.version} with ${harnessLabel(reviewedAgent.harness)} and ${reviewedAgent.model.id}.`,
-												)
-										: null,
-									model.contextOpen
-										? h.section
-												.ref(ContextSection)
-												.attrs({
-													id: "automation-context",
-													"aria-label": "Resources and credentials",
-													tabindex: "-1",
-													...sx(styles.smallFields),
-												})
-												.children(
-													ContextEditor(h, {
-														props: {
-															workspace,
-															servers,
-															credentials,
-															mountChecks: [...mounts.checks],
-															mountErrors: [...mounts.errors],
-															unused,
-															checkingCredentials,
-															customTools: draft.context.customTools,
-															choosingFile: model.choosingFile,
-															vaultOptions: {
-																items: (vaults?.items ?? []).filter(({ archived }) => !archived),
-																waiting: h.queries.vaults.waiting,
-																more: vaults !== undefined && vaults.more._tag !== "End",
-																error: errorOf(h.queries.vaults)?.message,
-																moreError:
-																	vaults?.more._tag === "Failed"
-																		? vaults.more.error.message
-																		: undefined,
-															},
-														},
-														onEmit: (message) => message,
-														fallback: () =>
-															h.p
-																.attr("role", "status")
-																.children("Loading resources and credentials…"),
-													}),
-												)
-										: h.div.children(
-												Button(h, { variant: "ghost" })
-													.attr("aria-expanded", "false")
-													.on("click", Message.ToggleContext())
-													.children("Resources and credentials"),
-												!state.ready && retry === null
-													? h.p
-															.attrs({ role: "status", ...sx(ui.hint) })
-															.children(
-																h.queries.mounts.waiting || checkingCredentials
-																	? "Checking copied resources and credentials…"
-																	: "Review resources and credentials to continue.",
-															)
-													: null,
-											),
-									Field(
-										h,
-										{
-											id: "automation-message",
-											label: "Message",
-											description: "What each run’s session starts with.",
-										},
-										(attrs) => [
-											Textarea(h)
-												.attrs({ ...attrs, required: "" })
-												.value(draft.message)
-												.on("input", ({ value }) =>
-													Message.ChangeText({ field: "message", value }),
-												),
-										],
-									),
-									eventDriven
-										? null
-										: h.div.attrs(sx(styles.columns)).children(
-												text("expression", "Schedule", {
-													required: true,
-													description: cronExpressionDescription,
-												}),
-												text("timezone", "Timezone", {
-													required: true,
-													description: "An IANA name, such as America/New_York.",
-												}),
-											),
-									eventDriven
-										? null
-										: h.section
-												.attr("aria-label", "Next scheduled times")
-												.children(
-													h.h2.attrs(sx(ui.label)).children("Next scheduled times"),
-													firings.length === 0
-														? h.p.attrs(sx(ui.hint)).children(previewMessage)
-														: h.ul.children(
-																firings.map((at) =>
-																	h.li
-																		.key(at)
-																		.children(
-																			h.time
-																				.attr("datetime", at)
-																				.children(firingLabel(at, timezone)),
-																		),
-																),
-															),
-												),
-									model.error === null ? null : Callout(h, "error", [model.error]),
-									h.div.attrs(sx(styles.row)).children(
-										Button(h, { type: "submit" })
-											.disabled(!state.canSubmit)
+					: null,
+				h.form.on("submit", Message.Submit()).children(
+					h.fieldset
+						.attrs(sx(styles.fields))
+						.disabled(blocked)
+						.children(
+							text("name", "Name", { required: true }),
+							text("description", "Description"),
+							picker("agent", draft.agentId),
+							picker("environment", draft.environmentId),
+							draft.agentId === "" && retry === null
+								? null
+								: retry?.submitted.agentPin !== undefined
+									? h.p
+											.attrs(sx(ui.hint))
 											.children(
-												model.base === null
-													? eventDriven
-														? "Create and continue"
-														: "Create automation"
-													: model.review === null
-														? "Save"
-														: "Save my edits",
-											),
-										model.base === null
-											? null
-											: Button(h, { variant: "outline" })
-													.on("click", Message.Cancel())
-													.children("Cancel"),
+												`Retry uses agent v${retry.submitted.agentPin.version} from the original request.`,
+											)
+									: modelText !== undefined
+										? Callout(h, "error", [
+												`The agent could not be loaded: ${modelText} `,
+												Button(h, { variant: "outline", size: "sm" })
+													.on("click", Message.RetryAgent())
+													.children("Retry"),
+											])
+										: waiting
+											? h.p.attr("role", "status").children("Loading agent configuration…")
+											: h.p.attrs(sx(ui.hint)).children(`Runs use agent v${state.agent?.version}.`),
+							runtimeDiffers
+								? h.p
+										.attrs(sx(ui.hint))
+										.children(
+											`The source session uses ${harnessLabel(sourceRuntime.harness)} with ${sourceRuntime.model}. Scheduled runs use agent v${reviewedAgent.version} with ${harnessLabel(reviewedAgent.harness)} and ${reviewedAgent.model.id}.`,
+										)
+								: null,
+							model.contextOpen
+								? h.section
+										.ref(ContextSection)
+										.attrs({
+											id: "automation-context",
+											"aria-label": "Resources and credentials",
+											tabindex: "-1",
+											...sx(styles.smallFields),
+										})
+										.children(
+											ContextEditor(h, {
+												props: {
+													workspace,
+													servers,
+													credentials,
+													mountChecks: [...mounts.checks],
+													mountErrors: [...mounts.errors],
+													unused,
+													checkingCredentials,
+													customTools: draft.context.customTools,
+													choosingFile: model.choosingFile,
+													vaultOptions: {
+														items: (vaults?.items ?? []).filter(({ archived }) => !archived),
+														waiting: h.queries.vaults.waiting,
+														more: vaults !== undefined && vaults.more._tag !== "End",
+														error: errorOf(h.queries.vaults)?.message,
+														moreError:
+															vaults?.more._tag === "Failed"
+																? vaults.more.error.message
+																: undefined,
+													},
+												},
+												onEmit: (message) => message,
+												fallback: () =>
+													h.p.attr("role", "status").children("Loading resources and credentials…"),
+											}),
+										)
+								: h.div.children(
+										Button(h, { variant: "ghost" })
+											.attr("aria-expanded", "false")
+											.on("click", Message.ToggleContext())
+											.children("Resources and credentials"),
+										!state.ready && retry === null
+											? h.p
+													.attrs({ role: "status", ...sx(ui.hint) })
+													.children(
+														h.queries.mounts.waiting || checkingCredentials
+															? "Checking copied resources and credentials…"
+															: "Review resources and credentials to continue.",
+													)
+											: null,
 									),
-								),
+							Field(
+								h,
+								{
+									id: "automation-message",
+									label: "Message",
+									description: "What each run’s session starts with.",
+								},
+								(attrs) => [
+									Textarea(h)
+										.attrs({ ...attrs, required: "" })
+										.value(draft.message)
+										.on("input", ({ value }) => Message.ChangeText({ field: "message", value })),
+								],
+							),
+							eventDriven
+								? null
+								: h.div.attrs(sx(styles.columns)).children(
+										text("expression", "Schedule", {
+											required: true,
+											description: cronExpressionDescription,
+										}),
+										text("timezone", "Timezone", {
+											required: true,
+											description: "An IANA name, such as America/New_York.",
+										}),
+									),
+							eventDriven
+								? null
+								: h.section
+										.attr("aria-label", "Next scheduled times")
+										.children(
+											h.h2.attrs(sx(ui.label)).children("Next scheduled times"),
+											firings.length === 0
+												? h.p.attrs(sx(ui.hint)).children(previewMessage)
+												: h.ul.children(
+														firings.map((at) =>
+															h.li
+																.key(at)
+																.children(
+																	h.time.attr("datetime", at).children(firingLabel(at, timezone)),
+																),
+														),
+													),
+										),
+							model.error === null ? null : Callout(h, "error", [model.error]),
+							h.div.attrs(sx(styles.row)).children(
+								Button(h, { type: "submit" })
+									.disabled(!state.canSubmit)
+									.children(
+										model.base === null
+											? eventDriven
+												? "Create and continue"
+												: "Create automation"
+											: model.review === null
+												? "Save"
+												: "Save my edits",
+									),
+								model.base === null
+									? null
+									: Button(h, { variant: "outline" })
+											.on("click", Message.Cancel())
+											.children("Cancel"),
+							),
 						),
+				),
 			)
 		},
 	})
