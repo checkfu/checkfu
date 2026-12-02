@@ -503,10 +503,10 @@ describe("Agent model credentials through public clients", () => {
 					body: { limit_micro_usd: amount },
 				})
 				expect(saved).toMatchObject({ status: 200, body: { limit_micro_usd: amount } })
-				expect(await api.apiJson(path)).toMatchObject({
-					status: 200,
-					body: { model_spend_limit_micro_usd: amount },
-				})
+				// The limit write is acknowledged before the Session view catches up.
+				await expect
+					.poll(() => api.apiJson(path))
+					.toMatchObject({ status: 200, body: { model_spend_limit_micro_usd: amount } })
 			}
 			const stopAtLimit = async (turn: number) => {
 				await api.waitForSession(
