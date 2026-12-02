@@ -620,6 +620,99 @@ const pendingReadFailure = (status: number, headers?: HeadersInit): Response =>
 		{ status, ...(headers === undefined ? {} : { headers }) },
 	)
 
+describe.each(["wait", "request"] as const)(
+	"pending wait abort from the %s signal",
+	(abortFrom) => {
+		const timing = (wait: AbortController, request: AbortController) => ({
+			...poll,
+			timeout: 40_000,
+			signal: wait.signal,
+			requestOptions: { maxRetries: 0, signal: request.signal },
+		})
+
+		it("rejects before transport when either supplied signal is already aborted", async () => {
+			const fetch = vi.fn(() => Promise.resolve(Response.json(settledEnvironment)))
+			const client = new Checkfu({ apiKey: "ck_test_key", baseUrl: "http://localhost:1337", fetch })
+			const wait = new AbortController()
+			const request = new AbortController()
+			const controller = abortFrom === "wait" ? wait : request
+			controller.abort()
+			try {
+				await expect(
+					client.waitForPending(pendingEnvironment, timing(wait, request)),
+				).rejects.toMatchObject({
+					_tag: "APIUserAbortError",
+				})
+				expect(fetch).not.toHaveBeenCalled()
+				expect(await client.waitForPending(settledEnvironment, timing(wait, request))).toBe(
+					settledEnvironment,
+				)
+			} finally {
+				await client.close()
+			}
+		})
+
+		it("interrupts a held GET and its transport", async () => {
+			const wait = new AbortController()
+			const request = new AbortController()
+			const started = Promise.withResolvers<AbortSignal>()
+			const fetch = vi.fn((input: string | URL | Request, init?: RequestInit) => {
+				const { signal } = new Request(input, init)
+				started.resolve(signal)
+				return new Promise<Response>((_resolve, reject) => {
+					signal.addEventListener(
+						"abort",
+						() => reject(new DOMException("Aborted", "AbortError")),
+						{ once: true },
+					)
+				})
+			})
+			const client = new Checkfu({ apiKey: "ck_test_key", baseUrl: "http://localhost:1337", fetch })
+			try {
+				const pending = expect(
+					client.waitForPending(pendingEnvironment, timing(wait, request)),
+				).rejects.toMatchObject({
+					_tag: "APIUserAbortError",
+				})
+				const transport = await started.promise
+				const controller = abortFrom === "wait" ? wait : request
+				controller.abort()
+				await pending
+				expect(transport.aborted).toBe(true)
+				expect(fetch).toHaveBeenCalledTimes(1)
+			} finally {
+				await client.close()
+			}
+		})
+
+		it("ends the wait during a retry delay", async () => {
+			vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
+			const fetch = vi.fn(() => Promise.resolve(pendingReadFailure(429, { "retry-after": "30" })))
+			const client = new Checkfu({ apiKey: "ck_test_key", baseUrl: "http://localhost:1337", fetch })
+			const wait = new AbortController()
+			const request = new AbortController()
+			try {
+				const pending = expect(
+					client.waitForPending(pendingEnvironment, timing(wait, request)),
+				).rejects.toMatchObject({
+					_tag: "APIUserAbortError",
+				})
+				await vi.advanceTimersByTimeAsync(100)
+				expect(fetch).toHaveBeenCalledTimes(1)
+				const controller = abortFrom === "wait" ? wait : request
+				controller.abort()
+				await vi.advanceTimersByTimeAsync(0)
+				await pending
+				await vi.advanceTimersByTimeAsync(40_000)
+				expect(fetch).toHaveBeenCalledTimes(1)
+			} finally {
+				vi.useRealTimers()
+				await client.close()
+			}
+		})
+	},
+)
+
 interface PollDelayCase {
 	readonly name: string
 	readonly replies: ReadonlyArray<() => Response>
