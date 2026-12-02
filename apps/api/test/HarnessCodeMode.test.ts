@@ -1,16 +1,36 @@
+import { runInNewContext } from "node:vm"
 import type { WorkspaceModuleCallContext, WorkspaceRuntimeValue } from "@cloudflare/computer"
 import { turnCalls } from "@checkfu/domain/Session/ToolEventBounds"
-import { expect, it, vi } from "vitest"
+import * as Schema from "effect/Schema"
+import { beforeEach, expect, it, vi } from "vitest"
 import { withHarnessCodeMode } from "../src/Harness/HarnessCodeMode.ts"
 import type { HarnessToolOutcome } from "../src/Harness/HarnessTools.ts"
 import { makeHarnessToolActions } from "../src/Harness/ToolActions.ts"
 import type { HarnessTurnRequest } from "../src/Harness/TurnContract.ts"
+import { SCRIPT_LIMITS } from "../src/Workspace/CodeModeLimits.ts"
 
-const { runScript } = vi.hoisted(() => ({
+type ScriptInput = {
+	readonly id: string
+	readonly input: WorkspaceRuntimeValue
+	readonly metadata: Readonly<Record<string, string>>
+}
+type ScriptResult = {
+	readonly exitCode: number
+	readonly stdout: string
+	readonly stderr: string
+	readonly value: Schema.Json
+}
+
+const { runScript, getCompletedScript } = vi.hoisted(() => ({
 	runScript:
 		vi.fn<
-			(invoke: (name: string) => Promise<WorkspaceRuntimeValue | undefined>) => Promise<string>
+			(
+				invoke: (name: string) => Promise<WorkspaceRuntimeValue | undefined>,
+				source: string,
+				input: ScriptInput,
+			) => Promise<ScriptResult>
 		>(),
+	getCompletedScript: vi.fn<(id: string) => ScriptResult | undefined>(() => undefined),
 }))
 
 type Invoke = (
@@ -33,30 +53,39 @@ vi.mock("@cloudflare/computer", () => ({
 	Workspace: class {
 		readonly runtime
 		constructor({ backends: [backend] }: { readonly backends: readonly [{ options: Backend }] }) {
+			const handle = (result: () => Promise<ScriptResult>) => ({
+				result,
+				kill: async () => undefined,
+				[Symbol.dispose]: () => undefined,
+			})
 			this.runtime = {
-				getExec: () => Promise.reject(missing),
-				exec: (
-					_source: string,
-					{ id, metadata }: { id: string; metadata: Readonly<Record<string, string>> },
-				) => ({
-					result: async () => {
-						const value = await runScript((name) =>
-							backend.options.modules["codemode:checkfu"].invoke([name, {}], {
-								execution: { id, metadata },
-								callId: "lookup",
-								signal: new AbortController().signal,
-							}),
-						)
-						return { exitCode: 0, stdout: "", stderr: "", value: { value, store: {} } }
-					},
-					[Symbol.dispose]: () => undefined,
-				}),
+				getExec: async (id: string) => {
+					const completed = getCompletedScript(id)
+					if (completed === undefined) {
+						throw missing
+					}
+					return handle(async () => completed)
+				},
+				exec: (source: string, input: ScriptInput) =>
+					handle(() =>
+						runScript(
+							(name) =>
+								backend.options.modules["codemode:checkfu"].invoke([name, {}], {
+									execution: { id: input.id, metadata: input.metadata },
+									callId: "lookup",
+									signal: new AbortController().signal,
+								}),
+							source,
+							input,
+						),
+					),
 			}
 		}
 	},
 }))
 
 const missing = { code: "ENOENT" }
+const storeKey = "harness-codemode-store"
 const request: HarnessTurnRequest = {
 	harness: "custom",
 	operationId: "turn:1",
@@ -72,27 +101,93 @@ const report = {
 	description: "Read the report.",
 	parameters: { type: "object" },
 } as const
-const storageOf = (state = new Map<string, unknown>()) => ({
+const storageOf = (
+	state: Map<string, unknown>,
+	writes: Array<unknown>,
+	beforePut: ((key: string, value: unknown) => void) | undefined,
+) => ({
 	kv: {
 		get: <T>(key: string) => state.get(key) as T | undefined,
 		put: (key: string, value: unknown) => {
+			beforePut?.(key, value)
+			if (key === storeKey) {
+				writes.push(value)
+			}
 			state.set(key, value)
 		},
 	},
-	transactionSync: <A>(perform: () => A) => perform(),
+	transactionSync: <A>(perform: () => A) => {
+		const before = new Map(state)
+		const count = writes.length
+		try {
+			return perform()
+		} catch (error) {
+			state.clear()
+			for (const [key, value] of before) {
+				state.set(key, value)
+			}
+			writes.length = count
+			throw error
+		}
+	},
 	sync: async () => {},
 })
-const output = (text: string) => ({
+const output = (text: string): HarnessToolOutcome => ({
 	kind: "result",
 	result: { content: [{ type: "text", text }], isError: false },
 })
 
+const scripted = (value: Schema.Json): ScriptResult => ({
+	exitCode: 0,
+	stdout: "",
+	stderr: "",
+	value,
+})
+const withValue = (value: string) => scripted({ value, storeWrites: { set: {}, delete: [] } })
+const jsonValue = Schema.decodeUnknownSync(Schema.Json)
+const parseJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))
+
+beforeEach(() => {
+	runScript.mockReset()
+	getCompletedScript.mockReset()
+})
+
+const executeGeneratedModule = async (
+	invoke: Parameters<typeof runScript>[0],
+	source: string,
+	{ input }: ScriptInput,
+) => {
+	const body = source
+		.replace(/^\s*import \{ invoke \} from "codemode:checkfu";\nexport default /u, "")
+		.trimEnd()
+		.replace(/;$/u, "")
+	const run = runInNewContext(`(input) => (${body})(JSON.parse(input))`, {
+		invoke,
+		structuredClone,
+	}) as (input: string) => Promise<Schema.Json>
+	try {
+		const value = jsonValue(await run(JSON.stringify(input)))
+		const json = JSON.stringify(value)
+		const bytes = new TextEncoder().encode(json).length
+		return bytes > SCRIPT_LIMITS.resultBytes
+			? { exitCode: 1, stdout: "", stderr: "The runtime result exceeds the limit.", value: null }
+			: scripted(parseJson(json))
+	} catch {
+		return { exitCode: 1, stdout: "", stderr: "The script failed.", value: null }
+	}
+}
+
 const makeFixture = (
 	result: HarnessToolOutcome,
-	options: { readonly allowed?: boolean; readonly data?: Map<string, unknown> } = {},
+	options: {
+		readonly allowed?: boolean
+		readonly data?: Map<string, unknown>
+		readonly beforePut?: (key: string, value: unknown) => void
+	} = {},
 ) => {
 	const data = options.data ?? new Map<string, unknown>()
-	const storage = storageOf(data)
+	const writes: Array<unknown> = []
+	const storage = storageOf(data, writes, options.beforePut)
 	const calls = turnCalls()
 	const actions = makeHarnessToolActions(
 		storage,
@@ -133,13 +228,12 @@ const makeFixture = (
 			},
 		}),
 	})
-	const run = (id: string) =>
-		host.call(
-			request,
-			{ id, name: "codemode", arguments: { code: "return await tools.report({})" } },
-			new AbortController().signal,
-		)
-	return { call, data, execute, run }
+	const run = (
+		id: string,
+		code = "return await tools.report({})",
+		signal = new AbortController().signal,
+	) => host.call(request, { id, name: "codemode", arguments: { code } }, signal)
+	return { call, data, execute, run, writes }
 }
 
 it.each([
@@ -173,9 +267,9 @@ it.each([
 	let replayData: Map<string, unknown> | undefined
 	runScript.mockImplementation(async (invoke) => {
 		try {
-			return "continued: " + JSON.stringify(await invoke("report"))
+			return withValue("continued: " + JSON.stringify(await invoke("report")))
 		} catch (error) {
-			return "caught: " + (error as Error).message
+			return withValue("caught: " + (error as Error).message)
 		} finally {
 			replayData = structuredClone(data)
 		}
@@ -208,7 +302,7 @@ it.each([false, true])("refuses tools that need approval (offered: %s)", async (
 		await expect(invoke("report")).rejects.toThrow(
 			"Scripts can only call tools allowed without approval.",
 		)
-		return "refused"
+		return withValue("refused")
 	})
 	const fixture = makeFixture(
 		{
@@ -226,4 +320,179 @@ it.each([false, true])("refuses tools that need approval (offered: %s)", async (
 	expect(await fixture.run("script")).toMatchObject(output("refused"))
 	expect(fixture.call).toHaveBeenCalledTimes(allowed ? 1 : 0)
 	expect(fixture.execute).not.toHaveBeenCalled()
+})
+
+it("does not return or write the unchanged store when running a read-only script", async () => {
+	const text = "x".repeat(200 * 1024)
+	const fixture = makeFixture(output("unused"))
+	runScript.mockImplementation(executeGeneratedModule)
+	await fixture.run("seed", `store("large", ${JSON.stringify(text)})`)
+	expect(fixture.writes).toEqual([{ large: text }])
+	const readOnly = 'return load("large").length'
+	const small = 3
+	const large = 330_000
+	expect(await fixture.run("first-read", readOnly)).toMatchObject(output(String(text.length)))
+	expect(await fixture.run("second-read", `return ${small}`)).toMatchObject(output(String(small)))
+	expect.soft(fixture.writes).toHaveLength(1)
+	for (const settled of runScript.mock.settledResults.slice(-2)) {
+		if (settled.type !== "fulfilled") {
+			throw new Error("Expected a completed runtime result.")
+		}
+		const { value } = settled.value
+		expect.soft(new TextEncoder().encode(JSON.stringify(value)).length).toBeLessThan(100)
+	}
+	expect(await fixture.run("large-result", `return "x".repeat(${large})`)).toMatchObject({
+		kind: "result",
+		result: { isError: false },
+	})
+	expect(fixture.writes).toHaveLength(1)
+})
+
+it("persists new values, deletions and mutations made to loaded objects", async () => {
+	runScript.mockImplementation(executeGeneratedModule)
+	const previous = { existing: { titles: ["Orléans"] }, remove: "old", replace: "old" }
+	const fixture = makeFixture(output("unused"), { data: new Map([[storeKey, previous]]) })
+	const result = await fixture.run(
+		"edit",
+		`
+		load("existing").titles.push("東京")
+		store("remove", undefined)
+		store("replace", "new")
+		store("number", 0)
+		return load("existing").titles.length
+	`,
+	)
+	expect(result).toMatchObject(output("2"))
+	expect(fixture.writes).toEqual([
+		{ existing: { titles: ["Orléans", "東京"] }, replace: "new", number: 0 },
+	])
+	expect(await fixture.run("read", 'return load("existing").titles.join(", ")')).toMatchObject(
+		output("Orléans, 東京"),
+	)
+	expect(fixture.writes).toHaveLength(1)
+})
+
+it("starts the next script with the previously queued script's committed store", async () => {
+	const entered = Promise.withResolvers<void>()
+	const held = Promise.withResolvers<void>()
+	runScript.mockImplementation(executeGeneratedModule).mockImplementationOnce(async (...args) => {
+		entered.resolve()
+		await held.promise
+		return executeGeneratedModule(...args)
+	})
+	const fixture = makeFixture(output("unused"))
+	const first = fixture.run("first", 'store("edition", "東京"); return "saved"')
+	await entered.promise
+	const second = fixture.run(
+		"second",
+		'const edition = load("edition"); store("edition", edition); return edition',
+	)
+	held.resolve()
+	expect(await first).toMatchObject(output("saved"))
+	expect(await second).toMatchObject(output("東京"))
+	expect(fixture.writes).toEqual([{ edition: "東京" }])
+})
+
+it("keeps the saved store after an oversized result, failed script, or cancellation", async () => {
+	const previous = { existing: "x".repeat(200 * 1024) }
+	const fixture = makeFixture(output("unused"), { data: new Map([[storeKey, previous]]) })
+	runScript.mockImplementation(executeGeneratedModule)
+	const tail = Math.ceil(SCRIPT_LIMITS.storeBytes / 9)
+	for (const [id, code, text] of [
+		[
+			"store-limit",
+			`store("extra", "漢".repeat(${tail})); return "ok"`,
+			"The script’s saved values exceed the storage limit.",
+		],
+		[
+			"result-limit",
+			`store("discard", 1); return "x".repeat(${SCRIPT_LIMITS.resultBytes})`,
+			"The runtime result exceeds the limit.",
+		],
+		["failed", 'store("discard", 1); throw new Error("failed")', "The script failed."],
+	] as const) {
+		expect(await fixture.run(id, code)).toMatchObject({
+			kind: "result",
+			result: { isError: true, content: [{ type: "text", text }] },
+		})
+	}
+	const controller = new AbortController()
+	runScript.mockImplementationOnce(async (...args) => {
+		const completed = await executeGeneratedModule(...args)
+		controller.abort()
+		return completed
+	})
+	await expect(fixture.run("cancelled", 'store("discard", 1)', controller.signal)).rejects.toThrow()
+	expect(await fixture.run("verify", 'return load("existing").length')).toMatchObject(
+		output(String(previous.existing.length)),
+	)
+	expect(fixture.writes).toEqual([])
+	expect(fixture.data.get(storeKey)).toEqual(previous)
+})
+
+it("rejects unsupported values that look unchanged as JSON", async () => {
+	runScript.mockImplementation(executeGeneratedModule)
+	const previous = { empty: null, nested: { empty: null } }
+	const fixture = makeFixture(output("unused"), { data: new Map([[storeKey, previous]]) })
+	for (const [id, code] of [
+		["non-finite", 'store("empty", NaN); return "ok"'],
+		["nested", 'load("nested").empty = NaN; return "ok"'],
+		["function", 'store("new", () => undefined); return "ok"'],
+	] as const) {
+		expect(await fixture.run(id, code)).toMatchObject({ kind: "result", result: { isError: true } })
+	}
+	expect(fixture.writes).toEqual([])
+	expect(fixture.data.get(storeKey)).toEqual(previous)
+})
+
+it("commits a completed script with its action receipt and applies it once after interruption", async () => {
+	runScript.mockImplementation(executeGeneratedModule)
+	let fail = true
+	const initial = makeFixture(output("unused"), {
+		data: new Map([[storeKey, { chosen: "before", removed: "before" }]]),
+		beforePut: (key, value) => {
+			if (
+				fail &&
+				key.startsWith("harness-action:") &&
+				typeof value === "object" &&
+				value !== null &&
+				"state" in value &&
+				value.state === "finished"
+			) {
+				fail = false
+				throw new Error("Receipt write interrupted.")
+			}
+		},
+	})
+	const first = `store("chosen", "first"); store("removed", undefined); return "first"`
+	await expect(initial.run("first", first)).rejects.toThrow("Receipt write interrupted.")
+	expect(initial.writes).toEqual([])
+	expect(initial.data.get(storeKey)).toEqual({ chosen: "before", removed: "before" })
+	const settled = runScript.mock.settledResults[0]
+	if (settled?.type !== "fulfilled") {
+		throw new Error("Expected a completed runtime result to resume.")
+	}
+	const saved = settled.value
+	expect(saved.exitCode).toBe(0)
+
+	const resumed = makeFixture(output("unused"), { data: structuredClone(initial.data) })
+	getCompletedScript.mockImplementation((id) => (id === "script-1-1" ? saved : undefined))
+	expect(await resumed.run("second", 'store("other", "second"); return "second"')).toMatchObject(
+		output("second"),
+	)
+	expect(await resumed.run("first", first)).toMatchObject(output("first"))
+	expect(await resumed.run("third", 'store("chosen", "third"); return "third"')).toMatchObject(
+		output("third"),
+	)
+	expect(await resumed.run("first", first)).toMatchObject(output("first"))
+	expect(resumed.writes).toEqual([
+		{ chosen: "before", removed: "before", other: "second" },
+		{ chosen: "first", other: "second" },
+		{ chosen: "third", other: "second" },
+	])
+	expect(runScript.mock.calls.map(([, , { id }]) => id)).toEqual([
+		"script-1-1",
+		"script-1-2",
+		"script-1-3",
+	])
 })
