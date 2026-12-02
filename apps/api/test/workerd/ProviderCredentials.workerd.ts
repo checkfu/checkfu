@@ -165,6 +165,7 @@ const credentialHarnesses = {
 const credentialReply = "The saved credential was used."
 const customModelTool = "checkfu_generate_text"
 const customModelCall = "saved-key"
+const budgetFollowUpModelCall = "budget-follow-up-model"
 const budgetWritePrompt = (harness: AgentHarness) => `Write the budget report for ${harness}.`
 const budgetContinuePrompt = (harness: AgentHarness) =>
 	`Continue after raising the budget for ${harness}.`
@@ -450,18 +451,17 @@ describe("Agent model credentials through public clients", () => {
 				if (written.is_error) {
 					return { version: 1, type: "error" }
 				}
-				const followUp = "budget-follow-up-model"
-				if (request.tool_results.some(({ id }) => id === followUp)) {
+				if (request.tool_results.some(({ id }) => id === budgetFollowUpModelCall)) {
 					return {
 						version: 1,
 						type: "reply",
-						text: "The follow-up model ran after reaching the cap.",
+						text: "The custom harness received the final tool result.",
 					}
 				}
 				return {
 					version: 1,
 					type: "tool_call",
-					id: followUp,
+					id: budgetFollowUpModelCall,
 					name: customModelTool,
 					arguments: { prompt: "Confirm the file was saved." },
 				}
@@ -641,24 +641,28 @@ describe("Agent model credentials through public clients", () => {
 					body: { model_spend_limit_micro_usd: amount },
 				})
 			}
-			const stopAtLimit = async (turn: number) => {
+			const idleAt = async (turn: number) => {
 				await api.waitForSession(
 					session.id,
 					(state) => state.status === "idle" && state.turn === turn,
 					45_000,
 				)
-				await expect
-					.poll(
-						async () =>
-							(await api.listAllEvents(session.id)).findLast(
-								(event) => event.type === "session.status_idle" && event.turn === turn,
-							),
-						{ interval: 200, timeout: 20_000 },
+				const readIdle = async () =>
+					(await api.listAllEvents(session.id)).findLast(
+						(event) =>
+							event.type === "session.status_idle" &&
+							event.turn === turn &&
+							event.stop_reason?.type !== "requires_action",
 					)
-					.toMatchObject({ turn, stop_reason: { type: "budget_reached" } })
+				await expect.poll(readIdle, { timeout: 20_000 }).toBeDefined()
+				const idle = await readIdle()
+				if (idle === undefined) {
+					throw new Error(`Missing public idle event for turn ${turn}.`)
+				}
+				return idle
 			}
 
-			await stopAtLimit(1)
+			expect(await idleAt(1)).toMatchObject({ stop_reason: { type: "budget_reached" } })
 			expect(upstreamCount()).toBe(before)
 			expect(requests()).toEqual([])
 			expect(await receipts()).toMatchObject({ status: 200, body: { data: [] } })
@@ -736,7 +740,8 @@ describe("Agent model credentials through public clients", () => {
 			const settled = await receipts()
 			await setLimit(total)
 			await send("Review another title.")
-			await stopAtLimit(3)
+			const previousStop = await idleAt(3)
+			expect(previousStop).toMatchObject({ stop_reason: { type: "budget_reached" } })
 			expect(upstreamCount()).toBe(before + 1)
 			expect(await receipts()).toEqual(settled)
 			expect(await publishedReplies()).toEqual([reply])
@@ -746,28 +751,7 @@ describe("Agent model credentials through public clients", () => {
 			await setLimit(cap)
 			const writePrompt = budgetWritePrompt(harness)
 			await send(writePrompt)
-			await stopAtLimit(4)
-			const output = await api.outputsAt(session.id, 4)
-			expect(output.turn).toBe(4)
-			expect(output.files.map(({ origin }) => origin.path)).toEqual([budgetFile])
-			const [file] = output.files
-			if (file === undefined) {
-				throw new Error("The stopped turn did not publish its written file.")
-			}
-			const bytes = Buffer.from(budgetWrite.input.content)
-			expect(await api.fileBytes(file.id)).toEqual(bytes)
-			const events = await api.listAllEvents(session.id)
-			const writes = events.filter(
-				(event) =>
-					event.turn === 4 && event.type === "agent.tool_use" && event.name === budgetWrite.tool,
-			)
-			expect(writes).toMatchObject([{ input: budgetWrite.input }])
-			expect(
-				events.filter(
-					(event) =>
-						event.type === "agent.tool_result" && event.tool_use_id === writes[0]?.tool_use_id,
-				),
-			).toMatchObject([{ is_error: false }])
+			const stopped = await idleAt(4)
 			await expectSettlement(4, 2)
 			expect((await receipts()).body.data.filter(({ turn }) => turn === 2)).toEqual(
 				settled.body.data,
@@ -777,9 +761,39 @@ describe("Agent model credentials through public clients", () => {
 			if (harness === "custom") {
 				const completed = custom?.calls
 					.filter(({ input }) => input === writePrompt)
-					.map(({ tool_results }) => tool_results.map(({ id }) => id))
-				expect(completed).toEqual([[], [customModelCall], [customModelCall, budgetWrite.id]])
+					.map(({ tool_results }) => tool_results.map(({ id, is_error }) => [id, is_error]))
+				const managed = [[customModelCall, false]]
+				const written = [...managed, [budgetWrite.id, false]]
+				expect(completed).toEqual([
+					[],
+					managed,
+					written,
+					[...written, [budgetFollowUpModelCall, true]],
+				])
 			}
+			const output = await api.outputsAt(session.id, 4)
+			expect(output.turn).toBe(4)
+			expect(output.files.map(({ origin }) => origin.path)).toEqual([budgetFile])
+			const [file] = output.files
+			if (file === undefined) {
+				throw new Error("The stopped turn did not publish its written file.")
+			}
+			const bytes = Buffer.from(budgetWrite.input.content)
+			expect(await api.fileBytes(file.id)).toEqual(bytes)
+			const events = (await api.listAllEvents(session.id)).filter(
+				({ seq }) => previousStop.seq < seq && seq < stopped.seq,
+			)
+			const writes = events.filter(
+				({ type, name }) => type === "agent.tool_use" && name === budgetWrite.tool,
+			)
+			expect(writes).toMatchObject([{ input: budgetWrite.input }])
+			expect(
+				events.filter(
+					(event) =>
+						event.type === "agent.tool_result" && event.tool_use_id === writes[0]?.tool_use_id,
+				),
+			).toMatchObject([{ is_error: false }])
+			expect(stopped).toMatchObject({ stop_reason: { type: "budget_reached" } })
 			expect(await publishedReplies()).toEqual([reply])
 
 			await setLimit(1_000_000)
