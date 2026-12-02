@@ -1,0 +1,8 @@
+{
+	"extends": ["//"],
+	"tasks": {
+		"test:docs": {
+			"inputs": ["$TURBO_EXTENDS$", "$TURBO_ROOT$/apps/api/src/Content/DataHelper.ts"]
+		}
+	}
+}
