@@ -439,21 +439,25 @@ describe("agent revision navigation", () => {
 	it.each([
 		{ path: "/sessions", name: `${agent.id} v1` },
 		{ path: `/sessions/${session.id}`, name: "Agent v1" },
-		{ path: `/automations/${automation.id}`, name: agent.id },
+		{ path: `/automations/${automation.id}`, name: revision.name },
 	])("opens the pinned revision from $path", async ({ path, name }) => {
-		const view = await openRoute(path)
+		const fromAutomation = path.startsWith("/automations/")
+		const view = await openRoute(path, fromAutomation ? { ...head, name: "Current triage" } : head)
 		const link = await view.findByRole("link", { name }, routeRenderWait)
+		const pinnedRead = `${agentApiPath}?version=1`
 		expect(link.getAttribute("href")).toBe(`${agentPath}?version=1`)
+		if (fromAutomation) {
+			await waitFor(() =>
+				expect(view.agentRequests()).toEqual(expect.arrayContaining([agentApiPath, pinnedRead])),
+			)
+		}
+		const initialReads = view.agentRequests().length
 		await view.followLink(link)
 		await view.findByText("historical-model", undefined, routeRenderWait)
 		expect(view.getByText("Original instructions")).toBeDefined()
 		expect(view.queryByRole("button", { name: "Edit" })).toBeNull()
 		expect(view.queryByRole("button", { name: "Archive" })).toBeNull()
-		expect(view.agentRequests()).toEqual(
-			path.startsWith("/automations/")
-				? [agentApiPath, `${agentApiPath}?version=1`]
-				: [`${agentApiPath}?version=1`],
-		)
+		expect(view.agentRequests().slice(initialReads)).toEqual([pinnedRead])
 	})
 
 	it("waits for the pinned Agent response before rendering revision details", async () => {
