@@ -35,7 +35,10 @@ export const verifyAutomationTriggers = async (
 	{ expect, signal }: Pick<TestContext, "expect" | "signal">,
 ) => {
 	const agent = await createResource("/v1/agents", { name: "Triggered report agent", ...engine })
-	const environment = await createResource("/v1/environments", productJourneyEnvironment)
+	const environment = await createResource(
+		"/v1/environments",
+		engine.harness === "pi" ? { name: productJourneyEnvironment.name } : productJourneyEnvironment,
+	)
 	const uploaded = await uploadFile(
 		"filename=source.txt",
 		new TextEncoder().encode(productJourneyFileText),
@@ -73,6 +76,13 @@ export const verifyAutomationTriggers = async (
 			signal,
 		)
 		expect(latest.version).toBe(2)
+		if (engine.harness === "deepseek") {
+			const earlyRun = await apiJson(`${path}/run`, {
+				method: "POST",
+				headers: { "idempotency-key": `challenge-${agent.id}` },
+			})
+			expect(earlyRun.status).toBe(201)
+		}
 
 		const verifyRun = async (run: Run, ordinal: number) => {
 			expect(run).toMatchObject({

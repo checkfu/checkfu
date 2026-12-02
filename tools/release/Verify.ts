@@ -43,6 +43,8 @@ const run = async (
 		spec.script,
 		...spec.files,
 		...(full ? [] : ["--tagsFilter", spec.tagsFilter]),
+		"-t",
+		"starts the same Automation by real cron and signed webhook using (pi|deepseek)$",
 		"--reporter=default",
 		"--reporter=json",
 		`--outputFile.json=${raw}`,
