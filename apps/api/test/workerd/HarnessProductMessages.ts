@@ -85,6 +85,16 @@ const decodeVendorPrompt = Schema.decodeUnknownResult(
 const isTextBlock = Schema.is(Schema.Struct({ type: Schema.Literal("text"), text: Schema.String }))
 const isContentArray = Schema.is(Schema.Array(Schema.Json))
 
+export const modelResultText = (content: unknown): string =>
+	typeof content === "string"
+		? content
+		: isContentArray(content)
+			? content
+					.filter(isTextBlock)
+					.map(({ text }) => text)
+					.join("\n")
+			: ""
+
 export const readVendorRequest = (body: string) => {
 	const { messages, tools } = decodeChat(body)
 	for (const message of messages.toReversed()) {

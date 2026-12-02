@@ -9,8 +9,10 @@ import * as Schema from "effect/Schema"
 import type { ModelUsageRecorder, SettleUsageInput } from "../../Pi/ModelUsageCalls.ts"
 import { providerReportedCost } from "../../Pi/PiRequestPricing.ts"
 import type { RuntimeResponsePreview } from "../TurnPreviews.ts"
+import type { HarnessToolImage } from "../HarnessTools.ts"
 
 const isObject = Schema.is(Schema.JsonObject)
+const isJsonArray = Schema.is(Schema.Array(Schema.Json))
 const decodeObject = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))
 
 export interface NativeModelBinding {
@@ -26,6 +28,7 @@ export interface NativeModelScope {
 	readonly model: string
 	readonly pricing: ModelPricingSnapshot
 	readonly history: NativeStepRequest["history"]
+	readonly toolImages?: ReadonlyMap<string, ReadonlyArray<HarnessToolImage>> | undefined
 	readonly names: ReadonlySet<string>
 	readonly active: () => boolean
 	readonly signal: AbortSignal
@@ -67,6 +70,41 @@ const anthropicFields = [
 	"top_k",
 ]
 
+const openAIInputWithToolImages = (
+	input: Schema.Json | undefined,
+	images: NativeModelScope["toolImages"],
+) => {
+	if (images === undefined || images.size === 0 || !isJsonArray(input)) {
+		return input
+	}
+	return input.map((item: Schema.Json): Schema.Json => {
+		if (
+			!isObject(item) ||
+			item["type"] !== "function_call_output" ||
+			typeof item["call_id"] !== "string" ||
+			typeof item["output"] !== "string"
+		) {
+			return item
+		}
+		const returned = images.get(item["call_id"])
+		return returned === undefined
+			? item
+			: {
+					type: "function_call_output",
+					call_id: item["call_id"],
+					...(typeof item["id"] === "string" ? { id: item["id"] } : {}),
+					...(typeof item["status"] === "string" ? { status: item["status"] } : {}),
+					output: [
+						{ type: "input_text", text: item["output"] },
+						...returned.map(({ mimeType, data }) => ({
+							type: "input_image",
+							image_url: `data:${mimeType};base64,${data}`,
+						})),
+					],
+				}
+	})
+}
+
 const providerBody = (
 	body: Schema.JsonObject,
 	scope: NativeModelScope,
@@ -88,7 +126,15 @@ const providerBody = (
 			)
 		: []
 	if (provider === "openai") {
-		return { ...payload, tools, tool_choice: "auto", parallel_tool_calls: false, store: false }
+		const input = openAIInputWithToolImages(payload["input"], scope.toolImages)
+		return {
+			...payload,
+			...(input === undefined ? {} : { input }),
+			tools,
+			tool_choice: "auto",
+			parallel_tool_calls: false,
+			store: false,
+		}
 	}
 	const thinking: unknown = payload["thinking"]
 	if (isObject(thinking) && thinking["display"] === "updates") {

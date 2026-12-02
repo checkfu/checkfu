@@ -1,5 +1,5 @@
 import { snapshotRequestPricing } from "../Pi/PiRequestPricing.ts"
-import { providerModelPrice } from "./ProviderModelUsage.ts"
+import { providerModelHasVision, providerModelPrice } from "./ProviderModelUsage.ts"
 import type { PublishedTurn } from "@checkfu/domain/Session/PublishedTurn"
 import { canonicalSessionOf } from "./RuntimeConversation.ts"
 import { ApiWorker, bindApiAs } from "../Api.ts"
@@ -74,6 +74,10 @@ export class DurableHarnessSession extends Cloudflare.DurableObject<
 	DurableHarnessSessionShape
 >()("DurableHarnessSession") {}
 
+const hasNativeVision = (request: HarnessTurnRequest) =>
+	(request.harness === "codex" || request.harness === "claude-code") &&
+	providerModelHasVision(request.provider, request.modelId)
+
 export const DurableHarnessSessionLive = DurableHarnessSession.make(
 	Effect.gen(function* () {
 		const state = yield* Cloudflare.DurableObjectState
@@ -137,6 +141,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 					storage,
 					(id) => fence.isCancelled(id),
 					turnCallLog(sql),
+					hasNativeVision,
 				)
 				const executeWorkspace: HarnessToolHost["call"] = (request, call, signal) =>
 					actions.invoke(
@@ -169,11 +174,13 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 					(turn) => run(workspace.enterHarnessWorkspace(session, { turn })),
 					async (first) => {
 						const workspaceTools = await workspaceToolDeclarations()
+						const nativeVision = hasNativeVision(first)
 						const { makeSessionMcp, vaultsOver } = await import("../Pi/PiMcpSession.ts")
 						const tools = makeManagedToolHost({
 							workspace: workspaceTools,
 							executeWorkspace,
 							actions,
+							inlineImages: nativeVision,
 							saveFiles: (request, files, taskId, signal) =>
 								run(workspace.saveToolResultFiles(session, files, { turn: request.turn }, taskId), {
 									signal,
@@ -303,6 +310,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 										...(modelFetch === undefined ? {} : { fetch: modelFetch }),
 									},
 									pricing: providerModelPrice(provider, first.modelId),
+									...(nativeVision ? { toolImageContent: actions.resultContent } : {}),
 									relay,
 									send: (step, signal) => runNative(native.step(step), { signal }),
 									history: (request) => alternate.history(request),

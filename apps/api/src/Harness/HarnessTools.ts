@@ -15,6 +15,22 @@ export type HarnessToolOutcome =
 	  }
 	| { readonly kind: "paused"; readonly action: HarnessParkedCall }
 
+export type HarnessToolImage = Extract<WorkspaceToolResult["content"][number], { type: "image" }>
+
+// Keep the aggregate native tool images within the private relay request budget.
+export const MAX_HARNESS_TOOL_IMAGE_CHARS = 128 * 1024
+
+export const boundedToolImages = (content: WorkspaceToolResult["content"], room: number) => {
+	const retained: Array<HarnessToolImage> = []
+	for (const part of content) {
+		if (part.type === "image" && part.data.length + 128 <= room) {
+			retained.push(part)
+			room -= part.data.length + 128
+		}
+	}
+	return { retained, room }
+}
+
 export const modelToolText = (result: WorkspaceToolResult, truncated?: true): string => {
 	const text = result.content
 		.flatMap((part) => (part.type === "text" ? [part.text] : []))

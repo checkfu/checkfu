@@ -121,11 +121,23 @@ const extractToolOutputsAfterLastUser = (input: unknown): ReadonlyArray<string> 
 // Codex injects retained results before the instruction that starts the next step.
 export const codexToolOutputs = ({ body }: RecordedOpenAIRequest): ReadonlyArray<string> =>
 	Array.isArray(body.input)
-		? body.input.flatMap((item: unknown) =>
-				isRecord(item) && item.type === "function_call_output" && typeof item.output === "string"
-					? [item.output]
-					: [],
-			)
+		? body.input.flatMap((item: unknown) => {
+				if (!isRecord(item) || item.type !== "function_call_output") {
+					return []
+				}
+				const output = item.output
+				return typeof output === "string"
+					? [output]
+					: Array.isArray(output)
+						? [
+								output
+									.flatMap((part: unknown) =>
+										isRecord(part) && typeof part.text === "string" ? [part.text] : [],
+									)
+									.join("\n"),
+							]
+						: []
+			})
 		: []
 
 const sseEvent = (event: string, data: JsonObject): string =>
