@@ -1,28 +1,23 @@
 import { CheckfuFetchError, createFetchClient, operationUrl } from "@checkfu/sdk/fetch"
-import { showsChanges } from "./automation-receipt.ts"
 import { MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
 import * as Schema from "effect/Schema"
 import type { AgentHarness, SessionStatus } from "@checkfu/sdk/Schemas"
 import type { FetchInput, FetchResult, JsonOperationId } from "@checkfu/sdk/fetch"
 import type {
 	CreateAgentBody,
-	CreateArtifactLinkBody,
 	CreateAutomationBody,
 	CreateEnvironmentBody,
-	CreateMemoryBody,
 	CreateMemoryStoreBody,
 	SendSessionEventsBody,
 	UpdateAgentBody,
 	UpdateAutomationBody,
 	UpdateEnvironmentBody,
-	UpdateMemoryBody,
 } from "@checkfu/sdk/Api"
 import type {
 	JsonAgent,
 	JsonArtifact,
 	JsonAutomation,
 	JsonEnvironment,
-	JsonMemory,
 	JsonMemoryStore,
 	JsonSession,
 } from "@checkfu/sdk/client"
@@ -32,7 +27,8 @@ export { CheckfuFetchError as ApiError }
 type RunPage = FetchResult<"automations.runs.list">
 export type JsonAutomationRun = RunPage["data"][number]
 export type EventPage = FetchResult<"sessions.events.list">
-export type JsonSessionOutputs = FetchResult<"sessions.outputs.retrieve">
+export type { JsonSessionOutputs } from "./session-details-api.ts"
+export type { JsonWebhook, JsonWebhookDelivery } from "./webhooks-api.ts"
 
 interface Pending {
 	readonly id: string
@@ -65,7 +61,7 @@ export class AcceptedReceipt extends Error {
 export const isAcceptedReceipt = (error: unknown): error is AcceptedReceipt =>
 	typeof error === "object" && error !== null && "_tag" in error && error._tag === "AcceptedReceipt"
 
-const settled = async <T>(
+export const settled = async <T>(
 	retrieve: (id: string) => Promise<T>,
 	result: NoInfer<T> | Pending,
 	done: (resource: T) => boolean = () => true,
@@ -138,7 +134,8 @@ const newestFirst = (page: string | undefined) => ({
 	...(page === undefined ? {} : { page }),
 })
 
-const withSignal = (signal: AbortSignal | undefined) => (signal === undefined ? {} : { signal })
+export const withSignal = (signal: AbortSignal | undefined) =>
+	signal === undefined ? {} : { signal }
 
 const retrieveAgent = (
 	agent_id: string,
@@ -167,15 +164,6 @@ const retrieveSession = (session_id: string, signal?: AbortSignal): Promise<Json
 		path: { session_id },
 		...withSignal(signal),
 	})
-
-const probeSession = async (session_id: string, signal: AbortSignal) => {
-	const response = await fetch(operationUrl("sessions.retrieve", { path: { session_id } }), {
-		mode: "same-origin",
-		signal,
-	})
-	void response.body?.cancel().catch(() => undefined)
-	return response.status === 401 ? "signed-out" : "retry"
-}
 
 export type JsonMemoryEntry = FetchResult<"memoryStores.memories.list">["data"][number]
 
@@ -258,89 +246,6 @@ const vaults = {
 	},
 }
 
-const isObject = (value: unknown): value is object => typeof value === "object" && value !== null
-
-const isNonNegativeInteger = (value: unknown): value is number =>
-	typeof value === "number" && Number.isSafeInteger(value) && value >= 0
-
-const artifactDatabaseSummary = (data: unknown, id: string) => {
-	if (
-		!isObject(data) ||
-		!("type" in data) ||
-		data.type !== "artifact_database" ||
-		!("artifact_id" in data) ||
-		data.artifact_id !== id ||
-		!("bytes" in data) ||
-		!isNonNegativeInteger(data.bytes) ||
-		!("collections" in data) ||
-		!Array.isArray(data.collections)
-	) {
-		throw new Error("The Artifact database summary is unavailable.")
-	}
-	let documents = 0
-	for (const item of data.collections as ReadonlyArray<unknown>) {
-		if (!isObject(item) || !("documents" in item) || !isNonNegativeInteger(item.documents)) {
-			throw new Error("The Artifact database summary is unavailable.")
-		}
-		documents += item.documents
-	}
-	if (!Number.isSafeInteger(documents)) {
-		throw new Error("The Artifact database summary is unavailable.")
-	}
-	return { bytes: data.bytes, documents }
-}
-
-const isSavedFile = (file: unknown): boolean =>
-	isObject(file) &&
-	"id" in file &&
-	typeof file.id === "string" &&
-	"filename" in file &&
-	typeof file.filename === "string" &&
-	"size" in file &&
-	Number.isSafeInteger(file.size) &&
-	"origin" in file &&
-	isObject(file.origin) &&
-	"type" in file.origin &&
-	(file.origin.type === "upload" ||
-		(file.origin.type === "session" &&
-			"turn" in file.origin &&
-			Number.isSafeInteger(file.origin.turn) &&
-			"path" in file.origin &&
-			typeof file.origin.path === "string"))
-
-const isSkippedFile = (file: unknown): boolean =>
-	isObject(file) &&
-	"path" in file &&
-	typeof file.path === "string" &&
-	"reason" in file &&
-	typeof file.reason === "string"
-
-export type JsonWebhook = FetchResult<"webhooks.retrieve">
-export type JsonWebhookDelivery = FetchResult<"webhooks.deliveries.retrieve">
-
-const webhooks = {
-	list: (page?: string, signal?: AbortSignal) =>
-		request("webhooks.list", {
-			query: newestFirst(page),
-			...withSignal(signal),
-		}),
-	retrieve: (webhook_id: string, signal?: AbortSignal) =>
-		request("webhooks.retrieve", { path: { webhook_id }, ...withSignal(signal) }),
-	test: (webhook_id: string, signal?: AbortSignal) =>
-		request("webhooks.test", { path: { webhook_id }, ...withSignal(signal) }),
-	deliveries: (webhook_id: string, page?: string, signal?: AbortSignal) =>
-		request("webhooks.deliveries.list", {
-			path: { webhook_id },
-			query: page === undefined ? {} : { page },
-			...withSignal(signal),
-		}),
-	delivery: (webhook_id: string, delivery_id: string, signal?: AbortSignal) =>
-		request("webhooks.deliveries.retrieve", {
-			path: { webhook_id, delivery_id },
-			...withSignal(signal),
-		}),
-}
-
 export const checkfu = {
 	files: {
 		list: (page?: string, signal?: AbortSignal) =>
@@ -351,7 +256,6 @@ export const checkfu = {
 		retrieve: (file_id: string, signal?: AbortSignal) =>
 			request("files.retrieve", { path: { file_id }, ...withSignal(signal) }),
 	},
-	webhooks,
 	models: {
 		list: (search: string, harness?: AgentHarness, page?: string, signal?: AbortSignal) =>
 			request("models.list", {
@@ -436,6 +340,7 @@ export const checkfu = {
 			body: UpdateAutomationBody & { readonly revision: number },
 		) => {
 			requireAutomationRevision(body.revision)
+			const { showsChanges } = await import("./automation-receipt.ts")
 			const result = await request("automations.update", { path: { automation_id }, body })
 			return settled(
 				retrieveAutomation,
@@ -485,55 +390,12 @@ export const checkfu = {
 	},
 	vaults,
 	sessions: {
-		usage: (session_id: string, signal?: AbortSignal) =>
-			request("sessions.usage.retrieve", {
-				path: { session_id },
-				...withSignal(signal),
-			}),
-		usageRequests: (session_id: string, page?: string, signal?: AbortSignal) =>
-			request("sessions.usage.requests.list", {
-				path: { session_id },
-				query: { limit: 10, ...(page === undefined ? {} : { page }) },
-				...withSignal(signal),
-			}),
-		outputHistory: (session_id: string, page?: string, signal?: AbortSignal) =>
-			request("sessions.outputs.history", {
-				path: { session_id },
-				query: { order: "desc", limit: 10, ...(page === undefined ? {} : { page }) },
-				...withSignal(signal),
-			}),
 		list: (page?: string, status?: SessionStatus, signal?: AbortSignal) =>
 			request("sessions.list", {
 				query: { ...newestFirst(page), ...(status === undefined ? {} : { statuses: [status] }) },
 				...withSignal(signal),
 			}),
 		retrieve: retrieveSession,
-		probe: probeSession,
-		selectRuntime: (
-			session_id: string,
-			body: { readonly harness: AgentHarness; readonly model: string },
-		) => request("sessions.selectRuntime", { path: { session_id }, body }),
-		outputs: async (session_id: string, signal?: AbortSignal): Promise<JsonSessionOutputs> => {
-			const output = await request("sessions.outputs.retrieve", {
-				path: { session_id },
-				...withSignal(signal),
-			})
-			if (
-				output?.type !== "session_outputs" ||
-				output.session_id !== session_id ||
-				!["none", "saved", "skipped"].includes(output.status) ||
-				!Number.isSafeInteger(output.turn) ||
-				(output.reason !== null && typeof output.reason !== "string") ||
-				(output.recorded_at !== null && typeof output.recorded_at !== "string") ||
-				!Array.isArray(output.files) ||
-				!output.files.every(isSavedFile) ||
-				!Array.isArray(output.skipped) ||
-				!output.skipped.every(isSkippedFile)
-			) {
-				throw new Error("The server returned an invalid saved files result.")
-			}
-			return output
-		},
 		create: async (body: BodyOf<"sessions.create">, idempotencyKey: string) =>
 			settled(retrieveSession, await request("sessions.create", { body, idempotencyKey })),
 		archive: async (session_id: string) =>
@@ -585,11 +447,6 @@ export const checkfu = {
 				path: { session_id },
 				query: { after, "event_deltas[]": ["agent.message"] },
 			}),
-		rotateToken: (session_id: string, resource_id: string, token: string) =>
-			request("sessions.resources.update", {
-				path: { session_id, resource_id },
-				body: { authorization_token: token },
-			}),
 	},
 	memoryStores: {
 		list: (page?: string, signal?: AbortSignal) =>
@@ -606,54 +463,12 @@ export const checkfu = {
 				await request("memoryStores.archive", { path: { memory_store_id } }),
 				isArchived,
 			),
-		memories: (memory_store_id: string, page?: string, signal?: AbortSignal) =>
-			request("memoryStores.memories.list", {
-				path: { memory_store_id },
-				query: { limit: 100, ...(page === undefined ? {} : { page }) },
-				...withSignal(signal),
-			}),
-		memory: (memory_store_id: string, memory_id: string, signal?: AbortSignal) =>
-			request("memoryStores.memories.retrieve", {
-				path: { memory_store_id, memory_id },
-				...withSignal(signal),
-			}),
-		createMemory: async (memory_store_id: string, body: typeof CreateMemoryBody.Type) =>
-			settled(
-				(memory_id) =>
-					request("memoryStores.memories.retrieve", { path: { memory_store_id, memory_id } }),
-				await request("memoryStores.memories.create", { path: { memory_store_id }, body }),
-			),
-		updateMemory: async (memory_store_id: string, memory: JsonMemory, content: string) => {
-			const body: typeof UpdateMemoryBody.Type = {
-				content,
-				precondition: { type: "content_sha256", content_sha256: memory.content_sha256 },
-			}
-			return settled(
-				(memory_id) =>
-					request("memoryStores.memories.retrieve", { path: { memory_store_id, memory_id } }),
-				await request("memoryStores.memories.update", {
-					path: { memory_store_id, memory_id: memory.id },
-					body,
-				}),
-				(saved) => saved.version > memory.version,
-			)
-		},
-		deleteMemory: (memory_store_id: string, memory: JsonMemory) =>
-			request("memoryStores.memories.delete", {
-				path: { memory_store_id, memory_id: memory.id },
-				query: { expected_content_sha256: memory.content_sha256 },
-			}),
 	},
 	artifacts: {
 		list: (page?: string, signal?: AbortSignal) =>
 			request("artifacts.list", { query: newestFirst(page), ...withSignal(signal) }),
 		retrieve: (artifact_id: string, signal?: AbortSignal): Promise<JsonArtifact> =>
 			request("artifacts.retrieve", { path: { artifact_id }, ...withSignal(signal) }),
-		database: async (artifact_id: string, signal?: AbortSignal) =>
-			artifactDatabaseSummary(
-				await request("artifacts.data.describe", { path: { artifact_id }, ...withSignal(signal) }),
-				artifact_id,
-			),
 		version: (artifact_id: string, version: number, signal?: AbortSignal) =>
 			request("artifacts.versions.retrieve", {
 				path: { artifact_id, version },
@@ -665,20 +480,6 @@ export const checkfu = {
 				query: { file: path },
 				...withSignal(signal),
 			}),
-		link: (artifact_id: string, version: number, body: CreateArtifactLinkBody) =>
-			request("artifacts.versions.link", { path: { artifact_id, version }, body }),
-		publish: (
-			artifact_id: string,
-			body: NonNullable<FetchInput<"artifacts.publish">["body"]>,
-			idempotencyKey: string,
-		) => request("artifacts.publish", { path: { artifact_id }, body, idempotencyKey }),
-		unpublish: (artifact_id: string, address: string, idempotencyKey: string) =>
-			request("artifacts.unpublish", {
-				path: { artifact_id },
-				query: { if_current: address },
-				idempotencyKey,
-			}),
-		delete: (artifact_id: string) => request("artifacts.delete", { path: { artifact_id } }),
 	},
 }
 
@@ -701,23 +502,6 @@ export const fetchSchedulePreview = async (
 		throw new Error("Could not preview the schedule.")
 	}
 	return decodeSchedulePreview(await response.json())
-}
-
-export const deploymentApiUrl = async (): Promise<string> => {
-	const response = await fetch("/auth/deployment")
-	if (!response.ok) {
-		throw new Error("Could not get this deployment’s API URL for the export.")
-	}
-	const body: unknown = await response.json()
-	if (
-		typeof body !== "object" ||
-		body === null ||
-		!("api_url" in body) ||
-		typeof body.api_url !== "string"
-	) {
-		throw new Error("This deployment did not return its API URL.")
-	}
-	return body.api_url
 }
 
 export const signedIn = async (): Promise<boolean> => {

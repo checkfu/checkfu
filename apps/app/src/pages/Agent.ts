@@ -8,14 +8,8 @@ import { sx } from "@checkfu/ui/sx"
 import { Command, Component, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Effect, Schema } from "effect"
-import {
-	ApiError,
-	checkfu,
-	deploymentApiUrl,
-	errorMessage,
-	isAcceptedReceipt,
-	isSignedOut,
-} from "../api.ts"
+import { ApiError, checkfu, errorMessage, isAcceptedReceipt, isSignedOut } from "../api.ts"
+import { deploymentApiUrl } from "../deployment-api-url.ts"
 import { loadAgentSource } from "../agent-source.ts"
 import { agentStyles as styles, sourceStyles, toolStyles } from "../agent-styles.ts"
 import { Agent, AgentKey, GetAgent, RefreshAgent } from "../effect-ui/AgentData.ts"
@@ -354,7 +348,7 @@ export const AgentPage = Html.component({
 					? [
 							startSession,
 							useWithCode,
-							Button(h, { size: "sm", variant: "outline" })
+							Button(h, { size: "sm", variant: "ghost" })
 								.disabled(exporting || !isAgentHarness(agent.harness))
 								.on("click", Message.Export())
 								.children("Export as code"),
@@ -362,7 +356,7 @@ export const AgentPage = Html.component({
 								.disabled(archiving || receipt !== null)
 								.on("click", Message.Edit())
 								.children("Edit"),
-							Button(h, { size: "sm", variant: "destructive" })
+							Button(h, { size: "sm", variant: "ghost" })
 								.disabled(archiving || receipt !== null)
 								.on("click", Message.Archive())
 								.children("Archive"),
@@ -454,28 +448,38 @@ function configuration(
 	const { showYaml, yaml, loadingYaml, yamlError } = state
 	const supported = isAgentHarness(agent.harness)
 	const { harness } = agent
-	const details = () => {
-		return h.div
-			.attrs(sx(sourceStyles.visualEditor))
+	const details = () =>
+		h.div
+			.attrs(sx(styles.definition))
 			.children(
-				DescriptionList(h, [
-					...Description(h, "Harness", [
-						isAgentHarness(harness) ? harnessLabels[harness] : harness,
-					]),
-					...Description(h, "Model", [h.span.attrs(sx(ui.code)).children(agent.model.id)]),
-					...Description(h, "Version", [`v${agent.version}`]),
-					...Description(h, "Created", [timeAgo(agent.created_at)]),
-					...Description(h, "Updated", [timeAgo(agent.updated_at)]),
-				]),
-				h.section
+				h.div
 					.attrs(sx(styles.section))
 					.children(
-						h.h2.attrs(sx(ui.label)).children("System prompt"),
-						h.pre.attrs(sx(styles.preformatted)).children(agent.system ?? "None"),
+						h.section
+							.attrs(sx(styles.section))
+							.children(
+								h.h2.attrs(sx(styles.sectionTitle)).children("System prompt"),
+								agent.system === null
+									? h.p.attrs(sx(ui.controlHint)).children("No system prompt has been set.")
+									: h.pre.attrs(sx(styles.preformatted)).children(agent.system),
+							),
+						toolSummary(h, agent),
 					),
-				toolSummary(h, agent),
+				h.aside
+					.attrs({ "aria-label": "Runtime", ...sx(styles.facts) })
+					.children(
+						h.h2.attrs(sx(styles.sectionTitle)).children("Runtime"),
+						DescriptionList(h, [
+							...Description(h, "Harness", [
+								isAgentHarness(harness) ? harnessLabels[harness] : harness,
+							]),
+							...Description(h, "Model", [h.span.attrs(sx(ui.code)).children(agent.model.id)]),
+							...Description(h, "Version", [`v${agent.version}`]),
+							...Description(h, "Created", [timeAgo(agent.created_at)]),
+							...Description(h, "Updated", [timeAgo(agent.updated_at)]),
+						]),
+					),
 			)
-	}
 	return h.div.attrs(sx(sourceStyles.stack)).children(
 		h.div
 			.attrs(sx(styles.row))

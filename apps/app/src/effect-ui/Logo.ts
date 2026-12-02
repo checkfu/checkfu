@@ -6,7 +6,7 @@ import logo from "../checkfu-logo.svg?no-inline"
 export const Logo = <M>(h: Html.H<M>, style: Style) =>
 	h.svg
 		.attrs({
-			viewBox: "48 41 561 134",
+			viewBox: "0 0 561 134",
 			role: "img",
 			"aria-label": "Checkfu",
 			...sx(style),

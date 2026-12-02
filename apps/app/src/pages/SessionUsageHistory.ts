@@ -7,7 +7,7 @@ import { Component, Query, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
-import { checkfu } from "../api.ts"
+import { sessionDetails } from "../session-details-api.ts"
 import { collectionError, CollectionError } from "../effect-ui/Collection.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { SessionKey, SessionUsageChanged } from "../effect-ui/SessionData.ts"
@@ -23,7 +23,7 @@ const styles = stylex.create({
 	},
 	summary: { cursor: "pointer", overflowWrap: "anywhere" },
 })
-type Receipt = Awaited<ReturnType<typeof checkfu.sessions.usageRequests>>["data"][number]
+type Receipt = Awaited<ReturnType<typeof sessionDetails.usageRequests>>["data"][number]
 const Receipt = Schema.declare<Receipt>(
 	(value): value is Receipt =>
 		typeof value === "object" && value !== null && "id" in value && "pricing" in value,
@@ -57,7 +57,7 @@ class ReadUsageRequests extends Query.InfiniteService<ReadUsageRequests>()(
 	static readonly layer = this.toLayer(({ sessionId }, cursor) =>
 		Effect.tryPromise({
 			try: async (signal) => ({
-				...(await checkfu.sessions.usageRequests(sessionId, Option.getOrUndefined(cursor), signal)),
+				...(await sessionDetails.usageRequests(sessionId, Option.getOrUndefined(cursor), signal)),
 				cursor: Option.getOrNull(cursor),
 			}),
 			catch: collectionError,

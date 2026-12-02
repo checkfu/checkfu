@@ -13,6 +13,7 @@ export const Receipt = Schema.Struct({
 export const Conflict = Schema.Struct({ label: Schema.String, value: Schema.NullOr(Schema.String) })
 export const Message = UiSchema.TaggedEnum({
 	ChangeText: { field: Text, value: Schema.String },
+	SetScheduled: { scheduled: Schema.Boolean },
 	ChangeChoice: { kind: Schema.Literals(["agent", "environment"]), id: Schema.String },
 	ChangeWorkspace: { workspace: Workspace },
 	ChangeTools: { value: CustomTools },

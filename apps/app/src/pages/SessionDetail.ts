@@ -3,7 +3,7 @@ import { Chip, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { color, space } from "@checkfu/ui/tokens.stylex"
+import { color, radius, space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, Router, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
@@ -63,6 +63,31 @@ const SessionUsage = Component.lazy("SessionUsage", () =>
 const styles = stylex.create({
 	stack: { display: "flex", flexDirection: "column", rowGap: space.lg },
 	row: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: space.md },
+	layout: {
+		display: "grid",
+		alignItems: "start",
+		gap: space.xxl,
+		gridTemplateColumns: {
+			default: "minmax(0, 1fr)",
+			"@media (min-width: 62rem)": "minmax(0, 1.9fr) minmax(16rem, 1fr)",
+		},
+	},
+	panel: { minWidth: 0 },
+	inspector: {
+		minWidth: 0,
+		display: "flex",
+		flexDirection: "column",
+		gap: space.lg,
+		padding: space.lg,
+		borderRadius: radius.lg,
+		backgroundColor: `color-mix(in oklab, ${color.muted} 40%, transparent)`,
+	},
+	conversationHeader: {
+		display: "flex",
+		alignItems: "center",
+		justifyContent: "space-between",
+		gap: space.md,
+	},
 	composer: {
 		position: "sticky",
 		bottom: 0,
@@ -558,41 +583,12 @@ export const SessionDetail = Html.component({
 						),
 						archived
 							? null
-							: Button(h, { variant: "destructive", size: "sm" })
+							: Button(h, { variant: "ghost", size: "sm" })
 									.disabled(model.archive !== "idle")
 									.on("click", Message.Archive())
 									.children("Archive"),
 					],
 				}),
-				h.div
-					.attrs(sx(styles.row, ui.hint))
-					.children(
-						routeLink(h, agentHref, to(agentHref))
-							.attrs(sx(ui.underlined))
-							.children(`Agent v${session.agent.version}`),
-						" · ",
-						routeLink(h, environmentHref, to(environmentHref))
-							.attrs(sx(ui.underlined))
-							.children("Environment"),
-						` · Model ${(session.runtime ?? session.agent).model.id} · ${tokens} tokens`,
-					),
-				h.div.children(
-					Button(h, { size: "sm", variant: "outline" })
-						.attr("aria-expanded", details ? "true" : "false")
-						.on("click", Message.ToggleDetails())
-						.children(details ? "Hide details" : "Session details"),
-				),
-				details
-					? SessionDiagnostics(h, {
-							key: session.id,
-							props: {
-								session,
-								canChange:
-									open && session.status === "idle" && waiting.size === 0 && !model.sending,
-							},
-							fallback: () => h.p.attr("role", "status").children("Loading session details…"),
-						})
-					: null,
 				model.reconnecting
 					? Callout(h, "error", ["Live updates were interrupted. Reconnecting…"])
 					: null,
@@ -608,137 +604,185 @@ export const SessionDetail = Html.component({
 								.children("Check status"),
 						])
 					: null,
-				SessionUsage(h, {
-					props: {
-						sessionId: session.id,
-						running: !archived && session.status === "running",
-						readOnly: archived || session.status === "terminated",
-						...(session.model_spend_limit_micro_usd === undefined
-							? {}
-							: { limit: session.model_spend_limit_micro_usd }),
-					},
-					fallback: () => h.p.attr("role", "status").children("Loading model usage…"),
-				}),
-				session.resources.length +
-					session.machine_credentials.length +
-					session.mcp_server_credentials.length >
-					0
-					? SessionResources(h, { props: { session, open } })
-					: null,
-				history === undefined
-					? historyError === undefined
-						? h.p.attr("role", "status").children("Loading session…")
-						: Callout(h, "error", [
-								historyError.message,
-								" ",
-								Button(h, { size: "sm", variant: "outline" })
-									.on("click", Message.RetryHistory())
-									.children("Retry history"),
-							])
-					: null,
-				h.section
-					.ref(FilesPanel)
-					.attrs({ "aria-label": "Files", tabindex: "-1" })
-					.children(
-						SessionOutput(h, {
-							props: {
-								sessionId: session.id,
-								turn: outputTurn,
-								recovery: model.recovery,
-								output,
-								problem: outputProblem,
-								waiting: outputs.waiting,
-							},
-						}),
-					),
-				history === undefined
-					? null
-					: h.section.attrs({ "aria-label": "Conversation", ...sx(styles.stack) }).children(
-							model.finding
-								? SessionFind(h, {
-										props: { text: model.search, index, count: matches.length },
-										onEmit: {
-											Changed: Message.SearchTranscript,
-											Moved: Message.MoveTranscriptMatch,
-											Closed: () => Message.ToggleFind(),
-										},
-										fallback: (result) =>
-											AsyncResult.isFailure(result)
-												? Callout(h, "error", [
-														"Could not open transcript search. ",
-														Button(h, { variant: "ghost", size: "sm" })
-															.on("click", Message.ToggleFind())
-															.children("Close"),
-													])
-												: h.p.attr("role", "status").children("Loading search…"),
-									})
-								: h.div.children(
-										Button(h, { variant: "ghost", size: "sm" })
-											.ref(FindTrigger)
-											.on("click", Message.ToggleFind())
-											.children("Find in transcript"),
+				h.div.attrs(sx(styles.layout)).children(
+					h.div.attrs(sx(styles.stack, styles.panel)).children(
+						history === undefined
+							? historyError === undefined
+								? h.p.attr("role", "status").children("Loading session…")
+								: Callout(h, "error", [
+										historyError.message,
+										" ",
+										Button(h, { size: "sm", variant: "outline" })
+											.on("click", Message.RetryHistory())
+											.children("Retry history"),
+									])
+							: null,
+						history === undefined
+							? null
+							: h.section.attrs({ "aria-label": "Conversation", ...sx(styles.stack) }).children(
+									model.finding
+										? SessionFind(h, {
+												props: { text: model.search, index, count: matches.length },
+												onEmit: {
+													Changed: Message.SearchTranscript,
+													Moved: Message.MoveTranscriptMatch,
+													Closed: () => Message.ToggleFind(),
+												},
+												fallback: (result) =>
+													AsyncResult.isFailure(result)
+														? Callout(h, "error", [
+																"Could not open transcript search. ",
+																Button(h, { variant: "ghost", size: "sm" })
+																	.on("click", Message.ToggleFind())
+																	.children("Close"),
+															])
+														: h.p.attr("role", "status").children("Loading search…"),
+											})
+										: h.div
+												.attrs(sx(styles.conversationHeader))
+												.children(
+													h.h2.attrs(sx(ui.medium)).children("Conversation"),
+													Button(h, { variant: "ghost", size: "sm" })
+														.ref(FindTrigger)
+														.on("click", Message.ToggleFind())
+														.children("Find in transcript"),
+												),
+									more !== undefined && more._tag !== "End"
+										? h.div.children(
+												Button(h, { variant: "ghost", size: "sm" })
+													.disabled(more._tag === "Loading")
+													.on("click", Message.LoadEarlier())
+													.children("Load earlier messages"),
+												olderError === null || unseen.length > 0
+													? null
+													: Callout(h, "error", [olderError]),
+											)
+										: null,
+									SessionTranscript(
+										h,
+										events,
+										model.preview,
+										fold,
+										answer,
+										savedFiles,
+										matches[index],
 									),
-							more !== undefined && more._tag !== "End"
-								? h.div.children(
-										Button(h, { variant: "ghost", size: "sm" })
-											.disabled(more._tag === "Loading")
-											.on("click", Message.LoadEarlier())
-											.children("Load earlier messages"),
-										olderError === null || unseen.length > 0
-											? null
-											: Callout(h, "error", [olderError]),
-									)
-								: null,
-							SessionTranscript(h, events, model.preview, fold, answer, savedFiles, matches[index]),
-						),
-				open && unseen.length > 0
-					? missingToolCall(h, olderError, blocked, more?._tag !== "End")
-					: null,
-				open && waiting.size > 0 && unseen.length === 0
-					? Callout(h, "info", [
-							`The agent is waiting on you to answer ${waiting.size === 1 ? "a tool call" : `${waiting.size} tool calls`} above. It takes no new message until then; interrupt to end the turn without answering.`,
-						])
-					: null,
-				open
-					? h.form
-							.attrs(sx(styles.composer))
-							.on("submit", Message.Send())
-							.children(
-								Textarea(h, { invalid: draftError !== undefined })
-									.attrs({
-										"aria-label": "Message",
-										"aria-describedby":
-											draftError === undefined ? undefined : "session-message-error",
-										placeholder: "Message the agent",
-									})
-									.value(model.draft)
-									.on("input", ({ value }) => Message.SetDraft({ text: value }))
-									.on(
-										"keydown",
-										(event) =>
-											event.key === "Enter" && (event.meta || event.ctrl) && !event.composing
-												? Message.Send()
-												: undefined,
-										{ preventDefault: true },
-									),
-								draftError === undefined
-									? null
-									: h.p
-											.attrs({ id: "session-message-error", ...sx(ui.controlError) })
-											.children(draftError),
-								h.div
-									.attrs(sx(styles.composerActions))
+								),
+						open && unseen.length > 0
+							? missingToolCall(h, olderError, blocked, more?._tag !== "End")
+							: null,
+						open && waiting.size > 0 && unseen.length === 0
+							? Callout(h, "info", [
+									`The agent is waiting on you to answer ${waiting.size === 1 ? "a tool call" : `${waiting.size} tool calls`} above. It takes no new message until then; interrupt to end the turn without answering.`,
+								])
+							: null,
+						open
+							? h.form
+									.attrs(sx(styles.composer))
+									.on("submit", Message.Send())
 									.children(
-										session.status === "running" || waiting.size > 0
-											? Button(h, { variant: "outline" })
-													.disabled(model.interrupting)
-													.on("click", Message.Interrupt())
-													.children("Interrupt")
-											: null,
-										Button(h, { type: "submit" }).disabled(!canSend).children("Send"),
-									),
-							)
-					: null,
+										Textarea(h, { invalid: draftError !== undefined })
+											.attrs({
+												"aria-label": "Message",
+												"aria-describedby":
+													draftError === undefined ? undefined : "session-message-error",
+												placeholder: "Message the agent",
+											})
+											.value(model.draft)
+											.on("input", ({ value }) => Message.SetDraft({ text: value }))
+											.on(
+												"keydown",
+												(event) =>
+													event.key === "Enter" && (event.meta || event.ctrl) && !event.composing
+														? Message.Send()
+														: undefined,
+												{ preventDefault: true },
+											),
+										draftError === undefined
+											? null
+											: h.p
+													.attrs({ id: "session-message-error", ...sx(ui.controlError) })
+													.children(draftError),
+										h.div
+											.attrs(sx(styles.composerActions))
+											.children(
+												session.status === "running" || waiting.size > 0
+													? Button(h, { variant: "outline" })
+															.disabled(model.interrupting)
+															.on("click", Message.Interrupt())
+															.children("Interrupt")
+													: null,
+												Button(h, { type: "submit" }).disabled(!canSend).children("Send"),
+											),
+									)
+							: null,
+					),
+					h.aside
+						.attrs({ "aria-label": "Session activity and settings", ...sx(styles.inspector) })
+						.children(
+							h.div
+								.attrs(sx(styles.row, ui.hint))
+								.children(
+									routeLink(h, agentHref, to(agentHref))
+										.attrs(sx(ui.underlined))
+										.children(`Agent v${session.agent.version}`),
+									" · ",
+									routeLink(h, environmentHref, to(environmentHref))
+										.attrs(sx(ui.underlined))
+										.children("Environment"),
+									` · Model ${(session.runtime ?? session.agent).model.id} · ${tokens} tokens`,
+								),
+							h.div.children(
+								Button(h, { size: "sm", variant: "outline" })
+									.attr("aria-expanded", details ? "true" : "false")
+									.on("click", Message.ToggleDetails())
+									.children(details ? "Hide details" : "Session details"),
+							),
+							details
+								? SessionDiagnostics(h, {
+										key: session.id,
+										props: {
+											session,
+											canChange:
+												open && session.status === "idle" && waiting.size === 0 && !model.sending,
+										},
+										fallback: () => h.p.attr("role", "status").children("Loading session details…"),
+									})
+								: null,
+							SessionUsage(h, {
+								props: {
+									sessionId: session.id,
+									running: !archived && session.status === "running",
+									readOnly: archived || session.status === "terminated",
+									...(session.model_spend_limit_micro_usd === undefined
+										? {}
+										: { limit: session.model_spend_limit_micro_usd }),
+								},
+								fallback: () => h.p.attr("role", "status").children("Loading model usage…"),
+							}),
+							session.resources.length +
+								session.machine_credentials.length +
+								session.mcp_server_credentials.length >
+								0
+								? SessionResources(h, { props: { session, open } })
+								: null,
+							h.section
+								.ref(FilesPanel)
+								.attrs({ "aria-label": "Files", tabindex: "-1" })
+								.children(
+									SessionOutput(h, {
+										props: {
+											sessionId: session.id,
+											turn: outputTurn,
+											recovery: model.recovery,
+											output,
+											problem: outputProblem,
+											waiting: outputs.waiting,
+										},
+									}),
+								),
+						),
+				),
 			)
 		},
 	})

@@ -1,5 +1,6 @@
 import { Command, Query, UiSchema } from "@effect/ui"
 import { Effect, Schema } from "effect"
+import { artifactDetails, describeArtifactDatabase } from "../artifact-details-api.ts"
 import { ApiError, checkfu, errorMessage } from "../api.ts"
 import { ListCatalog } from "../pages/Catalog.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
@@ -150,7 +151,7 @@ export class GetArtifactDatabase extends Query.Service<GetArtifactDatabase>()(
 ) {
 	static readonly layer = this.toLayer(({ id }) =>
 		Effect.tryPromise({
-			try: (signal) => checkfu.artifacts.database(id, signal),
+			try: (signal) => describeArtifactDatabase(id, signal),
 			catch: collectionError,
 		}),
 	)
@@ -196,8 +197,8 @@ export class ChangePublication extends Command.Service<ChangePublication>()(
 			try {
 				const artifact =
 					request._tag === "Unpublish"
-						? await checkfu.artifacts.unpublish(id, request.address, key)
-						: await checkfu.artifacts.publish(
+						? await artifactDetails.unpublish(id, request.address, key)
+						: await artifactDetails.publish(
 								id,
 								{
 									version: request.version,

@@ -2,7 +2,7 @@ import { Button, Field, Input } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { Logo } from "../effect-ui/Logo.ts"
 import { sx } from "@checkfu/ui/sx"
-import { space } from "@checkfu/ui/tokens.stylex"
+import { color, radius, space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
@@ -14,6 +14,7 @@ const styles = stylex.create({
 	main: {
 		display: "flex",
 		minHeight: "100svh",
+		backgroundColor: "light-dark(#f6f8f7, #181b1a)",
 		alignItems: "center",
 		justifyContent: "center",
 		paddingInline: space.page,
@@ -23,9 +24,14 @@ const styles = stylex.create({
 		flexDirection: "column",
 		gap: space.page,
 		width: "100%",
-		maxWidth: "24rem",
+		maxWidth: "27rem",
+		padding: space.xxl,
+		border: `1px solid ${color.border}`,
+		borderRadius: radius.lg,
+		backgroundColor: color.background,
 	},
 	logo: { height: 24, width: "auto", alignSelf: "flex-start" },
+	title: { fontSize: "1.5rem", letterSpacing: "-0.028em", fontWeight: 600 },
 })
 
 const SignInMessage = UiSchema.TaggedEnum({
@@ -77,13 +83,13 @@ export const SignIn = Html.component({
 					)
 					.children(
 						Logo(h, styles.logo),
+						h.h1.attrs(sx(styles.title)).children("Sign in to Checkfu"),
 						Field(
 							h,
 							{
 								id: "sign-in-key",
 								label: "API key",
-								description:
-									"The CHECKFU_API_KEY of this deployment. The dashboard checks it and keeps it on the server. Your browser only keeps a signed session that expires in seven days.",
+								description: "Use the CHECKFU_API_KEY from your Checkfu deployment.",
 								...(error === null ? {} : { error }),
 							},
 							(attrs) => [

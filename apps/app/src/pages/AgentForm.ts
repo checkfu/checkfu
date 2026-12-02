@@ -3,7 +3,7 @@ import { AGENT_HARNESSES, isAgentHarness, normalizeAgentCreateBody } from "@chec
 import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { Command, Component, Query, UiSchema } from "@effect/ui"
+import { Command, Component, Query, UiSchema, type View } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import { Effect, Schema } from "effect"
 import {
@@ -479,6 +479,13 @@ export const AgentForm = Html.component({
 			const keysError = errorOf(h.queries.keys)
 			const credential = draft.modelCredential ?? ""
 			const staleCredential = credential !== "" && !keys.some(({ id }) => id === credential)
+			const section = (title: string, ...fields: ReadonlyArray<View.Input<Message>>) =>
+				h.section
+					.attrs(sx(styles.formSection))
+					.children(
+						h.h2.attrs(sx(styles.sectionTitle)).children(title),
+						h.div.attrs(sx(styles.fields)).children(...fields),
+					)
 			return h.form
 				.attrs(sx(styles.form))
 				.on("submit", Message.Submit())
@@ -550,155 +557,168 @@ export const AgentForm = Html.component({
 											],
 										)
 								: h.div.attrs(sx(styles.fields)).children(
-										textField(h, "name", "Name", draft.name, true),
-										Field(h, { id: "agent-harness", label: "Harness" }, (attrs) => [
-											Select(h)
-												.attrs(attrs)
-												.value(draft.harness)
-												.on("change", ({ value }) =>
-													isAgentHarness(value)
-														? Message.ChangedHarness({ harness: value })
-														: undefined,
-												)
-												.children(
-													unavailable
-														? h.option
-																.attrs({ value: "", disabled: "" })
-																.children("Choose an available harness")
-														: null,
-													AGENT_HARNESSES.map((harness) =>
-														h.option
-															.key(harness)
-															.attr("value", harness)
-															.children(harnessLabels[harness]),
-													),
-												),
-										]),
-										Field(
-											h,
-											{
-												id: "agent-model",
-												label: "Model",
-												description:
-													draft.harness === "custom"
-														? "Enter your harness model ID or choose a Checkfu-managed model."
-														: "Choose a suggestion or enter a model ID configured for this deployment.",
-											},
-											(attrs) => [
-												Input(h, { style: ui.code })
-													.attrs({
-														...attrs,
-														required: "",
-														autocomplete: "off",
-														list: "agent-model-suggestions",
-													})
-													.value(draft.model)
-													.on("focus", Message.FindModels())
-													.on("input", ({ value }) =>
-														Message.ChangedText({ field: "model", value }),
-													),
-											],
+										section(
+											"Details",
+											textField(h, "name", "Name", draft.name, true),
+											textField(h, "description", "Description", draft.description ?? "", false),
 										),
-										h.datalist
-											.attr("id", "agent-model-suggestions")
-											.children(
-												suggestions?.items.map(({ id }) =>
-													h.option.key(id).attr("value", id).children(id),
-												),
-											),
-										errorOf(h.queries.models) !== undefined || suggestions?.more._tag === "Failed"
-											? Callout(h, "error", [
-													"Could not load model suggestions. ",
-													Button(h, { variant: "outline", size: "sm" })
-														.on("click", Message.RetryModels())
-														.children("Retry"),
-												])
-											: suggestions === undefined || suggestions.more._tag === "End"
-												? null
-												: Button(h, { size: "sm", variant: "ghost" })
-														.disabled(suggestions.more._tag === "Loading")
-														.on("click", Message.LoadModels())
-														.children("Load more models"),
-										draft.harness === ""
-											? null
-											: Field(
-													h,
-													{
-														id: "agent-model-credential",
-														label: "Model credential",
-														description:
-															keysError === undefined
-																? draft.harness === "custom"
-																	? "Use a saved key with a Checkfu-managed model."
-																	: "Select a saved key for the model’s provider."
-																: "Provider credentials could not be loaded.",
-													},
-													(attrs) => [
-														Select(h)
-															.attrs(attrs)
-															.value(credential)
-															.on("change", ({ value }) =>
-																value === "" || isProviderCredentialId(value)
-																	? Message.ChangedCredential({ id: value || null })
-																	: undefined,
-															)
-															.children(
-																h.option.attr("value", "").children("Deployment credentials"),
-																staleCredential
-																	? h.option
-																			.attr("value", credential)
-																			.children("Unavailable credential")
-																	: null,
-																keys.map((entry) =>
-																	h.option
-																		.key(entry.id)
-																		.attr("value", entry.id)
-																		.children(labelForCredential(entry)),
-																),
-															),
-														h.div.children(
-															h.a
-																.attrs({
-																	href: "/vaults#provider-credentials",
-																	target: "_blank",
-																	rel: "noopener",
-																	...sx(ui.link),
-																})
-																.children("Manage provider keys (new tab)"),
-															Button(h, { type: "button", size: "sm", variant: "ghost" })
-																.disabled(h.queries.keys.waiting)
-																.on("click", Message.RefreshModelKeys())
-																.children("Refresh keys"),
+										section(
+											"Runtime",
+											Field(h, { id: "agent-harness", label: "Harness" }, (attrs) => [
+												Select(h)
+													.attrs(attrs)
+													.value(draft.harness)
+													.on("change", ({ value }) =>
+														isAgentHarness(value)
+															? Message.ChangedHarness({ harness: value })
+															: undefined,
+													)
+													.children(
+														unavailable
+															? h.option
+																	.attrs({ value: "", disabled: "" })
+																	.children("Choose an available harness")
+															: null,
+														AGENT_HARNESSES.map((harness) =>
+															h.option
+																.key(harness)
+																.attr("value", harness)
+																.children(harnessLabels[harness]),
 														),
-													],
-												),
-										Field(h, { id: "agent-system", label: "System prompt" }, (attrs) => [
-											Textarea(h)
-												.attrs({ ...attrs, rows: "8" })
-												.value(draft.system ?? "")
-												.on("input", ({ value }) =>
-													Message.ChangedText({ field: "system", value }),
-												),
-										]),
-										textField(h, "description", "Description", draft.description ?? "", false),
-										Field(
-											h,
-											{
-												id: "agent-replies-only",
-												label: "Replies only",
-												description: "Restrict this version to replies. Tool settings stay saved.",
-											},
-											(attrs) => [
-												h.input
-													.attrs({ type: "checkbox", ...attrs })
-													.checked(draft.repliesOnly)
-													.on("change", ({ checked }) =>
-														Message.ToggledRepliesOnly({ enabled: checked }),
 													),
-											],
+											]),
+											Field(
+												h,
+												{
+													id: "agent-model",
+													label: "Model",
+													description:
+														draft.harness === "custom"
+															? "Enter your harness model ID or choose a Checkfu-managed model."
+															: "Choose a suggestion or enter a model ID configured for this deployment.",
+												},
+												(attrs) => [
+													Input(h, { style: ui.code })
+														.attrs({
+															...attrs,
+															required: "",
+															autocomplete: "off",
+															list: "agent-model-suggestions",
+														})
+														.value(draft.model)
+														.on("focus", Message.FindModels())
+														.on("input", ({ value }) =>
+															Message.ChangedText({ field: "model", value }),
+														),
+												],
+											),
+											h.datalist
+												.attr("id", "agent-model-suggestions")
+												.children(
+													suggestions?.items.map(({ id }) =>
+														h.option.key(id).attr("value", id).children(id),
+													),
+												),
+											errorOf(h.queries.models) !== undefined || suggestions?.more._tag === "Failed"
+												? Callout(h, "error", [
+														"Could not load model suggestions. ",
+														Button(h, { variant: "outline", size: "sm" })
+															.on("click", Message.RetryModels())
+															.children("Retry"),
+													])
+												: suggestions === undefined || suggestions.more._tag === "End"
+													? null
+													: Button(h, { size: "sm", variant: "ghost" })
+															.disabled(suggestions.more._tag === "Loading")
+															.on("click", Message.LoadModels())
+															.children("Load more models"),
+											draft.harness === ""
+												? null
+												: Field(
+														h,
+														{
+															id: "agent-model-credential",
+															label: "Model credential",
+															description:
+																keysError === undefined
+																	? draft.harness === "custom"
+																		? "Use a saved key with a Checkfu-managed model."
+																		: "Select a saved key for the model’s provider."
+																	: "Provider credentials could not be loaded.",
+														},
+														(attrs) => [
+															Select(h)
+																.attrs(attrs)
+																.value(credential)
+																.on("change", ({ value }) =>
+																	value === "" || isProviderCredentialId(value)
+																		? Message.ChangedCredential({ id: value || null })
+																		: undefined,
+																)
+																.children(
+																	h.option.attr("value", "").children("Deployment credentials"),
+																	staleCredential
+																		? h.option
+																				.attr("value", credential)
+																				.children("Unavailable credential")
+																		: null,
+																	keys.map((entry) =>
+																		h.option
+																			.key(entry.id)
+																			.attr("value", entry.id)
+																			.children(labelForCredential(entry)),
+																	),
+																),
+															h.div.children(
+																h.a
+																	.attrs({
+																		href: "/vaults#provider-credentials",
+																		target: "_blank",
+																		rel: "noopener",
+																		...sx(ui.link),
+																	})
+																	.children("Manage provider keys (new tab)"),
+																Button(h, { type: "button", size: "sm", variant: "ghost" })
+																	.disabled(h.queries.keys.waiting)
+																	.on("click", Message.RefreshModelKeys())
+																	.children("Refresh keys"),
+															),
+														],
+													),
 										),
-										...AgentToolFields(h, draft, problemsOf(draft), (draft) =>
-											Message.ChangedDraft({ draft }),
+										section(
+											"Instructions",
+											Field(h, { id: "agent-system", label: "System prompt" }, (attrs) => [
+												Textarea(h)
+													.attrs({ ...attrs, rows: "8" })
+													.value(draft.system ?? "")
+													.on("input", ({ value }) =>
+														Message.ChangedText({ field: "system", value }),
+													),
+											]),
+										),
+										section(
+											"Tools",
+											Field(
+												h,
+												{
+													id: "agent-replies-only",
+													label: "Replies only",
+													description:
+														"Restrict this version to replies. Tool settings stay saved.",
+												},
+												(attrs) => [
+													h.input
+														.attrs({ type: "checkbox", ...attrs })
+														.checked(draft.repliesOnly)
+														.on("change", ({ checked }) =>
+															Message.ToggledRepliesOnly({ enabled: checked }),
+														),
+												],
+											),
+											...AgentToolFields(h, draft, problemsOf(draft), (draft) =>
+												Message.ChangedDraft({ draft }),
+											),
 										),
 									),
 							showYaml && source !== null && source.error !== null
@@ -728,15 +748,15 @@ export const AgentForm = Html.component({
 										},
 									})
 								: null,
-							h.div.attrs(sx(styles.row)).children(
-								Button(h, { type: "submit" })
-									.disabled(!canSubmit(model, h.props.current))
-									.children(base === null ? "Create agent" : "Save new version"),
+							h.div.attrs(sx(styles.formActions)).children(
 								base === null
 									? null
 									: Button(h, { variant: "ghost" })
 											.on("click", Message.Cancel())
 											.children("Cancel"),
+								Button(h, { type: "submit" })
+									.disabled(!canSubmit(model, h.props.current))
+									.children(base === null ? "Create agent" : "Save new version"),
 							),
 						),
 				)

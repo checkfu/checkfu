@@ -49,8 +49,10 @@ it("preserves a shareable status across empty pages, navigation and refresh", as
 		]),
 	)
 	await page.navigate("/sessions?status=unknown")
-	await page.findByText("No sessions yet.")
-	expect(page.getByRole("combobox", { name: "Status" })).toHaveProperty("value", "")
+	await page.findByRole("heading", { name: "Start your first session" })
+	const start = page.getByRole("link", { name: "New session" })
+	expect(start.getAttribute("href")).toBe("/sessions/new")
+	expect(page.queryByRole("combobox", { name: "Status" })).toBeNull()
 	expect(calls.at(-1)).toEqual({ status: null, page: null })
 
 	await page.unmount()
