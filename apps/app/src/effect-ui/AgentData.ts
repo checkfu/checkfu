@@ -65,6 +65,7 @@ const OpenApiInput = Schema.Union([
 export const Draft = Schema.Struct({
 	name: Schema.String,
 	harness: Schema.Literals(["", ...AGENT_HARNESSES]),
+	repliesOnly: Schema.Boolean,
 	model: Schema.String,
 	modelCredential: Schema.optional(Schema.NullOr(Schema.String)),
 	system: Schema.NullOr(Schema.String),

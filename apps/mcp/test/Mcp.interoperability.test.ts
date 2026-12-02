@@ -398,7 +398,11 @@ describe("independent MCP SDK interoperability", () => {
 						const create = {
 							name: "agents_createAgent",
 							arguments: {
-								body: { name: "Reading list reviewer", model: "reading-list-model" },
+								body: {
+									name: "Reading list reviewer",
+									model: "reading-list-model",
+									replies_only: true,
+								},
 								idempotency_key: "recover-the-reading-list",
 							},
 						}
@@ -406,7 +410,9 @@ describe("independent MCP SDK interoperability", () => {
 						expect(lostReply).toBe(true)
 						expect(response.isError).toBe(true)
 						const beforeRetry = await inspector.agents.list()
-						expect(beforeRetry.data).toMatchObject([{ name: "Reading list reviewer", version: 1 }])
+						expect(beforeRetry.data).toMatchObject([
+							{ name: "Reading list reviewer", version: 1, replies_only: true },
+						])
 						expect(JSON.stringify(response.content)).toContain(
 							"Retry this tool with the same arguments and idempotency_key.",
 						)
