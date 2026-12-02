@@ -888,7 +888,7 @@ it(
 		}),
 )
 
-const recoveredAgent = { name: "Reading list helper", model: "gpt-6.2-sol" }
+const recoveredAgent = { name: "Reading list helper", model: "gpt-6.2-sol", replies_only: true }
 const changedAgent = { ...recoveredAgent, name: "A different reading list" }
 const recoveryKey = "recover-original-agent-create"
 
@@ -917,6 +917,7 @@ const recoverCreate = (attempts: number, exercise: (url: string) => Promise<stri
 				id,
 				name: recoveredAgent.name,
 				model: { id: recoveredAgent.model },
+				replies_only: recoveredAgent.replies_only,
 				version: 1,
 			})
 		},
@@ -992,6 +993,7 @@ it(
 					name,
 					"--model",
 					recoveredAgent.model,
+					"--replies-only",
 					"--idempotency-key",
 					recoveryKey,
 				)
@@ -1053,7 +1055,7 @@ it(
 			const lock = join(project, "checkfu-lock.json")
 			await mkdir(dirname(source), { recursive: true })
 			const writeAgent = (name: string) =>
-				writeFile(source, `name: ${name}\nmodel: ${recoveredAgent.model}\n`)
+				writeFile(source, `name: ${name}\nmodel: ${recoveredAgent.model}\nreplies_only: true\n`)
 			const apply = (...flags: Array<string>) =>
 				runRecoveryCli(url, project, "apply", "./agents", "--yes", ...flags)
 			await writeAgent(recoveredAgent.name)
