@@ -109,8 +109,8 @@ export const makeWebhookDeliveryStoreMemory = (options: MemoryWebhookDeliveryOpt
 	): Effect.Effect<WebhookDeliveryRecord, WebhookDeliveryStoreError> =>
 		Effect.gen(function* () {
 			const nowMillis = yield* Clock.currentTimeMillis
-			const { engine } = entryFor(webhookId)
-			const { record } = yield* engine.enqueue(input, nowMillis)
+			const { engine, storage } = entryFor(webhookId)
+			const { record } = yield* storage.transaction(engine.enqueue(input, nowMillis))
 			if (autoDrain) {
 				yield* drainEndpoint(webhookId, webhooks, mac, masterKeyService)
 			}
@@ -154,7 +154,9 @@ export const makeWebhookDeliveryStoreMemory = (options: MemoryWebhookDeliveryOpt
 							return null
 						}
 						const nowMillis = yield* Clock.currentTimeMillis
-						const res = yield* entry.engine.redeliver(deliveryId, newDeliveryId, nowMillis)
+						const res = yield* entry.storage.transaction(
+							entry.engine.redeliver(deliveryId, newDeliveryId, nowMillis),
+						)
 						if (res === null) {
 							return null
 						}
