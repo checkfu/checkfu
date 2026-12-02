@@ -4,7 +4,7 @@ import { Logo } from "../effect-ui/Logo.ts"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Redacted, Schema } from "effect"
 import { signIn } from "../api.ts"
@@ -32,7 +32,11 @@ const styles = stylex.create({
 	},
 	logo: { height: 24, width: "auto", alignSelf: "flex-start" },
 	title: { fontSize: "1.5rem", letterSpacing: "-0.028em", fontWeight: 600 },
+	helpSummary: { cursor: "pointer" },
+	helpText: { marginTop: space.sm, overflowWrap: "anywhere" },
 })
+
+const SignInKey = Html.ref("SignIn.key", "input")
 
 const SignInMessage = UiSchema.TaggedEnum({
 	SubmittedKey: { key: Schema.Redacted(Schema.String) },
@@ -72,7 +76,8 @@ export const SignIn = Html.component({
 		update: {
 			SubmittedKey: ($, { key }) => $.evolve({ error: null }).run(Authenticate.make({ key })),
 			SucceededAuthenticate: ($) => $.run(Navigate.make({ href: $.props.redirect ?? "/sessions" })),
-			FailedAuthenticate: ($, { message }) => $.evolve({ error: message }),
+			FailedAuthenticate: ($, { message }) =>
+				$.evolve({ error: message }).run(HtmlCommand.focus(SignInKey, () => Component.noop)),
 		},
 		view: (h, { error }) =>
 			h.main.attrs(sx(styles.main)).children(
@@ -89,22 +94,44 @@ export const SignIn = Html.component({
 							{
 								id: "sign-in-key",
 								label: "API key",
-								description: "Use the CHECKFU_API_KEY from your Checkfu deployment.",
 								...(error === null ? {} : { error }),
 							},
 							(attrs) => [
-								Input(h, { invalid: error !== null }).attrs({
-									...attrs,
-									type: "password",
-									autocomplete: "current-password",
-									name: "key",
-									required: "",
-								}),
+								Input(h, { invalid: error !== null })
+									.ref(SignInKey)
+									.attrs({
+										...attrs,
+										type: "password",
+										autocomplete: "current-password",
+										name: "key",
+										required: "",
+									}),
 							],
 						),
 						Button(h, { type: "submit", style: ui.fullWidth })
 							.disabled(h.isRunning(Authenticate))
-							.children("Sign in"),
+							.children(h.isRunning(Authenticate) ? "Signing in…" : "Sign in"),
+						h.details
+							.attrs(sx(ui.hint))
+							.children(
+								h.summary.attrs(sx(styles.helpSummary)).children("Find your API key"),
+								h.p
+									.attrs(sx(styles.helpText))
+									.children(
+										"After ",
+										h.code.children("checkfu deploy"),
+										", open the file listed next to API key in the deploy output and use its ",
+										h.code.children("api_key"),
+										" value.",
+									),
+								h.p
+									.attrs(sx(styles.helpText))
+									.children(
+										"If you set up Checkfu yourself, use the ",
+										h.code.children("CHECKFU_API_KEY"),
+										" set on this deployment.",
+									),
+							),
 					),
 			),
 	})

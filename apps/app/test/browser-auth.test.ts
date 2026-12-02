@@ -65,7 +65,11 @@ it.skipIf(!required && !chrome)(
 						await evaluate<string>(`new URLSearchParams(location.search).get("redirect")`),
 					).toBe(destination)
 					const submitSignIn = () =>
-						evaluate<void>(`document.querySelector('button[type="submit"]').click()`)
+						evaluate<void>(`(() => {
+							const submit = document.querySelector('button[type="submit"]')
+							submit.focus()
+							submit.click()
+						})()`)
 					const sessionStatus = () =>
 						evaluate<number>(
 							`fetch("/auth/session", { cache: "no-store" }).then(response => response.status)`,
@@ -77,6 +81,41 @@ it.skipIf(!required && !chrome)(
 							evaluate<boolean>(`document.body.innerText.includes("That key was not accepted.")`),
 						"the wrong-key error",
 					)
+					await until(
+						() =>
+							evaluate<boolean>(`(() => {
+								const key = document.getElementById("sign-in-key")
+								return document.activeElement === key && key?.getAttribute("aria-invalid") === "true" &&
+									key.getAttribute("aria-describedby")?.includes("sign-in-key-error")
+							})()`),
+						"keyboard focus and the announced key error",
+					)
+					expect(
+						await evaluate<boolean>(`(() => {
+							const help = document.querySelector("details summary")
+							if (!help || help.textContent !== "Find your API key" || help.parentElement.open) return false
+							help.focus()
+							return document.activeElement === help
+						})()`),
+					).toBe(true)
+					await send("Input.dispatchKeyEvent", {
+						type: "keyDown",
+						text: "\r",
+						key: "Enter",
+						code: "Enter",
+						windowsVirtualKeyCode: 13,
+					})
+					await send("Input.dispatchKeyEvent", {
+						type: "keyUp",
+						key: "Enter",
+						code: "Enter",
+						windowsVirtualKeyCode: 13,
+					})
+					expect(
+						await evaluate<ReadonlyArray<string>>(`
+							[...document.querySelectorAll("details[open] code")].map(code => code.textContent)
+						`),
+					).toEqual(["checkfu deploy", "api_key", "CHECKFU_API_KEY"])
 					expect(await sessionStatus()).toBe(401)
 					expect(apiRequests).toBe(0)
 					expect(await evaluate<string>("location.pathname")).toBe("/sign-in")
@@ -84,7 +123,11 @@ it.skipIf(!required && !chrome)(
 						await evaluate<string>(`new URLSearchParams(location.search).get("redirect")`),
 					).toBe(destination)
 
-					await evaluate<void>(`document.querySelector('input[name="key"]').select()`)
+					await evaluate<void>(`(() => {
+						const key = document.getElementById("sign-in-key")
+						key.focus()
+						key.select()
+					})()`)
 					await send("Input.insertText", { text: key })
 					await submitSignIn()
 					await until(
