@@ -19,6 +19,7 @@ const workspace = (
 	const saved: Array<string> = []
 	const artifacts: Array<{ name: string; paths: ReadonlyArray<string> }> = []
 	const reads: Array<[string, number]> = []
+	const sourceChecks: Array<{ mount: string; paths: ReadonlyArray<string> }> = []
 	const ports: ArtifactToolPorts = {
 		capture: (directory) => ({
 			list: async () => {
@@ -52,6 +53,10 @@ const workspace = (
 					: new Uint8Array(Math.min(fileSize(entry), limit))
 			},
 		}),
+		checkSource: async (mount, paths) => {
+			sourceChecks.push({ mount, paths })
+			return { ok: true }
+		},
 		saveFile: async ({ directory, path }) => {
 			expect(directory).toMatch(/^\/(workspace|mnt\/session\/outputs)/)
 			saved.push(path)
@@ -69,7 +74,7 @@ const workspace = (
 		},
 		...over,
 	}
-	return { ports, saved, artifacts, reads }
+	return { ports, saved, artifacts, reads, sourceChecks }
 }
 
 const textOf = (result: Awaited<ReturnType<typeof saveArtifact>>) =>
@@ -77,7 +82,7 @@ const textOf = (result: Awaited<ReturnType<typeof saveArtifact>>) =>
 
 describe("the save_artifact tool", () => {
 	it("saves every file under the directory by its path inside it, in order, then the artifact", async () => {
-		const { ports, saved, artifacts } = workspace(
+		const { ports, saved, artifacts, sourceChecks } = workspace(
 			new Map([
 				["/workspace/site/index.html", 10],
 				["/workspace/site/assets/app.js", 20],
@@ -90,10 +95,11 @@ describe("the save_artifact tool", () => {
 		expect(textOf(result)).toBe('Saved "Site" as artifact art_1, version 1, with 3 files.')
 		expect(saved).toEqual(["assets/app.js", "assets/img/logo.png", "index.html"])
 		expect(artifacts).toEqual([{ name: "Site", paths: saved }])
+		expect(sourceChecks).toEqual([])
 	})
 
 	it("saves an attached source with no additional files", async () => {
-		const { ports, saved } = workspace(new Map([["/workspace/site/", 0]]))
+		const { ports, saved, sourceChecks } = workspace(new Map([["/workspace/site/", 0]]))
 		const saveFrom = async (_name: string, entries: ReadonlyArray<unknown>, source: string) => {
 			expect(entries).toEqual([])
 			expect(source).toBe("/mnt/artifacts/template")
@@ -106,6 +112,67 @@ describe("the save_artifact tool", () => {
 		expect(result.isError).toBe(false)
 		expect(textOf(result)).toBe('Saved "Dashboard" as artifact art_1, version 1, with 2 files.')
 		expect(saved).toEqual([])
+		expect(sourceChecks).toEqual([])
+	})
+
+	it("sends normalized source and file metadata before making any File save", async () => {
+		const { ports, saved, artifacts, reads } = workspace(
+			new Map([
+				["/workspace/site/report.md", 10],
+				["/workspace/site/index.html", 20],
+			]),
+		)
+		const result = await saveArtifact(
+			{ name: "Site", directory: "/workspace/site", made_from: "/mnt/artifacts//template/." },
+			{
+				...ports,
+				checkSource: async (source, paths) => {
+					expect(source).toBe("/mnt/artifacts/template")
+					expect(paths).toEqual(["index.html", "report.md"])
+					return { ok: false, message: "index.html comes from the source." }
+				},
+			},
+		)
+		expect(result.isError).toBe(true)
+		expect(textOf(result)).toBe("index.html comes from the source.")
+		expect([reads, saved, artifacts]).toEqual([[], [], []])
+	})
+
+	it("makes no saves when the source check fails to return a result", async () => {
+		const { ports, saved, artifacts } = workspace(new Map([["/workspace/site/report.md", 10]]), {
+			checkSource: async () => {
+				throw new Error("Connection lost")
+			},
+		})
+		const result = await saveArtifact(
+			{ name: "Report", directory: "/workspace/site", made_from: "/mnt/artifacts/template" },
+			ports,
+		)
+		expect(result.isError).toBe(true)
+		expect(textOf(result)).toBe("Checking the source artifact failed; try again.")
+		expect([saved, artifacts]).toEqual([[], []])
+	})
+
+	it("makes no saves if interrupted while waiting for the source check", async () => {
+		const started = Promise.withResolvers<void>()
+		const checked = Promise.withResolvers<{ ok: true }>()
+		const { ports, saved, artifacts } = workspace(new Map([["/workspace/site/report.md", 10]]), {
+			checkSource: () => {
+				started.resolve()
+				return checked.promise
+			},
+		})
+		const stopping = new AbortController()
+		const result = saveArtifact(
+			{ name: "Report", directory: "/workspace/site", made_from: "/mnt/artifacts/template" },
+			ports,
+			stopping.signal,
+		)
+		await started.promise
+		stopping.abort()
+		checked.resolve({ ok: true })
+		await expect(result).rejects.toMatchObject({ name: "AbortError" })
+		expect([saved, artifacts]).toEqual([[], []])
 	})
 
 	it("says when nothing changed", async () => {

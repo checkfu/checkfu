@@ -34,6 +34,7 @@ const expected = {
 	artifactMounts: ["harness", []],
 	artifactFiles: ["harness", []],
 	artifactRead: ["harness", null],
+	sessionArtifactSourceCheck: ["harness", idle],
 	sessionFileSave: ["harness", idle],
 	sessionArtifactSave: ["harness", idle],
 	sessionArtifactData: ["harness", idle],

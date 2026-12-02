@@ -19,6 +19,12 @@ export const SavedSessionFile = Schema.Union([
 ])
 export type SavedSessionFile = typeof SavedSessionFile.Type
 
+const CheckedSessionArtifactSource = Schema.Union([
+	Schema.Struct({ ok: Schema.Literal(true) }),
+	Refused,
+])
+export type CheckedSessionArtifactSource = typeof CheckedSessionArtifactSource.Type
+
 const isArtifactPath = Schema.is(ArtifactPath)
 
 export const isArtifactCaptureDirectory = (directory: string): boolean =>
@@ -74,6 +80,15 @@ export const SessionDataResult = Schema.Union([
 export type SessionDataResult = typeof SessionDataResult.Type
 
 export const SessionArtifactToolCalls = {
+	sessionArtifactSourceCheck: {
+		args: Schema.Tuple([
+			Session,
+			Turn,
+			Schema.String,
+			Schema.Array(Schema.String).check(Schema.isMaxLength(MAX_TOOL_ARTIFACT_FILES)),
+		]),
+		result: CheckedSessionArtifactSource,
+	},
 	sessionFileSave: {
 		args: Schema.Tuple([Session, Turn, ArtifactCapturePath, Schema.Uint8Array]),
 		result: SavedSessionFile,

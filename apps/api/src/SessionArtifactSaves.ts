@@ -36,6 +36,7 @@ import * as Predicate from "effect/Predicate"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
+import { fileUnderAnother } from "./Artifacts/ArtifactFiles.ts"
 import { DocumentCalls, DocumentRefused, isDocumentRefused } from "./ArtifactData/DocumentCalls.ts"
 import { sessionFileId } from "./Files/OutputsSaverLive.ts"
 import { SessionResources } from "./SessionResources.ts"
@@ -43,10 +44,12 @@ import { makeStoreFile } from "./Files/StoreFile.ts"
 import {
 	artifactReads,
 	artifactWrites,
+	checkSourceArtifactPaths,
 	resolveFiles,
 	startedFrom,
 } from "./Http/ArtifactsHandlers.ts"
 import type { ResolvedFiles } from "./Http/ArtifactsHandlers.ts"
+import { reject } from "./Http/HttpHelpers.ts"
 import {
 	isArtifactCaptureDirectory,
 	MAX_TOOL_ARTIFACT_FILE_BYTES,
@@ -55,6 +58,7 @@ import {
 	SessionArtifactToolCalls,
 } from "./Workspace/SessionArtifactTool.ts"
 import type {
+	CheckedSessionArtifactSource,
 	SavedSessionArtifact,
 	SavedSessionFile,
 	SessionDataRequest,
@@ -65,6 +69,15 @@ const DEFAULT_CONTENT_TYPE = "application/octet-stream"
 const MAX_ATTEMPTS = 4
 const FILE_COPIES = [0, 1, 2, 3] as const
 const RETRY_PAUSE = "20 millis"
+const ARTIFACT_FILE_COUNT = `An artifact holds 1 to ${MAX_TOOL_ARTIFACT_FILES} files.`
+const ARTIFACT_SIZE_LIMITS = "The files exceed the artifact size limits."
+
+const exceedsToolSizeLimits = (
+	files: ReadonlyArray<{ readonly size: number }>,
+	totalBytes: number,
+) =>
+	totalBytes > MAX_TOOL_ARTIFACT_TOTAL_BYTES ||
+	files.some(({ size }) => size > MAX_TOOL_ARTIFACT_FILE_BYTES)
 
 class SaveRetry extends Data.TaggedError("SaveRetry") {}
 
@@ -78,6 +91,7 @@ const isSessionId = Schema.is(SessionId)
 const isFileId = Schema.is(FileId)
 const isFileSave = Schema.is(SessionArtifactToolCalls.sessionFileSave.args)
 const isArtifactSave = Schema.is(SessionArtifactToolCalls.sessionArtifactSave.args)
+const isArtifactSourceCheck = Schema.is(SessionArtifactToolCalls.sessionArtifactSourceCheck.args)
 
 const refused = (message: string) => ({ ok: false as const, message })
 
@@ -148,6 +162,22 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 			if (state._tag !== "Running" || state.turn !== turn || state.interrupted) {
 				return refused("The turn is no longer running.")
 			}
+		})
+
+	const sourceArtifact = (sessionId: string, madeFrom: string) =>
+		Effect.gen(function* () {
+			const source = artifactsOf(yield* resourcesOf(sessionId)).find(
+				(mount) => mount.mount_path === madeFrom,
+			)
+			if (source === undefined) {
+				return yield* reject(
+					400,
+					`${madeFrom} is not an artifact attached to this session. made_from takes the mount path of one, such as ${ARTIFACT_MOUNT_ROOT}/document.`,
+				)
+			}
+			const id = ArtifactId.make(source.artifact_id)
+			yield* requireActive(id)
+			return { id, version: source.version, manifest: yield* loadManifest(id, source.manifest) }
 		})
 
 	const documents = yield* DocumentCalls
@@ -241,6 +271,45 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 		)
 
 	return {
+		sessionArtifactSourceCheck: (
+			...args: typeof SessionArtifactToolCalls.sessionArtifactSourceCheck.args.Type
+		): Effect.Effect<CheckedSessionArtifactSource> =>
+			explained(
+				"Checking the source artifact",
+				args[0],
+				Effect.gen(function* () {
+					const [sessionId, turn, madeFrom, paths] = args
+					if (
+						!isArtifactSourceCheck(args) ||
+						!isSessionId(sessionId) ||
+						madeFrom === "" ||
+						!paths.every(isArtifactPath)
+					) {
+						return refused("Invalid session artifact source check.")
+					}
+					const ended = yield* stopped(sessionId, turn)
+					if (ended !== undefined) {
+						return ended
+					}
+					const source = yield* sourceArtifact(sessionId, madeFrom)
+					yield* checkSourceArtifactPaths(source.id, source.manifest, paths)
+					const inherited = source.manifest.files
+					if (inherited.length + paths.length > MAX_TOOL_ARTIFACT_FILES) {
+						return refused(ARTIFACT_FILE_COUNT)
+					}
+					const conflict = fileUnderAnother(
+						new Set([...inherited.map(({ path }) => path), ...paths]),
+					)
+					if (conflict !== undefined) {
+						return refused(conflict)
+					}
+					const inheritedBytes = inherited.reduce((total, { size }) => total + size, 0)
+					return exceedsToolSizeLimits(inherited, inheritedBytes)
+						? refused(ARTIFACT_SIZE_LIMITS)
+						: { ok: true as const }
+				}),
+			),
+
 		sessionArtifactData: (
 			...args: typeof SessionArtifactToolCalls.sessionArtifactData.args.Type
 		): Effect.Effect<SessionDataResult> =>
@@ -369,7 +438,7 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 						(entries.length === 0 && madeFrom === "") ||
 						entries.length > MAX_TOOL_ARTIFACT_FILES
 					) {
-						return refused(`An artifact holds 1 to ${MAX_TOOL_ARTIFACT_FILES} files.`)
+						return refused(ARTIFACT_FILE_COUNT)
 					}
 					if (!isArtifactName(name)) {
 						return refused("The artifact needs a name of 1 to 256 characters.")
@@ -399,28 +468,16 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 					let resolved: ResolvedFiles = own
 					let made_from = ""
 					if (madeFrom !== "") {
-						const source = artifactsOf(yield* resourcesOf(sessionId)).find(
-							(mount) => mount.mount_path === madeFrom,
-						)
-						if (source === undefined) {
-							return refused(
-								`${madeFrom} is not an artifact attached to this session. made_from takes the mount path of one, such as ${ARTIFACT_MOUNT_ROOT}/document.`,
-							)
-						}
-						const from = ArtifactId.make(source.artifact_id)
-						yield* requireActive(from)
-						resolved = yield* startedFrom(from, yield* loadManifest(from, source.manifest), own)
-						made_from = encodeMadeFrom({ artifact_id: from, version: source.version })
+						const source = yield* sourceArtifact(sessionId, madeFrom)
+						resolved = yield* startedFrom(source.id, source.manifest, own)
+						made_from = encodeMadeFrom({ artifact_id: source.id, version: source.version })
 					}
 					if (resolved.files.length > MAX_TOOL_ARTIFACT_FILES) {
-						return refused(`An artifact holds 1 to ${MAX_TOOL_ARTIFACT_FILES} files.`)
+						return refused(ARTIFACT_FILE_COUNT)
 					}
 					const built = yield* build(resolved.files)
-					if (
-						built.total_bytes > MAX_TOOL_ARTIFACT_TOTAL_BYTES ||
-						built.manifest.files.some((file) => file.size > MAX_TOOL_ARTIFACT_FILE_BYTES)
-					) {
-						return refused("The files exceed the artifact size limits.")
+					if (exceedsToolSizeLimits(built.manifest.files, built.total_bytes)) {
+						return refused(ARTIFACT_SIZE_LIMITS)
 					}
 					const capabilities = yield* capabilitiesOf(id, built, resolved.sources)
 					const saved = (version: number, changed: boolean) => ({
