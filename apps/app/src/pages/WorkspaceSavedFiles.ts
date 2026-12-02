@@ -3,11 +3,17 @@ import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
-import { Component, UiSchema } from "@effect/ui"
+import { Command, Component, Query, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
-import { Schema } from "effect"
-import { ListWorkspaceItems, ReloadWorkspaceItems } from "../effect-ui/WorkspaceData.ts"
+import { Effect, Option, Schema } from "effect"
+import { apiRequest } from "../api.ts"
+import {
+	CatalogChanged,
+	CollectionError,
+	collectionError,
+	SavedFilesChanged,
+} from "../effect-ui/Collection.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 
 const styles = stylex.create({
@@ -27,10 +33,69 @@ const ChooseMessage = UiSchema.TaggedEnum({
 const Chosen = UiSchema.TaggedEnum({ Picked: { id: Schema.String } })
 const Model = Schema.Struct({ draft: Schema.String, filename: Schema.String })
 const empty = { draft: "", filename: "" }
-const listArgs = ({ filename }: typeof Model.Type) => ({
-	kind: "files" as const,
-	...(filename === "" ? {} : { filename }),
+const SearchKey = { filename: Schema.String }
+const FilePage = Schema.Struct({
+	rows: Schema.Array(
+		Schema.Struct({
+			id: Schema.String,
+			name: Schema.String,
+			size: Schema.Int,
+			origin: Schema.Literals(["Upload", "Session output"]),
+		}),
+	),
+	cursor: Schema.NullOr(Schema.String),
+	next: Schema.NullOr(Schema.String),
 })
+class ListSavedFiles extends Query.InfiniteService<ListSavedFiles>()("dashboard/ListSavedFiles", {
+	args: SearchKey,
+	tags: [CatalogChanged, SavedFilesChanged],
+	page: FilePage,
+	items: (page: typeof FilePage.Type) => page.rows,
+	key: ({ id }) => id,
+	cursor: Schema.String,
+	next: ({ next }, pages) =>
+		next === null || next.trim() === "" || pages.some(({ cursor }) => cursor === next)
+			? Option.none()
+			: Option.some(next),
+	error: CollectionError,
+	staleTime: 0,
+}) {
+	static readonly layer = this.toLayer(({ filename }, cursor) =>
+		Effect.tryPromise({
+			try: async (signal) => {
+				const page = Option.getOrUndefined(cursor)
+				const response = await apiRequest("files.list", {
+					query: {
+						limit: 25,
+						order: "desc",
+						...(page === undefined ? {} : { page }),
+						...(filename === "" ? {} : { filename }),
+					},
+					signal,
+				})
+				return {
+					rows: response.data.map((row) => ({
+						id: row.id,
+						name: row.filename,
+						size: row.size,
+						origin:
+							row.origin.type === "session" ? ("Session output" as const) : ("Upload" as const),
+					})),
+					cursor: page ?? null,
+					next: response.next_page,
+				}
+			},
+			catch: collectionError,
+		}),
+	)
+}
+
+class ReloadSavedFiles extends Command.Service<ReloadSavedFiles>()("dashboard/ReloadSavedFiles", {
+	args: SearchKey,
+	invalidates: (args) => [ListSavedFiles.entry(args)],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
 
 export const WorkspaceSavedFiles = Html.component({
 	name: "WorkspaceSavedFiles",
@@ -41,8 +106,8 @@ export const WorkspaceSavedFiles = Html.component({
 	restore: false,
 	queries: {
 		files: {
-			query: ListWorkspaceItems,
-			args: ({ model }) => listArgs(model),
+			query: ListSavedFiles,
+			args: ({ model }) => ({ filename: model.filename }),
 			dropPrevious: true,
 		},
 	},
@@ -59,7 +124,7 @@ export const WorkspaceSavedFiles = Html.component({
 			Retry: ($) =>
 				valueOf($.queries.files)?.more._tag === "Failed"
 					? $.loadMore("files")
-					: $.run(ReloadWorkspaceItems.make(listArgs($.model))),
+					: $.run(ReloadSavedFiles.make({ filename: $.model.filename })),
 		},
 		view: (h, model) => {
 			const listing = valueOf(h.queries.files)
@@ -115,7 +180,7 @@ export const WorkspaceSavedFiles = Html.component({
 											.key(id)
 											.attr("value", id)
 											.children(
-												`${name} · ${size ?? 0} bytes · ${origin ?? "Upload"}${(names.get(name) ?? 0) > 1 ? ` · ${id}` : ""}`,
+												`${name} · ${size} bytes · ${origin}${(names.get(name) ?? 0) > 1 ? ` · ${id}` : ""}`,
 											),
 									),
 								),
@@ -156,4 +221,4 @@ export const WorkspaceSavedFiles = Html.component({
 			)
 		},
 	})
-	.pipe(Component.provide([ListWorkspaceItems.layer, ReloadWorkspaceItems.layer]))
+	.pipe(Component.provide([ListSavedFiles.layer, ReloadSavedFiles.layer]))

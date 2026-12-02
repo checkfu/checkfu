@@ -157,7 +157,7 @@ it.skipIf(!required && !chrome)(
 								for (const [label, value] of [
 									["Name", "Review saved report"],
 									["Message", "Summarize the attached report."],
-								]) {
+								] as const) {
 									await until(
 										() =>
 											evaluate<boolean>(`(() => {
