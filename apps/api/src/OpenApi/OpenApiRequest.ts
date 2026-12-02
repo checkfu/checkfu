@@ -303,7 +303,11 @@ export const buildRequest = (
 		if (operation.body !== undefined && body !== undefined) {
 			headers.push(["content-type", operation.body.content_type])
 		}
-		headers.push(["accept", "application/json"])
+		// The application range covers vendor JSON media types.
+		headers.push([
+			"accept",
+			"application/json, text/*;q=0.9, application/*;q=0.8, application/octet-stream;q=0",
+		])
 
 		return {
 			method: operation.method.toUpperCase(),

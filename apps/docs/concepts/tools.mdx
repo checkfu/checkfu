@@ -96,6 +96,8 @@ Retrieving the Agent shows its compiled `operations`, including their input sche
 
 Each toolset runs against one `base_url`. When you omit it, Checkfu pins the first top-level server with a public HTTPS URL and no variables. An operation that overrides that list, either directly or through its path, must offer the same origin and path prefix. The operation's own server list takes precedence over its path's list. To target a different prefix or environment, select a compatible group with `include` and set its intended `base_url` explicitly.
 
+OpenAPI calls prefer `application/json`, followed by text and then other application formats, including vendor JSON. A server that serves only `application/octet-stream` can answer with `406 Not Acceptable`.
+
 A required query parameter must produce at least one query pair. Supply at least one item for an exploded array or one property for an exploded object, including `deepObject`. If the endpoint accepts an explicit empty collection as JSON, declare the parameter with `content: { "application/json": ... }` so the request can carry `[]` or `{}`.
 
 If an expected operation is missing from `operations`, check the toolset's `include` filter in the Agent definition first. To diagnose an included operation, try the same inline document on a separate Agent and replace the entire filter with `"include": { "operations": ["upload_csv"] }`. Use the normalized operation name. For example, the operation ID `upload-csv` becomes `upload_csv`. If no selected operation is callable, creation fails and the inline error can identify the method, path, and reason. For a remote document, this error omits those details. If you have access to the source, use a local copy as an inline document to diagnose it.

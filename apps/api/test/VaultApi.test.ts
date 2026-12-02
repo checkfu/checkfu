@@ -1,11 +1,15 @@
 import { describe, expect, it } from "@effect/vitest"
-import type { CredentialAuth } from "@checkfu/sdk/Schemas"
+import type { CredentialAuth, OpenApiOperation } from "@checkfu/sdk/Schemas"
+import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
 import { makeVaultApi } from "../src/Connection/VaultApi.ts"
 import { makeVaultMcp } from "../src/Connection/VaultMcp.ts"
 import type { HeldSecret } from "../src/Connection/SecretCustody.ts"
-import { MAX_API_RESPONSE_BYTES, outcomeOf } from "../src/OpenApi/OpenApiCall.ts"
+import { ApiAnswer, MAX_API_RESPONSE_BYTES, outcomeOf } from "../src/OpenApi/OpenApiCall.ts"
 import type { ApiRequest } from "../src/OpenApi/OpenApiCall.ts"
+import { buildRequest } from "../src/OpenApi/OpenApiRequest.ts"
 import { CREDENTIAL_HEADER } from "../src/Workspace/MachineCredentials.ts"
+import { negotiateResponse } from "./helpers/NegotiateResponse.ts"
 
 const TOKEN = "sk_live_secretvalue123"
 
@@ -30,13 +34,14 @@ const utf16Bytes = (input: string) =>
 		}),
 	)
 
-const recording = (answer: () => Response = () => Response.json({ ok: true })) => {
+const recording = (answer: (request: Request) => Response = () => Response.json({ ok: true })) => {
 	const sent: Array<Request> = []
 	return {
 		sent,
 		fetch: (async (input: RequestInfo | URL) => {
-			sent.push(input as Request)
-			return answer()
+			const request = input as Request
+			sent.push(request)
+			return answer(request)
 		}) as typeof fetch,
 	}
 }
@@ -47,6 +52,16 @@ const request = (url: string, extra: Partial<ApiRequest> = {}): ApiRequest => ({
 	headers: [["accept", "application/json"]],
 	...extra,
 })
+
+const report: OpenApiOperation = {
+	name: "readReport",
+	description: "Read the report status.",
+	method: "get",
+	path: "/reports",
+	parameters: [],
+	input_schema: {},
+}
+const decodeAnswer = Schema.decodeUnknownSync(ApiAnswer)
 
 describe("an API operation called with a vault credential", () => {
 	it("cancels a call before dispatch or while its body is streaming", async () => {
@@ -102,6 +117,42 @@ describe("an API operation called with a vault credential", () => {
 		expect(sent[0]?.headers.get(CREDENTIAL_HEADER)).toBeNull()
 		expect(sent[0]?.headers.get("accept-encoding")).toBe("identity")
 		expect(sent[0]?.redirect).toBe("manual")
+	})
+
+	it.each([
+		{ type: "application/json", body: '"ready"', expected: '"ready"', structured: true },
+		{ type: "text/plain", body: `${TOKEN} ready`, expected: "[redacted] ready", structured: false },
+		{ type: "application/vnd.report+json", body: '"ready"', expected: '"ready"', structured: true },
+	])("negotiates $type through the vault once", async ({ type, body, expected, structured }) => {
+		const operation = structured ? { ...report, output_schema: { type: "string" } } : report
+		const built = await Effect.runPromise(buildRequest(operation, {}, "https://api.example.com/v1"))
+		const { sent, fetch } = recording((request) => negotiateResponse(request, [{ type, body }]))
+		const answer = decodeAnswer(await makeVaultApi(holding, fetch)("vcrd_1", built))
+		expect(sent).toHaveLength(1)
+		expect(sent[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`)
+		expect(sent[0]?.headers.get("accept")).toBe(
+			new Headers(built.headers.map(([name, value]) => [name, value])).get("accept"),
+		)
+		expect(answer).toMatchObject({ status: 200, body: expected, content_type: type })
+		expect(outcomeOf(operation, answer)).toEqual({
+			ok: true,
+			content: [{ type: "text", text: `HTTP 200\ncontent-type: ${type}\n\n${expected}` }],
+			isError: false,
+			...(structured ? { structuredContent: "ready" } : {}),
+		})
+	})
+
+	it("returns an authentic negotiation failure through the vault without retrying", async () => {
+		const built = await Effect.runPromise(buildRequest(report, {}, "https://api.example.com/v1"))
+		const { sent, fetch } = recording((request) =>
+			negotiateResponse(request, [
+				{ type: "application/octet-stream", body: new Uint8Array([255, 0]) },
+			]),
+		)
+		const answer = decodeAnswer(await makeVaultApi(holding, fetch)("vcrd_1", built))
+		expect(answer).toMatchObject({ ok: true, status: 406, body: "No acceptable representation." })
+		expect(outcomeOf(report, answer)).toMatchObject({ ok: true, isError: true })
+		expect(sent).toHaveLength(1)
 	})
 
 	it("refuses an address outside the credential's scope before sending anything", async () => {

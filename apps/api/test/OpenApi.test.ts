@@ -1338,7 +1338,10 @@ describe("buildRequest", () => {
 			)
 			expect(request.headers).toEqual([
 				["x-trace", "t"],
-				["accept", "application/json"],
+				[
+					"accept",
+					"application/json, text/*;q=0.9, application/*;q=0.8, application/octet-stream;q=0",
+				],
 			])
 		}),
 	)
