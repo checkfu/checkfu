@@ -187,6 +187,7 @@ export const meteredModelStream = (
 	let skipLineFeed = false
 	let usage: Schema.JsonObject = {}
 	let sawTerminalDelta = false
+	let chatStopped = false
 	let chatFailed = false
 	let terminalOutput: number | undefined
 	const isChatCompletion = provider === "openai-completions"
@@ -265,19 +266,19 @@ export const meteredModelStream = (
 			usage = event["usage"]
 		}
 		const choices = event["choices"]
+		let hasFinishReason = false
 		if (Array.isArray(choices)) {
 			for (const choice of choices as ReadonlyArray<unknown>) {
-				if (isObject(choice) && typeof choice["finish_reason"] === "string") {
-					return choice["finish_reason"]
-				}
+				const reason = isObject(choice) ? choice["finish_reason"] : undefined
+				hasFinishReason ||= typeof reason === "string"
+				chatStopped = reason === "stop"
 			}
 		}
-		return undefined
+		return hasFinishReason
 	}
 	const finishChat = async (
 		controller: ReadableStreamDefaultController<Uint8Array>,
 		frame: Uint8Array,
-		reason: string,
 	) => {
 		// A client can close on finish_reason. Retain the terminal frames until the
 		// provider's following usage trailer has been read and its receipt settled.
@@ -317,7 +318,7 @@ export const meteredModelStream = (
 		if (!options.active()) {
 			throw new Error("The engine step has ended.")
 		}
-		if (doneFrame || (reason === "stop" && !chatFailed)) {
+		if (doneFrame || (chatStopped && !chatFailed)) {
 			options.complete?.()
 		}
 		for (const bytes of tail) {
@@ -379,12 +380,9 @@ export const meteredModelStream = (
 					options.event?.(event)
 					const type = event["type"]
 					const part = event["message"]
-					if (isChatCompletion) {
-						const reason = observeChatFrame(event)
-						if (reason !== undefined) {
-							await finishChat(controller, bytes, reason)
-							return
-						}
+					if (isChatCompletion && observeChatFrame(event)) {
+						await finishChat(controller, bytes)
+						return
 					}
 					if (type === "message_start" && isObject(part) && isObject(part["usage"])) {
 						usage = part["usage"]
