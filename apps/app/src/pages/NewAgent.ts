@@ -1,12 +1,15 @@
 import { PageHeader } from "@checkfu/ui/collection"
 import { sx } from "@checkfu/ui/sx"
-import { UiSchema } from "@effect/ui"
+import { Component, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Schema } from "effect"
 import { agentStyles } from "../agent-styles.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
 import { Navigate } from "../effect-ui/Navigation.ts"
-import { AgentForm } from "./AgentForm.ts"
+
+const AgentForm = Component.lazy("NewAgentForm", () =>
+	import("./AgentForm.ts").then(({ AgentForm }) => AgentForm),
+)
 
 const Message = UiSchema.TaggedEnum({ Back: {}, Created: { id: Schema.String } })
 type Message = typeof Message.Type
@@ -31,6 +34,10 @@ export const NewAgent = Html.component({
 			AgentForm(h, {
 				props: { current: null },
 				onEmit: { Saved: Message.Created, Cancelled: () => Message.Back() },
+				fallback: (result) =>
+					h.p
+						.attr("role", result._tag === "Failure" ? "alert" : "status")
+						.children(result._tag === "Failure" ? "Could not load the editor." : "Loading editor…"),
 			}),
 		),
 })

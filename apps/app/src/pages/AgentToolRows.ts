@@ -7,7 +7,7 @@ import { UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Schema } from "effect"
 import { isPolicy } from "../agent-draft.ts"
-import type { CustomToolDraft, Policy, ServerDraft } from "../agent-draft.ts"
+import type { CustomToolDraft, CustomToolProblem, Policy, ServerDraft } from "../agent-draft.ts"
 import { toolStyles as styles } from "../agent-styles.ts"
 import { Plus } from "../effect-ui/Collection.ts"
 import {
@@ -191,11 +191,15 @@ function CustomToolFields<M>(
 	h: Html.H<M>,
 	tool: CustomToolDraft,
 	index: number,
-	problem: string | undefined,
+	problem: CustomToolProblem | undefined,
 	change: (tool: CustomToolDraft) => M,
 	removeMessage: M,
 ) {
 	const id = `agent-custom-tool-${index}`
+	const errorFor = (field: CustomToolProblem["field"]) =>
+		problem?.field === field ? problem.message : undefined
+	const descriptionError = errorFor("description")
+	const schemaError = errorFor("schema")
 	return h.div
 		.key(String(index))
 		.attrs(sx(styles.toolCard))
@@ -204,25 +208,34 @@ function CustomToolFields<M>(
 				textField(h, `${id}-name`, "Name", tool.name, (name) => change({ ...tool, name }), {
 					placeholder: "lookup_customer",
 					width: ui.fill,
-					error: problem,
+					error: errorFor("name"),
 				}),
 				remove(h, `Remove ${tool.name || "this tool"}`, removeMessage),
 			),
-			Field(h, { id: `${id}-description`, label: "Description" }, (attrs) => [
-				Input(h)
-					.attrs({ ...attrs, required: "" })
-					.value(tool.description)
-					.on("input", ({ value }) => change({ ...tool, description: value })),
-			]),
+			Field(
+				h,
+				{
+					id: `${id}-description`,
+					label: "Description",
+					...(descriptionError === undefined ? {} : { error: descriptionError }),
+				},
+				(attrs) => [
+					Input(h, { invalid: descriptionError !== undefined })
+						.attrs({ ...attrs, required: "" })
+						.value(tool.description)
+						.on("input", ({ value }) => change({ ...tool, description: value })),
+				],
+			),
 			Field(
 				h,
 				{
 					id: `${id}-schema`,
 					label: "Input schema",
 					description: "JSON Schema for the arguments the model sends.",
+					...(schemaError === undefined ? {} : { error: schemaError }),
 				},
 				(attrs) => [
-					Textarea(h, { style: ui.codeSmall })
+					Textarea(h, { style: ui.codeSmall, invalid: schemaError !== undefined })
 						.attrs({ ...attrs, rows: "6", spellcheck: "false" })
 						.value(tool.schema)
 						.on("input", ({ value }) => change({ ...tool, schema: value })),
@@ -260,7 +273,12 @@ export const AgentCustomToolRow = Html.component({
 	props: Schema.Struct({
 		tool: CustomDraftSchema,
 		index: Schema.Finite,
-		problem: Schema.optionalKey(Schema.String),
+		problem: Schema.optionalKey(
+			Schema.Struct({
+				field: Schema.Literals(["name", "description", "schema"]),
+				message: Schema.String,
+			}),
+		),
 	}),
 	model: Schema.Null,
 	message: CustomMessage,

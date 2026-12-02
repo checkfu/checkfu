@@ -2,17 +2,17 @@ import { metadataEdits, metadataMap } from "./agent-draft-write.ts"
 import type { ResourceMetadata } from "@checkfu/sdk/Schemas"
 import type { JsonAgent } from "@checkfu/sdk/client"
 import {
+	parseCustomToolSchema,
 	same,
 	toolKey,
-	parseSchema,
 	duplicates,
 	exactOrTrimmed,
 	serverOf,
 	toolsetOf,
-	customToolOf,
+	customToolFieldsOf,
 	draftOf,
 } from "./agent-draft.ts"
-import type { AgentDraft, CustomToolDraft, ServerDraft, StoredCustomTool } from "./agent-draft.ts"
+import type { AgentDraft, CustomToolDraft, ServerDraft } from "./agent-draft.ts"
 
 const FIELDS = ["name", "harness", "model", "system", "description", "repliesOnly"] as const
 
@@ -214,21 +214,30 @@ const reconcileOrder = (
 	}
 }
 
-const customDefinition = ({ description, input_schema }: StoredCustomTool) => ({
+const schemaValue = (text: string) => {
+	const parsed = parseCustomToolSchema(text)
+	return "error" in parsed ? text : parsed.schema
+}
+
+const customValue = (tool: CustomToolDraft) => ({
+	...customToolFieldsOf(tool),
+	input_schema: schemaValue(tool.schema),
+})
+
+const customDefinition = ({ description, input_schema }: ReturnType<typeof customValue>) => ({
 	description,
 	input_schema,
 })
 
 const equivalent = (left: CustomToolDraft, right: CustomToolDraft) =>
-	same(customDefinition(customToolOf(left)), customDefinition(customToolOf(right)))
+	same(customDefinition(customValue(left)), customDefinition(customValue(right)))
 
 const identifyCustomTools = (
 	base: ReadonlyMap<string, CustomToolDraft>,
 	tools: ReadonlyArray<CustomToolDraft>,
 ) => {
-	const definitions = tools.map((draft) => ({ draft, tool: customToolOf(draft) }))
 	const identified = new Map<string, CustomToolDraft>()
-	const unassigned = definitions.filter(({ draft }) => {
+	const unassigned = tools.filter((draft) => {
 		const saved = draft.stored
 		if (saved === undefined || !same(base.get(toolKey(saved))?.stored, saved)) {
 			return true
@@ -236,8 +245,8 @@ const identifyCustomTools = (
 		identified.set(toolKey(saved), draft)
 		return false
 	})
-	for (const { draft, tool } of unassigned) {
-		const key = toolKey(tool)
+	for (const draft of unassigned) {
+		const key = toolKey(customToolFieldsOf(draft))
 		identified.set(identified.has(key) ? `new:${key}` : key, draft)
 	}
 	const missing = [...base].filter(([key]) => !identified.has(key))
@@ -259,18 +268,16 @@ const identifyCustomTools = (
 
 const customOrder = (draft: AgentDraft, identities: ReadonlyMap<string, CustomToolDraft>) => {
 	const aliases = new Map(
-		[...identities].map(([key, tool]) => [toolKey(tool.stored ?? customToolOf(tool)), key]),
+		[...identities].map(([key, tool]) => [toolKey(tool.stored ?? customToolFieldsOf(tool)), key]),
 	)
 	return draft.toolOrder.map((key) => aliases.get(key) ?? key)
 }
 
 const stored = (tool: CustomToolDraft | undefined) =>
-	tool === undefined
-		? undefined
-		: { ...customToolOf(tool), input_schema: parseSchema(tool.schema) ?? tool.schema }
+	tool === undefined ? undefined : customValue(tool)
 
 const rebaseCustomTools = (before: AgentDraft, draft: AgentDraft, latest: AgentDraft) => {
-	const base = new Map(before.customTools.map((tool) => [toolKey(customToolOf(tool)), tool]))
+	const base = new Map(before.customTools.map((tool) => [toolKey(customToolFieldsOf(tool)), tool]))
 	const mine = identifyCustomTools(base, draft.customTools)
 	const theirs = identifyCustomTools(base, latest.customTools)
 	const overlapping = new Set<string>()
@@ -319,7 +326,7 @@ const rebaseCustomTools = (before: AgentDraft, draft: AgentDraft, latest: AgentD
 					? mineDraft
 					: theirDraft
 				tool = {
-					stored: customToolOf(theirDraft),
+					...(theirDraft.stored === undefined ? {} : { stored: theirDraft.stored }),
 					name: preferLocal(previous.name, edited.name, saved.name)
 						? mineDraft.name
 						: theirDraft.name,
@@ -333,17 +340,24 @@ const rebaseCustomTools = (before: AgentDraft, draft: AgentDraft, latest: AgentD
 			}
 		} else if (same(edited, saved)) {
 			tool = theirs.get(key)
-		} else if (tool !== undefined && theirDraft !== undefined) {
+		} else if (tool !== undefined && theirDraft?.stored !== undefined) {
 			tool = {
 				...tool,
-				stored: customToolOf(theirDraft),
+				stored: theirDraft.stored,
 				savedDescription: tool.savedDescription ?? tool.stored?.description,
 			}
 		}
 		if (tool === undefined) {
 			continue
 		}
-		const name = customToolOf(tool).name
+		if (
+			mineDraft !== undefined &&
+			tool.schema !== mineDraft.schema &&
+			same(schemaValue(tool.schema), edited?.input_schema)
+		) {
+			tool = { ...tool, schema: mineDraft.schema }
+		}
+		const name = customToolFieldsOf(tool).name
 		if (names.has(name)) {
 			conflictingNames.add(name)
 		}
@@ -362,7 +376,7 @@ const rebaseCustomTools = (before: AgentDraft, draft: AgentDraft, latest: AgentD
 const rows = (servers: AgentDraft["servers"]) => servers.map(({ row }) => row)
 
 export const rebase = (base: JsonAgent, draft: AgentDraft, latest: JsonAgent): Rebased => {
-	const names = draft.customTools.map((tool) => customToolOf(tool).name)
+	const names = draft.customTools.map((tool) => customToolFieldsOf(tool).name)
 	const repeated = new Set(names.filter((_, index) => duplicates(names, index)))
 	if (repeated.size > 0) {
 		return {
@@ -480,7 +494,7 @@ export const rebase = (base: JsonAgent, draft: AgentDraft, latest: JsonAgent): R
 			apis: apis.tools,
 			toolOrder: [...orderedCustom].map((key) => {
 				const tool = customTools.get(key)
-				return tool === undefined ? key : toolKey(tool.stored ?? customToolOf(tool))
+				return tool === undefined ? key : toolKey(tool.stored ?? customToolFieldsOf(tool))
 			}),
 		},
 		overlapping: [
