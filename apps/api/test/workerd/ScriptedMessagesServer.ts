@@ -32,6 +32,7 @@ type ModelAnswer =
 					readonly text: string
 					readonly stop?: "max_tokens"
 					readonly closeChatAtEof?: boolean
+					readonly waitForChatUsage?: Promise<void>
 					readonly holdAfter?: {
 						readonly splitAt: number
 						readonly release: Promise<void>
@@ -90,6 +91,12 @@ const answerChat = async (
 		delta({ content: reply.text.slice(splitAt) })
 	}
 	delta({}, "tool" in reply ? "tool_calls" : "stop")
+	if ("text" in reply && reply.waitForChatUsage !== undefined) {
+		await reply.waitForChatUsage
+		if (res.destroyed) {
+			return
+		}
+	}
 	write([], { prompt_tokens: 19, completion_tokens: 7 })
 	res.end("tool" in reply || !reply.closeChatAtEof ? "data: [DONE]\n\n" : undefined)
 }
