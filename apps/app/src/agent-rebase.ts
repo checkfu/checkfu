@@ -14,7 +14,7 @@ import {
 } from "./agent-draft.ts"
 import type { AgentDraft, CustomToolDraft, ServerDraft, StoredCustomTool } from "./agent-draft.ts"
 
-const FIELDS = ["name", "harness", "model", "system", "description"] as const
+const FIELDS = ["name", "harness", "model", "system", "description", "repliesOnly"] as const
 
 const FIELD_LABELS: Record<(typeof FIELDS)[number], string> = {
 	name: "name",
@@ -22,6 +22,7 @@ const FIELD_LABELS: Record<(typeof FIELDS)[number], string> = {
 	model: "model",
 	system: "system prompt",
 	description: "description",
+	repliesOnly: "replies-only mode",
 }
 
 const rebaseMetadata = (
@@ -445,6 +446,7 @@ export const rebase = (base: JsonAgent, draft: AgentDraft, latest: JsonAgent): R
 		draft: {
 			name: changedDraft("name").name,
 			harness: changedDraft("harness").harness,
+			repliesOnly: changedDraft("repliesOnly").repliesOnly,
 			savedName: changedDraft("name").savedName,
 			model: changedDraft("model").model,
 			modelCredential: changedDraft("model").modelCredential,

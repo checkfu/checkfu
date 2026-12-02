@@ -292,9 +292,15 @@ describe("YAML projects", () => {
 							include: { operations: ["getInvoice"] },
 						},
 					]
+					const billingDefinition = {
+						name: "Billing",
+						model: "fixture-model",
+						replies_only: true,
+						tools,
+					}
 					yield* fs.writeFileString(
 						path.join(root, "agents", "billing.md"),
-						`---\n${stringify({ name: "Billing", model: "fixture-model", tools })}---\n\nAnswer.\n`,
+						`---\n${stringify(billingDefinition)}---\n\nAnswer.\n`,
 					)
 					const apply = (...flags: Array<string>) =>
 						cli.run(["apply", "--lock-file", lock, ...flags, root], {
@@ -318,7 +324,7 @@ describe("YAML projects", () => {
 					billing.paths["/invoices/{id}"].get.operationId = "readInvoice"
 					yield* fs.writeFileString(
 						path.join(root, "agents", "billing.md"),
-						`---\n${stringify({ name: "Billing", model: "fixture-model", tools: [tools[0]] })}---\n\nAnswer.\n`,
+						`---\n${stringify({ ...billingDefinition, tools: [tools[0]] })}---\n\nAnswer.\n`,
 					)
 					expect(plan(yield* apply("--dry-run"))).toMatchObject([
 						{ file: "./agents/billing.md", action: "update", fields: ["tools"] },
@@ -326,7 +332,7 @@ describe("YAML projects", () => {
 					billing.paths["/invoices/{id}"].get.operationId = "getInvoice"
 					yield* fs.writeFileString(
 						path.join(root, "agents", "billing.md"),
-						`---\n${stringify({ name: "Billing", model: "fixture-model", tools })}---\n\nAnswer.\n`,
+						`---\n${stringify(billingDefinition)}---\n\nAnswer.\n`,
 					)
 					const listed = yield* cli.run(["agents", "list"])
 					expect(listed.exitCode, listed.stderr).toBe(0)
@@ -386,6 +392,7 @@ describe("YAML projects", () => {
 						id: saved.id,
 						name: "Accounts",
 						version: saved.version + 1,
+						replies_only: true,
 						tools: saved.tools,
 					})
 

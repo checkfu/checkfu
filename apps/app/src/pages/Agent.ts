@@ -410,6 +410,7 @@ export const AgentPage = Html.component({
 							: active
 								? Chip(h, "Active", "green")
 								: Chip(h, "Archived", "gray"),
+						agent.replies_only === true ? Chip(h, "Replies only", "gray") : null,
 					],
 					actions,
 				}),

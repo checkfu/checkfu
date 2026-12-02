@@ -57,6 +57,7 @@ const Message = UiSchema.TaggedEnum({
 	ChangedDraft: { draft: Draft },
 	ChangedText: { field: Editable, value: Schema.String },
 	ChangedHarness: { harness: Harness },
+	ToggledRepliesOnly: { enabled: Schema.Boolean },
 	ChangedCredential: { id: Schema.NullOr(Schema.String) },
 	SelectedYaml: { open: Schema.Boolean },
 	LoadedYaml: { text: Schema.String },
@@ -267,6 +268,8 @@ const needsReview = (model: FormModel, current: Agent | null) =>
 	model.base !== null &&
 	current !== null &&
 	(current.archived_at !== null || current.version > model.base.version || model.stale)
+const incompatibleRepliesOnly = (draft: typeof Draft.Type) =>
+	draft.repliesOnly && draft.harness !== "pi"
 const canSubmit = (model: FormModel, current: Agent | null) => {
 	const { draft, source, showYaml } = model
 	const problems = problemsOf(draft)
@@ -275,6 +278,7 @@ const canSubmit = (model: FormModel, current: Agent | null) => {
 		model.receipt === null &&
 		!needsReview(model, current) &&
 		!sourceInvalid(source) &&
+		!incompatibleRepliesOnly(draft) &&
 		problems.customTools.size === 0 &&
 		(showYaml ? source !== null : draft.harness !== "" && !hasProblems(problems))
 	)
@@ -341,6 +345,8 @@ export const AgentForm = Html.component({
 					draft: { ...$.model.draft, harness },
 					source: null,
 				}),
+			ToggledRepliesOnly: ($, { enabled }) =>
+				$.evolve({ draft: { ...$.model.draft, repliesOnly: enabled }, source: null }),
 			ChangedCredential: ($, { id }) =>
 				$.evolve({ draft: { ...$.model.draft, modelCredential: id }, source: null }),
 			SelectedYaml: ($, { open }) => {
@@ -567,6 +573,10 @@ export const AgentForm = Html.component({
 														h.option
 															.key(harness)
 															.attr("value", harness)
+															.attr(
+																"disabled",
+																draft.repliesOnly && harness !== "pi" ? "" : undefined,
+															)
 															.children(harnessLabels[harness]),
 													),
 												),
@@ -678,6 +688,25 @@ export const AgentForm = Html.component({
 												),
 										]),
 										textField(h, "description", "Description", draft.description ?? "", false),
+										draft.harness === "pi" || draft.repliesOnly
+											? Field(
+													h,
+													{
+														id: "agent-replies-only",
+														label: "Replies only",
+														description:
+															"Restrict this version to replies. Tool settings stay saved. Turn this off to change harness.",
+													},
+													(attrs) => [
+														h.input
+															.attrs({ type: "checkbox", ...attrs })
+															.checked(draft.repliesOnly)
+															.on("change", ({ checked }) =>
+																Message.ToggledRepliesOnly({ enabled: checked }),
+															),
+													],
+												)
+											: null,
 										...AgentToolFields(h, draft, problemsOf(draft), (draft) =>
 											Message.ChangedDraft({ draft }),
 										),
@@ -693,6 +722,9 @@ export const AgentForm = Html.component({
 										)
 								: null,
 							error === null || receipt !== null || review ? null : Callout(h, "error", [error]),
+							incompatibleRepliesOnly(draft)
+								? Callout(h, "error", ["Replies only requires the Pi harness."])
+								: null,
 							review && h.props.current !== null && base !== null
 								? DraftReview(h, {
 										props: {
