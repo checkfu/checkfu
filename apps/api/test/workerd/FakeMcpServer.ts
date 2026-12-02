@@ -8,6 +8,11 @@ import {
 } from "@modelcontextprotocol/server"
 import { z } from "zod"
 
+export const mcpSamplePng =
+	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jX1sAAAAASUVORK5CYII="
+export const mcpSampleCaption = "This image has a caption."
+export const mcpSampleStructure = { report: "Quarterly results", total: 42 }
+
 interface RecordedMcpToolCall {
 	readonly tool: string
 	readonly arguments: unknown
@@ -39,6 +44,7 @@ export const startFakeMcpServer = async (
 		readonly modern?: boolean
 		readonly onToolCall?: (count: number) => void
 		readonly readIssue?: (id: string) => string | undefined | Promise<string | undefined>
+		readonly richResults?: boolean
 	} = {},
 ): Promise<FakeMcpServer> => {
 	const calls: Array<RecordedMcpToolCall> = []
@@ -55,6 +61,25 @@ export const startFakeMcpServer = async (
 
 	const serverFor = (token: string | undefined, session: () => string | undefined): McpServer => {
 		const server = new McpServer({ name: "fake-mcp", version: "1.0.0" })
+		if (options.richResults === true) {
+			server.registerTool(
+				"image",
+				{
+					description: "Retrieve the report image.",
+					inputSchema: z.object({ caption: z.boolean() }),
+				},
+				(args) => {
+					recordCall({ tool: "image", arguments: args, token, session: session() })
+					return {
+						content: [
+							{ type: "image", data: mcpSamplePng, mimeType: "image/png" },
+							...(args.caption ? [{ type: "text" as const, text: mcpSampleCaption }] : []),
+						],
+						...(args.caption ? { structuredContent: mcpSampleStructure } : {}),
+					}
+				},
+			)
+		}
 		const readIssue = options.readIssue
 		if (readIssue !== undefined) {
 			server.registerTool(

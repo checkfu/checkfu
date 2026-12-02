@@ -162,6 +162,10 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 							workspace: workspaceTools,
 							executeWorkspace,
 							actions,
+							saveFiles: (request, files, taskId, signal) =>
+								run(workspace.saveToolResultFiles(session, files, { turn: request.turn }, taskId), {
+									signal,
+								}),
 							createMcp: (admittedTurn, agentTools) =>
 								makeSessionMcp({
 									kv: {
