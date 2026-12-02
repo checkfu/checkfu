@@ -10,7 +10,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"finds a failed start beyond the newest page and keeps older successful runs scoped to the same automation",
+	"opens exact saved runs, returns from their Sessions, and acknowledges new runs before history catches up",
 	{ timeout: 80_000, tags: ["acceptance", "browser-automation-run-history"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to verify automation run history in Chrome")
@@ -23,6 +23,7 @@ it.skipIf(!required && !chrome)(
 						apiKey: TEST_API_KEY,
 						fetch: apiFetch,
 					})
+					const runDetails = Promise.withResolvers<void>()
 					try {
 						const agent = await owner.waitForPending(
 							await owner.agents.create({ name: "Reading reviewer", model: "gpt-4o-mini" }),
@@ -77,15 +78,50 @@ it.skipIf(!required && !chrome)(
 						const newest = await run(automation.id)
 						expect(newest.status).toBe("started")
 
+						const historyPath = `/automations/${automation.id}`
+						const runPath = (run: number) => `${historyPath}/runs/${run}`
+						const sessionPath = (session: string | null, run: number) =>
+							`/sessions/${session}?from=${encodeURIComponent(runPath(run))}`
+						const endpoint = `/v1${historyPath}`
+						let accepted: { readonly run: number; readonly session_id: string } | undefined
+						let runPosts = 0
+						let detailLookups = 0
+						let publishNewRun = false
 						const dashboardFetch: typeof fetch = async (input, init) => {
 							const request = new Request(input, init)
 							const url = new URL(request.url)
+							if (request.method === "POST" && url.pathname === endpoint + "/run") {
+								runPosts++
+								const response = await apiFetch(request)
+								expect(response.status).toBe(201)
+								accepted = (await response.clone().json()) as NonNullable<typeof accepted>
+								return response
+							}
 							if (
 								request.method === "GET" &&
-								url.pathname === `/v1/automations/${automation.id}/runs`
+								accepted !== undefined &&
+								url.pathname === endpoint + "/runs/" + accepted.run
+							) {
+								detailLookups++
+								await runDetails.promise
+							}
+							if (
+								request.method === "GET" &&
+								(url.pathname === "/v1/automation_runs" || url.pathname === endpoint + "/runs")
 							) {
 								url.searchParams.set("limit", "1")
-								return apiFetch(new Request(url, request))
+								const response = await apiFetch(new Request(url, request))
+								if (accepted !== undefined && !publishNewRun) {
+									const page = (await response.json()) as {
+										readonly data: ReadonlyArray<{ readonly run: number }>
+										readonly next_page: string | null
+									}
+									return Response.json({
+										...page,
+										data: page.data.filter(({ run }) => run !== accepted?.run),
+									})
+								}
+								return response
 							}
 							return apiFetch(request)
 						}
@@ -113,6 +149,24 @@ it.skipIf(!required && !chrome)(
 									})()`),
 									).toBe(true)
 								}
+								const clickLink = (href: string) =>
+									until(
+										() =>
+											evaluate<boolean>(`[...document.querySelectorAll("main a")].some(link => {
+											if (link.getAttribute("href") !== ${JSON.stringify(href)}) return false
+											link.click()
+											return true
+										})`),
+										href,
+									)
+								const openRun = (number: number) =>
+									until(
+										() =>
+											evaluate<boolean>(`location.pathname === ${JSON.stringify(runPath(number))} &&
+											document.querySelector('main h1')?.textContent.trim() === ${JSON.stringify(`Run #${number}`)} &&
+											document.querySelector('[aria-label="Run details"]') !== null`),
+										`the durable details for run #${number}`,
+									)
 								const rows = () =>
 									evaluate<
 										ReadonlyArray<{
@@ -139,9 +193,11 @@ it.skipIf(!required && !chrome)(
 										`visible runs ${expected.join(", ")}`,
 									)
 								}
-								await send("Page.navigate", { url: `${origin}/automations/${automation.id}` })
+								await send("Page.navigate", { url: origin + runPath(first.run) })
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
+								await openRun(first.run)
+								await clickLink(historyPath)
 								await seeRuns(newest.run)
 								await choose("failed")
 								expect(await seeRuns(failed.run)).toEqual([
@@ -162,10 +218,90 @@ it.skipIf(!required && !chrome)(
 								await click("Older runs")
 								expect(
 									(await seeRuns(newest.run, first.run)).map(({ session }) => session),
-								).toEqual([`/sessions/${newest.session_id}`, `/sessions/${first.session_id}`])
+								).toEqual([
+									sessionPath(newest.session_id, newest.run),
+									sessionPath(first.session_id, first.run),
+								])
+								await clickLink(runPath(first.run))
+								await openRun(first.run)
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.activeElement === document.querySelector('main h1')`,
+										),
+									"keyboard focus on the run heading",
+								)
+								expect(
+									await evaluate<boolean>(`[...document.querySelectorAll('[aria-label="Run details"] a')]
+									.some(link => link.getAttribute("href") === ${JSON.stringify(`/agents/${first.agent.id}?version=${first.agent.version}`)})`),
+								).toBe(true)
+								expect(
+									await evaluate<string>(
+										`document.querySelector('[aria-label="Run details"] time').dateTime`,
+									),
+								).toBe(first.created_at)
+								const olderSession = sessionPath(first.session_id, first.run)
+								await clickLink(olderSession)
+								await until(
+									() =>
+										evaluate<boolean>(`location.pathname + location.search === ${JSON.stringify(olderSession)} &&
+										document.querySelector('[aria-label="Session transcript"]')?.innerText.includes("Review the reading list.")`),
+									"the selected older run's Session",
+								)
+								await send("Page.navigate", { url: origin + olderSession })
+								await clickLink(runPath(first.run))
+								await openRun(first.run)
+								await send("Page.navigate", {
+									url: `${origin}/automations/${other.id}/runs/${newest.run}`,
+								})
+								await until(
+									() =>
+										evaluate<boolean>(`document.querySelector('main [role="alert"]')
+										?.textContent.includes("This run could not be found.")`),
+									"the same run number scoped to a different Automation",
+								)
+								await clickLink(`/automations/${other.id}`)
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.querySelector('main h1')?.textContent === "Unrelated review"`,
+										),
+									"the parent Automation from a missing run",
+								)
+								await send("Page.navigate", { url: origin + historyPath })
+								await seeRuns(newest.run)
 								await choose("failed")
 								await seeRuns(failed.run)
 								await click("Run now")
+								const receipt = await until(() => accepted, "the real queued run receipt")
+								await until(
+									() =>
+										evaluate<boolean>(`document.querySelector('[aria-label="Latest requested run"]')
+											?.textContent.includes(${JSON.stringify(`Run #${receipt.run} is queued`)})`),
+									"the dashboard acknowledges the committed run while both reads are held",
+									10_000,
+								)
+								expect(runPosts).toBe(1)
+								expect(receipt.run).toBe(newest.run + 1)
+								await until(() => detailLookups > 0, "the exact run lookup")
+								runDetails.resolve()
+								const requestedSession = sessionPath(receipt.session_id, receipt.run)
+								await until(
+									() =>
+										evaluate<boolean>(`document.querySelector('[aria-label="Latest requested run"] a')
+											?.getAttribute("href") === ${JSON.stringify(requestedSession)}`),
+									"the exact Session link while the history page is still stale",
+								)
+								await click("Refresh runs")
+								await until(
+									() =>
+										evaluate<boolean>(`document.querySelector('[aria-label="Runs"]')
+											?.textContent.includes("No runs on this page.")`),
+									"the stale empty page with older history still available",
+								)
+								expect((await rows()).map(({ run }) => run)).not.toContain(`#${receipt.run}`)
+								publishNewRun = true
+								await click("Refresh runs")
 								await until(
 									() =>
 										evaluate<boolean>(
@@ -176,10 +312,70 @@ it.skipIf(!required && !chrome)(
 								const [manual] = await seeRuns(newest.run + 1)
 								const saved = await owner.automations.runs.retrieve(automation.id, newest.run + 1)
 								expect(saved).toMatchObject({ status: "started", trigger: { type: "manual" } })
-								expect(manual?.session).toBe(`/sessions/${saved.session_id}`)
+								expect(saved.session_id).toBe(receipt.session_id)
+								expect(manual?.session).toBe(sessionPath(saved.session_id, saved.run))
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+											const action = document.querySelector('[aria-label="Latest requested run"] a')
+											if (action?.getAttribute("href") !== ${JSON.stringify(requestedSession)}) return false
+											action.click()
+											return true
+										})()`),
+									"the direct link for the acknowledged run",
+								)
+								await until(
+									() =>
+										evaluate<boolean>(`location.pathname + location.search === ${JSON.stringify(requestedSession)} &&
+											document.querySelector('[aria-label="Session transcript"]')?.innerText.includes("Review the reading list.")`),
+									"the transcript for the exact acknowledged run",
+								)
+								expect(runPosts).toBe(1)
+
+								await owner.waitForPending(await owner.agents.archive(replacement.id))
+								await send("Page.navigate", { url: `${origin}/automations/${automation.id}` })
+								await seeRuns(receipt.run)
+								await click("Run now")
+								const refused = await until(
+									() => (accepted?.run !== receipt.run ? accepted : undefined),
+									"the second committed run receipt",
+								)
+								const failureCard = '[aria-label="Latest requested run"]'
+								await until(
+									() =>
+										evaluate<boolean>(`document.querySelector(${JSON.stringify(failureCard)})
+										?.textContent.includes(${JSON.stringify(`Run #${refused.run} failed to start.`)})`),
+									"the dashboard reports the latest run failure",
+								)
+								const failure = await owner.automations.runs.retrieve(automation.id, refused.run)
+								expect(failure).toMatchObject({
+									status: "failed",
+									session_id: null,
+									error: { type: "agent_unavailable", message: expect.any(String) },
+								})
+								const reported = await evaluate<{
+									readonly text: string
+									readonly hasLink: boolean
+								}>(`(() => {
+									const result = document.querySelector(${JSON.stringify(failureCard)})
+									return { text: result.querySelector("span").textContent, hasLink: result.querySelector('a[href^="/sessions/"]') !== null }
+								})()`)
+								expect(reported).toEqual({
+									text: `Run #${refused.run} failed to start. ${failure.error?.message}`,
+									hasLink: false,
+								})
+								await clickLink(runPath(refused.run))
+								await openRun(refused.run)
+								expect(
+									await evaluate<string>(
+										`document.querySelector('[aria-label="Run details"] [role="alert"]').textContent`,
+									),
+								).toBe(failure.error?.message)
+								expect(runPosts).toBe(2)
 							}),
 						)
 					} finally {
+						runDetails.resolve()
 						await owner.close()
 					}
 				})

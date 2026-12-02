@@ -118,7 +118,9 @@ it.each([
 	expect(returned).toBe(count)
 })
 
-it("returns to the same Session after signing in again when the live check receives 401", async () => {
+const returnPaths = ["/sessions", "/automations/auto_report/runs/4"]
+
+it.each(returnPaths)("keeps the Session return path %s through reauthentication", async (from) => {
 	const sources: Array<FixtureSource> = []
 	class FixtureSource extends EventTarget {
 		readyState = 1
@@ -151,13 +153,9 @@ it("returns to the same Session after signing in again when the live check recei
 		}
 		return Response.json(session)
 	})
-	const startingPath = `/sessions/${id}?details=true&from=%2Fsessions`
+	const startingPath = `/sessions/${id}?details=true&from=${encodeURIComponent(from)}`
 	const page = await mountView(startingPath, (container) =>
-		BrowserHost.mountEffect(
-			SessionDetail,
-			{ sessionId: id, details: true, from: "/sessions" },
-			container,
-		),
+		BrowserHost.mountEffect(SessionDetail, { sessionId: id, details: true, from }, container),
 	)
 	try {
 		await waitFor(() => expect(sources).toHaveLength(1), { timeout: 5000 })

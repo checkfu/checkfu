@@ -28,6 +28,13 @@ const operations = {
 	}),
 	remove: () => client.files.delete(input.id),
 	archive: () => client.sessions.archive(input.id),
+	searchSessions: async () => {
+		const matches = []
+		for await (const session of client.sessions.list(input)) {
+			matches.push(session)
+		}
+		return matches
+	},
 	archiveMcpAccess: () =>
 		input.target === "vault"
 			? client.vaults.archive(input.vault)

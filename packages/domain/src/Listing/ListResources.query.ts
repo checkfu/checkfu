@@ -26,6 +26,7 @@ export class ListResources extends Domain.Query(
 			created_from: Schema.optionalKey(Schema.Int),
 			created_through: Schema.optionalKey(Schema.Int),
 			agent_version: Schema.optionalKey(PositiveInt),
+			title_contains: Schema.optionalKey(Schema.String),
 			deployment_id: Schema.optionalKey(Schema.String),
 			memory_store_id: Schema.optionalKey(Schema.String),
 			trigger_type: Schema.optionalKey(AutomationTrigger),

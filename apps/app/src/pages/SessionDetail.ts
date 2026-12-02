@@ -11,6 +11,7 @@ import { Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { mergeBySeq, transcriptEvents } from "../event-tail.ts"
 import { signInSearch } from "../return-to.ts"
+import { sessionOrigin } from "../automation-run-path.ts"
 import { denialLengthError, lengthError, MAX_RESULT_LENGTH } from "../session-errors.ts"
 import { captureTurnOf } from "../session-live.ts"
 import { sessionTitle } from "../session-title.ts"
@@ -264,7 +265,7 @@ export const SessionDetail = Html.component({
 				)
 			const path = hrefWith(`/sessions/${encodeURIComponent(sessionId)}`, {
 				details: details === true ? "true" : undefined,
-				from,
+				from: sessionOrigin(from)?.href,
 			})
 			const redirect = Navigate.make({
 				href: hrefWith("/sign-in", signInSearch(path)),
@@ -513,7 +514,7 @@ export const SessionDetail = Html.component({
 			const olderError = more?._tag === "Failed" ? more.error.message : null
 			const blocked = history !== undefined && historyBlocked(history.pages)
 			const details = h.props.details === true
-			const sessionsHref = h.props.from ?? "/sessions"
+			const origin = sessionOrigin(h.props.from) ?? { href: "/sessions", label: "Sessions" }
 			const agentHref = hrefWith(`/agents/${encodeURIComponent(session.agent.id)}`, {
 				version: session.agent.version,
 			})
@@ -575,9 +576,9 @@ export const SessionDetail = Html.component({
 					title: sessionTitle(session) ?? "Untitled session",
 					id: session.id,
 					breadcrumb: [
-						routeLink(h, sessionsHref, to(sessionsHref))
+						routeLink(h, origin.href, to(origin.href))
 							.attrs(sx(ui.underlined))
-							.children("Sessions"),
+							.children(origin.label),
 					],
 					accessory: [
 						Chip(h, label, tone, !archived && waiting.size === 0 && session.status === "running"),

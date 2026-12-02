@@ -1462,6 +1462,7 @@ export const SDK_OPERATION_BINDINGS = [
 			"include_archived",
 			"agent_id",
 			"agent_version",
+			"title",
 			"automation_id",
 			"memory_store_id",
 			"statuses",

@@ -119,16 +119,33 @@ describe("the fetch client", () => {
 		)
 	})
 
-	it("refuses an empty, dot or multi-segment resource id before sending anything", async () => {
+	it("refuses invalid resource IDs before encoding or sending anything", async () => {
 		const { sent, fetch } = recording(200, "{}")
 		const request = createFetchClient({ fetch })
-		for (const agent_id of ["", ".", "..", "a/b", String.raw`a\b`]) {
-			await expect(request("agents.retrieve", { path: { agent_id } })).rejects.toThrow(
-				"Invalid agent_id: must be a single non-empty path segment",
-			)
+		for (const agent_id of ["", ".", "..", "a/b", String.raw`a\b`, "\uD83D", "\uDE42"]) {
+			const options = { path: { agent_id } }
+			const message = "Invalid agent_id: must be a single non-empty path segment"
+			expect(() => operationUrl("agents.retrieve", options)).toThrow(message)
+			await expect(request("agents.retrieve", options)).rejects.toThrow(message)
 		}
 		expect(sent).toEqual([])
 	})
+
+	it.each([
+		["🙂", "%F0%9F%99%82"],
+		["\uFFFD", "%EF%BF%BD"],
+	])(
+		"encodes the Automation ID %s and preserves the numeric run",
+		async (automation_id, encoded) => {
+			const { sent, fetch } = recording(200, "{}")
+			const request = createFetchClient({ fetch })
+			const options = { path: { automation_id, run: 7 } }
+			const url = `/v1/automations/${encoded}/runs/7`
+			expect(operationUrl("automations.runs.retrieve", options)).toBe(url)
+			await request("automations.runs.retrieve", options)
+			expect(sent.map(({ method, url }) => [method, url])).toEqual([["GET", url]])
+		},
+	)
 
 	it("refuses a missing or misspelled path parameter instead of leaving a placeholder in the URL", async () => {
 		const { sent, fetch } = recording(200, "{}")

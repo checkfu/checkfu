@@ -10,7 +10,7 @@ import {
 	AutomationPlatformTriggers,
 	AutomationPollingShape,
 } from "@checkfu/sdk/AutomationTriggers"
-import { checkfu } from "../api.ts"
+import { apiRequest, checkfu } from "../api.ts"
 import { WorkflowOverview, describeWorkflow } from "../workflow-overview.ts"
 import { Automation as AutomationDetails } from "./AutomationData.ts"
 import { AutomationChanged, AutomationRunsChanged } from "./AutomationCache.ts"
@@ -116,6 +116,28 @@ export class GetAutomation extends Query.Service<GetAutomation>()("dashboard/Get
 	)
 }
 
+export class GetAutomationRun extends Query.Service<GetAutomationRun>()(
+	"dashboard/GetAutomationRun",
+	{
+		args: { ...Id.fields, run: Schema.Finite },
+		success: Schema.Struct({
+			...Run.fields,
+			agent: Schema.Struct({ id: Schema.String, version: Schema.Finite }),
+		}),
+		tags: [AutomationRunsChanged],
+		error: CollectionError,
+		staleTime: 0,
+	},
+) {
+	static readonly layer = this.toLayer(({ id, run }) =>
+		Effect.tryPromise({
+			try: (signal) =>
+				apiRequest("automations.runs.retrieve", { path: { automation_id: id, run }, signal }),
+			catch: collectionError,
+		}),
+	)
+}
+
 export class ListAutomationRuns extends Query.InfiniteService<ListAutomationRuns>()(
 	"dashboard/ListAutomationRuns",
 	{
@@ -158,8 +180,11 @@ export class ReloadAutomation extends Command.Service<ReloadAutomation>()(
 export class ReloadAutomationRuns extends Command.Service<ReloadAutomationRuns>()(
 	"dashboard/ReloadAutomationRuns",
 	{
-		args: RunFilter,
-		invalidates: (args) => [ListAutomationRuns.entry(args)],
+		args: { ...RunFilter.fields, runs: Schema.Array(Schema.Finite) },
+		invalidates: ({ runs, ...filter }) => [
+			ListAutomationRuns.entry(filter),
+			...runs.map((run) => GetAutomationRun.entry({ id: filter.id, run })),
+		],
 	},
 ) {
 	static readonly layer = this.toLayer(() => Effect.void)

@@ -60,13 +60,32 @@ it.skipIf(!required && !chrome)(
 							{ idempotencyKey: "automation-workflow-browser" },
 						),
 					)
+					const replayReads = Promise.withResolvers<void>()
+					let bypassReceipt: { readonly id: string; readonly run: number } | undefined
 					let followedApproval: { automation: string; run: string } | undefined
 					let approvalAccepted = false
 					let runningRead = false
 					const dashboardFetch: typeof fetch = async (input, init) => {
 						const request = new Request(input, init)
 						const { pathname } = new URL(request.url)
+						if (
+							request.method === "GET" &&
+							bypassReceipt !== undefined &&
+							(pathname === `/v1/automations/${automation.id}/runs/${bypassReceipt.run}` ||
+								pathname === `/v1/automation_runs/${bypassReceipt.id}` ||
+								pathname === `/v1/automations/${automation.id}/runs`)
+						) {
+							await replayReads.promise
+						}
 						const response = await apiFetch(request)
+						if (
+							request.method === "POST" &&
+							pathname.endsWith("/rerun") &&
+							bypassReceipt === undefined &&
+							response.ok
+						) {
+							bypassReceipt = await response.clone().json()
+						}
 						const follow = followedApproval
 						if (follow === undefined || !response.ok) {
 							return response
@@ -234,7 +253,18 @@ it.skipIf(!required && !chrome)(
 							expect(runs.data).toMatchObject([{ status: "skipped", session_id: null }])
 							const [skipped] = runs.data
 							assert.ok(skipped)
-							await click("Run anyway")
+							try {
+								await click("Run anyway")
+								const queued = await until(() => bypassReceipt, "the real replay receipt")
+								await until(
+									() =>
+										evaluate<boolean>(`document.querySelector('[aria-label="Latest requested run"]')
+										?.textContent.includes("Run #${queued.run} is queued.") === true`),
+									"the replay is acknowledged before either read completes",
+								)
+							} finally {
+								replayReads.resolve()
+							}
 							const bypassed = await until(async () => {
 								const started = await client.automationRuns.list({
 									automation_id: AutomationId.make(automation.id),
@@ -402,6 +432,12 @@ it.skipIf(!required && !chrome)(
 								})
 								return runs.data.find((run) => run.rerun_of === waiting.id)
 							}, "the approval replay")
+							await until(
+								() =>
+									evaluate<boolean>(`document.querySelector('[aria-label="Latest requested run"]')
+									?.textContent.includes("Run #${replay.run} is waiting.") === true`),
+								"the replay is presented as waiting for approval",
+							)
 							followedApproval = { automation: review.id, run: replay.id }
 							await click("Approve")
 							const replayed = await until(async () => {
@@ -423,6 +459,22 @@ it.skipIf(!required && !chrome)(
 								"the replay result after its approval first appeared to be running",
 							)
 							expect(runningRead).toBe(true)
+							await until(
+								() =>
+									evaluate<boolean>(`document.querySelector('[aria-label="Latest requested run"]')
+									?.textContent.includes("Run #${replay.run} succeeded.") === true`),
+								"the acknowledged replay reflects the approval result",
+							)
+							await send("Page.navigate", {
+								url: new URL(`/automations/${review.id}/runs/${replay.run}`, origin).href,
+							})
+							await until(
+								() =>
+									evaluate<boolean>(`document.querySelector('[aria-label="Run details"]')
+									?.textContent.includes("Approved: Issue assignment") === true &&
+									document.querySelector('[aria-label="Workflow path"]')?.textContent.includes("review") === true`),
+								"the shareable run link shows the workflow result and path",
+							)
 							const parent = await client.waitForPending(
 								await client.automations.create(
 									{

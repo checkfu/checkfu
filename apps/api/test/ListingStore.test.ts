@@ -3,7 +3,13 @@ import { readFileSync, readdirSync } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
 import type * as Cloudflare from "@alchemy.run/cloudflare"
 import * as SQL from "@alchemy.run/cloudflare/D1/SQL"
-import { ARCHIVED, DELETED, LISTED, ListingStore } from "@checkfu/domain/Listing/ListingStore"
+import {
+	ARCHIVED,
+	DELETED,
+	LISTED,
+	ListingStore,
+	sessionTitleSearchKey,
+} from "@checkfu/domain/Listing/ListingStore"
 import type { ListingFilter } from "@checkfu/domain/Listing/ListingStore"
 import * as PgClient from "@effect/sql-pg/PgClient"
 import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest"
@@ -335,6 +341,7 @@ describe.each(Object.entries(stores))("ListingStore (%s)", (_name, store) => {
 					const created = {
 						...row("session", "seeded", 1, LISTED, "reporter"),
 						session_agent_version: 2,
+						session_title_search: sessionTitleSearchKey("Café 100%_!"),
 						deployment_id: "automatic",
 						memory_store_ids: ["notes"],
 						session_status: { value: "idle", seq: 1 },
@@ -342,9 +349,16 @@ describe.each(Object.entries(stores))("ListingStore (%s)", (_name, store) => {
 					yield* listing.record([
 						created,
 						created,
-						{ ...row("session", "independent", 2, LISTED, "reporter"), session_agent_version: 1 },
+						{
+							...row("session", "independent", 2, LISTED, "reporter"),
+							session_agent_version: 1,
+							session_title_search: sessionTitleSearchKey("Café 100ABC!"),
+						},
 					])
+					const title_contains = sessionTitleSearchKey("  Cafe\u0301 100%_!   ")
+					expect(ids(yield* listing.page(filter({ title_contains }), first))).toEqual(["seeded"])
 					const filters = {
+						title_contains,
 						agent_id: "reporter",
 						agent_version: 2,
 						deployment_id: "automatic",
@@ -696,18 +710,22 @@ describe("D1 listing queries", () => {
 			const listing = yield* ListingStore
 			const kept = filter({ include_archived: true })
 			expect(ids(yield* listing.page(kept, first))).toEqual(["retained"])
-			expect(ids(yield* listing.page({ ...kept, agent_version: 2 }, first))).toEqual([])
+			const title_contains = sessionTitleSearchKey("Retained title")
+			expect(ids(yield* listing.page({ ...kept, title_contains }, first))).toEqual([])
 			yield* listing.record([
 				{
 					...row("session", "retained", 10, LISTED, "reporter"),
 					session_agent_version: 2,
+					session_title_search: sessionTitleSearchKey("Retained title"),
 					memory_store_ids: ["notes"],
 					session_status: { value: "idle", seq: 1 },
 				},
 			])
 			expect(
-				(yield* listing.page({ ...kept, memory_store_id: "notes", agent_version: 2 }, first))
-					.entries,
+				(yield* listing.page(
+					{ ...kept, memory_store_id: "notes", agent_version: 2, title_contains },
+					first,
+				)).entries,
 			).toEqual([{ id: "retained", created_at: 10 }])
 			expect(ids(yield* listing.page(filter({ memory_store_id: "notes" }), first))).toEqual([])
 		}).pipe(

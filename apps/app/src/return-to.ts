@@ -18,8 +18,3 @@ export const signInSearch = (href: string): { readonly redirect?: string } => {
 	const target = returnTo(href)
 	return target === undefined ? {} : { redirect: target }
 }
-
-export const sessionListReturn = (value: unknown): string | undefined => {
-	const target = returnTo(value)
-	return target?.startsWith("/sessions?") ? target : undefined
-}

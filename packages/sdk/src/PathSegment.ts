@@ -5,6 +5,7 @@ export const SINGLE_PATH_SEGMENT_MESSAGE =
 
 export const isSinglePathSegment = (value: string): boolean =>
 	value.length > 0 &&
+	value.isWellFormed() &&
 	value !== "." &&
 	value !== ".." &&
 	!value.includes("/") &&

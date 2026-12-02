@@ -175,7 +175,9 @@ it.skipIf(!required && !chrome)(
 							)
 
 							const session = new URL(detail, origin).pathname
-							await navigate(`${session}?from=${encodeURIComponent("//other.invalid/sessions")}`)
+							await navigate(
+								`${session}?from=${encodeURIComponent("//other.invalid/automations/reading-review/runs/1")}`,
+							)
 							await click("main a", "Sessions")
 							await until(
 								() =>
@@ -346,6 +348,89 @@ it.skipIf(!required && !chrome)(
 							expect(await evaluate<string>("location.pathname + location.search")).toBe(
 								"/sessions?status=idle",
 							)
+							const search = async (text: string) => {
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+											const field = document.querySelector('#session-list-title')
+											if (!field) return false
+											field.focus()
+											field.select()
+											return document.activeElement === field
+										})()`),
+									"the Session title field",
+								)
+								await send("Input.insertText", { text })
+								const displayed = await evaluate<string>(
+									`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() =>
+										resolve(document.querySelector('#session-list-title').value))))`,
+								)
+								expect(displayed, "search text survives browser input reconciliation").toBe(text)
+								await click("main form[role='search'] button", "Search")
+							}
+							await click("main nav[aria-label='Pages'] a", "Older")
+							await row("River Maps")
+							const beforeSearch = apiRequests.length
+							await search("  river map  ")
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+										const query = new URLSearchParams(location.search)
+										return query.get('title') === 'river map' && query.get('status') === 'idle' &&
+											!query.has('page')
+									})()`),
+								"the saved title search with its status filter and reset cursor",
+							)
+							await until(
+								() =>
+									apiRequests.slice(beforeSearch).some(({ url }) => {
+										const { pathname, searchParams } = new URL(url)
+										return (
+											pathname === "/v1/sessions" &&
+											searchParams.get("title") === "river map" &&
+											searchParams.get("statuses") === "idle" &&
+											!searchParams.has("page")
+										)
+									}),
+								"the server-side title search",
+							)
+							await row("River Maps")
+							expect(await evaluate<number>("document.querySelectorAll('tbody tr').length")).toBe(1)
+							await viewport(390)
+							const narrowResult = await evaluate<{
+								height: number
+								overflows: boolean
+							}>(`({
+								height: document.querySelector("tbody tr").getBoundingClientRect().height,
+								overflows: document.documentElement.scrollWidth > innerWidth,
+							})`)
+							expect(narrowResult.height).toBeLessThan(80)
+							expect(narrowResult.overflows).toBe(false)
+							await send("Emulation.clearDeviceMetricsOverride")
+							const searchResults = await evaluate<string>("location.pathname + location.search")
+							await click("tbody a", "River Maps")
+							await click("main a", "Sessions")
+							await row("River Maps")
+							expect(await evaluate<string>("location.pathname + location.search")).toBe(
+								searchResults,
+							)
+							expect(
+								await evaluate<string>("document.querySelector('#session-list-title').value"),
+							).toBe("river map")
+							await search("unmatched title")
+							await until(
+								() =>
+									evaluate<boolean>(
+										`document.querySelector('main')?.innerText.includes('No sessions match this title.')`,
+									),
+								"the empty title search",
+							)
+							await click("main form[role='search'] button", "Clear")
+							await row("Other helper session")
+							expect(await evaluate<string>("location.pathname + location.search")).toBe(
+								"/sessions?status=idle",
+							)
+							expect(await evaluate<string>("document.activeElement.id")).toBe("session-list-title")
 						}),
 					)
 				})

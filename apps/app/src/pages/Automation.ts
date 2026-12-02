@@ -10,14 +10,28 @@ import { Command, Component, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema, Stream } from "effect"
-import { checkfu, errorMessage, isAcceptedReceipt, isSignedOut, newIdempotencyKey } from "../api.ts"
+import {
+	apiRequest,
+	checkfu,
+	errorMessage,
+	isAcceptedReceipt,
+	isSignedOut,
+	newIdempotencyKey,
+	settled,
+} from "../api.ts"
 import { firingLabel, messageOf } from "../automation-labels.ts"
+import {
+	automationPath,
+	automationRunPath,
+	automationRunSessionPath,
+} from "../automation-run-path.ts"
 import { GetAgent } from "../effect-ui/AgentReads.ts"
 import { Automation as AutomationData } from "../effect-ui/AutomationData.ts"
 import { AutomationRunsChanged } from "../effect-ui/AutomationCache.ts"
 import type { AutomationRunRow } from "../effect-ui/AutomationReads.ts"
 import {
 	GetAutomation,
+	GetAutomationRun,
 	ListAutomationRuns,
 	ReloadAutomation,
 	ReloadAutomationRuns,
@@ -53,6 +67,7 @@ const styles = stylex.create({
 		padding: space.xl,
 	},
 	panelTitle: { fontWeight: 600, letterSpacing: "-0.015em" },
+	runFilter: { width: "auto", maxWidth: "100%" },
 	actions: {
 		display: "flex",
 		flexWrap: "wrap",
@@ -101,13 +116,13 @@ const WaitDecision = Schema.Struct({
 })
 const RunFollow = Schema.Struct({
 	run: Schema.Finite,
-	previousWait: Schema.NullOr(WaitPosition),
+	previousWait: WaitPosition,
+	resolution: WaitDecision.fields.resolution,
 })
 const Message = UiSchema.TaggedEnum({
 	Link: { href: Schema.String },
 	Retry: {},
 	RefreshRuns: {},
-	RunsUpdated: {},
 	MoreRuns: {},
 	OpenPath: { id: Schema.String },
 	FilterRuns: { status: Schema.NullOr(AutomationRunStatus) },
@@ -132,28 +147,34 @@ const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1
 const runFilter = (id: string, status: AutomationRunStatus | null) =>
 	status === null ? { id } : { id, status }
 const runIsInProgress = (status: AutomationRunStatus) => status === "queued" || status === "running"
-const runFollowCompleted = (
-	follow: typeof RunFollow.Type,
-	runs: ReadonlyArray<AutomationRunRow> | undefined,
-	filter: AutomationRunStatus | null,
-) => {
-	if (runs === undefined) {
-		return false
+const waitStillPending = (follow: typeof RunFollow.Type, run: AutomationRunRow | undefined) =>
+	run === undefined ||
+	runIsInProgress(run.status) ||
+	(run.status === "waiting" &&
+		(follow.resolution === "cancelled" ||
+			(run.wait !== undefined &&
+				run.wait.node === follow.previousWait.node &&
+				(run.wait.visit ?? 1) === (follow.previousWait.visit ?? 1))))
+
+const requestedRunMessage = (number: number, run: AutomationRunRow | undefined) => {
+	const label = `Run #${number}`
+	switch (run?.status) {
+		case "failed":
+			return `${label} ${run.error?.type === "agent_unavailable" ? "failed to start" : "failed"}.${run.error === null ? "" : ` ${run.error.message}`}`
+		case "started":
+			return `${label} opened a session.`
+		case "waiting":
+			return `${label} is waiting.${run.wait?.message == null ? "" : ` ${run.wait.message}`}`
+		case "running":
+			return `${label} is running.`
+		case "succeeded":
+		case "skipped":
+		case "cancelled":
+			return `${label} ${run.status}.`
+		default:
+			return `${label} is queued.`
 	}
-	const run = runs.find((candidate) => candidate.run === follow.run)
-	const wait = follow.previousWait
-	if (run === undefined) {
-		return wait !== null && filter !== null
-	}
-	return (
-		!runIsInProgress(run.status) &&
-		(wait === null ||
-			run.wait === undefined ||
-			run.wait.node !== wait.node ||
-			(run.wait.visit ?? 1) !== (wait.visit ?? 1))
-	)
 }
-const automationHref = (id: string) => `/automations/${encodeURIComponent(id)}`
 const skipReason = (step: AutomationRunStep | undefined) =>
 	step === undefined
 		? "Workflow ended before starting a session."
@@ -179,11 +200,19 @@ class ApplyAction extends Command.Service<ApplyAction>()("dashboard/ApplyAutomat
 						return Message.RunQueued({ run: result.run })
 					}
 					case "pause":
-						await checkfu.automations.pause(id)
+					case "resume": {
+						const pausing = action === "pause"
+						const input = { path: { automation_id: id } }
+						const result = await (pausing
+							? apiRequest("automations.pause", input)
+							: apiRequest("automations.unpause", input))
+						await settled(
+							checkfu.automations.retrieve,
+							result,
+							(saved) => saved.status !== (pausing ? "active" : "paused"),
+						)
 						break
-					case "resume":
-						await checkfu.automations.unpause(id)
-						break
+					}
 					case "archive":
 						await checkfu.automations.archive(id, revision)
 						break
@@ -245,7 +274,11 @@ class ResolveWait extends Command.Service<ResolveWait>()("dashboard/ResolveAutom
 					throw new Error("Choose a waiting step before answering an approval.")
 				}
 				return Message.WaitAccepted({
-					follow: { run, previousWait: { node, ...(visit === undefined ? {} : { visit }) } },
+					follow: {
+						run,
+						resolution,
+						previousWait: { node, ...(visit === undefined ? {} : { visit }) },
+					},
 				})
 			} catch (error) {
 				return Message.Failed({ message: errorMessage(error), signedOut: isSignedOut(error) })
@@ -307,6 +340,7 @@ export const Automation = Html.component({
 		receipt: Schema.NullOr(Receipt),
 		error: Schema.NullOr(Schema.String),
 		runKey: Schema.NullOr(Schema.String),
+		requestedRun: Schema.NullOr(Schema.Finite),
 		runFollow: Schema.NullOr(RunFollow),
 		runStatus: Schema.NullOr(AutomationRunStatus),
 		openedPaths: Schema.Array(Schema.String),
@@ -321,7 +355,22 @@ export const Automation = Html.component({
 			args: ({ props, model }) =>
 				model.edit === null ? runFilter(props.id, model.runStatus) : undefined,
 			dropPrevious: true,
-			onChange: () => Message.RunsUpdated(),
+		},
+		requested: {
+			query: GetAutomationRun,
+			args: ({ props, model }) =>
+				model.edit === null && model.requestedRun !== null
+					? { id: props.id, run: model.requestedRun }
+					: undefined,
+			dropPrevious: true,
+		},
+		controlled: {
+			query: GetAutomationRun,
+			args: ({ props, model }) =>
+				model.edit === null && model.runFollow !== null
+					? { id: props.id, run: model.runFollow.run }
+					: undefined,
+			dropPrevious: true,
 		},
 		pinnedAgent: {
 			query: GetAgent,
@@ -363,45 +412,69 @@ export const Automation = Html.component({
 			receipt: null,
 			error: null,
 			runKey: null,
+			requestedRun: null,
 			runFollow: null,
 			runStatus: null,
 			openedPaths: [],
 			replay: null,
 		}),
 
-		subscriptions: ({ props, model: { runFollow, runStatus, edit }, queries }) => [
-			runFollow !== null &&
-				(runFollow.previousWait !== null || runStatus === null) &&
-				edit === null &&
-				errorOf(queries.runs)?.signedOut !== true &&
-				!runFollowCompleted(runFollow, valueOf(queries.runs)?.items, runStatus) &&
-				Subscription.make(
-					"automation-run-visibility",
-					[
-						props.id,
-						runFollow.run,
-						runFollow.previousWait !== null,
-						runFollow.previousWait?.node ?? null,
-						runFollow.previousWait?.visit ?? null,
-					],
-					() =>
-						Stream.fromIterable([500, 1000, 2000, 4000, 8000]).pipe(
-							Stream.mapEffect((delay) =>
-								Effect.sleep(delay).pipe(Effect.as(Message.RefreshRuns())),
+		subscriptions: ({ props, model, queries }) => {
+			if (model.edit !== null || errorOf(queries.runs)?.signedOut === true) {
+				return []
+			}
+			const rows = valueOf(queries.runs)?.items
+			const requested = valueOf(queries.requested)
+			const watchRequest =
+				model.requestedRun !== null &&
+				errorOf(queries.requested)?.signedOut !== true &&
+				(requested === undefined ||
+					runIsInProgress(requested.status) ||
+					((model.runStatus === null || model.runStatus === requested.status) &&
+						rows?.some(
+							({ run, status }) => run === requested.run && status === requested.status,
+						) !== true))
+			const follow = model.runFollow
+			const controlled = valueOf(queries.controlled)
+			const controlledRow = rows?.find(({ run }) => run === follow?.run)
+			const watchControl =
+				follow !== null &&
+				errorOf(queries.controlled)?.signedOut !== true &&
+				(waitStillPending(follow, controlled) ||
+					(controlledRow !== undefined && waitStillPending(follow, controlledRow)))
+			return [
+				(watchRequest || watchControl) &&
+					Subscription.make(
+						"automation-run-visibility",
+						[
+							props.id,
+							model.requestedRun,
+							follow?.run ?? null,
+							follow?.resolution ?? null,
+							follow?.previousWait.node ?? null,
+							follow?.previousWait.visit ?? null,
+						],
+						() =>
+							Stream.fromIterable([500, 1000, 2000, 4000, 8000]).pipe(
+								Stream.mapEffect((delay) =>
+									Effect.sleep(delay).pipe(Effect.as(Message.RefreshRuns())),
+								),
 							),
-						),
-				),
-		],
+					),
+			]
+		},
 		update: {
 			Link: ($, { href }) => $.run(Navigate.make({ href })),
 			Retry: ($) => $.run(ReloadAutomation.make($.props)),
 			RefreshRuns: ($) =>
-				$.run(ReloadAutomationRuns.make(runFilter($.props.id, $.model.runStatus))),
-			RunsUpdated: ($) =>
-				$.model.runFollow !== null &&
-				runFollowCompleted($.model.runFollow, valueOf($.queries.runs)?.items, $.model.runStatus)
-					? $.evolve({ runFollow: null })
-					: $.model,
+				$.run(
+					ReloadAutomationRuns.make({
+						...runFilter($.props.id, $.model.runStatus),
+						runs: [...new Set([$.model.requestedRun, $.model.runFollow?.run ?? null])].filter(
+							(run) => run !== null,
+						),
+					}),
+				),
 			MoreRuns: ($) => $.loadMore("runs"),
 			OpenPath: ($, { id }) =>
 				$.model.openedPaths.includes(id)
@@ -480,7 +553,8 @@ export const Automation = Html.component({
 				$.evolve({
 					pending: false,
 					receipt: null,
-					runFollow: { run, previousWait: null },
+					requestedRun: run,
+					runFollow: null,
 					runStatus: null,
 					runKey: null,
 					replay: null,
@@ -491,7 +565,7 @@ export const Automation = Html.component({
 				signedOut
 					? $.evolve({ pending: false }).run(
 							Navigate.make({
-								href: hrefWith("/sign-in", signInSearch(automationHref($.props.id))),
+								href: hrefWith("/sign-in", signInSearch(automationPath($.props.id))),
 								replace: true,
 							}),
 						)
@@ -540,7 +614,7 @@ export const Automation = Html.component({
 				h.section.attrs({ "aria-label": "Runs", ...sx(styles.panel) }).children(
 					h.div.attrs(sx(styles.row)).children(
 						h.h2.attrs(sx(styles.panelTitle, ui.fill)).children("Run history"),
-						Select(h)
+						Select(h, { style: styles.runFilter })
 							.attr("aria-label", "Filter runs by status")
 							.value(model.runStatus ?? "")
 							.on("change", ({ value }) =>
@@ -574,9 +648,18 @@ export const Automation = Html.component({
 						: DataTable(h, {
 								rows: runs.items,
 								rowKey: ({ run }) => String(run),
-								empty: model.runStatus === null ? "No runs yet." : "No runs match this status.",
+								empty:
+									runs.more._tag !== "End"
+										? "No runs on this page."
+										: model.runStatus === null
+											? "No runs yet."
+											: "No runs match this status.",
 								columns: [
-									{ key: "run", heading: "Run", cell: ({ run }) => `#${run}` },
+									{
+										key: "run",
+										heading: "Run",
+										cell: ({ run }) => link(automationRunPath(automation.id, run), `#${run}`),
+									},
 									{
 										key: "trigger",
 										heading: "Trigger",
@@ -608,7 +691,7 @@ export const Automation = Html.component({
 									{
 										key: "session",
 										heading: "Session",
-										cell: ({ id, session_id, error, status, steps, result }) => {
+										cell: ({ id, run, session_id, error, status, steps, result }) => {
 											const bypass = status === "skipped" ? replayAgent : undefined
 											return h.div.attrs(sx(styles.row)).children(
 												session_id === null
@@ -620,7 +703,7 @@ export const Automation = Html.component({
 																	(status === "skipped" ? skipReason(steps?.at(-1)) : "—"),
 															)
 													: link(
-															`/sessions/${encodeURIComponent(session_id)}`,
+															automationRunSessionPath(session_id, automation.id, run),
 															shortId(session_id),
 														),
 												archived || runIsInProgress(status) || status === "waiting"
@@ -755,12 +838,14 @@ export const Automation = Html.component({
 				...((automation.platform_triggers?.length ?? 0) > 0 ? ["Platform event"] : []),
 				...(automation.polling ? ["Polling"] : []),
 			]
-			const queued = model.runFollow?.previousWait === null ? model.runFollow.run : null
+			const queued = model.requestedRun
 			const endpoint = hrefWith("/integrations", { automation: automation.id })
-			const stillQueued =
-				queued !== null &&
-				model.runStatus === null &&
-				!runs?.items.some(({ run }) => run === queued)
+			const requested =
+				valueOf(h.queries.requested) ?? runs?.items.find(({ run }) => run === queued)
+			const sessionPath =
+				requested !== undefined && requested.session_id !== null
+					? automationRunSessionPath(requested.session_id, automation.id, requested.run)
+					: null
 			return h.div.children(
 				model.receipt === null
 					? null
@@ -811,9 +896,26 @@ export const Automation = Html.component({
 				}),
 				h.div.attrs(sx(styles.main)).children(
 					model.error === null ? null : Callout(h, "error", [model.error]),
-					stillQueued
-						? Callout(h, "info", [
-								`Run #${queued} is queued and will appear in run history once it starts.`,
+					queued !== null && model.edit === null
+						? Callout(h, requested?.status === "failed" ? "error" : "info", [
+								h.div
+									.attrs({ role: "group", "aria-label": "Latest requested run", ...sx(styles.row) })
+									.children(
+										h.span
+											.attr("role", requested?.status === "failed" ? undefined : "status")
+											.children(requestedRunMessage(queued, requested)),
+										sessionPath === null
+											? null
+											: actionLink(
+													h,
+													sessionPath,
+													Message.Link({ href: sessionPath }),
+													"outline",
+												).children("Open session"),
+										requested === undefined
+											? null
+											: link(automationRunPath(automation.id, requested.run), "View run"),
+									),
 							])
 						: null,
 					model.edit !== null
@@ -955,6 +1057,7 @@ export const Automation = Html.component({
 	.pipe(
 		Component.provide([
 			GetAutomation.layer,
+			GetAutomationRun.layer,
 			ListAutomationRuns.layer,
 			ReloadAutomation.layer,
 			GetAgent.layer,

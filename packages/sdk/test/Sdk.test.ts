@@ -36,6 +36,7 @@ import {
 	AutomationId,
 	MAX_SESSION_INITIAL_EVENTS,
 	PublicationAddress,
+	isSinglePathSegment,
 } from "../src/Schemas.ts"
 import { INTERNAL_EFFECT_RUNTIME } from "../src/Client.ts"
 import {
@@ -1502,15 +1503,75 @@ describe("@checkfu/sdk", () => {
 						return jsonResponse(sampleAgent())
 					}) as typeof globalThis.fetch
 
-					const err = yield* Effect.gen(function* () {
+					yield* Effect.gen(function* () {
 						const client = yield* CheckfuClient
-						return yield* Effect.flip(client.agents.retrieve("../escape"))
+						for (const invalidId of ["../escape", "\uD83D", "\uDE42"]) {
+							const agentError = yield* Effect.flip(client.agents.retrieve(invalidId))
+							expect(agentError).toBeInstanceOf(BadRequestError)
+							expect(agentError.message).toContain("Invalid agent_id:")
+							const environmentError = yield* Effect.flip(client.environments.retrieve(invalidId))
+							expect(environmentError).toBeInstanceOf(BadRequestError)
+							expect(environmentError.message).toContain("Invalid environment_id:")
+						}
 					}).pipe(Effect.provide(makeEffectLayer(mockFetch)))
 
-					expect(err._tag).toBe("BadRequestError")
 					expect(calls).toBe(0)
 				}),
 		)
+
+		it("reports invalid resource IDs with the Promise SDK argument error before fetching", async () => {
+			const fetch = vi.fn<typeof globalThis.fetch>(async () => jsonResponse(sampleAgent()))
+			const client = new Checkfu({ apiKey: "ck_test_key", fetch })
+			try {
+				for (const id of ["../escape", "\uD83D", "\uDE42"]) {
+					const agentRequest = client.agents.retrieve(id)
+					await expect(agentRequest).rejects.toBeInstanceOf(BadRequestError)
+					await expect(agentRequest).rejects.toThrow("Invalid agent_id:")
+					const environmentRequest = client.environments.retrieve(id)
+					await expect(environmentRequest).rejects.toBeInstanceOf(BadRequestError)
+					await expect(environmentRequest).rejects.toThrow("Invalid environment_id:")
+				}
+				expect(fetch).not.toHaveBeenCalled()
+			} finally {
+				await client.close()
+			}
+		})
+
+		it("rejects unpaired surrogates in the segment predicate", () => {
+			for (const id of ["\uD83D", "\uDE42"]) {
+				expect(isSinglePathSegment(id)).toBe(false)
+			}
+			for (const id of ["🙂", "\uFFFD"]) {
+				expect(isSinglePathSegment(id)).toBe(true)
+			}
+		})
+
+		it.each([
+			["🙂", "%F0%9F%99%82"],
+			["\uFFFD", "%EF%BF%BD"],
+		])("preserves the well-formed resource ID %s in both SDK clients", async (id, encoded) => {
+			const sent: Array<string> = []
+			const fetch: typeof globalThis.fetch = async (input, init) => {
+				const request = toWebRequest(input, init)
+				sent.push(`${request.method} ${new URL(request.url).pathname}`)
+				return jsonResponse(sampleAgent({ id }))
+			}
+			const promise = new Checkfu({ apiKey: "ck_test_key", fetch })
+			try {
+				const agent = await promise.agents.retrieve(id)
+				expect(agent.id).toBe(id)
+				expect(sent).toEqual([`GET /v1/agents/${encoded}`])
+			} finally {
+				await promise.close()
+			}
+
+			const agent = await Effect.gen(function* () {
+				const client = yield* CheckfuClient
+				return yield* client.agents.retrieve(id)
+			}).pipe(Effect.provide(makeEffectLayer(fetch)), Effect.runPromise)
+			expect(agent.id).toBe(id)
+			expect(sent).toEqual([`GET /v1/agents/${encoded}`, `GET /v1/agents/${encoded}`])
+		})
 
 		it.live("enforces per-request timeouts as APIConnectionTimeoutError", () =>
 			Effect.gen(function* () {

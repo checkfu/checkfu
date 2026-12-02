@@ -9,6 +9,12 @@ inputs:
       whose inputs did not change; otherwise it restores main's.
     required: false
     default: ""
+  machine-images:
+    description: >-
+      "true" for a job whose tests build the session machine images. Their Docker layers then come
+      from and go to the GitHub Actions cache, so only a change to an image's inputs builds cold.
+    required: false
+    default: "false"
 
 runs:
   using: composite
@@ -92,3 +98,28 @@ runs:
         path: .turbo/cache
         key: turbo-${{ inputs.turbo-cache }}-${{ runner.os }}-node-${{ steps.node.outputs.node-version }}-bun-${{ steps.bun.outputs.bun-version }}-${{ github.sha }}
         restore-keys: turbo-${{ inputs.turbo-cache }}-${{ runner.os }}-node-${{ steps.node.outputs.node-version }}-bun-${{ steps.bun.outputs.bun-version }}-
+
+    # Docker's default builder reads and writes `type=gha` layer caches only on the containerd
+    # image store. Alchemy builds every stack's images with that builder, so the prebuild has to
+    # warm that builder's cache.
+    - if: ${{ inputs.machine-images == 'true' }}
+      name: Use the containerd image store
+      shell: bash
+      run: |
+        status=$(docker info -f '{{json .DriverStatus}}')
+        if [[ $status != *io.containerd.snapshotter* ]]; then
+          config=/etc/docker/daemon.json
+          current=$(sudo cat "$config" 2>/dev/null || true)
+          jq '.features["containerd-snapshotter"] = true' <<< "${current:-"{}"}" > "$RUNNER_TEMP/daemon.json"
+          sudo cp "$RUNNER_TEMP/daemon.json" "$config"
+          sudo systemctl restart docker
+          status=$(docker info -f '{{json .DriverStatus}}')
+          if [[ $status != *io.containerd.snapshotter* ]]; then
+            echo "::error::Docker did not switch to the containerd image store: $status"
+            exit 1
+          fi
+        fi
+        echo "Docker $(docker version -f '{{.Server.Version}}'), image store $status"
+
+    - if: ${{ inputs.machine-images == 'true' }}
+      uses: ./.github/actions/actions-cache-env

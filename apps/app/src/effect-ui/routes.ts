@@ -15,6 +15,7 @@ export const DashboardRoute = Route.union({
 		search: {
 			page,
 			status: Schema.optional(Schema.String),
+			title: Schema.optionalKey(Schema.String),
 			agent: Schema.optionalKey(Schema.String),
 			agent_version: Schema.optionalKey(Schema.String),
 		},
@@ -46,6 +47,9 @@ export const DashboardRoute = Route.union({
 		},
 	}),
 	Automation: Route.make("/automations/:id", { params: { id: Schema.String } }),
+	AutomationRun: Route.make("/automations/:id/runs/:run", {
+		params: { id: Schema.String, run: Schema.String },
+	}),
 	Artifacts: Route.make("/artifacts", { search: { page } }),
 	ArtifactDetail: Route.make("/artifacts/:id", {
 		params: { id: Schema.String },

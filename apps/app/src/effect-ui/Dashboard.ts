@@ -11,8 +11,8 @@ import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { errorMessage, signedIn, signOut } from "../api.ts"
 import type { CatalogKind } from "../pages/Catalog.ts"
-import { artifactSearch, sessionListSearch } from "../page-search.ts"
-import { returnTo, sessionListReturn, signInSearch } from "../return-to.ts"
+import { artifactSearch } from "../page-search.ts"
+import { returnTo, signInSearch } from "../return-to.ts"
 import { hrefWith, Navigate } from "./Navigation.ts"
 import { DashboardRoute } from "./routes.ts"
 
@@ -36,6 +36,9 @@ const Automation = Component.lazy("Automation", () =>
 )
 const WorkflowApprovals = Component.lazy("WorkflowApprovals", () =>
 	import("../pages/WorkflowApprovals.ts").then(({ WorkflowApprovals }) => WorkflowApprovals),
+)
+const AutomationRun = Component.lazy("AutomationRun", () =>
+	import("../pages/AutomationRun.ts").then(({ AutomationRun }) => AutomationRun),
 )
 const Catalog = Component.lazy("Catalog", () =>
 	import("./NativeCatalog.ts").then(({ NativeCatalog }) => NativeCatalog),
@@ -489,8 +492,14 @@ export const Dashboard = Html.component({
 						return Automation(h, { key: route.params.id, props: route.params, fallback })
 					case "WorkflowApprovals":
 						return WorkflowApprovals(h, { fallback })
+					case "AutomationRun":
+						return AutomationRun(h, {
+							key: JSON.stringify(route.params),
+							props: route.params,
+							fallback,
+						})
 					case "SessionDetail": {
-						const from = sessionListReturn(route.search.from)
+						const from = route.search.from
 						return SessionDetail(h, {
 							key: route.params.sessionId,
 							props: {
@@ -505,7 +514,7 @@ export const Dashboard = Html.component({
 						})
 					}
 					case "Sessions":
-						return Sessions(h, { props: sessionListSearch(route.search), fallback })
+						return Sessions(h, { props: route.search, fallback })
 					case "NotFound":
 						return h.div.children(
 							h.h1.attrs(sx(ui.label)).children("Page not found"),

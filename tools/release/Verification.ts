@@ -30,6 +30,7 @@ const suite = {
 	browserSessionToolPause: "apps/app/test/browser-session-tool-pause.test.ts",
 	browser: "apps/app/test/browser-agent-journey.test.ts",
 	browserAuth: "apps/app/test/browser-auth.test.ts",
+	browserNavigation: "apps/app/test/browser-narrow-navigation.test.ts",
 	browserTranscript: "apps/app/test/browser-transcript-search.test.ts",
 	browserSessionNavigation: "apps/app/test/browser-session-navigation.test.ts",
 	browserSessionInterruption: "apps/app/test/browser-session-interruption.test.ts",
@@ -186,6 +187,12 @@ const features = {
 	"tool-result": {
 		promise: "Answer a paused Session tool call and keep one accepted result and final reply",
 	},
+	"session-title-search": {
+		promise: "Find saved Sessions by title across pages while keeping other filters",
+		notApplicable: {
+			yaml: "Project YAML defines resources; saved Session searches are read requests.",
+		},
+	},
 	"file-mount": {
 		promise: "Read uploaded files in an agent and retain their bytes after a refused write",
 	},
@@ -237,6 +244,16 @@ const harnessContractClauses = [
 // Only surfaces that perform the promised action belong here. Reading another
 // client's result does not qualify that surface as a second implementation.
 export const journeys: ReadonlyArray<Journey> = [
+	{
+		id: "browser-narrow-navigation",
+		group: "browser",
+		file: suite.browserNavigation,
+		promise: "Open every dashboard section from the narrow navigation without scrolling sideways",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome enters through dashboard authentication, checks every link fits and clicks the visible controls. Each route renders its page and marks its active link. Widening preserves the desktop sidebar.",
+		notApplicable: "The dashboard navigation is a browser control.",
+	},
 	{
 		id: "browser-integration-catalog",
 		group: "browser",
@@ -842,12 +859,12 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.automationRunHistoryBrowser,
 		promise:
-			"Find a failed start beyond the first page and open the exact session for a successful run",
+			"Inspect or share an exact saved run, move between it and its Session, and acknowledge new runs before history catches up",
 		surfaces: ["ui"],
 		notApplicable:
 			"The dashboard filters its run history and returns to the newest run after starting one",
 		boundary:
-			"Chrome uses one-row pages through real HTTP and domain handlers. A separate SDK client records a failed start, a failure from another automation and successful runs, then checks the session link for the new run.",
+			"Chrome uses one-row pages through real HTTP and domain handlers. It acknowledges a committed run while reads are held, signs in from a saved run link, opens its Session, restores the exact run from the Session after reload, and shows the persisted cause of a failed start. A separate Automation verifies run scope.",
 	},
 	{
 		id: "browser-automation-edit-retry",
@@ -1340,14 +1357,26 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "browser-session-list-return",
+		feature: "session-title-search",
 		group: "browser",
 		file: suite.browserSessionNavigation,
 		promise:
-			"Read pinned Agent names and revisions, filter Sessions by agent and status, find the conversation and tools across viewport sizes, and return to the same history",
+			"Read pinned Agent names and revisions, search saved Session titles, filter by agent and status, and return to the same history",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome checks desktop and narrow layouts with production cursors. Renaming an Agent verifies the pinned label. On-demand lookup reaches an archived Agent on the second page, resets the Session cursor, keeps the status filter and returns keyboard focus.",
-		notApplicable: "The session breadcrumb and browser URL belong to the dashboard",
+			"Chrome preserves typed search text through browser input reconciliation, then finds an older title with a server request that retains status and drops the cursor. It restores the query after visiting the Session. The same journey verifies archived Agent lookup, revision labels and narrow detail layout.",
+	},
+	{
+		id: "session-title-search-clients",
+		feature: "session-title-search",
+		group: "coding-sdk-mcp",
+		file: suite.codingClients,
+		promise:
+			"Filter the full saved Session history by a literal title substring and traverse the matching pages",
+		surfaces: ["api", "sdk", "cli", "mcp"],
+		boundary:
+			"Production Workerd API and D1, a real MCP Worker and isolated npm installs. A newer decoy would match an unescaped wildcard. HTTP verifies forward and backward cursors, the SDK iterates, and both CLI and MCP read the exact pages.",
+		usesPackageCandidates: true,
 	},
 	{
 		id: "browser-session-diagnostics",

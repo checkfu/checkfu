@@ -47,7 +47,7 @@ import { MemoryStoreCreated } from "../Memory/CreateMemoryStore.command.ts"
 import { MemoryStoreDeleted } from "../Memory/DeleteMemoryStore.command.ts"
 import { MemoryStore } from "../Memory/MemoryStore.aggregate.ts"
 import { Session } from "../Session/Session.aggregate.ts"
-import { ARCHIVED, DELETED, LISTED, ListingStore } from "./ListingStore.ts"
+import { ARCHIVED, DELETED, LISTED, ListingStore, sessionTitleSearchKey } from "./ListingStore.ts"
 import type { ListingChange } from "./ListingStore.ts"
 
 export class Listing extends Domain.Projection(
@@ -136,6 +136,9 @@ const changeOf = ({
 				agent_id: event.agent_id,
 				status: LISTED,
 				session_agent_version: event.agent_version,
+				...(event.title === null
+					? {}
+					: { session_title_search: sessionTitleSearchKey(event.title) }),
 				...(event.automation_id === undefined ? {} : { deployment_id: event.automation_id }),
 				memory_store_ids: memoryStoresOf(event.resources).map(
 					({ memory_store_id }) => memory_store_id,
@@ -238,7 +241,7 @@ const changeOf = ({
 	}
 }
 
-export const LISTING_VERSION = 10
+export const LISTING_VERSION = 11
 
 export const ListingLive = Listing.toLayer(
 	Effect.gen(function* () {

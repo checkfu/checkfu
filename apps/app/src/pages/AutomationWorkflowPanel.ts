@@ -7,11 +7,16 @@ import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
 import { WorkflowOverview } from "../workflow-overview.ts"
-import { automationWorkflowMap } from "./AutomationWorkflowMap.ts"
 
 const Editor = Component.lazy("AutomationWorkflowEditor", () =>
 	import("./AutomationWorkflow.ts").then(
 		({ AutomationWorkflowEditor }) => AutomationWorkflowEditor,
+	),
+)
+
+const PreviewMap = Component.lazy("AutomationWorkflowPreviewMap", () =>
+	import("./AutomationWorkflowMap.ts").then(
+		({ AutomationWorkflowPreviewMap }) => AutomationWorkflowPreviewMap,
 	),
 )
 
@@ -91,7 +96,11 @@ export const AutomationWorkflowPanel = Html.component({
 				),
 			showMap
 				? [
-						automationWorkflowMap(h, nodes, selected, (node) => Message.SelectNode({ node }), []),
+						PreviewMap(h, {
+							props: { nodes, selected },
+							onEmit: { Selected: ({ node }) => Message.SelectNode({ node }) },
+							fallback: () => h.p.attr("role", "status").children("Loading workflow map…"),
+						}),
 						selectedNode === undefined
 							? null
 							: h.section

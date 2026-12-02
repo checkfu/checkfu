@@ -11606,6 +11606,12 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							description:
 								"Expected version. The archive is refused if the resource changed or a live automation uses it.",
 						},
+						title: {
+							type: "string",
+							maxLength: 1024,
+							description:
+								"Match a literal part of the session title, ignoring case and surrounding whitespace.",
+						},
 						automation_id: {
 							type: "string",
 							minLength: 1,

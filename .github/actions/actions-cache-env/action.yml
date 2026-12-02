@@ -1,0 +1,8 @@
+name: Expose the Actions cache service
+description: >-
+  Pass the Actions cache service's address and token on to later steps, so docker build can read
+  and write `type=gha` layer caches. The runner gives them only to JavaScript actions.
+
+runs:
+  using: node24
+  main: index.mjs

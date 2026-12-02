@@ -1,7 +1,10 @@
 import type { AutomationRunStep } from "@checkfu/sdk/Schemas"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
-import type { Html } from "@effect/ui/html"
+import { UiSchema } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import { Schema } from "effect"
+import { WorkflowOverview } from "../workflow-overview.ts"
 import * as stylex from "@stylexjs/stylex"
 
 const CARD_WIDTH = 164
@@ -213,3 +216,25 @@ export const automationPathMap = <M>(h: Html.H<M>, steps: ReadonlyArray<Automati
 		trace,
 	)
 }
+
+const MapMessage = UiSchema.TaggedEnum({ Selected: { node: Schema.String } })
+
+export const AutomationWorkflowPreviewMap = Html.component({
+	name: "AutomationWorkflowPreviewMap",
+	props: Schema.Struct({ nodes: WorkflowOverview.fields.nodes, selected: Schema.String }),
+	model: Schema.Null,
+	message: MapMessage,
+	events: MapMessage,
+	restore: false,
+}).make({
+	init: () => null,
+	update: ($, message) => $.emit(message),
+	view: (h) =>
+		automationWorkflowMap(
+			h,
+			h.props.nodes,
+			h.props.selected,
+			(node) => MapMessage.Selected({ node }),
+			[],
+		),
+})

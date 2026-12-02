@@ -24,9 +24,8 @@ import type {
 
 export { CheckfuFetchError as ApiError }
 
-type RunPage = FetchResult<"automations.runs.list">
-export type JsonAutomationRun = RunPage["data"][number]
 export type JsonAutomationTest = FetchResult<"automations.test">
+export type JsonAutomationRun = FetchResult<"automations.runs.list">["data"][number]
 export type EventPage = FetchResult<"sessions.events.list">
 export type { JsonSessionOutputs } from "./session-details-api.ts"
 export type { JsonWebhook, JsonWebhookDelivery } from "./webhooks-api.ts"
@@ -342,18 +341,6 @@ export const checkfu = {
 				(saved) => saved.revision >= result.revision && showsChanges(saved, body),
 			)
 		},
-		pause: async (automation_id: string) =>
-			settled(
-				retrieveAutomation,
-				await request("automations.pause", { path: { automation_id } }),
-				(automation) => automation.status !== "active",
-			),
-		unpause: async (automation_id: string) =>
-			settled(
-				retrieveAutomation,
-				await request("automations.unpause", { path: { automation_id } }),
-				(automation) => automation.status !== "paused",
-			),
 		archive: async (automation_id: string, revision: number) =>
 			settled(
 				retrieveAutomation,
@@ -363,30 +350,14 @@ export const checkfu = {
 				}),
 				isArchived,
 			),
-		run: async (
-			automation_id: string,
-			idempotencyKey: string,
-		): Promise<{ readonly run: number; readonly listed: JsonAutomationRun | null }> => {
-			const queued = await request("automations.run", { path: { automation_id }, idempotencyKey })
-			const listed = await settled(
-				(run) =>
-					request("automations.runs.retrieve", { path: { automation_id, run: Number(run) } }),
-				{ id: String(queued.run), pending: true },
-			).catch(() => null)
-			return { run: queued.run, listed }
-		},
-		rerun: async (automation_run_id: string, idempotencyKey: string, start?: string) => {
-			const queued = await request("automationRuns.rerun", {
+		run: (automation_id: string, idempotencyKey: string) =>
+			request("automations.run", { path: { automation_id }, idempotencyKey }),
+		rerun: (automation_run_id: string, idempotencyKey: string, start?: string) =>
+			request("automationRuns.rerun", {
 				path: { automation_run_id },
 				...(start === undefined ? {} : { query: { start } }),
 				idempotencyKey,
-			})
-			const listed = await settled(
-				(id) => request("automationRuns.retrieve", { path: { automation_run_id: id } }),
-				{ id: queued.id, pending: true },
-			).catch(() => null)
-			return { run: queued.run, listed }
-		},
+			}),
 		resolveApproval: (
 			automation_run_id: string,
 			node: string,
