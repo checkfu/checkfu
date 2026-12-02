@@ -164,7 +164,7 @@ it.skipIf(!required && !chrome)(
 											})()`),
 											"read-only repository access",
 										)
-										await click("Artifact")
+										await click("Artifact files")
 										await choose("Artifact", source.artifact_id)
 										await field("Version", String(source.version))
 										await click("Skill")
