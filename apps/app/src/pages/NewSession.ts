@@ -2,7 +2,6 @@ import { credentialErrorFor, lengthError } from "../session-errors.ts"
 import { PageHeader } from "@checkfu/ui/compact-page-header"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { MAX_MESSAGE_TEXT_LENGTH, MAX_QUERY_INTEGER, MAX_TITLE_LENGTH } from "@checkfu/sdk/Limits"
-import { SessionModelSpendLimit } from "@checkfu/sdk/Schemas"
 import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -108,7 +107,12 @@ const SessionRequest = Schema.Struct({
 	}),
 	environment_id: Schema.String,
 	title: Schema.NullOr(Schema.String),
-	model_spend_limit_micro_usd: Schema.optionalKey(SessionModelSpendLimit),
+	model_spend_limit_micro_usd: Schema.optionalKey(
+		Schema.Int.check(
+			Schema.isGreaterThanOrEqualTo(0),
+			Schema.isLessThanOrEqualTo(MAX_QUERY_INTEGER),
+		),
+	),
 	initial_events: Schema.optionalKey(
 		Schema.Array(
 			Schema.Struct({
