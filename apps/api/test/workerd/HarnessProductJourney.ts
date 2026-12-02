@@ -115,7 +115,7 @@ const scheduleSteps = [
 const webhookSteps = [
 	checkEnvironment,
 	readUploadedFile,
-	read(triggerMemory("scheduled"), automationScheduleNote),
+	read(triggerMemory("scheduled"), automationScheduleNote.trimEnd()),
 	triggerWrite("webhook", automationWebhookNote),
 	triggerEcho(automationWebhookEcho),
 ]
