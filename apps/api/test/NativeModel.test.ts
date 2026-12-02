@@ -231,7 +231,13 @@ const fixture = async (
 ) => {
 	const provider = await startFakeOpenAIResponsesServer(() => ({ kind: "reply", text: "Checked." }))
 	const relay = makeNativeModel(
-		{ provider: "openai", endpoint: `${provider.baseUrl}/responses`, key: "worker-credential" },
+		{
+			format: "openai-responses",
+			provider: "openai",
+			model,
+			endpoint: new URL(`${provider.baseUrl}/responses`),
+			headers: { authorization: "Bearer worker-credential" },
+		},
 		{
 			session,
 			turn: 1,
@@ -654,7 +660,13 @@ it("preserves a completed provider response when closing its connection fails", 
 	const receipts = vi.fn(async () => {})
 	try {
 		const relay = makeNativeModel(
-			{ provider: "openai", endpoint: "https://provider.test/v1/responses", key: "test-key" },
+			{
+				format: "openai-responses",
+				provider: "openai",
+				model,
+				endpoint: new URL("https://provider.test/v1/responses"),
+				headers: { authorization: "Bearer test-key" },
+			},
 			{
 				session,
 				turn: 1,
@@ -836,9 +848,11 @@ it.each([
 		try {
 			const relay = makeNativeModel(
 				{
+					format: "anthropic-messages",
 					provider: "anthropic",
-					endpoint: "https://messages.example.test/v1/messages",
-					key: "worker-credential",
+					model: messagesModel,
+					endpoint: new URL("https://messages.example.test/v1/messages"),
+					headers: { "x-api-key": "worker-credential" },
 				},
 				{
 					session,

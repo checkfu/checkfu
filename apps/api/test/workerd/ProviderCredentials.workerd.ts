@@ -46,12 +46,14 @@ const startProviderWorker = (
 
 const openAIEndpoint = "https://api.openai.com/v1/responses"
 const anthropicEndpoint = "https://api.anthropic.com/v1/messages"
+const openRouterResponsesEndpoint = "https://openrouter.ai/api/v1/responses"
 const openRouterMessagesEndpoint = "https://openrouter.ai/api/v1/messages"
 const openRouterChatEndpoint = "https://openrouter.ai/api/v1/chat/completions"
 
 const startCustodyProxy = async (openAIUrl: string, messagesUrl: string) => {
 	const targets = new Map([
 		[openAIEndpoint, `${openAIUrl}/responses`],
+		[openRouterResponsesEndpoint, `${openAIUrl}/responses`],
 		[anthropicEndpoint, `${messagesUrl}/v1/messages`],
 		[`${anthropicEndpoint}?beta=true`, `${messagesUrl}/v1/messages`],
 		[openRouterMessagesEndpoint, `${messagesUrl}/api/v1/messages`],
@@ -373,6 +375,83 @@ describe("Agent model credentials through public clients", () => {
 			])
 		}
 	}, 30_000)
+
+	it.for([
+		{ harness: "pi", model: openRouterModel, endpoint: openRouterChatEndpoint },
+		{ harness: "codex", model: "openrouter/openai/gpt-5.4", endpoint: openRouterResponsesEndpoint },
+		{
+			harness: "claude-code",
+			model: "openrouter/anthropic/claude-sonnet-4.6",
+			endpoint: openRouterMessagesEndpoint,
+		},
+		{
+			harness: "opencode",
+			model: "openrouter/anthropic/claude-sonnet-4.6",
+			endpoint: openRouterMessagesEndpoint,
+		},
+		{
+			harness: "custom",
+			model: "checkfu/openrouter/openai/gpt-4o-mini",
+			endpoint: openRouterChatEndpoint,
+		},
+	] as const)(
+		"sends a saved OpenRouter credential over the native provider protocol for $harness",
+		{ timeout: 150_000, tags: ["acceptance", "harness-openrouter-protocols"] },
+		async ({ harness, model, endpoint }, { task }) => {
+			Object.assign(task.meta, { contractClause: harness })
+			if (worker === undefined || custody === undefined || environmentId === undefined) {
+				throw new Error("The OpenRouter compatibility fixture did not start.")
+			}
+			const baseUrl = worker.baseUrl
+			const api = piSessionHelpers({
+				baseUrl: () => baseUrl,
+				agentId: () => "",
+				environmentId: () => "",
+			})
+			const id = ProviderCredentialId.make("pcrd_" + crypto.randomUUID().replaceAll("-", ""))
+			const key = `gateway-protocol-fixture-${harness}`
+			const path = `/v1/provider_credentials/${id}`
+			expect(
+				(
+					await api.apiJson(path, {
+						method: "PUT",
+						body: { provider: "openrouter", display_name: "Gateway key", key },
+					})
+				).status,
+			).toBe(200)
+			try {
+				const agent = await api.createResource("/v1/agents", {
+					name: harness,
+					harness,
+					model: { id: model, provider_credential_id: id },
+				})
+				const session = await api.createResource("/v1/sessions", {
+					agent: agent.id,
+					environment_id: environmentId,
+				})
+				const prompt = `Confirm ${harness}'s saved gateway route.`
+				const prior = custody.calls.length
+				expect(await api.replyAfterTurn(session.id, prompt, 1)).toBe(
+					harness === "codex" ? `Echo: ${prompt}` : credentialReply,
+				)
+				expect(
+					custody.calls.slice(prior).map(({ url, authorization, apiKey, body }) => ({
+						url: url?.split("?")[0],
+						verified: authorization === `Bearer ${key}` && apiKey === undefined,
+						prompt: body.includes(prompt),
+					})),
+				).toEqual([{ url: endpoint, verified: true, prompt: true }])
+				await expect
+					.poll(async () => (await api.apiJson(`/v1/sessions/${session.id}/usage/requests`)).body)
+					.toMatchObject({
+						data: [{ provider: "openrouter", status: "settled", turn: 1 }],
+						next_page: null,
+					})
+			} finally {
+				expect((await api.apiJson(path, { method: "DELETE" })).status).toBe(204)
+			}
+		},
+	)
 
 	it.for(AGENT_HARNESSES)(
 		"uses a saved model credential and refuses its revoked key using %s",

@@ -1263,6 +1263,18 @@ export const journeys: ReadonlyArray<Journey> = [
 			"authenticated HTTP, actual Workers and Durable Objects, independent usage reads, and a scripted provider that records outgoing credential use",
 	},
 	{
+		id: "harness-openrouter-protocols",
+		feature: "provider-model-binding",
+		group: "provider-turns",
+		file: suite.providerCredentials,
+		requiredClauses: ["pi", "codex", "claude-code", "opencode", "custom"],
+		promise:
+			"Use the same saved OpenRouter credential form to send a request over each harness’s provider protocol and record it under OpenRouter",
+		surfaces: ["api"],
+		boundary:
+			"Authenticated HTTP, native Workers and containers, exact Responses, Messages and Chat endpoint capture, and an independent usage request receipt.",
+	},
+	{
 		id: "harness-model-credential-custody",
 		feature: "provider-model-binding",
 		group: "provider-turns",

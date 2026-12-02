@@ -1,3 +1,5 @@
+import type { ModelPricingSnapshot } from "@checkfu/sdk/ModelUsageLedger"
+import type { ProviderTransport } from "./ProviderTransport.ts"
 import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { emptyTokenCounts } from "@checkfu/domain/Usage/UsageTypes"
 import * as Effect from "effect/Effect"
@@ -24,7 +26,7 @@ const decodeObject = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonO
 
 export const openCodeRequestUsage = (options: {
 	readonly endpoint: URL
-	readonly modelFetch?: typeof fetch
+	readonly dispatch?: ProviderTransport & { readonly pricing: ModelPricingSnapshot }
 	readonly session: string
 	readonly receipts: ReturnType<typeof makeProviderUsageReceipts>
 	readonly readRequest: (operation: string) => HarnessTurnRequest | undefined
@@ -77,7 +79,7 @@ export const openCodeRequestUsage = (options: {
 			} = decodePayload(payload)
 			const operation = openCodeOperationOf(message)
 			const owner = operation === undefined ? undefined : options.readRequest(operation)
-			if (owner === undefined || owner.modelId !== model || owner.provider !== "anthropic") {
+			if (owner === undefined || owner.modelId !== model) {
 				throw new Error("OpenCode could not identify the turn issuing this model request.")
 			}
 			const active = () => !signal.aborted && options.ownsRequest(owner.operationId, message)
@@ -93,16 +95,27 @@ export const openCodeRequestUsage = (options: {
 				throw new Error("OpenCode could not account for another request in this turn segment.")
 			}
 			delete payload["metadata"]
+			const dispatch = options.dispatch
 			const headers = new Headers(request.headers)
 			headers.delete("content-length")
-			const upstreamRequest = new Request(request.url, {
+			if (dispatch !== undefined) {
+				headers.delete("authorization")
+				headers.delete("x-api-key")
+				if (owner.provider !== "anthropic") {
+					headers.delete("anthropic-beta")
+				}
+				for (const [name, value] of new Headers(dispatch.headers)) {
+					headers.set(name, value)
+				}
+			}
+			const upstreamRequest = new Request(dispatch?.endpoint ?? request.url, {
 				method: "POST",
-				body: JSON.stringify(payload),
+				body: JSON.stringify({ ...payload, model: dispatch?.model ?? model }),
 				headers,
 				signal,
 				redirect: "manual",
 			})
-			const pricing = providerModelPrice("anthropic", model)
+			const pricing = dispatch?.pricing ?? providerModelPrice("anthropic", model)
 			const request_id = crypto.randomUUID()
 			let dispatched = false
 			let settlement: Promise<void> | undefined
@@ -152,7 +165,7 @@ export const openCodeRequestUsage = (options: {
 				await receipts.beforeDispatch(session_id, request_id)
 				assertActive()
 				dispatched = true
-				const upstream = await (options.modelFetch ?? fetch)(upstreamRequest)
+				const upstream = await (dispatch?.fetch ?? fetch)(upstreamRequest)
 				if (
 					!upstream.ok ||
 					upstream.body === null ||

@@ -523,6 +523,7 @@ export const SessionHarnessLive = boundedHarness(
 						harness,
 						modelId,
 						resolveCatalogModel(modelId, customProviders),
+						customProviders,
 					)
 					if (resolved === null || !supportsHarnessModel(harness, resolved, customProviders)) {
 						return yield* Effect.fail<TurnFailed>({

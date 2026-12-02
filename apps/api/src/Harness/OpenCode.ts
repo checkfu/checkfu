@@ -1,3 +1,5 @@
+import type { ModelPricingSnapshot } from "@checkfu/sdk/ModelUsageLedger"
+import type { ProviderTransport } from "./ProviderTransport.ts"
 import type { PublishedTurn } from "@checkfu/domain/Session/PublishedTurn"
 import type { DurableObjectState } from "@alchemy.run/cloudflare"
 import { DEFAULT_ANTHROPIC_BASE_URL } from "@checkfu/pi-providers/catalog"
@@ -55,7 +57,7 @@ export const openOpenCode = async (options: {
 	readonly startPreview?: StartRuntimePreview
 	readonly apiKey: string | null
 	readonly baseUrl: string | null
-	readonly modelFetch?: typeof fetch
+	readonly dispatch?: ProviderTransport & { readonly pricing: ModelPricingSnapshot }
 	readonly usage: Pick<Parameters<typeof openCodeRequestUsage>[0], "session" | "receipts">
 	readonly readRequest: (operationId: string) => HarnessTurnRequest | undefined
 }): Promise<HarnessTurnDriver> => {
@@ -83,7 +85,7 @@ export const openOpenCode = async (options: {
 	const usage = openCodeRequestUsage({
 		...options.usage,
 		endpoint: new URL(baseURL + "/messages"),
-		...(options.modelFetch === undefined ? {} : { modelFetch: options.modelFetch }),
+		...(options.dispatch === undefined ? {} : { dispatch: options.dispatch }),
 		readRequest: options.readRequest,
 		ownsRequest: pauses.ownsRequest,
 		scheduleRecovery: () => receiptRecovery.schedule(),

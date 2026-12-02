@@ -90,7 +90,8 @@ export const openNativeHarness = (options: {
 				signal.throwIfAborted()
 				const common = {
 					turn: turn.turn,
-					model: "format" in options.binding ? options.binding.model : prompt.model,
+					model:
+						options.binding.format === "chat-completions" ? options.binding.model : prompt.model,
 					instructions: [prompt.system, prompt.system_context].filter(Boolean).join("\n\n"),
 					input: prompt.input,
 					history: prompt.history.flatMap(({ user, assistant }) => [
