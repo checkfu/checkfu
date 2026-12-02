@@ -11,7 +11,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"drafts a schedule in an empty workspace and keeps the expected local times after setup",
+	"drafts both schedule types before setup and saves the expected firing times",
 	{ timeout: 75_000, tags: ["acceptance", "browser-automation-preview"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to verify the schedule in Chrome")
@@ -72,7 +72,16 @@ it.skipIf(!required && !chrome)(
 											})()`),
 										label,
 									)
-									await send("Input.insertText", { text })
+									if (text === "") {
+										await send("Input.dispatchKeyEvent", {
+											type: "keyDown",
+											key: "Backspace",
+											code: "Backspace",
+											windowsVirtualKeyCode: 8,
+										})
+									} else {
+										await send("Input.insertText", { text })
+									}
 								}
 								const preview = () =>
 									evaluate<Array<{ at: string; label: string }>>(
@@ -87,6 +96,17 @@ it.skipIf(!required && !chrome)(
 									expect(rows.map(({ at }) => at)).toEqual(expected)
 									expect(rows.every(({ label }) => label.includes("9:00"))).toBe(true)
 									return rows.map(({ at }) => at)
+								}
+
+								const savedAutomation = async () => {
+									const id = await until(
+										() =>
+											evaluate<string | undefined>(
+												String.raw`location.pathname.match(/^\/automations\/(auto_[^/]+)$/u)?.[1]`,
+											),
+										"the newly saved automation",
+									)
+									return client.automations.retrieve(id)
 								}
 
 								await send("Page.navigate", { url: origin + "/automations/new" })
@@ -126,6 +146,19 @@ it.skipIf(!required && !chrome)(
 									newYork.map((at) => at.replace(":00.000Z", ":30.000Z")),
 								)
 								expect((await preview()).every(({ label }) => label.includes("9:00:30"))).toBe(true)
+								const onceAt = "2027-03-18T14:25:00.000Z"
+								await fill("Run once at", onceAt)
+								await until(async () => {
+									const rows = await preview()
+									return rows.length === 1 && rows[0]?.at === onceAt
+								}, "one firing while drafting a one-time automation")
+								expect(
+									await evaluate<boolean>(
+										'document.querySelector("#automation-expression, #automation-timezone") === null',
+									),
+								).toBe(true)
+								await fill("Run once at", "")
+								await upcoming(shown)
 								expect(
 									await evaluate<boolean>(
 										`Array.from(document.querySelectorAll("button")).some(button =>
@@ -141,14 +174,7 @@ it.skipIf(!required && !chrome)(
 								)
 								await click("Refresh choices")
 								await click("Create automation")
-								const id = await until(
-									() =>
-										evaluate<string | undefined>(
-											String.raw`location.pathname.match(/^\/automations\/(auto_[^/]+)$/u)?.[1]`,
-										),
-									"the newly saved automation",
-								)
-								const saved = await client.automations.retrieve(id)
+								const saved = await savedAutomation()
 								expect(saved).toMatchObject({
 									name: "Daily reading list",
 									agent: { id: agent.id, version: agent.version },
@@ -174,6 +200,18 @@ it.skipIf(!required && !chrome)(
 									"the saved upcoming runs show their seconds",
 								)
 								expect(writes()).toHaveLength(1)
+
+								await send("Page.navigate", { url: origin + "/automations/new" })
+								await fill("Name", "One-time reading list")
+								await fill("Message", "Review the reading list once.")
+								await fill("Run once at", onceAt)
+								await click("Create automation")
+								expect(await savedAutomation()).toMatchObject({
+									name: "One-time reading list",
+									schedule: { type: "once", at: onceAt },
+									upcoming_runs_at: [onceAt],
+								})
+								expect(writes()).toHaveLength(2)
 							}),
 						)
 					})
