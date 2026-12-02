@@ -1,3 +1,4 @@
+import { sessionModelSpendLimitOf } from "./SetSessionModelSpendLimit.command.ts"
 import * as Domain from "@alchemy.run/domain"
 import { AutomationId, WorkflowSessionLink } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
@@ -93,6 +94,7 @@ export class AdmitMountedSessionDecision extends Domain.Decision(AdmitMountedSes
 						}),
 				...(cmd.automation_run === undefined ? {} : { automation_run: cmd.automation_run }),
 				title: cmd.title,
+				...sessionModelSpendLimitOf(cmd),
 				mcp_server_credentials: cmd.mcp_server_credentials,
 				...(cmd.machine_credentials === undefined
 					? {}

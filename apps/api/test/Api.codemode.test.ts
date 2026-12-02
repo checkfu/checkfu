@@ -6,13 +6,9 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import type * as Schema from "effect/Schema"
 import { makeApiHandler } from "../src/Http/Router.ts"
-import {
-	SCRIPT_LIMITS,
-	loadToolSurface,
-	scriptOutputEnv,
-	withScriptBounds,
-} from "../src/Pi/PiCodemode.ts"
-import type { ScriptDeadline, ScriptLimits } from "../src/Pi/PiCodemode.ts"
+import { loadToolSurface, scriptOutputEnv, withScriptBounds } from "../src/Pi/PiCodemode.ts"
+import { SCRIPT_LIMITS } from "../src/Workspace/CodeModeLimits.ts"
+import type { ScriptDeadline, ScriptLimits } from "../src/Workspace/CodeModeLimits.ts"
 import { createCheckfuRegistry } from "../src/Pi/PiRefusals.ts"
 import {
 	AUTH_HEADERS,

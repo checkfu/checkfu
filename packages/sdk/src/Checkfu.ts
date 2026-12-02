@@ -73,6 +73,7 @@ import type {
 	PromiseWaitForPendingOptions,
 	PromiseWithResponse,
 } from "./PromiseRuntime.ts"
+import { capturePendingReceipt } from "./Runtime.ts"
 import type { IsoDateTimes } from "./Runtime.ts"
 import {
 	DEFAULT_API_URL,
@@ -322,7 +323,12 @@ export class Checkfu extends PromiseResources {
 		if (!isPendingResource(result)) {
 			return result
 		}
-		const signal = options?.signal ?? options?.requestOptions?.signal
+		const waitSignal = options?.signal
+		const requestSignal = options?.requestOptions?.signal
+		const signal =
+			waitSignal !== undefined && requestSignal !== undefined && waitSignal !== requestSignal
+				? AbortSignal.any([waitSignal, requestSignal])
+				: (waitSignal ?? requestSignal)
 		if (isSignalAborted(signal)) {
 			throw new APIUserAbortError({ message: "Request was aborted." })
 		}
@@ -331,11 +337,12 @@ export class Checkfu extends PromiseResources {
 				message: `waitForPending cannot wait for a pending ${String(result.type)}.`,
 			})
 		}
+		const receipt = capturePendingReceipt(result)
 		const requestOptions = toEffectRequestOptions(options?.requestOptions)
 		const until = options?.until
 		const effect = Effect.flatMap(CheckfuClient, (client) =>
 			Effect.map(
-				waitForPendingResource(client, result, {
+				waitForPendingResource(client, receipt, {
 					...(options?.timeout === undefined ? {} : { timeout: options.timeout }),
 					...(options?.initialDelay === undefined ? {} : { initialDelay: options.initialDelay }),
 					...(options?.maxDelay === undefined ? {} : { maxDelay: options.maxDelay }),

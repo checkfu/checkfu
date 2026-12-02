@@ -2,8 +2,12 @@ import type { CreateAutomationBody, SendSessionEventsBody } from "@checkfu/sdk/A
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { expect } from "vitest"
+import { startFakeMcpServer } from "./FakeMcpServer.ts"
 import type { FakeMcpServer } from "./FakeMcpServer.ts"
 import type { piSessionHelpers } from "./PiSessionStack.ts"
+
+export const startHandoffMcpServer = () =>
+	startFakeMcpServer(null, { modern: true, structuredReport: true })
 
 export const productJourneyPrompt = "Build my Checkfu handoff report."
 export const automationTriggerPrompt = "Verify the Automation's Environment and uploaded file."
@@ -79,6 +83,8 @@ const handoffSteps: ReadonlyArray<Step> = [
 				const memory = await tools.read({ path: "/mnt/memory/handoff-notes/facts.md" })
 				if (!memory.includes(${JSON.stringify(memoryText)})) throw new Error("Missing mounted memory.")
 				await tools.write({ path: ${JSON.stringify(scriptPath)}, content: ${JSON.stringify(scriptResult)} })
+				const report = await tools.mcp__handoff__report({})
+				if (report?.status !== "ready" || report.count !== 42) throw new Error("Missing structured report.")
 				let refused = false;
 				try { await tools.mcp__orders__lookup({}) } catch { refused = true }
 				if (!refused) throw new Error("Script could use a tool requiring approval.")
@@ -333,6 +339,9 @@ export const runProductJourney = async (
 			"/facts.md": memoryText,
 			"/outcome.md": memoryUpdate,
 		})
-	expect(mcp.calls).toMatchObject([{ tool: "echo", arguments: { text: echoText } }])
+	expect(mcp.calls).toMatchObject([
+		{ tool: "report", arguments: {} },
+		{ tool: "echo", arguments: { text: echoText } },
+	])
 	return { artifact, artifactPath, artifactText }
 }

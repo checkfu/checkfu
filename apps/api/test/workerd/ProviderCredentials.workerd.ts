@@ -379,24 +379,225 @@ describe("Agent model credentials through public clients", () => {
 		}
 	}, 30_000)
 
-	it.for([
-		{ harness: "codex", model: "custom-local/openai/gpt-5.4", path: "/responses" },
-		{
-			harness: "claude-code",
-			model: "fixture-messages/anthropic/claude-sonnet-4.6",
-			path: "/v1/messages",
+	for (const surface of ["sdk", "cli", "yaml", "mcp"] as const) {
+		it(
+			`creates, pauses spending, and clears the limit through ${surface} without starting a turn`,
+			{ timeout: 90_000, tags: ["acceptance", `session-spend-limit-${surface}`] },
+			async ({ task, signal }) => {
+				if (!installed || !provider || !worker || !environmentId) {
+					throw new Error("The model spend limit fixture did not start.")
+				}
+				Object.assign(task.meta, { candidateIntegrity: installed.candidateIntegrity })
+				const baseUrl = worker.baseUrl
+				const api = piSessionHelpers({
+					baseUrl: () => baseUrl,
+					agentId: () => "",
+					environmentId: () => "",
+				})
+				const agent = await api.createResource("/v1/agents", {
+					name: "Reading list helper",
+					model: "gpt-4o-mini",
+				})
+				const mcpUrl = stripAnsi(worker.logs.join("")).match(
+					/\[McpWorker\] ready at (http:\/\/[^\s]+)/u,
+				)?.[1]
+				if (surface === "mcp" && mcpUrl === undefined) {
+					throw new Error("MCP Worker did not start")
+				}
+				let mcp: Awaited<ReturnType<typeof codingMcpClient>> | undefined
+				try {
+					const spendLimit =
+						surface === "mcp"
+							? (mcp = await codingMcpClient(`${mcpUrl}/mcp`, baseUrl, agent.id, environmentId))
+									.spendLimit
+							: (await installed.connect(baseUrl, agent.id, environmentId, signal)).spendLimit(
+									surface,
+								)
+					const before = provider.requests.length
+					const initialLimit = 12_345
+					const session = await spendLimit.create(initialLimit)
+					const path = `/v1/sessions/${session.id}`
+					const checkSavedLimit = async (limit: number | undefined) => {
+						const saved = await api.apiJson(path)
+						expect(saved).toMatchObject({ status: 200, body: { status: "idle", turn: 0 } })
+						if (limit === undefined) {
+							expect(saved.body).not.toHaveProperty("model_spend_limit_micro_usd")
+						} else {
+							expect(saved.body).toHaveProperty("model_spend_limit_micro_usd", limit)
+						}
+					}
+					await api.waitForSession(session.id, (state) => state.status === "idle")
+					await checkSavedLimit(initialLimit)
+					for (const limit of [0, null]) {
+						expect(await spendLimit.set(session.id, limit)).toMatchObject({
+							session_id: session.id,
+							limit_micro_usd: limit,
+						})
+						await checkSavedLimit(limit ?? undefined)
+					}
+					expect(await api.apiJson(`${path}/usage/requests`)).toMatchObject({
+						status: 200,
+						body: { data: [] },
+					})
+					expect(provider.requests).toHaveLength(before)
+				} finally {
+					await mcp?.close()
+				}
+			},
+		)
+	}
+
+	it.for(AGENT_HARNESSES.map((harness) => ({ harness, ...credentialHarnesses[harness] })))(
+		"enforces a saved model spend limit against real upstream dispatch for $harness",
+		{ timeout: 180_000, tags: ["acceptance", "harness-session-spend-limit"] },
+		async ({ harness, model, provider: providerId, endpoint }, { task, onTestFinished }) => {
+			Object.assign(task.meta, { contractClause: harness })
+			if (!worker || !custody || !provider || !messages || !environmentId) {
+				throw new Error("The model spend limit fixture did not start.")
+			}
+			const baseUrl = worker.baseUrl
+			const calls = custody.calls
+			const responses = provider.requests
+			const messageRequests = messages.calls
+			const upstreamCount = () => responses.length + messageRequests.length
+			const api = piSessionHelpers({
+				baseUrl: () => baseUrl,
+				agentId: () => "",
+				environmentId: () => "",
+			})
+			const credentialId = ProviderCredentialId.make(
+				`pcrd_${crypto.randomUUID().replaceAll("-", "")}`,
+			)
+			const key = `session-spend-fixture-${harness}`
+			const credentialPath = `/v1/provider_credentials/${credentialId}`
+			const credential = await api.apiJson(credentialPath, {
+				method: "PUT",
+				body: { provider: providerId, display_name: "Reading list fixture", key },
+			})
+			expect(credential.status).toBe(200)
+			onTestFinished(async () => {
+				expect((await api.apiFetch(credentialPath, { method: "DELETE" })).status).toBe(204)
+			})
+			const requests = () =>
+				calls.filter(
+					({ authorization, apiKey }) => authorization === `Bearer ${key}` || apiKey === key,
+				)
+			const agent = await api.createResource("/v1/agents", {
+				name: "Reading list helper",
+				harness,
+				model: { id: model, provider_credential_id: credentialId },
+			})
+			const before = upstreamCount()
+			const session = await api.createResource("/v1/sessions", {
+				agent: agent.id,
+				environment_id: environmentId,
+				model_spend_limit_micro_usd: 0,
+				initial_events: [userMessage("Read the supplied titles.")],
+			})
+			const path = `/v1/sessions/${session.id}`
+			const usagePath = `${path}/usage`
+			const receipts = () => api.apiJson(`${usagePath}/requests`)
+			const setLimit = async (amount: number) => {
+				const saved = await api.apiJson(`${usagePath}/limit`, {
+					method: "POST",
+					body: { limit_micro_usd: amount },
+				})
+				expect(saved).toMatchObject({ status: 200, body: { limit_micro_usd: amount } })
+				expect(await api.apiJson(path)).toMatchObject({
+					status: 200,
+					body: { model_spend_limit_micro_usd: amount },
+				})
+			}
+			const stopAtLimit = async (turn: number) => {
+				await api.waitForSession(
+					session.id,
+					(state) => state.status === "idle" && state.turn === turn,
+				)
+				await expect
+					.poll(
+						async () =>
+							(await api.listAllEvents(session.id)).findLast(
+								(event) => event.type === "session.status_idle" && event.turn === turn,
+							),
+						{ interval: 200, timeout: 20_000 },
+					)
+					.toMatchObject({ turn, stop_reason: { type: "budget_reached" } })
+			}
+
+			await stopAtLimit(1)
+			expect(upstreamCount()).toBe(before)
+			expect(requests()).toEqual([])
+			expect(await receipts()).toMatchObject({ status: 200, body: { data: [] } })
+			await setLimit(1_000_000)
+			expect(upstreamCount()).toBe(before)
+			expect(requests()).toEqual([])
+			const prompt = `Review the titles with ${harness}.`
+			const reply = endpoint === openAIEndpoint ? `Echo: ${prompt}` : credentialReply
+			expect(
+				(
+					await api.apiJson(`${path}/events`, {
+						method: "POST",
+						body: { events: [userMessage(prompt)] },
+					})
+				).status,
+			).toBe(200)
+			const publishedReplies = async () =>
+				(await api.listAllEvents(session.id))
+					.filter(({ type }) => type === "agent.message")
+					.map(({ content }) => content?.[0]?.text)
+			await expect.poll(publishedReplies, { timeout: 45_000 }).toEqual([reply])
+			expect(upstreamCount()).toBe(before + 1)
+			expect(
+				requests().map(({ url, body }) => [url?.split("?")[0], body.includes(prompt)]),
+			).toEqual([[endpoint, true]])
+			const spent = async () => {
+				const result = await api.apiJson<{ readonly known_cost_micro_usd: number | null }>(
+					usagePath,
+				)
+				expect(result.status).toBe(200)
+				return result.body.known_cost_micro_usd
+			}
+			await expect.poll(spent).toBeGreaterThan(0)
+			const total = await spent()
+			if (typeof total !== "number" || total <= 0) {
+				throw new Error("The successful provider reply did not settle a positive cost.")
+			}
+			await expect.poll(receipts).toMatchObject({
+				status: 200,
+				body: { data: [{ provider: providerId, status: "settled", turn: 2 }] },
+			})
+			const settled = await receipts()
+			await setLimit(total)
+			const refused = await api.apiJson(`${path}/events`, {
+				method: "POST",
+				body: { events: [userMessage("Review another title.")] },
+			})
+			expect(refused.status).toBe(200)
+			await stopAtLimit(3)
+			expect(upstreamCount()).toBe(before + 1)
+			expect(await receipts()).toEqual(settled)
+			expect(await publishedReplies()).toEqual([reply])
 		},
-		{
-			harness: "deepseek",
-			model: "fixture-messages/deepseek/deepseek-v4.1-flash",
-			path: "/v1/messages",
-		},
-		{
-			harness: "grok-build",
-			model: "fixture-completions/openai/gpt-4o-mini",
-			path: "/api/v1/chat/completions",
-		},
-	] as const)(
+	)
+
+	const responses = { model: "custom-local/openai/gpt-5.4", path: "/v1/responses" }
+	const messagesRoute = {
+		model: "fixture-messages/anthropic/claude-sonnet-4.6",
+		path: "/v1/messages",
+	}
+	const chat = { model: "fixture-completions/openai/gpt-4o-mini", path: "/api/v1/chat/completions" }
+	const configuredGatewayHarnesses = {
+		pi: responses,
+		codex: responses,
+		"claude-code": messagesRoute,
+		opencode: messagesRoute,
+		antigravity: chat,
+		"grok-build": chat,
+		deepseek: { ...messagesRoute, model: "fixture-messages/deepseek/deepseek-v4.1-flash" },
+		custom: { ...chat, model: `checkfu/${chat.model}` },
+	} satisfies Record<AgentHarness, { model: string; path: string }>
+
+	it.for(AGENT_HARNESSES.map((harness) => ({ harness, ...configuredGatewayHarnesses[harness] })))(
 		"uses deployment-configured model gateways over the provider protocol for $harness",
 		{ timeout: 150_000, tags: ["acceptance", "harness-configured-gateway-protocols"] },
 		async ({ harness, model, path }, { task, expect }) => {
@@ -418,13 +619,18 @@ describe("Agent model credentials through public clients", () => {
 			const priorResponses = provider.requests.length
 			const priorMessages = messages.calls.length
 			const prompt = `Confirm the configured gateway route for ${harness}.`
+			const usesResponses = path === "/v1/responses"
+			const route = model.replace(/^checkfu\//u, "")
+			const separator = route.indexOf("/")
+			const expectedModel = route.slice(separator + 1)
+			const expectedProvider = route.slice(0, separator)
 			expect(await api.replyAfterTurn(session.id, prompt, 1)).toBe(
-				harness === "codex" ? `Echo: ${prompt}` : credentialReply,
+				usesResponses ? `Echo: ${prompt}` : credentialReply,
 			)
-			if (harness === "codex") {
+			if (usesResponses) {
 				expect(provider.requests.slice(priorResponses)).toMatchObject([
 					{
-						model: "openai/gpt-5.4",
+						model: expectedModel,
 						authorization: `Bearer ${TEST_CUSTOM_API_KEY}`,
 						lastUserText: prompt,
 					},
@@ -433,7 +639,7 @@ describe("Agent model credentials through public clients", () => {
 				expect(messages.calls.slice(priorMessages)).toMatchObject([
 					{
 						path,
-						model: model.slice(model.indexOf("/") + 1),
+						model: expectedModel,
 						authorization: `Bearer ${TEST_CUSTOM_API_KEY}`,
 					},
 				])
@@ -441,7 +647,18 @@ describe("Agent model credentials through public clients", () => {
 			await expect
 				.poll(async () => (await api.apiJson(`/v1/sessions/${session.id}/usage/requests`)).body)
 				.toMatchObject({
-					data: [{ provider: model.split("/")[0], status: "settled", turn: 1 }],
+					data: [
+						{
+							provider: expectedProvider,
+							model: expectedModel,
+							status: "settled",
+							turn: 1,
+							usage: {
+								input_tokens: usesResponses ? 12 : 19,
+								output_tokens: usesResponses ? 6 : 7,
+							},
+						},
+					],
 					next_page: null,
 				})
 		},

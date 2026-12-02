@@ -11,8 +11,9 @@ import {
 	importedTools,
 	publicDocumentHost,
 } from "../src/Http/OpenApiTools.ts"
-import { CustomToolFaults } from "../src/Http/ToolSchemas.ts"
+import { CustomToolFaults, OpenApiImporter } from "../src/Http/ToolSchemas.ts"
 import { requestOf } from "../src/OpenApi/OpenApiCall.ts"
+import { importOpenApi } from "../src/OpenApi/OpenApiImport.ts"
 import { buildRequest } from "../src/OpenApi/OpenApiRequest.ts"
 import { customToolFaults } from "../src/Pi/PiToolSchema.ts"
 
@@ -38,6 +39,7 @@ const run = (tools: ReadonlyArray<AgentToolInput>, send?: typeof fetch) =>
 				Effect.succeed(customToolFaults(checked, taken)),
 			),
 			Effect.provideService(OpenApiDocumentFetch, send ?? (async () => Response.json(billing()))),
+			Effect.provideService(OpenApiImporter, importOpenApi),
 			Effect.annotateLogs("request_id", "req_test"),
 		),
 	)
@@ -347,5 +349,91 @@ describe("importing an openapi_toolset at version create", () => {
 			"stopped answering before the document ended",
 		)
 		expect(Exit.isFailure(exit) && JSON.stringify(exit.cause)).toContain("Fail")
+	})
+})
+
+describe("diagnosing omitted OpenAPI operations", () => {
+	const getInvoice = {
+		operationId: "getInvoice",
+		tags: ["billing"],
+		responses: { "200": { description: "ok" } },
+	}
+	const csv = (name: string) => ({
+		post: {
+			operationId: name,
+			requestBody: { required: true, content: { "text/csv": { schema: { type: "string" } } } },
+			responses: { "204": { description: "ok" } },
+		},
+	})
+	const document = (paths: Schema.JsonObject): Schema.JsonObject => ({
+		openapi: "3.1.0",
+		info: { title: "Billing", version: "1" },
+		servers: [{ url: "https://billing.example.com/v1" }],
+		paths,
+	})
+	const mixed = document({ "/invoices": { get: getInvoice }, "/uploadCsv": csv("upload-csv") })
+	const inline = (source: Schema.JsonObject, include?: ReadonlyArray<string>): AgentToolInput => ({
+		type: "openapi_toolset",
+		name: "billing",
+		document: source,
+		...(include === undefined ? {} : { include: { operations: include } }),
+	})
+
+	it("distinguishes a deliberate selection from a skipped operation in an inline document", async () => {
+		const callable = await run([inline(mixed)])
+		const selected = await run([inline(mixed, ["getInvoice"])])
+		expect(Exit.isSuccess(callable) && callable.value[0]).toMatchObject({
+			operations: [{ name: "getInvoice" }],
+		})
+		expect(Exit.isSuccess(selected) && selected.value[0]).toMatchObject({
+			source: { include: { operations: ["getInvoice"] } },
+			operations: [{ name: "getInvoice" }],
+		})
+		const withTag = await run([
+			{
+				type: "openapi_toolset",
+				name: "billing",
+				document: mixed,
+				include: { operations: ["upload_csv"], tags: ["billing"] },
+			},
+		])
+		expect(Exit.isSuccess(withTag) && withTag.value[0]).toMatchObject({
+			operations: [{ name: "getInvoice" }],
+		})
+
+		await expect(refusal([inline(mixed, ["upload_csv"])])).resolves.toContain(
+			"POST /uploadCsv: The request body is not JSON.",
+		)
+		await expect(refusal([inline(mixed, ["unknown"])])).resolves.not.toContain("POST /uploadCsv")
+	})
+
+	it("limits inline refusal details and omits the remote document details", async () => {
+		const bulk = document(
+			Object.fromEntries(
+				Array.from({ length: 101 }, (_, index) => [`/upload-${index}`, csv(`upload${index}`)]),
+			),
+		)
+		const detailed = await refusal([inline(bulk)])
+		expect(detailed.match(/POST \/upload-/gu)).toHaveLength(3)
+		expect(detailed).not.toContain("POST /upload-100")
+		let fetches = 0
+		const body = await refusal(
+			[
+				{
+					type: "openapi_toolset",
+					name: "billing",
+					document_url: "https://billing.example.com/api.json",
+					include: { operations: ["upload_csv"] },
+				},
+			],
+			async () => {
+				fetches += 1
+				return Response.json(mixed)
+			},
+		)
+		expect(fetches).toBe(1)
+		expect(body).toContain("among those include chooses")
+		expect(body).not.toContain("/uploadCsv")
+		expect(body).not.toContain("The request body is not JSON.")
 	})
 })

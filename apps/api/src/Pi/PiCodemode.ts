@@ -18,22 +18,8 @@ import * as Schema from "effect/Schema"
 import { COMPATIBILITY_DATE } from "../Compatibility.ts"
 import { hostOf } from "../WorkerHost.ts"
 import { SCRIPT_OUTPUT_DIRECTORY } from "../Workspace/SessionWorkspace.do.ts"
-
-export const SCRIPT_DEADLINE = { defaultMs: 120_000, maxMs: 300_000 } as const
-
-export const SCRIPT_LIMITS = {
-	callArgumentBytes: 512 * 1024,
-	argumentBytes: 1024 * 1024,
-	toolCalls: 64,
-	globalCalls: 128,
-	maxOutputTokens: 32_000,
-	resultBytes: 512 * 1024,
-	storeBytes: 256 * 1024,
-} as const
-
-export type ScriptLimits = { readonly [Key in keyof typeof SCRIPT_LIMITS]: number }
-
-export type ScriptDeadline = { readonly defaultMs: number; readonly maxMs: number }
+import { SCRIPT_DEADLINE, SCRIPT_LIMITS } from "../Workspace/CodeModeLimits.ts"
+import type { ScriptDeadline, ScriptLimits } from "../Workspace/CodeModeLimits.ts"
 
 const SANDBOX_CLASS = "CodemodeSandbox"
 

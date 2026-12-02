@@ -630,6 +630,7 @@ export const StopReason = Schema.Struct({
 		"interrupted",
 		"retries_exhausted",
 		"budget_reached",
+		"budget_unavailable",
 		"refusal",
 	]),
 })
@@ -1154,6 +1155,11 @@ export const WorkflowSessionLink = Schema.Struct({
 })
 export type WorkflowSessionLink = typeof WorkflowSessionLink.Type
 
+export const SessionModelSpendLimit = MicroUsd.annotate({
+	description:
+		"Model spend limit in millionths of a US dollar. Checkfu checks confirmed spend before another managed model request; a request already in flight may exceed the limit.",
+})
+
 export const SessionSnapshot = Schema.Struct({
 	id: SessionId,
 	type: Schema.Literal("session"),
@@ -1165,6 +1171,7 @@ export const SessionSnapshot = Schema.Struct({
 	automation_run: Schema.optionalKey(WorkflowSessionLink),
 	title: Schema.NullOr(Schema.String),
 	resources: SessionMounts,
+	model_spend_limit_micro_usd: Schema.optionalKey(SessionModelSpendLimit),
 	turn: NonNegativeInt,
 	usage: ModelUsage,
 	mcp_server_credentials: McpServerCredentials,

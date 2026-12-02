@@ -1,3 +1,4 @@
+import { sessionModelSpendLimitOf } from "./SetSessionModelSpendLimit.command.ts"
 import * as Domain from "@alchemy.run/domain"
 import { Agent } from "../Agent/Agent.aggregate.ts"
 import { Environment } from "../Environment/Environment.aggregate.ts"
@@ -29,6 +30,7 @@ export class AdmitSessionWithMessagesDecision extends Domain.Decision(AdmitSessi
 					agent_version: pinnedVersion,
 					environment_id: environment.id,
 					title: cmd.title,
+					...sessionModelSpendLimitOf(cmd),
 					mcp_server_credentials: cmd.mcp_server_credentials,
 					...(cmd.machine_credentials === undefined
 						? {}

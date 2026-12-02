@@ -226,6 +226,7 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shape 
 					"dispatchJudgment",
 					"eraseSecret",
 					"getProviderCredential",
+					"importOpenApi",
 					"interruptWorkspace",
 					"listOutputs",
 					"listProviderCredentials",

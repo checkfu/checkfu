@@ -16,6 +16,7 @@ const NAME_MAP_KEYS: ReadonlySet<string> = new Set([
 	"properties",
 	"patternProperties",
 	"dependentSchemas",
+	"dependencies",
 	"$defs",
 	"definitions",
 	"headers",
@@ -24,6 +25,9 @@ const NAME_MAP_KEYS: ReadonlySet<string> = new Set([
 const DATA = 1
 const NAMES = 2
 const SECTIONS = 4
+
+const createsSchemaResource = (id: unknown): boolean =>
+	typeof id === "string" && id !== "" && id !== "#"
 
 const childFlags = (parent: number, key: string, depth: number): number => {
 	if ((parent & DATA) !== 0) {
@@ -46,7 +50,7 @@ const childFlags = (parent: number, key: string, depth: number): number => {
 
 export const walkKeywordObjects = (
 	root: JsonSchema.JsonSchema,
-	visit: (node: JsonSchema.JsonSchema) => void,
+	visit: (node: JsonSchema.JsonSchema, resource: JsonSchema.JsonSchema | undefined) => void,
 	bounds: { readonly maxNodes: number; readonly maxDepth: number } = {
 		maxNodes: Infinity,
 		maxDepth: Infinity,
@@ -55,23 +59,29 @@ export const walkKeywordObjects = (
 	const values: Array<JsonSchema.JsonSchema | ReadonlyArray<unknown>> = [root]
 	const depths: Array<number> = [0]
 	const flags: Array<number> = [0]
+	const resources: Array<JsonSchema.JsonSchema | undefined> = [undefined]
 	let nodes = 0
 	for (let value = values.pop(); value !== undefined; value = values.pop()) {
 		const depth = depths.pop() ?? 0
 		const flag = flags.pop() ?? 0
+		const parentResource = resources.pop()
+		const schema = flag === 0 && isSchemaObject(value) ? value : undefined
+		const resource =
+			schema !== undefined && createsSchemaResource(schema["$id"]) ? schema : parentResource
 		nodes += 1
 		if (depth > bounds.maxDepth) {
 			return "too_deep"
 		}
 		const array = Array.isArray(value)
-		if (!array && flag === 0 && isSchemaObject(value)) {
-			visit(value)
+		if (!array && schema !== undefined) {
+			visit(schema, resource)
 		}
 		for (const [key, child] of Object.entries(value)) {
 			if (Array.isArray(child) || isSchemaObject(child)) {
 				values.push(child)
 				depths.push(depth + 1)
 				flags.push(array ? flag & DATA : childFlags(flag, key, depth))
+				resources.push(resource)
 			} else {
 				nodes += 1
 			}
@@ -166,20 +176,30 @@ export const loadDocument = (
 		return { root, dialect }
 	})
 
-const resolvePointer = (root: Schema.JsonObject, ref: string): Schema.Json | undefined => {
+export const resolvePointer = (
+	root: Schema.JsonObject,
+	ref: string,
+	requireDocumentBase = false,
+): Schema.Json | undefined => {
 	const tokens = JsonPointer.parseUriFragment(ref)
 	if (tokens === undefined) {
 		return undefined
 	}
 	let current: Schema.Json | undefined = root
 	for (const token of tokens) {
-		if (isJsonArray(current) && /^\d+$/u.test(token)) {
+		if (requireDocumentBase && isJsonObject(current) && createsSchemaResource(current["$id"])) {
+			return undefined
+		}
+		if (isJsonArray(current) && /^(?:0|[1-9][0-9]*)$/u.test(token)) {
 			current = current[Number(token)]
 		} else if (isJsonObject(current) && Object.hasOwn(current, token)) {
 			current = current[token]
 		} else {
 			return undefined
 		}
+	}
+	if (requireDocumentBase && isJsonObject(current) && createsSchemaResource(current["$id"])) {
+		return undefined
 	}
 	return current
 }

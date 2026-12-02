@@ -1,6 +1,9 @@
 import { retainPublishedTurn } from "../src/Session/PublishedTurn.ts"
 import { Sessions } from "../src/Sessions.model.ts"
-import { RUNTIME_OWNERSHIP_STANDING } from "./Sessions.verify.standing.ts"
+import {
+	RUNTIME_OWNERSHIP_STANDING,
+	SESSION_SPEND_LIMIT_STANDING,
+} from "./Sessions.verify.standing.ts"
 import * as Domain from "@alchemy.run/domain"
 import { ReserveArtifact } from "../src/Artifact/ReserveArtifact.command.ts"
 import { ArtifactBytesKept } from "../src/Artifact/ArtifactBytes.external.ts"
@@ -170,6 +173,7 @@ const STANDING = {
 	"BeginModelUsage.OnlyTheRunningTurnStartsARequest": "proved",
 	"BeginModelUsage.AStartedRequestBelongsToItsSession": "proved",
 	"BeginModelUsage.RegistrationRetriesDoNotCountAgain": "proved",
+	"BeginModelUsage.OnlyConfirmedSpendBelowTheLimitStartsARequest": "proved",
 	"BeginModelUsage.TheRecordedPriceIsTheAdmittedPrice": "proved",
 	"SettleModelUsage.SettlementUsesItsOwnSession": "proved",
 	"SettleModelUsage.ClosingUnadmittedRequestsDoesNotCountUsage": "proved",
@@ -200,6 +204,7 @@ const STANDING = {
 	"Session.RunningTurnIsPositive": "proved",
 	"Session.IdleTurnIsNonNegative": "proved",
 	...RUNTIME_OWNERSHIP_STANDING,
+	...SESSION_SPEND_LIMIT_STANDING,
 	"SystemContext.LengthStaysWithinCapacity": "proved",
 	"SendSystemMessage.SystemContextGrowsOnAnActiveSession": "proved",
 	"Session.InitialMessagesAreBoundedAndOnlyBeforeTheFirstTurn": "proved",

@@ -5,7 +5,9 @@ import { describe, expect, it } from "@effect/vitest"
 import { DatabaseSync } from "node:sqlite"
 import * as Mac from "effect/crypto/Mac"
 import * as SecureRandom from "effect/crypto/SecureRandom"
+import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as TestClock from "effect/testing/TestClock"
 import {
@@ -970,6 +972,113 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 				expect(engine.listDeliveries({ limit: 50 }).data).toEqual([])
 			}).pipe(Effect.provide(CryptoLive)),
 		30_000,
+	)
+
+	it.effect("preserves a concurrent enqueue when another transaction rolls back", () =>
+		Effect.gen(function* () {
+			const webhookId = WebhookId.make("whe_concurrent_test")
+			const storage = makeMemoryObjectStorage()
+			const engine = makeWebhookDeliveryEngine(webhookId, storage)
+			const enqueue = (suffix: string) => ({
+				delivery_id: WebhookDeliveryId.make(`wdel_${suffix}`),
+				event_id: WebhookEventId.make(`evt_${suffix}`),
+				event_type: "agent.created",
+				dedupe_key: `evt_${suffix}`,
+				payload_json: "{}",
+			})
+			const first = enqueue("first")
+			const second = enqueue("second")
+			const firstStaged = yield* Deferred.make<void>()
+			const releaseFirst = yield* Deferred.make<void>()
+			const secondEntered = yield* Deferred.make<void>()
+			const firstWriter = yield* Effect.forkChild(
+				storage.transaction(
+					Effect.gen(function* () {
+						yield* storage.transaction(engine.enqueue(first, T0))
+						yield* Deferred.succeed(firstStaged, undefined)
+						yield* Deferred.await(releaseFirst)
+						return yield* Effect.fail("fixture rollback")
+					}),
+				),
+			)
+			yield* Deferred.await(firstStaged)
+			expect(yield* storage.list()).toEqual(new Map())
+			const secondWriter = yield* Effect.forkChild(
+				Deferred.succeed(secondEntered, undefined).pipe(
+					Effect.andThen(storage.transaction(engine.enqueue(second, T0 + 1))),
+				),
+			)
+			yield* Deferred.await(secondEntered)
+			yield* Effect.yieldNow
+			yield* Deferred.succeed(releaseFirst, undefined)
+			expect((yield* Fiber.await(firstWriter))._tag).toBe("Failure")
+			expect((yield* Fiber.join(secondWriter)).record.id).toBe(second.delivery_id)
+			expect((yield* engine.listDeliveries({ limit: 50 })).data.map(({ id }) => id)).toEqual([
+				second.delivery_id,
+			])
+			expect(yield* engine.getDelivery(first.delivery_id)).toBeNull()
+			expect((yield* engine.enqueue(first, T0 + 2)).record.id).toBe(first.delivery_id)
+			expect(
+				(yield* engine.listDeliveries({ limit: 50 })).data.map(({ id }) => id).toSorted(),
+			).toEqual([first.delivery_id, second.delivery_id].toSorted())
+
+			const interruptStaged = yield* Deferred.make<void>()
+			const interrupted = yield* Effect.forkChild(
+				storage.transaction(
+					Effect.gen(function* () {
+						yield* storage.put("interrupted", true)
+						yield* Deferred.succeed(interruptStaged, undefined)
+						return yield* Effect.never
+					}),
+				),
+			)
+			yield* Deferred.await(interruptStaged)
+			yield* Fiber.interrupt(interrupted)
+			expect(yield* storage.get("interrupted")).toBeUndefined()
+			yield* storage.transaction(storage.put("committed", true))
+			expect(yield* storage.get("committed")).toBe(true)
+		}),
+	)
+
+	it.effect("keeps savepoints with their owning fiber and closes escaped contexts", () =>
+		Effect.gen(function* () {
+			const storage = makeMemoryObjectStorage()
+			const releaseEscaped = yield* Deferred.make<void>()
+			const escaped = yield* storage.transaction(
+				Effect.gen(function* () {
+					yield* storage.transaction(storage.put("first", 1))
+					const child = yield* Effect.forkChild(storage.transaction(storage.put("foreign", true)))
+					expect((yield* Fiber.await(child))._tag).toBe("Failure")
+					const direct = yield* Effect.forkChild(storage.put("foreign", true))
+					expect((yield* Fiber.await(direct))._tag).toBe("Failure")
+					yield* storage.transaction(storage.put("second", 2))
+					return yield* Effect.forkDetach(
+						Effect.andThen(Deferred.await(releaseEscaped), storage.put("escaped", true)),
+					)
+				}),
+			)
+			expect(yield* storage.list()).toEqual(
+				new Map([
+					["first", 1],
+					["second", 2],
+				]),
+			)
+			yield* storage.transaction(
+				Effect.gen(function* () {
+					yield* storage.put("third", 3)
+					yield* Deferred.succeed(releaseEscaped, undefined)
+					expect((yield* Fiber.await(escaped))._tag).toBe("Failure")
+					expect(storage.peek("escaped")).toBeUndefined()
+				}),
+			)
+			expect(yield* storage.list()).toEqual(
+				new Map([
+					["first", 1],
+					["second", 2],
+					["third", 3],
+				]),
+			)
+		}),
 	)
 
 	it.effect(

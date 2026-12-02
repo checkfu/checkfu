@@ -37,6 +37,21 @@ export class ModelUsageStopped extends Domain.Rejection(
 	{ httpApiStatus: 409, description: "The interrupted turn cannot start another model request." },
 ) {}
 
+export class ModelSpendLimitReached extends Domain.Rejection(
+	"ModelSpendLimitReached",
+	{ session_id: SessionId },
+	{ httpApiStatus: 409, description: "This session reached its model spend limit." },
+) {}
+
+export class ModelSpendUnconfirmed extends Domain.Rejection(
+	"ModelSpendUnconfirmed",
+	{ session_id: SessionId, reason: Schema.Literals(["pending", "unknown"]) },
+	{
+		httpApiStatus: 409,
+		description: "This session has a model request whose cost is unconfirmed.",
+	},
+) {}
+
 export const beginModelUsageInput = {
 	session_id: SessionId,
 	request_id: NonEmptyString,
@@ -64,6 +79,8 @@ export class BeginModelUsage extends Domain.Command("BeginModelUsage", {
 		SessionAwaitingAction,
 		StaleTurn,
 		ModelUsageStopped,
+		ModelSpendLimitReached,
+		ModelSpendUnconfirmed,
 		ModelUsageConflict,
 		ModelUsageCapacityReached,
 	],

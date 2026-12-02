@@ -976,7 +976,7 @@ it.skipIf(!required && !chrome)(
 
 it.skipIf(!required && !chrome)(
 	"keeps the first session draft while creating its agent and environment inline",
-	{ timeout: 60_000, tags: ["acceptance", "browser-first-session"] },
+	{ timeout: 60_000, tags: ["acceptance", "browser-first-session", "browser-session-spend-limit"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to run the first session journey.")
 		await Effect.runPromise(
@@ -991,9 +991,27 @@ it.skipIf(!required && !chrome)(
 					const title = "Reading list review"
 					const prompt = "Find the unread titles in River Maps and Field Notes."
 					const instructions = "Use only the reading list supplied with each task."
+					const limitWrites: Array<unknown> = []
+					const dashboardFetch: typeof fetch = async (input, init) => {
+						const request = new Request(input, init)
+						if (
+							request.method !== "POST" ||
+							!new URL(request.url).pathname.endsWith("/usage/limit")
+						) {
+							return apiFetch(request)
+						}
+						limitWrites.push(await request.clone().json())
+						if (limitWrites.length === 1) {
+							expect((await apiFetch(request)).status).toBe(200)
+						}
+						return Response.json(
+							{ error: { type: "upstream_error", message: "The update could not be confirmed." } },
+							{ status: 503 },
+						)
+					}
 					let modelId = ""
 					try {
-						await withDashboard(apiFetch, (origin) =>
+						await withDashboard(dashboardFetch, (origin) =>
 							withChrome(chrome, async (browser) => {
 								const { evaluate, send } = browser
 								const click = (label: string) =>
@@ -1035,6 +1053,7 @@ it.skipIf(!required && !chrome)(
 								await click("Sign in")
 								await fill("session-title", title)
 								await fill("session-task", prompt)
+								await fill("session-start-spend-limit", "invalid limit")
 								await fill("session-setup-agent", "Reading list helper")
 								await until(
 									() =>
@@ -1058,10 +1077,73 @@ it.skipIf(!required && !chrome)(
 								await click("Create agent")
 								await fill("session-setup-environment", "Reading list workspace")
 								await click("Create environment")
+								await until(
+									() =>
+										evaluate<boolean>(`[...document.querySelectorAll("button")].some(
+										button => button.textContent.trim() === "Start session" && button.disabled
+									)`),
+									"the invalid spend limit to block the start",
+								)
+								expect((await owner.sessions.list()).data).toEqual([])
+								await fill("session-start-spend-limit", ".05")
 								await click("Start session")
 								await seeSession()
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.querySelector('[aria-label="Model usage"]')?.innerText.includes("Model spend limit $0.05")`,
+										),
+									"the saved starting model spend limit",
+								)
+								const [started] = (await owner.sessions.list()).data
+								assert.ok(started)
+								expect(
+									(await owner.sessions.retrieve(started.id)).model_spend_limit_micro_usd,
+								).toBe(50_000)
+								await click("Edit spend limit")
+								await fill("session-model-spend-limit", "0.06")
+								await click("Save spend limit")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`!document.getElementById("session-model-spend-limit") &&
+											 document.querySelector('[aria-label="Model usage"]')?.innerText.includes("Model spend limit $0.06")`,
+										),
+									"the saved limit after the update reply was lost",
+								)
+								await until(
+									async () =>
+										(await owner.sessions.retrieve(started.id)).model_spend_limit_micro_usd ===
+										60_000,
+									"the updated spend limit persisted by the API",
+								)
+								await click("Edit spend limit")
+								await fill("session-model-spend-limit", "0.07")
+								await click("Save spend limit")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.getElementById("session-model-spend-limit")?.value === "0.07" &&
+											 document.querySelector('[aria-label="Model usage"]')?.innerText.includes("The update could not be confirmed.")`,
+										),
+									"the uncommitted edit retained with its error",
+								)
+								expect(limitWrites).toEqual([
+									{ limit_micro_usd: 60_000 },
+									{ limit_micro_usd: 70_000 },
+								])
+								expect(
+									(await owner.sessions.retrieve(started.id)).model_spend_limit_micro_usd,
+								).toBe(60_000)
 								await send("Page.reload")
 								await seeSession()
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.querySelector('[aria-label="Model usage"]')?.innerText.includes("Model spend limit $0.06")`,
+										),
+									"the updated spend limit after reopening the session",
+								)
 							}),
 						)
 						const sessions = (await owner.sessions.list()).data

@@ -2,13 +2,13 @@ import assert from "node:assert/strict"
 import { Checkfu } from "@checkfu/sdk"
 import { expect, it } from "vitest"
 import { startFakeGitHubServer } from "../../api/test/workerd/FakeGitHubServer.ts"
-import { startFakeMcpServer } from "../../api/test/workerd/FakeMcpServer.ts"
 import { productModelAnswer } from "../../api/test/workerd/HarnessProductMessages.ts"
 import {
 	productJourneyPrompt,
 	productJourneyRepo,
 	productJourneyRepoText,
 	runProductJourney,
+	startHandoffMcpServer,
 } from "../../api/test/workerd/HarnessProductJourney.ts"
 import { piSessionHelpers } from "../../api/test/workerd/PiSessionStack.ts"
 import { startScriptedMessagesServer } from "../../api/test/workerd/ScriptedMessagesServer.ts"
@@ -30,12 +30,12 @@ it.skipIf(!required && !chrome)(
 				: { status: 400, error: { type: "invalid_request_error", message: "Unexpected task." } },
 		)
 		let github: Awaited<ReturnType<typeof startFakeGitHubServer>> | undefined
-		let mcp: Awaited<ReturnType<typeof startFakeMcpServer>> | undefined
+		let mcp: Awaited<ReturnType<typeof startHandoffMcpServer>> | undefined
 		try {
 			github = await startFakeGitHubServer([
 				{ name: productJourneyRepo, files: { "notes.txt": productJourneyRepoText } },
 			])
-			const tools = await startFakeMcpServer(null, { modern: true })
+			const tools = await startHandoffMcpServer()
 			mcp = tools
 			const worker = await startAlchemyDev(provider.baseUrl, github.baseUrl, undefined, {
 				deepSeekBaseUrl: provider.baseUrl,

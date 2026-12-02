@@ -12,7 +12,12 @@ import type { WorkspaceTool } from "../Workspace/WorkspaceTools.ts"
 import { MAX_INLINE_IMAGE_BYTES } from "../Workspace/WorkspaceTools.ts"
 import { toolResultFilePath } from "../Workspace/ToolResultFiles.ts"
 import type { ToolResultFile } from "../Workspace/ToolResultFiles.ts"
-import type { HarnessToolHost, HarnessToolImage, HarnessToolOutcome } from "./HarnessTools.ts"
+import type {
+	HarnessToolDeclaration,
+	HarnessToolHost,
+	HarnessToolImage,
+	HarnessToolOutcome,
+} from "./HarnessTools.ts"
 import { toolError } from "./ToolActions.ts"
 import type { ManagedTool, ManagedToolResult, makeHarnessToolActions } from "./ToolActions.ts"
 
@@ -46,6 +51,7 @@ const resultOf = async (
 	signal: AbortSignal,
 	save: SaveFiles,
 	inlineImages: boolean,
+	outputSchema: Schema.JsonObject | undefined,
 ): Promise<ManagedToolResult> => {
 	if (!outcome.ok) {
 		return toolError(outcome.message)
@@ -98,12 +104,15 @@ const resultOf = async (
 	return {
 		content: [...text.map((text) => ({ type: "text" as const, text })), ...(saved ? images : [])],
 		isError: outcome.isError || !saved,
+		...(outputSchema === undefined || outcome.structuredContent === undefined
+			? {}
+			: { structuredOutput: outcome.structuredContent }),
 		...(truncated ? { truncated: true } : {}),
 	}
 }
 
 interface Registration {
-	readonly declaration: WorkspaceTool
+	readonly declaration: HarnessToolDeclaration
 	readonly policy: ManagedTool
 }
 
@@ -161,6 +170,7 @@ export const makeManagedToolHost = (options: {
 					name: tool.name,
 					description: tool.description,
 					parameters: parametersOf(tool.parameters),
+					...(tool.outputSchema === undefined ? {} : { outputSchema: tool.outputSchema }),
 				},
 				policy: {
 					name: tool.publicName,
@@ -174,6 +184,7 @@ export const makeManagedToolHost = (options: {
 							active,
 							options.saveFiles,
 							options.inlineImages === true,
+							tool.outputSchema,
 						),
 				},
 			})

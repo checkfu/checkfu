@@ -1,5 +1,6 @@
 import { MAX_TOOL_RESULT_TEXT_LENGTH } from "@checkfu/domain/Session/SessionTypes"
 import { truncateText } from "@checkfu/domain/Session/TextBounds"
+import type * as Schema from "effect/Schema"
 import type { HarnessParkedCall, HarnessTurnRequest } from "./TurnContract.ts"
 import type {
 	WorkspaceTool,
@@ -7,10 +8,13 @@ import type {
 	WorkspaceToolResult,
 } from "../Workspace/WorkspaceTools.ts"
 
+export type HarnessToolDeclaration = WorkspaceTool & { readonly outputSchema?: Schema.JsonObject }
+export type HarnessToolResult = WorkspaceToolResult & { readonly structuredOutput?: Schema.Json }
+
 export type HarnessToolOutcome =
 	| {
 			readonly kind: "result"
-			readonly result: WorkspaceToolResult
+			readonly result: HarnessToolResult
 			readonly truncated?: true
 	  }
 	| { readonly kind: "paused"; readonly action: HarnessParkedCall }
@@ -47,7 +51,7 @@ export interface HarnessToolHost {
 	readonly list: (
 		request: HarnessTurnRequest,
 		signal?: AbortSignal,
-	) => Promise<ReadonlyArray<WorkspaceTool>>
+	) => Promise<ReadonlyArray<HarnessToolDeclaration>>
 	readonly call: (
 		request: HarnessTurnRequest,
 		call: WorkspaceToolCall,

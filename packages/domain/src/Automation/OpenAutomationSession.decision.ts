@@ -1,3 +1,4 @@
+import { sessionModelSpendLimitOf } from "../Session/SetSessionModelSpendLimit.command.ts"
 import * as Domain from "@alchemy.run/domain"
 import { Agent } from "../Agent/Agent.aggregate.ts"
 import { Environment } from "../Environment/Environment.aggregate.ts"
@@ -38,6 +39,7 @@ export class OpenAutomationSessionDecision extends Domain.Decision(OpenAutomatio
 							}),
 					...(cmd.automation_run === undefined ? {} : { automation_run: cmd.automation_run }),
 					title: cmd.title,
+					...sessionModelSpendLimitOf(cmd),
 					resources: cmd.resources,
 					...(cmd.mcp_server_credentials === undefined
 						? {}

@@ -15,7 +15,8 @@ import { expect, it } from "vitest"
 import { MAX_AGENT_TOOLS_TEXT_LENGTH } from "../../packages/domain/src/Mcp/McpServers.ts"
 import { MAX_AGENT_BODY_BYTES } from "../../apps/api/src/Http/HttpHelpers.ts"
 import { importedTools, OpenApiDocumentFetch } from "../../apps/api/src/Http/OpenApiTools.ts"
-import { CustomToolFaults } from "../../apps/api/src/Http/ToolSchemas.ts"
+import { CustomToolFaults, OpenApiImporter } from "../../apps/api/src/Http/ToolSchemas.ts"
+import { importOpenApi } from "../../apps/api/src/OpenApi/OpenApiImport.ts"
 import { customToolFaults } from "../../apps/api/src/Pi/PiToolSchema.ts"
 
 const fixture = String.raw`import assert from "node:assert/strict"
@@ -372,6 +373,7 @@ it("imports the Agent toolset shown in the Tools guide", async () => {
 				Effect.succeed(customToolFaults(tools, taken)),
 			),
 			Effect.provideService(OpenApiDocumentFetch, fetch),
+			Effect.provideService(OpenApiImporter, importOpenApi),
 			Effect.annotateLogs("request_id", "req_docs_catalog"),
 		),
 	)

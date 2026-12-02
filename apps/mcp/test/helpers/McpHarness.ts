@@ -14,8 +14,9 @@ import {
 } from "@checkfu/api/Connection/CredentialCustody"
 import { vaultListingQueriesFrom } from "@checkfu/api/Http/Listing"
 import { makeApiHandler } from "@checkfu/api/Http/Router"
+import { CustomToolFaults, OpenApiImporter } from "@checkfu/api/Http/ToolSchemas"
 import { SystemOneJudgmentLive, SystemOneNetwork } from "@checkfu/api/Judgment/SystemOne"
-import { CustomToolFaults } from "@checkfu/api/Http/ToolSchemas"
+import { importOpenApi } from "@checkfu/api/OpenApi/OpenApiImport"
 import { customToolFaults } from "@checkfu/api/Pi/PiToolSchema"
 import { SkillReader } from "@checkfu/api/Skills/SkillReader"
 import { readSkill } from "@checkfu/api/Skills/ReadSkill"
@@ -110,6 +111,7 @@ export const makeTestServer = Effect.gen(function* () {
 		Layer.succeed(CustomToolFaults, (tools, taken) =>
 			Effect.succeed(customToolFaults(tools, taken)),
 		),
+		Layer.succeed(OpenApiImporter, importOpenApi),
 		webhooksTest.layer.pipe(Layer.provide(Domain.InMemory)),
 		VaultsLive,
 		vaultListingQueriesFrom(VaultsLive),

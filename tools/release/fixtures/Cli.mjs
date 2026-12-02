@@ -270,7 +270,16 @@ await run(["vaults:credentials", "delete", ...credentialId])
 
 // The Agent and Environment IDs come from flags while the repository token stays on stdin.
 const session = await run(
-	["sessions", "create", "--agent", agent.id, "--environment-id", environment.id],
+	[
+		"sessions",
+		"create",
+		"--agent",
+		agent.id,
+		"--environment-id",
+		environment.id,
+		"--model-spend-limit-micro-usd",
+		"20000",
+	],
 	{
 		resources: [
 			{ type: "memory_store", memory_store_id: store.id },
@@ -286,6 +295,16 @@ const session = await run(
 assert.equal(JSON.stringify(session).includes("original_repository_secret"), false)
 assert.deepEqual((await get(`sessions/${session.id}`)).resources, session.resources)
 const sessionId = ["--session-id", session.id]
+const sessionPath = `sessions/${session.id}`
+assert.equal((await get(sessionPath)).model_spend_limit_micro_usd, 20_000)
+const setSpendLimit = ["sessions:usage", "set-limit", ...sessionId]
+await run([...setSpendLimit, "--limit-micro-usd", "0"])
+assert.equal((await get(sessionPath)).model_spend_limit_micro_usd, 0)
+await run(setSpendLimit, { limit_micro_usd: null })
+const cleared = await get(sessionPath)
+assert.equal(Object.hasOwn(cleared, "model_spend_limit_micro_usd"), false)
+assert.equal(cleared.status, "idle")
+assert.equal(cleared.turn, 0)
 const selected = await run([
 	"sessions",
 	"select-runtime",

@@ -589,6 +589,464 @@ describe("importOpenApi", () => {
 		}),
 	)
 
+	it.effect("validates reusable same-document schema pointers in both supported dialects", () =>
+		Effect.gen(function* () {
+			const schema = { type: "number", minimum: 5 }
+			const target = "#/components/requestBodies/Amount~0~1Entry/content/application~1json/schema"
+			const pathsFor = (ref: string) => ({
+				"/amount": {
+					post: {
+						requestBody: {
+							required: true,
+							content: { "application/json": { schema: { $ref: ref } } },
+						},
+						responses: OK,
+					},
+				},
+			})
+			const components = {
+				schemas: { Amount: schema, Invoice: { type: "object", properties: { amount: schema } } },
+				requestBodies: { "Amount~/Entry": { content: { "application/json": { schema } } } },
+			}
+			for (const version of ["3.0.3", "3.1.0"]) {
+				for (const ref of [
+					"#/components/schemas/Amount",
+					"#/components/schemas/Invoice/properties/amount",
+					target,
+				]) {
+					const imported = yield* importOpenApi(document(pathsFor(ref), components, version))
+					const [operation] = imported.operations
+					if (operation === undefined) {
+						return yield* Effect.die(new Error("Expected the local schema operation."))
+					}
+					const expected = compile(operation.input_schema)
+					expect([7, 4, "7"].map((body) => expected.check({ body }))).toEqual([true, false, false])
+				}
+			}
+			const missing = yield* importOpenApi(
+				document(pathsFor(target.replace("Amount", "Missing")), components),
+			)
+			expect(missing.operations[0]?.input_schema).toMatchObject({
+				properties: {
+					body: { description: "A reference that could not be resolved was left out." },
+				},
+			})
+		}),
+	)
+
+	it.effect("keeps generated pointers separate from authored refs and respects their base", () =>
+		Effect.gen(function* () {
+			const array = "#/components/schemas/Pair/prefixItems"
+			const authored = "#/$defs/openapi-pointer-1"
+			const components = {
+				schemas: { Pair: { type: "array", prefixItems: [{ type: "string" }, { type: "number" }] } },
+			}
+			const post = (schema: Schema.JsonObject) => ({
+				post: {
+					requestBody: { required: true, content: { "application/json": { schema } } },
+					responses: OK,
+				},
+			})
+			const result = yield* importOpenApi(
+				document(
+					{
+						"/first": post({ $ref: authored }),
+						"/both": post({
+							type: "object",
+							properties: {
+								authored: { $ref: authored },
+								resolved: { $id: "", $ref: array + "/1" },
+							},
+						}),
+						"/invalid-index": post({ $ref: array + "/01" }),
+						"/embedded-base": post({ $id: "another-resource", $ref: array + "/1" }),
+					},
+					components,
+				),
+			)
+			const check = (path: string, body: unknown) => {
+				const operation = result.operations.find((candidate) => candidate.path === path)
+				if (operation === undefined) {
+					throw new Error("Expected operation " + path)
+				}
+				return compile(operation.input_schema).check({ body })
+			}
+			expect(check("/first", "authored missing reference")).toBe(true)
+			expect(check("/both", { authored: "missing", resolved: 7 })).toBe(true)
+			expect(check("/both", { authored: 7, resolved: "invalid" })).toBe(false)
+			expect(check("/invalid-index", "unresolved index")).toBe(true)
+			expect(check("/embedded-base", "local to another resource")).toBe(true)
+		}),
+	)
+
+	it.effect("leaves out references that would validate the same input in a cycle", () =>
+		Effect.gen(function* () {
+			const pointer = (name: string) =>
+				`#/components/requestBodies/${name}/content/application~1json/schema`
+			const json = (schema: Schema.JsonObject) => ({ content: { "application/json": { schema } } })
+			const post = (ref: string) => ({
+				post: { requestBody: { required: true, ...json({ $ref: ref }) }, responses: OK },
+			})
+			const read = yield* importOpenApi(
+				document(
+					{
+						"/self": post(pointer("Self")),
+						"/mutual": post(pointer("First")),
+						"/local": post(pointer("Local")),
+						"/dependent": post(pointer("Dependent")),
+						"/dynamic": post(pointer("Dynamic")),
+						"/valid": post(pointer("Valid")),
+					},
+					{
+						requestBodies: {
+							Self: json({ $ref: pointer("Self") }),
+							First: json({ allOf: [{ $ref: pointer("Second") }] }),
+							Second: json({ $ref: pointer("First") }),
+							Local: json({ $defs: { Chain: { $ref: pointer("Local") } }, $ref: "#/$defs/Chain" }),
+							Dependent: json({ dependencies: { key: { $ref: pointer("Dependent") } } }),
+							Dynamic: json({ $dynamicAnchor: "loop", $dynamicRef: "#loop" }),
+							Valid: json({ $ref: pointer("Bounds") }),
+							Bounds: json({ type: "number", minimum: 5 }),
+						},
+					},
+				),
+			)
+			expect(read.operations.map(({ path }) => path)).toEqual([
+				"/self",
+				"/mutual",
+				"/local",
+				"/dependent",
+				"/dynamic",
+				"/valid",
+			])
+			for (const operation of read.operations) {
+				if (operation.path !== "/valid") {
+					const body = operation.input_schema.properties
+					if (!Schema.is(Schema.JsonObject)(body) || !Schema.is(Schema.JsonObject)(body.body)) {
+						throw new Error("Expected a bundled request schema.")
+					}
+					const ref = body.body["$ref"]
+					const definitions = operation.input_schema["$defs"]
+					if (typeof ref !== "string" || !Schema.is(Schema.JsonObject)(definitions)) {
+						throw new Error("Expected a generated definition.")
+					}
+					expect(definitions[ref.split("/").at(-1) ?? ""]).toEqual({
+						description: "A reference that could not be resolved was left out.",
+					})
+				}
+				const validate = compile(operation.input_schema)
+				expect(validate.check({ body: 7 })).toBe(true)
+				expect(validate.check({ body: 4 })).toBe(operation.path !== "/valid")
+			}
+		}),
+	)
+
+	it.effect("leaves an independently based schema on the unresolved fallback", () =>
+		Effect.gen(function* () {
+			const read = yield* importOpenApi(
+				document(
+					{
+						"/amount": {
+							post: {
+								requestBody: {
+									required: true,
+									content: {
+										"application/json": {
+											schema: {
+												$ref: "#/components/requestBodies/Amount/content/application~1json/schema",
+											},
+										},
+									},
+								},
+								responses: OK,
+							},
+						},
+					},
+					{
+						requestBodies: {
+							Amount: {
+								content: {
+									"application/json": {
+										schema: {
+											$id: "another-resource",
+											$ref: "#limit",
+											$defs: { Bound: { $anchor: "limit", type: "number", minimum: 5 } },
+										},
+									},
+								},
+							},
+						},
+					},
+				),
+			)
+			expect(read.operations[0]?.input_schema).toMatchObject({
+				properties: {
+					body: { description: "A reference that could not be resolved was left out." },
+				},
+			})
+		}),
+	)
+
+	it.effect("does not bind an unresolved dynamic reference to a generated definition", () =>
+		Effect.gen(function* () {
+			const existing = "root.json#/$defs/openapi-pointer-1"
+			const target = "#/components/requestBodies/Amount/content/application~1json/schema"
+			const result = yield* importOpenApi(
+				document(
+					{
+						"/amount": {
+							post: {
+								requestBody: {
+									required: true,
+									content: {
+										"application/json": {
+											schema: {
+												type: "object",
+												properties: {
+													authored: { $dynamicRef: existing },
+													generated: { $ref: target },
+												},
+											},
+										},
+									},
+								},
+								responses: OK,
+							},
+						},
+					},
+					{
+						requestBodies: {
+							Amount: { content: { "application/json": { schema: { type: "number" } } } },
+						},
+					},
+				),
+			)
+			const operation = result.operations[0]
+			if (operation === undefined) {
+				throw new Error("Expected the operation with a dynamic reference.")
+			}
+			expect(operation.input_schema).toMatchObject({
+				$defs: {
+					"openapi-pointer-2": { type: "number" },
+				},
+				properties: {
+					body: {
+						properties: {
+							authored: { $dynamicRef: existing },
+							generated: { $ref: "#/$defs/openapi-pointer-2" },
+						},
+					},
+				},
+			})
+			expect(() => compile(operation.input_schema)).toThrow(/Unresolved/u)
+		}),
+	)
+
+	it.effect("keeps copied schemas separate from the original operation's definitions", () =>
+		Effect.gen(function* () {
+			const ref = (name: string) => ({
+				$ref: `#/components/requestBodies/${name}/content/application~1json/schema`,
+			})
+			const json = (schema: Schema.JsonObject) => ({
+				content: { "application/json": { schema } },
+			})
+			const post = (schema: Schema.JsonObject) => ({
+				post: { requestBody: { required: true, ...json(schema) }, responses: OK },
+			})
+			const result = yield* importOpenApi(
+				document(
+					{
+						"/isolated": post({
+							type: "object",
+							properties: {
+								original: { $ref: "#/$defs/Local" },
+								copied: ref("UnusedDefinition"),
+							},
+						}),
+						"/mixed": post({
+							type: "object",
+							properties: {
+								good: ref("UnusedDefinition"),
+								bad: ref("Malformed"),
+							},
+						}),
+						"/dynamic": post({
+							type: "object",
+							$defs: { Bound: { type: "number", minimum: 5 } },
+							properties: {
+								static: { $ref: "#/$defs/Bound" },
+								dynamic: { $dynamicRef: "#/$defs/Bound" },
+								copied: ref("UnusedDefinition"),
+							},
+						}),
+						"/malformed": post(ref("Malformed")),
+						"/component": post(ref("Component")),
+						"/id": post(ref("Identified")),
+					},
+					{
+						schemas: {
+							Native: { type: "object", properties: { child: { $dynamicRef: "#missing" } } },
+						},
+						requestBodies: {
+							UnusedDefinition: json({
+								type: "number",
+								minimum: 5,
+								$defs: { Local: { type: "string" } },
+							}),
+							Malformed: json({ type: "object", properties: { child: "invalid" } }),
+							Component: json({ $ref: "#/components/schemas/Native" }),
+							Identified: json({ $id: "#resource", type: "number", minimum: 5 }),
+						},
+					},
+				),
+			)
+			expect(result.operations.map(({ path }) => path)).toEqual([
+				"/isolated",
+				"/mixed",
+				"/dynamic",
+				"/malformed",
+				"/component",
+				"/id",
+			])
+			for (const operation of result.operations) {
+				const validate = compile(operation.input_schema)
+				if (operation.path === "/isolated") {
+					expect(validate.check({ body: { original: 3, copied: 7 } })).toBe(true)
+					expect(validate.check({ body: { original: 3, copied: 4 } })).toBe(false)
+				} else if (operation.path === "/mixed") {
+					expect(validate.check({ body: { good: 7, bad: "value" } })).toBe(true)
+					expect(validate.check({ body: { good: 4, bad: "value" } })).toBe(false)
+				} else if (operation.path === "/dynamic") {
+					expect(validate.check({ body: { static: 7, dynamic: 7, copied: 7 } })).toBe(true)
+					expect(validate.check({ body: { static: 7, dynamic: 7, copied: 4 } })).toBe(false)
+				} else {
+					expect(validate.check({ body: 4 })).toBe(true)
+				}
+			}
+		}),
+	)
+
+	it.effect("preserves existing component pointers and normalizes an empty fragment id", () =>
+		Effect.gen(function* () {
+			const schema = { type: "number", minimum: 5 }
+			const body = (ref: string, id?: string) => ({
+				post: {
+					requestBody: {
+						required: true,
+						content: {
+							"application/json": {
+								schema: { $ref: ref, ...(id === undefined ? {} : { $id: id }) },
+							},
+						},
+					},
+					responses: OK,
+				},
+			})
+			const result = yield* importOpenApi(
+				document(
+					{
+						"/embedded": body("#/components/schemas/Embedded/properties/amount"),
+						"/same-base": body(
+							"#/components/requestBodies/Amount/content/application~1json/schema",
+							"#",
+						),
+					},
+					{
+						schemas: {
+							Embedded: {
+								$id: "embedded-resource",
+								type: "object",
+								properties: { amount: schema },
+							},
+						},
+						requestBodies: { Amount: { content: { "application/json": { schema } } } },
+					},
+				),
+			)
+			expect(result.operations.map(({ path }) => path)).toEqual(["/embedded", "/same-base"])
+			for (const operation of result.operations) {
+				const validate = compile(operation.input_schema)
+				expect([4, 7, "7"].map((body) => validate.check({ body }))).toEqual([false, true, false])
+			}
+		}),
+	)
+
+	it.effect(
+		"keeps distinct pointers, repeated references, cycles and literal keywords separate",
+		() =>
+			Effect.gen(function* () {
+				const alpha = "#/components/requestBodies/Alpha/content/application~1json/schema"
+				const beta = "#/components/requestBodies/Beta/content/application~1json/schema"
+				const imported = yield* importOpenApi(
+					document(
+						{
+							"/tree": {
+								post: {
+									requestBody: {
+										required: true,
+										content: {
+											"application/json": {
+												schema: {
+													type: "object",
+													properties: {
+														alpha: { $ref: alpha },
+														repeat: { $ref: alpha, description: "same pointer" },
+														beta: { $ref: beta },
+														literal: { default: { $ref: "#/this/is/data" } },
+													},
+													required: ["alpha", "repeat", "beta"],
+												},
+											},
+										},
+									},
+									responses: OK,
+								},
+							},
+						},
+						{
+							schemas: { "openapi-pointer-1": { type: "boolean" } },
+							requestBodies: {
+								Alpha: {
+									content: {
+										"application/json": {
+											schema: {
+												type: "object",
+												properties: {
+													value: { type: "number", minimum: 5 },
+													child: { $ref: alpha },
+												},
+												required: ["value"],
+											},
+										},
+									},
+								},
+								Beta: {
+									content: { "application/json": { schema: { type: "string", minLength: 3 } } },
+								},
+							},
+						},
+					),
+				)
+				const [operation] = imported.operations
+				if (operation === undefined) {
+					return yield* Effect.die(new Error("Expected the local recursive schema operation."))
+				}
+				const body = { alpha: { value: 7, child: { value: 8 } }, repeat: { value: 5 }, beta: "yes" }
+				const check = compile(operation.input_schema)
+				expect(check.check({ body })).toBe(true)
+				expect(check.check({ body: { ...body, alpha: { value: 7, child: { value: 4 } } } })).toBe(
+					false,
+				)
+				expect(check.check({ body: { ...body, repeat: { value: 4 } } })).toBe(false)
+				expect(check.check({ body: { ...body, beta: "no" } })).toBe(false)
+				expect(operation.input_schema).toMatchObject({
+					properties: {
+						body: { properties: { literal: { default: { $ref: "#/this/is/data" } } } },
+					},
+				})
+			}),
+	)
+
 	it.effect("builds one input schema with path, query, headers and body, sharing definitions", () =>
 		Effect.gen(function* () {
 			const read = yield* importOpenApi(

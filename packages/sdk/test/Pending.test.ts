@@ -477,13 +477,241 @@ const settledEnvironment = {
 	created_at: new Date(pollStart).toISOString(),
 	updated_at: new Date(pollStart).toISOString(),
 	archived_at: null,
-}
+} as const
+
+describe.each(["Promise", "Effect"] as const)("%s wait target", (facade) => {
+	it("keeps environment identity and readiness after the first read", async () => {
+		const receipt = { ...pendingEnvironment, id: String(pendingEnvironment.id) }
+		const reads: Array<string> = []
+		const fetch: typeof globalThis.fetch = async (input, init) => {
+			const path = new URL(new Request(input, init).url).pathname
+			reads.push(path)
+			if (reads.length === 1) {
+				receipt.id = "env_other"
+				return Response.json({ ...settledEnvironment, version: 1 })
+			}
+			return Response.json({ ...settledEnvironment, id: path.split("/").at(-1) })
+		}
+		const config = { apiKey: "ck_test_key", baseUrl: "http://localhost:1337", fetch }
+		const options = {
+			...poll,
+			until: (environment: { readonly version: number }) => environment.version >= 2,
+		}
+		if (facade === "Promise") {
+			const client = new Checkfu(config)
+			try {
+				const waiting = client.waitForPending(receipt, options)
+				receipt.id = "env_changed_before_dispatch"
+				expect(await waiting).toMatchObject({ id: pendingEnvironment.id, version: 2 })
+			} finally {
+				await client.close()
+			}
+		} else {
+			const waiting = Effect.flatMap(CheckfuClient, (client) =>
+				client.waitForPending(receipt, options),
+			).pipe(Effect.provide(CheckfuClient.layerFetch(config)))
+			expect(await Effect.runPromise(waiting)).toMatchObject({
+				id: pendingEnvironment.id,
+				version: 2,
+			})
+		}
+		expect(reads).toEqual(["/v1/environments/env_waiting", "/v1/environments/env_waiting"])
+	})
+
+	it("keeps the parent ID and exact Artifact revision across reads", async () => {
+		const cases = [
+			{
+				receipt: { ...memoryReceipt },
+				change: { id: "mem_other", memory_store_id: "store_other" },
+				path: "/v1/memory_stores/store_1/memories/res_1",
+			},
+			{
+				receipt: { ...versionReceipt },
+				change: { id: "art_other", version: 7 },
+				path: "/v1/artifacts/res_1/versions/2",
+			},
+		]
+		for (const { receipt, change, path } of cases) {
+			const reads: Array<string> = []
+			const fetch: typeof globalThis.fetch = async (input, init) => {
+				reads.push(new URL(new Request(input, init).url).pathname)
+				Object.assign(receipt, change)
+				return pendingReadFailure(reads.length === 1 ? 503 : 400)
+			}
+			const config = { apiKey: "ck_test_key", baseUrl: "http://localhost:1337", fetch }
+			if (facade === "Promise") {
+				const client = new Checkfu(config)
+				try {
+					await expect(client.waitForPending(receipt, poll)).rejects.toMatchObject({
+						_tag: "BadRequestError",
+					})
+				} finally {
+					await client.close()
+				}
+			} else {
+				const error = await Effect.runPromise(
+					Effect.flatMap(CheckfuClient, (client) =>
+						client.waitForPending<PendingResourceType>(receipt, poll),
+					).pipe(Effect.flip, Effect.provide(CheckfuClient.layerFetch(config))),
+				)
+				expect(error._tag).toBe("BadRequestError")
+			}
+			expect(reads).toEqual([path, path])
+		}
+	})
+})
+
+it("captures plain, inherited, and non-enumerable receipt fields", async () => {
+	const inherited = Object.create(pendingEnvironment) as typeof pendingEnvironment
+	const hidden = { ...pendingEnvironment }
+	Object.defineProperty(hidden, "id", { enumerable: false })
+	const client = new Checkfu({
+		apiKey: "ck_test_key",
+		baseUrl: "http://localhost:1337",
+		fetch: async (input, init) => {
+			expect(new URL(new Request(input, init).url).pathname).toBe("/v1/environments/env_waiting")
+			return Response.json(settledEnvironment)
+		},
+	})
+	try {
+		for (const receipt of [pendingEnvironment, inherited, hidden]) {
+			expect(await client.waitForPending(receipt, poll)).toEqual(settledEnvironment)
+		}
+	} finally {
+		await client.close()
+	}
+})
+
+it("captures a fresh target on each execution of a cold Effect", async () => {
+	const receipt = { ...pendingEnvironment, id: String(pendingEnvironment.id) }
+	const reads: Array<string> = []
+	const fetch: typeof globalThis.fetch = async (input, init) => {
+		const path = new URL(new Request(input, init).url).pathname
+		reads.push(path)
+		return Response.json({ ...settledEnvironment, id: path.split("/").at(-1) })
+	}
+	await Effect.runPromise(
+		Effect.gen(function* () {
+			const client = yield* CheckfuClient
+			const waiting = client.waitForPending(receipt, poll)
+			receipt.id = "env_before_first_run"
+			expect((yield* waiting).id).toBe("env_before_first_run")
+			receipt.id = "env_before_second_run"
+			expect((yield* waiting).id).toBe("env_before_second_run")
+		}).pipe(
+			Effect.provide(
+				CheckfuClient.layerFetch({
+					apiKey: "ck_test_key",
+					baseUrl: "http://localhost:1337",
+					fetch,
+				}),
+			),
+		),
+	)
+	expect(reads).toEqual([
+		"/v1/environments/env_before_first_run",
+		"/v1/environments/env_before_second_run",
+	])
+})
 
 const pendingReadFailure = (status: number, headers?: HeadersInit): Response =>
 	Response.json(
 		{ type: "error", error: { type: "api_error", message: "Fixture response" } },
 		{ status, ...(headers === undefined ? {} : { headers }) },
 	)
+
+describe.each(["wait", "request"] as const)(
+	"pending wait abort from the %s signal",
+	(abortFrom) => {
+		const timing = (wait: AbortController, request: AbortController) => ({
+			...poll,
+			timeout: 40_000,
+			signal: wait.signal,
+			requestOptions: { maxRetries: 0, signal: request.signal },
+		})
+
+		it("rejects before transport when either supplied signal is already aborted", async () => {
+			const fetch = vi.fn(() => Promise.resolve(Response.json(settledEnvironment)))
+			const client = new Checkfu({ apiKey: "ck_test_key", baseUrl: "http://localhost:1337", fetch })
+			const wait = new AbortController()
+			const request = new AbortController()
+			const controller = abortFrom === "wait" ? wait : request
+			controller.abort()
+			try {
+				await expect(
+					client.waitForPending(pendingEnvironment, timing(wait, request)),
+				).rejects.toMatchObject({
+					_tag: "APIUserAbortError",
+				})
+				expect(fetch).not.toHaveBeenCalled()
+				expect(await client.waitForPending(settledEnvironment, timing(wait, request))).toBe(
+					settledEnvironment,
+				)
+			} finally {
+				await client.close()
+			}
+		})
+
+		it("interrupts a held GET and its transport", async () => {
+			const wait = new AbortController()
+			const request = new AbortController()
+			const started = Promise.withResolvers<AbortSignal>()
+			const fetch = vi.fn((input: string | URL | Request, init?: RequestInit) => {
+				const { signal } = new Request(input, init)
+				started.resolve(signal)
+				return new Promise<Response>((_resolve, reject) => {
+					signal.addEventListener(
+						"abort",
+						() => reject(new DOMException("Aborted", "AbortError")),
+						{ once: true },
+					)
+				})
+			})
+			const client = new Checkfu({ apiKey: "ck_test_key", baseUrl: "http://localhost:1337", fetch })
+			try {
+				const pending = expect(
+					client.waitForPending(pendingEnvironment, timing(wait, request)),
+				).rejects.toMatchObject({
+					_tag: "APIUserAbortError",
+				})
+				const transport = await started.promise
+				const controller = abortFrom === "wait" ? wait : request
+				controller.abort()
+				await pending
+				expect(transport.aborted).toBe(true)
+				expect(fetch).toHaveBeenCalledTimes(1)
+			} finally {
+				await client.close()
+			}
+		})
+
+		it("ends the wait during a retry delay", async () => {
+			vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
+			const fetch = vi.fn(() => Promise.resolve(pendingReadFailure(429, { "retry-after": "30" })))
+			const client = new Checkfu({ apiKey: "ck_test_key", baseUrl: "http://localhost:1337", fetch })
+			const wait = new AbortController()
+			const request = new AbortController()
+			try {
+				const pending = expect(
+					client.waitForPending(pendingEnvironment, timing(wait, request)),
+				).rejects.toMatchObject({
+					_tag: "APIUserAbortError",
+				})
+				await vi.advanceTimersByTimeAsync(100)
+				expect(fetch).toHaveBeenCalledTimes(1)
+				const controller = abortFrom === "wait" ? wait : request
+				controller.abort()
+				await vi.advanceTimersByTimeAsync(0)
+				await pending
+				await vi.advanceTimersByTimeAsync(40_000)
+				expect(fetch).toHaveBeenCalledTimes(1)
+			} finally {
+				vi.useRealTimers()
+				await client.close()
+			}
+		})
+	},
+)
 
 interface PollDelayCase {
 	readonly name: string

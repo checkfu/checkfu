@@ -59,6 +59,15 @@ import {
 	SessionRuntimeSelected,
 } from "./SelectSessionRuntime.command.ts"
 import { SessionRuntime, sameSessionRuntime } from "./SessionRuntime.ts"
+import {
+	MarkSessionModelSpendBlocked,
+	ModelSpendStopReason,
+	SessionModelSpendBlocked,
+	SessionModelSpendLimitChanged,
+	SetSessionModelSpendLimit,
+	sessionModelSpendLimitFields,
+	sessionModelSpendLimitOf,
+} from "./SetSessionModelSpendLimit.command.ts"
 import { SessionId } from "./Session.id.ts"
 import { SessionNotFound } from "./SessionNotFound.rejection.ts"
 import { SessionNotRunning } from "./SessionNotRunning.rejection.ts"
@@ -85,6 +94,7 @@ const AdmissionFenced = Schema.TaggedStruct("AdmissionFenced", {})
 const Idle = Schema.TaggedStruct("Idle", {
 	turn: NonNegativeInt,
 	initial_messages_remaining: Schema.optionalKey(NonNegativeInt),
+	...sessionModelSpendLimitFields,
 	runtime: Schema.optionalKey(SessionRuntime),
 })
 const Terminated = Schema.TaggedStruct("Terminated", { archived: Schema.Boolean })
@@ -98,6 +108,8 @@ const Running = Schema.TaggedStruct("Running", {
 	paused: Schema.Boolean,
 	asked_calls: NonNegativeInt,
 	interrupted: Schema.Boolean,
+	model_spend_stop: Schema.optionalKey(ModelSpendStopReason),
+	...sessionModelSpendLimitFields,
 	runtime: Schema.optionalKey(SessionRuntime),
 })
 
@@ -244,6 +256,8 @@ export class Session extends Domain.Aggregate("Session", {
 		CreateSession,
 		SendUserMessage,
 		SelectSessionRuntime,
+		SetSessionModelSpendLimit,
+		MarkSessionModelSpendBlocked,
 		RecordInitialMessage,
 		SendUserInterrupt,
 		RecordModelRequestStart,
@@ -287,6 +301,23 @@ export class Session extends Domain.Aggregate("Session", {
 		AnInterruptedTurnIsNotPaused: (s) => s._tag !== "Running" || !s.interrupted || !s.paused,
 	},
 	transitions: {
+		OnlyTheCurrentTurnCanRecordASpendBlock: ({ before, after, events }) =>
+			events.every(
+				(event) =>
+					event._tag !== "session.model_spend_blocked" ||
+					(before._tag === "Running" &&
+						!before.interrupted &&
+						before.turn === event.turn &&
+						after._tag === "Running" &&
+						after.turn === event.turn &&
+						after.model_spend_stop === event.reason),
+			),
+		ChangingTheSpendLimitKeepsTheCurrentTurn: ({ before, after, events }) =>
+			!events.some((event) => event._tag === "session.model_spend_limit_changed") ||
+			((before._tag === "Idle" || before._tag === "Running") &&
+				(after._tag === "Idle" || after._tag === "Running") &&
+				after._tag === before._tag &&
+				after.turn === before.turn),
 		OnlyAnIdleSessionChangesRuntime: ({ before, after, events }) =>
 			!events.some((event) => event._tag === "session.runtime_selected") ||
 			(before._tag === "Idle" && after._tag === "Idle" && before.turn === after.turn),
@@ -557,6 +588,7 @@ export class Session extends Domain.Aggregate("Session", {
 							agent_version: cmd.agent_version,
 							environment_id: cmd.environment_id,
 							title: cmd.title,
+							...sessionModelSpendLimitOf(cmd),
 						}),
 					],
 
@@ -589,6 +621,22 @@ export class Session extends Domain.Aggregate("Session", {
 			return active._tag === "Running" ? [message] : [message, startTurn(active)]
 		},
 
+		MarkSessionModelSpendBlocked: (state, { turn, reason }) =>
+			state._tag !== "Running" ||
+			state.turn !== turn ||
+			state.interrupted ||
+			state.model_spend_stop !== undefined
+				? []
+				: [new SessionModelSpendBlocked({ turn, reason })],
+		SetSessionModelSpendLimit: (state, command, ctx) => {
+			const active = requireActive(state, ctx.id)
+			if (active._tag !== "Idle" && active._tag !== "Running") {
+				return active
+			}
+			return (active.model_spend_limit_micro_usd ?? null) === command.limit_micro_usd
+				? []
+				: [new SessionModelSpendLimitChanged({ limit_micro_usd: command.limit_micro_usd })]
+		},
 		SelectSessionRuntime: (state, command, ctx) => {
 			const active = requireActive(state, ctx.id)
 			if (active._tag !== "Idle" && active._tag !== "Running") {
@@ -737,6 +785,9 @@ export class Session extends Domain.Aggregate("Session", {
 			if (running.interrupted) {
 				return [failed, ...endTurn(running, { type: "interrupted" })]
 			}
+			if (running.model_spend_stop !== undefined) {
+				return [failed, ...endTurn(running, { type: running.model_spend_stop })]
+			}
 			if (running.asked_calls === 0) {
 				return [
 					failed,
@@ -813,14 +864,17 @@ export class Session extends Domain.Aggregate("Session", {
 					model_request_start_id: cmd.model_request_start_id,
 				})
 			}
-			if (cmd.disposition === "abandoned") {
-				return abandonTurn(running, cmd.error_type, cmd.message, cmd.model_usage)
-			}
 			const end = new SpanModelRequestEnd({
 				model_request_start_id: cmd.model_request_start_id,
 				model_usage: cmd.model_usage,
 				is_error: true,
 			})
+			if (running.model_spend_stop !== undefined && !running.interrupted) {
+				return [end, ...endTurn(running, { type: running.model_spend_stop })]
+			}
+			if (cmd.disposition === "abandoned") {
+				return abandonTurn(running, cmd.error_type, cmd.message, cmd.model_usage)
+			}
 			const errorEvent = new SessionErrorEvent({
 				error: {
 					type: cmd.error_type,
@@ -905,6 +959,7 @@ export class Session extends Domain.Aggregate("Session", {
 				? {
 						_tag: "Idle" as const,
 						turn: 0,
+						...sessionModelSpendLimitOf(e),
 						...(e.initial_messages === undefined
 							? {}
 							: { initial_messages_remaining: e.initial_messages.count }),
@@ -927,6 +982,19 @@ export class Session extends Domain.Aggregate("Session", {
 				: state
 		},
 		"system.message": (state) => state,
+		"session.model_spend_blocked": (state, { turn, reason }) =>
+			state._tag === "Running" && state.turn === turn
+				? { ...state, model_spend_stop: reason }
+				: state,
+		"session.model_spend_limit_changed": (state, { limit_micro_usd }) => {
+			if (state._tag !== "Idle" && state._tag !== "Running") {
+				return state
+			}
+			const { model_spend_limit_micro_usd: _previous, ...rest } = state
+			return limit_micro_usd === null
+				? rest
+				: { ...rest, model_spend_limit_micro_usd: limit_micro_usd }
+		},
 		"session.runtime_selected": (state, { harness, model, generation }) =>
 			state._tag === "Idle" ? { ...state, runtime: { harness, model, generation } } : state,
 		"user.interrupt": (state) =>
@@ -960,6 +1028,7 @@ export class Session extends Domain.Aggregate("Session", {
 						_tag: "Running" as const,
 						turn: e.turn,
 						...runtimeOf(state),
+						...sessionModelSpendLimitOf(state),
 						open_model_request_id: null,
 						model_requests_started: 0,
 						pending_user_messages: 0,
@@ -1010,7 +1079,12 @@ export class Session extends Domain.Aggregate("Session", {
 				: state,
 		"session.status_idle": (state, e) =>
 			state._tag === "Running" && e.stop_reason.type !== "requires_action"
-				? { _tag: "Idle" as const, turn: e.turn, ...runtimeOf(state) }
+				? {
+						_tag: "Idle" as const,
+						turn: e.turn,
+						...runtimeOf(state),
+						...sessionModelSpendLimitOf(state),
+					}
 				: state,
 		"session.error": (state) => state,
 		"turn.abandoned": (state) => state,

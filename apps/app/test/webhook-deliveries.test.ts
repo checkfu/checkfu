@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { fireEvent } from "@testing-library/dom"
-import { afterEach, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, expect, it, vi } from "vitest"
 import type { JsonWebhook, JsonWebhookDelivery } from "../src/api.ts"
 import { mountRoute, refreshFromVisibility, stubApi } from "./native-dom.ts"
 
@@ -52,6 +52,10 @@ const later = {
 
 const endpointPath = `/v1/webhooks/${webhook.id}`
 const listPath = `${endpointPath}/deliveries`
+
+beforeAll(async () => {
+	await import("../src/pages/Webhooks.ts")
+})
 
 afterEach(() => vi.unstubAllGlobals())
 

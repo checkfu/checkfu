@@ -151,6 +151,7 @@ describe("MCP tool projection", () => {
 			"memoryStores_createMemory",
 			"memoryStores_createMemoryStore",
 			"sessions_createSession",
+			"sessions_setModelSpendLimit",
 			"vaults_createVault",
 			"webhooks_createWebhook",
 		])

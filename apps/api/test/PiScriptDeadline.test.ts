@@ -1,6 +1,7 @@
 import * as source from "@earendil-works/pi-codemode/source"
 import { describe, expect, it } from "@effect/vitest"
-import { SCRIPT_LIMITS, clampScriptOptions } from "../src/Pi/PiCodemode.ts"
+import { clampScriptOptions } from "../src/Pi/PiCodemode.ts"
+import { SCRIPT_LIMITS } from "../src/Workspace/CodeModeLimits.ts"
 
 const deadline = { defaultMs: 120_000, maxMs: 300_000 }
 

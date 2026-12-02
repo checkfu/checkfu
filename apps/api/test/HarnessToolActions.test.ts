@@ -55,6 +55,7 @@ const imageBytes = new Uint8Array([137, 80, 78, 71])
 const image = { type: "image", mimeType: "image/png", data: "iVBORw==" } as const
 const structured = { title: "Sales by month" }
 const largeStructure = { title: "a".repeat(5000) }
+const reportOutputSchema = { type: "object", properties: { title: { type: "string" } } }
 const imageNote = (index: number) =>
 	`Tool result image: /workspace/.checkfu/tool-results/1/1/${index}.png`
 const structuredNote = "Structured tool result:"
@@ -97,6 +98,15 @@ it.each([
 		isError: false,
 		structured,
 		text: JSON.stringify(structured),
+	},
+	{
+		name: "private structured script output",
+		blocks: [caption],
+		isError: false,
+		structured,
+		privateCall: true,
+		text: `${structuredNote} ${JSON.stringify(structured)}
+${caption.text}`,
 	},
 	{
 		name: "caption and structured output",
@@ -167,23 +177,32 @@ it.each([
 							server: "reports",
 							description: "Look up the report.",
 							parameters: { type: "object", properties: { id: { type: "string" } } },
-							outputSchema: undefined,
+							outputSchema: "privateCall" in scenario ? reportOutputSchema : undefined,
 							permission: "allow",
 							execute,
 						},
 					],
 				}),
 			})
+		const visibility = "privateCall" in scenario ? "private" : undefined
 		const expected = {
 			kind: "result",
-			result: { content: [{ type: "text", text: scenario.text }], isError: scenario.isError },
+			result: {
+				content: [{ type: "text", text: scenario.text }],
+				isError: scenario.isError,
+				...("privateCall" in scenario ? { structuredOutput: scenario.structured } : {}),
+			},
 			...("truncated" in scenario ? { truncated: true } : {}),
 		}
-		await expect(host(open()).call(turn, nativeCall, signal())).resolves.toEqual(expected)
+		await expect(host(open()).call(turn, nativeCall, signal(), visibility)).resolves.toEqual(
+			expected,
+		)
 		const stored = snapshot()
 		expect(JSON.stringify([...stored.values()])).not.toContain(image.data)
 		const reopened = open(stored)
-		await expect(host(reopened).call(turn, nativeCall, signal())).resolves.toEqual(expected)
+		await expect(host(reopened).call(turn, nativeCall, signal(), visibility)).resolves.toEqual(
+			expected,
+		)
 		expect(execute).toHaveBeenCalledExactlyOnceWith(call.arguments, expect.any(AbortSignal))
 		if ("files" in scenario) {
 			expect(saveFiles).toHaveBeenCalledExactlyOnceWith(
@@ -194,6 +213,10 @@ it.each([
 			)
 		} else {
 			expect(saveFiles).not.toHaveBeenCalled()
+		}
+		if (visibility === "private") {
+			expect(reopened.events(turn)).toEqual([])
+			return
 		}
 		expect(reopened.events(turn)).toMatchObject([
 			{ type: "tool_use", tool_use_id: "tu_1_1", evaluated_permission: "allow" },

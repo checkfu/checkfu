@@ -157,14 +157,11 @@ const messages = () =>
 				return move
 			}
 			if ("call" in move) {
-				return vendorToolAnswer(
-					{ ...request, discovered: true },
-					{
-						tool: move.call.name,
-						id: move.call.id,
-						input: move.call.input,
-					},
-				)
+				return vendorToolAnswer(request, {
+					tool: move.call.name,
+					id: move.call.id,
+					input: move.call.input,
+				})
 			}
 			return { text: move.reply }
 		}
@@ -350,6 +347,8 @@ const executor: TurnExecutorService = {
 		execute({ kind: "answer", conversation, toolUseId, answer, harness }, decodeDelivery),
 }
 
+const scriptedMessagesUsage = { input: 19, output: 7 }
+
 const usageByHarness = new Map([
 	["custom", { input: 0, output: 0 }],
 	["codex", { input: 12, output: 6 }],
@@ -358,7 +357,15 @@ const usageByHarness = new Map([
 const backend = (model: ExecutorFactory["model"]): ExecutorFactory => ({
 	model,
 	providerStartTimeout: "30 seconds",
-	parkedUsage: usageByHarness.get(model.harness) ?? { input: 19, output: 7 },
+	parkedUsage: (requests) =>
+		model.harness === "grok-build"
+			? {
+					// Discovery can take multiple model requests. The provider emits these
+					// token counts for every observed request in the parked segment.
+					input: requests * scriptedMessagesUsage.input,
+					output: requests * scriptedMessagesUsage.output,
+				}
+			: (usageByHarness.get(model.harness) ?? scriptedMessagesUsage),
 	make: (answer) =>
 		Effect.acquireRelease(
 			Effect.sync(() => {
