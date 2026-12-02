@@ -1642,7 +1642,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Keep replies-only Agents free of Session tool use across every harness, a restart, and a runtime change",
 		surfaces: ["api"],
 		boundary:
-			"Authenticated HTTP through actual Workers and SDK containers. Independent providers see no Session tools. The BYOH reference keeps metered model access, and the external MCP server receives zero calls.",
+			"Authenticated HTTP through actual Workers and SDK containers. Provider payloads preserve caller context and match workspace guidance to the available Session tools. The BYOH reference keeps metered model access, and the external MCP server receives zero calls from replies-only turns.",
 	},
 	{
 		id: "harness-live-previews",

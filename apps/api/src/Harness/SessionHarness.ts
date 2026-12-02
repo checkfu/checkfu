@@ -166,7 +166,13 @@ export const describeMounts = (
 	artifacts: ReadonlyArray<ArtifactMount> = [],
 	skills: ReadonlyArray<SkillMount> = [],
 	files: ReadonlyArray<FileMount> = [],
-	hasUnavailableMemoryStores = false,
+	{
+		repliesOnly = false,
+		hasUnavailableMemoryStores = false,
+	}: {
+		readonly repliesOnly?: boolean
+		readonly hasUnavailableMemoryStores?: boolean
+	} = {},
 ): string | null => {
 	const sections = [
 		...(system === null || system.length === 0 ? [] : [system]),
@@ -189,7 +195,7 @@ export const describeMounts = (
 					[
 						[
 							"Memory stores currently mounted in your workspace outlast this session.",
-							...(stores.some(({ access }) => access === "read_write")
+							...(!repliesOnly && stores.some(({ access }) => access === "read_write")
 								? ["What you write there is saved as you write it."]
 								: []),
 							`Each file holds at most ${MAX_MEMORY_CONTENT_BYTES} bytes of UTF-8 text, and each store holds at most ${MAX_MEMORIES_PER_STORE} files.`,
@@ -215,7 +221,9 @@ export const describeMounts = (
 			? []
 			: [
 					[
-						"Files the user gave you, read-only. Read them with the read tool; commands run in the shell cannot see them:",
+						repliesOnly
+							? "Files the user attached to this Session, read-only:"
+							: "Files the user gave you, read-only. Read them with the read tool; commands run in the shell cannot see them:",
 						...files.map((file) => `- ${file.mount_path} (${file.size} bytes)`),
 					].join("\n"),
 				]),
@@ -223,7 +231,9 @@ export const describeMounts = (
 			? []
 			: [
 					[
-						"Skills in your workspace. Each is a directory of instructions for one kind of task. When a task matches a skill's description, read its SKILL.md before you start:",
+						repliesOnly
+							? "Skills attached to this Session:"
+							: "Skills in your workspace. Each is a directory of instructions for one kind of task. When a task matches a skill's description, read its SKILL.md before you start:",
 						...skills.map(
 							(skill) => `- ${skill.mount_path}/SKILL.md: ${skill.name}. ${skill.description}`,
 						),
@@ -517,6 +527,7 @@ export const SessionHarnessLive = boundedHarness(
 						return yield* Effect.fail(pinned.failure)
 					}
 					const { version, harness } = pinned.success
+					const repliesOnly = version.replies_only === true
 					const lookupTimeout = yield* AgentVersionLookupTimeout
 					const modelId = args.runtime?.model.id ?? version.model.id
 					const resolved = resolveHarnessModel(
@@ -608,22 +619,16 @@ export const SessionHarnessLive = boundedHarness(
 						],
 						{ concurrency: 2 },
 					)
-					const mounts = describeMounts(
-						null,
-						repositories,
-						stores,
-						artifacts,
-						skills,
-						files,
-						stores.length < attachedStores.length,
-					)
-					const machine = describeMachineCredentials(machineCredentials)
+					const mounts = describeMounts(null, repositories, stores, artifacts, skills, files, {
+						repliesOnly,
+						hasUnavailableMemoryStores: stores.length < attachedStores.length,
+					})
+					const machine = repliesOnly ? null : describeMachineCredentials(machineCredentials)
 					const systemContext = [mounts, machine, args.system_context].filter(Boolean).join("\n\n")
 
-					const toolServers =
-						version.replies_only === true
-							? []
-							: [...version.mcp_servers, ...openApiServers(version.tools)]
+					const toolServers = repliesOnly
+						? []
+						: [...version.mcp_servers, ...openApiServers(version.tools)]
 					const mcp =
 						toolServers.length === 0 || !sessionWasAdmitted(yield* sessions.get(args.session_id))
 							? undefined
@@ -657,13 +662,11 @@ export const SessionHarnessLive = boundedHarness(
 								}
 
 					const tools =
-						version.replies_only === true || version.tools.length === 0
-							? undefined
-							: encodeAgentTools(version.tools)
+						repliesOnly || version.tools.length === 0 ? undefined : encodeAgentTools(version.tools)
 
 					const request: HarnessTurnRequest = {
 						...(harness === "pi" ? {} : { harness }),
-						...(version.replies_only === true ? { repliesOnly: true as const } : {}),
+						...(repliesOnly ? { repliesOnly: true as const } : {}),
 						operationId,
 						turn: args.turn,
 						provider: resolved.provider,
