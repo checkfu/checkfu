@@ -118,7 +118,7 @@ const Message = UiSchema.TaggedEnum({
 })
 type Message = typeof Message.Type
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
-const runFilter = (id: string, status: typeof AutomationRunStatus.Type | null) =>
+const runFilter = (id: string, status: AutomationRunStatus | null) =>
 	status === null ? { id } : { id, status }
 const automationHref = (id: string) => `/automations/${encodeURIComponent(id)}`
 const skipReason = (step: AutomationRunStep | undefined) =>
