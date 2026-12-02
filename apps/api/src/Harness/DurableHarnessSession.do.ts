@@ -1,3 +1,4 @@
+import { CODEMODE_LOADER, withHarnessCodeMode, workspaceScriptLoader } from "./HarnessCodeMode.ts"
 import { snapshotRequestPricing } from "../Pi/PiRequestPricing.ts"
 import { providerModelHasVision, providerModelPrice } from "./ProviderModelUsage.ts"
 import type { PublishedTurn } from "@checkfu/domain/Session/PublishedTurn"
@@ -81,6 +82,8 @@ const hasNativeVision = (request: HarnessTurnRequest) =>
 export const DurableHarnessSessionLive = DurableHarnessSession.make(
 	Effect.gen(function* () {
 		const state = yield* Cloudflare.DurableObjectState
+		yield* Cloudflare.WorkerLoader(CODEMODE_LOADER)
+		const workerEnv = yield* Cloudflare.Workers.WorkerEnvironment
 		const { raw } = state
 		const machine = yield* NativeHarnessMachine
 		const piWorker = Cloudflare.Worker.ref(PiHarnessWorker)
@@ -180,7 +183,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 						const workspaceTools = await workspaceToolDeclarations()
 						const nativeVision = hasNativeVision(first)
 						const { makeSessionMcp, vaultsOver } = await import("../Pi/PiMcpSession.ts")
-						const tools = makeManagedToolHost({
+						const managedTools = makeManagedToolHost({
 							workspace: workspaceTools,
 							executeWorkspace,
 							actions,
@@ -211,6 +214,13 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 									admittedTurn,
 									agentTools,
 								}),
+						})
+						const tools = withHarnessCodeMode({
+							host: managedTools,
+							actions,
+							readRequest: (id) => alternate.request(id),
+							storage,
+							loader: () => workspaceScriptLoader(workerEnv),
 						})
 						const seedKey = "harness-published-seed"
 						const publishedSeed =

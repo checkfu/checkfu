@@ -7,7 +7,7 @@ Every agent has built-in tools for its workspace, Linux machine, and Artifacts. 
 
 ## Built-in tools
 
-Pi adds `tool_search` when an Agent has deferred tools from an MCP server or an OpenAPI toolset.
+Checkfu provides `tool_search` when an Agent has tools from an MCP server or an OpenAPI toolset. Search by the tool’s name or purpose.
 
 | Tool                                                    | What it does                                                                               |
 | :------------------------------------------------------ | :----------------------------------------------------------------------------------------- |
@@ -42,7 +42,7 @@ Store the server's bearer token in a [Vault](/concepts/vaults).
 
 ## OpenAPI toolsets
 
-An `openapi_toolset` exposes operations from a JSON OpenAPI 3.0 or 3.1 document. This Pi Agent discovers its catalog operations through `tool_search`.
+An `openapi_toolset` exposes operations from a JSON OpenAPI 3.0 or 3.1 document. The Agent can find its catalog operations through `tool_search`.
 
 Save this as `catalog-agent.json`. Set `model` to a model available on your deployment. The example catalog URL describes a sample service.
 

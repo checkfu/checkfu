@@ -32,6 +32,7 @@ export interface ManagedTool {
 	readonly name: string
 	readonly server: string
 	readonly awaits: HarnessParkedCall["awaits"] | null
+	readonly resumable?: true
 	readonly execute?: (
 		arguments_: Schema.JsonObject,
 		signal: AbortSignal,
@@ -50,6 +51,7 @@ const Action = {
 		awaits: Schema.NullOr(Schema.Literals(["confirmation", "result"])),
 		workspace: Schema.optionalKey(Schema.Literal(true)),
 		inlineImages: Schema.optionalKey(Schema.Literal(true)),
+		resumable: Schema.optionalKey(Schema.Literal(true)),
 	}),
 	input: Schema.JsonObject,
 	inputHash: Schema.optionalKey(Schema.String),
@@ -288,6 +290,7 @@ export const makeHarnessToolActions = (
 						awaits: tool.awaits,
 						...(tool.workspace ? { workspace: true } : {}),
 						...(inlineImages(request) ? { inlineImages: true } : {}),
+						...(tool.resumable ? { resumable: true } : {}),
 					},
 					input: inputHash === undefined ? input : {},
 					...(inputHash === undefined ? {} : { inputHash }),
@@ -302,6 +305,7 @@ export const makeHarnessToolActions = (
 				row.tool.server !== tool.server ||
 				row.tool.awaits !== tool.awaits ||
 				row.tool.workspace !== tool.workspace ||
+				row.tool.resumable !== tool.resumable ||
 				(row.inputHash === undefined
 					? JSON.stringify(row.input) !== serialized
 					: row.inputHash !== inputHash)
@@ -319,9 +323,11 @@ export const makeHarnessToolActions = (
 		}
 		if (row.state === "running") {
 			const running = executing.get(id)
-			const { result, truncated } =
-				running === undefined ? finish(id, row, unknownResult()) : await running
-			return toolResult(result, truncated)
+			if (running !== undefined || row.tool.resumable !== true) {
+				const { result, truncated } =
+					running === undefined ? finish(id, row, unknownResult()) : await running
+				return toolResult(result, truncated)
+			}
 		}
 		if (row.tool.awaits !== null && row.answer === undefined) {
 			return {
@@ -433,5 +439,14 @@ export const makeHarnessToolActions = (
 			? row.result.content
 			: []
 	}
-	return { invoke, restoreWorkspace, answerCall, ready, events, resultContent }
+		const ownsResumableCall = (request: HarnessTurnRequest, taskId: number): boolean => {
+		const row = action(toolUseId(request.turn, taskId))
+		return (
+			row?.state === "running" &&
+			row.tool.resumable === true &&
+			row.operation === request.operationId &&
+			!isCancelled(request.operationId)
+		)
+	}
+	return { invoke, restoreWorkspace, answerCall, ready, events, resultContent, ownsResumableCall }
 }
