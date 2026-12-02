@@ -556,7 +556,9 @@ describe("vault pages", () => {
 			const server = page.container.querySelector<HTMLInputElement>(
 				'input[placeholder="https://tools.example.com/mcp"]',
 			)
-			await type(server, "https://mcp.example.com/mcp")
+			const serverUrl = "https://mcp.example.com/mcp"
+			await type(server, serverUrl)
+			expect(server?.value).toBe(serverUrl)
 			await submit(server?.closest("form"))
 			await waitFor(() =>
 				expect(page.container.textContent).toContain("This server requires an OAuth client ID"),
