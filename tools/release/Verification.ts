@@ -1541,10 +1541,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		file: suite.harnessAutomations,
 		requiredClauses: AGENT_HARNESSES,
 		promise:
-			"Launch the same Automation on each harness from a real schedule and a signed webhook, using its pinned Agent, Environment setup, and uploaded file",
+			"Launch the same Automation on each harness from a real schedule and a signed webhook, keeping the pinned runtime and Memory after replacing its MCP credential",
 		surfaces: ["api"],
 		boundary:
-			"Durable Object alarm, independently signed HTTP delivery, separate public run and Session reads, real tool calls with scripted providers, and a duplicate delivery returning the same run.",
+			"Durable Object alarm, independently signed HTTP delivery, native runtimes, exact Vault token at the MCP boundary, original Model, Environment setup and uploaded bytes, durable cross-run Memory, and a duplicate delivery returning the same run.",
 	},
 	...(["cli", "yaml", "sdk", "mcp"] as const).map((surface) => ({
 		id: `harness-automation-handoff-${surface}`,

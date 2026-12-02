@@ -114,6 +114,7 @@ it.for(AGENT_HARNESSES)(
 			helpers(),
 			worker.baseUrl,
 			{ harness, model: productModels[harness] },
+			custom.calls,
 			context,
 		)
 	},
