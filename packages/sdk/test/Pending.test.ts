@@ -477,7 +477,7 @@ const settledEnvironment = {
 	created_at: new Date(pollStart).toISOString(),
 	updated_at: new Date(pollStart).toISOString(),
 	archived_at: null,
-}
+} as const
 
 describe.each(["Promise", "Effect"] as const)("%s wait target", (facade) => {
 	it("keeps environment identity and readiness after the first read", async () => {
