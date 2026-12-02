@@ -60,6 +60,23 @@ Updates replace a resource or credential list when you supply it and retain the 
 
 By default an Automation refuses custom tool calls. Set `custom_tools: "wait"` if your application will answer them. Read the Session's `session.status_idle` event for `stop_reason.type` equal to `requires_action`, then send `user.custom_tool_result`. MCP tools that need a person's approval are refused in Automation Sessions. [Handle tool calls](/guides/add-an-agent-to-your-app#handle-tool-calls)
 
+### Model spend limits
+
+Configure model spend limits on individual Sessions. An Automation starts the first turn with its saved initial message, so the first managed model request can be admitted before you update the Session's limit. A limit update applies only to requests admitted after it takes effect. To check the limit from the first request, create the Session directly and supply the limit with the initial message.
+
+```sh
+checkfu sessions create --agent "$AGENT_ID" --environment-id "$ENVIRONMENT_ID" \
+  --model-spend-limit-micro-usd 250000 <<'JSON'
+{
+  "initial_events": [
+    { "type": "user.message", "content": [{ "type": "text", "text": "Write the morning report." }] }
+  ]
+}
+JSON
+```
+
+This example sets a limit of $0.25. A request already in flight can bring the total above the limit. Set the limit to zero to block new managed requests. See [Session model spend limits](/concepts/sessions#set-a-model-spend-limit) for usage receipts and recovery after a spend stop.
+
 ## Run and inspect an Automation
 
 A manual run works while the Automation is paused and leaves its schedule as configured. You can also trigger an Automation from GitHub, Linear, Notion, Discord, or a signed webhook; see [Start an automation from an incoming integration](/guides/incoming-integrations). Use a stable idempotency key to recover the same run after an uncertain response.
