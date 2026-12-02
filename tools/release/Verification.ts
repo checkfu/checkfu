@@ -1496,6 +1496,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "harness-replies-only",
+		feature: "session-runtime-context",
 		group: "harnesses",
 		file: suite.harnesses,
 		promise:

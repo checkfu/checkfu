@@ -29,7 +29,11 @@ export const runtimeSelectionJourney = async (
 		new Set(AGENT_HARNESSES),
 	)
 	const agent = await owner.waitForPending(
-		await owner.agents.create({ ...originalRuntime, name: "Reading list helper" }),
+		await owner.agents.create({
+			...originalRuntime,
+			name: "Reading list helper",
+			replies_only: true,
+		}),
 	)
 	const environment = await owner.waitForPending(
 		await owner.environments.create({ name: "Reading list workspace" }),
@@ -74,9 +78,11 @@ export const runtimeSelectionJourney = async (
 		await owner.agents.update(agent.id, {
 			version: agent.version,
 			system: "Use the new instructions in future Sessions.",
+			replies_only: false,
 		}),
 	)
 	expect(revised.version).toBe(agent.version + 1)
+	expect(revised.replies_only).toBe(false)
 
 	const switched = (runtime: Runtime, generation: number) => ({
 		id: session.id,
@@ -96,6 +102,9 @@ export const runtimeSelectionJourney = async (
 	const persisted = async (runtime: Runtime, generation: number) => {
 		const read = await owner.sessions.retrieve(session.id)
 		expect(read).toMatchObject(switched(runtime, generation))
+		expect((await owner.agents.retrieve(agent.id, { version: agent.version })).replies_only).toBe(
+			true,
+		)
 		expect(read.resources).toEqual(session.resources)
 		expect(await readMessages()).toEqual(transcript)
 		expect(await owner.files.content(file.id)).toEqual(source)
