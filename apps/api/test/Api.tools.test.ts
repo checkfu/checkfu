@@ -784,7 +784,7 @@ describe("Recording a settled turn's tool calls", () => {
 			is_error: false,
 		},
 	])
-	const recording = (deaths: number) => {
+	const recording = (deaths: number, recordedEvents: ReadonlyArray<ToolEvent> = events) => {
 		const recorded: Array<string> = []
 		let left = deaths
 		const sessions = {
@@ -799,7 +799,7 @@ describe("Recording a settled turn's tool calls", () => {
 		} as unknown as Session["Service"]
 		const run = recordSettledToolEvents(
 			{ segment: 1, session_id: "sesn_retry" as SessionId, turn: 1 },
-			events,
+			recordedEvents,
 		).pipe(
 			Effect.provideService(Session, sessions),
 			Effect.provideService(ToolConfirmation, {
@@ -828,5 +828,31 @@ describe("Recording a settled turn's tool calls", () => {
 		const { recorded, run } = recording(10)
 		await Effect.runPromise(run)
 		expect(recorded).toEqual([toolCallCommandId("tu_1_1"), toolCallCommandId("tu_1_2")])
+	})
+
+	it("fails the turn at once, without retrying, when a tool call can never be recorded", async () => {
+		const unnamedServer: ReadonlyArray<ToolEvent> = [
+			{
+				type: "tool_use",
+				tool_use_id: "tu_1_1",
+				name: "tool_search",
+				input: {},
+				mcp_server_name: "",
+			},
+			{
+				type: "tool_result",
+				tool_use_id: "tu_1_1",
+				content: [{ type: "text", text: "ok" }],
+				is_error: false,
+			},
+		]
+		const { recorded, run } = recording(0, unnamedServer)
+		expect(await Effect.runPromise(Effect.flip(run))).toEqual({
+			_tag: "TurnFailed",
+			error_type: "tool_events_not_recorded",
+			message: "Checkfu could not record this turn's tool calls.",
+			terminal: false,
+		})
+		expect(recorded).toEqual([])
 	})
 })

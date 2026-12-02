@@ -1,4 +1,6 @@
 import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
+import type * as SchemaIssue from "effect/SchemaIssue"
 import { RecordToolCall, RecordToolResult } from "./RecordToolCall.command.ts"
 import { segmentKey } from "./RunTurn.saga.ts"
 import { Session } from "./Session.aggregate.ts"
@@ -22,6 +24,10 @@ export {
 	type TranscriptToolUse,
 	type TurnCalls,
 } from "./ToolEventBounds.ts"
+
+// A command that fails validation will never be accepted, so it fails instead of dying.
+export const validCommand = <A>(made: Effect.Effect<A, SchemaIssue.Issue>) =>
+	Effect.mapError(made, (issue) => new Schema.SchemaError(issue))
 
 export const toolCallCommandId = (toolUseId: string): string => `tool:call:${toolUseId}`
 
@@ -90,14 +96,19 @@ export const recordToolEvents = Effect.fn("Session.recordToolEvents")(function* 
 					model_request_start_id: requestId,
 				}
 				if (record.type === "call") {
-					return yield* sessions.send(new RecordToolCall({ ...request, call: record.call }), {
+					const command = yield* validCommand(
+						RecordToolCall.makeEffect({ ...request, call: record.call }),
+					)
+					return yield* sessions.send(command, {
 						commandId: toolCallCommandId(record.call.tool_use_id),
 					})
 				}
 				if (record.result.mcp !== true) {
 					return
 				}
-				const command = new PublishMcpToolResult({ ...request, result: record.result })
+				const command = yield* validCommand(
+					PublishMcpToolResult.makeEffect({ ...request, result: record.result }),
+				)
 				const callId = toolConfirmationId(args.session_id, record.result.tool_use_id)
 				const call = yield* confirmations.get(ToolConfirmation.ref(callId))
 				if (!canPublishMcpResult(call, command)) {
@@ -105,7 +116,10 @@ export const recordToolEvents = Effect.fn("Session.recordToolEvents")(function* 
 				}
 				// Calls admitted before result tracking keep the original owner receipt.
 				if (call.mcp_result_published === undefined) {
-					return yield* sessions.send(new RecordToolResult({ ...request, result: record.result }), {
+					const recorded = yield* validCommand(
+						RecordToolResult.makeEffect({ ...request, result: record.result }),
+					)
+					return yield* sessions.send(recorded, {
 						commandId: toolResultCommandId(record.result.tool_use_id),
 					})
 				}
