@@ -73,6 +73,7 @@ export const verifyMemoryContinuity = async (
 	expect(await replyAfterTurn(session.id, memorySeedCall.prompt, 1)).toBe("Memory saved.")
 	await expect.poll(() => storedMemories(store.id)).toEqual({ "/note.md": writtenByDeepSeek })
 
+	const priorSeq = (await listAllEvents(session.id)).at(-1)?.seq ?? 0
 	const selected = await apiJson(`/v1/sessions/${session.id}/runtime`, {
 		method: "POST",
 		body: { harness: "codex", model: models.codex },
@@ -89,7 +90,7 @@ export const verifyMemoryContinuity = async (
 	})
 	expect(await replyAfterTurn(session.id, memoryUpdatePrompt, 2)).toBe(updateReply)
 	await expect.poll(() => storedMemories(store.id)).toEqual({ "/note.md": writtenByCodex })
-	const events = (await listAllEvents(session.id)).filter(({ turn }) => turn === 2)
+	const events = (await listAllEvents(session.id)).filter(({ seq }) => seq > priorSeq)
 	const uses = events.filter(({ type }) => type === "agent.tool_use")
 	expect(uses).toMatchObject([
 		{ name: "read", input: { path } },
@@ -97,5 +98,7 @@ export const verifyMemoryContinuity = async (
 	])
 	const results = events.filter(({ type }) => type === "agent.tool_result")
 	expect(results).toMatchObject(uses.map(({ tool_use_id }) => ({ tool_use_id, is_error: false })))
-	expect(results[0]?.content?.map(({ text }) => text).join("")).toContain(writtenByDeepSeek)
+	expect(results[0]?.content?.map(({ text }) => text).join("")).toContain(
+		writtenByDeepSeek.trimEnd(),
+	)
 }
