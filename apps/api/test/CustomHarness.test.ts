@@ -1,3 +1,4 @@
+import { MAX_TOOL_CALLS_PER_TURN } from "@checkfu/domain/Session/SessionTypes"
 import {
 	CUSTOM_HARNESS_STREAM_TYPE,
 	CustomHarnessRequest,
@@ -546,7 +547,28 @@ it.each(["unavailable", "repeated"])(
 	},
 )
 
-it("never executes more than the tool call budget", async () => {
+it("can reply after using the full Checkfu tool call budget", async () => {
+	const { open, send, execute } = fixture()
+	send.mockImplementation(async (_url, init) => {
+		const request = decodeRequest(String(init?.body))
+		const completed = request.tool_results.length
+		if (completed === MAX_TOOL_CALLS_PER_TURN) {
+			expect(request.tool_results.map(({ id }) => id)).toEqual(
+				Array.from({ length: MAX_TOOL_CALLS_PER_TURN }, (_, index) => `write-${index + 1}`),
+			)
+			return Response.json(reply)
+		}
+		return Response.json({ ...call, id: `write-${request.step}` })
+	})
+	expect(await open().settle(input, new AbortController().signal)).toMatchObject({
+		ok: true,
+		reply: { text: reply.text },
+	})
+	expect(execute).toHaveBeenCalledTimes(MAX_TOOL_CALLS_PER_TURN)
+	expect(send).toHaveBeenCalledTimes(MAX_TOOL_CALLS_PER_TURN + 1)
+})
+
+it("never executes more than the shared Checkfu tool call budget", async () => {
 	const { open, send, execute } = fixture()
 	let index = 0
 	send.mockImplementation(async () => Response.json({ ...call, id: `write-${++index}` }))
@@ -554,8 +576,9 @@ it("never executes more than the tool call budget", async () => {
 		ok: false,
 		error: { error_type: "custom_harness_tool_limit" },
 	})
-	expect(send).toHaveBeenCalledTimes(MAX_CUSTOM_HARNESS_TOOL_CALLS + 1)
-	expect(execute).toHaveBeenCalledTimes(MAX_CUSTOM_HARNESS_TOOL_CALLS)
+	expect(MAX_CUSTOM_HARNESS_TOOL_CALLS).toBe(MAX_TOOL_CALLS_PER_TURN)
+	expect(send).toHaveBeenCalledTimes(MAX_TOOL_CALLS_PER_TURN + 1)
+	expect(execute).toHaveBeenCalledTimes(MAX_TOOL_CALLS_PER_TURN)
 })
 
 const holdTransport = (send: ReturnType<typeof fixture>["send"]) => {
