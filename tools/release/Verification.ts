@@ -277,6 +277,18 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Chrome, production HTTP and domain handlers, a concurrent independent SDK update, and exact captured receiver requests with signature verification.",
 	},
 	{
+		id: "browser-outbound-webhook-secret-rotation",
+		group: "browser",
+		file: suite.browserOutboundWebhook,
+		promise:
+			"Recover the signing secret after a lost rotation reply and a throttled retry, then verify the next delivery with both secrets",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome, production HTTP and domain handlers, an independent endpoint read, and signature checks on the observed receiver request. Reload keeps the expiry visible without revealing the secret.",
+		notApplicable:
+			"This journey exercises the dashboard confirmation and one-time signing secret receipt",
+	},
+	{
 		id: "browser-outbound-webhook-delivery-controls",
 		group: "browser",
 		file: suite.browserOutboundWebhook,

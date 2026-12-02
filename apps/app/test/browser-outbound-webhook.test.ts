@@ -25,7 +25,7 @@ const decodeCreation = Schema.decodeUnknownSync(
 )
 
 it.skipIf(!required && !chrome)(
-	"recovers webhook setup and destination changes after lost replies and diagnoses real delivery outcomes in Chrome",
+	"recovers webhook setup, destination changes and secret rotation after lost replies in Chrome",
 	{
 		timeout: 60_000,
 		tags: [
@@ -34,6 +34,7 @@ it.skipIf(!required && !chrome)(
 			"browser-outbound-webhook-setup",
 			"browser-outbound-webhook-delivery-controls",
 			"browser-outbound-webhook-destination",
+			"browser-outbound-webhook-secret-rotation",
 		],
 	},
 	async () => {
@@ -84,6 +85,10 @@ it.skipIf(!required && !chrome)(
 							readonly key: string | null
 							readonly receipt: ReturnType<typeof decodeCreation>
 						}> = []
+						const rotations: Array<{
+							readonly key: string | null
+							readonly receipt: ReturnType<typeof decodeCreation> | null
+						}> = []
 						let lost = false
 						let resumeRequests = 0
 						const destinationUpdates: Array<unknown> = []
@@ -125,6 +130,32 @@ it.skipIf(!required && !chrome)(
 									{ error: { type: "service_unavailable", message: "Setup reply lost." } },
 									{ status: 503 },
 								)
+							}
+							if (
+								request.method === "POST" &&
+								/^\/v1\/webhooks\/[^/]+\/rotate-secret$/u.test(pathname)
+							) {
+								const key = request.headers.get("idempotency-key")
+								if (rotations.length === 1) {
+									rotations.push({ key, receipt: null })
+									return Response.json(
+										{ error: { type: "rate_limit_error", message: "Try again shortly." } },
+										{ status: 429 },
+									)
+								}
+								const response = await fetchApi(request)
+								rotations.push({
+									key,
+									receipt: response.ok ? decodeCreation(await response.clone().json()) : null,
+								})
+								if (response.ok && rotations.length === 1) {
+									await response.body?.cancel()
+									return Response.json(
+										{ error: { type: "service_unavailable", message: "Rotation reply lost." } },
+										{ status: 503 },
+									)
+								}
+								return response
 							}
 							const response = await fetchApi(request)
 							if (
@@ -392,10 +423,102 @@ it.skipIf(!required && !chrome)(
 										),
 									).toBe(true)
 									await openLink(path)
+									const signingSection = 'section[aria-label="Signing secret"]'
+									await click(`${signingSection} button`, "Rotate signing secret")
+									expect(rotations).toHaveLength(0)
+									await click(`${signingSection} button`, "Rotate and reveal")
+									await see(
+										"Could not confirm the rotation. Retry to recover the same signing secret.",
+									)
+									const rotated = await owner.webhooks.retrieve(endpoint.id)
+									expect(rotated).toMatchObject({
+										id: endpoint.id,
+										url: movedTarget,
+										event_types: moved.event_types,
+										status: "active",
+										secret_revision: moved.secret_revision + 1,
+									})
+									expect(rotated).not.toHaveProperty("signing_secret")
+									assert.ok(rotated.previous_secret_expires_at)
+									expect(Date.parse(rotated.previous_secret_expires_at)).toBeGreaterThan(Date.now())
+									expect(rotations).toHaveLength(1)
+									const operation = rotations[0]
+									assert.ok(operation?.key && operation.receipt)
+									const newSecret = operation.receipt.signing_secret
+									expect(newSecret).not.toBe(signature.secret)
+									expect(await evaluate<string>("document.body.innerText")).not.toContain(newSecret)
+									await click(`${signingSection} button`, "Retry rotation")
+									const throttled = await until(
+										() => rotations[1],
+										"the throttled rotation request",
+									)
+									expect(throttled).toEqual({ key: operation.key, receipt: null })
+									const retryLabel = await until(
+										() =>
+											evaluate<string | undefined>(`
+											(() => {
+												const label = document.querySelector('form[aria-label="Rotate signing secret"] button[type="submit"]')?.textContent?.trim();
+												return label === "Rotating…" ? undefined : label;
+											})()
+										`),
+										"the rotation form after throttling",
+									)
+									expect(retryLabel, "retry stays available after HTTP 429").toBe("Retry rotation")
+									expect(await owner.webhooks.retrieve(endpoint.id)).toEqual(rotated)
+									await click(`${signingSection} button`, "Retry rotation")
+									const retriedRotation = await until(
+										() => rotations[2],
+										"the replayed rotation request",
+									)
+									expect(retriedRotation.key, "retry uses the original idempotency key").toBe(
+										operation.key,
+									)
+									expect(retriedRotation.receipt).toEqual(operation.receipt)
+									await see("Signing secret rotated.")
+									expect(rotations).toHaveLength(3)
+									expect(await owner.webhooks.retrieve(endpoint.id)).toEqual(rotated)
+									expect(
+										await evaluate<string>(
+											`document.querySelector(${JSON.stringify(`${signingSection} code`)})?.textContent`,
+										),
+									).toBe(newSecret)
+									await click(`${signingSection} button`, "Done")
+									await see("The previous secret works until")
+									await send("Page.reload", {})
+									await until(
+										() =>
+											evaluate<boolean>(
+												'performance.getEntriesByType("navigation")[0]?.type === "reload"',
+											),
+										"a fresh dashboard document",
+									)
+									await see("The previous secret works until")
+									expect(
+										await evaluate<string>(
+											`document.querySelector(${JSON.stringify(`${signingSection} time`)})?.dateTime`,
+										),
+									).toBe(rotated.previous_secret_expires_at)
+									expect(await evaluate<string>("document.body.innerText")).not.toContain(newSecret)
+									await click("button", "Send test delivery")
+									await see("Accepted by receiver")
+									const rotatedDelivery = received[3]
+									assert.ok(rotatedDelivery)
+									expect(received.map((delivery) => delivery.status)).toEqual([204, 302, 204, 204])
+									expect(rotatedDelivery.request.url).toBe(movedTarget)
+									for (const options of [signature, { secret: newSecret }]) {
+										expect(
+											await verifyWebhookSignature(
+												rotatedDelivery.request.body,
+												rotatedDelivery.request.headers,
+												options,
+											),
+										).toBe(true)
+									}
+									await openLink(path)
 									await click("button", "Pause deliveries")
 									await see("Status Paused")
 									expect((await owner.webhooks.retrieve(endpoint.id)).status).toBe("paused")
-									expect((await list()).data).toHaveLength(3)
+									expect((await list()).data).toHaveLength(4)
 								}),
 							TEST_API_KEY,
 						)
