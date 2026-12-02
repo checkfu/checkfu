@@ -5,6 +5,16 @@ description: "Get a signed HTTPS request when a Session, Automation, Artifact, o
 
 A Webhook is an HTTPS endpoint of yours that Checkfu calls when something happens, such as a Session going idle or a scheduled run failing. Requests are signed with the [Standard Webhooks](https://www.standardwebhooks.com/) scheme and retried on failure. For a complete Node.js receiver, see [Receive webhooks](/guides/receive-webhooks).
 
+## Register in the Dashboard
+
+1. Open **Webhooks** and choose **Add webhook**. Enter the receiver's final public HTTPS URL and select the events it should receive. Choose **Create webhook**.
+2. When **Webhook created** appears, choose **Copy signing secret** and store it privately. Configure your receiver before sending a test. The Dashboard shows this receipt once. See [Receive webhooks](/guides/receive-webhooks).
+3. Choose **Open webhook**, then **Send test delivery**. The Dashboard opens the new `webhook.test` attempt. Choose **Delivery history** to return to the list. If the Dashboard cannot confirm the test, choose **Refresh deliveries** and check the history before sending another.
+
+If the Dashboard cannot confirm registration, keep the original tab open. If your session expires, choose **Sign in (new tab)** and sign in to the same deployment. Return to the original tab and choose **Retry setup** to recover the same Webhook and signing secret.
+
+## Register with the SDK
+
 Set `CHECKFU_BASE_URL` to the Checkfu deployment you want to register with. Configure the receiver URL, a stable registration key, and an operator-owned file excluded from source control. Reuse the deployment, receiver URL, key, and file when checking an uncertain result. Choose a separate receipt file for each deployment.
 
 ```sh
@@ -198,7 +208,7 @@ Each payload identifies what happened and which resource changed. Nested resourc
 
 Checkfu waits 10 seconds for a response, and any `2xx` counts as delivered. Failed deliveries get up to 6 attempts spread over about 5 hours. For both direct and proxied delivery, the first retry is scheduled about 30 seconds after the response. An HTTP `429` follows the same schedule regardless of the receiver's `Retry-After` header. Redirects (`3xx`) are never followed and disable the Webhook immediately.
 
-Completed deliveries are retained for up to 14 days (up to 500 per Webhook), so you can inspect and replay them:
+Completed deliveries are retained for up to 14 days (up to 500 per Webhook). Inspect them in the Dashboard or use the CLI or HTTP API to redeliver a historical event. The HTTP redelivery operation is `POST /v1/webhooks/{webhook_id}/deliveries/{delivery_id}/redeliver`.
 
 ```sh
 checkfu webhooks test --webhook-id "$WEBHOOK_ID"
@@ -206,10 +216,24 @@ checkfu webhooks:deliveries list --webhook-id "$WEBHOOK_ID"
 checkfu webhooks:deliveries redeliver --webhook-id "$WEBHOOK_ID" --delivery-id "$DELIVERY_ID"
 ```
 
+## Recover from a redirect
+
+1. Open the disabled Webhook. Choose **Edit destination**, enter the receiver's final public HTTPS URL, and choose **Save destination**. Confirm the saved host in the Dashboard and check that the receiver accepts signed POSTs at the new URL without redirecting. The Webhook remains **Disabled after a redirect** after the save.
+2. Choose **Resume deliveries** and confirm the Webhook is **Active**. Previous attempts remain in **Deliveries**.
+3. Choose **Send test delivery**. In the attempt that opens, confirm the new receiver accepted the signed `webhook.test` event.
+
+The test creates a new delivery. Use the [historical redelivery command](#delivery) to send an earlier event again.
+
 ## Rotate the signing secret
+
+On the Webhook's **Signing secret** panel, choose **Rotate signing secret**, then **Rotate and reveal**. If the Dashboard cannot confirm the rotation, keep the form open and remain signed in. Choose **Retry rotation** to recover the same receipt, including after a temporary rate limit.
+
+Choose **Copy signing secret** and store the new secret privately before choosing **Done**. Update the receiver before the displayed expiry of the previous secret. For 24 hours after rotation, Checkfu signs deliveries with both secrets so you can roll out the change. The expiry remains visible after you close the receipt.
+
+You can also rotate from the CLI.
 
 ```sh
 checkfu webhooks rotate-secret --webhook-id "$WEBHOOK_ID"
 ```
 
-For the next 24 hours, Checkfu signs every delivery with both secrets so receivers using either key keep working while you roll out the new one. See [Create a webhook](/api-reference/webhooks/create-a-webhook) for pause/resume and update options.
+To rotate through the HTTP API, send `POST /v1/webhooks/{webhook_id}/rotate-secret` with an idempotency key.

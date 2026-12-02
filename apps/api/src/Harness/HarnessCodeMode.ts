@@ -5,6 +5,7 @@ import { Workspace, isWorkspaceError } from "@cloudflare/computer"
 import type { WorkspaceRuntimeLoader, WorkspaceRuntimeValue } from "@cloudflare/computer"
 import { CodemodeBackend } from "@cloudflare/computer/backends/codemode"
 import type { DurableObjectState } from "@alchemy.run/cloudflare"
+import { MAX_STORE_TOTAL_CHARS, MAX_STORE_VALUE_CHARS } from "@earendil-works/pi-codemode/portable"
 import { parseCodemodeSource } from "@earendil-works/pi-codemode/source"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
@@ -84,19 +85,57 @@ export default async (input) => {
 			return words.every((word) => haystack.includes(word));
 		}).slice(0, 8);
 	};
-	const saved = new Map(Object.entries(input.store));
-	const load = (key) => saved.get(key);
-	const store = (key, value) => value === undefined ? saved.delete(key) : saved.set(key, value);
+	const { load, store, storeWrites } = (() => {
+		const original = new Map(Object.entries(input.store).map(([key, value]) => [key, JSON.stringify(value)]));
+		const saved = new Map(original);
+		const entryChars = (key, json) => json === undefined ? 0 : key.length + json.length;
+		let storedChars = 0;
+		for (const [key, json] of saved) storedChars += entryChars(key, json);
+		const checkKey = (name, key) => {
+			if (typeof key !== "string") throw new TypeError(name + "() key must be a string");
+		};
+		const load = (key) => {
+			checkKey("load", key);
+			const json = saved.get(key);
+			return json === undefined ? undefined : JSON.parse(json);
+		};
+		const store = (key, value) => {
+			checkKey("store", key);
+			if (value === undefined) {
+				storedChars -= entryChars(key, saved.get(key));
+				saved.delete(key);
+				return;
+			}
+			const json = JSON.stringify(value);
+			if (json === undefined) throw new TypeError("store() value is not JSON-serializable");
+			if (json.length > ${MAX_STORE_VALUE_CHARS}) throw new RangeError("store() value exceeds the size limit");
+			const next = storedChars - entryChars(key, saved.get(key)) + entryChars(key, json);
+			if (next > ${MAX_STORE_TOTAL_CHARS}) throw new RangeError("store is full");
+			saved.set(key, json);
+			storedChars = next;
+		};
+		const storeWrites = () => ({
+			set: Object.fromEntries([...saved]
+				.filter(([key, json]) => json !== original.get(key))
+				.map(([key, json]) => [key, JSON.parse(json)])),
+			delete: [...original.keys()].filter((key) => !saved.has(key)),
+		});
+		return { load, store, storeWrites };
+	})();
 	const text = (value) => console.log(value);
 	const value = await (async () => {
 ${source}
 	})();
-	return { value: value ?? null, store: Object.fromEntries(saved) };
+	return { value: value ?? null, storeWrites: storeWrites() };
 };
 `
 
-const ScriptResult = Schema.Struct({ value: Schema.Json, store: Schema.JsonObject })
+const ScriptResult = Schema.Struct({
+	value: Schema.Json,
+	storeWrites: Schema.Struct({ set: Schema.JsonObject, delete: Schema.Array(Schema.String) }),
+})
 const decodeScriptResult = Schema.decodeUnknownOption(ScriptResult)
+const storeEncoder = new TextEncoder()
 
 const codeMode = (options: Config) => {
 	const { host, storage } = options
@@ -145,14 +184,12 @@ const codeMode = (options: Config) => {
 								if (result.kind === "paused") {
 									throw new Error("Scripts can only call tools allowed without approval.")
 								}
-								if (result.result.structuredOutput !== undefined) {
-									return result.result.structuredOutput
-								}
-								const text = modelToolText(result.result, result.truncated)
 								if (result.result.isError) {
-									throw new Error(text)
+									throw new Error(modelToolText(result.result, result.truncated))
 								}
-								return text
+								return result.result.structuredOutput !== undefined
+									? result.result.structuredOutput
+									: modelToolText(result.result, result.truncated)
 							},
 						},
 					},
@@ -217,11 +254,6 @@ const codeMode = (options: Config) => {
 			if (result.exitCode !== 0 || Option.isNone(value)) {
 				return toolError(result.stderr || result.stdout || "The script could not complete.")
 			}
-			const encodedStore = new TextEncoder().encode(JSON.stringify(value.value.store))
-			if (encodedStore.length > SCRIPT_LIMITS.storeBytes) {
-				return toolError("The script’s saved values exceed the storage limit.")
-			}
-			storage.kv.put(scriptStoreKey, value.value.store)
 			const text = [
 				result.stdout,
 				result.stderr,
@@ -233,7 +265,28 @@ const codeMode = (options: Config) => {
 			]
 				.filter((part) => part !== "")
 				.join("\n")
-			return { content: [{ type: "text" as const, text }], isError: false }
+			const output = { content: [{ type: "text" as const, text }], isError: false }
+			const writes = value.value.storeWrites
+			const changed = Object.entries(writes.set)
+			if (changed.length === 0 && writes.delete.length === 0) {
+				return output
+			}
+			return () => {
+				const current = storage.kv.get<Schema.JsonObject>(scriptStoreKey) ?? {}
+				const saved = new Map(Object.entries(current))
+				for (const key of writes.delete) {
+					saved.delete(key)
+				}
+				for (const [key, changedValue] of changed) {
+					saved.set(key, changedValue)
+				}
+				const next = Object.fromEntries(saved)
+				if (storeEncoder.encode(JSON.stringify(next)).length > SCRIPT_LIMITS.storeBytes) {
+					return toolError("The script’s saved values exceed the storage limit.")
+				}
+				storage.kv.put(scriptStoreKey, next)
+				return output
+			}
 		} finally {
 			signal.removeEventListener("abort", stop)
 			handle[Symbol.dispose]()
@@ -288,24 +341,25 @@ export const withHarnessCodeMode = (options: Config): HarnessToolHost => {
 			if (call.name !== declaration.name) {
 				return host.call(request, call, signal)
 			}
-			return actions.invoke(
-				request,
-				call,
-				{
-					name: declaration.name,
-					server: "",
-					awaits: null,
-					resumable: true,
-					workspace: true,
-					execute: (arguments_, active, id) =>
-						Effect.runPromise(
-							scripts.withPermit(
-								Effect.promise((signal) => execute(request, arguments_, signal, id)),
-							),
-							{ signal: active },
+			return Effect.runPromise(
+				scripts.withPermit(
+					Effect.promise((active) =>
+						actions.invoke(
+							request,
+							call,
+							{
+								name: declaration.name,
+								server: "",
+								awaits: null,
+								resumable: true,
+								workspace: true,
+								execute: (arguments_, signal, id) => execute(request, arguments_, signal, id),
+							},
+							active,
 						),
-				},
-				signal,
+					),
+				),
+				{ signal },
 			)
 		},
 	}

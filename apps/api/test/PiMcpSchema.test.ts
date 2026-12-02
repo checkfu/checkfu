@@ -129,4 +129,27 @@ describe("An MCP server's JSON Schema", () => {
 		expect(text).toMatchObject({ output: [{ type: "text", text: '{"total":3}' }] })
 		expect(text).not.toHaveProperty("structuredOutput")
 	})
+
+	it("returns an MCP failure as error text even when the server includes a typed value", async () => {
+		const { tool } = offered(
+			[
+				{
+					name: "report",
+					description: "Read the report.",
+					inputSchema: { type: "object" },
+					outputSchema: { type: "object", properties: { status: { type: "string" } } },
+				},
+			],
+			{
+				ok: true,
+				content: [{ type: "text", text: "Report data is unavailable." }],
+				structuredContent: { status: "unavailable" },
+				isError: true,
+			},
+		)
+		expect(await tool("report").execute({}, {} as never, {} as never)).toEqual({
+			output: [{ type: "text", text: "Report data is unavailable." }],
+			isError: true,
+		})
+	})
 })

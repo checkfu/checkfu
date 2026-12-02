@@ -39,6 +39,7 @@ export const until = async <A>(
 }
 
 interface ProtocolResult {
+	readonly identifier?: string
 	readonly root?: { readonly nodeId: number }
 	readonly nodeId?: number
 	readonly result?: { readonly value?: unknown }

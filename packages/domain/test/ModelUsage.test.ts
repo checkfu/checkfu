@@ -18,6 +18,7 @@ import {
 } from "../src/Session/AdmitSession.command.ts"
 import { AdmitSessionDecision } from "../src/Session/AdmitSession.decision.ts"
 import { ArchiveSession } from "../src/Session/ArchiveSession.command.ts"
+import { CommitModelReply } from "../src/Session/CommitModelReply.command.ts"
 import { CreateSession } from "../src/Session/CreateSession.command.ts"
 import { FailModelRequest } from "../src/Session/FailModelRequest.command.ts"
 import { RecordModelRequestStart } from "../src/Session/RecordModelRequestStart.command.ts"
@@ -317,9 +318,9 @@ it.effect(
 		),
 )
 
-it.effect(
-	"refuses new model requests at the session spend limit while retaining pending receipts and unknown costs",
-	() =>
+it.effect.each(["failure", "late reply"] as const)(
+	"refuses new model requests and honors the session spend stop after a %s",
+	(terminal) =>
 		Effect.gen(function* () {
 			const sessions = yield* Session
 			const begin = yield* BeginModelUsageDecision
@@ -408,19 +409,28 @@ it.effect(
 				_tag: "Failure",
 				failure: { _tag: "ModelSpendLimitReached" },
 			})
+			const closing = { ...modelRequest, model_usage: { input_tokens: 4, output_tokens: 2 } }
 			const stopped = yield* sessions.send(
-				new FailModelRequest({
-					...modelRequest,
-					error_type: "fixture_model_refused",
-					message: "The model request was refused.",
-					disposition: "terminal",
-					model_usage: { input_tokens: 4, output_tokens: 2 },
-				}),
+				terminal === "failure"
+					? new FailModelRequest({
+							...closing,
+							error_type: "fixture_model_refused",
+							message: "The model request was refused.",
+							disposition: "terminal",
+						})
+					: new CommitModelReply({
+							...closing,
+							thinking: "A draft from the late reply.",
+							text: "I finished the report.",
+							truncated: true,
+							stop_reason: { type: "end_turn" },
+						}),
 			)
 			expect(stopped.events).toEqual([
 				expect.objectContaining({
 					_tag: "span.model_request_end",
-					model_usage: { input_tokens: 4, output_tokens: 2 },
+					is_error: true,
+					model_usage: closing.model_usage,
 				}),
 				expect.objectContaining({
 					_tag: "session.status_idle",

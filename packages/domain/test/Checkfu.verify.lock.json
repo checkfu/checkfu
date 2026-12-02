@@ -872,7 +872,7 @@
 			},
 			"Session.ATruncatedReplyKeepsItsStopReasonAndFlag": {
 				"kind": "transition",
-				"source": "({ command, events }) =>\n\t\t\tcommand._tag !== \"CommitModelReply\" ||\n\t\t\tcommand.truncated !== true ||\n\t\t\tevents.length === 0 ||\n\t\t\t(events.some((event) => event._tag === \"agent.message\" && event.truncated === true) &&\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) =>\n\t\t\t\t\t\tevent._tag === \"session.status_idle\" &&\n\t\t\t\t\t\tevent.stop_reason.type === command.stop_reason.type,\n\t\t\t\t))"
+				"source": "({ before, command, events }) =>\n\t\t\tcommand._tag !== \"CommitModelReply\" ||\n\t\t\tcommand.truncated !== true ||\n\t\t\tevents.length === 0 ||\n\t\t\t(before._tag === \"Running\" && before.model_spend_stop !== undefined && !before.interrupted) ||\n\t\t\t(events.some((event) => event._tag === \"agent.message\" && event.truncated === true) &&\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) =>\n\t\t\t\t\t\tevent._tag === \"session.status_idle\" &&\n\t\t\t\t\t\tevent.stop_reason.type === command.stop_reason.type,\n\t\t\t\t))"
 			},
 			"WriteMemory.AnExclusivePreconditionNeverOverwrites": {
 				"kind": "transition",
@@ -1137,6 +1137,10 @@
 			"BeginModelUsage.OnlyConfirmedSpendBelowTheLimitStartsARequest": {
 				"kind": "transition",
 				"source": "({ before, after }) =>\n\t\t\tafter.usage.requests_started === before.usage.requests_started ||\n\t\t\t(before.session._tag === \"Running\" &&\n\t\t\t\tbefore.session.model_spend_stop === undefined &&\n\t\t\t\t(before.session.model_spend_limit_micro_usd === undefined ||\n\t\t\t\t\t(before.usage.known_cost_micro_usd < before.session.model_spend_limit_micro_usd &&\n\t\t\t\t\t\tbefore.usage.requests_started === before.usage.requests_settled &&\n\t\t\t\t\t\tbefore.usage.unpriced_requests === 0)))"
+			},
+			"Session.ASpendBlockOverridesTheReply": {
+				"kind": "transition",
+				"source": "({ before, command, events }) =>\n\t\t\tcommand._tag !== \"CommitModelReply\" ||\n\t\t\tbefore._tag !== \"Running\" ||\n\t\t\tbefore.interrupted ||\n\t\t\tbefore.model_spend_stop === undefined ||\n\t\t\tevents.length === 0 ||\n\t\t\t(!events.some((event) => event._tag === \"agent.message\" || event._tag === \"agent.thinking\") &&\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) => event._tag === \"span.model_request_end\" && event.is_error === true,\n\t\t\t\t) &&\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) =>\n\t\t\t\t\t\tevent._tag === \"session.status_idle\" &&\n\t\t\t\t\t\tevent.stop_reason.type === before.model_spend_stop,\n\t\t\t\t))"
 			}
 		}
 	}

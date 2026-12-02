@@ -436,10 +436,26 @@ export class Session extends Domain.Aggregate("Session", {
 						(after._tag === "Idle" ||
 							(after._tag === "Running" && after.turn === before.turn + 1))),
 			),
-		ATruncatedReplyKeepsItsStopReasonAndFlag: ({ command, events }) =>
+		ASpendBlockOverridesTheReply: ({ before, command, events }) =>
+			command._tag !== "CommitModelReply" ||
+			before._tag !== "Running" ||
+			before.interrupted ||
+			before.model_spend_stop === undefined ||
+			events.length === 0 ||
+			(!events.some((event) => event._tag === "agent.message" || event._tag === "agent.thinking") &&
+				events.some(
+					(event) => event._tag === "span.model_request_end" && event.is_error === true,
+				) &&
+				events.some(
+					(event) =>
+						event._tag === "session.status_idle" &&
+						event.stop_reason.type === before.model_spend_stop,
+				)),
+		ATruncatedReplyKeepsItsStopReasonAndFlag: ({ before, command, events }) =>
 			command._tag !== "CommitModelReply" ||
 			command.truncated !== true ||
 			events.length === 0 ||
+			(before._tag === "Running" && before.model_spend_stop !== undefined && !before.interrupted) ||
 			(events.some((event) => event._tag === "agent.message" && event.truncated === true) &&
 				events.some(
 					(event) =>
@@ -829,6 +845,15 @@ export class Session extends Domain.Aggregate("Session", {
 					model_request_start_id: cmd.model_request_start_id,
 				})
 			}
+			const spendStop = running.interrupted ? undefined : running.model_spend_stop
+			const end = new SpanModelRequestEnd({
+				model_request_start_id: cmd.model_request_start_id,
+				model_usage: cmd.model_usage,
+				is_error: spendStop !== undefined,
+			})
+			if (spendStop !== undefined) {
+				return [end, ...endTurn(running, { type: spendStop })]
+			}
 			const preview =
 				cmd.response_started_at === undefined
 					? {}
@@ -837,11 +862,6 @@ export class Session extends Domain.Aggregate("Session", {
 				...preview,
 				content: cmd.content ?? [{ type: "text", text: cmd.text }],
 				...(cmd.truncated === true ? { truncated: true as const } : {}),
-			})
-			const end = new SpanModelRequestEnd({
-				model_request_start_id: cmd.model_request_start_id,
-				model_usage: cmd.model_usage,
-				is_error: false,
 			})
 			const settled = endTurn(running, cmd.stop_reason)
 			if (cmd.thinking !== null) {

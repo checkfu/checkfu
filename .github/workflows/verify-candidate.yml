@@ -132,6 +132,9 @@ jobs:
           path: ${{ runner.temp }}/candidate-packages
           merge-multiple: true
       - if: matrix.group == 'browser'
+        name: Type-check the dashboard and browser tests
+        run: bun run --cwd apps/app typecheck
+      - if: matrix.group == 'browser'
         name: Locate Chrome
         shell: bash
         run: |

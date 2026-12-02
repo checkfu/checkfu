@@ -36,6 +36,7 @@ const suite = {
 	runtimeBrowser: "apps/app/test/browser-session-runtime.test.ts",
 	automationBrowser: "apps/app/test/browser-automation-context.test.ts",
 	handoffBrowser: "apps/app/test/browser-harness-automation-handoff.test.ts",
+	automationRunHistoryBrowser: "apps/app/test/browser-automation-run-history.test.ts",
 	automationPreviewBrowser: "apps/app/test/browser-automation-preview.test.ts",
 	automationWorkflowBrowser: "apps/app/test/browser-automation-workflow.test.ts",
 	automationWorkflowTools: "apps/api/test/workerd/WorkflowTools.workerd.ts",
@@ -161,7 +162,7 @@ const features = {
 	},
 	"session-spend-limit": {
 		promise:
-			"Set or remove a Session model spend limit, stop new requests when the recorded cost reaches the limit, and continue after raising it",
+			"With a Session model spend limit set, stop new requests when recorded cost reaches the limit or a settled request has unknown cost. Resume with fresh input after raising a reached limit or clearing the limit.",
 	},
 	"deepseek-openrouter": {
 		promise:
@@ -827,6 +828,18 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Installed SDK or CLI, project YAML, or independent MCP client against native Workers. Separate HTTP reads check the graph, replay result, and parent and child cancellation.",
 	})),
 	{
+		id: "browser-automation-run-history",
+		group: "browser",
+		file: suite.automationRunHistoryBrowser,
+		promise:
+			"Find a failed start beyond the first page and open the exact session for a successful run",
+		surfaces: ["ui"],
+		notApplicable:
+			"The dashboard filters its run history and returns to the newest run after starting one",
+		boundary:
+			"Chrome uses one-row pages through real HTTP and domain handlers. A separate SDK client records a failed start, a failure from another automation and successful runs, then checks the session link for the new run.",
+	},
+	{
 		id: "browser-automation-edit-retry",
 		group: "browser",
 		file: suite.automationEditRetryBrowser,
@@ -1320,10 +1333,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browserSessionNavigation,
 		promise:
-			"Find the conversation and session tools across viewport sizes, then return to the same filtered session list page after reloading",
+			"Find the conversation and session tools across viewport sizes, then open an agent’s session history and return to the same filtered results",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome checks the conversation and inspector at desktop and narrow widths. Production HTTP persists the sessions, and limiting the page to one entry exercises the real cursor.",
+			"Chrome checks desktop and narrow conversation layouts. The production list opens with 25 sessions and uses a real cursor to find the oldest session. Separate saved Agent revisions verify that the history and return path keep their filters.",
 		notApplicable: "The session breadcrumb and browser URL belong to the dashboard",
 	},
 	{
@@ -1517,10 +1530,22 @@ export const journeys: ReadonlyArray<Journey> = [
 		file: suite.providerCredentials,
 		requiredClauses: AGENT_HARNESSES,
 		promise:
-			"Stop a Session at its model spend limit without dispatching another provider request, then continue after raising the limit",
+			"Stop a Session at its model spend limit, preserve files written before the stop, and continue after raising the limit",
 		surfaces: ["api"],
 		boundary:
-			"Authenticated HTTP, production Workers, SQLite Durable Objects and native containers. The provider fixture checks the selected request and zero dispatches after the limit; independent reads verify the ledger and retained history.",
+			"Authenticated HTTP, production Workers, SQLite Durable Objects and native containers. The provider fixture counts dispatches before and after the stop. Independent HTTP reads verify the ledger, retained history, and exact downloadable file bytes.",
+	},
+	{
+		id: "session-spend-limit-unpriced",
+		feature: "session-spend-limit",
+		group: "provider-turns",
+		file: suite.providerCredentials,
+		requiredClauses: ["settled-unpriced-recovery"],
+		promise:
+			"Stop new model requests after a settled request with unknown cost, then resume only when the caller clears the limit and sends a new message",
+		surfaces: ["api"],
+		boundary:
+			"Authenticated HTTP through production Workers and a harness running in a SQLite Durable Object. A scripted provider omits usage counts and cost from its first response. Independent HTTP reads confirm the stop reason, unchanged ledger and retained turn until fresh input.",
 	},
 	...(["sdk", "cli", "yaml", "mcp"] as const).map((surface): Journey => ({
 		id: `session-spend-limit-${surface}`,
@@ -1601,6 +1626,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "Tests credential custody directly over SQLite and a counted network boundary",
 		boundary:
 			"Production credential store with SQLite; a direct dispatch never reaches the network after revocation",
+	},
+	{
+		id: "harness-github-branch",
+		group: "harness-automations",
+		file: suite.harnessAutomations,
+		requiredClauses: AGENT_HARNESSES,
+		promise: "Publish a branch from a private repository mount while refusing a read-only push",
+		surfaces: ["api"],
+		notApplicable: "The Session mount and Git egress policy are shared by the public clients.",
+		boundary:
+			"Authenticated Session HTTP, eight real harnesses and Linux workspaces, and an independent Git HTTP backend. Verify exact committed bytes, the only authenticated push, and no token in model requests or the Session transcript.",
 	},
 	{
 		id: "harness-automation-handoff",

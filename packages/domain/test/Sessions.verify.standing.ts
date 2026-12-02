@@ -10,6 +10,7 @@ export const RUNTIME_OWNERSHIP_STANDING = {
 export const SESSION_SPEND_LIMIT_STANDING = {
 	"Session.OnlyTheCurrentTurnCanRecordASpendBlock": "proved",
 	"Session.ChangingTheSpendLimitKeepsTheCurrentTurn": "proved",
+	"Session.ASpendBlockOverridesTheReply": "proved",
 } as const
 
 export const STANDING = {

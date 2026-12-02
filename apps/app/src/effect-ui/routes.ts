@@ -11,7 +11,14 @@ export const IntegrationCatalogFilters = Schema.Struct({
 export const DashboardRoute = Route.union({
 	Home: Route.make("/"),
 	SignIn: Route.make("/sign-in", { search: { redirect: Schema.optional(Schema.String) } }),
-	Sessions: Route.make("/sessions", { search: { page, status: Schema.optional(Schema.String) } }),
+	Sessions: Route.make("/sessions", {
+		search: {
+			page,
+			status: Schema.optional(Schema.String),
+			agent: Schema.optionalKey(Schema.String),
+			agent_version: Schema.optionalKey(Schema.String),
+		},
+	}),
 	NewSession: Route.make("/sessions/new", {
 		search: {
 			file: Schema.optionalKey(Schema.String),

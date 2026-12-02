@@ -33,25 +33,20 @@ it.skipIf(!required && !chrome)(
 					const environment = await owner.waitForPending(
 						await owner.environments.create({ name: "Reading list" }),
 					)
-					for (const title of ["River Maps", "Field Notes"]) {
-						await owner.waitForPending(
+					const startSession = async (title: string) =>
+						owner.waitForPending(
 							await owner.sessions.create({
 								agent: agent.id,
 								environment_id: environment.id,
 								title,
 							}),
 						)
+					await startSession("River Maps")
+					for (let index = 1; index <= 24; index++) {
+						await startSession(`Reading note ${index}`)
 					}
-					const dashboardFetch: typeof fetch = (input, init) => {
-						const request = new Request(input, init)
-						const url = new URL(request.url)
-						if (url.pathname !== "/v1/sessions" || request.method !== "GET") {
-							return apiFetch(request)
-						}
-						url.searchParams.set("limit", "1")
-						return apiFetch(new Request(url, request))
-					}
-					await withDashboard(dashboardFetch, (origin) =>
+					await startSession("Field Notes")
+					await withDashboard(apiFetch, (origin) =>
 						withChrome(chrome, async (browser) => {
 							const { evaluate, send } = browser
 							const navigate = (destination: string) =>
@@ -87,6 +82,12 @@ it.skipIf(!required && !chrome)(
 									),
 								"the filtered first page",
 							)
+							expect(await evaluate<number>("document.querySelectorAll('tbody tr').length")).toBe(
+								25,
+							)
+							expect(
+								await evaluate<string>("document.querySelector('tbody').innerText"),
+							).not.toContain("River Maps")
 							await click("main nav[aria-label='Pages'] a", "Older")
 							await until(
 								() =>
@@ -172,6 +173,69 @@ it.skipIf(!required && !chrome)(
 									evaluate<boolean>(`location.pathname === '/sessions' && location.search === ''`),
 								"the default list for an off-site return path",
 							)
+
+							const updatedAgent = await owner.waitForPending(
+								await owner.agents.update(agent.id, {
+									version: agent.version,
+									name: "Reading list editor",
+								}),
+							)
+							const decoy = await owner.waitForPending(
+								await owner.agents.create({ name: "Other helper", model }),
+							)
+							for (const [id, title] of [
+								[updatedAgent.id, "Updated reading list"],
+								[decoy.id, "Other helper session"],
+							] as const) {
+								await owner.waitForPending(
+									await owner.sessions.create({ agent: id, environment_id: environment.id, title }),
+								)
+							}
+							const agentPath = "/agents/" + agent.id
+							const scoped = async (version?: number) => {
+								await navigate(agentPath + (version === undefined ? "" : "?version=" + version))
+								await click("main a", "View sessions")
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+										const search = new URLSearchParams(location.search)
+										return location.pathname === "/sessions" &&
+											search.get("agent") === ${JSON.stringify(agent.id)} &&
+											search.get("agent_version") === ${JSON.stringify(version === undefined ? null : String(version))}
+									})()`),
+									"the saved agent filter",
+								)
+							}
+							await scoped()
+							const row = (title: string) =>
+								until(
+									() =>
+										evaluate<boolean>(
+											`document.querySelector("tbody")?.innerText.includes(${JSON.stringify(title)}) === true`,
+										),
+									title,
+								)
+							await row("Updated reading list")
+							await click("main nav[aria-label='Pages'] a", "Older")
+							await row("River Maps")
+							await scoped(agent.version)
+							await row("Field Notes")
+							const revisionList = await evaluate<string>("location.pathname + location.search")
+							await click("tbody a", "Field Notes")
+							await click("main a", "Sessions")
+							await row("Field Notes")
+							expect(await evaluate<string>("location.pathname + location.search")).toBe(
+								revisionList,
+							)
+							await click("main nav[aria-label='Pages'] a", "Older")
+							await row("River Maps")
+							expect(
+								await evaluate<boolean>(
+									'!![...document.querySelectorAll("main nav a")].find(link => link.textContent.trim() === "Older")',
+								),
+							).toBe(false)
+							await click("main a", "View all sessions")
+							await row("Other helper session")
 						}),
 					)
 				})

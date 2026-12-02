@@ -10,7 +10,8 @@ import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { checkfu } from "../api.ts"
+import { MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
+import { apiRequest, checkfu } from "../api.ts"
 import {
 	actionLink,
 	CollectionError,
@@ -21,6 +22,7 @@ import {
 } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { sessionListSearch } from "../page-search.ts"
+import type { SessionListSearch } from "../page-search.ts"
 import { signInSearch } from "../return-to.ts"
 import { sessionTitle } from "../session-title.ts"
 
@@ -41,7 +43,19 @@ const Status = Schema.Literals(["running", "idle", "terminated"])
 const SessionsProps = Schema.Struct({
 	page: Schema.optionalKey(Schema.String),
 	status: Schema.optionalKey(Status),
+	agent: Schema.optionalKey(Schema.String),
+	agent_version: Schema.optionalKey(
+		Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_QUERY_INTEGER })),
+	),
 })
+const sessionListHref = ({
+	agent,
+	agent_version,
+	status,
+	page,
+}: {
+	readonly [K in keyof SessionListSearch]?: SessionListSearch[K] | undefined
+}) => hrefWith("/sessions", { agent, agent_version, status, page })
 const SessionRow = Schema.Struct({
 	id: Schema.String,
 	title: Schema.NullOr(Schema.String),
@@ -62,9 +76,38 @@ class ListSessions extends Query.Service<ListSessions>()("dashboard/ListSessions
 	error: CollectionError,
 	staleTime: 0,
 }) {
-	static readonly layer = this.toLayer(({ page, status }) =>
+	static readonly layer = this.toLayer(({ page, status, agent, agent_version }) =>
 		Effect.tryPromise({
-			try: (signal) => checkfu.sessions.list(page, status, signal),
+			try: (signal) =>
+				apiRequest("sessions.list", {
+					query: {
+						limit: 25,
+						order: "desc",
+						...(page === undefined ? {} : { page }),
+						...(status === undefined ? {} : { statuses: [status] }),
+						...(agent === undefined ? {} : { agent_id: agent }),
+						...(agent_version === undefined ? {} : { agent_version }),
+					},
+					signal,
+				}),
+			catch: collectionError,
+		}),
+	)
+}
+
+const AgentScope = Schema.Struct({ id: Schema.String, version: Schema.optionalKey(Schema.Int) })
+class GetAgentScope extends Query.Service<GetAgentScope>()("dashboard/GetSessionAgentScope", {
+	args: AgentScope,
+	success: Schema.Struct({ name: Schema.String, version: Schema.Finite, archived: Schema.Boolean }),
+	error: CollectionError,
+	staleTime: 0,
+}) {
+	static readonly layer = this.toLayer(({ id, version }) =>
+		Effect.tryPromise({
+			try: async (signal) => {
+				const agent = await checkfu.agents.retrieve(id, { version, signal })
+				return { name: agent.name, version: agent.version, archived: agent.archived_at !== null }
+			},
 			catch: collectionError,
 		}),
 	)
@@ -91,6 +134,17 @@ const Sessions = Html.component({
 	message: SessionsMessage,
 	restore: false,
 	queries: {
+		agent: {
+			query: GetAgentScope,
+			args: ({ props }) =>
+				props.agent === undefined
+					? undefined
+					: {
+							id: props.agent,
+							...(props.agent_version === undefined ? {} : { version: props.agent_version }),
+						},
+			dropPrevious: true,
+		},
 		page: {
 			query: ListSessions,
 			args: ({ props }) => props,
@@ -108,7 +162,11 @@ const Sessions = Html.component({
 		ChangedStatus: ($, { value }) =>
 			$.run(
 				Navigate.make({
-					href: hrefWith("/sessions", { status: sessionListSearch({ status: value }).status }),
+					href: sessionListHref({
+						...$.props,
+						page: undefined,
+						status: sessionListSearch({ status: value }).status,
+					}),
 				}),
 			),
 		ClickedRetry: ($) => $.run(ReloadSessions.make($.props)),
@@ -117,7 +175,7 @@ const Sessions = Html.component({
 				? $.model
 				: $.run(
 						Navigate.make({
-							href: hrefWith("/sign-in", signInSearch(hrefWith("/sessions", $.props))),
+							href: hrefWith("/sign-in", signInSearch(sessionListHref($.props))),
 							replace: true,
 						}),
 					),
@@ -127,6 +185,11 @@ const Sessions = Html.component({
 			props,
 			queries: { page },
 		} = h
+		const agent = Option.getOrUndefined(AsyncResult.value(h.queries.agent))
+		const agentPath =
+			props.agent === undefined
+				? undefined
+				: hrefWith(`/agents/${encodeURIComponent(props.agent)}`, { version: props.agent_version })
 		const result = Option.getOrUndefined(AsyncResult.value(page))
 		const error = Option.getOrUndefined(AsyncResult.error(page))
 		const link = (href: string) => SessionsMessage.ClickedLink({ href })
@@ -135,17 +198,36 @@ const Sessions = Html.component({
 			result?.data.length === 0 &&
 			result.next_page === null &&
 			props.status === undefined &&
-			props.page === undefined
+			props.page === undefined &&
+			props.agent === undefined
+		const startPath = hrefWith("/sessions/new", {
+			agent: agent?.archived === false ? props.agent : undefined,
+			agent_version: agent?.archived === false ? agent.version : undefined,
+		})
 		const start = () =>
-			actionLink(h, "/sessions/new", link("/sessions/new"), "default").children(
-				Plus(h),
-				"New session",
-			)
+			actionLink(h, startPath, link(startPath), "default").children(Plus(h), "New session")
 		return h.div.attrs(sx(styles.root)).children(
 			PageHeader(h, {
 				title: "Sessions",
-				description: "Conversations with an agent in an environment.",
-				...(firstSession ? {} : { actions: [start()] }),
+				...(agentPath === undefined
+					? { description: "Conversations with an agent in an environment." }
+					: {
+							breadcrumb: [
+								routeLink(h, agentPath, link(agentPath)).children(agent?.name ?? "Agent"),
+							],
+							accessory: [
+								Chip(
+									h,
+									props.agent_version === undefined
+										? "All versions"
+										: `Version ${props.agent_version}`,
+									"gray",
+								),
+							],
+						}),
+				...(firstSession || (props.agent !== undefined && agent?.archived !== false)
+					? {}
+					: { actions: [start()] }),
 			}),
 			firstSession
 				? null
@@ -165,6 +247,11 @@ const Sessions = Html.component({
 								),
 						],
 					),
+			agentPath === undefined
+				? null
+				: routeLink(h, "/sessions", link("/sessions"))
+						.attrs(sx(ui.link))
+						.children("View all sessions"),
 			error === undefined
 				? null
 				: Callout(h, "error", [
@@ -200,7 +287,7 @@ const Sessions = Html.component({
 									key: "title",
 									heading: "Session",
 									cell: (session) => {
-										const from = hrefWith("/sessions", { status: props.status, page: props.page })
+										const from = sessionListHref(props)
 										const href = hrefWith(`/sessions/${encodeURIComponent(session.id)}`, {
 											from: from === "/sessions" ? undefined : from,
 										})
@@ -252,11 +339,11 @@ const Sessions = Html.component({
 				? null
 				: Pager(h, {
 						newest:
-							props.page === undefined ? null : hrefWith("/sessions", { status: props.status }),
+							props.page === undefined ? null : sessionListHref({ ...props, page: undefined }),
 						next:
 							result.next_page === null
 								? null
-								: hrefWith("/sessions", { status: props.status, page: result.next_page }),
+								: sessionListHref({ ...props, page: result.next_page }),
 						onNavigate: link,
 					}),
 		)
@@ -264,5 +351,5 @@ const Sessions = Html.component({
 })
 
 export const SessionsPage = Sessions.pipe(
-	Component.provide([ListSessions.layer, ReloadSessions.layer]),
+	Component.provide([ListSessions.layer, ReloadSessions.layer, GetAgentScope.layer]),
 )

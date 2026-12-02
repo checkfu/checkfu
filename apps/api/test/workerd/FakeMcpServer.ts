@@ -86,11 +86,18 @@ export const startFakeMcpServer = async (
 				"report",
 				{
 					description: "Read the handoff report status.",
-					inputSchema: z.object({}),
+					inputSchema: z.object({ available: z.boolean().optional() }),
 					outputSchema: z.object({ status: z.string(), count: z.number() }),
 				},
 				(args) => {
 					recordCall({ tool: "report", arguments: args, token, session: session() })
+					if (args.available === false) {
+						return {
+							isError: true,
+							content: [{ type: "text", text: "Report data is unavailable." }],
+							structuredContent: { status: "unavailable", count: 0 },
+						}
+					}
 					return {
 						content: [{ type: "text", text: "Report status." }],
 						structuredContent: { status: "ready", count: 42 },

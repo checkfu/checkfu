@@ -81,6 +81,10 @@ runs:
     # restoring the 444 MB cache took 6 to 9.
     - run: bun install --frozen-lockfile
       shell: bash
+      # A connection that goes silent otherwise holds the install for Bun's default 300 s before
+      # its own retry starts, past the job limit. 30 s lets the retry fetch it again.
+      env:
+        BUN_CONFIG_HTTP_IDLE_TIMEOUT: "30"
 
     - if: ${{ inputs.turbo-cache != '' }}
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6

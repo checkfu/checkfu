@@ -504,16 +504,8 @@ export const Dashboard = Html.component({
 									: h.p.attr("role", "status").children("Loading session…"),
 						})
 					}
-					case "Sessions": {
-						const { page, status } = sessionListSearch(route.search)
-						return Sessions(h, {
-							props: {
-								...(page === undefined ? {} : { page }),
-								...(status === undefined ? {} : { status }),
-							},
-							fallback,
-						})
-					}
+					case "Sessions":
+						return Sessions(h, { props: sessionListSearch(route.search), fallback })
 					case "NotFound":
 						return h.div.children(
 							h.h1.attrs(sx(ui.label)).children("Page not found"),

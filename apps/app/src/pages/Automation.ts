@@ -165,8 +165,8 @@ class ApplyAction extends Command.Service<ApplyAction>()("dashboard/ApplyAutomat
 	invalidates: ({ id, action }) => [
 		CatalogChanged,
 		GetAutomation.entry({ id }),
-		ListAutomationRuns.entry({ id }),
-		...(action === "run" ? [SessionsChanged, AutomationRunsChanged] : []),
+		AutomationRunsChanged,
+		...(action === "run" ? [SessionsChanged] : []),
 	],
 }) {
 	static readonly layer = this.toLayer((change) =>
@@ -257,11 +257,7 @@ class ResolveWait extends Command.Service<ResolveWait>()("dashboard/ResolveAutom
 class CheckAction extends Command.Service<CheckAction>()("dashboard/CheckAutomationAction", {
 	args: Change,
 	success: Message,
-	invalidates: ({ id }) => [
-		CatalogChanged,
-		GetAutomation.entry({ id }),
-		ListAutomationRuns.entry({ id }),
-	],
+	invalidates: ({ id }) => [CatalogChanged, GetAutomation.entry({ id }), AutomationRunsChanged],
 }) {
 	static readonly layer = this.toLayer(({ id, action, agentId, agentVersion, revision }) =>
 		Effect.promise(async (signal) => {
@@ -578,7 +574,7 @@ export const Automation = Html.component({
 						: DataTable(h, {
 								rows: runs.items,
 								rowKey: ({ run }) => String(run),
-								empty: "No runs yet.",
+								empty: model.runStatus === null ? "No runs yet." : "No runs match this status.",
 								columns: [
 									{ key: "run", heading: "Run", cell: ({ run }) => `#${run}` },
 									{

@@ -1,7 +1,7 @@
 import { CheckfuFetchError, createFetchClient, operationUrl } from "@checkfu/sdk/fetch"
 import { MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
 import * as Schema from "effect/Schema"
-import type { AutomationRunStatus, SessionStatus } from "@checkfu/sdk/Schemas"
+import type { AutomationRunStatus } from "@checkfu/sdk/Schemas"
 import type { FetchInput, FetchResult, JsonOperationId } from "@checkfu/sdk/fetch"
 import type {
 	CreateAgentBody,
@@ -423,11 +423,6 @@ export const checkfu = {
 	},
 	vaults,
 	sessions: {
-		list: (page?: string, status?: SessionStatus, signal?: AbortSignal) =>
-			request("sessions.list", {
-				query: { ...newestFirst(page), ...(status === undefined ? {} : { statuses: [status] }) },
-				...withSignal(signal),
-			}),
 		retrieve: retrieveSession,
 		create: async (body: BodyOf<"sessions.create">, idempotencyKey: string) =>
 			settled(retrieveSession, await request("sessions.create", { body, idempotencyKey })),
