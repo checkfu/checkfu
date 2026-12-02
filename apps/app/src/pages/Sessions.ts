@@ -29,6 +29,7 @@ import { sessionTitle } from "../session-title.ts"
 const styles = stylex.create({
 	root: { display: "contents" },
 	filter: { width: "10rem" },
+	agent: { maxWidth: "18rem", whiteSpace: "normal", overflowWrap: "anywhere" },
 	empty: {
 		border: `1px solid ${color.border}`,
 		borderRadius: radius.lg,
@@ -61,7 +62,7 @@ const SessionRow = Schema.Struct({
 	title: Schema.NullOr(Schema.String),
 	status: Status,
 	archived_at: Schema.NullOr(Schema.String),
-	agent: Schema.Struct({ id: Schema.String, version: Schema.Finite }),
+	agent: Schema.Struct({ id: Schema.String, name: Schema.String, version: Schema.Finite }),
 	turn: Schema.Finite,
 	updated_at: Schema.String,
 })
@@ -312,13 +313,18 @@ const Sessions = Html.component({
 								{
 									key: "agent",
 									heading: "Agent",
+									style: styles.agent,
 									cell: ({ agent }) => {
 										const href = hrefWith(`/agents/${encodeURIComponent(agent.id)}`, {
 											version: agent.version,
 										})
 										return routeLink(h, href, link(href))
-											.attrs(sx(ui.codeSmall, ui.link))
-											.children(`${shortId(agent.id)} v${agent.version}`)
+											.attrs(sx(ui.link))
+											.children(
+												agent.name,
+												" ",
+												h.span.attrs(sx(ui.codeMuted)).children(`v${agent.version}`),
+											)
 									},
 								},
 								{

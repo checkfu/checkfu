@@ -437,8 +437,8 @@ describe("agent revision navigation", () => {
 	})
 
 	it.each([
-		{ path: "/sessions", name: `${agent.id} v1` },
-		{ path: `/sessions/${session.id}`, name: "Agent v1" },
+		{ path: "/sessions", name: `${revision.name} v${revision.version}` },
+		{ path: `/sessions/${session.id}`, name: `${revision.name} v${revision.version}` },
 		{ path: `/automations/${automation.id}`, name: revision.name },
 	])("opens the pinned revision from $path", async ({ path, name }) => {
 		const fromAutomation = path.startsWith("/automations/")
@@ -467,7 +467,11 @@ describe("agent revision navigation", () => {
 			requested.resolve(version)
 			return reply.promise
 		})
-		const link = await view.findByRole("link", { name: `${agent.id} v1` }, routeRenderWait)
+		const link = await view.findByRole(
+			"link",
+			{ name: `${revision.name} v${revision.version}` },
+			routeRenderWait,
+		)
 		const navigation = view.followLink(link)
 		try {
 			expect(await requested.promise).toBe("1")
