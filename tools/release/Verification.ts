@@ -155,7 +155,7 @@ const features = {
 	},
 	"session-spend-limit": {
 		promise:
-			"Set or remove a Session model spend limit, stop new requests when the recorded cost reaches the limit, and continue after raising it",
+			"With a Session model spend limit set, stop new requests when recorded cost reaches the limit or a settled request has unknown cost. Resume with fresh input after raising a reached limit or clearing the limit.",
 	},
 	"deepseek-openrouter": {
 		promise:
@@ -1454,6 +1454,18 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["api"],
 		boundary:
 			"Authenticated HTTP, production Workers, SQLite Durable Objects and native containers. The provider fixture counts dispatches before and after the stop. Independent HTTP reads verify the ledger, retained history, and exact downloadable file bytes.",
+	},
+	{
+		id: "session-spend-limit-unpriced",
+		feature: "session-spend-limit",
+		group: "provider-turns",
+		file: suite.providerCredentials,
+		requiredClauses: ["settled-unpriced-recovery"],
+		promise:
+			"Stop new model requests after a settled request with unknown cost, then resume only when the caller clears the limit and sends a new message",
+		surfaces: ["api"],
+		boundary:
+			"Authenticated HTTP through production Workers and a harness running in a SQLite Durable Object. A scripted provider omits usage counts and cost from its first response. Independent HTTP reads confirm the stop reason, unchanged ledger and retained turn until fresh input.",
 	},
 	...(["sdk", "cli", "yaml", "mcp"] as const).map((surface): Journey => ({
 		id: `session-spend-limit-${surface}`,

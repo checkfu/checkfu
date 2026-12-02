@@ -106,6 +106,50 @@ it.each([
 	expect(run(cases, undefined, "/checkout/unrelated.test.ts")?.status).toBe("unverified")
 })
 
+it("requires settled unpriced recovery evidence alongside the known-cost harness cases", () => {
+	const id = "session-spend-limit-unpriced"
+	const knownId = "harness-session-spend-limit"
+	const assertion = (tag: string, clause: string) => ({
+		title: clause,
+		fullName: `${tag} ${clause}`,
+		status: "passed",
+		tags: ["acceptance", tag],
+		failureMessages: [],
+		meta: { contractClause: clause },
+	})
+	const knownCases = AGENT_HARNESSES.map((harness) => assertion(knownId, harness))
+	const report = (clause?: string) =>
+		matrix(source, [
+			{
+				...execution(),
+				group: "provider-turns",
+				command: command("provider-turns"),
+				runner: {
+					success: true,
+					testResults: [
+						{
+							name: "/checkout/apps/api/test/workerd/ProviderCredentials.workerd.ts",
+							assertionResults: [
+								...knownCases,
+								...(clause === undefined ? [] : [assertion(id, clause)]),
+							],
+						},
+					],
+				},
+			},
+		])
+	const knownOnly = report()
+	expect(knownOnly.cases.find((row) => row.id === knownId)?.status).toBe("passed")
+	expect(knownOnly.blockers).toContainEqual({
+		id,
+		reason: "Required case missing, duplicated or in the wrong file",
+	})
+	expect(report("budget-reached").cases.find((row) => row.id === id)?.status).toBe("unverified")
+	expect(report("settled-unpriced-recovery").cases.find((row) => row.id === id)?.status).toBe(
+		"passed",
+	)
+})
+
 it("assigns every applicable surface a registered journey before running the release gate", () => {
 	const unassigned = matrix(source, []).cells.flatMap(({ id, surfaces }) =>
 		Object.entries(surfaces)

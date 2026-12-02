@@ -169,6 +169,8 @@ const budgetFollowUpModelCall = "budget-follow-up-model"
 const budgetWritePrompt = (harness: AgentHarness) => `Write the budget report for ${harness}.`
 const budgetContinuePrompt = (harness: AgentHarness) =>
 	`Continue after raising the budget for ${harness}.`
+const unpricedPrompt = "Review the titles without reporting token counts."
+const resumeAfterUnpricedPrompt = "Review the remaining titles with no spend limit."
 const budgetFile = "budget-report.txt"
 const budgetWrite = {
 	id: "toolu_budget_write",
@@ -371,6 +373,14 @@ describe("Agent model credentials through public clients", () => {
 			return { kind: "reply", text: `Echo: ${request.lastUserText}` }
 		})
 		messages = await startScriptedMessagesServer(({ model, path, body }) => {
+			if (
+				model === deepSeekWireModel &&
+				path === "/api/v1/messages" &&
+				body.includes(unpricedPrompt) &&
+				!body.includes(resumeAfterUnpricedPrompt)
+			) {
+				return { text: credentialReply, usageFrames: { start: {}, delta: {} } }
+			}
 			const usage =
 				model === deepSeekWireModel && path?.endsWith("/messages") === true
 					? {
@@ -803,6 +813,149 @@ describe("Agent model credentials through public clients", () => {
 			expectDispatch(2, nextPrompt)
 			expect(await api.fileBytes(file.id)).toEqual(bytes)
 			expect(await publishedReplies()).toEqual([reply, replyTo(nextPrompt)])
+		},
+	)
+
+	it(
+		"stops after a settled unpriced request until the caller clears the limit and sends a new message",
+		{ timeout: 180_000, tags: ["acceptance", "session-spend-limit-unpriced"] },
+		async ({ task, onTestFinished }) => {
+			Object.assign(task.meta, { contractClause: "settled-unpriced-recovery" })
+			if (!worker || !provider || !messages || !custody || !environmentId) {
+				throw new Error("The model spend limit fixture did not start.")
+			}
+			const baseUrl = worker.baseUrl
+			const api = piSessionHelpers({
+				baseUrl: () => baseUrl,
+				agentId: () => "",
+				environmentId: () => "",
+			})
+			const credentialId = ProviderCredentialId.make(
+				`pcrd_${crypto.randomUUID().replaceAll("-", "")}`,
+			)
+			const credentialPath = `/v1/provider_credentials/${credentialId}`
+			const { provider: providerId, model, endpoint } = credentialHarnesses.deepseek
+			expect(
+				(
+					await api.apiJson(credentialPath, {
+						method: "PUT",
+						body: {
+							provider: providerId,
+							display_name: "Unpriced request fixture",
+							key: "unpriced-fixture",
+						},
+					})
+				).status,
+			).toBe(200)
+			onTestFinished(async () => {
+				expect((await api.apiFetch(credentialPath, { method: "DELETE" })).status).toBe(204)
+			})
+			const agent = await api.createResource("/v1/agents", {
+				name: "Reading list cost check",
+				harness: "deepseek",
+				model: { id: model, provider_credential_id: credentialId },
+			})
+			const limit = 1_000_000
+			const session = await api.createResource("/v1/sessions", {
+				agent: agent.id,
+				environment_id: environmentId,
+				model_spend_limit_micro_usd: limit,
+			})
+			const path = `/v1/sessions/${session.id}`
+			const receipts = () =>
+				api.apiJson<{
+					readonly data: ReadonlyArray<typeof ModelRequestUsage.Encoded>
+					readonly next_page: string | null
+				}>(`${path}/usage/requests`)
+			const upstream = messages.calls
+			const responses = provider.requests
+			const routed = custody.calls
+			const before = {
+				messages: upstream.length,
+				responses: responses.length,
+				routed: routed.length,
+			}
+			const expectDispatches = (prompts: ReadonlyArray<string>) => {
+				const routedRequests = routed.slice(before.routed)
+				const messageRequests = upstream.slice(before.messages)
+				expect(routedRequests.map(({ url }) => url?.split("?")[0])).toEqual(
+					prompts.map(() => endpoint),
+				)
+				expect(messageRequests.map(({ model }) => model)).toEqual(
+					prompts.map(() => deepSeekWireModel),
+				)
+				for (const [index, prompt] of prompts.entries()) {
+					expect(routedRequests[index]?.body).toContain(prompt)
+					expect(messageRequests[index]?.body).toContain(prompt)
+				}
+				expect(responses).toHaveLength(before.responses)
+			}
+			expect(await api.replyAfterTurn(session.id, unpricedPrompt, 1)).toBe(credentialReply)
+			const settled = await receipts()
+			expect(settled).toMatchObject({
+				status: 200,
+				body: {
+					next_page: null,
+					data: [
+						{
+							turn: 1,
+							status: "settled",
+							usage: null,
+							cost: { type: "unknown", micro_usd: null },
+						},
+					],
+				},
+			})
+			expect(settled.body.data[0]?.settled_at).toBeTypeOf("string")
+			expectDispatches([unpricedPrompt])
+
+			expect(await api.replyAfterTurn(session.id, "Review another title.", 2)).toBe("")
+			const stopped = await api.listAllEvents(session.id)
+			expect(stopped.findLast(({ type }) => type === "session.status_idle")).toMatchObject({
+				turn: 2,
+				stop_reason: { type: "budget_unavailable" },
+			})
+			expectDispatches([unpricedPrompt])
+			expect(await receipts()).toEqual(settled)
+
+			const limitPath = `${path}/usage/limit`
+			expect(await api.apiJson(path)).toMatchObject({
+				status: 200,
+				body: { model_spend_limit_micro_usd: limit, status: "idle", turn: 2 },
+			})
+			expect(
+				await api.apiJson(limitPath, {
+					method: "POST",
+					body: { limit_micro_usd: null },
+				}),
+			).toMatchObject({ status: 200, body: { session_id: session.id, limit_micro_usd: null } })
+			const cleared = await api.apiJson(path)
+			expect(cleared).toMatchObject({ status: 200, body: { status: "idle", turn: 2 } })
+			expect(cleared.body).not.toHaveProperty("model_spend_limit_micro_usd")
+			expect(await api.listAllEvents(session.id)).toEqual(stopped)
+			expect(await receipts()).toEqual(settled)
+			expectDispatches([unpricedPrompt])
+
+			expect(await api.replyAfterTurn(session.id, resumeAfterUnpricedPrompt, 3)).toBe(
+				credentialReply,
+			)
+			expectDispatches([unpricedPrompt, resumeAfterUnpricedPrompt])
+			const resumed = await receipts()
+			expect(resumed).toMatchObject({
+				status: 200,
+				body: {
+					next_page: null,
+					data: [
+						{ turn: 1, status: "settled" },
+						{
+							turn: 3,
+							status: "settled",
+							cost: { type: "provider_reported", micro_usd: reportedDeepSeekCost },
+						},
+					],
+				},
+			})
+			expect(resumed.body.data.filter(({ turn }) => turn === 1)).toEqual(settled.body.data)
 		},
 	)
 
