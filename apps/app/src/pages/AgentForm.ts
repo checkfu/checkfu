@@ -3,7 +3,8 @@ import { AGENT_HARNESSES, isAgentHarness, normalizeAgentCreateBody } from "@chec
 import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { Command, Component, Query, UiSchema, type View } from "@effect/ui"
+import { Command, Component, Query, UiSchema } from "@effect/ui"
+import type { View } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import { Effect, Schema } from "effect"
 import {

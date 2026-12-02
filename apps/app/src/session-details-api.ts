@@ -1,4 +1,5 @@
-import { operationUrl, type FetchResult } from "@checkfu/sdk/fetch"
+import { operationUrl } from "@checkfu/sdk/fetch"
+import type { FetchResult } from "@checkfu/sdk/fetch"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import { apiRequest as request, withSignal } from "./api.ts"
 

@@ -331,7 +331,9 @@ export const AutomationForm = Html.component({
 				$.evolve({ draft: { ...$.model.draft, [field]: value } }),
 			SetScheduled: ($, { scheduled }) => {
 				const { draft, pending, receipt } = $.model
-				if ($.props.source !== undefined || pending || receipt !== null) return $.model
+				if ($.props.source !== undefined || pending || receipt !== null) {
+					return $.model
+				}
 				return $.evolve({
 					scheduled,
 					draft:
