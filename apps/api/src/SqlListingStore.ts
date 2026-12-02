@@ -35,6 +35,8 @@ const merged = (changes: ReadonlyArray<ListingChange>): ReadonlyArray<ListingCha
 	return [...rows.values()]
 }
 
+const titlePattern = (title: string): string => `%${title.replaceAll(/[!%_]/gu, "!$&")}%`
+
 export const listingPage = (
 	sql: SqlClient.SqlClient,
 	filter: ListingFilter,
@@ -49,6 +51,9 @@ export const listingPage = (
 		...(filter.agent_version === undefined
 			? []
 			: [sql`session_agent_version = ${filter.agent_version}`]),
+		...(filter.title_contains === undefined
+			? []
+			: [sql`session_title_search LIKE ${titlePattern(filter.title_contains)} ESCAPE '!'`]),
 		...(filter.deployment_id === undefined ? [] : [sql`deployment_id = ${filter.deployment_id}`]),
 		...(filter.trigger_type === undefined ? [] : [sql`run_trigger = ${filter.trigger_type}`]),
 		...(filter.has_error === undefined ? [] : [sql`run_has_error = ${Number(filter.has_error)}`]),
@@ -85,9 +90,9 @@ export const makeSqlListingStore = Effect.gen(function* () {
 						sql`INSERT INTO session_listing_memory ${sql.insert(batch)} ON CONFLICT DO NOTHING`,
 					{ discard: true },
 				)
-				// D1 permits only 100 bindings per statement. Each row has eleven columns.
+				// D1 permits only 100 bindings per statement. Each row has twelve columns.
 				yield* Effect.forEach(
-					Arr.chunksOf(rows, 9),
+					Arr.chunksOf(rows, 8),
 					(batch) =>
 						sql`INSERT INTO listing ${sql.insert(
 							Arr.map(batch, (row) => ({
@@ -97,6 +102,7 @@ export const makeSqlListingStore = Effect.gen(function* () {
 								agent_id: row.agent_id,
 								status: row.status,
 								session_agent_version: row.session_agent_version ?? null,
+								session_title_search: row.session_title_search ?? null,
 								deployment_id: row.deployment_id ?? null,
 								run_trigger: row.run_trigger ?? null,
 								run_has_error: row.run_has_error === undefined ? null : Number(row.run_has_error),
@@ -108,6 +114,7 @@ export const makeSqlListingStore = Effect.gen(function* () {
 						status = CASE WHEN excluded.status > listing.status THEN excluded.status ELSE listing.status END,
 						agent_id = COALESCE(excluded.agent_id, listing.agent_id),
 						session_agent_version = COALESCE(excluded.session_agent_version, listing.session_agent_version),
+						session_title_search = COALESCE(excluded.session_title_search, listing.session_title_search),
 						deployment_id = COALESCE(excluded.deployment_id, listing.deployment_id),
 						run_trigger = COALESCE(excluded.run_trigger, listing.run_trigger),
 						run_has_error = COALESCE(excluded.run_has_error, listing.run_has_error),

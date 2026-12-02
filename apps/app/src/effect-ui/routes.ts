@@ -15,6 +15,7 @@ export const DashboardRoute = Route.union({
 		search: {
 			page,
 			status: Schema.optional(Schema.String),
+			title: Schema.optionalKey(Schema.String),
 			agent: Schema.optionalKey(Schema.String),
 			agent_version: Schema.optionalKey(Schema.String),
 		},

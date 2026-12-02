@@ -1,8 +1,11 @@
+import assert from "node:assert/strict"
 import { once } from "node:events"
 import { createInterface } from "node:readline"
 import { accumulateSessionEvent } from "@checkfu/sdk"
 import type { SessionMessagePreview } from "@checkfu/sdk"
 import { SessionStreamEvent } from "@checkfu/sdk/Api"
+import type { ListSessionsResponse } from "@checkfu/sdk/Api"
+import { MAX_TITLE_LENGTH } from "@checkfu/sdk/Limits"
 import * as Schema from "effect/Schema"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
@@ -47,6 +50,71 @@ describe("coding through real clients and native Workers", () => {
 		await stopStack()
 		await installed?.close()
 	}, 30_000)
+	it(
+		"finds older saved Session titles through HTTP and the installed SDK, CLI and MCP",
+		{ timeout: 120_000, tags: ["acceptance", "session-title-search-clients"] },
+		async ({ task, signal }) => {
+			if (stack === undefined) {
+				throw new Error("The native client stack did not start")
+			}
+			const { worker, agentId, environmentId } = stack
+			Object.assign(task.meta, { candidateIntegrity: installed.candidateIntegrity })
+			const { apiJson, createResource, pollResourceReady } = piSessionHelpers({
+				baseUrl: () => worker.baseUrl,
+				agentId: () => agentId,
+				environmentId: () => environmentId,
+			})
+			type Page = typeof ListSessionsResponse.Encoded
+			const start = (title: string) =>
+				createResource<{ readonly id: string }>("/v1/sessions", {
+					agent: agentId,
+					environment_id: environmentId,
+					title,
+				})
+			const oldest = await start("Old Café 100%_! draft")
+			const newer = await start("New Café 100%_! draft")
+			const nonmatch = await start("Café 100ABC! decoy")
+			const apiPage = ({ title, page }: { title?: string; page?: string }) => {
+				const query = new URLSearchParams({ limit: "1", agent_id: agentId })
+				if (title !== undefined) {
+					query.set("title", title)
+				}
+				if (page !== undefined) {
+					query.set("page", page)
+				}
+				return `/v1/sessions?${query}`
+			}
+			await pollResourceReady<Page>(apiPage({}), (body) => body.data[0]?.id === nonmatch.id)
+			const query = { title: "  cafe\u0301 100%_!  ", agent_id: agentId, limit: 1 }
+			const first = await pollResourceReady<Page>(
+				apiPage(query),
+				(body) => body.data[0]?.id === newer.id && typeof body.next_page === "string",
+			)
+			const cursor = first.next_page
+			assert.ok(cursor, "The older matching Session has a cursor")
+			const second = await pollResourceReady<Page>(apiPage({ ...query, page: cursor }))
+			expect(second.data.map(({ id }) => id)).toEqual([oldest.id])
+			expect(second.next_page).toBeNull()
+			assert.ok(second.prev_page, "The matching Session has a previous page")
+			expect((await apiJson<Page>(apiPage({ ...query, page: second.prev_page }))).body).toEqual(
+				first,
+			)
+			expect((await apiJson(apiPage({ title: "x".repeat(MAX_TITLE_LENGTH + 1) }))).status).toBe(400)
+			const clients = await installed.connect(worker.baseUrl, agentId, environmentId, signal)
+			expect(await clients.searchSessionsFromSdk(query)).toEqual([...first.data, ...second.data])
+			expect(await clients.searchSessionsFromCli(query)).toEqual(first)
+			expect(await clients.searchSessionsFromCli({ ...query, page: cursor })).toEqual(second)
+			const address = mcpAddress(worker.logs)
+			assert.ok(address, "The MCP Worker announced its address")
+			const mcp = await codingMcpClient(`${address}/mcp`, worker.baseUrl, agentId, environmentId)
+			try {
+				expect(await mcp.searchSessions(query)).toEqual(first)
+				expect(await mcp.searchSessions({ ...query, page: cursor })).toEqual(second)
+			} finally {
+				await mcp.close()
+			}
+		},
+	)
 	for (const surface of ["sdk", "cli", "yaml", "mcp"] as const) {
 		it(
 			`interrupts an in-flight turn and follows up in the same session through ${surface}`,

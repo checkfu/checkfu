@@ -179,6 +179,12 @@ const features = {
 	"tool-result": {
 		promise: "Answer a paused Session tool call and keep one accepted result and final reply",
 	},
+	"session-title-search": {
+		promise: "Find saved Sessions by title across pages while keeping other filters",
+		notApplicable: {
+			yaml: "Project YAML defines resources; saved Session searches are read requests.",
+		},
+	},
 	"file-mount": {
 		promise: "Read uploaded files in an agent and retain their bytes after a refused write",
 	},
@@ -1250,14 +1256,26 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "browser-session-list-return",
+		feature: "session-title-search",
 		group: "browser",
 		file: suite.browserSessionNavigation,
 		promise:
-			"Read pinned Agent names and revisions, filter Sessions by agent and status, find the conversation and tools across viewport sizes, and return to the same history",
+			"Read pinned Agent names and revisions, search saved Session titles, filter by agent and status, and return to the same history",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome checks desktop and narrow layouts with production cursors. Renaming an Agent verifies the pinned label. On-demand lookup reaches an archived Agent on the second page, resets the Session cursor, keeps the status filter and returns keyboard focus.",
-		notApplicable: "The session breadcrumb and browser URL belong to the dashboard",
+			"Chrome finds a title absent from the first unfiltered page with a server request that retains status and drops the cursor. It restores the query after visiting the Session. The same journey verifies archived Agent lookup, revision labels and narrow detail layout.",
+	},
+	{
+		id: "session-title-search-clients",
+		feature: "session-title-search",
+		group: "coding-sdk-mcp",
+		file: suite.codingClients,
+		promise:
+			"Filter the full saved Session history by a literal title substring and traverse the matching pages",
+		surfaces: ["api", "sdk", "cli", "mcp"],
+		boundary:
+			"Production Workerd API and D1, a real MCP Worker and isolated npm installs. A newer decoy would match an unescaped wildcard. HTTP verifies forward and backward cursors, the SDK iterates, and both CLI and MCP read the exact pages.",
+		usesPackageCandidates: true,
 	},
 	{
 		id: "browser-session-diagnostics",

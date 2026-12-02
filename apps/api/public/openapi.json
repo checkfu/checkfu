@@ -18307,6 +18307,16 @@
 						"required": false
 					},
 					{
+						"name": "title",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"maxLength": 1024,
+							"description": "Match a literal part of the session title, ignoring case and surrounding whitespace."
+						},
+						"required": false
+					},
+					{
 						"name": "automation_id",
 						"in": "query",
 						"schema": {
