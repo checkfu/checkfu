@@ -1523,6 +1523,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Production credential store with SQLite; a direct dispatch never reaches the network after revocation",
 	},
 	{
+		id: "harness-github-branch",
+		group: "harness-automations",
+		file: suite.harnessAutomations,
+		requiredClauses: AGENT_HARNESSES,
+		promise: "Publish a branch from a private repository mount while refusing a read-only push",
+		surfaces: ["api"],
+		notApplicable: "The Session mount and Git egress policy are shared by the public clients.",
+		boundary:
+			"Authenticated Session HTTP, eight real harnesses and Linux workspaces, and an independent Git HTTP backend. Verify exact committed bytes, the only authenticated push, and no token in model requests or the Session transcript.",
+	},
+	{
 		id: "harness-automation-handoff",
 		feature: "harness-automation-handoff",
 		group: "harness-automations",
