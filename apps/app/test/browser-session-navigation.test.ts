@@ -172,6 +172,69 @@ it.skipIf(!required && !chrome)(
 									evaluate<boolean>(`location.pathname === '/sessions' && location.search === ''`),
 								"the default list for an off-site return path",
 							)
+
+							const updatedAgent = await owner.waitForPending(
+								await owner.agents.update(agent.id, {
+									version: agent.version,
+									name: "Reading list editor",
+								}),
+							)
+							const decoy = await owner.waitForPending(
+								await owner.agents.create({ name: "Other helper", model }),
+							)
+							for (const [id, title] of [
+								[updatedAgent.id, "Updated reading list"],
+								[decoy.id, "Other helper session"],
+							] as const) {
+								await owner.waitForPending(
+									await owner.sessions.create({ agent: id, environment_id: environment.id, title }),
+								)
+							}
+							const agentPath = "/agents/" + agent.id
+							const scoped = async (version?: number) => {
+								await navigate(agentPath + (version === undefined ? "" : "?version=" + version))
+								await click("main a", "View sessions")
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+										const search = new URLSearchParams(location.search)
+										return location.pathname === "/sessions" &&
+											search.get("agent") === ${JSON.stringify(agent.id)} &&
+											search.get("agent_version") === ${JSON.stringify(version === undefined ? null : String(version))}
+									})()`),
+									"the saved agent filter",
+								)
+							}
+							await scoped()
+							const row = (title: string) =>
+								until(
+									() =>
+										evaluate<boolean>(
+											`document.querySelector("tbody")?.innerText.includes(${JSON.stringify(title)}) === true`,
+										),
+									title,
+								)
+							await row("Updated reading list")
+							await click("main nav[aria-label='Pages'] a", "Older")
+							await row("Field Notes")
+							await scoped(agent.version)
+							await row("Field Notes")
+							const revisionList = await evaluate<string>("location.pathname + location.search")
+							await click("tbody a", "Field Notes")
+							await click("main a", "Sessions")
+							await row("Field Notes")
+							expect(await evaluate<string>("location.pathname + location.search")).toBe(
+								revisionList,
+							)
+							await click("main nav[aria-label='Pages'] a", "Older")
+							await row("River Maps")
+							expect(
+								await evaluate<boolean>(
+									'!![...document.querySelectorAll("main nav a")].find(link => link.textContent.trim() === "Older")',
+								),
+							).toBe(false)
+							await click("main a", "View all sessions")
+							await row("Other helper session")
 						}),
 					)
 				})

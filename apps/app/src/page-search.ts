@@ -1,3 +1,4 @@
+import { MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
 import type { SessionStatus } from "@checkfu/sdk/Schemas"
 
 const pageSearch = (search: { readonly page?: unknown }): { readonly page?: string } =>
@@ -13,18 +14,35 @@ const SESSION_STATUSES = [
 const isSessionStatus = (value: unknown): value is SessionStatus =>
 	SESSION_STATUSES.some((status) => status === value)
 
-export interface SessionListSearch {
-	readonly page?: string | undefined
-	readonly status?: SessionStatus | undefined
+export type SessionListSearch = {
+	readonly page?: string
+	readonly status?: SessionStatus
+	readonly agent?: string
+	readonly agent_version?: number
 }
 
 export const sessionListSearch = (search: {
 	readonly page?: unknown
 	readonly status?: unknown
-}): SessionListSearch => ({
-	page: pageSearch(search).page,
-	status: isSessionStatus(search.status) ? search.status : undefined,
-})
+	readonly agent?: unknown
+	readonly agent_version?: unknown
+}): SessionListSearch => {
+	const id = search.agent
+	const version =
+		typeof search.agent_version === "string" ? Number(search.agent_version) : Number.NaN
+	return {
+		...pageSearch(search),
+		...(isSessionStatus(search.status) ? { status: search.status } : {}),
+		...(typeof id === "string" && id.length > 0
+			? {
+					agent: id,
+					...(Number.isSafeInteger(version) && version >= 1 && version <= MAX_QUERY_INTEGER
+						? { agent_version: version }
+						: {}),
+				}
+			: {}),
+	}
+}
 
 export interface ArtifactSearch {
 	readonly version?: number
