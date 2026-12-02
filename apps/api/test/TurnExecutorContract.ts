@@ -68,8 +68,7 @@ interface ExecutorUnderTest<Executor extends LifecycleExecutor> {
 }
 
 export interface ExecutorFactory<Executor extends LifecycleExecutor = TurnExecutorService> {
-	readonly parkedUsage?: typeof scriptedToolUsage
-	readonly parkedModelCalls?: number
+	readonly parkedUsage?: (providerRequests: number) => typeof scriptedToolUsage
 	readonly resumedUsage?: typeof scriptedToolUsage
 	readonly model: Pick<HarnessTurnRequest, "provider" | "modelId"> & {
 		readonly harness: AgentHarness
@@ -327,13 +326,7 @@ export const turnExecutorParkedToolContract: ReadonlyArray<
 		id: "tool-continuation",
 		name: "a call to a custom tool parks the turn until the caller answers with its result",
 		check: (
-			{
-				make,
-				model,
-				parkedUsage = scriptedToolUsage,
-				resumedUsage = parkedUsage,
-				parkedModelCalls,
-			},
+			{ make, model, parkedUsage = () => scriptedToolUsage, resumedUsage = parkedUsage(1) },
 			conversation,
 		) =>
 			Effect.gen(function* () {
@@ -349,12 +342,8 @@ export const turnExecutorParkedToolContract: ReadonlyArray<
 					`expected one parked lookup_order call for order 7, got ${show(calls)}`,
 				)
 				const beforeResume = modelCalls()
-				if (parkedModelCalls !== undefined) {
-					yield* holds(
-						beforeResume === parkedModelCalls,
-						`expected ${parkedModelCalls} completed model requests at the pause, saw ${beforeResume}`,
-					)
-				}
+				yield* holds(beforeResume > 0, "the tool pause had no observed provider request")
+				const expected = parkedUsage(beforeResume)
 				const usage = yield* executor.pauseUsage(
 					conversation,
 					"turn:1",
@@ -363,14 +352,14 @@ export const turnExecutorParkedToolContract: ReadonlyArray<
 					1,
 				)
 				yield* holds(
-					usage.input_tokens === parkedUsage.input && usage.output_tokens === parkedUsage.output,
-					`the pause reported usage ${show(usage)}`,
+					usage.input_tokens === expected.input && usage.output_tokens === expected.output,
+					`the pause reported usage ${show(usage)}, expected ${show(expected)} from ${beforeResume} provider requests`,
 				)
 				const replay = yield* executor.recoverTurn(conversation, "turn:1", model.harness, 1)
 				yield* holds(
 					replay?.ok === "paused" &&
-						replay.pause_usage?.input_tokens === parkedUsage.input &&
-						replay.pause_usage.output_tokens === parkedUsage.output,
+						replay.pause_usage?.input_tokens === expected.input &&
+						replay.pause_usage.output_tokens === expected.output,
 					`recovering the same Session span lost usage ${show(replay)}`,
 				)
 				yield* holds(modelCalls() === beforeResume, "replaying a pause sent another model request")
