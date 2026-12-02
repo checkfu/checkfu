@@ -157,14 +157,11 @@ const messages = () =>
 				return move
 			}
 			if ("call" in move) {
-				return vendorToolAnswer(
-					{ ...request, discovered: true },
-					{
-						tool: move.call.name,
-						id: move.call.id,
-						input: move.call.input,
-					},
-				)
+				return vendorToolAnswer(request, {
+					tool: move.call.name,
+					id: move.call.id,
+					input: move.call.input,
+				})
 			}
 			return { text: move.reply }
 		}
@@ -353,12 +350,16 @@ const executor: TurnExecutorService = {
 const usageByHarness = new Map([
 	["custom", { input: 0, output: 0 }],
 	["codex", { input: 12, output: 6 }],
+	["grok-build", { input: 38, output: 14 }],
 ])
 
 const backend = (model: ExecutorFactory["model"]): ExecutorFactory => ({
 	model,
 	providerStartTimeout: "30 seconds",
 	parkedUsage: usageByHarness.get(model.harness) ?? { input: 19, output: 7 },
+	...(model.harness === "grok-build"
+		? { parkedModelCalls: 2, resumedUsage: { input: 19, output: 7 } }
+		: {}),
 	make: (answer) =>
 		Effect.acquireRelease(
 			Effect.sync(() => {

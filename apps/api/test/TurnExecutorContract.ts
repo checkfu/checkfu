@@ -69,6 +69,7 @@ interface ExecutorUnderTest<Executor extends LifecycleExecutor> {
 
 export interface ExecutorFactory<Executor extends LifecycleExecutor = TurnExecutorService> {
 	readonly parkedUsage?: typeof scriptedToolUsage
+	readonly parkedModelCalls?: number
 	readonly resumedUsage?: typeof scriptedToolUsage
 	readonly model: Pick<HarnessTurnRequest, "provider" | "modelId"> & {
 		readonly harness: AgentHarness
@@ -326,7 +327,13 @@ export const turnExecutorParkedToolContract: ReadonlyArray<
 		id: "tool-continuation",
 		name: "a call to a custom tool parks the turn until the caller answers with its result",
 		check: (
-			{ make, model, parkedUsage = scriptedToolUsage, resumedUsage = parkedUsage },
+			{
+				make,
+				model,
+				parkedModelCalls,
+				parkedUsage = scriptedToolUsage,
+				resumedUsage = parkedUsage,
+			},
 			conversation,
 		) =>
 			Effect.gen(function* () {
@@ -353,6 +360,12 @@ export const turnExecutorParkedToolContract: ReadonlyArray<
 					`the pause reported usage ${show(usage)}`,
 				)
 				const beforeResume = modelCalls()
+				if (parkedModelCalls !== undefined) {
+					yield* holds(
+						beforeResume === parkedModelCalls,
+						`expected ${parkedModelCalls} model requests before the pause, got ${beforeResume}`,
+					)
+				}
 				const replay = yield* executor.recoverTurn(conversation, "turn:1", model.harness, 1)
 				yield* holds(
 					replay?.ok === "paused" &&
