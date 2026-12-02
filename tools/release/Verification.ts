@@ -1758,7 +1758,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Preserve MCP image bytes and structured results across managed harnesses",
 		surfaces: ["api"],
 		boundary:
-			"Authenticated HTTP, real MCP and harness Workers, provider requests with image input on Codex, Claude Code, and OpenCode, BYOH steps, published Session events, and exact downloaded output bytes",
+			"Authenticated HTTP, real MCP and harness Workers, provider image inputs on Codex, Claude Code, OpenCode, Antigravity, and Grok Build, BYOH steps, published Session events, and exact downloaded output bytes",
 		notApplicable: "Tool results run within the Session and are verified through HTTP",
 	},
 	{

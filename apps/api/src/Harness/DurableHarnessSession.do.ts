@@ -1,5 +1,5 @@
 import { snapshotRequestPricing } from "../Pi/PiRequestPricing.ts"
-import { providerModelHasVision, providerModelPrice } from "./ProviderModelUsage.ts"
+import { providerModelPrice } from "./ProviderModelUsage.ts"
 import type { PublishedTurn } from "@checkfu/domain/Session/PublishedTurn"
 import { canonicalSessionOf } from "./RuntimeConversation.ts"
 import { ApiWorker, bindApiAs } from "../Api.ts"
@@ -21,7 +21,7 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
 import { PiHarnessWorker } from "../Pi/PiHarness.ts"
 import { loadEnvProviderConfig } from "../Pi/PiProviderRuntime.ts"
-import { resolveChatCompletionsDispatch } from "@checkfu/pi-providers/runtime"
+import { createProviderModels, resolveChatCompletionsDispatch } from "@checkfu/pi-providers/runtime"
 import {
 	DEFAULT_ANTHROPIC_BASE_URL,
 	DEFAULT_OPENAI_BASE_URL,
@@ -74,11 +74,7 @@ export class DurableHarnessSession extends Cloudflare.DurableObject<
 	DurableHarnessSessionShape
 >()("DurableHarnessSession") {}
 
-const hasNativeVision = (request: HarnessTurnRequest) =>
-	(request.harness === "codex" ||
-		request.harness === "claude-code" ||
-		request.harness === "opencode") &&
-	providerModelHasVision(request.provider, request.modelId)
+const imageHarnesses = new Set(["codex", "claude-code", "opencode", "antigravity", "grok-build"])
 
 export const DurableHarnessSessionLive = DurableHarnessSession.make(
 	Effect.gen(function* () {
@@ -103,6 +99,11 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 			...configuredProviders,
 			baseUrlOverrides: { ...configuredProviders.baseUrlOverrides, anthropic: baseUrl },
 		}
+		const models = createProviderModels(providerConfig)
+		const hasNativeVision = ({ harness, provider, modelId }: HarnessTurnRequest) =>
+			harness !== undefined &&
+			imageHarnesses.has(harness) &&
+			models.getModel(provider, modelId)?.input.includes("image") === true
 		return yield* Effect.succeed(
 			Effect.gen(function* () {
 				const session = canonicalSessionOf(raw.id.name)
@@ -278,6 +279,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 										...(modelFetch === undefined ? {} : { fetch: modelFetch }),
 									},
 									pricing: snapshotRequestPricing(pricing.model, pricing.evidence),
+									...(nativeVision ? { toolImageContent: actions.resultContent } : {}),
 									relay,
 									send: (step, signal) => runNative(native.step(step), { signal }),
 									history: (request) => alternate.history(request),

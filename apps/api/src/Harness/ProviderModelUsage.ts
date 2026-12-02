@@ -17,16 +17,9 @@ const encode = new TextEncoder()
 
 const catalogConfig = { env: {} }
 let catalog: ReturnType<typeof createProviderModels> | undefined
-const catalogModel = (provider: string, model: string) => {
-	catalog ??= createProviderModels(catalogConfig)
-	return catalog.getModel(provider, model)
-}
-
-export const providerModelHasVision = (provider: string, model: string): boolean =>
-	catalogModel(provider, model)?.input.includes("image") === true
-
 export const providerModelPrice = (provider: string, model: string): ModelPricingSnapshot => {
-	const entry = catalogModel(provider, model)
+	catalog ??= createProviderModels(catalogConfig)
+	const entry = catalog.getModel(provider, model)
 	return entry === undefined
 		? { type: "unknown", reason: "unlisted_model" }
 		: snapshotRequestPricing(entry, modelPriceEvidence(catalogConfig, entry))
