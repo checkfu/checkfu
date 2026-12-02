@@ -51,6 +51,7 @@ import {
 	startAlchemyDev,
 	stripAnsi,
 	TEST_API_KEY,
+	TEST_CUSTOM_PROVIDER_ID,
 	TEST_OPENAI_KEY,
 	TEST_OPENROUTER_KEY,
 	userMessage,
@@ -301,7 +302,7 @@ const productOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction =
 	}
 	const outputs = codex ? codexToolOutputs(request) : request.toolOutputs.slice(1)
 	if (!codex && request.toolOutputs.length === 0) {
-		return { kind: "tool_call", name: "tool_search", arguments: { query: "echo lookup" } }
+		return { kind: "tool_call", name: "tool_search", arguments: { query: "echo" } }
 	}
 	const actualName = (name: string) =>
 		request.toolNames.find((tool) => (codex ? aliasOf(tool) : tool) === name)
@@ -2883,11 +2884,19 @@ it(
 		expect(results.status).toBe(200)
 		expect(results.body.data.map(({ id }) => id)).toEqual([
 			expect.stringMatching(/^checkfu\/anthropic\//u),
+			expect.stringMatching(/^checkfu\/cloudflare-ai-gateway\//u),
+			expect.stringMatching(/^checkfu\/cloudflare-workers-ai\//u),
+			`checkfu/${TEST_CUSTOM_PROVIDER_ID}/custom-model-v1`,
 			expect.stringMatching(/^checkfu\/openai\//u),
+			expect.stringMatching(/^checkfu\/openrouter\//u),
 		])
 		const forbidden = await apiJson("/v1/agents", {
 			method: "POST",
-			body: { name: "Unsupported model", harness: "custom", model: "checkfu/openai/never-listed" },
+			body: {
+				name: "Unsupported model",
+				harness: "custom",
+				model: "checkfu/unconfigured/never-listed",
+			},
 		})
 		expect(forbidden.status).toBe(400)
 
