@@ -22,6 +22,17 @@ export const memorySeedCall = {
 }
 
 export const codexMemoryAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction => {
+	const input = request.body.input
+	const calls = Array.isArray(input)
+		? input.filter(
+				(item: unknown) =>
+					typeof item === "object" &&
+					item !== null &&
+					"type" in item &&
+					(item.type === "function_call" || item.type === "function_call_output"),
+			)
+		: []
+	process.stderr.write("MEMORY_WIRE " + JSON.stringify(calls) + "\n")
 	const read = codexToolOutputs(request, readCall).at(-1)
 	const write = codexToolOutputs(request, writeCall).at(-1)
 	if (read !== undefined && !read.includes("Saved on DeepSeek. Café ✓")) {
