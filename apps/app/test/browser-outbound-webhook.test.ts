@@ -28,7 +28,12 @@ it.skipIf(!required && !chrome)(
 	"recovers webhook setup after a lost reply and diagnoses real delivery outcomes in Chrome",
 	{
 		timeout: 60_000,
-		tags: ["acceptance", "browser-outbound-webhook", "browser-outbound-webhook-setup"],
+		tags: [
+			"acceptance",
+			"browser-outbound-webhook",
+			"browser-outbound-webhook-setup",
+			"browser-outbound-webhook-delivery-controls",
+		],
 	},
 	async () => {
 		assert.ok(chrome)
@@ -78,6 +83,7 @@ it.skipIf(!required && !chrome)(
 							readonly receipt: ReturnType<typeof decodeCreation>
 						}> = []
 						let lost = false
+						let resumeRequests = 0
 						const dashboardFetch: typeof fetch = async (input, init) => {
 							const request = new Request(input, init)
 							const pathname = new URL(request.url).pathname
@@ -100,6 +106,18 @@ it.skipIf(!required && !chrome)(
 								)
 							}
 							const response = await fetchApi(request)
+							if (
+								request.method === "POST" &&
+								/^\/v1\/webhooks\/[^/]+\/resume$/u.test(pathname) &&
+								response.ok
+							) {
+								resumeRequests += 1
+								await response.body?.cancel()
+								return Response.json(
+									{ error: { type: "service_unavailable", message: "Resume reply lost." } },
+									{ status: 503 },
+								)
+							}
 							if (
 								!lost &&
 								response.ok &&
@@ -271,6 +289,30 @@ it.skipIf(!required && !chrome)(
 										),
 									).toBe(false)
 									expect(received.map((delivery) => delivery.status)).toEqual([204, 302])
+									status = 204
+									await click("button", "Resume deliveries")
+									await see("Status Active")
+									expect(
+										await evaluate<boolean>(
+											`document.body.innerText.includes("Resume reply lost.")`,
+										),
+									).toBe(false)
+									expect(resumeRequests).toBe(1)
+									expect(await owner.webhooks.retrieve(endpoint.id)).toMatchObject({
+										status: "active",
+										consecutive_failures: 0,
+									})
+									expect((await list()).data.map(({ id }) => id).sort()).toEqual(
+										[first.id, failed.id].sort(),
+									)
+									await click("button", "Send test delivery")
+									await see("Accepted by receiver")
+									expect(received.map((delivery) => delivery.status)).toEqual([204, 302, 204])
+									await openLink(path)
+									await click("button", "Pause deliveries")
+									await see("Status Paused")
+									expect((await owner.webhooks.retrieve(endpoint.id)).status).toBe("paused")
+									expect((await list()).data).toHaveLength(3)
 								}),
 							TEST_API_KEY,
 						)

@@ -91,6 +91,7 @@ const SetupDraft = Schema.Struct({
 	events: Schema.Array(WebhookEventSubscription),
 })
 const SetupReceipt = Schema.Struct({ id: Schema.String, secret: Schema.String })
+const DeliveryAction = Schema.Literals(["pause", "resume"])
 const validDescription = Schema.is(WebhookDescription)
 const emptySetup: typeof SetupDraft.Type = { url: "", description: "", events: [] }
 
@@ -263,6 +264,8 @@ const WebhooksMessage = UiSchema.TaggedEnum({
 	ClickedRetryDeliveries: {},
 	ClickedRetryDelivery: {},
 	ClickedSendTest: {},
+	ClickedDeliveryAction: { action: DeliveryAction },
+	FinishedDeliveryAction: { error: Schema.NullOr(Schema.String) },
 	ClickedAdd: {},
 	ClickedCloseSetup: {},
 	ChangedDestination: { value: Schema.String },
@@ -277,6 +280,35 @@ const WebhooksMessage = UiSchema.TaggedEnum({
 })
 
 type WebhooksMessage = typeof WebhooksMessage.Type
+
+class ChangeDeliveryStatus extends Command.Service<ChangeDeliveryStatus>()(
+	"dashboard/ChangeWebhookDeliveryStatus",
+	{
+		args: { endpoint: Schema.String, action: DeliveryAction },
+		success: WebhooksMessage,
+		invalidates: ({ endpoint }) => [ReadWebhook.entry({ endpoint }), ListWebhooks.entry({})],
+	},
+) {
+	static readonly layer = this.toLayer(({ endpoint, action }) =>
+		Effect.promise(async (signal) => {
+			try {
+				const input = { path: { webhook_id: endpoint }, signal }
+				await (action === "pause"
+					? apiRequest("webhooks.pause", input)
+					: apiRequest("webhooks.resume", input))
+				return WebhooksMessage.FinishedDeliveryAction({ error: null })
+			} catch (error) {
+				if (!signal.aborted && (!(error instanceof ApiError) || error.status >= 500)) {
+					const saved = await checkfu.webhooks.retrieve(endpoint, signal).catch(() => undefined)
+					if (saved?.status === (action === "pause" ? "paused" : "active")) {
+						return WebhooksMessage.FinishedDeliveryAction({ error: null })
+					}
+				}
+				return WebhooksMessage.FinishedDeliveryAction({ error: errorMessage(error) })
+			}
+		}),
+	)
+}
 
 class CreateWebhook extends Command.Service<CreateWebhook>()("dashboard/CreateWebhook", {
 	args: { ...SetupDraft.fields, key: Schema.String },
@@ -370,6 +402,8 @@ export const Webhooks = Html.component({
 		setupError: Schema.NullOr(Schema.String),
 		creating: Schema.Boolean,
 		receipt: Schema.NullOr(SetupReceipt),
+		deliveryAction: Schema.NullOr(DeliveryAction),
+		deliveryActionError: Schema.NullOr(Schema.String),
 	}),
 	message: WebhooksMessage,
 	restore: false,
@@ -411,6 +445,8 @@ export const Webhooks = Html.component({
 			setupError: null,
 			creating: false,
 			receipt: null,
+			deliveryAction: null,
+			deliveryActionError: null,
 		}),
 		update: {
 			ClickedAdd: ($) => $.evolve({ setup: emptySetup, setupKey: null, setupError: null }),
@@ -480,12 +516,30 @@ export const Webhooks = Html.component({
 			ClickedSendTest: ($) =>
 				$.props._tag !== "Endpoint" ||
 				$.model.sendingTest ||
+				$.model.deliveryAction !== null ||
 				!AsyncResult.isSuccess($.queries.endpoint) ||
 				!$.queries.endpoint.value.active
 					? $.model
 					: $.evolve({ sendingTest: true, testUnconfirmed: false }).run(
 							SendWebhookTest.make({ endpoint: $.props.endpoint }),
 						),
+			ClickedDeliveryAction: ($, { action }) => {
+				const endpoint = Option.getOrUndefined(AsyncResult.value($.queries.endpoint))
+				if (
+					$.props._tag !== "Endpoint" ||
+					endpoint === undefined ||
+					$.model.sendingTest ||
+					$.model.deliveryAction !== null ||
+					(endpoint.active ? "pause" : "resume") !== action
+				) {
+					return $.model
+				}
+				return $.evolve({ deliveryAction: action, deliveryActionError: null }).run(
+					ChangeDeliveryStatus.make({ endpoint: $.props.endpoint, action }),
+				)
+			},
+			FinishedDeliveryAction: ($, { error }) =>
+				$.evolve({ deliveryAction: null, deliveryActionError: error }),
 			TestSent: ($, { delivery }) =>
 				$.props._tag !== "Endpoint"
 					? $.model
@@ -519,7 +573,18 @@ export const Webhooks = Html.component({
 				)
 			},
 		},
-		view: (h, { sendingTest, testUnconfirmed, setup, setupKey, setupError, creating, receipt }) => {
+		view: (h, model) => {
+			const {
+				sendingTest,
+				testUnconfirmed,
+				setup,
+				setupKey,
+				setupError,
+				creating,
+				receipt,
+				deliveryAction,
+				deliveryActionError,
+			} = model
 			const { props, queries } = h
 			if (props._tag === "Directory") {
 				const directory = Option.getOrUndefined(AsyncResult.value(queries.directory))
@@ -680,6 +745,8 @@ export const Webhooks = Html.component({
 			const endpointMissing =
 				Option.getOrUndefined(AsyncResult.error(queries.endpoint)) === "unavailable"
 			if (props._tag === "Endpoint") {
+				const action = endpoint?.active === true ? "pause" : "resume"
+				const busy = sendingTest || deliveryAction !== null
 				const history = Option.getOrUndefined(AsyncResult.value(queries.history))
 				const historyError =
 					AsyncResult.isFailure(queries.history) || history?.more._tag === "Failed"
@@ -690,13 +757,27 @@ export const Webhooks = Html.component({
 						focus: true,
 						breadcrumb: [Anchor(h, "/webhooks").children("Webhooks")],
 						actions:
-							endpointMissing || endpoint?.active !== true
+							endpointMissing || endpoint === undefined
 								? []
 								: [
 										Button(h, { variant: "outline", size: "sm" })
-											.disabled(sendingTest)
-											.on("click", WebhooksMessage.ClickedSendTest())
-											.children(sendingTest ? "Sending test…" : "Send test delivery"),
+											.disabled(busy)
+											.on("click", WebhooksMessage.ClickedDeliveryAction({ action }))
+											.children(
+												deliveryAction === "pause"
+													? "Pausing…"
+													: deliveryAction === "resume"
+														? "Resuming…"
+														: action === "pause"
+															? "Pause deliveries"
+															: "Resume deliveries",
+											),
+										endpoint.active
+											? Button(h, { variant: "outline", size: "sm" })
+													.disabled(busy)
+													.on("click", WebhooksMessage.ClickedSendTest())
+													.children(sendingTest ? "Sending test…" : "Send test delivery")
+											: null,
 									],
 					}),
 					AsyncResult.isInitial(queries.endpoint) ? Loading(h, "Loading webhook endpoint…") : null,
@@ -714,6 +795,7 @@ export const Webhooks = Html.component({
 						: [
 								h.p.children(`Status ${endpoint.status}`),
 								endpoint.name === "" ? null : h.p.children(endpoint.name),
+								deliveryActionError === null ? null : Callout(h, "error", [deliveryActionError]),
 								testUnconfirmed
 									? Callout(h, "error", [
 											"Could not confirm the test delivery. Check delivery history before sending another test.",
@@ -835,6 +917,7 @@ export const Webhooks = Html.component({
 			ListDeliveries.layer,
 			ReadDelivery.layer,
 			CreateWebhook.layer,
+			ChangeDeliveryStatus.layer,
 			ReloadWebhook.layer,
 			SendWebhookTest.layer,
 		]),
