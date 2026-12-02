@@ -106,13 +106,12 @@ export const makeFileStoreMemory = (options?: { readonly scope?: string }) => {
 				online,
 				Effect.sync(() => {
 					const bytes = objects.get(fileContentKey(scope, fileId))
-					return bytes === undefined
-						? null
-						: Stream.make(
-								range === undefined
-									? bytes
-									: bytes.subarray(range.offset, range.offset + range.length),
-							)
+					if (bytes === undefined) {
+						return null
+					}
+					const selected =
+						range === undefined ? bytes : bytes.subarray(range.offset, range.offset + range.length)
+					return Stream.sync(() => selected.slice())
 				}),
 			),
 		read: (fileId, range) =>
