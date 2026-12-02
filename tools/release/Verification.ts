@@ -1437,10 +1437,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		file: suite.providerCredentials,
 		requiredClauses: AGENT_HARNESSES,
 		promise:
-			"Stop a Session at its model spend limit without dispatching another provider request, then continue after raising the limit",
+			"Stop a Session at its model spend limit, preserve files written before the stop, and continue after raising the limit",
 		surfaces: ["api"],
 		boundary:
-			"Authenticated HTTP, production Workers, SQLite Durable Objects and native containers. The provider fixture checks the selected request and zero dispatches after the limit; independent reads verify the ledger and retained history.",
+			"Authenticated HTTP, production Workers, SQLite Durable Objects and native containers. The provider fixture counts dispatches before and after the stop. Independent HTTP reads verify the ledger, retained history, and exact downloadable file bytes.",
 	},
 	...(["sdk", "cli", "yaml", "mcp"] as const).map((surface): Journey => ({
 		id: `session-spend-limit-${surface}`,
