@@ -261,6 +261,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "This journey exercises the dashboard's setup form and one-time secret display",
 	},
 	{
+		id: "browser-outbound-webhook-destination",
+		group: "browser",
+		file: suite.browserOutboundWebhook,
+		promise:
+			"Move an existing webhook to a corrected receiver after a redirect and an unconfirmed save, preserving subscriptions, signing, and delivery history",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome, production HTTP and domain handlers, a concurrent independent SDK update, and exact captured receiver requests with signature verification.",
+		notApplicable: "This journey exercises the dashboard destination editor",
+	},
+	{
 		id: "browser-outbound-webhook-delivery-controls",
 		group: "browser",
 		file: suite.browserOutboundWebhook,

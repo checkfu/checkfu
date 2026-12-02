@@ -25,7 +25,7 @@ const decodeCreation = Schema.decodeUnknownSync(
 )
 
 it.skipIf(!required && !chrome)(
-	"recovers webhook setup after a lost reply and diagnoses real delivery outcomes in Chrome",
+	"recovers webhook setup and destination changes after lost replies and diagnoses real delivery outcomes in Chrome",
 	{
 		timeout: 60_000,
 		tags: [
@@ -33,11 +33,13 @@ it.skipIf(!required && !chrome)(
 			"browser-outbound-webhook",
 			"browser-outbound-webhook-setup",
 			"browser-outbound-webhook-delivery-controls",
+			"browser-outbound-webhook-destination",
 		],
 	},
 	async () => {
 		assert.ok(chrome)
 		const target = "https://hooks.example.com/private-route?key=synthetic-key"
+		const movedTarget = "https://events.example.org/new-receiver?key=synthetic-next"
 		let status = 204
 		const received: Array<{ readonly status: number; readonly request: WebhookHttpRequest }> = []
 		const harness = makePiDurableTestLayer(
@@ -84,9 +86,28 @@ it.skipIf(!required && !chrome)(
 						}> = []
 						let lost = false
 						let resumeRequests = 0
+						const destinationUpdates: Array<unknown> = []
 						const dashboardFetch: typeof fetch = async (input, init) => {
 							const request = new Request(input, init)
 							const pathname = new URL(request.url).pathname
+							if (request.method === "POST" && /^\/v1\/webhooks\/[^/]+$/u.test(pathname)) {
+								destinationUpdates.push(await request.clone().json())
+								if (destinationUpdates.length === 1) {
+									return Response.json(
+										{
+											error: { type: "invalid_request", message: "Receiver setup is incomplete." },
+										},
+										{ status: 400 },
+									)
+								}
+								const response = await fetchApi(request)
+								expect(response.ok).toBe(true)
+								await response.body?.cancel()
+								return Response.json(
+									{ error: { type: "service_unavailable", message: "Destination reply lost." } },
+									{ status: 503 },
+								)
+							}
 							if (request.method === "POST" && pathname === "/v1/webhooks") {
 								const body: unknown = await request.clone().json()
 								const response = await fetchApi(request)
@@ -289,6 +310,58 @@ it.skipIf(!required && !chrome)(
 										),
 									).toBe(false)
 									expect(received.map((delivery) => delivery.status)).toEqual([204, 302])
+
+									await click("button", "Edit destination")
+									await until(
+										() =>
+											evaluate<boolean>(
+												`document.querySelector('#webhook-destination')?.value === ${JSON.stringify(target)}`,
+											),
+										"the saved destination in the editor",
+									)
+									await fill("#webhook-destination", "http://events.example.org/receiver")
+									await see("Enter a public HTTPS URL.")
+									expect(
+										await evaluate<boolean>(
+											`document.querySelector('form[aria-label="Edit destination"] button[type="submit"]')?.disabled === true`,
+										),
+									).toBe(true)
+									expect(destinationUpdates).toEqual([])
+									await fill("#webhook-destination", movedTarget)
+
+									// Another client changes the subscription while the destination draft is open.
+									await owner.webhooks.update(endpoint.id, {
+										description: "Updated by the operations team",
+										event_types: ["session.status_idled", "session.outputs_recorded"],
+									})
+									await click("button", "Save destination")
+									await see("Receiver setup is incomplete.")
+									expect((await owner.webhooks.retrieve(endpoint.id)).url).toBe(target)
+									expect(
+										await evaluate<boolean>(
+											`document.querySelector('#webhook-destination')?.value === ${JSON.stringify(movedTarget)}`,
+										),
+									).toBe(true)
+									await click("button", "Save destination")
+									await see("Webhook destination saved.")
+									await see("events.example.org")
+									await see("Status Disabled after a redirect")
+									const moved = await owner.webhooks.retrieve(endpoint.id)
+									expect(moved).toMatchObject({
+										id: endpoint.id,
+										url: movedTarget,
+										description: "Updated by the operations team",
+										event_types: ["session.status_idled", "session.outputs_recorded"],
+										status: "disabled_redirect",
+										secret_revision: endpoint.secret_revision,
+									})
+									expect(destinationUpdates).toEqual([{ url: movedTarget }, { url: movedTarget }])
+									expect(await evaluate<string>("document.body.innerText")).not.toContain(
+										"synthetic-next",
+									)
+									await openLink("/webhooks")
+									await see("events.example.org · Updated by the operations team")
+									await openLink(path)
 									status = 204
 									await click("button", "Resume deliveries")
 									await see("Status Active")
@@ -308,6 +381,16 @@ it.skipIf(!required && !chrome)(
 									await click("button", "Send test delivery")
 									await see("Accepted by receiver")
 									expect(received.map((delivery) => delivery.status)).toEqual([204, 302, 204])
+									const movedDelivery = received[2]
+									assert.ok(movedDelivery)
+									expect(movedDelivery.request.url).toBe(movedTarget)
+									expect(
+										await verifyWebhookSignature(
+											movedDelivery.request.body,
+											movedDelivery.request.headers,
+											signature,
+										),
+									).toBe(true)
 									await openLink(path)
 									await click("button", "Pause deliveries")
 									await see("Status Paused")
