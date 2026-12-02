@@ -71,6 +71,32 @@ try {
 	)
 	assert.equal(effectId, first.id)
 
+	const webhook = await client.waitForPending(
+		await client.webhooks.create({
+			url: "https://hooks.example.com/reading",
+			event_types: ["session.status_idled"],
+		}),
+	)
+	await client.webhooks.pause(webhook.id)
+	await assert.rejects(
+		client.webhooks.update(webhook.id, { url: "http://events.example.org/reading" }),
+		{ status: 400 },
+	)
+	assert.equal((await client.webhooks.retrieve(webhook.id)).url, webhook.url)
+	const newDestination = "https://events.example.org/reading"
+	await client.webhooks.update(webhook.id, { url: newDestination })
+	const persistedWebhook = await fetch(`${baseUrl}/v1/webhooks/${webhook.id}`, {
+		headers: { authorization: `Bearer ${apiKey}` },
+	})
+	assert.equal(persistedWebhook.status, 200)
+	const moved = await persistedWebhook.json()
+	assert.equal(moved.id, webhook.id)
+	assert.equal(moved.url, newDestination)
+	assert.equal(moved.status, "paused")
+	assert.deepEqual(moved.event_types, webhook.event_types)
+	assert.equal(moved.secret_revision, webhook.secret_revision)
+	assert.equal("signing_secret" in moved, false)
+
 	const vault = await client.waitForPending(
 		await client.vaults.create({ display_name: "Installed SDK vault" }),
 	)
