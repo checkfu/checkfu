@@ -1247,7 +1247,7 @@ it.for(AGENT_HARNESSES)(
 
 it.for(AGENT_HARNESSES)(
 	"starts the same Automation by real cron and signed webhook using %s",
-	{ concurrent: true, tags: ["harness-automation-triggers"], timeout: 300_000 },
+	{ concurrent: true, tags: ["acceptance", "harness-automation-triggers"], timeout: 300_000 },
 	async (harness, context) => {
 		Object.assign(context.task.meta, { contractClause: harness })
 		await verifyAutomationTriggers(

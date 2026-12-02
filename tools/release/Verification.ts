@@ -2163,9 +2163,13 @@ export const groups = (group: Group) => {
 		cwd,
 		script,
 		tagsFilter:
-			group === "coding-sdk-mcp" || group === "coding-cli-yaml" || group === "automation-triggers"
-				? selected.map((journey) => journey.id).join(" || ")
-				: "acceptance",
+			group === "harnesses"
+				? "acceptance && !harness-automation-triggers"
+				: group === "coding-sdk-mcp" ||
+					  group === "coding-cli-yaml" ||
+					  group === "automation-triggers"
+					? selected.map((journey) => journey.id).join(" || ")
+					: "acceptance",
 		files: [...files].map((file) => {
 			if (!file.startsWith(`${cwd}/`)) {
 				throw new Error(`Verification file ${file} is outside the runner directory ${cwd}`)
