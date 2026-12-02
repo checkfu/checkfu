@@ -135,6 +135,7 @@ class GetAgentScope extends Query.Service<GetAgentScope>()("dashboard/GetSession
 
 const SessionsMessage = UiSchema.TaggedEnum({
 	ChangedStatus: { value: Schema.String },
+	ChangedTitle: { value: Schema.String },
 	Searched: { title: Schema.String },
 	ClearedSearch: {},
 	ToggleAgentFilter: {},
@@ -159,7 +160,10 @@ class ReloadSessions extends Command.Service<ReloadSessions>()("dashboard/Reload
 const Sessions = Html.component({
 	name: "Sessions",
 	props: SessionsProps,
-	model: Schema.Struct({ agentFilterOpen: Schema.Boolean }),
+	model: Schema.Struct({
+		agentFilterOpen: Schema.Boolean,
+		titleDraft: Schema.NullOr(Schema.Struct({ value: Schema.String, applied: Schema.String })),
+	}),
 	message: SessionsMessage,
 	restore: false,
 	queries: {
@@ -185,7 +189,7 @@ const Sessions = Html.component({
 		},
 	},
 }).make({
-	init: () => ({ agentFilterOpen: false }),
+	init: () => ({ agentFilterOpen: false, titleDraft: null }),
 	update: {
 		ClickedLink: ($, { href }) => $.run(Navigate.make({ href })),
 		ChangedStatus: ($, { value }) =>
@@ -198,8 +202,10 @@ const Sessions = Html.component({
 					}),
 				}),
 			),
+		ChangedTitle: ($, { value }) =>
+			$.evolve({ titleDraft: { value, applied: $.props.title ?? "" } }),
 		Searched: ($, { title }) =>
-			$.run(
+			$.evolve({ titleDraft: null }).run(
 				Navigate.make({
 					href: sessionListHref({
 						...$.props,
@@ -209,7 +215,7 @@ const Sessions = Html.component({
 				}),
 			),
 		ClearedSearch: ($) =>
-			$.run(
+			$.evolve({ titleDraft: null }).run(
 				Navigate.make({ href: sessionListHref({ ...$.props, page: undefined, title: undefined }) }),
 				HtmlCommand.focus(TitleSearch, () => Component.noop),
 			),
@@ -246,6 +252,8 @@ const Sessions = Html.component({
 			props.agent === undefined
 				? undefined
 				: hrefWith(`/agents/${encodeURIComponent(props.agent)}`, { version: props.agent_version })
+		const appliedTitle = props.title ?? ""
+		const title = model.titleDraft?.applied === appliedTitle ? model.titleDraft.value : appliedTitle
 		const result = Option.getOrUndefined(AsyncResult.value(page))
 		const error = Option.getOrUndefined(AsyncResult.error(page))
 		const link = (href: string) => SessionsMessage.ClickedLink({ href })
@@ -306,7 +314,8 @@ const Sessions = Html.component({
 												enterkeyhint: "search",
 												maxlength: String(MAX_TITLE_LENGTH),
 											})
-											.value(props.title ?? ""),
+											.value(title)
+											.on("input", ({ value }) => SessionsMessage.ChangedTitle({ value })),
 									],
 								),
 								Button(h, { type: "submit", variant: "outline" }).children("Search"),

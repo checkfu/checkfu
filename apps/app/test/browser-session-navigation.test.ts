@@ -353,12 +353,17 @@ it.skipIf(!required && !chrome)(
 											const field = document.querySelector('#session-list-title')
 											if (!field) return false
 											field.focus()
-											field.value = ""
+											field.select()
 											return document.activeElement === field
 										})()`),
 									"the Session title field",
 								)
 								await send("Input.insertText", { text })
+								const displayed = await evaluate<string>(
+									`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() =>
+										resolve(document.querySelector('#session-list-title').value))))`,
+								)
+								expect(displayed, "search text survives browser input reconciliation").toBe(text)
 								await click("main form[role='search'] button", "Search")
 							}
 							await click("main nav[aria-label='Pages'] a", "Older")
@@ -370,21 +375,25 @@ it.skipIf(!required && !chrome)(
 									evaluate<boolean>(`(() => {
 										const query = new URLSearchParams(location.search)
 										return query.get('title') === 'river map' && query.get('status') === 'idle' &&
-											!query.has('page') && document.querySelector('tbody')?.innerText.includes('River Maps')
+											!query.has('page')
 									})()`),
-								"an older match on the first filtered page",
+								"the saved title search with its status filter and reset cursor",
 							)
+							await until(
+								() =>
+									apiRequests.slice(beforeSearch).some(({ url }) => {
+										const { pathname, searchParams } = new URL(url)
+										return (
+											pathname === "/v1/sessions" &&
+											searchParams.get("title") === "river map" &&
+											searchParams.get("statuses") === "idle" &&
+											!searchParams.has("page")
+										)
+									}),
+								"the server-side title search",
+							)
+							await row("River Maps")
 							expect(await evaluate<number>("document.querySelectorAll('tbody tr').length")).toBe(1)
-							const searches = apiRequests.slice(beforeSearch).map(({ url }) => new URL(url))
-							expect(
-								searches.some(
-									({ pathname, searchParams }) =>
-										pathname === "/v1/sessions" &&
-										searchParams.get("title") === "river map" &&
-										searchParams.get("statuses") === "idle" &&
-										!searchParams.has("page"),
-								),
-							).toBe(true)
 							await viewport(390)
 							const narrowResult = await evaluate<{
 								height: number

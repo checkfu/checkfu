@@ -1274,7 +1274,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Read pinned Agent names and revisions, search saved Session titles, filter by agent and status, and return to the same history",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome finds a title absent from the first unfiltered page with a server request that retains status and drops the cursor. It restores the query after visiting the Session. The same journey verifies archived Agent lookup, revision labels and narrow detail layout.",
+			"Chrome preserves typed search text through browser input reconciliation, then finds an older title with a server request that retains status and drops the cursor. It restores the query after visiting the Session. The same journey verifies archived Agent lookup, revision labels and narrow detail layout.",
 	},
 	{
 		id: "session-title-search-clients",
