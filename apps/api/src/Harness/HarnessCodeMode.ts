@@ -145,14 +145,12 @@ const codeMode = (options: Config) => {
 								if (result.kind === "paused") {
 									throw new Error("Scripts can only call tools allowed without approval.")
 								}
-								if (result.result.structuredOutput !== undefined) {
-									return result.result.structuredOutput
-								}
-								const text = modelToolText(result.result, result.truncated)
 								if (result.result.isError) {
-									throw new Error(text)
+									throw new Error(modelToolText(result.result, result.truncated))
 								}
-								return text
+								return result.result.structuredOutput !== undefined
+									? result.result.structuredOutput
+									: modelToolText(result.result, result.truncated)
 							},
 						},
 					},
