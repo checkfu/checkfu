@@ -570,7 +570,7 @@ const ArtifactDetail = Html.component({
 					["Updated", timeAgo(artifact.updated_at)],
 				]),
 				ArtifactFiles(h, {
-					key: artifactPath(artifact.id, pinned, path),
+					key: artifact.id,
 					onEmit: {
 						Unauthorized: ({ returnTo }) => Message.RecoverSession({ signedOut: true, returnTo }),
 					},

@@ -1,9 +1,10 @@
-import { DataTable } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
+import { color, font, radius, screen, space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, Router, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
+import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
 import { byteSize, downloadUrl, fileView, previewable } from "../artifact-view.ts"
 import { styles } from "../artifact-styles.ts"
@@ -18,6 +19,53 @@ import { actionLink, routeLink } from "../effect-ui/Collection.ts"
 import { artifactPath } from "../effect-ui/Navigation.ts"
 import { DashboardRoute } from "../effect-ui/routes.ts"
 import { valueOf, errorOf } from "../effect-ui/query-result.ts"
+
+const filesStyles = stylex.create({
+	browser: {
+		display: "grid",
+		gridTemplateColumns: {
+			default: "minmax(0, 1fr)",
+			[screen.md]: "minmax(0, 2fr) minmax(0, 3fr)",
+		},
+		alignItems: "start",
+		gap: space.lg,
+	},
+	pane: { display: "grid", minWidth: 0, gap: space.sm },
+	filter: { width: "100%", minWidth: 0 },
+	list: {
+		maxHeight: { default: "14rem", [screen.md]: "24rem" },
+		overflowY: "auto",
+		overscrollBehavior: "contain",
+		listStyle: "none",
+		margin: 0,
+		padding: space.xs,
+		borderWidth: 1,
+		borderStyle: "solid",
+		borderColor: color.border,
+		borderRadius: radius.lg,
+	},
+	entry: {
+		display: "grid",
+		gridTemplateColumns: "minmax(0, 1fr) auto",
+		alignItems: "start",
+		gap: space.sm,
+		padding: space.sm,
+		borderRadius: radius.md,
+		textDecoration: "none",
+		fontSize: font.xs,
+		color: color.foreground,
+		backgroundColor: { default: null, ":hover": color.muted },
+	},
+	active: {
+		backgroundColor: color.muted,
+		fontWeight: 600,
+	},
+	path: {
+		fontFamily: font.mono,
+		overflowWrap: "anywhere",
+	},
+	empty: { padding: space.md },
+})
 
 const patchArtifactSearch = (id: string, version: number | undefined, path: string | undefined) =>
 	Router.patchSearch(
@@ -103,6 +151,7 @@ const ArtifactFilesProps = Schema.Struct({
 const FilesEvents = UiSchema.TaggedEnum({ Unauthorized: { returnTo: Schema.String } })
 const Message = UiSchema.TaggedEnum({
 	ChangedVersion: { value: Schema.String },
+	ChangedSearch: { text: Schema.String },
 	Go: {},
 	Latest: {},
 	ClickedFile: { path: Schema.String },
@@ -110,10 +159,17 @@ const Message = UiSchema.TaggedEnum({
 })
 type Message = typeof Message.Type
 
+const VersionDraft = Schema.Struct({ base: Schema.NullOr(Schema.Finite), value: Schema.String })
+const versionInput = (
+	{ artifact, version }: typeof ArtifactFilesProps.Type,
+	draft: typeof VersionDraft.Type | null,
+) => (draft?.base === (version ?? null) ? draft.value : String(version ?? artifact.version))
+const pathKey = (path: string) => path.normalize().toUpperCase()
+
 export const ArtifactFiles = Html.component({
 	name: "ArtifactFiles",
 	props: ArtifactFilesProps,
-	model: Schema.Struct({ draft: Schema.NullOr(Schema.String) }),
+	model: Schema.Struct({ draft: Schema.NullOr(VersionDraft), search: Schema.String }),
 	message: Message,
 	events: FilesEvents,
 	restore: false,
@@ -131,12 +187,14 @@ export const ArtifactFiles = Html.component({
 	},
 })
 	.make({
-		init: () => ({ draft: null }),
+		init: () => ({ draft: null, search: "" }),
 		update: {
-			ChangedVersion: ($, { value }) => $.evolve({ draft: value }),
+			ChangedVersion: ($, { value }) =>
+				$.evolve({ draft: { base: $.props.version ?? null, value } }),
+			ChangedSearch: ($, { text }) => $.evolve({ search: text }),
 			Go: ($) => {
-				const { artifact, path, version } = $.props
-				const selected = Number($.model.draft ?? version ?? artifact.version)
+				const { artifact, path } = $.props
+				const selected = Number(versionInput($.props, $.model.draft))
 				return !Number.isSafeInteger(selected) || selected < 1 || selected > artifact.version
 					? $.model
 					: $.evolve({ draft: null }).run(patchArtifactSearch(artifact.id, selected, path))
@@ -156,13 +214,17 @@ export const ArtifactFiles = Html.component({
 						)
 					: $.model,
 		},
-		view: (h, { draft }) => {
+		view: (h, { draft, search }) => {
 			const { artifact, path, version: pinned } = h.props
 			const version = pinned ?? artifact.version
 			const files =
 				version === artifact.version ? artifact.files : valueOf(h.queries.history)?.files
 			const error = errorOf(h.queries.history)
 			const selected = files?.find((file) => file.path === path)
+			const needle = pathKey(search.trim())
+			const matching = (files ?? []).filter(
+				(file) => needle === "" || pathKey(file.path).includes(needle),
+			)
 			return h.section.attrs(sx(styles.section)).children(
 				h.div.attrs(sx(styles.toolbar)).children(
 					h.h2.attrs(sx(ui.label)).children("Files"),
@@ -184,7 +246,7 @@ export const ArtifactFiles = Html.component({
 											max: String(artifact.version),
 											required: "",
 										})
-										.value(draft ?? String(version))
+										.value(versionInput(h.props, draft))
 										.on("input", ({ value }) => Message.ChangedVersion({ value })),
 								],
 							),
@@ -201,55 +263,67 @@ export const ArtifactFiles = Html.component({
 					? error !== undefined
 						? Callout(h, "error", [error.signedOut ? "Sign in to continue." : error.message])
 						: h.p.attrs({ role: "status", ...sx(ui.controlHint) }).children("Loading…")
-					: [
-							DataTable(h, {
-								rows: files,
-								rowKey: (file) => file.path,
-								empty: "This version has no files.",
-								columns: [
-									{
-										key: "path",
-										heading: "Path",
-										cell: (file) =>
-											routeLink<Message>(
-												h,
-												artifactPath(artifact.id, pinned, file.path),
-												Message.ClickedFile({ path: file.path }),
-											)
-												.attrs({
-													"aria-current": file.path === path ? "true" : undefined,
-													...sx(styles.detailsLink, file.path === path && styles.selectedFile),
-												})
-												.children(file.path),
-									},
-									{
-										key: "type",
-										heading: "Type",
-										style: ui.codeMuted,
-										cell: (file) => file.content_type,
-									},
-									{
-										key: "size",
-										heading: "Size",
-										style: ui.muted,
-										cell: (file) => byteSize(file.size),
-									},
-								],
-							}),
-							path === undefined
-								? null
-								: selected === undefined
-									? Callout(h, "info", [
-											`v${version} has no file at `,
-											h.span.attrs(sx(ui.code)).children(path),
-											".",
-										])
-									: Preview(h, {
-											key: JSON.stringify([version, path]),
+					: h.div.attrs(sx(filesStyles.browser)).children(
+							h.div.attrs(sx(filesStyles.pane)).children(
+								files.length === 0
+									? h.p.attrs(sx(ui.controlHint)).children("This version has no files.")
+									: Input(h, { style: filesStyles.filter })
+											.attrs({
+												type: "search",
+												"aria-label": "Filter files by path",
+												placeholder: "Filter files by path",
+											})
+											.value(search)
+											.on("input", ({ value }) => Message.ChangedSearch({ text: value })),
+								files.length === 0
+									? null
+									: h.ul
+											.attrs({ "aria-label": "Artifact file paths", ...sx(filesStyles.list) })
+											.children(
+												matching.length === 0
+													? h.li
+															.attrs({ role: "status", ...sx(ui.controlHint, filesStyles.empty) })
+															.children("No files match this path.")
+													: matching.map((file) =>
+															h.li.key(file.path).children(
+																routeLink<Message>(
+																	h,
+																	artifactPath(artifact.id, pinned, file.path),
+																	Message.ClickedFile({ path: file.path }),
+																)
+																	.attrs({
+																		"aria-current": file.path === path ? "true" : undefined,
+																		...sx(
+																			filesStyles.entry,
+																			file.path === path && filesStyles.active,
+																		),
+																	})
+																	.children(
+																		h.span.attrs(sx(filesStyles.path)).children(file.path),
+																		h.span.attrs(sx(ui.muted)).children(byteSize(file.size)),
+																	),
+															),
+														),
+											),
+							),
+							h.section.attrs({ "aria-label": "File preview", ...sx(filesStyles.pane) }).children(
+								selected !== undefined
+									? Preview(h, {
+											key: JSON.stringify([version, selected.path]),
 											props: { id: artifact.id, version, file: selected },
 											onEmit: { Unauthorized: () => Message.CheckedSession({ signedOut: true }) },
-										}),
-						],
+										})
+									: path !== undefined
+										? Callout(h, "info", [
+												`v${version} has no file at `,
+												h.span.attrs(sx(ui.code, filesStyles.path)).children(path),
+												".",
+											])
+										: files.length === 0
+											? null
+											: h.p.attrs(sx(ui.controlHint)).children("Select a file to preview it."),
+							),
+						),
 			)
 		},
 	})

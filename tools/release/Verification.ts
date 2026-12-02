@@ -41,6 +41,7 @@ const suite = {
 	automationEditRetryBrowser: "apps/app/test/browser-automation-edit-retry.test.ts",
 	codingBrowser: "apps/app/test/browser-coding-journey.test.ts",
 	browserFiles: "apps/app/test/browser-file-upload.test.ts",
+	browserArtifactFiles: "apps/app/test/browser-artifact-files.test.ts",
 	browserInbound: "apps/app/test/browser-inbound-delivery.test.ts",
 	browserOutboundWebhook: "apps/app/test/browser-outbound-webhook.test.ts",
 	browserLinearAutomation: "apps/app/test/browser-linear-automation.test.ts",
@@ -1227,6 +1228,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Chrome file picker; production dashboard Worker and HTTP/domain; independent SDK byte download; not agent execution",
 		notApplicable:
 			"Only the dashboard has a browser file picker; API and installed clients have separate file-transfer coverage",
+	},
+	{
+		id: "browser-artifact-files",
+		group: "browser",
+		file: suite.browserArtifactFiles,
+		promise: "Find a file by path and preview its exact bytes across saved Artifact versions",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome opens the Artifact from its catalog, filters its manifest, keeps the preview beside the file list on wider screens and stacked at narrow widths, and reloads a pinned version link. An independent SDK read and observed requests verify the file identity and version.",
+		notApplicable:
+			"File layout, live manifest filtering and browser history are dashboard behavior",
 	},
 	{
 		id: "browser-saved-file-search",
