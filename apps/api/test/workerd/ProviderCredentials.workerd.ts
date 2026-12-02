@@ -447,18 +447,19 @@ describe("Agent model credentials through public clients", () => {
 		)
 	}
 
-	it.for([
-		{ harness: "pi", model: "gpt-4o-mini" },
-		{ harness: "codex", model: "gpt-5.4" },
-	] as const)(
+	it.for(AGENT_HARNESSES.map((harness) => ({ harness, ...credentialHarnesses[harness] })))(
 		"enforces a saved model spend limit against real upstream dispatch for $harness",
 		{ timeout: 180_000, tags: ["acceptance", "harness-session-spend-limit"] },
-		async ({ harness, model }, { task }) => {
+		async ({ harness, model, provider: providerId, endpoint }, { task, onTestFinished }) => {
 			Object.assign(task.meta, { contractClause: harness })
-			if (!worker || !provider || !environmentId) {
+			if (!worker || !custody || !provider || !messages || !environmentId) {
 				throw new Error("The model spend limit fixture did not start.")
 			}
 			const baseUrl = worker.baseUrl
+			const calls = custody.calls
+			const responses = provider.requests
+			const messageRequests = messages.calls
+			const upstreamCount = () => responses.length + messageRequests.length
 			const api = piSessionHelpers({
 				baseUrl: () => baseUrl,
 				agentId: () => "",
@@ -467,21 +468,26 @@ describe("Agent model credentials through public clients", () => {
 			const credentialId = ProviderCredentialId.make(
 				`pcrd_${crypto.randomUUID().replaceAll("-", "")}`,
 			)
-			const credential = await api.apiJson(`/v1/provider_credentials/${credentialId}`, {
+			const key = `session-spend-fixture-${harness}`
+			const credentialPath = `/v1/provider_credentials/${credentialId}`
+			const credential = await api.apiJson(credentialPath, {
 				method: "PUT",
-				body: {
-					provider: "openai",
-					display_name: "Reading list fixture",
-					key: "reading-list-test-key",
-				},
+				body: { provider: providerId, display_name: "Reading list fixture", key },
 			})
-			expect([200, 201]).toContain(credential.status)
+			expect(credential.status).toBe(200)
+			onTestFinished(async () => {
+				expect((await api.apiFetch(credentialPath, { method: "DELETE" })).status).toBe(204)
+			})
+			const requests = () =>
+				calls.filter(
+					({ authorization, apiKey }) => authorization === `Bearer ${key}` || apiKey === key,
+				)
 			const agent = await api.createResource("/v1/agents", {
 				name: "Reading list helper",
 				harness,
 				model: { id: model, provider_credential_id: credentialId },
 			})
-			const before = provider.requests.length
+			const before = upstreamCount()
 			const session = await api.createResource("/v1/sessions", {
 				agent: agent.id,
 				environment_id: environmentId,
@@ -521,21 +527,48 @@ describe("Agent model credentials through public clients", () => {
 			}
 
 			await stopAtLimit(1)
-			expect(provider.requests).toHaveLength(before)
+			expect(upstreamCount()).toBe(before)
+			expect(requests()).toEqual([])
 			expect(await receipts()).toMatchObject({ status: 200, body: { data: [] } })
 			await setLimit(1_000_000)
-			expect(provider.requests).toHaveLength(before)
-			const prompt = "Review the list again."
-			expect(await api.replyAfterTurn(session.id, prompt, 2)).toBe(`Echo: ${prompt}`)
-			expect(provider.requests).toHaveLength(before + 1)
-			const spent = await api.apiJson<{ readonly known_cost_micro_usd: number | null }>(usagePath)
-			expect(spent.status).toBe(200)
-			const total = spent.body.known_cost_micro_usd
+			expect(upstreamCount()).toBe(before)
+			expect(requests()).toEqual([])
+			const prompt = `Review the titles with ${harness}.`
+			const reply = endpoint === openAIEndpoint ? `Echo: ${prompt}` : credentialReply
+			expect(
+				(
+					await api.apiJson(`${path}/events`, {
+						method: "POST",
+						body: { events: [userMessage(prompt)] },
+					})
+				).status,
+			).toBe(200)
+			const publishedReplies = async () =>
+				(await api.listAllEvents(session.id))
+					.filter(({ type }) => type === "agent.message")
+					.map(({ content }) => content?.[0]?.text)
+			await expect.poll(publishedReplies, { timeout: 45_000 }).toEqual([reply])
+			expect(upstreamCount()).toBe(before + 1)
+			expect(
+				requests().map(({ url, body }) => [url?.split("?")[0], body.includes(prompt)]),
+			).toEqual([[endpoint, true]])
+			const spent = async () => {
+				const result = await api.apiJson<{ readonly known_cost_micro_usd: number | null }>(
+					usagePath,
+				)
+				expect(result.status).toBe(200)
+				return result.body.known_cost_micro_usd
+			}
+			await expect.poll(spent).toBeGreaterThan(0)
+			const total = await spent()
 			if (typeof total !== "number" || total <= 0) {
 				throw new Error("The successful provider reply did not settle a positive cost.")
 			}
+			await expect.poll(receipts).toMatchObject({
+				status: 200,
+				body: { data: [{ provider: providerId, status: "settled", turn: 2 }] },
+			})
 			const settled = await receipts()
-			expect(settled).toMatchObject({ body: { data: [{ status: "settled", turn: 2 }] } })
 			await setLimit(total)
 			const refused = await api.apiJson(`${path}/events`, {
 				method: "POST",
@@ -543,11 +576,9 @@ describe("Agent model credentials through public clients", () => {
 			})
 			expect(refused.status).toBe(200)
 			await stopAtLimit(3)
-			expect(provider.requests).toHaveLength(before + 1)
+			expect(upstreamCount()).toBe(before + 1)
 			expect(await receipts()).toEqual(settled)
-			expect(
-				(await api.listAllEvents(session.id)).filter(({ type }) => type === "agent.message"),
-			).toMatchObject([{ content: [{ type: "text", text: `Echo: ${prompt}` }] }])
+			expect(await publishedReplies()).toEqual([reply])
 		},
 	)
 
