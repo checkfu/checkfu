@@ -44,7 +44,7 @@ import { createInMemoryPiDurableBackend } from "./helpers/InMemoryPiBackend.ts"
 import { VaultsTestLive } from "./helpers/VaultsHarness.ts"
 
 describe("Anthropic Messages refusals and stream errors", () => {
-	it("keeps a published Anthropic refusal in the next turn's model context through the real Messages codec", async () => {
+	it("keeps an Anthropic refusal public and omits the refused exchange from the next Messages request", async () => {
 		let fetchCalls = 0
 		const sentRequests: Array<{
 			readonly messages: ReadonlyArray<{ readonly role: string; readonly content: unknown }>
@@ -327,12 +327,12 @@ describe("Anthropic Messages refusals and stream errors", () => {
 					])
 					expect(fetchCalls).toBe(2)
 
-					const turn2Messages = sentRequests[1]?.messages ?? []
-					const assistantTurn1 = turn2Messages.find((m) => m.role === "assistant")
-					expect(assistantTurn1).toBeDefined()
-					expect(JSON.stringify(assistantTurn1?.content)).toContain(DEFAULT_REFUSAL_TEXT)
-					expect(JSON.stringify(assistantTurn1?.content)).not.toContain("Safety policy refusal.")
-					expect(turn2Messages.map((m) => m.role)).toEqual(["user", "assistant", "user"])
+					expect(sentRequests[1]?.messages).toMatchObject([
+						{
+							role: "user",
+							content: [{ type: "text", text: "queued-before-idle\nsafe follow-up" }],
+						},
+					])
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {
@@ -594,12 +594,12 @@ describe("Anthropic Messages refusals and stream errors", () => {
 
 					yield* sendAndSettle(apiFetch, session.id, ["follow up after sensitive"], 2)
 					expect(fetchCalls).toBe(2)
-					const turn2Messages = sentRequests[1]?.messages ?? []
-					expect(turn2Messages.map((m) => m.role)).toEqual(["user", "assistant", "user"])
-					expect(JSON.stringify(turn2Messages[1]?.content)).toContain(DEFAULT_REFUSAL_TEXT)
-					expect(JSON.stringify(turn2Messages[1]?.content)).not.toContain(
-						"Provider stopped with: sensitive",
-					)
+					expect(sentRequests[1]?.messages).toMatchObject([
+						{
+							role: "user",
+							content: [{ type: "text", text: "queued follow-up\nfollow up after sensitive" }],
+						},
+					])
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {
