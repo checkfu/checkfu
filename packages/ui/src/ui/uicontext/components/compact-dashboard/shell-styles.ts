@@ -35,10 +35,9 @@ export const shellStyles = stylex.create({
 		gridColumn: "1",
 	},
 	group: {
-		display: "flex",
-		flexDirection: { default: "row", [screen.md]: "column" },
+		display: { default: "contents", [screen.md]: "flex" },
+		flexDirection: "column",
 		gap: space.xs,
-		alignItems: { default: "center", [screen.md]: "stretch" },
 	},
 	groupLabel: {
 		display: { default: "none", [screen.md]: "block" },
@@ -62,14 +61,14 @@ export const shellStyles = stylex.create({
 	},
 
 	nav: {
-		display: "flex",
+		display: { default: "grid", [screen.md]: "flex" },
 		flex: "1",
 		gridColumn: "1 / -1",
 		gridRow: "2",
+		gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 7rem), 1fr))",
 		minWidth: 0,
-		gap: space.md,
-		overflowX: { default: "auto", [screen.md]: "visible" },
-		flexDirection: { default: "row", [screen.md]: "column" },
+		gap: { default: space.xs, [screen.md]: space.md },
+		flexDirection: "column",
 	},
 	footer: {
 		gridColumn: "2",
@@ -95,12 +94,12 @@ export const shellStyles = stylex.create({
 	},
 	link: {
 		display: "flex",
-		height: 32,
+		height: { default: 36, [screen.md]: 32 },
 		flexShrink: 0,
 		alignItems: "center",
-		gap: space.md,
+		gap: { default: space.sm, [screen.md]: space.md },
 		borderRadius: radius.md,
-		paddingInline: space.md,
+		paddingInline: { default: space.sm, [screen.md]: space.md },
 		fontSize: font.control,
 		color: { default: color.mutedText, ":hover": color.foreground },
 		backgroundColor: { default: null, ":hover": color.muted },
