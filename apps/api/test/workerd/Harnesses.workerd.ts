@@ -42,6 +42,7 @@ import {
 	productJourneyRepoText,
 	productModels,
 	runProductJourney,
+	startHandoffMcpServer,
 } from "./HarnessProductJourney.ts"
 import {
 	restartedApprovalCall,
@@ -1166,7 +1167,7 @@ for (const { surface, harness } of [
 		`authors and completes an Automation handoff through ${surface} using ${harness}`,
 		{ tags: ["acceptance", `harness-automation-handoff-${surface}`], timeout: 300_000 },
 		async ({ signal, task }) => {
-			const externalMcp = await startFakeMcpServer(null, { modern: true })
+			const externalMcp = await startHandoffMcpServer()
 			let management: Awaited<ReturnType<typeof codingMcpClient>> | undefined
 			try {
 				await runProductJourney(

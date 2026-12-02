@@ -45,6 +45,7 @@ export const startFakeMcpServer = async (
 		readonly onToolCall?: (count: number) => void
 		readonly readIssue?: (id: string) => string | undefined | Promise<string | undefined>
 		readonly richResults?: boolean
+		readonly structuredReport?: boolean
 	} = {},
 ): Promise<FakeMcpServer> => {
 	const calls: Array<RecordedMcpToolCall> = []
@@ -76,6 +77,23 @@ export const startFakeMcpServer = async (
 							...(args.caption ? [{ type: "text" as const, text: mcpSampleCaption }] : []),
 						],
 						...(args.caption ? { structuredContent: mcpSampleStructure } : {}),
+					}
+				},
+			)
+		}
+		if (options.structuredReport === true) {
+			server.registerTool(
+				"report",
+				{
+					description: "Read the handoff report status.",
+					inputSchema: z.object({}),
+					outputSchema: z.object({ status: z.string(), count: z.number() }),
+				},
+				(args) => {
+					recordCall({ tool: "report", arguments: args, token, session: session() })
+					return {
+						content: [{ type: "text", text: "Report status." }],
+						structuredContent: { status: "ready", count: 42 },
 					}
 				},
 			)
