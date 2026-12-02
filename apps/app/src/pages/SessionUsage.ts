@@ -7,6 +7,7 @@ import { Command, Component, Query, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema, Stream } from "effect"
+import { sessionDetails } from "../session-details-api.ts"
 import { ApiError, apiRequest, checkfu, errorMessage } from "../api.ts"
 import { collectionError, CollectionError } from "../effect-ui/Collection.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
@@ -39,9 +40,9 @@ const styles = stylex.create({
 		alignItems: "center",
 		gap: space.md,
 	},
-	row: { display: "flex", gap: space.md },
+	row: { display: "flex", flexWrap: "wrap", gap: space.sm },
 })
-type Usage = Awaited<ReturnType<typeof checkfu.sessions.usage>>
+type Usage = Awaited<ReturnType<typeof sessionDetails.usage>>
 const Usage = Schema.declare<Usage>(
 	(value): value is Usage =>
 		typeof value === "object" && value !== null && "requests_started" in value,
@@ -55,7 +56,7 @@ class ReadUsage extends Query.Service<ReadUsage>()("dashboard/ReadSessionUsage",
 }) {
 	static readonly layer = this.toLayer(({ sessionId }) =>
 		Effect.tryPromise({
-			try: (signal) => checkfu.sessions.usage(sessionId, signal),
+			try: (signal) => sessionDetails.usage(sessionId, signal),
 			catch: collectionError,
 		}),
 	)
@@ -246,8 +247,9 @@ export const SessionUsage = Html.component({
 								data.requests_started === 0
 									? "No model requests have been recorded for this session."
 									: `Recording since ${data.recorded_since ?? "the first recorded request"}. ${data.requests_started - data.requests_settled} pending; ${data.unpriced_requests} unpriced; ${data.unreported_usage_requests} without reported token usage.`,
-								" The subtotal excludes pending and unpriced requests, earlier usage, infrastructure and tool charges. Estimates use the price saved with each request.",
-								` ${providerReceiptScope}`,
+								expanded
+									? ` The subtotal excludes pending and unpriced requests, earlier usage, infrastructure and tool charges. Estimates use the price saved with each request. ${providerReceiptScope}`
+									: null,
 							),
 				limit === undefined || data === undefined || data.unpriced_requests === 0
 					? null

@@ -740,11 +740,11 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.automationPreviewBrowser,
 		promise:
-			"Draft and preview a schedule that crosses daylight saving before setup, then save it with the first Agent and Environment",
+			"Author a recurring schedule, switch to on demand without losing the original task, and follow the resulting session",
 		surfaces: ["ui"],
-		notApplicable: "The dashboard previews upcoming firings in the unsaved form",
+		notApplicable: "The dashboard previews unsaved firings and updates visible run history",
 		boundary:
-			"Chrome uses two timezones and checks an invalid timezone clears the preview; known UTC instants and a separate HTTP read verify the saved schedule",
+			"Chrome checks exact UTC instants across daylight saving, an invalid timezone, and the weekly editor. Independent HTTP reads verify the persisted schedule, preserved task, and linked session after one accepted run with a stale initial history read.",
 	},
 	{
 		id: "browser-automation-edit-retry",
@@ -1164,10 +1164,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "browser-memory-create",
 		group: "browser",
 		file: suite.browserMemory,
-		promise: "Create a store and open the newly saved memory in Chrome",
+		promise: "Correct an invalid path, then open the newly saved memory in Chrome",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome, dashboard Worker and HTTP/domain; an independent SDK read confirms the store, note identity, path and exact content",
+			"Chrome verifies that an invalid path stays in the form before any write. The production HTTP handlers save the corrected path, and an independent SDK read checks the store, note identity, and exact content.",
 		notApplicable: "Opening the new entry is a dashboard navigation behavior",
 	},
 	{
@@ -1240,10 +1240,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browserSessionNavigation,
 		promise:
-			"Return to the same filtered session list page after opening, inspecting and reloading a session",
+			"Find the conversation and session tools across viewport sizes, then return to the same filtered session list page after reloading",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome, built dashboard, production HTTP handlers and saved sessions; the response page size is limited to one to exercise the real cursor",
+			"Chrome checks the conversation and inspector at desktop and narrow widths. Production HTTP persists the sessions, and limiting the page to one entry exercises the real cursor.",
 		notApplicable: "The session breadcrumb and browser URL belong to the dashboard",
 	},
 	{

@@ -1,6 +1,7 @@
 import { automationProjectFiles } from "@checkfu/authoring/document"
 import { archiveProject, downloadProject } from "./agent-export.ts"
-import { ApiError, checkfu, deploymentApiUrl } from "./api.ts"
+import { ApiError, checkfu } from "./api.ts"
+import { deploymentApiUrl } from "./deployment-api-url.ts"
 
 const requireExportDependency = <T>(read: Promise<T>, unavailable: string) =>
 	read.catch((error: unknown) => {

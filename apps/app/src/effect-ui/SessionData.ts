@@ -1,6 +1,7 @@
 import type { JsonSession, JsonSessionEvent, SessionMessagePreview } from "@checkfu/sdk/client"
 import { Command, Query, UiSchema } from "@effect/ui"
 import { Effect, Option, Queue, Schema, Stream } from "effect"
+import { sessionDetails } from "../session-details-api.ts"
 import { checkfu } from "../api.ts"
 import { EventBatch } from "../event-tail.ts"
 import { watchSessionActivity } from "../session-live.ts"
@@ -146,7 +147,7 @@ export const followSession = (sessionId: string, after: number) =>
 						}),
 						open: (cursor) => new EventSource(checkfu.sessions.streamUrl(sessionId, cursor)),
 						storedCursor: () => newest,
-						mayRetry: (signal) => checkfu.sessions.probe(sessionId, signal),
+						mayRetry: (signal) => sessionDetails.probe(sessionId, signal),
 						onPreview: (preview: SessionMessagePreview | undefined) =>
 							emit(SessionActivity.Preview({ preview: preview ?? null })),
 						onConnection: (state) =>

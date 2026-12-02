@@ -4,10 +4,10 @@ import { shortId, timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, UiSchema } from "@effect/ui"
+import { Command, Component, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
-import { Effect, Schema } from "effect"
+import { Effect, Schema, Stream } from "effect"
 import { checkfu, errorMessage, isAcceptedReceipt, isSignedOut, newIdempotencyKey } from "../api.ts"
 import { firingLabel, messageOf } from "../automation-labels.ts"
 import { GetAgent } from "../effect-ui/AgentReads.ts"
@@ -16,16 +16,44 @@ import {
 	GetAutomation,
 	ListAutomationRuns,
 	ReloadAutomation,
+	ReloadAutomationRuns,
 } from "../effect-ui/AutomationReads.ts"
 import { actionLink, CatalogChanged, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { SessionsChanged } from "../effect-ui/SessionCache.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { signInSearch } from "../return-to.ts"
+import { GetWorkspaceEnvironment } from "../effect-ui/WorkspaceData.ts"
 import { automationInputs } from "./AutomationInputs.ts"
 
 const styles = stylex.create({
-	main: { display: "flex", flexDirection: "column", gap: space.xl },
+	main: { display: "flex", flexDirection: "column", gap: space.xxl, marginTop: space.xl },
+	overview: {
+		display: "grid",
+		gap: space.xl,
+		alignItems: "start",
+		gridTemplateColumns: {
+			default: "minmax(0, 1fr)",
+			"@media (min-width: 61rem)": "minmax(0, 1fr) minmax(15rem, 0.65fr)",
+		},
+	},
+	panel: {
+		display: "flex",
+		flexDirection: "column",
+		gap: space.lg,
+		minWidth: 0,
+		border: `1px solid ${color.border}`,
+		borderRadius: radius.lg,
+		padding: space.xl,
+	},
+	panelTitle: { fontWeight: 600, letterSpacing: "-0.015em" },
+	actions: {
+		display: "flex",
+		flexWrap: "wrap",
+		gap: space.md,
+		borderTop: `1px solid ${color.border}`,
+		paddingTop: space.lg,
+	},
 	stack: { display: "flex", flexDirection: "column", gap: space.md },
 	row: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: space.md },
 	pre: {
@@ -55,9 +83,11 @@ const Receipt = Schema.Struct({ change: Change, signedOut: Schema.Boolean })
 const Message = UiSchema.TaggedEnum({
 	Link: { href: Schema.String },
 	Retry: {},
+	RefreshRuns: {},
 	MoreRuns: {},
 	Edit: {},
 	Closed: {},
+	Saved: {},
 	Change: { action: Action, version: Schema.NullOr(Schema.Finite) },
 	Changed: { queuedRun: Schema.NullOr(Schema.Finite), action: Action },
 	Accepted: { receipt: Receipt },
@@ -90,7 +120,7 @@ class ApplyAction extends Command.Service<ApplyAction>()("dashboard/ApplyAutomat
 						const result = await checkfu.automations.run(id, key ?? newIdempotencyKey())
 						return Message.Changed({
 							action,
-							queuedRun: result.listed === null ? result.run : null,
+							queuedRun: result.run,
 						})
 					}
 					case "pause":
@@ -187,6 +217,24 @@ export const Automation = Html.component({
 			query: ListAutomationRuns,
 			args: ({ props, model }) => (model.edit === null ? props : undefined),
 		},
+		pinnedAgent: {
+			query: GetAgent,
+			args: ({ queries }) => {
+				const automation = valueOf(queries.automation)
+				return automation === undefined
+					? undefined
+					: { id: automation.agent.id, version: automation.agent.version }
+			},
+			dropPrevious: true,
+		},
+		environment: {
+			query: GetWorkspaceEnvironment,
+			args: ({ queries }) => {
+				const automation = valueOf(queries.automation)
+				return automation === undefined ? undefined : { id: automation.environment_id }
+			},
+			dropPrevious: true,
+		},
 		agent: {
 			query: GetAgent,
 			args: ({ model, queries }) => {
@@ -211,9 +259,22 @@ export const Automation = Html.component({
 			runKey: null,
 			queuedRun: null,
 		}),
+
+		subscriptions: ({ props, model, queries }) => [
+			model.queuedRun !== null &&
+				model.edit === null &&
+				errorOf(queries.runs)?.signedOut !== true &&
+				valueOf(queries.runs)?.items.some(({ run }) => run === model.queuedRun) !== true &&
+				Subscription.make("automation-run-visibility", [props.id, model.queuedRun], () =>
+					Stream.fromIterable([500, 1000, 2000, 4000, 8000]).pipe(
+						Stream.mapEffect((delay) => Effect.sleep(delay).pipe(Effect.as(Message.RefreshRuns()))),
+					),
+				),
+		],
 		update: {
 			Link: ($, { href }) => $.run(Navigate.make({ href })),
 			Retry: ($) => $.run(ReloadAutomation.make($.props)),
+			RefreshRuns: ($) => $.run(ReloadAutomationRuns.make($.props)),
 			MoreRuns: ($) => $.loadMore("runs"),
 			Edit: ($) => {
 				const edit = valueOf($.queries.automation)
@@ -225,6 +286,7 @@ export const Automation = Html.component({
 					: $.evolve({ edit, error: null })
 			},
 			Closed: ($) => $.evolve({ edit: null }).run(ReloadAutomation.make($.props)),
+			Saved: ($) => $.evolve({ edit: null }),
 			Change: ($, { action, version }) => {
 				const automation = valueOf($.queries.automation)
 				if (
@@ -304,16 +366,16 @@ export const Automation = Html.component({
 			const runs = valueOf(h.queries.runs)
 			const runError = errorOf(h.queries.runs)
 			const renderRuns = (zone: string) =>
-				h.section.attrs({ "aria-label": "Runs", ...sx(styles.stack) }).children(
+				h.section.attrs({ "aria-label": "Runs", ...sx(styles.panel) }).children(
 					h.div.attrs(sx(styles.row)).children(
-						h.h2.attrs(sx(ui.label, ui.fill)).children("Runs"),
+						h.h2.attrs(sx(styles.panelTitle, ui.fill)).children("Run history"),
 						Button(h, { size: "sm", variant: "outline" })
 							.disabled(h.queries.runs.waiting)
-							.on("click", Message.Retry())
+							.on("click", Message.RefreshRuns())
 							.children(runError === undefined ? "Refresh runs" : "Retry runs"),
 					),
 					runError === undefined ? null : Callout(h, "error", [runError.message]),
-					runs === undefined
+					runs === undefined || (runError !== undefined && runs.items.length === 0)
 						? runError === undefined
 							? h.p.attr("role", "status").children("Loading runs…")
 							: null
@@ -342,8 +404,8 @@ export const Automation = Html.component({
 										heading: "Session",
 										cell: ({ session_id, error }) =>
 											session_id === null
-												? h.span.attrs(sx(ui.muted)).children(error?.message ?? "—")
-												: link(`/sessions/${encodeURIComponent(session_id)}`, shortId(session_id)),
+												? h.span.attrs(sx(ui.muted)).children(error?.message ?? "No session")
+												: link(`/sessions/${encodeURIComponent(session_id)}`, "Open session"),
 									},
 									{
 										key: "when",
@@ -364,6 +426,8 @@ export const Automation = Html.component({
 			const archived = automation.status === "archived"
 			const busy = model.pending || model.receipt !== null
 			const agent = valueOf(h.queries.agent)
+			const pinned = valueOf(h.queries.pinnedAgent)
+			const environment = valueOf(h.queries.environment)
 			const newer =
 				agent !== undefined &&
 				agent.archived_at === null &&
@@ -418,7 +482,7 @@ export const Automation = Html.component({
 					accessory: [
 						Chip(
 							h,
-							automation.status,
+							capitalize(automation.status),
 							archived ? "gray" : automation.status === "active" ? "green" : "yellow",
 						),
 					],
@@ -427,28 +491,10 @@ export const Automation = Html.component({
 						: {
 								actions: [
 									Button(h, { size: "sm", variant: "outline" })
-										.disabled(model.exporting)
-										.on("click", Message.Export())
-										.children(model.exporting ? "Exporting…" : "Export as code"),
-									action("run", "Run now", "default"),
-									...(automation.status === "active"
-										? [
-												actionLink(
-													h,
-													endpoint,
-													Message.Link({ href: endpoint }),
-													"outline",
-												).children("Connect endpoint"),
-											]
-										: []),
-									automation.status === "paused"
-										? action("resume", "Resume", "outline")
-										: action("pause", "Pause", "outline"),
-									Button(h, { size: "sm", variant: "outline" })
 										.disabled(busy)
 										.on("click", Message.Edit())
 										.children("Edit"),
-									action("archive", "Archive", "destructive"),
+									action("run", "Run now", "default"),
 								],
 							}),
 				}),
@@ -456,70 +502,113 @@ export const Automation = Html.component({
 					model.error === null ? null : Callout(h, "error", [model.error]),
 					stillQueued
 						? Callout(h, "info", [
-								`Run #${queued} is queued and will appear under Runs once it starts.`,
+								`Run #${queued} is queued and will appear in run history once it starts.`,
 							])
 						: null,
 					model.edit !== null
 						? Editor(h, {
 								props: { initial: model.edit, seed: null },
-								onEmit: { Closed: () => Message.Closed(), Saved: () => Message.Closed() },
+								onEmit: { Closed: () => Message.Closed(), Saved: () => Message.Saved() },
 								fallback: () => h.p.attr("role", "status").children("Loading automation editor…"),
 							})
 						: [
 								guidance === undefined ? null : Callout(h, "info", [guidance]),
-								DescriptionList(h, [
-									...Description(h, "Agent", [
-										link(
-											hrefWith(`/agents/${encodeURIComponent(automation.agent.id)}`, {
-												version: automation.agent.version,
-											}),
-											shortId(automation.agent.id),
-										),
-										" ",
-										h.span.attrs(sx(ui.muted)).children(`pinned to v${automation.agent.version}`),
-										" ",
-										newer === undefined ? null : action("repin", `Use v${newer}`, "outline", newer),
-									]),
-									...Description(h, "Environment", [
-										link(
-											`/environments/${encodeURIComponent(automation.environment_id)}`,
-											shortId(automation.environment_id),
-										),
-									]),
-									...Description(
-										h,
-										"Schedule",
-										automation.schedule === null
-											? [h.span.attrs(sx(ui.muted)).children("On demand")]
-											: [
-													h.span.attrs(sx(ui.code)).children(automation.schedule.expression),
-													" ",
-													h.span.attrs(sx(ui.muted)).children(zone),
-												],
-									),
-									...Description(h, "Next runs", [
-										automation.upcoming_runs_at.length === 0
-											? "None"
-											: h.ul.children(
-													automation.upcoming_runs_at.map((at) =>
-														h.li.key(at).children(firingLabel(at, zone)),
-													),
+								h.div.attrs(sx(styles.overview)).children(
+									renderRuns(zone),
+									h.section
+										.attrs({ "aria-label": "Automation configuration", ...sx(styles.panel) })
+										.children(
+											h.h2.attrs(sx(styles.panelTitle)).children("Configuration"),
+											DescriptionList(h, [
+												...Description(
+													h,
+													"Trigger",
+													automation.schedule === null
+														? ["On demand"]
+														: [
+																h.div
+																	.attrs(sx(styles.stack))
+																	.children(
+																		h.code
+																			.attrs(sx(ui.code))
+																			.children(automation.schedule.expression),
+																		h.span.attrs(sx(ui.hint)).children(zone),
+																	),
+															],
 												),
-									]),
-									...Description(h, "Runs", [String(automation.run_count)]),
-									...Description(h, "Last run", [
-										automation.last_run_at === null ? "Never" : timeAgo(automation.last_run_at),
-									]),
-									...Description(h, "Created", [timeAgo(automation.created_at)]),
-								]),
-								automationInputs(h, automation, link),
+												...Description(h, "Agent", [
+													link(
+														hrefWith(`/agents/${encodeURIComponent(automation.agent.id)}`, {
+															version: automation.agent.version,
+														}),
+														pinned?.name ?? shortId(automation.agent.id),
+													),
+													" ",
+													h.span
+														.attrs(sx(ui.muted))
+														.children(`pinned to v${automation.agent.version}`),
+													newer === undefined
+														? null
+														: action("repin", `Use v${newer}`, "outline", newer),
+												]),
+												...Description(h, "Environment", [
+													link(
+														`/environments/${encodeURIComponent(automation.environment_id)}`,
+														environment?.name ?? shortId(automation.environment_id),
+													),
+												]),
+											]),
+											automation.upcoming_runs_at.length === 0
+												? null
+												: h.div
+														.attrs({ "aria-label": "Upcoming runs", ...sx(styles.stack) })
+														.children(
+															h.h3.attrs(sx(ui.label)).children("Next runs"),
+															h.ul.children(
+																automation.upcoming_runs_at.map((at) =>
+																	h.li
+																		.key(at)
+																		.children(
+																			h.time.attr("datetime", at).children(firingLabel(at, zone)),
+																		),
+																),
+															),
+														),
+											archived
+												? null
+												: h.div
+														.attrs({
+															role: "group",
+															"aria-label": "Automation actions",
+															...sx(styles.actions),
+														})
+														.children(
+															automation.status === "active"
+																? actionLink(
+																		h,
+																		endpoint,
+																		Message.Link({ href: endpoint }),
+																		"outline",
+																	).children("Connect endpoint")
+																: null,
+															Button(h, { size: "sm", variant: "outline" })
+																.disabled(model.exporting)
+																.on("click", Message.Export())
+																.children(model.exporting ? "Exporting…" : "Export as code"),
+															automation.status === "paused"
+																? action("resume", "Resume", "outline")
+																: action("pause", "Pause", "outline"),
+															action("archive", "Archive", "destructive"),
+														),
+										),
+								),
 								h.section
 									.attrs(sx(styles.stack))
 									.children(
-										h.h2.attrs(sx(ui.label)).children("Message"),
+										h.h2.attrs(sx(styles.panelTitle)).children("Message"),
 										h.pre.attrs(sx(styles.pre)).children(messageOf(automation)),
 									),
-								renderRuns(zone),
+								automationInputs(h, automation, link),
 							],
 				),
 			)
@@ -531,6 +620,8 @@ export const Automation = Html.component({
 			ListAutomationRuns.layer,
 			ReloadAutomation.layer,
 			GetAgent.layer,
+			GetWorkspaceEnvironment.layer,
+			ReloadAutomationRuns.layer,
 			ApplyAction.layer,
 			CheckAction.layer,
 			Export.layer,

@@ -11,7 +11,9 @@ import { Command, Component, Query, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
-import { apiRequest, checkfu, errorMessage } from "../api.ts"
+import { sessionDetails } from "../session-details-api.ts"
+import { apiRequest, errorMessage } from "../api.ts"
+import { listModels } from "../model-search-api.ts"
 import { CollectionError, collectionError } from "../effect-ui/Collection.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import {
@@ -97,7 +99,7 @@ class FindModels extends Query.InfiniteService<FindModels>()("dashboard/FindSess
 	static readonly layer = this.toLayer(({ value, harness }, cursor) =>
 		Effect.tryPromise({
 			try: async (signal) => ({
-				...(await checkfu.models.list(value, harness, Option.getOrUndefined(cursor), signal)),
+				...(await listModels(value, harness, Option.getOrUndefined(cursor), signal)),
 				cursor: Option.getOrNull(cursor),
 			}),
 			catch: collectionError,
@@ -112,7 +114,7 @@ class ChangeRuntime extends Command.Service<ChangeRuntime>()("dashboard/ChangeSe
 	static readonly layer = this.toLayer(({ sessionId, harness, model }) =>
 		Effect.promise(async () => {
 			try {
-				await checkfu.sessions.selectRuntime(sessionId, { harness, model })
+				await sessionDetails.selectRuntime(sessionId, { harness, model })
 				return null
 			} catch (error) {
 				return errorMessage(error)

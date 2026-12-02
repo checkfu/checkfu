@@ -196,7 +196,12 @@ const sidebar = [
 	},
 ]
 
-const styles = stylex.create({ logo: { height: 20, width: "auto" } })
+const sidebarGroups = [
+	{ label: "Work", entries: sidebar.slice(0, 4) },
+	{ label: "Resources", entries: sidebar.slice(4, 7) },
+	{ label: "Connections", entries: sidebar.slice(7) },
+]
+const styles = stylex.create({ logo: { height: 22, width: "auto", display: "block" } })
 const icon = <M>(h: Html.H<M>, path: string) =>
 	h.svg
 		.attrs({
@@ -521,6 +526,7 @@ export const Dashboard = Html.component({
 				}
 			}
 			return h.div.attrs(sx(shellStyles.root)).children(
+				h.a.attrs({ href: "#dashboard-main", ...sx(shellStyles.skip) }).children("Skip to content"),
 				h.aside.attrs(sx(shellStyles.sidebar)).children(
 					h.div
 						.attrs(sx(shellStyles.brand))
@@ -530,17 +536,27 @@ export const Dashboard = Html.component({
 								.children(Logo(h, styles.logo)),
 						),
 					h.nav.attrs({ "aria-label": "Main", ...sx(shellStyles.nav) }).children(
-						sidebar.map(({ href, destination, title, glyph }) => {
-							const current = active === href || active.startsWith(`${href}/`)
-							return h.a
-								.key(href)
-								.attrs({
-									href: destination ?? href,
-									"aria-current": current ? "page" : undefined,
-									...sx(shellStyles.link, current && shellStyles.current),
-								})
-								.children(icon(h, glyph), title)
-						}),
+						sidebarGroups.map(({ label, entries }) =>
+							h.div
+								.key(label)
+								.attrs({ role: "group", "aria-label": label, ...sx(shellStyles.group) })
+								.children(
+									h.span
+										.attrs({ "aria-hidden": "true", ...sx(shellStyles.groupLabel) })
+										.children(label),
+									entries.map(({ href, destination, title, glyph }) => {
+										const current = active === href || active.startsWith(`${href}/`)
+										return h.a
+											.key(href)
+											.attrs({
+												href: destination ?? href,
+												"aria-current": current ? "page" : undefined,
+												...sx(shellStyles.link, current && shellStyles.current),
+											})
+											.children(icon(h, glyph), title)
+									}),
+								),
+						),
 					),
 					h.div.attrs(sx(shellStyles.footer)).children(
 						Button(h, { variant: "ghost", size: "icon-sm" })
@@ -561,7 +577,7 @@ export const Dashboard = Html.component({
 							.children(icon(h, "M10 5H5v14h5m-1-7h12m-4-4 4 4-4 4")),
 					),
 				),
-				h.main.attrs(sx(shellStyles.main)).children(
+				h.main.attrs({ id: "dashboard-main", tabindex: "-1", ...sx(shellStyles.main) }).children(
 					signOutError === null ? null : Callout(h, "error", [signOutError]),
 					(!ready && !recoveringWebhook) || AsyncResult.isFailure(session) ? sessionStatus() : null,
 					ready || recoveringWebhook ? content() : null,

@@ -1,6 +1,7 @@
 import { Command, Query } from "@effect/ui"
 import { Effect, Option, Schema } from "effect"
-import { apiRequest, checkfu, deploymentApiUrl } from "../api.ts"
+import { apiRequest, checkfu } from "../api.ts"
+import { deploymentApiUrl } from "../deployment-api-url.ts"
 import { pageBindings } from "../inbound-endpoints.ts"
 import { CollectionError, CatalogChanged, collectionError } from "./Collection.ts"
 
