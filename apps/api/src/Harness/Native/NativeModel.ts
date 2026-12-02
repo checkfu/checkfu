@@ -3,10 +3,15 @@ import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { emptyTokenCounts } from "@checkfu/domain/Usage/UsageTypes"
 import type { NativeStepRequest } from "@checkfu/native-harness/protocol"
 import type { ModelPricingSnapshot } from "@checkfu/sdk/ModelUsageLedger"
-import { meteredModelStream, modelRequestCost } from "../ProviderModelUsage.ts"
+import {
+	meteredModelStream,
+	modelRequestCost,
+	modelSpendRefusalResponse,
+} from "../ProviderModelUsage.ts"
 import type { MeteredProvider, ProviderTokenCounts } from "../ProviderModelUsage.ts"
 import { readNativeBody } from "./NativeBody.ts"
 import * as Schema from "effect/Schema"
+import { isModelSpendRefused } from "../../Pi/ModelUsageCalls.ts"
 import type { ModelUsageRecorder, SettleUsageInput } from "../../Pi/ModelUsageCalls.ts"
 import { providerReportedCost } from "../../Pi/PiRequestPricing.ts"
 import type { RuntimeResponsePreview } from "../TurnPreviews.ts"
@@ -336,13 +341,16 @@ export const makeNativeDispatch = (
 	provider: string,
 	scope: Omit<NativeModelScope, "history" | "names" | "startPreview">,
 ) => {
-	let meteringFailed = false
+	let meteringFailure: "budget" | "accounting" | undefined
 	let inFlight = false
 	return async ({ signal, fetchUpstream, stream }: NativeDispatch): Promise<Response> => {
 		if (!scope.active()) {
 			return new Response(null, { status: 403 })
 		}
-		if (inFlight || meteringFailed) {
+		if (meteringFailure === "budget") {
+			return modelSpendRefusalResponse()
+		}
+		if (inFlight || meteringFailure !== undefined) {
 			return new Response(null, { status: 409 })
 		}
 		inFlight = true
@@ -373,9 +381,13 @@ export const makeNativeDispatch = (
 				model: scope.model,
 				pricing_json: JSON.stringify(scope.pricing),
 			})
-		} catch {
-			meteringFailed = true
+		} catch (error) {
 			inFlight = false
+			if (isModelSpendRefused(error)) {
+				meteringFailure = "budget"
+				return modelSpendRefusalResponse()
+			}
+			meteringFailure = "accounting"
 			return new Response(null, { status: 502 })
 		}
 		let settlement: Promise<void> | undefined
@@ -402,7 +414,7 @@ export const makeNativeDispatch = (
 					}
 				})
 				.catch((error: unknown) => {
-					meteringFailed = true
+					meteringFailure = "accounting"
 					throw error
 				})
 				.finally(() => {

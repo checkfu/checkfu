@@ -7,15 +7,43 @@ import { meteredModelStream, providerModelPrice } from "../src/Harness/ProviderM
 import { MAX_NATIVE_REQUEST_BYTES } from "@checkfu/native-harness/protocol"
 import type * as Schema from "effect/Schema"
 import { expect, it, vi } from "vitest"
-import { makeNativeModel } from "../src/Harness/Native/NativeModel.ts"
+import { makeNativeDispatch, makeNativeModel } from "../src/Harness/Native/NativeModel.ts"
 import { makeNativeChat } from "../src/Harness/Native/NativeChat.ts"
 import type { NativeModelScope } from "../src/Harness/Native/NativeModel.ts"
+import { ModelSpendRefused } from "../src/Pi/ModelUsageCalls.ts"
 import { startFakeOpenAIResponsesServer } from "./workerd/FakeOpenAIResponsesServer.ts"
 
 const tool = "cf0_lookup"
 const model = "gpt-5.4"
 const session = "sess_00000000000000000000000000000000"
 const pricing = providerModelPrice("openai", model)
+
+it("returns a terminal refusal to the native SDK when a Session cannot spend", async () => {
+	const signal = AbortSignal.timeout(5000)
+	const begin = vi.fn(async () => {
+		throw new ModelSpendRefused({ reason: "budget_reached" })
+	})
+	const fetchUpstream = vi.fn(async () => new Response())
+	const dispatch = makeNativeDispatch("anthropic", {
+		session,
+		turn: 1,
+		model,
+		pricing,
+		active: () => true,
+		signal,
+		record: { begin, settle: async () => {} },
+		checkpoint: async () => {},
+		observed: () => {},
+	})
+	const send = () => dispatch({ signal, fetchUpstream, stream: (body) => body })
+	for (const response of [await send(), await send()]) {
+		expect(response.status).toBe(403)
+		expect(response.headers.get("x-should-retry")).toBe("false")
+		expect(await response.json()).toMatchObject({ error: { type: "permission_error" } })
+	}
+	expect(begin).toHaveBeenCalledOnce()
+	expect(fetchUpstream).not.toHaveBeenCalled()
+})
 
 it("settles Chat Completions usage from the trailer after the assistant stops", async () => {
 	const frames =

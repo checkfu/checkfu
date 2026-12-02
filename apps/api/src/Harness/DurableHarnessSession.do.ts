@@ -46,6 +46,7 @@ import { cancelOpenCodeOperation } from "./OpenCodeToolPauses.ts"
 import { makeHarnessUsageReceipts } from "./HarnessUsageReceipts.ts"
 import { makeTurnPreviews } from "./TurnPreviews.ts"
 import type { PreviewPacket } from "./TurnPreviews.ts"
+import { ModelSpendRefused } from "../Pi/ModelUsageCalls.ts"
 import type { ModelUsageRecorder } from "../Pi/ModelUsageCalls.ts"
 
 const CODEMODE_LOADER = "CODEMODE_LOADER"
@@ -142,6 +143,9 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 					begin: async (input) => {
 						const result = await run(api.beginModelUsage(input).pipe(Effect.retry({ times: 2 })))
 						if (!result.ok) {
+							if (result.stop_reason !== undefined) {
+								throw new ModelSpendRefused({ reason: result.stop_reason })
+							}
 							throw new Error("Model usage admission refused.")
 						}
 					},

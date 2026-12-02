@@ -17,6 +17,18 @@ const encode = new TextEncoder()
 
 const catalogConfig = { env: {} }
 let catalog: ReturnType<typeof createProviderModels> | undefined
+export const modelSpendRefusalResponse = () =>
+	Response.json(
+		{
+			type: "error",
+			error: {
+				type: "permission_error",
+				message: "Checkfu blocked this model request under the Session spend limit.",
+			},
+		},
+		{ status: 403, headers: { "x-should-retry": "false" } },
+	)
+
 export const providerModelPrice = (provider: string, model: string): ModelPricingSnapshot => {
 	catalog ??= createProviderModels(catalogConfig)
 	const entry = catalog.getModel(provider, model)
