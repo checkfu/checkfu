@@ -74,7 +74,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						replies_only: {
 							type: "boolean",
 							description:
-								"Run Pi turns without advertising or executing tools. Defaults to false.",
+								"Run turns without advertising or executing Checkfu Session tools. Defaults to false.",
 						},
 						harness: {
 							type: "string",
@@ -962,7 +962,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						replies_only: {
 							type: "boolean",
 							description:
-								"Run Pi turns without advertising or executing tools. Defaults to false.",
+								"Run turns without advertising or executing Checkfu Session tools. Defaults to false.",
 						},
 						harness: {
 							type: "string",

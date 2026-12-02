@@ -1495,6 +1495,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Chrome selects the Environment, authors the mounts and tool policy, follows the run, submits the tool result, and opens the saved file preview. Workerd executes the setup script and independent API reads confirm the saved Memory and Artifact.",
 	},
 	{
+		id: "harness-replies-only",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise:
+			"Keep replies-only Agents free of Session tool use across every harness, a restart, and a runtime change",
+		surfaces: ["api"],
+		boundary:
+			"Authenticated HTTP through actual Workers and SDK containers. Independent providers see no Session tools. The BYOH reference keeps metered model access, and the external MCP server receives zero calls.",
+	},
+	{
 		id: "harness-live-previews",
 		feature: "live-reply",
 		group: "harnesses",

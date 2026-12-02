@@ -1304,14 +1304,6 @@ describe("PiSession real Durable Object under workerd", () => {
 		},
 		async () => {
 			const config = { name: "Replies only", model: "gpt-4o-mini", tools: [] }
-			const unsupported = await apiJson("/v1/agents", {
-				method: "POST",
-				body: { ...config, harness: "opencode", replies_only: true },
-			})
-			expect(unsupported.status).toBe(400)
-			expect(unsupported.body).toMatchObject({
-				error: { message: "Replies-only Agents require the Pi harness." },
-			})
 			const agent = await createResource<{
 				readonly id: string
 				readonly version: number
@@ -1327,11 +1319,6 @@ describe("PiSession real Durable Object under workerd", () => {
 				agent: { type: "agent", id: agent.id, version: agent.version },
 				environment_id: environmentId,
 			})
-			const switched = await apiJson(`/v1/sessions/${restricted.id}/runtime`, {
-				method: "POST",
-				body: { harness: "opencode", model: config.model },
-			})
-			expect(switched.status).toBe(400)
 			const original = await createResource<{ readonly id: string }>("/v1/agents", config)
 			const control = await open(original.id)
 			const attemptsByPrompt = new Map<string, number>()
