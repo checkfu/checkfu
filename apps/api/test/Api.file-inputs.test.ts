@@ -276,6 +276,60 @@ describe("Files in a session", () => {
 			}),
 		))
 
+	it("reads File aliases once per selected owner and refreshes readiness on the next list", () =>
+		withSessions((apiFetch, { createSession, upload }) =>
+			Effect.gen(function* () {
+				const shared = yield* upload("shared.txt", "same")
+				const independent = yield* upload("other.txt", "other")
+				const copies = Array.from({ length: MAX_SESSION_FILES - 1 }, (_, index) => ({
+					type: "file",
+					file_id: shared.id,
+					mount_path: `copies/${index}.txt`,
+				}))
+				const other = { type: "file", file_id: independent.id, mount_path: "other.txt" }
+				const resources = [...copies.slice(0, 1), other, ...copies.slice(1)]
+				const session = yield* json<SessionBody>(yield* createSession(resources))
+				const owners = yield* File
+				const checked: Array<string> = []
+				const access = yield* SessionArtifactAccess.pipe(
+					Effect.provideService(File, {
+						...owners,
+						get: (target) =>
+							Effect.suspend(() => {
+								checked.push(typeof target === "string" ? target : target.id)
+								return owners.get(target)
+							}),
+					}),
+				)
+				const list = (path: string | null) =>
+					access.artifactFiles(session.id, UPLOADS, path).pipe(Effect.orDie)
+				const ownersSeen = () => checked.splice(0).toSorted()
+
+				expect(yield* list("unmounted")).toEqual([])
+				expect(ownersSeen()).toEqual([])
+				expect(yield* list("copies")).toEqual(
+					copies.map(({ mount_path }) => ({ path: mount_path, size: 4 })),
+				)
+				expect(ownersSeen()).toEqual([shared.id])
+				expect(yield* list(null)).toEqual(
+					resources.map(({ file_id, mount_path }) => ({
+						path: mount_path,
+						size: file_id === shared.id ? 4 : 5,
+					})),
+				)
+				expect(ownersSeen()).toEqual([independent.id, shared.id].toSorted())
+				expect((yield* request(apiFetch, "DELETE", `/v1/files/${shared.id}`)).status).toBe(200)
+				expect(yield* list(null)).toEqual([{ path: other.mount_path, size: 5 }])
+				expect(ownersSeen()).toEqual([independent.id, shared.id].toSorted())
+				expect(
+					yield* access
+						.artifactRead(session.id, UPLOADS, copies[0]!.mount_path, 0, 4)
+						.pipe(Effect.orDie),
+				).toBeNull()
+				expect(ownersSeen()).toEqual([shared.id])
+			}),
+		))
+
 	it("reads only the selected File owner for a targeted upload lookup", () =>
 		withSessions((_apiFetch, { createSession, upload }) =>
 			Effect.gen(function* () {
