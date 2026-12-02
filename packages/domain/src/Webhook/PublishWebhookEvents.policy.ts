@@ -235,9 +235,12 @@ export const PublishWebhookEventsLive = PublishWebhookEvents.toLayer(
 			}
 			yield* events.publish(publication)
 			if (dispatch !== undefined) {
+				const { event } = trigger
 				const originSessionId =
-					trigger.event._tag === "file.created"
-						? trigger.event.origin_session_id || undefined
+					event._tag === "file.created" ||
+					event._tag === "artifact.created" ||
+					event._tag === "artifact.version_added"
+						? event.origin_session_id || undefined
 						: undefined
 				yield* dispatch(publication, originSessionId).pipe(Effect.orDie)
 			}

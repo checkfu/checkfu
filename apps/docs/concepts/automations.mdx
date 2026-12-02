@@ -133,7 +133,7 @@ platform_triggers:
     dedupe: "{{trigger.body.resource.id}}"
 ```
 
-The workflow can read the event ID at `trigger.body.id`, its event name at `trigger.body.type`, and the affected resource ID at `trigger.body.resource.id`. Events from a run or its session also carry `trigger.body.automation_id`. A `dedupe` reference reuses the first run for a matching scalar value. Missing or unusable values fall back to the event ID. Set `platform_triggers: []` to remove all platform triggers.
+The workflow can read the event ID at `trigger.body.id`, its event name at `trigger.body.type`, and the affected resource ID at `trigger.body.resource.id`. Events from a run, its session, or files and artifacts saved by that session also carry `trigger.body.automation_id`. A `dedupe` reference reuses the first run for a matching scalar value. Missing or unusable values fall back to the event ID. Set `platform_triggers: []` to remove all platform triggers.
 
 Platform events run active automations only. A workflow cannot fire itself or an earlier automation in the same chain. A chain can advance through three platform-triggered runs.
 

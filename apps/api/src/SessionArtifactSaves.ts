@@ -461,6 +461,7 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 									capabilities,
 									made_from,
 									request: "",
+									origin_session_id: sessionId,
 								}),
 							)
 							return saved(added.reply.version, true)
@@ -487,6 +488,7 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 								capabilities,
 								made_from,
 								request: "",
+								origin_session_id: sessionId,
 								reservation,
 							}),
 						)
