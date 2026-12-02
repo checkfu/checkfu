@@ -11,7 +11,12 @@ export const startHandoffMcpServer = () =>
 
 export const productJourneyPrompt = "Build my Checkfu handoff report."
 export const automationTriggerPrompt = "Verify the Automation's Environment and uploaded file."
-export const automationTriggerReply = "The Automation's Environment and upload are ready."
+export const automationWebhookPrompt = "Verify the Automation's notes from the scheduled run."
+export const automationTriggerReply = "The Automation's inputs and tool connection are ready."
+export const automationScheduleNote = "The scheduled run verified the source. ✓\n"
+export const automationWebhookNote = "The signed webhook reused the scheduled notes. ✓\n"
+export const automationScheduleEcho = "scheduled-report"
+export const automationWebhookEcho = "webhook-report"
 export const productModels = {
 	pi: "gpt-4o-mini",
 	opencode: "anthropic/claude-sonnet-5-5",
@@ -71,7 +76,30 @@ const checkEnvironment: Step = {
 	expected: environmentText,
 }
 const readUploadedFile = read("/mnt/session/uploads/source.txt", productJourneyFileText)
-const triggerSteps = [checkEnvironment, readUploadedFile]
+const triggerMemory = (name: string) => `/mnt/memory/trigger-notes/${name}.md`
+const triggerWrite = (name: string, content: string): Step => ({
+	name: "write",
+	input: { path: triggerMemory(name), content },
+	expected: `${name}.md`,
+})
+const triggerEcho = (text: string): Step => ({
+	name: "mcp__trigger_docs__echo",
+	input: { text },
+	expected: `echo:${text}`,
+})
+const scheduleSteps = [
+	checkEnvironment,
+	readUploadedFile,
+	triggerWrite("scheduled", automationScheduleNote),
+	triggerEcho(automationScheduleEcho),
+]
+const webhookSteps = [
+	checkEnvironment,
+	readUploadedFile,
+	read(triggerMemory("scheduled"), automationScheduleNote),
+	triggerWrite("webhook", automationWebhookNote),
+	triggerEcho(automationWebhookEcho),
+]
 const handoffSteps: ReadonlyArray<Step> = [
 	read("/workspace/parity-input/notes.txt", productJourneyRepoText),
 	read("/mnt/skills/handoff/SKILL.md", skillText),
@@ -127,7 +155,7 @@ const handoffSteps: ReadonlyArray<Step> = [
 ]
 
 export const productPrompt = (includes: (prompt: string) => boolean) =>
-	[productJourneyPrompt, automationTriggerPrompt].find(includes)
+	[productJourneyPrompt, automationTriggerPrompt, automationWebhookPrompt].find(includes)
 
 export const productJourneyStep = (
 	resultFor: (
@@ -139,7 +167,12 @@ export const productJourneyStep = (
 ):
 	| { readonly text: string }
 	| { readonly tool: string; readonly input: Schema.JsonObject; readonly id: string } => {
-	const steps = prompt === automationTriggerPrompt ? triggerSteps : handoffSteps
+	const steps =
+		prompt === automationTriggerPrompt
+			? scheduleSteps
+			: prompt === automationWebhookPrompt
+				? webhookSteps
+				: handoffSteps
 	let artifactReply: string | undefined
 	for (const [index, step] of steps.entries()) {
 		const id = `toolu_handoff_${index}`
