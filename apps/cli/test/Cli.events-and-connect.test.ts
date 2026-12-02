@@ -5743,6 +5743,70 @@ print(json.dumps({"rc": p.returncode, "timedOut": timed_out, "output": out.decod
 		)
 	}, 15_000)
 
+	it("preserves complete piped UTF-8 messages independently of read boundaries", async () => {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeTestServer()
+					const encoder = new TextEncoder()
+					const prefix = encoder.encode("Report 雪 😀\r\nSecond message\n")
+					const input = Uint8Array.from([...prefix, 0xff, 0x0a, ...encoder.encode("Do not send\n")])
+					const partitions = [
+						[input],
+						[input.subarray(0, prefix.length), input.subarray(prefix.length)],
+						Array.from(input, (byte) => Uint8Array.of(byte)),
+					]
+					const cases = [
+						...partitions.map((chunks) => ({
+							chunks,
+							expected: ["Report 雪 😀", "Second message"],
+							invalid: true,
+						})),
+						{ chunks: [Uint8Array.of(0xff, 0x0a)], expected: [], invalid: true },
+						{
+							chunks: [Uint8Array.from([...prefix, 0xf0, 0x9f])],
+							expected: ["Report 雪 😀", "Second message"],
+							invalid: true,
+						},
+						{
+							chunks: [encoder.encode("Valid without a newline 😀")],
+							expected: ["Valid without a newline 😀"],
+							invalid: false,
+						},
+					]
+					for (const { chunks, expected, invalid } of cases) {
+						const id = yield* createReadySession(cli)
+						const accepted: Array<string> = []
+						const result = yield* cli.run(["sessions", "connect", "--session-id", id], {
+							stdin: Stream.fromIterable(chunks, { chunkSize: 1 }),
+							interceptFetch: async (next, request) => {
+								if (request.method !== "POST" || !request.url.endsWith("/events")) {
+									return next(request)
+								}
+								const body = (await request.clone().json()) as {
+									readonly events: ReadonlyArray<{
+										readonly content: ReadonlyArray<{ readonly text: string }>
+									}>
+								}
+								const reply = await next(request)
+								expect(reply.ok).toBe(true)
+								for (const { content } of body.events) {
+									accepted.push(...content.map(({ text }) => text))
+								}
+								return reply
+							},
+						})
+						expect(result.exitCode, result.stderr).toBe(invalid ? USAGE_EXIT_CODE : 0)
+						if (invalid) {
+							expect(result.stderr).toContain("stdin is not valid UTF-8.")
+						}
+						expect(accepted).toEqual(expected)
+					}
+				}),
+			),
+		)
+	}, 30_000)
+
 	it.each(["immediately", "late", "with a transport failure"] as const)(
 		"keeps the next turn interruptible after a receipt that arrives %s for the previous turn",
 		async (receiptTiming) => {
