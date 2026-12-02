@@ -88,7 +88,7 @@ const routeClaims = (state: Ledger): ReadonlyArray<number> =>
 	(state.routed !== undefined && pendingRun(state, state.routed) ? [state.routed] : [])
 
 export const canRouteRun = (state: Ledger, run: number): boolean =>
-	pendingRun(state, run) && !routeClaims(state).includes(run)
+	pendingRun(state, run) && !(state.routed_runs?.includes(run) ?? state.routed === run)
 
 export const claimRunRoute = <S extends Ledger>(state: S, run: number): S => ({
 	...state,
