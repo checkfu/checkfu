@@ -13,6 +13,8 @@ export const productJourneyRepoText = "Repository marker REPO-71."
 const skillText = "Skill marker SKILL-52."
 export const productJourneyFileText = "Upload marker UPLOAD-43."
 const memoryText = "Memory marker MEMORY-64."
+const scriptPath = "/workspace/codemode-handoff.txt"
+const scriptResult = "Code Mode completed the handoff check."
 const memoryUpdate = "Remember the finished handoff. ✓\n"
 const environmentText = "Environment setup marker ENV-35."
 const environmentFile = "/tmp/checkfu-handoff-environment.txt"
@@ -60,12 +62,33 @@ const handoffSteps: ReadonlyArray<Step> = [
 	readUploadedFile,
 	read("/mnt/memory/handoff-notes/facts.md", memoryText),
 	{
+		name: "codemode",
+		input: {
+			code: `
+				const memory = await tools.read({ path: "/mnt/memory/handoff-notes/facts.md" })
+				if (!memory.includes(${JSON.stringify(memoryText)})) throw new Error("Missing mounted memory.")
+				await tools.write({ path: ${JSON.stringify(scriptPath)}, content: ${JSON.stringify(scriptResult)} })
+				let refused = false;
+				try { await tools.mcp__orders__lookup({}) } catch { refused = true }
+				if (!refused) throw new Error("Script could use a tool requiring approval.")
+				return ${JSON.stringify(scriptResult)}
+			`,
+		},
+		expected: scriptResult,
+	},
+	read(scriptPath, scriptResult),
+	{
 		name: "write",
 		input: { path: "/mnt/memory/handoff-notes/outcome.md", content: memoryUpdate },
 		expected: "outcome.md",
 	},
 	checkEnvironment,
 	{ name: "mcp__handoff__echo", input: { text: echoText }, expected: `echo:${echoText}` },
+	{
+		name: "tool_search",
+		input: { query: "latest order" },
+		expected: "mcp__orders__lookup",
+	},
 	{ name: "mcp__orders__lookup", input: {}, expected: "needs a person's approval", isError: true },
 	{ name: "handoff_receipt", input: {}, expected: customText },
 	{
@@ -280,6 +303,11 @@ export const runProductJourney = async (
 	await expect.poll(async () => (await stopped()).stop, { timeout: 90_000 }).toBe("end_turn")
 	const events = await listAllEvents(session)
 	expect(events.filter(({ type }) => type === "session.error")).toEqual([])
+	const toolUses = events.filter(({ type }) => type === "agent.tool_use")
+	expect(toolUses.filter(({ name }) => name === "codemode")).toHaveLength(1)
+	expect(
+		toolUses.filter(({ name, input }) => name === "write" && input?.["path"] === scriptPath),
+	).toEqual([])
 	const answer = events.findLast(({ type }) => type === "agent.message")?.content?.[0]?.text ?? ""
 	const artifact = /art_[0-9a-f]{32}/u.exec(answer)?.[0]
 	if (artifact === undefined) {

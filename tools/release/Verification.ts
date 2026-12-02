@@ -1315,7 +1315,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		file: suite.harnesses,
 		requiredClauses: AGENT_HARNESSES,
 		promise:
-			"Run the same Automation for each harness with Environment setup, GitHub, skills, uploads, and a durable Memory write, enforce tool policy, and read the exact Artifact",
+			"Run the same Automation for each harness with Environment setup, GitHub, skills, uploads, durable Memory, Code Mode, and tool search, enforce tool policy, and read the exact Artifact",
 		surfaces: ["api"],
 		boundary:
 			"Authenticated HTTP, real Workers and containers, scripted providers, a Linux setup script, counted MCP and Git calls, unattended OpenAPI refusal, and independent Memory and Artifact reads.",
