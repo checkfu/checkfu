@@ -33,25 +33,20 @@ it.skipIf(!required && !chrome)(
 					const environment = await owner.waitForPending(
 						await owner.environments.create({ name: "Reading list" }),
 					)
-					for (const title of ["River Maps", "Field Notes"]) {
-						await owner.waitForPending(
+					const startSession = async (title: string) =>
+						owner.waitForPending(
 							await owner.sessions.create({
 								agent: agent.id,
 								environment_id: environment.id,
 								title,
 							}),
 						)
+					await startSession("River Maps")
+					for (let index = 1; index <= 24; index++) {
+						await startSession(`Reading note ${index}`)
 					}
-					const dashboardFetch: typeof fetch = (input, init) => {
-						const request = new Request(input, init)
-						const url = new URL(request.url)
-						if (url.pathname !== "/v1/sessions" || request.method !== "GET") {
-							return apiFetch(request)
-						}
-						url.searchParams.set("limit", "1")
-						return apiFetch(new Request(url, request))
-					}
-					await withDashboard(dashboardFetch, (origin) =>
+					await startSession("Field Notes")
+					await withDashboard(apiFetch, (origin) =>
 						withChrome(chrome, async (browser) => {
 							const { evaluate, send } = browser
 							const navigate = (destination: string) =>
@@ -87,6 +82,12 @@ it.skipIf(!required && !chrome)(
 									),
 								"the filtered first page",
 							)
+							expect(await evaluate<number>("document.querySelectorAll('tbody tr').length")).toBe(
+								25,
+							)
+							expect(
+								await evaluate<string>("document.querySelector('tbody').innerText"),
+							).not.toContain("River Maps")
 							await click("main nav[aria-label='Pages'] a", "Older")
 							await until(
 								() =>
@@ -216,7 +217,7 @@ it.skipIf(!required && !chrome)(
 								)
 							await row("Updated reading list")
 							await click("main nav[aria-label='Pages'] a", "Older")
-							await row("Field Notes")
+							await row("River Maps")
 							await scoped(agent.version)
 							await row("Field Notes")
 							const revisionList = await evaluate<string>("location.pathname + location.search")
