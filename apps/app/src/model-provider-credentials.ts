@@ -9,6 +9,7 @@ export const providerNames = {
 	openai: "OpenAI",
 	anthropic: "Anthropic",
 	openrouter: "OpenRouter",
+	deepseek: "DeepSeek",
 } as const
 
 export const isProviderCredentialId = (value: string): value is ProviderCredentialId =>

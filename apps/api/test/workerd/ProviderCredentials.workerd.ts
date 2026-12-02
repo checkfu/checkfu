@@ -46,6 +46,7 @@ const startProviderWorker = (
 
 const openAIEndpoint = "https://api.openai.com/v1/responses"
 const anthropicEndpoint = "https://api.anthropic.com/v1/messages"
+const deepSeekEndpoint = "https://api.deepseek.com/anthropic/v1/messages"
 const openRouterMessagesEndpoint = "https://openrouter.ai/api/v1/messages"
 const openRouterChatEndpoint = "https://openrouter.ai/api/v1/chat/completions"
 
@@ -53,6 +54,7 @@ const startCustodyProxy = async (openAIUrl: string, messagesUrl: string) => {
 	const targets = new Map([
 		[openAIEndpoint, `${openAIUrl}/responses`],
 		[anthropicEndpoint, `${messagesUrl}/v1/messages`],
+		[deepSeekEndpoint, `${messagesUrl}/v1/messages`],
 		[`${anthropicEndpoint}?beta=true`, `${messagesUrl}/v1/messages`],
 		[openRouterMessagesEndpoint, `${messagesUrl}/api/v1/messages`],
 		[`${openRouterMessagesEndpoint}?beta=true`, `${messagesUrl}/api/v1/messages`],
@@ -374,11 +376,26 @@ describe("Agent model credentials through public clients", () => {
 		}
 	}, 30_000)
 
-	it.for(AGENT_HARNESSES)(
-		"uses a saved model credential and refuses its revoked key using %s",
+	it.for([
+		...AGENT_HARNESSES.map((harness) => ({
+			harness,
+			clause: harness,
+			configuration: credentialHarnesses[harness],
+		})),
+		{
+			harness: "deepseek" as const,
+			clause: "deepseek-direct",
+			configuration: {
+				provider: "deepseek" as const,
+				model: "deepseek-flash",
+				endpoint: deepSeekEndpoint,
+			},
+		},
+	])(
+		"uses a saved model credential and refuses its revoked key using $clause",
 		{ timeout: 150_000, tags: ["acceptance", "harness-model-credential-custody"] },
-		async (harness, { task, signal }) => {
-			Object.assign(task.meta, { contractClause: harness })
+		async ({ harness, clause, configuration }, { task, signal }) => {
+			Object.assign(task.meta, { contractClause: clause })
 			if (!worker || !environmentId || !custody || !provider || !messages || !custom) {
 				throw new Error("The harness model credential fixture did not start")
 			}
@@ -388,7 +405,6 @@ describe("Agent model credentials through public clients", () => {
 				agentId: () => "",
 				environmentId: () => "",
 			})
-			const configuration = credentialHarnesses[harness]
 			const id = ProviderCredentialId.make("pcrd_" + crypto.randomUUID().replaceAll("-", ""))
 			const key = `harness-vault-test-${harness}`
 			const credentialPath = `/v1/provider_credentials/${id}`
@@ -417,7 +433,7 @@ describe("Agent model credentials through public clients", () => {
 				messageCalls.length,
 				calls.length,
 			]
-			const firstPrompt = `Read the selected credential's note for ${harness}.`
+			const firstPrompt = `Read the selected credential's note for ${clause}.`
 			const secondPrompt = "Check the same note after selecting Codex."
 			const send = async (prompt: string, turn: number) => {
 				const posted = await api.apiJson(`${path}/events`, {
@@ -466,7 +482,7 @@ describe("Agent model credentials through public clients", () => {
 					return {
 						url: url?.split("?")[0],
 						isSelectedKey:
-							configuration.provider === "anthropic"
+							configuration.provider === "anthropic" || configuration.provider === "deepseek"
 								? apiKey === key && authorization === undefined
 								: authorization === `Bearer ${key}` && apiKey === undefined,
 						hasPrompt: prompt !== undefined && body.includes(prompt),

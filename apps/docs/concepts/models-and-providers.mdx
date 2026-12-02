@@ -3,7 +3,7 @@ title: "Models and providers"
 description: "Choose an Agent's model and set up the providers your deployment calls."
 ---
 
-Each Agent names one model. To configure a compatible model, go to **Vaults** in the dashboard and add a model provider credential. Give each key a name, then choose it in **Model credential** when editing the Agent. You can save several keys for the same provider and select a different key on each Agent.
+Each Agent names one model. To configure a compatible model, go to **Vaults** in the dashboard and add a model provider credential. Give each key a name, then choose it in **Model credential** when editing the Agent. You can save several keys for the same provider and select a different key on each Agent. The DeepSeek harness accepts a saved DeepSeek key for its direct models or an OpenRouter key for its supported routed model.
 
 Changing the selection creates a new Agent version. Sessions use the choice saved on their Agent version. The key is write-only, and Checkfu sends it only to that provider's inference endpoint. Revocation blocks further requests from every Agent version using the key. Servers can also supply default model credentials through environment variables.
 

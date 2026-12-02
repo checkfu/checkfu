@@ -363,7 +363,9 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 											: Redacted.value(credential),
 									baseUrl: openRouter
 										? ((managed ? null : openRouterBaseUrl) ?? DEFAULT_OPENROUTER_BASE_URL)
-										: deepSeekBaseUrl,
+										: managed
+											? null
+											: deepSeekBaseUrl,
 									usage: { session, receipts: receipts.deepSeek },
 								})
 							}
