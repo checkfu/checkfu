@@ -118,6 +118,73 @@ it.each([
 	expect(returned).toBe(count)
 })
 
+it("returns to the same Session after signing in again when the live check receives 401", async () => {
+	const sources: Array<FixtureSource> = []
+	class FixtureSource extends EventTarget {
+		readyState = 1
+		constructor() {
+			super()
+			sources.push(this)
+		}
+		close() {}
+	}
+	vi.stubGlobal("EventSource", FixtureSource)
+	let checking = false
+	let bodyCancelled = false
+	const probes: Array<AbortSignal | null | undefined> = []
+	vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+		const url = new URL(input, "https://dashboard.test")
+		if (url.pathname === eventsPath) {
+			return Response.json({ data: [], next_page: null })
+		}
+		if (checking && url.pathname === `/v1/sessions/${id}`) {
+			probes.push(init?.signal)
+			expect(init?.mode).toBe("same-origin")
+			return new Response(
+				new ReadableStream({
+					cancel: () => {
+						bodyCancelled = true
+					},
+				}),
+				{ status: 401 },
+			)
+		}
+		return Response.json(session)
+	})
+	const startingPath = `/sessions/${id}?details=true&from=%2Fsessions`
+	const page = await mountView(startingPath, (container) =>
+		BrowserHost.mountEffect(
+			SessionDetail,
+			{ sessionId: id, details: true, from: "/sessions" },
+			container,
+		),
+	)
+	try {
+		await waitFor(() => expect(sources).toHaveLength(1), { timeout: 5000 })
+		const [source] = sources
+		if (source === undefined) {
+			throw new Error("The session did not open its event stream.")
+		}
+		checking = true
+		source.readyState = 2
+		await flush(() => {
+			source.dispatchEvent(new Event("error"))
+			source.dispatchEvent(new Event("error"))
+		})
+		await waitFor(() => {
+			const location = new URL(page.location().url, "https://dashboard.test")
+			expect(location.pathname).toBe("/sign-in")
+			expect(location.searchParams.get("redirect")).toBe(startingPath)
+		})
+		expect(probes).toHaveLength(1)
+		expect(bodyCancelled).toBe(true)
+		expect(probes[0]).toBeInstanceOf(AbortSignal)
+		expect(sources).toHaveLength(1)
+	} finally {
+		await page.unmount()
+	}
+})
+
 it("keeps a live message when the Session snapshot is refreshed", async () => {
 	let source: LiveSource | undefined
 	class FixtureSource extends LiveSource {

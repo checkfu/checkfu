@@ -1,7 +1,7 @@
 import type { JsonSessionEvent, SessionMessagePreview } from "@checkfu/sdk/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { follow } from "../src/event-stream.ts"
-import type { Connection, Source } from "../src/event-stream.ts"
+import type { Connection, RetryDecision, Source } from "../src/event-stream.ts"
 import { EventBatch } from "../src/event-tail.ts"
 import { watchSessionActivity } from "../src/session-live.ts"
 import { renderTranscript } from "./render-transcript.ts"
@@ -43,11 +43,12 @@ const message = (seq: number): JsonSessionEvent => ({
 	content: [{ type: "text", text: `message ${seq}` }],
 })
 
-const harness = (mayRetry: () => Promise<boolean>) => {
+const harness = (mayRetry: (signal: AbortSignal) => Promise<RetryDecision>) => {
 	const sources: Array<{ readonly after: number; readonly source: FakeSource }> = []
 	const received: Array<number> = []
 	const states: Array<Connection> = []
 	const recovered = vi.fn()
+	const signedOut = vi.fn()
 	let newest = 7
 	const stop = follow({
 		open: (after) => {
@@ -63,9 +64,10 @@ const harness = (mayRetry: () => Promise<boolean>) => {
 		mayRetry,
 		connection: (state) => states.push(state),
 		recovered,
+		signedOut,
 	})
 	const latest = () => sources.at(-1)?.source ?? new FakeSource()
-	return { sources, received, states, stop, latest, recovered }
+	return { sources, received, states, stop, latest, recovered, signedOut }
 }
 
 beforeEach(() => {
@@ -78,7 +80,7 @@ afterEach(() => {
 
 describe("following a session's events", () => {
 	it("reconnects after a server error, from the newest event seen, with growing delays", async () => {
-		const stream = harness(() => Promise.resolve(true))
+		const stream = harness(() => Promise.resolve("retry" as const))
 		stream.latest().opened()
 		stream.latest().send(message(8))
 		stream.latest().failed()
@@ -98,7 +100,7 @@ describe("following a session's events", () => {
 	})
 
 	it("announces recovery from a short interruption without showing a reconnect warning", async () => {
-		const stream = harness(() => Promise.resolve(true))
+		const stream = harness(() => Promise.resolve("retry" as const))
 		stream.latest().failed()
 		await vi.advanceTimersByTimeAsync(1000)
 		stream.latest().opened()
@@ -117,14 +119,52 @@ describe("following a session's events", () => {
 	})
 
 	it("stops for good once the user is signed out", async () => {
-		const stream = harness(() => Promise.resolve(false))
+		const stream = harness(() => Promise.resolve("signed-out" as const))
 		stream.latest().failed()
 		await vi.advanceTimersByTimeAsync(60_000)
+		expect(stream.sources).toHaveLength(1)
+		expect(stream.signedOut).toHaveBeenCalledTimes(1)
+	})
+
+	it("aborts a stalled probe and ignores stale events and authorization results", async () => {
+		const stalled = Promise.withResolvers<RetryDecision>()
+		const mayRetry = vi.fn((_signal: AbortSignal) => stalled.promise)
+		const stream = harness(mayRetry)
+		const first = stream.latest()
+		first.send(message(9))
+		first.failed()
+		first.failed()
+		expect(mayRetry).toHaveBeenCalledTimes(1)
+		await vi.advanceTimersByTimeAsync(5000)
+		expect(mayRetry.mock.calls[0]?.[0].aborted).toBe(true)
+		first.send(message(10))
+		first.opened()
+		first.failed()
+		stalled.resolve("signed-out")
+		await vi.advanceTimersByTimeAsync(1000)
+		expect(stream.sources.map(({ after }) => after)).toEqual([7, 9])
+		expect(stream.signedOut).not.toHaveBeenCalled()
+		stream.latest().opened()
+		expect(stream.states).toEqual(["reconnecting", "live"])
+		expect(stream.recovered).toHaveBeenCalledTimes(1)
+		stream.stop()
+	})
+
+	it("cancels a held authorization check when detached", async () => {
+		const stalled = Promise.withResolvers<RetryDecision>()
+		const mayRetry = vi.fn((_signal: AbortSignal) => stalled.promise)
+		const stream = harness(mayRetry)
+		stream.latest().failed()
+		stream.stop()
+		expect(mayRetry.mock.calls[0]?.[0].aborted).toBe(true)
+		stalled.resolve("signed-out")
+		await vi.advanceTimersByTimeAsync(60_000)
+		expect(stream.signedOut).not.toHaveBeenCalled()
 		expect(stream.sources).toHaveLength(1)
 	})
 
 	it("reads through to the archive event after a drop, instead of stopping at the old cursor", async () => {
-		const stream = harness(() => Promise.resolve(true))
+		const stream = harness(() => Promise.resolve("retry" as const))
 		stream.latest().opened()
 		stream.latest().failed()
 		await vi.advanceTimersByTimeAsync(1000)
@@ -144,7 +184,7 @@ describe("following a session's events", () => {
 	})
 
 	it("stops after the archive event without asking again", async () => {
-		const mayRetry = vi.fn(() => Promise.resolve(true))
+		const mayRetry = vi.fn(() => Promise.resolve("retry" as const))
 		const stream = harness(mayRetry)
 		stream.latest().opened()
 		stream.latest().send({
@@ -162,7 +202,7 @@ describe("following a session's events", () => {
 	})
 
 	it("says it is reconnecting only after a quiet period, and live again once open", async () => {
-		const stream = harness(() => Promise.resolve(true))
+		const stream = harness(() => Promise.resolve("retry" as const))
 		stream.latest().opened()
 		stream.latest().emit("error")
 		await vi.advanceTimersByTimeAsync(4999)
@@ -174,7 +214,7 @@ describe("following a session's events", () => {
 	})
 
 	it("opens nothing more after the view stops following", async () => {
-		const stream = harness(() => Promise.resolve(true))
+		const stream = harness(() => Promise.resolve("retry" as const))
 		stream.latest().failed()
 		stream.stop()
 		await vi.advanceTimersByTimeAsync(60_000)
@@ -195,7 +235,7 @@ it.each([
 		batch: new EventBatch((events) => received.push(...events.map(({ seq }) => seq))),
 		open,
 		storedCursor: () => received.at(-1) ?? 3,
-		mayRetry: () => Promise.resolve(true),
+		mayRetry: () => Promise.resolve("retry" as const),
 		onPreview,
 		onConnection: vi.fn(),
 		onSnapshotChange: vi.fn(),
@@ -254,7 +294,7 @@ it("replaces the preview with the saved message and resumes from that event afte
 		batch: new EventBatch((events) => received.push(...events.map((event) => event.seq))),
 		open,
 		storedCursor: () => received.at(-1) ?? 7,
-		mayRetry: () => Promise.resolve(true),
+		mayRetry: () => Promise.resolve("retry" as const),
 		onPreview,
 		onConnection: vi.fn(),
 		onSnapshotChange,
