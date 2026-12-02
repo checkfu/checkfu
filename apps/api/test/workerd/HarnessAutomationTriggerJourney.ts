@@ -194,15 +194,28 @@ export const verifyAutomationTriggers = async (
 				expect(new Set(observed.map(({ model }) => model))).toEqual(new Set([engine.model]))
 			} else {
 				const model = engine.model.replace(/^(?:anthropic|openrouter)\//u, "")
-				await expect
-					.poll(async () => {
-						const usage = await apiJson<{ data: ReadonlyArray<typeof ModelRequestUsage.Encoded> }>(
-							`/v1/sessions/${session.id}/usage/requests`,
+				let observed: ReadonlyArray<string> = []
+				try {
+					await expect
+						.poll(
+							async () => {
+								const usage = await apiJson<{
+									data: ReadonlyArray<typeof ModelRequestUsage.Encoded>
+								}>(`/v1/sessions/${session.id}/usage/requests`, { signal })
+								expect(usage.status).toBe(200)
+								observed = [...new Set(usage.body.data.map((receipt) => receipt.model))]
+								return observed
+							},
+							{ timeout: 15_000 },
 						)
-						expect(usage.status).toBe(200)
-						return [...new Set(usage.body.data.map((receipt) => receipt.model))]
-					})
-					.toEqual([model])
+						.toEqual([model])
+				} catch (error) {
+					throw new Error(
+						`Expected model ${model} on ${run.trigger.type} run ${run.id}, Session ${session.id}. ` +
+							`Last observed receipt models: ${JSON.stringify(observed)}.`,
+						{ cause: error },
+					)
+				}
 			}
 			expect(JSON.stringify([session, events])).not.toContain(scheduleToken)
 			expect(JSON.stringify([session, events])).not.toContain(webhookToken)
