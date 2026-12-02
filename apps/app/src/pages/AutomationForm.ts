@@ -474,7 +474,7 @@ export const AutomationForm = Html.component({
 						seed: $.props.seed,
 						attempt,
 						eventDriven: $.props.source !== undefined,
-					}),
+					}).pipe(Command.afterRefetch("5 seconds")),
 				)
 			},
 			Saved: ($, { id }) => $.evolve({ pending: false, receipt: null }).emit(Events.Saved({ id })),
@@ -518,7 +518,7 @@ export const AutomationForm = Html.component({
 							CheckReceipt.make({
 								receipt: $.model.receipt,
 								base: $.model.base,
-							}),
+							}).pipe(Command.afterRefetch("5 seconds")),
 						),
 			Checked: ($, { id, visible, signedOut }) => {
 				const receipt = $.model.receipt

@@ -87,6 +87,7 @@ const Message = UiSchema.TaggedEnum({
 	MoreRuns: {},
 	Edit: {},
 	Closed: {},
+	Saved: {},
 	Change: { action: Action, version: Schema.NullOr(Schema.Finite) },
 	Changed: { queuedRun: Schema.NullOr(Schema.Finite), action: Action },
 	Accepted: { receipt: Receipt },
@@ -285,6 +286,7 @@ export const Automation = Html.component({
 					: $.evolve({ edit, error: null })
 			},
 			Closed: ($) => $.evolve({ edit: null }).run(ReloadAutomation.make($.props)),
+			Saved: ($) => $.evolve({ edit: null }),
 			Change: ($, { action, version }) => {
 				const automation = valueOf($.queries.automation)
 				if (
@@ -506,7 +508,7 @@ export const Automation = Html.component({
 					model.edit !== null
 						? Editor(h, {
 								props: { initial: model.edit, seed: null },
-								onEmit: { Closed: () => Message.Closed(), Saved: () => Message.Closed() },
+								onEmit: { Closed: () => Message.Closed(), Saved: () => Message.Saved() },
 								fallback: () => h.p.attr("role", "status").children("Loading automation editor…"),
 							})
 						: [

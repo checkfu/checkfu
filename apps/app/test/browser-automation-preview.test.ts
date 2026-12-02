@@ -239,6 +239,14 @@ it.skipIf(!required && !chrome)(
 								expect(weekly.upcoming_runs_at).toEqual(mondays)
 
 								await click("Edit")
+								const reopened = await until(
+									() =>
+										evaluate<string | undefined>(
+											'document.querySelector("#automation-expression")?.value',
+										),
+									"the reopened schedule",
+								)
+								expect(reopened).toBe("30 8 * * 1")
 								await click("On demand")
 								await click("Save")
 								await until(async () => {
