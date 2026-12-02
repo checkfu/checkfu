@@ -314,31 +314,32 @@ const checkMount = async (
 				return MountStatus.Active({ label: `${artifact.name} (v${artifact.version})` })
 			}
 			case "skill": {
-				const artifact = await checkfu.artifacts.retrieve(id, signal)
-				const pinned = version === undefined ? artifact.version : Number(version)
-				if (!Number.isSafeInteger(pinned) || pinned < 1) {
+				const pinned = version === undefined ? undefined : Number(version)
+				if (pinned !== undefined && (!Number.isSafeInteger(pinned) || pinned < 1)) {
 					return MountStatus.Invalid({
 						message: "Enter a positive whole number for the skill version.",
 					})
 				}
-				const unavailable = `Skill version ${pinned} is unavailable.`
-				if (pinned > artifact.version) {
-					return MountStatus.Invalid({ message: unavailable })
-				}
-				const manifest = await checkfu.artifacts
-					.version(id, pinned, signal)
+				const inspection = await checkfu.artifacts
+					.inspectSkill(id, pinned, signal)
 					.catch((error: unknown) => {
-						if (error instanceof ApiError && error.status === 404) {
+						if (
+							pinned !== undefined &&
+							error instanceof ApiError &&
+							(error.status === 400 || error.status === 404)
+						) {
 							return undefined
 						}
 						throw error
 					})
-				if (manifest === undefined) {
-					return MountStatus.Invalid({ message: unavailable })
+				if (inspection === undefined) {
+					return MountStatus.Invalid({ message: `Skill version ${pinned} is unavailable.` })
 				}
-				return manifest.files.some(({ path }) => path === "SKILL.md")
-					? MountStatus.Active({ label: `${artifact.name} (v${pinned})` })
-					: MountStatus.Invalid({ message: `Version ${pinned} has no SKILL.md at its root.` })
+				return inspection.ok
+					? MountStatus.Active({ label: `${inspection.name} (v${inspection.version})` })
+					: MountStatus.Invalid({
+							message: `Version ${inspection.version} cannot be mounted. ${inspection.message.replace(/^./u, (first) => first.toUpperCase())}`,
+						})
 			}
 			case "file": {
 				const file = await checkfu.files.retrieve(id, signal)

@@ -179,6 +179,79 @@ describe("coding through real clients and native Workers", () => {
 			}
 		},
 	)
+	it(
+		"inspects current and pinned Skill content from the generated clients and mounts that version from YAML",
+		{ timeout: 120_000, tags: ["acceptance", "skill-inspection-clients"] },
+		async ({ task, signal }) => {
+			assert.ok(stack)
+			const { worker, agentId, environmentId } = stack
+			Object.assign(task.meta, { candidateIntegrity: installed.candidateIntegrity })
+			const { apiFetch, apiJson, createResource, pollResourceReady } = piSessionHelpers({
+				baseUrl: () => worker.baseUrl,
+				agentId: () => agentId,
+				environmentId: () => environmentId,
+			})
+			const { id } = await createResource<{ id: string }>("/v1/artifacts", {
+				name: "Review notes",
+				files: [
+					{
+						path: "SKILL.md",
+						content:
+							"---\nname: review-notes\ndescription: Review saved notes.\n---\nFind the totals.",
+					},
+				],
+			})
+			const path = `/v1/artifacts/${id}/skill`
+			const next = await apiFetch(`/v1/artifacts/${id}/versions`, {
+				method: "POST",
+				body: { version: 1, files: [{ path: "SKILL.md", content: "Invalid frontmatter" }] },
+			})
+			expect([201, 202]).toContain(next.status)
+			await next.body?.cancel()
+			const current = {
+				version: 2,
+				ok: false,
+				message: "SKILL.md must start with YAML frontmatter between --- lines.",
+			}
+			const pinned = {
+				version: 1,
+				ok: true,
+				name: "review-notes",
+				description: "Review saved notes.",
+			}
+			expect(await pollResourceReady<typeof current>(path, ({ version }) => version === 2)).toEqual(
+				current,
+			)
+			expect((await apiJson(`${path}?version=1`)).body).toEqual(pinned)
+			expect((await apiJson(`${path}?version=3`)).status).toBe(404)
+			const clients = await installed.connect(worker.baseUrl, agentId, environmentId, signal)
+			const address = mcpAddress(worker.logs)
+			assert.ok(address, "The MCP Worker announced its address")
+			const mcp = await codingMcpClient(`${address}/mcp`, worker.baseUrl, agentId, environmentId)
+			try {
+				for (const inspect of [
+					clients.inspectSkillFromSdk,
+					clients.inspectSkillFromCli,
+					mcp.inspectSkill,
+				]) {
+					expect(await inspect(id)).toEqual(current)
+					expect(await inspect(id, 1)).toEqual(pinned)
+				}
+			} finally {
+				await mcp.close()
+			}
+			const created = await clients.yaml.create([{ type: "skill", artifact_id: id, version: 1 }])
+			const session = await pollResourceReady<{ resources: unknown }>(`/v1/sessions/${created.id}`)
+			expect(session.resources).toEqual([
+				expect.objectContaining({
+					type: "skill",
+					artifact_id: id,
+					version: 1,
+					mount_path: "/mnt/skills/review-notes",
+				}),
+			])
+		},
+	)
 	for (const surface of ["sdk", "cli", "yaml", "mcp"] as const) {
 		it(
 			`interrupts an in-flight turn and follows up in the same session through ${surface}`,

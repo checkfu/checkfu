@@ -233,6 +233,12 @@ export const checkfu = {
 			request("artifacts.list", { query: newestFirst(page), ...withSignal(signal) }),
 		retrieve: (artifact_id: string, signal?: AbortSignal): Promise<JsonArtifact> =>
 			request("artifacts.retrieve", { path: { artifact_id }, ...withSignal(signal) }),
+		inspectSkill: (artifact_id: string, version: number | undefined, signal: AbortSignal) =>
+			request("artifacts.inspectSkill", {
+				path: { artifact_id },
+				...(version === undefined ? {} : { query: { version } }),
+				signal,
+			}),
 		version: (artifact_id: string, version: number, signal?: AbortSignal) =>
 			request("artifacts.versions.retrieve", {
 				path: { artifact_id, version },

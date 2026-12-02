@@ -1539,6 +1539,16 @@ export const ArtifactVersionResource = Schema.Struct({
 })
 export type ArtifactVersion = typeof ArtifactVersionResource.Type
 
+const ArtifactSkillInspection = Schema.Union([
+	Schema.Struct({
+		ok: Schema.Literal(true),
+		version: PositiveInt,
+		name: Schema.String,
+		description: Schema.String,
+	}),
+	Schema.Struct({ ok: Schema.Literal(false), version: PositiveInt, message: Schema.String }),
+])
+
 export const ArtifactFileResource = Schema.Struct({
 	type: Schema.Literal("artifact_file"),
 	path: ArtifactPath,
@@ -4096,6 +4106,25 @@ const Artifacts = HttpApiGroup.make("artifacts")
 				"x-forge-method-name": "retrieve",
 				"x-checkfu-endpoint": { group: "artifacts", endpoint: "get" },
 				"x-checkfu-mcp": { name: "artifacts_getArtifact" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("inspectSkill", "/v1/artifacts/:artifact_id/skill", {
+			params: artifactParams,
+			query: { version: Schema.optionalKey(ArtifactVersionFromString) },
+			success: ArtifactSkillInspection,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Inspect an artifact as a skill")
+			.annotate(
+				OpenApi.Description,
+				"Check whether an artifact version can be mounted as a skill in a session or automation. Omit version to inspect the current version. The result includes the version checked and either the skill's name and description or the rejection reason.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "artifacts",
+				"x-forge-method-name": "inspectSkill",
+				"x-checkfu-endpoint": { group: "artifacts", endpoint: "inspectSkill" },
+				"x-checkfu-mcp": { name: "artifacts_inspectSkill" },
 			}),
 	)
 	.add(

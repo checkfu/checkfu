@@ -207,6 +207,9 @@ const features = {
 	"skill-mount": {
 		promise: "Tell the agent about a mounted skill and read it with file tools",
 	},
+	"skill-inspection": {
+		promise: "Find out why a Skill version cannot mount and use a valid pinned version",
+	},
 	"output-history": {
 		promise:
 			"Page through saved captures, read the original bytes, and omit deleted files without losing the remaining captures",
@@ -1166,14 +1169,14 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "browser-session-admission",
+		feature: "skill-inspection",
 		group: "browser",
 		file: suite.browserAdmission,
 		promise:
-			"Check the selected skill version before submission and recover from a server refusal without losing the task or mounts",
+			"Show invalid Skill content in Session and Automation setup, then save a valid pinned version without losing the draft",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome, production dashboard build and signed-cookie Worker, real HTTP/domain admission; independent SDK reads of refusal atomicity and saved task/resources; historical Artifact and Skill links read the mounted revisions; fixture agent runtime",
-		notApplicable: "Only the dashboard exposes the editable session form",
+			"Chrome, production dashboard build and signed-cookie Worker, real HTTP/domain admission; independent SDK reads of saved task, automation and mounted resources; no submissions for invalid selections; historical Artifact and Skill links read the mounted revisions; fixture agent runtime",
 	},
 	{
 		id: "ui-task-start",
@@ -1338,6 +1341,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["api", "sdk", "cli", "mcp"],
 		boundary:
 			"Native Workerd API, D1, an independent MCP client, and installed SDK and CLI packages. Literal wildcard decoy, deleted File and cursor traversal verify exact matches.",
+		usesPackageCandidates: true,
+	},
+	{
+		id: "skill-inspection-clients",
+		feature: "skill-inspection",
+		group: "coding-sdk-mcp",
+		file: suite.codingClients,
+		promise: "Inspect the current and pinned Skill and mount the valid version from YAML",
+		surfaces: ["api", "sdk", "cli", "mcp", "yaml"],
+		boundary:
+			"Native Workerd API, installed SDK and CLI packages, and a real MCP Worker. Exact invalid and valid results across clients, and an independent read of the pinned Skill admitted from YAML.",
 		usesPackageCandidates: true,
 	},
 	{

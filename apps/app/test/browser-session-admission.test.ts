@@ -14,7 +14,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 const decodeCreate = Schema.decodeUnknownSync(CreateSessionBody)
 
 it.skipIf(!required && !chrome)(
-	"checks the chosen skill version before submission and recovers from a server refusal",
+	"checks skill readiness in Session and Automation setup and saves a valid older version",
 	{ timeout: 75_000, tags: ["acceptance", "browser-session-admission"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to the Chrome executable for this verification.")
@@ -64,13 +64,22 @@ it.skipIf(!required && !chrome)(
 
 						const requests: Array<{ input: CreateSessionBody; status: number }> = []
 						const manifestReads: Array<string> = []
+						const skillReads: Array<string> = []
 						let sessionPosts = 0
+						let automationPosts = 0
 						const observe: typeof globalThis.fetch = async (input, init) => {
 							const request =
 								typeof input === "object" && "method" in input ? input : new Request(input, init)
-							const path = new URL(request.url).pathname
+							const url = new URL(request.url)
+							const path = url.pathname
+							if (request.method === "GET" && /\/artifacts\/[^/]+\/skill$/u.test(path)) {
+								skillReads.push(path + url.search)
+							}
 							if (request.method === "GET" && /\/artifacts\/[^/]+\/versions\/\d+$/u.test(path)) {
 								manifestReads.push(path)
+							}
+							if (request.method === "POST" && path === "/v1/automations") {
+								automationPosts++
 							}
 							const creating = request.method === "POST" && path === "/v1/sessions"
 							if (creating) {
@@ -153,19 +162,22 @@ it.skipIf(!required && !chrome)(
 									await contains(text)
 									expect(await startDisabled()).toBe(true)
 								}
+								expect(skillReads).toEqual([])
 								await choose("Skill", "Source input (v1)")
-								await preflight("Version 1 has no SKILL.md at its root.")
+								await preflight("Version 1 cannot be mounted. It has no SKILL.md at its root")
 								expect(requests).toEqual([])
 								await choose("Skill", "Malformed skill (v1)")
-								await click("Start session")
-								await until(() => requests.length === 1, "refused admission response")
-								expect(requests.map(({ status }) => status)).toEqual([400])
-								await contains(`Artifact ${malformed.id} is not a skill`)
+								await preflight("SKILL.md must start with YAML frontmatter")
+								expect([...new Set(skillReads)]).toEqual([
+									`/v1/artifacts/${input.id}/skill`,
+									`/v1/artifacts/${malformed.id}/skill`,
+								])
+								expect(sessionPosts).toBe(0)
 								expect((await client.sessions.list()).data).toHaveLength(0)
 								expect(await evaluate<string>(`${control("Title")}.value`)).toBe(title)
 								expect(await evaluate<string>(`${control("Task")}.value`)).toBe(task)
 								await choose("Skill", "Source skill (v2)")
-								await preflight("Version 2 has no SKILL.md at its root.")
+								await preflight("Version 2 cannot be mounted. It has no SKILL.md at its root")
 								await client.artifacts.versions.create(skill.id, { version: 2, files: [skillFile] })
 								await click("Recheck skill")
 								await until(async () => (await startDisabled()) === false, "current skill recheck")
@@ -180,12 +192,14 @@ it.skipIf(!required && !chrome)(
 								})
 								expect(await startDisabled()).toBe(false)
 								await click("Start session")
-								await preflight("Version 4 has no SKILL.md at its root.")
-								expect(sessionPosts).toBe(1)
+								await preflight("Version 4 cannot be mounted. It has no SKILL.md at its root")
+								expect(sessionPosts).toBe(0)
 								expect((await client.sessions.list()).data).toHaveLength(0)
 								await fill("Version", "5", 1)
 								await preflight("Skill version 5 is unavailable.")
-								expect(requests.map(({ status }) => status)).toEqual([400])
+								await fill("Version", "1000000000", 1)
+								await preflight("Skill version 1000000000 is unavailable.")
+								expect(requests).toEqual([])
 								await fill("Version", "1", 1)
 								await click("Start session")
 								const session = await until(
@@ -212,17 +226,15 @@ it.skipIf(!required && !chrome)(
 								)
 								await contains("/mnt/artifacts/review")
 								expect((await client.sessions.list()).data).toHaveLength(1)
-								expect(sessionPosts).toBe(2)
-								expect(requests.map(({ status }) => status)).toEqual([400, 201])
-								const [refused, accepted] = requests
-								assert.ok(refused && accepted)
-								expect(accepted.input).toEqual({
-									...refused.input,
-									resources: refused.input.resources?.map((resource) =>
-										resource.type === "skill"
-											? { ...resource, artifact_id: skill.id, version: 1 }
-											: resource,
-									),
+								expect(sessionPosts).toBe(1)
+								expect(skillReads).toContain(`/v1/artifacts/${skill.id}/skill?version=1`)
+								expect(requests.map(({ status }) => status)).toEqual([201])
+								const [accepted] = requests
+								assert.ok(accepted)
+								expect(accepted.input.resources).toContainEqual({
+									type: "skill",
+									artifact_id: skill.id,
+									version: 1,
 								})
 								const saved = await client.sessions.retrieve(session.id)
 								expect(saved).toMatchObject({
@@ -318,6 +330,41 @@ it.skipIf(!required && !chrome)(
 									),
 								).toBe(true)
 								expect(await evaluate<string>("document.body.innerText")).not.toContain("notes.txt")
+
+								await send("Page.navigate", { url: origin + "/automations/new" })
+								await fill("Name", "Source review")
+								await fill("Message", "Review the saved source.")
+								await click("On demand")
+								await click("Resources and credentials")
+								await click("Skill")
+								await choose("Skill", "Malformed skill (v1)")
+								await contains("SKILL.md must start with YAML frontmatter")
+								expect(
+									await evaluate<boolean>(`[...document.querySelectorAll('button')]
+									.find(button => button.textContent.trim() === "Create automation")?.disabled`),
+								).toBe(true)
+								expect(automationPosts).toBe(0)
+								await choose("Skill", "Source skill (v4)")
+								await fill("Version", "1")
+								await click("Create automation")
+								const automationId = await until(
+									() =>
+										evaluate<string | undefined>(
+											String.raw`location.pathname.match(/^\/automations\/(auto_[^/]+)$/u)?.[1]`,
+										),
+									"the saved automation",
+								)
+								expect(automationPosts).toBe(1)
+								expect(await client.automations.retrieve(automationId)).toMatchObject({
+									name: "Source review",
+									initial_events: [
+										{
+											type: "user.message",
+											content: [{ type: "text", text: "Review the saved source." }],
+										},
+									],
+									resources: [{ type: "skill", artifact_id: skill.id, version: 1 }],
+								})
 							}),
 						)
 					} finally {
