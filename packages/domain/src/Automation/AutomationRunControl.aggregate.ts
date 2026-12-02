@@ -76,6 +76,10 @@ export class AutomationRunControl extends Domain.Aggregate("AutomationRunControl
 	invariants: {
 		ResolutionNamesAnOpenedWait: (state) => state.resolution === null || state.wait !== null,
 		ClosedRunsHaveNoActiveWait: (state) => state.stop === undefined || state.wait === null,
+		AcceptedCancellationClosesAsCancelled: (state) =>
+			state.cancellation_requested !== true ||
+			state.stop === undefined ||
+			state.stop === "cancelled",
 	},
 	transitions: {
 		OnlyAnOpenWaitCanBeResolved: ({ before, events }) =>
@@ -99,6 +103,8 @@ export class AutomationRunControl extends Domain.Aggregate("AutomationRunControl
 			].every((same) => same),
 		AClosedRunRemainsClosed: ({ before, after }) =>
 			before.stop === undefined || before.stop === after.stop,
+		AcceptedCancellationRemainsRequested: ({ before, after }) =>
+			before.cancellation_requested !== true || after.cancellation_requested === true,
 		StepsOnlyAppend: ({ before, after }) =>
 			(after.step_count ?? 0) === (before.step_count ?? 0) ||
 			(after.step_count ?? 0) === (before.step_count ?? 0) + 1,

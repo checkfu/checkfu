@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect"
 import { AutomationRunControl } from "../src/Automation/AutomationRunControl.aggregate.ts"
 
 it.live(
-	"proves that an active wait cannot be replaced and only its own command can resolve it",
+	"proves wait ownership and preserves accepted cancellation through execution closure",
 	() =>
 		Effect.gen(function* () {
 			const report = yield* Prove.report(AutomationRunControl, {
@@ -13,7 +13,14 @@ it.live(
 				suggest: false,
 			})
 			expect(Prove.proved(report), Prove.render(report)).toBe(true)
+			expect(report.invariants.map(({ name }) => name)).toContain(
+				"AcceptedCancellationClosesAsCancelled",
+			)
+			expect(report.transitions.map(({ name }) => name)).toContain(
+				"AcceptedCancellationRemainsRequested",
+			)
 			expect(report.agreement.differs).toEqual([])
+			expect(report.agreement.compared).toBeGreaterThan(0)
 		}).pipe(Effect.provide(NodeServices.layer)),
 	480_000,
 )

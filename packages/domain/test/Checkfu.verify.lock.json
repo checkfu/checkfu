@@ -1141,6 +1141,14 @@
 			"Session.ASpendBlockOverridesTheReply": {
 				"kind": "transition",
 				"source": "({ before, command, events }) =>\n\t\t\tcommand._tag !== \"CommitModelReply\" ||\n\t\t\tbefore._tag !== \"Running\" ||\n\t\t\tbefore.interrupted ||\n\t\t\tbefore.model_spend_stop === undefined ||\n\t\t\tevents.length === 0 ||\n\t\t\t(!events.some((event) => event._tag === \"agent.message\" || event._tag === \"agent.thinking\") &&\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) => event._tag === \"span.model_request_end\" && event.is_error === true,\n\t\t\t\t) &&\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) =>\n\t\t\t\t\t\tevent._tag === \"session.status_idle\" &&\n\t\t\t\t\t\tevent.stop_reason.type === before.model_spend_stop,\n\t\t\t\t))"
+			},
+			"AutomationRunControl.AcceptedCancellationClosesAsCancelled": {
+				"kind": "invariant",
+				"source": "(state) =>\n\t\t\tstate.cancellation_requested !== true ||\n\t\t\tstate.stop === undefined ||\n\t\t\tstate.stop === \"cancelled\""
+			},
+			"AutomationRunControl.AcceptedCancellationRemainsRequested": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.cancellation_requested !== true || after.cancellation_requested === true"
 			}
 		}
 	}
