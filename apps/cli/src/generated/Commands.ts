@@ -158,7 +158,7 @@ const agentsCreateCommand = CommandMake(
 		name: FlagString("name").pipe(FlagWithDescription("Human-readable agent name"), FlagOptional),
 		repliesOnly: FlagBoolean("replies-only").pipe(
 			FlagWithDescription(
-				"Run Pi turns without advertising or executing tools. Defaults to false.",
+				"Run turns without advertising or executing Checkfu Session tools. Defaults to false.",
 			),
 			FlagOptional,
 		),
@@ -450,7 +450,7 @@ const agentsUpdateCommand = CommandMake(
 		name: FlagString("name").pipe(FlagWithDescription("Updated agent name"), FlagOptional),
 		repliesOnly: FlagBoolean("replies-only").pipe(
 			FlagWithDescription(
-				"Run Pi turns without advertising or executing tools. Defaults to false.",
+				"Run turns without advertising or executing Checkfu Session tools. Defaults to false.",
 			),
 			FlagOptional,
 		),
