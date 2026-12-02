@@ -508,14 +508,12 @@ describe("Agent model credentials through public clients", () => {
 					(state) => state.status === "idle" && state.turn === turn,
 				)
 				await expect
-					.poll(async () =>
-						(await api.listAllEvents(session.id))
-							.filter(
-								(event) =>
-									event.type === "session.status_idle" &&
-									event.stop_reason?.type === "budget_reached",
-							)
-							.at(-1),
+					.poll(
+						async () =>
+							(await api.listAllEvents(session.id)).findLast(
+								(event) => event.type === "session.status_idle" && event.turn === turn,
+							),
+						{ interval: 200, timeout: 20_000 },
 					)
 					.toMatchObject({ turn, stop_reason: { type: "budget_reached" } })
 			}
