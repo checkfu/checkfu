@@ -1,4 +1,4 @@
-import { MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
+import { MAX_QUERY_INTEGER, MAX_TITLE_LENGTH } from "@checkfu/sdk/Limits"
 import type { SessionStatus } from "@checkfu/sdk/Schemas"
 
 const pageSearch = (search: { readonly page?: unknown }): { readonly page?: string } =>
@@ -19,6 +19,7 @@ export type SessionListSearch = {
 	readonly status?: SessionStatus
 	readonly agent?: string
 	readonly agent_version?: number
+	readonly title?: string
 }
 
 export const sessionListSearch = (search: {
@@ -26,12 +27,15 @@ export const sessionListSearch = (search: {
 	readonly status?: unknown
 	readonly agent?: unknown
 	readonly agent_version?: unknown
+	readonly title?: unknown
 }): SessionListSearch => {
 	const id = search.agent
+	const title = typeof search.title === "string" ? search.title.trim() : ""
 	const version =
 		typeof search.agent_version === "string" ? Number(search.agent_version) : Number.NaN
 	return {
 		...pageSearch(search),
+		...(title !== "" && title.length <= MAX_TITLE_LENGTH ? { title } : {}),
 		...(isSessionStatus(search.status) ? { status: search.status } : {}),
 		...(typeof id === "string" && id.length > 0
 			? {

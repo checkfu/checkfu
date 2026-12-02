@@ -3168,6 +3168,12 @@ const Sessions = HttpApiGroup.make("sessions")
 						description: "Only sessions on this agent version when agent_id is set.",
 					}),
 				),
+				title: Schema.optionalKey(
+					SessionTitle.annotate({
+						description:
+							"Match a literal part of the session title, ignoring case and surrounding whitespace.",
+					}),
+				),
 				automation_id: Schema.optionalKey(
 					AutomationId.annotate({ description: "Only sessions created by this automation." }),
 				),

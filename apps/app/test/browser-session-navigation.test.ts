@@ -346,6 +346,80 @@ it.skipIf(!required && !chrome)(
 							expect(await evaluate<string>("location.pathname + location.search")).toBe(
 								"/sessions?status=idle",
 							)
+							const search = async (text: string) => {
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+											const field = document.querySelector('#session-list-title')
+											if (!field) return false
+											field.focus()
+											field.value = ""
+											return document.activeElement === field
+										})()`),
+									"the Session title field",
+								)
+								await send("Input.insertText", { text })
+								await click("main form[role='search'] button", "Search")
+							}
+							await click("main nav[aria-label='Pages'] a", "Older")
+							await row("River Maps")
+							const beforeSearch = apiRequests.length
+							await search("  river map  ")
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+										const query = new URLSearchParams(location.search)
+										return query.get('title') === 'river map' && query.get('status') === 'idle' &&
+											!query.has('page') && document.querySelector('tbody')?.innerText.includes('River Maps')
+									})()`),
+								"an older match on the first filtered page",
+							)
+							expect(await evaluate<number>("document.querySelectorAll('tbody tr').length")).toBe(1)
+							const searches = apiRequests.slice(beforeSearch).map(({ url }) => new URL(url))
+							expect(
+								searches.some(
+									({ pathname, searchParams }) =>
+										pathname === "/v1/sessions" &&
+										searchParams.get("title") === "river map" &&
+										searchParams.get("statuses") === "idle" &&
+										!searchParams.has("page"),
+								),
+							).toBe(true)
+							await viewport(390)
+							const narrowResult = await evaluate<{
+								height: number
+								overflows: boolean
+							}>(`({
+								height: document.querySelector("tbody tr").getBoundingClientRect().height,
+								overflows: document.documentElement.scrollWidth > innerWidth,
+							})`)
+							expect(narrowResult.height).toBeLessThan(80)
+							expect(narrowResult.overflows).toBe(false)
+							await send("Emulation.clearDeviceMetricsOverride")
+							const searchResults = await evaluate<string>("location.pathname + location.search")
+							await click("tbody a", "River Maps")
+							await click("main a", "Sessions")
+							await row("River Maps")
+							expect(await evaluate<string>("location.pathname + location.search")).toBe(
+								searchResults,
+							)
+							expect(
+								await evaluate<string>("document.querySelector('#session-list-title').value"),
+							).toBe("river map")
+							await search("unmatched title")
+							await until(
+								() =>
+									evaluate<boolean>(
+										`document.querySelector('main')?.innerText.includes('No sessions match this title.')`,
+									),
+								"the empty title search",
+							)
+							await click("main form[role='search'] button", "Clear")
+							await row("Other helper session")
+							expect(await evaluate<string>("location.pathname + location.search")).toBe(
+								"/sessions?status=idle",
+							)
+							expect(await evaluate<string>("document.activeElement.id")).toBe("session-list-title")
 						}),
 					)
 				})

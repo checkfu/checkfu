@@ -11,7 +11,7 @@ import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { errorMessage, signedIn, signOut } from "../api.ts"
 import type { CatalogKind } from "../pages/Catalog.ts"
-import { artifactSearch, sessionListSearch } from "../page-search.ts"
+import { artifactSearch } from "../page-search.ts"
 import { returnTo, sessionListReturn, signInSearch } from "../return-to.ts"
 import { hrefWith, Navigate } from "./Navigation.ts"
 import { DashboardRoute } from "./routes.ts"
@@ -500,7 +500,7 @@ export const Dashboard = Html.component({
 						})
 					}
 					case "Sessions":
-						return Sessions(h, { props: sessionListSearch(route.search), fallback })
+						return Sessions(h, { props: route.search, fallback })
 					case "NotFound":
 						return h.div.children(
 							h.h1.attrs(sx(ui.label)).children("Page not found"),

@@ -15,6 +15,7 @@ import type {
 	InboundBindingInput,
 	InboundBindingPage,
 	ListSessionEventsResponse,
+	ListSessionsResponse,
 	SendSessionEventsBody,
 	SendSessionEventsResponse,
 } from "@checkfu/sdk/Api"
@@ -32,6 +33,14 @@ import { AUTH_HEADERS, TEST_API_KEY } from "./WorkerdStack.ts"
 const execute = promisify(execFile)
 const decodeId = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))
 const decodeBytes = Schema.decodeUnknownSync(Schema.Struct({ bytes: Schema.String }))
+interface SessionTitleQuery {
+	readonly agent_id: string
+	readonly title: string
+	readonly limit: number
+	readonly page?: string
+}
+type SessionPage = typeof ListSessionsResponse.Encoded
+
 type UsageRequestPage = { readonly data: ReadonlyArray<typeof ModelRequestUsage.Encoded> }
 
 export const installCodingClients = async () => {
@@ -300,6 +309,20 @@ export const installCodingClients = async () => {
 									body,
 									{ yaml: surface === "yaml" },
 								),
+					searchSessionsFromSdk: (query: SessionTitleQuery) =>
+						sdk<ReadonlyArray<SessionPage["data"][number]>>("searchSessions", query),
+					searchSessionsFromCli: ({ agent_id, title, limit, page }: SessionTitleQuery) =>
+						cli<SessionPage>([
+							"sessions",
+							"list",
+							"--agent-id",
+							agent_id,
+							"--title",
+							title,
+							"--limit",
+							String(limit),
+							...(page === undefined ? [] : ["--page", page]),
+						]),
 					sessionEvents: (id: string) =>
 						cli<typeof ListSessionEventsResponse.Encoded>([
 							"sessions:events",
@@ -513,6 +536,13 @@ export const codingMcpClient = async (
 						body,
 					}),
 			}
+		},
+		searchSessions: async (query: SessionTitleQuery) => {
+			const { tools } = await client.listTools()
+			expect(
+				tools.find(({ name }) => name === "sessions_listSessions")?.inputSchema,
+			).toHaveProperty("properties.query.properties.title.type", "string")
+			return call<SessionPage>("sessions_listSessions", { query })
 		},
 		createAgent: async (body: CreateAgentBody) => {
 			const { tools } = await client.listTools()

@@ -4170,6 +4170,14 @@ const sessionsListCommandSpec: GeneratedOperationDescriptor = {
 			min: 1,
 		},
 		{
+			propName: "title",
+			flagName: "title",
+			wireName: "title",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
 			propName: "automationId",
 			flagName: "automation-id",
 			wireName: "automation_id",
@@ -4262,6 +4270,12 @@ const sessionsListCommand = CommandMake(
 			FlagWithMetavar("N"),
 			FlagWithDescription(
 				"Expected version. The archive is refused if the resource changed or a live automation uses it.",
+			),
+			FlagOptional,
+		),
+		title: FlagString("title").pipe(
+			FlagWithDescription(
+				"Match a literal part of the session title, ignoring case and surrounding whitespace.",
 			),
 			FlagOptional,
 		),

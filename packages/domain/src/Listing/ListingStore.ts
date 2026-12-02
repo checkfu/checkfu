@@ -36,6 +36,7 @@ export interface ListingChange {
 	readonly agent_id: string | null
 	readonly status: ListingStatus
 	readonly session_agent_version?: number
+	readonly session_title_search?: string
 	readonly deployment_id?: string
 	readonly memory_store_ids?: ReadonlyArray<string>
 	readonly run_trigger?: AutomationTrigger
@@ -51,12 +52,17 @@ export interface ListingFilter {
 	readonly created_from?: number
 	readonly created_through?: number
 	readonly agent_version?: number
+	readonly title_contains?: string
 	readonly deployment_id?: string
 	readonly memory_store_id?: string
 	readonly trigger_type?: AutomationTrigger
 	readonly has_error?: boolean
 	readonly statuses?: readonly [SessionStatus, ...Array<SessionStatus>]
 }
+
+// Use the same case and normalization rules in JS, SQLite and Postgres. Postgres text cannot hold NUL.
+export const sessionTitleSearchKey = (title: string): string =>
+	title.trim().toWellFormed().replaceAll("\0", "\uFFFD").normalize().toUpperCase()
 
 export const containsListingTime = (
 	time: number,
@@ -134,6 +140,8 @@ export const makeListingStoreMemory = () => {
 						(filter.agent_id === null || row.agent_id === filter.agent_id) &&
 						(filter.agent_version === undefined ||
 							row.session_agent_version === filter.agent_version) &&
+						(filter.title_contains === undefined ||
+							row.session_title_search?.includes(filter.title_contains) === true) &&
 						(filter.deployment_id === undefined || row.deployment_id === filter.deployment_id) &&
 						(filter.trigger_type === undefined || row.run_trigger === filter.trigger_type) &&
 						(filter.has_error === undefined || row.run_has_error === filter.has_error) &&

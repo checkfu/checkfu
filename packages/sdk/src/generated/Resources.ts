@@ -5037,6 +5037,7 @@ export class EffectSessionsResource {
 							...(params?.["agent_version"] === undefined
 								? {}
 								: { agent_version: params["agent_version"] }),
+							...(params?.["title"] === undefined ? {} : { title: params["title"] }),
 							...(params?.["automation_id"] === undefined
 								? {}
 								: { automation_id: params["automation_id"] }),
