@@ -363,6 +363,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					version: minted.version,
 					name: minted.name,
 					harness: minted.harness,
+					...(minted.replies_only === undefined ? {} : { replies_only: minted.replies_only }),
 					model: publicModel(minted.model),
 					system: minted.system,
 					description: minted.description,
