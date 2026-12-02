@@ -432,7 +432,10 @@ const sessionState = (
 		!credentialProblem.gone &&
 		!checkingCredentials &&
 		(!workspace.forMachine || (!machine.invalid && machine.gone.length === 0))
-	const resourceInputs = resources.length === 0 ? {} : { resources: resources.map(resourceBody) }
+	const resourceInputs =
+		resources.length > 0 && (ready || retry !== null)
+			? { resources: resources.map(resourceBody) }
+			: {}
 	const request: typeof SessionRequest.Type | undefined =
 		!ready || agent === undefined || agentVersion === null
 			? undefined
