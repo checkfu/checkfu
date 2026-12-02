@@ -122,11 +122,30 @@ it("sends combined input from more than one queued message", async () => {
 	expect(JSON.parse(String(send.mock.calls[0]?.[1]?.body))).toMatchObject({ input: text })
 })
 
+it.each(["application/json", CUSTOM_HARNESS_STREAM_TYPE])(
+	"retains a capped BYOH reply on %s across reopening",
+	async (contentType) => {
+		const { open, send } = fixture()
+		const capped = { ...reply, text: "Available partial reply.", truncated: true }
+		const terminal = JSON.stringify(capped)
+		send.mockResolvedValueOnce(new Response(terminal, { headers: { "content-type": contentType } }))
+		const signal = new AbortController().signal
+		const outcome = await open().settle(input, signal)
+		expect(outcome).toMatchObject({
+			ok: true,
+			reply: { text: capped.text, truncated: true, stop_reason: { type: "end_turn" } },
+		})
+		expect(await open().settle(input, signal)).toEqual(outcome)
+		expect(send).toHaveBeenCalledTimes(1)
+	},
+)
+
 it.each([
 	["no terminal frame", [{ version: 1, type: "text_delta", text: "Tentative" }]],
 	["two terminal frames", [call, reply]],
 	["a delta after a tool call", [call, { version: 1, type: "text_delta", text: "Tentative" }]],
 	["an unknown field", [{ ...call, extra: true }]],
+	["a platform-owned stop reason", [{ ...reply, stop_reason: "budget_unavailable" }]],
 ])("refuses an NDJSON stream with %s before it can run a tool", async (_label, frames) => {
 	const { open, send, execute } = fixture()
 	send.mockResolvedValueOnce(

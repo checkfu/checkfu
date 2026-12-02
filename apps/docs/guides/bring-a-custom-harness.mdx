@@ -88,7 +88,7 @@ Checkfu validates calls against the tools it advertised and includes the result 
 
 For a Checkfu-managed text model, set the Agent model to `checkfu/<provider>/<model>`, such as `checkfu/openai/gpt-4o-mini`. Set the matching OpenAI or Anthropic API key on the Checkfu deployment. Your endpoint can call `checkfu_generate_text` with `arguments: { "prompt": "Draft a title for the rail timetable." }`. The name `checkfu_generate_text` is reserved for this tool when using a Checkfu-managed model. The next step receives the text in `tool_results`. Checkfu uses the selected model and records each provider request in the Session's Usage panel. Include the instructions and conversation context you want to send in the prompt. Calls your endpoint makes directly to a provider are outside that ledger.
 
-Version 1 returns one `reply`, one `tool_call`, or `error` per step. The example Worker maps limited, filtered, or unrecognized provider completions to `error`.
+Version 1 returns one `reply`, one `tool_call`, or `error` per step. For a capped reply, return the available text with `truncated: true`. For a provider refusal, return the public explanation with `stop_reason: "refusal"` so Checkfu keeps queued messages parked. A reply without a stop reason ends the turn normally. The example Worker sends an error for transport failures, incomplete tool calls, and unrecognized provider completions.
 
 Each tool result has an `is_error` flag and can carry `truncated: true` when the output is partial. Pass both flags to the model with the result text and call ID. The example Worker encodes the text and flags together as JSON in the tool message.
 

@@ -186,7 +186,12 @@ it.each([
 ])("emits the well-formed bounded prefix of %s", async (_name, content, expected) => {
 	const { step } = example(() => providerAnswer("stop", { content }))
 	const reply = await step()
-	expect(reply).toEqual({ version: 1, type: "reply", text: expected })
+	expect(reply).toEqual({
+		version: 1,
+		type: "reply",
+		text: expected,
+		...(content === expected ? {} : { truncated: true }),
+	})
 	expect(reply.text.isWellFormed()).toBe(true)
 	expect(reply.text.length).toBeLessThanOrEqual(MAX_MESSAGE_TEXT_LENGTH)
 })
@@ -220,57 +225,88 @@ const argsAtLimit = {
 }
 const exactCall = { ...completedCall.function, arguments: JSON.stringify(argsAtLimit) }
 
-it("settles an incomplete provider response through the real custom harness driver", async () => {
-	const { requests } = example(() => providerAnswer("length", { content: "Incomplete answer." }))
-	const rows = new Map()
-	const execute = vi.fn()
-	const input = {
-		harness: "custom",
-		operationId: "turn:1",
-		turn: 1,
-		provider: "fixture",
-		modelId: "fixture-model",
-		system: null,
-		text: "Read the report.",
-		unpublishedOperationIds: [],
-	}
-	const options = {
-		ctx: {
-			id: { name: "sess_fixture" },
-			storage: {
-				setAlarm: async () => {},
-				sync: async () => {},
-				kv: { get: (key) => rows.get(key), put: (key, value) => rows.set(key, value) },
-			},
+it.each([
+	[
+		"length",
+		{ content: "Incomplete answer." },
+		{
+			text: "Incomplete answer.",
+			truncated: true,
+			stop_reason: { type: "end_turn" },
 		},
-		first: input,
-		tools: { list: async () => [tool], call: execute },
-		endpoint: "https://harness.example.test/step",
-		token,
-		history: () => [],
-		restoreWorkspace: vi.fn(),
-		send: (url, init) =>
-			worker.fetch(new Request(url, init), {
-				CHECKFU_CUSTOM_HARNESS_TOKEN: token,
-				OPENAI_API_KEY: "fixture-provider-token",
-			}),
-	}
-	const signal = new AbortController().signal
-	const settled = await openCustomHarness(options).settle(input, signal)
-	expect(settled).toMatchObject({
-		ok: false,
-		error: { _tag: "TurnFailed", error_type: "custom_harness_turn_failed" },
-	})
-	expect(await openCustomHarness(options).settle(input, signal)).toEqual(settled)
-	expect(requests).toHaveLength(1)
-	expect(execute).not.toHaveBeenCalled()
-})
+	],
+	[
+		"stop",
+		{ refusal: "I cannot perform this request." },
+		{
+			text: "I cannot perform this request.",
+			stop_reason: { type: "refusal" },
+		},
+	],
+])(
+	"settles the provider %s outcome through the real BYOH driver",
+	async (reason, message, expected) => {
+		const { requests } = example(() => providerAnswer(reason, message))
+		const rows = new Map()
+		const execute = vi.fn()
+		const input = {
+			harness: "custom",
+			operationId: "turn:1",
+			turn: 1,
+			provider: "fixture",
+			modelId: "fixture-model",
+			system: null,
+			text: "Read the report.",
+			unpublishedOperationIds: [],
+		}
+		const options = {
+			ctx: {
+				id: { name: "sess_fixture" },
+				storage: {
+					setAlarm: async () => {},
+					sync: async () => {},
+					kv: { get: (key) => rows.get(key), put: (key, value) => rows.set(key, value) },
+				},
+			},
+			first: input,
+			tools: { list: async () => [tool], call: execute },
+			endpoint: "https://harness.example.test/step",
+			token,
+			history: () => [],
+			restoreWorkspace: vi.fn(),
+			send: (url, init) =>
+				worker.fetch(new Request(url, init), {
+					CHECKFU_CUSTOM_HARNESS_TOKEN: token,
+					OPENAI_API_KEY: "fixture-provider-token",
+				}),
+		}
+		const signal = new AbortController().signal
+		const settled = await openCustomHarness(options).settle(input, signal)
+		expect(settled).toMatchObject({ ok: true, reply: expected })
+		expect(await openCustomHarness(options).settle(input, signal)).toEqual(settled)
+		expect(requests).toHaveLength(1)
+		expect(execute).not.toHaveBeenCalled()
+	},
+)
 
 it.each([
 	["stop", { content: "Matching text." }, { version: 1, type: "reply", text: "Matching text." }],
 	["stop", { content: "" }, { version: 1, type: "reply", text: "" }],
-	["length", { content: "Matching text." }, completionError],
-	["content_filter", { content: "Matching text." }, completionError],
+	[
+		"length",
+		{ content: "Matching text." },
+		{ version: 1, type: "reply", text: "Matching text.", truncated: true },
+	],
+	[
+		"content_filter",
+		{ content: "Do not publish filtered text." },
+		{
+			version: 1,
+			type: "reply",
+			text: "The model refused to complete the request.",
+			stop_reason: "refusal",
+		},
+	],
 	[undefined, { content: "Matching text." }, completionError],
 	["unknown", { content: "Matching text." }, completionError],
 	["stop", { content: "Matching text.", tool_calls: [completedCall] }, completionError],

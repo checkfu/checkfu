@@ -1,0 +1,7 @@
+{
+	"before": "2f099f845a4029a76601b74101e887f36d3c97e60e8c8463def114c2c710c7b7",
+	"after": "7c11543a50b7c3c1ecd4a14e7eecc6d4d5b6820cee88fb69811b24c2507891e6",
+	"change": "The BYOH reply codec supports an optional truncation marker and provider refusal reason for JSON and NDJSON replies. Checkfu publishes the marker or refusal through the existing Session events.",
+	"compatibility": "Existing version 1 replies still end the turn normally. New clients can supply a capped reply or a refusal. Refusals keep queued user messages until a new turn starts.",
+	"evidence": "The example endpoint exercises capped, explicit refusal, filtered, and malformed provider completions. The BYOH driver verifies persisted outcomes across reopening. The Workerd Session journey checks exact replies, stop events, and when queued messages reach the authenticated endpoint."
+}

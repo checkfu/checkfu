@@ -1876,6 +1876,18 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary: "authenticated HTTP; Workerd with separate scripted provider and redirect target",
 	},
 	{
+		id: "custom-harness-reply-stops",
+		feature: "session-runtime-context",
+		group: "harnesses",
+		file: suite.harnesses,
+		requiredClauses: ["length", "refusal"],
+		promise:
+			"Preserve BYOH capped replies and refusals and process queued messages at the right time",
+		surfaces: ["api"],
+		boundary:
+			"Public HTTP, Workerd and an authenticated BYOH endpoint holding a response open. Independently verify the exact terminal events and dispatches before and after the queued message can run.",
+	},
+	{
 		id: "custom-harness-session",
 		feature: "session-runtime-context",
 		group: "harnesses",
