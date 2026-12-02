@@ -30,7 +30,7 @@ import {
 import { AutomationScheduleFiringOmitted, FireAutomation } from "./FireAutomation.command.ts"
 import { automationFiringLimit, recordAutomationFiring } from "./AutomationFiringLimits.ts"
 import { AutomationPaused, PauseAutomation } from "./PauseAutomation.command.ts"
-import { AutomationPollCursor, AutomationPollingText, decodeAutomationPolling } from "./Polling.ts"
+import { AutomationPollCursor, AutomationPollingText } from "./Polling.ts"
 import {
 	AutomationRunFailed,
 	RecordAutomationRunFailed,
@@ -414,19 +414,15 @@ export class Automation extends Domain.Aggregate("Automation", {
 			) {
 				return []
 			}
-			const spec = decodeAutomationPolling(state.polling)
-			return spec === undefined
-				? []
-				: [
-						new AutomationPollRequested({
-							revision: cmd.revision,
-							activation: cmd.activation,
-							scheduled_at: cmd.scheduled_at,
-							next_at: now + spec.every_seconds * 1000,
-							config: state.polling,
-							cursor: state.poll_cursor ?? null,
-						}),
-					]
+			return [
+				new AutomationPollRequested({
+					revision: cmd.revision,
+					activation: cmd.activation,
+					scheduled_at: cmd.scheduled_at,
+					config: state.polling,
+					cursor: state.poll_cursor ?? null,
+				}),
+			]
 		},
 		SettleAutomationPoll: (state, cmd, ctx) => {
 			if (

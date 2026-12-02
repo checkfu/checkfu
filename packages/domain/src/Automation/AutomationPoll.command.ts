@@ -12,7 +12,7 @@ const problem = Schema.NullOr(Schema.String.check(Schema.isMaxLength(512)))
 
 export class AutomationPollRequested extends Domain.Event("automation.poll_requested", {
 	...identity,
-	next_at: PositiveInt,
+	next_at: Schema.optionalKey(PositiveInt),
 	config: AutomationPollingText,
 	cursor,
 }) {}

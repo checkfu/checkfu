@@ -17,6 +17,8 @@ import { WebhookEventsNoop } from "../src/Webhook/WebhookEvents.external.ts"
 import { BoundedAgentId, BoundedEnvironmentId } from "../src/Session/AdmitSession.command.ts"
 import { Harness } from "../src/Session/Harness.external.ts"
 import * as InMemory from "@alchemy.run/domain/InMemory"
+import * as Domain from "@alchemy.run/domain"
+import type { AggregateStore, PolicyStore } from "@alchemy.run/domain/Platform"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -28,6 +30,7 @@ import {
 } from "../src/Automation/ArmAutomation.policy.ts"
 import { Automation } from "../src/Automation/Automation.aggregate.ts"
 import { AutomationId } from "../src/Automation/Automation.id.ts"
+import { RequestAutomationPoll } from "../src/Automation/AutomationPoll.command.ts"
 import { CreateAutomation } from "../src/Automation/CreateAutomation.command.ts"
 import { FireAutomation } from "../src/Automation/FireAutomation.command.ts"
 import { PauseAutomation } from "../src/Automation/PauseAutomation.command.ts"
@@ -35,9 +38,120 @@ import { SuspendAutomation } from "../src/Automation/SuspendAutomation.command.t
 import { ResumeAutomation } from "../src/Automation/ResumeAutomation.command.ts"
 import { encodeAutomationPolling } from "../src/Automation/Polling.ts"
 import { FirePlatformAutomation, RunAutomation } from "../src/Automation/RunAutomation.command.ts"
+import {
+	RunAutomationPoll,
+	RunAutomationPollLive,
+} from "../src/Automation/RunAutomationPoll.policy.ts"
 import { Automations, AutomationsHandlersLive } from "../src/Automations.model.ts"
 
+class PollingAutomations extends Domain.Model("PollingAutomations", {
+	aggregates: [Automation],
+	policies: [RunAutomationPoll],
+}) {}
+
 describe("Automation alarms", () => {
+	it.effect("schedules from the commit time and honors a retained poll's next alarm", () => {
+		const requested = Date.parse("2026-01-01T08:01:00.000Z")
+		const committed = requested + 5000
+		const next = committed + 60_000
+		const retainedNext = committed + 70_000
+		let now = committed
+		const platform = InMemory.make({ manual: true, now: () => now })
+		let aggregateStore: AggregateStore | undefined
+		let policyStore: PolicyStore | undefined
+		const captureStores = Layer.effect(
+			Domain.Platform,
+			Effect.map(Domain.Platform, (native) =>
+				Domain.Platform.of({
+					...native,
+					model: (model) =>
+						Effect.map(native.model(model), (host) => ({
+							...host,
+							aggregate: (definition, kit) =>
+								Effect.tap(host.aggregate(definition, kit), (store) =>
+									Effect.sync(() => {
+										aggregateStore = store
+									}),
+								),
+							policy: (definition, kit) =>
+								Effect.tap(host.policy(definition, kit), (store) =>
+									Effect.sync(() => {
+										policyStore = store
+									}),
+								),
+						})),
+				}),
+			),
+		).pipe(Layer.provideMerge(platform.layer))
+		const current = AutomationId.make("auto_poll_committed")
+		const retained = AutomationId.make("auto_poll_retained")
+		const config = {
+			name: "Feed",
+			description: null,
+			agent_id: "agent_001",
+			agent_version: 1,
+			environment_id: "env_001",
+			text: "Read the feed.",
+			schedule: null,
+			polling: encodeAutomationPolling({ url: "https://example.com/feed", every_seconds: 60 }),
+		}
+		const request = { revision: 1, activation: 0, scheduled_at: requested }
+		return Effect.gen(function* () {
+			const automations = yield* Automation
+			const seed = aggregateStore?.seed
+			const policy = policyStore
+			if (seed === undefined || policy === undefined) {
+				return yield* Effect.die("Missing Automation aggregate or polling policy store")
+			}
+			yield* automations.send(new CreateAutomation({ ...config, automation_id: current }))
+			const {
+				events: [event],
+			} = yield* automations.send(new RequestAutomationPoll({ ...request, automation_id: current }))
+			expect(event).toMatchObject({ _tag: "automation.poll_requested", ...request })
+			expect(event).not.toHaveProperty("next_at")
+			const oldEvent = {
+				_tag: "automation.poll_requested",
+				...request,
+				next_at: retainedNext,
+				config: config.polling,
+				cursor: null,
+			}
+			yield* seed(retained, [{ _tag: "automation.created", ...config }, oldEvent])
+
+			now = committed + 15_000
+			const stream = `Automation/${retained}`
+			yield* policy.receive({
+				source: stream,
+				seq: 2,
+				origin: "Automation",
+				envelope: { id: retained, stream, seq: 2, at: committed, commandId: "retained-poll" },
+				target: { kind: "policy", name: "RunAutomationPoll" },
+				key: stream,
+				tag: oldEvent._tag,
+				event: oldEvent,
+			})
+			yield* platform.control.drain
+			expect((yield* automations.get(current)).poll_settled_at).toBe(requested)
+			expect((yield* automations.get(retained)).poll_settled_at).toBe(requested)
+
+			now = next - 1
+			yield* platform.control.drain
+			expect((yield* automations.get(current)).poll_requested_at).toBe(requested)
+			now = next
+			yield* platform.control.drain
+			expect((yield* automations.get(current)).poll_requested_at).toBe(next)
+			expect((yield* automations.get(retained)).poll_requested_at).toBe(requested)
+			now = retainedNext
+			yield* platform.control.drain
+			expect((yield* automations.get(retained)).poll_requested_at).toBe(retainedNext)
+		}).pipe(
+			Effect.scoped,
+			Effect.provide(
+				PollingAutomations.layer(RunAutomationPollLive).pipe(Layer.provide(captureStores)),
+			),
+		)
+	})
+
 	it.effect("advances a capacity-omitted schedule without counting it as a run", () => {
 		const start = Date.parse("2026-01-01T08:00:00.000Z")
 		const at = "2026-01-01T08:01:00.000Z"
