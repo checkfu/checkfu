@@ -8041,7 +8041,7 @@
 													},
 													"provider": {
 														"type": "string",
-														"enum": ["openai", "anthropic", "openrouter"]
+														"enum": ["openai", "anthropic", "openrouter", "deepseek"]
 													},
 													"display_name": {
 														"type": "string",
@@ -8446,7 +8446,7 @@
 										},
 										"provider": {
 											"type": "string",
-											"enum": ["openai", "anthropic", "openrouter"]
+											"enum": ["openai", "anthropic", "openrouter", "deepseek"]
 										},
 										"display_name": {
 											"type": "string",
@@ -8906,7 +8906,7 @@
 								"properties": {
 									"provider": {
 										"type": "string",
-										"enum": ["openai", "anthropic", "openrouter"]
+										"enum": ["openai", "anthropic", "openrouter", "deepseek"]
 									},
 									"display_name": {
 										"type": "string",

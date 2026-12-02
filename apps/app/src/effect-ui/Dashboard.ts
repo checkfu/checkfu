@@ -183,6 +183,7 @@ const sidebar = [
 	{ href: "/vaults", title: "Vaults", glyph: "M14 10a5 5 0 1 0-5 5H4v4h4v-2h3v-3m4-8h.01" },
 	{
 		href: "/integrations",
+		destination: hrefWith("/integrations", { view: "catalog" }),
 		title: "Integrations",
 		glyph: "M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0V8zm6 9v4",
 	},
@@ -489,12 +490,12 @@ export const Dashboard = Html.component({
 								.children(Logo(h, styles.logo)),
 						),
 					h.nav.attrs({ "aria-label": "Main", ...sx(shellStyles.nav) }).children(
-						sidebar.map(({ href, title, glyph }) => {
+						sidebar.map(({ href, destination, title, glyph }) => {
 							const current = active === href || active.startsWith(`${href}/`)
 							return h.a
 								.key(href)
 								.attrs({
-									href,
+									href: destination ?? href,
 									"aria-current": current ? "page" : undefined,
 									...sx(shellStyles.link, current && shellStyles.current),
 								})

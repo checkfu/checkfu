@@ -240,6 +240,22 @@ it.skipIf(!required && !chrome)(
 						"the endpoint from a later page",
 					)
 					expect(inventoryContinuations).toBe(2)
+					await click("Integrations", 'nav[aria-label="Main"] a')
+					await filters("", "All", false)
+					expect(
+						await evaluate<boolean>(
+							`[...document.querySelectorAll('nav[aria-label="Main"] a')].some(link =>
+								link.textContent.trim() === "Integrations" && link.getAttribute("aria-current") === "page")`,
+						),
+					).toBe(true)
+					await click("Incoming endpoints", "a")
+					await until(
+						() =>
+							evaluate<boolean>(
+								`location.search === "" && document.querySelector("#incoming-automation-id") !== null`,
+							),
+						"the incoming endpoint setup",
+					)
 					await browse()
 					await filters("", "All", false)
 

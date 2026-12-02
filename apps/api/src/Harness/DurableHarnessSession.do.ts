@@ -1,3 +1,4 @@
+import type { WorkspaceRuntimeLoader } from "@cloudflare/computer"
 import { snapshotRequestPricing } from "../Pi/PiRequestPricing.ts"
 import { providerModelHasVision } from "./ProviderModelUsage.ts"
 import type { PublishedTurn } from "@checkfu/domain/Session/PublishedTurn"
@@ -48,7 +49,21 @@ import { makeTurnPreviews } from "./TurnPreviews.ts"
 import type { PreviewPacket } from "./TurnPreviews.ts"
 import type { ModelUsageRecorder } from "../Pi/ModelUsageCalls.ts"
 
+const CODEMODE_LOADER = "CODEMODE_LOADER"
 const MANAGED_API_KEY = "checkfu-managed"
+
+const isWorkspaceLoader = (value: unknown): value is WorkspaceRuntimeLoader =>
+	typeof value === "object" && value !== null && "load" in value && typeof value.load === "function"
+
+const workspaceScriptLoader = (env: unknown): WorkspaceRuntimeLoader => {
+	if (typeof env === "object" && env !== null && CODEMODE_LOADER in env) {
+		const binding = env[CODEMODE_LOADER]
+		if (isWorkspaceLoader(binding)) {
+			return binding
+		}
+	}
+	throw new Error("The Code Mode Worker Loader is unavailable.")
+}
 
 export interface DurableHarnessSessionShape {
 	readonly watchPreviews: (session: string) => Stream.Stream<PreviewPacket>
@@ -77,12 +92,16 @@ export class DurableHarnessSession extends Cloudflare.DurableObject<
 >()("DurableHarnessSession") {}
 
 const hasNativeVision = (request: HarnessTurnRequest) =>
-	(request.harness === "codex" || request.harness === "claude-code") &&
+	(request.harness === "codex" ||
+		request.harness === "claude-code" ||
+		request.harness === "opencode") &&
 	providerModelHasVision(request.provider, request.modelId)
 
 export const DurableHarnessSessionLive = DurableHarnessSession.make(
 	Effect.gen(function* () {
 		const state = yield* Cloudflare.DurableObjectState
+		yield* Cloudflare.WorkerLoader(CODEMODE_LOADER)
+		const workerEnv = yield* Cloudflare.Workers.WorkerEnvironment
 		const { raw } = state
 		const machine = yield* NativeHarnessMachine
 		const piWorker = Cloudflare.Worker.ref(PiHarnessWorker)
@@ -146,7 +165,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 					turnCallLog(sql),
 					hasNativeVision,
 				)
-				const executeWorkspace: HarnessToolHost["call"] = (request, call, signal) =>
+				const executeWorkspace: HarnessToolHost["call"] = (request, call, signal, visibility) =>
 					actions.invoke(
 						request,
 						call,
@@ -170,6 +189,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 							},
 						},
 						signal,
+						visibility,
 					)
 				const alternate = makeAlternateTurns(
 					storage,
@@ -179,7 +199,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 						const workspaceTools = await workspaceToolDeclarations()
 						const nativeVision = hasNativeVision(first)
 						const { makeSessionMcp, vaultsOver } = await import("../Pi/PiMcpSession.ts")
-						const tools = makeManagedToolHost({
+						const managedTools = makeManagedToolHost({
 							workspace: workspaceTools,
 							executeWorkspace,
 							actions,
@@ -210,6 +230,14 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 									admittedTurn,
 									agentTools,
 								}),
+						})
+						const { withHarnessCodeMode } = await import("./HarnessCodeMode.ts")
+						const tools = withHarnessCodeMode({
+							host: managedTools,
+							actions,
+							readRequest: (id) => alternate.request(id),
+							storage,
+							loader: () => workspaceScriptLoader(workerEnv),
 						})
 						const seedKey = "harness-published-seed"
 						const publishedSeed =
@@ -304,7 +332,9 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 											: Redacted.value(credential),
 									baseUrl: openRouter
 										? ((managed ? null : openRouterBaseUrl) ?? DEFAULT_OPENROUTER_BASE_URL)
-										: deepSeekBaseUrl,
+										: managed
+											? null
+											: deepSeekBaseUrl,
 									usage: { session, receipts: receipts.deepSeek },
 								})
 							}
@@ -331,6 +361,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 											}
 								return openOpenCode({
 									...host,
+									imageInput: nativeVision,
 									apiKey: dispatch === undefined ? null : MANAGED_API_KEY,
 									baseUrl: null,
 									...(dispatch === undefined ? {} : { dispatch }),

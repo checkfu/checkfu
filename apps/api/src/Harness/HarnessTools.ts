@@ -52,5 +52,6 @@ export interface HarnessToolHost {
 		request: HarnessTurnRequest,
 		call: WorkspaceToolCall,
 		signal: AbortSignal,
+		visibility?: "private",
 	) => Promise<HarnessToolOutcome>
 }

@@ -1,5 +1,6 @@
 import type { DurableObjectState } from "@alchemy.run/cloudflare"
 import type { SessionRequest } from "@opencode/plugin/promise/session"
+import type { Result } from "@opencode/plugin/promise/tool"
 import type { HarnessParkedCall, HarnessTurnRequest } from "./TurnContract.ts"
 import type { WorkspaceToolCall, WorkspaceToolResult } from "../Workspace/WorkspaceTools.ts"
 import { modelToolText } from "./HarnessTools.ts"
@@ -56,6 +57,28 @@ type ToolResult = Extract<
 	SessionRequest["messages"][number],
 	{ readonly role: "tool" }
 >["content"][number]
+
+export const openCodeToolContent = (
+	result: WorkspaceToolResult,
+	truncated?: true,
+): NonNullable<Result["content"]> => {
+	const text = modelToolText(result, truncated)
+	const images = result.content.flatMap((part) =>
+		part.type === "image"
+			? [
+					{
+						type: "file" as const,
+						mime: part.mimeType,
+						uri: `data:${part.mimeType};base64,${part.data}`,
+					},
+				]
+			: [],
+	)
+	return images.length === 0
+		? text
+		: [...(text === "" ? [] : [{ type: "text" as const, text }]), ...images]
+}
+
 const markerOf = ({ result }: ToolResult): string | undefined => {
 	const value =
 		typeof result.value === "string"
@@ -141,12 +164,15 @@ export const openCodeToolPauses = (storage: Storage, tools: HarnessToolHost) => 
 					pending.add(marker)
 					return part
 				}
+				const result = saved.result
+				const content = openCodeToolContent(result)
 				return {
 					...part,
-					result: {
-						type: saved.result.isError ? "error" : "text",
-						value: modelToolText(saved.result),
-					},
+					result: result.isError
+						? { type: "error", value: modelToolText(result) }
+						: typeof content === "string"
+							? { type: "text", value: content }
+							: { type: "content", value: content },
 				}
 			})
 			return [Object.assign(message, { content })]
@@ -253,7 +279,10 @@ export const openCodeToolPauses = (storage: Storage, tools: HarnessToolHost) => 
 							result.truncated === true
 								? {
 										...result.result,
-										content: [{ type: "text", text: modelToolText(result.result, true) }],
+										content: [
+											{ type: "text", text: modelToolText(result.result, true) },
+											...result.result.content.filter((part) => part.type === "image"),
+										],
 									}
 								: result.result,
 					})

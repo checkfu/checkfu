@@ -65,16 +65,17 @@ export const SessionArtifactAccess = Effect.gen(function* () {
 					const uploads = (yield* uploadsOf(sessionId)).filter((file) =>
 						inSubtree(uploadPath(file), path),
 					)
-					const ready = yield* Effect.filter(
-						uploads,
-						(file) =>
-							Effect.map(files.get(FileId.make(file.file_id)), ({ status }) => status === "ready"),
-						{ concurrency: 8 },
+					const fileIds = new Set(uploads.map(({ file_id }) => file_id))
+					const ready = new Set(
+						yield* Effect.filter(
+							fileIds,
+							(id) => Effect.map(files.get(FileId.make(id)), ({ status }) => status === "ready"),
+							{ concurrency: 8 },
+						),
 					)
-					return ready.map((file): ArtifactFileInfo => ({
-						path: uploadPath(file),
-						size: file.size,
-					}))
+					return uploads
+						.filter(({ file_id }) => ready.has(file_id))
+						.map((file): ArtifactFileInfo => ({ path: uploadPath(file), size: file.size }))
 				}
 				const pin = (yield* pinnedBy(sessionId)).get(mountPath)
 				return pin === undefined

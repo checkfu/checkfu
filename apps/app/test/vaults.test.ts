@@ -4,7 +4,7 @@ import type { JsonVault, JsonVaultCredential } from "@checkfu/sdk/client"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { VaultDetail } from "../src/pages/VaultDetail.ts"
-import { waitFor } from "@testing-library/dom"
+import { waitFor, within } from "@testing-library/dom"
 import { checkfu } from "../src/api.ts"
 import { CreateResource } from "../src/pages/CreateResource.ts"
 import {
@@ -516,60 +516,158 @@ describe("vault pages", () => {
 	})
 
 	it(
-		"shows the reserved credential after connection setup asks for manual client registration",
+		"keeps a reserved credential in the vault when starting another OAuth connection",
 		{ tags: ["acceptance", "oauth-reservation-visibility"] },
 		async () => {
-			let reserved = false
-			const pending = {
+			const notesServer = "https://tools.workspace.test/notes"
+			const reportsServer = "https://tools.workspace.test/reports"
+			const callback = "https://dashboard.workspace.test/connections/callback/notes"
+			const reportsCallback = "https://dashboard.workspace.test/connections/callback/reports"
+			const pending: JsonVaultCredential = {
 				...credential,
 				display_name: "Workspace notes",
-				custody: "storing" as const,
+				custody: "storing",
+				auth: { ...credential.auth, scope: { match: "exact", targets: [notesServer] } },
 			}
-			stubApi((request) => {
-				if (request.path === "/connections/start" && request.method === "POST") {
-					reserved = true
-					return {
-						status: 409,
-						body: {
-							type: "refused",
-							reason: "client_required",
-							credential_id: pending.id,
-							redirect_uri: "https://dashboard.workspace.test/connections/callback",
-						},
-					}
-				}
+			const reports: JsonVaultCredential = {
+				...pending,
+				id: "vcrd_reports",
+				display_name: "Workspace reports",
+				auth: { ...credential.auth, scope: { match: "exact", targets: [reportsServer] } },
+			}
+			const reservations: Array<JsonVaultCredential> = []
+			const vaultRequests = stubApi((request) => {
 				if (request.path.startsWith("/connections/status?")) {
 					return {
 						body: { state: "unavailable", issuer: null, server_url: null, expires_at: null },
 					}
 				}
 				if (request.path.startsWith(`/v1/vaults/${vault.id}/credentials`)) {
-					return { body: pageOf(reserved ? [pending] : []) }
+					return { body: pageOf(reservations) }
 				}
-				return { body: { ...vault, custody: { storing: reserved ? 1 : 0, held: 0, erasing: 0 } } }
+				return {
+					body: { ...vault, custody: { storing: reservations.length, held: 0, erasing: 0 } },
+				}
+			})
+			const needsClient = (id: string, redirect: string) =>
+				Response.json(
+					{
+						type: "refused",
+						reason: "client_required",
+						credential_id: id,
+						redirect_uri: redirect,
+					},
+					{ status: 409 },
+				)
+			const retry = Promise.withResolvers<Response>()
+			const starts: Array<Readonly<Record<string, string>>> = []
+			let retrySignal: AbortSignal | null | undefined
+			const vaultFetch = globalThis.fetch
+			vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+				if (path !== "/connections/start") {
+					return vaultFetch(path, init)
+				}
+				expect(init?.method).toBe("POST")
+				const fields = Object.fromEntries(new URLSearchParams(String(init?.body ?? "")))
+				starts.push(fields)
+				if (fields["server_url"] === reportsServer) {
+					reservations.push(reports)
+					return needsClient(reports.id, reportsCallback)
+				}
+				expect(fields["server_url"]).toBe(notesServer)
+				if (starts.length === 2) {
+					retrySignal = init?.signal
+					return retry.promise
+				}
+				if (starts.length === 1) {
+					reservations.push(pending)
+				}
+				return needsClient(pending.id, callback)
 			})
 			const page = await openVault(null)
-			await waitFor(() =>
-				expect(page.container.textContent).toContain("No credentials in this vault."),
-			)
-			await click(button(page.container, "Connect an MCP server"))
-			const server = page.container.querySelector<HTMLInputElement>(
-				'input[placeholder="https://tools.example.com/mcp"]',
-			)
-			const serverUrl = "https://mcp.example.com/mcp"
-			await type(server, serverUrl)
-			expect(server?.value).toBe(serverUrl)
-			await submit(server?.closest("form"))
-			await waitFor(() =>
-				expect(page.container.textContent).toContain("This server requires an OAuth client ID"),
-			)
-			expect(page.container.querySelector("details")?.open).toBe(true)
-			await waitFor(() =>
-				expect(page.container.querySelector("tbody")?.textContent).toContain("Workspace notes"),
-			)
-			expect(page.container.querySelector("tbody")?.textContent).toContain("Storing")
-			expect(page.container.textContent).toContain("Secrets being stored1")
-			await page.unmount()
+			try {
+				await within(page.container).findByText("No credentials in this vault.")
+				await click(button(page.container, "Connect an MCP server"))
+				const server = within(page.container).getByLabelText<HTMLInputElement>("Server URL")
+				const form = server.closest("form")
+				if (form === null) {
+					throw new Error("Missing OAuth form")
+				}
+				const setup = within(form)
+				const field = (label: string) => setup.getByLabelText<HTMLInputElement>(label)
+				await type(server, notesServer)
+				expect(server.value).toBe(notesServer)
+				await type(field("Connection name"), "Workspace notes")
+				await submit(form)
+				await setup.findByText(/This server requires an OAuth client ID/u)
+				expect(field("Redirect URI").value).toBe(callback)
+				await waitFor(() =>
+					expect(page.container.querySelector("tbody")?.textContent).toContain("Workspace notes"),
+				)
+				expect(page.container.querySelector("tbody")?.textContent).toContain("Storing")
+				expect(page.container.textContent).toContain("Secrets being stored1")
+				await type(field("Scopes"), "notes:read")
+				await type(field("OAuth client ID"), "synthetic-notes-client")
+				await type(field("OAuth client secret"), "synthetic-notes-secret")
+				await submit(form)
+				await waitFor(() =>
+					expect(starts[1]).toMatchObject({
+						credential_id: pending.id,
+						server_url: notesServer,
+						display_name: "Workspace notes",
+						scope: "notes:read",
+						client_id: "synthetic-notes-client",
+						client_secret: "synthetic-notes-secret",
+					}),
+				)
+				expect(retrySignal?.aborted).toBe(false)
+				await click(button(form, "Start another connection"))
+				await waitFor(() => expect(retrySignal?.aborted).toBe(true))
+				expect(field("Server URL").disabled).toBe(false)
+				expect(field("Server URL").value).toBe("")
+				expect(document.activeElement).toBe(field("Server URL"))
+				expect(setup.queryByLabelText("Redirect URI")).toBeNull()
+				await type(field("Server URL"), reportsServer)
+				await submit(form)
+				await waitFor(() => expect(field("Redirect URI").value).toBe(reportsCallback))
+				expect(starts[2]).toEqual({
+					vault_id: vault.id,
+					credential_id: "",
+					server_url: reportsServer,
+					display_name: "",
+					scope: "",
+					client_id: "",
+					client_secret: "",
+				})
+
+				const credentialsPath = ownerPath + "/credentials?"
+				const reads = () =>
+					vaultRequests.filter(({ path }) => path.startsWith(credentialsPath)).length
+				const beforeRefresh = reads()
+				retry.resolve(needsClient(pending.id, callback + "/late"))
+				await refreshFromVisibility()
+				await waitFor(() => expect(reads()).toBeGreaterThan(beforeRefresh))
+				expect(field("Redirect URI").value).toBe(reportsCallback)
+				expect(field("Server URL").value).toBe(reportsServer)
+				expect(field("Server URL").disabled).toBe(true)
+				const row = within(page.container).getByRole("row", { name: /Workspace notes/u })
+				expect(row.textContent).toContain("Storing")
+				expect(row.textContent).toContain(notesServer)
+				expect(
+					within(page.container).getByRole("row", { name: /Workspace reports/u }).textContent,
+				).toContain(reportsServer)
+				expect(vaultRequests.every(({ method }) => method === "GET")).toBe(true)
+				await click(button(row, "Connect with OAuth"))
+				const savedServer = within(row).getByLabelText<HTMLInputElement>("Server URL")
+				expect(savedServer.value).toBe(notesServer)
+				await submit(savedServer.closest("form"))
+				await waitFor(() =>
+					expect(starts[3]).toMatchObject({ credential_id: pending.id, server_url: notesServer }),
+				)
+			} finally {
+				retry.resolve(needsClient(pending.id, callback))
+				await page.unmount()
+			}
 		},
 	)
 

@@ -185,6 +185,89 @@ describe("CLI help, errors, and resource commands", () => {
 		)
 	})
 
+	it("classifies a supplied idempotency header before Agent and Session event requests", async () => {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeTestServer()
+					const create = ["agents", "create", "--name", "Header test", "--model", "gpt-6.2-sol"]
+					const sent: Array<string | null> = []
+					const interceptFetch: NonNullable<Parameters<typeof cli.run>[1]>["interceptFetch"] = (
+						next,
+						request,
+					) => {
+						sent.push(request.headers.get("idempotency-key"))
+						return next(request)
+					}
+					const valid = yield* cli.run([...create, "--idempotency-key", "agent-header"], {
+						interceptFetch,
+					})
+					expect(valid.exitCode, valid.stderr).toBe(0)
+					const { id: agent } = JSON.parse(valid.stdout) as { id: string }
+					const environment = yield* cli.run(["environments", "create", "--name", "Header test"])
+					expect(environment.exitCode, environment.stderr).toBe(0)
+					const { id: environment_id } = JSON.parse(environment.stdout) as { id: string }
+					const c = yield* cli.run(["sessions", "create"], {
+						stdin: JSON.stringify({ agent, environment_id }),
+					})
+					expect(c.exitCode, c.stderr).toBe(0)
+					const { id: session } = JSON.parse(c.stdout) as { id: string }
+					const send = ["sessions:events", "send", "--session-id", session]
+					const message = JSON.stringify({
+						type: "user.message",
+						content: [{ type: "text", text: "Hello" }],
+					})
+					const saved = yield* cli.run([...send, "--idempotency-key", "event-header"], {
+						interceptFetch,
+						stdin: message,
+					})
+					expect(saved.exitCode, saved.stderr).toBe(0)
+					expect(sent).toEqual(["agent-header", "event-header"])
+					sent.length = 0
+					let invalidBodyReads = 0
+					const stdin = Stream.fromEffect(
+						Effect.sync(() => {
+							invalidBodyReads++
+							return new TextEncoder().encode(message)
+						}),
+					)
+					for (const args of [create, send]) {
+						for (const key of ["個人キー", "", " padded-key ", "unsafe\u0000key"]) {
+							const result = yield* cli.run([...args, "--idempotency-key", key], {
+								interceptFetch,
+								...(args === send ? { stdin } : {}),
+							})
+							expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
+							expect(result.stderr).toContain("--idempotency-key")
+							if (key !== "") {
+								expect(result.stderr).not.toContain(key)
+							}
+							expect(result.stdout).toBe("")
+						}
+					}
+					expect(invalidBodyReads).toBe(0)
+					expect(sent).toEqual([])
+					const network = yield* cli.run([...create, "--idempotency-key", "valid-on-wire"], {
+						interceptFetch: (_next, request) => {
+							sent.push(request.headers.get("idempotency-key"))
+							return Promise.reject(new Error("network offline"))
+						},
+					})
+					expect(network.exitCode, network.stderr).toBe(RETRY_EXIT_CODE)
+					expect(sent).toEqual(["valid-on-wire"])
+
+					const generated = yield* cli.run(send, {
+						stdin: JSON.stringify({ type: "user.interrupt" }),
+						interceptFetch,
+					})
+					const key = /^Idempotency-Key: (\S+)$/mu.exec(generated.stderr)?.[1]
+					expect(key).toBeDefined()
+					expect(sent.at(-1)).toBe(key)
+				}),
+			),
+		)
+	}, 90_000)
+
 	it("writes parse, config, and auth errors strictly to stderr with empty stdout", async () => {
 		await Effect.runPromise(
 			Effect.scoped(

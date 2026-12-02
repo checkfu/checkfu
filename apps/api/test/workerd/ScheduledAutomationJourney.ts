@@ -1,5 +1,6 @@
 import { Checkfu } from "@checkfu/sdk"
 import { expect } from "vitest"
+import { automationCron, upcomingAutomationFiring } from "./AutomationTriggerFixtures.ts"
 import type { FakeOpenAIAction, FakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { startFakeMcpServer } from "./FakeMcpServer.ts"
 import { historyMessages, piSessionHelpers } from "./PiSessionStack.ts"
@@ -253,13 +254,13 @@ export async function scheduledAutomationJourney({
 		const filename = "source.ts"
 		const source = "export const answer = 42\n// café\n"
 		const fileId = await driver.upload(filename, source, agent.id)
-		const firing = new Date(Math.ceil((Date.now() + 30_000) / 60_000) * 60_000)
+		const firing = upcomingAutomationFiring()
 		automationId = await driver.create({
 			name: "Scheduled source review",
 			agentId: agent.id,
 			environmentId,
 			prompt,
-			expression: `${firing.getUTCMinutes()} ${firing.getUTCHours()} * * *`,
+			expression: automationCron(firing),
 			fileId,
 			memoryId: store.id,
 			credentialId: credential.id,

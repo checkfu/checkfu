@@ -17,6 +17,189 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 const model = "browser-journey-model"
 
 it.skipIf(!required && !chrome)(
+	"compares the Session's pinned Agent with another exact version in a second tab",
+	{ timeout: 90_000, tags: ["acceptance", "browser-agent-revision-comparison"] },
+	async () => {
+		assert.ok(chrome, "Set CHROME_PATH to run the Agent comparison.")
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const nextModel = "browser-journey-updated-model"
+					const { apiFetch } = yield* makeTestServer.pipe(
+						Effect.provideService(IsSupportedAgentModel, (id) => id === model || id === nextModel),
+					)
+					yield* Effect.promise(async () => {
+						const client = new Checkfu({
+							baseUrl: "https://api.test",
+							apiKey: TEST_API_KEY,
+							fetch: apiFetch,
+						})
+						try {
+							const tool = {
+								type: "custom" as const,
+								name: "report",
+								description: "Create a report",
+								input_schema: { type: "object" },
+							}
+							const agent = await client.waitForPending(
+								await client.agents.create({
+									name: "Weekly review agent",
+									model,
+									system: "Write a short report.",
+									tools: [tool],
+								}),
+							)
+							const environment = await client.waitForPending(
+								await client.environments.create({ name: "Weekly review" }),
+							)
+							const session = await client.waitForPending(
+								await client.sessions.create({
+									agent: { type: "agent", id: agent.id, version: agent.version },
+									environment_id: environment.id,
+								}),
+							)
+							const second = await client.waitForPending(
+								await client.agents.update(agent.id, {
+									version: agent.version,
+									model: nextModel,
+									system: "Write a detailed report.",
+									tools: [{ ...tool, name: "detailed_report" }],
+								}),
+							)
+							const detail = `/agents/${agent.id}`
+							const reads: Array<string> = []
+							await withDashboard(
+								async (input, init) => {
+									const request = new Request(input, init)
+									const url = new URL(request.url)
+									if (request.method === "GET" && url.pathname === "/v1" + detail) {
+										reads.push(url.pathname + url.search)
+									}
+									return apiFetch(request)
+								},
+								(origin) =>
+									withChrome(chrome, async (pinned) => {
+										const textLink = (label: string) =>
+											`[...document.querySelectorAll('a')].find(link => link.textContent.trim() === ${JSON.stringify(label)})`
+										const yaml = async (tab: Pick<typeof pinned, "evaluate">) => {
+											await until(
+												() =>
+													tab.evaluate<boolean>(`[...document.querySelectorAll('button')].some(button => {
+						if (button.textContent.trim() !== 'YAML' || button.disabled) return false;
+						button.click();
+						return true;
+					})`),
+												"the YAML control",
+											)
+											return until(
+												() =>
+													tab.evaluate<string | undefined>(
+														`document.querySelector('[aria-label="Agent YAML"] code')?.textContent`,
+													),
+												"the saved Agent YAML",
+											)
+										}
+
+										await pinned.send("Page.navigate", { url: origin + `/sessions/${session.id}` })
+										await enterDashboardKey(pinned, TEST_API_KEY)
+										await pinned.evaluate(
+											`[...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Sign in').click()`,
+										)
+										await until(
+											() =>
+												pinned.evaluate<boolean>(`(() => {
+					const link = ${textLink("Agent v1")};
+					if (!link) return false;
+					link.click();
+					return true;
+				})()`),
+											"the Session's pinned Agent link",
+										)
+										const current = await until(
+											() =>
+												pinned.evaluate<string | undefined>(
+													`${textLink("View current agent")}?.href`,
+												),
+											"the current Agent link",
+										)
+										expect(await pinned.evaluate<string>("location.search")).toBe("?version=1")
+										const newer = await pinned.openTab(current)
+										await until(
+											() =>
+												newer.evaluate<boolean>(
+													`document.querySelector('main')?.innerText.includes(${JSON.stringify(nextModel)})`,
+												),
+											"the current Agent model",
+										)
+										await newer.send("Page.navigate", {
+											url: current + `?version=${second.version}`,
+										})
+										await until(
+											() =>
+												newer.evaluate<boolean>(
+													`location.search === "?version=2" && document.querySelector('main')?.innerText.includes("Read-only revision")`,
+												),
+											"the exact second Agent version",
+										)
+
+										const v1 = await yaml(pinned)
+										const v2 = await yaml(newer)
+										for (const value of [model, "Write a short report.", "name: report"]) {
+											expect(v1).toContain(value)
+											expect(v2).not.toContain(value)
+										}
+										for (const value of [
+											nextModel,
+											"Write a detailed report.",
+											"name: detailed_report",
+										]) {
+											expect(v2).toContain(value)
+											expect(v1).not.toContain(value)
+										}
+										expect(reads).toEqual([
+											`/v1${detail}?version=1`,
+											`/v1${detail}`,
+											`/v1${detail}?version=2`,
+										])
+
+										await client.waitForPending(
+											await client.agents.update(agent.id, {
+												version: second.version,
+												system: "This newer version is outside the comparison.",
+											}),
+										)
+										await client.waitForPending(await client.agents.archive(agent.id))
+										const verify = async (
+											tab: Pick<typeof pinned, "send" | "evaluate">,
+											expected: string,
+										) => {
+											const beforeReload = await tab.evaluate<number>("performance.timeOrigin")
+											await tab.send("Page.reload")
+											await until(
+												() => tab.evaluate<boolean>(`performance.timeOrigin !== ${beforeReload}`),
+												"the reloaded Agent revision",
+											)
+											expect(await yaml(tab)).toBe(expected)
+										}
+										await verify(pinned, v1)
+										await verify(newer, v2)
+										expect(reads.slice(-2)).toEqual([
+											`/v1${detail}?version=1`,
+											`/v1${detail}?version=2`,
+										])
+									}),
+							)
+						} finally {
+							await client.close()
+						}
+					})
+				}),
+			),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
 	"restores valid Agent YAML and recovers its committed create after a lost reply in Chrome",
 	{ timeout: 45_000, tags: ["acceptance", "browser-agent-create-recovery"] },
 	async () => {
@@ -194,6 +377,7 @@ it.skipIf(!required && !chrome)(
 			"browser-session-diagnostics",
 			"browser-integration-examples",
 			"browser-schedule-session",
+			"browser-environment-setup",
 		],
 	},
 	async ({ task: test }) => {
@@ -221,6 +405,7 @@ it.skipIf(!required && !chrome)(
 							| { readonly path: string; readonly release: Promise<void>; requested: boolean }
 							| undefined
 						let limitEnvironmentList = false
+						let browserEnvironmentWrites = 0
 						let failingEnvironment: string | undefined
 						const environmentPages: Array<string | null> = []
 						const versionPages: Array<string | null> = []
@@ -228,6 +413,9 @@ it.skipIf(!required && !chrome)(
 						const dashboardFetch: typeof fetch = async (input, init) => {
 							const request = new Request(input, init)
 							const url = new URL(request.url)
+							if (request.method === "POST" && url.pathname === "/v1/environments") {
+								browserEnvironmentWrites += 1
+							}
 							if (request.method === "GET" && url.pathname === `/v1/agents/${agent.id}/versions`) {
 								const cursor = url.searchParams.get("page")
 								versionPages.push(cursor)
@@ -559,9 +747,60 @@ it.skipIf(!required && !chrome)(
 								const originalEnvironment = await other.environments.retrieve(
 									session.environment_id,
 								)
-								const environment = await other.waitForPending(
-									await other.environments.create({ name: "Source workspace" }),
+								await click("a", "Environments")
+								await view("/environments", originalEnvironment.name)
+								await click("a", "New environment")
+								await view("/environments/new", "Network access")
+								await fill("#environment-name", "Source workspace")
+								await evaluate<void>(`
+									(() => {
+										const field = document.getElementById("network-access")
+										field.value = "limited"
+										field.dispatchEvent(new Event("change", { bubbles: true }))
+									})()
+								`)
+								await click("button", "Add host")
+								await fill('[aria-label="Allowed host 1"]', "example.com")
+								const script = "printf '%s' ready > /tmp/source-review-ready"
+								await fill("#environment-setup-script", script)
+								const writesBeforeSetup = browserEnvironmentWrites
+								await fill("#environment-setup-apt", "jq")
+								await view("/environments/new", "Add deb.debian.org to allowed hosts")
+								expect(
+									await evaluate<boolean>(`Array.from(document.querySelectorAll("button")).some(
+										button => button.textContent.trim() === "Create environment" && button.disabled
+									)`),
+								).toBe(true)
+								expect((await other.environments.list()).data.map(({ id }) => id)).toEqual([
+									originalEnvironment.id,
+								])
+								await evaluate<void>('document.querySelector("main form").requestSubmit()')
+								await click("button", "Add host")
+								await fill('[aria-label="Allowed host 2"]', "deb.debian.org")
+								await click("button", "Create environment")
+								const environment = await until(
+									async () =>
+										(await other.environments.list()).data.find(
+											({ name }) => name === "Source workspace",
+										),
+									"the environment created in Chrome",
 								)
+								expect(browserEnvironmentWrites).toBe(writesBeforeSetup + 1)
+								const environmentPath = "/environments/" + environment.id
+								await view(environmentPath, "example.com")
+								await view(environmentPath, script)
+								expect((await other.environments.retrieve(environment.id)).config).toEqual({
+									type: "cloud",
+									networking: {
+										type: "limited",
+										allowed_hosts: ["example.com", "deb.debian.org"],
+										allow_mcp_servers: false,
+										allow_package_managers: false,
+									},
+									setup: { packages: { apt: ["jq"] }, script },
+								})
+								await send("Page.navigate", { url: origin + path })
+								await view(path, "Schedule this session")
 								const firstEnvironmentPage = await other.environments.list({
 									limit: 1,
 									order: "desc",

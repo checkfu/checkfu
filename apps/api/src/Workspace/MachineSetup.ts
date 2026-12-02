@@ -1,10 +1,10 @@
+import { blockedSetupRegistries } from "@checkfu/authoring/environment-setup"
 import type { EnvironmentConfig, EnvironmentSetup } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import type { Sandbox } from "../Sandbox/Sandboxes.ts"
 import { TIMED_OUT } from "../Sandbox/Sandboxes.ts"
 import { runMachineCommand } from "./MachineCommand.ts"
-import { isAllowedHost, SETUP_REGISTRY_HOSTS } from "./MachineEgress.ts"
 
 export const SETUP_TIMEOUT_SECONDS = 300
 export const SETUP_LOCK = "/var/lock/checkfu-setup"
@@ -27,16 +27,10 @@ const managersOf = (setup: EnvironmentSetup | undefined) =>
 	)
 
 export const setupNetworkingProblem = (config: EnvironmentConfig): string | undefined => {
-	const network = config.networking
-	if (network.type !== "limited" || network.allow_package_managers) {
-		return undefined
-	}
-	const blocked = managersOf(config.setup).filter((manager) =>
-		SETUP_REGISTRY_HOSTS[manager].some((host) => !isAllowedHost(network.allowed_hosts, host)),
-	)
+	const blocked = blockedSetupRegistries(config.networking, config.setup)
 	return blocked.length === 0
 		? undefined
-		: `The environment's setup installs ${blocked.join(", ")} packages, but its networking cannot reach ${blocked.flatMap((manager) => SETUP_REGISTRY_HOSTS[manager]).join(", ")}. Set networking.allow_package_managers to true, add those hosts to networking.allowed_hosts, or remove the packages from setup.`
+		: `The environment's setup installs ${blocked.map(({ manager }) => manager).join(", ")} packages, but its networking cannot reach ${blocked.flatMap(({ hosts }) => hosts).join(", ")}. Set networking.allow_package_managers to true, add those hosts to networking.allowed_hosts, or remove the packages from setup.`
 }
 
 const REPORT = [
