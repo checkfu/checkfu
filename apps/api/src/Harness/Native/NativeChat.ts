@@ -1,16 +1,13 @@
+import type { ProviderTransport } from "../ProviderTransport.ts"
 import * as Schema from "effect/Schema"
 import { meteredModelStream } from "../ProviderModelUsage.ts"
 import { readNativeBody } from "./NativeBody.ts"
 import { makeNativeDispatch } from "./NativeModel.ts"
 import type { NativeModelScope } from "./NativeModel.ts"
 
-export interface NativeChatBinding {
+export interface NativeChatBinding extends ProviderTransport {
 	readonly format: "chat-completions"
 	readonly provider: string
-	readonly model: string
-	readonly endpoint: URL
-	readonly headers: HeadersInit
-	readonly fetch?: typeof fetch
 }
 
 const isObject = Schema.is(Schema.JsonObject)

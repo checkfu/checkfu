@@ -231,7 +231,7 @@ export const makeNativeRelay = (options: {
 				token,
 				tools,
 				fetchModel:
-					"format" in lease.binding
+					lease.binding.format === "chat-completions"
 						? makeNativeChat(lease.binding, scope, lease.step.harness === "grok-build")
 						: makeNativeModel(lease.binding, scope),
 			} satisfies Lease
@@ -272,12 +272,12 @@ export const makeNativeRelay = (options: {
 				if (request.method !== "POST") {
 					return empty(405)
 				}
-				if ("format" in lease.binding) {
+				if (lease.binding.format === "chat-completions") {
 					return privateAntigravityPath || url.pathname === "/v1/chat/completions"
 						? await lease.fetchModel(request)
 						: empty(404)
 				}
-				const path = lease.binding.provider === "openai" ? "/v1/responses" : "/v1/messages"
+				const path = lease.binding.format === "openai-responses" ? "/v1/responses" : "/v1/messages"
 				if (url.pathname === path) {
 					return await lease.fetchModel(request)
 				}

@@ -1,3 +1,4 @@
+import type { ProviderTransport } from "../ProviderTransport.ts"
 import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { emptyTokenCounts } from "@checkfu/domain/Usage/UsageTypes"
 import type { NativeStepRequest } from "@checkfu/native-harness/protocol"
@@ -15,11 +16,9 @@ const isObject = Schema.is(Schema.JsonObject)
 const isJsonArray = Schema.is(Schema.Array(Schema.Json))
 const decodeObject = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))
 
-export interface NativeModelBinding {
-	readonly provider: MeteredProvider
-	readonly endpoint: string
-	readonly key: string | null
-	readonly fetch?: typeof fetch
+export interface NativeModelBinding extends ProviderTransport {
+	readonly format: "openai-responses" | "anthropic-messages"
+	readonly provider: string
 }
 
 export interface NativeModelScope {
@@ -443,6 +442,7 @@ export const makeNativeDispatch = (
 }
 
 export const makeNativeModel = (binding: NativeModelBinding, scope: NativeModelScope) => {
+	const dialect = binding.format === "openai-responses" ? "openai" : "anthropic"
 	const dispatch = makeNativeDispatch(binding.provider, scope)
 	return async (request: Request): Promise<Response> => {
 		const signal = AbortSignal.any([request.signal, scope.signal])
@@ -450,21 +450,17 @@ export const makeNativeModel = (binding: NativeModelBinding, scope: NativeModelS
 		if (raw === null) {
 			return new Response(null, { status: 413 })
 		}
-		const body = providerBody(decodeObject(raw), scope, binding.provider)
+		const body = providerBody(decodeObject(raw), scope, dialect)
 		if (body === undefined) {
 			return new Response(null, { status: 403 })
 		}
-		const headers = new Headers({ "content-type": "application/json", accept: "text/event-stream" })
-		if (binding.provider === "openai") {
-			if (binding.key !== null) {
-				headers.set("authorization", `Bearer ${binding.key}`)
-			}
-		} else {
-			if (binding.key !== null) {
-				headers.set("x-api-key", binding.key)
-			}
+		const headers = new Headers(binding.headers)
+		headers.set("content-type", "application/json")
+		headers.set("accept", "text/event-stream")
+		if (dialect === "anthropic") {
 			headers.set("anthropic-version", "2023-06-01")
 			if (
+				binding.provider === "anthropic" &&
 				"messages" in body &&
 				body.messages.some((message) => {
 					const outputConfig: unknown = message["output_config"]
@@ -483,7 +479,7 @@ export const makeNativeModel = (binding: NativeModelBinding, scope: NativeModelS
 			fetchUpstream: () =>
 				(binding.fetch ?? fetch)(binding.endpoint, {
 					method: "POST",
-					body: JSON.stringify(body),
+					body: JSON.stringify({ ...body, model: binding.model }),
 					headers,
 					signal,
 					redirect: "manual",
@@ -493,7 +489,7 @@ export const makeNativeModel = (binding: NativeModelBinding, scope: NativeModelS
 				const previews = observePreview(scope, active)
 				return meteredModelStream(
 					upstream,
-					binding.provider,
+					dialect,
 					{
 						active,
 						signal,

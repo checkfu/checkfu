@@ -11,6 +11,8 @@ Before revoking a key, open **Revoke** in **Vaults** to see the credential ID, t
 
 Model provider credentials belong to the deployment. A Session with a saved credential can switch between compatible harnesses and models from the same provider. To use another provider, start a Session with an Agent version configured for that provider. A custom harness can use a saved credential with a Checkfu-managed model ID such as `checkfu/openai/gpt-4o-mini`.
 
+Checkfu uses the provider protocol supported by the selected harness. Codex needs Responses. Claude Code and OpenCode need Messages. Antigravity and Grok Build need Chat Completions. Model suggestions reflect these requirements. An OpenRouter key can be used with compatible models across these protocols.
+
 ```sh
 checkfu agents create --name Researcher --model openrouter/anthropic/claude-sonnet-5.5
 ```

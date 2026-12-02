@@ -357,6 +357,7 @@ export const waitForDocker = async (
 }
 
 interface WorkerdDevOptions {
+	readonly compatibleGatewayBaseUrl?: string
 	readonly anthropicBaseUrl?: string
 	readonly customHarness?: { readonly url: string; readonly token: string }
 	readonly deepSeekBaseUrl?: string
@@ -403,6 +404,24 @@ const startAlchemyDevOnce = async (
 			secret_headers: { "x-custom-secret": "CHECKFU_PROVIDER_SECRET_CUSTOM_LOCAL_HEADER_SECRET" },
 			default_model: "custom-model-v1",
 		},
+		...(options?.compatibleGatewayBaseUrl === undefined
+			? {}
+			: {
+					"fixture-messages": {
+						name: "Gateway using Messages",
+						format: "anthropic-messages",
+						base_url: options.compatibleGatewayBaseUrl,
+						api_key_env: "CHECKFU_PROVIDER_SECRET_CUSTOM_LOCAL_API_KEY",
+						default_model: "anthropic/claude-sonnet-4.6",
+					},
+					"fixture-completions": {
+						name: "Gateway using Chat Completions",
+						format: "openai-completions",
+						base_url: options.compatibleGatewayBaseUrl + "/api/v1",
+						api_key_env: "CHECKFU_PROVIDER_SECRET_CUSTOM_LOCAL_API_KEY",
+						default_model: "openai/gpt-4o-mini",
+					},
+				}),
 	})
 	try {
 		writeFileSync(

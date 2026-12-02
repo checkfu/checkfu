@@ -25,6 +25,7 @@ const endpoints: Readonly<Record<ProviderCredentialProvider, ReadonlyArray<strin
 		`${DEFAULT_ANTHROPIC_BASE_URL}/v1/messages?beta=true`,
 	],
 	openrouter: [
+		`${DEFAULT_OPENROUTER_BASE_URL}/responses`,
 		`${DEFAULT_OPENROUTER_BASE_URL}/messages`,
 		`${DEFAULT_OPENROUTER_BASE_URL}/messages?beta=true`,
 		`${DEFAULT_OPENROUTER_BASE_URL}/chat/completions`,
