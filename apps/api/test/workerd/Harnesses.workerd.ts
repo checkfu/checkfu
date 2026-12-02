@@ -932,7 +932,22 @@ const report = (title: string) =>
 		`${title}\n${execFileSync("sh", ["-c", "free -m; ps -eo pid,rss,etime,args --sort=-rss | head -15 | cut -c1-240"], { encoding: "utf8" })}`,
 	)
 
-const removeCrashedRuntimes = () => {
+const dockerRemove = (args: Array<string>, alreadyRemoved: RegExp) => {
+	try {
+		docker(...args)
+	} catch (error) {
+		if (!(error instanceof Error) || !alreadyRemoved.test(error.message)) {
+			throw error
+		}
+	}
+}
+
+const runtimeContainers = () =>
+	docker("ps", "--all", "--quiet", "--filter", "label=alchemy.runtime")
+const runtimeVolumes = () =>
+	docker("volume", "ls", "--quiet", "--filter", "label=dev.workerd.session")
+
+const removeCrashedRuntimes = async () => {
 	if (process.env["GITHUB_ACTIONS"] !== "true") {
 		return
 	}
@@ -948,17 +963,24 @@ const removeCrashedRuntimes = () => {
 			// It exited after the scan.
 		}
 	}
-	const containers = docker("ps", "--all", "--quiet", "--filter", "label=alchemy.runtime")
-	const volumes = docker("volume", "ls", "--quiet", "--filter", "label=dev.workerd.session")
+	const containers = runtimeContainers()
+	const volumes = runtimeVolumes()
 	process.stderr.write(
 		`Removing ${containers.length} containers and ${volumes.length} volumes left by crashed stacks.\n${execFileSync("sh", ["-c", "free -m; df -h /"], { encoding: "utf8" })}`,
 	)
-	if (containers.length > 0) {
-		docker("rm", "--force", "--volumes", ...containers)
+	for (const container of containers) {
+		dockerRemove(
+			["rm", "--force", "--volumes", container],
+			/No such container|removal of container .* is already in progress/u,
+		)
 	}
-	if (volumes.length > 0) {
-		docker("volume", "rm", "--force", ...volumes)
+	// Alchemy may already be removing a container after its stack stopped.
+	// Wait for it to release the volume before attempting volume cleanup.
+	await expect.poll(runtimeContainers, { timeout: 20_000 }).toEqual([])
+	for (const volume of volumes) {
+		dockerRemove(["volume", "rm", "--force", volume], /no such volume/u)
 	}
+	await expect.poll(runtimeVolumes, { timeout: 20_000 }).toEqual([])
 	report("Memory after removing leftovers:")
 }
 
@@ -967,7 +989,7 @@ afterAll(async () => {
 		await worker?.stop()
 	} finally {
 		try {
-			removeCrashedRuntimes()
+			await removeCrashedRuntimes()
 		} finally {
 			await Promise.all([
 				openAI?.close(),
