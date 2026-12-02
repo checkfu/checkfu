@@ -1,5 +1,6 @@
 import { posix } from "node:path"
-import { CustomToolFaults } from "@checkfu/api/Http/ToolSchemas"
+import { CustomToolFaults, OpenApiImporter } from "@checkfu/api/Http/ToolSchemas"
+import { importOpenApi } from "@checkfu/api/OpenApi/OpenApiImport"
 import { customToolFaults } from "@checkfu/api/Pi/PiToolSchema"
 import * as Domain from "@alchemy.run/domain"
 import { ArtifactBytesKept } from "@checkfu/domain/Artifact/ArtifactBytes.external"
@@ -291,6 +292,7 @@ export const makeTestServer = (
 			Layer.succeed(CustomToolFaults, (tools, taken) =>
 				Effect.succeed(customToolFaults(tools, taken)),
 			),
+			Layer.succeed(OpenApiImporter, importOpenApi),
 		).pipe(
 			Layer.provide(Domain.InMemory),
 			Layer.provideMerge(Digest.layerWebCrypto),
