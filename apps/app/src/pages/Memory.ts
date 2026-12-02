@@ -147,7 +147,8 @@ const MemoryMessage = UiSchema.TaggedEnum({
 	ClickedDelete: {},
 	CanceledDelete: {},
 	ConfirmedDelete: {},
-	SucceededWriteMemory: { operation: Schema.Literals(["Archive", "Add", "Save", "Delete"]) },
+	AddedMemory: { id: Schema.String },
+	SucceededWriteMemory: { operation: Schema.Literals(["Archive", "Save", "Delete"]) },
 	FailedWriteMemory: {
 		operation: Schema.Literals(["Archive", "Add", "Save", "Delete"]),
 		error: CollectionError,
@@ -161,6 +162,8 @@ type MemoryMessage = typeof MemoryMessage.Type
 class WriteMemory extends Command.Service<WriteMemory>()("dashboard/WriteMemory", {
 	args: { store: Schema.String, mutation: Mutation },
 	success: MemoryMessage,
+	invalidates: ({ store, mutation }) =>
+		mutation._tag === "Add" ? [ListMemories.entry({ store })] : [],
 }) {
 	static readonly layer = this.toLayer(({ store, mutation }) =>
 		Effect.promise(async () => {
@@ -169,12 +172,13 @@ class WriteMemory extends Command.Service<WriteMemory>()("dashboard/WriteMemory"
 					case "Archive":
 						await checkfu.memoryStores.archive(store)
 						break
-					case "Add":
-						await checkfu.memoryStores.createMemory(store, {
+					case "Add": {
+						const memory = await checkfu.memoryStores.createMemory(store, {
 							path: mutation.path,
 							content: mutation.content,
 						})
-						break
+						return MemoryMessage.AddedMemory({ id: memory.id })
+					}
 					case "Save":
 						await checkfu.memoryStores.updateMemory(store, mutation.base, mutation.content)
 						break
@@ -208,6 +212,8 @@ class CheckMemoryReceipt extends Command.Service<CheckMemoryReceipt>()(
 	{
 		args: { store: Schema.String, receipt: MemoryReceipt },
 		success: MemoryMessage,
+		invalidates: ({ store, receipt }) =>
+			receipt.mutation === "Add" ? [ListMemories.entry({ store })] : [],
 	},
 ) {
 	static readonly layer = this.toLayer(({ store, receipt }) =>
@@ -398,14 +404,14 @@ const Memory = Html.component({
 							}),
 						)
 			},
+			AddedMemory: ($, { id }) =>
+				$.evolve({ pending: null, content: "", path: "" }).run(
+					Navigate.make({ href: detailPath($.props.store, id) }),
+				),
 			SucceededWriteMemory: ($, { operation }) => {
 				const next = $.evolve({
 					pending: null,
-					...(operation === "Save"
-						? { edit: null }
-						: operation === "Add"
-							? { content: "", path: "" }
-							: {}),
+					...(operation === "Save" ? { edit: null } : {}),
 				})
 				return operation === "Delete"
 					? next.run(Navigate.make({ href: storePath($.props.store) }))
@@ -429,13 +435,14 @@ const Memory = Html.component({
 				if (!visible) {
 					return $.evolve({ receipt: { ...receipt, signedOut } })
 				}
+				if (receipt.mutation === "Add") {
+					return $.evolve({ receipt: null, path: "", content: "" }).run(
+						Navigate.make({ href: detailPath($.props.store, receipt.id) }),
+					)
+				}
 				return $.evolve({
 					receipt: null,
-					...(receipt.mutation === "Save"
-						? { edit: null }
-						: receipt.mutation === "Add"
-							? { path: "", content: "" }
-							: {}),
+					...(receipt.mutation === "Save" ? { edit: null } : {}),
 				}).run(RefreshMemory.make($.props))
 			},
 		},
