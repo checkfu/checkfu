@@ -28,6 +28,7 @@ export default PiHarnessWorker.make(
 			pauseUsage: unavailable,
 			answerCall: unavailable,
 			customToolFaults: unavailable,
+			importOpenApi: unavailable,
 			prepareWorkspace: unavailable,
 			storeRepositoryToken: unavailable,
 			interruptWorkspace: unavailable,
