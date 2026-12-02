@@ -109,6 +109,25 @@ it.each([
 ${caption.text}`,
 	},
 	{
+		name: "private structured error",
+		blocks: [caption],
+		isError: true,
+		structured,
+		privateCall: true,
+		text: `${structuredNote} ${JSON.stringify(structured)}\n${caption.text}`,
+	},
+	{
+		name: "private structured spill failure",
+		blocks: [caption],
+		isError: true,
+		structured: largeStructure,
+		privateCall: true,
+		text: `The tool result files could not be saved in the workspace.\n${caption.text}`,
+		files: [{ name: "structured.json", content: JSON.stringify(largeStructure) }],
+		saveFailed: true,
+		truncated: true,
+	},
+	{
 		name: "caption and structured output",
 		blocks: [caption],
 		isError: false,
@@ -152,10 +171,10 @@ ${caption.text}`,
 		const execute = vi.fn(async (): Promise<McpCallOutcome> => ({
 			ok: true,
 			content: scenario.blocks,
-			isError: scenario.isError,
+			isError: scenario.isError && !("saveFailed" in scenario),
 			...("structured" in scenario ? { structuredContent: scenario.structured } : {}),
 		}))
-		const saveFiles = vi.fn(async () => true)
+		const saveFiles = vi.fn(async () => !("saveFailed" in scenario))
 		const host = (actions: ReturnType<typeof open>) =>
 			makeManagedToolHost({
 				workspace: [],
