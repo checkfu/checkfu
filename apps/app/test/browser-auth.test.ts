@@ -53,7 +53,35 @@ it.skipIf(!required && !chrome)(
 					)
 
 					const destination = "/sessions/sess_return?details=true#end"
+					const { identifier } = await send<{ identifier: string }>(
+						"Page.addScriptToEvaluateOnNewDocument",
+						{
+							source: `(() => {
+								const request = window.fetch.bind(window)
+								window.fetch = async (input, init) => {
+									if (input === "/auth/session") {
+										window.fetch = request
+										await new Promise(resolve => { window.releaseInitialCheck = resolve })
+									}
+									return request(input, init)
+								}
+							})()`,
+						},
+					)
 					await send("Page.navigate", { url: origin + destination })
+					await until(
+						() =>
+							evaluate<boolean>(`(() => {
+								const status = document.querySelector('[role="status"]')
+								return typeof window.releaseInitialCheck === "function"
+									&& status?.textContent === "Checking session…"
+									&& status.getClientRects().length > 0
+							})()`),
+						"a visible progress indicator while the initial session check is held",
+					)
+					await send("Page.removeScriptToEvaluateOnNewDocument", { identifier })
+					expect(apiRequests).toBe(0)
+					await evaluate<void>("window.releaseInitialCheck()")
 					await until(
 						() =>
 							evaluate<boolean>(
