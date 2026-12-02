@@ -16,7 +16,11 @@ import { modelToolText } from "./HarnessTools.ts"
 import type { HarnessToolHost } from "./HarnessTools.ts"
 import { failedHarnessTurn, interruptedTurn, nativeOperationId } from "./HarnessTurn.ts"
 import type { HarnessTurnDriver } from "./HarnessTurn.ts"
-import { openCodeOperationOf, openCodeToolPauses } from "./OpenCodeToolPauses.ts"
+import {
+	openCodeOperationOf,
+	openCodeToolContent,
+	openCodeToolPauses,
+} from "./OpenCodeToolPauses.ts"
 
 const PROVIDER = "checkfu"
 const PROVIDER_PACKAGE = "@opencode/ai/providers/anthropic"
@@ -48,6 +52,7 @@ const decodeUsage = Schema.decodeUnknownOption(
 )
 
 export const openOpenCode = async (options: {
+	readonly imageInput?: boolean
 	readonly ctx: DurableObjectState["Service"]["raw"]
 	readonly first: HarnessTurnRequest
 	readonly publishedSeed?: ReadonlyArray<PublishedTurn>
@@ -225,6 +230,15 @@ export const openOpenCode = async (options: {
 									models: [
 										{
 											...Model.Info.default(providerID, modelID),
+											...(options.imageInput
+												? {
+														capabilities: {
+															tools: true,
+															input: ["text", "image"],
+															output: ["text"],
+														},
+													}
+												: {}),
 											package: PROVIDER_PACKAGE,
 											limit: { context: 128_000, output: 8192 },
 										},
@@ -316,11 +330,15 @@ export const openOpenCode = async (options: {
 												return { content, metadata: {} }
 											}
 											const { result } = outcome
-											const text = modelToolText(result, outcome.truncated)
 											if (result.isError) {
-												throw new Error(text || "Workspace tool failed.")
+												throw new Error(
+													modelToolText(result, outcome.truncated) || "Workspace tool failed.",
+												)
 											}
-											return { content: text, metadata: {} }
+											return {
+												content: openCodeToolContent(result, outcome.truncated),
+												metadata: {},
+											}
 										},
 									})
 								}

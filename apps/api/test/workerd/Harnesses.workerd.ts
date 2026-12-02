@@ -1039,7 +1039,7 @@ it.for(AGENT_HARNESSES.filter((harness) => harness !== "pi"))(
 				expect(requests).toContainEqual(
 					expect.stringContaining(`data:image/png;base64,${mcpSamplePng}`),
 				)
-			} else if (harness === "claude-code") {
+			} else if (harness === "claude-code" || harness === "opencode") {
 				const modelId = productModels[harness].slice("anthropic/".length)
 				const requests = provider.calls
 					.filter(({ body, model }) => model === modelId && body.includes(richMcpPrompt))

@@ -16,9 +16,14 @@ const turn: HarnessTurnRequest = {
 	unpublishedOperationIds: [],
 }
 
-it.each([false, true])(
-	"restores an OpenCode tool result with partial status %s",
-	async (truncated) => {
+it.each([
+	{ truncated: false, image: false, isError: false },
+	{ truncated: true, image: false, isError: true },
+	{ truncated: false, image: true, isError: false },
+	{ truncated: true, image: true, isError: false },
+])(
+	"restores an OpenCode tool result with truncated=$truncated, image=$image, error=$isError",
+	async ({ truncated, image, isError }) => {
 		const text = "x".repeat(MAX_TOOL_RESULT_TEXT_LENGTH)
 		const markerText = "\n[Tool result truncated.]"
 		const expected = truncated ? text.slice(0, -markerText.length) + markerText : text
@@ -34,7 +39,13 @@ it.each([false, true])(
 		}
 		const execute = vi.fn<HarnessToolHost["call"]>(async () => ({
 			kind: "result",
-			result: { content: [{ type: "text", text }], isError: truncated },
+			result: {
+				content: [
+					{ type: "text", text },
+					...(image ? [{ type: "image" as const, mimeType: "image/png", data: "iVBORw==" }] : []),
+				],
+				isError,
+			},
 			...(truncated ? { truncated: true } : {}),
 		}))
 		const tools = { list: async () => [], call: execute }
@@ -73,7 +84,15 @@ it.each([false, true])(
 			type: "tool-result",
 			id: "provider-call",
 			name: call.name,
-			result: { type: truncated ? "error" : "text", value: expected },
+			result: image
+				? {
+						type: "content",
+						value: [
+							{ type: "text", text: expected },
+							{ type: "file", mime: "image/png", uri: "data:image/png;base64,iVBORw==" },
+						],
+					}
+				: { type: isError ? "error" : "text", value: expected },
 		})
 		await open().prepare(turn, signal, stop)
 		expect(execute).toHaveBeenCalledExactlyOnceWith(turn, call, signal)
