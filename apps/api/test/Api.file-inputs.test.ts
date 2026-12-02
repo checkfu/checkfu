@@ -57,6 +57,7 @@ const withSessions = async (
 			readonly upload: (filename: string, content: string) => Effect.Effect<{ id: string }>
 		},
 	) => Effect.Effect<void, never, Effect.Services<typeof SessionArtifactAccess>>,
+	agentOptions: { readonly system?: string; readonly replies_only?: boolean } = {},
 ) => {
 	const systems: Array<string> = []
 	let look: () => Promise<void> = () => Promise.resolve()
@@ -70,7 +71,11 @@ const withSessions = async (
 			Effect.gen(function* () {
 				const { fetch: apiFetch } = yield* makeApiHandler
 				const agent = yield* json<{ id: string }>(
-					yield* request(apiFetch, "POST", "/v1/agents", { name: "Agent", model: "gpt-4o-mini" }),
+					yield* request(apiFetch, "POST", "/v1/agents", {
+						name: "Agent",
+						model: "gpt-4o-mini",
+						...agentOptions,
+					}),
 				)
 				const environment = yield* json<{ id: string }>(
 					yield* request(apiFetch, "POST", "/v1/environments", { name: "Env" }),
@@ -125,6 +130,50 @@ const withSessions = async (
 }
 
 describe("Files in a session", () => {
+	it.each([false, true])("renders File and Skill context with replies_only=%s", (replies_only) => {
+		const system = "Tell the user how a read tool would open a file."
+		return withSessions(
+			(apiFetch, { systems, createSession, upload }) =>
+				Effect.gen(function* () {
+					const file = yield* upload("prompt-notes.txt", "A real attachment.")
+					const artifact = yield* json<{ id: string }>(
+						yield* request(apiFetch, "POST", "/v1/artifacts", {
+							name: "Prompt skill",
+							files: [
+								{
+									path: "SKILL.md",
+									content:
+										"---\nname: prompt-skill\ndescription: Explain a short example.\n---\n# Example\n",
+								},
+							],
+						}),
+					)
+					const created = yield* createSession([
+						{ type: "file", file_id: file.id },
+						{ type: "skill", artifact_id: artifact.id },
+					])
+					expect(created.status).toBe(201)
+					const session = yield* json<SessionBody>(created)
+					expect(session.resources).toMatchObject([
+						{ type: "file", file_id: file.id },
+						{ type: "skill", artifact_id: artifact.id },
+					])
+					yield* sendAndSettle(apiFetch, session.id, ["Summarize the task."], 1)
+					expect(systems[0]).toContain(system)
+					expect(systems[0]).toContain(`${UPLOADS}/prompt-notes.txt`)
+					expect(systems[0]).toContain("/mnt/skills/prompt-skill/SKILL.md")
+					if (replies_only) {
+						expect(systems[0]).not.toContain("Read them with the read tool")
+						expect(systems[0]).not.toContain("read its SKILL.md")
+					} else {
+						expect(systems[0]).toContain("Read them with the read tool")
+						expect(systems[0]).toContain("read its SKILL.md")
+					}
+				}),
+			{ system, replies_only },
+		)
+	})
+
 	it("places each file read-only in the uploads directory and tells the agent where", () =>
 		withSessions((apiFetch, { uploadedFiles, systems, onTurn, createSession, upload }) =>
 			Effect.gen(function* () {

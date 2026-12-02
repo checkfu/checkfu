@@ -105,7 +105,7 @@ export const runAntigravityStep = async (
 		return await runManagedStep(
 			step,
 			signal,
-			({ instructions, prompt, mcp, signal }) =>
+			({ instructions, prompt, mcp, toolNames, signal }) =>
 				runSdk(
 					step.python,
 					home,
@@ -116,7 +116,9 @@ export const runAntigravityStep = async (
 						state_directory: join(home, "state"),
 						instructions: [
 							instructions,
-							"Use Checkfu's MCP tools for all workspace operations.",
+							toolNames.size === 0
+								? undefined
+								: "Use Checkfu's MCP tools for all workspace operations.",
 							"The supplied completed tool calls are authoritative. Continue the task using those results.",
 						]
 							.filter(Boolean)

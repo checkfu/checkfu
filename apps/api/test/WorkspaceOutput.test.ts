@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
+import { getCurrentTools } from "@earendil-works/pi-ai"
 import type { TranscriptContext } from "@earendil-works/pi-ai"
 import * as Effect from "effect/Effect"
 import { runPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
@@ -13,7 +14,11 @@ import {
 	workspaceToolDeclarations,
 } from "../src/Workspace/WorkspaceTools.ts"
 import type { WorkspaceToolResult } from "../src/Workspace/WorkspaceTools.ts"
-import { makeAssistantReply, makeScriptedPiModels } from "./helpers/ApiHarness.ts"
+import {
+	extractSystemText,
+	makeAssistantReply,
+	makeScriptedPiModels,
+} from "./helpers/ApiHarness.ts"
 import { createInMemoryPiDurableBackend } from "./helpers/InMemoryPiBackend.ts"
 
 const unused = () => Promise.reject(new Error("not used by read"))
@@ -46,6 +51,58 @@ const textOf = (result: WorkspaceToolResult) =>
 	result.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("")
 
 describe("workspace tool output", () => {
+	it.each([false, true])(
+		"matches the Pi workspace prompt to its tool inventory with repliesOnly=%s",
+		async (repliesOnly) => {
+			const registry = createCheckfuRegistry()
+			registry.install(
+				workspaceExtension(await workspaceToolDeclarations(), () =>
+					Promise.reject(new Error("No tool call expected")),
+				),
+			)
+			const seen: Array<{ readonly system: string; readonly tools: ReadonlyArray<string> }> = []
+			const backend = await createInMemoryPiDurableBackend(
+				makeScriptedPiModels(async (model, context) => {
+					seen.push({
+						system: extractSystemText(context),
+						tools: getCurrentTools(context.messages).map(({ name }) => name),
+					})
+					return makeAssistantReply(model, null, "Finished.", 1, 1)
+				}),
+				1,
+				registry,
+			)
+			try {
+				const system = "Explain the purpose of the bash tool if asked."
+				const outcome = await Effect.runPromise(
+					runPiDurableTurn(backend, {
+						operationId: "turn:1",
+						unpublishedOperationIds: [],
+						turn: 1,
+						provider: "openai",
+						modelId: "gpt-4o-mini",
+						system,
+						text: "Summarize the request.",
+						...(repliesOnly ? { repliesOnly: true } : {}),
+					}),
+				)
+				expect(outcome).toMatchObject({ ok: true, reply: { text: "Finished." } })
+				expect(seen).toHaveLength(1)
+				const prompt = seen[0]
+				expect(prompt?.system).toContain(system)
+				if (repliesOnly) {
+					expect(prompt?.tools).toEqual([])
+					expect(prompt?.system).not.toContain("<workspace>")
+				} else {
+					expect(prompt?.tools).toContain("bash")
+					expect(prompt?.system).toContain("Use the read, ls, find, grep")
+				}
+			} finally {
+				await backend.close()
+			}
+		},
+	)
+
 	it("returns a page of a large file through Pi with the offsets of the next page", async () => {
 		const line = `${'"\\\u0001\u0002'.repeat(24)}\n`
 		const bytes = new TextEncoder().encode(line.repeat(4000))

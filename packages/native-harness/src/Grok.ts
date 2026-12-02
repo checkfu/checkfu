@@ -122,8 +122,12 @@ export const runGrokStep = async (
 					toolNames,
 					instructions: [
 						instructions,
-						"Use Checkfu's MCP tools for all workspace operations.",
-						"Use GetMcpTools to discover tools on the checkfu server, then CallMcpTool to call them.",
+						...(toolNames.size === 0
+							? []
+							: [
+									"Use Checkfu's MCP tools for all workspace operations.",
+									"Use GetMcpTools to discover tools on the checkfu server, then CallMcpTool to call them.",
+								]),
 						"The supplied completed tool calls are authoritative. Continue the task using those results.",
 					]
 						.filter(Boolean)

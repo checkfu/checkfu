@@ -55,7 +55,10 @@ export const openDeepSeek = async (options: {
 		first,
 		...(options.publishedSeed === undefined ? {} : { publishedSeed: options.publishedSeed }),
 		...(options.startPreview === undefined ? {} : { startPreview: options.startPreview }),
-		systemInstructions: `Use Checkfu workspace tools to work with files and commands. Save files to share under ${SESSION_OUTPUTS_PATH}.`,
+		systemInstructions:
+			first.repliesOnly === true
+				? ""
+				: `Use Checkfu workspace tools to work with files and commands. Save files to share under ${SESSION_OUTPUTS_PATH}.`,
 		waitingForTool: "Waiting for the Checkfu tool result.",
 		tools: {
 			list: (request, signal) => tools.list(request, signal),
