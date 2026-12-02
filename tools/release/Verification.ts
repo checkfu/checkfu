@@ -562,11 +562,12 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "oauth-dashboard-form",
-		expectedCases: 4,
+		expectedCases: 5,
+		requiredClauses: ["scope-settings-to-resource"],
 		group: "ui",
 		file: suite.oauthForm,
 		promise:
-			"Keep the submitted OAuth settings together, discard stale replies and retry manual setup with the reserved credential, exact callback and cleared secret",
+			"Keep OAuth settings scoped to the resource, discard stale replies and retry manual setup with the reserved credential, exact callback and cleared secret",
 		surfaces: ["ui"],
 		boundary:
 			"Production Vault OAuth form with BrowserHost, real form submission and controlled dashboard HTTP responses",
