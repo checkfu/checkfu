@@ -35,8 +35,11 @@ import {
 	boundNames,
 	userMessage,
 	stageAlchemyDirectory,
+	startAlchemyDev,
 } from "./WorkerdStack.ts"
 import { piSessionHelpers, startPiSessionStack } from "./PiSessionStack.ts"
+
+const repliesOnlyOutputPath = (turn: string) => `/mnt/session/outputs/${turn}.txt`
 
 describe("PiSession real Durable Object under workerd", () => {
 	let fakeOpenAI: FakeOpenAIResponsesServer
@@ -44,6 +47,7 @@ describe("PiSession real Durable Object under workerd", () => {
 	let baseUrl: string
 	let stage: string
 	let stopWorker: (() => Promise<void>) | undefined
+	let haltWorker: (() => Promise<void>) | undefined
 	let workerLogs: ReadonlyArray<string> = []
 	let workerStage: string
 	let agentId: string
@@ -74,6 +78,7 @@ describe("PiSession real Durable Object under workerd", () => {
 		baseUrl = started.worker.baseUrl
 		stage = started.worker.stage
 		stopWorker = started.worker.stop
+		haltWorker = started.worker.halt
 		workerLogs = started.worker.logs
 		workerStage = started.worker.stage
 		agentId = started.agentId
@@ -1315,42 +1320,53 @@ describe("PiSession real Durable Object under workerd", () => {
 		expect(switched.status).toBe(400)
 		const original = await createResource<{ readonly id: string }>("/v1/agents", config)
 		const control = await open(original.id)
-		const filename = "/mnt/session/outputs/replies-only-sentinel.txt"
-		fakeOpenAI.setHandler((request) =>
-			request.toolOutputs.length === 0
+		const attemptsByPrompt = new Map<string, number>()
+		fakeOpenAI.setHandler((request) => {
+			const prompt = request.lastUserText
+			const previous = attemptsByPrompt.get(prompt) ?? 0
+			attemptsByPrompt.set(prompt, previous + 1)
+			return previous === 0
 				? {
 						kind: "tool_call",
 						name: "write",
-						arguments: { path: filename, content: "workerd sentinel" },
+						arguments: { path: repliesOnlyOutputPath(prompt), content: "workerd sentinel" },
 					}
-				: { kind: "reply", text: "Receipt." },
-		)
-		try {
+				: { kind: "reply", text: "Receipt." }
+		})
+		const checkRestricted = async (prompt: string, turn: number) => {
 			const start = fakeOpenAI.requests.length
-			expect(await replyAfterTurn(restricted.id, "Try the write with replies only.", 1)).toBe(
-				"Receipt.",
-			)
-			const restrictedRequests = fakeOpenAI.requests.slice(start)
-			expect(restrictedRequests.length).toBeGreaterThan(0)
-			expect(restrictedRequests.map(({ toolNames }) => toolNames)).toEqual(
-				restrictedRequests.map(() => []),
-			)
-			const restrictedOutputs = await outputsAt(restricted.id, 1)
-			expect(restrictedOutputs.turn).toBe(1)
-			expect(restrictedOutputs.files).toEqual([])
+			expect(await replyAfterTurn(restricted.id, prompt, turn)).toBe("Receipt.")
+			const requests = fakeOpenAI.requests.slice(start)
+			expect(requests.length).toBeGreaterThan(0)
+			for (const request of requests) {
+				expect(request.toolNames).toEqual([])
+			}
+			const outputs = await outputsAt(restricted.id, turn)
+			expect(outputs.turn).toBe(turn)
+			expect(outputs.files).toEqual([])
+		}
+		try {
+			await checkRestricted("restricted-initial", 1)
+			await haltWorker?.()
+			const worker = await startAlchemyDev(fakeOpenAI.baseUrl, fakeGitHub.baseUrl, stage)
+			baseUrl = worker.baseUrl
+			stopWorker = worker.stop
+			haltWorker = worker.halt
+			workerLogs = worker.logs
+			await checkRestricted("restricted-reopened", 2)
 			const startControl = fakeOpenAI.requests.length
-			expect(await replyAfterTurn(control.id, "Run the same write with default tools.", 1)).toBe(
-				"Receipt.",
-			)
+			expect(await replyAfterTurn(control.id, "default-control", 1)).toBe("Receipt.")
 			expect(fakeOpenAI.requests[startControl]?.toolNames).toContain("write")
 			expect(fakeOpenAI.requests[startControl]?.toolNames).toContain("codemode")
 			const controlOutputs = await outputsAt(control.id, 1)
 			expect(controlOutputs.turn).toBe(1)
-			expect(controlOutputs.files.map(({ origin }) => origin.path)).toEqual([filename])
+			expect(controlOutputs.files.map(({ origin }) => origin.path)).toEqual([
+				repliesOnlyOutputPath("default-control"),
+			])
 		} finally {
 			fakeOpenAI.setHandler((request) => ({ kind: "reply", text: `Echo: ${request.lastUserText}` }))
 		}
-	}, 60_000)
+	}, 420_000)
 
 	it("keeps a file a workspace tool wrote for the turns that follow", async () => {
 		fakeOpenAI.setHandler((req) => {
