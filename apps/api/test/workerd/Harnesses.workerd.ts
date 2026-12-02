@@ -17,6 +17,12 @@ import { mcpSamplePng, mcpSampleStructure, startFakeMcpServer } from "./FakeMcpS
 import { codexToolOutputs, startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import type { FakeOpenAIAction, RecordedOpenAIRequest } from "./FakeOpenAIResponsesServer.ts"
 import {
+	codexMemoryAnswer,
+	memorySeedCall,
+	memoryUpdatePrompt,
+	verifyMemoryContinuity,
+} from "./HarnessMemoryJourney.ts"
+import {
 	aliasOf,
 	decodeProductResults,
 	isToolResult,
@@ -234,6 +240,9 @@ const scriptedOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction 
 		}
 	}
 	const codex = request.model === "gpt-5.4"
+	if (codex && request.userTexts.includes(memoryUpdatePrompt)) {
+		return codexMemoryAnswer(request)
+	}
 	if (codex && request.userTexts.includes(richMcpPrompt)) {
 		const outputs = codexToolOutputs(request)
 		const step = richMcpStep((_id, index) => {
@@ -294,6 +303,7 @@ const nativeEchoText = (harness: string) => `${"x".repeat(10_000)}:${harness}:ta
 const orderPrompt = "Fetch test order 42."
 const approvalPrompt = "Ask before loading the order."
 const durableToolCases = [
+	memorySeedCall,
 	{
 		prompt: restartedApprovalPrompt("codex"),
 		tool: restartedApprovalTool,
@@ -1690,6 +1700,12 @@ it(
 		).toHaveLength(sequence.length + 1)
 		expect(await fileBytes(saved.id)).toEqual(Buffer.from(switchFileText))
 	},
+)
+
+it(
+	"reads and updates durable Checkfu Memory after switching the same Session from DeepSeek to Codex",
+	{ tags: ["acceptance", "session-runtime-memory"], timeout: 120_000 },
+	async () => verifyMemoryContinuity(helpers(), productModels),
 )
 
 it(
