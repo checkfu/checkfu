@@ -449,12 +449,13 @@ export class Automation extends Domain.Aggregate("Automation", {
 			) {
 				return []
 			}
-			const available = automationFiringLimit(state, DateTime.toEpochMillis(ctx.now)) === null
 			const delivery =
 				cmd.problem === null && cmd.cursor !== null && cmd.cursor !== state.poll_cursor
 					? cmd.delivery
 					: undefined
-			const deferred = !available && delivery !== undefined
+			const deferred =
+				delivery !== undefined &&
+				automationFiringLimit(state, DateTime.toEpochMillis(ctx.now)) !== null
 			return [
 				new AutomationPollSettled({
 					revision: cmd.revision,
