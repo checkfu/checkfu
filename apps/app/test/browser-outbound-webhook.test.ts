@@ -83,7 +83,8 @@ it.skipIf(!required && !chrome)(
 						const creations: Array<{
 							readonly body: unknown
 							readonly key: string | null
-							readonly receipt: ReturnType<typeof decodeCreation>
+							readonly status: number
+							readonly receipt: ReturnType<typeof decodeCreation> | null
 						}> = []
 						const rotations: Array<{
 							readonly key: string | null
@@ -116,13 +117,13 @@ it.skipIf(!required && !chrome)(
 							if (request.method === "POST" && pathname === "/v1/webhooks") {
 								const body: unknown = await request.clone().json()
 								const response = await fetchApi(request)
-								expect(response.ok).toBe(true)
 								creations.push({
 									body,
 									key: request.headers.get("idempotency-key"),
-									receipt: decodeCreation(await response.clone().json()),
+									status: response.status,
+									receipt: response.ok ? decodeCreation(await response.clone().json()) : null,
 								})
-								if (creations.length !== 1) {
+								if (!response.ok || creations.length !== 1) {
 									return response
 								}
 								await response.body?.cancel()
@@ -247,21 +248,83 @@ it.skipIf(!required && !chrome)(
 									await click("button", "Create webhook")
 									await see("Retry to recover the same webhook.")
 									const [commit] = creations
-									assert.ok(commit?.key)
+									assert.ok(commit?.key && commit.receipt)
 									expect((await owner.webhooks.list()).data.map(({ id }) => id)).toEqual([
 										commit.receipt.id,
 									])
+									await send("Network.clearBrowserCookies")
+									expect(
+										await evaluate<number>('fetch("/auth/session").then(reply => reply.status)'),
+									).toBe(401)
+									await click("button", "Retry setup")
+									await see("Your session expired.")
+									expect(creations[1]?.status).toBe(401)
+									expect((await owner.webhooks.list()).data.map(({ id }) => id)).toEqual([
+										commit.receipt.id,
+									])
+									const signInPath = await evaluate<string>(`(() => {
+										const link = [...document.querySelectorAll("a")].find(link => link.textContent === "Sign in (new tab)");
+										return link?.target === "_blank" && link.rel.includes("noopener") ? link.getAttribute("href") : "";
+									})()`)
+									expect(signInPath).toBe("/sign-in")
+									await evaluate<void>(`(() => {
+										const fetch = window.fetch.bind(window);
+										window.fetch = async (...args) => {
+											const result = await fetch(...args);
+											if (args[0] === "/auth/session") {
+												window.webhookSessionRecheck = result.status;
+												window.fetch = fetch;
+											}
+											return result;
+										};
+										})()`)
+									const signIn = await browser.openTab(origin + signInPath)
+									await send("Page.bringToFront")
+									await evaluate<void>(`(() => {
+										const visibility = Object.getOwnPropertyDescriptor(document, "visibilityState");
+										for (const value of ["hidden", "visible"]) {
+											Object.defineProperty(document, "visibilityState", { configurable: true, value });
+											document.dispatchEvent(new Event("visibilitychange"));
+										}
+										if (visibility) Object.defineProperty(document, "visibilityState", visibility);
+										else Reflect.deleteProperty(document, "visibilityState");
+									})()`)
+									await until(
+										() => evaluate<boolean>("window.webhookSessionRecheck === 401"),
+										"the original tab's signed-out session recheck",
+									)
+									expect(
+										await evaluate<boolean>(`location.pathname === "/webhooks" &&
+										document.querySelector("#webhook-destination")?.disabled === true`),
+									).toBe(true)
+									await signIn.send("Page.bringToFront")
+									await enterDashboardKey(signIn, TEST_API_KEY)
+									await signIn.evaluate<void>(
+										`document.querySelector('button[type="submit"]').click()`,
+									)
+									await until(
+										async () =>
+											(await evaluate<number>(
+												'fetch("/auth/session").then(reply => reply.status)',
+											)) === 204,
+										"the original tab's renewed session",
+									)
+									await send("Page.bringToFront")
+									expect(
+										await evaluate<boolean>(`location.pathname === "/webhooks" &&
+										document.querySelector("#webhook-destination")?.disabled === true`),
+									).toBe(true)
 									await click("button", "Retry setup")
 									await see("Copy the signing secret before leaving this page.")
-									const replay = creations[1]
-									assert.ok(replay)
-									expect(creations).toHaveLength(2)
-									expect(replay.key).toBe(commit.key)
-									expect(replay.body).toEqual({
-										url: target,
-										description: "Reading list receiver",
-										event_types: ["session.status_idled"],
-									})
+									const replay = creations[2]
+									assert.ok(replay?.receipt)
+									expect(creations).toHaveLength(3)
+									expect(creations.every(({ key }) => key === commit.key)).toBe(true)
+									expect(
+										creations.every(
+											({ body }) => JSON.stringify(body) === JSON.stringify(commit.body),
+										),
+									).toBe(true)
 									expect(replay.receipt.id).toBe(commit.receipt.id)
 									expect(replay.receipt.signing_secret === commit.receipt.signing_secret).toBe(true)
 									expect(
