@@ -556,9 +556,23 @@ const webhook = await run(["webhooks", "create"], {
 })
 const webhookId = ["--webhook-id", webhook.id]
 assert.match(webhook.signing_secret, /^whsec_/)
+await fails(
+	["webhooks", "update", ...webhookId, "--url", "http://events.example.org/reading"],
+	1,
+	/public HTTPS/i,
+)
+assert.equal((await get(`webhooks/${webhook.id}`)).url, webhook.url)
+const movedWebhookUrl = "https://events.example.org/reading"
+const move = await raw(["webhooks", "update", ...webhookId], `url: ${movedWebhookUrl}\n`)
+assert.equal(JSON.parse(move.stdout).id, webhook.id)
 await run(["webhooks", "update", ...webhookId, "--description", "Updated webhook"])
 await listed(["webhooks", "list"], webhook.id)
 const retrievedWebhook = await run(["webhooks", "retrieve", ...webhookId])
+const persistedWebhook = await get(`webhooks/${webhook.id}`)
+assert.deepEqual(retrievedWebhook, persistedWebhook)
+assert.equal(persistedWebhook.url, movedWebhookUrl)
+assert.deepEqual(persistedWebhook.event_types, ["*"])
+assert.equal(persistedWebhook.secret_revision, webhook.secret_revision)
 assert.equal(retrievedWebhook.description, "Updated webhook")
 assert.equal("signing_secret" in retrievedWebhook, false)
 assert.equal((await run(["webhooks", "pause", ...webhookId])).status, "paused")

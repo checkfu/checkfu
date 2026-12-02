@@ -94,6 +94,57 @@ it.live(
 )
 
 it.live(
+	"moves a paused webhook over MCP while retaining its identity, subscriptions and secret revision",
+	() =>
+		Effect.gen(function* () {
+			const { fetchWeb, apiFetch } = yield* makeTestServer
+			yield* Effect.promise(async () => {
+				const owner = new Checkfu({
+					baseUrl: "https://api.test",
+					apiKey: TEST_API_KEY,
+					fetch: apiFetch,
+				})
+				const client = await connected(fetchWeb)
+				try {
+					const webhook = await owner.waitForPending(
+						await owner.webhooks.create({
+							url: "https://hooks.example.com/reading",
+							event_types: ["session.status_idled"],
+						}),
+					)
+					await owner.webhooks.pause(webhook.id)
+					const update = (url: string) => ({
+						name: "webhooks_updateWebhook",
+						arguments: { path: { webhook_id: webhook.id }, body: { url } },
+					})
+					expect(
+						(await client.listTools()).tools.some(({ name }) => name === "webhooks_updateWebhook"),
+					).toBe(true)
+					const refused = await client.callTool(update("http://events.example.org/reading"))
+					expect(refused.isError).toBe(true)
+					expect(JSON.stringify(refused.content)).toContain("HTTPS")
+					expect((await owner.webhooks.retrieve(webhook.id)).url).toBe(webhook.url)
+					const moved = {
+						id: webhook.id,
+						url: "https://events.example.org/reading",
+						status: "paused",
+						event_types: webhook.event_types,
+						secret_revision: webhook.secret_revision,
+					}
+					expect(await callOk(client, update(moved.url))).toMatchObject(moved)
+					const saved = await owner.webhooks.retrieve(webhook.id)
+					expect(saved).toMatchObject(moved)
+					expect(saved).not.toHaveProperty("signing_secret")
+				} finally {
+					await client.close()
+					await owner.close()
+				}
+			})
+		}).pipe(Effect.scoped),
+	{ timeout: 30_000, tags: ["acceptance", "webhook-destination-mcp"] },
+)
+
+it.live(
 	"reads recorded usage over the MCP protocol without inventing a price for an unrecorded session",
 	() =>
 		Effect.gen(function* () {
@@ -602,7 +653,11 @@ describe("independent MCP SDK interoperability", () => {
 						const create = {
 							name: "agents_createAgent",
 							arguments: {
-								body: { name: "Reading list reviewer", model: "reading-list-model" },
+								body: {
+									name: "Reading list reviewer",
+									model: "reading-list-model",
+									replies_only: true,
+								},
 								idempotency_key: "recover-the-reading-list",
 							},
 						}
@@ -610,7 +665,9 @@ describe("independent MCP SDK interoperability", () => {
 						expect(lostReply).toBe(true)
 						expect(response.isError).toBe(true)
 						const beforeRetry = await inspector.agents.list()
-						expect(beforeRetry.data).toMatchObject([{ name: "Reading list reviewer", version: 1 }])
+						expect(beforeRetry.data).toMatchObject([
+							{ name: "Reading list reviewer", version: 1, replies_only: true },
+						])
 						expect(JSON.stringify(response.content)).toContain(
 							"Retry this tool with the same arguments and idempotency_key.",
 						)

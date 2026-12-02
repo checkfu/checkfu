@@ -48,7 +48,8 @@ interface WebhookDeliveryJson {
 }
 
 describe("Webhooks HTTP API", () => {
-	it("manages webhook lifecycle, idempotency, SSRF checks, dual-secret rotation, redirect recovery, and deletion", async () => {
+	const redirectRecovery = { tags: ["acceptance", "webhook-destination-api"] }
+	it("checks the webhook lifecycle and redirect recovery", redirectRecovery, async () => {
 		let nextStatus = 200
 		const harness = makePiDurableTestLayer(
 			async (model) => makeAssistantReply(model, null, "ok", 5, 3),
@@ -283,6 +284,9 @@ describe("Webhooks HTTP API", () => {
 					const reactivated = (yield* Effect.promise(() => updateRes.json())) as WebhookJson
 					expect(reactivated.status).toBe("active")
 					expect(reactivated.url).toBe("https://hooks.example.com/checkfu-v2")
+					expect(reactivated.id).toBe(created1.id)
+					expect(reactivated.secret_revision).toBe(rotated.secret_revision)
+					expect(reactivated.event_types).toEqual(created1.event_types)
 
 					const redeliverRes = yield* sendRequest(apiFetch, {
 						method: "POST",
@@ -296,6 +300,7 @@ describe("Webhooks HTTP API", () => {
 					expect(redelivered.id).not.toBe(failedDelivery.id)
 					expect(redelivered.event_id).toBe(failedDelivery.event_id)
 					expect(redelivered.status).toBe("succeeded")
+					expect(harness.webhookDeliveries.sentRequests.at(-1)?.url).toBe(reactivated.url)
 
 					// List deliveries returns newest first, and getDelivery retrieves a single record.
 					const deliveriesRes = yield* sendRequest(apiFetch, {

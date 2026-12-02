@@ -259,6 +259,74 @@ export const meteredModelStream = (
 			buffered += ended ? decoder.decode() : decoder.decode(read.value, { stream: true })
 		}
 	}
+	const observeChatFrame = (event: Schema.JsonObject) => {
+		const error = event["error"]
+		chatFailed ||= event["type"] === "error" || (error !== undefined && error !== null)
+		if (isObject(event["usage"])) {
+			usage = event["usage"]
+		}
+		const choices = event["choices"]
+		let hasFinishReason = false
+		if (Array.isArray(choices)) {
+			for (const choice of choices as ReadonlyArray<unknown>) {
+				const reason = isObject(choice) ? choice["finish_reason"] : undefined
+				hasFinishReason ||= typeof reason === "string"
+				chatStopped = reason === "stop"
+			}
+		}
+		return hasFinishReason
+	}
+	const finishChat = async (
+		controller: ReadableStreamDefaultController<Uint8Array>,
+		frame: Uint8Array,
+	) => {
+		// A client can close on finish_reason. Retain the terminal frames until the
+		// provider's following usage trailer has been read and its receipt settled.
+		const tail = [frame]
+		let tailBytes = frame.byteLength
+		let doneFrame = false
+		for (;;) {
+			const next = await nextFrame()
+			if (cancelled) {
+				return
+			}
+			if (!options.active()) {
+				throw new Error("The engine step has ended.")
+			}
+			if (next === undefined) {
+				break
+			}
+			tailBytes += next.bytes.byteLength
+			if (tailBytes > MAX_NATIVE_REQUEST_BYTES) {
+				throw new Error("The provider sent an oversized stream tail.")
+			}
+			tail.push(next.bytes)
+			const event = eventFrom(next.frame)
+			if (event === "done") {
+				doneFrame = true
+				break
+			}
+			if (event !== undefined) {
+				options.event?.(event)
+				observeChatFrame(event)
+			}
+		}
+		await settle(chatCompletionCounts(usage))
+		if (cancelled) {
+			return
+		}
+		if (!options.active()) {
+			throw new Error("The engine step has ended.")
+		}
+		if (doneFrame || (chatStopped && !chatFailed)) {
+			options.complete?.()
+		}
+		for (const bytes of tail) {
+			controller.enqueue(bytes)
+		}
+		controller.close()
+		stop()
+	}
 	return new ReadableStream<Uint8Array>({
 		start(controller) {
 			abort = () => {
@@ -286,13 +354,8 @@ export const meteredModelStream = (
 					throw new Error("The engine step has ended.")
 				}
 				if (next === undefined) {
-					await settle(
-						isChatCompletion && sawTerminalDelta ? chatCompletionCounts(usage) : undefined,
-					)
+					await settle()
 					if (!cancelled) {
-						if (isChatCompletion && chatStopped && !chatFailed && options.active()) {
-							options.complete?.()
-						}
 						stop()
 						controller.close()
 					}
@@ -301,7 +364,7 @@ export const meteredModelStream = (
 				const { frame, bytes } = next
 				const event = eventFrom(frame)
 				if (event === "done" && isChatCompletion) {
-					await settle(sawTerminalDelta ? chatCompletionCounts(usage) : undefined)
+					await settle()
 					if (!cancelled) {
 						if (!options.active()) {
 							throw new Error("The engine step has ended.")
@@ -317,21 +380,9 @@ export const meteredModelStream = (
 					options.event?.(event)
 					const type = event["type"]
 					const part = event["message"]
-					if (isChatCompletion) {
-						const error = event["error"]
-						chatFailed ||= type === "error" || (error !== undefined && error !== null)
-						const choices = event["choices"]
-						if (Array.isArray(choices)) {
-							for (const entry of choices) {
-								const choice: unknown = entry
-								const reason = isObject(choice) ? choice["finish_reason"] : undefined
-								sawTerminalDelta ||= typeof reason === "string"
-								chatStopped = reason === "stop"
-							}
-						}
-						if (isObject(event["usage"])) {
-							usage = event["usage"]
-						}
+					if (isChatCompletion && observeChatFrame(event)) {
+						await finishChat(controller, bytes)
+						return
 					}
 					if (type === "message_start" && isObject(part) && isObject(part["usage"])) {
 						usage = part["usage"]

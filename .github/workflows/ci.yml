@@ -287,7 +287,8 @@ jobs:
     needs: static
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ matrix.group == 'browser' && 16 || 10 }}
+    # Keep time for cold dependency setup and evidence upload outside the journey limit.
+    timeout-minutes: 32
     strategy:
       fail-fast: false
       matrix:
@@ -304,6 +305,7 @@ jobs:
           "$chrome" --version
           echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
       - run: bun run verify ${{ matrix.group }}
+        timeout-minutes: ${{ matrix.group == 'browser' && 16 || 10 }}
         env:
           CHECKFU_VERIFICATION_DIR: .checkfu/verification
       - if: ${{ always() }}

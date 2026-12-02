@@ -55,6 +55,7 @@ const suite = {
 	browserStaticMcp: "apps/app/test/browser-static-mcp-revocation.test.ts",
 	mcp: "apps/mcp/test/Mcp.interoperability.test.ts",
 	api: "apps/api/test/Api.mounted-admission.test.ts",
+	webhooksApi: "apps/api/test/Api.webhooks.test.ts",
 	sessionsApi: "apps/api/test/Api.sessions.test.ts",
 	mountedAdmission: "apps/api/test/workerd/SessionAdmission.workerd.ts",
 	outputs: "apps/api/test/Api.outputs.test.ts",
@@ -110,6 +111,10 @@ interface Feature {
 const features = {
 	"automation-workflow": {
 		promise: "Preview and save a workflow, then use its routing, action results and run history",
+	},
+	"outbound-webhook-destination": {
+		promise:
+			"Change a webhook destination while keeping its endpoint, subscriptions and signing secret",
 	},
 	"inbound-integrations": {
 		promise:
@@ -268,6 +273,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "This journey exercises the dashboard's setup form and one-time secret display",
 	},
 	{
+		id: "browser-outbound-webhook-destination",
+		feature: "outbound-webhook-destination",
+		group: "browser",
+		file: suite.browserOutboundWebhook,
+		promise:
+			"Move an existing webhook to a corrected receiver after a redirect and an unconfirmed save, preserving subscriptions, signing, and delivery history",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome, production HTTP and domain handlers, a concurrent independent SDK update, and exact captured receiver requests with signature verification.",
+	},
+	{
 		id: "browser-outbound-webhook-delivery-controls",
 		group: "browser",
 		file: suite.browserOutboundWebhook,
@@ -288,6 +304,40 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"Chrome, production Dashboard and HTTP/domain handlers, a controlled receiver, and independent delivery reads",
 		notApplicable: "This journey operates the Dashboard test and delivery history controls",
+	},
+	{
+		id: "webhook-destination-api",
+		feature: "outbound-webhook-destination",
+		group: "api",
+		file: suite.webhooksApi,
+		promise:
+			"Update a redirect-disabled endpoint and redeliver its original event to the corrected destination",
+		surfaces: ["api"],
+		boundary:
+			"HTTP and production domain handlers with an instrumented receiver and durable delivery records",
+	},
+	{
+		id: "webhook-destination-clients",
+		feature: "outbound-webhook-destination",
+		group: "clients",
+		file: suite.clients,
+		usesPackageCandidates: true,
+		promise:
+			"Reject an insecure receiver and save a corrected webhook URL using the installed clients",
+		surfaces: ["cli", "sdk", "yaml"],
+		boundary:
+			"Installed candidate packages, CLI flags and YAML request input, production HTTP and independent persisted endpoint reads",
+	},
+	{
+		id: "webhook-destination-mcp",
+		feature: "outbound-webhook-destination",
+		group: "mcp",
+		file: suite.mcp,
+		promise:
+			"Discover the update tool over MCP and move a paused webhook without changing its subscriptions or secret",
+		surfaces: ["mcp"],
+		boundary:
+			"Independent MCP client over the public protocol, production HTTP/domain, and independent SDK readback",
 	},
 	{
 		id: "inbound-integrations",
@@ -1162,10 +1212,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		file: suite.browserAuth,
 		expectedCases: 4,
 		promise:
-			"Keep sign-in destinations and drafts, retry a stalled session check after browser history restoration, and return to an Artifact after either protected read asks for sign-in",
+			"Recover from a wrong deployment key without losing the sign-in destination, preserve drafts during revalidation, and return to an Artifact after protected reads ask for sign-in",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome, built dashboard and signed-cookie Worker; controlled revalidation delay and independent 401 responses at historical manifest and latest file reads",
+			"Chrome, built dashboard and signed-cookie Worker; independent cookie status and API dispatch checks after a wrong key, a controlled revalidation delay, and protected Artifact reads",
 		notApplicable: "Sign-in navigation and in-progress dashboard drafts belong to the browser",
 	},
 	{
@@ -1381,6 +1431,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Chrome and the built dashboard, with invalid YAML draft recovery and a lost reply after the production HTTP/domain write; independent Agent reads",
 	},
 	{
+		id: "browser-agent-replies-only",
+		group: "browser",
+		file: suite.browser,
+		promise:
+			"Carry the Replies only setting through guided agent authoring, YAML, and a new version",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome, built dashboard, shared YAML codec and production HTTP/domain. Independent SDK reads verify that the new version can change the setting without changing the original version.",
+		notApplicable: "Form and YAML tab switching is a dashboard workflow",
+	},
+	{
 		id: "deployment-mcp-run",
 		group: "mcp",
 		file: suite.mcp,
@@ -1536,10 +1597,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		file: suite.harnessAutomations,
 		requiredClauses: AGENT_HARNESSES,
 		promise:
-			"Run the same Automation for each harness with Environment setup, GitHub, skills, uploads, durable Memory, Code Mode, and tool search, enforce tool policy, and read the exact Artifact",
+			"Run the same Automation for each harness with Environment setup, GitHub, skills, uploads, durable Memory, Code Mode, and tool search, enforce tool policy, and read the exact Artifact file and data",
 		surfaces: ["api"],
 		boundary:
-			"Authenticated HTTP, real Workers and containers, scripted providers, a Linux setup script, counted MCP and Git calls, unattended OpenAPI refusal, and independent Memory and Artifact reads.",
+			"Authenticated HTTP, real Workers and containers, scripted providers, a Linux setup script, counted MCP and Git calls, unattended OpenAPI refusal, and independent reads of Memory, Artifact bytes, and the structured Artifact Data row.",
 	},
 	{
 		id: "harness-automation-triggers",

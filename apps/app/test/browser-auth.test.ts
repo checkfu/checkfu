@@ -12,10 +12,15 @@ it.skipIf(!required && !chrome)(
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to run the dashboard authentication journey.")
 		const key = "ck_dashboard_auth_fixture"
+		let apiRequests = 0
 		await withDashboard(
-			async () => Response.json({ data: [], next_page: null }),
+			async () => {
+				apiRequests += 1
+				return Response.json({ data: [], next_page: null })
+			},
 			(origin) =>
-				withChrome(chrome, async ({ evaluate, send }) => {
+				withChrome(chrome, async (browser) => {
+					const { evaluate, send } = browser
 					const holdSessionCheck = async (trigger: string) => {
 						await evaluate<void>(`(() => {
 							window.finishSessionCheck = undefined
@@ -59,9 +64,29 @@ it.skipIf(!required && !chrome)(
 					expect(
 						await evaluate<string>(`new URLSearchParams(location.search).get("redirect")`),
 					).toBe(destination)
-					await evaluate<void>(`document.querySelector('input[name="key"]').focus()`)
+					const submitSignIn = () =>
+						evaluate<void>(`document.querySelector('button[type="submit"]').click()`)
+					const sessionStatus = () =>
+						evaluate<number>(
+							`fetch("/auth/session", { cache: "no-store" }).then(response => response.status)`,
+						)
+					await enterDashboardKey(browser, "ck_wrong_deployment_fixture")
+					await submitSignIn()
+					await until(
+						() =>
+							evaluate<boolean>(`document.body.innerText.includes("That key was not accepted.")`),
+						"the wrong-key error",
+					)
+					expect(await sessionStatus()).toBe(401)
+					expect(apiRequests).toBe(0)
+					expect(await evaluate<string>("location.pathname")).toBe("/sign-in")
+					expect(
+						await evaluate<string>(`new URLSearchParams(location.search).get("redirect")`),
+					).toBe(destination)
+
+					await evaluate<void>(`document.querySelector('input[name="key"]').select()`)
 					await send("Input.insertText", { text: key })
-					await evaluate<void>(`document.querySelector('button[type="submit"]').click()`)
+					await submitSignIn()
 					await until(
 						() =>
 							evaluate<boolean>(
@@ -69,6 +94,7 @@ it.skipIf(!required && !chrome)(
 							),
 						"the original deep link",
 					)
+					expect(await sessionStatus()).toBe(204)
 
 					await send("Page.navigate", { url: origin + "/agents/new" })
 					const draft = "Operations draft"

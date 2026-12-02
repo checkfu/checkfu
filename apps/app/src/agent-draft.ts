@@ -55,6 +55,7 @@ export interface CustomToolDraft {
 export interface AgentDraft {
 	readonly name: string
 	readonly harness: AgentHarness | ""
+	readonly repliesOnly: boolean
 	readonly model: string
 	readonly modelCredential?: ProviderCredentialId | null | undefined
 	readonly system: string | null
@@ -71,6 +72,7 @@ export interface AgentDraft {
 export const emptyDraft: AgentDraft = {
 	name: "",
 	harness: DEFAULT_AGENT_HARNESS,
+	repliesOnly: false,
 	model: "",
 	system: null,
 	description: null,
@@ -131,6 +133,7 @@ export const draftOf = ({
 	return {
 		name: agent.name,
 		harness: isAgentHarness(harness) ? harness : "",
+		repliesOnly: agent.replies_only === true,
 		model: agent.model.id,
 		...(agent.model.provider_credential_id === undefined
 			? {}
