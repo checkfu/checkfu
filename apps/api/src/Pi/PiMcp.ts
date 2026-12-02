@@ -256,6 +256,7 @@ export const mcpExtension = (
 					}
 				}
 				const blocks = prepared?.content ?? [...outcome.content]
+				const isError = prepared?.isError ?? outcome.isError
 				return {
 					output: boundModelOutput(
 						blocks.length === 0 && structured !== undefined
@@ -263,7 +264,7 @@ export const mcpExtension = (
 							: blocks,
 						`The result of ${tool.name}`,
 					),
-					isError: prepared?.isError ?? outcome.isError,
+					isError,
 					...(prepared?.truncated === true
 						? {
 								diagnostics: [
@@ -275,7 +276,8 @@ export const mcpExtension = (
 								],
 							}
 						: {}),
-					...(outputSchema !== undefined && structured !== undefined
+					// Pi resolves a typed script call whenever it has a structured value.
+					...(!isError && outputSchema !== undefined && structured !== undefined
 						? { structuredOutput: structured }
 						: {}),
 				}
