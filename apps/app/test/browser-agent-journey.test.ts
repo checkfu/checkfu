@@ -17,6 +17,189 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 const model = "browser-journey-model"
 
 it.skipIf(!required && !chrome)(
+	"compares the Session's pinned Agent with another exact version in a second tab",
+	{ timeout: 90_000, tags: ["acceptance", "browser-agent-revision-comparison"] },
+	async () => {
+		assert.ok(chrome, "Set CHROME_PATH to run the Agent comparison.")
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const nextModel = "browser-journey-updated-model"
+					const { apiFetch } = yield* makeTestServer.pipe(
+						Effect.provideService(IsSupportedAgentModel, (id) => id === model || id === nextModel),
+					)
+					yield* Effect.promise(async () => {
+						const client = new Checkfu({
+							baseUrl: "https://api.test",
+							apiKey: TEST_API_KEY,
+							fetch: apiFetch,
+						})
+						try {
+							const tool = {
+								type: "custom" as const,
+								name: "report",
+								description: "Create a report",
+								input_schema: { type: "object" },
+							}
+							const agent = await client.waitForPending(
+								await client.agents.create({
+									name: "Weekly review agent",
+									model,
+									system: "Write a short report.",
+									tools: [tool],
+								}),
+							)
+							const environment = await client.waitForPending(
+								await client.environments.create({ name: "Weekly review" }),
+							)
+							const session = await client.waitForPending(
+								await client.sessions.create({
+									agent: { type: "agent", id: agent.id, version: agent.version },
+									environment_id: environment.id,
+								}),
+							)
+							const second = await client.waitForPending(
+								await client.agents.update(agent.id, {
+									version: agent.version,
+									model: nextModel,
+									system: "Write a detailed report.",
+									tools: [{ ...tool, name: "detailed_report" }],
+								}),
+							)
+							const detail = `/agents/${agent.id}`
+							const reads: Array<string> = []
+							await withDashboard(
+								async (input, init) => {
+									const request = new Request(input, init)
+									const url = new URL(request.url)
+									if (request.method === "GET" && url.pathname === "/v1" + detail) {
+										reads.push(url.pathname + url.search)
+									}
+									return apiFetch(request)
+								},
+								(origin) =>
+									withChrome(chrome, async (pinned) => {
+										const textLink = (label: string) =>
+											`[...document.querySelectorAll('a')].find(link => link.textContent.trim() === ${JSON.stringify(label)})`
+										const yaml = async (tab: Pick<typeof pinned, "evaluate">) => {
+											await until(
+												() =>
+													tab.evaluate<boolean>(`[...document.querySelectorAll('button')].some(button => {
+						if (button.textContent.trim() !== 'YAML' || button.disabled) return false;
+						button.click();
+						return true;
+					})`),
+												"the YAML control",
+											)
+											return until(
+												() =>
+													tab.evaluate<string | undefined>(
+														`document.querySelector('[aria-label="Agent YAML"] code')?.textContent`,
+													),
+												"the saved Agent YAML",
+											)
+										}
+
+										await pinned.send("Page.navigate", { url: origin + `/sessions/${session.id}` })
+										await enterDashboardKey(pinned, TEST_API_KEY)
+										await pinned.evaluate(
+											`[...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Sign in').click()`,
+										)
+										await until(
+											() =>
+												pinned.evaluate<boolean>(`(() => {
+					const link = ${textLink("Agent v1")};
+					if (!link) return false;
+					link.click();
+					return true;
+				})()`),
+											"the Session's pinned Agent link",
+										)
+										const current = await until(
+											() =>
+												pinned.evaluate<string | undefined>(
+													`${textLink("View current agent")}?.href`,
+												),
+											"the current Agent link",
+										)
+										expect(await pinned.evaluate<string>("location.search")).toBe("?version=1")
+										const newer = await pinned.openTab(current)
+										await until(
+											() =>
+												newer.evaluate<boolean>(
+													`document.querySelector('main')?.innerText.includes(${JSON.stringify(nextModel)})`,
+												),
+											"the current Agent model",
+										)
+										await newer.send("Page.navigate", {
+											url: current + `?version=${second.version}`,
+										})
+										await until(
+											() =>
+												newer.evaluate<boolean>(
+													`location.search === "?version=2" && document.querySelector('main')?.innerText.includes("Read-only revision")`,
+												),
+											"the exact second Agent version",
+										)
+
+										const v1 = await yaml(pinned)
+										const v2 = await yaml(newer)
+										for (const value of [model, "Write a short report.", "name: report"]) {
+											expect(v1).toContain(value)
+											expect(v2).not.toContain(value)
+										}
+										for (const value of [
+											nextModel,
+											"Write a detailed report.",
+											"name: detailed_report",
+										]) {
+											expect(v2).toContain(value)
+											expect(v1).not.toContain(value)
+										}
+										expect(reads).toEqual([
+											`/v1${detail}?version=1`,
+											`/v1${detail}`,
+											`/v1${detail}?version=2`,
+										])
+
+										await client.waitForPending(
+											await client.agents.update(agent.id, {
+												version: second.version,
+												system: "This newer version is outside the comparison.",
+											}),
+										)
+										await client.waitForPending(await client.agents.archive(agent.id))
+										const verify = async (
+											tab: Pick<typeof pinned, "send" | "evaluate">,
+											expected: string,
+										) => {
+											const beforeReload = await tab.evaluate<number>("performance.timeOrigin")
+											await tab.send("Page.reload")
+											await until(
+												() => tab.evaluate<boolean>(`performance.timeOrigin !== ${beforeReload}`),
+												"the reloaded Agent revision",
+											)
+											expect(await yaml(tab)).toBe(expected)
+										}
+										await verify(pinned, v1)
+										await verify(newer, v2)
+										expect(reads.slice(-2)).toEqual([
+											`/v1${detail}?version=1`,
+											`/v1${detail}?version=2`,
+										])
+									}),
+							)
+						} finally {
+							await client.close()
+						}
+					})
+				}),
+			),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
 	"restores valid Agent YAML and recovers its committed create after a lost reply in Chrome",
 	{ timeout: 45_000, tags: ["acceptance", "browser-agent-create-recovery"] },
 	async () => {
