@@ -1300,6 +1300,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Chrome and the built dashboard, with invalid YAML draft recovery and a lost reply after the production HTTP/domain write; independent Agent reads",
 	},
 	{
+		id: "browser-agent-replies-only",
+		group: "browser",
+		file: suite.browser,
+		promise:
+			"Carry the Replies only setting through guided agent authoring, YAML, and a new version",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome, built dashboard, shared YAML codec and production HTTP/domain. Independent SDK reads verify that the new version can change the setting without changing the original version.",
+		notApplicable: "Form and YAML tab switching is a dashboard workflow",
+	},
+	{
 		id: "deployment-mcp-run",
 		group: "mcp",
 		file: suite.mcp,

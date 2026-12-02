@@ -31,6 +31,7 @@ export const bodyOf = (draft: AgentDraft) => ({
 	...(draft.harness === "" || draft.harness === DEFAULT_AGENT_HARNESS
 		? {}
 		: { harness: draft.harness }),
+	...(draft.repliesOnly ? { replies_only: true } : {}),
 	model: modelOf(draft, draft.model.trim()),
 	system: draft.system,
 	description: draft.description,
@@ -45,6 +46,7 @@ export const editSourceBody = (draft: AgentDraft) =>
 		...(draft.harness === "" || draft.harness === DEFAULT_AGENT_HARNESS
 			? {}
 			: { harness: draft.harness }),
+		...(draft.repliesOnly ? { replies_only: true } : {}),
 		model: modelOf(draft, exactOrTrimmed(draft.model, draft.savedModel)),
 		system: draft.system,
 		description: draft.description,
@@ -76,9 +78,11 @@ export const changesFromSource = (from: JsonAgent, source: CreateAgentBody) => {
 	const servers = body.mcp_servers ?? []
 	const tools = body.tools ?? []
 	const metadata = metadataEdits(from.metadata, body.metadata)
+	const repliesOnly = body.replies_only === true
 	return {
 		...(body.name === from.name ? {} : { name: body.name }),
 		...(body.harness === from.harness ? {} : { harness: body.harness }),
+		...(repliesOnly === (from.replies_only === true) ? {} : { replies_only: repliesOnly }),
 		...(body.model.id === from.model.id &&
 		(body.model.provider_credential_id ?? null) === (from.model.provider_credential_id ?? null)
 			? {}

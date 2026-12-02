@@ -131,14 +131,17 @@ describe("dashboard agent definitions", () => {
 		expect(codec.parseAgentDefinition(markdown.replaceAll("\n", "\r\n"))).toEqual(
 			codec.parseAgentDefinition(markdown),
 		)
-		const exact = { ...agent, system: "First line.\r\nSecond line." }
+		const exact = { ...agent, system: "First line.\r\nSecond line.", replies_only: false }
 		const { files, definitionFile } = await codec.agentProjectFiles(
 			exact,
 			"https://api.checkfu.test",
 		)
 		const exported = files[definitionFile]
 		expect(exported).toContain("system:")
-		expect(codec.parseAgentDefinition(exported ?? "").system).toBe(exact.system)
+		expect(codec.parseAgentDefinition(exported ?? "")).toMatchObject({
+			system: exact.system,
+			replies_only: false,
+		})
 	})
 
 	it("derives saved YAML from the exact baseline and carries only genuine form edits", () => {
