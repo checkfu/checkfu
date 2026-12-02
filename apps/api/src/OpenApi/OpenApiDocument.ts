@@ -209,12 +209,14 @@ const MAX_REFERENCE_HOPS = 8
 export const dereference = (
 	root: Schema.JsonObject,
 	value: Schema.Json | undefined,
+	visit?: (node: Schema.JsonObject) => void,
 ): Schema.JsonObject | undefined => {
 	let current = value
 	for (let hops = 0; hops <= MAX_REFERENCE_HOPS; hops += 1) {
 		if (!isJsonObject(current)) {
 			return undefined
 		}
+		visit?.(current)
 		const ref = current["$ref"]
 		if (typeof ref !== "string") {
 			return current

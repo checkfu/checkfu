@@ -13,11 +13,7 @@ import { buildRequest } from "../src/OpenApi/OpenApiRequest.ts"
 const BASE = "https://api.example.com/v1"
 const OK = { "200": { description: "ok" } }
 
-const document = (
-	paths: Schema.JsonObject,
-	components?: Schema.JsonObject,
-	openapi = "3.1.0",
-): Schema.JsonObject => ({
+const document = (paths: Schema.JsonObject, components?: Schema.JsonObject, openapi = "3.1.0") => ({
 	openapi,
 	info: { title: "Test", version: "1" },
 	paths,
@@ -212,6 +208,27 @@ describe("importOpenApi", () => {
 			)
 			expect(error.reason).toBe("too_many_operations")
 			expect(error.message).toContain("include")
+		}),
+	)
+
+	it.effect("does not count operations on an incompatible implicit base", () =>
+		Effect.gen(function* () {
+			const read = yield* importOpenApi(
+				{
+					...document({
+						"/other": {
+							servers: [{ url: `${BASE}/different` }],
+							get: { operationId: "other", responses: OK },
+						},
+						"/root": { get: { operationId: "root", responses: OK } },
+					}),
+					servers: [{ url: BASE }],
+				},
+				undefined,
+				{ maxOperations: 1 },
+			)
+			expect(read.operations.map(({ name }) => name)).toEqual(["root"])
+			expect(read.skipped.map(({ path }) => path)).toEqual(["/other"])
 		}),
 	)
 

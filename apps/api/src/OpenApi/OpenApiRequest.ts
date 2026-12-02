@@ -10,6 +10,7 @@ import {
 	isJsonArray,
 	isJsonObject,
 } from "./OpenApiTypes.ts"
+import { openApiBasePath } from "./OpenApiUrl.ts"
 
 export interface OpenApiHttpRequest {
 	readonly method: string
@@ -232,7 +233,7 @@ export const buildRequest = (
 			}
 			segments.set(name, text)
 		}
-		const prefix = base.pathname.replace(/\/+$/u, "")
+		const prefix = openApiBasePath(base)
 		const path = `${prefix}${operation.path.replaceAll(
 			PATH_PARAMETER,
 			(_match, name: string) => segments.get(name) ?? "",
