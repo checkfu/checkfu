@@ -12,7 +12,7 @@ import type {
 import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import type { ModelRequestUsage, SessionUsage } from "@checkfu/sdk/ModelUsageLedger"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
-import { afterAll, beforeAll, expect, it } from "vitest"
+import { afterAll, beforeAll, expect, it, vi } from "vitest"
 import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
 import { verifyAutomationTriggers } from "./HarnessAutomationTriggerJourney.ts"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
@@ -981,11 +981,11 @@ const removeCrashedRuntimes = async () => {
 	}
 	// Alchemy may already be removing a container after its stack stopped.
 	// Wait for it to release the volume before attempting volume cleanup.
-	await expect.poll(runtimeContainers, { timeout: 20_000 }).toEqual([])
+	await vi.waitFor(() => expect(runtimeContainers()).toEqual([]), { timeout: 20_000 })
 	for (const volume of volumes) {
 		dockerRemove(["volume", "rm", "--force", volume], /no such volume/u)
 	}
-	await expect.poll(runtimeVolumes, { timeout: 20_000 }).toEqual([])
+	await vi.waitFor(() => expect(runtimeVolumes()).toEqual([]), { timeout: 20_000 })
 	report("Memory after removing leftovers:")
 }
 
