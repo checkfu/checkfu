@@ -8,11 +8,11 @@ import type { DurableObjectState } from "@alchemy.run/cloudflare"
 import { parseCodemodeSource } from "@earendil-works/pi-codemode/source"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-import { SCRIPT_DEADLINE, SCRIPT_LIMITS } from "../Pi/PiCodemode.ts"
+import { SCRIPT_DEADLINE, SCRIPT_LIMITS } from "../Workspace/CodeModeLimits.ts"
 import { toolParameters } from "../Workspace/WorkspaceTools.ts"
 import type { WorkspaceTool, WorkspaceToolCall } from "../Workspace/WorkspaceTools.ts"
 import { modelToolText } from "./HarnessTools.ts"
-import type { HarnessToolHost } from "./HarnessTools.ts"
+import type { HarnessToolDeclaration, HarnessToolHost } from "./HarnessTools.ts"
 import type { HarnessTurnRequest } from "./TurnContract.ts"
 import { toolError } from "./ToolActions.ts"
 import type { makeHarnessToolActions } from "./ToolActions.ts"
@@ -42,7 +42,7 @@ const searchDeclaration: WorkspaceTool = {
 	parameters: toolParameters(Search),
 }
 
-type ScriptTools = ReadonlyArray<WorkspaceTool>
+type ScriptTools = ReadonlyArray<HarnessToolDeclaration>
 type Storage = DurableObjectState["Service"]["raw"]["storage"]
 
 interface Config {
@@ -58,7 +58,7 @@ interface Config {
 
 const scriptStoreKey = "harness-codemode-store"
 
-const describeTool = (tool: WorkspaceTool) =>
+const describeTool = (tool: HarnessToolDeclaration) =>
 	renderToolSample({ ...tool, inputSchema: tool.parameters }, { inputMaxChars: 2000 })
 
 const searchTools = (available: ScriptTools, query: string, limit: number) => {
@@ -144,6 +144,9 @@ const codeMode = (options: Config) => {
 								)
 								if (result.kind === "paused") {
 									throw new Error("Scripts can only call tools allowed without approval.")
+								}
+								if (result.result.structuredOutput !== undefined) {
+									return result.result.structuredOutput
 								}
 								const text = modelToolText(result.result, result.truncated)
 								if (result.result.isError) {

@@ -6,7 +6,8 @@ import type {
 	CodemodeSandboxBase,
 } from "@earendil-works/pi-codemode/portable"
 import { describe, expect, it } from "@effect/vitest"
-import { SCRIPT_LIMITS, withScriptBounds } from "../src/Pi/PiCodemode.ts"
+import { withScriptBounds } from "../src/Pi/PiCodemode.ts"
+import { SCRIPT_LIMITS } from "../src/Workspace/CodeModeLimits.ts"
 
 const ended = (result: CodemodeResult) =>
 	({

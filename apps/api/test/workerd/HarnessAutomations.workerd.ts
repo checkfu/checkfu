@@ -2,7 +2,6 @@ import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import { afterAll, beforeAll, it } from "vitest"
 import { removeCrashedRuntimes } from "./CrashedRuntimes.ts"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
-import { startFakeMcpServer } from "./FakeMcpServer.ts"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { verifyAutomationTriggers } from "./HarnessAutomationTriggerJourney.ts"
 import {
@@ -11,6 +10,7 @@ import {
 	productModels,
 	productPrompt,
 	runProductJourney,
+	startHandoffMcpServer,
 } from "./HarnessProductJourney.ts"
 import {
 	productCustomAnswer,
@@ -96,7 +96,7 @@ it.for(AGENT_HARNESSES)(
 	{ tags: ["acceptance", "harness-automation-handoff"], timeout: 300_000 },
 	async (harness, { task }) => {
 		Object.assign(task.meta, { contractClause: harness })
-		const mcp = await startFakeMcpServer(null, { modern: true })
+		const mcp = await startHandoffMcpServer()
 		try {
 			await runProductJourney(helpers(), { harness, model: productModels[harness] }, mcp)
 		} finally {

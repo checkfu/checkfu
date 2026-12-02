@@ -14,11 +14,12 @@ import * as Hex from "effect/encoding/Hex"
 import * as Schema from "effect/Schema"
 import { HarnessActionAnswer, turnOperationId } from "./TurnContract.ts"
 import type { HarnessParkedCall, HarnessTurnRequest } from "./TurnContract.ts"
+import { SCRIPT_LIMITS } from "../Workspace/CodeModeLimits.ts"
 import { workspaceOutputLimits } from "../Workspace/WorkspaceTools.ts"
 import type { WorkspaceToolCall, WorkspaceToolResult } from "../Workspace/WorkspaceTools.ts"
 import { McpContent } from "../Pi/PiMcpTypes.ts"
 import { boundedToolImages, MAX_HARNESS_TOOL_IMAGE_CHARS } from "./HarnessTools.ts"
-import type { HarnessToolOutcome } from "./HarnessTools.ts"
+import type { HarnessToolOutcome, HarnessToolResult } from "./HarnessTools.ts"
 import { readHarnessRecord } from "./StoredHarnessRecord.ts"
 
 type Storage = DurableObjectState["Service"]["raw"]["storage"]
@@ -26,7 +27,7 @@ type ActionStorage = Pick<Storage, "sync" | "transactionSync"> & {
 	readonly kv: Pick<Storage["kv"], "get" | "put">
 }
 
-export type ManagedToolResult = WorkspaceToolResult & { readonly truncated?: true }
+export type ManagedToolResult = HarnessToolResult & { readonly truncated?: true }
 
 export interface ManagedTool {
 	readonly name: string
@@ -62,6 +63,7 @@ const CapturedResult = Schema.Struct({
 	result: Schema.Struct({
 		content: Schema.mutable(Schema.Array(McpContent)),
 		isError: Schema.Boolean,
+		structuredOutput: Schema.optionalKey(Schema.Json),
 	}),
 	truncated: Schema.optionalKey(Schema.Literal(true)),
 })
@@ -81,7 +83,7 @@ export const toolError = (text: string) => ({
 	isError: true,
 })
 
-const toolResult = (result: WorkspaceToolResult, truncated?: true): HarnessToolOutcome => ({
+const toolResult = (result: HarnessToolResult, truncated?: true): HarnessToolOutcome => ({
 	kind: "result",
 	result,
 	...(truncated === undefined ? {} : { truncated }),
@@ -143,6 +145,11 @@ export const makeHarnessToolActions = (
 			row.tool.inlineImages === true
 				? boundedToolImages(output.content, MAX_HARNESS_TOOL_IMAGE_CHARS).retained
 				: []
+		// Structured MCP output is replayed only for nested script calls.
+		const structuredOutput = row.tool.visibility === "private" ? output.structuredOutput : undefined
+		const fitsStructuredOutput =
+			structuredOutput !== undefined &&
+			encoder.encode(JSON.stringify(structuredOutput)).length <= SCRIPT_LIMITS.resultBytes
 		const captured: CapturedResult = {
 			result: {
 				content: [
@@ -152,6 +159,7 @@ export const makeHarnessToolActions = (
 					...retained,
 				],
 				isError: output.isError,
+				...(fitsStructuredOutput ? { structuredOutput } : {}),
 			},
 			...(!alreadyTruncated &&
 			output.truncated !== true &&
