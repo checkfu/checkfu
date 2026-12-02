@@ -357,17 +357,15 @@ const usageByHarness = new Map([
 const backend = (model: ExecutorFactory["model"]): ExecutorFactory => ({
 	model,
 	providerStartTimeout: "30 seconds",
-	...(model.harness === "grok-build"
-		? {
-				// The vendor discovers Checkfu's MCP tools before invoking the one requested.
-				parkedModelCalls: 2,
-				parkedUsage: {
-					input: 2 * scriptedMessagesUsage.input,
-					output: 2 * scriptedMessagesUsage.output,
-				},
-				resumedUsage: scriptedMessagesUsage,
-			}
-		: { parkedUsage: usageByHarness.get(model.harness) ?? scriptedMessagesUsage }),
+	parkedUsage: (requests) =>
+		model.harness === "grok-build"
+			? {
+					// Discovery can take multiple model requests. The provider emits these
+					// token counts for every observed request in the parked segment.
+					input: requests * scriptedMessagesUsage.input,
+					output: requests * scriptedMessagesUsage.output,
+				}
+			: (usageByHarness.get(model.harness) ?? scriptedMessagesUsage),
 	make: (answer) =>
 		Effect.acquireRelease(
 			Effect.sync(() => {
