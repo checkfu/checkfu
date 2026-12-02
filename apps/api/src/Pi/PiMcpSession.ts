@@ -28,7 +28,7 @@ import {
 	mcpToolDeclaration,
 	withinCatalog,
 } from "./PiMcp.ts"
-import type { McpDispatch, McpRegistry } from "./PiMcp.ts"
+import type { McpDispatch, McpRegistry, McpResultWorkspace } from "./PiMcp.ts"
 import type { McpCaller, McpPeer } from "./PiMcpCaller.ts"
 import {
 	MAX_MCP_RESPONSE_BYTES,
@@ -522,7 +522,7 @@ export const makeSessionMcp = (options: {
 					dispatch(binding, tool, args, signal),
 			}))
 		},
-		extensions: (): ReadonlyArray<Extension> => {
+		extensions: (workspace?: McpResultWorkspace): ReadonlyArray<Extension> => {
 			const kept = refresh()
 			return kept.map(({ binding, tools }) =>
 				mcpExtension(
@@ -531,6 +531,7 @@ export const makeSessionMcp = (options: {
 					registry,
 					dispatch,
 					apiOf(binding) === undefined ? "MCP server" : "HTTP API",
+					workspace,
 				),
 			)
 		},

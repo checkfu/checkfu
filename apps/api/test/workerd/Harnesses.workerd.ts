@@ -249,8 +249,11 @@ const scriptedOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction 
 	if (codex && request.userTexts.includes(memoryUpdatePrompt)) {
 		return codexMemoryAnswer(request)
 	}
-	if (codex && request.userTexts.includes(richMcpPrompt)) {
-		const outputs = codexToolOutputs(request)
+	if (request.userTexts.includes(richMcpPrompt)) {
+		if (!codex && request.toolOutputs.length === 0) {
+			return { kind: "tool_call", name: "tool_search", arguments: { query: "image" } }
+		}
+		const outputs = codex ? codexToolOutputs(request) : codexToolOutputs(request).slice(1)
 		const step = richMcpStep((_id, index) => {
 			const text = outputs[index]
 			return text === undefined ? undefined : { text, isError: text.startsWith("Tool error:") }
@@ -259,7 +262,9 @@ const scriptedOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction 
 			? { kind: "reply", text: step.text }
 			: {
 					kind: "tool_call",
-					name: request.toolNames.find((name) => aliasOf(name) === step.tool) ?? step.tool,
+					name: codex
+						? (request.toolNames.find((name) => aliasOf(name) === step.tool) ?? step.tool)
+						: step.tool,
 					callId: step.id,
 					arguments: step.input,
 				}
@@ -920,7 +925,7 @@ afterAll(async () => {
 	}
 }, 120_000)
 
-it.for(AGENT_HARNESSES.filter((harness) => harness !== "pi"))(
+it.for(AGENT_HARNESSES)(
 	"publishes exact image bytes and preserves structured MCP output through %s",
 	{ tags: ["acceptance", "harness-rich-mcp-result"], timeout: 120_000 },
 	async (harness, { task }) => {
@@ -960,11 +965,14 @@ it.for(AGENT_HARNESSES.filter((harness) => harness !== "pi"))(
 			)
 			expect(events).toHaveLength(2)
 			expect(events[0]?.content?.[0]?.text).toMatch(/^Tool result image: \/workspace\//u)
-			expect(events[1]?.content?.[0]?.text).toContain(JSON.stringify(mcpSampleStructure))
+			expect(events[1]?.content?.map(({ text }) => text).join("\n")).toContain(
+				JSON.stringify(mcpSampleStructure),
+			)
 			expect(JSON.stringify(events)).not.toContain(mcpSamplePng)
-			if (harness === "codex") {
+			if (harness === "pi" || harness === "codex") {
+				const model = productModels[harness]
 				const requests = openAI.requests
-					.filter(({ userTexts }) => userTexts.includes(richMcpPrompt))
+					.filter((request) => request.model === model && request.userTexts.includes(richMcpPrompt))
 					.map(({ body }) => JSON.stringify(body.input))
 				expect(requests).toContainEqual(
 					expect.stringContaining(`data:image/png;base64,${mcpSamplePng}`),

@@ -2003,11 +2003,11 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "harness-rich-mcp-result",
 		group: "harnesses",
 		file: suite.harnesses,
-		requiredClauses: AGENT_HARNESSES.filter((harness) => harness !== "pi"),
+		requiredClauses: AGENT_HARNESSES,
 		promise: "Preserve MCP image bytes and structured results across managed harnesses",
 		surfaces: ["api"],
 		boundary:
-			"Authenticated HTTP, real MCP and harness Workers, provider requests with image input on Codex, Claude Code, OpenCode, Antigravity, and Grok Build, BYOH steps, published Session events, and exact downloaded output bytes",
+			"Authenticated HTTP, real MCP and harness Workers, provider requests with image input on Pi, Codex, Claude Code, OpenCode, Antigravity, and Grok Build, BYOH steps, published Session events, and exact downloaded output bytes",
 		notApplicable: "Tool results run within the Session and are verified through HTTP",
 	},
 	{
