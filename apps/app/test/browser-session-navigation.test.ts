@@ -18,7 +18,7 @@ it.skipIf(!required && !chrome)(
 		const model = "session-navigation-fixture"
 		await Effect.runPromise(
 			Effect.gen(function* () {
-				const { apiFetch } = yield* makeTestServer.pipe(
+				const { apiFetch, apiRequests } = yield* makeTestServer.pipe(
 					Effect.provideService(IsSupportedAgentModel, (id) => id === model),
 				)
 				yield* Effect.promise(async () => {
@@ -28,7 +28,10 @@ it.skipIf(!required && !chrome)(
 						fetch: apiFetch,
 					})
 					const agent = await owner.waitForPending(
-						await owner.agents.create({ name: "Reading list helper", model }),
+						await owner.agents.create({
+							name: `Reading list helper ${"x".repeat(140)}`,
+							model,
+						}),
 					)
 					const environment = await owner.waitForPending(
 						await owner.environments.create({ name: "Reading list" }),
@@ -61,6 +64,7 @@ it.skipIf(!required && !chrome)(
 							})`),
 									label,
 								)
+							const beforeList = apiRequests.length
 							await navigate("/sessions")
 							await enterDashboardKey(browser, TEST_API_KEY)
 							await click("button", "Sign in")
@@ -85,6 +89,11 @@ it.skipIf(!required && !chrome)(
 							expect(await evaluate<number>("document.querySelectorAll('tbody tr').length")).toBe(
 								25,
 							)
+							expect(
+								apiRequests
+									.slice(beforeList)
+									.filter(({ url }) => /^\/v1\/agents(?:\/|$)/u.test(new URL(url).pathname)),
+							).toEqual([])
 							expect(
 								await evaluate<string>("document.querySelector('tbody').innerText"),
 							).not.toContain("River Maps")
@@ -215,13 +224,40 @@ it.skipIf(!required && !chrome)(
 										),
 									title,
 								)
+							const agentLinkIn = (title: string) =>
+								evaluate<{ label: string; href: string } | null>(`(() => {
+									const session = [...document.querySelectorAll("tbody a")].find(link =>
+										link.textContent.trim() === ${JSON.stringify(title)})
+									const agent = session?.closest("tr")?.querySelector('a[href^="/agents/"]')
+									return agent ? { label: agent.textContent.trim(), href: agent.getAttribute("href") } : null
+								})()`)
 							await row("Updated reading list")
+							expect(await agentLinkIn("Updated reading list")).toEqual({
+								label: `${updatedAgent.name} v${updatedAgent.version}`,
+								href: `${agentPath}?version=${updatedAgent.version}`,
+							})
 							await click("main nav[aria-label='Pages'] a", "Older")
 							await row("River Maps")
+							expect(await agentLinkIn("River Maps")).toEqual({
+								label: `${agent.name} v${agent.version}`,
+								href: `${agentPath}?version=${agent.version}`,
+							})
 							await scoped(agent.version)
 							await row("Field Notes")
 							const revisionList = await evaluate<string>("location.pathname + location.search")
 							await click("tbody a", "Field Notes")
+							const pinnedAgent = await until(
+								() =>
+									evaluate<{ label: string; href: string } | null>(`(() => {
+										const link = document.querySelector('aside a[href^="/agents/"]')
+										return link ? { label: link.textContent.trim(), href: link.getAttribute("href") } : null
+									})()`),
+								"the saved agent in the session inspector",
+							)
+							expect(pinnedAgent).toEqual({
+								label: `${agent.name} v${agent.version}`,
+								href: `${agentPath}?version=${agent.version}`,
+							})
 							await click("main a", "Sessions")
 							await row("Field Notes")
 							expect(await evaluate<string>("location.pathname + location.search")).toBe(
