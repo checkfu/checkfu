@@ -42,7 +42,7 @@ env:
   VERIFY_COMMIT: ${{ inputs.commit || github.event.pull_request.head.sha }}
 
 concurrency:
-  group: candidate-${{ github.actor }}-${{ inputs.group || 'browser' }}
+  group: candidate-trigger-challenge-${{ github.actor }}-${{ inputs.group || 'browser' }}
   cancel-in-progress: false
   queue: max
 
