@@ -189,6 +189,12 @@ const features = {
 	"file-mount": {
 		promise: "Read uploaded files in an agent and retain their bytes after a refused write",
 	},
+	"saved-file-search": {
+		promise: "Find an existing File by a literal filename fragment across pages",
+		notApplicable: {
+			yaml: "Project YAML references a File by ID. Filename discovery is a read request.",
+		},
+	},
 	"session-interruption": {
 		promise:
 			"Interrupt a running turn, discard its provisional reply, and keep using the same Session with its published history",
@@ -1223,6 +1229,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Only the dashboard has a browser file picker; API and installed clients have separate file-transfer coverage",
 	},
 	{
+		id: "browser-saved-file-search",
+		feature: "saved-file-search",
+		group: "browser",
+		file: suite.browserFiles,
+		promise:
+			"Find a File outside the first page with the keyboard and attach it to a Session and an Automation",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome, production dashboard and HTTP handlers. Independent SDK reads check the selected File ID, exact bytes and absence of accidental writes while searching.",
+	},
+	{
 		id: "browser-task-start",
 		group: "browser",
 		file: suite.browser,
@@ -1286,6 +1303,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["api", "sdk", "cli", "mcp"],
 		boundary:
 			"Production Workerd API and D1, a real MCP Worker and isolated npm installs. A newer decoy would match an unescaped wildcard. HTTP verifies forward and backward cursors, the SDK iterates, and both CLI and MCP read the exact pages.",
+		usesPackageCandidates: true,
+	},
+	{
+		id: "saved-file-search-clients",
+		feature: "saved-file-search",
+		group: "coding-sdk-mcp",
+		file: suite.codingClients,
+		promise: features["saved-file-search"].promise,
+		surfaces: ["api", "sdk", "cli", "mcp"],
+		boundary:
+			"Native Workerd API, D1, an independent MCP client, and installed SDK and CLI packages. Literal wildcard decoy, deleted File and cursor traversal verify exact matches.",
 		usesPackageCandidates: true,
 	},
 	{

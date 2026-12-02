@@ -4608,6 +4608,11 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							enum: ["asc", "desc"],
 							description: "Sort order by creation: asc (oldest first, the default) or desc",
 						},
+						filename: {
+							type: "string",
+							maxLength: 255,
+							description: "Case-insensitive, literal substring of the filename",
+						},
 					},
 					required: [],
 					additionalProperties: false,

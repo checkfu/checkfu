@@ -130,7 +130,6 @@ const WorkspaceListKind = Schema.Literals([
 	"vaults",
 	"memory",
 	"artifacts",
-	"files",
 ])
 const ListKey = Schema.Struct({ kind: WorkspaceListKind })
 export const WorkspaceItem = Schema.Struct({
@@ -138,8 +137,6 @@ export const WorkspaceItem = Schema.Struct({
 	name: Schema.String,
 	version: Schema.NullOr(Schema.Finite),
 	archived: Schema.Boolean,
-	size: Schema.NullOr(Schema.Finite),
-	origin: Schema.optionalKey(Schema.String),
 	model: Schema.optionalKey(Schema.String),
 })
 export type WorkspaceItem = typeof WorkspaceItem.Type
@@ -153,8 +150,7 @@ const item = (
 	name: string,
 	version: number | null,
 	archived = false,
-	size: number | null = null,
-): WorkspaceItem => ({ id, name, version, archived, size })
+): WorkspaceItem => ({ id, name, version, archived })
 
 const environmentItem = ({ id, name, version, archived_at }: JsonEnvironment) =>
 	item(id, name, version, archived_at !== null)
@@ -226,11 +222,6 @@ export class ListWorkspaceItems extends Query.InfiniteService<ListWorkspaceItems
 						return from(await checkfu.artifacts.list(page, signal), (row) =>
 							item(row.id, row.name, row.version),
 						)
-					case "files":
-						return from(await checkfu.files.list(page, signal), (row) => ({
-							...item(row.id, row.filename, null, false, row.size),
-							origin: row.origin.type === "session" ? "Session output" : "Upload",
-						}))
 				}
 			},
 			catch: collectionError,
