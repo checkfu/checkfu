@@ -239,7 +239,6 @@ describe("automation workflows through native Workers", () => {
 		"keeps a capacity-delayed one-time firing across a Worker restart",
 		{ timeout: 240_000, tags: ["acceptance", "workflow-schedule-capacity-restart"] },
 		async ({ signal }) => {
-			const at = new Date(Date.now() + 30_000).toISOString()
 			const created = await apiJson<{ readonly id: string }>("/v1/automations", {
 				method: "POST",
 				headers: { "idempotency-key": crypto.randomUUID() },
@@ -261,11 +260,10 @@ describe("automation workflows through native Workers", () => {
 							done: { type: "end", result: "The delayed workflow finished." },
 						},
 					}),
-					schedule: { type: "once", at },
 				},
 				signal,
 			})
-			expect(created).toMatchObject({ status: 201, body: { schedule: { type: "once", at } } })
+			expect(created).toMatchObject({ status: 201 })
 			const { id } = created.body
 			const automation = `/v1/automations/${id}`
 			const manual = await Promise.all(
@@ -280,6 +278,11 @@ describe("automation workflows through native Workers", () => {
 			expect(manual.map(({ status }) => status)).toEqual(
 				Array.from({ length: MAX_AUTOMATION_INFLIGHT_RUNS }, () => 201),
 			)
+			const at = new Date(Date.now() + 20_000).toISOString()
+			const schedule = { type: "once", at } as const
+			expect(
+				await apiJson(automation, { method: "POST", body: { schedule, revision: 1 }, signal }),
+			).toMatchObject({ status: 200, body: { schedule, upcoming_runs_at: [at] } })
 			const scheduledRuns = () =>
 				apiJson(`/v1/automation_runs?automation_id=${id}&trigger_type=schedule`)
 			const read = () => apiJson<{ upcoming_runs_at: ReadonlyArray<string> }>(automation)

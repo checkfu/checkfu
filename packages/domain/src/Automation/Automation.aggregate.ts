@@ -1,7 +1,9 @@
 import * as Domain from "@alchemy.run/domain"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
-import * as Schema from "effect/Schema"
 import * as DateTime from "effect/DateTime"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+import * as SchemaTransformation from "effect/SchemaTransformation"
 import * as Struct from "effect/Struct"
 import { ArchiveAutomation, AutomationArchived } from "./ArchiveAutomation.command.ts"
 import { AutomationId, sessionIdOfNextRun } from "./Automation.id.ts"
@@ -77,7 +79,16 @@ export const AutomationState = Schema.Struct({
 	routed_runs: Schema.optionalKey(Schema.Array(PositiveInt)),
 	recent_firings: Schema.optionalKey(Schema.Array(NonNegativeInt)),
 	last_scheduled_at: NonNegativeInt,
-	schedule_retry_at: Schema.optionalKey(PositiveInt),
+	// Zero means no retry is pending, including in snapshots written before retries.
+	schedule_retry_at: Schema.optionalKey(PositiveInt).pipe(
+		Schema.decodeTo(
+			NonNegativeInt,
+			SchemaTransformation.transformOptional({
+				decode: Option.orElseSome(() => 0),
+				encode: Option.filter((at) => at > 0),
+			}),
+		),
+	),
 	activation: NonNegativeInt,
 	revision: NonNegativeInt,
 	agent_id: Schema.String,
@@ -134,6 +145,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 		runs: 0,
 		reported: 0,
 		last_scheduled_at: 0,
+		schedule_retry_at: 0,
 		activation: 0,
 		revision: 0,
 		agent_id: "",
@@ -216,7 +228,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 				before.status === "active",
 				command.activation === before.activation,
 				command.scheduled_at > before.last_scheduled_at,
-				command.retry_at === before.schedule_retry_at,
+				(command.retry_at ?? 0) === before.schedule_retry_at,
 				before.schedule_expression !== "" ||
 					(before.schedule_once_at ?? 0) === command.scheduled_at,
 				after.runs ===
@@ -225,7 +237,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 					event._tag === "automation.schedule_firing_omitted" && event.retry_at !== undefined
 						? [
 								before.schedule_expression === "",
-								event.retry_at > (before.schedule_retry_at ?? command.scheduled_at),
+								event.retry_at > Math.max(before.schedule_retry_at, command.scheduled_at),
 								after.schedule_retry_at === event.retry_at,
 								after.last_scheduled_at === before.last_scheduled_at,
 							].every((ok) => ok)
@@ -465,7 +477,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 				(state.schedule_expression === "" && (state.schedule_once_at ?? 0) !== cmd.scheduled_at) ||
 				cmd.activation !== state.activation ||
 				cmd.scheduled_at <= state.last_scheduled_at ||
-				cmd.retry_at !== state.schedule_retry_at ||
+				(cmd.retry_at ?? 0) !== state.schedule_retry_at ||
 				(cmd.retry_at !== undefined && cmd.retry_at > now)
 			) {
 				return []
@@ -593,7 +605,8 @@ export class Automation extends Domain.Aggregate("Automation", {
 		"automation.unpaused": (state, e) =>
 			state.status === "paused"
 				? {
-						...Struct.omit(state, ["schedule_retry_at"]),
+						...state,
+						schedule_retry_at: 0,
 						status: "active" as const,
 						activation: e.activation,
 					}
@@ -601,7 +614,8 @@ export class Automation extends Domain.Aggregate("Automation", {
 		"automation.updated": (state, e) =>
 			[state.status === "active", state.status === "paused"].some((live) => live)
 				? {
-						...Struct.omit(state, e.rescheduled ? ["polling", "schedule_retry_at"] : ["polling"]),
+						...Struct.omit(state, ["polling"]),
+						...(e.rescheduled ? { schedule_retry_at: 0 } : {}),
 						...(e.polling === undefined ? {} : { polling: e.polling }),
 						...(e.polling === state.polling
 							? {}
@@ -619,12 +633,11 @@ export class Automation extends Domain.Aggregate("Automation", {
 				? { ...state, status: "archived" as const }
 				: state,
 		"automation.fired": (state, e, ctx) => ({
-			...admitPendingRun(
-				e.scheduled_at === null ? state : Struct.omit(state, ["schedule_retry_at"]),
-				e.run,
-			),
+			...admitPendingRun(state, e.run),
 			recent_firings: recordAutomationFiring(state, DateTime.toEpochMillis(ctx.at)),
-			last_scheduled_at: e.scheduled_at === null ? state.last_scheduled_at : e.scheduled_at,
+			...(e.scheduled_at === null
+				? {}
+				: { last_scheduled_at: e.scheduled_at, schedule_retry_at: 0 }),
 		}),
 		"automation.schedule_firing_omitted": (state, e) =>
 			e.retry_at === undefined

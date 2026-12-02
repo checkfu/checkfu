@@ -124,7 +124,7 @@ const reconcileAutomationAlarm = Effect.gen(function* () {
 			return
 		}
 		const scheduled_at = state.schedule.type === "once" ? (current.schedule_once_at ?? 0) : next
-		const retry_at = current.schedule_retry_at
+		const retry_at = current.schedule_retry_at === 0 ? undefined : current.schedule_retry_at
 		if (scheduled_at <= current.last_scheduled_at || next !== (retry_at ?? scheduled_at)) {
 			return
 		}
