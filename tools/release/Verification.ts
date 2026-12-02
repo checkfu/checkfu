@@ -13,6 +13,7 @@ const groupRunners = {
 	project: { cwd: "apps/api", script: "test:workerd" },
 	machines: { cwd: "apps/api", script: "test:workerd" },
 	harnesses: { cwd: "apps/api", script: "test:workerd" },
+	"automation-triggers": { cwd: "apps/api", script: "test:workerd" },
 	"provider-turns": { cwd: "apps/api", script: "test:workerd" },
 	"coding-sdk-mcp": { cwd: "apps/api", script: "test:workerd" },
 	"coding-cli-yaml": { cwd: "apps/api", script: "test:workerd" },
@@ -1319,6 +1320,18 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"Authenticated HTTP, real Workers and containers, scripted providers, a Linux setup script, counted MCP and Git calls, unattended OpenAPI refusal, and independent Memory and Artifact reads.",
 	},
+	{
+		id: "harness-automation-triggers",
+		feature: "harness-automation-handoff",
+		group: "automation-triggers",
+		file: suite.harnesses,
+		requiredClauses: AGENT_HARNESSES,
+		promise:
+			"Launch the same Automation on each harness from a real schedule and a signed webhook, using its pinned Agent, Environment setup, and uploaded file",
+		surfaces: ["api"],
+		boundary:
+			"Durable Object alarm, independently signed HTTP delivery, separate public run and Session reads, real tool calls with scripted providers, and a duplicate delivery returning the same run.",
+	},
 	...(["cli", "yaml", "sdk", "mcp"] as const).map((surface) => ({
 		id: `harness-automation-handoff-${surface}`,
 		feature: "harness-automation-handoff" as const,
@@ -2163,9 +2176,13 @@ export const groups = (group: Group) => {
 		cwd,
 		script,
 		tagsFilter:
-			group === "coding-sdk-mcp" || group === "coding-cli-yaml"
-				? selected.map((journey) => journey.id).join(" || ")
-				: "acceptance",
+			group === "harnesses"
+				? "acceptance && !harness-automation-triggers"
+				: group === "coding-sdk-mcp" ||
+					  group === "coding-cli-yaml" ||
+					  group === "automation-triggers"
+					? selected.map((journey) => journey.id).join(" || ")
+					: "acceptance",
 		files: [...files].map((file) => {
 			if (!file.startsWith(`${cwd}/`)) {
 				throw new Error(`Verification file ${file} is outside the runner directory ${cwd}`)

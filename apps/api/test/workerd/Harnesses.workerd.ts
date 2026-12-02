@@ -14,6 +14,7 @@ import type { ModelRequestUsage, SessionUsage } from "@checkfu/sdk/ModelUsageLed
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import { afterAll, beforeAll, expect, it } from "vitest"
 import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
+import { verifyAutomationTriggers } from "./HarnessAutomationTriggerJourney.ts"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
 import { mcpSamplePng, mcpSampleStructure, startFakeMcpServer } from "./FakeMcpServer.ts"
 import { codexToolOutputs, startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
@@ -31,7 +32,7 @@ import {
 	vendorToolAnswer,
 } from "./HarnessProductMessages.ts"
 import {
-	productJourneyPrompt,
+	productPrompt,
 	productJourneyRepo,
 	productJourneyRepoText,
 	productJourneyStep,
@@ -172,6 +173,7 @@ const productCustomAnswer = (request: CustomHarnessRequest): CustomHarnessRespon
 			return result === undefined ? undefined : { text: result.text, isError: result.is_error }
 		},
 		(name) => request.tools.some((tool) => tool.name === name),
+		request.input,
 	)
 	return "tool" in step
 		? { version: 1, type: "tool_call", id: step.id, name: step.tool, arguments: step.input }
@@ -281,7 +283,8 @@ const productOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction =
 				}
 		}
 	}
-	if (!request.userTexts.includes(productJourneyPrompt)) {
+	const prompt = productPrompt((text) => request.userTexts.includes(text))
+	if (prompt === undefined) {
 		if (codex) {
 			const call = durableToolScript((prompt) => request.userTexts.includes(prompt))
 			if (call !== undefined) {
@@ -308,6 +311,7 @@ const productOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction =
 			return text === undefined ? undefined : { text }
 		},
 		(name) => actualName(name) !== undefined,
+		prompt,
 	)
 	return "tool" in step
 		? {
@@ -515,7 +519,7 @@ beforeAll(async () => {
 				})
 				return vendorToolAnswer(request, step)
 			}
-			if (task === productJourneyPrompt) {
+			if (productPrompt((prompt) => task === prompt) !== undefined) {
 				return productVendorAnswer(request)
 			}
 			const ordered = durableToolScript((prompt) => prompt === task)
@@ -597,8 +601,9 @@ beforeAll(async () => {
 						tool: modelToolName(body, step.tool, model === "claude-sonnet-4-6") ?? step.tool,
 					}
 		}
-		if (body.includes(productJourneyPrompt)) {
-			return productModelAnswer(body, model === "claude-sonnet-4-6")
+		const prompt = productPrompt((text) => body.includes(text))
+		if (prompt !== undefined) {
+			return productModelAnswer(body, model === "claude-sonnet-4-6", prompt)
 		}
 		if (body.includes(catalogAfter)) {
 			if (!offersTool(body, refreshedTool)) {
@@ -894,7 +899,7 @@ beforeAll(async () => {
 				text: verified ? switchRecallReply : "Published messages missing or repeated.",
 			}
 		}
-		return request.input === productJourneyPrompt
+		return productPrompt((prompt) => request.input === prompt) !== undefined
 			? productCustomAnswer(request)
 			: artifactDataScript(request)
 	})
@@ -1246,6 +1251,20 @@ it.for(AGENT_HARNESSES)(
 		} finally {
 			await mcp.close()
 		}
+	},
+)
+
+it.for(AGENT_HARNESSES)(
+	"starts the same Automation by real cron and signed webhook using %s",
+	{ concurrent: true, tags: ["acceptance", "harness-automation-triggers"], timeout: 300_000 },
+	async (harness, context) => {
+		Object.assign(context.task.meta, { contractClause: harness })
+		await verifyAutomationTriggers(
+			helpers(),
+			worker.baseUrl,
+			{ harness, model: productModels[harness] },
+			context,
+		)
 	},
 )
 
