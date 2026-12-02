@@ -12,7 +12,7 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { operationProblem } from "../OpenApi/OpenApiEnvelope.ts"
 import { reject } from "./HttpHelpers.ts"
-import { CustomToolFaults } from "./ToolSchemas.ts"
+import { CustomToolFaults, OpenApiImporter } from "./ToolSchemas.ts"
 
 export const OpenApiDocumentFetch = Context.Reference<typeof fetch>(
 	"@checkfu/api/OpenApiDocumentFetch",
@@ -145,16 +145,21 @@ const imported = (tool: ImportInput) =>
 				`The document of openapi_toolset "${tool.name}" is more than ${MAX_OPENAPI_DOCUMENT_BYTES} characters of JSON.`,
 			)
 		}
-		const { importOpenApi } = yield* Effect.promise(() => import("../OpenApi/OpenApiImport.ts"))
-		const read = yield* importOpenApi(document, tool.include).pipe(
-			Effect.catchTag("OpenApiImportError", (error) =>
-				remote
-					? unreadable(tool.name, IMPORT_REASONS[error.reason])
-					: reject(
-							400,
-							`The document of openapi_toolset "${tool.name}" cannot be used: ${error.message}`,
-						),
-			),
+		const read = yield* (yield* OpenApiImporter)(document, tool.include).pipe(
+			Effect.catchTags({
+				OpenApiImportUnavailable: () =>
+					reject(
+						503,
+						`The document of openapi_toolset "${tool.name}" could not be read. Try again.`,
+					),
+				OpenApiImportError: (error) =>
+					remote
+						? unreadable(tool.name, IMPORT_REASONS[error.reason])
+						: reject(
+								400,
+								`The document of openapi_toolset "${tool.name}" cannot be used: ${error.message}`,
+							),
+			}),
 		)
 		if (tool.base_url !== undefined) {
 			yield* publicBaseUrl(tool.name, tool.base_url)

@@ -1,4 +1,9 @@
-import { EnvironmentConfig, NonEmptyString, ProviderCredentialId } from "@checkfu/sdk/Schemas"
+import {
+	EnvironmentConfig,
+	NonEmptyString,
+	OpenApiSelection,
+	ProviderCredentialId,
+} from "@checkfu/sdk/Schemas"
 import { ModelUsage, PositiveInt } from "@checkfu/domain/Session/SessionTypes"
 import {
 	HarnessActionAnswer,
@@ -20,6 +25,7 @@ import {
 import { ProviderCredentialCalls } from "../Connection/ProviderCredentialRegistry.ts"
 import { OAuthHarnessCalls } from "../Connection/OAuthCalls.ts"
 import { SkillReading } from "../Skills/SkillReader.ts"
+import { OpenApiImportOutcome } from "../OpenApi/OpenApiTypes.ts"
 import { RepositoryMount, TurnToken, WorkspacePreparation } from "../Workspace/WorkspaceShapes.ts"
 
 export const PiAdmittedExecution = Schema.Struct({
@@ -104,6 +110,13 @@ export const PiHarnessCalls = {
 			Schema.Array(Schema.String),
 		]),
 		result: Schema.Array(Schema.NullOr(Schema.String)),
+	},
+	importOpenApi: {
+		args: Schema.Tuple([
+			Schema.Union([Schema.String, Schema.JsonObject]),
+			Schema.UndefinedOr(OpenApiSelection),
+		]),
+		result: OpenApiImportOutcome,
 	},
 	prepareWorkspace: {
 		args: Schema.Tuple([

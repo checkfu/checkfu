@@ -43,7 +43,8 @@ import { FileBytesKept } from "@checkfu/domain/File/FileBytes.external"
 import { ListingStore, makeListingStoreMemory } from "@checkfu/domain/Listing/ListingStore"
 import { makeCheckfuClientWith } from "../../src/Http/Api.ts"
 import { checkCatalogProviderCredentials } from "../../src/Pi/PiCatalog.ts"
-import { CustomToolFaults } from "../../src/Http/ToolSchemas.ts"
+import { CustomToolFaults, OpenApiImporter } from "../../src/Http/ToolSchemas.ts"
+import { importOpenApi } from "../../src/OpenApi/OpenApiImport.ts"
 import { customToolFaults } from "../../src/Pi/PiToolSchema.ts"
 import { decodeAgentTools } from "@checkfu/domain/Mcp/McpServers"
 import type { CustomTool } from "@checkfu/domain/Mcp/McpServers"
@@ -992,6 +993,7 @@ export const makePiDurableTestLayer = (
 	const CustomToolFaultsLive = Layer.succeed(CustomToolFaults, (tools, taken) =>
 		Effect.succeed(customToolFaults(tools, taken)),
 	)
+	const OpenApiImporterLive = Layer.succeed(OpenApiImporter, importOpenApi)
 	const base = Layer.mergeAll(
 		WebhooksLive,
 		WebhookListingLive,
@@ -1001,6 +1003,7 @@ export const makePiDurableTestLayer = (
 		CheckfuLive,
 		PiProviderLive,
 		CustomToolFaultsLive,
+		OpenApiImporterLive,
 		ArtifactLinksTest,
 	).pipe(
 		Layer.provideMerge(artifactStore.layer),

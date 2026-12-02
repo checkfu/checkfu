@@ -19,7 +19,7 @@ import {
 	isJsonArray,
 	isJsonObject,
 } from "./OpenApiTypes.ts"
-import type { OpenApiLimits } from "./OpenApiTypes.ts"
+import type { OpenApiImported, OpenApiLimits } from "./OpenApiTypes.ts"
 
 type HttpMethod = (typeof HTTP_METHODS)[number]
 type ParameterStyle = OpenApiParameter["style"]
@@ -27,16 +27,6 @@ type ParameterStyle = OpenApiParameter["style"]
 export interface OpenApiSelection {
 	readonly operations?: ReadonlyArray<string>
 	readonly tags?: ReadonlyArray<string>
-}
-
-export interface OpenApiImported {
-	readonly servers: ReadonlyArray<string>
-	readonly operations: ReadonlyArray<OpenApiOperation>
-	readonly skipped: ReadonlyArray<{
-		readonly method: string
-		readonly path: string
-		readonly reason: string
-	}>
 }
 
 interface Parameter {

@@ -61,11 +61,12 @@ import { WebhookListingQueryLive, vaultListingQueriesFrom } from "./Http/Listing
 import { HealthTracerDisabledWhen, makeApiHandler } from "./Http/Router.ts"
 import { apiCustomHarnessEnv } from "./Harness/CustomHarnessDeployment.ts"
 import { apiWorkerCustomProvidersProps } from "./Pi/PiCatalog.ts"
-import { CustomToolFaults } from "./Http/ToolSchemas.ts"
+import { CustomToolFaults, OpenApiImporter } from "./Http/ToolSchemas.ts"
 import { SessionHarnessLive } from "./Harness/SessionHarness.ts"
 import { TurnExecutorLive } from "./Harness/TurnExecutor.ts"
 import { putSecretArguments } from "./Pi/PiTurn.ts"
 import { harnessCall } from "./HarnessCall.ts"
+import { OpenApiImportError } from "./OpenApi/OpenApiTypes.ts"
 import { PiHarnessWorker, TURN_CODE_UPDATE_STRATEGY } from "./Pi/PiHarness.ts"
 import { PlacedDurableObjects, PlacedObjectHost } from "./PlacedDurableObjects.ts"
 import { readRetainedWebhookRows } from "./Webhooks/RetainedWebhookSql.ts"
@@ -174,6 +175,25 @@ const CustomToolFaultsLive = Layer.effect(
 			harnessCall(Effect.suspend(() => harness.customToolFaults(tools, taken))).pipe(
 				Effect.mapError(() => ({ _tag: "CustomToolsUncheckable" as const })),
 				Effect.withSpan("PiHarness.customToolFaults"),
+			)
+	}),
+)
+
+const OpenApiImporterLive = Layer.effect(
+	OpenApiImporter,
+	Effect.gen(function* () {
+		const harness = yield* Cloudflare.Workers.bindWorker(PiHarnessWorker)
+		return (document, include) =>
+			harnessCall(Effect.suspend(() => harness.importOpenApi(document, include))).pipe(
+				Effect.mapError(() => ({ _tag: "OpenApiImportUnavailable" as const })),
+				Effect.flatMap((outcome) =>
+					outcome._tag === "imported"
+						? Effect.succeed(outcome.imported)
+						: Effect.fail(
+								new OpenApiImportError({ reason: outcome.reason, message: outcome.message }),
+							),
+				),
+				Effect.withSpan("PiHarness.importOpenApi"),
 			)
 	}),
 )
@@ -292,6 +312,7 @@ export const ApiWorkerLive = Layer.mergeAll(
 	DataThrottleLive,
 	FileStoreLive,
 	CustomToolFaultsLive,
+	OpenApiImporterLive,
 	ProviderCredentialRegistryLive,
 	InboundObjectsLive.pipe(Layer.provide([CheckfuLive, PlacedObjectHost, InboundSecretsLive])),
 	Layer.succeed(ViewEventsOverObjectSockets, true),
