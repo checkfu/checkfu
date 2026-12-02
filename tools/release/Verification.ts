@@ -29,6 +29,7 @@ const suite = {
 	browserSessionToolPause: "apps/app/test/browser-session-tool-pause.test.ts",
 	browser: "apps/app/test/browser-agent-journey.test.ts",
 	browserAuth: "apps/app/test/browser-auth.test.ts",
+	browserNavigation: "apps/app/test/browser-narrow-navigation.test.ts",
 	browserTranscript: "apps/app/test/browser-transcript-search.test.ts",
 	browserSessionNavigation: "apps/app/test/browser-session-navigation.test.ts",
 	browserSessionInterruption: "apps/app/test/browser-session-interruption.test.ts",
@@ -236,6 +237,16 @@ const harnessContractClauses = [
 // Only surfaces that perform the promised action belong here. Reading another
 // client's result does not qualify that surface as a second implementation.
 export const journeys: ReadonlyArray<Journey> = [
+	{
+		id: "browser-narrow-navigation",
+		group: "browser",
+		file: suite.browserNavigation,
+		promise: "Open every dashboard section from the narrow navigation without scrolling sideways",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome enters through dashboard authentication, checks every link fits and clicks the visible controls. Each route renders its page and marks its active link. Widening preserves the desktop sidebar.",
+		notApplicable: "The dashboard navigation is a browser control.",
+	},
 	{
 		id: "browser-integration-catalog",
 		group: "browser",
