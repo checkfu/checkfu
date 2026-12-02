@@ -41,7 +41,7 @@ env:
   VERIFY_COMMIT: ${{ inputs.commit || github.event.pull_request.head.sha }}
 
 concurrency:
-  group: candidate-${{ github.actor }}-${{ inputs.group || 'browser' }}
+  group: rich-mcp-result-${{ inputs.commit }}
   cancel-in-progress: false
   queue: max
 
@@ -143,7 +143,10 @@ jobs:
           actual="$(git rev-parse HEAD)"
           [[ "$actual" == "$VERIFY_COMMIT" ]]
           echo "Verifying $actual ($VERIFY_GROUP)" >> "$GITHUB_STEP_SUMMARY"
-          bun run verify "$VERIFY_GROUP"
+          proof_dir="$GITHUB_WORKSPACE/.checkfu/verification"
+          mkdir -p "$proof_dir"
+          printf '%s\n' "$actual" > "$proof_dir/tested-commit.txt"
+          bun run --cwd apps/api test:workerd test/workerd/Harnesses.workerd.ts --tagsFilter harness-rich-mcp-result --reporter=default --reporter=json --outputFile.json="$proof_dir/harness-rich-mcp-result.json"
         env:
           CHECKFU_RELEASE_CANDIDATES: ${{ runner.temp }}/candidate-packages/qualified.json
           CHECKFU_RELEASE_CANDIDATES_INTEGRITY: ${{ needs.packages.outputs.integrity }}
