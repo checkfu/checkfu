@@ -128,17 +128,31 @@ export default {
 					arguments: args,
 				})
 			}
-			if (
-				choice?.finish_reason !== "stop" ||
-				typeof message?.content !== "string" ||
-				(calls !== undefined && (!Array.isArray(calls) || calls.length > 0))
-			) {
+			if (calls !== undefined && (!Array.isArray(calls) || calls.length > 0)) {
 				return failure()
 			}
+			const reason = choice?.finish_reason
+			const explicitRefusal =
+				(reason === "stop" || reason === "refusal") &&
+				typeof message?.refusal === "string" &&
+				message.refusal !== ""
+					? message.refusal
+					: undefined
+			const refused =
+				reason === "content_filter" || reason === "refusal" || explicitRefusal !== undefined
+			const content = refused
+				? (explicitRefusal ?? "The model refused to complete the request.")
+				: message?.content
+			if ((!refused && reason !== "stop" && reason !== "length") || typeof content !== "string") {
+				return failure()
+			}
+			const bounded = boundReply(content)
 			return Response.json({
 				version: 1,
 				type: "reply",
-				text: boundReply(message.content),
+				text: bounded,
+				...(refused ? { stop_reason: "refusal" } : {}),
+				...(reason === "length" || bounded !== content ? { truncated: true } : {}),
 			})
 		} catch {
 			return failure()

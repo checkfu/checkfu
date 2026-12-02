@@ -2,6 +2,7 @@ import { Chip, DataTable, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout } from "@checkfu/ui/controls"
 import { shortId, timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
+import { color, radius, space } from "@checkfu/ui/tokens.stylex"
 import { sx } from "@checkfu/ui/sx"
 import { Command, Component, Query, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
@@ -20,7 +21,17 @@ import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { mcpConnector } from "../mcp-connectors.ts"
 import { signInSearch } from "../return-to.ts"
 
-const styles = stylex.create({ root: { display: "contents" } })
+const styles = stylex.create({
+	root: { display: "contents" },
+	empty: {
+		display: "grid",
+		gap: space.lg,
+		justifyItems: "start",
+		border: `1px solid ${color.border}`,
+		borderRadius: radius.lg,
+		padding: space.xxl,
+	},
+})
 
 export const CatalogKind = Schema.Literals([
 	"agents",
@@ -98,7 +109,7 @@ const configuration = {
 		description:
 			"Workflows that run on a schedule, on demand, or when an incoming endpoint receives an event.",
 		create: "New automation",
-		headings: ["Schedule", "Status", "Next run", "Last run"],
+		headings: ["Trigger", "Status", "Next run", "Last run"],
 		empty: "No automations yet.",
 	},
 	artifacts: {
@@ -223,6 +234,15 @@ export const Catalog = Html.component({
 			const path = `/${kind}`
 			const newPath = hrefWith(`${path}/new`, { connector })
 			const link = (href: string) => CatalogMessage.ClickedLink({ href })
+			const firstPageEmpty =
+				error === undefined &&
+				page === undefined &&
+				result?.rows.length === 0 &&
+				result.next === null
+			const createAction = () =>
+				create === null
+					? null
+					: actionLink(h, newPath, link(newPath), "default").children(Plus(h), create)
 			return h.div.attrs(sx(styles.root)).children(
 				PageHeader(h, {
 					title,
@@ -230,23 +250,17 @@ export const Catalog = Html.component({
 						entry === undefined
 							? description
 							: `Choose a vault for ${entry.name} or create one to continue.`,
-					...(create === null
-						? {}
-						: {
-								actions: [
-									...(kind === "automations"
-										? [
-												actionLink(
-													h,
-													"/automations/approvals",
-													link("/automations/approvals"),
-													"outline",
-												).children("Approvals"),
-											]
-										: []),
-									actionLink(h, newPath, link(newPath), "default").children(Plus(h), create),
-								],
-							}),
+					actions: [
+						kind === "automations"
+							? actionLink(
+									h,
+									"/automations/approvals",
+									link("/automations/approvals"),
+									"outline",
+								).children("Approvals")
+							: null,
+						firstPageEmpty ? null : createAction(),
+					],
 				}),
 				error === undefined
 					? null
@@ -257,34 +271,38 @@ export const Catalog = Html.component({
 								.on("click", CatalogMessage.ClickedRetry())
 								.children("Try again"),
 						]),
-				result === undefined
-					? error === undefined
-						? h.p.attr("role", "status").children(`Loading ${title.toLowerCase()}…`)
-						: null
-					: DataTable(h, {
-							rows: result.rows,
-							rowKey: (row) => row.id,
-							empty:
-								kind === "automations" && (page !== undefined || result.next !== null)
-									? "No scheduled automations on this page."
-									: empty,
-							columns: [
-								{
-									key: "name",
-									heading: "Name",
-									cell: ({ id, name }) => {
-										const target = hrefWith(`${path}/${encodeURIComponent(id)}`, { connector })
-										const href = connector === undefined ? target : target + "#vault-credentials"
-										return routeLink(h, href, link(href)).attrs(sx(ui.link)).children(name)
+				firstPageEmpty
+					? h.section
+							.attrs({ "aria-label": title + " empty", ...sx(styles.empty) })
+							.children(h.p.attrs(sx(ui.hint)).children(empty), createAction())
+					: result === undefined
+						? error === undefined
+							? h.p.attr("role", "status").children(`Loading ${title.toLowerCase()}…`)
+							: null
+						: DataTable(h, {
+								rows: result.rows,
+								rowKey: (row) => row.id,
+								empty:
+									kind === "automations" && (page !== undefined || result.next !== null)
+										? "No automations on this page."
+										: empty,
+								columns: [
+									{
+										key: "name",
+										heading: "Name",
+										cell: ({ id, name }) => {
+											const target = hrefWith(`${path}/${encodeURIComponent(id)}`, { connector })
+											const href = connector === undefined ? target : target + "#vault-credentials"
+											return routeLink(h, href, link(href)).attrs(sx(ui.link)).children(name)
+										},
 									},
-								},
-								...headings.map((heading, index) => ({
-									key: heading,
-									heading,
-									cell: (row: CatalogRow) => renderCell(h, row.cells[index], heading),
-								})),
-							],
-						}),
+									...headings.map((heading, index) => ({
+										key: heading,
+										heading,
+										cell: (row: CatalogRow) => renderCell(h, row.cells[index], heading),
+									})),
+								],
+							}),
 				result === undefined
 					? null
 					: Pager(h, {

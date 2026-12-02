@@ -11,7 +11,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"drafts both schedule types before setup and saves the expected firing times",
+	"authors recurring and one-time schedules and follows an on-demand run",
 	{ timeout: 75_000, tags: ["acceptance", "browser-automation-preview"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to verify the schedule in Chrome")
@@ -42,7 +42,27 @@ it.skipIf(!required && !chrome)(
 								(request) =>
 									request.method === "POST" && new URL(request.url).pathname === "/v1/automations",
 							)
-						await withDashboard(apiFetch, (origin) =>
+						let runPath: string | undefined
+						let runWrites = 0
+						let historyReads = 0
+						const dashboardFetch: typeof fetch = async (input, init) => {
+							const request = new Request(input, init)
+							const path = new URL(request.url).pathname
+							const response = await apiFetch(request)
+							if (request.method === "POST" && path.endsWith("/run") && response.ok) {
+								runWrites++
+								runPath = path + "s"
+							}
+							if (request.method === "GET" && path === runPath && response.ok) {
+								historyReads++
+								if (historyReads === 1) {
+									await response.body?.cancel()
+									return Response.json({ data: [], next_page: null })
+								}
+							}
+							return response
+						}
+						await withDashboard(dashboardFetch, (origin) =>
 							withChrome(chrome, async (browser) => {
 								const { send, evaluate } = browser
 								await send("Page.addScriptToEvaluateOnNewDocument", {
@@ -147,6 +167,7 @@ it.skipIf(!required && !chrome)(
 								)
 								expect((await preview()).every(({ label }) => label.includes("9:00:30"))).toBe(true)
 								const onceAt = "2027-03-18T14:25:00.000Z"
+								await click("Once")
 								await fill("Run once at", onceAt)
 								await until(async () => {
 									const rows = await preview()
@@ -157,7 +178,7 @@ it.skipIf(!required && !chrome)(
 										'document.querySelector("#automation-expression, #automation-timezone") === null',
 									),
 								).toBe(true)
-								await fill("Run once at", "")
+								await click("On a schedule")
 								await upcoming(shown)
 								expect(
 									await evaluate<boolean>(
@@ -175,6 +196,7 @@ it.skipIf(!required && !chrome)(
 								await click("Refresh choices")
 								await click("Create automation")
 								const saved = await savedAutomation()
+								const { id } = saved
 								expect(saved).toMatchObject({
 									name: "Daily reading list",
 									agent: { id: agent.id, version: agent.version },
@@ -195,23 +217,154 @@ it.skipIf(!required && !chrome)(
 								await until(
 									() =>
 										evaluate<boolean>(
-											'[...document.querySelectorAll("dd li")].filter(item => item.textContent.includes("9:00:30")).length === 5',
+											`[...document.querySelectorAll('[aria-label="Upcoming runs"] time')].filter(item => item.textContent.includes("9:00:30")).length === 5`,
 										),
 									"the saved upcoming runs show their seconds",
 								)
 								expect(writes()).toHaveLength(1)
 
+								await click("Edit")
+								await click("On demand")
+								expect(await preview()).toEqual([])
+								await click("On a schedule")
+								expect(await upcoming(shown)).toEqual(shown)
+								const setControl = (selector: string, value: string) =>
+									until(
+										() =>
+											evaluate<boolean>(`(() => {
+												const control = document.querySelector(${JSON.stringify(selector)})
+												if (!control || control.disabled) return false
+												control.value = ${JSON.stringify(value)}
+												control.dispatchEvent(new Event("change", { bubbles: true }))
+												return true
+											})()`),
+										selector,
+									)
+								await setControl("#automation-frequency", "1")
+								await setControl("#automation-local-time", "08:30")
+								const mondays = [
+									"2027-03-15T12:30:00.000Z",
+									"2027-03-22T12:30:00.000Z",
+									"2027-03-29T12:30:00.000Z",
+									"2027-04-05T12:30:00.000Z",
+									"2027-04-12T12:30:00.000Z",
+								]
+								await until(async () => {
+									const times = await preview()
+									return times[0]?.at === mondays[0] ? times : undefined
+								}, "Mondays at 8:30 in the selected timezone")
+								expect((await preview()).map(({ at }) => at)).toEqual(mondays)
+								await click("Save")
+								const weekly = await until(async () => {
+									const read = await client.automations.retrieve(id)
+									return read.revision > saved.revision ? read : undefined
+								}, "the saved weekly automation")
+								expect(weekly.schedule).toEqual({
+									type: "cron",
+									expression: "30 8 * * 1",
+									timezone: "America/New_York",
+								})
+								expect(weekly.upcoming_runs_at).toEqual(mondays)
+
+								await click("Edit")
+								const reopened = await until(
+									() =>
+										evaluate<string | undefined>(
+											'document.querySelector("#automation-expression")?.value',
+										),
+									"the reopened schedule",
+								)
+								expect(reopened).toBe("30 8 * * 1")
+								await click("On demand")
+								await click("Save")
+								await until(async () => {
+									const read = await client.automations.retrieve(id)
+									return read.schedule === null && read.revision > weekly.revision
+										? read
+										: undefined
+								}, "the persisted on-demand trigger")
+								const revised = await client.automations.retrieve(id)
+								expect(revised.initial_events).toEqual(saved.initial_events)
+								expect(revised.agent).toEqual(saved.agent)
+								expect(revised.environment_id).toBe(saved.environment_id)
+
+								const runFilter = '[aria-label="Filter runs by status"]'
+								const filteredReads = () =>
+									apiRequests.filter((request) => {
+										const { pathname, searchParams } = new URL(request.url)
+										return (
+											request.method === "GET" &&
+											pathname === `/v1/automations/${id}/runs` &&
+											searchParams.get("status") === "waiting"
+										)
+									}).length
+								await setControl(runFilter, "waiting")
+								await until(() => Promise.resolve(filteredReads() > 0), "the filtered run history")
+								const filteredBeforeRefresh = filteredReads()
+								await click("Refresh runs")
+								await until(
+									() => Promise.resolve(filteredReads() > filteredBeforeRefresh),
+									"refreshing the selected run history",
+								)
+
+								await click("Run now")
+								const run = await until(async () => {
+									const page = await client.automations.runs.list(id)
+									return page.data.find(
+										({ trigger, session_id }) => trigger.type === "manual" && session_id !== null,
+									)
+								}, "the committed manual run")
+								assert.ok(run.session_id)
+								const session = "/sessions/" + run.session_id
+								await until(
+									() =>
+										evaluate<boolean>(`
+									[...document.querySelectorAll('[aria-label="Runs"] a')].some(
+										link => link.getAttribute("href") === ${JSON.stringify(session)}
+									)
+								`),
+									"automatic run history refresh",
+								)
+								expect(runWrites).toBe(1)
+								expect(historyReads).toBeGreaterThanOrEqual(2)
+								expect(
+									await evaluate<string>(
+										`document.querySelector(${JSON.stringify(runFilter)}).value`,
+									),
+								).toBe("")
+
 								await send("Page.navigate", { url: origin + "/automations/new" })
 								await fill("Name", "One-time reading list")
 								await fill("Message", "Review the reading list once.")
+								await click("Once")
+								await fill("Run once at", "2027-02-30T14:25:00.000Z")
+								expect(await preview()).toEqual([])
+								expect(
+									await evaluate<boolean>(
+										`Array.from(document.querySelectorAll("button")).some(button =>
+										button.textContent.trim() === "Create automation" && button.disabled)`,
+									),
+								).toBe(true)
 								await fill("Run once at", onceAt)
 								await click("Create automation")
-								expect(await savedAutomation()).toMatchObject({
+								const oneTime = await savedAutomation()
+								expect(oneTime).toMatchObject({
 									name: "One-time reading list",
 									schedule: { type: "once", at: onceAt },
 									upcoming_runs_at: [onceAt],
 								})
 								expect(writes()).toHaveLength(2)
+								await click("Edit")
+								await until(async () => {
+									const rows = await preview()
+									return rows.length === 1 && rows[0]?.at === onceAt
+								}, "the reopened one-time schedule")
+								await click("On demand")
+								await click("Save")
+								await until(async () => {
+									const read = await client.automations.retrieve(oneTime.id)
+									return read.schedule === null && read.revision > oneTime.revision
+								}, "removing a one-time schedule")
 							}),
 						)
 					})

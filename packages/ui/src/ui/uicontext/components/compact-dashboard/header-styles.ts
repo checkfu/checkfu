@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex"
-import { font, space } from "./tokens.stylex.ts"
+import { space } from "./tokens.stylex.ts"
 
 export const headerStyles = stylex.create({
 	header: { display: "flex", flexDirection: "column", gap: space.md, paddingBottom: space.md },
@@ -14,12 +14,11 @@ export const headerStyles = stylex.create({
 	titleRow: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: space.control },
 	title: {
 		minWidth: 0,
-		overflow: "hidden",
-		textOverflow: "ellipsis",
-		whiteSpace: "nowrap",
-		fontSize: font.lg,
-		lineHeight: "1.5rem",
-		fontWeight: 500,
+		overflowWrap: "anywhere",
+		fontSize: "1.5rem",
+		lineHeight: "1.9rem",
+		letterSpacing: "-0.028em",
+		fontWeight: 600,
 	},
 	id: { display: "flex", alignItems: "center", gap: space.xs },
 	actions: {

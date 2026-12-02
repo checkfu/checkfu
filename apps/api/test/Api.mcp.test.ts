@@ -956,6 +956,62 @@ describe("MCP tool registry", () => {
 		expect(dropped).toEqual({ output: [{ type: "text", text: "left out" }], isError: true })
 	})
 
+	it("saves large model results under the admitted turn while nested tools retain their data", async () => {
+		const value = { report: "a".repeat(4097) }
+		const caption = { type: "text" as const, text: "One report." }
+		const tools = {
+			status: "listed" as const,
+			tools: [{ ...descriptor("report"), outputSchema: { type: "object" } }],
+		}
+		const registry = mcpRegistry([{ binding, tools }])
+		const signal = new AbortController().signal
+		let turn = 7
+		let saves = 0
+		const [tool] =
+			mcpExtension(
+				binding,
+				tools,
+				registry,
+				async () => {
+					turn = 8
+					return { ok: true, content: [caption], structuredContent: value, isError: false }
+				},
+				"MCP server",
+				{
+					admittedTurn: () => turn,
+					saveFiles: async (files, originTurn, taskId, active) => {
+						saves++
+						expect([originTurn, taskId, active]).toEqual([7, 12, signal])
+						expect(files).toEqual([{ name: "structured.json", content: JSON.stringify(value) }])
+						return true
+					},
+				},
+			).tools ?? []
+		const execute = (kind: "model" | "nested") =>
+			tool!.execute(
+				{},
+				{ taskId: 12, getTask: async () => ({ input: { kind } }) } as never,
+				{ abortSignal: signal } as never,
+			)
+		expect(await execute("model")).toEqual({
+			output: [
+				{
+					type: "text",
+					text: "Structured tool result: /workspace/.checkfu/tool-results/7/12/structured.json",
+				},
+				caption,
+			],
+			isError: false,
+			structuredOutput: value,
+		})
+		expect(await execute("nested")).toEqual({
+			output: [caption],
+			isError: false,
+			structuredOutput: value,
+		})
+		expect(saves).toBe(1)
+	})
+
 	it("tells the model why a server's tools are missing, without hiding the other servers'", () => {
 		const other = {
 			name: "files",

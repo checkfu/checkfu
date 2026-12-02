@@ -5,7 +5,7 @@ import { MAX_MESSAGE_TEXT_LENGTH, MAX_QUERY_INTEGER, MAX_TITLE_LENGTH } from "@c
 import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { space } from "@checkfu/ui/tokens.stylex"
+import { color, screen, space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, Query, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
@@ -62,7 +62,23 @@ const SessionResourceSetup = Component.lazy("SessionResourceSetup", () =>
 )
 
 const styles = stylex.create({
-	form: { maxWidth: "42rem", display: "flex", flexDirection: "column", gap: space.xl },
+	form: { maxWidth: "55rem", display: "flex", flexDirection: "column", gap: space.xl },
+	columns: {
+		display: "grid",
+		alignItems: "start",
+		gap: space.xl,
+		gridTemplateColumns: { default: "1fr", [screen.sm]: "repeat(2, minmax(0, 1fr))" },
+	},
+	actions: {
+		position: "sticky",
+		bottom: 0,
+		zIndex: 1,
+		display: "flex",
+		justifyContent: "flex-end",
+		backgroundColor: color.background,
+		borderTop: `1px solid ${color.border}`,
+		paddingBlock: space.lg,
+	},
 	fields: { minWidth: 0, display: "flex", flexDirection: "column", gap: space.xl },
 	row: { display: "flex", alignItems: "center", gap: space.md },
 })
@@ -943,39 +959,41 @@ const SessionForm = Html.component({
 							.on("input", ({ value }) => Message.ChangedTask({ value })),
 					],
 				),
-				Field(
-					h,
-					{
-						id: "session-title",
-						label: "Title",
-						description: "Optional.",
-						...(info.titleError === undefined ? {} : { error: info.titleError }),
-					},
-					(attrs) => [
-						Input(h, { invalid: info.titleError !== undefined })
-							.attrs({ ...attrs, form: formId })
-							.disabled(blocked)
-							.value(model.title)
-							.on("input", ({ value }) => Message.ChangedTitle({ value })),
-					],
-				),
-				Field(
-					h,
-					{
-						id: "session-start-spend-limit",
-						label: "Model spend limit (USD)",
-						description: "Optional. Applies to managed model requests.",
-						...(info.spendLimitInvalid
-							? { error: "Enter a dollar amount with at most six decimal places." }
-							: {}),
-					},
-					(attrs) => [
-						Input(h, { invalid: info.spendLimitInvalid })
-							.attrs({ ...attrs, form: formId, inputmode: "decimal" })
-							.disabled(blocked)
-							.value(model.spendLimit)
-							.on("input", ({ value }) => Message.ChangedSpendLimit({ value })),
-					],
+				h.div.attrs(sx(styles.columns)).children(
+					Field(
+						h,
+						{
+							id: "session-title",
+							label: "Title",
+							description: "Optional.",
+							...(info.titleError === undefined ? {} : { error: info.titleError }),
+						},
+						(attrs) => [
+							Input(h, { invalid: info.titleError !== undefined })
+								.attrs({ ...attrs, form: formId })
+								.disabled(blocked)
+								.value(model.title)
+								.on("input", ({ value }) => Message.ChangedTitle({ value })),
+						],
+					),
+					Field(
+						h,
+						{
+							id: "session-start-spend-limit",
+							label: "Model spend limit (USD)",
+							description: "Optional. Applies to managed model requests.",
+							...(info.spendLimitInvalid
+								? { error: "Enter a dollar amount with at most six decimal places." }
+								: {}),
+						},
+						(attrs) => [
+							Input(h, { invalid: info.spendLimitInvalid })
+								.attrs({ ...attrs, form: formId, inputmode: "decimal" })
+								.disabled(blocked)
+								.value(model.spendLimit)
+								.on("input", ({ value }) => Message.ChangedSpendLimit({ value })),
+						],
+					),
 				),
 				setup
 					? h.div
@@ -989,6 +1007,7 @@ const SessionForm = Html.component({
 								.attrs(sx(styles.fields))
 								.disabled(blocked)
 								.children(
+									h.h2.attrs(sx(ui.medium)).children("Workspace"),
 									choice("agent", agents, id, props.agents),
 									errorOf(queries.agent) === undefined && errorOf(queries.owner) === undefined
 										? checking && !ownerGone
@@ -1073,9 +1092,11 @@ const SessionForm = Html.component({
 												"A vault or credential chosen above could not be checked. Retry it, or remove it, to start the session.",
 											])
 										: null,
-									Button(h, { type: "submit" })
-										.disabled(blocked || !info.canStart)
-										.children(model.saving ? "Starting session…" : "Start session"),
+									h.div.attrs(sx(styles.actions)).children(
+										Button(h, { type: "submit" })
+											.disabled(blocked || !info.canStart)
+											.children(model.saving ? "Starting session…" : "Start session"),
+									),
 								),
 						),
 			)

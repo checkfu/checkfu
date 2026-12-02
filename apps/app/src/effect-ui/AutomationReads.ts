@@ -154,3 +154,13 @@ export class ReloadAutomation extends Command.Service<ReloadAutomation>()(
 ) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }
+
+export class ReloadAutomationRuns extends Command.Service<ReloadAutomationRuns>()(
+	"dashboard/ReloadAutomationRuns",
+	{
+		args: RunFilter,
+		invalidates: (args) => [ListAutomationRuns.entry(args)],
+	},
+) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}

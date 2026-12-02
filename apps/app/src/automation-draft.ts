@@ -99,39 +99,50 @@ export const changesOf = (base: AutomationDraft, draft: AutomationDraft): Update
 
 const agentPin = ({ agent }: Automation) => `${agent.id} (version ${agent.version})`
 
+const scheduleLabel = (schedule: Automation["schedule"]) =>
+	schedule === null
+		? "On demand"
+		: schedule.type === "once"
+			? schedule.at
+			: `${schedule.expression} · ${schedule.timezone}`
+
+const scheduleConflicts = (
+	before: Automation["schedule"],
+	after: Automation["schedule"],
+	changed: UpdateAutomationBody["schedule"],
+) => {
+	if (changed === undefined || canonicalJson(before) === canonicalJson(after)) {
+		return []
+	}
+	if (
+		before?.type !== "cron" ||
+		after?.type !== "cron" ||
+		changed?.type === "once" ||
+		changed === null
+	) {
+		return [{ label: "Schedule", value: scheduleLabel(after) }]
+	}
+	return [
+		...(changed.expression === undefined || before.expression === after.expression
+			? []
+			: [{ label: "Schedule", value: after.expression }]),
+		...(changed.timezone === undefined || before.timezone === after.timezone
+			? []
+			: [{ label: "Timezone", value: after.timezone }]),
+	]
+}
+
 export const conflictsOf = (
 	base: Automation,
 	current: Automation,
 	changes: UpdateAutomationBody,
 ) => {
-	const before = base.schedule
-	const after = current.schedule
-	const changed = changes.schedule
-	const cron = changed?.type === "once" ? undefined : changed
 	const fields = [
 		["Name", changes.name, base.name, current.name],
 		["Description", changes.description, base.description, current.description],
 		["Agent", changes.agent, agentPin(base), agentPin(current)],
 		["Environment", changes.environment_id, base.environment_id, current.environment_id],
 		["Message", changes.initial_events, messageOf(base), messageOf(current)],
-		[
-			"Schedule",
-			cron === null ? "" : cron?.expression,
-			before?.type === "cron" ? before.expression : "",
-			after?.type === "cron" ? after.expression : "",
-		],
-		[
-			"Timezone",
-			cron === null ? "" : cron?.timezone,
-			before?.type === "cron" ? before.timezone : "",
-			after?.type === "cron" ? after.timezone : "",
-		],
-		[
-			"One-time schedule",
-			changed?.type === "once" ? changed.at : changed === undefined ? undefined : "",
-			before?.type === "once" ? before.at : "",
-			after?.type === "once" ? after.at : "",
-		],
 		[
 			"Resources",
 			changes.resources,
@@ -153,9 +164,12 @@ export const conflictsOf = (
 		],
 		["Application tools", changes.custom_tools, base.custom_tools, current.custom_tools],
 	] as const
-	return fields.flatMap(([label, edit, opened, newest]) =>
-		edit !== undefined && opened !== newest ? [{ label, value: newest }] : [],
-	)
+	return [
+		...fields.flatMap(([label, edit, opened, newest]) =>
+			edit !== undefined && opened !== newest ? [{ label, value: newest }] : [],
+		),
+		...scheduleConflicts(base.schedule, current.schedule, changes.schedule),
+	]
 }
 
 export const rebaseDraft = (
@@ -165,6 +179,19 @@ export const rebaseDraft = (
 ): AutomationDraft => {
 	const valueOf = (field: TextField) =>
 		fieldEdited(base, draft, field) ? draft[field] : latest[field]
+	const before = scheduleOf(base)
+	const edited = scheduleOf(draft)
+	const refreshed = scheduleOf(latest)
+	const schedule =
+		canonicalJson(before) === canonicalJson(edited)
+			? refreshed
+			: before?.type === "cron" && edited?.type === "cron" && refreshed?.type === "cron"
+				? {
+						type: "cron" as const,
+						expression: valueOf("expression"),
+						timezone: valueOf("timezone"),
+					}
+				: edited
 	const inputs = contextChanges(base.context, draft.context)
 	const agentEdited = canonicalJson(agentOf(base)) !== canonicalJson(agentOf(draft))
 	return {
@@ -174,9 +201,9 @@ export const rebaseDraft = (
 		agentPin: agentEdited ? draft.agentPin : latest.agentPin,
 		environmentId: valueOf("environmentId"),
 		message: valueOf("message"),
-		expression: valueOf("expression"),
-		timezone: valueOf("timezone"),
-		onceAt: (draft.onceAt ?? "") === (base.onceAt ?? "") ? latest.onceAt : draft.onceAt,
+		expression: schedule?.type === "cron" ? schedule.expression : "",
+		timezone: schedule?.type === "cron" ? schedule.timezone : "",
+		onceAt: schedule?.type === "once" ? schedule.at : undefined,
 		context: {
 			resources:
 				inputs.resources === undefined ? latest.context.resources : draft.context.resources,

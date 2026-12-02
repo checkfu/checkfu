@@ -16,7 +16,7 @@ it.skipIf(!required && !chrome)(
 		assert.ok(chrome, "Set CHROME_PATH to the Chrome executable for this verification.")
 		await Effect.runPromise(
 			Effect.gen(function* () {
-				const { apiFetch } = yield* makeTestServer
+				const { apiFetch, apiRequests } = yield* makeTestServer
 				yield* Effect.promise(async () => {
 					const client = new Checkfu({
 						baseUrl: "https://api.test",
@@ -78,8 +78,24 @@ it.skipIf(!required && !chrome)(
 								await fill("resource-name", name)
 								await fill("resource-description", description)
 								await click("Create store")
-								await fill("memory-path", notePath)
+								await fill("memory-path", "notes/guide.md")
 								await fill("memory-content", original)
+								await hasText("Start the path with /, for example /notes/reading.md.")
+								expect(
+									await evaluate<boolean>(`
+										document.getElementById("memory-path")?.getAttribute("aria-invalid") === "true" &&
+										[...document.querySelectorAll("button")].some(button =>
+											button.textContent.trim() === "Add memory" && button.disabled)
+									`),
+								).toBe(true)
+								expect(
+									apiRequests.filter(
+										({ method, url }) =>
+											method === "POST" && new URL(url).pathname.endsWith("/memories"),
+									),
+								).toHaveLength(0)
+								await evaluate('document.getElementById("memory-path").select()')
+								await fill("memory-path", notePath)
 								await click("Add memory")
 								await until(
 									() =>

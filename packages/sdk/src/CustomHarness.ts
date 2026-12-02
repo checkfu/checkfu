@@ -65,6 +65,8 @@ export const CustomHarnessResponse = Schema.Union([
 		version: Version,
 		type: Schema.Literal("reply"),
 		text: Message,
+		truncated: Schema.optionalKey(Schema.Literal(true)),
+		stop_reason: Schema.optionalKey(Schema.Literals(["end_turn", "refusal"])),
 		usage: Schema.optionalKey(
 			Schema.Struct({
 				input_tokens: TokenCount,

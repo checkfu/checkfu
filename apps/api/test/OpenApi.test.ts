@@ -4,6 +4,7 @@ import { OpenApiOperation as OperationSchema } from "@checkfu/sdk/Schemas"
 import { compile } from "@earendil-works/pi-schema"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { requestOf } from "../src/OpenApi/OpenApiCall.ts"
 import { importOpenApi } from "../src/OpenApi/OpenApiImport.ts"
@@ -1108,6 +1109,116 @@ describe("importOpenApi", () => {
 })
 
 describe("buildRequest", () => {
+	it.effect("requires a wire representation only for required query values", () =>
+		Effect.gen(function* () {
+			const array = { type: "array", items: { type: "string" } }
+			const object = { type: "object", properties: { kind: { type: "string" } } }
+			const repeated = { style: "form", explode: true, schema: array }
+			const flat = { style: "form", explode: true, schema: object }
+			const deep = { style: "deepObject", explode: true, schema: object }
+			const cases: ReadonlyArray<{
+				readonly label: string
+				readonly definition: {
+					readonly style?: string
+					readonly explode?: boolean
+					readonly required?: boolean
+					readonly schema?: Schema.JsonObject
+					readonly content?: Schema.JsonObject
+				}
+				readonly value?: Schema.Json
+				readonly pairs: ReadonlyArray<readonly [string, string]> | null
+			}> = [
+				{ label: "empty exploded array", definition: repeated, value: [], pairs: null },
+				{ label: "empty exploded object", definition: flat, value: {}, pairs: null },
+				{ label: "empty deepObject", definition: deep, value: {}, pairs: null },
+				{
+					label: "empty joined array",
+					definition: { ...repeated, explode: false },
+					value: [],
+					pairs: [["tags", ""]],
+				},
+				{ label: "optional omission", definition: { ...repeated, required: false }, pairs: [] },
+				{
+					label: "optional empty array",
+					definition: { ...repeated, required: false },
+					value: [],
+					pairs: [],
+				},
+				{
+					label: "empty JSON array",
+					definition: { content: { "application/json": { schema: array } } },
+					value: [],
+					pairs: [["tags", "[]"]],
+				},
+				{
+					label: "empty JSON object",
+					definition: { content: { "application/json": { schema: object } } },
+					value: {},
+					pairs: [["tags", "{}"]],
+				},
+				{
+					label: "empty string",
+					definition: { schema: { type: "string" } },
+					value: "",
+					pairs: [["tags", ""]],
+				},
+				{
+					label: "one exploded element",
+					definition: repeated,
+					value: ["one"],
+					pairs: [["tags", "one"]],
+				},
+				{
+					label: "one exploded property",
+					definition: flat,
+					value: { kind: "one" },
+					pairs: [["kind", "one"]],
+				},
+				{
+					label: "one deepObject property",
+					definition: deep,
+					value: { kind: "one" },
+					pairs: [["tags[kind]", "one"]],
+				},
+			]
+			for (const { label, definition, value, pairs } of cases) {
+				const {
+					operations: [compiled],
+				} = yield* importOpenApi(
+					document({
+						"/search": {
+							get: {
+								operationId: "search",
+								parameters: [{ name: "tags", in: "query", required: true, ...definition }],
+								responses: OK,
+							},
+						},
+					}),
+				)
+				if (compiled === undefined) {
+					throw new Error(`Expected a compiled tool for ${label}.`)
+				}
+				const args = value === undefined ? {} : { query: { tags: value } }
+				expect(compile(compiled.input_schema).check(args), label).toBe(true)
+				const built = yield* Effect.result(buildRequest(compiled, args, BASE))
+				if (pairs === null) {
+					expect(built, label).toMatchObject({
+						_tag: "Failure",
+						failure: {
+							_tag: "OpenApiRequestError",
+							reason: "unsupported_value",
+							parameter: "tags",
+						},
+					})
+				} else if (Result.isSuccess(built)) {
+					expect(Array.from(new URL(built.success.url).searchParams), label).toEqual(pairs)
+				} else {
+					throw new Error(`${label} did not serialize.`, { cause: built.failure })
+				}
+			}
+		}),
+	)
+
 	it.effect("validates the destination and all literal path segments", () =>
 		Effect.gen(function* () {
 			for (const path of ["/invoices//latest", "/invoices/line;version"]) {

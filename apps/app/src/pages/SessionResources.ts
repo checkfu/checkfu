@@ -10,7 +10,8 @@ import type { View } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Redacted, Schema } from "effect"
-import { checkfu, errorMessage } from "../api.ts"
+import { sessionDetails } from "../session-details-api.ts"
+import { errorMessage } from "../api.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
 import { artifactPath, Navigate } from "../effect-ui/Navigation.ts"
 import { SessionSnapshot } from "../effect-ui/SessionData.ts"
@@ -41,7 +42,7 @@ class RotateToken extends Command.Service<RotateToken>()("dashboard/RotateSessio
 	static readonly layer = this.toLayer(({ sessionId, resourceId, token }) =>
 		Effect.promise(async () => {
 			try {
-				await checkfu.sessions.rotateToken(sessionId, resourceId, Redacted.value(token))
+				await sessionDetails.rotateToken(sessionId, resourceId, Redacted.value(token))
 				return null
 			} catch (error) {
 				return errorMessage(error)

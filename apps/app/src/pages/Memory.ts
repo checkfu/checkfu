@@ -1,3 +1,6 @@
+import type { CreateMemoryBody, UpdateMemoryBody } from "@checkfu/sdk/Api"
+import { MAX_MEMORY_PATH_LENGTH, MemoryPath } from "@checkfu/sdk/Schemas"
+import type { JsonMemory } from "@checkfu/sdk/client"
 import { Chip, DataTable, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
 import { timeAgo } from "@checkfu/ui/format"
@@ -9,11 +12,65 @@ import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { checkfu, isAcceptedReceipt, isSignedOut } from "../api.ts"
+import { apiRequest, checkfu, isAcceptedReceipt, isSignedOut, settled, withSignal } from "../api.ts"
 import { CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { editorOf, rebaseOnto } from "../memory-edit.ts"
 import { signInSearch } from "../return-to.ts"
+
+const memoryEntries = {
+	memories: (memory_store_id: string, page?: string, signal?: AbortSignal) =>
+		apiRequest("memoryStores.memories.list", {
+			path: { memory_store_id },
+			query: { limit: 100, ...(page === undefined ? {} : { page }) },
+			...withSignal(signal),
+		}),
+	memory: (memory_store_id: string, memory_id: string, signal?: AbortSignal) =>
+		apiRequest("memoryStores.memories.retrieve", {
+			path: { memory_store_id, memory_id },
+			...withSignal(signal),
+		}),
+	createMemory: async (memory_store_id: string, body: typeof CreateMemoryBody.Type) =>
+		settled(
+			(memory_id) =>
+				apiRequest("memoryStores.memories.retrieve", { path: { memory_store_id, memory_id } }),
+			await apiRequest("memoryStores.memories.create", { path: { memory_store_id }, body }),
+		),
+	updateMemory: async (memory_store_id: string, memory: JsonMemory, content: string) => {
+		const body: typeof UpdateMemoryBody.Type = {
+			content,
+			precondition: { type: "content_sha256", content_sha256: memory.content_sha256 },
+		}
+		return settled(
+			(memory_id) =>
+				apiRequest("memoryStores.memories.retrieve", { path: { memory_store_id, memory_id } }),
+			await apiRequest("memoryStores.memories.update", {
+				path: { memory_store_id, memory_id: memory.id },
+				body,
+			}),
+			(saved) => saved.version > memory.version,
+		)
+	},
+	deleteMemory: (memory_store_id: string, memory: JsonMemory) =>
+		apiRequest("memoryStores.memories.delete", {
+			path: { memory_store_id, memory_id: memory.id },
+			query: { expected_content_sha256: memory.content_sha256 },
+		}),
+}
+
+const validPath: (path: string) => boolean = Schema.is(MemoryPath)
+
+const invalidPathMessage = (path: string) => {
+	if (path === "" || validPath(path)) {
+		return undefined
+	}
+	if (!path.startsWith("/")) {
+		return "Start the path with /, for example /notes/reading.md."
+	}
+	return path.length > MAX_MEMORY_PATH_LENGTH
+		? `Use up to ${MAX_MEMORY_PATH_LENGTH} characters for the path.`
+		: "Enter a file path inside the store, such as /notes/reading.md."
+}
 
 const styles = stylex.create({
 	root: { display: "contents" },
@@ -85,7 +142,7 @@ class GetMemory extends Query.Service<GetMemory>()("dashboard/GetMemory", {
 }) {
 	static readonly layer = this.toLayer(({ store, id }) =>
 		Effect.tryPromise({
-			try: (signal) => checkfu.memoryStores.memory(store, id, signal),
+			try: (signal) => memoryEntries.memory(store, id, signal),
 			catch: collectionError,
 		}),
 	)
@@ -107,11 +164,7 @@ class ListMemories extends Query.InfiniteService<ListMemories>()("dashboard/List
 	static readonly layer = this.toLayer(({ store }, cursor) =>
 		Effect.tryPromise({
 			try: async (signal) => {
-				const page = await checkfu.memoryStores.memories(
-					store,
-					Option.getOrUndefined(cursor),
-					signal,
-				)
+				const page = await memoryEntries.memories(store, Option.getOrUndefined(cursor), signal)
 				return { rows: page.data, cursor: Option.getOrNull(cursor), next: page.next_page ?? null }
 			},
 			catch: collectionError,
@@ -173,17 +226,17 @@ class WriteMemory extends Command.Service<WriteMemory>()("dashboard/WriteMemory"
 						await checkfu.memoryStores.archive(store)
 						break
 					case "Add": {
-						const memory = await checkfu.memoryStores.createMemory(store, {
+						const memory = await memoryEntries.createMemory(store, {
 							path: mutation.path,
 							content: mutation.content,
 						})
 						return MemoryMessage.AddedMemory({ id: memory.id })
 					}
 					case "Save":
-						await checkfu.memoryStores.updateMemory(store, mutation.base, mutation.content)
+						await memoryEntries.updateMemory(store, mutation.base, mutation.content)
 						break
 					case "Delete":
-						await checkfu.memoryStores.deleteMemory(store, mutation.base)
+						await memoryEntries.deleteMemory(store, mutation.base)
 						break
 				}
 				return MemoryMessage.SucceededWriteMemory({ operation: mutation._tag })
@@ -221,7 +274,7 @@ class CheckMemoryReceipt extends Command.Service<CheckMemoryReceipt>()(
 			try: async (signal) =>
 				receipt.mutation === "Archive"
 					? (await checkfu.memoryStores.retrieve(store, signal)).archived_at !== null
-					: (await checkfu.memoryStores.memory(store, receipt.id, signal)).version >
+					: (await memoryEntries.memory(store, receipt.id, signal)).version >
 						receipt.previousVersion,
 			catch: isSignedOut,
 		}).pipe(
@@ -323,7 +376,7 @@ const Memory = Html.component({
 			ClickedRetryRead: ($) => $.run(RefreshMemory.make($.props)),
 			InvalidatedMemoryRead: ($) => $.run(RefreshMemory.make($.props)),
 			ClickedLoadMore: ($) => $.loadMore("rows"),
-			ChangedPath: ($, { path }) => $.evolve({ path }),
+			ChangedPath: ($, { path }) => $.evolve({ path, error: null }),
 			ChangedContent: ($, { text }) => {
 				if ($.props.id === undefined) {
 					return $.evolve({ content: text })
@@ -338,7 +391,7 @@ const Memory = Html.component({
 				if (
 					pending !== null ||
 					receipt !== null ||
-					path.trim() === "" ||
+					!validPath(path.trim()) ||
 					value($.queries.store)?.archived_at !== null
 				) {
 					return $.model
@@ -454,6 +507,8 @@ const Memory = Html.component({
 				errorOf(h.queries.store) ?? errorOf(h.queries.entry) ?? errorOf(h.queries.rows)
 			const blocked = model.pending !== null || model.receipt !== null
 			const writable = store?.archived_at === null
+			const path = model.path.trim()
+			const pathError = invalidPathMessage(path)
 			const writeError = model.error === null ? null : Callout(h, "error", [model.error])
 			const receipt =
 				model.receipt === null
@@ -590,11 +645,12 @@ const Memory = Html.component({
 												{
 													id: "memory-path",
 													label: "Path",
-													description: "Inside the store, such as /notes/style.md.",
+													description: "Use a path inside this store, such as /notes/reading.md.",
+													...(pathError === undefined ? {} : { error: pathError }),
 												},
 												(attrs) => [
-													Input(h, { style: ui.code })
-														.attrs({ ...attrs, required: "" })
+													Input(h, { style: ui.code, invalid: pathError !== undefined })
+														.attrs({ ...attrs, required: "", placeholder: "/notes/reading.md" })
 														.value(model.path)
 														.on("input", ({ value }) => MemoryMessage.ChangedPath({ path: value })),
 												],
@@ -609,7 +665,7 @@ const Memory = Html.component({
 											]),
 											writeError,
 											Button(h, { type: "submit", variant: "outline", style: styles.leftControl })
-												.disabled(blocked || model.path.trim() === "")
+												.disabled(blocked || path === "" || pathError !== undefined)
 												.children("Add memory"),
 										),
 								)

@@ -747,11 +747,11 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.automationPreviewBrowser,
 		promise:
-			"Draft and preview a schedule that crosses daylight saving before setup, then save it with the first Agent and Environment",
+			"Author a recurring schedule, switch to on demand without losing the original task, and follow the resulting session",
 		surfaces: ["ui"],
-		notApplicable: "The dashboard previews upcoming firings in the unsaved form",
+		notApplicable: "The dashboard previews unsaved firings and updates visible run history",
 		boundary:
-			"Chrome uses two timezones and checks an invalid timezone clears the preview; known UTC instants and a separate HTTP read verify the saved schedule",
+			"Chrome checks exact UTC instants across daylight saving, an invalid timezone, and the weekly editor. Independent HTTP reads verify the persisted schedule, preserved task, and linked session after one accepted run with a stale initial history read.",
 	},
 	{
 		id: "browser-automation-workflow",
@@ -1244,10 +1244,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "browser-memory-create",
 		group: "browser",
 		file: suite.browserMemory,
-		promise: "Create a store and open the newly saved memory in Chrome",
+		promise: "Correct an invalid path, then open the newly saved memory in Chrome",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome, dashboard Worker and HTTP/domain; an independent SDK read confirms the store, note identity, path and exact content",
+			"Chrome verifies that an invalid path stays in the form before any write. The production HTTP handlers save the corrected path, and an independent SDK read checks the store, note identity, and exact content.",
 		notApplicable: "Opening the new entry is a dashboard navigation behavior",
 	},
 	{
@@ -1320,10 +1320,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browserSessionNavigation,
 		promise:
-			"Return to the same filtered session list page after opening, inspecting and reloading a session",
+			"Find the conversation and session tools across viewport sizes, then return to the same filtered session list page after reloading",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome, built dashboard, production HTTP handlers and saved sessions; the response page size is limited to one to exercise the real cursor",
+			"Chrome checks the conversation and inspector at desktop and narrow widths. Production HTTP persists the sessions, and limiting the page to one entry exercises the real cursor.",
 		notApplicable: "The session breadcrumb and browser URL belong to the dashboard",
 	},
 	{
@@ -1926,13 +1926,14 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Authenticated HTTP, the DeepSeek SDK on Workerd, a same-stage restart, and provider dispatches compared with durable receipts.",
 	},
 	{
-		id: "deepseek-output-cap",
+		id: "harness-output-cap",
 		group: "harnesses",
 		file: suite.harnesses,
-		promise: "Finish an output-limited DeepSeek turn and start its queued message",
+		requiredClauses: AGENT_HARNESSES.filter((harness) => harness !== "custom"),
+		promise: "Keep the partial reply on every built-in harness and start the queued message once",
 		surfaces: ["api"],
 		boundary:
-			"authenticated HTTP; real Workerd Session and DeepSeek loop with a scripted provider output limit",
+			"Authenticated HTTP, real harness runtimes, scripted provider limits, exact queued turn and Session history, and independent provider and receipt counts",
 		notApplicable: "This case exercises Session history and queued input through HTTP",
 	},
 	{
@@ -1954,6 +1955,18 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable:
 			"The provider transport enforces redirect and credential custody before any client sees the result.",
 		boundary: "authenticated HTTP; Workerd with separate scripted provider and redirect target",
+	},
+	{
+		id: "custom-harness-reply-stops",
+		feature: "session-runtime-context",
+		group: "harnesses",
+		file: suite.harnesses,
+		requiredClauses: ["length", "refusal"],
+		promise:
+			"Preserve BYOH capped replies and refusals and process queued messages at the right time",
+		surfaces: ["api"],
+		boundary:
+			"Public HTTP, Workerd and an authenticated BYOH endpoint holding a response open. Independently verify the exact terminal events and dispatches before and after the queued message can run.",
 	},
 	{
 		id: "custom-harness-session",
@@ -2083,11 +2096,11 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "harness-rich-mcp-result",
 		group: "harnesses",
 		file: suite.harnesses,
-		requiredClauses: AGENT_HARNESSES.filter((harness) => harness !== "pi"),
+		requiredClauses: AGENT_HARNESSES,
 		promise: "Preserve MCP image bytes and structured results across managed harnesses",
 		surfaces: ["api"],
 		boundary:
-			"Authenticated HTTP, real MCP and harness Workers, provider requests with image input on Codex, Claude Code, OpenCode, Antigravity, and Grok Build, BYOH steps, published Session events, and exact downloaded output bytes",
+			"Authenticated HTTP, real MCP and harness Workers, provider requests with image input on Pi, Codex, Claude Code, OpenCode, Antigravity, and Grok Build, BYOH steps, published Session events, and exact downloaded output bytes",
 		notApplicable: "Tool results run within the Session and are verified through HTTP",
 	},
 	{

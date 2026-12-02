@@ -153,6 +153,12 @@ const makeEventReader = () => {
 	}
 }
 
+const namedFrame = (type: string, event: Schema.JsonObject) =>
+	encode.encode(`event: ${type}\ndata: ${JSON.stringify(event)}\n\n`)
+
+const withFields = (object: Schema.JsonObject, fields: Schema.JsonObject): Schema.JsonObject =>
+	Object.fromEntries<Schema.Json>([...Object.entries(object), ...Object.entries(fields)])
+
 export const meteredModelStream = (
 	body: ReadableStream<Uint8Array>,
 	provider: MeteredWire,
@@ -160,7 +166,8 @@ export const meteredModelStream = (
 		readonly active: () => boolean
 		readonly signal: AbortSignal
 		readonly event?: (event: Schema.JsonObject) => void
-		readonly complete?: () => void
+		readonly complete?: (outputLimited: boolean) => void | Promise<void>
+		readonly projectOutputLimit?: true
 	},
 	settle: (counts?: ProviderTokenCounts) => Promise<void>,
 ) => {
@@ -186,8 +193,10 @@ export const meteredModelStream = (
 	let ended = false
 	let skipLineFeed = false
 	let usage: Schema.JsonObject = {}
+	let messageStarted = false
+	let providerFailed = false
 	let sawTerminalDelta = false
-	let chatStopped = false
+	let chatStopReason: string | undefined
 	let chatFailed = false
 	let terminalOutput: number | undefined
 	const isChatCompletion = provider === "openai-completions"
@@ -259,6 +268,34 @@ export const meteredModelStream = (
 			buffered += ended ? decoder.decode() : decoder.decode(read.value, { stream: true })
 		}
 	}
+	const publishTerminal = async (
+		controller: ReadableStreamDefaultController<Uint8Array>,
+		frames: ReadonlyArray<Uint8Array>,
+		counts: ProviderTokenCounts | undefined,
+		outputLimited?: boolean,
+	) => {
+		await settle(counts)
+		if (cancelled) {
+			return
+		}
+		if (!options.active()) {
+			throw new Error("The engine step has ended.")
+		}
+		if (outputLimited !== undefined) {
+			await options.complete?.(outputLimited)
+			if (cancelled) {
+				return
+			}
+			if (!options.active()) {
+				throw new Error("The engine step has ended.")
+			}
+		}
+		for (const bytes of frames) {
+			controller.enqueue(bytes)
+		}
+		controller.close()
+		stop()
+	}
 	const observeChatFrame = (event: Schema.JsonObject) => {
 		const error = event["error"]
 		chatFailed ||= event["type"] === "error" || (error !== undefined && error !== null)
@@ -271,7 +308,7 @@ export const meteredModelStream = (
 			for (const choice of choices as ReadonlyArray<unknown>) {
 				const reason = isObject(choice) ? choice["finish_reason"] : undefined
 				hasFinishReason ||= typeof reason === "string"
-				chatStopped = reason === "stop"
+				chatStopReason = typeof reason === "string" ? reason : undefined
 			}
 		}
 		return hasFinishReason
@@ -279,12 +316,14 @@ export const meteredModelStream = (
 	const finishChat = async (
 		controller: ReadableStreamDefaultController<Uint8Array>,
 		frame: Uint8Array,
+		initial: Schema.JsonObject,
 	) => {
 		// A client can close on finish_reason. Retain the terminal frames until the
 		// provider's following usage trailer has been read and its receipt settled.
 		const tail = [frame]
 		let tailBytes = frame.byteLength
 		let doneFrame = false
+		const capped = chatStopReason === "length"
 		for (;;) {
 			const next = await nextFrame()
 			if (cancelled) {
@@ -311,21 +350,97 @@ export const meteredModelStream = (
 				observeChatFrame(event)
 			}
 		}
-		await settle(chatCompletionCounts(usage))
-		if (cancelled) {
-			return
+		const outputLimited = capped && chatStopReason === "length" && !chatFailed
+		const choices = initial["choices"]
+		if (outputLimited && options.projectOutputLimit === true && Array.isArray(choices)) {
+			tail[0] = encode.encode(
+				`data: ${JSON.stringify(
+					withFields(initial, {
+						choices: (choices as ReadonlyArray<Schema.Json>).map((choice): Schema.Json =>
+							isObject(choice) && choice["finish_reason"] === "length"
+								? withFields(choice, { finish_reason: "stop" })
+								: choice,
+						),
+					}),
+				)}\n\n`,
+			)
 		}
-		if (!options.active()) {
-			throw new Error("The engine step has ended.")
+		const completed = !chatFailed && (doneFrame || chatStopReason === "stop" || outputLimited)
+		await publishTerminal(
+			controller,
+			tail,
+			chatCompletionCounts(usage),
+			completed ? outputLimited : undefined,
+		)
+	}
+	const observeMessageDelta = (event: Schema.JsonObject) => {
+		const delta = event["usage"]
+		const stop = event["delta"]
+		const reason = isObject(stop) ? stop["stop_reason"] : undefined
+		const hasStopReason = typeof reason === "string"
+		const output = isObject(delta) ? delta["output_tokens"] : undefined
+		if (hasStopReason || (sawTerminalDelta && output !== undefined)) {
+			terminalOutput = tokenCount(output)
 		}
-		if (doneFrame || (chatStopped && !chatFailed)) {
-			options.complete?.()
+		sawTerminalDelta ||= hasStopReason
+		if (isObject(delta)) {
+			usage = Object.fromEntries([
+				...Object.entries(usage),
+				...Object.entries(delta).filter(([, count]) => count !== null),
+			])
 		}
-		for (const bytes of tail) {
-			controller.enqueue(bytes)
+	}
+	const finishCappedMessage = async (
+		controller: ReadableStreamDefaultController<Uint8Array>,
+		terminal: Schema.JsonObject,
+		delta: Schema.JsonObject,
+	) => {
+		// The Claude SDK can return before message_stop if it sees end_turn.
+		// Confirm the provider's full ending before exposing that projection.
+		const frame = namedFrame(
+			"message_delta",
+			withFields(terminal, { delta: withFields(delta, { stop_reason: "end_turn" }) }),
+		)
+		const tail = [frame]
+		let tailBytes = frame.byteLength
+		for (;;) {
+			const next = await nextFrame()
+			if (cancelled) {
+				return
+			}
+			if (!options.active()) {
+				throw new Error("The engine step has ended.")
+			}
+			if (next === undefined) {
+				throw new Error("The provider ended the capped message without message_stop.")
+			}
+			tailBytes += next.bytes.byteLength
+			if (tailBytes > MAX_NATIVE_REQUEST_BYTES) {
+				throw new Error("The provider sent an oversized stream tail.")
+			}
+			tail.push(next.bytes)
+			const event = eventFrom(next.frame)
+			if (event === undefined) {
+				continue
+			}
+			if (event === "done") {
+				throw new Error("The provider ended the capped message without message_stop.")
+			}
+			options.event?.(event)
+			if (event["type"] === "message_stop") {
+				break
+			}
+			if (event["type"] === "message_delta") {
+				const nextDelta = event["delta"]
+				if (!isObject(nextDelta) || typeof nextDelta["stop_reason"] === "string") {
+					throw new Error("The provider returned conflicting message stops.")
+				}
+				observeMessageDelta(event)
+			} else if (event["type"] !== "ping") {
+				throw new Error("The provider did not finish the capped message.")
+			}
 		}
-		controller.close()
-		stop()
+		await publishTerminal(controller, tail, anthropicCounts(usage, terminalOutput), true)
 	}
 	return new ReadableStream<Uint8Array>({
 		start(controller) {
@@ -364,45 +479,37 @@ export const meteredModelStream = (
 				const { frame, bytes } = next
 				const event = eventFrom(frame)
 				if (event === "done" && isChatCompletion) {
-					await settle()
-					if (!cancelled) {
-						if (!options.active()) {
-							throw new Error("The engine step has ended.")
-						}
-						options.complete?.()
-						controller.enqueue(bytes)
-						controller.close()
-						stop()
-					}
+					await publishTerminal(controller, [bytes], undefined, chatFailed ? undefined : false)
 					return
 				}
 				if (event !== undefined && event !== "done") {
 					options.event?.(event)
 					const type = event["type"]
+					providerFailed ||= type === "error"
 					const part = event["message"]
 					if (isChatCompletion && observeChatFrame(event)) {
-						await finishChat(controller, bytes)
+						await finishChat(controller, bytes, event)
 						return
 					}
-					if (type === "message_start" && isObject(part) && isObject(part["usage"])) {
-						usage = part["usage"]
+					if (type === "message_start" && isObject(part)) {
+						messageStarted = true
+						usage = isObject(part["usage"]) ? part["usage"] : {}
 						sawTerminalDelta = false
 						terminalOutput = undefined
 					}
-					const delta = event["usage"]
 					if (type === "message_delta") {
-						const stop = event["delta"]
-						const hasStopReason = isObject(stop) && typeof stop["stop_reason"] === "string"
-						const output = isObject(delta) ? delta["output_tokens"] : undefined
-						if (hasStopReason || (sawTerminalDelta && output !== undefined)) {
-							terminalOutput = tokenCount(output)
-						}
-						sawTerminalDelta ||= hasStopReason
-						if (isObject(delta)) {
-							usage = Object.fromEntries([
-								...Object.entries(usage),
-								...Object.entries(delta).filter(([, count]) => count !== null),
-							])
+						observeMessageDelta(event)
+						const delta = event["delta"]
+						if (
+							provider === "anthropic" &&
+							options.projectOutputLimit === true &&
+							messageStarted &&
+							!providerFailed &&
+							isObject(delta) &&
+							delta["stop_reason"] === "max_tokens"
+						) {
+							await finishCappedMessage(controller, event, delta)
+							return
 						}
 					}
 					const native = event["response"]
@@ -427,19 +534,34 @@ export const meteredModelStream = (
 											usage["input_tokens_details"],
 										)
 									: undefined
-						await settle(counts)
-						if (cancelled) {
-							return
-						}
-						if (!options.active()) {
-							throw new Error("The engine step has ended.")
-						}
-						if (type !== "response.failed") {
-							options.complete?.()
-						}
-						controller.enqueue(bytes)
-						controller.close()
-						stop()
+						const outputLimited =
+							provider === "openai" &&
+							type === "response.incomplete" &&
+							!providerFailed &&
+							isObject(native) &&
+							native["status"] === "incomplete" &&
+							(native["error"] === undefined || native["error"] === null) &&
+							isObject(native["incomplete_details"]) &&
+							native["incomplete_details"]["reason"] === "max_output_tokens"
+						const terminal =
+							outputLimited && options.projectOutputLimit === true
+								? namedFrame(
+										"response.completed",
+										withFields(event, {
+											type: "response.completed",
+											response: withFields(native, {
+												status: "completed",
+												incomplete_details: null,
+											}),
+										}),
+									)
+								: bytes
+						await publishTerminal(
+							controller,
+							[terminal],
+							counts,
+							type === "response.failed" ? undefined : outputLimited,
+						)
 						return
 					}
 				}

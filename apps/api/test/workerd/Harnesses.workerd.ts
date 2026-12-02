@@ -129,6 +129,8 @@ const refreshedCall = "toolu_refreshed_echo"
 const catalogSystem = "Keep the catalog marker in system context."
 const cappedPrompt = "Complete the output-limited turn."
 const queuedAfterCap = "Continue after the output limit."
+const cappedReply = "Partial reply."
+const capFollowUp = "Completed the queued turn."
 let cappedReplyReady = Promise.resolve()
 const usageInterruptPrompt = "Hold this reply until I cancel it."
 const routedDeepSeekModel = "deepseek/deepseek-v4.1-flash"
@@ -143,6 +145,23 @@ const customModelBadPrompt = "Never dispatch this invalid request."
 const customModelTitles = ["Trains at a Glance", "The Weekday Rail Guide"] as const
 const customModelCrashTurn = "Hold the custom generation through a Worker crash."
 const customModelCrashPrompt = "Hold this provider call for a Worker crash."
+const customOutcomeCases = [
+	{
+		outcome: "length",
+		prompt: "Keep the partial BYOH output.",
+		reply: { text: "The available BYOH output.", truncated: true as const },
+		stop: "end_turn",
+	},
+	{
+		outcome: "refusal",
+		prompt: "Keep the BYOH provider refusal.",
+		reply: { text: "The provider refused this BYOH request.", stop_reason: "refusal" as const },
+		stop: "refusal",
+	},
+] as const
+const customOutcomeQueued = "Follow up on the BYOH outcome."
+const customOutcomeReply = "The BYOH follow-up finished."
+let customOutcomeRelease = Promise.resolve()
 const deepSeekReceiptCrashPrompt = "Hold this DeepSeek request across a Worker crash."
 const deepSeekReceiptFollowUp = "Complete the DeepSeek request after the crash."
 const usageInterruptPartial = "The first tokens arrived. "
@@ -200,6 +219,17 @@ let claudeReleased = false
 let vendorRequestClosed = false
 
 const scriptedOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction => {
+	if (request.lastUserText === cappedPrompt) {
+		return {
+			kind: "reply",
+			text: cappedReply,
+			incomplete: "max_output_tokens",
+			holdAfter: { splitAt: 7, release: cappedReplyReady },
+		}
+	}
+	if (request.lastUserText === queuedAfterCap) {
+		return { kind: "reply", text: capFollowUp }
+	}
 	if (request.userTexts.some((text) => text.startsWith(repliesOnlyPrompt))) {
 		return { kind: "reply", text: repliesOnlyReply }
 	}
@@ -249,8 +279,11 @@ const scriptedOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction 
 	if (codex && request.userTexts.includes(memoryUpdatePrompt)) {
 		return codexMemoryAnswer(request)
 	}
-	if (codex && request.userTexts.includes(richMcpPrompt)) {
-		const outputs = codexToolOutputs(request)
+	if (request.userTexts.includes(richMcpPrompt)) {
+		if (!codex && request.toolOutputs.length === 0) {
+			return { kind: "tool_call", name: "tool_search", arguments: { query: "image" } }
+		}
+		const outputs = codex ? codexToolOutputs(request) : codexToolOutputs(request).slice(1)
 		const step = richMcpStep((_id, index) => {
 			const text = outputs[index]
 			return text === undefined ? undefined : { text, isError: text.startsWith("Tool error:") }
@@ -259,7 +292,9 @@ const scriptedOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction 
 			? { kind: "reply", text: step.text }
 			: {
 					kind: "tool_call",
-					name: request.toolNames.find((name) => aliasOf(name) === step.tool) ?? step.tool,
+					name: codex
+						? (request.toolNames.find((name) => aliasOf(name) === step.tool) ?? step.tool)
+						: step.tool,
 					callId: step.id,
 					arguments: step.input,
 				}
@@ -453,6 +488,16 @@ beforeAll(async () => {
 	])
 	redirectTarget = await startScriptedMessagesServer(() => ({ text: "Unexpected redirect." }))
 	provider = await startScriptedMessagesServer(async ({ body, model, path }) => {
+		if (body.includes(queuedAfterCap)) {
+			return { text: capFollowUp }
+		}
+		if (body.includes(cappedPrompt)) {
+			return {
+				text: cappedReply,
+				stop: "max_tokens",
+				holdAfter: { splitAt: 7, release: cappedReplyReady },
+			}
+		}
 		if (body.includes(repliesOnlyPrompt)) {
 			return { text: repliesOnlyReply }
 		}
@@ -728,13 +773,6 @@ beforeAll(async () => {
 			if (usageCase !== undefined) {
 				return { text: "Usage fixture complete.", usageFrames: usageCase.frames }
 			}
-			if (body.includes(queuedAfterCap)) {
-				return { text: "Completed the queued turn." }
-			}
-			if (body.includes(cappedPrompt)) {
-				await cappedReplyReady
-				return { text: "Partial reply.", stop: "max_tokens" }
-			}
 			if (body.includes("Check history after the failure.")) {
 				return { text: "History checked." }
 			}
@@ -788,6 +826,19 @@ beforeAll(async () => {
 		}
 	})
 	custom = await startScriptedCustomHarnessServer((request) => {
+		const terminal = customOutcomeCases.find(({ prompt }) => prompt === request.input)
+		if (terminal !== undefined) {
+			const release = customOutcomeRelease
+			return {
+				frames: (async function* (): AsyncGenerator<CustomHarnessStreamFrame> {
+					await release
+					yield { version: 1, type: "reply", ...terminal.reply }
+				})(),
+			}
+		}
+		if (request.input.includes(customOutcomeQueued)) {
+			return { version: 1, type: "reply", text: customOutcomeReply }
+		}
 		if (request.input.startsWith(repliesOnlyPrompt)) {
 			if (request.model !== customManagedModel) {
 				return { version: 1, type: "reply", text: repliesOnlyReply }
@@ -920,7 +971,7 @@ afterAll(async () => {
 	}
 }, 120_000)
 
-it.for(AGENT_HARNESSES.filter((harness) => harness !== "pi"))(
+it.for(AGENT_HARNESSES)(
 	"publishes exact image bytes and preserves structured MCP output through %s",
 	{ tags: ["acceptance", "harness-rich-mcp-result"], timeout: 120_000 },
 	async (harness, { task }) => {
@@ -960,11 +1011,14 @@ it.for(AGENT_HARNESSES.filter((harness) => harness !== "pi"))(
 			)
 			expect(events).toHaveLength(2)
 			expect(events[0]?.content?.[0]?.text).toMatch(/^Tool result image: \/workspace\//u)
-			expect(events[1]?.content?.[0]?.text).toContain(JSON.stringify(mcpSampleStructure))
+			expect(events[1]?.content?.map(({ text }) => text).join("\n")).toContain(
+				JSON.stringify(mcpSampleStructure),
+			)
 			expect(JSON.stringify(events)).not.toContain(mcpSamplePng)
-			if (harness === "codex") {
+			if (harness === "pi" || harness === "codex") {
+				const model = productModels[harness]
 				const requests = openAI.requests
-					.filter(({ userTexts }) => userTexts.includes(richMcpPrompt))
+					.filter((request) => request.model === model && request.userTexts.includes(richMcpPrompt))
 					.map(({ body }) => JSON.stringify(body.input))
 				expect(requests).toContainEqual(
 					expect.stringContaining(`data:image/png;base64,${mcpSamplePng}`),
@@ -2612,18 +2666,19 @@ it(
 	},
 )
 
-it(
-	"finishes an output-limited DeepSeek turn and starts the queued message",
-	{ tags: ["acceptance", "deepseek-output-cap"], timeout: 90_000 },
-	async () => {
+it.for(AGENT_HARNESSES.filter((harness) => harness !== "custom"))(
+	"finishes an output-limited %s turn and starts the queued message",
+	{ tags: ["acceptance", "harness-output-cap"], timeout: 180_000 },
+	async (harness, { task }) => {
+		Object.assign(task.meta, { contractClause: harness })
 		const { apiJson, createResource, listAllEvents, waitForSession } = helpers()
 		const agent = await createResource<{ id: string }>("/v1/agents", {
-			name: "DeepSeek output limit",
-			harness: "deepseek",
-			model: "deepseek-flash",
+			name: "Harness output limit",
+			harness,
+			model: productModels[harness],
 		})
 		const environment = await createResource<{ id: string }>("/v1/environments", {
-			name: "DeepSeek output limit",
+			name: "Harness output limit",
 		})
 		const session = await createResource<{ id: string }>("/v1/sessions", {
 			agent: agent.id,
@@ -2637,14 +2692,18 @@ it(
 					body: { events: [{ type: "user.message", content: [{ type: "text", text }] }] },
 				},
 			)
-		const firstRequest = provider.calls.length
+		const firstOpenAIRequest = openAI.requests.length
+		const firstMessagesRequest = provider.calls.length
 		const requests = () =>
-			provider.calls.slice(firstRequest).filter(({ body }) => body.includes(cappedPrompt))
+			(harness === "pi" || harness === "codex"
+				? openAI.requests.slice(firstOpenAIRequest).map(({ body }) => JSON.stringify(body))
+				: provider.calls.slice(firstMessagesRequest).map(({ body }) => body)
+			).filter((body) => body.includes(cappedPrompt) || body.includes(queuedAfterCap))
 		const release = Promise.withResolvers<void>()
 		cappedReplyReady = release.promise
 		try {
 			expect((await send(cappedPrompt)).status).toBe(200)
-			await expect.poll(() => requests().length, { timeout: 30_000 }).toBe(1)
+			await expect.poll(() => requests().length, { timeout: 60_000 }).toBe(1)
 			const queued = await send(queuedAfterCap)
 			expect(queued.status).toBe(200)
 			expect(queued.body.data).toEqual([expect.objectContaining({ queued: true })])
@@ -2653,7 +2712,9 @@ it(
 			release.resolve()
 		}
 		await waitForSession(session.id, (state) => state.status === "idle" && state.turn === 2, 45_000)
-		const events = (await listAllEvents(session.id)).filter(
+		const history = await listAllEvents(session.id)
+		expect(history.filter(({ type }) => type === "session.error")).toEqual([])
+		const events = history.filter(
 			({ type }) =>
 				type === "agent.message" ||
 				type === "session.status_idle" ||
@@ -2663,16 +2724,28 @@ it(
 			{ type: "session.status_running" },
 			{
 				type: "agent.message",
-				content: [{ type: "text", text: "Partial reply." }],
+				content: [{ type: "text", text: cappedReply }],
 				truncated: true,
 			},
 			{ type: "session.status_idle", stop_reason: { type: "end_turn" } },
 			{ type: "session.status_running" },
-			{ type: "agent.message", content: [{ type: "text", text: "Completed the queued turn." }] },
+			{ type: "agent.message", content: [{ type: "text", text: capFollowUp }] },
 			{ type: "session.status_idle", stop_reason: { type: "end_turn" } },
 		])
+		expect(events[4]).not.toHaveProperty("truncated")
 		expect(requests()).toHaveLength(2)
-		expect(requests()[1]?.body).toContain(queuedAfterCap)
+		expect(requests()[1]).toContain(queuedAfterCap)
+		expect(requests()[1]).toContain(cappedReply)
+		const usage =
+			harness === "pi" || harness === "codex"
+				? { input_tokens: 12, output_tokens: 6 }
+				: { input_tokens: 19, output_tokens: 7 }
+		await expect
+			.poll(() => modelReceipts(session.id), { timeout: 15_000 })
+			.toMatchObject([
+				{ turn: 1, status: "settled", usage },
+				{ turn: 2, status: "settled", usage },
+			])
 	},
 )
 
@@ -2860,6 +2933,75 @@ it(
 			openAI.requests.filter(({ lastUserText }) => lastUserText === customModelCrashPrompt),
 		).toEqual([dispatch])
 		expect(await modelReceipts(session.id)).toMatchObject([recovered, { turn: 2 }, { turn: 2 }])
+	},
+)
+
+it.for(customOutcomeCases)(
+	"preserves the BYOH provider $outcome and handles its queued message",
+	{ tags: ["acceptance", "custom-harness-reply-stops"], timeout: 120_000 },
+	async ({ outcome, prompt, reply, stop }, { task }) => {
+		Object.assign(task.meta, { contractClause: outcome })
+		const { createResource, apiJson, listAllEvents, waitForSession } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "BYOH provider stop",
+			harness: "custom",
+			model: productModels.custom,
+		})
+		const environment = await createResource("/v1/environments", { name: "BYOH provider stop" })
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		const send = (text: string) =>
+			apiJson<{ readonly data: ReadonlyArray<{ readonly queued: boolean }> }>(
+				`/v1/sessions/${session.id}/events`,
+				{ method: "POST", body: { events: [userMessage(text)] } },
+			)
+		const dispatched = () =>
+			custom.calls.filter(({ session_id }) => session_id === session.id).map(({ input }) => input)
+		const release = Promise.withResolvers<void>()
+		customOutcomeRelease = release.promise
+		try {
+			expect((await send(prompt)).status).toBe(200)
+			await expect.poll(dispatched, { timeout: 45_000 }).toEqual([prompt])
+			const queued = await send(customOutcomeQueued)
+			expect(queued).toMatchObject({ status: 200, body: { data: [{ queued: true }] } })
+			expect(dispatched()).toEqual([prompt])
+		} finally {
+			release.resolve()
+		}
+		const events = () => listAllEvents(session.id)
+		const statuses = async () =>
+			(await events()).filter(({ type }) => type === "session.status_idle")
+		await expect
+			.poll(statuses, { timeout: 30_000 })
+			.toMatchObject([
+				{ turn: 1, stop_reason: { type: stop } },
+				...(stop === "end_turn" ? [{ turn: 2, stop_reason: { type: "end_turn" } }] : []),
+			])
+		let followUp = customOutcomeQueued
+		if (stop === "refusal") {
+			await waitForSession(session.id, ({ turn, status }) => turn === 1 && status === "idle")
+			expect(dispatched()).toEqual([prompt])
+			const resume = "Start a new BYOH turn."
+			followUp += `\n${resume}`
+			expect((await send(resume)).status).toBe(200)
+		}
+		await waitForSession(session.id, ({ turn, status }) => turn === 2 && status === "idle")
+		await expect.poll(statuses, { timeout: 30_000 }).toMatchObject([
+			{ turn: 1, stop_reason: { type: stop } },
+			{ turn: 2, stop_reason: { type: "end_turn" } },
+		])
+		const transcript = await events()
+		expect(transcript.filter(({ type }) => type === "session.error")).toEqual([])
+		expect(transcript.filter(({ type }) => type === "agent.message")).toMatchObject([
+			{
+				content: [{ type: "text", text: reply.text }],
+				...("truncated" in reply ? { truncated: true } : {}),
+			},
+			{ content: [{ type: "text", text: customOutcomeReply }] },
+		])
+		expect(dispatched()).toEqual([prompt, followUp])
 	},
 )
 

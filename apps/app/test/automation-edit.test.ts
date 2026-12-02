@@ -103,7 +103,7 @@ it("continues through sparse Automation inventory pages to the scheduled row", a
 	})
 	const page = await mountInventory("/automations")
 	try {
-		await page.findByText("No scheduled automations on this page.")
+		await page.findByText("No automations on this page.")
 		for (const token of [next, last]) {
 			fireEvent.click(await page.findByRole("link", { name: "Older" }))
 			await waitFor(() => expect(reads.at(-1)).toBe(token))
@@ -151,9 +151,7 @@ it.each([false, true])(
 		stubApi(() => ({ body: emptyPage }))
 		const page = await mountInventory(paged ? "/automations?page=older" : "/automations")
 		try {
-			await page.findByText(
-				paged ? "No scheduled automations on this page." : "No automations yet.",
-			)
+			await page.findByText(paged ? "No automations on this page." : "No automations yet.")
 			expect(page.queryByRole("link", { name: "Newest" }) !== null).toBe(paged)
 			expect(page.queryByRole("link", { name: "Older" })).toBeNull()
 		} finally {
@@ -270,6 +268,7 @@ const editor = async ({
 					id: "agent_1",
 					version: requested === null ? latestAgentVersion : Number(requested),
 					name: "Reporter",
+					harness: "pi",
 					model: { id: "model" },
 					system: null,
 					description: null,
@@ -471,9 +470,14 @@ it("creates an Automation with the selected namesake Agent revision and Environm
 					id: "agent_peer",
 					version: 12,
 					name: "Reporter",
+					harness: "pi",
 					model: { id: "model" },
+					system: null,
+					description: null,
 					mcp_servers: [],
 					tools: [],
+					created_at: automation.created_at,
+					updated_at: automation.updated_at,
 					archived_at: null,
 				},
 			}
@@ -1160,7 +1164,11 @@ it.each(["available", "missing", "changed"] as const)(
 			return { body: emptyPage }
 		})
 		const page = await openAutomation()
+		const pinnedRead = ({ path }: { readonly path: string }) =>
+			path === "/v1/agents/agent_1?version=1"
 		try {
+			await waitFor(() => expect(sent.filter(pinnedRead)).toHaveLength(1))
+			const beforeExport = sent.length
 			await click(button(page.container, "Export as code"))
 			if (status !== "available") {
 				await waitFor(() =>
@@ -1185,7 +1193,7 @@ it.each(["available", "missing", "changed"] as const)(
 					initial_events: saved.initial_events,
 				})
 			}
-			expect(sent.filter(({ path }) => path === "/v1/agents/agent_1?version=1")).toHaveLength(1)
+			expect(sent.slice(beforeExport).filter(pinnedRead)).toHaveLength(1)
 			expect(sent.every(({ method }) => method === "GET")).toBe(true)
 		} finally {
 			await page.unmount()

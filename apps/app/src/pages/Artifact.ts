@@ -11,7 +11,8 @@ import type { View } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
-import { checkfu, errorMessage, newIdempotencyKey } from "../api.ts"
+import { errorMessage, newIdempotencyKey } from "../api.ts"
+import { artifactDetails } from "../artifact-details-api.ts"
 import { styles } from "../artifact-styles.ts"
 import { byteSize, publicationLabel } from "../artifact-view.ts"
 import {
@@ -438,7 +439,7 @@ class DeleteArtifact extends Command.Service<DeleteArtifact>()("dashboard/Delete
 	static readonly layer = this.toLayer(({ id }) =>
 		Effect.promise(async () => {
 			try {
-				await checkfu.artifacts.delete(id)
+				await artifactDetails.delete(id)
 				return Message.Deleted()
 			} catch (error) {
 				return Message.DeleteFailed({ error: errorMessage(error) })

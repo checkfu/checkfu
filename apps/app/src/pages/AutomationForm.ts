@@ -1,8 +1,9 @@
+import { onceTime } from "@checkfu/domain/Automation/Schedule"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { screen, space } from "@checkfu/ui/tokens.stylex"
+import { color, radius, screen, space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, Query, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
@@ -49,8 +50,9 @@ import type { Text } from "./automation-form-messages.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { signInSearch } from "../return-to.ts"
 import { emptyDraft as emptyResource } from "../session-resources.ts"
-import { Conflict, Message, Receipt } from "./automation-form-messages.ts"
+import { Conflict, Message, Receipt, TriggerMode } from "./automation-form-messages.ts"
 import { workspaceMachine } from "./workspace-machine.ts"
+import { AutomationSchedulePreset } from "./AutomationSchedulePreset.ts"
 import { workspaceChoice } from "./WorkspaceSelections.ts"
 import { mountStatus } from "./workspace-mount-status.ts"
 
@@ -75,13 +77,52 @@ const ContextEditor = Component.lazy("AutomationContextEditor", () =>
 )
 
 const styles = stylex.create({
-	form: { maxWidth: "42rem" },
-	fields: { display: "flex", flexDirection: "column", gap: space.xl, minWidth: 0 },
+	form: { maxWidth: "55rem" },
+	section: {
+		display: "grid",
+		alignItems: "start",
+		borderTop: `1px solid ${color.border}`,
+		paddingBlock: space.xxl,
+		columnGap: space.xxl,
+		rowGap: space.lg,
+		gridTemplateColumns: {
+			default: "minmax(0, 1fr)",
+			[screen.md]: "minmax(8rem, 1fr) minmax(0, 3fr)",
+		},
+	},
+	sectionContent: { display: "grid", gap: space.xl, minWidth: 0 },
+	sectionTitle: { fontWeight: 600, letterSpacing: "-0.015em" },
+	preview: {
+		backgroundColor: color.muted,
+		borderRadius: radius.md,
+		padding: space.lg,
+		display: "grid",
+		gap: space.sm,
+	},
+	previewTimes: {
+		display: "grid",
+		gridTemplateColumns: { default: "1fr", [screen.sm]: "repeat(2, minmax(0, 1fr))" },
+		gap: space.sm,
+	},
+	buttonBar: {
+		display: "flex",
+		justifyContent: "flex-end",
+		gap: space.md,
+		position: "sticky",
+		bottom: 0,
+		zIndex: 1,
+		backgroundColor: color.background,
+		borderTop: `1px solid ${color.border}`,
+		paddingBlock: space.lg,
+	},
+	trigger: { display: "flex", gap: space.md, flexWrap: "wrap" },
+	fields: { display: "flex", flexDirection: "column", minWidth: 0 },
 	smallFields: { display: "flex", flexDirection: "column", gap: space.lg },
 	columns: {
 		display: "grid",
+		alignItems: "start",
 		gap: space.xl,
-		gridTemplateColumns: { default: "1fr", [screen.sm]: "repeat(2, minmax(0, 1fr))" },
+		gridTemplateColumns: { default: "1fr", [screen.sm]: "minmax(0, 1.35fr) minmax(0, 1fr)" },
 	},
 	row: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: space.md },
 	notice: { maxWidth: "42rem", marginBottom: space.xl },
@@ -97,6 +138,7 @@ const Props = Schema.Struct({
 const Model = Schema.Struct({
 	base: Schema.NullOr(Automation),
 	draft: Draft,
+	trigger: TriggerMode,
 	contextOpen: Schema.Boolean,
 	choosingFile: Schema.Boolean,
 	uploadBlocked: Schema.Boolean,
@@ -144,6 +186,10 @@ const changesContext = (base: AutomationDraft | undefined, draft: AutomationDraf
 	base.agentPin?.version !== draft.agentPin?.version ||
 	base.environmentId !== draft.environmentId ||
 	canonicalJson(base.context) !== canonicalJson(draft.context)
+const emptySchedule = (zone: string) => {
+	const { expression, timezone } = emptyDraft(zone)
+	return { expression, timezone }
+}
 const intentOf = (draft: AutomationDraft) => canonicalJson(draft)
 const retryOf = (model: Model, draft: AutomationDraft) =>
 	model.attempt?.intent === intentOf(draft) ? model.attempt : null
@@ -228,14 +274,12 @@ export const AutomationForm = Html.component({
 		},
 		schedule: {
 			query: PreviewSchedule,
-			args: ({ model: { draft }, props }) => {
-				const schedule = scheduleOf(draft)
-				return props.source !== undefined ||
-					schedule?.type !== "cron" ||
-					schedule.expression === "" ||
-					schedule.timezone === ""
-					? undefined
-					: { expression: schedule.expression, timezone: schedule.timezone }
+			args: ({ model: { draft, trigger } }) => {
+				const expression = draft.expression.trim()
+				const timezone = draft.timezone.trim()
+				return trigger === "cron" && expression !== "" && timezone !== ""
+					? { expression, timezone }
+					: undefined
 			},
 			dropPrevious: true,
 		},
@@ -269,6 +313,12 @@ export const AutomationForm = Html.component({
 	.make({
 		init: ({ props }) => ({
 			base: props.initial,
+			trigger:
+				props.source !== undefined
+					? "manual"
+					: props.initial === null
+						? "cron"
+						: (props.initial.schedule?.type ?? "manual"),
 			draft:
 				props.initial !== null
 					? draftOf(props.initial)
@@ -285,6 +335,19 @@ export const AutomationForm = Html.component({
 		update: {
 			ChangeText: ($, { field, value }) =>
 				$.evolve({ draft: { ...$.model.draft, [field]: value } }),
+			SetTrigger: ($, { trigger }) => {
+				const { draft, pending, receipt } = $.model
+				if ($.props.source !== undefined || pending || receipt !== null) {
+					return $.model
+				}
+				return $.evolve({
+					trigger,
+					draft:
+						trigger === "cron" && draft.expression === "" && draft.timezone === ""
+							? { ...draft, ...emptySchedule(localTimezone()) }
+							: draft,
+				})
+			},
 			ChangeChoice: ($, { kind, id }) =>
 				$.evolve({
 					draft:
@@ -417,12 +480,19 @@ export const AutomationForm = Html.component({
 						seed: $.props.seed,
 						attempt,
 						eventDriven: $.props.source !== undefined,
-					}),
+					}).pipe(Command.afterRefetch("5 seconds")),
 				)
 			},
 			Saved: ($, { id }) => $.evolve({ pending: false, receipt: null }).emit(Events.Saved({ id })),
 			Review: ($, { latest, draft, conflicts }) =>
-				$.evolve({ base: latest, draft, review: conflicts, pending: false, attempt: null }),
+				$.evolve({
+					base: latest,
+					draft,
+					trigger: scheduleOf(draft)?.type ?? "manual",
+					review: conflicts,
+					pending: false,
+					attempt: null,
+				}),
 			Accepted: ($, { receipt }) => $.evolve({ pending: false, receipt }),
 			Failed: ($, { message, signedOut, missing }) => {
 				const base = $.model.base
@@ -454,7 +524,7 @@ export const AutomationForm = Html.component({
 							CheckReceipt.make({
 								receipt: $.model.receipt,
 								base: $.model.base,
-							}),
+							}).pipe(Command.afterRefetch("5 seconds")),
 						),
 			Checked: ($, { id, visible, signedOut }) => {
 				const receipt = $.model.receipt
@@ -469,8 +539,7 @@ export const AutomationForm = Html.component({
 			Cancel: ($) => $.emit(Events.Closed()),
 		},
 		view: (h, model) => {
-			const eventDriven =
-				h.props.source !== undefined || (model.base !== null && model.base.schedule === null)
+			const eventDriven = h.props.source !== undefined
 			const state = formState(model, h.queries)
 			const { draft, workspace, mounts, credentials, checkingCredentials, servers, unused, retry } =
 				state
@@ -478,14 +547,17 @@ export const AutomationForm = Html.component({
 			const timezone = schedule?.type === "cron" ? schedule.timezone : "UTC"
 			const firings =
 				schedule?.type === "once"
-					? Number.isFinite(Date.parse(schedule.at))
+					? onceTime(schedule.at) > 0
 						? [schedule.at]
 						: []
 					: (valueOf(h.queries.schedule) ?? [])
-			const previewMessage = h.queries.schedule.waiting
-				? "Checking the schedule…"
-				: (errorOf(h.queries.schedule)?.message ??
-					"Check the schedule and timezone to preview upcoming runs.")
+			const previewMessage =
+				model.trigger === "once"
+					? "Enter a UTC timestamp to preview the run."
+					: h.queries.schedule.waiting
+						? "Checking the schedule…"
+						: (errorOf(h.queries.schedule)?.message ??
+							"Check the schedule and timezone to preview upcoming runs.")
 			const agents = valueOf(h.queries.agents)
 			const environments = valueOf(h.queries.environments)
 			const vaults = valueOf(h.queries.vaults)
@@ -643,140 +715,214 @@ export const AutomationForm = Html.component({
 						.attrs(sx(styles.fields))
 						.disabled(blocked)
 						.children(
-							text("name", "Name", { required: true }),
-							text("description", "Description"),
-							picker("agent", draft.agentId),
-							picker("environment", draft.environmentId),
-							draft.agentId === "" && retry === null
-								? null
-								: retry?.submitted.agentPin !== undefined
-									? h.p
-											.attrs(sx(ui.hint))
-											.children(
-												`Retry uses agent v${retry.submitted.agentPin.version} from the original request.`,
-											)
-									: modelText !== undefined
-										? Callout(h, "error", [
-												`The agent could not be loaded: ${modelText} `,
-												Button(h, { variant: "outline", size: "sm" })
-													.on("click", Message.RetryAgent())
-													.children("Retry"),
-											])
-										: waiting
-											? h.p.attr("role", "status").children("Loading agent configuration…")
-											: h.p.attrs(sx(ui.hint)).children(`Runs use agent v${state.agent?.version}.`),
-							runtimeDiffers
-								? h.p
-										.attrs(sx(ui.hint))
+							h.section
+								.attrs(sx(styles.section))
+								.children(
+									h.h2.attrs(sx(styles.sectionTitle)).children("Details"),
+									h.div
+										.attrs(sx(styles.sectionContent))
 										.children(
-											`The source session uses ${harnessLabel(sourceRuntime.harness)} with ${sourceRuntime.model}. Scheduled runs use agent v${reviewedAgent.version} with ${harnessLabel(reviewedAgent.harness)} and ${reviewedAgent.model.id}.`,
-										)
-								: null,
-							model.contextOpen
-								? h.section
-										.ref(ContextSection)
-										.attrs({
-											id: "automation-context",
-											"aria-label": "Resources and credentials",
-											tabindex: "-1",
-											...sx(styles.smallFields),
-										})
+											text("name", "Name", { required: true }),
+											text("description", "Description"),
+										),
+								),
+							h.section.attrs(sx(styles.section)).children(
+								h.h2.attrs(sx(styles.sectionTitle)).children("Workspace"),
+								h.div.attrs(sx(styles.sectionContent)).children(
+									h.div
+										.attrs(sx(styles.columns))
 										.children(
-											ContextEditor(h, {
-												props: {
-													workspace,
-													servers,
-													credentials,
-													mountChecks: [...mounts.checks],
-													mountErrors: [...mounts.errors],
-													unused,
-													checkingCredentials,
-													customTools: draft.context.customTools,
-													choosingFile: model.choosingFile,
-													vaultOptions: {
-														items: (vaults?.items ?? []).filter(({ archived }) => !archived),
-														waiting: h.queries.vaults.waiting,
-														more: vaults !== undefined && vaults.more._tag !== "End",
-														error: errorOf(h.queries.vaults)?.message,
-														moreError:
-															vaults?.more._tag === "Failed"
-																? vaults.more.error.message
-																: undefined,
-													},
-												},
-												onEmit: (message) => message,
-												fallback: () =>
-													h.p.attr("role", "status").children("Loading resources and credentials…"),
-											}),
-										)
-								: h.div.children(
-										Button(h, { variant: "ghost" })
-											.attr("aria-expanded", "false")
-											.on("click", Message.ToggleContext())
-											.children("Resources and credentials"),
-										!state.ready && retry === null
+											h.div.attrs(sx(styles.smallFields)).children(picker("agent", draft.agentId)),
+											h.div
+												.attrs(sx(styles.smallFields))
+												.children(picker("environment", draft.environmentId)),
+										),
+									draft.agentId === "" && retry === null
+										? null
+										: retry?.submitted.agentPin !== undefined
 											? h.p
-													.attrs({ role: "status", ...sx(ui.hint) })
+													.attrs(sx(ui.hint))
 													.children(
-														h.queries.mounts.waiting || checkingCredentials
-															? "Checking copied resources and credentials…"
-															: "Review resources and credentials to continue.",
+														`Retry uses agent v${retry.submitted.agentPin.version} from the original request.`,
 													)
-											: null,
-									),
-							Field(
-								h,
-								{
-									id: "automation-message",
-									label: "Message",
-									description: "What each run’s session starts with.",
-								},
-								(attrs) => [
-									Textarea(h)
-										.attrs({ ...attrs, required: "" })
-										.value(draft.message)
-										.on("input", ({ value }) => Message.ChangeText({ field: "message", value })),
-								],
+											: modelText !== undefined
+												? Callout(h, "error", [
+														`The agent could not be loaded: ${modelText} `,
+														Button(h, { variant: "outline", size: "sm" })
+															.on("click", Message.RetryAgent())
+															.children("Retry"),
+													])
+												: waiting
+													? h.p.attr("role", "status").children("Loading agent configuration…")
+													: h.p
+															.attrs(sx(ui.hint))
+															.children(`Runs use agent v${state.agent?.version}.`),
+									runtimeDiffers
+										? h.p
+												.attrs(sx(ui.hint))
+												.children(
+													`The source session uses ${harnessLabel(sourceRuntime.harness)} with ${sourceRuntime.model}. Scheduled runs use agent v${reviewedAgent.version} with ${harnessLabel(reviewedAgent.harness)} and ${reviewedAgent.model.id}.`,
+												)
+										: null,
+									model.contextOpen
+										? h.section
+												.ref(ContextSection)
+												.attrs({
+													id: "automation-context",
+													"aria-label": "Resources and credentials",
+													tabindex: "-1",
+													...sx(styles.smallFields),
+												})
+												.children(
+													ContextEditor(h, {
+														props: {
+															workspace,
+															servers,
+															credentials,
+															mountChecks: [...mounts.checks],
+															mountErrors: [...mounts.errors],
+															unused,
+															checkingCredentials,
+															customTools: draft.context.customTools,
+															choosingFile: model.choosingFile,
+															vaultOptions: {
+																items: (vaults?.items ?? []).filter(({ archived }) => !archived),
+																waiting: h.queries.vaults.waiting,
+																more: vaults !== undefined && vaults.more._tag !== "End",
+																error: errorOf(h.queries.vaults)?.message,
+																moreError:
+																	vaults?.more._tag === "Failed"
+																		? vaults.more.error.message
+																		: undefined,
+															},
+														},
+														onEmit: (message) => message,
+														fallback: () =>
+															h.p
+																.attr("role", "status")
+																.children("Loading resources and credentials…"),
+													}),
+												)
+										: h.div.children(
+												Button(h, { variant: "ghost" })
+													.attr("aria-expanded", "false")
+													.on("click", Message.ToggleContext())
+													.children("Resources and credentials"),
+												!state.ready && retry === null
+													? h.p
+															.attrs({ role: "status", ...sx(ui.hint) })
+															.children(
+																h.queries.mounts.waiting || checkingCredentials
+																	? "Checking copied resources and credentials…"
+																	: "Review resources and credentials to continue.",
+															)
+													: null,
+											),
+								),
 							),
-							eventDriven
-								? null
-								: h.div.attrs(sx(styles.columns)).children(
-										text("onceAt", "Run once at", {
-											description: "Optional UTC timestamp, such as 2027-01-05T14:00:00Z.",
-										}),
-										schedule?.type === "once"
-											? null
-											: text("expression", "Schedule", {
-													required: true,
-													description: cronExpressionDescription,
-												}),
-										schedule?.type === "once"
-											? null
-											: text("timezone", "Timezone", {
-													required: true,
-													description: "An IANA name, such as America/New_York.",
-												}),
+							h.section.attrs(sx(styles.section)).children(
+								h.h2.attrs(sx(styles.sectionTitle)).children("Task"),
+								h.div.attrs(sx(styles.sectionContent)).children(
+									Field(
+										h,
+										{
+											id: "automation-message",
+											label: "Message",
+											description: "What each run’s session starts with.",
+										},
+										(attrs) => [
+											Textarea(h)
+												.attrs({ ...attrs, required: "" })
+												.value(draft.message)
+												.on("input", ({ value }) =>
+													Message.ChangeText({ field: "message", value }),
+												),
+										],
 									),
-							eventDriven
-								? null
-								: h.section
-										.attr("aria-label", "Next scheduled times")
-										.children(
-											h.h2.attrs(sx(ui.label)).children("Next scheduled times"),
-											firings.length === 0
-												? h.p.attrs(sx(ui.hint)).children(previewMessage)
-												: h.ul.children(
-														firings.map((at) =>
-															h.li
-																.key(at)
-																.children(
-																	h.time.attr("datetime", at).children(firingLabel(at, timezone)),
-																),
+								),
+							),
+							h.section.attrs(sx(styles.section)).children(
+								h.h2.attrs(sx(styles.sectionTitle)).children("Trigger"),
+								h.div.attrs(sx(styles.sectionContent)).children(
+									eventDriven
+										? h.p
+												.attrs(sx(ui.hint))
+												.children("Runs when the connected endpoint receives an event.")
+										: h.div
+												.attrs({ role: "group", "aria-label": "Trigger", ...sx(styles.trigger) })
+												.children(
+													...(
+														[
+															["cron", "On a schedule"],
+															["once", "Once"],
+															["manual", "On demand"],
+														] as const
+													).map(([trigger, label]) =>
+														Button(h, {
+															variant: model.trigger === trigger ? "default" : "outline",
+														})
+															.key(trigger)
+															.attr("aria-pressed", String(model.trigger === trigger))
+															.on("click", Message.SetTrigger({ trigger }))
+															.children(label),
+													),
+												),
+									model.trigger === "cron"
+										? [
+												h.div
+													.attrs(sx(styles.columns))
+													.children(
+														AutomationSchedulePreset(h, model.draft.expression, (value) =>
+															Message.ChangeText({ field: "expression", value }),
 														),
 													),
-										),
+												h.div.attrs(sx(styles.columns)).children(
+													text("expression", "Schedule", {
+														required: true,
+														description: cronExpressionDescription,
+													}),
+													text("timezone", "Timezone", {
+														required: true,
+														description: "An IANA name, such as America/New_York.",
+													}),
+												),
+											]
+										: model.trigger === "once"
+											? text("onceAt", "Run once at", {
+													required: true,
+													description: "UTC timestamp such as 2027-01-05T14:00:00Z.",
+												})
+											: eventDriven
+												? null
+												: h.p
+														.attrs(sx(ui.hint))
+														.children("Start a run from the dashboard or a connected client."),
+									model.trigger !== "manual"
+										? h.section
+												.attrs({ "aria-label": "Next scheduled times", ...sx(styles.preview) })
+												.children(
+													h.h3.attrs(sx(ui.label)).children("Next scheduled times"),
+													firings.length === 0
+														? h.p.attrs(sx(ui.hint)).children(previewMessage)
+														: h.ul
+																.attrs(sx(styles.previewTimes))
+																.children(
+																	firings.map((at) =>
+																		h.li
+																			.key(at)
+																			.children(
+																				h.time
+																					.attr("datetime", at)
+																					.children(firingLabel(at, timezone)),
+																			),
+																	),
+																),
+												)
+										: null,
+								),
+							),
 							model.error === null ? null : Callout(h, "error", [model.error]),
-							h.div.attrs(sx(styles.row)).children(
+							h.div.attrs(sx(styles.buttonBar)).children(
 								Button(h, { type: "submit" })
 									.disabled(!state.canSubmit)
 									.children(
@@ -840,6 +986,9 @@ function formState(
 	const environments = listOf(queries.environments)
 	const draft = {
 		...model.draft,
+		expression: model.trigger === "cron" ? model.draft.expression : "",
+		timezone: model.trigger === "cron" ? model.draft.timezone : "",
+		onceAt: model.trigger === "once" ? model.draft.onceAt : undefined,
 		agentId: model.draft.agentId || agents[0]?.id || "",
 		environmentId: model.draft.environmentId || environments[0]?.id || "",
 	}
@@ -888,6 +1037,7 @@ function formState(
 		!model.pending &&
 		model.receipt === null &&
 		!model.uploadBlocked &&
+		(model.trigger !== "once" || onceTime(draft.onceAt?.trim() ?? "") > 0) &&
 		(retry !== null || !needsContext || (ready && agentActive && environmentActive))
 	return {
 		draft,

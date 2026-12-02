@@ -1,11 +1,11 @@
 import * as stylex from "@stylexjs/stylex"
 
-import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
+import { color, font, radius, screen, space } from "@checkfu/ui/tokens.stylex"
 
 export const agentStyles = stylex.create({
 	root: { display: "contents" },
 	form: {
-		maxWidth: "42rem",
+		maxWidth: "55rem",
 	},
 	fields: {
 		minWidth: "0",
@@ -13,8 +13,32 @@ export const agentStyles = stylex.create({
 		flexDirection: "column",
 		rowGap: space.xl,
 	},
+	formSection: {
+		display: "grid",
+		alignItems: "start",
+		borderTop: `1px solid ${color.border}`,
+		paddingBlock: space.lg,
+		gap: space.xl,
+		gridTemplateColumns: {
+			default: "minmax(0, 1fr)",
+			[screen.md]: "minmax(8rem, 1fr) minmax(0, 3fr)",
+		},
+	},
+	sectionTitle: { fontWeight: 600, letterSpacing: "-0.015em" },
+	formActions: {
+		position: "sticky",
+		bottom: 0,
+		zIndex: 1,
+		display: "flex",
+		justifyContent: "flex-end",
+		gap: space.md,
+		paddingBlock: space.lg,
+		borderTop: `1px solid ${color.border}`,
+		backgroundColor: color.background,
+	},
 	row: {
 		display: "flex",
+		flexWrap: "wrap",
 		gap: space.md,
 	},
 	link: {
@@ -26,6 +50,23 @@ export const agentStyles = stylex.create({
 		flexDirection: "column",
 		rowGap: space.md,
 	},
+	definition: {
+		display: "grid",
+		alignItems: "start",
+		gap: space.xxl,
+		gridTemplateColumns: {
+			default: "minmax(0, 1fr)",
+			"@media (min-width: 62rem)": "minmax(0, 1.9fr) minmax(16rem, 1fr)",
+		},
+	},
+	facts: {
+		minWidth: 0,
+		display: "grid",
+		gap: space.lg,
+		borderRadius: radius.lg,
+		backgroundColor: `color-mix(in oklab, ${color.muted} 40%, transparent)`,
+		padding: space.lg,
+	},
 	preformatted: {
 		borderRadius: radius.lg,
 		borderStyle: "solid",
@@ -35,6 +76,7 @@ export const agentStyles = stylex.create({
 		padding: space.xl,
 		fontSize: font.control,
 		whiteSpace: "pre-wrap",
+		overflowWrap: "anywhere",
 	},
 	action: {
 		marginTop: space.md,

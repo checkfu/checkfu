@@ -9,8 +9,9 @@ import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { ApiError, apiRequest, checkfu, errorMessage, isSignedOut } from "../api.ts"
-import type { JsonWebhook, JsonWebhookDelivery } from "../api.ts"
+import { webhooks } from "../webhooks-api.ts"
+import { ApiError, apiRequest, errorMessage, isSignedOut } from "../api.ts"
+import type { JsonWebhook, JsonWebhookDelivery } from "../webhooks-api.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { signInSearch } from "../return-to.ts"
@@ -167,7 +168,7 @@ class ListWebhooks extends Query.InfiniteService<ListWebhooks>()("dashboard/List
 	static readonly layer = this.toLayer((_args, cursor) =>
 		Effect.tryPromise({
 			try: async (signal) => {
-				const page = await checkfu.webhooks.list(Option.getOrUndefined(cursor), signal)
+				const page = await webhooks.list(Option.getOrUndefined(cursor), signal)
 				return {
 					rows: page.data.map(endpointOf),
 					next: page.next_page,
@@ -192,7 +193,7 @@ class ReadWebhook extends Query.Service<ReadWebhook>()("dashboard/ReadWebhook", 
 	static readonly layer = this.toLayer(({ endpoint }) =>
 		Effect.tryPromise({
 			try: (signal) =>
-				checkfu.webhooks.retrieve(endpoint, signal).then((webhook) => ({
+				webhooks.retrieve(endpoint, signal).then((webhook) => ({
 					...endpointOf(webhook),
 					url: webhook.url,
 					previousExpiresAt: webhook.previous_secret_expires_at,
@@ -219,11 +220,7 @@ class ListDeliveries extends Query.InfiniteService<ListDeliveries>()("dashboard/
 	static readonly layer = this.toLayer(({ endpoint }, cursor) =>
 		Effect.tryPromise({
 			try: async (signal) => {
-				const page = await checkfu.webhooks.deliveries(
-					endpoint,
-					Option.getOrUndefined(cursor),
-					signal,
-				)
+				const page = await webhooks.deliveries(endpoint, Option.getOrUndefined(cursor), signal)
 				return {
 					rows: page.data.map(deliveryOf),
 					next: page.next_page,
@@ -243,7 +240,7 @@ class ReadDelivery extends Query.Service<ReadDelivery>()("dashboard/ReadDelivery
 }) {
 	static readonly layer = this.toLayer(({ endpoint, delivery }) =>
 		Effect.tryPromise({
-			try: (signal) => checkfu.webhooks.delivery(endpoint, delivery, signal).then(deliveryOf),
+			try: (signal) => webhooks.delivery(endpoint, delivery, signal).then(deliveryOf),
 			catch: failure,
 		}),
 	)
@@ -304,7 +301,7 @@ class ChangeDeliveryStatus extends Command.Service<ChangeDeliveryStatus>()(
 				return WebhooksMessage.FinishedDeliveryAction({ error: null })
 			} catch (error) {
 				if (!signal.aborted && (!(error instanceof ApiError) || error.status >= 500)) {
-					const saved = await checkfu.webhooks.retrieve(endpoint, signal).catch(() => undefined)
+					const saved = await webhooks.retrieve(endpoint, signal).catch(() => undefined)
 					if (saved?.status === (action === "pause" ? "paused" : "active")) {
 						return WebhooksMessage.FinishedDeliveryAction({ error: null })
 					}
@@ -334,7 +331,7 @@ class UpdateDestination extends Command.Service<UpdateDestination>()(
 				return WebhooksMessage.SavedDestination()
 			} catch (error) {
 				if (!signal.aborted && (!(error instanceof ApiError) || error.status >= 500)) {
-					const saved = await checkfu.webhooks.retrieve(endpoint, signal).catch(() => undefined)
+					const saved = await webhooks.retrieve(endpoint, signal).catch(() => undefined)
 					if (saved?.url === url) {
 						return WebhooksMessage.SavedDestination()
 					}
@@ -356,7 +353,7 @@ class SendWebhookTest extends Command.Service<SendWebhookTest>()("dashboard/Send
 	static readonly layer = this.toLayer(({ endpoint }) =>
 		Effect.promise(async (signal) => {
 			try {
-				const delivery = await checkfu.webhooks.test(endpoint, signal)
+				const delivery = await webhooks.test(endpoint, signal)
 				return WebhooksMessage.TestSent({ delivery: delivery.id })
 			} catch (error) {
 				return WebhooksMessage.TestUnconfirmed({ signedOut: isSignedOut(error) })

@@ -4,6 +4,7 @@ import { Automation, CustomTools, Draft } from "../effect-ui/AutomationData.ts"
 import { AddKind, ResourceRow, Workspace } from "../effect-ui/WorkspaceData.ts"
 
 const Kind = Schema.Literals(["agent", "environment", "vault"])
+export const TriggerMode = Schema.Literals(["cron", "once", "manual"])
 export const Text = Schema.Literals([
 	"name",
 	"description",
@@ -20,6 +21,7 @@ export const Receipt = Schema.Struct({
 export const Conflict = Schema.Struct({ label: Schema.String, value: Schema.NullOr(Schema.String) })
 export const Message = UiSchema.TaggedEnum({
 	ChangeText: { field: Text, value: Schema.String },
+	SetTrigger: { trigger: TriggerMode },
 	ChangeChoice: { kind: Schema.Literals(["agent", "environment"]), id: Schema.String },
 	ChangeWorkspace: { workspace: Workspace },
 	ChangeTools: { value: CustomTools },

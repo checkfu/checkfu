@@ -5,7 +5,8 @@ import { sx } from "@checkfu/ui/sx"
 import { Command, Component, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlSubscription } from "@effect/ui/html"
 import { Effect, Schema, Stream } from "effect"
-import { checkfu, errorMessage } from "../api.ts"
+import { errorMessage } from "../api.ts"
+import { artifactDetails } from "../artifact-details-api.ts"
 import { styles } from "../artifact-styles.ts"
 import { webUrl } from "../artifact-view.ts"
 import { ArtifactAccessLevel, ArtifactVersionKey, LinkReceipt } from "../effect-ui/ArtifactData.ts"
@@ -150,7 +151,7 @@ class CreateLink extends Command.Service<CreateLink>()("dashboard/CreateArtifact
 		Effect.promise(async () => {
 			try {
 				return Message.Created({
-					link: await checkfu.artifacts.link(id, version, { expires_in: seconds, access }),
+					link: await artifactDetails.link(id, version, { expires_in: seconds, access }),
 				})
 			} catch (error) {
 				return Message.Failed({ error: errorMessage(error) })

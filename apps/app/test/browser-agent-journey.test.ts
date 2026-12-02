@@ -960,7 +960,7 @@ it.skipIf(!required && !chrome)(
 								})
 								const clipped = await evaluate<Array<string>>(`(() => {
 									const actions = ["Export as code", "Run now", "Connect endpoint", "Pause", "Edit", "Archive"]
-									const controls = [...document.querySelectorAll("main header a, main header button")]
+									const controls = [...document.querySelectorAll("main header :is(a, button), [aria-label='Automation actions'] :is(a, button)")]
 									return actions.filter(label => {
 										const control = controls.find(element => element.textContent.trim() === label)
 										if (!control) return true

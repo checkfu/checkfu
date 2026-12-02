@@ -97,7 +97,48 @@ it.skipIf(!required && !chrome)(
 							)
 							const list = await evaluate<string>(`location.pathname + location.search`)
 							await click("tbody a", "River Maps")
+							const viewport = (width: number) =>
+								send("Emulation.setDeviceMetricsOverride", {
+									width,
+									height: 850,
+									deviceScaleFactor: 1,
+									mobile: false,
+								})
+							const layout = () =>
+								evaluate<{
+									conversationBottom: number
+									conversationRight: number
+									inspectorLeft: number
+									inspectorTop: number
+									overflows: boolean
+								} | null>(`(() => {
+								const conversation = document.querySelector('[aria-label="Conversation"]')
+								const inspector = document.querySelector('[aria-label="Session activity and settings"]')
+								const composer = document.querySelector('textarea[aria-label="Message"]')
+								if (!conversation || !inspector || !composer) return null
+								return {
+									conversationBottom: composer.getBoundingClientRect().bottom,
+									conversationRight: conversation.getBoundingClientRect().right,
+									inspectorLeft: inspector.getBoundingClientRect().left,
+									inspectorTop: inspector.getBoundingClientRect().top,
+									overflows: document.documentElement.scrollWidth > window.innerWidth,
+								}
+							})()`)
+							await viewport(1200)
+							const desktop = await until(layout, "the session conversation and inspector")
+							assert.ok(desktop)
+							expect(desktop.conversationRight).toBeLessThan(desktop.inspectorLeft)
+							expect(desktop.overflows).toBe(false)
+							await viewport(390)
+							const mobile = await until(async () => {
+								const boxes = await layout()
+								return boxes !== null && boxes.conversationBottom < boxes.inspectorTop
+									? boxes
+									: undefined
+							}, "the conversation and composer before the inspector on a narrow viewport")
+							expect(mobile.overflows).toBe(false)
 							await click("main button", "Session details")
+							await send("Emulation.clearDeviceMetricsOverride")
 							await until(
 								() =>
 									evaluate<boolean>(

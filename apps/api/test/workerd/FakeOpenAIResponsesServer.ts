@@ -44,6 +44,7 @@ export type FakeOpenAIAction =
 			readonly holdAfter?: { readonly splitAt: number; readonly release: Promise<void> }
 			readonly inputTokens?: number
 			readonly outputTokens?: number
+			readonly incomplete?: "max_output_tokens"
 	  }
 	| {
 			readonly kind: "tool_call"
@@ -160,6 +161,7 @@ const writeTextReplyEvents = async (
 	alreadyCreated: boolean,
 	script?: ReadonlyArray<ScriptedMessage>,
 	holdAfter?: { readonly splitAt: number; readonly release: Promise<void> },
+	incomplete?: "max_output_tokens",
 ): Promise<void> => {
 	if (!alreadyCreated) {
 		res.write(
@@ -175,6 +177,8 @@ const writeTextReplyEvents = async (
 	}))
 	const finalIndex = messages.findIndex(({ phase }) => phase === "final_answer")
 	const heldIndex = finalIndex === -1 ? 0 : finalIndex
+	const status = incomplete === undefined ? "completed" : "incomplete"
+	const terminal = `response.${status}`
 	let pendingHold = holdAfter
 	for (const [index, { id, text, phase }] of messages.entries()) {
 		res.write(
@@ -231,23 +235,24 @@ const writeTextReplyEvents = async (
 					type: "message",
 					role: "assistant",
 					...(phase === undefined ? {} : { phase }),
-					status: "completed",
+					status,
 					content: [{ type: "output_text", text }],
 				},
 			}),
 		)
 	}
 	res.write(
-		sseEvent("response.completed", {
-			type: "response.completed",
+		sseEvent(terminal, {
+			type: terminal,
 			response: {
 				id: responseId,
-				status: "completed",
+				status,
+				...(incomplete === undefined ? {} : { incomplete_details: { reason: incomplete } }),
 				output: messages.map(({ id, text, phase }) => ({
 					id,
 					type: "message",
 					role: "assistant",
-					status: "completed",
+					status,
 					...(phase === undefined ? {} : { phase }),
 					content: [{ type: "output_text", text }],
 				})),
@@ -444,6 +449,7 @@ export const startFakeOpenAIResponsesServer = async (
 					false,
 					action.messages,
 					action.holdAfter,
+					action.incomplete,
 				)
 				return
 			}

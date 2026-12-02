@@ -90,7 +90,7 @@ const answerChat = async (
 		}
 		delta({ content: reply.text.slice(splitAt) })
 	}
-	delta({}, "tool" in reply ? "tool_calls" : "stop")
+	delta({}, "tool" in reply ? "tool_calls" : reply.stop === "max_tokens" ? "length" : "stop")
 	if ("text" in reply && reply.waitForChatUsage !== undefined) {
 		await reply.waitForChatUsage
 		if (res.destroyed) {
