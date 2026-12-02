@@ -1360,9 +1360,7 @@ describe("PiSession real Durable Object under workerd", () => {
 			expect(fakeOpenAI.requests[startControl]?.toolNames).toContain("codemode")
 			const controlOutputs = await outputsAt(control.id, 1)
 			expect(controlOutputs.turn).toBe(1)
-			expect(controlOutputs.files.map(({ origin }) => origin.path)).toEqual([
-				repliesOnlyOutputPath("default-control"),
-			])
+			expect(controlOutputs.files.map(({ origin }) => origin.path)).toEqual(["default-control.txt"])
 		} finally {
 			fakeOpenAI.setHandler((request) => ({ kind: "reply", text: `Echo: ${request.lastUserText}` }))
 		}
