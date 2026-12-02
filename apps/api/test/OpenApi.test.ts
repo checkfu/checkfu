@@ -213,6 +213,85 @@ describe("importOpenApi", () => {
 		}),
 	)
 
+	it.effect(
+		"counts only callable operations, regardless of whether a skipped operation comes first",
+		() =>
+			Effect.gen(function* () {
+				const valid = { get: { responses: OK, operationId: "listItems" } }
+				const unsupported = {
+					get: {
+						responses: OK,
+						operationId: "objectHeader",
+						parameters: [
+							{ in: "header", name: "X-Filter", required: true, schema: { type: "object" } },
+						],
+					},
+				}
+				const cookie = {
+					get: { responses: OK, parameters: [{ in: "cookie", name: "one", required: true }] },
+				}
+				for (const paths of [
+					{ "/one": valid, "/unsupported": unsupported },
+					{ "/unsupported": unsupported, "/one": valid },
+				]) {
+					const imported = yield* importOpenApi(document(paths), undefined, { maxOperations: 1 })
+					expect(imported.operations.map(({ name }) => name)).toEqual(["listItems"])
+					expect(imported.skipped.map(({ path }) => path)).toEqual(["/unsupported"])
+				}
+				const early = yield* importOpenApi(
+					document({ "/one": valid, "/cookie": cookie }),
+					undefined,
+					{
+						maxOperations: 1,
+					},
+				)
+				expect(early.operations).toHaveLength(1)
+				expect(early.skipped.map(({ path }) => path)).toEqual(["/cookie"])
+				const included = yield* importOpenApi(
+					document({ "/one": valid, "/extra": { get: { responses: OK, operationId: "other" } } }),
+					{ operations: ["listItems"] },
+					{ maxOperations: 1 },
+				)
+				expect(included.operations).toHaveLength(1)
+				expect(included.skipped).toEqual([])
+			}),
+	)
+
+	it.effect("lets 256 callable operations coexist with a late skip under the default limit", () =>
+		Effect.gen(function* () {
+			const entries = Object.fromEntries(
+				Array.from({ length: 256 }, (_, index) => [`/entry-${index}`, { get: { responses: OK } }]),
+			)
+			const skipped = {
+				"/invalid": {
+					get: {
+						responses: OK,
+						parameters: [
+							{ in: "header", name: "X-Filter", required: true, schema: { type: "object" } },
+						],
+					},
+				},
+			}
+			for (const paths of [
+				{ ...entries, ...skipped },
+				{ ...skipped, ...entries },
+			]) {
+				const imported = yield* importOpenApi(document(paths))
+				expect(imported.operations).toHaveLength(256)
+				expect(imported.skipped.map(({ path }) => path)).toEqual(["/invalid"])
+			}
+			const tooMany = yield* Effect.flip(
+				importOpenApi(
+					document({
+						...entries,
+						"/last": { get: { responses: OK } },
+					}),
+				),
+			)
+			expect(tooMany.reason).toBe("too_many_operations")
+		}),
+	)
+
 	it.effect("never offers a parameter that carries a credential", () =>
 		Effect.gen(function* () {
 			const read = yield* importOpenApi(

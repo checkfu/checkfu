@@ -438,17 +438,11 @@ export const importOpenApi = (
 				}
 				continue
 			}
-			if (operations.length >= limits.maxOperations) {
-				return yield* new OpenApiImportError({
-					reason: "too_many_operations",
-					message: `The document has more than ${limits.maxOperations} usable operations. Choose some with include.`,
-				})
-			}
 			const summary = text(operation["summary"])
 			const description = text(operation["description"])
 			const compiled = yield* Effect.try({
 				try: () => {
-					let parts = used
+					let parts = 2
 					const accountFor: AccountFor = (part) => {
 						// Count the contents of small wrapper objects within the eventual schema.
 						parts += JSON.stringify(part).length - 2
@@ -494,6 +488,12 @@ export const importOpenApi = (
 					skipped.push({ method, path: truncate(path, 200), reason: compiled.skip })
 				}
 				continue
+			}
+			if (operations.length >= limits.maxOperations) {
+				return yield* new OpenApiImportError({
+					reason: "too_many_operations",
+					message: `The document has more than ${limits.maxOperations} usable operations. Choose some with include.`,
+				})
 			}
 			used += compiled.length + (operations.length === 0 ? 0 : 1)
 			if (used > limits.maxCompiledLength) {
