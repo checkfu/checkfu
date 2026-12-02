@@ -57,7 +57,6 @@ import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
 import * as Schedule from "effect/Schedule"
 import * as Result from "effect/Result"
-import type * as Schema from "effect/Schema"
 import { MemoryStore } from "@checkfu/domain/Memory/MemoryStore.aggregate"
 import { readableMemoryStores } from "../SessionMemoryAccess.ts"
 import {
@@ -114,24 +113,10 @@ const isNotRecorded = (
 ): error is { readonly _tag: "NotRecorded"; readonly defect: unknown } =>
 	typeof error === "object" && error !== null && "_tag" in error && error._tag === "NotRecorded"
 
-const toolEventsRejected = (session_id: SessionId) => (error: Schema.SchemaError) =>
-	Effect.andThen(
-		Effect.logError("Tool events failed validation", session_id, error.issue),
-		Effect.fail<TurnFailed>({
-			_tag: "TurnFailed",
-			error_type: "tool_events_not_recorded",
-			message: "Checkfu could not record this turn's tool calls.",
-			terminal: false,
-		}),
-	)
-
 export const recordSettledToolEvents = (
 	args: { readonly session_id: SessionId; readonly turn: number; readonly segment: number },
 	events: ReadonlyArray<ToolEvent>,
-) =>
-	retryRecording(recordToolEvents({ ...args, events }), args.session_id).pipe(
-		Effect.catchTag("SchemaError", toolEventsRejected(args.session_id)),
-	)
+) => retryRecording(recordToolEvents({ ...args, events }), args.session_id)
 
 export const AgentVersionLookupTimeout = Context.Reference<Duration.Input>(
 	"@checkfu/api/AgentVersionLookupTimeout",
@@ -384,7 +369,7 @@ export const SessionHarnessLive = boundedHarness(
 							awaits: call.awaits,
 							mcp_server_name: call.mcp_server_name,
 						}),
-					).pipe(Effect.catchTag("SchemaError", toolEventsRejected(args.session_id)))
+					)
 					yield* retryRecording(
 						requestAction
 							.send(command, { commandId: `action:${args.session_id}:${call.tool_use_id}` })
