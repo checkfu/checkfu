@@ -1,3 +1,4 @@
+import { ABSOLUTE_PATH, MAX_MEMORY_PATH_LENGTH } from "./MemoryPath.ts"
 import * as Schema from "effect/Schema"
 import * as Struct from "effect/Struct"
 import {
@@ -836,12 +837,6 @@ export const SessionResourceId = Schema.String.check(
 	Schema.isMaxLength(MAX_IDENTIFIER_LENGTH),
 ).pipe(Schema.brand("SessionResourceId"))
 export type SessionResourceId = typeof SessionResourceId.Type
-
-const SEGMENT_CHAR = String.raw`[^/\\\u0000-\u001f\u007f-\u009f]`
-const SEGMENT_START = String.raw`[^/\\.\u0000-\u001f\u007f-\u009f]`
-const NAMED_SEGMENT = String.raw`(?:${SEGMENT_START}${SEGMENT_CHAR}*|\.${SEGMENT_START}${SEGMENT_CHAR}*|\.\.${SEGMENT_CHAR}+)`
-
-export const ABSOLUTE_PATH = new RegExp(`^(?:/${NAMED_SEGMENT})+$`, "u")
 
 export const MountPath = Schema.String.check(
 	Schema.isMaxLength(MAX_MOUNT_PATH_LENGTH),
@@ -1903,6 +1898,8 @@ export const CredentialSnapshot = Schema.Struct({
 })
 export type CredentialSnapshot = typeof CredentialSnapshot.Type
 
+export { ABSOLUTE_PATH, MAX_MEMORY_PATH_LENGTH, MemoryPath } from "./MemoryPath.ts"
+
 export const MemoryStoreId = Schema.String.check(
 	Schema.isMinLength(1),
 	Schema.isMaxLength(MAX_IDENTIFIER_LENGTH),
@@ -1917,7 +1914,6 @@ export type MemoryId = typeof MemoryId.Type
 
 export const MAX_MEMORIES_PER_STORE = 1000
 export const MAX_MEMORY_CONTENT_BYTES = 100_000
-export const MAX_MEMORY_PATH_LENGTH = 256
 export const MAX_MEMORY_STORE_NAME_LENGTH = 256
 export const MAX_MEMORY_STORE_DESCRIPTION_LENGTH = 1024
 
@@ -1928,12 +1924,6 @@ export const MemoryStoreName = Schema.String.check(
 export const MemoryStoreDescription = Schema.String.check(
 	Schema.isMaxCodePoints(MAX_MEMORY_STORE_DESCRIPTION_LENGTH),
 )
-
-export const MemoryPath = Schema.String.check(
-	Schema.isMaxLength(MAX_MEMORY_PATH_LENGTH),
-	Schema.isPattern(ABSOLUTE_PATH, { expected: "an absolute path such as /notes/todo.md" }),
-)
-export type MemoryPath = typeof MemoryPath.Type
 
 export const RecordedMemoryPath = Schema.String.check(
 	Schema.isMinLength(1),
