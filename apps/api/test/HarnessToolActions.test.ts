@@ -1,4 +1,6 @@
+import { ToolEvent } from "@checkfu/domain/Session/SessionTypes"
 import { turnCalls } from "@checkfu/domain/Session/ToolEventBounds"
+import * as Schema from "effect/Schema"
 import { expect, it, vi } from "vitest"
 import { makeManagedToolHost } from "../src/Harness/ManagedToolHost.ts"
 import { makeHarnessToolActions } from "../src/Harness/ToolActions.ts"
@@ -21,6 +23,7 @@ const result = {
 	isError: false,
 }
 const resultTool = { name: "lookup", server: "", awaits: "result" as const }
+const isToolEvent = Schema.is(ToolEvent)
 const confirmation = { type: "confirmation" as const, allow: true, deny_message: "" }
 const signal = () => new AbortController().signal
 
@@ -317,6 +320,19 @@ it("keeps a script’s tool results private and isolates their call IDs from mod
 		{ type: "tool_use", tool_use_id: "tu_1_2" },
 		{ type: "tool_result", tool_use_id: "tu_1_2", content: result.content },
 	])
+})
+
+it("records a tool without an MCP server under its own name", async () => {
+	const { open } = fixture()
+	const search = { id: "search-call", name: "tool_search", arguments: { query: "order" } }
+	const tool = { name: "tool_search", server: "", awaits: null, execute: async () => result }
+	await open().invoke(request, search, tool, signal())
+	const events = open().events(request)
+	expect(events).toEqual([
+		{ type: "tool_use", tool_use_id: "tu_1_1", name: "tool_search", input: search.arguments },
+		{ type: "tool_result", tool_use_id: "tu_1_1", content: result.content, is_error: false },
+	])
+	expect(events.every(isToolEvent)).toBe(true)
 })
 
 it("parks for a customer result and keeps the first answer through a reopen", async () => {

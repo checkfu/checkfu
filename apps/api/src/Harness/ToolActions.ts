@@ -96,6 +96,9 @@ const reservationKey = (operation: string, providerCallId: string, visibility?: 
 			? [operation, providerCallId, visibility]
 			: [operation, providerCallId],
 	)}`
+// Checkfu's own tools, such as tool_search, have no MCP server and keep their names in events.
+const isMcpTool = (tool: { readonly server: string; readonly workspace?: true }) =>
+	tool.workspace !== true && tool.server !== ""
 const validActionName = Schema.is(ResourceId)
 const isJsonObject = Schema.is(Schema.JsonObject)
 const encoder = new TextEncoder()
@@ -397,7 +400,7 @@ export const makeHarnessToolActions = (
 			request.turn,
 			(name) => {
 				const row = action(name)
-				return row === undefined || row.tool.workspace
+				return row === undefined || !isMcpTool(row.tool)
 					? undefined
 					: {
 							server: row.tool.server,
@@ -429,7 +432,7 @@ export const makeHarnessToolActions = (
 			}
 			bounds.use({
 				id,
-				name: row.tool.workspace ? row.tool.name : id,
+				name: isMcpTool(row.tool) ? id : row.tool.name,
 				input: row.input,
 				...(row.inputHash === undefined ? {} : { truncated: true }),
 			})
