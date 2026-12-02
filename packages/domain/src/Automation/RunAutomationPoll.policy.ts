@@ -25,8 +25,8 @@ export const RunAutomationPollLive = RunAutomationPoll.toLayer(
 	Effect.gen(function* () {
 		const automations = yield* Automation
 		const http = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowHttp))
-		return Effect.fn(function* ({ source, event }) {
-			const { revision, activation, scheduled_at, next_at, cursor } = event
+		return Effect.fn(function* ({ source, event, envelope }) {
+			const { revision, activation, scheduled_at, cursor } = event
 			const current = yield* automations.get(source.id)
 			if (
 				current.status !== "active" ||
@@ -37,18 +37,27 @@ export const RunAutomationPollLive = RunAutomationPoll.toLayer(
 			) {
 				return
 			}
-			yield* automations.schedule(
-				new RequestAutomationPoll({
-					automation_id: source.id,
-					revision,
-					activation,
-					scheduled_at: next_at,
-				}),
-				{
-					at: DateTime.makeUnsafe(next_at),
-					commandId: automationPollKey(revision, activation, next_at),
-				},
-			)
+			const config = decodeAutomationPolling(event.config)
+			// Retained requests already name their next alarm. New ones use the commit time.
+			const next =
+				event.next_at ??
+				(config === undefined
+					? undefined
+					: DateTime.toEpochMillis(envelope.at) + config.every_seconds * 1000)
+			if (next !== undefined) {
+				yield* automations.schedule(
+					new RequestAutomationPoll({
+						automation_id: source.id,
+						revision,
+						activation,
+						scheduled_at: next,
+					}),
+					{
+						at: DateTime.makeUnsafe(next),
+						commandId: automationPollKey(revision, activation, next),
+					},
+				)
+			}
 			const settle = (input: {
 				readonly cursor: string | null
 				readonly problem: string | null
@@ -66,7 +75,6 @@ export const RunAutomationPollLive = RunAutomationPoll.toLayer(
 						{ commandId: `${automationPollKey(revision, activation, scheduled_at)}/settled` },
 					)
 					.pipe(Effect.orDie)
-			const config = decodeAutomationPolling(event.config)
 			if (http === undefined || config === undefined) {
 				yield* settle({ cursor, problem: "Polling is unavailable for this configuration." })
 				return
