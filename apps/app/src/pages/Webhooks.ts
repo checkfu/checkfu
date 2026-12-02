@@ -195,13 +195,16 @@ class ListWebhooks extends Query.InfiniteService<ListWebhooks>()("dashboard/List
 
 class ReadWebhook extends Query.Service<ReadWebhook>()("dashboard/ReadWebhook", {
 	args: { endpoint: Schema.String },
-	success: Endpoint,
+	success: Schema.Struct({ ...Endpoint.fields, url: Schema.String }),
 	error: ReadFailure,
 	staleTime: 0,
 }) {
 	static readonly layer = this.toLayer(({ endpoint }) =>
 		Effect.tryPromise({
-			try: (signal) => checkfu.webhooks.retrieve(endpoint, signal).then(endpointOf),
+			try: (signal) =>
+				checkfu.webhooks
+					.retrieve(endpoint, signal)
+					.then((webhook) => ({ ...endpointOf(webhook), url: webhook.url })),
 			catch: failure,
 		}),
 	)
@@ -266,6 +269,12 @@ const WebhooksMessage = UiSchema.TaggedEnum({
 	ClickedSendTest: {},
 	ClickedDeliveryAction: { action: DeliveryAction },
 	FinishedDeliveryAction: { error: Schema.NullOr(Schema.String) },
+	ClickedEditDestination: {},
+	ClickedCancelDestination: {},
+	ChangedEditedDestination: { value: Schema.String },
+	SubmittedDestination: {},
+	SavedDestination: {},
+	FailedDestination: { message: Schema.String },
 	ClickedAdd: {},
 	ClickedCloseSetup: {},
 	ChangedDestination: { value: Schema.String },
@@ -336,6 +345,36 @@ class CreateWebhook extends Command.Service<CreateWebhook>()("dashboard/CreateWe
 	)
 }
 
+class UpdateDestination extends Command.Service<UpdateDestination>()(
+	"dashboard/UpdateWebhookDestination",
+	{
+		args: { endpoint: Schema.String, url: Schema.String },
+		success: WebhooksMessage,
+		invalidates: ({ endpoint }) => [ReadWebhook.entry({ endpoint }), ListWebhooks.entry({})],
+	},
+) {
+	static readonly layer = this.toLayer(({ endpoint, url }) =>
+		Effect.promise(async (signal) => {
+			try {
+				await apiRequest("webhooks.update", {
+					path: { webhook_id: endpoint },
+					body: { url },
+					signal,
+				})
+				return WebhooksMessage.SavedDestination()
+			} catch (error) {
+				if (!signal.aborted && (!(error instanceof ApiError) || error.status >= 500)) {
+					const saved = await checkfu.webhooks.retrieve(endpoint, signal).catch(() => undefined)
+					if (saved?.url === url) {
+						return WebhooksMessage.SavedDestination()
+					}
+				}
+				return WebhooksMessage.FailedDestination({ message: errorMessage(error) })
+			}
+		}),
+	)
+}
+
 class SendWebhookTest extends Command.Service<SendWebhookTest>()("dashboard/SendWebhookTest", {
 	args: { endpoint: Schema.String },
 	success: WebhooksMessage,
@@ -391,6 +430,33 @@ const observed = (result: AsyncResult.AsyncResult<unknown, typeof ReadFailure.Ty
 		signedOut: Option.getOrUndefined(AsyncResult.error(result)) === "unauthenticated",
 	})
 
+const DestinationInput = (
+	h: Html.H<WebhooksMessage>,
+	value: string,
+	disabled: boolean,
+	onChange: (value: string) => WebhooksMessage,
+) =>
+	Field(
+		h,
+		{
+			id: "webhook-destination",
+			label: "Destination URL",
+			...(value.trim() !== "" && parsePublicHttpsWebhookUrl(value) === null
+				? { error: "Enter a public HTTPS URL." }
+				: {}),
+		},
+		(attrs) => [
+			Input(h)
+				.attrs({
+					...attrs,
+					value,
+					placeholder: "https://hooks.example.com/checkfu",
+				})
+				.disabled(disabled)
+				.on("input", ({ value }) => onChange(value)),
+		],
+	)
+
 export const Webhooks = Html.component({
 	name: "Webhooks",
 	props: WebhooksProps,
@@ -404,6 +470,15 @@ export const Webhooks = Html.component({
 		receipt: Schema.NullOr(SetupReceipt),
 		deliveryAction: Schema.NullOr(DeliveryAction),
 		deliveryActionError: Schema.NullOr(Schema.String),
+		editingDestination: Schema.NullOr(
+			Schema.Struct({
+				original: Schema.String,
+				value: Schema.String,
+				saving: Schema.Boolean,
+				error: Schema.NullOr(Schema.String),
+			}),
+		),
+		destinationSaved: Schema.Boolean,
 	}),
 	message: WebhooksMessage,
 	restore: false,
@@ -447,6 +522,8 @@ export const Webhooks = Html.component({
 			receipt: null,
 			deliveryAction: null,
 			deliveryActionError: null,
+			editingDestination: null,
+			destinationSaved: false,
 		}),
 		update: {
 			ClickedAdd: ($) => $.evolve({ setup: emptySetup, setupKey: null, setupError: null }),
@@ -497,7 +574,10 @@ export const Webhooks = Html.component({
 					setupKey: retry ? $.model.setupKey : null,
 					creating: false,
 				}),
-			ClickedLink: ($, { href }) => $.evolve({ receipt: null }).run(Navigate.make({ href })),
+			ClickedLink: ($, { href }) =>
+				$.evolve({ receipt: null, editingDestination: null, destinationSaved: false }).run(
+					Navigate.make({ href }),
+				),
 			ClickedMoreEndpoints: ($) => $.loadMore("directory"),
 			ClickedEarlierDeliveries: ($) => $.loadMore("history"),
 			ClickedRefreshDeliveries: ($) => $.reset("history"),
@@ -517,6 +597,7 @@ export const Webhooks = Html.component({
 				$.props._tag !== "Endpoint" ||
 				$.model.sendingTest ||
 				$.model.deliveryAction !== null ||
+				$.model.editingDestination !== null ||
 				!AsyncResult.isSuccess($.queries.endpoint) ||
 				!$.queries.endpoint.value.active
 					? $.model
@@ -530,6 +611,7 @@ export const Webhooks = Html.component({
 					endpoint === undefined ||
 					$.model.sendingTest ||
 					$.model.deliveryAction !== null ||
+					$.model.editingDestination !== null ||
 					(endpoint.active ? "pause" : "resume") !== action
 				) {
 					return $.model
@@ -540,6 +622,59 @@ export const Webhooks = Html.component({
 			},
 			FinishedDeliveryAction: ($, { error }) =>
 				$.evolve({ deliveryAction: null, deliveryActionError: error }),
+			ClickedEditDestination: ($) => {
+				const endpoint = Option.getOrUndefined(AsyncResult.value($.queries.endpoint))
+				if (
+					$.props._tag !== "Endpoint" ||
+					endpoint === undefined ||
+					$.model.sendingTest ||
+					$.model.deliveryAction !== null ||
+					$.model.editingDestination !== null
+				) {
+					return $.model
+				}
+				return $.evolve({
+					editingDestination: {
+						original: endpoint.url,
+						value: endpoint.url,
+						saving: false,
+						error: null,
+					},
+					destinationSaved: false,
+				})
+			},
+			ClickedCancelDestination: ($) =>
+				$.model.editingDestination?.saving === true
+					? $.model
+					: $.evolve({ editingDestination: null }),
+			ChangedEditedDestination: ($, { value }) => {
+				const edit = $.model.editingDestination
+				return edit === null || edit.saving
+					? $.model
+					: $.evolve({ editingDestination: { ...edit, value, error: null } })
+			},
+			SubmittedDestination: ($) => {
+				const edit = $.model.editingDestination
+				if ($.props._tag !== "Endpoint" || edit === null || edit.saving) {
+					return $.model
+				}
+				const url = parsePublicHttpsWebhookUrl(edit.value)
+				return url === null || url === edit.original
+					? $.model
+					: $.evolve({ editingDestination: { ...edit, saving: true, error: null } }).run(
+							UpdateDestination.make({ endpoint: $.props.endpoint, url }),
+						)
+			},
+			SavedDestination: ($) =>
+				$.model.editingDestination === null
+					? $.model
+					: $.evolve({ editingDestination: null, destinationSaved: true }),
+			FailedDestination: ($, { message }) => {
+				const edit = $.model.editingDestination
+				return edit === null
+					? $.model
+					: $.evolve({ editingDestination: { ...edit, saving: false, error: message } })
+			},
 			TestSent: ($, { delivery }) =>
 				$.props._tag !== "Endpoint"
 					? $.model
@@ -584,6 +719,8 @@ export const Webhooks = Html.component({
 				receipt,
 				deliveryAction,
 				deliveryActionError,
+				editingDestination,
+				destinationSaved,
 			} = model
 			const { props, queries } = h
 			if (props._tag === "Directory") {
@@ -623,25 +760,8 @@ export const Webhooks = Html.component({
 								.attrs({ "aria-label": "Add webhook", ...sx(styles.setup) })
 								.on("submit", WebhooksMessage.SubmittedSetup())
 								.children(
-									Field(
-										h,
-										{
-											id: "webhook-destination",
-											label: "Destination URL",
-											...(setup.url.trim() !== "" && !destinationIsValid
-												? { error: "Enter a public HTTPS URL." }
-												: {}),
-										},
-										(attrs) => [
-											Input(h)
-												.attrs({
-													...attrs,
-													value: setup.url,
-													placeholder: "https://hooks.example.com/checkfu",
-												})
-												.disabled(setupKey !== null)
-												.on("input", ({ value }) => WebhooksMessage.ChangedDestination({ value })),
-										],
+									DestinationInput(h, setup.url, setupKey !== null, (value) =>
+										WebhooksMessage.ChangedDestination({ value }),
 									),
 									Field(
 										h,
@@ -746,7 +866,9 @@ export const Webhooks = Html.component({
 				Option.getOrUndefined(AsyncResult.error(queries.endpoint)) === "unavailable"
 			if (props._tag === "Endpoint") {
 				const action = endpoint?.active === true ? "pause" : "resume"
-				const busy = sendingTest || deliveryAction !== null
+				const busy = sendingTest || deliveryAction !== null || editingDestination !== null
+				const editedUrl =
+					editingDestination === null ? null : parsePublicHttpsWebhookUrl(editingDestination.value)
 				const history = Option.getOrUndefined(AsyncResult.value(queries.history))
 				const historyError =
 					AsyncResult.isFailure(queries.history) || history?.more._tag === "Failed"
@@ -760,6 +882,10 @@ export const Webhooks = Html.component({
 							endpointMissing || endpoint === undefined
 								? []
 								: [
+										Button(h, { variant: "outline", size: "sm" })
+											.disabled(busy)
+											.on("click", WebhooksMessage.ClickedEditDestination())
+											.children("Edit destination"),
 										Button(h, { variant: "outline", size: "sm" })
 											.disabled(busy)
 											.on("click", WebhooksMessage.ClickedDeliveryAction({ action }))
@@ -795,6 +921,38 @@ export const Webhooks = Html.component({
 						: [
 								h.p.children(`Status ${endpoint.status}`),
 								endpoint.name === "" ? null : h.p.children(endpoint.name),
+								destinationSaved
+									? h.p.attr("role", "status").children("Webhook destination saved.")
+									: null,
+								editingDestination === null
+									? null
+									: h.form
+											.attrs({ "aria-label": "Edit destination", ...sx(styles.setup) })
+											.on("submit", WebhooksMessage.SubmittedDestination())
+											.children(
+												DestinationInput(
+													h,
+													editingDestination.value,
+													editingDestination.saving,
+													(value) => WebhooksMessage.ChangedEditedDestination({ value }),
+												),
+												editingDestination.error === null
+													? null
+													: Callout(h, "error", [editingDestination.error]),
+												h.div.attrs(sx(styles.toolbar)).children(
+													Button(h, { type: "submit" })
+														.disabled(
+															editingDestination.saving ||
+																editedUrl === null ||
+																editedUrl === editingDestination.original,
+														)
+														.children(editingDestination.saving ? "Saving…" : "Save destination"),
+													Button(h, { variant: "outline" })
+														.disabled(editingDestination.saving)
+														.on("click", WebhooksMessage.ClickedCancelDestination())
+														.children("Cancel"),
+												),
+											),
 								deliveryActionError === null ? null : Callout(h, "error", [deliveryActionError]),
 								testUnconfirmed
 									? Callout(h, "error", [
@@ -917,6 +1075,7 @@ export const Webhooks = Html.component({
 			ListDeliveries.layer,
 			ReadDelivery.layer,
 			CreateWebhook.layer,
+			UpdateDestination.layer,
 			ChangeDeliveryStatus.layer,
 			ReloadWebhook.layer,
 			SendWebhookTest.layer,
