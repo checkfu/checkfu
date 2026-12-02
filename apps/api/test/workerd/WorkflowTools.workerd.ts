@@ -1,3 +1,4 @@
+import type { AutomationRunResource } from "@checkfu/sdk/Api"
 import { expect, it } from "vitest"
 import { startFakeMcpServer } from "./FakeMcpServer.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
@@ -15,8 +16,8 @@ it(
 				oauthProviderUrl: upstream.url,
 				signal,
 				fixture: {
-					config: "apps/api/test/workerd/ProviderCredentialsFixture.stack.ts",
-					stack: "ProviderCredentialsFixture",
+					config: "apps/api/test/workerd/WorkflowToolFixture.stack.ts",
+					stack: "WorkflowToolFixture",
 					worker: "ApiWorker",
 					harness: true,
 				},
@@ -98,11 +99,16 @@ it(
 				},
 			)
 			expect(queued.status).toBe(201)
-			const run = await api.pollResourceReady<{ readonly id: string }>(
+			const run = await api.pollResourceReady<typeof AutomationRunResource.Encoded>(
 				`/v1/automation_runs/${queued.body.id}`,
+				(resource) => {
+					expect(JSON.stringify(resource)).not.toContain(token)
+					return !["queued", "running", "waiting"].includes(resource.status)
+				},
+				30_000,
+				signal,
 			)
 			expect(run).toMatchObject({ status: "succeeded", result: "echo:hello", session_id: null })
-			expect(JSON.stringify(run)).not.toContain(token)
 			expect(upstream.calls).toMatchObject([
 				{ tool: "echo", arguments: { text: "hello" }, token },
 				{ tool: "leak", arguments: {}, token },
