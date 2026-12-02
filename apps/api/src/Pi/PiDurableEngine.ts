@@ -581,6 +581,7 @@ const admitPiTurnUnderWay = (
 	const operationId = request.operationId
 	const system = request.systemContext
 	const agent: AgentChange = {
+		...(request.repliesOnly === true ? { tools: [] } : {}),
 		model: { provider: request.provider, modelId: request.modelId },
 		instructions: request.system !== null && request.system.length > 0 ? request.system : null,
 		compaction: {

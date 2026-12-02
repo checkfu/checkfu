@@ -23,6 +23,7 @@ export const normalizeAgentModel = (
 export const normalizeAgentCreateBody = ({
 	name,
 	harness,
+	replies_only,
 	model,
 	system,
 	description,
@@ -32,6 +33,7 @@ export const normalizeAgentCreateBody = ({
 }: CreateAgentBody) => ({
 	name,
 	harness: harness ?? DEFAULT_AGENT_HARNESS,
+	...(replies_only === undefined ? {} : { replies_only }),
 	model: normalizeAgentModel(model),
 	system: system ?? null,
 	description: description ?? null,

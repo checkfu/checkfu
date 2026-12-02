@@ -239,10 +239,11 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					return yield* reject(503, `Agent ${id} version ${version} projection is not ready.`)
 				}
 				return {
-					...Struct.omit(head, ["current_version_id", "metadata"]),
+					...Struct.omit(head, ["current_version_id", "metadata", "replies_only"]),
 					version,
 					name: snapshot.name,
 					harness: snapshot.harness,
+					...(snapshot.replies_only === undefined ? {} : { replies_only: snapshot.replies_only }),
 					model: publicModel(snapshot.model),
 					system: snapshot.system,
 					description: snapshot.description,
@@ -406,6 +407,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					const {
 						name,
 						harness,
+						replies_only: repliesOnly,
 						model,
 						system,
 						description,
@@ -413,6 +415,9 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						mcp_servers,
 						tools: toolInput,
 					} = normalizeAgentCreateBody(payload)
+					if (repliesOnly === true && harness !== "pi") {
+						return yield* reject(400, "Replies-only Agents require the Pi harness.")
+					}
 					const mcpServers = yield* declaredMcpServers(mcp_servers ?? [])
 					const serverNames = mcpServers.servers.map((server) => server.name)
 					const identity = yield* createIdentity(digest, random, {
@@ -422,6 +427,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						body: {
 							name,
 							harness,
+							...(repliesOnly === true ? { replies_only: repliesOnly } : {}),
 							model,
 							system,
 							description,
@@ -457,6 +463,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 								version_id: versionId,
 								name,
 								harness,
+								...(repliesOnly === true ? { replies_only: true } : {}),
 								model: storedModel(model),
 								system,
 								description,
@@ -544,6 +551,10 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					)
 					const savedTools = decodeAgentTools(head.tools)
 					const harness = named.harness ?? head.harness
+					const repliesOnly = named.replies_only ?? head.replies_only
+					if (repliesOnly === true && harness !== "pi") {
+						return yield* reject(400, "Replies-only Agents require the Pi harness.")
+					}
 					if (!isAgentHarness(harness)) {
 						return yield* reject(400, "Choose an available harness to update this agent.")
 					}
@@ -581,6 +592,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					const configuration = {
 						name: named.name ?? head.name,
 						harness,
+						...(repliesOnly === undefined ? {} : { replies_only: repliesOnly }),
 						model: storedModel(model),
 						system:
 							named.system === undefined ? (head.has_system ? head.system : null) : named.system,

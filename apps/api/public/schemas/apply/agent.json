@@ -8,6 +8,10 @@
 			"maxLength": 256,
 			"description": "Human-readable agent name"
 		},
+		"replies_only": {
+			"type": "boolean",
+			"description": "Run Pi turns without advertising or executing tools. Defaults to false."
+		},
 		"harness": {
 			"type": "string",
 			"enum": [

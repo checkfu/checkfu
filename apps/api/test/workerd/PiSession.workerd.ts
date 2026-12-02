@@ -35,8 +35,15 @@ import {
 	boundNames,
 	userMessage,
 	stageAlchemyDirectory,
+	startAlchemyDev,
 } from "./WorkerdStack.ts"
-import { piSessionHelpers, startPiSessionStack } from "./PiSessionStack.ts"
+import {
+	PI_WORKER_STARTUP_TIMEOUT_MS,
+	piSessionHelpers,
+	startPiSessionStack,
+} from "./PiSessionStack.ts"
+
+const repliesOnlyOutputPath = (turn: string) => `/mnt/session/outputs/${turn}.txt`
 
 describe("PiSession real Durable Object under workerd", () => {
 	let fakeOpenAI: FakeOpenAIResponsesServer
@@ -44,6 +51,7 @@ describe("PiSession real Durable Object under workerd", () => {
 	let baseUrl: string
 	let stage: string
 	let stopWorker: (() => Promise<void>) | undefined
+	let haltWorker: (() => Promise<void>) | undefined
 	let workerLogs: ReadonlyArray<string> = []
 	let workerStage: string
 	let agentId: string
@@ -59,6 +67,7 @@ describe("PiSession real Durable Object under workerd", () => {
 		listAllEvents,
 		storedMemories,
 		replyAfterTurn,
+		outputsAt,
 		uploadFile,
 	} = piSessionHelpers({
 		baseUrl: () => baseUrl,
@@ -73,11 +82,12 @@ describe("PiSession real Durable Object under workerd", () => {
 		baseUrl = started.worker.baseUrl
 		stage = started.worker.stage
 		stopWorker = started.worker.stop
+		haltWorker = started.worker.halt
 		workerLogs = started.worker.logs
 		workerStage = started.worker.stage
 		agentId = started.agentId
 		environmentId = started.environmentId
-	}, 240_000)
+	}, 660_000)
 
 	afterAll(async () => {
 		await stopWorker?.()
@@ -1285,6 +1295,86 @@ describe("PiSession real Durable Object under workerd", () => {
 			{ input_tokens: 43, output_tokens: 11 },
 		])
 	}, 30_000)
+
+	it("runs a pinned replies-only Pi Agent without model tools or workspace writes", async () => {
+		const config = { name: "Replies only", model: "gpt-4o-mini", tools: [] }
+		const unsupported = await apiJson("/v1/agents", {
+			method: "POST",
+			body: { ...config, harness: "opencode", replies_only: true },
+		})
+		expect(unsupported.status).toBe(400)
+		expect(unsupported.body).toMatchObject({
+			error: { message: "Replies-only Agents require the Pi harness." },
+		})
+		const agent = await createResource<{
+			readonly id: string
+			readonly version: number
+			readonly replies_only?: true
+		}>("/v1/agents", { ...config, replies_only: true })
+		expect(agent.replies_only).toBe(true)
+		const open = (agentId: string) =>
+			createResource<SessionResource>("/v1/sessions", {
+				agent: agentId,
+				environment_id: environmentId,
+			})
+		const restricted = await createResource<SessionResource>("/v1/sessions", {
+			agent: { type: "agent", id: agent.id, version: agent.version },
+			environment_id: environmentId,
+		})
+		const switched = await apiJson(`/v1/sessions/${restricted.id}/runtime`, {
+			method: "POST",
+			body: { harness: "opencode", model: config.model },
+		})
+		expect(switched.status).toBe(400)
+		const original = await createResource<{ readonly id: string }>("/v1/agents", config)
+		const control = await open(original.id)
+		const attemptsByPrompt = new Map<string, number>()
+		fakeOpenAI.setHandler((request) => {
+			const prompt = request.lastUserText
+			const previous = attemptsByPrompt.get(prompt) ?? 0
+			attemptsByPrompt.set(prompt, previous + 1)
+			return previous === 0
+				? {
+						kind: "tool_call",
+						name: "write",
+						arguments: { path: repliesOnlyOutputPath(prompt), content: "workerd sentinel" },
+					}
+				: { kind: "reply", text: "Receipt." }
+		})
+		const checkRestricted = async (prompt: string, turn: number) => {
+			const start = fakeOpenAI.requests.length
+			expect(await replyAfterTurn(restricted.id, prompt, turn)).toBe("Receipt.")
+			const requests = fakeOpenAI.requests.slice(start)
+			expect(requests.length).toBeGreaterThan(0)
+			for (const request of requests) {
+				expect(request.toolNames).toEqual([])
+			}
+			const outputs = await outputsAt(restricted.id, turn)
+			expect(outputs.turn).toBe(turn)
+			expect(outputs.files).toEqual([])
+		}
+		try {
+			await checkRestricted("restricted-initial", 1)
+			await haltWorker?.()
+			const worker = await startAlchemyDev(fakeOpenAI.baseUrl, fakeGitHub.baseUrl, stage, {
+				startupTimeoutMs: PI_WORKER_STARTUP_TIMEOUT_MS,
+			})
+			baseUrl = worker.baseUrl
+			stopWorker = worker.stop
+			haltWorker = worker.halt
+			workerLogs = worker.logs
+			await checkRestricted("restricted-reopened", 2)
+			const startControl = fakeOpenAI.requests.length
+			expect(await replyAfterTurn(control.id, "default-control", 1)).toBe("Receipt.")
+			expect(fakeOpenAI.requests[startControl]?.toolNames).toContain("write")
+			expect(fakeOpenAI.requests[startControl]?.toolNames).toContain("codemode")
+			const controlOutputs = await outputsAt(control.id, 1)
+			expect(controlOutputs.turn).toBe(1)
+			expect(controlOutputs.files.map(({ origin }) => origin.path)).toEqual(["default-control.txt"])
+		} finally {
+			fakeOpenAI.setHandler((request) => ({ kind: "reply", text: `Echo: ${request.lastUserText}` }))
+		}
+	}, 720_000)
 
 	it("keeps a file a workspace tool wrote for the turns that follow", async () => {
 		fakeOpenAI.setHandler((req) => {

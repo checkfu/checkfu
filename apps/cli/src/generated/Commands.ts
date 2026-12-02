@@ -78,6 +78,14 @@ const agentsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "repliesOnly",
+			flagName: "replies-only",
+			wireName: "replies_only",
+			location: "body",
+			kind: "boolean",
+			required: false,
+		},
+		{
 			propName: "harness",
 			flagName: "harness",
 			wireName: "harness",
@@ -148,6 +156,12 @@ const agentsCreateCommand = CommandMake(
 	"create",
 	{
 		name: FlagString("name").pipe(FlagWithDescription("Human-readable agent name"), FlagOptional),
+		repliesOnly: FlagBoolean("replies-only").pipe(
+			FlagWithDescription(
+				"Run Pi turns without advertising or executing tools. Defaults to false.",
+			),
+			FlagOptional,
+		),
 		harness: FlagLiterals("harness", [
 			"pi",
 			"deepseek",
@@ -358,6 +372,14 @@ const agentsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "repliesOnly",
+			flagName: "replies-only",
+			wireName: "replies_only",
+			location: "body",
+			kind: "boolean",
+			required: false,
+		},
+		{
 			propName: "harness",
 			flagName: "harness",
 			wireName: "harness",
@@ -426,6 +448,12 @@ const agentsUpdateCommand = CommandMake(
 			FlagOptional,
 		),
 		name: FlagString("name").pipe(FlagWithDescription("Updated agent name"), FlagOptional),
+		repliesOnly: FlagBoolean("replies-only").pipe(
+			FlagWithDescription(
+				"Run Pi turns without advertising or executing tools. Defaults to false.",
+			),
+			FlagOptional,
+		),
 		harness: FlagLiterals("harness", [
 			"pi",
 			"deepseek",

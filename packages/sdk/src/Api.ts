@@ -671,8 +671,15 @@ const ModelInput = Schema.Union([
 	}),
 ])
 
+const RepliesOnlyInput = Schema.optionalKey(
+	Schema.Boolean.annotate({
+		description: "Run Pi turns without advertising or executing tools. Defaults to false.",
+	}),
+)
+
 export const CreateAgentBody = Schema.Struct({
 	name: AgentName.annotate({ description: "Human-readable agent name" }),
+	replies_only: RepliesOnlyInput,
 	harness: Schema.optionalKey(
 		AgentHarness.annotate({ description: "Agent harness. Defaults to pi." }),
 	),
@@ -710,6 +717,7 @@ export const UpdateAgentBody = Schema.Struct({
 		}),
 	),
 	name: Schema.optionalKey(AgentName.annotate({ description: "Updated agent name" })),
+	replies_only: RepliesOnlyInput,
 	harness: Schema.optionalKey(
 		AgentHarness.annotate({ description: "Agent harness for the new version" }),
 	),
