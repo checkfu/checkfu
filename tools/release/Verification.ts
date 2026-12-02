@@ -884,6 +884,8 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["api"],
 		boundary:
 			"authenticated HTTP, the same Workerd stage and retained Session, a scripted model recording tool declarations, and a default Agent that writes a control file",
+		notApplicable:
+			"The fixture drives the Workerd restart and verifies the resulting model requests through the API",
 	},
 	{
 		id: "model-request-accounting",
@@ -1338,12 +1340,12 @@ export const journeys: ReadonlyArray<Journey> = [
 		feature: "session-spend-limit",
 		group: "provider-turns",
 		file: suite.providerCredentials,
-		requiredClauses: ["pi", "codex"],
+		requiredClauses: AGENT_HARNESSES,
 		promise:
 			"Stop a Session at its model spend limit without dispatching another provider request, then continue after raising the limit",
 		surfaces: ["api"],
 		boundary:
-			"Authenticated HTTP, production Workers, SQLite Durable Objects and a native container. A simulated provider records exact requests; independent reads verify the ledger and retained history.",
+			"Authenticated HTTP, production Workers, SQLite Durable Objects and native containers. The provider fixture checks the selected request and zero dispatches after the limit; independent reads verify the ledger and retained history.",
 	},
 	...(["sdk", "cli", "yaml", "mcp"] as const).map((surface): Journey => ({
 		id: `session-spend-limit-${surface}`,

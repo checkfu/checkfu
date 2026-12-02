@@ -1083,15 +1083,20 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			.handle("get", ({ params }) => retrieve(params.session_id).pipe(handled))
 			.handle("setModelSpendLimit", ({ params, payload }) =>
 				Effect.gen(function* () {
-					yield* sessions.send(
+					const sessionId = params.session_id
+					const receipt = yield* sessions.send(
 						new SetSessionModelSpendLimit({
-							session_id: params.session_id,
+							session_id: sessionId,
 							limit_micro_usd: payload.limit_micro_usd,
 						}),
 					)
+					const current = yield* sessionViews.get(Session.ref(sessionId), { atLeast: receipt })
+					if (Option.isNone(current)) {
+						return yield* reject(503, `Session ${sessionId} is not ready yet.`)
+					}
 					return {
 						type: "session_model_spend_limit" as const,
-						session_id: params.session_id,
+						session_id: sessionId,
 						limit_micro_usd: payload.limit_micro_usd,
 					}
 				}).pipe(handled),
