@@ -48,7 +48,13 @@ export const codexMemoryAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAct
 }
 
 export const verifyMemoryContinuity = async (
-	{ apiJson, createResource, replyAfterTurn, storedMemories }: ReturnType<typeof piSessionHelpers>,
+	{
+		apiJson,
+		createResource,
+		listAllEvents,
+		replyAfterTurn,
+		storedMemories,
+	}: ReturnType<typeof piSessionHelpers>,
 	models: { readonly deepseek: string; readonly codex: string },
 ) => {
 	const store = await createResource("/v1/memory_stores", { name: "Runtime handoff" })
@@ -83,4 +89,13 @@ export const verifyMemoryContinuity = async (
 	})
 	expect(await replyAfterTurn(session.id, memoryUpdatePrompt, 2)).toBe(updateReply)
 	await expect.poll(() => storedMemories(store.id)).toEqual({ "/note.md": writtenByCodex })
+	const events = (await listAllEvents(session.id)).filter(({ turn }) => turn === 2)
+	const uses = events.filter(({ type }) => type === "agent.tool_use")
+	expect(uses).toMatchObject([
+		{ name: "read", input: { path } },
+		{ name: "write", input: { path, content: writtenByCodex } },
+	])
+	const results = events.filter(({ type }) => type === "agent.tool_result")
+	expect(results).toMatchObject(uses.map(({ tool_use_id }) => ({ tool_use_id, is_error: false })))
+	expect(results[0]?.content?.map(({ text }) => text).join("")).toContain(writtenByDeepSeek)
 }

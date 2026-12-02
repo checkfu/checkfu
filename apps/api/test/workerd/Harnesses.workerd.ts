@@ -240,7 +240,7 @@ const scriptedOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction 
 		}
 	}
 	const codex = request.model === "gpt-5.4"
-	if (codex && request.lastUserText === memoryUpdatePrompt) {
+	if (codex && request.userTexts.includes(memoryUpdatePrompt)) {
 		return codexMemoryAnswer(request)
 	}
 	if (codex && request.userTexts.includes(richMcpPrompt)) {
