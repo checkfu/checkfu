@@ -6,7 +6,7 @@ import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema, Stream } from "effect"
 import { errorMessage, newIdempotencyKey } from "../api.ts"
-import { ListWorkspaceItems } from "../effect-ui/WorkspaceData.ts"
+import { SavedFilesChanged } from "../effect-ui/Collection.ts"
 
 const styles = stylex.create({
 	stack: { display: "flex", flexDirection: "column", gap: space.md },
@@ -40,7 +40,7 @@ class Upload extends Command.Service<Upload>()("dashboard/UploadWorkspaceFile", 
 	args: { attempt: Attempt, file: Schema.optionalKey(FileRef) },
 	success: Message,
 	mode: "switch",
-	invalidates: () => [ListWorkspaceItems.entry({ kind: "files" as const })],
+	invalidates: () => [SavedFilesChanged],
 }) {
 	static readonly layer = this.toLayer(({ attempt, file }) =>
 		Effect.promise(async (signal) => {

@@ -1,5 +1,6 @@
 import type { JsonSession, JsonSessionEvent } from "@checkfu/sdk/client"
 import { checkfu } from "./api.ts"
+import { sessionDetails } from "./session-details-api.ts"
 
 const MAX_TRACE_BYTES = 16 * 1024 * 1024
 const utf8 = new TextEncoder()
@@ -29,7 +30,7 @@ export async function loadSessionTrace(
 	let bytes = utf8.encode(JSON.stringify(session)).byteLength
 	for (;;) {
 		signal.throwIfAborted()
-		const result = await checkfu.sessions.events(sessionId, page, signal)
+		const result = await sessionDetails.events(sessionId, page, signal)
 		if (through === undefined && result.data.length > 0) {
 			through = result.data.reduce((highest, event) => Math.max(highest, event.seq), 0)
 			capturedAt = new Date().toISOString()

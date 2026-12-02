@@ -1,6 +1,7 @@
 import { DeleteFile } from "@checkfu/domain/File/DeleteFile.command"
 import { File } from "@checkfu/domain/File/File.aggregate"
 import { FileId } from "@checkfu/domain/File/File.id"
+import { listingSearchKey } from "@checkfu/domain/Listing/ListingStore"
 import { MAX_FILE_BYTES, MAX_MULTIPART_FILE_BYTES } from "@checkfu/sdk/Limits"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -191,13 +192,17 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 					)
 				}).pipe(Effect.catchIf(isUploadTooLarge, errorResponse), handled),
 			)
-			.handle("list", ({ query }) =>
-				list("file", query, (id) =>
-					Effect.map(requireReady(FileId.make(id)), (state) =>
-						fileResource(FileId.make(id), state),
-					),
-				).pipe(handled),
-			)
+			.handle("list", ({ query }) => {
+				const filename = listingSearchKey(query.filename ?? "")
+				return list(
+					"file",
+					{ ...query, ...(filename === "" ? {} : { filename_contains: filename }) },
+					(id) =>
+						Effect.map(requireReady(FileId.make(id)), (state) =>
+							fileResource(FileId.make(id), state),
+						),
+				).pipe(handled)
+			})
 			.handle("get", ({ params }) =>
 				Effect.map(requireReady(params.file_id), (state) =>
 					fileResource(params.file_id, state),

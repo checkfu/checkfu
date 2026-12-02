@@ -28,6 +28,7 @@ export interface ListQuery {
 	readonly created_through?: number
 	readonly agent_version?: ListingFilter["agent_version"]
 	readonly title_contains?: string
+	readonly filename_contains?: string
 	readonly deployment_id?: ListingFilter["deployment_id"]
 	readonly memory_store_id?: ListingFilter["memory_store_id"]
 	readonly statuses?: ListingFilter["statuses"]
@@ -255,6 +256,9 @@ const listWith = <RP>(pageOf: PageOf<RP>, ownedBy: OwnedBy = ownedByAgent) => {
 					order: input.order ?? "asc",
 					...(input.agent_version === undefined ? {} : { agent_version: input.agent_version }),
 					...(input.title_contains === undefined ? {} : { title_contains: input.title_contains }),
+					...(input.filename_contains === undefined
+						? {}
+						: { filename_contains: input.filename_contains }),
 					...(input.deployment_id === undefined ? {} : { deployment_id: input.deployment_id }),
 					...(input.memory_store_id === undefined
 						? {}
