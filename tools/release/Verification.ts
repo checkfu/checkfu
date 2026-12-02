@@ -250,6 +250,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"The recovery prompt, inventory refresh, and replacement decision are Dashboard controls",
 	},
 	{
+		id: "browser-outbound-webhook-setup",
+		group: "browser",
+		file: suite.browserOutboundWebhook,
+		promise:
+			"Reject an invalid destination, recover the same webhook and signing secret after a lost create reply, and keep the secret out of the detail page",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome and production Dashboard and HTTP/domain handlers. Independent API reads check endpoint identity and subscriptions, and the receiver counts deliveries.",
+		notApplicable: "This journey exercises the dashboard's setup form and one-time secret display",
+	},
+	{
 		id: "browser-outbound-webhook",
 		group: "browser",
 		file: suite.browserOutboundWebhook,

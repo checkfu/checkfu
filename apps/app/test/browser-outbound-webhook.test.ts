@@ -1,11 +1,14 @@
 import assert from "node:assert/strict"
 import { Checkfu } from "@checkfu/sdk"
+import { verifyWebhookSignature } from "@checkfu/sdk/WebhookVerification"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { expect, it } from "vitest"
 import { makeApiHandler } from "../../api/src/Http/Router.ts"
+import type { WebhookHttpRequest } from "../../api/src/Webhooks/WebhookDeliveryEngine.ts"
 import {
 	makeAssistantReply,
 	makePiDurableTestLayer,
@@ -17,22 +20,28 @@ import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
+const decodeCreation = Schema.decodeUnknownSync(
+	Schema.Struct({ id: Schema.String, signing_secret: Schema.String }),
+)
 
 it.skipIf(!required && !chrome)(
-	"sends and inspects test webhook deliveries in Chrome and recovers the history after a lost reply",
-	{ timeout: 60_000, tags: ["acceptance", "browser-outbound-webhook"] },
+	"recovers webhook setup after a lost reply and diagnoses real delivery outcomes in Chrome",
+	{
+		timeout: 60_000,
+		tags: ["acceptance", "browser-outbound-webhook", "browser-outbound-webhook-setup"],
+	},
 	async () => {
 		assert.ok(chrome)
 		const target = "https://hooks.example.com/private-route?key=synthetic-key"
 		let status = 204
-		const received: Array<number> = []
+		const received: Array<{ readonly status: number; readonly request: WebhookHttpRequest }> = []
 		const harness = makePiDurableTestLayer(
 			async (model) => makeAssistantReply(model, null, "Ready", 1, 1),
 			{
 				webhookSender: {
-					send: () =>
+					send: (request) =>
 						Effect.sync(() => {
-							received.push(status)
+							received.push({ status, request })
 							return { kind: "response" as const, status }
 						}),
 				},
@@ -63,23 +72,39 @@ it.skipIf(!required && !chrome)(
 						fetch: fetchApi,
 					})
 					try {
-						const endpoint = await owner.waitForPending(
-							await owner.webhooks.create({
-								url: target,
-								description: "Reading list receiver",
-								event_types: ["session.status_idled"],
-							}),
-						)
-						const path = "/webhooks/" + endpoint.id
+						const creations: Array<{
+							readonly body: unknown
+							readonly key: string | null
+							readonly receipt: ReturnType<typeof decodeCreation>
+						}> = []
 						let lost = false
 						const dashboardFetch: typeof fetch = async (input, init) => {
 							const request = new Request(input, init)
+							const pathname = new URL(request.url).pathname
+							if (request.method === "POST" && pathname === "/v1/webhooks") {
+								const body: unknown = await request.clone().json()
+								const response = await fetchApi(request)
+								expect(response.ok).toBe(true)
+								creations.push({
+									body,
+									key: request.headers.get("idempotency-key"),
+									receipt: decodeCreation(await response.clone().json()),
+								})
+								if (creations.length !== 1) {
+									return response
+								}
+								await response.body?.cancel()
+								return Response.json(
+									{ error: { type: "service_unavailable", message: "Setup reply lost." } },
+									{ status: 503 },
+								)
+							}
 							const response = await fetchApi(request)
 							if (
 								!lost &&
 								response.ok &&
 								request.method === "POST" &&
-								new URL(request.url).pathname === "/v1" + path + "/test"
+								/^\/v1\/webhooks\/[^/]+\/test$/u.test(pathname)
 							) {
 								lost = true
 								await response.body?.cancel()
@@ -109,6 +134,20 @@ it.skipIf(!required && !chrome)(
 											label || selector,
 										)
 									const openLink = (href: string) => click(`a[href="${href}"]`, "")
+									const fill = async (selector: string, text: string) => {
+										await until(
+											() =>
+												evaluate<boolean>(`(() => {
+												const input = document.querySelector(${JSON.stringify(selector)});
+												if (!input || input.disabled) return false;
+												input.focus();
+												input.select();
+												return document.activeElement === input;
+											})()`),
+											selector,
+										)
+										await send("Input.insertText", { text })
+									}
 									const see = (text: string) =>
 										until(
 											() =>
@@ -121,6 +160,70 @@ it.skipIf(!required && !chrome)(
 									await enterDashboardKey(browser, TEST_API_KEY)
 									await click("button", "Sign in")
 									await openLink("/webhooks")
+									await click("button", "Add webhook")
+									await fill("#webhook-destination", "http://hooks.example.com/checkfu")
+									await see("Enter a public HTTPS URL.")
+									await fill("#webhook-description", "Reading list receiver")
+									await click("summary", "Events (0)")
+									await click("label", "session.status_idled")
+									expect(
+										await evaluate<boolean>(
+											`[...document.querySelectorAll("button")].some(button =>
+											button.textContent.trim() === "Create webhook" && button.disabled)`,
+										),
+									).toBe(true)
+									expect((await owner.webhooks.list()).data).toEqual([])
+									await fill("#webhook-destination", target)
+									await click("button", "Create webhook")
+									await see("Retry to recover the same webhook.")
+									const [commit] = creations
+									assert.ok(commit?.key)
+									expect((await owner.webhooks.list()).data.map(({ id }) => id)).toEqual([
+										commit.receipt.id,
+									])
+									await click("button", "Retry setup")
+									await see("Copy the signing secret before leaving this page.")
+									const replay = creations[1]
+									assert.ok(replay)
+									expect(creations).toHaveLength(2)
+									expect(replay.key).toBe(commit.key)
+									expect(replay.body).toEqual({
+										url: target,
+										description: "Reading list receiver",
+										event_types: ["session.status_idled"],
+									})
+									expect(replay.receipt.id).toBe(commit.receipt.id)
+									expect(replay.receipt.signing_secret === commit.receipt.signing_secret).toBe(true)
+									expect(
+										await evaluate<boolean>(
+											`document.querySelector('[aria-label="Webhook created"] code')?.textContent ===
+											${JSON.stringify(commit.receipt.signing_secret)}`,
+										),
+									).toBe(true)
+									const endpoint = await owner.webhooks.retrieve(commit.receipt.id)
+									expect(endpoint).toMatchObject({
+										url: target,
+										event_types: ["session.status_idled"],
+									})
+									expect(endpoint).not.toHaveProperty("signing_secret")
+									expect((await owner.webhooks.list()).data.map(({ id }) => id)).toEqual([
+										endpoint.id,
+									])
+									const path = "/webhooks/" + endpoint.id
+									await click("a", "Open webhook")
+									await see("Status Active")
+									expect(
+										await evaluate<boolean>(
+											`document.body.innerText.includes(${JSON.stringify(commit.receipt.signing_secret)})`,
+										),
+									).toBe(false)
+									await openLink("/webhooks")
+									await see("Reading list receiver")
+									expect(
+										await evaluate<boolean>(
+											`document.querySelector('[aria-label="Webhook created"]') !== null`,
+										),
+									).toBe(false)
 									await openLink(path)
 									await click("button", "Send test delivery")
 									await see("Check delivery history before sending another test.")
@@ -130,7 +233,14 @@ it.skipIf(!required && !chrome)(
 										"the persisted successful test",
 									)
 									expect(first).toMatchObject({ event_type: "webhook.test", last_http_status: 204 })
-									expect(received).toEqual([204])
+									expect(received.map((delivery) => delivery.status)).toEqual([204])
+									const [delivered] = received
+									assert.ok(delivered)
+									expect(delivered.request.url).toBe(target)
+									const signature = { secret: commit.receipt.signing_secret }
+									const { body, headers } = delivered.request
+									expect(await verifyWebhookSignature(body, headers, signature)).toBe(true)
+									expect(await verifyWebhookSignature(body + " ", headers, signature)).toBe(false)
 									await click("button", "Refresh deliveries")
 									await openLink(path + "/deliveries/" + first.id)
 									await see("Accepted by receiver")
@@ -160,7 +270,7 @@ it.skipIf(!required && !chrome)(
 											`[...document.querySelectorAll("button")].some(button => button.textContent.trim() === "Send test delivery")`,
 										),
 									).toBe(false)
-									expect(received).toEqual([204, 302])
+									expect(received.map((delivery) => delivery.status)).toEqual([204, 302])
 								}),
 							TEST_API_KEY,
 						)
