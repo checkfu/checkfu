@@ -522,18 +522,16 @@ export const makeTestServer = (
 
 				const reads = [...(options?.terminalReads ?? [])]
 				let readIndex = 0
+				const input = yield* Queue.unbounded<Terminal.UserInput, Cause.Done>()
+				yield* Queue.offerAll(input, options?.terminalInputs ?? [])
+				yield* Queue.end(input)
 				const terminalLayer = Layer.succeed(
 					Terminal.Terminal,
 					Terminal.make({
 						columns: Effect.succeed(80),
 						rows: Effect.succeed(24),
 						size: Effect.die("unused"),
-						readInput: Effect.gen(function* () {
-							const queue = yield* Queue.unbounded<Terminal.UserInput, Cause.Done>()
-							yield* Queue.offerAll(queue, options?.terminalInputs ?? [])
-							yield* Queue.end(queue)
-							return queue
-						}),
+						readInput: Effect.succeed(input),
 						readLine: Effect.suspend(() => {
 							const next = reads[readIndex++]
 							return next ?? Effect.fail(new Terminal.QuitError())
