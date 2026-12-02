@@ -108,7 +108,7 @@ To reuse a saved File in the dashboard, choose **Use in new session** in the sou
 
 ## Files from Session outputs
 
-When a turn ends with `end_turn`, `budget_reached`, or `refusal`, Checkfu captures `/mnt/session/outputs` after the Session goes idle, subject to [Session output limits](/reference/limits#session-outputs). Other stop reasons produce no capture. The latest output record includes the turn and status of the most recent capture attempt.
+When a turn ends with `end_turn`, `budget_reached`, `budget_unavailable`, or `refusal`, Checkfu captures `/mnt/session/outputs` after the Session goes idle, subject to [Session output limits](/reference/limits#session-outputs). Other stop reasons produce no capture. The latest output record includes the turn and status of the most recent capture attempt.
 
 ```ts
 const wantedTurn = 4

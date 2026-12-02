@@ -103,7 +103,7 @@ A Skill is an [Artifact](/concepts/artifacts) with a `SKILL.md` at its root (plu
 
 ## Outputs
 
-When a turn ends with `end_turn`, `budget_reached`, or `refusal`, Checkfu saves the files in `/mnt/session/outputs` as [Files](/concepts/files):
+When a turn ends with `end_turn`, `budget_reached`, `budget_unavailable`, or `refusal`, Checkfu saves the files in `/mnt/session/outputs` as [Files](/concepts/files).
 
 ```ts
 const outputs = await client.sessions.outputs.retrieve(session.id)
@@ -118,6 +118,19 @@ The Session's `usage` totals reflect token counts reported by its harness. `GET 
 In the Dashboard, select **Show requests** under **Model usage** and use **Load more requests** to continue in request order, oldest first. Pending receipts and settled receipts marked **Cost unavailable** are excluded from the subtotal. A receipt can show **Reported** cost even when token usage is unavailable.
 
 To inspect the same receipts in the CLI, run `checkfu sessions:usage:requests list --session-id "$SESSION_ID"` and pass the returned `next_page` as `--page` to continue. The SDK exposes the same pages through `client.sessions.usage.requests.list(session.id, { page })`.
+
+### Set a model spend limit
+
+The limit applies to Checkfu-managed model requests for the Session. Set `model_spend_limit_micro_usd` at creation or update the limit later. One micro-USD is one millionth of a US dollar. A zero limit blocks new managed requests. A request already in flight can still settle and bring the total above the limit.
+
+```ts
+await client.sessions.usage.setLimit(session.id, { limit_micro_usd: 250_000 })
+const current = await client.sessions.retrieve(session.id)
+console.log(current.model_spend_limit_micro_usd)
+await client.sessions.usage.setLimit(session.id, { limit_micro_usd: null })
+```
+
+When the limit is cleared, the Session omits `model_spend_limit_micro_usd`. Review the request receipts after a spend stop. If every settled request has a known cost, raise the limit above the known subtotal or clear it. If a settled request shows **Cost unavailable**, clear the limit to continue with managed requests. Send a new `user.message` to start a turn after updating the limit. See [Session stop reasons](/reference/events#stop-reasons).
 
 ## Archive
 

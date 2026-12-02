@@ -68,18 +68,21 @@ MCP results use `mcp_tool_use_id` to refer to the tool-use event. The result sti
 
 ## Stop reasons
 
-| `stop_reason.type`  | Meaning                                                                                     |
-| :------------------ | :------------------------------------------------------------------------------------------ |
-| `end_turn`          | The turn finished or applied a user interrupt.                                              |
-| `requires_action`   | Paused. Answer the remaining calls in `event_ids`.                                          |
-| `interrupted`       | The harness stopped the turn. Earlier sessions also used this reason after user interrupts. |
-| `retries_exhausted` | The turn failed. A `session.error` precedes it.                                             |
-| `budget_reached`    | The turn stopped on a spend budget.                                                         |
-| `refusal`           | The model refused.                                                                          |
+| `stop_reason.type`   | Meaning                                                                                                |
+| :------------------- | :----------------------------------------------------------------------------------------------------- |
+| `end_turn`           | The turn finished or applied a user interrupt.                                                         |
+| `requires_action`    | Paused. Answer the remaining calls in `event_ids`.                                                     |
+| `interrupted`        | The harness stopped the turn. Earlier sessions also used this reason after user interrupts.            |
+| `retries_exhausted`  | The turn failed. A `session.error` precedes it.                                                        |
+| `budget_reached`     | The known cost of managed model requests reached or exceeded the Session's spend limit.                |
+| `budget_unavailable` | The active limit blocked another managed model request because a settled request has unavailable cost. |
+| `refusal`            | The model refused.                                                                                     |
 
 A partial tool answer is followed by another `requires_action` event with the remaining call IDs. When the last answer is accepted, the turn resumes. An applied interrupt keeps its `user.interrupt` event before the stop.
 
 An output cap marks the reply with `truncated: true` and ends the turn. A queued message starts the next turn. A refusal or budget stop retains queued messages until a new turn starts.
+
+A pending model request receipt can defer another managed request without producing a budget stop event. Both budget stops still capture [Session outputs](/concepts/files#files-from-session-outputs). See [model spend limits](/concepts/sessions#set-a-model-spend-limit) for recovery.
 
 ## session.error
 
