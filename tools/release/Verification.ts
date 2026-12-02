@@ -1455,10 +1455,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		file: suite.harnessAutomations,
 		requiredClauses: AGENT_HARNESSES,
 		promise:
-			"Run the same Automation for each harness with Environment setup, GitHub, skills, uploads, durable Memory, Code Mode, and tool search, enforce tool policy, and read the exact Artifact",
+			"Run the same Automation for each harness with Environment setup, GitHub, skills, uploads, durable Memory, Code Mode, and tool search, enforce tool policy, and read the exact Artifact file and data",
 		surfaces: ["api"],
 		boundary:
-			"Authenticated HTTP, real Workers and containers, scripted providers, a Linux setup script, counted MCP and Git calls, unattended OpenAPI refusal, and independent Memory and Artifact reads.",
+			"Authenticated HTTP, real Workers and containers, scripted providers, a Linux setup script, counted MCP and Git calls, unattended OpenAPI refusal, and independent reads of Memory, Artifact bytes, and the structured Artifact Data row.",
 	},
 	{
 		id: "harness-automation-triggers",
