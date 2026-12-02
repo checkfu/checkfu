@@ -69,6 +69,7 @@ export const HarnessTurnInput = Schema.Struct({
 	system_context: Schema.optionalKey(Schema.String),
 	unattended: Schema.optionalKey(Unattended),
 	last_reply_turn: NonNegativeInt,
+	last_context_turn: Schema.optionalKey(NonNegativeInt),
 	segment: PositiveInt,
 	runtime: Schema.optionalKey(SessionRuntime),
 	published: Schema.optionalKey(Schema.Array(PublishedTurn)),

@@ -2227,6 +2227,97 @@ describe("Sessions", () => {
 		)
 	})
 
+	it.effect(
+		"keeps a refused reply visible and leaves only accepted exchanges in model context",
+		() => {
+			const session = Session.ref("sess_refused_exchange")
+			const first = "Keep the approved context."
+			const accepted = "A".repeat(MAX_MESSAGE_TEXT_LENGTH)
+			const refused = "R".repeat(MAX_MESSAGE_TEXT_LENGTH)
+			const rejectedInput = "This request was refused."
+			const queued = "Continue the approved task."
+			const fresh = "Continue now."
+			const published = [{ turn: 1, user: first, assistant: accepted }]
+			const usage = { input_tokens: 5, output_tokens: 2 }
+			const requestId = (turn: number) => `${turnKey(session.id, turn)}:req:1`
+			const send = (text: string) =>
+				new SendUserMessage({ session_id: session.id, content: messageContent(text) })
+			const started = (turn: number) =>
+				[
+					new SessionStatusRunning({ turn }),
+					new SpanModelRequestStart({ model_request_start_id: requestId(turn) }),
+				] as const
+			const outcome = (text: string, type: "end_turn" | "refusal") => ({
+				thinking: null,
+				text,
+				...usage,
+				stop_reason: { type },
+			})
+			const completed = (turn: number, text: string, type: "end_turn" | "refusal") =>
+				[
+					new AgentMessage({ content: messageContent(text) }),
+					new SpanModelRequestEnd({
+						model_request_start_id: requestId(turn),
+						model_usage: usage,
+						is_error: false,
+					}),
+					new SessionStatusIdle({ stop_reason: { type }, turn, event_ids: "[]" }),
+				] as const
+			return fullStory(
+				Story.clock(t0),
+				Story.given(session, createdEvent),
+				Story.when(send(first)),
+				Story.then(session, new UserMessage({ content: messageContent(first) }), ...started(1)),
+				Story.call(Harness.runTurn, { session_id: session.id, turn: 1, input: [first] }),
+				Story.succeed(Harness.runTurn, outcome(accepted, "end_turn")),
+				Story.then(session, ...completed(1, accepted, "end_turn")),
+				Story.call(OutputsSaver.save, { session_id: session.id, turn: 1 }),
+				Story.succeed(OutputsSaver.save, undefined),
+				Story.when(send(rejectedInput)),
+				Story.then(
+					session,
+					new UserMessage({ content: messageContent(rejectedInput) }),
+					...started(2),
+				),
+				Story.call(Harness.runTurn, { session_id: session.id, turn: 2, input: [rejectedInput] }),
+				Story.when(send(queued)),
+				Story.then(session, new UserMessage({ content: messageContent(queued) })),
+				Story.succeed(Harness.runTurn, outcome(refused, "refusal")),
+				Story.then(session, ...completed(2, refused, "refusal")),
+				Story.view(TurnInput, session, {
+					input: [],
+					unsent: [queued],
+					last_reply_turn: 2,
+					published,
+				}),
+				Story.call(OutputsSaver.save, { session_id: session.id, turn: 2 }),
+				Story.succeed(OutputsSaver.save, undefined),
+				Story.when(send(fresh)),
+				Story.then(session, new UserMessage({ content: messageContent(fresh) }), ...started(3)),
+				Story.call(Harness.runTurn, {
+					session_id: session.id,
+					turn: 3,
+					input: [queued, fresh],
+					last_reply_turn: 2,
+					last_context_turn: 1,
+				}),
+				Story.succeed(Harness.runTurn, outcome("Done.", "end_turn")),
+				Story.then(session, ...completed(3, "Done.", "end_turn")),
+				Story.call(OutputsSaver.save, { session_id: session.id, turn: 3 }),
+				Story.succeed(OutputsSaver.save, undefined),
+				Story.state(session, { _tag: "Idle", turn: 3 }),
+				Story.view(TurnInput, session, {
+					input: [],
+					last_reply_turn: 3,
+					published: [
+						...published,
+						{ turn: 3, user: [queued, fresh].join("\n"), assistant: "Done." },
+					],
+				}),
+			)
+		},
+	)
+
 	it.effect("starts the next turn in the same commit when a queued message drains", () => {
 		const session = Session.ref("sess_turns_drain")
 		const usage = { input_tokens: 1, output_tokens: 1 }
@@ -3730,14 +3821,16 @@ describe("Sessions", () => {
 		const worstCaseText = "\u0000".repeat(MAX_MESSAGE_TEXT_LENGTH)
 		const queued = Array.from({ length: 8 }, () => worstCaseText)
 		const turnInput = [...queued, worstCaseText]
+		const published = [{ turn: 1, user: worstCaseText, assistant: worstCaseText }]
 		const runTurnPayloadBytes = utf8Bytes(
 			JSON.stringify({
 				session_id: worstCaseId,
 				agent_id: worstCaseId,
 				agent_version: 1,
 				environment_id: worstCaseId,
-				turn: 1,
+				turn: 2,
 				input: turnInput,
+				published,
 			}),
 		)
 		const turnInputRowBytes = utf8Bytes(
@@ -3745,9 +3838,11 @@ describe("Sessions", () => {
 				agent_id: worstCaseId,
 				agent_version: 1,
 				environment_id: worstCaseId,
-				turn: 1,
+				turn: 2,
 				input: turnInput,
 				unsent: queued,
+				published,
+				pending_reply: worstCaseText,
 			}),
 		)
 		const successCheckpointBytes = utf8Bytes(
