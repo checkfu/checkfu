@@ -70,7 +70,7 @@ export const BUILTIN_PROVIDERS = [
 		source: "builtin",
 		defaultModel: "openrouter/anthropic/claude-sonnet-5.5",
 		defaultFormat: "openai-completions",
-		formats: ["anthropic-messages", "openai-completions"],
+		formats: ["anthropic-messages", "openai-responses", "openai-completions"],
 		baseUrl: DEFAULT_OPENROUTER_BASE_URL,
 		auth: {
 			...providers.openrouter.auth,

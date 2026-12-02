@@ -1,8 +1,12 @@
-import { isValidModelId, resolveProviderModelPlan } from "./ModelResolution.ts"
+import {
+	isValidModelId,
+	resolveProviderDispatchPlan,
+	resolveProviderModelPlan,
+} from "./ModelResolution.ts"
 import { BUILTIN_PROVIDERS, allProviders, findProvider } from "./Providers.ts"
 import type { BuiltinProviderId } from "./Providers.ts"
 import { DEFAULT_MIN_CONTEXT_WINDOW, MAX_MODEL_ID_LENGTH } from "./Types.ts"
-import type { ProviderSpec, ResolvedModelSpecifier } from "./Types.ts"
+import type { ProviderSpec, ResolvedModelSpecifier, WireFormat } from "./Types.ts"
 
 export {
 	getCloudflareAiGatewayCatalogIndex,
@@ -87,6 +91,19 @@ export const DEFAULT_PROVIDER_MODELS: ReadonlyArray<DefaultProviderModel> = BUIL
 export interface ResolveModelSpecifierOptions {
 	readonly customProviders?: ReadonlyArray<ProviderSpec>
 	readonly minContextWindow?: number
+}
+
+export const supportsProviderDispatchFormat = (
+	selection: Pick<ResolvedModelSpecifier, "provider" | "modelId">,
+	wireFormat: WireFormat,
+	options?: ResolveModelSpecifierOptions,
+): boolean => {
+	const spec = findProvider(selection.provider, options?.customProviders)
+	return (
+		spec !== undefined &&
+		resolveProviderDispatchPlan(spec, selection.modelId, wireFormat, options?.minContextWindow) !==
+			undefined
+	)
 }
 
 export const resolveModelSpecifier = (
