@@ -231,6 +231,63 @@ it("retains an admitted image for private replay without adding it to public too
 	expect(execute).toHaveBeenCalledTimes(1)
 })
 
+it("reopens a resumable script on the same durable call and cannot reinterpret it as an ordinary tool", async () => {
+	const { open, snapshot } = fixture()
+	const began = Promise.withResolvers<void>()
+	const release = Promise.withResolvers<void>()
+	const scriptCall = { ...call, name: "codemode", arguments: { code: "return 42" } }
+	const script = { name: scriptCall.name, server: "", awaits: null, resumable: true as const }
+	const original = open().invoke(
+		request,
+		scriptCall,
+		{
+			...script,
+			execute: async () => {
+				began.resolve()
+				await release.promise
+				return result
+			},
+		},
+		signal(),
+	)
+	try {
+		await began.promise
+		const restored = open(snapshot())
+		expect(restored.ownsResumableCall(request, 1)).toBe(true)
+		expect(restored.ownsResumableCall({ ...request, operationId: "turn:2" }, 1)).toBe(false)
+		const execute = vi.fn(async () => result)
+		await expect(
+			restored.invoke(
+				request,
+				scriptCall,
+				{
+					name: scriptCall.name,
+					server: "",
+					awaits: null,
+					execute,
+				},
+				signal(),
+			),
+		).resolves.toMatchObject({ kind: "result", result: { isError: true } })
+		expect(execute).not.toHaveBeenCalled()
+		await expect(
+			restored.invoke(request, scriptCall, { ...script, execute }, signal()),
+		).resolves.toMatchObject({
+			kind: "result",
+			result,
+		})
+		expect(execute).toHaveBeenCalledExactlyOnceWith(
+			scriptCall.arguments,
+			expect.any(AbortSignal),
+			1,
+		)
+		expect(restored.ownsResumableCall(request, 1)).toBe(false)
+	} finally {
+		release.resolve()
+		await original
+	}
+})
+
 it("parks for a customer result and keeps the first answer through a reopen", async () => {
 	const { open } = fixture()
 	const answer = { type: "result" as const, text: "Order 42 was shipped.", is_error: false }
