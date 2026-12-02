@@ -76,15 +76,6 @@ export const makeTurnExecutor = (
 					),
 				)
 			}
-			if (request.modelCredentialId !== undefined && harness !== DEFAULT_AGENT_HARNESS) {
-				return Effect.succeed(
-					failedHarnessTurn(
-						"managed_provider_unavailable",
-						"The harness cannot use the selected provider credential.",
-						true,
-					),
-				)
-			}
 			return harnessCall(Effect.suspend(() => owner(harness).runTurn(conversation, request))).pipe(
 				Effect.withSpan("TurnExecutor.runTurn"),
 			)

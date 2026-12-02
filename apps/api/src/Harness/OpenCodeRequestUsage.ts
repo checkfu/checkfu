@@ -24,6 +24,7 @@ const decodeObject = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonO
 
 export const openCodeRequestUsage = (options: {
 	readonly endpoint: URL
+	readonly modelFetch?: typeof fetch
 	readonly session: string
 	readonly receipts: ReturnType<typeof makeProviderUsageReceipts>
 	readonly readRequest: (operation: string) => HarnessTurnRequest | undefined
@@ -151,7 +152,7 @@ export const openCodeRequestUsage = (options: {
 				await receipts.beforeDispatch(session_id, request_id)
 				assertActive()
 				dispatched = true
-				const upstream = await fetch(upstreamRequest)
+				const upstream = await (options.modelFetch ?? fetch)(upstreamRequest)
 				if (
 					!upstream.ok ||
 					upstream.body === null ||

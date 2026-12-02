@@ -1,3 +1,4 @@
+import { ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { expect, it, vi } from "vitest"
 import { makeAlternateTurns } from "../src/Harness/AlternateTurns.ts"
@@ -96,6 +97,34 @@ it.each([0, 1.5])("refuses turn %s before opening the runtime or workspace", asy
 		error: { error_type: "invalid_turn", terminal: true },
 	})
 	expect(values.size).toBe(0)
+	expect(enter).not.toHaveBeenCalled()
+	expect(open).not.toHaveBeenCalled()
+})
+
+it("checks credential availability before opening the workspace and replays the same refusal", async () => {
+	const check = vi.fn(async () => false)
+	const open = vi.fn(async () => {
+		throw new Error("A revoked credential must keep the provider driver closed.")
+	})
+	const { enter, turns } = fixture(open, undefined, undefined, {
+		checkModelCredential: check,
+		graceMs: 1000,
+		markNativeCancelled: () => {},
+		reset: async () => {},
+		keepAlive: () => {},
+	})
+	const turn = {
+		...request,
+		modelCredentialId: ProviderCredentialId.make("pcrd_00000000000000000000000000000001"),
+	}
+	const refused = await turns.run(turn)
+	expect(refused).toMatchObject({
+		ok: false,
+		error: { error_type: "model_credential_unavailable", terminal: false },
+	})
+	expect(await turns.recover(turn.operationId)).toEqual(refused)
+	expect(await turns.run(turn)).toEqual(refused)
+	expect(check).toHaveBeenCalledTimes(1)
 	expect(enter).not.toHaveBeenCalled()
 	expect(open).not.toHaveBeenCalled()
 })

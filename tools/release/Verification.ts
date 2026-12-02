@@ -1239,12 +1239,24 @@ export const journeys: ReadonlyArray<Journey> = [
 			"authenticated HTTP, actual Workers and Durable Objects, independent usage reads, and a scripted provider that records outgoing credential use",
 	},
 	{
+		id: "harness-model-credential-custody",
+		feature: "provider-model-binding",
+		group: "provider-turns",
+		file: suite.providerCredentials,
+		requiredClauses: AGENT_HARNESSES,
+		promise:
+			"Use a saved compatible model credential in every harness and refuse a revoked credential before recording another request",
+		surfaces: ["api"],
+		boundary:
+			"Authenticated HTTP, production Workers, Durable Objects and vendor containers, scripted canonical provider endpoints, observed outgoing authentication and independent Session and usage reads.",
+	},
+	{
 		id: "browser-provider-credential-custody",
 		feature: "provider-model-binding",
 		group: "browser",
 		file: suite.browserCredentials,
 		promise:
-			"Save a write-only credential, start a session with it, and explain revocation without recording another model request",
+			"Save a write-only credential, keep it when choosing Codex, and explain revocation without recording another model request",
 		surfaces: ["ui"],
 		boundary:
 			"Chrome, production dashboard and signed-cookie Worker, isolated Alchemy Workers and Durable Objects, independent usage reads, and a provider fixture that records requests",

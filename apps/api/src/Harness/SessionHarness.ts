@@ -537,14 +537,6 @@ export const SessionHarnessLive = boundedHarness(
 						version.model.provider_credential_id === ""
 							? undefined
 							: version.model.provider_credential_id
-					if (modelCredentialId !== undefined && harness !== "pi") {
-						return yield* Effect.fail<TurnFailed>({
-							_tag: "TurnFailed",
-							error_type: "invalid_provider_credential",
-							message: "This agent's dashboard model credential requires the Pi harness.",
-							terminal: true,
-						})
-					}
 
 					const userText = args.input.join("\n")
 					if (userText.length === 0) {

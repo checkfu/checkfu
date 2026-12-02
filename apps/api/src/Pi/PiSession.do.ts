@@ -21,14 +21,8 @@ import * as Schema from "effect/Schema"
 import * as Semaphore from "effect/Semaphore"
 import { ApiWorker, bindApiAs } from "../Api.ts"
 import { Connection } from "../Connection/Connection.do.ts"
-import { ProviderCredentialProvider } from "@checkfu/sdk/Schemas"
-import {
-	MODEL_PROVIDER_HEADER,
-	PROVIDER_CREDENTIAL_REGISTRY,
-} from "../Connection/ProviderCredentialRegistry.ts"
-import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
-import * as HttpServerRequest from "effect/http/HttpServerRequest"
-import * as HttpServerResponse from "effect/http/HttpServerResponse"
+import { makeProviderCredentialClient } from "../Connection/ProviderCredentialClient.ts"
+import { PROVIDER_CREDENTIAL_REGISTRY } from "../Connection/ProviderCredentialRegistry.ts"
 import { placedStub, placement } from "../Placement.ts"
 import { SessionWorkspace } from "../Workspace/SessionWorkspace.do.ts"
 import { workspaceExtension, workspaceToolDeclarations } from "../Workspace/WorkspaceTools.ts"
@@ -83,7 +77,6 @@ class PiSessionHost {
 
 const ADMITTED_EXECUTION = "workspace-execution"
 
-const isManagedProvider = Schema.is(ProviderCredentialProvider)
 const decodeAdmittedExecution = Schema.decodeUnknownSync(Schema.UndefinedOr(PiAdmittedExecution))
 const AGENT_TOOLS = "agent-tools"
 const UNATTENDED = "unattended"
@@ -286,40 +279,20 @@ export const PiSessionLive = PiSession.make(
 					return true
 				}
 				const connectionStub = placedStub(connections, where)
-				const providerStore = () => connectionStub(PROVIDER_CREDENTIAL_REGISTRY)
+				const modelCredentials = makeProviderCredentialClient(() =>
+					connectionStub(PROVIDER_CREDENTIAL_REGISTRY),
+				)
 				const managedProviderFetch = (provider: string): typeof fetch | undefined => {
 					const execution = admittedExecution()
 					const binding = execution?.modelCredential
 					if (execution === undefined || binding === undefined) {
 						return undefined
 					}
-					return (input, init) => {
-						const request = new Request(input, init)
-						if (
-							!isManagedProvider(provider) ||
-							binding.provider !== provider ||
-							currentOperationId() !== execution.operationId ||
-							request.signal.aborted
-						) {
-							return Promise.resolve(
-								new Response("This turn cannot use the selected provider credential.", {
-									status: 403,
-								}),
-							)
-						}
-						const headers = new Headers(request.headers)
-						headers.set(CREDENTIAL_HEADER, binding.id)
-						headers.set(MODEL_PROVIDER_HEADER, provider)
-						return runPromise(
-							providerStore()
-								.fetch(HttpServerRequest.fromWeb(new Request(request, { headers })))
-								.pipe(
-									Effect.map((response) => HttpServerResponse.toWeb(response)),
-									Effect.orDie,
-								),
-							{ signal: request.signal },
-						)
-					}
+					return modelCredentials.fetch(
+						binding.id,
+						provider,
+						() => binding.provider === provider && currentOperationId() === execution.operationId,
+					)
 				}
 				let mcp: SessionMcp | undefined
 				const loadMcp = async (): Promise<SessionMcp> => {
@@ -486,9 +459,7 @@ export const PiSessionLive = PiSession.make(
 				)
 				const backend: PiDurableBackend = {
 					...harnessBackend,
-					hasModelCredential: async (id, provider) =>
-						(await runPromise(providerStore().getProviderCredential(id).pipe(Effect.orDie)))
-							?.provider === provider,
+					hasModelCredential: modelCredentials.has,
 					enterPreviewSegment: (operationId, segment) => {
 						const current = admittedExecution()
 						if (current?.operationId === operationId && current.segment < segment) {

@@ -21,6 +21,7 @@ export const openDeepSeek = async (options: {
 	readonly startPreview?: StartRuntimePreview
 	readonly apiKey: string | null
 	readonly baseUrl: string | null
+	readonly modelFetch?: typeof fetch
 	readonly usage: {
 		readonly session: string
 		readonly receipts: ReturnType<typeof makeDeepSeekReceipts>
@@ -59,6 +60,7 @@ export const openDeepSeek = async (options: {
 				provider,
 				model: request.modelId,
 				active,
+				...(options.modelFetch === undefined ? {} : { modelFetch: options.modelFetch }),
 			}),
 	})
 	return {

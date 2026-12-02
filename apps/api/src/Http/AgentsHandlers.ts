@@ -1,6 +1,7 @@
 import { ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
 import {
+	harnessModelProvider,
 	managedModelToolConflict,
 	resolveHarnessModel,
 	supportsHarnessModel,
@@ -288,13 +289,20 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				}
 				const credentialId = model.provider_credential_id
 				if (credentialId !== undefined && credentialId !== null) {
-					if (harness !== "pi") {
-						return yield* reject(400, "Choose the Pi harness to use a dashboard model credential.")
+					const provider =
+						target === null
+							? undefined
+							: harnessModelProvider(harness, target.provider, target.modelId)
+					if (provider === undefined) {
+						return yield* reject(
+							400,
+							"Select a Checkfu-managed model to use a saved model credential.",
+						)
 					}
 					const registry = yield* ProviderCredentialRegistry
 					const credential =
 						registry === null ? null : yield* registry.getProviderCredential(credentialId)
-					if (credential === null || credential.provider !== target?.provider) {
+					if (credential === null || credential.provider !== provider) {
 						return yield* reject(400, "Select an active credential for the model's provider.")
 					}
 				}

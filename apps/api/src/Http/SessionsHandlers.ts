@@ -3,6 +3,7 @@ import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegi
 import { SelectSessionRuntime } from "@checkfu/domain/Session/SelectSessionRuntime.command"
 import { isAgentHarness, normalizeAgentModel } from "@checkfu/sdk/AgentInput"
 import {
+	harnessModelProvider,
 	managedModelToolConflict,
 	resolveHarnessModel,
 	supportsHarnessModel,
@@ -1108,13 +1109,13 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								? null
 								: yield* registry.getProviderCredential(ProviderCredentialId.make(credentialId))
 						if (
-							harness !== "pi" ||
 							credential === null ||
-							credential.provider !== resolved.provider
+							credential.provider !==
+								harnessModelProvider(harness, resolved.provider, resolved.modelId)
 						) {
 							return yield* reject(
 								400,
-								"Choose a Pi model that uses the Agent's active provider credential.",
+								"Choose a model that uses the Agent's active provider credential.",
 							)
 						}
 					}
