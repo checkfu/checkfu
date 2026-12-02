@@ -6,6 +6,7 @@ import { once } from "node:events"
 import { createServer } from "node:http"
 import { text } from "node:stream/consumers"
 import { pipeline } from "node:stream/promises"
+import { setTimeout as delay } from "node:timers/promises"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
@@ -162,6 +163,8 @@ const credentialHarnesses = {
 
 const credentialReply = "The saved credential was used."
 const customModelTool = "checkfu_generate_text"
+const configuredGatewayPrompt = (harness: AgentHarness) =>
+	`Confirm the configured gateway route for ${harness}.`
 
 it(
 	"uses each agent's chosen key and refuses a revoked key before another request",
@@ -332,8 +335,11 @@ describe("Agent model credentials through public clients", () => {
 			kind: "reply",
 			text: `Echo: ${request.lastUserText}`,
 		}))
-		messages = await startScriptedMessagesServer(({ model, path }) => ({
+		messages = await startScriptedMessagesServer(({ model, path, body }) => ({
 			text: credentialReply,
+			...(body.includes(configuredGatewayPrompt("antigravity"))
+				? { waitForChatUsage: delay(3000) }
+				: {}),
 			...(model === deepSeekWireModel && path?.endsWith("/messages") === true
 				? {
 						usageFrames: {
@@ -646,15 +652,26 @@ describe("Agent model credentials through public clients", () => {
 			})
 			const priorResponses = provider.requests.length
 			const priorMessages = messages.calls.length
-			const prompt = `Confirm the configured gateway route for ${harness}.`
+			const prompt = configuredGatewayPrompt(harness)
 			const usesResponses = path === "/v1/responses"
 			const route = model.replace(/^checkfu\//u, "")
 			const separator = route.indexOf("/")
 			const expectedModel = route.slice(separator + 1)
 			const expectedProvider = route.slice(0, separator)
-			expect(await api.replyAfterTurn(session.id, prompt, 1)).toBe(
-				usesResponses ? `Echo: ${prompt}` : credentialReply,
-			)
+			const sent = await api.apiJson(`/v1/sessions/${session.id}/events`, {
+				method: "POST",
+				body: { events: [userMessage(prompt)] },
+			})
+			expect(sent.status).toBe(200)
+			await expect
+				.poll(
+					async () =>
+						(await api.listAllEvents(session.id))
+							.filter(({ type }) => type === "agent.message")
+							.map(({ content }) => content?.[0]?.text),
+					{ timeout: 75_000, message: `Wait for the configured ${harness} gateway reply` },
+				)
+				.toEqual([usesResponses ? `Echo: ${prompt}` : credentialReply])
 			if (usesResponses) {
 				expect(provider.requests.slice(priorResponses)).toMatchObject([
 					{
@@ -672,23 +689,33 @@ describe("Agent model credentials through public clients", () => {
 					},
 				])
 			}
+			const receiptReadStarted = performance.now()
 			await expect
-				.poll(async () => (await api.apiJson(`/v1/sessions/${session.id}/usage/requests`)).body)
-				.toMatchObject({
-					data: [
-						{
-							provider: expectedProvider,
-							model: expectedModel,
-							status: "settled",
-							turn: 1,
-							usage: {
-								input_tokens: usesResponses ? 12 : 19,
-								output_tokens: usesResponses ? 6 : 7,
-							},
-						},
-					],
-					next_page: null,
+				.poll(() => api.apiJson(`/v1/sessions/${session.id}/usage/requests`), {
+					timeout: 30_000,
+					message: `Wait for the settled ${harness} gateway receipt in Session ${session.id}`,
 				})
+				.toMatchObject({
+					status: 200,
+					body: {
+						data: [
+							{
+								provider: expectedProvider,
+								model: expectedModel,
+								status: "settled",
+								turn: 1,
+								usage: {
+									input_tokens: usesResponses ? 12 : 19,
+									output_tokens: usesResponses ? 6 : 7,
+								},
+							},
+						],
+						next_page: null,
+					},
+				})
+			Object.assign(task.meta, {
+				gatewayReceiptReadMs: Math.round(performance.now() - receiptReadStarted),
+			})
 		},
 	)
 
