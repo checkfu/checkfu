@@ -22,7 +22,7 @@ import { AutomationId, automationRunId } from "@checkfu/domain/Automation/Automa
 import { AUTOMATION_CAPACITY } from "@checkfu/domain/Automation/AutomationCapacity.id"
 import { AutomationCapacityScope } from "./AutomationCapacityScope.ts"
 import { AutomationRunView } from "@checkfu/domain/Automation/AutomationRunView.view"
-import { pendingRun } from "@checkfu/domain/Automation/AutomationRunLedger"
+import { pendingRun, pendingRunNumbers } from "@checkfu/domain/Automation/AutomationRunLedger"
 import {
 	AutomationRunControl,
 	executionDeadlineReached,
@@ -563,42 +563,6 @@ const RUN_HISTORY_BATCH_SIZE = 50
 const RUN_HISTORY_MAX_BATCHES = 4
 
 type ActiveRunStatus = "queued" | "running" | "waiting"
-
-function* pendingRunNumbers(
-	state: AutomationState,
-	after: number | undefined,
-	order: "asc" | "desc",
-) {
-	if (state.reported >= state.runs) {
-		return
-	}
-	// The ledger appends run numbers in order. Older snapshots store the same sequence as a suffix.
-	const pending = state.pending_runs
-	const count = pending?.length ?? state.runs - state.reported
-	const at = (index: number) => pending?.[index] ?? state.reported + index + 1
-	let first = 0
-	let end = count
-	if (after !== undefined) {
-		while (first < end) {
-			const middle = first + Math.floor((end - first) / 2)
-			const run = at(middle)
-			if (run < after || (order === "asc" && run === after)) {
-				first = middle + 1
-			} else {
-				end = middle
-			}
-		}
-	}
-	if (order === "asc") {
-		for (let index = first; index < count; index += 1) {
-			yield at(index)
-		}
-	} else {
-		for (let index = (after === undefined ? count : first) - 1; index >= 0; index -= 1) {
-			yield at(index)
-		}
-	}
-}
 
 const runEvent = {
 	started: { _tag: "automation.run_started" },

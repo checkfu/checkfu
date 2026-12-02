@@ -65,7 +65,11 @@ export const AutomationState = Schema.Struct({
 	runs: NonNegativeInt,
 	reported: NonNegativeInt,
 	routed: Schema.optionalKey(NonNegativeInt),
-	pending_runs: Schema.optionalKey(Schema.Array(PositiveInt)),
+	pending_runs: Schema.optionalKey(
+		Schema.Array(
+			Schema.Union([PositiveInt, Schema.Struct({ first: PositiveInt, last: PositiveInt })]),
+		),
+	),
 	routed_runs: Schema.optionalKey(Schema.Array(PositiveInt)),
 	recent_firings: Schema.optionalKey(Schema.Array(NonNegativeInt)),
 	last_scheduled_at: NonNegativeInt,
