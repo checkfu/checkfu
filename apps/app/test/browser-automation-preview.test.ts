@@ -268,7 +268,7 @@ it.skipIf(!required && !chrome)(
 									)
 								}, "the committed manual run")
 								assert.ok(run.session_id)
-								const session = "/sessions/" + run.session_id
+								const session = `/sessions/${run.session_id}?from=${encodeURIComponent(`/automations/${id}/runs/${run.run}`)}`
 								await until(
 									() =>
 										evaluate<boolean>(`

@@ -12,7 +12,7 @@ import { AsyncResult } from "effect/reactivity"
 import { errorMessage, signedIn, signOut } from "../api.ts"
 import type { CatalogKind } from "../pages/Catalog.ts"
 import { artifactSearch } from "../page-search.ts"
-import { returnTo, sessionListReturn, signInSearch } from "../return-to.ts"
+import { returnTo, signInSearch } from "../return-to.ts"
 import { hrefWith, Navigate } from "./Navigation.ts"
 import { DashboardRoute } from "./routes.ts"
 
@@ -33,6 +33,9 @@ const NewAutomation = Component.lazy("NewAutomation", () =>
 )
 const Automation = Component.lazy("Automation", () =>
 	import("../pages/Automation.ts").then(({ Automation }) => Automation),
+)
+const AutomationRun = Component.lazy("AutomationRun", () =>
+	import("../pages/AutomationRun.ts").then(({ AutomationRun }) => AutomationRun),
 )
 const Catalog = Component.lazy("Catalog", () =>
 	import("./NativeCatalog.ts").then(({ NativeCatalog }) => NativeCatalog),
@@ -484,8 +487,10 @@ export const Dashboard = Html.component({
 					}
 					case "Automation":
 						return Automation(h, { key: route.params.id, props: route.params, fallback })
+					case "AutomationRun":
+						return AutomationRun(h, { props: route.params, fallback })
 					case "SessionDetail": {
-						const from = sessionListReturn(route.search.from)
+						const from = route.search.from
 						return SessionDetail(h, {
 							key: route.params.sessionId,
 							props: {

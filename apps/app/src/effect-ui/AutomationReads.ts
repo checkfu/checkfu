@@ -40,12 +40,18 @@ export class GetAutomation extends Query.Service<GetAutomation>()("dashboard/Get
 	)
 }
 
-export class GetRequestedRun extends Query.Service<GetRequestedRun>()("dashboard/GetRequestedRun", {
-	args: { ...Id.fields, run: Schema.Finite },
-	success: Run,
-	error: CollectionError,
-	staleTime: 0,
-}) {
+export class GetAutomationRun extends Query.Service<GetAutomationRun>()(
+	"dashboard/GetAutomationRun",
+	{
+		args: { ...Id.fields, run: Schema.Finite },
+		success: Schema.Struct({
+			...Run.fields,
+			agent: Schema.Struct({ id: Schema.String, version: Schema.Finite }),
+		}),
+		error: CollectionError,
+		staleTime: 0,
+	},
+) {
 	static readonly layer = this.toLayer(({ id, run }) =>
 		Effect.tryPromise({
 			try: (signal) =>
@@ -112,7 +118,7 @@ export class ReloadAutomationRuns extends Command.Service<ReloadAutomationRuns>(
 		args: { ...Id.fields, run: Schema.optionalKey(Schema.Finite) },
 		invalidates: ({ id, run }) => [
 			...automationRunHistoryEntries(id),
-			...(run === undefined ? [] : [GetRequestedRun.entry({ id, run })]),
+			...(run === undefined ? [] : [GetAutomationRun.entry({ id, run })]),
 		],
 	},
 ) {

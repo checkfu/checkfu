@@ -18,12 +18,17 @@ import {
 	settled,
 } from "../api.ts"
 import { firingLabel, messageOf } from "../automation-labels.ts"
+import {
+	automationPath,
+	automationRunPath,
+	automationRunSessionPath,
+} from "../automation-run-path.ts"
 import { GetAgent } from "../effect-ui/AgentReads.ts"
 import { Automation as AutomationData } from "../effect-ui/AutomationData.ts"
 import {
 	automationRunHistoryEntries,
 	GetAutomation,
-	GetRequestedRun,
+	GetAutomationRun,
 	ListAutomationRuns,
 	ReloadAutomation,
 	ReloadAutomationRuns,
@@ -112,7 +117,6 @@ const Message = UiSchema.TaggedEnum({
 })
 type Message = typeof Message.Type
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
-const automationHref = (id: string) => `/automations/${encodeURIComponent(id)}`
 
 class ApplyAction extends Command.Service<ApplyAction>()("dashboard/ApplyAutomationAction", {
 	args: Change,
@@ -245,7 +249,7 @@ export const Automation = Html.component({
 			dropPrevious: true,
 		},
 		requested: {
-			query: GetRequestedRun,
+			query: GetAutomationRun,
 			args: ({ props, model }) =>
 				model.edit === null && model.queuedRun !== null
 					? { id: props.id, run: model.queuedRun }
@@ -365,7 +369,7 @@ export const Automation = Html.component({
 				signedOut
 					? $.evolve({ pending: false }).run(
 							Navigate.make({
-								href: hrefWith("/sign-in", signInSearch(automationHref($.props.id))),
+								href: hrefWith("/sign-in", signInSearch(automationPath($.props.id))),
 								replace: true,
 							}),
 						)
@@ -446,7 +450,11 @@ export const Automation = Html.component({
 												? "No failed starts."
 												: "No runs opened a session.",
 								columns: [
-									{ key: "run", heading: "Run", cell: ({ run }) => `#${run}` },
+									{
+										key: "run",
+										heading: "Run",
+										cell: ({ run }) => link(automationRunPath(automation.id, run), `#${run}`),
+									},
 									{
 										key: "trigger",
 										heading: "Trigger",
@@ -464,10 +472,13 @@ export const Automation = Html.component({
 									{
 										key: "session",
 										heading: "Session",
-										cell: ({ session_id, error }) =>
+										cell: ({ run, session_id, error }) =>
 											session_id === null
 												? h.span.attrs(sx(ui.muted)).children(error?.message ?? "No session")
-												: link(`/sessions/${encodeURIComponent(session_id)}`, "Open session"),
+												: link(
+														automationRunSessionPath(session_id, automation.id, run),
+														"Open session",
+													),
 									},
 									{
 										key: "when",
@@ -516,7 +527,7 @@ export const Automation = Html.component({
 				valueOf(h.queries.requested) ?? runs?.items.find(({ run }) => run === queued)
 			const sessionPath =
 				requested?.status === "started" && requested.session_id !== null
-					? `/sessions/${encodeURIComponent(requested.session_id)}`
+					? automationRunSessionPath(requested.session_id, automation.id, requested.run)
 					: null
 			return h.div.children(
 				model.receipt === null
@@ -590,6 +601,9 @@ export const Automation = Html.component({
 													Message.Link({ href: sessionPath }),
 													"outline",
 												).children("Open session"),
+										requested === undefined
+											? null
+											: link(automationRunPath(automation.id, requested.run), "View run"),
 									),
 							])
 						: null,
@@ -705,7 +719,7 @@ export const Automation = Html.component({
 	.pipe(
 		Component.provide([
 			GetAutomation.layer,
-			GetRequestedRun.layer,
+			GetAutomationRun.layer,
 			ListAutomationRuns.layer,
 			ReloadAutomation.layer,
 			GetAgent.layer,

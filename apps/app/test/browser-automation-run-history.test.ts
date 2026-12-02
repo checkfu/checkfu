@@ -10,7 +10,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"finds a failed start beyond the newest page and keeps older successful runs scoped to the same automation",
+	"opens exact saved runs, returns from their Sessions, and acknowledges new runs before history catches up",
 	{ timeout: 80_000, tags: ["acceptance", "browser-automation-run-history"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to verify automation run history in Chrome")
@@ -78,7 +78,11 @@ it.skipIf(!required && !chrome)(
 						const newest = await run(automation.id)
 						expect(newest.status).toBe("started")
 
-						const endpoint = `/v1/automations/${automation.id}`
+						const historyPath = `/automations/${automation.id}`
+						const runPath = (run: number) => `${historyPath}/runs/${run}`
+						const sessionPath = (session: string | null, run: number) =>
+							`/sessions/${session}?from=${encodeURIComponent(runPath(run))}`
+						const endpoint = `/v1${historyPath}`
 						let accepted: { readonly run: number; readonly session_id: string } | undefined
 						let runPosts = 0
 						let detailLookups = 0
@@ -93,7 +97,11 @@ it.skipIf(!required && !chrome)(
 								accepted = (await response.clone().json()) as NonNullable<typeof accepted>
 								return response
 							}
-							if (request.method === "GET" && url.pathname.startsWith(endpoint + "/runs/")) {
+							if (
+								request.method === "GET" &&
+								accepted !== undefined &&
+								url.pathname === endpoint + "/runs/" + accepted.run
+							) {
 								detailLookups++
 								await runDetails.promise
 							}
@@ -141,6 +149,24 @@ it.skipIf(!required && !chrome)(
 									})()`),
 									).toBe(true)
 								}
+								const clickLink = (href: string) =>
+									until(
+										() =>
+											evaluate<boolean>(`[...document.querySelectorAll("main a")].some(link => {
+											if (link.getAttribute("href") !== ${JSON.stringify(href)}) return false
+											link.click()
+											return true
+										})`),
+										href,
+									)
+								const openRun = (number: number) =>
+									until(
+										() =>
+											evaluate<boolean>(`location.pathname === ${JSON.stringify(runPath(number))} &&
+											document.querySelector('main h1')?.textContent.trim() === ${JSON.stringify(`Run #${number}`)} &&
+											document.querySelector('[aria-label="Run details"]') !== null`),
+										`the durable details for run #${number}`,
+									)
 								const rows = () =>
 									evaluate<
 										ReadonlyArray<{
@@ -167,9 +193,11 @@ it.skipIf(!required && !chrome)(
 										`visible runs ${expected.join(", ")}`,
 									)
 								}
-								await send("Page.navigate", { url: `${origin}/automations/${automation.id}` })
+								await send("Page.navigate", { url: origin + runPath(first.run) })
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
+								await openRun(first.run)
+								await clickLink(historyPath)
 								await seeRuns(newest.run)
 								await choose("failed")
 								expect(await seeRuns(failed.run)).toEqual([
@@ -190,7 +218,58 @@ it.skipIf(!required && !chrome)(
 								await click("Older runs")
 								expect(
 									(await seeRuns(newest.run, first.run)).map(({ session }) => session),
-								).toEqual([`/sessions/${newest.session_id}`, `/sessions/${first.session_id}`])
+								).toEqual([
+									sessionPath(newest.session_id, newest.run),
+									sessionPath(first.session_id, first.run),
+								])
+								await clickLink(runPath(first.run))
+								await openRun(first.run)
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.activeElement === document.querySelector('main h1')`,
+										),
+									"keyboard focus on the run heading",
+								)
+								expect(
+									await evaluate<boolean>(`[...document.querySelectorAll('[aria-label="Run details"] a')]
+									.some(link => link.getAttribute("href") === ${JSON.stringify(`/agents/${first.agent.id}?version=${first.agent.version}`)})`),
+								).toBe(true)
+								expect(
+									await evaluate<string>(
+										`document.querySelector('[aria-label="Run details"] time').dateTime`,
+									),
+								).toBe(first.created_at)
+								const olderSession = sessionPath(first.session_id, first.run)
+								await clickLink(olderSession)
+								await until(
+									() =>
+										evaluate<boolean>(`location.pathname + location.search === ${JSON.stringify(olderSession)} &&
+										document.querySelector('[aria-label="Session transcript"]')?.innerText.includes("Review the reading list.")`),
+									"the selected older run's Session",
+								)
+								await send("Page.navigate", { url: origin + olderSession })
+								await clickLink(runPath(first.run))
+								await openRun(first.run)
+								await send("Page.navigate", {
+									url: `${origin}/automations/${other.id}/runs/${newest.run}`,
+								})
+								await until(
+									() =>
+										evaluate<boolean>(`document.querySelector('main [role="alert"]')
+										?.textContent.includes("This run could not be found.")`),
+									"the same run number scoped to a different Automation",
+								)
+								await clickLink(`/automations/${other.id}`)
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.querySelector('main h1')?.textContent === "Unrelated review"`,
+										),
+									"the parent Automation from a missing run",
+								)
+								await send("Page.navigate", { url: origin + historyPath })
+								await seeRuns(newest.run)
 								await choose("failed")
 								await seeRuns(failed.run)
 								await click("Run now")
@@ -206,7 +285,7 @@ it.skipIf(!required && !chrome)(
 								expect(receipt.run).toBe(newest.run + 1)
 								await until(() => detailLookups > 0, "the exact run lookup")
 								runDetails.resolve()
-								const requestedSession = `/sessions/${receipt.session_id}`
+								const requestedSession = sessionPath(receipt.session_id, receipt.run)
 								await until(
 									() =>
 										evaluate<boolean>(`document.querySelector('[aria-label="Latest requested run"] a')
@@ -234,7 +313,7 @@ it.skipIf(!required && !chrome)(
 								const saved = await owner.automations.runs.retrieve(automation.id, newest.run + 1)
 								expect(saved).toMatchObject({ status: "started", trigger: { type: "manual" } })
 								expect(saved.session_id).toBe(receipt.session_id)
-								expect(manual?.session).toBe(`/sessions/${saved.session_id}`)
+								expect(manual?.session).toBe(sessionPath(saved.session_id, saved.run))
 								await until(
 									() =>
 										evaluate<boolean>(`(() => {
@@ -247,7 +326,7 @@ it.skipIf(!required && !chrome)(
 								)
 								await until(
 									() =>
-										evaluate<boolean>(`location.pathname === ${JSON.stringify(requestedSession)} &&
+										evaluate<boolean>(`location.pathname + location.search === ${JSON.stringify(requestedSession)} &&
 											document.querySelector('[aria-label="Session transcript"]')?.innerText.includes("Review the reading list.")`),
 									"the transcript for the exact acknowledged run",
 								)
@@ -279,12 +358,19 @@ it.skipIf(!required && !chrome)(
 									readonly hasLink: boolean
 								}>(`(() => {
 									const result = document.querySelector(${JSON.stringify(failureCard)})
-									return { text: result.textContent, hasLink: result.querySelector("a") !== null }
+									return { text: result.querySelector("span").textContent, hasLink: result.querySelector('a[href^="/sessions/"]') !== null }
 								})()`)
 								expect(reported).toEqual({
 									text: `Run #${refused.run} failed to start. ${failure.error?.message}`,
 									hasLink: false,
 								})
+								await clickLink(runPath(refused.run))
+								await openRun(refused.run)
+								expect(
+									await evaluate<string>(
+										`document.querySelector('[aria-label="Run details"] [role="alert"]').textContent`,
+									),
+								).toBe(failure.error?.message)
 								expect(runPosts).toBe(2)
 							}),
 						)
