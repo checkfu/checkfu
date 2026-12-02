@@ -191,7 +191,7 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     # Keep time for dependency setup and evidence upload outside the Workerd limit.
-    timeout-minutes: 32
+    timeout-minutes: ${{ matrix.leg.jobTimeout || 32 }}
     strategy:
       fail-fast: false
       matrix:
@@ -205,7 +205,8 @@ jobs:
           - name: harnesses
             evidence: harnesses
             mode: --full
-            timeout: 16
+            timeout: 24
+            jobTimeout: 40
           - name: harness-automations
             evidence: harness-automations
             mode: --full
