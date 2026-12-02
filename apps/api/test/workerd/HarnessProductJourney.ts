@@ -191,10 +191,22 @@ const handoffSteps: ReadonlyArray<Step> = [
 				let refused = false;
 				try { await tools.mcp__orders__lookup({}) } catch { refused = true }
 				if (!refused) throw new Error("Script could use a tool requiring approval.")
+				store("handoff-report", report)
 				return ${JSON.stringify(scriptResult)}
 			`,
 		},
 		expected: scriptResult,
+	},
+	{
+		name: "codemode",
+		input: {
+			code: `
+				const report = load("handoff-report")
+				if (report?.status !== "ready" || report.count !== 42) throw new Error("Missing saved report.")
+				return "Saved report has " + report.count + " entries."
+			`,
+		},
+		expected: "Saved report has 42 entries.",
 	},
 	{
 		name: "write",
@@ -492,7 +504,7 @@ export const runProductJourney = async (
 	expect(stop, JSON.stringify(events)).toBe("end_turn")
 	expect(events.filter(({ type }) => type === "session.error")).toEqual([])
 	const toolUses = events.filter(({ type }) => type === "agent.tool_use")
-	expect(toolUses.filter(({ name }) => name === "codemode")).toHaveLength(1)
+	expect(toolUses.filter(({ name }) => name === "codemode")).toHaveLength(2)
 	expect(
 		toolUses.filter(({ name, input }) => name === "write" && input?.["path"] === scriptPath),
 	).toEqual([])

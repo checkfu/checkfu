@@ -28,6 +28,7 @@ type ActionStorage = Pick<Storage, "sync" | "transactionSync"> & {
 }
 
 export type ManagedToolResult = HarnessToolResult & { readonly truncated?: true }
+type CommitToolResult = () => ManagedToolResult
 
 export interface ManagedTool {
 	readonly name: string
@@ -38,7 +39,7 @@ export interface ManagedTool {
 		arguments_: Schema.JsonObject,
 		signal: AbortSignal,
 		taskId: number,
-	) => Promise<ManagedToolResult>
+	) => Promise<ManagedToolResult | CommitToolResult>
 }
 
 type ToolTarget = ManagedTool & { readonly workspace?: true }
@@ -392,6 +393,16 @@ export const makeHarnessToolActions = (
 			const output = await execute(input, signal, taskId).catch(() =>
 				row.tool.workspace ? unknownResult() : toolError("The tool could not complete."),
 			)
+			if (typeof output === "function") {
+				// A script's saved values and its completed action must survive or roll back together.
+				return storage.transactionSync(() =>
+					finish(
+						id,
+						row,
+						signal.aborted || isCancelled(request.operationId) ? unknownResult() : output(),
+					),
+				)
+			}
 			return finish(id, row, output)
 		})().finally(() => executing.delete(id))
 		executing.set(id, running)
