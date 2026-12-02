@@ -196,9 +196,14 @@ export const enterDashboardKey = async (
 	await send("Input.insertText", { text: key })
 }
 
+type ChromeTab = Awaited<ReturnType<typeof openDevtools>>
+
 export const withChrome = async <A>(
 	executable: string,
-	run: (browser: Awaited<ReturnType<typeof openDevtools>>, version: string) => Promise<A>,
+	run: (
+		browser: ChromeTab & { readonly openTab: (url: string) => Promise<ChromeTab> },
+		version: string,
+	) => Promise<A>,
 	options: { readonly arguments?: ReadonlyArray<string> } = {},
 ): Promise<A> => {
 	const directory = await mkdtemp(join(tmpdir(), "checkfu-chrome-"))
@@ -225,7 +230,7 @@ export const withChrome = async <A>(
 		})
 		child.once("exit", () => resolve())
 	})
-	let browser: Awaited<ReturnType<typeof openDevtools>> | undefined
+	const tabs: Array<ChromeTab> = []
 	try {
 		const port = await until(
 			async () => {
@@ -267,22 +272,29 @@ export const withChrome = async <A>(
 				label,
 				BROWSER_START_MS,
 			)
-		const page = await inspect<{ readonly type: string; readonly webSocketDebuggerUrl: string }>(
-			"/json/new?about:blank",
-			"the browser's page",
-			(entry) => entry.type === "page" && typeof entry.webSocketDebuggerUrl === "string",
-			"PUT",
-		)
-		browser = await openDevtools(page.webSocketDebuggerUrl)
+		const openTab = async (url: string) => {
+			const page = await inspect<{ readonly type: string; readonly webSocketDebuggerUrl: string }>(
+				"/json/new?" + encodeURIComponent(url),
+				"the browser's page",
+				(entry) => entry.type === "page" && typeof entry.webSocketDebuggerUrl === "string",
+				"PUT",
+			)
+			const tab = await openDevtools(page.webSocketDebuggerUrl)
+			tabs.push(tab)
+			await tab.send("Page.enable")
+			return tab
+		}
+		const browser = await openTab("about:blank")
 		const version = await inspect<{ readonly Browser: string }>(
 			"/json/version",
 			"the browser's version",
 			(body) => typeof body.Browser === "string",
 		)
-		await browser.send("Page.enable")
-		return await run(browser, version.Browser)
+		return await run({ ...browser, openTab }, version.Browser)
 	} finally {
-		browser?.close()
+		for (const tab of tabs) {
+			tab.close()
+		}
 		child.kill("SIGTERM")
 		await Promise.race([exited, delay(2000, undefined, { ref: false })])
 		if (child.exitCode === null && child.signalCode === null) {

@@ -1403,18 +1403,55 @@ export const buildPiProvider = (
 			apiMap[format] = streams
 			continue
 		}
-		const optionsFor = <TOptions extends { readonly fetch?: typeof fetch }>(
+		const canonicalConfig =
+			(config.baseUrlOverrides?.[spec.id] ?? null) === null
+				? config
+				: { ...config, baseUrlOverrides: { ...config.baseUrlOverrides, [spec.id]: null } }
+		const canonicalWireOptions =
+			canonicalConfig === config
+				? wireOptions
+				: providerWireOptions(
+						spec,
+						format,
+						resolveProviderBaseUrl(spec, canonicalConfig),
+						canonicalConfig,
+					)
+		const canonicalStreams =
+			canonicalConfig === config
+				? streams
+				: wrapCloudflareStreams(
+						wrapCustomAuthStreams(
+							createWireFormatStreams(format, canonicalWireOptions),
+							spec,
+							format,
+						),
+						spec,
+						canonicalConfig,
+					)
+		const route = <TOptions extends { readonly fetch?: typeof fetch }>(
+			model: Model<Api>,
 			options: TOptions | undefined,
 		) => {
 			const transport = managed(spec.id)
-			return transport === undefined
-				? options
-				: { ...options, fetch: transport, apiKey: PLACEHOLDER_SDK_API_KEY }
+			if (transport === undefined) {
+				return { streams, model, options }
+			}
+			const baseUrl = canonicalWireOptions.expectedBaseUrl
+			return {
+				streams: canonicalStreams,
+				model: baseUrl === undefined || model.baseUrl === baseUrl ? model : { ...model, baseUrl },
+				options: { ...options, fetch: transport, apiKey: PLACEHOLDER_SDK_API_KEY },
+			}
 		}
 		apiMap[format] = {
-			stream: (model, context, options) => streams.stream(model, context, optionsFor(options)),
-			streamSimple: (model, context, options) =>
-				streams.streamSimple(model, context, optionsFor(options)),
+			stream: (model, context, options) => {
+				const target = route(model, options)
+				return target.streams.stream(target.model, context, target.options)
+			},
+			streamSimple: (model, context, options) => {
+				const target = route(model, options)
+				return target.streams.streamSimple(target.model, context, target.options)
+			},
 		}
 	}
 	const provider = createProvider<WireFormat>({

@@ -10,6 +10,7 @@ import { checkfu } from "../src/api.ts"
 import type { JsonAutomationRun } from "../src/api.ts"
 import { BrowserHost } from "@effect/ui/html"
 import { Automation } from "../src/pages/Automation.ts"
+import { readCatalogPage } from "../src/effect-ui/catalog-queries.ts"
 import { NewAutomation } from "../src/pages/NewAutomation.ts"
 import {
 	button,
@@ -114,6 +115,31 @@ it("continues through sparse Automation inventory pages to the scheduled row", a
 		expect(reads).toEqual([null, next, last])
 	} finally {
 		await page.unmount()
+	}
+})
+
+it("shares the same date formatters across a fetched Automation page", async () => {
+	const data = Array.from({ length: 100 }, (_, index) => ({
+		...automation,
+		id: `auto_${index + 1}`,
+		upcoming_runs_at: [new Date(Date.UTC(2027, 0, 1, 9, index)).toISOString()],
+	}))
+	stubApi(() => ({ body: { data, next_page: null } }))
+	const DateTimeFormat = Intl.DateTimeFormat
+	function measuredDateTimeFormat(...args: Parameters<typeof DateTimeFormat>) {
+		return new DateTimeFormat(...args)
+	}
+	const constructors = vi.spyOn(Intl, "DateTimeFormat").mockImplementation(measuredDateTimeFormat)
+	try {
+		const page = await readCatalogPage("automations", undefined, new AbortController().signal)
+		expect(page.rows).toHaveLength(100)
+		expect(page.rows[99]?.cells[2]).toMatchObject({
+			_tag: "Text",
+			value: expect.stringContaining("10:39"),
+		})
+		expect(constructors).toHaveBeenCalledTimes(2)
+	} finally {
+		constructors.mockRestore()
 	}
 })
 
@@ -511,6 +537,93 @@ afterEach(() => {
 	document.body.innerHTML = ""
 })
 
+it("opens the Artifact manifest declared by a saved Automation instead of the owner's head", async () => {
+	const rendered = { timeout: 8000 }
+	const pin = { type: "artifact", artifact_id: "art_report", version: 3 } as const
+	const configured: JsonAutomation = {
+		...automation,
+		resources: [
+			pin,
+			{ type: "skill", artifact_id: "art_report", version: 2, mount_path: "older" },
+			{ type: "artifact", artifact_id: "art_floating" },
+		],
+	}
+	const file = (path: string) => ({
+		path,
+		sha256: "a".repeat(64),
+		content_type: "text/plain",
+		size: 4,
+	})
+	const owner = (id: string) => ({
+		type: "artifact",
+		id,
+		name: "Report",
+		version: 4,
+		capabilities: {},
+		made_from: null,
+		file_count: 1,
+		total_bytes: 4,
+		files: [file("current-only.txt")],
+		publication: null,
+		created_at: automation.created_at,
+		updated_at: automation.updated_at,
+	})
+	const sent = stubApi(({ path }) => {
+		if (path === "/auth/session") {
+			return { body: { authenticated: true } }
+		}
+		if (path === endpoint) {
+			return { body: configured }
+		}
+		if (path === "/v1/artifacts/art_report" || path === "/v1/artifacts/art_floating") {
+			return { body: owner(path.split("/").at(-1) ?? "") }
+		}
+		if (path === "/v1/artifacts/art_report/versions/3") {
+			return {
+				body: {
+					...owner("art_report"),
+					type: "artifact_version",
+					artifact_id: "art_report",
+					version: 3,
+					files: [file("pinned-only.txt")],
+				},
+			}
+		}
+		if (path === "/v1/artifacts/art_report/versions/2") {
+			return { status: 404, body: { error: { message: "Historical manifest unavailable." } } }
+		}
+		return { body: emptyPage }
+	})
+	const page = await mountInventory("/automations/" + automation.id)
+	const follow = async (name: string) => {
+		await click(await page.findByText("Declared session inputs", undefined, rendered))
+		await click(await page.findByRole("link", { name }, rendered))
+	}
+	try {
+		await follow("Artifact art_report")
+		await page.findByText("pinned-only.txt", undefined, rendered)
+		expect(page.queryByText("current-only.txt")).toBeNull()
+		expect(page.location().url).toBe("/artifacts/art_report?version=3")
+		expect(sent.filter(({ path }) => path === "/v1/artifacts/art_report/versions/3")).toHaveLength(
+			1,
+		)
+
+		await page.navigate("/automations/" + automation.id)
+		await follow("Artifact art_floating")
+		await page.findByText("current-only.txt", undefined, rendered)
+		expect(page.queryByText("pinned-only.txt")).toBeNull()
+		expect(page.location().url).toBe("/artifacts/art_floating")
+
+		await page.navigate("/automations/" + automation.id)
+		await follow("Skill art_report")
+		await page.findByText("Historical manifest unavailable.", undefined, rendered)
+		expect(page.queryByText("current-only.txt")).toBeNull()
+		expect(page.location().url).toBe("/artifacts/art_report?version=2")
+	} finally {
+		await page.unmount()
+	}
+}, 30_000)
+
 it.each(["default", "configured", "archived"] as const)(
 	"shows %s declared session inputs without another request",
 	async (mode) => {
@@ -518,7 +631,8 @@ it.each(["default", "configured", "archived"] as const)(
 			...automation,
 			resources: [
 				{ type: "artifact", artifact_id: "art_report", version: 3, mount_path: "report" },
-				{ type: "skill", artifact_id: "art_skill" },
+				{ type: "skill", artifact_id: "art_skill", version: 2 },
+				{ type: "artifact", artifact_id: "art_floating" },
 				{ type: "memory_store", memory_store_id: "memstore_notes", access: "read_only" },
 				{
 					type: "github_repository",
@@ -565,7 +679,8 @@ it.each(["default", "configured", "archived"] as const)(
 			} else {
 				for (const detail of [
 					"Artifact art_report · pinned to v3 · report",
-					"Skill art_skill · current version when the run starts",
+					"Skill art_skill · pinned to v2",
+					"Artifact art_floating · current version when the run starts",
 					"Memory memstore_notes · read-only",
 					"https://github.com/example/fixture · release · read-only",
 					"vlt_reports",
@@ -574,6 +689,14 @@ it.each(["default", "configured", "archived"] as const)(
 					"Wait for my application to respond.",
 				]) {
 					expect(text).toContain(detail)
+				}
+				for (const [name, href] of [
+					["Artifact art_report", "/artifacts/art_report?version=3"],
+					["Skill art_skill", "/artifacts/art_skill?version=2"],
+					["Artifact art_floating", "/artifacts/art_floating"],
+				]) {
+					const link = await page.findByRole("link", { name })
+					expect(link.getAttribute("href")).toBe(href)
 				}
 			}
 			expect(sent).toHaveLength(before)

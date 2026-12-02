@@ -132,23 +132,46 @@ export const piSessionHelpers = (at: {
 			signal,
 		)
 
-	const listAllEvents = async (sessionId: string): Promise<ReadonlyArray<SessionEventItem>> => {
-		const res = await apiJson<{ readonly data: ReadonlyArray<SessionEventItem> }>(
-			`/v1/sessions/${sessionId}/events?limit=100`,
-		)
-		expect(res.status).toBe(200)
-		return res.body.data
+	const allPages = async <Item>(
+		path: string,
+		query = new URLSearchParams(),
+	): Promise<ReadonlyArray<Item>> => {
+		const items: Array<Item> = []
+		const visited = new Set<string>()
+		for (;;) {
+			const location = query.size > 0 ? `${path}?${query}` : path
+			const response = await apiJson<{
+				readonly data: ReadonlyArray<Item>
+				readonly next_page: string | null
+			}>(location)
+			expect(response.status, `GET ${location}`).toBe(200)
+			items.push(...response.body.data)
+			const next = response.body.next_page
+			if (next === null) {
+				return items
+			}
+			if (typeof next !== "string" || next.length === 0 || visited.has(next)) {
+				throw new Error(`Invalid continuation from GET ${location}.`)
+			}
+			visited.add(next)
+			query.set("page", next)
+		}
 	}
 
+	const listAllEvents = (sessionId: string) =>
+		allPages<SessionEventItem>(
+			`/v1/sessions/${sessionId}/events`,
+			new URLSearchParams({ limit: "100" }),
+		)
+
 	const storedMemories = async (storeId: string): Promise<Record<string, string>> => {
-		const listed = await apiJson<{
-			readonly data: ReadonlyArray<{ readonly id: string; readonly path: string }>
-		}>(`/v1/memory_stores/${storeId}/memories`)
+		const path = `/v1/memory_stores/${storeId}/memories`
+		const listed = await allPages<{ readonly id: string; readonly path: string }>(path)
 		const contents: Record<string, string> = {}
-		for (const entry of listed.body.data) {
-			const memory = await apiJson<{ readonly content: string }>(
-				`/v1/memory_stores/${storeId}/memories/${entry.id}`,
-			)
+		for (const entry of listed) {
+			const location = `${path}/${entry.id}`
+			const memory = await apiJson<{ readonly content: string }>(location)
+			expect(memory.status, `GET ${location}`).toBe(200)
 			contents[entry.path] = memory.body.content
 		}
 		return contents

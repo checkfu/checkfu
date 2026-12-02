@@ -13,6 +13,7 @@ const groupRunners = {
 	project: { cwd: "apps/api", script: "test:workerd" },
 	machines: { cwd: "apps/api", script: "test:workerd" },
 	harnesses: { cwd: "apps/api", script: "test:workerd" },
+	"automation-triggers": { cwd: "apps/api", script: "test:workerd" },
 	"provider-turns": { cwd: "apps/api", script: "test:workerd" },
 	"coding-sdk-mcp": { cwd: "apps/api", script: "test:workerd" },
 	"coding-cli-yaml": { cwd: "apps/api", script: "test:workerd" },
@@ -223,7 +224,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		file: suite.browserIntegrationCatalog,
 		expectedCases: 1,
 		promise:
-			"Browse the full integration catalog and open supported provider, MCP, webhook and channel setup with the integration selected",
+			"Open the integration catalog from the dashboard navigation and open supported provider, MCP, webhook, and channel setup with the integration selected",
 		surfaces: ["ui"],
 		boundary:
 			"Chrome, production Effect UI assets, dashboard authentication and controlled API replies",
@@ -781,6 +782,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "Only the dashboard offers the session scheduling link",
 	},
 	{
+		id: "browser-environment-setup",
+		group: "browser",
+		file: suite.browser,
+		promise:
+			"Create a restricted Environment with an allowlist and setup script in Chrome, and recover the draft after a package conflicts with its network policy",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome, production dashboard and HTTP/domain handlers. Verify the saved configuration through the API; workspace execution is covered by the harness journeys.",
+		notApplicable: "This journey drives dashboard form validation and a saved Environment read",
+	},
+	{
 		id: "browser-integration-examples",
 		group: "browser",
 		file: suite.browser,
@@ -1090,6 +1102,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "Transcript search finds and highlights recorded messages in the dashboard",
 	},
 	{
+		id: "browser-agent-revision-comparison",
+		group: "browser",
+		file: suite.browser,
+		promise:
+			"Compare a Session’s pinned Agent configuration with another exact revision in a second tab",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome with the built Dashboard and production Agent and Session routes, including archived owner reads after reload",
+		notApplicable: "The workflow compares two Dashboard tabs",
+	},
+	{
 		id: "browser-agent-version-history",
 		group: "browser",
 		file: suite.browser,
@@ -1263,11 +1286,35 @@ export const journeys: ReadonlyArray<Journey> = [
 			"authenticated HTTP, actual Workers and Durable Objects, independent usage reads, and a scripted provider that records outgoing credential use",
 	},
 	{
+		id: "harness-configured-gateway-protocols",
+		feature: "provider-model-binding",
+		group: "provider-turns",
+		file: suite.providerCredentials,
+		requiredClauses: ["codex", "claude-code", "grok-build"],
+		promise:
+			"Run native Responses, Messages and Chat Completions through a gateway configured in the deployment",
+		surfaces: ["api"],
+		boundary:
+			"Authenticated HTTP, native Workers and containers, a configured compatible gateway substitute, exact provider authentication and a settled receipt.",
+	},
+	{
+		id: "harness-openrouter-protocols",
+		feature: "provider-model-binding",
+		group: "provider-turns",
+		file: suite.providerCredentials,
+		requiredClauses: ["pi", "codex", "claude-code", "opencode", "custom"],
+		promise:
+			"Use the same saved OpenRouter credential form to send a request over each harness’s provider protocol and record it under OpenRouter",
+		surfaces: ["api"],
+		boundary:
+			"Authenticated HTTP, native Workers and containers, exact Responses, Messages and Chat endpoint capture, and an independent usage request receipt.",
+	},
+	{
 		id: "harness-model-credential-custody",
 		feature: "provider-model-binding",
 		group: "provider-turns",
 		file: suite.providerCredentials,
-		requiredClauses: AGENT_HARNESSES,
+		requiredClauses: [...AGENT_HARNESSES, "deepseek-direct"],
 		promise:
 			"Use a saved compatible model credential in every harness and refuse a revoked credential before recording another request",
 		surfaces: ["api"],
@@ -1314,10 +1361,22 @@ export const journeys: ReadonlyArray<Journey> = [
 		file: suite.harnesses,
 		requiredClauses: AGENT_HARNESSES,
 		promise:
-			"Run the same Automation for each harness with Environment setup, GitHub, skills, uploads, and a durable Memory write, enforce tool policy, and read the exact Artifact",
+			"Run the same Automation for each harness with Environment setup, GitHub, skills, uploads, durable Memory, Code Mode, and tool search, enforce tool policy, and read the exact Artifact",
 		surfaces: ["api"],
 		boundary:
 			"Authenticated HTTP, real Workers and containers, scripted providers, a Linux setup script, counted MCP and Git calls, unattended OpenAPI refusal, and independent Memory and Artifact reads.",
+	},
+	{
+		id: "harness-automation-triggers",
+		feature: "harness-automation-handoff",
+		group: "automation-triggers",
+		file: suite.harnesses,
+		requiredClauses: AGENT_HARNESSES,
+		promise:
+			"Launch the same Automation on each harness from a real schedule and a signed webhook, using its pinned Agent, Environment setup, and uploaded file",
+		surfaces: ["api"],
+		boundary:
+			"Durable Object alarm, independently signed HTTP delivery, separate public run and Session reads, real tool calls with scripted providers, and a duplicate delivery returning the same run.",
 	},
 	...(["cli", "yaml", "sdk", "mcp"] as const).map((surface) => ({
 		id: `harness-automation-handoff-${surface}`,
@@ -1758,7 +1817,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Preserve MCP image bytes and structured results across managed harnesses",
 		surfaces: ["api"],
 		boundary:
-			"Authenticated HTTP, real MCP and harness Workers, provider image inputs on Codex, Claude Code, OpenCode, Antigravity, and Grok Build, BYOH steps, published Session events, and exact downloaded output bytes",
+			"Authenticated HTTP, real MCP and harness Workers, provider requests with image input on Codex, Claude Code, OpenCode, Antigravity, and Grok Build, BYOH steps, published Session events, and exact downloaded output bytes",
 		notApplicable: "Tool results run within the Session and are verified through HTTP",
 	},
 	{
@@ -2163,9 +2222,13 @@ export const groups = (group: Group) => {
 		cwd,
 		script,
 		tagsFilter:
-			group === "coding-sdk-mcp" || group === "coding-cli-yaml"
-				? selected.map((journey) => journey.id).join(" || ")
-				: "acceptance",
+			group === "harnesses"
+				? "acceptance && !harness-automation-triggers"
+				: group === "coding-sdk-mcp" ||
+					  group === "coding-cli-yaml" ||
+					  group === "automation-triggers"
+					? selected.map((journey) => journey.id).join(" || ")
+					: "acceptance",
 		files: [...files].map((file) => {
 			if (!file.startsWith(`${cwd}/`)) {
 				throw new Error(`Verification file ${file} is outside the runner directory ${cwd}`)

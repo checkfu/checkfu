@@ -308,6 +308,7 @@ export const SessionDetail = Html.component({
 						SnapshotChanged: () => $.run(refresh),
 						Captured: captured,
 						Recovered: captured,
+						SignedOut: () => $.run(redirect),
 					})
 				}
 				case "RetrySession":

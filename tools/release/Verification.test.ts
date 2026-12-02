@@ -377,6 +377,11 @@ it("selects the versioned mount cases in the default coding runs", () => {
 	expect(commands).toContain("automation-schedule-cli-yaml")
 })
 
+it("runs only the dedicated cases when selecting Automation triggers", () => {
+	expect(groups("automation-triggers").tagsFilter).toBe("harness-automation-triggers")
+	expect(groups("harnesses").tagsFilter).toBe("acceptance && !harness-automation-triggers")
+})
+
 it("combines only the independently executed coding drivers into their feature's surface cells", () => {
 	const coding = journeys.filter(({ feature }) => feature === "coding-task")
 	const runs = (

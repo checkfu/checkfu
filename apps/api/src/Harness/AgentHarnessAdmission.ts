@@ -1,6 +1,10 @@
 import type { AgentHarness, AgentTool } from "@checkfu/sdk/Schemas"
-import { findProvider } from "@checkfu/pi-providers/catalog"
-import type { ProviderSpec, ResolvedModelSpecifier } from "@checkfu/pi-providers/catalog"
+import { supportsProviderDispatchFormat } from "@checkfu/pi-providers/catalog"
+import type {
+	ProviderSpec,
+	ResolvedModelSpecifier,
+	WireFormat,
+} from "@checkfu/pi-providers/catalog"
 import { resolveCatalogModel } from "../Pi/PiCatalog.ts"
 
 export const CUSTOM_MANAGED_MODEL_PREFIX = "checkfu/"
@@ -20,18 +24,16 @@ export const managedModelToolConflict = (
 		? `The custom tool "${CUSTOM_MANAGED_MODEL_TOOL_NAME}" is reserved when using a Checkfu-managed model.`
 		: null
 
-export const resolveCustomManagedModel = (id: string) => {
+export const resolveCustomManagedModel = (
+	id: string,
+	customProviders?: ReadonlyArray<ProviderSpec>,
+) => {
 	if (!id.startsWith(CUSTOM_MANAGED_MODEL_PREFIX)) {
 		return null
 	}
 	const specifier = id.slice(CUSTOM_MANAGED_MODEL_PREFIX.length)
-	const model = resolveCatalogModel(specifier)
-	if (
-		model === null ||
-		!model.cataloged ||
-		(model.provider !== "openai" && model.provider !== "anthropic") ||
-		!specifier.startsWith(model.provider + "/")
-	) {
+	const model = resolveCatalogModel(specifier, customProviders)
+	if (model === null || !specifier.startsWith(model.provider + "/")) {
 		return null
 	}
 	return { provider: model.provider, id: model.modelId }
@@ -39,8 +41,13 @@ export const resolveCustomManagedModel = (id: string) => {
 
 // The runtime identifies externally managed BYOH models as "custom". A
 // Checkfu-managed BYOH model uses the provider of the nested model instead.
-export const harnessModelProvider = (harness: AgentHarness, provider: string, modelId: string) =>
-	harness === "custom" ? resolveCustomManagedModel(modelId)?.provider : provider
+export const harnessModelProvider = (
+	harness: AgentHarness,
+	provider: string,
+	modelId: string,
+	customProviders?: ReadonlyArray<ProviderSpec>,
+) =>
+	harness === "custom" ? resolveCustomManagedModel(modelId, customProviders)?.provider : provider
 
 const deepSeekOpenRouterId = "deepseek/deepseek-v4.1-flash"
 const deepSeekOpenRouterSpecifier = `openrouter/${deepSeekOpenRouterId}` as const
@@ -48,20 +55,38 @@ const deepSeekOpenRouterSpecifier = `openrouter/${deepSeekOpenRouterId}` as cons
 const isOpenRouterDeepSeek = (model: ResolvedModelSpecifier | null): boolean =>
 	model?.provider === "openrouter" && model.modelId === deepSeekOpenRouterId && model.cataloged
 
+export const harnessWireFormats = {
+	codex: "openai-responses",
+	"claude-code": "anthropic-messages",
+	opencode: "anthropic-messages",
+	antigravity: "openai-completions",
+	"grok-build": "openai-completions",
+} as const satisfies Partial<Record<AgentHarness, WireFormat>>
+
 export const supportsHarnessModel = (
 	harness: AgentHarness,
 	model: ResolvedModelSpecifier | null,
 	customProviders?: ReadonlyArray<ProviderSpec>,
-): boolean =>
-	harness === "pi" ||
-	(harness === "custom" && model?.provider === "custom") ||
-	((harness === "opencode" || harness === "claude-code") && model?.provider === "anthropic") ||
-	(harness === "codex" && model?.provider === "openai") ||
-	((harness === "antigravity" || harness === "grok-build") &&
-		model !== null &&
-		findProvider(model.provider, customProviders)?.formats.includes("openai-completions") ===
-			true) ||
-	(harness === "deepseek" && (model?.provider === "deepseek" || isOpenRouterDeepSeek(model)))
+): boolean => {
+	if (harness === "pi") {
+		return true
+	}
+	if (model === null) {
+		return false
+	}
+	if (harness === "custom") {
+		return model.provider === "custom"
+	}
+	if (harness === "deepseek") {
+		return model.provider === "deepseek" || isOpenRouterDeepSeek(model)
+	}
+	const format = harnessWireFormats[harness]
+	return supportsProviderDispatchFormat(
+		model,
+		format,
+		customProviders === undefined ? undefined : { customProviders },
+	)
+}
 
 const directDeepSeekModels = ["deepseek-flash", "deepseek-v4-pro"] as const
 
@@ -74,9 +99,13 @@ export const resolveHarnessModel = (
 	harness: AgentHarness,
 	id: string,
 	catalog: ResolvedModelSpecifier | null,
+	customProviders?: ReadonlyArray<ProviderSpec>,
 ): ResolvedModelSpecifier | null => {
 	if (harness === "custom") {
-		if (id.startsWith(CUSTOM_MANAGED_MODEL_PREFIX) && resolveCustomManagedModel(id) === null) {
+		if (
+			id.startsWith(CUSTOM_MANAGED_MODEL_PREFIX) &&
+			resolveCustomManagedModel(id, customProviders) === null
+		) {
 			return null
 		}
 		return id.trim().length === 0 ? null : { provider: "custom", modelId: id, cataloged: false }

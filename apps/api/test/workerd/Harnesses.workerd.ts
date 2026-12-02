@@ -14,6 +14,7 @@ import type { ModelRequestUsage, SessionUsage } from "@checkfu/sdk/ModelUsageLed
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import { afterAll, beforeAll, expect, it } from "vitest"
 import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
+import { verifyAutomationTriggers } from "./HarnessAutomationTriggerJourney.ts"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
 import { mcpSamplePng, mcpSampleStructure, startFakeMcpServer } from "./FakeMcpServer.ts"
 import { codexToolOutputs, startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
@@ -31,7 +32,7 @@ import {
 	vendorToolAnswer,
 } from "./HarnessProductMessages.ts"
 import {
-	productJourneyPrompt,
+	productPrompt,
 	productJourneyRepo,
 	productJourneyRepoText,
 	productJourneyStep,
@@ -172,6 +173,7 @@ const productCustomAnswer = (request: CustomHarnessRequest): CustomHarnessRespon
 			return result === undefined ? undefined : { text: result.text, isError: result.is_error }
 		},
 		(name) => request.tools.some((tool) => tool.name === name),
+		request.input,
 	)
 	return "tool" in step
 		? { version: 1, type: "tool_call", id: step.id, name: step.tool, arguments: step.input }
@@ -281,7 +283,8 @@ const productOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction =
 				}
 		}
 	}
-	if (!request.userTexts.includes(productJourneyPrompt)) {
+	const prompt = productPrompt((text) => request.userTexts.includes(text))
+	if (prompt === undefined) {
 		if (codex) {
 			const call = durableToolScript((prompt) => request.userTexts.includes(prompt))
 			if (call !== undefined) {
@@ -308,6 +311,7 @@ const productOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction =
 			return text === undefined ? undefined : { text }
 		},
 		(name) => actualName(name) !== undefined,
+		prompt,
 	)
 	return "tool" in step
 		? {
@@ -515,7 +519,7 @@ beforeAll(async () => {
 				})
 				return vendorToolAnswer(request, step)
 			}
-			if (task === productJourneyPrompt) {
+			if (productPrompt((prompt) => task === prompt) !== undefined) {
 				return productVendorAnswer(request)
 			}
 			const ordered = durableToolScript((prompt) => prompt === task)
@@ -597,8 +601,9 @@ beforeAll(async () => {
 						tool: modelToolName(body, step.tool, model === "claude-sonnet-4-6") ?? step.tool,
 					}
 		}
-		if (body.includes(productJourneyPrompt)) {
-			return productModelAnswer(body, model === "claude-sonnet-4-6")
+		const prompt = productPrompt((text) => body.includes(text))
+		if (prompt !== undefined) {
+			return productModelAnswer(body, model === "claude-sonnet-4-6", prompt)
 		}
 		if (body.includes(catalogAfter)) {
 			if (!offersTool(body, refreshedTool)) {
@@ -894,7 +899,7 @@ beforeAll(async () => {
 				text: verified ? switchRecallReply : "Published messages missing or repeated.",
 			}
 		}
-		return request.input === productJourneyPrompt
+		return productPrompt((prompt) => request.input === prompt) !== undefined
 			? productCustomAnswer(request)
 			: artifactDataScript(request)
 	})
@@ -932,7 +937,22 @@ const report = (title: string) =>
 		`${title}\n${execFileSync("sh", ["-c", "free -m; ps -eo pid,rss,etime,args --sort=-rss | head -15 | cut -c1-240"], { encoding: "utf8" })}`,
 	)
 
-const removeCrashedRuntimes = () => {
+const dockerRemove = (args: Array<string>, alreadyRemoved: RegExp) => {
+	try {
+		docker(...args)
+	} catch (error) {
+		if (!(error instanceof Error) || !alreadyRemoved.test(error.message)) {
+			throw error
+		}
+	}
+}
+
+const runtimeContainers = () =>
+	docker("ps", "--all", "--quiet", "--filter", "label=alchemy.runtime")
+const runtimeVolumes = () =>
+	docker("volume", "ls", "--quiet", "--filter", "label=dev.workerd.session")
+
+const removeCrashedRuntimes = async () => {
 	if (process.env["GITHUB_ACTIONS"] !== "true") {
 		return
 	}
@@ -948,17 +968,24 @@ const removeCrashedRuntimes = () => {
 			// It exited after the scan.
 		}
 	}
-	const containers = docker("ps", "--all", "--quiet", "--filter", "label=alchemy.runtime")
-	const volumes = docker("volume", "ls", "--quiet", "--filter", "label=dev.workerd.session")
+	const containers = runtimeContainers()
+	const volumes = runtimeVolumes()
 	process.stderr.write(
 		`Removing ${containers.length} containers and ${volumes.length} volumes left by crashed stacks.\n${execFileSync("sh", ["-c", "free -m; df -h /"], { encoding: "utf8" })}`,
 	)
-	if (containers.length > 0) {
-		docker("rm", "--force", "--volumes", ...containers)
+	for (const container of containers) {
+		dockerRemove(
+			["rm", "--force", "--volumes", container],
+			/No such container|removal of container .* is already in progress/u,
+		)
 	}
-	if (volumes.length > 0) {
-		docker("volume", "rm", "--force", ...volumes)
+	// Alchemy may already be removing a container after its stack stopped.
+	// Wait for it to release the volume before attempting volume cleanup.
+	await expect.poll(runtimeContainers, { timeout: 20_000 }).toEqual([])
+	for (const volume of volumes) {
+		dockerRemove(["volume", "rm", "--force", volume], /no such volume/u)
 	}
+	await expect.poll(runtimeVolumes, { timeout: 20_000 }).toEqual([])
 	report("Memory after removing leftovers:")
 }
 
@@ -967,7 +994,7 @@ afterAll(async () => {
 		await worker?.stop()
 	} finally {
 		try {
-			removeCrashedRuntimes()
+			await removeCrashedRuntimes()
 		} finally {
 			await Promise.all([
 				openAI?.close(),
@@ -1259,6 +1286,20 @@ it.for(AGENT_HARNESSES)(
 		} finally {
 			await mcp.close()
 		}
+	},
+)
+
+it.for(AGENT_HARNESSES)(
+	"starts the same Automation by real cron and signed webhook using %s",
+	{ concurrent: true, tags: ["acceptance", "harness-automation-triggers"], timeout: 300_000 },
+	async (harness, context) => {
+		Object.assign(context.task.meta, { contractClause: harness })
+		await verifyAutomationTriggers(
+			helpers(),
+			worker.baseUrl,
+			{ harness, model: productModels[harness] },
+			context,
+		)
 	},
 )
 

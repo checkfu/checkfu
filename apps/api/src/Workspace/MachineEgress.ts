@@ -1,34 +1,15 @@
+import { isAllowedHost, PACKAGE_REGISTRY_HOSTS } from "@checkfu/authoring/environment-setup"
 import type { EnvironmentConfig } from "@checkfu/sdk/Schemas"
 import { isLocalOrPrivateHost } from "@checkfu/sdk/WebhookUrl"
 
 const notAllowed = (host: string) =>
 	`The session's environment does not let the workspace reach ${host}: add it to its networking's allowed_hosts.`
 
-export const PACKAGE_REGISTRY_HOSTS: ReadonlyArray<string> = [
-	"registry.npmjs.org",
-	"registry.yarnpkg.com",
-	"pypi.org",
-	"files.pythonhosted.org",
-	"crates.io",
-	"index.crates.io",
-	"static.crates.io",
-	"proxy.golang.org",
-	"sum.golang.org",
-	"rubygems.org",
-	"index.rubygems.org",
-	"repo.maven.apache.org",
-	"repo1.maven.org",
-	"deb.debian.org",
-]
-
-export const SETUP_REGISTRY_HOSTS: Readonly<Record<"apt" | "npm" | "pip", ReadonlyArray<string>>> =
-	{
-		apt: PACKAGE_REGISTRY_HOSTS.filter((host) => host === "deb.debian.org"),
-		npm: PACKAGE_REGISTRY_HOSTS.filter((host) => host === "registry.npmjs.org"),
-		pip: PACKAGE_REGISTRY_HOSTS.filter(
-			(host) => host === "pypi.org" || host === "files.pythonhosted.org",
-		),
-	}
+export {
+	isAllowedHost,
+	PACKAGE_REGISTRY_HOSTS,
+	SETUP_REGISTRY_HOSTS,
+} from "@checkfu/authoring/environment-setup"
 
 export const allowedHostsOf = (config: EnvironmentConfig | null): ReadonlyArray<string> | null =>
 	config === null
@@ -56,9 +37,6 @@ export interface MachineNetwork {
 	readonly allowedHosts: () => ReadonlyArray<string> | null
 	readonly fetch: (request: Request) => Promise<Response>
 }
-
-export const isAllowedHost = (allowed: ReadonlyArray<string> | null, host: string): boolean =>
-	allowed === null || allowed.some((entry) => entry.toLowerCase() === host.toLowerCase())
 
 export const createMachineEgress =
 	(network: MachineNetwork) =>

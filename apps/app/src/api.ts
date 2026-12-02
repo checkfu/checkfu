@@ -168,6 +168,15 @@ const retrieveSession = (session_id: string, signal?: AbortSignal): Promise<Json
 		...withSignal(signal),
 	})
 
+const probeSession = async (session_id: string, signal: AbortSignal) => {
+	const response = await fetch(operationUrl("sessions.retrieve", { path: { session_id } }), {
+		mode: "same-origin",
+		signal,
+	})
+	void response.body?.cancel().catch(() => undefined)
+	return response.status === 401 ? "signed-out" : "retry"
+}
+
 export type JsonMemoryEntry = FetchResult<"memoryStores.memories.list">["data"][number]
 
 const retrieveMemoryStore = (
@@ -499,6 +508,7 @@ export const checkfu = {
 				...withSignal(signal),
 			}),
 		retrieve: retrieveSession,
+		probe: probeSession,
 		selectRuntime: (
 			session_id: string,
 			body: { readonly harness: AgentHarness; readonly model: string },

@@ -12,6 +12,8 @@ import {
 	publicDocumentHost,
 } from "../src/Http/OpenApiTools.ts"
 import { CustomToolFaults } from "../src/Http/ToolSchemas.ts"
+import { requestOf } from "../src/OpenApi/OpenApiCall.ts"
+import { buildRequest } from "../src/OpenApi/OpenApiRequest.ts"
 import { customToolFaults } from "../src/Pi/PiToolSchema.ts"
 
 const billing = (parameterSchema: Schema.JsonObject = { type: "string" }): Schema.JsonObject => ({
@@ -66,6 +68,77 @@ describe("importing an openapi_toolset at version create", () => {
 			{ document_sha256: createHash("sha256").update(canonicalJson(document)).digest("hex") },
 			{ document_url: "https://billing.example.com/openapi.json" },
 		])
+	})
+
+	it("keeps the preferred request media coupled to its schema through Agent compilation", async () => {
+		const body = { title: "雪" }
+		const document = {
+			openapi: "3.1.0",
+			info: { title: "Billing", version: "1" },
+			servers: [{ url: "https://billing.example.com/v1" }],
+			paths: {
+				"/invoices": {
+					post: {
+						operationId: "createInvoice",
+						requestBody: {
+							required: true,
+							content: {
+								"application/vnd.catalog+json;version=2": { schema: { type: "number" } },
+								'Application/JSON; profile="Release;Case"': {
+									schema: {
+										type: "object",
+										properties: { title: { type: "string" } },
+										required: ["title"],
+									},
+								},
+							},
+						},
+						responses: { "200": { description: "ok" } },
+					},
+				},
+			},
+		}
+		const input = [{ type: "openapi_toolset", name: "billing", document }] as const
+		const result = await run(input)
+		if (Exit.isFailure(result)) {
+			throw new Error("The Agent toolset did not compile.", { cause: result.cause })
+		}
+		const [compiled] = result.value
+		const operation = compiled?.type === "openapi_toolset" ? compiled.operations[0] : undefined
+		if (operation === undefined) {
+			throw new Error("The Agent toolset has no operation.")
+		}
+		expect(await run(input)).toEqual(result)
+		expect(operation.body).toEqual({
+			content_type: 'application/json;profile="Release;Case"',
+			required: true,
+		})
+		expect(operation.input_schema).toMatchObject({
+			properties: { body: { type: "object", required: ["title"] } },
+		})
+		const origin = "https://billing.example.com/v1"
+		const imported = requestOf(
+			await Effect.runPromise(buildRequest(operation, { body }, origin)),
+			[],
+		)
+		const bare = requestOf(
+			await Effect.runPromise(
+				buildRequest(
+					{
+						...operation,
+						body: { content_type: "application/json", required: true },
+					},
+					{ body },
+					origin,
+				),
+			),
+			[],
+		)
+		expect(imported.headers.get("content-type")).toBe('application/json;profile="Release;Case"')
+		expect(bare.headers.get("content-type")).toBe("application/json")
+		expect(new Uint8Array(await imported.arrayBuffer())).toEqual(
+			new Uint8Array(await bare.arrayBuffer()),
+		)
 	})
 
 	it("refuses an operation whose schema cannot be checked, and says how to leave it out", async () => {

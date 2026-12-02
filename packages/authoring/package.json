@@ -7,6 +7,7 @@
 	"sideEffects": false,
 	"exports": {
 		"./document": "./src/Document.ts",
+		"./environment-setup": "./src/EnvironmentSetup.ts",
 		"./json-members": "./src/JsonMembers.ts",
 		"./lockfile": "./src/Lockfile.ts",
 		"./openapi": "./src/OpenApi.ts",

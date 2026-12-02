@@ -1,7 +1,7 @@
 import type { JsonSession, JsonSessionEvent, SessionMessagePreview } from "@checkfu/sdk/client"
 import { Command, Query, UiSchema } from "@effect/ui"
 import { Effect, Option, Queue, Schema, Stream } from "effect"
-import { checkfu, isSignedOut } from "../api.ts"
+import { checkfu } from "../api.ts"
 import { EventBatch } from "../event-tail.ts"
 import { watchSessionActivity } from "../session-live.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
@@ -127,6 +127,7 @@ export const SessionActivity = UiSchema.TaggedEnum({
 	SnapshotChanged: {},
 	Captured: {},
 	Recovered: {},
+	SignedOut: {},
 })
 type SessionActivity = typeof SessionActivity.Type
 
@@ -145,11 +146,7 @@ export const followSession = (sessionId: string, after: number) =>
 						}),
 						open: (cursor) => new EventSource(checkfu.sessions.streamUrl(sessionId, cursor)),
 						storedCursor: () => newest,
-						mayRetry: () =>
-							checkfu.sessions.retrieve(sessionId).then(
-								() => true,
-								(error: unknown) => (isSignedOut(error) ? false : Promise.reject(error)),
-							),
+						mayRetry: (signal) => checkfu.sessions.probe(sessionId, signal),
 						onPreview: (preview: SessionMessagePreview | undefined) =>
 							emit(SessionActivity.Preview({ preview: preview ?? null })),
 						onConnection: (state) =>
@@ -157,6 +154,7 @@ export const followSession = (sessionId: string, after: number) =>
 						onSnapshotChange: () => emit(SessionActivity.SnapshotChanged()),
 						onCapture: () => emit(SessionActivity.Captured()),
 						onRecovery: () => emit(SessionActivity.Recovered()),
+						onSignedOut: () => emit(SessionActivity.SignedOut()),
 					})
 				}),
 				(stop) => Effect.sync(stop),

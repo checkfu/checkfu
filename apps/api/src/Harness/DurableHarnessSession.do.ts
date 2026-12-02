@@ -1,5 +1,5 @@
+import type { WorkspaceRuntimeLoader } from "@cloudflare/computer"
 import { snapshotRequestPricing } from "../Pi/PiRequestPricing.ts"
-import { providerModelPrice } from "./ProviderModelUsage.ts"
 import type { PublishedTurn } from "@checkfu/domain/Session/PublishedTurn"
 import { canonicalSessionOf } from "./RuntimeConversation.ts"
 import { ApiWorker, bindApiAs } from "../Api.ts"
@@ -21,10 +21,8 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
 import { PiHarnessWorker } from "../Pi/PiHarness.ts"
 import { loadEnvProviderConfig } from "../Pi/PiProviderRuntime.ts"
-import { createProviderModels, resolveChatCompletionsDispatch } from "@checkfu/pi-providers/runtime"
+import { createProviderModels, resolveProviderDispatch } from "@checkfu/pi-providers/runtime"
 import {
-	DEFAULT_ANTHROPIC_BASE_URL,
-	DEFAULT_OPENAI_BASE_URL,
 	DEFAULT_OPENROUTER_BASE_URL,
 	OPENROUTER_BASE_URL_ENV,
 	localDevBaseUrl,
@@ -34,7 +32,11 @@ import { optionalSecret } from "../Secrets.ts"
 import { turnCallLog } from "../Pi/PiTurnCalls.ts"
 import { SqliteTurnFence } from "../Pi/TurnFence.ts"
 import { workspaceToolDeclarations } from "../Workspace/WorkspaceTools.ts"
-import { harnessModelProvider, resolveCustomManagedModel } from "./AgentHarnessAdmission.ts"
+import {
+	harnessModelProvider,
+	harnessWireFormats,
+	resolveCustomManagedModel,
+} from "./AgentHarnessAdmission.ts"
 import { makeAlternateTurns } from "./AlternateTurns.ts"
 import { customHarnessRegistration } from "./CustomHarnessDeployment.ts"
 import { failedHarnessTurn } from "./HarnessTurn.ts"
@@ -46,7 +48,21 @@ import { makeTurnPreviews } from "./TurnPreviews.ts"
 import type { PreviewPacket } from "./TurnPreviews.ts"
 import type { ModelUsageRecorder } from "../Pi/ModelUsageCalls.ts"
 
+const CODEMODE_LOADER = "CODEMODE_LOADER"
 const MANAGED_API_KEY = "checkfu-managed"
+
+const isWorkspaceLoader = (value: unknown): value is WorkspaceRuntimeLoader =>
+	typeof value === "object" && value !== null && "load" in value && typeof value.load === "function"
+
+const workspaceScriptLoader = (env: unknown): WorkspaceRuntimeLoader => {
+	if (typeof env === "object" && env !== null && CODEMODE_LOADER in env) {
+		const binding = env[CODEMODE_LOADER]
+		if (isWorkspaceLoader(binding)) {
+			return binding
+		}
+	}
+	throw new Error("The Code Mode Worker Loader is unavailable.")
+}
 
 export interface DurableHarnessSessionShape {
 	readonly watchPreviews: (session: string) => Stream.Stream<PreviewPacket>
@@ -79,6 +95,8 @@ const imageHarnesses = new Set(["codex", "claude-code", "opencode", "antigravity
 export const DurableHarnessSessionLive = DurableHarnessSession.make(
 	Effect.gen(function* () {
 		const state = yield* Cloudflare.DurableObjectState
+		yield* Cloudflare.WorkerLoader(CODEMODE_LOADER)
+		const workerEnv = yield* Cloudflare.Workers.WorkerEnvironment
 		const { raw } = state
 		const machine = yield* NativeHarnessMachine
 		const piWorker = Cloudflare.Worker.ref(PiHarnessWorker)
@@ -86,18 +104,15 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 		const connections = yield* Connection.from(piWorker)
 		const where = yield* placement.pipe(Effect.orDie)
 		const api = yield* bindApiAs("harness", Cloudflare.Worker.ref(ApiWorker))
-		const anthropic = yield* Effect.orDie(optionalSecret("ANTHROPIC_API_KEY"))
-		const baseUrl = yield* localDevBaseUrl("CHECKFU_ANTHROPIC_BASE_URL")
-		const openai = yield* Effect.orDie(optionalSecret("OPENAI_API_KEY"))
-		const openaiBaseUrl = yield* localDevBaseUrl("CHECKFU_OPENAI_BASE_URL")
 		const deepSeekKey = yield* Effect.orDie(optionalSecret("DEEPSEEK_API_KEY"))
 		const deepSeekBaseUrl = yield* localDevBaseUrl("CHECKFU_DEEPSEEK_BASE_URL")
 		const openRouterKey = yield* Effect.orDie(optionalSecret("OPENROUTER_API_KEY"))
 		const openRouterBaseUrl = yield* localDevBaseUrl(OPENROUTER_BASE_URL_ENV)
+		const anthropicBaseUrl = yield* localDevBaseUrl("CHECKFU_ANTHROPIC_BASE_URL")
 		const configuredProviders = yield* loadEnvProviderConfig
 		const providerConfig = {
 			...configuredProviders,
-			baseUrlOverrides: { ...configuredProviders.baseUrlOverrides, anthropic: baseUrl },
+			baseUrlOverrides: { ...configuredProviders.baseUrlOverrides, anthropic: anthropicBaseUrl },
 		}
 		const models = createProviderModels(providerConfig)
 		const hasNativeVision = ({ harness, provider, modelId }: HarnessTurnRequest) =>
@@ -150,7 +165,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 					turnCallLog(sql),
 					hasNativeVision,
 				)
-				const executeWorkspace: HarnessToolHost["call"] = (request, call, signal) =>
+				const executeWorkspace: HarnessToolHost["call"] = (request, call, signal, visibility) =>
 					actions.invoke(
 						request,
 						call,
@@ -174,6 +189,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 							},
 						},
 						signal,
+						visibility,
 					)
 				const alternate = makeAlternateTurns(
 					storage,
@@ -183,7 +199,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 						const workspaceTools = await workspaceToolDeclarations()
 						const nativeVision = hasNativeVision(first)
 						const { makeSessionMcp, vaultsOver } = await import("../Pi/PiMcpSession.ts")
-						const tools = makeManagedToolHost({
+						const managedTools = makeManagedToolHost({
 							workspace: workspaceTools,
 							executeWorkspace,
 							actions,
@@ -215,6 +231,14 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 									agentTools,
 								}),
 						})
+						const { withHarnessCodeMode } = await import("./HarnessCodeMode.ts")
+						const tools = withHarnessCodeMode({
+							host: managedTools,
+							actions,
+							readRequest: (id) => alternate.request(id),
+							storage,
+							loader: () => workspaceScriptLoader(workerEnv),
+						})
 						const seedKey = "harness-published-seed"
 						const publishedSeed =
 							storage.kv.get<ReadonlyArray<PublishedTurn>>(seedKey) ?? first.published
@@ -228,7 +252,12 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 							startPreview: previews.response,
 							...(publishedSeed === undefined ? {} : { publishedSeed }),
 						}
-						const provider = harnessModelProvider(first.harness, first.provider, first.modelId)
+						const provider = harnessModelProvider(
+							first.harness,
+							first.provider,
+							first.modelId,
+							providerConfig.customProviders,
+						)
 						const modelFetch =
 							first.modelCredentialId === undefined || provider === undefined
 								? undefined
@@ -246,12 +275,16 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 									}
 						switch (first.harness) {
 							case "antigravity":
-							case "grok-build": {
-								const resolved = await resolveChatCompletionsDispatch(
+							case "grok-build":
+							case "codex":
+							case "claude-code": {
+								const format = harnessWireFormats[first.harness]
+								const resolved = await resolveProviderDispatch(
 									harnessProviderConfig,
 									{
 										provider: first.provider,
 										modelId: first.modelId,
+										wireFormat: format,
 									},
 									AbortSignal.timeout(10_000),
 								)
@@ -261,7 +294,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 										settle: async () =>
 											failedHarnessTurn(
 												"native_provider_unavailable",
-												"The harness needs a configured Chat Completions provider.",
+												"Configure credentials for this harness model’s provider.",
 												true,
 											),
 										abort: async () => true,
@@ -275,49 +308,9 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 									harness: first.harness,
 									binding: {
 										...binding,
-										format: "chat-completions",
-										...(modelFetch === undefined ? {} : { fetch: modelFetch }),
+										format: format === "openai-completions" ? "chat-completions" : format,
 									},
 									pricing: snapshotRequestPricing(pricing.model, pricing.evidence),
-									...(nativeVision ? { toolImageContent: actions.resultContent } : {}),
-									relay,
-									send: (step, signal) => runNative(native.step(step), { signal }),
-									history: (request) => alternate.history(request),
-									restoreWorkspace: actions.restoreWorkspace,
-								})
-							}
-							case "codex":
-							case "claude-code": {
-								const codex = first.harness === "codex"
-								const provider = codex ? "openai" : "anthropic"
-								const credentials = codex ? openai : anthropic
-								if (!managed && credentials === null) {
-									return {
-										submit: async () => {},
-										settle: async () =>
-											failedHarnessTurn(
-												"native_provider_unavailable",
-												"The native harness provider is not configured.",
-												true,
-											),
-										abort: async () => true,
-										alarm: async () => {},
-									}
-								}
-								const { openNativeHarness } = await import("./Native/NativeHarness.ts")
-								const endpoint = codex
-									? `${(managed ? null : openaiBaseUrl) ?? DEFAULT_OPENAI_BASE_URL}/responses`
-									: `${(managed ? null : baseUrl) ?? DEFAULT_ANTHROPIC_BASE_URL}/v1/messages`
-								return openNativeHarness({
-									...host,
-									harness: first.harness,
-									binding: {
-										provider,
-										endpoint,
-										key: managed || credentials === null ? null : Redacted.value(credentials),
-										...(modelFetch === undefined ? {} : { fetch: modelFetch }),
-									},
-									pricing: providerModelPrice(provider, first.modelId),
 									...(nativeVision ? { toolImageContent: actions.resultContent } : {}),
 									relay,
 									send: (step, signal) => runNative(native.step(step), { signal }),
@@ -339,22 +332,39 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 											: Redacted.value(credential),
 									baseUrl: openRouter
 										? ((managed ? null : openRouterBaseUrl) ?? DEFAULT_OPENROUTER_BASE_URL)
-										: deepSeekBaseUrl,
+										: managed
+											? null
+											: deepSeekBaseUrl,
 									usage: { session, receipts: receipts.deepSeek },
 								})
 							}
 							case "opencode": {
 								const { openOpenCode } = await import("./OpenCode.ts")
+								const resolved = await resolveProviderDispatch(
+									harnessProviderConfig,
+									{
+										provider: first.provider,
+										modelId: first.modelId,
+										wireFormat: harnessWireFormats.opencode,
+									},
+									AbortSignal.timeout(10_000),
+								)
+								const dispatch =
+									resolved === undefined
+										? undefined
+										: {
+												...resolved,
+												pricing: snapshotRequestPricing(
+													resolved.pricing.model,
+													resolved.pricing.evidence,
+												),
+											}
 								return openOpenCode({
 									...host,
 									imageInput: nativeVision,
-									...managedTransport,
-									apiKey: managed
-										? MANAGED_API_KEY
-										: anthropic === null
-											? null
-											: Redacted.value(anthropic),
-									baseUrl: managed ? null : baseUrl,
+									apiKey: dispatch === undefined ? null : MANAGED_API_KEY,
+									baseUrl: null,
+									...(dispatch === undefined ? {} : { dispatch }),
 									usage: { session, receipts: receipts.openCode },
 									readRequest: (id) => alternate.request(id),
 								})
@@ -374,7 +384,10 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 									}
 								}
 								const { openCustomHarness } = await import("./CustomHarness.ts")
-								const selection = resolveCustomManagedModel(first.modelId)
+								const selection = resolveCustomManagedModel(
+									first.modelId,
+									providerConfig.customProviders,
+								)
 								if (selection !== null) {
 									const { withCustomModelTool } = await import("./CustomModelTool.ts")
 									host.tools = withCustomModelTool({
@@ -404,6 +417,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 								request.harness,
 								request.provider,
 								request.modelId,
+								providerConfig.customProviders,
 							)
 							return (
 								id === undefined ||

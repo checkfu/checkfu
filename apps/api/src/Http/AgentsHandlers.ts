@@ -273,6 +273,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					harness,
 					model.id,
 					resolveCatalogModel(model.id, customProviders),
+					customProviders,
 				)
 				if (harness === "custom" && !hasCustomHarness) {
 					return yield* reject(400, "The custom harness is not configured for this deployment.")
@@ -292,7 +293,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					const provider =
 						target === null
 							? undefined
-							: harnessModelProvider(harness, target.provider, target.modelId)
+							: harnessModelProvider(harness, target.provider, target.modelId, customProviders)
 					if (provider === undefined) {
 						return yield* reject(
 							400,

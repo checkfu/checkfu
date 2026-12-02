@@ -5,6 +5,7 @@ import { compile } from "@earendil-works/pi-schema"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
+import { requestOf } from "../src/OpenApi/OpenApiCall.ts"
 import { importOpenApi } from "../src/OpenApi/OpenApiImport.ts"
 import { buildRequest } from "../src/OpenApi/OpenApiRequest.ts"
 
@@ -406,6 +407,107 @@ describe("importOpenApi", () => {
 				expect(validator.check({ path: { key: { status: "open" } } })).toBe(false)
 				expect((yield* buildRequest(either, accepted, BASE)).url).toBe(`${BASE}/either/open`)
 			}),
+	)
+
+	it.effect("preserves imported request media parameters through the JSON wire request", () =>
+		Effect.gen(function* () {
+			const cases = [
+				{
+					input: "Application/Vnd.Catalog+Json; version=2",
+					expected: "application/vnd.catalog+json;version=2",
+				},
+				{
+					input: 'application/json; profile="Release;Case"; charset=UTF-8',
+					expected: 'application/json;profile="Release;Case";charset=UTF-8',
+				},
+				{ input: "application/vnd.catalog+json", expected: "application/vnd.catalog+json" },
+				{
+					input: 'application/example^revision+json;profile="Café"',
+					expected: 'application/example^revision+json;profile="Café"',
+				},
+			]
+			for (const { input, expected } of cases) {
+				const imported = yield* importOpenApi(
+					document({
+						"/items": {
+							post: {
+								requestBody: {
+									required: true,
+									content: { [input]: { schema: { type: "object" } } },
+								},
+								responses: OK,
+							},
+						},
+					}),
+				)
+				const [operation] = imported.operations
+				expect(imported.skipped).toEqual([])
+				if (operation === undefined) {
+					return yield* Effect.die(new Error("Expected a callable JSON operation."))
+				}
+				expect(operation.body?.content_type).toBe(expected)
+				const request = requestOf(
+					yield* buildRequest(operation, { body: { title: "雪" } }, BASE),
+					[],
+				)
+				const received = yield* Effect.promise(async () => {
+					if (request.headers.get("content-type") !== expected) {
+						return new Response(null, { status: 415 })
+					}
+					expect(await request.text()).toBe('{"title":"雪"}')
+					return new Response(null, { status: 204 })
+				})
+				expect(received.status).toBe(204)
+			}
+		}),
+	)
+
+	it.effect("skips required request media the JSON writer cannot represent", () =>
+		Effect.gen(function* () {
+			const bodyFor = (contentType: string, required: boolean) => ({
+				post: {
+					requestBody: { required, content: { [contentType]: { schema: { type: "object" } } } },
+					responses: OK,
+				},
+			})
+			const imported = yield* importOpenApi(
+				document({
+					"/bad-quote": bodyFor('application/json; profile="unfinished', true),
+					"/bad-charset": bodyFor("application/json; charset=utf-16", true),
+					"/wider-charset": bodyFor("application/example^revision+json; charset=utf-16", true),
+					"/wildcard": bodyFor("application/*+json", true),
+					"/unregistered": bodyFor("application/+foo+json", true),
+					"/double-charset": bodyFor("application/json; charset=utf-8; Charset=utf-16", true),
+					"/double-charset-reversed": bodyFor(
+						"application/json; charset=utf-16; Charset=utf-8",
+						true,
+					),
+					"/double-profile": bodyFor("application/json; profile=release; PROFILE=trial", true),
+					"/long": bodyFor(`application/json; profile=${"a".repeat(240)}`, true),
+					"/optional": bodyFor("application/json; charset=unknown", false),
+				}),
+			)
+			expect(imported.skipped.map(({ path, reason }) => [path, reason])).toEqual([
+				["/bad-quote", "The request body has no supported JSON media type."],
+				["/bad-charset", "The request body has no supported JSON media type."],
+				["/wider-charset", "The request body has no supported JSON media type."],
+				["/wildcard", "The request body is not JSON."],
+				["/unregistered", "The request body is not JSON."],
+				["/double-charset", "The request body has no supported JSON media type."],
+				["/double-charset-reversed", "The request body has no supported JSON media type."],
+				["/double-profile", "The request body has no supported JSON media type."],
+				["/long", "The request body has no supported JSON media type."],
+			])
+			const [optional] = imported.operations
+			if (optional === undefined) {
+				return yield* Effect.die(new Error("Expected the optional operation."))
+			}
+			expect(optional.path).toBe("/optional")
+			expect(optional.body).toBeUndefined()
+			const request = requestOf(yield* buildRequest(optional, {}, BASE), [])
+			expect(request.body).toBeNull()
+			expect(request.headers.has("content-type")).toBe(false)
+		}),
 	)
 
 	it.effect("builds one input schema with path, query, headers and body, sharing definitions", () =>

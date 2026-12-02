@@ -1,5 +1,3 @@
-import { ClientEventId } from "@checkfu/sdk/Api"
-import { CLIENT_EVENT_ID_MESSAGE } from "@checkfu/sdk/IdempotencyKey"
 import { decodeFileContentResponse } from "@checkfu/sdk/FileTransfer"
 import { ArtifactContentType, FileId, FileName, MAX_FILE_BYTES } from "@checkfu/sdk/Schemas"
 import { cancelResponseBody, streamResponseBody } from "@checkfu/sdk/Transport"
@@ -13,7 +11,7 @@ import * as Path from "effect/Path"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import { formatClientError, usageError } from "../Errors.ts"
-import { ensureIdempotencyKeyHeader } from "../Hooks.ts"
+import { ensureIdempotencyKeyHeader, validateIdempotencyKeyHeader } from "../Hooks.ts"
 import { getClient, renderOutput } from "../RootCommand.ts"
 import { downloadTo } from "./Download.ts"
 
@@ -54,18 +52,7 @@ const uploadCommand = Command.make(
 					)
 			const idempotencyKey = Option.isNone(input.idempotencyKey)
 				? undefined
-				: yield* Schema.decodeEffect(ClientEventId)(input.idempotencyKey.value).pipe(
-						Effect.mapError(() => usageError(`--idempotency-key ${CLIENT_EVENT_ID_MESSAGE}.`)),
-						Effect.flatMap((key) =>
-							Effect.try({
-								try: () => {
-									new Headers({ "idempotency-key": key })
-									return key
-								},
-								catch: () => usageError("--idempotency-key must be valid text for an HTTP header."),
-							}),
-						),
-					)
+				: yield* validateIdempotencyKeyHeader(input.idempotencyKey.value)
 			const stat = yield* fs
 				.stat(input.path)
 				.pipe(Effect.mapError(() => usageError(`${input.path}: no such file.`)))

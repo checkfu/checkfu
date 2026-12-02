@@ -36,11 +36,34 @@ const firingYear = (timeZone: string) => {
 	}
 }
 
-export const firingLabel = (iso: string, timezone: string, now = Date.now()): string => {
-	const at = new Date(iso)
-	const year = firingYear(timezone)
-	const withYear = year.format(at) !== year.format(now)
-	return firingFormat(year.resolvedOptions().timeZone, withYear, at.getUTCSeconds() !== 0).format(
-		at,
-	)
+export const makeFiringLabel = (now = Date.now()) => {
+	const zones = new Map<
+		string,
+		{
+			readonly year: Intl.DateTimeFormat
+			readonly currentYear: string
+			readonly formats: Map<number, Intl.DateTimeFormat>
+		}
+	>()
+	return (iso: string, timezone: string): string => {
+		let zone = zones.get(timezone)
+		if (zone === undefined) {
+			const year = firingYear(timezone)
+			zone = { year, currentYear: year.format(now), formats: new Map() }
+			zones.set(timezone, zone)
+		}
+		const at = new Date(iso)
+		const withYear = zone.year.format(at) !== zone.currentYear
+		const withSeconds = at.getUTCSeconds() !== 0
+		const key = Number(withYear) * 2 + Number(withSeconds)
+		let format = zone.formats.get(key)
+		if (format === undefined) {
+			format = firingFormat(zone.year.resolvedOptions().timeZone, withYear, withSeconds)
+			zone.formats.set(key, format)
+		}
+		return format.format(at)
+	}
 }
+
+export const firingLabel = (iso: string, timezone: string, now?: number): string =>
+	makeFiringLabel(now)(iso, timezone)

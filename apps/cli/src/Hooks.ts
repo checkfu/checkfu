@@ -1,8 +1,15 @@
+import { idempotencyHeaderError } from "@checkfu/sdk/IdempotencyKey"
 import * as Effect from "effect/Effect"
 import type * as Stdio from "effect/Stdio"
 import type { CheckfuClient } from "./Client.ts"
+import { usageError } from "./Errors.ts"
 import type { CliFailure } from "./Errors.ts"
 import { writeStderrLine } from "./TerminalOutput.ts"
+
+export const validateIdempotencyKeyHeader = (value: string): Effect.Effect<string, CliFailure> => {
+	const reason = idempotencyHeaderError(value)
+	return reason === undefined ? Effect.succeed(value) : usageError(`--idempotency-key ${reason}.`)
+}
 
 export const ensureIdempotencyKeyHeader = (
 	client: CheckfuClient,

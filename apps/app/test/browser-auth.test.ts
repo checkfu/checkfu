@@ -118,10 +118,12 @@ it.skipIf(!required && !chrome)(
 							`fetch("/auth/sign-out", { method: "POST" }).then(response => response.status)`,
 						),
 					).toBe(204)
-					await holdSessionCheck(`document.querySelector('nav a[href="/integrations"]').click()`)
+					await holdSessionCheck(
+						`document.querySelector('nav[aria-label="Main"] a[href="/integrations?view=catalog"]').click()`,
+					)
 					expect(
 						await evaluate<boolean>(
-							`location.pathname === "/integrations" && document.querySelector("main").innerText.includes("Checking session") && !document.getElementById("incoming-automation-id")`,
+							`location.pathname === "/integrations" && document.querySelector("main").innerText.includes("Checking session") && !document.getElementById("integration-search")`,
 						),
 					).toBe(true)
 					await evaluate<void>(`void (window.finishAbandonedCheck = window.finishSessionCheck)`)

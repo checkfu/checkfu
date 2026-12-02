@@ -166,6 +166,82 @@ for (const error of [
 	await assert.rejects(owner()("sess_3", pause), (caught) => caught === error)
 	assert.equal(isRejectedToolRequest(error), true)
 }
+const checkBatch = async (stale: boolean, moveAfterFirst = false, missing = false) => {
+	const calls = Array.from({ length: 24 }, (_, index) => ({
+		type: "agent.custom_tool_use",
+		id: "batch-" + index,
+		name: "lookup_order",
+		input: { order_id: String(index) },
+	}))
+	const reserved = { type: "agent.mcp_tool_use", id: "batch-mcp" }
+	const ids = [calls[23]!.id, reserved.id, ...calls.slice(0, 23).map(({ id }) => id)]
+	const pauseEvent = {
+		...pause,
+		seq: 40,
+		stop_reason: { ...pause.stop_reason, event_ids: missing ? [...ids, "absent"] : ids },
+	}
+	let revision = stale ? 41 : 40
+	let traversals = 0
+	let visits = 0
+	let pages = 0
+	const answered = new Set<string>(missing ? [calls[0]!.id] : [])
+	const ran: Array<string> = []
+	const sent: Array<string> = []
+	const results = new Map()
+	const process = createToolProcessor({
+		baseUrl: primary,
+		sessions: {
+			retrieve: async () => ({ status: "idle", archived_at: null }),
+			events: {
+				list: (_session, params) => {
+					if (!params?.types?.includes("agent.custom_tool_use")) {
+						return (async function* () {
+							for (const id of answered) yield { type: "user.custom_tool_result", custom_tool_use_id: id }
+							yield { ...pauseEvent, seq: revision }
+						})()
+					}
+					traversals += 1
+					const records = [reserved, ...calls.slice().reverse()]
+					return (async function* () {
+						for (let i = 0; i < records.length; i += 7) {
+							pages += 1
+							for (const event of records.slice(i, i + 7)) {
+								visits += 1
+								yield event
+							}
+						}
+					})()
+				},
+				send: async (_session, { events }) => {
+					const result = events[0]!
+					sent.push(result.custom_tool_use_id)
+					answered.add(result.custom_tool_use_id)
+					if (moveAfterFirst) revision += 1
+				},
+			},
+		},
+	} as unknown as Parameters<typeof createToolProcessor>[0], {
+		lookup_order: async ({ order_id }) => {
+			ran.push(String(order_id))
+			return { order_id }
+		},
+	}, {
+		read: async (key) => results.get(key),
+		write: async (key, result) => { results.set(key, result) },
+	})
+	await process("sess_batch", pauseEvent as Parameters<typeof process>[1])
+	const expected = stale ? [] : moveAfterFirst ? [calls[23]!.id] : ids.filter((id) => id !== reserved.id && !(missing && id === calls[0]!.id))
+	assert.deepEqual(sent, expected)
+	assert.deepEqual(ran, expected.map((id) => id.slice("batch-".length)))
+	assert.equal(traversals, stale ? 0 : 1)
+	assert.equal(visits, stale ? 0 : 25)
+	assert.equal(pages, stale ? 0 : 4)
+}
+await checkBatch(false)
+await checkBatch(true)
+await checkBatch(false, true)
+await checkBatch(false, false, true)
+
 `
 
 const relayFixture = String.raw`import assert from "node:assert/strict"

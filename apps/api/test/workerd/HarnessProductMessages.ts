@@ -34,7 +34,7 @@ export const aliasOf = (name: string) => /^(?:mcp__checkfu__)?cf\d+_(.*)$/u.exec
 export const modelToolName = (body: string, canonical: string, native: boolean) =>
 	declaredTools(body).tools?.find(({ name }) => (native ? aliasOf(name) : name) === canonical)?.name
 
-export const productModelAnswer = (body: string, native = false) => {
+export const productModelAnswer = (body: string, native = false, prompt?: string) => {
 	const results = decodeProductResults(body).messages.flatMap(({ content }) =>
 		typeof content === "string" ? [] : content.filter(isToolResult),
 	)
@@ -46,6 +46,7 @@ export const productModelAnswer = (body: string, native = false) => {
 				: { text: JSON.stringify(result.content), isError: result.is_error === true }
 		},
 		(name) => modelToolName(body, name, native) !== undefined,
+		prompt,
 	)
 	return "tool" in step
 		? { ...step, tool: modelToolName(body, step.tool, native) ?? step.tool }
@@ -162,5 +163,6 @@ export const productVendorAnswer = (request: VendorRequest) =>
 				return result === undefined ? undefined : { text: result.result, isError: result.is_error }
 			},
 			(name) => request.prompt.tools.some((tool) => tool.name === name),
+			request.prompt.task,
 		),
 	)

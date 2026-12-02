@@ -161,7 +161,7 @@ export const IntegrationCatalog = Html.component({
 					description: "Browse providers, connectors, triggers, and channels.",
 					breadcrumb: [
 						routeLink(h, "/integrations", Message.Navigate({ href: "/integrations" })).children(
-							"Integrations",
+							"Incoming endpoints",
 						),
 					],
 				}),
