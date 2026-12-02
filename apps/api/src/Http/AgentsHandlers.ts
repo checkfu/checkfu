@@ -416,9 +416,6 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						mcp_servers,
 						tools: toolInput,
 					} = normalizeAgentCreateBody(payload)
-					if (repliesOnly === true && harness !== "pi") {
-						return yield* reject(400, "Replies-only Agents require the Pi harness.")
-					}
 					const mcpServers = yield* declaredMcpServers(mcp_servers ?? [])
 					const serverNames = mcpServers.servers.map((server) => server.name)
 					const identity = yield* createIdentity(digest, random, {
@@ -553,9 +550,6 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					const savedTools = decodeAgentTools(head.tools)
 					const harness = named.harness ?? head.harness
 					const repliesOnly = named.replies_only ?? head.replies_only
-					if (repliesOnly === true && harness !== "pi") {
-						return yield* reject(400, "Replies-only Agents require the Pi harness.")
-					}
 					if (!isAgentHarness(harness)) {
 						return yield* reject(400, "Choose an available harness to update this agent.")
 					}

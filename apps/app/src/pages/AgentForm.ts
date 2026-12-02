@@ -57,6 +57,7 @@ const Message = UiSchema.TaggedEnum({
 	ChangedDraft: { draft: Draft },
 	ChangedText: { field: Editable, value: Schema.String },
 	ChangedHarness: { harness: Harness },
+	ToggledRepliesOnly: { enabled: Schema.Boolean },
 	ChangedCredential: { id: Schema.NullOr(Schema.String) },
 	SelectedYaml: { open: Schema.Boolean },
 	LoadedYaml: { text: Schema.String },
@@ -341,6 +342,8 @@ export const AgentForm = Html.component({
 					draft: { ...$.model.draft, harness },
 					source: null,
 				}),
+			ToggledRepliesOnly: ($, { enabled }) =>
+				$.evolve({ draft: { ...$.model.draft, repliesOnly: enabled }, source: null }),
 			ChangedCredential: ($, { id }) =>
 				$.evolve({ draft: { ...$.model.draft, modelCredential: id }, source: null }),
 			SelectedYaml: ($, { open }) => {
@@ -678,6 +681,22 @@ export const AgentForm = Html.component({
 												),
 										]),
 										textField(h, "description", "Description", draft.description ?? "", false),
+										Field(
+											h,
+											{
+												id: "agent-replies-only",
+												label: "Replies only",
+												description: "Restrict this version to replies. Tool settings stay saved.",
+											},
+											(attrs) => [
+												h.input
+													.attrs({ type: "checkbox", ...attrs })
+													.checked(draft.repliesOnly)
+													.on("change", ({ checked }) =>
+														Message.ToggledRepliesOnly({ enabled: checked }),
+													),
+											],
+										),
 										...AgentToolFields(h, draft, problemsOf(draft), (draft) =>
 											Message.ChangedDraft({ draft }),
 										),

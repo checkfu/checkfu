@@ -324,14 +324,6 @@ export const SessionHarnessLive = boundedHarness(
 					terminal: true,
 				})
 			}
-			if (version.replies_only === true && harness !== "pi") {
-				return yield* Effect.fail<TurnFailed>({
-					_tag: "TurnFailed",
-					error_type: "unsupported_harness",
-					message: "Replies-only Agents require the Pi harness.",
-					terminal: true,
-				})
-			}
 			return { version, harness }
 		})
 

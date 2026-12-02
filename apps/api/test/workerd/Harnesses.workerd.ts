@@ -81,6 +81,8 @@ const previewPausePrompt = "Ask for an approval with a tentative preamble."
 const previewPreamble = "I need your confirmation."
 const previewReceipt = "Owner confirmed."
 const previewTool = "approve_preview"
+const repliesOnlyPrompt = "Verify the replies-only Session"
+const repliesOnlyReply = "Replies-only Session verified."
 let previewRelease = Promise.resolve()
 const heldPreview = () => ({
 	text: previewReply,
@@ -198,6 +200,9 @@ let claudeReleased = false
 let vendorRequestClosed = false
 
 const scriptedOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction => {
+	if (request.userTexts.some((text) => text.startsWith(repliesOnlyPrompt))) {
+		return { kind: "reply", text: repliesOnlyReply }
+	}
 	if (request.lastUserText === customModelCrashPrompt) {
 		return { kind: "hold" }
 	}
@@ -448,6 +453,9 @@ beforeAll(async () => {
 	])
 	redirectTarget = await startScriptedMessagesServer(() => ({ text: "Unexpected redirect." }))
 	provider = await startScriptedMessagesServer(async ({ body, model, path }) => {
+		if (body.includes(repliesOnlyPrompt)) {
+			return { text: repliesOnlyReply }
+		}
 		if (path?.endsWith("/chat/completions")) {
 			const request = readVendorRequest(body)
 			if (request === undefined) {
@@ -780,6 +788,23 @@ beforeAll(async () => {
 		}
 	})
 	custom = await startScriptedCustomHarnessServer((request) => {
+		if (request.input.startsWith(repliesOnlyPrompt)) {
+			if (request.model !== customManagedModel) {
+				return { version: 1, type: "reply", text: repliesOnlyReply }
+			}
+			const result = request.tool_results.at(-1)
+			return result === undefined
+				? {
+						version: 1,
+						type: "tool_call",
+						id: "replies-only-model",
+						name: customModelTool,
+						arguments: { prompt: request.input },
+					}
+				: result.is_error
+					? { version: 1, type: "error" }
+					: { version: 1, type: "reply", text: result.text }
+		}
 		if (request.input === richMcpPrompt) {
 			const step = richMcpStep((_id, index) => {
 				const output = request.tool_results[index]
@@ -3246,6 +3271,125 @@ it(
 				.filter(({ input }) => input === "Ask before loading the order.")
 				.map(({ step }) => step),
 		).toEqual([1, 2])
+	},
+)
+
+it(
+	"preserves replies-only policy across every harness and a Session runtime change",
+	{ tags: ["acceptance", "harness-replies-only"], timeout: 480_000 },
+	async () => {
+		const mcp = await startFakeMcpServer(null, { modern: true })
+		try {
+			const { createResource, apiJson, listAllEvents } = helpers()
+			const environment = await createResource("/v1/environments", { name: "Replies only" })
+			const decodeModelTools = Schema.decodeUnknownSync(
+				Schema.fromJsonString(
+					Schema.Struct({ tools: Schema.optionalKey(Schema.Array(Schema.Unknown)) }),
+				),
+			)
+			const open = async (harness: (typeof AGENT_HARNESSES)[number], model: string) => {
+				const agent = await createResource<{
+					readonly id: string
+					readonly replies_only?: boolean
+				}>("/v1/agents", {
+					name: "Replies only",
+					harness,
+					model,
+					replies_only: true,
+					mcp_servers: [{ type: "url", name: "replies", url: mcp.url }],
+					tools: [
+						{
+							type: "custom",
+							name: "application_lookup",
+							description: "Read a result maintained by the application.",
+							input_schema: { type: "object", properties: {} },
+						},
+					],
+				})
+				expect(agent.replies_only).toBe(true)
+				return createResource("/v1/sessions", { agent: agent.id, environment_id: environment.id })
+			}
+			const reply = async (id: string, marker: string) => {
+				const prompt = `${repliesOnlyPrompt} ${marker}.`
+				const cursor = (await listAllEvents(id)).at(-1)?.seq ?? 0
+				const sent = await apiJson(`/v1/sessions/${id}/events`, {
+					method: "POST",
+					body: { events: [userMessage(prompt)] },
+				})
+				expect(sent.status).toBe(200)
+				const events = async () => (await listAllEvents(id)).filter(({ seq }) => seq > cursor)
+				await expect
+					.poll(
+						async () =>
+							(await events()).findLast(({ type }) => type === "session.status_idle")?.stop_reason
+								?.type,
+						{ timeout: 75_000, message: `Wait for ${marker} to finish` },
+					)
+					.toBe("end_turn")
+				const published = await events()
+				expect(
+					published.filter(({ type }) => type.includes("tool_use") || type === "session.error"),
+				).toEqual([])
+				expect(
+					published
+						.filter(({ type }) => type === "agent.message")
+						.map(({ content }) => content?.[0]?.text),
+				).toEqual([repliesOnlyReply])
+				const upstream = [
+					...openAI.requests
+						.filter(({ userTexts }) => userTexts.includes(prompt))
+						.map(({ toolNames }) => toolNames),
+					...provider.calls
+						.filter(({ body }) => body.includes(prompt))
+						.map(({ body }) => decodeModelTools(body).tools ?? []),
+				]
+				const external = custom.calls.filter(({ input }) => input === prompt)
+				return { upstream, external }
+			}
+			let deepSeek: string | undefined
+			for (const harness of AGENT_HARNESSES) {
+				const session = await open(harness, productModels[harness])
+				const { upstream, external } = await reply(session.id, harness)
+				if (harness === "custom") {
+					expect(external.map(({ tools }) => tools)).toEqual([[]])
+					expect(upstream).toEqual([])
+				} else {
+					expect(upstream.length, harness).toBeGreaterThan(0)
+					expect(
+						upstream.every((tools) => tools.length === 0),
+						harness,
+					).toBe(true)
+				}
+				if (harness === "deepseek") {
+					deepSeek = session.id
+				}
+			}
+			const managed = await open("custom", customManagedModel)
+			const { upstream, external } = await reply(managed.id, "managed BYOH")
+			expect(upstream).toEqual([[]])
+			expect(external.map(({ tools }) => tools.map(({ name }) => name))).toEqual([
+				[customModelTool],
+				[customModelTool],
+			])
+			expect(external[1]?.tool_results).toMatchObject([
+				{ id: "replies-only-model", text: repliesOnlyReply, is_error: false },
+			])
+			if (deepSeek === undefined) {
+				throw new Error("The DeepSeek Session was not created.")
+			}
+			const stage = worker.stage
+			await worker.halt()
+			worker = await startHarnesses(stage)
+			const selected = await apiJson(`/v1/sessions/${deepSeek}/runtime`, {
+				method: "POST",
+				body: { harness: "codex", model: productModels.codex },
+			})
+			expect(selected).toMatchObject({ status: 200, body: { runtime: { harness: "codex" } } })
+			expect((await reply(deepSeek, "after selecting Codex")).upstream).toEqual([[]])
+			expect(mcp.calls).toEqual([])
+		} finally {
+			await mcp.close()
+		}
 	},
 )
 

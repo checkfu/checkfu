@@ -100,6 +100,7 @@ export const withCustomModelTool = (options: {
 							execute: (arguments_, active) => generate(request, arguments_, active),
 						},
 						signal,
+						request.repliesOnly === true ? "private" : undefined,
 					)
 				: tools.call(request, call, signal),
 	}
