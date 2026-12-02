@@ -175,7 +175,9 @@ it.skipIf(!required && !chrome)(
 							)
 
 							const session = new URL(detail, origin).pathname
-							await navigate(`${session}?from=${encodeURIComponent("//other.invalid/sessions")}`)
+							await navigate(
+								`${session}?from=${encodeURIComponent("//other.invalid/automations/reading-review/runs/1")}`,
+							)
 							await click("main a", "Sessions")
 							await until(
 								() =>

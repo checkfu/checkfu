@@ -217,7 +217,8 @@ it.skipIf(!required && !chrome)(
 										await until(
 											() =>
 												evaluate<boolean>(`(() => {
-												const link = document.querySelector('a[href="' + ${JSON.stringify(href)} + '"]');
+												const link = [...document.querySelectorAll('[aria-label="Runs"] a')].find(link =>
+													link.pathname === ${JSON.stringify(href)} && new URL(link.href).searchParams.has("from"));
 												if (!link) return false;
 												link.click();
 												return true;
