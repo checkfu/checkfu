@@ -111,9 +111,8 @@ jobs:
     name: Verify (${{ matrix.group }})
     needs: packages
     runs-on: ubuntu-latest
-    # Chrome journeys build and open independent Workerd stages before reporting.
-    # The harness group runs real runtimes, including container startup and recovery.
-    timeout-minutes: ${{ matrix.group == 'harnesses' && 24 || (matrix.group == 'browser' || matrix.group == 'provider-turns' || matrix.group == 'harness-automations') && 16 || 10 }}
+    # Keep time for cold dependency setup and evidence upload outside the journey limit.
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -139,6 +138,8 @@ jobs:
           "$chrome" --version
           echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
       - name: Run the registered journey
+        # These suites build Workerd stages and exercise real runtimes and recovery.
+        timeout-minutes: ${{ matrix.group == 'harnesses' && 24 || (matrix.group == 'browser' || matrix.group == 'provider-turns' || matrix.group == 'harness-automations') && 16 || 10 }}
         shell: bash
         run: |
           actual="$(git rev-parse HEAD)"
