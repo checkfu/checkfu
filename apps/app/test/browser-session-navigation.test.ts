@@ -11,7 +11,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"returns from a saved session to the same filtered page in Chrome",
+	"keeps agent-scoped history in place and returns to the same filtered Session page",
 	{ timeout: 75_000, tags: ["acceptance", "browser-session-list-return"] },
 	async () => {
 		assert.ok(chrome)
@@ -64,6 +64,26 @@ it.skipIf(!required && !chrome)(
 							})`),
 									label,
 								)
+							const search = async (text: string) => {
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+											const field = document.querySelector('#session-list-title')
+											if (!field) return false
+											field.focus()
+											field.select()
+											return document.activeElement === field
+										})()`),
+									"the Session title field",
+								)
+								await send("Input.insertText", { text })
+								const displayed = await evaluate<string>(
+									`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() =>
+										resolve(document.querySelector('#session-list-title').value))))`,
+								)
+								expect(displayed, "search text survives browser input reconciliation").toBe(text)
+								await click("main form[role='search'] button", "Search")
+							}
 							const beforeList = apiRequests.length
 							await navigate("/sessions")
 							await enterDashboardKey(browser, TEST_API_KEY)
@@ -176,7 +196,7 @@ it.skipIf(!required && !chrome)(
 
 							const session = new URL(detail, origin).pathname
 							await navigate(
-								`${session}?from=${encodeURIComponent("//other.invalid/automations/reading-review/runs/1")}`,
+								`${session}?from=${encodeURIComponent("//other.invalid/agents/reading-review?view=sessions")}`,
 							)
 							await click("main a", "Sessions")
 							await until(
@@ -205,16 +225,18 @@ it.skipIf(!required && !chrome)(
 							const agentPath = "/agents/" + agent.id
 							const scoped = async (version?: number) => {
 								await navigate(agentPath + (version === undefined ? "" : "?version=" + version))
-								await click("main a", "View sessions")
+								await click('main nav[aria-label="Agent sections"] a', "Sessions")
 								await until(
 									() =>
 										evaluate<boolean>(`(() => {
 										const search = new URLSearchParams(location.search)
-										return location.pathname === "/sessions" &&
-											search.get("agent") === ${JSON.stringify(agent.id)} &&
-											search.get("agent_version") === ${JSON.stringify(version === undefined ? null : String(version))}
+										return location.pathname === ${JSON.stringify(agentPath)} &&
+                                                search.get("view") === "sessions" &&
+                                                search.get("version") === ${JSON.stringify(version === undefined ? null : String(version))} &&
+                                                document.querySelector('nav[aria-label="Agent sections"] [aria-current="page"]')?.textContent.trim() === "Sessions" &&
+                                                document.querySelector("main h1")?.textContent.trim() === ${JSON.stringify(version === undefined ? updatedAgent.name : agent.name)}
 									})()`),
-									"the saved agent filter",
+									"Session history in the saved Agent page",
 								)
 							}
 							await scoped()
@@ -235,19 +257,55 @@ it.skipIf(!required && !chrome)(
 								})()`)
 							await row("Updated reading list")
 							expect(await agentLinkIn("Updated reading list")).toEqual({
-								label: `${updatedAgent.name} v${updatedAgent.version}`,
+								label: `v${updatedAgent.version}`,
 								href: `${agentPath}?version=${updatedAgent.version}`,
 							})
 							await click("main nav[aria-label='Pages'] a", "Older")
 							await row("River Maps")
 							expect(await agentLinkIn("River Maps")).toEqual({
-								label: `${agent.name} v${agent.version}`,
+								label: `v${agent.version}`,
 								href: `${agentPath}?version=${agent.version}`,
 							})
 							await scoped(agent.version)
 							await row("Field Notes")
-							const revisionList = await evaluate<string>("location.pathname + location.search")
-							await click("tbody a", "Field Notes")
+							const revisionList = `${agentPath}?version=${agent.version}&view=sessions`
+							await click('main nav[aria-label="Agent sections"] a', "Configuration")
+							await until(
+								() =>
+									evaluate<boolean>(`location.pathname + location.search === ${JSON.stringify(`${agentPath}?version=${agent.version}`)} &&
+                                    document.querySelector("main tbody") === null`),
+								"the same read-only Agent revision's configuration",
+							)
+							await click('main nav[aria-label="Agent sections"] a', "Sessions")
+							await row("Field Notes")
+							expect(await evaluate<string>("location.pathname + location.search")).toBe(
+								revisionList,
+							)
+							const beforePinnedSearch = apiRequests.length
+							await search("river map")
+							await row("River Maps")
+							const filteredHistory = revisionList + "&title=river+map"
+							expect(await evaluate<string>("location.pathname + location.search")).toBe(
+								filteredHistory,
+							)
+							expect(
+								apiRequests.slice(beforePinnedSearch).some(({ url }) => {
+									const { pathname, searchParams } = new URL(url)
+									return (
+										pathname === "/v1/sessions" &&
+										searchParams.get("title") === "river map" &&
+										searchParams.get("agent_id") === agent.id &&
+										searchParams.get("agent_version") === String(agent.version) &&
+										!searchParams.has("page")
+									)
+								}),
+							).toBe(true)
+							await viewport(390)
+							expect(
+								await evaluate<boolean>("document.documentElement.scrollWidth <= innerWidth"),
+							).toBe(true)
+							await send("Emulation.clearDeviceMetricsOverride")
+							await click("tbody a", "River Maps")
 							const pinnedAgent = await until(
 								() =>
 									evaluate<{ label: string; href: string } | null>(`(() => {
@@ -260,11 +318,15 @@ it.skipIf(!required && !chrome)(
 								label: `${agent.name} v${agent.version}`,
 								href: `${agentPath}?version=${agent.version}`,
 							})
-							await click("main a", "Sessions")
-							await row("Field Notes")
+							const savedSessionPath = await evaluate<string>("location.pathname + location.search")
+							await navigate(savedSessionPath)
+							await click("main a", "Agent sessions")
+							await row("River Maps")
 							expect(await evaluate<string>("location.pathname + location.search")).toBe(
-								revisionList,
+								filteredHistory,
 							)
+							await click('main button[aria-label="Clear title search"]', "Clear")
+							await row("Field Notes")
 							await click("main nav[aria-label='Pages'] a", "Older")
 							await row("River Maps")
 							expect(
@@ -272,8 +334,17 @@ it.skipIf(!required && !chrome)(
 									'!![...document.querySelectorAll("main nav a")].find(link => link.textContent.trim() === "Older")',
 								),
 							).toBe(false)
+							await click("main a", "Show all versions")
+							await row("Updated reading list")
+							expect(await evaluate<string>("location.pathname + location.search")).toBe(
+								agentPath + "?view=sessions",
+							)
 							await click("main a", "View all sessions")
 							await row("Other helper session")
+							expect(await agentLinkIn("Other helper session")).toEqual({
+								label: `${decoy.name} v${decoy.version}`,
+								href: `/agents/${decoy.id}?version=${decoy.version}`,
+							})
 
 							for (let index = 1; index <= 24; index++) {
 								await owner.waitForPending(
@@ -348,26 +419,7 @@ it.skipIf(!required && !chrome)(
 							expect(await evaluate<string>("location.pathname + location.search")).toBe(
 								"/sessions?status=idle",
 							)
-							const search = async (text: string) => {
-								await until(
-									() =>
-										evaluate<boolean>(`(() => {
-											const field = document.querySelector('#session-list-title')
-											if (!field) return false
-											field.focus()
-											field.select()
-											return document.activeElement === field
-										})()`),
-									"the Session title field",
-								)
-								await send("Input.insertText", { text })
-								const displayed = await evaluate<string>(
-									`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() =>
-										resolve(document.querySelector('#session-list-title').value))))`,
-								)
-								expect(displayed, "search text survives browser input reconciliation").toBe(text)
-								await click("main form[role='search'] button", "Search")
-							}
+
 							await click("main nav[aria-label='Pages'] a", "Older")
 							await row("River Maps")
 							const beforeSearch = apiRequests.length

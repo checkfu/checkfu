@@ -18,6 +18,9 @@ import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { harnessLabels } from "../harness-labels.ts"
 import { signInSearch } from "../return-to.ts"
+import { SessionHistorySearch } from "../effect-ui/routes.ts"
+import { sessionListSearch } from "../page-search.ts"
+import { agentSessionsPath } from "../session-navigation.ts"
 import { ModeControl } from "./AgentSourceControls.ts"
 import { AgentVersionHistory } from "./AgentVersionHistory.ts"
 
@@ -26,6 +29,10 @@ const AgentEditor = Component.lazy("AgentEditor", () =>
 )
 const AgentExamples = Component.lazy("AgentExamples", () =>
 	import("./AgentExamples.ts").then(({ AgentExamples }) => AgentExamples),
+)
+
+const AgentSessions = Component.lazy("AgentSessions", () =>
+	import("./Sessions.ts").then(({ SessionList }) => SessionList),
 )
 
 const ArchiveReceipt = Schema.Struct({ id: Schema.String, signedOut: Schema.Boolean })
@@ -157,8 +164,16 @@ class CheckArchive extends Command.Service<CheckArchive>()("dashboard/CheckAgent
 	)
 }
 
-const agentPath = ({ id, version }: typeof AgentKey.Type) =>
-	hrefWith(`/agents/${encodeURIComponent(id)}`, { version })
+const AgentProps = Schema.Struct({
+	...AgentKey.fields,
+	sessions: Schema.optionalKey(SessionHistorySearch),
+})
+const agentKey = ({ id, version }: typeof AgentProps.Type) =>
+	version === undefined ? { id } : { id, version }
+const agentPath = ({ id, version, sessions }: typeof AgentProps.Type) =>
+	sessions === undefined
+		? hrefWith(`/agents/${encodeURIComponent(id)}`, { version })
+		: agentSessionsPath(id, version, sessionListSearch(sessions))
 const model = Schema.Struct({
 	editing: Schema.Boolean,
 	examples: Schema.Boolean,
@@ -183,14 +198,14 @@ const deferred = (result: { readonly _tag: string }, h: Html.H<Message>, label: 
 
 export const AgentPage = Html.component({
 	name: "AgentDetail",
-	props: AgentKey,
+	props: AgentProps,
 	model,
 	message: Message,
 	restore: false,
 	queries: {
 		agent: {
 			query: GetAgent,
-			args: ({ props }) => props,
+			args: ({ props }) => agentKey(props),
 			onChange: (result) =>
 				Message.QueryChanged({ signedOut: errorOf(result)?.signedOut === true }),
 		},
@@ -213,7 +228,7 @@ export const AgentPage = Html.component({
 		}),
 		update: {
 			Link: ($, { href }) => $.run(Navigate.make({ href })),
-			Retry: ($) => $.run(RefreshAgent.make($.props)),
+			Retry: ($) => $.run(RefreshAgent.make(agentKey($.props))),
 			QueryChanged: ($, { signedOut }) => {
 				if (signedOut && $.model.receipt === null) {
 					return $.run(
@@ -238,7 +253,7 @@ export const AgentPage = Html.component({
 					: $.evolve({ editing: true, archiveError: null })
 			},
 			CancelEdit: ($) => $.evolve({ editing: false }),
-			SavedEdit: ($) => $.evolve({ editing: false }).run(RefreshAgent.make($.props)),
+			SavedEdit: ($) => $.evolve({ editing: false }).run(RefreshAgent.make(agentKey($.props))),
 			ToggleExamples: ($) => $.evolve({ examples: !$.model.examples }),
 			ToggleHistory: ($) => $.evolve({ history: !$.model.history }),
 			ToggleYaml: ($, { open }) => {
@@ -295,7 +310,7 @@ export const AgentPage = Html.component({
 			AcceptedArchive: ($, { receipt }) => $.evolve({ archiving: false, receipt }),
 			FailedArchive: ($, { error, stale }) => {
 				const next = $.evolve({ archiving: false, archiveError: error })
-				return stale ? next.run(RefreshAgent.make($.props)) : next
+				return stale ? next.run(RefreshAgent.make(agentKey($.props))) : next
 			},
 			CheckArchive: ($) =>
 				$.model.receipt === null || $.model.archiving
@@ -323,19 +338,23 @@ export const AgentPage = Html.component({
 			}
 			const readOnly = h.props.version !== undefined
 			const active = agent.archived_at === null
-			const { editing, examples, exporting, exportError, receipt, archiving, archiveError } = state
+			const { examples, exporting, exportError, receipt, archiving, archiveError } = state
+			const { sessions } = h.props
+			const historySearch = sessions === undefined ? undefined : sessionListSearch(sessions)
+			const showingSessions = historySearch !== undefined
+			const editing = state.editing && !showingSessions
 			const start = hrefWith("/sessions/new", { agent: agent.id, agent_version: agent.version })
 			const current = agentPath({ id: agent.id })
-			const sessions = hrefWith("/sessions", {
-				agent: agent.id,
-				agent_version: h.props.version,
-			})
-			const viewSessions = actionLink<Message>(
-				h,
-				sessions,
-				Message.Link({ href: sessions }),
-				"outline",
-			).children("View sessions")
+			const configurationPath = agentPath(agentKey(h.props))
+			const allVersions = agentSessionsPath(agent.id, undefined)
+			const historyPath = agentSessionsPath(agent.id, h.props.version, historySearch)
+			const sectionLink = (href: string, label: string, selected: boolean) =>
+				routeLink<Message>(h, href, Message.Link({ href }))
+					.attrs({
+						"aria-current": selected ? "page" : undefined,
+						...sx(styles.sectionLink, selected && styles.sectionLinkActive),
+					})
+					.children(label)
 
 			const startSession = actionLink<Message>(
 				h,
@@ -347,36 +366,36 @@ export const AgentPage = Html.component({
 				.attr("aria-expanded", String(examples))
 				.on("click", Message.ToggleExamples())
 				.children("Use with code")
-			const actions = readOnly
-				? [
-						active ? startSession : null,
-						viewSessions,
-						active ? useWithCode : null,
-						actionLink<Message>(h, current, Message.Link({ href: current }), "outline").children(
-							"View current agent",
-						),
-					]
-				: active && !editing
+			const actions = showingSessions
+				? active
+					? [startSession]
+					: []
+				: readOnly
 					? [
-							startSession,
-							viewSessions,
-							useWithCode,
-							Button(h, { size: "sm", variant: "ghost" })
-								.disabled(exporting || !isAgentHarness(agent.harness))
-								.on("click", Message.Export())
-								.children("Export as code"),
-							Button(h, { size: "sm", variant: "outline" })
-								.disabled(archiving || receipt !== null)
-								.on("click", Message.Edit())
-								.children("Edit"),
-							Button(h, { size: "sm", variant: "ghost" })
-								.disabled(archiving || receipt !== null)
-								.on("click", Message.Archive())
-								.children("Archive"),
+							active ? startSession : null,
+							active ? useWithCode : null,
+							actionLink<Message>(h, current, Message.Link({ href: current }), "outline").children(
+								"View current agent",
+							),
 						]
-					: editing
-						? []
-						: [viewSessions]
+					: active && !editing
+						? [
+								startSession,
+								useWithCode,
+								Button(h, { size: "sm", variant: "ghost" })
+									.disabled(exporting || !isAgentHarness(agent.harness))
+									.on("click", Message.Export())
+									.children("Export as code"),
+								Button(h, { size: "sm", variant: "outline" })
+									.disabled(archiving || receipt !== null)
+									.on("click", Message.Edit())
+									.children("Edit"),
+								Button(h, { size: "sm", variant: "ghost" })
+									.disabled(archiving || receipt !== null)
+									.on("click", Message.Archive())
+									.children("Archive"),
+							]
+						: []
 			return h.div.attrs(sx(styles.root)).children(
 				receipt === null
 					? null
@@ -406,26 +425,46 @@ export const AgentPage = Html.component({
 									: null,
 							),
 						]),
-				PageHeader(h, {
-					title: agent.name,
-					id: agent.id,
-					...(agent.description === null ? {} : { description: agent.description }),
-					breadcrumb: [
-						routeLink<Message>(h, "/agents", Message.Link({ href: "/agents" })).children("Agents"),
-					],
-					accessory: [
-						readOnly
-							? h.span.attrs(sx(ui.caption)).children("Read-only revision")
-							: active
-								? Chip(h, "Active", "green")
-								: Chip(h, "Archived", "gray"),
-						agent.replies_only === true ? Chip(h, "Replies only", "gray") : null,
-					],
-					actions,
-				}),
+				h.div.attrs(sx(styles.headingGroup)).children(
+					PageHeader(h, {
+						title: agent.name,
+						id: agent.id,
+						...(agent.description === null ? {} : { description: agent.description }),
+						breadcrumb: [
+							routeLink<Message>(h, "/agents", Message.Link({ href: "/agents" })).children(
+								"Agents",
+							),
+						],
+						accessory: [
+							readOnly
+								? h.span.attrs(sx(ui.caption)).children("Read-only revision")
+								: active
+									? Chip(h, "Active", "green")
+									: Chip(h, "Archived", "gray"),
+							agent.replies_only === true ? Chip(h, "Replies only", "gray") : null,
+						],
+						actions,
+					}),
+					editing
+						? null
+						: h.nav.attrs({ "aria-label": "Agent sections", ...sx(styles.sectionNav) }).children(
+								sectionLink(configurationPath, "Configuration", !showingSessions),
+								sectionLink(historyPath, "Sessions", showingSessions),
+								showingSessions
+									? h.span.attrs(sx(styles.historyScope, ui.hint)).children(
+											h.props.version === undefined ? "All versions" : `Version ${h.props.version}`,
+											h.props.version === undefined
+												? null
+												: routeLink<Message>(h, allVersions, Message.Link({ href: allVersions }))
+														.attrs(sx(ui.underlined))
+														.children("Show all versions"),
+										)
+									: null,
+							),
+				),
 				archiveError === null || receipt !== null ? null : Callout(h, "error", [archiveError]),
 				exportError === null ? null : Callout(h, "error", [exportError]),
-				examples && !editing && active
+				examples && !editing && !showingSessions && active
 					? h.div.attrs(sx(styles.body)).children(
 							AgentExamples(h, {
 								props: { id: agent.id, version: agent.version },
@@ -439,7 +478,19 @@ export const AgentPage = Html.component({
 							onEmit: { Saved: () => Message.SavedEdit(), Cancelled: () => Message.CancelEdit() },
 							fallback: (result) => deferred(result, h, "Loading editor…"),
 						})
-					: configuration(h, agent, state, readOnly),
+					: historySearch === undefined
+						? configuration(h, agent, state, readOnly)
+						: AgentSessions(h, {
+								props: {
+									search: {
+										...historySearch,
+										agent: agent.id,
+										...(h.props.version === undefined ? {} : { agent_version: h.props.version }),
+									},
+									embedded: true,
+								},
+								fallback: (result) => deferred(result, h, "Loading sessions…"),
+							}),
 			)
 		},
 	})

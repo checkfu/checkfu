@@ -424,16 +424,21 @@ export const Dashboard = Html.component({
 					case "NewAgent":
 						return NewAgent(h, { fallback })
 					case "AgentDetail": {
-						const version = readRouteNumber(route.search.version)
+						const { version: rawVersion, view, ...sessions } = route.search
+						const version = readRouteNumber(rawVersion)
 						if (
-							route.search.version !== undefined &&
+							rawVersion !== undefined &&
 							(version === undefined || !Number.isSafeInteger(version) || version < 1)
 						) {
 							return Callout(h, "error", ["Agent version must be a positive integer."])
 						}
 						return AgentDetail(h, {
 							key: JSON.stringify([route.params.id, version ?? null]),
-							props: { id: route.params.id, ...(version === undefined ? {} : { version }) },
+							props: {
+								id: route.params.id,
+								...(version === undefined ? {} : { version }),
+								...(view === "sessions" ? { sessions } : {}),
+							},
 							fallback,
 						})
 					}
