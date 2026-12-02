@@ -44,6 +44,9 @@ const AutomationRunControlState = Schema.Struct({
 	),
 })
 
+export const executionDeadlineReached = (deadline: number | undefined, now: number): boolean =>
+	deadline !== undefined && now >= deadline
+
 export const runCanDelegate = (
 	state: typeof AutomationRunControlState.Type,
 	position: number,
@@ -139,18 +142,24 @@ export class AutomationRunControl extends Domain.Aggregate("AutomationRunControl
 							deadline: cmd.deadline,
 						}),
 					],
-		RequestAutomationRunCancellation: (state) =>
-			state.stop === undefined && state.cancellation_requested !== true
+		RequestAutomationRunCancellation: (state, _command, ctx) =>
+			state.stop === undefined &&
+			state.cancellation_requested !== true &&
+			!executionDeadlineReached(state.execution_deadline, DateTime.toEpochMillis(ctx.now))
 				? [new AutomationRunCancellationRequested({})]
 				: [],
-		CloseAutomationRunExecution: (state, cmd) =>
-			state.stop !== undefined
-				? []
-				: [
-						new AutomationRunExecutionClosed({
-							stop: state.cancellation_requested === true ? "cancelled" : cmd.stop,
-						}),
-					],
+		CloseAutomationRunExecution: (state, cmd, ctx) => {
+			if (state.stop !== undefined) {
+				return []
+			}
+			const stop =
+				state.cancellation_requested === true
+					? "cancelled"
+					: executionDeadlineReached(state.execution_deadline, DateTime.toEpochMillis(ctx.now))
+						? "timed_out"
+						: cmd.stop
+			return [new AutomationRunExecutionClosed({ stop })]
+		},
 		OpenAutomationRunWait: (state, command, ctx) => {
 			if (state.stop !== undefined || state.cancellation_requested === true) {
 				return []
@@ -177,13 +186,15 @@ export class AutomationRunControl extends Domain.Aggregate("AutomationRunControl
 				}),
 			]
 		},
-		ResolveAutomationRunWait: (state, { node, resolution, at, token, visit }) => {
+		ResolveAutomationRunWait: (state, { node, resolution, at, token, visit }, ctx) => {
 			const wait = state.wait
+			const now = DateTime.toEpochMillis(ctx.now)
 			if (
 				wait?.node !== node ||
 				(wait.visit ?? 1) !== (visit ?? 1) ||
 				state.resolution !== null ||
-				state.cancellation_requested === true
+				state.cancellation_requested === true ||
+				executionDeadlineReached(state.execution_deadline, now)
 			) {
 				return []
 			}
@@ -193,9 +204,9 @@ export class AutomationRunControl extends Domain.Aggregate("AutomationRunControl
 					resolution,
 					...(visit === undefined ? {} : { visit }),
 				})
-			const due = at >= wait.deadline
+			const due = at >= wait.deadline || now >= wait.deadline
 			if (resolution === "cancelled") {
-				return [resolved(resolution)]
+				return due ? [] : [resolved(resolution)]
 			}
 			if (wait.kind === "delay") {
 				return resolution === "elapsed" ? [resolved(resolution)] : []

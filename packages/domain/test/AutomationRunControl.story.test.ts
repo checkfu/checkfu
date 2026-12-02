@@ -3,6 +3,7 @@ import * as InMemory from "@alchemy.run/domain/InMemory"
 import { Story } from "@alchemy.run/domain/Story"
 import { AutomationId } from "@checkfu/sdk/Schemas"
 import { expect, it } from "@effect/vitest"
+import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { AutomationRunControl } from "../src/Automation/AutomationRunControl.aggregate.ts"
@@ -23,6 +24,7 @@ import {
 } from "../src/Automation/AutomationRunLifecycle.command.ts"
 import {
 	AutomationRunWaitOpened,
+	AutomationRunWaitResolved,
 	OpenAutomationRunWait,
 	ResolveAutomationRunWait,
 } from "../src/Automation/AutomationRunWait.command.ts"
@@ -51,6 +53,7 @@ const wait = {
 
 it.effect("keeps the recorded path and gives an accepted stop precedence over a late result", () =>
 	story(
+		Story.clock(DateTime.makeUnsafe(1)),
 		Story.when(new RecordAutomationRunStep({ run_id: run.id, position: 2, step })),
 		Story.then(run),
 		Story.when(new OpenAutomationRunExecution({ run_id: run.id, ...firing, deadline: 200 })),
@@ -86,11 +89,41 @@ it.effect("keeps the recorded path and gives an accepted stop precedence over a 
 			}),
 		),
 		Story.then(run),
+		Story.clock(DateTime.makeUnsafe(200)),
 		Story.when(new CloseAutomationRunExecution({ run_id: run.id, stop: "finished" })),
 		Story.then(run, new AutomationRunExecutionClosed({ stop: "cancelled" })),
 		Story.when(new RecordAutomationRunStep({ run_id: run.id, position: 2, step })),
 		Story.then(run),
 		Story.state(run, { step_count: 1, wait: null, resolution: null, stop: "cancelled" }),
+	),
+)
+
+it.effect("uses the committed clock when a wait reply reaches its step deadline", () =>
+	story(
+		Story.clock(DateTime.makeUnsafe(1)),
+		Story.when(new OpenAutomationRunExecution({ run_id: run.id, ...firing, deadline: 200 })),
+		Story.then(run, new AutomationRunExecutionOpened({ ...firing, deadline: 200 })),
+		Story.when(new OpenAutomationRunWait({ run_id: run.id, ...firing, wait })),
+		Story.then(run, new AutomationRunWaitOpened({ ...firing, wait })),
+		Story.clock(DateTime.makeUnsafe(wait.deadline)),
+		Story.when(
+			new ResolveAutomationRunWait({
+				run_id: run.id,
+				node: wait.node,
+				resolution: "cancelled",
+				at: wait.deadline - 1,
+			}),
+		),
+		Story.then(run),
+		Story.when(
+			new ResolveAutomationRunWait({
+				run_id: run.id,
+				node: wait.node,
+				resolution: "approved",
+				at: wait.deadline - 1,
+			}),
+		),
+		Story.then(run, new AutomationRunWaitResolved({ node: wait.node, resolution: "timed_out" })),
 	),
 )
 
@@ -122,3 +155,32 @@ it.effect("reads only the steps visible at the captured run revision", () => {
 		Effect.provide(WorkflowRunControls.layer(Layer.empty).pipe(Layer.provide(platform.layer))),
 	)
 })
+
+it.effect(
+	"uses the committed workflow deadline when a wait reply or completion arrives late",
+	() => {
+		const approval = { ...wait, deadline: 400 }
+		return story(
+			Story.clock(DateTime.makeUnsafe(1)),
+			Story.when(new OpenAutomationRunExecution({ run_id: run.id, ...firing, deadline: 200 })),
+			Story.then(run, new AutomationRunExecutionOpened({ ...firing, deadline: 200 })),
+			Story.when(new OpenAutomationRunWait({ run_id: run.id, ...firing, wait: approval })),
+			Story.then(run, new AutomationRunWaitOpened({ ...firing, wait: approval })),
+			Story.clock(DateTime.makeUnsafe(200)),
+			Story.when(
+				new ResolveAutomationRunWait({
+					run_id: run.id,
+					node: approval.node,
+					resolution: "approved",
+					at: 199,
+				}),
+			),
+			Story.then(run),
+			Story.when(new RequestAutomationRunCancellation({ run_id: run.id })),
+			Story.then(run),
+			Story.when(new CloseAutomationRunExecution({ run_id: run.id, stop: "finished" })),
+			Story.then(run, new AutomationRunExecutionClosed({ stop: "timed_out" })),
+			Story.state(run, { wait: null, resolution: null, stop: "timed_out" }),
+		)
+	},
+)

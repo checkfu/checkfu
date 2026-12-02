@@ -23,7 +23,10 @@ import { AUTOMATION_CAPACITY } from "@checkfu/domain/Automation/AutomationCapaci
 import { AutomationCapacityScope } from "./AutomationCapacityScope.ts"
 import { AutomationRunView } from "@checkfu/domain/Automation/AutomationRunView.view"
 import { pendingRun } from "@checkfu/domain/Automation/AutomationRunLedger"
-import { AutomationRunControl } from "@checkfu/domain/Automation/AutomationRunControl.aggregate"
+import {
+	AutomationRunControl,
+	executionDeadlineReached,
+} from "@checkfu/domain/Automation/AutomationRunControl.aggregate"
 import { RequestAutomationRunCancellation } from "@checkfu/domain/Automation/AutomationRunLifecycle.command"
 import { makeAutomationRunProgressReader } from "@checkfu/domain/Automation/AutomationRunProgress.view"
 import { ResolveAutomationRunWait } from "@checkfu/domain/Automation/AutomationRunWait.command"
@@ -1009,13 +1012,15 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 
 		const signalToken = Effect.fnUntraced(function* (raw: string) {
 			yield* getFiring(raw)
-			const { wait, resolution, cancellation_requested } = yield* controls.get(raw)
+			const { wait, resolution, cancellation_requested, execution_deadline } =
+				yield* controls.get(raw)
 			const now = yield* Clock.currentTimeMillis
 			if (
 				wait?.kind !== "signal" ||
 				wait.token === undefined ||
 				resolution !== null ||
 				cancellation_requested === true ||
+				executionDeadlineReached(execution_deadline, now) ||
 				now >= wait.deadline
 			) {
 				return yield* reject(409, "This run has no active signal token.")
