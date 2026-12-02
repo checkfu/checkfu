@@ -110,8 +110,10 @@ export const AutomationRun = Html.component({
 								accessory: [
 									Chip(
 										h,
-										run.status === "failed" ? "Failed to start" : "Session opened",
-										run.status === "failed" ? "red" : "green",
+										run.status === "failed" && run.error?.type === "agent_unavailable"
+											? "Failed to start"
+											: runStatus[run.status][0],
+										runStatus[run.status][1],
 									),
 								],
 							}),

@@ -472,6 +472,7 @@ it.skipIf(!required && !chrome)(
 								() =>
 									evaluate<boolean>(`document.querySelector('[aria-label="Run details"]')
 									?.textContent.includes("Approved: Issue assignment") === true &&
+									document.querySelector("main h1")?.parentElement?.textContent.includes("Succeeded") === true &&
 									document.querySelector('[aria-label="Workflow path"]')?.textContent.includes("review") === true`),
 								"the shareable run link shows the workflow result and path",
 							)

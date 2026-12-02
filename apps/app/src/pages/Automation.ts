@@ -163,8 +163,10 @@ const requestedRunMessage = (number: number, run: AutomationRunRow | undefined) 
 			return `${label} ${run.error?.type === "agent_unavailable" ? "failed to start" : "failed"}.${run.error === null ? "" : ` ${run.error.message}`}`
 		case "started":
 			return `${label} opened a session.`
-		case "waiting":
-			return `${label} is waiting.${run.wait?.message == null ? "" : ` ${run.wait.message}`}`
+		case "waiting": {
+			const message = run.wait?.message ?? ""
+			return `${label} is waiting.${message === "" ? "" : ` ${message}`}`
+		}
 		case "running":
 			return `${label} is running.`
 		case "succeeded":
