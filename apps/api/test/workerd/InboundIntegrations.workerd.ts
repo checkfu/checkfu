@@ -62,6 +62,52 @@ const fakeDiscord = async () => {
 	}
 }
 
+const startInbound = (
+	providerUrl: string,
+	discordUrl: string,
+	signal: AbortSignal,
+	stage?: string,
+) =>
+	startAlchemyDev(providerUrl, providerUrl, stage, {
+		oauthProviderUrl: discordUrl,
+		signal,
+		fixture: {
+			config: "apps/api/test/workerd/InboundFixture.stack.ts",
+			stack: "InboundFixture",
+			worker: "ApiWorker",
+			harness: true,
+		},
+	})
+
+const signedDiscord = (
+	post: (path: string, body: string, headers: HeadersInit) => Promise<Response>,
+) => {
+	const { publicKey, privateKey } = generateKeyPairSync("ed25519")
+	const signedInteraction = (path: string, payload: unknown) => {
+		const body = JSON.stringify(payload)
+		const timestamp = String(Math.floor(Date.now() / 1000))
+		return post(path, body, {
+			"x-signature-timestamp": timestamp,
+			"x-signature-ed25519": sign(null, Buffer.from(timestamp + body), privateKey).toString("hex"),
+		})
+	}
+	return {
+		publicKey: publicKey.export({ type: "spki", format: "der" }).subarray(-32).toString("hex"),
+		signedInteraction,
+	}
+}
+
+const automationCreator =
+	(api: ReturnType<typeof piSessionHelpers>) => async (key: string, body: JsonObject) => {
+		const created = await api.apiJson<{ readonly id: string }>("/v1/automations", {
+			method: "POST",
+			headers: { "idempotency-key": key },
+			body,
+		})
+		expect([201, 202], JSON.stringify(created.body)).toContain(created.status)
+		return api.pollResourceReady<{ readonly id: string }>(`/v1/automations/${created.body.id}`)
+	}
+
 it(
 	"runs configured automations from signed webhooks and rotates credentials through installed clients",
 	{
@@ -70,7 +116,6 @@ it(
 			"inbound-integrations",
 			"inbound-endpoint-list-mcp",
 			"connected-channel-reply",
-			"workflow-approval-restart",
 		],
 		timeout: 480_000,
 	},
@@ -101,20 +146,9 @@ it(
 		let githubEmulator: Awaited<ReturnType<typeof startGitHubEmulator>> | undefined
 		let issueConnector: Awaited<ReturnType<typeof startFakeMcpServer>> | undefined
 		let installed: Awaited<ReturnType<typeof installCodingClients>> | undefined
-		const startInbound = (stage?: string) =>
-			startAlchemyDev(provider.baseUrl, provider.baseUrl, stage, {
-				oauthProviderUrl: discord.url,
-				signal,
-				fixture: {
-					config: "apps/api/test/workerd/InboundFixture.stack.ts",
-					stack: "InboundFixture",
-					worker: "ApiWorker",
-					harness: true,
-				},
-			})
 		try {
-			worker = await startInbound()
-			let baseUrl = worker.baseUrl
+			worker = await startInbound(provider.baseUrl, discord.url, signal)
+			const baseUrl = worker.baseUrl
 			const mcpAddress = () =>
 				stripAnsi(worker?.logs.join("") ?? "").match(
 					/\[McpWorker\] ready at (http:\/\/[^\s]+)/u,
@@ -131,15 +165,7 @@ it(
 			const env = await api.createResource<{ readonly id: string }>("/v1/environments", {
 				name: "Inbound environment",
 			})
-			const createAutomation = async (key: string, body: JsonObject) => {
-				const created = await api.apiJson<{ readonly id: string }>("/v1/automations", {
-					method: "POST",
-					headers: { "idempotency-key": key },
-					body,
-				})
-				expect([201, 202], JSON.stringify(created.body)).toContain(created.status)
-				return api.pollResourceReady<{ readonly id: string }>(`/v1/automations/${created.body.id}`)
-			}
+			const createAutomation = automationCreator(api)
 			const transform = await createAutomation("workflow-transform-fixture", {
 				name: "Transform incoming data",
 				agent: agent.id,
@@ -207,113 +233,10 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 			const bindings = "/v1/inbound_bindings"
 			const post = (path: string, body: string, headers: HeadersInit) =>
 				fetch(baseUrl + path, { method: "POST", body, headers, signal })
-			const { publicKey, privateKey } = generateKeyPairSync("ed25519")
-			const signedInteraction = (path: string, payload: unknown) => {
-				const body = JSON.stringify(payload)
-				const timestamp = String(Math.floor(Date.now() / 1000))
-				return post(path, body, {
-					"x-signature-timestamp": timestamp,
-					"x-signature-ed25519": sign(null, Buffer.from(timestamp + body), privateKey).toString(
-						"hex",
-					),
-				})
-			}
-			const review = await createAutomation("discord-workflow-review", {
-				name: "Review in Discord",
-				agent: agent.id,
-				environment_id: env.id,
-				initial_events: [{ type: "user.message", content: [{ type: "text", text: "Review." }] }],
-				start: "review",
-				nodes: {
-					review: {
-						type: "approve",
-						message: "Review the proposed assignment.",
-						then: { approved: "done", declined: null, timed_out: null },
-					},
-					done: { type: "end", result: "Assignment approved." },
-				},
-			})
-			const reviewChannel = await api.createResource<{
-				readonly id: string
-				readonly path: string
-			}>(bindings, {
-				type: "discord",
-				automation_id: review.id,
-				application_id: "123",
-				guild_id: "456",
-				channel_id: "789",
-				public_key: publicKey.export({ type: "spki", format: "der" }).subarray(-32).toString("hex"),
-			})
-			const reviewToken = "approval_fixture_token"
-			const reviewAck = await signedInteraction(reviewChannel.path, {
-				type: 2,
-				id: "988",
-				application_id: "123",
-				guild_id: "456",
-				channel_id: "789",
-				token: reviewToken,
-				data: { name: "checkfu", type: 1 },
-			})
-			expect(await reviewAck.json()).toEqual({ type: 5, data: { flags: 64 } })
-			const approvalReplies = () =>
-				discord.replies.filter(({ path }) => path.includes(`/${reviewToken}/`))
-			await expect.poll(approvalReplies, { timeout: 30_000 }).toMatchObject([
-				{
-					method: "PATCH",
-					body: {
-						content:
-							"Approval required. Open Workflow approvals in Checkfu.\n\nReview the proposed assignment.",
-						allowed_mentions: { parse: [] },
-					},
-				},
-			])
-			const pendingReview = await api.apiJson<{
-				readonly data: ReadonlyArray<{ readonly id: string }>
-			}>(`/v1/automation_runs?automation_id=${review.id}&wait_kind=approval`)
-			const reviewRun = pendingReview.body.data[0]
-			if (reviewRun === undefined) {
-				throw new Error("The Discord approval was not listed in the workflow inbox.")
-			}
-			const stage = worker.stage
-			await worker.crash()
-			worker = await startInbound(stage)
-			baseUrl = worker.baseUrl
-			expect(await api.apiJson(`/v1/automation_runs/${reviewRun.id}`)).toMatchObject({
-				status: 200,
-				body: { status: "waiting", wait: { node: "review", kind: "approval" } },
-			})
-			expect(
-				(
-					await api.apiJson(`/v1/automation_runs/${reviewRun.id}/approval`, {
-						method: "POST",
-						body: { node: "review", resolution: "approved" },
-					})
-				).status,
-			).toBe(200)
-			await expect
-				.poll(() => api.apiJson(`/v1/automation_runs/${reviewRun.id}`), { timeout: 30_000 })
-				.toMatchObject({
-					status: 200,
-					body: {
-						status: "succeeded",
-						result: "Assignment approved.",
-						steps: [{ node: "review", exit: "approved" }, { node: "done" }],
-					},
-				})
-			await expect.poll(approvalReplies, { timeout: 30_000 }).toMatchObject([
-				{
-					method: "PATCH",
-					body: {
-						content:
-							"Approval required. Open Workflow approvals in Checkfu.\n\nReview the proposed assignment.",
-					},
-				},
-				{ method: "PATCH", body: { content: "Assignment approved." } },
-			])
+			const { publicKey, signedInteraction } = signedDiscord(post)
 			const revoke = async (id: string) => {
 				expect((await api.apiFetch(`${bindings}/${id}`, { method: "DELETE" })).status).toBe(204)
 			}
-			await revoke(reviewChannel.id)
 
 			const inventory: Array<string> = []
 			for (let start = 0; start < 126; start += 6) {
@@ -459,10 +382,7 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 					application_id: "123",
 					guild_id: "456",
 					channel_id: "789",
-					public_key: publicKey
-						.export({ type: "spki", format: "der" })
-						.subarray(-32)
-						.toString("hex"),
+					public_key: publicKey,
 				},
 			)
 			const interaction = (payload: unknown) => signedInteraction(channel.path, payload)
@@ -871,7 +791,7 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 				application_id: command.application_id,
 				guild_id: command.guild_id,
 				channel_id: command.channel_id,
-				public_key: publicKey.export({ type: "spki", format: "der" }).subarray(-32).toString("hex"),
+				public_key: publicKey,
 			})
 			const connectedCommand = { ...command, id: "988", token: "issue_interaction_token" }
 			const outcomes = await Promise.all([
@@ -910,6 +830,133 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 			await worker?.stop()
 			await issueConnector?.close()
 			await provider.close()
+			await discord.close()
+		}
+	},
+)
+
+it(
+	"resumes a signed Discord workflow approval after the Worker crashes",
+	{ tags: ["acceptance", "workflow-approval-restart"], timeout: 480_000 },
+	async ({ signal }) => {
+		const discord = await fakeDiscord()
+		const unusedProvider = "http://127.0.0.1:1"
+		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
+		try {
+			worker = await startInbound(unusedProvider, discord.url, signal)
+			const baseUrl = () => {
+				if (worker === undefined) {
+					throw new Error("The inbound Worker did not start.")
+				}
+				return worker.baseUrl
+			}
+			const api = piSessionHelpers({ baseUrl, agentId: () => "", environmentId: () => "" })
+			const [agent, env] = await Promise.all([
+				api.createResource("/v1/agents", { name: "Review agent", model: "gpt-4o-mini" }),
+				api.createResource("/v1/environments", { name: "Review environment" }),
+			])
+			const createAutomation = automationCreator(api)
+			const bindings = "/v1/inbound_bindings"
+			const { publicKey, signedInteraction } = signedDiscord((path, body, headers) =>
+				fetch(baseUrl() + path, { method: "POST", body, headers, signal }),
+			)
+
+			const review = await createAutomation("discord-workflow-review", {
+				name: "Review in Discord",
+				agent: agent.id,
+				environment_id: env.id,
+				initial_events: [{ type: "user.message", content: [{ type: "text", text: "Review." }] }],
+				start: "review",
+				nodes: {
+					review: {
+						type: "approve",
+						message: "Review the proposed assignment.",
+						then: { approved: "done", declined: null, timed_out: null },
+					},
+					done: { type: "end", result: "Assignment approved." },
+				},
+			})
+			const reviewChannel = await api.createResource<{
+				readonly id: string
+				readonly path: string
+			}>(bindings, {
+				type: "discord",
+				automation_id: review.id,
+				application_id: "123",
+				guild_id: "456",
+				channel_id: "789",
+				public_key: publicKey,
+			})
+			const reviewToken = "approval_fixture_token"
+			const reviewAck = await signedInteraction(reviewChannel.path, {
+				type: 2,
+				id: "988",
+				application_id: "123",
+				guild_id: "456",
+				channel_id: "789",
+				token: reviewToken,
+				data: { name: "checkfu", type: 1 },
+			})
+			expect(await reviewAck.json()).toEqual({ type: 5, data: { flags: 64 } })
+			const approvalReplies = () =>
+				discord.replies.filter(({ path }) => path.includes(`/${reviewToken}/`))
+			await expect.poll(approvalReplies, { timeout: 30_000 }).toMatchObject([
+				{
+					method: "PATCH",
+					body: {
+						content:
+							"Approval required. Open Workflow approvals in Checkfu.\n\nReview the proposed assignment.",
+						allowed_mentions: { parse: [] },
+					},
+				},
+			])
+			const pendingReview = await api.apiJson<{
+				readonly data: ReadonlyArray<{ readonly id: string }>
+			}>(`/v1/automation_runs?automation_id=${review.id}&wait_kind=approval`)
+			const reviewRun = pendingReview.body.data[0]
+			if (reviewRun === undefined) {
+				throw new Error("The Discord approval was not listed in the workflow inbox.")
+			}
+			const stage = worker.stage
+			await worker.crash()
+			worker = await startInbound(unusedProvider, discord.url, signal, stage)
+			expect(await api.apiJson(`/v1/automation_runs/${reviewRun.id}`)).toMatchObject({
+				status: 200,
+				body: { status: "waiting", wait: { node: "review", kind: "approval" } },
+			})
+			expect(
+				(
+					await api.apiJson(`/v1/automation_runs/${reviewRun.id}/approval`, {
+						method: "POST",
+						body: { node: "review", resolution: "approved" },
+					})
+				).status,
+			).toBe(200)
+			await expect
+				.poll(() => api.apiJson(`/v1/automation_runs/${reviewRun.id}`), { timeout: 30_000 })
+				.toMatchObject({
+					status: 200,
+					body: {
+						status: "succeeded",
+						result: "Assignment approved.",
+						steps: [{ node: "review", exit: "approved" }, { node: "done" }],
+					},
+				})
+			await expect.poll(approvalReplies, { timeout: 30_000 }).toMatchObject([
+				{
+					method: "PATCH",
+					body: {
+						content:
+							"Approval required. Open Workflow approvals in Checkfu.\n\nReview the proposed assignment.",
+					},
+				},
+				{ method: "PATCH", body: { content: "Assignment approved." } },
+			])
+			expect(
+				(await api.apiFetch(`${bindings}/${reviewChannel.id}`, { method: "DELETE" })).status,
+			).toBe(204)
+		} finally {
+			await worker?.stop()
 			await discord.close()
 		}
 	},
