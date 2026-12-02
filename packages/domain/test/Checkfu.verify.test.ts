@@ -412,7 +412,10 @@ const STANDING = {
 	"Checkfu.EveryTurnSettles": "checked",
 } as const
 
-const REPLY_WITNESS = "Checkfu.ASessionGetsAReply"
+const HOSTED_TURN_WITNESSES = new Set([
+	"Checkfu.AnAdmittedSessionCompletesATurn",
+	"Checkfu.ASessionGetsAReply",
+])
 const INTERRUPT_POLICY = "EnsureTurnStopped"
 const ALLOW_EXPLORATION = { skipped: ["EnsureTurnStarted", "PublishWebhookEvents"] } as const
 
@@ -685,7 +688,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 				apis: [CheckfuLifecycleApi],
 				instances: 1,
 				depth: 3,
-				budget: 12_000,
+				budget: 25_000,
 				faults: { redeliver: false, reorder: false, rerun: false },
 				walks: { count: 120, length: 12 },
 
@@ -711,27 +714,28 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 			}).pipe(Effect.provide(NodeServices.layer)),
 		)
 		Effect.runSync(Effect.logInfo(Verify.render(report)))
-		const replyUnreached = report.rules.some(
-			(rule) => rule.name === REPLY_WITNESS && rule.standing === "unreached",
+		expect(report.explored.truncated).toBe(false)
+		expect(report.explored.complete).toBe(3)
+		const unreachedTurnWitnesses = report.rules.filter(
+			(rule) => HOSTED_TURN_WITNESSES.has(rule.name) && rule.standing === "unreached",
 		)
 		expect(Object.fromEntries(report.rules.map((rule) => [rule.name, rule.standing]))).toEqual({
 			...STANDING,
-			[REPLY_WITNESS]: replyUnreached ? "unreached" : "reached",
+			...Object.fromEntries(unreachedTurnWitnesses.map(({ name, standing }) => [name, standing])),
 		})
-		// The required hosted story supplies this witness even when sampled harness replies do not.
-		const missingReply = replyUnreached
-			? Explore.undone(
-					{
-						...report.explored,
-						sometimes: report.explored.sometimes.filter(
-							(rule) => `${report.explored.model}.${rule.name}` === REPLY_WITNESS,
-						),
-					},
-					ALLOW_EXPLORATION,
-				).filter((reason) => reason.startsWith(`${REPLY_WITNESS} is never reached:`))
-			: []
-		expect(missingReply).toHaveLength(replyUnreached ? 1 : 0)
-		const remaining = report.undone.filter((reason) => !missingReply.includes(reason))
+		// Sending a message after creating its Agent, Environment, and Session takes four
+		// commands. The hosted replay below checks both predicates on committed state.
+		const coveredByReplay = Explore.undone(
+			{
+				...report.explored,
+				sometimes: report.explored.sometimes.filter((rule) =>
+					HOSTED_TURN_WITNESSES.has(`${report.explored.model}.${rule.name}`),
+				),
+			},
+			ALLOW_EXPLORATION,
+		).filter((reason) => reason.includes(" never reached:"))
+		expect(coveredByReplay).toHaveLength(unreachedTurnWitnesses.length > 0 ? 1 : 0)
+		const remaining = report.undone.filter((reason) => !coveredByReplay.includes(reason))
 		expect(remaining).toEqual([])
 		expect(Verify.verified({ ...report, undone: remaining })).toBe(true)
 		// The required interrupt recovery test drives this policy even when search leaves it idle.
@@ -785,8 +789,6 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 			},
 			{ kind: "query", name: "ListResources", reason: "what a query answers is not checked" },
 		])
-		expect(report.explored.truncated).toBe(false)
-		expect(report.explored.complete).toBe(3)
 		expect(report.explored.disagreements).toEqual([])
 		expect(report.explored.agreement.compared).toBeGreaterThan(0)
 		expect(report.explored.decisions).toContain("AdmitSession")
@@ -1051,7 +1053,11 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 							resources: [REPOSITORY],
 						}),
 					)
-					yield* recordStep("admitted-v1")
+					const admittedWorld = yield* recordStep("admitted-v1")
+					expect(Checkfu.sometimes.AnAdmittedSessionCompletesATurn?.(admittedWorld as never)).toBe(
+						false,
+					)
+					expect(Checkfu.sometimes.ASessionGetsAReply?.(admittedWorld as never)).toBe(false)
 
 					yield* updateAgent.send(
 						new UpdateAgent({
@@ -1114,6 +1120,14 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 						}),
 					)
 					const completedTurnWorld = yield* recordStep("completed-two-turns-on-v1-while-head-is-v2")
+					expect(
+						Checkfu.sometimes.AnAdmittedSessionCompletesATurn?.(completedTurnWorld as never),
+						"AnAdmittedSessionCompletesATurn on committed Session state",
+					).toBe(true)
+					expect(
+						Checkfu.sometimes.ASessionGetsAReply?.(completedTurnWorld as never),
+						"ASessionGetsAReply on the committed TurnInput view",
+					).toBe(true)
 
 					yield* admitAutomation.send(
 						new AdmitAutomation({
