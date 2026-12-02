@@ -149,6 +149,17 @@ const call = <A>(
 		}
 	})
 
+const readSettledRun = (read: ReturnType<typeof call<RunBody>>) =>
+	read.pipe(
+		Effect.repeat({
+			while: ({ status, body }) =>
+				status === 503 ||
+				(status === 200 && (body.status === "queued" || body.status === "running")),
+			schedule: Schedule.spaced("50 millis"),
+			times: 5,
+		}),
+	)
+
 const prerequisites = (apiFetch: ApiFetch) =>
 	Effect.gen(function* () {
 		const agent = yield* call<{ id: string }>(apiFetch, "POST", "/v1/agents", {
@@ -693,15 +704,10 @@ it(
 				)
 				expect(queued.status).toBe(201)
 				const runPath = `/v1/automation_runs/${queued.body.id}`
-				const complete = yield* call<RunBody>(apiFetch, "GET", runPath).pipe(
-					Effect.repeat({
-						while: ({ status }) => status === 503,
-						schedule: Schedule.spaced("50 millis"),
-						times: 5,
-					}),
-				)
+				const complete = yield* readSettledRun(call<RunBody>(apiFetch, "GET", runPath))
 				const first = `${queued.body.session_id}_review`
 				const second = `${queued.body.session_id}_verify`
+				expect(complete.status).toBe(200)
 				expect(complete.body).toMatchObject({
 					status: "succeeded",
 					result: "Done: Verify this result: Done: Review invoice.",
@@ -1154,7 +1160,10 @@ it("waits for a child's terminal agent response", { timeout: 60_000 }, () =>
 			expect(parent.status).toBe(201)
 			const run = yield* call<RunBody>(apiFetch, "POST", `/v1/automations/${parent.body.id}/run`)
 			expect(run.status).toBe(201)
-			const outcome = yield* call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${run.body.id}`)
+			const outcome = yield* readSettledRun(
+				call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${run.body.id}`),
+			)
+			expect(outcome.status).toBe(200)
 			expect(outcome.body).toMatchObject({
 				status: "succeeded",
 				result: "Done: Review the child request.",
@@ -1163,11 +1172,10 @@ it("waits for a child's terminal agent response", { timeout: 60_000 }, () =>
 					{ node: "complete" },
 				],
 			})
-			const result = yield* call<RunBody>(
-				apiFetch,
-				"GET",
-				`/v1/automations/${child.body.id}/runs/1`,
+			const result = yield* readSettledRun(
+				call<RunBody>(apiFetch, "GET", `/v1/automations/${child.body.id}/runs/1`),
 			)
+			expect(result.status).toBe(200)
 			expect(result.body).toMatchObject({
 				status: "succeeded",
 				parent_run_id: run.body.id,
@@ -2093,11 +2101,17 @@ it(
 	{ timeout: 60_000 },
 	() => {
 		const asked: Array<{ readonly state: string; readonly questions: Schema.JsonObject }> = []
+		const firstJudgment = Promise.withResolvers<void>()
+		const releaseJudgment = Promise.withResolvers<void>()
 		const judge: typeof fetch = async (input, init) => {
 			const parsed = Schema.decodeUnknownSync(
 				Schema.Struct({ state: Schema.String, questions: Schema.JsonObject }),
 			)(await new Request(input, init).json())
 			asked.push(parsed)
+			if (asked.length === 1) {
+				firstJudgment.resolve()
+				await releaseJudgment.promise
+			}
 			return Response.json({
 				answers: {
 					concise: { type: "noul", noul: 0.85 },
@@ -2141,17 +2155,29 @@ it(
 						"POST",
 						`/v1/automations/${saved.body.id}/run`,
 					)
-					const finished = yield* call<RunBody>(
-						apiFetch,
-						"GET",
-						`/v1/automation_runs/${queued.body.id}`,
-					).pipe(
-						Effect.repeat({
-							while: ({ status }) => status === 503,
-							schedule: Schedule.spaced("50 millis"),
-							times: 5,
+					expect(queued.status).toBe(201)
+					yield* Effect.promise(() => firstJudgment.promise)
+					const read = call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${queued.body.id}`)
+					let firstRead = true
+					const finished = yield* readSettledRun(
+						Effect.suspend(() => {
+							if (!firstRead) {
+								return read
+							}
+							firstRead = false
+							return read.pipe(
+								Effect.provideService(AutomationReadWaitTimeout, "50 millis"),
+								Effect.tap(({ status, body }) =>
+									Effect.sync(() => {
+										expect(status).toBe(200)
+										expect(body.status).toBe("running")
+										releaseJudgment.resolve()
+									}),
+								),
+							)
 						}),
 					)
+					expect(finished.status).toBe(200)
 					expect(finished.body).toMatchObject({
 						status: "succeeded",
 						result: "accepted",
@@ -2189,7 +2215,7 @@ it(
 						`/v1/sessions?automation_id=${saved.body.id}`,
 					)
 					expect(sessions.body.data).toHaveLength(1)
-				}),
+				}).pipe(Effect.ensuring(Effect.sync(() => releaseJudgment.resolve()))),
 			undefined,
 			judge,
 		)
