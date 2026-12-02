@@ -1271,10 +1271,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browserSessionNavigation,
 		promise:
-			"Read pinned Agent names and revisions, search saved Session titles, filter by agent and status, and return to the same history",
+			"Read pinned Agent revisions, open history within an Agent, filter saved Sessions, and return to the same history",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome preserves typed search text through browser input reconciliation, then finds an older title with a server request that retains status and drops the cursor. It restores the query after visiting the Session. The same journey verifies archived Agent lookup, revision labels and narrow detail layout.",
+			"Chrome preserves typed search text through browser input reconciliation, then finds an older title with a server request that retains status and drops the cursor. It opens and filters history within a saved Agent revision, switches between configuration and Sessions, and restores that scope and search after reloading the Session. The same journey verifies archived Agent lookup, revision labels and narrow detail layout.",
 	},
 	{
 		id: "session-title-search-clients",

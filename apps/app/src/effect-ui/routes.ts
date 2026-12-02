@@ -2,6 +2,11 @@ import { Route } from "@effect/ui"
 import { Schema } from "effect"
 
 const page = Schema.optional(Schema.String)
+export const SessionHistorySearch = Schema.Struct({
+	page,
+	status: Schema.optional(Schema.String),
+	title: Schema.optionalKey(Schema.String),
+})
 export const IntegrationCatalogFilters = Schema.Struct({
 	category: Schema.optional(Schema.String),
 	q: Schema.optional(Schema.String),
@@ -13,9 +18,7 @@ export const DashboardRoute = Route.union({
 	SignIn: Route.make("/sign-in", { search: { redirect: Schema.optional(Schema.String) } }),
 	Sessions: Route.make("/sessions", {
 		search: {
-			page,
-			status: Schema.optional(Schema.String),
-			title: Schema.optionalKey(Schema.String),
+			...SessionHistorySearch.fields,
 			agent: Schema.optionalKey(Schema.String),
 			agent_version: Schema.optionalKey(Schema.String),
 		},
@@ -35,7 +38,11 @@ export const DashboardRoute = Route.union({
 	NewAgent: Route.make("/agents/new"),
 	AgentDetail: Route.make("/agents/:id", {
 		params: { id: Schema.String },
-		search: { version: Schema.optional(Schema.String) },
+		search: {
+			version: Schema.optional(Schema.String),
+			view: Schema.optionalKey(Schema.String),
+			...SessionHistorySearch.fields,
+		},
 	}),
 	Environments: Route.make("/environments", { search: { page } }),
 	Automations: Route.make("/automations", { search: { page } }),

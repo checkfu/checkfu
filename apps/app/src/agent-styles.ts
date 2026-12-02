@@ -4,6 +4,35 @@ import { color, font, radius, screen, space } from "@checkfu/ui/tokens.stylex"
 
 export const agentStyles = stylex.create({
 	root: { display: "contents" },
+	headingGroup: { display: "grid", gap: space.md },
+	sectionNav: {
+		display: "flex",
+		flexWrap: "wrap",
+		alignItems: "center",
+		gap: space.lg,
+		borderBottom: `1px solid ${color.border}`,
+	},
+	sectionLink: {
+		display: "inline-flex",
+		alignItems: "center",
+		minHeight: "2.5rem",
+		borderBottomWidth: 2,
+		borderBottomStyle: "solid",
+		borderBottomColor: "transparent",
+		marginBottom: -1,
+		color: { default: color.mutedText, ":hover": color.foreground },
+		fontSize: font.control,
+		fontWeight: 500,
+		textDecorationLine: "none",
+	},
+	sectionLinkActive: { color: color.foreground, borderBottomColor: color.primary, fontWeight: 600 },
+	historyScope: {
+		display: "flex",
+		gap: space.sm,
+		flexWrap: "wrap",
+		alignItems: "center",
+		marginInlineStart: "auto",
+	},
 	form: {
 		maxWidth: "55rem",
 	},

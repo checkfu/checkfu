@@ -25,6 +25,7 @@ import { DashboardRoute } from "../effect-ui/routes.ts"
 import { sessionListSearch } from "../page-search.ts"
 import type { SessionListSearch } from "../page-search.ts"
 import { signInSearch } from "../return-to.ts"
+import { agentSessionsPath } from "../session-navigation.ts"
 import { sessionTitle } from "../session-title.ts"
 
 const styles = stylex.create({
@@ -39,6 +40,7 @@ const styles = stylex.create({
 		width: "min(100%, 24rem)",
 	},
 	searchField: { flex: "1 1 9rem", minWidth: 0 },
+	allSessions: { alignSelf: "center", marginInlineStart: "auto" },
 	rowLink: {
 		display: "inline-flex",
 		alignItems: "baseline",
@@ -57,7 +59,7 @@ const styles = stylex.create({
 	emptyTitle: { fontSize: "1.125rem", fontWeight: 600, letterSpacing: "-0.015em" },
 })
 const Status = Schema.Literals(["running", "idle", "terminated"])
-const SessionsProps = Schema.Struct({
+const SessionCriteria = Schema.Struct({
 	page: Schema.optionalKey(Schema.String),
 	status: Schema.optionalKey(Status),
 	title: Schema.optionalKey(Schema.String),
@@ -66,15 +68,19 @@ const SessionsProps = Schema.Struct({
 		Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_QUERY_INTEGER })),
 	),
 })
-const sessionListHref = ({
-	agent,
-	agent_version,
-	status,
-	title,
-	page,
-}: {
+const ListProps = Schema.Struct({
+	search: SessionCriteria,
+	embedded: Schema.optionalKey(Schema.Boolean),
+})
+type SearchPatch = {
 	readonly [K in keyof SessionListSearch]?: SessionListSearch[K] | undefined
-}) => hrefWith("/sessions", { agent, agent_version, status, title, page })
+}
+const sessionListHref = ({ search, embedded }: typeof ListProps.Type, patch: SearchPatch = {}) => {
+	const { agent, agent_version, status, title, page } = { ...search, ...patch }
+	return embedded === true && agent !== undefined
+		? agentSessionsPath(agent, agent_version, { status, title, page })
+		: hrefWith("/sessions", { agent, agent_version, status, title, page })
+}
 const SessionRow = Schema.Struct({
 	id: Schema.String,
 	title: Schema.NullOr(Schema.String),
@@ -86,7 +92,7 @@ const SessionRow = Schema.Struct({
 })
 
 class ListSessions extends Query.Service<ListSessions>()("dashboard/ListSessions", {
-	args: SessionsProps,
+	args: SessionCriteria,
 	tags: [SessionsChanged],
 	success: Schema.Struct({
 		data: Schema.Array(SessionRow),
@@ -151,7 +157,7 @@ const SessionAgentFilter = Component.lazy("SessionAgentFilter", () =>
 )
 
 class ReloadSessions extends Command.Service<ReloadSessions>()("dashboard/ReloadSessions", {
-	args: SessionsProps,
+	args: SessionCriteria,
 	invalidates: (args) => [ListSessions.entry(args)],
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
@@ -159,7 +165,7 @@ class ReloadSessions extends Command.Service<ReloadSessions>()("dashboard/Reload
 
 const Sessions = Html.component({
 	name: "Sessions",
-	props: SessionsProps,
+	props: ListProps,
 	model: Schema.Struct({
 		agentFilterOpen: Schema.Boolean,
 		titleDraft: Schema.NullOr(Schema.Struct({ value: Schema.String, applied: Schema.String })),
@@ -169,8 +175,8 @@ const Sessions = Html.component({
 	queries: {
 		agent: {
 			query: GetAgentScope,
-			args: ({ props }) =>
-				props.agent === undefined
+			args: ({ props: { search: props, embedded } }) =>
+				embedded === true || props.agent === undefined
 					? undefined
 					: {
 							id: props.agent,
@@ -180,7 +186,7 @@ const Sessions = Html.component({
 		},
 		page: {
 			query: ListSessions,
-			args: ({ props }) => props,
+			args: ({ props }) => props.search,
 			dropPrevious: true,
 			onChange: (result) =>
 				SessionsMessage.ChangedSessionsQuery({
@@ -195,20 +201,18 @@ const Sessions = Html.component({
 		ChangedStatus: ($, { value }) =>
 			$.run(
 				Navigate.make({
-					href: sessionListHref({
-						...$.props,
+					href: sessionListHref($.props, {
 						page: undefined,
 						status: sessionListSearch({ status: value }).status,
 					}),
 				}),
 			),
 		ChangedTitle: ($, { value }) =>
-			$.evolve({ titleDraft: { value, applied: $.props.title ?? "" } }),
+			$.evolve({ titleDraft: { value, applied: $.props.search.title ?? "" } }),
 		Searched: ($, { title }) =>
 			$.evolve({ titleDraft: null }).run(
 				Navigate.make({
-					href: sessionListHref({
-						...$.props,
+					href: sessionListHref($.props, {
 						page: undefined,
 						title: sessionListSearch({ title }).title,
 					}),
@@ -216,22 +220,22 @@ const Sessions = Html.component({
 			),
 		ClearedSearch: ($) =>
 			$.evolve({ titleDraft: null }).run(
-				Navigate.make({ href: sessionListHref({ ...$.props, page: undefined, title: undefined }) }),
+				Navigate.make({ href: sessionListHref($.props, { page: undefined, title: undefined }) }),
 				HtmlCommand.focus(TitleSearch, () => Component.noop),
 			),
 		ToggleAgentFilter: ($) => $.evolve({ agentFilterOpen: !$.model.agentFilterOpen }),
 		ChangedAgent: ($, { id }) =>
 			$.evolve({ agentFilterOpen: false }).run(
 				Navigate.make({
-					href: sessionListHref({
+					href: sessionListHref($.props, {
 						agent: id || undefined,
-						status: $.props.status,
-						title: $.props.title,
+						agent_version: undefined,
+						page: undefined,
 					}),
 				}),
 				HtmlCommand.focus(AgentFilterTrigger, () => Component.noop),
 			),
-		ClickedRetry: ($) => $.run(ReloadSessions.make($.props)),
+		ClickedRetry: ($) => $.run(ReloadSessions.make($.props.search)),
 		ChangedSessionsQuery: ($, { signedOut }) =>
 			!signedOut
 				? $.model
@@ -244,7 +248,7 @@ const Sessions = Html.component({
 	},
 	view: (h, model) => {
 		const {
-			props,
+			props: { search: props, embedded },
 			queries: { page },
 		} = h
 		const agent = Option.getOrUndefined(AsyncResult.value(h.queries.agent))
@@ -269,31 +273,39 @@ const Sessions = Html.component({
 			agent: agent?.archived === false ? props.agent : undefined,
 			agent_version: agent?.archived === false ? agent.version : undefined,
 		})
+		const allSessions =
+			agentPath === undefined
+				? null
+				: routeLink(h, "/sessions", link("/sessions"))
+						.attrs(sx(ui.link, embedded === true && styles.allSessions))
+						.children("View all sessions")
 		const start = () =>
 			actionLink(h, startPath, link(startPath), "default").children(Plus(h), "New session")
 		return h.div.attrs(sx(styles.root)).children(
-			PageHeader(h, {
-				title: "Sessions",
-				...(agentPath === undefined
-					? { description: "Conversations with an agent in an environment." }
-					: {
-							breadcrumb: [
-								routeLink(h, agentPath, link(agentPath)).children(agent?.name ?? "Agent"),
-							],
-							accessory: [
-								Chip(
-									h,
-									props.agent_version === undefined
-										? "All versions"
-										: `Version ${props.agent_version}`,
-									"gray",
-								),
-							],
-						}),
-				...(firstSession || (props.agent !== undefined && agent?.archived !== false)
-					? {}
-					: { actions: [start()] }),
-			}),
+			embedded === true
+				? null
+				: PageHeader(h, {
+						title: "Sessions",
+						...(agentPath === undefined
+							? { description: "Conversations with an agent in an environment." }
+							: {
+									breadcrumb: [
+										routeLink(h, agentPath, link(agentPath)).children(agent?.name ?? "Agent"),
+									],
+									accessory: [
+										Chip(
+											h,
+											props.agent_version === undefined
+												? "All versions"
+												: `Version ${props.agent_version}`,
+											"gray",
+										),
+									],
+								}),
+						...(firstSession || (props.agent !== undefined && agent?.archived !== false)
+							? {}
+							: { actions: [start()] }),
+					}),
 			firstSession
 				? null
 				: h.div.attrs(sx(styles.filters)).children(
@@ -342,12 +354,15 @@ const Sessions = Html.component({
 									),
 							],
 						),
-						Button(h, { variant: "outline" })
-							.ref(AgentFilterTrigger)
-							.attr("aria-expanded", String(model.agentFilterOpen))
-							.attr("aria-controls", model.agentFilterOpen ? "session-agent-filter" : undefined)
-							.on("click", SessionsMessage.ToggleAgentFilter())
-							.children("Filter by agent"),
+						embedded === true
+							? null
+							: Button(h, { variant: "outline" })
+									.ref(AgentFilterTrigger)
+									.attr("aria-expanded", String(model.agentFilterOpen))
+									.attr("aria-controls", model.agentFilterOpen ? "session-agent-filter" : undefined)
+									.on("click", SessionsMessage.ToggleAgentFilter())
+									.children("Filter by agent"),
+						embedded === true ? allSessions : null,
 					),
 			model.agentFilterOpen
 				? h.div.attr("id", "session-agent-filter").children(
@@ -364,11 +379,7 @@ const Sessions = Html.component({
 						}),
 					)
 				: null,
-			agentPath === undefined
-				? null
-				: routeLink(h, "/sessions", link("/sessions"))
-						.attrs(sx(ui.link))
-						.children("View all sessions"),
+			embedded === true ? null : allSessions,
 			error === undefined
 				? null
 				: Callout(h, "error", [
@@ -406,7 +417,7 @@ const Sessions = Html.component({
 									key: "title",
 									heading: "Session",
 									cell: (session) => {
-										const from = sessionListHref(props)
+										const from = sessionListHref(h.props)
 										const href = hrefWith(`/sessions/${encodeURIComponent(session.id)}`, {
 											from: from === "/sessions" ? undefined : from,
 										})
@@ -431,7 +442,7 @@ const Sessions = Html.component({
 								},
 								{
 									key: "agent",
-									heading: "Agent",
+									heading: embedded === true ? "Revision" : "Agent",
 									cell: ({ agent }) => {
 										const href = hrefWith(`/agents/${encodeURIComponent(agent.id)}`, {
 											version: agent.version,
@@ -439,8 +450,10 @@ const Sessions = Html.component({
 										return routeLink(h, href, link(href))
 											.attrs({ title: agent.name, ...sx(ui.link, styles.rowLink) })
 											.children(
-												h.span.attrs(sx(styles.rowLabel)).children(agent.name),
-												" ",
+												embedded === true
+													? null
+													: h.span.attrs(sx(styles.rowLabel)).children(agent.name),
+												embedded === true ? null : " ",
 												h.span.attrs(sx(ui.codeMuted)).children(`v${agent.version}`),
 											)
 									},
@@ -462,19 +475,18 @@ const Sessions = Html.component({
 			result === undefined
 				? null
 				: Pager(h, {
-						newest:
-							props.page === undefined ? null : sessionListHref({ ...props, page: undefined }),
+						newest: props.page === undefined ? null : sessionListHref(h.props, { page: undefined }),
 						next:
 							result.next_page === null
 								? null
-								: sessionListHref({ ...props, page: result.next_page }),
+								: sessionListHref(h.props, { page: result.next_page }),
 						onNavigate: link,
 					}),
 		)
 	},
 })
 
-const SessionList = Sessions.pipe(
+export const SessionList = Sessions.pipe(
 	Component.provide([ListSessions.layer, ReloadSessions.layer, GetAgentScope.layer]),
 )
 
@@ -487,5 +499,5 @@ export const SessionsPage = Html.component({
 }).make({
 	init: () => null,
 	update: ($) => $.model,
-	view: (h) => SessionList(h, { props: sessionListSearch(h.props) }),
+	view: (h) => SessionList(h, { props: { search: sessionListSearch(h.props) } }),
 })
