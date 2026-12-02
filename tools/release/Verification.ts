@@ -1091,6 +1091,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "Transcript search finds and highlights recorded messages in the dashboard",
 	},
 	{
+		id: "browser-agent-revision-comparison",
+		group: "browser",
+		file: suite.browser,
+		promise:
+			"Compare a Session’s pinned Agent configuration with another exact revision in a second tab",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome with the built Dashboard and production Agent and Session routes, including archived owner reads after reload",
+		notApplicable: "The workflow compares two Dashboard tabs",
+	},
+	{
 		id: "browser-agent-version-history",
 		group: "browser",
 		file: suite.browser,

@@ -82,6 +82,12 @@ await client.sessions.create({
 })
 ```
 
+### Compare the Agent used by a Session
+
+Open the Session and select **Agent vN** to see the definition pinned to that Session. Open **View current agent** in a second tab, then note the version shown there. To keep both tabs on exact versions while the Agent changes, append `?version=N` to the current Agent URL, replacing `N` with the version you noted.
+
+Choose **YAML** on each revision and compare the two definitions. The model, system prompt, and tool configuration all appear there. Use **Copy agent YAML** to compare the definitions in your editor.
+
 ## Archive
 
 Agents are archived rather than deleted. An archived Agent stays readable and existing Sessions keep their history, but it cannot start new Sessions.
