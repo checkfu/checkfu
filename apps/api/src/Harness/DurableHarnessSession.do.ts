@@ -1,6 +1,5 @@
 import type { WorkspaceRuntimeLoader } from "@cloudflare/computer"
 import { snapshotRequestPricing } from "../Pi/PiRequestPricing.ts"
-import { providerModelHasVision } from "./ProviderModelUsage.ts"
 import type { PublishedTurn } from "@checkfu/domain/Session/PublishedTurn"
 import { canonicalSessionOf } from "./RuntimeConversation.ts"
 import { ApiWorker, bindApiAs } from "../Api.ts"
@@ -22,7 +21,7 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
 import { PiHarnessWorker } from "../Pi/PiHarness.ts"
 import { loadEnvProviderConfig } from "../Pi/PiProviderRuntime.ts"
-import { resolveProviderDispatch } from "@checkfu/pi-providers/runtime"
+import { createProviderModels, resolveProviderDispatch } from "@checkfu/pi-providers/runtime"
 import {
 	DEFAULT_OPENROUTER_BASE_URL,
 	OPENROUTER_BASE_URL_ENV,
@@ -91,11 +90,7 @@ export class DurableHarnessSession extends Cloudflare.DurableObject<
 	DurableHarnessSessionShape
 >()("DurableHarnessSession") {}
 
-const hasNativeVision = (request: HarnessTurnRequest) =>
-	(request.harness === "codex" ||
-		request.harness === "claude-code" ||
-		request.harness === "opencode") &&
-	providerModelHasVision(request.provider, request.modelId)
+const imageHarnesses = new Set(["codex", "claude-code", "opencode", "antigravity", "grok-build"])
 
 export const DurableHarnessSessionLive = DurableHarnessSession.make(
 	Effect.gen(function* () {
@@ -119,6 +114,11 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 			...configuredProviders,
 			baseUrlOverrides: { ...configuredProviders.baseUrlOverrides, anthropic: anthropicBaseUrl },
 		}
+		const models = createProviderModels(providerConfig)
+		const hasNativeVision = ({ harness, provider, modelId }: HarnessTurnRequest) =>
+			harness !== undefined &&
+			imageHarnesses.has(harness) &&
+			models.getModel(provider, modelId)?.input.includes("image") === true
 		return yield* Effect.succeed(
 			Effect.gen(function* () {
 				const session = canonicalSessionOf(raw.id.name)

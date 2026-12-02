@@ -1024,13 +1024,15 @@ it.for(AGENT_HARNESSES.filter((harness) => harness !== "pi"))(
 	{ tags: ["acceptance", "harness-rich-mcp-result"], timeout: 120_000 },
 	async (harness, { task }) => {
 		Object.assign(task.meta, { contractClause: harness })
+		const vendor = harness === "antigravity" || harness === "grok-build"
+		const selectedModel = vendor ? "openrouter/anthropic/claude-sonnet-5.5" : productModels[harness]
 		const { createResource, replyAfterTurn, listAllEvents, outputsAt, fileBytes } = helpers()
 		const mcp = await startFakeMcpServer(null, { modern: true, richResults: true })
 		try {
 			const agent = await createResource("/v1/agents", {
 				name: "Image report agent",
 				harness,
-				model: productModels[harness],
+				model: selectedModel,
 				mcp_servers: [{ type: "url", name: "reports", url: mcp.url }],
 				tools: [
 					{
@@ -1072,6 +1074,17 @@ it.for(AGENT_HARNESSES.filter((harness) => harness !== "pi"))(
 					.filter(({ body, model }) => model === modelId && body.includes(richMcpPrompt))
 					.map(({ body }) => body)
 				expect(requests).toContainEqual(expect.stringContaining(mcpSamplePng))
+			} else if (vendor) {
+				const requests = provider.calls
+					.filter(
+						({ body, path }) =>
+							path?.endsWith("/chat/completions") &&
+							readVendorRequest(body)?.prompt.task === richMcpPrompt,
+					)
+					.map(({ body }) => body)
+				expect(requests).toContainEqual(
+					expect.stringContaining(`data:image/png;base64,${mcpSamplePng}`),
+				)
 			}
 			const { files } = await outputsAt(session.id, 1)
 			expect(files.map(({ origin }) => origin.path)).toEqual([richMcpFile])

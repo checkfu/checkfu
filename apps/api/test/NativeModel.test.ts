@@ -78,6 +78,9 @@ it("pins vendor Chat Completions and settles real work separately from Grok's lo
 			pricing,
 			history: [],
 			names: new Set(["CallMcpTool"]),
+			toolImages: new Map([
+				["receipt42", [{ type: "image", mimeType: "image/png", data: "iVBORw==" }]],
+			]),
 			active: () => true,
 			signal: AbortSignal.timeout(5000),
 			record,
@@ -111,6 +114,16 @@ it("pins vendor Chat Completions and settles real work separately from Grok's lo
 	expect(new Headers(init?.headers).has("cf-aig-gateway-id")).toBe(false)
 	const sent = JSON.parse(String(init?.body))
 	expect(sent.tools).toMatchObject([{ function: { name: "CallMcpTool" } }])
+	expect(sent.messages).toEqual([
+		{ role: "user", content: "Say hello." },
+		{
+			role: "user",
+			content: [
+				{ type: "text", text: "Images from completed Checkfu tool call receipt42." },
+				{ type: "image_url", image_url: { url: "data:image/png;base64,iVBORw==" } },
+			],
+		},
+	])
 	expect(sent).not.toHaveProperty("store")
 	expect(record.settle).toHaveBeenCalledExactlyOnceWith(
 		expect.objectContaining({
