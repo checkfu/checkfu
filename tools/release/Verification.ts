@@ -224,7 +224,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		file: suite.browserIntegrationCatalog,
 		expectedCases: 1,
 		promise:
-			"Browse the full integration catalog and open supported provider, MCP, webhook and channel setup with the integration selected",
+			"Open the integration catalog from the dashboard navigation and open supported provider, MCP, webhook, and channel setup with the integration selected",
 		surfaces: ["ui"],
 		boundary:
 			"Chrome, production Effect UI assets, dashboard authentication and controlled API replies",
