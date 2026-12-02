@@ -673,7 +673,8 @@ const ModelInput = Schema.Union([
 
 const RepliesOnlyInput = Schema.optionalKey(
 	Schema.Boolean.annotate({
-		description: "Run Pi turns without advertising or executing tools. Defaults to false.",
+		description:
+			"Run turns without advertising or executing Checkfu Session tools. Defaults to false.",
 	}),
 )
 
