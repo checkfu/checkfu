@@ -5,6 +5,8 @@ import { isJsonValue } from "@earendil-works/chord/json"
 import { renderToolSample } from "@earendil-works/pi-codemode/declarations"
 import type { Extension, ToolRegistration } from "@earendil-works/pi-durable"
 import * as Schema from "effect/Schema"
+import { prepareMcpToolResult } from "../Harness/McpToolResult.ts"
+import type { ToolResultFile } from "../Workspace/ToolResultFiles.ts"
 import { McpToolDescriptors } from "./PiMcpTypes.ts"
 import type { McpCallOutcome, McpListOutcome, McpToolDescriptor } from "./PiMcpTypes.ts"
 import { mcpPermission } from "./PiActions.ts"
@@ -193,12 +195,23 @@ export type McpDispatch = (
 	signal: AbortSignal | undefined,
 ) => Promise<McpCallOutcome>
 
+export interface McpResultWorkspace {
+	readonly admittedTurn: () => number
+	readonly saveFiles: (
+		files: ReadonlyArray<ToolResultFile>,
+		turn: number,
+		taskId: number,
+		signal: AbortSignal | undefined,
+	) => Promise<boolean>
+}
+
 export const mcpExtension = (
 	binding: McpServerBinding,
 	tools: McpServerTools,
 	registry: McpRegistry,
 	dispatch: McpDispatch,
 	kind = "MCP server",
+	workspace?: McpResultWorkspace,
 ): Extension => {
 	const { host } = new URL(binding.url)
 	const registrations: Array<ToolRegistration> = []
@@ -214,24 +227,35 @@ export const mcpExtension = (
 			...(outputSchema === undefined ? {} : { structuredOutputSchema: outputSchema }),
 			deferred: true,
 			outputLimits: MODEL_TEXT_LIMITS,
-			execute: async (args, _api, context) => {
-				const outcome = await dispatch(
-					binding,
-					tool,
-					isJsonObject(args) ? args : {},
-					context.abortSignal,
-				)
+			execute: async (args, api, context) => {
+				const turn = workspace?.admittedTurn()
+				const signal = context.abortSignal
+				const outcome = await dispatch(binding, tool, isJsonObject(args) ? args : {}, signal)
 				if (!outcome.ok) {
 					return { output: [{ type: "text" as const, text: outcome.message }], isError: true }
 				}
 				const structured = isJsonValue(outcome.structuredContent)
 					? outcome.structuredContent
 					: undefined
-				const blocks = outcome.content.map((block) =>
-					block.type === "text"
-						? { type: "text" as const, text: block.text }
-						: { type: "image" as const, data: block.data, mimeType: block.mimeType },
-				)
+				let prepared: Awaited<ReturnType<typeof prepareMcpToolResult>> | undefined
+				if (
+					workspace !== undefined &&
+					turn !== undefined &&
+					(structured !== undefined || outcome.content.some(({ type }) => type === "image"))
+				) {
+					// Nested scripts receive their existing typed or schema-less output.
+					const input = (await api.getTask(api.taskId, context))?.input
+					if (isJsonObject(input) && input["kind"] === "model") {
+						signal?.throwIfAborted()
+						prepared = await prepareMcpToolResult(
+							outcome,
+							{ turn, taskId: api.taskId },
+							(files) => workspace.saveFiles(files, turn, api.taskId, signal),
+							true,
+						)
+					}
+				}
+				const blocks = prepared?.content ?? [...outcome.content]
 				return {
 					output: boundModelOutput(
 						blocks.length === 0 && structured !== undefined
@@ -239,7 +263,18 @@ export const mcpExtension = (
 							: blocks,
 						`The result of ${tool.name}`,
 					),
-					isError: outcome.isError,
+					isError: prepared?.isError ?? outcome.isError,
+					...(prepared?.truncated === true
+						? {
+								diagnostics: [
+									{
+										severity: "warn" as const,
+										code: "truncated",
+										message: "The tool result was truncated.",
+									},
+								],
+							}
+						: {}),
 					...(outputSchema !== undefined && structured !== undefined
 						? { structuredOutput: structured }
 						: {}),

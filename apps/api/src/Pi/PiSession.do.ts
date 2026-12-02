@@ -350,7 +350,11 @@ export const PiSessionLive = PiSession.make(
 				const installTools = () => {
 					for (const extension of withToolSurface(sandbox, [
 						workspaceTools,
-						...(mcp?.extensions() ?? []),
+						...(mcp?.extensions({
+							admittedTurn,
+							saveFiles: (files, turn, taskId, signal) =>
+								runPromise(workspace().saveToolResultFiles(files, { turn }, taskId), { signal }),
+						}) ?? []),
 						customToolsExtension(
 							agentTools().filter((tool): tool is CustomTool => tool.type === "custom"),
 						),
