@@ -108,6 +108,15 @@ const expiredRun = {
 	...WORKFLOW_DEADLINE,
 } satisfies GraphOutcome
 
+const workflowStopFailure = (stop: "cancelled" | "timed_out" | null): JudgmentFailure =>
+	stop === "cancelled"
+		? {
+				error_type: "workflow_cancelled",
+				message: "The workflow was cancelled.",
+				unrecoverable: false,
+			}
+		: WORKFLOW_DEADLINE
+
 export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 	Effect.gen(function* () {
 		const controls = yield* AutomationRunControl
@@ -164,28 +173,23 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			action: Effect.Effect<A, E, R>,
 			refused: (failure: JudgmentFailure) => E,
 		) =>
-			Effect.raceFirst(
-				action,
-				executionStatus(key).pipe(
-					Effect.repeat({
-						schedule: Schedule.spaced("350 millis"),
-						until: ({ stop }) => stop !== null,
-					}),
-					Effect.flatMap(({ stop }) =>
-						Effect.fail(
-							refused(
-								stop === "cancelled"
-									? {
-											error_type: "workflow_cancelled",
-											message: "The workflow was cancelled.",
-											unrecoverable: false,
-										}
-									: WORKFLOW_DEADLINE,
-							),
-						),
+			Effect.gen(function* () {
+				// A durable wake can arrive after a cancellation has already committed.
+				const current = yield* executionStatus(key)
+				if (current.stop !== null) {
+					return yield* Effect.fail(refused(workflowStopFailure(current.stop)))
+				}
+				return yield* Effect.raceFirst(
+					action,
+					executionStatus(key).pipe(
+						Effect.repeat({
+							schedule: Schedule.spaced("350 millis"),
+							until: ({ stop }) => stop !== null,
+						}),
+						Effect.flatMap(({ stop }) => Effect.fail(refused(workflowStopFailure(stop)))),
 					),
-				),
-			)
+				)
+			})
 		const runChild = Effect.fn(function* (
 			key: string,
 			ancestors: ReadonlyArray<AutomationId>,

@@ -26,6 +26,7 @@ import type * as HttpServerRequest from "effect/http/HttpServerRequest"
 import type * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
+import { WorkflowEngine } from "effect/workflow"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { AutomationCapacityScope } from "../src/Http/AutomationCapacityScope.ts"
 import { AUTOMATION_CAPACITY } from "@checkfu/domain/Automation/AutomationCapacity.id"
@@ -50,6 +51,10 @@ import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
 import { AutomationRunDeadline } from "@checkfu/domain/Automation/AutomationRunDeadline"
 import { AutomationRunControl } from "@checkfu/domain/Automation/AutomationRunControl.aggregate"
+import {
+	automationCancelSignal,
+	automationWaitSignal,
+} from "@checkfu/domain/Automation/AutomationRunActivities"
 import { OpenAutomationRunWait } from "@checkfu/domain/Automation/AutomationRunWait.command"
 import { AutomationSlotReleased } from "@checkfu/domain/Automation/ReleaseAutomationSlot.command"
 import * as Domain from "@alchemy.run/domain"
@@ -1846,8 +1851,33 @@ it("expires the entire run while it is waiting for a signal", { timeout: 60_000 
 	)
 })
 
-it("withholds a guarded HTTP request until the reviewer approves it", { timeout: 60_000 }, () => {
+it("honors approval and cancellation for guarded requests", { timeout: 60_000 }, () => {
 	const targets: Array<string> = []
+	const approval = Promise.withResolvers<void>()
+	const cancellation = Promise.withResolvers<void>()
+	let holdSignals = false
+	const platform = InMemory.make({ now: () => Date.parse(NOW) })
+	const approvalSignal = automationWaitSignal("send")
+	// Persist both commands before delivering the approval, while the cancellation wake is delayed.
+	const gatedSignals = Layer.effect(
+		WorkflowEngine.WorkflowEngine,
+		Effect.map(WorkflowEngine.WorkflowEngine, (engine) => ({
+			...engine,
+			deferredDone: (deferred, options) => {
+				const done = engine.deferredDone(deferred, options)
+				if (!holdSignals) {
+					return done
+				}
+				if (options.deferredName === approvalSignal.name) {
+					return Effect.promise(() => approval.promise).pipe(Effect.andThen(done))
+				}
+				if (options.deferredName === automationCancelSignal.name) {
+					return Effect.promise(() => cancellation.promise).pipe(Effect.andThen(done))
+				}
+				return done
+			},
+		})),
+	).pipe(Layer.provideMerge(platform.layer))
 	const judge: typeof fetch = async (_input, init) => {
 		const state = typeof init?.body === "string" ? init.body : ""
 		const probabilities = state.includes("denied")
@@ -1931,11 +1961,47 @@ it("withholds a guarded HTTP request until the reviewer approves it", { timeout:
 					],
 				})
 				expect(targets).toEqual(["https://example.com/notify"])
+
+				holdSignals = true
+				const second = yield* call<RunBody>(
+					apiFetch,
+					"POST",
+					`/v1/automations/${saved.body.id}/run`,
+				)
+				const secondPath = `/v1/automation_runs/${second.body.id}`
+				const secondWait = yield* call<RunBody>(apiFetch, "GET", secondPath).pipe(
+					Effect.repeat({
+						until: ({ body }) => body.status === "waiting",
+						times: 40,
+						schedule: Schedule.spaced("100 millis"),
+					}),
+				)
+				expect(secondWait.body).toMatchObject({ status: "waiting", wait: { node: "send" } })
+				expect(
+					(yield* call(apiFetch, "POST", `${secondPath}/approval`, {
+						node: "send",
+						resolution: "approved",
+					})).status,
+				).toBe(200)
+				expect((yield* call(apiFetch, "POST", `${secondPath}/cancel`)).status).toBe(200)
+				approval.resolve()
+				const cancelled = yield* call<RunBody>(apiFetch, "GET", secondPath).pipe(
+					Effect.repeat({
+						until: ({ body }) => body.status === "cancelled",
+						times: 40,
+						schedule: Schedule.spaced("100 millis"),
+					}),
+				)
+				expect(cancelled.body).toMatchObject({ status: "cancelled" })
+				expect(targets).toEqual(["https://example.com/notify"])
 			}),
-		undefined,
+		{ ...platform, layer: gatedSignals },
 		judge,
 		send,
-	)
+	).finally(() => {
+		approval.resolve()
+		cancellation.resolve()
+	})
 })
 
 it("consumes a signal token once and omits it from automation history", { timeout: 60_000 }, () =>
