@@ -544,7 +544,7 @@ it("opens the Artifact manifest declared by a saved Automation instead of the ow
 		...automation,
 		resources: [
 			pin,
-			{ type: "skill", artifact_id: "art_report", version: 2, mount_path: "older" },
+			{ type: "skill", artifact_id: "art_report", version: 2 },
 			{ type: "artifact", artifact_id: "art_floating" },
 		],
 	}
@@ -694,7 +694,7 @@ it.each(["default", "configured", "archived"] as const)(
 					["Artifact art_report", "/artifacts/art_report?version=3"],
 					["Skill art_skill", "/artifacts/art_skill?version=2"],
 					["Artifact art_floating", "/artifacts/art_floating"],
-				]) {
+				] as const) {
 					const link = await page.findByRole("link", { name })
 					expect(link.getAttribute("href")).toBe(href)
 				}

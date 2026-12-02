@@ -3,6 +3,7 @@ import type {
 	ProviderCredentialId,
 	ProviderCredentialProvider,
 } from "@checkfu/sdk/Schemas"
+import { Schema } from "effect"
 import { distinctOptionLabels } from "./option-labels.ts"
 
 export const providerNames = {
@@ -10,7 +11,13 @@ export const providerNames = {
 	anthropic: "Anthropic",
 	openrouter: "OpenRouter",
 	deepseek: "DeepSeek",
-} as const
+} as const satisfies Record<ProviderCredentialProvider, string>
+export const Provider = Schema.Literals([
+	"openai",
+	"anthropic",
+	"openrouter",
+	"deepseek",
+] satisfies ReadonlyArray<ProviderCredentialProvider>)
 
 export const isProviderCredentialId = (value: string): value is ProviderCredentialId =>
 	/^pcrd_[0-9a-f]{32}$/u.test(value)
