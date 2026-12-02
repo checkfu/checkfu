@@ -778,6 +778,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/artifacts/{artifact_id}/data/{collection}",
 						"/v1/artifacts/{artifact_id}/data/{collection}/{document_id}",
 						"/v1/artifacts/{artifact_id}/publication",
+						"/v1/artifacts/{artifact_id}/skill",
 						"/v1/artifacts/{artifact_id}/versions",
 						"/v1/artifacts/{artifact_id}/versions/{version}",
 						"/v1/artifacts/{artifact_id}/versions/{version}/content",

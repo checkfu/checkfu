@@ -161,6 +161,11 @@ const artifact = await run(["artifacts", "create"], {
 })
 const artifactId = ["--artifact-id", artifact.id]
 assert.equal((await run(["artifacts", "retrieve", ...artifactId])).version, 1)
+assert.deepEqual(await run(["artifacts", "inspect-skill", ...artifactId, "--at-version", "1"]), {
+	version: 1,
+	ok: false,
+	message: "it has no SKILL.md at its root",
+})
 await listed(["artifacts", "list"], artifact.id)
 const downloaded = await run([
 	"artifacts:versions",
