@@ -459,7 +459,7 @@ describe("Agent model credentials through public clients", () => {
 	] as const)(
 		"sends a saved OpenRouter credential over the native provider protocol for $harness",
 		{ timeout: 150_000, tags: ["acceptance", "harness-openrouter-protocols"] },
-		async ({ harness, model, endpoint }, { task }) => {
+		async ({ harness, model, endpoint }, { task, onTestFinished }) => {
 			Object.assign(task.meta, { contractClause: harness })
 			if (worker === undefined || custody === undefined || environmentId === undefined) {
 				throw new Error("The OpenRouter compatibility fixture did not start.")
@@ -481,37 +481,36 @@ describe("Agent model credentials through public clients", () => {
 					})
 				).status,
 			).toBe(200)
-			try {
-				const agent = await api.createResource("/v1/agents", {
-					name: harness,
-					harness,
-					model: { id: model, provider_credential_id: id },
+			onTestFinished(async () => {
+				expect((await api.apiFetch(path, { method: "DELETE" })).status).toBe(204)
+			})
+			const agent = await api.createResource("/v1/agents", {
+				name: harness,
+				harness,
+				model: { id: model, provider_credential_id: id },
+			})
+			const session = await api.createResource("/v1/sessions", {
+				agent: agent.id,
+				environment_id: environmentId,
+			})
+			const prompt = `Confirm ${harness}'s saved gateway route.`
+			const prior = custody.calls.length
+			expect(await api.replyAfterTurn(session.id, prompt, 1)).toBe(
+				harness === "codex" ? `Echo: ${prompt}` : credentialReply,
+			)
+			expect(
+				custody.calls.slice(prior).map(({ url, authorization, apiKey, body }) => ({
+					url: url?.split("?")[0],
+					verified: authorization === `Bearer ${key}` && apiKey === undefined,
+					prompt: body.includes(prompt),
+				})),
+			).toEqual([{ url: endpoint, verified: true, prompt: true }])
+			await expect
+				.poll(async () => (await api.apiJson(`/v1/sessions/${session.id}/usage/requests`)).body)
+				.toMatchObject({
+					data: [{ provider: "openrouter", status: "settled", turn: 1 }],
+					next_page: null,
 				})
-				const session = await api.createResource("/v1/sessions", {
-					agent: agent.id,
-					environment_id: environmentId,
-				})
-				const prompt = `Confirm ${harness}'s saved gateway route.`
-				const prior = custody.calls.length
-				expect(await api.replyAfterTurn(session.id, prompt, 1)).toBe(
-					harness === "codex" ? `Echo: ${prompt}` : credentialReply,
-				)
-				expect(
-					custody.calls.slice(prior).map(({ url, authorization, apiKey, body }) => ({
-						url: url?.split("?")[0],
-						verified: authorization === `Bearer ${key}` && apiKey === undefined,
-						prompt: body.includes(prompt),
-					})),
-				).toEqual([{ url: endpoint, verified: true, prompt: true }])
-				await expect
-					.poll(async () => (await api.apiJson(`/v1/sessions/${session.id}/usage/requests`)).body)
-					.toMatchObject({
-						data: [{ provider: "openrouter", status: "settled", turn: 1 }],
-						next_page: null,
-					})
-			} finally {
-				expect((await api.apiJson(path, { method: "DELETE" })).status).toBe(204)
-			}
 		},
 	)
 
