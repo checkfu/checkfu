@@ -1263,6 +1263,18 @@ export const journeys: ReadonlyArray<Journey> = [
 			"authenticated HTTP, actual Workers and Durable Objects, independent usage reads, and a scripted provider that records outgoing credential use",
 	},
 	{
+		id: "harness-configured-gateway-protocols",
+		feature: "provider-model-binding",
+		group: "provider-turns",
+		file: suite.providerCredentials,
+		requiredClauses: ["codex", "claude-code", "grok-build"],
+		promise:
+			"Run native Responses, Messages and Chat Completions through a gateway configured in the deployment",
+		surfaces: ["api"],
+		boundary:
+			"Authenticated HTTP, native Workers and containers, a configured compatible gateway substitute, exact provider authentication and a settled receipt.",
+	},
+	{
 		id: "harness-openrouter-protocols",
 		feature: "provider-model-binding",
 		group: "provider-turns",

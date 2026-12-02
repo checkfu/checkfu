@@ -12,7 +12,7 @@ import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import { startScriptedCustomHarnessServer } from "./ScriptedCustomHarnessServer.ts"
 import { startScriptedMessagesServer } from "./ScriptedMessagesServer.ts"
-import { startAlchemyDev, stripAnsi, userMessage } from "./WorkerdStack.ts"
+import { TEST_CUSTOM_API_KEY, startAlchemyDev, stripAnsi, userMessage } from "./WorkerdStack.ts"
 
 const startProviderWorker = (
 	baseUrl: string,
@@ -33,6 +33,7 @@ const startProviderWorker = (
 			: {
 					anthropicBaseUrl: harnesses.fallbackMessagesUrl,
 					openRouterBaseUrl: harnesses.fallbackMessagesUrl,
+					compatibleGatewayBaseUrl: harnesses.fallbackMessagesUrl,
 					customHarness: harnesses.customHarness,
 				}),
 		...(signal === undefined ? {} : { signal }),
@@ -375,6 +376,67 @@ describe("Agent model credentials through public clients", () => {
 			])
 		}
 	}, 30_000)
+
+	it.for([
+		{ harness: "codex", model: "custom-local/openai/gpt-5.4", path: "/responses" },
+		{
+			harness: "claude-code",
+			model: "fixture-messages/anthropic/claude-sonnet-4.6",
+			path: "/v1/messages",
+		},
+		{
+			harness: "grok-build",
+			model: "fixture-completions/openai/gpt-4o-mini",
+			path: "/api/v1/chat/completions",
+		},
+	] as const)(
+		"uses deployment-configured model gateways over the provider protocol for $harness",
+		{ timeout: 150_000, tags: ["acceptance", "harness-configured-gateway-protocols"] },
+		async ({ harness, model, path }, { task, expect }) => {
+			Object.assign(task.meta, { contractClause: harness })
+			if (!worker || !environmentId || !provider || !messages) {
+				throw new Error("The configured gateway fixture did not start.")
+			}
+			const baseUrl = worker.baseUrl
+			const api = piSessionHelpers({
+				baseUrl: () => baseUrl,
+				agentId: () => "",
+				environmentId: () => "",
+			})
+			const agent = await api.createResource("/v1/agents", { name: harness, harness, model })
+			const session = await api.createResource("/v1/sessions", {
+				agent: agent.id,
+				environment_id: environmentId,
+			})
+			const priorResponses = provider.requests.length
+			const priorMessages = messages.calls.length
+			const prompt = `Confirm the configured gateway route for ${harness}.`
+			expect(await api.replyAfterTurn(session.id, prompt, 1)).toBe(
+				harness === "codex" ? `Echo: ${prompt}` : credentialReply,
+			)
+			if (harness === "codex") {
+				expect(provider.requests.slice(priorResponses)).toMatchObject([
+					{
+						model: "openai/gpt-5.4",
+						authorization: `Bearer ${TEST_CUSTOM_API_KEY}`,
+						lastUserText: prompt,
+					},
+				])
+			} else {
+				expect(messages.calls.slice(priorMessages)).toMatchObject([
+					harness === "claude-code"
+						? { path, model: "anthropic/claude-sonnet-4.6", apiKey: TEST_CUSTOM_API_KEY }
+						: { path, model: "openai/gpt-4o-mini", authorization: `Bearer ${TEST_CUSTOM_API_KEY}` },
+				])
+			}
+			await expect
+				.poll(async () => (await api.apiJson(`/v1/sessions/${session.id}/usage/requests`)).body)
+				.toMatchObject({
+					data: [{ provider: model.split("/")[0], status: "settled", turn: 1 }],
+					next_page: null,
+				})
+		},
+	)
 
 	it.for([
 		{ harness: "pi", model: openRouterModel, endpoint: openRouterChatEndpoint },
