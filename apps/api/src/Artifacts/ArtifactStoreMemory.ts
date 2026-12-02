@@ -83,7 +83,7 @@ export const makeArtifactStoreMemory = (options?: { readonly scope?: string }) =
 				if (failManifest && key.includes("/manifests/")) {
 					return yield* offline("manifest write failed")
 				}
-				const bytes = typeof body === "string" ? encoder.encode(body) : body
+				const bytes = typeof body === "string" ? encoder.encode(body) : new Uint8Array(body)
 				if (options?.sha256 !== undefined) {
 					const digest = yield* Digest.Digest
 					if ((yield* digest.digestHex(Digest.sha256, bytes)) !== options.sha256) {
@@ -168,7 +168,7 @@ export const makeArtifactStoreMemory = (options?: { readonly scope?: string }) =
 					return bytes === undefined
 						? null
 						: range === undefined
-							? bytes
+							? bytes.slice()
 							: bytes.slice(range.offset, range.offset + range.length)
 				}),
 			hasBlob: (artifactId, sha256) =>
@@ -185,13 +185,12 @@ export const makeArtifactStoreMemory = (options?: { readonly scope?: string }) =
 				read(() => {
 					blobReads += 1
 					const bytes = objects.get(artifactBlobKey(scope, artifactId, sha256))
-					return bytes === undefined
-						? null
-						: Stream.make(
-								range === undefined
-									? bytes
-									: bytes.subarray(range.offset, range.offset + range.length),
-							)
+					if (bytes === undefined) {
+						return null
+					}
+					const selected =
+						range === undefined ? bytes : bytes.subarray(range.offset, range.offset + range.length)
+					return Stream.sync(() => selected.slice())
 				}),
 			putBlob: (artifactId, sha256, body, size, reservation) =>
 				Effect.andThen(
