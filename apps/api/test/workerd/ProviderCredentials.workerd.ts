@@ -379,6 +379,178 @@ describe("Agent model credentials through public clients", () => {
 		}
 	}, 30_000)
 
+	for (const surface of ["sdk", "cli", "yaml", "mcp"] as const) {
+		it(
+			`creates, pauses spending, and clears the limit through ${surface} without starting a turn`,
+			{ timeout: 90_000, tags: ["acceptance", `session-spend-limit-${surface}`] },
+			async ({ task, signal }) => {
+				if (!installed || !provider || !worker || !environmentId) {
+					throw new Error("The model spend limit fixture did not start.")
+				}
+				Object.assign(task.meta, { candidateIntegrity: installed.candidateIntegrity })
+				const baseUrl = worker.baseUrl
+				const api = piSessionHelpers({
+					baseUrl: () => baseUrl,
+					agentId: () => "",
+					environmentId: () => "",
+				})
+				const agent = await api.createResource("/v1/agents", {
+					name: "Reading list helper",
+					model: "gpt-4o-mini",
+				})
+				const mcpUrl = stripAnsi(worker.logs.join("")).match(
+					/\[McpWorker\] ready at (http:\/\/[^\s]+)/u,
+				)?.[1]
+				if (surface === "mcp" && mcpUrl === undefined) {
+					throw new Error("MCP Worker did not start")
+				}
+				let mcp: Awaited<ReturnType<typeof codingMcpClient>> | undefined
+				try {
+					const spendLimit =
+						surface === "mcp"
+							? (mcp = await codingMcpClient(`${mcpUrl}/mcp`, baseUrl, agent.id, environmentId))
+									.spendLimit
+							: (await installed.connect(baseUrl, agent.id, environmentId, signal)).spendLimit(
+									surface,
+								)
+					const before = provider.requests.length
+					const initialLimit = 12_345
+					const session = await spendLimit.create(initialLimit)
+					const path = `/v1/sessions/${session.id}`
+					const checkSavedLimit = async (limit: number | undefined) => {
+						const saved = await api.apiJson(path)
+						expect(saved).toMatchObject({ status: 200, body: { status: "idle", turn: 0 } })
+						if (limit === undefined) {
+							expect(saved.body).not.toHaveProperty("model_spend_limit_micro_usd")
+						} else {
+							expect(saved.body).toHaveProperty("model_spend_limit_micro_usd", limit)
+						}
+					}
+					await api.waitForSession(session.id, (state) => state.status === "idle")
+					await checkSavedLimit(initialLimit)
+					for (const limit of [0, null]) {
+						expect(await spendLimit.set(session.id, limit)).toMatchObject({
+							session_id: session.id,
+							limit_micro_usd: limit,
+						})
+						await checkSavedLimit(limit ?? undefined)
+					}
+					expect(await api.apiJson(`${path}/usage/requests`)).toMatchObject({
+						status: 200,
+						body: { data: [] },
+					})
+					expect(provider.requests).toHaveLength(before)
+				} finally {
+					await mcp?.close()
+				}
+			},
+		)
+	}
+
+	it.for([
+		{ harness: "pi", model: "gpt-4o-mini" },
+		{ harness: "codex", model: "gpt-5.4" },
+	] as const)(
+		"enforces a saved model spend limit against real upstream dispatch for $harness",
+		{ timeout: 180_000, tags: ["acceptance", "harness-session-spend-limit"] },
+		async ({ harness, model }, { task }) => {
+			Object.assign(task.meta, { contractClause: harness })
+			if (!worker || !provider || !environmentId) {
+				throw new Error("The model spend limit fixture did not start.")
+			}
+			const baseUrl = worker.baseUrl
+			const api = piSessionHelpers({
+				baseUrl: () => baseUrl,
+				agentId: () => "",
+				environmentId: () => "",
+			})
+			const credentialId = ProviderCredentialId.make(
+				`pcrd_${crypto.randomUUID().replaceAll("-", "")}`,
+			)
+			const credential = await api.apiJson(`/v1/provider_credentials/${credentialId}`, {
+				method: "PUT",
+				body: {
+					provider: "openai",
+					display_name: "Reading list fixture",
+					key: "reading-list-test-key",
+				},
+			})
+			expect([200, 201]).toContain(credential.status)
+			const agent = await api.createResource("/v1/agents", {
+				name: "Reading list helper",
+				harness,
+				model: { id: model, provider_credential_id: credentialId },
+			})
+			const before = provider.requests.length
+			const session = await api.createResource("/v1/sessions", {
+				agent: agent.id,
+				environment_id: environmentId,
+				model_spend_limit_micro_usd: 0,
+				initial_events: [userMessage("Read the supplied titles.")],
+			})
+			const path = `/v1/sessions/${session.id}`
+			const usagePath = `${path}/usage`
+			const receipts = () => api.apiJson(`${usagePath}/requests`)
+			const setLimit = async (amount: number) => {
+				const saved = await api.apiJson(`${usagePath}/limit`, {
+					method: "POST",
+					body: { limit_micro_usd: amount },
+				})
+				expect(saved).toMatchObject({ status: 200, body: { limit_micro_usd: amount } })
+				expect(await api.apiJson(path)).toMatchObject({
+					status: 200,
+					body: { model_spend_limit_micro_usd: amount },
+				})
+			}
+			const stopAtLimit = async (turn: number) => {
+				await api.waitForSession(
+					session.id,
+					(state) => state.status === "idle" && state.turn === turn,
+				)
+				await expect
+					.poll(async () =>
+						(await api.listAllEvents(session.id))
+							.filter(
+								(event) =>
+									event.type === "session.status_idle" &&
+									event.stop_reason?.type === "budget_reached",
+							)
+							.at(-1),
+					)
+					.toMatchObject({ turn, stop_reason: { type: "budget_reached" } })
+			}
+
+			await stopAtLimit(1)
+			expect(provider.requests).toHaveLength(before)
+			expect(await receipts()).toMatchObject({ status: 200, body: { data: [] } })
+			await setLimit(1_000_000)
+			expect(provider.requests).toHaveLength(before)
+			const prompt = "Review the list again."
+			expect(await api.replyAfterTurn(session.id, prompt, 2)).toBe(`Echo: ${prompt}`)
+			expect(provider.requests).toHaveLength(before + 1)
+			const spent = await api.apiJson<{ readonly known_cost_micro_usd: number | null }>(usagePath)
+			expect(spent.status).toBe(200)
+			const total = spent.body.known_cost_micro_usd
+			if (typeof total !== "number" || total <= 0) {
+				throw new Error("The successful provider reply did not settle a positive cost.")
+			}
+			const settled = await receipts()
+			expect(settled).toMatchObject({ body: { data: [{ status: "settled", turn: 2 }] } })
+			await setLimit(total)
+			const refused = await api.apiJson(`${path}/events`, {
+				method: "POST",
+				body: { events: [userMessage("Review another title.")] },
+			})
+			expect(refused.status).toBe(200)
+			await stopAtLimit(3)
+			expect(provider.requests).toHaveLength(before + 1)
+			expect(await receipts()).toEqual(settled)
+			expect(
+				(await api.listAllEvents(session.id)).filter(({ type }) => type === "agent.message"),
+			).toMatchObject([{ content: [{ type: "text", text: `Echo: ${prompt}` }] }])
+		},
+	)
+
 	const responses = { model: "custom-local/openai/gpt-5.4", path: "/v1/responses" }
 	const messagesRoute = {
 		model: "fixture-messages/anthropic/claude-sonnet-4.6",

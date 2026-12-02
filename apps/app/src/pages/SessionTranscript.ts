@@ -152,6 +152,16 @@ function entry<M>(
 		case "session.error":
 			return h.p.attrs(sx(ui.controlError)).children(`${event.error.type}: ${event.error.message}`)
 		case "session.status_idle":
+			if (event.stop_reason.type === "budget_reached") {
+				return h.p
+					.attrs(sx(ui.controlHint))
+					.children("This turn reached a budget limit. Review Model usage before continuing.")
+			}
+			if (event.stop_reason.type === "budget_unavailable") {
+				return h.p
+					.attrs(sx(ui.controlHint))
+					.children("Model spend could not be confirmed. Review Model usage before continuing.")
+			}
 			return event.stop_reason.type === "end_turn" || event.stop_reason.type === "requires_action"
 				? null
 				: h.p

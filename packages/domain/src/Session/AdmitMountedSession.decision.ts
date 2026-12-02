@@ -1,3 +1,4 @@
+import { sessionModelSpendLimitOf } from "./SetSessionModelSpendLimit.command.ts"
 import * as Domain from "@alchemy.run/domain"
 import { AutomationId } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
@@ -91,6 +92,7 @@ export class AdmitMountedSessionDecision extends Domain.Decision(AdmitMountedSes
 							unattended: { custom_tools: cmd.custom_tools ?? ("refuse" as const) },
 						}),
 				title: cmd.title,
+				...sessionModelSpendLimitOf(cmd),
 				mcp_server_credentials: cmd.mcp_server_credentials,
 				...(cmd.machine_credentials === undefined
 					? {}

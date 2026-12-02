@@ -7,6 +7,7 @@ import { InitialMessages } from "./InitialMessages.ts"
 import { MachineCredentialsText } from "./MachineCredentials.ts"
 import { SessionId } from "./Session.id.ts"
 import { SessionResources } from "./SessionResource.ts"
+import { sessionModelSpendLimitFields } from "./SetSessionModelSpendLimit.command.ts"
 import { PositiveInt, ResourceId, SessionTitle, Unattended } from "./SessionTypes.ts"
 
 export class SessionCreated extends Domain.Event("session.created", {
@@ -20,6 +21,7 @@ export class SessionCreated extends Domain.Event("session.created", {
 	machine_credentials: Schema.optionalKey(MachineCredentialsText),
 	resources: SessionResources.pipe(Schema.withConstructorDefault(Effect.succeed([]))),
 	initial_messages: Schema.optionalKey(InitialMessages),
+	...sessionModelSpendLimitFields,
 }) {}
 
 export class SessionAlreadyExists extends Domain.Rejection(
@@ -35,6 +37,7 @@ export class CreateSession extends Domain.Command("CreateSession", {
 		agent_version: PositiveInt,
 		environment_id: ResourceId,
 		title: Schema.NullOr(SessionTitle),
+		...sessionModelSpendLimitFields,
 	},
 	events: [SessionCreated],
 	rejects: [SessionAlreadyExists],

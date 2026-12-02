@@ -12,6 +12,7 @@ import { InitialMessages } from "./InitialMessages.ts"
 import { MachineCredentialsText } from "./MachineCredentials.ts"
 import { SessionId } from "./Session.id.ts"
 import { SessionResources } from "./SessionResource.ts"
+import { sessionModelSpendLimitFields } from "./SetSessionModelSpendLimit.command.ts"
 import { MAX_IDENTIFIER_LENGTH, PositiveInt, SessionTitle } from "./SessionTypes.ts"
 
 export const BoundedAgentId = Schema.String.check(
@@ -46,6 +47,7 @@ export const admissionFields = {
 	agent_version: Schema.NullOr(PositiveInt),
 	environment_id: BoundedEnvironmentId,
 	title: Schema.NullOr(SessionTitle),
+	...sessionModelSpendLimitFields,
 	mcp_server_credentials: McpServerCredentialsText,
 	machine_credentials: Schema.optionalKey(MachineCredentialsText),
 	resources: repositoryResources.pipe(Schema.withConstructorDefault(Effect.succeed([]))),

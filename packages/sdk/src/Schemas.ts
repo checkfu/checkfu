@@ -615,6 +615,7 @@ export const StopReason = Schema.Struct({
 		"interrupted",
 		"retries_exhausted",
 		"budget_reached",
+		"budget_unavailable",
 		"refusal",
 	]),
 })
@@ -1132,6 +1133,11 @@ export const SessionRuntime = Schema.Struct({
 })
 export type SessionRuntime = typeof SessionRuntime.Type
 
+export const SessionModelSpendLimit = MicroUsd.annotate({
+	description:
+		"Model spend limit in millionths of a US dollar. Checkfu checks confirmed spend before another managed model request; a request already in flight may exceed the limit.",
+})
+
 export const SessionSnapshot = Schema.Struct({
 	id: SessionId,
 	type: Schema.Literal("session"),
@@ -1142,6 +1148,7 @@ export const SessionSnapshot = Schema.Struct({
 	environment_id: Schema.String,
 	title: Schema.NullOr(Schema.String),
 	resources: SessionMounts,
+	model_spend_limit_micro_usd: Schema.optionalKey(SessionModelSpendLimit),
 	turn: NonNegativeInt,
 	usage: ModelUsage,
 	mcp_server_credentials: McpServerCredentials,

@@ -26,11 +26,12 @@ import { decodeMcpServerCredentials } from "../Mcp/McpServers.ts"
 import { decodeMachineCredentials } from "./MachineCredentials.ts"
 import { Session } from "./Session.aggregate.ts"
 import { addModelUsage } from "./SessionTypes.ts"
+import { sessionModelSpendLimitOf } from "./SetSessionModelSpendLimit.command.ts"
 
 export { SessionSnapshot }
 
 export class SessionView extends Domain.View("SessionView", {
-	version: 10,
+	version: 11,
 	from: [Session],
 	key: Session,
 	state: Schema.NullOr(SessionSnapshot),
@@ -78,6 +79,7 @@ export class SessionView extends Domain.View("SessionView", {
 						agent_version: e.agent_version,
 						environment_id: e.environment_id,
 						title: e.title,
+						...sessionModelSpendLimitOf(e),
 						resources: e.resources,
 						turn: 0,
 						usage: {
@@ -90,6 +92,15 @@ export class SessionView extends Domain.View("SessionView", {
 						updated_at: ctx.at,
 						archived_at: null,
 					},
+		"session.model_spend_limit_changed": (state, { limit_micro_usd }, ctx) => {
+			if (state === null) {
+				return null
+			}
+			const { model_spend_limit_micro_usd: _previous, ...rest } = state
+			return limit_micro_usd === null
+				? { ...rest, updated_at: ctx.at }
+				: { ...rest, model_spend_limit_micro_usd: limit_micro_usd, updated_at: ctx.at }
+		},
 		"session.runtime_selected": (state, event, ctx) =>
 			state === null
 				? null

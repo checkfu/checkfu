@@ -681,6 +681,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"sessions", "getUsage">,
 		EndpointJsonBody<"sessions", "getUsage">
 	>
+	readonly "sessions.usage.setLimit": OperationShape<
+		EndpointParams<"sessions", "setModelSpendLimit">,
+		EndpointQuery<"sessions", "setModelSpendLimit">,
+		RequestBody<"sessions", "setModelSpendLimit">,
+		EndpointSuccess<"sessions", "setModelSpendLimit">,
+		EndpointJsonSuccess<"sessions", "setModelSpendLimit">,
+		EndpointJsonBody<"sessions", "setModelSpendLimit">
+	>
 	readonly "sessions.usage.requests.list": OperationShape<
 		EndpointParams<"sessions", "listUsageRequests">,
 		RelaxOptionalProps<EndpointQuery<"sessions", "listUsageRequests">>,
@@ -4853,6 +4861,52 @@ export class EffectSessionsUsageResource {
 			options,
 		)
 	}
+
+	/** The new model spend limit applies to subsequent requests billed through Checkfu. Increasing or removing the limit does not start a turn. */
+	setLimit(
+		sessionId: PathParam<"sessions", "setModelSpendLimit", "session_id">,
+		params: RequestBody<"sessions", "setModelSpendLimit">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "setModelSpendLimit">>, CheckfuSdkError>
+	setLimit(
+		sessionId: PathParam<"sessions", "setModelSpendLimit", "session_id">,
+		params: RequestBody<"sessions", "setModelSpendLimit">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "setModelSpendLimit">, CheckfuSdkError>
+	setLimit(
+		sessionId: PathParam<"sessions", "setModelSpendLimit", "session_id">,
+		params: RequestBody<"sessions", "setModelSpendLimit">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "setModelSpendLimit">
+		| WithResponse<EndpointSuccess<"sessions", "setModelSpendLimit">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "setModelSpendLimit", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.usage.setLimit", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.usage.setLimit",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.sessions.setModelSpendLimit({
+									params: pathParams,
+									payload:
+										dropUndefinedKeys<EndpointBody<"sessions", "setModelSpendLimit">>(params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "setModelSpendLimit" }),
+						),
+					),
+			),
+			options,
+		)
+	}
 }
 
 export class EffectSessionsResource {
@@ -7854,6 +7908,20 @@ export class SessionsUsageResource {
 	): APIPromise<EndpointJsonSuccess<"sessions", "getUsage">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectSessionsUsageResource(effectRuntime).retrieve(sessionId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** The new model spend limit applies to subsequent requests billed through Checkfu. Increasing or removing the limit does not start a turn. */
+	setLimit(
+		sessionId: PathParam<"sessions", "setModelSpendLimit", "session_id">,
+		params: RequestBody<"sessions", "setModelSpendLimit">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"sessions", "setModelSpendLimit">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectSessionsUsageResource(effectRuntime).setLimit(sessionId, params, {
 				...effectOpts,
 				withResponse: true,
 			}),

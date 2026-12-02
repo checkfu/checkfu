@@ -124,6 +124,91 @@ const testNotice = (message: string) =>
 		error: { type: "test_notice", message, retry_status: { type: "retrying" } },
 	})
 
+it(
+	"stores a session model spend limit with its admission, and changes it without starting a turn",
+	{ timeout: 30_000, tags: ["acceptance", "api-session-spend-limit"] },
+	async () => {
+		let providerCalls = 0
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) => {
+			providerCalls += 1
+			return makeAssistantReply(model, null, "Ready", 1, 1)
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const source = yield* createIdleSession(fetch)
+					const read = (path: string) =>
+						sendRequest(fetch, { method: "GET", path, headers: AUTH_HEADERS })
+					const original = yield* read(`/v1/sessions/${source.id}`)
+					const pinned = yield* Effect.promise(() => original.json()) as Effect.Effect<{
+						readonly agent: { readonly id: string }
+					}>
+					const create = (amount: number) =>
+						sendRequest(fetch, {
+							method: "POST",
+							path: "/v1/sessions",
+							headers: { ...AUTH_HEADERS, "idempotency-key": "reading-list-spend-limit" },
+							body: {
+								agent: pinned.agent.id,
+								environment_id: source.environment_id,
+								model_spend_limit_micro_usd: amount,
+							},
+						})
+					const response = yield* create(10_000)
+					expect(response.status).toBe(201)
+					const created = yield* Effect.promise(() => response.json()) as Effect.Effect<{
+						readonly id: string
+						readonly model_spend_limit_micro_usd: number
+					}>
+					expect(created.model_spend_limit_micro_usd).toBe(10_000)
+					expect((yield* create(20_000)).status).toBe(409)
+					const path = `/v1/sessions/${created.id}`
+					const update = (limit_micro_usd: number | null, resource = path) =>
+						sendRequest(fetch, {
+							method: "POST",
+							path: resource + "/usage/limit",
+							headers: AUTH_HEADERS,
+							body: { limit_micro_usd },
+						})
+					for (const limit of [10_000, 0, 200_000]) {
+						const saved = yield* update(limit)
+						expect(saved.status).toBe(200)
+						expect(yield* Effect.promise(() => saved.json())).toEqual({
+							type: "session_model_spend_limit",
+							session_id: created.id,
+							limit_micro_usd: limit,
+						})
+						const current = yield* read(path)
+						expect(yield* Effect.promise(() => current.json())).toMatchObject({
+							id: created.id,
+							model_spend_limit_micro_usd: limit,
+							status: "idle",
+							turn: 0,
+						})
+					}
+					expect((yield* update(null)).status).toBe(200)
+					const cleared = yield* read(path)
+					expect(yield* Effect.promise(() => cleared.json())).not.toHaveProperty(
+						"model_spend_limit_micro_usd",
+					)
+					expect((yield* update(10_000, "/v1/sessions/sess_missing")).status).toBe(404)
+					const archived = yield* sendRequest(fetch, {
+						method: "POST",
+						path: path + "/archive",
+						headers: AUTH_HEADERS,
+					})
+					expect(archived.status).toBe(200)
+					expect((yield* update(10_000)).status).toBe(409)
+					expect(providerCalls).toBe(0)
+				}).pipe(Effect.provide(layer), Effect.scoped),
+			)
+		} finally {
+			await closeAll()
+		}
+	},
+)
+
 describe("Session admission fences", () => {
 	it("keeps a never-admitted reservation out of reads, archives, and listing pages", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
