@@ -101,7 +101,12 @@ const documentText = (name: string, url: string) =>
 					reader.releaseLock()
 				}),
 		)
-		const decoder = new TextDecoder()
+		const decoder = new TextDecoder("utf-8", { fatal: true })
+		const decode = (bytes?: Uint8Array) =>
+			Effect.try({
+				try: () => decoder.decode(bytes, { stream: bytes !== undefined }),
+				catch: () => null,
+			}).pipe(Effect.catch(() => unreadable(name, "it is not valid UTF-8")))
 		let text = ""
 		let size = 0
 		for (;;) {
@@ -115,9 +120,9 @@ const documentText = (name: string, url: string) =>
 			if (size > MAX_OPENAPI_DOCUMENT_BYTES) {
 				return yield* unreadable(name, `it is more than ${MAX_OPENAPI_DOCUMENT_BYTES} bytes`)
 			}
-			text += decoder.decode(chunk.value, { stream: true })
+			text += yield* decode(chunk.value)
 		}
-		return text + decoder.decode()
+		return text + (yield* decode())
 	}).pipe(
 		Effect.scoped,
 		Effect.timeoutOption(DOCUMENT_TIMEOUT_MS),
