@@ -39,6 +39,7 @@ const suite = {
 	codingBrowser: "apps/app/test/browser-coding-journey.test.ts",
 	browserFiles: "apps/app/test/browser-file-upload.test.ts",
 	browserInbound: "apps/app/test/browser-inbound-delivery.test.ts",
+	browserOutboundWebhook: "apps/app/test/browser-outbound-webhook.test.ts",
 	browserLinearAutomation: "apps/app/test/browser-linear-automation.test.ts",
 	browserIntegrationCatalog: "apps/app/test/browser-integration-catalog.test.ts",
 	browserMemory: "apps/app/test/browser-memory-journey.test.ts",
@@ -240,6 +241,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Chrome and production Dashboard authentication with counted API replies and inventory",
 		notApplicable:
 			"The recovery prompt, inventory refresh, and replacement decision are Dashboard controls",
+	},
+	{
+		id: "browser-outbound-webhook",
+		group: "browser",
+		file: suite.browserOutboundWebhook,
+		promise:
+			"Send a test webhook, recover the delivered receipt after a lost reply, and diagnose a destination redirect",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome, production Dashboard and HTTP/domain handlers, a controlled receiver, and independent delivery reads",
+		notApplicable: "This journey operates the Dashboard test and delivery history controls",
 	},
 	{
 		id: "inbound-integrations",

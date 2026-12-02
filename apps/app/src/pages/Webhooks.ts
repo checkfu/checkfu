@@ -52,6 +52,7 @@ const Endpoint = Schema.Struct({
 	host: Schema.String,
 	name: Schema.String,
 	status: Schema.String,
+	active: Schema.Boolean,
 })
 const Delivery = Schema.Struct({
 	id: Schema.String,
@@ -107,6 +108,7 @@ const endpointOf = (endpoint: JsonWebhook): typeof Endpoint.Type => ({
 	host: URL.parse(endpoint.url)?.hostname ?? "Unknown destination",
 	name: endpoint.description,
 	status: endpointStatus[endpoint.status],
+	active: endpoint.status === "active",
 })
 
 const deliveryOf = (delivery: JsonWebhookDelivery): typeof Delivery.Type => ({
@@ -234,10 +236,33 @@ const WebhooksMessage = UiSchema.TaggedEnum({
 	ClickedRetryEndpoint: {},
 	ClickedRetryDeliveries: {},
 	ClickedRetryDelivery: {},
+	ClickedSendTest: {},
+	TestSent: { delivery: Schema.String },
+	TestUnconfirmed: { signedOut: Schema.Boolean },
 	ChangedWebhookQuery: { signedOut: Schema.Boolean },
 })
 
 type WebhooksMessage = typeof WebhooksMessage.Type
+
+class SendWebhookTest extends Command.Service<SendWebhookTest>()("dashboard/SendWebhookTest", {
+	args: { endpoint: Schema.String },
+	success: WebhooksMessage,
+	invalidates: ({ endpoint }) => [
+		ReadWebhook.entry({ endpoint }),
+		ListDeliveries.entry({ endpoint }),
+	],
+}) {
+	static readonly layer = this.toLayer(({ endpoint }) =>
+		Effect.promise(async (signal) => {
+			try {
+				const delivery = await checkfu.webhooks.test(endpoint, signal)
+				return WebhooksMessage.TestSent({ delivery: delivery.id })
+			} catch (error) {
+				return WebhooksMessage.TestUnconfirmed({ signedOut: isSignedOut(error) })
+			}
+		}),
+	)
+}
 
 class ReloadWebhook extends Command.Service<ReloadWebhook>()("dashboard/ReloadWebhook", {
 	args: { target: WebhooksProps },
@@ -277,7 +302,7 @@ const observed = (result: AsyncResult.AsyncResult<unknown, typeof ReadFailure.Ty
 export const Webhooks = Html.component({
 	name: "Webhooks",
 	props: WebhooksProps,
-	model: Schema.Struct({}),
+	model: Schema.Struct({ sendingTest: Schema.Boolean, testUnconfirmed: Schema.Boolean }),
 	message: WebhooksMessage,
 	restore: false,
 	queries: {
@@ -310,7 +335,7 @@ export const Webhooks = Html.component({
 	},
 })
 	.make({
-		init: () => ({}),
+		init: () => ({ sendingTest: false, testUnconfirmed: false }),
 		update: {
 			ClickedLink: ($, { href }) => $.run(Navigate.make({ href })),
 			ClickedMoreEndpoints: ($) => $.loadMore("directory"),
@@ -328,6 +353,32 @@ export const Webhooks = Html.component({
 					: $.reset("history"),
 			ClickedRetryDelivery: ($) =>
 				$.props._tag === "Delivery" ? $.run(ReloadWebhook.make({ target: $.props })) : $.model,
+			ClickedSendTest: ($) =>
+				$.props._tag !== "Endpoint" ||
+				$.model.sendingTest ||
+				!AsyncResult.isSuccess($.queries.endpoint) ||
+				!$.queries.endpoint.value.active
+					? $.model
+					: $.evolve({ sendingTest: true, testUnconfirmed: false }).run(
+							SendWebhookTest.make({ endpoint: $.props.endpoint }),
+						),
+			TestSent: ($, { delivery }) =>
+				$.props._tag !== "Endpoint"
+					? $.model
+					: $.evolve({ sendingTest: false }).run(
+							Navigate.make({ href: deliveryHref($.props.endpoint, delivery) }),
+						),
+			TestUnconfirmed: ($, { signedOut }) => {
+				const next = $.evolve({ sendingTest: false, testUnconfirmed: true })
+				return signedOut && $.props._tag === "Endpoint"
+					? next.run(
+							Navigate.make({
+								href: hrefWith("/sign-in", signInSearch(endpointHref($.props.endpoint))),
+								replace: true,
+							}),
+						)
+					: next
+			},
 			ChangedWebhookQuery: ($, { signedOut }) => {
 				if (!signedOut) {
 					return $.model
@@ -344,7 +395,7 @@ export const Webhooks = Html.component({
 				)
 			},
 		},
-		view: (h) => {
+		view: (h, { sendingTest, testUnconfirmed }) => {
 			const { props, queries } = h
 			if (props._tag === "Directory") {
 				const directory = Option.getOrUndefined(AsyncResult.value(queries.directory))
@@ -405,6 +456,15 @@ export const Webhooks = Html.component({
 						id: props.endpoint,
 						focus: true,
 						breadcrumb: [Anchor(h, "/webhooks").children("Webhooks")],
+						actions:
+							endpointMissing || endpoint?.active !== true
+								? []
+								: [
+										Button(h, { variant: "outline", size: "sm" })
+											.disabled(sendingTest)
+											.on("click", WebhooksMessage.ClickedSendTest())
+											.children(sendingTest ? "Sending test…" : "Send test delivery"),
+									],
 					}),
 					AsyncResult.isInitial(queries.endpoint) ? Loading(h, "Loading webhook endpoint…") : null,
 					endpointMissing
@@ -421,6 +481,11 @@ export const Webhooks = Html.component({
 						: [
 								h.p.children(`Status ${endpoint.status}`),
 								endpoint.name === "" ? null : h.p.children(endpoint.name),
+								testUnconfirmed
+									? Callout(h, "error", [
+											"Could not confirm the test delivery. Check delivery history before sending another test.",
+										])
+									: null,
 								h.section.attrs({ "aria-label": "Deliveries", ...sx(styles.section) }).children(
 									h.div.attrs(sx(styles.toolbar)).children(
 										h.h2.attrs(sx(ui.medium)).children("Deliveries"),
@@ -537,5 +602,6 @@ export const Webhooks = Html.component({
 			ListDeliveries.layer,
 			ReadDelivery.layer,
 			ReloadWebhook.layer,
+			SendWebhookTest.layer,
 		]),
 	)

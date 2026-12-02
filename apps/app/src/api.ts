@@ -317,6 +317,8 @@ const webhooks = {
 		}),
 	retrieve: (webhook_id: string, signal?: AbortSignal) =>
 		request("webhooks.retrieve", { path: { webhook_id }, ...withSignal(signal) }),
+	test: (webhook_id: string, signal?: AbortSignal) =>
+		request("webhooks.test", { path: { webhook_id }, ...withSignal(signal) }),
 	deliveries: (webhook_id: string, page?: string, signal?: AbortSignal) =>
 		request("webhooks.deliveries.list", {
 			path: { webhook_id },
