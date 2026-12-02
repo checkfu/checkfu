@@ -95,18 +95,11 @@ export const claimRunRoute = <S extends Ledger>(state: S, run: number): S => ({
 	routed_runs: [...routeClaims(state), run],
 })
 
-export const admitPendingRun = <S extends Ledger>(state: S, run: number): S => {
-	const pending = state.pending_runs
-	if (pending === undefined) {
-		return { ...state, runs: run }
-	}
-	const last = pending.at(-1)
-	const entries =
-		last !== undefined && lastRun(last) === run - 1
-			? [...pending.slice(0, -1), runRange(firstRun(last), run)]
-			: [...pending, run]
-	return { ...state, runs: run, pending_runs: entries }
-}
+export const admitPendingRun = <S extends Ledger>(state: S, run: number): S => ({
+	...state,
+	runs: run,
+	...(state.pending_runs === undefined ? {} : { pending_runs: [...state.pending_runs, run] }),
+})
 
 const removePendingRun = (entry: PendingRunEntry, run: number): ReadonlyArray<PendingRunEntry> => {
 	const first = firstRun(entry)
