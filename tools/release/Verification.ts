@@ -80,6 +80,7 @@ const suite = {
 	oauthRecovery: "apps/api/test/OAuthCustody.qualification.test.ts",
 	oauthNative: "apps/api/test/workerd/OAuthCustody.workerd.ts",
 	privateRoles: "apps/api/test/workerd/ApiRoles.workerd.ts",
+	memoryStat: "apps/api/test/workerd/MemoryStat.workerd.ts",
 	oauthDispatch: "apps/api/test/OAuthCredentials.test.ts",
 	oauthProof: "packages/domain/test/OAuthGrant.verify.test.ts",
 	oauthAuthorization: "apps/api/test/OAuthAuthorization.test.ts",
@@ -407,6 +408,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: [],
 		boundary:
 			"native production API Worker and real service bindings from app, harness, content and an unprivileged Worker; unauthenticated HTTP is also refused",
+	},
+	{
+		id: "mounted-memory-stat",
+		group: "project",
+		file: suite.memoryStat,
+		expectedCases: 1,
+		promise: "Return bounded file metadata for mounted Memory at small and maximum content sizes",
+		surfaces: [],
+		boundary:
+			"Production Harness-to-API RPC through Workerd bindings with persisted Memory and Session owners",
 	},
 	{
 		id: "oauth-custody-recovery",
@@ -1319,12 +1330,24 @@ export const journeys: ReadonlyArray<Journey> = [
 			"authenticated HTTP, actual Workers and Durable Objects, independent usage reads, and a scripted provider that records outgoing credential use",
 	},
 	{
+		id: "harness-model-credential-custody",
+		feature: "provider-model-binding",
+		group: "provider-turns",
+		file: suite.providerCredentials,
+		requiredClauses: AGENT_HARNESSES,
+		promise:
+			"Use a saved compatible model credential in every harness and refuse a revoked credential before recording another request",
+		surfaces: ["api"],
+		boundary:
+			"Authenticated HTTP, production Workers, Durable Objects and vendor containers, scripted canonical provider endpoints, observed outgoing authentication and independent Session and usage reads.",
+	},
+	{
 		id: "browser-provider-credential-custody",
 		feature: "provider-model-binding",
 		group: "browser",
 		file: suite.browserCredentials,
 		promise:
-			"Save a write-only credential, start a session with it, and explain revocation without recording another model request",
+			"Save a write-only credential, keep it when choosing Codex, and explain revocation without recording another model request",
 		surfaces: ["ui"],
 		boundary:
 			"Chrome, production dashboard and signed-cookie Worker, isolated Alchemy Workers and Durable Objects, independent usage reads, and a provider fixture that records requests",
@@ -1793,6 +1816,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Alternate harness recovery is checked after a Worker restart. Tool results have separate journeys for each client.",
 		boundary:
 			"authenticated HTTP, production Session actions, real Workerd SQLite, and captured provider requests",
+	},
+	{
+		id: "harness-rich-mcp-result",
+		group: "harnesses",
+		file: suite.harnesses,
+		requiredClauses: AGENT_HARNESSES.filter((harness) => harness !== "pi"),
+		promise: "Preserve MCP image bytes and structured results across managed harnesses",
+		surfaces: ["api"],
+		boundary:
+			"Authenticated HTTP, real MCP and harness Workers, scripted providers and BYOH endpoint, published Session events, and exact downloaded output bytes",
+		notApplicable: "Tool results run within the Session and are verified through HTTP",
 	},
 	{
 		id: "alternate-approved-after-restart",

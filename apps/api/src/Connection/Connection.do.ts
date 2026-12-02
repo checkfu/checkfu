@@ -44,9 +44,8 @@ const connectionInit = Effect.gen(function* () {
 	return { state, ownerApi, run, network }
 })
 
-export class Connection extends Cloudflare.DurableObject<Connection>()(
-	"Connection",
-	Effect.map(connectionInit, ({ state, ownerApi, run, network }) => {
+const makeConnection = connectionInit.pipe(
+	Effect.map(({ state, ownerApi, run, network }) => {
 		const { storage } = state.raw
 		const sql = {
 			exec: (query: string, ...bindings: ReadonlyArray<string | number | null>) =>
@@ -247,4 +246,10 @@ export class Connection extends Cloudflare.DurableObject<Connection>()(
 				),
 		})
 	}),
+)
+
+type ConnectionShape = Effect.Success<Effect.Success<typeof makeConnection>>
+export class Connection extends Cloudflare.DurableObject<Connection, ConnectionShape>()(
+	"Connection",
 ) {}
+export const ConnectionLive = Connection.make(makeConnection)

@@ -32,7 +32,7 @@
 			"@modelcontextprotocol/client": "2.4.0",
 			"@types/node": "26.6.6",
 			"agents": "0.34.0",
-			"@checkfu/deepseek-durable-objects": "0.0.1",
+			"@checkfu/deepseek-durable-objects": "https://github.com/checkfu/deepseek-durable-objects/releases/download/v0.0.2/checkfu-deepseek-durable-objects-0.0.2.tgz",
 			"alchemy": "https://pkg.alchemy.run/alchemy/-/58b0f6b458bd4262d6f1cfcbd1d959b16e63df770538827cfe8ff55718ec78dd.tgz",
 			"effect": "4.1.7",
 			"fast-check": "4.9.0",

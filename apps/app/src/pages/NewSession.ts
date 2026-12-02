@@ -1,7 +1,7 @@
-import { credentialErrorFor } from "../session-errors.ts"
+import { credentialErrorFor, lengthError } from "../session-errors.ts"
 import { PageHeader } from "@checkfu/ui/compact-page-header"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
-import { MAX_MESSAGE_TEXT_LENGTH, MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
+import { MAX_MESSAGE_TEXT_LENGTH, MAX_QUERY_INTEGER, MAX_TITLE_LENGTH } from "@checkfu/sdk/Limits"
 import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -392,10 +392,8 @@ const sessionState = (
 			: null
 	const machine = workspaceMachine(workspace, credentials.items)
 	const credentialProblem = credentialsProblem(credentials)
-	const taskError =
-		task !== undefined && task.length > MAX_MESSAGE_TEXT_LENGTH
-			? `Enter up to ${MAX_MESSAGE_TEXT_LENGTH.toLocaleString("en-US")} UTF-16 code units.`
-			: undefined
+	const taskError = lengthError(task, MAX_MESSAGE_TEXT_LENGTH)
+	const titleError = lengthError(title, MAX_TITLE_LENGTH)
 	const ready =
 		agent !== undefined &&
 		!noAgent &&
@@ -446,9 +444,13 @@ const sessionState = (
 		retry,
 		intent,
 		taskError,
+		titleError,
 		credentialProblem,
 		canStart:
-			!model.uploadBlocked && taskError === undefined && (retry !== null || request !== undefined),
+			!model.uploadBlocked &&
+			taskError === undefined &&
+			titleError === undefined &&
+			(retry !== null || request !== undefined),
 	}
 }
 
@@ -923,13 +925,22 @@ const SessionForm = Html.component({
 							.on("input", ({ value }) => Message.ChangedTask({ value })),
 					],
 				),
-				Field(h, { id: "session-title", label: "Title", description: "Optional." }, (attrs) => [
-					Input(h)
-						.attrs({ ...attrs, form: formId })
-						.disabled(blocked)
-						.value(model.title)
-						.on("input", ({ value }) => Message.ChangedTitle({ value })),
-				]),
+				Field(
+					h,
+					{
+						id: "session-title",
+						label: "Title",
+						description: "Optional.",
+						...(info.titleError === undefined ? {} : { error: info.titleError }),
+					},
+					(attrs) => [
+						Input(h, { invalid: info.titleError !== undefined })
+							.attrs({ ...attrs, form: formId })
+							.disabled(blocked)
+							.value(model.title)
+							.on("input", ({ value }) => Message.ChangedTitle({ value })),
+					],
+				),
 				setup
 					? h.div
 							.attrs(sx(styles.fields))

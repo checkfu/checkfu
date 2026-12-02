@@ -1,3 +1,4 @@
+import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import { Chip, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
@@ -10,7 +11,7 @@ import { Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { mergeBySeq, transcriptEvents } from "../event-tail.ts"
 import { signInSearch } from "../return-to.ts"
-import { MAX_RESULT_LENGTH } from "../session-errors.ts"
+import { denialLengthError, lengthError, MAX_RESULT_LENGTH } from "../session-errors.ts"
 import { captureTurnOf } from "../session-live.ts"
 import { sessionTitle } from "../session-title.ts"
 import { sessionCallsOf } from "../tool-calls.ts"
@@ -339,7 +340,8 @@ export const SessionDetail = Html.component({
 						history === undefined ||
 						model.sending ||
 						waiting.size > 0 ||
-						model.draft.trim() === ""
+						model.draft.trim() === "" ||
+						model.draft.length > MAX_MESSAGE_TEXT_LENGTH
 					) {
 						return model
 					}
@@ -391,7 +393,8 @@ export const SessionDetail = Html.component({
 						call === undefined ||
 						answer.state !== "editing" ||
 						(call.kind === "custom") !== (kind === "result") ||
-						(kind === "result" && answer.draft.length > MAX_RESULT_LENGTH)
+						(kind === "result" && answer.draft.length > MAX_RESULT_LENGTH) ||
+						(kind === "deny" && denialLengthError(answer.draft) !== undefined)
 					) {
 						return model
 					}
@@ -518,8 +521,13 @@ export const SessionDetail = Html.component({
 				session.automation_run === undefined
 					? null
 					: `/automations/${encodeURIComponent(session.automation_run.automation_id)}`
+			const draftError = lengthError(model.draft, MAX_MESSAGE_TEXT_LENGTH)
 			const canSend =
-				history !== undefined && !model.sending && waiting.size === 0 && model.draft.trim() !== ""
+				history !== undefined &&
+				!model.sending &&
+				waiting.size === 0 &&
+				model.draft.trim() !== "" &&
+				draftError === undefined
 			const answer = (id: string) => {
 				if (!open || !waiting.has(id)) {
 					return undefined
@@ -698,8 +706,13 @@ export const SessionDetail = Html.component({
 							.attrs(sx(styles.composer))
 							.on("submit", Message.Send())
 							.children(
-								Textarea(h)
-									.attrs({ "aria-label": "Message", placeholder: "Message the agent" })
+								Textarea(h, { invalid: draftError !== undefined })
+									.attrs({
+										"aria-label": "Message",
+										"aria-describedby":
+											draftError === undefined ? undefined : "session-message-error",
+										placeholder: "Message the agent",
+									})
 									.value(model.draft)
 									.on("input", ({ value }) => Message.SetDraft({ text: value }))
 									.on(
@@ -710,6 +723,11 @@ export const SessionDetail = Html.component({
 												: undefined,
 										{ preventDefault: true },
 									),
+								draftError === undefined
+									? null
+									: h.p
+											.attrs({ id: "session-message-error", ...sx(ui.controlError) })
+											.children(draftError),
 								h.div
 									.attrs(sx(styles.composerActions))
 									.children(

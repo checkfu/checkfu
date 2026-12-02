@@ -49,12 +49,24 @@ export interface Distribution {
 	readonly download: (url: string, signal: AbortSignal) => Promise<Uint8Array>
 }
 
+const discardBody = (response: Response): void => {
+	void response.body?.cancel().catch(() => undefined)
+}
+
+const checkResponseSignal = (response: Response, signal: AbortSignal): void => {
+	if (signal.aborted) {
+		discardBody(response)
+		signal.throwIfAborted()
+	}
+}
+
 const bytes = async (
 	response: Response,
 	limit: number,
 	options: { readonly resource?: string; readonly onReadError?: () => Error } = {},
 ): Promise<Uint8Array> => {
 	if (!response.ok) {
+		discardBody(response)
 		throw networkFailure(
 			`${options.resource ?? "Download"} failed (HTTP ${response.status}). Retry when the service is available.`,
 		)
@@ -88,7 +100,7 @@ export const makeGithubDistribution = (
 		}).catch(() => {
 			throw failed()
 		})
-		signal.throwIfAborted()
+		checkResponseSignal(response, signal)
 		const contents = await bytes(response, limit, {
 			resource: "Deployment asset download",
 			onReadError: failed,
@@ -118,7 +130,9 @@ export const makeGithubDistribution = (
 			).catch(() => {
 				throw failed()
 			})
+			checkResponseSignal(response, signal)
 			if (response.status === 404) {
+				discardBody(response)
 				throw new Error(
 					"No qualified Checkfu release was found. Use --edge for a development stage.",
 				)
@@ -160,7 +174,9 @@ export const makeGithubDistribution = (
 			).catch(() => {
 				throw failed()
 			})
+			checkResponseSignal(response, signal)
 			if (!response.ok) {
+				discardBody(response)
 				throw networkFailure(
 					`Could not fetch origin/main (GitHub HTTP ${response.status}). Nothing was deployed; retry later.`,
 				)

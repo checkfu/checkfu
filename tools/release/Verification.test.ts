@@ -881,6 +881,7 @@ it("credits the project interfaces only for the actions each performs", () => {
 		{ id: "inbound-endpoint-list-mcp", surfaces: ["mcp"], status: "unverified" },
 		{ id: "oauth-native-recovery", surfaces: [], status: "unverified" },
 		{ id: "private-rpc-roles", surfaces: [], status: "unverified" },
+		{ id: "mounted-memory-stat", surfaces: [], status: "unverified" },
 		{ id: "workflow-tool-custody", surfaces: ["api"], status: "unverified" },
 		{ id: "workflow-approval-restart", surfaces: ["api"], status: "unverified" },
 		{ id: "model-request-accounting", surfaces: ["api"], status: "unverified" },

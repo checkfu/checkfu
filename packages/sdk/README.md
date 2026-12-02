@@ -90,7 +90,7 @@ const events = yield* Stream.runCollect(
 )
 
 // Access HTTP status, headers, and request-id:
-const { data, status, requestId } = yield* client.agents.retrieve(agent.id, {
+const { data, status, requestId } = yield* client.agents.retrieve(agent.id, undefined, {
 	withResponse: true,
 })
 ```
@@ -100,11 +100,8 @@ const { data, status, requestId } = yield* client.agents.retrieve(agent.id, {
 ```ts
 import Checkfu from "@checkfu/sdk"
 
-const client = new Checkfu({
-	// Reads CHECKFU_API_KEY and CHECKFU_BASE_URL by default
-	apiKey: process.env.CHECKFU_API_KEY,
-	baseUrl: "http://localhost:1337",
-})
+// Reads CHECKFU_API_KEY and CHECKFU_BASE_URL by default.
+const client = new Checkfu()
 
 const agent = await client.waitForPending(
 	await client.agents.create({ name: "Assistant", model: "your-model-id" }),

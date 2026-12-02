@@ -2,7 +2,7 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { COMPATIBILITY_DATE, TRACE_SAMPLING_RATE } from "../Compatibility.ts"
-import { Connection } from "../Connection/Connection.do.ts"
+import { Connection, ConnectionLive } from "../Connection/Connection.do.ts"
 import { PROVIDER_CREDENTIAL_REGISTRY } from "../Connection/ProviderCredentialRegistry.ts"
 import { placedStub, placement } from "../Placement.ts"
 import { PiHarnessWorker, TURN_CODE_UPDATE_STRATEGY } from "./PiHarness.ts"
@@ -69,6 +69,8 @@ export const piHarnessImplementation = Effect.gen(function* () {
 			Effect.orDie(workspace(session).runTool(call, token, taskId)),
 		stopHarnessWorkspaceTask: (session, token, taskId) =>
 			Effect.orDie(workspace(session).stopTask(token, taskId)),
+		saveToolResultFiles: (session, files, token, taskId) =>
+			Effect.orDie(workspace(session).saveToolResultFiles(files, token, taskId)),
 		listOutputs: (sessionId, turn) => Effect.orDie(workspace(sessionId).listOutputs(turn)),
 		readOutputs: (sessionId, turn, files) =>
 			Effect.orDie(workspace(sessionId).readOutputs(turn, files)),
@@ -102,6 +104,7 @@ export const piHarnessImplementation = Effect.gen(function* () {
 		Layer.provideMerge(PiSessionLive, Layer.provide(SessionWorkspaceLive, SandboxesCloudflare)),
 		Cloudflare.Telemetry({ headSamplingRate: TRACE_SAMPLING_RATE }),
 	]),
+	Effect.provide(ConnectionLive),
 )
 
 export default PiHarnessWorker.make(

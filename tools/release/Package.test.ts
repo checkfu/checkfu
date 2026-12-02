@@ -168,7 +168,7 @@ beforeAll(async () => {
 				types: [],
 				skipLibCheck: false,
 			},
-			include: ["Types.ts"],
+			include: ["Types.ts", "Readme*.mts"],
 		}),
 	)
 }, 120_000)
@@ -400,6 +400,93 @@ it.skipIf(
 	},
 )
 
+const readmeExample = (readme: string, heading: string) => {
+	const fence = `${heading}\n\n\`\`\`ts\n`
+	const start = readme.indexOf(fence)
+	const end = readme.indexOf("\n```", start + fence.length)
+	if (start === -1 || end === -1) {
+		throw new Error(`The SDK README has no TypeScript example under ${heading}.`)
+	}
+	return readme.slice(start + fence.length, end)
+}
+
+const readmeOrigin = "https://installed-readme.test"
+const readmeAgent = {
+	id: "agent_readme",
+	type: "agent",
+	name: "README fixture",
+	version: 1,
+	harness: "pi",
+	model: { id: "fixture-model" },
+	system: null,
+	description: null,
+	mcp_servers: [],
+	tools: [],
+	created_at: "2026-11-28T00:00:00Z",
+	updated_at: "2026-11-28T00:00:00Z",
+	archived_at: null,
+}
+const readmeTransport = `
+globalThis.fetch = async (input, init) => {
+	const request = new Request(input, init)
+	const url = new URL(request.url)
+	if (url.origin !== ${JSON.stringify(readmeOrigin)} || request.headers.get("authorization") !== "Bearer ck_readme") {
+		throw new Error("The README example used the wrong deployment or credential.")
+	}
+	if (url.pathname === "/v1/sessions/sess_readme/events") {
+		return Response.json({ data: [], next_page: null })
+	}
+	if (url.pathname !== "/v1/agents/agent_readme") {
+		throw new Error("Unexpected README request: " + url.pathname)
+	}
+	return Response.json(${JSON.stringify(readmeAgent)}, { headers: { "request-id": "req_readme" } })
+}
+`
+
+const writeInstalledReadmeExamples = async (installedSdk: string) => {
+	const readme = await readFile(join(installedSdk, "README.md"), "utf8")
+	expect(readme).toBe(await readFile(join(repoRoot, "packages/sdk/README.md"), "utf8"))
+	const metadata = readmeExample(readme, "### Auto-pagination and response metadata (Effect)")
+	const promise = readmeExample(readme, "## Promise / `AsyncIterable` usage")
+	const firstRequest = promise.indexOf("\nconst agent = ")
+	if (firstRequest === -1) {
+		throw new Error("The SDK README has no Promise client startup example.")
+	}
+	await writeFile(
+		join(consumer, "ReadmeMetadata.mts"),
+		`
+import { CheckfuClient } from "@checkfu/sdk/effect"
+import { Effect, Stream } from "effect"
+${readmeTransport}
+const program = Effect.gen(function* () {
+	const client = yield* CheckfuClient
+	const agent = { id: "agent_readme" }
+	const session = { id: "sess_readme" }
+	${metadata}
+	if (data.name !== "README fixture" || status !== 200 || requestId !== "req_readme") {
+		throw new Error("The README example did not return the decoded Agent and response metadata.")
+	}
+})
+await Effect.runPromise(program.pipe(Effect.provide(CheckfuClient.layerFetchFromEnv())))
+`,
+	)
+	await writeFile(
+		join(consumer, "ReadmePromise.mts"),
+		`
+${readmeTransport}
+${promise.slice(0, firstRequest)}
+try {
+	const agent = await client.agents.retrieve("agent_readme")
+	if (agent.name !== "README fixture") {
+		throw new Error("The README client did not retrieve the fixture Agent.")
+	}
+} finally {
+	await client.close()
+}
+`,
+	)
+}
+
 it(
 	"installs independently of the checkout and exposes working JavaScript and TypeScript entry points",
 	{ timeout: 45_000, tags: ["acceptance", "installed-entrypoints"] },
@@ -460,6 +547,7 @@ it(
 		expect(
 			Object.values(sdk.dependencies).some((value) => /^(workspace|catalog|file):/.test(value)),
 		).toBe(false)
+		await writeInstalledReadmeExamples(installedSdk)
 		execFileSync(
 			"bun",
 			[
@@ -476,6 +564,13 @@ it(
 				timeout: 30_000,
 			},
 		)
+		for (const script of ["ReadmeMetadata.mts", "ReadmePromise.mts"]) {
+			await execute(consumerNode, [fileURLToPath(import.meta.resolve("tsx/cli")), script], {
+				cwd: consumer,
+				env: env({ CHECKFU_BASE_URL: readmeOrigin, CHECKFU_API_KEY: "ck_readme" }),
+				timeout: 10_000,
+			})
+		}
 		await execute(
 			consumerNode,
 			[

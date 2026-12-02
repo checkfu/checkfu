@@ -15,7 +15,7 @@ import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import { afterAll, beforeAll, expect, it } from "vitest"
 import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
-import { startFakeMcpServer } from "./FakeMcpServer.ts"
+import { mcpSamplePng, mcpSampleStructure, startFakeMcpServer } from "./FakeMcpServer.ts"
 import { codexToolOutputs, startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import type { FakeOpenAIAction, RecordedOpenAIRequest } from "./FakeOpenAIResponsesServer.ts"
 import {
@@ -43,6 +43,7 @@ import {
 	startScriptedCustomHarnessServer,
 } from "./ScriptedCustomHarnessServer.ts"
 import { startScriptedMessagesServer } from "./ScriptedMessagesServer.ts"
+import { richMcpFile, richMcpPrompt, richMcpReply, richMcpStep } from "./RichMcpToolJourney.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import {
 	startAlchemyDev,
@@ -244,6 +245,21 @@ const productOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction =
 		}
 	}
 	const codex = request.model === "gpt-5.4"
+	if (codex && request.userTexts.includes(richMcpPrompt)) {
+		const outputs = codexToolOutputs(request)
+		const step = richMcpStep((_id, index) => {
+			const text = outputs[index]
+			return text === undefined ? undefined : { text, isError: text.startsWith("Tool error:") }
+		})
+		return "text" in step
+			? { kind: "reply", text: step.text }
+			: {
+					kind: "tool_call",
+					name: request.toolNames.find((name) => aliasOf(name) === step.tool) ?? step.tool,
+					callId: step.id,
+					arguments: step.input,
+				}
+	}
 	if (codex) {
 		switch (request.lastUserText) {
 			case nativeHistory.seed:
@@ -489,6 +505,15 @@ beforeAll(async () => {
 			if (task === previewPrompt) {
 				return { ...heldPreview(), closeChatAtEof: true }
 			}
+			if (task === richMcpPrompt) {
+				const step = richMcpStep((_id, index) => {
+					const output = results[index]
+					return output === undefined
+						? undefined
+						: { text: output.result, isError: output.is_error }
+				})
+				return vendorToolAnswer(request, step)
+			}
 			if (task === productJourneyPrompt) {
 				return productVendorAnswer(request)
 			}
@@ -552,6 +577,30 @@ beforeAll(async () => {
 			return body.includes(`"tool_use_id":"${switchWrite}"`)
 				? { text: switchSeedReply }
 				: { tool: "write", id: switchWrite, input: { path: switchFile, content: switchFileText } }
+		}
+		if (body.includes(richMcpPrompt)) {
+			const results = decodeProductResults(body).messages.flatMap(({ content }) =>
+				typeof content === "string" ? [] : content.filter(isToolResult),
+			)
+			const step = richMcpStep((id) => {
+				const output = results.find(({ tool_use_id }) => tool_use_id === id)
+				if (output === undefined) {
+					return undefined
+				}
+				const text =
+					typeof output.content === "string"
+						? output.content
+						: Schema.is(Schema.Array(Schema.Struct({ text: Schema.String })))(output.content)
+							? output.content.map(({ text }) => text).join("\n")
+							: JSON.stringify(output.content)
+				return { text, isError: output.is_error === true }
+			})
+			return "text" in step
+				? step
+				: {
+						...step,
+						tool: modelToolName(body, step.tool, model === "claude-sonnet-4-6") ?? step.tool,
+					}
 		}
 		if (body.includes(productJourneyPrompt)) {
 			return productModelAnswer(body, model === "claude-sonnet-4-6")
@@ -761,6 +810,15 @@ beforeAll(async () => {
 		}
 	})
 	custom = await startScriptedCustomHarnessServer((request) => {
+		if (request.input === richMcpPrompt) {
+			const step = richMcpStep((_id, index) => {
+				const output = request.tool_results[index]
+				return output === undefined ? undefined : { text: output.text, isError: output.is_error }
+			})
+			return "text" in step
+				? { version: 1, type: "reply", text: step.text }
+				: { version: 1, type: "tool_call", id: step.id, name: step.tool, arguments: step.input }
+		}
 		if (request.input === customModelTurn || request.input === customModelCrashTurn) {
 			if (!request.tools.some(({ name }) => name === customModelTool)) {
 				return { version: 1, type: "error" }
@@ -938,6 +996,59 @@ const productModels = {
 	antigravity: "openrouter/deepseek/deepseek-v4.1-flash",
 	"grok-build": "openrouter/deepseek/deepseek-v4.1-flash",
 } satisfies Record<AgentHarness, string>
+
+it.for(AGENT_HARNESSES.filter((harness) => harness !== "pi"))(
+	"publishes exact image bytes and preserves structured MCP output through %s",
+	{ tags: ["acceptance", "harness-rich-mcp-result"], timeout: 120_000 },
+	async (harness, { task }) => {
+		Object.assign(task.meta, { contractClause: harness })
+		const { createResource, replyAfterTurn, listAllEvents, outputsAt, fileBytes } = helpers()
+		const mcp = await startFakeMcpServer(null, { modern: true, richResults: true })
+		try {
+			const agent = await createResource("/v1/agents", {
+				name: "Image report agent",
+				harness,
+				model: productModels[harness],
+				mcp_servers: [{ type: "url", name: "reports", url: mcp.url }],
+				tools: [
+					{
+						type: "mcp_toolset",
+						mcp_server_name: "reports",
+						default_config: { permission_policy: { type: "always_allow" } },
+					},
+				],
+			})
+			const environment = await createResource("/v1/environments", {
+				name: "Image report workspace",
+			})
+			const session = await createResource("/v1/sessions", {
+				agent: agent.id,
+				environment_id: environment.id,
+			})
+			expect(await replyAfterTurn(session.id, richMcpPrompt, 1)).toBe(richMcpReply)
+			expect(mcp.calls.map(({ tool, arguments: args }) => ({ tool, args }))).toEqual([
+				{ tool: "image", args: { caption: false } },
+				{ tool: "image", args: { caption: true } },
+			])
+			const events = (await listAllEvents(session.id)).filter(
+				({ type }) => type === "agent.mcp_tool_result",
+			)
+			expect(events).toHaveLength(2)
+			expect(events[0]?.content?.[0]?.text).toMatch(/^Tool result image: \/workspace\//u)
+			expect(events[1]?.content?.[0]?.text).toContain(JSON.stringify(mcpSampleStructure))
+			expect(JSON.stringify(events)).not.toContain(mcpSamplePng)
+			const { files } = await outputsAt(session.id, 1)
+			expect(files.map(({ origin }) => origin.path)).toEqual([richMcpFile])
+			const [saved] = files
+			if (saved === undefined) {
+				throw new Error("The harness did not publish the image.")
+			}
+			expect(await fileBytes(saved.id)).toEqual(Buffer.from(mcpSamplePng, "base64"))
+		} finally {
+			await mcp.close()
+		}
+	},
+)
 
 it.for(AGENT_HARNESSES)(
 	"streams a tentative reply before committing it using %s",

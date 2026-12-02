@@ -1,3 +1,4 @@
+import type { Connection } from "../Connection/Connection.do.ts"
 import type { TurnToken } from "../Workspace/WorkspaceShapes.ts"
 import type { WorkspaceToolCall, WorkspaceToolResult } from "../Workspace/WorkspaceTools.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
@@ -6,6 +7,7 @@ import type { PreviewPacket } from "../Harness/TurnPreviews.ts"
 import type * as Effect from "effect/Effect"
 import type { PiHarnessCalls } from "./PiTurn.ts"
 import type { VaultMcpRemote } from "./PiMcpSession.ts"
+import type { ToolResultFile } from "../Workspace/ToolResultFiles.ts"
 
 export const TURN_CODE_UPDATE_STRATEGY = {
 	mode: "deferred",
@@ -39,8 +41,16 @@ export type PiHarnessShape = {
 			token: TurnToken,
 			taskId: number,
 		) => Effect.Effect<void>
+		readonly saveToolResultFiles: (
+			session: string,
+			files: ReadonlyArray<ToolResultFile>,
+			token: TurnToken,
+			taskId: number,
+		) => Effect.Effect<boolean>
 	}
 
-export class PiHarnessWorker extends Cloudflare.Worker<PiHarnessWorker, PiHarnessShape>()(
-	"PiHarnessWorker",
-) {}
+export class PiHarnessWorker extends Cloudflare.Worker<
+	PiHarnessWorker,
+	PiHarnessShape,
+	Connection
+>()("PiHarnessWorker") {}

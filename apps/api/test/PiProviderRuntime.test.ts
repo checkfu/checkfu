@@ -1,3 +1,4 @@
+import { ConnectionLive } from "../src/Connection/Connection.do.ts"
 import { AlternateHarnessWorker } from "../src/Harness/AlternateHarness.ts"
 import * as Stream from "effect/Stream"
 import { mkdtemp, rm } from "node:fs/promises"
@@ -49,6 +50,7 @@ const PlannedWorkspace = SessionWorkspace.make(
 			listOutputs: planOnly,
 			readOutputs: planOnly,
 			writeScriptOutput: planOnly,
+			saveToolResultFiles: planOnly,
 			prepare: planOnly,
 			storeRepositoryToken: planOnly,
 			discard: planOnly,
@@ -216,6 +218,7 @@ describe("PiProviderRuntime", () => {
 								enterHarnessWorkspace: () => Effect.succeed(true),
 								runHarnessWorkspaceTool: () => Effect.succeed({ content: [], isError: false }),
 								stopHarnessWorkspaceTask: () => Effect.void,
+								saveToolResultFiles: planOnly,
 								recoverTurn: () => Effect.succeed(null),
 								closeUnsubmittedTurn: () => Effect.succeed(false),
 								runTurn: () => Effect.die(new Error("plan only")),
@@ -247,7 +250,7 @@ describe("PiProviderRuntime", () => {
 								apiCall: () => Effect.die(new Error("Unexpected OpenAPI call")),
 								readSkill: () => Effect.die(new Error("plan only")),
 							})
-						}).pipe(Effect.provide(providerLayer)),
+						}).pipe(Effect.provide(providerLayer.pipe(Layer.provide(ConnectionLive)))),
 					)
 					const stack = Alchemy.Stack(
 						"PiProviderRuntimePlanTest",

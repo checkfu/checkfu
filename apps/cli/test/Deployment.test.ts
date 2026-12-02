@@ -850,6 +850,62 @@ describe("deployment downloads", () => {
 			),
 		).rejects.toThrow("HTTP 403")
 	})
+	it.each([
+		["missing release", "release", 404, "No qualified Checkfu release", "pending"],
+		["unavailable release", "release", 503, "HTTP 503", "rejected"],
+		["unavailable main ref", "latest", 503, "origin/main (GitHub HTTP 503)", "pending"],
+		["unavailable asset", "asset", 503, "Deployment asset download failed (HTTP 503)", "rejected"],
+	] as const)(
+		"cancels the discarded HTTP body for %s",
+		async (_, operation, status, message, cleanup) => {
+			const pending = Promise.withResolvers<void>()
+			let canceled = 0
+			const response = new Response(
+				new ReadableStream<Uint8Array>({
+					cancel: () => {
+						canceled += 1
+						return cleanup === "pending"
+							? pending.promise
+							: Promise.reject(new Error("Cleanup failed"))
+					},
+				}),
+				{ status },
+			)
+			const distribution = makeGithubDistribution(async () => response)
+			try {
+				const failure =
+					operation === "release"
+						? distribution.release(undefined, signal())
+						: operation === "latest"
+							? distribution.latest(signal())
+							: distribution.source(first, signal())
+				await expect(failure).rejects.toThrow(message)
+				expect(canceled).toBe(1)
+			} finally {
+				pending.resolve()
+			}
+		},
+	)
+
+	it("releases an unconsumed response if cancellation wins while receiving its headers", async () => {
+		const caller = new AbortController()
+		const reason = new Error("Canceled during response")
+		let canceled = 0
+		const distribution = makeGithubDistribution(async () => {
+			caller.abort(reason)
+			return new Response(
+				new ReadableStream<Uint8Array>({
+					cancel: () => {
+						canceled += 1
+					},
+				}),
+				{ status: 404 },
+			)
+		})
+		await expect(distribution.release(undefined, caller.signal)).rejects.toBe(reason)
+		expect(canceled).toBe(1)
+	})
+
 	it("makes connection failures retryable for metadata and source downloads", async () => {
 		const distribution = makeGithubDistribution(async () => {
 			throw new TypeError("fetch failed")

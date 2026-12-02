@@ -49,7 +49,7 @@ import {
 	pauseTurnUsage,
 	settleTurnUsage,
 } from "./PiTurnUsage.ts"
-import { failedHarnessTurn } from "../Harness/HarnessTurn.ts"
+import { unavailableModelCredential } from "../Harness/HarnessTurn.ts"
 import type { HarnessTurnOutcome, HarnessTurnRequest } from "../Harness/TurnContract.ts"
 
 export interface PiDurableBackend {
@@ -881,11 +881,7 @@ export const runPiDurableTurn = Effect.fn("PiDurableEngine.runTurn")(function* (
 	const operationId = request.operationId
 	const admitted = yield* admitPiTurn(backend, request)
 	if (admitted === "missing_model_credential") {
-		return failedHarnessTurn(
-			"model_credential_unavailable",
-			"This session’s model credential is no longer available. Choose an active model credential on the agent and start a new session.",
-			false,
-		)
+		return unavailableModelCredential()
 	}
 	if (admitted === "missing_key") {
 		const fallbackCheck = checkCatalogProviderCredentials(request.provider, { env: {} })

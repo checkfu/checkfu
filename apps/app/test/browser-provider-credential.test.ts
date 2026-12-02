@@ -10,7 +10,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"saves a model credential in Chrome, uses it for a session and explains revocation on the next turn",
+	"keeps a saved model credential when changing harness in Chrome, uses it in Codex, and explains revocation",
 	{ tags: ["acceptance", "browser-provider-credential-custody"], timeout: 420_000 },
 	async ({ signal }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the provider credential browser journey")
@@ -126,7 +126,7 @@ it.skipIf(!required && !chrome)(
 
 						await go("/agents/new")
 						await fill(control("Name"), "Reading list helper")
-						await fill(control("Model"), "gpt-4o-mini")
+						await fill(control("Model"), "gpt-5.4")
 						await until(
 							() =>
 								evaluate<boolean>(`(() => {
@@ -143,6 +143,24 @@ it.skipIf(!required && !chrome)(
 								})()`),
 							"saved provider credential option",
 						)
+						await until(
+							() =>
+								evaluate<boolean>(`(() => {
+									const field = ${control("Harness")};
+									if (!field) return false;
+									field.value = "codex";
+									field.dispatchEvent(new Event("change", { bubbles: true }));
+									return true;
+								})()`),
+							"Codex harness option",
+						)
+						await until(
+							() =>
+								evaluate<boolean>(
+									`(${control("Model credential")})?.value === ${JSON.stringify(credential)}`,
+								),
+							"the same saved credential on Codex",
+						)
 						await click("button", "Create agent")
 						await click("a", "Start session")
 						await fill(control("Task"), task)
@@ -156,7 +174,12 @@ it.skipIf(!required && !chrome)(
 						const sessionPath = `/v1/sessions/${session}`
 						expect(await apiJson(sessionPath)).toMatchObject({
 							status: 200,
-							body: { agent: { model: { provider_credential_id: credential } } },
+							body: {
+								agent: {
+									harness: "codex",
+									model: { id: "gpt-5.4", provider_credential_id: credential },
+								},
+							},
 						})
 						const usagePath = `${sessionPath}/usage`
 						const usage = await apiJson(usagePath)

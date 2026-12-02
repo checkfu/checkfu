@@ -16,7 +16,8 @@ const decodeObject = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonO
 export interface NativeModelBinding {
 	readonly provider: MeteredProvider
 	readonly endpoint: string
-	readonly key: string
+	readonly key: string | null
+	readonly fetch?: typeof fetch
 }
 
 export interface NativeModelScope {
@@ -409,9 +410,13 @@ export const makeNativeModel = (binding: NativeModelBinding, scope: NativeModelS
 		}
 		const headers = new Headers({ "content-type": "application/json", accept: "text/event-stream" })
 		if (binding.provider === "openai") {
-			headers.set("authorization", `Bearer ${binding.key}`)
+			if (binding.key !== null) {
+				headers.set("authorization", `Bearer ${binding.key}`)
+			}
 		} else {
-			headers.set("x-api-key", binding.key)
+			if (binding.key !== null) {
+				headers.set("x-api-key", binding.key)
+			}
 			headers.set("anthropic-version", "2023-06-01")
 			if (
 				"messages" in body &&
@@ -430,7 +435,7 @@ export const makeNativeModel = (binding: NativeModelBinding, scope: NativeModelS
 		return dispatch({
 			signal,
 			fetchUpstream: () =>
-				fetch(binding.endpoint, {
+				(binding.fetch ?? fetch)(binding.endpoint, {
 					method: "POST",
 					body: JSON.stringify(body),
 					headers,

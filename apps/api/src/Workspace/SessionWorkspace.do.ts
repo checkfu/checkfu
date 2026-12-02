@@ -67,6 +67,8 @@ import {
 } from "./WorkspaceTools.ts"
 import type { WorkspaceToolCall, WorkspaceToolResult } from "./WorkspaceTools.ts"
 import { ARTIFACT_DATA_RESULTS_PATH } from "./SessionArtifactTool.ts"
+import { toolResultFilePath } from "./ToolResultFiles.ts"
+import type { ToolResultFile } from "./ToolResultFiles.ts"
 import { callSignal, throwIfCallStopped, withCallSignal } from "./CallSignal.ts"
 
 const DISCARDED = "discarded"
@@ -157,6 +159,11 @@ export interface SessionWorkspaceShape {
 		token: TurnToken,
 		taskId: WorkspaceTaskId,
 	) => Effect.Effect<string | undefined>
+	readonly saveToolResultFiles: (
+		files: ReadonlyArray<ToolResultFile>,
+		token: TurnToken,
+		taskId: number,
+	) => Effect.Effect<boolean>
 	readonly prepare: (
 		token: TurnToken,
 		repositories: ReadonlyArray<RepositoryMount>,
@@ -512,6 +519,35 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					return inMachine ? work(files.shared()) : onStored(() => work(files.local))
 				}
 
+				const saveFiles = (
+					token: TurnToken,
+					taskId: WorkspaceTaskId,
+					write: (fs: WritableFiles) => Promise<void>,
+				) =>
+					Effect.promise(async (interrupted) => {
+						const ended = "This turn has ended; the workspace no longer accepts its calls."
+						if (storage.kv.get(DISCARDED) === true) {
+							return "The session has ended and its workspace was discarded."
+						}
+						const written = await fence.runTask(
+							token,
+							taskId,
+							interrupted,
+							async (signal, turn) => {
+								try {
+									await withCallSignal(signal, () => onActive((on) => write(on.fs)), turn)
+									return { content: [], isError: false }
+								} catch (error) {
+									if (signal.aborted) {
+										return failed(ended)
+									}
+									throw error
+								}
+							},
+						)
+						return written?.isError === false ? undefined : ended
+					})
+
 				const askApi = call
 
 				const answer = async (
@@ -672,36 +708,22 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						token: TurnToken,
 						taskId: WorkspaceTaskId,
 					): Effect.Effect<string | undefined> =>
-						Effect.promise(async (interrupted) => {
-							if (!isScriptOutputPath(path)) {
-								return `Scripts can only save files under ${SCRIPT_OUTPUT_DIRECTORY}.`
+						isScriptOutputPath(path)
+							? saveFiles(token, taskId, (fs) => writeFileIn(fs, path, content))
+							: Effect.succeed(`Scripts can only save files under ${SCRIPT_OUTPUT_DIRECTORY}.`),
+					saveToolResultFiles: (
+						files: ReadonlyArray<ToolResultFile>,
+						token: TurnToken,
+						taskId: number,
+					) =>
+						saveFiles(token, `tool-result:${taskId}`, async (fs) => {
+							for (const { name, content } of files) {
+								if (!/^(?:[1-9][0-9]*\.(?:png|jpg|gif|webp)|structured\.json)$/u.test(name)) {
+									throw new Error("Invalid tool result file name.")
+								}
+								await writeFileIn(fs, toolResultFilePath(token.turn, taskId, name), content)
 							}
-							if (storage.kv.get(DISCARDED) === true) {
-								return "The session has ended and its workspace was discarded."
-							}
-							const ended = "This turn has ended; the workspace no longer accepts its calls."
-							const written = await fence.runTask(
-								token,
-								taskId,
-								interrupted,
-								async (signal, turn) => {
-									try {
-										await withCallSignal(
-											signal,
-											() => onActive((on) => writeFileIn(on.fs, path, content)),
-											turn,
-										)
-										return { content: [], isError: false }
-									} catch (error) {
-										if (signal.aborted) {
-											return failed(ended)
-										}
-										throw error
-									}
-								},
-							)
-							return written?.isError === false ? undefined : ended
-						}),
+						}).pipe(Effect.map((error) => error === undefined)),
 					listOutputs: (turn: number): Effect.Effect<OutputsListing | null> =>
 						Effect.promise(async () =>
 							storage.kv.get(DISCARDED) === true

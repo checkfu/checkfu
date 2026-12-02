@@ -44,6 +44,7 @@ export default PiHarnessWorker.make(
 			enterHarnessWorkspace: unavailable,
 			runHarnessWorkspaceTool: unavailable,
 			stopHarnessWorkspaceTask: unavailable,
+			saveToolResultFiles: unavailable,
 		}),
 	),
 )

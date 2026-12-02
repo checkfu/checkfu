@@ -303,7 +303,7 @@ export const AgentForm = Html.component({
 		},
 		keys: {
 			query: AgentCredentials,
-			args: ({ model }) => (model.draft.harness === "pi" ? {} : undefined),
+			args: ({ model }) => (model.draft.harness === "" ? undefined : {}),
 		},
 	},
 })
@@ -333,21 +333,11 @@ export const AgentForm = Html.component({
 					source: null,
 					findingModels: $.model.findingModels || field === "model",
 				}),
-			ChangedHarness: ($, { harness }) => {
-				const draft = $.model.draft
-				return $.evolve({
-					draft: {
-						...draft,
-						harness,
-						...(harness === "pi" ||
-						draft.modelCredential === null ||
-						draft.modelCredential === undefined
-							? {}
-							: { modelCredential: null }),
-					},
+			ChangedHarness: ($, { harness }) =>
+				$.evolve({
+					draft: { ...$.model.draft, harness },
 					source: null,
-				})
-			},
+				}),
 			ChangedCredential: ($, { id }) =>
 				$.evolve({ draft: { ...$.model.draft, modelCredential: id }, source: null }),
 			SelectedYaml: ($, { open }) => {
@@ -597,7 +587,7 @@ export const AgentForm = Html.component({
 														.disabled(suggestions.more._tag === "Loading")
 														.on("click", Message.LoadModels())
 														.children("Load more models"),
-										draft.harness !== "pi"
+										draft.harness === ""
 											? null
 											: Field(
 													h,
@@ -606,7 +596,9 @@ export const AgentForm = Html.component({
 														label: "Model credential",
 														description:
 															keysError === undefined
-																? "Select a saved key for the model’s provider."
+																? draft.harness === "custom"
+																	? "Use a saved key with a Checkfu-managed model."
+																	: "Select a saved key for the model’s provider."
 																: "Provider credentials could not be loaded.",
 													},
 													(attrs) => [
