@@ -1,8 +1,102 @@
+diff --git a/lib/Workers/Sources/Rolldown.js b/lib/Workers/Sources/Rolldown.js
+index 4bbfece..6d48633 100644
+--- a/lib/Workers/Sources/Rolldown.js
++++ b/lib/Workers/Sources/Rolldown.js
+@@ -1,6 +1,7 @@
+ import { stripVTControlCharacters } from "node:util";
+ import * as Artifacts from "alchemy/Artifacts";
+ import * as Bundle from "alchemy/Bundle/Bundle";
++import { sha256 } from "alchemy/Util/sha256";
+ import * as Shared from "alchemy/Workers/Workerd/Bundle";
+ import * as Effect from "effect/Effect";
+ import * as FileSystem from "effect/FileSystem";
+@@ -202,8 +203,8 @@ ${[
+  * `hash()` deliberately builds — recomputing "without building" is
+  * impossible for rolldown without a source-tree memo hash, and today's
+  * semantics accept that. The build routes through `Artifacts.cached`
+- * under the same key as `build()`, so a diff that had to build shares
+- * its output with the reconcile in the same run.
++ * under the same key as `build()`, so diff and reconcile can share a
++ * build of the same entry. Retirement can change that entry within a run.
+  */
+ export const makeRolldownSource = (options) => {
+     const bundleOptions = (ctx) => ({
+@@ -217,13 +218,18 @@ export const makeRolldownSource = (options) => {
+     });
+     return bundleSource({
+         build: (ctx) => Effect.gen(function* () {
+-            const bundler = yield* WorkerBundle;
+-            return yield* bundler.build(bundleOptions(ctx));
+-        }).pipe(Artifacts.cached("build")),
++            const key = ctx.entry.kind === "effect"
++                ? `build:${yield* sha256(makeEffectVirtualEntry(ctx.entry.exports, ctx.stack)(options.main))}`
++                : "build";
++            return yield* Effect.gen(function* () {
++                const bundler = yield* WorkerBundle;
++                return yield* bundler.build(bundleOptions(ctx));
++            }).pipe(Artifacts.cached(key));
++        }),
+         watch: (ctx) => Effect.gen(function* () {
+             const bundler = yield* WorkerBundle;
+             return bundler.watch(bundleOptions(ctx));
+         }),
+     });
+ };
+-//# sourceMappingURL=Rolldown.js.map
+\ No newline at end of file
++//# sourceMappingURL=Rolldown.js.map
 diff --git a/lib/Workers/WorkerProvider.js b/lib/Workers/WorkerProvider.js
-index ee8229fe8a2d12a9d14a3946d4d6430e0a7a93f6..d32f0c39b29235544af2818dc8cbf01c4849d831 100644
+index ee8229f..d1da386 100644
 --- a/lib/Workers/WorkerProvider.js
 +++ b/lib/Workers/WorkerProvider.js
-@@ -3952,6 +3952,20 @@ export const LiveWorkerProvider = () => Provider.effect(Worker, Effect.gen(funct
+@@ -3872,6 +3872,19 @@ export const LiveWorkerProvider = () => Provider.effect(Worker, Effect.gen(funct
+                             urlHostname(u).startsWith(`${workerName}.`))
+                         : undefined;
+             const urlStable = newUrl !== undefined && newUrl === output.url;
++            const resolvedBindings = Array.isArray(newBindings) ? newBindings : undefined;
++            const oldDoClassNames = Object.keys(output.durableObjectNamespaces ?? {}).sort();
++            // Hash the entry and bindings reconcile would upload for this observed Worker.
++            // Reconcile still checks live settings before dropping or migrating a class.
++            const absent = new Set();
++            if (resolvedBindings && !newIsVersion && !newIsPreview && output.durableObjectNamespaces) {
++                const hosted = includeRenamedClasses(new Set(oldDoClassNames), resolvedBindings);
++                for (const { className } of resolvedBindings.flatMap((b) => b.data.retiringClasses ?? [])) {
++                    if (!hosted.has(className))
++                        absent.add(className);
++                }
++            }
++            const effectiveBindings = resolvedBindings && withoutClasses(resolvedBindings, workerName, absent);
+             // `durableObjectNamespaces` maps each hosted DO class name to the
+             // namespace id Cloudflare assigned it. Those ids are permanent for
+             // the lifetime of a (worker, class) pair, so the map only changes
+@@ -3886,10 +3899,9 @@ export const LiveWorkerProvider = () => Provider.effect(Worker, Effect.gen(funct
+             // bound resource on every deploy. Class names are structural (not the
+             // namespace id), so this comparison holds even when `newBindings` is
+             // otherwise unresolved.
+-            const newDoClassNames = Array.isArray(newBindings)
+-                ? getExpectedDurableObjectClassNames(newBindings.flatMap((b) => b.data.bindings ?? []), workerName).sort()
++            const newDoClassNames = effectiveBindings
++                ? getExpectedDurableObjectClassNames(effectiveBindings.flatMap((b) => b.data.bindings ?? []), workerName).sort()
+                 : [];
+-            const oldDoClassNames = Object.keys(output.durableObjectNamespaces ?? {}).sort();
+             const doNamespacesStable = oldWorkerName === workerName &&
+                 newDoClassNames.length === oldDoClassNames.length &&
+                 newDoClassNames.every((name, i) => name === oldDoClassNames[i]);
+@@ -3911,11 +3923,9 @@ export const LiveWorkerProvider = () => Provider.effect(Worker, Effect.gen(funct
+                 // `stripEffects` keeps plain data only, so it drops the hook
+                 // functions and RegExp filters of `build` plugins. Hashing
+                 // builds the bundle, which needs them as written.
+-                desired.build === undefined
++                withoutExports(desired.build === undefined
+                     ? news
+-                    : { ...news, build: desired.build }, output, Array.isArray(newBindings)
+-                    ? newBindings
+-                    : undefined, accountId))) {
++                    : { ...news, build: desired.build }, absent), output, effectiveBindings, accountId))) {
+                 // The immutable script ID is always stable across an update —
+                 // except the healing update above, where its value is about to
+                 // change from the legacy shape to the real ID (downstream
+@@ -3952,6 +3962,20 @@ export const LiveWorkerProvider = () => Provider.effect(Worker, Effect.gen(funct
                              ? { namespace: resolveNamespaceName(props.namespace) }
                              : undefined),
                          ...(props.main !== undefined ? { main: "<source>" } : undefined),
@@ -23,11 +117,142 @@ index ee8229fe8a2d12a9d14a3946d4d6430e0a7a93f6..d32f0c39b29235544af2818dc8cbf01c
                          ...(props.assets
                              ? {
                                  assets: {
+@@ -4553,10 +4577,8 @@ export const LiveWorkerProvider = () => Provider.effect(Worker, Effect.gen(funct
+             const had = hostedClasses(existingSettings?.bindings, [], name);
+             /** Upload the Worker without the Durable Object classes in `dropped`. */
+             const upload = (dropped, settings) => Effect.gen(function* () {
+-                // The build planned with every class: build again without the ones this upload
+-                // deletes, which Cloudflare refuses while the code still exports them. A class
+-                // the Worker never had stays in the build as an export nothing binds, so a
+-                // Worker with nothing left to retire builds once.
++                // Sources using the legacy cache key also need a fresh build when
++                // deleting an existing class. Rolldown keys the generated entry separately.
+                 if ([...dropped].some((className) => had.has(className))) {
+                     const artifacts = yield* Effect.serviceOption(Artifacts);
+                     if (Option.isSome(artifacts))
+@@ -4958,6 +4980,9 @@ const hostedClasses = (settingsBindings, bindings, scriptName) => {
+         !("scriptName" in binding && binding.scriptName && binding.scriptName !== scriptName)
+         ? [binding.className]
+         : []));
++    return includeRenamedClasses(hosted, bindings);
++};
++const includeRenamedClasses = (hosted, bindings) => {
+     for (const item of bindings.flatMap((binding) => binding.data.bindings ?? []))
+         if (item.type === "durable_object_namespace" &&
+             "renamedFrom" in item &&
+@@ -5348,4 +5373,4 @@ const validateWorkerTags = (scriptName, tags, alchemyTagCount) => Effect.gen(fun
+         }
+     }
+ });
+-//# sourceMappingURL=WorkerProvider.js.map
+\ No newline at end of file
++//# sourceMappingURL=WorkerProvider.js.map
+diff --git a/src/Workers/Sources/Rolldown.ts b/src/Workers/Sources/Rolldown.ts
+index e0320ab..4a10c25 100644
+--- a/src/Workers/Sources/Rolldown.ts
++++ b/src/Workers/Sources/Rolldown.ts
+@@ -2,6 +2,7 @@ import { stripVTControlCharacters } from "node:util";
+ import type { AdditionalModuleRule } from "@alchemy.run/cloudflare-runtime/rolldown/options";
+ import * as Artifacts from "alchemy/Artifacts";
+ import * as Bundle from "alchemy/Bundle/Bundle";
++import { sha256 } from "alchemy/Util/sha256";
+ import * as Shared from "alchemy/Workers/Workerd/Bundle";
+ import * as Effect from "effect/Effect";
+ import * as FileSystem from "effect/FileSystem";
+@@ -255,8 +256,8 @@ ${[
+  * `hash()` deliberately builds — recomputing "without building" is
+  * impossible for rolldown without a source-tree memo hash, and today's
+  * semantics accept that. The build routes through `Artifacts.cached`
+- * under the same key as `build()`, so a diff that had to build shares
+- * its output with the reconcile in the same run.
++ * under the same key as `build()`, so diff and reconcile can share a
++ * build of the same entry. Retirement can change that entry within a run.
+  */
+ export const makeRolldownSource = (options: {
+   main: string;
+@@ -274,9 +275,14 @@ export const makeRolldownSource = (options: {
+   return bundleSource({
+     build: (ctx) =>
+       Effect.gen(function* () {
+-        const bundler = yield* WorkerBundle;
+-        return yield* bundler.build(bundleOptions(ctx));
+-      }).pipe(Artifacts.cached("build")),
++        const key = ctx.entry.kind === "effect"
++          ? `build:${yield* sha256(makeEffectVirtualEntry(ctx.entry.exports, ctx.stack)(options.main))}`
++          : "build";
++        return yield* Effect.gen(function* () {
++          const bundler = yield* WorkerBundle;
++          return yield* bundler.build(bundleOptions(ctx));
++        }).pipe(Artifacts.cached(key));
++      }),
+     watch: (ctx) =>
+       Effect.gen(function* () {
+         const bundler = yield* WorkerBundle;
 diff --git a/src/Workers/WorkerProvider.ts b/src/Workers/WorkerProvider.ts
-index b82db488ce5c4cfa7fa1804f6f196007594dde7b..4b79d4a637f22b669b9e9062f6a1a3cfaffdce8d 100644
+index b82db48..6a38dd9 100644
 --- a/src/Workers/WorkerProvider.ts
 +++ b/src/Workers/WorkerProvider.ts
-@@ -5046,6 +5046,19 @@ export const LiveWorkerProvider = () =>
+@@ -4952,6 +4952,20 @@ export const LiveWorkerProvider = () =>
+                   )
+                 : undefined;
+           const urlStable = newUrl !== undefined && newUrl === output.url;
++          const resolvedBindings = Array.isArray(newBindings)
++            ? (newBindings as ResourceBinding<Worker["Binding"]>[])
++            : undefined;
++          const oldDoClassNames = Object.keys(output.durableObjectNamespaces ?? {}).sort();
++          // Hash the entry and bindings reconcile would upload for this observed Worker.
++          // Reconcile still checks live settings before dropping or migrating a class.
++          const absent = new Set<string>();
++          if (resolvedBindings && !newIsVersion && !newIsPreview && output.durableObjectNamespaces) {
++            const hosted = includeRenamedClasses(new Set(oldDoClassNames), resolvedBindings);
++            for (const { className } of resolvedBindings.flatMap((b) => b.data.retiringClasses ?? [])) {
++              if (!hosted.has(className)) absent.add(className);
++            }
++          }
++          const effectiveBindings = resolvedBindings && withoutClasses(resolvedBindings, workerName, absent);
+           // `durableObjectNamespaces` maps each hosted DO class name to the
+           // namespace id Cloudflare assigned it. Those ids are permanent for
+           // the lifetime of a (worker, class) pair, so the map only changes
+@@ -4966,15 +4980,12 @@ export const LiveWorkerProvider = () =>
+           // bound resource on every deploy. Class names are structural (not the
+           // namespace id), so this comparison holds even when `newBindings` is
+           // otherwise unresolved.
+-          const newDoClassNames = Array.isArray(newBindings)
++          const newDoClassNames = effectiveBindings
+             ? getExpectedDurableObjectClassNames(
+-                (newBindings as ResourceBinding<Worker["Binding"]>[]).flatMap(
+-                  (b) => b.data.bindings ?? [],
+-                ),
++                effectiveBindings.flatMap((b) => b.data.bindings ?? []),
+                 workerName,
+               ).sort()
+             : [];
+-          const oldDoClassNames = Object.keys(output.durableObjectNamespaces ?? {}).sort();
+           const doNamespacesStable =
+             oldWorkerName === workerName &&
+             newDoClassNames.length === oldDoClassNames.length &&
+@@ -5000,13 +5011,14 @@ export const LiveWorkerProvider = () =>
+               // `stripEffects` keeps plain data only, so it drops the hook
+               // functions and RegExp filters of `build` plugins. Hashing
+               // builds the bundle, which needs them as written.
+-              (desired as WorkerProps).build === undefined
+-                ? news
+-                : { ...news, build: (desired as WorkerProps).build },
++              withoutExports(
++                (desired as WorkerProps).build === undefined
++                  ? news
++                  : { ...news, build: (desired as WorkerProps).build },
++                absent,
++              ),
+               output,
+-              Array.isArray(newBindings)
+-                ? (newBindings as ResourceBinding<Worker["Binding"]>[])
+-                : undefined,
++              effectiveBindings,
+               accountId,
+             ))
+           ) {
+@@ -5046,6 +5058,19 @@ export const LiveWorkerProvider = () =>
                    ? { namespace: resolveNamespaceName(props.namespace) }
                    : undefined),
                  ...(props.main !== undefined ? { main: "<source>" } : undefined),
@@ -47,3 +272,30 @@ index b82db488ce5c4cfa7fa1804f6f196007594dde7b..4b79d4a637f22b669b9e9062f6a1a3cf
                  ...(props.assets
                    ? {
                        assets: {
+@@ -5785,10 +5810,8 @@ export const LiveWorkerProvider = () =>
+           /** Upload the Worker without the Durable Object classes in `dropped`. */
+           const upload = (dropped: ReadonlySet<string>, settings: typeof existingSettings) =>
+             Effect.gen(function* () {
+-              // The build planned with every class: build again without the ones this upload
+-              // deletes, which Cloudflare refuses while the code still exports them. A class
+-              // the Worker never had stays in the build as an export nothing binds, so a
+-              // Worker with nothing left to retire builds once.
++              // Sources using the legacy cache key also need a fresh build when
++              // deleting an existing class. Rolldown keys the generated entry separately.
+               if ([...dropped].some((className) => had.has(className))) {
+                 const artifacts = yield* Effect.serviceOption(Artifacts);
+                 if (Option.isSome(artifacts)) yield* artifacts.value.delete("build");
+@@ -6349,6 +6372,13 @@ const hostedClasses = (
+         : [],
+     ),
+   );
++  return includeRenamedClasses(hosted, bindings);
++};
++
++const includeRenamedClasses = (
++  hosted: Set<string>,
++  bindings: ResourceBinding<Worker["Binding"]>[],
++) => {
+   for (const item of bindings.flatMap((binding) => binding.data.bindings ?? []))
+     if (
+       item.type === "durable_object_namespace" &&
