@@ -1267,7 +1267,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		feature: "provider-model-binding",
 		group: "provider-turns",
 		file: suite.providerCredentials,
-		requiredClauses: AGENT_HARNESSES,
+		requiredClauses: [...AGENT_HARNESSES, "deepseek-direct"],
 		promise:
 			"Use a saved compatible model credential in every harness and refuse a revoked credential before recording another request",
 		surfaces: ["api"],
