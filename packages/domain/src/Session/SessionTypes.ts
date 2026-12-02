@@ -9,7 +9,7 @@ import {
 import * as Schema from "effect/Schema"
 import * as SchemaTransformation from "effect/SchemaTransformation"
 
-export { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
+export { MAX_MESSAGE_TEXT_LENGTH, MAX_TOOL_CALLS_PER_TURN } from "@checkfu/sdk/Limits"
 
 export {
 	CacheCreationUsage,
@@ -49,7 +49,6 @@ export const ModelReplyBlockLengths = Schema.Array(PositiveInt).check(
 export const MAX_TOOL_INPUT_JSON_LENGTH = 16_384
 export const MAX_ACTION_INPUT_JSON_LENGTH = 65_536
 export const MAX_TOOL_RESULT_TEXT_LENGTH = 16_384
-export const MAX_TOOL_CALLS_PER_TURN = 64
 export const MAX_TURN_TOOL_TEXT_LENGTH = 131_072
 
 export const ToolInput = Schema.String.check(Schema.isMaxLength(MAX_TOOL_INPUT_JSON_LENGTH)).pipe(

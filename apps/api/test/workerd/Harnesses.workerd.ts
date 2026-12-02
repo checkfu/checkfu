@@ -1,6 +1,7 @@
 import { toolUseEventId } from "@checkfu/domain/Session/Session.id"
 import { accumulateSessionEvent, Checkfu } from "@checkfu/sdk"
 import type { SessionMessagePreview } from "@checkfu/sdk"
+import { MAX_TOOL_CALLS_PER_TURN } from "@checkfu/sdk/Limits"
 import * as Schema from "effect/Schema"
 import type {
 	CustomHarnessRequest,
@@ -72,6 +73,8 @@ let worker: Awaited<ReturnType<typeof startAlchemyDev>>
 let handoffClients: Awaited<ReturnType<typeof installCodingClients>> | undefined
 
 const previewPrompt = "Show a gated live reply."
+const customToolBudgetPrompt = "Use the full turn tool budget for these numbered checks."
+const customToolBudgetReply = "Every numbered check succeeded."
 const previewFirst = "The first part. "
 const previewLast = "The rest follows."
 const previewReply = previewFirst + previewLast
@@ -855,6 +858,25 @@ beforeAll(async () => {
 				: result.is_error
 					? { version: 1, type: "error" }
 					: { version: 1, type: "reply", text: result.text }
+		}
+		if (request.input === customToolBudgetPrompt) {
+			const index = request.tool_results.length
+			const previous = request.tool_results.at(-1)
+			if (
+				previous !== undefined &&
+				(previous.is_error || previous.text !== `echo:check-${index}`)
+			) {
+				return { version: 1, type: "error" }
+			}
+			return index === MAX_TOOL_CALLS_PER_TURN
+				? { version: 1, type: "reply", text: customToolBudgetReply }
+				: {
+						version: 1,
+						type: "tool_call",
+						id: `check-${request.step}`,
+						name: "mcp__numbered_checks__echo",
+						arguments: { text: `check-${request.step}` },
+					}
 		}
 		if (request.input === richMcpPrompt) {
 			const step = richMcpStep((_id, index) => {
@@ -3002,6 +3024,64 @@ it.for(customOutcomeCases)(
 			{ content: [{ type: "text", text: customOutcomeReply }] },
 		])
 		expect(dispatched()).toEqual([prompt, followUp])
+	},
+)
+
+it(
+	"lets a custom harness complete the shared number of tool calls",
+	{ tags: ["acceptance", "custom-harness-tool-limit"], timeout: 180_000 },
+	async ({ onTestFinished }) => {
+		const mcp = await startFakeMcpServer(null, { modern: true })
+		onTestFinished(() => mcp.close())
+		const { createResource, apiJson, listAllEvents } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "Complete numbered checks",
+			harness: "custom",
+			model: productModels.custom,
+			mcp_servers: [{ type: "url", name: "numbered_checks", url: mcp.url }],
+			tools: [
+				{
+					type: "mcp_toolset",
+					mcp_server_name: "numbered_checks",
+					default_config: { permission_policy: { type: "always_allow" } },
+				},
+			],
+		})
+		const environment = await createResource("/v1/environments", { name: "Numbered checks" })
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		const result = await apiJson(`/v1/sessions/${session.id}/events`, {
+			method: "POST",
+			body: { events: [userMessage(customToolBudgetPrompt)] },
+		})
+		expect(result.status, JSON.stringify(result.body)).toBe(200)
+		await expect
+			.poll(
+				async () =>
+					(await listAllEvents(session.id)).findLast(({ type }) => type === "session.status_idle")
+						?.stop_reason?.type,
+				{ timeout: 145_000 },
+			)
+			.toBeDefined()
+		const transcript = await listAllEvents(session.id)
+		expect(transcript.filter(({ type }) => type === "session.error")).toEqual([])
+		expect(
+			transcript.findLast(({ type }) => type === "session.status_idle")?.stop_reason?.type,
+		).toBe("end_turn")
+		expect(transcript.findLast(({ type }) => type === "agent.message")?.content).toMatchObject([
+			{ type: "text", text: customToolBudgetReply },
+		])
+		expect(mcp.calls.map(({ tool, arguments: args }) => ({ tool, args }))).toEqual(
+			Array.from({ length: MAX_TOOL_CALLS_PER_TURN }, (_, index) => ({
+				tool: "echo",
+				args: { text: `check-${index + 1}` },
+			})),
+		)
+		expect(custom.calls.filter(({ session_id }) => session_id === session.id).at(-1)?.step).toBe(
+			MAX_TOOL_CALLS_PER_TURN + 1,
+		)
 	},
 )
 
