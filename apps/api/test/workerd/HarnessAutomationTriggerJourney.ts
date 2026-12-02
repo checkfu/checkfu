@@ -195,14 +195,26 @@ export const verifyAutomationTriggers = async (
 			} else {
 				const model = engine.model.replace(/^(?:anthropic|openrouter)\//u, "")
 				await expect
-					.poll(async () => {
-						const usage = await apiJson<{ data: ReadonlyArray<typeof ModelRequestUsage.Encoded> }>(
-							`/v1/sessions/${session.id}/usage/requests`,
-						)
-						expect(usage.status).toBe(200)
-						return [...new Set(usage.body.data.map((receipt) => receipt.model))]
-					})
-					.toEqual([model])
+					.poll(
+						async () => {
+							const usage = await apiJson<{
+								data: ReadonlyArray<typeof ModelRequestUsage.Encoded>
+							}>(`/v1/sessions/${session.id}/usage/requests`, { signal })
+							return {
+								status: usage.status,
+								models:
+									usage.status === 200
+										? [...new Set(usage.body.data.map((receipt) => receipt.model))]
+										: [],
+							}
+						},
+						{
+							timeout: 30_000,
+							interval: 200,
+							message: `Read the pinned ${engine.harness} model receipts for Automation run ${run.id}`,
+						},
+					)
+					.toEqual({ status: 200, models: [model] })
 			}
 			expect(JSON.stringify([session, events])).not.toContain(scheduleToken)
 			expect(JSON.stringify([session, events])).not.toContain(webhookToken)
