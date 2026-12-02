@@ -153,6 +153,16 @@ const messages = () =>
 				dialogue: history,
 				toolResult: completed_tool_calls.at(-1)?.result ?? null,
 			})
+			if (request.grok) {
+				const observation = {
+					task,
+					discovered: request.discovered,
+					historyLength: history.length,
+					completedCalls: completed_tool_calls.length,
+					reply: "call" in move ? move.call.name : "held" in move ? "hold" : "text",
+				}
+				process.stderr.write(`[scripted provider request] ${JSON.stringify(observation)}\n`)
+			}
 			if ("held" in move) {
 				return move
 			}
