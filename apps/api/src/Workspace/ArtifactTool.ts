@@ -21,6 +21,7 @@ import {
 } from "./SessionArtifactTool.ts"
 import type {
 	ArtifactCapturePath,
+	CheckedSessionArtifactSource,
 	SavedSessionArtifact,
 	SavedSessionFile,
 } from "./SessionArtifactTool.ts"
@@ -44,6 +45,10 @@ const isFileName = Schema.is(FileName)
 
 export interface ArtifactToolPorts {
 	readonly capture: (directory: string) => OutputFiles
+	readonly checkSource: (
+		madeFrom: string,
+		paths: ReadonlyArray<string>,
+	) => Promise<CheckedSessionArtifactSource>
 	readonly saveFile: (
 		capturePath: ArtifactCapturePath,
 		bytes: Uint8Array,
@@ -191,9 +196,21 @@ export const saveArtifact = async (
 			return refused(`${ARTIFACT_DECLARATION_FILE} cannot be used: ${checked.failure}.`)
 		}
 	}
+	const orderedPaths = paths.toSorted()
+	if (madeFrom !== "" && orderedPaths.length > 0) {
+		signal?.throwIfAborted()
+		const source = await ports.checkSource(madeFrom, orderedPaths).catch(() => null)
+		signal?.throwIfAborted()
+		if (source === null) {
+			return refused("Checking the source artifact failed; try again.")
+		}
+		if (!source.ok) {
+			return refused(source.message)
+		}
+	}
 	const entries: Array<{ readonly path: string; readonly file_id: string }> = []
 	let total = 0
-	for (const path of paths.toSorted()) {
+	for (const path of orderedPaths) {
 		signal?.throwIfAborted()
 		const bytes =
 			path === ARTIFACT_DECLARATION_FILE && declaration !== undefined

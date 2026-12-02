@@ -264,19 +264,32 @@ const declaredBy = (bytes: Uint8Array) => {
 	return Result.isFailure(read) ? unusableDeclaration(read.failure) : Effect.succeed(read.success)
 }
 
-export const startedFrom = (from: ArtifactId, manifest: ArtifactManifest, own: ResolvedFiles) =>
+export const checkSourceArtifactPaths = (
+	from: ArtifactId,
+	manifest: ArtifactManifest,
+	paths: ReadonlyArray<string>,
+) =>
 	Effect.gen(function* () {
-		if (own.files.some((file) => file.path === ARTIFACT_DECLARATION_FILE)) {
+		if (paths.includes(ARTIFACT_DECLARATION_FILE)) {
 			return yield* reject(400, SOURCE_ARTIFACT_DECLARATION_MESSAGE)
 		}
 		const taken = new Set(manifest.files.map((file) => file.path))
-		const clash = own.files.find((file) => taken.has(file.path))
+		const clash = paths.find((path) => taken.has(path))
 		if (clash !== undefined) {
 			return yield* reject(
 				400,
-				`${clash.path} comes from artifact ${from} and cannot be replaced. Leave it out, or make the version without made_from.`,
+				`${clash} comes from artifact ${from} and cannot be replaced. Leave it out, or make the version without made_from.`,
 			)
 		}
+	})
+
+export const startedFrom = (from: ArtifactId, manifest: ArtifactManifest, own: ResolvedFiles) =>
+	Effect.gen(function* () {
+		yield* checkSourceArtifactPaths(
+			from,
+			manifest,
+			own.files.map(({ path }) => path),
+		)
 		const sources = new Map(own.sources)
 		for (const file of manifest.files) {
 			if (!sources.has(file.sha256)) {

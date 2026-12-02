@@ -104,7 +104,7 @@ const decodeContent = (
 			)
 }
 
-const fileUnderAnother = (paths: ReadonlySet<string>): string | undefined => {
+export const fileUnderAnother = (paths: ReadonlySet<string>): string | undefined => {
 	for (const path of paths) {
 		let slash = path.indexOf("/")
 		while (slash !== -1) {

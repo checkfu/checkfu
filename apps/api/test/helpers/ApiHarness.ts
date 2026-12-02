@@ -678,6 +678,8 @@ export const makePiDurableTestLayer = (
 					read: async (path, limit) =>
 						encoder.encode(files.get(`${root}/${path}`) ?? "").subarray(0, limit),
 				}),
+				checkSource: (mount, paths) =>
+					built().run(built().saves.sessionArtifactSourceCheck(sessionId, turn, mount, paths)),
 				saveFile: (capturePath, bytes) =>
 					built().run(built().saves.sessionFileSave(sessionId, turn, capturePath, bytes)),
 				saveArtifact: (artifactName, entries, source) =>

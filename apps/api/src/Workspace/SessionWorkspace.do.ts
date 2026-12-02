@@ -609,6 +609,10 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								call.arguments,
 								{
 									capture: (directory) => on.capture(directory, signal),
+									checkSource: (madeFrom, paths) =>
+										askApi(api.sessionArtifactSourceCheck(sessionId, turn, madeFrom, paths), {
+											signal,
+										}),
 									saveFile: (capturePath, bytes) =>
 										askApi(api.sessionFileSave(sessionId, turn, capturePath, bytes), { signal }),
 									saveArtifact: (name, entries, madeFrom) =>
