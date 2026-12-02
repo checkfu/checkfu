@@ -6,6 +6,7 @@ import { snapshotRequestPricing } from "../src/Pi/PiRequestPricing.ts"
 import { meteredModelStream, providerModelPrice } from "../src/Harness/ProviderModelUsage.ts"
 import { MAX_NATIVE_REQUEST_BYTES } from "@checkfu/native-harness/protocol"
 import type * as Schema from "effect/Schema"
+import { setImmediate } from "node:timers/promises"
 import { expect, it, vi } from "vitest"
 import { makeNativeDispatch, makeNativeModel } from "../src/Harness/Native/NativeModel.ts"
 import { makeNativeChat } from "../src/Harness/Native/NativeChat.ts"
@@ -73,6 +74,53 @@ it("settles Chat Completions usage from the trailer after the assistant stops", 
 			cache_read_input_tokens: 25,
 		}),
 	)
+})
+
+it("keeps the Chat Completions finish frame private until the following usage is settled", async () => {
+	const encode = new TextEncoder()
+	const decode = new TextDecoder()
+	const reply = 'data: {"choices":[{"index":0,"delta":{"content":"Gateway reply"}}]}\n\n'
+	const finish = 'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n'
+	const tail = Promise.withResolvers<void>()
+	const settled = vi.fn(async () => {})
+	const body = new ReadableStream<Uint8Array>({
+		start(controller) {
+			controller.enqueue(encode.encode(reply + finish))
+		},
+		async pull(controller) {
+			await tail.promise
+			controller.enqueue(
+				encode.encode(
+					'data: {"choices":[],"usage":{"prompt_tokens":19,"completion_tokens":7}}\n\ndata: [DONE]\n\n',
+				),
+			)
+			controller.close()
+		},
+	})
+	const reader = meteredModelStream(
+		body,
+		"openai-completions",
+		{ active: () => true, signal: AbortSignal.timeout(5000) },
+		settled,
+	).getReader()
+	expect(decode.decode((await reader.read()).value)).toBe(reply)
+	let finishReceived = false
+	const terminal = reader.read().then((frame) => {
+		finishReceived = true
+		return frame
+	})
+	try {
+		await setImmediate()
+		expect(finishReceived).toBe(false)
+		tail.resolve()
+		expect(decode.decode((await terminal).value)).toBe(finish)
+		expect(settled).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ input_tokens: 19, output_tokens: 7 }),
+		)
+	} finally {
+		tail.resolve()
+		await reader.cancel()
+	}
 })
 
 it("pins vendor Chat Completions and settles real work separately from Grok's local session title", async () => {
@@ -520,9 +568,6 @@ it.each([
 				return settled.promise
 			},
 		).getReader()
-		if (provider === "openai-completions") {
-			expect((await reader.read()).done).toBe(false)
-		}
 		const pending = reader.read()
 		await settling.promise
 		const stopped = reader.cancel()
