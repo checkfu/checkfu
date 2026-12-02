@@ -1887,6 +1887,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"authenticated HTTP; real Alchemy Workers and Durable Objects, scripted versioned harness endpoint, workspace and R2",
 	},
 	{
+		id: "custom-harness-tool-limit",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise: "Complete a custom harness reply after using the full Checkfu tool call budget",
+		surfaces: ["api"],
+		notApplicable: "Checkfu enforces the tool call budget inside the harness transport.",
+		boundary:
+			"Authenticated HTTP, Workerd, an authenticated harness endpoint and an independent MCP server. Verify all 64 external tool effects and the exact terminal Session reply.",
+	},
+	{
 		id: "custom-managed-model-usage",
 		group: "harnesses",
 		file: suite.harnesses,

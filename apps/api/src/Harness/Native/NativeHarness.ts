@@ -1,5 +1,5 @@
 import { truncateText } from "@checkfu/domain/Session/TextBounds"
-import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
+import { MAX_MESSAGE_TEXT_LENGTH, MAX_TOOL_CALLS_PER_TURN } from "@checkfu/sdk/Limits"
 import type { DurableObjectState } from "@alchemy.run/cloudflare"
 import type { NativeStepRequest, NativeStepResult } from "@checkfu/native-harness/protocol"
 import { addModelUsage } from "@checkfu/sdk/Schemas"
@@ -75,7 +75,7 @@ export const openNativeHarness = (options: {
 		},
 		{
 			kind: "native",
-			maximumCalls: 64,
+			maximumCalls: MAX_TOOL_CALLS_PER_TURN,
 			fits: () => true,
 			toolResult: (call, result, truncated) => ({
 				id: call.id,
