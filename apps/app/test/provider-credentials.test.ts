@@ -12,7 +12,16 @@ import { choose, click, mountView, stubApi, submit, type } from "./native-dom.ts
 
 afterEach(() => vi.unstubAllGlobals())
 
-it("adds a write-only credential and uses its ID when saving an Agent", async () => {
+const providers = [
+	{ provider: "openai", providerLabel: "OpenAI", model: "fixture-model" },
+	{ provider: "deepseek", providerLabel: "DeepSeek", model: "deepseek-flash" },
+]
+
+const useSavedCredential = async ({
+	provider,
+	providerLabel,
+	model,
+}: (typeof providers)[number]) => {
 	const keys = new Map<string, { id: string; provider: string; display_name: string }>()
 	const key = "provider-test-key"
 	const date = "2026-11-30T00:00:00.000Z"
@@ -22,7 +31,7 @@ it("adds a write-only credential and uses its ID when saving an Agent", async ()
 		id: "agent_fixture",
 		name: "Reports",
 		version: 2,
-		model: { id: "fixture-model" },
+		model: { id: model },
 		system: null,
 		description: null,
 		mcp_servers: [],
@@ -60,6 +69,10 @@ it("adds a write-only credential and uses its ID when saving an Agent", async ()
 		BrowserHost.mountEffect(ProviderCredentialsPanel, Effect.succeed({}), container),
 	)
 	const name = await vault.findByLabelText<HTMLInputElement>("Credential name")
+	expect(vault.getByRole<HTMLOptionElement>("option", { name: providerLabel }).value).toBe(provider)
+	if (provider !== "openai") {
+		await choose(vault.getByLabelText<HTMLSelectElement>("Provider"), provider)
+	}
 	await type(name, "Research")
 	const input = vault.getByLabelText<HTMLInputElement>("API key")
 	await type(input, key)
@@ -67,10 +80,10 @@ it("adds a write-only credential and uses its ID when saving an Agent", async ()
 		expect(vault.getByRole("button", { name: "Add credential" })).toHaveProperty("disabled", false),
 	)
 	await submit(input.closest("form"))
-	await vault.findByRole("button", { name: "Revoke Research · OpenAI" })
+	await vault.findByRole("button", { name: `Revoke Research · ${providerLabel}` })
 	await waitFor(() => expect(vault.getByLabelText("API key")).toHaveProperty("value", ""))
 	expect(sent.filter(({ method }) => method === "PUT").map(({ body }) => body)).toEqual([
-		{ display_name: "Research", provider: "openai", key },
+		{ display_name: "Research", provider, key },
 	])
 	expect(vault.container.textContent).not.toContain(key)
 	expect(vault.container.textContent).not.toContain("unexpected fixture field")
@@ -79,7 +92,9 @@ it("adds a write-only credential and uses its ID when saving an Agent", async ()
 	const form = await mountView("/agents/" + current.id, (container) =>
 		BrowserHost.mountEffect(AgentForm, Effect.succeed({ current }), container),
 	)
-	const option = await form.findByRole<HTMLOptionElement>("option", { name: "Research · OpenAI" })
+	const option = await form.findByRole<HTMLOptionElement>("option", {
+		name: `Research · ${providerLabel}`,
+	})
 	await choose(form.getByLabelText<HTMLSelectElement>("Model credential"), option.value)
 	await waitFor(() =>
 		expect(form.getByRole("button", { name: "Save new version" })).toHaveProperty(
@@ -97,7 +112,12 @@ it("adds a write-only credential and uses its ID when saving an Agent", async ()
 		]),
 	)
 	expect(form.container.textContent).not.toContain(key)
-})
+}
+
+it.each(providers)(
+	"uses a write-only $providerLabel credential to save an Agent",
+	useSavedCredential,
+)
 
 it("keeps the current provider and ID visible and blocks stale confirmations", async () => {
 	const openai = { id: "pcrd_" + "a".repeat(32), provider: "openai", display_name: "Research" }
