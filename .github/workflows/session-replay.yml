@@ -1,6 +1,6 @@
 name: Session replay proof
 
-# The depth-2 Session replay search takes 30–45 minutes, longer than the rest of CI combined,
+# The depth-2 Session replay search takes one to three hours, far longer than the rest of CI,
 # so it runs on main on a schedule and on demand instead of gating every push.
 on:
   schedule:
@@ -18,7 +18,7 @@ jobs:
   session-replay:
     name: domain (sessions-replay)
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
