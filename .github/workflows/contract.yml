@@ -29,6 +29,8 @@ jobs:
         with:
           node-version: "24"
       - run: bun install --frozen-lockfile --ignore-scripts
+        env:
+          BUN_CONFIG_HTTP_IDLE_TIMEOUT: "30"
       - name: Check the contract of the merge candidate
         shell: bash
         env:
