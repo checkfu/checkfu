@@ -311,7 +311,6 @@ const previewItem = ({ id, name, version }: typeof Choice.Type, model?: string):
 	name,
 	version,
 	archived: false,
-	size: null,
 	...(model === undefined ? {} : { model }),
 })
 const withPreview = (list: ReadonlyArray<WorkspaceItem>, created: typeof Choice.Type | null) =>

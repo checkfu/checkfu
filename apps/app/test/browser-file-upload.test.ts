@@ -16,6 +16,197 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 const decodeUploaded = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))
 
 it.skipIf(!required && !chrome)(
+	"finds an older saved File by name and attaches it to a Session and an Automation",
+	{ timeout: 75_000, tags: ["acceptance", "browser-saved-file-search"] },
+	async () => {
+		assert.ok(chrome, "Set CHROME_PATH to the Chrome executable for this verification.")
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer.pipe(
+					Effect.provideService(IsSupportedAgentModel, () => true),
+				)
+				yield* Effect.promise(async () => {
+					const owner = new Checkfu({
+						baseUrl: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					const bytes = Buffer.from("original,verified\n1,café\n")
+					try {
+						await owner.waitForPending(
+							await owner.agents.create({ name: "Report reviewer", model: "fixture" }),
+						)
+						await owner.waitForPending(await owner.environments.create({ name: "Workspace" }))
+						const upload = async (filename: string) => {
+							const response = await apiFetch(
+								`https://api.test/v1/files?${new URLSearchParams({ filename })}`,
+								{
+									method: "POST",
+									headers: {
+										authorization: `Bearer ${TEST_API_KEY}`,
+										"content-type": "text/csv",
+										"content-length": String(bytes.length),
+									},
+									body: bytes,
+								},
+							)
+							expect(response.status).toBe(201)
+							return decodeUploaded(await response.json())
+						}
+						const target = await upload("Café %_!.csv")
+						const created = Date.parse((await owner.files.retrieve(target.id)).created_at)
+						expect(Number.isFinite(created)).toBe(true)
+						await until(() => Date.now() > created, "a later creation time for the decoy Files")
+						for (let index = 0; index < 25; index++) {
+							await upload(`Café ${index}AB!.csv`)
+						}
+						await until(
+							async () => (await owner.files.list({ limit: 50 })).data.length === 26,
+							"all seeded Files to appear in the listing projection",
+						)
+						const page = await owner.files.list({ order: "desc", limit: 25 })
+						// The distinction matters only when the intended File is absent from the picker’s first page.
+						expect(page.data).toHaveLength(25)
+						expect(page.data.map(({ id }) => id)).not.toContain(target.id)
+						expect(page.data.every((file) => Date.parse(file.created_at) > created)).toBe(true)
+						await withDashboard(apiFetch, (origin) =>
+							withChrome(chrome, async ({ send, evaluate }) => {
+								const contains = (value: string) =>
+									until(
+										() =>
+											evaluate<boolean>(
+												`document.body.innerText.includes(${JSON.stringify(value)})`,
+											),
+										value,
+									)
+								const click = (label: string) =>
+									until(
+										() =>
+											evaluate<boolean>(`Array.from(document.querySelectorAll('button')).some(button => {
+											if (button.textContent.trim() !== ${JSON.stringify(label)} || button.disabled) return false;
+											button.click();
+											return true;
+										})`),
+										label,
+									)
+								const search = async (query: string) => {
+									await until(
+										() =>
+											evaluate<boolean>(`(() => {
+											const input = document.querySelector('[aria-label="Search saved Files"]');
+											if (!input) return false;
+											input.focus();
+											return true;
+										})()`),
+										"saved File search field",
+									)
+									await send("Input.insertText", { text: query })
+									await send("Input.dispatchKeyEvent", {
+										type: "keyDown",
+										key: "Enter",
+										code: "Enter",
+										windowsVirtualKeyCode: 13,
+									})
+									await send("Input.dispatchKeyEvent", {
+										type: "keyUp",
+										key: "Enter",
+										code: "Enter",
+									})
+								}
+								const attach = async () => {
+									await until(
+										() =>
+											evaluate<boolean>(`(() => {
+												const select = document.querySelector('#workspace-saved-file');
+												const option = Array.from(select?.options ?? []).find(option =>
+													option.value === ${JSON.stringify(target.id)});
+												if (!option) return false;
+												select.value = option.value;
+												select.dispatchEvent(new Event("change", {bubbles: true}));
+												return true;
+											})()`),
+										"the older matching File",
+									)
+									await contains("Café %_!.csv · read-only")
+								}
+								await send("Page.navigate", { url: origin + "/sessions/new" })
+								await enterDashboardKey({ evaluate, send }, TEST_API_KEY)
+								await click("Sign in")
+								await click("Choose a saved File")
+								await contains("Load more Files")
+								await search("missing report")
+								await contains("No saved Files match your search.")
+								await click("Clear")
+								await contains("Load more Files")
+								await search("cafe\u0301 %_!")
+								const options = () =>
+									evaluate<Array<{ value: string; label: string }>>(
+										`Array.from(document.querySelectorAll('#workspace-saved-file option'))
+											.filter(option => option.value).map(option => ({value: option.value, label: option.textContent}))`,
+									)
+								await until(
+									async () => (await options()).some(({ value }) => value === target.id),
+									"the older matching File",
+								)
+								expect(await options()).toEqual([
+									{ value: target.id, label: `Café %_!.csv · ${bytes.length} bytes · Upload` },
+								])
+								expect((await owner.sessions.list()).data).toEqual([])
+								await attach()
+								await click("Start session")
+								const session = await until(
+									async () => (await owner.sessions.list()).data[0],
+									"the Session using the selected File",
+								)
+								expect((await owner.sessions.retrieve(session.id)).resources).toEqual([
+									expect.objectContaining({ type: "file", file_id: target.id }),
+								])
+								await send("Page.navigate", { url: origin + "/automations/new" })
+								for (const [label, value] of [
+									["Name", "Review saved report"],
+									["Message", "Summarize the attached report."],
+								] as const) {
+									await until(
+										() =>
+											evaluate<boolean>(`(() => {
+												const label = Array.from(document.querySelectorAll('label')).find(
+													label => label.textContent.trim() === ${JSON.stringify(label)});
+												if (!label?.control) return false;
+												label.control.focus();
+												return true;
+											})()`),
+										label,
+									)
+									await send("Input.insertText", { text: value })
+								}
+								await click("On demand")
+								await click("Resources and credentials")
+								await click("Choose a saved File")
+								await search("café %_!")
+								expect((await owner.automations.list()).data).toEqual([])
+								await attach()
+								await click("Create automation")
+								const automation = await until(
+									async () => (await owner.automations.list()).data[0],
+									"the Automation using the saved File",
+								)
+								expect((await owner.automations.retrieve(automation.id)).resources).toEqual([
+									expect.objectContaining({ type: "file", file_id: target.id }),
+								])
+								expect(Buffer.from(await owner.files.content(target.id))).toEqual(bytes)
+								expect((await owner.files.list()).data).toHaveLength(26)
+							}),
+						)
+					} finally {
+						await owner.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
 	"uploads source files in Chrome and retries a task session with both original file identities",
 	{ timeout: 75_000, tags: ["acceptance", "browser-file-upload"] },
 	async () => {

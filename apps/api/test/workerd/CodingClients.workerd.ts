@@ -4,11 +4,12 @@ import { createInterface } from "node:readline"
 import { accumulateSessionEvent } from "@checkfu/sdk"
 import type { SessionMessagePreview } from "@checkfu/sdk"
 import { SessionStreamEvent } from "@checkfu/sdk/Api"
-import type { ListSessionsResponse } from "@checkfu/sdk/Api"
-import { MAX_TITLE_LENGTH } from "@checkfu/sdk/Limits"
+import type { ListFilesResponse, ListSessionsResponse } from "@checkfu/sdk/Api"
+import { MAX_FILE_NAME_LENGTH, MAX_TITLE_LENGTH } from "@checkfu/sdk/Limits"
 import * as Schema from "effect/Schema"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
+import type { FileNameQuery } from "./CodingClients.ts"
 import { codingJourney } from "./CodingJourney.ts"
 import type { CodingDriver } from "./CodingJourney.ts"
 import { pinnedMountJourney } from "./PinnedMountJourney.ts"
@@ -24,6 +25,13 @@ const mcpAddress = (logs: ReadonlyArray<string>) =>
 const readStreamEvent = Schema.decodeUnknownSync(
 	Schema.fromJsonString(Schema.toCodecJson(SessionStreamEvent)),
 )
+const filePageUrl = ({ filename, limit, order, page }: FileNameQuery) => {
+	const args = new URLSearchParams({ filename, limit: String(limit), order })
+	if (page !== undefined) {
+		args.set("page", page)
+	}
+	return `/v1/files?${args}`
+}
 
 describe("coding through real clients and native Workers", () => {
 	let installed: Awaited<ReturnType<typeof installCodingClients>>
@@ -110,6 +118,62 @@ describe("coding through real clients and native Workers", () => {
 			try {
 				expect(await mcp.searchSessions(query)).toEqual(first)
 				expect(await mcp.searchSessions({ ...query, page: cursor })).toEqual(second)
+			} finally {
+				await mcp.close()
+			}
+		},
+	)
+	it(
+		"discovers matching saved Files through HTTP and the installed SDK, CLI and MCP",
+		{ timeout: 120_000, tags: ["acceptance", "saved-file-search-clients"] },
+		async ({ task, signal }) => {
+			assert.ok(stack)
+			const { worker, agentId, environmentId } = stack
+			Object.assign(task.meta, { candidateIntegrity: installed.candidateIntegrity })
+			const { apiJson, pollResourceReady } = piSessionHelpers({
+				baseUrl: () => worker.baseUrl,
+				agentId: () => agentId,
+				environmentId: () => environmentId,
+			})
+			const clients = await installed.connect(worker.baseUrl, agentId, environmentId, signal)
+			const query = {
+				filename: "  cafe\u0301 %_! client proof  ",
+				limit: 1,
+				order: "desc",
+			} as const
+			type Page = typeof ListFilesResponse.Encoded
+			const bytes = Buffer.from([0, 129, 255, 10])
+			const oldest = await clients.sdk.upload("Old CAFÉ %_! client proof.txt", bytes)
+			const newer = await clients.sdk.upload("New Café %_! client proof.txt", bytes)
+			const decoy = await clients.sdk.upload("Café 100AB! client proof.txt", bytes)
+			const removed = await clients.sdk.upload("Removed Café %_! client proof.txt", bytes)
+			await clients.sdk.remove(removed.id)
+			await pollResourceReady<Page>(
+				filePageUrl({ ...query, filename: "" }),
+				(body) => body.data[0]?.id === decoy.id,
+			)
+			const first = await pollResourceReady<Page>(
+				filePageUrl(query),
+				(body) => body.data[0]?.id === newer.id,
+			)
+			assert.ok(first.next_page, "The older matching File has a cursor")
+			const next = { ...query, page: first.next_page }
+			const second = await pollResourceReady<Page>(filePageUrl(next))
+			expect(second.data.map(({ id }) => id)).toEqual([oldest.id])
+			expect(second.next_page).toBeNull()
+			expect(
+				(await apiJson(filePageUrl({ ...query, filename: "x".repeat(MAX_FILE_NAME_LENGTH + 1) })))
+					.status,
+			).toBe(400)
+			expect(await clients.searchFilesFromSdk(query)).toEqual([...first.data, ...second.data])
+			expect(await clients.searchFilesFromCli(query)).toEqual(first)
+			expect(await clients.searchFilesFromCli(next)).toEqual(second)
+			const address = mcpAddress(worker.logs)
+			assert.ok(address, "The MCP Worker announced its address")
+			const mcp = await codingMcpClient(`${address}/mcp`, worker.baseUrl, agentId, environmentId)
+			try {
+				expect(await mcp.searchFiles(query)).toEqual(first)
+				expect(await mcp.searchFiles(next)).toEqual(second)
 			} finally {
 				await mcp.close()
 			}

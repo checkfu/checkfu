@@ -122,7 +122,7 @@ import {
 	containsListingTime,
 	listingCursor,
 	parseListingCursor,
-	sessionTitleSearchKey,
+	listingSearchKey,
 } from "@checkfu/domain/Listing/ListingStore"
 import type { ListingOrder } from "@checkfu/domain/Listing/ListingStore"
 import { NO_MCP_SERVER_CREDENTIALS } from "@checkfu/domain/Mcp/McpServers"
@@ -1009,7 +1009,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const order = cursorOrder ?? query.order ?? "desc"
 					const cursor = marker === null ? undefined : `${marker[1]}:${marker[4]}`
 					const dates = sessionCreationRange(query)
-					const title = sessionTitleSearchKey(query.title ?? "")
+					const title = listingSearchKey(query.title ?? "")
 					const filters = {
 						...dates,
 						...(query.agent_id === undefined ? {} : { agent_id: query.agent_id }),

@@ -14,6 +14,7 @@ import type {
 	InboundBinding,
 	InboundBindingInput,
 	InboundBindingPage,
+	ListFilesResponse,
 	ListSessionEventsResponse,
 	ListSessionsResponse,
 	SendSessionEventsBody,
@@ -40,6 +41,13 @@ interface SessionTitleQuery {
 	readonly page?: string
 }
 type SessionPage = typeof ListSessionsResponse.Encoded
+export interface FileNameQuery {
+	readonly filename: string
+	readonly limit: number
+	readonly order: "asc" | "desc"
+	readonly page?: string
+}
+type FilePage = typeof ListFilesResponse.Encoded
 
 type UsageRequestPage = { readonly data: ReadonlyArray<typeof ModelRequestUsage.Encoded> }
 
@@ -311,6 +319,19 @@ export const installCodingClients = async () => {
 								),
 					searchSessionsFromSdk: (query: SessionTitleQuery) =>
 						sdk<ReadonlyArray<SessionPage["data"][number]>>("searchSessions", query),
+					searchFilesFromSdk: (query: FileNameQuery) => sdk<FilePage["data"]>("searchFiles", query),
+					searchFilesFromCli: ({ filename, limit, order, page }: FileNameQuery) =>
+						cli<FilePage>([
+							"files",
+							"list",
+							"--filename",
+							filename,
+							"--limit",
+							String(limit),
+							"--order",
+							order,
+							...(page === undefined ? [] : ["--page", page]),
+						]),
 					searchSessionsFromCli: ({ agent_id, title, limit, page }: SessionTitleQuery) =>
 						cli<SessionPage>([
 							"sessions",
@@ -544,6 +565,7 @@ export const codingMcpClient = async (
 			).toHaveProperty("properties.query.properties.title.type", "string")
 			return call<SessionPage>("sessions_listSessions", { query })
 		},
+		searchFiles: (query: FileNameQuery) => call<FilePage>("files_listFiles", { query }),
 		createAgent: async (body: CreateAgentBody) => {
 			const { tools } = await client.listTools()
 			expect(tools.some(({ name }) => name === "agents_createAgent")).toBe(true)

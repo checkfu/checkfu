@@ -2875,6 +2875,14 @@ const filesListCommandSpec: GeneratedOperationDescriptor = {
 			kind: "literals",
 			required: false,
 		},
+		{
+			propName: "filename",
+			flagName: "filename",
+			wireName: "filename",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -2892,6 +2900,10 @@ const filesListCommand = CommandMake(
 		),
 		order: FlagLiterals("order", ["asc", "desc"]).pipe(
 			FlagWithDescription("Sort order by creation: asc (oldest first, the default) or desc"),
+			FlagOptional,
+		),
+		filename: FlagString("filename").pipe(
+			FlagWithDescription("Case-insensitive, literal substring of the filename"),
 			FlagOptional,
 		),
 	},

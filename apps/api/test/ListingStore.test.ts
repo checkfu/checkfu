@@ -8,7 +8,7 @@ import {
 	DELETED,
 	LISTED,
 	ListingStore,
-	sessionTitleSearchKey,
+	listingSearchKey,
 } from "@checkfu/domain/Listing/ListingStore"
 import type { ListingFilter } from "@checkfu/domain/Listing/ListingStore"
 import * as PgClient from "@effect/sql-pg/PgClient"
@@ -35,7 +35,8 @@ const sqliteDdl =
 	migration("../migrations/0001_listing.sql") +
 	migration("../migrations/0002_session_listing_filters.sql") +
 	migration("../migrations/0003_deployment_run_listing.sql") +
-	migration("../migrations/0004_session_title_search.sql")
+	migration("../migrations/0004_session_title_search.sql") +
+	migration("../migrations/0005_file_name_search.sql")
 
 type D1Database = Effect.Success<Cloudflare.D1.QueryDatabaseClient["raw"]>
 
@@ -138,7 +139,7 @@ const ids = (page: { readonly entries: ReadonlyArray<{ readonly id: string }> })
 const first = { after: undefined, take: 10 }
 
 const row = (
-	kind: "agent" | "environment" | "session",
+	kind: "agent" | "environment" | "session" | "file",
 	id: string,
 	created_at: number,
 	status: typeof LISTED | typeof ARCHIVED | typeof DELETED = LISTED,
@@ -265,6 +266,35 @@ describe.each(Object.entries(stores))("ListingStore (%s)", (_name, store) => {
 	const provided = <A, E>(effect: Effect.Effect<A, E, ListingStore | RuntimeContext>) =>
 		effect.pipe(Effect.provide([store, RuntimeContext.phantom]))
 
+	it.effect("finds literal filename fragments before paging and excludes deleted Files", () =>
+		provided(
+			Effect.gen(function* () {
+				const listing = yield* ListingStore
+				const filename = (id: string, time: number, name: string) => ({
+					...row("file", id, time),
+					file_name_search: listingSearchKey(name),
+				})
+				yield* listing.record([
+					filename("oldest", 1, "Café %_!.txt"),
+					filename("match", 2, "copy of CAFÉ %_!.txt"),
+					filename("similar", 3, "Café AXYZ!.txt"),
+					filename("removed", 4, "Café %_!.txt"),
+				])
+				yield* listing.record([row("file", "removed", 9, DELETED)])
+				const search = {
+					...filter({ kind: "file", order: "desc" }),
+					filename_contains: listingSearchKey("  cafe\u0301 %_!  "),
+				}
+				const head = yield* listing.page(search, { after: undefined, take: 1 })
+				expect(ids(head)).toEqual(["match"])
+				expect(head.cursor).not.toBeNull()
+				const tail = yield* listing.page(search, { after: head.cursor ?? undefined, take: 1 })
+				expect(ids(tail)).toEqual(["oldest"])
+				expect(tail.cursor).toBeNull()
+			}),
+		),
+	)
+
 	it.effect("filters deployment run history by owner, trigger and outcome", () =>
 		provided(
 			Effect.gen(function* () {
@@ -320,7 +350,7 @@ describe.each(Object.entries(stores))("ListingStore (%s)", (_name, store) => {
 					const created = {
 						...row("session", "seeded", 1, LISTED, "reporter"),
 						session_agent_version: 2,
-						session_title_search: sessionTitleSearchKey("Café 100%_!"),
+						session_title_search: listingSearchKey("Café 100%_!"),
 						deployment_id: "automatic",
 						memory_store_ids: ["notes"],
 						session_status: { value: "idle", seq: 1 },
@@ -331,10 +361,10 @@ describe.each(Object.entries(stores))("ListingStore (%s)", (_name, store) => {
 						{
 							...row("session", "independent", 2, LISTED, "reporter"),
 							session_agent_version: 1,
-							session_title_search: sessionTitleSearchKey("Café 100ABC!"),
+							session_title_search: listingSearchKey("Café 100ABC!"),
 						},
 					])
-					const title_contains = sessionTitleSearchKey("  Cafe\u0301 100%_!   ")
+					const title_contains = listingSearchKey("  Cafe\u0301 100%_!   ")
 					expect(ids(yield* listing.page(filter({ title_contains }), first))).toEqual(["seeded"])
 					const filters = {
 						title_contains,
@@ -678,28 +708,44 @@ describe("list cursors", () => {
 })
 
 describe("D1 listing queries", () => {
-	it.effect("upgrades retained rows and replays Session filter fields in place", () => {
+	it.effect("upgrades retained rows and replays searchable File and Session fields", () => {
 		const sqlite = new DatabaseSync(":memory:")
 		sqlite.exec(migration("../migrations/0001_listing.sql"))
 		sqlite.exec(
-			"INSERT INTO listing (kind, id, created_at, agent_id, status) VALUES ('session', 'retained', 10, 'reporter', 1)",
+			`INSERT INTO listing (kind, id, created_at, agent_id, status) VALUES
+				('session', 'retained', 10, 'reporter', 1),
+				('file', 'retained-file', 20, NULL, 0),
+				('file', 'deleted-file', 30, NULL, 2)`,
 		)
 		sqlite.exec(migration("../migrations/0002_session_listing_filters.sql"))
 		sqlite.exec(migration("../migrations/0003_deployment_run_listing.sql"))
 		sqlite.exec(migration("../migrations/0004_session_title_search.sql"))
+		sqlite.exec(migration("../migrations/0005_file_name_search.sql"))
 		return Effect.gen(function* () {
 			const listing = yield* ListingStore
 			const kept = filter({ include_archived: true })
 			expect(ids(yield* listing.page(kept, first))).toEqual(["retained"])
-			const title_contains = sessionTitleSearchKey("Retained title")
+			const title_contains = listingSearchKey("Retained title")
+			const files = filter({ kind: "file" })
+			const search = { ...files, filename_contains: listingSearchKey("retained %_!") }
+			expect(ids(yield* listing.page(files, first))).toEqual(["retained-file"])
+			expect(ids(yield* listing.page(search, first))).toEqual([])
 			expect(ids(yield* listing.page({ ...kept, title_contains }, first))).toEqual([])
 			yield* listing.record([
 				{
 					...row("session", "retained", 10, LISTED, "reporter"),
 					session_agent_version: 2,
-					session_title_search: sessionTitleSearchKey("Retained title"),
+					session_title_search: listingSearchKey("Retained title"),
 					memory_store_ids: ["notes"],
 					session_status: { value: "idle", seq: 1 },
+				},
+				{
+					...row("file", "retained-file", 20),
+					file_name_search: listingSearchKey("Retained %_!.csv"),
+				},
+				{
+					...row("file", "deleted-file", 30),
+					file_name_search: listingSearchKey("Retained %_!.csv"),
 				},
 			])
 			expect(
@@ -709,6 +755,9 @@ describe("D1 listing queries", () => {
 				)).entries,
 			).toEqual([{ id: "retained", created_at: 10 }])
 			expect(ids(yield* listing.page(filter({ memory_store_id: "notes" }), first))).toEqual([])
+			expect((yield* listing.page(search, first)).entries).toEqual([
+				{ id: "retained-file", created_at: 20 },
+			])
 		}).pipe(
 			Effect.provide([SqlListingStore.pipe(Layer.provide(d1(sqlite))), RuntimeContext.phantom]),
 		)
