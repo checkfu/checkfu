@@ -333,6 +333,7 @@ export const runProductJourney = async (
 		toolUses.filter(({ name, input }) => name === "write" && input?.["path"] === scriptPath),
 	).toEqual([])
 	const answer = events.findLast(({ type }) => type === "agent.message")?.content?.[0]?.text ?? ""
+	expect(answer).toMatch(/^Saved "Handoff report" as artifact /u)
 	const artifact = /art_[0-9a-f]{32}/u.exec(answer)?.[0]
 	if (artifact === undefined) {
 		throw new Error(`The handoff reply did not identify its saved Artifact. ${answer}`)
