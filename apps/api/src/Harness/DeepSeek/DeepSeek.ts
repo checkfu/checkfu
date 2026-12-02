@@ -113,6 +113,16 @@ export const openDeepSeek = async (options: {
 					)
 				case "paused":
 					return { ok: "paused", calls: result.calls, model_usage: result.usage }
+				case "refused":
+					return {
+						ok: true,
+						reply: {
+							thinking: null,
+							text: result.text,
+							...result.usage,
+							stop_reason: { type: "refusal" },
+						},
+					}
 				case "finished": {
 					const { text, startedAt, outputLimited } = result
 					const bounded = truncateText(text, MAX_MESSAGE_TEXT_LENGTH)

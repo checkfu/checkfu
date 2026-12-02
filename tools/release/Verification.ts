@@ -1867,6 +1867,19 @@ export const journeys: ReadonlyArray<Journey> = [
 			"authenticated HTTP; real Workerd and Durable Object SQLite; scripted DeepSeek Messages provider",
 	},
 	{
+		id: "harness-provider-refusal",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise:
+			"Report a refusal and keep queued work parked. The next turn includes accepted history and queued work without replaying the refused input.",
+		surfaces: ["api"],
+		requiredClauses: AGENT_HARNESSES,
+		notApplicable:
+			"Provider terminals become the same authenticated Session events for all clients.",
+		boundary:
+			"Workerd, real harness adapters, and separate Messages, Chat Completions, Responses, and BYOH endpoints. Verify public turns, outgoing history, and durable receipts for Checkfu-managed requests.",
+	},
+	{
 		id: "deepseek-redirect",
 		group: "harnesses",
 		file: suite.harnesses,

@@ -15,8 +15,9 @@ import {
 	modelRequestCost,
 	modelSpendRefusalResponse,
 	providerModelPrice,
+	stoppedAfterProviderRefusal,
 } from "./ProviderModelUsage.ts"
-import type { ProviderTokenCounts } from "./ProviderModelUsage.ts"
+import type { MeteredReplyEnding, ProviderTokenCounts } from "./ProviderModelUsage.ts"
 import { cancelledRequest } from "./ProviderUsageReceipts.ts"
 import type { makeProviderUsageReceipts } from "./ProviderUsageReceipts.ts"
 import type { ModelReceiptStorage } from "./ModelReceiptCheckpoint.ts"
@@ -30,8 +31,7 @@ const decodePayload = Schema.decodeUnknownSync(
 )
 
 const decodeObject = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))
-// The SDK sees a normal terminal. Retain the original cap for the exact foreground segment.
-const outputLimitKey = "checkfu/opencode/output-limited-message"
+const terminalKey = "checkfu/opencode/provider-terminal"
 
 export const openCodeRequestUsage = (options: {
 	readonly endpoint: URL
@@ -45,7 +45,10 @@ export const openCodeRequestUsage = (options: {
 }) => {
 	const session_id = SessionId.make(options.session)
 	const { receipts, storage } = options
-	const outputLimited = (message: string) => storage.kv.get<string>(outputLimitKey) === message
+	const endingOf = (message: string) => {
+		const recorded = storage.kv.get<{ message: string; ending: MeteredReplyEnding }>(terminalKey)
+		return recorded?.message === message ? recorded.ending : undefined
+	}
 	let inFlight = false
 	let failedSegment:
 		| { readonly message: string; readonly kind: "budget" | "accounting" }
@@ -67,7 +70,7 @@ export const openCodeRequestUsage = (options: {
 	}
 	return {
 		recover,
-		outputLimited,
+		endingOf,
 		mark: (request: SessionRequest, boundary: string | undefined) => {
 			if (boundary !== undefined) {
 				// Request options survive provider retries and compaction's transcript reduction.
@@ -99,6 +102,9 @@ export const openCodeRequestUsage = (options: {
 			const active = () => !signal.aborted && options.ownsRequest(owner.operationId, message)
 			if (!active()) {
 				throw new Error("OpenCode's model request belongs to an inactive turn segment.")
+			}
+			if (endingOf(message)?.type === "refusal") {
+				return stoppedAfterProviderRefusal()
 			}
 			const assertActive = () => {
 				if (!active()) {
@@ -205,12 +211,12 @@ export const openCodeRequestUsage = (options: {
 							active,
 							signal,
 							projectOutputLimit: true,
-							complete: async (capped) => {
-								if (capped) {
-									storage.kv.put(outputLimitKey, message)
+							complete: async (ending) => {
+								if (ending.type !== "normal") {
+									storage.kv.put(terminalKey, { message, ending })
 									await storage.sync()
-								} else if (outputLimited(message)) {
-									storage.kv.delete(outputLimitKey)
+								} else if (endingOf(message) !== undefined) {
+									storage.kv.delete(terminalKey)
 									await storage.sync()
 								}
 							},

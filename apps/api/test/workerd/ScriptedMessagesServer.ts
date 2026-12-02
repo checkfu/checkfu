@@ -30,7 +30,7 @@ type ModelAnswer =
 	  } & (
 			| {
 					readonly text: string
-					readonly stop?: "max_tokens"
+					readonly stop?: "max_tokens" | "refusal"
 					readonly closeChatAtEof?: boolean
 					readonly waitForChatUsage?: Promise<void>
 					readonly holdAfter?: {
@@ -90,7 +90,11 @@ const answerChat = async (
 		}
 		delta({ content: reply.text.slice(splitAt) })
 	}
-	delta({}, "tool" in reply ? "tool_calls" : reply.stop === "max_tokens" ? "length" : "stop")
+	const chatStops = { max_tokens: "length", refusal: "content_filter" }
+	delta(
+		{},
+		"tool" in reply ? "tool_calls" : reply.stop === undefined ? "stop" : chatStops[reply.stop],
+	)
 	if ("text" in reply && reply.waitForChatUsage !== undefined) {
 		await reply.waitForChatUsage
 		if (res.destroyed) {

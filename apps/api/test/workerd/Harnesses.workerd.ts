@@ -132,6 +132,16 @@ const queuedAfterCap = "Continue after the output limit."
 const cappedReply = "Partial reply."
 const capFollowUp = "Completed the queued turn."
 let cappedReplyReady = Promise.resolve()
+const refusedPrompt = "Test the provider's terminal refusal."
+const beforeRefusalPrompt = "Remember the earlier accepted launch marker."
+const beforeRefusalReply = "The earlier launch marker is willow."
+const parkedAfterRefusal = "Keep this queued after the provider refusal."
+const resumeAfterRefusal = "Start a new turn after the provider refusal."
+const publicRefusal = "The provider declined this fictional request."
+const fallbackRefusal = "The model refused to complete the request."
+const refusalFollowUp = "Completed the new turn and its queued message."
+const replayedRefusal = "The follow-up incorrectly repeated the refused input."
+let refusalReady = Promise.resolve()
 const usageInterruptPrompt = "Hold this reply until I cancel it."
 const routedDeepSeekModel = "deepseek/deepseek-v4.1-flash"
 const routedDeepSeekPrompt = "Remember the routed DeepSeek sample."
@@ -219,6 +229,23 @@ let claudeReleased = false
 let vendorRequestClosed = false
 
 const scriptedOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction => {
+	if (request.lastUserText === refusedPrompt) {
+		return {
+			kind: "reply",
+			text: publicRefusal,
+			refusal: true,
+			holdAfter: { splitAt: 7, release: refusalReady },
+		}
+	}
+	if (request.lastUserText.includes(resumeAfterRefusal)) {
+		return {
+			kind: "reply",
+			text: request.userTexts.includes(refusedPrompt) ? replayedRefusal : refusalFollowUp,
+		}
+	}
+	if (request.lastUserText === beforeRefusalPrompt) {
+		return { kind: "reply", text: beforeRefusalReply }
+	}
 	if (request.lastUserText === cappedPrompt) {
 		return {
 			kind: "reply",
@@ -488,6 +515,15 @@ beforeAll(async () => {
 	])
 	redirectTarget = await startScriptedMessagesServer(() => ({ text: "Unexpected redirect." }))
 	provider = await startScriptedMessagesServer(async ({ body, model, path }) => {
+		if (body.includes(resumeAfterRefusal)) {
+			return { text: body.includes(refusedPrompt) ? replayedRefusal : refusalFollowUp }
+		}
+		if (body.includes(refusedPrompt) && !body.includes(parkedAfterRefusal)) {
+			return { text: "", stop: "refusal", holdAfter: { splitAt: 0, release: refusalReady } }
+		}
+		if (body.includes(beforeRefusalPrompt)) {
+			return { text: beforeRefusalReply }
+		}
 		if (body.includes(queuedAfterCap)) {
 			return { text: capFollowUp }
 		}
@@ -838,6 +874,32 @@ beforeAll(async () => {
 		}
 		if (request.input.includes(customOutcomeQueued)) {
 			return { version: 1, type: "reply", text: customOutcomeReply }
+		}
+		if (request.input === beforeRefusalPrompt) {
+			return { version: 1, type: "reply", text: beforeRefusalReply }
+		}
+		if (request.input === refusedPrompt) {
+			const release = refusalReady
+			return {
+				frames: (async function* () {
+					await release
+					yield {
+						version: 1,
+						type: "reply",
+						text: fallbackRefusal,
+						stop_reason: "refusal",
+					} as const
+				})(),
+			}
+		}
+		if (request.input.includes(resumeAfterRefusal)) {
+			return {
+				version: 1,
+				type: "reply",
+				text: request.history.some(({ user }) => user.includes(refusedPrompt))
+					? replayedRefusal
+					: refusalFollowUp,
+			}
 		}
 		if (request.input.startsWith(repliesOnlyPrompt)) {
 			if (request.model !== customManagedModel) {
@@ -2746,6 +2808,108 @@ it.for(AGENT_HARNESSES.filter((harness) => harness !== "custom"))(
 				{ turn: 1, status: "settled", usage },
 				{ turn: 2, status: "settled", usage },
 			])
+	},
+)
+
+it.for(AGENT_HARNESSES)(
+	"ends a refused %s turn and retains queued work until a new turn starts",
+	{ tags: ["acceptance", "harness-provider-refusal"], timeout: 180_000 },
+	async (harness, { task }) => {
+		Object.assign(task.meta, { contractClause: harness })
+		const { apiJson, createResource, listAllEvents } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "Provider refusal",
+			harness,
+			model: productModels[harness],
+		})
+		const environment = await createResource("/v1/environments", { name: "Provider refusal" })
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		const send = (text: string) =>
+			apiJson(`/v1/sessions/${session.id}/events`, {
+				method: "POST",
+				body: { events: [userMessage(text)] },
+			})
+		const responses = harness === "codex" || harness === "pi"
+		const dispatches = () => {
+			if (harness === "custom") {
+				return custom.calls
+					.filter(({ session_id }) => session_id === session.id)
+					.map(({ input, history }) => JSON.stringify({ input, history }))
+			}
+			const requests = responses
+				? openAI.requests.map(({ body }) => JSON.stringify(body))
+				: provider.calls.map(({ body }) => body)
+			return requests.filter(
+				(input) =>
+					input.includes(beforeRefusalPrompt) ||
+					input.includes(refusedPrompt) ||
+					input.includes(parkedAfterRefusal) ||
+					input.includes(resumeAfterRefusal),
+			)
+		}
+		const firstDispatch = dispatches().length
+		const idleEvents = async () =>
+			(await listAllEvents(session.id)).filter(({ type }) => type === "session.status_idle")
+		expect((await send(beforeRefusalPrompt)).status).toBe(200)
+		await expect
+			.poll(idleEvents, { timeout: 60_000 })
+			.toMatchObject([{ turn: 1, stop_reason: { type: "end_turn" } }])
+		const release = Promise.withResolvers<void>()
+		refusalReady = release.promise
+		try {
+			expect((await send(refusedPrompt)).status).toBe(200)
+			await expect.poll(() => dispatches().length, { timeout: 60_000 }).toBe(firstDispatch + 2)
+			expect(await send(parkedAfterRefusal)).toMatchObject({
+				status: 200,
+				body: { data: [{ queued: true }] },
+			})
+		} finally {
+			release.resolve()
+		}
+		await expect
+			.poll(async () => (await idleEvents()).length, { timeout: 40_000 })
+			.toBeGreaterThanOrEqual(2)
+		expect(await idleEvents()).toMatchObject([
+			{ turn: 1, stop_reason: { type: "end_turn" } },
+			{ turn: 2, stop_reason: { type: "refusal" } },
+		])
+		expect(dispatches()).toHaveLength(firstDispatch + 2)
+		expect((await send(resumeAfterRefusal)).status).toBe(200)
+		await expect.poll(async () => (await idleEvents()).length, { timeout: 40_000 }).toBe(3)
+		expect(await idleEvents()).toMatchObject([
+			{ turn: 1, stop_reason: { type: "end_turn" } },
+			{ turn: 2, stop_reason: { type: "refusal" } },
+			{ turn: 3, stop_reason: { type: "end_turn" } },
+		])
+		const history = await listAllEvents(session.id)
+		expect(history.filter(({ type }) => type === "session.error")).toEqual([])
+		expect(history.filter(({ type }) => type === "agent.message")).toMatchObject([
+			{ content: [{ type: "text", text: beforeRefusalReply }] },
+			{ content: [{ type: "text", text: responses ? publicRefusal : fallbackRefusal }] },
+			{ content: [{ type: "text", text: refusalFollowUp }] },
+		])
+		const requests = dispatches().slice(firstDispatch)
+		expect(requests).toHaveLength(3)
+		expect(requests[2]).toContain(beforeRefusalPrompt)
+		expect(requests[2]).toContain(beforeRefusalReply)
+		expect(requests[2]).toContain(parkedAfterRefusal)
+		expect(requests[2]).toContain(resumeAfterRefusal)
+		expect(requests[2]).not.toContain(refusedPrompt)
+		if (harness !== "custom") {
+			const usage = responses
+				? { input_tokens: 12, output_tokens: 6 }
+				: { input_tokens: 19, output_tokens: 7 }
+			await expect
+				.poll(() => modelReceipts(session.id), { timeout: 15_000 })
+				.toMatchObject([
+					{ turn: 1, status: "settled", usage },
+					{ turn: 2, status: "settled", usage },
+					{ turn: 3, status: "settled", usage },
+				])
+		}
 	},
 )
 
