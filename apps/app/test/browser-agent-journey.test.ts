@@ -209,8 +209,12 @@ it.skipIf(!required && !chrome)(
 		assert.ok(chrome, "Set CHROME_PATH to run the Agent recovery journey.")
 		await Effect.runPromise(
 			Effect.gen(function* () {
+				let selectedModel: string | undefined
 				const { apiFetch } = yield* makeTestServer.pipe(
-					Effect.provideService(IsSupportedAgentModel, (id) => id === model),
+					Effect.provideService(
+						IsSupportedAgentModel,
+						(id) => id === model || id === selectedModel,
+					),
 				)
 				yield* Effect.promise(async () => {
 					const title = "Reading list helper"
@@ -227,6 +231,7 @@ it.skipIf(!required && !chrome)(
 					const lost = "The Agent create reply was lost."
 					const requests: Array<{ key: string | null; body: unknown }> = []
 					let committed: string | undefined
+					let selectedHarness: string | undefined
 					const dashboardFetch: typeof fetch = async (input, init) => {
 						const request = new Request(input, init)
 						if (request.method !== "POST" || new URL(request.url).pathname !== "/v1/agents") {
@@ -276,7 +281,20 @@ it.skipIf(!required && !chrome)(
 							})()`),
 									id,
 								)
-								await send("Input.insertText", { text: value })
+								if (value === "") {
+									await send("Input.dispatchKeyEvent", {
+										type: "keyDown",
+										key: "Backspace",
+										windowsVirtualKeyCode: 8,
+									})
+									await send("Input.dispatchKeyEvent", {
+										type: "keyUp",
+										key: "Backspace",
+										windowsVirtualKeyCode: 8,
+									})
+								} else {
+									await send("Input.insertText", { text: value })
+								}
 							}
 							await send("Page.navigate", { url: origin + "/agents/new" })
 							await enterDashboardKey(browser, TEST_API_KEY)
@@ -337,6 +355,27 @@ it.skipIf(!required && !chrome)(
 								"Replies only turned off in the draft",
 							)
 							await evaluate(`${repliesOnly}.click()`)
+							selectedHarness = await until(
+								() =>
+									evaluate<string | undefined>(`(() => {
+									const select = document.getElementById("agent-harness")
+									const alternative = [...select.options].find(({ value, disabled }) => value && value !== select.value && !disabled)
+									if (!alternative) return undefined
+									select.value = alternative.value
+									select.dispatchEvent(new Event("change", { bubbles: true }))
+									return alternative.value
+								})()`),
+								"a different harness with Replies only enabled",
+							)
+							await fill("agent-model", "")
+							selectedModel = await until(
+								() =>
+									evaluate<string | undefined>(
+										'document.querySelector("#agent-model-suggestions option")?.value || undefined',
+									),
+								"a model offered for the selected harness",
+							)
+							await fill("agent-model", selectedModel)
 							await click("YAML")
 							await until(
 								() =>
@@ -403,14 +442,27 @@ it.skipIf(!required && !chrome)(
 						fetch: apiFetch,
 					})
 					try {
+						assert.ok(selectedModel)
 						expect((await owner.agents.list()).data).toMatchObject([
-							{ id: committed, name: title, model: { id: model }, system, metadata, version: 2 },
+							{
+								id: committed,
+								name: title,
+								model: { id: selectedModel },
+								system,
+								metadata,
+								version: 2,
+							},
 						])
 						assert.ok(committed)
+						assert.ok(selectedHarness)
 						expect(await owner.agents.retrieve(committed, { version: 1 })).toMatchObject({
+							harness: selectedHarness,
 							replies_only: true,
 						})
-						expect(await owner.agents.retrieve(committed)).toMatchObject({ replies_only: false })
+						expect(await owner.agents.retrieve(committed)).toMatchObject({
+							harness: selectedHarness,
+							replies_only: false,
+						})
 					} finally {
 						await owner.close()
 					}
