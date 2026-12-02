@@ -5,6 +5,7 @@ import { Command, Query, UiSchema } from "@effect/ui"
 import { Effect, Option, Redacted, Schema } from "effect"
 import { ApiError, checkfu, errorMessage, isAcceptedReceipt, isSignedOut } from "../api.ts"
 import { canonicalServerUrl } from "../mcp-url.ts"
+import { vaultCredentialWrites } from "../vault-credential-api.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
 
 const VaultKey = { vaultId: Schema.String } as const
@@ -222,7 +223,7 @@ const execute = async (
 		case "DeleteVault":
 			return Outcome.DeletedVault({ erasing: (await vaults.delete(vaultId)).secrets === "erasing" })
 		case "CreateCredential":
-			await vaults.credentials.create(
+			await vaultCredentialWrites.create(
 				vaultId,
 				credentialBody(action.draft, Redacted.value(action.token)),
 				action.key,
@@ -230,7 +231,7 @@ const execute = async (
 			)
 			return complete(action._tag)
 		case "RotateCredential":
-			await vaults.credentials.update(
+			await vaultCredentialWrites.update(
 				vaultId,
 				action.id,
 				{ token: Redacted.value(action.token) },
@@ -239,9 +240,12 @@ const execute = async (
 			)
 			return complete(action._tag)
 		case "ArchiveCredential":
-			return complete(action._tag, (await vaults.credentials.archive(vaultId, action.id)).custody)
+			return complete(
+				action._tag,
+				(await vaultCredentialWrites.archive(vaultId, action.id)).custody,
+			)
 		case "DeleteCredential":
-			return complete(action._tag, (await vaults.credentials.delete(vaultId, action.id)).custody)
+			return complete(action._tag, (await vaultCredentialWrites.delete(vaultId, action.id)).custody)
 	}
 }
 
