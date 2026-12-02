@@ -1,11 +1,13 @@
 import { Command, Query } from "@effect/ui"
 import { Effect, Option, Schema } from "effect"
-import { checkfu } from "../api.ts"
+import { apiRequest, checkfu } from "../api.ts"
 import { Automation } from "./AutomationData.ts"
 import { AutomationChanged } from "./AutomationCache.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
 
 const Id = Schema.Struct({ id: Schema.String })
+export const RunHistoryFilter = Schema.Literals(["all", "started", "failed"])
+const RunHistory = Schema.Struct({ ...Id.fields, filter: RunHistoryFilter })
 const Run = Schema.Struct({
 	run: Schema.Finite,
 	status: Schema.Literals(["started", "failed"]),
@@ -41,7 +43,7 @@ export class GetAutomation extends Query.Service<GetAutomation>()("dashboard/Get
 export class ListAutomationRuns extends Query.InfiniteService<ListAutomationRuns>()(
 	"dashboard/ListAutomationRuns",
 	{
-		args: Id,
+		args: RunHistory,
 		page: RunPage,
 		items: (page: typeof RunPage.Type) => page.rows,
 		key: ({ run }) => String(run),
@@ -54,11 +56,21 @@ export class ListAutomationRuns extends Query.InfiniteService<ListAutomationRuns
 		staleTime: 0,
 	},
 ) {
-	static readonly layer = this.toLayer(({ id }, cursor) =>
+	static readonly layer = this.toLayer(({ id, filter }, cursor) =>
 		Effect.tryPromise({
 			try: async (signal) => {
 				const page = Option.getOrUndefined(cursor)
-				const response = await checkfu.automations.runs(id, page, signal)
+				const paging = { limit: 20, ...(page === undefined ? {} : { page }) }
+				const response = await (filter === "all"
+					? apiRequest("automations.runs.list", {
+							path: { automation_id: id },
+							query: { ...paging, order: "desc" },
+							signal,
+						})
+					: apiRequest("automationRuns.list", {
+							query: { ...paging, automation_id: id, has_error: filter === "failed" },
+							signal,
+						}))
 				return { rows: response.data, cursor: page ?? null, next: response.next_page }
 			},
 			catch: collectionError,
@@ -66,11 +78,14 @@ export class ListAutomationRuns extends Query.InfiniteService<ListAutomationRuns
 	)
 }
 
+export const automationRunHistoryEntries = (id: string) =>
+	RunHistoryFilter.literals.map((filter) => ListAutomationRuns.entry({ id, filter }))
+
 export class ReloadAutomation extends Command.Service<ReloadAutomation>()(
 	"dashboard/ReloadAutomation",
 	{
 		args: Id,
-		invalidates: ({ id }) => [GetAutomation.entry({ id }), ListAutomationRuns.entry({ id })],
+		invalidates: ({ id }) => [GetAutomation.entry({ id }), ...automationRunHistoryEntries(id)],
 	},
 ) {
 	static readonly layer = this.toLayer(() => Effect.void)
@@ -80,7 +95,7 @@ export class ReloadAutomationRuns extends Command.Service<ReloadAutomationRuns>(
 	"dashboard/ReloadAutomationRuns",
 	{
 		args: Id,
-		invalidates: ({ id }) => [ListAutomationRuns.entry({ id })],
+		invalidates: ({ id }) => automationRunHistoryEntries(id),
 	},
 ) {
 	static readonly layer = this.toLayer(() => Effect.void)

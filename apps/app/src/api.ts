@@ -369,12 +369,6 @@ export const checkfu = {
 			).catch(() => null)
 			return { run: queued.run, listed }
 		},
-		runs: (automation_id: string, page?: string, signal?: AbortSignal) =>
-			request("automations.runs.list", {
-				path: { automation_id },
-				query: { order: "desc", limit: 20, ...(page === undefined ? {} : { page }) },
-				...withSignal(signal),
-			}),
 	},
 	vaults,
 	sessions: {

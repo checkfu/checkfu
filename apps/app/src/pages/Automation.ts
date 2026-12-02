@@ -1,5 +1,5 @@
 import { Chip, DataTable, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
-import { Button, Callout } from "@checkfu/ui/controls"
+import { Button, Callout, Select } from "@checkfu/ui/controls"
 import { shortId, timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -13,10 +13,12 @@ import { firingLabel, messageOf } from "../automation-labels.ts"
 import { GetAgent } from "../effect-ui/AgentReads.ts"
 import { Automation as AutomationData } from "../effect-ui/AutomationData.ts"
 import {
+	automationRunHistoryEntries,
 	GetAutomation,
 	ListAutomationRuns,
 	ReloadAutomation,
 	ReloadAutomationRuns,
+	RunHistoryFilter,
 } from "../effect-ui/AutomationReads.ts"
 import { actionLink, CatalogChanged, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
@@ -84,6 +86,7 @@ const Message = UiSchema.TaggedEnum({
 	Link: { href: Schema.String },
 	Retry: {},
 	RefreshRuns: {},
+	FilterRuns: { filter: RunHistoryFilter },
 	MoreRuns: {},
 	Edit: {},
 	Closed: {},
@@ -107,7 +110,7 @@ class ApplyAction extends Command.Service<ApplyAction>()("dashboard/ApplyAutomat
 	invalidates: ({ id, action }) => [
 		CatalogChanged,
 		GetAutomation.entry({ id }),
-		ListAutomationRuns.entry({ id }),
+		...automationRunHistoryEntries(id),
 		...(action === "run" ? [SessionsChanged] : []),
 	],
 }) {
@@ -156,7 +159,7 @@ class CheckAction extends Command.Service<CheckAction>()("dashboard/CheckAutomat
 	invalidates: ({ id }) => [
 		CatalogChanged,
 		GetAutomation.entry({ id }),
-		ListAutomationRuns.entry({ id }),
+		...automationRunHistoryEntries(id),
 	],
 }) {
 	static readonly layer = this.toLayer(({ id, action, agentId, agentVersion, revision }) =>
@@ -208,6 +211,7 @@ export const Automation = Html.component({
 		error: Schema.NullOr(Schema.String),
 		runKey: Schema.NullOr(Schema.String),
 		queuedRun: Schema.NullOr(Schema.Finite),
+		runFilter: RunHistoryFilter,
 	}),
 	message: Message,
 	restore: false,
@@ -215,7 +219,9 @@ export const Automation = Html.component({
 		automation: { query: GetAutomation, args: ({ props }) => props },
 		runs: {
 			query: ListAutomationRuns,
-			args: ({ props, model }) => (model.edit === null ? props : undefined),
+			args: ({ props, model }) =>
+				model.edit === null ? { ...props, filter: model.runFilter } : undefined,
+			dropPrevious: true,
 		},
 		pinnedAgent: {
 			query: GetAgent,
@@ -258,10 +264,12 @@ export const Automation = Html.component({
 			error: null,
 			runKey: null,
 			queuedRun: null,
+			runFilter: "all",
 		}),
 
 		subscriptions: ({ props, model, queries }) => [
 			model.queuedRun !== null &&
+				model.runFilter === "all" &&
 				model.edit === null &&
 				errorOf(queries.runs)?.signedOut !== true &&
 				valueOf(queries.runs)?.items.some(({ run }) => run === model.queuedRun) !== true &&
@@ -275,6 +283,7 @@ export const Automation = Html.component({
 			Link: ($, { href }) => $.run(Navigate.make({ href })),
 			Retry: ($) => $.run(ReloadAutomation.make($.props)),
 			RefreshRuns: ($) => $.run(ReloadAutomationRuns.make($.props)),
+			FilterRuns: ($, { filter }) => $.evolve({ runFilter: filter }),
 			MoreRuns: ($) => $.loadMore("runs"),
 			Edit: ($) => {
 				const edit = valueOf($.queries.automation)
@@ -314,7 +323,7 @@ export const Automation = Html.component({
 				$.evolve({
 					pending: false,
 					receipt: null,
-					...(action === "run" ? { queuedRun, runKey: null } : {}),
+					...(action === "run" ? { queuedRun, runKey: null, runFilter: "all" as const } : {}),
 				}),
 			Accepted: ($, { receipt }) => $.evolve({ pending: false, receipt }),
 			Failed: ($, { message, signedOut }) =>
@@ -369,6 +378,17 @@ export const Automation = Html.component({
 				h.section.attrs({ "aria-label": "Runs", ...sx(styles.panel) }).children(
 					h.div.attrs(sx(styles.row)).children(
 						h.h2.attrs(sx(styles.panelTitle, ui.fill)).children("Run history"),
+						Select(h)
+							.attr("aria-label", "Run status")
+							.value(model.runFilter)
+							.on("change", ({ value }) =>
+								Message.FilterRuns({ filter: Schema.decodeUnknownSync(RunHistoryFilter)(value) }),
+							)
+							.children(
+								h.option.attr("value", "all").children("All runs"),
+								h.option.attr("value", "started").children("Session opened"),
+								h.option.attr("value", "failed").children("Failed to start"),
+							),
 						Button(h, { size: "sm", variant: "outline" })
 							.disabled(h.queries.runs.waiting)
 							.on("click", Message.RefreshRuns())
@@ -382,7 +402,12 @@ export const Automation = Html.component({
 						: DataTable(h, {
 								rows: runs.items,
 								rowKey: ({ run }) => String(run),
-								empty: "No runs yet.",
+								empty:
+									model.runFilter === "all"
+										? "No runs yet."
+										: model.runFilter === "failed"
+											? "No failed starts."
+											: "No runs opened a session.",
 								columns: [
 									{ key: "run", heading: "Run", cell: ({ run }) => `#${run}` },
 									{
@@ -449,7 +474,10 @@ export const Automation = Html.component({
 			const zone = automation.schedule?.timezone ?? "UTC"
 			const queued = model.queuedRun
 			const endpoint = hrefWith("/integrations", { automation: automation.id })
-			const stillQueued = queued !== null && !runs?.items.some(({ run }) => run === queued)
+			const stillQueued =
+				queued !== null &&
+				model.runFilter === "all" &&
+				!runs?.items.some(({ run }) => run === queued)
 			return h.div.children(
 				model.receipt === null
 					? null
