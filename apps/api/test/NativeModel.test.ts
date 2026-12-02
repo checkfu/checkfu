@@ -76,6 +76,102 @@ it("settles Chat Completions usage from the trailer after the assistant stops", 
 	)
 })
 
+it.each([
+	{
+		provider: "openai",
+		frames: [
+			'event: response.incomplete\ndata: {"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[{"type":"message","content":[{"type":"output_text","text":"Partial reply."}]}],"usage":{"input_tokens":19,"output_tokens":7}}}',
+		],
+		projected: '"status":"completed"',
+	},
+	{
+		provider: "anthropic",
+		frames: [
+			'data: {"type":"message_start","message":{"usage":{"input_tokens":19}}}',
+			'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Partial reply."}}',
+			'data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"},"usage":{"output_tokens":7}}',
+			'data: {"type":"message_stop"}',
+		],
+		projected: '"stop_reason":"end_turn"',
+	},
+	{
+		provider: "openai-completions",
+		frames: [
+			'data: {"choices":[{"index":0,"delta":{"content":"Partial reply."}}]}',
+			'data: {"choices":[{"index":0,"delta":{},"finish_reason":"length"}]}',
+			'data: {"choices":[],"usage":{"prompt_tokens":19,"completion_tokens":7}}',
+			"data: [DONE]",
+		],
+		projected: '"finish_reason":"stop"',
+	},
+] as const)(
+	"projects a confirmed $provider output cap and retains its usage",
+	async ({ provider, frames, projected }) => {
+		const upstream = new Response(frames.join("\n\n") + "\n\n").body
+		if (upstream === null) {
+			throw new Error("Missing provider stream.")
+		}
+		const settle = vi.fn(async () => {})
+		const complete = vi.fn()
+		const stream = meteredModelStream(
+			upstream,
+			provider,
+			{ active: () => true, signal: AbortSignal.timeout(5000), projectOutputLimit: true, complete },
+			settle,
+		)
+		const forwarded = await new Response(stream).text()
+		expect(forwarded).toContain("Partial reply.")
+		expect(forwarded).toContain(projected)
+		expect(settle).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ input_tokens: 19, output_tokens: 7 }),
+		)
+		expect(complete).toHaveBeenCalledExactlyOnceWith(true)
+	},
+)
+
+it("does not project a capped Messages response without message_stop", async () => {
+	const upstream = new Response(
+		[
+			'data: {"type":"message_start","message":{"usage":{"input_tokens":12}}}',
+			'data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"},"usage":{"output_tokens":6}}',
+		].join("\n\n") + "\n\n",
+	).body
+	if (upstream === null) {
+		throw new Error("Missing provider stream.")
+	}
+	const settle = vi.fn(async () => {})
+	const complete = vi.fn()
+	const stream = meteredModelStream(
+		upstream,
+		"anthropic",
+		{ active: () => true, signal: AbortSignal.timeout(5000), projectOutputLimit: true, complete },
+		settle,
+	)
+	const reader = stream.getReader()
+	expect(new TextDecoder().decode((await reader.read()).value)).toContain("message_start")
+	await expect(reader.read()).rejects.toThrow("without message_stop")
+	expect(complete).not.toHaveBeenCalled()
+	expect(settle).toHaveBeenCalledExactlyOnceWith()
+})
+
+it("leaves other incomplete Responses reasons on the original wire", async () => {
+	const reason =
+		'event: response.incomplete\ndata: {"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"content_filter"}}}\n\n'
+	const upstream = new Response(reason).body
+	if (upstream === null) {
+		throw new Error("Missing provider stream.")
+	}
+	const complete = vi.fn()
+	const streamed = meteredModelStream(
+		upstream,
+		"openai",
+		{ active: () => true, signal: AbortSignal.timeout(5000), projectOutputLimit: true, complete },
+		async () => {},
+	)
+	expect(await new Response(streamed).text()).toBe(reason)
+	expect(complete).toHaveBeenCalledExactlyOnceWith(false)
+})
+
 it("keeps the Chat Completions finish frame private until the following usage is settled", async () => {
 	const encode = new TextEncoder()
 	const decode = new TextDecoder()

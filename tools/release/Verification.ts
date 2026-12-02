@@ -1846,13 +1846,14 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Authenticated HTTP, the DeepSeek SDK on Workerd, a same-stage restart, and provider dispatches compared with durable receipts.",
 	},
 	{
-		id: "deepseek-output-cap",
+		id: "harness-output-cap",
 		group: "harnesses",
 		file: suite.harnesses,
-		promise: "Finish an output-limited DeepSeek turn and start its queued message",
+		requiredClauses: AGENT_HARNESSES.filter((harness) => harness !== "custom"),
+		promise: "Keep the partial reply on every built-in harness and start the queued message once",
 		surfaces: ["api"],
 		boundary:
-			"authenticated HTTP; real Workerd Session and DeepSeek loop with a scripted provider output limit",
+			"Authenticated HTTP, real harness runtimes, scripted provider limits, exact queued turn and Session history, and independent provider and receipt counts",
 		notApplicable: "This case exercises Session history and queued input through HTTP",
 	},
 	{

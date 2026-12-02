@@ -2630,7 +2630,7 @@ it(
 
 it.for(AGENT_HARNESSES.filter((harness) => harness !== "custom"))(
 	"finishes an output-limited %s turn and starts the queued message",
-	{ tags: ["acceptance", "deepseek-output-cap"], timeout: 90_000 },
+	{ tags: ["acceptance", "harness-output-cap"], timeout: 180_000 },
 	async (harness, { task }) => {
 		Object.assign(task.meta, { contractClause: harness })
 		const { apiJson, createResource, listAllEvents, waitForSession } = helpers()
@@ -2665,7 +2665,7 @@ it.for(AGENT_HARNESSES.filter((harness) => harness !== "custom"))(
 		cappedReplyReady = release.promise
 		try {
 			expect((await send(cappedPrompt)).status).toBe(200)
-			await expect.poll(() => requests().length, { timeout: 30_000 }).toBe(1)
+			await expect.poll(() => requests().length, { timeout: 60_000 }).toBe(1)
 			const queued = await send(queuedAfterCap)
 			expect(queued.status).toBe(200)
 			expect(queued.body.data).toEqual([expect.objectContaining({ queued: true })])
@@ -2698,11 +2698,15 @@ it.for(AGENT_HARNESSES.filter((harness) => harness !== "custom"))(
 		expect(requests()).toHaveLength(2)
 		expect(requests()[1]).toContain(queuedAfterCap)
 		expect(requests()[1]).toContain(cappedReply)
+		const usage =
+			harness === "pi" || harness === "codex"
+				? { input_tokens: 12, output_tokens: 6 }
+				: { input_tokens: 19, output_tokens: 7 }
 		await expect
-			.poll(() => modelReceipts(session.id))
+			.poll(() => modelReceipts(session.id), { timeout: 15_000 })
 			.toMatchObject([
-				{ turn: 1, status: "settled" },
-				{ turn: 2, status: "settled" },
+				{ turn: 1, status: "settled", usage },
+				{ turn: 2, status: "settled", usage },
 			])
 	},
 )

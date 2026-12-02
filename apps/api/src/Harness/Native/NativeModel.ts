@@ -39,6 +39,7 @@ export interface NativeModelScope {
 	readonly record: ModelUsageRecorder
 	readonly checkpoint: (receipt: SettleUsageInput) => Promise<void>
 	readonly observed: (usage: Pick<SettleUsageInput, "input_tokens" | "output_tokens">) => void
+	readonly startResponse?: () => (outputLimited: boolean) => void
 	readonly startPreview?: () =>
 		| (RuntimeResponsePreview & { readonly complete: () => void })
 		| undefined
@@ -486,6 +487,7 @@ export const makeNativeModel = (binding: NativeModelBinding, scope: NativeModelS
 				headers.set("anthropic-beta", "mid-conversation-output-config-2026-07-01")
 			}
 		}
+		const finishResponse = scope.startResponse?.()
 		return dispatch({
 			signal,
 			fetchUpstream: () =>
@@ -505,11 +507,15 @@ export const makeNativeModel = (binding: NativeModelBinding, scope: NativeModelS
 					{
 						active,
 						signal,
+						projectOutputLimit: true,
 						event: (event) => {
 							validateOutput(event, scope.names)
 							previews?.event(event)
 						},
-						complete: () => previews?.complete(),
+						complete: (outputLimited) => {
+							finishResponse?.(outputLimited)
+							previews?.complete()
+						},
 					},
 					settle,
 				)

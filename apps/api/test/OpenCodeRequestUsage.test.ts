@@ -39,6 +39,7 @@ const receiptStorage = () => {
 }
 const openTransport = (
 	receipts: ReturnType<typeof makeHarnessUsageReceipts>["openCode"],
+	storage: ReturnType<typeof receiptStorage>,
 	turns = [owner],
 	scheduleRecovery = async () => {},
 ) =>
@@ -46,12 +47,53 @@ const openTransport = (
 		endpoint,
 		session: "sess_00000000000000000000000000000000",
 		receipts,
+		storage,
 		readRequest: (operation) => turns.find(({ operationId }) => operationId === operation),
 		ownsRequest: (operation, id) => id === `msg_${operation.replace(":", "-")}`,
 		scheduleRecovery,
 	})
 const transport = (record: ModelUsageRecorder, storage = receiptStorage(), turns = [owner]) =>
-	openTransport(makeHarnessUsageReceipts(storage, record).openCode, turns)
+	openTransport(makeHarnessUsageReceipts(storage, record).openCode, storage, turns)
+
+it("recovers a projected provider cap only for its completed segment", async () => {
+	const storage = receiptStorage()
+	const record = { begin: vi.fn(async () => {}), settle: vi.fn(async () => {}) }
+	const response = (reason: string) =>
+		new Response(
+			[
+				'data: {"type":"message_start","message":{"usage":{"input_tokens":19}}}',
+				'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"First part."}}',
+				'data: {"type":"message_delta","delta":{"stop_reason":"' +
+					reason +
+					'"},"usage":{"output_tokens":7}}',
+				'data: {"type":"message_stop"}',
+			].join("\n\n") + "\n\n",
+			{ headers: { "content-type": "text/event-stream" } },
+		)
+	const fetcher = vi
+		.spyOn(globalThis, "fetch")
+		.mockResolvedValueOnce(response("max_tokens"))
+		.mockResolvedValueOnce(response("end_turn"))
+	try {
+		const relay = transport(record, storage)
+		expect(relay.outputLimited(message)).toBe(false)
+		const capped = await relay.fetch(request())
+		expect(await capped.text()).toContain('"stop_reason":"end_turn"')
+		const restarted = transport(record, storage)
+		expect(restarted.outputLimited(message)).toBe(true)
+		expect(restarted.outputLimited("msg_turn-1-segment-2")).toBe(false)
+		expect(restarted.outputLimited("msg_turn-2")).toBe(false)
+		expect(record.settle).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ usage_known: true, input_tokens: 19, output_tokens: 7 }),
+		)
+		const completed = await restarted.fetch(request())
+		await completed.text()
+		expect(restarted.outputLimited(message)).toBe(false)
+		expect(fetcher).toHaveBeenCalledTimes(2)
+	} finally {
+		fetcher.mockRestore()
+	}
+})
 
 it("returns a terminal refusal and releases the unadmitted receipt when spending is blocked", async () => {
 	const storage = receiptStorage()
@@ -100,7 +142,7 @@ it("persists the receipt before admission, dispatch, and final acknowledgement",
 	})
 	try {
 		const receipts = makeHarnessUsageReceipts(storage, { begin, settle })
-		const relay = openTransport(receipts.openCode, [owner], scheduleRecovery)
+		const relay = openTransport(receipts.openCode, storage, [owner], scheduleRecovery)
 		expect((await relay.fetch(request())).status).toBe(429)
 		expect(settle).toHaveBeenCalledOnce()
 		expect(scheduleRecovery).not.toHaveBeenCalled()
@@ -268,7 +310,7 @@ it.each(["idle", "interrupted"] as const)(
 		const scheduleRecovery = vi.fn(async () => {
 			await receipts.openCode.recover()
 		})
-		const relay = openTransport(receipts.openCode, [owner], scheduleRecovery)
+		const relay = openTransport(receipts.openCode, storage, [owner], scheduleRecovery)
 		try {
 			const completed = expect(relay.fetch(request(caller.signal))).rejects.toThrow(
 				"Meter unavailable.",
@@ -342,7 +384,7 @@ it.each([false, true])(
 		})
 		const record = { begin: vi.fn(async () => {}), settle }
 		const receipts = makeHarnessUsageReceipts(storage, record)
-		const relay = openTransport(receipts.openCode, [owner], scheduleRecovery)
+		const relay = openTransport(receipts.openCode, storage, [owner], scheduleRecovery)
 		const caller = new AbortController()
 		const send = vi
 			.spyOn(globalThis, "fetch")
@@ -354,7 +396,7 @@ it.each([false, true])(
 			const stored = storage.kv.get(receiptKey)
 			const restarted = makeHarnessUsageReceipts(storage, record)
 			await expect(
-				openTransport(restarted.openCode, [owner], scheduleRecovery).recover(),
+				openTransport(restarted.openCode, storage, [owner], scheduleRecovery).recover(),
 			).rejects.toBe(ledgerError)
 			expect(scheduleRecovery).toHaveBeenCalledOnce()
 			expect(settle).toHaveBeenCalledExactlyOnceWith(stored)
@@ -382,7 +424,7 @@ it.each([false, true])(
 		const send = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null))
 		try {
 			const receipts = makeHarnessUsageReceipts(storage, { begin, settle })
-			const relay = openTransport(receipts.openCode, [owner], scheduleRecovery)
+			const relay = openTransport(receipts.openCode, storage, [owner], scheduleRecovery)
 			await expect(relay.fetch(request())).rejects.toThrow("Admission reply lost.")
 			await expect(relay.fetch(request())).rejects.toThrow("could not account")
 			expect(scheduleRecovery).toHaveBeenCalledTimes(fails ? 1 : 0)

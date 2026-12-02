@@ -148,7 +148,9 @@ export const openNativeHarness = (options: {
 								...(startedAt === undefined ? {} : { response_started_at: startedAt }),
 								thinking: null,
 								text,
-								...(text === response.text ? {} : { truncated: true as const }),
+								...(lease.outputLimited() || text !== response.text
+									? { truncated: true as const }
+									: {}),
 								...zeroUsage,
 								stop_reason: { type: "end_turn" },
 							},
