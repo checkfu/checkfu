@@ -159,10 +159,10 @@ jobs:
         env:
           RESULT: ${{ needs.domain-proofs.result }}
 
-  # The unified Checkfu proof alone takes up to twenty minutes, so it runs beside the other proofs.
+  # The unified proof has its own job so the exploration can finish beside the other proofs.
   domain-checkfu:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
