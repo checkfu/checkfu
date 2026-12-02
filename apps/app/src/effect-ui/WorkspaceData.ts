@@ -132,7 +132,10 @@ const WorkspaceListKind = Schema.Literals([
 	"artifacts",
 	"files",
 ])
-const ListKey = Schema.Struct({ kind: WorkspaceListKind })
+const ListKey = Schema.Struct({
+	kind: WorkspaceListKind,
+	filename: Schema.optionalKey(Schema.String),
+})
 export const WorkspaceItem = Schema.Struct({
 	id: Schema.String,
 	name: Schema.String,
@@ -194,7 +197,7 @@ export class ListWorkspaceItems extends Query.InfiniteService<ListWorkspaceItems
 		staleTime: 0,
 	},
 ) {
-	static readonly layer = this.toLayer(({ kind }, cursor) =>
+	static readonly layer = this.toLayer(({ kind, filename }, cursor) =>
 		Effect.tryPromise({
 			try: async (signal) => {
 				const page = Option.getOrUndefined(cursor)
@@ -227,7 +230,7 @@ export class ListWorkspaceItems extends Query.InfiniteService<ListWorkspaceItems
 							item(row.id, row.name, row.version),
 						)
 					case "files":
-						return from(await checkfu.files.list(page, signal), (row) => ({
+						return from(await checkfu.files.list(page, filename, signal), (row) => ({
 							...item(row.id, row.filename, null, false, row.size),
 							origin: row.origin.type === "session" ? "Session output" : "Upload",
 						}))
@@ -242,9 +245,9 @@ export class ReloadWorkspaceItems extends Command.Service<ReloadWorkspaceItems>(
 	"dashboard/ReloadWorkspaceItems",
 	{
 		args: { ...ListKey.fields, environmentId: Schema.optionalKey(Schema.String) },
-		invalidates: ({ kind, environmentId }) => [
+		invalidates: ({ environmentId, ...args }) => [
 			environmentId === undefined
-				? ListWorkspaceItems.entry({ kind })
+				? ListWorkspaceItems.entry(args)
 				: GetWorkspaceEnvironment.entry({ id: environmentId }),
 		],
 	},

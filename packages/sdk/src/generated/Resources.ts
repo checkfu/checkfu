@@ -3071,6 +3071,7 @@ export class EffectFilesResource {
 							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
 							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
 							...(params?.["order"] === undefined ? {} : { order: params["order"] }),
+							...(params?.["filename"] === undefined ? {} : { filename: params["filename"] }),
 						},
 						responseMode: "decoded-and-response",
 					}),

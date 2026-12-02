@@ -35,6 +35,13 @@ const operations = {
 		}
 		return matches
 	},
+	searchFiles: async () => {
+		const matches = []
+		for await (const file of client.files.list(input)) {
+			matches.push(file)
+		}
+		return matches
+	},
 	archiveMcpAccess: () =>
 		input.target === "vault"
 			? client.vaults.archive(input.vault)

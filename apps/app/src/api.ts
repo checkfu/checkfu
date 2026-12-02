@@ -247,9 +247,14 @@ const vaults = {
 
 export const checkfu = {
 	files: {
-		list: (page?: string, signal?: AbortSignal) =>
+		list: (page: string | undefined, filename: string | undefined, signal: AbortSignal) =>
 			request("files.list", {
-				query: { limit: 25, order: "desc", ...(page === undefined ? {} : { page }) },
+				query: {
+					limit: 25,
+					order: "desc",
+					...(page === undefined ? {} : { page }),
+					...(filename === undefined ? {} : { filename }),
+				},
 				...withSignal(signal),
 			}),
 		retrieve: (file_id: string, signal?: AbortSignal) =>

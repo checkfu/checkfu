@@ -823,7 +823,7 @@ export const SDK_OPERATION_BINDINGS = [
 		httpMethod: "GET",
 		path: "/v1/files",
 		pathParams: [],
-		queryParams: ["page", "limit", "order"],
+		queryParams: ["page", "limit", "order", "filename"],
 		requiredQueryParams: [],
 		kind: "paginated",
 		retrySafety: "idempotent",

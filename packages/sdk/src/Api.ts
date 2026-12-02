@@ -36,6 +36,7 @@ import {
 	MAX_ARTIFACT_DOCUMENT_BYTES,
 	MAX_ARTIFACT_DOCUMENT_BODY_BYTES,
 	MAX_MULTIPART_FILE_BYTES,
+	MAX_FILE_NAME_LENGTH,
 	MAX_SESSION_BODY_BYTES,
 	MAX_SESSION_EVENTS_PER_BATCH,
 	MAX_SESSION_INITIAL_MESSAGES_BYTES,
@@ -3924,7 +3925,14 @@ const Files = HttpApiGroup.make("files")
 	)
 	.add(
 		HttpApiEndpoint.get("list", "/v1/files", {
-			query: artifactListQuery,
+			query: {
+				...artifactListQuery,
+				filename: Schema.optionalKey(
+					Schema.String.check(Schema.isMaxCodePoints(MAX_FILE_NAME_LENGTH)).annotate({
+						description: "Case-insensitive, literal substring of the filename",
+					}),
+				),
+			},
 			success: ListFilesResponse,
 			error: HandlerErrors,
 		})
