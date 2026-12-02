@@ -387,6 +387,11 @@ describe("Agent model credentials through public clients", () => {
 			path: "/v1/messages",
 		},
 		{
+			harness: "deepseek",
+			model: "fixture-messages/deepseek/deepseek-v4.1-flash",
+			path: "/v1/messages",
+		},
+		{
 			harness: "grok-build",
 			model: "fixture-completions/openai/gpt-4o-mini",
 			path: "/api/v1/chat/completions",
@@ -426,9 +431,11 @@ describe("Agent model credentials through public clients", () => {
 				])
 			} else {
 				expect(messages.calls.slice(priorMessages)).toMatchObject([
-					harness === "claude-code"
-						? { path, model: "anthropic/claude-sonnet-4.6", apiKey: TEST_CUSTOM_API_KEY }
-						: { path, model: "openai/gpt-4o-mini", authorization: `Bearer ${TEST_CUSTOM_API_KEY}` },
+					{
+						path,
+						model: model.slice(model.indexOf("/") + 1),
+						authorization: `Bearer ${TEST_CUSTOM_API_KEY}`,
+					},
 				])
 			}
 			await expect

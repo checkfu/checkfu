@@ -1290,7 +1290,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		feature: "provider-model-binding",
 		group: "provider-turns",
 		file: suite.providerCredentials,
-		requiredClauses: ["codex", "claude-code", "grok-build"],
+		requiredClauses: ["codex", "claude-code", "deepseek", "grok-build"],
 		promise:
 			"Run native Responses, Messages and Chat Completions through a gateway configured in the deployment",
 		surfaces: ["api"],

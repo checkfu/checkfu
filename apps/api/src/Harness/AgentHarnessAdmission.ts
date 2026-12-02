@@ -55,6 +55,17 @@ const deepSeekOpenRouterSpecifier = `openrouter/${deepSeekOpenRouterId}` as cons
 const isOpenRouterDeepSeek = (model: ResolvedModelSpecifier | null): boolean =>
 	model?.provider === "openrouter" && model.modelId === deepSeekOpenRouterId && model.cataloged
 
+const gatewayDeepSeekModels = new Set([deepSeekOpenRouterId, "deepseek/deepseek-v4.1-flash-1017"])
+
+const isConfiguredDeepSeek = (
+	model: ResolvedModelSpecifier | null,
+	customProviders?: ReadonlyArray<ProviderSpec>,
+): model is ResolvedModelSpecifier =>
+	model !== null &&
+	gatewayDeepSeekModels.has(model.modelId) &&
+	customProviders?.some(({ id }) => id === model.provider) === true &&
+	supportsProviderDispatchFormat(model, "anthropic-messages", { customProviders })
+
 export const harnessWireFormats = {
 	codex: "openai-responses",
 	"claude-code": "anthropic-messages",
@@ -78,7 +89,11 @@ export const supportsHarnessModel = (
 		return model.provider === "custom"
 	}
 	if (harness === "deepseek") {
-		return model.provider === "deepseek" || isOpenRouterDeepSeek(model)
+		return (
+			model.provider === "deepseek" ||
+			isOpenRouterDeepSeek(model) ||
+			isConfiguredDeepSeek(model, customProviders)
+		)
 	}
 	const format = harnessWireFormats[harness]
 	return supportsProviderDispatchFormat(
@@ -113,7 +128,10 @@ export const resolveHarnessModel = (
 	if (harness !== "deepseek") {
 		return catalog
 	}
-	if (id === deepSeekOpenRouterSpecifier && isOpenRouterDeepSeek(catalog)) {
+	if (
+		(id === deepSeekOpenRouterSpecifier && isOpenRouterDeepSeek(catalog)) ||
+		isConfiguredDeepSeek(catalog, customProviders)
+	) {
 		return catalog
 	}
 	const modelId = id.startsWith("deepseek/") ? id.slice("deepseek/".length) : id

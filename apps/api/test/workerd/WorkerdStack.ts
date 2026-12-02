@@ -411,8 +411,9 @@ const startAlchemyDevOnce = async (
 						name: "Gateway using Messages",
 						format: "anthropic-messages",
 						base_url: options.compatibleGatewayBaseUrl,
-						api_key_env: "CHECKFU_PROVIDER_SECRET_CUSTOM_LOCAL_API_KEY",
+						auth: { type: "bearer", env: "CHECKFU_PROVIDER_SECRET_CUSTOM_LOCAL_API_KEY" },
 						default_model: "anthropic/claude-sonnet-4.6",
+						models: { "deepseek/deepseek-v4.1-flash": {} },
 					},
 					"fixture-completions": {
 						name: "Gateway using Chat Completions",

@@ -12,6 +12,19 @@ import type { HarnessTurnRequest } from "../TurnContract.ts"
 import type { StartRuntimePreview } from "../TurnPreviews.ts"
 import { recordRequestsForTurn } from "./RequestUsage.ts"
 import type { makeDeepSeekReceipts } from "./RequestUsage.ts"
+import type { ProviderTransport } from "../ProviderTransport.ts"
+
+const fetchConfiguredMessages =
+	(transport: ProviderTransport): typeof fetch =>
+	(input, init) => {
+		const request = new Request(input, init)
+		if (request.method !== "POST" || request.url !== transport.endpoint.href) {
+			throw new Error("The DeepSeek request did not match its configured Messages endpoint.")
+		}
+		const headers = new Headers(transport.headers)
+		headers.set("content-type", "application/json")
+		return (transport.fetch ?? fetch)(new Request(request, { headers, redirect: "manual" }))
+	}
 
 export const openDeepSeek = async (options: {
 	readonly ctx: { readonly storage: DeepSeekStorage }
@@ -22,6 +35,7 @@ export const openDeepSeek = async (options: {
 	readonly apiKey: string | null
 	readonly baseUrl: string | null
 	readonly modelFetch?: typeof fetch
+	readonly transport?: ProviderTransport
 	readonly usage: {
 		readonly session: string
 		readonly receipts: ReturnType<typeof makeDeepSeekReceipts>
@@ -29,6 +43,11 @@ export const openDeepSeek = async (options: {
 }): Promise<HarnessTurnDriver> => {
 	const { first, tools, usage } = options
 	const provider = first.provider
+	const modelFetch =
+		options.transport === undefined
+			? options.modelFetch
+			: fetchConfiguredMessages(options.transport)
+	const gatewayBase = options.transport?.endpoint.href.replace(/\/v1\/messages$/u, "")
 	await usage.receipts.recover()
 	const session = await openDeepSeekSession({
 		storage: options.ctx.storage,
@@ -52,7 +71,7 @@ export const openDeepSeek = async (options: {
 			},
 		},
 		apiKey: options.apiKey,
-		baseUrl: options.baseUrl,
+		baseUrl: gatewayBase ?? options.baseUrl,
 		recordRequests: (request, active) =>
 			recordRequestsForTurn({
 				...usage,
@@ -60,7 +79,7 @@ export const openDeepSeek = async (options: {
 				provider,
 				model: request.modelId,
 				active,
-				...(options.modelFetch === undefined ? {} : { modelFetch: options.modelFetch }),
+				...(modelFetch === undefined ? {} : { modelFetch }),
 			}),
 	})
 	return {
@@ -76,7 +95,11 @@ export const openDeepSeek = async (options: {
 				case "missing-credentials":
 					return failedHarnessTurn(
 						"missing_credentials",
-						`Set ${provider === "openrouter" ? "OPENROUTER_API_KEY" : "DEEPSEEK_API_KEY"} to run this DeepSeek model.`,
+						provider === "openrouter"
+							? "Set OPENROUTER_API_KEY to run this DeepSeek model."
+							: provider === "deepseek"
+								? "Set DEEPSEEK_API_KEY to run this DeepSeek model."
+								: "Configure the Messages gateway for this DeepSeek model.",
 						true,
 					)
 				case "interrupted":

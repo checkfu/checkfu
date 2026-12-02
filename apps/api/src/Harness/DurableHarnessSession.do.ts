@@ -321,15 +321,31 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 							case "deepseek": {
 								const { openDeepSeek } = await import("./DeepSeek/DeepSeek.ts")
 								const openRouter = first.provider === "openrouter"
-								const credential = openRouter ? openRouterKey : deepSeekKey
+								const direct = first.provider === "deepseek"
+								const transport =
+									openRouter || direct
+										? undefined
+										: await resolveProviderDispatch(
+												harnessProviderConfig,
+												{
+													provider: first.provider,
+													modelId: first.modelId,
+													wireFormat: "anthropic-messages",
+												},
+												AbortSignal.timeout(10_000),
+											)
+								const configured = transport?.model === first.modelId ? transport : undefined
+								const credential = openRouter ? openRouterKey : direct ? deepSeekKey : null
 								return openDeepSeek({
 									...host,
 									...managedTransport,
-									apiKey: managed
-										? MANAGED_API_KEY
-										: credential === null
-											? null
-											: Redacted.value(credential),
+									...(configured === undefined ? {} : { transport: configured }),
+									apiKey:
+										managed || configured !== undefined
+											? MANAGED_API_KEY
+											: credential === null
+												? null
+												: Redacted.value(credential),
 									baseUrl: openRouter
 										? ((managed ? null : openRouterBaseUrl) ?? DEFAULT_OPENROUTER_BASE_URL)
 										: managed
