@@ -541,6 +541,47 @@ export const getPendingReadiness = (value: unknown): PendingReadiness | undefine
 	return pendingReadinessByReceipt.get(value)
 }
 
+const pendingTargetOf = (receipt: PendingResource): PendingResource => {
+	const common = { id: receipt.id, pending: receipt.pending }
+	switch (receipt.type) {
+		case "agent":
+			return {
+				...common,
+				type: receipt.type,
+				...("version" in receipt ? { version: receipt.version } : {}),
+			}
+		case "automation":
+			return {
+				...common,
+				type: receipt.type,
+				...("revision" in receipt ? { revision: receipt.revision } : {}),
+			}
+		case "artifact_version":
+			return { ...common, type: receipt.type, version: receipt.version }
+		case "vault_credential":
+			return { ...common, type: receipt.type, vault_id: receipt.vault_id }
+		case "webhook":
+			return {
+				...common,
+				id: receipt.id,
+				type: receipt.type,
+				signing_secret: receipt.signing_secret,
+			}
+		case "memory":
+			return { ...common, type: receipt.type, memory_store_id: receipt.memory_store_id }
+		default:
+			return { ...common, type: receipt.type }
+	}
+}
+
+export const capturePendingReceipt = (receipt: PendingResource) => {
+	const readiness: PendingReadiness | undefined =
+		receipt.type === "artifact_version" && "version" in receipt
+			? { kind: "create" }
+			: getPendingReadiness(receipt)
+	return { target: pendingTargetOf(receipt), readiness }
+}
+
 const minimumVersion = (body: unknown, field: VersionField): PendingReadiness | undefined => {
 	const current =
 		typeof body === "object" && body !== null && Predicate.hasProperty(body, field)
@@ -741,15 +782,11 @@ const isRetryablePendingRead = (error: CheckfuSdkError): boolean =>
 	(error._tag === "APIConnectionError" && error.retryable)
 
 export const pollPending = <T>(
-	pending: PendingResource,
-	fetchResource: (id: string, opts?: RequestOptions<never>) => Effect.Effect<T, CheckfuSdkError>,
+	{ target: pending, readiness }: ReturnType<typeof capturePendingReceipt>,
+	fetchResource: (opts?: RequestOptions<never>) => Effect.Effect<T, CheckfuSdkError>,
 	options?: WaitForPendingOptions<T>,
 ): Effect.Effect<T, CheckfuSdkError> =>
 	Effect.gen(function* () {
-		const readiness: PendingReadiness | undefined =
-			pending.type === "artifact_version" && "version" in pending
-				? { kind: "create" }
-				: getPendingReadiness(pending)
 		if (readiness === undefined && options?.until === undefined) {
 			return yield* new CheckfuConfigError({
 				message: `waitForPending for unrecognized pending ${pending.type} "${pending.id}" requires an explicit "until" predicate because its originating mutation is unknown.`,
@@ -792,7 +829,7 @@ export const pollPending = <T>(
 		}
 
 		const poll = Effect.gen(function* () {
-			const resource = yield* fetchResource(pending.id, options?.requestOptions)
+			const resource = yield* fetchResource(options?.requestOptions)
 			if (
 				isResourceReadyForMutation(resource, readiness) &&
 				(options?.until === undefined || options.until(resource))
