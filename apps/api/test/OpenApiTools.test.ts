@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto"
+import { MAX_OPENAPI_DOCUMENT_BYTES } from "@checkfu/sdk/Api"
 import type { AgentToolInput } from "@checkfu/sdk/Api"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import type { OpenApiOperation } from "@checkfu/sdk/Schemas"
@@ -6,6 +7,8 @@ import type * as Schema from "effect/Schema"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
+import * as Option from "effect/Option"
+import { vi } from "vitest"
 import {
 	OpenApiDocumentFetch,
 	importedTools,
@@ -32,14 +35,21 @@ const billing = (parameterSchema: Schema.JsonObject = { type: "string" }): Schem
 	},
 })
 
-const run = (tools: ReadonlyArray<AgentToolInput>, send?: typeof fetch) =>
+const run = (
+	tools: ReadonlyArray<AgentToolInput>,
+	send?: typeof fetch,
+	fixtures: {
+		readonly importer?: typeof importOpenApi
+		readonly stored?: Parameters<typeof importedTools>[2]
+	} = {},
+) =>
 	Effect.runPromiseExit(
-		importedTools(tools, []).pipe(
+		importedTools(tools, [], fixtures.stored).pipe(
 			Effect.provideService(CustomToolFaults, (checked, taken) =>
 				Effect.succeed(customToolFaults(checked, taken)),
 			),
 			Effect.provideService(OpenApiDocumentFetch, send ?? (async () => Response.json(billing()))),
-			Effect.provideService(OpenApiImporter, importOpenApi),
+			Effect.provideService(OpenApiImporter, fixtures.importer ?? importOpenApi),
 			Effect.annotateLogs("request_id", "req_test"),
 		),
 	)
@@ -56,6 +66,32 @@ const fromUrl = (
 	document_url = "https://billing.example.com/openapi.json",
 	name = "billing",
 ): AgentToolInput => ({ type: "openapi_toolset", name, document_url })
+
+const remoteQuery = JSON.stringify({
+	openapi: "3.1.0",
+	info: { title: "Billing", version: "1" },
+	servers: [{ url: "https://billing.example.com/v1" }],
+	paths: {
+		"/invoices": {
+			get: {
+				operationId: "list",
+				parameters: [{ name: "caf_PARAMETER_", in: "query", schema: { type: "string" } }],
+				responses: { "200": { description: "ok" } },
+			},
+		},
+	},
+})
+const streamedDocument = (chunks: ReadonlyArray<Uint8Array>) =>
+	new Response(
+		new ReadableStream<Uint8Array>({
+			start(controller) {
+				for (const chunk of chunks) {
+					controller.enqueue(chunk)
+				}
+				controller.close()
+			},
+		}),
+	)
 
 describe("importing an openapi_toolset at version create", () => {
 	it("records where the operations came from", async () => {
@@ -350,6 +386,69 @@ describe("importing an openapi_toolset at version create", () => {
 		)
 		expect(Exit.isFailure(exit) && JSON.stringify(exit.cause)).toContain("Fail")
 	})
+
+	it.each([
+		{ parameter: "café", bytes: [0xc3, 0xa9] },
+		{ parameter: "caf�", bytes: [0xef, 0xbf, 0xbd] },
+	])("preserves the split UTF-8 query parameter $parameter", async ({ parameter, bytes }) => {
+		const encoder = new TextEncoder()
+		const [prefix = "", suffix = ""] = remoteQuery.split("_PARAMETER_")
+		const response = streamedDocument([
+			encoder.encode(prefix),
+			...bytes.map((byte) => Uint8Array.of(byte)),
+			encoder.encode(suffix),
+		])
+		const documentUrl = "https://billing.example.com/v2/openapi.json"
+		const importer = vi.fn(importOpenApi)
+		const send = vi.fn(async () => response)
+		const imported = await run([fromUrl(documentUrl)], send, { importer })
+		expect(importer).toHaveBeenCalledOnce()
+		const [compiled] = Exit.isSuccess(imported) ? imported.value : []
+		if (compiled?.type !== "openapi_toolset") {
+			throw new Error("Expected a compiled OpenAPI toolset.")
+		}
+		expect(compiled).toMatchObject({
+			source: { document_url: documentUrl },
+			operations: [{ name: "list", parameters: [{ name: parameter, in: "query" }] }],
+		})
+		const stored = await run([compiled], send, { importer, stored: [compiled] })
+		expect(stored).toEqual(imported)
+		expect(send).toHaveBeenCalledOnce()
+		expect(importer).toHaveBeenCalledOnce()
+	})
+
+	it.each(["illegal byte in a parameter", "incomplete final character", "oversized first chunk"])(
+		"refuses a remote document with an %s before importing it",
+		async (kind) => {
+			const encoder = new TextEncoder()
+			const [prefix = "", suffix = ""] = remoteQuery.split("_PARAMETER_")
+			const bytes =
+				kind === "illegal byte in a parameter"
+					? [encoder.encode(prefix), Uint8Array.of(0xff), encoder.encode(suffix)]
+					: kind === "incomplete final character"
+						? [encoder.encode(remoteQuery.replace("_PARAMETER_", "é")), Uint8Array.of(0xc3)]
+						: [new Uint8Array(MAX_OPENAPI_DOCUMENT_BYTES + 1).fill(0xff)]
+			const response = streamedDocument(bytes)
+			const importer = vi.fn(importOpenApi)
+			const exit = await run(
+				[fromUrl("https://billing.example.com/private/openapi.json")],
+				async () => response,
+				{ importer },
+			)
+			const reason =
+				kind === "oversized first chunk"
+					? `it is more than ${MAX_OPENAPI_DOCUMENT_BYTES} bytes`
+					: "it is not valid UTF-8"
+			expect(Option.getOrUndefined(Exit.findErrorOption(exit))).toMatchObject({
+				error: {
+					type: "invalid_request_error",
+					message: `The document of openapi_toolset "billing" could not be read from its document_url: ${reason}.`,
+				},
+			})
+			expect(importer).not.toHaveBeenCalled()
+			expect(response.body?.locked).toBe(false)
+		},
+	)
 })
 
 describe("diagnosing omitted OpenAPI operations", () => {
