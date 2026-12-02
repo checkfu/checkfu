@@ -536,6 +536,42 @@ it("requires the named OAuth dispatch guarantees alongside the case count", () =
 	expect(run(cases, { file: "/checkout/other.test.ts" })).toBe("unverified")
 })
 
+it("blocks release when OAuth form evidence omits resource-scoped settings", () => {
+	const id = "oauth-dashboard-form"
+	const report = (hasResourceSettings: boolean) =>
+		matrix(source, [
+			{
+				...execution(),
+				group: "ui",
+				command: command("ui"),
+				runner: {
+					success: true,
+					testResults: [
+						{
+							name: "/checkout/apps/app/test/mcp-connection.test.ts",
+							assertionResults: Array.from({ length: 5 }, (_, index) => ({
+								title: `case ${index}`,
+								fullName: `OAuth form case ${index}`,
+								status: "passed",
+								tags: ["acceptance", id],
+								failureMessages: [],
+								meta:
+									hasResourceSettings && index === 4
+										? { contractClause: "scope-settings-to-resource" }
+										: {},
+							})),
+						},
+					],
+				},
+			},
+		])
+	expect(report(true).blockers.some((blocker) => blocker.id === id)).toBe(false)
+	expect(report(false).blockers).toContainEqual({
+		id,
+		reason: "Required case missing, duplicated or in the wrong file",
+	})
+})
+
 it("requires each admission guard independently and preserves its proof scope", () => {
 	const template = execution().runner?.testResults[0]?.assertionResults[0]
 	expect(template).toBeDefined()

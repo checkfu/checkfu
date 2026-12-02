@@ -95,7 +95,10 @@ describe(
 			}
 		})
 
-		it("keeps advanced inputs for an equivalent server URL and clears them for a different resource", async () => {
+		it("keeps advanced inputs for an equivalent server URL and clears them for a different resource", async ({
+			task,
+		}) => {
+			Object.assign(task.meta, { contractClause: "scope-settings-to-resource" })
 			const sent: Array<URLSearchParams> = []
 			vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
 				sent.push(submittedFields(url, init))
@@ -106,7 +109,7 @@ describe(
 				await page.open()
 				setServer(page.get("Server URL"), "https://tools.resource.test/catalog")
 				await waitFor(() =>
-					expect(page.model().values.server).toBe("https://tools.resource.test/catalog"),
+					expect(page.model()?.values.server).toBe("https://tools.resource.test/catalog"),
 				)
 				within(page.container).getByText("Advanced OAuth settings").click()
 				enter(page.get("Scopes"), "catalog:read")
@@ -116,7 +119,7 @@ describe(
 				enter(page.get("Server URL"), "")
 				setServer(page.get("Server URL"), "https://TOOLS.RESOURCE.TEST:443/catalog")
 				await waitFor(() =>
-					expect(page.model().values.server).toBe("https://TOOLS.RESOURCE.TEST:443/catalog"),
+					expect(page.model()?.values.server).toBe("https://TOOLS.RESOURCE.TEST:443/catalog"),
 				)
 				expect(page.get("Scopes").value).toBe("catalog:read")
 				expect(page.get("OAuth client ID").value).toBe("catalog-client")
@@ -124,7 +127,7 @@ describe(
 
 				const newServer = "https://tools.resource.test/inventory"
 				setServer(page.get("Server URL"), newServer)
-				await waitFor(() => expect(page.model().values.server).toBe(newServer))
+				await waitFor(() => expect(page.model()?.values.server).toBe(newServer))
 				expect(page.get("Scopes").value).toBe("")
 				expect(page.get("OAuth client ID").value).toBe("")
 				expect(page.get("OAuth client secret").value).toBe("")
