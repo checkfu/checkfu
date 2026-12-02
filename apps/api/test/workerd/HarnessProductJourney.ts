@@ -143,6 +143,11 @@ const handoffSteps: ReadonlyArray<Step> = [
 				await tools.write({ path: ${JSON.stringify(scriptPath)}, content: ${JSON.stringify(scriptResult)} })
 				const report = await tools.mcp__handoff__report({})
 				if (report?.status !== "ready" || report.count !== 42) throw new Error("Missing structured report.")
+				let failedReport = false;
+				try { await tools.mcp__handoff__report({ available: false }) } catch (error) {
+					failedReport = error.message.includes("Report data is unavailable.");
+				}
+				if (!failedReport) throw new Error("Structured report failure did not throw.")
 				let refused = false;
 				try { await tools.mcp__orders__lookup({}) } catch { refused = true }
 				if (!refused) throw new Error("Script could use a tool requiring approval.")
@@ -480,6 +485,7 @@ export const runProductJourney = async (
 		})
 	expect(mcp.calls).toMatchObject([
 		{ tool: "report", arguments: {} },
+		{ tool: "report", arguments: { available: false } },
 		{ tool: "echo", arguments: { text: echoText } },
 	])
 	return { artifact, artifactPath, artifactText }
