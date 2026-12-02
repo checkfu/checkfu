@@ -10,6 +10,7 @@ import { setTimeout as delay } from "node:timers/promises"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
+import { aliasOf, modelToolName, readVendorRequest } from "./HarnessProductMessages.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import { startScriptedCustomHarnessServer } from "./ScriptedCustomHarnessServer.ts"
 import { startScriptedMessagesServer } from "./ScriptedMessagesServer.ts"
@@ -163,6 +164,24 @@ const credentialHarnesses = {
 
 const credentialReply = "The saved credential was used."
 const customModelTool = "checkfu_generate_text"
+const customModelCall = "saved-key"
+const budgetFollowUpModelCall = "budget-follow-up-model"
+const budgetWritePrompt = (harness: AgentHarness) => `Write the budget report for ${harness}.`
+const budgetContinuePrompt = (harness: AgentHarness) =>
+	`Continue after raising the budget for ${harness}.`
+const budgetFile = "budget-report.txt"
+const budgetWrite = {
+	id: "toolu_budget_write",
+	tool: "write",
+	input: { path: `/mnt/session/outputs/${budgetFile}`, content: "Reading list complete.\nCafé." },
+}
+const includesBudgetWrite = (contains: (prompt: string) => boolean) =>
+	AGENT_HARNESSES.some(
+		(harness) =>
+			harness !== "custom" &&
+			contains(budgetWritePrompt(harness)) &&
+			!contains(budgetContinuePrompt(harness)),
+	)
 const configuredGatewayPrompt = (harness: AgentHarness) =>
 	`Confirm the configured gateway route for ${harness}.`
 
@@ -331,40 +350,127 @@ describe("Agent model credentials through public clients", () => {
 
 	beforeAll(async () => {
 		installed = await installCodingClients()
-		provider = await startFakeOpenAIResponsesServer((request) => ({
-			kind: "reply",
-			text: `Echo: ${request.lastUserText}`,
-		}))
-		messages = await startScriptedMessagesServer(({ model, path, body }) => ({
-			text: credentialReply,
-			...(body.includes(configuredGatewayPrompt("antigravity"))
-				? { waitForChatUsage: delay(3000) }
-				: {}),
-			...(model === deepSeekWireModel && path?.endsWith("/messages") === true
-				? {
-						usageFrames: {
-							start: {
-								input_tokens: 19,
-								output_tokens: 0,
-								cache_read_input_tokens: 0,
-								cache_creation_input_tokens: 0,
+		provider = await startFakeOpenAIResponsesServer((request) => {
+			if (
+				includesBudgetWrite((prompt) => request.userTexts.includes(prompt)) &&
+				!JSON.stringify(request.body.input).includes(budgetWrite.id)
+			) {
+				const name = request.toolNames.find(
+					(offered) => (aliasOf(offered) ?? offered) === budgetWrite.tool,
+				)
+				if (name === undefined) {
+					throw new Error("The model was not offered the workspace write tool.")
+				}
+				return {
+					kind: "tool_call",
+					name,
+					callId: budgetWrite.id,
+					arguments: budgetWrite.input,
+				}
+			}
+			return { kind: "reply", text: `Echo: ${request.lastUserText}` }
+		})
+		messages = await startScriptedMessagesServer(({ model, path, body }) => {
+			const usage =
+				model === deepSeekWireModel && path?.endsWith("/messages") === true
+					? {
+							usageFrames: {
+								start: {
+									input_tokens: 19,
+									output_tokens: 0,
+									cache_read_input_tokens: 0,
+									cache_creation_input_tokens: 0,
+								},
+								delta: {
+									input_tokens: 19,
+									output_tokens: 7,
+									cost: reportedDeepSeekCost / 1_000_000,
+								},
 							},
-							delta: { input_tokens: 19, output_tokens: 7, cost: reportedDeepSeekCost / 1_000_000 },
-						},
-					}
-				: {}),
-		}))
+						}
+					: {}
+			if (path?.endsWith("/chat/completions")) {
+				const request = readVendorRequest(body)
+				if (
+					request !== undefined &&
+					includesBudgetWrite((prompt) => request.prompt.task === prompt) &&
+					request.prompt.completed_tool_calls.length === 0
+				) {
+					return request.grok
+						? {
+								tool: "CallMcpTool",
+								id: budgetWrite.id,
+								input: {
+									server: "checkfu",
+									toolName: budgetWrite.tool,
+									arguments: budgetWrite.input,
+								},
+							}
+						: { ...budgetWrite, tool: `mcp_checkfu_${budgetWrite.tool}` }
+				}
+			} else if (
+				includesBudgetWrite((prompt) => body.includes(prompt)) &&
+				!body.includes(budgetWrite.id)
+			) {
+				const native = model === credentialHarnesses["claude-code"].model.slice("anthropic/".length)
+				const name = modelToolName(body, budgetWrite.tool, native)
+				if (name === undefined) {
+					throw new Error("The model was not offered the workspace write tool.")
+				}
+				return { ...budgetWrite, ...usage, tool: name }
+			}
+			return {
+				text: credentialReply,
+				...usage,
+				...(body.includes(configuredGatewayPrompt("antigravity"))
+					? { waitForChatUsage: delay(3000) }
+					: {}),
+			}
+		})
 		custody = await startCustodyProxy(provider.baseUrl, messages.baseUrl)
 		custom = await startScriptedCustomHarnessServer((request) => {
 			if (!request.tools.some(({ name }) => name === customModelTool)) {
 				return { version: 1, type: "error" }
 			}
-			const result = request.tool_results.find(({ id }) => id === "saved-key")
+			const result = request.tool_results.find(({ id }) => id === customModelCall)
+			if (
+				request.input === budgetWritePrompt("custom") &&
+				result !== undefined &&
+				!result.is_error
+			) {
+				const written = request.tool_results.find(({ id }) => id === budgetWrite.id)
+				if (written === undefined) {
+					return {
+						version: 1,
+						type: "tool_call",
+						id: budgetWrite.id,
+						name: budgetWrite.tool,
+						arguments: budgetWrite.input,
+					}
+				}
+				if (written.is_error) {
+					return { version: 1, type: "error" }
+				}
+				if (request.tool_results.some(({ id }) => id === budgetFollowUpModelCall)) {
+					return {
+						version: 1,
+						type: "reply",
+						text: "The custom harness received the final tool result.",
+					}
+				}
+				return {
+					version: 1,
+					type: "tool_call",
+					id: budgetFollowUpModelCall,
+					name: customModelTool,
+					arguments: { prompt: "Confirm the file was saved." },
+				}
+			}
 			return result === undefined
 				? {
 						version: 1,
 						type: "tool_call",
-						id: "saved-key",
+						id: customModelCall,
 						name: customModelTool,
 						arguments: { prompt: request.input },
 					}
@@ -519,7 +625,11 @@ describe("Agent model credentials through public clients", () => {
 			})
 			const path = `/v1/sessions/${session.id}`
 			const usagePath = `${path}/usage`
-			const receipts = () => api.apiJson(`${usagePath}/requests`)
+			const receipts = () =>
+				api.apiJson<{
+					readonly data: ReadonlyArray<typeof ModelRequestUsage.Encoded>
+					readonly next_page: string | null
+				}>(`${usagePath}/requests`)
 			const setLimit = async (amount: number) => {
 				const saved = await api.apiJson(`${usagePath}/limit`, {
 					method: "POST",
@@ -531,48 +641,60 @@ describe("Agent model credentials through public clients", () => {
 					body: { model_spend_limit_micro_usd: amount },
 				})
 			}
-			const stopAtLimit = async (turn: number) => {
+			const idleAt = async (turn: number) => {
 				await api.waitForSession(
 					session.id,
 					(state) => state.status === "idle" && state.turn === turn,
+					45_000,
 				)
-				await expect
-					.poll(
-						async () =>
-							(await api.listAllEvents(session.id)).findLast(
-								(event) => event.type === "session.status_idle" && event.turn === turn,
-							),
-						{ interval: 200, timeout: 20_000 },
+				const readIdle = async () =>
+					(await api.listAllEvents(session.id)).findLast(
+						(event) =>
+							event.type === "session.status_idle" &&
+							event.turn === turn &&
+							event.stop_reason?.type !== "requires_action",
 					)
-					.toMatchObject({ turn, stop_reason: { type: "budget_reached" } })
+				await expect.poll(readIdle, { timeout: 20_000 }).toBeDefined()
+				const idle = await readIdle()
+				if (idle === undefined) {
+					throw new Error(`Missing public idle event for turn ${turn}.`)
+				}
+				return idle
 			}
 
-			await stopAtLimit(1)
+			expect(await idleAt(1)).toMatchObject({ stop_reason: { type: "budget_reached" } })
 			expect(upstreamCount()).toBe(before)
 			expect(requests()).toEqual([])
 			expect(await receipts()).toMatchObject({ status: 200, body: { data: [] } })
 			await setLimit(1_000_000)
 			expect(upstreamCount()).toBe(before)
 			expect(requests()).toEqual([])
+			const expectDispatch = (index: number, prompt: string) => {
+				expect(upstreamCount()).toBe(before + index + 1)
+				expect(
+					requests()
+						.slice(index)
+						.map(({ url, body }) => [url?.split("?")[0], body.includes(prompt)]),
+				).toEqual([[endpoint, true]])
+			}
+			const replyTo = (text: string) =>
+				endpoint === openAIEndpoint ? `Echo: ${text}` : credentialReply
+			const send = async (text: string) => {
+				const accepted = await api.apiJson(`${path}/events`, {
+					method: "POST",
+					body: { events: [userMessage(text)] },
+				})
+				expect(accepted.status).toBe(200)
+			}
 			const prompt = `Review the titles with ${harness}.`
-			const reply = endpoint === openAIEndpoint ? `Echo: ${prompt}` : credentialReply
-			expect(
-				(
-					await api.apiJson(`${path}/events`, {
-						method: "POST",
-						body: { events: [userMessage(prompt)] },
-					})
-				).status,
-			).toBe(200)
+			const reply = replyTo(prompt)
+			await send(prompt)
 			const publishedReplies = async () =>
 				(await api.listAllEvents(session.id))
 					.filter(({ type }) => type === "agent.message")
 					.map(({ content }) => content?.[0]?.text)
 			await expect.poll(publishedReplies, { timeout: 45_000 }).toEqual([reply])
-			expect(upstreamCount()).toBe(before + 1)
-			expect(
-				requests().map(({ url, body }) => [url?.split("?")[0], body.includes(prompt)]),
-			).toEqual([[endpoint, true]])
+			expectDispatch(0, prompt)
 			const spent = async () => {
 				const result = await api.apiJson<{ readonly known_cost_micro_usd: number | null }>(
 					usagePath,
@@ -585,32 +707,102 @@ describe("Agent model credentials through public clients", () => {
 			if (typeof total !== "number" || total <= 0) {
 				throw new Error("The successful provider reply did not settle a positive cost.")
 			}
-			await expect.poll(receipts).toMatchObject({
-				status: 200,
-				body: {
-					data: [
-						{
-							provider: providerId,
-							status: "settled",
-							turn: 2,
-							...(harness === "deepseek"
-								? { cost: { type: "provider_reported", micro_usd: reportedDeepSeekCost } }
-								: {}),
+			const expectSettlement = (turn: number, count: number) =>
+				expect
+					.poll(
+						async () => {
+							const { status, body } = await receipts()
+							return {
+								status,
+								count: body.data.length,
+								nextPage: body.next_page,
+								recorded: body.data.filter((receipt) => receipt.turn === turn),
+							}
 						},
-					],
-				},
-			})
+						{ timeout: 20_000 },
+					)
+					.toMatchObject({
+						status: 200,
+						count,
+						nextPage: null,
+						recorded: [
+							{
+								provider: providerId,
+								status: "settled",
+								turn,
+								...(harness === "deepseek"
+									? { cost: { type: "provider_reported", micro_usd: reportedDeepSeekCost } }
+									: {}),
+							},
+						],
+					})
+			await expectSettlement(2, 1)
 			const settled = await receipts()
 			await setLimit(total)
-			const refused = await api.apiJson(`${path}/events`, {
-				method: "POST",
-				body: { events: [userMessage("Review another title.")] },
-			})
-			expect(refused.status).toBe(200)
-			await stopAtLimit(3)
+			await send("Review another title.")
+			const previousStop = await idleAt(3)
+			expect(previousStop).toMatchObject({ stop_reason: { type: "budget_reached" } })
 			expect(upstreamCount()).toBe(before + 1)
 			expect(await receipts()).toEqual(settled)
 			expect(await publishedReplies()).toEqual([reply])
+
+			// Admit the write's model request with one micro-dollar remaining.
+			const cap = total + 1
+			await setLimit(cap)
+			const writePrompt = budgetWritePrompt(harness)
+			await send(writePrompt)
+			const stopped = await idleAt(4)
+			await expectSettlement(4, 2)
+			expect((await receipts()).body.data.filter(({ turn }) => turn === 2)).toEqual(
+				settled.body.data,
+			)
+			await expect.poll(spent).toBeGreaterThanOrEqual(cap)
+			expectDispatch(1, writePrompt)
+			if (harness === "custom") {
+				const completed = custom?.calls
+					.filter(({ input }) => input === writePrompt)
+					.map(({ tool_results }) => tool_results.map(({ id, is_error }) => [id, is_error]))
+				const managed = [[customModelCall, false]]
+				const written = [...managed, [budgetWrite.id, false]]
+				expect(completed).toEqual([
+					[],
+					managed,
+					written,
+					[...written, [budgetFollowUpModelCall, true]],
+				])
+			}
+			const output = await api.outputsAt(session.id, 4)
+			expect(output.turn).toBe(4)
+			expect(output.files.map(({ origin }) => origin.path)).toEqual([budgetFile])
+			const [file] = output.files
+			if (file === undefined) {
+				throw new Error("The stopped turn did not publish its written file.")
+			}
+			const bytes = Buffer.from(budgetWrite.input.content)
+			expect(await api.fileBytes(file.id)).toEqual(bytes)
+			const events = (await api.listAllEvents(session.id)).filter(
+				({ seq }) => previousStop.seq < seq && seq < stopped.seq,
+			)
+			const writes = events.filter(
+				({ type, name }) => type === "agent.tool_use" && name === budgetWrite.tool,
+			)
+			expect(writes).toMatchObject([{ input: budgetWrite.input }])
+			expect(
+				events.filter(
+					(event) =>
+						event.type === "agent.tool_result" && event.tool_use_id === writes[0]?.tool_use_id,
+				),
+			).toMatchObject([{ is_error: false }])
+			expect(stopped).toMatchObject({ stop_reason: { type: "budget_reached" } })
+			expect(await publishedReplies()).toEqual([reply])
+
+			await setLimit(1_000_000)
+			const nextPrompt = budgetContinuePrompt(harness)
+			expect(await api.replyAfterTurn(session.id, nextPrompt, 5)).toBe(replyTo(nextPrompt))
+			await expectSettlement(5, 3)
+			expectDispatch(2, nextPrompt)
+			expect(await api.fileBytes(file.id)).toEqual(bytes)
+			expect(await publishedReplies()).toEqual([reply, replyTo(nextPrompt)])
 		},
 	)
 
