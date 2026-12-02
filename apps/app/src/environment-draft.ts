@@ -1,3 +1,4 @@
+import { blockedSetupRegistries } from "@checkfu/authoring/environment-setup"
 import type { UpdateEnvironmentBody } from "@checkfu/sdk/Api"
 import type { JsonEnvironment } from "@checkfu/sdk/client"
 import type {
@@ -41,7 +42,7 @@ const setupDraft = (setup: EnvironmentSetup | undefined): SetupDraft => ({
 	script: setup?.script ?? "",
 })
 
-export const packageLines = (text: string): ReadonlyArray<string> =>
+const packageLines = (text: string): ReadonlyArray<string> =>
 	text
 		.split("\n")
 		.map((line) => line.trim())
@@ -100,6 +101,16 @@ export const networkInput = (draft: NetworkingDraft): EnvironmentNetworking =>
 				allow_package_managers: draft.packageManagers,
 				allowed_hosts: hostValues(draft.hosts),
 			}
+
+export const setupNetworkingProblem = ({
+	network,
+	setup,
+}: Pick<EnvironmentDraft, "network" | "setup">) => {
+	const blocked = blockedSetupRegistries(networkInput(network), setupInput(setup))
+	return blocked.length === 0
+		? undefined
+		: `These packages cannot install. Add ${blocked.flatMap(({ hosts }) => hosts).join(", ")} to allowed hosts, allow package managers, or remove the packages.`
+}
 
 const SETUP_FIELDS = [...MANAGERS, { key: "script", label: "Setup script" }] as const
 export type SetupField = keyof SetupDraft

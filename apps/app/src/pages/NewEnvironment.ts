@@ -17,8 +17,8 @@ import {
 	MANAGERS,
 	networkDraft,
 	networkInput,
-	packageLines,
 	setupInput,
+	setupNetworkingProblem,
 } from "../environment-draft.ts"
 import { signInSearch } from "../return-to.ts"
 
@@ -245,7 +245,10 @@ export const NewEnvironment = Html.component({
 				$.evolve({ draft: (draft) => ({ ...draft, setup: { ...draft.setup, [field]: value } }) }),
 			SubmittedEnvironment: ($) => {
 				const { saving, receipt, draft, previous } = $.model
-				return saving || receipt !== null || draft.name.trim() === ""
+				return saving ||
+					receipt !== null ||
+					draft.name.trim() === "" ||
+					setupNetworkingProblem(draft) !== undefined
 					? $.model
 					: $.evolve({ saving: true, error: null, requiresSignIn: false }).run(
 							CreateEnvironment.make({ draft, previous }),
@@ -287,10 +290,7 @@ export const NewEnvironment = Html.component({
 			const { network, setup } = draft
 			const blocked = saving || receipt !== null
 			const canCancel = !saving && (receipt === null || receipt.result === "archived")
-			const setupBlocked =
-				network.type === "limited" &&
-				!network.packageManagers &&
-				MANAGERS.some(({ key }) => packageLines(setup[key]).length > 0)
+			const setupProblem = setupNetworkingProblem(draft)
 			const checking = h.isRunning(CheckEnvironment)
 			const signInLink = () =>
 				h.a
@@ -457,11 +457,7 @@ export const NewEnvironment = Html.component({
 											],
 										),
 									),
-									setupBlocked
-										? Callout(h, "error", [
-												"This environment’s network blocks package managers, so these packages cannot install. Allow package managers, or remove the packages.",
-											])
-										: null,
+									setupProblem === undefined ? null : Callout(h, "error", [setupProblem]),
 									Field(
 										h,
 										{
@@ -487,7 +483,9 @@ export const NewEnvironment = Html.component({
 									: error === null || receipt !== null
 										? null
 										: Callout(h, "error", [error]),
-								Button(h, { type: "submit" }).disabled(blocked).children("Create environment"),
+								Button(h, { type: "submit" })
+									.disabled(blocked || setupProblem !== undefined)
+									.children("Create environment"),
 							),
 					),
 				h.props.embedded

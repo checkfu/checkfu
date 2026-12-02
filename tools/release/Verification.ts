@@ -782,6 +782,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "Only the dashboard offers the session scheduling link",
 	},
 	{
+		id: "browser-environment-setup",
+		group: "browser",
+		file: suite.browser,
+		promise:
+			"Create a restricted Environment with an allowlist and setup script in Chrome, and recover the draft after a package conflicts with its network policy",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome, production dashboard and HTTP/domain handlers. Verify the saved configuration through the API; workspace execution is covered by the harness journeys.",
+		notApplicable: "This journey drives dashboard form validation and a saved Environment read",
+	},
+	{
 		id: "browser-integration-examples",
 		group: "browser",
 		file: suite.browser,
