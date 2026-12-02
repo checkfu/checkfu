@@ -41,6 +41,7 @@ import {
 import { FireAutomation } from "@checkfu/domain/Automation/FireAutomation.command"
 import { AutomationFired, RunAutomation } from "@checkfu/domain/Automation/RunAutomation.command"
 import { AutomationRunCompleted } from "@checkfu/domain/Automation/RouteAutomationRun.command"
+import { MAX_AUTOMATION_INFLIGHT_RUNS } from "@checkfu/sdk/Schemas"
 import type { AutomationGraph, AutomationRunStep } from "@checkfu/sdk/Schemas"
 import { OpenAutomationSession } from "@checkfu/domain/Automation/OpenAutomationSession.command"
 import { OpenAutomationSessionDecision } from "@checkfu/domain/Automation/OpenAutomationSession.decision"
@@ -1319,48 +1320,120 @@ it("stops a platform event chain after three firings", { timeout: 60_000 }, () =
 })
 
 it(
-	"bounds admission under concurrent manual requests without counting retries",
+	"bounds concurrent firings and retries a polling page after a slot opens",
 	{ timeout: 120_000 },
-	() =>
-		run((apiFetch) =>
-			Effect.gen(function* () {
-				const { agentId, environmentId } = yield* prerequisites(apiFetch)
-				const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
-					name: "Firing limits",
-					agent: agentId,
-					environment_id: environmentId,
-					initial_events: message("Wait for the signal."),
-					start: "pause",
-					nodes: {
-						pause: {
-							type: "wait",
-							until: { signal: "ready", timeout: 3600 },
-							then: { out: "done", timed_out: null },
+	() => {
+		let now = Date.parse(NOW)
+		const platform = InMemory.make({ now: () => now })
+		const offsets: Array<string | null> = []
+		const network: typeof fetch = async (input) => {
+			offsets.push(new URL(new Request(input).url).searchParams.get("offset"))
+			return Response.json({ items: [{ id: "report" }], cursor: "page-1" })
+		}
+		return run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const { agentId, environmentId } = yield* prerequisites(apiFetch)
+					const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						name: "Firing limits",
+						agent: agentId,
+						environment_id: environmentId,
+						initial_events: message("Wait for the signal."),
+						polling: {
+							url: "https://poll.example.com/feed",
+							every_seconds: 60,
+							cursor_parameter: "offset",
 						},
-						done: { type: "end" },
-					},
-				})
-				expect(saved.status).toBe(201)
-				const path = `/v1/automations/${saved.body.id}/run`
-				const request = (index: number) =>
-					call<RunBody>(apiFetch, "POST", path, undefined, {
-						"idempotency-key": `firing-limit-${index}`,
+						start: "source",
+						nodes: {
+							source: {
+								type: "if",
+								cases: [
+									{
+										when: { all: [{ value: "{{trigger.type}}", op: "equals", to: "poll" }] },
+										then: "done",
+									},
+								],
+								else: "pause",
+							},
+							pause: {
+								type: "wait",
+								until: { signal: "ready", timeout: 3600 },
+								then: { out: "done", timed_out: null },
+							},
+							done: { type: "end", result: "{{trigger.body.items.0.id}}" },
+						},
 					})
-				const original = yield* request(0)
-				expect(original.status).toBe(201)
-				const others = yield* Effect.forEach(
-					Array.from({ length: 52 }, (_, index) => index + 1),
-					request,
-					{ concurrency: 8 },
-				)
-				expect(others.filter(({ status }) => status === 201)).toHaveLength(49)
-				expect(others.filter(({ status }) => status === 429)).toHaveLength(3)
-				const replayed = yield* request(0)
-				expect(replayed.body).toEqual(original.body)
-				const state = yield* (yield* Automation).get(AutomationId.make(saved.body.id))
-				expect(state.runs).toBe(50)
-			}),
-		),
+					expect(saved.status).toBe(201)
+					const path = `/v1/automations/${saved.body.id}`
+					const request = (index: number) =>
+						call<RunBody>(apiFetch, "POST", `${path}/run`, undefined, {
+							"idempotency-key": `firing-limit-${index}`,
+						})
+					const original = yield* request(0)
+					expect(original.status).toBe(201)
+					const others = yield* Effect.forEach(
+						Array.from({ length: MAX_AUTOMATION_INFLIGHT_RUNS + 2 }, (_, index) => index + 1),
+						request,
+						{ concurrency: 8 },
+					)
+					expect(others.filter(({ status }) => status === 201)).toHaveLength(
+						MAX_AUTOMATION_INFLIGHT_RUNS - 1,
+					)
+					expect(others.filter(({ status }) => status === 429)).toHaveLength(3)
+					const replayed = yield* request(0)
+					expect(replayed.body).toEqual(original.body)
+					yield* platform.control.drain
+					const poll = Effect.gen(function* () {
+						now += 60_001
+						yield* platform.control.drain
+						return yield* call<
+							AutomationBody & {
+								readonly last_poll?: { readonly at: string; readonly problem: string | null }
+							}
+						>(apiFetch, "GET", path).pipe(
+							Effect.repeat({
+								schedule: Schedule.spaced("100 millis"),
+								times: 100,
+								until: ({ body }) => body.last_poll?.at === new Date(now).toISOString(),
+							}),
+						)
+					})
+					expect((yield* poll).body).toMatchObject({
+						run_count: MAX_AUTOMATION_INFLIGHT_RUNS,
+						last_poll: {
+							problem: "The automation reached its firing limit. The next poll will retry.",
+						},
+					})
+					const waitForRun = (runPath: string, status: string) =>
+						call<RunBody>(apiFetch, "GET", runPath).pipe(
+							Effect.repeat({
+								schedule: Schedule.spaced("100 millis"),
+								until: ({ body }) => body.status === status,
+								times: 100,
+							}),
+						)
+					const originalRun = `/v1/automation_runs/${original.body.id}`
+					expect((yield* call(apiFetch, "POST", `${originalRun}/cancel`)).status).toBe(200)
+					expect((yield* waitForRun(originalRun, "cancelled")).body.status).toBe("cancelled")
+					expect((yield* poll).body.last_poll?.problem).toBeNull()
+					expect(offsets).toEqual([null, null])
+					const pollRun = MAX_AUTOMATION_INFLIGHT_RUNS + 1
+					expect((yield* waitForRun(`${path}/runs/${pollRun}`, "succeeded")).body).toMatchObject({
+						run: pollRun,
+						trigger: { type: "poll" },
+						status: "succeeded",
+						result: "report",
+					})
+					expect((yield* poll).body).toMatchObject({ run_count: pollRun })
+					expect(offsets).toEqual([null, null, "page-1"])
+					expect((yield* call(apiFetch, "GET", `${path}/runs/${pollRun + 1}`)).status).toBe(404)
+				}),
+			platform,
+			undefined,
+			network,
+		)
+	},
 )
 
 it(
