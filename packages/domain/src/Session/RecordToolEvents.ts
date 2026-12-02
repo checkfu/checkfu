@@ -1,6 +1,6 @@
 import * as Effect from "effect/Effect"
-import * as Schema from "effect/Schema"
 import type * as SchemaIssue from "effect/SchemaIssue"
+import type { TurnFailed } from "./Harness.external.ts"
 import { RecordToolCall, RecordToolResult } from "./RecordToolCall.command.ts"
 import { segmentKey } from "./RunTurn.saga.ts"
 import { Session } from "./Session.aggregate.ts"
@@ -25,9 +25,23 @@ export {
 	type TurnCalls,
 } from "./ToolEventBounds.ts"
 
-// A command that fails validation will never be accepted, so it fails instead of dying.
+const TOOL_EVENTS_NOT_RECORDED: TurnFailed = {
+	_tag: "TurnFailed",
+	error_type: "tool_events_not_recorded",
+	message: "Checkfu could not record this turn's tool calls.",
+	terminal: false,
+}
+
+// A command that fails validation will never be accepted, so the turn fails instead of retrying.
 export const validCommand = <A>(made: Effect.Effect<A, SchemaIssue.Issue>) =>
-	Effect.mapError(made, (issue) => new Schema.SchemaError(issue))
+	made.pipe(
+		Effect.catch((error) =>
+			Effect.andThen(
+				Effect.logError("Tool events failed validation", error),
+				Effect.fail(TOOL_EVENTS_NOT_RECORDED),
+			),
+		),
+	)
 
 export const toolCallCommandId = (toolUseId: string): string => `tool:call:${toolUseId}`
 
