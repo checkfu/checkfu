@@ -1165,7 +1165,8 @@ const automationContextJourney = async (apiFetch: typeof globalThis.fetch) => {
 	}
 	const page = await open(interrupted, "/automations/new")
 	const exerciseRepositoryEditor = async (submitLabel: string) => {
-		await click(await waitFor(() => button(page.container, "Repository")))
+		// The context editor loads after the resources panel opens.
+		await click(await waitFor(() => button(page.container, "Repository"), { timeout: 6000 }))
 		const url = await waitFor(() => field(page.container, "Repository URL"))
 		await type(url, "https://github.com/example/source")
 		await choose(page.container, "Checkout", "Branch")
