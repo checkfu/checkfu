@@ -54,13 +54,21 @@ it.skipIf(!required && !chrome)(
 							return decodeUploaded(await response.json())
 						}
 						const target = await upload("Café %_!.csv")
+						const created = Date.parse((await owner.files.retrieve(target.id)).created_at)
+						expect(Number.isFinite(created)).toBe(true)
+						await until(() => Date.now() > created, "a later creation time for the decoy Files")
 						for (let index = 0; index < 25; index++) {
 							await upload(`Café ${index}AB!.csv`)
 						}
+						await until(
+							async () => (await owner.files.list({ limit: 50 })).data.length === 26,
+							"all seeded Files to appear in the listing projection",
+						)
 						const page = await owner.files.list({ order: "desc", limit: 25 })
 						// The distinction matters only when the intended File is absent from the picker’s first page.
 						expect(page.data).toHaveLength(25)
 						expect(page.data.map(({ id }) => id)).not.toContain(target.id)
+						expect(page.data.every((file) => Date.parse(file.created_at) > created)).toBe(true)
 						await withDashboard(apiFetch, (origin) =>
 							withChrome(chrome, async ({ send, evaluate }) => {
 								const contains = (value: string) =>
