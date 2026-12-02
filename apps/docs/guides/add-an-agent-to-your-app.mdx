@@ -107,7 +107,7 @@ export function createToolProcessor(
 	tools: Record<string, (input: Record<string, unknown>) => Promise<unknown>>,
 	results: Results,
 ) {
-	const stillWaiting = async (sessionId: string, pause: Pause, callId: string) => {
+	const stillWaiting = async (sessionId: string, pause: Pause, callId?: string) => {
 		const session = await client.sessions.retrieve(sessionId)
 		if (session.status !== "idle" || session.archived_at !== null) return false
 		for await (const event of client.sessions.events.list(sessionId, {
@@ -120,15 +120,19 @@ export function createToolProcessor(
 		}
 		return false
 	}
-	const findCall = async (sessionId: string, id: string) => {
+	const findCalls = async (sessionId: string, ids: ReadonlyArray<string>) => {
+		const pending = new Set(ids)
+		const calls = new Map<string, CustomCall>()
 		for await (const event of client.sessions.events.list(sessionId, {
 			order: "desc",
 			types: ["agent.custom_tool_use", "agent.mcp_tool_use"],
 		})) {
-			if (event.id === id) {
-				return event.type === "agent.custom_tool_use" ? event : undefined
+			if (pending.delete(event.id) && event.type === "agent.custom_tool_use") {
+				calls.set(event.id, event)
 			}
+			if (pending.size === 0) break
 		}
+		return calls
 	}
 	const answer = async (sessionId: string, pause: Pause, call: CustomCall) => {
 		if (!(await stillWaiting(sessionId, pause, call.id))) return
@@ -167,8 +171,11 @@ export function createToolProcessor(
 	}
 	return async (sessionId: string, event: JsonSessionEvent) => {
 		if (event.type !== "session.status_idle" || event.stop_reason.type !== "requires_action") return
-		for (const id of event.stop_reason.event_ids) {
-			const call = await findCall(sessionId, id)
+		const ids = event.stop_reason.event_ids
+		if (ids.length === 0 || !(await stillWaiting(sessionId, event))) return
+		const calls = await findCalls(sessionId, ids)
+		for (const id of ids) {
+			const call = calls.get(id)
 			if (call !== undefined) await answer(sessionId, event, call)
 		}
 	}
@@ -340,4 +347,4 @@ A pause arrives as `session.status_idle` with stop reason `requires_action`. Ans
 
 Tool result text can contain up to 16,384 UTF-16 code units after JSON serialization, including escape characters. Have tools return a bounded summary when their output can be large. If a serialized result exceeds the limit, the processor saves a short `is_error` result and submits it with the same stable ID on each retry. If the API rejects a tool processor request as invalid or too large, the processor logs the request ID and stops so you can investigate.
 
-The server owns one tool processor per Session, even with zero browsers connected. Browser streams only observe events. The processor checks that a replayed pause is still current and saves each result and its stable event ID before submitting it. The result key hashes the SDK's normalized deployment URL, Session ID, and tool call ID. A retry in the same deployment reuses the saved result. After a restart, supply the active Session IDs from your application and reuse the same private results directory. This example uses one server and a read-only lookup. For several servers, claim each call in a shared durable store. For a side-effecting tool, use the same call key with a downstream idempotency check or commit the application effect and result together. Reusing a Checkfu event ID only deduplicates the submitted answer. While paused, the Session waits without making any model requests. See [Tools](/concepts/tools) and [Resume a stream](/guides/resume-a-stream).
+The server owns one tool processor per Session, even with zero browsers connected. Browser streams only observe events. The processor checks that a pause is still current, then scans call history once for the listed IDs. It checks each call again before using or creating its answer and saves the result and its stable event ID before submitting it. The result key hashes the SDK's normalized deployment URL, Session ID, and tool call ID. A retry in the same deployment reuses the saved result. After a restart, supply the active Session IDs from your application and reuse the same private results directory. This example uses one server and a read-only lookup. For several servers, claim each call in a shared durable store. For a side-effecting tool, use the same call key with a downstream idempotency check or commit the application effect and result together. Reusing a Checkfu event ID only deduplicates the submitted answer. While paused, the Session waits without making any model requests. See [Tools](/concepts/tools) and [Resume a stream](/guides/resume-a-stream).
