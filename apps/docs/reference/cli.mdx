@@ -84,6 +84,8 @@ Downloads refuse to overwrite an existing file and verify size and SHA-256 befor
 | `deploy`               | Deploy or update Checkfu in your Cloudflare account. `--stage NAME`, `--yes`. See [Deploy](/self-hosting/deploy).                                   |
 | `destroy --stage NAME` | Delete a deployment and its data. Prompts unless `--yes` is passed.                                                                                 |
 
+For an interrupted Automation create, `--dry-run` and **Show details** display a `recovery` object. For example, `replay.agent.version` may be `1` while `reconcile_if_needed.agent.version` is `2`. Before applying the planned revision, the CLI confirms that the Automation still matches the original create. If the Agent pin depends on a project reference that apply has yet to resolve, the preview shows the authored `reference` with `deferred: true`.
+
 ## Resource commands
 
 There is one command per HTTP endpoint. Path parameters become flags such as `--agent-id`, and subresources use a colon: `checkfu sessions:events send`.

@@ -1796,75 +1796,174 @@ it.each([
 		),
 )
 
-it("replays the saved automation references before reconciling a newer agent version", () =>
-	Effect.runPromise(
-		testProject((project) =>
-			Effect.gen(function* () {
-				const { apply, write, readLock, run } = project
-				yield* standardProject(project)
-				const dependencies = rows(yield* apply([reporter, cloud]))
-				const agent = idOf(dependencies, reporter)
-				const environment = idOf(dependencies, cloud)
-				let id: string | undefined
-				let originalKey: string | null = null
-				let originalBody: unknown
-				const interrupted = yield* apply([report], ["--yes"], {
-					interceptFetch: async (next, request) => {
-						if (request.method !== "POST") {
-							return next(request)
-						}
-						originalKey = request.headers.get("idempotency-key")
-						originalBody = await request.clone().json()
-						const created = await next(request)
-						expect(created.status).toBe(201)
-						id = ((await created.json()) as { id: string }).id
-						throw new Error("Connection lost after commit.")
-					},
-				})
-				expect(id).toBeDefined()
-				expect(interrupted.exitCode).toBe(RETRY_EXIT_CODE)
-				expect(yield* readLock).toMatchObject({
-					pending_creates: {
-						[`./${report}`]: {
-							dependencies: {
-								agent: { id: agent, version: 1, path: `./${reporter}` },
-								environment_id: { id: environment, path: `./${cloud}` },
+it.each(["project path", "literal ID"])(
+	"replays the saved automation references for a $0",
+	(reference) =>
+		Effect.runPromise(
+			testProject((project) =>
+				Effect.gen(function* () {
+					const { apply, write, readLock, run, fs, file } = project
+					yield* standardProject(project)
+					const dependencies = rows(yield* apply([reporter, cloud]))
+					const agent = idOf(dependencies, reporter)
+					const environment = idOf(dependencies, cloud)
+					const relative = reference === "project path"
+					const agentReference = relative ? "../agents/reporter.yaml" : agent
+					const environmentReference = relative ? "../environments/cloud.yaml" : environment
+					const source = reportSource("Morning report", agentReference, environmentReference)
+					yield* write(report, source)
+					const byVersion = (version: number) => ({ agent: { id: agent, version } })
+					const fresh = rows(yield* apply([report], ["--dry-run"])).at(-1)
+					expect(fresh).toMatchObject({
+						action: "create",
+						configuration: { agent: { type: "agent", id: agent, version: 1 } },
+					})
+					expect(fresh).not.toHaveProperty("recovery")
+
+					let id: string | undefined
+					let originalKey: string | null = null
+					let originalBody: unknown
+					const interrupted = yield* apply([report], ["--yes"], {
+						interceptFetch: async (next, request) => {
+							if (request.method !== "POST") {
+								return next(request)
+							}
+							originalKey = request.headers.get("idempotency-key")
+							originalBody = await request.clone().json()
+							const created = await next(request)
+							expect(created.status).toBe(201)
+							id = ((await created.json()) as { id: string }).id
+							throw new Error("Connection lost after commit.")
+						},
+					})
+					expect(id).toBeDefined()
+					expect(originalKey).toBeTypeOf("string")
+					expect(interrupted.exitCode).toBe(RETRY_EXIT_CODE)
+					const locked = yield* readLock
+					const lockPath = "checkfu-lock.json"
+					const readLockBytes = fs.readFileString(file(lockPath))
+					const originalLock = yield* readLockBytes
+					expect(locked).toMatchObject({
+						pending_creates: {
+							[`./${report}`]: {
+								dependencies: {
+									agent: { id: agent, version: 1, ...(relative ? { path: `./${reporter}` } : {}) },
+									environment_id: { id: environment, ...(relative ? { path: `./${cloud}` } : {}) },
+								},
 							},
 						},
-					},
-				})
-				yield* write(reporter, agentSource("New agent version"))
-				expect(rows(yield* apply([reporter]))[0]?.action).toBe("update")
-				expect(rows(yield* apply([report], ["--dry-run"])).at(-1)).toMatchObject({
-					action: "create",
-					configuration: { agent: "../agents/reporter.yaml" },
-				})
-				expect(
-					idOf(
-						rows(
-							yield* apply([report], ["--yes"], {
-								interceptFetch: async (next, request) => {
-									if (
-										request.method === "POST" &&
-										new URL(request.url).pathname === "/v1/automations"
-									) {
-										expect(request.headers.get("idempotency-key")).toBe(originalKey)
-										expect(await request.clone().json()).toEqual(originalBody)
-									}
-									return next(request)
-								},
-							}),
-						),
+					})
+					const unchanged = rows(yield* apply([report], ["--dry-run"])).at(-1)
+					expect(unchanged).toMatchObject({
+						file: `./${report}`,
+						action: "create",
+						configuration: { agent: agentReference },
+						recovery: { replay: byVersion(1) },
+					})
+					expect(unchanged).not.toHaveProperty("recovery.reconcile_if_needed")
+					expect(yield* readLockBytes).toBe(originalLock)
+
+					if (relative) {
+						const resources = Object.fromEntries(
+							Object.entries(locked.resources).filter(([key]) => key !== `./${reporter}`),
+						)
+						const deferredLock = formatProjectLockfile({ ...locked, resources })
+						yield* write(lockPath, deferredLock)
+						expect(rows(yield* apply([report], ["--dry-run"])).at(-1)).toMatchObject({
+							action: "create",
+							recovery: {
+								replay: byVersion(1),
+								reconcile_if_needed: { agent: { reference: agentReference, deferred: true } },
+							},
+						})
+						expect(yield* readLockBytes).toBe(deferredLock)
+						yield* write(lockPath, originalLock)
+					}
+
+					yield* write(
 						report,
-					),
-				).toBe(id)
-				const current = yield* run(["automations", "retrieve", "--automation-id", id ?? ""])
-				expect(JSON.parse(current.stdout)).toMatchObject({ agent: { id: agent, version: 2 } })
-				expect(yield* readLock).not.toHaveProperty("pending_creates")
-				expect(rows(yield* apply([])).every(({ action }) => action === "unchanged")).toBe(true)
-			}),
+						reportSource("Changed definition", agentReference, environmentReference),
+					)
+					const blocked = rows(yield* apply([report], ["--dry-run"])).at(-1)
+					expect(blocked).toMatchObject({ action: "blocked" })
+					expect(blocked).not.toHaveProperty("recovery")
+					expect(yield* readLockBytes).toBe(originalLock)
+					yield* write(report, source)
+
+					yield* write(reporter, agentSource("New agent version"))
+					expect(rows(yield* apply([reporter]))[0]?.action).toBe("update")
+					const beforePreview = yield* readLockBytes
+					const trace: Array<string> = []
+					const observe: CliRunOptions["interceptFetch"] = (next, request) => {
+						trace.push(`${request.method} ${new URL(request.url).pathname}`)
+						return next(request)
+					}
+					const preview = yield* apply([report], ["--dry-run"], { interceptFetch: observe })
+					const planned = rows(preview)
+					expect(planned.at(-1)).toMatchObject({
+						action: "create",
+						configuration: { agent: agentReference },
+						recovery: { replay: byVersion(1), reconcile_if_needed: byVersion(2) },
+					})
+					expect(preview.stdout).not.toContain(originalKey ?? "")
+					expect(yield* readLockBytes).toBe(beforePreview)
+					const dryRunReads = trace.splice(0)
+					expect(dryRunReads.every((call) => call.startsWith("GET "))).toBe(true)
+					expect(dryRunReads.filter((call) => call === `GET /v1/agents/${agent}`)).toHaveLength(1)
+					expect(dryRunReads).not.toContain(`GET /v1/automations/${id}`)
+
+					let details = ""
+					const interactive = yield* apply([report], [], {
+						stdinIsTerminal: true,
+						stdoutIsTerminal: true,
+						terminalInputs: ["down", "return", "return"].map((name) => ({
+							input: Option.none(),
+							key: { name, ctrl: false, meta: false, shift: false },
+						})),
+						onStdoutChunk: (chunk) =>
+							Effect.sync(() => {
+								details += chunk
+							}),
+						interceptFetch: observe,
+					})
+					expect(interactive.exitCode).toBe(0)
+					expect(interactive.stderr).toContain("Cancelled. Nothing was applied.")
+					expect(JSON.parse(details)).toEqual(planned)
+					expect(trace).toEqual(dryRunReads)
+					expect(yield* readLockBytes).toBe(beforePreview)
+
+					const writes: Array<string> = []
+					expect(
+						idOf(
+							rows(
+								yield* apply([report], ["--yes"], {
+									interceptFetch: async (next, request) => {
+										if (request.method === "POST") {
+											const pathname = new URL(request.url).pathname
+											writes.push(pathname)
+											if (pathname === "/v1/automations") {
+												expect(request.headers.get("idempotency-key")).toBe(originalKey)
+												expect(await request.clone().json()).toEqual(originalBody)
+											} else if (pathname === `/v1/automations/${id}`) {
+												expect(await request.clone().json()).toMatchObject(byVersion(2))
+											}
+										}
+										return next(request)
+									},
+								}),
+							),
+							report,
+						),
+					).toBe(id)
+					expect(writes).toEqual(["/v1/automations", `/v1/automations/${id}`])
+					const current = yield* run(["automations", "retrieve", "--automation-id", id ?? ""])
+					expect(JSON.parse(current.stdout)).toMatchObject({ agent: { id: agent, version: 2 } })
+					expect(yield* readLock).not.toHaveProperty("pending_creates")
+					expect(rows(yield* apply([])).every(({ action }) => action === "unchanged")).toBe(true)
+				}),
+			),
 		),
-	))
+)
 
 it("clears a replayed create rejected before any agent was created", () =>
 	Effect.runPromise(

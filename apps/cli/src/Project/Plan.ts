@@ -25,6 +25,11 @@ export interface PlanRow {
 	readonly reason?: string
 }
 
+interface AgentPin {
+	readonly id: string
+	readonly version: number
+}
+
 interface PlannedResource {
 	readonly row: PlanRow
 	readonly source: ProjectResource
@@ -32,9 +37,17 @@ interface PlannedResource {
 	readonly desired: Definition
 	readonly deferredReferences: ProjectResource["references"]
 	readonly pending: PendingCreate | undefined
+	readonly replayAgent: AgentPin | undefined
 }
 
 export const hashOf = (remote: Resource): string => fingerprint(remoteBody(remote))
+
+const agentPin = (definition: Definition | undefined): AgentPin | undefined => {
+	const agent = definition?.kind === "automation" ? definition.body.agent : undefined
+	return typeof agent === "object" && agent.version !== undefined
+		? { id: agent.id, version: agent.version }
+		: undefined
+}
 
 export const pendingDefinition = (source: ProjectResource, pending: PendingCreate) => {
 	if (source.definition.kind !== pending.kind) {
@@ -91,6 +104,8 @@ export const planProject = (
 			const replacing = current === null || current.archived_at !== null
 			const activeOverlap =
 				pending !== undefined && current !== null && current.archived_at === null
+			const replay =
+				pending === undefined || activeOverlap ? undefined : pendingDefinition(source, pending)
 			const deferredReferences = source.references.filter(({ target }) => !applied.has(target))
 			const requested = desiredBody(
 				withReferenceIds(source, (ref) => applied.get(ref.target)),
@@ -115,7 +130,7 @@ export const planProject = (
 					id: current.id,
 					reason: `The active resource ${current.id} shares this path with a pending create. Inspect the lock file history and resolve the two entries before applying.`,
 				}
-			} else if (pending !== undefined && pendingDefinition(source, pending) === undefined) {
+			} else if (pending !== undefined && replay === undefined) {
 				row = {
 					file,
 					action: "blocked",
@@ -167,6 +182,7 @@ export const planProject = (
 				desired,
 				deferredReferences,
 				pending,
+				replayAgent: agentPin(replay),
 			})
 		}
 
@@ -331,15 +347,54 @@ const attachmentPaths = (
 		),
 	)
 
+const automationRecovery = ({
+	replayAgent,
+	desired,
+	source,
+	deferredReferences,
+}: PlannedResource) => {
+	if (replayAgent === undefined) {
+		return undefined
+	}
+	const replay = { agent: replayAgent }
+	const deferredAgent = deferredReferences.find(({ field }) => field === "agent")
+	if (deferredAgent !== undefined) {
+		const authored = source.document["agent"]
+		const reference =
+			typeof authored === "string"
+				? authored
+				: (deferredAgent.object?.["path"] ?? deferredAgent.object?.["id"])
+		return {
+			replay,
+			reconcile_if_needed: {
+				agent: {
+					reference: typeof reference === "string" ? reference : deferredAgent.target,
+					deferred: true,
+				},
+			},
+		}
+	}
+	const plannedAgent = agentPin(desired)
+	if (
+		plannedAgent === undefined ||
+		(plannedAgent.id === replayAgent.id && plannedAgent.version === replayAgent.version)
+	) {
+		return { replay }
+	}
+	return { replay, reconcile_if_needed: { agent: plannedAgent } }
+}
+
 export const detailedPlan = (plan: ProjectPlan) => [
-	...plan.resources.map(({ row, source, current, desired, deferredReferences, pending }) => {
+	...plan.resources.map((resource) => {
+		const { row, source, current, desired, deferredReferences, pending } = resource
 		const deferred = new Set(deferredReferences.map(({ field }) => field))
 		if (row.action === "create") {
 			const configuration =
 				pending === undefined && desired.kind === "automation" && !deferred.has("agent")
 					? Object.fromEntries([...Object.entries(source.document), ["agent", desired.body.agent]])
 					: source.document
-			return { ...row, configuration }
+			const recovery = automationRecovery(resource)
+			return { ...row, configuration, ...(recovery === undefined ? {} : { recovery }) }
 		}
 		if (row.fields !== undefined && current !== null) {
 			const before = new Map<string, unknown>(
