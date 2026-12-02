@@ -133,7 +133,7 @@ export default {
 			}
 			const reason = choice?.finish_reason
 			const explicitRefusal =
-				(reason === "stop" || reason === "refusal") &&
+				(reason === "stop" || reason === "length" || reason === "refusal") &&
 				typeof message?.refusal === "string" &&
 				message.refusal !== ""
 					? message.refusal
@@ -152,7 +152,7 @@ export default {
 				type: "reply",
 				text: bounded,
 				...(refused ? { stop_reason: "refusal" } : {}),
-				...(reason === "length" || bounded !== content ? { truncated: true } : {}),
+				...((reason === "length" && !refused) || bounded !== content ? { truncated: true } : {}),
 			})
 		} catch {
 			return failure()

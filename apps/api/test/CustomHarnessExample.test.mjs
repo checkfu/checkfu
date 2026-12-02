@@ -243,6 +243,14 @@ it.each([
 			stop_reason: { type: "refusal" },
 		},
 	],
+	[
+		"length",
+		{ refusal: "I cannot perform this request.", content: "Discarded partial reply." },
+		{
+			text: "I cannot perform this request.",
+			stop_reason: { type: "refusal" },
+		},
+	],
 ])(
 	"settles the provider %s outcome through the real BYOH driver",
 	async (reason, message, expected) => {
@@ -283,6 +291,9 @@ it.each([
 		const signal = new AbortController().signal
 		const settled = await openCustomHarness(options).settle(input, signal)
 		expect(settled).toMatchObject({ ok: true, reply: expected })
+		if (expected.stop_reason.type === "refusal") {
+			expect(settled.reply).not.toHaveProperty("truncated")
+		}
 		expect(await openCustomHarness(options).settle(input, signal)).toEqual(settled)
 		expect(requests).toHaveLength(1)
 		expect(execute).not.toHaveBeenCalled()
