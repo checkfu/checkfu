@@ -35,6 +35,7 @@ const suite = {
 	runtimeBrowser: "apps/app/test/browser-session-runtime.test.ts",
 	automationBrowser: "apps/app/test/browser-automation-context.test.ts",
 	handoffBrowser: "apps/app/test/browser-harness-automation-handoff.test.ts",
+	automationRunHistoryBrowser: "apps/app/test/browser-automation-run-history.test.ts",
 	automationPreviewBrowser: "apps/app/test/browser-automation-preview.test.ts",
 	automationEditRetryBrowser: "apps/app/test/browser-automation-edit-retry.test.ts",
 	codingBrowser: "apps/app/test/browser-coding-journey.test.ts",
@@ -745,6 +746,18 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "The dashboard previews unsaved firings and updates visible run history",
 		boundary:
 			"Chrome checks exact UTC instants across daylight saving, an invalid timezone, and the weekly editor. Independent HTTP reads verify the persisted schedule, preserved task, and linked session after one accepted run with a stale initial history read.",
+	},
+	{
+		id: "browser-automation-run-history",
+		group: "browser",
+		file: suite.automationRunHistoryBrowser,
+		promise:
+			"Find a failed start beyond the first page and open the exact session for a successful run",
+		surfaces: ["ui"],
+		notApplicable:
+			"The dashboard filters its run history and returns to the newest run after starting one",
+		boundary:
+			"Chrome uses one-row pages through real HTTP and domain handlers. A separate SDK client records a failed start, a failure from another automation and successful runs, then checks the session link for the new run.",
 	},
 	{
 		id: "browser-automation-edit-retry",
