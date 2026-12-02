@@ -94,10 +94,11 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 		const deepSeekBaseUrl = yield* localDevBaseUrl("CHECKFU_DEEPSEEK_BASE_URL")
 		const openRouterKey = yield* Effect.orDie(optionalSecret("OPENROUTER_API_KEY"))
 		const openRouterBaseUrl = yield* localDevBaseUrl(OPENROUTER_BASE_URL_ENV)
+		const anthropicBaseUrl = yield* localDevBaseUrl("CHECKFU_ANTHROPIC_BASE_URL")
 		const configuredProviders = yield* loadEnvProviderConfig
 		const providerConfig = {
 			...configuredProviders,
-			baseUrlOverrides: { ...configuredProviders.baseUrlOverrides, anthropic: baseUrl },
+			baseUrlOverrides: { ...configuredProviders.baseUrlOverrides, anthropic: anthropicBaseUrl },
 		}
 		return yield* Effect.succeed(
 			Effect.gen(function* () {
@@ -233,6 +234,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 							first.modelCredentialId === undefined || provider === undefined
 								? undefined
 								: modelCredentials.fetch(first.modelCredentialId, provider)
+						const managed = modelFetch !== undefined
 						const managedTransport = modelFetch === undefined ? {} : { modelFetch }
 						const harnessProviderConfig =
 							modelFetch === undefined || provider === undefined
