@@ -220,6 +220,25 @@ interface BoundedLineHooks {
 const lineTooLongError = (maxLineChars: number) =>
 	usageError(`Input line exceeds maximum message length of ${maxLineChars} characters.`)
 
+// CR and LF cannot appear inside a UTF-8 multibyte character. Decode through
+// each delimiter before a malformed later line can invalidate the same read.
+function* stdinSegments(chunk: Uint8Array): IterableIterator<Uint8Array> {
+	const maxSegmentBytes = 8192
+	let start = 0
+	while (start < chunk.length) {
+		const limit = Math.min(start + maxSegmentBytes, chunk.length)
+		let end = start
+		while (end < limit) {
+			const byte = chunk[end++]
+			if (byte === 10 || byte === 13) {
+				break
+			}
+		}
+		yield chunk.subarray(start, end)
+		start = end
+	}
+}
+
 const splitBoundedLines = (
 	stdin: Stdio.Stdio["stdin"],
 	maxLineChars: number,
@@ -289,6 +308,7 @@ const splitBoundedLines = (
 
 		const body = stdin.pipe(
 			Stream.mapError((err) => usageError(`Failed to read stdin: ${err.message}`)),
+			Stream.flatMap((chunk) => Stream.fromIteratorSucceed(stdinSegments(chunk), 1)),
 			Stream.mapEffect((chunk) =>
 				Effect.try({
 					try: () => decoder.decode(chunk, { stream: true }),
