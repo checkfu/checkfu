@@ -10,6 +10,7 @@ import { checkfu } from "../src/api.ts"
 import type { JsonAutomationRun } from "../src/api.ts"
 import { BrowserHost } from "@effect/ui/html"
 import { Automation } from "../src/pages/Automation.ts"
+import { readCatalogPage } from "../src/effect-ui/catalog-queries.ts"
 import { NewAutomation } from "../src/pages/NewAutomation.ts"
 import {
 	button,
@@ -114,6 +115,31 @@ it("continues through sparse Automation inventory pages to the scheduled row", a
 		expect(reads).toEqual([null, next, last])
 	} finally {
 		await page.unmount()
+	}
+})
+
+it("shares the same date formatters across a fetched Automation page", async () => {
+	const data = Array.from({ length: 100 }, (_, index) => ({
+		...automation,
+		id: `auto_${index + 1}`,
+		upcoming_runs_at: [new Date(Date.UTC(2027, 0, 1, 9, index)).toISOString()],
+	}))
+	stubApi(() => ({ body: { data, next_page: null } }))
+	const DateTimeFormat = Intl.DateTimeFormat
+	function measuredDateTimeFormat(...args: Parameters<typeof DateTimeFormat>) {
+		return new DateTimeFormat(...args)
+	}
+	const constructors = vi.spyOn(Intl, "DateTimeFormat").mockImplementation(measuredDateTimeFormat)
+	try {
+		const page = await readCatalogPage("automations", undefined, new AbortController().signal)
+		expect(page.rows).toHaveLength(100)
+		expect(page.rows[99]?.cells[2]).toMatchObject({
+			_tag: "Text",
+			value: expect.stringContaining("10:39"),
+		})
+		expect(constructors).toHaveBeenCalledTimes(2)
+	} finally {
+		constructors.mockRestore()
 	}
 })
 
