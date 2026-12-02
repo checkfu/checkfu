@@ -51,6 +51,7 @@ const suite = {
 	browserStaticMcp: "apps/app/test/browser-static-mcp-revocation.test.ts",
 	mcp: "apps/mcp/test/Mcp.interoperability.test.ts",
 	api: "apps/api/test/Api.mounted-admission.test.ts",
+	webhooksApi: "apps/api/test/Api.webhooks.test.ts",
 	sessionsApi: "apps/api/test/Api.sessions.test.ts",
 	mountedAdmission: "apps/api/test/workerd/SessionAdmission.workerd.ts",
 	outputs: "apps/api/test/Api.outputs.test.ts",
@@ -104,6 +105,10 @@ interface Feature {
 }
 
 const features = {
+	"outbound-webhook-destination": {
+		promise:
+			"Change a webhook destination while keeping its endpoint, subscriptions and signing secret",
+	},
 	"inbound-integrations": {
 		promise:
 			"Configure signed incoming endpoints, rotate a provider secret, and start each accepted delivery once",
@@ -262,6 +267,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "browser-outbound-webhook-destination",
+		feature: "outbound-webhook-destination",
 		group: "browser",
 		file: suite.browserOutboundWebhook,
 		promise:
@@ -269,7 +275,6 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		boundary:
 			"Chrome, production HTTP and domain handlers, a concurrent independent SDK update, and exact captured receiver requests with signature verification.",
-		notApplicable: "This journey exercises the dashboard destination editor",
 	},
 	{
 		id: "browser-outbound-webhook-delivery-controls",
@@ -292,6 +297,40 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"Chrome, production Dashboard and HTTP/domain handlers, a controlled receiver, and independent delivery reads",
 		notApplicable: "This journey operates the Dashboard test and delivery history controls",
+	},
+	{
+		id: "webhook-destination-api",
+		feature: "outbound-webhook-destination",
+		group: "api",
+		file: suite.webhooksApi,
+		promise:
+			"Update a redirect-disabled endpoint and redeliver its original event to the corrected destination",
+		surfaces: ["api"],
+		boundary:
+			"HTTP and production domain handlers with an instrumented receiver and durable delivery records",
+	},
+	{
+		id: "webhook-destination-clients",
+		feature: "outbound-webhook-destination",
+		group: "clients",
+		file: suite.clients,
+		usesPackageCandidates: true,
+		promise:
+			"Reject an insecure receiver and save a corrected webhook URL using the installed clients",
+		surfaces: ["cli", "sdk", "yaml"],
+		boundary:
+			"Installed candidate packages, CLI flags and YAML request input, production HTTP and independent persisted endpoint reads",
+	},
+	{
+		id: "webhook-destination-mcp",
+		feature: "outbound-webhook-destination",
+		group: "mcp",
+		file: suite.mcp,
+		promise:
+			"Discover the update tool over MCP and move a paused webhook without changing its subscriptions or secret",
+		surfaces: ["mcp"],
+		boundary:
+			"Independent MCP client over the public protocol, production HTTP/domain, and independent SDK readback",
 	},
 	{
 		id: "inbound-integrations",
