@@ -379,24 +379,24 @@ describe("Agent model credentials through public clients", () => {
 		}
 	}, 30_000)
 
-	it.for([
-		{ harness: "codex", model: "custom-local/openai/gpt-5.4", path: "/responses" },
-		{
-			harness: "claude-code",
-			model: "fixture-messages/anthropic/claude-sonnet-4.6",
-			path: "/v1/messages",
-		},
-		{
-			harness: "deepseek",
-			model: "fixture-messages/deepseek/deepseek-v4.1-flash",
-			path: "/v1/messages",
-		},
-		{
-			harness: "grok-build",
-			model: "fixture-completions/openai/gpt-4o-mini",
-			path: "/api/v1/chat/completions",
-		},
-	] as const)(
+	const responses = { model: "custom-local/openai/gpt-5.4", path: "/v1/responses" }
+	const messagesRoute = {
+		model: "fixture-messages/anthropic/claude-sonnet-4.6",
+		path: "/v1/messages",
+	}
+	const chat = { model: "fixture-completions/openai/gpt-4o-mini", path: "/api/v1/chat/completions" }
+	const configuredGatewayHarnesses = {
+		pi: responses,
+		codex: responses,
+		"claude-code": messagesRoute,
+		opencode: messagesRoute,
+		antigravity: chat,
+		"grok-build": chat,
+		deepseek: { ...messagesRoute, model: "fixture-messages/deepseek/deepseek-v4.1-flash" },
+		custom: { ...chat, model: `checkfu/${chat.model}` },
+	} satisfies Record<AgentHarness, { model: string; path: string }>
+
+	it.for(AGENT_HARNESSES.map((harness) => ({ harness, ...configuredGatewayHarnesses[harness] })))(
 		"uses deployment-configured model gateways over the provider protocol for $harness",
 		{ timeout: 150_000, tags: ["acceptance", "harness-configured-gateway-protocols"] },
 		async ({ harness, model, path }, { task, expect }) => {
@@ -418,13 +418,18 @@ describe("Agent model credentials through public clients", () => {
 			const priorResponses = provider.requests.length
 			const priorMessages = messages.calls.length
 			const prompt = `Confirm the configured gateway route for ${harness}.`
+			const usesResponses = path === "/v1/responses"
+			const route = model.replace(/^checkfu\//u, "")
+			const separator = route.indexOf("/")
+			const expectedModel = route.slice(separator + 1)
+			const expectedProvider = route.slice(0, separator)
 			expect(await api.replyAfterTurn(session.id, prompt, 1)).toBe(
-				harness === "codex" ? `Echo: ${prompt}` : credentialReply,
+				usesResponses ? `Echo: ${prompt}` : credentialReply,
 			)
-			if (harness === "codex") {
+			if (usesResponses) {
 				expect(provider.requests.slice(priorResponses)).toMatchObject([
 					{
-						model: "openai/gpt-5.4",
+						model: expectedModel,
 						authorization: `Bearer ${TEST_CUSTOM_API_KEY}`,
 						lastUserText: prompt,
 					},
@@ -433,7 +438,7 @@ describe("Agent model credentials through public clients", () => {
 				expect(messages.calls.slice(priorMessages)).toMatchObject([
 					{
 						path,
-						model: model.slice(model.indexOf("/") + 1),
+						model: expectedModel,
 						authorization: `Bearer ${TEST_CUSTOM_API_KEY}`,
 					},
 				])
@@ -441,7 +446,18 @@ describe("Agent model credentials through public clients", () => {
 			await expect
 				.poll(async () => (await api.apiJson(`/v1/sessions/${session.id}/usage/requests`)).body)
 				.toMatchObject({
-					data: [{ provider: model.split("/")[0], status: "settled", turn: 1 }],
+					data: [
+						{
+							provider: expectedProvider,
+							model: expectedModel,
+							status: "settled",
+							turn: 1,
+							usage: {
+								input_tokens: usesResponses ? 12 : 19,
+								output_tokens: usesResponses ? 6 : 7,
+							},
+						},
+					],
 					next_page: null,
 				})
 		},
