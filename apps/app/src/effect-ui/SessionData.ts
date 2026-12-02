@@ -84,7 +84,7 @@ export class ReadSessionHistory extends Query.InfiniteService<ReadSessionHistory
 	static readonly layer = this.toLayer(({ sessionId }, cursor) =>
 		Effect.tryPromise({
 			try: async (signal) => ({
-				page: await checkfu.sessions.events(sessionId, Option.getOrUndefined(cursor), signal),
+				page: await sessionDetails.events(sessionId, Option.getOrUndefined(cursor), signal),
 				cursor: Option.getOrNull(cursor),
 			}),
 			catch: collectionError,
@@ -145,7 +145,7 @@ export const followSession = (sessionId: string, after: number) =>
 							newest = events.reduce((last, event) => Math.max(last, event.seq), newest)
 							emit(SessionActivity.Events({ events }))
 						}),
-						open: (cursor) => new EventSource(checkfu.sessions.streamUrl(sessionId, cursor)),
+						open: (cursor) => new EventSource(sessionDetails.streamUrl(sessionId, cursor)),
 						storedCursor: () => newest,
 						mayRetry: (signal) => sessionDetails.probe(sessionId, signal),
 						onPreview: (preview: SessionMessagePreview | undefined) =>

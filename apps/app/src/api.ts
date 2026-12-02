@@ -1,4 +1,4 @@
-import { CheckfuFetchError, createFetchClient, operationUrl } from "@checkfu/sdk/fetch"
+import { CheckfuFetchError, createFetchClient } from "@checkfu/sdk/fetch"
 import { MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
 import * as Schema from "effect/Schema"
 import type { FetchInput, FetchResult, JsonOperationId } from "@checkfu/sdk/fetch"
@@ -7,7 +7,6 @@ import type {
 	CreateAutomationBody,
 	CreateEnvironmentBody,
 	CreateMemoryStoreBody,
-	SendSessionEventsBody,
 	UpdateAgentBody,
 	UpdateAutomationBody,
 	UpdateEnvironmentBody,
@@ -116,14 +115,11 @@ const requireArchiveVersion = (version: number): number => {
 	return version
 }
 
-const isArchived = (value: unknown): boolean =>
+export const isArchived = (value: unknown): boolean =>
 	typeof value === "object" &&
 	value !== null &&
 	"archived_at" in value &&
 	value.archived_at !== null
-
-const isStored = (credential: FetchResult<"vaults.credentials.retrieve">): boolean =>
-	credential.custody !== "storing"
 
 export const newIdempotencyKey = (): string => crypto.randomUUID()
 
@@ -181,9 +177,6 @@ const retrieveCredential = (vault_id: string, credential_id: string, signal?: Ab
 		path: { vault_id, credential_id },
 		...withSignal(signal),
 	})
-const credentialOf = (vault_id: string) => (credential_id: string) =>
-	retrieveCredential(vault_id, credential_id)
-
 const vaults = {
 	list: (token?: string, signal?: AbortSignal, includeArchived = false) =>
 		request("vaults.list", {
@@ -204,44 +197,6 @@ const vaults = {
 				...withSignal(signal),
 			}),
 		retrieve: retrieveCredential,
-		create: async (
-			vault_id: string,
-			body: BodyOf<"vaults.credentials.create">,
-			idempotencyKey: string,
-			onAccepted?: () => void,
-		) =>
-			settled(
-				credentialOf(vault_id),
-				await request("vaults.credentials.create", { path: { vault_id }, body, idempotencyKey }),
-				isStored,
-				onAccepted,
-			),
-		update: async (
-			vault_id: string,
-			credential_id: string,
-			body: BodyOf<"vaults.credentials.update">,
-			since: { readonly updated_at: string },
-			onAccepted?: () => void,
-		) => {
-			const requiresStoredToken = typeof body === "object" && body !== null && "auth" in body
-			const updatedAt = Date.parse(since.updated_at)
-			return settled(
-				credentialOf(vault_id),
-				await request("vaults.credentials.update", { path: { vault_id, credential_id }, body }),
-				(credential) =>
-					Date.parse(credential.updated_at) > updatedAt &&
-					(!requiresStoredToken || isStored(credential)),
-				onAccepted,
-			)
-		},
-		archive: async (vault_id: string, credential_id: string) =>
-			settled(
-				credentialOf(vault_id),
-				await request("vaults.credentials.archive", { path: { vault_id, credential_id } }),
-				isArchived,
-			),
-		delete: (vault_id: string, credential_id: string) =>
-			request("vaults.credentials.delete", { path: { vault_id, credential_id } }),
 	},
 }
 
@@ -351,20 +306,6 @@ export const checkfu = {
 		retrieve: retrieveSession,
 		create: async (body: BodyOf<"sessions.create">, idempotencyKey: string) =>
 			settled(retrieveSession, await request("sessions.create", { body, idempotencyKey })),
-		archive: async (session_id: string) =>
-			settled(
-				retrieveSession,
-				await request("sessions.archive", { path: { session_id } }),
-				isArchived,
-			),
-		send: (session_id: string, body: SendSessionEventsBody, idempotencyKey: string) =>
-			request("sessions.events.send", { path: { session_id }, body, idempotencyKey }),
-		events: (session_id: string, page?: string, signal?: AbortSignal) =>
-			request("sessions.events.list", {
-				path: { session_id },
-				query: { order: "desc", limit: 100, ...(page === undefined ? {} : { page }) },
-				...withSignal(signal),
-			}),
 		startingEvents: async (session_id: string, signal?: AbortSignal) => {
 			let page: string | undefined
 			const seen = new Set<string>()
@@ -395,11 +336,6 @@ export const checkfu = {
 				page = result.next_page
 			}
 		},
-		streamUrl: (session_id: string, after: number) =>
-			operationUrl("sessions.events.stream", {
-				path: { session_id },
-				query: { after, "event_deltas[]": ["agent.message"] },
-			}),
 	},
 	memoryStores: {
 		list: (page?: string, signal?: AbortSignal) =>
