@@ -17,10 +17,10 @@ import {
 	draftOf,
 	hostValues,
 	MANAGERS,
-	packageLines,
 	rebaseDraft,
 	sameHosts,
 	setupConflictsOf,
+	setupNetworkingProblem,
 } from "../environment-draft.ts"
 import type { EnvironmentDraft, SetupField } from "../environment-draft.ts"
 import { signInSearch } from "../return-to.ts"
@@ -290,7 +290,8 @@ const canSave = (current: Environment, edit: Edit) => {
 		current.version === edit.base.version &&
 		!edit.conflicted &&
 		Object.keys(changes).length > 1 &&
-		changes.name !== ""
+		changes.name !== "" &&
+		setupNetworkingProblem(edit.draft) === undefined
 	)
 }
 
@@ -703,10 +704,7 @@ function fields(h: Html.H<Message>, draft: EnvironmentDraft) {
 				.value(setup[key])
 				.on("input", ({ value }) => change({ setup: { ...setup, [key]: value } })),
 		])
-	const setupBlocked =
-		network.type === "limited" &&
-		!network.packageManagers &&
-		MANAGERS.some(({ key }) => packageLines(setup[key]).length > 0)
+	const setupProblem = setupNetworkingProblem(draft)
 	return [
 		Field(h, { id: "environment-edit-name", label: "Name" }, (attrs) => [
 			Input(h)
@@ -798,11 +796,7 @@ function fields(h: Html.H<Message>, draft: EnvironmentDraft) {
 			MANAGERS.map(({ key, label, example }) =>
 				setupField(key, label, `One per line, such as ${example}.`, "2"),
 			),
-			setupBlocked
-				? Callout(h, "error", [
-						"This environment’s network blocks package managers, so these packages cannot install. Allow package managers, or remove the packages.",
-					])
-				: null,
+			setupProblem === undefined ? null : Callout(h, "error", [setupProblem]),
 			setupField("script", "Setup script", "Bash, run after the packages install.", "4"),
 		),
 	]

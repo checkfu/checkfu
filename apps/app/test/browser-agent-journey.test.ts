@@ -194,6 +194,7 @@ it.skipIf(!required && !chrome)(
 			"browser-session-diagnostics",
 			"browser-integration-examples",
 			"browser-schedule-session",
+			"browser-environment-setup",
 		],
 	},
 	async ({ task: test }) => {
@@ -221,6 +222,7 @@ it.skipIf(!required && !chrome)(
 							| { readonly path: string; readonly release: Promise<void>; requested: boolean }
 							| undefined
 						let limitEnvironmentList = false
+						let browserEnvironmentWrites = 0
 						let failingEnvironment: string | undefined
 						const environmentPages: Array<string | null> = []
 						const versionPages: Array<string | null> = []
@@ -228,6 +230,9 @@ it.skipIf(!required && !chrome)(
 						const dashboardFetch: typeof fetch = async (input, init) => {
 							const request = new Request(input, init)
 							const url = new URL(request.url)
+							if (request.method === "POST" && url.pathname === "/v1/environments") {
+								browserEnvironmentWrites += 1
+							}
 							if (request.method === "GET" && url.pathname === `/v1/agents/${agent.id}/versions`) {
 								const cursor = url.searchParams.get("page")
 								versionPages.push(cursor)
@@ -559,9 +564,60 @@ it.skipIf(!required && !chrome)(
 								const originalEnvironment = await other.environments.retrieve(
 									session.environment_id,
 								)
-								const environment = await other.waitForPending(
-									await other.environments.create({ name: "Source workspace" }),
+								await click("a", "Environments")
+								await view("/environments", originalEnvironment.name)
+								await click("a", "New environment")
+								await view("/environments/new", "Network access")
+								await fill("#environment-name", "Source workspace")
+								await evaluate<void>(`
+									(() => {
+										const field = document.getElementById("network-access")
+										field.value = "limited"
+										field.dispatchEvent(new Event("change", { bubbles: true }))
+									})()
+								`)
+								await click("button", "Add host")
+								await fill('[aria-label="Allowed host 1"]', "example.com")
+								const script = "printf '%s' ready > /tmp/source-review-ready"
+								await fill("#environment-setup-script", script)
+								const writesBeforeSetup = browserEnvironmentWrites
+								await fill("#environment-setup-apt", "jq")
+								await view("/environments/new", "Add deb.debian.org to allowed hosts")
+								expect(
+									await evaluate<boolean>(`Array.from(document.querySelectorAll("button")).some(
+										button => button.textContent.trim() === "Create environment" && button.disabled
+									)`),
+								).toBe(true)
+								expect((await other.environments.list()).data.map(({ id }) => id)).toEqual([
+									originalEnvironment.id,
+								])
+								await evaluate<void>('document.querySelector("main form").requestSubmit()')
+								await click("button", "Add host")
+								await fill('[aria-label="Allowed host 2"]', "deb.debian.org")
+								await click("button", "Create environment")
+								const environment = await until(
+									async () =>
+										(await other.environments.list()).data.find(
+											({ name }) => name === "Source workspace",
+										),
+									"the environment created in Chrome",
 								)
+								expect(browserEnvironmentWrites).toBe(writesBeforeSetup + 1)
+								const environmentPath = "/environments/" + environment.id
+								await view(environmentPath, "example.com")
+								await view(environmentPath, script)
+								expect((await other.environments.retrieve(environment.id)).config).toEqual({
+									type: "cloud",
+									networking: {
+										type: "limited",
+										allowed_hosts: ["example.com", "deb.debian.org"],
+										allow_mcp_servers: false,
+										allow_package_managers: false,
+									},
+									setup: { packages: { apt: ["jq"] }, script },
+								})
+								await send("Page.navigate", { url: origin + path })
+								await view(path, "Schedule this session")
 								const firstEnvironmentPage = await other.environments.list({
 									limit: 1,
 									order: "desc",
