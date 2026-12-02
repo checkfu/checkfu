@@ -677,7 +677,8 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "browser-automation-preview",
 		group: "browser",
 		file: suite.automationPreviewBrowser,
-		promise: "Preview the next local firings before saving a schedule that crosses daylight saving",
+		promise:
+			"Draft and preview a schedule that crosses daylight saving before setup, then save it with the first Agent and Environment",
 		surfaces: ["ui"],
 		notApplicable: "The dashboard previews upcoming firings in the unsaved form",
 		boundary:
