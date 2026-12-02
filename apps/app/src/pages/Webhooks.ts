@@ -18,6 +18,9 @@ import { signInSearch } from "../return-to.ts"
 const SetupForm = Component.lazy("WebhookSetupForm", () =>
 	import("./WebhookSetupForm.ts").then(({ WebhookSetupForm }) => WebhookSetupForm),
 )
+const WebhookSigningSecret = Component.lazy("WebhookSigningSecret", () =>
+	import("./WebhookSigningSecret.ts").then(({ WebhookSigningSecret }) => WebhookSigningSecret),
+)
 
 const styles = stylex.create({
 	root: { display: "contents" },
@@ -176,16 +179,22 @@ class ListWebhooks extends Query.InfiniteService<ListWebhooks>()("dashboard/List
 
 class ReadWebhook extends Query.Service<ReadWebhook>()("dashboard/ReadWebhook", {
 	args: { endpoint: Schema.String },
-	success: Schema.Struct({ ...Endpoint.fields, url: Schema.String }),
+	success: Schema.Struct({
+		...Endpoint.fields,
+		url: Schema.String,
+		previousExpiresAt: Schema.NullOr(Schema.String),
+	}),
 	error: ReadFailure,
 	staleTime: 0,
 }) {
 	static readonly layer = this.toLayer(({ endpoint }) =>
 		Effect.tryPromise({
 			try: (signal) =>
-				checkfu.webhooks
-					.retrieve(endpoint, signal)
-					.then((webhook) => ({ ...endpointOf(webhook), url: webhook.url })),
+				checkfu.webhooks.retrieve(endpoint, signal).then((webhook) => ({
+					...endpointOf(webhook),
+					url: webhook.url,
+					previousExpiresAt: webhook.previous_secret_expires_at,
+				})),
 			catch: failure,
 		}),
 	)
@@ -250,6 +259,8 @@ const WebhooksMessage = UiSchema.TaggedEnum({
 	ClickedSendTest: {},
 	ClickedDeliveryAction: { action: DeliveryAction },
 	FinishedDeliveryAction: { error: Schema.NullOr(Schema.String) },
+	OpenedSigningSecret: {},
+	ClosedSigningSecret: {},
 	ClickedEditDestination: {},
 	ClickedCancelDestination: {},
 	ChangedEditedDestination: { value: Schema.String },
@@ -425,6 +436,7 @@ export const Webhooks = Html.component({
 			}),
 		),
 		destinationSaved: Schema.Boolean,
+		showSigningSecret: Schema.Boolean,
 	}),
 	message: WebhooksMessage,
 	restore: false,
@@ -466,6 +478,7 @@ export const Webhooks = Html.component({
 			deliveryActionError: null,
 			editingDestination: null,
 			destinationSaved: false,
+			showSigningSecret: false,
 		}),
 		update: {
 			ClickedAdd: ($) => $.evolve({ settingUp: true }),
@@ -519,6 +532,8 @@ export const Webhooks = Html.component({
 			},
 			FinishedDeliveryAction: ($, { error }) =>
 				$.evolve({ deliveryAction: null, deliveryActionError: error }),
+			OpenedSigningSecret: ($) => $.evolve({ showSigningSecret: true }),
+			ClosedSigningSecret: ($) => $.evolve({ showSigningSecret: false }),
 			ClickedEditDestination: ($) => {
 				const endpoint = Option.getOrUndefined(AsyncResult.value($.queries.endpoint))
 				if (
@@ -615,6 +630,7 @@ export const Webhooks = Html.component({
 				deliveryActionError,
 				editingDestination,
 				destinationSaved,
+				showSigningSecret,
 			},
 		) => {
 			const { props, queries } = h
@@ -778,6 +794,39 @@ export const Webhooks = Html.component({
 											"Could not confirm the test delivery. Check delivery history before sending another test.",
 										])
 									: null,
+								h.section.attrs({ "aria-label": "Signing secret", ...sx(styles.section) }).children(
+									h.h2.attrs(sx(ui.medium)).children("Signing secret"),
+									showSigningSecret
+										? WebhookSigningSecret(h, {
+												key: endpoint.id,
+												props: {
+													endpoint: endpoint.id,
+													previousExpiresAt: endpoint.previousExpiresAt,
+												},
+												onEmit: {
+													Changed: () => WebhooksMessage.ClickedRetryEndpoint(),
+													Closed: () => WebhooksMessage.ClosedSigningSecret(),
+												},
+												fallback: (result) =>
+													AsyncResult.isFailure(result)
+														? Callout(h, "error", [
+																"Could not load the rotation form. Reload the page and try again.",
+															])
+														: Loading(h, "Loading rotation form…"),
+											})
+										: endpoint.previousExpiresAt !== null &&
+											  Date.parse(endpoint.previousExpiresAt) > Date.now()
+											? h.p.children(
+													"The previous secret works until ",
+													Timestamp(h, endpoint.previousExpiresAt),
+													".",
+												)
+											: h.div.children(
+													Button(h, { variant: "outline", size: "sm" })
+														.on("click", WebhooksMessage.OpenedSigningSecret())
+														.children("Rotate signing secret"),
+												),
+								),
 								h.section.attrs({ "aria-label": "Deliveries", ...sx(styles.section) }).children(
 									h.div.attrs(sx(styles.toolbar)).children(
 										h.h2.attrs(sx(ui.medium)).children("Deliveries"),

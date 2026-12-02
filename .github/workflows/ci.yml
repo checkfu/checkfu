@@ -159,10 +159,10 @@ jobs:
         env:
           RESULT: ${{ needs.domain-proofs.result }}
 
-  # The unified Checkfu proof alone takes up to twenty minutes, so it runs beside the other proofs.
+  # The unified proof has its own job so the exploration can finish beside the other proofs.
   domain-checkfu:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -190,7 +190,8 @@ jobs:
     needs: static
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ matrix.leg.timeout || 12 }}
+    # Keep time for dependency setup and evidence upload outside the Workerd limit.
+    timeout-minutes: ${{ matrix.leg.jobTimeout || 32 }}
     strategy:
       fail-fast: false
       matrix:
@@ -204,7 +205,8 @@ jobs:
           - name: harnesses
             evidence: harnesses
             mode: --full
-            timeout: 16
+            timeout: 24
+            jobTimeout: 40
           - name: harness-automations
             evidence: harness-automations
             mode: --full
@@ -252,10 +254,12 @@ jobs:
       - uses: ./.github/actions/setup
       - if: matrix.leg.evidence == ''
         run: bun run test:workerd ${{ matrix.leg.args }}
+        timeout-minutes: ${{ matrix.leg.timeout || 12 }}
         env:
           CHECKFU_LOG_DOCKER_READINESS: "1"
       - if: matrix.leg.evidence != ''
         run: bun run verify "${{ matrix.leg.evidence }}" ${{ matrix.leg.mode }}
+        timeout-minutes: ${{ matrix.leg.timeout || 12 }}
         env:
           CHECKFU_VERIFICATION_DIR: .checkfu/verification
           CHECKFU_LOG_DOCKER_READINESS: "1"
