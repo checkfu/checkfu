@@ -19,6 +19,7 @@ import {
 	triggerDedupeKey,
 } from "./PlatformAutomationTrigger.ts"
 import { FirePlatformAutomation } from "./RunAutomation.command.ts"
+import type { AutomationRevisionConflict } from "./UpdateAutomation.command.ts"
 
 const isPlatformEvent = Schema.is(AutomationPlatformTrigger.fields.event)
 
@@ -72,6 +73,7 @@ export const makePlatformAutomationDispatch = (listing: ListingStore["Service"])
 			}
 			const delivery = { source: "platform", event: event.event_type, body: JSON.stringify(body) }
 			let after: string | undefined
+			let revisionConflict: AutomationRevisionConflict | undefined
 			do {
 				const page = yield* listing.page(
 					{
@@ -83,7 +85,7 @@ export const makePlatformAutomationDispatch = (listing: ListingStore["Service"])
 					},
 					{ after, take: MAX_LIVE_AUTOMATIONS },
 				)
-				yield* Effect.forEach(
+				const conflicts = yield* Effect.forEach(
 					page.entries,
 					Effect.fn(function* ({ id: raw }) {
 						const id = AutomationId.make(raw)
@@ -109,7 +111,7 @@ export const makePlatformAutomationDispatch = (listing: ListingStore["Service"])
 							key === undefined
 								? [event.event_type, "delivery", event.event_id]
 								: [event.event_type, "dedupe", key]
-						yield* automations
+						return yield* automations
 							.send(
 								new FirePlatformAutomation({
 									automation_id: id,
@@ -120,15 +122,22 @@ export const makePlatformAutomationDispatch = (listing: ListingStore["Service"])
 								{ commandId: `platform-event/${JSON.stringify(receipt)}` },
 							)
 							.pipe(
-								Effect.catchTag(
-									["AutomationPlatformTriggerInactive", "AutomationFiringLimitReached"],
-									() => Effect.void,
-								),
+								Effect.as(undefined),
+								Effect.catchTags({
+									AutomationPlatformTriggerInactive: () => Effect.undefined,
+									AutomationFiringLimitReached: () => Effect.undefined,
+									AutomationRevisionConflict: (error) => Effect.succeed(error),
+								}),
 							)
 					}),
-					{ concurrency: 4, discard: true },
+					{ concurrency: 4 },
 				)
+				revisionConflict ??= conflicts.find((conflict) => conflict !== undefined)
 				after = page.cursor ?? undefined
 			} while (after !== undefined)
+			// A retry rechecks the edited subscriber. Already delivered runs keep their command IDs.
+			if (revisionConflict !== undefined) {
+				return yield* revisionConflict
+			}
 		})
 	})

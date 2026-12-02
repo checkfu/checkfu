@@ -50,6 +50,9 @@ import { OpenAutomationSessionDecision } from "@checkfu/domain/Automation/OpenAu
 import { BoundedAgentId, BoundedEnvironmentId } from "@checkfu/domain/Session/AdmitSession.command"
 import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
+import { makePlatformAutomationDispatch } from "@checkfu/domain/Automation/DispatchPlatformAutomations"
+import { LISTED, makeListingStoreMemory } from "@checkfu/domain/Listing/ListingStore"
+import type { ListingStore } from "@checkfu/domain/Listing/ListingStore"
 import { AutomationRunDeadline } from "@checkfu/domain/Automation/AutomationRunDeadline"
 import { AutomationRunControl } from "@checkfu/domain/Automation/AutomationRunControl.aggregate"
 import {
@@ -1249,6 +1252,87 @@ it(
 					expect((yield* createStore("platform-trigger-removed")).status).toBe(201)
 					yield* platform.control.drain
 					expect((yield* call(apiFetch, "GET", path)).body).toMatchObject({ run_count: 1 })
+				}),
+			platform,
+		)
+	},
+)
+
+it(
+	"delivers a platform event past a stale subscriber and safely retries it",
+	{ timeout: 60_000 },
+	() => {
+		const now = Date.parse(NOW)
+		const platform = InMemory.make({ now: () => now })
+		return run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const { agentId, environmentId } = yield* prerequisites(apiFetch)
+					const create = (name: string) =>
+						call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+							name,
+							agent: agentId,
+							environment_id: environmentId,
+							initial_events: message("Observe."),
+							platform_triggers: [{ event: "memory_store.created" }],
+							start: "finish",
+							nodes: { finish: { type: "end", result: name } },
+						})
+					const racing = yield* create("Racing subscriber")
+					const healthy = yield* create("Healthy subscriber")
+					expect([racing.status, healthy.status]).toEqual([201, 201])
+					const views = yield* AutomationView
+					const reference = Automation.ref(AutomationId.make(racing.body.id))
+					const stale = yield* views.get(reference).pipe(Effect.orDie)
+					expect(Option.isSome(stale)).toBe(true)
+					const updated = yield* call<AutomationBody>(
+						apiFetch,
+						"POST",
+						`/v1/automations/${racing.body.id}`,
+						{ description: "Edited while the event is being dispatched." },
+					)
+					expect(updated.status).toBe(200)
+					expect(updated.body.revision).toBeGreaterThan(racing.body.revision)
+					const listing = makeListingStoreMemory()
+					yield* listing.record(
+						[racing.body.id, healthy.body.id].map((id, index) => ({
+							kind: "automation",
+							id,
+							created_at: now - 2 + index,
+							agent_id: null,
+							status: LISTED,
+						})),
+					)
+					const inventory: ListingStore["Service"] = {
+						...listing,
+						page: (filter, page) => listing.page(filter, { ...page, take: 1 }),
+					}
+					const publication = {
+						event_id: "evt_memory_store_created_retry",
+						event_type: "memory_store.created",
+						resource_type: "memory_store",
+						resource_id: "mem_platform_retry",
+						occurred_at: now,
+					} as const
+					const dispatch = makePlatformAutomationDispatch(inventory)
+					const lagging = yield* dispatch.pipe(
+						Effect.provideService(AutomationView, {
+							...views,
+							get: (target, options) =>
+								target.id === reference.id ? Effect.succeed(stale) : views.get(target, options),
+						}),
+					)
+					const failure = yield* lagging(publication).pipe(Effect.flip, Effect.orDie)
+					expect(failure).toMatchObject({ _tag: "AutomationRevisionConflict" })
+					const automations = yield* Automation
+					const runCount = (id: string) =>
+						automations.get(AutomationId.make(id)).pipe(Effect.map(({ runs }) => runs))
+					expect(yield* runCount(racing.body.id)).toBe(0)
+					expect(yield* runCount(healthy.body.id)).toBe(1)
+
+					yield* (yield* dispatch)(publication).pipe(Effect.orDie)
+					expect(yield* runCount(racing.body.id)).toBe(1)
+					expect(yield* runCount(healthy.body.id)).toBe(1)
 				}),
 			platform,
 		)
