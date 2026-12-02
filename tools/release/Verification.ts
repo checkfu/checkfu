@@ -1132,10 +1132,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		file: suite.browserAuth,
 		expectedCases: 4,
 		promise:
-			"Keep sign-in destinations and drafts, retry a stalled session check after browser history restoration, and return to an Artifact after either protected read asks for sign-in",
+			"Recover from a wrong deployment key without losing the sign-in destination, preserve drafts during revalidation, and return to an Artifact after protected reads ask for sign-in",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome, built dashboard and signed-cookie Worker; controlled revalidation delay and independent 401 responses at historical manifest and latest file reads",
+			"Chrome, built dashboard and signed-cookie Worker; independent cookie status and API dispatch checks after a wrong key, a controlled revalidation delay, and protected Artifact reads",
 		notApplicable: "Sign-in navigation and in-progress dashboard drafts belong to the browser",
 	},
 	{
