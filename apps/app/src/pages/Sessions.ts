@@ -81,7 +81,7 @@ class ListSessions extends Query.Service<ListSessions>()("dashboard/ListSessions
 			try: (signal) =>
 				apiRequest("sessions.list", {
 					query: {
-						limit: 100,
+						limit: 25,
 						order: "desc",
 						...(page === undefined ? {} : { page }),
 						...(status === undefined ? {} : { statuses: [status] }),

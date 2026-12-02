@@ -1256,7 +1256,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Find the conversation and session tools across viewport sizes, then open an agent’s session history and return to the same filtered results",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome checks the conversation at desktop and narrow widths. Production HTTP lists two versions of one agent and a different agent, and limiting the page to one entry exercises the real cursor.",
+			"Chrome checks desktop and narrow conversation layouts. The production list opens with 25 sessions and uses a real cursor to find the oldest session. Separate saved Agent revisions verify that the history and return path keep their filters.",
 		notApplicable: "The session breadcrumb and browser URL belong to the dashboard",
 	},
 	{
