@@ -75,7 +75,9 @@ export class DurableHarnessSession extends Cloudflare.DurableObject<
 >()("DurableHarnessSession") {}
 
 const hasNativeVision = (request: HarnessTurnRequest) =>
-	(request.harness === "codex" || request.harness === "claude-code") &&
+	(request.harness === "codex" ||
+		request.harness === "claude-code" ||
+		request.harness === "opencode") &&
 	providerModelHasVision(request.provider, request.modelId)
 
 export const DurableHarnessSessionLive = DurableHarnessSession.make(
@@ -343,6 +345,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 								const { openOpenCode } = await import("./OpenCode.ts")
 								return openOpenCode({
 									...host,
+									imageInput: nativeVision,
 									...managedTransport,
 									apiKey: managed
 										? MANAGED_API_KEY
