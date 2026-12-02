@@ -54,11 +54,28 @@ it.skipIf(!required && !chrome)(
 								runWrites++
 								runPath = path + "s"
 							}
-							if (request.method === "GET" && path === runPath && response.ok) {
+							if (
+								request.method === "GET" &&
+								path === runPath &&
+								!new URL(request.url).searchParams.has("status") &&
+								response.ok
+							) {
 								historyReads++
 								if (historyReads === 1) {
 									await response.body?.cancel()
 									return Response.json({ data: [], next_page: null })
+								}
+								if (historyReads === 2) {
+									await response.body?.cancel()
+									const automation = path.slice("/v1/automations/".length, -"/runs".length)
+									const run = await until(async () => {
+										const runs = await client.automations.runs.list(automation)
+										return runs.data.find(({ session_id }) => session_id !== null)
+									}, "the newest run for the delayed history response")
+									return Response.json({
+										data: [{ ...run, status: "queued", session_id: null }],
+										next_page: null,
+									})
 								}
 							}
 							return response
@@ -338,7 +355,7 @@ it.skipIf(!required && !chrome)(
 									"automatic run history refresh",
 								)
 								expect(runWrites).toBe(1)
-								expect(historyReads).toBeGreaterThanOrEqual(2)
+								expect(historyReads).toBeGreaterThanOrEqual(3)
 								expect(
 									await evaluate<string>(
 										`document.querySelector(${JSON.stringify(runFilter)}).value`,

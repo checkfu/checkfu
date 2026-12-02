@@ -98,7 +98,7 @@ const Message = UiSchema.TaggedEnum({
 	Link: { href: Schema.String },
 	Retry: {},
 	RefreshRuns: {},
-	RunsUpdated: { runs: Schema.Array(Schema.Finite) },
+	RunsUpdated: { settled: Schema.Array(Schema.Finite) },
 	MoreRuns: {},
 	OpenPath: { id: Schema.String },
 	FilterRuns: { status: Schema.NullOr(AutomationRunStatus) },
@@ -120,6 +120,7 @@ type Message = typeof Message.Type
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 const runFilter = (id: string, status: AutomationRunStatus | null) =>
 	status === null ? { id } : { id, status }
+const runIsInProgress = (status: AutomationRunStatus) => status === "queued" || status === "running"
 const automationHref = (id: string) => `/automations/${encodeURIComponent(id)}`
 const skipReason = (step: AutomationRunStep | undefined) =>
 	step === undefined
@@ -192,7 +193,7 @@ class Rerun extends Command.Service<Rerun>()("dashboard/RerunAutomation", {
 				const result = await checkfu.automations.rerun(replay.runId, replay.key, replay.start)
 				return Message.Changed({
 					action: "run",
-					queuedRun: result.listed === null ? result.run : null,
+					queuedRun: result.run,
 				})
 			} catch (error) {
 				return Message.Failed({ message: errorMessage(error), signedOut: isSignedOut(error) })
@@ -297,7 +298,12 @@ export const Automation = Html.component({
 				model.edit === null ? runFilter(props.id, model.runStatus) : undefined,
 			dropPrevious: true,
 			onChange: (result) =>
-				Message.RunsUpdated({ runs: valueOf(result)?.items.map(({ run }) => run) ?? [] }),
+				Message.RunsUpdated({
+					settled:
+						valueOf(result)?.items.flatMap(({ run, status }) =>
+							runIsInProgress(status) ? [] : [run],
+						) ?? [],
+				}),
 		},
 		pinnedAgent: {
 			query: GetAgent,
@@ -350,7 +356,9 @@ export const Automation = Html.component({
 				model.runStatus === null &&
 				model.edit === null &&
 				errorOf(queries.runs)?.signedOut !== true &&
-				valueOf(queries.runs)?.items.some(({ run }) => run === model.queuedRun) !== true &&
+				valueOf(queries.runs)?.items.some(
+					({ run, status }) => run === model.queuedRun && !runIsInProgress(status),
+				) !== true &&
 				Subscription.make("automation-run-visibility", [props.id, model.queuedRun], () =>
 					Stream.fromIterable([500, 1000, 2000, 4000, 8000]).pipe(
 						Stream.mapEffect((delay) => Effect.sleep(delay).pipe(Effect.as(Message.RefreshRuns()))),
@@ -362,8 +370,8 @@ export const Automation = Html.component({
 			Retry: ($) => $.run(ReloadAutomation.make($.props)),
 			RefreshRuns: ($) =>
 				$.run(ReloadAutomationRuns.make(runFilter($.props.id, $.model.runStatus))),
-			RunsUpdated: ($, { runs }) =>
-				$.model.queuedRun !== null && runs.includes($.model.queuedRun)
+			RunsUpdated: ($, { settled }) =>
+				$.model.queuedRun !== null && settled.includes($.model.queuedRun)
 					? $.evolve({ queuedRun: null })
 					: $.model,
 			MoreRuns: ($) => $.loadMore("runs"),
@@ -577,10 +585,7 @@ export const Automation = Html.component({
 															`/sessions/${encodeURIComponent(session_id)}`,
 															shortId(session_id),
 														),
-												archived ||
-													status === "queued" ||
-													status === "running" ||
-													status === "waiting"
+												archived || runIsInProgress(status) || status === "waiting"
 													? null
 													: Button(h, { size: "sm", variant: "outline" })
 															.disabled(busy)
@@ -600,7 +605,7 @@ export const Automation = Html.component({
 										heading: "Waiting step",
 										cell: ({ id, wait, status }) => {
 											if (wait === undefined) {
-												return status !== "queued" && status !== "running"
+												return !runIsInProgress(status)
 													? "—"
 													: Button(h, { size: "sm", variant: "outline" })
 															.disabled(busy)

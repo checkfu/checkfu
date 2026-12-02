@@ -879,6 +879,55 @@ it("refuses to archive a changed automation until the operator sees its new revi
 	}
 })
 
+it("refreshes a queued run until its session link is available", async () => {
+	const queued = {
+		id: "arun_auto_1_1",
+		type: "automation_run",
+		automation_id: automation.id,
+		run: 1,
+		status: "queued",
+		steps: [],
+		trigger: { type: "manual" },
+		agent: automation.agent,
+		session_id: null,
+		error: null,
+		created_at: automation.created_at,
+	} satisfies JsonAutomationRun
+	let accepted = false
+	let ready = false
+	const sent = stubApi(({ method, path }) => {
+		if (method === "POST" && path === endpoint + "/run") {
+			accepted = true
+			return { status: 202, body: { id: queued.id, run: queued.run } }
+		}
+		if (path === endpoint + "/runs/1") {
+			return { body: queued }
+		}
+		if (path.startsWith(endpoint + "/runs?") && accepted) {
+			const run = ready ? { ...queued, status: "started", session_id: "sess_auto_1_1" } : queued
+			return { body: { data: [run], next_page: null } }
+		}
+		return { body: path === endpoint ? automation : emptyPage }
+	})
+	const page = await openAutomation()
+	try {
+		await page.findByText("No runs yet.")
+		await click(button(page.container, "Run now"))
+		await page.findByRole("cell", { name: "Queued" })
+		ready = true
+		await waitFor(
+			() =>
+				expect(page.container.querySelector('a[href="/sessions/sess_auto_1_1"]')).not.toBeNull(),
+			{ timeout: 3000 },
+		)
+		expect(sent.filter(({ method }) => method === "POST").map(({ path }) => path)).toEqual([
+			endpoint + "/run",
+		])
+	} finally {
+		await page.unmount()
+	}
+})
+
 it("reuses the manual run key after a lost reply and gives each later run its own key", async () => {
 	const page = await editor({ openEditor: false })
 	const firstReply = Promise.withResolvers<void>()

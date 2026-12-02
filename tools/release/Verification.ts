@@ -751,7 +751,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		notApplicable: "The dashboard previews unsaved firings and updates visible run history",
 		boundary:
-			"Chrome checks exact firings across daylight saving, invalid dates and timezones, elapsed one-time schedules, and refresh of filtered run history. Independent HTTP reads verify the persisted schedules, the preserved task, and the linked Session after one run with a stale initial history read.",
+			"Chrome checks exact firings across daylight saving, invalid dates and timezones, elapsed one-time schedules, and refresh of filtered run history. Independent HTTP reads verify the persisted schedules, the preserved task, and the linked Session after the run first appears as queued.",
 	},
 	{
 		id: "browser-automation-workflow",
