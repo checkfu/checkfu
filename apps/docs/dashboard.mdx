@@ -22,7 +22,7 @@ Upload Files directly from the New Session or Automation form. Files are mounted
 
 Open **Choose a saved File** to attach an earlier upload or Session output. The list shows the File ID, size, and origin so you can tell same-name Files apart.
 
-Open **Webhooks** to inspect registered endpoints and their delivery attempts. Use the [CLI](/reference/cli) or [HTTP API](/reference/http-api) to register, rotate, or redeliver.
+Open **Webhooks** to register endpoints, send test deliveries, inspect delivery attempts, and rotate signing secrets. See [Register in the Dashboard](/concepts/webhooks#register-in-the-dashboard), [Recover from a redirect](/concepts/webhooks#recover-from-a-redirect), and [Rotate the signing secret](/concepts/webhooks#rotate-the-signing-secret). Use the CLI or HTTP API to [redeliver a historical event](/concepts/webhooks#delivery).
 
 **Export as code** downloads `agents/<name>.md` and a `checkfu-lock.json`. Unzip it into a new directory. The included lock tracks only the exported Agent. Connect the CLI to the deployment in the lock and run `checkfu apply . --dry-run` from that directory. See [Agents as code](/guides/agents-as-code).
 
