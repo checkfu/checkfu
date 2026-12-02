@@ -1481,7 +1481,7 @@ export const AutomationRunResource = Schema.Struct({
 	run: PositiveInt,
 	status: AutomationRunStatus.annotate({
 		description:
-			"started: the run opened its session. succeeded: the workflow reached an end node. skipped: it followed a stop exit. failed: a step could not run.",
+			"`queued` means the run was accepted. `running` means the workflow is executing steps. `waiting` means it paused for a delay, approval, or signal. `started` means the run opened its Session. `succeeded` means the workflow reached an end node. `skipped` means it followed a stop exit. `cancelled` means the run ended on request. `failed` means the run could not proceed.",
 	}),
 	wait: Schema.optionalKey(
 		Schema.Struct({
