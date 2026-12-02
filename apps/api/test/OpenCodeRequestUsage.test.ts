@@ -2,6 +2,7 @@ import { expect, it, vi } from "vitest"
 import { makeHarnessUsageReceipts } from "../src/Harness/HarnessUsageReceipts.ts"
 import { openCodeRequestUsage } from "../src/Harness/OpenCodeRequestUsage.ts"
 import type { HarnessTurnRequest } from "../src/Harness/TurnContract.ts"
+import { ModelSpendRefused } from "../src/Pi/ModelUsageCalls.ts"
 import type { ModelUsageRecorder } from "../src/Pi/ModelUsageCalls.ts"
 
 const endpoint = new URL("https://provider.test/v1/messages")
@@ -51,6 +52,30 @@ const openTransport = (
 	})
 const transport = (record: ModelUsageRecorder, storage = receiptStorage(), turns = [owner]) =>
 	openTransport(makeHarnessUsageReceipts(storage, record).openCode, turns)
+
+it("returns a terminal refusal and releases the unadmitted receipt when spending is blocked", async () => {
+	const storage = receiptStorage()
+	const begin = vi.fn(async () => {
+		throw new ModelSpendRefused({ reason: "budget_unavailable" })
+	})
+	const settle = vi.fn(async () => {})
+	const fetcher = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response())
+	try {
+		const relay = transport({ begin, settle }, storage)
+		for (const response of [await relay.fetch(request()), await relay.fetch(request())]) {
+			expect(response.status).toBe(403)
+			expect(response.headers.get("x-should-retry")).toBe("false")
+		}
+		expect(begin).toHaveBeenCalledOnce()
+		expect(fetcher).not.toHaveBeenCalled()
+		expect(settle).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ close_unadmitted: true }),
+		)
+		expect(storage.kv.get(receiptKey)).toBeUndefined()
+	} finally {
+		fetcher.mockRestore()
+	}
+})
 
 it("persists the receipt before admission, dispatch, and final acknowledgement", async () => {
 	const storage = receiptStorage()

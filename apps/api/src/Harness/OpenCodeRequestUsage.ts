@@ -5,11 +5,17 @@ import { emptyTokenCounts } from "@checkfu/domain/Usage/UsageTypes"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import type { SessionRequest } from "@opencode/plugin/promise/session"
+import { isModelSpendRefused } from "../Pi/ModelUsageCalls.ts"
 import type { SettleUsageInput } from "../Pi/ModelUsageCalls.ts"
 import type { HarnessTurnRequest } from "./TurnContract.ts"
 import { readNativeBody } from "./Native/NativeBody.ts"
 import { openCodeOperationOf } from "./OpenCodeToolPauses.ts"
-import { meteredModelStream, modelRequestCost, providerModelPrice } from "./ProviderModelUsage.ts"
+import {
+	meteredModelStream,
+	modelRequestCost,
+	modelSpendRefusalResponse,
+	providerModelPrice,
+} from "./ProviderModelUsage.ts"
 import type { ProviderTokenCounts } from "./ProviderModelUsage.ts"
 import { cancelledRequest } from "./ProviderUsageReceipts.ts"
 import type { makeProviderUsageReceipts } from "./ProviderUsageReceipts.ts"
@@ -36,7 +42,9 @@ export const openCodeRequestUsage = (options: {
 	const session_id = SessionId.make(options.session)
 	const { receipts } = options
 	let inFlight = false
-	let failedSegment: string | undefined
+	let failedSegment:
+		| { readonly message: string; readonly kind: "budget" | "accounting" }
+		| undefined
 	const scheduleRecovery = async () => {
 		try {
 			await options.scheduleRecovery()
@@ -91,7 +99,11 @@ export const openCodeRequestUsage = (options: {
 					throw new Error("OpenCode's model request lost its turn before dispatch.")
 				}
 			}
-			if (inFlight || failedSegment === message) {
+			const previousFailure = failedSegment?.message === message ? failedSegment.kind : undefined
+			if (previousFailure === "budget") {
+				return modelSpendRefusalResponse()
+			}
+			if (inFlight || previousFailure !== undefined) {
 				throw new Error("OpenCode could not account for another request in this turn segment.")
 			}
 			delete payload["metadata"]
@@ -144,16 +156,20 @@ export const openCodeRequestUsage = (options: {
 					assertActive,
 				)
 			} catch (error) {
-				failedSegment = message
+				const kind = isModelSpendRefused(error) ? "budget" : "accounting"
+				failedSegment = { message, kind }
 				await recover().catch(() => undefined)
 				inFlight = false
+				if (kind === "budget") {
+					return modelSpendRefusalResponse()
+				}
 				throw error
 			}
 			const settle = (counts?: ProviderTokenCounts) =>
 				(settlement ??= receipts
 					.settle(receiptOf(counts))
 					.catch(async (error: unknown) => {
-						failedSegment = message
+						failedSegment = { message, kind: "accounting" }
 						await scheduleRecovery()
 						throw error
 					})
