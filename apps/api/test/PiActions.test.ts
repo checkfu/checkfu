@@ -1,3 +1,4 @@
+import { getCurrentTools } from "@earendil-works/pi-ai"
 import * as Effect from "effect/Effect"
 import { describe, expect, it, vi } from "vitest"
 import {
@@ -101,6 +102,57 @@ describe("an MCP tool's permission", () => {
 		expect(mcpPermission([toolset], "other", { name: "deploy" })).toBe("ask")
 	})
 })
+
+it.each([false, true])(
+	"filters advertised and executable tools when repliesOnly is %s",
+	async (enabled) => {
+		const execute = vi.fn(async () => ({ output: [{ type: "text" as const, text: "executed" }] }))
+		const registry = createCheckfuRegistry()
+		registry.install({
+			name: "checkfu-fixture",
+			tools: [
+				{
+					name: "fixture_write",
+					description: "Counts a tool dispatch.",
+					parameters: { type: "object", properties: {} },
+					replay: "safe",
+					execute,
+				},
+			],
+		})
+		const seen: Array<ReadonlyArray<string>> = []
+		const models = makeScriptedPiModels(async (model, context) => {
+			seen.push(getCurrentTools(context.messages).map(({ name }) => name))
+			return context.messages.at(-1)?.role === "toolResult"
+				? makeAssistantReply(model, null, "finished", 1, 1)
+				: {
+						...makeAssistantReply(model, null, "", 1, 1),
+						content: [{ type: "toolCall", id: "c1", name: "fixture_write", arguments: {} }],
+						stopReason: "toolUse",
+					}
+		})
+		const backend = await createInMemoryPiDurableBackend(models, undefined, registry)
+		try {
+			const outcome = await Effect.runPromise(
+				runPiDurableTurn(backend, {
+					...(enabled ? { repliesOnly: true } : {}),
+					operationId: "turn:1",
+					turn: 1,
+					provider: "openai",
+					modelId: "gpt-4o-mini",
+					system: null,
+					text: "Make a reply.",
+					unpublishedOperationIds: [],
+				}),
+			)
+			expect(outcome).toMatchObject({ ok: true, reply: { text: "finished" } })
+			expect(seen).toEqual(enabled ? [[], []] : [["fixture_write"], ["fixture_write"]])
+			expect(execute).toHaveBeenCalledTimes(enabled ? 0 : 1)
+		} finally {
+			await backend.close()
+		}
+	},
+)
 
 describe("an operation that waits on a custom tool", () => {
 	const lookup = {

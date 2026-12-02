@@ -3,7 +3,9 @@ title: "Tools"
 description: "Built-in tools, MCP servers, OpenAPI toolsets, and custom tools your application runs."
 ---
 
-Every agent has built-in tools for its workspace, Linux machine, and Artifacts. You can attach MCP servers, import operations from an OpenAPI document, and declare custom tools that your application executes.
+Agents have built-in tools for their workspace, Linux machine, and Artifacts by default. You can attach MCP servers, import operations from an OpenAPI document, and declare custom tools that your application executes.
+
+For a text-only Pi Agent, set `replies_only: true` when creating or updating it. Sessions pinned to that Agent version omit all tools from provider requests and refuse tool dispatch. Other harnesses refuse the option, and a Session pinned to a replies-only Agent cannot select a different harness. Set `replies_only: false` when updating the Agent to restore tools for new Sessions. An empty `tools` list keeps the default built-ins.
 
 ## Built-in tools
 

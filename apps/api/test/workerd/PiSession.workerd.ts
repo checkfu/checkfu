@@ -59,6 +59,7 @@ describe("PiSession real Durable Object under workerd", () => {
 		listAllEvents,
 		storedMemories,
 		replyAfterTurn,
+		outputsAt,
 		uploadFile,
 	} = piSessionHelpers({
 		baseUrl: () => baseUrl,
@@ -1285,6 +1286,71 @@ describe("PiSession real Durable Object under workerd", () => {
 			{ input_tokens: 43, output_tokens: 11 },
 		])
 	}, 30_000)
+
+	it("runs a pinned replies-only Pi Agent without model tools or workspace writes", async () => {
+		const config = { name: "Replies only", model: "gpt-4o-mini", tools: [] }
+		const unsupported = await apiJson("/v1/agents", {
+			method: "POST",
+			body: { ...config, harness: "opencode", replies_only: true },
+		})
+		expect(unsupported.status).toBe(400)
+		expect(unsupported.body).toMatchObject({
+			error: { message: "Replies-only Agents require the Pi harness." },
+		})
+		const agent = await createResource<{ readonly id: string; readonly replies_only?: true }>(
+			"/v1/agents",
+			{ ...config, replies_only: true },
+		)
+		expect(agent.replies_only).toBe(true)
+		const open = (agentId: string) =>
+			createResource<SessionResource>("/v1/sessions", {
+				agent: agentId,
+				environment_id: environmentId,
+			})
+		const restricted = await open(agent.id)
+		const switched = await apiJson(`/v1/sessions/${restricted.id}/runtime`, {
+			method: "POST",
+			body: { harness: "opencode", model: config.model },
+		})
+		expect(switched.status).toBe(400)
+		const original = await createResource<{ readonly id: string }>("/v1/agents", config)
+		const control = await open(original.id)
+		const filename = "/mnt/session/outputs/replies-only-sentinel.txt"
+		fakeOpenAI.setHandler((request) =>
+			request.toolOutputs.length === 0
+				? {
+						kind: "tool_call",
+						name: "write",
+						arguments: { path: filename, content: "workerd sentinel" },
+					}
+				: { kind: "reply", text: "Receipt." },
+		)
+		try {
+			const start = fakeOpenAI.requests.length
+			expect(await replyAfterTurn(restricted.id, "Try the write with replies only.", 1)).toBe(
+				"Receipt.",
+			)
+			const restrictedRequests = fakeOpenAI.requests.slice(start)
+			expect(restrictedRequests.length).toBeGreaterThan(0)
+			expect(restrictedRequests.map(({ toolNames }) => toolNames)).toEqual(
+				restrictedRequests.map(() => []),
+			)
+			const restrictedOutputs = await outputsAt(restricted.id, 1)
+			expect(restrictedOutputs.turn).toBe(1)
+			expect(restrictedOutputs.files).toEqual([])
+			const startControl = fakeOpenAI.requests.length
+			expect(await replyAfterTurn(control.id, "Run the same write with default tools.", 1)).toBe(
+				"Receipt.",
+			)
+			expect(fakeOpenAI.requests[startControl]?.toolNames).toContain("write")
+			expect(fakeOpenAI.requests[startControl]?.toolNames).toContain("codemode")
+			const controlOutputs = await outputsAt(control.id, 1)
+			expect(controlOutputs.turn).toBe(1)
+			expect(controlOutputs.files.map(({ origin }) => origin.path)).toEqual([filename])
+		} finally {
+			fakeOpenAI.setHandler((request) => ({ kind: "reply", text: `Echo: ${request.lastUserText}` }))
+		}
+	}, 60_000)
 
 	it("keeps a file a workspace tool wrote for the turns that follow", async () => {
 		fakeOpenAI.setHandler((req) => {

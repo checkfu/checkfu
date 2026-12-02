@@ -71,6 +71,11 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							maxLength: 256,
 							description: "Human-readable agent name",
 						},
+						replies_only: {
+							type: "boolean",
+							description:
+								"Run Pi turns without advertising or executing tools. Defaults to false.",
+						},
 						harness: {
 							type: "string",
 							enum: [
@@ -953,6 +958,11 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							minLength: 1,
 							maxLength: 256,
 							description: "Updated agent name",
+						},
+						replies_only: {
+							type: "boolean",
+							description:
+								"Run Pi turns without advertising or executing tools. Defaults to false.",
 						},
 						harness: {
 							type: "string",

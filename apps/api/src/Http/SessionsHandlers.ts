@@ -1098,6 +1098,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const sessionId = params.session_id
 					const current = yield* existing(sessionId)
 					const agent = yield* resolvePinnedAgent(current.agent_id, current.agent_version)
+					if (agent.replies_only === true && harness !== "pi") {
+						return yield* reject(400, "Replies-only Agents require the Pi harness.")
+					}
 					const conflict = managedModelToolConflict(harness, model.id, agent.tools)
 					if (conflict !== null) {
 						return yield* reject(400, conflict)

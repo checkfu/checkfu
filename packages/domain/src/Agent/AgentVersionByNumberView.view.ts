@@ -29,6 +29,7 @@ export const AgentVersionSnapshot = Schema.Struct({
 	version: PositiveInt,
 	name: AgentName,
 	harness: NonEmptyString,
+	replies_only: Schema.optionalKey(Schema.Boolean),
 	model: AgentModel,
 	system: Schema.NullOr(AgentSystem),
 	description: Schema.NullOr(AgentDescription),
@@ -40,7 +41,7 @@ export const AgentVersionSnapshot = Schema.Struct({
 export type AgentVersionSnapshot = typeof AgentVersionSnapshot.Type
 
 export class AgentVersionByNumberView extends Domain.View("AgentVersionByNumberView", {
-	version: 11,
+	version: 12,
 	from: [Agent],
 	key: AgentVersionLookupId,
 	keyOf: {
@@ -59,6 +60,7 @@ export class AgentVersionByNumberView extends Domain.View("AgentVersionByNumberV
 				version: e.version,
 				name: e.name,
 				harness: e.harness,
+				...(e.replies_only === undefined ? {} : { replies_only: e.replies_only }),
 				model: e.model,
 				system: e.system,
 				description: e.description,
@@ -75,6 +77,7 @@ export class AgentVersionByNumberView extends Domain.View("AgentVersionByNumberV
 				version: e.version,
 				name: e.name,
 				harness: e.harness,
+				...(e.replies_only === undefined ? {} : { replies_only: e.replies_only }),
 				model: e.model,
 				system: e.system,
 				description: e.description,
