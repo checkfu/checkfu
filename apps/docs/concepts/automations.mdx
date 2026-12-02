@@ -60,6 +60,23 @@ Updates replace a resource or credential list when you supply it and retain the 
 
 By default an Automation refuses custom tool calls. Set `custom_tools: "wait"` if your application will answer them. Read the Session's `session.status_idle` event for `stop_reason.type` equal to `requires_action`, then send `user.custom_tool_result`. MCP tools that need a person's approval are refused in Automation Sessions. [Handle tool calls](/guides/add-an-agent-to-your-app#handle-tool-calls)
 
+### Model spend limits
+
+Configure model spend limits on individual Sessions. When an Automation opens a Session with its saved initial message, the first managed model request can be admitted before you update the Session's limit. A limit update applies only to requests admitted after it takes effect. To check the limit from the first request, create the Session directly and supply the limit with the initial message.
+
+```sh
+checkfu sessions create --agent "$AGENT_ID" --environment-id "$ENVIRONMENT_ID" \
+  --model-spend-limit-micro-usd 250000 <<'JSON'
+{
+  "initial_events": [
+    { "type": "user.message", "content": [{ "type": "text", "text": "Write the morning report." }] }
+  ]
+}
+JSON
+```
+
+This example sets a limit of $0.25. A request already in flight can bring the total above the limit. Set the limit to zero to block new managed requests. See [Session model spend limits](/concepts/sessions#set-a-model-spend-limit) for usage receipts and recovery after a spend stop.
+
 ## Conditions and decisions
 
 Add `start` and `nodes` to control whether a delivery opens a Session. An `if` node follows its first matching case, then falls back to `else`. A `decide` node sends its rendered `input` and typed question to TypeSafe System One. Set `provider_credential_id` on a decision or configure `TYPESAFE_API_KEY` for the deployment. Checkfu sends the fields named in `input`, the question, and any criteria you write.

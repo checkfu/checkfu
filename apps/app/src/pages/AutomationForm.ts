@@ -926,6 +926,9 @@ export const AutomationForm = Html.component({
 							),
 							model.error === null ? null : Callout(h, "error", [model.error]),
 							h.div.attrs(sx(styles.buttonBar)).children(
+								h.span
+									.attr("role", "status")
+									.children(model.pending && model.receipt === null ? "Saving…" : ""),
 								Button(h, { type: "submit" })
 									.disabled(!state.canSubmit)
 									.children(
