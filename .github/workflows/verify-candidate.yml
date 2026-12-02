@@ -111,7 +111,8 @@ jobs:
     needs: packages
     runs-on: ubuntu-latest
     # Chrome journeys build and open independent Workerd stages before reporting.
-    timeout-minutes: ${{ (matrix.group == 'browser' || matrix.group == 'harnesses' || matrix.group == 'provider-turns') && 16 || 10 }}
+    # The harness group runs real runtimes, including container startup and recovery.
+    timeout-minutes: ${{ matrix.group == 'harnesses' && 24 || (matrix.group == 'browser' || matrix.group == 'provider-turns') && 16 || 10 }}
     strategy:
       fail-fast: false
       matrix:
