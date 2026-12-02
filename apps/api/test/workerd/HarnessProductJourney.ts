@@ -203,7 +203,13 @@ const handoffSteps: ReadonlyArray<Step> = [
 			code: `
 				const report = load("handoff-report")
 				if (report?.status !== "ready" || report.count !== 42) throw new Error("Missing saved report.")
-				return "Saved report has " + report.count + " entries."
+				report.count = 1
+				const original = load("handoff-report")
+				if (original.count !== 42) throw new Error("Loaded report was not a copy.")
+				store("handoff-report-draft", report)
+				report.count = 2
+				if (load("handoff-report-draft").count !== 1) throw new Error("Saved draft was not a snapshot.")
+				return "Saved report has " + original.count + " entries."
 			`,
 		},
 		expected: "Saved report has 42 entries.",
