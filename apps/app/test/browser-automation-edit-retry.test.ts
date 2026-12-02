@@ -48,6 +48,7 @@ it.skipIf(!required && !chrome)(
 							),
 						)
 						const writes: Array<number> = []
+						const releaseFirstSave = Promise.withResolvers<void>()
 						const dashboardFetch: typeof fetch = async (input, init) => {
 							const request = new Request(input, init)
 							const response = await apiFetch(request)
@@ -57,6 +58,7 @@ it.skipIf(!required && !chrome)(
 							) {
 								writes.push(response.status)
 								if (writes.length === 1 && response.ok) {
+									await releaseFirstSave.promise
 									await response.body?.cancel()
 									return Response.json(
 										{ error: { type: "service_unavailable", message: "The save reply was lost." } },
@@ -116,8 +118,37 @@ it.skipIf(!required && !chrome)(
 								await click("Edit")
 								const desired = "Weekly reading review"
 								await rename(desired)
-								await click("Save")
+								try {
+									await click("Save")
+									await until(
+										() => Promise.resolve(writes.length === 1),
+										"the automation change to reach the server",
+									)
+									expect(
+										await evaluate(`(() => {
+											const field = ${name}
+											const form = field?.form
+											const buttons = [...(form?.querySelectorAll("button") ?? [])]
+											const save = buttons.find(button => button.textContent.trim() === "Save")
+											const status = save?.parentElement?.querySelector('[role="status"]')
+											return {
+												draft: field?.value,
+												status: status?.getClientRects().length ? status.innerText : null,
+												saveDisabled: save?.matches(":disabled"),
+												cancelDisabled: buttons.find(button => button.textContent.trim() === "Cancel")?.matches(":disabled"),
+											}
+										})()`),
+									).toEqual({
+										draft: desired,
+										status: "Saving…",
+										saveDisabled: true,
+										cancelDisabled: true,
+									})
+								} finally {
+									releaseFirstSave.resolve()
+								}
 								await contains("The save reply was lost.")
+								expect(await evaluate(`${name}?.value`)).toBe(desired)
 								await expect
 									.poll(async () => (await owner.automations.retrieve(automation.id)).revision)
 									.toBe(automation.revision + 1)
