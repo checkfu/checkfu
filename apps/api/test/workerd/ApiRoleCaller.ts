@@ -199,6 +199,14 @@ export default ApiRoleCaller.make(
 					return HttpServerResponse.fromWeb(response)
 				}
 				const session = url.searchParams.get("session_id") ?? ""
+				if (pathname === "/memory-file") {
+					const name = url.searchParams.get("store") ?? ""
+					const file = url.searchParams.get("path") ?? ""
+					return HttpServerResponse.jsonUnsafe({
+						stat: yield* harness.memoryStat(session, name, file),
+						read: yield* harness.memoryRead(session, name, file),
+					})
+				}
 				return HttpServerResponse.jsonUnsafe({
 					app: yield* probeAll(app, session),
 					harness: yield* probeAll(harness, session),

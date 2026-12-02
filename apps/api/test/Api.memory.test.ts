@@ -6,9 +6,11 @@ import * as Deferred from "effect/Deferred"
 import * as Fiber from "effect/Fiber"
 import { MemoryAccess } from "../src/MemoryAccess.ts"
 import { readableMemoryStores, SessionMemoryAccess } from "../src/SessionMemoryAccess.ts"
+import { Memory } from "@checkfu/domain/Memory/Memory.aggregate"
 import { MemoryIndex } from "@checkfu/domain/Memory/MemoryIndex.view"
 import { MemoryStore } from "@checkfu/domain/Memory/MemoryStore.aggregate"
 import { MemoryStoreId } from "@checkfu/domain/Memory/MemoryStore.id"
+import { MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory/MemoryTypes"
 import { SessionResourceId } from "@checkfu/domain/Session/SessionResource"
 import type { MemoryStoreResource } from "@checkfu/domain/Session/SessionResource"
 import { MemoryView } from "@checkfu/domain/Memory/MemoryView.view"
@@ -536,16 +538,41 @@ describe("Memory stores", () => {
 						path: "/report.md",
 						content: "雪",
 					})
+					const large = "é".repeat(MAX_MEMORY_CONTENT_BYTES / 2)
+					yield* create(`/v1/memory_stores/${store.id}/memories`, {
+						path: "/large.md",
+						content: large,
+					})
 					let lag = true
+					const contentBytes: Array<number> = []
+					const encoder = new TextEncoder()
+					let ownerReads = 0
+					const memories = yield* Memory
 					const views = yield* MemoryView
 					const index = yield* MemoryIndex
 					const access = yield* SessionMemoryAccess.pipe(
+						Effect.provideService(Memory, {
+							...memories,
+							get: (id) =>
+								Effect.suspend(() => {
+									ownerReads++
+									return memories.get(id)
+								}),
+						}),
 						Effect.provideService(MemoryView, {
 							...views,
 							waitFor: (ref, where, options) =>
 								lag
 									? Effect.fail(new WaitTimeout({ view: "MemoryView", key: ref.id }))
-									: views.waitFor(ref, where, options),
+									: views.waitFor(ref, where, options).pipe(
+											Effect.tap((snapshot) =>
+												Effect.sync(() => {
+													if (snapshot !== null) {
+														contentBytes.push(encoder.encode(snapshot.content).length)
+													}
+												}),
+											),
+										),
 						}),
 						Effect.provideService(MemoryIndex, {
 							...index,
@@ -563,13 +590,30 @@ describe("Memory stores", () => {
 					expect(yield* access.memoryRead(session.id, mount.name, "/report.md")).toBe("busy")
 					expect(yield* access.memoryStat(session.id, mount.name, "/report.md")).toBe("busy")
 					expect(yield* access.memoryRead(session.id, mount.name, "/missing")).toBeNull()
+					expect(yield* access.memoryStat(session.id, mount.name, "/missing")).toBeNull()
+					expect(contentBytes).toEqual([])
 					lag = false
 					expect(yield* access.memoryList(session.id, mount.name, [])).toMatchObject([
 						{ path: "/report.md", size: 3 },
+						{ path: "/large.md", size: MAX_MEMORY_CONTENT_BYTES },
 					])
-					expect(yield* access.memoryRead(session.id, mount.name, "/report.md")).toMatchObject({
-						content: "雪",
-					})
+					const verified = [
+						{ file: "/report.md", content: "雪", size: 3 },
+						{ file: "/large.md", content: large, size: MAX_MEMORY_CONTENT_BYTES },
+					]
+					for (const { file, content, size } of verified) {
+						contentBytes.length = 0
+						ownerReads = 0
+						const stat = yield* access.memoryStat(session.id, mount.name, file)
+						expect(stat).toEqual({ size, updated_at: expect.any(Number) })
+						expect(contentBytes).toEqual([size])
+						expect(ownerReads).toBe(1)
+						const read = yield* access.memoryRead(session.id, mount.name, file)
+						expect(read).toMatchObject({ content, content_sha256: sha256(content) })
+						expect(contentBytes).toEqual([size, size])
+						expect(ownerReads).toBe(2)
+						expect(encoder.encode(JSON.stringify(stat)).length).toBeLessThan(80)
+					}
 					expect(yield* access.memoryStat(session.id, mount.name, "/report.md")).toMatchObject({
 						size: 3,
 					})
