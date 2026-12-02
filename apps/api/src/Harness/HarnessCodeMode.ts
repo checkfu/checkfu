@@ -5,6 +5,7 @@ import { Workspace, isWorkspaceError } from "@cloudflare/computer"
 import type { WorkspaceRuntimeLoader, WorkspaceRuntimeValue } from "@cloudflare/computer"
 import { CodemodeBackend } from "@cloudflare/computer/backends/codemode"
 import type { DurableObjectState } from "@alchemy.run/cloudflare"
+import { MAX_STORE_TOTAL_CHARS, MAX_STORE_VALUE_CHARS } from "@earendil-works/pi-codemode/portable"
 import { parseCodemodeSource } from "@earendil-works/pi-codemode/source"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
@@ -84,38 +85,48 @@ export default async (input) => {
 			return words.every((word) => haystack.includes(word));
 		}).slice(0, 8);
 	};
-	const saved = new Map(Object.entries(input.store));
-	const original = structuredClone(input.store);
-	const equal = (previous, value) => {
-		if (previous === value) return true;
-		if (previous === null || value === null || typeof previous !== "object" || typeof value !== "object") return false;
-		if (Array.isArray(previous)) {
-			return Array.isArray(value) && previous.length === value.length &&
-				previous.every((item, index) => equal(item, value[index]));
-		}
-		const prototype = Object.getPrototypeOf(value);
-		if (Array.isArray(value) || (prototype !== Object.prototype && prototype !== null)) return false;
-		const entries = Object.entries(previous);
-		const keys = Object.keys(value);
-		return entries.length === keys.length &&
-			entries.every(([key, item], index) => key === keys[index] && equal(item, value[key]));
-	};
-	const load = (key) => saved.get(key);
-	const store = (key, value) => value === undefined ? saved.delete(key) : saved.set(key, value);
+	const { load, store, storeWrites } = (() => {
+		const original = new Map(Object.entries(input.store).map(([key, value]) => [key, JSON.stringify(value)]));
+		const saved = new Map(original);
+		const entryChars = (key, json) => json === undefined ? 0 : key.length + json.length;
+		let storedChars = 0;
+		for (const [key, json] of saved) storedChars += entryChars(key, json);
+		const checkKey = (name, key) => {
+			if (typeof key !== "string") throw new TypeError(name + "() key must be a string");
+		};
+		const load = (key) => {
+			checkKey("load", key);
+			const json = saved.get(key);
+			return json === undefined ? undefined : JSON.parse(json);
+		};
+		const store = (key, value) => {
+			checkKey("store", key);
+			if (value === undefined) {
+				storedChars -= entryChars(key, saved.get(key));
+				saved.delete(key);
+				return;
+			}
+			const json = JSON.stringify(value);
+			if (json === undefined) throw new TypeError("store() value is not JSON-serializable");
+			if (json.length > ${MAX_STORE_VALUE_CHARS}) throw new RangeError("store() value exceeds the size limit");
+			const next = storedChars - entryChars(key, saved.get(key)) + entryChars(key, json);
+			if (next > ${MAX_STORE_TOTAL_CHARS}) throw new RangeError("store is full");
+			saved.set(key, json);
+			storedChars = next;
+		};
+		const storeWrites = () => ({
+			set: Object.fromEntries([...saved]
+				.filter(([key, json]) => json !== original.get(key))
+				.map(([key, json]) => [key, JSON.parse(json)])),
+			delete: [...original.keys()].filter((key) => !saved.has(key)),
+		});
+		return { load, store, storeWrites };
+	})();
 	const text = (value) => console.log(value);
 	const value = await (async () => {
 ${source}
 	})();
-	const entries = Object.entries(Object.fromEntries(saved));
-	const keys = new Set(entries.map(([key]) => key));
-	return {
-		value: value ?? null,
-		storeWrites: {
-			set: Object.fromEntries(entries.filter(([key, savedValue]) =>
-				!Object.hasOwn(original, key) || !equal(original[key], savedValue))),
-			delete: Object.keys(original).filter((key) => !keys.has(key)),
-		},
-	};
+	return { value: value ?? null, storeWrites: storeWrites() };
 };
 `
 

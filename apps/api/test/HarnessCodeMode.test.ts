@@ -1,6 +1,7 @@
 import { runInNewContext } from "node:vm"
 import type { WorkspaceModuleCallContext, WorkspaceRuntimeValue } from "@cloudflare/computer"
 import { turnCalls } from "@checkfu/domain/Session/ToolEventBounds"
+import { MAX_STORE_VALUE_CHARS } from "@earendil-works/pi-codemode/portable"
 import * as Schema from "effect/Schema"
 import { beforeEach, expect, it, vi } from "vitest"
 import { withHarnessCodeMode } from "../src/Harness/HarnessCodeMode.ts"
@@ -348,14 +349,18 @@ it("does not return or write the unchanged store when running a read-only script
 	expect(fixture.writes).toHaveLength(1)
 })
 
-it("persists new values, deletions and mutations made to loaded objects", async () => {
+it("loads copies and persists the value at the time the script calls store", async () => {
 	runScript.mockImplementation(executeGeneratedModule)
 	const previous = { existing: { titles: ["Orléans"] }, remove: "old", replace: "old" }
 	const fixture = makeFixture(output("unused"), { data: new Map([[storeKey, previous]]) })
 	const result = await fixture.run(
 		"edit",
 		`
-		load("existing").titles.push("東京")
+		const report = load("existing")
+		report.titles.push("東京")
+		if (load("existing").titles.length !== 1) throw new Error("Loading changed the stored value.")
+		store("existing", report)
+		report.titles.push("札幌")
 		store("remove", undefined)
 		store("replace", "new")
 		store("number", 0)
@@ -430,19 +435,44 @@ it("keeps the saved store after an oversized result, failed script, or cancellat
 	expect(fixture.data.get(storeKey)).toEqual(previous)
 })
 
-it("rejects unsupported values that look unchanged as JSON", async () => {
+it("rejects values that cannot be serialized with the same rules as Pi", async () => {
 	runScript.mockImplementation(executeGeneratedModule)
 	const previous = { empty: null, nested: { empty: null } }
 	const fixture = makeFixture(output("unused"), { data: new Map([[storeKey, previous]]) })
 	for (const [id, code] of [
-		["non-finite", 'store("empty", NaN); return "ok"'],
-		["nested", 'load("nested").empty = NaN; return "ok"'],
+		["bigint", 'store("empty", 1n); return "ok"'],
+		["cycle", 'const item = {}; item.self = item; store("nested", item); return "ok"'],
 		["function", 'store("new", () => undefined); return "ok"'],
 	] as const) {
 		expect(await fixture.run(id, code)).toMatchObject({ kind: "result", result: { isError: true } })
 	}
 	expect(fixture.writes).toEqual([])
 	expect(fixture.data.get(storeKey)).toEqual(previous)
+	expect(
+		await fixture.run("number", 'store("non-finite", NaN); return load("non-finite") === null'),
+	).toMatchObject(output("true"))
+	expect(fixture.data.get(storeKey)).toEqual({ ...previous, "non-finite": null })
+})
+
+it("rejects an oversized write inside the script before changing the saved value", async () => {
+	runScript.mockImplementation(executeGeneratedModule)
+	const fixture = makeFixture(output("unused"))
+	expect(
+		await fixture.run(
+			"limit",
+			`
+				store("report", "original")
+				try {
+					store("report", "x".repeat(${MAX_STORE_VALUE_CHARS}))
+					throw new Error("The oversized write was accepted.")
+				} catch (error) {
+					if (!(error instanceof RangeError)) throw error
+				}
+				return load("report")
+			`,
+		),
+	).toMatchObject(output("original"))
+	expect(fixture.writes).toEqual([{ report: "original" }])
 })
 
 it("commits a completed script with its action receipt and applies it once after interruption", async () => {
