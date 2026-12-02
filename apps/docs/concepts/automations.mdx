@@ -102,7 +102,7 @@ To wait for a signal, use `until: { signal: "ready", timeout: 3600 }` with `out`
 
 ## Run and inspect an Automation
 
-Use `schedule: { type: "once", at: "2027-01-05T14:00:00Z" }` to run at one UTC instant. The schedule retires after firing. In the dashboard, enter the timestamp in **Run once at**.
+Use `schedule: { type: "once", at: "2027-01-05T14:00:00Z" }` to run at one UTC instant. The schedule retires after firing. In the dashboard, choose **Once** and enter the timestamp in **Run once at**. A timestamp that has already passed has no upcoming firing.
 
 A manual run works while the Automation is paused and leaves its schedule as configured. You can also trigger an Automation from GitHub, Linear, Notion, Discord, or a signed webhook; see [Start an automation from an incoming integration](/guides/incoming-integrations). Use a stable idempotency key to recover the same run after an uncertain response.
 

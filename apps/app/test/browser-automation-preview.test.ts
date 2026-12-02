@@ -16,6 +16,7 @@ it.skipIf(!required && !chrome)(
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to verify the schedule in Chrome")
 		const now = Date.parse("2027-03-12T12:00:00Z")
+		const elapsed = new Date(now).toISOString()
 		const newYork = [
 			"2027-03-12T14:00:00.000Z",
 			"2027-03-13T14:00:00.000Z",
@@ -108,6 +109,15 @@ it.skipIf(!required && !chrome)(
 										`Array.from(document.querySelectorAll('[aria-label="Next scheduled times"] time'),
 											time => ({ at: time.dateTime, label: time.textContent }))`,
 									)
+								const noUpcomingOnce = async () => {
+									await until(
+										() =>
+											evaluate<boolean>(`document.querySelector('[aria-label="Next scheduled times"]')
+												?.textContent.includes("This time has passed") === true`),
+										"the elapsed one-time schedule warning",
+									)
+									expect(await preview()).toEqual([])
+								}
 								const upcoming = async (expected: ReadonlyArray<string>) => {
 									const rows = await until(async () => {
 										const times = await preview()
@@ -168,7 +178,9 @@ it.skipIf(!required && !chrome)(
 								expect((await preview()).every(({ label }) => label.includes("9:00:30"))).toBe(true)
 								const onceAt = "2027-03-18T14:25:00.000Z"
 								await click("Once")
-								await fill("Run once at", onceAt)
+								await fill("Run once at", elapsed)
+								await noUpcomingOnce()
+								await fill("Run once at", onceAt.replace(".000Z", "Z"))
 								await until(async () => {
 									const rows = await preview()
 									return rows.length === 1 && rows[0]?.at === onceAt
@@ -359,11 +371,25 @@ it.skipIf(!required && !chrome)(
 									const rows = await preview()
 									return rows.length === 1 && rows[0]?.at === onceAt
 								}, "the reopened one-time schedule")
+								await fill("Run once at", elapsed)
+								await noUpcomingOnce()
+								await click("Save")
+								const exhausted = await until(async () => {
+									const read = await client.automations.retrieve(oneTime.id)
+									return read.schedule?.type === "once" &&
+										read.schedule.at === elapsed &&
+										read.revision > oneTime.revision
+										? read
+										: undefined
+								}, "the persisted elapsed one-time schedule")
+								expect(exhausted.upcoming_runs_at).toEqual([])
+								await click("Edit")
+								await noUpcomingOnce()
 								await click("On demand")
 								await click("Save")
 								await until(async () => {
 									const read = await client.automations.retrieve(oneTime.id)
-									return read.schedule === null && read.revision > oneTime.revision
+									return read.schedule === null && read.revision > exhausted.revision
 								}, "removing a one-time schedule")
 							}),
 						)

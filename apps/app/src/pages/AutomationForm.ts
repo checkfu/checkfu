@@ -545,15 +545,18 @@ export const AutomationForm = Html.component({
 				state
 			const schedule = scheduleOf(draft)
 			const timezone = schedule?.type === "cron" ? schedule.timezone : "UTC"
+			const onceAt = schedule?.type === "once" ? onceTime(schedule.at) : 0
 			const firings =
 				schedule?.type === "once"
-					? onceTime(schedule.at) > 0
-						? [schedule.at]
+					? onceAt > Date.now()
+						? [new Date(onceAt).toISOString()]
 						: []
 					: (valueOf(h.queries.schedule) ?? [])
 			const previewMessage =
 				model.trigger === "once"
-					? "Enter a UTC timestamp to preview the run."
+					? onceAt === 0
+						? "Enter a UTC timestamp to preview the run."
+						: "This time has passed. There is no upcoming scheduled run."
 					: h.queries.schedule.waiting
 						? "Checking the schedule…"
 						: (errorOf(h.queries.schedule)?.message ??
