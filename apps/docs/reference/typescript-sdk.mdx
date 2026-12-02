@@ -142,6 +142,8 @@ export function restoreEnvironmentArchive(client: Checkfu, savedReceipt: string)
 
 `maxDelay` caps the local polling delay. A retryable response can increase the next delay through `Retry-After` or `retry-after-ms`. The SDK caps the server hint at 60 seconds and applies the overall `timeout` to the entire wait, including those delays.
 
+For Promise waits, aborting either `signal` or `requestOptions.signal` cancels the pending wait, including an active request or a retry delay. The Promise rejects with `APIUserAbortError`.
+
 ## Pagination
 
 ```ts

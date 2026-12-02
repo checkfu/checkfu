@@ -323,7 +323,12 @@ export class Checkfu extends PromiseResources {
 		if (!isPendingResource(result)) {
 			return result
 		}
-		const signal = options?.signal ?? options?.requestOptions?.signal
+		const waitSignal = options?.signal
+		const requestSignal = options?.requestOptions?.signal
+		const signal =
+			waitSignal !== undefined && requestSignal !== undefined && waitSignal !== requestSignal
+				? AbortSignal.any([waitSignal, requestSignal])
+				: (waitSignal ?? requestSignal)
 		if (isSignalAborted(signal)) {
 			throw new APIUserAbortError({ message: "Request was aborted." })
 		}
