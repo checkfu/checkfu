@@ -19,6 +19,8 @@ import * as Schema from "effect/Schema"
 import type { ModelUsageRecorder } from "../../Pi/ModelUsageCalls.ts"
 import { makeModelReceiptCheckpoint } from "../ModelReceiptCheckpoint.ts"
 import type { ModelReceiptStorage } from "../ModelReceiptCheckpoint.ts"
+import { stoppedAfterProviderRefusal } from "../ProviderModelUsage.ts"
+import type { MeteredReplyEnding } from "../ProviderModelUsage.ts"
 import { makeNativeModel } from "./NativeModel.ts"
 import type { NativeModelBinding, NativeModelScope } from "./NativeModel.ts"
 import { makeNativeChat } from "./NativeChat.ts"
@@ -198,7 +200,7 @@ export const makeNativeRelay = (options: {
 			const token = crypto.randomUUID()
 			let completed: RuntimeResponsePreview | undefined
 			let response: symbol | undefined
-			let outputLimited = false
+			let ending: MeteredReplyEnding | undefined
 			const scope: NativeModelScope = {
 				session,
 				turn: lease.step.turn,
@@ -218,10 +220,10 @@ export const makeNativeRelay = (options: {
 				startResponse: () => {
 					const started = Symbol()
 					response = started
-					outputLimited = false
-					return (limited) => {
+					ending = undefined
+					return (observed) => {
 						if (response === started) {
-							outputLimited = limited
+							ending = observed
 						}
 					}
 				},
@@ -238,19 +240,21 @@ export const makeNativeRelay = (options: {
 							}
 				},
 			}
+			const fetchModel =
+				lease.binding.format === "chat-completions"
+					? makeNativeChat(lease.binding, scope, lease.step.harness === "grok-build")
+					: makeNativeModel(lease.binding, scope)
 			const current = {
 				...lease,
 				token,
 				tools,
-				fetchModel:
-					lease.binding.format === "chat-completions"
-						? makeNativeChat(lease.binding, scope, lease.step.harness === "grok-build")
-						: makeNativeModel(lease.binding, scope),
+				fetchModel: async (request: Request) =>
+					ending?.type === "refusal" ? stoppedAfterProviderRefusal() : fetchModel(request),
 			} satisfies Lease
 			admitted = current
 			return {
 				token: current.token,
-				outputLimited: () => outputLimited,
+				ending: () => ending,
 				previewOrigin: (text: string) =>
 					completed?.matches(text) === true ? completed.startedAt : undefined,
 				close: () => {

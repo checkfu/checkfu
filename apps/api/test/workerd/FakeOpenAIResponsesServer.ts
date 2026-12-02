@@ -45,6 +45,7 @@ export type FakeOpenAIAction =
 			readonly inputTokens?: number
 			readonly outputTokens?: number
 			readonly incomplete?: "max_output_tokens"
+			readonly refusal?: true
 	  }
 	| {
 			readonly kind: "tool_call"
@@ -162,6 +163,7 @@ const writeTextReplyEvents = async (
 	script?: ReadonlyArray<ScriptedMessage>,
 	holdAfter?: { readonly splitAt: number; readonly release: Promise<void> },
 	incomplete?: "max_output_tokens",
+	refusal?: true,
 ): Promise<void> => {
 	if (!alreadyCreated) {
 		res.write(
@@ -179,6 +181,9 @@ const writeTextReplyEvents = async (
 	const heldIndex = finalIndex === -1 ? 0 : finalIndex
 	const status = incomplete === undefined ? "completed" : "incomplete"
 	const terminal = `response.${status}`
+	const contentPart = (text: string) =>
+		refusal === true ? { type: "refusal", refusal: text } : { type: "output_text", text }
+	const deltaType = refusal === true ? "response.refusal.delta" : "response.output_text.delta"
 	let pendingHold = holdAfter
 	for (const [index, { id, text, phase }] of messages.entries()) {
 		res.write(
@@ -201,7 +206,7 @@ const writeTextReplyEvents = async (
 				item_id: id,
 				output_index: index,
 				content_index: 0,
-				part: { type: "output_text", text: "" },
+				part: contentPart(""),
 			}),
 		)
 		const splitAt =
@@ -210,8 +215,8 @@ const writeTextReplyEvents = async (
 		const chunks = text.length > 1 ? [text.slice(0, splitAt), text.slice(splitAt)] : [text]
 		for (const delta of chunks) {
 			res.write(
-				sseEvent("response.output_text.delta", {
-					type: "response.output_text.delta",
+				sseEvent(deltaType, {
+					type: deltaType,
 					item_id: id,
 					output_index: index,
 					content_index: 0,
@@ -236,7 +241,7 @@ const writeTextReplyEvents = async (
 					role: "assistant",
 					...(phase === undefined ? {} : { phase }),
 					status,
-					content: [{ type: "output_text", text }],
+					content: [contentPart(text)],
 				},
 			}),
 		)
@@ -254,7 +259,7 @@ const writeTextReplyEvents = async (
 					role: "assistant",
 					status,
 					...(phase === undefined ? {} : { phase }),
-					content: [{ type: "output_text", text }],
+					content: [contentPart(text)],
 				})),
 				usage: {
 					input_tokens: inputTokens,
@@ -450,6 +455,7 @@ export const startFakeOpenAIResponsesServer = async (
 					action.messages,
 					action.holdAfter,
 					action.incomplete,
+					action.refusal,
 				)
 				return
 			}

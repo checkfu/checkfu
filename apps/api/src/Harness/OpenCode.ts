@@ -529,11 +529,26 @@ export const openOpenCode = async (options: {
 					wait.abort()
 					pauses.unwatch(request.operationId)
 				})
+				const message = `msg_${id}`
+				const ending = usage.endingOf(message)
+				if (outcome.kind === "settled" && ending?.type === "refusal") {
+					const { usage: modelUsage } = await receiptOf(message, signal)
+					signal.throwIfAborted()
+					return {
+						ok: true,
+						reply: {
+							thinking: null,
+							text: ending.text,
+							...modelUsage,
+							stop_reason: { type: "refusal" },
+						},
+					}
+				}
 				if (outcome.kind === "settled" && outcome.result.status === "unanswered") {
 					if (outcome.result.reason === "interrupted") {
 						return interruptedTurn
 					}
-					const receipt = await receiptOf(`msg_${id}`, signal).catch(() => undefined)
+					const receipt = await receiptOf(message, signal).catch(() => undefined)
 					signal.throwIfAborted()
 					return failedHarnessTurn(
 						"opencode_turn_failed",
@@ -542,7 +557,6 @@ export const openOpenCode = async (options: {
 						receipt?.usageObserved === true ? receipt.usage : undefined,
 					)
 				}
-				const message = `msg_${id}`
 				const { usage: modelUsage, startedAt } = await receiptOf(message, signal)
 				if (outcome.kind === "paused") {
 					const parked = pauses.park(request.operationId, outcome.markers, modelUsage)
@@ -557,7 +571,7 @@ export const openOpenCode = async (options: {
 						...(startedAt === undefined ? {} : { response_started_at: startedAt }),
 						thinking: null,
 						text: bounded,
-						...(usage.outputLimited(message) || bounded !== text
+						...(ending?.type === "output_limit" || bounded !== text
 							? { truncated: true as const }
 							: {}),
 						...modelUsage,

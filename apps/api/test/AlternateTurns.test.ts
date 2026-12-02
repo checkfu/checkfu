@@ -129,6 +129,45 @@ it("checks credential availability before opening the workspace and replays the 
 	expect(open).not.toHaveBeenCalled()
 })
 
+it("omits a stored refusal from fallback model history after a subsequent accepted turn", async () => {
+	const exchange = (turn: number, text: string): HarnessTurnRequest => ({
+		...request,
+		operationId: `turn:${turn}`,
+		turn,
+		text,
+	})
+	const settle: HarnessTurnDriver["settle"] = async ({ turn }) => ({
+		ok: true,
+		reply: {
+			thinking: null,
+			text: `reply ${turn}`,
+			input_tokens: 5,
+			output_tokens: 2,
+			stop_reason: { type: turn === 2 ? "refusal" : "end_turn" },
+		},
+	})
+	const { turns } = fixture(async () => ({
+		submit: async () => {},
+		settle,
+		abort: async () => true,
+		alarm: async () => {},
+	}))
+	const first = exchange(1, "First accepted input.")
+	const refused = exchange(2, "Refused input.")
+	const later = exchange(3, "Later accepted input.")
+	await turns.run(first)
+	await turns.run(refused)
+	await turns.run(later)
+	expect(await turns.recover(refused.operationId)).toMatchObject({
+		ok: true,
+		reply: { text: "reply 2", stop_reason: { type: "refusal" } },
+	})
+	expect(turns.history(exchange(4, "Follow up."))).toEqual([
+		{ user: first.text, assistant: "reply 1" },
+		{ user: later.text, assistant: "reply 3" },
+	])
+})
+
 it("fences an in-flight submission and confirms cancellation once", async () => {
 	const entering = Promise.withResolvers<void>()
 	const release = Promise.withResolvers<void>()

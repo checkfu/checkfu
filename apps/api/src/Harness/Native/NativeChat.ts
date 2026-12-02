@@ -152,7 +152,6 @@ export const makeNativeChat = (
 		const headers = new Headers(binding.headers)
 		headers.set("content-type", "application/json")
 		headers.set("accept", "text/event-stream")
-		const finishResponse = scope.startResponse?.()
 		return dispatch({
 			signal,
 			fetchUpstream: () =>
@@ -164,6 +163,7 @@ export const makeNativeChat = (
 					redirect: "manual",
 				}),
 			stream: (body, settle) => {
+				const finishResponse = scope.startResponse?.()
 				let toolName = ""
 				let reportedCost: number | undefined
 				const preview = scope.startPreview?.()
@@ -191,9 +191,11 @@ export const makeNativeChat = (
 								preview?.text(0, delta["content"])
 							}
 						},
-						complete: (outputLimited) => {
-							finishResponse?.(outputLimited)
-							preview?.complete()
+						complete: (ending) => {
+							finishResponse?.(ending)
+							if (ending.type !== "refusal") {
+								preview?.complete()
+							}
 						},
 					},
 					(counts) => settle(counts, reportedCost),

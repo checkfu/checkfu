@@ -138,9 +138,9 @@ const settleTimeout = Effect.gen(function* () {
 
 type TurnOutcomeError = Extract<HarnessTurnOutcome, { readonly ok: false }>["error"]
 
-const unpublishedTurns = (lastReplyTurn: number, turn: number): ReadonlyArray<string> =>
-	Array.from({ length: Math.max(0, turn - lastReplyTurn - 1) }, (_, i) =>
-		turnOperationId(lastReplyTurn + 1 + i),
+const unpublishedTurns = (lastContextTurn: number, turn: number): ReadonlyArray<string> =>
+	Array.from({ length: Math.max(0, turn - lastContextTurn - 1) }, (_, i) =>
+		turnOperationId(lastContextTurn + 1 + i),
 	)
 
 const checkoutLabel = ({ checkout }: RepositoryMount): string =>
@@ -675,7 +675,10 @@ export const SessionHarnessLive = boundedHarness(
 						text: userText,
 						...(mcp === undefined ? {} : { mcp }),
 						...(tools === undefined ? {} : { tools }),
-						unpublishedOperationIds: unpublishedTurns(args.last_reply_turn, args.turn),
+						unpublishedOperationIds: unpublishedTurns(
+							args.last_context_turn ?? args.last_reply_turn,
+							args.turn,
+						),
 						...(args.published === undefined ? {} : { published: args.published }),
 					}
 					const { attempts, baseDelay } = yield* HarnessLimits

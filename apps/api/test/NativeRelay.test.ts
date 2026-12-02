@@ -25,6 +25,7 @@ it.each([
 	"early EOF",
 	"partial frame",
 	"tool call",
+	"refusal",
 	"provider error",
 	"delta after stop",
 	"malformed final choice",
@@ -52,7 +53,8 @@ it.each([
 		const trailingText = " Still writing."
 		const frame = (value: Schema.JsonObject) => `data: ${JSON.stringify(value)}\n\n`
 		const first = frame({ choices: [{ index: 0, delta: { content: text }, finish_reason: null }] })
-		const choice = ending === "tool call" ? "tool_calls" : "stop"
+		const choice =
+			ending === "tool call" ? "tool_calls" : ending === "refusal" ? "content_filter" : "stop"
 		const terminal = frame({ choices: [{ index: 0, delta: {}, finish_reason: choice }] })
 		const usage = frame({ choices: [], usage: { prompt_tokens: 5, completion_tokens: 3 } })
 		const tool = frame({
@@ -66,6 +68,7 @@ it.each([
 			"early EOF": "",
 			"partial frame": 'data: {"choices":[',
 			"tool call": "",
+			refusal: "data: [DONE]\n\n",
 			"provider error": frame({ error: { message: "Provider failed." } }),
 			"malformed final choice": frame({ choices: [null] }),
 			"delta after stop": frame({
@@ -78,6 +81,9 @@ it.each([
 			(ending === "early EOF" ? "" : terminal + usage) +
 			endings[ending]
 		const model = "fixture/model"
+		const fetchUpstream = vi.fn(
+			async () => new Response(wire, { headers: { "content-type": "text/event-stream" } }),
+		)
 		const lease = relay.open({
 			step: {
 				harness: "grok-build",
@@ -96,15 +102,15 @@ it.each([
 				model,
 				endpoint: new URL("https://provider.test/v1/chat/completions"),
 				headers: {},
-				fetch: async () => new Response(wire, { headers: { "content-type": "text/event-stream" } }),
+				fetch: fetchUpstream,
 			},
 			pricing: providerModelPrice("openrouter", model),
 			signal,
 			observed: () => {},
 			startPreview: () => previews.response("turn:1", startedAt),
 		})
-		try {
-			const result = await relay.fetch(
+		const attempt = () =>
+			relay.fetch(
 				new Request(`${NATIVE_RELAY_ORIGIN}/v1/chat/completions`, {
 					method: "POST",
 					headers: { authorization: `Bearer ${lease.token}` },
@@ -115,6 +121,8 @@ it.each([
 					}),
 				}),
 			)
+		try {
+			const result = await attempt()
 			expect(result.status).toBe(200)
 			if (ending === "partial frame") {
 				await expect(result.text()).rejects.toThrow("partial stream frame")
@@ -140,6 +148,17 @@ it.each([
 			expect(lease.previewOrigin(matchingText)).toBe(
 				ending === "marker" || ending === "terminal EOF" ? startedAt : undefined,
 			)
+			if (ending === "refusal") {
+				expect(lease.ending()).toEqual({
+					type: "refusal",
+					text: "The model refused to complete the request.",
+				})
+				const retry = await attempt()
+				expect(retry.status).toBe(400)
+				expect(retry.headers.get("x-should-retry")).toBe("false")
+				await retry.body?.cancel()
+				expect(fetchUpstream).toHaveBeenCalledTimes(1)
+			}
 		} finally {
 			lease.close()
 			closePreview()

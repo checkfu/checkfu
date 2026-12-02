@@ -123,7 +123,12 @@ export const makeAlternateTurns = (
 				continue
 			}
 			const outcome = receipt(id)
-			if (!unpublished.has(id) && outcome?.ok === true && !fence.isCancelled(id)) {
+			if (
+				!unpublished.has(id) &&
+				outcome?.ok === true &&
+				outcome.reply.stop_reason.type !== "refusal" &&
+				!fence.isCancelled(id)
+			) {
 				exchanges.push({ user: prior.text, assistant: outcome.reply.text })
 			}
 			for (const omitted of prior.unpublishedOperationIds) {
