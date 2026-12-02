@@ -8,6 +8,17 @@ import type { piSessionHelpers } from "./PiSessionStack.ts"
 export const productJourneyPrompt = "Build my Checkfu handoff report."
 export const automationTriggerPrompt = "Verify the Automation's Environment and uploaded file."
 export const automationTriggerReply = "The Automation's Environment and upload are ready."
+export const productModels = {
+	pi: "gpt-4o-mini",
+	opencode: "anthropic/claude-sonnet-5-5",
+	deepseek: "deepseek-flash",
+	custom: "research-v1",
+	codex: "gpt-5.4",
+	"claude-code": "anthropic/claude-sonnet-4-6",
+	antigravity: "openrouter/deepseek/deepseek-v4.1-flash",
+	"grok-build": "openrouter/deepseek/deepseek-v4.1-flash",
+} satisfies Record<AgentHarness, string>
+
 export const productJourneyRepo = "acme/parity-input"
 export const productJourneyRepoText = "Repository marker REPO-71."
 const skillText = "Skill marker SKILL-52."

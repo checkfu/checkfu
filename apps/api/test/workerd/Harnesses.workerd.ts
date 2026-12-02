@@ -2,8 +2,6 @@ import { toolUseEventId } from "@checkfu/domain/Session/Session.id"
 import { accumulateSessionEvent, Checkfu } from "@checkfu/sdk"
 import type { SessionMessagePreview } from "@checkfu/sdk"
 import * as Schema from "effect/Schema"
-import { execFileSync } from "node:child_process"
-import { readdirSync, readFileSync } from "node:fs"
 import type {
 	CustomHarnessRequest,
 	CustomHarnessResponse,
@@ -11,10 +9,9 @@ import type {
 } from "@checkfu/sdk/CustomHarness"
 import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import type { ModelRequestUsage, SessionUsage } from "@checkfu/sdk/ModelUsageLedger"
-import type { AgentHarness } from "@checkfu/sdk/Schemas"
-import { afterAll, beforeAll, expect, it, vi } from "vitest"
+import { afterAll, beforeAll, expect, it } from "vitest"
 import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
-import { verifyAutomationTriggers } from "./HarnessAutomationTriggerJourney.ts"
+import { removeCrashedRuntimes } from "./CrashedRuntimes.ts"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
 import { mcpSamplePng, mcpSampleStructure, startFakeMcpServer } from "./FakeMcpServer.ts"
 import { codexToolOutputs, startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
@@ -26,7 +23,9 @@ import {
 	modelResultText,
 	modelToolName,
 	offersTool,
+	productCustomAnswer,
 	productModelAnswer,
+	productOpenAIAnswer,
 	productVendorAnswer,
 	readVendorRequest,
 	vendorToolAnswer,
@@ -35,7 +34,7 @@ import {
 	productPrompt,
 	productJourneyRepo,
 	productJourneyRepoText,
-	productJourneyStep,
+	productModels,
 	runProductJourney,
 } from "./HarnessProductJourney.ts"
 import {
@@ -167,20 +166,6 @@ const expectCatalogSystem = (body: string) => {
 	expect(JSON.stringify(request.messages)).not.toContain(catalogSystem)
 }
 
-const productCustomAnswer = (request: CustomHarnessRequest): CustomHarnessResponse => {
-	const step = productJourneyStep(
-		(id) => {
-			const result = request.tool_results.find((result) => result.id === id)
-			return result === undefined ? undefined : { text: result.text, isError: result.is_error }
-		},
-		(name) => request.tools.some((tool) => tool.name === name),
-		request.input,
-	)
-	return "tool" in step
-		? { version: 1, type: "tool_call", id: step.id, name: step.tool, arguments: step.input }
-		: { version: 1, type: "reply", text: step.text }
-}
-
 const nativeHistory = {
 	seed: "Remember that the release marker is juniper.",
 	reply: "I will remember juniper.",
@@ -205,7 +190,7 @@ const nativePlainMessages = (body: string) =>
 let claudeReleased = false
 let vendorRequestClosed = false
 
-const productOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction => {
+const scriptedOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction => {
 	if (request.lastUserText === customModelCrashPrompt) {
 		return { kind: "hold" }
 	}
@@ -284,44 +269,23 @@ const productOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction =
 				}
 		}
 	}
-	const prompt = productPrompt((text) => request.userTexts.includes(text))
-	if (prompt === undefined) {
-		if (codex) {
-			const call = durableToolScript((prompt) => request.userTexts.includes(prompt))
-			if (call !== undefined) {
-				const tool = request.toolNames.find((name) => aliasOf(name) === call.tool)
-				const result = codexToolOutputs(request).at(-1)
-				if (tool !== undefined) {
-					return result === undefined
-						? { kind: "tool_call", name: tool, callId: call.id, arguments: call.input }
-						: { kind: "reply", text: call.reply(result) }
-				}
+	const product = productOpenAIAnswer(request)
+	if (product !== undefined) {
+		return product
+	}
+	if (codex) {
+		const call = durableToolScript((prompt) => request.userTexts.includes(prompt))
+		if (call !== undefined) {
+			const tool = request.toolNames.find((name) => aliasOf(name) === call.tool)
+			const result = codexToolOutputs(request).at(-1)
+			if (tool !== undefined) {
+				return result === undefined
+					? { kind: "tool_call", name: tool, callId: call.id, arguments: call.input }
+					: { kind: "reply", text: call.reply(result) }
 			}
 		}
-		return { kind: "http_error", status: 400, message: "Unknown scripted request." }
 	}
-	const outputs = codex ? codexToolOutputs(request) : request.toolOutputs.slice(1)
-	if (!codex && request.toolOutputs.length === 0) {
-		return { kind: "tool_call", name: "tool_search", arguments: { query: "echo" } }
-	}
-	const actualName = (name: string) =>
-		request.toolNames.find((tool) => (codex ? aliasOf(tool) : tool) === name)
-	const step = productJourneyStep(
-		(_id, index) => {
-			const text = outputs[index]
-			return text === undefined ? undefined : { text }
-		},
-		(name) => actualName(name) !== undefined,
-		prompt,
-	)
-	return "tool" in step
-		? {
-				kind: "tool_call",
-				name: actualName(step.tool) ?? step.tool,
-				arguments: step.input,
-				callId: `call_${step.id}`,
-			}
-		: { kind: "reply", text: step.text }
+	return { kind: "http_error", status: 400, message: "Unknown scripted request." }
 }
 
 // Longer than the external custom protocol permits, within the managed MCP limit.
@@ -462,7 +426,7 @@ const artifactDataScript = (request: CustomHarnessRequest): CustomHarnessRespons
 }
 
 beforeAll(async () => {
-	openAI = await startFakeOpenAIResponsesServer(productOpenAIAnswer)
+	openAI = await startFakeOpenAIResponsesServer(scriptedOpenAIAnswer)
 	github = await startFakeGitHubServer([
 		{
 			name: productJourneyRepo,
@@ -907,95 +871,12 @@ beforeAll(async () => {
 	worker = await startHarnesses()
 }, 480_000)
 
-// A crashed stack is SIGKILLed, so Alchemy never removes its harness machines and they run until
-// the runner ends. This file runs one stack at a time and CI gives it its own runner, so every
-// Alchemy-labelled container left there is a crashed runtime's. Local Docker is shared, so skip it.
-const docker = (...args: Array<string>) =>
-	execFileSync("docker", args, { encoding: "utf8", timeout: 60_000 })
-		.split("\n")
-		.filter((line) => line.trim() !== "")
-
-// Processes whose command line or environment names one of this file's stages (ALCHEMY_DIR is
-// $TMPDIR/checkfu-alchemy/<stage>) outlived their stack. Linux only, read from /proc.
-const leftoverStackProcesses = (): Array<number> =>
-	readdirSync("/proc")
-		.map(Number)
-		.filter(Number.isInteger)
-		.filter((pid) => pid !== process.pid && pid !== process.ppid)
-		.filter((pid) => {
-			try {
-				const text = ["cmdline", "environ"]
-					.map((file) => readFileSync(`/proc/${pid}/${file}`, "latin1"))
-					.join("\0")
-				return [...startedStages].some((stage) => text.includes(stage))
-			} catch {
-				return false
-			}
-		})
-
-const report = (title: string) =>
-	process.stderr.write(
-		`${title}\n${execFileSync("sh", ["-c", "free -m; ps -eo pid,rss,etime,args --sort=-rss | head -15 | cut -c1-240"], { encoding: "utf8" })}`,
-	)
-
-const dockerRemove = (args: Array<string>, alreadyRemoved: RegExp) => {
-	try {
-		docker(...args)
-	} catch (error) {
-		if (!(error instanceof Error) || !alreadyRemoved.test(error.message)) {
-			throw error
-		}
-	}
-}
-
-const runtimeContainers = () =>
-	docker("ps", "--all", "--quiet", "--filter", "label=alchemy.runtime")
-const runtimeVolumes = () =>
-	docker("volume", "ls", "--quiet", "--filter", "label=dev.workerd.session")
-
-const removeCrashedRuntimes = async () => {
-	if (process.env["GITHUB_ACTIONS"] !== "true") {
-		return
-	}
-	report("Memory and largest processes after the last stack stopped:")
-	const leftovers = leftoverStackProcesses()
-	process.stderr.write(
-		`Killing ${leftovers.length} processes left by stages ${[...startedStages].join(", ")}: ${leftovers.join(" ")}\n`,
-	)
-	for (const pid of leftovers) {
-		try {
-			process.kill(pid, "SIGKILL")
-		} catch {
-			// It exited after the scan.
-		}
-	}
-	const containers = runtimeContainers()
-	const volumes = runtimeVolumes()
-	process.stderr.write(
-		`Removing ${containers.length} containers and ${volumes.length} volumes left by crashed stacks.\n${execFileSync("sh", ["-c", "free -m; df -h /"], { encoding: "utf8" })}`,
-	)
-	for (const container of containers) {
-		dockerRemove(
-			["rm", "--force", "--volumes", container],
-			/No such container|removal of container .* is already in progress/u,
-		)
-	}
-	// Alchemy may already be removing a container after its stack stopped.
-	// Wait for it to release the volume before attempting volume cleanup.
-	await vi.waitFor(() => expect(runtimeContainers()).toEqual([]), { timeout: 20_000 })
-	for (const volume of volumes) {
-		dockerRemove(["volume", "rm", "--force", volume], /no such volume/u)
-	}
-	await vi.waitFor(() => expect(runtimeVolumes()).toEqual([]), { timeout: 20_000 })
-	report("Memory after removing leftovers:")
-}
-
 afterAll(async () => {
 	try {
 		await worker?.stop()
 	} finally {
 		try {
-			await removeCrashedRuntimes()
+			await removeCrashedRuntimes(startedStages)
 		} finally {
 			await Promise.all([
 				openAI?.close(),
@@ -1008,17 +889,6 @@ afterAll(async () => {
 		}
 	}
 }, 120_000)
-
-const productModels = {
-	pi: "gpt-4o-mini",
-	opencode: "anthropic/claude-sonnet-5-5",
-	deepseek: "deepseek-flash",
-	custom: "research-v1",
-	codex: "gpt-5.4",
-	"claude-code": "anthropic/claude-sonnet-4-6",
-	antigravity: "openrouter/deepseek/deepseek-v4.1-flash",
-	"grok-build": "openrouter/deepseek/deepseek-v4.1-flash",
-} satisfies Record<AgentHarness, string>
 
 it.for(AGENT_HARNESSES.filter((harness) => harness !== "pi"))(
 	"publishes exact image bytes and preserves structured MCP output through %s",
@@ -1273,34 +1143,6 @@ it(
 			approvalPreview.resolve()
 			replyPreview.resolve()
 		}
-	},
-)
-
-it.for(AGENT_HARNESSES)(
-	"completes the same Automation handoff using %s",
-	{ tags: ["acceptance", "harness-automation-handoff"], timeout: 300_000 },
-	async (harness, { task }) => {
-		Object.assign(task.meta, { contractClause: harness })
-		const mcp = await startFakeMcpServer(null, { modern: true })
-		try {
-			await runProductJourney(helpers(), { harness, model: productModels[harness] }, mcp)
-		} finally {
-			await mcp.close()
-		}
-	},
-)
-
-it.for(AGENT_HARNESSES)(
-	"starts the same Automation by real cron and signed webhook using %s",
-	{ concurrent: true, tags: ["acceptance", "harness-automation-triggers"], timeout: 300_000 },
-	async (harness, context) => {
-		Object.assign(context.task.meta, { contractClause: harness })
-		await verifyAutomationTriggers(
-			helpers(),
-			worker.baseUrl,
-			{ harness, model: productModels[harness] },
-			context,
-		)
 	},
 )
 

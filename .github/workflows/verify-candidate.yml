@@ -29,7 +29,7 @@ on:
           - project
           - machines
           - harnesses
-          - automation-triggers
+          - harness-automations
           - provider-turns
           - coding-sdk-mcp
           - coding-cli-yaml
@@ -113,7 +113,7 @@ jobs:
     runs-on: ubuntu-latest
     # Chrome journeys build and open independent Workerd stages before reporting.
     # The harness group runs real runtimes, including container startup and recovery.
-    timeout-minutes: ${{ matrix.group == 'harnesses' && 24 || (matrix.group == 'browser' || matrix.group == 'provider-turns') && 16 || 10 }}
+    timeout-minutes: ${{ matrix.group == 'harnesses' && 24 || (matrix.group == 'browser' || matrix.group == 'provider-turns' || matrix.group == 'harness-automations') && 16 || 10 }}
     strategy:
       fail-fast: false
       matrix:

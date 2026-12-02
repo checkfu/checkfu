@@ -181,7 +181,8 @@ jobs:
 
   # Builds the image of the sessions' machines and runs them under the runner's Docker.
   # The PiSession and harness suites each start an Alchemy stack and run on dedicated runners;
-  # Harnesses.workerd.ts gets its own because it restarts its stack and leaves the runner short of memory.
+  # Harnesses.workerd.ts and HarnessAutomations.workerd.ts each get their own because they restart
+  # their stacks and leave the runner short of memory.
   # The sandbox contract starts a machine for each clause, on Cloudflare's containers and on plain
   # Docker through the platform adapter. Other workerd files share one runner.
   workerd-tests:
@@ -203,8 +204,11 @@ jobs:
           - name: harnesses
             evidence: harnesses
             mode: --full
-            # The suite can take 16 minutes before evidence upload and runner cleanup.
-            timeout: 20
+            timeout: 16
+          - name: harness-automations
+            evidence: harness-automations
+            mode: --full
+            timeout: 16
           - name: provider-turns
             evidence: provider-turns
             mode: --full
@@ -229,6 +233,7 @@ jobs:
               --exclude test/workerd/PiSessionMachines.workerd.ts
               --exclude test/workerd/CodingClients.workerd.ts
               --exclude test/workerd/Harnesses.workerd.ts
+              --exclude test/workerd/HarnessAutomations.workerd.ts
               --exclude test/workerd/ProviderCredentials.workerd.ts
               --exclude test/workerd/TurnExecutor.workerd.ts
               --exclude test/workerd/Sandboxes.workerd.ts
@@ -321,7 +326,7 @@ jobs:
       - name: Derive the feature matrix from executed cases
         shell: bash
         run: |
-          mapfile -t reports < <(find .checkfu/results -type f -regextype posix-extended -regex '.*/(clients|ui|browser|mcp|api|project|machines|harnesses|provider-turns|coding-sdk-mcp|coding-cli-yaml|domain)\.json' | sort)
+          mapfile -t reports < <(find .checkfu/results -type f -regextype posix-extended -regex '.*/(clients|ui|browser|mcp|api|project|machines|harnesses|harness-automations|provider-turns|coding-sdk-mcp|coding-cli-yaml|domain)\.json' | sort)
           bun run verify report "${reports[@]}"
         env:
           CHECKFU_VERIFICATION_DIR: .checkfu/verification

@@ -13,7 +13,7 @@ const groupRunners = {
 	project: { cwd: "apps/api", script: "test:workerd" },
 	machines: { cwd: "apps/api", script: "test:workerd" },
 	harnesses: { cwd: "apps/api", script: "test:workerd" },
-	"automation-triggers": { cwd: "apps/api", script: "test:workerd" },
+	"harness-automations": { cwd: "apps/api", script: "test:workerd" },
 	"provider-turns": { cwd: "apps/api", script: "test:workerd" },
 	"coding-sdk-mcp": { cwd: "apps/api", script: "test:workerd" },
 	"coding-cli-yaml": { cwd: "apps/api", script: "test:workerd" },
@@ -60,6 +60,7 @@ const suite = {
 	machines: "apps/api/test/workerd/PiSessionMachines.workerd.ts",
 	piReceiptRecovery: "apps/api/test/workerd/PiModelReceiptRecovery.workerd.ts",
 	harnesses: "apps/api/test/workerd/Harnesses.workerd.ts",
+	harnessAutomations: "apps/api/test/workerd/HarnessAutomations.workerd.ts",
 	providerCredentials: "apps/api/test/workerd/ProviderCredentials.workerd.ts",
 	providerCredentialDispatch: "apps/api/test/ProviderCredentials.test.ts",
 	inboundIntegrations: "apps/api/test/workerd/InboundIntegrations.workerd.ts",
@@ -1357,8 +1358,8 @@ export const journeys: ReadonlyArray<Journey> = [
 	{
 		id: "harness-automation-handoff",
 		feature: "harness-automation-handoff",
-		group: "harnesses",
-		file: suite.harnesses,
+		group: "harness-automations",
+		file: suite.harnessAutomations,
 		requiredClauses: AGENT_HARNESSES,
 		promise:
 			"Run the same Automation for each harness with Environment setup, GitHub, skills, uploads, durable Memory, Code Mode, and tool search, enforce tool policy, and read the exact Artifact",
@@ -1369,8 +1370,8 @@ export const journeys: ReadonlyArray<Journey> = [
 	{
 		id: "harness-automation-triggers",
 		feature: "harness-automation-handoff",
-		group: "automation-triggers",
-		file: suite.harnesses,
+		group: "harness-automations",
+		file: suite.harnessAutomations,
 		requiredClauses: AGENT_HARNESSES,
 		promise:
 			"Launch the same Automation on each harness from a real schedule and a signed webhook, using its pinned Agent, Environment setup, and uploaded file",
@@ -2222,13 +2223,9 @@ export const groups = (group: Group) => {
 		cwd,
 		script,
 		tagsFilter:
-			group === "harnesses"
-				? "acceptance && !harness-automation-triggers"
-				: group === "coding-sdk-mcp" ||
-					  group === "coding-cli-yaml" ||
-					  group === "automation-triggers"
-					? selected.map((journey) => journey.id).join(" || ")
-					: "acceptance",
+			group === "coding-sdk-mcp" || group === "coding-cli-yaml"
+				? selected.map((journey) => journey.id).join(" || ")
+				: "acceptance",
 		files: [...files].map((file) => {
 			if (!file.startsWith(`${cwd}/`)) {
 				throw new Error(`Verification file ${file} is outside the runner directory ${cwd}`)

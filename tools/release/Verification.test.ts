@@ -377,9 +377,11 @@ it("selects the versioned mount cases in the default coding runs", () => {
 	expect(commands).toContain("automation-schedule-cli-yaml")
 })
 
-it("runs only the dedicated cases when selecting Automation triggers", () => {
-	expect(groups("automation-triggers").tagsFilter).toBe("harness-automation-triggers")
-	expect(groups("harnesses").tagsFilter).toBe("acceptance && !harness-automation-triggers")
+it("runs the harness Automation journeys from their own file", () => {
+	expect(groups("harness-automations").files).toEqual([
+		"test/workerd/HarnessAutomations.workerd.ts",
+	])
+	expect(groups("harnesses").files).toEqual(["test/workerd/Harnesses.workerd.ts"])
 })
 
 it("combines only the independently executed coding drivers into their feature's surface cells", () => {
