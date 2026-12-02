@@ -40,6 +40,14 @@ const Values = Schema.Struct({
 	client: Schema.String,
 })
 const initial = { server: "", name: "", scope: "", client: "" }
+const emptyDraft = {
+	advanced: false,
+	values: initial,
+	connector: "",
+	serverDraft: "",
+	callback: null,
+	error: null,
+}
 const changedResource = (previous: string, next: string) => {
 	const identity = canonicalServerUrl(previous.trim())
 	return identity !== undefined && identity !== canonicalServerUrl(next.trim())
@@ -47,6 +55,7 @@ const changedResource = (previous: string, next: string) => {
 const Reservation = Schema.Struct({ id: Schema.String, server: Schema.String })
 const Message = UiSchema.TaggedEnum({
 	Toggled: {},
+	StartedAnother: {},
 	ChangedValues: {
 		key: Schema.Literals(["name", "scope", "client"]),
 		value: Schema.String,
@@ -139,6 +148,7 @@ class OpenAuthorization extends Command.Service<OpenAuthorization>()(
 }
 
 const Redirect = Html.ref("VaultOAuth.redirect", "input")
+const Server = Html.ref("VaultOAuth.server", "input")
 const silent = () => Component.noop
 
 export const VaultOAuth = Html.component({
@@ -179,15 +189,13 @@ export const VaultOAuth = Html.component({
 			const selected = connectors.find(([id]) => id === props.initialConnector)
 			const server = selected?.[1].mcp.url ?? ""
 			return {
+				...emptyDraft,
 				open: selected !== undefined,
-				advanced: false,
 				connecting: false,
 				version: 0,
 				connector: selected?.[0] ?? "",
 				serverDraft: server,
 				reservation: null,
-				callback: null,
-				error: null,
 				values: { ...initial, server, name: selected?.[1].name ?? "" },
 			}
 		},
@@ -200,16 +208,17 @@ export const VaultOAuth = Html.component({
 				if ($.props.credentialId !== undefined || reservation !== null) {
 					return $.evolve({ open: !open, error: null })
 				}
-				return $.evolve({
-					open: !open,
-					advanced: false,
-					values: initial,
-					connector: "",
-					serverDraft: "",
-					callback: null,
-					error: null,
-				})
+				return $.evolve({ ...emptyDraft, open: !open })
 			},
+			StartedAnother: ($) =>
+				$.props.credentialId !== undefined || $.model.reservation === null
+					? $.model
+					: $.evolve({
+							...emptyDraft,
+							connecting: false,
+							reservation: null,
+							version: $.model.version + 1,
+						}).run(Command.interrupt(StartOAuth), HtmlCommand.focus(Server, silent)),
 			ChangedValues: ($, { key, value }) =>
 				$.evolve({ values: { ...$.model.values, [key]: value } }),
 			EditedServer: ($, { value }) => $.evolve({ serverDraft: value }),
@@ -319,7 +328,7 @@ export const VaultOAuth = Html.component({
 				!open
 					? null
 					: h.form
-							.attrs({ id, ...sx(styles.form) })
+							.attrs({ id, ...sx(styles.form, styles.stack) })
 							.on("submit", ({ fields }) =>
 								Message.Submitted({
 									server: fields.server_url ?? target,
@@ -360,6 +369,7 @@ export const VaultOAuth = Html.component({
 												),
 										Field(h, { id: `${id}-server`, label: "Server URL" }, (attrs) => [
 											Input(h)
+												.ref(Server)
 												.attrs({
 													...attrs,
 													name: "server_url",
@@ -445,6 +455,13 @@ export const VaultOAuth = Html.component({
 											.disabled(connecting)
 											.children(connecting ? "Connecting…" : "Continue to sign in"),
 									),
+								credentialId !== undefined || reservation === null
+									? null
+									: h.div.children(
+											Button(h, { type: "button", variant: "ghost", size: "sm" })
+												.on("click", Message.StartedAnother())
+												.children("Start another connection"),
+										),
 							),
 			)
 		},
