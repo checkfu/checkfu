@@ -197,6 +197,8 @@ export const makeNativeRelay = (options: {
 			const names = new Set(lease.step.tools.length === 0 ? [] : offered)
 			const token = crypto.randomUUID()
 			let completed: RuntimeResponsePreview | undefined
+			let response: symbol | undefined
+			let outputLimited = false
 			const scope: NativeModelScope = {
 				session,
 				turn: lease.step.turn,
@@ -213,6 +215,16 @@ export const makeNativeRelay = (options: {
 					settle: receipts.settle,
 				},
 				observed: lease.observed,
+				startResponse: () => {
+					const started = Symbol()
+					response = started
+					outputLimited = false
+					return (limited) => {
+						if (response === started) {
+							outputLimited = limited
+						}
+					}
+				},
 				startPreview: () => {
 					completed = undefined
 					const preview = lease.startPreview?.()
@@ -238,6 +250,7 @@ export const makeNativeRelay = (options: {
 			admitted = current
 			return {
 				token: current.token,
+				outputLimited: () => outputLimited,
 				previewOrigin: (text: string) =>
 					completed?.matches(text) === true ? completed.startedAt : undefined,
 				close: () => {

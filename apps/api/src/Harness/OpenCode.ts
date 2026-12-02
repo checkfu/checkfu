@@ -89,6 +89,7 @@ export const openOpenCode = async (options: {
 	const baseURL = (options.baseUrl ?? DEFAULT_ANTHROPIC_BASE_URL) + "/v1"
 	const usage = openCodeRequestUsage({
 		...options.usage,
+		storage: options.ctx.storage,
 		endpoint: new URL(baseURL + "/messages"),
 		...(options.dispatch === undefined ? {} : { dispatch: options.dispatch }),
 		readRequest: options.readRequest,
@@ -541,9 +542,10 @@ export const openOpenCode = async (options: {
 						receipt?.usageObserved === true ? receipt.usage : undefined,
 					)
 				}
-				const { usage, startedAt } = await receiptOf(`msg_${id}`, signal)
+				const message = `msg_${id}`
+				const { usage: modelUsage, startedAt } = await receiptOf(message, signal)
 				if (outcome.kind === "paused") {
-					const parked = pauses.park(request.operationId, outcome.markers, usage)
+					const parked = pauses.park(request.operationId, outcome.markers, modelUsage)
 					await harness.abort({ operationId: id })
 					return parked
 				}
@@ -555,8 +557,10 @@ export const openOpenCode = async (options: {
 						...(startedAt === undefined ? {} : { response_started_at: startedAt }),
 						thinking: null,
 						text: bounded,
-						...(bounded === text ? {} : { truncated: true as const }),
-						...usage,
+						...(usage.outputLimited(message) || bounded !== text
+							? { truncated: true as const }
+							: {}),
+						...modelUsage,
 						stop_reason: { type: "end_turn" },
 					},
 				}

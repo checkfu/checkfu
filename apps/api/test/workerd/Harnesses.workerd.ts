@@ -129,6 +129,8 @@ const refreshedCall = "toolu_refreshed_echo"
 const catalogSystem = "Keep the catalog marker in system context."
 const cappedPrompt = "Complete the output-limited turn."
 const queuedAfterCap = "Continue after the output limit."
+const cappedReply = "Partial reply."
+const capFollowUp = "Completed the queued turn."
 let cappedReplyReady = Promise.resolve()
 const usageInterruptPrompt = "Hold this reply until I cancel it."
 const routedDeepSeekModel = "deepseek/deepseek-v4.1-flash"
@@ -217,6 +219,17 @@ let claudeReleased = false
 let vendorRequestClosed = false
 
 const scriptedOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction => {
+	if (request.lastUserText === cappedPrompt) {
+		return {
+			kind: "reply",
+			text: cappedReply,
+			incomplete: "max_output_tokens",
+			holdAfter: { splitAt: 7, release: cappedReplyReady },
+		}
+	}
+	if (request.lastUserText === queuedAfterCap) {
+		return { kind: "reply", text: capFollowUp }
+	}
 	if (request.userTexts.some((text) => text.startsWith(repliesOnlyPrompt))) {
 		return { kind: "reply", text: repliesOnlyReply }
 	}
@@ -475,6 +488,16 @@ beforeAll(async () => {
 	])
 	redirectTarget = await startScriptedMessagesServer(() => ({ text: "Unexpected redirect." }))
 	provider = await startScriptedMessagesServer(async ({ body, model, path }) => {
+		if (body.includes(queuedAfterCap)) {
+			return { text: capFollowUp }
+		}
+		if (body.includes(cappedPrompt)) {
+			return {
+				text: cappedReply,
+				stop: "max_tokens",
+				holdAfter: { splitAt: 7, release: cappedReplyReady },
+			}
+		}
 		if (body.includes(repliesOnlyPrompt)) {
 			return { text: repliesOnlyReply }
 		}
@@ -749,13 +772,6 @@ beforeAll(async () => {
 			const usageCase = usagePresenceCases.find(({ prompt }) => body.includes(prompt))
 			if (usageCase !== undefined) {
 				return { text: "Usage fixture complete.", usageFrames: usageCase.frames }
-			}
-			if (body.includes(queuedAfterCap)) {
-				return { text: "Completed the queued turn." }
-			}
-			if (body.includes(cappedPrompt)) {
-				await cappedReplyReady
-				return { text: "Partial reply.", stop: "max_tokens" }
 			}
 			if (body.includes("Check history after the failure.")) {
 				return { text: "History checked." }
@@ -2650,18 +2666,19 @@ it(
 	},
 )
 
-it(
-	"finishes an output-limited DeepSeek turn and starts the queued message",
-	{ tags: ["acceptance", "deepseek-output-cap"], timeout: 90_000 },
-	async () => {
+it.for(AGENT_HARNESSES.filter((harness) => harness !== "custom"))(
+	"finishes an output-limited %s turn and starts the queued message",
+	{ tags: ["acceptance", "harness-output-cap"], timeout: 180_000 },
+	async (harness, { task }) => {
+		Object.assign(task.meta, { contractClause: harness })
 		const { apiJson, createResource, listAllEvents, waitForSession } = helpers()
 		const agent = await createResource<{ id: string }>("/v1/agents", {
-			name: "DeepSeek output limit",
-			harness: "deepseek",
-			model: "deepseek-flash",
+			name: "Harness output limit",
+			harness,
+			model: productModels[harness],
 		})
 		const environment = await createResource<{ id: string }>("/v1/environments", {
-			name: "DeepSeek output limit",
+			name: "Harness output limit",
 		})
 		const session = await createResource<{ id: string }>("/v1/sessions", {
 			agent: agent.id,
@@ -2675,14 +2692,18 @@ it(
 					body: { events: [{ type: "user.message", content: [{ type: "text", text }] }] },
 				},
 			)
-		const firstRequest = provider.calls.length
+		const firstOpenAIRequest = openAI.requests.length
+		const firstMessagesRequest = provider.calls.length
 		const requests = () =>
-			provider.calls.slice(firstRequest).filter(({ body }) => body.includes(cappedPrompt))
+			(harness === "pi" || harness === "codex"
+				? openAI.requests.slice(firstOpenAIRequest).map(({ body }) => JSON.stringify(body))
+				: provider.calls.slice(firstMessagesRequest).map(({ body }) => body)
+			).filter((body) => body.includes(cappedPrompt) || body.includes(queuedAfterCap))
 		const release = Promise.withResolvers<void>()
 		cappedReplyReady = release.promise
 		try {
 			expect((await send(cappedPrompt)).status).toBe(200)
-			await expect.poll(() => requests().length, { timeout: 30_000 }).toBe(1)
+			await expect.poll(() => requests().length, { timeout: 60_000 }).toBe(1)
 			const queued = await send(queuedAfterCap)
 			expect(queued.status).toBe(200)
 			expect(queued.body.data).toEqual([expect.objectContaining({ queued: true })])
@@ -2691,7 +2712,9 @@ it(
 			release.resolve()
 		}
 		await waitForSession(session.id, (state) => state.status === "idle" && state.turn === 2, 45_000)
-		const events = (await listAllEvents(session.id)).filter(
+		const history = await listAllEvents(session.id)
+		expect(history.filter(({ type }) => type === "session.error")).toEqual([])
+		const events = history.filter(
 			({ type }) =>
 				type === "agent.message" ||
 				type === "session.status_idle" ||
@@ -2701,16 +2724,28 @@ it(
 			{ type: "session.status_running" },
 			{
 				type: "agent.message",
-				content: [{ type: "text", text: "Partial reply." }],
+				content: [{ type: "text", text: cappedReply }],
 				truncated: true,
 			},
 			{ type: "session.status_idle", stop_reason: { type: "end_turn" } },
 			{ type: "session.status_running" },
-			{ type: "agent.message", content: [{ type: "text", text: "Completed the queued turn." }] },
+			{ type: "agent.message", content: [{ type: "text", text: capFollowUp }] },
 			{ type: "session.status_idle", stop_reason: { type: "end_turn" } },
 		])
+		expect(events[4]).not.toHaveProperty("truncated")
 		expect(requests()).toHaveLength(2)
-		expect(requests()[1]?.body).toContain(queuedAfterCap)
+		expect(requests()[1]).toContain(queuedAfterCap)
+		expect(requests()[1]).toContain(cappedReply)
+		const usage =
+			harness === "pi" || harness === "codex"
+				? { input_tokens: 12, output_tokens: 6 }
+				: { input_tokens: 19, output_tokens: 7 }
+		await expect
+			.poll(() => modelReceipts(session.id), { timeout: 15_000 })
+			.toMatchObject([
+				{ turn: 1, status: "settled", usage },
+				{ turn: 2, status: "settled", usage },
+			])
 	},
 )
 

@@ -19,6 +19,7 @@ import {
 import type { ProviderTokenCounts } from "./ProviderModelUsage.ts"
 import { cancelledRequest } from "./ProviderUsageReceipts.ts"
 import type { makeProviderUsageReceipts } from "./ProviderUsageReceipts.ts"
+import type { ModelReceiptStorage } from "./ModelReceiptCheckpoint.ts"
 
 const decodePayload = Schema.decodeUnknownSync(
 	Schema.Struct({
@@ -29,18 +30,22 @@ const decodePayload = Schema.decodeUnknownSync(
 )
 
 const decodeObject = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))
+// The SDK sees a normal terminal. Retain the original cap for the exact foreground segment.
+const outputLimitKey = "checkfu/opencode/output-limited-message"
 
 export const openCodeRequestUsage = (options: {
 	readonly endpoint: URL
 	readonly dispatch?: ProviderTransport & { readonly pricing: ModelPricingSnapshot }
 	readonly session: string
 	readonly receipts: ReturnType<typeof makeProviderUsageReceipts>
+	readonly storage: ModelReceiptStorage
 	readonly readRequest: (operation: string) => HarnessTurnRequest | undefined
 	readonly ownsRequest: (operation: string, message: string) => boolean
 	readonly scheduleRecovery: () => Promise<void>
 }) => {
 	const session_id = SessionId.make(options.session)
-	const { receipts } = options
+	const { receipts, storage } = options
+	const outputLimited = (message: string) => storage.kv.get<string>(outputLimitKey) === message
 	let inFlight = false
 	let failedSegment:
 		| { readonly message: string; readonly kind: "budget" | "accounting" }
@@ -62,6 +67,7 @@ export const openCodeRequestUsage = (options: {
 	}
 	return {
 		recover,
+		outputLimited,
 		mark: (request: SessionRequest, boundary: string | undefined) => {
 			if (boundary !== undefined) {
 				// Request options survive provider retries and compaction's transcript reduction.
@@ -192,7 +198,25 @@ export const openCodeRequestUsage = (options: {
 					return upstream
 				}
 				return new Response(
-					meteredModelStream(upstream.body, "anthropic", { active, signal }, settle),
+					meteredModelStream(
+						upstream.body,
+						"anthropic",
+						{
+							active,
+							signal,
+							projectOutputLimit: true,
+							complete: async (capped) => {
+								if (capped) {
+									storage.kv.put(outputLimitKey, message)
+									await storage.sync()
+								} else if (outputLimited(message)) {
+									storage.kv.delete(outputLimitKey)
+									await storage.sync()
+								}
+							},
+						},
+						settle,
+					),
 					upstream,
 				)
 			} catch (error) {

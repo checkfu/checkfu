@@ -152,6 +152,7 @@ export const makeNativeChat = (
 		const headers = new Headers(binding.headers)
 		headers.set("content-type", "application/json")
 		headers.set("accept", "text/event-stream")
+		const finishResponse = scope.startResponse?.()
 		return dispatch({
 			signal,
 			fetchUpstream: () =>
@@ -172,6 +173,7 @@ export const makeNativeChat = (
 					{
 						active: () => scope.active() && !signal.aborted,
 						signal,
+						projectOutputLimit: true,
 						event: (event) => {
 							const usage = event["usage"]
 							if (
@@ -189,7 +191,10 @@ export const makeNativeChat = (
 								preview?.text(0, delta["content"])
 							}
 						},
-						complete: () => preview?.complete(),
+						complete: (outputLimited) => {
+							finishResponse?.(outputLimited)
+							preview?.complete()
+						},
 					},
 					(counts) => settle(counts, reportedCost),
 				)
