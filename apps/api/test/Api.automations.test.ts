@@ -33,6 +33,7 @@ import { AUTOMATION_CAPACITY } from "@checkfu/domain/Automation/AutomationCapaci
 import { AutomationReadWaitTimeout } from "../src/Http/AutomationsHandlers.ts"
 import { AutomationView } from "@checkfu/domain/Automation/AutomationView.view"
 import { AutomationRunView } from "@checkfu/domain/Automation/AutomationRunView.view"
+import { pendingRun } from "@checkfu/domain/Automation/AutomationRunLedger"
 import type { AutomationSnapshot } from "@checkfu/domain/Automation/AutomationView.view"
 import {
 	AutomationId,
@@ -2922,7 +2923,7 @@ it("bounds active history reads across an inherited run backlog", { timeout: 60_
 			expect(first).toMatchObject({ runs: [1], next: "1" })
 			expect(first.reads).toBeLessThanOrEqual(50)
 
-			// Reporting out of order converts the historical suffix to explicit run numbers.
+			// Reporting out of order splits the historical suffix around the completed run.
 			yield* automations
 				.import(
 					ref,
@@ -2939,11 +2940,12 @@ it("bounds active history reads across an inherited run backlog", { timeout: 60_
 					{ commandId: "report-run-out-of-order", expectedVersion: backlog + 1 },
 				)
 				.pipe(Effect.orDie)
-			expect((yield* automations.get(id)).pending_runs).not.toContain(2)
+			expect(pendingRun(yield* automations.get(id), 2)).toBe(false)
 			expect(yield* list(`status=queued&page=${first.next}`)).toMatchObject({
 				runs: [3],
 				next: "3",
 			})
+			expect(yield* list("status=queued&order=desc&page=3")).toMatchObject({ runs: [1] })
 			const descending = yield* list("status=queued&order=desc")
 			expect(descending).toMatchObject({ runs: [204], next: "204" })
 			expect(descending.reads).toBeLessThanOrEqual(50)

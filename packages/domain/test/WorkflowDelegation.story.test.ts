@@ -7,6 +7,7 @@ import * as Layer from "effect/Layer"
 import { Automation } from "../src/Automation/Automation.aggregate.ts"
 import { AutomationId, automationRunId } from "../src/Automation/Automation.id.ts"
 import { AutomationRunControl } from "../src/Automation/AutomationRunControl.aggregate.ts"
+import { pendingRunNumbers } from "../src/Automation/AutomationRunLedger.ts"
 import {
 	OpenAutomationRunExecution,
 	RequestAutomationRunCancellation,
@@ -160,9 +161,9 @@ it.effect(
 				{ _tag: "automation.fired", run: limit + 1 },
 				{ _tag: "automation_run.delegation_started" },
 			])
-			const ledger = yield* automations.get(child)
-			expect(ledger.pending_runs).toHaveLength(limit)
-			expect(ledger.pending_runs?.at(-1)).toBe(limit + 1)
+			const pending = [...pendingRunNumbers(yield* automations.get(child), undefined, "asc")]
+			expect(pending).toHaveLength(limit)
+			expect(pending.at(-1)).toBe(limit + 1)
 		}).pipe(
 			Effect.scoped,
 			Effect.provide(WorkflowChildAdmission.layer(Layer.empty).pipe(Layer.provide(platform.layer))),
