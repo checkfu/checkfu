@@ -37,6 +37,34 @@ describe("CheckDirectives", () => {
 		}
 	})
 
+	it.each([
+		["LF", "\n"],
+		["CRLF", "\r\n"],
+		["CR", "\r"],
+		["line separator", "\u2028"],
+		["paragraph separator", "\u2029"],
+	])("reports line comments after %s on the next line", (_name, separator) => {
+		const file = "src/line-endings.ts"
+		const directive = "@ts-" + "ignore"
+		const src = ['const value = "☕🚀"', "// " + directive, "const next = value"].join(separator)
+		expect(findDirectiveViolationsInSource(file, src)).toEqual([{ file, line: 2, directive }])
+	})
+
+	it("reports every match inside a block with mixed endings and a Unicode prefix", () => {
+		const file = "src/mixed.ts"
+		const first = "oxlint-" + "disable"
+		const second = "@ts-" + "expect-error"
+		const third = "@" + "effect-diagnostics-next-line"
+		const prefix = "☕🚀".repeat(12)
+		const src = `const label = "${prefix}"\r\n/* café 🚀\u2028${first}\r${second}\u2029*/\n// ${third}\n`
+
+		expect(findDirectiveViolationsInSource(file, src)).toEqual([
+			{ file, line: 3, directive: first },
+			{ file, line: 4, directive: second },
+			{ file, line: 6, directive: third },
+		])
+	})
+
 	it("parses JSX text apostrophes without skipping subsequent directive comments", () => {
 		const tsx = [
 			"export const Notice = () => <p>Don't retry</p>",
