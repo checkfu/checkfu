@@ -112,6 +112,12 @@ const httpBackend = (root: string, req: IncomingMessage, path: string, query: st
 				child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk))
 				child.on("error", reject)
 				child.on("close", () => resolve(Buffer.concat(chunks)))
+				// git http-backend may exit before reading the whole body; its reply still arrives on close.
+				child.stdin.on("error", (error: NodeJS.ErrnoException) => {
+					if (error.code !== "EPIPE") {
+						reject(error)
+					}
+				})
 				child.stdin.end(body)
 			}),
 	)
