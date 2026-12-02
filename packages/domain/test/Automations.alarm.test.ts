@@ -152,10 +152,23 @@ describe("Automation alarms", () => {
 		)
 	})
 
-	it.effect("advances a capacity-omitted schedule without counting it as a run", () => {
+	const alarmAt = "2026-01-01T08:01:00.000Z"
+	const scheduled_at = Date.parse(alarmAt)
+	it.effect.each([
+		{
+			title: "advances an omitted cron occurrence without counting it as a run",
+			schedule: { type: "cron", expression: "1 8 * * *", timezone: "UTC" },
+			omission: {},
+			state: { last_scheduled_at: scheduled_at, schedule_retry_at: 0 },
+		},
+		{
+			title: "keeps an omitted one-time occurrence pending at its original instant",
+			schedule: { type: "once", at: alarmAt },
+			omission: { retry_at: scheduled_at + 60_000 },
+			state: { last_scheduled_at: 0, schedule_retry_at: scheduled_at + 60_000 },
+		},
+	] as const)("$title", ({ schedule, omission, state }) => {
 		const start = Date.parse("2026-01-01T08:00:00.000Z")
-		const at = "2026-01-01T08:01:00.000Z"
-		const scheduled_at = Date.parse(at)
 		let now = start
 		const platform = InMemory.make({ manual: true, now: () => now })
 		const id = AutomationId.make("auto_omitted_alarm")
@@ -164,13 +177,13 @@ describe("Automation alarms", () => {
 			yield* automations.send(
 				new CreateAutomation({
 					automation_id: id,
-					name: "Once",
+					name: "Capacity-limited automation",
 					description: null,
 					agent_id: "agent_001",
 					agent_version: 1,
 					environment_id: "env_001",
-					text: "Run once",
-					schedule: { type: "once", at },
+					text: "Run on schedule",
+					schedule,
 				}),
 			)
 			for (let count = 0; count < MAX_AUTOMATION_INFLIGHT_RUNS; count += 1) {
@@ -181,10 +194,15 @@ describe("Automation alarms", () => {
 			const before = yield* automations.get(id)
 			const { events } = yield* automations.send(command)
 			const after = yield* automations.get(id)
-			expect(events).toMatchObject([
-				{ _tag: "automation.schedule_firing_omitted", scheduled_at, limit: "in_flight" },
+			expect(events).toEqual([
+				{
+					_tag: "automation.schedule_firing_omitted",
+					scheduled_at,
+					limit: "in_flight",
+					...omission,
+				},
 			])
-			expect(after).toMatchObject({ runs: before.runs, last_scheduled_at: scheduled_at })
+			expect(after).toMatchObject({ runs: before.runs, ...state })
 			expect(
 				Automation.definition.transitions?.ScheduledFiringNeedsAnActiveAutomationAndALaterInstant?.(
 					{ before, after, command, events },
