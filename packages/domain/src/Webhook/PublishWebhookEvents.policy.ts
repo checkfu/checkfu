@@ -235,7 +235,11 @@ export const PublishWebhookEventsLive = PublishWebhookEvents.toLayer(
 			}
 			yield* events.publish(publication)
 			if (dispatch !== undefined) {
-				yield* dispatch(publication).pipe(Effect.orDie)
+				const originSessionId =
+					trigger.event._tag === "file.created"
+						? trigger.event.origin_session_id || undefined
+						: undefined
+				yield* dispatch(publication, originSessionId).pipe(Effect.orDie)
 			}
 		})
 	}),

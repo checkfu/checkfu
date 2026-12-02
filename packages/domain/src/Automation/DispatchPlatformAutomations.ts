@@ -29,10 +29,15 @@ export const makePlatformAutomationDispatch = (listing: ListingStore["Service"])
 		const views = yield* AutomationView
 		const sessions = yield* SessionView
 
-		const identifyProducer = Effect.fn(function* (event: WebhookEventPublication) {
-			if (event.resource_type === "session") {
+		const identifyProducer = Effect.fn(function* (
+			event: WebhookEventPublication,
+			originSessionId?: string,
+		) {
+			const sessionId =
+				originSessionId ?? (event.resource_type === "session" ? event.resource_id : undefined)
+			if (sessionId !== undefined) {
 				const session = Option.getOrNull(
-					yield* sessions.get(Session.ref(SessionId.make(event.resource_id))),
+					yield* sessions.get(Session.ref(SessionId.make(sessionId))),
 				)
 				return session?.automation_run
 			}
@@ -42,11 +47,11 @@ export const makePlatformAutomationDispatch = (listing: ListingStore["Service"])
 			return undefined
 		})
 
-		return Effect.fn(function* (event: WebhookEventPublication) {
+		return Effect.fn(function* (event: WebhookEventPublication, originSessionId?: string) {
 			if (!isPlatformEvent(event.event_type)) {
 				return
 			}
-			const producer = yield* identifyProducer(event)
+			const producer = yield* identifyProducer(event, originSessionId)
 			const source = producer === undefined ? undefined : AutomationId.make(producer.automation_id)
 			const prefix = source === undefined ? undefined : automationRunId(source, 0).slice(0, -1)
 			const position =

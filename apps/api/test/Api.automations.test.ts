@@ -26,8 +26,11 @@ import type * as HttpServerRequest from "effect/http/HttpServerRequest"
 import type * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
 import { WorkflowEngine } from "effect/workflow"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { FileId } from "@checkfu/domain/File/File.id"
+import { makeStoreFile } from "../src/Files/StoreFile.ts"
 import { AutomationCapacityScope } from "../src/Http/AutomationCapacityScope.ts"
 import { AUTOMATION_CAPACITY } from "@checkfu/domain/Automation/AutomationCapacity.id"
 import { AutomationReadWaitTimeout } from "../src/Http/AutomationsHandlers.ts"
@@ -1252,6 +1255,96 @@ it(
 					expect((yield* createStore("platform-trigger-removed")).status).toBe(201)
 					yield* platform.control.drain
 					expect((yield* call(apiFetch, "GET", path)).body).toMatchObject({ run_count: 1 })
+				}),
+			platform,
+		)
+	},
+)
+
+it(
+	"keeps the origin of a captured file when dispatching platform events",
+	{ timeout: 60_000 },
+	() => {
+		const platform = InMemory.make({ now: () => Date.parse(NOW) })
+		return run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const { agentId, environmentId } = yield* prerequisites(apiFetch)
+					const definition = {
+						agent: agentId,
+						environment_id: environmentId,
+						initial_events: message("Write a report."),
+						platform_triggers: [{ event: "file.created" }],
+					}
+					const producer = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						...definition,
+						name: "File producer",
+					})
+					const receiver = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						...definition,
+						name: "File observer",
+						start: "finish",
+						nodes: {
+							finish: { type: "end", result: "Source: {{trigger.body.automation_id}}" },
+						},
+					})
+					expect([producer.status, receiver.status]).toEqual([201, 201])
+					const producerPath = `/v1/automations/${producer.body.id}`
+					const receiverPath = `/v1/automations/${receiver.body.id}`
+					expect((yield* call(apiFetch, "POST", `${producerPath}/run`)).status).toBe(201)
+					yield* platform.control.drain
+					const first = yield* readSettledRun(
+						call<RunBody>(apiFetch, "GET", `${producerPath}/runs/1`),
+					)
+					expect(first.body).toMatchObject({ status: "started", trigger: { type: "manual" } })
+					const sessionId = first.body.session_id
+					if (sessionId === null) {
+						throw new Error("The producing automation did not open its session.")
+					}
+					const storeFile = yield* makeStoreFile
+					const bytes = new TextEncoder().encode("Report")
+					const file = {
+						filename: "report.txt",
+						content_type: "text/plain",
+						size: bytes.length,
+						body: Stream.make(bytes),
+					}
+					const captured = yield* storeFile({
+						...file,
+						id: FileId.make("file_platform_capture"),
+						origin: { session_id: sessionId, turn: 1, path: "report.txt" },
+					}).pipe(Effect.orDie)
+					expect(captured._tag).toBe("Stored")
+					yield* platform.control.drain
+					const observed = yield* readSettledRun(
+						call<RunBody>(apiFetch, "GET", `${receiverPath}/runs/1`),
+					)
+					yield* platform.control.drain
+					const automations = yield* Automation
+					expect((yield* automations.get(AutomationId.make(producer.body.id))).runs).toBe(1)
+					expect(observed.body).toMatchObject({
+						status: "succeeded",
+						trigger: { type: "platform" },
+						result: `Source: ${producer.body.id}`,
+					})
+					const uploaded = yield* storeFile({
+						...file,
+						id: FileId.make("file_platform_upload"),
+						origin: null,
+					}).pipe(Effect.orDie)
+					expect(uploaded._tag).toBe("Stored")
+					const views = yield* AutomationView
+					yield* Effect.forEach([producer.body.id, receiver.body.id], (id) =>
+						views.waitFor(
+							Automation.ref(AutomationId.make(id)),
+							{ runs: { gte: 2 } },
+							{ timeout: "10 seconds" },
+						),
+					).pipe(Effect.orDie)
+					const uploadRun = yield* readSettledRun(
+						call<RunBody>(apiFetch, "GET", `${receiverPath}/runs/2`),
+					)
+					expect(uploadRun.body).toMatchObject({ status: "succeeded", result: "Source: " })
 				}),
 			platform,
 		)
