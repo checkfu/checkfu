@@ -157,13 +157,16 @@ const prerequisites = (apiFetch: ApiFetch) =>
 
 const NOW = "2026-01-05T12:00:00.000Z"
 
-const atNow = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+const atTime = <A, E, R>(
+	effect: Effect.Effect<A, E, R>,
+	at = Date.parse(NOW),
+): Effect.Effect<A, E, R> =>
 	Effect.clockWith((clock) =>
 		Effect.provideService(effect, Clock.Clock, {
-			currentTimeMillisUnsafe: () => Date.parse(NOW),
-			currentTimeMillis: Effect.succeed(Date.parse(NOW)),
-			currentTimeNanosUnsafe: () => BigInt(Date.parse(NOW)) * 1_000_000n,
-			currentTimeNanos: Effect.succeed(BigInt(Date.parse(NOW)) * 1_000_000n),
+			currentTimeMillisUnsafe: () => at,
+			currentTimeMillis: Effect.succeed(at),
+			currentTimeNanosUnsafe: () => BigInt(at) * 1_000_000n,
+			currentTimeNanos: Effect.succeed(BigInt(at) * 1_000_000n),
 			monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
 			monotonicTimeNanos: clock.monotonicTimeNanos,
 			sleep: (duration) => clock.sleep(duration),
@@ -204,7 +207,7 @@ const run = async <A>(
 			Effect.gen(function* () {
 				const { fetch: apiFetch } = yield* makeApiHandler
 				return yield* body(apiFetch)
-			}).pipe(atNow, Effect.scoped, Effect.provide(live)),
+			}).pipe(atTime, Effect.scoped, Effect.provide(live)),
 		)
 	} finally {
 		await closeAll()
@@ -1814,7 +1817,17 @@ it("expires the entire run while it is waiting for a signal", { timeout: 60_000 
 				expect((yield* call<RunBody>(apiFetch, "GET", path)).body).toMatchObject({
 					status: "waiting",
 				})
+				const secret = yield* call<{ readonly node: string; readonly token: string }>(
+					apiFetch,
+					"GET",
+					`${path}/signal_token`,
+				)
+				expect(secret.status).toBe(200)
 				now += 2001
+				const { fetch: expiredApi } = yield* atTime(makeApiHandler, now)
+				expect((yield* call(expiredApi, "GET", `${path}/signal_token`)).status).toBe(409)
+				expect((yield* call(apiFetch, "POST", `${path}/resume`, secret.body)).status).toBe(409)
+				expect((yield* call(apiFetch, "POST", `${path}/cancel`)).status).toBe(409)
 				yield* runtime.control.drain
 				const ended = yield* call<RunBody>(apiFetch, "GET", path).pipe(
 					Effect.repeat({

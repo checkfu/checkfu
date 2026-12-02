@@ -46,7 +46,7 @@ import {
 	stopWorkflowChild,
 	stopWorkflowDelegation,
 } from "./AutomationRunActivities.ts"
-import { AutomationRunControl } from "./AutomationRunControl.aggregate.ts"
+import { AutomationRunControl, executionDeadlineReached } from "./AutomationRunControl.aggregate.ts"
 import { AutomationRunDeadline } from "./AutomationRunDeadline.ts"
 import { makeAutomationRunProgressReader } from "./AutomationRunProgress.view.ts"
 import {
@@ -154,7 +154,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			const stop =
 				state.cancellation_requested === true || state.stop === "cancelled"
 					? ("cancelled" as const)
-					: state.execution_deadline !== undefined && at >= state.execution_deadline
+					: executionDeadlineReached(state.execution_deadline, at)
 						? ("timed_out" as const)
 						: null
 			return { at, stop }
