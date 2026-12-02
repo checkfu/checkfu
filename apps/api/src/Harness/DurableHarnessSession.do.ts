@@ -8,6 +8,7 @@ import { makeProviderCredentialClient } from "../Connection/ProviderCredentialCl
 import { PROVIDER_CREDENTIAL_REGISTRY } from "../Connection/ProviderCredentialRegistry.ts"
 import { placedStub, placement } from "../Placement.ts"
 import type { ModelUsage } from "@checkfu/domain/Session/SessionTypes"
+import { withRepliesOnly } from "./HarnessTools.ts"
 import type { HarnessToolHost } from "./HarnessTools.ts"
 import { makeManagedToolHost } from "./ManagedToolHost.ts"
 import { makeHarnessToolActions } from "./ToolActions.ts"
@@ -236,13 +237,15 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 								}),
 						})
 						const { withHarnessCodeMode } = await import("./HarnessCodeMode.ts")
-						const tools = withHarnessCodeMode({
-							host: managedTools,
-							actions,
-							readRequest: (id) => alternate.request(id),
-							storage,
-							loader: () => workspaceScriptLoader(workerEnv),
-						})
+						const tools = withRepliesOnly(
+							withHarnessCodeMode({
+								host: managedTools,
+								actions,
+								readRequest: (id) => alternate.request(id),
+								storage,
+								loader: () => workspaceScriptLoader(workerEnv),
+							}),
+						)
 						const seedKey = "harness-published-seed"
 						const publishedSeed =
 							storage.kv.get<ReadonlyArray<PublishedTurn>>(seedKey) ?? first.published

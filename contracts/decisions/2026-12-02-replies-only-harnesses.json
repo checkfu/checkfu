@@ -1,0 +1,7 @@
+{
+	"before": "5b7eb1b48348f0b7b1403851f113f6cf6b518c1bbba4a9fc8b4d3a748316de61",
+	"after": "26f34f7229728a465f7214672c45872c785bf07a0e6c9b4972b16cf77a6fbe2b",
+	"change": "Accept replies_only for every harness and keep the selected Agent version's tool policy when the Session changes runtime.",
+	"compatibility": "The optional field now accepts true on all supported harnesses. Agents with tools enabled still advertise their configured tools.",
+	"evidence": "The authenticated Workerd journey checks provider payloads, published replies, a runtime change, no external MCP calls, and metered model access for the BYOH reference."
+}

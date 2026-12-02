@@ -59,3 +59,20 @@ export interface HarnessToolHost {
 		visibility?: "private",
 	) => Promise<HarnessToolOutcome>
 }
+
+export const withRepliesOnly = (tools: HarnessToolHost): HarnessToolHost => ({
+	list: (request, signal) =>
+		request.repliesOnly === true ? Promise.resolve([]) : tools.list(request, signal),
+	call: (request, call, signal, visibility) =>
+		request.repliesOnly === true
+			? Promise.resolve({
+					kind: "result",
+					result: {
+						isError: true,
+						content: [
+							{ type: "text", text: "Checkfu tools are disabled for replies-only Agents." },
+						],
+					},
+				})
+			: tools.call(request, call, signal, visibility),
+})
