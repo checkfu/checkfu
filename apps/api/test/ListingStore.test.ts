@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { readFileSync } from "node:fs"
+import { readFileSync, readdirSync } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
 import type * as Cloudflare from "@alchemy.run/cloudflare"
 import * as SQL from "@alchemy.run/cloudflare/D1/SQL"
@@ -23,12 +23,15 @@ import { SqlListingStore, listingPage, makeSqlListingStore } from "../src/SqlLis
 import { startDisposablePostgres, startPostgres } from "./helpers/DockerPostgres.ts"
 import type { Postgres } from "./helpers/DockerPostgres.ts"
 
-const migration = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8")
-
-const sqliteDdl =
-	migration("../migrations/0001_listing.sql") +
-	migration("../migrations/0002_session_listing_filters.sql") +
-	migration("../migrations/0003_deployment_run_listing.sql")
+const migrations = new URL("../migrations/", import.meta.url)
+const initialMigration = "0001_listing.sql"
+const migration = (file: string) => readFileSync(new URL(file, migrations), "utf8")
+const subsequentDdl = readdirSync(migrations)
+	.filter((file) => file !== initialMigration && file.endsWith(".sql"))
+	.sort()
+	.map(migration)
+	.join("\n")
+const sqliteDdl = migration(initialMigration) + subsequentDdl
 
 type D1Database = Effect.Success<Cloudflare.D1.QueryDatabaseClient["raw"]>
 
@@ -280,6 +283,16 @@ describe.each(Object.entries(stores))("ListingStore (%s)", (_name, store) => {
 				])
 				yield* listing.record([scheduled])
 				const newest = filter({ kind: "deployment_run", order: "desc" })
+				const waiting = {
+					kind: "deployment_run",
+					id: "waiting",
+					created_at: 20,
+					agent_id: null,
+					status: LISTED,
+					deployment_id: "daily",
+					run_trigger: "manual",
+					run_status: "waiting",
+				} as const
 				const head = yield* listing.page(newest, { ...first, take: 1 })
 				expect(ids(head)).toEqual(["scheduled"])
 				expect(
@@ -296,6 +309,15 @@ describe.each(Object.entries(stores))("ListingStore (%s)", (_name, store) => {
 						yield* listing.page({ ...newest, created_from: 20, trigger_type: "schedule" }, first),
 					),
 				).toEqual(["scheduled"])
+				yield* listing.record([waiting])
+				const withoutErrors = { ...newest, trigger_type: "manual", has_error: false } as const
+				expect(ids(yield* listing.page(withoutErrors, first))).toEqual(["waiting", "manual"])
+				expect(ids(yield* listing.page({ ...withoutErrors, has_error: true }, first))).toEqual([])
+				yield* listing.record([{ ...waiting, run_status: "failed", run_has_error: true }])
+				expect(ids(yield* listing.page(withoutErrors, first))).toEqual(["manual"])
+				expect(ids(yield* listing.page({ ...withoutErrors, has_error: true }, first))).toEqual([
+					"waiting",
+				])
 			}),
 		),
 	)
@@ -665,12 +687,11 @@ describe("list cursors", () => {
 describe("D1 listing queries", () => {
 	it.effect("upgrades retained rows and replays Session filter fields in place", () => {
 		const sqlite = new DatabaseSync(":memory:")
-		sqlite.exec(migration("../migrations/0001_listing.sql"))
+		sqlite.exec(migration(initialMigration))
 		sqlite.exec(
 			"INSERT INTO listing (kind, id, created_at, agent_id, status) VALUES ('session', 'retained', 10, 'reporter', 1)",
 		)
-		sqlite.exec(migration("../migrations/0002_session_listing_filters.sql"))
-		sqlite.exec(migration("../migrations/0003_deployment_run_listing.sql"))
+		sqlite.exec(subsequentDdl)
 		return Effect.gen(function* () {
 			const listing = yield* ListingStore
 			const kept = filter({ include_archived: true })

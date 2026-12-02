@@ -146,7 +146,7 @@ export const makeListingStoreMemory = () => {
 							row.session_agent_version === filter.agent_version) &&
 						(filter.deployment_id === undefined || row.deployment_id === filter.deployment_id) &&
 						(filter.trigger_type === undefined || row.run_trigger === filter.trigger_type) &&
-						(filter.has_error === undefined || row.run_has_error === filter.has_error) &&
+						(filter.has_error === undefined || (row.run_has_error ?? false) === filter.has_error) &&
 						(filter.run_status === undefined || row.run_status === filter.run_status) &&
 						(filter.memory_store_id === undefined ||
 							row.memory_store_ids?.includes(filter.memory_store_id) === true) &&

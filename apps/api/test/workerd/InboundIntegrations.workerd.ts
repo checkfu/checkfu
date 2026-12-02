@@ -912,7 +912,7 @@ it(
 			])
 			const pendingReview = await api.apiJson<{
 				readonly data: ReadonlyArray<{ readonly id: string }>
-			}>(`/v1/automation_runs?automation_id=${review.id}&wait_kind=approval`)
+			}>(`/v1/automation_runs?automation_id=${review.id}&wait_kind=approval&has_error=false`)
 			const reviewRun = pendingReview.body.data[0]
 			if (reviewRun === undefined) {
 				throw new Error("The Discord approval was not listed in the workflow inbox.")

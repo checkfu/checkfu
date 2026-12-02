@@ -51,7 +51,9 @@ export const listingPage = (
 			: [sql`session_agent_version = ${filter.agent_version}`]),
 		...(filter.deployment_id === undefined ? [] : [sql`deployment_id = ${filter.deployment_id}`]),
 		...(filter.trigger_type === undefined ? [] : [sql`run_trigger = ${filter.trigger_type}`]),
-		...(filter.has_error === undefined ? [] : [sql`run_has_error = ${Number(filter.has_error)}`]),
+		...(filter.has_error === undefined
+			? []
+			: [sql`COALESCE(run_has_error, 0) = ${Number(filter.has_error)}`]),
 		...(filter.run_status === undefined
 			? []
 			: [

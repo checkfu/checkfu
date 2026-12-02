@@ -574,6 +574,26 @@ it(
 				})
 				const history = yield* call(apiFetch, "GET", `${automationPath}/runs?status=waiting`)
 				expect(history.body).toMatchObject({ data: [{ id: queued.body.id, status: "waiting" }] })
+				const globalHistory = `/v1/automation_runs?automation_id=${saved.body.id}&status=waiting`
+				const noErrors = yield* call<{ data: ReadonlyArray<RunBody> }>(
+					apiFetch,
+					"GET",
+					`${globalHistory}&has_error=false`,
+				).pipe(
+					Effect.repeat({
+						schedule: Schedule.spaced("5 millis"),
+						times: 100,
+						until: (page) => page.status === 200 && page.body.data.length === 1,
+					}),
+				)
+				expect(noErrors.body.data).toMatchObject([
+					{ id: queued.body.id, status: "waiting", error: null },
+				])
+				expect(
+					(yield* call(apiFetch, "GET", `${globalHistory}&has_error=true`)).body,
+				).toMatchObject({
+					data: [],
+				})
 				expect(
 					(yield* call(apiFetch, "POST", `${path}/approval`, {
 						node: "wrong",

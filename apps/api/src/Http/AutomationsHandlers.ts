@@ -1791,7 +1791,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						(id) => findRunById(id, readOwner),
 						(resource) =>
 							(runStatus === undefined || resource.status === runStatus) &&
-							(wait_kind === undefined || resource.wait?.kind === wait_kind),
+							(wait_kind === undefined || resource.wait?.kind === wait_kind) &&
+							(query.has_error === undefined || (resource.error !== null) === query.has_error),
 					)
 					return page
 				}).pipe(handled),
