@@ -53,10 +53,8 @@ it.skipIf(!required && !chrome)(
 					)
 
 					const destination = "/sessions/sess_return?details=true#end"
-					const { identifier } = await send<{ identifier: string }>(
-						"Page.addScriptToEvaluateOnNewDocument",
-						{
-							source: `(() => {
+					const initialCheck = await send("Page.addScriptToEvaluateOnNewDocument", {
+						source: `(() => {
 								const request = window.fetch.bind(window)
 								window.fetch = async (input, init) => {
 									if (input === "/auth/session") {
@@ -66,8 +64,8 @@ it.skipIf(!required && !chrome)(
 									return request(input, init)
 								}
 							})()`,
-						},
-					)
+					})
+					assert.ok(typeof initialCheck?.identifier === "string")
 					await send("Page.navigate", { url: origin + destination })
 					await until(
 						() =>
@@ -79,7 +77,9 @@ it.skipIf(!required && !chrome)(
 							})()`),
 						"a visible progress indicator while the initial session check is held",
 					)
-					await send("Page.removeScriptToEvaluateOnNewDocument", { identifier })
+					await send("Page.removeScriptToEvaluateOnNewDocument", {
+						identifier: initialCheck.identifier,
+					})
 					expect(apiRequests).toBe(0)
 					await evaluate<void>("window.releaseInitialCheck()")
 					await until(
