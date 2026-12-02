@@ -1,12 +1,5 @@
-import {
-	WEBHOOK_EVENT_TYPES,
-	WebhookDescription,
-	WebhookEventSubscription,
-} from "@checkfu/sdk/Schemas"
-import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
-import { CopyButton } from "@checkfu/ui/clipboard"
 import { DataTable, PageHeader } from "@checkfu/ui/collection"
-import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
+import { Button, Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
@@ -15,18 +8,15 @@ import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import {
-	ApiError,
-	apiRequest,
-	checkfu,
-	errorMessage,
-	isSignedOut,
-	newIdempotencyKey,
-} from "../api.ts"
+import { ApiError, checkfu, isSignedOut } from "../api.ts"
 import type { JsonWebhook, JsonWebhookDelivery } from "../api.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { signInSearch } from "../return-to.ts"
+
+const SetupForm = Component.lazy("WebhookSetupForm", () =>
+	import("./WebhookSetupForm.ts").then(({ WebhookSetupForm }) => WebhookSetupForm),
+)
 
 const styles = stylex.create({
 	root: { display: "contents" },
@@ -39,9 +29,6 @@ const styles = stylex.create({
 	},
 	identifier: { display: "block", fontSize: "0.75rem", lineHeight: "1rem" },
 	loadMore: { alignSelf: "flex-start" },
-	setup: { maxWidth: "36rem", display: "flex", flexDirection: "column", rowGap: space.lg },
-	eventOption: { display: "flex", alignItems: "center", gap: space.sm },
-	secret: { overflowWrap: "anywhere" },
 	facts: {
 		display: "grid",
 		gridTemplateColumns: "max-content minmax(0, 1fr)",
@@ -84,15 +71,6 @@ const Delivery = Schema.Struct({
 	nextAttempt: Schema.NullOr(Schema.String),
 	completed: Schema.NullOr(Schema.String),
 })
-
-const SetupDraft = Schema.Struct({
-	url: Schema.String,
-	description: Schema.String,
-	events: Schema.Array(WebhookEventSubscription),
-})
-const SetupReceipt = Schema.Struct({ id: Schema.String, secret: Schema.String })
-const validDescription = Schema.is(WebhookDescription)
-const emptySetup: typeof SetupDraft.Type = { url: "", description: "", events: [] }
 
 const endpointStatus: Record<JsonWebhook["status"], string> = {
 	active: "Active",
@@ -265,44 +243,13 @@ const WebhooksMessage = UiSchema.TaggedEnum({
 	ClickedSendTest: {},
 	ClickedAdd: {},
 	ClickedCloseSetup: {},
-	ChangedDestination: { value: Schema.String },
-	ChangedDescription: { value: Schema.String },
-	ToggledEvent: { event: WebhookEventSubscription },
-	SubmittedSetup: {},
-	CreatedEndpoint: { receipt: SetupReceipt },
-	FailedSetup: { message: Schema.String, retry: Schema.Boolean },
+	CreatedEndpoint: {},
 	TestSent: { delivery: Schema.String },
 	TestUnconfirmed: { signedOut: Schema.Boolean },
 	ChangedWebhookQuery: { signedOut: Schema.Boolean },
 })
 
 type WebhooksMessage = typeof WebhooksMessage.Type
-
-class CreateWebhook extends Command.Service<CreateWebhook>()("dashboard/CreateWebhook", {
-	args: { ...SetupDraft.fields, key: Schema.String },
-	success: WebhooksMessage,
-	invalidates: () => [ListWebhooks.entry({})],
-}) {
-	static readonly layer = this.toLayer(({ url, description, events, key }) =>
-		Effect.promise(async (signal) => {
-			try {
-				const created = await apiRequest("webhooks.create", {
-					body: { url, description, event_types: events },
-					idempotencyKey: key,
-					signal,
-				})
-				return WebhooksMessage.CreatedEndpoint({
-					receipt: { id: created.id, secret: created.signing_secret },
-				})
-			} catch (error) {
-				return WebhooksMessage.FailedSetup({
-					message: errorMessage(error),
-					retry: !(error instanceof ApiError) || error.status >= 500,
-				})
-			}
-		}),
-	)
-}
 
 class SendWebhookTest extends Command.Service<SendWebhookTest>()("dashboard/SendWebhookTest", {
 	args: { endpoint: Schema.String },
@@ -365,11 +312,7 @@ export const Webhooks = Html.component({
 	model: Schema.Struct({
 		sendingTest: Schema.Boolean,
 		testUnconfirmed: Schema.Boolean,
-		setup: Schema.NullOr(SetupDraft),
-		setupKey: Schema.NullOr(Schema.String),
-		setupError: Schema.NullOr(Schema.String),
-		creating: Schema.Boolean,
-		receipt: Schema.NullOr(SetupReceipt),
+		settingUp: Schema.Boolean,
 	}),
 	message: WebhooksMessage,
 	restore: false,
@@ -406,62 +349,13 @@ export const Webhooks = Html.component({
 		init: () => ({
 			sendingTest: false,
 			testUnconfirmed: false,
-			setup: null,
-			setupKey: null,
-			setupError: null,
-			creating: false,
-			receipt: null,
+			settingUp: false,
 		}),
 		update: {
-			ClickedAdd: ($) => $.evolve({ setup: emptySetup, setupKey: null, setupError: null }),
-			ClickedCloseSetup: ($) =>
-				$.model.creating || $.model.setupKey !== null
-					? $.model
-					: $.evolve({ setup: null, setupError: null, receipt: null }),
-			ChangedDestination: ($, { value }) =>
-				$.model.setup === null || $.model.setupKey !== null
-					? $.model
-					: $.evolve({ setup: { ...$.model.setup, url: value }, setupError: null }),
-			ChangedDescription: ($, { value }) =>
-				$.model.setup === null || $.model.setupKey !== null
-					? $.model
-					: $.evolve({ setup: { ...$.model.setup, description: value }, setupError: null }),
-			ToggledEvent: ($, { event }) => {
-				const { setup, setupKey } = $.model
-				if (setup === null || setupKey !== null) {
-					return $.model
-				}
-				const events = setup.events.includes(event)
-					? setup.events.filter((choice) => choice !== event)
-					: event === "*"
-						? [event]
-						: [...setup.events.filter((choice) => choice !== "*"), event]
-				return $.evolve({ setup: { ...setup, events }, setupError: null })
-			},
-			SubmittedSetup: ($) => {
-				const { setup, creating, setupKey } = $.model
-				if (creating || setup === null || setup.events.length === 0) {
-					return $.model
-				}
-				const url = parsePublicHttpsWebhookUrl(setup.url)
-				const description = setup.description.trim()
-				if (url === null || !validDescription(description)) {
-					return $.model
-				}
-				const key = setupKey ?? newIdempotencyKey()
-				return $.evolve({ creating: true, setupKey: key, setupError: null }).run(
-					CreateWebhook.make({ url, description, events: setup.events, key }),
-				)
-			},
-			CreatedEndpoint: ($, { receipt }) =>
-				$.evolve({ setup: null, setupKey: null, creating: false, receipt }),
-			FailedSetup: ($, { message, retry }) =>
-				$.evolve({
-					setupError: message,
-					setupKey: retry ? $.model.setupKey : null,
-					creating: false,
-				}),
-			ClickedLink: ($, { href }) => $.evolve({ receipt: null }).run(Navigate.make({ href })),
+			ClickedAdd: ($) => $.evolve({ settingUp: true }),
+			ClickedCloseSetup: ($) => $.evolve({ settingUp: false }),
+			CreatedEndpoint: ($) => $.run(ReloadWebhook.make({ target: WebhooksProps.Directory() })),
+			ClickedLink: ($, { href }) => $.evolve({ settingUp: false }).run(Navigate.make({ href })),
 			ClickedMoreEndpoints: ($) => $.loadMore("directory"),
 			ClickedEarlierDeliveries: ($) => $.loadMore("history"),
 			ClickedRefreshDeliveries: ($) => $.reset("history"),
@@ -519,123 +413,30 @@ export const Webhooks = Html.component({
 				)
 			},
 		},
-		view: (h, { sendingTest, testUnconfirmed, setup, setupKey, setupError, creating, receipt }) => {
+		view: (h, { sendingTest, testUnconfirmed, settingUp }) => {
 			const { props, queries } = h
 			if (props._tag === "Directory") {
 				const directory = Option.getOrUndefined(AsyncResult.value(queries.directory))
 				const showError =
 					AsyncResult.isFailure(queries.directory) || directory?.more._tag === "Failed"
-				const destinationIsValid = setup !== null && parsePublicHttpsWebhookUrl(setup.url) !== null
-				const descriptionIsValid = setup !== null && validDescription(setup.description.trim())
 				return h.div.attrs(sx(styles.root)).children(
 					PageHeader(h, {
 						title: "Webhooks",
 						focus: true,
-						actions:
-							setup === null && receipt === null
-								? [Button(h).on("click", WebhooksMessage.ClickedAdd()).children("Add webhook")]
-								: [],
+						actions: settingUp
+							? []
+							: [Button(h).on("click", WebhooksMessage.ClickedAdd()).children("Add webhook")],
 					}),
-					receipt === null
-						? null
-						: h.section.attrs({ "aria-label": "Webhook created", ...sx(styles.setup) }).children(
-								h.h2.children("Webhook created"),
-								h.p.children("Copy the signing secret before leaving this page."),
-								h.code.attrs(sx(styles.secret)).children(receipt.secret),
-								h.div.attrs(sx(styles.toolbar)).children(
-									CopyButton(h, {
-										props: { value: receipt.secret, label: "Copy signing secret" },
-									}),
-									Anchor(h, endpointHref(receipt.id)).children("Open webhook"),
-									Button(h, { variant: "outline" })
-										.on("click", WebhooksMessage.ClickedCloseSetup())
-										.children("Done"),
-								),
-							),
-					setup === null
-						? null
-						: h.form
-								.attrs({ "aria-label": "Add webhook", ...sx(styles.setup) })
-								.on("submit", WebhooksMessage.SubmittedSetup())
-								.children(
-									Field(
-										h,
-										{
-											id: "webhook-destination",
-											label: "Destination URL",
-											...(setup.url.trim() !== "" && !destinationIsValid
-												? { error: "Enter a public HTTPS URL." }
-												: {}),
-										},
-										(attrs) => [
-											Input(h)
-												.attrs({
-													...attrs,
-													value: setup.url,
-													placeholder: "https://hooks.example.com/checkfu",
-												})
-												.disabled(setupKey !== null)
-												.on("input", ({ value }) => WebhooksMessage.ChangedDestination({ value })),
-										],
-									),
-									Field(
-										h,
-										{
-											id: "webhook-description",
-											label: "Description (optional)",
-											...(descriptionIsValid ? {} : { error: "The description is too long." }),
-										},
-										(attrs) => [
-											Input(h)
-												.attrs({ ...attrs, value: setup.description })
-												.disabled(setupKey !== null)
-												.on("input", ({ value }) => WebhooksMessage.ChangedDescription({ value })),
-										],
-									),
-									h.details.children(
-										h.summary.children(
-											`Events (${setup.events.includes("*") ? "all" : setup.events.length})`,
-										),
-										...(["*", ...WEBHOOK_EVENT_TYPES] as const).map((event) =>
-											h.label.attrs(sx(styles.eventOption)).children(
-												h.input
-													.attr("type", "checkbox")
-													.checked(setup.events.includes(event))
-													.disabled(setupKey !== null)
-													.on("change", WebhooksMessage.ToggledEvent({ event })),
-												event === "*" ? "All events" : event,
-											),
-										),
-									),
-									setupError === null
-										? null
-										: Callout(h, "error", [
-												setupKey === null
-													? setupError
-													: "Checkfu could not confirm the setup. Retry to recover the same webhook.",
-											]),
-									h.div.attrs(sx(styles.toolbar)).children(
-										Button(h, { type: "submit" })
-											.disabled(
-												creating ||
-													setup.events.length === 0 ||
-													!destinationIsValid ||
-													!descriptionIsValid,
-											)
-											.children(
-												creating
-													? "Creating…"
-													: setupKey === null
-														? "Create webhook"
-														: "Retry setup",
-											),
-										setupKey === null
-											? Button(h, { variant: "outline" })
-													.on("click", WebhooksMessage.ClickedCloseSetup())
-													.children("Cancel")
-											: null,
-									),
-								),
+					settingUp
+						? SetupForm(h, {
+								onEmit: {
+									Created: () => WebhooksMessage.CreatedEndpoint(),
+									Closed: () => WebhooksMessage.ClickedCloseSetup(),
+									Opened: ({ href }) => WebhooksMessage.ClickedLink({ href }),
+								},
+								fallback: () => Loading(h, "Loading webhook setup…"),
+							})
+						: null,
 					AsyncResult.isInitial(queries.directory)
 						? Loading(h, "Loading webhook endpoints…")
 						: null,
@@ -834,7 +635,6 @@ export const Webhooks = Html.component({
 			ReadWebhook.layer,
 			ListDeliveries.layer,
 			ReadDelivery.layer,
-			CreateWebhook.layer,
 			ReloadWebhook.layer,
 			SendWebhookTest.layer,
 		]),
