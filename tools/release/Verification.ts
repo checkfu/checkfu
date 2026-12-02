@@ -807,6 +807,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"The Worker is down at the scheduled instant. After a same-stage restart, the production HTTP API shows one completed run in both histories and an exhausted schedule.",
 	},
 	{
+		id: "workflow-schedule-capacity-restart",
+		feature: "automation-workflow",
+		group: "workflow-workerd",
+		file: suite.automationWorkflows,
+		promise: "Recover a delayed one-time firing after a Worker restarts and capacity is available",
+		surfaces: ["api"],
+		boundary:
+			"Production Workerd reaches the firing limit and projects a retry. After a same-stage crash across the retry instant, HTTP history shows one run with the original scheduled time and an exhausted schedule.",
+	},
+	{
 		id: "workflow-delegation-restart",
 		feature: "automation-workflow",
 		group: "workflow-workerd",

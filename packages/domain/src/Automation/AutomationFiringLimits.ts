@@ -6,7 +6,7 @@ import * as Schema from "effect/Schema"
 
 export const AutomationFiringLimit = Schema.Literals(["in_flight", "per_minute"])
 
-const MINUTE = 60_000
+export const AUTOMATION_FIRING_WINDOW_MS = 60_000
 
 interface FiringHistory {
 	readonly runs: number
@@ -21,16 +21,17 @@ export const automationFiringLimit = (
 	if (state.runs - state.reported >= MAX_AUTOMATION_INFLIGHT_RUNS) {
 		return "in_flight" as const
 	}
-	return (state.recent_firings ?? []).filter((at) => at > now - MINUTE).length >=
-		MAX_AUTOMATION_FIRINGS_PER_MINUTE
+	return (state.recent_firings ?? []).filter((at) => at > now - AUTOMATION_FIRING_WINDOW_MS)
+		.length >= MAX_AUTOMATION_FIRINGS_PER_MINUTE
 		? ("per_minute" as const)
 		: null
 }
 
 export const recordAutomationFiring = (state: FiringHistory, at: number) =>
-	[...(state.recent_firings ?? []).filter((firing) => firing > at - MINUTE), at].slice(
-		-MAX_AUTOMATION_FIRINGS_PER_MINUTE,
-	)
+	[
+		...(state.recent_firings ?? []).filter((firing) => firing > at - AUTOMATION_FIRING_WINDOW_MS),
+		at,
+	].slice(-MAX_AUTOMATION_FIRINGS_PER_MINUTE)
 
 export const hasAutomationFiringCapacity = (state: FiringHistory, now: number): boolean =>
 	automationFiringLimit(state, now) === null

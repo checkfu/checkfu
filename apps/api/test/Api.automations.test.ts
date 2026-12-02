@@ -2713,6 +2713,139 @@ it("fires a one-time schedule once and retires its alarm", { timeout: 60_000 }, 
 	)
 })
 
+it("retries a one-time schedule after the firing limit clears", { timeout: 60_000 }, () => {
+	let now = Date.parse(NOW)
+	const platform = InMemory.make({ now: () => now })
+	const at = new Date(now + 60_000).toISOString()
+	return run(
+		(apiFetch) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Once with a full run queue",
+					agent: agentId,
+					environment_id: environmentId,
+					initial_events: message("Wait."),
+					schedule: { type: "once", at },
+					start: "source",
+					nodes: {
+						source: {
+							type: "if",
+							cases: [
+								{
+									when: { all: [{ value: "{{trigger.type}}", op: "equals", to: "schedule" }] },
+									then: "done",
+								},
+							],
+							else: "wait",
+						},
+						wait: {
+							type: "wait",
+							until: { signal: "ready", timeout: 3600 },
+							then: { out: "done", timed_out: null },
+						},
+						done: { type: "end", result: "once" },
+					},
+				})
+				expect(created.status).toBe(201)
+				const id = AutomationId.make(created.body.id)
+				const path = `/v1/automations/${id}`
+				const request = (index: number) =>
+					call<RunBody>(apiFetch, "POST", `${path}/run`, undefined, {
+						"idempotency-key": `once-firing-limit-${index}`,
+					})
+				const first = yield* request(0)
+				expect(first.status).toBe(201)
+				const manual = yield* Effect.forEach(
+					Array.from({ length: MAX_AUTOMATION_INFLIGHT_RUNS - 1 }, (_, index) => index + 1),
+					request,
+					{ concurrency: 8 },
+				)
+				expect(manual.every(({ status }) => status === 201)).toBe(true)
+				yield* platform.control.drain
+				now += 60_001
+				yield* platform.control.drain
+				const pending = (retryAt: number) => {
+					const expected = DateTime.formatIso(DateTime.makeUnsafe(retryAt))
+					return atTime(call<AutomationBody>(apiFetch, "GET", path), now).pipe(
+						Effect.map(({ body }) => body),
+						Effect.repeat({
+							schedule: Schedule.spaced("50 millis"),
+							times: 100,
+							until: ({ upcoming_runs_at }) => upcoming_runs_at?.[0] === expected,
+						}),
+					)
+				}
+				const firstRetryAt = now + 60_000
+				expect(yield* pending(firstRetryAt)).toMatchObject({
+					status: "active",
+					pause_reason: null,
+					run_count: MAX_AUTOMATION_INFLIGHT_RUNS,
+					upcoming_runs_at: [DateTime.formatIso(DateTime.makeUnsafe(firstRetryAt))],
+				})
+				now = firstRetryAt
+				yield* platform.control.drain
+				expect(yield* pending(now + 60_000)).toMatchObject({
+					run_count: MAX_AUTOMATION_INFLIGHT_RUNS,
+					upcoming_runs_at: [DateTime.formatIso(DateTime.makeUnsafe(now + 60_000))],
+				})
+				expect(
+					(yield* call(apiFetch, "POST", `/v1/automation_runs/${first.body.id}/cancel`)).status,
+				).toBe(200)
+				const runPath = `${path}/runs/${MAX_AUTOMATION_INFLIGHT_RUNS + 1}`
+				const automations = yield* Automation
+				const { reported, activation } = yield* automations.get(id).pipe(
+					Effect.repeat({
+						schedule: Schedule.spaced("100 millis"),
+						times: 100,
+						until: (state) => state.reported === 1,
+					}),
+				)
+				expect(reported).toBe(1)
+				const stale = yield* automations.send(
+					new FireAutomation({
+						automation_id: id,
+						activation,
+						scheduled_at: Date.parse(at),
+						retry_at: firstRetryAt,
+					}),
+				)
+				expect(stale.events).toEqual([])
+				expect((yield* call(apiFetch, "GET", runPath)).status).toBe(404)
+				now += 60_000
+				yield* platform.control.drain
+				const scheduled = yield* call<RunBody>(apiFetch, "GET", runPath).pipe(
+					Effect.repeat({
+						schedule: Schedule.spaced("100 millis"),
+						times: 100,
+						until: ({ body }) => body.status === "succeeded",
+					}),
+				)
+				expect(scheduled.body).toMatchObject({
+					status: "succeeded",
+					result: "once",
+					trigger: { type: "schedule", scheduled_at: at },
+				})
+				now += 120_000
+				yield* platform.control.drain
+				const exhausted = yield* atTime(call<AutomationBody>(apiFetch, "GET", path), now).pipe(
+					Effect.repeat({
+						schedule: Schedule.spaced("50 millis"),
+						times: 100,
+						until: ({ body }) => body.pause_reason === "schedule_exhausted",
+					}),
+				)
+				expect(exhausted.body).toMatchObject({
+					status: "paused",
+					pause_reason: "schedule_exhausted",
+					run_count: MAX_AUTOMATION_INFLIGHT_RUNS + 1,
+					upcoming_runs_at: [],
+				})
+			}),
+		platform,
+	)
+})
+
 it("keeps a one-time schedule visible after a polling run", { timeout: 60_000 }, () => {
 	let now = Date.parse(NOW)
 	const platform = InMemory.make({ now: () => now })

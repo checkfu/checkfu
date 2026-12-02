@@ -123,14 +123,17 @@ const reconcileAutomationAlarm = Effect.gen(function* () {
 			)
 			return
 		}
-		if (next <= current.last_scheduled_at) {
+		const scheduled_at = state.schedule.type === "once" ? (current.schedule_once_at ?? 0) : next
+		const retry_at = current.schedule_retry_at
+		if (scheduled_at <= current.last_scheduled_at || next !== (retry_at ?? scheduled_at)) {
 			return
 		}
 		yield* automations.schedule(
 			new FireAutomation({
 				automation_id: source.id,
 				activation: state.activation,
-				scheduled_at: next,
+				scheduled_at,
+				...(retry_at === undefined ? {} : { retry_at }),
 			}),
 			{ at: DateTime.makeUnsafe(next), commandId: nextFiringKey(state.activation, next) },
 		)

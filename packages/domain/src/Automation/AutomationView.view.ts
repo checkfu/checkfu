@@ -190,12 +190,17 @@ export class AutomationView extends Domain.View("AutomationView", {
 						updated_at: ctx.at,
 					},
 		"automation.run_routed": (state) => state,
-		"automation.schedule_firing_omitted": (state, _e, ctx) =>
+		"automation.schedule_firing_omitted": (state, e, ctx) =>
 			state === null
 				? null
 				: {
 						...state,
-						upcoming: state.schedule?.type === "once" ? [] : upcomingAfter(state.schedule, ctx.at),
+						upcoming:
+							state.schedule?.type === "once"
+								? e.retry_at === undefined
+									? []
+									: [e.retry_at]
+								: upcomingAfter(state.schedule, ctx.at),
 					},
 		"automation.run_skipped": (state) =>
 			state === null ? null : { ...state, skipped_count: state.skipped_count + 1 },

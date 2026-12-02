@@ -28,7 +28,11 @@ import {
 	CreateAutomation,
 } from "./CreateAutomation.command.ts"
 import { AutomationScheduleFiringOmitted, FireAutomation } from "./FireAutomation.command.ts"
-import { automationFiringLimit, recordAutomationFiring } from "./AutomationFiringLimits.ts"
+import {
+	AUTOMATION_FIRING_WINDOW_MS,
+	automationFiringLimit,
+	recordAutomationFiring,
+} from "./AutomationFiringLimits.ts"
 import { AutomationPaused, PauseAutomation } from "./PauseAutomation.command.ts"
 import { AutomationPollCursor, AutomationPollingText } from "./Polling.ts"
 import {
@@ -73,6 +77,7 @@ export const AutomationState = Schema.Struct({
 	routed_runs: Schema.optionalKey(Schema.Array(PositiveInt)),
 	recent_firings: Schema.optionalKey(Schema.Array(NonNegativeInt)),
 	last_scheduled_at: NonNegativeInt,
+	schedule_retry_at: Schema.optionalKey(PositiveInt),
 	activation: NonNegativeInt,
 	revision: NonNegativeInt,
 	agent_id: Schema.String,
@@ -211,11 +216,21 @@ export class Automation extends Domain.Aggregate("Automation", {
 				before.status === "active",
 				command.activation === before.activation,
 				command.scheduled_at > before.last_scheduled_at,
+				command.retry_at === before.schedule_retry_at,
 				before.schedule_expression !== "" ||
 					(before.schedule_once_at ?? 0) === command.scheduled_at,
 				after.runs ===
 					before.runs + events.filter((event) => event._tag === "automation.fired").length,
-				after.last_scheduled_at === command.scheduled_at,
+				events.every((event) =>
+					event._tag === "automation.schedule_firing_omitted" && event.retry_at !== undefined
+						? [
+								before.schedule_expression === "",
+								event.retry_at > (before.schedule_retry_at ?? command.scheduled_at),
+								after.schedule_retry_at === event.retry_at,
+								after.last_scheduled_at === before.last_scheduled_at,
+							].every((ok) => ok)
+						: after.last_scheduled_at === command.scheduled_at,
+				),
 			].every((ok) => ok)
 		},
 		StaleAlarmSuspensionLeavesStatus: ({ before, after, command }) =>
@@ -444,17 +459,27 @@ export class Automation extends Domain.Aggregate("Automation", {
 			]
 		},
 		FireAutomation: (state, cmd, ctx) => {
+			const now = DateTime.toEpochMillis(ctx.now)
 			if (
 				state.status !== "active" ||
 				(state.schedule_expression === "" && (state.schedule_once_at ?? 0) !== cmd.scheduled_at) ||
 				cmd.activation !== state.activation ||
-				cmd.scheduled_at <= state.last_scheduled_at
+				cmd.scheduled_at <= state.last_scheduled_at ||
+				cmd.retry_at !== state.schedule_retry_at ||
+				(cmd.retry_at !== undefined && cmd.retry_at > now)
 			) {
 				return []
 			}
-			const limit = automationFiringLimit(state, DateTime.toEpochMillis(ctx.now))
+			const limit = automationFiringLimit(state, now)
 			if (limit !== null) {
-				return [new AutomationScheduleFiringOmitted({ scheduled_at: cmd.scheduled_at, limit })]
+				const retry_at = Math.max(now, cmd.scheduled_at) + AUTOMATION_FIRING_WINDOW_MS
+				return [
+					new AutomationScheduleFiringOmitted({
+						scheduled_at: cmd.scheduled_at,
+						limit,
+						...(state.schedule_expression === "" ? { retry_at } : {}),
+					}),
+				]
 			}
 			return [fired(ctx.id, state, "schedule", cmd.scheduled_at, {})]
 		},
@@ -567,12 +592,16 @@ export class Automation extends Domain.Aggregate("Automation", {
 			state.status === "active" ? { ...state, status: "paused" as const } : state,
 		"automation.unpaused": (state, e) =>
 			state.status === "paused"
-				? { ...state, status: "active" as const, activation: e.activation }
+				? {
+						...Struct.omit(state, ["schedule_retry_at"]),
+						status: "active" as const,
+						activation: e.activation,
+					}
 				: state,
 		"automation.updated": (state, e) =>
 			[state.status === "active", state.status === "paused"].some((live) => live)
 				? {
-						...Struct.omit(state, ["polling"]),
+						...Struct.omit(state, e.rescheduled ? ["polling", "schedule_retry_at"] : ["polling"]),
 						...(e.polling === undefined ? {} : { polling: e.polling }),
 						...(e.polling === state.polling
 							? {}
@@ -590,14 +619,17 @@ export class Automation extends Domain.Aggregate("Automation", {
 				? { ...state, status: "archived" as const }
 				: state,
 		"automation.fired": (state, e, ctx) => ({
-			...admitPendingRun(state, e.run),
+			...admitPendingRun(
+				e.scheduled_at === null ? state : Struct.omit(state, ["schedule_retry_at"]),
+				e.run,
+			),
 			recent_firings: recordAutomationFiring(state, DateTime.toEpochMillis(ctx.at)),
 			last_scheduled_at: e.scheduled_at === null ? state.last_scheduled_at : e.scheduled_at,
 		}),
-		"automation.schedule_firing_omitted": (state, e) => ({
-			...state,
-			last_scheduled_at: e.scheduled_at,
-		}),
+		"automation.schedule_firing_omitted": (state, e) =>
+			e.retry_at === undefined
+				? { ...state, last_scheduled_at: e.scheduled_at }
+				: { ...state, schedule_retry_at: e.retry_at },
 		"automation.poll_requested": (state, e) => ({ ...state, poll_requested_at: e.scheduled_at }),
 		"automation.poll_settled": (state, e) => ({
 			...state,

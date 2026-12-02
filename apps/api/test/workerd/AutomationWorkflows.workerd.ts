@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises"
 import type { CreateAutomationBody, TestAutomationBody } from "@checkfu/sdk/Api"
+import { MAX_AUTOMATION_INFLIGHT_RUNS } from "@checkfu/sdk/Schemas"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
@@ -231,6 +232,104 @@ describe("automation workflows through native Workers", () => {
 			await expect
 				.poll(() => apiJson(`/v1/automation_runs?automation_id=${id}`), { timeout: 30_000 })
 				.toMatchObject({ status: 200, body: { data: [completed], next_page: null } })
+		},
+	)
+
+	it(
+		"keeps a capacity-delayed one-time firing across a Worker restart",
+		{ timeout: 240_000, tags: ["acceptance", "workflow-schedule-capacity-restart"] },
+		async ({ signal }) => {
+			const at = new Date(Date.now() + 30_000).toISOString()
+			const created = await apiJson<{ readonly id: string }>("/v1/automations", {
+				method: "POST",
+				headers: { "idempotency-key": crypto.randomUUID() },
+				body: {
+					...workflow("Retry scheduled run after capacity clears", {
+						start: "source",
+						nodes: {
+							source: {
+								type: "if",
+								cases: [
+									{
+										when: { all: [{ value: "{{trigger.type}}", op: "equals", to: "schedule" }] },
+										then: "done",
+									},
+								],
+								else: "review",
+							},
+							...reviewGraph.nodes,
+							done: { type: "end", result: "The delayed workflow finished." },
+						},
+					}),
+					schedule: { type: "once", at },
+				},
+				signal,
+			})
+			expect(created).toMatchObject({ status: 201, body: { schedule: { type: "once", at } } })
+			const { id } = created.body
+			const automation = `/v1/automations/${id}`
+			const manual = await Promise.all(
+				Array.from({ length: MAX_AUTOMATION_INFLIGHT_RUNS }, () =>
+					apiJson(`${automation}/run`, {
+						method: "POST",
+						headers: { "idempotency-key": crypto.randomUUID() },
+						signal,
+					}),
+				),
+			)
+			expect(manual.map(({ status }) => status)).toEqual(
+				Array.from({ length: MAX_AUTOMATION_INFLIGHT_RUNS }, () => 201),
+			)
+			const scheduledRuns = () =>
+				apiJson(`/v1/automation_runs?automation_id=${id}&trigger_type=schedule`)
+			const read = () => apiJson<{ upcoming_runs_at: ReadonlyArray<string> }>(automation)
+			const retryAt = async () => {
+				const { body } = await read()
+				return Date.parse(body.upcoming_runs_at?.[0] ?? "")
+			}
+			await expect.poll(retryAt, { timeout: 55_000 }).toBeGreaterThan(Date.parse(at))
+			const retry = await retryAt()
+			expect(await scheduledRuns()).toMatchObject({ status: 200, body: { data: [] } })
+
+			const firstRun = `/v1/automation_runs/arun_${id}_1`
+			expect(await apiJson(`${firstRun}/cancel`, { method: "POST", signal })).toMatchObject({
+				status: 200,
+			})
+			await expect
+				.poll(() => apiJson(firstRun), { timeout: 15_000 })
+				.toMatchObject({
+					status: 200,
+					body: { status: "cancelled" },
+				})
+			const stage = worker.stage
+			await worker.crash()
+			expect(Date.now()).toBeLessThan(retry)
+			await sleep(retry - Date.now() + 100, undefined, { signal })
+			worker = await start(stage)
+
+			const completed = {
+				run: MAX_AUTOMATION_INFLIGHT_RUNS + 1,
+				status: "succeeded",
+				result: "The delayed workflow finished.",
+				trigger: { type: "schedule", scheduled_at: at },
+			}
+			await expect.poll(scheduledRuns, { timeout: 30_000 }).toMatchObject({
+				status: 200,
+				body: { data: [completed], next_page: null },
+			})
+			expect(await apiJson(`${automation}/runs/${completed.run}`)).toMatchObject({
+				status: 200,
+				body: completed,
+			})
+			await expect.poll(read, { timeout: 30_000 }).toMatchObject({
+				status: 200,
+				body: {
+					status: "paused",
+					pause_reason: "schedule_exhausted",
+					run_count: MAX_AUTOMATION_INFLIGHT_RUNS + 1,
+					upcoming_runs_at: [],
+				},
+			})
 		},
 	)
 
