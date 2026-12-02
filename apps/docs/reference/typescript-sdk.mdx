@@ -227,7 +227,9 @@ type ListEventsQuery = QueryOf<Op<"sessions.events.list">>
 type JsonAgent = JsonResultOf<Op<"agents.retrieve">>
 ```
 
-Request bodies for Credential secrets expect `Redacted.make(...)` from `effect/Redacted`. A few request body/query IDs (`ArtifactId`, `FileId`, `VaultId`, `PublicationAddress`) are branded types exported from `@checkfu/sdk` with a `.make(value)` constructor when passing strings returned by the Promise client.
+Use `secret(value)` from `@checkfu/sdk` for Credential secret fields such as `auth.token`. It wraps the value using the SDK's own Effect instance. See the [Vault credential example](/concepts/vaults).
+
+A few request body/query IDs (`ArtifactId`, `FileId`, `VaultId`, `PublicationAddress`) are branded types exported from `@checkfu/sdk` with a `.make(value)` constructor when passing strings returned by the Promise client.
 
 | Helper                                              | What it does                                                                         |
 | :-------------------------------------------------- | :----------------------------------------------------------------------------------- |

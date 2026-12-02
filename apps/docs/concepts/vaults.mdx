@@ -10,8 +10,7 @@ In the dashboard, open a Vault and select **Connect an MCP server**. Choose a co
 <CodeGroup>
 
 ```ts TypeScript
-import Checkfu from "@checkfu/sdk"
-import * as Redacted from "effect/Redacted"
+import Checkfu, { secret } from "@checkfu/sdk"
 
 const client = new Checkfu()
 
@@ -25,7 +24,7 @@ await client.waitForPending(
 			type: "static_secret",
 			scope: { match: "exact", targets: ["https://mcp.example.com/mcp"] },
 			send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-			token: Redacted.make(process.env.DOCS_MCP_TOKEN!),
+			token: secret(process.env.DOCS_MCP_TOKEN!),
 		},
 	}),
 )
