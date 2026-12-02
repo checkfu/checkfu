@@ -127,17 +127,27 @@ it.each([false, true])(
 				? makeAssistantReply(model, null, "finished", 1, 1)
 				: {
 						...makeAssistantReply(model, null, "", 1, 1),
-						content: [{ type: "toolCall", id: "c1", name: "fixture_write", arguments: {} }],
+						content: [
+							{ type: "toolCall", id: `call-${seen.length}`, name: "fixture_write", arguments: {} },
+						],
 						stopReason: "toolUse",
 					}
 		})
-		const backend = await createInMemoryPiDurableBackend(models, undefined, registry)
-		try {
-			const outcome = await Effect.runPromise(
+		const open = (storage?: InMemoryPiDurableBackend["storage"]) =>
+			createInMemoryPiDurableBackend(
+				models,
+				undefined,
+				registry,
+				undefined,
+				storage === undefined ? {} : { storage },
+			)
+		let backend = await open()
+		const run = (turn: number) =>
+			Effect.runPromise(
 				runPiDurableTurn(backend, {
 					...(enabled ? { repliesOnly: true } : {}),
-					operationId: "turn:1",
-					turn: 1,
+					operationId: `turn:${turn}`,
+					turn,
 					provider: "openai",
 					modelId: "gpt-4o-mini",
 					system: null,
@@ -145,9 +155,23 @@ it.each([false, true])(
 					unpublishedOperationIds: [],
 				}),
 			)
-			expect(outcome).toMatchObject({ ok: true, reply: { text: "finished" } })
+		try {
+			expect(await run(1)).toMatchObject({ ok: true, reply: { text: "finished" } })
 			expect(seen).toEqual(enabled ? [[], []] : [["fixture_write"], ["fixture_write"]])
 			expect(execute).toHaveBeenCalledTimes(enabled ? 0 : 1)
+			if (enabled) {
+				const storage = backend.storage
+				backend.retire()
+				backend = await open(storage)
+				expect(await Effect.runPromise(recoverPiDurableTurn(backend, "turn:1"))).toMatchObject({
+					ok: true,
+					reply: { text: "finished" },
+				})
+				expect(seen).toHaveLength(2)
+				expect(await run(2)).toMatchObject({ ok: true, reply: { text: "finished" } })
+				expect(seen).toEqual([[], [], [], []])
+				expect(execute).toHaveBeenCalledTimes(0)
+			}
 		} finally {
 			await backend.close()
 		}
