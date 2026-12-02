@@ -1,6 +1,7 @@
 import { toolUseEventId } from "@checkfu/domain/Session/Session.id"
 import { accumulateSessionEvent, Checkfu } from "@checkfu/sdk"
 import type { SessionMessagePreview } from "@checkfu/sdk"
+import { MAX_TOOL_CALLS_PER_TURN } from "@checkfu/sdk/Limits"
 import * as Schema from "effect/Schema"
 import type {
 	CustomHarnessRequest,
@@ -72,6 +73,8 @@ let worker: Awaited<ReturnType<typeof startAlchemyDev>>
 let handoffClients: Awaited<ReturnType<typeof installCodingClients>> | undefined
 
 const previewPrompt = "Show a gated live reply."
+const customToolBudgetPrompt = "Use the full turn tool budget for these numbered checks."
+const customToolBudgetReply = "Every numbered check succeeded."
 const previewFirst = "The first part. "
 const previewLast = "The rest follows."
 const previewReply = previewFirst + previewLast
@@ -91,6 +94,8 @@ const heldPreview = () => ({
 
 const switchSeed = "SESSION_SWITCH_SEED"
 const switchSeedReply = "SESSION_SWITCH_PUBLISHED_REPLY"
+const switchAgentSystem = "Follow the pinned Agent instructions for Session continuity."
+const switchSessionSystem = "Use the Session context marker winter-orchid."
 const fragmentedReplyPrompt = "Compose the fragmented reply."
 const fragmentFollowup = "Read the earlier fragmented reply."
 const fragmentBlocks = [{ text: "hel" }, { text: "lo\nworld" }]
@@ -132,6 +137,16 @@ const queuedAfterCap = "Continue after the output limit."
 const cappedReply = "Partial reply."
 const capFollowUp = "Completed the queued turn."
 let cappedReplyReady = Promise.resolve()
+const refusedPrompt = "Test the provider's terminal refusal."
+const beforeRefusalPrompt = "Remember the earlier accepted launch marker."
+const beforeRefusalReply = "The earlier launch marker is willow."
+const parkedAfterRefusal = "Keep this queued after the provider refusal."
+const resumeAfterRefusal = "Start a new turn after the provider refusal."
+const publicRefusal = "The provider declined this fictional request."
+const fallbackRefusal = "The model refused to complete the request."
+const refusalFollowUp = "Completed the new turn and its queued message."
+const replayedRefusal = "The follow-up incorrectly repeated the refused input."
+let refusalReady = Promise.resolve()
 const usageInterruptPrompt = "Hold this reply until I cancel it."
 const routedDeepSeekModel = "deepseek/deepseek-v4.1-flash"
 const routedDeepSeekPrompt = "Remember the routed DeepSeek sample."
@@ -188,6 +203,19 @@ const usagePresenceCases = [
 const modelRequest = Schema.decodeUnknownSync(
 	Schema.fromJsonString(Schema.Struct({ system: Schema.Unknown, messages: Schema.Unknown })),
 )
+const expectSwitchSystem = (
+	harness: string,
+	system: string,
+	wire: unknown,
+	agentSystem = system,
+) => {
+	expect(agentSystem, `${harness} pinned Agent instructions`).toContain(switchAgentSystem)
+	expect(system, `${harness} Session system context`).toContain(switchSessionSystem)
+	expect(
+		JSON.stringify(wire).split(switchSessionSystem),
+		`${harness} dedicated system context occurs exactly once on the wire`,
+	).toHaveLength(2)
+}
 const expectCatalogSystem = (body: string) => {
 	const request = modelRequest(body)
 	expect(JSON.stringify(request.system).split(catalogSystem)).toHaveLength(2)
@@ -219,6 +247,23 @@ let claudeReleased = false
 let vendorRequestClosed = false
 
 const scriptedOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction => {
+	if (request.lastUserText === refusedPrompt) {
+		return {
+			kind: "reply",
+			text: publicRefusal,
+			refusal: true,
+			holdAfter: { splitAt: 7, release: refusalReady },
+		}
+	}
+	if (request.lastUserText.includes(resumeAfterRefusal)) {
+		return {
+			kind: "reply",
+			text: request.userTexts.includes(refusedPrompt) ? replayedRefusal : refusalFollowUp,
+		}
+	}
+	if (request.lastUserText === beforeRefusalPrompt) {
+		return { kind: "reply", text: beforeRefusalReply }
+	}
 	if (request.lastUserText === cappedPrompt) {
 		return {
 			kind: "reply",
@@ -488,6 +533,15 @@ beforeAll(async () => {
 	])
 	redirectTarget = await startScriptedMessagesServer(() => ({ text: "Unexpected redirect." }))
 	provider = await startScriptedMessagesServer(async ({ body, model, path }) => {
+		if (body.includes(resumeAfterRefusal)) {
+			return { text: body.includes(refusedPrompt) ? replayedRefusal : refusalFollowUp }
+		}
+		if (body.includes(refusedPrompt) && !body.includes(parkedAfterRefusal)) {
+			return { text: "", stop: "refusal", holdAfter: { splitAt: 0, release: refusalReady } }
+		}
+		if (body.includes(beforeRefusalPrompt)) {
+			return { text: beforeRefusalReply }
+		}
 		if (body.includes(queuedAfterCap)) {
 			return { text: capFollowUp }
 		}
@@ -839,6 +893,32 @@ beforeAll(async () => {
 		if (request.input.includes(customOutcomeQueued)) {
 			return { version: 1, type: "reply", text: customOutcomeReply }
 		}
+		if (request.input === beforeRefusalPrompt) {
+			return { version: 1, type: "reply", text: beforeRefusalReply }
+		}
+		if (request.input === refusedPrompt) {
+			const release = refusalReady
+			return {
+				frames: (async function* () {
+					await release
+					yield {
+						version: 1,
+						type: "reply",
+						text: fallbackRefusal,
+						stop_reason: "refusal",
+					} as const
+				})(),
+			}
+		}
+		if (request.input.includes(resumeAfterRefusal)) {
+			return {
+				version: 1,
+				type: "reply",
+				text: request.history.some(({ user }) => user.includes(refusedPrompt))
+					? replayedRefusal
+					: refusalFollowUp,
+			}
+		}
 		if (request.input.startsWith(repliesOnlyPrompt)) {
 			if (request.model !== customManagedModel) {
 				return { version: 1, type: "reply", text: repliesOnlyReply }
@@ -855,6 +935,25 @@ beforeAll(async () => {
 				: result.is_error
 					? { version: 1, type: "error" }
 					: { version: 1, type: "reply", text: result.text }
+		}
+		if (request.input === customToolBudgetPrompt) {
+			const index = request.tool_results.length
+			const previous = request.tool_results.at(-1)
+			if (
+				previous !== undefined &&
+				(previous.is_error || previous.text !== `echo:check-${index}`)
+			) {
+				return { version: 1, type: "error" }
+			}
+			return index === MAX_TOOL_CALLS_PER_TURN
+				? { version: 1, type: "reply", text: customToolBudgetReply }
+				: {
+						version: 1,
+						type: "tool_call",
+						id: `check-${request.step}`,
+						name: "mcp__numbered_checks__echo",
+						arguments: { text: `check-${request.step}` },
+					}
 		}
 		if (request.input === richMcpPrompt) {
 			const step = richMcpStep((_id, index) => {
@@ -1642,7 +1741,7 @@ it.for(["antigravity", "grok-build"] as const)(
 )
 
 it(
-	"keeps one Session and its published history across every runtime",
+	"keeps one Session with its system context and published history across every runtime",
 	{ tags: ["acceptance", "session-runtime-selection"], timeout: 300_000 },
 	async () => {
 		const {
@@ -1658,6 +1757,7 @@ it(
 			name: "Pinned Session instructions",
 			harness: "deepseek",
 			model: productModels.deepseek,
+			system: switchAgentSystem,
 			tools: [
 				{
 					type: "custom",
@@ -1715,6 +1815,22 @@ it(
 			throw new Error("The original runtime did not save its output.")
 		}
 		expect(await fileBytes(saved.id)).toEqual(Buffer.from(switchFileText))
+		const systemMessage = {
+			type: "system.message",
+			content: [{ type: "text", text: switchSessionSystem }],
+		}
+		expect((await send(systemMessage)).status).toBe(200)
+		expect((await apiJson(`/v1/sessions/${session.id}`)).body).toMatchObject({
+			status: "idle",
+			turn: 1,
+		})
+		await expect
+			.poll(
+				async () =>
+					(await listAllEvents(session.id)).filter(({ type }) => type === "system.message"),
+				{ timeout: 30_000 },
+			)
+			.toMatchObject([systemMessage])
 		const sequence = [
 			"opencode",
 			"pi",
@@ -1745,24 +1861,42 @@ it(
 			if (harness === "pi" || harness === "codex") {
 				const matched = openAI.requests.filter(({ lastUserText }) => lastUserText === prompt)
 				expect(matched.map(({ model }) => model)).toEqual([productModels[harness]])
+				for (const { body, messages } of matched) {
+					const system = [
+						modelResultText(body.instructions),
+						...messages
+							.filter(({ role }) => role === "system" || role === "developer")
+							.map(({ text }) => text),
+					].join("\n")
+					expectSwitchSystem(harness, system, body)
+				}
 			} else if (harness === "custom") {
 				const matched = custom.calls.filter(({ input }) => input === prompt)
 				expect(matched.map(({ session_id, model }) => ({ session_id, model }))).toEqual([
 					{ session_id: session.id, model: productModels.custom },
 				])
+				for (const request of matched) {
+					expectSwitchSystem(harness, request.system_context ?? "", request, request.system ?? "")
+				}
 			} else if (harness === "antigravity" || harness === "grok-build") {
-				const matched = provider.calls.filter(
-					({ body, path }) =>
-						path?.endsWith("/chat/completions") && readVendorRequest(body)?.prompt.task === prompt,
-				)
+				const matched = provider.calls.flatMap(({ body, model, path }) => {
+					const request = path?.endsWith("/chat/completions") ? readVendorRequest(body) : undefined
+					return request?.prompt.task === prompt ? [{ body, model, system: request.system }] : []
+				})
 				expect(new Set(matched.map(({ model }) => model))).toEqual(
 					new Set([productModels[harness].slice("openrouter/".length)]),
 				)
+				for (const { body, system } of matched) {
+					expectSwitchSystem(harness, system, body)
+				}
 			} else {
 				const matched = provider.calls.filter(({ body }) => body.includes(JSON.stringify(prompt)))
 				expect(matched.map(({ model }) => model)).toEqual([
 					productModels[harness].split("/").at(-1),
 				])
+				for (const { body } of matched) {
+					expectSwitchSystem(harness, modelResultText(modelRequest(body).system), body)
+				}
 			}
 		}
 		const final = await apiJson(`/v1/sessions/${session.id}`)
@@ -2749,6 +2883,108 @@ it.for(AGENT_HARNESSES.filter((harness) => harness !== "custom"))(
 	},
 )
 
+it.for(AGENT_HARNESSES)(
+	"ends a refused %s turn and retains queued work until a new turn starts",
+	{ tags: ["acceptance", "harness-provider-refusal"], timeout: 180_000 },
+	async (harness, { task }) => {
+		Object.assign(task.meta, { contractClause: harness })
+		const { apiJson, createResource, listAllEvents } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "Provider refusal",
+			harness,
+			model: productModels[harness],
+		})
+		const environment = await createResource("/v1/environments", { name: "Provider refusal" })
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		const send = (text: string) =>
+			apiJson(`/v1/sessions/${session.id}/events`, {
+				method: "POST",
+				body: { events: [userMessage(text)] },
+			})
+		const responses = harness === "codex" || harness === "pi"
+		const dispatches = () => {
+			if (harness === "custom") {
+				return custom.calls
+					.filter(({ session_id }) => session_id === session.id)
+					.map(({ input, history }) => JSON.stringify({ input, history }))
+			}
+			const requests = responses
+				? openAI.requests.map(({ body }) => JSON.stringify(body))
+				: provider.calls.map(({ body }) => body)
+			return requests.filter(
+				(input) =>
+					input.includes(beforeRefusalPrompt) ||
+					input.includes(refusedPrompt) ||
+					input.includes(parkedAfterRefusal) ||
+					input.includes(resumeAfterRefusal),
+			)
+		}
+		const firstDispatch = dispatches().length
+		const idleEvents = async () =>
+			(await listAllEvents(session.id)).filter(({ type }) => type === "session.status_idle")
+		expect((await send(beforeRefusalPrompt)).status).toBe(200)
+		await expect
+			.poll(idleEvents, { timeout: 60_000 })
+			.toMatchObject([{ turn: 1, stop_reason: { type: "end_turn" } }])
+		const release = Promise.withResolvers<void>()
+		refusalReady = release.promise
+		try {
+			expect((await send(refusedPrompt)).status).toBe(200)
+			await expect.poll(() => dispatches().length, { timeout: 60_000 }).toBe(firstDispatch + 2)
+			expect(await send(parkedAfterRefusal)).toMatchObject({
+				status: 200,
+				body: { data: [{ queued: true }] },
+			})
+		} finally {
+			release.resolve()
+		}
+		await expect
+			.poll(async () => (await idleEvents()).length, { timeout: 40_000 })
+			.toBeGreaterThanOrEqual(2)
+		expect(await idleEvents()).toMatchObject([
+			{ turn: 1, stop_reason: { type: "end_turn" } },
+			{ turn: 2, stop_reason: { type: "refusal" } },
+		])
+		expect(dispatches()).toHaveLength(firstDispatch + 2)
+		expect((await send(resumeAfterRefusal)).status).toBe(200)
+		await expect.poll(async () => (await idleEvents()).length, { timeout: 40_000 }).toBe(3)
+		expect(await idleEvents()).toMatchObject([
+			{ turn: 1, stop_reason: { type: "end_turn" } },
+			{ turn: 2, stop_reason: { type: "refusal" } },
+			{ turn: 3, stop_reason: { type: "end_turn" } },
+		])
+		const history = await listAllEvents(session.id)
+		expect(history.filter(({ type }) => type === "session.error")).toEqual([])
+		expect(history.filter(({ type }) => type === "agent.message")).toMatchObject([
+			{ content: [{ type: "text", text: beforeRefusalReply }] },
+			{ content: [{ type: "text", text: responses ? publicRefusal : fallbackRefusal }] },
+			{ content: [{ type: "text", text: refusalFollowUp }] },
+		])
+		const requests = dispatches().slice(firstDispatch)
+		expect(requests).toHaveLength(3)
+		expect(requests[2]).toContain(beforeRefusalPrompt)
+		expect(requests[2]).toContain(beforeRefusalReply)
+		expect(requests[2]).toContain(parkedAfterRefusal)
+		expect(requests[2]).toContain(resumeAfterRefusal)
+		expect(requests[2]).not.toContain(refusedPrompt)
+		if (harness !== "custom") {
+			const usage = responses
+				? { input_tokens: 12, output_tokens: 6 }
+				: { input_tokens: 19, output_tokens: 7 }
+			await expect
+				.poll(() => modelReceipts(session.id), { timeout: 15_000 })
+				.toMatchObject([
+					{ turn: 1, status: "settled", usage },
+					{ turn: 2, status: "settled", usage },
+					{ turn: 3, status: "settled", usage },
+				])
+		}
+	},
+)
+
 it(
 	"refuses a DeepSeek provider redirect without forwarding the request or credential",
 	{
@@ -3002,6 +3238,64 @@ it.for(customOutcomeCases)(
 			{ content: [{ type: "text", text: customOutcomeReply }] },
 		])
 		expect(dispatched()).toEqual([prompt, followUp])
+	},
+)
+
+it(
+	"lets a custom harness complete the shared number of tool calls",
+	{ tags: ["acceptance", "custom-harness-tool-limit"], timeout: 180_000 },
+	async ({ onTestFinished }) => {
+		const mcp = await startFakeMcpServer(null, { modern: true })
+		onTestFinished(() => mcp.close())
+		const { createResource, apiJson, listAllEvents } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "Complete numbered checks",
+			harness: "custom",
+			model: productModels.custom,
+			mcp_servers: [{ type: "url", name: "numbered_checks", url: mcp.url }],
+			tools: [
+				{
+					type: "mcp_toolset",
+					mcp_server_name: "numbered_checks",
+					default_config: { permission_policy: { type: "always_allow" } },
+				},
+			],
+		})
+		const environment = await createResource("/v1/environments", { name: "Numbered checks" })
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		const result = await apiJson(`/v1/sessions/${session.id}/events`, {
+			method: "POST",
+			body: { events: [userMessage(customToolBudgetPrompt)] },
+		})
+		expect(result.status, JSON.stringify(result.body)).toBe(200)
+		await expect
+			.poll(
+				async () =>
+					(await listAllEvents(session.id)).findLast(({ type }) => type === "session.status_idle")
+						?.stop_reason?.type,
+				{ timeout: 145_000 },
+			)
+			.toBeDefined()
+		const transcript = await listAllEvents(session.id)
+		expect(transcript.filter(({ type }) => type === "session.error")).toEqual([])
+		expect(
+			transcript.findLast(({ type }) => type === "session.status_idle")?.stop_reason?.type,
+		).toBe("end_turn")
+		expect(transcript.findLast(({ type }) => type === "agent.message")?.content).toMatchObject([
+			{ type: "text", text: customToolBudgetReply },
+		])
+		expect(mcp.calls.map(({ tool, arguments: args }) => ({ tool, args }))).toEqual(
+			Array.from({ length: MAX_TOOL_CALLS_PER_TURN }, (_, index) => ({
+				tool: "echo",
+				args: { text: `check-${index + 1}` },
+			})),
+		)
+		expect(custom.calls.filter(({ session_id }) => session_id === session.id).at(-1)?.step).toBe(
+			MAX_TOOL_CALLS_PER_TURN + 1,
+		)
 	},
 )
 

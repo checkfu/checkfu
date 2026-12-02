@@ -10,7 +10,15 @@ import { PublishedTurn, retainPublishedTurn } from "./PublishedTurn.ts"
 import { SessionRuntime } from "./SessionRuntime.ts"
 import { Session } from "./Session.aggregate.ts"
 import { SessionResources } from "./SessionResource.ts"
-import { MessageText, NonNegativeInt, PositiveInt, ResourceId, Unattended } from "./SessionTypes.ts"
+import {
+	MAX_MESSAGE_TEXT_LENGTH,
+	MessageText,
+	NonNegativeInt,
+	PositiveInt,
+	ResourceId,
+	Unattended,
+} from "./SessionTypes.ts"
+import { truncateText } from "./TextBounds.ts"
 
 export const TurnInputState = Schema.Struct({
 	agent_id: ResourceId,
@@ -24,9 +32,11 @@ export const TurnInputState = Schema.Struct({
 	unattended: Schema.optionalKey(Unattended),
 	unsent: Schema.Array(MessageText),
 	last_reply_turn: NonNegativeInt,
+	last_context_turn: NonNegativeInt,
 	segment: PositiveInt,
 	runtime: Schema.optionalKey(SessionRuntime),
 	published: Schema.Array(PublishedTurn),
+	pending_reply: Schema.optionalKey(MessageText),
 })
 export type TurnInputState = typeof TurnInputState.Type
 
@@ -34,7 +44,7 @@ export const systemContextForSegment = (state: TurnInputState): string | undefin
 	state.turn_system_context ?? undefined
 
 export class TurnInput extends Domain.View("TurnInput", {
-	version: 14,
+	version: 15,
 	from: [Session],
 	key: Session,
 	state: Schema.NullOr(TurnInputState),
@@ -62,6 +72,7 @@ export class TurnInput extends Domain.View("TurnInput", {
 						turn_system_context: null,
 						unsent: [],
 						last_reply_turn: 0,
+						last_context_turn: 0,
 						segment: 1,
 						published: [],
 					},
@@ -99,23 +110,40 @@ export class TurnInput extends Domain.View("TurnInput", {
 						},
 		"turn.continued": (state, e) =>
 			state === null || e.turn !== state.turn ? state : { ...state, segment: e.segment },
+		// A reply stays staged until its stop reason determines whether it enters model history.
 		"agent.message": (state, message) =>
 			state === null || state.input.length === 0
 				? state
 				: {
 						...state,
 						last_reply_turn: state.turn,
-						published: retainPublishedTurn(
-							state.published,
-							state.turn,
-							state.input,
+						pending_reply: truncateText(
 							message.content.map(({ text }) => text).join(""),
+							MAX_MESSAGE_TEXT_LENGTH,
 						),
 					},
-		"session.status_idle": (state, e) =>
-			state === null || e.stop_reason.type === "requires_action" ? state : { ...state, input: [] },
-		"session.status_terminated": (state) =>
-			state === null ? null : { ...state, input: [], unsent: [] },
+		"session.status_idle": (state, e) => {
+			if (state === null || e.turn !== state.turn || e.stop_reason.type === "requires_action") {
+				return state
+			}
+			const { pending_reply, ...remaining } = state
+			const closed = { ...remaining, input: [] }
+			if (pending_reply === undefined || e.stop_reason.type === "refusal") {
+				return closed
+			}
+			return {
+				...closed,
+				last_context_turn: state.turn,
+				published: retainPublishedTurn(state.published, state.turn, state.input, pending_reply),
+			}
+		},
+		"session.status_terminated": (state) => {
+			if (state === null) {
+				return null
+			}
+			const { pending_reply: _, ...closed } = state
+			return { ...closed, input: [], unsent: [] }
+		},
 	},
 	emit: {
 		"session.status_terminated": (event, { before }) =>

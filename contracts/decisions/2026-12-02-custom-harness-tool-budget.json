@@ -1,0 +1,7 @@
+{
+	"before": "7c11543a50b7c3c1ecd4a14e7eecc6d4d5b6820cee88fb69811b24c2507891e6",
+	"after": "5b8eaa6f3e3ee0f353663783c031d79274f9aa7fbc933266dc98bb12184e1289",
+	"change": "Set the custom harness tool call count to the same 64 calls as the shared Session limit. The SDK exports the shared constant and the custom harness request codec admits those tool results. The request byte limit still applies.",
+	"compatibility": "The version 1 request and result fields stay the same. Requests can include more results when an endpoint elects to make more than 16 calls. Servers and endpoints that only use the first 16 calls continue to exchange the same messages.",
+	"evidence": "The previous driver stops before the 17th tool call. The driver test now accepts a reply after 64 calls and refuses to execute a 65th. The Workerd test checks the final Session reply and counts each external MCP effect."
+}

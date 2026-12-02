@@ -125,36 +125,39 @@ it.each([
 		expect(settle).toHaveBeenCalledExactlyOnceWith(
 			expect.objectContaining({ input_tokens: 19, output_tokens: 7 }),
 		)
-		expect(complete).toHaveBeenCalledExactlyOnceWith(true)
+		expect(complete).toHaveBeenCalledExactlyOnceWith({ type: "output_limit" })
 	},
 )
 
-it("does not project a capped Messages response without message_stop", async () => {
-	const upstream = new Response(
-		[
-			'data: {"type":"message_start","message":{"usage":{"input_tokens":12}}}',
-			'data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"},"usage":{"output_tokens":6}}',
-		].join("\n\n") + "\n\n",
-	).body
-	if (upstream === null) {
-		throw new Error("Missing provider stream.")
-	}
-	const settle = vi.fn(async () => {})
-	const complete = vi.fn()
-	const stream = meteredModelStream(
-		upstream,
-		"anthropic",
-		{ active: () => true, signal: AbortSignal.timeout(5000), projectOutputLimit: true, complete },
-		settle,
-	)
-	const reader = stream.getReader()
-	expect(new TextDecoder().decode((await reader.read()).value)).toContain("message_start")
-	await expect(reader.read()).rejects.toThrow("without message_stop")
-	expect(complete).not.toHaveBeenCalled()
-	expect(settle).toHaveBeenCalledExactlyOnceWith()
-})
+it.each(["max_tokens", "refusal"])(
+	"does not announce a Messages %s response without message_stop",
+	async (reason) => {
+		const upstream = new Response(
+			[
+				'data: {"type":"message_start","message":{"usage":{"input_tokens":12}}}',
+				`data: {"type":"message_delta","delta":{"stop_reason":"${reason}"},"usage":{"output_tokens":6}}`,
+			].join("\n\n") + "\n\n",
+		).body
+		if (upstream === null) {
+			throw new Error("Missing provider stream.")
+		}
+		const settle = vi.fn(async () => {})
+		const complete = vi.fn()
+		const stream = meteredModelStream(
+			upstream,
+			"anthropic",
+			{ active: () => true, signal: AbortSignal.timeout(5000), projectOutputLimit: true, complete },
+			settle,
+		)
+		const reader = stream.getReader()
+		expect(new TextDecoder().decode((await reader.read()).value)).toContain("message_start")
+		await expect(reader.read()).rejects.toThrow("without message_stop")
+		expect(complete).not.toHaveBeenCalled()
+		expect(settle).toHaveBeenCalledExactlyOnceWith()
+	},
+)
 
-it("leaves other incomplete Responses reasons on the original wire", async () => {
+it("leaves a Responses content filter on the wire and reports the safe refusal", async () => {
 	const reason =
 		'event: response.incomplete\ndata: {"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"content_filter"}}}\n\n'
 	const upstream = new Response(reason).body
@@ -169,8 +172,74 @@ it("leaves other incomplete Responses reasons on the original wire", async () =>
 		async () => {},
 	)
 	expect(await new Response(streamed).text()).toBe(reason)
-	expect(complete).toHaveBeenCalledExactlyOnceWith(false)
+	expect(complete).toHaveBeenCalledExactlyOnceWith({
+		type: "refusal",
+		text: "The model refused to complete the request.",
+	})
 })
+
+it.each([
+	{
+		provider: "openai",
+		frames: [
+			'data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Unrelated response content."},{"type":"refusal","refusal":"The provider declined this request."}]}],"usage":{"input_tokens":19,"output_tokens":7}}}',
+		],
+		text: "The provider declined this request.",
+	},
+	{
+		provider: "openai-completions",
+		frames: [
+			'data: {"choices":[{"index":0,"delta":{"content":"Discarded draft."}}]}',
+			'data: {"choices":[{"index":0,"delta":{},"finish_reason":"content_filter"}]}',
+			'data: {"choices":[],"usage":{"prompt_tokens":19,"completion_tokens":7}}',
+			"data: [DONE]",
+		],
+		text: "The model refused to complete the request.",
+	},
+	{
+		provider: "anthropic",
+		frames: [
+			'data: {"type":"message_start","message":{"usage":{"input_tokens":19}}}',
+			'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Discarded draft."}}',
+			'data: {"type":"message_delta","delta":{"stop_reason":"refusal"},"usage":{"output_tokens":7}}',
+			'data: {"type":"message_stop"}',
+		],
+		text: "The model refused to complete the request.",
+	},
+	{
+		provider: "openai-completions",
+		frames: [
+			'data: {"choices":[{"index":0,"delta":{"refusal":"The provider "}}]}',
+			'data: {"choices":[{"index":0,"delta":{"refusal":"declined this request."},"finish_reason":"length"}]}',
+			'data: {"choices":[],"usage":{"prompt_tokens":19,"completion_tokens":7}}',
+			"data: [DONE]",
+		],
+		text: "The provider declined this request.",
+	},
+] as const)(
+	"records a confirmed $provider refusal after receipt settlement",
+	async ({ provider, frames, text }) => {
+		const raw = frames.join("\n\n") + "\n\n"
+		const upstream = new Response(raw).body
+		if (upstream === null) {
+			throw new Error("Missing provider stream.")
+		}
+		const settle = vi.fn(async () => {})
+		const complete = vi.fn()
+		const stream = meteredModelStream(
+			upstream,
+			provider,
+			{ active: () => true, signal: AbortSignal.timeout(5000), projectOutputLimit: true, complete },
+			settle,
+		)
+		expect(await new Response(stream).text()).toBe(raw)
+		expect(settle).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ input_tokens: 19, output_tokens: 7 }),
+		)
+		expect(complete).toHaveBeenCalledExactlyOnceWith({ type: "refusal", text })
+		expect(settle).toHaveBeenCalledBefore(complete)
+	},
+)
 
 it("keeps the Chat Completions finish frame private until the following usage is settled", async () => {
 	const encode = new TextEncoder()

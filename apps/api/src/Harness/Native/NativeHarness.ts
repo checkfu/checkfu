@@ -1,5 +1,5 @@
 import { truncateText } from "@checkfu/domain/Session/TextBounds"
-import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
+import { MAX_MESSAGE_TEXT_LENGTH, MAX_TOOL_CALLS_PER_TURN } from "@checkfu/sdk/Limits"
 import type { DurableObjectState } from "@alchemy.run/cloudflare"
 import type { NativeStepRequest, NativeStepResult } from "@checkfu/native-harness/protocol"
 import { addModelUsage } from "@checkfu/sdk/Schemas"
@@ -75,7 +75,7 @@ export const openNativeHarness = (options: {
 		},
 		{
 			kind: "native",
-			maximumCalls: 64,
+			maximumCalls: MAX_TOOL_CALLS_PER_TURN,
 			fits: () => true,
 			toolResult: (call, result, truncated) => ({
 				id: call.id,
@@ -138,7 +138,23 @@ export const openNativeHarness = (options: {
 				})
 				try {
 					const step: NativeStepRequest = { ...common, ...engine, relayToken: lease.token }
-					const response = await options.send(step, signal)
+					const response = await options.send(step, signal).catch(() => undefined)
+					signal.throwIfAborted()
+					const ending = lease.ending()
+					if (ending?.type === "refusal") {
+						return {
+							ok: true,
+							reply: {
+								thinking: null,
+								text: ending.text,
+								...zeroUsage,
+								stop_reason: { type: "refusal" },
+							},
+						}
+					}
+					if (response === undefined) {
+						throw new Error("The native step did not return a result.")
+					}
 					if (response.type === "reply") {
 						const text = truncateText(response.text, MAX_MESSAGE_TEXT_LENGTH)
 						const startedAt = lease.previewOrigin(response.text)
@@ -148,7 +164,7 @@ export const openNativeHarness = (options: {
 								...(startedAt === undefined ? {} : { response_started_at: startedAt }),
 								thinking: null,
 								text,
-								...(lease.outputLimited() || text !== response.text
+								...(ending?.type === "output_limit" || text !== response.text
 									? { truncated: true as const }
 									: {}),
 								...zeroUsage,

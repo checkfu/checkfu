@@ -8,7 +8,11 @@ import {
 	modelRequestCost,
 	modelSpendRefusalResponse,
 } from "../ProviderModelUsage.ts"
-import type { MeteredProvider, ProviderTokenCounts } from "../ProviderModelUsage.ts"
+import type {
+	MeteredProvider,
+	MeteredReplyEnding,
+	ProviderTokenCounts,
+} from "../ProviderModelUsage.ts"
 import { readNativeBody } from "./NativeBody.ts"
 import * as Schema from "effect/Schema"
 import { isModelSpendRefused } from "../../Pi/ModelUsageCalls.ts"
@@ -39,7 +43,7 @@ export interface NativeModelScope {
 	readonly record: ModelUsageRecorder
 	readonly checkpoint: (receipt: SettleUsageInput) => Promise<void>
 	readonly observed: (usage: Pick<SettleUsageInput, "input_tokens" | "output_tokens">) => void
-	readonly startResponse?: () => (outputLimited: boolean) => void
+	readonly startResponse?: () => (ending: MeteredReplyEnding) => void
 	readonly startPreview?: () =>
 		| (RuntimeResponsePreview & { readonly complete: () => void })
 		| undefined
@@ -487,7 +491,6 @@ export const makeNativeModel = (binding: NativeModelBinding, scope: NativeModelS
 				headers.set("anthropic-beta", "mid-conversation-output-config-2026-07-01")
 			}
 		}
-		const finishResponse = scope.startResponse?.()
 		return dispatch({
 			signal,
 			fetchUpstream: () =>
@@ -499,6 +502,7 @@ export const makeNativeModel = (binding: NativeModelBinding, scope: NativeModelS
 					redirect: "manual",
 				}),
 			stream: (upstream, settle) => {
+				const finishResponse = scope.startResponse?.()
 				const active = () => !signal.aborted && scope.active()
 				const previews = observePreview(scope, active)
 				return meteredModelStream(
@@ -512,9 +516,11 @@ export const makeNativeModel = (binding: NativeModelBinding, scope: NativeModelS
 							validateOutput(event, scope.names)
 							previews?.event(event)
 						},
-						complete: (outputLimited) => {
-							finishResponse?.(outputLimited)
-							previews?.complete()
+						complete: (ending) => {
+							finishResponse?.(ending)
+							if (ending.type !== "refusal") {
+								previews?.complete()
+							}
 						},
 					},
 					settle,

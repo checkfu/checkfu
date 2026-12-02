@@ -55,40 +55,71 @@ const openTransport = (
 const transport = (record: ModelUsageRecorder, storage = receiptStorage(), turns = [owner]) =>
 	openTransport(makeHarnessUsageReceipts(storage, record).openCode, storage, turns)
 
+const providerMessage = (reason: string) =>
+	new Response(
+		[
+			'data: {"type":"message_start","message":{"usage":{"input_tokens":19}}}',
+			'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"First part."}}',
+			`data: {"type":"message_delta","delta":{"stop_reason":"${reason}"},"usage":{"output_tokens":7}}`,
+			'data: {"type":"message_stop"}',
+		].join("\n\n") + "\n\n",
+		{ headers: { "content-type": "text/event-stream" } },
+	)
+
 it("recovers a projected provider cap only for its completed segment", async () => {
 	const storage = receiptStorage()
 	const record = { begin: vi.fn(async () => {}), settle: vi.fn(async () => {}) }
-	const response = (reason: string) =>
-		new Response(
-			[
-				'data: {"type":"message_start","message":{"usage":{"input_tokens":19}}}',
-				'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"First part."}}',
-				'data: {"type":"message_delta","delta":{"stop_reason":"' +
-					reason +
-					'"},"usage":{"output_tokens":7}}',
-				'data: {"type":"message_stop"}',
-			].join("\n\n") + "\n\n",
-			{ headers: { "content-type": "text/event-stream" } },
-		)
 	const fetcher = vi
 		.spyOn(globalThis, "fetch")
-		.mockResolvedValueOnce(response("max_tokens"))
-		.mockResolvedValueOnce(response("end_turn"))
+		.mockResolvedValueOnce(providerMessage("max_tokens"))
+		.mockResolvedValueOnce(providerMessage("end_turn"))
 	try {
 		const relay = transport(record, storage)
-		expect(relay.outputLimited(message)).toBe(false)
+		expect(relay.endingOf(message)).toBeUndefined()
 		const capped = await relay.fetch(request())
 		expect(await capped.text()).toContain('"stop_reason":"end_turn"')
 		const restarted = transport(record, storage)
-		expect(restarted.outputLimited(message)).toBe(true)
-		expect(restarted.outputLimited("msg_turn-1-segment-2")).toBe(false)
-		expect(restarted.outputLimited("msg_turn-2")).toBe(false)
+		expect(restarted.endingOf(message)).toEqual({ type: "output_limit" })
+		expect(restarted.endingOf("msg_turn-1-segment-2")).toBeUndefined()
+		expect(restarted.endingOf("msg_turn-2")).toBeUndefined()
 		expect(record.settle).toHaveBeenCalledExactlyOnceWith(
 			expect.objectContaining({ usage_known: true, input_tokens: 19, output_tokens: 7 }),
 		)
 		const completed = await restarted.fetch(request())
 		await completed.text()
-		expect(restarted.outputLimited(message)).toBe(false)
+		expect(restarted.endingOf(message)).toBeUndefined()
+		expect(fetcher).toHaveBeenCalledTimes(2)
+	} finally {
+		fetcher.mockRestore()
+	}
+})
+
+it("retains a confirmed provider refusal on reopen and only allows the next turn to dispatch", async () => {
+	const storage = receiptStorage()
+	const record = { begin: vi.fn(async () => {}), settle: vi.fn(async () => {}) }
+	const next = { ...owner, operationId: "turn:2", turn: 2 }
+	const fetcher = vi
+		.spyOn(globalThis, "fetch")
+		.mockResolvedValueOnce(providerMessage("refusal"))
+		.mockResolvedValueOnce(providerMessage("end_turn"))
+	try {
+		const original = transport(record, storage)
+		expect(await (await original.fetch(request())).text()).toContain('"stop_reason":"refusal"')
+		const restarted = transport(record, storage, [owner, next])
+		expect(restarted.endingOf(message)).toEqual({
+			type: "refusal",
+			text: "The model refused to complete the request.",
+		})
+		const retried = await restarted.fetch(request())
+		expect(retried.status).toBe(400)
+		await retried.body?.cancel()
+		expect(fetcher).toHaveBeenCalledTimes(1)
+		expect(record.settle).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ usage_known: true, input_tokens: 19, output_tokens: 7 }),
+		)
+		const newTurn = await restarted.fetch(request(AbortSignal.timeout(10_000), "msg_turn-2"))
+		expect(await newTurn.text()).toContain('"stop_reason":"end_turn"')
+		expect(restarted.endingOf("msg_turn-2")).toBeUndefined()
 		expect(fetcher).toHaveBeenCalledTimes(2)
 	} finally {
 		fetcher.mockRestore()

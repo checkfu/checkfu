@@ -119,12 +119,20 @@ it.skipIf(!required && !chrome)(
 											(item) => item.type === "github_repository",
 										)
 										const skill = body.resources?.find((item) => item.type === "skill")
+										const source = body.resources?.find((item) => item.type === "artifact")
 										const memory = body.resources?.find((item) => item.type === "memory_store")
 										const file = body.resources?.find((item) => item.type === "file")
 										const message = body.initial_events?.find(
 											(item) => item.type === "user.message",
 										)?.content[0]?.text
-										assert.ok(repository && skill && memory && file?.mount_path && message)
+										assert.ok(
+											repository &&
+												skill &&
+												source?.version &&
+												memory &&
+												file?.mount_path &&
+												message,
+										)
 										assert.ok(body.schedule?.type === "cron")
 										await until(async () => {
 											const [agents, environments] = await Promise.all([
@@ -156,6 +164,9 @@ it.skipIf(!required && !chrome)(
 											})()`),
 											"read-only repository access",
 										)
+										await click("Artifact files")
+										await choose("Artifact", source.artifact_id)
+										await field("Version", String(source.version))
 										await click("Skill")
 										await choose("Skill", skill.artifact_id)
 										await click("Memory store")
@@ -175,6 +186,10 @@ it.skipIf(!required && !chrome)(
 											"the saved Automation detail",
 										)
 										const saved = await client.automations.retrieve(id)
+										expect(
+											saved.resources.find((resource) => resource.type === "artifact"),
+											"the saved Automation Artifact mount",
+										).toMatchObject({ artifact_id: source.artifact_id, version: source.version })
 										expect(
 											saved.resources.find((resource) => resource.type === "file"),
 											"the saved Automation File mount",

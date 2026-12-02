@@ -70,6 +70,7 @@ export const StartTurnLive = StartTurn.toLayer(
 				...(systemContext === undefined ? {} : { system_context: systemContext }),
 				...(state.unattended === undefined ? {} : { unattended: state.unattended }),
 				last_reply_turn: state.last_reply_turn,
+				last_context_turn: state.last_context_turn,
 				...(state.runtime === undefined
 					? {}
 					: { runtime: state.runtime, published: state.published }),
