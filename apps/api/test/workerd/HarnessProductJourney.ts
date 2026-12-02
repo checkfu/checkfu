@@ -133,7 +133,6 @@ const handoffSteps: ReadonlyArray<Step> = [
 		expected: "read-only mount at /mnt/artifacts: cannot modify",
 		isError: true,
 	},
-	read(`${inputArtifactDirectory}/${inputArtifactPath}`, inputArtifactText.trimEnd()),
 	read("/mnt/memory/handoff-notes/facts.md", memoryText),
 	{
 		name: "codemode",
@@ -152,13 +151,17 @@ const handoffSteps: ReadonlyArray<Step> = [
 		},
 		expected: scriptResult,
 	},
-	read(scriptPath, scriptResult),
 	{
 		name: "write",
 		input: { path: "/mnt/memory/handoff-notes/outcome.md", content: memoryUpdate },
 		expected: "outcome.md",
 	},
-	checkEnvironment,
+	// Verify both files in one call so the handoff fits the custom protocol's tool limit.
+	{
+		name: "bash",
+		input: { command: `cat "${environmentFile}" "${scriptPath}"` },
+		expected: `${environmentText}\n${scriptResult}`,
+	},
 	{ name: "mcp__handoff__echo", input: { text: echoText }, expected: `echo:${echoText}` },
 	{
 		name: "tool_search",
@@ -422,8 +425,17 @@ export const runProductJourney = async (
 			},
 		],
 	})
-	await expect.poll(async () => (await stopped()).stop, { timeout: 90_000 }).toBe("end_turn")
-	const events = await listAllEvents(session)
+	await expect
+		.poll(
+			async () => {
+				const { stop } = await stopped()
+				return stop === "requires_action" ? undefined : stop
+			},
+			{ timeout: 90_000 },
+		)
+		.toBeDefined()
+	const { stop, events } = await stopped()
+	expect(stop, JSON.stringify(events)).toBe("end_turn")
 	expect(events.filter(({ type }) => type === "session.error")).toEqual([])
 	const toolUses = events.filter(({ type }) => type === "agent.tool_use")
 	expect(toolUses.filter(({ name }) => name === "codemode")).toHaveLength(1)
