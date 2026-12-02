@@ -928,6 +928,79 @@ it("refreshes a queued run until its session link is available", async () => {
 	}
 })
 
+it.each([
+	{
+		action: "Approve",
+		endpoint: "approval",
+		resolution: "approved",
+		result: "Approve the follow-up",
+	},
+	{ action: "Cancel run", endpoint: "cancel", resolution: "cancelled", result: "Cancelled" },
+])("refreshes run history after $action while the workflow continues", async (operation) => {
+	const run = {
+		id: "arun_auto_1_1",
+		type: "automation_run",
+		automation_id: automation.id,
+		run: 1,
+		steps: [],
+		trigger: { type: "manual" },
+		agent: automation.agent,
+		session_id: null,
+		error: null,
+		created_at: automation.created_at,
+	} as const
+	const first = {
+		node: "review",
+		visit: 1,
+		kind: "approval",
+		expires_at: "2026-01-06T12:00:00.000Z",
+		message: "Approve the request",
+	} as const
+	let accepted = false
+	let acceptedReads = 0
+	let settled = false
+	const sent = stubApi(({ method, path }) => {
+		const { pathname } = new URL(path, "https://app.test")
+		if (
+			method === "POST" &&
+			pathname === "/v1/automation_runs/" + run.id + "/" + operation.endpoint
+		) {
+			accepted = true
+			return { body: { run_id: run.id, resolution: operation.resolution } }
+		}
+		if (pathname === endpoint + "/runs") {
+			const row: JsonAutomationRun =
+				!accepted || acceptedReads++ === 0
+					? { ...run, status: "waiting", wait: first }
+					: !settled
+						? { ...run, status: "running" }
+						: operation.resolution === "cancelled"
+							? { ...run, status: "cancelled" }
+							: {
+									...run,
+									status: "waiting",
+									wait: { ...first, visit: 2, message: operation.result },
+								}
+			return { body: { data: [row], next_page: null } }
+		}
+		return { body: pathname === endpoint ? automation : emptyPage }
+	})
+	const page = await openAutomation()
+	try {
+		await page.findByText(first.message)
+		await click(button(page.container, operation.action))
+		await page.findByRole("cell", { name: "Running" })
+		settled = true
+		await waitFor(
+			() => expect(page.container.querySelector("tbody")?.textContent).toContain(operation.result),
+			{ timeout: 3000 },
+		)
+		expect(sent.filter(({ method }) => method === "POST")).toHaveLength(1)
+	} finally {
+		await page.unmount()
+	}
+})
+
 it("reuses the manual run key after a lost reply and gives each later run its own key", async () => {
 	const page = await editor({ openEditor: false })
 	const firstReply = Promise.withResolvers<void>()

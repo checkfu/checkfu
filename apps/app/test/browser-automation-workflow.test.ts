@@ -9,6 +9,7 @@ import {
 	makeTestServer,
 	TEST_API_KEY,
 } from "../../mcp/test/helpers/McpHarness.ts"
+import type { JsonAutomationRun } from "../src/api.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
@@ -59,7 +60,46 @@ it.skipIf(!required && !chrome)(
 							{ idempotencyKey: "automation-workflow-browser" },
 						),
 					)
-					await withDashboard(apiFetch, (origin) =>
+					let followedApproval: { automation: string; run: string } | undefined
+					let approvalAccepted = false
+					let runningRead = false
+					const dashboardFetch: typeof fetch = async (input, init) => {
+						const request = new Request(input, init)
+						const { pathname } = new URL(request.url)
+						const response = await apiFetch(request)
+						const follow = followedApproval
+						if (follow === undefined || !response.ok) {
+							return response
+						}
+						if (
+							request.method === "POST" &&
+							pathname === `/v1/automation_runs/${follow.run}/approval`
+						) {
+							approvalAccepted = true
+						}
+						if (
+							request.method !== "GET" ||
+							pathname !== `/v1/automations/${follow.automation}/runs` ||
+							!approvalAccepted ||
+							runningRead
+						) {
+							return response
+						}
+						const page: { data: ReadonlyArray<JsonAutomationRun>; next_page: string | null } =
+							await response.clone().json()
+						if (!page.data.some(({ id }) => id === follow.run)) {
+							return response
+						}
+						runningRead = true
+						await response.body?.cancel()
+						return Response.json({
+							...page,
+							data: page.data.map(({ wait, result, ...run }) =>
+								run.id === follow.run ? { ...run, status: "running" } : { ...run, wait, result },
+							),
+						})
+					}
+					await withDashboard(dashboardFetch, (origin) =>
 						withChrome(chrome, async (browser) => {
 							const { send, evaluate } = browser
 							const click = (label: string) =>
@@ -362,6 +402,7 @@ it.skipIf(!required && !chrome)(
 								})
 								return runs.data.find((run) => run.rerun_of === waiting.id)
 							}, "the approval replay")
+							followedApproval = { automation: review.id, run: replay.id }
 							await click("Approve")
 							const replayed = await until(async () => {
 								const run = await client.automationRuns.retrieve(replay.id)
@@ -371,6 +412,17 @@ it.skipIf(!required && !chrome)(
 								rerun_of: waiting.id,
 								result: "Approved: Issue assignment",
 							})
+							await until(
+								() =>
+									evaluate<boolean>(`
+										[...document.querySelectorAll('[aria-label="Runs"] tbody tr')].some(row =>
+											row.cells[0]?.textContent === "#${replay.run}" &&
+											row.textContent.includes("Approved: Issue assignment")
+										)
+									`),
+								"the replay result after its approval first appeared to be running",
+							)
+							expect(runningRead).toBe(true)
 							const parent = await client.waitForPending(
 								await client.automations.create(
 									{

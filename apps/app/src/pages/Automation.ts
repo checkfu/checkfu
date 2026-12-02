@@ -15,6 +15,7 @@ import { firingLabel, messageOf } from "../automation-labels.ts"
 import { GetAgent } from "../effect-ui/AgentReads.ts"
 import { Automation as AutomationData } from "../effect-ui/AutomationData.ts"
 import { AutomationRunsChanged } from "../effect-ui/AutomationCache.ts"
+import type { AutomationRunRow } from "../effect-ui/AutomationReads.ts"
 import {
 	GetAutomation,
 	ListAutomationRuns,
@@ -88,17 +89,25 @@ const Change = Schema.Struct({
 	key: Schema.NullOr(Schema.String),
 })
 const Receipt = Schema.Struct({ change: Change, signedOut: Schema.Boolean })
-const WaitDecision = Schema.Struct({
-	runId: Schema.String,
+const WaitPosition = Schema.Struct({
 	node: Schema.NullOr(Schema.String),
 	visit: Schema.optionalKey(Schema.Int),
+})
+const WaitDecision = Schema.Struct({
+	...WaitPosition.fields,
+	run: Schema.Finite,
+	runId: Schema.String,
 	resolution: Schema.Literals(["approved", "declined", "cancelled"]),
+})
+const RunFollow = Schema.Struct({
+	run: Schema.Finite,
+	previousWait: Schema.NullOr(WaitPosition),
 })
 const Message = UiSchema.TaggedEnum({
 	Link: { href: Schema.String },
 	Retry: {},
 	RefreshRuns: {},
-	RunsUpdated: { settled: Schema.Array(Schema.Finite) },
+	RunsUpdated: {},
 	MoreRuns: {},
 	OpenPath: { id: Schema.String },
 	FilterRuns: { status: Schema.NullOr(AutomationRunStatus) },
@@ -108,7 +117,9 @@ const Message = UiSchema.TaggedEnum({
 	Change: { action: Action, version: Schema.NullOr(Schema.Finite) },
 	Rerun: { runId: Schema.String, start: Schema.String },
 	ResolveWait: WaitDecision.fields,
-	Changed: { queuedRun: Schema.NullOr(Schema.Finite), action: Action },
+	WaitAccepted: { follow: RunFollow },
+	RunQueued: { run: Schema.Finite },
+	Changed: {},
 	Accepted: { receipt: Receipt },
 	Failed: { message: Schema.String, signedOut: Schema.Boolean },
 	Check: {},
@@ -121,6 +132,27 @@ const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1
 const runFilter = (id: string, status: AutomationRunStatus | null) =>
 	status === null ? { id } : { id, status }
 const runIsInProgress = (status: AutomationRunStatus) => status === "queued" || status === "running"
+const runFollowCompleted = (
+	follow: typeof RunFollow.Type,
+	runs: ReadonlyArray<AutomationRunRow> | undefined,
+	filter: AutomationRunStatus | null,
+) => {
+	if (runs === undefined) {
+		return false
+	}
+	const run = runs.find((candidate) => candidate.run === follow.run)
+	const wait = follow.previousWait
+	if (run === undefined) {
+		return wait !== null && filter !== null
+	}
+	return (
+		!runIsInProgress(run.status) &&
+		(wait === null ||
+			run.wait === undefined ||
+			run.wait.node !== wait.node ||
+			(run.wait.visit ?? 1) !== (wait.visit ?? 1))
+	)
+}
 const automationHref = (id: string) => `/automations/${encodeURIComponent(id)}`
 const skipReason = (step: AutomationRunStep | undefined) =>
 	step === undefined
@@ -144,10 +176,7 @@ class ApplyAction extends Command.Service<ApplyAction>()("dashboard/ApplyAutomat
 				switch (action) {
 					case "run": {
 						const result = await checkfu.automations.run(id, key ?? newIdempotencyKey())
-						return Message.Changed({
-							action,
-							queuedRun: result.run,
-						})
+						return Message.RunQueued({ run: result.run })
 					}
 					case "pause":
 						await checkfu.automations.pause(id)
@@ -167,7 +196,7 @@ class ApplyAction extends Command.Service<ApplyAction>()("dashboard/ApplyAutomat
 						}
 						break
 				}
-				return Message.Changed({ action, queuedRun: null })
+				return Message.Changed()
 			} catch (error) {
 				return isAcceptedReceipt(error)
 					? Message.Accepted({ receipt: { change, signedOut: isSignedOut(error.cause) } })
@@ -191,10 +220,7 @@ class Rerun extends Command.Service<Rerun>()("dashboard/RerunAutomation", {
 		Effect.promise(async () => {
 			try {
 				const result = await checkfu.automations.rerun(replay.runId, replay.key, replay.start)
-				return Message.Changed({
-					action: "run",
-					queuedRun: result.run,
-				})
+				return Message.RunQueued({ run: result.run })
 			} catch (error) {
 				return Message.Failed({ message: errorMessage(error), signedOut: isSignedOut(error) })
 			}
@@ -209,7 +235,7 @@ class ResolveWait extends Command.Service<ResolveWait>()("dashboard/ResolveAutom
 }) {
 	static readonly layer = this.toLayer(({ decision }) =>
 		Effect.promise(async () => {
-			const { runId, node, resolution, visit } = decision
+			const { run, runId, node, resolution, visit } = decision
 			try {
 				if (resolution === "cancelled") {
 					await checkfu.automations.cancelRun(runId, node ?? undefined, visit)
@@ -218,7 +244,9 @@ class ResolveWait extends Command.Service<ResolveWait>()("dashboard/ResolveAutom
 				} else {
 					throw new Error("Choose a waiting step before answering an approval.")
 				}
-				return Message.Changed({ action: "run", queuedRun: null })
+				return Message.WaitAccepted({
+					follow: { run, previousWait: { node, ...(visit === undefined ? {} : { visit }) } },
+				})
 			} catch (error) {
 				return Message.Failed({ message: errorMessage(error), signedOut: isSignedOut(error) })
 			}
@@ -283,7 +311,7 @@ export const Automation = Html.component({
 		receipt: Schema.NullOr(Receipt),
 		error: Schema.NullOr(Schema.String),
 		runKey: Schema.NullOr(Schema.String),
-		queuedRun: Schema.NullOr(Schema.Finite),
+		runFollow: Schema.NullOr(RunFollow),
 		runStatus: Schema.NullOr(AutomationRunStatus),
 		openedPaths: Schema.Array(Schema.String),
 		replay: Schema.NullOr(Replay),
@@ -297,13 +325,7 @@ export const Automation = Html.component({
 			args: ({ props, model }) =>
 				model.edit === null ? runFilter(props.id, model.runStatus) : undefined,
 			dropPrevious: true,
-			onChange: (result) =>
-				Message.RunsUpdated({
-					settled:
-						valueOf(result)?.items.flatMap(({ run, status }) =>
-							runIsInProgress(status) ? [] : [run],
-						) ?? [],
-				}),
+			onChange: () => Message.RunsUpdated(),
 		},
 		pinnedAgent: {
 			query: GetAgent,
@@ -345,24 +367,33 @@ export const Automation = Html.component({
 			receipt: null,
 			error: null,
 			runKey: null,
-			queuedRun: null,
+			runFollow: null,
 			runStatus: null,
 			openedPaths: [],
 			replay: null,
 		}),
 
-		subscriptions: ({ props, model, queries }) => [
-			model.queuedRun !== null &&
-				model.runStatus === null &&
-				model.edit === null &&
+		subscriptions: ({ props, model: { runFollow, runStatus, edit }, queries }) => [
+			runFollow !== null &&
+				(runFollow.previousWait !== null || runStatus === null) &&
+				edit === null &&
 				errorOf(queries.runs)?.signedOut !== true &&
-				valueOf(queries.runs)?.items.some(
-					({ run, status }) => run === model.queuedRun && !runIsInProgress(status),
-				) !== true &&
-				Subscription.make("automation-run-visibility", [props.id, model.queuedRun], () =>
-					Stream.fromIterable([500, 1000, 2000, 4000, 8000]).pipe(
-						Stream.mapEffect((delay) => Effect.sleep(delay).pipe(Effect.as(Message.RefreshRuns()))),
-					),
+				!runFollowCompleted(runFollow, valueOf(queries.runs)?.items, runStatus) &&
+				Subscription.make(
+					"automation-run-visibility",
+					[
+						props.id,
+						runFollow.run,
+						runFollow.previousWait !== null,
+						runFollow.previousWait?.node ?? null,
+						runFollow.previousWait?.visit ?? null,
+					],
+					() =>
+						Stream.fromIterable([500, 1000, 2000, 4000, 8000]).pipe(
+							Stream.mapEffect((delay) =>
+								Effect.sleep(delay).pipe(Effect.as(Message.RefreshRuns())),
+							),
+						),
 				),
 		],
 		update: {
@@ -370,9 +401,10 @@ export const Automation = Html.component({
 			Retry: ($) => $.run(ReloadAutomation.make($.props)),
 			RefreshRuns: ($) =>
 				$.run(ReloadAutomationRuns.make(runFilter($.props.id, $.model.runStatus))),
-			RunsUpdated: ($, { settled }) =>
-				$.model.queuedRun !== null && settled.includes($.model.queuedRun)
-					? $.evolve({ queuedRun: null })
+			RunsUpdated: ($) =>
+				$.model.runFollow !== null &&
+				runFollowCompleted($.model.runFollow, valueOf($.queries.runs)?.items, $.model.runStatus)
+					? $.evolve({ runFollow: null })
 					: $.model,
 			MoreRuns: ($) => $.loadMore("runs"),
 			OpenPath: ($, { id }) =>
@@ -432,22 +464,32 @@ export const Automation = Html.component({
 					Rerun.make({ id: automation.id, replay }),
 				)
 			},
-			ResolveWait: ($, { runId, node, resolution, visit }) =>
+			ResolveWait: ($, { run, runId, node, resolution, visit }) =>
 				$.model.pending || $.model.receipt !== null
 					? $.model
 					: $.evolve({ pending: true, error: null }).run(
 							ResolveWait.make({
 								id: $.props.id,
-								decision: { runId, node, resolution, ...(visit === undefined ? {} : { visit }) },
+								decision: {
+									run,
+									runId,
+									node,
+									resolution,
+									...(visit === undefined ? {} : { visit }),
+								},
 							}),
 						),
-			Changed: ($, { action, queuedRun }) =>
+			WaitAccepted: ($, { follow }) => $.evolve({ pending: false, runFollow: follow }),
+			RunQueued: ($, { run }) =>
 				$.evolve({
 					pending: false,
 					receipt: null,
-					...(action === "run" ? { queuedRun, runKey: null, replay: null } : {}),
-					...(queuedRun === null ? {} : { runStatus: null }),
+					runFollow: { run, previousWait: null },
+					runStatus: null,
+					runKey: null,
+					replay: null,
 				}),
+			Changed: ($) => $.evolve({ pending: false, receipt: null }),
 			Accepted: ($, { receipt }) => $.evolve({ pending: false, receipt }),
 			Failed: ($, { message, signedOut }) =>
 				signedOut
@@ -603,7 +645,7 @@ export const Automation = Html.component({
 									{
 										key: "waiting",
 										heading: "Waiting step",
-										cell: ({ id, wait, status }) => {
+										cell: ({ id, run, wait, status }) => {
 											if (wait === undefined) {
 												return !runIsInProgress(status)
 													? "—"
@@ -612,6 +654,7 @@ export const Automation = Html.component({
 															.on(
 																"click",
 																Message.ResolveWait({
+																	run,
 																	runId: id,
 																	node: null,
 																	resolution: "cancelled",
@@ -628,6 +671,7 @@ export const Automation = Html.component({
 													.on(
 														"click",
 														Message.ResolveWait({
+															run,
 															runId: id,
 															node: wait.node,
 															resolution,
@@ -715,7 +759,7 @@ export const Automation = Html.component({
 				...((automation.platform_triggers?.length ?? 0) > 0 ? ["Platform event"] : []),
 				...(automation.polling ? ["Polling"] : []),
 			]
-			const queued = model.queuedRun
+			const queued = model.runFollow?.previousWait === null ? model.runFollow.run : null
 			const endpoint = hrefWith("/integrations", { automation: automation.id })
 			const stillQueued =
 				queued !== null &&

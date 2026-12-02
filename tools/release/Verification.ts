@@ -762,7 +762,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		notApplicable: "This journey drives the dashboard workflow editor and run trace",
 		boundary:
-			"Chrome drives the dashboard and HTTP handlers. SDK reads verify the saved graph, the approval replay's input and lineage, and cancellation of both runs.",
+			"Chrome follows an approval replay through a transient running state. Independent SDK reads verify the saved graph, the replay's input and lineage, and cancellation of both runs.",
 	},
 	{
 		id: "automation-workflow-operators",
