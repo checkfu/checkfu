@@ -131,13 +131,21 @@ it.skipIf(!required && !chrome)(
 									{ status: 503 },
 								)
 							}
-							const response = await fetchApi(request)
 							if (
 								request.method === "POST" &&
 								/^\/v1\/webhooks\/[^/]+\/rotate-secret$/u.test(pathname)
 							) {
+								const key = request.headers.get("idempotency-key")
+								if (rotations.length === 1) {
+									rotations.push({ key, receipt: null })
+									return Response.json(
+										{ error: { type: "rate_limit_error", message: "Try again shortly." } },
+										{ status: 429 },
+									)
+								}
+								const response = await fetchApi(request)
 								rotations.push({
-									key: request.headers.get("idempotency-key"),
+									key,
 									receipt: response.ok ? decodeCreation(await response.clone().json()) : null,
 								})
 								if (response.ok && rotations.length === 1) {
@@ -147,7 +155,9 @@ it.skipIf(!required && !chrome)(
 										{ status: 503 },
 									)
 								}
+								return response
 							}
+							const response = await fetchApi(request)
 							if (
 								request.method === "POST" &&
 								/^\/v1\/webhooks\/[^/]+\/resume$/u.test(pathname) &&
@@ -438,8 +448,26 @@ it.skipIf(!required && !chrome)(
 									expect(newSecret).not.toBe(signature.secret)
 									expect(await evaluate<string>("document.body.innerText")).not.toContain(newSecret)
 									await click(`${signingSection} button`, "Retry rotation")
-									const retriedRotation = await until(
+									const throttled = await until(
 										() => rotations[1],
+										"the throttled rotation request",
+									)
+									expect(throttled).toEqual({ key: operation.key, receipt: null })
+									const retryLabel = await until(
+										() =>
+											evaluate<string | undefined>(`
+											(() => {
+												const label = document.querySelector('form[aria-label="Rotate signing secret"] button[type="submit"]')?.textContent?.trim();
+												return label === "Rotating…" ? undefined : label;
+											})()
+										`),
+										"the rotation form after throttling",
+									)
+									expect(retryLabel, "retry stays available after HTTP 429").toBe("Retry rotation")
+									expect(await owner.webhooks.retrieve(endpoint.id)).toEqual(rotated)
+									await click(`${signingSection} button`, "Retry rotation")
+									const retriedRotation = await until(
+										() => rotations[2],
 										"the replayed rotation request",
 									)
 									expect(retriedRotation.key, "retry uses the original idempotency key").toBe(
@@ -447,7 +475,7 @@ it.skipIf(!required && !chrome)(
 									)
 									expect(retriedRotation.receipt).toEqual(operation.receipt)
 									await see("Signing secret rotated.")
-									expect(rotations).toHaveLength(2)
+									expect(rotations).toHaveLength(3)
 									expect(await owner.webhooks.retrieve(endpoint.id)).toEqual(rotated)
 									expect(
 										await evaluate<string>(
