@@ -78,9 +78,9 @@ export const piHarnessImplementation = Effect.gen(function* () {
 		answerCall: (conversation, toolUseId, answer) =>
 			Effect.orDie(piSession(conversation).answerCall(toolUseId, answer)),
 		customToolFaults: (tools, taken) => Effect.sync(() => customToolFaults(tools, taken)),
-		importOpenApi: (document, include) =>
+		importOpenApi: (document, include, options) =>
 			Effect.promise(() => import("../OpenApi/OpenApiImport.ts")).pipe(
-				Effect.flatMap(({ importOpenApi }) => importOpenApi(document, include)),
+				Effect.flatMap(({ importOpenApi }) => importOpenApi(document, include, options)),
 				Effect.map((imported) => ({ _tag: "imported" as const, imported })),
 				Effect.catchTag("OpenApiImportError", ({ reason, message }) =>
 					Effect.succeed({ _tag: "refused" as const, reason, message }),

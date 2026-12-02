@@ -5,12 +5,12 @@ import type { AgentToolInput } from "@checkfu/sdk/Api"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import { OpenApiBaseUrl } from "@checkfu/sdk/Schemas"
 import type { OpenApiOperation, OpenApiSource } from "@checkfu/sdk/Schemas"
-import { isLocalOrPrivateHost } from "@checkfu/sdk/WebhookUrl"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { operationProblem } from "../OpenApi/OpenApiEnvelope.ts"
+import { publicDocumentHost } from "../OpenApi/OpenApiUrl.ts"
 import { reject } from "./HttpHelpers.ts"
 import { CustomToolFaults, OpenApiImporter } from "./ToolSchemas.ts"
 
@@ -25,21 +25,6 @@ const isBaseUrl = Schema.is(OpenApiBaseUrl)
 
 type OpenApiInput = Extract<AgentToolInput, { readonly type: "openapi_toolset" }>
 type ImportInput = Exclude<OpenApiInput, { readonly operations: ReadonlyArray<unknown> }>
-
-const IPV4 = /^\d{1,3}(?:\.\d{1,3}){3}$/u
-
-export const publicDocumentHost = (url: string): boolean => {
-	if (!URL.canParse(url)) {
-		return false
-	}
-	const host = new URL(url).hostname.toLowerCase().replace(/\.+$/u, "")
-	return (
-		!isLocalOrPrivateHost(host) &&
-		!host.startsWith("[") &&
-		!IPV4.test(host) &&
-		host !== "metadata.azure.com"
-	)
-}
 
 const publicBaseUrl = (name: string, url: string) =>
 	publicDocumentHost(url)
@@ -150,7 +135,11 @@ const imported = (tool: ImportInput) =>
 				`The document of openapi_toolset "${tool.name}" is more than ${MAX_OPENAPI_DOCUMENT_BYTES} characters of JSON.`,
 			)
 		}
-		const read = yield* (yield* OpenApiImporter)(document, tool.include).pipe(
+		const options = tool.base_url === undefined ? {} : { base_url: tool.base_url }
+		if (options.base_url !== undefined) {
+			yield* publicBaseUrl(tool.name, options.base_url)
+		}
+		const read = yield* (yield* OpenApiImporter)(document, tool.include, options).pipe(
 			Effect.catchTags({
 				OpenApiImportUnavailable: () =>
 					reject(
@@ -166,14 +155,7 @@ const imported = (tool: ImportInput) =>
 							),
 			}),
 		)
-		if (tool.base_url !== undefined) {
-			yield* publicBaseUrl(tool.name, tool.base_url)
-		}
-		const base_url =
-			tool.base_url ??
-			read.servers.find(
-				(server) => isBaseUrl(server) && !server.includes("{") && publicDocumentHost(server),
-			)
+		const base_url = read.base_url
 		if (base_url === undefined) {
 			return yield* reject(
 				400,
@@ -193,8 +175,8 @@ const imported = (tool: ImportInput) =>
 			)
 		}
 		const chosen = {
+			...options,
 			...(tool.include === undefined ? {} : { include: tool.include }),
-			...(tool.base_url === undefined ? {} : { base_url: tool.base_url }),
 		}
 		const source: OpenApiSource = remote
 			? { document_url: tool.document_url, ...chosen }

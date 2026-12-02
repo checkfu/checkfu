@@ -3297,7 +3297,28 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		}
 	}, 180_000)
 
-	it("admits OpenAPI tools under network policy and validates the operation after approval", async () => {
+	it("admits imported OpenAPI tools under network policy and validates the operation after approval", async () => {
+		const billingBase = "https://billing.example.com/v1"
+		const reportsBase = "https://billing.example.com/reports/v3"
+		const document = {
+			openapi: "3.1.0",
+			info: { title: "Billing", version: "1" },
+			servers: [{ url: billingBase }],
+			paths: {
+				"/invoices/{id}": {
+					get: {
+						operationId: "getInvoice",
+						description: "Read an invoice.",
+						parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+						responses: { "200": { description: "Invoice" } },
+					},
+				},
+				"/report": {
+					servers: [{ url: reportsBase }],
+					get: { operationId: "getReport", responses: { "200": { description: "Report" } } },
+				},
+			},
+		}
 		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 			name: "Billing agent",
 			model: "gpt-4o-mini",
@@ -3305,20 +3326,25 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 				{
 					type: "openapi_toolset",
 					name: "billing",
-					base_url: "https://billing.example.com/v1",
-					operations: [
-						{
-							name: "getInvoice",
-							description: "Read an invoice.",
-							method: "get",
-							path: "/invoices/{id}",
-							parameters: [
-								{ name: "id", in: "path", required: true, style: "simple", explode: false },
-							],
-						},
-					],
+					document,
+				},
+				{
+					type: "openapi_toolset",
+					name: "reports",
+					document,
+					base_url: reportsBase,
+					include: { operations: ["getReport"] },
 				},
 			],
+		})
+		expect(await apiJson(`/v1/agents/${agent.id}`)).toMatchObject({
+			status: 200,
+			body: {
+				tools: [
+					{ name: "billing", base_url: billingBase, operations: [{ name: "getInvoice" }] },
+					{ name: "reports", base_url: reportsBase, operations: [{ name: "getReport" }] },
+				],
+			},
 		})
 		const limited = await createResource<{ readonly id: string }>("/v1/environments", {
 			name: "Restricted billing workspace",

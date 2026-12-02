@@ -183,8 +183,8 @@ const OpenApiImporterLive = Layer.effect(
 	OpenApiImporter,
 	Effect.gen(function* () {
 		const harness = yield* Cloudflare.Workers.bindWorker(PiHarnessWorker)
-		return (document, include) =>
-			harnessCall(Effect.suspend(() => harness.importOpenApi(document, include))).pipe(
+		return (document, include, options) =>
+			harnessCall(Effect.suspend(() => harness.importOpenApi(document, include, options))).pipe(
 				Effect.mapError(() => ({ _tag: "OpenApiImportUnavailable" as const })),
 				Effect.flatMap((outcome) =>
 					outcome._tag === "imported"

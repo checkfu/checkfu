@@ -1,6 +1,7 @@
 import { MIMEType } from "node:util"
 import { inputEnvelope } from "@checkfu/authoring/openapi"
-import type { OpenApiOperation, OpenApiParameter } from "@checkfu/sdk/Schemas"
+import { OpenApiBaseUrl } from "@checkfu/sdk/Schemas"
+import type { OpenApiOperation, OpenApiParameter, OpenApiSelection } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import type * as JsonSchema from "effect/JsonSchema"
 import * as Schema from "effect/Schema"
@@ -19,15 +20,11 @@ import {
 	isJsonArray,
 	isJsonObject,
 } from "./OpenApiTypes.ts"
-import type { OpenApiImported, OpenApiLimits } from "./OpenApiTypes.ts"
+import type { OpenApiImported, OpenApiImportOptions, OpenApiLimits } from "./OpenApiTypes.ts"
+import { openApiBasePath, publicDocumentHost } from "./OpenApiUrl.ts"
 
 type HttpMethod = (typeof HTTP_METHODS)[number]
 type ParameterStyle = OpenApiParameter["style"]
-
-export interface OpenApiSelection {
-	readonly operations?: ReadonlyArray<string>
-	readonly tags?: ReadonlyArray<string>
-}
 
 interface Parameter {
 	readonly spec: OpenApiParameter
@@ -52,6 +49,7 @@ interface Shape {
 
 const isSchemaJson = Schema.is(Schema.JsonObject)
 const isOpenApiImportError = Schema.is(OpenApiImportError)
+const isBaseUrl = Schema.is(OpenApiBaseUrl)
 
 const jsonObjectOr = (value: unknown, fallback: Schema.JsonObject): Schema.JsonObject =>
 	isSchemaJson(value) ? value : fallback
@@ -102,6 +100,23 @@ const jsonRequestMedia = (key: string): MIMEType | undefined => {
 
 const text = (value: Schema.Json | undefined): string | undefined =>
 	typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined
+
+const implicitServerUrl = (server: Schema.Json): string | undefined => {
+	const url = isJsonObject(server) ? text(server["url"]) : undefined
+	return url !== undefined && !url.includes("{") && isBaseUrl(url) && publicDocumentHost(url)
+		? url
+		: undefined
+}
+
+const firstImplicitServer = (servers: Schema.Json | undefined): string | undefined => {
+	for (const server of isJsonArray(servers) ? servers : []) {
+		const url = implicitServerUrl(server)
+		if (url !== undefined) {
+			return url
+		}
+	}
+	return undefined
+}
 
 const identifier = (value: string): string =>
 	value.replaceAll(/[^A-Za-z0-9]+/gu, "_").replaceAll(/^_+|_+$/gu, "")
@@ -207,13 +222,38 @@ const selects = (selection: OpenApiSelection, name: string, tags: ReadonlyArray<
 export const importOpenApi = (
 	input: string | Schema.JsonObject,
 	include?: OpenApiSelection,
-	overrides: Partial<OpenApiLimits> = {},
+	options: OpenApiImportOptions & Partial<OpenApiLimits> = {},
 ): Effect.Effect<OpenApiImported, OpenApiImportError> =>
 	Effect.gen(function* () {
+		const { base_url: explicitBase, ...overrides } = options
 		const limits = { ...DEFAULT_OPENAPI_LIMITS, ...overrides }
 		const document = yield* loadDocument(input, limits)
 		const { root } = document
 		const bundler = makeSchemaBundler(document, limits)
+		const base_url = explicitBase ?? firstImplicitServer(root["servers"])
+		const implicitBase =
+			base_url === undefined || explicitBase !== undefined ? undefined : new URL(base_url)
+		const basePath = implicitBase === undefined ? undefined : openApiBasePath(implicitBase)
+		const compatibleServers = new WeakMap<Schema.JsonArray, boolean>()
+		const matchesBase = (servers: Schema.Json) => {
+			if (implicitBase === undefined || !isJsonArray(servers)) {
+				return false
+			}
+			const cached = compatibleServers.get(servers)
+			if (cached !== undefined) {
+				return cached
+			}
+			const matches = servers.some((server) => {
+				const address = implicitServerUrl(server)
+				if (address === undefined) {
+					return false
+				}
+				const url = new URL(address)
+				return url.origin === implicitBase.origin && openApiBasePath(url) === basePath
+			})
+			compatibleServers.set(servers, matches)
+			return matches
+		}
 
 		const components = isJsonObject(root["components"]) ? root["components"] : {}
 		const schemes = isJsonObject(components["securitySchemes"]) ? components["securitySchemes"] : {}
@@ -357,19 +397,26 @@ export const importOpenApi = (
 			readonly method: HttpMethod
 			readonly path: string
 			readonly pathItem: Schema.JsonObject
+			readonly pathServers: ReadonlyArray<Schema.Json>
 			readonly operation: Schema.JsonObject
 		}> = []
 		for (const [path, rawItem] of Object.entries(
 			isJsonObject(root["paths"]) ? root["paths"] : {},
 		)) {
-			const pathItem = dereference(root, rawItem)
+			const pathServers: Array<Schema.Json> = []
+			const pathItem = dereference(root, rawItem, (node) => {
+				const servers = node["servers"]
+				if (servers !== undefined) {
+					pathServers.push(servers)
+				}
+			})
 			if (pathItem === undefined) {
 				continue
 			}
 			for (const method of HTTP_METHODS) {
 				const operation = pathItem[method]
 				if (isJsonObject(operation)) {
-					found.push({ method, path, pathItem, operation })
+					found.push({ method, path, pathItem, pathServers, operation })
 				}
 			}
 		}
@@ -486,7 +533,12 @@ export const importOpenApi = (
 		let used = 2
 		const operations: Array<OpenApiOperation> = []
 		const skipped: Array<OpenApiImported["skipped"][number]> = []
-		for (const [index, { method, path, pathItem, operation }] of found.entries()) {
+		const skip = (method: HttpMethod, path: string, reason: string) => {
+			if (skipped.length < MAX_SKIPPED) {
+				skipped.push({ method, path: truncate(path, 200), reason })
+			}
+		}
+		for (const [index, { method, path, pathItem, pathServers, operation }] of found.entries()) {
 			const name = names[index] ?? ""
 			const tags = (isJsonArray(operation["tags"]) ? operation["tags"] : []).filter(
 				(tag) => typeof tag === "string",
@@ -494,11 +546,22 @@ export const importOpenApi = (
 			if (include !== undefined && !selects(include, name, tags)) {
 				continue
 			}
+			const servers = operation["servers"]
+			// A referenced path can declare servers at several points. Require agreement on the pinned base.
+			if (
+				explicitBase === undefined &&
+				!(servers === undefined ? pathServers.every(matchesBase) : matchesBase(servers))
+			) {
+				skip(
+					method,
+					path,
+					"The declared servers do not match the toolset's base_url. Supply an explicit base_url for this operation group.",
+				)
+				continue
+			}
 			const shape = readShape(path, pathItem, operation)
 			if ("skip" in shape) {
-				if (skipped.length < MAX_SKIPPED) {
-					skipped.push({ method, path: truncate(path, 200), reason: shape.skip })
-				}
+				skip(method, path, shape.skip)
 				continue
 			}
 			const summary = text(operation["summary"])
@@ -547,9 +610,7 @@ export const importOpenApi = (
 							}),
 			})
 			if ("skip" in compiled) {
-				if (skipped.length < MAX_SKIPPED) {
-					skipped.push({ method, path: truncate(path, 200), reason: compiled.skip })
-				}
+				skip(method, path, compiled.skip)
 				continue
 			}
 			if (operations.length >= limits.maxOperations) {
@@ -566,10 +627,7 @@ export const importOpenApi = (
 		}
 
 		return {
-			servers: (isJsonArray(root["servers"]) ? root["servers"] : []).flatMap((server) => {
-				const url = isJsonObject(server) ? text(server["url"]) : undefined
-				return url === undefined ? [] : [url]
-			}),
+			...(base_url === undefined ? {} : { base_url }),
 			operations,
 			skipped,
 		}
