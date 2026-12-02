@@ -4,6 +4,9 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, it } from "vitest"
 
+const read = (path: string) =>
+	readFileSync(new URL(`../../apps/docs/${path}`, import.meta.url), "utf8")
+
 const fixture = String.raw`import assert from "node:assert/strict"
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises"
 import { dirname } from "node:path"
@@ -108,10 +111,7 @@ assert.equal(await readFile(path, "utf8"), "other owner's file")
 `
 
 it("saves signing material from the published example before reading registration status", () => {
-	const guide = readFileSync(
-		new URL("../../apps/docs/concepts/webhooks.mdx", import.meta.url),
-		"utf8",
-	)
+	const guide = read("concepts/webhooks.mdx")
 	const source = guide.split("```ts registration.ts\n")[1]?.split("\n```")[0]
 	expect(source).toBeTypeOf("string")
 	const directory = mkdtempSync(join(tmpdir(), "checkfu-webhook-registration-"))
@@ -133,4 +133,54 @@ it("saves signing material from the published example before reading registratio
 	} finally {
 		rmSync(directory, { recursive: true, force: true })
 	}
+})
+
+it("documents the Dashboard controls for registration, redirect recovery, and rotation", () => {
+	const dashboard = read("dashboard.mdx")
+	const guide = read("concepts/webhooks.mdx")
+	const outdated =
+		"Use the [CLI](/reference/cli) or [HTTP API](/reference/http-api) to register, rotate, or redeliver."
+	const linksToControls = (source: string) =>
+		["register-in-the-dashboard", "recover-from-a-redirect", "rotate-the-signing-secret"].every(
+			(anchor) => source.includes(`(/concepts/webhooks#${anchor})`),
+		) && !source.includes(outdated)
+	expect(linksToControls(dashboard)).toBe(true)
+	expect(linksToControls(dashboard + "\n" + outdated)).toBe(false)
+
+	const controlsAreInOrder = (heading: string, controls: ReadonlyArray<string>) => {
+		const section = guide.split(`\n## ${heading}\n`)[1]?.split("\n## ")[0] ?? ""
+		let next = 0
+		for (const control of controls) {
+			const position = section.indexOf(`**${control}**`, next)
+			expect(position, `${heading} → ${control}`).toBeGreaterThanOrEqual(next)
+			next = position + control.length + 4
+		}
+	}
+	controlsAreInOrder("Register in the Dashboard", [
+		"Add webhook",
+		"Create webhook",
+		"Copy signing secret",
+		"Open webhook",
+		"Send test delivery",
+		"Delivery history",
+		"Refresh deliveries",
+		"Sign in (new tab)",
+		"Retry setup",
+	])
+	controlsAreInOrder("Recover from a redirect", [
+		"Edit destination",
+		"Save destination",
+		"Disabled after a redirect",
+		"Resume deliveries",
+		"Send test delivery",
+	])
+	controlsAreInOrder("Rotate the signing secret", [
+		"Rotate signing secret",
+		"Rotate and reveal",
+		"Retry rotation",
+		"Copy signing secret",
+		"Done",
+	])
+	expect(guide).toContain("checkfu webhooks:deliveries redeliver")
+	expect(guide).toContain("checkfu webhooks rotate-secret")
 })
