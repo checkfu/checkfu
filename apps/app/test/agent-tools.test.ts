@@ -7,6 +7,7 @@ import { BrowserHost, Html } from "@effect/ui/html"
 import { waitFor } from "@testing-library/dom"
 import { Effect } from "effect"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import * as AgentSource from "../src/agent-source.ts"
 import { draftOf, problemsOf } from "../src/agent-draft.ts"
 import { bodyOf } from "../src/agent-draft-write.ts"
 import { Draft } from "../src/effect-ui/AgentData.ts"
@@ -361,6 +362,50 @@ describe("agent revision navigation", () => {
 					.map(({ path }) => path),
 		}
 	}
+
+	it.each(["success", "failure"] as const)(
+		"refreshes the open YAML revision after a superseded render returns %s",
+		async (outcome) => {
+			const render = { timeout: 10_000 }
+			const stale = Promise.withResolvers<AgentSource.AgentSourceCodec>()
+			const source = vi
+				.spyOn(AgentSource, "loadAgentSource")
+				.mockImplementationOnce(() => stale.promise)
+			const view = await openRoute(agentPath, { ...agent, system: "Earlier instructions" })
+			try {
+				await click(await view.findByRole("button", { name: "YAML" }, render))
+				await waitFor(() => expect(source).toHaveBeenCalledTimes(1), render)
+				await view.updateAgent({ name: "Updated Agent", system: "New revision instructions" })
+				await view.findByRole("heading", { name: "Updated Agent" }, render)
+				await view.findByText("Loading YAML…", undefined, render)
+				expect(view.queryByRole("button", { name: "Copy agent YAML" })).toBeNull()
+
+				if (outcome === "success") {
+					stale.resolve(codec)
+				} else {
+					stale.reject(new Error("Superseded render failed."))
+				}
+				const copy = await view.findByRole("button", { name: "Copy agent YAML" }, render)
+				const text = view.container.querySelector('[aria-label="Agent YAML"] code')?.textContent
+				expect(text).toContain("New revision instructions")
+				expect(text).not.toContain("Earlier instructions")
+				expect(view.queryByText("Superseded render failed.")).toBeNull()
+				expect(source).toHaveBeenCalledTimes(2)
+
+				const clipboard = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue()
+				try {
+					await click(copy)
+					expect(clipboard).toHaveBeenCalledWith(text)
+				} finally {
+					clipboard.mockRestore()
+				}
+			} finally {
+				source.mockRestore()
+				await view.unmount()
+			}
+		},
+		20_000,
+	)
 
 	it("shows the default permission for a saved server without an explicit policy", async () => {
 		const view = await openRoute(agentPath, {

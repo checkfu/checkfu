@@ -35,6 +35,12 @@ const AgentExamples = Component.lazy("AgentExamples", () =>
 )
 
 const ArchiveReceipt = Schema.Struct({ id: Schema.String, signedOut: Schema.Boolean })
+const YamlRevision = Schema.Struct({ id: Schema.String, version: Schema.Finite })
+type YamlRevision = typeof YamlRevision.Type
+
+const sameRevision = (left: YamlRevision | null | undefined, right: YamlRevision): boolean =>
+	left?.id === right.id && left.version === right.version
+
 const Message = UiSchema.TaggedEnum({
 	Link: { href: Schema.String },
 	Retry: {},
@@ -45,8 +51,13 @@ const Message = UiSchema.TaggedEnum({
 	ToggleExamples: {},
 	ToggleHistory: {},
 	ToggleYaml: { open: Schema.Boolean },
-	LoadedYaml: { version: Schema.Finite, text: Schema.String },
-	FailedYaml: { error: Schema.String },
+	YamlRendered: {
+		revision: YamlRevision,
+		result: Schema.Union([
+			Schema.Struct({ text: Schema.String }),
+			Schema.Struct({ error: Schema.String }),
+		]),
+	},
 	Export: {},
 	Exported: {},
 	FailedExport: { error: Schema.String },
@@ -67,16 +78,22 @@ class ShowYaml extends Command.Service<ShowYaml>()("dashboard/ShowSavedAgentYaml
 	static readonly layer = this.toLayer((agent) =>
 		Effect.promise(async () => {
 			const { harness, version, ...definition } = agent
+			const revision = { id: agent.id, version }
 			try {
 				if (!isAgentHarness(harness)) {
-					return Message.FailedYaml({ error: "This agent’s harness is unavailable." })
+					return Message.YamlRendered({
+						revision,
+						result: { error: "This agent’s harness is unavailable." },
+					})
 				}
-				return Message.LoadedYaml({
-					version,
-					text: (await loadAgentSource()).agentDefinitionYaml({ ...definition, harness }),
+				return Message.YamlRendered({
+					revision,
+					result: {
+						text: (await loadAgentSource()).agentDefinitionYaml({ ...definition, harness }),
+					},
 				})
 			} catch (error) {
-				return Message.FailedYaml({ error: errorMessage(error) })
+				return Message.YamlRendered({ revision, result: { error: errorMessage(error) } })
 			}
 		}),
 	)
@@ -153,7 +170,7 @@ const model = Schema.Struct({
 	examples: Schema.Boolean,
 	history: Schema.Boolean,
 	showYaml: Schema.Boolean,
-	yaml: Schema.NullOr(Schema.Struct({ version: Schema.Finite, text: Schema.String })),
+	yaml: Schema.NullOr(Schema.Struct({ ...YamlRevision.fields, text: Schema.String })),
 	yamlError: Schema.NullOr(Schema.String),
 	loadingYaml: Schema.Boolean,
 	exportError: Schema.NullOr(Schema.String),
@@ -216,7 +233,7 @@ export const AgentPage = Html.component({
 				return !$.model.showYaml ||
 					$.model.loadingYaml ||
 					agent === undefined ||
-					$.model.yaml?.version === agent.version
+					sameRevision($.model.yaml, agent)
 					? $.model
 					: $.evolve({ loadingYaml: true, yamlError: null }).run(ShowYaml.make(agent))
 			},
@@ -235,15 +252,30 @@ export const AgentPage = Html.component({
 				return !open ||
 					agent === undefined ||
 					$.model.loadingYaml ||
-					$.model.yaml?.version === agent.version
+					sameRevision($.model.yaml, agent)
 					? $.evolve({ showYaml: open })
 					: $.evolve({ showYaml: true, loadingYaml: true, yamlError: null }).run(
 							ShowYaml.make(agent),
 						)
 			},
-			LoadedYaml: ($, { text, version }) =>
-				$.evolve({ yaml: { text, version }, loadingYaml: false }),
-			FailedYaml: ($, { error }) => $.evolve({ yamlError: error, loadingYaml: false }),
+			YamlRendered: ($, { revision, result }) => {
+				const agent = valueOf($.queries.agent)
+				if (agent !== undefined && !sameRevision(agent, revision) && $.model.showYaml) {
+					return sameRevision($.model.yaml, agent)
+						? $.evolve({ loadingYaml: false, yamlError: null })
+						: $.evolve({ loadingYaml: true, yamlError: null }).run(ShowYaml.make(agent))
+				}
+				if (agent === undefined || !sameRevision(agent, revision)) {
+					return $.evolve({ loadingYaml: false, yamlError: null })
+				}
+				return "text" in result
+					? $.evolve({
+							yaml: { ...revision, text: result.text },
+							yamlError: null,
+							loadingYaml: false,
+						})
+					: $.evolve({ yamlError: result.error, loadingYaml: false })
+			},
 			Export: ($) => {
 				const agent = valueOf($.queries.agent)
 				return agent === undefined || $.model.exporting || !isAgentHarness(agent.harness)
@@ -470,7 +502,7 @@ function configuration(
 					.attrs({ "aria-label": "Agent YAML", ...sx(sourceStyles.section) })
 					.children(
 						yamlError === null ? null : Callout(h, "error", [yamlError]),
-						yaml === null || yaml.version !== agent.version
+						yaml === null || !sameRevision(yaml, agent)
 							? loadingYaml
 								? h.p
 										.attrs({ role: "status", ...sx(sourceStyles.description) })
