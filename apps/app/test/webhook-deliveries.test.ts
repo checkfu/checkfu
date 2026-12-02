@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { fireEvent } from "@testing-library/dom"
+import { fireEvent, waitFor } from "@testing-library/dom"
 import { afterEach, beforeAll, expect, it, vi } from "vitest"
 import type { JsonWebhook, JsonWebhookDelivery } from "../src/api.ts"
 import { mountRoute, refreshFromVisibility, stubApi } from "./native-dom.ts"
@@ -172,4 +172,130 @@ it("hides the cached destination heading when the endpoint disappears", async ()
 	expect((await page.findByRole("alert")).textContent).toContain("Webhook endpoint unavailable.")
 	expect(page.getByRole("heading", { level: 1 }).textContent).toBe("Webhook endpoint")
 	expect(page.container.textContent).not.toContain("hooks.example.test")
+})
+
+it("replays an uncertain registration after the Dashboard session expires", async () => {
+	const receipt = { ...webhook, signing_secret: "fixture-signing-secret" }
+	const registrations = new Map<string, typeof receipt>()
+	let authenticated = true
+	let attempts = 0
+	const sent = stubApi(({ path, method, headers }) => {
+		if (path === "/auth/session") {
+			return { status: authenticated ? 204 : 401, body: null }
+		}
+		if (path === "/v1/webhooks" && method === "POST") {
+			attempts += 1
+			const key = headers.get("idempotency-key")
+			if (key === null) {
+				throw new Error("Missing registration key.")
+			}
+			if (!authenticated) {
+				return { status: 401, body: { error: { message: "Sign in again." } } }
+			}
+			registrations.set(key, receipt)
+			if (attempts === 1) {
+				return { status: 503, body: { error: { message: "Registration reply lost." } } }
+			}
+			return { status: 201, body: receipt }
+		}
+		return authenticated
+			? { body: { data: Array.from(registrations, () => webhook), next_page: null } }
+			: { status: 401, body: { error: { message: "Sign in again." } } }
+	})
+	const page = await mountRoute("/webhooks")
+	try {
+		fireEvent.click(await page.findByRole("button", { name: "Add webhook" }))
+		const url = await page.findByLabelText("Destination URL")
+		const description = page.getByLabelText("Description (optional)")
+		fireEvent.input(url, { target: { value: webhook.url } })
+		fireEvent.input(description, { target: { value: webhook.description } })
+		fireEvent.click(page.getByText("Events (0)"))
+		fireEvent.click(page.getByLabelText("All events"))
+		await waitFor(() =>
+			expect(page.getByRole("button", { name: "Create webhook" })).toHaveProperty(
+				"disabled",
+				false,
+			),
+		)
+		fireEvent.click(page.getByRole("button", { name: "Create webhook" }))
+		expect(await page.findByText(/Retry to recover the same webhook/u)).toBeTruthy()
+
+		authenticated = false
+		fireEvent.click(page.getByRole("button", { name: "Retry setup" }))
+		const signIn = await page.findByRole("link", { name: "Sign in (new tab)" })
+		expect(signIn.getAttribute("href")).toBe("/sign-in")
+		expect(signIn.getAttribute("target")).toBe("_blank")
+		const checks = () => sent.filter(({ path }) => path === "/auth/session").length
+		const before = checks()
+		await refreshFromVisibility()
+		await waitFor(() => expect(checks()).toBeGreaterThan(before))
+		expect(page.location().url).toBe("/webhooks")
+		expect(page.getByLabelText("Destination URL")).toHaveProperty("disabled", true)
+		expect(page.getByLabelText("Description (optional)")).toHaveProperty("disabled", true)
+		expect(page.getByLabelText("All events")).toHaveProperty("disabled", true)
+
+		authenticated = true
+		fireEvent.click(page.getByRole("button", { name: "Retry setup" }))
+		const created = await page.findByRole("region", { name: "Webhook created" })
+		expect(created.querySelector("code")?.textContent === receipt.signing_secret).toBe(true)
+		const creates = sent.filter(({ path, method }) => path === "/v1/webhooks" && method === "POST")
+		expect(creates).toHaveLength(3)
+		expect(new Set(creates.map(({ headers }) => headers.get("idempotency-key"))).size).toBe(1)
+		expect(
+			creates.every(({ body }) => JSON.stringify(body) === JSON.stringify(creates[0]?.body)),
+		).toBe(true)
+		expect(registrations.size).toBe(1)
+		fireEvent.click(page.getByRole("button", { name: "Done" }))
+		authenticated = false
+		await refreshFromVisibility()
+		await waitFor(() => expect(page.location().url).toMatch(/^\/sign-in\?/u))
+	} finally {
+		await page.unmount()
+	}
+})
+
+it("lets operators correct a fresh Webhook registration rejected by the API", async () => {
+	let attempts = 0
+	const sent = stubApi(({ path, method }) => {
+		if (path === "/auth/session") {
+			return { status: 204, body: null }
+		}
+		if (path === "/v1/webhooks" && method === "POST") {
+			attempts += 1
+			return attempts === 1
+				? { status: 400, body: { error: { message: "The receiver was rejected." } } }
+				: { status: 201, body: { ...webhook, signing_secret: "fixture-signing-secret" } }
+		}
+		return { body: { data: [], next_page: null } }
+	})
+	const page = await mountRoute("/webhooks")
+	try {
+		fireEvent.click(await page.findByRole("button", { name: "Add webhook" }))
+		const url = await page.findByLabelText("Destination URL")
+		fireEvent.input(url, { target: { value: webhook.url } })
+		fireEvent.click(page.getByText("Events (0)"))
+		fireEvent.click(page.getByLabelText("All events"))
+		await waitFor(() =>
+			expect(page.getByRole("button", { name: "Create webhook" })).toHaveProperty(
+				"disabled",
+				false,
+			),
+		)
+		fireEvent.click(page.getByRole("button", { name: "Create webhook" }))
+		expect(await page.findByText("The receiver was rejected.")).toBeTruthy()
+		expect(url).toHaveProperty("disabled", false)
+		fireEvent.input(url, { target: { value: "https://events.example.test" } })
+		await waitFor(() =>
+			expect(page.getByRole("button", { name: "Create webhook" })).toHaveProperty(
+				"disabled",
+				false,
+			),
+		)
+		fireEvent.click(page.getByRole("button", { name: "Create webhook" }))
+		expect(await page.findByRole("region", { name: "Webhook created" })).toBeTruthy()
+		const creates = sent.filter(({ path, method }) => path === "/v1/webhooks" && method === "POST")
+		expect(new Set(creates.map(({ headers }) => headers.get("idempotency-key"))).size).toBe(2)
+	} finally {
+		await page.unmount()
+	}
 })

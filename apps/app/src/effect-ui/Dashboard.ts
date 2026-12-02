@@ -90,6 +90,7 @@ const Theme = Schema.Literals(["light", "dark"])
 const DashboardMessage = UiSchema.TaggedEnum({
 	ChangedRoute: { route: DashboardRoute },
 	CheckedSession: { signedIn: Schema.NullOr(Schema.Boolean) },
+	ChangedWebhookSetup: { pending: Schema.Boolean },
 	ClickedRetry: {},
 	ClickedSignOut: {},
 	SucceededSignOut: {},
@@ -238,6 +239,7 @@ export const Dashboard = Html.component({
 		theme: Theme,
 		visit: Schema.Int,
 		authorized: Schema.Boolean,
+		webhookSetup: Schema.Literals(["idle", "pending", "checking"]),
 		sessionEnded: Schema.Boolean,
 		visitedArtifact: Schema.Boolean,
 		signOutError: Schema.NullOr(Schema.String),
@@ -264,6 +266,7 @@ export const Dashboard = Html.component({
 			theme: props.theme,
 			visit: 0,
 			authorized: false,
+			webhookSetup: "idle",
 			sessionEnded: false,
 			visitedArtifact: props.route._tag === "ArtifactDetail",
 			signOutError: null,
@@ -285,6 +288,7 @@ export const Dashboard = Html.component({
 							? $.model.visit
 							: $.model.visit + 1,
 					sessionEnded: false,
+					webhookSetup: route._tag === "Webhooks" ? $.model.webhookSetup : "idle",
 					visitedArtifact: $.model.visitedArtifact || route._tag === "ArtifactDetail",
 				}),
 			CheckedSession: ($, { signedIn }) => {
@@ -292,27 +296,53 @@ export const Dashboard = Html.component({
 					return $.model
 				}
 				if (!signedIn) {
-					return $.evolve({ authorized: false, visitedArtifact: false }).run(ReturnToSignIn.make())
+					if ($.model.route._tag === "Webhooks" && $.model.webhookSetup === "pending") {
+						return $.evolve({ visitedArtifact: false })
+					}
+					return $.evolve({ authorized: false, webhookSetup: "idle", visitedArtifact: false }).run(
+						ReturnToSignIn.make(),
+					)
 				}
-				const authorized = $.evolve({ authorized: true })
+				const authorized = $.evolve({
+					authorized: true,
+					webhookSetup: $.model.webhookSetup === "checking" ? "idle" : $.model.webhookSetup,
+				})
 				return $.model.route._tag === "Home"
 					? authorized.run(Navigate.make({ href: "/sessions", replace: true }))
 					: authorized
+			},
+			ChangedWebhookSetup: ($, { pending }) => {
+				if ($.model.route._tag !== "Webhooks") {
+					return $.model
+				}
+				if (pending) {
+					return $.evolve({ webhookSetup: "pending" })
+				}
+				const session = $.queries.session
+				return AsyncResult.isSuccess(session) && session.value && !session.waiting
+					? $.evolve({ webhookSetup: "idle" })
+					: $.evolve({ webhookSetup: "checking" }).run(ReloadSession.make({ visit: $.model.visit }))
 			},
 			ClickedRetry: ($) => $.run(ReloadSession.make({ visit: $.model.visit })),
 			ClickedSignOut: ($) =>
 				$.evolve({ signOutError: null }).run(EndSession.make({ visit: $.model.visit })),
 			SucceededSignOut: ($) =>
-				$.evolve({ authorized: false, sessionEnded: true, visitedArtifact: false }).run(
-					Navigate.make({ href: "/sign-in", replace: true }),
-				),
+				$.evolve({
+					authorized: false,
+					webhookSetup: "idle",
+					sessionEnded: true,
+					visitedArtifact: false,
+				}).run(Navigate.make({ href: "/sign-in", replace: true })),
 			FailedSignOut: ($, { message }) => $.evolve({ signOutError: message }),
 			ClickedTheme: ($) => {
 				const theme = $.model.theme === "dark" ? "light" : "dark"
 				return $.evolve({ theme }).run(ApplyTheme.make({ theme }))
 			},
 		},
-		view: (h, { route, theme, authorized, sessionEnded, signOutError, visitedArtifact }) => {
+		view: (
+			h,
+			{ route, theme, authorized, webhookSetup, sessionEnded, signOutError, visitedArtifact },
+		) => {
 			const fallback = (result: AsyncResult.AsyncResult<unknown, unknown>) =>
 				h.p
 					.attr("role", "status")
@@ -328,6 +358,7 @@ export const Dashboard = Html.component({
 			const session = h.queries.session
 			const access = Option.getOrUndefined(AsyncResult.value(session))
 			const ready = access === true
+			const recoveringWebhook = route._tag === "Webhooks" && webhookSetup !== "idle"
 			const sessionStatus = () => {
 				const error = Option.getOrUndefined(AsyncResult.error(session))
 				return error === undefined
@@ -340,7 +371,11 @@ export const Dashboard = Html.component({
 								.children("Try again"),
 						])
 			}
-			if (sessionEnded || access === false || (!authorized && !ready) || route._tag === "Home") {
+			if (
+				sessionEnded ||
+				(!recoveringWebhook && (access === false || (!authorized && !ready))) ||
+				route._tag === "Home"
+			) {
 				return h.main.attrs(sx(shellStyles.main)).children(sessionStatus())
 			}
 			const active = DashboardRoute.printPath(route)
@@ -358,7 +393,12 @@ export const Dashboard = Html.component({
 								})
 					}
 					case "Webhooks":
-						return Webhooks(h, { key: "directory", props: { _tag: "Directory" }, fallback })
+						return Webhooks(h, {
+							key: "directory",
+							props: { _tag: "Directory", signedOut: !ready },
+							onEmit: { ChangedSetup: DashboardMessage.ChangedWebhookSetup },
+							fallback,
+						})
 					case "Webhook":
 						return Webhooks(h, {
 							key: route.params.endpoint,
@@ -523,8 +563,8 @@ export const Dashboard = Html.component({
 				),
 				h.main.attrs(sx(shellStyles.main)).children(
 					signOutError === null ? null : Callout(h, "error", [signOutError]),
-					!ready || AsyncResult.isFailure(session) ? sessionStatus() : null,
-					ready ? content() : null,
+					(!ready && !recoveringWebhook) || AsyncResult.isFailure(session) ? sessionStatus() : null,
+					ready || recoveringWebhook ? content() : null,
 					visitedArtifact
 						? ArtifactOutlet(h, {
 								key: "artifact-outlet",
