@@ -154,6 +154,7 @@ const codeMode = (options: Config) => {
 									admitted,
 									{ id: `codemode:${callId}`, name, arguments: args },
 									signal,
+									"private",
 								)
 								if (result.kind === "paused") {
 									throw new Error("Scripts can only call tools allowed without approval.")

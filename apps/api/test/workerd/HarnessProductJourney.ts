@@ -279,6 +279,11 @@ export const runProductJourney = async (
 	await expect.poll(async () => (await stopped()).stop, { timeout: 90_000 }).toBe("end_turn")
 	const events = await listAllEvents(session)
 	expect(events.filter(({ type }) => type === "session.error")).toEqual([])
+	const toolUses = events.filter(({ type }) => type === "agent.tool_use")
+	expect(toolUses.filter(({ name }) => name === "codemode")).toHaveLength(1)
+	expect(
+		toolUses.filter(({ name, input }) => name === "write" && input?.["path"] === scriptPath),
+	).toEqual([])
 	const answer = events.findLast(({ type }) => type === "agent.message")?.content?.[0]?.text ?? ""
 	const artifact = /art_[0-9a-f]{32}/u.exec(answer)?.[0]
 	if (artifact === undefined) {

@@ -210,10 +210,10 @@ export const makeManagedToolHost = (options: {
 		Array.from((await catalog(request, signal)).values())
 			.filter(({ policy }) => policy.server !== "")
 			.map(({ declaration }) => declaration)
-	const call: HarnessToolHost["call"] = async (request, call, signal) => {
+	const call: HarnessToolHost["call"] = async (request, call, signal, visibility) => {
 		signal.throwIfAborted()
 		if (names.has(call.name)) {
-			return options.executeWorkspace(request, call, signal)
+			return options.executeWorkspace(request, call, signal, visibility)
 		}
 		const target = (await catalog(request, signal)).get(call.name)
 		if (
@@ -225,7 +225,7 @@ export const makeManagedToolHost = (options: {
 				result: toolError("This tool and its arguments must match the offered catalog."),
 			} satisfies HarnessToolOutcome
 		}
-		return options.actions.invoke(request, call, target.policy, signal)
+		return options.actions.invoke(request, call, target.policy, signal, visibility)
 	}
 	return { call, list, listAutomaticallyAllowed, listConnectors }
 }

@@ -52,6 +52,7 @@ const Action = {
 		workspace: Schema.optionalKey(Schema.Literal(true)),
 		inlineImages: Schema.optionalKey(Schema.Literal(true)),
 		resumable: Schema.optionalKey(Schema.Literal(true)),
+		visibility: Schema.optionalKey(Schema.Literal("private")),
 	}),
 	input: Schema.JsonObject,
 	inputHash: Schema.optionalKey(Schema.String),
@@ -89,8 +90,12 @@ const toolResult = (result: WorkspaceToolResult, truncated?: true): HarnessToolO
 const unknownResult = () => toolError("The tool was already attempted. Its result is unavailable.")
 
 const actionKey = (id: string) => `harness-action:${id}`
-const reservationKey = (operation: string, providerCallId: string) =>
-	`harness-tool:${JSON.stringify([operation, providerCallId])}`
+const reservationKey = (operation: string, providerCallId: string, visibility?: "private") =>
+	`harness-tool:${JSON.stringify(
+		visibility === "private"
+			? [operation, providerCallId, visibility]
+			: [operation, providerCallId],
+	)}`
 const validActionName = Schema.is(ResourceId)
 const isJsonObject = Schema.is(Schema.JsonObject)
 const encoder = new TextEncoder()
@@ -157,11 +162,11 @@ export const makeHarnessToolActions = (
 	}
 
 	// Call inside the transaction that records admission, before any workspace or remote effect.
-	const reserve = (request: HarnessTurnRequest, providerCallId: string) => {
+	const reserve = (request: HarnessTurnRequest, providerCallId: string, visibility?: "private") => {
 		if (isCancelled(request.operationId)) {
 			return undefined
 		}
-		const key = reservationKey(request.operationId, providerCallId)
+		const key = reservationKey(request.operationId, providerCallId, visibility)
 		const existing = readTaskSlot(kv, key)
 		if (existing !== undefined) {
 			return { taskId: existing, fresh: false }
@@ -245,7 +250,11 @@ export const makeHarnessToolActions = (
 		call: WorkspaceToolCall,
 		tool: ToolTarget,
 		signal: AbortSignal,
+		visibility?: "private",
 	): Promise<HarnessToolOutcome> => {
+		if (visibility === "private" && tool.awaits !== null) {
+			return toolResult(toolError("Scripts can only call tools allowed without approval."))
+		}
 		const input = call.arguments
 		if (!isJsonObject(input)) {
 			return toolResult(toolError("Tool arguments must be a JSON object."))
@@ -274,7 +283,7 @@ export const makeHarnessToolActions = (
 				: undefined
 		signal.throwIfAborted()
 		const reserved = storage.transactionSync(() => {
-			const slot = reserve(request, call.id)
+			const slot = reserve(request, call.id, visibility)
 			if (slot === undefined) {
 				return undefined
 			}
@@ -291,6 +300,7 @@ export const makeHarnessToolActions = (
 						...(tool.workspace ? { workspace: true } : {}),
 						...(inlineImages(request) ? { inlineImages: true } : {}),
 						...(tool.resumable ? { resumable: true } : {}),
+						...(visibility === undefined ? {} : { visibility }),
 					},
 					input: inputHash === undefined ? input : {},
 					...(inputHash === undefined ? {} : { inputHash }),
@@ -306,6 +316,7 @@ export const makeHarnessToolActions = (
 				row.tool.awaits !== tool.awaits ||
 				row.tool.workspace !== tool.workspace ||
 				row.tool.resumable !== tool.resumable ||
+				row.tool.visibility !== visibility ||
 				(row.inputHash === undefined
 					? JSON.stringify(row.input) !== serialized
 					: row.inputHash !== inputHash)
@@ -409,7 +420,11 @@ export const makeHarnessToolActions = (
 		for (const taskId of ordered) {
 			const id = toolUseId(request.turn, taskId)
 			const row = action(id)
-			if (row?.state !== "finished" || row.tool.awaits === "result") {
+			if (
+				row?.state !== "finished" ||
+				row.tool.awaits === "result" ||
+				row.tool.visibility === "private"
+			) {
 				continue
 			}
 			bounds.use({
@@ -439,7 +454,7 @@ export const makeHarnessToolActions = (
 			? row.result.content
 			: []
 	}
-		const ownsResumableCall = (request: HarnessTurnRequest, taskId: number): boolean => {
+	const ownsResumableCall = (request: HarnessTurnRequest, taskId: number): boolean => {
 		const row = action(toolUseId(request.turn, taskId))
 		return (
 			row?.state === "running" &&

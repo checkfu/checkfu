@@ -150,7 +150,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 					turnCallLog(sql),
 					hasNativeVision,
 				)
-				const executeWorkspace: HarnessToolHost["call"] = (request, call, signal) =>
+				const executeWorkspace: HarnessToolHost["call"] = (request, call, signal, visibility) =>
 					actions.invoke(
 						request,
 						call,
@@ -174,6 +174,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 							},
 						},
 						signal,
+						visibility,
 					)
 				const alternate = makeAlternateTurns(
 					storage,

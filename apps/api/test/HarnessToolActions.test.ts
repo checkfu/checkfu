@@ -288,6 +288,37 @@ it("reopens a resumable script on the same durable call and cannot reinterpret i
 	}
 })
 
+it("keeps a script’s tool results private and isolates their call IDs from model calls", async () => {
+	const { open, snapshot } = fixture()
+	const first = open()
+	const privateOutput = {
+		content: [{ type: "text" as const, text: "Internal step." }],
+		isError: false,
+	}
+	const executePrivate = vi.fn(async () => privateOutput)
+	const tool = { name: "lookup", server: "reports", awaits: null }
+	const privateTool = { ...tool, execute: executePrivate }
+	await expect(first.invoke(request, call, privateTool, signal(), "private")).resolves.toEqual({
+		kind: "result",
+		result: privateOutput,
+	})
+	const reopened = open(snapshot())
+	expect(reopened.events(request)).toEqual([])
+	expect(reopened.resultContent(request, call.id)).toEqual([])
+	await expect(reopened.invoke(request, call, privateTool, signal(), "private")).resolves.toEqual({
+		kind: "result",
+		result: privateOutput,
+	})
+	expect(executePrivate).toHaveBeenCalledTimes(1)
+	await expect(
+		reopened.invoke(request, call, { ...tool, execute: async () => result }, signal()),
+	).resolves.toEqual({ kind: "result", result })
+	expect(reopened.events(request)).toMatchObject([
+		{ type: "tool_use", tool_use_id: "tu_1_2" },
+		{ type: "tool_result", tool_use_id: "tu_1_2", content: result.content },
+	])
+})
+
 it("parks for a customer result and keeps the first answer through a reopen", async () => {
 	const { open } = fixture()
 	const answer = { type: "result" as const, text: "Order 42 was shipped.", is_error: false }
