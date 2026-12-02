@@ -11,8 +11,9 @@ import {
 	importedTools,
 	publicDocumentHost,
 } from "../src/Http/OpenApiTools.ts"
-import { CustomToolFaults } from "../src/Http/ToolSchemas.ts"
+import { CustomToolFaults, OpenApiImporter } from "../src/Http/ToolSchemas.ts"
 import { requestOf } from "../src/OpenApi/OpenApiCall.ts"
+import { importOpenApi } from "../src/OpenApi/OpenApiImport.ts"
 import { buildRequest } from "../src/OpenApi/OpenApiRequest.ts"
 import { customToolFaults } from "../src/Pi/PiToolSchema.ts"
 
@@ -38,6 +39,7 @@ const run = (tools: ReadonlyArray<AgentToolInput>, send?: typeof fetch) =>
 				Effect.succeed(customToolFaults(checked, taken)),
 			),
 			Effect.provideService(OpenApiDocumentFetch, send ?? (async () => Response.json(billing()))),
+			Effect.provideService(OpenApiImporter, importOpenApi),
 			Effect.annotateLogs("request_id", "req_test"),
 		),
 	)

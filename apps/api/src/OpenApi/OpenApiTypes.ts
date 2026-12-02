@@ -1,4 +1,5 @@
 import { MAX_AGENT_TOOLS_TEXT_LENGTH } from "@checkfu/domain/Mcp/McpServers"
+import { OpenApiOperation } from "@checkfu/sdk/Schemas"
 import type * as JsonSchema from "effect/JsonSchema"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
@@ -7,23 +8,41 @@ export const HTTP_METHODS = ["get", "put", "post", "delete", "options", "head", 
 
 export const MAX_TOOL_NAME_LENGTH = 64
 
+const OpenApiImportReason = Schema.Literals([
+	"not_json",
+	"too_large",
+	"too_deep",
+	"unsupported_version",
+	"remote_reference",
+	"invalid_document",
+	"too_many_operations",
+	"too_many_definitions",
+	"compiled_too_large",
+])
+
 export class OpenApiImportError extends Schema.TaggedError<
 	OpenApiImportError,
 	{ readonly brand: unique symbol }
 >()("OpenApiImportError", {
-	reason: Schema.Literals([
-		"not_json",
-		"too_large",
-		"too_deep",
-		"unsupported_version",
-		"remote_reference",
-		"invalid_document",
-		"too_many_operations",
-		"too_many_definitions",
-		"compiled_too_large",
-	]),
+	reason: OpenApiImportReason,
 	message: Schema.String,
 }) {}
+
+export const OpenApiImported = Schema.Struct({
+	servers: Schema.Array(Schema.String),
+	operations: Schema.Array(OpenApiOperation),
+	skipped: Schema.Array(
+		Schema.Struct({ method: Schema.String, path: Schema.String, reason: Schema.String }),
+	),
+})
+export type OpenApiImported = typeof OpenApiImported.Type
+
+// The import runs in the harness Worker, which owns the schema compiler, and
+// answers the API Worker with plain data.
+export const OpenApiImportOutcome = Schema.Union([
+	Schema.TaggedStruct("imported", { imported: OpenApiImported }),
+	Schema.TaggedStruct("refused", { reason: OpenApiImportReason, message: Schema.String }),
+])
 
 export class OpenApiRequestError extends Schema.TaggedError<
 	OpenApiRequestError,
