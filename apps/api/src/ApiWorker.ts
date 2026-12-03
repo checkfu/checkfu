@@ -465,6 +465,8 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 			fromHarness(Effect.orDie(memory.memoryStat(sessionId, name, path))),
 		memoryRead: (sessionId, name, path) =>
 			fromHarness(Effect.orDie(memory.memoryRead(sessionId, name, path))),
+		memoryReadRange: (sessionId, name, path, range) =>
+			fromHarness(Effect.orDie(memory.memoryReadRange(sessionId, name, path, range))),
 		memoryWrite: (sessionId, name, path, content, exclusive) =>
 			fromHarness(Effect.orDie(memory.memoryWrite(sessionId, name, path, content, exclusive))),
 		memoryRemove: (sessionId, name, path, expected) =>

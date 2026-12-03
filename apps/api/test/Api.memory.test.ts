@@ -595,6 +595,16 @@ describe("Memory stores", () => {
 					expect(yield* access.memoryStat(session.id, mount.name, "/report.md")).toBe("busy")
 					expect(yield* access.memoryRead(session.id, mount.name, "/missing")).toBeNull()
 					expect(yield* access.memoryStat(session.id, mount.name, "/missing")).toBeNull()
+					const lastByte = { offset: MAX_MEMORY_CONTENT_BYTES - 1, length: 1 }
+					expect(
+						yield* access.memoryReadRange(session.id, mount.name, "/large.md", {
+							offset: MAX_MEMORY_CONTENT_BYTES + 1,
+							length: 1,
+						}),
+					).toBe("busy")
+					expect(
+						yield* access.memoryReadRange(session.id, mount.name, "/missing", lastByte),
+					).toBeNull()
 					expect(contentBytes).toEqual([])
 					lag = false
 					expect(yield* access.memoryList(session.id, mount.name, [])).toMatchObject([
@@ -618,9 +628,22 @@ describe("Memory stores", () => {
 						expect(ownerReads).toBe(2)
 						expect(encoder.encode(JSON.stringify(stat)).length).toBeLessThan(80)
 					}
-					expect(yield* access.memoryStat(session.id, mount.name, "/report.md")).toMatchObject({
-						size: 3,
+					const stat = yield* access.memoryStat(session.id, mount.name, "/large.md")
+					if (stat === null || stat === "busy") {
+						throw new Error("Expected the mounted Memory stat")
+					}
+					contentBytes.length = 0
+					ownerReads = 0
+					const range = yield* access.memoryReadRange(session.id, mount.name, "/large.md", lastByte)
+					expect(range).toEqual({
+						bytes: encoder.encode(large).slice(-1),
+						offset: lastByte.offset,
+						size: MAX_MEMORY_CONTENT_BYTES,
+						updated_at: stat.updated_at,
 					})
+					expect(range && range !== "busy" ? range.bytes.buffer.byteLength : null).toBe(1)
+					expect(contentBytes).toEqual([MAX_MEMORY_CONTENT_BYTES])
+					expect(ownerReads).toBe(1)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

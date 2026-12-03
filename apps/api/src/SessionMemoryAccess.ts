@@ -16,6 +16,7 @@ import { MemoryAccess } from "./MemoryAccess.ts"
 import { measureContent, memoryIdOf } from "./MemoryIdentity.ts"
 import { SessionResources } from "./SessionResources.ts"
 import type {
+	MemoryByteRange,
 	MemoryErrorCode,
 	MemoryFileInfo,
 	MemoryMountInfo,
@@ -24,6 +25,7 @@ import type {
 } from "./Workspace/SessionMemory.ts"
 
 const isMemoryPath = Schema.is(MemoryPath)
+const utf8 = new TextEncoder()
 
 const refused = (code: MemoryErrorCode, message: string): MemoryOutcome => ({
 	ok: false,
@@ -177,6 +179,23 @@ export const SessionMemoryAccess = Effect.gen(function* () {
 							updated_at: DateTime.toEpochMillis(found.updated_at),
 						},
 			).pipe(Effect.catchTag("MemoryViewLagging", () => Effect.succeed("busy" as const))),
+		memoryReadRange: (sessionId: string, name: string, path: string, range: MemoryByteRange) =>
+			Effect.map(mountedMemory(sessionId, name, path), (found) => {
+				if (found === null) {
+					return null
+				}
+				const bytes = utf8.encode(found.content)
+				const size = bytes.byteLength
+				const offset = Math.min(range.offset, size)
+				const end = offset + Math.min(range.length ?? size, size - offset)
+				return {
+					// The RPC carries the backing buffer, so a partial read needs its own buffer.
+					bytes: offset === 0 && end === size ? bytes : bytes.slice(offset, end),
+					offset,
+					size,
+					updated_at: DateTime.toEpochMillis(found.updated_at),
+				}
+			}).pipe(Effect.catchTag("MemoryViewLagging", () => Effect.succeed("busy" as const))),
 		memoryWrite: (
 			sessionId: string,
 			name: string,
