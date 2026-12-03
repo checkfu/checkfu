@@ -1495,6 +1495,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		boundary:
 			"Chrome recovers a failed source read, opens a draft without admitting a Session, and starts a separate Session. Independent SDK reads verify the older Agent and Artifact pins, exact mount paths, read-only memory, selected MCP account, and spend limit.",
+		notApplicable: "Opening and reviewing a draft from the Session page is a dashboard action.",
 	},
 	{
 		id: "session-title-search-clients",
