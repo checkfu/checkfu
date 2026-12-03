@@ -120,6 +120,31 @@ const Message = UiSchema.TaggedEnum({
 type Message = typeof Message.Type
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
+const pendingRunStorageKey = (id: string) => `checkfu.pending-automation-run.${id}`
+const readPendingRunKey = (id: string): string | null => {
+	try {
+		return sessionStorage.getItem(pendingRunStorageKey(id))
+	} catch {
+		return null
+	}
+}
+const rememberPendingRun = (id: string, key: string) => {
+	try {
+		sessionStorage.setItem(pendingRunStorageKey(id), key)
+	} catch {
+		/* The open page can still retry using its in-memory key. */
+	}
+}
+const clearPendingRun = (id: string, key: string) => {
+	try {
+		if (readPendingRunKey(id) === key) {
+			sessionStorage.removeItem(pendingRunStorageKey(id))
+		}
+	} catch {
+		/* The acknowledged run can still be shown. */
+	}
+}
+
 class ApplyAction extends Command.Service<ApplyAction>()("dashboard/ApplyAutomationAction", {
 	args: Change,
 	success: Message,
@@ -136,10 +161,13 @@ class ApplyAction extends Command.Service<ApplyAction>()("dashboard/ApplyAutomat
 			try {
 				switch (action) {
 					case "run": {
+						const runKey = key ?? newIdempotencyKey()
+						rememberPendingRun(id, runKey)
 						const result = await apiRequest("automations.run", {
 							path: { automation_id: id },
-							idempotencyKey: key ?? newIdempotencyKey(),
+							idempotencyKey: runKey,
 						})
+						clearPendingRun(id, runKey)
 						return Message.Changed({
 							action,
 							queuedRun: result.run,
@@ -292,13 +320,13 @@ export const Automation = Html.component({
 	},
 })
 	.make({
-		init: () => ({
+		init: ({ props }) => ({
 			edit: null,
 			pending: false,
 			exporting: false,
 			receipt: null,
 			error: null,
-			runKey: null,
+			runKey: readPendingRunKey(props.id),
 			queuedRun: null,
 		}),
 
@@ -585,7 +613,7 @@ export const Automation = Html.component({
 										.disabled(busy)
 										.on("click", Message.Edit())
 										.children("Edit"),
-									action("run", "Run now", "default"),
+									action("run", model.runKey === null ? "Run now" : "Retry run", "default"),
 								],
 							}),
 				}),

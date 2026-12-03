@@ -538,6 +538,7 @@ it("creates an Automation with the selected namesake Agent revision and Environm
 afterEach(() => {
 	vi.restoreAllMocks()
 	vi.unstubAllGlobals()
+	sessionStorage.clear()
 	document.body.innerHTML = ""
 })
 
@@ -896,14 +897,15 @@ it("reuses the manual run key after a lost reply and gives each later run its ow
 		return Response.json({ run }, { status: 202 })
 	})
 	const runNow = () => button(page.container, "Run now")
+	const retryRun = () => button(page.container, "Retry run")
 	try {
 		await click(runNow())
-		await waitFor(() => expect(runNow().disabled).toBe(true))
-		await click(runNow())
+		await waitFor(() => expect(retryRun().disabled).toBe(true))
+		await click(retryRun())
 		expect(posts).toHaveLength(1)
 		firstReply.resolve()
-		await waitFor(() => expect(runNow().disabled).toBe(false))
-		await click(runNow())
+		await waitFor(() => expect(retryRun().disabled).toBe(false))
+		await click(retryRun())
 		await waitFor(() => expect(page.container.textContent).toContain("Run #1 is queued"))
 		expect(posts).toEqual([posts[0], posts[0]])
 		expect(receipts.get(`${endpoint}/run`)?.size).toBe(1)

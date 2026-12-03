@@ -222,11 +222,8 @@ it.skipIf(!required && !chrome)(
 											),
 										"the run had committed before the lost reply",
 									)
-									await click("Run now")
-									const replayed = await until(
-										() => retryReply,
-										"the response to the Run now retry",
-									)
+									await click("Retry run")
+									const replayed = await until(() => retryReply, "the response to retrying the run")
 									expect(replayed.status).toBe(201)
 									expect(await replayed.json()).toMatchObject({
 										id: accepted.id,
