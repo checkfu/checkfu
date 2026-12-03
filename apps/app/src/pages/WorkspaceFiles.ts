@@ -66,6 +66,7 @@ class Upload extends Command.Service<Upload>()("dashboard/UploadWorkspaceFile", 
 
 export const WorkspaceFileUpload = Html.component({
 	name: "WorkspaceFileUpload",
+	props: Schema.Literals(["attachment", "artifact"]),
 	model: Schema.Struct({
 		attempt: Schema.NullOr(Attempt),
 		pending: Schema.Boolean,
@@ -127,8 +128,12 @@ export const WorkspaceFileUpload = Html.component({
 					h,
 					{
 						id: "workspace-upload",
-						label: "Attach a file",
-						description: "Uploaded files are mounted read-only under /mnt/session/uploads.",
+						...(h.props === "artifact"
+							? { label: "Upload a file" }
+							: {
+									label: "Attach a file",
+									description: "Uploaded files are mounted read-only under /mnt/session/uploads.",
+								}),
 					},
 					(attrs) => [
 						Input(h)

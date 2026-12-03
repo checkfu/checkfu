@@ -1339,6 +1339,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Only the dashboard has a browser file picker; API and installed clients have separate file-transfer coverage",
 	},
 	{
+		id: "browser-artifact-first-upload",
+		group: "browser",
+		file: suite.browserArtifactFiles,
+		promise: "Upload and select the first File directly from the Artifact setup",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome opens the empty Artifact catalog, uses its native File chooser and retries a lost upload reply in the same form. Production API reads verify one uploaded identity and the exact private version bytes. The Artifact is created once, after explicit submission.",
+		notApplicable: "This is the dashboard's File chooser inside Artifact creation",
+	},
+	{
 		id: "browser-artifact-from-file",
 		group: "browser",
 		file: suite.browserArtifactFiles,

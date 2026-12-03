@@ -5,7 +5,7 @@ import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Query, UiSchema } from "@effect/ui"
+import { Command, Component, Mount, Query, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
@@ -26,6 +26,7 @@ import {
 import { artifactPath, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { settled } from "../mutation-receipt.ts"
+import { WorkspaceFileUpload } from "./WorkspaceFiles.ts"
 import { WorkspaceSavedFiles } from "./WorkspaceSavedFiles.ts"
 
 const styles = stylex.create({
@@ -45,6 +46,12 @@ const styles = stylex.create({
 	filename: { overflowWrap: "anywhere" },
 	submit: { alignSelf: "flex-start" },
 })
+const FocusName = Mount.make("NewArtifact.FocusName", {}, (field: HTMLInputElement) =>
+	Effect.sync(() => {
+		field.focus()
+		return Component.noop
+	}),
+)
 const ArtifactDraft = Schema.Struct({
 	fileId: Schema.String,
 	name: Schema.String,
@@ -55,6 +62,7 @@ const Problem = Schema.Struct({ detail: Schema.String, signedOut: Schema.Boolean
 const Message = UiSchema.TaggedEnum({
 	Navigate: { href: Schema.String },
 	Pick: { id: Schema.String },
+	UploadBlocked: { blocked: Schema.Boolean },
 	Reload: { id: Schema.String },
 	ChangeSource: {},
 	ChangeName: { value: Schema.String },
@@ -144,6 +152,7 @@ export const NewArtifact = Html.component({
 	props: Schema.Struct({ file: Schema.optionalKey(Schema.String) }),
 	model: Schema.Struct({
 		file: Schema.NullOr(Schema.String),
+		uploadBlocked: Schema.Boolean,
 		name: Schema.NullOr(Schema.String),
 		path: Schema.NullOr(Schema.String),
 		saving: Schema.Boolean,
@@ -164,6 +173,7 @@ export const NewArtifact = Html.component({
 	.make({
 		init: ({ props }) => ({
 			file: props.file ?? null,
+			uploadBlocked: false,
 			name: null,
 			path: null,
 			saving: false,
@@ -173,7 +183,9 @@ export const NewArtifact = Html.component({
 		}),
 		update: {
 			Navigate: ($, { href }) => $.run(Navigate.make({ href })),
-			Pick: ($, { id }) => $.evolve({ file: id, name: null, path: null, problem: null }),
+			Pick: ($, { id }) =>
+				$.evolve({ file: id, uploadBlocked: false, name: null, path: null, problem: null }),
+			UploadBlocked: ($, { blocked }) => $.evolve({ uploadBlocked: blocked }),
 			Reload: ($, { id }) => $.run(ReloadSource.make({ id })),
 			ChangeSource: ($) => $.evolve({ file: null, name: null, path: null, problem: null }),
 			ChangeName: ($, { value }) => $.evolve({ name: value, problem: null }),
@@ -229,11 +241,16 @@ export const NewArtifact = Html.component({
 					.children(
 						model.file === null
 							? [
-									WorkspaceSavedFiles(h, {
-										props: { excluded: [] },
-										onEmit: { Picked: Message.Pick },
+									WorkspaceFileUpload(h, {
+										props: "artifact",
+										onEmit: { Uploaded: Message.Pick, Blocked: Message.UploadBlocked },
 									}),
-									link("/files", "Upload a file in Files"),
+									model.uploadBlocked
+										? null
+										: WorkspaceSavedFiles(h, {
+												props: { excluded: [] },
+												onEmit: { Picked: Message.Pick },
+											}),
 								]
 							: h.div.attrs(sx(styles.source)).children(
 									source === undefined
@@ -282,6 +299,7 @@ export const NewArtifact = Html.component({
 										(attrs) => [
 											Input(h, { invalid: nameProblem !== undefined })
 												.attrs({ ...attrs, required: "" })
+												.onMount(FocusName())
 												.disabled(blocked)
 												.value(model.name ?? source?.filename ?? "")
 												.on("input", ({ value }) => Message.ChangeName({ value })),
