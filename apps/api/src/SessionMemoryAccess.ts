@@ -5,7 +5,7 @@ import { MemoryId } from "@checkfu/domain/Memory/Memory.id"
 import { MemoryStore } from "@checkfu/domain/Memory/MemoryStore.aggregate"
 import { MemoryStoreId } from "@checkfu/domain/Memory/MemoryStore.id"
 import { MAX_MEMORY_CONTENT_BYTES, MemoryPath } from "@checkfu/domain/Memory/MemoryTypes"
-import { memoryStoresOf } from "@checkfu/domain/Session/SessionResource"
+import { MAX_SESSION_MEMORY_STORES, memoryStoresOf } from "@checkfu/domain/Session/SessionResource"
 import { MEMORY_BUSY_MESSAGE } from "./Workspace/SessionMemory.ts"
 import type { MemoryStoreResource } from "@checkfu/domain/Session/SessionResource"
 import * as Digest from "effect/crypto/Digest"
@@ -132,11 +132,14 @@ export const SessionMemoryAccess = Effect.gen(function* () {
 	return {
 		memoryMounts: (sessionId: string) =>
 			Effect.flatMap(attached(sessionId), (all) =>
-				Effect.forEach(all, (store) =>
-					Effect.map(statusOf(store), (status) => ({
-						name: store.mount_path.slice(store.mount_path.lastIndexOf("/") + 1),
-						access: accessOf(store, status),
-					})),
+				Effect.forEach(
+					all,
+					(store) =>
+						Effect.map(statusOf(store), (status) => ({
+							name: store.mount_path.slice(store.mount_path.lastIndexOf("/") + 1),
+							access: accessOf(store, status),
+						})),
+					{ concurrency: MAX_SESSION_MEMORY_STORES },
 				),
 			),
 		memoryList: (sessionId: string, name: string, after: ReadonlyArray<MemoryReceipt>) =>
