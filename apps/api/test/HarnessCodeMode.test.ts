@@ -5,7 +5,7 @@ import { MAX_STORE_VALUE_CHARS } from "@earendil-works/pi-codemode/portable"
 import * as Schema from "effect/Schema"
 import { beforeEach, expect, it, vi } from "vitest"
 import { withHarnessCodeMode } from "../src/Harness/HarnessCodeMode.ts"
-import type { HarnessToolOutcome } from "../src/Harness/HarnessTools.ts"
+import type { HarnessToolDeclaration, HarnessToolOutcome } from "../src/Harness/HarnessTools.ts"
 import { makeHarnessToolActions } from "../src/Harness/ToolActions.ts"
 import type { HarnessTurnRequest } from "../src/Harness/TurnContract.ts"
 import { SCRIPT_LIMITS } from "../src/Workspace/CodeModeLimits.ts"
@@ -183,6 +183,7 @@ const makeFixture = (
 	options: {
 		readonly allowed?: boolean
 		readonly data?: Map<string, unknown>
+		readonly declaration?: HarnessToolDeclaration
 		readonly beforePut?: (key: string, value: unknown) => void
 	} = {},
 ) => {
@@ -212,12 +213,13 @@ const makeFixture = (
 						visibility,
 					),
 	)
-	const list = async () => [report]
+	const declared = options.declaration ?? report
+	const list = async () => [declared]
 	const host = withHarnessCodeMode({
 		host: {
 			list,
 			listConnectors: list,
-			listAutomaticallyAllowed: async () => (options.allowed === false ? [] : [report]),
+			listAutomaticallyAllowed: async () => (options.allowed === false ? [] : [declared]),
 			call,
 		},
 		storage: storage as Parameters<typeof withHarnessCodeMode>[0]["storage"],
@@ -236,6 +238,24 @@ const makeFixture = (
 	) => host.call(request, { id, name: "codemode", arguments: { code } }, signal)
 	return { call, data, execute, run, writes }
 }
+
+it("describes and returns the HTTP text fallback in a script", async () => {
+	const text = "HTTP 202\n\nQueued."
+	runScript.mockImplementation(executeGeneratedModule)
+	const { run, execute } = makeFixture(output(text), {
+		declaration: {
+			...report,
+			outputSchema: { type: "object", properties: { id: { type: "number" } } },
+			structuredOutputOptional: true,
+		},
+	})
+	const result = await run(
+		"report",
+		'return describeTool("report").includes("| string") + ": " + await tools.report({})',
+	)
+	expect(result).toMatchObject(output(`true: ${text}`))
+	expect(execute).toHaveBeenCalledOnce()
+})
 
 it.each([
 	{ label: "text failure", isError: true, expected: "caught: Report unavailable." },

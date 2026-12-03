@@ -260,14 +260,16 @@ export const storedRowBytes = (
 	call: CalledAs = UNNAMED,
 ): number => Math.max(...limits.map((each) => rowBytes(result, each, call)))
 
-export type NestedForm = "structured" | "value"
+export type NestedForm = "structured" | "value" | "text"
 
 export interface Nested {
 	readonly forms: ReadonlyArray<NestedForm>
 }
 
 export const nestedFormsOf = (
-	registrations: ReadonlyArray<Pick<ToolRegistration, "structuredOutputSchema">>,
+	registrations: ReadonlyArray<
+		Pick<ToolRegistration, "structuredOutputSchema" | "structuredOutputOptional">
+	>,
 ): Nested => ({
 	forms: [
 		...(registrations.length === 0 ||
@@ -276,6 +278,11 @@ export const nestedFormsOf = (
 			: []),
 		...(registrations.some((each) => each.structuredOutputSchema !== undefined)
 			? (["structured"] as const)
+			: []),
+		...(registrations.some(
+			(each) => each.structuredOutputSchema !== undefined && each.structuredOutputOptional === true,
+		)
+			? (["text"] as const)
 			: []),
 	],
 })
@@ -300,6 +307,9 @@ const toolErrorOf = (result: Stored, content: Output): ReadonlyArray<Diagnostic>
 	return text === "" ? [] : [{ severity: "error", code: "tool_error", message: text }]
 }
 
+const usesTextFallback = (result: Stored): boolean =>
+	result.isError !== true && result.structuredOutput === undefined
+
 const nestedRowBytes = (result: Stored, limits: OutputLimits, form: NestedForm): number => {
 	const { content, cut } = keptByPi(result.output ?? [], limits)
 	const diagnostics = [
@@ -313,7 +323,11 @@ const nestedRowBytes = (result: Stored, limits: OutputLimits, form: NestedForm):
 			taskId: Number.MAX_SAFE_INTEGER,
 			result: {
 				taskId: Number.MAX_SAFE_INTEGER,
-				structuredOutput: form === "structured" ? result.structuredOutput : valueOfOutput(content),
+				structuredOutput: form === "value" ? valueOfOutput(content) : result.structuredOutput,
+				textOutput:
+					form === "text" && usesTextFallback(result)
+						? content.flatMap((item) => (item.type === "text" ? [item.text] : [])).join("\n")
+						: undefined,
 				isError: result.isError ?? false,
 				details: result.details,
 				diagnostics,
@@ -421,6 +435,7 @@ const nestedFits = (result: Stored, nested: Nested, limits: ReadonlyArray<Output
 
 const outputIsKept = (result: Stored, nested: Nested) =>
 	nested.forms.includes("value") ||
+	(nested.forms.includes("text") && usesTextFallback(result)) ||
 	(nested.forms.includes("structured") && toolErrorOf(result, result.output ?? []).length > 0)
 
 const nestedValue = (
@@ -560,7 +575,10 @@ export const boundResult = <R extends Stored>(
 
 export const resultBoundsExtension = (
 	tools: () => ReadonlyArray<
-		Pick<ToolRegistration, "name" | "outputLimits" | "structuredOutputSchema">
+		Pick<
+			ToolRegistration,
+			"name" | "outputLimits" | "structuredOutputSchema" | "structuredOutputOptional"
+		>
 	>,
 ) =>
 	defineExtension({

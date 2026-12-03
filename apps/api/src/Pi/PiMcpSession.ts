@@ -411,6 +411,7 @@ export const makeSessionMcp = (options: {
 				const api = apiOf(binding)
 				return {
 					binding,
+					kind: api === undefined ? "MCP server" : "HTTP API",
 					tools:
 						api !== undefined
 							? {
@@ -514,28 +515,26 @@ export const makeSessionMcp = (options: {
 
 	return {
 		managedTools: () => {
-			refresh()
+			const httpServers = new Set(
+				refresh()
+					.filter(({ kind }) => kind === "HTTP API")
+					.map(({ binding }) => binding.name),
+			)
 			return Array.from(registry.byName, ([name, { binding, tool, names, permission }]) => ({
 				name,
 				server: binding.name,
 				publicName: names.public,
 				permission,
 				...mcpToolDeclaration(tool),
+				...(httpServers.has(binding.name) ? { structuredOutputOptional: true as const } : {}),
 				execute: (args: Schema.JsonObject, signal: AbortSignal) =>
 					dispatch(binding, tool, args, signal),
 			}))
 		},
 		extensions: (workspace?: McpResultWorkspace): ReadonlyArray<Extension> => {
 			const kept = refresh()
-			return kept.map(({ binding, tools }) =>
-				mcpExtension(
-					binding,
-					tools,
-					registry,
-					dispatch,
-					apiOf(binding) === undefined ? "MCP server" : "HTTP API",
-					workspace,
-				),
+			return kept.map(({ binding, tools, kind }) =>
+				mcpExtension(binding, tools, registry, dispatch, kind, workspace),
 			)
 		},
 		toolOf: (name: string) => registry.toolOf(name),

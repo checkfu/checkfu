@@ -2,7 +2,6 @@ import type { AgentTool, McpServerBinding } from "@checkfu/domain/Mcp/McpServers
 import { truncateText } from "@checkfu/domain/Session/TextBounds"
 import type { McpToolOf } from "@checkfu/domain/Session/ToolEventBounds"
 import { isJsonValue } from "@earendil-works/chord/json"
-import { renderToolSample } from "@earendil-works/pi-codemode/declarations"
 import type { Extension, ToolRegistration } from "@earendil-works/pi-durable"
 import * as Schema from "effect/Schema"
 import { prepareMcpToolResult } from "../Harness/McpToolResult.ts"
@@ -13,6 +12,7 @@ import { mcpPermission } from "./PiActions.ts"
 import type { Permission } from "./PiActions.ts"
 import { assignToolNames } from "./PiToolNames.ts"
 import type { ToolNames } from "./PiToolNames.ts"
+import { scriptToolSample } from "./PiToolSchema.ts"
 import { MODEL_TEXT_LIMITS, boundModelOutput } from "./PiToolText.ts"
 import { schemaFault } from "./PiSchemaFault.ts"
 
@@ -82,16 +82,20 @@ export const mcpToolDeclaration = (tool: McpToolDescriptor) => {
 
 const utf8 = new TextEncoder()
 
-const catalogBytes = (server: string, tools: ReadonlyArray<McpToolDescriptor>): number =>
+type McpServerKind = "MCP server" | "HTTP API"
+
+const catalogBytes = (
+	server: string,
+	tools: ReadonlyArray<McpToolDescriptor>,
+	kind: McpServerKind | undefined,
+): number =>
 	tools.reduce((total, tool) => {
 		const { description, parameters, outputSchema } = mcpToolDeclaration(tool)
 		const name = `${mcpToolPrefix(server)}${tool.name}`
-		const sample = renderToolSample({
-			name,
-			description,
-			inputSchema: parameters,
-			outputSchema: outputSchema ?? TEXT_OUTPUT,
-		})
+		const sample = scriptToolSample(
+			{ name, description, inputSchema: parameters, outputSchema: outputSchema ?? TEXT_OUTPUT },
+			{ structuredOutputOptional: kind === "HTTP API" && outputSchema !== undefined },
+		)
 		return (
 			total + utf8.encode(JSON.stringify({ name, jsName: name, description: sample })).byteLength
 		)
@@ -100,6 +104,7 @@ const catalogBytes = (server: string, tools: ReadonlyArray<McpToolDescriptor>): 
 export interface McpServerEntry {
 	readonly binding: McpServerBinding
 	readonly tools: McpServerTools
+	readonly kind?: McpServerKind
 }
 
 export const withinCatalog = (
@@ -115,7 +120,7 @@ export const withinCatalog = (
 		const enabled = server.tools.tools.filter(
 			(tool) => mcpPermission(agentTools, name, tool) !== null,
 		)
-		const bytes = catalogBytes(name, enabled)
+		const bytes = catalogBytes(name, enabled, server.kind)
 		if (total + bytes > MAX_TOOL_CATALOG_BYTES) {
 			return {
 				...server,
@@ -215,7 +220,7 @@ export const mcpExtension = (
 	tools: McpServerTools,
 	registry: McpRegistry,
 	dispatch: McpDispatch,
-	kind = "MCP server",
+	kind: McpServerKind = "MCP server",
 	workspace?: McpResultWorkspace,
 ): Extension => {
 	const { host } = new URL(binding.url)
@@ -229,7 +234,12 @@ export const mcpExtension = (
 			name,
 			description,
 			parameters,
-			...(outputSchema === undefined ? {} : { structuredOutputSchema: outputSchema }),
+			...(outputSchema === undefined
+				? {}
+				: {
+						structuredOutputSchema: outputSchema,
+						...(kind === "HTTP API" ? { structuredOutputOptional: true } : {}),
+					}),
 			deferred: true,
 			outputLimits: MODEL_TEXT_LIMITS,
 			execute: async (args, api, context) => {

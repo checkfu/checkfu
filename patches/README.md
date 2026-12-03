@@ -13,3 +13,9 @@ Remove the patch and its manifest and lockfile entries when the pinned build sup
 The pinned Cloudflare provider patch omits Durable Object constructor and service context representations when comparing Worker exports for plan equality. Saved state may contain their serialized forms. The comparison retains export names, kinds, and storage declarations. The provider still compares bundle and deployment metadata hashes before it checks the export declarations. Remove the patch and its manifest, lockfile, and setup guard entries when the pinned provider includes the fix.
 
 The patch also scopes cached Rolldown builds by the generated Worker entry. A retirement-filtered upload cannot reuse a bundle that still exports classes absent from the Worker. Planning hashes the effective exports and bindings for absent retiring classes so a successful filtered upload converges. Reconciliation uses Cloudflare settings to decide whether to retain or migrate a live class. [Offline regression](../apps/cli/test/WorkerExportPlan.test.ts)
+
+## Optional structured tool output
+
+The pinned durable harness patch lets an HTTP tool declare a schema and return bounded text when a successful response has no value that matches it. Nested calls store the text separately, so scripts can read the HTTP result and typed values still pass the declared schema. The change advances the script replay version because scripts can now observe that fallback.
+
+Remove the patch and its manifest, lockfile, and setup guard entries when the pinned harness supports optional structured output with a text fallback.

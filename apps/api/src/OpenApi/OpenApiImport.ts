@@ -7,6 +7,7 @@ import type * as JsonSchema from "effect/JsonSchema"
 import * as Schema from "effect/Schema"
 import { dereference, loadDocument } from "./OpenApiDocument.ts"
 import { operationProblem } from "./OpenApiEnvelope.ts"
+import { hasSingleMediaType } from "./OpenApiMedia.ts"
 import { makeSchemaBundler, truncate } from "./OpenApiSchemas.ts"
 import type { ConvertedSchema } from "./OpenApiSchemas.ts"
 import {
@@ -60,28 +61,11 @@ const JSON_MEDIA_TYPE = /^application\/(?:[\w.-]+\+)?json$/iu
 const defaultEncoding = new TextDecoder().encoding
 const JSON_REQUEST_ESSENCE = /^application\/(?:json|[a-z0-9][a-z0-9!#$&^_.+-]{0,121}\+json)$/iu
 
-const MEDIA_TOKEN = "[!#$%&'*+.^_`|~0-9A-Za-z-]+"
-const QUOTED_MEDIA_VALUE = String.raw`"(?:[\t !#-\[\]-~\x80-\xff]|\\[\t -~\x80-\xff])*"`
-const MEDIA_PARAMETER = String.raw`[ \t]*;[ \t]*(${MEDIA_TOKEN})=(?:${MEDIA_TOKEN}|${QUOTED_MEDIA_VALUE})`
-const REQUEST_MEDIA = new RegExp(
-	String.raw`^${MEDIA_TOKEN}/${MEDIA_TOKEN}(?:${MEDIA_PARAMETER})*$`,
-	"u",
-)
-const REQUEST_PARAMETERS = new RegExp(MEDIA_PARAMETER, "gu")
 const MAX_REQUEST_MEDIA_LENGTH = 256
 
 const jsonRequestMedia = (key: string): MIMEType | undefined => {
-	if (key.length > MAX_REQUEST_MEDIA_LENGTH || !REQUEST_MEDIA.test(key)) {
+	if (key.length > MAX_REQUEST_MEDIA_LENGTH || !hasSingleMediaType(key)) {
 		return undefined
-	}
-	// The MIME parser keeps only the first value for case-insensitive parameter names.
-	const names = new Set<string>()
-	for (const match of key.matchAll(REQUEST_PARAMETERS)) {
-		const name = match[1]?.toLowerCase()
-		if (name === undefined || names.has(name)) {
-			return undefined
-		}
-		names.add(name)
 	}
 	try {
 		const media = new MIMEType(key)

@@ -1,6 +1,19 @@
-import { toCodemodeIdentifier } from "@earendil-works/pi-codemode/declarations"
+import { renderToolSample, toCodemodeIdentifier } from "@earendil-works/pi-codemode/declarations"
 import type * as Schema from "effect/Schema"
 import { schemaFault } from "./PiSchemaFault.ts"
+
+export const scriptToolSample = (
+	tool: Parameters<typeof renderToolSample>[0],
+	options: { readonly inputMaxChars?: number; readonly structuredOutputOptional?: boolean },
+): string => {
+	const sample = renderToolSample(tool, options)
+	const end = ">; };\n```"
+	return tool.outputSchema !== undefined &&
+		options.structuredOutputOptional === true &&
+		sample.endsWith(end)
+		? sample.slice(0, -end.length) + " | string" + end
+		: sample
+}
 
 export const customToolFaults = (
 	tools: ReadonlyArray<{ readonly name: string; readonly input_schema: Schema.JsonObject }>,

@@ -1,8 +1,11 @@
 import type { OpenApiOperation } from "@checkfu/sdk/Schemas"
 import * as Option from "effect/Option"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { MIMEType } from "node:util"
+import { compilePiSchema } from "../Pi/PiSchemaFault.ts"
 import type { McpCallOutcome } from "../Pi/PiMcpTypes.ts"
+import { hasSingleMediaType } from "./OpenApiMedia.ts"
 
 export const MAX_API_RESPONSE_BYTES = 1024 * 1024
 export const API_CALL_TIMEOUT_MS = 60_000
@@ -22,6 +25,7 @@ export const ApiAnswer = Schema.Union([
 		content_type: Schema.NullOr(Schema.String),
 		location: Schema.NullOr(Schema.String),
 		body: Schema.String,
+		allow_structured: Schema.optionalKey(Schema.Literal(true)),
 	}),
 	Schema.Struct({ ok: Schema.Literal(false), message: Schema.String }),
 ])
@@ -40,19 +44,63 @@ const tooLarge = (method: string, limit: number): ApiAnswer =>
 		`The API answered with more than ${limit} bytes, more than a tool result can hold. Ask for less: a smaller page, a narrower filter, or fewer fields.`,
 	)
 
-export const answerOf = async (
+const responseMedia = (type: string | null): MIMEType | undefined => {
+	if (type === null) {
+		return undefined
+	}
+	try {
+		return new MIMEType(type)
+	} catch {
+		return undefined
+	}
+}
+
+const textDecoderFor = (media: MIMEType | undefined): TextDecoder => {
+	try {
+		const textual =
+			media !== undefined &&
+			((media.type === "text" && media.subtype !== "json" && !media.subtype.endsWith("+json")) ||
+				media.essence === "application/xml" ||
+				media.subtype.endsWith("+xml"))
+		return new TextDecoder(textual ? (media.params.get("charset") ?? undefined) : undefined)
+	} catch {
+		return new TextDecoder()
+	}
+}
+
+export const openApiAnswerOf = async (
 	response: Response,
 	method: string,
 	signal: AbortSignal,
-	limit = MAX_API_RESPONSE_BYTES,
-	decoder = new TextDecoder(),
+	contentType = response.headers.get("content-type"),
 ): Promise<ApiAnswer> => {
+	const limit = MAX_API_RESPONSE_BYTES
 	const declared = Number(response.headers.get("content-length") ?? "")
 	const representationLength =
 		response.body === null && (method === "HEAD" || (method === "GET" && response.status === 304))
 	if (!representationLength && Number.isFinite(declared) && declared > limit) {
 		void response.body?.cancel().catch(() => undefined)
 		return tooLarge(method, limit)
+	}
+	const media = responseMedia(contentType)
+	const decoder = textDecoderFor(media)
+	let jsonDecoder =
+		contentType !== null &&
+		media !== undefined &&
+		(media.essence === "application/json" ||
+			(media.subtype.length > 5 &&
+				media.subtype.endsWith("+json") &&
+				!media.essence.includes("*"))) &&
+		hasSingleMediaType(contentType)
+			? new TextDecoder("utf-8", { fatal: true })
+			: undefined
+	const checkEncoding = (chunk?: Uint8Array) => {
+		try {
+			jsonDecoder?.decode(chunk, { stream: chunk !== undefined })
+		} catch {
+			// Keep producing bounded display text after invalid UTF-8.
+			jsonDecoder = undefined
+		}
 	}
 	const reader = response.body?.getReader()
 	let body = ""
@@ -75,8 +123,10 @@ export const answerOf = async (
 					return tooLarge(method, limit)
 				}
 				body += decoder.decode(value, { stream: true })
+				checkEncoding(value)
 			}
 			body += decoder.decode()
+			checkEncoding()
 		} finally {
 			signal.removeEventListener("abort", cancel)
 			cancel()
@@ -90,33 +140,33 @@ export const answerOf = async (
 		content_type: response.headers.get("content-type"),
 		location: response.headers.get("location"),
 		body,
+		...(jsonDecoder === undefined ? {} : { allow_structured: true }),
 	}
 }
 
-const textDecoderFor = (type: string | null): TextDecoder | undefined => {
-	if (type === null) {
+const parseJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
+
+const structuredOf = (
+	schema: Schema.JsonObject | undefined,
+	body: string,
+): Schema.Json | undefined => {
+	if (schema === undefined) {
+		return undefined
+	}
+	const parsed = parseJson(body)
+	if (Option.isNone(parsed)) {
+		return undefined
+	}
+	const validator = compilePiSchema(schema)
+	if (Result.isFailure(validator)) {
 		return undefined
 	}
 	try {
-		const media = new MIMEType(type)
-		const textual =
-			(media.type === "text" && media.subtype !== "json" && !media.subtype.endsWith("+json")) ||
-			media.essence === "application/xml" ||
-			media.subtype.endsWith("+xml")
-		return textual ? new TextDecoder(media.params.get("charset") ?? undefined) : undefined
+		return validator.success.check(parsed.value) ? parsed.value : undefined
 	} catch {
 		return undefined
 	}
 }
-
-export const openApiAnswerOf = (
-	response: Response,
-	method: string,
-	signal: AbortSignal,
-	contentType = response.headers.get("content-type"),
-) => answerOf(response, method, signal, MAX_API_RESPONSE_BYTES, textDecoderFor(contentType))
-
-const parseJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
 
 export const outcomeOf = (operation: OpenApiOperation, answer: ApiAnswer): McpCallOutcome => {
 	if (!answer.ok) {
@@ -128,8 +178,8 @@ export const outcomeOf = (operation: OpenApiOperation, answer: ApiAnswer): McpCa
 		...(answer.location === null ? [] : [`location: ${answer.location}`]),
 	].join("\n")
 	const parsed =
-		operation.output_schema !== undefined && answer.status >= 200 && answer.status < 300
-			? Option.getOrUndefined(parseJson(answer.body))
+		answer.allow_structured === true && answer.status >= 200 && answer.status < 300
+			? structuredOf(operation.output_schema, answer.body)
 			: undefined
 	return {
 		ok: true,
