@@ -16,8 +16,8 @@ import {
 	isAcceptedReceipt,
 	isSignedOut,
 	newIdempotencyKey,
-	settled,
 } from "../api.ts"
+import { settled } from "../mutation-receipt.ts"
 import { firingLabel, messageOf } from "../automation-labels.ts"
 import {
 	automationPath,

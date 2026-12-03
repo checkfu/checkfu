@@ -2,7 +2,8 @@ import type { SendSessionEventsBody } from "@checkfu/sdk/Api"
 import { operationUrl } from "@checkfu/sdk/fetch"
 import type { FetchResult } from "@checkfu/sdk/fetch"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
-import { apiRequest as request, checkfu, isArchived, settled, withSignal } from "./api.ts"
+import { apiRequest as request, checkfu, isArchived, withSignal } from "./api.ts"
+import { settled } from "./mutation-receipt.ts"
 
 export type JsonSessionOutputs = FetchResult<"sessions.outputs.retrieve">
 
