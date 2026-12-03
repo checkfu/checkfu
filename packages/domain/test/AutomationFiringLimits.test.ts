@@ -3,6 +3,11 @@ import {
 	MAX_AUTOMATION_FIRINGS_PER_MINUTE,
 	MAX_AUTOMATION_INFLIGHT_RUNS,
 } from "@checkfu/sdk/Schemas"
+import * as DateTime from "effect/DateTime"
+import * as Schema from "effect/Schema"
+import { Automation, AutomationStateSnapshot } from "../src/Automation/Automation.aggregate.ts"
+import { AutomationId, sessionIdOfNextRun } from "../src/Automation/Automation.id.ts"
+import { AutomationFired } from "../src/Automation/RunAutomation.command.ts"
 import {
 	AUTOMATION_FIRING_WINDOW_MS,
 	automationFiringLimit,
@@ -43,4 +48,50 @@ it("preserves capacity when a backwards clock leaves newer timestamps out of ord
 	expect(
 		automationFiringLimit({ ...state, recent_firings: [atCutoff, ...mostlyRecent] }, now),
 	).toBeNull()
+})
+
+it("replays an inherited overlong snapshot in firing order after a clock rewind", () => {
+	const snapshot = Schema.fromJsonString(AutomationStateSnapshot)
+	const encode = Schema.encodeSync(snapshot)
+	const decode = Schema.decodeSync(snapshot)
+	const now = 120_000
+	const cutoff = now - AUTOMATION_FIRING_WINDOW_MS
+	const future = now + 10
+	const live = Array.from({ length: MAX_AUTOMATION_FIRINGS_PER_MINUTE - 1 }, () => now)
+	const saved = {
+		...Automation.definition.initial,
+		status: "active" as const,
+		revision: 1,
+		runs: 100,
+		reported: 100,
+		recent_firings: [future, ...live, cutoff],
+	}
+	const wire = encode(saved)
+	const restored = decode(wire)
+	expect(encode(restored)).toBe(wire)
+	expect(automationFiringLimit(restored, now)).toBe("per_minute")
+
+	const id = AutomationId.make("auto_inherited_history")
+	const recordedAt = cutoff - 1
+	const replayed = Automation.definition.evolve["automation.fired"](
+		restored,
+		new AutomationFired({
+			run: restored.runs + 1,
+			session_id: sessionIdOfNextRun(id, restored.runs),
+			trigger: "manual",
+			scheduled_at: null,
+		}),
+		{
+			id,
+			stream: `Automation/${id}`,
+			seq: 102,
+			at: DateTime.makeUnsafe(recordedAt),
+			commandId: "inherited-firing",
+			correlationId: "inherited-firing",
+		},
+	)
+	const recovered = decode(encode(replayed))
+	expect(recovered.runs).toBe(restored.runs + 1)
+	expect(recovered.recent_firings).toEqual([...live.slice(1), cutoff, recordedAt])
+	expect(automationFiringLimit(recovered, now)).toBeNull()
 })
