@@ -778,7 +778,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		notApplicable: "The dashboard previews unsaved firings and updates visible run history",
 		boundary:
-			"Chrome checks the default trigger, exact UTC instants across daylight saving, an invalid timezone, and the weekly editor. Independent HTTP reads verify a fresh automation has no schedule or runs, and verify the explicitly scheduled automation's task and linked Session after an on-demand run with a stale history read.",
+			"Chrome checks the default trigger, explicit Agent and Environment selection when there are multiple choices, and exact schedule previews. Independent HTTP reads verify the selected workspace, that the default Automation has no schedule or runs, and the scheduled Automation's preserved task and linked Session.",
 	},
 	{
 		id: "browser-automation-run-history",
