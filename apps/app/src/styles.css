@@ -11,6 +11,10 @@
 		-webkit-text-size-adjust: 100%;
 	}
 
+	html.dark {
+		color-scheme: dark;
+	}
+
 	body,
 	h1,
 	h2,

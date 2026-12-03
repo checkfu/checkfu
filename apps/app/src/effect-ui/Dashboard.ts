@@ -154,7 +154,6 @@ class ApplyTheme extends Command.Service<ApplyTheme>()("dashboard/ApplyTheme", {
 			const root = document.documentElement
 			root.classList.remove("light", "dark")
 			root.classList.add(theme)
-			root.style.colorScheme = theme
 			try {
 				localStorage.setItem(STORAGE_KEY, theme)
 			} catch {
