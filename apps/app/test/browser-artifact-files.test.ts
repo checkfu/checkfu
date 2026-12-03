@@ -1,4 +1,7 @@
 import assert from "node:assert/strict"
+import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { Checkfu } from "@checkfu/sdk"
 import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
@@ -8,6 +11,151 @@ import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
+
+it.skipIf(!required && !chrome)(
+	"uploads the first File inside Artifact setup and creates a private copy of the same bytes after retry",
+	{ timeout: 80_000, tags: ["acceptance", "browser-artifact-first-upload"] },
+	async () => {
+		assert.ok(chrome)
+		const directory = await mkdtemp(join(tmpdir(), "artifact-first-upload-"))
+		const filename = "reading-list.txt"
+		const content = "River Maps and Field Notes are on this week's reading list.\n"
+		const file = join(directory, filename)
+		try {
+			await writeFile(file, content)
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { apiFetch } = yield* makeTestServer
+					yield* Effect.promise(async () => {
+						const owner = new Checkfu({
+							baseUrl: "https://api.test",
+							apiKey: TEST_API_KEY,
+							fetch: apiFetch,
+						})
+						const uploads: Array<{ key: string | null; content: string }> = []
+						const creates: Array<unknown> = []
+						const dropUploadReply: typeof fetch = async (input, init) => {
+							const request = new Request(input, init)
+							const { pathname } = new URL(request.url)
+							if (request.method !== "POST") {
+								return apiFetch(request)
+							}
+							if (pathname === "/v1/artifacts") {
+								creates.push(await request.clone().json())
+							}
+							if (pathname !== "/v1/files") {
+								return apiFetch(request)
+							}
+							uploads.push({
+								key: request.headers.get("idempotency-key"),
+								content: await request.clone().text(),
+							})
+							const response = await apiFetch(request)
+							if (uploads.length !== 1) {
+								return response
+							}
+							expect(response.status).toBe(201)
+							await response.body?.cancel()
+							return new Response(null, { status: 503 })
+						}
+						try {
+							await withDashboard(dropUploadReply, (origin) =>
+								withChrome(chrome, async (browser) => {
+									const { evaluate, send } = browser
+									const click = (label: string) =>
+										until(
+											() =>
+												evaluate<boolean>(`[...document.querySelectorAll("main a, main button")].some(item => {
+									if (item.disabled || item.textContent.trim() !== ${JSON.stringify(label)}) return false
+									item.click()
+									return true
+								})`),
+											label,
+										)
+									await send("Page.navigate", { url: origin + "/artifacts" })
+									await enterDashboardKey(browser, TEST_API_KEY)
+									await click("Sign in")
+									await click("Create from a file")
+									await until(
+										() =>
+											evaluate<boolean>(`location.pathname === "/artifacts/new" &&
+									document.querySelector('main input[type="file"]') !== null`),
+										"the upload control inside Artifact setup",
+									)
+									const root = (await send("DOM.getDocument"))?.root?.nodeId
+									assert.ok(root)
+									const input = (
+										await send("DOM.querySelector", {
+											nodeId: root,
+											selector: 'main input[type="file"]',
+										})
+									)?.nodeId
+									assert.ok(input)
+									await send("DOM.setFileInputFiles", { nodeId: input, files: [file] })
+									await until(
+										() =>
+											evaluate<boolean>(
+												`document.querySelector('main [role="alert"]')?.textContent.includes("503") === true`,
+											),
+										"the failed upload is recoverable in the form",
+									)
+									expect(await evaluate<string>("location.pathname")).toBe("/artifacts/new")
+									expect(creates).toEqual([])
+									const saved = await until(
+										async () =>
+											(await owner.files.list()).data.find((item) => item.filename === filename),
+										"the first committed upload",
+									)
+									await click("Retry " + filename)
+									await until(
+										() =>
+											evaluate<boolean>(`location.pathname === "/artifacts/new" &&
+											document.getElementById("artifact-create-path")?.value === ${JSON.stringify(filename)} &&
+											document.activeElement?.id === "artifact-create-name"`),
+										"the exact upload selected within the form",
+									)
+									expect(uploads[0]?.key).toBeTruthy()
+									expect(uploads).toEqual([
+										{ key: uploads[0]?.key, content },
+										{ key: uploads[0]?.key, content },
+									])
+									await click("Create artifact")
+									const artifact = await until(
+										async () =>
+											(await owner.artifacts.list()).data.find((item) => item.name === filename),
+										"the private Artifact",
+									)
+									await until(
+										() =>
+											evaluate<boolean>(`location.pathname === ${JSON.stringify("/artifacts/" + artifact.id)} &&
+									document.querySelector('[aria-label="File preview"] pre')?.textContent === ${JSON.stringify(content)}`),
+										"the new Artifact opens its exact File preview",
+									)
+									expect(creates).toEqual([
+										{ name: filename, files: [{ path: filename, file_id: saved.id }] },
+									])
+									expect((await owner.files.list()).data.map(({ id }) => id)).toEqual([saved.id])
+									expect(await owner.artifacts.retrieve(artifact.id)).toMatchObject({
+										version: 1,
+										publication: null,
+									})
+									const version = await owner.artifacts.versions.file(artifact.id, 1, {
+										file: filename,
+									})
+									expect(Buffer.from(version.content, version.encoding).toString()).toBe(content)
+								}),
+							)
+						} finally {
+							await owner.close()
+						}
+					})
+				}).pipe(Effect.scoped),
+			)
+		} finally {
+			await rm(directory, { recursive: true, force: true })
+		}
+	},
+)
 
 it.skipIf(!required && !chrome)(
 	"starts a Session from the Artifact version on screen and blocks an unavailable version",

@@ -1105,6 +1105,7 @@ const SessionForm = Html.component({
 										openMemory: Message.OpenMemory(),
 									}),
 									WorkspaceFileUpload(h, {
+										props: "attachment",
 										onEmit: {
 											Uploaded: ({ id }) => Message.FileSelected({ id }),
 											Blocked: ({ blocked }) => Message.UploadBlocked({ blocked }),

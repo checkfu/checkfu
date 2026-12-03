@@ -1,3 +1,4 @@
+import * as Channel from "effect/Channel"
 import * as Clock from "effect/Clock"
 import * as Data from "effect/Data"
 import * as Duration from "effect/Duration"
@@ -421,7 +422,11 @@ export const streamApiSse = <Event, E extends ApiSseError = ApiSseError>(
 							? mergeHeaderMaps(options?.headers, { "last-event-id": null })
 							: options?.headers
 				let lastResponse: HttpClientResponse.HttpClientResponse | undefined
+				let unclaimedBody: HttpClientResponse.HttpClientResponse | undefined
 				const scope = yield* Effect.scope
+				yield* Effect.addFinalizer(() =>
+					unclaimedBody === undefined ? Effect.void : cancelResponseBody(unclaimedBody),
+				)
 				const open = config.open({ reconnect, cursor: loopState.cursor }).pipe(
 					Effect.provideService(CurrentRequestTransportMeta, {
 						scope,
@@ -496,6 +501,7 @@ export const streamApiSse = <Event, E extends ApiSseError = ApiSseError>(
 					})
 				}
 
+				unclaimedBody = response
 				if (!loopState.notifiedOpen) {
 					loopState.notifiedOpen = true
 					if (options?.onOpen !== undefined) {
@@ -535,7 +541,19 @@ export const streamApiSse = <Event, E extends ApiSseError = ApiSseError>(
 					}
 				}
 
-				const stream = streamResponseBody(response)
+				const stream = Stream.fromChannel(
+					Channel.fromTransform((_, readerScope) =>
+						Effect.gen(function* () {
+							// Transfer ownership once the reader has registered its own finalizer.
+							const pull = yield* Channel.toPullScoped(
+								streamResponseBody(response).channel,
+								readerScope,
+							)
+							unclaimedBody = undefined
+							return pull
+						}).pipe(Effect.uninterruptible),
+					),
+				)
 				const body =
 					idleTimeoutMs === 0
 						? stream

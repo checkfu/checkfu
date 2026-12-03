@@ -57,6 +57,7 @@ export const AutomationContextEditor = Html.component({
 				openMemory: Message.Navigate({ href: "/memory-stores/new" }),
 			}),
 			WorkspaceFileUpload(h, {
+				props: "attachment",
 				onEmit: {
 					Uploaded: ({ id }) => Message.FileSelected({ id }),
 					Blocked: ({ blocked }) => Message.UploadBlocked({ blocked }),
