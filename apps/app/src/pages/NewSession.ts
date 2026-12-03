@@ -8,7 +8,7 @@ import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, screen, space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, Subscription, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema, Stream } from "effect"
 import {
@@ -82,6 +82,8 @@ const styles = stylex.create({
 		paddingBlock: space.lg,
 	},
 	fields: { minWidth: 0, display: "flex", flexDirection: "column", gap: space.xl },
+	choice: { minWidth: 0, display: "grid", gap: space.md },
+	choiceAction: { justifySelf: "start" },
 	row: { display: "flex", alignItems: "center", gap: space.md },
 })
 
@@ -108,6 +110,7 @@ const parsePin = ({ agent, agent_version }: Search) => {
 }
 const Kind = Schema.Literals(["agent", "environment"])
 type Kind = typeof Kind.Type
+const SetupTrigger = Html.ref("SessionStartForm.setupTrigger", "button")
 const ListState = Schema.Struct({
 	items: Schema.Array(WorkspaceItem),
 	more: Schema.Boolean,
@@ -175,6 +178,7 @@ const Model = Schema.Struct({
 	createdEnvironment: Schema.NullOr(Choice),
 	creatingAgent: Schema.Boolean,
 	creatingEnvironment: Schema.Boolean,
+	inlineSetup: Schema.NullOr(Kind),
 	task: Schema.String,
 	title: Schema.String,
 	spendLimit: Schema.String,
@@ -198,6 +202,8 @@ const Props = Schema.Struct({
 type Props = typeof Props.Type
 const Message = UiSchema.TaggedEnum({
 	ChangedChoice: { kind: Kind, id: Schema.String },
+	OpenedSetup: { kind: Kind },
+	CancelledSetup: { kind: Kind },
 	StartSetup: { kind: Kind },
 	RefusedSetup: { kind: Kind },
 	SetupSelected: { kind: Kind, choice: SetupChoice },
@@ -587,6 +593,7 @@ const SessionForm = Html.component({
 			createdEnvironment: null,
 			creatingAgent: false,
 			creatingEnvironment: false,
+			inlineSetup: null,
 			task: "",
 			title: "",
 			spendLimit: "",
@@ -642,6 +649,11 @@ const SessionForm = Html.component({
 							workspace: { ...emptyWorkspace, resources: $.model.workspace.resources },
 						})
 					: $.evolve({ environment: id }),
+			OpenedSetup: ($, { kind }) => $.evolve({ inlineSetup: kind }),
+			CancelledSetup: ($, { kind }) =>
+				$.evolve({ inlineSetup: null }).run(
+					HtmlCommand.focus(SetupTrigger.at(kind), () => Component.noop),
+				),
 			StartSetup: ($, { kind }) =>
 				kind === "agent"
 					? $.evolve({ creatingAgent: true })
@@ -650,20 +662,30 @@ const SessionForm = Html.component({
 				kind === "agent"
 					? $.evolve({ creatingAgent: false })
 					: $.evolve({ creatingEnvironment: false }),
-			SetupSelected: ($, { kind, choice }) =>
-				kind === "agent"
-					? $.evolve({
-							creatingAgent: false,
-							createdAgent: choice,
-							latestCreatedAgent: null,
-							createdAgentGone: false,
-							agent: choice.id,
-						})
-					: $.evolve({
-							creatingEnvironment: false,
-							createdEnvironment: choice,
-							environment: choice.id,
-						}),
+			SetupSelected: ($, { kind, choice }) => {
+				const inline = $.model.inlineSetup === kind
+				const inlineSetup = inline ? null : $.model.inlineSetup
+				const selected =
+					kind === "agent"
+						? $.evolve({
+								creatingAgent: false,
+								createdAgent: choice,
+								latestCreatedAgent: null,
+								createdAgentGone: false,
+								agent: choice.id,
+								workspace: { ...emptyWorkspace, resources: $.model.workspace.resources },
+								inlineSetup,
+							})
+						: $.evolve({
+								creatingEnvironment: false,
+								createdEnvironment: choice,
+								environment: choice.id,
+								inlineSetup,
+							})
+				return inline
+					? selected.run(HtmlCommand.focus(SetupTrigger.at(kind), () => Component.noop))
+					: selected
+			},
 			RetryList: ($, { kind }) => $.emit(ListEvent.Retry({ kind })),
 			MoreList: ($, { kind }) => $.emit(ListEvent.More({ kind })),
 			ChangedTask: ($, { value }) => $.evolve({ task: value }),
@@ -875,7 +897,8 @@ const SessionForm = Html.component({
 					!props.environments.waiting &&
 					!props.environments.more &&
 					props.environments.failed === null)
-			const setup = info.retry === null && (needsAgent || needsEnvironment)
+			const setup =
+				model.inlineSetup !== null || (info.retry === null && (needsAgent || needsEnvironment))
 			const environmentError = errorOf(queries.environment)
 			const selectedError = credentialErrorFor(model.error, model.errorCode, servers)
 			const blocked = model.saving || model.receipt !== null
@@ -885,36 +908,45 @@ const SessionForm = Html.component({
 				value: string,
 				list: typeof ListState.Type,
 			) =>
-				workspaceChoice(
-					h,
-					kind,
-					items,
-					value,
-					{ ...list, error: list.failed ?? undefined },
-					{
-						select: (id) => Message.ChangedChoice({ kind, id }),
-						more: Message.MoreList({ kind }),
-						retry: Message.RetryList({ kind }),
-					},
-					kind === "environment" && linkedEnvironment(model, props) !== undefined
-						? {
-								checking: queries.environment.waiting,
-								error:
-									environmentError?.unavailable === false ? environmentError.message : undefined,
-								retry: Message.RetryEnvironment(),
-							}
-						: undefined,
+				h.div.attrs(sx(styles.choice)).children(
+					workspaceChoice(
+						h,
+						kind,
+						items,
+						value,
+						{ ...list, error: list.failed ?? undefined },
+						{
+							select: (id) => Message.ChangedChoice({ kind, id }),
+							more: Message.MoreList({ kind }),
+							retry: Message.RetryList({ kind }),
+						},
+						kind === "environment" && linkedEnvironment(model, props) !== undefined
+							? {
+									checking: queries.environment.waiting,
+									error:
+										environmentError?.unavailable === false ? environmentError.message : undefined,
+									retry: Message.RetryEnvironment(),
+								}
+							: undefined,
+					),
+					Button(h, { type: "button", variant: "outline", size: "sm", style: styles.choiceAction })
+						.ref(SetupTrigger.at(kind))
+						.on("click", Message.OpenedSetup({ kind }))
+						.children(`New ${kind}`),
 				)
-			const setupChoice = (kind: Kind, options: ReadonlyArray<WorkspaceItem>) =>
-				SessionResourceSetup(h, {
+			const setupChoice = (kind: Kind, options: ReadonlyArray<WorkspaceItem>) => {
+				const optional = model.inlineSetup === kind
+				return SessionResourceSetup(h, {
 					key: kind,
-					props: { kind, existing: existing(options) },
+					props: { kind, existing: optional ? null : existing(options), optional },
 					onEmit: {
 						Started: ({ kind }) => Message.StartSetup({ kind }),
 						Refused: ({ kind }) => Message.RefusedSetup({ kind }),
 						Selected: ({ kind, choice }) => Message.SetupSelected({ kind, choice }),
+						Cancelled: ({ kind }) => Message.CancelledSetup({ kind }),
 					},
 				})
+			}
 			const formId = "create-session"
 			const form = h.form.attr("id", formId)
 			return h.div.attrs(sx(styles.form)).children(
@@ -1004,8 +1036,10 @@ const SessionForm = Html.component({
 					? h.div
 							.attrs(sx(styles.fields))
 							.children(
-								needsAgent ? setupChoice("agent", agents) : null,
-								needsEnvironment ? setupChoice("environment", environments) : null,
+								needsAgent || model.inlineSetup === "agent" ? setupChoice("agent", agents) : null,
+								needsEnvironment || model.inlineSetup === "environment"
+									? setupChoice("environment", environments)
+									: null,
 							)
 					: form.on("submit", Message.Submit()).children(
 							h.fieldset

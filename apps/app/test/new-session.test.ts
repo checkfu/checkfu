@@ -2133,7 +2133,7 @@ it(
 			await type(model, createdAgent.model.id)
 			await click(button(container, "Create agent"))
 			await vi.waitFor(() => expect(container.textContent).toContain("Unavailable."))
-			await click(button(container, "Create agent"))
+			await click(button(container, "Retry creating agent"))
 			await vi.waitFor(() => expect(container.textContent).not.toContain("Create your first agent"))
 			const agentWrites = requests.filter(
 				({ method, path }) => method === "POST" && path === "/v1/agents",

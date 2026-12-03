@@ -14,17 +14,22 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 const decodeCreate = Schema.decodeUnknownSync(CreateSessionBody)
 
 it.skipIf(!required && !chrome)(
-	"starts in the selected Environment and saves only valid pinned Skills in Sessions and Automations",
+	"keeps a Session draft while choosing or creating workspace resources and validates pinned Skills",
 	{
 		timeout: 75_000,
-		tags: ["acceptance", "browser-session-admission", "browser-environment-handoff"],
+		tags: [
+			"acceptance",
+			"browser-session-admission",
+			"browser-environment-handoff",
+			"browser-session-inline-setup",
+		],
 	},
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to the Chrome executable for this verification.")
 		await Effect.runPromise(
 			Effect.gen(function* () {
 				const { apiFetch } = yield* makeTestServer.pipe(
-					Effect.provideService(IsSupportedAgentModel, () => true),
+					Effect.provideService(IsSupportedAgentModel, (id) => id === "fixture"),
 				)
 				yield* Effect.promise(async () => {
 					const client = new Checkfu({
@@ -75,6 +80,9 @@ it.skipIf(!required && !chrome)(
 						const skillReads: Array<string> = []
 						let sessionPosts = 0
 						let automationPosts = 0
+						let loseAgentResponse = true
+						let refuseAgentRetry = true
+						const agentWrites: Array<{ key: string | null; status: number }> = []
 						const observe: typeof globalThis.fetch = async (input, init) => {
 							const request =
 								typeof input === "object" && "method" in input ? input : new Request(input, init)
@@ -89,12 +97,35 @@ it.skipIf(!required && !chrome)(
 							if (request.method === "POST" && path === "/v1/automations") {
 								automationPosts++
 							}
+							const creatingAgent = request.method === "POST" && path === "/v1/agents"
+							const key = request.headers.get("idempotency-key")
+							if (creatingAgent && !loseAgentResponse && refuseAgentRetry) {
+								refuseAgentRetry = false
+								agentWrites.push({ key, status: 403 })
+								return Response.json(
+									{
+										error: {
+											type: "permission_error",
+											message: "Agent creation was temporarily refused.",
+										},
+									},
+									{ status: 403 },
+								)
+							}
 							const creating = request.method === "POST" && path === "/v1/sessions"
 							if (creating) {
 								sessionPosts++
 							}
 							const body = creating ? decodeCreate(await request.clone().json()) : undefined
 							const response = await apiFetch(input, init)
+							if (creatingAgent) {
+								agentWrites.push({ key, status: response.status })
+								if (response.ok && loseAgentResponse) {
+									loseAgentResponse = false
+									await response.body?.cancel()
+									throw new TypeError("Connection interrupted after the Agent was accepted.")
+								}
+							}
 							if (body !== undefined) {
 								requests.push({ input: body, status: response.status })
 							}
@@ -403,6 +434,105 @@ it.skipIf(!required && !chrome)(
 								await contains("The selected environment is no longer available. Choose another.")
 								expect(await startDisabled()).toBe(true)
 								expect(sessionPosts).toBe(1)
+
+								const nextTitle = "Review tomorrow’s reading list"
+								const nextTask = "Look up the saved sources.\n  Keep the notes in order.\n"
+								await fill("Title", nextTitle)
+								await fill("Task", nextTask)
+								await click("Memory store")
+								await choose("Store", "Shared notes")
+								await click("New agent")
+								await until(
+									() => evaluate<boolean>(`document.activeElement === ${control("Agent name")}`),
+									"keyboard focus on the inline Agent editor",
+								)
+								await click("Cancel")
+								await until(
+									() =>
+										evaluate<boolean>(`document.activeElement?.textContent.trim() === "New agent" &&
+											${control("Agent")}?.value === ${JSON.stringify(agent.id)}`),
+									"return to the unchanged Agent selection after cancel",
+								)
+								expect((await client.agents.list()).data.map(({ id }) => id)).toEqual([agent.id])
+
+								await click("New agent")
+								await fill("Agent name", "Reading list assistant")
+								await fill("Model", "unavailable-review-model")
+								await click("Create agent")
+								await contains('Unsupported model "unavailable-review-model".')
+								expect(await evaluate<string>(`${control("Task")}.value`)).toBe(nextTask)
+								await fill("Model", "fixture")
+								await click("Create agent")
+								await contains("Retry creation to confirm whether it was saved.")
+								expect(
+									await evaluate<boolean>(`[...document.querySelectorAll("button")]
+										.find(button => button.textContent.trim() === "Cancel")?.disabled`),
+								).toBe(true)
+								await click("Retry creating agent")
+								await contains("Agent creation was temporarily refused.")
+								expect(
+									await evaluate<boolean>(`[...document.querySelectorAll("button")]
+										.find(button => button.textContent.trim() === "Cancel")?.disabled`),
+								).toBe(true)
+								await click("Retry creating agent")
+								const newAgent = await until(
+									async () =>
+										(await client.agents.list()).data.find(
+											({ name }) => name === "Reading list assistant",
+										),
+									"the new Agent from an independent API read",
+								)
+								await until(
+									() =>
+										evaluate<boolean>(
+											`${control("Agent")}?.value === ${JSON.stringify(newAgent.id)}`,
+										),
+									"the newly created Agent selected in the draft",
+								)
+								const retries = agentWrites.filter(({ status }) => status !== 400)
+								expect(retries.map(({ status }) => status)).toEqual([201, 403, 201])
+								expect(retries[0]?.key).toBeTruthy()
+								expect(new Set(retries.map(({ key }) => key)).size).toBe(1)
+								expect((await client.agents.list()).data.map(({ id }) => id).sort()).toEqual(
+									[agent.id, newAgent.id].sort(),
+								)
+								expect(await startDisabled()).toBe(true)
+								await click("New environment")
+								await fill("Environment name", "Reading workbench")
+								await click("Create environment")
+								const newEnvironment = await until(
+									async () =>
+										(await client.environments.list()).data.find(
+											({ name }) => name === "Reading workbench",
+										),
+									"the replacement Environment from an independent API read",
+								)
+								await until(
+									() =>
+										evaluate<boolean>(
+											`${control("Environment")}?.value === ${JSON.stringify(newEnvironment.id)}`,
+										),
+									"the newly created Environment selected in the draft",
+								)
+								await click("Start session")
+								const resumed = await until(
+									async () =>
+										(await client.sessions.list()).data.find(({ title }) => title === nextTitle),
+									"the Session started from the preserved draft",
+								)
+								expect(await client.sessions.retrieve(resumed.id)).toMatchObject({
+									title: nextTitle,
+									agent: { id: newAgent.id, version: newAgent.version },
+									environment_id: newEnvironment.id,
+									resources: [{ type: "memory_store", memory_store_id: memory.id }],
+								})
+								expect(
+									(await client.sessions.events.list(resumed.id, { types: ["user.message"] })).data,
+								).toEqual([
+									expect.objectContaining({ content: [{ type: "text", text: nextTask }] }),
+								])
+								expect(requests.map(({ status }) => status)).toEqual([201, 201])
+								expect(sessionPosts).toBe(2)
 							}),
 						)
 					} finally {
