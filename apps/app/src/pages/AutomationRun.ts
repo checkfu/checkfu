@@ -28,6 +28,7 @@ import { AutomationRunFiles } from "./AutomationRunFiles.ts"
 const styles = stylex.create({
 	stack: { display: "grid", gap: space.lg },
 	status: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: space.sm },
+	issue: { flexBasis: "100%" },
 })
 const RunPath = Component.lazy("AutomationRunPath", () =>
 	import("./AutomationRunPath.ts").then(({ AutomationRunPath }) => AutomationRunPath),
@@ -267,6 +268,15 @@ export const AutomationRun = Html.component({
 															.on("click", Message.RefreshStatus())
 															.children("Refresh status"),
 													),
+												statusError === undefined && activity?.issue !== undefined
+													? h.p
+															.attrs({
+																role: "status",
+																"aria-label": "Latest turn issue",
+																...sx(ui.controlHint, styles.issue),
+															})
+															.children(activity.issue)
+													: null,
 											])),
 									...(run.wait === undefined
 										? []

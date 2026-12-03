@@ -1,3 +1,4 @@
+import type { IdleStopReason } from "@checkfu/sdk/Schemas"
 import type { JsonSession, JsonSessionEvent, SessionMessagePreview } from "@checkfu/sdk/client"
 import { Command, Query, UiSchema } from "@effect/ui"
 import { Effect, Option, Queue, Schema, Stream } from "effect"
@@ -100,7 +101,20 @@ const RunSessionStatus = Schema.Literals([
 	"terminated",
 	"archived",
 ])
-const RunSessionActivity = Schema.Struct({ status: RunSessionStatus, captureTurn: Schema.Int })
+const RunSessionActivity = Schema.Struct({
+	status: RunSessionStatus,
+	captureTurn: Schema.Int,
+	issue: Schema.optionalKey(Schema.String),
+})
+const stopIssue = {
+	end_turn: null,
+	interrupted: "Interrupted",
+	retries_exhausted: "Failed after retries",
+	budget_reached: "Model budget limit reached",
+	budget_unavailable: "Model spend could not be confirmed",
+	refusal: "Reply refused",
+	requires_action: null,
+} satisfies Record<IdleStopReason["type"], string | null>
 export class ReadRunSessionStatus extends Query.Service<ReadRunSessionStatus>()(
 	"dashboard/ReadRunSessionStatus",
 	{
@@ -132,11 +146,16 @@ export class ReadRunSessionStatus extends Query.Service<ReadRunSessionStatus>()(
 				switch (event?.type) {
 					case "session.status_running":
 						return { status: "running", captureTurn: 0 }
-					case "session.status_idle":
+					case "session.status_idle": {
+						const reason = event.stop_reason.type
+						const issue =
+							event.stop_details?.type === "refusal" ? stopIssue.refusal : stopIssue[reason]
 						return {
-							status: event.stop_reason.type === "requires_action" ? "waiting" : "idle",
+							status: reason === "requires_action" ? "waiting" : "idle",
 							captureTurn: captureTurnOf(event) ?? 0,
+							...(issue === null ? {} : { issue: `Turn ${event.turn} · ${issue}` }),
 						}
+					}
 					case "session.status_terminated":
 						return { status: "terminated", captureTurn: 0 }
 					case "session.archived":
