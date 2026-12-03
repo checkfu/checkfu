@@ -277,6 +277,25 @@ const triggerPaths = (root: Schema.Json) => {
 
 const decodeSample = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))
 const parseSample = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
+const triggerFieldPicker = (
+	h: Html.H<Message>,
+	id: string,
+	label: string,
+	fields: ReadonlyArray<string>,
+	busy: boolean,
+	pick: (reference: string) => Message,
+) =>
+	Field(h, { id, label }, (attrs) => [
+		Select(h)
+			.attrs(attrs)
+			.value("")
+			.disabled(busy)
+			.on("change", ({ value }) => (value === "" ? undefined : pick(`{{${value}}}`)))
+			.children(
+				h.option.attr("value", "").children("Select a field"),
+				fields.map((field) => h.option.key(field).attr("value", field).children(field)),
+			),
+	])
 const previewLabel: Record<typeof Outcome.Type.verdict, string> = {
 	agent: "Would start agent",
 	ended: "Would skip",
@@ -291,6 +310,8 @@ function stepFields(
 	id: string,
 	node: Node,
 	credentials: ReadonlyArray<CredentialChoice>,
+	fields: ReadonlyArray<string>,
+	busy: boolean,
 ) {
 	const next = successor(node)
 	const update = (changed: Node) => Message.Replace({ id, node: changed })
@@ -367,20 +388,40 @@ function stepFields(
 		const item = node.cases[0]
 		const comparison = item !== undefined && "all" in item.when ? item.when.all[0] : undefined
 		if (item !== undefined && comparison !== undefined) {
+			const setValue = (value: string) =>
+				update({ ...node, cases: [{ ...item, when: { all: [{ ...comparison, value }] } }] })
 			const setOperand = (to: typeof comparison.to) => {
 				const { to: _previous, ...rest } = comparison
 				const updated = to === undefined ? rest : { ...rest, to }
 				return update({ ...node, cases: [{ ...item, when: { all: [updated] } }] })
 			}
 			return [
-				Field(h, { id: `workflow-${id}-value`, label: "Compare" }, (attrs) => [
-					Input(h)
-						.attrs(attrs)
-						.value(comparison.value)
-						.on("input", ({ value }) =>
-							update({ ...node, cases: [{ ...item, when: { all: [{ ...comparison, value }] } }] }),
+				Field(
+					h,
+					{
+						id: `workflow-${id}-value`,
+						label: "Compare",
+						...(fields.length < 2
+							? { description: "Add a sample below to choose a trigger field." }
+							: {}),
+					},
+					(attrs) => [
+						Input(h)
+							.attrs(attrs)
+							.value(comparison.value)
+							.on("input", ({ value }) => setValue(value)),
+					],
+				),
+				fields.length < 2
+					? null
+					: triggerFieldPicker(
+							h,
+							`workflow-${id}-field`,
+							"Choose a trigger field to compare",
+							fields,
+							busy,
+							setValue,
 						),
-				]),
 				Field(h, { id: `workflow-${id}-to`, label: comparison.op }, (attrs) =>
 					typeof comparison.to === "boolean"
 						? [
@@ -637,7 +678,7 @@ const AutomationWorkflow = Html.component({
 												.children(
 													h.strong.children(selected),
 													order !== null
-														? stepFields(h, selected, selectedNode, credentials)
+														? stepFields(h, selected, selectedNode, credentials, fields, model.busy)
 														: h.pre
 																.attrs(sx(styles.detail))
 																.children(JSON.stringify(selectedNode, null, 2)),
@@ -662,7 +703,7 @@ const AutomationWorkflow = Html.component({
 																	? null
 																	: button("Remove", Message.Remove({ id })),
 															),
-														...stepFields(h, id, node, credentials),
+														...stepFields(h, id, node, credentials, fields, model.busy),
 													)
 									}),
 								),
@@ -695,27 +736,13 @@ const AutomationWorkflow = Html.component({
 							(text) => Message.Prompt({ text }),
 							"3",
 						),
-						Field(
+						triggerFieldPicker(
 							h,
-							{
-								id: "workflow-reference",
-								label: "Insert a trigger field in the starting message",
-							},
-							(attrs) => [
-								Select(h)
-									.attrs(attrs)
-									.value("")
-									.disabled(model.busy)
-									.on("change", ({ value }) =>
-										Message.Reference({ reference: value === "" ? "" : `{{${value}}}` }),
-									)
-									.children(
-										h.option.attr("value", "").children("Select a field"),
-										...fields.map((field) =>
-											h.option.key(field).attr("value", field).children(field),
-										),
-									),
-							],
+							"workflow-reference",
+							"Insert a trigger field in the starting message",
+							fields,
+							model.busy,
+							(reference) => Message.Reference({ reference }),
 						),
 						h.h3.attrs(sx(ui.label)).children("Try it"),
 						h.p

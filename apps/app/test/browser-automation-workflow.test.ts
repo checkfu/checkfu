@@ -146,6 +146,18 @@ it.skipIf(!required && !chrome)(
 								)
 								await send("Input.insertText", { text })
 							}
+							const chooseField = (id: string, path: string) =>
+								until(
+									() =>
+										evaluate<boolean>(`(() => {
+										const field = document.getElementById(${JSON.stringify(id)})
+										if (!field || field.disabled || ![...field.options].some(option => option.value === ${JSON.stringify(path)})) return false
+										field.value = ${JSON.stringify(path)}
+										field.dispatchEvent(new Event("change", { bubbles: true }))
+										return true
+									})()`),
+									`choosing ${path} in ${id}`,
+								)
 							const see = (text: string) =>
 								until(
 									() =>
@@ -210,21 +222,15 @@ it.skipIf(!required && !chrome)(
 								() => evaluate<boolean>(`document.getElementById("workflow-yaml") === null`),
 								"applying the workflow YAML",
 							)
-							await fill("workflow-sample", '{"action":"closed","title":"Log in"}')
+							await fill("workflow-sample", '{"request":{"state":"closed"},"title":"Log in"}')
+							await chooseField("workflow-if_1-field", "trigger.body.request.state")
+							expect(
+								await evaluate<string>(`document.getElementById("workflow-if_1-value")?.value`),
+							).toBe("{{trigger.body.request.state}}")
 							await click("Test workflow")
 							await see("Would skip")
-							await fill("workflow-sample", '{"action":"opened","title":"Log in"}')
-							await until(
-								() =>
-									evaluate<boolean>(`(() => {
-								const field = document.getElementById("workflow-reference")
-								if (!field || ![...field.options].some(option => option.value === "trigger.body.title")) return false
-								field.value = "trigger.body.title"
-								field.dispatchEvent(new Event("change", { bubbles: true }))
-								return true
-							})()`),
-								"selecting a field from the typed sample",
-							)
+							await fill("workflow-sample", '{"request":{"state":"opened"},"title":"Log in"}')
+							await chooseField("workflow-reference", "trigger.body.title")
 							await click("Test workflow")
 							await see("Would start agent")
 							await see("Review Log in.Log in")
@@ -235,6 +241,21 @@ it.skipIf(!required && !chrome)(
 								async () => (await client.automations.retrieve(automation.id)).start === "if_1",
 								"the saved workflow",
 							)
+							expect(await client.automations.retrieve(automation.id)).toMatchObject({
+								nodes: {
+									if_1: {
+										cases: [
+											{
+												when: {
+													all: [
+														{ value: "{{trigger.body.request.state}}", op: "equals", to: "opened" },
+													],
+												},
+											},
+										],
+									},
+								},
+							})
 							await click("Run now")
 							await see("Skipped")
 							await until(
