@@ -18,7 +18,7 @@ import {
 	newIdempotencyKey,
 } from "../api.ts"
 import { settled } from "../mutation-receipt.ts"
-import { firingLabel, messageOf } from "../automation-labels.ts"
+import { firingLabel, messageOf, readSchedulePreset } from "../automation-labels.ts"
 import {
 	automationPath,
 	automationRunPath,
@@ -560,6 +560,10 @@ export const Automation = Html.component({
 			const guidance =
 				automation.status === "paused" ? pauseGuidance(automation.pause_reason) : undefined
 			const zone = automation.schedule?.timezone ?? "UTC"
+			const preset =
+				automation.schedule === null
+					? undefined
+					: readSchedulePreset(automation.schedule.expression)
 			const queued = model.queuedRun
 			const endpoint = hrefWith("/integrations", { automation: automation.id })
 			const showRequestedRun = queued !== null && model.edit === null
@@ -671,6 +675,9 @@ export const Automation = Html.component({
 																h.div
 																	.attrs(sx(styles.stack))
 																	.children(
+																		preset === undefined
+																			? null
+																			: h.span.children(`${preset.label} at ${preset.time}`),
 																		h.code
 																			.attrs(sx(ui.code))
 																			.children(automation.schedule.expression),
