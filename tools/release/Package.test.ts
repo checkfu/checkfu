@@ -453,6 +453,7 @@ const writeInstalledReadmeExamples = async (installedSdk: string) => {
 	expect(readme).toBe(await readFile(join(repoRoot, "packages/sdk/README.md"), "utf8"))
 	const metadata = readmeExample(readme, "### Auto-pagination and response metadata (Effect)")
 	const promise = readmeExample(readme, "## Promise / `AsyncIterable` usage")
+	const errors = readmeExample(readme, "### Handling SDK errors")
 	const firstRequest = promise.indexOf("\nconst agent = ")
 	if (firstRequest === -1) {
 		throw new Error("The SDK README has no Promise client startup example.")
@@ -485,6 +486,44 @@ try {
 	if (agent.name !== "README fixture") {
 		throw new Error("The README client did not retrieve the fixture Agent.")
 	}
+} finally {
+	await client.close()
+}
+`,
+	)
+	await writeFile(
+		join(consumer, "ReadmeErrors.mts"),
+		`
+${errors}
+const attempts: Array<string> = []
+const client = new Checkfu({
+	apiKey: "ck_readme",
+	baseUrl: ${JSON.stringify(readmeOrigin)},
+	maxRetries: 0,
+	fetch: async (input, init) => {
+		const pathname = new URL(new Request(input, init).url).pathname
+		attempts.push(pathname)
+		if (pathname === "/v1/agents/agent_missing") {
+			return Response.json(
+				{ type: "error", error: { type: "not_found_error", message: "The Agent was not found." } },
+				{ status: 404, headers: { "request-id": "req_readme_missing" } },
+			)
+		}
+		throw new TypeError("The connection was dropped.")
+	},
+})
+try {
+	const missing = await runRequest(() => client.agents.retrieve("agent_missing"))
+	const invalid = await runRequest(() => client.agents.retrieve("../invalid"))
+	const offline = await runRequest(() => client.agents.retrieve("agent_offline"))
+	const aborted = await runRequest(() =>
+		client.agents.retrieve("agent_aborted", undefined, { signal: AbortSignal.abort() }),
+	)
+	const applicationError = new Error("An application error.")
+	const rethrown = await runRequest(async () => {
+		throw applicationError
+	}).then(() => false, (error: unknown) => error === applicationError)
+	console.log(JSON.stringify({ missing, invalid, offline, aborted, attempts, rethrown }))
 } finally {
 	await client.close()
 }
@@ -569,13 +608,24 @@ it(
 				timeout: 30_000,
 			},
 		)
-		for (const script of ["ReadmeMetadata.mts", "ReadmePromise.mts"]) {
-			await execute(consumerNode, [fileURLToPath(import.meta.resolve("tsx/cli")), script], {
+		const runReadme = (script: string) =>
+			execute(consumerNode, [fileURLToPath(import.meta.resolve("tsx/cli")), script], {
 				cwd: consumer,
 				env: env({ CHECKFU_BASE_URL: readmeOrigin, CHECKFU_API_KEY: "ck_readme" }),
 				timeout: 10_000,
 			})
+		for (const script of ["ReadmeMetadata.mts", "ReadmePromise.mts"]) {
+			await runReadme(script)
 		}
+		const { stdout: sdkErrors } = await runReadme("ReadmeErrors.mts")
+		expect(JSON.parse(sdkErrors)).toEqual({
+			missing: { kind: "status_error", status: 404, requestId: "req_readme_missing" },
+			invalid: { kind: "status_error", status: 400 },
+			offline: { kind: "sdk_error", tag: "APIConnectionError", message: expect.any(String) },
+			aborted: { kind: "sdk_error", tag: "APIUserAbortError", message: expect.any(String) },
+			attempts: ["/v1/agents/agent_missing", "/v1/agents/agent_offline"],
+			rethrown: true,
+		})
 		await execute(
 			consumerNode,
 			[

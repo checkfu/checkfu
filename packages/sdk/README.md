@@ -279,5 +279,30 @@ type JsonAgent = JsonResultOf<Op<"agents.retrieve">>
 ## Retries, idempotency, and errors
 
 - **Retries:** enabled by default (`maxRetries: 2`) with exponential backoff + jitter and `Retry-After` / `Retry-After-Ms` support. Safe retries automatically attach a stable `Idempotency-Key` on `agents.create`, `environments.create`, `sessions.create`, and `sessions.events.send` unless disabled (`autoIdempotencyKey: false`).
-- **Errors:** every error is an Effect `Data.TaggedError` _and_ matches `instanceof` against `Checkfu.CheckfuError`, `Checkfu.APIError`, and status subclasses (`BadRequestError`, `AuthenticationError`, `PermissionDeniedError`, `NotFoundError`, `ConflictError`, `PayloadTooLargeError`, `UnsupportedMediaTypeError`, `UnprocessableEntityError`, `RateLimitError`, `InternalServerError`, `ServiceUnavailableError`, `UnexpectedStatusError`, `APIConnectionError`, `APIConnectionTimeoutError`, `APIUserAbortError`, `PaginationCursorCycleError`, `CheckfuConfigError`).
 - **Security:** refuses non-loopback `http://` base URLs by default (`allowInsecureHttp: true` to opt in) and never follows 3xx redirects with credentials.
+
+### Handling SDK errors
+
+```ts
+import { Checkfu } from "@checkfu/sdk"
+
+async function runRequest<T>(send: () => Promise<T>) {
+	try {
+		return { kind: "success", data: await send() } as const
+	} catch (error) {
+		if (error instanceof Checkfu.APIError) {
+			return { kind: "status_error", status: error.status, requestId: error.requestId } as const
+		}
+		if (error instanceof Checkfu.CheckfuError) {
+			return { kind: "sdk_error", tag: error._tag, message: error.message } as const
+		}
+		throw error
+	}
+}
+```
+
+For example, call `runRequest(() => client.agents.retrieve(agentId))` using an existing client and Agent ID.
+
+Check `Checkfu.APIError` first for status-bearing errors. It matches HTTP failures and request validation failures that carry status 400. A request ID is available when the API supplies one.
+
+`Checkfu.CheckfuError` also matches connection errors, timeouts, canceled requests, invalid client configuration, and pagination errors. The example rethrows exceptions outside the SDK error hierarchy.
