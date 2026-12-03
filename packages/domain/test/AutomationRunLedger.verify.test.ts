@@ -4,6 +4,7 @@ import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { AutomationLedgerInterval } from "./AutomationLedgerInterval.aggregate.ts"
 import { AutomationLedgerRouting } from "./AutomationLedgerRouting.aggregate.ts"
+import { AutomationLedgerMembership } from "./AutomationLedgerMembership.aggregate.ts"
 
 const rules = [
 	"OnlyAnOutstandingRunSettles",
@@ -56,6 +57,35 @@ it.live(
 			expect(report.undone).toEqual([])
 			expect(report.explored.complete).toBe(1)
 			expect(report.explored.outcomes.some(({ kind }) => kind === "records")).toBe(true)
+			expect(report.proof.agreement.differs).toEqual([])
+			expect(report.proof.agreement.compared).toBeGreaterThan(0)
+			yield* Effect.logInfo(Verify.render(report))
+		}).pipe(Effect.provide(NodeServices.layer)),
+	120_000,
+)
+
+const membershipRules = [
+	"SettlementPreservesEveryOtherEligibleIdentifier",
+	"SettlementDoesNotOpenAnotherRoute",
+	"OnlyPendingUnclaimedIdentifiersMayBeClaimed",
+	"ClaimPreservesPendingMembershipAndSealsItsOwnRoute",
+	"AccountingAdvancesExactlyOnSettlement",
+] as const
+
+it.live(
+	"proves membership and route custody across explicit and inherited ledger entries",
+	() =>
+		Effect.gen(function* () {
+			const report = yield* Verify.aggregate(AutomationLedgerMembership, {
+				lock: "./AutomationRunLedger.verify.lock.json",
+				depth: 1,
+				require: { proved: membershipRules },
+			})
+			expect(report.rules.map(({ name, standing }) => [name, standing])).toEqual(
+				membershipRules.map((name) => [name, "proved"]),
+			)
+			expect(report.undone).toEqual([])
+			expect(report.explored.complete).toBe(1)
 			expect(report.proof.agreement.differs).toEqual([])
 			expect(report.proof.agreement.compared).toBeGreaterThan(0)
 			yield* Effect.logInfo(Verify.render(report))
