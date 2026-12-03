@@ -404,7 +404,7 @@ const restartedApprovalCases = AGENT_HARNESSES.filter((harness) => harness !== "
 			id: restartedApprovalCall,
 			input: { text },
 			reply: (answer: string) => {
-				if (answer.includes("archived or deleted")) {
+				if (/archived or deleted|authorization has changed/u.test(answer)) {
 					return "Connection unavailable."
 				}
 				return answer.includes(`echo:${text}`)
@@ -4205,3 +4205,85 @@ describe("credentialed approvals across a Worker restart", () => {
 		},
 	)
 })
+
+it(
+	"requires fresh approvals after replacing the token held by the same credential",
+	{ tags: ["acceptance", "approval-authorization-replacement"], timeout: 480_000 },
+	async () => {
+		const originalToken = `fixture-original-${crypto.randomUUID()}`
+		const replacementToken = `fixture-replacement-${crypto.randomUUID()}`
+		const mcp = await startFakeMcpServer([originalToken, replacementToken], { modern: true })
+		try {
+			const { createResource, apiJson } = helpers()
+			const environment = await createResource("/v1/environments", {
+				name: "Approval replacement workspace",
+			})
+			const vault = await createResource("/v1/vaults", {
+				display_name: "Approval replacement account",
+			})
+			const credentials = `/v1/vaults/${vault.id}/credentials`
+			const credential = await createResource(credentials, {
+				auth: {
+					type: "static_secret",
+					scope: { match: "exact", targets: [mcp.url] },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					token: originalToken,
+				},
+			})
+
+			const pending = []
+			for (const harness of ["pi", "custom"] as const) {
+				const agent = await createResource("/v1/agents", {
+					name: "Review a credentialed call",
+					harness,
+					model: productModels[harness],
+					mcp_servers: [{ type: "url", name: "restart", url: mcp.url }],
+					tools: [
+						{
+							type: "mcp_toolset",
+							mcp_server_name: "restart",
+							default_config: { permission_policy: { type: "always_ask" } },
+						},
+					],
+				})
+				const park = async () => {
+					const session = await createResource("/v1/sessions", {
+						agent: agent.id,
+						environment_id: environment.id,
+						vault_ids: [vault.id],
+						mcp_server_credentials: [{ mcp_server_name: "restart", credential_id: credential.id }],
+					})
+					return parkRestartApproval(harness, session.id)
+				}
+				pending.push({ stale: await park(), park })
+			}
+			expect(mcp.lists).toContain(originalToken)
+			expect(mcp.calls).toHaveLength(0)
+			const changed = await apiJson(`${credentials}/${credential.id}`, {
+				method: "POST",
+				body: { token: replacementToken },
+			})
+			expect(changed).toMatchObject({ status: 200, body: { id: credential.id } })
+
+			const stage = worker.stage
+			await worker.halt()
+			worker = await startHarnesses(stage)
+
+			for (const { stale } of pending) {
+				const results = await replayRestartApproval(stale)
+				expect(results).toMatchObject([{ tool_use_id: stale.action, is_error: true }])
+				expect(results[0]?.content?.[0]?.text).toContain("authorization has changed")
+				expect(mcp.calls).toHaveLength(0)
+			}
+			for (const { park } of pending) {
+				const fresh = await park()
+				expect(await replayRestartApproval(fresh)).toMatchObject([
+					{ tool_use_id: fresh.action, is_error: false },
+				])
+			}
+			expect(mcp.calls.map(({ token }) => token)).toEqual([replacementToken, replacementToken])
+		} finally {
+			await mcp.close()
+		}
+	},
+)

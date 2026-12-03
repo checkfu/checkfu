@@ -2401,6 +2401,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Authenticated HTTP, production Workers and durable storage, including host dispatch for custom harnesses. Independent upstream counts prove one effect on duplicate approval replay and no revoked credential traffic.",
 	},
 	{
+		id: "approval-authorization-replacement",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise: "Refuse a parked approval after replacing the bound authorization",
+		surfaces: ["api"],
+		notApplicable: "The test restarts the Worker and checks dispatch at the upstream boundary.",
+		boundary:
+			"Authenticated HTTP, native durable storage and direct and managed tool dispatch. A bound credential is replaced while both approvals are parked. Independent provider counts verify zero stale calls and one call per fresh approval.",
+	},
+	{
 		id: "deepseek-turn-executor",
 		group: "provider-turns",
 		file: suite.turnExecutors,
