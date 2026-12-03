@@ -12,6 +12,7 @@ const sections = [
 	["/agents", "Agents", "Agents"],
 	["/environments", "Environments", "Environments"],
 	["/automations", "Automations", "Automations"],
+	["/files", "Files", "Files"],
 	["/artifacts", "Artifacts", "Artifacts"],
 	["/memory-stores", "Memory", "Memory"],
 	["/vaults", "Vaults", "Vaults"],
@@ -20,7 +21,7 @@ const sections = [
 ] as const
 
 it.skipIf(!required && !chrome)(
-	"opens every dashboard section from the visible narrow navigation",
+	"keeps the narrow header compact and opens every dashboard section through the disclosed navigation",
 	{ timeout: 75_000, tags: ["acceptance", "browser-narrow-navigation"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to run the navigation journey.")
@@ -43,12 +44,79 @@ it.skipIf(!required && !chrome)(
 							await enterDashboardKey(browser, TEST_API_KEY)
 							await evaluate<void>(`document.querySelector('button[type="submit"]').click()`)
 							const mainNavigation = 'nav[aria-label="Main"]'
+							const menuButton = 'button[aria-controls="dashboard-navigation"]'
 							await until(
 								() =>
 									evaluate<boolean>(`!!document.querySelector(${JSON.stringify(mainNavigation)})`),
 								"the signed-in dashboard navigation",
 							)
+							const collapsed = () =>
+								until(
+									() =>
+										evaluate<boolean>(`(() => {
+										const nav = document.querySelector(${JSON.stringify(mainNavigation)})
+										const toggle = document.querySelector(${JSON.stringify(menuButton)})
+										return toggle?.textContent.trim() === "Menu" &&
+											toggle.getAttribute("aria-expanded") === "false" &&
+											nav?.getBoundingClientRect().height === 0 &&
+											toggle.closest("aside").getBoundingClientRect().height < 80
+									})()`),
+									"the compact navigation with its links collapsed",
+								)
+							await collapsed()
+							await evaluate(`document.querySelector(${JSON.stringify(menuButton)}).focus()`)
+							const key = async (code: string, virtualCode: number) => {
+								await send("Input.dispatchKeyEvent", {
+									type: "keyDown",
+									key: code,
+									code,
+									windowsVirtualKeyCode: virtualCode,
+									...(code === "Enter" ? { text: "\r" } : {}),
+								})
+								await send("Input.dispatchKeyEvent", {
+									type: "keyUp",
+									key: code,
+									code,
+									windowsVirtualKeyCode: virtualCode,
+								})
+							}
+							await key("Enter", 13)
+							await until(
+								() =>
+									evaluate<boolean>(`document.querySelector(${JSON.stringify(menuButton)})
+									?.getAttribute("aria-expanded") === "true"`),
+								"the keyboard opens main navigation",
+							)
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+										const icons = [...document.querySelectorAll('#dashboard-navigation svg use')]
+										return icons.length === ${sections.length} &&
+											icons.every(icon => icon.getBBox().width > 0 && icon.getBBox().height > 0)
+									})()`),
+								"each navigation icon renders",
+							)
+							await key("Tab", 9)
+							expect(await evaluate<string>("document.activeElement.textContent.trim()")).toBe(
+								"Sessions",
+							)
+							await key("Escape", 27)
+							await collapsed()
+							await until(
+								() =>
+									evaluate<boolean>(
+										`document.activeElement.matches(${JSON.stringify(menuButton)})`,
+									),
+								"Escape returns focus to the menu button",
+							)
 							for (const [route, label, heading] of sections) {
+								await evaluate(`document.querySelector(${JSON.stringify(menuButton)}).click()`)
+								await until(
+									() =>
+										evaluate<boolean>(`document.querySelector(${JSON.stringify(mainNavigation)})
+										.getBoundingClientRect().height > 0`),
+									"the menu displays the navigation links",
+								)
 								const area = await evaluate<{
 									label: string
 									left: number
@@ -89,20 +157,23 @@ it.skipIf(!required && !chrome)(
 									})()`),
 									label + " to open and mark its own link active",
 								)
+								await collapsed()
 							}
 							await viewport(1200)
 							const desktop = await evaluate<{
 								column: boolean
 								active: string
+								menuVisible: boolean
 							}>(`(() => {
 								const nav = document.querySelector(${JSON.stringify(mainNavigation)})
 								const links = nav.querySelectorAll('a')
 								return {
 									column: links[0].getBoundingClientRect().top < links[1].getBoundingClientRect().top,
 									active: nav.querySelector('[aria-current=page]').textContent.trim(),
+									menuVisible: document.querySelector(${JSON.stringify(menuButton)}).getBoundingClientRect().width > 0,
 								}
 							})()`)
-							expect(desktop).toEqual({ column: true, active: "Webhooks" })
+							expect(desktop).toEqual({ column: true, active: "Webhooks", menuVisible: false })
 						}),
 					),
 				)
