@@ -9,16 +9,20 @@ export const toolPauseExample = {
 	preamble: "I’ll check the library catalog.",
 	result: "River Maps is on shelf 7.",
 	reply: "River Maps is available on shelf 7.",
+	unavailable: "Check whether Field Notes is available.",
 	call: { id: "catalog-request", name: "read_catalog", arguments: { title: "River Maps" } },
 }
 
 export const startToolPauseFixture = async (signal: AbortSignal) => {
-	const { setup, setupReply, preamble, result, reply, call } = toolPauseExample
+	const { setup, setupReply, preamble, result, reply, unavailable, call } = toolPauseExample
 	const requestTool = Promise.withResolvers<void>()
 	const finishReply = Promise.withResolvers<void>()
 	const harness = await startScriptedCustomHarnessServer(({ input, step, tool_results }) => {
 		if (input === setup) {
 			return { version: 1, type: "reply", text: setupReply }
+		}
+		if (input === unavailable) {
+			return { version: 1, type: "error" }
 		}
 		return {
 			frames: (async function* () {

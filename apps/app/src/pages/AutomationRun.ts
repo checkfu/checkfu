@@ -1,5 +1,6 @@
 import { Chip, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout } from "@checkfu/ui/controls"
+import type { IdleStopReason } from "@checkfu/sdk/Schemas"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
@@ -31,6 +32,7 @@ const AutomationRunFiles = Component.lazy("AutomationRunFiles", () =>
 const styles = stylex.create({
 	stack: { display: "grid", gap: space.lg },
 	status: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: space.sm },
+	issue: { flexBasis: "100%" },
 	files: { border: `1px solid ${color.border}`, borderRadius: radius.lg, padding: space.xl },
 	summary: { cursor: "pointer", fontSize: font.sm, fontWeight: 500 },
 	fileBody: { paddingTop: space.lg },
@@ -50,7 +52,11 @@ const SessionStatus = Schema.Literals([
 	"terminated",
 	"archived",
 ])
-const SessionActivity = Schema.Struct({ status: SessionStatus, captureTurn: Schema.Int })
+const SessionActivity = Schema.Struct({
+	status: SessionStatus,
+	captureTurn: Schema.Int,
+	issue: Schema.optionalKey(Schema.String),
+})
 const statusBadge = {
 	starting: ["Starting", "blue"],
 	running: ["Running", "blue"],
@@ -59,6 +65,15 @@ const statusBadge = {
 	terminated: ["Terminated", "red"],
 	archived: ["Archived", "gray"],
 } as const
+const stopIssue = {
+	end_turn: null,
+	interrupted: "Interrupted",
+	retries_exhausted: "Failed after retries",
+	budget_reached: "Model budget limit reached",
+	budget_unavailable: "Model spend could not be confirmed",
+	refusal: "Reply refused",
+	requires_action: null,
+} satisfies Record<IdleStopReason["type"], string | null>
 
 class ReadRunSessionStatus extends Query.Service<ReadRunSessionStatus>()(
 	"dashboard/ReadRunSessionStatus",
@@ -91,11 +106,16 @@ class ReadRunSessionStatus extends Query.Service<ReadRunSessionStatus>()(
 				switch (event?.type) {
 					case "session.status_running":
 						return { status: "running", captureTurn: 0 }
-					case "session.status_idle":
+					case "session.status_idle": {
+						const reason = event.stop_reason.type
+						const issue =
+							event.stop_details?.type === "refusal" ? stopIssue.refusal : stopIssue[reason]
 						return {
-							status: event.stop_reason.type === "requires_action" ? "waiting" : "idle",
+							status: reason === "requires_action" ? "waiting" : "idle",
 							captureTurn: captureTurnOf(event) ?? 0,
+							...(issue === null ? {} : { issue: `Turn ${event.turn} · ${issue}` }),
 						}
+					}
 					case "session.status_terminated":
 						return { status: "terminated", captureTurn: 0 }
 					case "session.archived":
@@ -293,6 +313,15 @@ export const AutomationRun = Html.component({
 															.on("click", Message.RefreshStatus())
 															.children("Refresh status"),
 													),
+												statusError === undefined && activity?.issue !== undefined
+													? h.p
+															.attrs({
+																role: "status",
+																"aria-label": "Latest turn issue",
+																...sx(ui.controlHint, styles.issue),
+															})
+															.children(activity.issue)
+													: null,
 											])),
 									...Description(h, "Agent", [
 										link(

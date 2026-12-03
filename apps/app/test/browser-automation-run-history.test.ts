@@ -459,14 +459,14 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
-	"follows a live Automation Session through a tool pause and SDK result without reloading",
+	"follows a live Automation Session through a tool pause, SDK result, and later failed turn",
 	{ timeout: 420_000, tags: ["acceptance", "browser-automation-run-session-status"] },
 	async ({ signal }) => {
 		assert.ok(chrome)
 		const fixture = await startToolPauseFixture(signal)
 		const owner = new Checkfu({ baseUrl: fixture.baseUrl, apiKey: WORKERD_API_KEY })
 		try {
-			const { task, result, reply } = toolPauseExample
+			const { task, result, reply, unavailable } = toolPauseExample
 			const automation = await owner.waitForPending(
 				await owner.automations.create(
 					{
@@ -538,6 +538,33 @@ it.skipIf(!required && !chrome)(
 						expect(events.filter(({ type }) => type === "agent.message")).toMatchObject([
 							{ content: [{ text: reply }] },
 						])
+						const issue = () =>
+							evaluate<string | null>(
+								`document.querySelector('[aria-label="Latest turn issue"]')?.textContent.trim() ?? null`,
+							)
+						expect(await issue()).toBeNull()
+						await owner.sessions.events.send(session, {
+							events: [{ type: "user.message", content: [{ type: "text", text: unavailable }] }],
+						})
+						await until(async () => {
+							const events = await fixture.listAllEvents(session)
+							return events.find(
+								(event) =>
+									event.type === "session.status_idle" &&
+									event.turn === 2 &&
+									event.stop_reason?.type === "retries_exhausted",
+							)
+						}, "the persisted later turn's exhausted retries")
+						expect(fixture.calls.some(({ input }) => input === unavailable)).toBe(true)
+						await evaluate(
+							`Array.from(document.querySelectorAll('button')).find((button) => button.textContent === 'Refresh status').click()`,
+						)
+						await until(
+							() => issue().then((text) => text === "Turn 2 · Failed after retries"),
+							"the exact latest turn issue on the run page",
+						)
+						await seeStatus("Idle")
+						expect(await evaluate<number>("performance.timeOrigin")).toBe(page)
 					}),
 				WORKERD_API_KEY,
 			)
