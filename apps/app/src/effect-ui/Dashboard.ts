@@ -5,7 +5,7 @@ import { shellStyles } from "@checkfu/ui/shell-styles"
 import { sx } from "@checkfu/ui/sx"
 import { STORAGE_KEY } from "@checkfu/ui/theme-script"
 import { Command, Component, Head, Query, Router, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -94,6 +94,7 @@ const NewEnvironment = Component.lazy("NewEnvironment", () =>
 
 const Theme = Schema.Literals(["light", "dark"])
 const SessionCheck = Schema.Struct({ visit: Schema.Int, signedIn: Schema.Boolean })
+const NavigationToggle = Html.ref("Dashboard.navigationToggle", "button")
 
 const DashboardMessage = UiSchema.TaggedEnum({
 	ChangedRoute: { route: DashboardRoute },
@@ -104,6 +105,8 @@ const DashboardMessage = UiSchema.TaggedEnum({
 	SucceededSignOut: {},
 	FailedSignOut: { message: Schema.String },
 	ClickedTheme: {},
+	ToggledNavigation: {},
+	ClosedNavigation: {},
 })
 
 class DashboardSession extends Query.Service<DashboardSession>()("dashboard/DashboardSession", {
@@ -173,38 +176,31 @@ class ReturnToSignIn extends Command.Service<ReturnToSignIn>()("dashboard/Return
 }
 
 const sidebar = [
-	{ href: "/sessions", title: "Sessions", glyph: "M4 5h16v10h-7l-4 4v-4H4z" },
-	{ href: "/agents", title: "Agents", glyph: "M8 4h8m-4 0v4M4 8h16v12H4zM8 12h.1m7.9 0h.1M8 16h8" },
+	{ href: "/sessions", title: "Sessions" },
+	{ href: "/agents", title: "Agents" },
 	{
 		href: "/environments",
 		title: "Environments",
-		glyph: "m12 3 9 5v8l-9 5-9-5V8zm0 9 9-4m-9 4-9-4m9 4v9",
 	},
 	{
 		href: "/automations",
 		title: "Automations",
-		glyph: "M5 5h14v14H5zM5 9h14M9 3v4m6-4v4m-3 4v3h3",
 	},
-	{ href: "/files", title: "Files", glyph: "M6 3h8l4 4v14H6zM14 3v5h4M9 13h6m-6 4h6" },
-	{ href: "/artifacts", title: "Artifacts", glyph: "M4 7v13h11M8 4h12v13H8zM11 8h6m-6 4h6" },
+	{ href: "/files", title: "Files" },
+	{ href: "/artifacts", title: "Artifacts" },
 	{
 		href: "/memory-stores",
 		title: "Memory",
-		glyph:
-			"M4 7v10c0 2 4 3 8 3s8-1 8-3V7M4 12c0 2 4 3 8 3s8-1 8-3M4 7c0-2 4-3 8-3s8 1 8 3-4 3-8 3-8-1-8-3z",
 	},
-	{ href: "/vaults", title: "Vaults", glyph: "M14 10a5 5 0 1 0-5 5H4v4h4v-2h3v-3m4-8h.01" },
+	{ href: "/vaults", title: "Vaults" },
 	{
 		href: "/integrations",
 		destination: hrefWith("/integrations", { view: "catalog" }),
 		title: "Integrations",
-		glyph: "M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0V8zm6 9v4",
 	},
 	{
 		href: "/webhooks",
 		title: "Webhooks",
-		glyph:
-			"M8 8h8m2 4-4 6m-4 0-4-6m5-6a2 2 0 1 1-4 0 2 2 0 0 1 4 0zm10 4a2 2 0 1 1-4 0 2 2 0 0 1 4 0zm-8 9a2 2 0 1 1-4 0 2 2 0 0 1 4 0z",
 	},
 ]
 
@@ -214,19 +210,17 @@ const sidebarGroups = [
 	{ label: "Connections", entries: sidebar.slice(8) },
 ]
 const styles = stylex.create({ logo: { height: 22, width: "auto", display: "block" } })
-const icon = <M>(h: Html.H<M>, path: string) =>
-	h.svg
-		.attrs({
-			viewBox: "0 0 24 24",
-			fill: "none",
-			stroke: "currentColor",
-			"stroke-width": "1.8",
-			"stroke-linejoin": "round",
-			"stroke-linecap": "round",
-			"aria-hidden": "true",
-			...sx(ui.icon),
-		})
-		.children(h.path.attr("d", path))
+const icon = <M>(h: Html.H<M>) =>
+	h.svg.attrs({
+		viewBox: "0 0 24 24",
+		fill: "none",
+		stroke: "currentColor",
+		"stroke-width": "1.8",
+		"stroke-linejoin": "round",
+		"stroke-linecap": "round",
+		"aria-hidden": "true",
+		...sx(ui.icon),
+	})
 
 const kindByRoute = {
 	Agents: "agents",
@@ -260,6 +254,7 @@ export const Dashboard = Html.component({
 		sessionEnded: Schema.Boolean,
 		visitedArtifact: Schema.Boolean,
 		signOutError: Schema.NullOr(Schema.String),
+		navigationOpen: Schema.Boolean,
 	}),
 	message: DashboardMessage,
 	restore: false,
@@ -287,6 +282,7 @@ export const Dashboard = Html.component({
 			sessionEnded: false,
 			visitedArtifact: props.route._tag === "ArtifactDetail",
 			signOutError: null,
+			navigationOpen: false,
 		}),
 		subscriptions: ({ model }) => [
 			Router.subscription(DashboardRoute, model.route, (route) =>
@@ -305,6 +301,7 @@ export const Dashboard = Html.component({
 					sessionEnded: false,
 					webhookOperation: samePath ? $.model.webhookOperation : "idle",
 					visitedArtifact: $.model.visitedArtifact || route._tag === "ArtifactDetail",
+					navigationOpen: false,
 				})
 			},
 			CheckedSession: ($, { check }) => {
@@ -357,6 +354,11 @@ export const Dashboard = Html.component({
 				const theme = $.model.theme === "dark" ? "light" : "dark"
 				return $.evolve({ theme }).run(ApplyTheme.make({ theme }))
 			},
+			ToggledNavigation: ($) => $.evolve({ navigationOpen: !$.model.navigationOpen }),
+			ClosedNavigation: ($) =>
+				$.evolve({ navigationOpen: false }).run(
+					HtmlCommand.focus(NavigationToggle, () => Component.noop),
+				),
 		},
 		view: (
 			h,
@@ -369,6 +371,7 @@ export const Dashboard = Html.component({
 				sessionEnded,
 				signOutError,
 				visitedArtifact,
+				navigationOpen,
 			},
 		) => {
 			const fallback = (result: AsyncResult.AsyncResult<unknown, unknown>) =>
@@ -563,56 +566,83 @@ export const Dashboard = Html.component({
 			}
 			return h.div.attrs(sx(shellStyles.root)).children(
 				h.a.attrs({ href: "#dashboard-main", ...sx(shellStyles.skip) }).children("Skip to content"),
-				h.aside.attrs(sx(shellStyles.sidebar)).children(
-					h.div
-						.attrs(sx(shellStyles.brand))
-						.children(
+				h.aside
+					.attrs(sx(shellStyles.sidebar))
+					.on("keydown", ({ key }) =>
+						navigationOpen && key === "Escape" ? DashboardMessage.ClosedNavigation() : undefined,
+					)
+					.children(
+						h.div.attrs(sx(shellStyles.brand)).children(
 							h.a
 								.attrs({ href: "/sessions", "aria-label": "Checkfu home" })
 								.children(Logo(h, styles.logo)),
+							Button(h, { size: "sm", variant: "outline", style: shellStyles.navigationToggle })
+								.ref(NavigationToggle)
+								.attrs({
+									"aria-controls": "dashboard-navigation",
+									"aria-expanded": String(navigationOpen),
+								})
+								.on("click", DashboardMessage.ToggledNavigation())
+								.children("Menu"),
 						),
-					h.nav.attrs({ "aria-label": "Main", ...sx(shellStyles.nav) }).children(
-						sidebarGroups.map(({ label, entries }) =>
-							h.div
-								.key(label)
-								.attrs({ role: "group", "aria-label": label, ...sx(shellStyles.group) })
-								.children(
-									h.span
-										.attrs({ "aria-hidden": "true", ...sx(shellStyles.groupLabel) })
-										.children(label),
-									entries.map(({ href, destination, title, glyph }) => {
-										const current = active === href || active.startsWith(`${href}/`)
-										return h.a
-											.key(href)
-											.attrs({
-												href: destination ?? href,
-												"aria-current": current ? "page" : undefined,
-												...sx(shellStyles.link, current && shellStyles.current),
-											})
-											.children(icon(h, glyph), title)
-									}),
-								),
-						),
-					),
-					h.div.attrs(sx(shellStyles.footer)).children(
-						Button(h, { variant: "ghost", size: "icon-sm" })
-							.attr("aria-label", `Switch to ${nextTheme} theme`)
-							.on("click", DashboardMessage.ClickedTheme())
+						h.nav
+							.attrs({
+								id: "dashboard-navigation",
+								"aria-label": "Main",
+								...sx(shellStyles.nav, navigationOpen && shellStyles.navOpen),
+							})
 							.children(
-								icon(
-									h,
-									theme === "dark"
-										? "M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0-4v2m0 14v2M3 12h2m14 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"
-										: "M20 15a8 8 0 0 1-11-11 9 9 0 1 0 11 11z",
+								sidebarGroups.map(({ label, entries }) =>
+									h.div
+										.key(label)
+										.attrs({ role: "group", "aria-label": label, ...sx(shellStyles.group) })
+										.children(
+											h.span
+												.attrs({ "aria-hidden": "true", ...sx(shellStyles.groupLabel) })
+												.children(label),
+											entries.map(({ href, destination, title }) => {
+												const current = active === href || active.startsWith(`${href}/`)
+												return h.a
+													.key(href)
+													.attrs({
+														href: destination ?? href,
+														"aria-current": current ? "page" : undefined,
+														...sx(shellStyles.link, current && shellStyles.current),
+													})
+													.children(
+														icon(h).children(
+															h.use.attr(
+																"href",
+																`/assets/dashboard-navigation.svg#${href.slice(1)}`,
+															),
+														),
+														title,
+													)
+											}),
+										),
 								),
 							),
-						Button(h, { variant: "ghost", size: "icon-sm" })
-							.attr("aria-label", "Sign out")
-							.disabled(h.isRunning(EndSession))
-							.on("click", DashboardMessage.ClickedSignOut())
-							.children(icon(h, "M10 5H5v14h5m-1-7h12m-4-4 4 4-4 4")),
+						h.div.attrs(sx(shellStyles.footer)).children(
+							Button(h, { variant: "ghost", size: "icon-sm" })
+								.attr("aria-label", `Switch to ${nextTheme} theme`)
+								.on("click", DashboardMessage.ClickedTheme())
+								.children(
+									icon(h).children(
+										h.path.attr(
+											"d",
+											theme === "dark"
+												? "M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0-4v2m0 14v2M3 12h2m14 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"
+												: "M20 15a8 8 0 0 1-11-11 9 9 0 1 0 11 11z",
+										),
+									),
+								),
+							Button(h, { variant: "ghost", size: "icon-sm" })
+								.attr("aria-label", "Sign out")
+								.disabled(h.isRunning(EndSession))
+								.on("click", DashboardMessage.ClickedSignOut())
+								.children(icon(h).children(h.path.attr("d", "M10 5H5v14h5m-1-7h12m-4-4 4 4-4 4"))),
+						),
 					),
-				),
 				h.main.attrs({ id: "dashboard-main", tabindex: "-1", ...sx(shellStyles.main) }).children(
 					signOutError === null ? null : Callout(h, "error", [signOutError]),
 					(!ready && !recoveringWebhook) || AsyncResult.isFailure(session) ? sessionStatus() : null,
