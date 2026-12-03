@@ -237,19 +237,33 @@ describe("coding through real clients and native Workers", () => {
 					expect(await inspect(id)).toEqual(current)
 					expect(await inspect(id, 1)).toEqual(pinned)
 				}
+				type SessionList = { readonly data: ReadonlyArray<{ readonly id: string }> }
+				const listPath = "/v1/sessions?limit=100"
+				const before = await pollResourceReady<SessionList>(listPath)
+				await expect(
+					clients.yaml.create([{ type: "skill", artifact_id: id, version: 2 }]),
+				).rejects.toThrow(/SKILL\.md.*YAML frontmatter/iu)
+
+				const created = await clients.yaml.create([{ type: "skill", artifact_id: id, version: 1 }])
+				const indexed = await pollResourceReady<SessionList>(listPath, (page) =>
+					page.data.some(({ id }) => id === created.id),
+				)
+				expect(indexed.data.map(({ id }) => id).toSorted()).toEqual(
+					[...before.data.map(({ id }) => id), created.id].toSorted(),
+				)
+				const saved = await pollResourceReady<{ resources: unknown }>(`/v1/sessions/${created.id}`)
+				expect(saved.resources).toEqual([
+					expect.objectContaining({
+						type: "skill",
+						artifact_id: id,
+						version: 1,
+						mount_path: "/mnt/skills/review-notes",
+					}),
+				])
+				expect((await mcp.getSession(created.id)).resources).toEqual(saved.resources)
 			} finally {
 				await mcp.close()
 			}
-			const created = await clients.yaml.create([{ type: "skill", artifact_id: id, version: 1 }])
-			const session = await pollResourceReady<{ resources: unknown }>(`/v1/sessions/${created.id}`)
-			expect(session.resources).toEqual([
-				expect.objectContaining({
-					type: "skill",
-					artifact_id: id,
-					version: 1,
-					mount_path: "/mnt/skills/review-notes",
-				}),
-			])
 		},
 	)
 	for (const surface of ["sdk", "cli", "yaml", "mcp"] as const) {

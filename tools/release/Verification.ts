@@ -1515,10 +1515,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		feature: "skill-inspection",
 		group: "coding-sdk-mcp",
 		file: suite.codingClients,
-		promise: "Inspect the current and pinned Skill and mount the valid version from YAML",
+		promise: "Inspect the current and pinned Skill, then admit only the valid version from YAML",
 		surfaces: ["api", "sdk", "cli", "mcp", "yaml"],
 		boundary:
-			"Native Workerd API, installed SDK and CLI packages, and a real MCP Worker. Exact invalid and valid results across clients, and an independent read of the pinned Skill admitted from YAML.",
+			"Native Workerd, installed SDK and CLI, and a real MCP Worker. YAML refuses the malformed current Skill and creates exactly one Session with the older pin. Independent API and MCP reads verify the stored mount.",
 		usesPackageCandidates: true,
 	},
 	{

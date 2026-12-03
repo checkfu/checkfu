@@ -582,6 +582,8 @@ export const codingMcpClient = async (
 				path: { artifact_id },
 				...(version === undefined ? {} : { query: { version } }),
 			}),
+		getSession: (session_id: string) =>
+			call<SessionPage["data"][number]>("sessions_getSession", { path: { session_id } }),
 		searchFiles: (query: FileNameQuery) => call<FilePage>("files_listFiles", { query }),
 		createAgent: async (body: CreateAgentBody) => {
 			const { tools } = await client.listTools()
