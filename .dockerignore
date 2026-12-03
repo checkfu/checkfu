@@ -14,6 +14,9 @@ packages/*/**
 !packages/native-harness/src/
 !packages/native-harness/src/**
 !packages/native-harness/antigravity-requirements.txt
+!packages/sdk/src/
+packages/sdk/src/**
+!packages/sdk/src/Limits.ts
 !tools/
 !tools/*/
 tools/*/**

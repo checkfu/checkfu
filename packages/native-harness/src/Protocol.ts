@@ -1,3 +1,4 @@
+import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import * as Schema from "effect/Schema"
 
 export const NATIVE_HARNESS_PORT = 8080
@@ -101,6 +102,18 @@ export const NativeStepResult = Schema.Union([
 	Schema.Struct({ type: Schema.Literal("tool_call"), ...ToolCallFields }),
 ])
 export type NativeStepResult = typeof NativeStepResult.Type
+
+const encodeResult = Schema.encodeExit(Schema.fromJsonString(NativeStepResult))
+
+export const encodeNativeStepResult = (result: NativeStepResult) => {
+	if (result.type !== "reply" || result.text.length <= MAX_MESSAGE_TEXT_LENGTH) {
+		return encodeResult(result)
+	}
+	// Keep the first code point beyond the visible limit so the receiver can detect truncation.
+	const overflow = result.text.codePointAt(MAX_MESSAGE_TEXT_LENGTH) ?? 0
+	const end = MAX_MESSAGE_TEXT_LENGTH + (overflow > 0xff_ff ? 2 : 1)
+	return encodeResult({ type: "reply", text: result.text.slice(0, end) })
+}
 
 export const NativeTranscriptKey = Schema.Struct({
 	projectKey: NonEmpty,
