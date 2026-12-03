@@ -322,6 +322,7 @@ export const makePiDurableTestLayer = (
 		vaults,
 		harnessSessions = (sessions) => sessions,
 		artifactDatabase = makeArtifactDatabaseMemory(),
+		dataThrottleNow,
 		beforePrepare,
 		interruptTimeout = "50 millis",
 		mcpTools,
@@ -335,6 +336,7 @@ export const makePiDurableTestLayer = (
 		readonly executionEnv?: ExecutionEnv
 		readonly vaults?: typeof VaultsTestLive
 		readonly artifactDatabase?: ReturnType<typeof makeArtifactDatabaseMemory>
+		readonly dataThrottleNow?: Effect.Effect<number>
 		readonly harnessSessions?: (sessions: Session["Service"]) => Session["Service"]
 		readonly beforePrepare?: (turn: number) => Effect.Effect<void>
 		readonly interruptTimeout?: Duration.Input
@@ -894,7 +896,7 @@ export const makePiDurableTestLayer = (
 
 	const artifactStore = makeArtifactStoreMemory()
 	const fileStore = makeFileStoreMemory()
-	const dataThrottle = makeDataThrottleMemory()
+	const dataThrottle = makeDataThrottleMemory(dataThrottleNow)
 	const listingMemory = makeListingStoreMemory()
 	const listingStore = listingMemory.layer
 	const WebhooksLive = Webhooks.layer(WebhooksHandlersLive.pipe(Layer.provide(listingStore)))
