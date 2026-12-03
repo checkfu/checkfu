@@ -63,6 +63,9 @@ const PAGE_STATE = `JSON.stringify({
 	main: document.querySelector("main")?.innerText.slice(0, 1000) ?? null,
 })`
 
+const redactSigningSecrets = (text: string) =>
+	text.replaceAll(/whsec_[\w+/=-]+/gu, "[signing secret]")
+
 const requestOf = (value: unknown) =>
 	typeof value === "object" &&
 	value !== null &&
@@ -223,12 +226,13 @@ export const openDevtools = async (url: string) => {
 		evaluate,
 		// Where the page stopped: its URL and text, the requests it is still waiting on, and its errors.
 		pageState: async () => {
-			const page = await evaluate<string>(PAGE_STATE).catch(String)
+			const page = redactSigningSecrets(await evaluate<string>(PAGE_STATE).catch(String))
 			const now = performance.now()
 			const pending = [...unanswered.values()].map(
 				({ url, at }) => `${pathOf(url)} for ${Math.round(now - at)} ms`,
 			)
-			return `Page: ${page}\nUnanswered requests: ${JSON.stringify(pending)}\nPage errors: ${JSON.stringify(errors.slice(-5))}`
+			const pageErrors = redactSigningSecrets(JSON.stringify(errors.slice(-5)))
+			return `Page: ${page}\nUnanswered requests: ${JSON.stringify(pending)}\nPage errors: ${pageErrors}`
 		},
 		close: () => socket.close(),
 	}

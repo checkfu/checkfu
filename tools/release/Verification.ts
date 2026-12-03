@@ -307,10 +307,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browserOutboundWebhook,
 		promise:
-			"Recover the signing secret after a lost rotation reply and a throttled retry, then verify the next delivery with both secrets",
+			"Recover the signing secret after a lost rotation reply, a throttled retry, and renewed sign-in, then verify the next delivery with both secrets",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome, production HTTP and domain handlers, an independent endpoint read, and signature checks on the observed receiver request. Reload keeps the expiry visible without revealing the secret.",
+			"Chrome, two-tab Dashboard sign-in, production HTTP and domain handlers, an independent endpoint read, and signature checks on the observed receiver request. Reload keeps the expiry visible without revealing the secret.",
 		notApplicable:
 			"This journey exercises the dashboard confirmation and one-time signing secret receipt",
 	},

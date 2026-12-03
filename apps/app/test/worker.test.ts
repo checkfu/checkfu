@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto"
 import { THEME_SCRIPT } from "@checkfu/ui/theme-script"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { DASHBOARD_SCOPE_HEADER, DASHBOARD_SCOPE_REQUEST } from "../session-scope.ts"
 import worker from "../worker.ts"
 
 const KEY = "sk-test"
@@ -107,6 +108,85 @@ describe("app worker", () => {
 		expect(forwarded?.headers.get("authorization")).toBe(`Bearer ${KEY}`)
 		expect(forwarded?.headers.get("x-api-key")).toBeNull()
 		expect(forwarded?.headers.get("cookie")).toBeNull()
+	})
+
+	it("accepts a rotation scope through renewed sign-in only for the original endpoint, deployment and key", async () => {
+		const { env, seen } = makeEnv()
+		const deployment = { ...env, CHECKFU_PUBLIC_API_URL: "https://api.example" }
+		const webhookPath = "/v1/webhooks/whe_fixture"
+		const scopeFor = async (cookie: string) =>
+			(
+				await worker.fetch(
+					new Request(`${ORIGIN}${webhookPath}`, {
+						headers: { cookie, [DASHBOARD_SCOPE_HEADER]: DASHBOARD_SCOPE_REQUEST },
+					}),
+					deployment,
+				)
+			).headers.get(DASHBOARD_SCOPE_HEADER)
+		const initialCookie = await sessionCookie(deployment)
+		const renewedCookie = await sessionCookie(deployment)
+		const scope = await scopeFor(initialCookie)
+		if (scope === null) {
+			throw new Error("Missing authenticated scope.")
+		}
+		expect((await session(deployment, renewedCookie)).headers.has(DASHBOARD_SCOPE_HEADER)).toBe(
+			false,
+		)
+		expect(await scopeFor("")).toBeNull()
+		expect((await scopeFor(renewedCookie)) === scope).toBe(true)
+		const rotate = (cookie: string, path = webhookPath) =>
+			new Request(`${ORIGIN}${path}/rotate-secret`, {
+				method: "POST",
+				headers: {
+					origin: ORIGIN,
+					cookie,
+					"idempotency-key": "rotation",
+					[DASHBOARD_SCOPE_HEADER]: scope,
+				},
+			})
+		expect((await worker.fetch(rotate(""), deployment)).status).toBe(401)
+		for (const path of [
+			`${webhookPath}/rotate-secret`,
+			`${webhookPath}/rotate-secret/`,
+			"/v1//Webhooks/whe_fixture/Rotate-Secret",
+		]) {
+			const unscoped = new Request(`${ORIGIN}${path}`, {
+				method: "POST",
+				headers: { origin: ORIGIN, cookie: renewedCookie },
+			})
+			expect((await worker.fetch(unscoped, deployment)).status).toBe(409)
+		}
+		const changedKey = { ...deployment, CHECKFU_API_KEY: "different-owner" }
+		const signInResponse = await worker.fetch(signIn("different-owner"), changedKey)
+		expect(signInResponse.status).toBe(204)
+		const changedCookie = signInResponse.headers.get("set-cookie")?.split(";")[0] ?? ""
+		expect((await worker.fetch(rotate(changedCookie), changedKey)).status).toBe(409)
+		expect(
+			(
+				await worker.fetch(rotate(renewedCookie), {
+					...deployment,
+					CHECKFU_PUBLIC_API_URL: "https://other-api.example",
+				})
+			).status,
+		).toBe(409)
+		expect(
+			(await worker.fetch(rotate(renewedCookie, "/v1/webhooks/whe_other"), deployment)).status,
+		).toBe(409)
+		const writes = () => seen.filter(({ method }) => method === "POST")
+		expect(writes()).toHaveLength(0)
+		const check = (cookie: string) =>
+			new Request(`${ORIGIN}${webhookPath}/rotate-secret`, {
+				method: "HEAD",
+				headers: { cookie, [DASHBOARD_SCOPE_HEADER]: scope },
+			})
+		expect((await worker.fetch(check(""), deployment)).status).toBe(401)
+		expect((await worker.fetch(check(renewedCookie), deployment)).status).toBe(204)
+		expect((await worker.fetch(check(changedCookie), changedKey)).status).toBe(409)
+		expect(seen.some(({ method }) => method === "HEAD")).toBe(false)
+		expect((await worker.fetch(rotate(renewedCookie), deployment)).status).toBe(200)
+		expect(writes()).toHaveLength(1)
+		expect(writes()[0]?.headers.get("idempotency-key")).toBe("rotation")
+		expect(seen.every(({ headers }) => !headers.has(DASHBOARD_SCOPE_HEADER))).toBe(true)
 	})
 
 	it("provides the underlying public API URL for a signed-in export", async () => {

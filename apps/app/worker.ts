@@ -4,12 +4,21 @@ import {
 	issueSession,
 	sameKey,
 	SESSION_SECONDS,
+	signOwnerMessage,
+	verifyOwnerMessage,
 } from "./sessions.ts"
+import {
+	DASHBOARD_SCOPE_CHANGED,
+	DASHBOARD_SCOPE_HEADER,
+	DASHBOARD_SCOPE_RELOAD,
+	DASHBOARD_SCOPE_REQUEST,
+} from "./session-scope.ts"
 import { ownerOAuthRoutes } from "./oauth.ts"
 import { THEME_SCRIPT } from "@checkfu/ui/theme-script"
 import { UPCOMING_FIRINGS, upcomingOccurrences } from "@checkfu/domain/Automation/Schedule"
 import { AutomationSchedule } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
+import * as FindMyWay from "effect/http/FindMyWay"
 
 interface Env {
 	readonly OWNER_API?: unknown
@@ -27,6 +36,11 @@ const localHost = (url: URL): string | undefined =>
 		? `app-${url.port === "" ? "local" : url.port}.localhost`
 		: undefined
 const NO_STORE = { "cache-control": "no-store" }
+const webhookScopeRoutes = FindMyWay.make<"detail" | "rotation">({
+	maxParamLength: Number.MAX_SAFE_INTEGER,
+})
+webhookScopeRoutes.on("GET", "/v1/webhooks/:webhook_id", "detail")
+webhookScopeRoutes.on(["POST", "HEAD"], "/v1/webhooks/:webhook_id/rotate-secret", "rotation")
 const validSchedule = Schema.is(AutomationSchedule)
 const utf8 = new TextEncoder()
 
@@ -62,6 +76,9 @@ const dashboardAsset = async (response: Response): Promise<Response> => {
 
 const signedIn = async (request: Request, env: Env, now: number): Promise<boolean> =>
 	(await authenticateDashboardSession(request, env.CHECKFU_API_KEY, now)) !== undefined
+
+const webhookScope = (url: URL, env: Env, endpoint: string): string =>
+	JSON.stringify(["webhook-rotation", url.origin, env.CHECKFU_PUBLIC_API_URL, endpoint])
 
 const signInLimit = (apiKey: string): number =>
 	Math.max(MIN_SIGN_IN_BYTES, "key=".length + 3 * utf8.encode(apiKey).byteLength)
@@ -122,15 +139,59 @@ const signIn = async (request: Request, env: Env, now: number): Promise<Response
 	})
 }
 
-const proxy = async (request: Request, env: Env, now: number): Promise<Response> => {
+const proxy = async (request: Request, url: URL, env: Env, now: number): Promise<Response> => {
 	const headers = new Headers(request.headers)
+	const scope = headers.get(DASHBOARD_SCOPE_HEADER)
+	const route = webhookScopeRoutes.find(request.method, request.url)
+	const endpoint = route?.params["webhook_id"]
+	const scopedRead =
+		scope === DASHBOARD_SCOPE_REQUEST && endpoint !== undefined && route?.handler === "detail"
+	const scopedRotation =
+		endpoint !== undefined &&
+		route?.handler === "rotation" &&
+		(request.method === "POST" || (request.method === "HEAD" && scope !== null))
+	const key = env.CHECKFU_API_KEY
+	const authenticated = key !== undefined && (await signedIn(request, env, now))
 	headers.delete("cookie")
 	headers.delete("x-api-key")
 	headers.delete("authorization")
-	if (env.CHECKFU_API_KEY !== undefined && (await signedIn(request, env, now))) {
-		headers.set("authorization", `Bearer ${env.CHECKFU_API_KEY}`)
+	headers.delete(DASHBOARD_SCOPE_HEADER)
+	if (scopedRotation) {
+		if (!authenticated) {
+			return new Response(null, { status: 401, headers: NO_STORE })
+		}
+		if (
+			scope === null ||
+			!(await verifyOwnerMessage(key, webhookScope(url, env, endpoint), scope))
+		) {
+			return Response.json(
+				{
+					error: {
+						type: DASHBOARD_SCOPE_CHANGED,
+						message: DASHBOARD_SCOPE_RELOAD,
+					},
+				},
+				{ status: 409, headers: NO_STORE },
+			)
+		}
+		if (request.method === "HEAD") {
+			return new Response(null, { status: 204, headers: NO_STORE })
+		}
 	}
-	return env.API.fetch(new Request(request, { headers }))
+	if (authenticated) {
+		headers.set("authorization", `Bearer ${key}`)
+	}
+	const response = await env.API.fetch(new Request(request, { headers }))
+	if (scopedRead && authenticated && response.ok) {
+		const scoped = new Response(response.body, response)
+		scoped.headers.set(
+			DASHBOARD_SCOPE_HEADER,
+			await signOwnerMessage(key, webhookScope(url, env, endpoint)),
+		)
+		scoped.headers.set("cache-control", "no-store")
+		return scoped
+	}
+	return response
 }
 
 export default {
@@ -154,7 +215,7 @@ export default {
 			return oauth
 		}
 		if (url.pathname.startsWith("/v1/")) {
-			return proxy(request, env, now)
+			return proxy(request, url, env, now)
 		}
 		if (url.pathname === "/dashboard/automation-schedule") {
 			if (request.method !== "GET") {

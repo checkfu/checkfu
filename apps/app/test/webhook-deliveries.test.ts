@@ -1,6 +1,11 @@
 // @vitest-environment happy-dom
 import { fireEvent, waitFor } from "@testing-library/dom"
 import { afterEach, beforeAll, expect, it, vi } from "vitest"
+import {
+	DASHBOARD_SCOPE_CHANGED,
+	DASHBOARD_SCOPE_HEADER,
+	DASHBOARD_SCOPE_RELOAD,
+} from "../session-scope.ts"
 import type { JsonWebhook, JsonWebhookDelivery } from "../src/api.ts"
 import { mountRoute, refreshFromVisibility, stubApi } from "./native-dom.ts"
 
@@ -52,6 +57,10 @@ const later = {
 
 const endpointPath = `/v1/webhooks/${webhook.id}`
 const listPath = `${endpointPath}/deliveries`
+const rotatePath = `${endpointPath}/rotate-secret`
+const expired = { status: 401, body: { error: { message: "Sign in again." } } }
+const signedIn = { status: 204, body: null }
+const sameOwner = { [DASHBOARD_SCOPE_HEADER]: "fixture-owner" }
 
 beforeAll(async () => {
 	await import("../src/pages/Webhooks.ts")
@@ -252,6 +261,397 @@ it("replays an uncertain registration after the Dashboard session expires", asyn
 	} finally {
 		await page.unmount()
 	}
+})
+
+it.each([401, 429])(
+	"recovers the original rotation receipt after a retry returns %s",
+	async (status) => {
+		const expires = new Date(Date.now() + 60_000).toISOString()
+		const rotated = { ...webhook, secret_revision: 2, previous_secret_expires_at: expires }
+		const secret = "fixture-replacement-secret"
+		let authenticated = true
+		let revision = webhook.secret_revision
+		let commitKey: string | null = null
+		let rejectedRetry = false
+		let detailReads = 0
+		let denyDetailReads = false
+		const detailRefresh = Promise.withResolvers<void>()
+		const expiredSessionCheck = Promise.withResolvers<void>()
+		const renewedSessionCheck = Promise.withResolvers<void>()
+		let delayDetailReads = false
+		let delaySessionChecks = false
+		let renewedSessionChecked = false
+		let replacementDeployment = false
+		const sent = stubApi(async ({ path, method, headers }) => {
+			if (path === "/auth/session") {
+				const authenticatedAtRequest = authenticated
+				if (delaySessionChecks && !authenticatedAtRequest) {
+					await expiredSessionCheck.promise
+				}
+				return authenticatedAtRequest ? signedIn : expired
+			}
+			if (path === endpointPath) {
+				detailReads++
+				if (replacementDeployment) {
+					return { body: webhook, headers: { [DASHBOARD_SCOPE_HEADER]: "another-owner" } }
+				}
+				if (denyDetailReads) {
+					return expired
+				}
+				if (delayDetailReads) {
+					await detailRefresh.promise
+					return { body: { ...rotated, description: "Confirmed revision" }, headers: sameOwner }
+				}
+				return { body: revision === 2 ? rotated : webhook, headers: sameOwner }
+			}
+			if (path === rotatePath && method === "HEAD") {
+				if (delaySessionChecks) {
+					renewedSessionChecked = true
+					await renewedSessionCheck.promise
+				}
+				return headers.get(DASHBOARD_SCOPE_HEADER) === sameOwner[DASHBOARD_SCOPE_HEADER]
+					? signedIn
+					: expired
+			}
+			if (path !== rotatePath || method !== "POST") {
+				return { body: { data: [], next_page: null } }
+			}
+			const key = headers.get("idempotency-key")
+			if (key === null) {
+				throw new Error("Missing rotation key.")
+			}
+			if (commitKey === null) {
+				commitKey = key
+				revision++
+				return { status: 503, body: { error: { message: "Rotation reply lost." } } }
+			}
+			if (!rejectedRetry) {
+				rejectedRetry = true
+				return { status, body: { error: { message: "Retry refused." } } }
+			}
+			return key === commitKey && authenticated
+				? { body: { ...rotated, signing_secret: secret } }
+				: { status: 409, body: { error: { message: "Grace period is active." } } }
+		})
+		const page = await mountRoute(`/webhooks/${webhook.id}`)
+		fireEvent.click(await page.findByRole("button", { name: "Rotate signing secret" }))
+		fireEvent.click(await page.findByRole("button", { name: "Rotate and reveal" }))
+		await page.findByText(/Could not confirm the rotation/u)
+		if (status === 401) {
+			const previousDetailReads = detailReads
+			await refreshFromVisibility()
+			await waitFor(() => expect(detailReads).toBeGreaterThan(previousDetailReads))
+		}
+
+		authenticated = status !== 401
+		fireEvent.click(page.getByRole("button", { name: "Retry rotation" }))
+		await waitFor(() => expect(rejectedRetry).toBe(true))
+		if (status === 401) {
+			const signIn = await page.findByRole("link", { name: "Sign in (new tab)" })
+			expect(signIn.getAttribute("href")).toBe("/sign-in")
+			expect(signIn.getAttribute("target")).toBe("_blank")
+			const sessionChecks = () => sent.filter(({ path }) => path === "/auth/session").length
+			const before = sessionChecks()
+			denyDetailReads = true
+			delaySessionChecks = true
+			await refreshFromVisibility()
+			await waitFor(() => expect(sessionChecks()).toBeGreaterThan(before))
+			await page.findByText("Could not load the webhook endpoint.")
+			expect(page.location().url).toBe(`/webhooks/${webhook.id}`)
+			expect(page.queryByRole("button", { name: "Edit destination" })).toBeNull()
+			authenticated = true
+			denyDetailReads = false
+		}
+		delayDetailReads = true
+		fireEvent.click(await page.findByRole("button", { name: "Retry rotation" }))
+		if (status === 401) {
+			await waitFor(() => expect(renewedSessionChecked).toBe(true))
+			expiredSessionCheck.resolve()
+			renewedSessionCheck.resolve()
+		}
+		await page.findByText(/Signing secret rotated/u)
+		const section = page.getByRole("region", { name: "Signing secret" })
+		expect(section.querySelector("code")?.textContent === secret).toBe(true)
+		expect(section.querySelector("time")?.dateTime).toBe(expires)
+		const posts = sent.filter(({ method, path }) => method === "POST" && path === rotatePath)
+		expect(posts).toHaveLength(3)
+		expect(new Set(posts.map(({ headers }) => headers.get("idempotency-key"))).size).toBe(1)
+		expect(
+			posts.every(({ headers }) => headers.get(DASHBOARD_SCOPE_HEADER) === "fixture-owner"),
+		).toBe(true)
+		expect(revision).toBe(2)
+		fireEvent.click(page.getByRole("button", { name: "Done" }))
+		if (status === 429) {
+			await page.findByText(/The previous secret works until/u)
+		}
+		expect(page.queryByRole("button", { name: "Rotate signing secret" })).toBeNull()
+		detailRefresh.resolve()
+		await page.findByText(/The previous secret works until/u)
+		await page.findByText("Confirmed revision")
+		expect(page.queryByRole("button", { name: "Rotate signing secret" })).toBeNull()
+		if (status === 429) {
+			replacementDeployment = true
+			await refreshFromVisibility()
+			await page.findByRole("button", { name: "Rotate signing secret" })
+			expect(sent.filter(({ method }) => method === "POST")).toHaveLength(3)
+		}
+	},
+)
+
+it("does not offer a rotation replay after a fresh authentication refusal", async () => {
+	let attempts = 0
+	stubApi(({ path }) => {
+		if (path === "/auth/session") {
+			return signedIn
+		}
+		if (path === rotatePath) {
+			attempts++
+			return expired
+		}
+		return path === endpointPath
+			? { body: webhook, headers: sameOwner }
+			: { body: { data: [], next_page: null } }
+	})
+	const page = await mountRoute(`/webhooks/${webhook.id}`)
+	fireEvent.click(await page.findByRole("button", { name: "Rotate signing secret" }))
+	fireEvent.click(await page.findByRole("button", { name: "Rotate and reveal" }))
+	await waitFor(() => expect(page.location().url).toMatch(/^\/sign-in\?/u))
+	expect(page.queryByRole("button", { name: "Retry rotation" })).toBeNull()
+	expect(attempts).toBe(1)
+})
+
+it("keeps a fresh confirmation scoped to the deployment that showed it", async () => {
+	let changed = false
+	let forwarded = 0
+	const refusal = DASHBOARD_SCOPE_RELOAD
+	const sent = stubApi(({ path, headers }) => {
+		if (path === "/auth/session") {
+			return signedIn
+		}
+		if (path === endpointPath) {
+			return changed
+				? {
+						body: { ...webhook, description: "Replacement deployment" },
+						headers: { [DASHBOARD_SCOPE_HEADER]: "another-owner" },
+					}
+				: { body: webhook, headers: sameOwner }
+		}
+		if (path === rotatePath) {
+			if (changed && headers.get(DASHBOARD_SCOPE_HEADER) === "another-owner") {
+				forwarded++
+				return { body: { ...webhook, signing_secret: "unexpected-fixture-receipt" } }
+			}
+			return { status: 409, body: { error: { type: DASHBOARD_SCOPE_CHANGED, message: refusal } } }
+		}
+		return { body: { data: [], next_page: null } }
+	})
+	const page = await mountRoute(`/webhooks/${webhook.id}`)
+	fireEvent.click(await page.findByRole("button", { name: "Rotate signing secret" }))
+	await page.findByRole("button", { name: "Rotate and reveal" })
+	changed = true
+	await refreshFromVisibility()
+	await page.findByText("Replacement deployment")
+	fireEvent.click(page.getByRole("button", { name: "Rotate and reveal" }))
+	await page.findByText(refusal)
+	const posts = sent.filter(({ method }) => method === "POST")
+	expect(posts).toHaveLength(1)
+	expect(posts[0]?.headers.get(DASHBOARD_SCOPE_HEADER) === sameOwner[DASHBOARD_SCOPE_HEADER]).toBe(
+		true,
+	)
+	expect(forwarded).toBe(0)
+	expect(page.queryByRole("button", { name: "Rotate and reveal" })).toBeNull()
+})
+
+it.each(["before the receipt", "after the receipt"])(
+	"protects the receipt when the owner changes %s",
+	async (when) => {
+		const response = Promise.withResolvers<void>()
+		const secret = "fixture-original-owner-receipt"
+		let accepted = false
+		let changed = false
+		let checkedScope: string | null = null
+		stubApi(async ({ path, method, headers }) => {
+			if (path === "/auth/session") {
+				return signedIn
+			}
+			if (path === endpointPath) {
+				return {
+					body: webhook,
+					headers: changed ? { [DASHBOARD_SCOPE_HEADER]: "another-owner" } : sameOwner,
+				}
+			}
+			if (path === rotatePath && method === "POST") {
+				accepted =
+					!changed && headers.get(DASHBOARD_SCOPE_HEADER) === sameOwner[DASHBOARD_SCOPE_HEADER]
+				await response.promise
+				return { body: { ...webhook, signing_secret: secret } }
+			}
+			if (path === rotatePath && method === "HEAD") {
+				checkedScope = headers.get(DASHBOARD_SCOPE_HEADER)
+				const expected = changed ? "another-owner" : sameOwner[DASHBOARD_SCOPE_HEADER]
+				return { status: checkedScope === expected ? 204 : 409, body: null }
+			}
+			return { body: { data: [], next_page: null } }
+		})
+		const page = await mountRoute(`/webhooks/${webhook.id}`)
+		fireEvent.click(await page.findByRole("button", { name: "Rotate signing secret" }))
+		fireEvent.click(await page.findByRole("button", { name: "Rotate and reveal" }))
+		await waitFor(() => expect(accepted).toBe(true))
+		if (when === "before the receipt") {
+			changed = true
+			response.resolve()
+		} else {
+			response.resolve()
+			await page.findByRole("button", { name: "Copy signing secret" })
+			expect(page.container.textContent?.includes(secret)).toBe(true)
+			changed = true
+			await refreshFromVisibility()
+		}
+		await page.findByText(DASHBOARD_SCOPE_RELOAD)
+		expect(checkedScope === sameOwner[DASHBOARD_SCOPE_HEADER]).toBe(true)
+		expect(page.queryByRole("button", { name: "Copy signing secret" })).toBeNull()
+		expect(page.container.textContent?.includes(secret)).toBe(false)
+	},
+)
+
+it.each([
+	{
+		type: DASHBOARD_SCOPE_CHANGED,
+		message: DASHBOARD_SCOPE_RELOAD,
+	},
+	{
+		type: "conflict",
+		message: "This webhook's signing secret has already been rotated again since this request.",
+	},
+])(
+	"reports a terminating rotation conflict from $type without revealing a receipt",
+	async (error) => {
+		let attempts = 0
+		const expires = new Date(Date.now() + 60_000).toISOString()
+		const sent = stubApi(({ method, path }) => {
+			if (path === "/auth/session") {
+				return signedIn
+			}
+			if (path === endpointPath) {
+				return {
+					headers: sameOwner,
+					body:
+						attempts === 2 && error.type !== DASHBOARD_SCOPE_CHANGED
+							? { ...webhook, secret_revision: 3, previous_secret_expires_at: expires }
+							: webhook,
+				}
+			}
+			if (method === "POST" && path === rotatePath) {
+				attempts++
+				return attempts === 1
+					? { status: 503, body: { error: { message: "Rotation reply lost." } } }
+					: { status: 409, body: { error } }
+			}
+			return { body: { data: [], next_page: null } }
+		})
+		const page = await mountRoute(`/webhooks/${webhook.id}`)
+		fireEvent.click(await page.findByRole("button", { name: "Rotate signing secret" }))
+		fireEvent.click(await page.findByRole("button", { name: "Rotate and reveal" }))
+		fireEvent.click(await page.findByRole("button", { name: "Retry rotation" }))
+		await page.findByText(error.message)
+		expect(page.queryByRole("button", { name: "Copy signing secret" })).toBeNull()
+		expect(page.queryByRole("button", { name: "Retry rotation" })).toBeNull()
+		if (error.type === DASHBOARD_SCOPE_CHANGED) {
+			expect(page.queryByRole("button", { name: "Rotate and reveal" })).toBeNull()
+		} else {
+			expect(page.getByRole("button", { name: "Rotate and reveal" })).toHaveProperty(
+				"disabled",
+				true,
+			)
+		}
+		const posts = sent.filter(({ method }) => method === "POST")
+		expect(posts).toHaveLength(2)
+		expect(new Set(posts.map(({ headers }) => headers.get("idempotency-key"))).size).toBe(1)
+	},
+)
+
+it("keeps the form open when an earlier test delivery finishes during rotation", async () => {
+	const result = Promise.withResolvers<void>()
+	let sending = false
+	stubApi(async ({ path }) => {
+		if (path === "/auth/session") {
+			return signedIn
+		}
+		if (path === endpointPath) {
+			return { body: { ...webhook, status: "active" }, headers: sameOwner }
+		}
+		if (path === `${endpointPath}/test`) {
+			sending = true
+			await result.promise
+			return { body: later }
+		}
+		if (path === rotatePath) {
+			return { status: 503, body: { error: { message: "Rotation reply lost." } } }
+		}
+		return { body: { data: [], next_page: null } }
+	})
+	const path = `/webhooks/${webhook.id}`
+	const page = await mountRoute(path)
+	fireEvent.click(await page.findByRole("button", { name: "Send test delivery" }))
+	await waitFor(() => expect(sending).toBe(true))
+	fireEvent.click(await page.findByRole("button", { name: "Rotate signing secret" }))
+	fireEvent.click(await page.findByRole("button", { name: "Rotate and reveal" }))
+	await page.findByRole("button", { name: "Retry rotation" })
+	result.resolve()
+	await page.findByRole("button", { name: "Send test delivery" })
+	expect(page.location().url).toBe(path)
+	expect(page.getByRole("button", { name: "Retry rotation" })).toHaveProperty("disabled", false)
+})
+
+it("drops a held rotation on endpoint navigation and requires a separate confirmation", async () => {
+	const other = { ...webhook, id: "wh_other", description: "Other receiver" }
+	const otherPath = `/webhooks/${other.id}`
+	const expiry = new Date(Date.now() + 60_000).toISOString()
+	let rotated = false
+	const sent = stubApi(({ method, path }) => {
+		if (path === "/auth/session") {
+			return signedIn
+		}
+		if (path === endpointPath) {
+			return {
+				body: rotated ? { ...webhook, previous_secret_expires_at: expiry } : webhook,
+				headers: sameOwner,
+			}
+		}
+		if (path === `/v1${otherPath}`) {
+			return { body: other, headers: sameOwner }
+		}
+		if (method === "HEAD" && path.endsWith("/rotate-secret")) {
+			return signedIn
+		}
+		if (method === "POST" && path.endsWith("/rotate-secret")) {
+			if (path === rotatePath) {
+				rotated = true
+				return { status: 503, body: { error: { message: "Rotation reply lost." } } }
+			}
+			return { body: { ...other, signing_secret: "separate-fixture-secret" } }
+		}
+		return { body: { data: [], next_page: null } }
+	})
+	const page = await mountRoute(`/webhooks/${webhook.id}`)
+	fireEvent.click(await page.findByRole("button", { name: "Rotate signing secret" }))
+	fireEvent.click(await page.findByRole("button", { name: "Rotate and reveal" }))
+	await page.findByRole("button", { name: "Retry rotation" })
+	await page.navigate(otherPath)
+	await page.findByText(other.description)
+	expect(page.queryByRole("button", { name: "Retry rotation" })).toBeNull()
+	fireEvent.click(await page.findByRole("button", { name: "Rotate signing secret" }))
+	const confirm = await page.findByRole("button", { name: "Rotate and reveal" })
+	const posts = () => sent.filter(({ method }) => method === "POST")
+	expect(posts().map(({ path }) => path)).toEqual([rotatePath])
+	fireEvent.click(confirm)
+	await page.findByText(/Signing secret rotated/u)
+	expect(posts().map(({ path }) => path)).toEqual([rotatePath, `/v1${otherPath}/rotate-secret`])
+	expect(new Set(posts().map(({ headers }) => headers.get("idempotency-key"))).size).toBe(2)
+	await page.navigate(`/webhooks/${webhook.id}`)
+	await page.findByText(/The previous secret works until/u)
+	expect(page.queryByRole("button", { name: "Retry rotation" })).toBeNull()
+	expect(page.queryByRole("button", { name: "Rotate signing secret" })).toBeNull()
 })
 
 it("lets operators correct a fresh Webhook registration rejected by the API", async () => {
