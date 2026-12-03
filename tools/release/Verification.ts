@@ -1292,6 +1292,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Only the dashboard has a browser file picker; API and installed clients have separate file-transfer coverage",
 	},
 	{
+		id: "browser-artifact-from-file",
+		group: "browser",
+		file: suite.browserArtifactFiles,
+		promise:
+			"Create a private Artifact from a saved File, recover a lost reply and keep the copied bytes",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome drives the Artifacts and Files entry points and refuses an invalid path. A lost reply after the real create commits preserves the draft and retries the same request key. Independent SDK reads confirm one private version with the original bytes after the source File is deleted.",
+		notApplicable: "This journey drives the dashboard creation form and its navigation",
+	},
+	{
 		id: "browser-artifact-files",
 		group: "browser",
 		file: suite.browserArtifactFiles,

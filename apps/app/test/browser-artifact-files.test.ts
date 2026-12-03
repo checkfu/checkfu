@@ -10,6 +10,188 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
+	"creates a private Artifact from a saved File and recovers its original version after a lost reply",
+	{ timeout: 75_000, tags: ["acceptance", "browser-artifact-from-file"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const { apiFetch } = yield* makeTestServer
+					yield* Effect.promise(async () => {
+						const owner = new Checkfu({
+							baseUrl: "https://api.test",
+							apiKey: TEST_API_KEY,
+							fetch: apiFetch,
+						})
+						const filename = "Café notes.txt"
+						const content = "Reviewed the reading list.\n"
+						const bytes = Buffer.from(content)
+						const shareName = "Reading group notes"
+						const artifactFile = "reports/notes.txt"
+						const writes: Array<{ key: string | null; payload: unknown }> = []
+						const dropFirstResponse: typeof fetch = async (input, init) => {
+							const request = new Request(input, init)
+							if (request.method !== "POST" || new URL(request.url).pathname !== "/v1/artifacts") {
+								return apiFetch(request)
+							}
+							writes.push({
+								key: request.headers.get("idempotency-key"),
+								payload: await request.clone().json(),
+							})
+							const response = await apiFetch(request)
+							if (writes.length !== 1) {
+								return response
+							}
+							expect(response.status).toBe(201)
+							return Response.json(
+								{ error: { type: "upstream_error", message: "The create reply was lost." } },
+								{ status: 503 },
+							)
+						}
+						try {
+							const uploaded = await apiFetch(
+								`https://api.test/v1/files?${new URLSearchParams({ filename })}`,
+								{
+									method: "POST",
+									headers: {
+										authorization: `Bearer ${TEST_API_KEY}`,
+										"content-type": "text/plain",
+										"content-length": String(bytes.length),
+									},
+									body: bytes,
+								},
+							)
+							expect(uploaded.status).toBe(201)
+							const saved = (await uploaded.json()) as { readonly id: string }
+							await withDashboard(dropFirstResponse, (origin) =>
+								withChrome(chrome, async ({ send, evaluate }) => {
+									const click = (label: string) =>
+										until(
+											() =>
+												evaluate<boolean>(`[...document.querySelectorAll("main a, main button")].some(control => {
+									if (control.disabled || control.textContent.trim() !== ${JSON.stringify(label)}) return false
+									control.click()
+									return true
+								})`),
+											label,
+										)
+									const fill = async (id: string, value: string) => {
+										await until(
+											() =>
+												evaluate<boolean>(`(() => {
+										const field = document.getElementById(${JSON.stringify(id)})
+										if (!field || field.disabled) return false
+										field.focus()
+										field.select()
+										return document.activeElement === field
+									})()`),
+											id,
+										)
+										await send("Input.insertText", { text: value })
+									}
+									await send("Page.navigate", { url: origin + "/artifacts" })
+									await enterDashboardKey({ send, evaluate }, TEST_API_KEY)
+									await click("Sign in")
+									await click("Create from a file")
+									await until(
+										() =>
+											evaluate<boolean>(`(() => {
+									const picker = document.getElementById("workspace-saved-file")
+									const id = ${JSON.stringify(saved.id)}
+									if (![...(picker?.options ?? [])].some(option => option.value === id)) return false
+									picker.value = id
+									picker.dispatchEvent(new Event("change", { bubbles: true }))
+									return true
+								})()`),
+										"the uploaded File in the Artifact form",
+									)
+									await fill("artifact-create-name", shareName)
+									await fill("artifact-create-path", "../outside.txt")
+									await until(
+										() =>
+											evaluate<boolean>(`document.querySelector("#artifact-create-path")?.getAttribute("aria-invalid") === "true" &&
+									document.querySelector('main button[type="submit"]')?.disabled === true`),
+										"the invalid Artifact path to block creation",
+									)
+									expect(writes).toEqual([])
+									await fill("artifact-create-path", artifactFile)
+									await click("Create artifact")
+									await until(
+										() =>
+											evaluate<boolean>(`document.querySelector("main")?.innerText.includes("The create reply was lost.") &&
+									document.getElementById("artifact-create-name")?.value === ${JSON.stringify(shareName)} &&
+									document.getElementById("artifact-create-path")?.value === ${JSON.stringify(artifactFile)}`),
+										"the retained Artifact draft after the lost reply",
+									)
+									const created = await until(
+										async () =>
+											(await owner.artifacts.list()).data.find(
+												(artifact) => artifact.name === shareName,
+											),
+										"the one Artifact committed before the reply was lost",
+									)
+									await click("Create artifact")
+									await until(
+										() =>
+											evaluate<boolean>(`location.pathname === ${JSON.stringify("/artifacts/" + created.id)} &&
+									new URLSearchParams(location.search).get("version") === "1" &&
+									new URLSearchParams(location.search).get("path") === ${JSON.stringify(artifactFile)} &&
+									document.querySelector('[aria-label="File preview"]')?.innerText.includes(${JSON.stringify(content.trim())})`),
+										"the original Artifact version and its File preview",
+									)
+									const body = {
+										name: shareName,
+										files: [{ path: artifactFile, file_id: saved.id }],
+									}
+									expect(writes[0]?.key).toBeTruthy()
+									expect(writes).toEqual([
+										{ key: writes[0]?.key, payload: body },
+										{ key: writes[0]?.key, payload: body },
+									])
+									expect((await owner.artifacts.list()).data.map(({ id }) => id)).toEqual([
+										created.id,
+									])
+									expect(await owner.artifacts.retrieve(created.id)).toMatchObject({
+										name: shareName,
+										version: 1,
+										publication: null,
+									})
+									await click("Artifacts")
+									await until(
+										() =>
+											evaluate<boolean>(`location.pathname === "/artifacts" &&
+												[...document.querySelectorAll("main a")].some(link => link.textContent === ${JSON.stringify(shareName)} &&
+													link.getAttribute("href") === ${JSON.stringify("/artifacts/" + created.id)})`),
+										"the newly created Artifact in the catalog",
+									)
+									await send("Page.navigate", { url: origin + "/files?file=" + saved.id })
+									await click("Create artifact")
+									await until(
+										() =>
+											evaluate<boolean>(`location.pathname === "/artifacts/new" &&
+									new URLSearchParams(location.search).get("file") === ${JSON.stringify(saved.id)} &&
+									document.getElementById("artifact-create-path")?.value === ${JSON.stringify(filename)}`),
+										"the exact File preselected when starting from Files",
+									)
+									await owner.files.delete(saved.id)
+									const versionFile = await owner.artifacts.versions.file(created.id, 1, {
+										file: artifactFile,
+									})
+									expect(Buffer.from(versionFile.content, versionFile.encoding)).toEqual(bytes)
+								}),
+							)
+						} finally {
+							await owner.close()
+						}
+					})
+				}),
+			),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
 	"filters a large Artifact, previews the selected file beside the list and keeps the pinned revision",
 	{ timeout: 75_000, tags: ["acceptance", "browser-artifact-files"] },
 	async () => {

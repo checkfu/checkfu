@@ -113,11 +113,10 @@ const configuration = {
 	},
 	artifacts: {
 		title: "Artifacts",
-		description:
-			"Versioned sets of files that agents make. Open one with a viewing link or publish it.",
-		create: null,
+		description: "Versioned files you can reuse in sessions or share with a viewing link.",
+		create: "Create from a file",
 		headings: ["ID", "Version", "Files", "Size", "Published", "Updated"],
-		empty: "No artifacts yet. Agents create them as they work, and so can the API and CLI.",
+		empty: "No artifacts yet.",
 	},
 	vaults: {
 		title: "Vaults",

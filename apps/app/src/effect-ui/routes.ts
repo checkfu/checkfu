@@ -69,6 +69,9 @@ export const DashboardRoute = Route.union({
 		},
 	}),
 	Artifacts: Route.make("/artifacts", { search: { page } }),
+	NewArtifact: Route.make("/artifacts/new", {
+		search: { file: Schema.optionalKey(Schema.String) },
+	}),
 	ArtifactDetail: Route.make("/artifacts/:id", {
 		params: { id: Schema.String },
 		search: { version: Schema.optional(Schema.String), path: Schema.optional(Schema.String) },
