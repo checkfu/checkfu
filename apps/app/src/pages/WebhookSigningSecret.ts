@@ -1,12 +1,15 @@
+import { createFetchClient } from "@checkfu/sdk/fetch"
 import { CopyButton } from "@checkfu/ui/clipboard"
 import { Button, Callout } from "@checkfu/ui/controls"
+import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Redacted, Schema } from "effect"
-import { ApiError, apiRequest, errorMessage, newIdempotencyKey } from "../api.ts"
+import { DASHBOARD_SCOPE_CHANGED, DASHBOARD_SCOPE_HEADER } from "../../session-scope.ts"
+import { ApiError, errorMessage, isSignedOut, newIdempotencyKey } from "../api.ts"
 
 const styles = stylex.create({
 	section: { display: "flex", flexDirection: "column", alignItems: "flex-start", gap: space.md },
@@ -22,18 +25,35 @@ const Message = UiSchema.TaggedEnum({
 	Closed: {},
 	Submitted: {},
 	Rotated: { receipt: Receipt },
-	Failed: { message: Schema.String, unconfirmed: Schema.Boolean },
+	Failed: {
+		message: Schema.String,
+		key: Schema.NullOr(Schema.String),
+		signedOut: Schema.Boolean,
+		scopeChanged: Schema.Boolean,
+	},
 })
-const Events = UiSchema.TaggedEnum({ Changed: {}, Closed: {} })
+const Events = UiSchema.TaggedEnum({
+	Submitted: {},
+	SignedOut: {},
+	Rotated: { previousExpiresAt: Receipt.fields.previousExpiresAt },
+	Rejected: { signedOut: Schema.Boolean },
+	Closed: {},
+})
 
 class RotateSecret extends Command.Service<RotateSecret>()("dashboard/RotateWebhookSecret", {
-	args: { endpoint: Schema.String, key: Schema.String },
+	args: {
+		endpoint: Schema.String,
+		key: Schema.String,
+		scope: Schema.String,
+		replay: Schema.Boolean,
+	},
 	success: Message,
 }) {
-	static readonly layer = this.toLayer(({ endpoint, key }) =>
+	static readonly layer = this.toLayer(({ endpoint, key, scope, replay }) =>
 		Effect.promise(async (signal) => {
+			const request = createFetchClient({ headers: { [DASHBOARD_SCOPE_HEADER]: scope } })
 			try {
-				const rotated = await apiRequest("webhooks.rotateSecret", {
+				const rotated = await request("webhooks.rotateSecret", {
 					path: { webhook_id: endpoint },
 					idempotencyKey: key,
 					signal,
@@ -45,13 +65,18 @@ class RotateSecret extends Command.Service<RotateSecret>()("dashboard/RotateWebh
 					},
 				})
 			} catch (error) {
+				const signedOut = isSignedOut(error)
+				const retry =
+					!(error instanceof ApiError) ||
+					error.status === 408 ||
+					error.status === 429 ||
+					error.status >= 500 ||
+					(replay && (signedOut || error.status === 403))
 				return Message.Failed({
 					message: errorMessage(error),
-					unconfirmed:
-						!(error instanceof ApiError) ||
-						error.status === 408 ||
-						error.status === 429 ||
-						error.status >= 500,
+					key: retry ? key : null,
+					signedOut,
+					scopeChanged: error instanceof ApiError && error.type === DASHBOARD_SCOPE_CHANGED,
 				})
 			}
 		}),
@@ -59,6 +84,11 @@ class RotateSecret extends Command.Service<RotateSecret>()("dashboard/RotateWebh
 }
 
 const graceIsActive = (at: string | null) => at !== null && Date.parse(at) > Date.now()
+const canRotate = (props: {
+	readonly signedOut: boolean
+	readonly available: boolean
+	readonly previousExpiresAt: string | null
+}) => !props.signedOut && props.available && !graceIsActive(props.previousExpiresAt)
 const PreviousSecretExpiry = <M>(h: Html.H<M>, at: string) =>
 	h.p.children(
 		"The previous secret works until ",
@@ -70,45 +100,80 @@ export const WebhookSigningSecret = Html.component({
 	name: "WebhookSigningSecret",
 	props: Schema.Struct({
 		endpoint: Schema.String,
+		scope: Schema.String,
 		previousExpiresAt: Schema.NullOr(Schema.String),
+		available: Schema.Boolean,
+		signedOut: Schema.Boolean,
+		revealReceipt: Schema.Boolean,
 	}),
 	model: Schema.Struct({
 		busy: Schema.Boolean,
 		key: Schema.NullOr(Schema.String),
 		error: Schema.NullOr(Schema.String),
 		receipt: Schema.NullOr(Receipt),
+		signedOut: Schema.Boolean,
+		scopeChanged: Schema.Boolean,
 	}),
 	message: Message,
 	events: Events,
 	restore: false,
 })
 	.make({
-		init: () => ({ busy: false, key: null, error: null, receipt: null }),
+		init: () => ({
+			busy: false,
+			key: null,
+			error: null,
+			receipt: null,
+			signedOut: false,
+			scopeChanged: false,
+		}),
 		update: {
-			Closed: ($) => ($.model.busy || $.model.key !== null ? $.model : $.emit(Events.Closed())),
+			Closed: ($) =>
+				$.model.busy || $.model.key !== null || $.model.scopeChanged
+					? $.model
+					: $.emit(Events.Closed()),
 			Submitted: ($) => {
-				const { busy, key } = $.model
-				if (busy || (key === null && graceIsActive($.props.previousExpiresAt))) {
+				const { busy, key, receipt, scopeChanged } = $.model
+				if (busy || scopeChanged || receipt !== null || (key === null && !canRotate($.props))) {
 					return $.model
 				}
-				const requestKey = key ?? newIdempotencyKey()
-				return $.evolve({ key: requestKey, busy: true, error: null }).run(
-					RotateSecret.make({ endpoint: $.props.endpoint, key: requestKey }),
-				)
+				return $.evolve({ busy: true, error: null })
+					.emit(Events.Submitted())
+					.run(
+						RotateSecret.make({
+							endpoint: $.props.endpoint,
+							key: key ?? newIdempotencyKey(),
+							scope: $.props.scope,
+							replay: key !== null,
+						}),
+					)
 			},
 			Rotated: ($, { receipt }) =>
-				$.evolve({ busy: false, key: null, receipt }).emit(Events.Changed()),
-			Failed: ($, { message, unconfirmed }) => {
+				$.evolve({ busy: false, key: null, receipt, signedOut: false }).emit(
+					Events.Rotated({ previousExpiresAt: receipt.previousExpiresAt }),
+				),
+			Failed: ($, { message, key, signedOut, scopeChanged }) => {
 				const result = $.evolve({
 					busy: false,
-					key: unconfirmed ? $.model.key : null,
+					key,
 					error: message,
+					signedOut,
+					scopeChanged,
 				})
-				return unconfirmed ? result : result.emit(Events.Changed())
+				if (key === null) {
+					return result.emit(Events.Rejected({ signedOut }))
+				}
+				return signedOut ? result.emit(Events.SignedOut()) : result
 			},
 		},
-		view: (h, { busy, key, error, receipt }) => {
+		view: (h, { busy, key, error, receipt, signedOut, scopeChanged }) => {
+			if (scopeChanged) {
+				return Callout(h, "error", [error ?? "Reload the page before rotating the signing secret."])
+			}
 			if (receipt !== null) {
+				if (!h.props.revealReceipt) {
+					return h.p.attr("role", "status").children("Checking session…")
+				}
 				const secret = Redacted.value(receipt.secret)
 				return h.div
 					.attrs(sx(styles.section))
@@ -128,6 +193,7 @@ export const WebhookSigningSecret = Html.component({
 							),
 					)
 			}
+			const needsSignIn = key !== null && (signedOut || h.props.signedOut)
 			return h.form
 				.attrs({ "aria-label": "Rotate signing secret", ...sx(styles.section) })
 				.on("submit", Message.Submitted())
@@ -135,16 +201,29 @@ export const WebhookSigningSecret = Html.component({
 					h.p.children(
 						"The previous secret keeps working during the grace period. Update your receiver with the new secret before it ends.",
 					),
-					error === null
-						? null
-						: Callout(h, "error", [
-								key === null
-									? error
-									: "Could not confirm the rotation. Retry to recover the same signing secret. Keep this page open until you copy it.",
-							]),
+					needsSignIn
+						? Callout(h, "error", [
+								"Your session expired. Keep this page open. ",
+								h.a
+									.attrs({
+										href: "/sign-in",
+										target: "_blank",
+										rel: "noopener noreferrer",
+										...sx(ui.underlined),
+									})
+									.children("Sign in (new tab)"),
+								", then retry the rotation here.",
+							])
+						: error === null
+							? null
+							: Callout(h, "error", [
+									key === null
+										? error
+										: "Could not confirm the rotation. Retry to recover the same signing secret. Keep this page open until you copy it.",
+								]),
 					h.div.attrs(sx(styles.actions)).children(
 						Button(h, { type: "submit" })
-							.disabled(busy || (key === null && graceIsActive(h.props.previousExpiresAt)))
+							.disabled(busy || (key === null && !canRotate(h.props)))
 							.children(busy ? "Rotating…" : key === null ? "Rotate and reveal" : "Retry rotation"),
 						key === null
 							? Button(h, { variant: "outline" }).on("click", Message.Closed()).children("Cancel")

@@ -9,7 +9,7 @@ import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { webhooks } from "../webhooks-api.ts"
+import { readWebhookDetails, signedInForWebhookRotation, webhooks } from "../webhooks-api.ts"
 import { ApiError, apiRequest, errorMessage, isSignedOut } from "../api.ts"
 import type { JsonWebhook, JsonWebhookDelivery } from "../webhooks-api.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
@@ -47,7 +47,10 @@ const styles = stylex.create({
 
 const WebhooksProps = UiSchema.TaggedEnum({
 	Directory: { signedOut: Schema.Boolean },
-	Endpoint: { endpoint: Schema.String },
+	Endpoint: {
+		endpoint: Schema.String,
+		signedOut: Schema.Boolean,
+	},
 	Delivery: { endpoint: Schema.String, delivery: Schema.String },
 })
 
@@ -186,6 +189,7 @@ class ReadWebhook extends Query.Service<ReadWebhook>()("dashboard/ReadWebhook", 
 		...Endpoint.fields,
 		url: Schema.String,
 		previousExpiresAt: Schema.NullOr(Schema.String),
+		rotationScope: Schema.NullOr(Schema.String),
 	}),
 	error: ReadFailure,
 	staleTime: 0,
@@ -193,14 +197,45 @@ class ReadWebhook extends Query.Service<ReadWebhook>()("dashboard/ReadWebhook", 
 	static readonly layer = this.toLayer(({ endpoint }) =>
 		Effect.tryPromise({
 			try: (signal) =>
-				webhooks.retrieve(endpoint, signal).then((webhook) => ({
+				readWebhookDetails(endpoint, signal).then(({ webhook, scope }) => ({
 					...endpointOf(webhook),
 					url: webhook.url,
 					previousExpiresAt: webhook.previous_secret_expires_at,
+					rotationScope: scope,
 				})),
 			catch: failure,
 		}),
 	)
+}
+
+const ReceiptAccessArgs = { endpoint: Schema.String, scope: Schema.String }
+
+class WebhookReceiptAccess extends Query.Service<WebhookReceiptAccess>()(
+	"dashboard/WebhookReceiptAccess",
+	{
+		args: ReceiptAccessArgs,
+		success: Schema.Boolean,
+		error: Schema.String,
+		staleTime: 0,
+		idleTimeToLive: 0,
+	},
+) {
+	static readonly layer = this.toLayer((args) =>
+		Effect.tryPromise({
+			try: (signal) => signedInForWebhookRotation(args, signal),
+			catch: errorMessage,
+		}),
+	)
+}
+
+class ReloadReceiptAccess extends Command.Service<ReloadReceiptAccess>()(
+	"dashboard/ReloadWebhookReceiptAccess",
+	{
+		args: ReceiptAccessArgs,
+		invalidates: (args) => [WebhookReceiptAccess.entry(args)],
+	},
+) {
+	static readonly layer = this.toLayer(() => Effect.void)
 }
 
 class ListDeliveries extends Query.InfiniteService<ListDeliveries>()("dashboard/ListDeliveries", {
@@ -260,6 +295,11 @@ const WebhooksMessage = UiSchema.TaggedEnum({
 	FinishedDeliveryAction: { error: Schema.NullOr(Schema.String) },
 	OpenedSigningSecret: {},
 	ClosedSigningSecret: {},
+	SubmittedRotation: {},
+	RotationSignedOut: {},
+	CompletedRotation: { previousExpiresAt: Schema.NullOr(Schema.String) },
+	RejectedRotation: { signedOut: Schema.Boolean },
+	ClickedRetryReceipt: {},
 	ClickedEditDestination: {},
 	ClickedCancelDestination: {},
 	ChangedEditedDestination: { value: Schema.String },
@@ -280,8 +320,11 @@ const WebhooksMessage = UiSchema.TaggedEnum({
 type WebhooksMessage = typeof WebhooksMessage.Type
 
 const WebhookEvents = UiSchema.TaggedEnum({
-	ChangedSetup: { pending: Schema.Boolean },
+	ChangedOperation: { pending: Schema.Boolean },
 })
+const Rotation = Schema.Literals(["closed", "open", "pending", "signed-out", "receipt"])
+const rotationNeedsTab = (rotation: typeof Rotation.Type) =>
+	rotation === "pending" || rotation === "signed-out" || rotation === "receipt"
 
 class ChangeDeliveryStatus extends Command.Service<ChangeDeliveryStatus>()(
 	"dashboard/ChangeWebhookDeliveryStatus",
@@ -363,13 +406,16 @@ class SendWebhookTest extends Command.Service<SendWebhookTest>()("dashboard/Send
 }
 
 class ReloadWebhook extends Command.Service<ReloadWebhook>()("dashboard/ReloadWebhook", {
-	args: { target: WebhooksProps },
-	invalidates: ({ target: props }) => {
+	args: { target: WebhooksProps, refreshHistory: Schema.optional(Schema.Boolean) },
+	invalidates: ({ target: props, refreshHistory }) => {
 		switch (props._tag) {
 			case "Directory":
 				return [ListWebhooks.entry({})]
 			case "Endpoint":
-				return [ReadWebhook.entry({ endpoint: props.endpoint })]
+				return [
+					ReadWebhook.entry({ endpoint: props.endpoint }),
+					...(refreshHistory === true ? [ListDeliveries.entry({ endpoint: props.endpoint })] : []),
+				]
 			case "Delivery":
 				return [ReadDelivery.entry({ endpoint: props.endpoint, delivery: props.delivery })]
 		}
@@ -394,7 +440,8 @@ const ReadError = (h: Html.H<WebhooksMessage>, text: string, message: WebhooksMe
 const Loading = <M>(h: Html.H<M>, text: string) => h.p.attr("role", "status").children(text)
 const observed = (result: AsyncResult.AsyncResult<unknown, typeof ReadFailure.Type>) =>
 	WebhooksMessage.ChangedWebhookQuery({
-		signedOut: Option.getOrUndefined(AsyncResult.error(result)) === "unauthenticated",
+		signedOut:
+			!result.waiting && Option.getOrUndefined(AsyncResult.error(result)) === "unauthenticated",
 	})
 
 export const Webhooks = Html.component({
@@ -415,7 +462,9 @@ export const Webhooks = Html.component({
 			}),
 		),
 		destinationSaved: Schema.Boolean,
-		showSigningSecret: Schema.Boolean,
+		rotation: Rotation,
+		rotationScope: Schema.NullOr(Schema.String),
+		rotationExpiry: Schema.NullOr(Schema.Struct({ at: Schema.String, scope: Schema.String })),
 	}),
 	message: WebhooksMessage,
 	events: WebhookEvents,
@@ -430,6 +479,15 @@ export const Webhooks = Html.component({
 			query: ReadWebhook,
 			args: ({ props }) => (props._tag === "Directory" ? undefined : { endpoint: props.endpoint }),
 			onChange: observed,
+		},
+		receiptAccess: {
+			query: WebhookReceiptAccess,
+			args: ({ props, model }) =>
+				props._tag === "Endpoint" && model.rotation === "receipt" && model.rotationScope !== null
+					? { endpoint: props.endpoint, scope: model.rotationScope }
+					: undefined,
+			dropPrevious: true,
+			restore: false,
 		},
 		history: {
 			query: ListDeliveries,
@@ -458,19 +516,25 @@ export const Webhooks = Html.component({
 			deliveryActionError: null,
 			editingDestination: null,
 			destinationSaved: false,
-			showSigningSecret: false,
+			rotation: "closed",
+			rotationScope: null,
+			rotationExpiry: null,
 		}),
 		update: {
 			ClickedAdd: ($) => $.evolve({ registration: "draft" }),
 			ClosedRegistration: ($) => $.evolve({ registration: "closed" }),
 			SubmittedRegistration: ($) =>
-				$.evolve({ registration: "pending" }).emit(WebhookEvents.ChangedSetup({ pending: true })),
+				$.evolve({ registration: "pending" }).emit(
+					WebhookEvents.ChangedOperation({ pending: true }),
+				),
 			RegistrationSignedOut: ($) => $.evolve({ registration: "signed-out" }),
 			RejectedRegistration: ($) =>
-				$.evolve({ registration: "draft" }).emit(WebhookEvents.ChangedSetup({ pending: false })),
+				$.evolve({ registration: "draft" }).emit(
+					WebhookEvents.ChangedOperation({ pending: false }),
+				),
 			CreatedRegistration: ($) =>
 				$.evolve({ registration: "receipt" })
-					.emit(WebhookEvents.ChangedSetup({ pending: false }))
+					.emit(WebhookEvents.ChangedOperation({ pending: false }))
 					.run(ReloadWebhook.make({ target: $.props })),
 			ClickedLink: ($, { href }) =>
 				$.evolve({ registration: "closed", editingDestination: null, destinationSaved: false }).run(
@@ -494,6 +558,7 @@ export const Webhooks = Html.component({
 			ClickedSendTest: ($) =>
 				$.props._tag !== "Endpoint" ||
 				$.model.sendingTest ||
+				rotationNeedsTab($.model.rotation) ||
 				$.model.deliveryAction !== null ||
 				$.model.editingDestination !== null ||
 				!AsyncResult.isSuccess($.queries.endpoint) ||
@@ -520,8 +585,60 @@ export const Webhooks = Html.component({
 			},
 			FinishedDeliveryAction: ($, { error }) =>
 				$.evolve({ deliveryAction: null, deliveryActionError: error }),
-			OpenedSigningSecret: ($) => $.evolve({ showSigningSecret: true }),
-			ClosedSigningSecret: ($) => $.evolve({ showSigningSecret: false }),
+			OpenedSigningSecret: ($) => {
+				const read = $.queries.endpoint
+				return AsyncResult.isSuccess(read) && !read.waiting && read.value.rotationScope !== null
+					? $.evolve({ rotation: "open", rotationScope: read.value.rotationScope })
+					: $.model
+			},
+			ClosedSigningSecret: ($) => {
+				const closed = $.evolve({ rotation: "closed", rotationScope: null })
+				return $.model.rotation === "receipt"
+					? closed.emit(WebhookEvents.ChangedOperation({ pending: false }))
+					: closed
+			},
+			SubmittedRotation: ($) =>
+				$.evolve({ rotation: $.model.rotation === "signed-out" ? "signed-out" : "pending" }).emit(
+					WebhookEvents.ChangedOperation({ pending: true }),
+				),
+			RotationSignedOut: ($) => $.evolve({ rotation: "signed-out" }),
+			CompletedRotation: ($, { previousExpiresAt }) => {
+				const props = $.props
+				const scope = $.model.rotationScope
+				if (props._tag !== "Endpoint" || scope === null) {
+					return $.model
+				}
+				return $.evolve({
+					rotation: "receipt",
+					rotationExpiry: previousExpiresAt === null ? null : { at: previousExpiresAt, scope },
+				}).run(ReloadWebhook.make({ target: props, refreshHistory: true }))
+			},
+			ClickedRetryReceipt: ($) =>
+				$.props._tag === "Endpoint" && $.model.rotationScope !== null
+					? $.run(
+							ReloadReceiptAccess.make({
+								endpoint: $.props.endpoint,
+								scope: $.model.rotationScope,
+							}),
+						)
+					: $.model,
+			RejectedRotation: ($, { signedOut }) => {
+				const props = $.props
+				if (props._tag !== "Endpoint") {
+					return $.model
+				}
+				const settled = $.evolve({ rotation: "open" }).emit(
+					WebhookEvents.ChangedOperation({ pending: false }),
+				)
+				return signedOut
+					? settled.run(
+							Navigate.make({
+								href: hrefWith("/sign-in", signInSearch(endpointHref(props.endpoint))),
+								replace: true,
+							}),
+						)
+					: settled.run(ReloadWebhook.make({ target: props }))
+			},
 			ClickedEditDestination: ($) => {
 				const endpoint = Option.getOrUndefined(AsyncResult.value($.queries.endpoint))
 				if (
@@ -575,15 +692,15 @@ export const Webhooks = Html.component({
 					? $.model
 					: $.evolve({ editingDestination: { ...edit, saving: false, error: message } })
 			},
-			TestSent: ($, { delivery }) =>
-				$.props._tag !== "Endpoint"
-					? $.model
-					: $.evolve({ sendingTest: false }).run(
-							Navigate.make({ href: deliveryHref($.props.endpoint, delivery) }),
-						),
+			TestSent: ($, { delivery }) => {
+				const next = $.evolve({ sendingTest: false })
+				return $.props._tag !== "Endpoint" || rotationNeedsTab($.model.rotation)
+					? next
+					: next.run(Navigate.make({ href: deliveryHref($.props.endpoint, delivery) }))
+			},
 			TestUnconfirmed: ($, { signedOut }) => {
 				const next = $.evolve({ sendingTest: false, testUnconfirmed: true })
-				return signedOut && $.props._tag === "Endpoint"
+				return signedOut && $.props._tag === "Endpoint" && !rotationNeedsTab($.model.rotation)
 					? next.run(
 							Navigate.make({
 								href: hrefWith("/sign-in", signInSearch(endpointHref($.props.endpoint))),
@@ -599,7 +716,8 @@ export const Webhooks = Html.component({
 					(props._tag === "Directory" &&
 						($.model.registration === "pending" ||
 							$.model.registration === "signed-out" ||
-							$.model.registration === "receipt"))
+							$.model.registration === "receipt")) ||
+					(props._tag === "Endpoint" && rotationNeedsTab($.model.rotation))
 				) {
 					return $.model
 				}
@@ -623,7 +741,9 @@ export const Webhooks = Html.component({
 				deliveryActionError,
 				editingDestination,
 				destinationSaved,
-				showSigningSecret,
+				rotation,
+				rotationScope,
+				rotationExpiry,
 			} = model
 			const { props, queries } = h
 			if (props._tag === "Directory") {
@@ -710,8 +830,34 @@ export const Webhooks = Html.component({
 			const endpointMissing =
 				Option.getOrUndefined(AsyncResult.error(queries.endpoint)) === "unavailable"
 			if (props._tag === "Endpoint") {
-				const action = endpoint?.active === true ? "pause" : "resume"
-				const busy = sendingTest || deliveryAction !== null || editingDestination !== null
+				const signedOut =
+					props.signedOut ||
+					rotation === "signed-out" ||
+					Option.getOrUndefined(AsyncResult.error(queries.endpoint)) === "unauthenticated" ||
+					Option.getOrUndefined(AsyncResult.error(queries.history)) === "unauthenticated"
+				const details = signedOut || endpointMissing ? undefined : endpoint
+				const access = queries.receiptAccess
+				const receiptAllowed = AsyncResult.isSuccess(access) && !access.waiting && access.value
+				const receiptError = Option.getOrUndefined(AsyncResult.error(access))
+				const receiptSignedOut = AsyncResult.isSuccess(access) && !access.waiting && !access.value
+				const detailsCurrent =
+					details !== undefined &&
+					AsyncResult.isSuccess(queries.endpoint) &&
+					!queries.endpoint.waiting
+				const reportedExpiry = details?.previousExpiresAt ?? null
+				const confirmedExpiry =
+					rotationExpiry?.scope === details?.rotationScope ? (rotationExpiry?.at ?? null) : null
+				const previousExpiresAt =
+					reportedExpiry === null ||
+					(confirmedExpiry !== null && Date.parse(confirmedExpiry) > Date.parse(reportedExpiry))
+						? confirmedExpiry
+						: reportedExpiry
+				const action = details?.active === true ? "pause" : "resume"
+				const busy =
+					sendingTest ||
+					rotationNeedsTab(rotation) ||
+					deliveryAction !== null ||
+					editingDestination !== null
 				const editedUrl =
 					editingDestination === null ? null : parsePublicHttpsWebhookUrl(editingDestination.value)
 				const history = Option.getOrUndefined(AsyncResult.value(queries.history))
@@ -719,12 +865,12 @@ export const Webhooks = Html.component({
 					AsyncResult.isFailure(queries.history) || history?.more._tag === "Failed"
 				return h.div.attrs(sx(styles.root)).children(
 					PageHeader(h, {
-						title: endpoint === undefined || endpointMissing ? "Webhook endpoint" : endpoint.host,
+						title: details?.host ?? "Webhook endpoint",
 						id: props.endpoint,
 						focus: true,
 						breadcrumb: [Anchor(h, "/webhooks").children("Webhooks")],
 						actions:
-							endpointMissing || endpoint === undefined
+							details === undefined
 								? []
 								: [
 										Button(h, { variant: "outline", size: "sm" })
@@ -743,7 +889,7 @@ export const Webhooks = Html.component({
 															? "Pause deliveries"
 															: "Resume deliveries",
 											),
-										endpoint.active
+										details.active
 											? Button(h, { variant: "outline", size: "sm" })
 													.disabled(busy)
 													.on("click", WebhooksMessage.ClickedSendTest())
@@ -761,11 +907,11 @@ export const Webhooks = Html.component({
 									WebhooksMessage.ClickedRetryEndpoint(),
 								)
 							: null,
-					endpoint === undefined || endpointMissing
+					details === undefined
 						? null
 						: [
-								h.p.children(`Status ${endpoint.status}`),
-								endpoint.name === "" ? null : h.p.children(endpoint.name),
+								h.p.children(`Status ${details.status}`),
+								details.name === "" ? null : h.p.children(details.name),
 								destinationSaved
 									? h.p.attr("role", "status").children("Webhook destination saved.")
 									: null,
@@ -804,17 +950,30 @@ export const Webhooks = Html.component({
 											"Could not confirm the test delivery. Check delivery history before sending another test.",
 										])
 									: null,
-								h.section.attrs({ "aria-label": "Signing secret", ...sx(styles.section) }).children(
+							],
+					rotation === "closed" && details === undefined
+						? null
+						: h.section
+								.key("signing-secret")
+								.attrs({ "aria-label": "Signing secret", ...sx(styles.section) })
+								.children(
 									h.h2.attrs(sx(ui.medium)).children("Signing secret"),
-									showSigningSecret
+									rotationScope !== null
 										? WebhookSigningSecret(h, {
-												key: endpoint.id,
+												key: props.endpoint,
 												props: {
-													endpoint: endpoint.id,
-													previousExpiresAt: endpoint.previousExpiresAt,
+													endpoint: props.endpoint,
+													scope: rotationScope,
+													previousExpiresAt,
+													available: detailsCurrent,
+													signedOut,
+													revealReceipt: receiptAllowed,
 												},
 												onEmit: {
-													Changed: () => WebhooksMessage.ClickedRetryEndpoint(),
+													Submitted: () => WebhooksMessage.SubmittedRotation(),
+													SignedOut: () => WebhooksMessage.RotationSignedOut(),
+													Rotated: WebhooksMessage.CompletedRotation,
+													Rejected: WebhooksMessage.RejectedRotation,
 													Closed: () => WebhooksMessage.ClosedSigningSecret(),
 												},
 												fallback: (result) =>
@@ -824,77 +983,96 @@ export const Webhooks = Html.component({
 															])
 														: Loading(h, "Loading rotation form…"),
 											})
-										: endpoint.previousExpiresAt !== null &&
-											  Date.parse(endpoint.previousExpiresAt) > Date.now()
+										: previousExpiresAt !== null && Date.parse(previousExpiresAt) > Date.now()
 											? h.p.children(
 													"The previous secret works until ",
-													Timestamp(h, endpoint.previousExpiresAt),
+													Timestamp(h, previousExpiresAt),
 													".",
 												)
 											: h.div.children(
 													Button(h, { variant: "outline", size: "sm" })
+														.disabled(!detailsCurrent || details?.rotationScope === null)
 														.on("click", WebhooksMessage.OpenedSigningSecret())
 														.children("Rotate signing secret"),
 												),
-								),
-								h.section.attrs({ "aria-label": "Deliveries", ...sx(styles.section) }).children(
-									h.div.attrs(sx(styles.toolbar)).children(
-										h.h2.attrs(sx(ui.medium)).children("Deliveries"),
-										Button(h, { variant: "outline", size: "sm" })
-											.disabled(queries.history.waiting || history?.more._tag === "Loading")
-											.on("click", WebhooksMessage.ClickedRefreshDeliveries())
-											.children("Refresh deliveries"),
-									),
-									AsyncResult.isInitial(queries.history) ? Loading(h, "Loading deliveries…") : null,
-									historyError
-										? ReadError(
-												h,
-												"Could not load deliveries.",
-												WebhooksMessage.ClickedRetryDeliveries(),
-											)
-										: null,
-									history === undefined
+									rotation !== "receipt"
 										? null
-										: history.items.length === 0
-											? history.more._tag === "End" && !historyError
-												? h.p.children("No recent deliveries.")
-												: null
-											: DataTable(h, {
-													rows: history.items,
-													rowKey: ({ id }) => id,
-													empty: "No recent deliveries.",
-													columns: [
-														{
-															key: "event",
-															heading: "Delivery",
-															cell: ({ id, eventType }) =>
-																Anchor(h, deliveryHref(props.endpoint, id)).children(
-																	eventType,
-																	" ",
-																	h.span.attrs(sx(styles.identifier)).children(id),
-																),
-														},
-														{ key: "status", heading: "Status", cell: ({ status }) => status },
-														{
-															key: "attempts",
-															heading: "Attempts",
-															cell: ({ attempts }) => attempts,
-														},
-														{
-															key: "created",
-															heading: "Created",
-															cell: ({ created }) => Timestamp(h, created),
-														},
-													],
-												}),
-									history === undefined || history.more._tag === "End"
-										? null
-										: Button(h, { variant: "outline", size: "sm", style: styles.loadMore })
-												.disabled(history.more._tag === "Loading")
-												.on("click", WebhooksMessage.ClickedEarlierDeliveries())
-												.children("Load earlier deliveries"),
+										: receiptSignedOut
+											? Callout(h, "error", [
+													"Your session expired. ",
+													h.a
+														.attrs({
+															href: "/sign-in",
+															target: "_blank",
+															rel: "noopener noreferrer",
+															...sx(ui.underlined),
+														})
+														.children("Sign in (new tab)"),
+													", then return here to copy the signing secret.",
+												])
+											: receiptError === undefined
+												? null
+												: ReadError(h, receiptError, WebhooksMessage.ClickedRetryReceipt()),
 								),
-							],
+					details === undefined
+						? null
+						: h.section.attrs({ "aria-label": "Deliveries", ...sx(styles.section) }).children(
+								h.div.attrs(sx(styles.toolbar)).children(
+									h.h2.attrs(sx(ui.medium)).children("Deliveries"),
+									Button(h, { variant: "outline", size: "sm" })
+										.disabled(queries.history.waiting || history?.more._tag === "Loading")
+										.on("click", WebhooksMessage.ClickedRefreshDeliveries())
+										.children("Refresh deliveries"),
+								),
+								AsyncResult.isInitial(queries.history) ? Loading(h, "Loading deliveries…") : null,
+								historyError
+									? ReadError(
+											h,
+											"Could not load deliveries.",
+											WebhooksMessage.ClickedRetryDeliveries(),
+										)
+									: null,
+								history === undefined
+									? null
+									: history.items.length === 0
+										? history.more._tag === "End" && !historyError
+											? h.p.children("No recent deliveries.")
+											: null
+										: DataTable(h, {
+												rows: history.items,
+												rowKey: ({ id }) => id,
+												empty: "No recent deliveries.",
+												columns: [
+													{
+														key: "event",
+														heading: "Delivery",
+														cell: ({ id, eventType }) =>
+															Anchor(h, deliveryHref(props.endpoint, id)).children(
+																eventType,
+																" ",
+																h.span.attrs(sx(styles.identifier)).children(id),
+															),
+													},
+													{ key: "status", heading: "Status", cell: ({ status }) => status },
+													{
+														key: "attempts",
+														heading: "Attempts",
+														cell: ({ attempts }) => attempts,
+													},
+													{
+														key: "created",
+														heading: "Created",
+														cell: ({ created }) => Timestamp(h, created),
+													},
+												],
+											}),
+								history === undefined || history.more._tag === "End"
+									? null
+									: Button(h, { variant: "outline", size: "sm", style: styles.loadMore })
+											.disabled(history.more._tag === "Loading")
+											.on("click", WebhooksMessage.ClickedEarlierDeliveries())
+											.children("Load earlier deliveries"),
+							),
 				)
 			}
 			const delivery = Option.getOrUndefined(AsyncResult.value(queries.delivery))
@@ -950,6 +1128,8 @@ export const Webhooks = Html.component({
 		Component.provide([
 			ListWebhooks.layer,
 			ReadWebhook.layer,
+			WebhookReceiptAccess.layer,
+			ReloadReceiptAccess.layer,
 			ListDeliveries.layer,
 			ReadDelivery.layer,
 			UpdateDestination.layer,

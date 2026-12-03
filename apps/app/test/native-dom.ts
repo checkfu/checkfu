@@ -16,6 +16,7 @@ export interface Request {
 interface ApiReply {
 	readonly status?: number
 	readonly body: unknown
+	readonly headers?: HeadersInit
 }
 
 export const stubApi = (
@@ -31,10 +32,12 @@ export const stubApi = (
 			headers: new Headers(init.headers),
 		}
 		sent.push(request)
-		const { status = 200, body } = await reply(request)
+		const { status = 200, body, headers } = await reply(request)
+		const replyHeaders = new Headers(headers)
+		replyHeaders.set("content-type", "application/json")
 		return new Response(status === 204 ? null : JSON.stringify(body), {
 			status,
-			headers: { "content-type": "application/json" },
+			headers: replyHeaders,
 		})
 	})
 	return sent

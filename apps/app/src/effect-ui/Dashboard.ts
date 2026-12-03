@@ -89,11 +89,12 @@ const NewEnvironment = Component.lazy("NewEnvironment", () =>
 )
 
 const Theme = Schema.Literals(["light", "dark"])
+const SessionCheck = Schema.Struct({ visit: Schema.Int, signedIn: Schema.Boolean })
 
 const DashboardMessage = UiSchema.TaggedEnum({
 	ChangedRoute: { route: DashboardRoute },
-	CheckedSession: { signedIn: Schema.NullOr(Schema.Boolean) },
-	ChangedWebhookSetup: { pending: Schema.Boolean },
+	CheckedSession: { check: Schema.NullOr(SessionCheck) },
+	ChangedWebhookOperation: { path: Schema.String, pending: Schema.Boolean },
 	ClickedRetry: {},
 	ClickedSignOut: {},
 	SucceededSignOut: {},
@@ -103,13 +104,16 @@ const DashboardMessage = UiSchema.TaggedEnum({
 
 class DashboardSession extends Query.Service<DashboardSession>()("dashboard/DashboardSession", {
 	args: { visit: Schema.Int },
-	success: Schema.Boolean,
+	success: SessionCheck,
 	error: Schema.String,
 	staleTime: 0,
 	idleTimeToLive: 0,
 }) {
-	static readonly layer = this.toLayer(() =>
-		Effect.tryPromise({ try: signedIn, catch: errorMessage }),
+	static readonly layer = this.toLayer(({ visit }) =>
+		Effect.tryPromise({
+			try: async () => ({ visit, signedIn: await signedIn() }),
+			catch: errorMessage,
+		}),
 	)
 }
 
@@ -247,7 +251,7 @@ export const Dashboard = Html.component({
 		theme: Theme,
 		visit: Schema.Int,
 		authorized: Schema.Boolean,
-		webhookSetup: Schema.Literals(["idle", "pending", "checking"]),
+		webhookOperation: Schema.Literals(["idle", "pending", "checking"]),
 		sessionEnded: Schema.Boolean,
 		visitedArtifact: Schema.Boolean,
 		signOutError: Schema.NullOr(Schema.String),
@@ -263,7 +267,7 @@ export const Dashboard = Html.component({
 			restore: false,
 			onChange: (result) =>
 				DashboardMessage.CheckedSession({
-					signedIn: AsyncResult.isSuccess(result) && !result.waiting ? result.value : null,
+					check: AsyncResult.isSuccess(result) && !result.waiting ? result.value : null,
 				}),
 		},
 	},
@@ -274,7 +278,7 @@ export const Dashboard = Html.component({
 			theme: props.theme,
 			visit: 0,
 			authorized: false,
-			webhookSetup: "idle",
+			webhookOperation: "idle",
 			sessionEnded: false,
 			visitedArtifact: props.route._tag === "ArtifactDetail",
 			signOutError: null,
@@ -288,48 +292,50 @@ export const Dashboard = Html.component({
 			Head.title(route._tag === "SignIn" ? "Sign in · Checkfu" : "Checkfu"),
 		],
 		update: {
-			ChangedRoute: ($, { route }) =>
-				$.evolve({
+			ChangedRoute: ($, { route }) => {
+				const samePath = DashboardRoute.printPath(route) === DashboardRoute.printPath($.model.route)
+				return $.evolve({
 					route,
-					visit:
-						DashboardRoute.printPath(route) === DashboardRoute.printPath($.model.route)
-							? $.model.visit
-							: $.model.visit + 1,
+					visit: samePath ? $.model.visit : $.model.visit + 1,
 					sessionEnded: false,
-					webhookSetup: route._tag === "Webhooks" ? $.model.webhookSetup : "idle",
+					webhookOperation: samePath ? $.model.webhookOperation : "idle",
 					visitedArtifact: $.model.visitedArtifact || route._tag === "ArtifactDetail",
-				}),
-			CheckedSession: ($, { signedIn }) => {
-				if ($.model.route._tag === "SignIn" || signedIn === null) {
+				})
+			},
+			CheckedSession: ($, { check }) => {
+				if ($.model.route._tag === "SignIn" || check === null || check.visit !== $.model.visit) {
 					return $.model
 				}
-				if (!signedIn) {
-					if ($.model.route._tag === "Webhooks" && $.model.webhookSetup === "pending") {
+				if (!check.signedIn) {
+					if ($.model.webhookOperation === "pending") {
 						return $.evolve({ visitedArtifact: false })
 					}
-					return $.evolve({ authorized: false, webhookSetup: "idle", visitedArtifact: false }).run(
-						ReturnToSignIn.make(),
-					)
+					return $.evolve({
+						authorized: false,
+						webhookOperation: "idle",
+						visitedArtifact: false,
+					}).run(ReturnToSignIn.make())
 				}
 				const authorized = $.evolve({
 					authorized: true,
-					webhookSetup: $.model.webhookSetup === "checking" ? "idle" : $.model.webhookSetup,
+					webhookOperation:
+						$.model.webhookOperation === "checking" ? "idle" : $.model.webhookOperation,
 				})
 				return $.model.route._tag === "Home"
 					? authorized.run(Navigate.make({ href: "/sessions", replace: true }))
 					: authorized
 			},
-			ChangedWebhookSetup: ($, { pending }) => {
-				if ($.model.route._tag !== "Webhooks") {
+			ChangedWebhookOperation: ($, { path, pending }) => {
+				if (DashboardRoute.printPath($.model.route) !== path) {
 					return $.model
 				}
 				if (pending) {
-					return $.evolve({ webhookSetup: "pending" })
+					return $.evolve({ webhookOperation: "pending" })
 				}
-				const session = $.queries.session
-				return AsyncResult.isSuccess(session) && session.value && !session.waiting
-					? $.evolve({ webhookSetup: "idle" })
-					: $.evolve({ webhookSetup: "checking" }).run(ReloadSession.make({ visit: $.model.visit }))
+				return $.evolve({
+					webhookOperation: "checking",
+					visit: $.model.visit + 1,
+				})
 			},
 			ClickedRetry: ($) => $.run(ReloadSession.make({ visit: $.model.visit })),
 			ClickedSignOut: ($) =>
@@ -337,7 +343,7 @@ export const Dashboard = Html.component({
 			SucceededSignOut: ($) =>
 				$.evolve({
 					authorized: false,
-					webhookSetup: "idle",
+					webhookOperation: "idle",
 					sessionEnded: true,
 					visitedArtifact: false,
 				}).run(Navigate.make({ href: "/sign-in", replace: true })),
@@ -349,7 +355,16 @@ export const Dashboard = Html.component({
 		},
 		view: (
 			h,
-			{ route, theme, authorized, webhookSetup, sessionEnded, signOutError, visitedArtifact },
+			{
+				route,
+				theme,
+				visit,
+				authorized,
+				webhookOperation,
+				sessionEnded,
+				signOutError,
+				visitedArtifact,
+			},
 		) => {
 			const fallback = (result: AsyncResult.AsyncResult<unknown, unknown>) =>
 				h.p
@@ -364,9 +379,10 @@ export const Dashboard = Html.component({
 				return SignIn(h, { props: redirect === undefined ? {} : { redirect }, fallback })
 			}
 			const session = h.queries.session
-			const access = Option.getOrUndefined(AsyncResult.value(session))
+			const check = Option.getOrUndefined(AsyncResult.value(session))
+			const access = check?.visit === visit ? check.signedIn : undefined
 			const ready = access === true
-			const recoveringWebhook = route._tag === "Webhooks" && webhookSetup !== "idle"
+			const recoveringWebhook = webhookOperation !== "idle"
 			const sessionStatus = () => {
 				const error = Option.getOrUndefined(AsyncResult.error(session))
 				return error === undefined
@@ -404,13 +420,20 @@ export const Dashboard = Html.component({
 						return Webhooks(h, {
 							key: "directory",
 							props: { _tag: "Directory", signedOut: !ready },
-							onEmit: { ChangedSetup: DashboardMessage.ChangedWebhookSetup },
+							onEmit: {
+								ChangedOperation: ({ pending }) =>
+									DashboardMessage.ChangedWebhookOperation({ path: active, pending }),
+							},
 							fallback,
 						})
 					case "Webhook":
 						return Webhooks(h, {
 							key: route.params.endpoint,
-							props: { _tag: "Endpoint", ...route.params },
+							props: { _tag: "Endpoint", ...route.params, signedOut: !ready },
+							onEmit: {
+								ChangedOperation: ({ pending }) =>
+									DashboardMessage.ChangedWebhookOperation({ path: active, pending }),
+							},
 							fallback,
 						})
 					case "WebhookDelivery":
