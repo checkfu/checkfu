@@ -1,5 +1,3 @@
-import { SpanModelRequestStart } from "@checkfu/domain/Session/RecordModelRequestStart.command"
-import { UserInterrupt } from "@checkfu/domain/Session/SendUserInterrupt.command"
 import { SessionId } from "@checkfu/domain/Session/Session.id"
 import type { AssistantMessage } from "@earendil-works/pi-ai"
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
@@ -66,7 +64,7 @@ it("indexes the text blocks of one reply and emits only a thinking start", async
 })
 
 it("keeps a bounded initial preview when provider deltas arrive ahead of their request", () => {
-	const order = sessionPreviewOrder(SessionId.make("sess_preview"), ["agent.message"], true)
+	const order = sessionPreviewOrder(SessionId.make("sess_preview"), ["agent.message"])
 	const request = { turn: 1, segment: 1 }
 	const start = { type: "event_start", event: { type: "agent.message", id: "preview" } } as const
 	const delta = {
@@ -78,24 +76,35 @@ it("keeps a bounded initial preview when provider deltas arrive ahead of their r
 	for (let offset = 1; offset <= 150; offset += 1) {
 		expect(order.preview({ event: delta, offset, request })).toEqual([])
 	}
-	const committed = new SpanModelRequestStart({
-		model_request_start_id: "sess_preview:turn:1:req:1",
+	const ready = order.advance(1, {
+		turn: 1,
+		preview: {
+			request_id: "sess_preview:turn:1:req:1",
+			stopped_request_id: null,
+			finished_message_id: null,
+			finished_thinking_id: null,
+		},
 	})
-	const ready = order.committed(committed, "start")
 	expect(ready).toHaveLength(128)
 	expect(ready[0]).toBe(start)
 	expect(order.preview({ event: delta, offset: 151, request })).toEqual([])
 })
 
-it("fences previews if an interrupt commits before that request starts", () => {
-	const order = sessionPreviewOrder(SessionId.make("sess_preview"), ["agent.message"], true)
+it("drops queued packets for an already stopped request", () => {
+	const order = sessionPreviewOrder(SessionId.make("sess_preview"), ["agent.message"])
 	const request = { turn: 1, segment: 1 }
 	const event = { type: "event_start", event: { type: "agent.message", id: "preview" } } as const
-	const committed = new SpanModelRequestStart({
-		model_request_start_id: "sess_preview:turn:1:req:1",
-	})
 	expect(order.preview({ event, offset: 0, request })).toEqual([])
-	order.committed(new UserInterrupt(request), "interrupt")
-	expect(order.committed(committed, "start")).toEqual([])
+	expect(
+		order.advance(1, {
+			turn: 1,
+			preview: {
+				request_id: null,
+				stopped_request_id: "sess_preview:turn:1:req:1",
+				finished_message_id: null,
+				finished_thinking_id: null,
+			},
+		}),
+	).toEqual([])
 	expect(order.preview({ event, offset: 0, request })).toEqual([])
 })

@@ -74,7 +74,7 @@ import {
 	sessionTurnKey,
 } from "@checkfu/domain/Session/SessionTurnCompletion.view"
 import { SessionView } from "@checkfu/domain/Session/SessionView.view"
-import type { SessionSnapshot } from "@checkfu/domain/Session/SessionView.view"
+import type { SessionViewSnapshot } from "@checkfu/domain/Session/SessionView.view"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -175,7 +175,6 @@ import {
 } from "./HttpHelpers.ts"
 import { LIST_PAGE_BYTES, hydratePage, listPage, makeLister } from "./Listing.ts"
 import {
-	previewBoundaries,
 	sessionPreviewOrder,
 	SessionPreviewSource,
 	keepSessionPreviews,
@@ -360,7 +359,12 @@ const pinnedAgent = ({
 })
 
 const serializeSession = (
-	{ agent_id: _agentId, agent_version: _agentVersion, ...snapshot }: SessionSnapshot,
+	{
+		agent_id: _agentId,
+		agent_version: _agentVersion,
+		preview: _preview,
+		...snapshot
+	}: SessionViewSnapshot,
 	agent: AgentVersionSnapshot,
 ) => ({
 	...snapshot,
@@ -1736,26 +1740,21 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						).pipe(Stream.tap((entry) => Effect.sync(() => (cursor = entry.envelope.seq))))
 					const deltaTypes = query["event_deltas[]"] ?? []
 					let caughtUp = false
-					let observedBoundary = false
-					const previewOrder = sessionPreviewOrder(id, deltaTypes, from === 0)
-					const previewBoundary = (entry: SessionEventEntry) =>
-						previewBoundaries.some(({ _tag }) => _tag === entry.event._tag)
+					const previewOrder = sessionPreviewOrder(id, deltaTypes)
 					const previewSeed =
 						deltaTypes.length > 0 && cursor > 0 && cursor === from
 							? Stream.fromEffect(
 									sessionViews.list(ref, {
-										after: cursor + 1,
-										take: SSE_CATCHUP_PAGE_SIZE,
+										after: from + 1,
+										take: 1,
 										order: "desc",
 									}),
 								).pipe(
 									Stream.catchCause(() => Stream.empty),
-									Stream.map(
-										({ entries }) =>
-											({
-												type: "seed",
-												entries: entries.filter(previewBoundary).reverse(),
-											}) as const,
+									Stream.flatMap(({ entries: [entry] }) =>
+										entry === undefined
+											? Stream.empty
+											: Stream.succeed({ type: "seed", entry } as const),
 									),
 								)
 							: Stream.empty
@@ -1788,7 +1787,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						Stream.map((packet) => ({ type: "preview", packet }) as const),
 					)
 					const catchUp = cursor < head.cursor ? pagesAfterCursor("empty") : Stream.empty
-					const live: Stream.Stream<SessionEventEntry> =
+					const live =
 						connectSessionView === undefined
 							? Stream.suspend(() => sessionViews.events(ref, { after: cursor }))
 							: Stream.suspend(() => {
@@ -1835,19 +1834,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							: Stream.merge(frames, Stream.merge(previews, previewSeed), { haltStrategy: "left" })
 					).pipe(
 						Stream.map((frame) => {
-							if (frame.type === "committed" && previewBoundary(frame.entry)) {
-								observedBoundary = true
-							}
 							const ready =
 								frame.type === "preview"
 									? previewOrder.preview(frame.packet)
-									: frame.type === "seed"
-										? observedBoundary
-											? []
-											: previewOrder.seed(frame.entries, (entry) => serializeSessionEvent(entry).id)
-										: deltaTypes.length > 0
-											? previewOrder.committed(frame.entry.event, frame.payload.id)
-											: []
+									: deltaTypes.length > 0
+										? previewOrder.advance(frame.entry.envelope.seq, frame.entry.state)
+										: []
 							const deltas = ready.map((event) =>
 								Sse.encoder.write({
 									_tag: "Event",
