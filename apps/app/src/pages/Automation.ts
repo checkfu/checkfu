@@ -1,4 +1,3 @@
-import { automationWrites } from "../resource-writes-api.ts"
 import { Chip, DataTable, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Select } from "@checkfu/ui/controls"
 import { AutomationRunStatus } from "@checkfu/sdk/AutomationRuns"
@@ -11,15 +10,7 @@ import { Command, Component, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema, Stream } from "effect"
-import {
-	apiRequest,
-	checkfu,
-	errorMessage,
-	isAcceptedReceipt,
-	isSignedOut,
-	newIdempotencyKey,
-} from "../api.ts"
-import { settled } from "../mutation-receipt.ts"
+import { checkfu, errorMessage, isAcceptedReceipt, isSignedOut, newIdempotencyKey } from "../api.ts"
 import { firingLabel, messageOf, readSchedulePreset } from "../automation-labels.ts"
 import {
 	automationPath,
@@ -106,6 +97,7 @@ const Change = Schema.Struct({
 	agentVersion: Schema.NullOr(Schema.Finite),
 	key: Schema.NullOr(Schema.String),
 })
+export type AutomationChange = typeof Change.Type
 const Receipt = Schema.Struct({ change: Change, signedOut: Schema.Boolean })
 const WaitPosition = Schema.Struct({
 	node: Schema.NullOr(Schema.String),
@@ -191,23 +183,6 @@ const readPendingRunKey = (id: string): string | null => {
 		return null
 	}
 }
-const rememberPendingRun = (id: string, key: string) => {
-	try {
-		sessionStorage.setItem(pendingRunStorageKey(id), key)
-	} catch {
-		/* The open page can still retry using its in-memory key. */
-	}
-}
-const clearPendingRun = (id: string, key: string) => {
-	try {
-		if (readPendingRunKey(id) === key) {
-			sessionStorage.removeItem(pendingRunStorageKey(id))
-		}
-	} catch {
-		/* The acknowledged run can still be shown. */
-	}
-}
-
 class ApplyAction extends Command.Service<ApplyAction>()("dashboard/ApplyAutomationAction", {
 	args: Change,
 	success: Message,
@@ -220,46 +195,10 @@ class ApplyAction extends Command.Service<ApplyAction>()("dashboard/ApplyAutomat
 }) {
 	static readonly layer = this.toLayer((change) =>
 		Effect.promise(async () => {
-			const { action, id, revision, agentId, agentVersion, key } = change
 			try {
-				switch (action) {
-					case "run": {
-						const runKey = key ?? newIdempotencyKey()
-						rememberPendingRun(id, runKey)
-						const result = await apiRequest("automations.run", {
-							path: { automation_id: id },
-							idempotencyKey: runKey,
-						})
-						clearPendingRun(id, runKey)
-						return Message.RunQueued({ run: result.run })
-					}
-					case "pause":
-					case "resume": {
-						const pausing = action === "pause"
-						const input = { path: { automation_id: id } }
-						const result = await (pausing
-							? apiRequest("automations.pause", input)
-							: apiRequest("automations.unpause", input))
-						await settled(
-							checkfu.automations.retrieve,
-							result,
-							(saved) => saved.status !== (pausing ? "active" : "paused"),
-						)
-						break
-					}
-					case "archive":
-						await automationWrites.archive(id, revision)
-						break
-					case "repin":
-						if (agentVersion !== null) {
-							await automationWrites.update(id, {
-								revision,
-								agent: { type: "agent", id: agentId, version: agentVersion },
-							})
-						}
-						break
-				}
-				return Message.Changed()
+				const { applyAutomationChange } = await import("../automation-actions.ts")
+				const run = await applyAutomationChange(change, pendingRunStorageKey(change.id))
+				return run === undefined ? Message.Changed() : Message.RunQueued({ run })
 			} catch (error) {
 				return isAcceptedReceipt(error)
 					? Message.Accepted({ receipt: { change, signedOut: isSignedOut(error.cause) } })
@@ -326,21 +265,14 @@ class CheckAction extends Command.Service<CheckAction>()("dashboard/CheckAutomat
 	success: Message,
 	invalidates: ({ id }) => [CatalogChanged, GetAutomation.entry({ id }), AutomationRunsChanged],
 }) {
-	static readonly layer = this.toLayer(({ id, action, agentId, agentVersion, revision }) =>
+	static readonly layer = this.toLayer((change) =>
 		Effect.promise(async (signal) => {
 			try {
-				const saved = await checkfu.automations.retrieve(id, signal)
-				const visible =
-					action === "repin"
-						? saved.revision > revision &&
-							saved.agent.id === agentId &&
-							saved.agent.version === agentVersion
-						: action === "archive"
-							? saved.status === "archived"
-							: action === "pause"
-								? saved.status !== "active"
-								: saved.status !== "paused"
-				return Message.Checked({ visible, signedOut: false })
+				const { automationChangeVisible } = await import("../automation-actions.ts")
+				return Message.Checked({
+					visible: await automationChangeVisible(change, signal),
+					signedOut: false,
+				})
 			} catch (error) {
 				return Message.Checked({ visible: false, signedOut: isSignedOut(error) })
 			}
