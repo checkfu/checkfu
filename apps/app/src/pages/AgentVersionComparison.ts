@@ -1,0 +1,181 @@
+import { isAgentHarness } from "@checkfu/sdk/AgentInput"
+import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
+import { Button, Callout } from "@checkfu/ui/controls"
+import { ui } from "@checkfu/ui/layout-styles"
+import { sx } from "@checkfu/ui/sx"
+import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
+import { Component, UiSchema } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import * as stylex from "@stylexjs/stylex"
+import { Schema } from "effect"
+import { GetAgent, RefreshAgent } from "../effect-ui/AgentReads.ts"
+import type { Agent } from "../effect-ui/AgentReads.ts"
+import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { harnessLabels } from "../harness-labels.ts"
+
+const styles = stylex.create({
+	frame: {
+		border: `1px solid ${color.border}`,
+		borderRadius: radius.md,
+		overflow: "hidden",
+	},
+	table: { borderCollapse: "collapse", tableLayout: "fixed", width: "100%" },
+	head: { backgroundColor: color.muted, textAlign: "left" },
+	cell: {
+		borderBottom: `1px solid ${color.border}`,
+		padding: space.lg,
+		textAlign: "left",
+		verticalAlign: "top",
+		overflowWrap: "anywhere",
+	},
+	label: { width: "19%" },
+	later: { borderInlineStart: `1px solid ${color.border}` },
+	value: { whiteSpace: "pre-wrap" },
+	raw: { margin: 0, marginBlockStart: space.sm, fontSize: font.xs, whiteSpace: "pre-wrap" },
+	summary: { cursor: "pointer", color: color.foreground },
+})
+
+type Agent = typeof Agent.Type
+const harness = ({ harness }: Agent) => (isAgentHarness(harness) ? harnessLabels[harness] : harness)
+type Setting = string | null | { readonly summary: string; readonly value: unknown }
+const fields: ReadonlyArray<readonly [string, (agent: Agent) => Setting]> = [
+	["Name", ({ name }) => name],
+	["Description", ({ description }) => description],
+	["System prompt", ({ system }) => system],
+	["Harness", harness],
+	["Model", ({ model }) => model.id],
+	["Provider credential", ({ model }) => model.provider_credential_id ?? null],
+	["Replies only", ({ replies_only }) => (replies_only === true ? "Yes" : "No")],
+	[
+		"MCP servers",
+		({ mcp_servers }) => ({
+			summary: mcp_servers.map(({ name }) => name).join(", "),
+			value: mcp_servers,
+		}),
+	],
+	[
+		"Tools",
+		({ tools }) => ({
+			summary: tools
+				.map((tool) => (tool.type === "mcp_toolset" ? tool.mcp_server_name : tool.name))
+				.join(", "),
+			value: tools,
+		}),
+	],
+	[
+		"Metadata",
+		({ metadata = {} }) => ({
+			summary: Object.keys(metadata).sort().join(", "),
+			value: metadata,
+		}),
+	],
+]
+
+const renderSetting = (h: Html.H<typeof Message.Type>, setting: Setting) => {
+	if (setting === null || setting === "") {
+		return h.span.attrs(sx(ui.caption)).children("Not set")
+	}
+	if (typeof setting === "string") {
+		return h.span.attrs(sx(styles.value)).children(setting)
+	}
+	return setting.summary === ""
+		? h.span.attrs(sx(ui.caption)).children("None")
+		: h.details.children(
+				h.summary.attrs(sx(styles.summary)).children(setting.summary),
+				h.pre.attrs(sx(styles.raw)).children(JSON.stringify(setting.value, null, 2)),
+			)
+}
+
+const Message = UiSchema.TaggedEnum({ Retry: { version: Schema.Finite } })
+
+export const AgentVersionComparison = Html.component({
+	name: "AgentVersionComparison",
+	props: Schema.Struct({ id: Schema.String, before: Schema.Finite, after: Schema.Finite }),
+	model: Schema.Null,
+	message: Message,
+	restore: false,
+	queries: {
+		before: { query: GetAgent, args: ({ props: { id, before } }) => ({ id, version: before }) },
+		after: { query: GetAgent, args: ({ props: { id, after } }) => ({ id, version: after }) },
+	},
+})
+	.make({
+		init: () => null,
+		update: {
+			Retry: ($, { version }) => $.run(RefreshAgent.make({ id: $.props.id, version })),
+		},
+		view: (h) => {
+			const { id, before, after } = h.props
+			const previous = valueOf(h.queries.before)
+			const next = valueOf(h.queries.after)
+			const beforeError = errorOf(h.queries.before)
+			const afterError = errorOf(h.queries.after)
+			const failed = beforeError ?? afterError
+			if (failed !== undefined) {
+				const version = beforeError === undefined ? after : before
+				return Callout(h, "error", [
+					`Version ${version}: ${failed.message}`,
+					" ",
+					Button(h, { variant: "outline", size: "sm" })
+						.on("click", Message.Retry({ version }))
+						.children("Try again"),
+				])
+			}
+			if (
+				previous?.id !== id ||
+				previous.version !== before ||
+				next?.id !== id ||
+				next.version !== after
+			) {
+				return h.p.attrs({ role: "status", ...sx(ui.caption) }).children("Loading version changes…")
+			}
+			const changes = fields.flatMap(([label, read]) => {
+				const oldValue = read(previous)
+				const newValue = read(next)
+				return canonicalJson(oldValue) === canonicalJson(newValue)
+					? []
+					: [{ label, oldValue, newValue }]
+			})
+			return changes.length === 0
+				? h.p
+						.attrs({ role: "status", ...sx(ui.caption) })
+						.children(`Versions ${before} and ${after} have identical settings.`)
+				: h.div
+						.attrs(sx(styles.frame))
+						.children(
+							h.table
+								.attrs({ "aria-label": "Agent version comparison", ...sx(styles.table) })
+								.children(
+									h.thead
+										.attrs(sx(styles.head))
+										.children(
+											h.tr.children(
+												h.th
+													.attrs({ scope: "col", ...sx(styles.cell, styles.label) })
+													.children("Setting"),
+												h.th
+													.attrs({ scope: "col", ...sx(styles.cell) })
+													.children(`Version ${before}`),
+												h.th
+													.attrs({ scope: "col", ...sx(styles.cell, styles.later) })
+													.children(`Version ${after}`),
+											),
+										),
+									h.tbody.children(
+										changes.map(({ label, oldValue, newValue }) =>
+											h.tr
+												.key(label)
+												.children(
+													h.th.attrs({ scope: "row", ...sx(styles.cell) }).children(label),
+													h.td.attrs(sx(styles.cell)).children(renderSetting(h, oldValue)),
+													h.td
+														.attrs(sx(styles.cell, styles.later))
+														.children(renderSetting(h, newValue)),
+												),
+										),
+									),
+								),
+						)
+		},
+	})
+	.pipe(Component.provide([GetAgent.layer, RefreshAgent.layer]))
