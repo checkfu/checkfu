@@ -10,7 +10,8 @@ import type { JsonSessionOutputs } from "../src/api.ts"
 import { Navigate } from "../src/effect-ui/Navigation.ts"
 import { DashboardRoute } from "../src/effect-ui/routes.ts"
 import { SessionDetail } from "../src/pages/SessionDetail.ts"
-import { button, stubApi } from "./native-dom.ts"
+import { button, settle, stubApi } from "./native-dom.ts"
+import type { Request } from "./native-dom.ts"
 
 const AT = "2026-11-24T00:00:00.000Z"
 
@@ -97,6 +98,7 @@ const open = async (
 		readonly outputTurn?: number
 		readonly previousEvents?: ReadonlyArray<unknown>
 		readonly readOutputs?: () => JsonSessionOutputs
+		readonly reply?: (request: Request) => { status?: number; body: unknown } | undefined
 	} = {},
 ) => {
 	let source: QuietEventSource | undefined
@@ -110,7 +112,12 @@ const open = async (
 		},
 	)
 	let status = firstPostFailure
-	const sent = stubApi(({ method, path }) => {
+	const sent = stubApi((request) => {
+		const reply = fixtures.reply?.(request)
+		if (reply !== undefined) {
+			return reply
+		}
+		const { method, path } = request
 		if (path.endsWith("/outputs")) {
 			return {
 				body: fixtures.readOutputs?.() ?? {
@@ -183,6 +190,7 @@ const open = async (
 		)
 		return {
 			container,
+			requests: sent,
 			messages: () => sent.filter(({ method }) => method === "POST"),
 			sendEvent: (event: JsonSessionEvent) => {
 				if (source === undefined) {
@@ -220,6 +228,139 @@ const drain = () =>
 afterEach(() => {
 	vi.unstubAllGlobals()
 	document.body.innerHTML = ""
+})
+
+it.each([
+	{ prior: 1_000_000, saved: undefined, expanded: false },
+	{ prior: undefined, saved: 1_000_000, expanded: true },
+])(
+	"refreshes the saved spend limit with usage (history open: $expanded)",
+	async ({ prior, saved, expanded }) => {
+		const sessionPath = `/v1/sessions/${session.id}`
+		const usagePath = `${sessionPath}/usage`
+		let limit = prior
+		let refuseSession = false
+		const page = await open(settled, undefined, {
+			reply: ({ method, path, body }) => {
+				if (method === "GET" && path === sessionPath) {
+					return refuseSession
+						? {
+								status: 503,
+								body: { error: { type: "api_error", message: "Session unavailable." } },
+							}
+						: { body: { ...session, model_spend_limit_micro_usd: limit } }
+				}
+				if (path.startsWith(`${usagePath}/requests?`)) {
+					return { body: { data: [], next_page: null } }
+				}
+				if (method === "POST" && path === `${usagePath}/limit`) {
+					expect(body).toEqual({ limit_micro_usd: 2_000_000 })
+					limit = 2_000_000
+					return { body: {} }
+				}
+			},
+		})
+		try {
+			const usage = await within(page.container).findByRole("region", { name: "Model usage" })
+			const field = () => within(usage).getByLabelText<HTMLInputElement>("Model spend limit (USD)")
+			const reads = () => ({
+				session: page.sessionReads(),
+				summary: page.requests.filter(({ method, path }) => method === "GET" && path === usagePath)
+					.length,
+				history: page.requests.filter(({ path }) => path.startsWith(`${usagePath}/requests?`))
+					.length,
+			})
+			if (expanded) {
+				button(usage, "Show requests").click()
+				await within(usage).findByText("No metered requests.")
+			}
+			expect(usage.textContent).toContain(
+				prior === undefined ? "No model spend limit" : "Model spend limit $1",
+			)
+			button(usage, "Edit spend limit").click()
+			await waitFor(() => expect(field().value).toBe(prior === undefined ? "" : "1"))
+			fireEvent.input(field(), { target: { value: "1" } })
+			await waitFor(() =>
+				expect(button(usage, "Save spend limit").disabled).toBe(prior === 1_000_000),
+			)
+			const before = reads()
+			limit = saved
+			button(usage, "Refresh usage").click()
+			await waitFor(() => expect(reads().summary).toBe(before.summary + 1))
+			await waitFor(() => {
+				expect(usage.textContent).toContain(
+					saved === undefined ? "No model spend limit" : "Model spend limit $1",
+				)
+				expect(button(usage, "Save spend limit").disabled).toBe(saved === 1_000_000)
+			})
+			expect(field().value).toBe("1")
+			expect(reads()).toEqual({
+				session: before.session + 1,
+				summary: before.summary + 1,
+				history: before.history + (expanded ? 1 : 0),
+			})
+			expect(page.messages()).toHaveLength(0)
+
+			if (expanded) {
+				limit = undefined
+				refuseSession = true
+				const beforeFailure = reads()
+				button(usage, "Refresh usage").click()
+				await waitFor(() => expect(reads().session).toBe(beforeFailure.session + 1))
+				await settle()
+				expect(usage.textContent).toContain("Model spend limit $1")
+				expect(field().value).toBe("1")
+				expect(button(usage, "Save spend limit").disabled).toBe(true)
+				expect(page.messages()).toHaveLength(0)
+			}
+
+			button(usage, "Cancel").click()
+			await waitFor(() =>
+				expect(within(usage).queryByLabelText("Model spend limit (USD)")).toBeNull(),
+			)
+			button(usage, "Edit spend limit").click()
+			await waitFor(() => expect(field().value).toBe(saved === undefined ? "" : "1"))
+			if (!expanded) {
+				fireEvent.input(field(), { target: { value: "2" } })
+				await waitFor(() => expect(button(usage, "Save spend limit").disabled).toBe(false))
+				button(usage, "Save spend limit").click()
+				await waitFor(() => expect(usage.textContent).toContain("Model spend limit $2"))
+				expect(page.messages()).toHaveLength(1)
+			}
+		} finally {
+			await page.unmount()
+		}
+	},
+)
+
+it("polls only the usage summary with request history open", { timeout: 12_000 }, async () => {
+	const sessionPath = `/v1/sessions/${session.id}`
+	const usagePath = `${sessionPath}/usage`
+	const page = await open(settled, undefined, {
+		reply: ({ method, path }) => {
+			if (method === "GET" && path === sessionPath) {
+				return { body: { ...session, status: "running" } }
+			}
+			if (path.startsWith(`${usagePath}/requests?`)) {
+				return { body: { data: [], next_page: null } }
+			}
+		},
+	})
+	try {
+		const usage = await within(page.container).findByRole("region", { name: "Model usage" })
+		button(usage, "Show requests").click()
+		await within(usage).findByText("No metered requests.")
+		const summaries = () => page.requests.filter(({ path }) => path === usagePath)
+		const initialSummaries = summaries().length
+		await waitFor(() => expect(summaries()).toHaveLength(initialSummaries + 1), { timeout: 8000 })
+		expect(page.sessionReads()).toBe(1)
+		expect(
+			page.requests.filter(({ path }) => path.startsWith(`${usagePath}/requests?`)),
+		).toHaveLength(1)
+		expect(page.messages()).toHaveLength(0)
+	} finally {
+		await page.unmount()
+	}
 })
 
 it("keeps the session transcript usable when the server returns a malformed file", async () => {
