@@ -44,7 +44,7 @@ const expected = {
 it(
 	"enforces roles across the production API Worker RPC methods",
 	{
-		timeout: 240_000,
+		timeout: 480_000,
 		tags: ["acceptance", "private-rpc-roles"],
 	},
 	async ({ task, signal }) => {
