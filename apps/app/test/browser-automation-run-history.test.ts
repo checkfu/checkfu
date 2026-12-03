@@ -10,7 +10,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"opens exact saved runs, returns from their Sessions, and acknowledges new runs before history catches up",
+	"keeps a filtered run history through run and Session navigation and acknowledges new runs before history catches up",
 	{ timeout: 80_000, tags: ["acceptance", "browser-automation-run-history"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to verify automation run history in Chrome")
@@ -79,9 +79,11 @@ it.skipIf(!required && !chrome)(
 						expect(newest.status).toBe("started")
 
 						const historyPath = `/automations/${automation.id}`
-						const runPath = (run: number) => `${historyPath}/runs/${run}`
-						const sessionPath = (session: string | null, run: number) =>
-							`/sessions/${session}?from=${encodeURIComponent(runPath(run))}`
+						const runSearch = (status?: string) => (status === undefined ? "" : `?runs=${status}`)
+						const runPath = (run: number, status?: string) =>
+							`${historyPath}/runs/${run}${runSearch(status)}`
+						const sessionPath = (session: string | null, run: number, status?: string) =>
+							`/sessions/${session}?from=${encodeURIComponent(runPath(run, status))}`
 						const endpoint = `/v1${historyPath}`
 						let accepted: { readonly run: number; readonly session_id: string } | undefined
 						let runPosts = 0
@@ -193,6 +195,13 @@ it.skipIf(!required && !chrome)(
 										`visible runs ${expected.join(", ")}`,
 									)
 								}
+								const seeFilter = (status: string, href: string) =>
+									until(
+										() =>
+											evaluate<boolean>(`location.pathname + location.search === ${JSON.stringify(href)}
+											&& document.querySelector('select[aria-label="Run status"]')?.value === ${JSON.stringify(status)}`),
+										`the ${status} run filter at ${href}`,
+									)
 								await send("Page.navigate", { url: origin + runPath(first.run) })
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
@@ -213,16 +222,22 @@ it.skipIf(!required && !chrome)(
 										`[...document.querySelectorAll('button')].some(button => button.textContent.trim() === "Older runs")`,
 									),
 								).toBe(false)
+								await seeFilter("failed", historyPath + runSearch("failed"))
+								await clickLink(runPath(failed.run, "failed"))
+								await openRun(failed.run)
+								await evaluate("history.back()")
+								await seeFilter("failed", historyPath + runSearch("failed"))
+								await seeRuns(failed.run)
 								await choose("started")
 								await seeRuns(newest.run)
 								await click("Older runs")
 								expect(
 									(await seeRuns(newest.run, first.run)).map(({ session }) => session),
 								).toEqual([
-									sessionPath(newest.session_id, newest.run),
-									sessionPath(first.session_id, first.run),
+									sessionPath(newest.session_id, newest.run, "started"),
+									sessionPath(first.session_id, first.run, "started"),
 								])
-								await clickLink(runPath(first.run))
+								await clickLink(runPath(first.run, "started"))
 								await openRun(first.run)
 								await until(
 									() =>
@@ -240,7 +255,7 @@ it.skipIf(!required && !chrome)(
 										`document.querySelector('[aria-label="Run details"] time').dateTime`,
 									),
 								).toBe(first.created_at)
-								const olderSession = sessionPath(first.session_id, first.run)
+								const olderSession = sessionPath(first.session_id, first.run, "started")
 								await clickLink(olderSession)
 								await until(
 									() =>
@@ -249,8 +264,10 @@ it.skipIf(!required && !chrome)(
 									"the selected older run's Session",
 								)
 								await send("Page.navigate", { url: origin + olderSession })
-								await clickLink(runPath(first.run))
+								await clickLink(runPath(first.run, "started"))
 								await openRun(first.run)
+								await clickLink(historyPath + runSearch("started"))
+								await seeFilter("started", historyPath + runSearch("started"))
 								await send("Page.navigate", {
 									url: `${origin}/automations/${other.id}/runs/${newest.run}`,
 								})
@@ -302,13 +319,7 @@ it.skipIf(!required && !chrome)(
 								expect((await rows()).map(({ run }) => run)).not.toContain(`#${receipt.run}`)
 								publishNewRun = true
 								await click("Refresh runs")
-								await until(
-									() =>
-										evaluate<boolean>(
-											`document.querySelector('select[aria-label="Run status"]')?.value === "all"`,
-										),
-									"returning to all runs after Run now",
-								)
+								await seeFilter("all", historyPath)
 								const [manual] = await seeRuns(newest.run + 1)
 								const saved = await owner.automations.runs.retrieve(automation.id, newest.run + 1)
 								expect(saved).toMatchObject({ status: "started", trigger: { type: "manual" } })

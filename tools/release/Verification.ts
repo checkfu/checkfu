@@ -785,12 +785,12 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.automationRunHistoryBrowser,
 		promise:
-			"Inspect or share an exact saved run, move between it and its Session, and acknowledge new runs before history catches up",
+			"Keep a run status filter while investigating runs and Sessions, and acknowledge a new run before history catches up",
 		surfaces: ["ui"],
 		notApplicable:
 			"The dashboard filters its run history and returns to the newest run after starting one",
 		boundary:
-			"Chrome uses one-row pages through real HTTP and domain handlers. It acknowledges a committed run while reads are held, signs in from a saved run link, opens its Session, restores the exact run from the Session after reload, and shows the persisted cause of a failed start. A separate Automation verifies run scope.",
+			"Chrome uses one-row pages through real HTTP handlers. It restores the failed filter on browser Back and the opened filter through a reloaded Session and the run breadcrumb. It signs in from a saved link and acknowledges a committed run while reads are held. Independent reads verify the exact Session, the persisted failure, and the Automation scope.",
 	},
 	{
 		id: "browser-automation-edit-retry",

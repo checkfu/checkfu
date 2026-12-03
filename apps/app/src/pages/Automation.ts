@@ -23,6 +23,8 @@ import {
 	automationPath,
 	automationRunPath,
 	automationRunSessionPath,
+	readRunHistoryFilter,
+	RunHistoryFilter,
 } from "../automation-run-path.ts"
 import { GetAgent } from "../effect-ui/AgentReads.ts"
 import { Automation as AutomationData } from "../effect-ui/AutomationData.ts"
@@ -33,7 +35,6 @@ import {
 	ListAutomationRuns,
 	ReloadAutomation,
 	ReloadAutomationRuns,
-	RunHistoryFilter,
 } from "../effect-ui/AutomationReads.ts"
 import { actionLink, CatalogChanged, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
@@ -228,7 +229,7 @@ class Export extends Command.Service<Export>()("dashboard/ExportAutomation", {
 
 export const Automation = Html.component({
 	name: "Automation",
-	props: Schema.Struct({ id: Schema.String }),
+	props: Schema.Struct({ id: Schema.String, runs: Schema.optionalKey(Schema.String) }),
 	model: Schema.Struct({
 		edit: Schema.NullOr(AutomationData),
 		pending: Schema.Boolean,
@@ -237,16 +238,17 @@ export const Automation = Html.component({
 		error: Schema.NullOr(Schema.String),
 		runKey: Schema.NullOr(Schema.String),
 		queuedRun: Schema.NullOr(Schema.Finite),
-		runFilter: RunHistoryFilter,
 	}),
 	message: Message,
 	restore: false,
 	queries: {
-		automation: { query: GetAutomation, args: ({ props }) => props },
+		automation: { query: GetAutomation, args: ({ props }) => ({ id: props.id }) },
 		runs: {
 			query: ListAutomationRuns,
 			args: ({ props, model }) =>
-				model.edit === null ? { ...props, filter: model.runFilter } : undefined,
+				model.edit === null
+					? { id: props.id, filter: readRunHistoryFilter(props.runs) }
+					: undefined,
 			dropPrevious: true,
 		},
 		requested: {
@@ -298,7 +300,6 @@ export const Automation = Html.component({
 			error: null,
 			runKey: null,
 			queuedRun: null,
-			runFilter: "all",
 		}),
 
 		subscriptions: ({ props, model, queries }) => [
@@ -306,7 +307,7 @@ export const Automation = Html.component({
 				model.edit === null &&
 				errorOf(queries.runs)?.signedOut !== true &&
 				errorOf(queries.requested)?.signedOut !== true &&
-				(model.runFilter === "all" || valueOf(queries.requested) === undefined) &&
+				(readRunHistoryFilter(props.runs) === "all" || valueOf(queries.requested) === undefined) &&
 				valueOf(queries.runs)?.items.some(({ run }) => run === model.queuedRun) !== true &&
 				Subscription.make("automation-run-visibility", [props.id, model.queuedRun], () =>
 					Stream.fromIterable([500, 1000, 2000, 4000, 8000]).pipe(
@@ -316,14 +317,15 @@ export const Automation = Html.component({
 		],
 		update: {
 			Link: ($, { href }) => $.run(Navigate.make({ href })),
-			Retry: ($) => $.run(ReloadAutomation.make($.props)),
+			Retry: ($) => $.run(ReloadAutomation.make({ id: $.props.id })),
 			RefreshRuns: ($) => {
 				const run = valueOf($.queries.requested) === undefined ? $.model.queuedRun : null
 				return $.run(
 					ReloadAutomationRuns.make({ id: $.props.id, ...(run === null ? {} : { run }) }),
 				)
 			},
-			FilterRuns: ($, { filter }) => $.evolve({ runFilter: filter }),
+			FilterRuns: ($, { filter }) =>
+				$.run(Navigate.make({ href: automationPath($.props.id, filter) })),
 			MoreRuns: ($) => $.loadMore("runs"),
 			Edit: ($) => {
 				const edit = valueOf($.queries.automation)
@@ -334,7 +336,7 @@ export const Automation = Html.component({
 					? $.model
 					: $.evolve({ edit, error: null })
 			},
-			Closed: ($) => $.evolve({ edit: null }).run(ReloadAutomation.make($.props)),
+			Closed: ($) => $.evolve({ edit: null }).run(ReloadAutomation.make({ id: $.props.id })),
 			Saved: ($) => $.evolve({ edit: null }),
 			Change: ($, { action, version }) => {
 				const automation = valueOf($.queries.automation)
@@ -359,18 +361,25 @@ export const Automation = Html.component({
 					}),
 				)
 			},
-			Changed: ($, { action, queuedRun }) =>
-				$.evolve({
+			Changed: ($, { action, queuedRun }) => {
+				const changed = $.evolve({
 					pending: false,
 					receipt: null,
-					...(action === "run" ? { queuedRun, runKey: null, runFilter: "all" as const } : {}),
-				}),
+					...(action === "run" ? { queuedRun, runKey: null } : {}),
+				})
+				return action === "run" && $.props.runs !== undefined
+					? changed.run(Navigate.make({ href: automationPath($.props.id), replace: true }))
+					: changed
+			},
 			Accepted: ($, { receipt }) => $.evolve({ pending: false, receipt }),
 			Failed: ($, { message, signedOut }) =>
 				signedOut
 					? $.evolve({ pending: false }).run(
 							Navigate.make({
-								href: hrefWith("/sign-in", signInSearch(automationPath($.props.id))),
+								href: hrefWith(
+									"/sign-in",
+									signInSearch(automationPath($.props.id, readRunHistoryFilter($.props.runs))),
+								),
 								replace: true,
 							}),
 						)
@@ -387,7 +396,7 @@ export const Automation = Html.component({
 			Export: ($) =>
 				$.model.exporting
 					? $.model
-					: $.evolve({ exporting: true, error: null }).run(Export.make($.props)),
+					: $.evolve({ exporting: true, error: null }).run(Export.make({ id: $.props.id })),
 			Exported: ($, { error }) => $.evolve({ exporting: false, error }),
 		},
 		view: (h, model) => {
@@ -414,13 +423,14 @@ export const Automation = Html.component({
 			}
 			const runs = valueOf(h.queries.runs)
 			const runError = errorOf(h.queries.runs)
+			const filter = readRunHistoryFilter(h.props.runs)
 			const renderRuns = (zone: string) =>
 				h.section.attrs({ "aria-label": "Runs", ...sx(styles.panel) }).children(
 					h.div.attrs(sx(styles.row)).children(
 						h.h2.attrs(sx(styles.panelTitle, ui.fill)).children("Run history"),
 						Select(h, { style: styles.runFilter })
 							.attr("aria-label", "Run status")
-							.value(model.runFilter)
+							.value(filter)
 							.on("change", ({ value }) =>
 								Message.FilterRuns({ filter: Schema.decodeUnknownSync(RunHistoryFilter)(value) }),
 							)
@@ -445,16 +455,17 @@ export const Automation = Html.component({
 								empty:
 									runs.more._tag !== "End"
 										? "No runs on this page."
-										: model.runFilter === "all"
+										: filter === "all"
 											? "No runs yet."
-											: model.runFilter === "failed"
+											: filter === "failed"
 												? "No failed starts."
 												: "No runs opened a session.",
 								columns: [
 									{
 										key: "run",
 										heading: "Run",
-										cell: ({ run }) => link(automationRunPath(automation.id, run), `#${run}`),
+										cell: ({ run }) =>
+											link(automationRunPath(automation.id, run, filter), `#${run}`),
 									},
 									{
 										key: "trigger",
@@ -477,7 +488,7 @@ export const Automation = Html.component({
 											session_id === null
 												? h.span.attrs(sx(ui.muted)).children(error?.message ?? "No session")
 												: link(
-														automationRunSessionPath(session_id, automation.id, run),
+														automationRunSessionPath(session_id, automation.id, run, filter),
 														"Open session",
 													),
 									},
@@ -528,7 +539,7 @@ export const Automation = Html.component({
 				valueOf(h.queries.requested) ?? runs?.items.find(({ run }) => run === queued)
 			const sessionPath =
 				requested?.status === "started" && requested.session_id !== null
-					? automationRunSessionPath(requested.session_id, automation.id, requested.run)
+					? automationRunSessionPath(requested.session_id, automation.id, requested.run, filter)
 					: null
 			return h.div.children(
 				model.receipt === null
@@ -604,7 +615,7 @@ export const Automation = Html.component({
 												).children("Open session"),
 										requested === undefined
 											? null
-											: link(automationRunPath(automation.id, requested.run), "View run"),
+											: link(automationRunPath(automation.id, requested.run, filter), "View run"),
 									),
 							])
 						: null,
