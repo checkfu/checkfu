@@ -1,6 +1,8 @@
 import { makeRpcStub } from "@alchemy.run/cloudflare/Workers/Rpc"
 import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
 import type { ApiShape } from "../api/src/Api.ts"
+import { McpPreviewRequest } from "../api/src/Connection/McpPreview.ts"
 import {
 	authenticateDashboardSession,
 	randomOwnerId,
@@ -14,6 +16,7 @@ type OwnerApi = Pick<
 	| "stageMcpAuthorization"
 	| "confirmMcpAuthorization"
 	| "mcpAuthorizationStatus"
+	| "previewMcpTools"
 >
 interface Env {
 	readonly OWNER_API?: unknown
@@ -245,6 +248,20 @@ export const ownerOAuthRoutes = async (
 		}
 		if (request.method !== "GET" && request.headers.get("origin") !== url.origin) {
 			return response(403)
+		}
+		if (url.pathname === "/connections/tools" && request.method === "POST") {
+			const fields = await bodyFields(request)
+			const input = Schema.decodeUnknownOption(McpPreviewRequest)({
+				vault_id: fields && one(fields, "vault_id"),
+				credential_id: fields && one(fields, "credential_id"),
+				server_url: fields && one(fields, "server_url"),
+			})
+			if (input._tag === "None") {
+				return response(400)
+			}
+			return Response.json(await Effect.runPromise(api.previewMcpTools(input.value)), {
+				headers: HEADERS,
+			})
 		}
 		if (url.pathname === "/connections/start" && request.method === "POST") {
 			const fields = await bodyFields(request)

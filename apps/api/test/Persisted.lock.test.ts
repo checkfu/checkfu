@@ -294,6 +294,7 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shape 
 						"credentialAccess",
 						"confirmMcpAuthorization",
 						"mcpAuthorizationStatus",
+						"previewMcpTools",
 						"stageMcpAuthorization",
 						"startMcpAuthorization",
 						"machineCredentials",

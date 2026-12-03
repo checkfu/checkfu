@@ -54,6 +54,7 @@ const suite = {
 	browserCustomUsage: "apps/app/test/browser-custom-harness-usage.test.ts",
 	browserRoutedModel: "apps/app/test/browser-routed-model.test.ts",
 	browserStaticMcp: "apps/app/test/browser-static-mcp-revocation.test.ts",
+	browserAgentMcpPreview: "apps/app/test/browser-agent-mcp-preview.test.ts",
 	mcp: "apps/mcp/test/Mcp.interoperability.test.ts",
 	api: "apps/api/test/Api.mounted-admission.test.ts",
 	webhooksApi: "apps/api/test/Api.webhooks.test.ts",
@@ -2578,6 +2579,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		boundary:
 			"Chrome composer and transcript, production dashboard Worker and native Session, independent HTTP event reads, and authenticated calls at a controlled MCP server",
+	},
+	{
+		id: "agent-mcp-account-preview-ui",
+		feature: "external-mcp-tools",
+		group: "browser",
+		file: suite.browserAgentMcpPreview,
+		promise:
+			"Preview the tools for a named account, add a rule and use the resulting Agent version",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome Agent editor, native Dashboard and Vault Workers, separate credentialed MCP list and call assertions, saved policy readback and a seeded emulator issue",
 	},
 	{
 		id: "agent-mcp-tool-selection-ui",

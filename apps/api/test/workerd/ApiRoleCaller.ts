@@ -92,6 +92,14 @@ const probes: Record<
 		probe(api.confirmMcpAuthorization("vault_role_probe", "role-attempt", "nonce", "browser")),
 	mcpAuthorizationStatus: (api) =>
 		probe(api.mcpAuthorizationStatus("vault_role_probe", "vcrd_role_probe")),
+	previewMcpTools: (api) =>
+		probe(
+			api.previewMcpTools({
+				vault_id: "vault_role_probe",
+				credential_id: "vcrd_role_probe",
+				server_url: "https://tools.example/mcp",
+			}),
+		),
 	credentialAccess: (api) => probe(api.credentialAccess("vault_role_probe", "vcrd_role_probe")),
 	resolveArtifactVersion: (api) => probe(api.resolveArtifactVersion(missingArtifact, 1)),
 	resolvePublication: (api) => probe(api.resolvePublication("role-probe")),
