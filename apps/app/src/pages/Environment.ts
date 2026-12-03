@@ -23,8 +23,9 @@ import {
 	setupConflictsOf,
 	setupNetworkingProblem,
 } from "../environment-draft.ts"
-import type { EnvironmentDraft, SetupField } from "../environment-draft.ts"
+import type { EnvironmentDraft } from "../environment-draft.ts"
 import { signInSearch } from "../return-to.ts"
+import { EnvironmentSetupFields } from "./EnvironmentSetupFields.ts"
 
 const styles = stylex.create({
 	root: { display: "contents" },
@@ -707,13 +708,6 @@ function fields(h: Html.H<Message>, draft: EnvironmentDraft) {
 	const change = (patch: Partial<EnvironmentDraft>) =>
 		Message.ChangeDraft({ draft: { ...draft, ...patch } })
 	const hosts = (hosts: typeof network.hosts) => change({ network: { ...network, hosts } })
-	const setupField = (key: SetupField, label: string, description: string, rows: string) =>
-		Field(h, { id: `environment-edit-${key}`, label, description }, (attrs) => [
-			Textarea(h, { style: ui.code })
-				.attrs({ ...attrs, "aria-label": label, rows })
-				.value(setup[key])
-				.on("input", ({ value }) => change({ setup: { ...setup, [key]: value } })),
-		])
 	const setupProblem = setupNetworkingProblem(draft)
 	return [
 		Field(h, { id: "environment-edit-name", label: "Name" }, (attrs) => [
@@ -797,17 +791,11 @@ function fields(h: Html.H<Message>, draft: EnvironmentDraft) {
 					]
 				: null,
 		),
-		h.div.attrs(sx(styles.stack)).children(
-			h.p
-				.attrs(sx(ui.controlHint))
-				.children(
-					"Installed as root each time a session’s machine starts, including after it wakes from sleep, before the agent’s first command. Packages install first, then the script runs.",
-				),
-			MANAGERS.map(({ key, label, example }) =>
-				setupField(key, label, `One per line, such as ${example}.`, "2"),
-			),
-			setupProblem === undefined ? null : Callout(h, "error", [setupProblem]),
-			setupField("script", "Setup script", "Bash, run after the packages install.", "4"),
-		),
+		...EnvironmentSetupFields(h, {
+			idPrefix: "environment-edit",
+			setup,
+			problem: setupProblem,
+			change: (key, value) => change({ setup: { ...setup, [key]: value } }),
+		}),
 	]
 }

@@ -926,7 +926,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Create a restricted Environment with an allowlist and setup script in Chrome, and recover the draft after a package conflicts with its network policy",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome, production dashboard and HTTP/domain handlers. Verify the saved configuration through the API; workspace execution is covered by the harness journeys.",
+			"Chrome, production dashboard and HTTP/domain handlers. Optional setup stays collapsed on create and edit. A hidden draft keeps its packages and script while the network conflict stays visible. Independent API reads verify creation and an unrelated edit preserve the setup.",
 		notApplicable: "This journey drives dashboard form validation and a saved Environment read",
 	},
 	{
