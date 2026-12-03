@@ -1,4 +1,5 @@
 import { agentWrites } from "../resource-writes-api.ts"
+import { configuredToolPermission } from "@checkfu/domain/Mcp/ToolPermission"
 import { isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { CopyButton } from "@checkfu/ui/clipboard"
 import { Chip, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
@@ -595,26 +596,56 @@ function configuration(
 
 function toolSummary(h: Html.H<Message>, agent: Agent) {
 	const custom = agent.tools.filter((tool) => tool.type === "custom")
-	return h.section
-		.attrs(sx(toolStyles.toolSummary))
-		.children(
-			h.h2.attrs(sx(ui.label)).children("Tools"),
-			agent.mcp_servers.length === 0 && custom.length === 0
-				? h.p.attrs(sx(ui.controlHint)).children("No MCP servers or custom tools.")
-				: DescriptionList(h, [
-						...agent.mcp_servers.flatMap((server) =>
-							Description(h, `MCP server ${server.name}`, [
-								h.span.attrs(sx(ui.codeSmall)).children(server.url),
-								h.span
-									.attrs(sx(toolStyles.description))
-									.children(policySummary(agent, server.name)),
-							]),
-						),
-						...custom.flatMap((tool) =>
-							Description(h, `Custom tool ${tool.name}`, [tool.description]),
-						),
-					]),
-		)
+	const apis = agent.tools.filter((tool) => tool.type === "openapi_toolset")
+	return h.section.attrs(sx(toolStyles.toolSummary)).children(
+		h.h2.attrs(sx(ui.label)).children("Tools"),
+		agent.mcp_servers.length === 0 && custom.length === 0 && apis.length === 0
+			? h.p.attrs(sx(ui.controlHint)).children("No tools configured.")
+			: DescriptionList(h, [
+					...agent.mcp_servers.flatMap((server) =>
+						Description(h, `MCP server ${server.name}`, [
+							h.span.attrs(sx(ui.codeSmall)).children(server.url),
+							h.span.attrs(sx(toolStyles.description)).children(policySummary(agent, server.name)),
+						]),
+					),
+					...custom.flatMap((tool) =>
+						Description(h, `Custom tool ${tool.name}`, [tool.description]),
+					),
+					...apis.flatMap((api) =>
+						Description(h, `OpenAPI toolset ${api.name}`, [
+							h.span.attrs(sx(ui.codeSmall)).children(api.base_url),
+							h.details.attrs(sx(toolStyles.stack)).children(
+								h.summary
+									.attrs(sx(toolStyles.operationsToggle))
+									.children(
+										`${api.operations.length} operation${api.operations.length === 1 ? "" : "s"}`,
+									),
+								h.ul.attrs(sx(toolStyles.previewList)).children(
+									api.operations.map(({ name, method, path }) => {
+										const permission = configuredToolPermission(api, name)
+										return h.li
+											.key(name)
+											.attrs(sx(toolStyles.operation))
+											.children(
+												h.span.attrs(sx(ui.label)).children(name),
+												h.code.attrs(sx(ui.codeSmall)).children(`${method.toUpperCase()} ${path}`),
+												h.span
+													.attrs(sx(ui.hint))
+													.children(
+														permission === null
+															? "Disabled"
+															: permission === "allow"
+																? "Always run"
+																: "Ask first",
+													),
+											)
+									}),
+								),
+							),
+						]),
+					),
+				]),
+	)
 }
 
 function policySummary(agent: Agent, server: string) {

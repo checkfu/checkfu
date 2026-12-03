@@ -1559,8 +1559,9 @@ export const journeys: ReadonlyArray<Journey> = [
 		file: suite.ui,
 		promise: "Rebase a stale dashboard draft while preserving tools and historic versions",
 		surfaces: ["ui"],
+		boundary:
+			"The dashboard displays YAML-authored operations and their permissions before and after rebase. A competing SDK editor and real HTTP/domain handlers verify both saved versions.",
 		notApplicable: "The dashboard offers the explicit draft rebase control",
-		boundary: "happy-dom; independent competing SDK editor and HTTP/domain",
 	},
 	{
 		id: "ui-memory-conflict",
