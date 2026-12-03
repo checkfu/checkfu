@@ -575,9 +575,7 @@ const ArtifactDetail = Html.component({
 					: null,
 				error === null ? null : Callout(h, "error", [error]),
 				facts(h, [
-					["Version", `v${artifact.version}`],
-					["Files", String(artifact.file_count)],
-					["Size", byteSize(artifact.total_bytes)],
+					["Version", `v${version}`],
 					["Created", timeAgo(artifact.created_at)],
 					["Updated", timeAgo(artifact.updated_at)],
 				]),

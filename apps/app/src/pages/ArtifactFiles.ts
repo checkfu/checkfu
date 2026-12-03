@@ -219,8 +219,8 @@ export const ArtifactFiles = Html.component({
 		view: (h, { draft, search }) => {
 			const { artifact, path, version: pinned } = h.props
 			const version = pinned ?? artifact.version
-			const files =
-				version === artifact.version ? artifact.files : valueOf(h.queries.history)?.files
+			const viewed = version === artifact.version ? artifact : valueOf(h.queries.history)
+			const files = viewed?.files
 			const error = errorOf(h.queries.history)
 			const selected = files?.find((file) => file.path === path)
 			const needle = pathKey(search.trim())
@@ -229,7 +229,16 @@ export const ArtifactFiles = Html.component({
 			)
 			return h.section.attrs(sx(styles.section)).children(
 				h.div.attrs(sx(styles.toolbar)).children(
-					h.h2.attrs(sx(ui.label)).children("Files"),
+					h.div.children(
+						h.h2.attrs(sx(ui.label)).children("Files"),
+						viewed === undefined
+							? null
+							: h.p
+									.attrs(sx(ui.hint))
+									.children(
+										`${viewed.file_count} ${viewed.file_count === 1 ? "file" : "files"} · ${byteSize(viewed.total_bytes)}`,
+									),
+					),
 					h.form
 						.attrs(sx(styles.form))
 						.on("submit", Message.Go())

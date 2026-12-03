@@ -34,15 +34,19 @@ it.skipIf(!required && !chrome)(
 							await owner.waitForPending(
 								await owner.environments.create({ name: "Reading workspace" }),
 							)
+							const historicalNotes = "Bring two questions about the first chapter."
+							const currentNotes = "The second chapter is ready to discuss."
+							const appendix = "Reading list and references for next week."
 							const artifact = await owner.artifacts.create({
 								name: "Reading group notes",
-								files: [
-									{ path: "notes.txt", content: "Bring two questions about the first chapter." },
-								],
+								files: [{ path: "notes.txt", content: historicalNotes }],
 							})
 							await owner.artifacts.versions.create(artifact.id, {
 								version: 1,
-								files: [{ path: "notes.txt", content: "The second chapter is ready to discuss." }],
+								files: [
+									{ path: "notes.txt", content: currentNotes },
+									{ path: "appendix.txt", content: appendix },
+								],
 							})
 							const task = "Summarize the attached reading notes."
 							const title = "Review the first reading notes"
@@ -99,7 +103,24 @@ it.skipIf(!required && !chrome)(
 									await send("Page.navigate", { url: origin + location })
 									await enterDashboardKey({ send, evaluate }, TEST_API_KEY)
 									await click("Sign in")
-									await contains("Bring two questions about the first chapter.")
+									await contains(historicalNotes)
+									const versionShown = (version: string) =>
+										until(
+											() =>
+												evaluate<boolean>(`[...document.querySelectorAll("main dt")].some(term =>
+													term.textContent === "Version" && term.nextElementSibling?.textContent === ${JSON.stringify(version)})`),
+											`the displayed Artifact version ${version}`,
+										)
+									await versionShown("v1")
+									await contains(`1 file · ${Buffer.byteLength(historicalNotes)} B`)
+									await click("Latest (v2)")
+									await versionShown("v2")
+									await contains(currentNotes)
+									await contains(`2 files · ${Buffer.byteLength(currentNotes + appendix)} B`)
+									await fill("Version", "1")
+									await click("Go")
+									await versionShown("v1")
+									await contains(historicalNotes)
 									await click("Use in new session")
 									await until(
 										() =>
@@ -137,7 +158,7 @@ it.skipIf(!required && !chrome)(
 									const original = await owner.artifacts.versions.file(artifact.id, 1, {
 										file: "notes.txt",
 									})
-									expect(original.content).toBe("Bring two questions about the first chapter.")
+									expect(original.content).toBe(historicalNotes)
 									await click("Schedule this session")
 									await click("On demand")
 									await click("Resources and credentials")
