@@ -55,6 +55,7 @@ const suite = {
 	browserRoutedModel: "apps/app/test/browser-routed-model.test.ts",
 	browserStaticMcp: "apps/app/test/browser-static-mcp-revocation.test.ts",
 	browserAgentMcpPreview: "apps/app/test/browser-agent-mcp-preview.test.ts",
+	browserAgentConnectionHandoff: "apps/app/test/browser-agent-connection-handoff.test.ts",
 	mcp: "apps/mcp/test/Mcp.interoperability.test.ts",
 	api: "apps/api/test/Api.mounted-admission.test.ts",
 	webhooksApi: "apps/api/test/Api.webhooks.test.ts",
@@ -2601,6 +2602,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		boundary:
 			"Chrome composer and transcript, production dashboard Worker and native Session, independent HTTP event reads, and authenticated calls at a controlled MCP server",
+	},
+	{
+		id: "agent-connection-handoff-ui",
+		feature: "external-mcp-tools",
+		group: "browser",
+		file: suite.browserAgentConnectionHandoff,
+		promise:
+			"Connect from a draft, test the saved Agent with the chosen account, and reuse it in an Automation",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome uses a fixture OAuth provider and native Dashboard, Vault, Session and Automation Workers. Independent reads verify the saved bindings, one approved emulator write, and no writes after a denial or unattended run.",
 	},
 	{
 		id: "agent-mcp-account-preview-ui",

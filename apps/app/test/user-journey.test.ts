@@ -965,7 +965,7 @@ const scheduleSessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 			})
 			await waitFor(() =>
 				expect(page.container.textContent).toContain(
-					"Select Vaults for the copied machine bindings.",
+					"Select Vaults for the copied machine bindings and matching MCP credentials.",
 				),
 			)
 			expect(writes).toHaveLength(0)

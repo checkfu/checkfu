@@ -303,8 +303,9 @@ const server = () => {
 	return { state, fileId, sent, started: () => sent.filter((request) => request.method === "POST") }
 }
 
-const open = async (fileId?: string, initialAgent?: JsonAgent) => {
+const open = async (fileId?: string, initialAgent?: JsonAgent, testAccounts?: string) => {
 	const props = {
+		...(testAccounts === undefined ? {} : { mcp_accounts: testAccounts }),
 		...(fileId === undefined ? {} : { file: fileId }),
 		...(initialAgent === undefined
 			? {}
@@ -317,6 +318,34 @@ const open = async (fileId?: string, initialAgent?: JsonAgent) => {
 	await settle()
 	return mounted
 }
+
+it("prefills the exact test account without admitting its whole Vault", async () => {
+	const { state, started } = server()
+	const selected = credential("vcrd_picked", "vlt_work")
+	state.credentials.set(selected.vault_id, [selected, credential("vcrd_other", "vlt_work")])
+	state.existing.credentials = [selected]
+	const pinned = { ...state.agent, version: 2 }
+	const mounted = await open(
+		undefined,
+		pinned,
+		JSON.stringify([{ server: "github", vault_id: selected.vault_id, credential_id: selected.id }]),
+	)
+	try {
+		await vi.waitFor(() => expect(credentialSelect(mounted.container).value).toBe(selected.id))
+		await vi.waitFor(() => expect(button(mounted.container, START).disabled).toBe(false))
+		await submit(mounted.container.querySelector("form"))
+		await vi.waitFor(() =>
+			expect(started()[0]?.body).toEqual({
+				agent: { type: "agent", id: pinned.id, version: 2 },
+				environment_id: "env_1",
+				title: null,
+				mcp_server_credentials: [{ mcp_server_name: "github", credential_id: selected.id }],
+			}),
+		)
+	} finally {
+		await mounted.unmount()
+	}
+})
 
 it("keeps the exact pinned retry until the Agent owner confirms archival", async () => {
 	const api = server()
