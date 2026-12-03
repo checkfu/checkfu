@@ -167,6 +167,7 @@ it.skipIf(!required && !chrome)(
 								create: async ({ name, prompt, expression, memoryId, credentialId }) => {
 									await fill("Name", name)
 									await fill("Message", prompt)
+									await click("On a schedule")
 									await fill("Timezone", "UTC")
 									await click("Memory store")
 									await choose("Store", memoryId)

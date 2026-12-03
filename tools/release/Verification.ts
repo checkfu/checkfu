@@ -774,11 +774,11 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.automationPreviewBrowser,
 		promise:
-			"Author a recurring schedule, switch to on demand without losing the original task, and follow the resulting session",
+			"Start on demand by default, opt into a recurring schedule, and switch back without losing the task",
 		surfaces: ["ui"],
 		notApplicable: "The dashboard previews unsaved firings and updates visible run history",
 		boundary:
-			"Chrome checks exact UTC instants across daylight saving, an invalid timezone, and the weekly editor. Independent HTTP reads verify the persisted schedule, preserved task, and linked session after one accepted run with a stale initial history read.",
+			"Chrome checks the default trigger, exact UTC instants across daylight saving, an invalid timezone, and the weekly editor. Independent HTTP reads verify a fresh automation has no schedule or runs, and verify the explicitly scheduled automation's task and linked Session after an on-demand run with a stale history read.",
 	},
 	{
 		id: "browser-automation-run-history",
