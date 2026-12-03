@@ -60,11 +60,16 @@ describe("automation workflows through native Workers", () => {
 		environment_id: environmentId,
 		initial_events: [userMessage("Review the delivery")],
 	})
-	const subscribeToCompletion = (name: string, graph: WorkflowGraph) =>
-		createResource("/v1/automations", {
-			...workflow(name, graph),
-			platform_triggers: [{ event: "automation_run.succeeded" }],
+	const createWorkflow = async (body: typeof CreateAutomationBody.Encoded, signal: AbortSignal) => {
+		const response = await apiJson<{ readonly id: string }>("/v1/automations", {
+			method: "POST",
+			headers: { "idempotency-key": crypto.randomUUID() },
+			body,
+			signal,
 		})
+		expect(response.status, JSON.stringify(response.body)).toBe(201)
+		return response.body.id
+	}
 	beforeAll(async () => {
 		worker = await start()
 		const [agent, environment] = await Promise.all([
@@ -82,27 +87,35 @@ describe("automation workflows through native Workers", () => {
 		"delivers a child's completion to another subscriber without restarting its parent",
 		{ timeout: 60_000, tags: ["acceptance", "workflow-platform-lineage"] },
 		async ({ signal }) => {
-			const child = await createResource(
-				"/v1/automations",
+			const subscribeToCompletion = (name: string, graph: WorkflowGraph) =>
+				createWorkflow(
+					{
+						...workflow(name, graph),
+						platform_triggers: [{ event: "automation_run.succeeded" }],
+					},
+					signal,
+				)
+			const child = await createWorkflow(
 				workflow("Platform event child", {
 					start: "done",
 					nodes: { done: { type: "end", result: "Child finished" } },
 				}),
+				signal,
 			)
-			const parent = await subscribeToCompletion("Platform event parent", delegationGraph(child.id))
+			const parent = await subscribeToCompletion("Platform event parent", delegationGraph(child))
 			const observer = await subscribeToCompletion("Platform event observer", {
 				start: "done",
 				nodes: { done: { type: "end", result: "{{trigger.body.resource.id}}" } },
 			})
 			try {
-				const queued = await apiJson<{ readonly id: string }>(`/v1/automations/${parent.id}/run`, {
+				const queued = await apiJson<{ readonly id: string }>(`/v1/automations/${parent}/run`, {
 					method: "POST",
 					headers: { "idempotency-key": crypto.randomUUID() },
 					signal,
 				})
 				expect(queued.status, JSON.stringify(queued.body)).toBe(201)
 				const childRun = () =>
-					apiJson<{ readonly id: string }>(`/v1/automations/${child.id}/runs/1`, { signal })
+					apiJson<{ readonly id: string }>(`/v1/automations/${child}/runs/1`, { signal })
 				await expect.poll(childRun, { timeout: 20_000 }).toMatchObject({
 					status: 200,
 					body: { parent_run_id: queued.body.id, status: "succeeded", result: "Child finished" },
@@ -113,19 +126,19 @@ describe("automation workflows through native Workers", () => {
 						async () => {
 							const { status, body } = await apiJson<{
 								readonly data: ReadonlyArray<{ readonly result?: string }>
-							}>(`/v1/automations/${observer.id}/runs?status=succeeded`, { signal })
+							}>(`/v1/automations/${observer}/runs?status=succeeded`, { signal })
 							return { status, observed: body.data?.map(({ result }) => result ?? "").toSorted() }
 						},
 						{ timeout: 30_000 },
 					)
 					.toEqual({ status: 200, observed: [completedChild.id, queued.body.id].toSorted() })
-				expect(await apiJson(`/v1/automations/${parent.id}/runs`, { signal })).toMatchObject({
+				expect(await apiJson(`/v1/automations/${parent}/runs`, { signal })).toMatchObject({
 					status: 200,
 					body: { data: [{ id: queued.body.id, status: "succeeded" }], next_page: null },
 				})
 			} finally {
 				await Promise.all(
-					[parent.id, observer.id].map((id) =>
+					[parent, observer].map((id) =>
 						apiJson(`/v1/automations/${id}/archive`, { method: "POST" }),
 					),
 				)
@@ -412,18 +425,12 @@ describe("automation workflows through native Workers", () => {
 	it(
 		"cancels a delegated workflow after a same-stage Worker crash",
 		{ timeout: 290_000, tags: ["acceptance", "workflow-delegation-restart"] },
-		async () => {
-			const create = async (name: string, graph: WorkflowGraph) => {
-				const response = await apiJson<{ readonly id: string }>("/v1/automations", {
-					method: "POST",
-					headers: { "idempotency-key": crypto.randomUUID() },
-					body: workflow(name, graph),
-				})
-				expect(response.status, JSON.stringify(response.body)).toBe(201)
-				return response.body.id
-			}
-			const child = await create("Restart review", reviewGraph)
-			const parent = await create("Restart delegation", delegationGraph(child))
+		async ({ signal }) => {
+			const child = await createWorkflow(workflow("Restart review", reviewGraph), signal)
+			const parent = await createWorkflow(
+				workflow("Restart delegation", delegationGraph(child)),
+				signal,
+			)
 			const queued = await apiJson<{ readonly id: string }>(`/v1/automations/${parent}/run`, {
 				method: "POST",
 			})
