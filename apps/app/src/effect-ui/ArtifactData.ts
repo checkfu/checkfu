@@ -1,7 +1,7 @@
 import { Command, Query, UiSchema } from "@effect/ui"
 import { Effect, Schema } from "effect"
 import { artifactDetails, describeArtifactDatabase } from "../artifact-details-api.ts"
-import { ApiError, checkfu, errorMessage } from "../api.ts"
+import { ApiError, apiRequest, checkfu, errorMessage } from "../api.ts"
 import { ListCatalog } from "../pages/Catalog.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
 
@@ -115,7 +115,8 @@ export class GetArtifactVersion extends Query.Service<GetArtifactVersion>()(
 ) {
 	static readonly layer = this.toLayer(({ id, version }) =>
 		Effect.tryPromise({
-			try: (signal) => checkfu.artifacts.version(id, version, signal),
+			try: (signal) =>
+				apiRequest("artifacts.versions.retrieve", { path: { artifact_id: id, version }, signal }),
 			catch: collectionError,
 		}),
 	)
@@ -134,7 +135,12 @@ export class GetArtifactFile extends Query.Service<GetArtifactFile>()("dashboard
 }) {
 	static readonly layer = this.toLayer(({ id, version, path }) =>
 		Effect.tryPromise({
-			try: (signal) => checkfu.artifacts.file(id, version, path, signal),
+			try: (signal) =>
+				apiRequest("artifacts.versions.file", {
+					path: { artifact_id: id, version },
+					query: { file: path },
+					signal,
+				}),
 			catch: collectionError,
 		}),
 	)
