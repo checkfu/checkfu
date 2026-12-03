@@ -83,6 +83,7 @@ const open = async (
 		throw new Error(`Unexpected request ${path}`)
 	})
 	const page = await mountRoute(`/memory-stores/${store.id}`)
+	await page.findByRole("heading", { name: store.name }, { timeout: 5000 })
 	await page.findByText("/note-1.md")
 	return {
 		...page,
@@ -121,7 +122,7 @@ it("isolates drafts between stores and preserves a draft across refresh and pagi
 		},
 		[saved],
 	)
-	const path = () => page.container.querySelector("input")
+	const path = () => page.container.querySelector<HTMLInputElement>("#memory-path")
 	const content = () => page.container.querySelector("textarea")
 	await type(path(), "/private-note.md")
 	await type(content(), "Only for the first store")
@@ -181,7 +182,7 @@ it.each(["add receipt", "archive failure"] as const)(
 		})
 		try {
 			if (pending === "add receipt") {
-				await type(page.container.querySelector("input"), "/first.md")
+				await type(page.container.querySelector<HTMLInputElement>("#memory-path"), "/first.md")
 				await type(page.container.querySelector("textarea"), "First store")
 				await submit(page.container.querySelector("form"))
 			} else {
@@ -191,7 +192,7 @@ it.each(["add receipt", "archive failure"] as const)(
 			await changeStore(page, other.id)
 			expect(await page.findByRole("heading", { name: other.name })).toBeDefined()
 			expect(button(page.container, "Archive").disabled).toBe(false)
-			await type(page.container.querySelector("input"), "/other.md")
+			await type(page.container.querySelector<HTMLInputElement>("#memory-path"), "/other.md")
 			await type(page.container.querySelector("textarea"), "Other store")
 
 			reply.resolve(
@@ -212,7 +213,9 @@ it.each(["add receipt", "archive failure"] as const)(
 						),
 			)
 			await settle()
-			expect(page.container.querySelector("input")?.value).toBe("/other.md")
+			expect(page.container.querySelector<HTMLInputElement>("#memory-path")?.value).toBe(
+				"/other.md",
+			)
 			expect(page.container.querySelector("textarea")?.value).toBe("Other store")
 			expect(button(page.container, "Add memory").disabled).toBe(false)
 			expect(button(page.container, "Archive").disabled).toBe(false)
@@ -309,7 +312,7 @@ it("opens the new memory and shows it when the user returns to the store", async
 		},
 		[saved],
 	)
-	await type(page.container.querySelector("input"), "/note-2.md")
+	await type(page.container.querySelector<HTMLInputElement>("#memory-path"), "/note-2.md")
 	await type(page.container.querySelector("textarea"), "Remember it.")
 	await submit(page.container.querySelector("form"))
 	await page.findByRole("heading", { name: saved.path })

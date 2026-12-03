@@ -11,7 +11,15 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
 	"opens a memory saved in Chrome and requires a deliberate overwrite after a stale edit",
-	{ timeout: 75_000, tags: ["acceptance", "browser-memory-create", "browser-memory-conflict"] },
+	{
+		timeout: 100_000,
+		tags: [
+			"acceptance",
+			"browser-memory-create",
+			"browser-memory-conflict",
+			"browser-memory-folders",
+		],
+	},
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to the Chrome executable for this verification.")
 		await Effect.runPromise(
@@ -150,6 +158,90 @@ it.skipIf(!required && !chrome)(
 								const saved = await retrieve()
 								expect(saved).toMatchObject({ id: memory.id, path: memory.path, version: 3 })
 								expect(saved.content_sha256).not.toBe(updated.content_sha256)
+								const writeNote = async (path: string) => {
+									await client.waitForPending(
+										await client.memoryStores.memories.create(store.id, { path, content: path }),
+									)
+								}
+								for (let start = 0; start < 100; start += 10) {
+									await Promise.all(
+										Array.from({ length: 10 }, (_, index) =>
+											writeNote(`/archive/${String(start + index).padStart(3, "0")}.md`),
+										),
+									)
+								}
+								await writeNote("/notes/topics/references.md")
+								await writeNote("/notes-old/archived.md")
+								await until(async () => {
+									const first = await client.memoryStores.memories.list(store.id, { limit: 100 })
+									return (
+										first.data.length === 100 &&
+										first.data.every(({ path }) => path.startsWith("/archive/")) &&
+										first.next_page !== null
+									)
+								}, "the guide to be beyond the first page")
+								const follow = (label: string) =>
+									until(
+										() =>
+											evaluate<boolean>(`Array.from(document.querySelectorAll('main a')).some((link) => {
+										if (link.textContent.trim() !== ${JSON.stringify(label)}) return false;
+										link.click(); return true;
+									})`),
+										label,
+									)
+								await follow(name)
+								await hasText("/archive/000.md")
+								expect(await evaluate<string>("document.body.innerText")).not.toContain(notePath)
+								await fill("memory-path", "/notes/draft.md")
+								await fill("memory-content", "Unsaved working notes")
+								await fill("memory-folder", "../notes")
+								await hasText("Enter a folder inside this store")
+								expect(
+									await evaluate<boolean>(
+										`[...document.querySelectorAll('button')].some(button => button.textContent.trim() === "Filter" && button.disabled)`,
+									),
+								).toBe(true)
+								const folderReads = () =>
+									apiRequests.flatMap(({ url, method }) => {
+										const params = new URL(url).searchParams
+										const prefix = params.get("path_prefix")
+										return method === "GET" && prefix !== null ? [prefix] : []
+									})
+								expect(folderReads()).toEqual([])
+								await evaluate('document.getElementById("memory-folder").select()')
+								await fill("memory-folder", "notes")
+								await click("Filter")
+								await hasText(notePath)
+								await hasText("/notes/topics/references.md")
+								expect(
+									await evaluate<Array<string>>(
+										"Array.from(document.querySelectorAll('table tbody a'), link => link.textContent)",
+									),
+								).toEqual([notePath, "/notes/topics/references.md"])
+								expect(folderReads()).toContain("/notes/")
+								expect(await evaluate<string>('document.getElementById("memory-path").value')).toBe(
+									"/notes/draft.md",
+								)
+								expect(
+									await evaluate<string>('document.getElementById("memory-content").value'),
+								).toBe("Unsaved working notes")
+								await follow(notePath)
+								await contentIs(draft)
+								await follow(name)
+								await hasText("/notes/topics/references.md")
+								expect(
+									new URLSearchParams(await evaluate<string>("location.search")).get("folder"),
+								).toBe("/notes/")
+								await click("Show all folders")
+								await hasText("/archive/000.md")
+								expect(await evaluate<string>("document.body.innerText")).not.toContain(notePath)
+								await click("Load more")
+								await hasText(notePath)
+								expect(
+									(
+										await client.memoryStores.memories.list(store.id, { path_prefix: "/notes/" })
+									).data.map(({ path }) => path),
+								).toEqual([notePath, "/notes/topics/references.md"])
 								process.stdout.write(
 									JSON.stringify({ browser, memoryId: saved.id, version: saved.version }) + "\n",
 								)

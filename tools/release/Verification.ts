@@ -1223,6 +1223,18 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "Opening the new entry is a dashboard navigation behavior",
 	},
 	{
+		id: "browser-memory-folders",
+		group: "browser",
+		file: suite.browserMemory,
+		promise:
+			"Find a Memory beyond the first page by folder and keep the draft while changing the list",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome with production HTTP handlers and the Memory index. The directory excludes a similarly named sibling and includes nested entries. An independent SDK list verifies the result and the breadcrumb restores the filter.",
+		notApplicable:
+			"This journey covers the dashboard filter, editor draft, and breadcrumb behavior",
+	},
+	{
 		id: "browser-memory-conflict",
 		group: "browser",
 		file: suite.browserMemory,
