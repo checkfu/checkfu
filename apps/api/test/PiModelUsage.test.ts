@@ -1,5 +1,10 @@
 import { SessionId } from "@checkfu/domain/Session/Session.id"
-import { createProviderModels, modelPriceEvidence } from "@checkfu/pi-providers/runtime"
+import { BUILTIN_PROVIDERS, getOpenRouterCatalogIndex } from "@checkfu/pi-providers/catalog"
+import {
+	createProviderModels,
+	modelPriceEvidence,
+	synthesizeProviderModel,
+} from "@checkfu/pi-providers/runtime"
 import type { ProviderSpec } from "@checkfu/pi-providers/catalog"
 import type { Api, AssistantMessage, Model, Usage } from "@earendil-works/pi-ai"
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
@@ -188,6 +193,86 @@ it("uses the admitted rates, tiers and cache retention while retaining unknown a
 		explicitlyFree: true,
 	})
 	expect(requestCost(free, usage())).toEqual({ type: "catalog_estimate", micro_usd: 0 })
+})
+
+const openRouterFreeId = "baidu/ernie-5.5-flash-preview:free"
+const openRouterPaidId = "aion-labs/aion-2.0"
+const openRouterRoutes = [
+	["openrouter", ""],
+	["cloudflare-ai-gateway", "openrouter/"],
+] as const
+
+it.each(openRouterRoutes)("prices exact OpenRouter models through %s", (provider, prefix) => {
+	const catalog = getOpenRouterCatalogIndex()
+	const spec = BUILTIN_PROVIDERS.find(({ id }) => id === provider)!
+	const charge = (id: string) => {
+		expect(catalog.has(id)).toBe(true)
+		const model = synthesizeProviderModel(spec, prefix + id, config)!
+		const pricing = snapshotRequestPricing(model, modelPriceEvidence(config, model))
+		const counts = usage({
+			input: 100,
+			output: 20,
+			cacheRead: 0,
+			cacheWrite: 0,
+			cacheWrite1h: 0,
+			totalTokens: 120,
+		})
+		return requestCost(pricing, counts)
+	}
+	expect(charge(openRouterPaidId)).toEqual({ type: "catalog_estimate", micro_usd: 112 })
+	expect(charge(openRouterFreeId)).toEqual({ type: "catalog_estimate", micro_usd: 0 })
+})
+
+it("settles estimated, reported and unresolved charges for an exact free catalog model", async () => {
+	const models = createProviderModels(config)
+	const model = models.getModel("openrouter", openRouterFreeId)!
+	const starts: Array<BeginUsageInput> = []
+	const receipts: Array<SettleUsageInput> = []
+	const completions = [
+		usage(),
+		usage({ cost: { ...usage().cost, total: 0.000123, totalFromProvider: true } }),
+		usage({ cost: { ...usage().cost, total: 0, totalFromProvider: true } }),
+		usage({ input: Number.NaN }),
+	]
+	models.streamSimple = () => {
+		const stream = createAssistantMessageEventStream()
+		const message = messageOf(model, { usage: completions.shift()! })
+		stream.push({ type: "done", reason: "stop", message })
+		return stream
+	}
+	const recorded = recordModelRequests(
+		models,
+		"sess_free_catalog",
+		() => 1,
+		(model) => modelPriceEvidence(config, model),
+		{
+			begin: async (input) => {
+				starts.push(input)
+			},
+			settle: async (input) => {
+				receipts.push(input)
+			},
+		},
+	)
+	const requests = completions.length
+	for (let index = 0; index < requests; index += 1) {
+		await recorded.completeSimple(model, { messages: [] })
+	}
+	expect(starts).toHaveLength(4)
+	for (const { pricing_json } of starts) {
+		expect(JSON.parse(pricing_json)).toMatchObject({
+			type: "catalog",
+			per_million_tokens: { input: 0, output: 0, cache_read: 0, cache_write: 0 },
+		})
+	}
+	expect(receipts.map(({ cost, usage_known }) => [cost.type, cost.micro_usd, usage_known])).toEqual(
+		[
+			["catalog_estimate", 0, true],
+			["provider_reported", 123, true],
+			["provider_reported", 0, true],
+			["unknown", null, false],
+		],
+	)
 })
 
 it("records two exact decimal provider receipts independently", async () => {

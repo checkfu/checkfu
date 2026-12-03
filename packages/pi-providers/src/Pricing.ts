@@ -1,5 +1,7 @@
 import type { Api, Model } from "@earendil-works/pi-ai"
-import { resolveProviderModelPlan } from "./ModelResolution.ts"
+import { getIndexedCost } from "./CatalogCapabilities.ts"
+import { getOpenRouterCatalogEntry } from "./CatalogIndex.ts"
+import { isFreeVariantId, resolveProviderModelPlan } from "./ModelResolution.ts"
 import { allProviders } from "./Providers.ts"
 import type { ProviderRuntimeConfig } from "./Types.ts"
 
@@ -9,6 +11,9 @@ export type ModelPriceEvidence =
 			readonly type: "unknown"
 			readonly reason: "custom_provider" | "unlisted_model" | "price_unavailable"
 	  }
+
+const zeroTokenRates = ({ input, output, cacheRead, cacheWrite }: Model<Api>["cost"]): boolean =>
+	input === 0 && output === 0 && cacheRead === 0 && cacheWrite === 0
 
 export const modelPriceEvidence = (
 	config: ProviderRuntimeConfig,
@@ -25,9 +30,20 @@ export const modelPriceEvidence = (
 	if (plan === undefined || plan.kind === "synthesized" || !plan.cataloged) {
 		return { type: "unknown", reason: "unlisted_model" }
 	}
+	// An exact OpenRouter entry also retains its identity on the delegated Gateway route.
+	const cost =
+		plan.kind === "indexed" &&
+		isFreeVariantId(plan.entry.id) &&
+		getOpenRouterCatalogEntry(plan.entry.id) === plan.entry
+			? getIndexedCost(plan.entry.costIndex)
+			: undefined
 	return {
 		type: "catalog",
 		source: "@earendil-works/pi-ai@1.7.0",
-		explicitlyFree: plan.isFreeVariant === true,
+		explicitlyFree:
+			cost !== undefined &&
+			zeroTokenRates(cost) &&
+			(cost.imageOutput === undefined || cost.imageOutput === 0) &&
+			(cost.tiers?.every(zeroTokenRates) ?? true),
 	}
 }

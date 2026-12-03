@@ -92,28 +92,31 @@ const openAICompletionsCompats = makePalette()
 const inputLimitsPalette = makePalette()
 
 type EncodedCostTier = readonly [number, number, number, number, number]
-type EncodedCostTuple =
-	| readonly [number, number, number, number]
-	| readonly [number, number, number, number, ReadonlyArray<EncodedCostTier>]
+type EncodedCostTuple = readonly [
+	input: number,
+	output: number,
+	cacheRead: number,
+	cacheWrite: number,
+	tiers?: ReadonlyArray<EncodedCostTier> | null,
+	imageOutput?: number,
+]
 
-const encodeCostTuple = (cost: Model<WireFormat>["cost"]): EncodedCostTuple => {
-	const tiers = cost.tiers
-	if (tiers === undefined || tiers.length === 0) {
-		return [cost.input, cost.output, cost.cacheRead, cost.cacheWrite]
+const encodeCostTuple = ({ cost, id }: Model<WireFormat>): EncodedCostTuple => {
+	const base = [cost.input, cost.output, cost.cacheRead, cost.cacheWrite] as const
+	const tiers = cost.tiers?.map((tier): EncodedCostTier => [
+		tier.inputTokensAbove,
+		tier.input,
+		tier.output,
+		tier.cacheRead,
+		tier.cacheWrite,
+	])
+	if (cost.imageOutput !== undefined) {
+		if (!Number.isFinite(cost.imageOutput) || cost.imageOutput < 0) {
+			throw new Error(`Invalid image output rate for ${id}`)
+		}
+		return [...base, tiers ?? null, cost.imageOutput]
 	}
-	return [
-		cost.input,
-		cost.output,
-		cost.cacheRead,
-		cost.cacheWrite,
-		tiers.map((tier): EncodedCostTier => [
-			tier.inputTokensAbove,
-			tier.input,
-			tier.output,
-			tier.cacheRead,
-			tier.cacheWrite,
-		]),
-	]
+	return tiers === undefined || tiers.length === 0 ? base : [...base, tiers]
 }
 
 const compatIndexOf = (model: Model<WireFormat>): number => {
@@ -133,7 +136,7 @@ const encodeRows = (catalog: Readonly<Record<string, Model<Api>>>): ReadonlyArra
 		.map((model) => {
 			const hasImage = model.input.includes("image")
 			const flags = apiCode(model.api) | (model.reasoning ? 4 : 0) | (hasImage ? 8 : 0)
-			const costIdx = costsPalette.intern(encodeCostTuple(model.cost))
+			const costIdx = costsPalette.intern(encodeCostTuple(model))
 			const tlmIdx = thinkingMaps.intern(model.thinkingLevelMap)
 			const compatIdx = compatIndexOf(model)
 			const limIdx = inputLimitsPalette.intern(model.inputLimits)
@@ -501,7 +504,8 @@ type CostTuple = readonly [
 	output: number,
 	cacheRead: number,
 	cacheWrite: number,
-	tiers?: ReadonlyArray<CostTierTuple>,
+	tiers?: ReadonlyArray<CostTierTuple> | null,
+	imageOutput?: number,
 ]
 
 export const ZERO_COST: Model<WireFormat>["cost"] = {
@@ -535,27 +539,27 @@ const MODEL_INPUT_LIMITS: ReadonlyArray<IndexedInputLimits> = [
 ${inputLimitsPalette.items.map((item) => `\t${formatJsonLiteral(item)},`).join("\n")}
 ]
 
-export const getIndexedCost = (index: number): Model<WireFormat>["cost"] => {
-	const tuple = index >= 0 ? MODEL_COSTS[index] : undefined
+export const getIndexedCost = (index: number): Model<WireFormat>["cost"] | undefined => {
+	const tuple = MODEL_COSTS[index]
 	if (tuple === undefined) {
-		return ZERO_COST
+		return undefined
 	}
-	const [input, output, cacheRead, cacheWrite, tiers] = tuple
-	return tiers === undefined
-		? { input, output, cacheRead, cacheWrite }
-		: {
-				input,
-				output,
-				cacheRead,
-				cacheWrite,
-				tiers: tiers.map(([inputTokensAbove, tierIn, tierOut, tierRead, tierWrite]) => ({
-					inputTokensAbove,
-					input: tierIn,
-					output: tierOut,
-					cacheRead: tierRead,
-					cacheWrite: tierWrite,
-				})),
-			}
+	const [input, output, cacheRead, cacheWrite, tiers, imageOutput] = tuple
+	const tierRates = tiers?.map(([inputTokensAbove, tierIn, tierOut, tierRead, tierWrite]) => ({
+		inputTokensAbove,
+		input: tierIn,
+		output: tierOut,
+		cacheRead: tierRead,
+		cacheWrite: tierWrite,
+	}))
+	return {
+		input,
+		output,
+		cacheRead,
+		cacheWrite,
+		...(imageOutput === undefined ? {} : { imageOutput }),
+		...(tierRates === undefined ? {} : { tiers: tierRates }),
+	}
 }
 
 export const getIndexedThinkingLevelMap = (index: number): IndexedThinkingLevelMap | undefined =>
@@ -601,7 +605,7 @@ export const hydrateIndexedModel = (
 		baseUrl: options.baseUrl,
 		reasoning: entry.reasoning,
 		input: [...entry.input],
-		cost: options.costOverride ?? getIndexedCost(entry.costIndex),
+		cost: options.costOverride ?? getIndexedCost(entry.costIndex) ?? ZERO_COST,
 		contextWindow: entry.contextWindow,
 		maxTokens: entry.maxTokens,
 		...(thinkingLevelMap === undefined ? {} : { thinkingLevelMap }),
