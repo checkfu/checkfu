@@ -520,6 +520,12 @@ it.skipIf(!required && !chrome)(
 										(await client.sessions.list()).data.find(({ title }) => title === nextTitle),
 									"the Session started from the preserved draft",
 								)
+								await until(
+									() =>
+										evaluate<boolean>(`location.pathname === ${JSON.stringify("/sessions/" + resumed.id)}
+											&& document.querySelector('[aria-label="Session transcript"]')?.textContent.includes("Keep the notes in order.")`),
+									"the opened Session shows its original task",
+								)
 								expect(await client.sessions.retrieve(resumed.id)).toMatchObject({
 									title: nextTitle,
 									agent: { id: newAgent.id, version: newAgent.version },
