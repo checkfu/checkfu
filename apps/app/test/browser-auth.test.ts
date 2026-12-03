@@ -23,6 +23,18 @@ it.skipIf(!required && !chrome)(
 							const body = getComputedStyle(document.body)
 							return { background: body.backgroundColor, sidebar: getComputedStyle(sidebar).backgroundColor, text: body.color }
 						})()`)
+					const seeFooterIcons = (theme: "dark" | "light") =>
+						until(
+							() =>
+								evaluate<boolean>(`(() => {
+							const controls = document.querySelectorAll('button[aria-label="Switch to ${theme} theme"], button[aria-label="Sign out"]')
+							return controls.length === 2 && [...controls].every(control => {
+								const bounds = control.querySelector('svg')?.getBBox()
+								return bounds?.width > 0 && bounds.height > 0
+							})
+						})()`),
+							"the theme and sign-out controls have painted icons",
+						)
 					const switchTheme = (theme: string) =>
 						evaluate(
 							`document.querySelector(${JSON.stringify(`button[aria-label="Switch to ${theme} theme"]`)}).click()`,
@@ -32,6 +44,7 @@ it.skipIf(!required && !chrome)(
 					await enterDashboardKey(browser, "ck_dashboard_auth_fixture")
 					await evaluate(`document.querySelector('button[type="submit"]').click()`)
 					const light = await until(palette, "the signed-in light palette")
+					await seeFooterIcons("dark")
 					await switchTheme("dark")
 					const dark = await until(async () => {
 						const current = await palette()
@@ -47,6 +60,7 @@ it.skipIf(!required && !chrome)(
 						async () => JSON.stringify(await palette()) === JSON.stringify(dark),
 						"the saved dark colors after reloading the dashboard",
 					)
+					await seeFooterIcons("light")
 					await switchTheme("light")
 					await until(
 						async () => JSON.stringify(await palette()) === JSON.stringify(light),

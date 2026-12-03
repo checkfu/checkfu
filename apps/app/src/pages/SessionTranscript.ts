@@ -14,9 +14,13 @@ import type { ToolCalls } from "../tool-calls.ts"
 const SessionToolCall = Component.lazy("SessionToolCall", () =>
 	import("./SessionToolCall.ts").then(({ SessionToolCall }) => SessionToolCall),
 )
+const SessionTurnInspector = Component.lazy("SessionTurnInspector", () =>
+	import("./SessionTurnInspector.ts").then(({ SessionTurnInspector }) => SessionTurnInspector),
+)
 
 const styles = stylex.create({
 	list: { display: "flex", flexDirection: "column", rowGap: space.page, overflowWrap: "anywhere" },
+	turnFooter: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: space.sm },
 	stack: { display: "flex", flexDirection: "column", rowGap: space.xs },
 	body: { fontSize: font.sm, lineHeight: 1.625, whiteSpace: "pre-wrap" },
 	panel: {
@@ -252,6 +256,14 @@ export function SessionTranscript<M>(
 	answer: (id: string) => AnswerView<M> | undefined,
 	savedFiles: { readonly turn: number; readonly open: M } | null,
 	match?: TranscriptMatch,
+	inspection?: {
+		readonly selected: number | null
+		readonly select: (turn: number) => M
+		readonly loadEarlier: M
+		readonly hasEarlier: boolean
+		readonly canLoadEarlier: boolean
+		readonly loadingEarlier: boolean
+	},
 ): View.Content<M> {
 	const timing = { tools: toolElapsedOf(events), turns: turnElapsedOf(events) }
 	const filesEvent = savedFiles === null ? undefined : savedFilesEvent(events, savedFiles.turn)
@@ -267,6 +279,37 @@ export function SessionTranscript<M>(
 								: `View files from turn ${savedFiles.turn}`,
 						)
 				: null
+		if (event.type === "session.status_idle" && row !== null && inspection !== undefined) {
+			const selected = inspection.selected === event.turn
+			return [
+				h.li.key(String(event.seq)).children(
+					h.div.attrs(sx(styles.turnFooter)).children(
+						row,
+						Button(h, { variant: "ghost", size: "sm" })
+							.attr("aria-expanded", String(selected))
+							.attr("aria-controls", selected ? `session-turn-${event.turn}` : undefined)
+							.attr("aria-label", `${selected ? "Hide" : "Inspect"} turn ${event.turn}`)
+							.on("click", inspection.select(event.turn))
+							.children(selected ? "Hide" : "Inspect"),
+					),
+					selected
+						? SessionTurnInspector(h, {
+								props: {
+									turn: event.turn,
+									endSeq: event.seq,
+									events,
+									hasEarlier: inspection.hasEarlier,
+									canLoadEarlier: inspection.canLoadEarlier,
+									loadingEarlier: inspection.loadingEarlier,
+								},
+								onEmit: { Earlier: () => inspection.loadEarlier },
+								fallback: () => h.p.attr("role", "status").children("Loading turn activity…"),
+							})
+						: null,
+					files,
+				),
+			]
+		}
 		return row === null && files === null ? [] : [h.li.key(String(event.seq)).children(row, files)]
 	})
 	const draft =

@@ -10,6 +10,7 @@ import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { errorMessage, signedIn, signOut } from "../api.ts"
+import navigationIcons from "../dashboard-navigation.svg?no-inline"
 import type { CatalogKind } from "../pages/Catalog.ts"
 import { artifactSearch } from "../page-search.ts"
 import { returnTo, signInSearch } from "../return-to.ts"
@@ -212,17 +213,19 @@ const sidebarGroups = [
 	{ label: "Connections", entries: sidebar.slice(8) },
 ]
 const styles = stylex.create({ logo: { height: 22, width: "auto", display: "block" } })
-const icon = <M>(h: Html.H<M>) =>
-	h.svg.attrs({
-		viewBox: "0 0 24 24",
-		fill: "none",
-		stroke: "currentColor",
-		"stroke-width": "1.8",
-		"stroke-linejoin": "round",
-		"stroke-linecap": "round",
-		"aria-hidden": "true",
-		...sx(ui.icon),
-	})
+const icon = <M>(h: Html.H<M>, name: string) =>
+	h.svg
+		.attrs({
+			viewBox: "0 0 24 24",
+			fill: "none",
+			stroke: "currentColor",
+			"stroke-width": "1.8",
+			"stroke-linejoin": "round",
+			"stroke-linecap": "round",
+			"aria-hidden": "true",
+			...sx(ui.icon),
+		})
+		.children(h.use.attr("href", navigationIcons + "#" + name))
 
 const kindByRoute = {
 	Agents: "agents",
@@ -613,15 +616,7 @@ export const Dashboard = Html.component({
 														"aria-current": current ? "page" : undefined,
 														...sx(shellStyles.link, current && shellStyles.current),
 													})
-													.children(
-														icon(h).children(
-															h.use.attr(
-																"href",
-																`/assets/dashboard-navigation.svg#${href.slice(1)}`,
-															),
-														),
-														title,
-													)
+													.children(icon(h, href.slice(1)), title)
 											}),
 										),
 								),
@@ -630,21 +625,12 @@ export const Dashboard = Html.component({
 							Button(h, { variant: "ghost", size: "icon-sm" })
 								.attr("aria-label", `Switch to ${nextTheme} theme`)
 								.on("click", DashboardMessage.ClickedTheme())
-								.children(
-									icon(h).children(
-										h.path.attr(
-											"d",
-											theme === "dark"
-												? "M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0-4v2m0 14v2M3 12h2m14 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"
-												: "M20 15a8 8 0 0 1-11-11 9 9 0 1 0 11 11z",
-										),
-									),
-								),
+								.children(icon(h, theme === "dark" ? "sun" : "moon")),
 							Button(h, { variant: "ghost", size: "icon-sm" })
 								.attr("aria-label", "Sign out")
 								.disabled(h.isRunning(EndSession))
 								.on("click", DashboardMessage.ClickedSignOut())
-								.children(icon(h).children(h.path.attr("d", "M10 5H5v14h5m-1-7h12m-4-4 4 4-4 4"))),
+								.children(icon(h, "sign-out")),
 						),
 					),
 				h.main.attrs({ id: "dashboard-main", tabindex: "-1", ...sx(shellStyles.main) }).children(
