@@ -31,7 +31,14 @@ import {
 	savedAutomationDefinition,
 } from "@checkfu/authoring/project"
 import { environmentMetadata, materializeEnvironmentConfig } from "@checkfu/sdk/EnvironmentDefaults"
-import { AgentId, AutomationId, EnvironmentId, MemoryStoreId, VaultId } from "@checkfu/sdk/Schemas"
+import {
+	AgentId,
+	ArtifactId,
+	AutomationId,
+	EnvironmentId,
+	MemoryStoreId,
+	VaultId,
+} from "@checkfu/sdk/Schemas"
 import type { MemoryStoreSnapshot, ResourceMetadata } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -266,6 +273,38 @@ export const pinAutomationAgent = (api: CheckfuClient["api"], definition: Defini
 		}),
 	)
 }
+
+export const invalidAutomationSkill = (
+	api: CheckfuClient["api"],
+	definition: Extract<Definition, { kind: "automation" }>,
+) =>
+	Effect.gen(function* () {
+		for (const resource of definition.body.resources ?? []) {
+			if (resource.type !== "skill") {
+				continue
+			}
+			const { artifact_id, version } = resource
+			const inspection = yield* api.artifacts
+				.inspectSkill({
+					params: { artifact_id: ArtifactId.make(artifact_id) },
+					query: version === undefined ? {} : { version },
+				})
+				.pipe(
+					Effect.catch((error) =>
+						isApiErrorEnvelope(error) && error.error.type === "not_found_error"
+							? Effect.succeed(error.error.message)
+							: Effect.fail(formatClientError(error)),
+					),
+				)
+			if (typeof inspection === "string") {
+				return inspection
+			}
+			if (!inspection.ok) {
+				return `Artifact ${artifact_id} version ${inspection.version} cannot be mounted as a Skill because ${inspection.message}.`
+			}
+		}
+		return undefined
+	})
 
 export const listLiveAutomations = (api: CheckfuClient["api"]) =>
 	Effect.gen(function* () {
