@@ -858,6 +858,27 @@ it.skipIf(!required && !chrome)(
 								await view("/environments", originalEnvironment.name)
 								await click("a", "New environment")
 								await view("/environments/new", "Network access")
+								const setupPanel = (id: string, open: boolean, summary: string) =>
+									until(
+										() =>
+											evaluate<boolean>(`(() => {
+											const panel = document.getElementById(${JSON.stringify(id)})
+											const field = panel?.querySelector('textarea[aria-label="Setup script"]')
+											const instructions = document.querySelector("main")?.innerText.includes("Bash, run after the packages install.")
+											return panel?.open === ${open} &&
+												field !== null &&
+												panel.querySelector("summary")?.textContent.includes(${JSON.stringify(summary)}) &&
+												instructions === ${open}
+										})()`),
+										open
+											? "the expanded machine setup fields"
+											: "the collapsed machine setup with its summary",
+									)
+								const toggleSetup = (id: string) =>
+									evaluate<void>(
+										`document.querySelector(${JSON.stringify("#" + id + " > summary")}).click()`,
+									)
+								await setupPanel("environment-setup-panel", false, "Optional")
 								await fill("#environment-name", "Source workspace")
 								await evaluate<void>(`
 									(() => {
@@ -869,9 +890,13 @@ it.skipIf(!required && !chrome)(
 								await click("button", "Add host")
 								await fill('[aria-label="Allowed host 1"]', "example.com")
 								const script = "printf '%s' ready > /tmp/source-review-ready"
+								await toggleSetup("environment-setup-panel")
+								await setupPanel("environment-setup-panel", true, "Optional")
 								await fill("#environment-setup-script", script)
 								const writesBeforeSetup = browserEnvironmentWrites
 								await fill("#environment-setup-apt", "jq")
+								await toggleSetup("environment-setup-panel")
+								await setupPanel("environment-setup-panel", false, "1 package · Setup script")
 								await view("/environments/new", "Add deb.debian.org to allowed hosts")
 								expect(
 									await evaluate<boolean>(`Array.from(document.querySelectorAll("button")).some(
@@ -896,7 +921,7 @@ it.skipIf(!required && !chrome)(
 								const environmentPath = "/environments/" + environment.id
 								await view(environmentPath, "example.com")
 								await view(environmentPath, script)
-								expect((await other.environments.retrieve(environment.id)).config).toEqual({
+								const expectedConfig = {
 									type: "cloud",
 									networking: {
 										type: "limited",
@@ -905,6 +930,19 @@ it.skipIf(!required && !chrome)(
 										allow_package_managers: false,
 									},
 									setup: { packages: { apt: ["jq"] }, script },
+								}
+								expect((await other.environments.retrieve(environment.id)).config).toEqual(
+									expectedConfig,
+								)
+								await click("button", "Edit")
+								await setupPanel("environment-edit-panel", false, "1 package · Setup script")
+								const description = "Workspace for reviewing source changes."
+								await fill("#environment-edit-description", description)
+								await click("button", "Save changes")
+								await view(environmentPath, description)
+								expect(await other.environments.retrieve(environment.id)).toMatchObject({
+									description,
+									config: expectedConfig,
 								})
 								await send("Page.navigate", { url: origin + path })
 								await view(path, "Schedule this session")
