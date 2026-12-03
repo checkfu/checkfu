@@ -3,12 +3,11 @@ import type { AutomationRunStatus } from "@checkfu/sdk/AutomationRuns"
 import { Button, Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
+import { space } from "@checkfu/ui/tokens.stylex"
 import * as stylex from "@stylexjs/stylex"
-import { Command, Component, Query, Subscription, UiSchema } from "@effect/ui"
+import { Command, Component, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Effect, Schema, Stream } from "effect"
-import { apiRequest } from "../api.ts"
 import { firingLabel } from "../automation-labels.ts"
 import {
 	automationPath,
@@ -19,22 +18,16 @@ import {
 } from "../automation-run-path.ts"
 import { GetAgent } from "../effect-ui/AgentReads.ts"
 import { GetAutomation, GetAutomationRun } from "../effect-ui/AutomationReads.ts"
-import { actionLink, CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
+import { actionLink, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { signInSearch } from "../return-to.ts"
-import { captureTurnOf } from "../session-capture.ts"
-
-const AutomationRunFiles = Component.lazy("AutomationRunFiles", () =>
-	import("./AutomationRunFiles.ts").then((module) => module.AutomationRunFiles),
-)
+import { ReadRunSessionStatus, SessionKey } from "../effect-ui/SessionData.ts"
+import { AutomationRunFiles } from "./AutomationRunFiles.ts"
 
 const styles = stylex.create({
 	stack: { display: "grid", gap: space.lg },
 	status: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: space.sm },
-	files: { border: `1px solid ${color.border}`, borderRadius: radius.lg, padding: space.xl },
-	summary: { cursor: "pointer", fontSize: font.sm, fontWeight: 500 },
-	fileBody: { paddingTop: space.lg },
 })
 const RunPath = Component.lazy("AutomationRunPath", () =>
 	import("./AutomationRunPath.ts").then(({ AutomationRunPath }) => AutomationRunPath),
@@ -53,18 +46,7 @@ const Message = UiSchema.TaggedEnum({
 	Link: { href: Schema.String },
 	Retry: {},
 	RefreshStatus: {},
-	ToggleFiles: { open: Schema.Boolean },
 })
-const SessionKey = { sessionId: Schema.String }
-const SessionStatus = Schema.Literals([
-	"starting",
-	"running",
-	"waiting",
-	"idle",
-	"terminated",
-	"archived",
-])
-const SessionActivity = Schema.Struct({ status: SessionStatus, captureTurn: Schema.Int })
 const statusBadge = {
 	starting: ["Starting", "blue"],
 	running: ["Running", "blue"],
@@ -73,55 +55,6 @@ const statusBadge = {
 	terminated: ["Terminated", "red"],
 	archived: ["Archived", "gray"],
 } as const
-
-class ReadRunSessionStatus extends Query.Service<ReadRunSessionStatus>()(
-	"dashboard/ReadRunSessionStatus",
-	{
-		args: SessionKey,
-		success: SessionActivity,
-		error: CollectionError,
-		staleTime: 0,
-	},
-) {
-	static readonly layer = this.toLayer(({ sessionId }) =>
-		Effect.tryPromise({
-			try: async (signal): Promise<typeof SessionActivity.Type> => {
-				const {
-					data: [event],
-				} = await apiRequest("sessions.events.list", {
-					path: { session_id: sessionId },
-					query: {
-						limit: 1,
-						order: "desc",
-						types: [
-							"session.status_running",
-							"session.status_idle",
-							"session.status_terminated",
-							"session.archived",
-						],
-					},
-					signal,
-				})
-				switch (event?.type) {
-					case "session.status_running":
-						return { status: "running", captureTurn: 0 }
-					case "session.status_idle":
-						return {
-							status: event.stop_reason.type === "requires_action" ? "waiting" : "idle",
-							captureTurn: captureTurnOf(event) ?? 0,
-						}
-					case "session.status_terminated":
-						return { status: "terminated", captureTurn: 0 }
-					case "session.archived":
-						return { status: "archived", captureTurn: 0 }
-					default:
-						return { status: "starting", captureTurn: 0 }
-				}
-			},
-			catch: collectionError,
-		}),
-	)
-}
 
 class RefreshStatus extends Command.Service<RefreshStatus>()("dashboard/RefreshRunSessionStatus", {
 	args: SessionKey,
@@ -148,7 +81,7 @@ export const AutomationRun = Html.component({
 		run: Schema.String,
 		runs: Schema.optionalKey(Schema.String),
 	}),
-	model: Schema.Boolean,
+	model: Schema.Null,
 	message: Message,
 	restore: false,
 	queries: {
@@ -176,7 +109,7 @@ export const AutomationRun = Html.component({
 	},
 })
 	.make({
-		init: () => false,
+		init: () => null,
 		subscriptions: ({ queries }) => {
 			const sessionId = valueOf(queries.run)?.session_id ?? undefined
 			const status = valueOf(queries.sessionStatus)?.status
@@ -194,7 +127,6 @@ export const AutomationRun = Html.component({
 			]
 		},
 		update: {
-			ToggleFiles: (_, { open }) => open,
 			RefreshStatus: ($) => {
 				const sessionId = valueOf($.queries.run)?.session_id ?? undefined
 				return sessionId === undefined || $.queries.sessionStatus.waiting
@@ -207,13 +139,20 @@ export const AutomationRun = Html.component({
 				return args === undefined ? $.model : $.run(ReloadRun.make(args))
 			},
 		},
-		view: (h, filesOpen) => {
+		view: (h) => {
 			const { id, runs } = h.props
 			const filter = readRunHistoryFilter(runs)
 			const args = target(h.props)
 			const automation = valueOf(h.queries.automation)
 			const run = valueOf(h.queries.run)
 			const agent = valueOf(h.queries.agent)
+			const stepSessions = new Map<string, string>()
+			for (const step of run?.steps ?? []) {
+				if (step.session_id !== undefined && step.session_id !== run?.session_id) {
+					const label = step.visit === undefined ? step.node : `${step.node} · visit ${step.visit}`
+					stepSessions.set(step.session_id, label)
+				}
+			}
 			const activity = valueOf(h.queries.sessionStatus)
 			const status = activity?.status
 			const statusError = errorOf(h.queries.sessionStatus)
@@ -356,29 +295,13 @@ export const AutomationRun = Html.component({
 										),
 								run.status !== "started" || run.session_id === null
 									? null
-									: h.details
-											.attrs({
-												"aria-label": "Saved session files",
-												open: filesOpen ? "" : undefined,
-												...sx(styles.files),
-											})
-											.on("toggle", ({ open }) => Message.ToggleFiles({ open }))
-											.children(
-												h.summary.attrs(sx(styles.summary)).children("Saved files"),
-												!filesOpen
-													? null
-													: h.div.attrs(sx(styles.fileBody)).children(
-															AutomationRunFiles(h, {
-																key: run.session_id,
-																props: {
-																	sessionId: run.session_id,
-																	turn: activity?.captureTurn ?? 0,
-																},
-																fallback: () =>
-																	h.p.attr("role", "status").children("Loading saved files…"),
-															}),
-														),
-											),
+									: AutomationRunFiles(h, {
+											key: run.session_id,
+											props: { sessionId: run.session_id, turn: activity?.captureTurn ?? 0 },
+										}),
+								...Array.from(stepSessions, ([sessionId, step]) =>
+									AutomationRunFiles(h, { key: sessionId, props: { sessionId, step } }),
+								),
 							),
 			)
 		},

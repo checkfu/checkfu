@@ -19,7 +19,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"shows a newly saved file on its open Automation run and keeps same-named files on their own runs",
+	"shows a newly saved file on its open Automation run and keeps same-named files on their own runs and workflow steps",
 	{ timeout: 85_000, tags: ["acceptance", "browser-automation-run-files"] },
 	async () => {
 		assert.ok(chrome)
@@ -127,18 +127,18 @@ it.skipIf(!required && !chrome)(
 									})()`),
 												locator,
 											)
-										const preview = async (id: string, text: string) => {
-											await click(`${panel}[open] [aria-label="Preview report.txt"]`)
+										const preview = async (id: string, text: string, disclosure = panel) => {
+											await click(`${disclosure}[open] [aria-label="Preview report.txt"]`)
 											await until(
 												() =>
 													evaluate<boolean>(
-														`document.querySelector('${panel} pre')?.textContent === ${JSON.stringify(text)}`,
+														`document.querySelector('${disclosure} pre')?.textContent === ${JSON.stringify(text)}`,
 													),
 												text,
 											)
 											expect(
 												await evaluate<string>(
-													`document.querySelector('${panel} a')?.getAttribute('href')`,
+													`document.querySelector('${disclosure} a')?.getAttribute('href')`,
 												),
 											).toBe("/sessions/new?file=" + id)
 										}
@@ -189,6 +189,64 @@ it.skipIf(!required && !chrome)(
 										await preview(firstFile.id, firstText)
 										expect(outputsRead).toContain(`/v1/sessions/${first.session_id}/outputs`)
 										expect(outputsRead).toContain(`/v1/sessions/${second.session_id}/outputs`)
+
+										const workflow = await owner.waitForPending(
+											await owner.automations.create(
+												{
+													name: "Compile a reading report",
+													agent: agent.id,
+													environment_id: environment.id,
+													initial_events: [
+														{
+															type: "user.message",
+															content: [{ type: "text", text: "Compile the reading report." }],
+														},
+													],
+													start: "draft",
+													nodes: {
+														draft: {
+															type: "agent",
+															then: { done: "finish", error: null, needs_action: null },
+														},
+														finish: { type: "end", result: "Report compiled" },
+													},
+												},
+												{ idempotencyKey: "compile-reading-report" },
+											),
+										)
+										finish = Promise.withResolvers<void>()
+										running = Promise.withResolvers<void>()
+										const receipt = await owner.automations.run(workflow.id)
+										assert.ok(receipt.session_id)
+										await running.promise
+										const stepSession = `${receipt.session_id}_draft`
+										const stepText = "Reading report from the workflow draft step."
+										const stepFile = await save(stepSession, stepText)
+										const completed = await until(async () => {
+											const run = await owner.automationRuns.retrieve(receipt.id)
+											return run.status === "succeeded" ? run : undefined
+										}, "the finished workflow")
+										expect(completed.session_id).toBeNull()
+										expect(completed.steps).toMatchObject([
+											{ node: "draft", session_id: stepSession },
+											{ node: "finish" },
+										])
+										await send("Page.navigate", {
+											url: `${origin}/automations/${workflow.id}/runs/${receipt.run}`,
+										})
+										const stepPanel = 'details[aria-label="Saved files from draft"]'
+										const stepOutputs = `/v1/sessions/${stepSession}/outputs`
+										await until(
+											() =>
+												evaluate<boolean>(
+													`document.querySelector('${stepPanel}:not([open])') !== null`,
+												),
+											"the closed workflow step files",
+										)
+										expect(outputsRead).not.toContain(stepOutputs)
+										await click(`${stepPanel} summary`)
+										await preview(stepFile.id, stepText, stepPanel)
+										expect(outputsRead).toContain(stepOutputs)
 									}),
 								TEST_API_KEY,
 							)

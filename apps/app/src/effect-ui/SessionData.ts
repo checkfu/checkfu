@@ -3,7 +3,8 @@ import { Command, Query, UiSchema } from "@effect/ui"
 import { Effect, Option, Queue, Schema, Stream } from "effect"
 import { sessionDetails } from "../session-details-api.ts"
 import type { JsonSessionOutputs } from "../session-details-api.ts"
-import { checkfu } from "../api.ts"
+import { apiRequest, checkfu } from "../api.ts"
+import { captureTurnOf } from "../session-capture.ts"
 import { EventBatch } from "../event-tail.ts"
 import { watchSessionActivity } from "../session-live.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
@@ -86,6 +87,64 @@ export class ReadSession extends Query.Service<ReadSession>()("dashboard/ReadSes
 	static readonly layer = this.toLayer(({ sessionId }) =>
 		Effect.tryPromise({
 			try: (signal) => checkfu.sessions.retrieve(sessionId, signal),
+			catch: collectionError,
+		}),
+	)
+}
+
+const RunSessionStatus = Schema.Literals([
+	"starting",
+	"running",
+	"waiting",
+	"idle",
+	"terminated",
+	"archived",
+])
+const RunSessionActivity = Schema.Struct({ status: RunSessionStatus, captureTurn: Schema.Int })
+export class ReadRunSessionStatus extends Query.Service<ReadRunSessionStatus>()(
+	"dashboard/ReadRunSessionStatus",
+	{
+		args: SessionKey,
+		success: RunSessionActivity,
+		error: CollectionError,
+		staleTime: 0,
+	},
+) {
+	static readonly layer = this.toLayer(({ sessionId }) =>
+		Effect.tryPromise({
+			try: async (signal): Promise<typeof RunSessionActivity.Type> => {
+				const {
+					data: [event],
+				} = await apiRequest("sessions.events.list", {
+					path: { session_id: sessionId },
+					query: {
+						limit: 1,
+						order: "desc",
+						types: [
+							"session.status_running",
+							"session.status_idle",
+							"session.status_terminated",
+							"session.archived",
+						],
+					},
+					signal,
+				})
+				switch (event?.type) {
+					case "session.status_running":
+						return { status: "running", captureTurn: 0 }
+					case "session.status_idle":
+						return {
+							status: event.stop_reason.type === "requires_action" ? "waiting" : "idle",
+							captureTurn: captureTurnOf(event) ?? 0,
+						}
+					case "session.status_terminated":
+						return { status: "terminated", captureTurn: 0 }
+					case "session.archived":
+						return { status: "archived", captureTurn: 0 }
+					default:
+						return { status: "starting", captureTurn: 0 }
+				}
+			},
 			catch: collectionError,
 		}),
 	)
