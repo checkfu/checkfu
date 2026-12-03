@@ -13,7 +13,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
 	"previews two accounts separately, saves a discovered rule and reads an issue in a Session",
-	{ timeout: 360_000, tags: ["acceptance", "agent-mcp-account-preview-ui"] },
+	{ timeout: 420_000, tags: ["acceptance", "agent-mcp-account-preview-ui"] },
 	async ({ signal, task }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the account tool preview journey")
 		const staticAccounts = { withTools: crypto.randomUUID(), withoutTools: crypto.randomUUID() }
@@ -115,13 +115,14 @@ it.skipIf(!required && !chrome)(
 						})()`),
 										suffix,
 									)
-								const contains = (text: string) =>
+								const contains = (text: string, within?: number) =>
 									until(
 										() =>
 											evaluate<boolean>(
 												`document.body.innerText.includes(${JSON.stringify(text)})`,
 											),
 										text,
+										within,
 									)
 								await send("Page.navigate", { url: `${fixture.origin}/agents/${agent.id}` })
 								await enterDashboardKey(browser, TEST_API_KEY)
@@ -233,7 +234,19 @@ it.skipIf(!required && !chrome)(
 								)
 								await send("Input.insertText", { text: "Read the issue." })
 								await click("Send")
-								await contains(title)
+								await contains(title, 45_000)
+								await api.waitForSession(
+									session.id,
+									(state) => state.status === "idle" && state.turn === 1,
+									45_000,
+									signal,
+								)
+								expect((await api.apiJson(`/v1/sessions/${session.id}`)).body).toMatchObject({
+									agent: { id: agent.id, version: 2 },
+									mcp_server_credentials: [
+										{ mcp_server_name: "github", credential_id: reader.credential },
+									],
+								})
 								expect(
 									(await api.listAllEvents(session.id)).filter(
 										({ type }) => type === "agent.tool_result",
