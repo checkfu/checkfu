@@ -1,3 +1,4 @@
+import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -59,24 +60,32 @@ export const dataThrottleForWorker = (
 
 const counter = (limit: number) => {
 	const counts = new Map<string, number>()
-	return (key: string) => {
+	let window: number | undefined
+	return (key: string, currentWindow: number) => {
+		if (currentWindow !== window) {
+			counts.clear()
+			window = currentWindow
+		}
 		const used = (counts.get(key) ?? 0) + 1
 		counts.set(key, used)
 		return used <= limit
 	}
 }
 
-export const makeDataThrottleMemory = () => {
+export const makeDataThrottleMemory = (nowMillis = Clock.currentTimeMillis) => {
 	const withinCaller = counter(DATA_CALLS_PER_MINUTE_PER_CALLER)
 	const withinArtifact = counter(DATA_CALLS_PER_MINUTE_PER_ARTIFACT)
 	return {
 		layer: Layer.succeed(DataThrottle, {
 			admit: (artifactId, caller, kind) =>
-				Effect.sync(
-					() =>
-						withinCaller(callerKey(artifactId, caller)) &&
-						withinArtifact(artifactKey(artifactId, kind)),
-				),
+				Effect.map(nowMillis, (millis) => {
+					// The in-memory fixture uses fixed windows aligned to the clock epoch.
+					const window = Math.floor(millis / (DATA_THROTTLE_PERIOD_SECONDS * 1000))
+					return (
+						withinCaller(callerKey(artifactId, caller), window) &&
+						withinArtifact(artifactKey(artifactId, kind), window)
+					)
+				}),
 		}),
 	}
 }
