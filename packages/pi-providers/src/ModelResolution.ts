@@ -372,7 +372,7 @@ export const stripVariantSuffix = (modelId: string): string => {
 	return colonIndex === -1 ? modelId : modelId.slice(0, colonIndex)
 }
 
-const isFreeVariantId = (modelId: string): boolean => {
+export const isFreeVariantId = (modelId: string): boolean => {
 	const colonIndex = modelId.indexOf(":")
 	return colonIndex !== -1 && modelId.slice(colonIndex) === ":free"
 }
