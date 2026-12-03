@@ -68,6 +68,7 @@ const WorkspaceFileUpload = Component.lazy("WorkspaceFileUpload", () =>
 const WorkspaceSavedFiles = Component.lazy("WorkspaceSavedFiles", () =>
 	import("./WorkspaceSavedFiles.ts").then(({ WorkspaceSavedFiles }) => WorkspaceSavedFiles),
 )
+const SignIn = Component.lazy("SignIn", () => import("./SignIn.ts").then(({ SignIn }) => SignIn))
 
 const styles = stylex.create({
 	form: { maxWidth: "55rem", display: "flex", flexDirection: "column", gap: space.xl },
@@ -152,6 +153,7 @@ const parsePin = (id: string | undefined, rawVersion: string | undefined) => {
 const Kind = Schema.Literals(["agent", "environment"])
 type Kind = typeof Kind.Type
 const SetupTrigger = Html.ref("SessionStartForm.setupTrigger", "button")
+const StartTrigger = Html.ref("SessionStartForm.startTrigger", "button")
 const ListState = Schema.Struct({
 	items: Schema.Array(WorkspaceItem),
 	more: Schema.Boolean,
@@ -228,6 +230,7 @@ const Model = Schema.Struct({
 	choosingFile: Schema.Boolean,
 	uploadBlocked: Schema.Boolean,
 	saving: Schema.Boolean,
+	signInRequired: Schema.Boolean,
 	attempt: Schema.NullOr(StartAttempt),
 	error: Schema.NullOr(Schema.String),
 	errorCode: Schema.NullOr(Schema.String),
@@ -273,6 +276,7 @@ const Message = UiSchema.TaggedEnum({
 	RetryVaults: {},
 	MoreVaults: {},
 	Submit: {},
+	Authenticated: {},
 	Saved: { id: Schema.String },
 	Accepted: { receipt: Receipt },
 	MountsChanged: {},
@@ -692,6 +696,7 @@ const SessionForm = Html.component({
 			choosingFile: false,
 			uploadBlocked: false,
 			saving: false,
+			signInRequired: false,
 			attempt: null,
 			error: null,
 			errorCode: null,
@@ -855,7 +860,7 @@ const SessionForm = Html.component({
 				),
 			Submit: ($) => {
 				const { model, props, queries } = $
-				if (model.saving || model.receipt !== null) {
+				if (model.saving || model.signInRequired || model.receipt !== null) {
 					return model
 				}
 				const info = sessionState(model, props, queries)
@@ -885,6 +890,10 @@ const SessionForm = Html.component({
 			Saved: ($, { id }) =>
 				$.evolve({ saving: false, receipt: null }).run(Navigate.make({ href: SessionLink(id) })),
 			Accepted: ($, { receipt }) => $.evolve({ receipt, saving: false, attempt: null }),
+			Authenticated: ($) =>
+				$.evolve({ signInRequired: false }).run(
+					HtmlCommand.focus(StartTrigger, () => Component.noop),
+				),
 			MountsChanged: ($) =>
 				$.evolve({
 					saving: false,
@@ -893,12 +902,7 @@ const SessionForm = Html.component({
 				}).run(ReloadMountChecks.make(mountArgs(resourcesOf($.model, $.props.search)))),
 			Failed: ($, { message, code, status, signedOut, clear }) => {
 				if (signedOut) {
-					return $.evolve({ saving: false }).run(
-						Navigate.make({
-							href: hrefWith("/sign-in", signInSearch(sessionHref($.props.search))),
-							replace: true,
-						}),
-					)
+					return $.evolve({ saving: false, signInRequired: true })
 				}
 				const before = $.model.attempt
 				const attempt =
@@ -934,6 +938,20 @@ const SessionForm = Html.component({
 			Navigate: ($, { href }) => $.run(Navigate.make({ href })),
 		},
 		view: (h, model) => {
+			if (model.signInRequired) {
+				return h.div.attrs(sx(styles.form)).children(
+					h.p
+						.attrs(sx(ui.body))
+						.children(
+							"Your draft is still here. After signing in, select Start session to continue.",
+						),
+					SignIn(h, {
+						props: { embedded: true },
+						onEmit: { Authenticated: () => Message.Authenticated() },
+						fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
+					}),
+				)
+			}
 			const { props, queries } = h
 			const info = sessionState(model, props, queries)
 			const {
@@ -1235,6 +1253,7 @@ const SessionForm = Html.component({
 										: null,
 									h.div.attrs(sx(styles.actions)).children(
 										Button(h, { type: "submit" })
+											.ref(StartTrigger)
 											.disabled(blocked || !info.canStart)
 											.children(model.saving ? "Starting session…" : "Start session"),
 									),
