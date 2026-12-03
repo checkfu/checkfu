@@ -785,12 +785,11 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.automationRunHistoryBrowser,
 		promise:
-			"Keep a run status filter while investigating runs and Sessions, and acknowledge a new run before history catches up",
+			"Recover an Automation run after a lost reply and renewed sign-in, and keep the run history filter during investigation",
 		surfaces: ["ui"],
-		notApplicable:
-			"The dashboard filters its run history and returns to the newest run after starting one",
+		notApplicable: "The dashboard owns sign-in recovery and run history navigation",
 		boundary:
-			"Chrome uses one-row pages through real HTTP handlers. It restores the failed filter on browser Back and the opened filter through a reloaded Session and the run breadcrumb. It signs in from a saved link and acknowledges a committed run while reads are held. Independent reads verify the exact Session, the persisted failure, and the Automation scope.",
+			"Chrome uses one-row pages through production HTTP handlers. It restores filters after Back and Session reload, loses a committed run response, then signs in and reloads before recovering the receipt while reads are held. Independent reads verify one Session for that request, the persisted failure of a later run, and Automation scope.",
 	},
 	{
 		id: "browser-automation-edit-retry",
