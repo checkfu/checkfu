@@ -199,12 +199,17 @@ const server = () => {
 			const found = resources.find((resource) => resource.id === id)
 			return found === undefined ? gone : { body: found }
 		}
-		const artifactVersion = /^\/v1\/artifacts\/([^/?]+)\/versions\/(\d+)$/u.exec(path)
-		if (artifactVersion !== null) {
-			const artifact = state.existing.artifacts.find(({ id }) => id === artifactVersion[1])
-			return artifact === undefined
+		const skill = /^\/v1\/artifacts\/([^/?]+)\/skill(?:\?version=(\d+))?$/u.exec(path)
+		if (skill !== null) {
+			const id = skill[1] ?? ""
+			if (state.failing.has(id)) {
+				return down
+			}
+			const artifact = state.existing.artifacts.find((item) => item.id === id)
+			const version = skill[2] === undefined ? artifact?.version : Number(skill[2])
+			return artifact === undefined || version === undefined || version > artifact.version
 				? gone
-				: { body: { version: Number(artifactVersion[2]), files: [{ path: "SKILL.md" }] } }
+				: { body: { ok: true, version, name: artifact.name, description: "A test skill." } }
 		}
 		if (path.startsWith("/v1/memory_stores") || path.startsWith("/v1/artifacts")) {
 			const resources = path.startsWith("/v1/memory_stores") ? state.memoryStores : state.artifacts
@@ -488,10 +493,12 @@ describe("starting a session", () => {
 			const agentLabel = `Triage v7 (${agent.model.id})`
 			expect(within(agentPicker).getByRole("option", { name: agentLabel })).toBeTruthy()
 			expect(within(envPicker).getByRole("option", { name: "Default" })).toBeTruthy()
+			expect(agentPicker.value).toBe("")
+			expect(envPicker.value).toBe("")
 			await click(button(mounted.container, "Load more agents"))
 			await click(button(mounted.container, "Load more environments"))
-			expect(agentPicker.value).toBe("agent_first_sameend")
-			expect(envPicker.value).toBe("env_first_sameend")
+			expect(agentPicker.value).toBe("")
+			expect(envPicker.value).toBe("")
 			expect(api.started()).toEqual([])
 			expect(
 				within(agentPicker).getByRole("option", { name: `${agentLabel} · agent_first_sameend` }),
@@ -718,16 +725,12 @@ describe("switching to an agent with no MCP servers", () => {
 		api.state.others = [{ ...agent, id: "agent_plain", name: "Plain", mcp_servers: [] }]
 		api.state.failingLists.add("vlt_work")
 		const mounted = await open()
+		const agentSelect = agentField(mounted.container, "Plain")
+		await choose(agentSelect, "agent_1")
 		await check(mounted.container, "Vault vlt_work")
 		await settle()
 		expect(button(mounted.container, START).disabled).toBe(true)
 
-		const agentSelect = [...mounted.container.querySelectorAll("select")].find((select) =>
-			[...select.options].some((option) => option.textContent?.includes("Plain") === true),
-		)
-		if (agentSelect === undefined) {
-			throw new Error("No agent field.")
-		}
 		await choose(agentSelect, "agent_plain")
 		expect(mounted.container.textContent).not.toContain("Vaults")
 		expect(mounted.container.textContent).not.toContain("could not be loaded")
@@ -759,10 +762,12 @@ describe("switching between agents with MCP servers", () => {
 		const api = server()
 		api.state.others = [{ ...agent, id: "agent_second", name: "Second" }]
 		const mounted = await open()
+		const agentSelect = agentField(mounted.container, "Second")
+		await choose(agentSelect, "agent_1")
 		await check(mounted.container, "Vault vlt_work")
 		await choose(credentialSelect(mounted.container), "vcrd_work")
 
-		await choose(agentField(mounted.container, "Second"), "agent_second")
+		await choose(agentSelect, "agent_second")
 		expect(credentialSelect(mounted.container).value).toBe("")
 		await submit(mounted.container.querySelector("form"))
 		expect(api.started().map((request) => request.body)).toEqual([
@@ -1457,12 +1462,16 @@ it.each(["deleted", "archived"] as const)(
 			await vi.waitFor(() => chosenMount(mounted.container, notes.id), { timeout: 5000 }),
 			notes.id,
 		)
-		expect(button(mounted.container, START).disabled).toBe(false)
+		await vi.waitFor(() => expect(button(mounted.container, START).disabled).toBe(false))
 		api.state.memoryStores = []
 		api.state.existing.memoryStores = state === "deleted" ? [] : [{ ...notes, archived_at: AT }]
 		await refreshFromVisibility()
 		expect(chosenMount(mounted.container, notes.id).value).toBe(notes.id)
-		expect(mounted.container.textContent).toContain("The store you chose is no longer available.")
+		await vi.waitFor(() =>
+			expect(mounted.container.textContent).toContain(
+				"The store you chose is no longer available.",
+			),
+		)
 		expect(button(mounted.container, START).disabled).toBe(true)
 		await submit(mounted.container.querySelector("form"))
 		expect(api.started()).toEqual([])
@@ -2124,7 +2133,7 @@ it(
 			await type(model, createdAgent.model.id)
 			await click(button(container, "Create agent"))
 			await vi.waitFor(() => expect(container.textContent).toContain("Unavailable."))
-			await click(button(container, "Create agent"))
+			await click(button(container, "Retry creating agent"))
 			await vi.waitFor(() => expect(container.textContent).not.toContain("Create your first agent"))
 			const agentWrites = requests.filter(
 				({ method, path }) => method === "POST" && path === "/v1/agents",

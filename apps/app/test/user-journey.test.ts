@@ -1645,7 +1645,7 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 								expect(loseAgentReply).toBe(false)
 								expect(page.container.querySelector('[role="alert"]')).not.toBeNull()
 							})
-							await click(button(page.container, "Create agent"))
+							await click(button(page.container, "Retry creating agent"))
 							await waitFor(() =>
 								expect(page.container.textContent).not.toContain("Create your first agent"),
 							)

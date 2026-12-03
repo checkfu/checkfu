@@ -92,6 +92,14 @@ const probes: Record<
 		probe(api.confirmMcpAuthorization("vault_role_probe", "role-attempt", "nonce", "browser")),
 	mcpAuthorizationStatus: (api) =>
 		probe(api.mcpAuthorizationStatus("vault_role_probe", "vcrd_role_probe")),
+	previewMcpTools: (api) =>
+		probe(
+			api.previewMcpTools({
+				vault_id: "vault_role_probe",
+				credential_id: "vcrd_role_probe",
+				server_url: "https://tools.example/mcp",
+			}),
+		),
 	credentialAccess: (api) => probe(api.credentialAccess("vault_role_probe", "vcrd_role_probe")),
 	resolveArtifactVersion: (api) => probe(api.resolveArtifactVersion(missingArtifact, 1)),
 	resolvePublication: (api) => probe(api.resolvePublication("role-probe")),
@@ -116,6 +124,8 @@ const probes: Record<
 	memoryList: (api, session) => probe(api.memoryList(session, store, [])),
 	memoryStat: (api, session) => probe(api.memoryStat(session, store, path)),
 	memoryRead: (api, session) => probe(api.memoryRead(session, store, path)),
+	memoryReadRange: (api, session) =>
+		probe(api.memoryReadRange(session, store, path, { offset: 0, length: 1 })),
 	memoryWrite: (api, session) => probe(api.memoryWrite(session, store, path, "probe", false)),
 	memoryRemove: (api, session) => probe(api.memoryRemove(session, store, path, null)),
 	artifactMounts: (api, session) => probe(api.artifactMounts(session)),
@@ -208,6 +218,25 @@ export default ApiRoleCaller.make(
 						stat: yield* harness.memoryStat(session, name, file),
 						read: yield* harness.memoryRead(session, name, file),
 					})
+				}
+				if (pathname === "/memory-range") {
+					const name = url.searchParams.get("store") ?? ""
+					const file = url.searchParams.get("path") ?? ""
+					const offset = Number(url.searchParams.get("offset"))
+					const length = url.searchParams.get("length")
+					const result = yield* harness.memoryReadRange(session, name, file, {
+						offset,
+						...(length === null ? {} : { length: Number(length) }),
+					})
+					return HttpServerResponse.jsonUnsafe(
+						result === null || result === "busy"
+							? result
+							: {
+									...result,
+									bytes: Array.from(result.bytes),
+									buffer_size: result.bytes.buffer.byteLength,
+								},
+					)
 				}
 				return HttpServerResponse.jsonUnsafe({
 					app: yield* probeAll(app, session),

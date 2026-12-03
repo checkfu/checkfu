@@ -1,4 +1,5 @@
 import { ARTIFACT_MOUNT_ROOT, isArtifactMountName } from "@checkfu/sdk/PathSegment"
+import { REPOSITORY_COMMIT, isRepositoryBranch } from "@checkfu/sdk/Repository"
 import type { CreateSessionBody } from "@checkfu/sdk/Api"
 import type { JsonSession } from "@checkfu/sdk/client"
 
@@ -44,19 +45,16 @@ export const checkoutOf = (kind: CheckoutKind, text: string): CheckoutDraft => {
 	switch (kind) {
 		case "default":
 			return {}
-		case "branch":
-			return trimmed === ""
-				? { error: "Enter a branch name." }
-				: { checkout: { type: "branch", name: trimmed } }
+		case "branch": {
+			const checkout = { type: "branch", name: trimmed } as const
+			return isRepositoryBranch(checkout.name)
+				? { checkout }
+				: { error: trimmed === "" ? "Enter a branch name." : "Enter a valid Git branch name." }
+		}
 		case "commit": {
-			const sha = trimmed.toLowerCase()
-			const full =
-				sha.length === 40 &&
-				Array.from(sha).every(
-					(char) => (char >= "0" && char <= "9") || (char >= "a" && char <= "f"),
-				)
-			return full
-				? { checkout: { type: "commit", sha } }
+			const checkout = { type: "commit", sha: trimmed.toLowerCase() } as const
+			return REPOSITORY_COMMIT.test(checkout.sha)
+				? { checkout }
 				: { error: "Enter the full 40-character commit ID." }
 		}
 	}

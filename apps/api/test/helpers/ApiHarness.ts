@@ -325,6 +325,7 @@ export const makePiDurableTestLayer = (
 		vaults,
 		harnessSessions = (sessions) => sessions,
 		artifactDatabase = makeArtifactDatabaseMemory(),
+		dataThrottleNow,
 		beforePrepare,
 		interruptTimeout = "50 millis",
 		mcpTools,
@@ -340,6 +341,7 @@ export const makePiDurableTestLayer = (
 		readonly executionEnv?: ExecutionEnv
 		readonly vaults?: typeof VaultsTestLive
 		readonly artifactDatabase?: ReturnType<typeof makeArtifactDatabaseMemory>
+		readonly dataThrottleNow?: Effect.Effect<number>
 		readonly harnessSessions?: (sessions: Session["Service"]) => Session["Service"]
 		readonly beforePrepare?: (turn: number) => Effect.Effect<void>
 		readonly interruptTimeout?: Duration.Input
@@ -710,6 +712,8 @@ export const makePiDurableTestLayer = (
 		list: (name, after) => run((access) => access.memoryList(sessionId, name, after)),
 		stat: (name, path) => run((access) => access.memoryStat(sessionId, name, path)),
 		read: (name, path) => run((access) => access.memoryRead(sessionId, name, path)),
+		readRange: (name, path, range) =>
+			run((access) => access.memoryReadRange(sessionId, name, path, range)),
 		write: (name, path, content, exclusive) =>
 			run((access) => access.memoryWrite(sessionId, name, path, content, exclusive)),
 		remove: (name, path, expected) =>
@@ -728,6 +732,9 @@ export const makePiDurableTestLayer = (
 		return {
 			write: async (path: string, content: string) => {
 				await served.writeFile?.(memoryRel(path), new Blob([content]).stream(), {})
+			},
+			mkdir: async (path: string, recursive = false) => {
+				await served.mkdir?.(memoryRel(path), { recursive })
 			},
 			remove: async (path: string, recursive = false) => {
 				await served.rm?.(memoryRel(path), { recursive })
@@ -898,7 +905,7 @@ export const makePiDurableTestLayer = (
 
 	const artifactStore = makeArtifactStoreMemory()
 	const fileStore = makeFileStoreMemory()
-	const dataThrottle = makeDataThrottleMemory()
+	const dataThrottle = makeDataThrottleMemory(dataThrottleNow)
 	const listingMemory = makeListingStoreMemory()
 	const listingStore = listingMemory.layer
 	const WebhooksLive = Webhooks.layer(WebhooksHandlersLive.pipe(Layer.provide(listingStore)))

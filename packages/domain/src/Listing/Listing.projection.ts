@@ -47,7 +47,7 @@ import { MemoryStoreCreated } from "../Memory/CreateMemoryStore.command.ts"
 import { MemoryStoreDeleted } from "../Memory/DeleteMemoryStore.command.ts"
 import { MemoryStore } from "../Memory/MemoryStore.aggregate.ts"
 import { Session } from "../Session/Session.aggregate.ts"
-import { ARCHIVED, DELETED, LISTED, ListingStore, sessionTitleSearchKey } from "./ListingStore.ts"
+import { ARCHIVED, DELETED, LISTED, ListingStore, listingSearchKey } from "./ListingStore.ts"
 import type { ListingChange } from "./ListingStore.ts"
 
 export class Listing extends Domain.Projection(
@@ -136,9 +136,7 @@ const changeOf = ({
 				agent_id: event.agent_id,
 				status: LISTED,
 				session_agent_version: event.agent_version,
-				...(event.title === null
-					? {}
-					: { session_title_search: sessionTitleSearchKey(event.title) }),
+				...(event.title === null ? {} : { session_title_search: listingSearchKey(event.title) }),
 				...(event.automation_id === undefined ? {} : { deployment_id: event.automation_id }),
 				memory_store_ids: memoryStoresOf(event.resources).map(
 					({ memory_store_id }) => memory_store_id,
@@ -229,7 +227,14 @@ const changeOf = ({
 		case "artifact.deleted":
 			return { kind: "artifact", id, created_at, agent_id: null, status: DELETED }
 		case "file.created":
-			return { kind: "file", id, created_at, agent_id: null, status: LISTED }
+			return {
+				kind: "file",
+				id,
+				created_at,
+				agent_id: null,
+				status: LISTED,
+				file_name_search: listingSearchKey(event.filename),
+			}
 		case "file.deleted":
 			return { kind: "file", id, created_at, agent_id: null, status: DELETED }
 		case "memory_store.created":
@@ -241,7 +246,7 @@ const changeOf = ({
 	}
 }
 
-export const LISTING_VERSION = 11
+export const LISTING_VERSION = 12
 
 export const ListingLive = Listing.toLayer(
 	Effect.gen(function* () {

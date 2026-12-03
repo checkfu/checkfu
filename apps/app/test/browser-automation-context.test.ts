@@ -167,6 +167,7 @@ it.skipIf(!required && !chrome)(
 								create: async ({ name, prompt, expression, memoryId, credentialId }) => {
 									await fill("Name", name)
 									await fill("Message", prompt)
+									await click("On a schedule")
 									await fill("Timezone", "UTC")
 									await click("Memory store")
 									await choose("Store", memoryId)
@@ -221,11 +222,8 @@ it.skipIf(!required && !chrome)(
 											),
 										"the run had committed before the lost reply",
 									)
-									await click("Run now")
-									const replayed = await until(
-										() => retryReply,
-										"the response to the Run now retry",
-									)
+									await click("Retry run")
+									const replayed = await until(() => retryReply, "the response to retrying the run")
 									expect(replayed.status).toBe(201)
 									expect(await replayed.json()).toMatchObject({
 										id: accepted.id,

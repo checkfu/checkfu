@@ -1,7 +1,9 @@
+import type { SendSessionEventsBody } from "@checkfu/sdk/Api"
 import { operationUrl } from "@checkfu/sdk/fetch"
 import type { FetchResult } from "@checkfu/sdk/fetch"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
-import { apiRequest as request, withSignal } from "./api.ts"
+import { apiRequest as request, checkfu, isArchived, withSignal } from "./api.ts"
+import { settled } from "./mutation-receipt.ts"
 
 export type JsonSessionOutputs = FetchResult<"sessions.outputs.retrieve">
 
@@ -43,6 +45,25 @@ const probeSession = async (session_id: string, signal: AbortSignal) => {
 
 export const sessionDetails = {
 	probe: probeSession,
+	archive: async (session_id: string) =>
+		settled(
+			checkfu.sessions.retrieve,
+			await request("sessions.archive", { path: { session_id } }),
+			isArchived,
+		),
+	send: (session_id: string, body: SendSessionEventsBody, idempotencyKey: string) =>
+		request("sessions.events.send", { path: { session_id }, body, idempotencyKey }),
+	events: (session_id: string, page?: string, signal?: AbortSignal) =>
+		request("sessions.events.list", {
+			path: { session_id },
+			query: { order: "desc", limit: 100, ...(page === undefined ? {} : { page }) },
+			...withSignal(signal),
+		}),
+	streamUrl: (session_id: string, after: number) =>
+		operationUrl("sessions.events.stream", {
+			path: { session_id },
+			query: { after, "event_deltas[]": ["agent.message"] },
+		}),
 	selectRuntime: (
 		session_id: string,
 		body: { readonly harness: AgentHarness; readonly model: string },

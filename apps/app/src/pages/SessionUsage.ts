@@ -180,7 +180,7 @@ export const SessionUsage = Html.component({
 									data.known_cost_micro_usd === null
 										? "Cost unavailable"
 										: `Known subtotal ${usd(data.known_cost_micro_usd)}`,
-									` · ${data.requests_started} recorded ${data.requests_started === 1 ? "request" : "requests"}`,
+									` · ${data.requests_started} metered ${data.requests_started === 1 ? "request" : "requests"}`,
 								),
 					),
 					h.div.attrs(sx(styles.row)).children(
@@ -245,7 +245,7 @@ export const SessionUsage = Html.component({
 							.attrs(sx(ui.caption))
 							.children(
 								data.requests_started === 0
-									? "No model requests have been recorded for this session."
+									? "Metered requests appear when Checkfu tracks their cost or token usage."
 									: `Recording since ${data.recorded_since ?? "the first recorded request"}. ${data.requests_started - data.requests_settled} pending; ${data.unpriced_requests} unpriced; ${data.unreported_usage_requests} without reported token usage.`,
 								expanded
 									? ` The subtotal excludes pending and unpriced requests, earlier usage, infrastructure and tool charges. Estimates use the price saved with each request. ${providerReceiptScope}`

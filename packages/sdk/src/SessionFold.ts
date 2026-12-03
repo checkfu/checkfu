@@ -182,19 +182,25 @@ export const foldSessionEvents = (
 			early.set(id, { ...early.get(id), ...patch })
 		}
 	}
-	const close = (id: string, patch: Pick<EarlyCall, "outcome" | "answer">) => {
+	const close = (
+		id: string,
+		readPatch: () => Pick<EarlyCall, "outcome" | "answer">,
+		keepOpen = false,
+	) => {
 		closed.add(id)
-		if (patch.answer?.kind !== "allow") {
+		if (!keepOpen) {
 			open.delete(id)
 		}
 		waitingOn().delete(id)
-		const call = calls.get(id)
 		if (retain === "waiting") {
 			calls.delete(id)
-		} else if (call !== undefined) {
-			put({ ...call, ...answered(call, patch) })
-		} else {
-			noteEarly(id, answered(early.get(id), patch))
+			return
+		}
+		const call = calls.get(id)
+		if (call !== undefined) {
+			put({ ...call, ...answered(call, readPatch()) })
+		} else if (retain === "all") {
+			noteEarly(id, answered(early.get(id), readPatch()))
 		}
 	}
 	const leavePause = () => {
@@ -266,22 +272,27 @@ export const foldSessionEvents = (
 					event.type === "agent.mcp_tool_result"
 						? (event.mcp_tool_use_id ?? event.tool_use_id)
 						: event.tool_use_id
-				close(useId, {
+				close(useId, () => ({
 					outcome: {
 						text: textOf(event.content),
 						isError: event.is_error,
 						truncated: event.truncated === true,
 						rejected: event.rejected,
 					},
-				})
+				}))
 				break
 			}
 			case "user.tool_confirmation": {
-				const answer: ToolCallAnswer =
-					event.result === "allow"
-						? { kind: "allow" }
-						: { kind: "deny", message: event.deny_message ?? "" }
-				close(event.tool_use_id, { answer })
+				const allowed = event.result === "allow"
+				close(
+					event.tool_use_id,
+					() => ({
+						answer: allowed
+							? { kind: "allow" }
+							: { kind: "deny", message: event.deny_message ?? "" },
+					}),
+					allowed,
+				)
 				const call = calls.get(event.tool_use_id)
 				if (call !== undefined && !call.askedFirst) {
 					put({ ...call, askedFirst: true })
@@ -289,13 +300,13 @@ export const foldSessionEvents = (
 				break
 			}
 			case "user.custom_tool_result":
-				close(event.custom_tool_use_id, {
+				close(event.custom_tool_use_id, () => ({
 					answer: {
 						kind: "result",
 						text: textOf(event.content, "\n"),
 						isError: event.is_error === true,
 					},
-				})
+				}))
 				break
 			case "session.status_running":
 				leavePause()

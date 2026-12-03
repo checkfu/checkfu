@@ -14,6 +14,7 @@ import {
 	automationRunPath,
 	automationRunSessionPath,
 	readAutomationRunNumber,
+	readRunHistoryFilter,
 } from "../automation-run-path.ts"
 import { GetAgent } from "../effect-ui/AgentReads.ts"
 import { GetAutomation, GetAutomationRun } from "../effect-ui/AutomationReads.ts"
@@ -51,7 +52,11 @@ class ReloadRun extends Command.Service<ReloadRun>()("dashboard/ReloadRun", {
 
 export const AutomationRun = Html.component({
 	name: "AutomationRun",
-	props: Schema.Struct({ id: Schema.String, run: Schema.String }),
+	props: Schema.Struct({
+		id: Schema.String,
+		run: Schema.String,
+		runs: Schema.optionalKey(Schema.String),
+	}),
 	model: Schema.Null,
 	message: Message,
 	restore: false,
@@ -79,7 +84,8 @@ export const AutomationRun = Html.component({
 			},
 		},
 		view: (h) => {
-			const { id } = h.props
+			const { id, runs } = h.props
+			const filter = readRunHistoryFilter(runs)
 			const args = target(h.props)
 			const automation = valueOf(h.queries.automation)
 			const run = valueOf(h.queries.run)
@@ -90,7 +96,7 @@ export const AutomationRun = Html.component({
 				routeLink(h, href, go(href)).attrs(sx(ui.underlined)).children(text)
 			const session =
 				run !== undefined && run.session_id !== null
-					? automationRunSessionPath(run.session_id, id, run.run)
+					? automationRunSessionPath(run.session_id, id, run.run, filter)
 					: undefined
 			const schedule = automation?.schedule
 			const zone = schedule?.type === "cron" ? schedule.timezone : "UTC"
@@ -102,7 +108,7 @@ export const AutomationRun = Html.component({
 					breadcrumb: [
 						link("/automations", "Automations"),
 						h.span.attr("aria-hidden", "true").children(" / "),
-						link(automationPath(id), automation?.name ?? "Run history"),
+						link(automationPath(id, filter), automation?.name ?? "Run history"),
 					],
 					...(run === undefined
 						? {}
@@ -147,7 +153,7 @@ export const AutomationRun = Html.component({
 									" ",
 									problem.signedOut
 										? link(
-												hrefWith("/sign-in", signInSearch(automationRunPath(id, args.run))),
+												hrefWith("/sign-in", signInSearch(automationRunPath(id, args.run, filter))),
 												"Sign in",
 											)
 										: problem.unavailable

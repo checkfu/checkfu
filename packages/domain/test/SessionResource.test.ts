@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
+import { isRepositoryBranch, isRepositoryMountPath, isRepositoryUrl } from "@checkfu/sdk/Repository"
 import * as Schema from "effect/Schema"
 import {
 	MAX_SESSION_ARTIFACTS,
@@ -55,10 +56,18 @@ describe("session resources", () => {
 
 	it("mounts a repository only inside /workspace", () => {
 		const valid = accepts(RepositoryMountPath)
-		expect(valid("/workspace/api")).toBe(true)
-		expect(valid("/workspace/code/api")).toBe(true)
-		for (const path of ["/workspace", "/workspaces/api", "/mnt/api", "/workspace/../mnt"]) {
-			expect([path, valid(path)]).toEqual([path, false])
+		for (const path of ["/workspace/api", "/workspace/code/api", "/workspace/café"]) {
+			expect([path, valid(path), isRepositoryMountPath(path)]).toEqual([path, true, true])
+		}
+		for (const path of [
+			"/workspace",
+			"/workspaces/api",
+			"/mnt/api",
+			"/workspace/../mnt",
+			"/workspace/team notes",
+			`/workspace/${"a".repeat(1014)}`,
+		]) {
+			expect([path, valid(path), isRepositoryMountPath(path)]).toEqual([path, false, false])
 		}
 	})
 
@@ -69,7 +78,7 @@ describe("session resources", () => {
 			"https://github.com/a-b/My.Repo_2",
 			"https://github.com/acme/.github",
 		]) {
-			expect([url, valid(url)]).toEqual([url, true])
+			expect([url, valid(url), isRepositoryUrl(url)]).toEqual([url, true, true])
 		}
 		for (const url of [
 			"http://github.com/acme/api",
@@ -86,15 +95,34 @@ describe("session resources", () => {
 			"git@github.com:acme/api",
 			"https://github.com/acme/api?ref=main",
 		]) {
-			expect([url, valid(url)]).toEqual([url, false])
+			expect([url, valid(url), isRepositoryUrl(url)]).toEqual([url, false, false])
 		}
 	})
 
 	it("checks out a named branch or a full commit id", () => {
 		const valid = accepts(RepositoryCheckout)
-		expect(valid({ type: "branch", name: "release/1.2" })).toBe(true)
+		for (const name of ["release/1.2", "café", "a".repeat(255)]) {
+			expect([name, valid({ type: "branch", name }), isRepositoryBranch(name)]).toEqual([
+				name,
+				true,
+				true,
+			])
+		}
+		for (const name of [
+			"",
+			"HEAD",
+			"release..next",
+			"team notes",
+			"release.lock",
+			"a".repeat(256),
+		]) {
+			expect([name, valid({ type: "branch", name }), isRepositoryBranch(name)]).toEqual([
+				name,
+				false,
+				false,
+			])
+		}
 		expect(valid({ type: "commit", sha: "0123456789abcdef0123456789abcdef01234567" })).toBe(true)
-		expect(valid({ type: "branch", name: "" })).toBe(false)
 		expect(valid({ type: "commit", sha: "0123456" })).toBe(false)
 		expect(valid({ type: "commit", sha: "0123456789ABCDEF0123456789abcdef01234567" })).toBe(false)
 		expect(valid({ type: "tag", name: "v1" })).toBe(false)

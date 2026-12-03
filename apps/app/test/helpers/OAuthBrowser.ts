@@ -76,15 +76,23 @@ export const withOAuthBrowser = async <A>(
 		readonly attach: (gateway: string) => void
 		readonly attachModel: (baseUrl: string) => void
 	}) => Promise<A>,
-	options: { readonly issue?: { readonly id: string; readonly title: string } } = {},
+	options: {
+		readonly issue?: { readonly id: string; readonly title: string }
+		readonly readIssue?: (id: string) => Promise<string | undefined>
+		readonly staticAccounts?: { readonly withTools: string; readonly withoutTools: string }
+	} = {},
 ): Promise<A> => {
 	const directory = await mkdtemp(join(tmpdir(), "oauth-browser-"))
 	const issue = options.issue
+	const readIssue =
+		options.readIssue ??
+		(issue === undefined ? undefined : (id: string) => (id === issue.id ? issue.title : undefined))
 	const mcp = await startFakeMcpServer(null, {
 		modern: true,
-		...(issue === undefined
+		...(readIssue === undefined ? {} : { readIssue }),
+		...(options.staticAccounts === undefined
 			? {}
-			: { readIssue: (id) => (id === issue.id ? issue.title : undefined) }),
+			: { emptyCatalogFor: options.staticAccounts.withoutTools }),
 	})
 	let secure: ReturnType<typeof httpsServer> | undefined
 	let network: ReturnType<typeof httpServer> | undefined
@@ -120,9 +128,15 @@ export const withOAuthBrowser = async <A>(
 		}> = []
 		const handleProvider = async (request: Request): Promise<Response> => {
 			assert.ok(provider)
+			const authorization = request.headers.get("authorization")
 			if (
 				request.url === provider.server &&
-				provider.accepts(request.headers.get("authorization"))
+				(provider.accepts(authorization) ||
+					(options.staticAccounts !== undefined &&
+						[
+							`Bearer ${options.staticAccounts.withTools}`,
+							`Bearer ${options.staticAccounts.withoutTools}`,
+						].includes(authorization ?? "")))
 			) {
 				return fetch(new Request(mcp.url, request))
 			}

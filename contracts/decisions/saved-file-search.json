@@ -1,0 +1,7 @@
+{
+	"before": "7a292355c8aeab17e5b317a16e312a959cf6ea3627b12340745175fa73dde8c1",
+	"after": "d8b50ca0951b0b41d1a45efa823457fd7db4f5473e5f2ca540e4e68edbc04406",
+	"change": "File lists accept an optional filename substring over HTTP, the SDK, the CLI and MCP.",
+	"compatibility": "Omitting the filter keeps the existing list order and pagination. Filename matching is case-insensitive and literal, and is applied before paging.",
+	"evidence": "Chrome finds a File outside the first page, attaches it without another upload and checks its original bytes. Installed client and listing-store journeys verify page boundaries, wildcard-like characters and deletion."
+}

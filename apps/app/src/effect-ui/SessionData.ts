@@ -68,6 +68,23 @@ export class ReadSession extends Query.Service<ReadSession>()("dashboard/ReadSes
 	)
 }
 
+export class ReadSessionEnvironmentName extends Query.Service<ReadSessionEnvironmentName>()(
+	"dashboard/ReadSessionEnvironmentName",
+	{
+		args: { environmentId: Schema.String },
+		success: Schema.String,
+		error: CollectionError,
+		staleTime: 0,
+	},
+) {
+	static readonly layer = this.toLayer(({ environmentId }) =>
+		Effect.tryPromise({
+			try: async (signal) => (await checkfu.environments.retrieve(environmentId, signal)).name,
+			catch: collectionError,
+		}),
+	)
+}
+
 export class ReadSessionHistory extends Query.InfiniteService<ReadSessionHistory>()(
 	"dashboard/ReadSessionHistory",
 	{
@@ -84,7 +101,7 @@ export class ReadSessionHistory extends Query.InfiniteService<ReadSessionHistory
 	static readonly layer = this.toLayer(({ sessionId }, cursor) =>
 		Effect.tryPromise({
 			try: async (signal) => ({
-				page: await checkfu.sessions.events(sessionId, Option.getOrUndefined(cursor), signal),
+				page: await sessionDetails.events(sessionId, Option.getOrUndefined(cursor), signal),
 				cursor: Option.getOrNull(cursor),
 			}),
 			catch: collectionError,
@@ -145,7 +162,7 @@ export const followSession = (sessionId: string, after: number) =>
 							newest = events.reduce((last, event) => Math.max(last, event.seq), newest)
 							emit(SessionActivity.Events({ events }))
 						}),
-						open: (cursor) => new EventSource(checkfu.sessions.streamUrl(sessionId, cursor)),
+						open: (cursor) => new EventSource(sessionDetails.streamUrl(sessionId, cursor)),
 						storedCursor: () => newest,
 						mayRetry: (signal) => sessionDetails.probe(sessionId, signal),
 						onPreview: (preview: SessionMessagePreview | undefined) =>

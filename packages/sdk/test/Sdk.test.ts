@@ -1,8 +1,10 @@
 import { describe, expect, it } from "@effect/vitest"
 import { vi } from "vitest"
+import * as Clock from "effect/Clock"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
+import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as HttpApiMiddleware from "effect/http-api/HttpApiMiddleware"
@@ -48,7 +50,12 @@ import {
 import { attachPendingReadiness } from "../src/Runtime.ts"
 import { accumulateSessionEvent } from "../src/SessionEventPreview.ts"
 import type { StreamSseOptions } from "../src/Sse.ts"
-import { DEFAULT_API_URL, makeAuthorizedHttpClient } from "../src/Transport.ts"
+import {
+	DEFAULT_API_URL,
+	computeRetryDelayMs,
+	makeAuthorizedHttpClient,
+	parseRetryAfterMs,
+} from "../src/Transport.ts"
 import {
 	APIConnectionError,
 	APIConnectionTimeoutError,
@@ -91,6 +98,48 @@ import type {
 	PendingArtifactVersion,
 	ResultOf,
 } from "../src/index.ts"
+
+const retryAfterNow = Date.UTC(2026, 11, 2)
+
+it.each(["-1", " -0.5 ", "-12", "-1e2"])(
+	"falls back to backoff for negative Retry-After %s",
+	(header) => {
+		const hint = parseRetryAfterMs({ "retry-after": header }, retryAfterNow)
+		expect(hint).toBeUndefined()
+		expect(computeRetryDelayMs(0, hint, 1)).toBe(500)
+	},
+)
+
+it("retains valid Retry-After delay forms and millisecond precedence", () => {
+	const base = Date.UTC(1994, 10, 6, 8, 49, 36)
+	for (const [value, delay] of [
+		["0", 0],
+		["0.5", 500],
+		["1", 1000],
+		["1000", 60_000],
+		["Sun, 06 Nov 1994 08:49:35 GMT", 0],
+		["Sun, 06 Nov 1994 08:49:37 GMT", 1000],
+		["Sunday, 06-Nov-94 08:49:37 GMT", 1000],
+	] as const) {
+		expect(parseRetryAfterMs({ "retry-after": value }, base), value).toBe(delay)
+	}
+	expect(
+		parseRetryAfterMs(
+			{ "retry-after": "Sun Nov  6 08:49:37 1994" },
+			new Date(1994, 10, 6, 8, 49, 36).getTime(),
+		),
+	).toBe(1000)
+	expect(parseRetryAfterMs({ "retry-after": "someday" }, base)).toBeUndefined()
+	expect(parseRetryAfterMs({ "retry-after-ms": "7.5", "retry-after": "1" }, base)).toBe(7.5)
+	expect(parseRetryAfterMs({ "retry-after-ms": "999999", "retry-after": "0" }, base)).toBe(60_000)
+	expect(parseRetryAfterMs({ "retry-after-ms": "-1", "retry-after": "0.5" }, base)).toBe(500)
+	expect(
+		parseRetryAfterMs(
+			{ "retry-after-ms": "invalid", "retry-after": "Sun, 06 Nov 1994 08:49:37 GMT" },
+			base,
+		),
+	).toBe(1000)
+})
 
 describe("stable JSON retry", () => {
 	it.each(["promise", "effect"] as const)(
@@ -662,6 +711,14 @@ const trackAbortListeners = (signal: AbortSignal) => {
 		)
 		return add.mock.calls.filter(([type, listener]) => type === "abort" && !removed.has(listener))
 			.length
+	}
+}
+
+const invalidateDuration = ({ value }: Duration.Duration) => {
+	if (value._tag === "Millis") {
+		value.millis = 0
+	} else if (value._tag === "Nanos") {
+		value.nanos = 0n
 	}
 }
 
@@ -2491,6 +2548,115 @@ describe("@checkfu/sdk", () => {
 			}
 		})
 
+		it.each([
+			["object", "cold"],
+			["tuple", "cold"],
+			["object", "derived"],
+			["tuple", "derived"],
+			["duration", "cold"],
+			["duration", "derived"],
+		] as const)(
+			"keeps the constructor timeout snapshot for %s input on a %s client",
+			async (shape, state) => {
+				const object = { seconds: 2 }
+				const tuple: [number, number] = [2, 0]
+				const duration = state === "cold" ? Duration.seconds(2) : Duration.nanos(2_000_000_001n)
+				const inputs = { object, tuple, duration }
+				const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+					jsonResponse(apiErrorBody("not_found_error", "Agent missing not found."), 404),
+				)
+				const client = new Checkfu({
+					apiKey: "ck_test_key",
+					fetch,
+					timeout: inputs[shape],
+				})
+				let derived: Checkfu | undefined
+				try {
+					if (state === "derived") {
+						await expect(client.agents.retrieve("missing")).rejects.toBeInstanceOf(NotFoundError)
+						expect(fetch).toHaveBeenCalledTimes(1)
+					}
+					object.seconds = 0
+					tuple[0] = 0
+					invalidateDuration(duration)
+					if (state === "derived") {
+						derived = client.withOptions({ maxRetries: 1 })
+					}
+					await expect((derived ?? client).agents.retrieve("missing")).rejects.toBeInstanceOf(
+						NotFoundError,
+					)
+					expect(fetch).toHaveBeenCalledTimes(state === "derived" ? 2 : 1)
+				} finally {
+					await derived?.close()
+					await client.close()
+				}
+			},
+		)
+
+		it("validates fresh timeout overrides and snapshots a derived client's own input", async () => {
+			const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+				jsonResponse(apiErrorBody("not_found_error", "Agent missing not found."), 404),
+			)
+			const options = { apiKey: "ck_test_key", fetch }
+			const client = new Checkfu(options)
+			const timeout = { seconds: 2 }
+			const derived = client.withOptions({ timeout })
+			const disabled = client.withOptions({ timeout: null })
+			const unlimited = client.withOptions({ timeout: Infinity })
+			try {
+				expect(() => new Checkfu({ ...options, timeout: [0, 0] })).toThrow(CheckfuConfigError)
+				expect(() => client.withOptions({ timeout: { seconds: 0 } })).toThrow(CheckfuConfigError)
+				await expect(client.agents.retrieve("missing")).rejects.toBeInstanceOf(NotFoundError)
+				await expect(disabled.agents.retrieve("missing")).rejects.toBeInstanceOf(NotFoundError)
+				await expect(unlimited.agents.retrieve("missing")).rejects.toBeInstanceOf(NotFoundError)
+				expect(fetch).toHaveBeenCalledTimes(3)
+				timeout.seconds = 0
+				await expect(derived.agents.retrieve("missing")).rejects.toBeInstanceOf(NotFoundError)
+				await derived.close()
+				await expect(client.agents.retrieve("missing")).rejects.toBeInstanceOf(NotFoundError)
+				expect(fetch).toHaveBeenCalledTimes(5)
+			} finally {
+				await Promise.all([client.close(), derived.close(), disabled.close(), unlimited.close()])
+			}
+		})
+
+		it.each(["construction", "pagination"] as const)(
+			"keeps the first invalid timeout result during %s",
+			async (mode) => {
+				let reads = 0
+				const timeout = {
+					get seconds() {
+						reads += 1
+						if (reads === 1) {
+							throw new Error("The duration value is unavailable.")
+						}
+						return 2
+					},
+				}
+				const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+					jsonResponse({ data: [], next_page: null }),
+				)
+				const options = { apiKey: "ck_test_key", fetch }
+				if (mode === "construction") {
+					expect(() => new Checkfu({ ...options, timeout })).toThrow(
+						new CheckfuConfigError({ message: "Invalid timeout duration." }),
+					)
+				} else {
+					const client = new Checkfu(options)
+					try {
+						const traversal = client.sessions.events.list("sess_1", undefined, { timeout })
+						await expect(traversal).rejects.toThrow(
+							new CheckfuConfigError({ message: "Invalid timeout duration." }),
+						)
+					} finally {
+						await client.close()
+					}
+				}
+				expect(reads).toBe(1)
+				expect(fetch).not.toHaveBeenCalled()
+			},
+		)
+
 		it("supports AbortSignal cancellation as APIUserAbortError", async () => {
 			let fetchCalls = 0
 			const mockFetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -2524,6 +2690,87 @@ describe("@checkfu/sdk", () => {
 				liveController.abort()
 				await expect(pending).rejects.toThrow(APIUserAbortError)
 			} finally {
+				await client.close()
+			}
+		})
+
+		it.each([
+			["getNextPage", "object"],
+			["iteration", "tuple"],
+			["getNextPage", "duration"],
+			["iteration", "duration"],
+		] as const)(
+			"keeps the Promise pagination timeout snapshot through %s with %s input",
+			async (mode, shape) => {
+				const object = { seconds: 2 }
+				const tuple: [number, number] = [2, 0]
+				const duration =
+					mode === "getNextPage" ? Duration.seconds(2) : Duration.nanos(2_000_000_001n)
+				const timeout = { object, tuple, duration }[shape]
+				const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+					const token = new URL(toWebRequest(input, init).url).searchParams.get("page")
+					return token === "2"
+						? jsonResponse({ data: [sampleUserMessageEvent(2)], next_page: null })
+						: jsonResponse({ data: [sampleUserMessageEvent(1)], next_page: "2" })
+				})
+				const client = new Checkfu({ apiKey: "ck_test_key", fetch })
+				try {
+					const traversal = client.sessions.events.list("sess_1", undefined, { timeout })
+					const first = await traversal
+					expect(first.data.map(({ seq }) => seq)).toEqual([1])
+					object.seconds = 0
+					tuple[0] = 0
+					invalidateDuration(duration)
+					const later = client.sessions.events.list("sess_2", undefined, { timeout })
+					await expect(later).rejects.toBeInstanceOf(CheckfuConfigError)
+					expect(fetch).toHaveBeenCalledTimes(1)
+					if (mode === "getNextPage") {
+						const second = await first.getNextPage()
+						expect(second.data.map(({ seq }) => seq)).toEqual([2])
+					} else {
+						const items: Array<number> = []
+						for await (const event of traversal) {
+							items.push(event.seq)
+						}
+						expect(items).toEqual([1, 2])
+					}
+					expect(fetch).toHaveBeenCalledTimes(2)
+				} finally {
+					await client.close()
+				}
+			},
+		)
+
+		it("still forwards the caller's signal to a pending Promise pagination request", async () => {
+			const controller = new AbortController()
+			const dispatched = Promise.withResolvers<void>()
+			const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+				if (new URL(toWebRequest(input, init).url).searchParams.get("page") !== "2") {
+					return jsonResponse({ data: [], next_page: "2" })
+				}
+				dispatched.resolve()
+				return new Promise<Response>((_resolve, reject) => {
+					init?.signal?.addEventListener(
+						"abort",
+						() => reject(new DOMException("Aborted", "AbortError")),
+						{ once: true },
+					)
+				})
+			})
+			const client = new Checkfu({ apiKey: "ck_test_key", fetch })
+			try {
+				const first = await client.sessions.events.list("sess_1", undefined, {
+					signal: controller.signal,
+					timeout: { seconds: 2 },
+				})
+				const pending = first.getNextPage()
+				const aborted = expect(pending).rejects.toBeInstanceOf(APIUserAbortError)
+				await dispatched.promise
+				controller.abort()
+				await aborted
+				expect(fetch).toHaveBeenCalledTimes(2)
+			} finally {
+				controller.abort()
 				await client.close()
 			}
 		})
@@ -4160,11 +4407,10 @@ describe("@checkfu/sdk", () => {
 				}),
 		)
 
-		it.live(
-			"preserves opaque SSE frame IDs, ID-only updates, and empty ID resets for generic streams",
-			() =>
+		for (const frameId of ["tok_beta", "café", "便签"]) {
+			it.live(`preserves opaque SSE IDs and resets across retries with ${frameId}`, () =>
 				Effect.gen(function* () {
-					const seenLastEventIds: Array<string | null> = []
+					const seenHeaderBytes: Array<ReadonlyArray<number> | null> = []
 					const seenContexts: Array<{
 						readonly reconnect: boolean
 						readonly cursor: string | undefined
@@ -4172,21 +4418,29 @@ describe("@checkfu/sdk", () => {
 					let connectionIndex = 0
 					const genericFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 						const req = toWebRequest(input, init)
-						seenLastEventIds.push(req.headers.get("last-event-id"))
+						const header = req.headers.get("last-event-id")
+						seenHeaderBytes.push(
+							header === null ? null : Array.from(header, (byte) => byte.charCodeAt(0)),
+						)
 						connectionIndex += 1
 						if (connectionIndex === 1) {
-							return new Response('id: tok_alpha\ndata: {"n":1}\n\nid: tok_beta\n\n', {
-								status: 200,
-								headers: { "content-type": "text/event-stream" },
+							return jsonResponse(apiErrorBody("service_unavailable", "retry"), 503, {
+								"retry-after-ms": "1",
 							})
 						}
 						if (connectionIndex === 2) {
-							return new Response('data: {"n":2}\n\nid:\n\n', {
+							return new Response(`id: tok_alpha\ndata: {"n":1}\n\nid: ${frameId}\n\n`, {
 								status: 200,
 								headers: { "content-type": "text/event-stream" },
 							})
 						}
 						if (connectionIndex === 3) {
+							return new Response('data: {"n":2}\n\nid:\n\n', {
+								status: 200,
+								headers: { "content-type": "text/event-stream" },
+							})
+						}
+						if (connectionIndex === 4) {
 							return new Response('id: tok_gamma\ndata: {"n":3}\n\nid:\ndata: {"n":4}\n\n', {
 								status: 200,
 								headers: { "content-type": "text/event-stream" },
@@ -4206,7 +4460,9 @@ describe("@checkfu/sdk", () => {
 							),
 						),
 					)
-					const defaultHeaders = { "Last-Event-ID": "tok_initial" }
+					const initialHeader = "seed_\u00C3\u00A9"
+					const initialHeaderBytes = [115, 101, 101, 100, 95, 195, 169]
+					const defaultHeaders = { "Last-Event-ID": initialHeader }
 					const httpClient = makeAuthorizedHttpClient(rawHttpClient, Redacted.make("ck_test_key"), {
 						defaultHeaders,
 					})
@@ -4222,19 +4478,28 @@ describe("@checkfu/sdk", () => {
 							defaultHeaders,
 							options: {
 								baseReconnectDelayMs: 1,
+								maxReconnectAttempts: 1,
 							},
 						}),
 					)
 					expect(Array.from(collected).map((e) => e.n)).toEqual([1, 2, 3, 4, 5])
-					expect(seenLastEventIds).toEqual(["tok_initial", "tok_beta", null, null])
+					expect(seenHeaderBytes).toEqual([
+						initialHeaderBytes,
+						initialHeaderBytes,
+						Array.from(new TextEncoder().encode(frameId)),
+						null,
+						null,
+					])
 					expect(seenContexts).toEqual([
-						{ reconnect: false, cursor: "tok_initial" },
-						{ reconnect: true, cursor: "tok_beta" },
+						{ reconnect: false, cursor: initialHeader },
+						{ reconnect: true, cursor: initialHeader },
+						{ reconnect: true, cursor: frameId },
 						{ reconnect: true, cursor: undefined },
 						{ reconnect: true, cursor: undefined },
 					])
 				}),
-		)
+			)
+		}
 
 		it.live(
 			"uses the effective resume cursor across defaultHeaders, per-call Last-Event-ID, and after",
@@ -5164,6 +5429,110 @@ describe("@checkfu/sdk", () => {
 			Effect.flatMap(CheckfuClient, (client) =>
 				Stream.runCollect(client.sessions.events.stream("sess_wait", {}, options)),
 			).pipe(Effect.provide(makeEffectLayer(fetch)))
+
+		it.effect.each([
+			{ operation: "request", header: "-1" },
+			{ operation: "request", header: "0" },
+			{ operation: "reconnect", header: "-0.5" },
+			{ operation: "reconnect", header: "0" },
+		] as const)("schedules $operation attempts for Retry-After $header", ({ operation, header }) =>
+			Effect.gen(function* () {
+				yield* TestClock.setTime(retryAfterNow)
+				const clock = yield* Clock.Clock
+				const ready = Promise.withResolvers<number>()
+				const sleep = clock.sleep.bind(clock)
+				using _delay = vi
+					.spyOn(clock, "sleep")
+					.mockImplementation((duration) =>
+						Effect.sync(() => ready.resolve(Duration.toMillis(duration))).pipe(
+							Effect.andThen(sleep(duration)),
+						),
+					)
+				const reconnect = operation === "reconnect"
+				const attempts: Array<{ time: number; key: string | null }> = []
+				const error = new TextEncoder().encode(
+					JSON.stringify(apiErrorBody("service_unavailable", "retry")),
+				)
+				let closed = 0
+				let firstResponse: Response | undefined
+				const body = new ReadableStream<Uint8Array>(
+					{
+						pull(controller) {
+							controller.enqueue(error)
+							controller.close()
+							closed += 1
+						},
+						cancel() {
+							closed += 1
+						},
+					},
+					{ highWaterMark: 0 },
+				)
+				const fetch: typeof globalThis.fetch = async (input, init) => {
+					const request = toWebRequest(input, init)
+					attempts.push({
+						time: clock.currentTimeMillisUnsafe(),
+						key: request.headers.get(reconnect ? "last-event-id" : "idempotency-key"),
+					})
+					if (attempts.length === 1) {
+						firstResponse = new Response(body, {
+							status: 503,
+							headers: { "content-type": "application/json", "retry-after": header },
+						})
+						return firstResponse
+					}
+					ready.resolve(0)
+					return reconnect
+						? eventStreamResponse(sseFrame(sampleArchivedEvent(2)))
+						: jsonResponse(sampleAgent(), 201)
+				}
+				const call = reconnect
+					? collectEvents(fetch, {
+							baseReconnectDelayMs: 250,
+							openTimeoutMs: 0,
+							idleTimeoutMs: 0,
+							maxReconnectAttempts: 1,
+							headers: { "Last-Event-ID": "1" },
+						}).pipe(Effect.map((events) => events[0]?.seq))
+					: Effect.flatMap(CheckfuClient, (client) =>
+							client.agents.create({ name: "Assistant", model: "fixture-model" }),
+						).pipe(
+							Effect.provide(makeEffectLayer(fetch, { timeout: null, maxRetries: 1 })),
+							Effect.map((agent) => ("id" in agent ? agent.id : undefined)),
+						)
+				const running = yield* Effect.forkChild(call, { startImmediately: true })
+				const wait = yield* Effect.promise(() => ready.promise)
+				if (header === "0") {
+					expect(wait).toBe(0)
+				} else {
+					if (reconnect) {
+						expect(wait).toBe(250)
+					} else {
+						expect(wait).toBeGreaterThanOrEqual(375)
+						expect(wait).toBeLessThanOrEqual(500)
+					}
+					yield* TestClock.adjust(wait - 1)
+					expect(attempts).toHaveLength(1)
+					yield* TestClock.adjust(1)
+				}
+				expect(yield* Fiber.join(running)).toBe(reconnect ? 2 : sampleAgent().id)
+				expect(closed).toBe(1)
+				expect(firstResponse?.bodyUsed).toBe(true)
+				if (reconnect) {
+					expect(body.locked).toBe(false)
+				}
+				const key = attempts[0]?.key
+				if (reconnect) {
+					expect(key).toBe("1")
+				} else {
+					expect(key).toBeTruthy()
+				}
+				expect(attempts).toEqual([
+					{ time: retryAfterNow, key },
+					{ time: retryAfterNow + wait, key },
+				])
+			}),
+		)
 
 		it.each([
 			{

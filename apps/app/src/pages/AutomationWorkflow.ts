@@ -1,3 +1,4 @@
+import { automationWrites } from "../resource-writes-api.ts"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import {
 	AutomationGraph as AutomationGraphCodec,
@@ -117,7 +118,7 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 						)
 						return Message.Tested({ result })
 					}
-					await checkfu.automations.update(id, {
+					await automationWrites.update(id, {
 						...config,
 						revision,
 						...(prompt === savedPrompt

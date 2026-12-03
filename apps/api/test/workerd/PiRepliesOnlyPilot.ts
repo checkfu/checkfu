@@ -11,6 +11,8 @@ const { values } = parseArgs({
 	options: {
 		"config-out": { type: "string" },
 		"reply-file": { type: "string" },
+		"system-file": { type: "string" },
+		"literal-loopback": { type: "boolean" },
 		"sdk-entry": { type: "string" },
 	},
 })
@@ -18,12 +20,17 @@ const configOut = values["config-out"]
 const replyFile = values["reply-file"]
 if (!configOut || !replyFile) {
 	throw new Error(
-		"Usage: PiRepliesOnlyPilot.ts --config-out PATH --reply-file PATH [--sdk-entry PATH]",
+		"Usage: PiRepliesOnlyPilot.ts --config-out PATH --reply-file PATH [--system-file PATH] [--literal-loopback] [--sdk-entry PATH]",
 	)
 }
 const replyText = await readFile(replyFile, "utf8")
 if (replyText.trim().length === 0) {
 	throw new Error("The fixture reply file must contain text.")
+}
+const systemFile = values["system-file"]
+const system = systemFile === undefined ? undefined : await readFile(systemFile, "utf8")
+if (system !== undefined && system.trim().length === 0) {
+	throw new Error("The fixture system file must contain text.")
 }
 const loadSdk = async (sdkEntry: string | undefined): Promise<typeof Checkfu> => {
 	if (sdkEntry === undefined) {
@@ -78,20 +85,42 @@ try {
 		signal: shutdown.signal,
 	})
 	try {
-		const client = new Client({ baseUrl: worker.baseUrl, apiKey: TEST_API_KEY, maxRetries: 0 })
+		const base = new URL(worker.baseUrl)
+		if (values["literal-loopback"]) {
+			if (base.hostname === "localhost") {
+				base.hostname = "127.0.0.1"
+			}
+			if (!["127.0.0.1", "[::1]"].includes(base.hostname)) {
+				throw new Error("The fixture server did not provide a literal loopback address.")
+			}
+		}
+		const baseUrl = base.origin
+		const client = new Client({ baseUrl, apiKey: TEST_API_KEY, maxRetries: 0 })
 		try {
 			const agent = await client.waitForPending(
 				await client.agents.create({
 					name: "Local Canvas planner",
 					harness: "pi",
 					model: "gpt-4o-mini",
+					...(system === undefined ? {} : { system }),
 					replies_only: true,
+					mcp_servers: [],
 					tools: [],
 				}),
 			)
-			const readback = await client.agents.retrieve(agent.id)
-			if (readback.replies_only !== true || readback.version !== agent.version) {
-				throw new Error("The local server did not retain the replies-only Agent version.")
+			const readback = await client.agents.retrieve(agent.id, { version: agent.version })
+			if (
+				readback.id !== agent.id ||
+				readback.version !== agent.version ||
+				readback.harness !== "pi" ||
+				readback.replies_only !== true ||
+				readback.tools.length !== 0 ||
+				readback.mcp_servers.length !== 0 ||
+				(system !== undefined && readback.system !== system)
+			) {
+				throw new Error(
+					"The local server did not retain the pinned replies-only Agent configuration.",
+				)
 			}
 			const environment = await client.waitForPending(
 				await client.environments.create({ name: "Local Canvas planner" }),
@@ -102,7 +131,7 @@ try {
 				await file.chmod(0o600)
 				await file.writeFile(
 					JSON.stringify({
-						base_url: worker.baseUrl,
+						base_url: baseUrl,
 						api_key: TEST_API_KEY,
 						session: {
 							agent: { type: "agent", id: agent.id, version: agent.version },

@@ -1,4 +1,5 @@
 import type { PendingCreate, ProjectLockfile } from "@checkfu/authoring/lockfile"
+import { AutomationSessionInputs } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import type { CheckfuClient } from "../Client.ts"
 import {
@@ -8,8 +9,9 @@ import {
 	configurationFields,
 	desiredBody,
 	fingerprint,
+	invalidAutomationSkill,
 	listLiveAutomations,
-	pinAutomationAgent,
+	makeAutomationAgentPinResolver,
 	readRemote,
 	remoteBody,
 } from "./Resources.ts"
@@ -95,6 +97,7 @@ export const planProject = (
 ) =>
 	Effect.gen(function* () {
 		const applied = new Map<string, AppliedReference>()
+		const pinAutomationAgent = yield* makeAutomationAgentPinResolver(api, project.resources.length)
 		const resources: Array<PlannedResource> = []
 		for (const source of project.resources) {
 			const { key: file, definition } = source
@@ -114,7 +117,7 @@ export const planProject = (
 			const desired =
 				activeOverlap || deferredReferences.some(({ field }) => field === "agent")
 					? requested
-					: yield* pinAutomationAgent(api, requested)
+					: yield* pinAutomationAgent(requested)
 			let row: PlanRow
 			if (entry !== undefined && entry.kind !== definition.kind) {
 				row = {
@@ -165,6 +168,24 @@ export const planProject = (
 					action: "update",
 					id: current.id,
 					fields: Object.keys(configurationChanges(current, desired.body)),
+				}
+			}
+			// A pending create can already be committed, so its idempotent replay takes precedence.
+			if (
+				pending === undefined &&
+				desired.kind === "automation" &&
+				(row.action === "create" ||
+					(row.action === "update" &&
+						row.fields?.some(
+							(field) =>
+								field === "agent" ||
+								field === "environment_id" ||
+								Object.hasOwn(AutomationSessionInputs.fields, field),
+						)))
+			) {
+				const reason = yield* invalidAutomationSkill(api, desired)
+				if (reason !== undefined) {
+					row = { ...row, action: "blocked", reason }
 				}
 			}
 			if (current !== null && (row.action === "unchanged" || row.action === "update")) {

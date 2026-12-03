@@ -7,7 +7,7 @@ import type { Extension, ToolRegistration } from "@earendil-works/pi-durable"
 import * as Schema from "effect/Schema"
 import { prepareMcpToolResult } from "../Harness/McpToolResult.ts"
 import type { ToolResultFile } from "../Workspace/ToolResultFiles.ts"
-import { McpToolDescriptors } from "./PiMcpTypes.ts"
+import { MAX_TOOL_LIST_BYTES, McpToolDescriptors } from "./PiMcpTypes.ts"
 import type { McpCallOutcome, McpListOutcome, McpToolDescriptor } from "./PiMcpTypes.ts"
 import { mcpPermission } from "./PiActions.ts"
 import type { Permission } from "./PiActions.ts"
@@ -18,7 +18,7 @@ import { schemaFault } from "./PiSchemaFault.ts"
 
 export const MCP_EXTENSION_PREFIX = "checkfu.mcp."
 
-export const MAX_TOOL_LIST_BYTES = 256 * 1024
+export { MAX_TOOL_LIST_BYTES } from "./PiMcpTypes.ts"
 
 export const MAX_TOOL_CATALOG_BYTES = 1024 * 1024
 
@@ -104,13 +104,18 @@ export interface McpServerEntry {
 
 export const withinCatalog = (
 	servers: ReadonlyArray<McpServerEntry>,
+	agentTools: ReadonlyArray<AgentTool> = [],
 ): ReadonlyArray<McpServerEntry> => {
 	let total = 0
 	return servers.map((server) => {
 		if (server.tools.status !== "listed") {
 			return server
 		}
-		const bytes = catalogBytes(server.binding.name, server.tools.tools)
+		const name = server.binding.name
+		const enabled = server.tools.tools.filter(
+			(tool) => mcpPermission(agentTools, name, tool) !== null,
+		)
+		const bytes = catalogBytes(name, enabled)
 		if (total + bytes > MAX_TOOL_CATALOG_BYTES) {
 			return {
 				...server,

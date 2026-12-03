@@ -8,7 +8,7 @@ import {
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import { ArtifactVersionNotReady } from "../Api.ts"
-import { ArtifactReadWaitTimeout } from "../Http/ArtifactsHandlers.ts"
+import { ArtifactReadWaitTimeout } from "../Http/ArtifactReadSupport.ts"
 
 const has = (state: ArtifactState, version: number) =>
 	state.status === "active" && version <= state.version

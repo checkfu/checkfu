@@ -26,7 +26,7 @@ import {
 	OPENROUTER_IMAGE_MODELS,
 	OPENROUTER_MODELS,
 } from "@earendil-works/pi-ai/providers/openrouter.models"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import {
 	BUILTIN_PROVIDERS,
 	CLOUDFLARE_AI_API_KEY_ENV,
@@ -59,7 +59,10 @@ import {
 	utf8ByteLength,
 	validateCustomProviderCredentials,
 } from "../src/Catalog.ts"
+import * as CatalogCapabilities from "../src/CatalogCapabilities.ts"
 import { hydrateIndexedModel } from "../src/CatalogCapabilities.ts"
+import * as CatalogIndex from "../src/CatalogIndex.ts"
+import { modelPriceEvidence } from "../src/Pricing.ts"
 import {
 	DEFAULT_REFUSAL_TEXT,
 	OPENAI_COMPLETIONS_CONTENT_FILTER_ERROR,
@@ -78,6 +81,56 @@ import {
 	synthesizeProviderModel,
 	withDynamicModelLookup,
 } from "../src/Runtime.ts"
+
+it("preserves indexed rates for an exact free designation with nonzero rates", () => {
+	const freeId = "baidu/ernie-5.5-flash-preview:free"
+	const catalog = getOpenRouterCatalogIndex()
+	const free = catalog.get(freeId)!
+	const paid = catalog.get("bytedance-seed/seed-2.0-lite")!
+	const config = { env: {} }
+	const openRouter = BUILTIN_PROVIDERS.find(({ id }) => id === "openrouter")!
+	const paidCost = synthesizeProviderModel(openRouter, paid.id, config)!.cost
+	expect(paidCost.input).toBeGreaterThan(0)
+	expect(paidCost.tiers?.length).toBeGreaterThan(0)
+	using lookup = vi.spyOn(CatalogIndex, "getOpenRouterCatalogEntry")
+	const conflictingEntry = { ...free, costIndex: paid.costIndex }
+	lookup.withImplementation(
+		(id) => (id === freeId ? conflictingEntry : catalog.get(id)),
+		() => {
+			const model = synthesizeProviderModel(openRouter, freeId, config)!
+			expect(modelPriceEvidence(config, model)).toMatchObject({
+				type: "catalog",
+				explicitlyFree: false,
+			})
+			expect(model.cost).toEqual(paidCost)
+		},
+	)
+})
+
+it("does not treat missing, tiered or image rates as proof of a zero price", () => {
+	const config = { env: {} }
+	const model = createProviderModels(config).getModel(
+		"openrouter",
+		"baidu/ernie-5.5-flash-preview:free",
+	)!
+	const freeCost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+	const tier = { ...freeCost, inputTokensAbove: 100_000 }
+	using readCost = vi.spyOn(CatalogCapabilities, "getIndexedCost")
+	const invalidImageCost: Model<Api>["cost"] = JSON.parse(
+		'{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"imageOutput":null}',
+	)
+	const cases: ReadonlyArray<readonly [Model<Api>["cost"] | undefined, boolean]> = [
+		[undefined, false],
+		[invalidImageCost, false],
+		[{ ...freeCost, tiers: [{ ...tier, output: 1 }] }, false],
+		[{ ...freeCost, imageOutput: 1 }, false],
+		[{ ...freeCost, imageOutput: 0, tiers: [tier] }, true],
+	]
+	for (const [cost, explicitlyFree] of cases) {
+		readCost.mockReturnValueOnce(cost)
+		expect(modelPriceEvidence(config, model)).toMatchObject({ type: "catalog", explicitlyFree })
+	}
+})
 
 it("pins Chat Completions to each gateway's model, endpoint, and credential", async () => {
 	const signal = new AbortController().signal
@@ -2994,6 +3047,12 @@ describe("@checkfu/pi-providers runtime & wire-format hardening", () => {
 			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 		})
 		expect(gwFreeGemini?.cost.tiers).toBeUndefined()
+		for (const model of [freeGemini, gwFreeGemini]) {
+			expect(modelPriceEvidence({ env: {} }, model!)).toEqual({
+				type: "unknown",
+				reason: "unlisted_model",
+			})
+		}
 		const freeUpstreamChat = workersFallbackDefault.getModel(
 			"openrouter",
 			"openai/chat-latest:free",

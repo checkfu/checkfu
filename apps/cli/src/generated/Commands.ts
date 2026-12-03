@@ -677,6 +677,50 @@ const artifactsDeleteCommand = CommandMake(
 	),
 )
 
+const artifactsInspectSkillCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "artifacts inspect-skill",
+	apiGroup: "artifacts",
+	apiEndpoint: "inspectSkill",
+	hasBody: false,
+	flags: [
+		{
+			propName: "artifactId",
+			flagName: "artifact-id",
+			wireName: "artifact_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "version",
+			flagName: "at-version",
+			wireName: "version",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const artifactsInspectSkillCommand = CommandMake(
+	"inspect-skill",
+	{
+		artifactId: FlagString("artifact-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Artifact ID"),
+		),
+		version: FlagString("at-version").pipe(
+			FlagWithDescription("Artifact version number"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(artifactsInspectSkillCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Check whether an artifact version can be mounted as a skill in a session or automation. Omit version to inspect the current version. The result includes the version checked and either the skill's name and description or the rejection reason.",
+	),
+)
+
 const artifactsListCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "artifacts list",
 	apiGroup: "artifacts",
@@ -3575,6 +3619,14 @@ const filesListCommandSpec: GeneratedOperationDescriptor = {
 			kind: "literals",
 			required: false,
 		},
+		{
+			propName: "filename",
+			flagName: "filename",
+			wireName: "filename",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -3592,6 +3644,10 @@ const filesListCommand = CommandMake(
 		),
 		order: FlagLiterals("order", ["asc", "desc"]).pipe(
 			FlagWithDescription("Sort order by creation: asc (oldest first, the default) or desc"),
+			FlagOptional,
+		),
+		filename: FlagString("filename").pipe(
+			FlagWithDescription("Case-insensitive, literal substring of the filename"),
 			FlagOptional,
 		),
 	},
@@ -7020,6 +7076,7 @@ export const buildGeneratedResourceCommands = <
 			CommandWithSubcommands([
 				artifactsCreateCommand,
 				artifactsDeleteCommand,
+				artifactsInspectSkillCommand,
 				artifactsListCommand,
 				artifactsPublishCommand,
 				artifactsRetrieveCommand,

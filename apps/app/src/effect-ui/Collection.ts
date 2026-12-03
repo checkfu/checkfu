@@ -14,6 +14,7 @@ const styles = stylex.create({
 })
 
 export const CatalogChanged = Query.Tag("dashboard/CatalogChanged")
+export const SavedFilesChanged = Query.Tag("dashboard/SavedFilesChanged")
 
 export const CollectionError = Schema.Struct({
 	message: Schema.String,

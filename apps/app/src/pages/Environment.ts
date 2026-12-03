@@ -1,3 +1,4 @@
+import { environmentWrites } from "../resource-writes-api.ts"
 import { Chip, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
 import { timeAgo } from "@checkfu/ui/format"
@@ -10,7 +11,7 @@ import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { ApiError, checkfu, errorMessage, isAcceptedReceipt, isSignedOut } from "../api.ts"
-import { CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
+import { actionLink, CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import {
 	changesOf,
@@ -22,8 +23,9 @@ import {
 	setupConflictsOf,
 	setupNetworkingProblem,
 } from "../environment-draft.ts"
-import type { EnvironmentDraft, SetupField } from "../environment-draft.ts"
+import type { EnvironmentDraft } from "../environment-draft.ts"
 import { signInSearch } from "../return-to.ts"
+import { EnvironmentSetupFields } from "./EnvironmentSetupFields.ts"
 
 const styles = stylex.create({
 	root: { display: "contents" },
@@ -195,9 +197,9 @@ class WriteEnvironment extends Command.Service<WriteEnvironment>()("dashboard/Wr
 			const operation = draft === null ? "archive" : "save"
 			try {
 				if (draft === null) {
-					await checkfu.environments.archive(base.id, base.version)
+					await environmentWrites.archive(base.id, base.version)
 				} else {
-					await checkfu.environments.update(base.id, changesOf(base, draft))
+					await environmentWrites.update(base.id, changesOf(base, draft))
 				}
 				return Message.Succeeded()
 			} catch (error) {
@@ -453,6 +455,7 @@ export const EnvironmentPage = Html.component({
 								.children("Try again"),
 						])
 			}
+			const start = hrefWith("/sessions/new", { environment: current.id })
 			return h.div.attrs(sx(styles.root)).children(
 				receipt === null ? null : receiptView(h, receipt, h.isRunning(CheckReceipt)),
 				PageHeader(h, {
@@ -473,6 +476,14 @@ export const EnvironmentPage = Html.component({
 						? {}
 						: {
 								actions: [
+									blocked
+										? null
+										: actionLink(
+												h,
+												start,
+												Message.ClickedLink({ href: start }),
+												"default",
+											).children("Start session"),
 									Button(h, { size: "sm", variant: "outline" })
 										.disabled(blocked)
 										.on("click", Message.Edit())
@@ -697,13 +708,6 @@ function fields(h: Html.H<Message>, draft: EnvironmentDraft) {
 	const change = (patch: Partial<EnvironmentDraft>) =>
 		Message.ChangeDraft({ draft: { ...draft, ...patch } })
 	const hosts = (hosts: typeof network.hosts) => change({ network: { ...network, hosts } })
-	const setupField = (key: SetupField, label: string, description: string, rows: string) =>
-		Field(h, { id: `environment-edit-${key}`, label, description }, (attrs) => [
-			Textarea(h, { style: ui.code })
-				.attrs({ ...attrs, "aria-label": label, rows })
-				.value(setup[key])
-				.on("input", ({ value }) => change({ setup: { ...setup, [key]: value } })),
-		])
 	const setupProblem = setupNetworkingProblem(draft)
 	return [
 		Field(h, { id: "environment-edit-name", label: "Name" }, (attrs) => [
@@ -787,17 +791,11 @@ function fields(h: Html.H<Message>, draft: EnvironmentDraft) {
 					]
 				: null,
 		),
-		h.div.attrs(sx(styles.stack)).children(
-			h.p
-				.attrs(sx(ui.controlHint))
-				.children(
-					"Installed as root each time a session’s machine starts, including after it wakes from sleep, before the agent’s first command. Packages install first, then the script runs.",
-				),
-			MANAGERS.map(({ key, label, example }) =>
-				setupField(key, label, `One per line, such as ${example}.`, "2"),
-			),
-			setupProblem === undefined ? null : Callout(h, "error", [setupProblem]),
-			setupField("script", "Setup script", "Bash, run after the packages install.", "4"),
-		),
+		...EnvironmentSetupFields(h, {
+			idPrefix: "environment-edit",
+			setup,
+			problem: setupProblem,
+			change: (key, value) => change({ setup: { ...setup, [key]: value } }),
+		}),
 	]
 }

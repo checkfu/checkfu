@@ -76,6 +76,12 @@ describe("Cloudflare Forge pipeline", () => {
 				httpMethod: "DELETE",
 				path: "/v1/artifacts/{artifact_id}",
 			},
+			{
+				group: "artifacts",
+				name: "inspect-skill",
+				httpMethod: "GET",
+				path: "/v1/artifacts/{artifact_id}/skill",
+			},
 			{ group: "artifacts", name: "list", httpMethod: "GET", path: "/v1/artifacts" },
 			{
 				group: "artifacts",
@@ -1197,8 +1203,21 @@ describe("Cloudflare Forge pipeline", () => {
 		const inspectedMethods = JSON.parse(inspected.stdout) as Array<{
 			group: ReadonlyArray<string>
 			name: string
+			method: string
+			path: string
 		}>
-		expect(inspectedMethods.length).toBe(112)
+		expect(
+			inspectedMethods.map(({ group, name, method, path }) => ({ group, name, method, path })),
+		).toEqual(
+			parse(openApiJson).groups.flatMap((group) =>
+				group.methods.map((method) => ({
+					group: group.path.map((part) => part.kebab()),
+					name: method.name.kebab(),
+					method: method.httpMethod,
+					path: method.path,
+				})),
+			),
+		)
 
 		const scratch = mkdtempSync(join(tmpdir(), "checkfu-forge-sdk-"))
 		try {

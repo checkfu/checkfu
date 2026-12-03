@@ -2,12 +2,12 @@ import { Command, UiSchema } from "@effect/ui"
 import { Effect, Schema } from "effect"
 import {
 	ApiError,
-	checkfu,
 	errorMessage,
 	isAcceptedReceipt,
 	isSignedOut,
 	newIdempotencyKey,
 } from "../api.ts"
+import { sessionDetails } from "../session-details-api.ts"
 import { answerFailure, sendFailure } from "../session-errors.ts"
 import { allowEvent, customResultEvent, denyEvent } from "../tool-calls.ts"
 import { ReadSession, SessionKey } from "./SessionData.ts"
@@ -58,7 +58,7 @@ export const WriteReceipt = Schema.Struct({ action: SessionWrite, outcome: Write
 const applyWrite = async (sessionId: string, action: SessionWrite): Promise<void> => {
 	switch (action._tag) {
 		case "Send":
-			await checkfu.sessions.send(
+			await sessionDetails.send(
 				sessionId,
 				{
 					events: [{ type: "user.message", content: [{ type: "text", text: action.text }] }],
@@ -67,10 +67,10 @@ const applyWrite = async (sessionId: string, action: SessionWrite): Promise<void
 			)
 			break
 		case "Interrupt":
-			await checkfu.sessions.send(sessionId, { events: [{ type: "user.interrupt" }] }, action.key)
+			await sessionDetails.send(sessionId, { events: [{ type: "user.interrupt" }] }, action.key)
 			break
 		case "Answer":
-			await checkfu.sessions.send(
+			await sessionDetails.send(
 				sessionId,
 				{
 					events: [answerEvent(action.id, action.kind, action.value, action.failed)],
@@ -79,7 +79,7 @@ const applyWrite = async (sessionId: string, action: SessionWrite): Promise<void
 			)
 			break
 		case "Archive":
-			await checkfu.sessions.archive(sessionId)
+			await sessionDetails.archive(sessionId)
 			break
 	}
 }

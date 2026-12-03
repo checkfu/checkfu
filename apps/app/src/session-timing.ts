@@ -2,6 +2,8 @@ import type { JsonSessionEvent } from "@checkfu/sdk/client"
 
 export interface ModelRequestRow {
 	readonly id: string
+	readonly start: Extract<JsonSessionEvent, { readonly type: "span.model_request_start" }>
+	readonly end: Extract<JsonSessionEvent, { readonly type: "span.model_request_end" }> | null
 	readonly started: string | null
 	readonly finished: string | null
 	readonly completed: boolean
@@ -31,6 +33,8 @@ export function modelRequestsOf(
 		return [
 			{
 				id: event.model_request_start_id,
+				start: event,
+				end: end ?? null,
 				started: event.processed_at,
 				finished: end?.processed_at ?? null,
 				completed: end !== undefined,
@@ -72,6 +76,28 @@ export function toolElapsedOf(
 			// The owner can record a settled call and its result in one command.
 			if (Number.isFinite(ms) && ms > 0) {
 				elapsed.set(id, ms)
+			}
+		}
+	}
+	return elapsed
+}
+
+export function turnElapsedOf(
+	events: ReadonlyArray<JsonSessionEvent>,
+): ReadonlyMap<number, number> {
+	const starts = new Map<number, string>()
+	const elapsed = new Map<number, number>()
+	for (const event of events) {
+		if (event.type === "session.status_running" && event.processed_at !== null) {
+			starts.set(event.turn, event.processed_at)
+		}
+		if (event.type === "session.status_idle" && event.stop_reason.type !== "requires_action") {
+			const start = starts.get(event.turn)
+			if (start !== undefined && event.processed_at !== null) {
+				const ms = Date.parse(event.processed_at) - Date.parse(start)
+				if (Number.isFinite(ms) && ms >= 0) {
+					elapsed.set(event.turn, ms)
+				}
 			}
 		}
 	}

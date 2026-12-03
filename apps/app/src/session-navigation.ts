@@ -14,7 +14,7 @@ export const agentSessionsPath = (
 ) =>
 	hrefWith(`/agents/${encodeURIComponent(id)}`, { version, view: "sessions", status, title, page })
 
-const runPath = /^\/automations\/[^/?#]+\/runs\/([1-9][0-9]*)$/u
+const runPath = /^\/automations\/[^/?#]+\/runs\/([1-9][0-9]*)(?:\?[^#]*)?$/u
 
 export const sessionOrigin = (from: string | undefined) => {
 	const href = returnTo(from)

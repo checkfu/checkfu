@@ -4,9 +4,12 @@ import { CredentialSecrets } from "@checkfu/domain/Vault/CredentialSecrets.exter
 import type { CredentialSecretsUnavailable } from "@checkfu/domain/Vault/CredentialSecrets.external"
 import { Vault } from "@checkfu/domain/Vault/Vault.aggregate"
 import { VaultId } from "@checkfu/domain/Vault/Vault.id"
+import { decodeCredentialAuth } from "@checkfu/domain/Vault/VaultTypes"
+import { credentialBinding, matchesBinding } from "@checkfu/sdk/CredentialTarget"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import type { CredentialAccess } from "../Api.ts"
@@ -36,13 +39,19 @@ export class ConnectionExecutor extends Context.Service<
 	ConnectionExecutorService
 >()("@checkfu/api/ConnectionExecutor") {}
 
-export const credentialAccessInVault = (vaultId: string, credentialId: string) =>
+export const credentialAccessInVault = (vaultId: string, credentialId: string, target?: string) =>
 	Effect.gen(function* () {
 		const credentials = yield* Credential
 		const vaults = yield* Vault
 		const credential = yield* credentials.get(CredentialId.make(credentialId))
 		if (credential.vault_id !== vaultId || credential.status !== "active") {
 			return "ended" satisfies CredentialAccess
+		}
+		if (target !== undefined) {
+			const auth = decodeCredentialAuth(credential.auth)
+			if (Option.isNone(auth) || !matchesBinding(credentialBinding(auth.value), target)) {
+				return "ended" satisfies CredentialAccess
+			}
 		}
 		const vault = yield* vaults.get(VaultId.make(vaultId))
 		if (vault.status !== "active") {

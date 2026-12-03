@@ -1,3 +1,4 @@
+import { environmentWrites } from "../resource-writes-api.ts"
 import { PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
@@ -14,13 +15,13 @@ import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import {
 	configInput,
 	EMPTY_SETUP,
-	MANAGERS,
 	networkDraft,
 	networkInput,
 	setupInput,
 	setupNetworkingProblem,
 } from "../environment-draft.ts"
 import { signInSearch } from "../return-to.ts"
+import { EnvironmentSetupFields } from "./EnvironmentSetupFields.ts"
 
 const styles = stylex.create({
 	root: { display: "contents" },
@@ -107,7 +108,7 @@ class CreateEnvironment extends Command.Service<CreateEnvironment>()(
 			const json = JSON.stringify(body)
 			const key = previous?.body === json ? previous.key : newIdempotencyKey()
 			try {
-				const saved = await checkfu.environments.create(body, key)
+				const saved = await environmentWrites.create(body, key)
 				return NewEnvironmentMessage.SucceededCreateEnvironment({
 					id: saved.id,
 					archived: saved.archived_at !== null,
@@ -433,48 +434,12 @@ export const NewEnvironment = Html.component({
 											]
 										: null,
 								),
-								h.div.attrs(sx(styles.section)).children(
-									h.p
-										.attrs(sx(ui.controlHint))
-										.children(
-											"Installed as root each time a session’s machine starts, including after it wakes from sleep, before the agent’s first command. Packages install first, then the script runs.",
-										),
-									...MANAGERS.map(({ key, label, example }) =>
-										Field(
-											h,
-											{
-												id: `environment-setup-${key}`,
-												label,
-												description: `One per line, such as ${example}.`,
-											},
-											(attrs) => [
-												Textarea(h, { style: ui.code })
-													.attrs({ ...attrs, "aria-label": label, rows: "2" })
-													.value(setup[key])
-													.on("input", ({ value }) =>
-														NewEnvironmentMessage.ChangedSetup({ field: key, value }),
-													),
-											],
-										),
-									),
-									setupProblem === undefined ? null : Callout(h, "error", [setupProblem]),
-									Field(
-										h,
-										{
-											id: "environment-setup-script",
-											label: "Setup script",
-											description: "Bash, run after the packages install.",
-										},
-										(attrs) => [
-											Textarea(h, { style: ui.code })
-												.attrs({ ...attrs, "aria-label": "Setup script", rows: "4" })
-												.value(setup.script)
-												.on("input", ({ value }) =>
-													NewEnvironmentMessage.ChangedSetup({ field: "script", value }),
-												),
-										],
-									),
-								),
+								EnvironmentSetupFields(h, {
+									idPrefix: "environment-setup",
+									setup,
+									problem: setupProblem,
+									change: (field, value) => NewEnvironmentMessage.ChangedSetup({ field, value }),
+								}),
 								requiresSignIn
 									? Callout(h, "error", [
 											"Sign in again before creating the environment. ",

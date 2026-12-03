@@ -2,7 +2,7 @@ import { createHash } from "node:crypto"
 import { MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory/MemoryTypes"
 import type { JsonObject } from "effect/Schema"
 import { expect, it } from "vitest"
-import { AUTH_HEADERS, startAlchemyDev } from "./WorkerdStack.ts"
+import { AUTH_HEADERS, parseResponseJson, startAlchemyDev } from "./WorkerdStack.ts"
 
 const startRoleWorker = (signal: AbortSignal, logs: Array<string>) => {
 	const unusedProvider = "http://127.0.0.1:1"
@@ -62,6 +62,25 @@ it(
 					} | null
 				}
 			}
+			const probeRange = async (
+				path: string,
+				offset: number,
+				length: number | undefined,
+				session = attached.id,
+			) => {
+				const query = new URLSearchParams({
+					session_id: session,
+					store: "memory-comparison",
+					path,
+					offset: String(offset),
+					...(length === undefined ? {} : { length: String(length) }),
+				})
+				const reply = await fetch(`${worker.baseUrl}/memory-range?${query}`)
+				const raw = await reply.text()
+				expect(reply.status, raw).toBe(200)
+				expect(raw.length).toBeLessThan(150)
+				return parseResponseJson<unknown>("GET", "/memory-range", reply.status, raw)
+			}
 			const memoryPath = `memory_stores/${store.id}/memories`
 			const inputs = [
 				{ path: "/report.md", content: "雪" },
@@ -90,6 +109,49 @@ it(
 			}
 			await verifyFiles()
 			expect(await probe("/missing.md")).toEqual({ stat: null, read: null })
+
+			const size = MAX_MEMORY_CONTENT_BYTES
+			const lastByte = size - 1
+			const { stat } = await probe("/large.md")
+			const last = {
+				bytes: [0xa9],
+				buffer_size: 1,
+				offset: lastByte,
+				size,
+				updated_at: stat?.updated_at,
+			}
+			expect(await probeRange("/large.md", lastByte, 1)).toEqual(last)
+			expect(await probeRange("/large.md", 1, 2)).toEqual({
+				...last,
+				bytes: [0xa9, 0xc3],
+				buffer_size: 2,
+				offset: 1,
+			})
+			expect(await probeRange("/large.md", size - 1, undefined)).toEqual(last)
+			expect(await probeRange("/large.md", size - 1, Number.MAX_SAFE_INTEGER)).toEqual(last)
+			expect(await probeRange("/large.md", 3, 0)).toEqual({
+				...last,
+				bytes: [],
+				buffer_size: 0,
+				offset: 3,
+			})
+			expect(await probeRange("/large.md", size + 1, 1)).toEqual({
+				...last,
+				bytes: [],
+				buffer_size: 0,
+				offset: size,
+			})
+			expect(await probeRange("/missing.md", size + 1, 1)).toBeNull()
+
+			const unattached = await create("sessions", { agent: agent.id, environment_id: env.id })
+			expect(await probeRange("/large.md", size + 1, 1, unattached.id)).toBeNull()
+
+			const deleteStore = await fetch(`${worker.baseUrl}/v1/memory_stores/${store.id}`, {
+				method: "DELETE",
+				headers: AUTH_HEADERS,
+			})
+			expect(deleteStore.status, await deleteStore.text()).toBe(200)
+			expect(await probeRange("/large.md", size + 1, 1)).toBeNull()
 		} finally {
 			await worker.stop()
 		}

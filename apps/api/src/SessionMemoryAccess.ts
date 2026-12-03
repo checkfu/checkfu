@@ -5,7 +5,7 @@ import { MemoryId } from "@checkfu/domain/Memory/Memory.id"
 import { MemoryStore } from "@checkfu/domain/Memory/MemoryStore.aggregate"
 import { MemoryStoreId } from "@checkfu/domain/Memory/MemoryStore.id"
 import { MAX_MEMORY_CONTENT_BYTES, MemoryPath } from "@checkfu/domain/Memory/MemoryTypes"
-import { memoryStoresOf } from "@checkfu/domain/Session/SessionResource"
+import { MAX_SESSION_MEMORY_STORES, memoryStoresOf } from "@checkfu/domain/Session/SessionResource"
 import { MEMORY_BUSY_MESSAGE } from "./Workspace/SessionMemory.ts"
 import type { MemoryStoreResource } from "@checkfu/domain/Session/SessionResource"
 import * as Digest from "effect/crypto/Digest"
@@ -16,6 +16,7 @@ import { MemoryAccess } from "./MemoryAccess.ts"
 import { measureContent, memoryIdOf } from "./MemoryIdentity.ts"
 import { SessionResources } from "./SessionResources.ts"
 import type {
+	MemoryByteRange,
 	MemoryErrorCode,
 	MemoryFileInfo,
 	MemoryMountInfo,
@@ -24,6 +25,7 @@ import type {
 } from "./Workspace/SessionMemory.ts"
 
 const isMemoryPath = Schema.is(MemoryPath)
+const utf8 = new TextEncoder()
 
 const refused = (code: MemoryErrorCode, message: string): MemoryOutcome => ({
 	ok: false,
@@ -132,11 +134,14 @@ export const SessionMemoryAccess = Effect.gen(function* () {
 	return {
 		memoryMounts: (sessionId: string) =>
 			Effect.flatMap(attached(sessionId), (all) =>
-				Effect.forEach(all, (store) =>
-					Effect.map(statusOf(store), (status) => ({
-						name: store.mount_path.slice(store.mount_path.lastIndexOf("/") + 1),
-						access: accessOf(store, status),
-					})),
+				Effect.forEach(
+					all,
+					(store) =>
+						Effect.map(statusOf(store), (status) => ({
+							name: store.mount_path.slice(store.mount_path.lastIndexOf("/") + 1),
+							access: accessOf(store, status),
+						})),
+					{ concurrency: MAX_SESSION_MEMORY_STORES },
 				),
 			),
 		memoryList: (sessionId: string, name: string, after: ReadonlyArray<MemoryReceipt>) =>
@@ -174,6 +179,23 @@ export const SessionMemoryAccess = Effect.gen(function* () {
 							updated_at: DateTime.toEpochMillis(found.updated_at),
 						},
 			).pipe(Effect.catchTag("MemoryViewLagging", () => Effect.succeed("busy" as const))),
+		memoryReadRange: (sessionId: string, name: string, path: string, range: MemoryByteRange) =>
+			Effect.map(mountedMemory(sessionId, name, path), (found) => {
+				if (found === null) {
+					return null
+				}
+				const bytes = utf8.encode(found.content)
+				const size = bytes.byteLength
+				const offset = Math.min(range.offset, size)
+				const end = offset + Math.min(range.length ?? size, size - offset)
+				return {
+					// The RPC carries the backing buffer, so a partial read needs its own buffer.
+					bytes: offset === 0 && end === size ? bytes : bytes.slice(offset, end),
+					offset,
+					size,
+					updated_at: DateTime.toEpochMillis(found.updated_at),
+				}
+			}).pipe(Effect.catchTag("MemoryViewLagging", () => Effect.succeed("busy" as const))),
 		memoryWrite: (
 			sessionId: string,
 			name: string,
@@ -212,7 +234,14 @@ export const SessionMemoryAccess = Effect.gen(function* () {
 							content_sha256: measured.content_sha256,
 							receipt: listed ? null : (commit ?? null),
 						})),
-						Effect.catch((error) => Effect.succeed(rejection(error._tag, path))),
+						Effect.catch((error) =>
+							Effect.succeed(
+								error._tag === "MemoryPathConflict" &&
+									error.path.startsWith(`${error.conflicts_with}/`)
+									? refused("ENOTDIR", `A parent of ${path} is a memory file.`)
+									: rejection(error._tag, path),
+							),
+						),
 					)
 			}),
 		memoryRemove: (sessionId: string, name: string, path: string, expected: string | null) =>

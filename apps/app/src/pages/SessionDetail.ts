@@ -1,5 +1,5 @@
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
-import { Chip, PageHeader } from "@checkfu/ui/collection"
+import { Chip, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -35,6 +35,7 @@ import {
 	LiveEvent,
 	Preview,
 	ReadSession,
+	ReadSessionEnvironmentName,
 	ReadSessionHistory,
 	RefreshSession,
 	RefreshSessionOutputs,
@@ -63,7 +64,6 @@ const SessionUsage = Component.lazy("SessionUsage", () =>
 
 const styles = stylex.create({
 	stack: { display: "flex", flexDirection: "column", rowGap: space.lg },
-	row: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: space.md },
 	layout: {
 		display: "grid",
 		alignItems: "start",
@@ -129,6 +129,7 @@ const Message = UiSchema.TaggedEnum({
 	RetrySession: {},
 	RetryHistory: {},
 	LoadEarlier: {},
+	InspectTurn: { turn: Schema.Int },
 	ShowFiles: {},
 	ToggleFind: {},
 	SearchTranscript: { text: Schema.String },
@@ -163,6 +164,7 @@ const Model = Schema.Struct({
 	finding: Schema.Boolean,
 	search: Schema.String,
 	selectedMatch: Schema.NullOr(Schema.Int),
+	inspectedTurn: Schema.NullOr(Schema.Int),
 	draft: Schema.String,
 	sending: Schema.Boolean,
 	interrupting: Schema.Boolean,
@@ -192,6 +194,14 @@ export const SessionDetail = Html.component({
 			restore: false,
 			onChange: () => Message.SessionObserved(),
 		},
+		environment: {
+			query: ReadSessionEnvironmentName,
+			args: ({ queries }) => {
+				const session = valueOf(queries.session)
+				return session === undefined ? undefined : { environmentId: session.environment_id }
+			},
+			dropPrevious: true,
+		},
 		output: {
 			query: ReadOutputs,
 			args: ({ props: { sessionId } }) => ({ sessionId }),
@@ -214,6 +224,7 @@ export const SessionDetail = Html.component({
 			finding: false,
 			search: "",
 			selectedMatch: null,
+			inspectedTurn: null,
 			draft: "",
 			sending: false,
 			interrupting: false,
@@ -346,6 +357,10 @@ export const SessionDetail = Html.component({
 						: $.run(RestartSessionHistory.make({ sessionId }))
 				case "LoadEarlier":
 					return $.loadMore("history")
+				case "InspectTurn":
+					return $.evolve({
+						inspectedTurn: model.inspectedTurn === message.turn ? null : message.turn,
+					})
 				case "ShowFiles":
 					return $.run(HtmlCommand.focus(FilesPanel, () => Component.noop))
 				case "ToggleFind": {
@@ -513,12 +528,14 @@ export const SessionDetail = Html.component({
 			const more = history?.more
 			const olderError = more?._tag === "Failed" ? more.error.message : null
 			const blocked = history !== undefined && historyBlocked(history.pages)
+			const hasEarlier = more !== undefined && more._tag !== "End"
 			const details = h.props.details === true
 			const origin = sessionOrigin(h.props.from) ?? { href: "/sessions", label: "Sessions" }
 			const agentHref = hrefWith(`/agents/${encodeURIComponent(session.agent.id)}`, {
 				version: session.agent.version,
 			})
 			const environmentHref = `/environments/${encodeURIComponent(session.environment_id)}`
+			const environmentName = valueOf(h.queries.environment)
 			const scheduleHref = hrefWith("/automations/new", { from_session: session.id })
 			const tokens =
 				session.usage.input_tokens +
@@ -672,6 +689,14 @@ export const SessionDetail = Html.component({
 										answer,
 										savedFiles,
 										matches[index],
+										{
+											selected: model.inspectedTurn,
+											select: (turn) => Message.InspectTurn({ turn }),
+											loadEarlier: Message.LoadEarlier(),
+											hasEarlier: blocked || hasEarlier,
+											canLoadEarlier: !blocked && hasEarlier,
+											loadingEarlier: more?._tag === "Loading",
+										},
 									),
 								),
 						open && unseen.length > 0
@@ -726,24 +751,27 @@ export const SessionDetail = Html.component({
 					h.aside
 						.attrs({ "aria-label": "Session activity and settings", ...sx(styles.inspector) })
 						.children(
-							h.div
-								.attrs(sx(styles.row, ui.hint))
-								.children(
+							DescriptionList(h, [
+								...Description(h, "Agent", [
 									routeLink(h, agentHref, to(agentHref))
 										.attrs(sx(ui.underlined))
 										.children(`${session.agent.name} v${session.agent.version}`),
-									" · ",
+								]),
+								...Description(h, "Environment", [
 									routeLink(h, environmentHref, to(environmentHref))
 										.attrs(sx(ui.underlined))
-										.children("Environment"),
-									` · Model ${(session.runtime ?? session.agent).model.id} · ${tokens} tokens`,
-									automationHref === null ? null : " · ",
-									automationHref === null
-										? null
-										: routeLink(h, automationHref, to(automationHref))
+										.children(environmentName ?? "Open environment"),
+								]),
+								...Description(h, "Model", [(session.runtime ?? session.agent).model.id]),
+								...Description(h, "Tokens", [tokens.toLocaleString()]),
+								...(automationHref === null
+									? []
+									: Description(h, "Automation", [
+											routeLink(h, automationHref, to(automationHref))
 												.attrs(sx(ui.underlined))
-												.children("Automation"),
-								),
+												.children("Open automation"),
+										])),
+							]),
 							h.div.children(
 								Button(h, { size: "sm", variant: "outline" })
 									.attr("aria-expanded", details ? "true" : "false")
@@ -801,6 +829,7 @@ export const SessionDetail = Html.component({
 	.pipe(
 		Component.provide([
 			ReadSession.layer,
+			ReadSessionEnvironmentName.layer,
 			ReadSessionHistory.layer,
 			ReadOutputs.layer,
 			RefreshSession.layer,

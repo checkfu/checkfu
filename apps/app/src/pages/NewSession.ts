@@ -6,8 +6,8 @@ import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, screen, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Query, Subscription, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Component, Subscription, UiSchema } from "@effect/ui"
+import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema, Stream } from "effect"
 import {
@@ -19,7 +19,7 @@ import {
 	newIdempotencyKey,
 } from "../api.ts"
 import { GetAgent, RefreshAgent } from "../effect-ui/AgentReads.ts"
-import { CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
+import { routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import {
 	CheckWorkspaceCredentials,
@@ -33,6 +33,7 @@ import { workspaceBindings } from "../effect-ui/workspace-bindings.ts"
 import {
 	AddKind,
 	GetMountChecks,
+	GetWorkspaceEnvironment,
 	ListWorkspaceItems,
 	ReloadMountChecks,
 	ReloadWorkspaceItems,
@@ -45,6 +46,7 @@ import {
 	mountArgs,
 } from "../effect-ui/WorkspaceData.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { NewSessionSearch } from "../effect-ui/routes.ts"
 import { signInSearch } from "../return-to.ts"
 import { parseModelSpendLimit } from "../session-usage-format.ts"
 import { emptyDraft, resourceBody, resourceIdentity } from "../session-resources.ts"
@@ -80,31 +82,29 @@ const styles = stylex.create({
 		paddingBlock: space.lg,
 	},
 	fields: { minWidth: 0, display: "flex", flexDirection: "column", gap: space.xl },
+	choice: { minWidth: 0, display: "grid", gap: space.md },
+	choiceAction: { justifySelf: "start" },
 	row: { display: "flex", alignItems: "center", gap: space.md },
 })
 
 const Pin = Schema.Struct({ id: Schema.String, version: Schema.Finite })
-const Search = Schema.Struct({
-	file: Schema.optionalKey(Schema.String),
-	agent: Schema.optionalKey(Schema.String),
-	agent_version: Schema.optionalKey(Schema.String),
-})
-type Search = typeof Search.Type
-const parsePin = ({ agent, agent_version }: Search) => {
-	if (agent === undefined && agent_version === undefined) {
+type Search = typeof NewSessionSearch.Type
+const parsePin = (id: string | undefined, rawVersion: string | undefined) => {
+	if (id === undefined && rawVersion === undefined) {
 		return null
 	}
-	const version = Number(agent_version)
-	return agent === undefined ||
-		agent === "" ||
+	const version = Number(rawVersion)
+	return id === undefined ||
+		id.trim() === "" ||
 		!Number.isSafeInteger(version) ||
 		version < 1 ||
 		version > MAX_QUERY_INTEGER
 		? false
-		: { id: agent, version }
+		: { id, version }
 }
 const Kind = Schema.Literals(["agent", "environment"])
 type Kind = typeof Kind.Type
+const SetupTrigger = Html.ref("SessionStartForm.setupTrigger", "button")
 const ListState = Schema.Struct({
 	items: Schema.Array(WorkspaceItem),
 	more: Schema.Boolean,
@@ -172,6 +172,7 @@ const Model = Schema.Struct({
 	createdEnvironment: Schema.NullOr(Choice),
 	creatingAgent: Schema.Boolean,
 	creatingEnvironment: Schema.Boolean,
+	inlineSetup: Schema.NullOr(Kind),
 	task: Schema.String,
 	title: Schema.String,
 	spendLimit: Schema.String,
@@ -187,14 +188,17 @@ const Model = Schema.Struct({
 })
 type Model = typeof Model.Type
 const Props = Schema.Struct({
-	search: Search,
+	search: NewSessionSearch,
 	pin: Schema.NullOr(Pin),
+	artifact: Schema.NullOr(Pin),
 	agents: ListState,
 	environments: ListState,
 })
 type Props = typeof Props.Type
 const Message = UiSchema.TaggedEnum({
 	ChangedChoice: { kind: Kind, id: Schema.String },
+	OpenedSetup: { kind: Kind },
+	CancelledSetup: { kind: Kind },
 	StartSetup: { kind: Kind },
 	RefusedSetup: { kind: Kind },
 	SetupSelected: { kind: Kind, choice: SetupChoice },
@@ -211,6 +215,7 @@ const Message = UiSchema.TaggedEnum({
 	RemovedResource: { key: Schema.String },
 	RetryMounts: {},
 	RetryAgent: {},
+	RetryEnvironment: {},
 	OpenMemory: {},
 	ToggleFiles: {},
 	FileSelected: { id: Schema.String },
@@ -259,7 +264,8 @@ class StartSession extends Command.Service<StartSession>()("dashboard/StartSessi
 			}
 			return yield* Effect.promise(async () => {
 				try {
-					const session = await checkfu.sessions.create(body, key)
+					const { sessionWrites } = await import("../resource-writes-api.ts")
+					const session = await sessionWrites.create(body, key)
 					return Message.Saved({ id: session.id })
 				} catch (error) {
 					if (isAcceptedReceipt(error)) {
@@ -311,7 +317,6 @@ const previewItem = ({ id, name, version }: typeof Choice.Type, model?: string):
 	name,
 	version,
 	archived: false,
-	size: null,
 	...(model === undefined ? {} : { model }),
 })
 const withPreview = (list: ReadonlyArray<WorkspaceItem>, created: typeof Choice.Type | null) =>
@@ -324,6 +329,21 @@ const attachment = (fileId: string, mountPath = ""): ResourceRow => ({
 	fileId,
 	mountPath,
 })
+const workspaceWithArtifact = (artifact: typeof Pin.Type | null): Workspace =>
+	artifact === null
+		? emptyWorkspace
+		: {
+				...emptyWorkspace,
+				resources: [
+					{
+						type: "artifact",
+						key: `artifact-${artifact.id}`,
+						artifactId: artifact.id,
+						version: String(artifact.version),
+						mountPath: "",
+					},
+				],
+			}
 const resourcesOf = (model: Model, search: Search) =>
 	search.file === undefined || search.file === ""
 		? model.workspace.resources
@@ -331,10 +351,18 @@ const resourcesOf = (model: Model, search: Search) =>
 				...model.workspace.resources.filter(({ key }) => key !== search.file),
 				attachment(search.file, model.filePath?.id === search.file ? model.filePath.value : ""),
 			]
+const singleChoice = ({ items, more, waiting, failed }: typeof ListState.Type) =>
+	!more && !waiting && failed === null && items.length === 1 ? items[0]?.id : undefined
 const agentIdOf = (model: Model, props: Props) =>
-	model.agent ?? props.pin?.id ?? props.agents.items[0]?.id ?? ""
+	model.agent ?? props.pin?.id ?? singleChoice(props.agents) ?? ""
 const environmentIdOf = (model: Model, props: Props) =>
-	model.environment ?? props.environments.items[0]?.id ?? ""
+	model.environment ?? singleChoice(props.environments) ?? ""
+const linkedEnvironment = (model: Model, props: Props) =>
+	props.search.environment === model.environment ? props.search.environment : undefined
+const checkedEnvironment = (model: Model, props: Props) =>
+	linkedEnvironment(model, props) ?? model.createdEnvironment?.id
+const reloadEnvironment = (environmentId: string) =>
+	ReloadWorkspaceItems.make({ kind: "environments", environmentId })
 const selectedAgentKey = (model: Model, props: Props) => {
 	const id = agentIdOf(model, props)
 	return id === ""
@@ -359,7 +387,7 @@ const sessionState = (
 		readonly owner: Component.QueryResultOf<Component.QueryOne<typeof GetAgent>>
 		readonly mounts: Component.QueryResultOf<Component.QueryOne<typeof GetMountChecks>>
 		readonly environment: Component.QueryResultOf<
-			Component.QueryOne<typeof CheckCreatedEnvironment>
+			Component.QueryOne<typeof GetWorkspaceEnvironment>
 		>
 		readonly credentials: Component.QueryResultOf<
 			Component.QueryOne<typeof CheckWorkspaceCredentials>
@@ -432,7 +460,10 @@ const sessionState = (
 		!credentialProblem.gone &&
 		!checkingCredentials &&
 		(!workspace.forMachine || (!machine.invalid && machine.gone.length === 0))
-	const resourceInputs = resources.length === 0 ? {} : { resources: resources.map(resourceBody) }
+	const resourceInputs =
+		resources.length > 0 && (ready || retry !== null)
+			? { resources: resources.map(resourceBody) }
+			: {}
 	const request: typeof SessionRequest.Type | undefined =
 		!ready || agent === undefined || agentVersion === null
 			? undefined
@@ -486,50 +517,26 @@ const sessionState = (
 	}
 }
 
-class CheckCreatedEnvironment extends Query.Service<CheckCreatedEnvironment>()(
-	"dashboard/CheckCreatedSessionEnvironment",
-	{
-		args: { id: Schema.String },
-		success: Schema.NullOr(Choice),
-		error: CollectionError,
-		staleTime: 0,
-	},
-) {
-	static readonly layer = this.toLayer(({ id }) =>
-		Effect.tryPromise({
-			try: async (signal) => {
-				const row = await checkfu.environments.retrieve(id, signal)
-				return row.archived_at === null ? { id, name: row.name, version: row.version } : null
-			},
-			catch: collectionError,
-		}),
-	)
-}
-
-class RefreshCreatedEnvironment extends Command.Service<RefreshCreatedEnvironment>()(
-	"dashboard/RefreshCreatedSessionEnvironment",
-	{
-		args: { id: Schema.String },
-		invalidates: (args) => [CheckCreatedEnvironment.entry(args)],
-	},
-) {
-	static readonly layer = this.toLayer(() => Effect.void)
-}
-
 const environmentOptions = (
 	props: Props,
 	model: Model,
-	confirmed: typeof Choice.Type | null | undefined,
+	confirmed: WorkspaceItem | undefined,
 	gone: boolean,
 ) => {
-	const created = model.createdEnvironment
-	if (created === null) {
-		return props.environments.items
+	const { items } = props.environments
+	const id = checkedEnvironment(model, props)
+	if (id === undefined) {
+		return items
 	}
-	if (gone || confirmed === null) {
-		return props.environments.items.filter(({ id }) => id !== created.id)
+	const created = model.createdEnvironment?.id === id ? model.createdEnvironment : null
+	if (gone || confirmed?.archived === true || (confirmed === undefined && created === null)) {
+		return items.filter((item) => item.id !== id)
 	}
-	return withPreview(props.environments.items, confirmed ?? created)
+	return confirmed === undefined
+		? withPreview(items, created)
+		: items.some((item) => item.id === id)
+			? items
+			: [...items, confirmed]
 }
 
 const SessionForm = Html.component({
@@ -563,9 +570,11 @@ const SessionForm = Html.component({
 			dropPrevious: true,
 		},
 		environment: {
-			query: CheckCreatedEnvironment,
-			args: ({ model }) =>
-				model.createdEnvironment === null ? undefined : { id: model.createdEnvironment.id },
+			query: GetWorkspaceEnvironment,
+			args: ({ model, props }) => {
+				const id = checkedEnvironment(model, props)
+				return id === undefined ? undefined : { id }
+			},
 			dropPrevious: true,
 		},
 		vaults: {
@@ -589,18 +598,19 @@ const SessionForm = Html.component({
 })
 	.make({
 		init: ({ props }) => ({
-			agent: props.pin?.id ?? props.agents.items[0]?.id ?? null,
-			environment: props.environments.items[0]?.id ?? null,
+			agent: null,
+			environment: props.search.environment || null,
 			createdAgent: null,
 			latestCreatedAgent: null,
 			createdAgentGone: false,
 			createdEnvironment: null,
 			creatingAgent: false,
 			creatingEnvironment: false,
+			inlineSetup: null,
 			task: "",
 			title: "",
 			spendLimit: "",
-			workspace: emptyWorkspace,
+			workspace: workspaceWithArtifact(props.artifact),
 			filePath: null,
 			choosingFile: false,
 			uploadBlocked: false,
@@ -652,6 +662,11 @@ const SessionForm = Html.component({
 							workspace: { ...emptyWorkspace, resources: $.model.workspace.resources },
 						})
 					: $.evolve({ environment: id }),
+			OpenedSetup: ($, { kind }) => $.evolve({ inlineSetup: kind }),
+			CancelledSetup: ($, { kind }) =>
+				$.evolve({ inlineSetup: null }).run(
+					HtmlCommand.focus(SetupTrigger.at(kind), () => Component.noop),
+				),
 			StartSetup: ($, { kind }) =>
 				kind === "agent"
 					? $.evolve({ creatingAgent: true })
@@ -660,20 +675,30 @@ const SessionForm = Html.component({
 				kind === "agent"
 					? $.evolve({ creatingAgent: false })
 					: $.evolve({ creatingEnvironment: false }),
-			SetupSelected: ($, { kind, choice }) =>
-				kind === "agent"
-					? $.evolve({
-							creatingAgent: false,
-							createdAgent: choice,
-							latestCreatedAgent: null,
-							createdAgentGone: false,
-							agent: choice.id,
-						})
-					: $.evolve({
-							creatingEnvironment: false,
-							createdEnvironment: choice,
-							environment: choice.id,
-						}),
+			SetupSelected: ($, { kind, choice }) => {
+				const inline = $.model.inlineSetup === kind
+				const inlineSetup = inline ? null : $.model.inlineSetup
+				const selected =
+					kind === "agent"
+						? $.evolve({
+								creatingAgent: false,
+								createdAgent: choice,
+								latestCreatedAgent: null,
+								createdAgentGone: false,
+								agent: choice.id,
+								workspace: { ...emptyWorkspace, resources: $.model.workspace.resources },
+								inlineSetup,
+							})
+						: $.evolve({
+								creatingEnvironment: false,
+								createdEnvironment: choice,
+								environment: choice.id,
+								inlineSetup,
+							})
+				return inline
+					? selected.run(HtmlCommand.focus(SetupTrigger.at(kind), () => Component.noop))
+					: selected
+			},
 			RetryList: ($, { kind }) => $.emit(ListEvent.Retry({ kind })),
 			MoreList: ($, { kind }) => $.emit(ListEvent.More({ kind })),
 			ChangedTask: ($, { value }) => $.evolve({ task: value }),
@@ -710,6 +735,9 @@ const SessionForm = Html.component({
 									...($.props.search.agent_version === undefined
 										? {}
 										: { agent_version: $.props.search.agent_version }),
+									...($.props.search.environment === undefined
+										? {}
+										: { environment: $.props.search.environment }),
 								}),
 								replace: true,
 							}),
@@ -727,6 +755,10 @@ const SessionForm = Html.component({
 				return key === undefined
 					? $.model
 					: $.run(RefreshAgent.make(key), RefreshAgent.make({ id: key.id }))
+			},
+			RetryEnvironment: ($) => {
+				const id = checkedEnvironment($.model, $.props)
+				return id === undefined ? $.model : $.run(reloadEnvironment(id))
 			},
 			OpenMemory: ($) => $.run(Navigate.make({ href: "/memory-stores/new" })),
 			ToggleFiles: ($) => $.evolve({ choosingFile: !$.model.choosingFile }),
@@ -814,14 +846,13 @@ const SessionForm = Html.component({
 					return next
 				}
 				const id = agentIdOf($.model, $.props)
+				const environment = checkedEnvironment($.model, $.props)
 				return next.run(
 					ReloadWorkspaceItems.make({ kind: "environments" as const }),
 					ReloadWorkspaceItems.make({ kind: "agents" as const }),
 					ReloadMountChecks.make(mountArgs(resourcesOf($.model, $.props.search))),
 					...(id === "" ? [] : [RefreshAgent.make({ id })]),
-					...($.model.createdEnvironment === null
-						? []
-						: [RefreshCreatedEnvironment.make({ id: $.model.createdEnvironment.id })]),
+					...(environment === undefined ? [] : [reloadEnvironment(environment)]),
 				)
 			},
 			CheckReceipt: ($) =>
@@ -879,7 +910,9 @@ const SessionForm = Html.component({
 					!props.environments.waiting &&
 					!props.environments.more &&
 					props.environments.failed === null)
-			const setup = info.retry === null && (needsAgent || needsEnvironment)
+			const setup =
+				model.inlineSetup !== null || (info.retry === null && (needsAgent || needsEnvironment))
+			const environmentError = errorOf(queries.environment)
 			const selectedError = credentialErrorFor(model.error, model.errorCode, servers)
 			const blocked = model.saving || model.receipt !== null
 			const choice = (
@@ -888,28 +921,45 @@ const SessionForm = Html.component({
 				value: string,
 				list: typeof ListState.Type,
 			) =>
-				workspaceChoice(
-					h,
-					kind,
-					items,
-					value,
-					{ ...list, error: list.failed ?? undefined },
-					{
-						select: (id) => Message.ChangedChoice({ kind, id }),
-						more: Message.MoreList({ kind }),
-						retry: Message.RetryList({ kind }),
-					},
+				h.div.attrs(sx(styles.choice)).children(
+					workspaceChoice(
+						h,
+						kind,
+						items,
+						value,
+						{ ...list, error: list.failed ?? undefined },
+						{
+							select: (id) => Message.ChangedChoice({ kind, id }),
+							more: Message.MoreList({ kind }),
+							retry: Message.RetryList({ kind }),
+						},
+						kind === "environment" && linkedEnvironment(model, props) !== undefined
+							? {
+									checking: queries.environment.waiting,
+									error:
+										environmentError?.unavailable === false ? environmentError.message : undefined,
+									retry: Message.RetryEnvironment(),
+								}
+							: undefined,
+					),
+					Button(h, { type: "button", variant: "outline", size: "sm", style: styles.choiceAction })
+						.ref(SetupTrigger.at(kind))
+						.on("click", Message.OpenedSetup({ kind }))
+						.children(`New ${kind}`),
 				)
-			const setupChoice = (kind: Kind, options: ReadonlyArray<WorkspaceItem>) =>
-				SessionResourceSetup(h, {
+			const setupChoice = (kind: Kind, options: ReadonlyArray<WorkspaceItem>) => {
+				const optional = model.inlineSetup === kind
+				return SessionResourceSetup(h, {
 					key: kind,
-					props: { kind, existing: existing(options) },
+					props: { kind, existing: optional ? null : existing(options), optional },
 					onEmit: {
 						Started: ({ kind }) => Message.StartSetup({ kind }),
 						Refused: ({ kind }) => Message.RefusedSetup({ kind }),
 						Selected: ({ kind, choice }) => Message.SetupSelected({ kind, choice }),
+						Cancelled: ({ kind }) => Message.CancelledSetup({ kind }),
 					},
 				})
+			}
 			const formId = "create-session"
 			const form = h.form.attr("id", formId)
 			return h.div.attrs(sx(styles.form)).children(
@@ -999,8 +1049,10 @@ const SessionForm = Html.component({
 					? h.div
 							.attrs(sx(styles.fields))
 							.children(
-								needsAgent ? setupChoice("agent", agents) : null,
-								needsEnvironment ? setupChoice("environment", environments) : null,
+								needsAgent || model.inlineSetup === "agent" ? setupChoice("agent", agents) : null,
+								needsEnvironment || model.inlineSetup === "environment"
+									? setupChoice("environment", environments)
+									: null,
 							)
 					: form.on("submit", Message.Submit()).children(
 							h.fieldset
@@ -1112,8 +1164,7 @@ const SessionForm = Html.component({
 			ReloadWorkspaceItems.layer,
 			CheckWorkspaceCredentials.layer,
 			ReloadWorkspaceCredentials.layer,
-			CheckCreatedEnvironment.layer,
-			RefreshCreatedEnvironment.layer,
+			GetWorkspaceEnvironment.layer,
 			StartSession.layer,
 			CheckSession.layer,
 		]),
@@ -1121,12 +1172,13 @@ const SessionForm = Html.component({
 
 const PageMessage = UiSchema.TaggedEnum({
 	Sessions: {},
+	Open: { href: Schema.String },
 	More: { kind: Kind },
 	Retry: { kind: Kind },
 })
 export const NewSession = Html.component({
 	name: "NewSession",
-	props: Search,
+	props: NewSessionSearch,
 	model: Schema.Null,
 	message: PageMessage,
 	restore: false,
@@ -1139,6 +1191,7 @@ export const NewSession = Html.component({
 		init: () => null,
 		update: {
 			Sessions: ($) => $.run(Navigate.make({ href: "/sessions" })),
+			Open: ($, { href }) => $.run(Navigate.make({ href })),
 			More: ($, { kind }) => $.loadMore(kind === "agent" ? "agents" : "environments"),
 			Retry: ($, { kind }) => {
 				const key = kind === "agent" ? "agents" : "environments"
@@ -1148,7 +1201,10 @@ export const NewSession = Html.component({
 			},
 		},
 		view: (h) => {
-			const pin = parsePin(h.props)
+			const { artifact, artifact_version, ...setup } = h.props
+			const pin = parsePin(setup.agent, setup.agent_version)
+			const artifactPin = parsePin(artifact, artifact_version)
+			const setupHref = sessionHref(setup)
 			const agents = valueOf(h.queries.agents)
 			const environments = valueOf(h.queries.environments)
 			const list = (
@@ -1169,19 +1225,33 @@ export const NewSession = Html.component({
 				}),
 				pin === false
 					? Callout(h, "error", ["Choose an agent and a positive version number."])
-					: SessionForm(h, {
-							key: pin === null ? "session" : `${pin.id}:${pin.version}`,
-							props: {
-								search: h.props,
-								pin,
-								agents: list(h.queries.agents, agents),
-								environments: list(h.queries.environments, environments),
-							},
-							onEmit: {
-								More: ({ kind }) => PageMessage.More({ kind }),
-								Retry: ({ kind }) => PageMessage.Retry({ kind }),
-							},
-						}),
+					: artifactPin === false
+						? Callout(h, "error", [
+								"Choose an Artifact and a positive version number. ",
+								routeLink(h, setupHref, PageMessage.Open({ href: setupHref }))
+									.attrs(sx(ui.underlined))
+									.children("Open session setup"),
+							])
+						: SessionForm(h, {
+								key: [
+									pin?.id,
+									pin?.version,
+									h.props.environment,
+									artifactPin?.id,
+									artifactPin?.version,
+								].join(":"),
+								props: {
+									search: h.props,
+									pin,
+									artifact: artifactPin,
+									agents: list(h.queries.agents, agents),
+									environments: list(h.queries.environments, environments),
+								},
+								onEmit: {
+									More: ({ kind }) => PageMessage.More({ kind }),
+									Retry: ({ kind }) => PageMessage.Retry({ kind }),
+								},
+							}),
 			)
 		},
 	})

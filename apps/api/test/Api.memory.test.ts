@@ -2,6 +2,7 @@ import { createHash } from "node:crypto"
 import { describe, expect, it } from "@effect/vitest"
 import { WaitTimeout } from "@alchemy.run/domain"
 import * as Model from "@alchemy.run/domain/Model"
+import * as Cause from "effect/Cause"
 import * as Deferred from "effect/Deferred"
 import * as Fiber from "effect/Fiber"
 import { MemoryAccess } from "../src/MemoryAccess.ts"
@@ -11,7 +12,10 @@ import { MemoryIndex } from "@checkfu/domain/Memory/MemoryIndex.view"
 import { MemoryStore } from "@checkfu/domain/Memory/MemoryStore.aggregate"
 import { MemoryStoreId } from "@checkfu/domain/Memory/MemoryStore.id"
 import { MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory/MemoryTypes"
-import { SessionResourceId } from "@checkfu/domain/Session/SessionResource"
+import {
+	MAX_SESSION_MEMORY_STORES,
+	SessionResourceId,
+} from "@checkfu/domain/Session/SessionResource"
 import type { MemoryStoreResource } from "@checkfu/domain/Session/SessionResource"
 import { MemoryView } from "@checkfu/domain/Memory/MemoryView.view"
 import * as Effect from "effect/Effect"
@@ -591,6 +595,16 @@ describe("Memory stores", () => {
 					expect(yield* access.memoryStat(session.id, mount.name, "/report.md")).toBe("busy")
 					expect(yield* access.memoryRead(session.id, mount.name, "/missing")).toBeNull()
 					expect(yield* access.memoryStat(session.id, mount.name, "/missing")).toBeNull()
+					const lastByte = { offset: MAX_MEMORY_CONTENT_BYTES - 1, length: 1 }
+					expect(
+						yield* access.memoryReadRange(session.id, mount.name, "/large.md", {
+							offset: MAX_MEMORY_CONTENT_BYTES + 1,
+							length: 1,
+						}),
+					).toBe("busy")
+					expect(
+						yield* access.memoryReadRange(session.id, mount.name, "/missing", lastByte),
+					).toBeNull()
 					expect(contentBytes).toEqual([])
 					lag = false
 					expect(yield* access.memoryList(session.id, mount.name, [])).toMatchObject([
@@ -614,9 +628,22 @@ describe("Memory stores", () => {
 						expect(ownerReads).toBe(2)
 						expect(encoder.encode(JSON.stringify(stat)).length).toBeLessThan(80)
 					}
-					expect(yield* access.memoryStat(session.id, mount.name, "/report.md")).toMatchObject({
-						size: 3,
+					const stat = yield* access.memoryStat(session.id, mount.name, "/large.md")
+					if (stat === null || stat === "busy") {
+						throw new Error("Expected the mounted Memory stat")
+					}
+					contentBytes.length = 0
+					ownerReads = 0
+					const range = yield* access.memoryReadRange(session.id, mount.name, "/large.md", lastByte)
+					expect(range).toEqual({
+						bytes: encoder.encode(large).slice(-1),
+						offset: lastByte.offset,
+						size: MAX_MEMORY_CONTENT_BYTES,
+						updated_at: stat.updated_at,
 					})
+					expect(range && range !== "busy" ? range.bytes.buffer.byteLength : null).toBe(1)
+					expect(contentBytes).toEqual([MAX_MEMORY_CONTENT_BYTES])
+					expect(ownerReads).toBe(1)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {
@@ -915,7 +942,7 @@ describe("Memory stores in a session", () => {
 				readonly systems: Array<string>
 				readonly onTurn: (edit: () => void | Promise<void>) => void
 			},
-		) => Effect.Effect<void>,
+		) => Effect.Effect<void, never, Effect.Services<typeof SessionMemoryAccess>>,
 	) => {
 		const systems: Array<string> = []
 		let edit: () => void | Promise<void> = () => undefined
@@ -996,6 +1023,144 @@ describe("Memory stores in a session", () => {
 			() => "ok",
 			(error: unknown) => (error as { readonly code?: string }).code ?? String(error),
 		)
+
+	it(
+		"reads all mounted store statuses concurrently and returns mounts in attachment order",
+		{ timeout: 25_000 },
+		() =>
+			withSessions((apiFetch) =>
+				Effect.gen(function* () {
+					const { store, createSession } = yield* setUp(apiFetch, {})
+					const others = yield* Effect.forEach(
+						Array.from(
+							{ length: MAX_SESSION_MEMORY_STORES - 1 },
+							(_, i) => `notes-${MAX_SESSION_MEMORY_STORES - i}`,
+						),
+						(name) =>
+							Effect.flatMap(
+								request(apiFetch, "POST", "/v1/memory_stores", { name }),
+								json<StoreBody>,
+							),
+					)
+					const stores = [store, ...others]
+					const resources = stores.map(({ id }, index) => ({
+						type: "memory_store",
+						memory_store_id: id,
+						access: index === 1 ? "read_only" : "read_write",
+					}))
+					const start = (attachments: typeof resources) =>
+						Effect.gen(function* () {
+							const response = yield* createSession(attachments)
+							expect(response.status).toBe(201)
+							return yield* json<{ id: string }>(response)
+						})
+					const empty = yield* start([])
+					const single = yield* start(resources.slice(0, 1))
+					const full = yield* start(resources)
+					const archived = stores[2]
+					const deleted = stores[3]
+					if (archived === undefined || deleted === undefined) {
+						throw new Error("Expected stores to archive and delete.")
+					}
+					expect(
+						(yield* request(apiFetch, "POST", `/v1/memory_stores/${archived.id}/archive`)).status,
+					).toBe(200)
+					expect(
+						(yield* request(apiFetch, "DELETE", `/v1/memory_stores/${deleted.id}`)).status,
+					).toBe(200)
+
+					const owner = yield* MemoryStore
+					const reads: Array<string> = []
+					const withOwner = (get: (id: MemoryStoreId) => ReturnType<typeof owner.get>) =>
+						SessionMemoryAccess.pipe(
+							Effect.provideService(MemoryStore, {
+								...owner,
+								get: (target) =>
+									Effect.suspend(() => {
+										const id = typeof target === "string" ? target : target.id
+										reads.push(id)
+										return get(id)
+									}),
+							}),
+						)
+					const normal = yield* withOwner((id) => owner.get(id))
+					expect(yield* normal.memoryMounts(empty.id)).toEqual([])
+					expect(reads).toEqual([])
+					expect(yield* normal.memoryMounts(single.id)).toEqual([
+						{ name: "team-notes", access: "read_write" },
+					])
+					expect(reads).toEqual([store.id])
+
+					const failure = new Error("Memory Store owner unavailable.")
+					const unavailable = yield* withOwner((id) =>
+						id === archived.id ? Effect.die(failure) : owner.get(id),
+					)
+					const outcome = yield* Effect.exit(unavailable.memoryMounts(full.id))
+					expect(outcome._tag === "Failure" && Cause.squash(outcome.cause)).toBe(failure)
+					reads.length = 0
+
+					const allStarted = yield* Deferred.make<void>()
+					const gates = yield* Effect.forEach(stores, ({ id }) =>
+						Effect.gen(function* () {
+							return {
+								id,
+								release: yield* Deferred.make<void>(),
+								finished: yield* Deferred.make<void>(),
+							}
+						}),
+					)
+					const completed: Array<string> = []
+					let inFlight = 0
+					let peak = 0
+					const controlled = yield* withOwner((id) =>
+						Effect.gen(function* () {
+							const gate = gates.find((gate) => gate.id === id)
+							if (gate === undefined) {
+								return yield* Effect.die(new Error("Unexpected Memory Store read."))
+							}
+							inFlight += 1
+							peak = Math.max(peak, inFlight)
+							if (inFlight === stores.length) {
+								yield* Deferred.succeed(allStarted, undefined)
+							}
+							return yield* Deferred.await(gate.release).pipe(
+								Effect.andThen(owner.get(id)),
+								Effect.tap(() => {
+									completed.push(id)
+									return Deferred.succeed(gate.finished, undefined)
+								}),
+								Effect.ensuring(
+									Effect.sync(() => {
+										inFlight -= 1
+									}),
+								),
+							)
+						}),
+					)
+					const reversed = gates.toReversed()
+					const mounts = yield* Effect.scoped(
+						Effect.gen(function* () {
+							const listing = yield* Effect.forkScoped(controlled.memoryMounts(full.id))
+							yield* Deferred.await(allStarted).pipe(Effect.timeoutOption("2 seconds"))
+							expect(peak, "simultaneous status reads").toBe(MAX_SESSION_MEMORY_STORES)
+							for (const gate of reversed) {
+								yield* Deferred.succeed(gate.release, undefined)
+								yield* Deferred.await(gate.finished).pipe(Effect.timeout("2 seconds"), Effect.orDie)
+							}
+							return yield* Fiber.join(listing)
+						}),
+					)
+					expect(reads.toSorted()).toEqual(stores.map(({ id }) => id).toSorted())
+					expect(completed).toEqual(reversed.map(({ id }) => id))
+					expect(mounts).toEqual(
+						stores.map(({ name }, index) => ({
+							name: index === 0 ? "team-notes" : name,
+							access: index >= 1 && index <= 3 ? "read_only" : "read_write",
+						})),
+					)
+				}),
+			),
+	)
 
 	it("serves a store to the session live, and saves each write as it is made", () =>
 		withSessions((apiFetch, { memoryFiles, sessionMemoryCalls, systems, onTurn }) =>
@@ -1140,7 +1305,7 @@ describe("Memory stores in a session", () => {
 					)
 				})
 				yield* sendAndSettle(apiFetch, readWrite.id, ["Write four files."], 1)
-				expect(outcomes).toEqual(["EINVAL", "EINVAL", "EISDIR", "ok"])
+				expect(outcomes).toEqual(["EINVAL", "EINVAL", "ENOTDIR", "ok"])
 				expect(yield* stored).toEqual({ "/fine.md": "Fits.", "/rules.md": "Be kind." })
 			}),
 		))
@@ -1233,17 +1398,39 @@ describe("Memory stores in a session", () => {
 				const session = yield* json<{ id: string }>(
 					yield* createSession([{ type: "memory_store", memory_store_id: store.id }]),
 				)
-				const outcomes: Array<string> = []
+				const outcomes: Record<string, string> = {}
 				onTurn(async () => {
 					const files = memoryFiles(session.id)
-					outcomes.push(
-						await outcome(files.rename(`${MOUNT}/drafts/plan.md`, `${MOUNT}/plans/q3.md`)),
-						await outcome(files.rename(`${MOUNT}/plans/q3.md`, `${MOUNT}/taken.md/q3.md`)),
+					const source = `${MOUNT}/plans/q3.md`
+					const file = `${MOUNT}/taken.md`
+					const directory = `${MOUNT}/plans`
+					outcomes["move"] = await outcome(files.rename(`${MOUNT}/drafts/plan.md`, source))
+					outcomes["mkdirBelowFile"] = await outcome(files.mkdir(`${file}/subdir`, true))
+					outcomes["writeBelowFile"] = await outcome(files.write(`${file}/q3.md`, "Draft."))
+					outcomes["renameBelowFile"] = await outcome(files.rename(source, `${file}/q3.md`))
+					outcomes["mkdirAtFile"] = await outcome(files.mkdir(file, true))
+					outcomes["writeAtDirectory"] = await outcome(files.write(directory, "Draft."))
+					outcomes["renameAtDirectory"] = await outcome(files.rename(source, directory))
+					outcomes["writeBelowSibling"] = await outcome(
+						files.write(`${file}-archive/readme.md`, "Archive."),
 					)
 				})
 				yield* sendAndSettle(apiFetch, session.id, ["Move the plan."], 1)
-				expect(outcomes).toEqual(["ok", "EISDIR"])
-				expect(yield* stored).toEqual({ "/plans/q3.md": "Q3 plan.", "/taken.md": "Already here." })
+				expect(outcomes).toEqual({
+					move: "ok",
+					mkdirBelowFile: "ENOTDIR",
+					writeBelowFile: "ENOTDIR",
+					renameBelowFile: "ENOTDIR",
+					mkdirAtFile: "EEXIST",
+					writeAtDirectory: "EISDIR",
+					renameAtDirectory: "EISDIR",
+					writeBelowSibling: "ok",
+				})
+				expect(yield* stored).toEqual({
+					"/plans/q3.md": "Q3 plan.",
+					"/taken.md": "Already here.",
+					"/taken.md-archive/readme.md": "Archive.",
+				})
 			}),
 		))
 

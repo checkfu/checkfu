@@ -1,3 +1,4 @@
+import { memoryStoreWrites } from "../resource-writes-api.ts"
 import type { CreateMemoryBody, UpdateMemoryBody } from "@checkfu/sdk/Api"
 import { MAX_MEMORY_PATH_LENGTH, MemoryPath } from "@checkfu/sdk/MemoryPath"
 import type { JsonMemory } from "@checkfu/sdk/client"
@@ -12,17 +13,27 @@ import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { apiRequest, checkfu, isAcceptedReceipt, isSignedOut, settled, withSignal } from "../api.ts"
+import { apiRequest, checkfu, isAcceptedReceipt, isSignedOut, withSignal } from "../api.ts"
+import { settled } from "../mutation-receipt.ts"
 import { CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { editorOf, rebaseOnto } from "../memory-edit.ts"
 import { signInSearch } from "../return-to.ts"
 
 const memoryEntries = {
-	memories: (memory_store_id: string, page?: string, signal?: AbortSignal) =>
+	memories: (
+		memory_store_id: string,
+		folder: string | undefined,
+		page: string | undefined,
+		signal: AbortSignal,
+	) =>
 		apiRequest("memoryStores.memories.list", {
 			path: { memory_store_id },
-			query: { limit: 100, ...(page === undefined ? {} : { page }) },
+			query: {
+				limit: 100,
+				...(page === undefined ? {} : { page }),
+				...(folder === undefined ? {} : { path_prefix: folder }),
+			},
 			...withSignal(signal),
 		}),
 	memory: (memory_store_id: string, memory_id: string, signal?: AbortSignal) =>
@@ -73,6 +84,8 @@ const invalidPathMessage = (path: string) => {
 }
 
 const styles = stylex.create({
+	folderSearch: { display: "flex", alignItems: "flex-end", flexWrap: "wrap", gap: space.sm },
+	folderField: { flex: "1 1 14rem", maxWidth: "28rem", minWidth: 0 },
 	root: { display: "contents" },
 	form: { display: "flex", flexDirection: "column", gap: space.xl, maxWidth: "42rem" },
 	fields: { display: "flex", flexDirection: "column", gap: space.xl, minWidth: 0 },
@@ -89,6 +102,23 @@ const styles = stylex.create({
 })
 
 const StoreKey = Schema.Struct({ store: Schema.String })
+const MemoryListing = Schema.Struct({
+	...StoreKey.fields,
+	folder: Schema.optionalKey(Schema.String),
+})
+const MemoryListingChanged = Query.Tag("dashboard/MemoryListingChanged")
+
+const directoryOf = (text: string): string | null => {
+	const path = text.trim()
+	if (path === "" || path === "/") {
+		return ""
+	}
+	const absolute = path.startsWith("/") ? path : `/${path}`
+	const directory = absolute.endsWith("/") ? absolute : `${absolute}/`
+	return validPath(`${directory}_`) ? directory : null
+}
+const folderOf = (folder: string | undefined) => directoryOf(folder ?? "") || undefined
+
 const MemoryKey = Schema.Struct({ store: Schema.String, id: Schema.String })
 const StoreInfo = Schema.Struct({
 	id: Schema.String,
@@ -149,7 +179,8 @@ class GetMemory extends Query.Service<GetMemory>()("dashboard/GetMemory", {
 }
 
 class ListMemories extends Query.InfiniteService<ListMemories>()("dashboard/ListMemories", {
-	args: StoreKey,
+	args: MemoryListing,
+	tags: [MemoryListingChanged],
 	page: RowPage,
 	items: (page: typeof RowPage.Type) => page.rows,
 	key: ({ id }) => id,
@@ -161,10 +192,15 @@ class ListMemories extends Query.InfiniteService<ListMemories>()("dashboard/List
 	error: CollectionError,
 	staleTime: 0,
 }) {
-	static readonly layer = this.toLayer(({ store }, cursor) =>
+	static readonly layer = this.toLayer(({ store, folder }, cursor) =>
 		Effect.tryPromise({
 			try: async (signal) => {
-				const page = await memoryEntries.memories(store, Option.getOrUndefined(cursor), signal)
+				const page = await memoryEntries.memories(
+					store,
+					folder,
+					Option.getOrUndefined(cursor),
+					signal,
+				)
 				return { rows: page.data, cursor: Option.getOrNull(cursor), next: page.next_page ?? null }
 			},
 			catch: collectionError,
@@ -190,6 +226,9 @@ const MemoryMessage = UiSchema.TaggedEnum({
 	ClickedRetryRead: {},
 	InvalidatedMemoryRead: {},
 	ClickedLoadMore: {},
+	ChangedFolder: { value: Schema.String },
+	AppliedFolder: {},
+	ClearedFolder: {},
 	ChangedPath: { path: Schema.String },
 	ChangedContent: { text: Schema.String },
 	SubmittedNewMemory: {},
@@ -215,15 +254,15 @@ type MemoryMessage = typeof MemoryMessage.Type
 class WriteMemory extends Command.Service<WriteMemory>()("dashboard/WriteMemory", {
 	args: { store: Schema.String, mutation: Mutation },
 	success: MemoryMessage,
-	invalidates: ({ store, mutation }) =>
-		mutation._tag === "Add" ? [ListMemories.entry({ store })] : [],
+	invalidates: ({ mutation }) =>
+		mutation._tag === "Add" || mutation._tag === "Delete" ? [MemoryListingChanged] : [],
 }) {
 	static readonly layer = this.toLayer(({ store, mutation }) =>
 		Effect.promise(async () => {
 			try {
 				switch (mutation._tag) {
 					case "Archive":
-						await checkfu.memoryStores.archive(store)
+						await memoryStoreWrites.archive(store)
 						break
 					case "Add": {
 						const memory = await memoryEntries.createMemory(store, {
@@ -265,8 +304,7 @@ class CheckMemoryReceipt extends Command.Service<CheckMemoryReceipt>()(
 	{
 		args: { store: Schema.String, receipt: MemoryReceipt },
 		success: MemoryMessage,
-		invalidates: ({ store, receipt }) =>
-			receipt.mutation === "Add" ? [ListMemories.entry({ store })] : [],
+		invalidates: ({ receipt }) => (receipt.mutation === "Add" ? [MemoryListingChanged] : []),
 	},
 ) {
 	static readonly layer = this.toLayer(({ store, receipt }) =>
@@ -287,19 +325,23 @@ class CheckMemoryReceipt extends Command.Service<CheckMemoryReceipt>()(
 }
 
 class RefreshMemory extends Command.Service<RefreshMemory>()("dashboard/RefreshMemory", {
-	args: { store: Schema.String, id: Schema.optionalKey(Schema.String) },
-	invalidates: ({ store, id }) => [
+	args: { ...MemoryListing.fields, id: Schema.optionalKey(Schema.String) },
+	invalidates: ({ store, id, folder }) => [
 		GetMemoryStore.entry({ store }),
-		ListMemories.entry({ store }),
+		ListMemories.entry(listingKey(store, folder)),
 		...(id === undefined ? [] : [GetMemory.entry({ store, id })]),
 	],
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 
-const MemoryProps = Schema.Struct({ store: Schema.String, id: Schema.optionalKey(Schema.String) })
+const MemoryProps = Schema.Struct({
+	...MemoryListing.fields,
+	id: Schema.optionalKey(Schema.String),
+})
 type MemoryProps = typeof MemoryProps.Type
 const MemoryModel = Schema.Struct({
+	folderDraft: Schema.NullOr(Schema.String),
 	path: Schema.String,
 	content: Schema.String,
 	edit: Schema.NullOr(Schema.Struct({ base: MemoryRecord, text: Schema.String })),
@@ -316,14 +358,19 @@ const errorOf = <A, E>(result: AsyncResult.AsyncResult<A, E>) =>
 	Option.getOrUndefined(AsyncResult.error(result))
 const observed = (result: AsyncResult.AsyncResult<unknown, typeof CollectionError.Type>) =>
 	MemoryMessage.ChangedDetails({ signedOut: errorOf(result)?.signedOut === true })
-const storePath = (store: string) => `/memory-stores/${encodeURIComponent(store)}`
-const detailPath = (store: string, id: string) =>
-	`${storePath(store)}/memories/${encodeURIComponent(id)}`
-const signIn = ({ store, id }: MemoryProps) =>
+const listingKey = (store: string, folder: string | undefined) => {
+	const normalized = folderOf(folder)
+	return { store, ...(normalized === undefined ? {} : { folder: normalized }) }
+}
+const storePath = (store: string, folder?: string) =>
+	hrefWith(`/memory-stores/${encodeURIComponent(store)}`, { folder: folderOf(folder) })
+const detailPath = (store: string, id: string, folder?: string) =>
+	hrefWith(`${storePath(store)}/memories/${encodeURIComponent(id)}`, { folder: folderOf(folder) })
+const signIn = ({ store, id, folder }: MemoryProps) =>
 	Navigate.make({
 		href: hrefWith(
 			"/sign-in",
-			signInSearch(id === undefined ? storePath(store) : detailPath(store, id)),
+			signInSearch(id === undefined ? storePath(store, folder) : detailPath(store, id, folder)),
 		),
 		replace: true,
 	})
@@ -349,7 +396,9 @@ const Memory = Html.component({
 		},
 		rows: {
 			query: ListMemories,
-			args: ({ props: { store, id } }) => (id === undefined ? { store } : undefined),
+			args: ({ props: { store, id, folder } }) =>
+				id === undefined ? listingKey(store, folder) : undefined,
+			dropPrevious: true,
 			onChange: observed,
 		},
 		entry: {
@@ -361,6 +410,7 @@ const Memory = Html.component({
 })
 	.make({
 		init: () => ({
+			folderDraft: null,
 			path: "",
 			content: "",
 			edit: null,
@@ -376,6 +426,17 @@ const Memory = Html.component({
 			ClickedRetryRead: ($) => $.run(RefreshMemory.make($.props)),
 			InvalidatedMemoryRead: ($) => $.run(RefreshMemory.make($.props)),
 			ClickedLoadMore: ($) => $.loadMore("rows"),
+			ChangedFolder: ($, { value }) => $.evolve({ folderDraft: value }),
+			AppliedFolder: ($) => {
+				const folder = directoryOf($.model.folderDraft ?? $.props.folder ?? "")
+				return folder === null
+					? $.model
+					: $.evolve({ folderDraft: null }).run(
+							Navigate.make({ href: storePath($.props.store, folder) }),
+						)
+			},
+			ClearedFolder: ($) =>
+				$.evolve({ folderDraft: null }).run(Navigate.make({ href: storePath($.props.store) })),
 			ChangedPath: ($, { path }) => $.evolve({ path, error: null }),
 			ChangedContent: ($, { text }) => {
 				if ($.props.id === undefined) {
@@ -459,7 +520,7 @@ const Memory = Html.component({
 			},
 			AddedMemory: ($, { id }) =>
 				$.evolve({ pending: null, content: "", path: "" }).run(
-					Navigate.make({ href: detailPath($.props.store, id) }),
+					Navigate.make({ href: detailPath($.props.store, id, $.props.folder) }),
 				),
 			SucceededWriteMemory: ($, { operation }) => {
 				const next = $.evolve({
@@ -467,7 +528,7 @@ const Memory = Html.component({
 					...(operation === "Save" ? { edit: null } : {}),
 				})
 				return operation === "Delete"
-					? next.run(Navigate.make({ href: storePath($.props.store) }))
+					? next.run(Navigate.make({ href: storePath($.props.store, $.props.folder) }))
 					: next.run(RefreshMemory.make($.props))
 			},
 			FailedWriteMemory: ($, { operation, error }) =>
@@ -490,7 +551,7 @@ const Memory = Html.component({
 				}
 				if (receipt.mutation === "Add") {
 					return $.evolve({ receipt: null, path: "", content: "" }).run(
-						Navigate.make({ href: detailPath($.props.store, receipt.id) }),
+						Navigate.make({ href: detailPath($.props.store, receipt.id, $.props.folder) }),
 					)
 				}
 				return $.evolve({
@@ -509,6 +570,9 @@ const Memory = Html.component({
 			const writable = store?.archived_at === null
 			const path = model.path.trim()
 			const pathError = invalidPathMessage(path)
+			const folder = folderOf(h.props.folder)
+			const folderDraft = model.folderDraft ?? h.props.folder ?? ""
+			const badFolder = directoryOf(folderDraft) === null
 			const writeError = model.error === null ? null : Callout(h, "error", [model.error])
 			const receipt =
 				model.receipt === null
@@ -578,18 +642,59 @@ const Memory = Html.component({
 						: Callout(h, "info", [
 								"An archived store is read-only, here and in every session that mounts it.",
 							]),
+					h.div.attrs({ role: "search", ...sx(styles.folderSearch) }).children(
+						Field(
+							h,
+							{
+								id: "memory-folder",
+								label: "Folder",
+								style: styles.folderField,
+								...(badFolder
+									? { error: "Enter a folder inside this store, such as /notes/." }
+									: {}),
+							},
+							(attrs) => [
+								Input(h, { invalid: badFolder })
+									.attrs({
+										...attrs,
+										placeholder: "/notes/",
+										maxlength: String(MAX_MEMORY_PATH_LENGTH),
+									})
+									.value(folderDraft)
+									.on("input", ({ value }) => MemoryMessage.ChangedFolder({ value }))
+									.on(
+										"keydown",
+										({ key, composing }) =>
+											key === "Enter" && !composing ? MemoryMessage.AppliedFolder() : undefined,
+										{ preventDefault: true },
+									),
+							],
+						),
+						Button(h, { variant: "outline" })
+							.disabled(badFolder)
+							.on("click", MemoryMessage.AppliedFolder())
+							.children("Filter"),
+						folder === undefined
+							? null
+							: Button(h, { variant: "ghost" })
+									.on("click", MemoryMessage.ClearedFolder())
+									.children("Show all folders"),
+					),
 					list === undefined
 						? null
 						: DataTable(h, {
 								rows: list.items,
 								rowKey: ({ id }) => id,
-								empty: "No memories yet. An agent writes them under /mnt/memory, or add one below.",
+								empty:
+									folder === undefined
+										? "No memories yet. An agent writes them under /mnt/memory, or add one below."
+										: "No memories in this folder.",
 								columns: [
 									{
 										key: "path",
 										heading: "Path",
 										cell: ({ id, path }) =>
-											memoryLink(h, detailPath(store.id, id))
+											memoryLink(h, detailPath(store.id, id, folder))
 												.attrs(sx(ui.codeSmall, ui.link))
 												.children(path),
 									},
@@ -678,7 +783,7 @@ const Memory = Html.component({
 					title: memory.path,
 					titleStyle: ui.code,
 					id: memory.id,
-					breadcrumb: [memoryLink(h, storePath(store.id)).children(store.name)],
+					breadcrumb: [memoryLink(h, storePath(store.id, folder)).children(store.name)],
 					...(writable
 						? {
 								actions: [

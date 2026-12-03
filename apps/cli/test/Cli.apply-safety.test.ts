@@ -1274,6 +1274,124 @@ it("uses the literal agent version reviewed during each apply", () =>
 		),
 	))
 
+it("resolves each shared agent once per preview or apply", () =>
+	Effect.runPromise(
+		testProject(({ apply, file, fs, run, write }) =>
+			Effect.gen(function* () {
+				const backup = "agents/backup.yaml"
+				yield* write(reporter, agentSource("Reporter"))
+				yield* write(backup, agentSource("Backup"))
+				yield* write(cloud, "name: Cloud\n")
+				const dependencies = rows(yield* apply([reporter, backup, cloud]))
+				const a = idOf(dependencies, reporter)
+				const b = idOf(dependencies, backup)
+				const environment = idOf(dependencies, cloud)
+				const bump = (version: number) =>
+					run(["agents", "update", "--agent-id", a], {
+						stdin: JSON.stringify({ version, name: "Reporter v" + (version + 1) }),
+					}).pipe(Effect.map((result) => expect(result.exitCode, result.stderr).toBe(0)))
+				for (const version of [1, 2, 3, 4]) {
+					yield* bump(version)
+				}
+
+				const pin = (id: string, version: number) => ({ type: "agent", id, version })
+				const definitions = [
+					{ file: "automations/01-first.yaml", name: "First report", agent: a },
+					{ file: "automations/02-backup.yaml", name: "Backup report", agent: b },
+					{ file: "automations/03-later.yaml", name: "Later report", agent: a },
+					{
+						file: "automations/04-pinned.yaml",
+						name: "Pinned report",
+						agent: JSON.stringify(pin(a, 4)),
+					},
+				]
+				for (const definition of definitions) {
+					yield* write(
+						definition.file,
+						reportSource(definition.name, definition.agent, environment),
+					)
+				}
+				const files = definitions.map((definition) => definition.file)
+				const before = yield* fs.readFileString(file("checkfu-lock.json"))
+				const observe = (missing?: string) => {
+					const reads = new Map<string, number>()
+					const writes: Array<unknown> = []
+					const options: CliRunOptions = {
+						interceptFetch: async (next, request) => {
+							const pathname = new URL(request.url).pathname
+							if (request.method === "POST") {
+								writes.push(await request.clone().json())
+							}
+							if (request.method !== "GET" || !pathname.startsWith("/v1/agents/")) {
+								return next(request)
+							}
+							const id = pathname.slice("/v1/agents/".length)
+							const count = (reads.get(id) ?? 0) + 1
+							reads.set(id, count)
+							if (id === missing) {
+								return Response.json(
+									{ error: { type: "not_found_error", message: "Agent unavailable." } },
+									{ status: 404 },
+								)
+							}
+							const response = await next(request)
+							if (id !== a || count === 1) {
+								return response
+							}
+							const agent = (await response.json()) as { readonly version: number }
+							return Response.json({ ...agent, version: agent.version + 1 })
+						},
+					}
+					return { reads, writes, options }
+				}
+				const expected = (version: number) => {
+					const agents = [pin(a, version), pin(b, 1), pin(a, version), pin(a, 4)]
+					return definitions.map((definition, index) => ({
+						file: "./" + definition.file,
+						configuration: { name: definition.name, agent: agents[index] },
+					}))
+				}
+				const onceEach = new Map([
+					[a, 1],
+					[b, 1],
+				])
+				const preview = (version: number) =>
+					Effect.gen(function* () {
+						const observed = observe()
+						const planned = rows(yield* apply(files, ["--dry-run"], observed.options))
+						expect(planned).toMatchObject(expected(version))
+						expect(observed.reads).toEqual(onceEach)
+						expect(observed.writes).toEqual([])
+						expect(yield* fs.readFileString(file("checkfu-lock.json"))).toBe(before)
+					})
+
+				yield* preview(5)
+				yield* bump(5)
+				yield* preview(6)
+				const failed = observe(b)
+				const refused = yield* apply(files, ["--yes"], failed.options)
+				expect(refused.exitCode).toBe(NOT_FOUND_EXIT_CODE)
+				expect(failed.writes).toEqual([])
+				expect(yield* fs.readFileString(file("checkfu-lock.json"))).toBe(before)
+
+				const applied = observe()
+				expect(
+					rows(yield* apply(files, ["--yes"], applied.options)).map(({ action }) => action),
+				).toEqual(["create", "create", "create", "create"])
+				expect(applied.reads).toEqual(onceEach)
+				expect(applied.writes).toMatchObject(expected(6).map(({ configuration }) => configuration))
+
+				yield* bump(6)
+				const later = observe()
+				expect(
+					rows(yield* apply(files, ["--yes"], later.options)).map(({ action }) => action),
+				).toEqual(["update", "unchanged", "update", "unchanged"])
+				expect(later.reads).toEqual(onceEach)
+				expect(later.writes).toMatchObject([{ agent: pin(a, 7) }, { agent: pin(a, 7) }])
+			}),
+		),
+	))
+
 it("pins a literal agent before applying an environment referenced by path", () =>
 	Effect.runPromise(
 		testProject(({ apply, write }) =>

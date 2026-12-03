@@ -11,6 +11,7 @@ import {
 	AutomationPollingShape,
 } from "@checkfu/sdk/AutomationTriggers"
 import { apiRequest, checkfu } from "../api.ts"
+import { RunHistoryFilter } from "../automation-run-path.ts"
 import { WorkflowOverview, describeWorkflow } from "../workflow-overview.ts"
 import { Automation as AutomationDetails } from "./AutomationData.ts"
 import { AutomationChanged, AutomationRunsChanged } from "./AutomationCache.ts"
@@ -30,10 +31,7 @@ const Automation = Schema.Struct({
 })
 
 const Id = Schema.Struct({ id: Schema.String })
-const RunFilter = Schema.Struct({
-	id: Schema.String,
-	status: Schema.optionalKey(AutomationRunStatus),
-})
+const RunHistory = Schema.Struct({ ...Id.fields, filter: RunHistoryFilter })
 const Run = Schema.Struct({
 	id: Schema.String,
 	automation_id: Schema.String,
@@ -141,7 +139,7 @@ export class GetAutomationRun extends Query.Service<GetAutomationRun>()(
 export class ListAutomationRuns extends Query.InfiniteService<ListAutomationRuns>()(
 	"dashboard/ListAutomationRuns",
 	{
-		args: RunFilter,
+		args: RunHistory,
 		page: RunPage,
 		tags: [AutomationRunsChanged],
 		items: (page: typeof RunPage.Type) => page.rows,
@@ -155,11 +153,20 @@ export class ListAutomationRuns extends Query.InfiniteService<ListAutomationRuns
 		staleTime: 0,
 	},
 ) {
-	static readonly layer = this.toLayer(({ id, status }, cursor) =>
+	static readonly layer = this.toLayer(({ id, filter }, cursor) =>
 		Effect.tryPromise({
 			try: async (signal) => {
 				const page = Option.getOrUndefined(cursor)
-				const response = await checkfu.automations.runs(id, page, signal, status)
+				const response = await apiRequest("automations.runs.list", {
+					path: { automation_id: id },
+					query: {
+						order: "desc",
+						limit: 20,
+						...(page === undefined ? {} : { page }),
+						...(filter === "all" ? {} : { status: filter }),
+					},
+					signal,
+				})
 				return { rows: response.data, cursor: page ?? null, next: response.next_page }
 			},
 			catch: collectionError,
@@ -180,7 +187,7 @@ export class ReloadAutomation extends Command.Service<ReloadAutomation>()(
 export class ReloadAutomationRuns extends Command.Service<ReloadAutomationRuns>()(
 	"dashboard/ReloadAutomationRuns",
 	{
-		args: { ...RunFilter.fields, runs: Schema.Array(Schema.Finite) },
+		args: { ...RunHistory.fields, runs: Schema.Array(Schema.Finite) },
 		invalidates: ({ runs, ...filter }) => [
 			ListAutomationRuns.entry(filter),
 			...runs.map((run) => GetAutomationRun.entry({ id: filter.id, run })),

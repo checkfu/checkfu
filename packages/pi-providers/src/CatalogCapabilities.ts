@@ -34,7 +34,8 @@ type CostTuple = readonly [
 	output: number,
 	cacheRead: number,
 	cacheWrite: number,
-	tiers?: ReadonlyArray<CostTierTuple>,
+	tiers?: ReadonlyArray<CostTierTuple> | null,
+	imageOutput?: number,
 ]
 
 export const ZERO_COST: Model<WireFormat>["cost"] = {
@@ -625,27 +626,27 @@ const MODEL_INPUT_LIMITS: ReadonlyArray<IndexedInputLimits> = [
 	{ images: { resize: { maxWidth: 2000, maxHeight: 2000, maxBytes: 4_718_592, jpegQuality: 80 } } },
 ]
 
-const getIndexedCost = (index: number): Model<WireFormat>["cost"] => {
-	const tuple = index >= 0 ? MODEL_COSTS[index] : undefined
+export const getIndexedCost = (index: number): Model<WireFormat>["cost"] | undefined => {
+	const tuple = MODEL_COSTS[index]
 	if (tuple === undefined) {
-		return ZERO_COST
+		return undefined
 	}
-	const [input, output, cacheRead, cacheWrite, tiers] = tuple
-	return tiers === undefined
-		? { input, output, cacheRead, cacheWrite }
-		: {
-				input,
-				output,
-				cacheRead,
-				cacheWrite,
-				tiers: tiers.map(([inputTokensAbove, tierIn, tierOut, tierRead, tierWrite]) => ({
-					inputTokensAbove,
-					input: tierIn,
-					output: tierOut,
-					cacheRead: tierRead,
-					cacheWrite: tierWrite,
-				})),
-			}
+	const [input, output, cacheRead, cacheWrite, tiers, imageOutput] = tuple
+	const tierRates = tiers?.map(([inputTokensAbove, tierIn, tierOut, tierRead, tierWrite]) => ({
+		inputTokensAbove,
+		input: tierIn,
+		output: tierOut,
+		cacheRead: tierRead,
+		cacheWrite: tierWrite,
+	}))
+	return {
+		input,
+		output,
+		cacheRead,
+		cacheWrite,
+		...(imageOutput === undefined ? {} : { imageOutput }),
+		...(tierRates === undefined ? {} : { tiers: tierRates }),
+	}
 }
 
 const getIndexedThinkingLevelMap = (index: number): IndexedThinkingLevelMap | undefined =>
@@ -692,7 +693,7 @@ export const hydrateIndexedModel = (
 		baseUrl: options.baseUrl,
 		reasoning: entry.reasoning,
 		input: [...entry.input],
-		cost: options.costOverride ?? getIndexedCost(entry.costIndex),
+		cost: options.costOverride ?? getIndexedCost(entry.costIndex) ?? ZERO_COST,
 		contextWindow: entry.contextWindow,
 		maxTokens: entry.maxTokens,
 		...(thinkingLevelMap === undefined ? {} : { thinkingLevelMap }),

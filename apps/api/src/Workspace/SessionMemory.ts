@@ -22,6 +22,16 @@ export const MemoryContent = Schema.Struct({
 })
 export type MemoryContent = typeof MemoryContent.Type
 
+const MemoryByteRange = Schema.Struct({ offset: Count, length: Schema.optionalKey(Count) })
+export type MemoryByteRange = typeof MemoryByteRange.Type
+
+const MemoryRangeContent = Schema.Struct({
+	bytes: Schema.Uint8Array,
+	offset: Count,
+	...MemoryStat.fields,
+})
+export type MemoryRangeContent = typeof MemoryRangeContent.Type
+
 export const MemoryErrorCode = Schema.Literals([
 	"EROFS",
 	"ENOENT",
@@ -29,6 +39,7 @@ export const MemoryErrorCode = Schema.Literals([
 	"ENOSPC",
 	"EINVAL",
 	"EISDIR",
+	"ENOTDIR",
 	"EIO",
 ])
 export type MemoryErrorCode = typeof MemoryErrorCode.Type
@@ -75,6 +86,10 @@ export const SessionMemoryCalls = {
 		args: Schema.Tuple([Session, StoreName, Path]),
 		result: Schema.Union([Schema.NullOr(MemoryContent), Busy]),
 	},
+	memoryReadRange: {
+		args: Schema.Tuple([Session, StoreName, Path, MemoryByteRange]),
+		result: Schema.Union([Schema.NullOr(MemoryRangeContent), Busy]),
+	},
 	memoryWrite: {
 		args: Schema.Tuple([Session, StoreName, Path, Schema.String, Schema.Boolean]),
 		result: MemoryOutcome,
@@ -90,6 +105,11 @@ export interface SessionMemory {
 	readonly stat: (name: string, path: string) => Promise<MemoryStat | null>
 	readonly list: (name: string) => Promise<ReadonlyArray<MemoryFileInfo>>
 	readonly read: (name: string, path: string) => Promise<MemoryContent | null>
+	readonly readRange: (
+		name: string,
+		path: string,
+		range: MemoryByteRange,
+	) => Promise<MemoryRangeContent | null>
 	readonly write: (
 		name: string,
 		path: string,
@@ -107,6 +127,11 @@ export interface SessionMemoryCalls {
 		after: ReadonlyArray<MemoryReceipt>,
 	) => Promise<ReadResult<ReadonlyArray<MemoryFileInfo>>>
 	readonly read: (name: string, path: string) => Promise<ReadResult<MemoryContent | null>>
+	readonly readRange: (
+		name: string,
+		path: string,
+		range: MemoryByteRange,
+	) => Promise<ReadResult<MemoryRangeContent | null>>
 	readonly write: SessionMemory["write"]
 	readonly remove: SessionMemory["remove"]
 }
@@ -160,6 +185,7 @@ export const makeSessionMemory = (
 		mounts,
 		stat: async (name, path) => readValue(await calls.stat(name, path)),
 		read: async (name, path) => readValue(await calls.read(name, path)),
+		readRange: async (name, path, range) => readValue(await calls.readRange(name, path, range)),
 		remove: (name, path, expected) => {
 			throwIfCallStopped()
 			return calls.remove(name, path, expected)

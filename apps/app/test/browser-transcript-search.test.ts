@@ -11,8 +11,16 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"finds and navigates saved messages before and after loading older history in Chrome",
-	{ timeout: 75_000, tags: ["acceptance", "browser-transcript-search"] },
+	"finds saved messages and inspects the recorded work for each turn as earlier history loads",
+	{
+		timeout: 75_000,
+		tags: [
+			"acceptance",
+			"browser-transcript-search",
+			"browser-transcript-timing",
+			"browser-turn-inspection",
+		],
+	},
 	async () => {
 		assert.ok(chrome)
 		const model = "search-fixture"
@@ -54,12 +62,47 @@ it.skipIf(!required && !chrome)(
 							`saved turn ${index + 1}`,
 						)
 					}
+					const guidance = ["Stay brief.", "Be precise.", "Use metric units.\nRound totals."]
+					await owner.sessions.events.send(session.id, {
+						events: [
+							{
+								type: "system.message",
+								content: guidance.map((text) => ({ type: "text", text })),
+							},
+						],
+					})
 					const { data } = await owner.sessions.events.list(session.id, { limit: 100 })
+					const turnDuration = (turn: number) => {
+						const start = data.find((e) => e.type === "session.status_running" && e.turn === turn)
+						const stop = data.find((e) => e.type === "session.status_idle" && e.turn === turn)
+						assert.ok(start?.processed_at && stop?.processed_at)
+						return `PT${(Date.parse(stop.processed_at) - Date.parse(start.processed_at)) / 1000}S`
+					}
+					const turnRequest = (turn: number) => {
+						const start = data.find((e) => e.type === "session.status_running" && e.turn === turn)
+						const stop = data.find((e) => e.type === "session.status_idle" && e.turn === turn)
+						assert.ok(start && stop)
+						const span = data.find(
+							(e) => e.type === "span.model_request_start" && e.seq > start.seq && e.seq < stop.seq,
+						)
+						assert.ok(span?.type === "span.model_request_start")
+						const result = data.find(
+							(e) =>
+								e.type === "span.model_request_end" &&
+								e.model_request_start_id === span.model_request_start_id,
+						)
+						assert.ok(result?.type === "span.model_request_end")
+						return { start: span, end: result }
+					}
+					const firstRequest = turnRequest(1)
+					const secondRequest = turnRequest(2)
+					expect(firstRequest.start.id).not.toBe(secondRequest.start.id)
 					const lastPrompt = data.find(
 						(e) => e.type === "user.message" && e.content[0]?.text === newer,
 					)
 					assert.ok(lastPrompt)
 					const limit = data.filter(({ seq }) => seq >= lastPrompt.seq).length
+					let latestPageLimit = limit
 					const olderCursors: Array<string> = []
 					const dashboardFetch: typeof fetch = (input, init) => {
 						const request = new Request(input, init)
@@ -71,7 +114,7 @@ it.skipIf(!required && !chrome)(
 						if (cursor !== null) {
 							olderCursors.push(cursor)
 						}
-						url.searchParams.set("limit", String(limit))
+						url.searchParams.set("limit", String(cursor === null ? latestPageLimit : limit + 1))
 						return apiFetch(new Request(url, request))
 					}
 					await withDashboard(dashboardFetch, (origin) =>
@@ -116,6 +159,12 @@ it.skipIf(!required && !chrome)(
 									"focus on the opened transcript search",
 								)
 							}
+							const displayedDuration = (turn: number) =>
+								evaluate<string | null>(`(() => {
+								const status = [...document.querySelectorAll('[aria-label="Session transcript"] li p')]
+									.find(paragraph => paragraph.textContent.startsWith('Turn ${turn} ended'));
+								return status?.querySelector('time')?.getAttribute('datetime') ?? null;
+							})()`)
 							const selected = async (count: string, text: string, speaker: "You" | "Agent") =>
 								until(
 									() =>
@@ -143,9 +192,33 @@ it.skipIf(!required && !chrome)(
 							await focus("input[name=key]")
 							await send("Input.insertText", { text: TEST_API_KEY })
 							await click("Sign in")
+							const system = await until(
+								() =>
+									evaluate<{ text: string; whiteSpace: string } | null>(`(() => {
+									const paragraph = Array.from(document.querySelectorAll('[aria-label="Session transcript"] > li > p'))
+										.find(node => node.textContent.startsWith(${JSON.stringify(guidance[0])}))
+									return paragraph && paragraph.getClientRects().length > 0
+										? { text: paragraph.innerText, whiteSpace: getComputedStyle(paragraph).whiteSpace }
+										: null
+								})()`),
+								"the system message in the transcript",
+							)
+							expect(system).toEqual({ text: guidance.join("\n"), whiteSpace: "pre-wrap" })
 							await openSearch()
 							await send("Input.insertText", { text: "FIELD NOTES [draft]" })
 							await selected("1 of 2 matching messages", newer, "You")
+							expect(await displayedDuration(2)).toBe(turnDuration(2))
+							expect(await displayedDuration(1)).toBeNull()
+							await click("Inspect turn 2")
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+										const activity = document.querySelector('[aria-label="Turn 2 activity"]')
+										return !!activity?.querySelector('details') && !activity.querySelector('button')
+									})()`),
+								"the full turn is usable without loading the preceding turn",
+							)
+							await click("Hide turn 2")
 							await visible()
 							expect(
 								await evaluate<boolean>(
@@ -158,6 +231,8 @@ it.skipIf(!required && !chrome)(
 							expect(olderCursors).toEqual([])
 							await click("Load earlier messages")
 							await selected("4 of 4 matching messages", `Echo: ${newer}`, "Agent")
+							expect(await displayedDuration(1)).toBe(turnDuration(1))
+							expect(await displayedDuration(2)).toBe(turnDuration(2))
 							expect(olderCursors).toHaveLength(1)
 							await click("Next match")
 							await selected("1 of 4 matching messages", older, "You")
@@ -188,7 +263,7 @@ it.skipIf(!required && !chrome)(
 							await until(
 								() =>
 									evaluate<boolean>(
-										'document.body.innerText.includes("Cost unavailable · 0 recorded requests")',
+										'document.body.innerText.includes("Cost unavailable · 0 metered requests")',
 									),
 								"model usage to load alongside the transcript",
 							)
@@ -205,12 +280,22 @@ it.skipIf(!required && !chrome)(
 									),
 								"focus back on the transcript search button",
 							)
+							latestPageLimit = limit - 1
 							const timeOrigin = await evaluate<number>("performance.timeOrigin")
 							await send("Page.reload")
 							await until(
 								() => evaluate<boolean>(`performance.timeOrigin !== ${timeOrigin}`),
 								"a reload with only the newest page",
 							)
+							await click("Inspect turn 2")
+							await until(
+								() =>
+									evaluate<boolean>(
+										`!!document.querySelector('[aria-label="Turn 2 activity"]')?.querySelector('button')`,
+									),
+								"the selected turn offers to load earlier activity",
+							)
+							expect(olderCursors).toHaveLength(1)
 							await openSearch()
 							await send("Input.insertText", { text: "River Maps" })
 							await until(
@@ -220,12 +305,48 @@ it.skipIf(!required && !chrome)(
 									),
 								"no match before loading older messages",
 							)
-							await click("Load earlier messages")
+							await click("Load earlier activity")
 							await selected("1 of 2 matching messages", older, "You")
 							await visible()
 							await click("Next match")
 							await selected("2 of 2 matching messages", `Echo: ${older}`, "Agent")
 							expect(olderCursors).toHaveLength(2)
+							const readActivity = async (turn: number) => {
+								const region = `[aria-label="Turn ${turn} activity"]`
+								return until(
+									() =>
+										evaluate<{ activity: string; raw: unknown; fits: boolean } | null>(`(() => {
+										const activity = document.querySelector(${JSON.stringify(region)})
+										const disclosure = activity?.querySelector('details')
+										if (!disclosure || activity.querySelector('button')) return null
+										if (!disclosure.open) disclosure.querySelector('summary').click()
+										if (!disclosure.open) return null
+										return {
+											activity: activity.innerText,
+											raw: JSON.parse(disclosure.querySelector('pre').textContent),
+											fits: document.documentElement.scrollWidth <= innerWidth,
+										}
+									})()`),
+									`the complete activity for turn ${turn}`,
+								)
+							}
+							const secondActivity = await readActivity(2)
+							expect(secondActivity.raw).toEqual(secondRequest)
+							expect(secondActivity.activity).toContain(
+								`${secondRequest.end.model_usage.input_tokens} input`,
+							)
+							expect(secondActivity.activity).not.toContain(firstRequest.start.id)
+							expect(secondActivity.fits).toBe(true)
+							await click("Inspect turn 1")
+							const firstActivity = await readActivity(1)
+							expect(firstActivity.raw).toEqual(firstRequest)
+							expect(firstActivity.activity).toContain(
+								`${firstRequest.end.model_usage.output_tokens} output`,
+							)
+							expect(firstActivity.activity).not.toContain(secondRequest.start.id)
+							expect(
+								await evaluate(`document.querySelector('[aria-label="Turn 2 activity"]') === null`),
+							).toBe(true)
 						}),
 					)
 				})

@@ -7,7 +7,6 @@ import type { ApiError } from "@checkfu/sdk/Api"
 import { relativeFileMountPath } from "@checkfu/sdk/PathSegment"
 import type { AutomationSessionInputs } from "@checkfu/sdk/Schemas"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
-import { MAX_SKILL_FILE_BYTES } from "@checkfu/sdk/Schemas"
 import { Agent } from "@checkfu/domain/Agent/Agent.aggregate"
 import type { AutomationId } from "@checkfu/domain/Automation/Automation.id"
 import { decodeSessionInputs } from "@checkfu/domain/Automation/AutomationTypes"
@@ -36,7 +35,6 @@ import {
 	AgentVersionByNumberView,
 	agentVersionLookupKey,
 } from "@checkfu/domain/Agent/AgentVersionByNumberView.view"
-import { Artifact } from "@checkfu/domain/Artifact/Artifact.aggregate"
 import { ArtifactId } from "@checkfu/domain/Artifact/Artifact.id"
 import { Environment } from "@checkfu/domain/Environment/Environment.aggregate"
 import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
@@ -81,24 +79,11 @@ import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
-import { ArtifactManifestAt } from "../Artifacts/ResolveArtifactVersion.ts"
-import { PinnedArtifact } from "../Artifacts/PinnedArtifact.ts"
-import { SkillReader } from "../Skills/SkillReader.ts"
 import { AgentVersionWaitTimeout } from "./AgentsHandlers.ts"
 import type { CreateSessionResource } from "./Api.ts"
-import { stored } from "./ArtifactsHandlers.ts"
+import { makeArtifactInputs } from "./ArtifactInputs.ts"
 import { idempotentId, reject } from "./HttpHelpers.ts"
 
-const SKILL_FILE = "SKILL.md"
-
-const strictUtf8 = new TextDecoder("utf-8", { fatal: true })
-const utf8Of = (bytes: Uint8Array): Option.Option<string> => {
-	try {
-		return Option.some(strictUtf8.decode(bytes))
-	} catch {
-		return Option.none()
-	}
-}
 const isFileMountPath = Schema.is(FileMountPath)
 const decodeResources = Schema.decodeUnknownEffect(SessionResources)
 
@@ -107,11 +92,8 @@ export const repositoryName = (url: string): string => url.slice(url.lastIndexOf
 export const makeSessionInputs = Effect.gen(function* () {
 	const agentVersionsByNumber = yield* AgentVersionByNumberView
 	const memoryStores = yield* MemoryStore
-	const artifacts = yield* Artifact
 	const files = yield* File
-	const manifestAt = yield* ArtifactManifestAt
-	const pinnedArtifact = yield* PinnedArtifact
-	const skills = yield* SkillReader
+	const { artifactVersion, inspectSkill } = yield* makeArtifactInputs
 	const digest = yield* Digest.Digest
 	const agents = yield* Agent
 	const environments = yield* Environment
@@ -251,69 +233,6 @@ export const makeSessionInputs = Effect.gen(function* () {
 			return { agent_version: pinned, text, machine: machineText }
 		})
 
-	const artifactVersion = Effect.fn(function* (wanted: {
-		readonly artifact_id: ArtifactId
-		readonly version?: number
-	}) {
-		const artifact = yield* artifacts.get(wanted.artifact_id)
-		if (artifact.status !== "active") {
-			return yield* reject(404, `Artifact ${wanted.artifact_id} not found.`)
-		}
-		const version = wanted.version ?? artifact.version
-		if (version > artifact.version) {
-			return yield* reject(404, `Artifact ${wanted.artifact_id} has no version ${version}.`)
-		}
-		const manifest = yield* manifestAt(wanted.artifact_id, artifact, version).pipe(
-			Effect.catchTag("ArtifactVersionNotReady", () =>
-				reject(503, "Timed out waiting for view consistency."),
-			),
-		)
-		if (manifest === null) {
-			return yield* reject(404, `Artifact ${wanted.artifact_id} not found.`)
-		}
-		return {
-			artifact_id: wanted.artifact_id,
-			version,
-			manifest,
-			name: artifact.name,
-		}
-	})
-
-	const skillOf = Effect.fn(
-		function* (pinned: { readonly artifact_id: ArtifactId; readonly manifest: string }) {
-			const invalid = (reason: string) =>
-				reject(400, `Artifact ${pinned.artifact_id} is not a skill: ${reason}.`)
-			const gone = reject(404, `Artifact ${pinned.artifact_id} not found.`)
-			const manifest = yield* stored(pinnedArtifact.manifest(pinned.artifact_id, pinned.manifest))
-			if (manifest === null) {
-				return yield* gone
-			}
-			const file = manifest.files.find(({ path }) => path === SKILL_FILE)
-			if (file === undefined) {
-				return yield* invalid(`it has no ${SKILL_FILE} at its root`)
-			}
-			if (file.size > MAX_SKILL_FILE_BYTES) {
-				return yield* invalid(
-					`its ${SKILL_FILE} is ${file.size} bytes; the limit is ${MAX_SKILL_FILE_BYTES}`,
-				)
-			}
-			const bytes = yield* stored(pinnedArtifact.blob(pinned.artifact_id, file.sha256))
-			if (bytes === null) {
-				return yield* gone
-			}
-			const markdown = Option.getOrUndefined(utf8Of(bytes))
-			if (markdown === undefined) {
-				return yield* invalid(`its ${SKILL_FILE} is not UTF-8 text`)
-			}
-			const read = yield* skills.read(markdown)
-			if (!read.ok) {
-				return yield* invalid(read.message)
-			}
-			return { name: read.name, description: read.description }
-		},
-		Effect.catchTag("ArtifactBytesMissing", () => reject(500, "Failed to load artifact files.")),
-	)
-
 	const resolveResource = Effect.fn(function* (
 		resource: CreateSessionResource,
 		purpose?: "automation-create",
@@ -365,7 +284,14 @@ export const makeSessionInputs = Effect.gen(function* () {
 				...resource,
 				artifact_id: ArtifactId.make(resource.artifact_id),
 			})
-			const { name, description } = yield* skillOf(pinned)
+			const reading = yield* inspectSkill(pinned)
+			if (!reading.ok) {
+				return yield* reject(
+					400,
+					`Artifact ${pinned.artifact_id} is not a skill: ${reading.message}.`,
+				)
+			}
+			const { name, description } = reading
 			return {
 				...pinned,
 				type: resource.type,

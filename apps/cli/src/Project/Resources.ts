@@ -33,6 +33,7 @@ import {
 import { environmentMetadata, materializeEnvironmentConfig } from "@checkfu/sdk/EnvironmentDefaults"
 import {
 	AgentId,
+	ArtifactId,
 	AutomationId,
 	DEFAULT_AUTOMATION_GRAPH,
 	EnvironmentId,
@@ -40,7 +41,10 @@ import {
 	VaultId,
 } from "@checkfu/sdk/Schemas"
 import type { AutomationNodes, MemoryStoreSnapshot, ResourceMetadata } from "@checkfu/sdk/Schemas"
+import * as Cache from "effect/Cache"
+import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
 import * as Option from "effect/Option"
 import * as HttpClientError from "effect/http/HttpClientError"
 import * as Schedule from "effect/Schedule"
@@ -285,24 +289,65 @@ export const automationDependencyIds = (body: {
 	}),
 ]
 
-export const pinAutomationAgent = (api: CheckfuClient["api"], definition: Definition) => {
-	if (definition.kind !== "automation" || typeof definition.body.agent !== "string") {
-		return Effect.succeed(definition)
-	}
-	const { agent } = definition.body
-	return api.agents.get({ params: { agent_id: AgentId.make(agent) }, query: {} }).pipe(
-		Effect.mapBoth({
-			onSuccess: (resource): Definition => ({
-				...definition,
-				body: {
-					...definition.body,
-					agent: { type: "agent", id: resource.id, version: resource.version },
-				},
-			}),
-			onFailure: formatClientError,
-		}),
-	)
-}
+export const makeAutomationAgentPinResolver = (api: CheckfuClient["api"], capacity: number) =>
+	Effect.gen(function* () {
+		const pins = yield* Cache.makeWith(
+			(agent: string) =>
+				api.agents.get({ params: { agent_id: AgentId.make(agent) }, query: {} }).pipe(
+					Effect.mapBoth({
+						onSuccess: ({ id, version }) => ({ id, version }),
+						onFailure: formatClientError,
+					}),
+				),
+			{
+				capacity,
+				timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
+			},
+		)
+		return (definition: Definition) => {
+			if (definition.kind !== "automation" || typeof definition.body.agent !== "string") {
+				return Effect.succeed(definition)
+			}
+			return Cache.get(pins, definition.body.agent).pipe(
+				Effect.map((pin): Definition => ({
+					...definition,
+					body: { ...definition.body, agent: { type: "agent", ...pin } },
+				})),
+			)
+		}
+	})
+
+export const invalidAutomationSkill = (
+	api: CheckfuClient["api"],
+	definition: Extract<Definition, { kind: "automation" }>,
+) =>
+	Effect.gen(function* () {
+		for (const resource of definition.body.resources ?? []) {
+			if (resource.type !== "skill") {
+				continue
+			}
+			const { artifact_id, version } = resource
+			const inspection = yield* api.artifacts
+				.inspectSkill({
+					params: { artifact_id: ArtifactId.make(artifact_id) },
+					query: version === undefined ? {} : { version },
+				})
+				.pipe(
+					Effect.catch((error) =>
+						isApiErrorEnvelope(error) && error.error.type === "not_found_error"
+							? Effect.succeed(error.error.message)
+							: Effect.fail(formatClientError(error)),
+					),
+				)
+			if (typeof inspection === "string") {
+				return inspection
+			}
+			if (!inspection.ok) {
+				return `Artifact ${artifact_id} version ${inspection.version} cannot be mounted as a Skill because ${inspection.message}.`
+			}
+		}
+		return undefined
+	})
 
 export const listLiveAutomations = (api: CheckfuClient["api"]) =>
 	Effect.gen(function* () {

@@ -464,6 +464,156 @@ it("records outbound operations separately from inbound routes and envelope sche
 		])
 	}))
 
+it("detects inbound contract dictionaries without measuring their documentation", () =>
+	withInputs(async (root, sdk) => {
+		const stream = (encoding: string) => ({
+			"application/octet-stream": { "x-effect-stream": { encoding } },
+		})
+		const response = (type = "string", trace = "string", description = "Order response") => ({
+			description,
+			content: stream("uint8array"),
+			headers: {
+				description: { description, schema: { type, description } },
+				"X-Trace": { schema: { type: trace } },
+			},
+		})
+		const order = {
+			type: "object",
+			properties: {
+				description: { type: "string" },
+				id: { type: "string" },
+				date: { type: "string" },
+			},
+			dependentRequired: { description: ["id"] },
+			dependentSchemas: { description: { required: ["id"] } },
+		}
+		const writeApi = async (
+			inline: Schema.JsonObject = response(),
+			reusable: Schema.JsonObject = response(),
+			schema: Schema.JsonObject = order,
+			outbound = inline,
+		) => {
+			const operation = { responses: { "200": inline } }
+			await writeFile(
+				join(root, "openapi.json"),
+				JSON.stringify({
+					openapi: "3.1.0",
+					paths: {
+						"/orders": {
+							get: operation,
+							head: { responses: { "200": { $ref: "#/components/responses/Order" } } },
+						},
+					},
+					webhooks: { order: { post: { responses: { "200": outbound } } } },
+					components: {
+						responses: { Order: reusable },
+						schemas: { Order: schema },
+					},
+				}),
+			)
+			return collectContract(root, sdk)
+		}
+		const before = await writeApi()
+		const inlineLabels = ["~ HTTP GET /orders", "~ HTTP webhook operation POST order"]
+		expect.soft(diffContract(before, await writeApi(response("integer")))).toEqual(inlineLabels)
+		expect(diffContract(before, await writeApi(response("string", "integer")))).toEqual(
+			inlineLabels,
+		)
+		expect
+			.soft(diffContract(before, await writeApi(response(), response("integer"))))
+			.toEqual(["~ HTTP component responses/Order"])
+		expect(
+			diffContract(
+				before,
+				await writeApi(
+					response("string", "string", "New inline copy"),
+					response("string", "string", "New reusable copy"),
+				),
+			),
+		).toEqual([])
+		const writeInline = (schema: Schema.JsonObject) =>
+			writeApi(
+				{ ...response(), content: { "application/json": { schema } } },
+				response(),
+				order,
+				response(),
+			)
+		const inlineBefore = await writeInline(order)
+		for (const changed of [
+			{ ...order, dependentRequired: { description: ["date"] } },
+			{ ...order, dependentSchemas: { description: { required: ["date"] } } },
+			{ ...order, properties: { ...order.properties, id: { type: "integer" } } },
+		]) {
+			expect
+				.soft(diffContract(before, await writeApi(response(), response(), changed)))
+				.toEqual(["~ HTTP component schemas/Order"])
+			expect(diffContract(inlineBefore, await writeInline(changed))).toEqual(["~ HTTP GET /orders"])
+		}
+		expect(diffContract(before, await writeApi({ ...response(), content: stream("sse") }))).toEqual(
+			inlineLabels,
+		)
+		const link = (parameter: string, body: string) =>
+			writeApi({
+				...response(),
+				links: {
+					next: {
+						operationId: "getOrder",
+						parameters: { description: { description: parameter } },
+						requestBody: { description: body },
+					},
+				},
+			})
+		const linked = await link("before", "before")
+		expect(diffContract(linked, await link("after", "before"))).toEqual(inlineLabels)
+		expect(diffContract(linked, await link("before", "after"))).toEqual(inlineLabels)
+		for (const keyword of ["const", "default", "enum"]) {
+			const literal = (description: string) => {
+				const data = { headers: { description } }
+				const original = response()
+				return writeApi({
+					...original,
+					headers: {
+						...original.headers,
+						description: {
+							...original.headers.description,
+							schema: {
+								...original.headers.description.schema,
+								[keyword]: keyword === "enum" ? [data] : data,
+							},
+						},
+					},
+				})
+			}
+			expect(diffContract(await literal("before"), await literal("after"))).toEqual(inlineLabels)
+		}
+	}))
+
+it("preserves literal parameters in a reusable OpenAPI link", () =>
+	withInputs(async (root, sdk) => {
+		const snapshot = async (value: string, description: string) => {
+			await writeFile(
+				join(root, "openapi.json"),
+				JSON.stringify({
+					components: {
+						links: {
+							Next: {
+								operationId: "getOrder",
+								description,
+								parameters: { description: { description: value } },
+							},
+						},
+					},
+				}),
+			)
+			return collectContract(root, sdk)
+		}
+		const before = await snapshot("before", "Original copy")
+		expect(diffContract(before, await snapshot("after", "Original copy"))).toEqual([
+			"~ HTTP component links/Next",
+		])
+		expect(diffContract(before, await snapshot("before", "New copy"))).toEqual([])
+	}))
+
 it("tracks Node export condition and fallback order while sorting independent subpaths", () =>
 	withInputs(async (root, sdk) => {
 		const packageDir = join(root, "node_modules", "fixture-sdk")

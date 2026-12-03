@@ -459,7 +459,7 @@ it("keeps publication busy when the artifact is reopened in the same dashboard",
 	await flush(async () => {
 		await page.navigate("/artifacts")
 	})
-	await waitFor(() => expect(page.container.textContent).toContain("Versioned sets of files"))
+	await page.findByRole("heading", { level: 1, name: "Artifacts" })
 	await flush(async () => {
 		await page.navigate("/artifacts/art_1")
 	})

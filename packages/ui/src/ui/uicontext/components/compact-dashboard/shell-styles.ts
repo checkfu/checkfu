@@ -31,8 +31,13 @@ export const shellStyles = stylex.create({
 		display: "flex",
 		height: 36,
 		alignItems: "center",
+		justifyContent: "space-between",
+		gap: space.sm,
 		paddingInline: space.md,
 		gridColumn: "1",
+	},
+	navigationToggle: {
+		display: { default: "inline-flex", [screen.md]: "none" },
 	},
 	group: {
 		display: { default: "contents", [screen.md]: "flex" },
@@ -61,7 +66,7 @@ export const shellStyles = stylex.create({
 	},
 
 	nav: {
-		display: { default: "grid", [screen.md]: "flex" },
+		display: { default: "none", [screen.md]: "flex" },
 		flex: "1",
 		gridColumn: "1 / -1",
 		gridRow: "2",
@@ -69,6 +74,9 @@ export const shellStyles = stylex.create({
 		minWidth: 0,
 		gap: { default: space.xs, [screen.md]: space.md },
 		flexDirection: "column",
+	},
+	navOpen: {
+		display: { default: "grid", [screen.md]: "flex" },
 	},
 	footer: {
 		gridColumn: "2",

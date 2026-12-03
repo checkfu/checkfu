@@ -101,13 +101,34 @@ A published page can only access collections that `artifact.json` exposes to vis
 | `read`           | list, get        | nothing         | list, get         |
 | `write`          | list, get        | add             | everything        |
 
-In the page, load `_/data.js` and call `artifactData`:
+To record a visitor's response, give the link or publication `access: "write"` and set the collection's visitor permission to `"add"`. Load the relative `_/data.js` helper in the page and submit from a button click.
 
 ```html
+<button id="record-response" type="button">Record yes</button>
+<p id="response-status" role="status"></p>
 <script src="_/data.js"></script>
 <script>
-	artifactData.collection("responses").add({ choice: "yes" }, { key: crypto.randomUUID() })
+	const button = document.getElementById("record-response")
+	const responseStatus = document.getElementById("response-status")
+	let submission
+
+	button.addEventListener("click", async () => {
+		if (button.disabled) return
+		button.disabled = true
+		responseStatus.textContent = "Saving your response…"
+
+		try {
+			submission ??= { data: { choice: "yes" }, key: crypto.randomUUID() }
+			await artifactData.collection("responses").add(submission.data, { key: submission.key })
+			responseStatus.textContent = "Response saved."
+		} catch {
+			responseStatus.textContent = "Could not confirm your response. Retry on this page."
+			button.disabled = false
+		}
+	})
 </script>
 ```
+
+If the reply is lost, retry in the same open page. The example keeps the response and its key in memory for that retry. Closing or reloading the page clears them.
 
 See [Limits](/reference/limits#artifacts) for file, version, and database caps, or [Create an artifact](/api-reference/artifacts/create-an-artifact) for all options.

@@ -145,6 +145,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"artifacts", "delete">,
 		EndpointJsonBody<"artifacts", "delete">
 	>
+	readonly "artifacts.inspectSkill": OperationShape<
+		EndpointParams<"artifacts", "inspectSkill">,
+		RelaxOptionalProps<EndpointQuery<"artifacts", "inspectSkill">>,
+		RequestBody<"artifacts", "inspectSkill">,
+		EndpointSuccess<"artifacts", "inspectSkill">,
+		EndpointJsonSuccess<"artifacts", "inspectSkill">,
+		EndpointJsonBody<"artifacts", "inspectSkill">
+	>
 	readonly "artifacts.list": OperationShape<
 		EndpointParams<"artifacts", "list">,
 		RelaxOptionalProps<EndpointQuery<"artifacts", "list">>,
@@ -1956,6 +1964,50 @@ export class EffectArtifactsResource {
 		)
 	}
 
+	/** Check whether an artifact version can be mounted as a skill in a session or automation. Omit version to inspect the current version. The result includes the version checked and either the skill's name and description or the rejection reason. */
+	inspectSkill(
+		artifactId: PathParam<"artifacts", "inspectSkill", "artifact_id">,
+		params: RelaxOptionalProps<EndpointQuery<"artifacts", "inspectSkill">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"artifacts", "inspectSkill">>, CheckfuSdkError>
+	inspectSkill(
+		artifactId: PathParam<"artifacts", "inspectSkill", "artifact_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"artifacts", "inspectSkill">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"artifacts", "inspectSkill">, CheckfuSdkError>
+	inspectSkill(
+		artifactId: PathParam<"artifacts", "inspectSkill", "artifact_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"artifacts", "inspectSkill">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"artifacts", "inspectSkill">
+		| WithResponse<EndpointSuccess<"artifacts", "inspectSkill">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("artifacts", "inspectSkill", { artifact_id: artifactId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("artifacts.inspectSkill", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.artifacts.inspectSkill",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.artifacts.inspectSkill({
+									params: pathParams,
+									query: params?.["version"] === undefined ? {} : { version: params?.["version"] },
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
 	/** List artifacts in creation order, oldest first by default, each with the size of its latest version but not its files; retrieve an artifact for those. Deleted artifacts never appear. */
 	list(
 		params: RelaxOptionalProps<EndpointQuery<"artifacts", "list">> | undefined,
@@ -3657,6 +3709,7 @@ export class EffectFilesResource {
 							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
 							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
 							...(params?.["order"] === undefined ? {} : { order: params["order"] }),
+							...(params?.["filename"] === undefined ? {} : { filename: params["filename"] }),
 						},
 						responseMode: "decoded-and-response",
 					}),
@@ -7398,6 +7451,20 @@ export class ArtifactsResource {
 	): APIPromise<EndpointJsonSuccess<"artifacts", "delete">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectArtifactsResource(effectRuntime).delete(artifactId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Check whether an artifact version can be mounted as a skill in a session or automation. Omit version to inspect the current version. The result includes the version checked and either the skill's name and description or the rejection reason. */
+	inspectSkill(
+		artifactId: PathParam<"artifacts", "inspectSkill", "artifact_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"artifacts", "inspectSkill">>,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"artifacts", "inspectSkill">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectArtifactsResource(effectRuntime).inspectSkill(artifactId, params, {
 				...effectOpts,
 				withResponse: true,
 			}),

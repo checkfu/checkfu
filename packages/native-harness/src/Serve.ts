@@ -7,6 +7,7 @@ import { runCodexStep } from "./Codex.ts"
 import { runAntigravityStep } from "./Antigravity.ts"
 import { runGrokStep } from "./Grok.ts"
 import {
+	encodeNativeStepResult,
 	isNativeEngineFailure,
 	MAX_NATIVE_REQUEST_BYTES,
 	NATIVE_HARNESS_PORT,
@@ -14,9 +15,9 @@ import {
 	NativeEngineFailure,
 	NATIVE_RELAY_ORIGIN,
 	NativeStepRequest,
-	NativeStepResult,
 	nativeToolAliases,
 } from "./Protocol.ts"
+import type { NativeStepResult } from "./Protocol.ts"
 import { remoteTranscript } from "./Transcript.ts"
 
 const controlToken = process.env["CHECKFU_NATIVE_CONTROL_TOKEN"]
@@ -32,7 +33,6 @@ const authorised = (request: IncomingMessage) => {
 const parseRequest = Schema.decodeUnknownSync(Schema.fromJsonString(NativeStepRequest), {
 	onExcessProperty: "error",
 })
-const encodeResult = Schema.encodeExit(Schema.fromJsonString(NativeStepResult))
 
 const readRequest = async (request: IncomingMessage) => {
 	const chunks: Array<Buffer> = []
@@ -142,7 +142,7 @@ const server = createServer((request, response) => {
 		lastStep = step.results.length
 		const result = await runStep(step, signal)
 		signal.throwIfAborted()
-		const encoding = encodeResult(result)
+		const encoding = encodeNativeStepResult(result)
 		if (encoding._tag === "Failure") {
 			throw new NativeEngineFailure({ reason: "invalid_result" })
 		}

@@ -1,4 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
+import { MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory/MemoryTypes"
 import type * as Context from "effect/Context"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
@@ -8,7 +9,7 @@ import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import { placedStub } from "../../src/Placement.ts"
 import { makeMemoryMount } from "../../src/Workspace/MemoryMount.ts"
 import { makeSessionMemory } from "../../src/Workspace/SessionMemory.ts"
-import type { PendingReceipts } from "../../src/Workspace/SessionMemory.ts"
+import type { MemoryByteRange, PendingReceipts } from "../../src/Workspace/SessionMemory.ts"
 import { MAX_TOOL_ARTIFACT_FILES } from "../../src/Workspace/SessionArtifactTool.ts"
 import {
 	MAX_OUTPUT_ENTRIES,
@@ -134,6 +135,7 @@ const memoryDirectories = async (
 			stat: async (_name, path) =>
 				path === "/note.md" || path === "/team/inside.md" ? { size: 3, updated_at: 1 } : null,
 			read: async () => null,
+			readRange: async () => null,
 			write: async () => {
 				writes += 1
 				throw new Error("mkdir tried to write a memory")
@@ -186,11 +188,103 @@ const memoryDirectories = async (
 }
 export type MemoryDirectoriesSample = Awaited<ReturnType<typeof memoryDirectories>>
 
+const readBytes = async (stream: ReadableStream<Uint8Array>) =>
+	Array.from(new Uint8Array(await new Response(stream).arrayBuffer()))
+
+const memoryRange = async (
+	storage: Context.Service.Shape<typeof Cloudflare.DurableObjectState>["raw"]["storage"],
+) => {
+	const { Workspace } = await import("@cloudflare/computer")
+	const size = MAX_MEMORY_CONTENT_BYTES
+	const content = new TextEncoder().encode("a".repeat(size - 2) + "é")
+	const ownerRequests: Array<{ path: string; range: MemoryByteRange }> = []
+	const memory = makeSessionMemory(
+		{
+			mounts: async () => [{ name: "notes", access: "read_only" }],
+			list: async () => [],
+			stat: async () => {
+				throw new Error("A range read must carry its own stat")
+			},
+			read: async () => {
+				throw new Error("A range read must not fetch full content")
+			},
+			readRange: async (_name, path, range) => {
+				ownerRequests.push({ path, range })
+				if (path !== "/large.md") {
+					return path === "/busy.md" ? "busy" : null
+				}
+				const offset = Math.min(range.offset, size)
+				return {
+					bytes: content.slice(offset, offset + (range.length ?? size)),
+					offset,
+					size,
+					updated_at: 42,
+				}
+			},
+			write: async () => {
+				throw new Error("The fixture is read-only")
+			},
+			remove: async () => {
+				throw new Error("The fixture is read-only")
+			},
+		},
+		{ get: () => undefined, put: () => {} },
+	)
+	const mount = makeMemoryMount(memory)
+	const { fs } = new Workspace({ storage, mounts: { "/mnt/memory": mount } })
+	const read = async (path: string, offset: number, length: number) => {
+		try {
+			return await readBytes(
+				await fs.readFile(`/mnt/memory/notes/${path}`, {
+					byteOffset: offset,
+					byteLength: length,
+				}),
+			)
+		} catch (error) {
+			if (typeof error === "object" && error !== null && "code" in error) {
+				return String(error.code)
+			}
+			throw error
+		}
+	}
+	const tail = await read("large.md", size - 1, 1)
+	const middle = await read("large.md", size - 3, 2)
+	const zero = await read("large.md", 3, 0)
+	const past = await read("large.md", size + 1, 1)
+	const missing = await read("missing.md", size + 1, 1)
+	const busy = await read("busy.md", size + 1, 1)
+
+	const emitted = await mount.readFile("notes/large.md", {
+		range: { offset: size - 1, length: 1 },
+	})
+	return {
+		ownerRequests,
+		tail,
+		middle,
+		zero,
+		past,
+		missing,
+		busy,
+		emitted:
+			emitted === null
+				? null
+				: {
+						offset: emitted.offset,
+						size: emitted.stat.size,
+						mtime: emitted.stat.mtime,
+						bytes: await readBytes(emitted.body),
+					},
+	}
+}
+
+export type MemoryRangeSample = Awaited<ReturnType<typeof memoryRange>>
+
 class StoredCaptureFixture extends Cloudflare.DurableObject<StoredCaptureFixture>()(
 	"StoredCaptureFixture",
 	Effect.map(Cloudflare.DurableObjectState, ({ raw }) =>
 		Effect.succeed({
 			memoryDirectories: () => Effect.promise(() => memoryDirectories(raw.storage)),
+			memoryRange: () => Effect.promise(() => memoryRange(raw.storage)),
 			measure: (limit: number, width: number, pending: number) =>
 				Effect.promise(() => measure(raw.storage, limit, width, pending)),
 			inspectBudget: () => Effect.promise(() => inspectBudget(raw.storage)),
@@ -226,6 +320,11 @@ export default StoredCaptureTestWorker.make(
 				if (path === "/memory-directories") {
 					return HttpServerResponse.jsonUnsafe(
 						yield* fixture(SecureRandom.uuidV4Unsafe()).memoryDirectories(),
+					)
+				}
+				if (path === "/memory-range") {
+					return HttpServerResponse.jsonUnsafe(
+						yield* fixture(SecureRandom.uuidV4Unsafe()).memoryRange(),
 					)
 				}
 				const [, budget, width, pending] = path.split("/").map(Number)

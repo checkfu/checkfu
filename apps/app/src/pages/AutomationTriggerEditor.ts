@@ -1,3 +1,4 @@
+import { automationWrites } from "../resource-writes-api.ts"
 import {
 	AUTOMATION_PLATFORM_EVENTS,
 	AutomationPlatformTrigger,
@@ -11,7 +12,7 @@ import { sx } from "@checkfu/ui/sx"
 import { Command, Component, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Effect, Option, Schema } from "effect"
-import { checkfu, errorMessage } from "../api.ts"
+import { errorMessage } from "../api.ts"
 import { GetAutomation } from "../effect-ui/AutomationReads.ts"
 
 const EventName = AutomationPlatformTrigger.fields.event
@@ -67,7 +68,7 @@ class SaveTriggers extends Command.Service<SaveTriggers>()("dashboard/SaveAutoma
 	static readonly layer = this.toLayer(({ id, revision, triggers, polling }) =>
 		Effect.promise(async () => {
 			try {
-				await checkfu.automations.update(id, { revision, platform_triggers: triggers, polling })
+				await automationWrites.update(id, { revision, platform_triggers: triggers, polling })
 				return Message.Saved({ error: null })
 			} catch (error) {
 				return Message.Saved({ error: errorMessage(error) })

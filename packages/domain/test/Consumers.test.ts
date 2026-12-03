@@ -105,6 +105,11 @@ const SOURCES = [
 	},
 	{
 		name: "Listing",
+		version: 8,
+		from: ["Agent", "Artifact", "Automation", "Environment", "File", "MemoryStore", "Session"],
+	},
+	{
+		name: "Listing",
 		version: 9,
 		from: [
 			"Agent",
@@ -134,6 +139,20 @@ const SOURCES = [
 	{
 		name: "Listing",
 		version: 11,
+		from: [
+			"Agent",
+			"Artifact",
+			"Automation",
+			"AutomationRunControl",
+			"Environment",
+			"File",
+			"MemoryStore",
+			"Session",
+		],
+	},
+	{
+		name: "Listing",
+		version: 12,
 		from: [
 			"Agent",
 			"Artifact",

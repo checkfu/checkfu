@@ -48,6 +48,7 @@ export const startScriptedMcpServer = async (
 		readonly protocolVersion?: string
 		readonly stream?: "held" | "ping" | "silent"
 		readonly callContent?: ReadonlyArray<unknown>
+		readonly authorize?: (authorization: string | undefined) => boolean
 	} = {},
 ): Promise<ScriptedMcpServer> => {
 	const methods: Array<string> = []
@@ -186,9 +187,13 @@ export const startScriptedMcpServer = async (
 				return
 			}
 			const authorization = request.headers.authorization
+			authorizations.push(authorization)
+			if (options.authorize?.(authorization) === false) {
+				response.writeHead(401).end()
+				return
+			}
 			const token = authorization?.startsWith("Bearer ") === true ? authorization.slice(7) : ""
 			tokens.push(authorization === undefined ? undefined : token)
-			authorizations.push(authorization)
 			const message = JSON.parse(await readBody(request)) as Message
 			if (message.method === undefined) {
 				answers.get(String(message.id))?.()

@@ -7,6 +7,72 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
+	"changes the painted dashboard palette and keeps the selected theme after reload",
+	{ timeout: 45_000, tags: ["acceptance", "browser-dashboard-theme"] },
+	async () => {
+		assert.ok(chrome, "Set CHROME_PATH to verify the production dashboard palette.")
+		await withDashboard(
+			async () => Response.json({ data: [], next_page: null }),
+			(origin) =>
+				withChrome(chrome, async (browser) => {
+					const { evaluate, send } = browser
+					const palette = () =>
+						evaluate<{ background: string; sidebar: string; text: string } | null>(`(() => {
+							const sidebar = document.querySelector("aside")
+							if (!sidebar) return null
+							const body = getComputedStyle(document.body)
+							return { background: body.backgroundColor, sidebar: getComputedStyle(sidebar).backgroundColor, text: body.color }
+						})()`)
+					const seeFooterIcons = (theme: "dark" | "light") =>
+						until(
+							() =>
+								evaluate<boolean>(`(() => {
+							const controls = document.querySelectorAll('button[aria-label="Switch to ${theme} theme"], button[aria-label="Sign out"]')
+							return controls.length === 2 && [...controls].every(control => {
+								const bounds = control.querySelector('svg')?.getBBox()
+								return bounds?.width > 0 && bounds.height > 0
+							})
+						})()`),
+							"the theme and sign-out controls have painted icons",
+						)
+					const switchTheme = (theme: string) =>
+						evaluate(
+							`document.querySelector(${JSON.stringify(`button[aria-label="Switch to ${theme} theme"]`)}).click()`,
+						)
+
+					await send("Page.navigate", { url: origin + "/sessions" })
+					await enterDashboardKey(browser, "ck_dashboard_auth_fixture")
+					await evaluate(`document.querySelector('button[type="submit"]').click()`)
+					const light = await until(palette, "the signed-in light palette")
+					await seeFooterIcons("dark")
+					await switchTheme("dark")
+					const dark = await until(async () => {
+						const current = await palette()
+						return current !== null &&
+							current.background !== light.background &&
+							current.sidebar !== light.sidebar &&
+							current.text !== light.text
+							? current
+							: undefined
+					}, "dark page, sidebar and text colors")
+					await send("Page.reload")
+					await until(
+						async () => JSON.stringify(await palette()) === JSON.stringify(dark),
+						"the saved dark colors after reloading the dashboard",
+					)
+					await seeFooterIcons("light")
+					await switchTheme("light")
+					await until(
+						async () => JSON.stringify(await palette()) === JSON.stringify(light),
+						"the original light colors after switching back",
+					)
+				}),
+			"ck_dashboard_auth_fixture",
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
 	"handles deep links and preserves a draft while checking dashboard access in Chrome",
 	{ timeout: 75_000, tags: ["acceptance", "browser-dashboard-auth"] },
 	async () => {

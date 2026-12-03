@@ -11,7 +11,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"authors recurring and one-time schedules and follows an on-demand run",
+	"defaults to on demand, verifies workspace selection, and authors recurring and one-time schedules",
 	{ timeout: 75_000, tags: ["acceptance", "browser-automation-preview"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to verify the schedule in Chrome")
@@ -144,6 +144,14 @@ it.skipIf(!required && !chrome)(
 									expect(rows.every(({ label }) => label.includes("9:00"))).toBe(true)
 									return rows.map(({ at }) => at)
 								}
+								const newAutomation = () =>
+									until(
+										() =>
+											evaluate<string | undefined>(
+												String.raw`location.pathname.match(/^\/automations\/(auto_[^/]+)$/u)?.[1]`,
+											),
+										"the newly saved automation",
+									)
 
 								const savedAutomation = async () => {
 									const id = await until(
@@ -165,8 +173,19 @@ it.skipIf(!required && !chrome)(
 										document.querySelector('a[href="' + path + '"][target="_blank"]') !== null)`),
 									"both setup links to open alongside the automation draft",
 								)
+								expect(
+									await evaluate<string>(
+										`document.querySelector('[aria-label="Trigger"] button[aria-pressed="true"]')?.textContent.trim()`,
+									),
+								).toBe("On demand")
+								expect(
+									await evaluate<boolean>(
+										`document.querySelector('#automation-expression, #automation-timezone, [aria-label="Next scheduled times"]') === null`,
+									),
+								).toBe(true)
 								await fill("Name", "Daily reading list")
 								await fill("Message", "Review the reading list.")
+								await click("On a schedule")
 								await fill("Schedule", "0 9 * * *")
 								await fill("Timezone", "America/Phoenix")
 								await upcoming(phoenix)
@@ -224,8 +243,8 @@ it.skipIf(!required && !chrome)(
 								)
 								await click("Refresh choices")
 								await click("Create automation")
-								const saved = await savedAutomation()
-								const { id } = saved
+								const id = await newAutomation()
+								const saved = await client.automations.retrieve(id)
 								expect(saved).toMatchObject({
 									name: "Daily reading list",
 									agent: { id: agent.id, version: agent.version },
@@ -243,6 +262,13 @@ it.skipIf(!required && !chrome)(
 									timezone: "America/New_York",
 								})
 								expect(saved.upcoming_runs_at).toEqual(shown)
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.querySelector('[aria-label="Automation configuration"] code')?.textContent === "30 0 9 * * *"`,
+										),
+									"the exact six-field expression for the custom schedule",
+								)
 								await until(
 									() =>
 										evaluate<boolean>(
@@ -294,6 +320,27 @@ it.skipIf(!required && !chrome)(
 									timezone: "America/New_York",
 								})
 								expect(weekly.upcoming_runs_at).toEqual(mondays)
+								const weeklySummary = "Every Monday at 08:30"
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+										const configuration = document.querySelector('[aria-label="Automation configuration"]')
+										return configuration?.textContent.includes(${JSON.stringify(weeklySummary)}) &&
+											configuration.textContent.includes('America/New_York') &&
+											configuration.querySelector('code')?.textContent === '30 8 * * 1'
+									})()`),
+									"the weekly schedule in plain language with its zone and exact expression",
+								)
+								await send("Page.navigate", { url: origin + "/automations" })
+								await until(
+									() =>
+										evaluate<boolean>(`[...document.querySelectorAll('main tbody tr')].some(row =>
+										row.querySelector('a')?.getAttribute('href') === ${JSON.stringify(`/automations/${id}`)} &&
+										row.textContent.includes(${JSON.stringify(weeklySummary)}) &&
+										row.textContent.includes('America/New_York'))`),
+									"the same schedule at a glance in the Automations list",
+								)
+								await send("Page.navigate", { url: `${origin}/automations/${id}` })
 
 								await click("Edit")
 								const reopened = await until(
@@ -317,7 +364,7 @@ it.skipIf(!required && !chrome)(
 								expect(revised.agent).toEqual(saved.agent)
 								expect(revised.environment_id).toBe(saved.environment_id)
 
-								const runFilter = '[aria-label="Filter runs by status"]'
+								const runFilter = '[aria-label="Run status"]'
 								const filteredReads = () =>
 									apiRequests.filter((request) => {
 										const { pathname, searchParams } = new URL(request.url)
@@ -360,7 +407,7 @@ it.skipIf(!required && !chrome)(
 									await evaluate<string>(
 										`document.querySelector(${JSON.stringify(runFilter)}).value`,
 									),
-								).toBe("")
+								).toBe("all")
 
 								await send("Page.navigate", { url: origin + "/automations/new" })
 								await fill("Name", "One-time reading list")
@@ -408,6 +455,54 @@ it.skipIf(!required && !chrome)(
 									const read = await client.automations.retrieve(oneTime.id)
 									return read.schedule === null && read.revision > exhausted.revision
 								}, "removing a one-time schedule")
+
+								const otherAgent = await client.waitForPending(
+									await client.agents.create({ name: "Meeting recap helper", model: "fixture" }),
+								)
+								const otherEnvironment = await client.waitForPending(
+									await client.environments.create({ name: "Review workspace" }),
+								)
+								const writesBeforeWorkspaceChoice = writes().length
+								await send("Page.navigate", { url: origin + "/automations/new" })
+								await fill("Name", "Reading follow-up")
+								await fill("Message", "Find three useful follow-up readings.")
+								await until(
+									() =>
+										evaluate<boolean>(`['agent', 'environment'].every(kind =>
+										document.getElementById('workspace-' + kind)?.options.length === 3)`),
+									"both workspace choices in each picker",
+								)
+								const selectedWorkspace = () =>
+									evaluate<{ agent: string; environment: string }>(`({
+									agent: document.getElementById('workspace-agent').value,
+									environment: document.getElementById('workspace-environment').value,
+								})`)
+								const saveDisabled = () =>
+									evaluate<boolean>(`[...document.querySelectorAll('main button')]
+									.some(button => button.textContent.trim() === 'Create automation' && button.disabled)`)
+								expect(await selectedWorkspace()).toEqual({ agent: "", environment: "" })
+								expect(await saveDisabled()).toBe(true)
+								const chooseWorkspace = (kind: "agent" | "environment", id: string) =>
+									evaluate(`(() => {
+										const select = document.getElementById(${JSON.stringify("workspace-" + kind)})
+										select.value = ${JSON.stringify(id)}
+										select.dispatchEvent(new Event('change', { bubbles: true }))
+									})()`)
+								await chooseWorkspace("agent", otherAgent.id)
+								expect(await saveDisabled()).toBe(true)
+								expect(writes()).toHaveLength(writesBeforeWorkspaceChoice)
+								await chooseWorkspace("environment", otherEnvironment.id)
+								await click("Create automation")
+								const defaultId = await newAutomation()
+								expect(await client.automations.retrieve(defaultId)).toMatchObject({
+									name: "Reading follow-up",
+									agent: { id: otherAgent.id, version: otherAgent.version },
+									environment_id: otherEnvironment.id,
+									schedule: null,
+									upcoming_runs_at: [],
+								})
+								expect((await client.automations.runs.list(defaultId)).data).toEqual([])
+								expect(writes()).toHaveLength(writesBeforeWorkspaceChoice + 1)
 							}),
 						)
 					})

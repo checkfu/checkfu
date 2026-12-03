@@ -5,11 +5,12 @@ import { shellStyles } from "@checkfu/ui/shell-styles"
 import { sx } from "@checkfu/ui/sx"
 import { STORAGE_KEY } from "@checkfu/ui/theme-script"
 import { Command, Component, Head, Query, Router, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { errorMessage, signedIn, signOut } from "../api.ts"
+import navigationIcons from "../dashboard-navigation.svg?no-inline"
 import type { CatalogKind } from "../pages/Catalog.ts"
 import { artifactSearch } from "../page-search.ts"
 import { returnTo, signInSearch } from "../return-to.ts"
@@ -72,6 +73,13 @@ const VaultDetail = Component.lazy("VaultDetail", () =>
 	import("../pages/VaultDetail.ts").then(({ VaultDetail }) => VaultDetail),
 )
 
+const FileLibrary = Component.lazy("FileLibrary", () =>
+	import("../pages/FileLibrary.ts").then(({ FileLibrary }) => FileLibrary),
+)
+const NewArtifact = Component.lazy("NewArtifact", () =>
+	import("../pages/NewArtifact.ts").then(({ NewArtifact }) => NewArtifact),
+)
+
 const ArtifactOutlet = Component.lazy("ArtifactOutlet", () =>
 	import("../pages/Artifact.ts").then(({ ArtifactOutlet }) => ArtifactOutlet),
 )
@@ -92,27 +100,34 @@ const NewEnvironment = Component.lazy("NewEnvironment", () =>
 )
 
 const Theme = Schema.Literals(["light", "dark"])
+const SessionCheck = Schema.Struct({ visit: Schema.Int, signedIn: Schema.Boolean })
+const NavigationToggle = Html.ref("Dashboard.navigationToggle", "button")
 
 const DashboardMessage = UiSchema.TaggedEnum({
 	ChangedRoute: { route: DashboardRoute },
-	CheckedSession: { signedIn: Schema.NullOr(Schema.Boolean) },
-	ChangedWebhookSetup: { pending: Schema.Boolean },
+	CheckedSession: { check: Schema.NullOr(SessionCheck) },
+	ChangedWebhookOperation: { path: Schema.String, pending: Schema.Boolean },
 	ClickedRetry: {},
 	ClickedSignOut: {},
 	SucceededSignOut: {},
 	FailedSignOut: { message: Schema.String },
 	ClickedTheme: {},
+	ToggledNavigation: {},
+	ClosedNavigation: {},
 })
 
 class DashboardSession extends Query.Service<DashboardSession>()("dashboard/DashboardSession", {
 	args: { visit: Schema.Int },
-	success: Schema.Boolean,
+	success: SessionCheck,
 	error: Schema.String,
 	staleTime: 0,
 	idleTimeToLive: 0,
 }) {
-	static readonly layer = this.toLayer(() =>
-		Effect.tryPromise({ try: signedIn, catch: errorMessage }),
+	static readonly layer = this.toLayer(({ visit }) =>
+		Effect.tryPromise({
+			try: async () => ({ visit, signedIn: await signedIn() }),
+			catch: errorMessage,
+		}),
 	)
 }
 
@@ -146,7 +161,6 @@ class ApplyTheme extends Command.Service<ApplyTheme>()("dashboard/ApplyTheme", {
 			const root = document.documentElement
 			root.classList.remove("light", "dark")
 			root.classList.add(theme)
-			root.style.colorScheme = theme
 			try {
 				localStorage.setItem(STORAGE_KEY, theme)
 			} catch {
@@ -168,47 +182,41 @@ class ReturnToSignIn extends Command.Service<ReturnToSignIn>()("dashboard/Return
 }
 
 const sidebar = [
-	{ href: "/sessions", title: "Sessions", glyph: "M4 5h16v10h-7l-4 4v-4H4z" },
-	{ href: "/agents", title: "Agents", glyph: "M8 4h8m-4 0v4M4 8h16v12H4zM8 12h.1m7.9 0h.1M8 16h8" },
+	{ href: "/sessions", title: "Sessions" },
+	{ href: "/agents", title: "Agents" },
 	{
 		href: "/environments",
 		title: "Environments",
-		glyph: "m12 3 9 5v8l-9 5-9-5V8zm0 9 9-4m-9 4-9-4m9 4v9",
 	},
 	{
 		href: "/automations",
 		title: "Automations",
-		glyph: "M5 5h14v14H5zM5 9h14M9 3v4m6-4v4m-3 4v3h3",
 	},
-	{ href: "/artifacts", title: "Artifacts", glyph: "M4 7v13h11M8 4h12v13H8zM11 8h6m-6 4h6" },
+	{ href: "/files", title: "Files" },
+	{ href: "/artifacts", title: "Artifacts" },
 	{
 		href: "/memory-stores",
 		title: "Memory",
-		glyph:
-			"M4 7v10c0 2 4 3 8 3s8-1 8-3V7M4 12c0 2 4 3 8 3s8-1 8-3M4 7c0-2 4-3 8-3s8 1 8 3-4 3-8 3-8-1-8-3z",
 	},
-	{ href: "/vaults", title: "Vaults", glyph: "M14 10a5 5 0 1 0-5 5H4v4h4v-2h3v-3m4-8h.01" },
+	{ href: "/vaults", title: "Vaults" },
 	{
 		href: "/integrations",
 		destination: hrefWith("/integrations", { view: "catalog" }),
 		title: "Integrations",
-		glyph: "M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0V8zm6 9v4",
 	},
 	{
 		href: "/webhooks",
 		title: "Webhooks",
-		glyph:
-			"M8 8h8m2 4-4 6m-4 0-4-6m5-6a2 2 0 1 1-4 0 2 2 0 0 1 4 0zm10 4a2 2 0 1 1-4 0 2 2 0 0 1 4 0zm-8 9a2 2 0 1 1-4 0 2 2 0 0 1 4 0z",
 	},
 ]
 
 const sidebarGroups = [
 	{ label: "Work", entries: sidebar.slice(0, 4) },
-	{ label: "Resources", entries: sidebar.slice(4, 7) },
-	{ label: "Connections", entries: sidebar.slice(7) },
+	{ label: "Resources", entries: sidebar.slice(4, 8) },
+	{ label: "Connections", entries: sidebar.slice(8) },
 ]
 const styles = stylex.create({ logo: { height: 22, width: "auto", display: "block" } })
-const icon = <M>(h: Html.H<M>, path: string) =>
+const icon = <M>(h: Html.H<M>, name: string) =>
 	h.svg
 		.attrs({
 			viewBox: "0 0 24 24",
@@ -220,7 +228,7 @@ const icon = <M>(h: Html.H<M>, path: string) =>
 			"aria-hidden": "true",
 			...sx(ui.icon),
 		})
-		.children(h.path.attr("d", path))
+		.children(h.use.attr("href", navigationIcons + "#" + name))
 
 const kindByRoute = {
 	Agents: "agents",
@@ -250,10 +258,11 @@ export const Dashboard = Html.component({
 		theme: Theme,
 		visit: Schema.Int,
 		authorized: Schema.Boolean,
-		webhookSetup: Schema.Literals(["idle", "pending", "checking"]),
+		webhookOperation: Schema.Literals(["idle", "pending", "checking"]),
 		sessionEnded: Schema.Boolean,
 		visitedArtifact: Schema.Boolean,
 		signOutError: Schema.NullOr(Schema.String),
+		navigationOpen: Schema.Boolean,
 	}),
 	message: DashboardMessage,
 	restore: false,
@@ -266,7 +275,7 @@ export const Dashboard = Html.component({
 			restore: false,
 			onChange: (result) =>
 				DashboardMessage.CheckedSession({
-					signedIn: AsyncResult.isSuccess(result) && !result.waiting ? result.value : null,
+					check: AsyncResult.isSuccess(result) && !result.waiting ? result.value : null,
 				}),
 		},
 	},
@@ -277,10 +286,11 @@ export const Dashboard = Html.component({
 			theme: props.theme,
 			visit: 0,
 			authorized: false,
-			webhookSetup: "idle",
+			webhookOperation: "idle",
 			sessionEnded: false,
 			visitedArtifact: props.route._tag === "ArtifactDetail",
 			signOutError: null,
+			navigationOpen: false,
 		}),
 		subscriptions: ({ model }) => [
 			Router.subscription(DashboardRoute, model.route, (route) =>
@@ -291,48 +301,51 @@ export const Dashboard = Html.component({
 			Head.title(route._tag === "SignIn" ? "Sign in · Checkfu" : "Checkfu"),
 		],
 		update: {
-			ChangedRoute: ($, { route }) =>
-				$.evolve({
+			ChangedRoute: ($, { route }) => {
+				const samePath = DashboardRoute.printPath(route) === DashboardRoute.printPath($.model.route)
+				return $.evolve({
 					route,
-					visit:
-						DashboardRoute.printPath(route) === DashboardRoute.printPath($.model.route)
-							? $.model.visit
-							: $.model.visit + 1,
+					visit: samePath ? $.model.visit : $.model.visit + 1,
 					sessionEnded: false,
-					webhookSetup: route._tag === "Webhooks" ? $.model.webhookSetup : "idle",
+					webhookOperation: samePath ? $.model.webhookOperation : "idle",
 					visitedArtifact: $.model.visitedArtifact || route._tag === "ArtifactDetail",
-				}),
-			CheckedSession: ($, { signedIn }) => {
-				if ($.model.route._tag === "SignIn" || signedIn === null) {
+					navigationOpen: false,
+				})
+			},
+			CheckedSession: ($, { check }) => {
+				if ($.model.route._tag === "SignIn" || check === null || check.visit !== $.model.visit) {
 					return $.model
 				}
-				if (!signedIn) {
-					if ($.model.route._tag === "Webhooks" && $.model.webhookSetup === "pending") {
+				if (!check.signedIn) {
+					if ($.model.webhookOperation === "pending") {
 						return $.evolve({ visitedArtifact: false })
 					}
-					return $.evolve({ authorized: false, webhookSetup: "idle", visitedArtifact: false }).run(
-						ReturnToSignIn.make(),
-					)
+					return $.evolve({
+						authorized: false,
+						webhookOperation: "idle",
+						visitedArtifact: false,
+					}).run(ReturnToSignIn.make())
 				}
 				const authorized = $.evolve({
 					authorized: true,
-					webhookSetup: $.model.webhookSetup === "checking" ? "idle" : $.model.webhookSetup,
+					webhookOperation:
+						$.model.webhookOperation === "checking" ? "idle" : $.model.webhookOperation,
 				})
 				return $.model.route._tag === "Home"
 					? authorized.run(Navigate.make({ href: "/sessions", replace: true }))
 					: authorized
 			},
-			ChangedWebhookSetup: ($, { pending }) => {
-				if ($.model.route._tag !== "Webhooks") {
+			ChangedWebhookOperation: ($, { path, pending }) => {
+				if (DashboardRoute.printPath($.model.route) !== path) {
 					return $.model
 				}
 				if (pending) {
-					return $.evolve({ webhookSetup: "pending" })
+					return $.evolve({ webhookOperation: "pending" })
 				}
-				const session = $.queries.session
-				return AsyncResult.isSuccess(session) && session.value && !session.waiting
-					? $.evolve({ webhookSetup: "idle" })
-					: $.evolve({ webhookSetup: "checking" }).run(ReloadSession.make({ visit: $.model.visit }))
+				return $.evolve({
+					webhookOperation: "checking",
+					visit: $.model.visit + 1,
+				})
 			},
 			ClickedRetry: ($) => $.run(ReloadSession.make({ visit: $.model.visit })),
 			ClickedSignOut: ($) =>
@@ -340,7 +353,7 @@ export const Dashboard = Html.component({
 			SucceededSignOut: ($) =>
 				$.evolve({
 					authorized: false,
-					webhookSetup: "idle",
+					webhookOperation: "idle",
 					sessionEnded: true,
 					visitedArtifact: false,
 				}).run(Navigate.make({ href: "/sign-in", replace: true })),
@@ -349,10 +362,25 @@ export const Dashboard = Html.component({
 				const theme = $.model.theme === "dark" ? "light" : "dark"
 				return $.evolve({ theme }).run(ApplyTheme.make({ theme }))
 			},
+			ToggledNavigation: ($) => $.evolve({ navigationOpen: !$.model.navigationOpen }),
+			ClosedNavigation: ($) =>
+				$.evolve({ navigationOpen: false }).run(
+					HtmlCommand.focus(NavigationToggle, () => Component.noop),
+				),
 		},
 		view: (
 			h,
-			{ route, theme, authorized, webhookSetup, sessionEnded, signOutError, visitedArtifact },
+			{
+				route,
+				theme,
+				visit,
+				authorized,
+				webhookOperation,
+				sessionEnded,
+				signOutError,
+				visitedArtifact,
+				navigationOpen,
+			},
 		) => {
 			const fallback = (result: AsyncResult.AsyncResult<unknown, unknown>) =>
 				h.p
@@ -367,9 +395,10 @@ export const Dashboard = Html.component({
 				return SignIn(h, { props: redirect === undefined ? {} : { redirect }, fallback })
 			}
 			const session = h.queries.session
-			const access = Option.getOrUndefined(AsyncResult.value(session))
+			const check = Option.getOrUndefined(AsyncResult.value(session))
+			const access = check?.visit === visit ? check.signedIn : undefined
 			const ready = access === true
-			const recoveringWebhook = route._tag === "Webhooks" && webhookSetup !== "idle"
+			const recoveringWebhook = webhookOperation !== "idle"
 			const sessionStatus = () => {
 				const error = Option.getOrUndefined(AsyncResult.error(session))
 				return error === undefined
@@ -407,13 +436,20 @@ export const Dashboard = Html.component({
 						return Webhooks(h, {
 							key: "directory",
 							props: { _tag: "Directory", signedOut: !ready },
-							onEmit: { ChangedSetup: DashboardMessage.ChangedWebhookSetup },
+							onEmit: {
+								ChangedOperation: ({ pending }) =>
+									DashboardMessage.ChangedWebhookOperation({ path: active, pending }),
+							},
 							fallback,
 						})
 					case "Webhook":
 						return Webhooks(h, {
 							key: route.params.endpoint,
-							props: { _tag: "Endpoint", ...route.params },
+							props: { _tag: "Endpoint", ...route.params, signedOut: !ready },
+							onEmit: {
+								ChangedOperation: ({ pending }) =>
+									DashboardMessage.ChangedWebhookOperation({ path: active, pending }),
+							},
 							fallback,
 						})
 					case "WebhookDelivery":
@@ -422,6 +458,10 @@ export const Dashboard = Html.component({
 							props: { _tag: "Delivery", ...route.params },
 							fallback,
 						})
+					case "Files":
+						return FileLibrary(h, { props: route.search, fallback })
+					case "NewArtifact":
+						return NewArtifact(h, { key: route.search.file ?? "", props: route.search, fallback })
 					case "ArtifactDetail":
 						return null
 					case "NewAgent":
@@ -475,7 +515,7 @@ export const Dashboard = Html.component({
 					case "MemoryEntry":
 						return Memory(h, {
 							key: DashboardRoute.printPath(route),
-							props: route.params,
+							props: { ...route.params, ...route.search },
 							fallback,
 						})
 					case "NewSession":
@@ -494,13 +534,17 @@ export const Dashboard = Html.component({
 						})
 					}
 					case "Automation":
-						return Automation(h, { key: route.params.id, props: route.params, fallback })
+						return Automation(h, {
+							key: route.params.id,
+							props: { ...route.params, ...route.search },
+							fallback,
+						})
 					case "WorkflowApprovals":
 						return WorkflowApprovals(h, { fallback })
 					case "AutomationRun":
 						return AutomationRun(h, {
 							key: JSON.stringify(route.params),
-							props: route.params,
+							props: { ...route.params, ...route.search },
 							fallback,
 						})
 					case "SessionDetail": {
@@ -538,56 +582,66 @@ export const Dashboard = Html.component({
 			}
 			return h.div.attrs(sx(shellStyles.root)).children(
 				h.a.attrs({ href: "#dashboard-main", ...sx(shellStyles.skip) }).children("Skip to content"),
-				h.aside.attrs(sx(shellStyles.sidebar)).children(
-					h.div
-						.attrs(sx(shellStyles.brand))
-						.children(
+				h.aside
+					.attrs(sx(shellStyles.sidebar))
+					.on("keydown", ({ key }) =>
+						navigationOpen && key === "Escape" ? DashboardMessage.ClosedNavigation() : undefined,
+					)
+					.children(
+						h.div.attrs(sx(shellStyles.brand)).children(
 							h.a
 								.attrs({ href: "/sessions", "aria-label": "Checkfu home" })
 								.children(Logo(h, styles.logo)),
+							Button(h, { size: "sm", variant: "outline", style: shellStyles.navigationToggle })
+								.ref(NavigationToggle)
+								.attrs({
+									"aria-controls": "dashboard-navigation",
+									"aria-expanded": String(navigationOpen),
+								})
+								.on("click", DashboardMessage.ToggledNavigation())
+								.children("Menu"),
 						),
-					h.nav.attrs({ "aria-label": "Main", ...sx(shellStyles.nav) }).children(
-						sidebarGroups.map(({ label, entries }) =>
-							h.div
-								.key(label)
-								.attrs({ role: "group", "aria-label": label, ...sx(shellStyles.group) })
-								.children(
-									h.span
-										.attrs({ "aria-hidden": "true", ...sx(shellStyles.groupLabel) })
-										.children(label),
-									entries.map(({ href, destination, title, glyph }) => {
-										const current = active === href || active.startsWith(`${href}/`)
-										return h.a
-											.key(href)
-											.attrs({
-												href: destination ?? href,
-												"aria-current": current ? "page" : undefined,
-												...sx(shellStyles.link, current && shellStyles.current),
-											})
-											.children(icon(h, glyph), title)
-									}),
-								),
-						),
-					),
-					h.div.attrs(sx(shellStyles.footer)).children(
-						Button(h, { variant: "ghost", size: "icon-sm" })
-							.attr("aria-label", `Switch to ${nextTheme} theme`)
-							.on("click", DashboardMessage.ClickedTheme())
+						h.nav
+							.attrs({
+								id: "dashboard-navigation",
+								"aria-label": "Main",
+								...sx(shellStyles.nav, navigationOpen && shellStyles.navOpen),
+							})
 							.children(
-								icon(
-									h,
-									theme === "dark"
-										? "M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0-4v2m0 14v2M3 12h2m14 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"
-										: "M20 15a8 8 0 0 1-11-11 9 9 0 1 0 11 11z",
+								sidebarGroups.map(({ label, entries }) =>
+									h.div
+										.key(label)
+										.attrs({ role: "group", "aria-label": label, ...sx(shellStyles.group) })
+										.children(
+											h.span
+												.attrs({ "aria-hidden": "true", ...sx(shellStyles.groupLabel) })
+												.children(label),
+											entries.map(({ href, destination, title }) => {
+												const current = active === href || active.startsWith(`${href}/`)
+												return h.a
+													.key(href)
+													.attrs({
+														href: destination ?? href,
+														"aria-current": current ? "page" : undefined,
+														...sx(shellStyles.link, current && shellStyles.current),
+													})
+													.children(icon(h, href.slice(1)), title)
+											}),
+										),
 								),
 							),
-						Button(h, { variant: "ghost", size: "icon-sm" })
-							.attr("aria-label", "Sign out")
-							.disabled(h.isRunning(EndSession))
-							.on("click", DashboardMessage.ClickedSignOut())
-							.children(icon(h, "M10 5H5v14h5m-1-7h12m-4-4 4 4-4 4")),
+						h.div.attrs(sx(shellStyles.footer)).children(
+							Button(h, { variant: "ghost", size: "icon-sm" })
+								.attr("aria-label", `Switch to ${nextTheme} theme`)
+								.on("click", DashboardMessage.ClickedTheme())
+								.children(icon(h, theme === "dark" ? "sun" : "moon")),
+							Button(h, { variant: "ghost", size: "icon-sm" })
+								.attr("aria-label", "Sign out")
+								.disabled(h.isRunning(EndSession))
+								.on("click", DashboardMessage.ClickedSignOut())
+								.children(icon(h, "sign-out")),
+						),
 					),
-				),
 				h.main.attrs({ id: "dashboard-main", tabindex: "-1", ...sx(shellStyles.main) }).children(
 					signOutError === null ? null : Callout(h, "error", [signOutError]),
 					(!ready && !recoveringWebhook) || AsyncResult.isFailure(session) ? sessionStatus() : null,

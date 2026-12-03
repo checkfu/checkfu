@@ -488,7 +488,7 @@ it.skipIf(!required && !chrome)(
 									await openLink(path)
 									const signingSection = 'section[aria-label="Signing secret"]'
 									await click(`${signingSection} button`, "Rotate signing secret")
-									expect(rotations).toHaveLength(0)
+									expect(rotations.length).toBe(0)
 									await click(`${signingSection} button`, "Rotate and reveal")
 									await see(
 										"Could not confirm the rotation. Retry to recover the same signing secret.",
@@ -504,12 +504,16 @@ it.skipIf(!required && !chrome)(
 									expect(rotated).not.toHaveProperty("signing_secret")
 									assert.ok(rotated.previous_secret_expires_at)
 									expect(Date.parse(rotated.previous_secret_expires_at)).toBeGreaterThan(Date.now())
-									expect(rotations).toHaveLength(1)
+									expect(rotations.length).toBe(1)
 									const operation = rotations[0]
 									assert.ok(operation?.key && operation.receipt)
 									const newSecret = operation.receipt.signing_secret
-									expect(newSecret).not.toBe(signature.secret)
-									expect(await evaluate<string>("document.body.innerText")).not.toContain(newSecret)
+									expect(newSecret === signature.secret).toBe(false)
+									expect(
+										await evaluate<boolean>(
+											`document.body.innerText.includes(${JSON.stringify(newSecret)})`,
+										),
+									).toBe(false)
 									await click(`${signingSection} button`, "Retry rotation")
 									const throttled = await until(
 										() => rotations[1],
@@ -528,6 +532,45 @@ it.skipIf(!required && !chrome)(
 									)
 									expect(retryLabel, "retry stays available after HTTP 429").toBe("Retry rotation")
 									expect(await owner.webhooks.retrieve(endpoint.id)).toEqual(rotated)
+									await send("Network.clearBrowserCookies")
+									await evaluate<void>(`(() => {
+										const original = window.fetch.bind(window);
+										window.fetch = async (input, init) => {
+											const reply = await original(input, init);
+											if (input === ${JSON.stringify(`/v1${path}/rotate-secret`)}) {
+												window.refusedOriginalRotation = reply.status === 401 &&
+													new Headers(init.headers).get("idempotency-key") === ${JSON.stringify(operation.key)};
+												window.fetch = original;
+											}
+											return reply;
+										};
+									})()`)
+									await click(`${signingSection} button`, "Retry rotation")
+									await see("Your session expired. Keep this page open.")
+									expect(await evaluate<boolean>("window.refusedOriginalRotation === true")).toBe(
+										true,
+									)
+									expect(rotations.length).toBe(2)
+									expect(await owner.webhooks.retrieve(endpoint.id)).toEqual(rotated)
+									const rotationSignInPath = await evaluate<string>(`(() => {
+										const link = document.querySelector('${signingSection} a[target="_blank"][rel~="noopener"]');
+										return link?.getAttribute("href") ?? "";
+									})()`)
+									expect(rotationSignInPath).toBe("/sign-in")
+									const rotationSignIn = await browser.openTab(origin + rotationSignInPath)
+									await enterDashboardKey(rotationSignIn, TEST_API_KEY)
+									await rotationSignIn.evaluate<void>(
+										`document.querySelector('button[type="submit"]').click()`,
+									)
+									await until(
+										async () =>
+											(await evaluate<number>(
+												'fetch("/auth/session").then(reply => reply.status)',
+											)) === 204,
+										"the renewed rotation tab session",
+									)
+									await send("Page.bringToFront")
+									expect(await evaluate<string>("location.pathname")).toBe(path)
 									await click(`${signingSection} button`, "Retry rotation")
 									const retriedRotation = await until(
 										() => rotations[2],
@@ -536,15 +579,17 @@ it.skipIf(!required && !chrome)(
 									expect(retriedRotation.key, "retry uses the original idempotency key").toBe(
 										operation.key,
 									)
-									expect(retriedRotation.receipt).toEqual(operation.receipt)
+									expect(retriedRotation.receipt?.id).toBe(operation.receipt.id)
+									expect(retriedRotation.receipt?.signing_secret === newSecret).toBe(true)
 									await see("Signing secret rotated.")
-									expect(rotations).toHaveLength(3)
+									expect((await browser.pageState()).includes(newSecret)).toBe(false)
+									expect(rotations.length).toBe(3)
 									expect(await owner.webhooks.retrieve(endpoint.id)).toEqual(rotated)
 									expect(
-										await evaluate<string>(
-											`document.querySelector(${JSON.stringify(`${signingSection} code`)})?.textContent`,
+										await evaluate<boolean>(
+											`document.querySelector(${JSON.stringify(`${signingSection} code`)})?.textContent === ${JSON.stringify(newSecret)}`,
 										),
-									).toBe(newSecret)
+									).toBe(true)
 									await click(`${signingSection} button`, "Done")
 									await see("The previous secret works until")
 									await send("Page.reload", {})
@@ -561,7 +606,11 @@ it.skipIf(!required && !chrome)(
 											`document.querySelector(${JSON.stringify(`${signingSection} time`)})?.dateTime`,
 										),
 									).toBe(rotated.previous_secret_expires_at)
-									expect(await evaluate<string>("document.body.innerText")).not.toContain(newSecret)
+									expect(
+										await evaluate<boolean>(
+											`document.body.innerText.includes(${JSON.stringify(newSecret)})`,
+										),
+									).toBe(false)
 									await click("button", "Send test delivery")
 									await see("Accepted by receiver")
 									const rotatedDelivery = received[3]

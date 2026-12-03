@@ -90,6 +90,15 @@ const endsTurn = (event: SessionFoldEvent): boolean =>
 	event.type === "session.status_terminated" ||
 	event.type === "session.archived"
 
+const countedText = (blocks: ReadonlyArray<string>, count: () => void) =>
+	blocks.map((block) => ({
+		type: "text" as const,
+		get text() {
+			count()
+			return block
+		},
+	}))
+
 describe("the session fold", () => {
 	it("reads the API's own events, decoded or as JSON", () => {
 		const accepts = (event: SessionFoldEvent) => event
@@ -273,6 +282,139 @@ describe("the session fold", () => {
 			},
 		])
 		expect(state.calls.get("tu_1")?.outcome?.text).toBe("Found it")
+	})
+
+	it.each(RETENTIONS)(
+		"reads compact result payloads only when retaining all calls (%s)",
+		(retain) => {
+			let reads = 0
+			const content = (first: string, second: string) =>
+				countedText([first, second], () => {
+					reads += 1
+				})
+			const waiting = fold(
+				[
+					{ type: "session.status_running", turn: 1 },
+					{
+						type: "user.custom_tool_result",
+						custom_tool_use_id: "early",
+						content: content("early", "result"),
+					},
+					{ type: "agent.tool_use", tool_use_id: "ordinary", name: "read", input: {} },
+					{
+						type: "agent.mcp_tool_use",
+						tool_use_id: "mcp",
+						mcp_server_name: "docs",
+						name: "search",
+						input: {},
+						evaluated_permission: "ask",
+					},
+					{ type: "agent.custom_tool_use", tool_use_id: "early", name: "lookup", input: {} },
+					{ type: "agent.custom_tool_use", tool_use_id: "custom", name: "lookup", input: {} },
+					{ type: "agent.custom_tool_use", tool_use_id: "remaining", name: "lookup", input: {} },
+					{
+						type: "session.status_idle",
+						turn: 1,
+						stop_reason: {
+							type: "requires_action",
+							event_ids: ["ordinary", "mcp", "early", "custom", "remaining"],
+						},
+					},
+				],
+				retain,
+			)
+			const result = foldSessionEvents(waiting, [
+				{
+					type: "agent.tool_result",
+					tool_use_id: "ordinary",
+					content: content("too ", "long"),
+					is_error: true,
+					truncated: true,
+				},
+				{
+					type: "agent.mcp_tool_result",
+					mcp_tool_use_id: "mcp",
+					tool_use_id: "remaining",
+					content: content("mcp ", "result"),
+					is_error: false,
+				},
+				{
+					type: "user.custom_tool_result",
+					custom_tool_use_id: "custom",
+					content: content("custom", "result"),
+					is_error: true,
+				},
+			])
+			expect([...outstandingCalls(waiting)]).toEqual(["ordinary", "mcp", "custom", "remaining"])
+			expect([...outstandingCalls(result)]).toEqual(["remaining"])
+			expect([...result.closed]).toEqual(["early", "ordinary", "mcp", "custom"])
+			expect(reads).toBe(retain === "all" ? 8 : 0)
+			if (retain === "all") {
+				expect(result.calls.get("ordinary")?.outcome).toEqual({
+					text: "too long",
+					isError: true,
+					truncated: true,
+					rejected: undefined,
+				})
+				expect(result.calls.get("mcp")?.outcome?.text).toBe("mcp result")
+				expect(result.calls.get("early")?.answer).toEqual({
+					kind: "result",
+					text: "early\nresult",
+					isError: false,
+				})
+				expect(result.calls.get("custom")?.answer).toEqual({
+					kind: "result",
+					text: "custom\nresult",
+					isError: true,
+				})
+			} else {
+				expect([...result.calls.keys()]).toEqual(retain === "waiting" ? ["remaining"] : [])
+				expect(result.early.size).toBe(0)
+			}
+		},
+	)
+
+	it.each(RETENTIONS)("avoids work for large compact result payloads (%s)", (retain) => {
+		let reads = 0
+		const block = "x".repeat(2048)
+		const content = countedText(
+			Array.from({ length: 4 }, () => block),
+			() => {
+				reads += 1
+			},
+		)
+		const ids = Array.from({ length: 64 }, (_, index) => `tu_${index}`)
+		const state = fold(
+			[
+				...ids.map((id) => ({
+					type: "agent.custom_tool_use" as const,
+					tool_use_id: id,
+					name: "lookup",
+					input: {},
+				})),
+				{
+					type: "session.status_idle",
+					turn: 1,
+					stop_reason: { type: "requires_action", event_ids: ids },
+				},
+				...ids.map((id) => ({
+					type: "user.custom_tool_result" as const,
+					custom_tool_use_id: id,
+					content,
+				})),
+			],
+			retain,
+		)
+		expect(outstandingCalls(state).size).toBe(0)
+		expect(reads).toBe(retain === "all" ? 256 : 0)
+		expect(state.calls.size).toBe(retain === "all" ? 64 : 0)
+		if (retain === "all") {
+			expect(state.calls.get("tu_63")?.answer).toEqual({
+				kind: "result",
+				text: [block, block, block, block].join("\n"),
+				isError: false,
+			})
+		}
 	})
 
 	it("keeps a denied call denied when the error that reports the block arrives", () => {

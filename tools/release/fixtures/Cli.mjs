@@ -183,6 +183,11 @@ const artifact = await run(["artifacts", "create"], {
 })
 const artifactId = ["--artifact-id", artifact.id]
 assert.equal((await run(["artifacts", "retrieve", ...artifactId])).version, 1)
+assert.deepEqual(await run(["artifacts", "inspect-skill", ...artifactId, "--at-version", "1"]), {
+	version: 1,
+	ok: false,
+	message: "it has no SKILL.md at its root",
+})
 await listed(["artifacts", "list"], artifact.id)
 const downloaded = await run([
 	"artifacts:versions",
@@ -636,6 +641,82 @@ const authoredId = Object.values(lock.resources)[0].id
 assert.equal((await get(`agents/${authoredId}`)).system, "Exact authored instructions.")
 const noChanges = await raw(["apply", ".", "--dry-run"])
 assert.match(noChanges.stdout, /unchanged/)
+
+const skillEnvironment = await run(["environments", "create", "--name", "Reading room"])
+const skill = await run(["artifacts", "create"], {
+	name: "Reading instructions",
+	files: [
+		{
+			path: "SKILL.md",
+			content:
+				"---\nname: reading-list\ndescription: Sort reading lists by title.\n---\nKeep every title.\n",
+		},
+	],
+})
+const automationFile = join(authored, "automation.yaml")
+const writeSkillAutomation = (name, version) =>
+	writeFile(
+		automationFile,
+		JSON.stringify({
+			name,
+			agent: authoredId,
+			environment_id: skillEnvironment.id,
+			initial_events: [
+				{ type: "user.message", content: [{ type: "text", text: "Sort my list." }] },
+			],
+			resources: [{ type: "skill", artifact_id: skill.id, version }],
+		}),
+	)
+const preview = async () => (await run(["apply", automationFile, "--dry-run"]))[0]
+const save = ["apply", automationFile, "--yes"]
+const lockFile = join(authored, "checkfu-lock.json")
+const originalLock = await readFile(lockFile, "utf8")
+const existingAutomations = (await get("automations?limit=100")).data.map(({ id }) => id)
+
+await writeSkillAutomation("Read in the morning")
+assert.equal((await preview()).action, "create")
+await run(["artifacts:versions", "create", "--artifact-id", skill.id], {
+	version: 1,
+	files: [{ path: "README.md", content: "This version has no skill." }],
+})
+const blockedCreate = await preview()
+assert.equal(blockedCreate.action, "blocked")
+assert.match(blockedCreate.reason, /version 2.*no SKILL\.md/)
+await fails(save, 2, /version 2.*no SKILL\.md/)
+assert.equal(await readFile(lockFile, "utf8"), originalLock)
+assert.deepEqual(
+	(await get("automations?limit=100")).data.map(({ id }) => id),
+	existingAutomations,
+)
+
+await writeSkillAutomation("Read in the morning", 1)
+assert.equal((await preview()).action, "create")
+const [{ id: skillAutomationId }] = await run(save)
+const skillAutomationPath = `automations/${skillAutomationId}`
+const savedAutomation = await get(skillAutomationPath)
+assert.equal(savedAutomation.name, "Read in the morning")
+assert.deepEqual(savedAutomation.resources, [{ type: "skill", artifact_id: skill.id, version: 1 }])
+const savedLock = await readFile(lockFile, "utf8")
+
+await writeSkillAutomation("Read in the evening")
+const blockedUpdate = await preview()
+assert.equal(blockedUpdate.action, "blocked")
+assert.match(blockedUpdate.reason, /version 2.*no SKILL\.md/)
+await fails(save, 2, /version 2.*no SKILL\.md/)
+assert.equal(await readFile(lockFile, "utf8"), savedLock)
+const afterRefusal = await get(skillAutomationPath)
+assert.equal(afterRefusal.name, savedAutomation.name)
+assert.equal(afterRefusal.revision, savedAutomation.revision)
+assert.deepEqual(afterRefusal.resources, savedAutomation.resources)
+
+await writeSkillAutomation("Read in the evening", 1)
+assert.equal((await preview()).action, "update")
+await run(save)
+const updatedAutomation = await get(skillAutomationPath)
+assert.equal(updatedAutomation.name, "Read in the evening")
+assert.equal(updatedAutomation.revision, savedAutomation.revision + 1)
+assert.deepEqual(updatedAutomation.resources, savedAutomation.resources)
+
 process.stdout.write(
 	JSON.stringify({
 		commands: [...covered].sort((a, b) => a.localeCompare(b)),

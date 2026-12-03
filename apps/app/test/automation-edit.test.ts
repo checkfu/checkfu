@@ -6,7 +6,7 @@ import { strFromU8, unzipSync } from "fflate"
 import { parseProjectDocument } from "@checkfu/authoring/document"
 import type { JsonAutomation } from "@checkfu/sdk/client"
 import { afterEach, expect, it, vi } from "vitest"
-import { checkfu } from "../src/api.ts"
+import { agentWrites, automationWrites, environmentWrites } from "../src/resource-writes-api.ts"
 import type { JsonAutomationRun } from "../src/api.ts"
 import { BrowserHost } from "@effect/ui/html"
 import { Automation } from "../src/pages/Automation.ts"
@@ -545,6 +545,7 @@ it("creates an Automation with the selected namesake Agent revision and Environm
 afterEach(() => {
 	vi.restoreAllMocks()
 	vi.unstubAllGlobals()
+	sessionStorage.clear()
 	document.body.innerHTML = ""
 })
 
@@ -824,11 +825,7 @@ it("shows guidance for the recorded pause reason and follows the current server 
 
 it("refuses invalid archive guards locally without sending any writes", async () => {
 	const sent = stubApi(() => ({ body: automation }))
-	for (const action of [
-		checkfu.agents.archive,
-		checkfu.environments.archive,
-		checkfu.automations.archive,
-	]) {
+	for (const action of [agentWrites.archive, environmentWrites.archive, automationWrites.archive]) {
 		for (const version of [0, -1, 1.5, Number.NaN, 1_000_000_000_000_000]) {
 			await expect(action("resource_1", version)).rejects.toThrow("Reload before archiving.")
 		}
@@ -1030,14 +1027,15 @@ it("reuses the manual run key after a lost reply and gives each later run its ow
 		return Response.json({ run }, { status: 202 })
 	})
 	const runNow = () => button(page.container, "Run now")
+	const retryRun = () => button(page.container, "Retry run")
 	try {
 		await click(runNow())
-		await waitFor(() => expect(runNow().disabled).toBe(true))
-		await click(runNow())
+		await waitFor(() => expect(retryRun().disabled).toBe(true))
+		await click(retryRun())
 		expect(posts).toHaveLength(1)
 		firstReply.resolve()
-		await waitFor(() => expect(runNow().disabled).toBe(false))
-		await click(runNow())
+		await waitFor(() => expect(retryRun().disabled).toBe(false))
+		await click(retryRun())
 		await waitFor(() => expect(page.container.textContent).toContain("Run #1 is queued"))
 		expect(posts).toEqual([posts[0], posts[0]])
 		expect(receipts.get(`${endpoint}/run`)?.size).toBe(1)

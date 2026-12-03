@@ -1,9 +1,10 @@
+import { agentWrites, environmentWrites } from "../resource-writes-api.ts"
 import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
 import {
@@ -37,8 +38,13 @@ const styles = stylex.create({
 })
 
 const Kind = Schema.Literals(["agent", "environment"])
+const Name = Html.ref("SessionResourceSetup.name", "input")
 const Receipt = Schema.Struct({ id: Schema.String, signedOut: Schema.Boolean })
-const Submission = Schema.Struct({ body: Schema.String, key: Schema.String })
+const Submission = Schema.Struct({
+	body: Schema.String,
+	key: Schema.String,
+	outcomeUnknown: Schema.Boolean,
+})
 const Message = UiSchema.TaggedEnum({
 	ChangedName: { name: Schema.String },
 	ChangedModel: { model: Schema.String },
@@ -47,6 +53,7 @@ const Message = UiSchema.TaggedEnum({
 	MoreModels: {},
 	RetryModels: {},
 	Create: {},
+	Cancel: {},
 	Saved: { choice: SetupChoice },
 	Accepted: { receipt: Receipt },
 	Failed: { error: Schema.String, refused: Schema.Boolean },
@@ -58,6 +65,7 @@ const Events = UiSchema.TaggedEnum({
 	Started: { kind: Kind },
 	Refused: { kind: Kind },
 	Selected: { kind: Kind, choice: SetupChoice },
+	Cancelled: { kind: Kind },
 })
 
 const setupChoiceOf = (row: typeof SetupChoice.Type | typeof Agent.Type): typeof SetupChoice.Type =>
@@ -85,7 +93,7 @@ class CreateChoice extends Command.Service<CreateChoice>()("dashboard/SessionCre
 			try {
 				const choice =
 					kind === "agent"
-						? await checkfu.agents.create(
+						? await agentWrites.create(
 								{
 									name,
 									model: { id: model },
@@ -93,7 +101,7 @@ class CreateChoice extends Command.Service<CreateChoice>()("dashboard/SessionCre
 								},
 								key,
 							)
-						: await checkfu.environments.create({ name }, key)
+						: await environmentWrites.create({ name }, key)
 				return Message.Saved({ choice: setupChoiceOf(choice) })
 			} catch (error) {
 				return isAcceptedReceipt(error)
@@ -125,7 +133,11 @@ class CheckChoice extends Command.Service<CheckChoice>()("dashboard/SessionCheck
 
 export const SessionResourceSetup = Html.component({
 	name: "SessionResourceSetup",
-	props: Schema.Struct({ kind: Kind, existing: Schema.NullOr(SetupChoice) }),
+	props: Schema.Struct({
+		kind: Kind,
+		existing: Schema.NullOr(SetupChoice),
+		optional: Schema.Boolean,
+	}),
 	model: Schema.Struct({
 		name: Schema.String,
 		model: Schema.String,
@@ -150,16 +162,21 @@ export const SessionResourceSetup = Html.component({
 	},
 })
 	.make({
-		init: ({ props }) => ({
-			name: props.kind === "agent" ? "Assistant" : "Workspace",
-			model: "",
-			instructions: "",
-			finding: false,
-			pending: false,
-			submission: null,
-			receipt: null,
-			error: null,
-		}),
+		init: ($) => {
+			const initial = {
+				name: $.props.kind === "agent" ? "Assistant" : "Workspace",
+				model: "",
+				instructions: "",
+				finding: false,
+				pending: false,
+				submission: null,
+				receipt: null,
+				error: null,
+			}
+			return $.props.optional
+				? $.set(initial).run(HtmlCommand.focus(Name, () => Component.noop))
+				: initial
+		},
 		update: {
 			ChangedName: ($, { name }) => $.evolve({ name }),
 			ChangedModel: ($, { model }) => $.evolve({ model, finding: true }),
@@ -170,6 +187,8 @@ export const SessionResourceSetup = Html.component({
 				valueOf($.queries.models)?.more._tag === "Failed"
 					? $.loadMore("models")
 					: $.run(RefreshModels.make({ search: $.model.model.trim() })),
+			Cancel: ($) =>
+				$.model.submission === null ? $.emit(Events.Cancelled({ kind: $.props.kind })) : $.model,
 			Create: ($) => {
 				const { kind } = $.props
 				const { pending, receipt, submission } = $.model
@@ -180,19 +199,27 @@ export const SessionResourceSetup = Html.component({
 				}
 				const instructions = $.model.instructions.trim() === "" ? null : $.model.instructions
 				const body = JSON.stringify({ name, model, instructions })
-				const key = submission?.body === body ? submission.key : newIdempotencyKey()
-				return $.evolve({ pending: true, submission: { body, key }, error: null })
+				const attempt =
+					submission?.body === body
+						? submission
+						: { body, key: newIdempotencyKey(), outcomeUnknown: false }
+				return $.evolve({ pending: true, submission: attempt, error: null })
 					.emit(Events.Started({ kind }))
-					.run(CreateChoice.make({ kind, name, model, instructions, key }))
+					.run(CreateChoice.make({ kind, name, model, instructions, key: attempt.key }))
 			},
 			Saved: ($, { choice }) =>
-				$.evolve({ pending: false, receipt: null }).emit(
+				$.evolve({ pending: false, receipt: null, submission: null }).emit(
 					Events.Selected({ kind: $.props.kind, choice }),
 				),
 			Accepted: ($, { receipt }) => $.evolve({ pending: false, receipt }),
 			Failed: ($, { error, refused }) => {
-				const next = $.evolve({ pending: false, error })
-				return refused ? next.emit(Events.Refused({ kind: $.props.kind })) : next
+				const previous = $.model.submission
+				// A refused retry cannot establish whether the earlier create committed.
+				const confirmedRefusal = refused && previous?.outcomeUnknown !== true
+				const submission =
+					previous === null || confirmedRefusal ? null : { ...previous, outcomeUnknown: true }
+				const next = $.evolve({ pending: false, error, submission })
+				return confirmedRefusal ? next.emit(Events.Refused({ kind: $.props.kind })) : next
 			},
 			Check: ($) =>
 				$.model.receipt === null || $.model.pending
@@ -203,7 +230,7 @@ export const SessionResourceSetup = Html.component({
 			Checked: ($, { visible, signedOut }) => {
 				const receipt = $.model.receipt
 				return visible !== null
-					? $.evolve({ pending: false, receipt: null }).emit(
+					? $.evolve({ pending: false, receipt: null, submission: null }).emit(
 							Events.Selected({ kind: $.props.kind, choice: visible }),
 						)
 					: $.evolve({
@@ -216,9 +243,11 @@ export const SessionResourceSetup = Html.component({
 					? $.model
 					: $.emit(Events.Selected({ kind: $.props.kind, choice: $.props.existing })),
 		},
-		view: (h, { name, model, instructions, pending, receipt, error }) => {
-			const agent = h.props.kind === "agent"
+		view: (h, { name, model, instructions, pending, submission, receipt, error }) => {
+			const { kind, optional } = h.props
+			const agent = kind === "agent"
 			const blocked = pending || receipt !== null
+			const unresolved = submission?.outcomeUnknown === true && !blocked
 			const suggestions = valueOf(h.queries.models)
 			const modelsFailed =
 				errorOf(h.queries.models) !== undefined || suggestions?.more._tag === "Failed"
@@ -226,7 +255,7 @@ export const SessionResourceSetup = Html.component({
 				.attrs(sx(styles.form))
 				.on("submit", Message.Create())
 				.children(
-					h.h2.attrs(sx(ui.label)).children(`Create your first ${h.props.kind}`),
+					h.h2.attrs(sx(ui.label)).children(optional ? `New ${kind}` : `Create your first ${kind}`),
 					receipt === null
 						? null
 						: Callout(h, "info", [
@@ -262,7 +291,7 @@ export const SessionResourceSetup = Html.component({
 								.children(`Use another ${h.props.kind}`),
 					h.fieldset
 						.attrs(sx(styles.fields))
-						.disabled(blocked)
+						.disabled(blocked || unresolved)
 						.children(
 							Field(
 								h,
@@ -272,6 +301,7 @@ export const SessionResourceSetup = Html.component({
 								},
 								(attrs) => [
 									Input(h)
+										.ref(Name)
 										.attrs({ ...attrs, required: "" })
 										.value(name)
 										.on("input", ({ value }) => Message.ChangedName({ name: value })),
@@ -340,11 +370,22 @@ export const SessionResourceSetup = Html.component({
 												.disabled(suggestions.more._tag === "Loading")
 												.on("click", Message.MoreModels())
 												.children("Load more models"),
-							error === null ? null : Callout(h, "error", [error]),
-							Button(h, { type: "submit" })
-								.disabled(blocked || name.trim() === "" || (agent && model.trim() === ""))
-								.children(`Create ${h.props.kind}`),
 						),
+					error === null ? null : Callout(h, "error", [error]),
+					unresolved
+						? h.p.attrs(sx(ui.hint)).children("Retry creation to confirm whether it was saved.")
+						: null,
+					h.div.attrs(sx(styles.row)).children(
+						Button(h, { type: "submit" })
+							.disabled(blocked || name.trim() === "" || (agent && model.trim() === ""))
+							.children(unresolved ? `Retry creating ${kind}` : `Create ${kind}`),
+						optional
+							? Button(h, { type: "button", variant: "outline" })
+									.disabled(submission !== null)
+									.on("click", Message.Cancel())
+									.children("Cancel")
+							: null,
+					),
 				)
 		},
 	})

@@ -24,6 +24,7 @@ export interface FakeMcpServer {
 	readonly url: string
 	readonly calls: ReadonlyArray<RecordedMcpToolCall>
 	readonly tokens: ReadonlyArray<string | undefined>
+	readonly lists: ReadonlyArray<string | undefined>
 	readonly accept: (tokens: ReadonlyArray<string> | null) => void
 	readonly sessions: () => number
 	readonly close: () => Promise<void>
@@ -44,6 +45,7 @@ export const startFakeMcpServer = async (
 		readonly modern?: boolean
 		readonly onToolCall?: (count: number) => void
 		readonly readIssue?: (id: string) => string | undefined | Promise<string | undefined>
+		readonly emptyCatalogFor?: string
 		readonly richResults?: boolean
 		readonly structuredReport?: boolean
 	} = {},
@@ -54,6 +56,7 @@ export const startFakeMcpServer = async (
 		options.onToolCall?.(calls.length)
 	}
 	const tokens: Array<string | undefined> = []
+	const lists: Array<string | undefined> = []
 	const sockets = new Set<Socket>()
 	let acceptedTokens = accepted === null ? null : new Set(accepted)
 
@@ -62,6 +65,11 @@ export const startFakeMcpServer = async (
 
 	const serverFor = (token: string | undefined, session: () => string | undefined): McpServer => {
 		const server = new McpServer({ name: "fake-mcp", version: "1.0.0" })
+		if (token !== undefined && token === options.emptyCatalogFor) {
+			server.server.registerCapabilities({ tools: {} })
+			server.server.setRequestHandler("tools/list", () => ({ tools: [] }))
+			return server
+		}
 		if (options.richResults === true) {
 			server.registerTool(
 				"image",
@@ -173,6 +181,12 @@ export const startFakeMcpServer = async (
 			}
 			const body =
 				request.method === "GET" || request.method === "HEAD" ? null : await readBody(request)
+			if (body !== null && body !== "") {
+				const { method } = JSON.parse(body) as { method?: string }
+				if (method === "tools/list") {
+					lists.push(token)
+				}
+			}
 			const headers = new Headers()
 			for (const [name, value] of Object.entries(request.headers)) {
 				if (typeof value === "string") {
@@ -233,6 +247,7 @@ export const startFakeMcpServer = async (
 		throw new Error("fake MCP server has no port")
 	}
 	return {
+		lists,
 		url: `http://127.0.0.1:${address.port}/mcp`,
 		calls,
 		tokens,

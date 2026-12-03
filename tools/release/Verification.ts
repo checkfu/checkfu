@@ -45,16 +45,20 @@ const suite = {
 	automationEditRetryBrowser: "apps/app/test/browser-automation-edit-retry.test.ts",
 	codingBrowser: "apps/app/test/browser-coding-journey.test.ts",
 	browserFiles: "apps/app/test/browser-file-upload.test.ts",
+	browserArtifactFiles: "apps/app/test/browser-artifact-files.test.ts",
 	browserInbound: "apps/app/test/browser-inbound-delivery.test.ts",
 	browserOutboundWebhook: "apps/app/test/browser-outbound-webhook.test.ts",
 	browserLinearAutomation: "apps/app/test/browser-linear-automation.test.ts",
 	browserIntegrationCatalog: "apps/app/test/browser-integration-catalog.test.ts",
 	browserMemory: "apps/app/test/browser-memory-journey.test.ts",
 	browserAdmission: "apps/app/test/browser-session-admission.test.ts",
+	browserRepositorySetup: "apps/app/test/browser-repository-setup.test.ts",
 	browserCredentials: "apps/app/test/browser-provider-credential.test.ts",
+	browserVaultDetail: "apps/app/test/browser-vault-detail.test.ts",
 	browserCustomUsage: "apps/app/test/browser-custom-harness-usage.test.ts",
 	browserRoutedModel: "apps/app/test/browser-routed-model.test.ts",
 	browserStaticMcp: "apps/app/test/browser-static-mcp-revocation.test.ts",
+	browserAgentMcpPreview: "apps/app/test/browser-agent-mcp-preview.test.ts",
 	mcp: "apps/mcp/test/Mcp.interoperability.test.ts",
 	api: "apps/api/test/Api.mounted-admission.test.ts",
 	webhooksApi: "apps/api/test/Api.webhooks.test.ts",
@@ -196,6 +200,12 @@ const features = {
 	"file-mount": {
 		promise: "Read uploaded files in an agent and retain their bytes after a refused write",
 	},
+	"saved-file-search": {
+		promise: "Find an existing File by a literal filename fragment across pages",
+		notApplicable: {
+			yaml: "Project YAML references a File by ID. Filename discovery is a read request.",
+		},
+	},
 	"session-interruption": {
 		promise:
 			"Interrupt a running turn, discard its provisional reply, and keep using the same Session with its published history",
@@ -205,6 +215,9 @@ const features = {
 	},
 	"skill-mount": {
 		promise: "Tell the agent about a mounted skill and read it with file tools",
+	},
+	"skill-inspection": {
+		promise: "Find out why a Skill version cannot mount and use a valid pinned version",
 	},
 	"output-history": {
 		promise:
@@ -251,7 +264,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Open every dashboard section from the narrow navigation without scrolling sideways",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome enters through dashboard authentication, checks every link fits and clicks the visible controls. Each route renders its page and marks its active link. Widening preserves the desktop sidebar.",
+			"Chrome authenticates at narrow width, opens the compact menu with the keyboard, and checks Escape returns focus. Every dashboard link fits, opens the right page, marks that section active, and closes the menu. Widening verifies the desktop sidebar.",
 		notApplicable: "The dashboard navigation is a browser control.",
 	},
 	{
@@ -306,10 +319,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browserOutboundWebhook,
 		promise:
-			"Recover the signing secret after a lost rotation reply and a throttled retry, then verify the next delivery with both secrets",
+			"Recover the signing secret after a lost rotation reply, a throttled retry, and renewed sign-in, then verify the next delivery with both secrets",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome, production HTTP and domain handlers, an independent endpoint read, and signature checks on the observed receiver request. Reload keeps the expiry visible without revealing the secret.",
+			"Chrome, two-tab Dashboard sign-in, production HTTP and domain handlers, an independent endpoint read, and signature checks on the observed receiver request. Reload keeps the expiry visible without revealing the secret.",
 		notApplicable:
 			"This journey exercises the dashboard confirmation and one-time signing secret receipt",
 	},
@@ -553,12 +566,17 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "oauth-request-dispatch",
-		expectedCases: 35,
-		requiredClauses: ["shared-refresh", "late-revocation", "tool-call-no-replay"],
+		expectedCases: 36,
+		requiredClauses: [
+			"shared-refresh",
+			"concurrent-tool-refresh",
+			"late-revocation",
+			"tool-call-no-replay",
+		],
 		group: "api",
 		file: suite.oauthDispatch,
 		promise:
-			"Share rotating refreshes, discard late tokens after revocation and never replay an ambiguous tool call",
+			"Share one rotating refresh across concurrent tool calls, discard late tokens after revocation and never replay an ambiguous tool call",
 		surfaces: [],
 		boundary:
 			"production grant resolver, actual MCP client and local HTTP server; pinned OAuth SDK with a controlled authorization-server HTTP boundary",
@@ -678,6 +696,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"HTTP requests do not establish browser SameSite behavior or native service-binding authorization.",
 	},
 	{
+		id: "browser-vault-detail",
+		group: "browser",
+		file: suite.browserVaultDetail,
+		promise:
+			"Retry a refused credential save, clear the accepted token while the read is pending, and confirm erasure",
+		surfaces: ["ui"],
+		notApplicable: "Secret field lifetime and confirmation focus are dashboard behavior",
+		boundary:
+			"Chrome and the production dashboard Worker use controlled API replies to hold acceptance and erasure. The test checks same-key retry, the blank disabled password field before read-back, token replacement, and keyboard focus on Cancel.",
+	},
+	{
 		id: "oauth-reservation-visibility",
 		group: "ui",
 		file: suite.oauthVault,
@@ -765,11 +794,11 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.automationPreviewBrowser,
 		promise:
-			"Author recurring and one-time schedules, switch to on demand without losing the task, and follow the resulting session",
+			"Choose a workspace, preview recurring and one-time schedules, and switch back to on demand",
 		surfaces: ["ui"],
 		notApplicable: "The dashboard previews unsaved firings and updates visible run history",
 		boundary:
-			"Chrome checks exact firings across daylight saving, invalid dates and timezones, elapsed one-time schedules, and refresh of filtered run history. Independent HTTP reads verify the persisted schedules, the preserved task, and the linked Session after the run first appears as queued.",
+			"Chrome checks the on-demand default, explicit workspace selection, exact schedule previews, saved summaries, and filtered run history. Independent HTTP reads verify the workspace, persisted schedules, preserved task, and linked Session.",
 	},
 	{
 		id: "browser-automation-workflow",
@@ -869,12 +898,11 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.automationRunHistoryBrowser,
 		promise:
-			"Inspect or share an exact saved run, move between it and its Session, and acknowledge new runs before history catches up",
+			"Recover an Automation run after a lost reply and renewed sign-in, and keep the run history filter during investigation",
 		surfaces: ["ui"],
-		notApplicable:
-			"The dashboard filters its run history and returns to the newest run after starting one",
+		notApplicable: "The dashboard owns sign-in recovery and run history navigation",
 		boundary:
-			"Chrome uses one-row pages through real HTTP and domain handlers. It acknowledges a committed run while reads are held, signs in from a saved run link, opens its Session, restores the exact run from the Session after reload, and shows the persisted cause of a failed start. A separate Automation verifies run scope.",
+			"Chrome uses one-row pages through production HTTP handlers. It restores filters after Back and Session reload, loses a committed run response, then signs in and reloads before recovering the receipt while reads are held. Independent reads verify one Session for that request, the persisted failure of a later run, and Automation scope.",
 	},
 	{
 		id: "browser-automation-edit-retry",
@@ -1010,7 +1038,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Create a restricted Environment with an allowlist and setup script in Chrome, and recover the draft after a package conflicts with its network policy",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome, production dashboard and HTTP/domain handlers. Verify the saved configuration through the API; workspace execution is covered by the harness journeys.",
+			"Chrome, production dashboard and HTTP/domain handlers. Optional setup stays collapsed on create and edit. A hidden draft keeps its packages and script while the network conflict stays visible. Independent API reads verify creation and an unrelated edit preserve the setup.",
 		notApplicable: "This journey drives dashboard form validation and a saved Environment read",
 	},
 	{
@@ -1246,15 +1274,46 @@ export const journeys: ReadonlyArray<Journey> = [
 			"happy-dom; production router/forms, signed-cookie Worker and HTTP/domain; not a browser",
 	},
 	{
+		id: "browser-repository-setup",
+		group: "browser",
+		file: suite.browserRepositorySetup,
+		promise:
+			"Correct repository mount fields and save the intended checkout in a Session and an Automation",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome exercises an unfinished and invalid branch, a deep repository URL and a bad mount path. Independent HTTP reads verify the exact saved repository, branch and mount directory after correction.",
+		notApplicable: "Live field feedback and correction within the form are dashboard behavior",
+	},
+	{
+		id: "browser-environment-handoff",
+		group: "browser",
+		file: suite.browserAdmission,
+		promise: "Start a Session in the chosen Environment and refuse archived Environment links",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome opens a saved Environment with a duplicate name and follows Start session. Independent SDK read confirms the exact Environment ID. After archive, a saved link leaves submission disabled.",
+		notApplicable: "The Environment to Session navigation is dashboard behavior",
+	},
+	{
+		id: "browser-session-inline-setup",
+		group: "browser",
+		file: suite.browserAdmission,
+		promise: "Choose or create the Agent and Environment without leaving a Session draft",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome cancels an inline editor, corrects a model refusal, and recovers a lost Agent creation after a refused retry. A fresh draft requires explicit choices when the Agent list is incomplete or the workspace has multiple choices. Independent SDK reads verify the exact Agents and Environments for both Sessions, the mounted Memory store, and the preserved task.",
+		notApplicable: "The inline editor and its draft are dashboard behavior",
+	},
+	{
 		id: "browser-session-admission",
+		feature: "skill-inspection",
 		group: "browser",
 		file: suite.browserAdmission,
 		promise:
-			"Check the selected skill version before submission and recover from a server refusal without losing the task or mounts",
+			"Show invalid Skill content in Session and Automation setup, then save a valid pinned version without losing the draft",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome, production dashboard build and signed-cookie Worker, real HTTP/domain admission; independent SDK reads of refusal atomicity and saved task/resources; historical Artifact and Skill links read the mounted revisions; fixture agent runtime",
-		notApplicable: "Only the dashboard exposes the editable session form",
+			"Chrome, production dashboard build and signed-cookie Worker, real HTTP/domain admission; independent SDK reads of saved task, automation and mounted resources; no submissions for invalid selections; historical Artifact and Skill links read the mounted revisions; fixture agent runtime",
 	},
 	{
 		id: "ui-task-start",
@@ -1281,6 +1340,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "Sign-in navigation and in-progress dashboard drafts belong to the browser",
 	},
 	{
+		id: "browser-dashboard-theme",
+		group: "browser",
+		file: suite.browserAuth,
+		promise: "Apply the chosen dashboard theme and restore it after a reload",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome reads the rendered page, sidebar and text colors from the production bundle before toggling, after switching, and after reloading.",
+		notApplicable: "The dashboard theme is a browser preference",
+	},
+	{
 		id: "browser-agent-conflict",
 		notApplicable: "Only the dashboard signs in and navigates through browser history",
 		group: "browser",
@@ -1299,6 +1368,18 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"Chrome verifies that an invalid path stays in the form before any write. The production HTTP handlers save the corrected path, and an independent SDK read checks the store, note identity, and exact content.",
 		notApplicable: "Opening the new entry is a dashboard navigation behavior",
+	},
+	{
+		id: "browser-memory-folders",
+		group: "browser",
+		file: suite.browserMemory,
+		promise:
+			"Find a Memory beyond the first page by folder and keep the draft while changing the list",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome with production HTTP handlers and the Memory index. The directory excludes a similarly named sibling and includes nested entries. An independent SDK list verifies the result and the breadcrumb restores the filter.",
+		notApplicable:
+			"This journey covers the dashboard filter, editor draft, and breadcrumb behavior",
 	},
 	{
 		id: "browser-memory-conflict",
@@ -1323,6 +1404,71 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Only the dashboard has a browser file picker; API and installed clients have separate file-transfer coverage",
 	},
 	{
+		id: "browser-artifact-from-file",
+		group: "browser",
+		file: suite.browserArtifactFiles,
+		promise:
+			"Create a private Artifact from a saved File, recover a lost reply and keep the copied bytes",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome drives the Artifacts and Files entry points and refuses an invalid path. A lost reply after the real create commits preserves the draft and retries the same request key. Independent SDK reads confirm one private version with the original bytes after the source File is deleted.",
+		notApplicable: "This journey drives the dashboard creation form and its navigation",
+	},
+	{
+		id: "browser-artifact-session-handoff",
+		group: "browser",
+		file: suite.browserArtifactFiles,
+		promise: "Use a historical Artifact in a new Session and carry that version into an Automation",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome verifies the preview, file count and size as the viewed version changes, then starts from the older version. It blocks an unavailable version and preserves the task while the pin is corrected. Independent SDK reads confirm the Session and its saved Automation keep the original task and mount the selected version.",
+		notApplicable: "This journey drives the dashboard route and Session form",
+	},
+	{
+		id: "browser-artifact-files",
+		group: "browser",
+		file: suite.browserArtifactFiles,
+		promise: "Find a file by path and preview its exact bytes across saved Artifact versions",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome opens the Artifact from its catalog, filters its manifest, keeps the preview beside the file list on wider screens and stacked at narrow widths, and reloads a pinned version link. An independent SDK read and observed requests verify the file identity and version.",
+		notApplicable:
+			"File layout, live manifest filtering and browser history are dashboard behavior",
+	},
+	{
+		id: "browser-saved-file-search",
+		feature: "saved-file-search",
+		group: "browser",
+		file: suite.browserFiles,
+		promise:
+			"Find a File outside the first page with the keyboard and attach it to a Session and an Automation",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome, production dashboard and HTTP handlers. Independent SDK reads check the selected File ID, exact bytes and absence of accidental writes while searching.",
+	},
+	{
+		id: "browser-file-library",
+		feature: "saved-file-search",
+		group: "browser",
+		file: suite.browserFiles,
+		promise:
+			"Find a saved File in the Files tab, preview and download it, and use it in a new Session",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome with production dashboard and HTTP handlers. The File is outside the first page. Chrome verifies focused details, wide and narrow layout, original preview and download bytes, and browser Back. An independent Session read verifies the reused ID.",
+	},
+	{
+		id: "browser-file-library-upload",
+		group: "browser",
+		file: suite.browserFiles,
+		promise:
+			"Upload a file from Files, recover a lost reply, preview it and attach it to a Session",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome file picker and production dashboard and HTTP handlers. The initial upload commits before its reply is lost. Independent SDK reads confirm retry kept one File with the original bytes and the newly started Session mounts that exact File.",
+		notApplicable: "The other surfaces use their own file-transfer entry points",
+	},
+	{
 		id: "browser-task-start",
 		group: "browser",
 		file: suite.browser,
@@ -1331,6 +1477,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		boundary: "Chrome, production Dashboard build, HTTP and domain with a bounded echo runtime",
 		notApplicable: "Only the dashboard has browser reload and inline setup controls",
+	},
+	{
+		id: "browser-transcript-timing",
+		group: "browser",
+		file: suite.browserTranscript,
+		promise: "Read elapsed time for the corresponding turns as earlier Session history loads",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome compares both displayed durations with independent SDK reads of persisted turn start and stop events, including a turn on an earlier page.",
+		notApplicable: "This verifies how the dashboard presents the public Session events",
 	},
 	{
 		id: "browser-transcript-search",
@@ -1342,6 +1498,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"Chrome, real dashboard authentication, session event cursor pagination and independent API reads of persisted messages",
 		notApplicable: "Transcript search finds and highlights recorded messages in the dashboard",
+	},
+	{
+		id: "browser-turn-inspection",
+		group: "browser",
+		file: suite.browserTranscript,
+		promise: "Inspect the recorded model requests and token usage for one turn from the transcript",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome opens a turn on a partial history page, loads its earlier activity, and switches to a different turn. Independent SDK reads verify the exact model events and recorded usage in each selection.",
+		notApplicable: "This verifies the dashboard's inline inspection of existing Session events",
 	},
 	{
 		id: "browser-agent-revision-comparison",
@@ -1386,6 +1552,28 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["api", "sdk", "cli", "mcp"],
 		boundary:
 			"Production Workerd API and D1, a real MCP Worker and isolated npm installs. A newer decoy would match an unescaped wildcard. HTTP verifies forward and backward cursors, the SDK iterates, and both CLI and MCP read the exact pages.",
+		usesPackageCandidates: true,
+	},
+	{
+		id: "saved-file-search-clients",
+		feature: "saved-file-search",
+		group: "coding-sdk-mcp",
+		file: suite.codingClients,
+		promise: features["saved-file-search"].promise,
+		surfaces: ["api", "sdk", "cli", "mcp"],
+		boundary:
+			"Native Workerd API, D1, an independent MCP client, and installed SDK and CLI packages. Literal wildcard decoy, deleted File and cursor traversal verify exact matches.",
+		usesPackageCandidates: true,
+	},
+	{
+		id: "skill-inspection-clients",
+		feature: "skill-inspection",
+		group: "coding-sdk-mcp",
+		file: suite.codingClients,
+		promise: "Inspect the current and pinned Skill and mount the valid version from YAML",
+		surfaces: ["api", "sdk", "cli", "mcp", "yaml"],
+		boundary:
+			"Native Workerd API, installed SDK and CLI packages, and a real MCP Worker. Exact invalid and valid results across clients, and an independent read of the pinned Skill admitted from YAML.",
 		usesPackageCandidates: true,
 	},
 	{
@@ -1481,7 +1669,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		notApplicable: "This journey drives the dashboard's empty-state setup",
 		boundary:
-			"Chrome and the production dashboard and HTTP/domain handlers, with a simulated model and independent reads for the saved Agent instructions, Environment, and Session",
+			"Chrome, production dashboard and HTTP/domain handlers, with a simulated model. Independent reads confirm the saved Agent instructions and Session, and Chrome follows the named Environment link to the exact resource saved on the Session.",
 	},
 	{
 		id: "browser-session-spend-limit",
@@ -2511,6 +2699,27 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		boundary:
 			"Chrome composer and transcript, production dashboard Worker and native Session, independent HTTP event reads, and authenticated calls at a controlled MCP server",
+	},
+	{
+		id: "agent-mcp-account-preview-ui",
+		feature: "external-mcp-tools",
+		group: "browser",
+		file: suite.browserAgentMcpPreview,
+		promise:
+			"Preview the tools for a named account, add a rule and use the resulting Agent version",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome Agent editor, native Dashboard and Vault Workers, separate credentialed MCP list and call assertions, saved policy readback and a seeded emulator issue",
+	},
+	{
+		id: "agent-mcp-tool-selection-ui",
+		feature: "external-mcp-tools",
+		group: "browser",
+		file: suite.browserStaticMcp,
+		promise: "Save an Agent version that exposes only selected MCP tools and use it in a Session",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome Agent editor and transcript, production API and native Session, persisted revision and tool outcomes, and observed calls at a credentialed MCP fixture",
 	},
 	...(["sdk", "cli", "yaml", "mcp"] as const).map((surface): Journey => ({
 		id: `agent-mcp-tools-${surface}`,

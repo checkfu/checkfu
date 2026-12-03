@@ -44,19 +44,40 @@ const events: ReadonlyArray<JsonSessionEvent> = [
 ] as ReadonlyArray<JsonSessionEvent>
 
 describe("the session's tool calls", () => {
-	it("renders user text blocks with line breaks and joins assistant reply chunks", async () => {
-		const message = (type: "user.message" | "agent.message", seq: number): JsonSessionEvent => ({
+	it("preserves system and user text block boundaries and joins agent reply chunks", async () => {
+		const message = (
+			type: "system.message" | "user.message" | "agent.message",
+			seq: number,
+			...texts: ReadonlyArray<string>
+		): JsonSessionEvent => ({
 			id: `evt_${seq}`,
 			seq,
 			created_at: at,
 			processed_at: at,
 			type,
-			content: [
-				{ type: "text", text: "first" },
-				{ type: "text", text: "last" },
-			],
+			content: texts.map((text) => ({ type: "text", text })),
 		})
-		const html = await renderTranscript([message("user.message", 1), message("agent.message", 2)])
+		const html = await renderTranscript([
+			message(
+				"system.message",
+				1,
+				"Stay brief.",
+				"Be precise.",
+				"Use metric units.\nRound totals.",
+			),
+			message("system.message", 2, "Keep the heading."),
+			message("system.message", 3),
+			message("user.message", 4, "first", "last"),
+			message("agent.message", 5, "first", "last"),
+		])
+		const paragraphs = Array.from(html.matchAll(/<p\b[^>]*>([^<]*)<\/p>/gu), ([, text]) => text)
+		expect(paragraphs).toEqual([
+			"Stay brief.\nBe precise.\nUse metric units.\nRound totals.",
+			"Keep the heading.",
+			"",
+			"You",
+			"Agent",
+		])
 		expect(html).toContain("first\nlast")
 		expect(html).toContain("firstlast")
 	})

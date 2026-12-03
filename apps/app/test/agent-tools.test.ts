@@ -517,7 +517,7 @@ describe("agent revision navigation", () => {
 				{ type: "url", name: "docs", url: "https://docs.example.com/mcp" },
 			],
 		})
-		await view.findByText("Ask first (default)", undefined, routeRenderWait)
+		await view.findByText("All tools · Ask first (default)", undefined, routeRenderWait)
 		expect(view.container.textContent).not.toMatch(/read-only/iu)
 	})
 
@@ -735,6 +735,35 @@ describe("agent revision navigation", () => {
 						? { ...tool, input_schema: validInputSchema }
 						: tool,
 				),
+			},
+		])
+	})
+
+	it("saves an explicit selection of available MCP tools", async () => {
+		const view = await openRoute(agentPath, agent)
+		await click(await view.findByRole("button", { name: "Edit" }, routeRenderWait))
+		await choose(
+			await view.findByRole<HTMLSelectElement>("combobox", { name: "Available tools" }),
+			"selected",
+		)
+		await click(view.getByRole("button", { name: "Rule for one tool" }))
+		await type(await view.findByRole<HTMLInputElement>("textbox", { name: /^Tool$/u }), "get_issue")
+		await submit(view.container.querySelector("form"))
+		await view.findByText(/Only selected tools · 1 included/u, {}, routeRenderWait)
+		expect(view.posts()).toEqual([
+			{
+				version: agent.version,
+				mcp_servers: agent.mcp_servers,
+				tools: [
+					{
+						type: "mcp_toolset",
+						mcp_server_name: "git",
+						default_config: { enabled: false, permission_policy: { type: "always_allow" } },
+						configs: [
+							{ name: "get_issue", enabled: true, permission_policy: { type: "always_ask" } },
+						],
+					},
+				],
 			},
 		])
 	})

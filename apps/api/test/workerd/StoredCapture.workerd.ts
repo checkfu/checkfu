@@ -1,8 +1,10 @@
 import { expect, it } from "vitest"
+import { MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory/MemoryTypes"
 import { MAX_TOOL_ARTIFACT_FILES } from "../../src/Workspace/SessionArtifactTool.ts"
 import { MAX_OUTPUT_ENTRIES, MAX_OUTPUT_FILE_BYTES } from "../../src/Workspace/SessionOutputs.ts"
 import type {
 	MemoryDirectoriesSample,
+	MemoryRangeSample,
 	StoredBudgetSample,
 	StoredCaptureSample,
 } from "./StoredCaptureFixture.ts"
@@ -48,6 +50,41 @@ it("preserves mounted Memory mkdir outcomes through the native Workspace", async
 			uncreated: null,
 			writes: 0,
 			receiptWrites: 0,
+		})
+	} finally {
+		await worker.stop()
+	}
+}, 180_000)
+
+it("passes only the requested Memory bytes through the native Workspace", async () => {
+	const localOnly = "http://127.0.0.1:1"
+	const worker = await startAlchemyDev(localOnly, localOnly, undefined, { fixture })
+	try {
+		const path = "/memory-range"
+		const response = await fetch(`${worker.baseUrl}${path}`, {
+			signal: AbortSignal.timeout(90_000),
+		})
+		const raw = await response.text()
+		expect(response.status, raw).toBe(200)
+		const sample = parseResponseJson<MemoryRangeSample>("GET", path, response.status, raw)
+		const size = MAX_MEMORY_CONTENT_BYTES
+		expect(sample).toEqual({
+			ownerRequests: [
+				{ path: "/large.md", range: { offset: size - 1, length: 1 } },
+				{ path: "/large.md", range: { offset: size - 3, length: 2 } },
+				{ path: "/large.md", range: { offset: 3, length: 0 } },
+				{ path: "/large.md", range: { offset: size + 1, length: 1 } },
+				{ path: "/missing.md", range: { offset: size + 1, length: 1 } },
+				{ path: "/busy.md", range: { offset: size + 1, length: 1 } },
+				{ path: "/large.md", range: { offset: size - 1, length: 1 } },
+			],
+			tail: [0xa9],
+			middle: [0x61, 0xc3],
+			zero: [],
+			past: [],
+			missing: "ENOENT",
+			busy: "EIO",
+			emitted: { offset: size - 1, size, mtime: 42, bytes: [0xa9] },
 		})
 	} finally {
 		await worker.stop()

@@ -60,6 +60,15 @@ it.skipIf(!required && !chrome)(
 						`),
 										text,
 									)
+								const summaryModel = (model: string) =>
+									until(
+										() =>
+											evaluate<boolean>(`[...document.querySelectorAll(
+											'[aria-label="Session activity and settings"] > dl > dt'
+										)].some(term => term.textContent === "Model" &&
+											term.nextElementSibling?.textContent === ${JSON.stringify(model)})`),
+										"the current model in the Session summary",
+									)
 								const currentRuntime = ({ harness, model }: { harness: string; model: string }) =>
 									until(
 										() =>
@@ -107,7 +116,7 @@ it.skipIf(!required && !chrome)(
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
 								await contains(runtimeTask)
-								await contains("Model gpt-4o-mini")
+								await summaryModel(originalRuntime.model)
 								const sourceSession = await owner.sessions.retrieve(journey.id)
 								const pinnedAgent = sourceSession.agent
 								const review = "The source session uses"
@@ -128,7 +137,7 @@ it.skipIf(!required && !chrome)(
 								await currentRuntime(originalRuntime)
 								await select(alternateRuntime)
 								await currentRuntime(alternateRuntime)
-								await contains("Model deepseek-flash")
+								await summaryModel(alternateRuntime.model)
 								await journey.persisted(alternateRuntime, 1)
 								await click("Schedule this session", "a")
 								await contains(`${review} DeepSeek with ${alternateRuntime.model}.`)

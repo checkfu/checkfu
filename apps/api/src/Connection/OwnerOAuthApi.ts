@@ -1,4 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
+import { truncateText } from "@checkfu/domain/Session/TextBounds"
 import { ConfirmCredentialStored } from "@checkfu/domain/Vault/ConfirmCredentialStored.command"
 import { ConfirmCredentialStoredDecision } from "@checkfu/domain/Vault/ConfirmCredentialStored.decision"
 import { CreateCredential } from "@checkfu/domain/Vault/CreateCredential.command"
@@ -19,9 +20,12 @@ import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
 import { createIdentity } from "../Http/HttpHelpers.ts"
 import { PiHarnessWorker } from "../Pi/PiHarness.ts"
+import { MAX_TOOL_LIST_BYTES, MCP_LIST_TIMEOUT_MS, McpListOutcome } from "../Pi/PiMcpTypes.ts"
 import { credentialAccessInVault } from "./CredentialCustody.ts"
+import type { McpPreview, McpPreviewRequest } from "./McpPreview.ts"
 import { oauthEndpoint } from "./OAuthHttp.ts"
 import type { OAuthStartRequest, OAuthStartResult, OAuthStatus } from "./OAuthCalls.ts"
 
@@ -41,6 +45,8 @@ const safe = <A, E, R>(call: Effect.Effect<A, E, R>, fallback: () => A) =>
 			Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.sync(fallback),
 		),
 	)
+const readList = Schema.decodeUnknownOption(McpListOutcome)
+const previewUnavailable = (): McpPreview => ({ status: "unavailable" })
 
 export const OwnerOAuthApi = Effect.gen(function* () {
 	const harness = yield* Cloudflare.Workers.bindWorker(PiHarnessWorker)
@@ -167,6 +173,52 @@ export const OwnerOAuthApi = Effect.gen(function* () {
 					return yield* harness.mcpAuthorizationStatus(vaultId, credentialId)
 				}),
 				() => unavailable,
+			),
+		previewMcpTools: ({ vault_id, credential_id, server_url }: McpPreviewRequest) =>
+			safe(
+				Effect.gen(function* () {
+					const url = yield* Effect.try({
+						try: () => oauthEndpoint(server_url).href,
+						catch: () => ({ _tag: "InvalidMcpServer" as const }),
+					}).pipe(Effect.orElseSucceed(() => null))
+					if (url === null) {
+						return { status: "invalid_server" } as const
+					}
+					if ((yield* credentialAccessInVault(vault_id, credential_id, url)) !== "held") {
+						return previewUnavailable()
+					}
+					const callId = yield* random.uuidV4()
+					const result = yield* harness
+						.mcpList(vault_id, credential_id, "owner-preview", url, MAX_TOOL_LIST_BYTES, callId)
+						.pipe(Effect.onInterrupt(() => harness.mcpCancel(vault_id, callId)))
+					const listed = readList(result)
+					if (Option.isNone(listed)) {
+						return previewUnavailable()
+					}
+					if (!listed.value.ok) {
+						if (listed.value.tooLarge === true) {
+							return { status: "too_large" } as const
+						}
+						const auth = yield* harness.mcpAuthorizationStatus(vault_id, credential_id)
+						return auth.state === "authorizing" || auth.state === "reconnect"
+							? ({ status: "sign_in_required" } as const)
+							: previewUnavailable()
+					}
+					const tools = listed.value.tools?.map(({ name, description }) => ({
+						name,
+						description: truncateText(description, 4096),
+					}))
+					if (tools === undefined) {
+						return previewUnavailable()
+					}
+					return new TextEncoder().encode(JSON.stringify(tools)).byteLength > MAX_TOOL_LIST_BYTES
+						? ({ status: "too_large" } as const)
+						: { status: "listed" as const, tools }
+				}).pipe(
+					Effect.timeoutOption(MCP_LIST_TIMEOUT_MS),
+					Effect.map(Option.getOrElse(previewUnavailable)),
+				),
+				previewUnavailable,
 			),
 	}
 })
