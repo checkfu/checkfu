@@ -27,22 +27,9 @@ export const runAcpProcess = async <A>(
 		detached: true,
 		stdio: ["pipe", "pipe", "ignore"],
 	})
-	const exited = new Promise<void>((resolve) => {
+	const closed = new Promise<void>((resolve) => {
 		child.once("close", () => resolve())
 	})
-	const read = async function* () {
-		for await (const chunk of child.stdout) {
-			if (!Buffer.isBuffer(chunk)) {
-				throw new Error("The ACP engine returned a non-binary stream.")
-			}
-			yield Uint8Array.from(chunk)
-		}
-	}
-	const stream = ndJsonStream(Writable.toWeb(child.stdin), ReadableStream.from(read()), {
-		maxMessageBytes: MAX_ACP_MESSAGE_BYTES,
-	})
-	const connection = app.connect(stream)
-	const abort = () => connection.close(signal.reason)
 	const kill = (termination: NodeJS.Signals) => {
 		if (child.pid !== undefined) {
 			try {
@@ -52,22 +39,55 @@ export const runAcpProcess = async <A>(
 			}
 		}
 	}
-	const onError = () => connection.close(new Error("Could not start the ACP engine."))
+	let forceStop: ReturnType<typeof setTimeout> | undefined
+	let drainOutput: ReturnType<typeof setTimeout> | undefined
+	const stop = () => {
+		if (forceStop !== undefined) {
+			return
+		}
+		kill("SIGTERM")
+		forceStop = setTimeout(() => {
+			kill("SIGKILL")
+			// Allow buffered replies to reach the parser even if another process still holds stdout.
+			drainOutput = setTimeout(() => {
+				child.stdout.destroy(new Error("ACP engine output did not close."))
+			}, PROCESS_STOP_TIMEOUT_MS)
+		}, PROCESS_STOP_TIMEOUT_MS)
+	}
+	let connection: ReturnType<ClientApp["connect"]> | undefined
+	const abort = () => connection?.close(signal.reason)
+	const onError = () => connection?.close(new Error("Could not start the ACP engine."))
+	child.once("exit", stop)
 	child.once("error", onError)
-	signal.addEventListener("abort", abort, { once: true })
 	try {
+		const read = async function* () {
+			for await (const chunk of child.stdout) {
+				if (!Buffer.isBuffer(chunk)) {
+					throw new Error("The ACP engine returned a non-binary stream.")
+				}
+				yield Uint8Array.from(chunk)
+			}
+		}
+		const stream = ndJsonStream(Writable.toWeb(child.stdin), ReadableStream.from(read()), {
+			maxMessageBytes: MAX_ACP_MESSAGE_BYTES,
+		})
+		connection = app.connect(stream)
+		signal.addEventListener("abort", abort, { once: true })
 		signal.throwIfAborted()
 		return await run(connection.agent)
 	} finally {
 		signal.removeEventListener("abort", abort)
-		connection.close()
-		kill("SIGTERM")
-		const forceStop = setTimeout(() => kill("SIGKILL"), PROCESS_STOP_TIMEOUT_MS)
+		connection?.close()
+		stop()
 		try {
-			await exited
+			await closed
 		} finally {
-			kill("SIGKILL")
+			if (drainOutput === undefined) {
+				kill("SIGKILL")
+			}
 			clearTimeout(forceStop)
+			clearTimeout(drainOutput)
+			child.removeListener("exit", stop)
 			child.removeListener("error", onError)
 		}
 	}

@@ -1673,6 +1673,18 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary: "happy-dom; independent competing SDK editor and HTTP/domain",
 	},
 	{
+		id: "mcp-artifact-file-download-handoff",
+		group: "mcp",
+		file: suite.mcp,
+		promise:
+			"Use the download path supplied by MCP when a versioned Artifact file exceeds the tool limit",
+		surfaces: ["mcp"],
+		boundary:
+			"Independent MCP client, production HTTP/domain and a versioned binary. The test follows the refusal’s authenticated content path and compares the original bytes after a newer revision is saved.",
+		notApplicable:
+			"The handoff starts at the MCP tool-result limit and downloads through the HTTP API",
+	},
+	{
 		id: "mcp-uncertain-create",
 		feature: "agent-create-recovery",
 		group: "mcp",

@@ -48,6 +48,78 @@ const callOk = async (client: Client, params: CallToolRequestParams) => {
 }
 
 it.live(
+	"downloads the original Artifact version after its MCP read exceeds the tool limit",
+	() =>
+		Effect.gen(function* () {
+			const { fetchWeb, apiFetch } = yield* makeTestServer
+			yield* Effect.promise(async () => {
+				const baseUrl = "https://api.test"
+				const headers = { authorization: `Bearer ${TEST_API_KEY}` }
+				const owner = new Checkfu({ baseUrl, apiKey: TEST_API_KEY, fetch: apiFetch })
+				const client = await connected(fetchWeb)
+				try {
+					const path = "notes/reading queue #1.bin"
+					const original = new Uint8Array(150_000).fill(0xff)
+					const artifact = await owner.waitForPending(
+						await owner.artifacts.create({
+							name: "Reading notes",
+							files: [
+								{ path, content: Buffer.from(original).toString("base64"), encoding: "base64" },
+							],
+						}),
+					)
+					const newer = await owner.artifacts.versions.create(artifact.id, {
+						version: 1,
+						files: [{ path, content: "A newer reading list." }],
+					})
+					const getFile = (version: number) => ({
+						name: "artifacts_getArtifactFile",
+						arguments: { path: { artifact_id: artifact.id, version }, query: { file: path } },
+					})
+					expect(newer.version).toBe(2)
+					expect(await callOk(client, getFile(2))).toMatchObject({
+						path,
+						encoding: "utf8",
+						content: "A newer reading list.",
+					})
+
+					const versionPath = `/v1/artifacts/${artifact.id}/versions/1`
+					const fileQuery = `file=${encodeURIComponent(path)}`
+					const inline = await apiFetch(baseUrl + versionPath + "/file?" + fileQuery, { headers })
+					expect(inline.status).toBe(200)
+					const inlineBody = await inline.text()
+					expect(inlineBody.length).toBeGreaterThan(200_000)
+					expect(JSON.parse(inlineBody)).toMatchObject({
+						path,
+						encoding: "base64",
+						size: original.byteLength,
+					})
+
+					const capped = await client.callTool(getFile(1))
+					expect(capped.isError).toBe(true)
+					const content = capped.content.find((item) => item.type === "text")?.text
+					const error = JSON.parse(content ?? "{}") as {
+						error?: { type?: string; message?: string }
+					}
+					expect(error.error?.type).toBe("invalid_request_error")
+					const download = /authenticated GET (\/\S+)\.$/u.exec(error.error?.message ?? "")?.[1]
+					expect(download).toBe(versionPath + "/content?" + fileQuery)
+					if (download === undefined) {
+						throw new Error("MCP did not provide a download path")
+					}
+					const raw = await apiFetch(baseUrl + download, { headers })
+					expect(raw.status).toBe(200)
+					expect(new Uint8Array(await raw.arrayBuffer())).toEqual(original)
+				} finally {
+					await client.close()
+					await owner.close()
+				}
+			})
+		}).pipe(Effect.scoped),
+	{ timeout: 30_000, tags: ["acceptance", "mcp-artifact-file-download-handoff"] },
+)
+
+it.live(
 	"switches a saved Session over MCP while retaining its pins, transcript and file",
 	() =>
 		Effect.gen(function* () {
