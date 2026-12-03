@@ -60,6 +60,8 @@ const Outcome = Schema.Struct({
 const Action = Schema.Literals(["save", "test", "useYaml", "showYaml"])
 const Message = UiSchema.TaggedEnum({
 	Close: {},
+	KeepEditing: {},
+	Discard: {},
 	Recipe: { id: Schema.Literals(workflowRecipeIds) },
 	ToggleMap: {},
 	SelectNode: { node: Schema.String },
@@ -566,12 +568,15 @@ const AutomationWorkflow = Html.component({
 		graph: AutomationGraph,
 		prompt: Schema.String,
 		source: Schema.NullOr(Schema.String),
+		baseSource: Schema.NullOr(Schema.String),
+		confirmDiscard: Schema.Boolean,
 		sample: Schema.String,
 		sampleMeta: Sample,
 		preview: Schema.NullOr(Outcome),
 		busy: Schema.Boolean,
 		error: Schema.NullOr(Schema.String),
 		baseRevision: Schema.Finite,
+		baseGraph: Schema.String,
 		basePrompt: Schema.String,
 	}),
 	message: Message,
@@ -592,12 +597,15 @@ const AutomationWorkflow = Html.component({
 			graph: props.graph,
 			prompt: props.prompt,
 			source: null,
+			baseSource: null,
+			confirmDiscard: false,
 			sample: "{}",
 			sampleMeta: { body: null },
 			preview: null,
 			busy: false,
 			error: null,
 			baseRevision: props.revision,
+			baseGraph: canonicalJson(props.graph),
 			basePrompt: props.prompt,
 		}),
 		update: {
@@ -613,7 +621,14 @@ const AutomationWorkflow = Html.component({
 					error: null,
 				})
 			},
-			Close: ($) => $.emit(Events.Closed()),
+			Close: ($) => {
+				const { graph, baseGraph, source, baseSource, prompt, basePrompt } = $.model
+				return source !== baseSource || prompt !== basePrompt || canonicalJson(graph) !== baseGraph
+					? $.evolve({ confirmDiscard: true })
+					: $.emit(Events.Closed())
+			},
+			KeepEditing: ($) => $.evolve({ confirmDiscard: false }),
+			Discard: ($) => $.emit(Events.Closed()),
 			ToggleMap: ($) => $.evolve({ map: !$.model.map }),
 			SelectNode: ($, { node }) => $.evolve({ selected: node }),
 			Yaml: ($, { text }) => $.evolve({ source: text, preview: null }),
@@ -663,8 +678,9 @@ const AutomationWorkflow = Html.component({
 				}
 			},
 			Tested: ($, { result }) => $.evolve({ busy: false, preview: result }),
-			Decoded: ($, { graph }) => $.evolve({ busy: false, graph, source: null, preview: null }),
-			YamlOpened: ($, { yaml }) => $.evolve({ busy: false, source: yaml }),
+			Decoded: ($, { graph }) =>
+				$.evolve({ busy: false, graph, source: null, baseSource: null, preview: null }),
+			YamlOpened: ($, { yaml }) => $.evolve({ busy: false, source: yaml, baseSource: yaml }),
 			Saved: ($) => $.emit(Events.Closed()),
 			Failed: ($, { error }) => $.evolve({ busy: false, error }),
 		},
@@ -865,8 +881,23 @@ const AutomationWorkflow = Html.component({
 								.disabled(model.busy || h.props.archived)
 								.on("click", Message.Submit({ action: "save" }))
 								.children("Save workflow"),
-							button("Cancel", Message.Close()),
+							Button(h, { size: "sm", variant: "outline" })
+								.attr("aria-expanded", String(model.confirmDiscard))
+								.disabled(model.busy)
+								.on("click", Message.Close())
+								.children("Cancel"),
 						),
+						model.confirmDiscard
+							? Callout(h, "info", [
+									h.p.children("Discard the unsaved workflow changes?"),
+									h.div
+										.attrs(sx(styles.row))
+										.children(
+											button("Keep editing", Message.KeepEditing()),
+											button("Discard changes", Message.Discard()),
+										),
+								])
+							: null,
 						model.busy ? h.p.attr("role", "status").children("Working…") : null,
 						model.preview === null
 							? null

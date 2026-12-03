@@ -206,7 +206,36 @@ it.skipIf(!required && !chrome)(
 							await click("Revise a draft against criteria")
 							await see("next_action")
 							await click("Cancel")
-							expect((await client.automations.retrieve(automation.id)).start).toBe("agent")
+							await click("Keep editing")
+							await see("next_action")
+							expect(await client.automations.retrieve(automation.id)).toMatchObject({
+								revision: automation.revision,
+								start: "agent",
+							})
+							await click("Cancel")
+							await click("Discard changes")
+							await click("Edit workflow")
+							await click("Edit workflow YAML")
+							const pristineYaml = await until(
+								() =>
+									evaluate<string | undefined>(`document.getElementById("workflow-yaml")?.value`),
+								"the pristine workflow YAML",
+							)
+							await click("Cancel")
+							await click("Edit workflow")
+							await click("Edit workflow YAML")
+							const editedYaml = `${pristineYaml.trimEnd()}\n# Keep this workflow draft\n`
+							await fill("workflow-yaml", editedYaml)
+							await click("Cancel")
+							await click("Keep editing")
+							expect(
+								await evaluate<string>(`document.getElementById("workflow-yaml")?.value`),
+							).toBe(editedYaml)
+							expect((await client.automations.retrieve(automation.id)).revision).toBe(
+								automation.revision,
+							)
+							await click("Cancel")
+							await click("Discard changes")
 							await click("Edit workflow")
 							await click("Add condition")
 							await click("Edit workflow YAML")
