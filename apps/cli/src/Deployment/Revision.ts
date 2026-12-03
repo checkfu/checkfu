@@ -4,6 +4,7 @@ import { dirname, join } from "node:path"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import { REVISION } from "./Distribution.ts"
+import { STAGE_PATTERN } from "./Stage.ts"
 
 const revision = Schema.String.check(Schema.isPattern(REVISION))
 export const SandboxImage = Schema.String.check(
@@ -73,15 +74,24 @@ export const readRevisions = async (stage: string): Promise<Revisions> => {
 	return contents === undefined ? { applied: null, candidate: null } : decode(contents)
 }
 
-const recoveryRequired = (candidate: string) =>
-	new Error(
-		`An apply from source ${candidate} may have changed this stage. Run checkfu deploy to finish that attempt before changing or destroying the stage.`,
+const recoveryRequired = (candidate: string, stage?: string) => {
+	const retry =
+		stage !== undefined && STAGE_PATTERN.test(stage)
+			? `\`checkfu deploy --stage ${stage}\``
+			: "`checkfu deploy --stage <name>` with this deployment's stage name"
+	return new Error(
+		`An apply from source ${candidate} may have changed this stage. Run ${retry} to finish that attempt before changing or destroying the stage.`,
 	)
+}
 
-export const checkDeploymentRevision = (record: Revisions, source: string): string => {
+export const checkDeploymentRevision = (
+	record: Revisions,
+	source: string,
+	stage?: string,
+): string => {
 	const selected = decodeRevision(source)
 	if (record.candidate !== null && record.candidate.revision !== selected) {
-		throw recoveryRequired(record.candidate.revision)
+		throw recoveryRequired(record.candidate.revision, stage)
 	}
 	return selected
 }
@@ -118,7 +128,7 @@ export const destroySource = (record: Revisions, stage: string): Source => {
 		(record.applied.revision !== record.candidate.revision ||
 			!sameImages(record.applied, record.candidate))
 	) {
-		throw recoveryRequired(record.candidate.revision)
+		throw recoveryRequired(record.candidate.revision, stage)
 	}
 	const source = record.applied ?? record.candidate
 	if (source === null) {
@@ -129,8 +139,8 @@ export const destroySource = (record: Revisions, stage: string): Source => {
 	return source
 }
 
-export const beginApply = async (stage: string, source: Source): Promise<void> => {
-	const record = await readRevisions(stage)
+export const beginApply = async (dataRoot: string, source: Source): Promise<void> => {
+	const record = await readRevisions(dataRoot)
 	if (record.destroy !== undefined && record.destroy.phase !== "prepared") {
 		throw new Error(
 			`Finish the previous destroy with \`checkfu destroy --stage ${record.destroy.stage}\` first.`,
@@ -141,7 +151,7 @@ export const beginApply = async (stage: string, source: Source): Promise<void> =
 	if (record.candidate !== null && !sameImages(record.candidate, candidate)) {
 		throw new Error("Retry the pending apply with its recorded sandbox image.")
 	}
-	await writeJson(revisionPath(stage), { applied: record.applied, candidate })
+	await writeJson(revisionPath(dataRoot), { applied: record.applied, candidate })
 }
 
 export const confirmApply = async (stage: string, source: Source): Promise<void> => {

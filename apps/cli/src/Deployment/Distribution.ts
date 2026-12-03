@@ -80,7 +80,7 @@ const bytes = async (
 const lookupFailure = (signal: AbortSignal, resource: string) => () => {
 	signal.throwIfAborted()
 	return networkFailure(
-		`Could not fetch ${resource}. Check your connection and retry checkfu deploy.`,
+		`Could not fetch ${resource}. Check your connection and retry the original command with the same options.`,
 	)
 }
 

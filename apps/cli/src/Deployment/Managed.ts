@@ -326,7 +326,7 @@ const prepareSource = async (
 			options.announce(`Finishing the interrupted deployment from ${revision.slice(0, 12)}…`)
 		}
 	}
-	checkDeploymentRevision(recorded, revision)
+	checkDeploymentRevision(recorded, revision, stage)
 	const root = sourceRoot(revision)
 	await mkdir(dirname(root), { recursive: true, mode: 0o700 })
 	const cached = release === undefined ? undefined : await readRelease(releaseFile(root))
