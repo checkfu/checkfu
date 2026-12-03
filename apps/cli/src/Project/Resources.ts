@@ -33,7 +33,10 @@ import {
 import { environmentMetadata, materializeEnvironmentConfig } from "@checkfu/sdk/EnvironmentDefaults"
 import { AgentId, AutomationId, EnvironmentId, MemoryStoreId, VaultId } from "@checkfu/sdk/Schemas"
 import type { MemoryStoreSnapshot, ResourceMetadata } from "@checkfu/sdk/Schemas"
+import * as Cache from "effect/Cache"
+import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
 import * as Option from "effect/Option"
 import * as HttpClientError from "effect/http/HttpClientError"
 import * as Schedule from "effect/Schedule"
@@ -248,24 +251,33 @@ export const automationDependencyIds = (body: {
 	),
 ]
 
-export const pinAutomationAgent = (api: CheckfuClient["api"], definition: Definition) => {
-	if (definition.kind !== "automation" || typeof definition.body.agent !== "string") {
-		return Effect.succeed(definition)
-	}
-	const { agent } = definition.body
-	return api.agents.get({ params: { agent_id: AgentId.make(agent) }, query: {} }).pipe(
-		Effect.mapBoth({
-			onSuccess: (resource): Definition => ({
-				...definition,
-				body: {
-					...definition.body,
-					agent: { type: "agent", id: resource.id, version: resource.version },
-				},
-			}),
-			onFailure: formatClientError,
-		}),
-	)
-}
+export const makeAutomationAgentPinResolver = (api: CheckfuClient["api"], capacity: number) =>
+	Effect.gen(function* () {
+		const pins = yield* Cache.makeWith(
+			(agent: string) =>
+				api.agents.get({ params: { agent_id: AgentId.make(agent) }, query: {} }).pipe(
+					Effect.mapBoth({
+						onSuccess: ({ id, version }) => ({ id, version }),
+						onFailure: formatClientError,
+					}),
+				),
+			{
+				capacity,
+				timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
+			},
+		)
+		return (definition: Definition) => {
+			if (definition.kind !== "automation" || typeof definition.body.agent !== "string") {
+				return Effect.succeed(definition)
+			}
+			return Cache.get(pins, definition.body.agent).pipe(
+				Effect.map((pin): Definition => ({
+					...definition,
+					body: { ...definition.body, agent: { type: "agent", ...pin } },
+				})),
+			)
+		}
+	})
 
 export const listLiveAutomations = (api: CheckfuClient["api"]) =>
 	Effect.gen(function* () {
