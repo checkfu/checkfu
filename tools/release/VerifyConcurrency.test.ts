@@ -64,7 +64,6 @@ it.skipIf(process.platform === "win32")(
 					CHECKFU_FIXTURE_PATH: scratch,
 					CHECKFU_FIXTURE_ID: id,
 					CHECKFU_FIXTURE_MODE: mode,
-					CHECKFU_FIXTURE_JOURNEYS: JSON.stringify(journeys),
 					CHECKFU_RELEASE_CANDIDATES: binding?.recordPath,
 					CHECKFU_RELEASE_CANDIDATES_INTEGRITY: binding?.integrity,
 				},
@@ -152,13 +151,14 @@ it.skipIf(process.platform === "win32")(
 			)
 			const qualified = join(scratch, "qualified")
 			const { candidateIntegrity, recordPath } = await createQualifiedEvidence(qualified, root)
+			await writeFile(join(scratch, "journeys.json"), JSON.stringify(journeys))
 			await writeFile(
 				shim,
 				`#!/usr/bin/env node
-const { existsSync, mkdirSync, writeFileSync } = require("node:fs");
+const { existsSync, mkdirSync, readFileSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { CHECKFU_FIXTURE_PATH: path, CHECKFU_FIXTURE_ID: id,
-	CHECKFU_FIXTURE_MODE: mode, CHECKFU_FIXTURE_JOURNEYS: journeys,
+	CHECKFU_FIXTURE_MODE: mode,
 	CHECKFU_RELEASE_CANDIDATES_INTEGRITY: identity } = process.env;
 const args = process.argv.slice(2);
 const cwd = args[2];
@@ -172,7 +172,8 @@ if (mode === "unreadable") {
 	process.exit(1);
 }
 const status = mode === "failed" ? "failed" : "passed";
-const registered = JSON.parse(journeys).filter((journey) => join(process.cwd(), journey.file).startsWith(cwd + "/"));
+const journeys = JSON.parse(readFileSync(join(path, "journeys.json"), "utf8"));
+const registered = journeys.filter((journey) => join(process.cwd(), journey.file).startsWith(cwd + "/"));
 const names = [...new Set(registered.map((journey) => journey.file))];
 writeFileSync(file, JSON.stringify({
 	success: status === "passed",
