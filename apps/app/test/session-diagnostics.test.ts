@@ -2,12 +2,11 @@
 import type { JsonSession, JsonSessionEvent } from "@checkfu/sdk/client"
 import { BrowserHost } from "@effect/ui/html"
 import { fireEvent, waitFor, within } from "@testing-library/dom"
-import { Effect } from "effect"
 import { afterEach, expect, it, vi } from "vitest"
 import { SessionDiagnostics } from "../src/pages/SessionDiagnostics.ts"
 import { loadSessionTrace } from "../src/session-diagnostics.ts"
 import { modelRequestsOf, toolElapsedOf } from "../src/session-timing.ts"
-import { button, stubApi } from "./native-dom.ts"
+import { button, mountView, stubApi } from "./native-dom.ts"
 
 const at = "2026-11-28T12:00:00.000Z"
 const session: JsonSession = {
@@ -63,21 +62,19 @@ interface DiagnosticsProps {
 
 const withDiagnostics = async (
 	props: DiagnosticsProps,
-	check: (container: HTMLElement, setProps: (props: DiagnosticsProps) => void) => Promise<void>,
+	check: (
+		container: HTMLElement,
+		setProps: (props: DiagnosticsProps) => void,
+		location: () => string,
+	) => Promise<void>,
 ) => {
-	const container = document.createElement("div")
-	document.body.append(container)
+	const page = await mountView(`/sessions/${props.session.id}`, (container) =>
+		BrowserHost.mountEffect(SessionDiagnostics, props, container),
+	)
 	try {
-		await Effect.runPromise(
-			Effect.scoped(
-				Effect.gen(function* () {
-					const root = yield* BrowserHost.mountEffect(SessionDiagnostics, props, container)
-					yield* Effect.promise(() => check(container, root.setProps))
-				}),
-			),
-		)
+		await check(page.container, page.root.setProps, () => page.location().url)
 	} finally {
-		container.remove()
+		await page.unmount()
 	}
 }
 
@@ -283,6 +280,7 @@ it("selects a new runtime for future turns from Session details", async () => {
 	await withDiagnostics({ session, canChange: true }, async (container) => {
 		const view = within(container)
 		view.getByText("Change harness or model").click()
+		expect(view.queryByRole("link", { name: "start a new Session" })).toBeNull()
 		const submit = button(container, "Use for future turns")
 		expect(submit.disabled).toBe(true)
 		fireEvent.change(view.getByLabelText("Harness"), { target: { value: "codex" } })
@@ -301,6 +299,94 @@ it("selects a new runtime for future turns from Session details", async () => {
 	await withDiagnostics({ session: next, canChange: false }, async (container) => {
 		expect(container.querySelector("dd")?.textContent).toBe("Codex")
 		expect(container.querySelector("fieldset")?.disabled).toBe(true)
+	})
+})
+
+it("guides pinned Session model changes and keeps manual IDs and server validation", async () => {
+	const pinned: JsonSession = {
+		...session,
+		agent: {
+			...session.agent,
+			model: { id: "fixture", provider_credential_id: "credential-fixture" },
+		},
+		runtime: { harness: "custom", model: { id: "checkfu/provider-a/current" }, generation: 1 },
+	}
+	const compatible = "checkfu/provider-a/suggested"
+	const incompatible = "checkfu/provider-b/suggested"
+	const manual = "checkfu/provider-a/manual"
+	const rejection = "Choose a model that uses the Agent's active provider credential."
+	const calls = stubApi(({ method, path, body }) => {
+		const url = new URL(path, "https://app.test")
+		if (url.pathname === "/v1/models") {
+			return {
+				body: {
+					data: [
+						{ type: "model", id: compatible },
+						{ type: "model", id: incompatible },
+					],
+					next_page: null,
+				},
+			}
+		}
+		if (url.pathname.endsWith("/events")) {
+			return { body: { data: [], next_page: null } }
+		}
+		if (method === "POST" && url.pathname.endsWith("/runtime")) {
+			return (body as { readonly model: string }).model === manual
+				? { body: { ...pinned, runtime: { ...pinned.runtime, model: { id: manual } } } }
+				: {
+						status: 400,
+						body: { type: "error", error: { type: "invalid_request_error", message: rejection } },
+					}
+		}
+		return { body: pinned }
+	})
+	await withDiagnostics({ session: pinned, canChange: true }, async (container, _, location) => {
+		const view = within(container)
+		view.getByText("Change harness or model").click()
+		const recovery = view.getByRole("link", { name: "start a new Session" })
+		expect(recovery.getAttribute("href")).toBe("/sessions/new")
+		expect(container.textContent).toContain("Choose a model from the same provider")
+		expect(container.textContent).not.toContain("credential-fixture")
+
+		const field = view.getByLabelText("Model")
+		const hints = (field.getAttribute("aria-describedby") ?? "")
+			.split(" ")
+			.map((id) => document.getElementById(id)?.textContent)
+		expect(hints).toEqual([
+			"Choose or enter a Checkfu-managed model ID.",
+			expect.stringContaining("Choose a model from the same provider"),
+		])
+		fireEvent.focusIn(field)
+		await waitFor(() =>
+			expect(
+				Array.from(container.querySelectorAll("datalist option"), (option) =>
+					option.getAttribute("value"),
+				),
+			).toEqual([compatible, incompatible]),
+		)
+		const search = calls.find(({ path }) => path.startsWith("/v1/models?"))
+		expect(
+			search && Array.from(new URL(search.path, "https://app.test").searchParams.keys()),
+		).toEqual(["harness", "search"])
+		const submit = button(container, "Use for future turns")
+		fireEvent.input(field, { target: { value: incompatible } })
+		await waitFor(() => expect(submit.disabled).toBe(false))
+		submit.click()
+		await view.findByText(rejection)
+
+		fireEvent.input(field, { target: { value: manual } })
+		await waitFor(() => expect(submit.disabled).toBe(false))
+		submit.click()
+		await waitFor(() =>
+			expect(calls.filter(({ method }) => method === "POST").map(({ body }) => body)).toEqual([
+				{ harness: "custom", model: incompatible },
+				{ harness: "custom", model: manual },
+			]),
+		)
+		await waitFor(() => expect(view.queryByText(rejection)).toBeNull())
+		recovery.click()
+		await waitFor(() => expect(location()).toBe("/sessions/new"))
 	})
 })
 

@@ -14,7 +14,8 @@ import { Effect, Option, Schema } from "effect"
 import { sessionDetails } from "../session-details-api.ts"
 import { apiRequest, errorMessage } from "../api.ts"
 import { listModels } from "../model-search-api.ts"
-import { CollectionError, collectionError } from "../effect-ui/Collection.ts"
+import { CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
+import { Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import {
 	EventPage,
@@ -122,7 +123,10 @@ class ChangeRuntime extends Command.Service<ChangeRuntime>()("dashboard/ChangeSe
 		}),
 	)
 }
+const newSessionHref = "/sessions/new"
+
 const RuntimeMessage = UiSchema.TaggedEnum({
+	OpenNewSession: {},
 	Harness: { value: Harness },
 	Model: { value: Schema.String },
 	Focus: {},
@@ -134,7 +138,12 @@ const RuntimeMessage = UiSchema.TaggedEnum({
 
 const RuntimeSettings = Html.component({
 	name: "SessionRuntimeSettings",
-	props: Schema.Struct({ ...SessionKey, ...Runtime, available: Schema.Boolean }),
+	props: Schema.Struct({
+		...SessionKey,
+		...Runtime,
+		available: Schema.Boolean,
+		usesSavedCredential: Schema.Boolean,
+	}),
 	model: Schema.Struct({
 		...Runtime,
 		active: Schema.Boolean,
@@ -162,6 +171,7 @@ const RuntimeSettings = Html.component({
 			error: null,
 		}),
 		update: {
+			OpenNewSession: ($) => $.run(Navigate.make({ href: newSessionHref })),
 			Harness: ($, { value }) =>
 				$.evolve({ harness: value, model: value === $.props.harness ? $.props.model : "" }),
 			Model: ($, { value }) => $.evolve({ model: value }),
@@ -192,7 +202,7 @@ const RuntimeSettings = Html.component({
 			Changed: ($, { error }) => $.evolve({ pending: false, error }),
 		},
 		view: (h, model) => {
-			const { available, harness, model: original } = h.props
+			const { available, harness, model: original, usesSavedCredential } = h.props
 			const canChange =
 				model.model.trim() !== "" && (model.harness !== harness || model.model.trim() !== original)
 			const options = valueOf(h.queries.models)
@@ -200,12 +210,24 @@ const RuntimeSettings = Html.component({
 				errorOf(h.queries.models) ??
 				(options?.more._tag === "Failed" ? options.more.error : undefined)
 			const list = h.id("model-suggestions")
+			const providerHint = h.id("saved-model-provider")
 			return h.details.attrs(sx(styles.stack)).children(
 				h.summary.attrs(sx(styles.summary)).children("Change harness or model"),
 				h.form
 					.attrs(sx(styles.stack))
 					.on("submit", RuntimeMessage.Change())
 					.children(
+						usesSavedCredential
+							? h.p
+									.attrs({ id: providerHint, ...sx(ui.hint) })
+									.children(
+										"Choose a model from the same provider as the credential on this Session’s pinned Agent version. To use a different credential or provider, ",
+										routeLink(h, newSessionHref, RuntimeMessage.OpenNewSession())
+											.attrs(sx(ui.underlined))
+											.children("start a new Session"),
+										" with an Agent configured for the model and credential you want.",
+									)
+							: null,
 						h.fieldset
 							.attrs(sx(styles.stack))
 							.disabled(model.pending || !available)
@@ -230,13 +252,18 @@ const RuntimeSettings = Html.component({
 										label: "Model",
 										description:
 											model.harness === "custom"
-												? "Enter your harness model ID or choose a Checkfu-managed model."
+												? usesSavedCredential
+													? "Choose or enter a Checkfu-managed model ID."
+													: "Enter your harness model ID or choose a Checkfu-managed model."
 												: "Choose a suggestion or enter a model ID configured for this deployment.",
 									},
 									(attrs) => [
 										Input(h, { style: ui.code })
 											.attrs({
 												...attrs,
+												"aria-describedby": usesSavedCredential
+													? `${attrs["aria-describedby"]} ${providerHint}`
+													: attrs["aria-describedby"],
 												required: "",
 												autocomplete: "off",
 												list,
@@ -576,7 +603,13 @@ export const SessionDiagnostics = Html.component({
 					? null
 					: RuntimeSettings(h, {
 							key: `${harness}/${model}`,
-							props: { sessionId: session.id, harness, model, available: h.props.canChange },
+							props: {
+								sessionId: session.id,
+								harness,
+								model,
+								available: h.props.canChange,
+								usesSavedCredential: (session.agent.model.provider_credential_id ?? "") !== "",
+							},
 						}),
 				exportError === null ? null : Callout(h, "error", [exportError]),
 				h.details.attrs(sx(styles.events)).children(
