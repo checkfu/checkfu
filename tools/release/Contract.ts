@@ -41,16 +41,22 @@ const byKey = ([left]: readonly [string, unknown], [right]: readonly [string, un
 	compareText(left, right)
 const isArray = (value: Json): value is ReadonlyArray<Json> => Array.isArray(value)
 
-const record = (value: Json | undefined): JsonObject =>
-	value !== undefined && Schema.is(Schema.JsonObject)(value) ? value : {}
+const isObject = Schema.is(Schema.JsonObject)
+const record = (value: Json | undefined): JsonObject => (isObject(value) ? value : {})
 
 const annotations = new Set(["title", "description", "summary", "example", "examples", "$comment"])
-const propertyMaps = new Set(["properties", "patternProperties", "$defs", "definitions", "schemas"])
+const schemaMaps = new Set([
+	"properties",
+	"patternProperties",
+	"$defs",
+	"definitions",
+	"schemas",
+	"dependentRequired",
+	"dependentSchemas",
+])
 const openApiMaps = new Set([
 	"callbacks",
 	"content",
-	"dependentRequired",
-	"dependentSchemas",
 	"encoding",
 	"headers",
 	"links",
@@ -61,51 +67,56 @@ const openApiMaps = new Set([
 ])
 const verbNames = new Set(["delete", "get", "head", "options", "patch", "post", "put", "trace"])
 
-// Only omit documentation in schema positions. The same keys may be names of
-// accepted properties, defaults, or literal data inside a schema.
-const normalize = (value: Json, schemaPosition: boolean, openApi = false): Json => {
+type ValueShape = "literal" | "schema" | "openapi" | "link"
+const literalKeywords = new Set(["const", "default", "enum"])
+
+// Named dictionaries preserve keys, and literal values retain their contents.
+const normalize = (value: Json, shape: ValueShape): Json => {
 	if (isArray(value)) {
-		return value.map((item) => normalize(item, schemaPosition, openApi))
+		return value.map((item) => normalize(item, shape))
 	}
 	if (value === null || typeof value !== "object") {
 		return value
 	}
+	const structured = shape !== "literal"
+	const openApi = shape === "openapi" || shape === "link"
 	return Object.fromEntries(
 		Object.entries(value)
-			.filter(([key]) => !schemaPosition || !annotations.has(key))
+			.filter(([key]) => !structured || !annotations.has(key))
 			.sort(byKey)
 			.map(([key, child]): [string, Json] => {
 				if (
-					schemaPosition &&
-					(propertyMaps.has(key) || (openApi && openApiMaps.has(key) && !isArray(child)))
+					structured &&
+					(literalKeywords.has(key) ||
+						(openApi && key === "security") ||
+						(shape === "link" && (key === "parameters" || key === "requestBody")))
 				) {
+					return [key, normalize(child, "literal")]
+				}
+				if (
+					structured &&
+					(schemaMaps.has(key) || (openApi && openApiMaps.has(key))) &&
+					isObject(child)
+				) {
+					const entryShape = openApi && key === "links" ? "link" : shape
 					return [
 						key,
 						Object.fromEntries(
-							Object.entries(record(child))
+							Object.entries(child)
 								.sort(byKey)
-								.map(([name, schema]) => [name, normalize(schema, true, openApi)] as const),
+								.map(([name, entry]) => [name, normalize(entry, entryShape)] as const),
 						),
 					]
 				}
 				if (
-					schemaPosition &&
+					structured &&
 					key === "required" &&
 					isArray(child) &&
 					child.every((item) => typeof item === "string")
 				) {
 					return [key, child.toSorted(compareText)]
 				}
-				return [
-					key,
-					normalize(
-						child,
-						schemaPosition &&
-							!["const", "default", "enum"].includes(key) &&
-							!(openApi && key === "security"),
-						openApi,
-					),
-				]
+				return [key, normalize(child, shape)]
 			}),
 	)
 }
@@ -162,31 +173,37 @@ const collect = async (
 	declarations: ReadonlyMap<string, string>,
 ): Promise<Baseline> => {
 	const entries: Record<string, string> = {}
-	const add = (key: string, value: Json, schemaPosition = false, openApi = false) => {
-		entries[key] = hash(JSON.stringify(normalize(value, schemaPosition, openApi)))
+	const add = (key: string, value: Json, shape: ValueShape = "literal") => {
+		entries[key] = hash(JSON.stringify(normalize(value, shape)))
 	}
 	const api = parseObject(await read(root, "openapi.json"))
 	for (const [path, operations] of Object.entries(record(api["paths"]))) {
 		for (const [method, operation] of Object.entries(record(operations))) {
 			if (verbNames.has(method)) {
-				add(`HTTP ${method.toUpperCase()} ${path}`, operation, true)
+				add(`HTTP ${method.toUpperCase()} ${path}`, operation, "openapi")
 			} else {
-				add(`HTTP ${path} ${method}`, operation, true)
+				add(`HTTP ${path} ${method}`, operation, "openapi")
 			}
 		}
 	}
 	for (const [name, pathItem] of Object.entries(record(api["webhooks"]))) {
 		for (const [key, value] of Object.entries(record(pathItem))) {
 			if (verbNames.has(key)) {
-				add(`HTTP webhook operation ${key.toUpperCase()} ${name}`, value, true, true)
+				add(`HTTP webhook operation ${key.toUpperCase()} ${name}`, value, "openapi")
 			} else if (!annotations.has(key)) {
-				add(`HTTP webhook path ${key} ${name}`, value, true, true)
+				add(`HTTP webhook path ${key} ${name}`, value, "openapi")
 			}
 		}
 	}
 	for (const [category, definitions] of Object.entries(record(api["components"]))) {
 		for (const [name, definition] of Object.entries(record(definitions))) {
-			add(`HTTP component ${category}/${name}`, definition, true)
+			const shape =
+				category === "schemas" || category === "examples"
+					? "schema"
+					: category === "links"
+						? "link"
+						: "openapi"
+			add(`HTTP component ${category}/${name}`, definition, shape)
 		}
 	}
 	for (const key of ["openapi", "security", "servers"]) {
@@ -197,13 +214,13 @@ const collect = async (
 
 	const apply = "apps/api/public/schemas/apply"
 	for (const file of (await readdir(join(root, apply))).filter((name) => name.endsWith(".json"))) {
-		add(`Apply ${file}`, parse(await read(root, join(apply, file))), true)
+		add(`Apply ${file}`, parse(await read(root, join(apply, file))), "schema")
 	}
 
 	// The generated tool descriptors carry the request shape and protocol annotations.
 	for (const tool of GENERATED_TOOLS) {
 		const { title: _title, description: _description, ...shape } = tool
-		add(`MCP ${tool.name}`, Schema.decodeUnknownSync(Schema.JsonObject)(shape), true)
+		add(`MCP ${tool.name}`, Schema.decodeUnknownSync(Schema.JsonObject)(shape), "schema")
 	}
 	const toolServer = await read(root, "apps/mcp/src/Server.ts")
 	const protocol = toolServer.match(/protocols: \[([^\]]+)\]/u)?.[1]
