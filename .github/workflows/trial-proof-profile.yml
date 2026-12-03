@@ -1,0 +1,38 @@
+# Trial, not for merge: CPU profile of the unified Checkfu proof on a hosted runner.
+name: Trial proof profile
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/trial-proof-profile.yml
+      - .github/trial/cpusum.py
+
+permissions:
+  contents: read
+
+jobs:
+  profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Run the unified proof under the profiler
+        working-directory: packages/domain
+        env:
+          CHECKFU_PROVE: "1"
+          NODE_OPTIONS: --cpu-prof --cpu-prof-dir=${{ runner.temp }}/prof --cpu-prof-interval=10000
+        run: |
+          nproc
+          bun x vitest run test/Checkfu.verify.test.ts -t "proves every aggregate" --pool=forks 2>&1 | grep -aE 'Test Files|Duration|FAIL|Error' || true
+          ls -la "$RUNNER_TEMP/prof"
+      - if: ${{ always() }}
+        name: Summarize
+        run: python3 -I .github/trial/cpusum.py "$RUNNER_TEMP"/prof/*.cpuprofile
+      - if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: proof-cpuprofile
+          path: ${{ runner.temp }}/prof/
