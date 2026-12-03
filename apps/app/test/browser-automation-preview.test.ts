@@ -133,14 +133,56 @@ it.skipIf(!required && !chrome)(
 								).toBe("On demand")
 								expect(
 									await evaluate<boolean>(
-										`document.querySelector('#automation-expression, #automation-timezone, [aria-label="Next scheduled times"]') === null`,
+										`document.querySelector('#automation-expression, #automation-timezone, [aria-label="Matching time zones"], [aria-label="Next scheduled times"]') === null`,
 									),
 								).toBe(true)
 								await fill("Name", "Daily reading list")
 								await fill("Message", "Review the reading list.")
 								await click("On a schedule")
 								await fill("Schedule", "0 9 * * *")
-								await fill("Timezone", "America/Phoenix")
+								await fill("Timezone", "Phoenix")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.querySelector('[aria-label="Matching time zones"] button')?.textContent.trim() === 'America/Phoenix'`,
+										),
+									"a city search to show the exact time zone",
+								)
+								await send("Input.dispatchKeyEvent", {
+									type: "keyDown",
+									key: "Tab",
+									code: "Tab",
+									windowsVirtualKeyCode: 9,
+								})
+								await send("Input.dispatchKeyEvent", {
+									type: "keyUp",
+									key: "Tab",
+									code: "Tab",
+									windowsVirtualKeyCode: 9,
+								})
+								expect(await evaluate<string>("document.activeElement.textContent.trim()")).toBe(
+									"America/Phoenix",
+								)
+								await send("Input.dispatchKeyEvent", {
+									type: "keyDown",
+									text: "\r",
+									key: "Enter",
+									code: "Enter",
+									windowsVirtualKeyCode: 13,
+								})
+								await send("Input.dispatchKeyEvent", {
+									type: "keyUp",
+									key: "Enter",
+									code: "Enter",
+									windowsVirtualKeyCode: 13,
+								})
+								await until(
+									() =>
+										evaluate<boolean>(`document.activeElement?.id === 'automation-timezone' &&
+										document.activeElement.value === 'America/Phoenix' &&
+										document.querySelector('[aria-label="Matching time zones"]') === null`),
+									"the chosen zone to replace the search and restore focus",
+								)
 								await upcoming(phoenix)
 								await fill("Timezone", "Not/AZone")
 								await until(
