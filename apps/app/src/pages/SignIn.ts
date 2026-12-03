@@ -45,7 +45,7 @@ const SignInMessage = UiSchema.TaggedEnum({
 })
 const SignInEvent = UiSchema.TaggedEnum({ Authenticated: {} })
 
-export class Authenticate extends Command.Service<Authenticate>()("dashboard/Authenticate", {
+class Authenticate extends Command.Service<Authenticate>()("dashboard/Authenticate", {
 	args: { key: Schema.Redacted(Schema.String) },
 	success: SignInMessage,
 }) {
