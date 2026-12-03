@@ -1282,7 +1282,7 @@ describe("Memory stores in a session", () => {
 					)
 				})
 				yield* sendAndSettle(apiFetch, readWrite.id, ["Write four files."], 1)
-				expect(outcomes).toEqual(["EINVAL", "EINVAL", "EISDIR", "ok"])
+				expect(outcomes).toEqual(["EINVAL", "EINVAL", "ENOTDIR", "ok"])
 				expect(yield* stored).toEqual({ "/fine.md": "Fits.", "/rules.md": "Be kind." })
 			}),
 		))
@@ -1375,17 +1375,39 @@ describe("Memory stores in a session", () => {
 				const session = yield* json<{ id: string }>(
 					yield* createSession([{ type: "memory_store", memory_store_id: store.id }]),
 				)
-				const outcomes: Array<string> = []
+				const outcomes: Record<string, string> = {}
 				onTurn(async () => {
 					const files = memoryFiles(session.id)
-					outcomes.push(
-						await outcome(files.rename(`${MOUNT}/drafts/plan.md`, `${MOUNT}/plans/q3.md`)),
-						await outcome(files.rename(`${MOUNT}/plans/q3.md`, `${MOUNT}/taken.md/q3.md`)),
+					const source = `${MOUNT}/plans/q3.md`
+					const file = `${MOUNT}/taken.md`
+					const directory = `${MOUNT}/plans`
+					outcomes["move"] = await outcome(files.rename(`${MOUNT}/drafts/plan.md`, source))
+					outcomes["mkdirBelowFile"] = await outcome(files.mkdir(`${file}/subdir`, true))
+					outcomes["writeBelowFile"] = await outcome(files.write(`${file}/q3.md`, "Draft."))
+					outcomes["renameBelowFile"] = await outcome(files.rename(source, `${file}/q3.md`))
+					outcomes["mkdirAtFile"] = await outcome(files.mkdir(file, true))
+					outcomes["writeAtDirectory"] = await outcome(files.write(directory, "Draft."))
+					outcomes["renameAtDirectory"] = await outcome(files.rename(source, directory))
+					outcomes["writeBelowSibling"] = await outcome(
+						files.write(`${file}-archive/readme.md`, "Archive."),
 					)
 				})
 				yield* sendAndSettle(apiFetch, session.id, ["Move the plan."], 1)
-				expect(outcomes).toEqual(["ok", "EISDIR"])
-				expect(yield* stored).toEqual({ "/plans/q3.md": "Q3 plan.", "/taken.md": "Already here." })
+				expect(outcomes).toEqual({
+					move: "ok",
+					mkdirBelowFile: "ENOTDIR",
+					writeBelowFile: "ENOTDIR",
+					renameBelowFile: "ENOTDIR",
+					mkdirAtFile: "EEXIST",
+					writeAtDirectory: "EISDIR",
+					renameAtDirectory: "EISDIR",
+					writeBelowSibling: "ok",
+				})
+				expect(yield* stored).toEqual({
+					"/plans/q3.md": "Q3 plan.",
+					"/taken.md": "Already here.",
+					"/taken.md-archive/readme.md": "Archive.",
+				})
 			}),
 		))
 

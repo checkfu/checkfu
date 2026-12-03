@@ -215,7 +215,14 @@ export const SessionMemoryAccess = Effect.gen(function* () {
 							content_sha256: measured.content_sha256,
 							receipt: listed ? null : (commit ?? null),
 						})),
-						Effect.catch((error) => Effect.succeed(rejection(error._tag, path))),
+						Effect.catch((error) =>
+							Effect.succeed(
+								error._tag === "MemoryPathConflict" &&
+									error.path.startsWith(`${error.conflicts_with}/`)
+									? refused("ENOTDIR", `A parent of ${path} is a memory file.`)
+									: rejection(error._tag, path),
+							),
+						),
 					)
 			}),
 		memoryRemove: (sessionId: string, name: string, path: string, expected: string | null) =>

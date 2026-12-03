@@ -29,6 +29,7 @@ export const MemoryErrorCode = Schema.Literals([
 	"ENOSPC",
 	"EINVAL",
 	"EISDIR",
+	"ENOTDIR",
 	"EIO",
 ])
 export type MemoryErrorCode = typeof MemoryErrorCode.Type
