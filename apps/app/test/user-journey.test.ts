@@ -4,7 +4,7 @@ import { Checkfu } from "@checkfu/sdk"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import { FileId, VaultId } from "@checkfu/sdk/Schemas"
 import { File as HttpFile } from "node:buffer"
-import { fireEvent, getByRole, waitFor } from "@testing-library/dom"
+import { fireEvent, getByRole, waitFor as waitForDom } from "@testing-library/dom"
 import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
@@ -25,6 +25,11 @@ import {
 } from "./native-dom.ts"
 
 const ORIGIN = "https://dashboard.test"
+
+// A lazy route or its HTTP reads can take longer than the DOM helper's default
+// when the release suites run together. Each wait still requires the user-visible state.
+const waitFor: typeof waitForDom = (check, options) =>
+	waitForDom(check, { timeout: 5000, ...options })
 let consoleErrors: Array<ReadonlyArray<unknown>> = []
 
 const field = (container: HTMLElement, label: string) => {
