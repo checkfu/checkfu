@@ -1667,6 +1667,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Production credential store with SQLite; a direct dispatch never reaches the network after revocation",
 	},
 	{
+		id: "workflow-child-agent-completion",
+		feature: "automation-workflow",
+		group: "harness-automations",
+		file: suite.harnessAutomations,
+		promise: "Resume a parent workflow with the reply committed by its child agent",
+		surfaces: ["api"],
+		boundary:
+			"Production Workerd, a Pi container with a scripted model, and independent HTTP reads of the parent result, child lineage and Session transcript.",
+	},
+	{
 		id: "harness-github-branch",
 		group: "harness-automations",
 		file: suite.harnessAutomations,
