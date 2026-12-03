@@ -50,6 +50,7 @@ const suite = {
 	browserAdmission: "apps/app/test/browser-session-admission.test.ts",
 	browserRepositorySetup: "apps/app/test/browser-repository-setup.test.ts",
 	browserCredentials: "apps/app/test/browser-provider-credential.test.ts",
+	browserVaultDetail: "apps/app/test/browser-vault-detail.test.ts",
 	browserCustomUsage: "apps/app/test/browser-custom-harness-usage.test.ts",
 	browserRoutedModel: "apps/app/test/browser-routed-model.test.ts",
 	browserStaticMcp: "apps/app/test/browser-static-mcp-revocation.test.ts",
@@ -685,6 +686,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"production dashboard HTTP handler, owner controller, SDK and real SQLite; controlled API service binding and external authorization server",
 		notApplicable:
 			"HTTP requests do not establish browser SameSite behavior or native service-binding authorization.",
+	},
+	{
+		id: "browser-vault-detail",
+		group: "browser",
+		file: suite.browserVaultDetail,
+		promise:
+			"Retry a refused credential save, clear the accepted token while the read is pending, and confirm erasure",
+		surfaces: ["ui"],
+		notApplicable: "Secret field lifetime and confirmation focus are dashboard behavior",
+		boundary:
+			"Chrome and the production dashboard Worker use controlled API replies to hold acceptance and erasure. The test checks same-key retry, the blank disabled password field before read-back, token replacement, and keyboard focus on Cancel.",
 	},
 	{
 		id: "oauth-reservation-visibility",
