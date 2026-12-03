@@ -20,7 +20,6 @@ import { actionLink, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { DashboardRoute } from "../effect-ui/routes.ts"
-import { GetWorkspaceEnvironment } from "../effect-ui/WorkspaceData.ts"
 import {
 	AnswerKind,
 	answerEvent,
@@ -36,6 +35,7 @@ import {
 	LiveEvent,
 	Preview,
 	ReadSession,
+	ReadSessionEnvironmentName,
 	ReadSessionHistory,
 	RefreshSession,
 	RefreshSessionOutputs,
@@ -193,10 +193,10 @@ export const SessionDetail = Html.component({
 			onChange: () => Message.SessionObserved(),
 		},
 		environment: {
-			query: GetWorkspaceEnvironment,
+			query: ReadSessionEnvironmentName,
 			args: ({ queries }) => {
 				const session = valueOf(queries.session)
-				return session === undefined ? undefined : { id: session.environment_id }
+				return session === undefined ? undefined : { environmentId: session.environment_id }
 			},
 			dropPrevious: true,
 		},
@@ -527,7 +527,7 @@ export const SessionDetail = Html.component({
 				version: session.agent.version,
 			})
 			const environmentHref = `/environments/${encodeURIComponent(session.environment_id)}`
-			const environment = valueOf(h.queries.environment)
+			const environmentName = valueOf(h.queries.environment)
 			const scheduleHref = hrefWith("/automations/new", { from_session: session.id })
 			const tokens =
 				session.usage.input_tokens +
@@ -740,7 +740,7 @@ export const SessionDetail = Html.component({
 								...Description(h, "Environment", [
 									routeLink(h, environmentHref, to(environmentHref))
 										.attrs(sx(ui.underlined))
-										.children(environment?.name ?? "Open environment"),
+										.children(environmentName ?? "Open environment"),
 								]),
 								...Description(h, "Model", [(session.runtime ?? session.agent).model.id]),
 								...Description(h, "Tokens", [tokens.toLocaleString()]),
@@ -802,7 +802,7 @@ export const SessionDetail = Html.component({
 	.pipe(
 		Component.provide([
 			ReadSession.layer,
-			GetWorkspaceEnvironment.layer,
+			ReadSessionEnvironmentName.layer,
 			ReadSessionHistory.layer,
 			ReadOutputs.layer,
 			RefreshSession.layer,

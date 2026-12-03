@@ -68,6 +68,23 @@ export class ReadSession extends Query.Service<ReadSession>()("dashboard/ReadSes
 	)
 }
 
+export class ReadSessionEnvironmentName extends Query.Service<ReadSessionEnvironmentName>()(
+	"dashboard/ReadSessionEnvironmentName",
+	{
+		args: { environmentId: Schema.String },
+		success: Schema.String,
+		error: CollectionError,
+		staleTime: 0,
+	},
+) {
+	static readonly layer = this.toLayer(({ environmentId }) =>
+		Effect.tryPromise({
+			try: async (signal) => (await checkfu.environments.retrieve(environmentId, signal)).name,
+			catch: collectionError,
+		}),
+	)
+}
+
 export class ReadSessionHistory extends Query.InfiniteService<ReadSessionHistory>()(
 	"dashboard/ReadSessionHistory",
 	{

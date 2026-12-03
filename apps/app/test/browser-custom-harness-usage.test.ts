@@ -150,7 +150,14 @@ it.skipIf(!required && !chrome)(
 								data: [],
 								next_page: null,
 							})
-							await contains("main", "36 tokens")
+							await until(
+								() =>
+									evaluate<boolean>(`[...document.querySelectorAll(
+									'[aria-label="Session activity and settings"] > dl > dt'
+								)].some(term => term.textContent === "Tokens" &&
+									term.nextElementSibling?.textContent === "36")`),
+								"36 reported tokens in the Session summary",
+							)
 							await click("Show requests")
 							const usage = '[aria-label="Model usage"]'
 							await contains(usage, "Cost unavailable")
