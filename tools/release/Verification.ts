@@ -1325,6 +1325,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Chrome with production dashboard and HTTP handlers. The File is outside the first page. Chrome verifies focused details, wide and narrow layout, original preview and download bytes, and browser Back. An independent Session read verifies the reused ID.",
 	},
 	{
+		id: "browser-file-library-upload",
+		group: "browser",
+		file: suite.browserFiles,
+		promise:
+			"Upload a file from Files, recover a lost reply, preview it and attach it to a Session",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome file picker and production dashboard and HTTP handlers. The initial upload commits before its reply is lost. Independent SDK reads confirm retry kept one File with the original bytes and the newly started Session mounts that exact File.",
+		notApplicable: "The other surfaces use their own file-transfer entry points",
+	},
+	{
 		id: "browser-task-start",
 		group: "browser",
 		file: suite.browser,
