@@ -77,6 +77,9 @@ const ContextEditor = Component.lazy("AutomationContextEditor", () =>
 const AutomationSchedulePreset = Component.lazy("AutomationSchedulePreset", () =>
 	import("./AutomationSchedulePreset.ts").then((module) => module.AutomationSchedulePreset),
 )
+const ScheduleTimezone = Component.lazy("ScheduleTimezone", () =>
+	import("./AutomationSchedulePreset.ts").then((module) => module.ScheduleTimezone),
+)
 
 const styles = stylex.create({
 	form: { maxWidth: "55rem" },
@@ -893,9 +896,9 @@ export const AutomationForm = Html.component({
 														required: true,
 														description: cronExpressionDescription,
 													}),
-													text("timezone", "Timezone", {
-														required: true,
-														description: "An IANA name, such as America/New_York.",
+													ScheduleTimezone(h, {
+														props: draft.timezone,
+														onEmit: (message) => message,
 													}),
 												),
 											]

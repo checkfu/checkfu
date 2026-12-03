@@ -21,14 +21,15 @@ import { customToolFaults } from "../../apps/api/src/Pi/PiToolSchema.ts"
 
 const fixture = String.raw`import assert from "node:assert/strict"
 import Checkfu from "@checkfu/sdk"
-import { createToolProcessor, isRejectedToolRequest } from "./tools.ts"
+import type { JsonSessionEvent } from "@checkfu/sdk"
+import { createToolProcessor, isRejectedToolRequest, type ToolResult } from "./tools.ts"
 
 const textLimit = Number(process.argv[2])
 let lookups = 0
 let replies = 0
 let toolOutput: unknown = { status: "shipped" }
 const call = { type: "agent.custom_tool_use", id: "tool-1", name: "lookup_order", input: { order_id: "1042" } }
-const pause = { type: "session.status_idle", seq: 3, stop_reason: { type: "requires_action", event_ids: [call.id] } }
+const pause = { type: "session.status_idle", seq: 3, turn: 1, stop_reason: { type: "requires_action", event_ids: [call.id] } }
 const confirmation = { type: "agent.mcp_tool_use", id: "mcp-1" }
 pause.stop_reason.event_ids.unshift(confirmation.id)
 let current = pause
@@ -50,8 +51,15 @@ const client = {
 			return { status: "idle", archived_at: null }
 		},
 		events: {
-			list: (id: string, params: { types: Array<string> }) =>
-				(params.types.includes("agent.custom_tool_use") ? [confirmation, call].filter((record) => params.types.includes(record.type)) : accepted === undefined ? [current] : [accepted, current]),
+			list: (_id: string, params: { types: Array<string> }) => {
+				if (params.types.includes("agent.custom_tool_use")) return [confirmation, call].filter((record) => params.types.includes(record.type))
+				const latest = accepted === undefined ? current : {
+					...current,
+					seq: current.seq + 2,
+					stop_reason: { ...current.stop_reason, event_ids: [confirmation.id] },
+				}
+				return { data: [latest] }
+			},
 			send: async (_id: string, payload: { events: Array<Submitted> }) => {
 				const result = payload.events[0]!
 				assert.deepEqual(saved.get(result.id.slice("result-".length)), result)
@@ -167,82 +175,187 @@ for (const error of [
 	await assert.rejects(owner()("sess_3", pause), (caught) => caught === error)
 	assert.equal(isRejectedToolRequest(error), true)
 }
-const checkBatch = async (stale: boolean, moveAfterFirst = false, missing = false) => {
-	const calls = Array.from({ length: 24 }, (_, index) => ({
-		type: "agent.custom_tool_use",
-		id: "batch-" + index,
-		name: "lookup_order",
-		input: { order_id: String(index) },
-	}))
-	const reserved = { type: "agent.mcp_tool_use", id: "batch-mcp" }
-	const ids = [calls[23]!.id, reserved.id, ...calls.slice(0, 23).map(({ id }) => id)]
-	const pauseEvent = {
-		...pause,
-		seq: 40,
-		stop_reason: { ...pause.stop_reason, event_ids: missing ? [...ids, "absent"] : ids },
+const checkBatch = async (size: number, scenario = "stable") => {
+	const stamp = "2026-01-01T00:00:00.000Z"
+	const history: Array<JsonSessionEvent> = []
+	let sequence = 0
+	const record = <const E extends { type: string }>(event: E) => {
+		sequence += 3
+		const row = { id: "evt_" + sequence, seq: sequence, created_at: stamp, processed_at: stamp, ...event }
+		history.push(row as JsonSessionEvent)
+		return row
 	}
-	let revision = stale ? 41 : 40
-	let traversals = 0
-	let visits = 0
-	let pages = 0
-	const answered = new Set<string>(missing ? [calls[0]!.id] : [])
+	const ids = Array.from({ length: size }, (_, index) => "batch-" + index)
+	const order = [ids[size - 1]!, ...ids.slice(0, -1)]
+	for (const id of ids) {
+		record({ type: "agent.custom_tool_use", id, tool_use_id: id, name: "lookup_order", input: { order_id: id } })
+		record({ type: "agent.thinking" })
+	}
+	const mixed = scenario === "concurrent"
+	let pending = mixed ? [...order, "batch-mcp", "absent"] : order
+	if (mixed) record({ type: "agent.mcp_tool_use", id: "batch-mcp", tool_use_id: "batch-mcp", mcp_server_name: "example", name: "check", input: {} })
+	const snapshot = (turn = 1) => record({
+		type: "session.status_idle",
+		turn,
+		stop_reason: { type: "requires_action", event_ids: pending },
+		stop_details: null,
+	})
+	const original = snapshot()
+	const accept = (result: ToolResult) => {
+		assert.ok(pending.includes(result.custom_tool_use_id), "Submitted a call that had already left the pause")
+		const answer = record(result)
+		pending = pending.filter((id) => id !== result.custom_tool_use_id)
+		if (pending.length > 0) snapshot()
+		else record({ type: "session.status_running", turn: 1 })
+		return answer
+	}
+	const reading = { metadata: 0, definitionScans: 0, definitionPages: 0, latestPages: 0, latestRows: 0, resultCharacters: 0 }
+	const lookupPage = (url: URL) => {
+		const types = url.searchParams.getAll("types")
+		const definitions = types.includes("agent.custom_tool_use")
+		const before = url.searchParams.get("page")
+		assert.equal(url.searchParams.get("order"), "desc")
+		const limit = Number(url.searchParams.get("limit") ?? "50")
+		const matches = history.slice().reverse().filter((row) =>
+			types.includes(row.type) && (before === null || row.seq < Number(before)),
+		)
+		const data = matches.slice(0, Math.min(limit, 7))
+		if (definitions) {
+			reading.definitionScans += Number(before === null)
+			reading.definitionPages += 1
+		} else {
+			reading.latestPages += 1
+			reading.latestRows += data.length
+			for (const row of data) {
+				if (row.type === "user.custom_tool_result") {
+					reading.resultCharacters += row.content.reduce((total, block) => total + block.text.length, 0)
+				}
+			}
+		}
+		return Response.json({ data, next_page: data.length < matches.length ? String(data.at(-1)!.seq) : null })
+	}
 	const ran: Array<string> = []
 	const sent: Array<string> = []
-	const results = new Map()
-	const process = createToolProcessor({
+	const results = new Map<string, ToolResult>()
+	let archived_at: string | null = null
+	let failRead = false
+	let beforeStatusPage: (() => void) | undefined
+	let previousCheck = 0
+	const archive = () => {
+		archived_at = stamp
+		record({ type: "session.status_terminated", cancelled_event_ids: pending })
+		record({ type: "session.archived" })
+	}
+	const output = "a".repeat(4094)
+	const concurrentAnswer = (id: string) => accept({
+		id: "concurrent-" + id,
+		type: "user.custom_tool_result",
+		custom_tool_use_id: id,
+		content: [{ type: "text", text: JSON.stringify(output) }],
+		is_error: false,
+	})
+	const finishPause = () => {
+		for (const id of pending) concurrentAnswer(id)
+	}
+	const replacePause = (turn: number) => {
+		finishPause()
+		if (turn !== 1) {
+			record({ type: "session.status_idle", turn: 1, stop_reason: { type: "end_turn" }, stop_details: null })
+			record({ type: "session.status_running", turn })
+		}
+		const id = "replacement"
+		record({ type: "agent.custom_tool_use", id, tool_use_id: id, name: "lookup_order", input: { order_id: id } })
+		pending = [id]
+		snapshot(turn)
+	}
+	const sdk = new Checkfu({
+		apiKey: "ck_test_key",
 		baseUrl: primary,
+		maxRetries: 0,
+		fetch: async (input, init) => {
+			const request = new Request(input, init)
+			const url = new URL(request.url)
+			assert.equal(url.pathname, "/v1/sessions/sess_batch/events")
+			if (request.method === "GET") {
+				const advance = beforeStatusPage
+				beforeStatusPage = undefined
+				advance?.()
+				if (failRead) {
+					failRead = false
+					throw new Error("Connection closed while reading the latest status")
+				}
+				return lookupPage(url)
+			}
+			assert.equal(request.method, "POST")
+			const { events: [result] } = await request.json() as { events: [ToolResult] }
+			assert.equal(result.content[0].text.length, 4096)
+			assert.deepEqual(results.get(result.id.slice("result-".length)), result)
+			sent.push(result.custom_tool_use_id)
+			const stored = accept(result)
+			if (sent.length === 1) {
+				if (mixed) concurrentAnswer(ids[0]!)
+				if (scenario === "moved" || scenario === "replaced") replacePause(scenario === "moved" ? 2 : 1)
+				if (scenario === "running") beforeStatusPage = finishPause
+				if (scenario === "archived") archive()
+				if (scenario === "archive event") beforeStatusPage = archive
+				if (scenario === "read failure") failRead = true
+			}
+			return Response.json({ data: [stored] })
+		},
+	})
+	const process = createToolProcessor({
+		baseUrl: sdk.baseUrl,
 		sessions: {
-			retrieve: async () => ({ status: "idle", archived_at: null }),
-			events: {
-				list: (_session, params) => {
-					if (!params?.types?.includes("agent.custom_tool_use")) {
-						return (async function* () {
-							for (const id of answered) yield { type: "user.custom_tool_result", custom_tool_use_id: id }
-							yield { ...pauseEvent, seq: revision }
-						})()
-					}
-					traversals += 1
-					const records = [reserved, ...calls.slice().reverse()]
-					return (async function* () {
-						for (let i = 0; i < records.length; i += 7) {
-							pages += 1
-							for (const event of records.slice(i, i + 7)) {
-								visits += 1
-								yield event
-							}
-						}
-					})()
-				},
-				send: async (_session, { events }) => {
-					const result = events[0]!
-					sent.push(result.custom_tool_use_id)
-					answered.add(result.custom_tool_use_id)
-					if (moveAfterFirst) revision += 1
-				},
+			retrieve: async () => {
+				reading.metadata += 1
+				return { status: archived_at === null ? "idle" : "terminated", archived_at }
 			},
+			events: sdk.sessions.events,
 		},
 	} as unknown as Parameters<typeof createToolProcessor>[0], {
 		lookup_order: async ({ order_id }) => {
+			assert.ok(reading.latestPages > previousCheck, "Check live eligibility before running a tool")
+			previousCheck = reading.latestPages
 			ran.push(String(order_id))
-			return { order_id }
+			return output
 		},
 	}, {
 		read: async (key) => results.get(key),
 		write: async (key, result) => { results.set(key, result) },
 	})
-	await process("sess_batch", pauseEvent as Parameters<typeof process>[1])
-	const expected = stale ? [] : moveAfterFirst ? [calls[23]!.id] : ids.filter((id) => id !== reserved.id && !(missing && id === calls[0]!.id))
-	assert.deepEqual(sent, expected)
-	assert.deepEqual(ran, expected.map((id) => id.slice("batch-".length)))
-	assert.equal(traversals, stale ? 0 : 1)
-	assert.equal(visits, stale ? 0 : 25)
-	assert.equal(pages, stale ? 0 : 4)
+	if (scenario === "stale") replacePause(2)
+	try {
+		if (scenario === "read failure") {
+			await assert.rejects(process("sess_batch", original), Checkfu.APIConnectionError)
+			const current = history.findLast((event) => event.type === "session.status_idle")
+			assert(current !== undefined)
+			await process("sess_batch", current)
+		} else {
+			await process("sess_batch", original)
+		}
+		const expected = scenario === "stale" ? [] :
+			["running", "moved", "replaced", "archived", "archive event"].includes(scenario) ? order.slice(0, 1) :
+			order.filter((id) => !mixed || id !== ids[0])
+		assert.deepEqual(sent, expected)
+		assert.deepEqual(ran, expected)
+		assert.equal(reading.definitionScans, scenario === "stale" ? 0 : scenario === "read failure" ? 2 : 1)
+		const definitionPages = Math.ceil((size + Number(mixed)) / 7)
+		assert.equal(reading.definitionPages, scenario === "stale" ? 0 : scenario === "read failure" ? 2 * definitionPages : definitionPages)
+		assert.equal(reading.resultCharacters, 0, "Eligibility fetched earlier tool result payload")
+		if (scenario === "stable" || mixed) {
+			assert.equal(reading.metadata, size + 1)
+			assert.equal(reading.latestPages, size + 1)
+			assert.equal(reading.latestRows, size + 1)
+		} else if (["running", "moved", "replaced", "archived", "archive event"].includes(scenario)) {
+			assert.equal(reading.metadata, 3, "A moved or ended pause stops the batch")
+			assert.equal(reading.latestPages, scenario === "archived" ? 2 : 3)
+		}
+	} finally {
+		await sdk.close()
+	}
 }
-await checkBatch(false)
-await checkBatch(true)
-await checkBatch(false, true)
-await checkBatch(false, false, true)
-
+for (const size of [1, 8, 24, 64]) await checkBatch(size)
+for (const scenario of ["stale", "running", "moved", "replaced", "archived", "archive event", "concurrent", "read failure"]) await checkBatch(24, scenario)
 `
 
 const relayFixture = String.raw`import assert from "node:assert/strict"
