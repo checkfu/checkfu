@@ -28,6 +28,7 @@ export const DashboardRoute = Route.union({
 			file: Schema.optionalKey(Schema.String),
 			agent: Schema.optionalKey(Schema.String),
 			agent_version: Schema.optionalKey(Schema.String),
+			environment: Schema.optionalKey(Schema.String),
 		},
 	}),
 	SessionDetail: Route.make("/sessions/:sessionId", {

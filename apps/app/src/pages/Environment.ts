@@ -11,7 +11,7 @@ import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { ApiError, checkfu, errorMessage, isAcceptedReceipt, isSignedOut } from "../api.ts"
-import { CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
+import { actionLink, CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import {
 	changesOf,
@@ -454,6 +454,7 @@ export const EnvironmentPage = Html.component({
 								.children("Try again"),
 						])
 			}
+			const start = hrefWith("/sessions/new", { environment: current.id })
 			return h.div.attrs(sx(styles.root)).children(
 				receipt === null ? null : receiptView(h, receipt, h.isRunning(CheckReceipt)),
 				PageHeader(h, {
@@ -474,6 +475,14 @@ export const EnvironmentPage = Html.component({
 						? {}
 						: {
 								actions: [
+									blocked
+										? null
+										: actionLink(
+												h,
+												start,
+												Message.ClickedLink({ href: start }),
+												"default",
+											).children("Start session"),
 									Button(h, { size: "sm", variant: "outline" })
 										.disabled(blocked)
 										.on("click", Message.Edit())

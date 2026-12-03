@@ -1173,6 +1173,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "Live field feedback and correction within the form are dashboard behavior",
 	},
 	{
+		id: "browser-environment-handoff",
+		group: "browser",
+		file: suite.browserAdmission,
+		promise: "Start a Session in the chosen Environment and refuse archived Environment links",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome opens a saved Environment with a duplicate name and follows Start session. Independent SDK read confirms the exact Environment ID. After archive, a saved link leaves submission disabled.",
+		notApplicable: "The Environment to Session navigation is dashboard behavior",
+	},
+	{
 		id: "browser-session-admission",
 		feature: "skill-inspection",
 		group: "browser",
