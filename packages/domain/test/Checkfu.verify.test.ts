@@ -102,6 +102,7 @@ import {
 } from "../src/Session/AdmitSession.command.ts"
 import { AdmitMountedSessionDecision } from "../src/Session/AdmitMountedSession.decision.ts"
 import { AdmitSessionDecision } from "../src/Session/AdmitSession.decision.ts"
+import { EnsureTurnStarted } from "../src/Session/EnsureTurnStarted.policy.ts"
 
 class CheckfuLifecycleApi extends Domain.Api("CheckfuLifecycleApi", {
 	model: Checkfu,
@@ -130,7 +131,13 @@ class CheckfuInductiveModel extends CheckfuProofBase {
 			command !== ArchiveAgentIfCurrentDecision.command &&
 			command !== ArchiveEnvironmentIfCurrentDecision.command,
 	)
-	static override readonly definitions = { ...Checkfu.definitions, decisions: this.decisions }
+	// The explorer cannot read EnsureTurnStarted and only finds out on a walk, after a full search it
+	// then repeats without it. Leaving it out runs that search once. EnsureTurnStarted.test.ts covers it.
+	static override readonly definitions = {
+		...Checkfu.definitions,
+		decisions: this.decisions,
+		policies: Checkfu.definitions.policies.filter((policy) => policy !== EnsureTurnStarted),
+	}
 }
 
 const REPOSITORY = {
@@ -417,7 +424,7 @@ const HOSTED_TURN_WITNESSES = new Set([
 	"Checkfu.ASessionGetsAReply",
 ])
 const INTERRUPT_POLICY = "EnsureTurnStopped"
-const ALLOW_EXPLORATION = { skipped: ["EnsureTurnStarted", "PublishWebhookEvents"] } as const
+const ALLOW_EXPLORATION = { skipped: ["PublishWebhookEvents"] } as const
 
 const PROVED = Object.entries(STANDING)
 	.filter(([, standing]) => standing === "proved")
@@ -764,7 +771,6 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 		expect(report.explored.unstarted).toEqual([])
 		expect(report.explored.skipped.map((skipped) => skipped.policy)).toEqual([
 			"PublishWebhookEvents",
-			"EnsureTurnStarted",
 		])
 		expect(report.explored.aside).toEqual([
 			{
