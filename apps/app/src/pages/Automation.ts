@@ -42,7 +42,7 @@ import { SessionsChanged } from "../effect-ui/SessionCache.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { signInSearch } from "../return-to.ts"
 import { GetWorkspaceEnvironment } from "../effect-ui/WorkspaceData.ts"
-import { automationInputs } from "./AutomationInputs.ts"
+import { AutomationInputs } from "./AutomationInputs.ts"
 
 const styles = stylex.create({
 	main: { display: "flex", flexDirection: "column", gap: space.xxl, marginTop: space.xl },
@@ -757,7 +757,7 @@ export const Automation = Html.component({
 										h.h2.attrs(sx(styles.panelTitle)).children("Message"),
 										h.pre.attrs(sx(styles.pre)).children(messageOf(automation)),
 									),
-								automationInputs(h, automation, link),
+								AutomationInputs(h, { key: automation.id, props: automation }),
 							],
 				),
 			)

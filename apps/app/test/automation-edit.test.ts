@@ -600,27 +600,29 @@ it("opens the Artifact manifest declared by a saved Automation instead of the ow
 		return { body: emptyPage }
 	})
 	const page = await mountInventory("/automations/" + automation.id)
-	const follow = async (name: string) => {
-		await click(await page.findByText("Declared session inputs", undefined, rendered))
-		await click(await page.findByRole("link", { name }, rendered))
+	const follow = async (href: string) => {
+		await click(await page.findByText("Session inputs", undefined, rendered))
+		const link = page.container.querySelector<HTMLAnchorElement>(`details[open] a[href="${href}"]`)
+		if (link === null) {
+			throw new Error(`Missing saved input link ${href}`)
+		}
+		await click(link)
 	}
 	try {
-		await follow("Artifact art_report")
+		await follow("/artifacts/art_report?version=3")
 		await page.findByText("pinned-only.txt", undefined, rendered)
 		expect(page.queryByText("current-only.txt")).toBeNull()
 		expect(page.location().url).toBe("/artifacts/art_report?version=3")
-		expect(sent.filter(({ path }) => path === "/v1/artifacts/art_report/versions/3")).toHaveLength(
-			1,
-		)
+		expect(sent.some(({ path }) => path === "/v1/artifacts/art_report/versions/3")).toBe(true)
 
 		await page.navigate("/automations/" + automation.id)
-		await follow("Artifact art_floating")
+		await follow("/artifacts/art_floating")
 		await page.findByText("current-only.txt", undefined, rendered)
 		expect(page.queryByText("pinned-only.txt")).toBeNull()
 		expect(page.location().url).toBe("/artifacts/art_floating")
 
 		await page.navigate("/automations/" + automation.id)
-		await follow("Skill art_report")
+		await follow("/artifacts/art_report?version=2")
 		await page.findByText("Historical manifest unavailable.", undefined, rendered)
 		expect(page.queryByText("current-only.txt")).toBeNull()
 		expect(page.location().url).toBe("/artifacts/art_report?version=2")
@@ -630,7 +632,7 @@ it("opens the Artifact manifest declared by a saved Automation instead of the ow
 }, 30_000)
 
 it.each(["default", "configured", "archived"] as const)(
-	"shows %s declared session inputs without another request",
+	"shows %s saved input settings and leaves them unqueried while closed",
 	async (mode) => {
 		const configured: JsonAutomation = {
 			...automation,
@@ -664,8 +666,11 @@ it.each(["default", "configured", "archived"] as const)(
 			const before = sent.length
 			const disclosure = page.container.querySelector("details")
 			const summary = disclosure?.querySelector("summary")
-			expect(summary?.textContent).toBe("Declared session inputs")
+			expect(summary?.textContent).toBe("Session inputs")
 			expect(disclosure?.open).toBe(false)
+			expect(sent.some(({ path }) => /^\/v1\/(?:artifacts|memory_stores)\//u.test(path))).toBe(
+				false,
+			)
 			if (summary === null || summary === undefined) {
 				throw new Error("The declared inputs have no disclosure control.")
 			}
@@ -681,12 +686,13 @@ it.each(["default", "configured", "archived"] as const)(
 			if (mode === "default") {
 				expect(text).toContain("No explicit bindings")
 				expect(text).toContain("Refuse tools that need an application response.")
+				expect(sent).toHaveLength(before)
 			} else {
 				for (const detail of [
-					"Artifact art_report · pinned to v3 · report",
-					"Skill art_skill · pinned to v2",
-					"Artifact art_floating · current version when the run starts",
-					"Memory memstore_notes · read-only",
+					"Artifact · pinned to v3 · report",
+					"Skill · pinned to v2",
+					"Artifact · current version when the run starts",
+					"Memory store · read-only",
 					"https://github.com/example/fixture · release · read-only",
 					"vlt_reports",
 					"docs · vcrd_docs",
@@ -695,16 +701,15 @@ it.each(["default", "configured", "archived"] as const)(
 				]) {
 					expect(text).toContain(detail)
 				}
-				for (const [name, href] of [
-					["Artifact art_report", "/artifacts/art_report?version=3"],
-					["Skill art_skill", "/artifacts/art_skill?version=2"],
-					["Artifact art_floating", "/artifacts/art_floating"],
-				] as const) {
-					const link = await page.findByRole("link", { name })
-					expect(link.getAttribute("href")).toBe(href)
+				for (const href of [
+					"/artifacts/art_report?version=3",
+					"/artifacts/art_skill?version=2",
+					"/artifacts/art_floating",
+					"/memory-stores/memstore_notes",
+				]) {
+					expect(disclosure?.querySelector(`a[href="${href}"]`)).not.toBeNull()
 				}
 			}
-			expect(sent).toHaveLength(before)
 		} finally {
 			await page.unmount()
 		}

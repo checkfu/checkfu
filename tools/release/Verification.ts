@@ -35,6 +35,7 @@ const suite = {
 	browserSessionInterruption: "apps/app/test/browser-session-interruption.test.ts",
 	runtimeBrowser: "apps/app/test/browser-session-runtime.test.ts",
 	automationBrowser: "apps/app/test/browser-automation-context.test.ts",
+	automationInputNamesBrowser: "apps/app/test/browser-automation-inputs.test.ts",
 	handoffBrowser: "apps/app/test/browser-harness-automation-handoff.test.ts",
 	automationRunHistoryBrowser: "apps/app/test/browser-automation-run-history.test.ts",
 	automationPreviewBrowser: "apps/app/test/browser-automation-preview.test.ts",
@@ -793,6 +794,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "The dashboard previews unsaved firings and updates visible run history",
 		boundary:
 			"Chrome checks the default trigger, explicit workspace selection, exact schedule previews, and the saved summary in the detail and list. Independent HTTP reads verify the chosen workspace, persistent cron and timezone, the on-demand default, and the preserved task and linked Session.",
+	},
+	{
+		id: "browser-automation-input-names",
+		group: "browser",
+		file: suite.automationInputNamesBrowser,
+		promise: "Review and open the exact named resources configured for an Automation",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome opens the saved inputs panel, recovers a transient lookup, and checks the exact named File, Memory, Artifact-version and Skill-version links. It independently previews File bytes and the pinned Artifact bytes, and revisits the Automation after the SDK archives its Memory store. Resource HTTP reads begin when the disclosure opens.",
+		notApplicable: "This is the dashboard view of the saved Automation inputs",
 	},
 	{
 		id: "browser-automation-run-history",
