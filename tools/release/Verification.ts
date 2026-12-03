@@ -1271,6 +1271,18 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "Opening the new entry is a dashboard navigation behavior",
 	},
 	{
+		id: "browser-memory-session-handoff",
+		group: "browser",
+		file: suite.browserMemory,
+		promise:
+			"Start from a Memory store and keep its reviewed read-only mount in a Session and its Automation",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome follows the store action, reviews access, and starts a Session and Automation. Independent SDK reads verify the exact store, access, workspace, and saved task. The spawned Session can read the original note through its mounted filesystem and a write returns EROFS. Archiving another store after setup refuses admission while preserving the draft.",
+		notApplicable:
+			"The handoff carries a Memory store from its dashboard into user-reviewed Session setup",
+	},
+	{
 		id: "browser-memory-folders",
 		group: "browser",
 		file: suite.browserMemory,

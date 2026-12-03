@@ -347,6 +347,37 @@ it("prefills the exact test account without admitting its whole Vault", async ()
 	}
 })
 
+it("keeps the selected Memory store, Artifact version and test account when removing a carried File", async () => {
+	const { fileId, state, started } = server()
+	const props = {
+		file: fileId,
+		agent: state.agent.id,
+		agent_version: String(state.agent.version),
+		environment: "env_1",
+		memory_store: notes.id,
+		artifact: report.id,
+		artifact_version: String(report.version),
+		mcp_accounts: JSON.stringify([
+			{ server: "github", vault_id: "vlt_work", credential_id: "vcrd_work" },
+		]),
+	}
+	const page = await mountView("/sessions/new", (container) =>
+		BrowserHost.mountEffect(NewSession, props, container),
+	)
+	try {
+		const remove = await page.findByRole("button", { name: "Remove file", hidden: true })
+		await click(remove)
+		await vi.waitFor(() => {
+			const search = new URL(page.location().url, "https://dashboard.test").searchParams
+			const { file: _, ...kept } = props
+			expect(Object.fromEntries(search)).toEqual(kept)
+		})
+		expect(started()).toEqual([])
+	} finally {
+		await page.unmount()
+	}
+})
+
 it("keeps the exact pinned retry until the Agent owner confirms archival", async () => {
 	const api = server()
 	api.state.agent = { ...agent, version: 3, mcp_servers: [] }

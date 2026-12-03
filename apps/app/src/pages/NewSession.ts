@@ -331,21 +331,31 @@ const attachment = (fileId: string, mountPath = ""): ResourceRow => ({
 	fileId,
 	mountPath,
 })
-const workspaceWithArtifact = (artifact: typeof Pin.Type | null): Workspace =>
-	artifact === null
-		? emptyWorkspace
-		: {
-				...emptyWorkspace,
-				resources: [
-					{
-						type: "artifact",
-						key: `artifact-${artifact.id}`,
-						artifactId: artifact.id,
-						version: String(artifact.version),
-						mountPath: "",
-					},
-				],
-			}
+const initialWorkspace = (
+	artifact: typeof Pin.Type | null,
+	store: string | undefined,
+): Workspace => {
+	const resources: Array<ResourceRow> = []
+	if (artifact !== null) {
+		resources.push({
+			type: "artifact",
+			key: `artifact-${artifact.id}`,
+			artifactId: artifact.id,
+			version: String(artifact.version),
+			mountPath: "",
+		})
+	}
+	if (store !== undefined && store !== "") {
+		resources.push({
+			type: "memory_store",
+			key: `memory-${store}`,
+			memoryStoreId: store,
+			access: "read_only",
+			instructions: "",
+		})
+	}
+	return { ...emptyWorkspace, resources }
+}
 const resourcesOf = (model: Model, search: Search) =>
 	search.file === undefined || search.file === ""
 		? model.workspace.resources
@@ -620,7 +630,7 @@ const SessionForm = Html.component({
 			title: "",
 			spendLimit: "",
 			workspace: {
-				...workspaceWithArtifact(props.artifact),
+				...initialWorkspace(props.artifact, props.search.memory_store),
 				explicit: Object.fromEntries(
 					props.testAccounts.map(({ server, ...account }) => [server, account]),
 				),
@@ -740,28 +750,19 @@ const SessionForm = Html.component({
 								),
 							},
 						}),
-			RemovedResource: ($, { key }) =>
-				key === $.props.search.file
+			RemovedResource: ($, { key }) => {
+				const { file, ...search } = $.props.search
+				return key === file
 					? $.evolve({ filePath: null }).run(
-							Navigate.make({
-								href: sessionHref({
-									...($.props.search.agent === undefined ? {} : { agent: $.props.search.agent }),
-									...($.props.search.agent_version === undefined
-										? {}
-										: { agent_version: $.props.search.agent_version }),
-									...($.props.search.environment === undefined
-										? {}
-										: { environment: $.props.search.environment }),
-								}),
-								replace: true,
-							}),
+							Navigate.make({ href: sessionHref(search), replace: true }),
 						)
 					: $.evolve({
 							workspace: {
 								...$.model.workspace,
 								resources: $.model.workspace.resources.filter((item) => item.key !== key),
 							},
-						}),
+						})
+			},
 			RetryMounts: ($) =>
 				$.run(ReloadMountChecks.make(mountArgs(resourcesOf($.model, $.props.search)))),
 			RetryAgent: ($) => {
@@ -1279,6 +1280,7 @@ export const NewSession = Html.component({
 										h.props.mcp_accounts,
 										artifactPin?.id,
 										artifactPin?.version,
+										h.props.memory_store,
 									].join(":"),
 									props: {
 										search: h.props,
