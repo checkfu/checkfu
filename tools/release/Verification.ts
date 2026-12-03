@@ -2390,6 +2390,18 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Authenticated HTTP, Durable Objects and native SDK containers. Wait for durable approval, restart, then verify the exact reply and public tool result against one independently counted Connection effect per harness.",
 	},
 	{
+		id: "credentialed-approval-restart",
+		group: "harnesses",
+		file: suite.harnesses,
+		requiredClauses: AGENT_HARNESSES,
+		promise:
+			"Resume a parked tool approval only through its held credential after a Worker restart",
+		surfaces: ["api"],
+		notApplicable: "The test restarts the Worker and checks dispatch at the upstream boundary.",
+		boundary:
+			"Authenticated HTTP, production Workers and durable storage, including host dispatch for custom harnesses. Independent upstream counts prove one effect on duplicate approval replay and no revoked credential traffic.",
+	},
+	{
 		id: "deepseek-turn-executor",
 		group: "provider-turns",
 		file: suite.turnExecutors,
