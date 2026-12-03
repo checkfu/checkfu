@@ -13,7 +13,7 @@ export const checkMount = async (
 				const store = await checkfu.memoryStores.retrieve(id, signal)
 				return store.archived_at === null
 					? MountStatus.Active({ label: store.name })
-					: MountStatus.Gone()
+					: MountStatus.Gone({ name: store.name })
 			}
 			case "artifact": {
 				const pinned = version === undefined ? undefined : Number(version)
@@ -42,7 +42,10 @@ export const checkMount = async (
 						})
 					}
 				}
-				return MountStatus.Active({ label: `${artifact.name} (v${pinned ?? artifact.version})` })
+				return MountStatus.Active({
+					label: `${artifact.name} (v${pinned ?? artifact.version})`,
+					name: artifact.name,
+				})
 			}
 			case "skill": {
 				const pinned = version === undefined ? undefined : Number(version)
@@ -69,19 +72,22 @@ export const checkMount = async (
 					return MountStatus.Invalid({ message: `Skill version ${pinned} is unavailable.` })
 				}
 				return inspection.ok
-					? MountStatus.Active({ label: `${inspection.name} (v${inspection.version})` })
+					? MountStatus.Active({
+							label: `${inspection.name} (v${inspection.version})`,
+							name: inspection.name,
+						})
 					: MountStatus.Invalid({
 							message: `Version ${inspection.version} cannot be mounted. ${inspection.message.replace(/^./u, (first) => first.toUpperCase())}`,
 						})
 			}
 			case "file": {
 				const file = await checkfu.files.retrieve(id, signal)
-				return file.id === id ? MountStatus.Active({ label: file.filename }) : MountStatus.Gone()
+				return file.id === id ? MountStatus.Active({ label: file.filename }) : MountStatus.Gone({})
 			}
 		}
 	} catch (error) {
 		return error instanceof ApiError && error.status === 404
-			? MountStatus.Gone()
+			? MountStatus.Gone({})
 			: MountStatus.Failed({ signedOut: isSignedOut(error) })
 	}
 }
