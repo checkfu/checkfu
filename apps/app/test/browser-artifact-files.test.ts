@@ -158,7 +158,7 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
-	"starts a Session from the Artifact version on screen and blocks an unavailable version",
+	"starts Sessions with the Artifact or Skill version on screen and blocks unavailable versions",
 	{ timeout: 75_000, tags: ["acceptance", "browser-artifact-session-handoff"] },
 	async () => {
 		assert.ok(chrome)
@@ -194,6 +194,18 @@ it.skipIf(!required && !chrome)(
 								files: [
 									{ path: "notes.txt", content: currentNotes },
 									{ path: "appendix.txt", content: appendix },
+								],
+							})
+							const instructions =
+								"---\nname: reading-review\ndescription: Review a reading list.\n---\n\nPreserve the reading order.\n"
+							const skill = await owner.artifacts.create({
+								name: "Reading review instructions",
+								files: [{ path: "SKILL.md", content: instructions }],
+							})
+							await owner.artifacts.versions.create(skill.id, {
+								version: 1,
+								files: [
+									{ path: "SKILL.md", content: "The new version is missing its frontmatter." },
 								],
 							})
 							const task = "Summarize the attached reading notes."
@@ -339,6 +351,37 @@ it.skipIf(!required && !chrome)(
 											location.search === "" && document.getElementById("create-session") !== null`),
 										"an explicit recovery from an invalid Artifact link",
 									)
+									await send("Page.navigate", {
+										url: `${origin}/artifacts/${skill.id}?path=SKILL.md`,
+									})
+									await contains("SKILL.md must start with YAML frontmatter")
+									expect(
+										await evaluate<boolean>(`[...document.querySelectorAll('main a')].some(link =>
+										link.textContent.trim() === 'Use as skill in a new session')`),
+									).toBe(false)
+									await fill("Version", "1")
+									await click("Go")
+									await contains("Preserve the reading order.")
+									await click("Use as skill in a new session")
+									await until(
+										() =>
+											evaluate<boolean>(`location.pathname === '/sessions/new' &&
+											(${byLabel("Skill")})?.selectedOptions[0]?.textContent.includes('reading-review (v1)') === true &&
+											(${byLabel("Version")})?.value === '1'`),
+										"the exact inspected Skill already selected in Session setup",
+									)
+									const skillTitle = "Use the first reading skill"
+									await fill("Title", skillTitle)
+									await click("Start session")
+									const skillSession = await until(
+										async () =>
+											(await owner.sessions.list()).data.find((item) => item.title === skillTitle),
+										"the saved Session created from the Skill preview",
+									)
+									expect((await owner.sessions.retrieve(skillSession.id)).resources).toEqual([
+										expect.objectContaining({ type: "skill", artifact_id: skill.id, version: 1 }),
+									])
+									expect(creates).toBe(2)
 								}),
 							)
 						} finally {

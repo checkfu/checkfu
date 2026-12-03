@@ -53,7 +53,6 @@ import { emptyDraft, resourceBody, resourceIdentity } from "../session-resources
 import { WorkspaceResources } from "./WorkspaceResources.ts"
 import { WorkspaceCredentialFields } from "./WorkspaceCredentialFields.ts"
 import { workspaceMachine } from "./workspace-machine.ts"
-import { WorkspaceFileUpload, WorkspaceSavedFiles } from "./WorkspaceFiles.ts"
 import { SessionsChanged } from "../effect-ui/SessionCache.ts"
 import { parseSessionTestAccounts, SessionTestAccounts } from "../agent-test-setup.ts"
 import { chosenItem, workspaceChoice } from "./WorkspaceSelections.ts"
@@ -62,6 +61,12 @@ import { SetupChoice } from "./session-setup-choice.ts"
 
 const SessionResourceSetup = Component.lazy("SessionResourceSetup", () =>
 	import("./SessionResourceSetup.ts").then(({ SessionResourceSetup }) => SessionResourceSetup),
+)
+const WorkspaceFileUpload = Component.lazy("WorkspaceFileUpload", () =>
+	import("./WorkspaceFiles.ts").then(({ WorkspaceFileUpload }) => WorkspaceFileUpload),
+)
+const WorkspaceSavedFiles = Component.lazy("WorkspaceSavedFiles", () =>
+	import("./WorkspaceSavedFiles.ts").then(({ WorkspaceSavedFiles }) => WorkspaceSavedFiles),
 )
 
 const styles = stylex.create({
@@ -334,16 +339,18 @@ const attachment = (fileId: string, mountPath = ""): ResourceRow => ({
 const initialWorkspace = (
 	artifact: typeof Pin.Type | null,
 	store: string | undefined,
+	asSkill: boolean,
 ): Workspace => {
 	const resources: Array<ResourceRow> = []
 	if (artifact !== null) {
-		resources.push({
-			type: "artifact",
+		const reference = {
 			key: `artifact-${artifact.id}`,
 			artifactId: artifact.id,
 			version: String(artifact.version),
-			mountPath: "",
-		})
+		}
+		resources.push(
+			asSkill ? { ...reference, type: "skill" } : { ...reference, type: "artifact", mountPath: "" },
+		)
 	}
 	if (store !== undefined && store !== "") {
 		resources.push({
@@ -630,7 +637,11 @@ const SessionForm = Html.component({
 			title: "",
 			spendLimit: "",
 			workspace: {
-				...initialWorkspace(props.artifact, props.search.memory_store),
+				...initialWorkspace(
+					props.artifact,
+					props.search.memory_store,
+					props.search.artifact_use === "skill",
+				),
 				explicit: Object.fromEntries(
 					props.testAccounts.map(({ server, ...account }) => [server, account]),
 				),
@@ -1237,7 +1248,7 @@ export const NewSession = Html.component({
 			},
 		},
 		view: (h) => {
-			const { artifact, artifact_version, ...setup } = h.props
+			const { artifact, artifact_version, artifact_use, ...setup } = h.props
 			const pin = parsePin(setup.agent, setup.agent_version)
 			const artifactPin = parsePin(artifact, artifact_version)
 			const testAccounts = parseSessionTestAccounts(h.props.mcp_accounts)
@@ -1281,6 +1292,7 @@ export const NewSession = Html.component({
 										h.props.mcp_accounts,
 										artifactPin?.id,
 										artifactPin?.version,
+										artifact_use,
 										h.props.memory_store,
 									].join(":"),
 									props: {
