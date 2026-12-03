@@ -113,6 +113,7 @@ export interface ApiSseStreamConfig<Event, E extends ApiSseError = ApiSseError> 
 		readonly cursor: string | undefined
 	}) => Effect.Effect<HttpClientResponse.HttpClientResponse, E>
 	readonly decodeEvent: (rawData: string) => Effect.Effect<Event, CheckfuSdkError>
+	/** Logical cursor passed to open. Caller-supplied wire values belong in headers. */
 	readonly initialCursor?: string | undefined
 	readonly getCursor?: ((event: Event) => string | undefined) | undefined
 	readonly isCursorAdvance?: ((prev: string | undefined, next: string) => boolean) | undefined
@@ -352,6 +353,16 @@ const makeSseFrameHealthTracker = (): SseFrameHealthTracker => {
 
 const timeoutMs = (value: number): number => (Number.isFinite(value) ? Math.max(0, value) : 0)
 
+const encodeEventId = (id: string): string => {
+	// Fetch accepts a ByteString header value. Each code unit carries one UTF-8 byte.
+	const bytes = new TextEncoder().encode(id)
+	let header = ""
+	for (let offset = 0; offset < bytes.length; offset += 8192) {
+		header += String.fromCharCode(...bytes.subarray(offset, offset + 8192))
+	}
+	return header
+}
+
 export const streamApiSse = <Event, E extends ApiSseError = ApiSseError>(
 	config: ApiSseStreamConfig<Event, E>,
 ): Stream.Stream<Event, CheckfuSdkError> => {
@@ -371,6 +382,7 @@ export const streamApiSse = <Event, E extends ApiSseError = ApiSseError>(
 
 	interface LoopState {
 		cursor: string | undefined
+		cursorFromHeader: boolean
 		cursorReset: boolean
 		hasAttempted: boolean
 		attempt: number
@@ -400,7 +412,11 @@ export const streamApiSse = <Event, E extends ApiSseError = ApiSseError>(
 				const extraHeaders = !reconnect
 					? options?.headers
 					: loopState.cursor !== undefined
-						? mergeHeaderMaps(options?.headers, { "last-event-id": loopState.cursor })
+						? mergeHeaderMaps(options?.headers, {
+								"last-event-id": loopState.cursorFromHeader
+									? loopState.cursor
+									: encodeEventId(loopState.cursor),
+							})
 						: loopState.cursorReset
 							? mergeHeaderMaps(options?.headers, { "last-event-id": null })
 							: options?.headers
@@ -505,14 +521,16 @@ export const streamApiSse = <Event, E extends ApiSseError = ApiSseError>(
 				const applyGenericFrameId = (id: string): void => {
 					if (id === "") {
 						loopState.cursor = undefined
+						loopState.cursorFromHeader = false
 						loopState.cursorReset = true
 						return
 					}
 					const advances = config.isCursorAdvance
 						? config.isCursorAdvance(loopState.cursor, id)
 						: id !== loopState.cursor
-					if (advances) {
+					if (advances || id === loopState.cursor) {
 						loopState.cursor = id
+						loopState.cursorFromHeader = false
 						loopState.cursorReset = false
 					}
 				}
@@ -700,13 +718,11 @@ export const streamApiSse = <Event, E extends ApiSseError = ApiSseError>(
 			config.initialCursor === undefined && config.getCursor === undefined
 				? lookupHeader(mergeHeaderMaps(config.defaultHeaders, options?.headers), "last-event-id")
 				: undefined
-		const initialCursor =
-			config.initialCursor ??
-			(typeof initialHeaderCursor === "string" && initialHeaderCursor.length > 0
-				? initialHeaderCursor
-				: undefined)
+		const cursorFromHeader =
+			typeof initialHeaderCursor === "string" && initialHeaderCursor.length > 0
 		const loopState: LoopState = {
-			cursor: initialCursor,
+			cursor: config.initialCursor ?? (cursorFromHeader ? initialHeaderCursor : undefined),
+			cursorFromHeader,
 			cursorReset: false,
 			hasAttempted: false,
 			attempt: 0,
