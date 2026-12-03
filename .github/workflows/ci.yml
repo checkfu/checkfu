@@ -247,6 +247,7 @@ jobs:
               --exclude test/workerd/SessionAdmission.workerd.ts
               --exclude test/workerd/WorkflowTools.workerd.ts
               --exclude test/workerd/AutomationWorkflows.workerd.ts
+              --exclude test/workerd/AutomationWorkflowRestarts.workerd.ts
               --exclude test/workerd/WorkerRetirement.workerd.ts
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5

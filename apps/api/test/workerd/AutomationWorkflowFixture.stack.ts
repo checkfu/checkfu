@@ -12,25 +12,30 @@ import { customDomains } from "../../src/CustomDomain.ts"
 import UnusedAlternateHarness from "./UnusedAlternateHarness.ts"
 import UnusedPiHarness from "./UnusedPiHarness.ts"
 
-export default Alchemy.Stack(
-	"AutomationWorkflowFixture",
-	{
-		providers: Layer.mergeAll(Cloudflare.providers(), domainProviders()),
-		state: Alchemy.localState(),
-	},
-	Effect.gen(function* () {
-		const api = yield* ApiWorker
-		yield* Cloudflare.Worker("McpWorker", {
-			main: import.meta.resolve("../../../mcp/src/Worker.ts"),
-			compatibility: { date: COMPATIBILITY_DATE },
-			observability: { enabled: false },
-			env: { API: api },
-		})
-		return { url: api.url }
-	}).pipe(
-		// These graphs use approvals and pure nodes. Any harness call fails the fixture.
-		Effect.provide([UnusedAlternateHarness, UnusedPiHarness, ContentWorkerLive, ApiWorkerLive]),
-		publishDomainOnlyWhenRouted,
-		(stack) => Effect.andThen(customDomains, stack),
-	),
-)
+export const automationWorkflowStack = (name: string, includeMcp: boolean) =>
+	Alchemy.Stack(
+		name,
+		{
+			providers: Layer.mergeAll(Cloudflare.providers(), domainProviders()),
+			state: Alchemy.localState(),
+		},
+		Effect.gen(function* () {
+			const api = yield* ApiWorker
+			if (includeMcp) {
+				yield* Cloudflare.Worker("McpWorker", {
+					main: import.meta.resolve("../../../mcp/src/Worker.ts"),
+					compatibility: { date: COMPATIBILITY_DATE },
+					observability: { enabled: false },
+					env: { API: api },
+				})
+			}
+			return { url: api.url }
+		}).pipe(
+			// These graphs use approvals and pure nodes. Any harness call fails the fixture.
+			Effect.provide([UnusedAlternateHarness, UnusedPiHarness, ContentWorkerLive, ApiWorkerLive]),
+			publishDomainOnlyWhenRouted,
+			(stack) => Effect.andThen(customDomains, stack),
+		),
+	)
+
+export default automationWorkflowStack("AutomationWorkflowFixture", true)

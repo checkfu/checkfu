@@ -44,6 +44,7 @@ const suite = {
 	automationWorkflowBrowser: "apps/app/test/browser-automation-workflow.test.ts",
 	automationWorkflowTools: "apps/api/test/workerd/WorkflowTools.workerd.ts",
 	automationWorkflows: "apps/api/test/workerd/AutomationWorkflows.workerd.ts",
+	automationWorkflowRestarts: "apps/api/test/workerd/AutomationWorkflowRestarts.workerd.ts",
 	workerRetirement: "apps/api/test/workerd/WorkerRetirement.workerd.ts",
 	automationEditRetryBrowser: "apps/app/test/browser-automation-edit-retry.test.ts",
 	codingBrowser: "apps/app/test/browser-coding-journey.test.ts",
@@ -880,7 +881,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "workflow-schedule-restart",
 		feature: "automation-workflow",
 		group: "workflow-workerd",
-		file: suite.automationWorkflows,
+		file: suite.automationWorkflowRestarts,
 		promise: "Run a one-time workflow once when its Worker restarts after the scheduled instant",
 		surfaces: ["api"],
 		boundary:
@@ -890,7 +891,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "workflow-schedule-capacity-restart",
 		feature: "automation-workflow",
 		group: "workflow-workerd",
-		file: suite.automationWorkflows,
+		file: suite.automationWorkflowRestarts,
 		promise: "Recover a delayed one-time firing after a Worker restarts and capacity is available",
 		surfaces: ["api"],
 		boundary:
@@ -900,7 +901,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "workflow-delegation-restart",
 		feature: "automation-workflow",
 		group: "workflow-workerd",
-		file: suite.automationWorkflows,
+		file: suite.automationWorkflowRestarts,
 		promise: "Cancel a parent workflow and its waiting child after a Worker crash",
 		surfaces: ["api"],
 		boundary:
