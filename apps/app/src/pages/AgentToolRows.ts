@@ -82,6 +82,7 @@ function ServerFields<M>(
 		change({ ...server, name: server.nameEdited ? server.name : suggestedName, url })
 	const changeOverrides = (overrides: ServerDraft["overrides"]) => change({ ...server, overrides })
 	const policies = ["", "always_ask", "always_allow"] as const
+	const selectedOnly = server.defaultEnabled === false
 	return h.div
 		.key(server.row)
 		.attrs(sx(styles.toolCard))
@@ -124,6 +125,28 @@ function ServerFields<M>(
 				remove(h, `Remove ${server.name || "this server"}`, removeMessage),
 			),
 			h.div.attrs(sx(styles.permissionFields)).children(
+				Field(
+					h,
+					{
+						id: `${id}-access`,
+						label: "Available tools",
+						description: selectedOnly
+							? "Include each tool you want the agent to use. New tools start disabled."
+							: "The agent can use tools added by the server unless a rule excludes them.",
+					},
+					(attrs) => [
+						Select(h)
+							.attrs(attrs)
+							.value(selectedOnly ? "selected" : "all")
+							.on("change", ({ value }) =>
+								change({ ...server, defaultEnabled: value === "selected" ? false : undefined }),
+							)
+							.children(
+								h.option.attr("value", "all").children("All tools"),
+								h.option.attr("value", "selected").children("Only selected tools"),
+							),
+					],
+				),
 				Field(h, { id: `${id}-permission`, label: "Permissions" }, (attrs) => [
 					Select(h)
 						.attrs(attrs)
@@ -140,7 +163,7 @@ function ServerFields<M>(
 				server.overrides.map((override, index) =>
 					h.div
 						.key(String(index))
-						.attrs(sx(styles.row))
+						.attrs(sx(styles.toolRule))
 						.children(
 							textField(
 								h,
@@ -148,8 +171,26 @@ function ServerFields<M>(
 								"Tool",
 								override.name,
 								(name) => changeOverrides(replace(server.overrides, index, { ...override, name })),
-								{ placeholder: "create_issue", width: ui.fill },
+								{ placeholder: "create_issue", width: styles.toolRuleName },
 							),
+							Field(h, { id: `${id}-tool-access-${index}`, label: "Tool access" }, (attrs) => [
+								Select(h)
+									.attrs(attrs)
+									.value(String(override.enabled ?? ""))
+									.on("change", ({ value }) =>
+										changeOverrides(
+											replace(server.overrides, index, {
+												...override,
+												enabled: value === "" ? undefined : value === "true",
+											}),
+										),
+									)
+									.children(
+										h.option.attr("value", "").children("Same as the server"),
+										h.option.attr("value", "true").children("Include"),
+										h.option.attr("value", "false").children("Exclude"),
+									),
+							]),
 							Field(h, { id: `${id}-tool-permission-${index}`, label: "Permission" }, (attrs) => [
 								Select(h)
 									.attrs(attrs)
@@ -180,7 +221,10 @@ function ServerFields<M>(
 				),
 				Button(h, { variant: "ghost", size: "sm" })
 					.on("click", () =>
-						changeOverrides([...server.overrides, { name: "", policy: "always_ask" }]),
+						changeOverrides([
+							...server.overrides,
+							{ name: "", policy: "always_ask", enabled: selectedOnly ? true : undefined },
+						]),
 					)
 					.children(Plus(h), "Rule for one tool"),
 			),

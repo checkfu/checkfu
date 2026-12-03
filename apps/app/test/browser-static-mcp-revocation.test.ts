@@ -1,10 +1,11 @@
 import assert from "node:assert/strict"
-import { it } from "vitest"
+import { expect, it } from "vitest"
 import { mcpToolDiscoveryJourney } from "../../api/test/workerd/McpToolDiscoveryJourney.ts"
 import { startPiSessionStack } from "../../api/test/workerd/PiSessionStack.ts"
 import type { piSessionHelpers } from "../../api/test/workerd/PiSessionStack.ts"
 import type { StaticMcpConnection } from "../../api/test/workerd/StaticMcpRevocationJourney.ts"
 import { withStaticMcpConnection } from "../../api/test/workerd/StaticMcpRevocationJourney.ts"
+import { withStaticMcpServer } from "../../api/test/workerd/StaticMcpFixture.ts"
 import { TEST_API_KEY } from "../../api/test/workerd/WorkerdStack.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
 import type { openDevtools } from "./helpers/Chrome.ts"
@@ -34,10 +35,35 @@ const dashboardSession = (browser: Awaited<ReturnType<typeof openDevtools>>, ori
 	return {
 		click,
 		open,
-		signIn: async (id: string) => {
-			await open(sessionPath(id))
+		signIn: async (path: string) => {
+			await open(path)
 			await enterDashboardKey(browser, TEST_API_KEY)
 			await click("Sign in")
+		},
+		select: (selector: string, value: string) =>
+			until(
+				() =>
+					evaluate<boolean>(`(() => {
+						const field = document.querySelector(${JSON.stringify(selector)});
+						if (!(field instanceof HTMLSelectElement) || field.disabled) return false;
+						field.value = ${JSON.stringify(value)};
+						field.dispatchEvent(new Event('change', { bubbles: true }));
+						return true;
+					})()`),
+				selector,
+			),
+		fill: async (selector: string, value: string) => {
+			await until(
+				() =>
+					evaluate<boolean>(`(() => {
+					const field = document.querySelector(${JSON.stringify(selector)});
+					if (!(field instanceof HTMLInputElement) || field.disabled) return false;
+					field.focus();
+					return document.activeElement === field;
+				})()`),
+				selector,
+			)
+			await send("Input.insertText", { text: value })
 		},
 		vaultStatus: async (status: "Active" | "Archived") => {
 			await until(
@@ -136,7 +162,7 @@ it.skipIf(!required && !chrome)(
 		await withNativeDashboard(chrome, signal, logs, async (stack, page, archiveStatus) => {
 			await withStaticMcpConnection(stack, async (connection, api, verify) => {
 				const session = await createSession(api, stack.environmentId, connection)
-				await page.signIn(session.id)
+				await page.signIn(sessionPath(session.id))
 				await verify({
 					session: session.id,
 					target: "vault",
@@ -169,7 +195,7 @@ it.skipIf(!required && !chrome)(
 				Promise.resolve({
 					create: async () => {
 						const session = await createSession(api, stack.environmentId, { agent, credential })
-						await page.signIn(session.id)
+						await page.signIn(sessionPath(session.id))
 						return session
 					},
 					send: (_id, prompt) => page.sendPrompt(prompt),
@@ -177,5 +203,73 @@ it.skipIf(!required && !chrome)(
 				}),
 			)
 		})
+	},
+)
+
+it.skipIf(!required && !chrome)(
+	"uses only the MCP tools selected in the Agent editor",
+	{ timeout: 240_000, tags: ["acceptance", "agent-mcp-tool-selection-ui"] },
+	async ({ task, signal }) => {
+		assert.ok(chrome, "Set CHROME_PATH for the browser tool selection journey")
+		const logs: Array<string> = []
+		Object.assign(task.meta, { workerLogs: logs })
+		await withNativeDashboard(chrome, signal, logs, (stack, page) =>
+			withStaticMcpServer(stack, async ({ agent, api, credential, token, upstream }) => {
+				const model = stack.fakeOpenAI
+				model.setHandler(({ toolOutputs }) => {
+					if (toolOutputs.length === 0) {
+						return {
+							kind: "tool_call",
+							name: "codemode",
+							arguments: { code: 'return await tools.mcp__reading__echo({text:"Selected tool"})' },
+						}
+					}
+					if (toolOutputs.length === 1) {
+						return {
+							kind: "tool_call",
+							name: "codemode",
+							arguments: { code: "return await tools.mcp__reading__leak({})" },
+						}
+					}
+					return { kind: "reply", text: toolOutputs[0] ?? "" }
+				})
+				await page.signIn(`/agents/${agent}`)
+				await page.click("Edit")
+				await page.select('select[id^="agent-server-"][id$="-access"]', "selected")
+				await page.click("Rule for one tool")
+				await page.fill('input[id^="agent-server-"][id$="-tool-0"]', "echo")
+				await page.select('select[id^="agent-server-"][id$="-tool-permission-0"]', "always_allow")
+				await page.click("Save new version")
+
+				await expect
+					.poll(async () => (await api.apiJson(`/v1/agents/${agent}`)).body)
+					.toMatchObject({
+						version: 2,
+						tools: [
+							{
+								type: "mcp_toolset",
+								mcp_server_name: "reading",
+								default_config: { enabled: false },
+								configs: [{ name: "echo", enabled: true }],
+							},
+						],
+					})
+				const session = await createSession(api, stack.environmentId, { agent, credential })
+				await page.open(sessionPath(session.id))
+				await page.sendPrompt("Check tool access.")
+				await page.visibleReply("echo:Selected tool")
+				expect((await api.apiJson(`/v1/sessions/${session.id}`)).body).toMatchObject({
+					agent: { id: agent, version: 2 },
+				})
+				const events = await api.listAllEvents(session.id)
+				expect(events.filter(({ type }) => type === "agent.tool_result")).toMatchObject([
+					{ is_error: false },
+					{ is_error: true },
+				])
+				expect(upstream.calls).toMatchObject([
+					{ tool: "echo", token, arguments: { text: "Selected tool" } },
+				])
+			}),
+		)
 	},
 )

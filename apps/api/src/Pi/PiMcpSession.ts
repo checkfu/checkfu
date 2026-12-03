@@ -405,7 +405,7 @@ export const makeSessionMcp = (options: {
 		return turn.admittedAt >= (retryAt ?? entry.checkedAt + MCP_DISCOVERY_RETRY_MS)
 	}
 
-	const servers = () =>
+	const servers = (declared: ReadonlyArray<AgentTool>) =>
 		withinCatalog(
 			current().servers.map((binding) => {
 				const api = apiOf(binding)
@@ -430,9 +430,11 @@ export const makeSessionMcp = (options: {
 								}),
 				}
 			}),
+			declared,
 		)
 
-	let registry: McpRegistry = mcpRegistry(servers(), options.agentTools())
+	const declared = options.agentTools()
+	let registry: McpRegistry = mcpRegistry(servers(declared), declared)
 
 	const send = options.fetch ?? fetch
 
@@ -504,8 +506,9 @@ export const makeSessionMcp = (options: {
 	}
 
 	const refresh = () => {
-		const kept = servers()
-		registry = mcpRegistry(kept, options.agentTools())
+		const declared = options.agentTools()
+		const kept = servers(declared)
+		registry = mcpRegistry(kept, declared)
 		return kept
 	}
 

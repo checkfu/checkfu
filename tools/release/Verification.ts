@@ -2558,6 +2558,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"Chrome composer and transcript, production dashboard Worker and native Session, independent HTTP event reads, and authenticated calls at a controlled MCP server",
 	},
+	{
+		id: "agent-mcp-tool-selection-ui",
+		feature: "external-mcp-tools",
+		group: "browser",
+		file: suite.browserStaticMcp,
+		promise: "Save an Agent version that exposes only selected MCP tools and use it in a Session",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome Agent editor and transcript, production API and native Session, persisted revision and tool outcomes, and observed calls at a credentialed MCP fixture",
+	},
 	...(["sdk", "cli", "yaml", "mcp"] as const).map((surface): Journey => ({
 		id: `agent-mcp-tools-${surface}`,
 		feature: "external-mcp-tools",

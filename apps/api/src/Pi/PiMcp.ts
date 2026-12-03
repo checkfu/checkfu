@@ -104,13 +104,18 @@ export interface McpServerEntry {
 
 export const withinCatalog = (
 	servers: ReadonlyArray<McpServerEntry>,
+	agentTools: ReadonlyArray<AgentTool> = [],
 ): ReadonlyArray<McpServerEntry> => {
 	let total = 0
 	return servers.map((server) => {
 		if (server.tools.status !== "listed") {
 			return server
 		}
-		const bytes = catalogBytes(server.binding.name, server.tools.tools)
+		const name = server.binding.name
+		const enabled = server.tools.tools.filter(
+			(tool) => mcpPermission(agentTools, name, tool) !== null,
+		)
+		const bytes = catalogBytes(name, enabled)
 		if (total + bytes > MAX_TOOL_CATALOG_BYTES) {
 			return {
 				...server,
