@@ -44,6 +44,7 @@ const suite = {
 	automationWorkflowBrowser: "apps/app/test/browser-automation-workflow.test.ts",
 	automationWorkflowTools: "apps/api/test/workerd/WorkflowTools.workerd.ts",
 	automationWorkflows: "apps/api/test/workerd/AutomationWorkflows.workerd.ts",
+	workerRetirement: "apps/api/test/workerd/WorkerRetirement.workerd.ts",
 	automationEditRetryBrowser: "apps/app/test/browser-automation-edit-retry.test.ts",
 	codingBrowser: "apps/app/test/browser-coding-journey.test.ts",
 	browserFiles: "apps/app/test/browser-file-upload.test.ts",
@@ -844,6 +845,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["api"],
 		boundary:
 			"A signed Discord interaction starts a real agent step. A same-stage Workerd restart preserves its answer and waiting approval. Independent HTTP reads check the linked Session and Discord receives the approved result.",
+	},
+	{
+		id: "workflow-worker-retiring-classes",
+		feature: "automation-workflow",
+		group: "workflow-workerd",
+		file: suite.workerRetirement,
+		promise:
+			"Preserve saved objects across a local Worker restart while omitting retiring classes on a fresh stage",
+		surfaces: ["api"],
+		boundary:
+			"Native Workerd with the local provider. The deployed namespace inventory and HTTP reads verify a fresh stage and a seeded stage that crashes and restarts.",
 	},
 	{
 		id: "workflow-platform-lineage",

@@ -19,3 +19,9 @@ The merge chooses by timestamp among the next events from each source. A small b
 The pinned Cloudflare provider patch omits Durable Object constructor and service context representations when comparing Worker exports for plan equality. Saved state may contain their serialized forms. The comparison retains export names, kinds, and storage declarations. The provider still compares bundle and deployment metadata hashes before it checks the export declarations. Remove the patch and its manifest, lockfile, and setup guard entries when the pinned provider includes the fix.
 
 The patch also scopes cached Rolldown builds by the generated Worker entry. A retirement-filtered upload cannot reuse a bundle that still exports classes absent from the Worker. Planning hashes the effective exports and bindings for absent retiring classes so a successful filtered upload converges. Reconciliation uses Cloudflare settings to decide whether to retain or migrate a live class. [Offline regression](../apps/cli/test/WorkerExportPlan.test.ts)
+
+## Local Worker class retirement
+
+The Alchemy patch passes previous resource attributes to local configuration resolution. The Cloudflare patch uses the last hosted class inventory when it resolves retiring Durable Object bindings. A fresh local Worker leaves absent retiring classes out of its namespace inventory and bundle. An existing Worker keeps its retiring namespaces and saved objects available after a same-stage restart.
+
+The Workerd retirement fixture checks both cases through the local provider and HTTP. Remove both local retirement changes when the pinned versions support the same behavior.
