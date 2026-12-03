@@ -1204,6 +1204,18 @@ it.skipIf(!required && !chrome)(
 								)
 								const [started] = (await owner.sessions.list()).data
 								assert.ok(started)
+								const environmentPath = "/environments/" + started.environment_id
+								const seeWorkspace = (open: boolean) =>
+									until(
+										() =>
+											evaluate<boolean>(`[...document.querySelectorAll('[aria-label="Session activity and settings"] a')].some(link => {
+												if (link.textContent !== "Reading list workspace" || link.pathname !== ${JSON.stringify(environmentPath)}) return false
+												if (${open}) link.click()
+												return true
+											})`),
+										"the named Environment linked to this session's saved Environment",
+									)
+								await seeWorkspace(false)
 								expect(
 									(await owner.sessions.retrieve(started.id)).model_spend_limit_micro_usd,
 								).toBe(50_000)
@@ -1250,6 +1262,13 @@ it.skipIf(!required && !chrome)(
 											`document.querySelector('[aria-label="Model usage"]')?.innerText.includes("Model spend limit $0.06")`,
 										),
 									"the updated spend limit after reopening the session",
+								)
+								await seeWorkspace(true)
+								await until(
+									() =>
+										evaluate<boolean>(`location.pathname === ${JSON.stringify(environmentPath)} &&
+											document.querySelector("h1")?.textContent === "Reading list workspace"`),
+									"the linked Environment page",
 								)
 							}),
 						)

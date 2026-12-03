@@ -1515,7 +1515,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		notApplicable: "This journey drives the dashboard's empty-state setup",
 		boundary:
-			"Chrome and the production dashboard and HTTP/domain handlers, with a simulated model and independent reads for the saved Agent instructions, Environment, and Session",
+			"Chrome, production dashboard and HTTP/domain handlers, with a simulated model. Independent reads confirm the saved Agent instructions and Session, and Chrome follows the named Environment link to the exact resource saved on the Session.",
 	},
 	{
 		id: "browser-session-spend-limit",
