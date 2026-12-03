@@ -18,7 +18,9 @@ it.skipIf(!required && !chrome)(
 		assert.ok(chrome, "Set CHROME_PATH for the account tool preview journey")
 		const staticAccounts = { withTools: crypto.randomUUID(), withoutTools: crypto.randomUUID() }
 		const logs: Array<string> = []
-		Object.assign(task.meta, { workerLogs: logs })
+		const phases: Array<{ readonly phase: string; readonly at: number }> = []
+		const mark = (phase: string) => phases.push({ phase, at: Date.now() })
+		Object.assign(task.meta, { workerLogs: logs, phases })
 		const github = await startGitHubEmulator()
 		const title = "Verify the release checklist"
 		try {
@@ -39,6 +41,7 @@ it.skipIf(!required && !chrome)(
 					const git = await startFakeGitHubServer([])
 					let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
 					try {
+						mark("start Workers")
 						worker = await startAlchemyDev(model.baseUrl, git.baseUrl, undefined, {
 							signal,
 							logs,
@@ -51,6 +54,7 @@ it.skipIf(!required && !chrome)(
 							oauthProviderUrl: fixture.providerUrl,
 						})
 						fixture.attach(worker.baseUrl)
+						mark("Workers ready")
 						const api = piSessionHelpers({
 							baseUrl: () => worker?.baseUrl ?? "",
 							agentId: () => "",
@@ -92,6 +96,37 @@ it.skipIf(!required && !chrome)(
 							headers: { "x-fixture-dashboard-origin": fixture.origin, origin: fixture.origin },
 						})
 						expect(unauthed.status).toBe(401)
+
+						const ownerHeaders = {
+							"x-fixture-dashboard-origin": fixture.origin,
+							origin: fixture.origin,
+						}
+						const login = await fetch(worker.baseUrl + "/auth/sign-in", {
+							method: "POST",
+							headers: ownerHeaders,
+							body: new URLSearchParams({ key: TEST_API_KEY }),
+						})
+						expect(login.status).toBe(204)
+						const cookie = login.headers.get("set-cookie")?.split(";")[0]
+						assert.ok(cookie, "Expected a signed fixture Dashboard session")
+						const preview = (input: typeof previewInput) =>
+							fetch(route, {
+								method: "POST",
+								body: new URLSearchParams(input),
+								headers: { ...ownerHeaders, cookie },
+								signal: AbortSignal.timeout(20_000),
+							})
+						for (const [changes, status] of [
+							[{ vault_id: empty.vault }, "unavailable"],
+							[{ server_url: fixture.provider.server + "/other" }, "unavailable"],
+							[{ server_url: "https://127.0.0.1/mcp" }, "invalid_server"],
+						] as const) {
+							const result = await preview({ ...previewInput, ...changes })
+							expect(result.status).toBe(200)
+							expect(await result.json()).toEqual({ status })
+						}
+						expect(fixture.mcp.tokens).toEqual([])
+						mark("verify preview access")
 						await withChrome(
 							chrome,
 							async (browser) => {
@@ -128,29 +163,6 @@ it.skipIf(!required && !chrome)(
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
 								await click("Edit")
-								const probe = async (input: typeof previewInput) => {
-									await evaluate(`(() => {
-											window.previewResult = undefined;
-											fetch('/connections/tools', { method: 'POST', body: new URLSearchParams(${JSON.stringify(input)}) })
-												.then(response => response.json())
-												.then(result => window.previewResult = result, error => window.previewResult = { error: String(error) });
-										})()`)
-									return until(
-										() => evaluate<unknown>("window.previewResult"),
-										"the preview access response",
-									)
-								}
-								await expect(probe({ ...previewInput, vault_id: empty.vault })).resolves.toEqual({
-									status: "unavailable",
-								})
-								await expect(
-									probe({ ...previewInput, server_url: fixture.provider.server + "/other" }),
-								).resolves.toEqual({ status: "unavailable" })
-								await expect(
-									probe({ ...previewInput, server_url: "https://127.0.0.1/mcp" }),
-								).resolves.toEqual({ status: "invalid_server" })
-								expect(fixture.mcp.tokens).toEqual([])
-
 								await select("access", "selected")
 								await click("Preview connected tools")
 								await select("preview-vault", reader.vault)
@@ -171,6 +183,7 @@ it.skipIf(!required && !chrome)(
 								await contains("Included · Ask first")
 								await select("tool-permission-0", "always_allow")
 								await contains("Included · Always run")
+								mark("add the discovered tool rule")
 
 								await select("preview-vault", empty.vault)
 								await select("preview-credential", empty.credential)
@@ -190,6 +203,7 @@ it.skipIf(!required && !chrome)(
 								await click("Refresh tools")
 								await contains("Tools could not be listed with this account.")
 								expect(fixture.mcp.calls).toEqual([])
+								mark("verify empty and unavailable previews")
 								expect(
 									await evaluate<string>(
 										`document.querySelector('input[id^="agent-server-"][id$="-tool-0"]')?.value`,
@@ -223,6 +237,7 @@ it.skipIf(!required && !chrome)(
 										{ mcp_server_name: "github", credential_id: reader.credential },
 									],
 								})
+								mark("start a Session with revision 2")
 								await send("Page.navigate", { url: `${fixture.origin}/sessions/${session.id}` })
 								await until(
 									() =>
@@ -268,6 +283,7 @@ it.skipIf(!required && !chrome)(
 										issueNumber: issue.number,
 									},
 								})
+								mark("verify the committed Session result")
 							},
 							{ arguments: fixture.browserArguments },
 						)
