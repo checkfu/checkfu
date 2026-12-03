@@ -79,6 +79,9 @@ const patchArtifactSearch = (id: string, version: number | undefined, path: stri
 
 const FileProps = Schema.Struct({ ...ArtifactVersionKey.fields, file: ArtifactFile })
 
+const ArtifactSkill = Component.lazy("ArtifactSkill", () =>
+	import("./ArtifactSkill.ts").then((module) => module.ArtifactSkill),
+)
 const PreviewMessage = UiSchema.TaggedEnum({ CheckedSession: { signedOut: Schema.Boolean } })
 const PreviewEvents = UiSchema.TaggedEnum({ Unauthorized: {} })
 
@@ -125,6 +128,7 @@ const Preview = Html.component({
 							.children("Download"),
 					),
 				),
+				file.path === "SKILL.md" ? ArtifactSkill(h, { props: { id, version } }) : null,
 				!previewable(file)
 					? Callout(h, "info", [
 							`Too large to preview here, ${byteSize(file.size)}. Download it instead.`,
