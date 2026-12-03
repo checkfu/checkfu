@@ -1183,6 +1183,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "The Environment to Session navigation is dashboard behavior",
 	},
 	{
+		id: "browser-session-inline-setup",
+		group: "browser",
+		file: suite.browserAdmission,
+		promise: "Create a new Agent and Environment without leaving a Session draft",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome cancels an inline editor, corrects a model refusal, and recovers a lost Agent creation after a refused retry. Independent SDK reads verify one new Agent, the replacement Environment, the mounted Memory store, and the exact task on one new Session.",
+		notApplicable: "The inline editor and its draft are dashboard behavior",
+	},
+	{
 		id: "browser-session-admission",
 		feature: "skill-inspection",
 		group: "browser",
