@@ -1228,6 +1228,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "Sign-in navigation and in-progress dashboard drafts belong to the browser",
 	},
 	{
+		id: "browser-dashboard-theme",
+		group: "browser",
+		file: suite.browserAuth,
+		promise: "Apply the chosen dashboard theme and restore it after a reload",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome reads the rendered page, sidebar and text colors from the production bundle before toggling, after switching, and after reloading.",
+		notApplicable: "The dashboard theme is a browser preference",
+	},
+	{
 		id: "browser-agent-conflict",
 		notApplicable: "Only the dashboard signs in and navigates through browser history",
 		group: "browser",
