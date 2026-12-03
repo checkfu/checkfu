@@ -10,7 +10,8 @@ import type {
 } from "@checkfu/sdk/Api"
 import type { JsonAgent, JsonEnvironment } from "@checkfu/sdk/client"
 import { MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
-import { apiRequest as request, checkfu, isArchived, settled } from "./api.ts"
+import { apiRequest as request, checkfu, isArchived } from "./api.ts"
+import { settled } from "./mutation-receipt.ts"
 
 type BodyOf<Op extends JsonOperationId> =
 	FetchInput<Op> extends { readonly body: infer Body } ? Body : never

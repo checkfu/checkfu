@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Checkfu } from "@checkfu/sdk"
@@ -16,8 +16,8 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 const decodeUploaded = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))
 
 it.skipIf(!required && !chrome)(
-	"finds an older saved File by name and attaches it to a Session and an Automation",
-	{ timeout: 75_000, tags: ["acceptance", "browser-saved-file-search"] },
+	"finds an older File in setup and Files, previews and downloads it, and reuses its identity",
+	{ timeout: 75_000, tags: ["acceptance", "browser-saved-file-search", "browser-file-library"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to the Chrome executable for this verification.")
 		await Effect.runPromise(
@@ -69,8 +69,17 @@ it.skipIf(!required && !chrome)(
 						expect(page.data).toHaveLength(25)
 						expect(page.data.map(({ id }) => id)).not.toContain(target.id)
 						expect(page.data.every((file) => Date.parse(file.created_at) > created)).toBe(true)
-						await withDashboard(apiFetch, (origin) =>
-							withChrome(chrome, async ({ send, evaluate }) => {
+						const contentReads: Array<string> = []
+						const observe: typeof fetch = async (input, init) => {
+							const request = new Request(input, init)
+							const path = new URL(request.url).pathname
+							if (request.method === "GET" && /^\/v1\/files\/[^/]+\/content$/u.test(path)) {
+								contentReads.push(path)
+							}
+							return apiFetch(request)
+						}
+						await withDashboard(observe, (origin) =>
+							withChrome(chrome, async ({ send, evaluate, onDownloadProgress }) => {
 								const contains = (value: string) =>
 									until(
 										() =>
@@ -191,6 +200,113 @@ it.skipIf(!required && !chrome)(
 									"the Automation using the saved File",
 								)
 								expect((await owner.automations.retrieve(automation.id)).resources).toEqual([
+									expect.objectContaining({ type: "file", file_id: target.id }),
+								])
+								const follow = (label: string) =>
+									until(
+										() =>
+											evaluate<boolean>(`Array.from(document.querySelectorAll('a')).some((link) => {
+										if (link.textContent.trim() !== ${JSON.stringify(label)}) return false;
+										link.click(); return true;
+									})`),
+										label,
+									)
+								await follow("Files")
+								await contains("Load more Files")
+								expect(await evaluate<string>("document.body.innerText")).not.toContain(
+									"Café %_!.csv",
+								)
+								await search("cafe\u0301 %_!")
+								expect(contentReads).toEqual([])
+								await follow("Café %_!.csv")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.querySelector('pre')?.textContent === ${JSON.stringify(bytes.toString())}`,
+										),
+									"the exact saved File content",
+								)
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.activeElement === document.querySelector('[aria-label="File details"] h2')`,
+										),
+									"keyboard focus on the selected File",
+								)
+								const previewPlacement = () =>
+									evaluate<{
+										tableTop: number
+										tableRight: number
+										detailsLeft: number
+										detailsBottom: number
+									}>(`(() => {
+									const table = document.querySelector('main table').getBoundingClientRect();
+									const details = document.querySelector('[aria-label="File details"]').getBoundingClientRect();
+									return { tableTop: table.top, tableRight: table.right, detailsLeft: details.left, detailsBottom: details.bottom };
+								})()`)
+								await send("Emulation.setDeviceMetricsOverride", {
+									width: 1280,
+									height: 900,
+									deviceScaleFactor: 1,
+									mobile: false,
+								})
+								const wide = await previewPlacement()
+								expect(wide.detailsLeft).toBeGreaterThanOrEqual(wide.tableRight)
+								await send("Emulation.setDeviceMetricsOverride", {
+									width: 640,
+									height: 800,
+									deviceScaleFactor: 1,
+									mobile: false,
+								})
+								const narrow = await previewPlacement()
+								expect(narrow.detailsBottom).toBeLessThanOrEqual(narrow.tableTop)
+								await send("Emulation.clearDeviceMetricsOverride")
+								const contentPath = `/v1/files/${target.id}/content`
+								expect(contentReads).toEqual([contentPath])
+								const downloads = await mkdtemp(join(tmpdir(), "files-library-"))
+								let downloaded = false
+								const stopDownload = onDownloadProgress(({ state }) => {
+									downloaded ||= state === "completed"
+								})
+								try {
+									await send("Browser.setDownloadBehavior", {
+										behavior: "allow",
+										downloadPath: downloads,
+										eventsEnabled: true,
+									})
+									await follow("Download")
+									await until(() => downloaded, "the File download")
+									expect(await readFile(join(downloads, "Café %_!.csv"))).toEqual(bytes)
+								} finally {
+									stopDownload()
+									await rm(downloads, { recursive: true, force: true })
+								}
+								expect(contentReads).toEqual([contentPath, contentPath])
+								await follow("Use in new session")
+								await contains("Café %_!.csv · read-only")
+								expect(
+									await evaluate<string>("new URL(location.href).searchParams.get('file')"),
+								).toBe(target.id)
+								await evaluate("history.back()")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.querySelector('pre')?.textContent === ${JSON.stringify(bytes.toString())}`,
+										),
+									"the same File preview after Back",
+								)
+								const restored = await evaluate<string>("location.search")
+								expect(new URLSearchParams(restored).get("filename")).toBe("cafe\u0301 %_!")
+								expect(new URLSearchParams(restored).get("file")).toBe(target.id)
+								await follow("Use in new session")
+								await contains("Café %_!.csv · read-only")
+								await click("Start session")
+								const again = await until(
+									async () =>
+										(await owner.sessions.list()).data.find(({ id }) => id !== session.id),
+									"the Session from Files",
+								)
+								expect((await owner.sessions.retrieve(again.id)).resources).toEqual([
 									expect.objectContaining({ type: "file", file_id: target.id }),
 								])
 								expect(Buffer.from(await owner.files.content(target.id))).toEqual(bytes)

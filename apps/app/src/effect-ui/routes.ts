@@ -56,6 +56,12 @@ export const DashboardRoute = Route.union({
 	AutomationRun: Route.make("/automations/:id/runs/:run", {
 		params: { id: Schema.String, run: Schema.String },
 	}),
+	Files: Route.make("/files", {
+		search: {
+			filename: Schema.optionalKey(Schema.String),
+			file: Schema.optionalKey(Schema.String),
+		},
+	}),
 	Artifacts: Route.make("/artifacts", { search: { page } }),
 	ArtifactDetail: Route.make("/artifacts/:id", {
 		params: { id: Schema.String },

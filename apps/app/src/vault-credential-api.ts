@@ -1,5 +1,6 @@
 import type { FetchInput } from "@checkfu/sdk/fetch"
-import { apiRequest as request, checkfu, isArchived, settled } from "./api.ts"
+import { apiRequest as request, checkfu, isArchived } from "./api.ts"
+import { settled } from "./mutation-receipt.ts"
 
 const credentialOf = (vault_id: string) => (credential_id: string) =>
 	checkfu.vaults.credentials.retrieve(vault_id, credential_id)

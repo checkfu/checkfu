@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from "vitest"
-import { AcceptedReceipt, ApiError, isAcceptedReceipt } from "../src/api.ts"
+import { ApiError, isAcceptedReceipt } from "../src/api.ts"
+import { AcceptedReceipt } from "../src/mutation-receipt.ts"
 import { agentWrites } from "../src/resource-writes-api.ts"
 import { stubApi } from "./native-dom.ts"
 

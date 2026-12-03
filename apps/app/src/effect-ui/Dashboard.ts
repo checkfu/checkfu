@@ -69,6 +69,10 @@ const VaultDetail = Component.lazy("VaultDetail", () =>
 	import("../pages/VaultDetail.ts").then(({ VaultDetail }) => VaultDetail),
 )
 
+const FileLibrary = Component.lazy("FileLibrary", () =>
+	import("../pages/FileLibrary.ts").then(({ FileLibrary }) => FileLibrary),
+)
+
 const ArtifactOutlet = Component.lazy("ArtifactOutlet", () =>
 	import("../pages/Artifact.ts").then(({ ArtifactOutlet }) => ArtifactOutlet),
 )
@@ -181,6 +185,7 @@ const sidebar = [
 		title: "Automations",
 		glyph: "M5 5h14v14H5zM5 9h14M9 3v4m6-4v4m-3 4v3h3",
 	},
+	{ href: "/files", title: "Files", glyph: "M6 3h8l4 4v14H6zM14 3v5h4M9 13h6m-6 4h6" },
 	{ href: "/artifacts", title: "Artifacts", glyph: "M4 7v13h11M8 4h12v13H8zM11 8h6m-6 4h6" },
 	{
 		href: "/memory-stores",
@@ -205,8 +210,8 @@ const sidebar = [
 
 const sidebarGroups = [
 	{ label: "Work", entries: sidebar.slice(0, 4) },
-	{ label: "Resources", entries: sidebar.slice(4, 7) },
-	{ label: "Connections", entries: sidebar.slice(7) },
+	{ label: "Resources", entries: sidebar.slice(4, 8) },
+	{ label: "Connections", entries: sidebar.slice(8) },
 ]
 const styles = stylex.create({ logo: { height: 22, width: "auto", display: "block" } })
 const icon = <M>(h: Html.H<M>, path: string) =>
@@ -442,6 +447,8 @@ export const Dashboard = Html.component({
 							props: { _tag: "Delivery", ...route.params },
 							fallback,
 						})
+					case "Files":
+						return FileLibrary(h, { props: route.search, fallback })
 					case "ArtifactDetail":
 						return null
 					case "NewAgent":
