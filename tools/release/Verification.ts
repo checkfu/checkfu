@@ -46,6 +46,7 @@ const suite = {
 	automationWorkflows: "apps/api/test/workerd/AutomationWorkflows.workerd.ts",
 	automationWorkflowRestarts: "apps/api/test/workerd/AutomationWorkflowRestarts.workerd.ts",
 	workerRetirement: "apps/api/test/workerd/WorkerRetirement.workerd.ts",
+	workerScheduleArming: "apps/api/test/workerd/ScheduleArming.workerd.ts",
 	automationEditRetryBrowser: "apps/app/test/browser-automation-edit-retry.test.ts",
 	codingBrowser: "apps/app/test/browser-coding-journey.test.ts",
 	browserFiles: "apps/app/test/browser-file-upload.test.ts",
@@ -846,6 +847,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["api"],
 		boundary:
 			"A signed Discord interaction starts a real agent step. A same-stage Workerd restart preserves its answer and waiting approval. Independent HTTP reads check the linked Session and Discord receives the approved result.",
+	},
+	{
+		id: "workflow-worker-schedule-arming",
+		feature: "automation-workflow",
+		group: "workflow-workerd",
+		file: suite.workerScheduleArming,
+		promise: "Roll back a failed alarm registration across a Worker restart",
+		surfaces: ["api"],
+		boundary:
+			"Native Workerd rejects an invalid timer. After a crash and restart, its name has no pending timer and a valid timer using that name fires.",
 	},
 	{
 		id: "workflow-worker-retiring-classes",

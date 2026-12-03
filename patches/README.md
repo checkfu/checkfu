@@ -25,3 +25,7 @@ The patch also scopes cached Rolldown builds by the generated Worker entry. A re
 The Alchemy patch passes previous resource attributes to local configuration resolution. The Cloudflare patch uses the last hosted class inventory when it resolves retiring Durable Object bindings. A fresh local Worker leaves absent retiring classes out of its namespace inventory and bundle. An existing Worker keeps its retiring namespaces and saved objects available after a same-stage restart.
 
 The Workerd retirement fixture checks both cases through the local provider and HTTP. Remove both local retirement changes when the pinned versions support the same behavior.
+
+## Durable schedule arming
+
+The domain runtime stores the command identity, cancellation token, directory registration, and callback in one Durable Object transaction. A failed callback write rolls back the arming receipt, so retrying the same scheduling command inserts the callback. Remove these hunks when the pinned domain runtime commits these writes together.

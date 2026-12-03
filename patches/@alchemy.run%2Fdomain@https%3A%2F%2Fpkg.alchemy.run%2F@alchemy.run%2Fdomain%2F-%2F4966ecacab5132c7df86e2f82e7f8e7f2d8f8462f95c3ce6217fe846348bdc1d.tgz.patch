@@ -759,4 +759,63 @@ diff --git a/lib/Backfill.js b/lib/Backfill.js
      const [kind, rest] = target.split(/:(.*)/s);
      return { kind: kind, name: rest.replace(/[#@]\d+$/, "") };
  };
--//# sourceMappingURL=Backfill.js.map
+-//# sourceMappingURL=Backfill.js.mapdiff --git a/src/DurableObjects.ts b/src/DurableObjects.ts
+--- a/src/DurableObjects.ts
++++ b/src/DurableObjects.ts
+@@ -2218,13 +2218,17 @@
+         const token = yield* random.uuidV4();
+         const at = "at" in due ? due.at : (yield* Clock.currentTimeMillis) + due.afterMillis;
+-        yield* state.storage.put(`armed:${name}`, { commandId: meta.commandId, at });
+-        yield* state.storage.put(`scheduled:${name}`, token);
+-        // An instance that has only scheduled a command holds data too: it keeps its
+-        // key and is listed in the directory, like one that has committed.
+-        yield* listAfterCommit(runtime.jobs, id);
+-        yield* timers.schedule(name, {
+-          at,
+-          payload: { id, command, meta, token, name },
+-        });
++        yield* state.storage.transaction(
++          Effect.gen(function* () {
++            yield* state.storage.put(`armed:${name}`, { commandId: meta.commandId, at });
++            yield* state.storage.put(`scheduled:${name}`, token);
++            // An instance that has only scheduled a command holds data too: it keeps its
++            // key and is listed in the directory, like one that has committed.
++            yield* listAfterCommit(runtime.jobs, id);
++            yield* timers.schedule(name, {
++              at,
++              payload: { id, command, meta, token, name },
++            });
++          }),
++        );
+         return { at };
+       }).pipe(exclusively, reportDefects),
+diff --git a/lib/DurableObjects.js b/lib/DurableObjects.js
+--- a/lib/DurableObjects.js
++++ b/lib/DurableObjects.js
+@@ -1561,13 +1561,17 @@
+             const token = yield* random.uuidV4();
+             const at = "at" in due ? due.at : (yield* Clock.currentTimeMillis) + due.afterMillis;
+-            yield* state.storage.put(`armed:${name}`, { commandId: meta.commandId, at });
+-            yield* state.storage.put(`scheduled:${name}`, token);
+-            // An instance that has only scheduled a command holds data too: it keeps its
+-            // key and is listed in the directory, like one that has committed.
+-            yield* listAfterCommit(runtime.jobs, id);
+-            yield* timers.schedule(name, {
+-                at,
+-                payload: { id, command, meta, token, name },
+-            });
++            yield* state.storage.transaction(
++              Effect.gen(function* () {
++                yield* state.storage.put(`armed:${name}`, { commandId: meta.commandId, at });
++                yield* state.storage.put(`scheduled:${name}`, token);
++                // An instance that has only scheduled a command holds data too: it keeps its
++                // key and is listed in the directory, like one that has committed.
++                yield* listAfterCommit(runtime.jobs, id);
++                yield* timers.schedule(name, {
++                    at,
++                    payload: { id, command, meta, token, name },
++                });
++              }),
++            );
+             return { at };
+         }).pipe(exclusively, reportDefects),
