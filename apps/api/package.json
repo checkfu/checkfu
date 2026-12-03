@@ -48,6 +48,7 @@
 		"@effect/vitest": "catalog:",
 		"@emulators/core": "catalog:",
 		"@emulators/github": "catalog:",
+		"@emulators/linear": "catalog:",
 		"@modelcontextprotocol/server": "catalog:",
 		"fast-check": "catalog:",
 		"vitest": "catalog:",

@@ -419,7 +419,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Save a model key and MCP credential in Chrome, configure a Linear automation, and read the exact issue after OAuth expiry and duplicate delivery",
 		surfaces: ["ui", "api"],
 		boundary:
-			"Chrome and the built dashboard with native API, Connection and harness Workers, signed Linear event fixture, and local model and OAuth MCP services",
+			"Chrome and native API, Connection and harness Workers, a stateful Linear GraphQL emulator with a signed native delivery and independent issue read, and controlled model and OAuth MCP services",
 		notApplicable:
 			"This journey uses dashboard controls for credential setup and transcript navigation",
 	},
