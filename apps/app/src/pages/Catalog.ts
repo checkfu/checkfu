@@ -18,6 +18,7 @@ import {
 	routeLink,
 } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
+import { readSchedulePreset } from "../automation-labels.ts"
 import { mcpConnector } from "../mcp-connectors.ts"
 import { signInSearch } from "../return-to.ts"
 
@@ -169,12 +170,16 @@ const renderCell = <M>(h: Html.H<M>, cell: CatalogCell | undefined, heading: str
 	switch (cell?._tag) {
 		case "Badge":
 			return Chip(h, cell.value, cell.tone)
-		case "Schedule":
+		case "Schedule": {
+			const preset = readSchedulePreset(cell.expression)
 			return h.span.children(
-				h.span.attrs(sx(ui.code)).children(cell.expression),
+				preset === undefined
+					? h.span.attrs(sx(ui.code)).children(cell.expression)
+					: `${preset.label} at ${preset.time}`,
 				" ",
 				h.span.attrs(sx(ui.muted)).children(cell.timezone),
 			)
+		}
 		case "Text": {
 			const style =
 				heading === "ID"

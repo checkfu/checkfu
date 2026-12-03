@@ -202,6 +202,13 @@ it.skipIf(!required && !chrome)(
 								await until(
 									() =>
 										evaluate<boolean>(
+											`document.querySelector('[aria-label="Automation configuration"] code')?.textContent === "30 0 9 * * *"`,
+										),
+									"the exact six-field expression for the custom schedule",
+								)
+								await until(
+									() =>
+										evaluate<boolean>(
 											`[...document.querySelectorAll('[aria-label="Upcoming runs"] time')].filter(item => item.textContent.includes("9:00:30")).length === 5`,
 										),
 									"the saved upcoming runs show their seconds",
@@ -250,6 +257,27 @@ it.skipIf(!required && !chrome)(
 									timezone: "America/New_York",
 								})
 								expect(weekly.upcoming_runs_at).toEqual(mondays)
+								const weeklySummary = "Every Monday at 08:30"
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+										const configuration = document.querySelector('[aria-label="Automation configuration"]')
+										return configuration?.textContent.includes(${JSON.stringify(weeklySummary)}) &&
+											configuration.textContent.includes('America/New_York') &&
+											configuration.querySelector('code')?.textContent === '30 8 * * 1'
+									})()`),
+									"the weekly schedule in plain language with its zone and exact expression",
+								)
+								await send("Page.navigate", { url: origin + "/automations" })
+								await until(
+									() =>
+										evaluate<boolean>(`[...document.querySelectorAll('main tbody tr')].some(row =>
+										row.querySelector('a')?.getAttribute('href') === ${JSON.stringify(`/automations/${id}`)} &&
+										row.textContent.includes(${JSON.stringify(weeklySummary)}) &&
+										row.textContent.includes('America/New_York'))`),
+									"the same schedule at a glance in the Automations list",
+								)
+								await send("Page.navigate", { url: `${origin}/automations/${id}` })
 
 								await click("Edit")
 								const reopened = await until(
