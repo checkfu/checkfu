@@ -1897,7 +1897,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Follow the Automation run's linked Session through a tool pause, reply, and later failed turn",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome stays on one run while Workerd asks for a tool result. The SDK resumes the exact Session and Chrome returns to idle. A later turn fails after retries. Independent event reads verify both the saved reply and the failed turn number shown after a status refresh.",
+			"Chrome stays on one run while Workerd asks for a tool result. The SDK resumes the exact Session and Chrome returns to idle. After a later turn fails, Chrome follows the Session link, reads the saved failure in the transcript, and opens its technical details and turn activity. Independent event reads confirm the reply, failure reason, and error code.",
 		notApplicable:
 			"The dashboard joins the durable run and the linked Session lifecycle for display",
 	},

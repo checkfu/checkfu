@@ -546,14 +546,19 @@ it.skipIf(!required && !chrome)(
 						await owner.sessions.events.send(session, {
 							events: [{ type: "user.message", content: [{ type: "text", text: unavailable }] }],
 						})
-						await until(async () => {
-							const events = await fixture.listAllEvents(session)
-							return events.find(
-								(event) =>
-									event.type === "session.status_idle" &&
-									event.turn === 2 &&
-									event.stop_reason?.type === "retries_exhausted",
+						const failedTurn = await until(async () => {
+							const { data } = await owner.sessions.events.list(session, { limit: 100 })
+							const start = data.find(
+								(event) => event.type === "session.status_running" && event.turn === 2,
 							)
+							const end = data.find(
+								(event) => event.type === "session.status_idle" && event.turn === 2,
+							)
+							return start &&
+								end?.type === "session.status_idle" &&
+								end.stop_reason.type === "retries_exhausted"
+								? data.filter(({ seq }) => start.seq < seq && seq < end.seq)
+								: undefined
 						}, "the persisted later turn's exhausted retries")
 						expect(fixture.calls.some(({ input }) => input === unavailable)).toBe(true)
 						await evaluate(
@@ -565,6 +570,42 @@ it.skipIf(!required && !chrome)(
 						)
 						await seeStatus("Idle")
 						expect(await evaluate<number>("performance.timeOrigin")).toBe(page)
+						const failure = failedTurn.find(
+							(event) =>
+								event.type === "session.error" && event.error.retry_status.type === "exhausted",
+						)
+						assert.ok(failure?.type === "session.error")
+						await evaluate(
+							`Array.from(document.querySelectorAll('a')).find((link) => link.textContent === 'Open session').click()`,
+						)
+						const transcript = `document.querySelector('[aria-label="Session transcript"]')`
+						await until(
+							() =>
+								evaluate<boolean>(`location.pathname === ${JSON.stringify(`/sessions/${session}`)} &&
+								${transcript}?.innerText.includes('Turn 2 failed after retries')`),
+							"the failed turn in the linked Session transcript",
+						)
+						const detail = `Array.from(${transcript}.querySelectorAll('summary'))
+							.find((summary) => summary.textContent === 'Error details' &&
+								summary.closest('li')?.innerText.includes(${JSON.stringify(failure.error.message)}))`
+						expect(
+							await evaluate<boolean>(
+								`${transcript}.innerText.includes(${JSON.stringify(failure.error.type)})`,
+							),
+						).toBe(false)
+						await evaluate(`(${detail}).click()`)
+						expect(
+							await evaluate(
+								`(${detail}).closest('details[open]')?.querySelector('code').innerText`,
+							),
+						).toBe(failure.error.type)
+						await evaluate(
+							`document.querySelector('button[aria-label="Inspect failed turn 2"]').click()`,
+						)
+						await until(
+							() => evaluate<boolean>(`!!document.querySelector('[aria-label="Turn 2 activity"]')`),
+							"activity for the same failed turn",
+						)
 					}),
 				WORKERD_API_KEY,
 			)
