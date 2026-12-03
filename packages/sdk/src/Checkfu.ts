@@ -73,7 +73,7 @@ import type {
 	PromiseWaitForPendingOptions,
 	PromiseWithResponse,
 } from "./PromiseRuntime.ts"
-import { capturePendingReceipt } from "./Runtime.ts"
+import { capturePendingReceipt, snapshotRequestOptions } from "./Runtime.ts"
 import type { IsoDateTimes } from "./Runtime.ts"
 import {
 	DEFAULT_API_URL,
@@ -161,7 +161,7 @@ interface ResolvedCheckfuOptions {
 	readonly baseUrl: string
 	readonly allowInsecureHttp: boolean
 	readonly maxRetries: number
-	readonly timeout: Duration.Input | null
+	readonly timeout: Duration.Duration | null
 	readonly defaultHeaders: HeaderMap | undefined
 	readonly fetch: typeof globalThis.fetch | undefined
 	readonly autoIdempotencyKey: boolean
@@ -199,17 +199,24 @@ const resolveConstructorOptions = (
 		})
 	}
 
-	const timeout = options?.timeout === undefined ? DEFAULT_TIMEOUT_MS : options.timeout
-	if (timeout !== null) {
-		const parsedTimeout = Duration.fromInput(timeout)
+	const timeoutInput = options?.timeout
+	let timeout: Duration.Duration | null = null
+	if (timeoutInput !== null) {
+		const parsedTimeout = Duration.fromInput(timeoutInput ?? DEFAULT_TIMEOUT_MS)
 		if (Option.isNone(parsedTimeout)) {
 			throw new CheckfuConfigError({ message: "Invalid timeout duration." })
 		}
-		if (Duration.isFinite(parsedTimeout.value) && Duration.toMillis(parsedTimeout.value) <= 0) {
+		const parsed = parsedTimeout.value
+		const duration =
+			parsed === timeoutInput
+				? Duration.fromInputUnsafe(snapshotRequestOptions({ timeout: parsed })?.timeout ?? parsed)
+				: parsed
+		if (Duration.isFinite(duration) && Duration.toMillis(duration) <= 0) {
 			throw new CheckfuConfigError({
 				message: "Timeout must be a positive duration or null.",
 			})
 		}
+		timeout = duration
 	}
 
 	const defaultHeaders = Result.getOrThrowWith(

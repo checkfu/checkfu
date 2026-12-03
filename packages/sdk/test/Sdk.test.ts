@@ -3,6 +3,7 @@ import { vi } from "vitest"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
+import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as HttpApiMiddleware from "effect/http-api/HttpApiMiddleware"
@@ -662,6 +663,14 @@ const trackAbortListeners = (signal: AbortSignal) => {
 		)
 		return add.mock.calls.filter(([type, listener]) => type === "abort" && !removed.has(listener))
 			.length
+	}
+}
+
+const invalidateDuration = ({ value }: Duration.Duration) => {
+	if (value._tag === "Millis") {
+		value.millis = 0
+	} else if (value._tag === "Nanos") {
+		value.nanos = 0n
 	}
 }
 
@@ -2491,6 +2500,115 @@ describe("@checkfu/sdk", () => {
 			}
 		})
 
+		it.each([
+			["object", "cold"],
+			["tuple", "cold"],
+			["object", "derived"],
+			["tuple", "derived"],
+			["duration", "cold"],
+			["duration", "derived"],
+		] as const)(
+			"keeps the constructor timeout snapshot for %s input on a %s client",
+			async (shape, state) => {
+				const object = { seconds: 2 }
+				const tuple: [number, number] = [2, 0]
+				const duration = state === "cold" ? Duration.seconds(2) : Duration.nanos(2_000_000_001n)
+				const inputs = { object, tuple, duration }
+				const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+					jsonResponse(apiErrorBody("not_found_error", "Agent missing not found."), 404),
+				)
+				const client = new Checkfu({
+					apiKey: "ck_test_key",
+					fetch,
+					timeout: inputs[shape],
+				})
+				let derived: Checkfu | undefined
+				try {
+					if (state === "derived") {
+						await expect(client.agents.retrieve("missing")).rejects.toBeInstanceOf(NotFoundError)
+						expect(fetch).toHaveBeenCalledTimes(1)
+					}
+					object.seconds = 0
+					tuple[0] = 0
+					invalidateDuration(duration)
+					if (state === "derived") {
+						derived = client.withOptions({ maxRetries: 1 })
+					}
+					await expect((derived ?? client).agents.retrieve("missing")).rejects.toBeInstanceOf(
+						NotFoundError,
+					)
+					expect(fetch).toHaveBeenCalledTimes(state === "derived" ? 2 : 1)
+				} finally {
+					await derived?.close()
+					await client.close()
+				}
+			},
+		)
+
+		it("validates fresh timeout overrides and snapshots a derived client's own input", async () => {
+			const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+				jsonResponse(apiErrorBody("not_found_error", "Agent missing not found."), 404),
+			)
+			const options = { apiKey: "ck_test_key", fetch }
+			const client = new Checkfu(options)
+			const timeout = { seconds: 2 }
+			const derived = client.withOptions({ timeout })
+			const disabled = client.withOptions({ timeout: null })
+			const unlimited = client.withOptions({ timeout: Infinity })
+			try {
+				expect(() => new Checkfu({ ...options, timeout: [0, 0] })).toThrow(CheckfuConfigError)
+				expect(() => client.withOptions({ timeout: { seconds: 0 } })).toThrow(CheckfuConfigError)
+				await expect(client.agents.retrieve("missing")).rejects.toBeInstanceOf(NotFoundError)
+				await expect(disabled.agents.retrieve("missing")).rejects.toBeInstanceOf(NotFoundError)
+				await expect(unlimited.agents.retrieve("missing")).rejects.toBeInstanceOf(NotFoundError)
+				expect(fetch).toHaveBeenCalledTimes(3)
+				timeout.seconds = 0
+				await expect(derived.agents.retrieve("missing")).rejects.toBeInstanceOf(NotFoundError)
+				await derived.close()
+				await expect(client.agents.retrieve("missing")).rejects.toBeInstanceOf(NotFoundError)
+				expect(fetch).toHaveBeenCalledTimes(5)
+			} finally {
+				await Promise.all([client.close(), derived.close(), disabled.close(), unlimited.close()])
+			}
+		})
+
+		it.each(["construction", "pagination"] as const)(
+			"keeps the first invalid timeout result during %s",
+			async (mode) => {
+				let reads = 0
+				const timeout = {
+					get seconds() {
+						reads += 1
+						if (reads === 1) {
+							throw new Error("The duration value is unavailable.")
+						}
+						return 2
+					},
+				}
+				const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+					jsonResponse({ data: [], next_page: null }),
+				)
+				const options = { apiKey: "ck_test_key", fetch }
+				if (mode === "construction") {
+					expect(() => new Checkfu({ ...options, timeout })).toThrow(
+						new CheckfuConfigError({ message: "Invalid timeout duration." }),
+					)
+				} else {
+					const client = new Checkfu(options)
+					try {
+						const traversal = client.sessions.events.list("sess_1", undefined, { timeout })
+						await expect(traversal).rejects.toThrow(
+							new CheckfuConfigError({ message: "Invalid timeout duration." }),
+						)
+					} finally {
+						await client.close()
+					}
+				}
+				expect(reads).toBe(1)
+				expect(fetch).not.toHaveBeenCalled()
+			},
+		)
+
 		it("supports AbortSignal cancellation as APIUserAbortError", async () => {
 			let fetchCalls = 0
 			const mockFetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -2524,6 +2642,87 @@ describe("@checkfu/sdk", () => {
 				liveController.abort()
 				await expect(pending).rejects.toThrow(APIUserAbortError)
 			} finally {
+				await client.close()
+			}
+		})
+
+		it.each([
+			["getNextPage", "object"],
+			["iteration", "tuple"],
+			["getNextPage", "duration"],
+			["iteration", "duration"],
+		] as const)(
+			"keeps the Promise pagination timeout snapshot through %s with %s input",
+			async (mode, shape) => {
+				const object = { seconds: 2 }
+				const tuple: [number, number] = [2, 0]
+				const duration =
+					mode === "getNextPage" ? Duration.seconds(2) : Duration.nanos(2_000_000_001n)
+				const timeout = { object, tuple, duration }[shape]
+				const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+					const token = new URL(toWebRequest(input, init).url).searchParams.get("page")
+					return token === "2"
+						? jsonResponse({ data: [sampleUserMessageEvent(2)], next_page: null })
+						: jsonResponse({ data: [sampleUserMessageEvent(1)], next_page: "2" })
+				})
+				const client = new Checkfu({ apiKey: "ck_test_key", fetch })
+				try {
+					const traversal = client.sessions.events.list("sess_1", undefined, { timeout })
+					const first = await traversal
+					expect(first.data.map(({ seq }) => seq)).toEqual([1])
+					object.seconds = 0
+					tuple[0] = 0
+					invalidateDuration(duration)
+					const later = client.sessions.events.list("sess_2", undefined, { timeout })
+					await expect(later).rejects.toBeInstanceOf(CheckfuConfigError)
+					expect(fetch).toHaveBeenCalledTimes(1)
+					if (mode === "getNextPage") {
+						const second = await first.getNextPage()
+						expect(second.data.map(({ seq }) => seq)).toEqual([2])
+					} else {
+						const items: Array<number> = []
+						for await (const event of traversal) {
+							items.push(event.seq)
+						}
+						expect(items).toEqual([1, 2])
+					}
+					expect(fetch).toHaveBeenCalledTimes(2)
+				} finally {
+					await client.close()
+				}
+			},
+		)
+
+		it("still forwards the caller's signal to a pending Promise pagination request", async () => {
+			const controller = new AbortController()
+			const dispatched = Promise.withResolvers<void>()
+			const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+				if (new URL(toWebRequest(input, init).url).searchParams.get("page") !== "2") {
+					return jsonResponse({ data: [], next_page: "2" })
+				}
+				dispatched.resolve()
+				return new Promise<Response>((_resolve, reject) => {
+					init?.signal?.addEventListener(
+						"abort",
+						() => reject(new DOMException("Aborted", "AbortError")),
+						{ once: true },
+					)
+				})
+			})
+			const client = new Checkfu({ apiKey: "ck_test_key", fetch })
+			try {
+				const first = await client.sessions.events.list("sess_1", undefined, {
+					signal: controller.signal,
+					timeout: { seconds: 2 },
+				})
+				const pending = first.getNextPage()
+				const aborted = expect(pending).rejects.toBeInstanceOf(APIUserAbortError)
+				await dispatched.promise
+				controller.abort()
+				await aborted
+				expect(fetch).toHaveBeenCalledTimes(2)
+			} finally {
+				controller.abort()
 				await client.close()
 			}
 		})
