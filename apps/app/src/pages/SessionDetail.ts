@@ -1,5 +1,5 @@
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
-import { Chip, PageHeader } from "@checkfu/ui/collection"
+import { Chip, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -20,6 +20,7 @@ import { actionLink, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { DashboardRoute } from "../effect-ui/routes.ts"
+import { GetWorkspaceEnvironment } from "../effect-ui/WorkspaceData.ts"
 import {
 	AnswerKind,
 	answerEvent,
@@ -63,7 +64,6 @@ const SessionUsage = Component.lazy("SessionUsage", () =>
 
 const styles = stylex.create({
 	stack: { display: "flex", flexDirection: "column", rowGap: space.lg },
-	row: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: space.md },
 	layout: {
 		display: "grid",
 		alignItems: "start",
@@ -191,6 +191,14 @@ export const SessionDetail = Html.component({
 			args: ({ props: { sessionId } }) => ({ sessionId }),
 			restore: false,
 			onChange: () => Message.SessionObserved(),
+		},
+		environment: {
+			query: GetWorkspaceEnvironment,
+			args: ({ queries }) => {
+				const session = valueOf(queries.session)
+				return session === undefined ? undefined : { id: session.environment_id }
+			},
+			dropPrevious: true,
 		},
 		output: {
 			query: ReadOutputs,
@@ -519,6 +527,7 @@ export const SessionDetail = Html.component({
 				version: session.agent.version,
 			})
 			const environmentHref = `/environments/${encodeURIComponent(session.environment_id)}`
+			const environment = valueOf(h.queries.environment)
 			const scheduleHref = hrefWith("/automations/new", { from_session: session.id })
 			const tokens =
 				session.usage.input_tokens +
@@ -722,18 +731,20 @@ export const SessionDetail = Html.component({
 					h.aside
 						.attrs({ "aria-label": "Session activity and settings", ...sx(styles.inspector) })
 						.children(
-							h.div
-								.attrs(sx(styles.row, ui.hint))
-								.children(
+							DescriptionList(h, [
+								...Description(h, "Agent", [
 									routeLink(h, agentHref, to(agentHref))
 										.attrs(sx(ui.underlined))
 										.children(`${session.agent.name} v${session.agent.version}`),
-									" · ",
+								]),
+								...Description(h, "Environment", [
 									routeLink(h, environmentHref, to(environmentHref))
 										.attrs(sx(ui.underlined))
-										.children("Environment"),
-									` · Model ${(session.runtime ?? session.agent).model.id} · ${tokens} tokens`,
-								),
+										.children(environment?.name ?? "Open environment"),
+								]),
+								...Description(h, "Model", [(session.runtime ?? session.agent).model.id]),
+								...Description(h, "Tokens", [tokens.toLocaleString()]),
+							]),
 							h.div.children(
 								Button(h, { size: "sm", variant: "outline" })
 									.attr("aria-expanded", details ? "true" : "false")
@@ -791,6 +802,7 @@ export const SessionDetail = Html.component({
 	.pipe(
 		Component.provide([
 			ReadSession.layer,
+			GetWorkspaceEnvironment.layer,
 			ReadSessionHistory.layer,
 			ReadOutputs.layer,
 			RefreshSession.layer,
