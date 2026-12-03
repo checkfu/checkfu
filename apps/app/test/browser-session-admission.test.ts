@@ -14,8 +14,11 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 const decodeCreate = Schema.decodeUnknownSync(CreateSessionBody)
 
 it.skipIf(!required && !chrome)(
-	"checks skill readiness in Session and Automation setup and saves a valid older version",
-	{ timeout: 75_000, tags: ["acceptance", "browser-session-admission"] },
+	"starts in the selected Environment and saves only valid pinned Skills in Sessions and Automations",
+	{
+		timeout: 75_000,
+		tags: ["acceptance", "browser-session-admission", "browser-environment-handoff"],
+	},
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to the Chrome executable for this verification.")
 		await Effect.runPromise(
@@ -33,9 +36,14 @@ it.skipIf(!required && !chrome)(
 						const agent = await client.waitForPending(
 							await client.agents.create({ name: "Source reviewer", model: "fixture" }),
 						)
-						const environment = await client.waitForPending(
-							await client.environments.create({ name: "Review workspace" }),
-						)
+						for (const description of ["Read incoming records", "Review saved records"]) {
+							await client.waitForPending(
+								await client.environments.create({ name: "Review workspace", description }),
+							)
+						}
+						const [defaultEnvironment, environment] = (await client.environments.list()).data
+						assert.ok(defaultEnvironment && environment)
+						expect(environment.name).toBe(defaultEnvironment.name)
 						const memory = await client.waitForPending(
 							await client.memoryStores.create({ name: "Shared notes" }),
 						)
@@ -137,10 +145,26 @@ it.skipIf(!required && !chrome)(
 											),
 										label,
 									)
-								await send("Page.navigate", { url: origin + "/sessions/new" })
+								await send("Page.navigate", { url: origin + `/environments/${environment.id}` })
 								await enterDashboardKey({ evaluate, send }, TEST_API_KEY)
 								await click("Sign in")
+								await until(
+									() =>
+										evaluate<boolean>(`[...document.querySelectorAll('a')].some(link => {
+										if (link.textContent.trim() !== 'Start session') return false
+										link.click()
+										return true
+									})`),
+									"Start session from the saved Environment",
+								)
 								await contains("New session")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`${control("Environment")}?.value === ${JSON.stringify(environment.id)}`,
+										),
+									"the exact non-default Environment selected by the link",
+								)
 								const title = "Review café sources"
 								const task = "  Read the mounted input.\nKeep the exact values. 🧪\n"
 								const instructions = "Use these notes only as reference."
@@ -365,6 +389,20 @@ it.skipIf(!required && !chrome)(
 									],
 									resources: [{ type: "skill", artifact_id: skill.id, version: 1 }],
 								})
+
+								await client.waitForPending(await client.environments.archive(environment.id))
+								await send("Page.navigate", { url: `${origin}/environments/${environment.id}` })
+								await contains("Archived")
+								expect(
+									await evaluate<boolean>(`[...document.querySelectorAll('a')].some(link =>
+										link.textContent.trim() === 'Start session')`),
+								).toBe(false)
+								await send("Page.navigate", {
+									url: `${origin}/sessions/new?environment=${encodeURIComponent(environment.id)}`,
+								})
+								await contains("The selected environment is no longer available. Choose another.")
+								expect(await startDisabled()).toBe(true)
+								expect(sessionPosts).toBe(1)
 							}),
 						)
 					} finally {

@@ -7,7 +7,7 @@ import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, screen, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Query, Subscription, UiSchema } from "@effect/ui"
+import { Command, Component, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema, Stream } from "effect"
@@ -20,7 +20,7 @@ import {
 	newIdempotencyKey,
 } from "../api.ts"
 import { GetAgent, RefreshAgent } from "../effect-ui/AgentReads.ts"
-import { CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
+import { routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import {
 	CheckWorkspaceCredentials,
@@ -34,6 +34,7 @@ import { workspaceBindings } from "../effect-ui/workspace-bindings.ts"
 import {
 	AddKind,
 	GetMountChecks,
+	GetWorkspaceEnvironment,
 	ListWorkspaceItems,
 	ReloadMountChecks,
 	ReloadWorkspaceItems,
@@ -89,6 +90,7 @@ const Search = Schema.Struct({
 	file: Schema.optionalKey(Schema.String),
 	agent: Schema.optionalKey(Schema.String),
 	agent_version: Schema.optionalKey(Schema.String),
+	environment: Schema.optionalKey(Schema.String),
 })
 type Search = typeof Search.Type
 const parsePin = ({ agent, agent_version }: Search) => {
@@ -212,6 +214,7 @@ const Message = UiSchema.TaggedEnum({
 	RemovedResource: { key: Schema.String },
 	RetryMounts: {},
 	RetryAgent: {},
+	RetryEnvironment: {},
 	OpenMemory: {},
 	ToggleFiles: {},
 	FileSelected: { id: Schema.String },
@@ -335,6 +338,12 @@ const agentIdOf = (model: Model, props: Props) =>
 	model.agent ?? props.pin?.id ?? props.agents.items[0]?.id ?? ""
 const environmentIdOf = (model: Model, props: Props) =>
 	model.environment ?? props.environments.items[0]?.id ?? ""
+const linkedEnvironment = (model: Model, props: Props) =>
+	props.search.environment === model.environment ? props.search.environment : undefined
+const checkedEnvironment = (model: Model, props: Props) =>
+	linkedEnvironment(model, props) ?? model.createdEnvironment?.id
+const reloadEnvironment = (environmentId: string) =>
+	ReloadWorkspaceItems.make({ kind: "environments", environmentId })
 const selectedAgentKey = (model: Model, props: Props) => {
 	const id = agentIdOf(model, props)
 	return id === ""
@@ -359,7 +368,7 @@ const sessionState = (
 		readonly owner: Component.QueryResultOf<Component.QueryOne<typeof GetAgent>>
 		readonly mounts: Component.QueryResultOf<Component.QueryOne<typeof GetMountChecks>>
 		readonly environment: Component.QueryResultOf<
-			Component.QueryOne<typeof CheckCreatedEnvironment>
+			Component.QueryOne<typeof GetWorkspaceEnvironment>
 		>
 		readonly credentials: Component.QueryResultOf<
 			Component.QueryOne<typeof CheckWorkspaceCredentials>
@@ -489,50 +498,26 @@ const sessionState = (
 	}
 }
 
-class CheckCreatedEnvironment extends Query.Service<CheckCreatedEnvironment>()(
-	"dashboard/CheckCreatedSessionEnvironment",
-	{
-		args: { id: Schema.String },
-		success: Schema.NullOr(Choice),
-		error: CollectionError,
-		staleTime: 0,
-	},
-) {
-	static readonly layer = this.toLayer(({ id }) =>
-		Effect.tryPromise({
-			try: async (signal) => {
-				const row = await checkfu.environments.retrieve(id, signal)
-				return row.archived_at === null ? { id, name: row.name, version: row.version } : null
-			},
-			catch: collectionError,
-		}),
-	)
-}
-
-class RefreshCreatedEnvironment extends Command.Service<RefreshCreatedEnvironment>()(
-	"dashboard/RefreshCreatedSessionEnvironment",
-	{
-		args: { id: Schema.String },
-		invalidates: (args) => [CheckCreatedEnvironment.entry(args)],
-	},
-) {
-	static readonly layer = this.toLayer(() => Effect.void)
-}
-
 const environmentOptions = (
 	props: Props,
 	model: Model,
-	confirmed: typeof Choice.Type | null | undefined,
+	confirmed: WorkspaceItem | undefined,
 	gone: boolean,
 ) => {
-	const created = model.createdEnvironment
-	if (created === null) {
-		return props.environments.items
+	const { items } = props.environments
+	const id = checkedEnvironment(model, props)
+	if (id === undefined) {
+		return items
 	}
-	if (gone || confirmed === null) {
-		return props.environments.items.filter(({ id }) => id !== created.id)
+	const created = model.createdEnvironment?.id === id ? model.createdEnvironment : null
+	if (gone || confirmed?.archived === true || (confirmed === undefined && created === null)) {
+		return items.filter((item) => item.id !== id)
 	}
-	return withPreview(props.environments.items, confirmed ?? created)
+	return confirmed === undefined
+		? withPreview(items, created)
+		: items.some((item) => item.id === id)
+			? items
+			: [...items, confirmed]
 }
 
 const SessionForm = Html.component({
@@ -566,9 +551,11 @@ const SessionForm = Html.component({
 			dropPrevious: true,
 		},
 		environment: {
-			query: CheckCreatedEnvironment,
-			args: ({ model }) =>
-				model.createdEnvironment === null ? undefined : { id: model.createdEnvironment.id },
+			query: GetWorkspaceEnvironment,
+			args: ({ model, props }) => {
+				const id = checkedEnvironment(model, props)
+				return id === undefined ? undefined : { id }
+			},
 			dropPrevious: true,
 		},
 		vaults: {
@@ -593,7 +580,7 @@ const SessionForm = Html.component({
 	.make({
 		init: ({ props }) => ({
 			agent: props.pin?.id ?? props.agents.items[0]?.id ?? null,
-			environment: props.environments.items[0]?.id ?? null,
+			environment: props.search.environment || props.environments.items[0]?.id || null,
 			createdAgent: null,
 			latestCreatedAgent: null,
 			createdAgentGone: false,
@@ -713,6 +700,9 @@ const SessionForm = Html.component({
 									...($.props.search.agent_version === undefined
 										? {}
 										: { agent_version: $.props.search.agent_version }),
+									...($.props.search.environment === undefined
+										? {}
+										: { environment: $.props.search.environment }),
 								}),
 								replace: true,
 							}),
@@ -730,6 +720,10 @@ const SessionForm = Html.component({
 				return key === undefined
 					? $.model
 					: $.run(RefreshAgent.make(key), RefreshAgent.make({ id: key.id }))
+			},
+			RetryEnvironment: ($) => {
+				const id = checkedEnvironment($.model, $.props)
+				return id === undefined ? $.model : $.run(reloadEnvironment(id))
 			},
 			OpenMemory: ($) => $.run(Navigate.make({ href: "/memory-stores/new" })),
 			ToggleFiles: ($) => $.evolve({ choosingFile: !$.model.choosingFile }),
@@ -817,14 +811,13 @@ const SessionForm = Html.component({
 					return next
 				}
 				const id = agentIdOf($.model, $.props)
+				const environment = checkedEnvironment($.model, $.props)
 				return next.run(
 					ReloadWorkspaceItems.make({ kind: "environments" as const }),
 					ReloadWorkspaceItems.make({ kind: "agents" as const }),
 					ReloadMountChecks.make(mountArgs(resourcesOf($.model, $.props.search))),
 					...(id === "" ? [] : [RefreshAgent.make({ id })]),
-					...($.model.createdEnvironment === null
-						? []
-						: [RefreshCreatedEnvironment.make({ id: $.model.createdEnvironment.id })]),
+					...(environment === undefined ? [] : [reloadEnvironment(environment)]),
 				)
 			},
 			CheckReceipt: ($) =>
@@ -883,6 +876,7 @@ const SessionForm = Html.component({
 					!props.environments.more &&
 					props.environments.failed === null)
 			const setup = info.retry === null && (needsAgent || needsEnvironment)
+			const environmentError = errorOf(queries.environment)
 			const selectedError = credentialErrorFor(model.error, model.errorCode, servers)
 			const blocked = model.saving || model.receipt !== null
 			const choice = (
@@ -902,6 +896,14 @@ const SessionForm = Html.component({
 						more: Message.MoreList({ kind }),
 						retry: Message.RetryList({ kind }),
 					},
+					kind === "environment" && linkedEnvironment(model, props) !== undefined
+						? {
+								checking: queries.environment.waiting,
+								error:
+									environmentError?.unavailable === false ? environmentError.message : undefined,
+								retry: Message.RetryEnvironment(),
+							}
+						: undefined,
 				)
 			const setupChoice = (kind: Kind, options: ReadonlyArray<WorkspaceItem>) =>
 				SessionResourceSetup(h, {
@@ -1115,8 +1117,7 @@ const SessionForm = Html.component({
 			ReloadWorkspaceItems.layer,
 			CheckWorkspaceCredentials.layer,
 			ReloadWorkspaceCredentials.layer,
-			CheckCreatedEnvironment.layer,
-			RefreshCreatedEnvironment.layer,
+			GetWorkspaceEnvironment.layer,
 			StartSession.layer,
 			CheckSession.layer,
 		]),
@@ -1173,7 +1174,7 @@ export const NewSession = Html.component({
 				pin === false
 					? Callout(h, "error", ["Choose an agent and a positive version number."])
 					: SessionForm(h, {
-							key: pin === null ? "session" : `${pin.id}:${pin.version}`,
+							key: [pin?.id, pin?.version, h.props.environment].join(":"),
 							props: {
 								search: h.props,
 								pin,
