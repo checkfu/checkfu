@@ -364,6 +364,138 @@ describe("importOpenApi", () => {
 		}),
 	)
 
+	for (const [label, name, referenced] of [
+		["inline", "x-region", false],
+		["referenced", "x-region", true],
+		["with the same spelling", "X-Region", false],
+	] as const) {
+		it.effect(`applies header inheritance ${label}`, () =>
+			Effect.gen(function* () {
+				const inherited = {
+					name: "X-Region",
+					in: "header",
+					required: true,
+					schema: { type: "integer" },
+				}
+				const override = {
+					name,
+					in: "header",
+					required: false,
+					description: "Region for this operation.",
+					schema: { type: "string", enum: ["eu"] },
+				}
+				const input = document(
+					{
+						"/items": {
+							parameters: [referenced ? { $ref: "#/components/parameters/Inherited" } : inherited],
+							get: {
+								responses: OK,
+								parameters: [referenced ? { $ref: "#/components/parameters/Override" } : override],
+							},
+						},
+					},
+					{ parameters: { Inherited: inherited, Override: override } },
+				)
+				const read = yield* importOpenApi(input)
+				const [compiled] = read.operations
+				expect(compiled!.parameters).toEqual([parameter(name, "header")])
+				expect(compiled!.input_schema).toMatchObject({
+					properties: {
+						headers: {
+							properties: { [name]: { ...override.schema, description: override.description } },
+						},
+					},
+				})
+				const validate = compile(compiled!.input_schema)
+				const args = { headers: { [name]: "eu" } }
+				expect(validate.check({})).toBe(true)
+				expect(validate.check(args)).toBe(true)
+				expect(validate.check({ headers: { [name]: 1 } })).toBe(false)
+				expect(requestOf(yield* buildRequest(compiled!, {}, BASE), []).headers.has(name)).toBe(
+					false,
+				)
+				expect(requestOf(yield* buildRequest(compiled!, args, BASE), []).headers.get(name)).toBe(
+					"eu",
+				)
+				expect(yield* importOpenApi(input)).toEqual(read)
+			}),
+		)
+	}
+
+	it.effect("reports ambiguous header inheritance within either parameter list", () =>
+		Effect.gen(function* () {
+			const region = { name: "X-Region", in: "header", schema: { type: "string" } }
+			const duplicate = [region, { $ref: "#/components/parameters/Region" }]
+			const skipped = 'The header parameter "x-region" is declared more than once.'
+			const read = yield* importOpenApi(
+				document(
+					{
+						"/path": {
+							parameters: duplicate,
+							get: { responses: OK },
+							post: { responses: OK, parameters: [region] },
+						},
+						"/operation": {
+							parameters: [region],
+							get: { responses: OK, parameters: duplicate },
+							post: { responses: OK, parameters: [region] },
+						},
+					},
+					{ parameters: { Region: { ...region, name: "x-region" } } },
+				),
+			)
+			expect(read.operations.map(({ name }) => name)).toEqual(["post_operation"])
+			expect(read.skipped).toEqual([
+				{ method: "get", path: "/path", reason: skipped },
+				{ method: "post", path: "/path", reason: skipped },
+				{ method: "get", path: "/operation", reason: skipped },
+			])
+		}),
+	)
+
+	it.effect(
+		"keeps exclusions and other parameter locations independent of header inheritance",
+		() =>
+			Effect.gen(function* () {
+				const headers = (names: ReadonlyArray<string>) =>
+					names.map((name) => ({ name, in: "header", required: true, schema: { type: "string" } }))
+				const read = yield* importOpenApi(
+					document(
+						{
+							"/items/{q}/{Q}": {
+								parameters: [
+									...headers(["Authorization", "aUtHoRiZaTiOn", "x-Request-Key", "X-REQUEST-KEY"]),
+									{ name: "q", in: "query", schema: { type: "string" } },
+								],
+								get: {
+									responses: OK,
+									parameters: [
+										...headers(["Host", "hOSt", "Q"]),
+										{ name: "Q", in: "query", schema: { type: "string" } },
+									],
+								},
+							},
+						},
+						{ securitySchemes: { key: { type: "apiKey", in: "header", name: "x-request-key" } } },
+					),
+				)
+				expect(read.skipped).toEqual([])
+				const [compiled] = read.operations
+				const args = {
+					path: { q: "left", Q: "right" },
+					query: { q: "lower", Q: "upper" },
+					headers: { Q: "header" },
+				}
+				expect(compile(compiled!.input_schema).check(args)).toBe(true)
+				const request = requestOf(yield* buildRequest(compiled!, args, BASE), [])
+				expect(request.url).toBe(`${BASE}/items/left/right?q=lower&Q=upper`)
+				expect(request.headers.get("q")).toBe("header")
+				for (const name of ["authorization", "host", "x-request-key"]) {
+					expect(request.headers.has(name)).toBe(false)
+				}
+			}),
+	)
+
 	it.effect("reports required cookie parameters after resolving inheritance and overrides", () =>
 		Effect.gen(function* () {
 			const cookie = { name: "language", in: "cookie", schema: { type: "string" } }
@@ -377,6 +509,13 @@ describe("importOpenApi", () => {
 						"/optional": {
 							parameters: [{ ...cookie, required: true }],
 							get: { parameters: [{ ...cookie, required: false }], responses: OK },
+						},
+						"/case-distinct": {
+							parameters: [{ ...cookie, required: true }],
+							get: {
+								parameters: [{ ...cookie, name: "Language", required: false }],
+								responses: OK,
+							},
 						},
 						"/long": {
 							get: {
@@ -395,6 +534,11 @@ describe("importOpenApi", () => {
 				{
 					method: "get",
 					path: "/required",
+					reason: 'The required cookie parameter "language" is not supported.',
+				},
+				{
+					method: "get",
+					path: "/case-distinct",
 					reason: 'The required cookie parameter "language" is not supported.',
 				},
 				{ method: "get", path: "/long", reason: "The required cookie parameter is not supported." },
@@ -1336,6 +1480,7 @@ describe("buildRequest", () => {
 				{ headers: { Authorization: "Bearer x", Host: "evil.example.com", "X-Trace": "t" } },
 				BASE,
 			)
+			expect(requestOf(request, []).headers.get("X-Trace")).toBe("t")
 			expect(request.headers).toEqual([
 				["x-trace", "t"],
 				[
