@@ -1649,6 +1649,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Chrome, production dashboard and HTTP/domain handlers, with a simulated model. Independent reads confirm the saved Agent instructions and Session, and Chrome follows the named Environment link to the exact resource saved on the Session.",
 	},
 	{
+		id: "browser-session-start-reauth",
+		group: "browser",
+		file: suite.browser,
+		promise: "Sign in again during a Session start and recover the original Session and task",
+		surfaces: ["ui"],
+		notApplicable: "This journey verifies recovery of a dashboard draft across sign-in",
+		boundary:
+			"Chrome loses an accepted create response and its dashboard cookie. Sign-in keeps the same draft and waits for an explicit retry. HTTP observes the original key and body, and independent SDK reads confirm one Session, the pinned workspace, and one initial message.",
+	},
+	{
 		id: "browser-session-spend-limit",
 		feature: "session-spend-limit",
 		group: "browser",
