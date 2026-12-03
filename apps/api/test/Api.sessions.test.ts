@@ -103,6 +103,7 @@ import { SessionPreviewSource } from "../src/Http/SessionPreviewSource.ts"
 import { serializeSessionEvent } from "../src/Http/SessionsHandlers.ts"
 import type { DomainSessionEvent } from "../src/Http/SessionsHandlers.ts"
 import { conversationName } from "../src/Harness/RuntimeConversation.ts"
+import { HarnessLimits } from "../src/HarnessCall.ts"
 import { makeTurnPreviews } from "../src/Harness/TurnPreviews.ts"
 import type { PreviewPacket } from "../src/Harness/TurnPreviews.ts"
 import { segmentKey } from "@checkfu/domain/Session/RunTurn.saga"
@@ -1404,6 +1405,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 				})
 				return { ...makeAssistantReply(model, null, "", 0, 0), stopReason: "aborted" as const }
 			},
+			{ interruptTimeout: Effect.runSync(HarnessLimits).interruptTimeout },
 		)
 		try {
 			await Effect.runPromise(
