@@ -60,6 +60,11 @@ describe("automation workflows through native Workers", () => {
 		environment_id: environmentId,
 		initial_events: [userMessage("Review the delivery")],
 	})
+	const subscribeToCompletion = (name: string, graph: WorkflowGraph) =>
+		createResource("/v1/automations", {
+			...workflow(name, graph),
+			platform_triggers: [{ event: "automation_run.succeeded" }],
+		})
 	beforeAll(async () => {
 		worker = await start()
 		const [agent, environment] = await Promise.all([
@@ -72,6 +77,61 @@ describe("automation workflows through native Workers", () => {
 	afterAll(async () => {
 		await worker?.stop()
 	}, 30_000)
+
+	it(
+		"delivers a child's completion to another subscriber without restarting its parent",
+		{ timeout: 60_000, tags: ["acceptance", "workflow-platform-lineage"] },
+		async ({ signal }) => {
+			const child = await createResource(
+				"/v1/automations",
+				workflow("Platform event child", {
+					start: "done",
+					nodes: { done: { type: "end", result: "Child finished" } },
+				}),
+			)
+			const parent = await subscribeToCompletion("Platform event parent", delegationGraph(child.id))
+			const observer = await subscribeToCompletion("Platform event observer", {
+				start: "done",
+				nodes: { done: { type: "end", result: "{{trigger.body.resource.id}}" } },
+			})
+			try {
+				const queued = await apiJson<{ readonly id: string }>(`/v1/automations/${parent.id}/run`, {
+					method: "POST",
+					headers: { "idempotency-key": crypto.randomUUID() },
+					signal,
+				})
+				expect(queued.status, JSON.stringify(queued.body)).toBe(201)
+				const childRun = () =>
+					apiJson<{ readonly id: string }>(`/v1/automations/${child.id}/runs/1`, { signal })
+				await expect.poll(childRun, { timeout: 20_000 }).toMatchObject({
+					status: 200,
+					body: { parent_run_id: queued.body.id, status: "succeeded", result: "Child finished" },
+				})
+				const { body: completedChild } = await childRun()
+				await expect
+					.poll(
+						async () => {
+							const { status, body } = await apiJson<{
+								readonly data: ReadonlyArray<{ readonly result?: string }>
+							}>(`/v1/automations/${observer.id}/runs?status=succeeded`, { signal })
+							return { status, observed: body.data?.map(({ result }) => result ?? "").toSorted() }
+						},
+						{ timeout: 30_000 },
+					)
+					.toEqual({ status: 200, observed: [completedChild.id, queued.body.id].toSorted() })
+				expect(await apiJson(`/v1/automations/${parent.id}/runs`, { signal })).toMatchObject({
+					status: 200,
+					body: { data: [{ id: queued.body.id, status: "succeeded" }], next_page: null },
+				})
+			} finally {
+				await Promise.all(
+					[parent.id, observer.id].map((id) =>
+						apiJson(`/v1/automations/${id}/archive`, { method: "POST" }),
+					),
+				)
+			}
+		},
+	)
 
 	describe("installed clients", () => {
 		let installed: Awaited<ReturnType<typeof installCodingClients>>

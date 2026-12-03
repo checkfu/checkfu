@@ -18,7 +18,12 @@ import { ArchiveAutomation } from "@checkfu/domain/Automation/ArchiveAutomation.
 import { AutomationArchivedError } from "@checkfu/domain/Automation/AutomationArchived.rejection"
 import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
 import type { AutomationState } from "@checkfu/domain/Automation/Automation.aggregate"
-import { AutomationId, automationRunId } from "@checkfu/domain/Automation/Automation.id"
+import {
+	AutomationId,
+	automationRunId,
+	automationRunPosition,
+} from "@checkfu/domain/Automation/Automation.id"
+import type { AutomationRunPosition } from "@checkfu/domain/Automation/Automation.id"
 import { AUTOMATION_CAPACITY } from "@checkfu/domain/Automation/AutomationCapacity.id"
 import { AutomationCapacityScope } from "./AutomationCapacityScope.ts"
 import { AutomationRunView } from "@checkfu/domain/Automation/AutomationRunView.view"
@@ -258,23 +263,6 @@ const automationRunResource = (
 	error: entry.event._tag === "automation.run_failed" ? entry.event.error : null,
 	created_at: entry.envelope.at,
 })
-
-interface RunPosition {
-	readonly id: AutomationId
-	readonly run: number
-}
-
-const runPosition = (raw: string): RunPosition | undefined => {
-	const separator = raw.lastIndexOf("_")
-	const id = Schema.decodeOption(AutomationId)(raw.slice("arun_".length, separator))
-	const run = Number(raw.slice(separator + 1))
-	return Option.isSome(id) &&
-		Number.isSafeInteger(run) &&
-		run > 0 &&
-		automationRunId(id.value, run) === raw
-		? { id: id.value, run }
-		: undefined
-}
 
 const agentOf = (agent: string | { readonly id: string; readonly version?: number | undefined }) =>
 	Effect.gen(function* () {
@@ -730,7 +718,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			raw: string,
 			readOwner: (id: AutomationId, run: number) => ReturnType<typeof committed> = committed,
 		) {
-			const position = runPosition(raw)
+			const position = automationRunPosition(raw)
 			if (position === undefined) {
 				return yield* reject(404, `Automation run ${raw} not found.`)
 			}
@@ -869,7 +857,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			return listPage(results, cursor === undefined ? null : String(cursor))
 		})
 
-		const readFiring = Effect.fnUntraced(function* ({ id, run }: RunPosition) {
+		const readFiring = Effect.fnUntraced(function* ({ id, run }: AutomationRunPosition) {
 			const raw = automationRunId(id, run)
 			const ref = Automation.ref(id)
 			yield* automationViews
@@ -895,7 +883,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		})
 
 		const getFiring = Effect.fnUntraced(function* (raw: string) {
-			const position = runPosition(raw)
+			const position = automationRunPosition(raw)
 			if (position === undefined || position.run > (yield* committed(position.id)).runs) {
 				return yield* reject(404, `Automation run ${raw} not found.`)
 			}
@@ -903,7 +891,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		})
 
 		const activeRunResource = Effect.fnUntraced(function* (
-			position: RunPosition,
+			position: AutomationRunPosition,
 			include: ActiveRunStatus | "all" = "waiting",
 		) {
 			const raw = automationRunId(position.id, position.run)
@@ -1723,7 +1711,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					const range = creationTimeRange(query)
 					if (query.page !== undefined) {
 						const position = parseListingCursor(query.page)
-						const run = runPosition(position.id)
+						const run = automationRunPosition(position.id)
 						if (
 							run === undefined ||
 							(query.automation_id !== undefined && query.automation_id !== run.id) ||

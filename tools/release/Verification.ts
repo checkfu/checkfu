@@ -814,6 +814,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"A signed Discord interaction starts a real agent step. A same-stage Workerd restart preserves its answer and waiting approval. Independent HTTP reads check the linked Session and Discord receives the approved result.",
 	},
 	{
+		id: "workflow-platform-lineage",
+		feature: "automation-workflow",
+		group: "workflow-workerd",
+		file: suite.automationWorkflows,
+		promise: "Deliver a delegated workflow's completion without restarting its parent",
+		surfaces: ["api"],
+		boundary:
+			"Production Workerd delivers the child and parent completions to an independent subscriber. HTTP run history confirms that the parent ran once.",
+	},
+	{
 		id: "workflow-schedule-restart",
 		feature: "automation-workflow",
 		group: "workflow-workerd",

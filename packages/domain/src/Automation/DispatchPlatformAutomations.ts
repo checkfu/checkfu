@@ -1,4 +1,5 @@
 import { AutomationPlatformTrigger } from "@checkfu/sdk/Schemas"
+import * as Data from "effect/Data"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -9,7 +10,7 @@ import { SessionId } from "../Session/Session.id.ts"
 import { SessionView } from "../Session/SessionView.view.ts"
 import type { WebhookEventPublication } from "../Webhook/WebhookEvents.external.ts"
 import { Automation } from "./Automation.aggregate.ts"
-import { AutomationId, automationRunId } from "./Automation.id.ts"
+import { AutomationId, automationRunPosition } from "./Automation.id.ts"
 import { AUTOMATION_CAPACITY, capacityOf } from "./AutomationCapacity.id.ts"
 import { MAX_LIVE_AUTOMATIONS } from "./AutomationCapacity.aggregate.ts"
 import { AutomationView } from "./AutomationView.view.ts"
@@ -22,6 +23,11 @@ import { FirePlatformAutomation } from "./RunAutomation.command.ts"
 import type { AutomationRevisionConflict } from "./UpdateAutomation.command.ts"
 
 const isPlatformEvent = Schema.is(AutomationPlatformTrigger.fields.event)
+const platformOriginWait = { timeout: "5 seconds" } as const
+
+class PlatformAutomationOriginUnavailable extends Data.TaggedError(
+	"PlatformAutomationOriginUnavailable",
+)<{ readonly message: string }> {}
 
 export const makePlatformAutomationDispatch = (listing: ListingStore["Service"]) =>
 	Effect.gen(function* () {
@@ -36,15 +42,47 @@ export const makePlatformAutomationDispatch = (listing: ListingStore["Service"])
 			const sessionId =
 				originSessionId ?? (event.resource_type === "session" ? event.resource_id : undefined)
 			if (sessionId !== undefined) {
-				const session = Option.getOrNull(
-					yield* sessions.get(Session.ref(SessionId.make(sessionId))),
-				)
-				return session?.automation_run
+				const ref = Session.ref(SessionId.make(sessionId))
+				const session =
+					Option.getOrNull(yield* sessions.get(ref)) ??
+					(yield* sessions.waitFor(ref, { id: ref.id }, platformOriginWait))
+				if (session === null) {
+					return yield* new PlatformAutomationOriginUnavailable({
+						message: `Platform event is missing the source Session ${sessionId}.`,
+					})
+				}
+				return session.automation_run
 			}
 			if (event.resource_type === "automation_run" && event.automation_id !== undefined) {
-				return { automation_id: event.automation_id, run_id: event.resource_id }
+				return { automation_id: AutomationId.make(event.automation_id), run_id: event.resource_id }
 			}
 			return undefined
+		})
+
+		const sourceFiring = Effect.fn(function* (source: AutomationId, runId: string) {
+			const position = automationRunPosition(runId)
+			if (position?.id !== source) {
+				return yield* new PlatformAutomationOriginUnavailable({
+					message: `Platform event has an invalid source run ${runId}.`,
+				})
+			}
+			const { run } = position
+			const ref = Automation.ref(source)
+			const read = () =>
+				views
+					.list(ref, { where: { _tag: "automation.fired", run }, take: 1 })
+					.pipe(Effect.map(({ entries }) => entries[0]?.event))
+			let firing = yield* read()
+			if (firing === undefined) {
+				yield* views.waitFor(ref, { runs: { gte: run } }, platformOriginWait)
+				firing = yield* read()
+			}
+			if (firing?._tag !== "automation.fired") {
+				return yield* new PlatformAutomationOriginUnavailable({
+					message: `Platform event is missing the source firing for ${runId}.`,
+				})
+			}
+			return firing
 		})
 
 		return Effect.fn(function* (event: WebhookEventPublication, originSessionId?: string) {
@@ -52,23 +90,11 @@ export const makePlatformAutomationDispatch = (listing: ListingStore["Service"])
 				return
 			}
 			const producer = yield* identifyProducer(event, originSessionId)
-			const source = producer === undefined ? undefined : AutomationId.make(producer.automation_id)
-			const prefix = source === undefined ? undefined : automationRunId(source, 0).slice(0, -1)
-			const position =
-				prefix !== undefined && producer?.run_id.startsWith(prefix)
-					? Number(producer.run_id.slice(prefix.length))
-					: undefined
-			const prior =
-				source === undefined ||
-				position === undefined ||
-				!Number.isSafeInteger(position) ||
-				position < 1
+			const source = producer?.automation_id
+			const firing =
+				producer === undefined
 					? undefined
-					: (yield* views.list(Automation.ref(source), {
-							where: { _tag: "automation.fired", run: position },
-							take: 1,
-						})).entries[0]?.event
-			const firing = prior?._tag === "automation.fired" ? prior : undefined
+					: yield* sourceFiring(producer.automation_id, producer.run_id)
 			const body = {
 				id: event.event_id,
 				type: event.event_type,

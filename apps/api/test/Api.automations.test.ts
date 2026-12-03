@@ -55,6 +55,7 @@ import { OpenAutomationSession } from "@checkfu/domain/Automation/OpenAutomation
 import { OpenAutomationSessionDecision } from "@checkfu/domain/Automation/OpenAutomationSession.decision"
 import { BoundedAgentId, BoundedEnvironmentId } from "@checkfu/domain/Session/AdmitSession.command"
 import { SessionId } from "@checkfu/domain/Session/Session.id"
+import { SessionView } from "@checkfu/domain/Session/SessionView.view"
 import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
 import { makePlatformAutomationDispatch } from "@checkfu/domain/Automation/DispatchPlatformAutomations"
 import { LISTED, makeListingStoreMemory } from "@checkfu/domain/Listing/ListingStore"
@@ -1435,6 +1436,48 @@ it(
 						call<RunBody>(apiFetch, "GET", `${receiverPath}/runs/2`),
 					)
 					expect(uploadRun.body).toMatchObject({ status: "succeeded", result: "Source: " })
+					const sessions = yield* SessionView
+					let sessionVisible = false
+					const inventory = makeListingStoreMemory()
+					yield* inventory.record([
+						{
+							kind: "automation",
+							id: producer.body.id,
+							created_at: Date.parse(NOW) - 1,
+							agent_id: null,
+							status: LISTED,
+						},
+					])
+					const dispatch = yield* makePlatformAutomationDispatch(inventory).pipe(
+						Effect.provideService(SessionView, {
+							...sessions,
+							get: (ref, options) =>
+								ref.id === sessionId && !sessionVisible
+									? Effect.succeedNone
+									: sessions.get(ref, options),
+							waitFor: (ref, where, options) =>
+								Effect.tap(sessions.waitFor(ref, where, options), () =>
+									Effect.sync(() => {
+										if (ref.id === sessionId) {
+											sessionVisible = true
+										}
+									}),
+								),
+						}),
+					)
+					yield* dispatch(
+						{
+							event_id: "evt_delayed_file_source_session",
+							event_type: "file.created",
+							resource_type: "file",
+							resource_id: "file_platform_capture",
+							occurred_at: Date.parse(NOW),
+						},
+						sessionId,
+					).pipe(Effect.orDie)
+					yield* platform.control.drain
+					expect((yield* automations.get(AutomationId.make(producer.body.id))).runs).toBe(2)
+					expect(sessionVisible).toBe(true)
 				}),
 			platform,
 		)
@@ -1610,6 +1653,49 @@ it(
 					yield* platform.control.drain
 					const automations = yield* Automation
 					expect((yield* automations.get(AutomationId.make(parent.body.id))).runs).toBe(1)
+					const views = yield* AutomationView
+					const producer = AutomationId.make(child.body.id)
+					let firingVisible = false
+					const inventory = makeListingStoreMemory()
+					yield* inventory.record([
+						{
+							kind: "automation",
+							id: parent.body.id,
+							created_at: Date.parse(NOW) - 1,
+							agent_id: null,
+							status: LISTED,
+						},
+					])
+					const dispatch = yield* makePlatformAutomationDispatch(inventory).pipe(
+						Effect.provideService(AutomationView, {
+							...views,
+							list: (ref, options) =>
+								Effect.suspend(() =>
+									ref.id === producer && !firingVisible
+										? Effect.succeed({ entries: [], cursor: null })
+										: views.list(ref, options),
+								),
+							waitFor: (ref, where, options) =>
+								Effect.tap(views.waitFor(ref, where, options), () =>
+									Effect.sync(() => {
+										if (ref.id === producer) {
+											firingVisible = true
+										}
+									}),
+								),
+						}),
+					)
+					yield* dispatch({
+						event_id: "evt_delayed_child_firing",
+						event_type: "automation_run.succeeded",
+						resource_type: "automation_run",
+						resource_id: delegated.body.id,
+						automation_id: producer,
+						occurred_at: Date.parse(NOW),
+					}).pipe(Effect.orDie)
+					yield* platform.control.drain
+					expect((yield* automations.get(AutomationId.make(parent.body.id))).runs).toBe(1)
+					expect(firingVisible).toBe(true)
 				}),
 			platform,
 		)
