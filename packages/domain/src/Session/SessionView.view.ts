@@ -13,6 +13,7 @@ import {
 import { SpanModelRequestStart } from "./RecordModelRequestStart.command.ts"
 import { UserToolConfirmation } from "./ConfirmTool.command.ts"
 import { UserCustomToolResult } from "./ReturnCustomToolResult.command.ts"
+import { segmentKey } from "./RunTurn.saga.ts"
 import {
 	AgentCustomToolUse,
 	AgentMcpToolResult,
@@ -25,16 +26,57 @@ import { SessionStatusRunning, UserMessage } from "./SendUserMessage.command.ts"
 import { decodeMcpServerCredentials } from "../Mcp/McpServers.ts"
 import { decodeMachineCredentials } from "./MachineCredentials.ts"
 import { Session } from "./Session.aggregate.ts"
+import { modelEventId } from "./Session.id.ts"
+import type { SessionId } from "./Session.id.ts"
 import { addModelUsage } from "./SessionTypes.ts"
 import { sessionModelSpendLimitOf } from "./SetSessionModelSpendLimit.command.ts"
 
-export { SessionSnapshot }
+const SessionPreviewState = Schema.Struct({
+	request_id: Schema.NullOr(Schema.String),
+	stopped_request_id: Schema.NullOr(Schema.String),
+	finished_message_id: Schema.NullOr(Schema.String),
+	finished_thinking_id: Schema.NullOr(Schema.String),
+})
+type SessionPreviewState = typeof SessionPreviewState.Type
+
+export const SessionViewSnapshot = Schema.Struct({
+	...SessionSnapshot.fields,
+	preview: SessionPreviewState,
+})
+export type SessionViewSnapshot = typeof SessionViewSnapshot.Type
+
+export const emptySessionPreview = {
+	request_id: null,
+	stopped_request_id: null,
+	finished_message_id: null,
+	finished_thinking_id: null,
+} satisfies SessionPreviewState
+
+const closePreview = (preview: SessionPreviewState) => ({
+	...emptySessionPreview,
+	stopped_request_id: preview.stopped_request_id,
+})
+
+const finishPreview = (
+	preview: SessionPreviewState,
+	event: AgentMessage | AgentThinking,
+	id: SessionId,
+) => {
+	const origin = event.preview_origin
+	if (origin === undefined || preview.request_id === null) {
+		return preview
+	}
+	const finished = modelEventId(id, origin.turn, origin.started_at, event._tag)
+	return event._tag === "agent.message"
+		? { ...preview, finished_message_id: finished }
+		: { ...preview, finished_thinking_id: finished }
+}
 
 export class SessionView extends Domain.View("SessionView", {
-	version: 11,
+	version: 12,
 	from: [Session],
 	key: Session,
-	state: Schema.NullOr(SessionSnapshot),
+	state: Schema.NullOr(SessionViewSnapshot),
 	initial: null,
 	emit: {
 		"turn.pending_tool_answers_changed": (event) =>
@@ -88,6 +130,7 @@ export class SessionView extends Domain.View("SessionView", {
 						},
 						mcp_server_credentials: decodeMcpServerCredentials(e.mcp_server_credentials),
 						machine_credentials: decodeMachineCredentials(e.machine_credentials),
+						preview: emptySessionPreview,
 						created_at: ctx.at,
 						updated_at: ctx.at,
 						archived_at: null,
@@ -112,8 +155,20 @@ export class SessionView extends Domain.View("SessionView", {
 		"system.message": (state, _e, ctx) =>
 			state === null ? null : { ...state, updated_at: ctx.at },
 		"user.message": (state, _e, ctx) => (state === null ? null : { ...state, updated_at: ctx.at }),
-		"user.interrupt": (state, _e, ctx) =>
-			state === null ? null : { ...state, updated_at: ctx.at },
+		"user.interrupt": (state, e, ctx) =>
+			state === null
+				? null
+				: {
+						...state,
+						preview: {
+							...closePreview(state.preview),
+							stopped_request_id:
+								e.turn === null
+									? state.preview.stopped_request_id
+									: `${segmentKey(ctx.key.id, e.turn, e.segment)}:req:${e.segment}`,
+						},
+						updated_at: ctx.at,
+					},
 		"user.tool_confirmation": (state, _e, ctx) =>
 			state === null ? null : { ...state, updated_at: ctx.at },
 		"user.custom_tool_result": (state, _e, ctx) =>
@@ -127,10 +182,24 @@ export class SessionView extends Domain.View("SessionView", {
 						...state,
 						status: "running" as const,
 						turn: e.turn,
+						preview: closePreview(state.preview),
 						updated_at: ctx.at,
 					},
-		"span.model_request_start": (state, _e, ctx) =>
-			state === null ? null : { ...state, updated_at: ctx.at },
+		"span.model_request_start": (state, e, ctx) =>
+			state === null
+				? null
+				: {
+						...state,
+						preview: {
+							...closePreview(state.preview),
+							request_id:
+								state.status === "running" &&
+								state.preview.stopped_request_id !== e.model_request_start_id
+									? e.model_request_start_id
+									: null,
+						},
+						updated_at: ctx.at,
+					},
 		"agent.tool_use": (state, _e, ctx) =>
 			state === null ? null : { ...state, updated_at: ctx.at },
 		"agent.tool_result": (state, _e, ctx) =>
@@ -139,15 +208,26 @@ export class SessionView extends Domain.View("SessionView", {
 			state === null ? null : { ...state, updated_at: ctx.at },
 		"agent.mcp_tool_result": (state, _e, ctx) =>
 			state === null ? null : { ...state, updated_at: ctx.at },
-		"agent.thinking": (state, _e, ctx) =>
-			state === null ? null : { ...state, updated_at: ctx.at },
-		"agent.message": (state, _e, ctx) => (state === null ? null : { ...state, updated_at: ctx.at }),
+		"agent.thinking": (state, e, ctx) =>
+			state === null
+				? null
+				: { ...state, preview: finishPreview(state.preview, e, ctx.key.id), updated_at: ctx.at },
+		"agent.message": (state, e, ctx) =>
+			state === null
+				? null
+				: { ...state, preview: finishPreview(state.preview, e, ctx.key.id), updated_at: ctx.at },
 		"span.model_request_end": (state, e, ctx) =>
 			state === null
 				? null
 				: {
 						...state,
 						usage: addModelUsage(state.usage, e.model_usage),
+						preview: {
+							...(state.preview.request_id === e.model_request_start_id
+								? emptySessionPreview
+								: state.preview),
+							stopped_request_id: e.model_request_start_id,
+						},
 						updated_at: ctx.at,
 					},
 		"session.status_idle": (state, _e, ctx) =>
@@ -156,15 +236,20 @@ export class SessionView extends Domain.View("SessionView", {
 				: {
 						...state,
 						status: "idle" as const,
+						preview: closePreview(state.preview),
 						updated_at: ctx.at,
 					},
-		"session.error": (state, _e, ctx) => (state === null ? null : { ...state, updated_at: ctx.at }),
+		"session.error": (state, _e, ctx) =>
+			state === null
+				? null
+				: { ...state, preview: closePreview(state.preview), updated_at: ctx.at },
 		"session.archived": (state, _e, ctx) =>
 			state === null
 				? null
 				: {
 						...state,
 						archived_at: state.archived_at ?? ctx.at,
+						preview: closePreview(state.preview),
 						updated_at: ctx.at,
 					},
 		"session.status_terminated": (state, _e, ctx) =>
@@ -173,6 +258,7 @@ export class SessionView extends Domain.View("SessionView", {
 				: {
 						...state,
 						status: "terminated" as const,
+						preview: closePreview(state.preview),
 						updated_at: ctx.at,
 					},
 	},
