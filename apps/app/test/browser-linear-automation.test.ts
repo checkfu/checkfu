@@ -1,7 +1,8 @@
 import assert from "node:assert/strict"
-import { createHmac, randomBytes } from "node:crypto"
+import { randomBytes, randomUUID } from "node:crypto"
 import { expect, it } from "vitest"
 import { startFakeOpenAIResponsesServer } from "../../api/test/workerd/FakeOpenAIResponsesServer.ts"
+import { startLinearEmulator } from "../../api/test/workerd/LinearEmulator.ts"
 import { piSessionHelpers } from "../../api/test/workerd/PiSessionStack.ts"
 import { startAlchemyDev, TEST_API_KEY } from "../../api/test/workerd/WorkerdStack.ts"
 import { until, withChrome } from "./helpers/Chrome.ts"
@@ -15,8 +16,7 @@ it.skipIf(!required && !chrome)(
 	{ tags: ["acceptance", "browser-linear-automation"], timeout: 420_000 },
 	async ({ signal, task }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the Linear automation journey")
-		const issue = { id: "f862037b-40f9-4ae2-a21e-8831092af26d", title: "Plan the release handoff" }
-		const organization = "9e1777d1-f5f0-471b-a233-d2251ae76b32"
+		const title = "Plan the release handoff"
 		const startingMessage = "Read the issue named in the incoming event and report its title."
 		const rawDescription = "Only the source sent this private issue description."
 		const modelKey = "browser-linear-model-fixture"
@@ -39,7 +39,9 @@ it.skipIf(!required && !chrome)(
 				},
 			}
 		})
+		let emulator: Awaited<ReturnType<typeof startLinearEmulator>> | undefined
 		try {
+			const linear = (emulator = await startLinearEmulator(signingSecret))
 			await withOAuthBrowser(
 				async (fixture) => {
 					fixture.attachModel(model.baseUrl)
@@ -77,7 +79,9 @@ it.skipIf(!required && !chrome)(
 								},
 							],
 						})
-						await api.createResource("/v1/environments", { name: "Issue workspace" })
+						const environment = await api.createResource("/v1/environments", {
+							name: "Issue workspace",
+						})
 						await withChrome(
 							chrome,
 							async ({ evaluate, send }, version) => {
@@ -147,7 +151,8 @@ it.skipIf(!required && !chrome)(
 								await click("Edit")
 								await choose("#agent-model-credential", key.id)
 								await click("Save new version")
-								await api.pollResourceReady<{
+								const revision = await api.pollResourceReady<{
+									readonly version: number
 									readonly model: { readonly provider_credential_id?: string }
 								}>(
 									`/v1/agents/${agent.id}`,
@@ -193,7 +198,7 @@ it.skipIf(!required && !chrome)(
 									"the new automation in the endpoint form",
 									45_000,
 								)
-								await fill("#incoming-organization_id", organization)
+								await fill("#incoming-organization_id", linear.organizationId)
 								await click("Create endpoint")
 								await contains("Linear endpoint created")
 								await fill('input[name="signing_secret"]', signingSecret)
@@ -209,41 +214,80 @@ it.skipIf(!required && !chrome)(
 									.poll(() => Date.now(), { timeout: 40_000 })
 									.toBeGreaterThanOrEqual(expires)
 								expect(fixture.provider.counts()).toEqual({ exchanges: 1, refreshes: 0 })
-								const body = JSON.stringify({
-									type: "Issue",
-									action: "create",
-									organizationId: organization,
-									webhookTimestamp: Date.now(),
-									data: { id: issue.id, description: rawDescription },
+								const receipts: Array<{ readonly session_id: string; readonly run_id: string }> = []
+								linear.forwardDeliveries(async ({ body, headers }) => {
+									const signature = headers.get("linear-signature")
+									const deliveryId = headers.get("linear-delivery")
+									assert.ok(signature && deliveryId, "Expected the provider's signed delivery.")
+									const payload = new TextDecoder().decode(body)
+									expect(payload).toContain(rawDescription)
+									const deliver = (body: ArrayBuffer | string, delivery: string) =>
+										fetch(worker.baseUrl + endpoint.path, {
+											method: "POST",
+											body,
+											signal,
+											headers: {
+												"content-type": "application/json",
+												"linear-signature": signature,
+												"linear-delivery": delivery,
+											},
+										})
+									expect((await deliver(payload + " ", deliveryId)).status).toBe(401)
+									const [first, replay] = await Promise.all([
+										deliver(body, deliveryId),
+										deliver(body, randomUUID()),
+									])
+									expect(first.status, await first.clone().text()).toBe(200)
+									expect(replay.status).toBe(200)
+									const receipt = (await first.clone().json()) as (typeof receipts)[number]
+									expect(await replay.json()).toEqual(receipt)
+									receipts.push(receipt)
+									return first
 								})
-								const deliver = (payload: string) =>
-									fetch(worker.baseUrl + endpoint.path, {
-										method: "POST",
-										body: payload,
-										signal,
-										headers: {
-											"linear-signature": createHmac("sha256", signingSecret)
-												.update(body)
-												.digest("hex"),
-										},
-									})
-								expect((await deliver(body + " ")).status).toBe(401)
-								const [first, replay] = await Promise.all([deliver(body), deliver(body)])
-								expect(first.status, await first.clone().text()).toBe(200)
-								expect(replay.status).toBe(200)
-								const receipt = (await first.json()) as {
-									readonly session_id: string
-									readonly run_id: string
-								}
-								expect(await replay.json()).toEqual(receipt)
+
+								const denied = await linear.tryReadOnlyWrite(title, rawDescription)
+								expect(denied.errors?.map(({ message }) => message)).toEqual([
+									"Missing required Linear scope: issues:create",
+								])
+								expect(linear.deliveries).toHaveLength(0)
+
+								const issue = await linear.openIssue(title, rawDescription)
+								expect(await linear.readIssue(issue.id)).toEqual({ id: issue.id, title })
+								expect(linear.deliveries).toHaveLength(1)
+								expect(receipts).toHaveLength(1)
+								const [receipt] = receipts
+								assert.ok(receipt, "Expected a receipt for the provider's signed delivery.")
 								await api.waitForSession(
 									receipt.session_id,
 									(state) => state.status === "idle" && state.turn === 1,
 									45_000,
 									signal,
 								)
+								await expect
+									.poll(
+										async () =>
+											(await api.listAllEvents(receipt.session_id)).findLast(
+												(event) => event.type === "session.status_idle" && event.turn === 1,
+											)?.stop_reason?.type,
+										{ timeout: 45_000 },
+									)
+									.toBe("end_turn")
+								expect(await api.apiJson(`/v1/sessions/${receipt.session_id}`)).toMatchObject({
+									status: 200,
+									body: {
+										agent: { id: agent.id, version: revision.version },
+										environment_id: environment.id,
+										mcp_server_credentials: [
+											{
+												mcp_server_name: "linear",
+												vault_id: vault.id,
+												credential_id: credential.id,
+											},
+										],
+									},
+								})
 								await go(`/sessions/${receipt.session_id}`)
-								await contains(issue.title)
+								await contains(title)
 								expect(fixture.provider.counts()).toEqual({ exchanges: 1, refreshes: 1 })
 								expect(fixture.mcp.calls).toMatchObject([
 									{ tool: "get_issue", arguments: { id: issue.id } },
@@ -268,10 +312,10 @@ it.skipIf(!required && !chrome)(
 						await worker.stop()
 					}
 				},
-				{ issue },
+				{ readIssue: async (id) => (await linear.readIssue(id))?.title },
 			)
 		} finally {
-			await model.close()
+			await Promise.all([emulator?.close(), model.close()])
 		}
 	},
 )
