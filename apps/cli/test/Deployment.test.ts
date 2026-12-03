@@ -33,6 +33,7 @@ import {
 import type { Distribution } from "../src/Deployment/Distribution.ts"
 import {
 	acquireOperation,
+	installDependencies,
 	managedEnvironment,
 	prepareManaged,
 	makeManagedResolver,
@@ -766,6 +767,23 @@ describe("managed deployment lifecycle", () => {
 		await expect(readFile(join(ready.root, ".checkfu", "installed"), "utf8")).resolves.toBe("1\n")
 		expect(f.calls.filter((call) => call.startsWith("source:"))).toHaveLength(1)
 		expect(f.calls.filter((call) => call === "install")).toHaveLength(1)
+	})
+
+	it("bounds a silent package download in the dependency install unless the caller set a limit", async () => {
+		const root = await temporary()
+		const runtime = join(root, "runtime")
+		await writeFile(runtime, '#!/bin/sh\nprintf %s "$BUN_CONFIG_HTTP_IDLE_TIMEOUT" > idle\n', {
+			mode: 0o700,
+		})
+		await installDependencies(runtime, root, { PATH: "/usr/bin:/bin" }, signal())
+		await expect(readFile(join(root, "idle"), "utf8")).resolves.toBe("30")
+		await installDependencies(
+			runtime,
+			root,
+			{ PATH: "/usr/bin:/bin", BUN_CONFIG_HTTP_IDLE_TIMEOUT: "5" },
+			signal(),
+		)
+		await expect(readFile(join(root, "idle"), "utf8")).resolves.toBe("5")
 	})
 
 	it("excludes overlapping operations and releases ownership after completion", async () => {

@@ -129,7 +129,9 @@ export const installDependencies = (
 			],
 			{
 				cwd: root,
-				env,
+				// Bun holds a silent download connection for 300 s before retrying, past this
+				// install's own limit; 30 s lets its retry fetch the package again.
+				env: { BUN_CONFIG_HTTP_IDLE_TIMEOUT: "30", ...env },
 				stdio: ["ignore", "inherit", "inherit"],
 				signal,
 				timeout: 180_000,
