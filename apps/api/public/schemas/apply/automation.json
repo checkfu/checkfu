@@ -175,7 +175,7 @@
 					"type": "null"
 				}
 			],
-			"description": "Use a cron expression with a single minute and an IANA timezone, or type once with a UTC timestamp in at. Omit the schedule or send null for manual and incoming runs."
+			"description": "Use a cron expression with a single minute and an IANA timezone, or type once with a UTC timestamp in at. Omit the schedule or send null to leave this automation unscheduled."
 		},
 		"resources": {
 			"type": "array",
@@ -445,7 +445,7 @@
 			"type": "string",
 			"pattern": "^[a-z][a-z0-9_]*$",
 			"maxLength": 40,
-			"description": "The node each run begins at. Defaults to \"agent\", the node that runs the automation's agent."
+			"description": "Name of the first workflow node. Supply start and nodes together."
 		},
 		"nodes": {
 			"type": "object",
@@ -457,7 +457,7 @@
 			"additionalProperties": {
 				"$ref": "#/$defs/AutomationNode"
 			},
-			"description": "What a run does before its agent starts, as nodes keyed by a name. An \"agent\" node runs the automation's agent in a new session. An \"if\" node compares values from the trigger and takes its first matching case, or else. A \"decide\" node asks a decision model one typed question about its input and takes the exit its answer names: yes, no or unsure for yes_no; an option name or unsure for choose; pass, fail or unsure for score. Every exit names the next node, or null to end the run without starting the agent. Text may reference the trigger with {{trigger.type}}, {{trigger.source}}, {{trigger.event}} and {{trigger.body.path}}. Send start and nodes together."
+			"description": "Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http, tool, code, and each for actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 		},
 		"platform_triggers": {
 			"type": "array",
@@ -538,7 +538,8 @@
 				{
 					"type": "null"
 				}
-			]
+			],
+			"description": "Poll a public HTTPS feed for pages of items and a cursor. Set the polling interval in seconds. Send null to disable polling."
 		},
 		"type": {
 			"type": "string",

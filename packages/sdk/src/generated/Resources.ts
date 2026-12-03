@@ -2904,7 +2904,7 @@ export class EffectAutomationsResource {
 		)
 	}
 
-	/** Create an automation for a cron schedule, an on-demand run, or an incoming integration. With no graph, each run opens a session. Graphs may use conditions and typed decisions. Wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. */
+	/** Create an automation for manual runs, recurring or one-time schedules, incoming integrations, platform events, or HTTP polling. The default workflow opens a session. Supply start and nodes to run a custom workflow. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. */
 	create(
 		params: RequestBody<"automations", "create">,
 		options: WithResponseRequestOptions & { readonly idempotencyKey: string },
@@ -3012,7 +3012,7 @@ export class EffectAutomationsResource {
 		})
 	}
 
-	/** Pause scheduled runs. You can still run the automation manually, and sessions from earlier runs continue. */
+	/** Pause scheduled runs, HTTP polling, and platform-event triggers. Manual runs remain available, and earlier runs continue. */
 	pause(
 		automationId: PathParam<"automations", "pause", "automation_id">,
 		options: WithResponseRequestOptions<never>,
@@ -3093,7 +3093,7 @@ export class EffectAutomationsResource {
 		)
 	}
 
-	/** Trigger a run, including while paused. Check the result by the queued run ID. If the run starts, it uses the returned session ID. Retrying with the same Idempotency-Key returns the same run. */
+	/** Trigger a run, including while paused. Use the returned run ID to follow its status and result. For workflows, the agent steps identify the sessions they opened. Retrying with the same Idempotency-Key returns the same run. */
 	run(
 		automationId: PathParam<"automations", "run", "automation_id">,
 		options: WithResponseRequestOptions,
@@ -3214,7 +3214,7 @@ export class EffectAutomationsResource {
 		)
 	}
 
-	/** Resume an automation's schedule from now, without running the occurrences it missed */
+	/** Resume scheduled runs, HTTP polling, and platform-event triggers from now. */
 	unpause(
 		automationId: PathParam<"automations", "unpause", "automation_id">,
 		options: WithResponseRequestOptions<never>,
@@ -7711,7 +7711,7 @@ export class AutomationsResource {
 		)
 	}
 
-	/** Create an automation for a cron schedule, an on-demand run, or an incoming integration. With no graph, each run opens a session. Graphs may use conditions and typed decisions. Wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. */
+	/** Create an automation for manual runs, recurring or one-time schedules, incoming integrations, platform events, or HTTP polling. The default workflow opens a session. Supply start and nodes to run a custom workflow. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. */
 	create(
 		params: RequestBody<"automations", "create">,
 		options: PromiseRequestOptions & { readonly idempotencyKey: string },
@@ -7749,7 +7749,7 @@ export class AutomationsResource {
 		)
 	}
 
-	/** Pause scheduled runs. You can still run the automation manually, and sessions from earlier runs continue. */
+	/** Pause scheduled runs, HTTP polling, and platform-event triggers. Manual runs remain available, and earlier runs continue. */
 	pause(
 		automationId: PathParam<"automations", "pause", "automation_id">,
 		options?: PromiseRequestOptions<never>,
@@ -7775,7 +7775,7 @@ export class AutomationsResource {
 		)
 	}
 
-	/** Trigger a run, including while paused. Check the result by the queued run ID. If the run starts, it uses the returned session ID. Retrying with the same Idempotency-Key returns the same run. */
+	/** Trigger a run, including while paused. Use the returned run ID to follow its status and result. For workflows, the agent steps identify the sessions they opened. Retrying with the same Idempotency-Key returns the same run. */
 	run(
 		automationId: PathParam<"automations", "run", "automation_id">,
 		options?: PromiseRequestOptions,
@@ -7815,7 +7815,7 @@ export class AutomationsResource {
 		)
 	}
 
-	/** Resume an automation's schedule from now, without running the occurrences it missed */
+	/** Resume scheduled runs, HTTP polling, and platform-event triggers from now. */
 	unpause(
 		automationId: PathParam<"automations", "unpause", "automation_id">,
 		options?: PromiseRequestOptions<never>,

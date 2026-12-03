@@ -3181,7 +3181,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "automations_createAutomation",
 		title: "Create an automation",
 		description:
-			"Create an automation for a cron schedule, an on-demand run, or an incoming integration. With no graph, each run opens a session. Graphs may use conditions and typed decisions. Wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error.",
+			"Create an automation for manual runs, recurring or one-time schedules, incoming integrations, platform events, or HTTP polling. The default workflow opens a session. Supply start and nodes to run a custom workflow. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error.",
 		method: "POST",
 		path: "/v1/automations",
 		readOnly: false,
@@ -3335,7 +3335,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								},
 							],
 							description:
-								"Use a cron expression with a single minute and an IANA timezone, or type once with a UTC timestamp in at. Omit the schedule or send null for manual and incoming runs.",
+								"Use a cron expression with a single minute and an IANA timezone, or type once with a UTC timestamp in at. Omit the schedule or send null to leave this automation unscheduled.",
 						},
 						resources: {
 							type: "array",
@@ -3623,8 +3623,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							type: "string",
 							pattern: "^[a-z][a-z0-9_]*$",
 							maxLength: 40,
-							description:
-								'The node each run begins at. Defaults to "agent", the node that runs the automation\'s agent.',
+							description: "Name of the first workflow node. Supply start and nodes together.",
 						},
 						nodes: {
 							type: "object",
@@ -3637,7 +3636,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								$ref: "#/$defs/AutomationNode",
 							},
 							description:
-								'What a run does before its agent starts, as nodes keyed by a name. An "agent" node runs the automation\'s agent in a new session. An "if" node compares values from the trigger and takes its first matching case, or else. A "decide" node asks a decision model one typed question about its input and takes the exit its answer names: yes, no or unsure for yes_no; an option name or unsure for choose; pass, fail or unsure for score. Every exit names the next node, or null to end the run without starting the agent. Text may reference the trigger with {{trigger.type}}, {{trigger.source}}, {{trigger.event}} and {{trigger.body.path}}. Send start and nodes together.',
+								"Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http, tool, code, and each for actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
 						},
 						platform_triggers: {
 							type: "array",
@@ -3720,6 +3719,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									type: "null",
 								},
 							],
+							description:
+								"Poll a public HTTPS feed for pages of items and a cursor. Set the polling interval in seconds. Send null to disable polling.",
 						},
 					},
 					required: ["name", "agent", "environment_id", "initial_events"],
@@ -5534,7 +5535,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "automations_pauseAutomation",
 		title: "Pause an automation",
 		description:
-			"Pause scheduled runs. You can still run the automation manually, and sessions from earlier runs continue.",
+			"Pause scheduled runs, HTTP polling, and platform-event triggers. Manual runs remain available, and earlier runs continue.",
 		method: "POST",
 		path: "/v1/automations/{automation_id}/pause",
 		readOnly: false,
@@ -5566,7 +5567,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "automations_runAutomation",
 		title: "Run an automation now",
 		description:
-			"Trigger a run, including while paused. Check the result by the queued run ID. If the run starts, it uses the returned session ID. Retrying with the same Idempotency-Key returns the same run.",
+			"Trigger a run, including while paused. Use the returned run ID to follow its status and result. For workflows, the agent steps identify the sessions they opened. Retrying with the same Idempotency-Key returns the same run.",
 		method: "POST",
 		path: "/v1/automations/{automation_id}/run",
 		readOnly: false,
@@ -5670,8 +5671,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							type: "string",
 							pattern: "^[a-z][a-z0-9_]*$",
 							maxLength: 40,
-							description:
-								'The node each run begins at. Defaults to "agent", the node that runs the automation\'s agent.',
+							description: "Name of the first workflow node. Supply start and nodes together.",
 						},
 						nodes: {
 							type: "object",
@@ -5684,7 +5684,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								$ref: "#/$defs/AutomationNode",
 							},
 							description:
-								'What a run does before its agent starts, as nodes keyed by a name. An "agent" node runs the automation\'s agent in a new session. An "if" node compares values from the trigger and takes its first matching case, or else. A "decide" node asks a decision model one typed question about its input and takes the exit its answer names: yes, no or unsure for yes_no; an option name or unsure for choose; pass, fail or unsure for score. Every exit names the next node, or null to end the run without starting the agent. Text may reference the trigger with {{trigger.type}}, {{trigger.source}}, {{trigger.event}} and {{trigger.body.path}}. Send start and nodes together.',
+								"Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http, tool, code, and each for actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
 						},
 						text: {
 							type: "string",
@@ -7328,8 +7328,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 	{
 		name: "automations_unpauseAutomation",
 		title: "Unpause an automation",
-		description:
-			"Resume an automation's schedule from now, without running the occurrences it missed",
+		description: "Resume scheduled runs, HTTP polling, and platform-event triggers from now.",
 		method: "POST",
 		path: "/v1/automations/{automation_id}/unpause",
 		readOnly: false,
@@ -7535,7 +7534,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								},
 							],
 							description:
-								"New schedule, with the same rules as on create, or null to remove the schedule. A field left out keeps its value when a schedule is already set; when adding a schedule to an unscheduled automation, supply both expression and timezone. On an active automation the next firing moves to it.",
+								"New schedule or null to remove it. When editing a cron schedule, omitted fields keep their values. Supply both expression and timezone when adding a cron schedule. An active automation uses the new schedule for its next firing.",
 						},
 						resources: {
 							type: "array",
@@ -7820,8 +7819,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							type: "string",
 							pattern: "^[a-z][a-z0-9_]*$",
 							maxLength: 40,
-							description:
-								'The node each run begins at. Defaults to "agent", the node that runs the automation\'s agent.',
+							description: "Name of the first workflow node. Supply start and nodes together.",
 						},
 						nodes: {
 							type: "object",
@@ -7834,7 +7832,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								$ref: "#/$defs/AutomationNode",
 							},
 							description:
-								'What a run does before its agent starts, as nodes keyed by a name. An "agent" node runs the automation\'s agent in a new session. An "if" node compares values from the trigger and takes its first matching case, or else. A "decide" node asks a decision model one typed question about its input and takes the exit its answer names: yes, no or unsure for yes_no; an option name or unsure for choose; pass, fail or unsure for score. Every exit names the next node, or null to end the run without starting the agent. Text may reference the trigger with {{trigger.type}}, {{trigger.source}}, {{trigger.event}} and {{trigger.body.path}}. Send start and nodes together.',
+								"Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http, tool, code, and each for actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
 						},
 						platform_triggers: {
 							type: "array",
@@ -7917,6 +7915,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									type: "null",
 								},
 							],
+							description:
+								"Poll a public HTTPS feed for pages of items and a cursor. Set the polling interval in seconds. Send null to disable polling.",
 						},
 					},
 					additionalProperties: false,
