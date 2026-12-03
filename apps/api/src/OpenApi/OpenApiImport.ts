@@ -278,11 +278,31 @@ export const importOpenApi = (
 		): ReadonlyArray<Parameter> | Skip => {
 			const declared = new Map<string, Schema.JsonObject>()
 			for (const list of [pathItem["parameters"], operation["parameters"]]) {
+				const headerNames = new Set<string>()
 				for (const raw of isJsonArray(list) ? list : []) {
 					const parameter = dereference(root, raw)
-					if (parameter !== undefined) {
-						declared.set(`${String(parameter["in"])}:${String(parameter["name"])}`, parameter)
+					const location = parameter?.["in"]
+					if (parameter === undefined || typeof location !== "string") {
+						continue
 					}
+					let keyName = parameter["name"]
+					if (location === "header") {
+						if (typeof keyName !== "string") {
+							continue
+						}
+						const fieldName = keyName.toLowerCase()
+						if (credentialHeaders.has(fieldName) || TRANSPORT_HEADERS.has(fieldName)) {
+							continue
+						}
+						if (keyName.length <= 256 && HEADER_NAME.test(keyName)) {
+							if (headerNames.has(fieldName)) {
+								return { skip: `The header parameter "${fieldName}" is declared more than once.` }
+							}
+							headerNames.add(fieldName)
+							keyName = fieldName
+						}
+					}
+					declared.set(`${location}:${String(keyName)}`, parameter)
 				}
 			}
 			const variables = new Set(
@@ -308,12 +328,7 @@ export const importOpenApi = (
 				) {
 					continue
 				}
-				const lower = name.toLowerCase()
-				if (
-					(location === "header" &&
-						(credentialHeaders.has(lower) || TRANSPORT_HEADERS.has(lower))) ||
-					(location === "query" && credentialQueries.has(name))
-				) {
+				if (location === "query" && credentialQueries.has(name)) {
 					continue
 				}
 				const required = location === "path" || parameter["required"] === true
