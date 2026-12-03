@@ -12,6 +12,8 @@ const start = (stage?: string) =>
 			config: "apps/api/test/workerd/AutomationWorkflowFixture.stack.ts",
 			stack: "AutomationWorkflowFixture",
 			worker: "ApiWorker",
+			// Applying the MCP binding can restart the API after its first readiness line.
+			waitForApply: true,
 		},
 	})
 

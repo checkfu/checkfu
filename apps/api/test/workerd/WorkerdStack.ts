@@ -363,7 +363,10 @@ interface WorkerdDevOptions {
 	readonly deepSeekBaseUrl?: string
 	readonly openRouterBaseUrl?: string
 	// A fixture that hosts the harness Workers sets `harness` so startup waits for them too.
-	readonly fixture?: typeof webhookFanoutFixture & { readonly harness?: boolean }
+	readonly fixture?: typeof webhookFanoutFixture & {
+		readonly harness?: boolean
+		readonly waitForApply?: boolean
+	}
 	readonly webhookEgressUrl?: string
 	readonly oauthProviderUrl?: string
 	readonly canonicalOpenAI?: boolean
@@ -553,6 +556,7 @@ const startAlchemyDevOnce = async (
 	const waitsForHarness = fixture === undefined || fixture.harness === true
 	let harnessReady = !waitsForHarness
 	let alternateReady = !waitsForHarness
+	let applied = fixture?.waitForApply !== true
 	let resolveReady!: (url: string) => void
 	let rejectReady!: (err: Error) => void
 	const ready = new Promise<string>((res, rej) => {
@@ -586,7 +590,10 @@ const startAlchemyDevOnce = async (
 		if (clean.includes("[AlternateHarnessWorker] ready at ")) {
 			alternateReady = true
 		}
-		if (apiUrl !== null && harnessReady && alternateReady && readyUrl === null) {
+		if (/\bDone: \d+ succeeded\b/u.test(clean)) {
+			applied = true
+		}
+		if (apiUrl !== null && harnessReady && alternateReady && applied) {
 			readyUrl = apiUrl
 			resolveReady(readyUrl)
 		}
