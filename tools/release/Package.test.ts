@@ -267,6 +267,12 @@ it(
 				env: env({ CHECKFU_CONFIG_DIR: config, UPSTREAM_REVISION: revision }),
 				timeout: 15_000,
 			})
+		const help = await deploy("c".repeat(40), "--help")
+		expect(help.stderr).toBe("")
+		expect(help.stdout).toMatch(/^ +--release TAG +.*latest qualified release/m)
+		expect(help.stdout).toMatch(/^ +--edge +.*main.*separate development stage/m)
+		expect(help.stdout).toMatch(/^ +--rollback +.*verified rollback.*--release TAG/m)
+		await expect(stat(config)).rejects.toMatchObject({ code: "ENOENT" })
 		await expect(deploy("c".repeat(40))).rejects.toMatchObject({
 			code: 2,
 			stderr: expect.stringContaining("checkfu deploy --yes"),

@@ -937,10 +937,22 @@ const deployFlags = {
 	yes: yesFlag,
 	release: Flag.String("release").pipe(
 		Flag.withSchema(Schema.String.check(Schema.isPattern(RELEASE_TAG))),
+		Flag.withMetavar("TAG"),
+		Flag.withDescription(
+			"Deploy a qualified release by tag. Defaults to the latest qualified release.",
+		),
 		Flag.optional,
 	),
-	edge: Flag.Boolean("edge").pipe(Flag.withDefault(false)),
-	rollback: Flag.Boolean("rollback").pipe(Flag.withDefault(false)),
+	edge: Flag.Boolean("edge").pipe(
+		Flag.withDefault(false),
+		Flag.withDescription("Deploy the current commit on main to a separate development stage."),
+	),
+	rollback: Flag.Boolean("rollback").pipe(
+		Flag.withDefault(false),
+		Flag.withDescription(
+			"Run a verified rollback to the qualified release selected with --release TAG.",
+		),
+	),
 }
 
 export const deployCommand = Command.make("deploy", deployFlags, (input) =>
