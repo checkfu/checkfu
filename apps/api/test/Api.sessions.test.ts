@@ -50,12 +50,12 @@ import {
 	UserMessage,
 } from "@checkfu/domain/Session/SendUserMessage.command"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
-import { SessionId } from "@checkfu/domain/Session/Session.id"
+import { modelEventId, SessionId } from "@checkfu/domain/Session/Session.id"
 import {
 	SessionTurnCompletion,
 	sessionTurnKey,
 } from "@checkfu/domain/Session/SessionTurnCompletion.view"
-import { SessionView } from "@checkfu/domain/Session/SessionView.view"
+import { emptySessionPreview, SessionView } from "@checkfu/domain/Session/SessionView.view"
 import {
 	MAX_EVENTS_BODY_BYTES,
 	MAX_MESSAGE_TEXT_LENGTH,
@@ -103,6 +103,7 @@ import { SessionPreviewSource } from "../src/Http/SessionPreviewSource.ts"
 import { serializeSessionEvent } from "../src/Http/SessionsHandlers.ts"
 import type { DomainSessionEvent } from "../src/Http/SessionsHandlers.ts"
 import { conversationName } from "../src/Harness/RuntimeConversation.ts"
+import { makeTurnPreviews } from "../src/Harness/TurnPreviews.ts"
 import type { PreviewPacket } from "../src/Harness/TurnPreviews.ts"
 import { segmentKey } from "@checkfu/domain/Session/RunTurn.saga"
 import {
@@ -298,6 +299,236 @@ describe("Session admission fences", () => {
 })
 
 describe("Session event batching, interrupts, and SSE streaming", () => {
+	it.each<{
+		readonly name: string
+		readonly notices?: number
+		readonly previousRequests?: number
+		readonly held?: boolean
+		readonly closed?: "interrupt" | "end" | "idle"
+		readonly finalized?: boolean
+		readonly lookupFails?: boolean
+		readonly deltas?: boolean
+	}>([
+		{ name: "98 unrelated events", notices: 98, previousRequests: 0, held: false },
+		{ name: "99 unrelated events", notices: 99, previousRequests: 0, held: false },
+		{ name: "100 unrelated events", notices: 100, previousRequests: 0, held: false },
+		{ name: "a turn with many completed requests", notices: 0, previousRequests: 51, held: false },
+		{
+			name: "a start committed while resume history is held",
+			notices: 0,
+			previousRequests: 0,
+			held: true,
+		},
+		{ name: "an interrupted request", closed: "interrupt" },
+		{ name: "an ended request", closed: "end" },
+		{ name: "a settled turn", closed: "idle" },
+		{ name: "an interruption committed during the lookup", held: true, closed: "interrupt" },
+		{ name: "the final message was already committed", finalized: true },
+		{ name: "the lookup fails", lookupFails: true },
+		{ name: "the client omits deltas", deltas: false },
+	])(
+		"orders preview and committed frames on reconnect after $name",
+		async ({
+			notices = 0,
+			previousRequests = 0,
+			held = false,
+			closed,
+			finalized = false,
+			lookupFails = false,
+			deltas = true,
+		}) => {
+			const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+				makeAssistantReply(model, null, "unused", 1, 1),
+			)
+			try {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const views = yield* SessionView
+						const queue = yield* Queue.bounded<PreviewPacket>(16)
+						const lookingUp = yield* Deferred.make<void>()
+						const releaseHistory = yield* Deferred.make<void>()
+						const liveStart = yield* Deferred.make<void>()
+						const liveInterrupt = yield* Deferred.make<void>()
+						const packetsReceived = yield* Deferred.make<void>()
+						const shown = yield* Deferred.make<void>()
+						const { fetch: apiFetch } = yield* makeApiHandler
+						const session = yield* createIdleSession(apiFetch)
+						const id = SessionId.make(session.id)
+						const sessions = yield* Session
+						const startId = (segment: number) => `${segmentKey(id, 1, segment)}:req:${segment}`
+						const start = (segment: number) =>
+							new SpanModelRequestStart({ model_request_start_id: startId(segment) })
+						const end = (segment: number) =>
+							new SpanModelRequestEnd({
+								model_request_start_id: startId(segment),
+								model_usage: { input_tokens: 0, output_tokens: 0 },
+								is_error: false,
+							})
+						const segment = previousRequests + 1
+						const draftId = modelEventId(id, 1, 1000, "agent.message")
+						const message = new AgentMessage({
+							content: [{ type: "text", text: "Fresh preview" }],
+							preview_origin: { turn: 1, started_at: 1000 },
+						})
+						const notice = new SystemMessage({
+							content: [{ type: "text", text: "Committed during preview recovery" }],
+							processed_at: DateTime.makeUnsafe(100),
+						})
+						const interrupt = new UserInterrupt({ turn: 1, segment })
+						const idle = new SessionStatusIdle({
+							turn: 1,
+							stop_reason: { type: "end_turn" },
+							event_ids: encodeToolUseIds([]),
+						})
+						const append = (
+							name: string,
+							expectedVersion: number,
+							events: ReadonlyArray<DomainSessionEvent>,
+						) => sessions.import(id, events, { commandId: name, expectedVersion })
+						const initial = yield* append("preview-resume-head", 1, [
+							new SessionStatusRunning({ turn: 1 }),
+							...Array.from({ length: previousRequests }, (_, index) => [
+								start(index + 1),
+								end(index + 1),
+							]).flat(),
+							...(held ? [] : [start(segment)]),
+							...Array.from({ length: notices }, () => notice),
+							...(closed === "interrupt" && !held ? [interrupt] : []),
+							...(closed === "end" ? [end(segment)] : []),
+							...(closed === "idle" ? [end(segment), idle] : []),
+							...(finalized ? [message] : []),
+						])
+						yield* views.get(Session.ref(id), { atLeast: initial })
+						const { cursor } = yield* views.snapshot(Session.ref(id))
+						let subscriptions = 0
+						const resumeQueries: Array<Parameters<typeof views.list>[1]> = []
+						const { fetch: sseFetch } = yield* makeApiHandler.pipe(
+							Effect.provideService(SessionView, {
+								...views,
+								list: (ref, options) => {
+									if (options?.order !== "desc" || options.after !== cursor + 1) {
+										return views.list(ref, options)
+									}
+									resumeQueries.push(options)
+									if (lookupFails) {
+										return Effect.die("preview lookup failed")
+									}
+									return held
+										? Deferred.succeed(lookingUp, undefined).pipe(
+												Effect.andThen(Deferred.await(releaseHistory)),
+												Effect.andThen(views.list(ref, options)),
+											)
+										: views.list(ref, options)
+								},
+							}),
+							Effect.provideService(SessionPreviewSource, () => {
+								subscriptions += 1
+								return Stream.fromQueue(queue).pipe(
+									Stream.tap((packet) =>
+										packet.offset === 1
+											? Deferred.succeed(packetsReceived, undefined)
+											: Effect.void,
+									),
+								)
+							}),
+						)
+						const response = yield* sendRequest(sseFetch, {
+							method: "GET",
+							path: `/v1/sessions/${id}/events/stream${deltas ? "?event_deltas%5B%5D=agent.message" : ""}`,
+							headers: { ...AUTH_HEADERS, "last-event-id": String(cursor) },
+						})
+						expect(response.status).toBe(200)
+						const read = yield* Effect.forkScoped(
+							Effect.promise(() =>
+								readSseUntil(response, (event) => {
+									if (event.type === "span.model_request_start") {
+										Deferred.doneUnsafe(liveStart, Effect.void)
+									}
+									if (event.type === "user.interrupt") {
+										Deferred.doneUnsafe(liveInterrupt, Effect.void)
+									}
+									if (event.type === "event_delta") {
+										Deferred.doneUnsafe(shown, Effect.void)
+									}
+									return event.type === "session.archived"
+								}),
+							),
+						)
+						let version = initial.version
+						if (held) {
+							yield* Deferred.await(lookingUp).pipe(Effect.timeout("5 seconds"))
+							const started = yield* append("preview-resume-live-start", version, [start(segment)])
+							version = started.version
+							yield* Deferred.await(liveStart).pipe(Effect.timeout("5 seconds"))
+							if (closed === "interrupt") {
+								const stopped = yield* append("preview-resume-interrupt", version, [interrupt])
+								version = stopped.version
+								yield* Deferred.await(liveInterrupt).pipe(Effect.timeout("5 seconds"))
+							}
+						}
+						const producer = makeTurnPreviews(id, (packet) => {
+							expect(Queue.offerUnsafe(queue, packet)).toBe(true)
+						})
+						const stop = producer.start("resume", 1, segment, yield* Effect.abortSignal)
+						yield* Effect.addFinalizer(() => Effect.sync(stop))
+						const draft = producer.response("resume", 1000)
+						expect(draft).toBeDefined()
+						draft?.text(0, "Fresh preview")
+						const expectedPreview = deltas && !lookupFails && closed === undefined && !finalized
+						const settled = closed === undefined && !finalized ? [message, end(segment)] : [notice]
+						if (held && !expectedPreview) {
+							yield* Deferred.succeed(releaseHistory, undefined)
+						}
+						if (deltas) {
+							yield* Deferred.await(packetsReceived).pipe(Effect.timeout("5 seconds"))
+						}
+						yield* Deferred.await(shown).pipe(
+							Effect.timeoutOption(expectedPreview ? "2 seconds" : "50 millis"),
+						)
+						if (held && expectedPreview) {
+							yield* Deferred.succeed(releaseHistory, undefined)
+						}
+						yield* append("preview-resume-final", version, [...settled, new SessionArchived({})])
+						const frames = yield* Fiber.join(read).pipe(Effect.timeout("5 seconds"))
+						expect(frames.map(({ event }) => event)).toEqual([
+							...(held ? ["span.model_request_start"] : []),
+							...(held && closed === "interrupt" ? ["user.interrupt"] : []),
+							...(expectedPreview ? ["event_start", "event_delta"] : []),
+							...settled.map(({ _tag }) => _tag),
+							"session.archived",
+						])
+						expect(
+							frames.filter(({ event }) => event === "event_start" || event === "event_delta"),
+						).toMatchObject(
+							expectedPreview
+								? [
+										{ data: { event: { id: draftId } } },
+										{ data: { event_id: draftId, delta: { content: { text: "Fresh preview" } } } },
+									]
+								: [],
+						)
+						const committed = frames.filter(({ data }) => typeof data.seq === "number")
+						expect(committed.map(({ id }) => Number(id))).toEqual(
+							Array.from({ length: committed.length }, (_, index) => cursor + index + 1),
+						)
+						if (closed === undefined && !finalized) {
+							expect(committed.find(({ event }) => event === "agent.message")?.data.id).toBe(
+								draftId,
+							)
+						}
+						expect(resumeQueries).toEqual(
+							deltas ? [{ after: cursor + 1, take: 1, order: "desc" }] : [],
+						)
+						expect(subscriptions).toBe(deltas ? 1 : 0)
+					}).pipe(Effect.scoped, Effect.provide(layer)),
+				)
+			} finally {
+				await closeAll()
+			}
+		},
+		30_000,
+	)
+
 	it("opens the committed stream while the optional preview resume lookup is held", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "unused", 1, 1),
@@ -4080,6 +4311,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						mcp_server_credentials: [],
 						machine_credentials: [],
 						status: "terminated" as const,
+						preview: emptySessionPreview,
 						agent_id: "agent_1",
 						agent_version: 1,
 						environment_id: "env_1",

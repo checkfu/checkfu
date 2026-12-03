@@ -1,4 +1,4 @@
-import { Button, Callout } from "@checkfu/ui/controls"
+import { Button, Callout, Field, Select } from "@checkfu/ui/controls"
 import { timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -17,6 +17,12 @@ import {
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 
+const Comparison = Component.lazy("AgentVersionComparison", () =>
+	import("./AgentVersionComparison.ts").then(
+		({ AgentVersionComparison }) => AgentVersionComparison,
+	),
+)
+
 const styles = stylex.create({
 	panel: {
 		display: "grid",
@@ -26,9 +32,10 @@ const styles = stylex.create({
 		borderColor: color.border,
 		borderRadius: radius.lg,
 		padding: space.lg,
-		maxWidth: "30rem",
 	},
-	list: { listStyle: "none", margin: 0, padding: 0 },
+	list: { listStyle: "none", margin: 0, padding: 0, maxWidth: "29rem" },
+	viewing: { fontWeight: 600 },
+	compare: { maxWidth: "18rem" },
 	row: {
 		display: "flex",
 		alignItems: "center",
@@ -82,13 +89,19 @@ class RefreshVersions extends Command.Service<RefreshVersions>()("dashboard/Refr
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 
-const Message = UiSchema.TaggedEnum({ Open: { href: Schema.String }, Older: {}, Retry: {} })
+const Pair = Schema.Struct({ before: Schema.Finite, after: Schema.Finite })
+const Message = UiSchema.TaggedEnum({
+	Open: { href: Schema.String },
+	Compare: { value: Schema.String },
+	Older: {},
+	Retry: {},
+})
 type Message = typeof Message.Type
 
 export const AgentVersionHistory = Html.component({
 	name: "AgentVersionHistory",
 	props: Schema.Struct({ ...AgentId.fields, version: Schema.Finite, current: Schema.Boolean }),
-	model: Schema.Null,
+	model: Schema.NullOr(Pair),
 	message: Message,
 	restore: false,
 	queries: { versions: { query: ListVersions, args: ({ props: { id } }) => ({ id }) } },
@@ -97,25 +110,72 @@ export const AgentVersionHistory = Html.component({
 		init: () => null,
 		update: {
 			Open: ($, { href }) => $.run(Navigate.make({ href })),
+			Compare: ($, { value }) => {
+				const target = Number(value)
+				const { version } = $.props
+				return target === version ||
+					!valueOf($.queries.versions)?.items.some((item) => item.version === target)
+					? null
+					: { before: Math.min(version, target), after: Math.max(version, target) }
+			},
 			Older: ($) => $.loadMore("versions"),
 			Retry: ($) =>
 				valueOf($.queries.versions)?.more._tag === "Failed"
 					? $.loadMore("versions")
 					: $.run(RefreshVersions.make({ id: $.props.id })),
 		},
-		view: (h) => {
+		view: (h, pair) => {
 			const { id, version: selected, current } = h.props
 			const page = valueOf(h.queries.versions)
 			const more = page?.more
 			const error =
 				errorOf(h.queries.versions) ?? (more?._tag === "Failed" ? more.error : undefined)
 			const head = page?.items[0]?.version
+			const choices = page?.items.filter(({ version }) => version !== selected) ?? []
+			const target =
+				pair?.before === selected ? pair.after : pair?.after === selected ? pair.before : undefined
 			return h.section
 				.attrs({
 					"aria-label": "Agent version history",
 					...sx(styles.panel),
 				})
 				.children(
+					choices.length === 0
+						? null
+						: h.div.attrs(sx(styles.compare)).children(
+								Field(
+									h,
+									{ id: "compare-agent-version", label: `Compare version ${selected} with` },
+									(attrs) => [
+										Select(h)
+											.attrs(attrs)
+											.value(target === undefined ? "" : String(target))
+											.on("change", ({ value }) => Message.Compare({ value }))
+											.children(
+												h.option.attr("value", "").children("Choose a version"),
+												choices.map(({ version }) =>
+													h.option
+														.key(String(version))
+														.attr("value", String(version))
+														.children(`Version ${version}${version === head ? " (current)" : ""}`),
+												),
+											),
+									],
+								),
+							),
+					pair === null || target === undefined
+						? null
+						: Comparison(h, {
+								props: { id, ...pair },
+								fallback: (result) =>
+									h.p
+										.attrs({ role: "status", ...sx(ui.caption) })
+										.children(
+											result._tag === "Failure"
+												? "Could not open the comparison. Reload to try again."
+												: "Loading version comparison…",
+										),
+							}),
 					error === undefined
 						? null
 						: Callout(h, "error", [
@@ -141,7 +201,7 @@ export const AgentVersionHistory = Html.component({
 										.attrs(sx(styles.row))
 										.children(
 											routeLink<Message>(h, href, Message.Open({ href }))
-												.attrs(sx(ui.underlined))
+												.attrs(sx(ui.underlined, here && styles.viewing))
 												.attr("aria-current", here ? "page" : undefined)
 												.children(`Version ${version}${latest ? " (current)" : ""}`),
 											h.time

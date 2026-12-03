@@ -1,7 +1,11 @@
 import { Artifact } from "@checkfu/domain/Artifact/Artifact.aggregate"
 import type { ArtifactState } from "@checkfu/domain/Artifact/Artifact.aggregate"
 import { ArtifactId } from "@checkfu/domain/Artifact/Artifact.id"
-import { SessionSnapshot, SessionView } from "@checkfu/domain/Session/SessionView.view"
+import {
+	emptySessionPreview,
+	SessionView,
+	SessionViewSnapshot,
+} from "@checkfu/domain/Session/SessionView.view"
 import { MAX_ARTIFACT_FILE_BYTES, MAX_ARTIFACT_FILES } from "@checkfu/sdk/Limits"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -79,7 +83,7 @@ export const mountReadFixture = (size: number, manifestFiles: number, backing?: 
 		const sessions = yield* SessionView
 		const artifacts = yield* Artifact
 		const store = yield* ArtifactStore
-		const session = yield* Schema.decodeEffect(Schema.toCodecJson(SessionSnapshot))({
+		const session = yield* Schema.decodeEffect(Schema.toCodecJson(SessionViewSnapshot))({
 			id: "sess_mount_measurement",
 			type: "session",
 			status: "idle",
@@ -102,6 +106,7 @@ export const mountReadFixture = (size: number, manifestFiles: number, backing?: 
 			usage: { input_tokens: 0, output_tokens: 0 },
 			mcp_server_credentials: [],
 			machine_credentials: [],
+			preview: emptySessionPreview,
 			created_at: "2026-11-26T00:00:00.000Z",
 			updated_at: "2026-11-26T00:00:00.000Z",
 			archived_at: null,
