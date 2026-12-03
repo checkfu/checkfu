@@ -135,7 +135,7 @@ function entry<M>(
 ): View.Content<M> | null {
 	switch (event.type) {
 		case "system.message":
-			return h.p.attrs(sx(ui.controlHint)).children(textOf(event.content))
+			return h.p.attrs(sx(ui.controlHint, ui.preserveLines)).children(textOf(event.content, "\n"))
 		case "user.message":
 			return bubble(h, "You", matchedText(h, textOf(event.content, "\n"), match))
 		case "agent.message":
