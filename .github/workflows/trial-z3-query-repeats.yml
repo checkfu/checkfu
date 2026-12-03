@@ -1,0 +1,30 @@
+# Trial, not for merge: count repeated Z3 queries in the unified Checkfu proof.
+name: Trial Z3 query repeats
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/trial-z3-query-repeats.yml
+      - .github/trial/querystats.py
+
+permissions:
+  contents: read
+
+jobs:
+  count:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Count queries in the library
+        run: python3 -I .github/trial/querystats.py "$(realpath packages/domain/node_modules/@alchemy.run/domain)/lib"
+      - name: Run the unified proof
+        working-directory: packages/domain
+        env:
+          CHECKFU_PROVE: "1"
+        run: |
+          set -o pipefail
+          bun x vitest run test/Checkfu.verify.test.ts -t "proves every aggregate" --disable-console-intercept 2>&1 | grep -aE '\[Q\]|Test Files|Duration|FAIL|Error'
