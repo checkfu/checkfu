@@ -28,7 +28,7 @@ import {
 	RefreshArtifact,
 	publicationCondition,
 } from "../effect-ui/ArtifactData.ts"
-import { routeLink } from "../effect-ui/Collection.ts"
+import { actionLink, routeLink } from "../effect-ui/Collection.ts"
 import { artifactPath, hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { ListCatalog } from "./Catalog.ts"
@@ -420,6 +420,7 @@ const PublicationPanel = Html.component({
 
 const Message = UiSchema.TaggedEnum({
 	Back: {},
+	OpenSession: { href: Schema.String },
 	Retry: {},
 	RecoverSession: { signedOut: Schema.Boolean, returnTo: Schema.optionalKey(Schema.String) },
 	AskDelete: {},
@@ -478,6 +479,7 @@ const ArtifactDetail = Html.component({
 		init: () => ({ confirming: false, recoveringSession: false, deleting: false, error: null }),
 		update: {
 			Back: ($) => $.run(Navigate.make({ href: "/artifacts" })),
+			OpenSession: ($, { href }) => $.run(Navigate.make({ href })),
 			Retry: ($) => $.run(RefreshArtifact.make({ id: $.props.id })),
 			RecoverSession: ($, { signedOut, returnTo }) => {
 				const selected = artifactPath($.props.id, $.props.version, $.props.path)
@@ -519,6 +521,10 @@ const ArtifactDetail = Html.component({
 			}
 			const { path, version: pinned } = h.props
 			const version = pinned ?? artifact.version
+			const session = hrefWith("/sessions/new", {
+				artifact: artifact.id,
+				artifact_version: version,
+			})
 			const label = publicationLabel(artifact.publication)
 			const database = valueOf(h.queries.database)
 			const databaseIssue = errorOf(h.queries.database)
@@ -541,6 +547,12 @@ const ArtifactDetail = Html.component({
 						? {}
 						: {
 								actions: [
+									actionLink(
+										h,
+										session,
+										Message.OpenSession({ href: session }),
+										"default",
+									).children("Use in new session"),
 									Button(h, { variant: "destructive", size: "sm" })
 										.on("click", Message.AskDelete())
 										.children("Delete"),
@@ -563,9 +575,7 @@ const ArtifactDetail = Html.component({
 					: null,
 				error === null ? null : Callout(h, "error", [error]),
 				facts(h, [
-					["Version", `v${artifact.version}`],
-					["Files", String(artifact.file_count)],
-					["Size", byteSize(artifact.total_bytes)],
+					["Version", `v${version}`],
 					["Created", timeAgo(artifact.created_at)],
 					["Updated", timeAgo(artifact.updated_at)],
 				]),

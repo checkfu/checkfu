@@ -10,6 +10,200 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
+	"starts a Session from the Artifact version on screen and blocks an unavailable version",
+	{ timeout: 75_000, tags: ["acceptance", "browser-artifact-session-handoff"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const { apiFetch } = yield* makeTestServer
+					yield* Effect.promise(async () => {
+						const owner = new Checkfu({
+							baseUrl: "https://api.test",
+							apiKey: TEST_API_KEY,
+							fetch: apiFetch,
+						})
+						try {
+							await owner.waitForPending(
+								await owner.agents.create({
+									name: "Reading list reviewer",
+									model: "gpt-4o-mini",
+								}),
+							)
+							await owner.waitForPending(
+								await owner.environments.create({ name: "Reading workspace" }),
+							)
+							const historicalNotes = "Bring two questions about the first chapter."
+							const currentNotes = "The second chapter is ready to discuss."
+							const appendix = "Reading list and references for next week."
+							const artifact = await owner.artifacts.create({
+								name: "Reading group notes",
+								files: [{ path: "notes.txt", content: historicalNotes }],
+							})
+							await owner.artifacts.versions.create(artifact.id, {
+								version: 1,
+								files: [
+									{ path: "notes.txt", content: currentNotes },
+									{ path: "appendix.txt", content: appendix },
+								],
+							})
+							const task = "Summarize the attached reading notes."
+							const title = "Review the first reading notes"
+							const location = `/artifacts/${artifact.id}?version=1&path=notes.txt`
+							const draftLink = `/sessions/new?artifact=${artifact.id}&artifact_version=1`
+							let creates = 0
+							const countStarts: typeof fetch = (input, init) => {
+								const request = new Request(input, init)
+								if (request.method === "POST" && new URL(request.url).pathname === "/v1/sessions") {
+									creates += 1
+								}
+								return apiFetch(request)
+							}
+							await withDashboard(countStarts, (origin) =>
+								withChrome(chrome, async ({ send, evaluate }) => {
+									const click = (label: string) =>
+										until(
+											() =>
+												evaluate<boolean>(`[...document.querySelectorAll("main a, main button")].some(control => {
+										if (control.disabled || control.textContent.trim() !== ${JSON.stringify(label)}) return false
+										control.click()
+										return true
+									})`),
+											label,
+										)
+									const byLabel = (label: string) =>
+										`[...document.querySelectorAll("main label")].find(element => element.textContent.trim() === ${JSON.stringify(label)})?.control`
+									const fill = async (label: string, value: string) => {
+										await until(
+											() =>
+												evaluate<boolean>(`(() => {
+										const field = ${byLabel(label)}
+										if (!field || field.disabled) return false
+										field.focus()
+										field.select()
+										return document.activeElement === field
+									})()`),
+											label,
+										)
+										await send("Input.insertText", { text: value })
+									}
+									const contains = (value: string) =>
+										until(
+											() =>
+												evaluate<boolean>(
+													`document.querySelector("main")?.innerText.includes(${JSON.stringify(value)})`,
+												),
+											value,
+										)
+									const startIsDisabled = () =>
+										evaluate<boolean>(`[...document.querySelectorAll("main button")]
+								.find(button => button.textContent === "Start session")?.disabled === true`)
+
+									await send("Page.navigate", { url: origin + location })
+									await enterDashboardKey({ send, evaluate }, TEST_API_KEY)
+									await click("Sign in")
+									await contains(historicalNotes)
+									const versionShown = (version: string) =>
+										until(
+											() =>
+												evaluate<boolean>(`[...document.querySelectorAll("main dt")].some(term =>
+													term.textContent === "Version" && term.nextElementSibling?.textContent === ${JSON.stringify(version)})`),
+											`the displayed Artifact version ${version}`,
+										)
+									await versionShown("v1")
+									await contains(`1 file · ${Buffer.byteLength(historicalNotes)} B`)
+									await click("Latest (v2)")
+									await versionShown("v2")
+									await contains(currentNotes)
+									await contains(`2 files · ${Buffer.byteLength(currentNotes + appendix)} B`)
+									await fill("Version", "1")
+									await click("Go")
+									await versionShown("v1")
+									await contains(historicalNotes)
+									await click("Use in new session")
+									await until(
+										() =>
+											evaluate<boolean>(`location.pathname + location.search === ${JSON.stringify(draftLink)} &&
+									(${byLabel("Artifact")})?.selectedOptions[0]?.textContent.includes("Reading group notes (v1)") === true &&
+									(${byLabel("Version")})?.value === "1"`),
+										"the exact historical Artifact in the Session draft",
+									)
+									await fill("Title", title)
+									await fill("Task", task)
+									await fill("Version", "999")
+									await contains("Artifact version 999 is unavailable.")
+									expect(await startIsDisabled()).toBe(true)
+									expect((await owner.sessions.list()).data).toEqual([])
+									expect(creates).toBe(0)
+									await fill("Version", "1")
+									expect(await evaluate<string>(`(${byLabel("Task")})?.value`)).toBe(task)
+									await click("Start session")
+									await contains(title)
+									const session = await until(
+										async () => (await owner.sessions.list()).data[0],
+										"the Session started from the Artifact",
+									)
+									expect(await owner.sessions.retrieve(session.id)).toMatchObject({
+										title,
+										resources: [{ type: "artifact", artifact_id: artifact.id, version: 1 }],
+									})
+									const taskEvents = await owner.sessions.events.list(session.id, {
+										types: ["user.message"],
+									})
+									expect(taskEvents.data).toEqual([
+										expect.objectContaining({ content: [{ type: "text", text: task }] }),
+									])
+									expect(creates).toBe(1)
+									const original = await owner.artifacts.versions.file(artifact.id, 1, {
+										file: "notes.txt",
+									})
+									expect(original.content).toBe(historicalNotes)
+									await click("Schedule this session")
+									await click("On demand")
+									await click("Resources and credentials")
+									await until(
+										() =>
+											evaluate<boolean>(`(${byLabel("Artifact")})?.selectedOptions[0]?.textContent.includes("Reading group notes (v1)") === true &&
+											(${byLabel("Version")})?.value === "1"`),
+										"the same pinned Artifact in the Automation draft",
+									)
+									await click("Create automation")
+									const automation = await until(
+										async () => (await owner.automations.list()).data[0],
+										"the Automation created from the Session",
+									)
+									expect(await owner.automations.retrieve(automation.id)).toMatchObject({
+										initial_events: [
+											{ type: "user.message", content: [{ type: "text", text: task }] },
+										],
+										resources: [{ type: "artifact", artifact_id: artifact.id, version: 1 }],
+									})
+									await send("Page.navigate", { url: origin + draftLink.replace(/=1$/u, "=0") })
+									await contains("Choose an Artifact and a positive version number.")
+									expect(
+										await evaluate<boolean>(`document.getElementById("create-session") === null`),
+									).toBe(true)
+									await click("Open session setup")
+									await until(
+										() =>
+											evaluate<boolean>(`location.pathname === "/sessions/new" &&
+											location.search === "" && document.getElementById("create-session") !== null`),
+										"an explicit recovery from an invalid Artifact link",
+									)
+								}),
+							)
+						} finally {
+							await owner.close()
+						}
+					})
+				}),
+			),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
 	"creates a private Artifact from a saved File and recovers its original version after a lost reply",
 	{ timeout: 75_000, tags: ["acceptance", "browser-artifact-from-file"] },
 	async () => {

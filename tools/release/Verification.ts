@@ -1303,6 +1303,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "This journey drives the dashboard creation form and its navigation",
 	},
 	{
+		id: "browser-artifact-session-handoff",
+		group: "browser",
+		file: suite.browserArtifactFiles,
+		promise: "Use a historical Artifact in a new Session and carry that version into an Automation",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome verifies the preview, file count and size as the viewed version changes, then starts from the older version. It blocks an unavailable version and preserves the task while the pin is corrected. Independent SDK reads confirm the Session and its saved Automation keep the original task and mount the selected version.",
+		notApplicable: "This journey drives the dashboard route and Session form",
+	},
+	{
 		id: "browser-artifact-files",
 		group: "browser",
 		file: suite.browserArtifactFiles,

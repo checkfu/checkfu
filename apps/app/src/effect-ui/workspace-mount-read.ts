@@ -1,3 +1,4 @@
+import { MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
 import { ApiError, apiRequest, checkfu, isSignedOut } from "../api.ts"
 import { MountStatus } from "./WorkspaceData.ts"
 import type { MountKey } from "./WorkspaceData.ts"
@@ -15,8 +16,33 @@ export const checkMount = async (
 					: MountStatus.Gone()
 			}
 			case "artifact": {
+				const pinned = version === undefined ? undefined : Number(version)
+				if (
+					pinned !== undefined &&
+					(!Number.isSafeInteger(pinned) || pinned < 1 || pinned > MAX_QUERY_INTEGER)
+				) {
+					return MountStatus.Invalid({
+						message: "Enter a positive whole number for the Artifact version.",
+					})
+				}
 				const artifact = await checkfu.artifacts.retrieve(id, signal)
-				return MountStatus.Active({ label: `${artifact.name} (v${artifact.version})` })
+				if (pinned !== undefined && pinned !== artifact.version) {
+					const available = await apiRequest("artifacts.versions.retrieve", {
+						path: { artifact_id: id, version: pinned },
+						signal,
+					}).catch((error: unknown) => {
+						if (error instanceof ApiError && error.status === 404) {
+							return undefined
+						}
+						throw error
+					})
+					if (available === undefined) {
+						return MountStatus.Invalid({
+							message: `Artifact version ${pinned} is unavailable. Choose another version.`,
+						})
+					}
+				}
+				return MountStatus.Active({ label: `${artifact.name} (v${pinned ?? artifact.version})` })
 			}
 			case "skill": {
 				const pinned = version === undefined ? undefined : Number(version)

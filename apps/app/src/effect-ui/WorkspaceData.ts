@@ -268,13 +268,12 @@ export const mountKey = (resource: ResourceRow): MountKey | undefined => {
 				? undefined
 				: { kind: "memory", id: resource.memoryStoreId }
 		case "artifact":
-			return resource.artifactId === "" ? undefined : { kind: "artifact", id: resource.artifactId }
 		case "skill": {
 			const version = resource.version.trim()
 			return resource.artifactId === ""
 				? undefined
 				: {
-						kind: "skill",
+						kind: resource.type,
 						id: resource.artifactId,
 						...(version === "" ? {} : { version }),
 					}
