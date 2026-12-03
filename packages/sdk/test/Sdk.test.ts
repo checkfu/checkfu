@@ -3998,6 +3998,99 @@ describe("@checkfu/sdk", () => {
 				}),
 		)
 
+		it.each(["defect", "abort", "wrong MIME type"] as const)(
+			"cancels a Promise stream body when open ends with %s",
+			async (ending) => {
+				const entered = Promise.withResolvers<void>()
+				const cleanup = Promise.withResolvers<void>()
+				const abort = new AbortController()
+				const defect = new Error("opening callback failed")
+				const pull = vi.fn()
+				const cancel = vi.fn(() => cleanup.promise)
+				const body = new ReadableStream<Uint8Array>({ pull, cancel }, { highWaterMark: 0 })
+				const fetch = vi.fn(
+					async () =>
+						new Response(body, {
+							headers: {
+								"content-type": ending === "wrong MIME type" ? "text/plain" : "text/event-stream",
+							},
+						}),
+				)
+				const onOpen = vi.fn(() =>
+					ending === "abort"
+						? Effect.sync(() => entered.resolve()).pipe(Effect.andThen(Effect.never))
+						: Effect.die(defect),
+				)
+				const client = new Checkfu({ apiKey: "ck_test_key", fetch })
+				try {
+					const opening = client.sessions.events.stream("sess_1", undefined, {
+						signal: abort.signal,
+						onOpen,
+					})
+					if (ending === "abort") {
+						const rejected = expect(opening).rejects.toBeInstanceOf(APIUserAbortError)
+						await entered.promise
+						abort.abort()
+						await rejected
+					} else if (ending === "defect") {
+						await expect(opening).rejects.toBe(defect)
+					} else {
+						await expect(opening).rejects.toThrow("Expected text/event-stream")
+					}
+					// Wait for shutdown before resolving the producer's cancellation promise.
+					await client.close()
+					expect(cancel).toHaveBeenCalledTimes(1)
+					expect(pull).not.toHaveBeenCalled()
+					expect(fetch).toHaveBeenCalledTimes(1)
+					expect(onOpen).toHaveBeenCalledTimes(ending === "wrong MIME type" ? 0 : 1)
+					expect(body.locked).toBe(false)
+				} finally {
+					cleanup.resolve()
+					await client.close()
+				}
+			},
+		)
+
+		it("reads the body after opening and only notifies once across reconnects", async () => {
+			const pull = vi.fn((controller: ReadableStreamDefaultController<Uint8Array>) => {
+				controller.enqueue(new TextEncoder().encode(sseFrame(sampleUserMessageEvent(1))))
+				controller.close()
+			})
+			const cancel = vi.fn()
+			const firstBody = new ReadableStream<Uint8Array>({ pull, cancel }, { highWaterMark: 0 })
+			const cancelBody = vi.spyOn(firstBody, "cancel")
+			let fetches = 0
+			const fetch = async () => {
+				fetches += 1
+				return new Response(fetches === 1 ? firstBody : sseFrame(sampleArchivedEvent(2)), {
+					headers: { "content-type": "text/event-stream" },
+				})
+			}
+			const onOpen = vi.fn(() =>
+				Effect.sync(() => {
+					expect(firstBody.locked).toBe(false)
+					expect(pull).not.toHaveBeenCalled()
+				}),
+			)
+			const client = new Checkfu({ apiKey: "ck_test_key", fetch })
+			try {
+				const stream = await client.sessions.events.stream("sess_1", undefined, { onOpen })
+				const sequences: Array<number> = []
+				for await (const event of stream) {
+					sequences.push(event.seq)
+				}
+				expect(sequences).toEqual([1, 2])
+				expect(onOpen).toHaveBeenCalledExactlyOnceWith(200)
+				expect(pull).toHaveBeenCalledTimes(1)
+				expect(cancel).not.toHaveBeenCalled()
+				expect(cancelBody).not.toHaveBeenCalled()
+				expect(firstBody.locked).toBe(false)
+				expect(fetches).toBe(2)
+			} finally {
+				await client.close()
+			}
+		})
+
 		it("settles Promise stream open and iteration cleanly when the producer fiber defects", async () => {
 			const mockFetch = async () =>
 				new Response(sseFrame(sampleUserMessageEvent(1)), {
