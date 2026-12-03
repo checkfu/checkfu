@@ -15,6 +15,7 @@ export const NewSessionSearch = Schema.Struct({
 	file: optionalTextKey,
 	artifact: optionalTextKey,
 	artifact_version: optionalTextKey,
+	memory_store: optionalTextKey,
 	agent: optionalTextKey,
 	agent_version: optionalTextKey,
 	environment: optionalTextKey,
