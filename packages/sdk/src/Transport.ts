@@ -559,8 +559,8 @@ export const parseRetryAfterMs = (
 		return undefined
 	}
 	const seconds = Number(trimmed)
-	if (Number.isFinite(seconds) && seconds >= 0) {
-		return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS)
+	if (Number.isFinite(seconds)) {
+		return seconds >= 0 ? Math.min(seconds * 1000, MAX_RETRY_AFTER_MS) : undefined
 	}
 	const targetMillis = Date.parse(trimmed)
 	if (Number.isFinite(targetMillis)) {
