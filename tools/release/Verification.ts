@@ -48,6 +48,7 @@ const suite = {
 	browserIntegrationCatalog: "apps/app/test/browser-integration-catalog.test.ts",
 	browserMemory: "apps/app/test/browser-memory-journey.test.ts",
 	browserAdmission: "apps/app/test/browser-session-admission.test.ts",
+	browserRepositorySetup: "apps/app/test/browser-repository-setup.test.ts",
 	browserCredentials: "apps/app/test/browser-provider-credential.test.ts",
 	browserCustomUsage: "apps/app/test/browser-custom-harness-usage.test.ts",
 	browserRoutedModel: "apps/app/test/browser-routed-model.test.ts",
@@ -1151,6 +1152,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "The dashboard preserves this editable form across a refusal",
 		boundary:
 			"happy-dom; production router/forms, signed-cookie Worker and HTTP/domain; not a browser",
+	},
+	{
+		id: "browser-repository-setup",
+		group: "browser",
+		file: suite.browserRepositorySetup,
+		promise:
+			"Correct repository mount fields and save the intended checkout in a Session and an Automation",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome exercises an unfinished and invalid branch, a deep repository URL and a bad mount path. Independent HTTP reads verify the exact saved repository, branch and mount directory after correction.",
+		notApplicable: "Live field feedback and correction within the form are dashboard behavior",
 	},
 	{
 		id: "browser-session-admission",

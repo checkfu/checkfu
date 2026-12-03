@@ -55,6 +55,7 @@ export const NonNegativeInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 export const PositiveInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
 
 import {
+	ABSOLUTE_MOUNT_PATH,
 	ARTIFACT_FILE_NAME,
 	ARTIFACT_MOUNT_ROOT,
 	ARTIFACT_PATH,
@@ -65,6 +66,15 @@ import {
 	SINGLE_PATH_SEGMENT_MESSAGE,
 	isRelativeFileMountPath,
 } from "./PathSegment.ts"
+import {
+	MAX_BRANCH_NAME_LENGTH as branchNameLimit,
+	REPOSITORY_COMMIT,
+	REPOSITORY_MOUNT_PATH,
+	REPOSITORY_MOUNT_ROOT as repositoryMountRoot,
+	REPOSITORY_URL,
+	isBranchName,
+	isRepositoryName,
+} from "./Repository.ts"
 export { ARTIFACT_MOUNT_ROOT, FILE_MOUNT_ROOT, MAX_MOUNT_PATH_LENGTH } from "./PathSegment.ts"
 
 export { SINGLE_PATH_SEGMENT_MESSAGE, isSinglePathSegment } from "./PathSegment.ts"
@@ -813,8 +823,8 @@ export const SessionEventFields = {
 export type SessionEventType = keyof typeof SessionEventFields
 
 export const MAX_SESSION_REPOSITORIES = 8
-export const MAX_BRANCH_NAME_LENGTH = 255
-export const REPOSITORY_MOUNT_ROOT = "/workspace"
+export const MAX_BRANCH_NAME_LENGTH = branchNameLimit
+export const REPOSITORY_MOUNT_ROOT = repositoryMountRoot
 
 export const SessionResourceId = Schema.String.check(
 	Schema.isMinLength(1),
@@ -822,11 +832,7 @@ export const SessionResourceId = Schema.String.check(
 ).pipe(Schema.brand("SessionResourceId"))
 export type SessionResourceId = typeof SessionResourceId.Type
 
-const SEGMENT_CHAR = String.raw`[^/\\\u0000-\u001f\u007f-\u009f]`
-const SEGMENT_START = String.raw`[^/\\.\u0000-\u001f\u007f-\u009f]`
-const NAMED_SEGMENT = String.raw`(?:${SEGMENT_START}${SEGMENT_CHAR}*|\.${SEGMENT_START}${SEGMENT_CHAR}*|\.\.${SEGMENT_CHAR}+)`
-
-export const ABSOLUTE_PATH = new RegExp(`^(?:/${NAMED_SEGMENT})+$`, "u")
+export const ABSOLUTE_PATH = ABSOLUTE_MOUNT_PATH
 
 export const MountPath = Schema.String.check(
 	Schema.isMaxLength(MAX_MOUNT_PATH_LENGTH),
@@ -834,18 +840,10 @@ export const MountPath = Schema.String.check(
 )
 
 export const RepositoryMountPath = MountPath.check(
-	Schema.isPattern(/^\/workspace\/\S+$/u, {
+	Schema.isPattern(REPOSITORY_MOUNT_PATH, {
 		expected: `a path inside ${REPOSITORY_MOUNT_ROOT}, without spaces or line breaks`,
 	}),
 )
-
-const REPOSITORY_URL =
-	/^https:\/\/github\.com\/[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?\/[A-Za-z0-9._-]+$/u
-
-const isRepositoryName = (url: string): boolean => {
-	const name = url.slice(url.lastIndexOf("/") + 1)
-	return name !== "." && name !== ".." && !name.endsWith(".git")
-}
 
 export const RepositoryUrl = Schema.String.check(
 	Schema.isMaxLength(MAX_MOUNT_PATH_LENGTH),
@@ -866,19 +864,6 @@ export const RepositoryTokenText = Schema.String.annotate({ format: "password" }
 export const RepositoryToken = Schema.Redacted(RepositoryTokenText)
 export type RepositoryToken = typeof RepositoryToken.Type
 
-const isBranchName = (name: string): boolean =>
-	Array.from({ length: name.length }, (_, index) => name.charCodeAt(index)).every(
-		(code) => code > 0x20 && code !== 0x7f && !"~^:?*[\\".includes(String.fromCharCode(code)),
-	) &&
-	!/\s/u.test(name) &&
-	!name.includes("..") &&
-	!name.includes("@{") &&
-	name !== "@" &&
-	name !== "HEAD" &&
-	!name.startsWith("-") &&
-	!name.endsWith(".") &&
-	name.split("/").every((part) => part !== "" && !part.startsWith(".") && !part.endsWith(".lock"))
-
 export const RepositoryCheckout = Schema.Union([
 	Schema.Struct({
 		type: Schema.Literal("branch"),
@@ -890,7 +875,7 @@ export const RepositoryCheckout = Schema.Union([
 	}),
 	Schema.Struct({
 		type: Schema.Literal("commit"),
-		sha: Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/u)),
+		sha: Schema.String.check(Schema.isPattern(REPOSITORY_COMMIT)),
 	}),
 ])
 export type RepositoryCheckout = typeof RepositoryCheckout.Type

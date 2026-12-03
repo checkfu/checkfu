@@ -1,5 +1,6 @@
+import { automationWrites, requireAutomationRevision } from "./resource-writes-api.ts"
 import type { JsonAutomation } from "@checkfu/sdk/client"
-import { ApiError, checkfu, requireAutomationRevision } from "./api.ts"
+import { ApiError, checkfu } from "./api.ts"
 import { changesOf, conflictsOf, draftOf, rebaseDraft } from "./automation-draft.ts"
 import type { AutomationDraft } from "./automation-draft.ts"
 
@@ -41,7 +42,7 @@ export const saveAutomationEdit = async (
 	let current = base
 	for (let attempt = 0; ; attempt++) {
 		try {
-			await checkfu.automations.update(base.id, { ...changes, revision: current.revision })
+			await automationWrites.update(base.id, { ...changes, revision: current.revision })
 			return undefined
 		} catch (error) {
 			if (!(error instanceof ApiError) || error.status !== 409) {

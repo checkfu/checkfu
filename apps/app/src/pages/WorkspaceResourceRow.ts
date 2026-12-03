@@ -1,4 +1,9 @@
 import { ARTIFACT_MOUNT_ROOT, FILE_MOUNT_ROOT } from "@checkfu/sdk/PathSegment"
+import {
+	REPOSITORY_MOUNT_ROOT,
+	isRepositoryMountPath,
+	isRepositoryUrl,
+} from "@checkfu/sdk/Repository"
 import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -210,11 +215,17 @@ function resourceFields<M>(
 ): View.Children<M, never> {
 	const id = `resource-${draft.key}`
 	if (draft.type === "github_repository") {
+		const url = draft.url.trim()
+		const mount = draft.mountPath.trim()
 		return [
 			text(h, `${id}-url`, "Repository URL", draft.url, (url) => change({ ...draft, url }), {
 				required: true,
 				type: "url",
 				placeholder: "https://github.com/owner/repo",
+				error:
+					url === "" || isRepositoryUrl(url)
+						? undefined
+						: "Use the GitHub repository’s HTTPS URL without .git or a branch path.",
 			}),
 			tokens
 				? text(
@@ -283,7 +294,14 @@ function resourceFields<M>(
 				"Mount path",
 				draft.mountPath,
 				(mountPath) => change({ ...draft, mountPath }),
-				{ style: ui.code, description: "Defaults to /workspace/<repository>." },
+				{
+					style: ui.code,
+					description: "Defaults to /workspace/<repository>.",
+					error:
+						mount === "" || isRepositoryMountPath(mount)
+							? undefined
+							: `Use an absolute path under ${REPOSITORY_MOUNT_ROOT} without spaces.`,
+				},
 			),
 		]
 	}

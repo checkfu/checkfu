@@ -1,3 +1,4 @@
+import { agentWrites } from "../resource-writes-api.ts"
 import { CatalogChanged, CollectionError, collectionError } from "../effect-ui/Collection.ts"
 import { AGENT_HARNESSES, isAgentHarness, normalizeAgentCreateBody } from "@checkfu/sdk/AgentInput"
 import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
@@ -161,13 +162,13 @@ class WriteAgent extends Command.Service<WriteAgent>()("dashboard/WriteAgent", {
 					const body = JSON.stringify(input)
 					const key = submission?.body === body ? submission.key : newIdempotencyKey()
 					submission = { body, key }
-					const agent = await checkfu.agents.create(input, key)
+					const agent = await agentWrites.create(input, key)
 					return Message.Saved({ id: agent.id })
 				}
 				const changes =
 					source === undefined ? changesFrom(base, draft) : changesFromSource(base, source)
 				if (Object.keys(changes).length > 0) {
-					await checkfu.agents.update(base.id, { version: base.version, ...changes })
+					await agentWrites.update(base.id, { version: base.version, ...changes })
 				}
 				return Message.Saved({ id: base.id })
 			} catch (error) {

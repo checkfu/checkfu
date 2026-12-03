@@ -1,3 +1,4 @@
+import { vaultWrites, memoryStoreWrites } from "../resource-writes-api.ts"
 import { PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
@@ -65,8 +66,8 @@ class StoreResource extends Command.Service<StoreResource>()("dashboard/StoreRes
 			try {
 				const resource =
 					kind === "vaults"
-						? await checkfu.vaults.create({ display_name: name }, key)
-						: await checkfu.memoryStores.create({ name, description }, key)
+						? await vaultWrites.create({ display_name: name }, key)
+						: await memoryStoreWrites.create({ name, description }, key)
 				return CreateResourceMessage.SucceededStoreResource({ id: resource.id })
 			} catch (error) {
 				if (isAcceptedReceipt(error)) {

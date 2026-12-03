@@ -1,3 +1,4 @@
+import { automationWrites } from "../resource-writes-api.ts"
 import { Chip, DataTable, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Select } from "@checkfu/ui/controls"
 import { shortId, timeAgo } from "@checkfu/ui/format"
@@ -158,11 +159,11 @@ class ApplyAction extends Command.Service<ApplyAction>()("dashboard/ApplyAutomat
 						break
 					}
 					case "archive":
-						await checkfu.automations.archive(id, revision)
+						await automationWrites.archive(id, revision)
 						break
 					case "repin":
 						if (agentVersion !== null) {
-							await checkfu.automations.update(id, {
+							await automationWrites.update(id, {
 								revision,
 								agent: { type: "agent", id: agentId, version: agentVersion },
 							})

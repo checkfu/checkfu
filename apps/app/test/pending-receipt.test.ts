@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from "vitest"
-import { AcceptedReceipt, ApiError, checkfu, isAcceptedReceipt } from "../src/api.ts"
+import { AcceptedReceipt, ApiError, isAcceptedReceipt } from "../src/api.ts"
+import { agentWrites } from "../src/resource-writes-api.ts"
 import { stubApi } from "./native-dom.ts"
 
 const id = "agent_pending"
@@ -33,7 +34,7 @@ it.each([[404], [503], [404, 503]])(
 				? { status: 202, body: { id, pending: true } }
 				: whenMissing(statuses[passed++ % statuses.length] ?? 404),
 		)
-		const pending = checkfu.agents.create(body, "fixture-key").catch((error: unknown) => error)
+		const pending = agentWrites.create(body, "fixture-key").catch((error: unknown) => error)
 		await vi.runAllTimersAsync()
 		const receipt = await pending
 		expect(receipt).toBeInstanceOf(AcceptedReceipt)
@@ -52,7 +53,7 @@ it("keeps the receipt after reads return a stale version", async () => {
 			? { status: 202, body: { id, type: "agent", version: 2, pending: true } }
 			: { body: { ...complete, version: visibleVersion } },
 	)
-	const pending = checkfu.agents
+	const pending = agentWrites
 		.update(id, { version: 1, name: "Updated" })
 		.catch((error: unknown) => error)
 	await vi.runAllTimersAsync()
@@ -78,7 +79,7 @@ it("can recheck an accepted receipt without repeating the original POST", async 
 				? { body: complete }
 				: whenMissing(401),
 	)
-	const result = await checkfu.agents.create(body, "fixture-key").catch((error: unknown) => error)
+	const result = await agentWrites.create(body, "fixture-key").catch((error: unknown) => error)
 	if (!isAcceptedReceipt(result)) {
 		throw new Error("Missing acceptance receipt")
 	}
@@ -92,7 +93,7 @@ it("can recheck an accepted receipt without repeating the original POST", async 
 
 it("distinguishes an initial refusal and waits for a successful later read in the same submit", async () => {
 	const refused = stubApi(() => ({ status: 400, body: { error: { message: "Rejected." } } }))
-	await expect(checkfu.agents.create(body, "fixture-key")).rejects.toMatchObject({ status: 400 })
+	await expect(agentWrites.create(body, "fixture-key")).rejects.toMatchObject({ status: 400 })
 	expect(refused.map(({ method }) => method)).toEqual(["POST"])
 
 	vi.useFakeTimers()
@@ -107,7 +108,7 @@ it("distinguishes an initial refusal and waits for a successful later read in th
 		}
 		return { body: complete }
 	})
-	const pending = checkfu.agents.create(body, "new-fixture-key")
+	const pending = agentWrites.create(body, "new-fixture-key")
 	await vi.runAllTimersAsync()
 	expect(await pending).toMatchObject({ id })
 	expect(accepted.map(({ method }) => method)).toEqual(["POST", "GET", "GET"])

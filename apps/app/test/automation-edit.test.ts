@@ -6,7 +6,7 @@ import { strFromU8, unzipSync } from "fflate"
 import { parseProjectDocument } from "@checkfu/authoring/document"
 import type { JsonAutomation } from "@checkfu/sdk/client"
 import { afterEach, expect, it, vi } from "vitest"
-import { checkfu } from "../src/api.ts"
+import { agentWrites, automationWrites, environmentWrites } from "../src/resource-writes-api.ts"
 import type { JsonAutomationRun } from "../src/api.ts"
 import { BrowserHost } from "@effect/ui/html"
 import { Automation } from "../src/pages/Automation.ts"
@@ -816,11 +816,7 @@ it("shows guidance for the recorded pause reason and follows the current server 
 
 it("refuses invalid archive guards locally without sending any writes", async () => {
 	const sent = stubApi(() => ({ body: automation }))
-	for (const action of [
-		checkfu.agents.archive,
-		checkfu.environments.archive,
-		checkfu.automations.archive,
-	]) {
+	for (const action of [agentWrites.archive, environmentWrites.archive, automationWrites.archive]) {
 		for (const version of [0, -1, 1.5, Number.NaN, 1_000_000_000_000_000]) {
 			await expect(action("resource_1", version)).rejects.toThrow("Reload before archiving.")
 		}
