@@ -749,6 +749,36 @@ describe("MCP tool registry", () => {
 		}
 	})
 
+	it("charges the catalog budget only for enabled tools on each server", () => {
+		const servers: ReadonlyArray<McpServerEntry> = Array.from({ length: 5 }, (_, index) => ({
+			binding: { ...binding, name: `server_${index}` },
+			tools: {
+				status: "listed",
+				tools: Array.from({ length: 30 }, (_, tool) => ({
+					...descriptor(`tool_${tool}`),
+					description: "Details about this operation. ".repeat(260),
+				})),
+			},
+		}))
+		const policies = [
+			...servers.slice(0, 4).map(({ binding }) => ({
+				type: "mcp_toolset" as const,
+				mcp_server_name: binding.name,
+				default_config: { enabled: false },
+			})),
+			{
+				type: "mcp_toolset" as const,
+				mcp_server_name: "server_4",
+				default_config: { enabled: false },
+				configs: [{ name: "tool_0", enabled: true }],
+			},
+		]
+		expect(withinCatalog(servers).at(-1)?.tools.status).toBe("unavailable")
+		const registry = mcpRegistry(withinCatalog(servers, policies), policies)
+		expect([...registry.byName.keys()]).toEqual(["mcp__server_4__tool_0"])
+		expect(registry.toolOf("mcp__server_4__tool_0")?.permission).toBe("ask")
+	})
+
 	it("gives a long or unusual tool name a stable alias the model can call", async () => {
 		const long = `search_${"really_".repeat(12)}long_name`
 		const dotted = "files.read"

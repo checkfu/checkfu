@@ -629,6 +629,15 @@ function policySummary(agent: Agent, server: string) {
 			: type === "always_ask"
 				? "Always ask first"
 				: "Ask first (default)"
-	const count = toolset?.type === "mcp_toolset" ? (toolset.configs?.length ?? 0) : 0
-	return count === 0 ? fallback : `${fallback}; ${count} tool rule${count === 1 ? "" : "s"}`
+	if (toolset?.type !== "mcp_toolset") {
+		return `All tools · ${fallback}`
+	}
+	const configs = toolset.configs ?? []
+	if (toolset.default_config?.enabled === false) {
+		const included = configs.filter(({ enabled }) => enabled === true).length
+		return `Only selected tools · ${included} included · ${fallback}`
+	}
+	return configs.length === 0
+		? `All tools · ${fallback}`
+		: `All tools unless excluded · ${fallback} · ${configs.length} tool rule${configs.length === 1 ? "" : "s"}`
 }

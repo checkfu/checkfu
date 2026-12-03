@@ -140,6 +140,16 @@ export const toolStyles = stylex.create({
 		borderLeftColor: color.border,
 		paddingLeft: space.lg,
 	},
+	toolRule: {
+		display: "flex",
+		flexWrap: "wrap",
+		alignItems: "flex-end",
+		gap: space.md,
+	},
+	toolRuleName: {
+		flex: "1 1 9rem",
+		minWidth: 0,
+	},
 	row: {
 		display: "flex",
 		alignItems: "flex-end",
