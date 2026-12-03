@@ -4,9 +4,10 @@ import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
 import * as stylex from "@stylexjs/stylex"
-import { Command, Component, UiSchema } from "@effect/ui"
+import { Command, Component, Query, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
-import { Effect, Schema } from "effect"
+import { Effect, Schema, Stream } from "effect"
+import { apiRequest } from "../api.ts"
 import { firingLabel } from "../automation-labels.ts"
 import {
 	automationPath,
@@ -17,13 +18,90 @@ import {
 } from "../automation-run-path.ts"
 import { GetAgent } from "../effect-ui/AgentReads.ts"
 import { GetAutomation, GetAutomationRun } from "../effect-ui/AutomationReads.ts"
-import { actionLink, routeLink } from "../effect-ui/Collection.ts"
+import { actionLink, CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { signInSearch } from "../return-to.ts"
 
-const styles = stylex.create({ stack: { display: "grid", gap: space.lg } })
-const Message = UiSchema.TaggedEnum({ Link: { href: Schema.String }, Retry: {} })
+const styles = stylex.create({
+	stack: { display: "grid", gap: space.lg },
+	status: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: space.sm },
+})
+const Message = UiSchema.TaggedEnum({
+	Link: { href: Schema.String },
+	Retry: {},
+	RefreshStatus: {},
+})
+const SessionKey = { sessionId: Schema.String }
+const SessionStatus = Schema.Literals([
+	"starting",
+	"running",
+	"waiting",
+	"idle",
+	"terminated",
+	"archived",
+])
+const statusBadge = {
+	starting: ["Starting", "blue"],
+	running: ["Running", "blue"],
+	waiting: ["Waiting for input", "yellow"],
+	idle: ["Idle", "green"],
+	terminated: ["Terminated", "red"],
+	archived: ["Archived", "gray"],
+} as const
+
+class ReadRunSessionStatus extends Query.Service<ReadRunSessionStatus>()(
+	"dashboard/ReadRunSessionStatus",
+	{
+		args: SessionKey,
+		success: SessionStatus,
+		error: CollectionError,
+		staleTime: 0,
+	},
+) {
+	static readonly layer = this.toLayer(({ sessionId }) =>
+		Effect.tryPromise({
+			try: async (signal): Promise<typeof SessionStatus.Type> => {
+				const {
+					data: [event],
+				} = await apiRequest("sessions.events.list", {
+					path: { session_id: sessionId },
+					query: {
+						limit: 1,
+						order: "desc",
+						types: [
+							"session.status_running",
+							"session.status_idle",
+							"session.status_terminated",
+							"session.archived",
+						],
+					},
+					signal,
+				})
+				switch (event?.type) {
+					case "session.status_running":
+						return "running"
+					case "session.status_idle":
+						return event.stop_reason.type === "requires_action" ? "waiting" : "idle"
+					case "session.status_terminated":
+						return "terminated"
+					case "session.archived":
+						return "archived"
+					default:
+						return "starting"
+				}
+			},
+			catch: collectionError,
+		}),
+	)
+}
+
+class RefreshStatus extends Command.Service<RefreshStatus>()("dashboard/RefreshRunSessionStatus", {
+	args: SessionKey,
+	invalidates: (args) => [ReadRunSessionStatus.entry(args)],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
 const target = ({ id, run }: { readonly id: string; readonly run: string }) => {
 	const number = readAutomationRunNumber(run)
 	return number === undefined ? undefined : { id, run: number }
@@ -53,6 +131,16 @@ export const AutomationRun = Html.component({
 			dropPrevious: true,
 		},
 		run: { query: GetAutomationRun, args: ({ props }) => target(props), dropPrevious: true },
+		sessionStatus: {
+			query: ReadRunSessionStatus,
+			args: ({ queries }) => {
+				const run = valueOf(queries.run)
+				return run?.status === "started" && run.session_id !== null
+					? { sessionId: run.session_id }
+					: undefined
+			},
+			dropPrevious: true,
+		},
 		agent: {
 			query: GetAgent,
 			args: ({ queries }) => valueOf(queries.run)?.agent,
@@ -62,7 +150,29 @@ export const AutomationRun = Html.component({
 })
 	.make({
 		init: () => null,
+		subscriptions: ({ queries }) => {
+			const sessionId = valueOf(queries.run)?.session_id ?? undefined
+			const status = valueOf(queries.sessionStatus)
+			return [
+				sessionId !== undefined &&
+					(status === "starting" || status === "running" || status === "waiting") &&
+					errorOf(queries.sessionStatus) === undefined &&
+					Subscription.make("run-session-status", sessionId, () =>
+						Stream.tick("5 seconds").pipe(
+							Stream.drop(1),
+							Stream.filter(() => document.visibilityState === "visible"),
+							Stream.as(Message.RefreshStatus()),
+						),
+					),
+			]
+		},
 		update: {
+			RefreshStatus: ($) => {
+				const sessionId = valueOf($.queries.run)?.session_id ?? undefined
+				return sessionId === undefined || $.queries.sessionStatus.waiting
+					? $.model
+					: $.run(RefreshStatus.make({ sessionId }))
+			},
 			Link: ($, { href }) => $.run(Navigate.make({ href })),
 			Retry: ($) => {
 				const args = target($.props)
@@ -76,6 +186,8 @@ export const AutomationRun = Html.component({
 			const automation = valueOf(h.queries.automation)
 			const run = valueOf(h.queries.run)
 			const agent = valueOf(h.queries.agent)
+			const status = valueOf(h.queries.sessionStatus)
+			const statusError = errorOf(h.queries.sessionStatus)
 			const problem = errorOf(h.queries.run)
 			const go = (href: string) => Message.Link({ href })
 			const link = (href: string, text: string) =>
@@ -142,6 +254,31 @@ export const AutomationRun = Html.component({
 											: ["Scheduled for ", time(run.trigger.scheduled_at)],
 									),
 									...Description(h, "Recorded", [time(run.created_at)]),
+									...(session === undefined
+										? []
+										: Description(h, "Session status", [
+												h.div
+													.attrs({
+														role: "group",
+														"aria-label": "Session status",
+														...sx(styles.status),
+													})
+													.children(
+														h.span
+															.attr("role", "status")
+															.children(
+																statusError !== undefined
+																	? "Status unavailable"
+																	: status === undefined
+																		? "Checking…"
+																		: Chip(h, statusBadge[status][0], statusBadge[status][1]),
+															),
+														Button(h, { size: "sm", variant: "ghost" })
+															.disabled(h.queries.sessionStatus.waiting)
+															.on("click", Message.RefreshStatus())
+															.children("Refresh status"),
+													),
+											])),
 									...Description(h, "Agent", [
 										link(
 											hrefWith(`/agents/${encodeURIComponent(run.agent.id)}`, {
@@ -161,5 +298,7 @@ export const AutomationRun = Html.component({
 			GetAutomationRun.layer,
 			GetAgent.layer,
 			ReloadRun.layer,
+			ReadRunSessionStatus.layer,
+			RefreshStatus.layer,
 		]),
 	)
