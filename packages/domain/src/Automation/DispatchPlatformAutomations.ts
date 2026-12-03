@@ -87,12 +87,12 @@ export const makePlatformAutomationDispatch = (listing: ListingStore["Service"])
 			return firing
 		})
 
-		const readSubscriber = Effect.fn(function* (id: AutomationId) {
+		const readSubscriber = Effect.fn(function* (id: AutomationId, revision: number) {
 			const ref = Automation.ref(id)
-			return (
-				Option.getOrNull(yield* views.get(ref)) ??
-				(yield* views.waitFor(ref, { id }, platformViewWait))
-			)
+			const projected = Option.getOrNull(yield* views.get(ref))
+			return projected !== null && projected.revision >= revision
+				? projected
+				: yield* views.waitFor(ref, { id, revision: { gte: revision } }, platformViewWait)
 		})
 
 		return Effect.fn(function* (event: WebhookEventPublication, originSessionId?: string) {
@@ -139,21 +139,22 @@ export const makePlatformAutomationDispatch = (listing: ListingStore["Service"])
 						if (next === null) {
 							return
 						}
-						const subscriber = yield* Effect.result(readSubscriber(id))
+						const committed = yield* automations.get(id)
+						if (committed.status !== "active" || capacityOf(committed) !== AUTOMATION_CAPACITY) {
+							return
+						}
+						const subscriber = yield* Effect.result(readSubscriber(id, committed.revision))
 						if (Result.isFailure(subscriber)) {
 							return subscriber.failure
 						}
 						const target = subscriber.success
-						if (target?.status !== "active") {
+						if (target === null) {
 							return
 						}
 						const trigger = decodePlatformAutomationConfig(target.platform_triggers).find(
 							(candidate) => candidate.event === event.event_type,
 						)
-						if (
-							trigger === undefined ||
-							capacityOf(yield* automations.get(id)) !== AUTOMATION_CAPACITY
-						) {
+						if (trigger === undefined) {
 							return
 						}
 						const key = triggerDedupeKey(trigger.dedupe, body)

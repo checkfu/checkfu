@@ -1509,16 +1509,6 @@ it(
 					expect([racing.status, healthy.status]).toEqual([201, 201])
 					const views = yield* AutomationView
 					const reference = Automation.ref(AutomationId.make(racing.body.id))
-					const stale = yield* views.get(reference).pipe(Effect.orDie)
-					expect(Option.isSome(stale)).toBe(true)
-					const updated = yield* call<AutomationBody>(
-						apiFetch,
-						"POST",
-						`/v1/automations/${racing.body.id}`,
-						{ description: "Edited while the event is being dispatched." },
-					)
-					expect(updated.status).toBe(200)
-					expect(updated.body.revision).toBeGreaterThan(racing.body.revision)
 					const listing = makeListingStoreMemory()
 					yield* listing.record(
 						[racing.body.id, healthy.body.id].map((id, index) => ({
@@ -1541,14 +1531,41 @@ it(
 						occurred_at: now,
 					} as const
 					const dispatch = makePlatformAutomationDispatch(inventory)
+					const viewRead = yield* Deferred.make<void>()
+					const editCommitted = yield* Deferred.make<void>()
 					const lagging = yield* dispatch.pipe(
 						Effect.provideService(AutomationView, {
 							...views,
 							get: (target, options) =>
-								target.id === reference.id ? Effect.succeed(stale) : views.get(target, options),
+								views
+									.get(target, options)
+									.pipe(
+										Effect.tap(() =>
+											target.id === reference.id
+												? Deferred.succeed(viewRead, undefined).pipe(
+														Effect.andThen(Deferred.await(editCommitted)),
+													)
+												: Effect.void,
+										),
+									),
 						}),
 					)
-					const failure = yield* lagging(publication).pipe(Effect.flip, Effect.orDie)
+					const delivering = yield* lagging(publication).pipe(
+						Effect.flip,
+						Effect.orDie,
+						Effect.forkScoped,
+					)
+					yield* Deferred.await(viewRead)
+					const updated = yield* call<AutomationBody>(
+						apiFetch,
+						"POST",
+						`/v1/automations/${racing.body.id}`,
+						{ description: "Edited while the event is being dispatched." },
+					)
+					expect(updated.status).toBe(200)
+					expect(updated.body.revision).toBeGreaterThan(racing.body.revision)
+					yield* Deferred.succeed(editCommitted, undefined)
+					const failure = yield* Fiber.join(delivering)
 					expect(failure).toMatchObject({ _tag: "AutomationRevisionConflict" })
 					const automations = yield* Automation
 					const runCount = (id: string) =>
@@ -1587,6 +1604,88 @@ it(
 					yield* projecting(later).pipe(Effect.orDie)
 					expect(yield* runCount(racing.body.id)).toBe(2)
 					expect(yield* runCount(healthy.body.id)).toBe(2)
+				}),
+			platform,
+		)
+	},
+)
+
+it(
+	"dispatches platform events using the committed subscription and pause state",
+	{ timeout: 60_000 },
+	() => {
+		const now = Date.parse(NOW)
+		const platform = InMemory.make({ now: () => now })
+		return run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const { agentId, environmentId } = yield* prerequisites(apiFetch)
+					const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						name: "Changing subscriber",
+						agent: agentId,
+						environment_id: environmentId,
+						initial_events: message("Observe."),
+						start: "finish",
+						nodes: { finish: { type: "end", result: "Delivered" } },
+					})
+					expect(saved.status).toBe(201)
+					const id = AutomationId.make(saved.body.id)
+					const path = `/v1/automations/${id}`
+					const ref = Automation.ref(id)
+					const views = yield* AutomationView
+					const unsubscribed = yield* views.get(ref).pipe(Effect.orDie)
+					const listing = makeListingStoreMemory()
+					yield* listing.record([
+						{ kind: "automation", id, created_at: now, agent_id: null, status: LISTED },
+					])
+					const dispatchAgainst = (snapshot: typeof unsubscribed, delivery: string) =>
+						Effect.gen(function* () {
+							const dispatch = yield* makePlatformAutomationDispatch(listing).pipe(
+								Effect.provideService(AutomationView, {
+									...views,
+									get: (target, options) =>
+										target.id === id ? Effect.succeed(snapshot) : views.get(target, options),
+								}),
+							)
+							yield* dispatch({
+								event_id: delivery,
+								event_type: "memory_store.created",
+								resource_type: "memory_store",
+								resource_id: "mem_changing_subscriber",
+								occurred_at: now,
+							}).pipe(Effect.orDie)
+						})
+
+					const updated = yield* call<AutomationBody>(apiFetch, "POST", path, {
+						platform_triggers: [{ event: "memory_store.created" }],
+					})
+					expect(updated.status).toBe(200)
+					const subscribed = yield* views.get(ref).pipe(Effect.orDie)
+					const automations = yield* Automation
+					yield* dispatchAgainst(unsubscribed, "evt_new_subscription")
+					expect((yield* automations.get(id)).runs).toBe(1)
+
+					expect((yield* call(apiFetch, "POST", `${path}/pause`)).status).toBe(200)
+					const paused = yield* views.get(ref).pipe(Effect.orDie)
+					expect(paused).toMatchObject({
+						value: { status: "paused", revision: updated.body.revision },
+					})
+					yield* dispatchAgainst(subscribed, "evt_paused_subscription")
+					expect((yield* automations.get(id)).runs).toBe(1)
+					expect((yield* call(apiFetch, "POST", `${path}/unpause`)).status).toBe(200)
+					yield* dispatchAgainst(paused, "evt_resumed_subscription")
+					expect((yield* automations.get(id)).runs).toBe(2)
+
+					expect((yield* call(apiFetch, "POST", path, { platform_triggers: [] })).status).toBe(200)
+					yield* dispatchAgainst(subscribed, "evt_removed_subscription")
+					expect((yield* automations.get(id)).runs).toBe(2)
+					const history = yield* settledRuns(apiFetch, id, 2)
+					expect(history.body).toMatchObject({
+						data: [
+							{ run: 1, status: "succeeded", trigger: { type: "platform" } },
+							{ run: 2, status: "succeeded", trigger: { type: "platform" } },
+						],
+					})
 				}),
 			platform,
 		)
