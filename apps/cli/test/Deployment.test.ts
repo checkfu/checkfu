@@ -652,6 +652,78 @@ describe("managed deployment lifecycle", () => {
 		}
 	})
 
+	it.each([
+		{ stage: "qa", candidate: { ...source(second), nativeImage: image("e") } },
+		{ stage: "QA", candidate: { ...source(first), image: image("c"), nativeImage: image("e") } },
+	])("prints a recovery command for $stage while live is active", async ({ stage, candidate }) => {
+		const directory = await temporary()
+		const f = await fixture()
+		const deploy = (stage: string) =>
+			prepareManaged(directory, { operation: "deploy", stage }, f.options, signal())
+		const named = await deploy(stage)
+		await applyRevision(named)
+		const live = await deploy("live")
+		await applyRevision(live)
+		f.next(candidate.revision)
+		await beginApply((await deploy(stage)).dataRoot, candidate)
+
+		const files = [
+			join(directory, "deploy", "active.json"),
+			join(named.dataRoot, ".checkfu", "revision.json"),
+			join(live.dataRoot, ".checkfu", "revision.json"),
+		]
+		const snapshot = () => Promise.all(files.map((file) => readFile(file, "utf8")))
+		const before = await snapshot()
+		expect(JSON.parse(before[0] ?? "")).toEqual({ stage: "live" })
+		expect(await readRevisions(named.dataRoot)).toEqual({ applied: source(first), candidate })
+		expect(await readRevisions(live.dataRoot)).toEqual({ applied: source(first), candidate: null })
+		const reads = [...f.calls]
+
+		const refused = await prepareManaged(
+			directory,
+			{ operation: "destroy", stage },
+			f.options,
+			signal(),
+		).catch((error: unknown) => error)
+		expect(await snapshot()).toEqual(before)
+		expect(f.calls).toEqual(reads)
+		if (!(refused instanceof Error)) {
+			throw new Error("Expected the pending deployment to prevent destroy.")
+		}
+		expect(refused.message).toContain(
+			`An apply from source ${candidate.revision} may have changed this stage.`,
+		)
+		expect(refused.message).not.toContain(named.dataRoot)
+		expect(refused.message).not.toContain("~")
+		const command = refused.message.match(/`checkfu deploy --stage ([a-z0-9_-]+)`/iu)
+		expect(command?.[0]).toBe(`\`checkfu deploy --stage ${stage}\``)
+		const retryStage = command?.[1]
+		if (retryStage === undefined) {
+			throw new Error("The refusal did not name a stage to retry.")
+		}
+		f.next("d".repeat(40))
+		const retry = await prepareManaged(
+			directory,
+			{ operation: "deploy", stage: retryStage },
+			{
+				...f.options,
+				distribution: {
+					...f.distribution,
+					release: async () => {
+						throw new Error("Recovery must use the recorded source.")
+					},
+				},
+			},
+			signal(),
+		)
+		expect(retry).toMatchObject({ stage, dataRoot: named.dataRoot, ...candidate })
+		await expect(beginApply(named.dataRoot, source("d".repeat(40)))).rejects.toThrow(
+			"Run `checkfu deploy --stage <name>` with this deployment's stage name",
+		)
+		expect(await snapshot()).toEqual(before)
+		expect(f.calls).toEqual(reads)
+	})
+
 	it("recovers a first partial deployment from its candidate source and image", async () => {
 		const directory = await temporary()
 		const f = await fixture()
@@ -930,7 +1002,7 @@ describe("deployment downloads", () => {
 		})
 		await expect(distribution.latest(signal())).rejects.toMatchObject({
 			exitCode: 7,
-			message: expect.stringContaining("retry checkfu deploy"),
+			message: expect.stringContaining("retry the original command with the same options"),
 		})
 		await expect(distribution.source(first, signal())).rejects.toMatchObject({
 			exitCode: 7,
@@ -939,19 +1011,37 @@ describe("deployment downloads", () => {
 	})
 	it.each([
 		{ name: "the default release", selection: {}, path: "/releases/latest" },
-		{ name: "a tagged release", selection: { release: "v1.2.3" }, path: "/releases/tags/v1.2.3" },
+		{
+			name: "a tagged release",
+			selection: { release: "v1.2.3", stage: "qa" },
+			path: "/releases/tags/v1.2.3",
+		},
 		{
 			name: "the edge branch",
-			selection: { edge: true, stage: "development" },
+			selection: { edge: true, stage: "qa" },
 			path: "/git/ref/heads/main",
 		},
 	])(
-		"returns a transient failure for $name when lookup loses its connection",
+		"preserves the original command for $name when lookup loses its connection",
 		async ({ selection, path }) => {
 			const f = await fixture()
 			const secret = "fixture_release_read_token"
 			for (const disconnect of ["before headers", "while reading the response"]) {
 				const directory = await temporary()
+				const base = join(directory, "deploy")
+				const activeFile = join(base, "active.json")
+				const live = join(base, "stages", "live")
+				await mkdir(base)
+				await writeFile(activeFile, JSON.stringify({ stage: "live" }))
+				if ("stage" in selection) {
+					await beginApply(live, source(first))
+				}
+				const snapshot = async () => ({
+					entries: (await readdir(base, { recursive: true })).toSorted(),
+					active: await readFile(activeFile, "utf8"),
+					live: await readRevisions(live),
+				})
+				const before = await snapshot()
 				const calls: Array<string> = []
 				const distribution = makeGithubDistribution(async (input) => {
 					calls.push(new URL(String(input)).pathname)
@@ -964,7 +1054,7 @@ describe("deployment downloads", () => {
 					)
 				}, secret)
 				const resolver = makeManagedResolver({ ...f.options, distribution })
-				await expect(
+				const run = () =>
 					Effect.runPromise(
 						resolver({ operation: "deploy", ...selection }).pipe(
 							Effect.scoped,
@@ -973,14 +1063,17 @@ describe("deployment downloads", () => {
 								ConfigProvider.layer(ConfigProvider.fromUnknown({ CHECKFU_CONFIG_DIR: directory })),
 							]),
 						),
-					),
-				).rejects.toMatchObject({
+					)
+				const host = path.startsWith("/releases/") ? "the Checkfu release" : "origin/main"
+				const expected = {
 					exitCode: 7,
-					message: expect.stringMatching(
-						/^Could not fetch (?:the Checkfu release|origin\/main)\. Check your connection and retry checkfu deploy\.$/u,
-					),
-				})
-				expect(calls).toEqual([`/repos/checkfu/checkfu${path}`])
+					message: `Could not fetch ${host}. Check your connection and retry the original command with the same options.`,
+				}
+				await expect(run()).rejects.toMatchObject(expected)
+				expect(await snapshot()).toEqual(before)
+				await expect(run()).rejects.toMatchObject(expected)
+				expect(await snapshot()).toEqual(before)
+				expect(calls).toEqual(Array.from({ length: 2 }, () => `/repos/checkfu/checkfu${path}`))
 			}
 			expect(f.calls).toEqual([])
 		},
