@@ -722,6 +722,9 @@ export const makePiDurableTestLayer = (
 			write: async (path: string, content: string) => {
 				await served.writeFile?.(memoryRel(path), new Blob([content]).stream(), {})
 			},
+			mkdir: async (path: string, recursive = false) => {
+				await served.mkdir?.(memoryRel(path), { recursive })
+			},
 			remove: async (path: string, recursive = false) => {
 				await served.rm?.(memoryRel(path), { recursive })
 			},
