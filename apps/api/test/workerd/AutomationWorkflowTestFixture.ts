@@ -37,7 +37,7 @@ export const automationWorkflowTestFixture = (
 	let environmentId: string
 	const start = async (stage?: string, signal?: AbortSignal) => {
 		worker = await startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", stage, {
-			signal,
+			...(signal === undefined ? {} : { signal }),
 			fixture: {
 				config: `apps/api/test/workerd/${stack}.stack.ts`,
 				stack,
