@@ -2,6 +2,7 @@ import type { JsonSession, JsonSessionEvent, SessionMessagePreview } from "@chec
 import { Command, Query, UiSchema } from "@effect/ui"
 import { Effect, Option, Queue, Schema, Stream } from "effect"
 import { sessionDetails } from "../session-details-api.ts"
+import type { JsonSessionOutputs } from "../session-details-api.ts"
 import { checkfu } from "../api.ts"
 import { EventBatch } from "../event-tail.ts"
 import { watchSessionActivity } from "../session-live.ts"
@@ -11,6 +12,28 @@ import { SessionsChanged } from "./SessionCache.ts"
 export const SessionKey = { sessionId: Schema.String }
 export const SessionOutputsChanged = Query.Tag("dashboard/SessionOutputsChanged")
 export const SessionUsageChanged = Query.Tag("dashboard/SessionUsageChanged")
+export const LatestOutputs = Schema.declare<JsonSessionOutputs>(
+	(value): value is JsonSessionOutputs =>
+		typeof value === "object" &&
+		value !== null &&
+		"type" in value &&
+		value.type === "session_outputs",
+)
+
+export class ReadOutputs extends Query.Service<ReadOutputs>()("dashboard/ReadOutputs", {
+	args: SessionKey,
+	success: LatestOutputs,
+	error: CollectionError,
+	staleTime: 0,
+	tags: [SessionOutputsChanged],
+}) {
+	static readonly layer = this.toLayer(({ sessionId }) =>
+		Effect.tryPromise({
+			try: (signal) => sessionDetails.outputs(sessionId, signal),
+			catch: collectionError,
+		}),
+	)
+}
 // The SDK fetch client already returns the wire types. Keep the ISO dates and the
 // input objects intact so the same values can feed the transcript and trace export.
 export const SessionSnapshot = Schema.declare<JsonSession>(
