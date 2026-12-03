@@ -4096,10 +4096,10 @@ describe("credentialed approvals across a Worker restart", () => {
 		const environment = await createResource("/v1/environments", {
 			name: "Bound approval workspace",
 		})
-		const vault = await createResource("/v1/vaults", { display_name: "Bound approval accounts" })
-		const credentials = `/v1/vaults/${vault.id}/credentials`
-		const createCredential = (token: string) =>
-			createResource(credentials, {
+		const createAccount = async (name: string, token: string) => {
+			const vault = await createResource("/v1/vaults", { display_name: name })
+			const credentials = `/v1/vaults/${vault.id}/credentials`
+			const credential = await createResource(credentials, {
 				auth: {
 					type: "static_secret",
 					scope: { match: "exact", targets: [mcp.url] },
@@ -4107,8 +4107,11 @@ describe("credentialed approvals across a Worker restart", () => {
 					token,
 				},
 			})
-		const retained = await createCredential(retainedToken)
-		const revoked = await createCredential(revokedToken)
+			return { vaultId: vault.id, credentialId: credential.id }
+		}
+		const retained = await createAccount("Retained connection", retainedToken)
+		const revoked = await createAccount("Archived connection", revokedToken)
+		const vaultIds = [retained.vaultId, revoked.vaultId]
 
 		for (const harness of AGENT_HARNESSES) {
 			const agent = await createResource<{ readonly id: string; readonly version: number }>(
@@ -4127,12 +4130,12 @@ describe("credentialed approvals across a Worker restart", () => {
 					],
 				},
 			)
-			const park = async (credentialId: string) => {
+			const park = async ({ vaultId, credentialId }: typeof retained) => {
 				const binding = { mcp_server_name: "restart", credential_id: credentialId }
 				const session = await createResource("/v1/sessions", {
 					agent: { type: "agent", id: agent.id, version: agent.version },
 					environment_id: environment.id,
-					vault_ids: [vault.id],
+					vault_ids: vaultIds,
 					mcp_server_credentials: [binding],
 				})
 				const approval = await parkRestartApproval(harness, session.id)
@@ -4141,12 +4144,12 @@ describe("credentialed approvals across a Worker restart", () => {
 					body: {
 						agent: { id: agent.id, version: agent.version },
 						environment_id: environment.id,
-						mcp_server_credentials: [{ ...binding, vault_id: vault.id }],
+						mcp_server_credentials: [{ ...binding, vault_id: vaultId }],
 					},
 				})
 				return approval
 			}
-			parked.set(harness, { retained: await park(retained.id), revoked: await park(revoked.id) })
+			parked.set(harness, { retained: await park(retained), revoked: await park(revoked) })
 		}
 
 		assert.ok(mcp.lists.includes(retainedToken), "The retained credential must discover tools.")
@@ -4155,7 +4158,10 @@ describe("credentialed approvals across a Worker restart", () => {
 			"The archived credential must first discover tools.",
 		)
 		assert.equal(mcp.calls.length, 0, "No tool may execute before confirmation.")
-		const archived = await apiJson(`${credentials}/${revoked.id}/archive`, { method: "POST" })
+		const archived = await apiJson(
+			`/v1/vaults/${revoked.vaultId}/credentials/${revoked.credentialId}/archive`,
+			{ method: "POST" },
+		)
 		assert.equal(archived.status, 200, "The credential archive must commit before restart.")
 		revokedRequests = mcp.tokens.filter((token) => token === revokedToken).length
 		const stage = worker.stage
