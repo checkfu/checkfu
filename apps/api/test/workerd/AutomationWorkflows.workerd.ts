@@ -7,8 +7,9 @@ import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import { startAlchemyDev, stripAnsi, userMessage } from "./WorkerdStack.ts"
 
-const start = (stage?: string) =>
+const start = (stage?: string, signal?: AbortSignal) =>
 	startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", stage, {
+		signal,
 		fixture: {
 			config: "apps/api/test/workerd/AutomationWorkflowFixture.stack.ts",
 			stack: "AutomationWorkflowFixture",
@@ -298,7 +299,7 @@ describe("automation workflows through native Workers", () => {
 			await worker.crash()
 			expect(Date.now()).toBeLessThan(due)
 			await sleep(due - Date.now() + 100, undefined, { signal })
-			worker = await start(stage)
+			worker = await start(stage, signal)
 
 			const { id } = created.body
 			const completed = {
@@ -321,9 +322,10 @@ describe("automation workflows through native Workers", () => {
 		},
 	)
 
+	// The fixture startup can take six minutes, in addition to the alarm and HTTP waits.
 	it(
 		"keeps a capacity-delayed one-time firing across a Worker restart",
-		{ timeout: 240_000, tags: ["acceptance", "workflow-schedule-capacity-restart"] },
+		{ timeout: 540_000, tags: ["acceptance", "workflow-schedule-capacity-restart"] },
 		async ({ signal }) => {
 			const created = await apiJson<{ readonly id: string }>("/v1/automations", {
 				method: "POST",
@@ -394,7 +396,7 @@ describe("automation workflows through native Workers", () => {
 			await worker.crash()
 			expect(Date.now()).toBeLessThan(retry)
 			await sleep(retry - Date.now() + 100, undefined, { signal })
-			worker = await start(stage)
+			worker = await start(stage, signal)
 
 			const completed = {
 				run: MAX_AUTOMATION_INFLIGHT_RUNS + 1,
@@ -444,7 +446,7 @@ describe("automation workflows through native Workers", () => {
 			await expect.poll(readChild, { timeout: 30_000 }).toMatchObject(waiting)
 			const stage = worker.stage
 			await worker.crash()
-			worker = await start(stage)
+			worker = await start(stage, signal)
 			expect(await readChild()).toMatchObject(waiting)
 			expect(await apiJson(`${parentPath}/cancel`, { method: "POST" })).toMatchObject({
 				status: 200,
