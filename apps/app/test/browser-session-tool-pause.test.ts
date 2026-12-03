@@ -84,6 +84,7 @@ it.skipIf(!required && !chrome)(
 						await reload()
 						await see("Waiting on you")
 						expect(await read()).not.toContain(preamble)
+						expect(await read()).not.toContain("Turn 1 ended")
 						await typeInto("Result", result)
 						await click("Send result")
 						await see(reply)
@@ -125,8 +126,10 @@ it.skipIf(!required && !chrome)(
 						])
 						await reload()
 						await see(reply)
+						await see("Turn 1 ended")
 						const saved = await read()
 						expect(saved.split(reply)).toHaveLength(2)
+						expect(saved.split("Turn 1 ended")).toHaveLength(2)
 						expect(saved).not.toContain(preamble)
 						expect(saved).not.toContain("Waiting on you")
 					}),

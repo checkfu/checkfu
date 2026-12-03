@@ -149,7 +149,10 @@ it.skipIf(!required && !chrome)(
 													const actions = [...(transcript?.querySelectorAll('button') ?? [])]
 														.filter(button => button.textContent.trim() === "View files");
 													const action = actions[0];
-													if (actions.length !== 1 || action.closest('li') !== transcript.lastElementChild
+											const latestReply = [...(transcript?.children ?? [])].findLast(
+												row => row.querySelector('p')?.textContent.trim() === "Agent",
+											);
+											if (actions.length !== 1 || action.closest('li') !== latestReply
 												|| !action.closest('li').innerText.includes("Saved.")) return false;
 													action.focus();
 													return document.activeElement === action;

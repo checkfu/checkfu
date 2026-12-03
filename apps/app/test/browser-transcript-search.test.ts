@@ -11,8 +11,11 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"finds and navigates saved messages before and after loading older history in Chrome",
-	{ timeout: 75_000, tags: ["acceptance", "browser-transcript-search"] },
+	"finds saved messages and shows matching turn timings as earlier history loads",
+	{
+		timeout: 75_000,
+		tags: ["acceptance", "browser-transcript-search", "browser-transcript-timing"],
+	},
 	async () => {
 		assert.ok(chrome)
 		const model = "search-fixture"
@@ -64,6 +67,12 @@ it.skipIf(!required && !chrome)(
 						],
 					})
 					const { data } = await owner.sessions.events.list(session.id, { limit: 100 })
+					const turnDuration = (turn: number) => {
+						const start = data.find((e) => e.type === "session.status_running" && e.turn === turn)
+						const stop = data.find((e) => e.type === "session.status_idle" && e.turn === turn)
+						assert.ok(start?.processed_at && stop?.processed_at)
+						return `PT${(Date.parse(stop.processed_at) - Date.parse(start.processed_at)) / 1000}S`
+					}
 					const lastPrompt = data.find(
 						(e) => e.type === "user.message" && e.content[0]?.text === newer,
 					)
@@ -125,6 +134,12 @@ it.skipIf(!required && !chrome)(
 									"focus on the opened transcript search",
 								)
 							}
+							const displayedDuration = (turn: number) =>
+								evaluate<string | null>(`(() => {
+								const status = [...document.querySelectorAll('[aria-label="Session transcript"] li p')]
+									.find(paragraph => paragraph.textContent.startsWith('Turn ${turn} ended'));
+								return status?.querySelector('time')?.getAttribute('datetime') ?? null;
+							})()`)
 							const selected = async (count: string, text: string, speaker: "You" | "Agent") =>
 								until(
 									() =>
@@ -167,6 +182,8 @@ it.skipIf(!required && !chrome)(
 							await openSearch()
 							await send("Input.insertText", { text: "FIELD NOTES [draft]" })
 							await selected("1 of 2 matching messages", newer, "You")
+							expect(await displayedDuration(2)).toBe(turnDuration(2))
+							expect(await displayedDuration(1)).toBeNull()
 							await visible()
 							expect(
 								await evaluate<boolean>(
@@ -179,6 +196,8 @@ it.skipIf(!required && !chrome)(
 							expect(olderCursors).toEqual([])
 							await click("Load earlier messages")
 							await selected("4 of 4 matching messages", `Echo: ${newer}`, "Agent")
+							expect(await displayedDuration(1)).toBe(turnDuration(1))
+							expect(await displayedDuration(2)).toBe(turnDuration(2))
 							expect(olderCursors).toHaveLength(1)
 							await click("Next match")
 							await selected("1 of 4 matching messages", older, "You")
