@@ -502,7 +502,7 @@ export const Dashboard = Html.component({
 					case "MemoryEntry":
 						return Memory(h, {
 							key: DashboardRoute.printPath(route),
-							props: route.params,
+							props: { ...route.params, ...route.search },
 							fallback,
 						})
 					case "NewSession":

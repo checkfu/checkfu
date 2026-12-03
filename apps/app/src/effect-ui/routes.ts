@@ -83,9 +83,13 @@ export const DashboardRoute = Route.union({
 		search: { connector: Schema.optionalKey(Schema.String) },
 	}),
 	NewMemoryStore: Route.make("/memory-stores/new"),
-	MemoryStore: Route.make("/memory-stores/:store", { params: { store: Schema.String } }),
+	MemoryStore: Route.make("/memory-stores/:store", {
+		params: { store: Schema.String },
+		search: { folder: Schema.optionalKey(Schema.String) },
+	}),
 	MemoryEntry: Route.make("/memory-stores/:store/memories/:id", {
 		params: { store: Schema.String, id: Schema.String },
+		search: { folder: Schema.optionalKey(Schema.String) },
 	}),
 	Integrations: Route.make("/integrations", {
 		search: {
