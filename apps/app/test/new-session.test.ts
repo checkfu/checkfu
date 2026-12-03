@@ -493,10 +493,12 @@ describe("starting a session", () => {
 			const agentLabel = `Triage v7 (${agent.model.id})`
 			expect(within(agentPicker).getByRole("option", { name: agentLabel })).toBeTruthy()
 			expect(within(envPicker).getByRole("option", { name: "Default" })).toBeTruthy()
+			expect(agentPicker.value).toBe("")
+			expect(envPicker.value).toBe("")
 			await click(button(mounted.container, "Load more agents"))
 			await click(button(mounted.container, "Load more environments"))
-			expect(agentPicker.value).toBe("agent_first_sameend")
-			expect(envPicker.value).toBe("env_first_sameend")
+			expect(agentPicker.value).toBe("")
+			expect(envPicker.value).toBe("")
 			expect(api.started()).toEqual([])
 			expect(
 				within(agentPicker).getByRole("option", { name: `${agentLabel} · agent_first_sameend` }),
@@ -723,16 +725,12 @@ describe("switching to an agent with no MCP servers", () => {
 		api.state.others = [{ ...agent, id: "agent_plain", name: "Plain", mcp_servers: [] }]
 		api.state.failingLists.add("vlt_work")
 		const mounted = await open()
+		const agentSelect = agentField(mounted.container, "Plain")
+		await choose(agentSelect, "agent_1")
 		await check(mounted.container, "Vault vlt_work")
 		await settle()
 		expect(button(mounted.container, START).disabled).toBe(true)
 
-		const agentSelect = [...mounted.container.querySelectorAll("select")].find((select) =>
-			[...select.options].some((option) => option.textContent?.includes("Plain") === true),
-		)
-		if (agentSelect === undefined) {
-			throw new Error("No agent field.")
-		}
 		await choose(agentSelect, "agent_plain")
 		expect(mounted.container.textContent).not.toContain("Vaults")
 		expect(mounted.container.textContent).not.toContain("could not be loaded")
@@ -764,10 +762,12 @@ describe("switching between agents with MCP servers", () => {
 		const api = server()
 		api.state.others = [{ ...agent, id: "agent_second", name: "Second" }]
 		const mounted = await open()
+		const agentSelect = agentField(mounted.container, "Second")
+		await choose(agentSelect, "agent_1")
 		await check(mounted.container, "Vault vlt_work")
 		await choose(credentialSelect(mounted.container), "vcrd_work")
 
-		await choose(agentField(mounted.container, "Second"), "agent_second")
+		await choose(agentSelect, "agent_second")
 		expect(credentialSelect(mounted.container).value).toBe("")
 		await submit(mounted.container.querySelector("form"))
 		expect(api.started().map((request) => request.body)).toEqual([
