@@ -1315,6 +1315,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "Only the dashboard has browser reload and inline setup controls",
 	},
 	{
+		id: "browser-transcript-timing",
+		group: "browser",
+		file: suite.browserTranscript,
+		promise: "Read elapsed time for the corresponding turns as earlier Session history loads",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome compares both displayed durations with independent SDK reads of persisted turn start and stop events, including a turn on an earlier page.",
+		notApplicable: "This verifies how the dashboard presents the public Session events",
+	},
+	{
 		id: "browser-transcript-search",
 		group: "browser",
 		file: suite.browserTranscript,

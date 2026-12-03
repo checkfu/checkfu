@@ -8,7 +8,7 @@ import type { View } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { captureTurnOf } from "../session-live.ts"
-import { toolElapsedOf } from "../session-timing.ts"
+import { toolElapsedOf, turnElapsedOf } from "../session-timing.ts"
 import type { ToolCalls } from "../tool-calls.ts"
 
 const SessionToolCall = Component.lazy("SessionToolCall", () =>
@@ -129,7 +129,10 @@ function entry<M>(
 	h: Html.H<M>,
 	event: JsonSessionEvent,
 	calls: ToolCalls,
-	elapsed: ReadonlyMap<string, number>,
+	timing: {
+		readonly tools: ReadonlyMap<string, number>
+		readonly turns: ReadonlyMap<number, number>
+	},
 	answer: (id: string) => AnswerView<M> | undefined,
 	match: TranscriptMatch | undefined,
 ): View.Content<M> | null {
@@ -151,22 +154,40 @@ function entry<M>(
 			return h.p.attrs(sx(ui.controlHint)).children("You interrupted the turn.")
 		case "session.error":
 			return h.p.attrs(sx(ui.controlError)).children(`${event.error.type}: ${event.error.message}`)
-		case "session.status_idle":
-			if (event.stop_reason.type === "budget_reached") {
-				return h.p
-					.attrs(sx(ui.controlHint))
-					.children("This turn reached a budget limit. Review Model usage before continuing.")
+		case "session.status_idle": {
+			const reason = event.stop_reason.type
+			if (reason === "requires_action") {
+				return null
 			}
-			if (event.stop_reason.type === "budget_unavailable") {
-				return h.p
-					.attrs(sx(ui.controlHint))
-					.children("Model spend could not be confirmed. Review Model usage before continuing.")
-			}
-			return event.stop_reason.type === "end_turn" || event.stop_reason.type === "requires_action"
-				? null
-				: h.p
-						.attrs(sx(ui.controlHint))
-						.children(`Turn ended: ${event.stop_reason.type.replaceAll("_", " ")}`)
+			const elapsed = timing.turns.get(event.turn)
+			const summary = `Turn ${event.turn} ended`
+			const description =
+				reason === "budget_reached"
+					? "This turn reached a budget limit. Review Model usage before continuing."
+					: reason === "budget_unavailable"
+						? "Model spend could not be confirmed. Review Model usage before continuing."
+						: reason === "end_turn"
+							? null
+							: reason.replaceAll("_", " ")
+			return h.p
+				.attrs(sx(ui.controlHint))
+				.children(
+					summary,
+					elapsed === undefined
+						? null
+						: [
+								" · ",
+								h.time
+									.attr("datetime", `PT${elapsed / 1000}S`)
+									.children(
+										elapsed < 1000
+											? `${elapsed} ms`
+											: `${(elapsed / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} s`,
+									),
+							],
+					description === null ? null : ` · ${description}`,
+				)
+		}
 		case "session.status_terminated":
 			return h.p.attrs(sx(ui.controlHint)).children("Session terminated.")
 		case "agent.tool_use":
@@ -181,7 +202,7 @@ function entry<M>(
 				key: String(event.seq),
 				props: {
 					call,
-					elapsed: elapsed.get(call.id) ?? null,
+					elapsed: timing.tools.get(call.id) ?? null,
 					answer:
 						edit === undefined
 							? null
@@ -232,17 +253,10 @@ export function SessionTranscript<M>(
 	savedFiles: { readonly turn: number; readonly open: M } | null,
 	match?: TranscriptMatch,
 ): View.Content<M> {
-	const elapsed = toolElapsedOf(events)
+	const timing = { tools: toolElapsedOf(events), turns: turnElapsedOf(events) }
 	const filesEvent = savedFiles === null ? undefined : savedFilesEvent(events, savedFiles.turn)
 	const rows = events.flatMap((event) => {
-		const row = entry(
-			h,
-			event,
-			calls,
-			elapsed,
-			answer,
-			match?.seq === event.seq ? match : undefined,
-		)
+		const row = entry(h, event, calls, timing, answer, match?.seq === event.seq ? match : undefined)
 		const files =
 			savedFiles !== null && event === filesEvent
 				? Button(h, { variant: "outline", size: "sm" })
