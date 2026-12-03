@@ -112,7 +112,14 @@ export const makeManagedToolHost = (options: {
 					name: tool.name,
 					description: tool.description,
 					parameters: parametersOf(tool.parameters),
-					...(tool.outputSchema === undefined ? {} : { outputSchema: tool.outputSchema }),
+					...(tool.outputSchema === undefined
+						? {}
+						: {
+								outputSchema: tool.outputSchema,
+								...(tool.structuredOutputOptional === true
+									? { structuredOutputOptional: tool.structuredOutputOptional }
+									: {}),
+							}),
 				},
 				policy: {
 					name: tool.publicName,

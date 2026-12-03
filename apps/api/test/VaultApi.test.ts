@@ -155,6 +155,73 @@ describe("an API operation called with a vault credential", () => {
 		expect(sent).toHaveLength(1)
 	})
 
+	it("retains display text when a JSON response ends with an incomplete UTF-8 sequence", async () => {
+		const { fetch } = recording(
+			() =>
+				new Response(new Uint8Array([34, 65, 34, 0xe2, 0x82]), {
+					headers: { "content-type": "application/json" },
+				}),
+		)
+		const answer = decodeAnswer(
+			await makeVaultApi(holding, fetch)("vcrd_1", request("https://api.example.com/v1/items")),
+		)
+		expect(answer).toMatchObject({
+			ok: true,
+			status: 200,
+			content_type: "application/json",
+			body: '"A"�',
+		})
+		expect(answer).not.toHaveProperty("allow_structured")
+	})
+
+	it("checks the value that is visible after credential redaction", async () => {
+		const { fetch, sent } = recording(() => Response.json({ token: TOKEN }))
+		const operation = {
+			...report,
+			output_schema: {
+				type: "object",
+				properties: { token: { type: "string", pattern: "^sk_live_" } },
+				required: ["token"],
+			},
+		}
+		const answer = decodeAnswer(
+			await makeVaultApi(holding, fetch)("vcrd_1", request("https://api.example.com/v1/items")),
+		)
+		expect(outcomeOf(operation, answer)).toEqual({
+			ok: true,
+			content: [
+				{
+					type: "text",
+					text: 'HTTP 200\ncontent-type: application/json\n\n{"token":"[redacted]"}',
+				},
+			],
+			isError: false,
+		})
+		expect(sent).toHaveLength(1)
+	})
+
+	it("does not qualify a malformed JSON response when text redaction repairs its syntax", async () => {
+		const token = String.raw`\q`
+		const { fetch } = recording(
+			() =>
+				new Response(String.raw`{"name":"\q"}`, {
+					headers: { "content-type": "application/json" },
+				}),
+		)
+		const call = makeVaultApi(custodyOf({ vcrd_1: { auth, token } }), fetch)
+		const answer = decodeAnswer(await call("vcrd_1", request("https://api.example.com/v1/items")))
+		expect(outcomeOf({ ...report, output_schema: { type: "object" } }, answer)).toEqual({
+			ok: true,
+			content: [
+				{
+					type: "text",
+					text: 'HTTP 200\ncontent-type: application/json\n\n{"name":"[redacted]"}',
+				},
+			],
+			isError: false,
+		})
+	})
+
 	it("refuses an address outside the credential's scope before sending anything", async () => {
 		const { sent, fetch } = recording()
 		const call = makeVaultApi(holding, fetch)
@@ -310,6 +377,7 @@ describe("an API answer given to the model", () => {
 				content_type: "application/json",
 				location: null,
 				body: '{"error":"gone"}',
+				allow_structured: true,
 			}),
 		).toEqual({
 			ok: true,
@@ -328,6 +396,7 @@ describe("an API answer given to the model", () => {
 				content_type: "application/json",
 				location: null,
 				body: '{"id":"1"}',
+				allow_structured: true,
 			}),
 		).toMatchObject({ ok: true, structuredContent: { id: "1" }, isError: false })
 	})

@@ -1,6 +1,5 @@
 import * as Effect from "effect/Effect"
 import * as Semaphore from "effect/Semaphore"
-import { renderToolSample } from "@earendil-works/pi-codemode/declarations"
 import { Workspace, isWorkspaceError } from "@cloudflare/computer"
 import type { WorkspaceRuntimeLoader, WorkspaceRuntimeValue } from "@cloudflare/computer"
 import { CodemodeBackend } from "@cloudflare/computer/backends/codemode"
@@ -9,6 +8,7 @@ import { MAX_STORE_TOTAL_CHARS, MAX_STORE_VALUE_CHARS } from "@earendil-works/pi
 import { parseCodemodeSource } from "@earendil-works/pi-codemode/source"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import { scriptToolSample } from "../Pi/PiToolSchema.ts"
 import { SCRIPT_DEADLINE, SCRIPT_LIMITS } from "../Workspace/CodeModeLimits.ts"
 import { toolParameters } from "../Workspace/WorkspaceTools.ts"
 import type { WorkspaceTool, WorkspaceToolCall } from "../Workspace/WorkspaceTools.ts"
@@ -60,7 +60,10 @@ interface Config {
 const scriptStoreKey = "harness-codemode-store"
 
 const describeTool = (tool: HarnessToolDeclaration) =>
-	renderToolSample({ ...tool, inputSchema: tool.parameters }, { inputMaxChars: 2000 })
+	scriptToolSample(
+		{ ...tool, inputSchema: tool.parameters },
+		{ inputMaxChars: 2000, structuredOutputOptional: tool.structuredOutputOptional === true },
+	)
 
 const searchTools = (available: ScriptTools, query: string, limit: number) => {
 	const words = query.trim().toLowerCase().split(/\s+/u)

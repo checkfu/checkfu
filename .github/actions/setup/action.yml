@@ -53,6 +53,11 @@ runs:
             pin: manifest.workspaces.catalog["@alchemy.run/domain"],
             sha256: "c3a0477a02002f5570cd2350a0374b8b8aa387c99f615a9142c07f91f5642a21",
           },
+          {
+            dependency: "@earendil-works/pi-durable",
+            pin: manifest.workspaces.catalog["@earendil-works/pi-durable"],
+            sha256: "2586517767fdae78dbe406efe3f0c09514dc527dcd830c49082bbe96585ee4c0",
+          },
         ].map(({ dependency, pin, sha256 }) => ({
           id: `${dependency}@${pin}`,
           file: `${encode(dependency)}@${encode(pin)}.patch`,

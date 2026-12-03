@@ -84,6 +84,36 @@ describe("importOpenApi", () => {
 		}),
 	)
 
+	it.effect(
+		"keeps an operation usable when its JSON success responses have different schemas",
+		() =>
+			Effect.gen(function* () {
+				const imported = yield* importOpenApi(
+					document({
+						"/report": {
+							post: {
+								operationId: "startReport",
+								responses: {
+									"200": {
+										description: "Report",
+										content: { "application/json": { schema: { type: "object" } } },
+									},
+									"202": {
+										description: "Job number",
+										content: { "application/json": { schema: { type: "integer" } } },
+									},
+								},
+							},
+						},
+					}),
+				)
+				expect(imported.skipped).toEqual([])
+				expect(imported.operations.map(({ name, output_schema }) => [name, output_schema])).toEqual(
+					[["startReport", undefined]],
+				)
+			}),
+	)
+
 	it.effect("bounds reachable definitions and repeated compiled schemas", () =>
 		Effect.gen(function* () {
 			const response = (name: string) => ({
