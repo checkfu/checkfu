@@ -12,7 +12,7 @@ import type {
 } from "@checkfu/sdk/CustomHarness"
 import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import type { ModelRequestUsage, SessionUsage } from "@checkfu/sdk/ModelUsageLedger"
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
 import { removeCrashedRuntimes } from "./CrashedRuntimes.ts"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
@@ -3931,15 +3931,15 @@ const parkRestartApproval = async (
 		body: { events: [userMessage(restartedApprovalPrompt(harness))] },
 	})
 	expect(sent.status).toBe(200)
-	await expect
-		.poll(
-			async () =>
-				(await listAllEvents(sessionId)).findLast(({ type }) => type === "session.status_idle")
-					?.stop_reason?.type,
-			{ timeout: 45_000, message: `Wait for ${harness} approval` },
-		)
-		.toBe("requires_action")
-	const events = await listAllEvents(sessionId)
+	const events = await vi.waitFor(
+		async () => {
+			const events = await listAllEvents(sessionId)
+			const idle = events.findLast(({ type }) => type === "session.status_idle")
+			assert.equal(idle?.stop_reason?.type, "requires_action", `Wait for ${harness} approval`)
+			return events
+		},
+		{ timeout: 45_000, interval: 150 },
+	)
 	const call = events.find(({ type, name }) => type === "agent.mcp_tool_use" && name === "echo")
 	if (call?.tool_use_id === undefined) {
 		throw new Error(`The ${harness} output has no pending approval.`)
