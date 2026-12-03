@@ -23,10 +23,8 @@ import { AUTOMATION_CAPACITY } from "@checkfu/domain/Automation/AutomationCapaci
 import { AutomationCapacityScope } from "./AutomationCapacityScope.ts"
 import { AutomationRunView } from "@checkfu/domain/Automation/AutomationRunView.view"
 import { pendingRun, pendingRunNumbers } from "@checkfu/domain/Automation/AutomationRunLedger"
-import {
-	AutomationRunControl,
-	executionDeadlineReached,
-} from "@checkfu/domain/Automation/AutomationRunControl.aggregate"
+import { AutomationRunControl } from "@checkfu/domain/Automation/AutomationRunControl.aggregate"
+import { automationWaitDeadline } from "@checkfu/domain/Automation/AutomationRunDeadline"
 import { RequestAutomationRunCancellation } from "@checkfu/domain/Automation/AutomationRunLifecycle.command"
 import { makeAutomationRunProgressReader } from "@checkfu/domain/Automation/AutomationRunProgress.view"
 import { ResolveAutomationRunWait } from "@checkfu/domain/Automation/AutomationRunWait.command"
@@ -968,7 +966,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 								...(wait.visit === undefined ? {} : { visit: wait.visit }),
 								kind: wait.kind,
 								message: wait.message,
-								expires_at: DateTime.makeUnsafe(wait.deadline),
+								expires_at: DateTime.makeUnsafe(
+									automationWaitDeadline(wait.deadline, control.execution_deadline),
+								),
 							},
 						}),
 			}
@@ -984,8 +984,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				wait.token === undefined ||
 				resolution !== null ||
 				cancellation_requested === true ||
-				executionDeadlineReached(execution_deadline, now) ||
-				now >= wait.deadline
+				now >= automationWaitDeadline(wait.deadline, execution_deadline)
 			) {
 				return yield* reject(409, "This run has no active signal token.")
 			}

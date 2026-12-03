@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { DEFAULT_AUTOMATION_RUN_DEADLINE_SECONDS } from "@checkfu/domain/Automation/AutomationRunDeadline"
 import { Checkfu } from "@checkfu/sdk"
 import { AutomationId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
@@ -384,6 +385,7 @@ it.skipIf(!required && !chrome)(
 											review: {
 												type: "approve",
 												message: "Approve the issue assignment",
+												timeout: 2 * DEFAULT_AUTOMATION_RUN_DEADLINE_SECONDS,
 												then: { approved: "done", declined: "agent", timed_out: null },
 											},
 											done: { type: "end", result: "Approved: {{trigger.body.subject}}" },
@@ -393,6 +395,7 @@ it.skipIf(!required && !chrome)(
 									{ idempotencyKey: "automation-approval-inbox-browser" },
 								),
 							)
+							const requestedAt = Date.now()
 							const waiting = await client.automations.runWithInput(review.id, {
 								input: { subject: "Issue assignment" },
 							})
@@ -403,6 +406,19 @@ it.skipIf(!required && !chrome)(
 									),
 								"recording the workflow approval",
 							)
+							await send("Page.navigate", {
+								url: new URL(`/automations/${review.id}/runs/${waiting.run}`, origin).href,
+							})
+							const expiresAt = await until(
+								() =>
+									evaluate<string | undefined>(
+										`document.querySelector('[aria-label="Run details"] p time')?.dateTime`,
+									),
+								"the approval deadline in run details",
+							)
+							const runDeadlineMs = DEFAULT_AUTOMATION_RUN_DEADLINE_SECONDS * 1000
+							expect(Date.parse(expiresAt)).toBeGreaterThanOrEqual(requestedAt + runDeadlineMs)
+							expect(Date.parse(expiresAt)).toBeLessThanOrEqual(Date.now() + runDeadlineMs)
 							await send("Page.navigate", { url: new URL("/automations/approvals", origin).href })
 							try {
 								await see("Approve the issue assignment")

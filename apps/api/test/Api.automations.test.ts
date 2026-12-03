@@ -530,7 +530,11 @@ it(
 					)
 					expect(pending.body).toMatchObject({
 						status: "waiting",
-						wait: { node: "hold", kind: "delay" },
+						wait: {
+							node: "hold",
+							kind: "delay",
+							expires_at: DateTime.formatIso(DateTime.makeUnsafe(now + 1000)),
+						},
 					})
 					yield* platform.control.drain
 					now += 1001
@@ -2208,9 +2212,31 @@ it("expires the entire run while it is waiting for a signal", { timeout: 60_000 
 				)
 				const path = `/v1/automation_runs/${queued.body.id}`
 				yield* runtime.control.drain
-				expect((yield* call<RunBody>(apiFetch, "GET", path)).body).toMatchObject({
+				const waiting = {
+					id: queued.body.id,
 					status: "waiting",
-				})
+					wait: {
+						node: "await_input",
+						kind: "signal",
+						expires_at: DateTime.formatIso(DateTime.makeUnsafe(now + 2000)),
+					},
+				}
+				const runs = `/v1/automations/${saved.body.id}/runs`
+				for (const runPath of [path, `${runs}/${queued.body.run}`]) {
+					expect(yield* call(apiFetch, "GET", runPath)).toMatchObject({
+						status: 200,
+						body: waiting,
+					})
+				}
+				for (const historyPath of [
+					`${runs}?status=waiting`,
+					`/v1/automation_runs?automation_id=${saved.body.id}&status=waiting`,
+				]) {
+					expect(yield* call(apiFetch, "GET", historyPath)).toMatchObject({
+						status: 200,
+						body: { data: [waiting] },
+					})
+				}
 				const secret = yield* call<{ readonly node: string; readonly token: string }>(
 					apiFetch,
 					"GET",

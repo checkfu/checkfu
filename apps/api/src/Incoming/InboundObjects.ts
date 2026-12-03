@@ -1,6 +1,7 @@
 import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
 import { automationRunId } from "@checkfu/domain/Automation/Automation.id"
 import { AutomationRunControl } from "@checkfu/domain/Automation/AutomationRunControl.aggregate"
+import { automationWaitDeadline } from "@checkfu/domain/Automation/AutomationRunDeadline"
 import { AutomationRunView } from "@checkfu/domain/Automation/AutomationRunView.view"
 import { AutomationView } from "@checkfu/domain/Automation/AutomationView.view"
 import { RunAutomation } from "@checkfu/domain/Automation/RunAutomation.command"
@@ -302,15 +303,14 @@ const inboundObject = Effect.gen(function* () {
 		binding: Extract<Binding, { type: "discord" }>,
 		run: RunRef,
 	) {
-		const { wait, stop, cancellation_requested, resolution } = yield* controls.get(
-			automationRunId(targetAutomationId(binding), run.number),
-		)
+		const { wait, stop, cancellation_requested, resolution, execution_deadline } =
+			yield* controls.get(automationRunId(targetAutomationId(binding), run.number))
 		if (
 			wait?.kind !== "approval" ||
 			stop !== undefined ||
 			cancellation_requested === true ||
 			resolution !== null ||
-			wait.deadline <= (yield* Clock.currentTimeMillis)
+			automationWaitDeadline(wait.deadline, execution_deadline) <= (yield* Clock.currentTimeMillis)
 		) {
 			return null
 		}

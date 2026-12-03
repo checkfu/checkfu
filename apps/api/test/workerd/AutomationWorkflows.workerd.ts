@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises"
+import { DEFAULT_AUTOMATION_RUN_DEADLINE_SECONDS } from "@checkfu/domain/Automation/AutomationRunDeadline"
 import type { CreateAutomationBody, TestAutomationBody } from "@checkfu/sdk/Api"
 import { MAX_AUTOMATION_INFLIGHT_RUNS } from "@checkfu/sdk/Schemas"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
@@ -28,6 +29,7 @@ const reviewGraph = {
 		review: {
 			type: "approve",
 			message: "Review the request",
+			timeout: 2 * DEFAULT_AUTOMATION_RUN_DEADLINE_SECONDS,
 			then: { approved: "done", declined: null, timed_out: null },
 		},
 		done: { type: "end" },
@@ -160,13 +162,22 @@ describe("automation workflows through native Workers", () => {
 							})
 						const child = await create(workflow(`Review ${surface}`, reviewGraph))
 						const parent = await create(workflow(`Delegate ${surface}`, delegationGraph(child)))
+						const requestedAt = Date.now()
 						const active = await (mcp?.runWorkflow(parent, input) ??
 							client.runWorkflow(transport, parent, input))
-						const childRun = () => apiJson(`/v1/automations/${child}/runs/1`)
+						const childRun = () =>
+							apiJson<{ readonly wait?: { readonly expires_at: string } }>(
+								`/v1/automations/${child}/runs/1`,
+							)
 						await expect.poll(childRun, { timeout: 30_000 }).toMatchObject({
 							status: 200,
 							body: { status: "waiting", parent_run_id: active.id },
 						})
+						const approval = await childRun()
+						const expiresAt = Date.parse(approval.body.wait?.expires_at ?? "")
+						const runDeadlineMs = DEFAULT_AUTOMATION_RUN_DEADLINE_SECONDS * 1000
+						expect(expiresAt).toBeGreaterThanOrEqual(requestedAt + runDeadlineMs)
+						expect(expiresAt).toBeLessThanOrEqual(Date.now() + runDeadlineMs)
 						expect(
 							await (mcp?.cancelWorkflow(active.id) ?? client.cancelWorkflow(transport, active.id)),
 						).toMatchObject({ resolution: "cancelled" })
