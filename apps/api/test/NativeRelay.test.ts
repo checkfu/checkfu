@@ -1,12 +1,22 @@
 import { providerModelPrice } from "../src/Harness/ProviderModelUsage.ts"
-import { NATIVE_RELAY_ORIGIN, nativeToolAliases } from "@checkfu/native-harness/protocol"
+import {
+	NATIVE_RELAY_ORIGIN,
+	NativeStepResult,
+	VendorHarness,
+	encodeNativeStepResult,
+	nativeToolAliases,
+} from "@checkfu/native-harness/protocol"
 import type { NativeStepRequest } from "@checkfu/native-harness/protocol"
-import type * as Schema from "effect/Schema"
-import { expect, it, vi } from "vitest"
+import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
+import * as Schema from "effect/Schema"
+import { assert, expect, it, vi } from "vitest"
 import { makeDocumentsSqlite } from "../src/ArtifactData/ArtifactDatabaseMemory.ts"
+import { openNativeHarness } from "../src/Harness/Native/NativeHarness.ts"
 import { makeNativeRelay } from "../src/Harness/Native/NativeRelay.ts"
 import { makeTurnPreviews } from "../src/Harness/TurnPreviews.ts"
 import { modelEventId } from "@checkfu/domain/Session/Session.id"
+
+const frame = (value: Schema.JsonObject) => `data: ${JSON.stringify(value)}\n\n`
 
 const memoryKv = () => {
 	const values = new Map<string, unknown>()
@@ -51,7 +61,6 @@ it.each([
 		})
 		const text = "The reply is complete."
 		const trailingText = " Still writing."
-		const frame = (value: Schema.JsonObject) => `data: ${JSON.stringify(value)}\n\n`
 		const first = frame({ choices: [{ index: 0, delta: { content: text }, finish_reason: null }] })
 		const choice =
 			ending === "tool call" ? "tool_calls" : ending === "refusal" ? "content_filter" : "stop"
@@ -163,6 +172,155 @@ it.each([
 			lease.close()
 			closePreview()
 		}
+	},
+)
+
+const atLimit = "x".repeat(MAX_MESSAGE_TEXT_LENGTH)
+
+it.each([
+	["empty", "", "", "", false],
+	["at the limit", atLimit, atLimit, atLimit, false],
+	["large", atLimit + "x".repeat(100_000), atLimit, atLimit, true],
+	["split pair", atLimit.slice(1) + "😀tail", atLimit.slice(1), atLimit.slice(1), true],
+	["different preview", atLimit + "tail", atLimit, "Different.", true],
+] as const)(
+	"settles the same native reply before and after wire bounding (%s)",
+	async (_, text, visible, preview, truncated) => {
+		const session = "sess_00000000000000000000000000000000"
+		const startedAt = 1000
+		const first = {
+			operationId: "turn:1",
+			turn: 1,
+			provider: "fixture",
+			modelId: "fixture/model",
+			system: null,
+			text: "Reply.",
+			unpublishedOperationIds: [],
+		}
+		const codec = Schema.fromJsonString(NativeStepResult)
+		const decode = Schema.decodeUnknownSync(codec)
+		const wire =
+			frame({ choices: [{ index: 0, delta: { content: preview }, finish_reason: null }] }) +
+			frame({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] }) +
+			frame({ choices: [], usage: { prompt_tokens: 5, completion_tokens: 3 } }) +
+			"data: [DONE]\n\n"
+		const tool = {
+			name: "read_note",
+			description: "Read the note.",
+			parameters: { type: "object" },
+		} as const
+		const toolCall = { type: "tool_call", id: "call_1", name: tool.name, arguments: {} } as const
+		const run = async (encode: (result: NativeStepResult) => string) => {
+			const signal = AbortSignal.timeout(10_000)
+			const publish = vi.fn()
+			const previews = makeTurnPreviews(session, publish)
+			const closePreview = previews.start(first.operationId, 1, 1, signal)
+			const storage = {
+				kv: memoryKv(),
+				sql: { exec: () => [] },
+				transactionSync: <A>(action: () => A) => action(),
+				sync: async () => {},
+				setAlarm: async () => {},
+			}
+			const settle = vi.fn(async () => {})
+			const relay = makeNativeRelay({ session, storage, record: { begin: async () => {}, settle } })
+			const call = vi.fn(async () => ({
+				kind: "result" as const,
+				result: { content: [{ type: "text" as const, text: "Found." }], isError: false },
+			}))
+			const send = vi.fn(async (step: NativeStepRequest) => {
+				if (step.results.length === 0) {
+					return decode(encode(toolCall))
+				}
+				const response = await relay.fetch(
+					new Request(`${NATIVE_RELAY_ORIGIN}/v1/chat/completions`, {
+						method: "POST",
+						headers: { authorization: `Bearer ${step.relayToken}` },
+						body: JSON.stringify({
+							model: first.modelId,
+							messages: [{ role: "user", content: first.text }],
+							stream: true,
+						}),
+					}),
+				)
+				if (response.status !== 200) {
+					throw new Error(`Unexpected upstream stream status ${response.status}`)
+				}
+				await response.text()
+				return decode(encode({ type: "reply", text }))
+			})
+			const driver = openNativeHarness({
+				harness: VendorHarness.literals[0],
+				binding: {
+					format: "chat-completions",
+					provider: "openrouter",
+					model: first.modelId,
+					endpoint: new URL("https://provider.test/v1/chat/completions"),
+					headers: {},
+					fetch: async () =>
+						new Response(wire, { headers: { "content-type": "text/event-stream" } }),
+				},
+				pricing: providerModelPrice("openrouter", first.modelId),
+				send,
+				ctx: { id: { name: session }, storage } as unknown as Parameters<
+					typeof openNativeHarness
+				>[0]["ctx"],
+				first,
+				tools: { list: async () => [tool], call },
+				startPreview: () => previews.response(first.operationId, startedAt),
+				relay,
+				history: () => [],
+				restoreWorkspace: () => {},
+			})
+			try {
+				const result = await driver.settle(first, signal)
+				assert(result?.ok === true, JSON.stringify(result))
+				const { text: settledText, ...receipt } = result.reply
+				if (receipt.response_started_at !== undefined) {
+					const previewId = modelEventId(
+						session,
+						first.turn,
+						receipt.response_started_at,
+						"agent.message",
+					)
+					expect(publish).toHaveBeenNthCalledWith(1, {
+						request: { turn: first.turn, segment: 1 },
+						offset: 0,
+						event: { type: "event_start", event: { type: "agent.message", id: previewId } },
+					})
+				}
+				expect(settledText === visible).toBe(true)
+				expect(receipt).toEqual({
+					...(preview !== "" && preview === visible ? { response_started_at: startedAt } : {}),
+					thinking: null,
+					...(truncated ? { truncated: true } : {}),
+					input_tokens: 5,
+					output_tokens: 3,
+					stop_reason: { type: "end_turn" },
+				})
+				expect(await driver.settle(first, signal)).toEqual(result)
+				expect(send).toHaveBeenCalledTimes(2)
+				expect(send.mock.calls[1]?.[0].results).toEqual([
+					{ id: toolCall.id, name: tool.name, arguments: {}, text: "Found.", isError: false },
+				])
+				expect(call).toHaveBeenCalledTimes(1)
+				expect(settle).toHaveBeenCalledExactlyOnceWith(
+					expect.objectContaining({
+						usage_known: true,
+						input_tokens: 5,
+						output_tokens: 3,
+					}),
+				)
+			} finally {
+				closePreview()
+			}
+		}
+		await run(Schema.encodeSync(codec))
+		await run((result) => {
+			const encoded = encodeNativeStepResult(result)
+			assert(encoded._tag === "Success", "The native step must encode.")
+			return encoded.value
+		})
 	},
 )
 
