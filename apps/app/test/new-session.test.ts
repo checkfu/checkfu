@@ -1462,12 +1462,16 @@ it.each(["deleted", "archived"] as const)(
 			await vi.waitFor(() => chosenMount(mounted.container, notes.id), { timeout: 5000 }),
 			notes.id,
 		)
-		expect(button(mounted.container, START).disabled).toBe(false)
+		await vi.waitFor(() => expect(button(mounted.container, START).disabled).toBe(false))
 		api.state.memoryStores = []
 		api.state.existing.memoryStores = state === "deleted" ? [] : [{ ...notes, archived_at: AT }]
 		await refreshFromVisibility()
 		expect(chosenMount(mounted.container, notes.id).value).toBe(notes.id)
-		expect(mounted.container.textContent).toContain("The store you chose is no longer available.")
+		await vi.waitFor(() =>
+			expect(mounted.container.textContent).toContain(
+				"The store you chose is no longer available.",
+			),
+		)
 		expect(button(mounted.container, START).disabled).toBe(true)
 		await submit(mounted.container.querySelector("form"))
 		expect(api.started()).toEqual([])
