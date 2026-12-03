@@ -557,12 +557,17 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "oauth-request-dispatch",
-		expectedCases: 35,
-		requiredClauses: ["shared-refresh", "late-revocation", "tool-call-no-replay"],
+		expectedCases: 36,
+		requiredClauses: [
+			"shared-refresh",
+			"concurrent-tool-refresh",
+			"late-revocation",
+			"tool-call-no-replay",
+		],
 		group: "api",
 		file: suite.oauthDispatch,
 		promise:
-			"Share rotating refreshes, discard late tokens after revocation and never replay an ambiguous tool call",
+			"Share one rotating refresh across concurrent tool calls, discard late tokens after revocation and never replay an ambiguous tool call",
 		surfaces: [],
 		boundary:
 			"production grant resolver, actual MCP client and local HTTP server; pinned OAuth SDK with a controlled authorization-server HTTP boundary",

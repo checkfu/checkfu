@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
+import * as Schema from "effect/Schema"
 import { makeOAuthCredentials } from "../src/Connection/OAuthCredentials.ts"
 import { makeOAuthGrantStore } from "../src/Connection/OAuthGrantStore.ts"
 import { makeSecretCustody } from "../src/Connection/SecretCustody.ts"
@@ -8,7 +9,7 @@ import { makeVaultMcp } from "../src/Connection/VaultMcp.ts"
 import { makeVaultApi } from "../src/Connection/VaultApi.ts"
 import { makeMachineFetch } from "../src/Connection/MachineFetch.ts"
 import { makeMcpCaller } from "../src/Pi/PiMcpCaller.ts"
-import { mcpCallScope } from "../src/Pi/PiMcpTypes.ts"
+import { mcpCallScope, McpListOutcome } from "../src/Pi/PiMcpTypes.ts"
 import { CREDENTIAL_HEADER } from "../src/Workspace/MachineCredentials.ts"
 import { oauthEndpoint, oauthFetch } from "../src/Connection/OAuthHttp.ts"
 
@@ -60,6 +61,7 @@ const fixture = (
 		readonly fetch?: typeof fetch
 		readonly live?: () => Promise<boolean>
 		readonly expires?: number | null
+		readonly now?: () => number
 		readonly refresh?: string | null
 		readonly legacy?: boolean
 	} = {},
@@ -96,7 +98,7 @@ const fixture = (
 			sent.push(new Request(input, init))
 			return options.fetch === undefined ? Response.json(reply) : options.fetch(input, init)
 		}) as typeof fetch,
-		now: () => 2000,
+		now: options.now ?? (() => 2000),
 		live: options.live ?? (async () => true),
 		retain: (promise: Promise<void>) => {
 			retained.push(promise)
@@ -282,6 +284,96 @@ describe(
 			expect(
 				upstream.authorizations.every((value) => value === `Bearer ${reply.access_token}`),
 			).toBe(true)
+		})
+
+		it("uses one rotating refresh for concurrent MCP tool calls after access expires", async ({
+			task,
+		}) => {
+			Object.assign(task.meta, { contractClause: "concurrent-tool-refresh" })
+			let now = 2000
+			const expires = 3000
+			const oldBearer = `Bearer ${original.access_token}`
+			const freshBearer = `Bearer ${reply.access_token}`
+			const upstream = await startScriptedMcpServer({
+				authorize: (authorization) => authorization === (now < expires ? oldBearer : freshBearer),
+			})
+			closing.push(() => upstream.close())
+			const issuerReply = deferred<Response>()
+			const f = fixture({ now: () => now, expires, fetch: () => issuerReply.promise })
+			let expiredResolves = 0
+			const vault = makeVaultMcp(
+				f.custody,
+				(input, init) => fetch(new Request(upstream.url, new Request(input, init))),
+				(...args) => {
+					if (now >= expires) {
+						expiredResolves++
+					}
+					return f.credentials.resolve(...args)
+				},
+			)
+			closing.push(() => vault.drop())
+			const decodeList = Schema.decodeUnknownSync(McpListOutcome)
+			const sessions = ["reading", "notes"] as const
+			const discovered = await Promise.all(
+				sessions.map(async (session) => {
+					const result = decodeList(await vault.list(credential, session, server, 100_000, session))
+					const tool = result.ok ? result.tools?.find(({ name }) => name === "echo") : undefined
+					if (tool === undefined) {
+						throw new Error(
+							`The ${session} session did not discover echo: ${JSON.stringify(result)}`,
+						)
+					}
+					return { session, tool }
+				}),
+			)
+			expect(f.sent).toHaveLength(0)
+			expect(upstream.authorizations).toContain(oldBearer)
+			now = expires
+			const expiredToken = await fetch(upstream.url, {
+				method: "POST",
+				headers: { authorization: oldBearer, "content-type": "application/json" },
+				body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+			})
+			expect(expiredToken.status).toBe(401)
+			const requestsBeforeRefresh = upstream.authorizations.length
+			const pending = Promise.all(
+				discovered.map(({ session, tool }) =>
+					vault.call(credential, session, server, tool, { text: session }, session),
+				),
+			)
+			try {
+				await expect.poll(() => f.sent.length).toBe(1)
+				expect(expiredResolves).toBe(2)
+				expect(upstream.authorizations).toHaveLength(requestsBeforeRefresh)
+			} finally {
+				issuerReply.resolve(Response.json(reply))
+				await pending
+			}
+			const results = await pending
+			for (const [index, session] of sessions.entries()) {
+				expect(results[index]).toMatchObject({
+					ok: true,
+					isError: false,
+					content: [
+						{ type: "text", text: expect.stringMatching(new RegExp(`^echo:${session}:.+`)) },
+					],
+				})
+			}
+			expect(f.sent).toHaveLength(1)
+			expect(new URLSearchParams(await f.sent[0]!.text()).get("refresh_token")).toBe(
+				original.refresh_token,
+			)
+			expect(upstream.methods.filter((method) => method === "tools/call")).toEqual([
+				"tools/call",
+				"tools/call",
+			])
+			expect(new Set(upstream.authorizations.slice(requestsBeforeRefresh))).toEqual(
+				new Set([freshBearer]),
+			)
+			expect(f.grants.read(credential)).toMatchObject({
+				type: "held",
+				grant: { access_token: reply.access_token, refresh_token: reply.refresh_token },
+			})
 		})
 
 		it("checks a resolved lease at the actual MCP fetch boundary after owner revocation", async () => {

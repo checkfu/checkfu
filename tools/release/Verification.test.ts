@@ -573,7 +573,12 @@ it("requires the named OAuth dispatch guarantees alongside the case count", () =
 		return matrix(source, [input]).cases.find(({ id }) => id === "oauth-request-dispatch")?.status
 	}
 	const expected = journeys.find(({ id }) => id === "oauth-request-dispatch")?.expectedCases ?? 0
-	const required = ["shared-refresh", "late-revocation", "tool-call-no-replay"]
+	const required = [
+		"shared-refresh",
+		"concurrent-tool-refresh",
+		"late-revocation",
+		"tool-call-no-replay",
+	]
 	const cases = Array.from({ length: expected }, (_, index) => required[index])
 	expect(run(cases.toReversed())).toBe("passed")
 	expect(run(cases.slice(0, -1))).toBe("unverified")
