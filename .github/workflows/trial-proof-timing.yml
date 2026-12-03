@@ -1,0 +1,34 @@
+# Trial, not for merge: time each phase of the unified Checkfu proof on a hosted runner.
+name: Trial proof timing
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/trial-proof-timing.yml
+      - .github/trial/phaseprof.py
+
+permissions:
+  contents: read
+
+jobs:
+  time:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Add phase timers to the library
+        run: python3 -I .github/trial/phaseprof.py "$(realpath packages/domain/node_modules/@alchemy.run/domain)/lib"
+      - name: Run the unified proof
+        working-directory: packages/domain
+        env:
+          CHECKFU_PROVE: "1"
+        run: |
+          set -o pipefail
+          nproc
+          bun x vitest run test/Checkfu.verify.test.ts -t "proves every aggregate" --disable-console-intercept 2>&1 | tee /tmp/proof.log | grep --line-buffered -E '\[PROF\]|Test Files|Duration|FAIL|Error'
+      - if: ${{ always() }}
+        name: Phase summary
+        run: grep -E '\[PROF\]' /tmp/proof.log || tail -100 /tmp/proof.log
