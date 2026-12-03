@@ -215,6 +215,7 @@ export const FileLibrary = Html.component({
 			const file = valueOf(h.queries.file)
 			const fileError = errorOf(h.queries.file)
 			const openSession = hrefWith("/sessions/new", { file: id })
+			const createArtifact = hrefWith("/artifacts/new", { file: id })
 			const preview = valueOf(h.queries.preview)
 			const previewError = errorOf(h.queries.preview)
 			const link = (href: string, text: string) =>
@@ -290,6 +291,12 @@ export const FileLibrary = Html.component({
 														Message.Go({ href: openSession }),
 														"default",
 													).children("Use in new session"),
+													actionLink(
+														h,
+														createArtifact,
+														Message.Go({ href: createArtifact }),
+														"outline",
+													).children("Create artifact"),
 													h.a
 														.attrs({
 															...sx(ui.link),

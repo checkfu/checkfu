@@ -72,6 +72,9 @@ const VaultDetail = Component.lazy("VaultDetail", () =>
 const FileLibrary = Component.lazy("FileLibrary", () =>
 	import("../pages/FileLibrary.ts").then(({ FileLibrary }) => FileLibrary),
 )
+const NewArtifact = Component.lazy("NewArtifact", () =>
+	import("../pages/NewArtifact.ts").then(({ NewArtifact }) => NewArtifact),
+)
 
 const ArtifactOutlet = Component.lazy("ArtifactOutlet", () =>
 	import("../pages/Artifact.ts").then(({ ArtifactOutlet }) => ArtifactOutlet),
@@ -451,6 +454,8 @@ export const Dashboard = Html.component({
 						})
 					case "Files":
 						return FileLibrary(h, { props: route.search, fallback })
+					case "NewArtifact":
+						return NewArtifact(h, { key: route.search.file ?? "", props: route.search, fallback })
 					case "ArtifactDetail":
 						return null
 					case "NewAgent":
