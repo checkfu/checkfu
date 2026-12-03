@@ -1,8 +1,10 @@
+import type { ConsistencyTimeout, WaitTimeout } from "@alchemy.run/domain"
 import { AutomationPlatformTrigger } from "@checkfu/sdk/Schemas"
 import * as Data from "effect/Data"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import type { ListingStore } from "../Listing/ListingStore.ts"
 import { Session } from "../Session/Session.aggregate.ts"
@@ -23,7 +25,7 @@ import { FirePlatformAutomation } from "./RunAutomation.command.ts"
 import type { AutomationRevisionConflict } from "./UpdateAutomation.command.ts"
 
 const isPlatformEvent = Schema.is(AutomationPlatformTrigger.fields.event)
-const platformOriginWait = { timeout: "5 seconds" } as const
+const platformViewWait = { timeout: "5 seconds" } as const
 
 class PlatformAutomationOriginUnavailable extends Data.TaggedError(
 	"PlatformAutomationOriginUnavailable",
@@ -45,7 +47,7 @@ export const makePlatformAutomationDispatch = (listing: ListingStore["Service"])
 				const ref = Session.ref(SessionId.make(sessionId))
 				const session =
 					Option.getOrNull(yield* sessions.get(ref)) ??
-					(yield* sessions.waitFor(ref, { id: ref.id }, platformOriginWait))
+					(yield* sessions.waitFor(ref, { id: ref.id }, platformViewWait))
 				if (session === null) {
 					return yield* new PlatformAutomationOriginUnavailable({
 						message: `Platform event is missing the source Session ${sessionId}.`,
@@ -74,7 +76,7 @@ export const makePlatformAutomationDispatch = (listing: ListingStore["Service"])
 					.pipe(Effect.map(({ entries }) => entries[0]?.event))
 			let firing = yield* read()
 			if (firing === undefined) {
-				yield* views.waitFor(ref, { runs: { gte: run } }, platformOriginWait)
+				yield* views.waitFor(ref, { runs: { gte: run } }, platformViewWait)
 				firing = yield* read()
 			}
 			if (firing?._tag !== "automation.fired") {
@@ -83,6 +85,14 @@ export const makePlatformAutomationDispatch = (listing: ListingStore["Service"])
 				})
 			}
 			return firing
+		})
+
+		const readSubscriber = Effect.fn(function* (id: AutomationId) {
+			const ref = Automation.ref(id)
+			return (
+				Option.getOrNull(yield* views.get(ref)) ??
+				(yield* views.waitFor(ref, { id }, platformViewWait))
+			)
 		})
 
 		return Effect.fn(function* (event: WebhookEventPublication, originSessionId?: string) {
@@ -104,7 +114,7 @@ export const makePlatformAutomationDispatch = (listing: ListingStore["Service"])
 			}
 			const delivery = { source: "platform", event: event.event_type, body: JSON.stringify(body) }
 			let after: string | undefined
-			let revisionConflict: AutomationRevisionConflict | undefined
+			let retry: AutomationRevisionConflict | ConsistencyTimeout | WaitTimeout | undefined
 			do {
 				const page = yield* listing.page(
 					{
@@ -116,7 +126,7 @@ export const makePlatformAutomationDispatch = (listing: ListingStore["Service"])
 					},
 					{ after, take: MAX_LIVE_AUTOMATIONS },
 				)
-				const conflicts = yield* Effect.forEach(
+				const retries = yield* Effect.forEach(
 					page.entries,
 					Effect.fn(function* ({ id: raw }) {
 						const id = AutomationId.make(raw)
@@ -129,7 +139,11 @@ export const makePlatformAutomationDispatch = (listing: ListingStore["Service"])
 						if (next === null) {
 							return
 						}
-						const target = Option.getOrNull(yield* views.get(Automation.ref(id)))
+						const subscriber = yield* Effect.result(readSubscriber(id))
+						if (Result.isFailure(subscriber)) {
+							return subscriber.failure
+						}
+						const target = subscriber.success
 						if (target?.status !== "active") {
 							return
 						}
@@ -168,12 +182,12 @@ export const makePlatformAutomationDispatch = (listing: ListingStore["Service"])
 					}),
 					{ concurrency: 4 },
 				)
-				revisionConflict ??= conflicts.find((conflict) => conflict !== undefined)
+				retry ??= retries.find((failure) => failure !== undefined)
 				after = page.cursor ?? undefined
 			} while (after !== undefined)
-			// A retry rechecks the edited subscriber. Already delivered runs keep their command IDs.
-			if (revisionConflict !== undefined) {
-				return yield* revisionConflict
+			// A retry rechecks subscriber views. Already delivered runs keep their command IDs.
+			if (retry !== undefined) {
+				return yield* retry
 			}
 		})
 	})

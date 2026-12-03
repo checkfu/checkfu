@@ -1485,7 +1485,7 @@ it(
 )
 
 it(
-	"delivers a platform event past a stale subscriber and safely retries it",
+	"delivers a platform event past subscribers with a stale or missing view and safely retries",
 	{ timeout: 60_000 },
 	() => {
 		const now = Date.parse(NOW)
@@ -1559,6 +1559,34 @@ it(
 					yield* (yield* dispatch)(publication).pipe(Effect.orDie)
 					expect(yield* runCount(racing.body.id)).toBe(1)
 					expect(yield* runCount(healthy.body.id)).toBe(1)
+
+					let catchUpTimedOut = false
+					const projecting = yield* dispatch.pipe(
+						Effect.provideService(AutomationView, {
+							...views,
+							get: (target, options) =>
+								target.id === reference.id ? Effect.succeedNone : views.get(target, options),
+							waitFor: (target, where, options) =>
+								Effect.suspend(() => {
+									if (target.id !== reference.id || catchUpTimedOut) {
+										return views.waitFor(target, where, options)
+									}
+									catchUpTimedOut = true
+									return Effect.fail(
+										new Domain.WaitTimeout({ view: "AutomationView", key: target.id }),
+									)
+								}),
+						}),
+					)
+					const later = { ...publication, event_id: "evt_memory_store_created_missing_subscriber" }
+					const attempt = yield* projecting(later).pipe(Effect.result)
+					expect(yield* runCount(racing.body.id)).toBe(1)
+					expect(yield* runCount(healthy.body.id)).toBe(2)
+					expect(attempt).toMatchObject({ _tag: "Failure", failure: { _tag: "WaitTimeout" } })
+
+					yield* projecting(later).pipe(Effect.orDie)
+					expect(yield* runCount(racing.body.id)).toBe(2)
+					expect(yield* runCount(healthy.body.id)).toBe(2)
 				}),
 			platform,
 		)
