@@ -45,7 +45,10 @@ import {
 } from "@checkfu/domain/Automation/Automation.id"
 import { FireAutomation } from "@checkfu/domain/Automation/FireAutomation.command"
 import { AutomationFired, RunAutomation } from "@checkfu/domain/Automation/RunAutomation.command"
-import { AutomationRunCompleted } from "@checkfu/domain/Automation/RouteAutomationRun.command"
+import {
+	AutomationRunCompleted,
+	RouteAutomationRun,
+} from "@checkfu/domain/Automation/RouteAutomationRun.command"
 import { MAX_AUTOMATION_INFLIGHT_RUNS } from "@checkfu/sdk/Schemas"
 import type { AutomationGraph, AutomationRunStep } from "@checkfu/sdk/Schemas"
 import { OpenAutomationSession } from "@checkfu/domain/Automation/OpenAutomationSession.command"
@@ -119,6 +122,7 @@ interface RunBody {
 	readonly session_id: string | null
 	readonly error: { readonly type: string; readonly message: string } | null
 	readonly created_at?: string
+	readonly result?: string
 	readonly steps?: ReadonlyArray<AutomationRunStep>
 }
 
@@ -1041,8 +1045,9 @@ it("finishes later firings while an earlier approval is waiting", { timeout: 60_
 it(
 	"passes typed input to a child, waits for its result, and stops a cycle",
 	{ timeout: 60_000 },
-	() =>
-		run((apiFetch) =>
+	() => {
+		const platform = InMemory.make({ now: () => Date.parse(NOW) })
+		const exercise = (apiFetch: ApiFetch) =>
 			Effect.gen(function* () {
 				const { agentId, environmentId } = yield* prerequisites(apiFetch)
 				const create = (name: string, graph: AutomationGraph) =>
@@ -1110,6 +1115,40 @@ it(
 					`/v1/automation_runs/${pending.body.id}/delivery`,
 				)
 				expect(captured.body).toMatchObject({ body: { value: 42 } })
+				const sibling = yield* call<RunBody>(
+					apiFetch,
+					"POST",
+					`/v1/automations/${child.body.id}/run`,
+				)
+				expect(sibling.status).toBe(201)
+				const automations = yield* Automation
+				const reported = yield* automations.send(
+					new RouteAutomationRun({
+						automation_id: AutomationId.make(child.body.id),
+						run: sibling.body.run,
+						trigger: "manual",
+						scheduled_at: null,
+						revision: child.body.revision,
+						agent_id: agentId,
+						agent_version: 1,
+						steps: "[]",
+						parent: { run_id: parentRun.body.id, activity: "child", ancestors: [] },
+						verdict: { _tag: "Completed", result: "Unrelated result" },
+					}),
+				)
+				expect(reported.events).toMatchObject([
+					{ _tag: "automation.run_completed", run: sibling.body.run },
+				])
+				yield* platform.control.drain
+				const awaitingChild = yield* call<RunBody>(
+					apiFetch,
+					"GET",
+					`/v1/automation_runs/${parentRun.body.id}`,
+				)
+				expect({
+					status: awaitingChild.body.status,
+					result: awaitingChild.body.result,
+				}).toEqual({ status: "running", result: undefined })
 				const resolved = yield* call(
 					apiFetch,
 					"POST",
@@ -1142,8 +1181,9 @@ it(
 					],
 				})
 				expect((yield* call(apiFetch, "GET", `${parentPath}/runs/3`)).status).toBe(404)
-			}),
-		),
+			})
+		return run(exercise, platform)
+	},
 )
 
 it(
