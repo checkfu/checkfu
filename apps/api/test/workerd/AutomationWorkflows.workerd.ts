@@ -1,3 +1,4 @@
+import { DEFAULT_AUTOMATION_RUN_DEADLINE_SECONDS } from "@checkfu/domain/Automation/AutomationRunDeadline"
 import type { CreateAutomationBody, TestAutomationBody } from "@checkfu/sdk/Api"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import {
