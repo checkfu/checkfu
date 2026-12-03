@@ -1,0 +1,369 @@
+import { MAX_FILE_NAME_LENGTH } from "@checkfu/sdk/Limits"
+import { DataTable, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
+import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
+import { ui } from "@checkfu/ui/layout-styles"
+import { sx } from "@checkfu/ui/sx"
+import { color, radius, space } from "@checkfu/ui/tokens.stylex"
+import { Command, Component, Query, UiSchema } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import * as stylex from "@stylexjs/stylex"
+import { Effect, Schema } from "effect"
+import { checkfu } from "../api.ts"
+import { actionLink, CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
+import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
+import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { ListSavedFiles, ReloadSavedFiles } from "../effect-ui/SavedFilesData.ts"
+import { previewKind } from "../file-preview-kind.ts"
+import { signInSearch } from "../return-to.ts"
+
+const styles = stylex.create({
+	searchBar: { alignItems: "flex-end" },
+	panelHeader: { justifyContent: "space-between" },
+	stack: { display: "flex", flexDirection: "column", gap: space.lg, minWidth: 0 },
+	row: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: space.sm },
+	search: { flex: "1 1 15rem", minWidth: 0, maxWidth: "29rem" },
+	columns: {
+		display: "grid",
+		gridTemplateColumns: {
+			default: "minmax(0, 1fr)",
+			"@media (min-width: 70rem)": "minmax(0, 1.3fr) minmax(0, 1fr)",
+		},
+		alignItems: "start",
+		gap: space.lg,
+	},
+	panel: { border: `1px solid ${color.border}`, borderRadius: radius.lg, padding: space.lg },
+	name: { overflowWrap: "anywhere" },
+	selected: { fontWeight: 600 },
+	preview: {
+		backgroundColor: color.muted,
+		borderRadius: radius.md,
+		padding: space.md,
+		overflow: "auto",
+		maxHeight: "24rem",
+		whiteSpace: "pre-wrap",
+		overflowWrap: "anywhere",
+	},
+	image: { maxWidth: "100%", maxHeight: "24rem", alignSelf: "start", objectFit: "contain" },
+})
+
+const FileKey = { id: Schema.String }
+const FilePreviewInput = Schema.Struct({
+	...FileKey,
+	content_type: Schema.String,
+	size: Schema.Int,
+})
+const FileEntry = Schema.Struct({
+	...FilePreviewInput.fields,
+	filename: Schema.String,
+	origin: Schema.Union([
+		Schema.Struct({ type: Schema.Literal("upload") }),
+		Schema.Struct({
+			type: Schema.Literal("session"),
+			session_id: Schema.String,
+			turn: Schema.Int,
+			path: Schema.String,
+		}),
+	]),
+})
+class ReadFile extends Query.Service<ReadFile>()("dashboard/FileLibrary/ReadFile", {
+	args: FileKey,
+	success: FileEntry,
+	error: CollectionError,
+	staleTime: 0,
+}) {
+	static readonly layer = this.toLayer(({ id }) =>
+		Effect.tryPromise({
+			try: (signal) => checkfu.files.retrieve(id, signal),
+			catch: collectionError,
+		}),
+	)
+}
+
+const PreviewResult = Schema.Union([
+	Schema.Struct({ kind: Schema.Literal("image"), source: Schema.String }),
+	Schema.Struct({ kind: Schema.Literal("text"), text: Schema.String, truncated: Schema.Boolean }),
+])
+class ReadPreview extends Query.Service<ReadPreview>()("dashboard/FileLibrary/ReadPreview", {
+	args: FilePreviewInput.fields,
+	success: PreviewResult,
+	error: CollectionError,
+	staleTime: 0,
+	idleTimeToLive: 0,
+}) {
+	static readonly layer = this.toLayer((file) =>
+		Effect.tryPromise({
+			try: (signal) =>
+				import("../file-preview.ts").then(({ loadFilePreview }) => loadFilePreview(file, signal)),
+			catch: collectionError,
+		}),
+	)
+}
+class RefreshFile extends Command.Service<RefreshFile>()("dashboard/FileLibrary/RefreshFile", {
+	args: FileKey,
+	invalidates: (args) => [ReadFile.entry(args)],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+class RefreshPreview extends Command.Service<RefreshPreview>()(
+	"dashboard/FileLibrary/RefreshPreview",
+	{
+		args: FilePreviewInput.fields,
+		invalidates: (args) => [ReadPreview.entry(args)],
+	},
+) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+const Message = UiSchema.TaggedEnum({
+	Go: { href: Schema.String },
+	Change: { draft: Schema.String },
+	Search: {},
+	Clear: {},
+	More: {},
+	RetryList: {},
+	RetryFile: { id: Schema.String },
+	RetryPreview: FilePreviewInput.fields,
+})
+
+type Message = typeof Message.Type
+
+const queryOf = (filename: string | undefined) =>
+	filename?.trim().slice(0, MAX_FILE_NAME_LENGTH) ?? ""
+const libraryHref = (filename: string, file?: string) =>
+	hrefWith("/files", { filename: filename || undefined, file })
+
+export const FileLibrary = Html.component({
+	name: "FileLibrary",
+	props: Schema.Struct({
+		filename: Schema.optionalKey(Schema.String),
+		file: Schema.optionalKey(Schema.String),
+	}),
+	model: Schema.Struct({ draft: Schema.NullOr(Schema.String) }),
+	message: Message,
+	restore: false,
+	queries: {
+		files: {
+			query: ListSavedFiles,
+			args: ({ props }) => ({ filename: queryOf(props.filename) }),
+			dropPrevious: true,
+		},
+		file: {
+			query: ReadFile,
+			args: ({ props }) => (props.file ? { id: props.file } : undefined),
+			dropPrevious: true,
+		},
+		preview: {
+			query: ReadPreview,
+			args: ({ queries }) => {
+				const file = valueOf(queries.file)
+				return file === undefined || previewKind(file) === undefined
+					? undefined
+					: {
+							id: file.id,
+							content_type: file.content_type,
+							size: file.size,
+						}
+			},
+			dropPrevious: true,
+		},
+	},
+})
+	.make({
+		init: () => ({ draft: null }),
+		update: {
+			Go: ($, { href }) => $.evolve({ draft: null }).run(Navigate.make({ href })),
+			Change: ($, { draft }) => $.evolve({ draft }),
+			Search: ($) =>
+				$.evolve({ draft: null }).run(
+					Navigate.make({ href: libraryHref(queryOf($.model.draft ?? $.props.filename)) }),
+				),
+			Clear: ($) => $.evolve({ draft: null }).run(Navigate.make({ href: libraryHref("") })),
+			More: ($) => $.loadMore("files"),
+			RetryList: ($) => $.run(ReloadSavedFiles.make({ filename: queryOf($.props.filename) })),
+			RetryFile: ($, args) => $.run(RefreshFile.make({ id: args.id })),
+			RetryPreview: ($, args) =>
+				$.run(
+					RefreshPreview.make({ id: args.id, size: args.size, content_type: args.content_type }),
+				),
+		},
+		view: (h, { draft }) => {
+			const filename = queryOf(h.props.filename)
+			const id = h.props.file || undefined
+			const files = valueOf(h.queries.files)
+			const listError = errorOf(h.queries.files)
+			const file = valueOf(h.queries.file)
+			const fileError = errorOf(h.queries.file)
+			const openSession = hrefWith("/sessions/new", { file: id })
+			const preview = valueOf(h.queries.preview)
+			const previewError = errorOf(h.queries.preview)
+			const link = (href: string, text: string) =>
+				routeLink(h, href, Message.Go({ href })).attrs(sx(ui.link)).children(text)
+			const errorNotice = (error: typeof CollectionError.Type, retry: Message) =>
+				Callout(h, "error", [
+					error.message,
+					" ",
+					error.signedOut
+						? link(hrefWith("/sign-in", signInSearch(libraryHref(filename, id))), "Sign in again")
+						: Button(h, { size: "sm", variant: "outline" })
+								.on("click", retry)
+								.children("Try again"),
+				])
+			const list = h.div.attrs(sx(styles.stack)).children(
+				listError === undefined ? null : errorNotice(listError, Message.RetryList()),
+				files === undefined && listError === undefined
+					? h.p.attr("role", "status").children("Loading saved Files…")
+					: null,
+				files === undefined
+					? null
+					: DataTable(h, {
+							rows: files.items,
+							rowKey: ({ id }) => id,
+							empty: filename === "" ? "No saved Files yet." : "No saved Files match your search.",
+							columns: [
+								{
+									key: "name",
+									heading: "Name",
+									cell: (row) =>
+										link(libraryHref(filename, row.id), row.name).attrs({
+											...(row.id === id ? { "aria-current": "true" } : {}),
+											...sx(styles.name, row.id === id && styles.selected),
+										}),
+								},
+								{ key: "origin", heading: "Source", cell: (row) => row.origin },
+								{ key: "size", heading: "Size", cell: (row) => `${row.size.toLocaleString()} B` },
+							],
+						}),
+				files?.more._tag === "Failed" ? errorNotice(files.more.error, Message.More()) : null,
+				files === undefined || files.more._tag === "End" || files.more._tag === "Failed"
+					? null
+					: Button(h, { variant: "outline", size: "sm" })
+							.disabled(files.more._tag === "Loading")
+							.on("click", Message.More())
+							.children("Load more Files"),
+			)
+			const panel =
+				id === undefined
+					? null
+					: h.section
+							.attrs({ "aria-label": "File details", ...sx(styles.stack, styles.panel) })
+							.children(
+								h.div
+									.attrs(sx(styles.row, styles.panelHeader))
+									.children(
+										h.h2.attrs(sx(styles.name)).children(file?.filename ?? "File details"),
+										link(libraryHref(filename), "Close details"),
+									),
+								fileError !== undefined
+									? fileError.unavailable
+										? Callout(h, "error", ["This File is no longer available."])
+										: errorNotice(fileError, Message.RetryFile({ id }))
+									: file === undefined
+										? h.p.attr("role", "status").children("Loading File…")
+										: [
+												h.div.attrs(sx(styles.row)).children(
+													actionLink(
+														h,
+														openSession,
+														Message.Go({ href: openSession }),
+														"default",
+													).children("Use in new session"),
+													h.a
+														.attrs({
+															...sx(ui.link),
+															href: `/v1/files/${encodeURIComponent(id)}/content`,
+															download: file.filename,
+														})
+														.children("Download"),
+												),
+												DescriptionList(h, [
+													...Description(h, "Size", [`${file.size.toLocaleString()} bytes`]),
+													...Description(
+														h,
+														"Source",
+														file.origin.type === "upload"
+															? ["Upload"]
+															: [
+																	link(
+																		`/sessions/${encodeURIComponent(file.origin.session_id)}`,
+																		`Session · Turn ${file.origin.turn}`,
+																	),
+																],
+													),
+												]),
+												previewKind(file) === undefined
+													? h.p.attrs(sx(ui.caption)).children("Download this file to open it.")
+													: previewError
+														? errorNotice(
+																previewError,
+																Message.RetryPreview({
+																	id,
+																	content_type: file.content_type,
+																	size: file.size,
+																}),
+															)
+														: preview === undefined
+															? h.p.attr("role", "status").children("Loading preview…")
+															: preview.kind === "image"
+																? h.img.attrs({
+																		src: preview.source,
+																		alt: file.filename,
+																		...sx(styles.image),
+																	})
+																: h.div
+																		.attrs(sx(styles.stack))
+																		.children(
+																			h.pre.attrs(sx(styles.preview)).children(preview.text),
+																			preview.truncated
+																				? h.p
+																						.attrs(sx(ui.caption))
+																						.children(
+																							"Showing the first 64 KiB. Download to see the complete file.",
+																						)
+																				: null,
+																		),
+											],
+							)
+			return h.div.attrs(sx(styles.stack)).children(
+				PageHeader(h, { title: "Files", description: "Uploads and files saved by sessions." }),
+				h.div.attrs({ role: "search", ...sx(styles.row, styles.searchBar) }).children(
+					Field(
+						h,
+						{ id: "file-library-search", label: "Filename", style: styles.search },
+						(attrs) => [
+							Input(h)
+								.attrs({
+									...attrs,
+									"aria-label": "Search saved Files",
+									maxlength: String(MAX_FILE_NAME_LENGTH),
+									type: "search",
+								})
+								.value(draft ?? filename)
+								.on("input", ({ value }) => Message.Change({ draft: value }))
+								.on(
+									"keydown",
+									({ key, composing }) =>
+										key === "Enter" && !composing ? Message.Search() : undefined,
+									{ preventDefault: true },
+								),
+						],
+					),
+					Button(h, { variant: "outline" }).on("click", Message.Search()).children("Search"),
+					filename === ""
+						? null
+						: Button(h, { variant: "ghost" }).on("click", Message.Clear()).children("Clear"),
+				),
+				h.div.attrs(sx(id !== undefined && styles.columns)).children(list, panel),
+			)
+		},
+	})
+	.pipe(
+		Component.provide([
+			ListSavedFiles.layer,
+			ReloadSavedFiles.layer,
+			ReadFile.layer,
+			ReadPreview.layer,
+			RefreshFile.layer,
+			RefreshPreview.layer,
+			Navigate.browser,
+		]),
+	)

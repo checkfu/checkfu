@@ -1267,6 +1267,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Chrome, production dashboard and HTTP handlers. Independent SDK reads check the selected File ID, exact bytes and absence of accidental writes while searching.",
 	},
 	{
+		id: "browser-file-library",
+		feature: "saved-file-search",
+		group: "browser",
+		file: suite.browserFiles,
+		promise:
+			"Find a saved File in the Files tab, preview and download it, and use it in a new Session",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome with production dashboard and HTTP handlers. The File is outside the first page. Chrome verifies the original preview and download bytes, browser Back restores the same File, and an independent Session read verifies the reused ID.",
+	},
+	{
 		id: "browser-task-start",
 		group: "browser",
 		file: suite.browser,
