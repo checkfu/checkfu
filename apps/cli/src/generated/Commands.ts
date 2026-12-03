@@ -1719,6 +1719,13 @@ const automationRunsRetrieveCommand = CommandMake(
 	CommandWithDescription(
 		"Get a run by ID. Returns 404 if unknown or unissued, or retryable 503 if no result appears after a brief wait.",
 	),
+	CommandWithExamples([
+		{
+			command:
+				'SESSION_ID=$(checkfu automation-runs retrieve --automation-run-id "$AUTOMATION_RUN_ID" --transform session_id -r)\n  checkfu sessions:outputs retrieve --session-id "$SESSION_ID"',
+			description: "Find the saved outputs for a run whose status is started",
+		},
+	]),
 )
 
 const automationsArchiveCommandSpec: GeneratedOperationDescriptor = {
@@ -2150,6 +2157,13 @@ const automationsRunCommand = CommandMake(
 	CommandWithDescription(
 		"Trigger a run, including while paused. Check the result by the queued run ID. If the run starts, it uses the returned session ID. Retrying with the same Idempotency-Key returns the same run.",
 	),
+	CommandWithExamples([
+		{
+			command:
+				'AUTOMATION_RUN_ID=$(checkfu automations run --automation-id "$AUTOMATION_ID" --idempotency-key "$AUTOMATION_RUN_KEY" --transform id -r)\n  checkfu automation-runs retrieve --automation-run-id "$AUTOMATION_RUN_ID"',
+			description: "Run with a saved retry key and check whether its Session opened",
+		},
+	]),
 )
 
 const automationsUnpauseCommandSpec: GeneratedOperationDescriptor = {
@@ -4840,6 +4854,13 @@ const sessionsOutputsRetrieveCommand = CommandMake(
 	CommandWithDescription(
 		"Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, budget_reached, budget_unavailable, or refusal, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory.",
 	),
+	CommandWithExamples([
+		{
+			command:
+				'FILE_ID=$(checkfu sessions:outputs retrieve --session-id "$SESSION_ID" --transform files.0.id -r)\n  checkfu files download --file-id "$FILE_ID" --output ./report.txt',
+			description: "Download the first file after the Session saves its outputs",
+		},
+	]),
 )
 
 const sessionsResourcesListCommandSpec: GeneratedOperationDescriptor = {
