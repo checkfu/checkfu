@@ -58,6 +58,7 @@ it(
 				config: "apps/api/test/workerd/ApiRoles.stack.ts",
 				stack: "ApiRoles",
 				worker: "ApiRoleCaller",
+				harness: true,
 			},
 		})
 		try {
