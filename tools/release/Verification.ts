@@ -1328,10 +1328,11 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "browser-file-library-upload",
 		group: "browser",
 		file: suite.browserFiles,
-		promise: "Upload a file from Files, recover a lost reply and preview the saved bytes",
+		promise:
+			"Upload a file from Files, recover a lost reply, preview it and attach it to a Session",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome file picker and production dashboard and HTTP handlers. The initial upload commits before its reply is lost. An independent SDK read confirms the retry kept one File with the original bytes and Chrome opens that exact File.",
+			"Chrome file picker and production dashboard and HTTP handlers. The initial upload commits before its reply is lost. Independent SDK reads confirm retry kept one File with the original bytes and the newly started Session mounts that exact File.",
 		notApplicable: "The other surfaces use their own file-transfer entry points",
 	},
 	{

@@ -323,7 +323,7 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
-	"uploads from the Files library and reopens one saved File after a lost reply",
+	"uploads from the Files library, recovers a lost reply, and mounts the saved File in a Session",
 	{ timeout: 60_000, tags: ["acceptance", "browser-file-library-upload"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to run the Files library upload.")
@@ -358,6 +358,15 @@ it.skipIf(!required && !chrome)(
 								return Response.json({ message: "The upload reply was lost." }, { status: 503 })
 							}
 							try {
+								await owner.waitForPending(
+									await owner.agents.create({
+										name: "Meeting notes reviewer",
+										model: "gpt-4o-mini",
+									}),
+								)
+								await owner.waitForPending(
+									await owner.environments.create({ name: "Reading workspace" }),
+								)
 								await withDashboard(loseFirstReply, (origin) =>
 									withChrome(chrome, async ({ evaluate, send }) => {
 										const click = (label: string) =>
@@ -414,6 +423,33 @@ it.skipIf(!required && !chrome)(
 											[saved.id],
 										)
 										expect(Buffer.from(await owner.files.content(saved.id))).toEqual(bytes)
+										await until(
+											() =>
+												evaluate<boolean>(`[...document.querySelectorAll("a")].some(link => {
+												if (link.textContent !== "Use in new session") return false
+												link.click()
+												return true
+											})`),
+											"the Session action for the uploaded File",
+										)
+										await until(
+											() =>
+												evaluate<boolean>(`location.pathname === "/sessions/new" &&
+												new URLSearchParams(location.search).get("file") === ${JSON.stringify(saved.id)} &&
+												document.querySelector("main")?.innerText.includes(${JSON.stringify(filename + " · read-only")})`),
+											"the uploaded File selected in Session setup",
+										)
+										await click("Start session")
+										const sessionId = await until(
+											() =>
+												evaluate<string | null>(
+													`location.pathname.match(/^\\/sessions\\/(sess_[^/]+)$/)?.[1] ?? null`,
+												),
+											"the Session started from the Files library",
+										)
+										expect((await owner.sessions.retrieve(sessionId)).resources).toEqual([
+											expect.objectContaining({ type: "file", file_id: saved.id }),
+										])
 									}),
 								)
 							} finally {
