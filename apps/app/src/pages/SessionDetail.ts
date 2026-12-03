@@ -129,6 +129,7 @@ const Message = UiSchema.TaggedEnum({
 	RetrySession: {},
 	RetryHistory: {},
 	LoadEarlier: {},
+	InspectTurn: { turn: Schema.Int },
 	ShowFiles: {},
 	ToggleFind: {},
 	SearchTranscript: { text: Schema.String },
@@ -163,6 +164,7 @@ const Model = Schema.Struct({
 	finding: Schema.Boolean,
 	search: Schema.String,
 	selectedMatch: Schema.NullOr(Schema.Int),
+	inspectedTurn: Schema.NullOr(Schema.Int),
 	draft: Schema.String,
 	sending: Schema.Boolean,
 	interrupting: Schema.Boolean,
@@ -222,6 +224,7 @@ export const SessionDetail = Html.component({
 			finding: false,
 			search: "",
 			selectedMatch: null,
+			inspectedTurn: null,
 			draft: "",
 			sending: false,
 			interrupting: false,
@@ -354,6 +357,10 @@ export const SessionDetail = Html.component({
 						: $.run(RestartSessionHistory.make({ sessionId }))
 				case "LoadEarlier":
 					return $.loadMore("history")
+				case "InspectTurn":
+					return $.evolve({
+						inspectedTurn: model.inspectedTurn === message.turn ? null : message.turn,
+					})
 				case "ShowFiles":
 					return $.run(HtmlCommand.focus(FilesPanel, () => Component.noop))
 				case "ToggleFind": {
@@ -521,6 +528,7 @@ export const SessionDetail = Html.component({
 			const more = history?.more
 			const olderError = more?._tag === "Failed" ? more.error.message : null
 			const blocked = history !== undefined && historyBlocked(history.pages)
+			const hasEarlier = more !== undefined && more._tag !== "End"
 			const details = h.props.details === true
 			const origin = sessionOrigin(h.props.from) ?? { href: "/sessions", label: "Sessions" }
 			const agentHref = hrefWith(`/agents/${encodeURIComponent(session.agent.id)}`, {
@@ -677,6 +685,14 @@ export const SessionDetail = Html.component({
 										answer,
 										savedFiles,
 										matches[index],
+										{
+											selected: model.inspectedTurn,
+											select: (turn) => Message.InspectTurn({ turn }),
+											loadEarlier: Message.LoadEarlier(),
+											hasEarlier: blocked || hasEarlier,
+											canLoadEarlier: !blocked && hasEarlier,
+											loadingEarlier: more?._tag === "Loading",
+										},
 									),
 								),
 						open && unseen.length > 0

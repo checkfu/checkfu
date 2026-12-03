@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { Checkfu } from "@checkfu/sdk"
 import { expect, it } from "vitest"
 import { startToolPauseFixture, toolPauseExample } from "../../api/test/workerd/ToolPauseFixture.ts"
 import { TEST_API_KEY } from "../../api/test/workerd/WorkerdStack.ts"
@@ -39,7 +40,7 @@ it.skipIf(!required && !chrome)(
 							until(
 								() =>
 									evaluate<boolean>(`[...document.querySelectorAll('button')].some(button => {
-									if (button.disabled || button.textContent.trim() !== ${JSON.stringify(label)} || button.getClientRects().length === 0) return false;
+									if (button.disabled || (button.getAttribute('aria-label') ?? button.textContent.trim()) !== ${JSON.stringify(label)} || button.getClientRects().length === 0) return false;
 									button.click();
 									return true;
 								})`),
@@ -132,6 +133,34 @@ it.skipIf(!required && !chrome)(
 						expect(saved.split("Turn 1 ended")).toHaveLength(2)
 						expect(saved).not.toContain(preamble)
 						expect(saved).not.toContain("Waiting on you")
+						const client = new Checkfu({ baseUrl: fixture.baseUrl, apiKey: TEST_API_KEY })
+						const { data: committed } = await client.sessions.events.list(session.id, {
+							limit: 100,
+						})
+						const recorded = committed
+							.toSorted((a, b) => a.seq - b.seq)
+							.flatMap((start) => {
+								if (start.type !== "span.model_request_start") {
+									return []
+								}
+								const end = committed.find(
+									(event) =>
+										event.type === "span.model_request_end" &&
+										event.model_request_start_id === start.model_request_start_id,
+								)
+								assert.ok(end)
+								return [{ start, end }]
+							})
+						expect(recorded).toHaveLength(2)
+						await click("Inspect turn 1")
+						const requests = await until(async () => {
+							const spans = await evaluate<
+								Array<unknown>
+							>(`[...document.querySelectorAll('[aria-label="Turn 1 activity"] pre')]
+								.map((record) => JSON.parse(record.textContent))`)
+							return spans.length === 0 ? null : spans
+						}, "recorded activity before and after the tool pause")
+						expect(requests).toEqual(recorded)
 					}),
 				TEST_API_KEY,
 			)

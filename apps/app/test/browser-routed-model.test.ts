@@ -196,7 +196,7 @@ it.skipIf(!required && !chrome)(
 								])
 							await click("Show requests")
 							const usage = '[aria-label="Model usage"]'
-							await visible(usage, "2 recorded requests")
+							await visible(usage, "2 metered requests")
 							await visible(usage, providerModel)
 							await visible(usage, "Known subtotal")
 						}),

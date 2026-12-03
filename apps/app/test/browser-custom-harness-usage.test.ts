@@ -161,7 +161,7 @@ it.skipIf(!required && !chrome)(
 							await click("Show requests")
 							const usage = '[aria-label="Model usage"]'
 							await contains(usage, "Cost unavailable")
-							await contains(usage, "No recorded requests.")
+							await contains(usage, "No metered requests.")
 							await contains(usage, "Provider requests made outside Checkfu are excluded.")
 						}),
 					TEST_API_KEY,
@@ -294,7 +294,7 @@ it.skipIf(!required && !chrome)(
 							await contains('[aria-label="Session transcript"]', answer)
 							await click("Show requests")
 							const usage = '[aria-label="Model usage"]'
-							await contains(usage, "1 recorded request")
+							await contains(usage, "1 metered request")
 							await contains(usage, "claude-sonnet-5-5")
 							await contains(usage, "Known subtotal")
 							expect(provider.calls.map(({ model }) => model)).toEqual(["claude-sonnet-5-5"])

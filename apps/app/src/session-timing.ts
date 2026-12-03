@@ -2,6 +2,8 @@ import type { JsonSessionEvent } from "@checkfu/sdk/client"
 
 export interface ModelRequestRow {
 	readonly id: string
+	readonly start: Extract<JsonSessionEvent, { readonly type: "span.model_request_start" }>
+	readonly end: Extract<JsonSessionEvent, { readonly type: "span.model_request_end" }> | null
 	readonly started: string | null
 	readonly finished: string | null
 	readonly completed: boolean
@@ -31,6 +33,8 @@ export function modelRequestsOf(
 		return [
 			{
 				id: event.model_request_start_id,
+				start: event,
+				end: end ?? null,
 				started: event.processed_at,
 				finished: end?.processed_at ?? null,
 				completed: end !== undefined,

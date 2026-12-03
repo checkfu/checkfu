@@ -94,7 +94,9 @@ it(
 		const page = await mountUsage()
 		try {
 			await waitFor(() =>
-				expect(page.container.textContent).toContain("No model requests have been recorded"),
+				expect(page.container.textContent).toContain(
+					"Metered requests appear when Checkfu tracks their cost or token usage",
+				),
 			)
 			expect(page.container.textContent).toContain("Cost unavailable")
 			expect(page.container.textContent).not.toContain("$0")
@@ -323,7 +325,7 @@ it("refreshes all visible receipt pages when the Session snapshot is invalidated
 	})
 	const page = await mountUsage()
 	try {
-		await waitFor(() => expect(page.container.textContent).toContain("2 recorded requests"))
+		await waitFor(() => expect(page.container.textContent).toContain("2 metered requests"))
 		page.refresh()
 		await waitFor(() => expect(requests).toHaveLength(2))
 		expect(requests.filter(({ path }) => path.includes("/requests"))).toHaveLength(0)
@@ -424,8 +426,8 @@ it("keeps a history error inside the visible history and distinguishes an empty 
 	try {
 		button(page.container, "Show requests").click()
 		await waitFor(() => expect(page.container.textContent).toContain("Receipts unavailable."))
-		expect(page.container.textContent).toContain("2 recorded requests")
-		expect(page.container.textContent).not.toContain("No recorded requests.")
+		expect(page.container.textContent).toContain("2 metered requests")
+		expect(page.container.textContent).not.toContain("No metered requests.")
 		button(page.container, "Hide requests").click()
 		await waitFor(() => expect(page.container.textContent).not.toContain("Receipts unavailable."))
 		button(page.container, "Show requests").click()
@@ -446,7 +448,7 @@ it("reports an empty history only after a successful read", async () => {
 	const page = await mountUsage()
 	try {
 		button(page.container, "Show requests").click()
-		await waitFor(() => expect(page.container.textContent).toContain("No recorded requests."))
+		await waitFor(() => expect(page.container.textContent).toContain("No metered requests."))
 	} finally {
 		await page.unmount()
 	}

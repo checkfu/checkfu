@@ -91,7 +91,7 @@ export const SessionUsageHistory = Html.component({
 				requests === undefined && problem === undefined
 					? h.p.attr("role", "status").children("Loading requests…")
 					: null,
-				requests?.items.length === 0 ? h.p.children("No recorded requests.") : null,
+				requests?.items.length === 0 ? h.p.children("No metered requests.") : null,
 				requests?.items.map((request) => requestDetails(h, request)),
 				requests === undefined || requests.more._tag === "End"
 					? null

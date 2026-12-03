@@ -1400,6 +1400,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "Transcript search finds and highlights recorded messages in the dashboard",
 	},
 	{
+		id: "browser-turn-inspection",
+		group: "browser",
+		file: suite.browserTranscript,
+		promise: "Inspect the recorded model requests and token usage for one turn from the transcript",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome opens a turn on a partial history page, loads its earlier activity, and switches to a different turn. Independent SDK reads verify the exact model events and recorded usage in each selection.",
+		notApplicable: "This verifies the dashboard's inline inspection of existing Session events",
+	},
+	{
 		id: "browser-agent-revision-comparison",
 		group: "browser",
 		file: suite.browser,
