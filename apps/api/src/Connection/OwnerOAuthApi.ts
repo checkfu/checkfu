@@ -184,7 +184,7 @@ export const OwnerOAuthApi = Effect.gen(function* () {
 					if (url === null) {
 						return { status: "invalid_server" } as const
 					}
-					if ((yield* credentialAccessInVault(vault_id, credential_id)) !== "held") {
+					if ((yield* credentialAccessInVault(vault_id, credential_id, url)) !== "held") {
 						return previewUnavailable()
 					}
 					const callId = yield* random.uuidV4()

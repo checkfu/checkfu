@@ -127,10 +127,18 @@ it.skipIf(!required && !chrome)(
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
 								await click("Edit")
-								const probe = (input: typeof previewInput) =>
-									evaluate<unknown>(`fetch('/connections/tools', {
-							method: 'POST', body: new URLSearchParams(${JSON.stringify(input)})
-						}).then(response => response.json())`)
+								const probe = async (input: typeof previewInput) => {
+									await evaluate(`(() => {
+											window.previewResult = undefined;
+											fetch('/connections/tools', { method: 'POST', body: new URLSearchParams(${JSON.stringify(input)}) })
+												.then(response => response.json())
+												.then(result => window.previewResult = result, error => window.previewResult = { error: String(error) });
+										})()`)
+									return until(
+										() => evaluate<unknown>("window.previewResult"),
+										"the preview access response",
+									)
+								}
 								await expect(probe({ ...previewInput, vault_id: empty.vault })).resolves.toEqual({
 									status: "unavailable",
 								})
