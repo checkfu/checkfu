@@ -4,7 +4,7 @@ import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Query, UiSchema } from "@effect/ui"
+import { Command, Component, Mount, Query, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
@@ -28,10 +28,20 @@ const styles = stylex.create({
 			default: "minmax(0, 1fr)",
 			"@media (min-width: 70rem)": "minmax(0, 1.3fr) minmax(0, 1fr)",
 		},
+		gridTemplateAreas: {
+			default: '"details" "list"',
+			"@media (min-width: 70rem)": '"list details"',
+		},
 		alignItems: "start",
 		gap: space.lg,
 	},
-	panel: { border: `1px solid ${color.border}`, borderRadius: radius.lg, padding: space.lg },
+	list: { gridArea: "list" },
+	panel: {
+		gridArea: "details",
+		border: `1px solid ${color.border}`,
+		borderRadius: radius.lg,
+		padding: space.lg,
+	},
 	name: { overflowWrap: "anywhere" },
 	selected: { fontWeight: 600 },
 	preview: {
@@ -126,6 +136,12 @@ const Message = UiSchema.TaggedEnum({
 })
 
 type Message = typeof Message.Type
+const FocusDetails = Mount.make("FileLibrary.FocusDetails", {}, (element: HTMLHeadingElement) =>
+	Effect.sync(() => {
+		element.focus()
+		return Component.noop
+	}),
+)
 
 const queryOf = (filename: string | undefined) =>
 	filename?.trim().slice(0, MAX_FILE_NAME_LENGTH) ?? ""
@@ -208,7 +224,7 @@ export const FileLibrary = Html.component({
 								.on("click", retry)
 								.children("Try again"),
 				])
-			const list = h.div.attrs(sx(styles.stack)).children(
+			const list = h.div.attrs(sx(styles.stack, styles.list)).children(
 				listError === undefined ? null : errorNotice(listError, Message.RetryList()),
 				files === undefined && listError === undefined
 					? h.p.attr("role", "status").children("Loading saved Files…")
@@ -245,14 +261,16 @@ export const FileLibrary = Html.component({
 				id === undefined
 					? null
 					: h.section
+							.key(id)
 							.attrs({ "aria-label": "File details", ...sx(styles.stack, styles.panel) })
 							.children(
-								h.div
-									.attrs(sx(styles.row, styles.panelHeader))
-									.children(
-										h.h2.attrs(sx(styles.name)).children(file?.filename ?? "File details"),
-										link(libraryHref(filename), "Close details"),
-									),
+								h.div.attrs(sx(styles.row, styles.panelHeader)).children(
+									h.h2
+										.attrs({ tabindex: "-1", ...sx(styles.name) })
+										.onMount(FocusDetails())
+										.children(file?.filename ?? "File details"),
+									link(libraryHref(filename), "Close details"),
+								),
 								fileError !== undefined
 									? fileError.unavailable
 										? Callout(h, "error", ["This File is no longer available."])
@@ -352,7 +370,7 @@ export const FileLibrary = Html.component({
 						? null
 						: Button(h, { variant: "ghost" }).on("click", Message.Clear()).children("Clear"),
 				),
-				h.div.attrs(sx(id !== undefined && styles.columns)).children(list, panel),
+				h.div.attrs(sx(id !== undefined && styles.columns)).children(panel, list),
 			)
 		},
 	})

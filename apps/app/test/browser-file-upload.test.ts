@@ -226,6 +226,41 @@ it.skipIf(!required && !chrome)(
 										),
 									"the exact saved File content",
 								)
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.activeElement === document.querySelector('[aria-label="File details"] h2')`,
+										),
+									"keyboard focus on the selected File",
+								)
+								const previewPlacement = () =>
+									evaluate<{
+										tableTop: number
+										tableRight: number
+										detailsLeft: number
+										detailsBottom: number
+									}>(`(() => {
+									const table = document.querySelector('main table').getBoundingClientRect();
+									const details = document.querySelector('[aria-label="File details"]').getBoundingClientRect();
+									return { tableTop: table.top, tableRight: table.right, detailsLeft: details.left, detailsBottom: details.bottom };
+								})()`)
+								await send("Emulation.setDeviceMetricsOverride", {
+									width: 1280,
+									height: 900,
+									deviceScaleFactor: 1,
+									mobile: false,
+								})
+								const wide = await previewPlacement()
+								expect(wide.detailsLeft).toBeGreaterThanOrEqual(wide.tableRight)
+								await send("Emulation.setDeviceMetricsOverride", {
+									width: 640,
+									height: 800,
+									deviceScaleFactor: 1,
+									mobile: false,
+								})
+								const narrow = await previewPlacement()
+								expect(narrow.detailsBottom).toBeLessThanOrEqual(narrow.tableTop)
+								await send("Emulation.clearDeviceMetricsOverride")
 								const contentPath = `/v1/files/${target.id}/content`
 								expect(contentReads).toEqual([contentPath])
 								const downloads = await mkdtemp(join(tmpdir(), "files-library-"))
