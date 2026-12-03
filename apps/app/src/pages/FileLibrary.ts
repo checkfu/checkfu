@@ -15,6 +15,7 @@ import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { ListSavedFiles, ReloadSavedFiles } from "../effect-ui/SavedFilesData.ts"
 import { previewKind } from "../file-preview-kind.ts"
 import { signInSearch } from "../return-to.ts"
+import { WorkspaceFileUpload } from "./WorkspaceFiles.ts"
 
 const styles = stylex.create({
 	searchBar: { alignItems: "flex-end" },
@@ -22,6 +23,7 @@ const styles = stylex.create({
 	stack: { display: "flex", flexDirection: "column", gap: space.lg, minWidth: 0 },
 	row: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: space.sm },
 	search: { flex: "1 1 15rem", minWidth: 0, maxWidth: "29rem" },
+	upload: { maxWidth: "29rem" },
 	columns: {
 		display: "grid",
 		gridTemplateColumns: {
@@ -126,6 +128,7 @@ class RefreshPreview extends Command.Service<RefreshPreview>()(
 
 const Message = UiSchema.TaggedEnum({
 	Go: { href: Schema.String },
+	Uploaded: { id: Schema.String },
 	Change: { draft: Schema.String },
 	Search: {},
 	Clear: {},
@@ -188,6 +191,8 @@ export const FileLibrary = Html.component({
 		init: () => ({ draft: null }),
 		update: {
 			Go: ($, { href }) => $.evolve({ draft: null }).run(Navigate.make({ href })),
+			Uploaded: ($, { id }) =>
+				$.evolve({ draft: null }).run(Navigate.make({ href: libraryHref("", id) })),
 			Change: ($, { draft }) => $.evolve({ draft }),
 			Search: ($) =>
 				$.evolve({ draft: null }).run(
@@ -343,6 +348,11 @@ export const FileLibrary = Html.component({
 							)
 			return h.div.attrs(sx(styles.stack)).children(
 				PageHeader(h, { title: "Files", description: "Uploads and files saved by sessions." }),
+				h.section.attrs({ "aria-label": "Upload file", ...sx(styles.upload) }).children(
+					WorkspaceFileUpload(h, {
+						onEmit: { Uploaded: Message.Uploaded, Blocked: () => undefined },
+					}),
+				),
 				h.div.attrs({ role: "search", ...sx(styles.row, styles.searchBar) }).children(
 					Field(
 						h,

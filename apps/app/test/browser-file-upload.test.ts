@@ -323,6 +323,113 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
+	"uploads from the Files library and reopens one saved File after a lost reply",
+	{ timeout: 60_000, tags: ["acceptance", "browser-file-library-upload"] },
+	async () => {
+		assert.ok(chrome, "Set CHROME_PATH to run the Files library upload.")
+		const directory = await mkdtemp(join(tmpdir(), "library-upload-"))
+		try {
+			const filename = "meeting-notes.txt"
+			const bytes = Buffer.from("Reading group · Thursday\nBring two questions.\n")
+			const path = join(directory, filename)
+			await writeFile(path, bytes)
+			await Effect.runPromise(
+				Effect.scoped(
+					Effect.gen(function* () {
+						const { apiFetch } = yield* makeTestServer
+						yield* Effect.promise(async () => {
+							const owner = new Checkfu({
+								baseUrl: "https://api.test",
+								apiKey: TEST_API_KEY,
+								fetch: apiFetch,
+							})
+							const uploads: Array<string | null> = []
+							const loseFirstReply: typeof fetch = async (input, init) => {
+								const request = new Request(input, init)
+								const response = await apiFetch(request)
+								if (request.method !== "POST" || new URL(request.url).pathname !== "/v1/files") {
+									return response
+								}
+								uploads.push(request.headers.get("idempotency-key"))
+								if (uploads.length !== 1) {
+									return response
+								}
+								expect(response.status).toBe(201)
+								return Response.json({ message: "The upload reply was lost." }, { status: 503 })
+							}
+							try {
+								await withDashboard(loseFirstReply, (origin) =>
+									withChrome(chrome, async ({ evaluate, send }) => {
+										const click = (label: string) =>
+											until(
+												() =>
+													evaluate<boolean>(`[...document.querySelectorAll("button")].some(button => {
+										if (button.disabled || button.textContent.trim() !== ${JSON.stringify(label)}) return false
+										button.click()
+										return true
+									})`),
+												label,
+											)
+										await send("Page.navigate", { url: origin + "/files" })
+										await enterDashboardKey({ evaluate, send }, TEST_API_KEY)
+										await click("Sign in")
+										const selector = await until(
+											() =>
+												evaluate<string | null>(
+													`document.querySelector('[aria-label="Upload file"] input[type="file"]')?.id ?? null`,
+												),
+											"the Files library upload control",
+										)
+										const document = await send("DOM.getDocument")
+										assert.ok(document?.root)
+										const control = await send("DOM.querySelector", {
+											nodeId: document.root.nodeId,
+											selector: "#" + selector,
+										})
+										assert.ok(control?.nodeId)
+										await send("DOM.setFileInputFiles", { nodeId: control.nodeId, files: [path] })
+										await until(
+											() =>
+												evaluate<boolean>(
+													`document.body.innerText.includes("The file could not be uploaded (503)")`,
+												),
+											"the upload recovery message",
+										)
+										const saved = await until(
+											async () => (await owner.files.list({ filename })).data[0],
+											"the File committed before the reply was lost",
+										)
+										await click("Retry " + filename)
+										await until(
+											() =>
+												evaluate<boolean>(`new URLSearchParams(location.search).get("file") ===
+										${JSON.stringify(saved.id)} &&
+										document.querySelector('[aria-label="File details"] pre')?.textContent === ${JSON.stringify(bytes.toString())}`),
+											"the originally saved File and its exact preview",
+										)
+										expect(uploads).toHaveLength(2)
+										expect(uploads[0]).toBeTruthy()
+										expect(uploads[1]).toBe(uploads[0])
+										expect((await owner.files.list({ filename })).data.map(({ id }) => id)).toEqual(
+											[saved.id],
+										)
+										expect(Buffer.from(await owner.files.content(saved.id))).toEqual(bytes)
+									}),
+								)
+							} finally {
+								await owner.close()
+							}
+						})
+					}),
+				),
+			)
+		} finally {
+			await rm(directory, { recursive: true, force: true })
+		}
+	},
+)
+
+it.skipIf(!required && !chrome)(
 	"uploads source files in Chrome and retries a task session with both original file identities",
 	{ timeout: 75_000, tags: ["acceptance", "browser-file-upload"] },
 	async () => {
