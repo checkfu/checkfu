@@ -468,9 +468,9 @@ const graph = {
 	},
 }
 const input = { item: "keep" }
-const preview = await run(["automations", "test"], { ...graph, trigger: { body: input } })
-assert.equal(preview.verdict, "waiting")
-assert.equal(preview.steps[0].exit, "yes")
+const workflowPreview = await run(["automations", "test"], { ...graph, trigger: { body: input } })
+assert.equal(workflowPreview.verdict, "waiting")
+assert.equal(workflowPreview.steps[0].exit, "yes")
 
 const workflow = await run(["automations", "create"], {
 	...graph,

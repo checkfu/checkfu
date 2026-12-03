@@ -32,12 +32,12 @@ import type { Postgres } from "./helpers/DockerPostgres.ts"
 const migrations = new URL("../migrations/", import.meta.url)
 const initialMigration = "0001_listing.sql"
 const migration = (file: string) => readFileSync(new URL(file, migrations), "utf8")
-const subsequentDdl = readdirSync(migrations)
-	.filter((file) => file !== initialMigration && file.endsWith(".sql"))
+const migrationFiles = readdirSync(migrations)
+	.filter((file) => file.endsWith(".sql"))
 	.sort()
-	.map(migration)
-	.join("\n")
-const sqliteDdl = migration(initialMigration) + subsequentDdl
+const migrationDdl = (files: ReadonlyArray<string>) => files.map(migration).join("\n")
+const subsequentDdl = migrationDdl(migrationFiles.filter((file) => file !== initialMigration))
+const sqliteDdl = migrationDdl(migrationFiles)
 
 type D1Database = Effect.Success<Cloudflare.D1.QueryDatabaseClient["raw"]>
 
@@ -779,6 +779,45 @@ describe("D1 listing queries", () => {
 			Effect.provide([SqlListingStore.pipe(Layer.provide(d1(sqlite))), RuntimeContext.phantom]),
 		)
 	})
+
+	for (const remaining of ["0005_automation_run_status.sql", "0005_file_name_search.sql"]) {
+		it.effect(`upgrades a listing that still needs ${remaining}`, () => {
+			const sqlite = new DatabaseSync(":memory:")
+			sqlite.exec(migrationDdl(migrationFiles.filter((file) => file !== remaining)))
+			sqlite.exec(
+				`INSERT INTO listing (kind, id, created_at, status, deployment_id, run_has_error) VALUES
+					('deployment_run', 'old-run', 10, 0, 'daily', 1),
+					('file', 'old-file', 20, 0, NULL, NULL)`,
+			)
+			sqlite.exec(migration(remaining))
+			return Effect.gen(function* () {
+				const listing = yield* ListingStore
+				const runs = filter({ kind: "deployment_run", deployment_id: "daily" })
+				expect(ids(yield* listing.page({ ...runs, run_status: "failed" }, first))).toEqual([
+					"old-run",
+				])
+				yield* listing.record([
+					{
+						kind: "deployment_run",
+						id: "waiting-run",
+						created_at: 30,
+						agent_id: null,
+						status: LISTED,
+						deployment_id: "daily",
+						run_status: "waiting",
+					},
+					{ ...row("file", "old-file", 20), file_name_search: listingSearchKey("Old report.csv") },
+				])
+				expect(ids(yield* listing.page({ ...runs, run_status: "waiting" }, first))).toEqual([
+					"waiting-run",
+				])
+				const files = filter({ kind: "file", filename_contains: listingSearchKey("old report") })
+				expect(ids(yield* listing.page(files, first))).toEqual(["old-file"])
+			}).pipe(
+				Effect.provide([SqlListingStore.pipe(Layer.provide(d1(sqlite))), RuntimeContext.phantom]),
+			)
+		})
+	}
 
 	it.effect("seek through the partial index that holds only the rows the page may return", () => {
 		const sqlite = freshSqlite()
