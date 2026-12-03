@@ -1459,11 +1459,11 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browser,
 		promise:
-			"Compare a Session’s pinned Agent configuration with another exact revision in a second tab",
+			"Compare a Session’s pinned Agent configuration with another exact revision in the dashboard",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome with the built Dashboard and production Agent and Session routes, including archived owner reads after reload",
-		notApplicable: "The workflow compares two Dashboard tabs",
+			"Chrome compares exact saved settings after a failed read, a newer save, and archive. An independent SDK supplies the expected snapshots.",
+		notApplicable: "This verifies the dashboard’s in-place comparison of saved Agent revisions",
 	},
 	{
 		id: "browser-agent-version-history",
