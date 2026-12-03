@@ -797,11 +797,11 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.automationPreviewBrowser,
 		promise:
-			"Choose a workspace, preview recurring and one-time schedules, and switch back to on demand",
+			"Preview recurring and one-time schedules, choose a time zone by city, and switch back to on demand",
 		surfaces: ["ui"],
 		notApplicable: "The dashboard previews unsaved firings and updates visible run history",
 		boundary:
-			"Chrome checks the on-demand default, explicit workspace selection, exact schedule previews, saved summaries, and filtered run history. Independent HTTP reads verify the workspace, persisted schedules, preserved task, and linked Session.",
+			"Chrome chooses a time zone by city with the keyboard, verifies recurring and one-time previews, and clears the preview on invalid input. Independent HTTP reads verify the workspace, persisted schedules, preserved task, and linked Session.",
 	},
 	{
 		id: "browser-automation-workflow",
@@ -812,7 +812,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		notApplicable: "This journey drives the dashboard workflow editor and run trace",
 		boundary:
-			"Chrome follows an approval replay through a transient running state. Independent SDK reads verify the saved graph, the replay's input and lineage, and cancellation of both runs.",
+			"Chrome builds conditions from scalar and nested sample data and previews both branches without writing a run or Session. It follows an approval replay through a transient running state. Independent SDK reads verify the saved graph, replay input and lineage, and cancellation of both runs.",
 	},
 	{
 		id: "automation-workflow-operators",
@@ -1464,10 +1464,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "browser-artifact-session-handoff",
 		group: "browser",
 		file: suite.browserArtifactFiles,
-		promise: "Use a historical Artifact in a new Session and carry that version into an Automation",
+		promise: "Use the viewed Artifact or Skill version in a new Session",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome verifies the preview, file count and size as the viewed version changes, then starts from the older version. It blocks an unavailable version and preserves the task while the pin is corrected. Independent SDK reads confirm the Session and its saved Automation keep the original task and mount the selected version.",
+			"Chrome previews the older Artifact, corrects an unavailable pin without losing the task, and follows its handoff into a Session and Automation. The same journey checks that a malformed current Skill is unavailable and mounts the exact inspected older Skill. Independent SDK reads verify the saved mount kinds, identities, and versions.",
 		notApplicable: "This journey drives the dashboard route and Session form",
 	},
 	{
@@ -1982,10 +1982,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.automationRunHistoryBrowser,
 		promise:
-			"Follow the Automation run's Session from model execution to a pending tool and back to idle",
+			"Follow the Automation run's linked Session through a tool pause, reply, and later failed turn",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome stays on one run while Workerd runs a held step and then asks for input. An SDK tool result resumes that exact Session. The dashboard updates to idle without a reload, and independent event reads verify the saved reply.",
+			"Chrome stays on one run while Workerd asks for a tool result. The SDK resumes the exact Session and Chrome returns to idle. A later turn fails after retries. Independent event reads verify both the saved reply and the failed turn number shown after a status refresh.",
 		notApplicable:
 			"The dashboard joins the durable run and the linked Session lifecycle for display",
 	},
