@@ -7,7 +7,7 @@ import type { Extension, ToolRegistration } from "@earendil-works/pi-durable"
 import * as Schema from "effect/Schema"
 import { prepareMcpToolResult } from "../Harness/McpToolResult.ts"
 import type { ToolResultFile } from "../Workspace/ToolResultFiles.ts"
-import { McpToolDescriptors } from "./PiMcpTypes.ts"
+import { MAX_TOOL_LIST_BYTES, McpToolDescriptors } from "./PiMcpTypes.ts"
 import type { McpCallOutcome, McpListOutcome, McpToolDescriptor } from "./PiMcpTypes.ts"
 import { mcpPermission } from "./PiActions.ts"
 import type { Permission } from "./PiActions.ts"
@@ -18,7 +18,7 @@ import { schemaFault } from "./PiSchemaFault.ts"
 
 export const MCP_EXTENSION_PREFIX = "checkfu.mcp."
 
-export const MAX_TOOL_LIST_BYTES = 256 * 1024
+export { MAX_TOOL_LIST_BYTES } from "./PiMcpTypes.ts"
 
 export const MAX_TOOL_CATALOG_BYTES = 1024 * 1024
 

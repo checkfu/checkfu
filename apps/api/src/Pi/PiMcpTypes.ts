@@ -72,6 +72,7 @@ export const withMcpDeadline = <A>(
 	)
 
 export const MAX_MCP_RESPONSE_BYTES = 4 * 1024 * 1024
+export const MAX_TOOL_LIST_BYTES = 256 * 1024
 
 export interface McpCallScope {
 	readonly turn: number

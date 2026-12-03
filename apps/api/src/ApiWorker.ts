@@ -407,6 +407,8 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 			from("app")(oauth.confirmMcpAuthorization(...args).pipe(Effect.provide(services))),
 		mcpAuthorizationStatus: (...args) =>
 			from("app")(oauth.mcpAuthorizationStatus(...args).pipe(Effect.provide(services))),
+		previewMcpTools: (request) =>
+			from("app")(oauth.previewMcpTools(request).pipe(Effect.provide(services))),
 		...handler,
 		beginModelUsage: (input) =>
 			fromHarness(

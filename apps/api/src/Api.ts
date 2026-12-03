@@ -8,6 +8,7 @@ import { SessionArtifactToolCalls } from "./Workspace/SessionArtifactTool.ts"
 import { SessionMemoryCalls } from "./Workspace/SessionMemory.ts"
 import { ModelUsageCalls } from "./Pi/ModelUsageCalls.ts"
 import { OAuthApiCalls } from "./Connection/OAuthCalls.ts"
+import { McpPreview, McpPreviewRequest } from "./Connection/McpPreview.ts"
 
 export class ArtifactVersionNotReady extends Schema.TaggedError<
 	ArtifactVersionNotReady,
@@ -47,6 +48,7 @@ export type CredentialAccess = typeof CredentialAccess.Type
 export const ApiCalls = {
 	...ModelUsageCalls,
 	...OAuthApiCalls,
+	previewMcpTools: { args: Schema.Tuple([McpPreviewRequest]), result: McpPreview },
 	credentialAccess: {
 		args: Schema.Tuple([Schema.String, Schema.String]),
 		result: CredentialAccess,

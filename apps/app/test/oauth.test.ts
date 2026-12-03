@@ -172,6 +172,37 @@ const requiredUrl = (url: URL | undefined): URL => {
 	return url
 }
 
+it("lists tools only for a signed-in same-origin request with one valid target", async () => {
+	const f = fixture()
+	const session = await f.signIn()
+	const input = {
+		vault_id: "vlt_tools",
+		credential_id: "vcrd_tools",
+		server_url: f.provider.server,
+	}
+	const list = vi.fn(async (_: unknown) => ({ status: "listed", tools: [] }))
+	const env = { ...f.env, OWNER_API: { ...f.env.OWNER_API, previewMcpTools: list } }
+	const preview = (cookie: string, submittedOrigin: string, body = new URLSearchParams(input)) =>
+		worker.fetch(
+			new Request(origin + "/connections/tools", {
+				method: "POST",
+				headers: { cookie, origin: submittedOrigin },
+				body,
+			}),
+			env,
+		)
+	expect((await preview("", origin)).status).toBe(401)
+	expect((await preview(session, "https://other.example")).status).toBe(403)
+	const ambiguous = new URLSearchParams(input)
+	ambiguous.append("server_url", "https://other.example/mcp")
+	expect((await preview(session, origin, ambiguous)).status).toBe(400)
+	expect(list).not.toHaveBeenCalled()
+	const response = await preview(session, origin)
+	expect(response.headers.get("cache-control")).toBe("no-store")
+	expect(await response.json()).toEqual({ status: "listed", tools: [] })
+	expect(list).toHaveBeenCalledExactlyOnceWith(input)
+})
+
 describe(
 	"dashboard owner authorization with production custody and PKCE",
 	{ tags: ["acceptance", "oauth-dashboard-http"] },

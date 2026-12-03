@@ -21,6 +21,7 @@ const expected = {
 		{ state: "unavailable", expires_at: null, issuer: null, server_url: null },
 	],
 	credentialAccess: ["harness", "ended"],
+	previewMcpTools: ["app", { status: "unavailable" }],
 	resolveArtifactVersion: ["content", null],
 	resolvePublication: ["content", null],
 	artifactData: ["content", { status: 404, body: '{"error":{"message":"Not found."}}' }],

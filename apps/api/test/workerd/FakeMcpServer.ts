@@ -24,6 +24,7 @@ export interface FakeMcpServer {
 	readonly url: string
 	readonly calls: ReadonlyArray<RecordedMcpToolCall>
 	readonly tokens: ReadonlyArray<string | undefined>
+	readonly lists: ReadonlyArray<string | undefined>
 	readonly accept: (tokens: ReadonlyArray<string> | null) => void
 	readonly sessions: () => number
 	readonly close: () => Promise<void>
@@ -44,6 +45,7 @@ export const startFakeMcpServer = async (
 		readonly modern?: boolean
 		readonly onToolCall?: (count: number) => void
 		readonly readIssue?: (id: string) => string | undefined | Promise<string | undefined>
+		readonly emptyCatalogFor?: string
 		readonly richResults?: boolean
 		readonly structuredReport?: boolean
 	} = {},
@@ -54,6 +56,7 @@ export const startFakeMcpServer = async (
 		options.onToolCall?.(calls.length)
 	}
 	const tokens: Array<string | undefined> = []
+	const lists: Array<string | undefined> = []
 	const sockets = new Set<Socket>()
 	let acceptedTokens = accepted === null ? null : new Set(accepted)
 
@@ -173,6 +176,17 @@ export const startFakeMcpServer = async (
 			}
 			const body =
 				request.method === "GET" || request.method === "HEAD" ? null : await readBody(request)
+			if (body !== null && body !== "") {
+				const { method, id } = JSON.parse(body) as { method?: string; id?: unknown }
+				if (method === "tools/list") {
+					lists.push(token)
+					if (token !== undefined && token === options.emptyCatalogFor) {
+						response.writeHead(200, { "content-type": "application/json" })
+						response.end(JSON.stringify({ jsonrpc: "2.0", id, result: { tools: [] } }))
+						return
+					}
+				}
+			}
 			const headers = new Headers()
 			for (const [name, value] of Object.entries(request.headers)) {
 				if (typeof value === "string") {
@@ -233,6 +247,7 @@ export const startFakeMcpServer = async (
 		throw new Error("fake MCP server has no port")
 	}
 	return {
+		lists,
 		url: `http://127.0.0.1:${address.port}/mcp`,
 		calls,
 		tokens,

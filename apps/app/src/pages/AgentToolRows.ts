@@ -14,6 +14,7 @@ import {
 	CustomToolDraft as CustomDraftSchema,
 	ServerDraft as ServerDraftSchema,
 } from "../effect-ui/AgentData.ts"
+import { AgentMcpPreview } from "./AgentMcpPreview.ts"
 
 const POLICY_LABELS: Record<Policy | "", string> = {
 	"": "Ask first (default)",
@@ -124,6 +125,18 @@ function ServerFields<M>(
 				}),
 				remove(h, `Remove ${server.name || "this server"}`, removeMessage),
 			),
+			URL.canParse(server.url) &&
+				AgentMcpPreview(h, {
+					key: server.url,
+					props: { server },
+					onEmit: {
+						Rule: ({ name }) =>
+							changeOverrides([
+								...server.overrides,
+								{ name, policy: "", enabled: selectedOnly ? true : undefined },
+							]),
+					},
+				}),
 			h.div.attrs(sx(styles.permissionFields)).children(
 				Field(
 					h,
