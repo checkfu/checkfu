@@ -790,11 +790,11 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.automationPreviewBrowser,
 		promise:
-			"Start on demand by default, opt into a recurring schedule, and switch back without losing the task",
+			"Start on demand by default, choose a recurring schedule and time zone, and keep the task when switching back",
 		surfaces: ["ui"],
 		notApplicable: "The dashboard previews unsaved firings and updates visible run history",
 		boundary:
-			"Chrome checks the default trigger, explicit workspace selection, exact schedule previews, and the saved summary in the detail and list. Independent HTTP reads verify the chosen workspace, persistent cron and timezone, the on-demand default, and the preserved task and linked Session.",
+			"Chrome chooses a time zone by city with the keyboard, verifies exact firing times across a clock change, and clears the preview on invalid input. Independent HTTP reads verify the saved schedule, selected workspace, preserved task, and linked Session.",
 	},
 	{
 		id: "browser-automation-input-names",
@@ -1363,10 +1363,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "browser-artifact-session-handoff",
 		group: "browser",
 		file: suite.browserArtifactFiles,
-		promise: "Use a historical Artifact in a new Session and carry that version into an Automation",
+		promise: "Use the viewed Artifact or Skill version in a new Session",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome verifies the preview, file count and size as the viewed version changes, then starts from the older version. It blocks an unavailable version and preserves the task while the pin is corrected. Independent SDK reads confirm the Session and its saved Automation keep the original task and mount the selected version.",
+			"Chrome previews the older Artifact, corrects an unavailable pin without losing the task, and follows its handoff into a Session and Automation. The same journey checks that a malformed current Skill is unavailable and mounts the exact inspected older Skill. Independent SDK reads verify the saved mount kinds, identities, and versions.",
 		notApplicable: "This journey drives the dashboard route and Session form",
 	},
 	{
@@ -1871,10 +1871,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.automationRunHistoryBrowser,
 		promise:
-			"Follow the Automation run's Session from model execution to a pending tool and back to idle",
+			"Follow the Automation run's linked Session through a tool pause, reply, and later failed turn",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome stays on one run while Workerd runs a held step and then asks for input. An SDK tool result resumes that exact Session. The dashboard updates to idle without a reload, and independent event reads verify the saved reply.",
+			"Chrome stays on one run while Workerd asks for a tool result. The SDK resumes the exact Session and Chrome returns to idle. A later turn fails after retries. Independent event reads verify both the saved reply and the failed turn number shown after a status refresh.",
 		notApplicable:
 			"The dashboard joins the durable run and the linked Session lifecycle for display",
 	},
