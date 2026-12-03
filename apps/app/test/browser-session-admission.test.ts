@@ -389,6 +389,7 @@ it.skipIf(!required && !chrome)(
 								await send("Page.navigate", { url: origin + "/automations/new" })
 								await fill("Name", "Source review")
 								await fill("Message", "Review the saved source.")
+								await choose("Environment", `Review workspace · ${environment.id}`)
 								await click("On demand")
 								await click("Resources and credentials")
 								await click("Skill")
@@ -412,6 +413,7 @@ it.skipIf(!required && !chrome)(
 								expect(automationPosts).toBe(1)
 								expect(await client.automations.retrieve(automationId)).toMatchObject({
 									name: "Source review",
+									environment_id: environment.id,
 									initial_events: [
 										{
 											type: "user.message",

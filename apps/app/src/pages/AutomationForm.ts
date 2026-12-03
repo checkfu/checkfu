@@ -150,6 +150,15 @@ const Model = Schema.Struct({
 type Model = typeof Model.Type
 const ContextSection = Html.ref("AutomationForm.context", "section")
 const queryNames = { agent: "agents", environment: "environments", vault: "vaults" } as const
+type WorkspaceListing = Component.QueryResultOf<Component.QueryOne<typeof ListWorkspaceItems>>
+const singleActiveId = (query: WorkspaceListing) => {
+	const page = valueOf(query)
+	if (page?.more._tag !== "End") {
+		return undefined
+	}
+	const active = page.items.filter(({ archived }) => !archived)
+	return active.length === 1 ? active[0]?.id : undefined
+}
 const reloadEnvironment = (environmentId: string) =>
 	ReloadWorkspaceItems.make({ kind: "environments", environmentId })
 const automationHref = (id: string) => `/automations/${encodeURIComponent(id)}`
@@ -252,8 +261,7 @@ export const AutomationForm = Html.component({
 		agent: {
 			query: GetAgent,
 			args: ({ model: { draft, base }, props, queries }) => {
-				const id =
-					draft.agentId || valueOf(queries.agents)?.items.find(({ archived }) => !archived)?.id
+				const id = draft.agentId || singleActiveId(queries.agents)
 				const pin = draft.agentPin
 				return id === undefined || id === ""
 					? undefined
@@ -429,9 +437,7 @@ export const AutomationForm = Html.component({
 					ReloadWorkspaceItems.make({ kind: "environments" }),
 				),
 			RetryAgent: ($) => {
-				const id =
-					$.model.draft.agentId ||
-					valueOf($.queries.agents)?.items.find(({ archived }) => !archived)?.id
+				const id = $.model.draft.agentId || singleActiveId($.queries.agents)
 				const pin = $.model.draft.agentPin
 				return id === undefined
 					? $.model
@@ -943,8 +949,8 @@ export const AutomationForm = Html.component({
 function formState(
 	model: Model,
 	queries: {
-		readonly agents: Component.QueryResultOf<Component.QueryOne<typeof ListWorkspaceItems>>
-		readonly environments: Component.QueryResultOf<Component.QueryOne<typeof ListWorkspaceItems>>
+		readonly agents: WorkspaceListing
+		readonly environments: WorkspaceListing
 		readonly environment: Component.QueryResultOf<
 			Component.QueryOne<typeof GetWorkspaceEnvironment>
 		>
@@ -956,17 +962,13 @@ function formState(
 		>
 	},
 ) {
-	const listOf = (query: typeof queries.agents) =>
-		(valueOf(query)?.items ?? []).filter(({ archived }) => !archived)
 	const agent = valueOf(queries.agent)
 	const environment = valueOf(queries.environment)
-	const agents = listOf(queries.agents)
-	const environments = listOf(queries.environments)
 	const draft = {
 		...model.draft,
 		...(model.scheduled ? {} : { expression: "", timezone: "" }),
-		agentId: model.draft.agentId || agents[0]?.id || "",
-		environmentId: model.draft.environmentId || environments[0]?.id || "",
+		agentId: model.draft.agentId || singleActiveId(queries.agents) || "",
+		environmentId: model.draft.environmentId || singleActiveId(queries.environments) || "",
 	}
 	const retry = model.base === null ? retryOf(model, draft) : null
 	const workspace = workspaceOf(draft)
@@ -999,13 +1001,14 @@ function formState(
 	const owner = valueOf(queries.owner)
 	const agentActive =
 		agent !== undefined &&
+		agent.id === draft.agentId &&
 		agent.archived_at === null &&
 		!queries.agent.waiting &&
 		(owner === undefined || owner.archived_at === null) &&
 		errorOf(queries.owner)?.unavailable !== true
 	const environmentActive =
 		model.draft.environmentId === ""
-			? environments.length > 0
+			? draft.environmentId !== ""
 			: environment?.archived === false &&
 				!queries.environment.waiting &&
 				errorOf(queries.environment) === undefined

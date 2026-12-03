@@ -294,18 +294,53 @@ it.skipIf(!required && !chrome)(
 								expect(runWrites).toBe(1)
 								expect(historyReads).toBeGreaterThanOrEqual(2)
 
+								const otherAgent = await client.waitForPending(
+									await client.agents.create({ name: "Meeting recap helper", model: "fixture" }),
+								)
+								const otherEnvironment = await client.waitForPending(
+									await client.environments.create({ name: "Review workspace" }),
+								)
+								const writesBeforeWorkspaceChoice = writes().length
 								await send("Page.navigate", { url: origin + "/automations/new" })
 								await fill("Name", "Reading follow-up")
 								await fill("Message", "Find three useful follow-up readings.")
+								await until(
+									() =>
+										evaluate<boolean>(`['agent', 'environment'].every(kind =>
+										document.getElementById('workspace-' + kind)?.options.length === 3)`),
+									"both workspace choices in each picker",
+								)
+								const selectedWorkspace = () =>
+									evaluate<{ agent: string; environment: string }>(`({
+									agent: document.getElementById('workspace-agent').value,
+									environment: document.getElementById('workspace-environment').value,
+								})`)
+								const saveDisabled = () =>
+									evaluate<boolean>(`[...document.querySelectorAll('main button')]
+									.some(button => button.textContent.trim() === 'Create automation' && button.disabled)`)
+								expect(await selectedWorkspace()).toEqual({ agent: "", environment: "" })
+								expect(await saveDisabled()).toBe(true)
+								const chooseWorkspace = (kind: "agent" | "environment", id: string) =>
+									evaluate(`(() => {
+										const select = document.getElementById(${JSON.stringify("workspace-" + kind)})
+										select.value = ${JSON.stringify(id)}
+										select.dispatchEvent(new Event('change', { bubbles: true }))
+									})()`)
+								await chooseWorkspace("agent", otherAgent.id)
+								expect(await saveDisabled()).toBe(true)
+								expect(writes()).toHaveLength(writesBeforeWorkspaceChoice)
+								await chooseWorkspace("environment", otherEnvironment.id)
 								await click("Create automation")
 								const defaultId = await newAutomation()
 								expect(await client.automations.retrieve(defaultId)).toMatchObject({
 									name: "Reading follow-up",
+									agent: { id: otherAgent.id, version: otherAgent.version },
+									environment_id: otherEnvironment.id,
 									schedule: null,
 									upcoming_runs_at: [],
 								})
 								expect((await client.automations.runs.list(defaultId)).data).toEqual([])
-								expect(writes()).toHaveLength(2)
+								expect(writes()).toHaveLength(writesBeforeWorkspaceChoice + 1)
 							}),
 						)
 					})
