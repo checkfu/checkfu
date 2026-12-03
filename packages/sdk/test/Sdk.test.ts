@@ -4160,11 +4160,10 @@ describe("@checkfu/sdk", () => {
 				}),
 		)
 
-		it.live(
-			"preserves opaque SSE frame IDs, ID-only updates, and empty ID resets for generic streams",
-			() =>
+		for (const frameId of ["tok_beta", "café", "便签"]) {
+			it.live(`preserves opaque SSE IDs and resets across retries with ${frameId}`, () =>
 				Effect.gen(function* () {
-					const seenLastEventIds: Array<string | null> = []
+					const seenHeaderBytes: Array<ReadonlyArray<number> | null> = []
 					const seenContexts: Array<{
 						readonly reconnect: boolean
 						readonly cursor: string | undefined
@@ -4172,21 +4171,29 @@ describe("@checkfu/sdk", () => {
 					let connectionIndex = 0
 					const genericFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 						const req = toWebRequest(input, init)
-						seenLastEventIds.push(req.headers.get("last-event-id"))
+						const header = req.headers.get("last-event-id")
+						seenHeaderBytes.push(
+							header === null ? null : Array.from(header, (byte) => byte.charCodeAt(0)),
+						)
 						connectionIndex += 1
 						if (connectionIndex === 1) {
-							return new Response('id: tok_alpha\ndata: {"n":1}\n\nid: tok_beta\n\n', {
-								status: 200,
-								headers: { "content-type": "text/event-stream" },
+							return jsonResponse(apiErrorBody("service_unavailable", "retry"), 503, {
+								"retry-after-ms": "1",
 							})
 						}
 						if (connectionIndex === 2) {
-							return new Response('data: {"n":2}\n\nid:\n\n', {
+							return new Response(`id: tok_alpha\ndata: {"n":1}\n\nid: ${frameId}\n\n`, {
 								status: 200,
 								headers: { "content-type": "text/event-stream" },
 							})
 						}
 						if (connectionIndex === 3) {
+							return new Response('data: {"n":2}\n\nid:\n\n', {
+								status: 200,
+								headers: { "content-type": "text/event-stream" },
+							})
+						}
+						if (connectionIndex === 4) {
 							return new Response('id: tok_gamma\ndata: {"n":3}\n\nid:\ndata: {"n":4}\n\n', {
 								status: 200,
 								headers: { "content-type": "text/event-stream" },
@@ -4206,7 +4213,9 @@ describe("@checkfu/sdk", () => {
 							),
 						),
 					)
-					const defaultHeaders = { "Last-Event-ID": "tok_initial" }
+					const initialHeader = "seed_\u00C3\u00A9"
+					const initialHeaderBytes = [115, 101, 101, 100, 95, 195, 169]
+					const defaultHeaders = { "Last-Event-ID": initialHeader }
 					const httpClient = makeAuthorizedHttpClient(rawHttpClient, Redacted.make("ck_test_key"), {
 						defaultHeaders,
 					})
@@ -4222,19 +4231,28 @@ describe("@checkfu/sdk", () => {
 							defaultHeaders,
 							options: {
 								baseReconnectDelayMs: 1,
+								maxReconnectAttempts: 1,
 							},
 						}),
 					)
 					expect(Array.from(collected).map((e) => e.n)).toEqual([1, 2, 3, 4, 5])
-					expect(seenLastEventIds).toEqual(["tok_initial", "tok_beta", null, null])
+					expect(seenHeaderBytes).toEqual([
+						initialHeaderBytes,
+						initialHeaderBytes,
+						Array.from(new TextEncoder().encode(frameId)),
+						null,
+						null,
+					])
 					expect(seenContexts).toEqual([
-						{ reconnect: false, cursor: "tok_initial" },
-						{ reconnect: true, cursor: "tok_beta" },
+						{ reconnect: false, cursor: initialHeader },
+						{ reconnect: true, cursor: initialHeader },
+						{ reconnect: true, cursor: frameId },
 						{ reconnect: true, cursor: undefined },
 						{ reconnect: true, cursor: undefined },
 					])
 				}),
-		)
+			)
+		}
 
 		it.live(
 			"uses the effective resume cursor across defaultHeaders, per-call Last-Event-ID, and after",
