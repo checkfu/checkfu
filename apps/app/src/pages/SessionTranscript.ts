@@ -29,6 +29,14 @@ const styles = stylex.create({
 		paddingInline: space.xl,
 		paddingBlock: space.lg,
 	},
+	errorPanel: {
+		borderRadius: radius.lg,
+		backgroundColor: `color-mix(in oklab, ${color.redSurface} 50%, transparent)`,
+		color: color.red,
+		paddingInline: space.lg,
+		paddingBlock: space.md,
+	},
+	disclosure: { cursor: "pointer", color: color.red, fontSize: font.control },
 	highlight: {
 		backgroundColor: color.yellowSurface,
 		color: color.yellow,
@@ -157,24 +165,35 @@ function entry<M>(
 		case "user.interrupt":
 			return h.p.attrs(sx(ui.controlHint)).children("You interrupted the turn.")
 		case "session.error":
-			return h.p.attrs(sx(ui.controlError)).children(`${event.error.type}: ${event.error.message}`)
+			return h.div
+				.attrs(sx(styles.stack, styles.errorPanel))
+				.children(
+					h.p.attrs(sx(ui.body)).children(event.error.message),
+					h.details.children(
+						h.summary.attrs(sx(styles.disclosure)).children("Error details"),
+						h.code.attrs(sx(ui.codeSmall)).children(event.error.type),
+					),
+				)
 		case "session.status_idle": {
 			const reason = event.stop_reason.type
 			if (reason === "requires_action") {
 				return null
 			}
 			const elapsed = timing.turns.get(event.turn)
-			const summary = `Turn ${event.turn} ended`
+			const failed = reason === "retries_exhausted"
+			const summary = failed
+				? `Turn ${event.turn} failed after retries`
+				: `Turn ${event.turn} ended`
 			const description =
 				reason === "budget_reached"
 					? "This turn reached a budget limit. Review Model usage before continuing."
 					: reason === "budget_unavailable"
 						? "Model spend could not be confirmed. Review Model usage before continuing."
-						: reason === "end_turn"
+						: reason === "end_turn" || failed
 							? null
 							: reason.replaceAll("_", " ")
 			return h.p
-				.attrs(sx(ui.controlHint))
+				.attrs(sx(ui.controlHint, failed && ui.error))
 				.children(
 					summary,
 					elapsed === undefined
@@ -281,6 +300,7 @@ export function SessionTranscript<M>(
 				: null
 		if (event.type === "session.status_idle" && row !== null && inspection !== undefined) {
 			const selected = inspection.selected === event.turn
+			const turn = `${event.stop_reason.type === "retries_exhausted" ? "failed turn" : "turn"} ${event.turn}`
 			return [
 				h.li.key(String(event.seq)).children(
 					h.div.attrs(sx(styles.turnFooter)).children(
@@ -288,7 +308,7 @@ export function SessionTranscript<M>(
 						Button(h, { variant: "ghost", size: "sm" })
 							.attr("aria-expanded", String(selected))
 							.attr("aria-controls", selected ? `session-turn-${event.turn}` : undefined)
-							.attr("aria-label", `${selected ? "Hide" : "Inspect"} turn ${event.turn}`)
+							.attr("aria-label", `${selected ? "Hide" : "Inspect"} ${turn}`)
 							.on("click", inspection.select(event.turn))
 							.children(selected ? "Hide" : "Inspect"),
 					),
