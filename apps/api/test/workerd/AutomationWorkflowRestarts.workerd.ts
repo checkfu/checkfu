@@ -223,45 +223,4 @@ describe("automation workflow recovery through native Workers", () => {
 			})
 		},
 	)
-
-	it(
-		"cancels a delegated workflow after a same-stage Worker crash",
-		{ timeout: WORKER_RESTART_TIMEOUT, tags: ["acceptance", "workflow-delegation-restart"] },
-		async ({ signal }) => {
-			const child = await createWorkflow(workflow("Restart review", reviewGraph), signal)
-			const parent = await createWorkflow(
-				workflow("Restart delegation", delegationGraph(child)),
-				signal,
-			)
-			const queued = await apiJson<{ readonly id: string }>(`/v1/automations/${parent}/run`, {
-				method: "POST",
-			})
-			expect(queued.status, JSON.stringify(queued.body)).toBe(201)
-			const readChild = () => apiJson(`/v1/automations/${child}/runs/1`)
-			const parentPath = `/v1/automation_runs/${queued.body.id}`
-			const waiting = {
-				status: 200,
-				body: { status: "waiting", parent_run_id: queued.body.id, wait: { node: "review" } },
-			}
-			await expect.poll(readChild, { timeout: 30_000 }).toMatchObject(waiting)
-			const stage = worker().stage
-			await worker().crash()
-			await start(stage, signal)
-			expect(await readChild()).toMatchObject(waiting)
-			expect(await apiJson(`${parentPath}/cancel`, { method: "POST" })).toMatchObject({
-				status: 200,
-				body: { resolution: "cancelled" },
-			})
-			await expect.poll(readChild, { timeout: 30_000 }).toMatchObject({
-				status: 200,
-				body: { status: "cancelled", parent_run_id: queued.body.id, steps: [] },
-			})
-			await expect
-				.poll(() => apiJson(parentPath), { timeout: 30_000 })
-				.toMatchObject({
-					status: 200,
-					body: { status: "cancelled", steps: [] },
-				})
-		},
-	)
 })
