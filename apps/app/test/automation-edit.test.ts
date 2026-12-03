@@ -913,8 +913,13 @@ it("refreshes a queued run until its session link is available", async () => {
 		await page.findByRole("cell", { name: "Queued" })
 		ready = true
 		await waitFor(
-			() =>
-				expect(page.container.querySelector('a[href="/sessions/sess_auto_1_1"]')).not.toBeNull(),
+			() => {
+				const history = within(page.getByRole("region", { name: "Runs" }))
+				const link = history.getByRole("link", { name: "Open session" })
+				const url = new URL(link.getAttribute("href") ?? "", "https://app.test")
+				expect(url.pathname).toBe("/sessions/sess_auto_1_1")
+				expect(url.searchParams.get("from")).toBe(`/automations/${automation.id}/runs/1`)
+			},
 			{ timeout: 3000 },
 		)
 		expect(sent.filter(({ method }) => method === "POST").map(({ path }) => path)).toEqual([
