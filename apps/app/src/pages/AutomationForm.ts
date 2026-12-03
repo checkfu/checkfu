@@ -1,4 +1,4 @@
-import { canonicalProjectJson } from "@checkfu/authoring/project"
+import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -51,7 +51,6 @@ import { signInSearch } from "../return-to.ts"
 import { emptyDraft as emptyResource } from "../session-resources.ts"
 import { Conflict, Message, Receipt } from "./automation-form-messages.ts"
 import { workspaceMachine } from "./workspace-machine.ts"
-import { AutomationSchedulePreset } from "./AutomationSchedulePreset.ts"
 import { workspaceChoice } from "./WorkspaceSelections.ts"
 import { mountStatus } from "./workspace-mount-status.ts"
 
@@ -73,6 +72,9 @@ const ContextEditor = Component.lazy("AutomationContextEditor", () =>
 	import("./AutomationContextEditor.ts").then(
 		({ AutomationContextEditor }) => AutomationContextEditor,
 	),
+)
+const AutomationSchedulePreset = Component.lazy("AutomationSchedulePreset", () =>
+	import("./AutomationSchedulePreset.ts").then((module) => module.AutomationSchedulePreset),
 )
 
 const styles = stylex.create({
@@ -193,12 +195,12 @@ const changesContext = (base: AutomationDraft | undefined, draft: AutomationDraf
 	base.agentId !== draft.agentId ||
 	base.agentPin?.version !== draft.agentPin?.version ||
 	base.environmentId !== draft.environmentId ||
-	canonicalProjectJson(base.context) !== canonicalProjectJson(draft.context)
+	canonicalJson(base.context) !== canonicalJson(draft.context)
 const emptySchedule = (zone: string) => {
 	const { expression, timezone } = emptyDraft(zone)
 	return { expression, timezone }
 }
-const intentOf = (draft: AutomationDraft) => canonicalProjectJson(draft)
+const intentOf = (draft: AutomationDraft) => canonicalJson(draft)
 const retryOf = (model: Model, draft: AutomationDraft) =>
 	model.attempt?.intent === intentOf(draft) ? model.attempt : null
 
@@ -853,13 +855,12 @@ export const AutomationForm = Html.component({
 												),
 									model.scheduled
 										? [
-												h.div
-													.attrs(sx(styles.columns))
-													.children(
-														AutomationSchedulePreset(h, model.draft.expression, (value) =>
-															Message.ChangeText({ field: "expression", value }),
-														),
-													),
+												h.div.attrs(sx(styles.columns)).children(
+													AutomationSchedulePreset(h, {
+														props: model.draft.expression,
+														onEmit: (message) => message,
+													}),
+												),
 												h.div.attrs(sx(styles.columns)).children(
 													text("expression", "Schedule", {
 														required: true,

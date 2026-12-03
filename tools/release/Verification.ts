@@ -38,6 +38,7 @@ const suite = {
 	automationInputNamesBrowser: "apps/app/test/browser-automation-inputs.test.ts",
 	handoffBrowser: "apps/app/test/browser-harness-automation-handoff.test.ts",
 	automationRunHistoryBrowser: "apps/app/test/browser-automation-run-history.test.ts",
+	automationRunFilesBrowser: "apps/app/test/browser-automation-run-files.test.ts",
 	automationPreviewBrowser: "apps/app/test/browser-automation-preview.test.ts",
 	automationEditRetryBrowser: "apps/app/test/browser-automation-edit-retry.test.ts",
 	codingBrowser: "apps/app/test/browser-coding-journey.test.ts",
@@ -804,6 +805,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"Chrome opens the saved inputs panel, recovers a transient lookup, and checks the exact named File, Memory, Artifact-version and Skill-version links. It independently previews File bytes and the pinned Artifact bytes, and revisits the Automation after the SDK archives its Memory store. Resource HTTP reads begin when the disclosure opens.",
 		notApplicable: "This is the dashboard view of the saved Automation inputs",
+	},
+	{
+		id: "browser-automation-run-files",
+		group: "browser",
+		file: suite.automationRunFilesBrowser,
+		promise: "Inspect the exact saved files on the Automation run that created them",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome opens the first active run and sees its file arrive without a reload. An independent SDK checks each capture's session, turn, and bytes. Two runs save the same filename with different content, and navigating between them shows their respective previews and reuse links. Closed file panels make no output reads.",
+		notApplicable: "This is the dashboard view of an Automation run's linked Session files",
 	},
 	{
 		id: "browser-automation-run-history",
