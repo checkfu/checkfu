@@ -1,6 +1,8 @@
+import assert from "node:assert/strict"
 import { toolUseEventId } from "@checkfu/domain/Session/Session.id"
 import { accumulateSessionEvent, Checkfu } from "@checkfu/sdk"
 import type { SessionMessagePreview } from "@checkfu/sdk"
+import type { SendSessionEventsResponse } from "@checkfu/sdk/Api"
 import { MAX_TOOL_CALLS_PER_TURN } from "@checkfu/sdk/Limits"
 import * as Schema from "effect/Schema"
 import type {
@@ -10,7 +12,7 @@ import type {
 } from "@checkfu/sdk/CustomHarness"
 import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import type { ModelRequestUsage, SessionUsage } from "@checkfu/sdk/ModelUsageLedger"
-import { afterAll, beforeAll, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
 import { removeCrashedRuntimes } from "./CrashedRuntimes.ts"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
@@ -401,8 +403,14 @@ const restartedApprovalCases = AGENT_HARNESSES.filter((harness) => harness !== "
 			tool: restartedApprovalTool,
 			id: restartedApprovalCall,
 			input: { text },
-			reply: (answer: string) =>
-				answer.includes(`echo:${text}`) ? `Approved echo:${harness}` : "Incomplete tool result.",
+			reply: (answer: string) => {
+				if (answer.includes("archived or deleted")) {
+					return "Connection unavailable."
+				}
+				return answer.includes(`echo:${text}`)
+					? `Approved echo:${harness}`
+					: "Incomplete tool result."
+			},
 		}
 	},
 )
@@ -3912,13 +3920,68 @@ it(
 	},
 )
 
+const parkRestartApproval = async (
+	harness: (typeof AGENT_HARNESSES)[number],
+	sessionId: string,
+) => {
+	const { apiJson, listAllEvents } = helpers()
+	const path = `/v1/sessions/${sessionId}/events`
+	const sent = await apiJson(path, {
+		method: "POST",
+		body: { events: [userMessage(restartedApprovalPrompt(harness))] },
+	})
+	expect(sent.status).toBe(200)
+	const events = await vi.waitFor(
+		async () => {
+			const events = await listAllEvents(sessionId)
+			const idle = events.findLast(({ type }) => type === "session.status_idle")
+			assert.equal(idle?.stop_reason?.type, "requires_action", `Wait for ${harness} approval`)
+			return events
+		},
+		{ timeout: 45_000, interval: 150 },
+	)
+	const call = events.find(({ type, name }) => type === "agent.mcp_tool_use" && name === "echo")
+	if (call?.tool_use_id === undefined) {
+		throw new Error(`The ${harness} output has no pending approval.`)
+	}
+	expect(call.mcp_server_name).toBe("restart")
+	expect(events.findLast(({ type }) => type === "session.status_idle")?.stop_reason).toEqual({
+		type: "requires_action",
+		event_ids: [call.id],
+	})
+	return {
+		harness,
+		path,
+		sessionId,
+		action: call.tool_use_id,
+		parkedAt: events.at(-1)?.seq ?? call.seq,
+	}
+}
+
+type ParkedRestartApproval = Awaited<ReturnType<typeof parkRestartApproval>>
+
+const settledRestartApproval = async ({ harness, sessionId, parkedAt }: ParkedRestartApproval) => {
+	const { listAllEvents } = helpers()
+	await expect
+		.poll(
+			async () =>
+				(await listAllEvents(sessionId)).some(
+					({ type, seq, stop_reason }) =>
+						type === "session.status_idle" && seq > parkedAt && stop_reason?.type === "end_turn",
+				),
+			{ timeout: 60_000, message: `Wait for ${harness} to finish after approval` },
+		)
+		.toBe(true)
+	return listAllEvents(sessionId)
+}
+
 it(
 	"executes approved Connection calls once on every harness after a Worker restart",
 	{ tags: ["acceptance", "alternate-approved-after-restart"], timeout: 480_000 },
 	async () => {
 		const mcp = await startFakeMcpServer(null, { modern: true })
 		try {
-			const { createResource, apiJson, listAllEvents } = helpers()
+			const { createResource, apiJson } = helpers()
 			const environment = await createResource("/v1/environments", { name: "Restart approvals" })
 			const pending = []
 			for (const harness of AGENT_HARNESSES) {
@@ -3932,42 +3995,7 @@ it(
 					agent: agent.id,
 					environment_id: environment.id,
 				})
-				const path = `/v1/sessions/${session.id}/events`
-				const sent = await apiJson(path, {
-					method: "POST",
-					body: {
-						events: [
-							{
-								type: "user.message",
-								content: [{ type: "text", text: restartedApprovalPrompt(harness) }],
-							},
-						],
-					},
-				})
-				expect(sent.status).toBe(200)
-				await expect
-					.poll(
-						async () =>
-							(await listAllEvents(session.id)).findLast(
-								({ type }) => type === "session.status_idle",
-							)?.stop_reason?.type,
-						{ timeout: 45_000, message: `Wait for ${harness} approval` },
-					)
-					.toBe("requires_action")
-				const events = await listAllEvents(session.id)
-				const call = events.find(
-					({ type, name }) => type === "agent.mcp_tool_use" && name === "echo",
-				)
-				if (call?.tool_use_id === undefined) {
-					throw new Error(`The ${harness} output has no pending approval.`)
-				}
-				pending.push({
-					harness,
-					path,
-					sessionId: session.id,
-					action: call.tool_use_id,
-					parkedAt: events.at(-1)?.seq ?? call.seq,
-				})
+				pending.push(await parkRestartApproval(harness, session.id))
 			}
 			expect(mcp.calls).toEqual([])
 			const stage = worker.stage
@@ -3988,19 +4016,7 @@ it(
 					},
 				})
 				expect(accepted.status).toBe(200)
-				await expect
-					.poll(
-						async () =>
-							(await listAllEvents(entry.sessionId)).some(
-								({ type, seq, stop_reason }) =>
-									type === "session.status_idle" &&
-									seq > entry.parkedAt &&
-									stop_reason?.type === "end_turn",
-							),
-						{ timeout: 60_000, message: `Wait for ${entry.harness} to finish after approval` },
-					)
-					.toBe(true)
-				const events = await listAllEvents(entry.sessionId)
+				const events = await settledRestartApproval(entry)
 				const reply = events.findLast(({ type }) => type === "agent.message")?.content?.[0]?.text
 				expect(reply, `${entry.harness} reply after the approved call`).toBe(
 					`Approved echo:${entry.harness}`,
@@ -4032,3 +4048,160 @@ it(
 		}
 	},
 )
+
+const replayRestartApproval = async (approval: ParkedRestartApproval) => {
+	const { apiJson } = helpers()
+	const confirm = () =>
+		apiJson<SendSessionEventsResponse>(approval.path, {
+			method: "POST",
+			body: {
+				events: [
+					{
+						id: "restart-approval",
+						type: "user.tool_confirmation",
+						tool_use_id: approval.action,
+						result: "allow",
+					},
+				],
+			},
+		})
+	const first = await confirm()
+	expect(first.status).toBe(200)
+	expect(first.body.data).toMatchObject([
+		{ type: "user.tool_confirmation", tool_use_id: approval.action, result: "allow" },
+	])
+	const replay = await confirm()
+	expect(replay).toMatchObject({
+		status: 200,
+		body: { data: [{ id: first.body.data[0]?.id, tool_use_id: approval.action }] },
+	})
+	const events = await settledRestartApproval(approval)
+	expect(events.filter(({ type }) => type === "session.error")).toEqual([])
+	return events.filter(({ type }) => type === "agent.mcp_tool_result")
+}
+
+describe("credentialed approvals across a Worker restart", () => {
+	const retainedToken = `fixture-retained-${crypto.randomUUID()}`
+	const revokedToken = `fixture-revoked-${crypto.randomUUID()}`
+	const parked = new Map<
+		(typeof AGENT_HARNESSES)[number],
+		{ readonly retained: ParkedRestartApproval; readonly revoked: ParkedRestartApproval }
+	>()
+	let mcp: Awaited<ReturnType<typeof startFakeMcpServer>>
+	let revokedRequests: number
+
+	beforeAll(async () => {
+		mcp = await startFakeMcpServer([retainedToken, revokedToken], { modern: true })
+		const { createResource, apiJson } = helpers()
+		const environment = await createResource("/v1/environments", {
+			name: "Bound approval workspace",
+		})
+		const createAccount = async (name: string, token: string) => {
+			const vault = await createResource("/v1/vaults", { display_name: name })
+			const credentials = `/v1/vaults/${vault.id}/credentials`
+			const credential = await createResource(credentials, {
+				auth: {
+					type: "static_secret",
+					scope: { match: "exact", targets: [mcp.url] },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					token,
+				},
+			})
+			return { vaultId: vault.id, credentialId: credential.id }
+		}
+		const retained = await createAccount("Retained connection", retainedToken)
+		const revoked = await createAccount("Archived connection", revokedToken)
+		const vaultIds = [retained.vaultId, revoked.vaultId]
+
+		for (const harness of AGENT_HARNESSES) {
+			const agent = await createResource<{ readonly id: string; readonly version: number }>(
+				"/v1/agents",
+				{
+					name: "Bound restart approval",
+					harness,
+					model: productModels[harness],
+					mcp_servers: [{ type: "url", name: "restart", url: mcp.url }],
+					tools: [
+						{
+							type: "mcp_toolset",
+							mcp_server_name: "restart",
+							default_config: { permission_policy: { type: "always_ask" } },
+						},
+					],
+				},
+			)
+			const park = async ({ vaultId, credentialId }: typeof retained) => {
+				const binding = { mcp_server_name: "restart", credential_id: credentialId }
+				const session = await createResource("/v1/sessions", {
+					agent: { type: "agent", id: agent.id, version: agent.version },
+					environment_id: environment.id,
+					vault_ids: vaultIds,
+					mcp_server_credentials: [binding],
+				})
+				const approval = await parkRestartApproval(harness, session.id)
+				expect(await apiJson(`/v1/sessions/${session.id}`)).toMatchObject({
+					status: 200,
+					body: {
+						agent: { id: agent.id, version: agent.version },
+						environment_id: environment.id,
+						mcp_server_credentials: [{ ...binding, vault_id: vaultId }],
+					},
+				})
+				return approval
+			}
+			parked.set(harness, { retained: await park(retained), revoked: await park(revoked) })
+		}
+
+		assert.ok(mcp.lists.includes(retainedToken), "The retained credential must discover tools.")
+		assert.ok(
+			mcp.lists.includes(revokedToken),
+			"The archived credential must first discover tools.",
+		)
+		assert.equal(mcp.calls.length, 0, "No tool may execute before confirmation.")
+		const archived = await apiJson(
+			`/v1/vaults/${revoked.vaultId}/credentials/${revoked.credentialId}/archive`,
+			{ method: "POST" },
+		)
+		assert.equal(archived.status, 200, "The credential archive must commit before restart.")
+		revokedRequests = mcp.tokens.filter((token) => token === revokedToken).length
+		const stage = worker.stage
+		await worker.halt()
+		worker = await startHarnesses(stage)
+		assert.equal(mcp.calls.length, 0, "Restart must preserve the approval pause.")
+	}, 480_000)
+
+	afterAll(async () => {
+		await mcp?.close()
+	})
+
+	it.for(AGENT_HARNESSES)(
+		"honors the exact Vault credential when resuming and replaying an approval with %s",
+		{ tags: ["acceptance", "credentialed-approval-restart"], timeout: 150_000 },
+		async (harness, { task }) => {
+			Object.assign(task.meta, { contractClause: harness })
+			const approvals = parked.get(harness)
+			if (approvals === undefined) {
+				throw new Error(`The ${harness} approvals were not parked.`)
+			}
+
+			const before = mcp.calls.length
+			const text = restartedApprovalInput(harness)
+			expect(await replayRestartApproval(approvals.retained)).toMatchObject([
+				{
+					tool_use_id: approvals.retained.action,
+					is_error: false,
+					content: [{ type: "text", text: `echo:${text}` }],
+				},
+			])
+			expect(mcp.calls.slice(before)).toMatchObject([
+				{ tool: "echo", arguments: { text }, token: retainedToken },
+			])
+
+			const refused = await replayRestartApproval(approvals.revoked)
+			expect(refused).toMatchObject([{ tool_use_id: approvals.revoked.action, is_error: true }])
+			expect(refused[0]?.content?.[0]?.text).toContain("archived or deleted")
+			expect(mcp.calls).toHaveLength(before + 1)
+			expect(mcp.tokens.filter((token) => token === revokedToken)).toHaveLength(revokedRequests)
+		},
+	)
+})
