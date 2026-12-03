@@ -82,12 +82,17 @@ it.skipIf(!required && !chrome)(
 						let automationPosts = 0
 						let loseAgentResponse = true
 						let refuseAgentRetry = true
+						let paginateAgents = false
 						const agentWrites: Array<{ key: string | null; status: number }> = []
 						const observe: typeof globalThis.fetch = async (input, init) => {
 							const request =
 								typeof input === "object" && "method" in input ? input : new Request(input, init)
 							const url = new URL(request.url)
 							const path = url.pathname
+							if (paginateAgents && request.method === "GET" && path === "/v1/agents") {
+								url.searchParams.set("limit", "1")
+								return apiFetch(new Request(url, request))
+							}
 							if (request.method === "GET" && /\/artifacts\/[^/]+\/skill$/u.test(path)) {
 								skillReads.push(path + url.search)
 							}
@@ -541,6 +546,45 @@ it.skipIf(!required && !chrome)(
 								])
 								expect(requests.map(({ status }) => status)).toEqual([201, 201])
 								expect(sessionPosts).toBe(2)
+
+								paginateAgents = true
+								await send("Page.navigate", { url: origin + "/sessions/new" })
+								const newTitle = "Review next week’s sources"
+								await fill("Title", newTitle)
+								const selection = () =>
+									evaluate(`[${control("Agent")}?.value, ${control("Environment")}?.value]`)
+								await until(
+									() =>
+										evaluate<boolean>(`${control("Agent")}?.options.length === 2 &&
+										${control("Environment")}?.options.length === 3`),
+									"the first Agent page and two active Environments",
+								)
+								expect(await selection()).toEqual(["", ""])
+								expect(await startDisabled()).toBe(true)
+								await click("Load more agents")
+								await until(
+									() =>
+										evaluate<boolean>(`[${control("Agent")}, ${control("Environment")}]
+										.every(field => field?.options.length === 3)`),
+									"two active workspace choices in each picker",
+								)
+								expect(await selection()).toEqual(["", ""])
+								expect(await startDisabled()).toBe(true)
+								await choose("Agent", `${agent.name} v${agent.version} (fixture)`)
+								expect(await startDisabled()).toBe(true)
+								expect(sessionPosts).toBe(2)
+								await choose("Environment", defaultEnvironment.name)
+								await click("Start session")
+								const chosen = await until(
+									async () =>
+										(await client.sessions.list()).data.find(({ title }) => title === newTitle),
+									"a Session with the explicitly chosen workspace",
+								)
+								expect(await client.sessions.retrieve(chosen.id)).toMatchObject({
+									agent: { id: agent.id, version: agent.version },
+									environment_id: defaultEnvironment.id,
+								})
+								expect(sessionPosts).toBe(3)
 							}),
 						)
 					} finally {
