@@ -11,7 +11,7 @@ import {
 	fingerprint,
 	invalidAutomationSkill,
 	listLiveAutomations,
-	pinAutomationAgent,
+	makeAutomationAgentPinResolver,
 	readRemote,
 	remoteBody,
 } from "./Resources.ts"
@@ -97,6 +97,7 @@ export const planProject = (
 ) =>
 	Effect.gen(function* () {
 		const applied = new Map<string, AppliedReference>()
+		const pinAutomationAgent = yield* makeAutomationAgentPinResolver(api, project.resources.length)
 		const resources: Array<PlannedResource> = []
 		for (const source of project.resources) {
 			const { key: file, definition } = source
@@ -116,7 +117,7 @@ export const planProject = (
 			const desired =
 				activeOverlap || deferredReferences.some(({ field }) => field === "agent")
 					? requested
-					: yield* pinAutomationAgent(api, requested)
+					: yield* pinAutomationAgent(requested)
 			let row: PlanRow
 			if (entry !== undefined && entry.kind !== definition.kind) {
 				row = {
