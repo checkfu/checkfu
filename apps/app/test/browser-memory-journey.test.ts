@@ -1,7 +1,18 @@
 import assert from "node:assert/strict"
 import { Checkfu } from "@checkfu/sdk"
 import * as Effect from "effect/Effect"
+import * as HttpServerRequest from "effect/http/HttpServerRequest"
+import * as HttpServerResponse from "effect/http/HttpServerResponse"
+import { RuntimeContext } from "alchemy/RuntimeContext"
 import { expect, it } from "vitest"
+import { makeApiHandler } from "../../api/src/Http/Router.ts"
+import {
+	extractLastUserText,
+	makeAssistantReply,
+	makePiDurableTestLayer,
+	TEST_API_KEY as SESSION_API_KEY,
+	TEST_RUNTIME,
+} from "../../api/test/helpers/ApiHarness.ts"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
@@ -252,6 +263,208 @@ it.skipIf(!required && !chrome)(
 					}
 				})
 			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
+	"uses the exact Memory store read-only in a Session and its Automation, and refuses an archived store",
+	{ timeout: 100_000, tags: ["acceptance", "browser-memory-session-handoff"] },
+	async () => {
+		assert.ok(chrome)
+		const world = makePiDurableTestLayer(async (model, context) =>
+			makeAssistantReply(model, null, extractLastUserText(context), 4, 2),
+		)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const api = yield* makeApiHandler
+				const runWithApi = Effect.runPromiseWith(yield* Effect.context<never>())
+				yield* Effect.promise(async () => {
+					const apiFetch: typeof fetch = (input, init) => {
+						const request =
+							typeof input === "object" && "method" in input ? input : new Request(input, init)
+						return runWithApi(
+							api.fetch.pipe(
+								Effect.provideService(
+									HttpServerRequest.HttpServerRequest,
+									HttpServerRequest.fromWeb(request),
+								),
+								Effect.provideService(RuntimeContext, TEST_RUNTIME),
+								Effect.map(HttpServerResponse.toWeb),
+							),
+						)
+					}
+					const owner = new Checkfu({
+						baseUrl: "https://api.test",
+						apiKey: SESSION_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const agent = await owner.waitForPending(
+							await owner.agents.create({ name: "Reading assistant", model: "gpt-4o-mini" }),
+						)
+						const environment = await owner.waitForPending(
+							await owner.environments.create({ name: "Reading room" }),
+						)
+						const name = "Reading notes"
+						const store = await owner.waitForPending(await owner.memoryStores.create({ name }))
+						const later = await owner.waitForPending(
+							await owner.memoryStores.create({ name: "Reading notes for later" }),
+						)
+						const note = await owner.waitForPending(
+							await owner.memoryStores.memories.create(store.id, {
+								path: "/reading.md",
+								content: "Keep the original reading list.\n",
+							}),
+						)
+						const title = "Reading group review"
+						const task = "Prepare a review of this week's reading notes."
+						const expected = {
+							type: "memory_store",
+							memory_store_id: store.id,
+							access: "read_only",
+						}
+						await withDashboard(
+							apiFetch,
+							(origin) =>
+								withChrome(chrome, async ({ evaluate, send }) => {
+									const click = (label: string) =>
+										until(
+											() =>
+												evaluate<boolean>(`[...document.querySelectorAll('main button, main a')].some(control => {
+											if ((control.getAttribute('aria-label') ?? control.textContent.trim()) !== ${JSON.stringify(label)} ||
+												control.disabled || !control.getClientRects().length) return false
+											control.click()
+											return true
+										})`),
+											label,
+										)
+									const control = (label: string) =>
+										`[...document.querySelectorAll('main label')].find(label => label.textContent.trim() === ${JSON.stringify(label)})?.control`
+									const fill = async (label: string, text: string) => {
+										await until(
+											() =>
+												evaluate<boolean>(`(() => {
+										const field = ${control(label)}
+										if (!field || field.disabled) return false
+										field.focus()
+										return document.activeElement === field
+									})()`),
+											label,
+										)
+										await send("Input.insertText", { text })
+									}
+									const openStore = (id: string) =>
+										send("Page.navigate", { url: `${origin}/memory-stores/${id}` })
+									const reviewedStore = (id: string) =>
+										until(
+											() =>
+												evaluate<boolean>(`(${control("Store")})?.value === ${JSON.stringify(id)} &&
+										(${control("Access")})?.value === "read_only"`),
+											"the selected store and read-only access",
+										)
+									const view = (path: string) =>
+										until(
+											() => evaluate<boolean>(`location.pathname === ${JSON.stringify(path)}`),
+											path,
+										)
+									await openStore(store.id)
+									await enterDashboardKey({ evaluate, send }, SESSION_API_KEY)
+									await click("Sign in")
+									await click("Use in new session")
+									await view("/sessions/new")
+									await reviewedStore(store.id)
+									await fill("Title", title)
+									await fill("Task", task)
+									await click("Start session")
+									const session = await until(
+										async () => (await owner.sessions.list()).data[0],
+										"the saved Session",
+									)
+									await view(`/sessions/${session.id}`)
+									expect(await owner.sessions.retrieve(session.id)).toMatchObject({
+										title,
+										agent: { id: agent.id, version: agent.version },
+										environment_id: environment.id,
+										resources: [expected],
+									})
+
+									await click("Schedule this session")
+									await click("On demand")
+									await click("Resources and credentials")
+									await reviewedStore(store.id)
+									await click("Create automation")
+									const automation = await until(
+										async () => (await owner.automations.list()).data[0],
+										"the saved Automation",
+									)
+									await view(`/automations/${automation.id}`)
+									expect(await owner.automations.retrieve(automation.id)).toMatchObject({
+										agent: { id: agent.id, version: agent.version },
+										environment_id: environment.id,
+										schedule: null,
+										resources: [expected],
+										initial_events: [
+											{ type: "user.message", content: [{ type: "text", text: task }] },
+										],
+									})
+									await click("Run now")
+									const run = await until(
+										async () => (await owner.automations.runs.list(automation.id)).data[0],
+										"the Automation run",
+									)
+									assert.ok(run.session_id)
+									const opened = await owner.sessions.retrieve(run.session_id)
+									expect(opened.resources).toMatchObject([expected])
+									const [mount] = opened.resources
+									assert.ok(mount?.type === "memory_store")
+									const memoryPath = mount.mount_path + note.path
+									const mounted = world.memoryFiles(opened.id)
+									expect(await mounted.read(memoryPath)).toBe(note.content)
+									await expect(
+										mounted.write(memoryPath, "Replace these notes."),
+									).rejects.toMatchObject({
+										code: "EROFS",
+									})
+									expect(
+										await owner.memoryStores.memories.retrieve(store.id, note.id),
+									).toMatchObject({
+										content_sha256: note.content_sha256,
+										version: note.version,
+									})
+
+									await openStore(later.id)
+									await click("Use in new session")
+									await view("/sessions/new")
+									await reviewedStore(later.id)
+									await fill("Task", task)
+									await owner.waitForPending(await owner.memoryStores.archive(later.id))
+									await click("Start session")
+									await until(
+										() =>
+											evaluate<boolean>(`[...document.querySelectorAll('main [role="alert"]')]
+									.some(alert => /archived|no longer available/i.test(alert.textContent))`),
+										"the archived store refusal",
+									)
+									await view("/sessions/new")
+									expect(await evaluate<string>(`(${control("Task")})?.value`)).toBe(task)
+									expect((await owner.sessions.list()).data.map(({ id }) => id).sort()).toEqual(
+										[session.id, run.session_id].sort(),
+									)
+									await until(
+										() =>
+											evaluate<boolean>(`[...document.querySelectorAll('main button')]
+										.some(button => button.textContent.trim() === "Start session" && button.disabled)`),
+										"the refused store to disable Session creation",
+									)
+								}),
+							SESSION_API_KEY,
+						)
+					} finally {
+						await owner.close()
+					}
+				})
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
 		)
 	},
 )
