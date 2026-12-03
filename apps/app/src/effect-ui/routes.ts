@@ -11,6 +11,7 @@ export const SessionHistorySearch = Schema.Struct({
 	title: optionalTextKey,
 })
 export const NewSessionSearch = Schema.Struct({
+	from_session: optionalTextKey,
 	mcp_accounts: optionalTextKey,
 	file: optionalTextKey,
 	artifact: optionalTextKey,

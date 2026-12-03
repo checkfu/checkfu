@@ -1,4 +1,4 @@
-import { ARTIFACT_MOUNT_ROOT, isArtifactMountName } from "@checkfu/sdk/PathSegment"
+import { ARTIFACT_MOUNT_ROOT, FILE_MOUNT_ROOT, isArtifactMountName } from "@checkfu/sdk/PathSegment"
 import { REPOSITORY_COMMIT, isRepositoryBranch } from "@checkfu/sdk/Repository"
 import type { CreateSessionBody } from "@checkfu/sdk/Api"
 import type { JsonSession } from "@checkfu/sdk/client"
@@ -118,7 +118,11 @@ const versionOf = (version: string): { readonly version?: number } => {
 	return trimmed === "" ? {} : { version: Number(trimmed) }
 }
 
-export const resourceBody = (draft: ResourceDraft): ResourceBody => {
+export const resourceBody = (
+	draft: ResourceDraft & {
+		readonly original?: { readonly draft: ResourceDraft; readonly body: ResourceBody }
+	},
+): ResourceBody => {
 	switch (draft.type) {
 		case "github_repository": {
 			const checkout = checkoutOf(draft.checkoutKind, draft.checkout)
@@ -134,15 +138,21 @@ export const resourceBody = (draft: ResourceDraft): ResourceBody => {
 				...(filled(draft.mountPath) === undefined ? {} : { mount_path: draft.mountPath.trim() }),
 			}
 		}
-		case "memory_store":
+		case "memory_store": {
+			const original = draft.original
+			const instructions =
+				original?.draft.type === "memory_store" &&
+				original.body.type === "memory_store" &&
+				original.draft.instructions === draft.instructions
+					? original.body.instructions
+					: filled(draft.instructions)
 			return {
 				type: draft.type,
 				memory_store_id: draft.memoryStoreId,
 				access: draft.access,
-				...(filled(draft.instructions) === undefined
-					? {}
-					: { instructions: draft.instructions.trim() }),
+				...(instructions === undefined ? {} : { instructions }),
 			}
+		}
 		case "artifact":
 			return {
 				type: draft.type,
@@ -178,6 +188,49 @@ export const resourceIdentity = (draft: ResourceDraft) => {
 }
 
 export type SessionResourceItem = JsonSession["resources"][number]
+
+const relativeMount = (path: string, root: string) => {
+	const prefix = root + "/"
+	if (!path.startsWith(prefix)) {
+		throw new Error("Invalid Session resource mount path.")
+	}
+	return path.slice(prefix.length)
+}
+
+export const sessionResourceInput = (resource: SessionResourceItem): ResourceBody => {
+	switch (resource.type) {
+		case "github_repository":
+			return {
+				type: resource.type,
+				url: resource.url,
+				checkout: resource.checkout,
+				access: resource.access,
+				mount_path: resource.mount_path,
+			}
+		case "memory_store":
+			return {
+				type: resource.type,
+				memory_store_id: resource.memory_store_id,
+				access: resource.access,
+				instructions: resource.instructions,
+			}
+		case "artifact":
+			return {
+				type: resource.type,
+				artifact_id: resource.artifact_id,
+				version: resource.version,
+				mount_path: relativeMount(resource.mount_path, ARTIFACT_MOUNT_ROOT),
+			}
+		case "skill":
+			return { type: resource.type, artifact_id: resource.artifact_id, version: resource.version }
+		case "file":
+			return {
+				type: resource.type,
+				file_id: resource.file_id,
+				mount_path: relativeMount(resource.mount_path, FILE_MOUNT_ROOT),
+			}
+	}
+}
 
 export interface ResourceSummary {
 	readonly label: string
