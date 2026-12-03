@@ -1,4 +1,5 @@
 import type { PendingCreate, ProjectLockfile } from "@checkfu/authoring/lockfile"
+import { AutomationSessionInputs } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import type { CheckfuClient } from "../Client.ts"
 import {
@@ -8,6 +9,7 @@ import {
 	configurationFields,
 	desiredBody,
 	fingerprint,
+	invalidAutomationSkill,
 	listLiveAutomations,
 	pinAutomationAgent,
 	readRemote,
@@ -165,6 +167,24 @@ export const planProject = (
 					action: "update",
 					id: current.id,
 					fields: Object.keys(configurationChanges(current, desired.body)),
+				}
+			}
+			// A pending create can already be committed, so its idempotent replay takes precedence.
+			if (
+				pending === undefined &&
+				desired.kind === "automation" &&
+				(row.action === "create" ||
+					(row.action === "update" &&
+						row.fields?.some(
+							(field) =>
+								field === "agent" ||
+								field === "environment_id" ||
+								Object.hasOwn(AutomationSessionInputs.fields, field),
+						)))
+			) {
+				const reason = yield* invalidAutomationSkill(api, desired)
+				if (reason !== undefined) {
+					row = { ...row, action: "blocked", reason }
 				}
 			}
 			if (current !== null && (row.action === "unchanged" || row.action === "update")) {
