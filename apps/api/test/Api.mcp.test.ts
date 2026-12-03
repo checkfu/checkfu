@@ -1042,6 +1042,122 @@ describe("MCP tool registry", () => {
 		expect(saves).toBe(1)
 	})
 
+	const before = { type: "text", text: "Before the report." } as const
+	const after = { type: "text", text: "After the report." } as const
+	const gif = (red: number) => {
+		const bytes = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64")
+		bytes[13] = red
+		return {
+			part: { type: "image", mimeType: "image/gif", data: bytes.toString("base64") } as const,
+			content: Uint8Array.from(bytes),
+		}
+	}
+	const first = gif(0)
+	const second = gif(255)
+	const unsupported = { ...first.part, mimeType: "image/tiff" }
+
+	it.each([
+		{
+			name: "captions before images",
+			content: [before, first.part, after, second.part],
+			kept: [before, first.part, after, second.part],
+			names: ["2.gif", "4.gif"],
+		},
+		{
+			name: "first image and last caption",
+			content: [first.part, before, second.part, after],
+			kept: [first.part, before, second.part, after],
+			names: ["1.gif", "3.gif"],
+		},
+		{
+			name: "an unsupported image",
+			content: [before, first.part, unsupported, after, second.part],
+			kept: [before, first.part, after, second.part],
+			names: ["2.gif", "5.gif"],
+			omitted: true,
+		},
+		{
+			name: "a refused save",
+			content: [before, first.part, after, second.part],
+			kept: [before, after],
+			names: ["2.gif", "4.gif"],
+			refused: true,
+		},
+		{
+			name: "only text",
+			content: [before, after],
+			kept: [before, after],
+			names: [],
+		},
+	])(
+		"preserves interleaved tool results with $name",
+		async ({ content, kept, names, omitted, refused }) => {
+			const value = { reports: 2 }
+			const tools = {
+				status: "listed" as const,
+				tools: [{ ...descriptor("report"), outputSchema: { type: "object" } }],
+			}
+			const signal = new AbortController().signal
+			let saves = 0
+			const [tool] =
+				mcpExtension(
+					binding,
+					tools,
+					mcpRegistry([{ binding, tools }]),
+					async () => ({ ok: true, content, structuredContent: value, isError: false }),
+					"MCP server",
+					{
+						admittedTurn: () => 7,
+						saveFiles: async (files, turn, taskId, active) => {
+							saves++
+							expect([turn, taskId, active]).toEqual([7, 12, signal])
+							expect(files).toEqual([
+								{ name: names[0], content: first.content },
+								{ name: names[1], content: second.content },
+							])
+							return refused !== true
+						},
+					},
+				).tools ?? []
+			const execute = (kind: "model" | "nested") =>
+				tool!.execute(
+					{},
+					{ taskId: 12, getTask: async () => ({ input: { kind } }) } as never,
+					{ abortSignal: signal } as never,
+				)
+			const references =
+				refused === true
+					? ["The tool result files could not be saved in the workspace."]
+					: names.map((name) => `Tool result image: /workspace/.checkfu/tool-results/7/12/${name}`)
+			const notice = "[1 tool result images exceeded the supported limits.]"
+			expect(await execute("model")).toEqual({
+				output: [
+					...[
+						...references,
+						...(omitted === true ? [notice] : []),
+						`Structured tool result: ${JSON.stringify(value)}`,
+					].map((text) => ({ type: "text", text })),
+					...kept,
+				],
+				isError: refused === true,
+				...(refused === true ? {} : { structuredOutput: value }),
+				...(omitted === true || refused === true
+					? {
+							diagnostics: [
+								{ severity: "warn", code: "truncated", message: "The tool result was truncated." },
+							],
+						}
+					: {}),
+			})
+			expect(await execute("nested")).toEqual({
+				output: content,
+				isError: false,
+				structuredOutput: value,
+			})
+			expect(saves).toBe(names.length === 0 ? 0 : 1)
+		},
+	)
+
 	it("tells the model why a server's tools are missing, without hiding the other servers'", () => {
 		const other = {
 			name: "files",

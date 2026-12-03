@@ -20,32 +20,35 @@ export const prepareMcpToolResult = async (
 	save: (files: ReadonlyArray<ToolResultFile>) => Promise<boolean>,
 	inlineImages: boolean,
 ) => {
-	const content = outcome.content.flatMap((part) => (part.type === "text" ? [part.text] : []))
+	const content: Array<McpContent> = []
 	const files: Array<ToolResultFile> = []
-	const images: Array<Extract<McpContent, { readonly type: "image" }>> = []
 	let omitted = 0
 	for (const [index, part] of outcome.content.entries()) {
-		if (part.type === "image") {
-			const extension = imageNames.get(part.mimeType)
-			const decoded = Base64.decode(part.data)
-			if (
-				extension !== undefined &&
-				Result.isSuccess(decoded) &&
-				decoded.success.byteLength <= MAX_INLINE_IMAGE_BYTES &&
-				files.length < maxImages
-			) {
-				files.push({ name: `${index + 1}.${extension}`, content: decoded.success })
-				if (inlineImages) {
-					images.push(part)
-				}
-			} else {
-				omitted++
+		if (part.type === "text") {
+			content.push(part)
+			continue
+		}
+		const extension = imageNames.get(part.mimeType)
+		const decoded = Base64.decode(part.data)
+		if (
+			extension !== undefined &&
+			Result.isSuccess(decoded) &&
+			decoded.success.byteLength <= MAX_INLINE_IMAGE_BYTES &&
+			files.length < maxImages
+		) {
+			files.push({ name: `${index + 1}.${extension}`, content: decoded.success })
+			if (inlineImages) {
+				content.push(part)
 			}
+		} else {
+			omitted++
 		}
 	}
+	const text = content.filter((part) => part.type === "text")
 	const json =
 		outcome.structuredContent === undefined ? undefined : JSON.stringify(outcome.structuredContent)
-	const inline = json !== undefined && json.length <= inlineJsonChars && !content.includes(json)
+	const inline =
+		json !== undefined && json.length <= inlineJsonChars && !text.some((part) => part.text === json)
 	if (json !== undefined && json.length > inlineJsonChars) {
 		files.push({ name: "structured.json", content: json })
 	}
@@ -58,14 +61,16 @@ export const prepareMcpToolResult = async (
 					: `Tool result image: ${path}`
 			})
 		: ["The tool result files could not be saved in the workspace."]
-	const text = [
+	const preface = [
 		...references,
 		...(omitted === 0 ? [] : [`[${omitted} tool result images exceeded the supported limits.]`]),
-		...(inline ? [content.length === 0 ? json : `Structured tool result: ${json}`] : []),
-		...content,
+		...(inline ? [text.length === 0 ? json : `Structured tool result: ${json}`] : []),
 	]
 	return {
-		content: [...text.map((text) => ({ type: "text" as const, text })), ...(saved ? images : [])],
+		content: [
+			...preface.map((text) => ({ type: "text" as const, text })),
+			...(saved ? content : text),
+		],
 		isError: outcome.isError || !saved,
 		...(omitted > 0 || !saved ? { truncated: true as const } : {}),
 	}
