@@ -52,6 +52,20 @@ const fakeMemory = (
 				content === undefined ? null : { content, content_sha256: sha(content), updated_at: 1 },
 			)
 		},
+		readRange: async (_name, path, range) => {
+			const content = files.get(path)
+			if (content === undefined) {
+				return null
+			}
+			const bytes = utf8.encode(content)
+			const offset = Math.min(range.offset, bytes.length)
+			return {
+				bytes: bytes.slice(offset, offset + (range.length ?? bytes.length)),
+				offset,
+				size: bytes.length,
+				updated_at: 1,
+			}
+		},
 		write: (_name, path, content, exclusive) => {
 			calls.push(`write ${path}`)
 			if (exclusive && files.has(path)) {
@@ -91,6 +105,60 @@ const text = async (mount: ReturnType<typeof mountOver>, rel: string) => {
 }
 
 describe("memory mount", () => {
+	it("bounds a mounted memory range transfer to the requested bytes", async () => {
+		const size = MAX_MEMORY_CONTENT_BYTES
+		const calls: Array<string> = []
+		const unicode = "a😀雪z"
+		const memory = fakeMemory(
+			new Map([
+				["/large.md", "a".repeat(size - 1) + "z"],
+				["/unicode.md", unicode],
+				["/empty.md", ""],
+			]),
+			"read_write",
+			calls,
+		)
+		const transfers: Array<number> = []
+		const mount = makeMemoryMount({
+			...memory,
+			readRange: async (...args) => {
+				const found = await memory.readRange(...args)
+				if (found !== null) {
+					transfers.push(found.bytes.buffer.byteLength)
+				}
+				return found
+			},
+		})
+		const utf8Bytes = utf8.encode(unicode)
+		const empty = new Uint8Array()
+		const cases = [
+			{
+				path: "large.md",
+				offset: size - 1,
+				length: 1,
+				start: size - 1,
+				size,
+				bytes: utf8.encode("z"),
+			},
+			{ path: "unicode.md", offset: 2, length: 5, start: 2, size: 9, bytes: utf8Bytes.slice(2, 7) },
+			{ path: "unicode.md", offset: 5, start: 5, size: 9, bytes: utf8Bytes.slice(5) },
+			{ path: "unicode.md", offset: 0, start: 0, size: 9, bytes: utf8Bytes },
+			{ path: "unicode.md", offset: 2, length: 0, start: 2, size: 9, bytes: empty },
+			{ path: "unicode.md", offset: 20, length: 1, start: 9, size: 9, bytes: empty },
+			{ path: "empty.md", offset: 0, length: 1, start: 0, size: 0, bytes: empty },
+		]
+		for (const { path, offset, length, start, size, bytes } of cases) {
+			const result = await mount.readFile(`notes/${path}`, {
+				range: { offset, ...(length === undefined ? {} : { length }) },
+			})
+			expect(result?.stat).toMatchObject({ type: "file", size, mtime: 1 })
+			expect(result?.offset).toBe(start)
+			expect(new Uint8Array(await new Response(result?.body).arrayBuffer())).toEqual(bytes)
+		}
+		expect(transfers).toEqual([1, 5, 4, 9, 0, 0, 0])
+		expect(calls).toEqual([])
+	})
+
 	it("bounds a whole recursive memory walk and builds only direct children for a shallow listing", async () => {
 		const memory = fakeMemory(
 			new Map([
@@ -761,15 +829,22 @@ describe("session memory", () => {
 				...fakeMemory(new Map()),
 				read: (_, path) =>
 					path === "/offline" ? Promise.reject(failure) : Promise.resolve(busy ? "busy" : null),
+				readRange: (_, path) =>
+					path === "/offline" ? Promise.reject(failure) : Promise.resolve(busy ? "busy" : null),
 				stat: () => Promise.resolve(busy ? "busy" : null),
 			},
 			heldIn(),
 		)
 		const expected = { code: "EIO", message: "The memory store is busy. Try again." }
+		const mount = makeMemoryMount(memory)
+		const range = { offset: MAX_MEMORY_CONTENT_BYTES + 1, length: 1 }
+		await expect(mount.readFile("notes/m", { range })).rejects.toMatchObject(expected)
+		await expect(mount.readFile("notes/offline", { range })).rejects.toBe(failure)
 		await expect(memory.read("notes", "/m")).rejects.toMatchObject(expected)
 		await expect(memory.stat("notes", "/m")).rejects.toMatchObject(expected)
 		await expect(memory.read("notes", "/offline")).rejects.toBe(failure)
 		busy = false
+		expect(await mount.readFile("notes/m", { range })).toBeNull()
 		expect(await memory.read("notes", "/m")).toBeNull()
 		expect(await memory.stat("notes", "/m")).toBeNull()
 	})
@@ -782,6 +857,7 @@ describe("session memory", () => {
 			{
 				mounts: () => Promise.resolve([]),
 				read: () => Promise.resolve(null),
+				readRange: () => Promise.resolve(null),
 				stat: () => Promise.resolve(null),
 				remove: () => Promise.resolve({ ok: true, content_sha256: "", receipt: null }),
 				list: (_, after) => {
@@ -827,6 +903,7 @@ describe("session memory", () => {
 		const calls = {
 			mounts: () => Promise.resolve([]),
 			read: () => Promise.resolve(null),
+			readRange: () => Promise.resolve(null),
 			stat: () => Promise.resolve(null),
 			remove: () => Promise.resolve({ ok: true as const, content_sha256: "", receipt: null }),
 			list: (_: string, after: ReadonlyArray<MemoryReceipt>) => {

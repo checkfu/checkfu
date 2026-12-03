@@ -29,6 +29,7 @@ const expected = {
 	memoryList: ["harness", []],
 	memoryStat: ["harness", null],
 	memoryRead: ["harness", null],
+	memoryReadRange: ["harness", null],
 	memoryWrite: ["harness", readOnly],
 	memoryRemove: ["harness", readOnly],
 	artifactMounts: ["harness", []],
@@ -43,7 +44,7 @@ const expected = {
 it(
 	"enforces roles across the production API Worker RPC methods",
 	{
-		timeout: 240_000,
+		timeout: 480_000,
 		tags: ["acceptance", "private-rpc-roles"],
 	},
 	async ({ task, signal }) => {
@@ -57,6 +58,7 @@ it(
 				config: "apps/api/test/workerd/ApiRoles.stack.ts",
 				stack: "ApiRoles",
 				worker: "ApiRoleCaller",
+				harness: true,
 			},
 		})
 		try {

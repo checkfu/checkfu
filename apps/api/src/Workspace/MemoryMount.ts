@@ -25,7 +25,6 @@ const refuse = (outcome: MemoryOutcome): string => {
 }
 
 const isMemoryPath = Schema.is(MemoryPath)
-const encoder = new TextEncoder()
 const strictUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
 
 const decode = (bytes: Uint8Array, rel: string): string => {
@@ -225,7 +224,7 @@ export const makeMemoryMount = (memory: SessionMemory, walkLimit = Infinity): Pa
 			}
 			return entries
 		},
-		readFile: async (rel) => {
+		readFile: async (rel, options) => {
 			const at = await locate(rel)
 			if (at === undefined) {
 				return null
@@ -233,15 +232,25 @@ export const makeMemoryMount = (memory: SessionMemory, walkLimit = Infinity): Pa
 			if (at.path === "") {
 				throw failure("EISDIR", `Is a directory: ${rel}`)
 			}
-			const found = await read(at)
+			const { offset = 0, length } = options?.range ?? {}
+			const found = await memory.readRange(at.mount.name, at.path, {
+				offset,
+				...(length === undefined ? {} : { length }),
+			})
 			if (found === null) {
 				return null
 			}
-			const bytes = encoder.encode(found.content)
 			return {
-				stat: fileStat(at.mount, bytes.byteLength, found.updated_at),
-				body: new Blob([bytes]).stream(),
-				offset: 0,
+				stat: fileStat(at.mount, found.size, found.updated_at),
+				body: new ReadableStream<Uint8Array>({
+					start(controller) {
+						if (found.bytes.byteLength > 0) {
+							controller.enqueue(found.bytes)
+						}
+						controller.close()
+					},
+				}),
+				offset: found.offset,
 			}
 		},
 		writeFile: async (rel, body, options) => {

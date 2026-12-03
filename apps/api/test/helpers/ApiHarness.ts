@@ -705,6 +705,8 @@ export const makePiDurableTestLayer = (
 		list: (name, after) => run((access) => access.memoryList(sessionId, name, after)),
 		stat: (name, path) => run((access) => access.memoryStat(sessionId, name, path)),
 		read: (name, path) => run((access) => access.memoryRead(sessionId, name, path)),
+		readRange: (name, path, range) =>
+			run((access) => access.memoryReadRange(sessionId, name, path, range)),
 		write: (name, path, content, exclusive) =>
 			run((access) => access.memoryWrite(sessionId, name, path, content, exclusive)),
 		remove: (name, path, expected) =>
