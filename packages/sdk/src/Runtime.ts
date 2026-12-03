@@ -199,9 +199,25 @@ export type AnyRequestOptions<Key extends string = string> =
 	| RequestOptions<Key>
 	| WithResponseRequestOptions<Key>
 
+const snapshotDuration = Option.liftThrowable((input: Duration.Input) => {
+	const duration = Duration.fromInputUnsafe(input)
+	if (duration !== input) {
+		return duration
+	}
+	return Duration.match(duration, {
+		onMillis: (millis) => millis,
+		onNanos: (nanos) => nanos,
+		onInfinity: () => Infinity,
+		onNegativeInfinity: () => -Infinity,
+	})
+})
+
+// Retain parse failures so runtime validation can report the typed error at dispatch.
+const invalidTimeoutSnapshot: Duration.DurationObject = Object.freeze({})
+
 const snapshotTimeout = (timeout: Duration.Input | null | undefined) =>
-	timeout !== null && typeof timeout === "object"
-		? Option.getOrElse(Duration.fromInput(timeout), () => timeout)
+	timeout !== invalidTimeoutSnapshot && timeout !== null && typeof timeout === "object"
+		? Option.getOrElse(snapshotDuration(timeout), () => invalidTimeoutSnapshot)
 		: timeout
 
 export const snapshotRequestOptions = <Options extends AnyRequestOptions>(
@@ -277,7 +293,7 @@ export const resolveTimeout = (
 	if (override === null) {
 		return Effect.succeed(null)
 	}
-	const parsed = Duration.fromInput(override)
+	const parsed = override === invalidTimeoutSnapshot ? Option.none() : Duration.fromInput(override)
 	if (Option.isNone(parsed)) {
 		return Effect.fail(new CheckfuConfigError({ message: "Invalid timeout duration." }))
 	}

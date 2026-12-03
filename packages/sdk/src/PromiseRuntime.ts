@@ -22,7 +22,7 @@ import {
 	isCheckfuError,
 } from "./Errors.ts"
 import type { CheckfuConfigError, CheckfuSdkError } from "./Errors.ts"
-import { attachPendingReadiness, getPendingReadiness } from "./Runtime.ts"
+import { attachPendingReadiness, getPendingReadiness, snapshotRequestOptions } from "./Runtime.ts"
 import type {
 	PageEnvelope,
 	EffectSdkRuntime,
@@ -33,7 +33,6 @@ import type {
 	WithResponse,
 } from "./Runtime.ts"
 import { snapshotSessionStreamOptions } from "./Sse.ts"
-import { snapshotHeaders } from "./Transport.ts"
 
 export interface PromiseRequestOptions<Key extends string = string> extends RequestOptions<Key> {
 	readonly signal?: AbortSignal | undefined
@@ -160,7 +159,7 @@ export const toEffectRequestOptions = <Key extends string>(
 		return undefined
 	}
 	const { headers, timeout, maxRetries, idempotencyKey } = options
-	return { headers: snapshotHeaders(headers), timeout, maxRetries, idempotencyKey }
+	return snapshotRequestOptions({ headers, timeout, maxRetries, idempotencyKey })
 }
 
 const toWebResponse = async <A>(
