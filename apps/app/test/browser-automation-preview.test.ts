@@ -11,7 +11,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"drafts a schedule, changes its trigger without discarding the task, and follows an on-demand run",
+	"defaults to on demand, previews an explicit schedule, and follows an on-demand run",
 	{ timeout: 75_000, tags: ["acceptance", "browser-automation-preview"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to verify the schedule in Chrome")
@@ -108,6 +108,14 @@ it.skipIf(!required && !chrome)(
 									expect(rows.every(({ label }) => label.includes("9:00"))).toBe(true)
 									return rows.map(({ at }) => at)
 								}
+								const newAutomation = () =>
+									until(
+										() =>
+											evaluate<string | undefined>(
+												String.raw`location.pathname.match(/^\/automations\/(auto_[^/]+)$/u)?.[1]`,
+											),
+										"the newly saved automation",
+									)
 
 								await send("Page.navigate", { url: origin + "/automations/new" })
 								await enterDashboardKey(browser, TEST_API_KEY)
@@ -118,8 +126,19 @@ it.skipIf(!required && !chrome)(
 										document.querySelector('a[href="' + path + '"][target="_blank"]') !== null)`),
 									"both setup links to open alongside the automation draft",
 								)
+								expect(
+									await evaluate<string>(
+										`document.querySelector('[aria-label="Trigger"] button[aria-pressed="true"]')?.textContent.trim()`,
+									),
+								).toBe("On demand")
+								expect(
+									await evaluate<boolean>(
+										`document.querySelector('#automation-expression, #automation-timezone, [aria-label="Next scheduled times"]') === null`,
+									),
+								).toBe(true)
 								await fill("Name", "Daily reading list")
 								await fill("Message", "Review the reading list.")
+								await click("On a schedule")
 								await fill("Schedule", "0 9 * * *")
 								await fill("Timezone", "America/Phoenix")
 								await upcoming(phoenix)
@@ -161,13 +180,7 @@ it.skipIf(!required && !chrome)(
 								)
 								await click("Refresh choices")
 								await click("Create automation")
-								const id = await until(
-									() =>
-										evaluate<string | undefined>(
-											String.raw`location.pathname.match(/^\/automations\/(auto_[^/]+)$/u)?.[1]`,
-										),
-									"the newly saved automation",
-								)
+								const id = await newAutomation()
 								const saved = await client.automations.retrieve(id)
 								expect(saved).toMatchObject({
 									name: "Daily reading list",
@@ -280,6 +293,19 @@ it.skipIf(!required && !chrome)(
 								)
 								expect(runWrites).toBe(1)
 								expect(historyReads).toBeGreaterThanOrEqual(2)
+
+								await send("Page.navigate", { url: origin + "/automations/new" })
+								await fill("Name", "Reading follow-up")
+								await fill("Message", "Find three useful follow-up readings.")
+								await click("Create automation")
+								const defaultId = await newAutomation()
+								expect(await client.automations.retrieve(defaultId)).toMatchObject({
+									name: "Reading follow-up",
+									schedule: null,
+									upcoming_runs_at: [],
+								})
+								expect((await client.automations.runs.list(defaultId)).data).toEqual([])
+								expect(writes()).toHaveLength(2)
 							}),
 						)
 					})

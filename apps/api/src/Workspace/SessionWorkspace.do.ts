@@ -217,6 +217,8 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						list: (name, after) => call(api.memoryList(sessionId, name, after)),
 						stat: (name, path) => call(api.memoryStat(sessionId, name, path)),
 						read: (name, path) => call(api.memoryRead(sessionId, name, path)),
+						readRange: (name, path, range) =>
+							call(api.memoryReadRange(sessionId, name, path, range)),
 						write: (name, path, content, exclusive) =>
 							call(api.memoryWrite(sessionId, name, path, content, exclusive)),
 						remove: (name, path, expected) =>

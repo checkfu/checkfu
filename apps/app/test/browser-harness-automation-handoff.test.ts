@@ -149,6 +149,7 @@ it.skipIf(!required && !chrome)(
 										await choose("Environment", environment)
 										await field("Name", body.name)
 										await field("Message", message)
+										await click("On a schedule")
 										await field("Schedule", body.schedule.expression)
 										await field("Timezone", body.schedule.timezone)
 										await click("Resources and credentials")

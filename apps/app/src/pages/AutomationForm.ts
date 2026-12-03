@@ -312,7 +312,8 @@ export const AutomationForm = Html.component({
 		init: ({ props }) => ({
 			base: props.initial,
 			scheduled:
-				props.source === undefined && (props.initial === null || props.initial.schedule !== null),
+				props.source === undefined &&
+				(props.initial === null ? props.seed !== null : props.initial.schedule !== null),
 			draft:
 				props.initial !== null
 					? draftOf(props.initial)
@@ -836,7 +837,7 @@ export const AutomationForm = Html.component({
 										: h.div
 												.attrs({ role: "group", "aria-label": "Trigger", ...sx(styles.trigger) })
 												.children(
-													...[true, false].map((scheduled) =>
+													...[false, true].map((scheduled) =>
 														Button(h, {
 															variant: model.scheduled === scheduled ? "default" : "outline",
 														})
