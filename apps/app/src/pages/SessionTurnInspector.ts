@@ -1,4 +1,5 @@
 import type { JsonSessionEvent } from "@checkfu/sdk/client"
+import { CopyButton } from "@checkfu/ui/clipboard"
 import { Button } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -25,6 +26,7 @@ const styles = stylex.create({
 	},
 	list: { display: "grid", gap: space.sm },
 	request: { display: "grid", gap: space.xs },
+	recordActions: { display: "flex", justifyContent: "flex-end" },
 	record: {
 		fontSize: font.control,
 		whiteSpace: "pre-wrap",
@@ -123,6 +125,7 @@ export const SessionTurnInspector = Html.component({
 					: h.ol.attrs(sx(styles.list)).children(
 							requests.map((request, index) => {
 								const usage = request.end?.model_usage
+								const record = JSON.stringify({ start: request.start, end: request.end }, null, 2)
 								const outcome = !request.completed
 									? "Completion unavailable"
 									: request.failed === true
@@ -152,11 +155,15 @@ export const SessionTurnInspector = Html.component({
 													),
 										h.details.children(
 											h.summary.attrs(sx(ui.hint, styles.disclosure)).children("Recorded events"),
-											h.pre
-												.attrs(sx(styles.record))
-												.children(
-													JSON.stringify({ start: request.start, end: request.end }, null, 2),
-												),
+											h.div.attrs(sx(styles.recordActions)).children(
+												CopyButton(h, {
+													props: {
+														value: record,
+														label: `Copy events for model request ${index + 1}`,
+													},
+												}),
+											),
+											h.pre.attrs(sx(styles.record)).children(record),
 										),
 									)
 							}),
