@@ -10,7 +10,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"keeps a filtered run history through run and Session navigation and acknowledges new runs before history catches up",
+	"keeps a filtered run history and recovers the same run after a lost reply and renewed sign-in",
 	{ timeout: 80_000, tags: ["acceptance", "browser-automation-run-history"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to verify automation run history in Chrome")
@@ -86,18 +86,21 @@ it.skipIf(!required && !chrome)(
 							`/sessions/${session}?from=${encodeURIComponent(runPath(run, status))}`
 						const endpoint = `/v1${historyPath}`
 						let accepted: { readonly run: number; readonly session_id: string } | undefined
-						let runPosts = 0
+						const runKeys: Array<string | null> = []
 						let detailLookups = 0
 						let publishNewRun = false
 						const dashboardFetch: typeof fetch = async (input, init) => {
 							const request = new Request(input, init)
 							const url = new URL(request.url)
 							if (request.method === "POST" && url.pathname === endpoint + "/run") {
-								runPosts++
+								runKeys.push(request.headers.get("idempotency-key"))
+								if (runKeys.length === 2) {
+									return new Response(null, { status: 401 })
+								}
 								const response = await apiFetch(request)
 								expect(response.status).toBe(201)
 								accepted = (await response.clone().json()) as NonNullable<typeof accepted>
-								return response
+								return runKeys.length === 1 ? new Response(null, { status: 503 }) : response
 							}
 							if (
 								request.method === "GET" &&
@@ -292,13 +295,30 @@ it.skipIf(!required && !chrome)(
 								await click("Run now")
 								const receipt = await until(() => accepted, "the real queued run receipt")
 								await until(
+									() => evaluate<boolean>(`document.querySelector('main [role="alert"]') !== null`),
+									"a visible failure after the run has already committed",
+								)
+								await click("Retry run")
+								await until(
+									() => evaluate<boolean>(`location.pathname === '/sign-in'`),
+									"sign-in to recover the run",
+								)
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await seeFilter("failed", historyPath + runSearch("failed"))
+								await send("Page.reload")
+								await seeFilter("failed", historyPath + runSearch("failed"))
+								await click("Retry run")
+								await until(() => runKeys.length === 3, "a third request after sign-in")
+								expect(runKeys).toEqual([expect.any(String), runKeys[0], runKeys[0]])
+								await until(
 									() =>
 										evaluate<boolean>(`document.querySelector('[aria-label="Latest requested run"]')
 											?.textContent.includes(${JSON.stringify(`Run #${receipt.run} is queued`)})`),
 									"the dashboard acknowledges the committed run while both reads are held",
 									10_000,
 								)
-								expect(runPosts).toBe(1)
+								expect(accepted).toEqual(receipt)
 								expect(receipt.run).toBe(newest.run + 1)
 								await until(() => detailLookups > 0, "the exact run lookup")
 								runDetails.resolve()
@@ -324,6 +344,13 @@ it.skipIf(!required && !chrome)(
 								const saved = await owner.automations.runs.retrieve(automation.id, newest.run + 1)
 								expect(saved).toMatchObject({ status: "started", trigger: { type: "manual" } })
 								expect(saved.session_id).toBe(receipt.session_id)
+								const allRuns = await owner.automations.runs.list(automation.id)
+								expect(allRuns.data.map(({ run }) => run).sort((a, b) => a - b)).toEqual([
+									first.run,
+									failed.run,
+									newest.run,
+									receipt.run,
+								])
 								expect(manual?.session).toBe(sessionPath(saved.session_id, saved.run))
 								await until(
 									() =>
@@ -341,7 +368,7 @@ it.skipIf(!required && !chrome)(
 											document.querySelector('[aria-label="Session transcript"]')?.innerText.includes("Review the reading list.")`),
 									"the transcript for the exact acknowledged run",
 								)
-								expect(runPosts).toBe(1)
+								expect(runKeys).toHaveLength(3)
 
 								await owner.waitForPending(await owner.agents.archive(replacement.id))
 								await send("Page.navigate", { url: `${origin}/automations/${automation.id}` })
@@ -382,7 +409,8 @@ it.skipIf(!required && !chrome)(
 										`document.querySelector('[aria-label="Run details"] [role="alert"]').textContent`,
 									),
 								).toBe(failure.error?.message)
-								expect(runPosts).toBe(2)
+								expect(runKeys).toHaveLength(4)
+								expect(runKeys[3]).not.toEqual(runKeys[0])
 							}),
 						)
 					} finally {
