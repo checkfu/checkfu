@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import type { SessionCreateParams } from "@checkfu/sdk/client"
 import { expect, it } from "vitest"
 import { startFakeGitHubServer } from "../../api/test/workerd/FakeGitHubServer.ts"
 import { startFakeOpenAIResponsesServer } from "../../api/test/workerd/FakeOpenAIResponsesServer.ts"
@@ -231,12 +232,12 @@ it.skipIf(!required && !chrome)(
 										],
 									})
 								const session = await api.createResource("/v1/sessions", {
-									agent: { id: agent.id, version: 2 },
+									agent: { type: "agent", id: agent.id, version: 2 },
 									environment_id: environment.id,
 									mcp_server_credentials: [
 										{ mcp_server_name: "github", credential_id: reader.credential },
 									],
-								})
+								} satisfies SessionCreateParams)
 								mark("start a Session with revision 2")
 								await send("Page.navigate", { url: `${fixture.origin}/sessions/${session.id}` })
 								await until(

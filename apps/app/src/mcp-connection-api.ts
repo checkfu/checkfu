@@ -1,23 +1,3 @@
-import { Schema } from "effect"
-import { McpPreview } from "../../api/src/Connection/McpPreview.ts"
-import type { McpPreviewRequest } from "../../api/src/Connection/McpPreview.ts"
-
-const decodePreview = Schema.decodeUnknownSync(McpPreview)
-
-export const loadMcpPreview = async (input: McpPreviewRequest, signal: AbortSignal) => {
-	const response = await fetch("/connections/tools", {
-		method: "POST",
-		body: new URLSearchParams(input),
-		credentials: "same-origin",
-		redirect: "error",
-		signal,
-	})
-	if (!response.ok) {
-		throw new Error("Tool preview is unavailable.")
-	}
-	return decodePreview(await response.json())
-}
-
 export const oauthReasons = new Map([
 	[
 		"client_required",

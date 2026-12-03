@@ -13,7 +13,6 @@ import { ServerDraft } from "../effect-ui/AgentData.ts"
 import { ListVaultCredentials, RefreshVault } from "../effect-ui/VaultData.ts"
 import { ListWorkspaceItems, ReloadWorkspaceItems } from "../effect-ui/WorkspaceData.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
-import { loadMcpPreview } from "../mcp-connection-api.ts"
 
 const MESSAGE = {
 	invalid_server: "Enter a public HTTPS MCP server URL.",
@@ -22,6 +21,22 @@ const MESSAGE = {
 	unavailable: "Tools could not be listed with this account. Check the connection and try again.",
 } as const
 const loadFailure = "Tools could not be listed. Try again."
+
+const decodePreview = Schema.decodeUnknownSync(McpPreview)
+
+const loadMcpPreview = async (input: McpPreviewRequest, signal: AbortSignal) => {
+	const response = await fetch("/connections/tools", {
+		method: "POST",
+		body: new URLSearchParams(input),
+		credentials: "same-origin",
+		redirect: "error",
+		signal,
+	})
+	if (!response.ok) {
+		throw new Error(loadFailure)
+	}
+	return decodePreview(await response.json())
+}
 
 class PreviewTools extends Query.Service<PreviewTools>()("dashboard/PreviewMcpTools", {
 	args: McpPreviewRequest,

@@ -41,6 +41,7 @@ it.skipIf(process.platform === "win32")(
 		const shim = join(scratch, "bun")
 		const directory = join(scratch, "reports")
 		const stepSummary = join(scratch, "step.md")
+		const fixtureJourneys = join(scratch, "journeys.json")
 		const children = new Set<ReturnType<typeof spawn>>()
 		const bun = execFileSync("bun", ["--eval", "process.stdout.write(process.execPath)"], {
 			encoding: "utf8",
@@ -64,7 +65,7 @@ it.skipIf(process.platform === "win32")(
 					CHECKFU_FIXTURE_PATH: scratch,
 					CHECKFU_FIXTURE_ID: id,
 					CHECKFU_FIXTURE_MODE: mode,
-					CHECKFU_FIXTURE_JOURNEYS: JSON.stringify(journeys),
+					CHECKFU_FIXTURE_JOURNEYS: fixtureJourneys,
 					CHECKFU_RELEASE_CANDIDATES: binding?.recordPath,
 					CHECKFU_RELEASE_CANDIDATES_INTEGRITY: binding?.integrity,
 				},
@@ -152,14 +153,16 @@ it.skipIf(process.platform === "win32")(
 			)
 			const qualified = join(scratch, "qualified")
 			const { candidateIntegrity, recordPath } = await createQualifiedEvidence(qualified, root)
+			await writeFile(fixtureJourneys, JSON.stringify(journeys))
 			await writeFile(
 				shim,
 				`#!/usr/bin/env node
-const { existsSync, mkdirSync, writeFileSync } = require("node:fs");
+const { existsSync, mkdirSync, readFileSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { CHECKFU_FIXTURE_PATH: path, CHECKFU_FIXTURE_ID: id,
-	CHECKFU_FIXTURE_MODE: mode, CHECKFU_FIXTURE_JOURNEYS: journeys,
+	CHECKFU_FIXTURE_MODE: mode, CHECKFU_FIXTURE_JOURNEYS: journeysFile,
 	CHECKFU_RELEASE_CANDIDATES_INTEGRITY: identity } = process.env;
+const journeys = readFileSync(journeysFile, "utf8");
 const args = process.argv.slice(2);
 const cwd = args[2];
 const file = args.find((arg) => arg.startsWith("--outputFile.json=")).slice(18);
