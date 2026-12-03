@@ -351,10 +351,12 @@ const resourcesOf = (model: Model, search: Search) =>
 				...model.workspace.resources.filter(({ key }) => key !== search.file),
 				attachment(search.file, model.filePath?.id === search.file ? model.filePath.value : ""),
 			]
+const singleChoice = ({ items, more, waiting, failed }: typeof ListState.Type) =>
+	!more && !waiting && failed === null && items.length === 1 ? items[0]?.id : undefined
 const agentIdOf = (model: Model, props: Props) =>
-	model.agent ?? props.pin?.id ?? props.agents.items[0]?.id ?? ""
+	model.agent ?? props.pin?.id ?? singleChoice(props.agents) ?? ""
 const environmentIdOf = (model: Model, props: Props) =>
-	model.environment ?? props.environments.items[0]?.id ?? ""
+	model.environment ?? singleChoice(props.environments) ?? ""
 const linkedEnvironment = (model: Model, props: Props) =>
 	props.search.environment === model.environment ? props.search.environment : undefined
 const checkedEnvironment = (model: Model, props: Props) =>
@@ -596,8 +598,8 @@ const SessionForm = Html.component({
 })
 	.make({
 		init: ({ props }) => ({
-			agent: props.pin?.id ?? props.agents.items[0]?.id ?? null,
-			environment: props.search.environment || props.environments.items[0]?.id || null,
+			agent: null,
+			environment: props.search.environment || null,
 			createdAgent: null,
 			latestCreatedAgent: null,
 			createdAgentGone: false,

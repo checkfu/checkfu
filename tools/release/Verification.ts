@@ -1197,10 +1197,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "browser-session-inline-setup",
 		group: "browser",
 		file: suite.browserAdmission,
-		promise: "Create a new Agent and Environment without leaving a Session draft",
+		promise: "Choose or create the Agent and Environment without leaving a Session draft",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome cancels an inline editor, corrects a model refusal, and recovers a lost Agent creation after a refused retry. Independent SDK reads verify one new Agent, the replacement Environment, the mounted Memory store, and the exact task on one new Session.",
+			"Chrome cancels an inline editor, corrects a model refusal, and recovers a lost Agent creation after a refused retry. A fresh draft requires explicit choices when the Agent list is incomplete or the workspace has multiple choices. Independent SDK reads verify the exact Agents and Environments for both Sessions, the mounted Memory store, and the preserved task.",
 		notApplicable: "The inline editor and its draft are dashboard behavior",
 	},
 	{
