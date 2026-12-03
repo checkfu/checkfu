@@ -1932,6 +1932,18 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Chrome selects the Environment, authors the mounts and tool policy, follows the run, submits the tool result, and opens the saved file preview. Workerd executes the setup script and independent API reads confirm the saved Memory and Artifact.",
 	},
 	{
+		id: "browser-automation-run-session-status",
+		group: "browser",
+		file: suite.automationRunHistoryBrowser,
+		promise:
+			"Follow the Automation run's Session from model execution to a pending tool and back to idle",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome stays on one run while Workerd runs a held step and then asks for input. An SDK tool result resumes that exact Session. The dashboard updates to idle without a reload, and independent event reads verify the saved reply.",
+		notApplicable:
+			"The dashboard joins the durable run and the linked Session lifecycle for display",
+	},
+	{
 		id: "harness-replies-only",
 		feature: "session-runtime-context",
 		group: "harnesses",

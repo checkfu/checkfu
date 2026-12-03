@@ -2,6 +2,8 @@ import assert from "node:assert/strict"
 import { Checkfu } from "@checkfu/sdk"
 import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
+import { startToolPauseFixture, toolPauseExample } from "../../api/test/workerd/ToolPauseFixture.ts"
+import { TEST_API_KEY as WORKERD_API_KEY } from "../../api/test/workerd/WorkerdStack.ts"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
@@ -59,6 +61,13 @@ it.skipIf(!required && !chrome)(
 						}
 						const first = await run(automation.id)
 						expect(first.status).toBe("started")
+						assert.ok(first.session_id)
+						const firstSessionId = first.session_id
+						await until(async () => {
+							const session = await owner.sessions.retrieve(firstSessionId)
+							return session.status === "idle" && session.turn === 1
+						}, "the first run's saved idle Session")
+						const sessionReads: Array<string> = []
 						await owner.waitForPending(await owner.agents.archive(agent.id))
 						const failed = await run(automation.id)
 						expect(failed).toMatchObject({
@@ -92,6 +101,16 @@ it.skipIf(!required && !chrome)(
 						const dashboardFetch: typeof fetch = async (input, init) => {
 							const request = new Request(input, init)
 							const url = new URL(request.url)
+							if (
+								request.method === "GET" &&
+								url.pathname === `/v1/sessions/${firstSessionId}/events` &&
+								url.searchParams.get("limit") === "1"
+							) {
+								sessionReads.push(url.pathname)
+								if (sessionReads.length === 1) {
+									return new Response(null, { status: 503 })
+								}
+							}
 							if (request.method === "POST" && url.pathname === endpoint + "/run") {
 								runKeys.push(request.headers.get("idempotency-key"))
 								if (runKeys.length === 2) {
@@ -209,6 +228,18 @@ it.skipIf(!required && !chrome)(
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
 								await openRun(first.run)
+								const seeLinkedStatus = (text: string) =>
+									until(
+										() =>
+											evaluate<boolean>(
+												`document.querySelector('[aria-label="Session status"] [role="status"]')?.textContent.trim() === ${JSON.stringify(text)}`,
+											),
+										"the linked Session status " + text,
+									)
+								await seeLinkedStatus("Status unavailable")
+								await click("Refresh status")
+								await seeLinkedStatus("Idle")
+								expect(sessionReads).toHaveLength(2)
 								await clickLink(historyPath)
 								await seeRuns(newest.run)
 								await choose("failed")
@@ -228,6 +259,10 @@ it.skipIf(!required && !chrome)(
 								await seeFilter("failed", historyPath + runSearch("failed"))
 								await clickLink(runPath(failed.run, "failed"))
 								await openRun(failed.run)
+								expect(
+									await evaluate(`document.querySelector('[aria-label="Session status"]')`),
+								).toBeNull()
+								expect(sessionReads).toHaveLength(2)
 								await evaluate("history.back()")
 								await seeFilter("failed", historyPath + runSearch("failed"))
 								await seeRuns(failed.run)
@@ -420,5 +455,95 @@ it.skipIf(!required && !chrome)(
 				})
 			}).pipe(Effect.scoped),
 		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
+	"follows a live Automation Session through a tool pause and SDK result without reloading",
+	{ timeout: 420_000, tags: ["acceptance", "browser-automation-run-session-status"] },
+	async ({ signal }) => {
+		assert.ok(chrome)
+		const fixture = await startToolPauseFixture(signal)
+		const owner = new Checkfu({ baseUrl: fixture.baseUrl, apiKey: WORKERD_API_KEY })
+		try {
+			const { task, result, reply } = toolPauseExample
+			const automation = await owner.waitForPending(
+				await owner.automations.create(
+					{
+						name: "Find an item in the catalog",
+						agent: fixture.agentId,
+						environment_id: fixture.environmentId,
+						custom_tools: "wait",
+						initial_events: [{ type: "user.message", content: [{ type: "text", text: task }] }],
+					},
+					{ idempotencyKey: "create-catalog-run" },
+				),
+			)
+			const run = await owner.automations.run(automation.id, {
+				idempotencyKey: "start-catalog-run",
+			})
+			assert.ok(run.session_id)
+			const session = run.session_id
+			const path = `/automations/${automation.id}/runs/${run.run}`
+			const forward: typeof fetch = (input, init) => {
+				const request = new Request(input, init)
+				const { pathname, search } = new URL(request.url)
+				return fetch(new Request(fixture.baseUrl + pathname + search, request))
+			}
+			await withDashboard(
+				forward,
+				(origin) =>
+					withChrome(chrome, async (browser) => {
+						const { evaluate, send } = browser
+						const seeStatus = (text: string) =>
+							until(
+								() =>
+									evaluate<boolean>(
+										`document.querySelector('[aria-label="Session status"] [role="status"]')?.textContent.trim() === ${JSON.stringify(text)}`,
+									),
+								"the live Session status " + text,
+								25_000,
+							)
+						await send("Page.navigate", { url: origin + path })
+						await enterDashboardKey(browser, WORKERD_API_KEY)
+						await evaluate("document.querySelector('button[type=submit]').click()")
+						await seeStatus("Running")
+						const page = await evaluate<number>("performance.timeOrigin")
+						fixture.requestTool()
+						const call = await until(async () => {
+							const events = await fixture.listAllEvents(session)
+							return events.find(({ type }) => type === "agent.custom_tool_use")
+						}, "the saved custom tool request")
+						assert.ok(call.tool_use_id)
+						await seeStatus("Waiting for input")
+						await owner.sessions.events.send(session, {
+							events: [
+								{
+									type: "user.custom_tool_result",
+									custom_tool_use_id: call.tool_use_id,
+									content: [{ type: "text", text: result }],
+								},
+							],
+						})
+						await seeStatus("Running")
+						fixture.finishReply()
+						await fixture.waitForSession(
+							session,
+							(state) => state.status === "idle" && state.turn === 1,
+						)
+						await seeStatus("Idle")
+						expect(await evaluate<number>("performance.timeOrigin")).toBe(page)
+						expect(await evaluate<string>("location.pathname")).toBe(path)
+						const events = await fixture.listAllEvents(session)
+						expect(events.filter(({ type }) => type === "agent.message")).toMatchObject([
+							{ content: [{ text: reply }] },
+						])
+					}),
+				WORKERD_API_KEY,
+			)
+		} finally {
+			await owner.close()
+			await fixture.close()
+		}
 	},
 )
