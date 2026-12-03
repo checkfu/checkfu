@@ -79,6 +79,7 @@ export const withOAuthBrowser = async <A>(
 	options: {
 		readonly issue?: { readonly id: string; readonly title: string }
 		readonly readIssue?: (id: string) => Promise<string | undefined>
+		readonly createIssue?: (title: string) => Promise<number>
 		readonly staticAccounts?: { readonly withTools: string; readonly withoutTools: string }
 	} = {},
 ): Promise<A> => {
@@ -90,6 +91,7 @@ export const withOAuthBrowser = async <A>(
 	const mcp = await startFakeMcpServer(null, {
 		modern: true,
 		...(readIssue === undefined ? {} : { readIssue }),
+		...(options.createIssue === undefined ? {} : { createIssue: options.createIssue }),
 		...(options.staticAccounts === undefined
 			? {}
 			: { emptyCatalogFor: options.staticAccounts.withoutTools }),

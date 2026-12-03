@@ -492,7 +492,11 @@ export const Dashboard = Html.component({
 					}
 					case "VaultDetail":
 						return VaultDetail(h, {
-							key: JSON.stringify([route.params.vaultId, route.search.connector]),
+							key: JSON.stringify([
+								route.params.vaultId,
+								route.search.connector,
+								route.search.server,
+							]),
 							props: { ...route.params, ...route.search },
 							fallback,
 						})

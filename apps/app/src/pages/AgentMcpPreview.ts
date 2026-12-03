@@ -1,18 +1,21 @@
 import { searchToolCatalog } from "@checkfu/integrations/tool-catalog"
 import { matchesBinding } from "@checkfu/sdk/CredentialTargetUrl"
 import { MAX_MCP_TOOL_NAME_LENGTH, MAX_MCP_TOOL_POLICIES } from "@checkfu/sdk/Schemas"
-import { Button, Field, Input, Select } from "@checkfu/ui/controls"
+import { Button, ButtonLink, Field, Input, Select } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { Command, Component, Query, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Html, HtmlSubscription } from "@effect/ui/html"
 import { Effect, Schema } from "effect"
 import { McpPreview, McpPreviewRequest } from "../../../api/src/Connection/McpPreview.ts"
+import { AgentTestAccount } from "../agent-test-setup.ts"
 import { toolStyles as styles } from "../agent-styles.ts"
 import { ServerDraft } from "../effect-ui/AgentData.ts"
+import { hrefWith } from "../effect-ui/Navigation.ts"
 import { ListVaultCredentials, RefreshVault } from "../effect-ui/VaultData.ts"
 import { ListWorkspaceItems, ReloadWorkspaceItems } from "../effect-ui/WorkspaceData.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { mcpConnectors } from "../mcp-connectors.ts"
 
 const MESSAGE = {
 	invalid_server: "Enter a public HTTPS MCP server URL.",
@@ -70,13 +73,36 @@ const Message = UiSchema.TaggedEnum({
 	MoreCredentials: {},
 	RetryVaults: {},
 	RetryCredentials: {},
+	Visibility: { visible: Schema.Boolean },
 	AddRule: { name: Schema.String },
+	ChooseTestAccount: { account: Schema.NullOr(AgentTestAccount) },
 })
-const Events = UiSchema.TaggedEnum({ Rule: { name: Schema.String } })
+const Events = UiSchema.TaggedEnum({
+	Rule: { name: Schema.String },
+	TestAccount: { account: Schema.NullOr(AgentTestAccount) },
+})
+
+const setupHref = (vault: string, server: string) => {
+	const connector = mcpConnectors.find(([, entry]) => entry.mcp.url === server)?.[0]
+	const url = new URL(server)
+	const preset =
+		connector === undefined &&
+		url.protocol === "https:" &&
+		url.username === "" &&
+		url.password === "" &&
+		url.search === "" &&
+		url.hash === ""
+			? url.href
+			: undefined
+	return hrefWith(vault === "" ? "/vaults/new" : `/vaults/${encodeURIComponent(vault)}`, {
+		connector,
+		server: preset,
+	})
+}
 
 export const AgentMcpPreview = Html.component({
 	name: "AgentMcpPreview",
-	props: Schema.Struct({ server: ServerDraft }),
+	props: Schema.Struct({ server: ServerDraft, testAccount: Schema.optionalKey(AgentTestAccount) }),
 	model: Schema.Struct({
 		open: Schema.Boolean,
 		vault: Schema.String,
@@ -114,6 +140,9 @@ export const AgentMcpPreview = Html.component({
 })
 	.make({
 		init: () => ({ open: false, vault: "", credential: "", checked: false, search: "", offset: 0 }),
+		subscriptions: ({ model }) => [
+			model.open && HtmlSubscription.onVisibility((visible) => Message.Visibility({ visible })),
+		],
 		update: {
 			Toggle: ($) => $.evolve({ open: !$.model.open }),
 			Vault: ($, { id }) => $.evolve({ vault: id, credential: "", checked: false }),
@@ -137,11 +166,20 @@ export const AgentMcpPreview = Html.component({
 			MoreCredentials: ($) => $.loadMore("credentials"),
 			RetryVaults: ($) => $.run(ReloadWorkspaceItems.make({ kind: "vaults" })),
 			RetryCredentials: ($) => $.run(RefreshVault.make({ vaultId: $.model.vault })),
+			Visibility: ($, { visible }) => {
+				if (!visible) {
+					return $.model
+				}
+				return $.model.vault === ""
+					? $.run(ReloadWorkspaceItems.make({ kind: "vaults" }))
+					: $.run(RefreshVault.make({ vaultId: $.model.vault }))
+			},
 			AddRule: ($, { name }) => $.emit(Events.Rule({ name })),
+			ChooseTestAccount: ($, { account }) => $.emit(Events.TestAccount({ account })),
 		},
 		view: (h, model) => {
 			const { queries } = h
-			const { server } = h.props
+			const { server, testAccount } = h.props
 			const id = `agent-server-${server.row}-preview`
 			const vaults = valueOf(queries.vaults)
 			const credentials = valueOf(queries.credentials)
@@ -150,16 +188,24 @@ export const AgentMcpPreview = Html.component({
 					({ archived_at, auth, custody }) =>
 						archived_at === null && custody === "held" && matchesBinding(auth.scope, server.url),
 				) ?? []
-			const chosen = accounts.some(({ id }) => id === model.credential)
+			const chosen = accounts.find(({ id }) => id === model.credential)
+			const chosenForTest = chosen !== undefined && testAccount?.credential_id === chosen.id
 			const responses = queries.preview
 			const preview = valueOf(responses)
-			const showResult = model.checked && chosen && !responses.waiting
+			const showResult = model.checked && chosen !== undefined && !responses.waiting
 			return h.div.attrs(sx(styles.stack)).children(
 				Button(h, { size: "sm", variant: "outline" })
 					.attrs(sx(styles.previewToggle))
 					.attr("aria-expanded", String(model.open))
 					.on("click", Message.Toggle())
 					.children("Preview connected tools"),
+				testAccount !== undefined &&
+					h.div.attrs(sx(styles.toolRule)).children(
+						h.p.attrs(sx(ui.controlHint)).children(`Test account · ${testAccount.display_name}`),
+						Button(h, { size: "sm", variant: "ghost" })
+							.on("click", Message.ChooseTestAccount({ account: null }))
+							.children("Remove test account"),
+					),
 				model.open &&
 					h.div.attrs(sx(styles.toolRule)).children(
 						Field(h, { id: `${id}-vault`, label: "Preview Vault" }, (attrs) => [
@@ -186,6 +232,11 @@ export const AgentMcpPreview = Html.component({
 							Button(h, { size: "sm", variant: "outline" })
 								.on("click", Message.MoreVaults())
 								.children("Load more Vaults"),
+						model.vault === "" &&
+							vaults !== undefined &&
+							Button(h, { size: "sm", variant: "ghost" })
+								.on("click", Message.RetryVaults())
+								.children("Refresh Vaults"),
 						model.vault !== "" &&
 							Field(h, { id: `${id}-credential`, label: "Preview account" }, (attrs) => [
 								Select(h)
@@ -221,10 +272,37 @@ export const AgentMcpPreview = Html.component({
 							h.p
 								.attrs(sx(ui.controlHint))
 								.children("This Vault has no connected accounts for this server."),
+						vaults !== undefined &&
+							ButtonLink(h, setupHref(model.vault, server.url), { size: "sm", variant: "outline" })
+								.attrs({ target: "_blank", rel: "noopener" })
+								.children(
+									model.vault === "" ? "Create a Vault (new tab)" : "Connect an account (new tab)",
+								),
+						model.vault !== "" &&
+							!queries.credentials.waiting &&
+							credentials !== undefined &&
+							Button(h, { size: "sm", variant: "ghost" })
+								.on("click", Message.RetryCredentials())
+								.children("Refresh accounts"),
 						Button(h, { size: "sm", variant: "outline" })
-							.disabled(!chosen || responses.waiting)
+							.disabled(chosen === undefined || responses.waiting)
 							.on("click", Message.Check())
 							.children(model.checked ? "Refresh tools" : "List tools"),
+						chosen !== undefined &&
+							!chosenForTest &&
+							Button(h, { size: "sm", variant: "outline" })
+								.on(
+									"click",
+									Message.ChooseTestAccount({
+										account: {
+											server_url: server.url,
+											vault_id: model.vault,
+											credential_id: chosen.id,
+											display_name: chosen.display_name || chosen.id,
+										},
+									}),
+								)
+								.children("Use for test session"),
 						model.checked &&
 							responses.waiting &&
 							h.p.attr("role", "status").children("Listing tools…"),

@@ -8,6 +8,7 @@ import { Html } from "@effect/ui/html"
 import { Schema } from "effect"
 import { isPolicy } from "../agent-draft.ts"
 import type { CustomToolDraft, CustomToolProblem, Policy, ServerDraft } from "../agent-draft.ts"
+import { AgentTestAccount } from "../agent-test-setup.ts"
 import { toolStyles as styles } from "../agent-styles.ts"
 import { Plus } from "../effect-ui/Collection.ts"
 import {
@@ -76,6 +77,8 @@ function ServerFields<M>(
 	problem: string | undefined,
 	change: (server: ServerDraft) => M,
 	removeMessage: M,
+	testAccount: typeof AgentTestAccount.Type | undefined,
+	chooseAccount: (account: typeof AgentTestAccount.Type | null) => M,
 ) {
 	const id = `agent-server-${server.row}`
 	const selected = connectorFor(server.url)
@@ -128,8 +131,9 @@ function ServerFields<M>(
 			URL.canParse(server.url) &&
 				AgentMcpPreview(h, {
 					key: server.url,
-					props: { server },
+					props: { server, ...(testAccount === undefined ? {} : { testAccount }) },
 					onEmit: {
+						TestAccount: ({ account }) => chooseAccount(account),
 						Rule: ({ name }) =>
 							changeOverrides([
 								...server.overrides,
@@ -301,11 +305,19 @@ function CustomToolFields<M>(
 		)
 }
 
-const ServerMessage = UiSchema.TaggedEnum({ Changed: { server: ServerDraftSchema }, Removed: {} })
+const ServerMessage = UiSchema.TaggedEnum({
+	Changed: { server: ServerDraftSchema },
+	Removed: {},
+	TestAccount: { account: Schema.NullOr(AgentTestAccount) },
+})
 
 export const AgentServerRow = Html.component({
 	name: "AgentMcpServerRow",
-	props: Schema.Struct({ server: ServerDraftSchema, problem: Schema.optionalKey(Schema.String) }),
+	props: Schema.Struct({
+		server: ServerDraftSchema,
+		problem: Schema.optionalKey(Schema.String),
+		testAccount: Schema.optionalKey(AgentTestAccount),
+	}),
 	model: Schema.Null,
 	message: ServerMessage,
 	events: ServerMessage,
@@ -320,6 +332,8 @@ export const AgentServerRow = Html.component({
 			h.props.problem,
 			(server) => ServerMessage.Changed({ server }),
 			ServerMessage.Removed(),
+			h.props.testAccount,
+			(account) => ServerMessage.TestAccount({ account }),
 		),
 })
 

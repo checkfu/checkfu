@@ -6,6 +6,7 @@ import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { newServer, withServer, withoutServer } from "../agent-draft.ts"
 import type { AgentDraft, DraftProblems } from "../agent-draft.ts"
+import type { AgentTestAccount, AgentTestAccounts } from "../agent-test-setup.ts"
 import { toolStyles as styles } from "../agent-styles.ts"
 import { Plus } from "../effect-ui/Collection.ts"
 
@@ -36,6 +37,10 @@ export function AgentToolFields<M>(
 	draft: AgentDraft,
 	problems: DraftProblems,
 	change: (draft: AgentDraft) => M,
+	testing?: {
+		readonly accounts: typeof AgentTestAccounts.Type
+		readonly choose: (row: string, account: typeof AgentTestAccount.Type | null) => M
+	},
 ) {
 	const fallback = (result: { readonly _tag: string }) =>
 		h.p
@@ -51,13 +56,19 @@ export function AgentToolFields<M>(
 			[
 				...draft.servers.map((server, index) => {
 					const problem = problems.servers.get(index)
+					const testAccount = testing?.accounts[server.row]
 					return AgentServerRow(h, {
 						key: server.row,
-						props: { server, ...(problem === undefined ? {} : { problem }) },
+						props: {
+							server,
+							...(problem === undefined ? {} : { problem }),
+							...(testAccount?.server_url === server.url ? { testAccount } : {}),
+						},
 						fallback,
 						onEmit: {
 							Changed: ({ server }) => change(withServer(draft, server)),
 							Removed: () => change(withoutServer(draft, server.row)),
+							TestAccount: ({ account }) => testing?.choose(server.row, account),
 						},
 					})
 				}),

@@ -90,7 +90,11 @@ const sendRule = ({ auth: { send } }: Credential) =>
 
 export const VaultDetail = Html.component({
 	name: "VaultDetail",
-	props: Schema.Struct({ vaultId: Schema.String, connector: Schema.optionalKey(Schema.String) }),
+	props: Schema.Struct({
+		vaultId: Schema.String,
+		connector: Schema.optionalKey(Schema.String),
+		server: Schema.optionalKey(Schema.String),
+	}),
 	model: Schema.Struct({
 		watch: Schema.NullOr(Watch),
 		before: Schema.String,
@@ -282,6 +286,7 @@ export const VaultDetail = Html.component({
 			const setupProps = {
 				vaultId: vault.id,
 				...(h.props.connector === undefined ? {} : { initialConnector: h.props.connector }),
+				...(h.props.server === undefined ? {} : { initialServer: h.props.server }),
 			}
 			return h.div.attrs(sx(styles.root)).children(
 				receipt === null

@@ -687,9 +687,7 @@ export const AutomationForm = Html.component({
 						]),
 				model.base === null && retry === null && (needsAgent || needsEnvironment)
 					? Callout(h, "info", [
-							h.p.children(
-								"Set up the missing resources to save this automation. You can keep drafting here.",
-							),
+							h.p.children("Create the missing Agent or Environment to continue."),
 							h.div.attrs(sx(styles.row)).children(
 								needsAgent ? setupLink("/agents/new", "Create agent (new tab)") : null,
 								needsEnvironment

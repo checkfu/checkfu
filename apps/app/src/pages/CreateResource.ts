@@ -120,16 +120,25 @@ const copy = {
 	},
 } as const
 
-function resourceHref(kind: ResourceKind, id: string, connector: string | undefined) {
+function resourceHref(
+	kind: ResourceKind,
+	id: string,
+	connector: string | undefined,
+	server: string | undefined,
+) {
 	const path = `/${kind}/${encodeURIComponent(id)}`
-	return kind === "vaults" && mcpConnector(connector) !== undefined
-		? hrefWith(path, { connector }) + "#vault-credentials"
+	return kind === "vaults" && (mcpConnector(connector) !== undefined || server !== undefined)
+		? hrefWith(path, { connector, server }) + "#vault-credentials"
 		: path
 }
 
 export const CreateResource = Html.component({
 	name: "CreateResource",
-	props: Schema.Struct({ kind: ResourceKind, connector: Schema.optionalKey(Schema.String) }),
+	props: Schema.Struct({
+		kind: ResourceKind,
+		connector: Schema.optionalKey(Schema.String),
+		server: Schema.optionalKey(Schema.String),
+	}),
 	model: Schema.Struct({
 		name: Schema.String,
 		description: Schema.String,
@@ -165,7 +174,9 @@ export const CreateResource = Html.component({
 			},
 			SucceededStoreResource: ($, { id }) =>
 				$.evolve({ previous: null, saving: false }).run(
-					Navigate.make({ href: resourceHref($.props.kind, id, $.props.connector) }),
+					Navigate.make({
+						href: resourceHref($.props.kind, id, $.props.connector, $.props.server),
+					}),
 				),
 			AcceptedStoreResource: ($, { receipt }) => $.evolve({ receipt, saving: false }),
 			FailedStoreResource: ($, { message, submission }) =>
@@ -175,7 +186,12 @@ export const CreateResource = Html.component({
 					Navigate.make({
 						href: hrefWith(
 							"/sign-in",
-							signInSearch(hrefWith(`/${$.props.kind}/new`, { connector: $.props.connector })),
+							signInSearch(
+								hrefWith(`/${$.props.kind}/new`, {
+									connector: $.props.connector,
+									server: $.props.server,
+								}),
+							),
 						),
 						replace: true,
 					}),
@@ -187,7 +203,7 @@ export const CreateResource = Html.component({
 			CompletedCheckResource: ($, { receipt }) => $.evolve({ receipt }),
 		},
 		view: (h, { name, description, saving, receipt, error }) => {
-			const { kind, connector } = h.props
+			const { kind, connector, server } = h.props
 			const text = copy[kind]
 			const href = hrefWith(`/${kind}`, { connector })
 			const blocked = saving || receipt !== null
@@ -226,7 +242,7 @@ export const CreateResource = Html.component({
 								receipt.state === "visible"
 									? h.a
 											.attrs({
-												href: resourceHref(kind, receipt.id, connector),
+												href: resourceHref(kind, receipt.id, connector, server),
 												...sx(ui.underlined),
 											})
 											.children("Open resource")

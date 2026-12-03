@@ -11,6 +11,7 @@ export const SessionHistorySearch = Schema.Struct({
 	title: optionalTextKey,
 })
 export const NewSessionSearch = Schema.Struct({
+	mcp_accounts: optionalTextKey,
 	file: optionalTextKey,
 	artifact: optionalTextKey,
 	artifact_version: optionalTextKey,
@@ -91,10 +92,12 @@ export const DashboardRoute = Route.union({
 			connector: optionalTextKey,
 		},
 	}),
-	NewVault: Route.make("/vaults/new", { search: { connector: optionalTextKey } }),
+	NewVault: Route.make("/vaults/new", {
+		search: { connector: optionalTextKey, server: optionalTextKey },
+	}),
 	VaultDetail: Route.make("/vaults/:vaultId", {
 		params: { vaultId: Schema.String },
-		search: { connector: optionalTextKey },
+		search: { connector: optionalTextKey, server: optionalTextKey },
 	}),
 	NewMemoryStore: Route.make("/memory-stores/new"),
 	MemoryStore: Route.make("/memory-stores/:store", {
