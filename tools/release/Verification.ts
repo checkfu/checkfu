@@ -851,11 +851,20 @@ export const journeys: ReadonlyArray<Journey> = [
 		feature: "automation-workflow",
 		group: "workflow-workerd",
 		file: suite.workerRetirement,
-		promise:
-			"Preserve saved objects across a local Worker restart while omitting retiring classes on a fresh stage",
+		promise: "Omit unused retiring Durable Object classes from a fresh local Worker",
 		surfaces: ["api"],
 		boundary:
-			"Native Workerd with the local provider. The deployed namespace inventory and HTTP reads verify a fresh stage and a seeded stage that crashes and restarts.",
+			"Native Workerd serves the active object. The namespace inventory omits the retiring class, and its HTTP endpoint returns 404.",
+	},
+	{
+		id: "workflow-worker-retiring-storage",
+		feature: "automation-workflow",
+		group: "workflow-workerd",
+		file: suite.workerRetirement,
+		promise: "Keep existing retiring objects readable after a same-stage local Worker crash",
+		surfaces: ["api"],
+		boundary:
+			"Native Workerd writes to the object before retirement. After a crash and restart, the class remains deployed and an HTTP read returns the saved value.",
 	},
 	{
 		id: "workflow-platform-lineage",
