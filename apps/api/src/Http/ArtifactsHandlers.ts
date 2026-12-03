@@ -21,12 +21,10 @@ import {
 import type { PublicationCondition } from "@checkfu/domain/Artifact/PublishArtifact.command"
 import { ReserveArtifact } from "@checkfu/domain/Artifact/ReserveArtifact.command"
 import { UnpublishArtifact } from "@checkfu/domain/Artifact/UnpublishArtifact.command"
-import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Clock from "effect/Clock"
 import * as DateTime from "effect/DateTime"
-import type * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Base64 from "effect/encoding/Base64"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
@@ -69,6 +67,8 @@ import {
 import { ArtifactLinks } from "../Content/ArtifactLinks.ts"
 import { FileStore } from "../Files/FileStore.ts"
 import { CheckfuApi } from "./Api.ts"
+import { makeArtifactInputs } from "./ArtifactInputs.ts"
+import { ArtifactReadWaitTimeout, stored } from "./ArtifactReadSupport.ts"
 import { makeLister } from "./Listing.ts"
 import {
 	reusedKey,
@@ -84,11 +84,6 @@ import {
 	sha256Json,
 } from "./HttpHelpers.ts"
 
-export const ArtifactReadWaitTimeout = Context.Reference<Duration.Input>(
-	"@checkfu/api/ArtifactReadWaitTimeout",
-	{ defaultValue: () => "5 seconds" },
-)
-
 export const keyedArtifactId = (digest: Digest.Digest["Service"], idempotencyKey: string) =>
 	Effect.map(idempotentId(digest, "art", ["create", "artifact", "id", idempotencyKey]), (id) =>
 		ArtifactId.make(id.slice(0, "art_".length + 32)),
@@ -103,18 +98,6 @@ const encodeContent = (bytes: Uint8Array) => {
 		return { encoding: "base64" as const, content: Base64.encode(bytes) }
 	}
 }
-
-export const stored = <A, E extends { readonly _tag: string }, R>(
-	effect: Effect.Effect<A, E | ArtifactStoreError, R>,
-) =>
-	effect.pipe(
-		Effect.catchTag("ArtifactStoreError", (error) =>
-			Effect.andThen(
-				Effect.logError("Artifact storage failed", error),
-				reject(503, "Artifact storage is unavailable. Retry the request."),
-			),
-		),
-	)
 
 interface LocatedVersion {
 	readonly version: number
@@ -527,6 +510,7 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 			yield* artifactReads
 
 		const { build, fromFiles, copyIn, stage, keptIn, capabilitiesOf } = yield* artifactWrites
+		const { artifactVersion, inspectSkill } = yield* makeArtifactInputs
 
 		const manifestOf = (id: ArtifactId, hash: string, built?: BuiltArtifactVersion) =>
 			built !== undefined && built.manifest_hash === hash
@@ -727,6 +711,12 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 				).pipe(handled),
 			)
 			.handle("get", ({ params }) => retrieve(params.artifact_id).pipe(handled))
+			.handle("inspectSkill", ({ params, query }) =>
+				Effect.gen(function* () {
+					const pinned = yield* artifactVersion({ ...params, ...query })
+					return { ...(yield* inspectSkill(pinned)), version: pinned.version }
+				}).pipe(handled),
+			)
 			.handle("publish", ({ params, payload, headers }) =>
 				Effect.gen(function* () {
 					const id = params.artifact_id

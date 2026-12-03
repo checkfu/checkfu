@@ -195,13 +195,16 @@ describe("Skills in a session", () => {
 		))
 
 	it("answers 503 when skill storage is temporarily unavailable", () =>
-		withSessions((_apiFetch, { artifactStore, createSession, createArtifact }) =>
+		withSessions((apiFetch, { artifactStore, createSession, createArtifact }) =>
 			Effect.gen(function* () {
 				const artifact = yield* createArtifact("Skill", [{ path: "SKILL.md", content: PDF_SKILL }])
 				const resources = [{ type: "skill", artifact_id: artifact.id }]
 				expect((yield* createSession(resources)).status).toBe(201)
 
 				artifactStore.setFailing(true)
+				expect((yield* request(apiFetch, "GET", `/v1/artifacts/${artifact.id}/skill`)).status).toBe(
+					503,
+				)
 				const unavailable = yield* createSession(resources)
 				const body = yield* json<{ error: { message: string } }>(unavailable)
 				expect([unavailable.status, body.error.message]).toEqual([
@@ -220,8 +223,15 @@ describe("Skills in a session", () => {
 				const refusal = (files: ReadonlyArray<FileInput>) =>
 					Effect.gen(function* () {
 						const artifact = yield* createArtifact("Candidate", files)
+						const inspection = yield* request(apiFetch, "GET", `/v1/artifacts/${artifact.id}/skill`)
+						expect(inspection.status).toBe(200)
+						const failure = yield* json<{ message: string }>(inspection)
+						expect(failure).toMatchObject({ version: 1, ok: false, message: expect.any(String) })
 						const res = yield* createSession([{ type: "skill", artifact_id: artifact.id }])
 						const body = yield* json<{ error: { message: string } }>(res)
+						expect(body.error.message).toBe(
+							`Artifact ${artifact.id} is not a skill: ${failure.message}.`,
+						)
 						return [res.status, body.error.message.replace(artifact.id, "<id>")]
 					})
 

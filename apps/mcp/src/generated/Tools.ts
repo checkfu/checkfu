@@ -2363,6 +2363,50 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		},
 	},
 	{
+		name: "artifacts_inspectSkill",
+		title: "Inspect an artifact as a skill",
+		description:
+			"Check whether an artifact version can be mounted as a skill in a session or automation. Omit version to inspect the current version. The result includes the version checked and either the skill's name and description or the rejection reason.",
+		method: "GET",
+		path: "/v1/artifacts/{artifact_id}/skill",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						artifact_id: {
+							type: "string",
+							minLength: 1,
+							description: "Artifact ID",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["artifact_id"],
+					additionalProperties: false,
+				},
+				query: {
+					type: "object",
+					properties: {
+						version: {
+							type: "integer",
+							minimum: 1,
+							maximum: 999999999,
+							description: "Artifact version number",
+						},
+					},
+					required: [],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
 		name: "artifacts_listArtifacts",
 		title: "List artifacts",
 		description:

@@ -1,0 +1,7 @@
+{
+	"before": "0519cbc070665f2596a15383d1589bcf53f048e7e3405aba8cf9d4280e187469",
+	"after": "47fc9dd976c01ed575f9a1a6a078975847cfd23d48d8adc60eeb506b7a25ce77",
+	"change": "Add read-only inspection of the current or a pinned Artifact version as a Skill through HTTP, the SDK, the CLI and MCP.",
+	"compatibility": "Session and Automation admission keep the same Skill rules and mount semantics. Inspection shares the admission reader and returns the version inspected.",
+	"evidence": "Chrome blocks invalid Skill selections in Session and Automation setup and saves a valid pinned version. HTTP compares the inspection reason against admission. Workerd verifies the installed clients and admission from YAML."
+}

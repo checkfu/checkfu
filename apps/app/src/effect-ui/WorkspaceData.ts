@@ -1,7 +1,7 @@
 import type { JsonEnvironment } from "@checkfu/sdk/client"
 import { Command, Query, UiSchema } from "@effect/ui"
 import { Effect, Option, Schema } from "effect"
-import { ApiError, checkfu, isSignedOut } from "../api.ts"
+import { checkfu } from "../api.ts"
 import { CatalogChanged, CollectionError, collectionError } from "./Collection.ts"
 
 export const addKinds = ["github_repository", "memory_store", "artifact", "skill"] as const
@@ -248,7 +248,7 @@ const MountKey = Schema.Struct({
 	id: Schema.String,
 	version: Schema.optionalKey(Schema.String),
 })
-type MountKey = typeof MountKey.Type
+export type MountKey = typeof MountKey.Type
 export const MountStatus = UiSchema.TaggedEnum({
 	Active: { label: Schema.String },
 	Invalid: { message: Schema.String },
@@ -297,65 +297,18 @@ export const mountArgs = (resources: ReadonlyArray<ResourceRow>) => ({
 	],
 })
 
-const checkMount = async (
-	{ kind, id, version }: MountKey,
-	signal: AbortSignal,
-): Promise<MountStatus> => {
-	try {
-		switch (kind) {
-			case "memory": {
-				const store = await checkfu.memoryStores.retrieve(id, signal)
-				return store.archived_at === null
-					? MountStatus.Active({ label: store.name })
-					: MountStatus.Gone()
-			}
-			case "artifact": {
-				const artifact = await checkfu.artifacts.retrieve(id, signal)
-				return MountStatus.Active({ label: `${artifact.name} (v${artifact.version})` })
-			}
-			case "skill": {
-				const artifact = await checkfu.artifacts.retrieve(id, signal)
-				const pinned = version === undefined ? artifact.version : Number(version)
-				if (!Number.isSafeInteger(pinned) || pinned < 1) {
-					return MountStatus.Invalid({
-						message: "Enter a positive whole number for the skill version.",
-					})
-				}
-				const unavailable = `Skill version ${pinned} is unavailable.`
-				if (pinned > artifact.version) {
-					return MountStatus.Invalid({ message: unavailable })
-				}
-				const manifest = await checkfu.artifacts
-					.version(id, pinned, signal)
-					.catch((error: unknown) => {
-						if (error instanceof ApiError && error.status === 404) {
-							return undefined
-						}
-						throw error
-					})
-				if (manifest === undefined) {
-					return MountStatus.Invalid({ message: unavailable })
-				}
-				return manifest.files.some(({ path }) => path === "SKILL.md")
-					? MountStatus.Active({ label: `${artifact.name} (v${pinned})` })
-					: MountStatus.Invalid({ message: `Version ${pinned} has no SKILL.md at its root.` })
-			}
-			case "file": {
-				const file = await checkfu.files.retrieve(id, signal)
-				return file.id === id ? MountStatus.Active({ label: file.filename }) : MountStatus.Gone()
-			}
-		}
-	} catch (error) {
-		return error instanceof ApiError && error.status === 404
-			? MountStatus.Gone()
-			: MountStatus.Failed({ signedOut: isSignedOut(error) })
-	}
-}
-
 export const checkWorkspaceMounts = (refs: ReadonlyArray<MountKey>) =>
 	Effect.forEach(
 		refs,
-		(ref) => Effect.promise(async (signal) => ({ ref, result: await checkMount(ref, signal) })),
+		(ref) =>
+			Effect.promise(async (signal) => {
+				const reads = await import("./workspace-mount-read.ts").catch(() => null)
+				const result =
+					reads === null
+						? MountStatus.Failed({ signedOut: false })
+						: await reads.checkMount(ref, signal)
+				return { ref, result }
+			}),
 		{ concurrency: 4 },
 	)
 

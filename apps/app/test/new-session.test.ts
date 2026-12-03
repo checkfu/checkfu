@@ -199,12 +199,17 @@ const server = () => {
 			const found = resources.find((resource) => resource.id === id)
 			return found === undefined ? gone : { body: found }
 		}
-		const artifactVersion = /^\/v1\/artifacts\/([^/?]+)\/versions\/(\d+)$/u.exec(path)
-		if (artifactVersion !== null) {
-			const artifact = state.existing.artifacts.find(({ id }) => id === artifactVersion[1])
-			return artifact === undefined
+		const skill = /^\/v1\/artifacts\/([^/?]+)\/skill(?:\?version=(\d+))?$/u.exec(path)
+		if (skill !== null) {
+			const id = skill[1] ?? ""
+			if (state.failing.has(id)) {
+				return down
+			}
+			const artifact = state.existing.artifacts.find((item) => item.id === id)
+			const version = skill[2] === undefined ? artifact?.version : Number(skill[2])
+			return artifact === undefined || version === undefined || version > artifact.version
 				? gone
-				: { body: { version: Number(artifactVersion[2]), files: [{ path: "SKILL.md" }] } }
+				: { body: { ok: true, version, name: artifact.name, description: "A test skill." } }
 		}
 		if (path.startsWith("/v1/memory_stores") || path.startsWith("/v1/artifacts")) {
 			const resources = path.startsWith("/v1/memory_stores") ? state.memoryStores : state.artifacts
@@ -1457,12 +1462,16 @@ it.each(["deleted", "archived"] as const)(
 			await vi.waitFor(() => chosenMount(mounted.container, notes.id), { timeout: 5000 }),
 			notes.id,
 		)
-		expect(button(mounted.container, START).disabled).toBe(false)
+		await vi.waitFor(() => expect(button(mounted.container, START).disabled).toBe(false))
 		api.state.memoryStores = []
 		api.state.existing.memoryStores = state === "deleted" ? [] : [{ ...notes, archived_at: AT }]
 		await refreshFromVisibility()
 		expect(chosenMount(mounted.container, notes.id).value).toBe(notes.id)
-		expect(mounted.container.textContent).toContain("The store you chose is no longer available.")
+		await vi.waitFor(() =>
+			expect(mounted.container.textContent).toContain(
+				"The store you chose is no longer available.",
+			),
+		)
 		expect(button(mounted.container, START).disabled).toBe(true)
 		await submit(mounted.container.querySelector("form"))
 		expect(api.started()).toEqual([])

@@ -233,17 +233,6 @@ export const checkfu = {
 			request("artifacts.list", { query: newestFirst(page), ...withSignal(signal) }),
 		retrieve: (artifact_id: string, signal?: AbortSignal): Promise<JsonArtifact> =>
 			request("artifacts.retrieve", { path: { artifact_id }, ...withSignal(signal) }),
-		version: (artifact_id: string, version: number, signal?: AbortSignal) =>
-			request("artifacts.versions.retrieve", {
-				path: { artifact_id, version },
-				...withSignal(signal),
-			}),
-		file: (artifact_id: string, version: number, path: string, signal?: AbortSignal) =>
-			request("artifacts.versions.file", {
-				path: { artifact_id, version },
-				query: { file: path },
-				...withSignal(signal),
-			}),
 	},
 }
 

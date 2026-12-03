@@ -35,6 +35,7 @@ const operations = {
 		}
 		return matches
 	},
+	inspectSkill: () => client.artifacts.inspectSkill(input.id, { version: input.version }),
 	searchFiles: async () => {
 		const matches = []
 		for await (const file of client.files.list(input)) {
