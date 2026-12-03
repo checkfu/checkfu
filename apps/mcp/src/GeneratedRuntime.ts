@@ -210,11 +210,16 @@ export const makeToolHandler = (client: HttpClient.HttpClient, tool: GeneratedTo
 					),
 				)
 				if (text === oversizedToolResult) {
+					const file = args.query?.["file"]
+					const hint =
+						tool.name === "artifacts_getArtifactFile" && typeof file === "string"
+							? `Download the original bytes from the Checkfu API with authenticated GET ${path.replace(/\/file$/u, "/content")}?file=${encodeURIComponent(file)}.`
+							: sizeHint
 					return yield* Effect.fail(
 						successful
 							? toolError(
 									tool.readOnly ? "invalid_request_error" : "response_too_large",
-									`The result exceeds the ${MAX_TOOL_RESULT_CHARACTERS}-character limit for tool results. ${sizeHint}`,
+									`The result exceeds the ${MAX_TOOL_RESULT_CHARACTERS}-character limit for tool results. ${hint}`,
 								)
 							: unknownOutcome(),
 					)
