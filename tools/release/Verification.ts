@@ -1488,6 +1488,15 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Chrome preserves typed search text through browser input reconciliation, then finds an older title with a server request that retains status and drops the cursor. It opens and filters history within a saved Agent revision, switches between configuration and Sessions, and restores that scope and search after reloading the Session. The same journey verifies archived Agent lookup, revision labels and narrow detail layout.",
 	},
 	{
+		id: "browser-session-reuse-workspace",
+		group: "browser",
+		file: suite.browserSessionNavigation,
+		promise: "Reuse a Session’s saved workspace in an editable draft",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome recovers a failed source read, opens a draft without admitting a Session, and starts a separate Session. Independent SDK reads verify the older Agent and Artifact pins, exact mount paths, read-only memory, selected MCP account, and spend limit.",
+	},
+	{
 		id: "session-title-search-clients",
 		feature: "session-title-search",
 		group: "coding-sdk-mcp",

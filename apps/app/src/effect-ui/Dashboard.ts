@@ -520,7 +520,7 @@ export const Dashboard = Html.component({
 							fallback,
 						})
 					case "NewSession":
-						return NewSession(h, { props: route.search, fallback })
+						return NewSession(h, { key: route.search.from_session, props: route.search, fallback })
 					case "NewAutomation": {
 						const { from_session, source } = route.search
 						return NewAutomation(h, {

@@ -540,6 +540,7 @@ export const SessionDetail = Html.component({
 			const environmentHref = `/environments/${encodeURIComponent(session.environment_id)}`
 			const environmentName = valueOf(h.queries.environment)
 			const scheduleHref = hrefWith("/automations/new", { from_session: session.id })
+			const reuseHref = hrefWith("/sessions/new", { from_session: session.id })
 			const tokens =
 				session.usage.input_tokens +
 				session.usage.output_tokens +
@@ -600,6 +601,7 @@ export const SessionDetail = Html.component({
 						Chip(h, label, tone, !archived && waiting.size === 0 && session.status === "running"),
 					],
 					actions: [
+						actionLink(h, reuseHref, to(reuseHref), "outline").children("Reuse workspace"),
 						actionLink(h, scheduleHref, to(scheduleHref), "outline").children(
 							"Schedule this session",
 						),

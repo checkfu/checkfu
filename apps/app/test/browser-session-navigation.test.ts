@@ -1,6 +1,9 @@
 import assert from "node:assert/strict"
 import { Checkfu } from "@checkfu/sdk"
+import { CredentialId, FileId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
+import * as Redacted from "effect/Redacted"
+import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
 import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
@@ -487,6 +490,260 @@ it.skipIf(!required && !chrome)(
 					)
 				})
 			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
+	"reuses a saved Session workspace in an editable draft with exact mounts and Agent revision",
+	{ timeout: 90_000, tags: ["acceptance", "browser-session-reuse-workspace"] },
+	async () => {
+		assert.ok(chrome)
+		const model = "reuse-workspace-fixture"
+		const server = "https://reading.example/mcp"
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const { apiFetch } = yield* makeTestServer.pipe(
+						Effect.provideService(IsSupportedAgentModel, (id) => id === model),
+					)
+					const run = Effect.runPromiseWith(yield* Effect.context<never>())
+					yield* Effect.promise(async () => {
+						const owner = new Checkfu({
+							baseUrl: "https://api.test",
+							apiKey: TEST_API_KEY,
+							fetch: apiFetch,
+						})
+						try {
+							const agent = await owner.waitForPending(
+								await owner.agents.create({
+									name: "Reading list reviewer",
+									model,
+									system: "Use the pinned reading list.",
+									mcp_servers: [{ type: "url", name: "reading", url: server }],
+								}),
+							)
+							const environment = await owner.waitForPending(
+								await owner.environments.create({
+									name: "Reading workspace",
+								}),
+							)
+							await owner.waitForPending(
+								await owner.environments.create({ name: "Other workspace" }),
+							)
+							const vault = await owner.waitForPending(
+								await owner.vaults.create({ display_name: "Reading access" }),
+							)
+							const connection = await owner.vaults.credentials.create(vault.id, {
+								display_name: "Reading account",
+								auth: {
+									type: "static_secret",
+									scope: { match: "exact", targets: [server] },
+									send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+									token: Redacted.make("fixture-reading-token"),
+								},
+							})
+							const binding = {
+								mcp_server_name: "reading",
+								credential_id: CredentialId.make(connection.id),
+							}
+							const bytes = new TextEncoder().encode("Unread: River Maps")
+							const upload = await apiFetch("https://api.test/v1/files?filename=reading.txt", {
+								method: "POST",
+								headers: {
+									authorization: `Bearer ${TEST_API_KEY}`,
+									"content-type": "text/plain",
+									"content-length": String(bytes.length),
+								},
+								body: bytes,
+							})
+							expect(upload.status).toBe(201)
+							const file = await run(
+								Schema.decodeUnknownEffect(Schema.Struct({ id: FileId }))(await upload.json()),
+							)
+							const artifact = await owner.artifacts.create({
+								name: "Reading notes",
+								files: [{ path: "notes.txt", content: "Pinned source notes" }],
+							})
+							const memory = await owner.waitForPending(
+								await owner.memoryStores.create({
+									name: "Reading memory",
+								}),
+							)
+							const source = await owner.waitForPending(
+								await owner.sessions.create({
+									agent: { type: "agent", id: agent.id, version: 1 },
+									environment_id: environment.id,
+									title: "First reading review",
+									mcp_server_credentials: [binding],
+									model_spend_limit_micro_usd: 26_115,
+									resources: [
+										{
+											type: "file",
+											file_id: file.id,
+											mount_path: "reading/queue.txt",
+										},
+										{
+											type: "artifact",
+											artifact_id: artifact.id,
+											version: 1,
+											mount_path: "sources",
+										},
+										{
+											type: "memory_store",
+											memory_store_id: memory.id,
+											access: "read_only",
+											instructions: "Use only the reading notes.\n  Keep labels as written.\n",
+										},
+									],
+								}),
+							)
+							await owner.agents.update(agent.id, { version: 1, system: "Latest setup." })
+							await owner.artifacts.versions.create(artifact.id, {
+								version: 1,
+								files: [{ path: "notes.txt", content: "Newer source notes" }],
+							})
+
+							let creates = 0
+							let failSource = false
+							await withDashboard(
+								async (input, init) => {
+									const request = new Request(input, init)
+									const { pathname } = new URL(request.url)
+									if (pathname === "/v1/sessions" && request.method === "POST") {
+										creates++
+									}
+									if (
+										failSource &&
+										pathname === "/v1/sessions/" + source.id &&
+										request.method === "GET"
+									) {
+										failSource = false
+										return Response.json(
+											{
+												type: "error",
+												error: {
+													type: "service_unavailable",
+													message: "Workspace temporarily unavailable.",
+												},
+											},
+											{ status: 503 },
+										)
+									}
+									return apiFetch(request)
+								},
+								(origin) =>
+									withChrome(chrome, async (browser) => {
+										const { evaluate, send } = browser
+										const click = (selector: string, label: string) =>
+											until(
+												() =>
+													evaluate<boolean>(`[...document.querySelectorAll(${JSON.stringify(selector)})].some(node => {
+											if (node.textContent.trim() !== ${JSON.stringify(label)} || node.disabled) return false;
+											node.click();
+											return true;
+										})`),
+												label,
+											)
+										await send("Page.navigate", { url: origin + "/sessions/" + source.id })
+										await enterDashboardKey(browser, TEST_API_KEY)
+										await click("button", "Sign in")
+										await until(
+											() =>
+												evaluate<boolean>(
+													`document.querySelector('h1')?.textContent === "First reading review"`,
+												),
+											"the source Session",
+										)
+										failSource = true
+										await click("a", "Reuse workspace")
+										await until(
+											() =>
+												evaluate<boolean>(
+													`document.querySelector('[role="alert"]')?.innerText.includes('Workspace temporarily unavailable.')`,
+												),
+											"the failed source read",
+										)
+										expect(creates).toBe(0)
+										expect(await evaluate<boolean>(`document.querySelector('form') === null`)).toBe(
+											true,
+										)
+										await click("button", "Retry")
+										await until(
+											() =>
+												evaluate<boolean>(
+													`[...document.querySelectorAll('button')].some(b => b.textContent === 'Start session' && !b.disabled)`,
+												),
+											"the reviewed workspace draft",
+										)
+										expect(creates).toBe(0)
+										expect(
+											await evaluate<string>(`document.querySelector('#session-task')?.value`),
+										).toBe("")
+										expect(
+											await evaluate<boolean>(
+												`location.search.includes(${JSON.stringify("from_session=" + source.id)})`,
+											),
+										).toBe(true)
+										await until(
+											() =>
+												evaluate<boolean>(`(() => {
+												const title = document.querySelector('#session-title');
+												title?.focus();
+												return document.activeElement === title;
+											})()`),
+											"the editable draft title",
+										)
+										await send("Input.insertText", { text: "Second reading review" })
+										await click("button", "Start session")
+										const id = await until(
+											() =>
+												evaluate<string | false>(
+													`location.pathname.startsWith('/sessions/sess_') && location.pathname.split('/').at(-1)`,
+												),
+											"the new Session",
+										)
+										assert.ok(id)
+										expect(id).not.toBe(source.id)
+										expect(creates).toBe(1)
+										const saved = await owner.sessions.retrieve(id)
+										expect(saved).toMatchObject({
+											title: "Second reading review",
+											agent: { id: agent.id, version: 1 },
+											environment_id: environment.id,
+											model_spend_limit_micro_usd: 26_115,
+											mcp_server_credentials: [{ ...binding, vault_id: vault.id }],
+											machine_credentials: [],
+											turn: 0,
+										})
+										expect(saved.resources).toEqual([
+											expect.objectContaining({
+												type: "file",
+												file_id: file.id,
+												mount_path: "/mnt/session/uploads/reading/queue.txt",
+											}),
+											expect.objectContaining({
+												type: "artifact",
+												artifact_id: artifact.id,
+												version: 1,
+												mount_path: "/mnt/artifacts/sources",
+											}),
+											expect.objectContaining({
+												type: "memory_store",
+												memory_store_id: memory.id,
+												access: "read_only",
+												instructions: "Use only the reading notes.\n  Keep labels as written.\n",
+											}),
+										])
+										expect((await owner.sessions.retrieve(source.id)).title).toBe(source.title)
+									}),
+							)
+						} finally {
+							await owner.close()
+						}
+					})
+				}),
+			),
 		)
 	},
 )
