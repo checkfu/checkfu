@@ -673,13 +673,110 @@ describe("a session's machine, in a container of its image", () => {
 		expect(await range(1024 * 1024 - 3, 9)).toEqual(
 			bytes.subarray(1024 * 1024 - 3, 1024 * 1024 + 6),
 		)
-		expect(sent.map((command) => command.slice(-2))).toEqual([[String(1024 * 1024 - 2), "9"]])
+		expect(sent.map((command) => command.slice(-2))).toEqual([[String(1024 * 1024 - 3), "9"]])
+		sent.length = 0
+		const boundary = await range(0, 1024 * 1024)
+		expect(sha256(boundary)).toBe(sha256(bytes.subarray(0, 1024 * 1024)))
+		expect(sent.map((command) => command.slice(-2))).toEqual([["0", String(1024 * 1024)]])
 		expect(await range(bytes.byteLength - 5)).toEqual(bytes.subarray(-5))
 		expect(await range(bytes.byteLength - 5, 500)).toEqual(bytes.subarray(-5))
 		expect(await range(bytes.byteLength + 10, 5)).toEqual(new Uint8Array())
 		expect(await range(7, 1024 * 1024 + 11)).toEqual(bytes.subarray(7, 1024 * 1024 + 18))
+		await Effect.runPromise(sandbox.writeFile("/workspace/r/empty.bin", new Uint8Array()))
+		await sh("ln -s big.bin /workspace/r/link.bin")
+		const empty = await mount.readFile("r/empty.bin")
+		expect(empty?.stat.size).toBe(0)
+		expect(await collect(empty?.body ?? new ReadableStream())).toEqual(new Uint8Array())
+		const link = await mount.readFile("r/link.bin", { range: { offset: 1, length: 5 } })
+		expect(await collect(link?.body ?? new ReadableStream())).toEqual(bytes.subarray(1, 6))
 		expect(await mount.readFile("r/none")).toBeNull()
 		expect(await codeOf(mount.readFile("r"))).toBe("EISDIR")
+	}, 120_000)
+
+	it("errors a bounded range after an equal-size rewrite of its open file", async () => {
+		const path = "/workspace/r/changing.bin"
+		const chunkSize = 1024 * 1024
+		const offset = 3
+		const bytes = patterned(chunkSize + offset + 5)
+		const replacement = (bytes.at(-1) ?? 0) ^ 0xff
+		await Effect.runPromise(sandbox.writeFile(path, bytes))
+		const second = Promise.withResolvers<void>()
+		const release = Promise.withResolvers<void>()
+		const mount = makeSandboxMount("/workspace", (call) =>
+			Effect.runPromise(
+				call({
+					...sandbox,
+					exec: (args, options) => {
+						const next = sandbox.exec(args, options)
+						if (
+							typeof args === "string" ||
+							args.at(-3) !== path ||
+							args.at(-2) !== String(offset + chunkSize)
+						) {
+							return next
+						}
+						return Effect.promise(async () => {
+							second.resolve()
+							await release.promise
+						}).pipe(Effect.andThen(next))
+					},
+				}),
+			),
+		)
+		const opened = await mount.readFile("r/changing.bin", {
+			range: { offset, length: chunkSize + 5 },
+		})
+		if (opened === null) {
+			throw new Error("Expected an open file")
+		}
+		expect(opened.offset).toBe(offset)
+		expect(opened.stat.size).toBe(bytes.byteLength)
+		const reader = opened.body.getReader()
+		try {
+			const first = await reader.read()
+			expect(first.value?.byteLength).toBe(chunkSize)
+			expect(sha256(first.value ?? new Uint8Array())).toBe(
+				sha256(bytes.subarray(offset, offset + chunkSize)),
+			)
+			const next = codeOf(reader.read())
+			await second.promise
+			const revised = await Effect.runPromise(
+				sandbox.exec([
+					"/usr/bin/python3",
+					"-I",
+					"-c",
+					`import os, sys
+path, value = sys.argv[1:]
+before = os.stat(path)
+with open(path, "r+b") as file:
+    file.seek(-1, os.SEEK_END)
+    file.write(bytes([int(value)]))
+os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+after = os.stat(path)
+assert before.st_ino == after.st_ino
+assert before.st_size == after.st_size
+assert before.st_mtime_ns == after.st_mtime_ns
+assert before.st_ctime_ns != after.st_ctime_ns
+`,
+					path,
+					String(replacement),
+				]),
+			)
+			expect(revised.exitCode, revised.stderr).toBe(0)
+			release.resolve()
+			expect(await next).toBe("EAGAIN")
+		} finally {
+			release.resolve()
+			reader.releaseLock()
+		}
+		const fresh = makeSandboxMount("/workspace", inContainer)
+		const tail = await fresh.readFile("r/changing.bin", {
+			range: { offset: bytes.byteLength - 1, length: 1 },
+		})
+		expect(await collect(tail?.body ?? new ReadableStream())).toEqual(Uint8Array.of(replacement))
+		await fresh.writeFile?.("r/changing.bin", body(text("later clean write")), {})
+		const stored = await fresh.readFile("r/changing.bin")
+		expect(await collect(stored?.body ?? new ReadableStream())).toEqual(text("later clean write"))
 	}, 120_000)
 
 	it("creates names up to the filesystem component limit without leaving staging files", async () => {

@@ -1,6 +1,6 @@
 import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
-import type { Sandbox } from "../src/Sandbox/Sandboxes.ts"
+import type { ExecResult, Sandbox } from "../src/Sandbox/Sandboxes.ts"
 import { withCallSignal } from "../src/Workspace/CallSignal.ts"
 import { makeSandboxMount } from "../src/Workspace/SandboxMount.ts"
 
@@ -8,7 +8,7 @@ const file = () => new Blob(["contents"]).stream()
 
 const fakeSandbox = (
 	write?: (path: string) => Promise<void>,
-	run?: (command: ReadonlyArray<string>) => Promise<void>,
+	run?: (command: ReadonlyArray<string>) => Promise<ExecResult | void>,
 ) => {
 	const calls: Array<ReadonlyArray<string>> = []
 	const sandbox: Sandbox = {
@@ -19,12 +19,14 @@ const fakeSandbox = (
 			Effect.promise(async () => {
 				const command = typeof args === "string" ? [args] : args
 				calls.push(command)
-				await run?.(command)
-				return {
-					exitCode: 0,
-					stdout: command[2]?.includes("mktemp") === true ? "/workspace/.checkfu-fixture\n" : "",
-					stderr: "",
-				}
+				const result = await run?.(command)
+				return (
+					result ?? {
+						exitCode: 0,
+						stdout: command[2]?.includes("mktemp") === true ? "/workspace/.checkfu-fixture\n" : "",
+						stderr: "",
+					}
+				)
 			}),
 		writeFile: (path) =>
 			Effect.promise(async () => {
@@ -152,4 +154,81 @@ it("waits for an already-dispatched placement before deleting its staging file",
 		"/workspace/.checkfu-fixture/file",
 		"/workspace/.checkfu-fixture",
 	])
+})
+
+it("rejects a first chunk whose bytes do not match its reported file size", async () => {
+	const { mount } = fakeSandbox(undefined, async () => ({
+		exitCode: 0,
+		stdout: Buffer.from("short").toString("base64"),
+		stderr: "81a4 8 42 1:2:8:42000000000:42000000000",
+	}))
+	await expect(mount.readFile("draft")).rejects.toMatchObject({
+		code: "EAGAIN",
+		message: expect.stringContaining("File changed while reading"),
+	})
+})
+
+const chunkSize = 1024 * 1024
+const readReply = (length: number): ExecResult => ({
+	exitCode: 0,
+	stdout: Buffer.alloc(length).toString("base64"),
+	stderr: `81a4 ${chunkSize + 1} 42 1:2:${chunkSize + 1}:42000000000:42000000000`,
+})
+
+it.each(["short", "changed kind"] as const)("rejects a %s follow-up chunk", async (failure) => {
+	const { mount } = fakeSandbox(undefined, async (args) => {
+		if (Number(args.at(-2)) === 0) {
+			return readReply(chunkSize)
+		}
+		return failure === "short" ? readReply(0) : { exitCode: 45, stdout: "", stderr: "" }
+	})
+	const opened = await mount.readFile("draft")
+	if (opened === null) {
+		throw new Error("Expected an open file")
+	}
+	const reader = opened.body.getReader()
+	try {
+		expect((await reader.read()).value?.byteLength).toBe(chunkSize)
+		await expect(reader.read()).rejects.toMatchObject({
+			code: "EAGAIN",
+			message: expect.stringContaining("File changed while reading"),
+		})
+	} finally {
+		reader.releaseLock()
+	}
+})
+
+it("cancels an in-flight follow-up chunk using the caller's signal", async () => {
+	const second = Promise.withResolvers<void>()
+	const release = Promise.withResolvers<void>()
+	const { mount, calls, admissionSignals } = fakeSandbox(undefined, async (args) => {
+		const offset = Number(args.at(-2))
+		if (offset !== 0) {
+			second.resolve()
+			await release.promise
+		}
+		return readReply(offset === 0 ? chunkSize : 1)
+	})
+	const controller = new AbortController()
+	const opened = await mount.readFile("draft", { signal: controller.signal })
+	if (opened === null) {
+		throw new Error("Expected an open file")
+	}
+	const reader = opened.body.getReader()
+	try {
+		const first = await reader.read()
+		expect(first.value?.byteLength).toBe(chunkSize)
+		const stopped = expect(reader.read()).rejects.toBeDefined()
+		await second.promise
+		controller.abort(new Error("Stopped"))
+		await stopped
+		expect(admissionSignals).toEqual([controller.signal, controller.signal])
+		expect(calls.map((args) => args.slice(-2))).toEqual([
+			["0", String(chunkSize)],
+			[String(chunkSize), "1"],
+		])
+	} finally {
+		release.resolve()
+		reader.releaseLock()
+	}
 })

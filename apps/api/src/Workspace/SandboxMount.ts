@@ -17,12 +17,57 @@ const failure = (code: FsCode, message: string): Error =>
 const MISSING = 44
 const WRONG_KIND = 45
 const EXISTS = 46
+const READ_CHANGED = 47
 
 const STAT = `[ -e "$1" ] || exit ${MISSING}; stat -L -c '%f %s %Y' -- "$1"`
 const READDIR = `[ -d "$1" ] || { [ -e "$1" ] && exit ${WRONG_KIND}; exit ${MISSING}; }
 find -L "$1" -mindepth 1 -maxdepth "$2" \\( -xtype l -type d -prune -printf '%y\\0%s\\0%Ts\\0%m\\0%P\\0' \\) -o -printf '%y\\0%s\\0%Ts\\0%m\\0%P\\0' | head -z -n "$3" | head -c "$4"`
-const READ = `[ -f "$1" ] || { [ -e "$1" ] && exit ${WRONG_KIND}; exit ${MISSING}; }
-stat -L -c '%f %s %Y' -- "$1" >&2; tail -c "+$2" -- "$1" | head -c "$3" | base64 -w0`
+// Open the resolved inode before reading so a pathname replacement cannot
+// cause a chunk to mix the metadata of one file with the bytes of another.
+const READ = `import base64, errno, os, stat, sys
+
+def revision(file):
+    return file.st_dev, file.st_ino, file.st_size, file.st_mtime_ns, file.st_ctime_ns
+
+path, offset, limit = sys.argv[1:]
+offset, limit = int(offset), int(limit)
+missing = (errno.ENOENT, errno.ENOTDIR, errno.ELOOP)
+try:
+    handle = os.open(path, os.O_PATH | os.O_CLOEXEC)
+except OSError as error:
+    if error.errno in missing:
+        sys.exit(${MISSING})
+    raise
+try:
+    if not stat.S_ISREG(os.fstat(handle).st_mode):
+        sys.exit(${WRONG_KIND})
+    fd = os.open("/proc/self/fd/" + str(handle), os.O_RDONLY | os.O_CLOEXEC)
+    try:
+        before = os.fstat(fd)
+        expected = min(limit, max(0, before.st_size - offset))
+        data = bytearray()
+        while len(data) < expected:
+            block = os.pread(fd, expected - len(data), offset + len(data))
+            if not block:
+                sys.exit(${READ_CHANGED})
+            data.extend(block)
+        first = revision(before)
+        try:
+            current = os.stat(path)
+        except OSError as error:
+            if error.errno in missing:
+                sys.exit(${READ_CHANGED})
+            raise
+        if revision(os.fstat(fd)) != first or revision(current) != first:
+            sys.exit(${READ_CHANGED})
+        stamp = ":".join(map(str, first))
+        print(f"{before.st_mode:x} {before.st_size} {before.st_mtime_ns // 1000000000} {stamp}", file=sys.stderr)
+        sys.stdout.buffer.write(base64.b64encode(data))
+    finally:
+        os.close(fd)
+finally:
+    os.close(handle)
+`
 const STAGE_NEW = `mkdir -p -- "$1" || exit $?
 staged=
 trap '[ -z "$staged" ] || rmdir -- "$staged"' EXIT
@@ -174,17 +219,35 @@ export const makeSandboxMount = (root: string, inSandbox: InSandbox): Passthroug
 		return exitCode
 	}
 	const absent = (rel: string): Error => failure("ENOENT", `No such file or directory: ${at(rel)}`)
+	const readChanged = (rel: string): Error =>
+		failure("EAGAIN", `File changed while reading: ${at(rel)}. Try again.`)
 
 	const chunk = async (
 		rel: string,
 		offset: number,
 		length: number,
 		signal: AbortSignal | undefined,
+		expectedRevision?: string,
 	) => {
 		const { exitCode, stdout, stderr } = await dispatch(
-			command(READ, [at(rel), String(offset + 1), String(length)]),
+			(sandbox) =>
+				sandbox.exec([
+					"/usr/bin/python3",
+					"-I",
+					"-c",
+					READ,
+					at(rel),
+					String(offset),
+					String(length),
+				]),
 			signal,
 		)
+		if (
+			exitCode === READ_CHANGED ||
+			(expectedRevision !== undefined && (exitCode === MISSING || exitCode === WRONG_KIND))
+		) {
+			throw readChanged(rel)
+		}
 		if (exitCode === MISSING) {
 			return null
 		}
@@ -192,10 +255,14 @@ export const makeSandboxMount = (root: string, inSandbox: InSandbox): Passthroug
 			throw failure("EISDIR", `Is a directory: ${at(rel)}`)
 		}
 		const stat = statOf(stderr)
-		if (exitCode !== 0 || stat === null) {
+		const revision = stderr.trim().split(" ")[3]
+		if (exitCode !== 0 || stat === null || revision === undefined || revision === "") {
 			throw failure("EIO", stderr.trim() || `exit code ${exitCode}`)
 		}
-		return { stat, bytes: fromBase64(stdout) }
+		if (expectedRevision !== undefined && revision !== expectedRevision) {
+			throw readChanged(rel)
+		}
+		return { stat, revision, bytes: fromBase64(stdout) }
 	}
 
 	return {
@@ -270,10 +337,14 @@ export const makeSandboxMount = (root: string, inSandbox: InSandbox): Passthroug
 			if (first === null) {
 				return null
 			}
-			const end = Math.min(
-				first.stat.size,
-				options?.range?.length === undefined ? first.stat.size : offset + options.range.length,
+			const length = Math.min(
+				options?.range?.length ?? first.stat.size,
+				Math.max(0, first.stat.size - offset),
 			)
+			if (first.bytes.byteLength !== Math.min(length, READ_CHUNK_BYTES)) {
+				throw readChanged(rel)
+			}
+			const end = offset + length
 			let next = offset
 			return {
 				stat: first.stat,
@@ -286,15 +357,14 @@ export const makeSandboxMount = (root: string, inSandbox: InSandbox): Passthroug
 							return
 						}
 						const length = Math.min(READ_CHUNK_BYTES, end - next)
-						const read = next === offset ? first : await chunk(rel, next, length, signal)
+						const read =
+							next === offset ? first : await chunk(rel, next, length, signal, first.revision)
 						signal?.throwIfAborted()
-						const bytes = read?.bytes.subarray(0, length)
-						if (bytes === undefined || bytes.byteLength === 0) {
-							controller.close()
-							return
+						if (read === null || read.bytes.byteLength !== length) {
+							throw readChanged(rel)
 						}
-						next += bytes.byteLength
-						controller.enqueue(bytes)
+						next += length
+						controller.enqueue(read.bytes)
 					},
 				}),
 			}
