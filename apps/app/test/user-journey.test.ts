@@ -300,6 +300,11 @@ const agentJourney = async (apiFetch: typeof globalThis.fetch) => {
 			"      required: [reference]",
 			"  - type: openapi_toolset",
 			"    name: reports",
+			"    default_config:",
+			"      permission_policy: {type: always_ask}",
+			"    configs:",
+			"      - {name: getReport, permission_policy: {type: always_allow}}",
+			"      - {name: archiveReport, enabled: false}",
 			"    document:",
 			"      openapi: 3.1.0",
 			"      info: {title: Reports, version: '1'}",
@@ -309,6 +314,14 @@ const agentJourney = async (apiFetch: typeof globalThis.fetch) => {
 			"          get:",
 			"            operationId: listReports",
 			"            summary: List reports.",
+			"            responses: {'200': {description: Success}}",
+			"        /reports/latest:",
+			"          get:",
+			"            operationId: getReport",
+			"            responses: {'200': {description: Success}}",
+			"        /reports/archive:",
+			"          post:",
+			"            operationId: archiveReport",
 			"            responses: {'200': {description: Success}}",
 		].join("\n")
 		await type(field(page.container, "Agent definition"), `${source}\nunknown_field: reject this\n`)
@@ -364,9 +377,38 @@ const agentJourney = async (apiFetch: typeof globalThis.fetch) => {
 				base_url: "https://reports.example.com",
 				operations: [
 					expect.objectContaining({ name: "listReports", method: "get", path: "/reports" }),
+					expect.objectContaining({ name: "getReport", method: "get", path: "/reports/latest" }),
+					expect.objectContaining({
+						name: "archiveReport",
+						method: "post",
+						path: "/reports/archive",
+					}),
 				],
 			}),
 		])
+		const savedOperations = async () => {
+			const disclosure = await waitFor(() => {
+				const summary = [...page.container.querySelectorAll("summary")].find(
+					(summary) => summary.textContent === "3 operations",
+				)
+				expect(summary).toBeDefined()
+				return summary!
+			})
+			expect(disclosure.parentElement?.hasAttribute("open")).toBe(false)
+			const operations = disclosure.parentElement?.querySelector("ul")
+			expect(operations).not.toBeNull()
+			await click(disclosure)
+			expect(disclosure.parentElement?.hasAttribute("open")).toBe(true)
+			const rows = [...(operations?.querySelectorAll("li") ?? [])].map((row) =>
+				[...row.children].map((part) => part.textContent),
+			)
+			expect(rows).toEqual([
+				["listReports", "GET /reports", "Ask first"],
+				["getReport", "GET /reports/latest", "Always run"],
+				["archiveReport", "POST /reports/archive", "Disabled"],
+			])
+		}
+		await savedOperations()
 		await click(button(page.container, "Edit"))
 		await type(field(page.container, "Description"), "My unsaved description")
 		await otherUser.agents.update(agent.id, {
@@ -392,6 +434,7 @@ const agentJourney = async (apiFetch: typeof globalThis.fetch) => {
 		expect(saved.system).toBe("A teammate's newer instructions.")
 		expect(saved.tools).toEqual(agent.tools)
 		expect(saved.metadata).toEqual(agent.metadata)
+		await savedOperations()
 		const historical = await otherUser.agents.retrieve(agent.id, { version: 1 })
 		expect(historical.system).toBe("Original agent instructions.")
 		expect(historical.description).toBeNull()

@@ -1,4 +1,5 @@
 import type { AgentTool, CustomTool } from "@checkfu/domain/Mcp/McpServers"
+import { configuredToolPermission } from "@checkfu/domain/Mcp/ToolPermission"
 import { toolUseId, toolUseOf, turnCalls } from "@checkfu/domain/Session/ToolEventBounds"
 import type { TurnCalls } from "@checkfu/domain/Session/ToolEventBounds"
 import {
@@ -61,16 +62,10 @@ export const mcpPermission = (
 			(declared.type === "mcp_toolset" && declared.mcp_server_name === server) ||
 			(declared.type === "openapi_toolset" && declared.name === server),
 	)
-	if (toolset?.type !== "mcp_toolset" && toolset?.type !== "openapi_toolset") {
-		return "ask"
-	}
-	const named = toolset.configs?.find((config) => config.name === tool.name)
-	const defaults = toolset.default_config
-	if ((named?.enabled ?? defaults?.enabled) === false) {
-		return null
-	}
-	const policy = named?.permission_policy?.type ?? defaults?.permission_policy?.type
-	return policy === "always_allow" ? "allow" : "ask"
+	return configuredToolPermission(
+		toolset?.type === "mcp_toolset" || toolset?.type === "openapi_toolset" ? toolset : undefined,
+		tool.name,
+	)
 }
 
 const publishable = Schema.is(ResourceId)
