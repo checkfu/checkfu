@@ -32,17 +32,34 @@ export const SignalAutomationAgentLive = SignalAutomationAgent.toLayer(
 			if (link === undefined || !source.id.endsWith(`_${link.node}`)) {
 				return
 			}
-			const where =
-				event._tag === "session.status_terminated"
-					? { _tag: "session.status_terminated" as const, running_turn: turn }
-					: { _tag: "session.status_idle" as const, turn }
+			const execution = executions.get(link.run_id)
+			const signal = automationAgentSignal(source.id, turn)
+			const stop =
+				event._tag === "session.status_idle"
+					? event.stop_reason.type
+					: event._tag === "turn.pending_tool_answers_changed"
+						? "requires_action"
+						: "terminated"
+			if (stop === "requires_action") {
+				// A paused turn hasn't committed a reply of its own.
+				return yield* execution.signal(signal, { exit: "needs_action", output: "" })
+			}
+			if (stop !== "end_turn") {
+				return yield* execution.signal(signal, {
+					exit: "error",
+					error: {
+						type: "workflow_agent_error",
+						message: `The agent stopped with ${stop}.`,
+					},
+				})
+			}
 			// The transcript has its own cursor. Find the completion emitted by this commit
 			// before reading the reply so a later turn cannot change the signal's output.
 			let after: number | undefined
 			let completion: number
 			for (;;) {
 				const page = yield* sessions.list(source, {
-					where,
+					where: { _tag: "session.status_idle", turn },
 					order: "desc",
 					...(after === undefined ? {} : { after }),
 				})
@@ -60,12 +77,6 @@ export const SignalAutomationAgentLive = SignalAutomationAgent.toLayer(
 				}
 				after = page.cursor
 			}
-			const stop =
-				event._tag === "session.status_idle"
-					? event.stop_reason.type
-					: event._tag === "turn.pending_tool_answers_changed"
-						? "requires_action"
-						: "terminated"
 			const {
 				entries: [message],
 			} = yield* sessions.list(source, {
@@ -75,26 +86,13 @@ export const SignalAutomationAgentLive = SignalAutomationAgent.toLayer(
 				take: 1,
 			})
 			const text =
-				message?.event._tag === "agent.message"
+				message?.event._tag === "agent.message" && message.envelope.commandId === envelope.commandId
 					? message.event.content
 							.map((part) => part.text)
 							.join("\n")
 							.slice(0, MAX_MESSAGE_TEXT_LENGTH)
 					: ""
-			yield* executions.get(link.run_id).signal(
-				automationAgentSignal(source.id, turn),
-				stop === "end_turn"
-					? { exit: "done", output: text }
-					: stop === "requires_action"
-						? { exit: "needs_action", output: text }
-						: {
-								exit: "error",
-								error: {
-									type: "workflow_agent_error",
-									message: `The agent stopped with ${stop}.`,
-								},
-							},
-			)
+			yield* execution.signal(signal, { exit: "done", output: text })
 		})
 	}),
 )

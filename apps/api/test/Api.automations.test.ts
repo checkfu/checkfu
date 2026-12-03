@@ -204,11 +204,17 @@ const run = async <A>(
 	systemOneNetwork?: typeof fetch,
 	automationHttpNetwork?: typeof fetch,
 	deadlineSeconds?: number,
-	respond: Parameters<typeof makePiDurableTestLayer>[0] = async (model, context) =>
-		makeAssistantReply(model, null, `Done: ${extractLastUserText(context)}`, 4, 2),
+	{
+		respond = async (model, context) =>
+			makeAssistantReply(model, null, `Done: ${extractLastUserText(context)}`, 4, 2),
+		mcpTools,
+	}: Pick<NonNullable<Parameters<typeof makePiDurableTestLayer>[1]>, "mcpTools"> & {
+		readonly respond?: Parameters<typeof makePiDurableTestLayer>[0]
+	} = {},
 ): Promise<A> => {
 	const { layer, closeAll } = makePiDurableTestLayer(respond, {
 		platform: platform.layer,
+		...(mcpTools === undefined ? {} : { mcpTools }),
 		...(automationHttpNetwork === undefined ? {} : { automationHttpNetwork }),
 		...(systemOneNetwork === undefined
 			? {}
@@ -2148,24 +2154,26 @@ it("interrupts the active agent turn when its workflow is cancelled", { timeout:
 		undefined,
 		undefined,
 		undefined,
-		async (model, context, signal) => {
-			const prompt = extractLastUserText(context)
-			prompts.push(prompt)
-			if (prompt === "Independent follow-up.") {
-				return makeAssistantReply(model, null, "Still available.", 4, 2)
-			}
-			entered.resolve()
-			return new Promise((_resolve, reject) => {
-				const stop = () => {
-					interrupted.resolve()
-					reject(signal?.reason)
+		{
+			respond: async (model, context, signal) => {
+				const prompt = extractLastUserText(context)
+				prompts.push(prompt)
+				if (prompt === "Independent follow-up.") {
+					return makeAssistantReply(model, null, "Still available.", 4, 2)
 				}
-				if (signal?.aborted === true) {
-					stop()
-				} else {
-					signal?.addEventListener("abort", stop, { once: true })
-				}
-			})
+				entered.resolve()
+				return new Promise((_resolve, reject) => {
+					const stop = () => {
+						interrupted.resolve()
+						reject(signal?.reason)
+					}
+					if (signal?.aborted === true) {
+						stop()
+					} else {
+						signal?.addEventListener("abort", stop, { once: true })
+					}
+				})
+			},
 		},
 	)
 })
@@ -2592,6 +2600,98 @@ it(
 			judge,
 		)
 	},
+)
+
+it(
+	"does not reuse the first turn's reply when an agent revision needs a tool result",
+	{ timeout: 60_000 },
+	() =>
+		run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const { environmentId } = yield* prerequisites(apiFetch)
+					const agent = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/agents", {
+						name: "Revision reviewer",
+						model: "gpt-4o-mini",
+						tools: [
+							{
+								type: "custom",
+								name: "review_receipt",
+								description: "Read the human review receipt.",
+								input_schema: { type: "object", properties: {} },
+							},
+						],
+					})
+					expect(agent.status).toBe(201)
+					const graph = {
+						start: "draft",
+						nodes: {
+							draft: {
+								type: "agent",
+								custom_tools: "wait",
+								criteria: {
+									checks: [{ name: "verified", ask: "Is the report verified?" }],
+									max_attempts: 2,
+								},
+								then: { done: "finish", needs_action: "review", error: null, not_met: null },
+							},
+							finish: { type: "end", result: "Verified" },
+							review: { type: "end", result: "Waiting for review: {{nodes.draft.output.text}}" },
+						},
+					} satisfies AutomationGraph
+					const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						...graph,
+						name: "Review during an agent revision",
+						agent: agent.body.id,
+						environment_id: environmentId,
+						initial_events: message("Draft a verified report."),
+					})
+					expect(saved.status).toBe(201)
+					const queued = yield* call<RunBody>(
+						apiFetch,
+						"POST",
+						`/v1/automations/${saved.body.id}/run`,
+					)
+					expect(queued.status).toBe(201)
+					const path = `/v1/automation_runs/${queued.body.id}`
+					const completed = yield* readSettledRun(call<RunBody>(apiFetch, "GET", path))
+					expect(completed.status).toBe(200)
+					expect(completed.body).toMatchObject({
+						status: "succeeded",
+						result: "Waiting for review: ",
+						steps: [
+							{
+								node: "draft",
+								exit: "needs_action",
+								output: { text: "" },
+								criteria: [{ attempt: 1, checks: { verified: { answer: "no" } } }],
+							},
+							{ node: "review" },
+						],
+					})
+				}),
+			undefined,
+			async () =>
+				Response.json({
+					answers: { verified: { type: "noul", noul: 0.03 } },
+					usage: { input_tokens: 10 },
+				}),
+			undefined,
+			undefined,
+			{
+				mcpTools: [],
+				respond: async (model, context) =>
+					extractLastUserText(context).startsWith("Revise your previous reply")
+						? {
+								...makeAssistantReply(model, null, "", 2, 1),
+								content: [
+									{ type: "toolCall", id: "review", name: "review_receipt", arguments: {} },
+								],
+								stopReason: "toolUse",
+							}
+						: makeAssistantReply(model, null, "Unverified first draft.", 4, 2),
+			},
+		),
 )
 
 it(
