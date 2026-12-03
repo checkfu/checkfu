@@ -54,6 +54,15 @@ it.skipIf(!required && !chrome)(
 							`saved turn ${index + 1}`,
 						)
 					}
+					const guidance = ["Stay brief.", "Be precise.", "Use metric units.\nRound totals."]
+					await owner.sessions.events.send(session.id, {
+						events: [
+							{
+								type: "system.message",
+								content: guidance.map((text) => ({ type: "text", text })),
+							},
+						],
+					})
 					const { data } = await owner.sessions.events.list(session.id, { limit: 100 })
 					const lastPrompt = data.find(
 						(e) => e.type === "user.message" && e.content[0]?.text === newer,
@@ -143,6 +152,18 @@ it.skipIf(!required && !chrome)(
 							await focus("input[name=key]")
 							await send("Input.insertText", { text: TEST_API_KEY })
 							await click("Sign in")
+							const system = await until(
+								() =>
+									evaluate<{ text: string; whiteSpace: string } | null>(`(() => {
+									const paragraph = Array.from(document.querySelectorAll('[aria-label="Session transcript"] > li > p'))
+										.find(node => node.textContent.startsWith(${JSON.stringify(guidance[0])}))
+									return paragraph && paragraph.getClientRects().length > 0
+										? { text: paragraph.innerText, whiteSpace: getComputedStyle(paragraph).whiteSpace }
+										: null
+								})()`),
+								"the system message in the transcript",
+							)
+							expect(system).toEqual({ text: guidance.join("\n"), whiteSpace: "pre-wrap" })
 							await openSearch()
 							await send("Input.insertText", { text: "FIELD NOTES [draft]" })
 							await selected("1 of 2 matching messages", newer, "You")
