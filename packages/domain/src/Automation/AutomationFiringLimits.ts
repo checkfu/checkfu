@@ -21,10 +21,17 @@ export const automationFiringLimit = (
 	if (state.runs - state.reported >= MAX_AUTOMATION_INFLIGHT_RUNS) {
 		return "in_flight" as const
 	}
-	return (state.recent_firings ?? []).filter((at) => at > now - AUTOMATION_FIRING_WINDOW_MS)
-		.length >= MAX_AUTOMATION_FIRINGS_PER_MINUTE
-		? ("per_minute" as const)
-		: null
+	const firings = state.recent_firings
+	if (firings === undefined || firings.length < MAX_AUTOMATION_FIRINGS_PER_MINUTE) {
+		return null
+	}
+	const cutoff = now - AUTOMATION_FIRING_WINDOW_MS
+	// The firing reducer caps history at the limit. Longer stored histories still need a count.
+	const full =
+		firings.length === MAX_AUTOMATION_FIRINGS_PER_MINUTE
+			? firings.every((at) => at > cutoff)
+			: firings.filter((at) => at > cutoff).length >= MAX_AUTOMATION_FIRINGS_PER_MINUTE
+	return full ? "per_minute" : null
 }
 
 export const recordAutomationFiring = (state: FiringHistory, at: number) =>
