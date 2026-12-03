@@ -405,6 +405,25 @@ it.skipIf(!required && !chrome)(
 							)
 							await see("Label decision at gate")
 							await click("Show map")
+							const exits = await until(
+								() =>
+									evaluate<Array<Array<string>> | undefined>(`(() => {
+									const paths = document.querySelector('[aria-label="Branch paths"]');
+									return paths && [...paths.querySelectorAll("dt")].map(term =>
+										[term.textContent.trim(), term.nextElementSibling.textContent.trim()]);
+								})()`),
+								"the named paths from the saved decision",
+							)
+							const savedGate = (await client.automations.retrieve(automation.id)).nodes.gate
+							expect(savedGate).toMatchObject({
+								type: "decide",
+								then: { yes: "agent", no: null, unsure: null },
+							})
+							expect(exits).toEqual([
+								["yes", "agent"],
+								["no", "End workflow"],
+								["unsure", "End workflow"],
+							])
 							await until(
 								() =>
 									evaluate<boolean>(`(() => {

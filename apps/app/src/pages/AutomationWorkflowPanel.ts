@@ -32,7 +32,6 @@ const styles = stylex.create({
 		borderInlineStartColor: color.border,
 		paddingInlineStart: space.lg,
 	},
-	detail: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" },
 })
 
 const Message = UiSchema.TaggedEnum({
@@ -81,7 +80,6 @@ export const AutomationWorkflowPanel = Html.component({
 			})
 		}
 		const showMap = order === null || model.map
-		const selectedNode = definition.nodes[selected]
 		const button = (label: string, message: typeof Message.Type) =>
 			Button(h, { size: "sm", variant: "outline" }).on("click", message).children(label)
 		return h.section.attrs({ "aria-label": "Before the agent runs", ...sx(styles.stack) }).children(
@@ -95,21 +93,11 @@ export const AutomationWorkflowPanel = Html.component({
 					props.archived ? null : button("Edit workflow", Message.Edit()),
 				),
 			showMap
-				? [
-						PreviewMap(h, {
-							props: { nodes, selected },
-							onEmit: { Selected: ({ node }) => Message.SelectNode({ node }) },
-							fallback: () => h.p.attr("role", "status").children("Loading workflow map…"),
-						}),
-						selectedNode === undefined
-							? null
-							: h.section
-									.attrs({ "aria-label": "Selected workflow node", ...sx(styles.node) })
-									.children(
-										h.strong.children(selected),
-										h.pre.attrs(sx(styles.detail)).children(JSON.stringify(selectedNode, null, 2)),
-									),
-					]
+				? PreviewMap(h, {
+						props: { nodes, selected, definition },
+						onEmit: { Selected: ({ node }) => Message.SelectNode({ node }) },
+						fallback: () => h.p.attr("role", "status").children("Loading workflow map…"),
+					})
 				: workflow.agentOnly
 					? h.p.attrs(sx(ui.muted)).children("Every firing starts the configured agent.")
 					: h.ol.attrs(sx(styles.stack)).children(

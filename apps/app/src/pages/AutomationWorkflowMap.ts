@@ -1,3 +1,7 @@
+import { branchExits } from "@checkfu/domain/Automation/WorkflowLoop"
+import { AutomationNode } from "@checkfu/sdk/Schemas"
+import { Description, DescriptionList } from "@checkfu/ui/collection"
+import { ui } from "@checkfu/ui/layout-styles"
 import type { AutomationRunStep } from "@checkfu/sdk/Schemas"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
@@ -54,6 +58,14 @@ const styles = stylex.create({
 		fontFamily: font.mono,
 	},
 	type: { color: color.mutedText },
+	preview: { display: "grid", gap: space.md, minWidth: 0 },
+	step: {
+		display: "grid",
+		gap: space.sm,
+		borderInlineStart: `2px solid ${color.border}`,
+		paddingInlineStart: space.lg,
+	},
+	detail: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" },
 })
 
 const nodeLabel: Record<AutomationRunStep["type"], string> = {
@@ -217,11 +229,61 @@ export const automationPathMap = <M>(h: Html.H<M>, steps: ReadonlyArray<Automati
 	)
 }
 
+const decodeNode = Schema.decodeUnknownOption(AutomationNode)
+
+function selectedStep<M>(h: Html.H<M>, id: string, raw: Schema.JsonObject | undefined) {
+	if (raw === undefined) {
+		return null
+	}
+	const rawView = h.pre.attrs(sx(styles.detail)).children(JSON.stringify(raw, null, 2))
+	const decoded = decodeNode(raw)
+	if (decoded._tag === "None" || (decoded.value.type !== "if" && decoded.value.type !== "decide")) {
+		return h.section
+			.attrs({ "aria-label": "Selected workflow node", ...sx(styles.step) })
+			.children(h.strong.children(id), rawView)
+	}
+	const node = decoded.value
+	const paths = branchExits(node).map(({ name, target }) => ({
+		label:
+			node.type !== "if"
+				? name
+				: name === "else"
+					? "Otherwise"
+					: node.cases.length === 1
+						? "Match"
+						: `Match ${name.slice("case_".length)}`,
+		target,
+		repeats: node.repeat?.exit === name,
+	}))
+	if (node.repeat !== undefined) {
+		paths.push({ label: "At repeat limit", target: node.repeat.exhausted, repeats: false })
+	}
+	return h.section.attrs({ "aria-label": "Selected workflow node", ...sx(styles.step) }).children(
+		h.strong.children(id),
+		h.section.attr("aria-label", "Branch paths").children(
+			DescriptionList(
+				h,
+				paths.flatMap(({ label, target, repeats }) =>
+					Description(h, label, [
+						target === null ? "End workflow" : h.code.attrs(sx(ui.codeSmall)).children(target),
+						repeats ? h.span.attrs(sx(ui.hint)).children(" · Repeats") : null,
+					]),
+				),
+			),
+		),
+		h.details.children(h.summary.children("Step JSON"), rawView),
+	)
+}
+
 const MapMessage = UiSchema.TaggedEnum({ Selected: { node: Schema.String } })
 
 export const AutomationWorkflowPreviewMap = Html.component({
 	name: "AutomationWorkflowPreviewMap",
-	props: Schema.Struct({ nodes: WorkflowOverview.fields.nodes, selected: Schema.String }),
+	props: Schema.Struct({
+		nodes: WorkflowOverview.fields.nodes,
+		selected: Schema.String,
+		definition: WorkflowOverview.fields.definition,
+	}),
 	model: Schema.Null,
 	message: MapMessage,
 	events: MapMessage,
@@ -229,12 +291,11 @@ export const AutomationWorkflowPreviewMap = Html.component({
 }).make({
 	init: () => null,
 	update: ($, message) => $.emit(message),
-	view: (h) =>
-		automationWorkflowMap(
-			h,
-			h.props.nodes,
-			h.props.selected,
-			(node) => MapMessage.Selected({ node }),
-			[],
-		),
+	view: (h) => {
+		const { nodes, selected, definition } = h.props
+		return h.div.attrs(sx(styles.preview)).children(
+			automationWorkflowMap(h, nodes, selected, (node) => MapMessage.Selected({ node }), []),
+			selectedStep(h, selected, definition.nodes[selected]),
+		)
+	},
 })
