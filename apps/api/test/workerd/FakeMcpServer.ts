@@ -65,6 +65,11 @@ export const startFakeMcpServer = async (
 
 	const serverFor = (token: string | undefined, session: () => string | undefined): McpServer => {
 		const server = new McpServer({ name: "fake-mcp", version: "1.0.0" })
+		if (token !== undefined && token === options.emptyCatalogFor) {
+			server.server.registerCapabilities({ tools: {} })
+			server.server.setRequestHandler("tools/list", () => ({ tools: [] }))
+			return server
+		}
 		if (options.richResults === true) {
 			server.registerTool(
 				"image",
@@ -177,14 +182,9 @@ export const startFakeMcpServer = async (
 			const body =
 				request.method === "GET" || request.method === "HEAD" ? null : await readBody(request)
 			if (body !== null && body !== "") {
-				const { method, id } = JSON.parse(body) as { method?: string; id?: unknown }
+				const { method } = JSON.parse(body) as { method?: string }
 				if (method === "tools/list") {
 					lists.push(token)
-					if (token !== undefined && token === options.emptyCatalogFor) {
-						response.writeHead(200, { "content-type": "application/json" })
-						response.end(JSON.stringify({ jsonrpc: "2.0", id, result: { tools: [] } }))
-						return
-					}
 				}
 			}
 			const headers = new Headers()
