@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import { vi } from "vitest"
+import * as Clock from "effect/Clock"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
@@ -49,7 +50,12 @@ import {
 import { attachPendingReadiness } from "../src/Runtime.ts"
 import { accumulateSessionEvent } from "../src/SessionEventPreview.ts"
 import type { StreamSseOptions } from "../src/Sse.ts"
-import { DEFAULT_API_URL, makeAuthorizedHttpClient } from "../src/Transport.ts"
+import {
+	DEFAULT_API_URL,
+	computeRetryDelayMs,
+	makeAuthorizedHttpClient,
+	parseRetryAfterMs,
+} from "../src/Transport.ts"
 import {
 	APIConnectionError,
 	APIConnectionTimeoutError,
@@ -92,6 +98,48 @@ import type {
 	PendingArtifactVersion,
 	ResultOf,
 } from "../src/index.ts"
+
+const retryAfterNow = Date.UTC(2026, 11, 2)
+
+it.each(["-1", " -0.5 ", "-12", "-1e2"])(
+	"falls back to backoff for negative Retry-After %s",
+	(header) => {
+		const hint = parseRetryAfterMs({ "retry-after": header }, retryAfterNow)
+		expect(hint).toBeUndefined()
+		expect(computeRetryDelayMs(0, hint, 1)).toBe(500)
+	},
+)
+
+it("retains valid Retry-After delay forms and millisecond precedence", () => {
+	const base = Date.UTC(1994, 10, 6, 8, 49, 36)
+	for (const [value, delay] of [
+		["0", 0],
+		["0.5", 500],
+		["1", 1000],
+		["1000", 60_000],
+		["Sun, 06 Nov 1994 08:49:35 GMT", 0],
+		["Sun, 06 Nov 1994 08:49:37 GMT", 1000],
+		["Sunday, 06-Nov-94 08:49:37 GMT", 1000],
+	] as const) {
+		expect(parseRetryAfterMs({ "retry-after": value }, base), value).toBe(delay)
+	}
+	expect(
+		parseRetryAfterMs(
+			{ "retry-after": "Sun Nov  6 08:49:37 1994" },
+			new Date(1994, 10, 6, 8, 49, 36).getTime(),
+		),
+	).toBe(1000)
+	expect(parseRetryAfterMs({ "retry-after": "someday" }, base)).toBeUndefined()
+	expect(parseRetryAfterMs({ "retry-after-ms": "7.5", "retry-after": "1" }, base)).toBe(7.5)
+	expect(parseRetryAfterMs({ "retry-after-ms": "999999", "retry-after": "0" }, base)).toBe(60_000)
+	expect(parseRetryAfterMs({ "retry-after-ms": "-1", "retry-after": "0.5" }, base)).toBe(500)
+	expect(
+		parseRetryAfterMs(
+			{ "retry-after-ms": "invalid", "retry-after": "Sun, 06 Nov 1994 08:49:37 GMT" },
+			base,
+		),
+	).toBe(1000)
+})
 
 describe("stable JSON retry", () => {
 	it.each(["promise", "effect"] as const)(
@@ -5381,6 +5429,110 @@ describe("@checkfu/sdk", () => {
 			Effect.flatMap(CheckfuClient, (client) =>
 				Stream.runCollect(client.sessions.events.stream("sess_wait", {}, options)),
 			).pipe(Effect.provide(makeEffectLayer(fetch)))
+
+		it.effect.each([
+			{ operation: "request", header: "-1" },
+			{ operation: "request", header: "0" },
+			{ operation: "reconnect", header: "-0.5" },
+			{ operation: "reconnect", header: "0" },
+		] as const)("schedules $operation attempts for Retry-After $header", ({ operation, header }) =>
+			Effect.gen(function* () {
+				yield* TestClock.setTime(retryAfterNow)
+				const clock = yield* Clock.Clock
+				const ready = Promise.withResolvers<number>()
+				const sleep = clock.sleep.bind(clock)
+				using _delay = vi
+					.spyOn(clock, "sleep")
+					.mockImplementation((duration) =>
+						Effect.sync(() => ready.resolve(Duration.toMillis(duration))).pipe(
+							Effect.andThen(sleep(duration)),
+						),
+					)
+				const reconnect = operation === "reconnect"
+				const attempts: Array<{ time: number; key: string | null }> = []
+				const error = new TextEncoder().encode(
+					JSON.stringify(apiErrorBody("service_unavailable", "retry")),
+				)
+				let closed = 0
+				let firstResponse: Response | undefined
+				const body = new ReadableStream<Uint8Array>(
+					{
+						pull(controller) {
+							controller.enqueue(error)
+							controller.close()
+							closed += 1
+						},
+						cancel() {
+							closed += 1
+						},
+					},
+					{ highWaterMark: 0 },
+				)
+				const fetch: typeof globalThis.fetch = async (input, init) => {
+					const request = toWebRequest(input, init)
+					attempts.push({
+						time: clock.currentTimeMillisUnsafe(),
+						key: request.headers.get(reconnect ? "last-event-id" : "idempotency-key"),
+					})
+					if (attempts.length === 1) {
+						firstResponse = new Response(body, {
+							status: 503,
+							headers: { "content-type": "application/json", "retry-after": header },
+						})
+						return firstResponse
+					}
+					ready.resolve(0)
+					return reconnect
+						? eventStreamResponse(sseFrame(sampleArchivedEvent(2)))
+						: jsonResponse(sampleAgent(), 201)
+				}
+				const call = reconnect
+					? collectEvents(fetch, {
+							baseReconnectDelayMs: 250,
+							openTimeoutMs: 0,
+							idleTimeoutMs: 0,
+							maxReconnectAttempts: 1,
+							headers: { "Last-Event-ID": "1" },
+						}).pipe(Effect.map((events) => events[0]?.seq))
+					: Effect.flatMap(CheckfuClient, (client) =>
+							client.agents.create({ name: "Assistant", model: "fixture-model" }),
+						).pipe(
+							Effect.provide(makeEffectLayer(fetch, { timeout: null, maxRetries: 1 })),
+							Effect.map((agent) => ("id" in agent ? agent.id : undefined)),
+						)
+				const running = yield* Effect.forkChild(call, { startImmediately: true })
+				const wait = yield* Effect.promise(() => ready.promise)
+				if (header === "0") {
+					expect(wait).toBe(0)
+				} else {
+					if (reconnect) {
+						expect(wait).toBe(250)
+					} else {
+						expect(wait).toBeGreaterThanOrEqual(375)
+						expect(wait).toBeLessThanOrEqual(500)
+					}
+					yield* TestClock.adjust(wait - 1)
+					expect(attempts).toHaveLength(1)
+					yield* TestClock.adjust(1)
+				}
+				expect(yield* Fiber.join(running)).toBe(reconnect ? 2 : sampleAgent().id)
+				expect(closed).toBe(1)
+				expect(firstResponse?.bodyUsed).toBe(true)
+				if (reconnect) {
+					expect(body.locked).toBe(false)
+				}
+				const key = attempts[0]?.key
+				if (reconnect) {
+					expect(key).toBe("1")
+				} else {
+					expect(key).toBeTruthy()
+				}
+				expect(attempts).toEqual([
+					{ time: retryAfterNow, key },
+					{ time: retryAfterNow + wait, key },
+				])
+			}),
+		)
 
 		it.each([
 			{
