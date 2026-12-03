@@ -151,7 +151,7 @@ it.skipIf(!required && !chrome)(
 									() =>
 										evaluate<boolean>(`(() => {
 										const field = document.getElementById(${JSON.stringify(id)})
-										if (!field || field.disabled || ![...field.options].some(option => option.value === ${JSON.stringify(path)})) return false
+										if (!(field instanceof HTMLSelectElement) || field.disabled || ![...field.options].some(option => option.value === ${JSON.stringify(path)})) return false
 										field.value = ${JSON.stringify(path)}
 										field.dispatchEvent(new Event("change", { bubbles: true }))
 										return true
@@ -249,6 +249,36 @@ it.skipIf(!required && !chrome)(
 							await click("Test workflow")
 							await see("Would start agent")
 							await see("Review Log in.Log in")
+							await fill(
+								"workflow-sample",
+								'{"request":{"ready":true,"attempts":3},"title":"Log in"}',
+							)
+							await chooseField("workflow-if_1-field", "trigger.body.request.ready")
+							await fill("workflow-if_1-to", "true")
+							await click("Test workflow")
+							await see("Would skip")
+							await chooseField("workflow-if_1-type", "boolean")
+							await chooseField("workflow-if_1-to", "true")
+							await click("Test workflow")
+							await see("Would start agent")
+							await chooseField("workflow-if_1-field", "trigger.body.request.attempts")
+							await chooseField("workflow-if_1-operator", "gte")
+							await fill("workflow-if_1-to", "3")
+							await click("Test workflow")
+							await see("Would start agent")
+							await fill(
+								"workflow-sample",
+								'{"request":{"ready":true,"attempts":2},"title":"Log in"}',
+							)
+							await click("Test workflow")
+							await see("Would skip")
+							await chooseField("workflow-if_1-field", "trigger.body.request.ready")
+							await chooseField("workflow-if_1-operator", "exists")
+							await click("Test workflow")
+							await see("Would start agent")
+							await chooseField("workflow-if_1-operator", "equals")
+							await chooseField("workflow-if_1-type", "boolean")
+							await chooseField("workflow-if_1-to", "true")
 							expect((await client.automations.retrieve(automation.id)).run_count).toBe(0)
 							expect((await client.sessions.list()).data).toEqual([])
 							await click("Save workflow")
@@ -263,7 +293,7 @@ it.skipIf(!required && !chrome)(
 											{
 												when: {
 													all: [
-														{ value: "{{trigger.body.request.state}}", op: "equals", to: "opened" },
+														{ value: "{{trigger.body.request.ready}}", op: "equals", to: true },
 													],
 												},
 											},

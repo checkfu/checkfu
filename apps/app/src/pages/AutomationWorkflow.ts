@@ -1,6 +1,7 @@
 import { automationWrites } from "../resource-writes-api.ts"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import {
+	AutomationComparison,
 	AutomationGraph as AutomationGraphCodec,
 	AutomationNode as AutomationNodeCodec,
 	AutomationRunStep,
@@ -305,6 +306,121 @@ const previewLabel: Record<typeof Outcome.Type.verdict, string> = {
 	cancelled: "Cancelled",
 }
 
+const comparisonLabels = {
+	equals: "Equals",
+	not_equals: "Does not equal",
+	contains: "Contains",
+	exists: "Exists",
+	gt: "Greater than",
+	gte: "Greater than or equal to",
+	lt: "Less than",
+	lte: "Less than or equal to",
+} satisfies Record<AutomationComparison["op"], string>
+
+const comparisonTypes = [
+	{ type: "string", label: "Text", initial: "" },
+	{ type: "number", label: "Number", initial: 0 },
+	{ type: "boolean", label: "True or false", initial: false },
+] as const
+
+const requiresNumericOperand = (op: AutomationComparison["op"]) =>
+	op === "gt" || op === "gte" || op === "lt" || op === "lte"
+
+const numericOperand = (value: AutomationComparison["to"]) => {
+	if (typeof value === "number") {
+		return value
+	}
+	if (typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value))) {
+		return Number(value)
+	}
+	return undefined
+}
+
+function comparisonFields(
+	h: Html.H<Message>,
+	id: string,
+	comparison: AutomationComparison,
+	busy: boolean,
+	update: (comparison: AutomationComparison) => Message,
+) {
+	const { value: reference, op, to } = comparison
+	const numeric = requiresNumericOperand(op)
+	const type =
+		numeric || typeof to === "number" ? "number" : typeof to === "boolean" ? "boolean" : "string"
+	const shownValue = type === "number" ? numericOperand(to) : to
+	const setOperand = (to: NonNullable<AutomationComparison["to"]>) => update({ ...comparison, to })
+	const operators = AutomationComparison.fields.op.literals
+	return [
+		Field(h, { id: `workflow-${id}-operator`, label: "Operator" }, (attrs) => [
+			Select(h)
+				.attrs(attrs)
+				.value(op)
+				.disabled(busy)
+				.on("change", ({ value }) => {
+					const next = operators.find((operator) => operator === value)
+					if (next === undefined || next === op) {
+						return undefined
+					}
+					if (next === "exists") {
+						return update({ value: reference, op: next })
+					}
+					const operand = requiresNumericOperand(next) ? (numericOperand(to) ?? 0) : (to ?? "")
+					return update({ value: reference, op: next, to: operand })
+				})
+				.children(
+					operators.map((operator) =>
+						h.option.key(operator).attr("value", operator).children(comparisonLabels[operator]),
+					),
+				),
+		]),
+		op === "exists" || numeric
+			? null
+			: Field(h, { id: `workflow-${id}-type`, label: "Value type" }, (attrs) => [
+					Select(h)
+						.attrs(attrs)
+						.value(type)
+						.disabled(busy)
+						.on("change", ({ value }) => {
+							const next = comparisonTypes.find((item) => item.type === value)
+							return next === undefined || next.type === type ? undefined : setOperand(next.initial)
+						})
+						.children(
+							comparisonTypes.map((item) =>
+								h.option.key(item.type).attr("value", item.type).children(item.label),
+							),
+						),
+				]),
+		op === "exists"
+			? null
+			: Field(h, { id: `workflow-${id}-to`, label: "Value" }, (attrs) =>
+					type === "boolean"
+						? [
+								Select(h)
+									.attrs(attrs)
+									.value(String(to))
+									.disabled(busy)
+									.on("change", ({ value }) => setOperand(value === "true"))
+									.children(
+										h.option.attr("value", "true").children("True"),
+										h.option.attr("value", "false").children("False"),
+									),
+							]
+						: [
+								Input(h)
+									.attrs(attrs)
+									.attr("type", type === "number" ? "number" : "text")
+									.attr("step", "any")
+									.value(String(shownValue ?? ""))
+									.disabled(busy)
+									.on("input", ({ value }) => {
+										const operand = type === "number" ? numericOperand(value) : value
+										return operand === undefined ? undefined : setOperand(operand)
+									}),
+							],
+				),
+	]
+}
+
 function stepFields(
 	h: Html.H<Message>,
 	id: string,
@@ -388,13 +504,9 @@ function stepFields(
 		const item = node.cases[0]
 		const comparison = item !== undefined && "all" in item.when ? item.when.all[0] : undefined
 		if (item !== undefined && comparison !== undefined) {
-			const setValue = (value: string) =>
-				update({ ...node, cases: [{ ...item, when: { all: [{ ...comparison, value }] } }] })
-			const setOperand = (to: typeof comparison.to) => {
-				const { to: _previous, ...rest } = comparison
-				const updated = to === undefined ? rest : { ...rest, to }
-				return update({ ...node, cases: [{ ...item, when: { all: [updated] } }] })
-			}
+			const setComparison = (updated: AutomationComparison) =>
+				update({ ...node, cases: [{ ...item, when: { all: [updated] } }] })
+			const setValue = (value: string) => setComparison({ ...comparison, value })
 			return [
 				Field(
 					h,
@@ -422,37 +534,7 @@ function stepFields(
 							busy,
 							setValue,
 						),
-				Field(h, { id: `workflow-${id}-to`, label: comparison.op }, (attrs) =>
-					typeof comparison.to === "boolean"
-						? [
-								Select(h)
-									.attrs(attrs)
-									.value(String(comparison.to))
-									.disabled(comparison.op === "exists")
-									.on("change", ({ value }) => setOperand(value === "true"))
-									.children(
-										h.option.attr("value", "true").children("true"),
-										h.option.attr("value", "false").children("false"),
-									),
-							]
-						: [
-								Input(h)
-									.attrs(attrs)
-									.attr("type", typeof comparison.to === "number" ? "number" : "text")
-									.attr("step", "any")
-									.value(String(comparison.to ?? ""))
-									.disabled(comparison.op === "exists")
-									.on("input", ({ value }) =>
-										setOperand(
-											typeof comparison.to === "number"
-												? value !== "" && Number.isFinite(Number(value))
-													? Number(value)
-													: comparison.to
-												: value,
-										),
-									),
-							],
-				),
+				...comparisonFields(h, id, comparison, busy, setComparison),
 				h.div.attrs(sx(styles.row)).children(
 					exit("Match", item.then, (target) =>
 						update({ ...node, cases: [{ ...item, then: target }] }),

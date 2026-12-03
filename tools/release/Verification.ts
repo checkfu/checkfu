@@ -812,7 +812,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		notApplicable: "This journey drives the dashboard workflow editor and run trace",
 		boundary:
-			"Chrome builds conditions from scalar and nested sample data and previews both branches without writing a run or Session. It follows an approval replay through a transient running state. Independent SDK reads verify the saved graph, replay input and lineage, and cancellation of both runs.",
+			"Chrome builds conditions from scalar and nested sample data, distinguishes text from boolean values, and checks a numeric threshold. Previews take both branches without writing a run or Session. The dashboard follows an approval replay through a transient running state. Independent SDK reads verify the saved boolean condition, replay input and lineage, and cancellation of both runs.",
 	},
 	{
 		id: "automation-workflow-operators",
