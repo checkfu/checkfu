@@ -256,6 +256,11 @@ export const enterDashboardKey = async (
 }
 
 type ChromeTab = Awaited<ReturnType<typeof openDevtools>>
+interface DebugPage {
+	readonly type: string
+	readonly url: string
+	readonly webSocketDebuggerUrl: string
+}
 
 // A failed step inside a Chrome journey says what every tab showed and was waiting on.
 const withPageState = async (error: unknown, tabs: ReadonlyArray<ChromeTab>) => {
@@ -271,7 +276,10 @@ const withPageState = async (error: unknown, tabs: ReadonlyArray<ChromeTab>) => 
 export const withChrome = async <A>(
 	executable: string,
 	run: (
-		browser: ChromeTab & { readonly openTab: (url: string) => Promise<ChromeTab> },
+		browser: ChromeTab & {
+			readonly openTab: (url: string) => Promise<ChromeTab>
+			readonly waitForTab: (url: string) => Promise<ChromeTab>
+		},
 		version: string,
 	) => Promise<A>,
 	options: { readonly arguments?: ReadonlyArray<string> } = {},
@@ -342,13 +350,7 @@ export const withChrome = async <A>(
 				label,
 				BROWSER_START_MS,
 			)
-		const openTab = async (url: string) => {
-			const page = await inspect<{ readonly type: string; readonly webSocketDebuggerUrl: string }>(
-				"/json/new?" + encodeURIComponent(url),
-				"the browser's page",
-				(entry) => entry.type === "page" && typeof entry.webSocketDebuggerUrl === "string",
-				"PUT",
-			)
+		const attachTab = async (page: DebugPage) => {
 			const tab = await openDevtools(page.webSocketDebuggerUrl)
 			tabs.push(tab)
 			await tab.send("Page.enable")
@@ -357,15 +359,40 @@ export const withChrome = async <A>(
 			await tab.send("Log.enable")
 			return tab
 		}
+		const openTab = async (url: string) =>
+			attachTab(
+				await inspect<DebugPage>(
+					"/json/new?" + encodeURIComponent(url),
+					"the browser's page",
+					(entry) => entry.type === "page" && typeof entry.webSocketDebuggerUrl === "string",
+					"PUT",
+				),
+			)
+		const waitForTab = async (url: string) => {
+			const find = (pages: ReadonlyArray<DebugPage>) =>
+				pages.find((page) => page.type === "page" && page.url === url)
+			const pages = await inspect<ReadonlyArray<DebugPage>>(
+				"/json/list",
+				"the linked browser tab",
+				(entries) => find(entries) !== undefined,
+			)
+			const page = find(pages)
+			if (page === undefined) {
+				throw new Error("The linked browser tab could not be opened.")
+			}
+			return attachTab(page)
+		}
 		const browser = await openTab("about:blank")
 		const version = await inspect<{ readonly Browser: string }>(
 			"/json/version",
 			"the browser's version",
 			(body) => typeof body.Browser === "string",
 		)
-		return await run({ ...browser, openTab }, version.Browser).catch(async (error: unknown) => {
-			throw await withPageState(error, tabs)
-		})
+		return await run({ ...browser, openTab, waitForTab }, version.Browser).catch(
+			async (error: unknown) => {
+				throw await withPageState(error, tabs)
+			},
+		)
 	} finally {
 		for (const tab of tabs) {
 			tab.close()

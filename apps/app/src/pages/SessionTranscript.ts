@@ -7,7 +7,7 @@ import { Component } from "@effect/ui"
 import type { View } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
-import { captureTurnOf } from "../session-live.ts"
+import { captureTurnOf } from "../session-capture.ts"
 import { toolElapsedOf, turnElapsedOf } from "../session-timing.ts"
 import type { ToolCalls } from "../tool-calls.ts"
 

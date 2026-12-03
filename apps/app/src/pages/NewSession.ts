@@ -55,6 +55,7 @@ import { WorkspaceCredentialFields } from "./WorkspaceCredentialFields.ts"
 import { workspaceMachine } from "./workspace-machine.ts"
 import { WorkspaceFileUpload, WorkspaceSavedFiles } from "./WorkspaceFiles.ts"
 import { SessionsChanged } from "../effect-ui/SessionCache.ts"
+import { parseSessionTestAccounts, SessionTestAccounts } from "../agent-test-setup.ts"
 import { chosenItem, workspaceChoice } from "./WorkspaceSelections.ts"
 import { mountStatus } from "./workspace-mount-status.ts"
 import { SetupChoice } from "./session-setup-choice.ts"
@@ -191,6 +192,7 @@ const Props = Schema.Struct({
 	search: NewSessionSearch,
 	pin: Schema.NullOr(Pin),
 	artifact: Schema.NullOr(Pin),
+	testAccounts: SessionTestAccounts,
 	agents: ListState,
 	environments: ListState,
 })
@@ -329,21 +331,31 @@ const attachment = (fileId: string, mountPath = ""): ResourceRow => ({
 	fileId,
 	mountPath,
 })
-const workspaceWithArtifact = (artifact: typeof Pin.Type | null): Workspace =>
-	artifact === null
-		? emptyWorkspace
-		: {
-				...emptyWorkspace,
-				resources: [
-					{
-						type: "artifact",
-						key: `artifact-${artifact.id}`,
-						artifactId: artifact.id,
-						version: String(artifact.version),
-						mountPath: "",
-					},
-				],
-			}
+const initialWorkspace = (
+	artifact: typeof Pin.Type | null,
+	store: string | undefined,
+): Workspace => {
+	const resources: Array<ResourceRow> = []
+	if (artifact !== null) {
+		resources.push({
+			type: "artifact",
+			key: `artifact-${artifact.id}`,
+			artifactId: artifact.id,
+			version: String(artifact.version),
+			mountPath: "",
+		})
+	}
+	if (store !== undefined && store !== "") {
+		resources.push({
+			type: "memory_store",
+			key: `memory-${store}`,
+			memoryStoreId: store,
+			access: "read_only",
+			instructions: "",
+		})
+	}
+	return { ...emptyWorkspace, resources }
+}
 const resourcesOf = (model: Model, search: Search) =>
 	search.file === undefined || search.file === ""
 		? model.workspace.resources
@@ -447,6 +459,11 @@ const sessionState = (
 			: null
 	const machine = workspaceMachine(workspace, credentials.items)
 	const credentialProblem = credentialsProblem(credentials)
+	const availableServers = new Set(findServers(agent).map(({ name }) => name))
+	const unboundServers =
+		agent === undefined
+			? []
+			: Object.keys(workspace.explicit).filter((name) => !availableServers.has(name))
 	const taskError = lengthError(task, MAX_MESSAGE_TEXT_LENGTH)
 	const titleError = lengthError(title, MAX_TITLE_LENGTH)
 	const ready =
@@ -458,6 +475,7 @@ const sessionState = (
 		mounts.valid &&
 		!credentialProblem.failed &&
 		!credentialProblem.gone &&
+		unboundServers.length === 0 &&
 		!checkingCredentials &&
 		(!workspace.forMachine || (!machine.invalid && machine.gone.length === 0))
 	const resourceInputs =
@@ -508,6 +526,7 @@ const sessionState = (
 		titleError,
 		spendLimitInvalid: spendLimit === undefined,
 		credentialProblem,
+		unboundServers,
 		canStart:
 			!model.uploadBlocked &&
 			taskError === undefined &&
@@ -610,7 +629,12 @@ const SessionForm = Html.component({
 			task: "",
 			title: "",
 			spendLimit: "",
-			workspace: workspaceWithArtifact(props.artifact),
+			workspace: {
+				...initialWorkspace(props.artifact, props.search.memory_store),
+				explicit: Object.fromEntries(
+					props.testAccounts.map(({ server, ...account }) => [server, account]),
+				),
+			},
 			filePath: null,
 			choosingFile: false,
 			uploadBlocked: false,
@@ -726,28 +750,19 @@ const SessionForm = Html.component({
 								),
 							},
 						}),
-			RemovedResource: ($, { key }) =>
-				key === $.props.search.file
+			RemovedResource: ($, { key }) => {
+				const { file, ...search } = $.props.search
+				return key === file
 					? $.evolve({ filePath: null }).run(
-							Navigate.make({
-								href: sessionHref({
-									...($.props.search.agent === undefined ? {} : { agent: $.props.search.agent }),
-									...($.props.search.agent_version === undefined
-										? {}
-										: { agent_version: $.props.search.agent_version }),
-									...($.props.search.environment === undefined
-										? {}
-										: { environment: $.props.search.environment }),
-								}),
-								replace: true,
-							}),
+							Navigate.make({ href: sessionHref(search), replace: true }),
 						)
 					: $.evolve({
 							workspace: {
 								...$.model.workspace,
 								resources: $.model.workspace.resources.filter((item) => item.key !== key),
 							},
-						}),
+						})
+			},
 			RetryMounts: ($) =>
 				$.run(ReloadMountChecks.make(mountArgs(resourcesOf($.model, $.props.search)))),
 			RetryAgent: ($) => {
@@ -1139,6 +1154,26 @@ const SessionForm = Html.component({
 												"A vault or credential chosen above is no longer available. Remove or replace it to start the session.",
 											])
 										: null,
+									info.unboundServers.length === 0
+										? null
+										: Callout(h, "error", [
+												"A selected account’s server is missing from this Agent version.",
+												Button(h, { size: "sm", variant: "ghost" })
+													.on(
+														"click",
+														Message.ReplaceWorkspace({
+															workspace: {
+																...model.workspace,
+																explicit: Object.fromEntries(
+																	Object.entries(model.workspace.explicit).filter(
+																		([name]) => !info.unboundServers.includes(name),
+																	),
+																),
+															},
+														}),
+													)
+													.children("Remove unavailable account"),
+											]),
 									info.credentialProblem.failed
 										? Callout(h, "error", [
 												"A vault or credential chosen above could not be checked. Retry it, or remove it, to start the session.",
@@ -1204,6 +1239,7 @@ export const NewSession = Html.component({
 			const { artifact, artifact_version, ...setup } = h.props
 			const pin = parsePin(setup.agent, setup.agent_version)
 			const artifactPin = parsePin(artifact, artifact_version)
+			const testAccounts = parseSessionTestAccounts(h.props.mcp_accounts)
 			const setupHref = sessionHref(setup)
 			const agents = valueOf(h.queries.agents)
 			const environments = valueOf(h.queries.environments)
@@ -1225,33 +1261,40 @@ export const NewSession = Html.component({
 				}),
 				pin === false
 					? Callout(h, "error", ["Choose an agent and a positive version number."])
-					: artifactPin === false
+					: testAccounts === null || (testAccounts.length > 0 && pin === null)
 						? Callout(h, "error", [
-								"Choose an Artifact and a positive version number. ",
-								routeLink(h, setupHref, PageMessage.Open({ href: setupHref }))
-									.attrs(sx(ui.underlined))
-									.children("Open session setup"),
+								"Open the test session from a saved Agent version to use its selected accounts.",
 							])
-						: SessionForm(h, {
-								key: [
-									pin?.id,
-									pin?.version,
-									h.props.environment,
-									artifactPin?.id,
-									artifactPin?.version,
-								].join(":"),
-								props: {
-									search: h.props,
-									pin,
-									artifact: artifactPin,
-									agents: list(h.queries.agents, agents),
-									environments: list(h.queries.environments, environments),
-								},
-								onEmit: {
-									More: ({ kind }) => PageMessage.More({ kind }),
-									Retry: ({ kind }) => PageMessage.Retry({ kind }),
-								},
-							}),
+						: artifactPin === false
+							? Callout(h, "error", [
+									"Choose an Artifact and a positive version number. ",
+									routeLink(h, setupHref, PageMessage.Open({ href: setupHref }))
+										.attrs(sx(ui.underlined))
+										.children("Open session setup"),
+								])
+							: SessionForm(h, {
+									key: [
+										pin?.id,
+										pin?.version,
+										h.props.environment,
+										h.props.mcp_accounts,
+										artifactPin?.id,
+										artifactPin?.version,
+										h.props.memory_store,
+									].join(":"),
+									props: {
+										search: h.props,
+										pin,
+										artifact: artifactPin,
+										testAccounts,
+										agents: list(h.queries.agents, agents),
+										environments: list(h.queries.environments, environments),
+									},
+									onEmit: {
+										More: ({ kind }) => PageMessage.More({ kind }),
+										Retry: ({ kind }) => PageMessage.Retry({ kind }),
+									},
+								}),
 			)
 		},
 	})

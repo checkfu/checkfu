@@ -250,9 +250,9 @@ const MountKey = Schema.Struct({
 })
 export type MountKey = typeof MountKey.Type
 export const MountStatus = UiSchema.TaggedEnum({
-	Active: { label: Schema.String },
+	Active: { label: Schema.String, name: Schema.optionalKey(Schema.String) },
 	Invalid: { message: Schema.String },
-	Gone: {},
+	Gone: { name: Schema.optionalKey(Schema.String) },
 	Failed: { signedOut: Schema.Boolean },
 })
 export type MountStatus = typeof MountStatus.Type

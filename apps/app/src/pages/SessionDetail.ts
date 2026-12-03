@@ -13,7 +13,7 @@ import { mergeBySeq, transcriptEvents } from "../event-tail.ts"
 import { signInSearch } from "../return-to.ts"
 import { sessionOrigin } from "../session-navigation.ts"
 import { denialLengthError, lengthError, MAX_RESULT_LENGTH } from "../session-errors.ts"
-import { captureTurnOf } from "../session-live.ts"
+import { captureTurnOf } from "../session-capture.ts"
 import { sessionTitle } from "../session-title.ts"
 import { sessionCallsOf } from "../tool-calls.ts"
 import { actionLink, routeLink } from "../effect-ui/Collection.ts"
@@ -34,6 +34,7 @@ import {
 	historyBlocked,
 	LiveEvent,
 	Preview,
+	ReadOutputs,
 	ReadSession,
 	ReadSessionEnvironmentName,
 	ReadSessionHistory,
@@ -44,7 +45,6 @@ import {
 	SessionKey,
 } from "../effect-ui/SessionData.ts"
 import { SessionTranscript, TranscriptMatchRef, transcriptMatches } from "./SessionTranscript.ts"
-import { ReadOutputs, SessionOutput } from "./SessionOutput.ts"
 
 const SessionResources = Component.lazy("SessionResources", () =>
 	import("./SessionResources.ts").then(({ SessionResources }) => SessionResources),
@@ -54,6 +54,9 @@ const SessionDiagnostics = Component.lazy("SessionDiagnostics", () =>
 )
 const SessionFind = Component.lazy("SessionFind", () =>
 	import("./SessionFind.ts").then(({ SessionFind }) => SessionFind),
+)
+const SessionOutput = Component.lazy("SessionOutput", () =>
+	import("./SessionOutput.ts").then(({ SessionOutput }) => SessionOutput),
 )
 const FilesPanel = Html.ref("SessionDetail.files", "section")
 const FindTrigger = Html.ref("SessionDetail.findTrigger", "button")
@@ -819,6 +822,7 @@ export const SessionDetail = Html.component({
 											problem: outputProblem,
 											waiting: outputs.waiting,
 										},
+										fallback: () => h.p.attr("role", "status").children("Loading saved files…"),
 									}),
 								),
 						),

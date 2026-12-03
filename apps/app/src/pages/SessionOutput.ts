@@ -13,6 +13,7 @@ import { actionLink, collectionError, CollectionError } from "../effect-ui/Colle
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import {
+	LatestOutputs,
 	RefreshSessionOutputs,
 	SessionKey,
 	SessionOutputsChanged,
@@ -77,13 +78,6 @@ const File = Schema.declare<File>(
 		typeof value.filename === "string" &&
 		"origin" in value,
 )
-const Output = Schema.declare<JsonSessionOutputs>(
-	(value): value is JsonSessionOutputs =>
-		typeof value === "object" &&
-		value !== null &&
-		"type" in value &&
-		value.type === "session_outputs",
-)
 const Capture = Schema.declare<Capture>(
 	(value): value is Capture =>
 		typeof value === "object" &&
@@ -92,21 +86,6 @@ const Capture = Schema.declare<Capture>(
 		"files" in value &&
 		Array.isArray(value.files),
 )
-
-export class ReadOutputs extends Query.Service<ReadOutputs>()("dashboard/ReadOutputs", {
-	args: SessionKey,
-	success: Output,
-	error: CollectionError,
-	staleTime: 0,
-	tags: [SessionOutputsChanged],
-}) {
-	static readonly layer = this.toLayer(({ sessionId }) =>
-		Effect.tryPromise({
-			try: (signal) => sessionDetails.outputs(sessionId, signal),
-			catch: collectionError,
-		}),
-	)
-}
 
 class ReadOutputHistory extends Query.InfiniteService<ReadOutputHistory>()(
 	"dashboard/ReadOutputHistory",
@@ -209,9 +188,10 @@ export const SessionOutput = Html.component({
 		...SessionKey,
 		turn: Schema.Int,
 		recovery: Schema.Int,
-		output: Schema.optional(Output),
+		output: Schema.optional(LatestOutputs),
 		problem: Schema.optional(CollectionError),
 		waiting: Schema.Boolean,
+		heading: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	}),
 	model: Schema.Struct({
 		history: Schema.Boolean,
@@ -390,7 +370,9 @@ export const SessionOutput = Html.component({
 						)
 			return h.div.attrs(sx(styles.stack)).children(
 				h.div.attrs(sx(styles.toolbar)).children(
-					h.h2.attrs(sx(ui.label)).children("Files"),
+					h.props.heading === null
+						? null
+						: h.h2.attrs(sx(ui.label)).children(h.props.heading ?? "Files"),
 					h.div.attrs(sx(styles.row)).children(
 						Button(h, { variant: "ghost", size: "sm" })
 							.attr("aria-expanded", model.history ? "true" : "false")

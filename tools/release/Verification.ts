@@ -36,8 +36,10 @@ const suite = {
 	browserSessionInterruption: "apps/app/test/browser-session-interruption.test.ts",
 	runtimeBrowser: "apps/app/test/browser-session-runtime.test.ts",
 	automationBrowser: "apps/app/test/browser-automation-context.test.ts",
+	automationInputNamesBrowser: "apps/app/test/browser-automation-inputs.test.ts",
 	handoffBrowser: "apps/app/test/browser-harness-automation-handoff.test.ts",
 	automationRunHistoryBrowser: "apps/app/test/browser-automation-run-history.test.ts",
+	automationRunFilesBrowser: "apps/app/test/browser-automation-run-files.test.ts",
 	automationPreviewBrowser: "apps/app/test/browser-automation-preview.test.ts",
 	automationWorkflowBrowser: "apps/app/test/browser-automation-workflow.test.ts",
 	automationWorkflowTools: "apps/api/test/workerd/WorkflowTools.workerd.ts",
@@ -59,6 +61,7 @@ const suite = {
 	browserRoutedModel: "apps/app/test/browser-routed-model.test.ts",
 	browserStaticMcp: "apps/app/test/browser-static-mcp-revocation.test.ts",
 	browserAgentMcpPreview: "apps/app/test/browser-agent-mcp-preview.test.ts",
+	browserAgentConnectionHandoff: "apps/app/test/browser-agent-connection-handoff.test.ts",
 	mcp: "apps/mcp/test/Mcp.interoperability.test.ts",
 	api: "apps/api/test/Api.mounted-admission.test.ts",
 	webhooksApi: "apps/api/test/Api.webhooks.test.ts",
@@ -894,6 +897,26 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Installed SDK or CLI, project YAML, or independent MCP client against native Workers. Separate HTTP reads check the graph, replay result, and parent and child cancellation.",
 	})),
 	{
+		id: "browser-automation-input-names",
+		group: "browser",
+		file: suite.automationInputNamesBrowser,
+		promise: "Review and open the exact named resources configured for an Automation",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome opens the saved inputs panel, recovers a transient lookup, and checks the exact named File, Memory, Artifact-version and Skill-version links. It independently previews File bytes and the pinned Artifact bytes, and revisits the Automation after the SDK archives its Memory store. Resource HTTP reads begin when the disclosure opens.",
+		notApplicable: "This is the dashboard view of the saved Automation inputs",
+	},
+	{
+		id: "browser-automation-run-files",
+		group: "browser",
+		file: suite.automationRunFilesBrowser,
+		promise: "Inspect the exact saved files on the Automation run that created them",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome opens the first active run and sees its file arrive without a reload. An independent SDK checks each capture's session, turn, and bytes. Two runs save the same filename with different content, and navigating between them shows their respective previews and reuse links. Closed file panels make no output reads.",
+		notApplicable: "This is the dashboard view of an Automation run's linked Session files",
+	},
+	{
 		id: "browser-automation-run-history",
 		group: "browser",
 		file: suite.automationRunHistoryBrowser,
@@ -1368,6 +1391,18 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"Chrome verifies that an invalid path stays in the form before any write. The production HTTP handlers save the corrected path, and an independent SDK read checks the store, note identity, and exact content.",
 		notApplicable: "Opening the new entry is a dashboard navigation behavior",
+	},
+	{
+		id: "browser-memory-session-handoff",
+		group: "browser",
+		file: suite.browserMemory,
+		promise:
+			"Start from a Memory store and keep its reviewed read-only mount in a Session and its Automation",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome follows the store action, reviews access, and starts a Session and Automation. Independent SDK reads verify the exact store, access, workspace, and saved task. The spawned Session can read the original note through its mounted filesystem and a write returns EROFS. Archiving another store after setup refuses admission while preserving the draft.",
+		notApplicable:
+			"The handoff carries a Memory store from its dashboard into user-reviewed Session setup",
 	},
 	{
 		id: "browser-memory-folders",
@@ -2711,6 +2746,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		boundary:
 			"Chrome composer and transcript, production dashboard Worker and native Session, independent HTTP event reads, and authenticated calls at a controlled MCP server",
+	},
+	{
+		id: "agent-connection-handoff-ui",
+		feature: "external-mcp-tools",
+		group: "browser",
+		file: suite.browserAgentConnectionHandoff,
+		promise:
+			"Connect from a draft, test the saved Agent with the chosen account, and reuse it in an Automation",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome uses a fixture OAuth provider and native Dashboard, Vault, Session and Automation Workers. Independent reads verify the saved bindings, one approved emulator write, and no writes after a denial or unattended run.",
 	},
 	{
 		id: "agent-mcp-account-preview-ui",

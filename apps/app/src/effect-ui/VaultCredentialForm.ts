@@ -108,6 +108,7 @@ export const VaultCredentialForm = Html.component({
 	props: Schema.Struct({
 		vaultId: Schema.String,
 		initialConnector: Schema.optionalKey(Schema.String),
+		initialServer: Schema.optionalKey(Schema.String),
 	}),
 	model: Schema.Struct({
 		fields: Fields,
@@ -127,7 +128,10 @@ export const VaultCredentialForm = Html.component({
 		init: ({ props }) => ({
 			fields: {
 				...initial,
-				server: bearerConnectors.find(([id]) => id === props.initialConnector)?.[1].mcp.url ?? "",
+				server:
+					bearerConnectors.find(([id]) => id === props.initialConnector)?.[1].mcp.url ??
+					props.initialServer ??
+					"",
 			},
 			attempt: null,
 			uncertain: [],

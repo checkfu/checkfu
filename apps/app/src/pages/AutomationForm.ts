@@ -52,7 +52,6 @@ import { signInSearch } from "../return-to.ts"
 import { emptyDraft as emptyResource } from "../session-resources.ts"
 import { Conflict, Message, Receipt, TriggerMode } from "./automation-form-messages.ts"
 import { workspaceMachine } from "./workspace-machine.ts"
-import { AutomationSchedulePreset } from "./AutomationSchedulePreset.ts"
 import { workspaceChoice } from "./WorkspaceSelections.ts"
 import { mountStatus } from "./workspace-mount-status.ts"
 
@@ -74,6 +73,9 @@ const ContextEditor = Component.lazy("AutomationContextEditor", () =>
 	import("./AutomationContextEditor.ts").then(
 		({ AutomationContextEditor }) => AutomationContextEditor,
 	),
+)
+const AutomationSchedulePreset = Component.lazy("AutomationSchedulePreset", () =>
+	import("./AutomationSchedulePreset.ts").then((module) => module.AutomationSchedulePreset),
 )
 
 const styles = stylex.create({
@@ -708,9 +710,7 @@ export const AutomationForm = Html.component({
 						]),
 				model.base === null && retry === null && (needsAgent || needsEnvironment)
 					? Callout(h, "info", [
-							h.p.children(
-								"Set up the missing resources to save this automation. You can keep drafting here.",
-							),
+							h.p.children("Create the missing Agent or Environment to continue."),
 							h.div.attrs(sx(styles.row)).children(
 								needsAgent ? setupLink("/agents/new", "Create agent (new tab)") : null,
 								needsEnvironment
@@ -882,13 +882,12 @@ export const AutomationForm = Html.component({
 												),
 									model.trigger === "cron"
 										? [
-												h.div
-													.attrs(sx(styles.columns))
-													.children(
-														AutomationSchedulePreset(h, model.draft.expression, (value) =>
-															Message.ChangeText({ field: "expression", value }),
-														),
-													),
+												h.div.attrs(sx(styles.columns)).children(
+													AutomationSchedulePreset(h, {
+														props: model.draft.expression,
+														onEmit: (message) => message,
+													}),
+												),
 												h.div.attrs(sx(styles.columns)).children(
 													text("expression", "Schedule", {
 														required: true,

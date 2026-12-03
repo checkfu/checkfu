@@ -78,9 +78,7 @@ export const NewAutomation = Html.component({
 				}),
 				source === undefined
 					? null
-					: h.p
-							.attrs(sx(ui.hint))
-							.children(`Save what runs for ${sources[source]}, then connect the endpoint.`),
+					: h.p.attrs(sx(ui.hint)).children(`Configure the ${sources[source]} run, then connect.`),
 				error === undefined
 					? null
 					: Callout(h, "error", [
@@ -96,11 +94,11 @@ export const NewAutomation = Html.component({
 							h.p.children(
 								"Starting from ",
 								link(`/sessions/${encodeURIComponent(seed.sessionId)}`, seed.title),
-								". Review the first message's task. Each run starts a new workspace.",
+								". Each run starts a new workspace.",
 							),
 							seed.draft.context.forMachine
 								? h.p.children(
-										"Select Vaults for the copied machine bindings. Those Vaults can also supply matching MCP credentials.",
+										"Select Vaults for the copied machine bindings and matching MCP credentials.",
 									)
 								: null,
 							seed.hasRepositories

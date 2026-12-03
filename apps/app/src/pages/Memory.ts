@@ -15,7 +15,7 @@ import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { apiRequest, checkfu, isAcceptedReceipt, isSignedOut, withSignal } from "../api.ts"
 import { settled } from "../mutation-receipt.ts"
-import { CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
+import { actionLink, CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { editorOf, rebaseOnto } from "../memory-edit.ts"
 import { signInSearch } from "../return-to.ts"
@@ -619,6 +619,7 @@ const Memory = Html.component({
 			if (memory === undefined) {
 				const list = value(h.queries.rows)
 				const cursor = list?.pages.at(-1)?.next
+				const sessionHref = hrefWith("/sessions/new", { memory_store: store.id })
 				return h.div.attrs(sx(styles.root)).children(
 					PageHeader(h, {
 						title: store.name,
@@ -629,6 +630,12 @@ const Memory = Html.component({
 						...(writable
 							? {
 									actions: [
+										actionLink(
+											h,
+											sessionHref,
+											MemoryMessage.ClickedLink({ href: sessionHref }),
+											"default",
+										).children("Use in new session"),
 										Button(h, { variant: "destructive", size: "sm" })
 											.disabled(blocked)
 											.on("click", MemoryMessage.ClickedArchive())
