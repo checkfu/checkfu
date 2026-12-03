@@ -6,7 +6,13 @@ The frozen dependency install applies this patch to the pinned build of `@alchem
 
 The patch also models the shared path-segment check as a nonempty string that excludes slash, backslash, and the two dot segments. Other patterns remain explicitly unread in the proof report. The runtime codec is unchanged.
 
-Remove the patch and its manifest and lockfile entries when the pinned build supports both capabilities. Update the dependency patch guard in the setup action at the same time.
+Remove the verification hunks when the pinned build supports both capabilities. Update the dependency patch guard in the setup action at the same time.
+
+## Domain history backfill
+
+The domain patch preserves journal order within each source when rebuilding a view or projection. A backward clock adjustment can make a later event look older. Applying it first advances the consumer checkpoint past an earlier event and drops that event from the rebuilt history.
+
+The merge chooses by timestamp among the next events from each source. A small buffer is merged in memory. A larger buffer uses an index rebuilt in bounded pages when a Worker starts with pending history. The original buffer rows and held flags remain readable during a rollback. Remove the runtime hunks when the pinned build includes equivalent ordered backfill. The automation history regression exercises both the production run view and a view with two sources.
 
 ## Cloudflare Worker export comparison
 
