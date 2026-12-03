@@ -7,6 +7,10 @@ import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import { startAlchemyDev, stripAnsi, userMessage } from "./WorkerdStack.ts"
 
+// These outer limits include the Workerd startup and health probes.
+const WORKER_SETUP_TIMEOUT = 480_000
+const WORKER_RESTART_TIMEOUT = 540_000
+
 const start = (stage?: string, signal?: AbortSignal) =>
 	startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", stage, {
 		signal,
@@ -79,7 +83,7 @@ describe("automation workflows through native Workers", () => {
 		])
 		agentId = agent.id
 		environmentId = environment.id
-	}, 240_000)
+	}, WORKER_SETUP_TIMEOUT)
 	afterAll(async () => {
 		await worker?.stop()
 	}, 30_000)
@@ -275,7 +279,7 @@ describe("automation workflows through native Workers", () => {
 
 	it(
 		"fires a one-time workflow once after the Worker misses its scheduled instant",
-		{ timeout: 240_000, tags: ["acceptance", "workflow-schedule-restart"] },
+		{ timeout: WORKER_RESTART_TIMEOUT, tags: ["acceptance", "workflow-schedule-restart"] },
 		async ({ signal }) => {
 			const due = Date.now() + 35_000
 			const at = new Date(due).toISOString()
@@ -322,10 +326,9 @@ describe("automation workflows through native Workers", () => {
 		},
 	)
 
-	// The fixture startup can take six minutes, in addition to the alarm and HTTP waits.
 	it(
 		"keeps a capacity-delayed one-time firing across a Worker restart",
-		{ timeout: 540_000, tags: ["acceptance", "workflow-schedule-capacity-restart"] },
+		{ timeout: WORKER_RESTART_TIMEOUT, tags: ["acceptance", "workflow-schedule-capacity-restart"] },
 		async ({ signal }) => {
 			const created = await apiJson<{ readonly id: string }>("/v1/automations", {
 				method: "POST",
@@ -426,7 +429,7 @@ describe("automation workflows through native Workers", () => {
 
 	it(
 		"cancels a delegated workflow after a same-stage Worker crash",
-		{ timeout: 290_000, tags: ["acceptance", "workflow-delegation-restart"] },
+		{ timeout: WORKER_RESTART_TIMEOUT, tags: ["acceptance", "workflow-delegation-restart"] },
 		async ({ signal }) => {
 			const child = await createWorkflow(workflow("Restart review", reviewGraph), signal)
 			const parent = await createWorkflow(
