@@ -99,20 +99,29 @@ export const makePlatformAutomationDispatch = (listing: ListingStore["Service"])
 			if (!isPlatformEvent(event.event_type)) {
 				return
 			}
-			const producer = yield* identifyProducer(event, originSessionId)
-			const source = producer?.automation_id
-			const firing =
-				producer === undefined
-					? undefined
-					: yield* sourceFiring(producer.automation_id, producer.run_id)
-			const body = {
-				id: event.event_id,
-				type: event.event_type,
-				occurred_at: DateTime.formatIso(DateTime.makeUnsafe(event.occurred_at)),
-				resource: { id: event.resource_id, type: event.resource_type },
-				...(producer === undefined ? {} : { automation_id: producer.automation_id }),
-			}
-			const delivery = { source: "platform", event: event.event_type, body: JSON.stringify(body) }
+			// Resolve the source only when a subscription matches, and share the result across pages.
+			const publication = yield* Effect.cached(
+				Effect.gen(function* () {
+					const producer = yield* identifyProducer(event, originSessionId)
+					const firing =
+						producer === undefined
+							? undefined
+							: yield* sourceFiring(producer.automation_id, producer.run_id)
+					const body = {
+						id: event.event_id,
+						type: event.event_type,
+						occurred_at: DateTime.formatIso(DateTime.makeUnsafe(event.occurred_at)),
+						resource: { id: event.resource_id, type: event.resource_type },
+						...(producer === undefined ? {} : { automation_id: producer.automation_id }),
+					}
+					return {
+						source: producer?.automation_id,
+						firing,
+						body,
+						delivery: { source: "platform", event: event.event_type, body: JSON.stringify(body) },
+					}
+				}),
+			)
 			let after: string | undefined
 			let retry: AutomationRevisionConflict | ConsistencyTimeout | WaitTimeout | undefined
 			do {
@@ -130,15 +139,6 @@ export const makePlatformAutomationDispatch = (listing: ListingStore["Service"])
 					page.entries,
 					Effect.fn(function* ({ id: raw }) {
 						const id = AutomationId.make(raw)
-						const next = nextPlatformAutomationOrigin(
-							id,
-							source,
-							firing?.platform_origin,
-							firing?.parent?.ancestors,
-						)
-						if (next === null) {
-							return
-						}
 						const committed = yield* automations.get(id)
 						if (committed.status !== "active" || capacityOf(committed) !== AUTOMATION_CAPACITY) {
 							return
@@ -155,6 +155,16 @@ export const makePlatformAutomationDispatch = (listing: ListingStore["Service"])
 							(candidate) => candidate.event === event.event_type,
 						)
 						if (trigger === undefined) {
+							return
+						}
+						const { source, firing, body, delivery } = yield* publication
+						const next = nextPlatformAutomationOrigin(
+							id,
+							source,
+							firing?.platform_origin,
+							firing?.parent?.ancestors,
+						)
+						if (next === null) {
 							return
 						}
 						const key = triggerDedupeKey(trigger.dedupe, body)

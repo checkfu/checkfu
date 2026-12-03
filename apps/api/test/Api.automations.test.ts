@@ -1611,6 +1611,76 @@ it(
 )
 
 it(
+	"looks up a platform event's lineage only for a matching subscription",
+	{ timeout: 60_000 },
+	() => {
+		const now = Date.parse(NOW)
+		const platform = InMemory.make({ now: () => now })
+		return run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const { agentId, environmentId } = yield* prerequisites(apiFetch)
+					const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						name: "Subscribe after the first publication",
+						agent: agentId,
+						environment_id: environmentId,
+						initial_events: message("Observe."),
+						platform_triggers: [{ event: "memory_store.created" }],
+						start: "finish",
+						nodes: { finish: { type: "end", result: "Delivered" } },
+					})
+					expect(saved.status).toBe(201)
+					const id = AutomationId.make(saved.body.id)
+					const listing = makeListingStoreMemory()
+					yield* listing.record([
+						{ kind: "automation", id, created_at: now, agent_id: null, status: LISTED },
+					])
+					const sessions = yield* SessionView
+					const sessionId = SessionId.make("sess_platform_origin_delayed")
+					let lookups = 0
+					const dispatch = yield* makePlatformAutomationDispatch(listing).pipe(
+						Effect.provideService(SessionView, {
+							...sessions,
+							get: (ref, options) =>
+								ref.id === sessionId
+									? Effect.sync(() => {
+											lookups += 1
+											return Option.none()
+										})
+									: sessions.get(ref, options),
+							waitFor: (ref, where, options) =>
+								ref.id === sessionId
+									? Effect.fail(new Domain.WaitTimeout({ view: "SessionView", key: sessionId }))
+									: sessions.waitFor(ref, where, options),
+						}),
+					)
+					const publication = {
+						event_id: "evt_session_idled_delayed_origin",
+						event_type: "session.status_idled",
+						resource_type: "session",
+						resource_id: sessionId,
+						occurred_at: now,
+					} as const
+
+					yield* dispatch(publication).pipe(Effect.orDie)
+					expect(lookups).toBe(0)
+					const updated = yield* call<AutomationBody>(apiFetch, "POST", `/v1/automations/${id}`, {
+						platform_triggers: [{ event: "session.status_idled" }],
+					})
+					expect(updated.status).toBe(200)
+					expect(yield* dispatch(publication).pipe(Effect.result)).toMatchObject({
+						_tag: "Failure",
+						failure: { _tag: "WaitTimeout" },
+					})
+					expect(lookups).toBe(1)
+					expect((yield* (yield* Automation).get(id)).runs).toBe(0)
+				}),
+			platform,
+		)
+	},
+)
+
+it(
 	"dispatches platform events using the committed subscription and pause state",
 	{ timeout: 60_000 },
 	() => {
