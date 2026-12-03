@@ -521,9 +521,13 @@ export const Dashboard = Html.component({
 						})
 					}
 					case "Automation":
-						return Automation(h, { key: route.params.id, props: route.params, fallback })
+						return Automation(h, {
+							key: route.params.id,
+							props: { ...route.params, ...route.search },
+							fallback,
+						})
 					case "AutomationRun":
-						return AutomationRun(h, { props: route.params, fallback })
+						return AutomationRun(h, { props: { ...route.params, ...route.search }, fallback })
 					case "SessionDetail": {
 						const from = route.search.from
 						return SessionDetail(h, {

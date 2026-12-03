@@ -1,12 +1,12 @@
 import { Command, Query } from "@effect/ui"
 import { Effect, Option, Schema } from "effect"
 import { apiRequest, checkfu } from "../api.ts"
+import { RunHistoryFilter } from "../automation-run-path.ts"
 import { Automation } from "./AutomationData.ts"
 import { AutomationChanged } from "./AutomationCache.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
 
 const Id = Schema.Struct({ id: Schema.String })
-export const RunHistoryFilter = Schema.Literals(["all", "started", "failed"])
 const RunHistory = Schema.Struct({ ...Id.fields, filter: RunHistoryFilter })
 const Run = Schema.Struct({
 	run: Schema.Finite,

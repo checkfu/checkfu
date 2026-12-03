@@ -2,6 +2,7 @@ import { Route } from "@effect/ui"
 import { Schema } from "effect"
 
 const page = Schema.optional(Schema.String)
+const runHistorySearch = { runs: Schema.optionalKey(Schema.String) }
 export const SessionHistorySearch = Schema.Struct({
 	page,
 	status: Schema.optional(Schema.String),
@@ -53,9 +54,13 @@ export const DashboardRoute = Route.union({
 			source: Schema.optionalKey(Schema.String),
 		},
 	}),
-	Automation: Route.make("/automations/:id", { params: { id: Schema.String } }),
+	Automation: Route.make("/automations/:id", {
+		params: { id: Schema.String },
+		search: runHistorySearch,
+	}),
 	AutomationRun: Route.make("/automations/:id/runs/:run", {
 		params: { id: Schema.String, run: Schema.String },
+		search: runHistorySearch,
 	}),
 	Files: Route.make("/files", {
 		search: {
