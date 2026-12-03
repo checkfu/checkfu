@@ -105,7 +105,9 @@ export class GetArtifactVersion extends Query.Service<GetArtifactVersion>()(
 	{
 		args: ArtifactVersionKey,
 		success: Schema.Struct({
-			files: Schema.Array(ArtifactFile),
+			files: Artifact.fields.files,
+			file_count: Artifact.fields.file_count,
+			total_bytes: Artifact.fields.total_bytes,
 			capabilities: ArtifactCapabilities,
 		}),
 		error: CollectionError,

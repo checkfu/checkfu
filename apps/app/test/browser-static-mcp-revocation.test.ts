@@ -258,14 +258,37 @@ it.skipIf(!required && !chrome)(
 				await page.open(sessionPath(session.id))
 				await page.sendPrompt("Check tool access.")
 				await page.visibleReply("echo:Selected tool")
-				expect((await api.apiJson(`/v1/sessions/${session.id}`)).body).toMatchObject({
+				const settled = await api.waitForSession(
+					session.id,
+					(state) => state.status === "idle" && state.turn === 1,
+					60_000,
+					signal,
+				)
+				expect(settled).toMatchObject({
 					agent: { id: agent, version: 2 },
 				})
-				const events = await api.listAllEvents(session.id)
+				const events = await until(async () => {
+					const history = await api.listAllEvents(session.id)
+					return history.some(
+						(event) =>
+							event.type === "session.status_idle" &&
+							event.turn === 1 &&
+							event.stop_reason?.type === "end_turn",
+					)
+						? history
+						: undefined
+				}, "the first turn's committed history")
+				const calls = events.filter(({ type }) => type === "agent.tool_use")
+				expect(calls.map(({ name }) => name)).toEqual(["codemode", "codemode"])
+				const [allowed, refused] = calls
+				assert.ok(allowed?.tool_use_id && refused?.tool_use_id)
+				expect(refused.tool_use_id).not.toBe(allowed.tool_use_id)
 				expect(events.filter(({ type }) => type === "agent.tool_result")).toMatchObject([
-					{ is_error: false },
-					{ is_error: true },
+					{ tool_use_id: allowed.tool_use_id, is_error: false },
+					{ tool_use_id: refused.tool_use_id, is_error: true },
 				])
+				const reply = events.findLast(({ type }) => type === "agent.message")
+				expect(reply?.content?.[0]?.text).toContain("echo:Selected tool")
 				expect(upstream.calls).toMatchObject([
 					{ tool: "echo", token, arguments: { text: "Selected tool" } },
 				])

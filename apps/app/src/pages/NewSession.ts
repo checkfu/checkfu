@@ -46,6 +46,7 @@ import {
 	mountArgs,
 } from "../effect-ui/WorkspaceData.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { NewSessionSearch } from "../effect-ui/routes.ts"
 import { signInSearch } from "../return-to.ts"
 import { parseModelSpendLimit } from "../session-usage-format.ts"
 import { emptyDraft, resourceBody, resourceIdentity } from "../session-resources.ts"
@@ -87,25 +88,19 @@ const styles = stylex.create({
 })
 
 const Pin = Schema.Struct({ id: Schema.String, version: Schema.Finite })
-const Search = Schema.Struct({
-	file: Schema.optionalKey(Schema.String),
-	agent: Schema.optionalKey(Schema.String),
-	agent_version: Schema.optionalKey(Schema.String),
-	environment: Schema.optionalKey(Schema.String),
-})
-type Search = typeof Search.Type
-const parsePin = ({ agent, agent_version }: Search) => {
-	if (agent === undefined && agent_version === undefined) {
+type Search = typeof NewSessionSearch.Type
+const parsePin = (id: string | undefined, rawVersion: string | undefined) => {
+	if (id === undefined && rawVersion === undefined) {
 		return null
 	}
-	const version = Number(agent_version)
-	return agent === undefined ||
-		agent === "" ||
+	const version = Number(rawVersion)
+	return id === undefined ||
+		id.trim() === "" ||
 		!Number.isSafeInteger(version) ||
 		version < 1 ||
 		version > MAX_QUERY_INTEGER
 		? false
-		: { id: agent, version }
+		: { id, version }
 }
 const Kind = Schema.Literals(["agent", "environment"])
 type Kind = typeof Kind.Type
@@ -193,8 +188,9 @@ const Model = Schema.Struct({
 })
 type Model = typeof Model.Type
 const Props = Schema.Struct({
-	search: Search,
+	search: NewSessionSearch,
 	pin: Schema.NullOr(Pin),
+	artifact: Schema.NullOr(Pin),
 	agents: ListState,
 	environments: ListState,
 })
@@ -333,6 +329,21 @@ const attachment = (fileId: string, mountPath = ""): ResourceRow => ({
 	fileId,
 	mountPath,
 })
+const workspaceWithArtifact = (artifact: typeof Pin.Type | null): Workspace =>
+	artifact === null
+		? emptyWorkspace
+		: {
+				...emptyWorkspace,
+				resources: [
+					{
+						type: "artifact",
+						key: `artifact-${artifact.id}`,
+						artifactId: artifact.id,
+						version: String(artifact.version),
+						mountPath: "",
+					},
+				],
+			}
 const resourcesOf = (model: Model, search: Search) =>
 	search.file === undefined || search.file === ""
 		? model.workspace.resources
@@ -597,7 +608,7 @@ const SessionForm = Html.component({
 			task: "",
 			title: "",
 			spendLimit: "",
-			workspace: emptyWorkspace,
+			workspace: workspaceWithArtifact(props.artifact),
 			filePath: null,
 			choosingFile: false,
 			uploadBlocked: false,
@@ -1159,12 +1170,13 @@ const SessionForm = Html.component({
 
 const PageMessage = UiSchema.TaggedEnum({
 	Sessions: {},
+	Open: { href: Schema.String },
 	More: { kind: Kind },
 	Retry: { kind: Kind },
 })
 export const NewSession = Html.component({
 	name: "NewSession",
-	props: Search,
+	props: NewSessionSearch,
 	model: Schema.Null,
 	message: PageMessage,
 	restore: false,
@@ -1177,6 +1189,7 @@ export const NewSession = Html.component({
 		init: () => null,
 		update: {
 			Sessions: ($) => $.run(Navigate.make({ href: "/sessions" })),
+			Open: ($, { href }) => $.run(Navigate.make({ href })),
 			More: ($, { kind }) => $.loadMore(kind === "agent" ? "agents" : "environments"),
 			Retry: ($, { kind }) => {
 				const key = kind === "agent" ? "agents" : "environments"
@@ -1186,7 +1199,10 @@ export const NewSession = Html.component({
 			},
 		},
 		view: (h) => {
-			const pin = parsePin(h.props)
+			const { artifact, artifact_version, ...setup } = h.props
+			const pin = parsePin(setup.agent, setup.agent_version)
+			const artifactPin = parsePin(artifact, artifact_version)
+			const setupHref = sessionHref(setup)
 			const agents = valueOf(h.queries.agents)
 			const environments = valueOf(h.queries.environments)
 			const list = (
@@ -1207,19 +1223,33 @@ export const NewSession = Html.component({
 				}),
 				pin === false
 					? Callout(h, "error", ["Choose an agent and a positive version number."])
-					: SessionForm(h, {
-							key: [pin?.id, pin?.version, h.props.environment].join(":"),
-							props: {
-								search: h.props,
-								pin,
-								agents: list(h.queries.agents, agents),
-								environments: list(h.queries.environments, environments),
-							},
-							onEmit: {
-								More: ({ kind }) => PageMessage.More({ kind }),
-								Retry: ({ kind }) => PageMessage.Retry({ kind }),
-							},
-						}),
+					: artifactPin === false
+						? Callout(h, "error", [
+								"Choose an Artifact and a positive version number. ",
+								routeLink(h, setupHref, PageMessage.Open({ href: setupHref }))
+									.attrs(sx(ui.underlined))
+									.children("Open session setup"),
+							])
+						: SessionForm(h, {
+								key: [
+									pin?.id,
+									pin?.version,
+									h.props.environment,
+									artifactPin?.id,
+									artifactPin?.version,
+								].join(":"),
+								props: {
+									search: h.props,
+									pin,
+									artifact: artifactPin,
+									agents: list(h.queries.agents, agents),
+									environments: list(h.queries.environments, environments),
+								},
+								onEmit: {
+									More: ({ kind }) => PageMessage.More({ kind }),
+									Retry: ({ kind }) => PageMessage.Retry({ kind }),
+								},
+							}),
 			)
 		},
 	})

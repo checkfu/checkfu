@@ -14,6 +14,7 @@ import * as Layer from "effect/Layer"
 import {
 	DATA_CALLS_PER_MINUTE_PER_ARTIFACT,
 	DATA_CALLS_PER_MINUTE_PER_CALLER,
+	DATA_THROTTLE_PERIOD_SECONDS,
 	DataThrottle,
 	callerKey,
 	callerNetwork,
@@ -131,14 +132,15 @@ const withPages = <A>(
 	}) => Effect.Effect<A>,
 	artifactDatabase?: ReturnType<typeof makeArtifactDatabaseMemory>,
 ) => {
+	let now: number | undefined
+	const nowMillis = Effect.map(Clock.currentTimeMillis, (millis) => now ?? millis)
 	const { layer, closeAll } = makePiDurableTestLayer(
 		async (model) => makeAssistantReply(model, null, "unused", 1, 1),
-		artifactDatabase === undefined ? {} : { artifactDatabase },
+		{ dataThrottleNow: nowMillis, ...(artifactDatabase === undefined ? {} : { artifactDatabase }) },
 	)
 	return Effect.runPromise(
 		Effect.gen(function* () {
 			const { fetch: apiFetch } = yield* makeApiHandler
-			let now: number | undefined
 			const serving = {
 				mac: yield* Mac.Mac,
 				digest: yield* Digest.Digest,
@@ -148,7 +150,7 @@ const withPages = <A>(
 				resolvePublication: yield* PublicationResolver,
 				artifactData: yield* VisitorData,
 				scope: DEFAULT_STORAGE_SCOPE,
-				nowMillis: Effect.map(Clock.currentTimeMillis, (millis) => now ?? millis),
+				nowMillis,
 			}
 			const serve = serveContent(serving)
 			const serveOnDomain = serveContent({ ...serving, publishDomain: PUBLISH_DOMAIN })
@@ -734,11 +736,18 @@ describe("A page reaching its artifact's data", () => {
 			}),
 		))
 
+	const windowMillis = DATA_THROTTLE_PERIOD_SECONDS * 1000
+	const windowStart = Effect.map(
+		Clock.currentTimeMillis,
+		(now) => Math.ceil(now / windowMillis) * windowMillis,
+	)
+
 	it("slows a caller that sends too much, and counts only calls the address allows", () =>
-		withPages(({ page, artifact, link }) =>
+		withPages(({ page, artifact, link, setNow }) =>
 			Effect.gen(function* () {
 				const id = yield* artifact(COLLECTIONS)
 				const root = yield* link(id, "write")
+				setNow(yield* windowStart)
 				const from = (caller: string, collection = "board") =>
 					page(`${root}_/data/${collection}`, { headers: { "cf-connecting-ip": caller } })
 				const write = (caller: string) =>
@@ -812,13 +821,52 @@ describe("A page reaching its artifact's data", () => {
 			}),
 		))
 
-	it("keeps reads available when the artifact's write budget is full", () =>
-		withPages(({ api, page, artifact, link, throttle }) =>
+	it("recovers after the rate window for the same Artifact visitor", () =>
+		withPages(({ page, artifact, link, setNow }) =>
+			Effect.gen(function* () {
+				const id = yield* artifact(COLLECTIONS)
+				const root = yield* link(id, "read")
+				const now = yield* windowStart
+				setNow(now)
+				const from = (caller: string) =>
+					page(`${root}_/data/board`, { headers: { "cf-connecting-ip": caller } })
+				const caller = "203.0.113.1"
+				const fill = (calls: number) =>
+					Effect.forEach(
+						Array.from({ length: calls }),
+						() => Effect.map(from(caller), ({ status }) => expect(status).toBe(200)),
+						{ discard: true },
+					)
+				yield* fill(DATA_CALLS_PER_MINUTE_PER_CALLER)
+				const refused = yield* from(caller)
+				expect(refused.status).toBe(429)
+				const retrySeconds = Number(refused.headers.get("retry-after"))
+				expect(retrySeconds).toBe(DATA_THROTTLE_PERIOD_SECONDS)
+				expect((yield* from("203.0.113.2")).status).toBe(200)
+				setNow(now + windowMillis - 1)
+				expect((yield* from(caller)).status).toBe(429)
+
+				const retriedAt = now + 2 * retrySeconds * 1000
+				setNow(retriedAt)
+				expect((yield* from(caller)).status).toBe(200)
+				yield* fill(DATA_CALLS_PER_MINUTE_PER_CALLER - 1)
+				expect((yield* from(caller)).status).toBe(429)
+				setNow(retriedAt + retrySeconds * 1000)
+				expect((yield* from(caller)).status).toBe(200)
+			}),
+		))
+
+	it("keeps reads available and recovers after the rate window for Artifact writes", () =>
+		withPages(({ api, page, artifact, link, throttle, setNow }) =>
 			Effect.gen(function* () {
 				const id = yield* artifact(COLLECTIONS)
 				const root = yield* link(id, "write")
 				const managerPath = `/v1/artifacts/${id}/data/board/pinned`
 				expect((yield* api("PUT", managerPath, { data: "kept" })).status).toBe(200)
+				const other = yield* artifact(COLLECTIONS)
+				const otherRoot = yield* link(other, "write")
+				const now = yield* windowStart
+				setNow(now)
 				for (let call = 0; call < DATA_CALLS_PER_MINUTE_PER_ARTIFACT; call++) {
 					const bucket = Math.floor(call / DATA_CALLS_PER_MINUTE_PER_CALLER)
 					const caller = bucket === 0 ? "write" : `198.51.100.${bucket}`
@@ -826,10 +874,27 @@ describe("A page reaching its artifact's data", () => {
 				}
 				const url = `${root}_/data/board/pinned`
 				const headers = { "cf-connecting-ip": "192.0.2.1" }
-				expect((yield* page(url, { method: "DELETE", headers })).status).toBe(429)
+				const remove = () => page(url, { method: "DELETE", headers })
+				const refused = yield* remove()
+				expect(refused.status).toBe(429)
+				expect(refused.headers.get("retry-after")).toBe(String(DATA_THROTTLE_PERIOD_SECONDS))
 				const kept = yield* page(url, { headers })
 				expect(kept.status).toBe(200)
 				expect(yield* json<DocumentBody>(kept)).toMatchObject({ data: "kept" })
+				expect(
+					(yield* page(`${otherRoot}_/data/board`, {
+						method: "POST",
+						body: { data: "available" },
+						headers,
+					})).status,
+				).toBe(201)
+				setNow(now + 2 * windowMillis)
+				const deleted = yield* remove()
+				expect(deleted.status).toBe(200)
+				expect(yield* json<DeletedBody>(deleted)).toEqual({
+					id: "pinned",
+					type: "artifact_document_deleted",
+				})
 			}),
 		))
 

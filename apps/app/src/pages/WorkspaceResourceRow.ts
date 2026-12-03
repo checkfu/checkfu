@@ -98,7 +98,7 @@ const ResourcePicker = Html.component({
 											.children("Create one"),
 										".",
 									]
-								: ["There are no artifacts yet. Create one with the CLI or the API."],
+								: ["There are no artifacts to attach yet."],
 						)
 					: Field(
 							h,
@@ -428,7 +428,7 @@ function mountNotice<M>(
 		return Callout(h, "error", [
 			check.message,
 			" ",
-			Button(h, { size: "sm", variant: "ghost" }).on("click", retry).children("Recheck skill"),
+			Button(h, { size: "sm", variant: "ghost" }).on("click", retry).children(`Recheck ${label}`),
 		])
 	}
 	if (check?._tag === "Failed") {
