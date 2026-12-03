@@ -222,6 +222,21 @@ it.skipIf(!required && !chrome)(
 								() => evaluate<boolean>(`document.getElementById("workflow-yaml") === null`),
 								"applying the workflow YAML",
 							)
+							await fill("workflow-sample", "{")
+							await until(
+								() =>
+									evaluate<boolean>(
+										`document.getElementById("workflow-reference")?.disabled === true`,
+									),
+								"disabling trigger-field choices until the sample is valid JSON",
+							)
+							await fill("workflow-sample", '"opened"')
+							await chooseField("workflow-if_1-field", "trigger.body")
+							expect(
+								await evaluate<string>(`document.getElementById("workflow-if_1-value")?.value`),
+							).toBe("{{trigger.body}}")
+							await click("Test workflow")
+							await see("Would start agent")
 							await fill("workflow-sample", '{"request":{"state":"closed"},"title":"Log in"}')
 							await chooseField("workflow-if_1-field", "trigger.body.request.state")
 							expect(

@@ -289,7 +289,7 @@ const triggerFieldPicker = (
 		Select(h)
 			.attrs(attrs)
 			.value("")
-			.disabled(busy)
+			.disabled(busy || fields.length === 0)
 			.on("change", ({ value }) => (value === "" ? undefined : pick(`{{${value}}}`)))
 			.children(
 				h.option.attr("value", "").children("Select a field"),
@@ -401,8 +401,8 @@ function stepFields(
 					{
 						id: `workflow-${id}-value`,
 						label: "Compare",
-						...(fields.length < 2
-							? { description: "Add a sample below to choose a trigger field." }
+						...(fields.length === 0
+							? { description: "Enter valid sample JSON below to choose a trigger field." }
 							: {}),
 					},
 					(attrs) => [
@@ -412,7 +412,7 @@ function stepFields(
 							.on("input", ({ value }) => setValue(value)),
 					],
 				),
-				fields.length < 2
+				fields.length === 0
 					? null
 					: triggerFieldPicker(
 							h,
@@ -594,7 +594,7 @@ const AutomationWorkflow = Html.component({
 			const selected = Object.hasOwn(graph.nodes, model.selected) ? model.selected : graph.start
 			const selectedNode = graph.nodes[selected]
 			const sample = parseSample(model.sample)
-			const fields = triggerPaths(sample._tag === "Some" ? sample.value : null)
+			const fields = sample._tag === "Some" ? triggerPaths(sample.value) : []
 			const credentials = (valueOf(h.queries.credentials) ?? []).filter(
 				({ provider }) => provider === "typesafe",
 			)
