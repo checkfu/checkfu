@@ -14,6 +14,20 @@
 				"kind": "transition",
 				"source": "({ command, after }) =>\n\t\t\tcommand.first > command.last ||\n\t\t\t(after.runs === command.last &&\n\t\t\t\tafter.reported ===\n\t\t\t\t\t(command.first <= command.settle && command.settle <= command.last\n\t\t\t\t\t\t? command.first\n\t\t\t\t\t\t: command.first - 1))"
 			}
+		},
+		"AutomationLedgerRouting": {
+			"OnlyAnOutstandingUnclaimedRunCanBeRouted": {
+				"kind": "transition",
+				"source": "({ command, after }) =>\n\t\t\tcommand.first > command.last ||\n\t\t\tafter.admitted ===\n\t\t\t\t(command.first <= command.claim &&\n\t\t\t\t\tcommand.claim <= command.last &&\n\t\t\t\t\tcommand.claim !== command.prior)"
+			},
+			"ClaimingARouteLeavesEveryOtherRunAlone": {
+				"kind": "transition",
+				"source": "({ command, after }) =>\n\t\t\tcommand.first > command.last ||\n\t\t\tafter.can_route_after_claim ===\n\t\t\t\t(command.first <= command.probe &&\n\t\t\t\t\tcommand.probe <= command.last &&\n\t\t\t\t\tcommand.probe !== command.prior &&\n\t\t\t\t\tcommand.probe !== command.claim)"
+			},
+			"SettlementDoesNotReleaseThePreviousClaim": {
+				"kind": "transition",
+				"source": "({ command, after }) =>\n\t\t\tcommand.first > command.last ||\n\t\t\tafter.can_route_after_settlement ===\n\t\t\t\t(command.first <= command.probe &&\n\t\t\t\t\tcommand.probe <= command.last &&\n\t\t\t\t\tcommand.probe !== command.prior &&\n\t\t\t\t\tcommand.probe !== command.claim)"
+			}
 		}
 	}
 }
