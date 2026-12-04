@@ -87,6 +87,7 @@ const suite = {
 	scheduleArming: "apps/api/test/workerd/ScheduleArming.workerd.ts",
 	harnessOpenApi: "apps/api/test/workerd/HarnessOpenApi.workerd.ts",
 	providerCredentials: "apps/api/test/workerd/ProviderCredentials.workerd.ts",
+	workflowJudgment: "apps/api/test/workerd/WorkflowJudgment.workerd.ts",
 	providerCredentialDispatch: "apps/api/test/ProviderCredentials.test.ts",
 	inboundIntegrations: "apps/api/test/workerd/InboundIntegrations.workerd.ts",
 	turnExecutors: "apps/api/test/workerd/TurnExecutor.workerd.ts",
@@ -906,6 +907,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["api"],
 		boundary:
 			"A signed Discord interaction starts a real agent step. A same-stage Workerd restart preserves its answer and waiting approval. Independent HTTP reads check the linked Session and Discord receives the approved result.",
+	},
+	{
+		id: "workflow-judgment-custody",
+		feature: "automation-workflow",
+		group: "workflow-workerd",
+		file: suite.workflowJudgment,
+		promise: "Run a stored decision using its provider credential and refuse it after revocation",
+		surfaces: ["api"],
+		boundary:
+			"Native Workerd forwards the request through the credential-owning Worker to a controlled TypeSafe endpoint. HTTP run receipts and the provider trace verify the selected input, output and refusal.",
 	},
 	{
 		id: "workflow-worker-retiring-classes",
