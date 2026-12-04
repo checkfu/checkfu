@@ -8,7 +8,7 @@ import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import { UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Schema } from "effect"
-import { WorkflowOverview } from "../workflow-overview.ts"
+import { WorkflowOverview, workflowTargets } from "../workflow-overview.ts"
 import * as stylex from "@stylexjs/stylex"
 
 const CARD_WIDTH = 164
@@ -80,6 +80,28 @@ const nodeLabel: Record<AutomationRunStep["type"], string> = {
 	wait: "Wait",
 	approve: "Approval",
 	end: "End",
+}
+
+export const mapTargets = (node: typeof AutomationNode.Encoded) => {
+	if ((node.type !== "if" && node.type !== "decide") || node.repeat === undefined) {
+		return { targets: [...new Set(workflowTargets(node).filter((target) => target !== null))] }
+	}
+	const branches =
+		node.type === "if"
+			? [
+					...node.cases.map(({ then }, index) => [`case_${index + 1}`, then] as const),
+					["else", node.else] as const,
+				]
+			: Object.entries(node.then)
+	const repeat = branches.find(([name]) => name === node.repeat?.exit)?.[1]
+	const forward = [
+		...branches.filter(([name]) => name !== node.repeat?.exit).map(([, target]) => target),
+		node.repeat.exhausted,
+	]
+	return {
+		targets: [...new Set(forward.filter((target) => target !== null))],
+		...(repeat === undefined || repeat === null ? {} : { repeat }),
+	}
 }
 
 export interface WorkflowMapNode {
@@ -280,7 +302,6 @@ const MapMessage = UiSchema.TaggedEnum({ Selected: { node: Schema.String } })
 export const AutomationWorkflowPreviewMap = Html.component({
 	name: "AutomationWorkflowPreviewMap",
 	props: Schema.Struct({
-		nodes: WorkflowOverview.fields.nodes,
 		selected: Schema.String,
 		definition: WorkflowOverview.fields.definition,
 	}),
@@ -292,7 +313,11 @@ export const AutomationWorkflowPreviewMap = Html.component({
 	init: () => null,
 	update: ($, message) => $.emit(message),
 	view: (h) => {
-		const { nodes, selected, definition } = h.props
+		const { selected, definition } = h.props
+		const nodes = Object.entries(definition.nodes).flatMap(([id, raw]) => {
+			const node = decodeNode(raw)
+			return node._tag === "None" ? [] : [{ id, type: node.value.type, ...mapTargets(node.value) }]
+		})
 		return h.div.attrs(sx(styles.preview)).children(
 			automationWorkflowMap(h, nodes, selected, (node) => MapMessage.Selected({ node }), []),
 			selectedStep(h, selected, definition.nodes[selected]),

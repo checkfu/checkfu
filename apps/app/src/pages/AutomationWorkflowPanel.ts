@@ -94,7 +94,7 @@ export const AutomationWorkflowPanel = Html.component({
 				),
 			showMap
 				? PreviewMap(h, {
-						props: { nodes, selected, definition },
+						props: { selected, definition },
 						onEmit: { Selected: ({ node }) => Message.SelectNode({ node }) },
 						fallback: () => h.p.attr("role", "status").children("Loading workflow map…"),
 					})
