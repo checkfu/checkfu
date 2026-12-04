@@ -68,6 +68,67 @@ describe("automation workflow recovery through native Workers", () => {
 	)
 
 	it(
+		"preserves delivery erasure and the surrounding run history after a Worker crash",
+		{ timeout: WORKER_RESTART_TIMEOUT, tags: ["acceptance", "workflow-delivery-erasure-restart"] },
+		async ({ signal }) => {
+			const id = await createWorkflow(
+				workflow("Retained delivery", {
+					start: "done",
+					nodes: { done: { type: "end", result: "Completed." } },
+				}),
+				signal,
+			)
+			const automation = `/v1/automations/${id}`
+			const queued = []
+			for (const item of ["erase this delivery", "keep this delivery"]) {
+				const accepted = await apiJson<AutomationRunQueued>(`${automation}/run_with_input`, {
+					method: "POST",
+					headers: { "idempotency-key": crypto.randomUUID() },
+					body: { input: { item } },
+					signal,
+				})
+				expect(accepted.status, JSON.stringify(accepted.body)).toBe(201)
+				queued.push(accepted.body)
+			}
+			const history = () => apiJson<ListAutomationRunsResponse>(`${automation}/runs`, { signal })
+			await expect.poll(history, { timeout: 30_000 }).toMatchObject({
+				status: 200,
+				body: {
+					data: queued.map(({ id }) => ({ id, status: "succeeded", result: "Completed." })),
+					next_page: null,
+				},
+			})
+			const [first, second] = queued.map(({ id }) => `/v1/automation_runs/${id}`)
+			const originalHistory = await history()
+			const erased = `${first}/delivery`
+			expect(await apiJson(erased, { signal })).toMatchObject({
+				status: 200,
+				body: { body: { item: "erase this delivery" } },
+			})
+			expect(await apiJson(erased, { method: "DELETE", signal })).toEqual({
+				status: 200,
+				body: { deleted: true },
+			})
+
+			const stage = worker().stage
+			await worker().crash()
+			await start(stage, signal)
+
+			expect((await apiJson(erased, { signal })).status).toBe(404)
+			expect(await apiJson(erased, { method: "DELETE", signal })).toEqual({
+				status: 200,
+				body: { deleted: true },
+			})
+			expect((await apiJson(`${first}/rerun`, { method: "POST", signal })).status).toBe(409)
+			expect(await apiJson(`${second}/delivery`, { signal })).toMatchObject({
+				status: 200,
+				body: { body: { item: "keep this delivery" } },
+			})
+			expect(await history()).toEqual(originalHistory)
+		},
+	)
+
+	it(
 		"cancels a delegated workflow after a same-stage Worker crash",
 		{ timeout: WORKER_RESTART_TIMEOUT, tags: ["acceptance", "workflow-delegation-restart"] },
 		async ({ signal }) => {

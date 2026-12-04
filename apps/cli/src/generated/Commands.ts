@@ -1607,6 +1607,38 @@ const automationRunsCancelCommand = CommandMake(
 	),
 )
 
+const automationRunsDeleteDeliveryCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "automation-runs delete-delivery",
+	apiGroup: "automations",
+	apiEndpoint: "deleteRunDelivery",
+	hasBody: false,
+	flags: [
+		{
+			propName: "automationRunId",
+			flagName: "automation-run-id",
+			wireName: "automation_run_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const automationRunsDeleteDeliveryCommand = CommandMake(
+	"delete-delivery",
+	{
+		automationRunId: FlagString("automation-run-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("automation run id parameter"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(automationRunsDeleteDeliveryCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Remove the retained trigger body from this run. The run history remains available. Delivery replay and calibration use only retained deliveries.",
+	),
+)
+
 const automationRunsDeliveryCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "automation-runs delivery",
 	apiGroup: "automations",
@@ -7131,6 +7163,7 @@ export const buildGeneratedResourceCommands = <
 			CommandWithDescription("Manage automation-runs"),
 			CommandWithSubcommands([
 				automationRunsCancelCommand,
+				automationRunsDeleteDeliveryCommand,
 				automationRunsDeliveryCommand,
 				automationRunsLabelDecisionCommand,
 				automationRunsListCommand,

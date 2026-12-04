@@ -909,6 +909,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Production Workerd reaches the firing limit and projects a retry. After a same-stage crash across the retry instant, HTTP history shows one run with the original scheduled time and an exhausted schedule.",
 	},
 	{
+		id: "workflow-delivery-erasure-restart",
+		feature: "automation-workflow",
+		group: "workflow-workerd",
+		file: suite.automationWorkflowRestarts,
+		promise: "Erase a retained delivery while preserving run history across a Worker crash",
+		surfaces: ["api"],
+		boundary:
+			"Native Workerd deletes one retained input and restarts the same stage. Independent HTTP reads confirm deletion, replay refusal, the sibling input, and unchanged settled history.",
+	},
+	{
 		id: "workflow-delegation-restart",
 		feature: "automation-workflow",
 		group: "workflow-workerd",
@@ -924,10 +934,11 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "workflow-workerd",
 		file: suite.automationWorkflows,
 		usesPackageCandidates: true,
-		promise: "Preview and save a typed workflow, replay its delivery, and cancel a delegated run",
+		promise:
+			"Preview and save a typed workflow, replay and erase its delivery, and cancel a delegated run",
 		surfaces: [surface],
 		boundary:
-			"Installed SDK or CLI, project YAML, or independent MCP client against native Workers. Separate HTTP reads check the graph, replay result, and parent and child cancellation.",
+			"Installed SDK or CLI, project YAML, or independent MCP client against native Workers. Separate HTTP reads check the graph, replay, delivery erasure, and parent and child cancellation.",
 	})),
 	{
 		id: "browser-automation-input-names",

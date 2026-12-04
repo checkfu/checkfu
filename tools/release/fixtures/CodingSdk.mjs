@@ -56,6 +56,7 @@ const operations = {
 	runAutomation: () => client.automations.run(input.id, { idempotencyKey: input.idempotencyKey }),
 	previewWorkflow: () => client.automations.test(input),
 	runWorkflow: () => client.automations.runWithInput(input.id, { input: input.delivery }),
+	deleteDelivery: () => client.automationRuns.deleteDelivery(input.id),
 	cancelWorkflow: () => client.automationRuns.cancel(input.id),
 	replayWorkflow: () =>
 		client.automationRuns.rerun(input.id, { start: input.start }, { idempotencyKey: input.key }),

@@ -11,7 +11,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { harnessCall } from "../HarnessCall.ts"
-import { answerOf, ApiAnswer } from "../OpenApi/OpenApiCall.ts"
+import { ApiAnswer, openApiAnswerOf } from "../OpenApi/OpenApiCall.ts"
 import { PiHarnessWorker } from "../Pi/PiHarness.ts"
 import {
 	WEBHOOK_LOCAL_RUNTIME_ENV,
@@ -101,7 +101,13 @@ export const makeAutomationHttp = Effect.fnUntraced(function* (
 							...(request.body === undefined ? {} : { body: request.body }),
 							signal: deadline,
 						})
-						return answerOf(response, request.method, deadline, MAX_AUTOMATION_HTTP_OUTPUT_BYTES)
+						return openApiAnswerOf(
+							response,
+							request.method,
+							deadline,
+							undefined,
+							MAX_AUTOMATION_HTTP_OUTPUT_BYTES,
+						)
 					},
 					catch: () => networkFailure,
 				})

@@ -300,6 +300,10 @@ export const installCodingClients = async () => {
 									"--idempotency-key",
 									key,
 								]),
+					deleteDelivery: (surface: "cli" | "sdk", id: string) =>
+						surface === "sdk"
+							? sdk("deleteDelivery", { id })
+							: cli(["automation-runs", "delete-delivery", "--automation-run-id", id]),
 					cancelWorkflow: (surface: "cli" | "sdk", id: string) =>
 						surface === "sdk"
 							? sdk("cancelWorkflow", { id })
@@ -582,6 +586,8 @@ export const codingMcpClient = async (
 		runAutomation,
 		previewWorkflow: (body: typeof TestAutomationBody.Encoded) =>
 			call("automations_testAutomation", { body }),
+		deleteDelivery: (automation_run_id: string) =>
+			call("automationRuns_deleteDelivery", { path: { automation_run_id } }),
 		cancelWorkflow: (automation_run_id: string) =>
 			call("automationRuns_cancel", { path: { automation_run_id } }),
 		runWorkflow: (automation_id: string, input: Schema.Json) =>

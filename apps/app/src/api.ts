@@ -1,7 +1,7 @@
 import { CheckfuFetchError, createFetchClient } from "@checkfu/sdk/fetch"
 import * as Schema from "effect/Schema"
 import type { AcceptedReceipt } from "./mutation-receipt.ts"
-import type { FetchInput, FetchResult } from "@checkfu/sdk/fetch"
+import type { FetchResult } from "@checkfu/sdk/fetch"
 import type {
 	JsonAgent,
 	JsonArtifact,
@@ -15,8 +15,6 @@ export { CheckfuFetchError as ApiError }
 
 const request = createFetchClient()
 export { request as apiRequest }
-
-export type JsonAutomationTest = FetchResult<"automations.test">
 
 type RunPage = FetchResult<"automations.runs.list">
 export type JsonAutomationRun = RunPage["data"][number]
@@ -120,70 +118,13 @@ export const checkfu = {
 		retrieve: retrieveEnvironment,
 	},
 	automations: {
-		test: (body: FetchInput<"automations.test">["body"], signal?: AbortSignal) =>
-			request("automations.test", { body, ...withSignal(signal) }),
-		delivery: (automation_run_id: string, signal?: AbortSignal) =>
-			request("automationRuns.delivery", { path: { automation_run_id }, ...withSignal(signal) }),
 		list: (page?: string, signal?: AbortSignal) =>
 			request("automations.list", { query: newestFirst(page), ...withSignal(signal) }),
 		retrieve: retrieveAutomation,
-		rerun: (automation_run_id: string, idempotencyKey: string, start?: string) =>
-			request("automationRuns.rerun", {
-				path: { automation_run_id },
-				...(start === undefined ? {} : { query: { start } }),
-				idempotencyKey,
-			}),
-		resolveApproval: (
-			automation_run_id: string,
-			node: string,
-			resolution: "approved" | "declined",
-			visit?: number,
-		) =>
-			request("automationRuns.resolveApproval", {
-				path: { automation_run_id },
-				body: { node, resolution, ...(visit === undefined ? {} : { visit }) },
-			}),
-		cancelRun: (automation_run_id: string, node?: string, visit?: number) =>
-			request("automationRuns.cancel", { path: { automation_run_id }, query: { node, visit } }),
-		approvals: (page?: string, signal?: AbortSignal) =>
-			request("automationRuns.list", {
-				query: { page, wait_kind: "approval" },
-				...withSignal(signal),
-			}),
 	},
 	vaults,
 	sessions: {
 		retrieve: retrieveSession,
-		startingEvents: async (session_id: string, signal?: AbortSignal) => {
-			let page: string | undefined
-			const seen = new Set<string>()
-			for (;;) {
-				const result = await request("sessions.events.list", {
-					path: { session_id },
-					query: {
-						order: "asc",
-						limit: 1,
-						types: ["user.message"],
-						...(page === undefined ? {} : { page }),
-					},
-					...withSignal(signal),
-				})
-				const task = result.data.find((event) => event.type === "user.message")
-				if (task !== undefined) {
-					return [{ type: "user.message" as const, content: task.content }]
-				}
-				if (result.next_page === null) {
-					return []
-				}
-				if (seen.has(result.next_page)) {
-					throw new Error(
-						"Could not load the session's first message: the history cursor repeated.",
-					)
-				}
-				seen.add(result.next_page)
-				page = result.next_page
-			}
-		},
 	},
 	memoryStores: {
 		list: (page?: string, signal?: AbortSignal) =>

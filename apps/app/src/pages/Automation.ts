@@ -10,8 +10,7 @@ import { Command, Component, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema, Stream } from "effect"
-import { AUTOMATION_SCOPE_CHANGED } from "../../session-scope.ts"
-import { checkfu, errorMessage, isAcceptedReceipt, isSignedOut, newIdempotencyKey } from "../api.ts"
+import { errorMessage, isAcceptedReceipt, isSignedOut, newIdempotencyKey } from "../api.ts"
 import { firingLabel, messageOf, readSchedulePreset } from "../automation-labels.ts"
 import {
 	automationPath,
@@ -38,7 +37,6 @@ import { SessionsChanged } from "../effect-ui/SessionCache.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { signInSearch } from "../return-to.ts"
 import { GetWorkspaceEnvironment } from "../effect-ui/WorkspaceData.ts"
-import { AutomationInputs } from "./AutomationInputs.ts"
 import { AutomationTriggerSettings } from "./AutomationTriggerSettings.ts"
 import { AutomationWorkflowPanel } from "./AutomationWorkflowPanel.ts"
 
@@ -87,8 +85,17 @@ const styles = stylex.create({
 const Editor = Component.lazy("AutomationForm", () =>
 	import("./AutomationForm.ts").then(({ AutomationForm }) => AutomationForm),
 )
+const AutomationInputs = Component.lazy("AutomationInputs", () =>
+	import("./AutomationInputs.ts").then(({ AutomationInputs }) => AutomationInputs),
+)
 const RunPath = Component.lazy("AutomationRunPath", () =>
 	import("./AutomationRunPath.ts").then(({ AutomationRunPath }) => AutomationRunPath),
+)
+const RequestedAutomationRun = Component.lazy("RequestedAutomationRun", () =>
+	import("./AutomationRunFeedback.ts").then(({ RequestedAutomationRun }) => RequestedAutomationRun),
+)
+const RunRecovery = Component.lazy("AutomationRunRecovery", () =>
+	import("./AutomationRunFeedback.ts").then(({ AutomationRunRecovery }) => AutomationRunRecovery),
 )
 const Action = Schema.Literals(["pause", "resume", "archive", "repin"])
 const Change = Schema.Struct({
@@ -127,6 +134,7 @@ const Message = UiSchema.TaggedEnum({
 	RefreshRuns: {},
 	MoreRuns: {},
 	OpenPath: { id: Schema.String },
+	ToggleInputs: { open: Schema.Boolean },
 	FilterRuns: { filter: RunHistoryFilter },
 	Edit: {},
 	Closed: {},
@@ -205,23 +213,9 @@ class RunAutomation extends Command.Service<RunAutomation>()("dashboard/RunAutom
 }) {
 	static readonly layer = this.toLayer(({ id, key, scope }) =>
 		Effect.promise((signal) =>
-			import("../automation-write-scope.ts").then(
-				async ({ attemptAutomationWrite, automationScopeChanged }) => {
-					const outcome = await attemptAutomationWrite(scope, signal, async (client) => {
-						const result = await client("automations.run", {
-							path: { automation_id: id },
-							idempotencyKey: key,
-							signal,
-						})
-						if (
-							result.automation_id !== id ||
-							!Number.isSafeInteger(result.run) ||
-							result.run < 1
-						) {
-							throw new Error("The Dashboard could not confirm the run receipt.")
-						}
-						return result
-					})
+			import("../automation-actions.ts").then(
+				async ({ runAutomation, automationScopeChanged }) => {
+					const outcome = await runAutomation(id, key, scope, signal)
 					return outcome._tag === "Saved"
 						? Message.RunQueued({ receipt: { run: outcome.value.run, scope: outcome.scope } })
 						: Message.RunFailed({
@@ -276,7 +270,8 @@ class Rerun extends Command.Service<Rerun>()("dashboard/RerunAutomation", {
 	static readonly layer = this.toLayer(({ replay }) =>
 		Effect.promise(async () => {
 			try {
-				const result = await checkfu.automations.rerun(replay.runId, replay.key, replay.start)
+				const { workflowApi } = await import("../workflow-api.ts")
+				const result = await workflowApi.rerun(replay.runId, replay.key, replay.start)
 				return Message.RunQueued({ receipt: { run: result.run } })
 			} catch (error) {
 				return Message.Failed({ message: errorMessage(error), signedOut: isSignedOut(error) })
@@ -294,10 +289,11 @@ class ResolveWait extends Command.Service<ResolveWait>()("dashboard/ResolveAutom
 		Effect.promise(async () => {
 			const { run, runId, node, resolution, visit } = decision
 			try {
+				const { workflowApi } = await import("../workflow-api.ts")
 				if (resolution === "cancelled") {
-					await checkfu.automations.cancelRun(runId, node ?? undefined, visit)
+					await workflowApi.cancelRun(runId, node ?? undefined, visit)
 				} else if (node !== null) {
-					await checkfu.automations.resolveApproval(runId, node, resolution, visit)
+					await workflowApi.resolveApproval(runId, node, resolution, visit)
 				} else {
 					throw new Error("Choose a waiting step before answering an approval.")
 				}
@@ -365,6 +361,7 @@ export const Automation = Html.component({
 		runReceipt: Schema.NullOr(RunReceipt),
 		runFollow: Schema.NullOr(RunFollow),
 		openedPaths: Schema.Array(Schema.String),
+		inputsOpen: Schema.Boolean,
 		replay: Schema.NullOr(Replay),
 	}),
 	message: Message,
@@ -441,6 +438,7 @@ export const Automation = Html.component({
 			runReceipt: null,
 			runFollow: null,
 			openedPaths: [],
+			inputsOpen: false,
 			replay: null,
 		}),
 
@@ -474,7 +472,7 @@ export const Automation = Html.component({
 						"automation-run-visibility",
 						[
 							props.id,
-							model.runReceipt?.run,
+							model.runReceipt?.run ?? null,
 							follow?.run ?? null,
 							follow?.resolution ?? null,
 							follow?.previousWait.node ?? null,
@@ -508,6 +506,7 @@ export const Automation = Html.component({
 				)
 			},
 			MoreRuns: ($) => $.loadMore("runs"),
+			ToggleInputs: ($, { open }) => $.evolve({ inputsOpen: open }),
 			OpenPath: ($, { id }) =>
 				$.model.openedPaths.includes(id)
 					? $.model
@@ -682,24 +681,18 @@ export const Automation = Html.component({
 					.disabled(busy || model.runRecovery === "changed-scope")
 					.on("click", Message.Run())
 					.children(model.runAttempt === null ? "Run now" : "Retry run")
-			const runRecovery = () => [
-				model.runRecovery === null
+			const canDiscardRun = model.runAttempt !== null && model.runAttempt.scope !== null
+			const runRecovery =
+				model.runRecovery === null && !canDiscardRun
 					? null
-					: Callout(h, "error", [
-							h.p.children(
-								model.runRecovery === "signed-out"
-									? "Your session expired. Sign in again, then retry here to recover the original run."
-									: AUTOMATION_SCOPE_CHANGED,
-							),
-							model.runRecovery === "signed-out" ? signInLink() : null,
-						]),
-				model.runAttempt !== null && model.runAttempt.scope !== null
-					? Button(h, { size: "sm", variant: "ghost" })
-							.disabled(busy)
-							.on("click", Message.DiscardRun())
-							.children("Discard pending run")
-					: null,
-			]
+					: RunRecovery(h, {
+							props: {
+								recovery: model.runRecovery,
+								canDiscard: canDiscardRun,
+								busy,
+							},
+							onEmit: { Discard: () => Message.DiscardRun() },
+						})
 			if (automation === undefined) {
 				return h.div.children(
 					PageHeader(h, {
@@ -707,7 +700,7 @@ export const Automation = Html.component({
 						breadcrumb,
 						...(model.runAttempt === null ? {} : { actions: [runControl()] }),
 					}),
-					...runRecovery(),
+					runRecovery,
 					problem === undefined
 						? h.p.attr("role", "status").children("Loading automation…")
 						: Callout(h, "error", [
@@ -1006,34 +999,21 @@ export const Automation = Html.component({
 				}),
 				h.div.attrs(sx(styles.main)).children(
 					model.error === null ? null : Callout(h, "error", [model.error]),
-					...runRecovery(),
+					runRecovery,
 					showRequestedRun
-						? Callout(h, requested?.status === "failed" ? "error" : "info", [
-								h.div
-									.attrs({ role: "group", "aria-label": "Latest requested run", ...sx(styles.row) })
-									.children(
-										h.span
-											.attr("role", requested?.status === "failed" ? undefined : "status")
-											.children(requestedRunMessage(queued, requested)),
-										sessionPath === null
-											? null
-											: actionLink(
-													h,
-													sessionPath,
-													Message.Link({ href: sessionPath }),
-													"outline",
-												).children("Open session"),
+						? RequestedAutomationRun(h, {
+								props: {
+									label: requestedRunMessage(queued, requested),
+									failed: requested?.status === "failed",
+									sessionHref: sessionPath,
+									runHref:
 										requested === undefined
 											? null
-											: link(automationRunPath(automation.id, requested.run, filter), "View run"),
-									),
-								requestProblem === undefined || requestProblem.unavailable
-									? null
-									: h.p.children(
-											requestProblem.message,
-											requestProblem.signedOut ? [" ", signInLink()] : null,
-										),
-							])
+											: automationRunPath(automation.id, requested.run, filter),
+									problem: requestProblem?.unavailable === true ? null : (requestProblem ?? null),
+								},
+								onEmit: { Link: Message.Link },
+							})
 						: null,
 					model.edit !== null
 						? Editor(h, {
@@ -1168,7 +1148,24 @@ export const Automation = Html.component({
 										h.h2.attrs(sx(styles.panelTitle)).children("Message"),
 										h.pre.attrs(sx(styles.pre)).children(messageOf(automation)),
 									),
-								AutomationInputs(h, { key: automation.id, props: automation }),
+								h.details
+									.attrs({
+										"aria-label": "Run context",
+										open: model.inputsOpen ? "" : undefined,
+										...sx(styles.panel),
+									})
+									.on("toggle", ({ open }) => Message.ToggleInputs({ open }))
+									.children(
+										h.summary.attrs(sx(ui.label)).children("Session inputs"),
+										model.inputsOpen
+											? AutomationInputs(h, {
+													key: automation.id,
+													props: automation,
+													fallback: () =>
+														h.p.attr("role", "status").children("Loading session inputs…"),
+												})
+											: null,
+									),
 							],
 				),
 			)

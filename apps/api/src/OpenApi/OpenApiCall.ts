@@ -73,8 +73,8 @@ export const openApiAnswerOf = async (
 	method: string,
 	signal: AbortSignal,
 	contentType = response.headers.get("content-type"),
+	limit = MAX_API_RESPONSE_BYTES,
 ): Promise<ApiAnswer> => {
-	const limit = MAX_API_RESPONSE_BYTES
 	const declared = Number(response.headers.get("content-length") ?? "")
 	const representationLength =
 		response.body === null && (method === "HEAD" || (method === "GET" && response.status === 304))

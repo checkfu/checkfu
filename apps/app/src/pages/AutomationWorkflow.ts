@@ -16,7 +16,8 @@ import { Command, Component, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
-import { ApiError, checkfu, errorMessage } from "../api.ts"
+import { ApiError, errorMessage } from "../api.ts"
+import { workflowApi } from "../workflow-api.ts"
 import { GetAutomation } from "../effect-ui/AutomationReads.ts"
 import { AgentCredentials } from "../effect-ui/AgentData.ts"
 import { valueOf } from "../effect-ui/query-result.ts"
@@ -115,10 +116,7 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 						return Message.Decoded({ graph: config })
 					}
 					if (action === "test") {
-						const result = await checkfu.automations.test(
-							{ ...config, text: prompt, trigger },
-							signal,
-						)
+						const result = await workflowApi.test({ ...config, text: prompt, trigger }, signal)
 						return Message.Tested({ result })
 					}
 					await automationWrites.update(id, {
@@ -147,7 +145,7 @@ class Load extends Command.Service<Load>()("dashboard/LoadAutomationDelivery", {
 	static readonly layer = this.toLayer(({ run }) =>
 		Effect.promise(async (signal) => {
 			try {
-				const delivery = await checkfu.automations.delivery(run, signal)
+				const delivery = await workflowApi.delivery(run, signal)
 				return Message.Loaded({
 					source: {
 						body: delivery.body,

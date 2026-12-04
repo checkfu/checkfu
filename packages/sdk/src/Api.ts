@@ -4050,6 +4050,24 @@ const Automations = HttpApiGroup.make("automations")
 			}),
 	)
 	.add(
+		HttpApiEndpoint.delete("deleteRunDelivery", "/v1/automation_runs/:automation_run_id/delivery", {
+			params: { automation_run_id: ResourceId },
+			success: Schema.Struct({ deleted: Schema.Literal(true) }),
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Delete the stored delivery from a finished Automation run")
+			.annotate(
+				OpenApi.Description,
+				"Remove the retained trigger body from this run. The run history remains available. Delivery replay and calibration use only retained deliveries.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "automationRuns",
+				"x-forge-method-name": "deleteDelivery",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "deleteRunDelivery" },
+				"x-checkfu-mcp": { name: "automationRuns_deleteDelivery" },
+			}),
+	)
+	.add(
 		HttpApiEndpoint.post("rerun", "/v1/automation_runs/:automation_run_id/rerun", {
 			params: { automation_run_id: ResourceId },
 			query: { start: Schema.optionalKey(AutomationNodeId) },

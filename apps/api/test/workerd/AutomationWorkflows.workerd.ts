@@ -171,6 +171,25 @@ describe("automation workflows through native Workers", () => {
 								rerun_of: queued.id,
 								steps: [{ node: "done" }],
 							})
+						const originalDelivery = `/v1/automation_runs/${queued.id}/delivery`
+						expect(await apiJson(originalDelivery, { signal })).toMatchObject({
+							status: 200,
+							body: { body: input },
+						})
+						expect(
+							await (mcp?.deleteDelivery(queued.id) ?? client.deleteDelivery(transport, queued.id)),
+						).toEqual({ deleted: true })
+						expect((await apiJson(originalDelivery, { signal })).status).toBe(404)
+						expect(
+							(await apiJson(`/v1/automation_runs/${queued.id}/rerun`, { method: "POST", signal }))
+								.status,
+						).toBe(409)
+						expect(
+							await apiJson(`/v1/automation_runs/${repeated.id}/delivery`, { signal }),
+						).toMatchObject({
+							status: 200,
+							body: { body: input },
+						})
 						const child = await create(workflow(`Review ${surface}`, reviewGraph))
 						const parent = await create(workflow(`Delegate ${surface}`, delegationGraph(child)))
 						const requestedAt = Date.now()

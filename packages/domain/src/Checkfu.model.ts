@@ -35,7 +35,11 @@ import {
 	StartWorkflowChildDecision,
 } from "./Automation/WorkflowDelegation.decisions.ts"
 import { AutomationRunProgress } from "./Automation/AutomationRunProgress.view.ts"
-import { AutomationDecisionFeedback } from "./Automation/AutomationDecisionFeedback.aggregate.ts"
+import {
+	AutomationDecisionFeedback,
+	EraseAutomationDecisionLabels,
+} from "./Automation/AutomationDecisionFeedback.aggregate.ts"
+import { EraseAutomationDelivery } from "./Automation/EraseAutomationDelivery.rewrite.ts"
 import {
 	SignalAutomationAgent,
 	SignalAutomationAgentLive,
@@ -207,6 +211,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 	],
 	sagas: [RunTurn, ExecuteAutomationRun],
 	projections: [Listing],
+	rewrites: [EraseAutomationDelivery, EraseAutomationDecisionLabels],
 	queries: [ListResources],
 	invariants: {
 		EverySessionReferencesExistingAgentVersion: (m) =>

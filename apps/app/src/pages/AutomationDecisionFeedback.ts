@@ -5,6 +5,7 @@ import { Command, Component, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Effect, Schema } from "effect"
 import { apiRequest, errorMessage } from "../api.ts"
+import { readAutomationScope, scopedAutomationClient } from "../automation-write-scope.ts"
 
 const Calibration = Schema.Struct({
 	samples: Schema.Finite,
@@ -22,14 +23,19 @@ const Message = UiSchema.TaggedEnum({
 	Selected: { exit: Schema.String },
 	Save: {},
 	Compare: {},
+	Candidate: { index: Schema.Int },
+	ConfirmClear: { open: Schema.Boolean },
+	Clear: {},
+	Cleared: {},
 	Saved: {},
-	Loaded: { calibration: Calibration },
+	Loaded: { calibration: Calibration, scope: Schema.String },
 	Failed: { error: Schema.String },
 })
 
 class DecisionFeedback extends Command.Service<DecisionFeedback>()("dashboard/DecisionFeedback", {
 	args: {
-		action: Schema.Literals(["save", "compare"]),
+		action: Schema.Literals(["save", "compare", "clear"]),
+		scope: Schema.optionalKey(Schema.String),
 		run: Schema.String,
 		automation: Schema.String,
 		node: Schema.String,
@@ -37,7 +43,7 @@ class DecisionFeedback extends Command.Service<DecisionFeedback>()("dashboard/De
 	},
 	success: Message,
 }) {
-	static readonly layer = this.toLayer(({ action, run, automation, node, expected }) =>
+	static readonly layer = this.toLayer(({ action, run, automation, node, expected, scope }) =>
 		Effect.promise(async (signal) => {
 			try {
 				if (action === "save") {
@@ -48,11 +54,20 @@ class DecisionFeedback extends Command.Service<DecisionFeedback>()("dashboard/De
 					})
 					return Message.Saved()
 				}
-				const calibration = await apiRequest("automations.calibration", {
-					path: { automation_id: automation, node },
+				const path = { automation_id: automation, node }
+				if (action === "clear") {
+					if (scope === undefined) {
+						return Message.Failed({ error: "Reload the calibration before clearing labels." })
+					}
+					await scopedAutomationClient(scope)("automations.clearDecisionLabels", { path, signal })
+					return Message.Cleared()
+				}
+				const owner = await readAutomationScope(signal)
+				const calibration = await scopedAutomationClient(owner)("automations.calibration", {
+					path,
 					signal,
 				})
-				return Message.Loaded({ calibration })
+				return Message.Loaded({ calibration, scope: owner })
 			} catch (error) {
 				return Message.Failed({ error: errorMessage(error) })
 			}
@@ -76,13 +91,26 @@ export const AutomationDecisionFeedback = Html.component({
 		pending: Schema.Boolean,
 		saved: Schema.Boolean,
 		calibration: Schema.NullOr(Calibration),
+		scope: Schema.optionalKey(Schema.String),
+		candidate: Schema.Int,
+		confirmClear: Schema.Boolean,
+		cleared: Schema.Boolean,
 		error: Schema.NullOr(Schema.String),
 	}),
 	message: Message,
 	restore: false,
 })
 	.make({
-		init: () => ({ expected: "", pending: false, saved: false, calibration: null, error: null }),
+		init: () => ({
+			expected: "",
+			pending: false,
+			saved: false,
+			calibration: null,
+			candidate: 0,
+			confirmClear: false,
+			cleared: false,
+			error: null,
+		}),
 		update: {
 			Selected: ($, { exit }) => $.evolve({ expected: exit, saved: false, error: null }),
 			Save: ($) =>
@@ -93,12 +121,48 @@ export const AutomationDecisionFeedback = Html.component({
 				$.evolve({ pending: true, error: null }).run(
 					DecisionFeedback.make({ ...$.props, action: "compare", expected: "" }),
 				),
-			Saved: ($) => $.evolve({ pending: false, saved: true, calibration: null }),
-			Loaded: ($, { calibration }) => $.evolve({ pending: false, calibration }),
+			Candidate: ($, { index }) => $.evolve({ candidate: index }),
+			ConfirmClear: ($, { open }) => $.evolve({ confirmClear: open }),
+			Clear: ($) =>
+				!$.model.confirmClear || $.model.pending || $.model.scope === undefined
+					? $.model
+					: $.evolve({ pending: true, error: null }).run(
+							DecisionFeedback.make({
+								...$.props,
+								action: "clear",
+								expected: "",
+								scope: $.model.scope,
+							}),
+						),
+			Cleared: ($) =>
+				$.evolve({
+					pending: false,
+					saved: false,
+					confirmClear: false,
+					cleared: true,
+					calibration: null,
+				}),
+			Saved: ($) => $.evolve({ pending: false, saved: true, cleared: false, calibration: null }),
+			Loaded: ($, { calibration, scope }) =>
+				$.evolve({
+					pending: false,
+					calibration,
+					scope,
+					candidate: Math.max(
+						0,
+						calibration.candidates.findIndex(
+							({ sure_at }) => sure_at === calibration.suggested_sure_at,
+						),
+					),
+					confirmClear: false,
+					cleared: false,
+				}),
 			Failed: ($, { error }) => $.evolve({ pending: false, error }),
 		},
-		view: (h, model) =>
-			h.details.children(
+		view: (h, model) => {
+			const { calibration } = model
+			const selected = calibration?.candidates[model.candidate]
+			return h.details.children(
 				h.summary.children(`Label decision at ${h.props.node}`),
 				Field(
 					h,
@@ -126,6 +190,7 @@ export const AutomationDecisionFeedback = Html.component({
 					.children("Compare thresholds"),
 				model.saved ? h.p.attr("role", "status").attrs(sx(ui.hint)).children("Answer saved") : null,
 				model.error === null ? null : Callout(h, "error", [model.error]),
+				model.cleared ? h.p.attr("role", "status").children("Decision labels cleared.") : null,
 				model.calibration === null
 					? null
 					: h.div.children(
@@ -136,16 +201,54 @@ export const AutomationDecisionFeedback = Html.component({
 							model.calibration.suggested_sure_at === null
 								? null
 								: h.p.children(`Suggested threshold ${score(model.calibration.suggested_sure_at)}`),
-							h.ul.children(
-								model.calibration.candidates.map((candidate) =>
-									h.li
-										.key(String(candidate.sure_at))
-										.children(
-											`${score(candidate.sure_at)} threshold · ${score(candidate.accuracy)} accuracy · ${score(candidate.abstention)} abstention`,
+							selected === undefined || calibration === null || calibration.samples === 0
+								? null
+								: [
+										Field(
+											h,
+											{
+												id: `${h.props.run}-${h.props.node}-threshold`,
+												label: "Compare historical results by threshold",
+											},
+											(attrs) => [
+												h.input
+													.attrs({
+														...attrs,
+														type: "range",
+														min: "0",
+														max: String(calibration.candidates.length - 1),
+														"aria-valuetext": score(selected.sure_at),
+													})
+													.value(String(model.candidate))
+													.on("input", ({ value }) => Message.Candidate({ index: Number(value) })),
+											],
 										),
-								),
-							),
+										h.p
+											.attr("role", "status")
+											.children(
+												`${score(selected.sure_at)} threshold · ${score(selected.accuracy)} accuracy · ${score(selected.abstention)} abstention`,
+											),
+									],
+							model.calibration.samples + model.calibration.ignored === 0
+								? null
+								: model.confirmClear
+									? h.div.children(
+											h.p.children("Delete all stored decision labels for this step?"),
+											Button(h, { size: "sm", variant: "outline" })
+												.disabled(model.pending)
+												.on("click", Message.ConfirmClear({ open: false }))
+												.children("Keep labels"),
+											Button(h, { size: "sm", variant: "destructive" })
+												.disabled(model.pending)
+												.on("click", Message.Clear())
+												.children(model.pending ? "Clearing…" : "Clear decision labels"),
+										)
+									: Button(h, { size: "sm", variant: "outline" })
+											.disabled(model.pending)
+											.on("click", Message.ConfirmClear({ open: true }))
+											.children("Clear labels"),
 						),
-			),
+			)
+		},
 	})
 	.pipe(Component.provide(DecisionFeedback.layer))

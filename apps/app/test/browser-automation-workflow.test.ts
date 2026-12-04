@@ -455,6 +455,25 @@ it.skipIf(!required && !chrome)(
 							await see("Answer saved")
 							await click("Compare thresholds")
 							await see("1 labelled examples")
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+									const slider = document.querySelector('input[type="range"]')
+									if (!(slider instanceof HTMLInputElement) || slider.max === "0") return false
+									slider.value = slider.max
+									slider.dispatchEvent(new Event("input", { bubbles: true }))
+									return true
+								})()`),
+								"selecting the highest historical threshold",
+							)
+							await see("95% threshold")
+							await click("Clear labels")
+							await click("Keep labels")
+							await see("1 labelled examples")
+							await click("Clear labels")
+							await click("Clear decision labels")
+							await see("Decision labels cleared.")
+							expect((await client.automations.calibration(automation.id, "gate")).samples).toBe(0)
 							await click("Edit triggers")
 							await until(
 								() =>
@@ -605,6 +624,25 @@ it.skipIf(!required && !chrome)(
 									document.querySelector("main h1")?.parentElement?.textContent.includes("Succeeded") === true &&
 									document.querySelector('[aria-label="Workflow path"]')?.textContent.includes("review") === true`),
 								"the shareable run link shows the workflow result and path",
+							)
+							await click("Delivery input")
+							await see('"subject": "Issue assignment"')
+							await click("Delete stored delivery")
+							await click("Keep delivery")
+							expect((await client.automationRuns.delivery(replay.id)).body).toEqual({
+								subject: "Issue assignment",
+							})
+							await click("Delete stored delivery")
+							await click("Delete delivery")
+							await see("Stored delivery deleted.")
+							await expect(client.automationRuns.delivery(replay.id)).rejects.toMatchObject({
+								status: 404,
+							})
+							expect((await client.automationRuns.delivery(waiting.id)).body).toEqual({
+								subject: "Issue assignment",
+							})
+							expect((await client.automationRuns.retrieve(replay.id)).result).toBe(
+								"Approved: Issue assignment",
 							)
 							const parent = await client.waitForPending(
 								await client.automations.create(

@@ -1,4 +1,3 @@
-import { agentWrites } from "../resource-writes-api.ts"
 import { AgentTestAccount, AgentTestAccounts, SessionTestAccounts } from "../agent-test-setup.ts"
 import { CatalogChanged, CollectionError, collectionError } from "../effect-ui/Collection.ts"
 import { AGENT_HARNESSES, isAgentHarness, normalizeAgentCreateBody } from "@checkfu/sdk/AgentInput"
@@ -165,6 +164,7 @@ class WriteAgent extends Command.Service<WriteAgent>()("dashboard/WriteAgent", {
 					const body = JSON.stringify(input)
 					const key = submission?.body === body ? submission.key : newIdempotencyKey()
 					submission = { body, key }
+					const { agentWrites } = await import("../resource-writes-api.ts")
 					const agent = await agentWrites.create(input, key)
 					return Message.Saved({ id: agent.id, version: 1 })
 				}
@@ -173,6 +173,7 @@ class WriteAgent extends Command.Service<WriteAgent>()("dashboard/WriteAgent", {
 				if (Object.keys(changes).length === 0) {
 					return Message.Saved({ id: base.id, version: base.version })
 				}
+				const { agentWrites } = await import("../resource-writes-api.ts")
 				await agentWrites.update(base.id, { version: base.version, ...changes })
 				return Message.Saved({ id: base.id, version: base.version + 1 })
 			} catch (error) {

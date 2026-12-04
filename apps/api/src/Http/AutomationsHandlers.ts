@@ -17,6 +17,7 @@ import { AdmitAutomationDecision } from "@checkfu/domain/Automation/AdmitAutomat
 import { ArchiveAutomation } from "@checkfu/domain/Automation/ArchiveAutomation.command"
 import { AutomationArchivedError } from "@checkfu/domain/Automation/AutomationArchived.rejection"
 import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
+import { EraseAutomationDelivery } from "@checkfu/domain/Automation/EraseAutomationDelivery.rewrite"
 import type { AutomationState } from "@checkfu/domain/Automation/Automation.aggregate"
 import {
 	AutomationId,
@@ -37,7 +38,7 @@ import {
 	AutomationDecisionFeedback,
 	automationDecisionKey,
 	LabelAutomationDecision,
-	ClearAutomationDecisionLabels,
+	EraseAutomationDecisionLabels,
 } from "@checkfu/domain/Automation/AutomationDecisionFeedback.aggregate"
 import { calibrateDecision, runProbabilities } from "@checkfu/domain/Automation/DecisionCalibration"
 import { AutomationView } from "@checkfu/domain/Automation/AutomationView.view"
@@ -1053,11 +1054,42 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 
 		const getDelivery = Effect.fnUntraced(function* (raw: string) {
 			const { fired } = yield* getFiring(raw)
-			if (fired.delivery === undefined) {
+			if (fired.delivery !== undefined) {
+				const { body, event } = triggerContext(fired)
+				return { body, source: fired.delivery.source, event }
+			}
+			const incoming = fired.incoming_event
+			if (incoming !== undefined) {
+				return { body: incoming, source: incoming.source, event: incoming.event }
+			}
+			return yield* reject(404, `No incoming delivery was recorded for run ${raw}.`)
+		})
+
+		const eraseDelivery = Effect.fnUntraced(function* (raw: string) {
+			const { id, fired } = yield* getFiring(raw)
+			if (
+				fired.delivery === undefined &&
+				fired.incoming_event === undefined &&
+				fired.delivery_erased !== true
+			) {
 				return yield* reject(404, `No incoming delivery was recorded for run ${raw}.`)
 			}
-			const { body, event } = triggerContext(fired)
-			return { body, source: fired.delivery.source, event }
+			const { status } = yield* findRunById(raw)
+			if (status === "queued" || status === "running" || status === "waiting") {
+				return yield* reject(
+					409,
+					"Wait for the automation run to finish before deleting its delivery.",
+				)
+			}
+			const receipt = yield* automations.rewrite(
+				id,
+				new EraseAutomationDelivery({ run: fired.run }),
+				{
+					rewriteId: `automation-delivery/${fired.run}`,
+				},
+			)
+			yield* automations.rewritten(receipt)
+			return { deleted: true as const }
 		})
 
 		const decisionObservation = Effect.fnUntraced(function* (raw: string, node: string) {
@@ -1091,6 +1123,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			expected_exit: string,
 		) {
 			const observed = yield* decisionObservation(run_id, node)
+			if (observed.fired.delivery_erased === true) {
+				return yield* reject(409, "The run’s delivery was deleted and can no longer be labelled.")
+			}
 			const exits = questionExits(observed.decision.question).filter((exit) => exit !== "unsure")
 			if (!exits.includes(expected_exit)) {
 				return yield* reject(400, `Choose a labelled answer from ${exits.join(", ")}.`)
@@ -1195,6 +1230,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						return null
 					}
 					const sample = yield* decisionObservation(automationRunId(id, run), node)
+					if (sample.fired.delivery_erased === true) {
+						return null
+					}
 					const recorded =
 						currentIdentity === identity(sample.decision)
 							? runProbabilities(decision.question, sample.probabilities)
@@ -1236,9 +1274,11 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 
 		const clearDecisionLabels = Effect.fnUntraced(function* (id: AutomationId, node: string) {
 			yield* committed(id)
-			yield* feedback.send(
-				new ClearAutomationDecisionLabels({ key: automationDecisionKey(id, node) }),
+			const receipt = yield* feedback.rewrite(
+				automationDecisionKey(id, node),
+				new EraseAutomationDecisionLabels(),
 			)
+			yield* feedback.rewritten(receipt)
 			return { cleared: true as const }
 		})
 
@@ -1576,6 +1616,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			key: string | undefined,
 		) {
 			const { id, fired } = yield* getFiring(original)
+			if (fired.delivery_erased === true) {
+				return yield* reject(409, "The run’s delivery was deleted and can no longer be replayed.")
+			}
 			const current = yield* currentOf(id)
 			const graph = graphOfSnapshot(current.graph)
 			const start = requested ?? defaultAutomationReplayNode(graph.nodes)
@@ -1666,6 +1709,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			)
 			.handle("getRunById", ({ params }) => findRunById(params.automation_run_id).pipe(handled))
 			.handle("getRunDelivery", ({ params }) => getDelivery(params.automation_run_id).pipe(handled))
+			.handle("deleteRunDelivery", ({ params }) =>
+				eraseDelivery(params.automation_run_id).pipe(handled),
+			)
 			.handle("rerun", ({ params, query, headers }) =>
 				rerun(params.automation_run_id, query.start, headers["idempotency-key"]).pipe(handled),
 			)

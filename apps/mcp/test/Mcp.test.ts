@@ -198,6 +198,7 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 				"artifacts_putDocument",
 				"artifacts_unpublishArtifact",
 				"automationRuns_cancel",
+				"automationRuns_deleteDelivery",
 				"automationRuns_delivery",
 				"automationRuns_labelDecision",
 				"automationRuns_list",
@@ -316,6 +317,7 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 				artifacts_putDocument: "writes, destructive, repeatable",
 				artifacts_unpublishArtifact: "writes, destructive, not repeatable",
 				automationRuns_cancel: "writes, destructive, not repeatable",
+				automationRuns_deleteDelivery: "writes, destructive, repeatable",
 				automationRuns_delivery: "read-only, additive, repeatable",
 				automationRuns_labelDecision: "writes, destructive, not repeatable",
 				automationRuns_list: "read-only, additive, repeatable",
@@ -685,6 +687,7 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 						path: { automation_run_id: "arun_auto_1_1" },
 						query: { node: "review" },
 					},
+					automationRuns_deleteDelivery: { path: { automation_run_id: "arun_auto_1_1" } },
 					automationRuns_delivery: { path: { automation_run_id: "arun_auto_1_1" } },
 					automationRuns_labelDecision: {
 						path: { automation_run_id: "arun_auto_1_1", node: "review" },

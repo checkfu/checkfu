@@ -56,3 +56,8 @@ export class AutomationDecisionFeedback extends Domain.Aggregate("AutomationDeci
 		"automation_decision.labels_cleared": () => ({ labels: [] }),
 	},
 }) {}
+
+export class EraseAutomationDecisionLabels extends Domain.Rewrite("EraseAutomationDecisionLabels", {
+	of: AutomationDecisionFeedback,
+	delete: true,
+}) {}

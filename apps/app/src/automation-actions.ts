@@ -1,4 +1,6 @@
 import { apiRequest, checkfu } from "./api.ts"
+import { attemptAutomationWrite } from "./automation-write-scope.ts"
+export { automationScopeChanged } from "./automation-write-scope.ts"
 import { settled } from "./mutation-receipt.ts"
 import type { AutomationChange } from "./pages/Automation.ts"
 import { automationWrites } from "./resource-writes-api.ts"
@@ -59,3 +61,16 @@ export const automationChangeVisible = async (
 			return saved.status !== "paused"
 	}
 }
+
+export const runAutomation = (id: string, key: string, scope: string | null, signal: AbortSignal) =>
+	attemptAutomationWrite(scope, signal, async (client) => {
+		const result = await client("automations.run", {
+			path: { automation_id: id },
+			idempotencyKey: key,
+			signal,
+		})
+		if (result.automation_id !== id || !Number.isSafeInteger(result.run) || result.run < 1) {
+			throw new Error("The Dashboard could not confirm the run receipt.")
+		}
+		return result
+	})

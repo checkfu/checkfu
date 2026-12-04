@@ -2800,6 +2800,37 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		},
 	},
 	{
+		name: "automationRuns_deleteDelivery",
+		title: "Delete the stored delivery from a finished Automation run",
+		description:
+			"Remove the retained trigger body from this run. The run history remains available. Delivery replay and calibration use only retained deliveries.",
+		method: "DELETE",
+		path: "/v1/automation_runs/{automation_run_id}/delivery",
+		readOnly: false,
+		idempotent: true,
+		destructive: true,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						automation_run_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["automation_run_id"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
 		name: "automationRuns_delivery",
 		title: "Retrieve an automation run's incoming delivery",
 		description:

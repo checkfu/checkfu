@@ -273,6 +273,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"automations", "cancelRun">,
 		EndpointJsonBody<"automations", "cancelRun">
 	>
+	readonly "automationRuns.deleteDelivery": OperationShape<
+		EndpointParams<"automations", "deleteRunDelivery">,
+		EndpointQuery<"automations", "deleteRunDelivery">,
+		RequestBody<"automations", "deleteRunDelivery">,
+		EndpointSuccess<"automations", "deleteRunDelivery">,
+		EndpointJsonSuccess<"automations", "deleteRunDelivery">,
+		EndpointJsonBody<"automations", "deleteRunDelivery">
+	>
 	readonly "automationRuns.delivery": OperationShape<
 		EndpointParams<"automations", "getRunDelivery">,
 		EndpointQuery<"automations", "getRunDelivery">,
@@ -2251,6 +2259,48 @@ export class EffectAutomationRunsResource {
 										...(params?.["node"] === undefined ? {} : { node: params["node"] }),
 										...(params?.["visit"] === undefined ? {} : { visit: params["visit"] }),
 									},
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Remove the retained trigger body from this run. The run history remains available. Delivery replay and calibration use only retained deliveries. */
+	deleteDelivery(
+		automationRunId: PathParam<"automations", "deleteRunDelivery", "automation_run_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"automations", "deleteRunDelivery">>, CheckfuSdkError>
+	deleteDelivery(
+		automationRunId: PathParam<"automations", "deleteRunDelivery", "automation_run_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"automations", "deleteRunDelivery">, CheckfuSdkError>
+	deleteDelivery(
+		automationRunId: PathParam<"automations", "deleteRunDelivery", "automation_run_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"automations", "deleteRunDelivery">
+		| WithResponse<EndpointSuccess<"automations", "deleteRunDelivery">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("automations", "deleteRunDelivery", {
+					automation_run_id: automationRunId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("automationRuns.deleteDelivery", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.automationRuns.deleteDelivery",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.automations.deleteRunDelivery({
+									params: pathParams,
 									responseMode: "decoded-and-response",
 								}),
 						),
@@ -7552,6 +7602,19 @@ export class AutomationRunsResource {
 	): APIPromise<EndpointJsonSuccess<"automations", "cancelRun">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationRunsResource(effectRuntime).cancel(automationRunId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Remove the retained trigger body from this run. The run history remains available. Delivery replay and calibration use only retained deliveries. */
+	deleteDelivery(
+		automationRunId: PathParam<"automations", "deleteRunDelivery", "automation_run_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"automations", "deleteRunDelivery">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectAutomationRunsResource(effectRuntime).deleteDelivery(automationRunId, {
 				...effectOpts,
 				withResponse: true,
 			}),

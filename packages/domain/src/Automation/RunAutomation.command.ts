@@ -46,6 +46,7 @@ export class AutomationFired extends Domain.Event("automation.fired", {
 	session_id: SessionId,
 	trigger: AutomationTrigger,
 	scheduled_at: Schema.NullOr(NonNegativeInt),
+	delivery_erased: Schema.optionalKey(Schema.Literal(true)),
 	...incomingEvent,
 }) {}
 

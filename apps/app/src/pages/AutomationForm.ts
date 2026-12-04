@@ -600,13 +600,13 @@ export const AutomationForm = Html.component({
 			const { draft, workspace, mounts, credentials, checkingCredentials, servers, unused, retry } =
 				state
 			const schedule = scheduleOf(draft)
-			const timezone = schedule?.type === "cron" ? schedule.timezone : "UTC"
 			const onceAt = schedule?.type === "once" ? onceTime(schedule.at) : 0
+			const onceIso = onceAt > Date.now() ? new Date(onceAt).toISOString() : null
 			const firings =
 				schedule?.type === "once"
-					? onceAt > Date.now()
-						? [new Date(onceAt).toISOString()]
-						: []
+					? onceIso === null
+						? []
+						: [{ at: onceIso, label: onceIso.replace("T", " ").replace(/(?:\.000)?Z$/u, " UTC") }]
 					: (valueOf(h.queries.schedule) ?? [])
 			const previewMessage =
 				model.trigger === "once"

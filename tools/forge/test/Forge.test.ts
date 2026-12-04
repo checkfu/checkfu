@@ -169,6 +169,12 @@ describe("Cloudflare Forge pipeline", () => {
 			},
 			{
 				group: "automation-runs",
+				name: "delete-delivery",
+				httpMethod: "DELETE",
+				path: "/v1/automation_runs/{automation_run_id}/delivery",
+			},
+			{
+				group: "automation-runs",
 				name: "delivery",
 				httpMethod: "GET",
 				path: "/v1/automation_runs/{automation_run_id}/delivery",

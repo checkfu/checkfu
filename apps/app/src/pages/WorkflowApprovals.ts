@@ -4,9 +4,10 @@ import { timeAgo } from "@checkfu/ui/format"
 import { Command, Component, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Effect, Schema } from "effect"
-import { checkfu, errorMessage } from "../api.ts"
+import { errorMessage } from "../api.ts"
+import { workflowApi } from "../workflow-api.ts"
 import { AutomationRunsChanged } from "../effect-ui/AutomationCache.ts"
-import { ListWorkflowApprovals } from "../effect-ui/AutomationReads.ts"
+import { ListWorkflowApprovals } from "../effect-ui/WorkflowApprovalReads.ts"
 import type { AutomationRunRow } from "../effect-ui/AutomationReads.ts"
 import { actionLink, routeLink } from "../effect-ui/Collection.ts"
 import { Navigate } from "../effect-ui/Navigation.ts"
@@ -35,7 +36,7 @@ class AnswerApproval extends Command.Service<AnswerApproval>()("dashboard/Answer
 	static readonly layer = this.toLayer(({ runId, node, resolution, visit }) =>
 		Effect.promise(async () => {
 			try {
-				await checkfu.automations.resolveApproval(runId, node, resolution, visit)
+				await workflowApi.resolveApproval(runId, node, resolution, visit)
 				return Message.Answered({ runId, error: null })
 			} catch (error) {
 				return Message.Answered({ runId, error: errorMessage(error) })

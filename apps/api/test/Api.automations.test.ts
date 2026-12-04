@@ -541,6 +541,11 @@ it(
 							expires_at: DateTime.formatIso(DateTime.makeUnsafe(now + 1000)),
 						},
 					})
+					const activeDelivery = `/v1/automation_runs/${first.body.id}/delivery`
+					expect((yield* call(apiFetch, "DELETE", activeDelivery)).status).toBe(409)
+					expect((yield* call(apiFetch, "GET", activeDelivery)).body).toMatchObject({
+						body: { item: 7 },
+					})
 					yield* platform.control.drain
 					now += 1001
 					yield* platform.control.drain
@@ -3564,6 +3569,7 @@ it(
 					})
 					expect(saved.status).toBe(201)
 					const path = `/v1/automations/${saved.body.id}`
+					const runPaths: Array<string> = []
 					for (const [item, expected_exit] of [
 						["keep", "yes"],
 						["discard", "no"],
@@ -3571,12 +3577,11 @@ it(
 						const queued = yield* call<RunBody>(apiFetch, "POST", `${path}/run_with_input`, {
 							input: { item },
 						})
-						const label = yield* call(
-							apiFetch,
-							"POST",
-							`/v1/automation_runs/${queued.body.id}/steps/gate/feedback`,
-							{ expected_exit },
-						)
+						const runPath = `/v1/automation_runs/${queued.body.id}`
+						runPaths.push(runPath)
+						const label = yield* call(apiFetch, "POST", `${runPath}/steps/gate/feedback`, {
+							expected_exit,
+						})
 						expect(label.status).toBe(200)
 					}
 					const route = `${path}/nodes/gate/calibration`
@@ -3598,6 +3603,43 @@ it(
 					const replay = yield* call(apiFetch, "GET", route)
 					expect(replay.body).toEqual(calibrated.body)
 					expect(requests.slice(2).toSorted()).toEqual(["discard", "keep"])
+
+					const [first, second] = runPaths
+					const detail = yield* call(apiFetch, "GET", first!)
+					const firstDelivery = `${first}/delivery`
+					expect((yield* call(apiFetch, "GET", firstDelivery)).body).toMatchObject({
+						body: { item: "keep" },
+					})
+					for (let attempt = 0; attempt < 2; attempt++) {
+						expect(yield* call(apiFetch, "DELETE", firstDelivery)).toEqual({
+							status: 200,
+							body: { deleted: true },
+						})
+					}
+					expect((yield* call(apiFetch, "GET", firstDelivery)).status).toBe(404)
+					expect(yield* call(apiFetch, "GET", first!)).toEqual(detail)
+					expect((yield* call(apiFetch, "GET", `${second}/delivery`)).body).toMatchObject({
+						body: { item: "discard" },
+					})
+					expect((yield* call(apiFetch, "POST", `${first}/rerun`)).status).toBe(409)
+					expect(
+						(yield* call(apiFetch, "POST", `${first}/steps/gate/feedback`, {
+							expected_exit: "yes",
+						})).status,
+					).toBe(409)
+					expect((yield* call(apiFetch, "GET", route)).body).toMatchObject({
+						samples: 1,
+						ignored: 1,
+					})
+					expect(requests.slice(4)).toEqual(["discard"])
+					const view = yield* AutomationView
+					const firings = yield* view.list(Automation.ref(AutomationId.make(saved.body.id)), {
+						where: { _tag: "automation.fired" },
+					})
+					expect(firings.entries).toHaveLength(2)
+					expect(firings.entries[0]?.event).toMatchObject({ run: 1, delivery_erased: true })
+					expect(firings.entries[0]?.event).not.toHaveProperty("delivery")
+					expect(firings.entries[0]?.event).not.toHaveProperty("incoming_event")
 					const clear = yield* sendRequest(apiFetch, {
 						method: "DELETE",
 						path: `${path}/nodes/gate/feedback`,

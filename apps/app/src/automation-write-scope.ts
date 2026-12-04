@@ -10,7 +10,7 @@ import { ApiError, isAcceptedReceipt } from "./api.ts"
 export const scopedAutomationClient = (scope: string) =>
 	createFetchClient({ headers: { [DASHBOARD_SCOPE_HEADER]: scope } })
 
-const readAutomationScope = async (signal: AbortSignal): Promise<string> => {
+export const readAutomationScope = async (signal: AbortSignal): Promise<string> => {
 	const response = await fetch("/auth/session", {
 		headers: { [DASHBOARD_SCOPE_HEADER]: DASHBOARD_SCOPE_REQUEST },
 		signal,
