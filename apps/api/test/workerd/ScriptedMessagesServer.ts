@@ -39,7 +39,12 @@ type ModelAnswer =
 						readonly onClose?: () => void
 					}
 			  }
-			| { readonly tool: string; readonly id: string; readonly input: Schema.JsonObject }
+			| {
+					readonly tool: string
+					readonly id: string
+					readonly input: Schema.JsonObject
+					readonly chatToolIndex?: number
+			  }
 	  ))
 	| { readonly hold: true }
 
@@ -69,7 +74,7 @@ const answerChat = async (
 		delta({
 			tool_calls: [
 				{
-					index: 0,
+					index: reply.chatToolIndex ?? 0,
 					id: reply.id,
 					type: "function",
 					function: { name: reply.tool, arguments: JSON.stringify(reply.input) },

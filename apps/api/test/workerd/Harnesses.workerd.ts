@@ -93,6 +93,11 @@ const previewPausePrompt = "Ask for an approval with a tentative preamble."
 const previewPreamble = "I need your confirmation."
 const previewReceipt = "Owner confirmed."
 const previewTool = "approve_preview"
+const interruptedWireTool = "record_restart_receipt"
+const interruptedWirePrompt = "Record the durable restart receipt."
+const interruptedWireReceipt = "receipt-held-through-invalid-provider-frame"
+const interruptedWireNext = "Start a fresh turn after the invalid provider frame."
+const interruptedWireReply = "The Session accepted the next turn."
 const repliesOnlyPrompt = "Verify the replies-only Session"
 const repliesOnlyReply = "Replies-only Session verified."
 let previewRelease = Promise.resolve()
@@ -603,6 +608,24 @@ beforeAll(async () => {
 								? nativeHistory.preserved
 								: "The preserved messages were missing.",
 					}
+			}
+			if (task === interruptedWirePrompt) {
+				if (results.some(({ result }) => result === interruptedWireReceipt)) {
+					return {
+						tool: "CallMcpTool",
+						id: "fixture-invalid-chat-tool-index",
+						input: { server: "checkfu", toolName: interruptedWireTool, arguments: {} },
+						chatToolIndex: 1,
+					}
+				}
+				return vendorToolAnswer(request, {
+					tool: interruptedWireTool,
+					id: "fixture-original-tool",
+					input: {},
+				})
+			}
+			if (task === interruptedWireNext) {
+				return { text: interruptedWireReply }
 			}
 			if (task.startsWith(switchRecall)) {
 				const carries = (role: "user" | "assistant", text: string) =>
@@ -1786,6 +1809,100 @@ it.for(["antigravity", "grok-build"] as const)(
 				{ turn: 2, id: pending?.id, status: "settled", usage: null },
 				{ turn: 3, status: "settled", usage: { input_tokens: 19, output_tokens: 7 } },
 			])
+	},
+)
+
+it(
+	"settles a resumed Grok Build turn when the provider sends an invalid tool call",
+	{ tags: ["acceptance", "native-malformed-tool-stream"], timeout: 420_000 },
+	async () => {
+		const { apiJson, createResource, listAllEvents, replyAfterTurn } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "Recover after an invalid provider stream",
+			harness: "grok-build",
+			model: productModels["grok-build"],
+			tools: [
+				{
+					type: "custom",
+					name: interruptedWireTool,
+					description: "Accept the operator receipt.",
+					input_schema: { type: "object", properties: {}, additionalProperties: false },
+				},
+			],
+		})
+		const environment = await createResource("/v1/environments", { name: "Restart recovery" })
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		const path = `/v1/sessions/${session.id}/events`
+		const post = (event: Schema.JsonObject) =>
+			apiJson(path, {
+				method: "POST",
+				body: { events: [event] },
+			})
+		const firstCall = provider.calls.length
+		const requests = () =>
+			provider.calls.slice(firstCall).flatMap(({ body }) => {
+				const request = readVendorRequest(body)
+				return request === undefined ? [] : [request.prompt]
+			})
+		const events = () => listAllEvents(session.id)
+		const paused = async () =>
+			(await events()).find((event) => event.type === "agent.custom_tool_use")
+		expect((await post(userMessage(interruptedWirePrompt))).status).toBe(200)
+		await expect.poll(paused, { timeout: 75_000 }).toMatchObject({ input: {} })
+		const original = await paused()
+		assert(original?.tool_use_id !== undefined)
+		await expect
+			.poll(() => modelReceipts(session.id), { timeout: 35_000 })
+			.toMatchObject([
+				{ turn: 1, status: "settled", usage: { input_tokens: 19, output_tokens: 7 } },
+				{ turn: 1, status: "settled", usage: { input_tokens: 19, output_tokens: 7 } },
+			])
+		const originalReceipts = await modelReceipts(session.id)
+
+		const { stage } = worker
+		await worker.crash()
+		worker = await startHarnesses(stage)
+		expect((await paused())?.tool_use_id).toBe(original.tool_use_id)
+		expect(
+			(
+				await post({
+					type: "user.custom_tool_result",
+					custom_tool_use_id: original.tool_use_id,
+					content: [{ type: "text", text: interruptedWireReceipt }],
+				})
+			).status,
+		).toBe(200)
+		const malformed = () =>
+			requests().filter(
+				({ task, completed_tool_calls }) =>
+					task === interruptedWirePrompt &&
+					completed_tool_calls.some(({ result }) => result === interruptedWireReceipt),
+			)
+		const receivedResult = () => malformed().length > 0
+		await expect.poll(receivedResult, { timeout: 90_000 }).toBe(true)
+		await expect
+			.poll(async () => (await events()).filter(({ type }) => type === "session.error"), {
+				timeout: 150_000,
+			})
+			.toMatchObject([{ error: { type: "native_harness_unavailable" } }])
+
+		const failed = await events()
+		expect(failed.filter(({ type }) => type === "agent.custom_tool_use")).toHaveLength(1)
+		expect(failed.filter(({ type }) => type === "user.custom_tool_result")).toHaveLength(1)
+		expect(failed.filter(({ type }) => type === "agent.message")).toEqual([])
+		expect(await replyAfterTurn(session.id, interruptedWireNext, 2)).toBe(interruptedWireReply)
+		const expected = [
+			...originalReceipts.map(({ turn, status }) => ({ turn, status })),
+			...malformed().map(() => ({ turn: 1, status: "settled", usage: null })),
+			{ turn: 2, status: "settled", usage: { input_tokens: 19, output_tokens: 7 } },
+		]
+		await expect.poll(() => modelReceipts(session.id), { timeout: 35_000 }).toMatchObject(expected)
+		const settled = await modelReceipts(session.id)
+		expect(settled).toHaveLength(requests().length)
+		expect(settled.slice(0, originalReceipts.length)).toEqual(originalReceipts)
 	},
 )
 
