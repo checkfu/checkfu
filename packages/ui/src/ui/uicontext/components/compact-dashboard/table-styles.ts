@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex"
-import { color, font, motion, space } from "./tokens.stylex.ts"
+import { color, font, motion, screen, space } from "./tokens.stylex.ts"
 
 export const tableStyles = stylex.create({
 	viewport: { position: "relative", width: "100%", overflowX: "auto" },
@@ -37,4 +37,27 @@ export const tableStyles = stylex.create({
 		whiteSpace: "nowrap",
 	},
 	empty: { paddingBlock: 48, textAlign: "center", whiteSpace: "normal", color: color.mutedText },
+	stackedTable: { display: { default: "table", [screen.compact]: "block" } },
+	stackedHead: {
+		position: { default: "static", [screen.compact]: "absolute" },
+		width: { default: "auto", [screen.compact]: 1 },
+		height: { default: "auto", [screen.compact]: 1 },
+		overflow: { default: "visible", [screen.compact]: "hidden" },
+		clipPath: { default: "none", [screen.compact]: "inset(50%)" },
+	},
+	stackedBody: { display: { default: "table-row-group", [screen.compact]: "block" } },
+	stackedRow: {
+		display: { default: "table-row", [screen.compact]: "grid" },
+		gridTemplateColumns: { default: "none", [screen.compact]: "minmax(0, 1fr) auto" },
+		alignItems: { default: "normal", [screen.compact]: "start" },
+		gap: { default: "normal", [screen.compact]: space.sm },
+		paddingBlock: { default: 0, [screen.compact]: space.lg },
+	},
+	stackedCell: {
+		paddingBlock: { default: 14, [screen.compact]: 0 },
+		paddingInline: { default: space.md, [screen.compact]: 0 },
+		whiteSpace: { default: "nowrap", [screen.compact]: "normal" },
+		overflowWrap: { default: "normal", [screen.compact]: "anywhere" },
+	},
+	stackedEmpty: { gridColumn: { default: "auto", [screen.compact]: "1 / -1" } },
 })

@@ -3,7 +3,7 @@ import { Chip, DataTable, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
 import { shortId, timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
-import { color, radius, space } from "@checkfu/ui/tokens.stylex"
+import { color, radius, screen, space } from "@checkfu/ui/tokens.stylex"
 import { sx } from "@checkfu/ui/sx"
 import { Command, Component, Query, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
@@ -42,12 +42,20 @@ const styles = stylex.create({
 	searchField: { flex: "1 1 9rem", minWidth: 0 },
 	allSessions: { alignSelf: "center", marginInlineStart: "auto" },
 	rowLink: {
-		display: "inline-flex",
+		display: { default: "inline", [screen.sm]: "inline-flex" },
 		alignItems: "baseline",
 		gap: space.xs,
-		maxWidth: "min(18rem, 24vw)",
+		maxWidth: { default: "none", [screen.sm]: "min(18rem, 24vw)" },
 	},
-	rowLabel: { overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" },
+	rowLabel: {
+		overflow: { default: "visible", [screen.sm]: "hidden" },
+		whiteSpace: { default: "normal", [screen.sm]: "nowrap" },
+		textOverflow: { default: "clip", [screen.sm]: "ellipsis" },
+	},
+	sessionCell: { fontWeight: { default: "normal", [screen.compact]: 600 } },
+	statusCell: { justifySelf: { default: "auto", [screen.compact]: "end" } },
+	agentCell: { gridColumn: { default: "auto", [screen.compact]: "1 / -1" } },
+	phoneLabel: { display: { default: "none", [screen.compact]: "inline" } },
 	empty: {
 		border: `1px solid ${color.border}`,
 		borderRadius: radius.lg,
@@ -90,6 +98,7 @@ const SessionRow = Schema.Struct({
 	turn: Schema.Finite,
 	updated_at: Schema.String,
 })
+type SessionRow = typeof SessionRow.Type
 
 class ListSessions extends Query.Service<ListSessions>()("dashboard/ListSessions", {
 	args: SessionCriteria,
@@ -284,6 +293,41 @@ const Sessions = Html.component({
 						.children("View all sessions")
 		const start = () =>
 			actionLink(h, startPath, link(startPath), "default").children(Plus(h), "New session")
+		const listPath = sessionListHref(h.props)
+		const sessionLink = (session: SessionRow) => {
+			const href = hrefWith(`/sessions/${encodeURIComponent(session.id)}`, {
+				from: listPath === "/sessions" ? undefined : listPath,
+			})
+			const label = sessionTitle(session) ?? shortId(session.id)
+			return routeLink(h, href, link(href))
+				.attrs({ title: label, ...sx(ui.link, styles.rowLink) })
+				.children(h.span.attrs(sx(styles.rowLabel)).children(label))
+		}
+		const statusBadge = (session: SessionRow) => {
+			if (session.archived_at !== null) {
+				return Chip(h, "Archived", "gray")
+			}
+			if (session.status === "running") {
+				return Chip(h, "Running", "green", true)
+			}
+			return Chip(h, session.status === "idle" ? "Idle" : "Terminated", "gray")
+		}
+		const revisionLink = ({ agent }: SessionRow) => {
+			const href = hrefWith(`/agents/${encodeURIComponent(agent.id)}`, { version: agent.version })
+			return routeLink(h, href, link(href))
+				.attrs({ title: agent.name, ...sx(ui.link, styles.rowLink) })
+				.children(
+					embedded === true ? null : h.span.attrs(sx(styles.rowLabel)).children(agent.name),
+					embedded === true ? null : " ",
+					h.span.attrs(sx(ui.codeMuted)).children(`v${agent.version}`),
+				)
+		}
+		const empty =
+			props.title !== undefined
+				? "No sessions match this title."
+				: props.status === undefined
+					? "No sessions yet."
+					: "No matching sessions on this page."
 		return h.div.attrs(sx(styles.root)).children(
 			embedded === true
 				? null
@@ -409,69 +453,41 @@ const Sessions = Html.component({
 					: DataTable(h, {
 							rows: result.data,
 							rowKey: (session) => session.id,
-							empty:
-								props.title !== undefined
-									? "No sessions match this title."
-									: props.status === undefined
-										? "No sessions yet."
-										: "No matching sessions on this page.",
+							label: "Session results",
+							stackOnSmall: true,
+							empty,
 							columns: [
-								{
-									key: "title",
-									heading: "Session",
-									cell: (session) => {
-										const from = sessionListHref(h.props)
-										const href = hrefWith(`/sessions/${encodeURIComponent(session.id)}`, {
-											from: from === "/sessions" ? undefined : from,
-										})
-										const label = sessionTitle(session) ?? shortId(session.id)
-										return routeLink(h, href, link(href))
-											.attrs({ title: label, ...sx(ui.link, styles.rowLink) })
-											.children(h.span.attrs(sx(styles.rowLabel)).children(label))
-									},
-								},
-								{
-									key: "status",
-									heading: "Status",
-									cell: (session) => {
-										if (session.archived_at !== null) {
-											return Chip(h, "Archived", "gray")
-										}
-										if (session.status === "running") {
-											return Chip(h, "Running", "green", true)
-										}
-										return Chip(h, session.status === "idle" ? "Idle" : "Terminated", "gray")
-									},
-								},
+								{ key: "title", heading: "Session", style: styles.sessionCell, cell: sessionLink },
+								{ key: "status", heading: "Status", style: styles.statusCell, cell: statusBadge },
 								{
 									key: "agent",
 									heading: embedded === true ? "Revision" : "Agent",
-									cell: ({ agent }) => {
-										const href = hrefWith(`/agents/${encodeURIComponent(agent.id)}`, {
-											version: agent.version,
-										})
-										return routeLink(h, href, link(href))
-											.attrs({ title: agent.name, ...sx(ui.link, styles.rowLink) })
-											.children(
-												embedded === true
-													? null
-													: h.span.attrs(sx(styles.rowLabel)).children(agent.name),
-												embedded === true ? null : " ",
-												h.span.attrs(sx(ui.codeMuted)).children(`v${agent.version}`),
-											)
-									},
+									style: styles.agentCell,
+									cell: revisionLink,
 								},
 								{
 									key: "turns",
 									heading: "Turns",
 									style: ui.muted,
-									cell: (session) => String(session.turn),
+									cell: (session) =>
+										h.span.children(
+											String(session.turn),
+											h.span
+												.attrs(sx(styles.phoneLabel))
+												.children(session.turn === 1 ? " turn" : " turns"),
+										),
 								},
 								{
 									key: "updated",
 									heading: "Updated",
 									style: ui.muted,
-									cell: (session) => timeAgo(session.updated_at),
+									cell: (session) =>
+										h.time
+											.attr("datetime", session.updated_at)
+											.children(
+												h.span.attrs(sx(styles.phoneLabel)).children("Updated "),
+												timeAgo(session.updated_at),
+											),
 								},
 							],
 						}),
