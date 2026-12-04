@@ -59,6 +59,7 @@ const suite = {
 	browserStaticMcp: "apps/app/test/browser-static-mcp-revocation.test.ts",
 	browserAgentMcpPreview: "apps/app/test/browser-agent-mcp-preview.test.ts",
 	browserAgentConnectionHandoff: "apps/app/test/browser-agent-connection-handoff.test.ts",
+	browserAgentReauth: "apps/app/test/browser-agent-reauth.test.ts",
 	mcp: "apps/mcp/test/Mcp.interoperability.test.ts",
 	api: "apps/api/test/Api.mounted-admission.test.ts",
 	webhooksApi: "apps/api/test/Api.webhooks.test.ts",
@@ -1512,7 +1513,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	{
 		id: "browser-agent-save-reauth",
 		group: "browser",
-		file: suite.browser,
+		file: suite.browserAgentReauth,
 		promise: "Recover an Agent save and test after the dashboard session expires",
 		surfaces: ["ui"],
 		boundary:
