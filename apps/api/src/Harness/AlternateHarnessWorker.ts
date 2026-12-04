@@ -13,7 +13,7 @@ export default AlternateHarnessWorker.make(
 		const ai = yield* piHarnessAiBindingProps
 		return {
 			source: {
-				provider: "@checkfu/api/Harness/DeepSeek/WorkerdBuild",
+				provider: "@checkfu/api/Harness/HarnessWorkerSource",
 				devMode: "bundle",
 			},
 			workersDev: false,

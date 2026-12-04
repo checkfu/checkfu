@@ -1,3 +1,7 @@
+import {
+	SCRIPT_OUTPUT_DIRECTORY,
+	toolResultFilePath,
+} from "@checkfu/cloudflare-harnesses/workspace"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type { EnvironmentConfig } from "@checkfu/sdk/Schemas"
 import type { Workspace } from "@cloudflare/computer"
@@ -67,14 +71,12 @@ import {
 } from "./WorkspaceTools.ts"
 import type { WorkspaceToolCall, WorkspaceToolResult } from "./WorkspaceTools.ts"
 import { ARTIFACT_DATA_RESULTS_PATH } from "./SessionArtifactTool.ts"
-import { toolResultFilePath } from "./ToolResultFiles.ts"
-import type { ToolResultFile } from "./ToolResultFiles.ts"
+import type { ToolResultFile } from "@checkfu/cloudflare-harnesses/workspace"
 import { callSignal, throwIfCallStopped, withCallSignal } from "./CallSignal.ts"
 
 const DISCARDED = "discarded"
 const NEWEST_TURN = "newest-turn"
 const WORKING_DIRECTORY = "/workspace"
-export const SCRIPT_OUTPUT_DIRECTORY = "/workspace/.scripts"
 
 const isScriptOutputPath = (path: string): boolean =>
 	path.startsWith(`${SCRIPT_OUTPUT_DIRECTORY}/`) && !path.split("/").includes("..")

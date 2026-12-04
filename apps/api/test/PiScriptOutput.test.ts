@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { scriptOutputEnv } from "../src/Pi/PiCodemode.ts"
+import { scriptOutputEnv } from "@checkfu/cloudflare-harnesses/internal/Pi/Codemode"
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context"
 
 import { callSignal, withCallSignal } from "../src/Workspace/CallSignal.ts"

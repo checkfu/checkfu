@@ -1,4 +1,4 @@
-import { parseProviderBaseUrl } from "@checkfu/pi-providers/fetch"
+import { parseProviderBaseUrl } from "@checkfu/cloudflare-harnesses/internal/Providers/Fetch"
 import { isPublicIpAddress } from "@checkfu/sdk/WebhookUrl"
 import { expect, it } from "vitest"
 

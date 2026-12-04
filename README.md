@@ -157,7 +157,7 @@ To use OpenRouter with the DeepSeek harness, set `OPENROUTER_API_KEY` on the ser
 
 | Layer | Packages | Role |
 | :--- | :--- | :--- |
-| **Pi** | `@earendil-works/pi-ai`, `pi-durable`, `pi-codemode`, [`@checkfu/pi-providers`](packages/pi-providers/README.md) | Durable sessions in `PiSession` Durable Objects across built-in and custom providers. |
+| **Harnesses** | [`@checkfu/cloudflare-harnesses`](https://www.npmjs.com/package/@checkfu/cloudflare-harnesses) | Runs agent turns and tool pauses across Durable Objects, containers, and custom endpoints. |
 | **Alchemy** | `alchemy`, `@alchemy.run/cloudflare`, `@alchemy.run/domain` | Infrastructure in `alchemy.run.ts` (no `wrangler.toml`) and event-sourced domain logic proved with **Z3**. |
 | **Effect & Forge** | `effect`, `@cloudflare/forge` | Single `CheckfuApi` schema generating `openapi.json`, `@checkfu/sdk`, the CLI, and the MCP server. |
 | **Cloudflare** | `@cloudflare/computer`, Durable Objects, D1, R2 | Per-session filesystems, Linux shells, Vault connections, and webhooks in Durable Objects; D1 lists; R2 bytes. |
@@ -241,8 +241,7 @@ Candidate verification exercises the selected source and packages. For a managed
 - [`contracts`](contracts): Public API, SDK, CLI, MCP, and schema compatibility baselines
 - [`packages/authoring`](packages/authoring): Markdown/YAML project parser, validator, and `checkfu-lock.json` codec
 - [`packages/domain`](packages/domain): Event-sourced aggregates, decisions, policies, sagas, views, and Z3 proofs
-- [`packages/native-harness`](packages/native-harness): Container runtime for the native provider SDK harnesses
-- [`packages/pi-providers`](packages/pi-providers): Model catalog, custom provider manifests, and wire adapters
+- [`checkfu/cloudflare-harnesses`](https://github.com/checkfu/cloudflare-harnesses): Durable harness sessions, runtime adapters, provider routing, and the bring-your-own-harness protocol
 - [`packages/sdk`](packages/sdk): Effect and Promise SDKs, plus `CheckfuApi`
 - [`packages/snapshots`](packages/snapshots): Versioned snapshot codecs
 - [`packages/ui`](packages/ui): Dashboard UI components

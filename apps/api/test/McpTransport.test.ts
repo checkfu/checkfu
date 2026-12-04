@@ -8,22 +8,33 @@ import { makeSecretCustody } from "../src/Connection/SecretCustody.ts"
 import type { HeldSecret } from "../src/Connection/SecretCustody.ts"
 import { makeVaultConnection, makeVaultMcp } from "../src/Connection/VaultMcp.ts"
 import type { VaultMcp } from "../src/Connection/VaultMcp.ts"
-import { MAX_TOOL_LIST_BYTES, mcpExtension, mcpRegistry } from "../src/Pi/PiMcp.ts"
-import { MODEL_TEXT_LIMITS } from "../src/Pi/PiToolText.ts"
-import { connectMcp, describeMcpFailure } from "../src/Pi/PiMcpClient.ts"
-import { makeSessionMcp, vaultsOver } from "../src/Pi/PiMcpSession.ts"
-import type { SessionMcp, SessionVaults } from "../src/Pi/PiMcpSession.ts"
+import {
+	MAX_TOOL_LIST_BYTES,
+	mcpExtension,
+	mcpRegistry,
+} from "@checkfu/cloudflare-harnesses/internal/Pi/PiMcp"
+import { MODEL_TEXT_LIMITS } from "@checkfu/cloudflare-harnesses/internal/Pi/PiToolText"
+import {
+	connectMcp,
+	describeMcpFailure,
+} from "@checkfu/cloudflare-harnesses/internal/Pi/PiMcpClient"
+import { makeSessionMcp, vaultsOver } from "@checkfu/cloudflare-harnesses/internal/Pi/PiMcpSession"
+import type {
+	SessionMcp,
+	SessionVaults,
+} from "@checkfu/cloudflare-harnesses/internal/Pi/PiMcpSession"
 import {
 	MAX_MCP_RESPONSE_BYTES,
 	MCP_CREDENTIAL_EMPTY,
 	MCP_CREDENTIAL_ENDED,
+	MCP_UNCONFIRMED_KEY,
 	McpCall,
 	McpCallOutcome,
 	McpListOutcome,
 	mcpCallScope,
 	NO_CREDENTIAL,
-} from "../src/Pi/PiMcpTypes.ts"
-import type { McpToolDescriptor } from "../src/Pi/PiMcpTypes.ts"
+} from "@checkfu/cloudflare-harnesses/internal/Pi/PiMcpTypes"
+import type { McpToolDescriptor } from "@checkfu/cloudflare-harnesses/internal/Pi/PiMcpTypes"
 import { startFakeMcpServer } from "./workerd/FakeMcpServer.ts"
 import { exactToken, makeCustodyDatabase } from "./helpers/CustodyDatabase.ts"
 import { startScriptedMcpServer } from "./workerd/ScriptedMcpServer.ts"
@@ -648,6 +659,45 @@ describe("A session's MCP servers", () => {
 				message,
 				...(access === "ended" ? { credentialEnded: true } : {}),
 			})
+		},
+	)
+
+	it.each(["missing", "invalid"] as const)(
+		"retains uncertainty when the Vault reply is %s after a provider write",
+		async (receipt) => {
+			const writes: Array<string> = []
+			const upstream = await real({
+				modern: true,
+				createIssue: async (title) => writes.push(title),
+			})
+			const relay = makeVaultMcp(custodyOf({ cred_1: { target: upstream.url, token: TOKEN } }))
+			const vault = vaultsOver(
+				() => ({
+					mcpCall: async (...args) => {
+						await relay.call(...args)
+						if (receipt === "missing") {
+							throw new Error("The reply was lost")
+						}
+						return { invalid: true }
+					},
+					mcpList: (...args) => relay.list(...args),
+					mcpCancel: async (id) => relay.cancel(id),
+					apiCall: async () => ({ ok: false, message: "Unexpected API call." }),
+				}),
+				"receipt",
+				async () => "held",
+			)
+			const title = "Review delivery details"
+			const tool = { ...echo, name: "create_issue" }
+			expect(await vault.call("vault", "cred_1", upstream.url, tool, { title }, undefined)).toEqual(
+				{
+					ok: false,
+					unconfirmed: true,
+					message: "The MCP server's answer could not be returned.",
+				},
+			)
+			expect(writes).toEqual([title])
+			expect(upstream.calls).toMatchObject([{ tool: "create_issue", token: TOKEN }])
 		},
 	)
 
@@ -1334,9 +1384,13 @@ describe("A session's MCP servers", () => {
 			call("mcp__docs__echo", { text: "beside", delay_ms: 30 }),
 		])
 		expect(failed).toMatchObject({
-			output: [{ type: "text", text: expect.stringContaining("boom failed") }],
+			output: [
+				{ type: "text", text: expect.stringContaining("Check the provider before retrying.") },
+			],
 			isError: true,
+			details: { [MCP_UNCONFIRMED_KEY]: true },
 		})
+		expect(JSON.stringify(failed)).not.toContain("boom failed")
 		expect(echoed).toMatchObject({
 			output: [{ type: "text", text: "echo:beside:scripted-1" }],
 			isError: false,

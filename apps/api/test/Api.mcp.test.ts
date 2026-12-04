@@ -16,19 +16,22 @@ import {
 	mcpExtension,
 	mcpRegistry,
 	withinCatalog,
-} from "../src/Pi/PiMcp.ts"
-import type { McpServerEntry } from "../src/Pi/PiMcp.ts"
-import { mcpPermission } from "../src/Pi/PiActions.ts"
-import { listMcpTools } from "../src/Pi/PiMcpClient.ts"
-import type { McpCallOutcome, McpToolDescriptor } from "../src/Pi/PiMcpTypes.ts"
+} from "@checkfu/cloudflare-harnesses/internal/Pi/PiMcp"
+import type { McpServerEntry } from "@checkfu/cloudflare-harnesses/internal/Pi/PiMcp"
+import { mcpPermission } from "@checkfu/cloudflare-harnesses/internal/Pi/PiActions"
+import { listMcpTools } from "@checkfu/cloudflare-harnesses/internal/Pi/PiMcpClient"
+import type {
+	McpCallOutcome,
+	McpToolDescriptor,
+} from "@checkfu/cloudflare-harnesses/internal/Pi/PiMcpTypes"
 import * as Option from "effect/Option"
 import {
 	MAX_PUBLIC_TOOL_NAME_LENGTH,
 	MODEL_TOOL_NAME,
 	assignToolNames,
-} from "../src/Pi/PiToolNames.ts"
-import type { ToolNames } from "../src/Pi/PiToolNames.ts"
-import { MODEL_TEXT_LIMITS } from "../src/Pi/PiToolText.ts"
+} from "@checkfu/cloudflare-harnesses/internal/Pi/PiToolNames"
+import type { ToolNames } from "@checkfu/cloudflare-harnesses/internal/Pi/PiToolNames"
+import { MODEL_TEXT_LIMITS } from "@checkfu/cloudflare-harnesses/internal/Pi/PiToolText"
 import {
 	AUTH_HEADERS,
 	makeAssistantReply,

@@ -212,8 +212,18 @@ it.skipIf(!required && !chrome)(
 								).toBe("get_issue")
 								fixture.mcp.accept([staticAccounts.withTools])
 								await click("Save new version")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.querySelector('nav[aria-label="Agent sections"]') !== null`,
+										),
+									"the saved Agent configuration",
+									45_000,
+								)
 								await expect
-									.poll(async () => (await api.apiJson(`/v1/agents/${agent.id}`)).body)
+									.poll(async () => (await api.apiJson(`/v1/agents/${agent.id}`)).body, {
+										timeout: 45_000,
+									})
 									.toMatchObject({
 										version: 2,
 										tools: [

@@ -16,8 +16,8 @@ import * as Logger from "effect/Logger"
 import * as Redacted from "effect/Redacted"
 import * as Schedule from "effect/Schedule"
 import { credentialAccessInVault } from "../src/Connection/CredentialCustody.ts"
-import { vaultsOver } from "../src/Pi/PiMcpSession.ts"
-import { MCP_CREDENTIAL_ENDED } from "../src/Pi/PiMcpTypes.ts"
+import { vaultsOver } from "@checkfu/cloudflare-harnesses/internal/Pi/PiMcpSession"
+import { MCP_CREDENTIAL_ENDED } from "@checkfu/cloudflare-harnesses/internal/Pi/PiMcpTypes"
 import { makeVaultMcp } from "../src/Connection/VaultMcp.ts"
 import type { VaultMcp } from "../src/Connection/VaultMcp.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
@@ -1126,7 +1126,11 @@ describe("Vaults", () => {
 							undefined,
 						),
 					),
-				).toEqual({ ok: false, message: MCP_CREDENTIAL_ENDED, credentialEnded: true })
+				).toEqual({
+					ok: false,
+					message: MCP_CREDENTIAL_ENDED,
+					credentialEnded: true,
+				})
 				expect(yield* call("DELETE", `${base}/${deleted.id}`)).toEqual({
 					status: 202,
 					body: { id: deleted.id, type: "vault_credential_deleted", custody: "erasing" },

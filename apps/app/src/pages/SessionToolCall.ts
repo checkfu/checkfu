@@ -159,7 +159,10 @@ function toolCard<M>(
 	elapsed: number | undefined,
 	answer: AnswerView<M> | undefined,
 ) {
-	const status = statusOf[call.status]
+	const status =
+		call.outcome?.unconfirmed === true
+			? { label: "Outcome unconfirmed", tone: "yellow" as const }
+			: statusOf[call.status]
 	const waiting = call.status === "waiting"
 	const script =
 		call.name === "codemode" && typeof call.input["code"] === "string"

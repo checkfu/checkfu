@@ -1,4 +1,4 @@
 [install]
 minimumReleaseAge = 86400
-# First-party package published by Checkfu; the version is pinned exactly in the catalog.
-minimumReleaseAgeExcludes = ["@checkfu/deepseek-durable-objects"]
+# Checkfu releases are pinned exactly and can be tested as soon as they are published.
+minimumReleaseAgeExcludes = ["@checkfu/cloudflare-harnesses", "@checkfu/deepseek-durable-objects"]

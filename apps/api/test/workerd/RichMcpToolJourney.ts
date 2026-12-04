@@ -1,5 +1,5 @@
-import type * as Schema from "effect/Schema"
-import { mcpSampleCaption, mcpSampleStructure } from "./FakeMcpServer.ts"
+import * as Schema from "effect/Schema"
+import { mcpSampleCaption, mcpSamplePng, mcpSampleStructure } from "./FakeMcpServer.ts"
 
 export const richMcpPrompt =
 	"Retrieve both versions of the report image and publish the first image."
@@ -11,6 +11,35 @@ export const richMcpCallIds = [
 	"toolu_rich_mixed",
 	"toolu_rich_publish",
 ] as const
+
+const isJsonObject = Schema.is(Schema.JsonObject)
+const isJsonArray = Schema.is(Schema.Array(Schema.Json))
+const imageTypes = new Set(["image", "input_image", "image_url", "file"])
+const isImageBlock = (part: unknown) =>
+	isJsonObject(part) && typeof part["type"] === "string" && imageTypes.has(part["type"])
+
+export const hasInlineImageCaption = (value: unknown): boolean => {
+	if (isJsonArray(value)) {
+		return (
+			value.some((part, index) => {
+				if (!isImageBlock(part) || !JSON.stringify(part).includes(mcpSamplePng)) {
+					return false
+				}
+				// Claude adds a source label after an image. The caption must still follow
+				// the fixture image within this result and precede the next image.
+				const afterImage = value.slice(index + 1)
+				const nextImage = afterImage.findIndex(isImageBlock)
+				return (nextImage === -1 ? afterImage : afterImage.slice(0, nextImage)).some(
+					(block) =>
+						isJsonObject(block) &&
+						(block["type"] === "text" || block["type"] === "input_text") &&
+						block["text"] === mcpSampleCaption,
+				)
+			}) || value.some(hasInlineImageCaption)
+		)
+	}
+	return isJsonObject(value) && Object.values(value).some(hasInlineImageCaption)
+}
 
 export const richMcpStep = (
 	result: (

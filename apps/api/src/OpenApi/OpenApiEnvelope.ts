@@ -2,14 +2,14 @@ import { inputMember, schemaChild } from "@checkfu/authoring/openapi"
 import type { OpenApiOperation } from "@checkfu/sdk/Schemas"
 import * as JsonPointer from "effect/JsonPointer"
 import type * as Schema from "effect/Schema"
-import { validOperationPath } from "./OpenApiRequest.ts"
 import {
+	validOperationPath,
 	CREDENTIAL_HEADERS,
 	DEFAULT_OPENAPI_LIMITS,
 	TRANSPORT_HEADERS,
 	isJsonArray,
 	isJsonObject,
-} from "./OpenApiTypes.ts"
+} from "@checkfu/cloudflare-harnesses/openapi"
 
 const requiresObject = (schema: Schema.JsonObject, root: Schema.JsonObject): boolean => {
 	const active = new Set<Schema.JsonObject>()

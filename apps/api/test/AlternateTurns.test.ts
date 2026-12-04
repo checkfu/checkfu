@@ -1,12 +1,18 @@
 import { ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { expect, it, vi } from "vitest"
-import { makeAlternateTurns } from "../src/Harness/AlternateTurns.ts"
-import { interruptedTurn } from "../src/Harness/HarnessTurn.ts"
-import { cancelOpenCodeOperation, openCodeToolPauses } from "../src/Harness/OpenCodeToolPauses.ts"
-import type { HarnessTurnDriver } from "../src/Harness/HarnessTurn.ts"
+import { makeAlternateTurns } from "@checkfu/cloudflare-harnesses/internal/Harness/AlternateTurns"
+import { interruptedTurn } from "@checkfu/cloudflare-harnesses/internal/Harness/HarnessTurn"
+import {
+	cancelOpenCodeOperation,
+	openCodeToolPauses,
+} from "@checkfu/cloudflare-harnesses/internal/Harness/OpenCodeToolPauses"
+import type { HarnessTurnDriver } from "@checkfu/cloudflare-harnesses/internal/Harness/HarnessTurn"
 import { PiHarnessCalls } from "../src/Pi/PiTurn.ts"
-import type { HarnessTurnOutcome, HarnessTurnRequest } from "../src/Harness/TurnContract.ts"
+import type {
+	HarnessTurnOutcome,
+	HarnessTurnRequest,
+} from "@checkfu/cloudflare-harnesses/internal/Harness/TurnContract"
 
 const request: HarnessTurnRequest = {
 	harness: "opencode",

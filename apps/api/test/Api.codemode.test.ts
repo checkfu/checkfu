@@ -6,10 +6,17 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import type * as Schema from "effect/Schema"
 import { makeApiHandler } from "../src/Http/Router.ts"
-import { loadToolSurface, scriptOutputEnv, withScriptBounds } from "../src/Pi/PiCodemode.ts"
-import { SCRIPT_LIMITS } from "../src/Workspace/CodeModeLimits.ts"
-import type { ScriptDeadline, ScriptLimits } from "../src/Workspace/CodeModeLimits.ts"
-import { createCheckfuRegistry } from "../src/Pi/PiRefusals.ts"
+import {
+	loadToolSurface,
+	scriptOutputEnv,
+	withScriptBounds,
+} from "@checkfu/cloudflare-harnesses/internal/Pi/Codemode"
+import { SCRIPT_LIMITS } from "@checkfu/cloudflare-harnesses/internal/Workspace/CodeModeLimits"
+import type {
+	ScriptDeadline,
+	ScriptLimits,
+} from "@checkfu/cloudflare-harnesses/internal/Workspace/CodeModeLimits"
+import { createCheckfuRegistry } from "@checkfu/cloudflare-harnesses/internal/Pi/PiRefusals"
 import {
 	AUTH_HEADERS,
 	createIdleSession,
@@ -19,7 +26,7 @@ import {
 	sendRequest,
 } from "./helpers/ApiHarness.ts"
 import { storedWrites } from "./helpers/InMemoryPiBackend.ts"
-import { STORAGE_ROW_BYTES } from "../src/Pi/PiResultBounds.ts"
+import { STORAGE_ROW_BYTES } from "@checkfu/cloudflare-harnesses/internal/Pi/PiResultBounds"
 
 const lookup: Extension = {
 	name: "probe",

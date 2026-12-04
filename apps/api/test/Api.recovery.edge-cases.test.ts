@@ -21,7 +21,10 @@ import { ListingStore } from "@checkfu/domain/Listing/ListingStore"
 import { WebhookEventsNoop } from "@checkfu/domain/Webhook/WebhookEvents.external"
 import { makeWebhooksTestSupport } from "../src/Webhooks/WebhookTestLayer.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
-import { recoverPiDurableTurn, runPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
+import {
+	recoverPiDurableTurn,
+	runPiDurableTurn,
+} from "@checkfu/cloudflare-harnesses/internal/Pi/PiDurableEngine"
 import {
 	AgentVersionLookupTimeout,
 	HarnessTurnTimeout,
