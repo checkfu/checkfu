@@ -308,6 +308,8 @@ export const PiSessionLive = PiSession.make(
 							(vaultId) => {
 								const vault = connectionStub(vaultId)
 								return {
+									toolAuthorization: (credential) =>
+										runPromise(vault.toolAuthorization(credential)),
 									mcpList: (...asked) => runPromise(vault.mcpList(...asked)),
 									mcpCall: (...asked) => runPromise(vault.mcpCall(...asked)),
 									mcpCancel: (callId) => runPromise(vault.mcpCancel(callId)),

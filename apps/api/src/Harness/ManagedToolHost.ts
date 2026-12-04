@@ -125,9 +125,14 @@ export const makeManagedToolHost = (options: {
 					name: tool.publicName,
 					server: tool.server,
 					awaits: tool.permission === "ask" ? "confirmation" : null,
-					execute: async (args, active, taskId) =>
+					...(tool.authorization === undefined ? {} : { authorization: tool.authorization }),
+					execute: async (args, active, taskId, authorization) =>
 						resultOf(
-							await tool.execute(args, active),
+							await tool.execute(
+								args,
+								active,
+								...(authorization === undefined ? [] : [authorization]),
+							),
 							request,
 							taskId,
 							active,

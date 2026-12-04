@@ -2,6 +2,7 @@ import { ToolEvent } from "@checkfu/domain/Session/SessionTypes"
 import { turnCalls } from "@checkfu/domain/Session/ToolEventBounds"
 import * as Schema from "effect/Schema"
 import { expect, it, vi } from "vitest"
+import { APPROVAL_AUTHORIZATION_CHANGED } from "../src/Connection/CredentialResolver.ts"
 import { makeManagedToolHost } from "../src/Harness/ManagedToolHost.ts"
 import { makeHarnessToolActions } from "../src/Harness/ToolActions.ts"
 import type { McpCallOutcome } from "../src/Pi/PiMcpTypes.ts"
@@ -430,6 +431,37 @@ it("runs an approved tool once and returns the same captured result after a reop
 	expect(open().events(request)).toMatchObject([
 		{ type: "tool_result", tool_use_id: "tu_1_1", mcp: true, is_error: false },
 	])
+})
+
+it("refuses a retained bound approval recorded without an authorization identity", async () => {
+	const { open, snapshot } = fixture()
+	const execute = vi.fn(async () => result)
+	const tool = { name: "lookup", server: "orders", awaits: "confirmation" as const, execute }
+	await expect(open().invoke(request, call, tool, signal())).resolves.toMatchObject({
+		kind: "paused",
+	})
+	const reopened = open(snapshot())
+	expect(reopened.answerCall("tu_1_1", confirmation)).toBe("delivered")
+	await expect(
+		reopened.invoke(
+			request,
+			call,
+			{
+				...tool,
+				authorization: {
+					vaultId: "vault",
+					credentialId: "credential",
+					url: "https://orders.example/mcp",
+					generation: "held",
+				},
+			},
+			signal(),
+		),
+	).resolves.toMatchObject({
+		kind: "result",
+		result: { isError: true, content: [{ type: "text", text: APPROVAL_AUTHORIZATION_CHANGED }] },
+	})
+	expect(execute).not.toHaveBeenCalled()
 })
 
 it("returns a denial and discards answers to interrupted calls", async () => {

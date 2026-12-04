@@ -580,6 +580,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"This verifies internal dispatch and literal/hostname URL validation; owner browser authorization and connection-time DNS egress policy remain separate.",
 	},
 	{
+		id: "oauth-approval-generation",
+		group: "api",
+		file: suite.oauthDispatch,
+		promise:
+			"Keep a reviewed OAuth authorization through token refresh and refuse it after explicit reconnect",
+		surfaces: [],
+		boundary:
+			"Production credential resolver, private SQLite grants, local MCP transport, and independently observed OpenAPI dispatch. An expired grant refreshes under its original authorization. Explicit reconnection blocks earlier approvals before any request.",
+	},
+	{
 		id: "oauth-lifecycle-proof",
 		group: "domain",
 		file: suite.oauthProof,

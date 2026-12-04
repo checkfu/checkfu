@@ -1,5 +1,17 @@
 import { credentialBinding, matchesBinding } from "@checkfu/sdk/CredentialTarget"
+import * as Schema from "effect/Schema"
 import type { HeldSecret, SecretCustody } from "./SecretCustody.ts"
+
+export const APPROVAL_AUTHORIZATION_CHANGED =
+	"The authorization has changed. Request a new approval before calling this tool."
+
+export const ToolAuthorization = Schema.Struct({
+	vaultId: Schema.String,
+	credentialId: Schema.String,
+	url: Schema.String,
+	generation: Schema.String,
+})
+export type ToolAuthorization = typeof ToolAuthorization.Type
 
 export interface CredentialLease {
 	readonly held: HeldSecret
@@ -13,6 +25,7 @@ export type CredentialResolver = (
 	credentialId: string,
 	url: string,
 	signal?: AbortSignal,
+	expectedAuthorization?: string,
 ) => Promise<CredentialResolution>
 
 export const staticCredential = (

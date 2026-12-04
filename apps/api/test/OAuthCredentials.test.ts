@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import * as Schema from "effect/Schema"
+import { APPROVAL_AUTHORIZATION_CHANGED } from "../src/Connection/CredentialResolver.ts"
 import { makeOAuthCredentials } from "../src/Connection/OAuthCredentials.ts"
 import { makeOAuthGrantStore } from "../src/Connection/OAuthGrantStore.ts"
 import { makeSecretCustody } from "../src/Connection/SecretCustody.ts"
@@ -107,6 +108,81 @@ const fixture = (
 	const credentials = makeOAuthCredentials(custody, grants, settings)
 	return { db, custody, grants, credentials, settings, sent, retained, epoch }
 }
+
+it(
+	"preserves approval identity during OAuth refresh and refuses it after authorization replacement",
+	{ tags: ["acceptance", "oauth-approval-generation"] },
+	async () => {
+		const f = fixture()
+		const upstream = await startScriptedMcpServer()
+		closing.push(() => upstream.close())
+		const vault = makeVaultMcp(
+			f.custody,
+			(input, init) => fetch(new Request(upstream.url, new Request(input, init))),
+			f.credentials.resolve,
+		)
+		closing.push(() => vault.drop())
+		// A grant written before authorization identities existed is still readable and gets one on discovery.
+		f.db.sql.exec(
+			"UPDATE oauth_grants SET grant = json_remove(grant, '$.authorization') WHERE credential_id = ?",
+			credential,
+		)
+		const originalAuthorization = f.credentials.authorization(credential)
+		if (originalAuthorization === null) {
+			throw new Error("Expected the original authorization.")
+		}
+		const echo = { name: "echo", description: "Echo text.", inputSchema: { type: "object" } }
+		const call = (id: string, authorization: string) =>
+			vault.call(credential, "session", server, echo, { text: id }, id, authorization)
+		expect(await call("automatic-refresh", originalAuthorization)).toMatchObject({ ok: true })
+		expect(f.sent).toHaveLength(1)
+		expect(f.credentials.authorization(credential)).toBe(originalAuthorization)
+		expect(upstream.authorizations.at(-1)).toBe(`Bearer ${reply.access_token}`)
+
+		const epoch = f.grants.beginAuthorization(credential, profile)
+		if (epoch === null) {
+			throw new Error("Expected an explicit reauthorization.")
+		}
+		expect(
+			f.grants.commitAuthorization(credential, epoch, {
+				...original,
+				access_token: "private-reconnected-access",
+				expires_at: 3000,
+			}),
+		).toBe(true)
+		const newAuthorization = f.credentials.authorization(credential)
+		if (newAuthorization === null) {
+			throw new Error("Expected the replacement authorization.")
+		}
+		expect(newAuthorization).not.toBe(originalAuthorization)
+
+		const before = upstream.methods.length
+		const refusal = { ok: false, message: APPROVAL_AUTHORIZATION_CHANGED }
+		expect(await call("stale-approval", originalAuthorization)).toMatchObject(refusal)
+		expect(upstream.methods).toHaveLength(before)
+		expect(f.sent).toHaveLength(1)
+		expect(await call("fresh-approval", newAuthorization)).toMatchObject({ ok: true })
+		expect(upstream.methods.slice(before).filter((method) => method === "tools/call")).toEqual([
+			"tools/call",
+		])
+		expect(upstream.authorizations.at(-1)).toBe("Bearer private-reconnected-access")
+
+		const writes: Array<string | null> = []
+		const api = makeVaultApi(
+			f.custody,
+			async (input, init) => {
+				writes.push(new Request(input, init).headers.get("authorization"))
+				return new Response("Created")
+			},
+			f.credentials.resolve,
+		)
+		const write = { method: "POST", url: server, headers: [] }
+		expect(await api(credential, write, undefined, originalAuthorization)).toMatchObject(refusal)
+		expect(writes).toEqual([])
+		expect(await api(credential, write, undefined, newAuthorization)).toMatchObject({ ok: true })
+		expect(writes).toEqual(["Bearer private-reconnected-access"])
+	},
+)
 
 describe(
 	"managed OAuth credentials at request dispatch",

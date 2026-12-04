@@ -104,7 +104,12 @@ const session = (options: {
 		kv: { get: (key) => kv.get(key), put: (key, value) => kv.set(key, value) },
 		vaults,
 		admittedTurn: () => 1,
-		agentTools: () => options.tools ?? [toolset()],
+		agentTools: () =>
+			(options.tools ?? [toolset()]).map((tool) =>
+				options.credential !== undefined && tool.default_config === undefined
+					? { ...tool, default_config: { permission_policy: { type: "always_allow" } } }
+					: tool,
+			),
 		fetch: async (input: RequestInfo | URL) => {
 			const request = new Request(input)
 			fetched.push(request)

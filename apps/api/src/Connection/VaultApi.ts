@@ -45,6 +45,7 @@ export const makeVaultApi = (
 		credentialId: string,
 		request: ApiRequest,
 		signal?: AbortSignal,
+		expectedAuthorization?: string,
 	): Promise<Schema.Json> => {
 		if (signal?.aborted === true) {
 			return { ok: false, message: "The API request was interrupted." } satisfies ApiAnswer
@@ -72,7 +73,7 @@ export const makeVaultApi = (
 			return { ok: false, message: "The API request could not be built." } satisfies ApiAnswer
 		}
 		try {
-			const answered = await credentialed(outgoing, "text")
+			const answered = await credentialed(outgoing, "text", expectedAuthorization)
 			if ("refused" in answered) {
 				return answered.status === 502
 					? uncertainApiAnswer(request.method, answered.refused)

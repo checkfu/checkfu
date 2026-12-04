@@ -223,6 +223,8 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 									},
 									vaults: vaultsOver(
 										(vault) => ({
+											toolAuthorization: (credential) =>
+												run(workspace.toolAuthorization(vault, credential)),
 											mcpList: (...args) => run(workspace.mcpList(vault, ...args)),
 											mcpCall: (...args) => run(workspace.mcpCall(vault, ...args)),
 											mcpCancel: (...args) => run(workspace.mcpCancel(vault, ...args)),

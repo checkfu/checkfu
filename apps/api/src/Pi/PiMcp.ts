@@ -1,14 +1,14 @@
 import type { AgentTool, McpServerBinding } from "@checkfu/domain/Mcp/McpServers"
 import { truncateText } from "@checkfu/domain/Session/TextBounds"
-import type { McpToolOf } from "@checkfu/domain/Session/ToolEventBounds"
 import { isJsonValue } from "@earendil-works/chord/json"
 import type { Extension, ToolRegistration } from "@earendil-works/pi-durable"
 import * as Schema from "effect/Schema"
+import type { ToolAuthorization } from "../Connection/CredentialResolver.ts"
 import { prepareMcpToolResult } from "../Harness/McpToolResult.ts"
 import type { ToolResultFile } from "../Workspace/ToolResultFiles.ts"
 import { MAX_TOOL_LIST_BYTES, McpToolDescriptors } from "./PiMcpTypes.ts"
 import type { McpCallOutcome, McpListOutcome, McpToolDescriptor } from "./PiMcpTypes.ts"
-import { mcpPermission } from "./PiActions.ts"
+import { ACTION_MEMO, actionAuthorization, mcpPermission } from "./PiActions.ts"
 import type { Permission } from "./PiActions.ts"
 import { assignToolNames } from "./PiToolNames.ts"
 import type { ToolNames } from "./PiToolNames.ts"
@@ -104,6 +104,7 @@ const catalogBytes = (
 export interface McpServerEntry {
 	readonly binding: McpServerBinding
 	readonly tools: McpServerTools
+	readonly authorization?: ToolAuthorization | null
 	readonly kind?: McpServerKind
 }
 
@@ -140,20 +141,21 @@ export interface McpRegistered {
 	readonly tool: McpToolDescriptor
 	readonly names: ToolNames
 	readonly permission: Permission
+	readonly authorization?: ToolAuthorization | null
 }
 
 export const mcpRegistry = (
-	servers: ReadonlyArray<{ readonly binding: McpServerBinding; readonly tools: McpServerTools }>,
+	servers: ReadonlyArray<McpServerEntry>,
 	agentTools: ReadonlyArray<AgentTool> = [],
 ) => {
-	const offered = servers.flatMap(({ binding, tools }) => {
+	const offered = servers.flatMap(({ binding, tools, authorization }) => {
 		if (tools.status !== "listed") {
 			return []
 		}
 		const prefix = mcpToolPrefix(binding.name)
 		return tools.tools.flatMap((tool) => {
 			const permission = mcpPermission(agentTools, binding.name, tool)
-			return permission === null ? [] : [{ binding, tool, prefix, permission }]
+			return permission === null ? [] : [{ binding, tool, prefix, permission, authorization }]
 		})
 	})
 	const offeredAs = new Map<string, Map<string, (typeof offered)[number]>>()
@@ -178,10 +180,11 @@ export const mcpRegistry = (
 				tool: entry.tool,
 				names,
 				permission: entry.permission,
+				...(entry.authorization === undefined ? {} : { authorization: entry.authorization }),
 			})
 		}
 	}
-	const toolOf: McpToolOf = (name) => {
+	const toolOf = (name: string) => {
 		const registered = byName.get(name)
 		return registered === undefined
 			? undefined
@@ -189,6 +192,9 @@ export const mcpRegistry = (
 					server: registered.binding.name,
 					tool: registered.names.public,
 					permission: registered.permission,
+					...(registered.authorization === undefined
+						? {}
+						: { authorization: registered.authorization }),
 				}
 	}
 	return { byName, toolOf }
@@ -203,6 +209,7 @@ export type McpDispatch = (
 	tool: McpToolDescriptor,
 	args: Schema.JsonObject,
 	signal: AbortSignal | undefined,
+	authorization?: ToolAuthorization | null,
 ) => Promise<McpCallOutcome>
 
 export interface McpResultWorkspace {
@@ -225,7 +232,7 @@ export const mcpExtension = (
 ): Extension => {
 	const { host } = new URL(binding.url)
 	const registrations: Array<ToolRegistration> = []
-	for (const [name, { binding: owner, tool }] of registry.byName) {
+	for (const [name, { binding: owner, tool, permission }] of registry.byName) {
 		if (owner.name !== binding.name) {
 			continue
 		}
@@ -245,7 +252,17 @@ export const mcpExtension = (
 			execute: async (args, api, context) => {
 				const turn = workspace?.admittedTurn()
 				const signal = context.abortSignal
-				const outcome = await dispatch(binding, tool, isJsonObject(args) ? args : {}, signal)
+				const approved =
+					permission === "ask" && binding.credential_id !== null
+						? (actionAuthorization(await api.memo(ACTION_MEMO, context)) ?? null)
+						: undefined
+				const outcome = await dispatch(
+					binding,
+					tool,
+					isJsonObject(args) ? args : {},
+					signal,
+					...(approved === undefined ? [] : [approved]),
+				)
 				if (!outcome.ok) {
 					return { output: [{ type: "text" as const, text: outcome.message }], isError: true }
 				}

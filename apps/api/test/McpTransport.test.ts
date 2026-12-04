@@ -28,6 +28,13 @@ import { startFakeMcpServer } from "./workerd/FakeMcpServer.ts"
 import { exactToken, makeCustodyDatabase } from "./helpers/CustodyDatabase.ts"
 import { startScriptedMcpServer } from "./workerd/ScriptedMcpServer.ts"
 
+const allowMcp = (mcp_server_name: string) =>
+	({
+		type: "mcp_toolset",
+		mcp_server_name,
+		default_config: { permission_policy: { type: "always_allow" } },
+	}) as const
+
 const TOKEN = "tok/live+SECRET&do not=leak"
 const URL_ = "https://docs.mcp.example/mcp"
 
@@ -316,7 +323,7 @@ describe("A vault speaking MCP", () => {
 		const vault = makeVaultMcp(custodyOf({ cred_1: { target: server.url, token: TOKEN } }))
 		const binding = { name: "docs", url: server.url, credential_id: "cred_1", vault_id: "vault_1" }
 		const tools = { status: "listed" as const, tools: [echo] }
-		const registry = mcpRegistry([{ binding, tools }])
+		const registry = mcpRegistry([{ binding, tools }], [allowMcp(binding.name)])
 		const [registration] =
 			mcpExtension(binding, tools, registry, async () => {
 				const outcome = asCall(await vault.call("cred_1", "s", server.url, echo, {}, callId()))
@@ -583,6 +590,7 @@ describe("A session's MCP servers", () => {
 		),
 	) => {
 		const vaultsAsked: Array<string> = []
+		let toolsets: ReadonlyArray<ReturnType<typeof allowMcp>> = [allowMcp("docs")]
 		const mcp = makeSessionMcp({
 			kv: { get: (key) => kv.get(key), put: (key, value) => kv.set(key, value) },
 			vaults: vaultsOver(
@@ -599,7 +607,7 @@ describe("A session's MCP servers", () => {
 				async () => "held",
 			),
 			admittedTurn: () => state.turn,
-			agentTools: () => [],
+			agentTools: () => toolsets,
 		})
 		const call = async (name: string, args: Schema.JsonObject, signal?: AbortSignal) => {
 			const tool = mcp
@@ -612,7 +620,14 @@ describe("A session's MCP servers", () => {
 		const describe = (server: string): string =>
 			mcp.extensions().find((extension) => extension.namespace?.name === server)?.namespace
 				?.description ?? ""
-		return { mcp, call, describe, kv, state, vaultsAsked }
+		const publish: SessionMcp["publish"] = (turn, input) => {
+			if (!mcp.publish(turn, input)) {
+				return false
+			}
+			toolsets = input.servers.map(({ name }) => allowMcp(name))
+			return true
+		}
+		return { mcp: { ...mcp, publish }, call, describe, kv, state, vaultsAsked }
 	}
 	it.each([
 		["ended", MCP_CREDENTIAL_ENDED],
@@ -717,7 +732,7 @@ describe("A session's MCP servers", () => {
 				kv: { get: (key) => stored.get(key), put: (key, value) => stored.set(key, value) },
 				now: () => clock,
 				admittedTurn: () => currentTurn,
-				agentTools: () => [],
+				agentTools: () => [allowMcp("docs")],
 				vaults: {
 					api: async () => ({ ok: false, message: "unexpected API call" }),
 					list: async () => {
@@ -788,6 +803,42 @@ describe("A session's MCP servers", () => {
 		await admit(9, "cred_rotated")
 		expect(attempts).toBe(attemptsAfterRefusal + 1)
 		expect(offered()[0]?.name).toBe("mcp__docs__echo")
+	})
+
+	it("refreshes a cached catalog only after its bound authorization changes", async () => {
+		const kv = new Map<string, string>()
+		let admittedTurn = 1
+		let generation = "original"
+		const requests: Array<string | undefined> = []
+		const binding = { name: "docs", url: URL_, credential_id: "cred_1", vault_id: "vlt_1" }
+		const mcp = makeSessionMcp({
+			kv: { get: (key) => kv.get(key), put: (key, value) => kv.set(key, value) },
+			now: () => 0,
+			admittedTurn: () => admittedTurn,
+			agentTools: () => [],
+			vaults: {
+				authorization: async () => generation,
+				list: async (_vault, _credential, _url, _limit, _signal, expected) => {
+					requests.push(expected)
+					return { ok: true, tools: [{ ...echo, name: generation }] }
+				},
+				call: async () => ({ ok: false, message: "Unexpected tool call" }),
+				api: async () => ({ ok: false, message: "Unexpected API call" }),
+			},
+		})
+		const admit = async (number: number) => {
+			admittedTurn = number
+			await prepare(mcp, turn([binding]), number)
+			return mcp
+				.managedTools()
+				.map(({ publicName, authorization }) => [publicName, authorization?.generation])
+		}
+		expect(await admit(1)).toEqual([["original", "original"]])
+		expect(await admit(2)).toEqual([["original", "original"]])
+		expect(requests).toEqual(["original"])
+		generation = "replacement"
+		expect(await admit(3)).toEqual([["replacement", "replacement"]])
+		expect(requests).toEqual(["original", "replacement"])
 	})
 
 	it("bounds the listing failure shown in a tool namespace", async () => {
@@ -1079,7 +1130,7 @@ describe("A session's MCP servers", () => {
 			kv: { get: (key) => kv.get(key), put: (key, value) => kv.set(key, value) },
 			vaults,
 			admittedTurn: () => state.turn,
-			agentTools: () => [],
+			agentTools: () => [allowMcp("docs")],
 		})
 		const binding = { name: "docs", url: URL_, credential_id: "cred_1", vault_id: "vlt_1" }
 		const limited = (allowed_hosts: ReadonlyArray<string>): EnvironmentNetworking => ({
