@@ -97,7 +97,10 @@ import {
 } from "@checkfu/domain/Session/AdmitSession.command"
 import { AgentId } from "@checkfu/domain/Agent/Agent.id"
 import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
+import { Session } from "@checkfu/domain/Session/Session.aggregate"
+import type { SessionId } from "@checkfu/domain/Session/Session.id"
 import { MAX_MESSAGE_TEXT_LENGTH, MessageText } from "@checkfu/domain/Session/SessionTypes"
+import { SessionView } from "@checkfu/domain/Session/SessionView.view"
 import {
 	AutomationSessionInputs,
 	NO_SESSION_INPUTS,
@@ -129,6 +132,7 @@ import { CheckfuApi } from "./Api.ts"
 import type {
 	Automation as AutomationResource,
 	AutomationRun,
+	AutomationRunFirstTurn,
 	CreateAutomationBody,
 	TestAutomationBody,
 	UpdateAutomationBody,
@@ -618,6 +622,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		const controls = yield* AutomationRunControl
 		const readProgress = yield* makeAutomationRunProgressReader
 		const feedback = yield* AutomationDecisionFeedback
+		const sessions = yield* SessionView
 		const list = yield* makeLister
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
@@ -696,6 +701,54 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				return state
 			})
 
+		const firstTurn = Effect.fnUntraced(function* (id: SessionId) {
+			const {
+				entries: [latest],
+			} = yield* sessions.list(Session.ref(id), {
+				order: "desc",
+				take: 1,
+				where: {
+					OR: [
+						{ _tag: "session.status_running", turn: 1 },
+						{ _tag: "session.status_idle", turn: 1 },
+						{ _tag: "session.status_terminated", running_turn: 1 },
+					],
+				},
+			})
+			if (latest === undefined) {
+				return undefined
+			}
+			const { event, envelope } = latest
+			const source = { event_seq: envelope.seq, updated_at: envelope.at }
+			switch (event._tag) {
+				case "session.status_running":
+					return {
+						...source,
+						status: "running",
+						stop_reason: null,
+					} satisfies AutomationRunFirstTurn
+				case "session.status_terminated":
+					return {
+						...source,
+						status: "terminated",
+						stop_reason: null,
+					} satisfies AutomationRunFirstTurn
+				case "session.status_idle": {
+					const stop_reason =
+						event.interrupted_by_user === true ? "interrupted" : event.stop_reason.type
+					const status =
+						stop_reason === "end_turn"
+							? "completed"
+							: stop_reason === "interrupted" || stop_reason === "requires_action"
+								? stop_reason
+								: "failed"
+					return { ...source, status, stop_reason } satisfies AutomationRunFirstTurn
+				}
+				default:
+					return undefined
+			}
+		})
+
 		const findRun = (id: AutomationId, run: number) =>
 			Effect.gen(function* () {
 				const page = yield* automationRuns.list(Automation.ref(id), { where: { run }, take: 1 })
@@ -731,12 +784,14 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			entry: Parameters<typeof automationRunResource>[1],
 		) {
 			const run = automationRunResource(id, entry)
+			const first_turn = run.session_id === null ? undefined : yield* firstTurn(run.session_id)
+			const resource = first_turn === undefined ? run : { ...run, first_turn }
 			if (entry.event.steps !== "[]") {
-				return run
+				return resource
 			}
 			const progress = yield* controls.get(run.id)
 			const steps = yield* readProgress(run.id, progress.step_count ?? 0)
-			return { ...run, steps }
+			return { ...resource, steps }
 		})
 
 		const findRunById = Effect.fnUntraced(function* (

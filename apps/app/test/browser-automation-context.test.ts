@@ -241,18 +241,19 @@ it.skipIf(!required && !chrome)(
 										"/automations/" + automationId,
 									)
 									const documentStarted = await evaluate<number>("performance.timeOrigin")
-									await click("Refresh runs")
 									const session = "/sessions/" + sessionId
 									const run = (await owner.automations.runs.list(automationId)).data.find(
 										({ session_id }) => session_id === sessionId,
 									)
 									assert.ok(run)
+									expect(run.first_turn?.status).toBe("completed")
+									await click("Refresh runs")
 									const href = `${session}?from=${encodeURIComponent(`/automations/${automationId}/runs/${run.run}`)}`
 									await until(
 										() =>
 											evaluate<boolean>(`[...document.querySelectorAll('tr')].some(row => {
 												const link = row.querySelector('a[href="' + ${JSON.stringify(href)} + '"]');
-												if (!link || !row.innerText.includes(${JSON.stringify(trigger)}) || !row.innerText.includes('Started')) return false;
+												if (!link || !row.innerText.includes(${JSON.stringify(trigger)}) || !row.innerText.includes('Completed')) return false;
 												if (performance.timeOrigin !== ${JSON.stringify(documentStarted)}) return false;
 												link.click();
 												return true;

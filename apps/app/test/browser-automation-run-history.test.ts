@@ -165,7 +165,7 @@ it.skipIf(!required && !chrome)(
 								const choose = async (status: string) => {
 									expect(
 										await evaluate<boolean>(`(() => {
-										const filter = document.querySelector('select[aria-label="Run status"]')
+										const filter = document.querySelector('select[aria-label="Filter by Session start"]')
 										if (!filter) return false
 										filter.value = ${JSON.stringify(status)}
 										filter.dispatchEvent(new Event("change", { bubbles: true }))
@@ -221,7 +221,7 @@ it.skipIf(!required && !chrome)(
 									until(
 										() =>
 											evaluate<boolean>(`location.pathname + location.search === ${JSON.stringify(href)}
-											&& document.querySelector('select[aria-label="Run status"]')?.value === ${JSON.stringify(status)}`),
+											&& document.querySelector('select[aria-label="Filter by Session start"]')?.value === ${JSON.stringify(status)}`),
 										`the ${status} run filter at ${href}`,
 									)
 								await send("Page.navigate", { url: origin + runPath(first.run) })
@@ -247,7 +247,7 @@ it.skipIf(!required && !chrome)(
 									{
 										run: `#${failed.run}`,
 										session: null,
-										status: "Failed",
+										status: "Failed to start",
 										detail: failed.error?.message,
 									},
 								])
@@ -511,8 +511,11 @@ it.skipIf(!required && !chrome)(
 			const path = `/automations/${automation.id}/runs/${run.run}`
 			const filteredRun = `${path}?runs=started`
 			let statusReads = 0
+			let resultReads = 0
+			let firstRunResponse: Response | undefined
+			let returnFirstRunResponse = false
 			const statusStreams: Array<URLSearchParams> = []
-			const forward: typeof fetch = (input, init) => {
+			const forward: typeof fetch = async (input, init) => {
 				const request = new Request(input, init)
 				const { pathname, search, searchParams } = new URL(request.url)
 				if (pathname === `/v1/sessions/${session}/events` && searchParams.get("limit") === "1") {
@@ -521,6 +524,13 @@ it.skipIf(!required && !chrome)(
 				if (pathname === `/v1/sessions/${session}/events/stream`) {
 					statusStreams.push(searchParams)
 				}
+				if (pathname === `/v1${path}` && request.method === "GET") {
+					resultReads += 1
+					if (returnFirstRunResponse && firstRunResponse !== undefined) {
+						returnFirstRunResponse = false
+						return firstRunResponse.clone()
+					}
+				}
 				return fetch(new Request(fixture.baseUrl + pathname + search, request))
 			}
 			await withDashboard(
@@ -528,6 +538,15 @@ it.skipIf(!required && !chrome)(
 				(origin) =>
 					withChrome(chrome, async (browser) => {
 						const { evaluate, send } = browser
+						const seeResult = (text: string) =>
+							until(
+								() =>
+									evaluate<boolean>(
+										`document.querySelector('[aria-label="Automation result"]')?.textContent.trim() === ${JSON.stringify(text)}`,
+									),
+								"the original Automation result " + text,
+								25_000,
+							)
 						const seeStatus = (text: string) =>
 							until(
 								() =>
@@ -541,6 +560,13 @@ it.skipIf(!required && !chrome)(
 						await enterDashboardKey(browser, WORKERD_API_KEY)
 						await evaluate("document.querySelector('button[type=submit]').click()")
 						await seeStatus("Running")
+						await seeResult("Running")
+						firstRunResponse = await fetch(`${fixture.baseUrl}/v1${path}`, {
+							headers: { authorization: `Bearer ${WORKERD_API_KEY}` },
+						})
+						expect(await firstRunResponse.clone().json()).toMatchObject({
+							first_turn: { status: "running" },
+						})
 						const page = await evaluate<number>("performance.timeOrigin")
 						fixture.requestTool()
 						const call = await until(async () => {
@@ -549,6 +575,7 @@ it.skipIf(!required && !chrome)(
 						}, "the saved custom tool request")
 						assert.ok(call.tool_use_id)
 						await seeStatus("Waiting for input")
+						await seeResult("Needs input")
 						await owner.sessions.events.send(session, {
 							events: [
 								{
@@ -565,6 +592,9 @@ it.skipIf(!required && !chrome)(
 							(state) => state.status === "idle" && state.turn === 1,
 						)
 						await seeStatus("Idle")
+						await seeResult("Completed")
+						const readsAtCompletion = resultReads
+						expect(readsAtCompletion).toBeGreaterThan(1)
 						expect(await evaluate<number>("performance.timeOrigin")).toBe(page)
 						expect(await evaluate<string>("location.pathname")).toBe(path)
 						const events = await fixture.listAllEvents(session)
@@ -599,6 +629,7 @@ it.skipIf(!required && !chrome)(
 							"the exact later turn issue on the original run page without refreshing",
 						)
 						await seeStatus("Idle")
+						await seeResult("Completed")
 						expect(await evaluate<number>("performance.timeOrigin")).toBe(page)
 						const firstStart = events.find(
 							(event) => event.type === "session.status_running" && event.turn === 1,
@@ -608,6 +639,7 @@ it.skipIf(!required && !chrome)(
 							[["after", String(firstStart.seq)]],
 						])
 						expect(statusReads).toBe(1)
+						expect(resultReads).toBe(readsAtCompletion)
 						const failure = failedTurn.find(
 							(event) =>
 								event.type === "session.error" && event.error.retry_status.type === "exhausted",
@@ -671,6 +703,97 @@ it.skipIf(!required && !chrome)(
 									`location.pathname + location.search === ${JSON.stringify(filteredRun)}`,
 								),
 							"the same Run with the original history filter",
+						)
+						assert.ok(firstRunResponse)
+						expect(await firstRunResponse.clone().json()).toMatchObject({
+							first_turn: { status: "running", event_seq: firstStart.seq },
+						})
+						returnFirstRunResponse = true
+						await send("Page.navigate", { url: origin + filteredRun })
+						await until(() => !returnFirstRunResponse, "the earlier Run reply to reach Chrome")
+						await seeStatus("Idle")
+						await seeResult("Completed")
+
+						const other = await owner.waitForPending(
+							await owner.automations.create(
+								{
+									name: "Check for Field Notes",
+									agent: fixture.agentId,
+									environment_id: fixture.environmentId,
+									initial_events: [
+										{ type: "user.message", content: [{ type: "text", text: unavailable }] },
+									],
+								},
+								{ idempotencyKey: "create-field-notes-run" },
+							),
+						)
+						const failedRun = await owner.automations.run(other.id, {
+							idempotencyKey: "start-field-notes-run",
+						})
+						assert.ok(failedRun.session_id)
+						const failedSession = failedRun.session_id
+						await fixture.waitForSession(
+							failedSession,
+							(state) => state.status === "idle" && state.turn === 1,
+						)
+						const failureEvent = (await fixture.listAllEvents(failedSession)).find(
+							(event) => event.type === "session.status_idle" && event.turn === 1,
+						)
+						assert.ok(failureEvent?.type === "session.status_idle")
+						expect(failureEvent.stop_reason?.type).toBe("retries_exhausted")
+						await owner.sessions.events.send(failedSession, {
+							events: [
+								{ type: "user.message", content: [{ type: "text", text: toolPauseExample.setup }] },
+							],
+						})
+						await fixture.waitForSession(
+							failedSession,
+							(state) => state.status === "idle" && state.turn === 2,
+						)
+						expect(
+							(await fixture.listAllEvents(failedSession)).some(
+								(event) =>
+									event.type === "agent.message" &&
+									event.content?.some(({ text }) => text === toolPauseExample.setupReply),
+							),
+						).toBe(true)
+						const recorded = await owner.automations.runs.retrieve(other.id, failedRun.run)
+						expect(recorded.first_turn).toMatchObject({
+							status: "failed",
+							stop_reason: "retries_exhausted",
+							event_seq: failureEvent.seq,
+						})
+						await send("Page.navigate", { url: `${origin}/automations/${other.id}?runs=started` })
+						await until(
+							() =>
+								evaluate<boolean>(`(() => {
+								const row = document.querySelector('[aria-label="Runs"] tbody tr');
+								const runLink = row?.querySelector('a');
+								if (row?.cells[2]?.textContent.trim() !== 'Failed' || !runLink) return false;
+								runLink.click();
+								return true;
+							})()`),
+							"the failed original task in the filtered history after the follow-up succeeded",
+						)
+						await seeResult("Failed")
+						await seeStatus("Idle")
+						expect(await issue()).toBeNull()
+						await until(
+							() =>
+								evaluate<boolean>(`(() => {
+								const link = [...document.querySelectorAll('main a')].find((item) => item.textContent === 'Failed after retries');
+								if (!link || new URL(link.href).searchParams.get('turn') !== '1') return false;
+								link.click();
+								return true;
+							})()`),
+							"the result link to the original failed turn",
+						)
+						await until(
+							() =>
+								evaluate<boolean>(
+									`document.querySelector('[aria-label="Turn 1 activity"]')?.contains(document.activeElement) === true`,
+								),
+							"activity focused on the original failed turn",
 						)
 					}),
 				WORKERD_API_KEY,

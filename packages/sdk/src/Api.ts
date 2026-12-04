@@ -127,6 +127,7 @@ import {
 	MAX_SESSION_INITIAL_EVENTS,
 	CancelledEventIds,
 	RequiresActionStopReason,
+	IdleStopReason,
 	StopReason,
 	ToolConfirmationResult,
 	GitHubRepositoryResource,
@@ -1488,6 +1489,21 @@ export const AutomationResource = Schema.Struct({
 })
 export type Automation = typeof AutomationResource.Type
 
+export const AutomationRunFirstTurn = Schema.Struct({
+	status: Schema.Literals([
+		"running",
+		"requires_action",
+		"completed",
+		"failed",
+		"interrupted",
+		"terminated",
+	]),
+	stop_reason: Schema.NullOr(IdleStopReason.fields.type),
+	event_seq: PositiveInt,
+	updated_at: Schema.DateTimeUtc,
+})
+export type AutomationRunFirstTurn = typeof AutomationRunFirstTurn.Type
+
 export const AutomationRunResource = Schema.Struct({
 	id: ResourceId,
 	type: Schema.Literal("automation_run"),
@@ -1526,6 +1542,12 @@ export const AutomationRunResource = Schema.Struct({
 	parent_run_id: Schema.optionalKey(ResourceId),
 	result: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(MAX_AUTOMATION_RESULT_LENGTH))),
 	error: Schema.NullOr(AutomationRunError),
+	first_turn: Schema.optionalKey(
+		AutomationRunFirstTurn.annotate({
+			description:
+				"Latest recorded state of the run's original task. Later Session turns do not change it.",
+		}),
+	),
 	created_at: Schema.DateTimeUtc,
 })
 export type AutomationRun = typeof AutomationRunResource.Type

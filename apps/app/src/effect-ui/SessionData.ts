@@ -105,10 +105,9 @@ export const RunSessionActivity = Schema.Struct({
 	seq: Schema.Int,
 	status: RunSessionStatus,
 	captureTurn: Schema.Int,
-	settledTurn: Schema.optionalKey(Schema.Int),
 	issue: Schema.optionalKey(Schema.Struct({ turn: Schema.Int, reason: Schema.String })),
 })
-const stopIssue = {
+export const runSessionStopIssue = {
 	end_turn: null,
 	interrupted: "Interrupted",
 	retries_exhausted: "Failed after retries",
@@ -125,12 +124,14 @@ export const runSessionActivityOf = (
 			return { seq: event.seq, status: "running", captureTurn: 0 }
 		case "session.status_idle": {
 			const reason = event.stop_reason.type
-			const issue = event.stop_details?.type === "refusal" ? stopIssue.refusal : stopIssue[reason]
+			const issue =
+				event.stop_details?.type === "refusal"
+					? runSessionStopIssue.refusal
+					: runSessionStopIssue[reason]
 			return {
 				seq: event.seq,
 				status: reason === "requires_action" ? "waiting" : "idle",
 				captureTurn: captureTurnOf(event) ?? 0,
-				settledTurn: event.turn,
 				...(issue === null ? {} : { issue: { turn: event.turn, reason: issue } }),
 			}
 		}
@@ -183,12 +184,12 @@ const hasUnconfirmedOutcome = async (
 	settled: { readonly seq: number; readonly turn: number },
 	signal: AbortSignal,
 ): Promise<boolean> => {
-	let page: string | null = null
+	let page: string | null = String(settled.seq)
 	do {
 		const result: typeof EventPage.Type = await apiRequest("sessions.events.list", {
 			path: { session_id: sessionId },
 			query: {
-				...(page === null ? {} : { page }),
+				page,
 				order: "desc",
 				types: ["session.status_idle", "agent.mcp_tool_result", "agent.tool_result"],
 			},

@@ -62,6 +62,7 @@ const operations = {
 	cancelWorkflow: () => client.automationRuns.cancel(input.id),
 	replayWorkflow: () =>
 		client.automationRuns.rerun(input.id, { start: input.start }, { idempotencyKey: input.key }),
+	automationRun: () => client.automationRuns.retrieve(input.id),
 	createInboundBinding: () => client.inboundBindings.create(input),
 	setInboundSigningSecret: async () => {
 		const request = client.inboundBindings.setSigningSecret(input.id, {

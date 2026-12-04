@@ -1,0 +1,7 @@
+{
+	"before": "d1dd3b194978c28c88a2e6b354b5ae698fd19470873d13f4a76f2fc9aceb9a90",
+	"after": "b1f9467283daa4351eb2b5a327265bc1a1090744b053ac48137c3054f22f7685",
+	"change": "Expose Automation workflow graphs, native triggers, run controls, input delivery and replay, step paths, and the explicit workflow outcome alongside the existing first-turn receipt for runs that open a Session.",
+	"compatibility": "Bodyless runs keep the started receipt and its optional first_turn. The original turn remains tied to its Session event sequence across later turns and archival. Workflow paths ending without a Session report their workflow result under the expanded run status and keep any child Sessions in their step records.",
+	"evidence": "The API checks all four recorded run read routes against the original Session journal and independently exercises workflow path, approval, replay, and cancellation. The production dashboard covers a later Session turn, workflow paths, and keyboard approval. Native Workerd journeys exercise the generated SDK, installed CLI and MCP, YAML Apply, signed triggers, and durable restart."
+}
