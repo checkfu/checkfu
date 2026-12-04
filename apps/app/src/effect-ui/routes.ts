@@ -3,7 +3,7 @@ import { Schema } from "effect"
 
 const optionalText = Schema.optional(Schema.String)
 const optionalTextKey = Schema.optionalKey(Schema.String)
-export const artifactSetupSearch = {
+const artifactSetupSearch = {
 	artifact: optionalTextKey,
 	artifact_version: optionalTextKey,
 	artifact_use: optionalTextKey,
