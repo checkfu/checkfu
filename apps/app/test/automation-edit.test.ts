@@ -996,26 +996,33 @@ it("refuses to archive an automation when the API omits its revision", async () 
 it("refuses to archive a changed automation until the operator sees its new revision", async () => {
 	const archive = `${endpoint}/archive`
 	let current = { ...automation, name: "Review the new schedule", revision: 2 }
-	let reviewed = false
+	let updated = false
 	const sent = stubApi(({ method, path }) => {
 		if (method === "POST" && path.startsWith(archive)) {
 			if (path !== `${archive}?revision=2`) {
-				reviewed = true
 				return conflict
 			}
 			current = { ...current, status: "archived", archived_at: automation.created_at }
 			return { body: current }
 		}
-		return { body: path === endpoint ? (reviewed ? current : automation) : emptyPage }
+		return { body: path === endpoint ? (updated ? current : automation) : emptyPage }
 	})
 	const page = await openAutomation()
 	try {
 		const archives = () => sent.filter(({ method }) => method === "POST").map(({ path }) => path)
 		await click(button(page.container, "Archive"))
-		await waitFor(() => expect(page.container.textContent).toContain("The automation changed."))
-		expect(page.container.textContent).toContain("Review the new schedule")
+		expect(archives()).toEqual([])
+		updated = true
+		await refreshFromVisibility()
+		await waitFor(() => expect(page.container.textContent).toContain("Review the new schedule"))
+		expect(page.container.textContent).toContain(`Archive ${automation.name} (revision 1)?`)
+		await click(button(page.container, "Archive automation"))
+		await waitFor(() =>
+			expect(page.container.textContent).toContain("Review the latest revision before archiving."),
+		)
 		expect(archives()).toEqual([`${archive}?revision=1`])
 		await click(button(page.container, "Archive"))
+		await click(button(page.container, "Archive automation"))
 		await waitFor(() =>
 			expect(page.container.textContent).toContain("Inputs saved for this archived Automation."),
 		)
