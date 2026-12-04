@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { projectLockfileName } from "@checkfu/authoring/lockfile"
 import { Checkfu } from "@checkfu/sdk"
 import { strFromU8, unzipSync } from "fflate"
@@ -15,9 +15,28 @@ import { withDashboard } from "./helpers/Dashboard.ts"
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
+const unpackProject = async (zip: string, project: string, file: string) => {
+	const archive = unzipSync(new Uint8Array(await readFile(zip)))
+	expect(Object.keys(archive).sort()).toEqual([file, projectLockfileName].sort())
+	const bytes = archive[file]
+	const lock = archive[projectLockfileName]
+	assert.ok(bytes && lock)
+	const definition = strFromU8(bytes)
+	expect(definition).not.toContain(TEST_API_KEY)
+	expect(strFromU8(lock)).not.toContain(TEST_API_KEY)
+	const path = join(project, file)
+	await mkdir(dirname(path), { recursive: true })
+	await writeFile(join(project, projectLockfileName), lock)
+	await writeFile(path, bytes)
+	return { definition, path }
+}
+
 it.skipIf(!required && !chrome)(
-	"opens a downloaded Automation project with the installed CLI and updates the original Automation",
-	{ timeout: 180_000, tags: ["acceptance", "browser-automation-export"] },
+	"applies downloaded Agent and Automation projects to their original saved resources with the installed CLI",
+	{
+		timeout: 180_000,
+		tags: ["acceptance", "browser-automation-export", "browser-agent-export-cli"],
+	},
 	async ({ signal, task }) => {
 		assert.ok(chrome)
 		const directory = await mkdtemp(join(tmpdir(), "automation-export-"))
@@ -32,6 +51,8 @@ it.skipIf(!required && !chrome)(
 				candidateIntegrity: installed.candidateIntegrity,
 			})
 			const owner = new Checkfu({ baseUrl: fixture.baseUrl, apiKey: TEST_API_KEY })
+			cleanup.unshift(() => owner.close())
+			const agent = await owner.agents.retrieve(fixture.agentId)
 			const original = await owner.waitForPending(
 				await owner.automations.create(
 					{
@@ -58,12 +79,31 @@ it.skipIf(!required && !chrome)(
 				(origin) =>
 					withChrome(chrome, async (browser) => {
 						const { send, evaluate } = browser
-						let downloaded = false
+						let completedDownloads = 0
 						const stopListening = browser.onDownloadProgress((params) => {
 							if (params["state"] === "completed") {
-								downloaded = true
+								completedDownloads++
 							}
 						})
+						const downloadProject = async (label: string) => {
+							const previous = completedDownloads
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+										const button = [...document.querySelectorAll('button')].find(
+											control => control.textContent === ${JSON.stringify(label)},
+										);
+										if (!button || button.disabled) return false;
+										button.click();
+										return true;
+									})()`),
+								label,
+							)
+							await until(
+								() => completedDownloads === previous + 1,
+								"the browser to finish the ZIP download",
+							)
+						}
 						try {
 							await send("Browser.setDownloadBehavior", {
 								behavior: "allow",
@@ -73,17 +113,7 @@ it.skipIf(!required && !chrome)(
 							await send("Page.navigate", { url: `${origin}/automations/${original.id}` })
 							await enterDashboardKey(browser, TEST_API_KEY)
 							await evaluate("document.querySelector('button[type=submit]').click()")
-							await until(
-								() =>
-									evaluate<boolean>(`(() => {
-									const button = [...document.querySelectorAll('button')].find((control) => control.textContent === 'Export as code');
-									if (!button || button.disabled) return false;
-									button.click();
-									return true;
-								})()`),
-								"an enabled export action",
-							)
-							await until(() => downloaded, "the browser to finish the ZIP download")
+							await downloadProject("Export as code")
 							await until(
 								() =>
 									evaluate<boolean>(`[...document.querySelectorAll('main [role="status"]')].some(
@@ -93,6 +123,8 @@ it.skipIf(!required && !chrome)(
 								"the CLI preview command after export",
 								5000,
 							)
+							await send("Page.navigate", { url: `${origin}/agents/${agent.id}` })
+							await downloadProject("Download project")
 						} finally {
 							stopListening()
 						}
@@ -100,19 +132,12 @@ it.skipIf(!required && !chrome)(
 				TEST_API_KEY,
 				fixture.baseUrl,
 			)
-			const archive = unzipSync(new Uint8Array(await readFile(join(directory, `${stem}.zip`))))
-			const file = `automations/${stem}.yaml`
-			expect(Object.keys(archive).sort()).toEqual([file, projectLockfileName].sort())
-			const definitionBytes = archive[file]
-			const lock = archive[projectLockfileName]
-			assert.ok(definitionBytes && lock)
-			const definition = strFromU8(definitionBytes)
-			expect(definition).not.toContain(TEST_API_KEY)
-			expect(strFromU8(lock)).not.toContain(TEST_API_KEY)
-			const project = join(directory, "project")
-			await mkdir(join(project, "automations"), { recursive: true })
-			await writeFile(join(project, projectLockfileName), lock)
-			await writeFile(join(project, file), definitionBytes)
+			const project = join(directory, "automation")
+			const { definition, path } = await unpackProject(
+				join(directory, `${stem}.zip`),
+				project,
+				`automations/${stem}.yaml`,
+			)
 
 			const { applyProject } = await installed.connect(
 				fixture.baseUrl,
@@ -127,7 +152,7 @@ it.skipIf(!required && !chrome)(
 			const updatedName = "Friday reading review"
 			expect(definition).toContain("name: Monthly reading review")
 			await writeFile(
-				join(project, file),
+				path,
 				definition.replace("name: Monthly reading review", `name: ${updatedName}`),
 			)
 			expect(await applyProject(project, "--dry-run")).toMatchObject([
@@ -146,6 +171,40 @@ it.skipIf(!required && !chrome)(
 			expect((await owner.automations.list()).data.map(({ id }) => id)).toEqual([original.id])
 			expect(await applyProject(project, "--dry-run")).toMatchObject([
 				{ action: "unchanged", id: original.id },
+			])
+			const agentProject = join(directory, "agent")
+			const exported = await unpackProject(
+				join(directory, "reading-list-helper.zip"),
+				agentProject,
+				"agents/reading-list-helper.md",
+			)
+			const nextAgentName = "Reading room catalog helper"
+			const originalAgentName = `name: ${agent.name}`
+			expect(await applyProject(agentProject, "--dry-run")).toMatchObject([
+				{ action: "unchanged", id: agent.id },
+			])
+			expect(exported.definition).toContain(originalAgentName)
+			await writeFile(
+				exported.path,
+				exported.definition.replace(originalAgentName, `name: ${nextAgentName}`),
+			)
+			expect(await applyProject(agentProject, "--dry-run")).toMatchObject([
+				{ action: "update", id: agent.id },
+			])
+			expect((await owner.agents.retrieve(agent.id)).version).toBe(agent.version)
+			expect(await applyProject(agentProject, "--yes")).toMatchObject([
+				{ action: "update", id: agent.id },
+			])
+			expect(await owner.agents.retrieve(agent.id)).toMatchObject({
+				name: nextAgentName,
+				version: agent.version + 1,
+				model: agent.model,
+				tools: agent.tools,
+			})
+			expect((await owner.agents.list()).data.map(({ id }) => id)).toEqual([agent.id])
+			expect((await readOriginal()).agent).toEqual(original.agent)
+			expect(await applyProject(agentProject, "--dry-run")).toMatchObject([
+				{ action: "unchanged", id: agent.id },
 			])
 		} finally {
 			await Promise.all(cleanup.map((close) => close()))
