@@ -32,7 +32,7 @@ const Automation = Schema.Struct({
 
 const Id = Schema.Struct({ id: Schema.String })
 const RunScope = Schema.optionalKey(Schema.String)
-type RunReadFailure = { readonly error: typeof CollectionError.Type; readonly retryable: boolean }
+type RunReadFailure = typeof CollectionError.Type & { readonly retryable: boolean }
 const RunHistory = Schema.Struct({ ...Id.fields, filter: RunHistoryFilter })
 const FirstTurn = Schema.Struct({
 	event_seq: Schema.Int,
@@ -140,7 +140,7 @@ export class GetAutomationRun extends Query.Service<GetAutomationRun>()(
 				return result
 			},
 			catch: (error): RunReadFailure => ({
-				error: collectionError(error),
+				...collectionError(error),
 				retryable: error instanceof ApiError && error.status === 503,
 			}),
 		})
@@ -148,11 +148,7 @@ export class GetAutomationRun extends Query.Service<GetAutomationRun>()(
 			failure.retryable
 				? Effect.sleep("250 millis").pipe(Effect.andThen(read))
 				: Effect.fail(failure)
-		return read.pipe(
-			Effect.catch(retryUnavailable),
-			Effect.catch(retryUnavailable),
-			Effect.mapError(({ error }) => error),
-		)
+		return read.pipe(Effect.catch(retryUnavailable), Effect.catch(retryUnavailable))
 	})
 }
 
