@@ -1,4 +1,4 @@
-import { SCRIPT_OUTPUT } from "../src/Workspace/WorkspacePaths.ts"
+import { SCRIPT_OUTPUT } from "../src/Workspace/WorkspacePolicy.ts"
 import { MAX_TOOL_INPUT_JSON_LENGTH } from "@checkfu/domain/Session/SessionTypes"
 import type { AssistantMessage, Api, Model, TranscriptContext } from "@earendil-works/pi-ai"
 import { CodemodeSandbox } from "@earendil-works/pi-codemode"

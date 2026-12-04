@@ -1,4 +1,4 @@
-import { SCRIPT_OUTPUT } from "../src/Workspace/WorkspacePaths.ts"
+import { SCRIPT_OUTPUT } from "../src/Workspace/WorkspacePolicy.ts"
 import type { OpenApiToolset } from "@checkfu/domain/Mcp/McpServers"
 import { resolveMcpServerCredentials } from "@checkfu/domain/Mcp/McpServers"
 import { describe, expect, it } from "@effect/vitest"

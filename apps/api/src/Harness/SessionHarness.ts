@@ -71,7 +71,7 @@ import type {
 	HarnessTurnRequest,
 } from "@checkfu/cloudflare-harnesses/session-protocol"
 import { HarnessCallFailed, HarnessLimits } from "../HarnessCall.ts"
-import { WORKSPACE_PROMPT } from "../Workspace/WorkspaceTools.ts"
+import { WORKSPACE_PROMPT } from "../Workspace/WorkspacePolicy.ts"
 import { allowedHostsOf } from "../Workspace/MachineEgress.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import type { RepositoryMount } from "../Workspace/WorkspaceShapes.ts"

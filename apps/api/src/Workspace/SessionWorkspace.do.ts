@@ -1,5 +1,5 @@
 import { toolResultFilePath } from "@checkfu/cloudflare-harnesses/workspace"
-import { SCRIPT_OUTPUT, WORKING_DIRECTORY } from "./WorkspacePaths.ts"
+import { SCRIPT_OUTPUT, WORKING_DIRECTORY } from "./WorkspacePolicy.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type { EnvironmentConfig } from "@checkfu/sdk/Schemas"
 import type { Workspace } from "@cloudflare/computer"

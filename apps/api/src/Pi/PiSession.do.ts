@@ -21,7 +21,7 @@ import { PROVIDER_CREDENTIAL_REGISTRY } from "../Connection/ProviderCredentialRe
 import { recordHarnessUsage } from "../Harness/HarnessUsage.ts"
 import { placedStub, placement } from "../Placement.ts"
 import { SessionWorkspace } from "../Workspace/SessionWorkspace.do.ts"
-import { SCRIPT_OUTPUT } from "../Workspace/WorkspacePaths.ts"
+import { SCRIPT_OUTPUT } from "../Workspace/WorkspacePolicy.ts"
 import { workspaceToolDeclarations } from "../Workspace/WorkspaceTools.ts"
 import { codemodeSandboxes } from "./PiCodemode.ts"
 import { toProviderRuntimeConfig } from "./PiModels.ts"

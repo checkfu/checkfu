@@ -1,16 +1,25 @@
-import { SESSION_OUTPUTS_PATH } from "./WorkspacePaths.ts"
-export { SESSION_OUTPUTS_PATH } from "./WorkspacePaths.ts"
+import {
+	MAX_OUTPUT_ENTRIES,
+	MAX_OUTPUT_FILES,
+	MAX_OUTPUT_FILE_BYTES,
+	MAX_OUTPUT_TOTAL_BYTES,
+	SESSION_OUTPUTS_PATH,
+} from "./WorkspacePolicy.ts"
+export {
+	MAX_OUTPUT_ENTRIES,
+	MAX_OUTPUT_FILES,
+	MAX_OUTPUT_FILE_BYTES,
+	MAX_OUTPUT_TOTAL_BYTES,
+	SESSION_OUTPUTS_PATH,
+} from "./WorkspacePolicy.ts"
 import { MAX_ARTIFACT_PATH_LENGTH } from "@checkfu/sdk/Limits"
 import type { Workspace } from "@cloudflare/computer"
 import * as Predicate from "effect/Predicate"
 import * as Hex from "effect/encoding/Hex"
 import * as Schema from "effect/Schema"
 import { ArtifactPath } from "../Artifacts/ArtifactFiles.ts"
-import { MAX_OUTPUT_FILES } from "@checkfu/domain/Outputs/OutputsTypes"
 
 import { NonNegativeInt } from "@checkfu/sdk/Schemas"
-
-export { MAX_OUTPUT_FILES }
 
 export const OutputRead = Schema.Struct({ path: Schema.String, size: NonNegativeInt })
 export type OutputRead = typeof OutputRead.Type
@@ -33,10 +42,6 @@ export type OutputsListing = typeof OutputsListing.Type
 
 export const OutputBytes = Schema.Struct({ path: Schema.String, bytes: Schema.Uint8Array })
 export type OutputBytes = typeof OutputBytes.Type
-
-export const MAX_OUTPUT_FILE_BYTES = 1024 * 1024
-export const MAX_OUTPUT_TOTAL_BYTES = 4 * 1024 * 1024
-export const MAX_OUTPUT_ENTRIES = 8 * MAX_OUTPUT_FILES
 
 export const OutputEntry = Schema.Struct({
 	path: Schema.String,
