@@ -625,7 +625,7 @@ it.skipIf(!required && !chrome)(
 									document.querySelector('[aria-label="Workflow path"]')?.textContent.includes("review") === true`),
 								"the shareable run link shows the workflow result and path",
 							)
-							await click("Delivery input")
+							await click('details[aria-label="Delivery input"] summary')
 							await see('"subject": "Issue assignment"')
 							await click("Delete stored delivery")
 							await click("Keep delivery")
