@@ -12,6 +12,7 @@
 			"@alchemy.run/cloudflare": "https://pkg.alchemy.run/@alchemy.run/cloudflare/-/e1dd1b2d61a0b7e27472c351591ac6bef25cddd8b452174dcda95afec05d41c2.tgz",
 			"@alchemy.run/docker": "https://pkg.alchemy.run/@alchemy.run/docker/-/02d4991b2eb032eb7464a8312e9244b9a9a025547966aa753d01ef6f27602abe.tgz",
 			"@alchemy.run/domain": "https://pkg.alchemy.run/@alchemy.run/domain/-/4966ecacab5132c7df86e2f82e7f8e7f2d8f8462f95c3ce6217fe846348bdc1d.tgz",
+			"@checkfu/cloudflare-harnesses": "0.0.11",
 			"@checkfu/integrations": "github:checkfu/integrations#3fa1759272322620f32c018c240a9064f0c5f52f",
 			"@cloudflare/computer": "0.11.4",
 			"@cloudflare/forge": "0.3.0",
@@ -32,8 +33,7 @@
 			"@modelcontextprotocol/server": "2.4.0",
 			"@modelcontextprotocol/client": "2.4.0",
 			"@types/node": "26.6.6",
-			"agents": "0.34.0",
-			"@checkfu/deepseek-durable-objects": "https://github.com/checkfu/deepseek-durable-objects/releases/download/v0.0.3/checkfu-deepseek-durable-objects-0.0.3.tgz",
+			"agents": "https://pkg.pr.new/agents@015ae2611e43a894b6137f8d15d941804cf22c19",
 			"alchemy": "https://pkg.alchemy.run/alchemy/-/58b0f6b458bd4262d6f1cfcbd1d959b16e63df770538827cfe8ff55718ec78dd.tgz",
 			"effect": "4.1.7",
 			"fast-check": "4.9.0",
@@ -108,8 +108,8 @@
 	"patchedDependencies": {
 		"@alchemy.run/domain@https://pkg.alchemy.run/@alchemy.run/domain/-/4966ecacab5132c7df86e2f82e7f8e7f2d8f8462f95c3ce6217fe846348bdc1d.tgz": "patches/@alchemy.run%2Fdomain@https%3A%2F%2Fpkg.alchemy.run%2F@alchemy.run%2Fdomain%2F-%2F4966ecacab5132c7df86e2f82e7f8e7f2d8f8462f95c3ce6217fe846348bdc1d.tgz.patch",
 		"@alchemy.run/cloudflare@https://pkg.alchemy.run/@alchemy.run/cloudflare/-/e1dd1b2d61a0b7e27472c351591ac6bef25cddd8b452174dcda95afec05d41c2.tgz": "patches/@alchemy.run%2Fcloudflare@https%3A%2F%2Fpkg.alchemy.run%2F@alchemy.run%2Fcloudflare%2F-%2Fe1dd1b2d61a0b7e27472c351591ac6bef25cddd8b452174dcda95afec05d41c2.tgz.patch",
-		"@earendil-works/pi-durable@1.7.0": "patches/@earendil-works%2Fpi-durable@1.7.0.patch",
-		"alchemy@https://pkg.alchemy.run/alchemy/-/58b0f6b458bd4262d6f1cfcbd1d959b16e63df770538827cfe8ff55718ec78dd.tgz": "patches/alchemy@https%3A%2F%2Fpkg.alchemy.run%2Falchemy%2F-%2F58b0f6b458bd4262d6f1cfcbd1d959b16e63df770538827cfe8ff55718ec78dd.tgz.patch"
+		"alchemy@https://pkg.alchemy.run/alchemy/-/58b0f6b458bd4262d6f1cfcbd1d959b16e63df770538827cfe8ff55718ec78dd.tgz": "patches/alchemy@https%3A%2F%2Fpkg.alchemy.run%2Falchemy%2F-%2F58b0f6b458bd4262d6f1cfcbd1d959b16e63df770538827cfe8ff55718ec78dd.tgz.patch",
+		"@checkfu/cloudflare-harnesses@0.0.11": "patches/@checkfu%2Fcloudflare-harnesses@0.0.11.patch"
 	},
 	"trustedDependencies": [
 		"esbuild"

@@ -740,6 +740,7 @@ export class Session extends Domain.Aggregate("Session", {
 				content: call.content,
 				is_error: call.is_error,
 				...(call.result_truncated === true ? { truncated: true as const } : {}),
+				...(call.unconfirmed === true ? { unconfirmed: true as const } : {}),
 				...(call.rejected === undefined ? {} : { rejected: call.rejected }),
 			}
 			return call.mcp_server_name === undefined
@@ -769,6 +770,7 @@ export class Session extends Domain.Aggregate("Session", {
 				content: cmd.result.content,
 				is_error: cmd.result.is_error,
 				...(cmd.result.truncated === true ? { truncated: true as const } : {}),
+				...(cmd.result.unconfirmed === true ? { unconfirmed: true as const } : {}),
 				...(cmd.result.rejected === undefined ? {} : { rejected: cmd.result.rejected }),
 			}
 			return [new AgentMcpToolResult(result)]

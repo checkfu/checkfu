@@ -10,7 +10,9 @@ import * as Schema from "effect/Schema"
 import { expect } from "vitest"
 import { startFakeMcpServer } from "./FakeMcpServer.ts"
 import type { FakeMcpServer } from "./FakeMcpServer.ts"
+import { orderApprovalCases } from "./OpenApiApprovalJourney.ts"
 import type { piSessionHelpers } from "./PiSessionStack.ts"
+import { userMessage } from "./WorkerdStack.ts"
 
 export const startHandoffMcpServer = () =>
 	startFakeMcpServer(null, { modern: true, structuredReport: true })
@@ -62,6 +64,9 @@ const echoText = "Report check passed."
 const customText = "Application receipt APP-15."
 const artifactName = "Handoff report"
 const artifactPath = "report.txt"
+const artifactReusePrompt = "Verify the original version of the saved handoff report."
+const artifactReuseReply = "The original handoff report is intact and read-only."
+const revisedArtifactText = "Replacement report for version 2. ✓\n"
 const artifactData = { status: "handoff-complete", checks: 8 }
 const artifactText =
 	[
@@ -251,13 +256,72 @@ const handoffSteps: ReadonlyArray<Step> = [
 ]
 
 const handoff = { steps: handoffSteps, reply: automationTriggerReply }
+const savedReportPath = `/mnt/artifacts/handoff-report/${artifactPath}`
+const readSavedReport = read(savedReportPath, artifactText.trimEnd())
+const artifactReuseSteps: ReadonlyArray<Step> = [
+	readSavedReport,
+	{
+		name: "write",
+		input: { path: savedReportPath, content: "Unexpected overwrite" },
+		expected: "read-only mount at /mnt/artifacts",
+		isError: true,
+	},
+	readSavedReport,
+]
 const productJourneys = new Map<
 	string,
 	{ readonly steps: ReadonlyArray<Step>; readonly reply: string }
 >([
 	[productJourneyPrompt, handoff],
+	[artifactReusePrompt, { steps: artifactReuseSteps, reply: artifactReuseReply }],
 	[automationTriggerPrompt, { steps: scheduleSteps, reply: automationTriggerReply }],
 	[automationWebhookPrompt, { steps: webhookSteps, reply: automationTriggerReply }],
+	...orderApprovalCases.map(
+		({ harness, prompt, reply, marker }) =>
+			[
+				prompt,
+				{
+					steps: [
+						{
+							name: "tool_search",
+							input: { query: "look up an order" },
+							expected: "mcp__orders__lookup",
+						},
+						{
+							name: "mcp__orders__lookup",
+							input: { path: { id: harness } },
+							expected: marker,
+						},
+					],
+					reply,
+				},
+			] as const,
+	),
+	...orderApprovalCases.map(
+		({ harness, marker, scriptPrompt, scriptReply }) =>
+			[
+				scriptPrompt,
+				{
+					steps: [
+						{
+							name: "codemode",
+							input: {
+								code: `
+						const get = (format) => tools.mcp__orders__report({ path: { id: ${JSON.stringify(harness)}, format } })
+						const typed = await get("ready")
+						if (typed?.status !== ${JSON.stringify(marker)}) throw new Error("Typed report is missing.")
+						const queued = await get("queued")
+						if (queued !== "HTTP 202\\ncontent-type: text/plain\\n\\nQueued.") throw new Error("Report text is missing.")
+						return "Both formats matched."
+					`,
+							},
+							expected: "Both formats matched.",
+						},
+					],
+					reply: scriptReply,
+				},
+			] as const,
+	),
 	...repositoryPushCases.map(
 		(entry) =>
 			[entry.prompt, { steps: repositoryPushSteps(entry), reply: repositoryPushReply }] as const,
@@ -555,5 +619,64 @@ export const runProductJourney = async (
 		{ tool: "report", arguments: { available: false } },
 		{ tool: "echo", arguments: { text: echoText } },
 	])
-	return { artifact, artifactPath, artifactText }
+	return { agent: agent.id, environment: environment.id, artifact, artifactPath, artifactText }
+}
+
+export const verifySavedArtifactReuse = async (
+	{ apiJson, apiFetch, createResource, listAllEvents }: ReturnType<typeof piSessionHelpers>,
+	{ agent, environment, artifact }: Awaited<ReturnType<typeof runProductJourney>>,
+) => {
+	const version = await apiJson(`/v1/artifacts/${artifact}/versions`, {
+		method: "POST",
+		body: { version: 1, files: [{ path: artifactPath, content: revisedArtifactText }] },
+	})
+	expect(version).toMatchObject({ status: 201, body: { version: 2 } })
+
+	const mount = { type: "artifact", artifact_id: artifact, version: 1 } as const
+	const session = await createResource("/v1/sessions", {
+		agent,
+		environment_id: environment,
+		resources: [mount],
+		initial_events: [userMessage(artifactReusePrompt)],
+	})
+	const admitted = await apiJson<typeof SessionResource.Encoded>(`/v1/sessions/${session.id}`)
+	expect(admitted).toMatchObject({ status: 200, body: { resources: [mount] } })
+
+	await expect
+		.poll(
+			async () =>
+				(await listAllEvents(session.id)).some(({ type }) => type === "session.status_idle"),
+			{ timeout: 90_000, message: `Wait for Session ${session.id} to read the saved report` },
+		)
+		.toBe(true)
+	const events = await listAllEvents(session.id)
+	expect(events.filter(({ type }) => type === "session.error")).toEqual([])
+	expect(events.findLast(({ type }) => type === "session.status_idle")?.stop_reason?.type).toBe(
+		"end_turn",
+	)
+	expect(events.findLast(({ type }) => type === "agent.message")?.content).toEqual([
+		{ type: "text", text: artifactReuseReply },
+	])
+	const calls = events.filter(
+		({ type, input }) => type === "agent.tool_use" && input?.["path"] === savedReportPath,
+	)
+	expect(calls.map(({ name }) => name)).toEqual(["read", "write", "read"])
+	const results = calls.map(({ tool_use_id }) =>
+		events.find((event) => event.type === "agent.tool_result" && event.tool_use_id === tool_use_id),
+	)
+	expect(results.map((result) => result?.is_error)).toEqual([false, true, false])
+	expect(results[0]?.content?.[0]?.text).toContain(artifactText.trimEnd())
+	expect(results[1]?.content?.[0]?.text).toContain("read-only mount at /mnt/artifacts")
+	expect(results[2]?.content?.[0]?.text).toContain(artifactText.trimEnd())
+
+	for (const [number, contents] of [
+		[1, artifactText],
+		[2, revisedArtifactText],
+	] as const) {
+		const file = await apiFetch(
+			`/v1/artifacts/${artifact}/versions/${number}/content?file=${artifactPath}`,
+		)
+		expect(file.status).toBe(200)
+		expect(Buffer.from(await file.arrayBuffer())).toEqual(Buffer.from(contents))
+	}
 }

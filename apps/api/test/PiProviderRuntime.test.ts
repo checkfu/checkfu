@@ -6,15 +6,15 @@ import { tmpdir } from "node:os"
 import { SessionWorkspace } from "../src/Workspace/SessionWorkspace.do.ts"
 import { join } from "node:path"
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import type { ProviderCredentialCheck } from "@checkfu/pi-providers/catalog"
-import { createProviderModels } from "@checkfu/pi-providers/runtime"
+import type { ProviderCredentialCheck } from "@checkfu/cloudflare-harnesses/internal/Providers/Catalog"
+import { createProviderModels } from "@checkfu/cloudflare-harnesses/internal/Providers/Runtime"
 import { describe, expect, it, vi } from "@effect/vitest"
 import * as Alchemy from "alchemy"
 import * as Alchemist from "alchemy/Alchemist"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import { runPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
+import { runPiDurableTurn } from "@checkfu/cloudflare-harnesses/internal/Pi/PiDurableEngine"
 import { PiHarnessWorker } from "../src/Pi/PiHarness.ts"
 import {
 	EnvPiProviderRuntimeLive,
@@ -24,7 +24,7 @@ import {
 } from "../src/Pi/PiProviderRuntime.ts"
 import type { PiSessionProviders } from "../src/Pi/PiProviderRuntime.ts"
 import { PiSession, PiSessionLive, makePiHarnessBackend } from "../src/Pi/PiSession.do.ts"
-import type { HarnessTurnRequest } from "../src/Harness/TurnContract.ts"
+import type { HarnessTurnRequest } from "@checkfu/cloudflare-harnesses/internal/Harness/TurnContract"
 import { ApiWorker } from "../src/Api.ts"
 
 const makeTurnRequest = (turn: number, provider = "openai"): HarnessTurnRequest => ({

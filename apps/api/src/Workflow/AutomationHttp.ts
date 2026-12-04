@@ -11,7 +11,11 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { harnessCall } from "../HarnessCall.ts"
-import { ApiAnswer, openApiAnswerOf, uncertainApiAnswer } from "../OpenApi/OpenApiCall.ts"
+import {
+	ApiAnswer,
+	openApiAnswerOf,
+	uncertainApiAnswer,
+} from "@checkfu/cloudflare-harnesses/openapi"
 import { PiHarnessWorker } from "../Pi/PiHarness.ts"
 import {
 	WEBHOOK_LOCAL_RUNTIME_ENV,
@@ -138,7 +142,14 @@ export const AutomationHttpLive = WorkflowHttp.toLayer(
 		const harness = yield* Cloudflare.Workers.bindWorker(PiHarnessWorker)
 		return yield* makeAutomationHttp((vault, id, request, callId) => {
 			const { credential: _credential, ...apiRequest } = request
-			return harness.apiCall(vault, id, apiRequest, callId)
+			return harness.apiCall(
+				vault,
+				id,
+				apiRequest,
+				callId,
+				undefined,
+				MAX_AUTOMATION_HTTP_OUTPUT_BYTES,
+			)
 		})
 	}),
 )

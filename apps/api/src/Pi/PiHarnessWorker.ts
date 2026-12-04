@@ -12,7 +12,7 @@ import { SandboxesCloudflare, sandboxEgress } from "../Sandbox/CloudflareSandbox
 import { readSkill } from "../Skills/ReadSkill.ts"
 import { SessionWorkspace, SessionWorkspaceLive } from "../Workspace/SessionWorkspace.do.ts"
 import { PiSession, PiSessionLive } from "./PiSession.do.ts"
-import { customToolFaults } from "./PiToolSchema.ts"
+import { customToolFaults } from "@checkfu/cloudflare-harnesses/openapi"
 
 export const PI_HARNESS_WORKER_PROPS = {
 	main: import.meta.url,

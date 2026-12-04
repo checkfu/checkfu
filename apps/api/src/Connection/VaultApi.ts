@@ -6,8 +6,8 @@ import {
 	openApiAnswerOf,
 	requestOf,
 	uncertainApiAnswer,
-} from "../OpenApi/OpenApiCall.ts"
-import type { ApiAnswer, ApiRequest } from "../OpenApi/OpenApiCall.ts"
+} from "@checkfu/cloudflare-harnesses/openapi"
+import type { ApiAnswer, ApiRequest } from "@checkfu/cloudflare-harnesses/openapi"
 import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
 import { makeCredentialedFetch } from "./MachineFetch.ts"
 import type { SecretCustody } from "./SecretCustody.ts"
@@ -46,6 +46,7 @@ export const makeVaultApi = (
 		request: ApiRequest,
 		signal?: AbortSignal,
 		expectedAuthorization?: string,
+		responseLimit?: number,
 	): Promise<Schema.Json> => {
 		if (signal?.aborted === true) {
 			return { ok: false, message: "The API request was interrupted." } satisfies ApiAnswer
@@ -84,6 +85,7 @@ export const makeVaultApi = (
 				request.method,
 				deadline,
 				answered.contentType,
+				responseLimit,
 			)
 			return reply.ok ? redactAnswer(reply, answered.redact) : reply
 		} catch {

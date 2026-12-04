@@ -231,6 +231,7 @@ const MemoryMessage = UiSchema.TaggedEnum({
 	ClearedFolder: {},
 	ChangedPath: { path: Schema.String },
 	ChangedContent: { text: Schema.String },
+	ClickedNewMemory: {},
 	SubmittedNewMemory: {},
 	ClickedArchive: {},
 	SubmittedEdit: {},
@@ -342,7 +343,7 @@ const MemoryProps = Schema.Struct({
 type MemoryProps = typeof MemoryProps.Type
 const MemoryModel = Schema.Struct({
 	folderDraft: Schema.NullOr(Schema.String),
-	path: Schema.String,
+	path: Schema.NullOr(Schema.String),
 	content: Schema.String,
 	edit: Schema.NullOr(Schema.Struct({ base: MemoryRecord, text: Schema.String })),
 	deleting: Schema.NullOr(MemoryRecord),
@@ -378,6 +379,7 @@ const sizeOf = (bytes: number) =>
 	bytes < 1000 ? `${bytes} B` : `${(bytes / 1000).toFixed(bytes < 10_000 ? 1 : 0)} kB`
 const memoryLink = (h: Html.H<MemoryMessage>, href: string) =>
 	routeLink(h, href, MemoryMessage.ClickedLink({ href }))
+const NewMemoryPath = Html.ref("Memory.newPath", "input")
 const DeleteTrigger = Html.ref("Memory.deleteTrigger", "button")
 const CancelDelete = Html.ref("Memory.cancelDelete", "button")
 const silent = () => Component.noop
@@ -411,7 +413,7 @@ const Memory = Html.component({
 	.make({
 		init: () => ({
 			folderDraft: null,
-			path: "",
+			path: null,
 			content: "",
 			edit: null,
 			deleting: null,
@@ -447,12 +449,14 @@ const Memory = Html.component({
 					? $.model
 					: $.evolve({ edit: { base: $.model.edit?.base ?? memory, text } })
 			},
+			ClickedNewMemory: ($) => $.run(HtmlCommand.focus(NewMemoryPath, silent)),
 			SubmittedNewMemory: ($) => {
-				const { path, content, pending, receipt } = $.model
+				const { content, pending, receipt } = $.model
+				const path = $.model.path?.trim() ?? ""
 				if (
 					pending !== null ||
 					receipt !== null ||
-					!validPath(path.trim()) ||
+					!validPath(path) ||
 					value($.queries.store)?.archived_at !== null
 				) {
 					return $.model
@@ -460,7 +464,7 @@ const Memory = Html.component({
 				return $.evolve({ pending: "Add", error: null }).run(
 					WriteMemory.make({
 						store: $.props.store,
-						mutation: Mutation.Add({ path: path.trim(), content }),
+						mutation: Mutation.Add({ path, content }),
 					}),
 				)
 			},
@@ -519,7 +523,7 @@ const Memory = Html.component({
 						)
 			},
 			AddedMemory: ($, { id }) =>
-				$.evolve({ pending: null, content: "", path: "" }).run(
+				$.evolve({ pending: null, content: "", path: null }).run(
 					Navigate.make({ href: detailPath($.props.store, id, $.props.folder) }),
 				),
 			SucceededWriteMemory: ($, { operation }) => {
@@ -550,7 +554,7 @@ const Memory = Html.component({
 					return $.evolve({ receipt: { ...receipt, signedOut } })
 				}
 				if (receipt.mutation === "Add") {
-					return $.evolve({ receipt: null, path: "", content: "" }).run(
+					return $.evolve({ receipt: null, path: null, content: "" }).run(
 						Navigate.make({ href: detailPath($.props.store, receipt.id, $.props.folder) }),
 					)
 				}
@@ -568,7 +572,7 @@ const Memory = Html.component({
 				errorOf(h.queries.store) ?? errorOf(h.queries.entry) ?? errorOf(h.queries.rows)
 			const blocked = model.pending !== null || model.receipt !== null
 			const writable = store?.archived_at === null
-			const path = model.path.trim()
+			const path = model.path?.trim() ?? ""
 			const pathError = invalidPathMessage(path)
 			const folder = folderOf(h.props.folder)
 			const folderDraft = model.folderDraft ?? h.props.folder ?? ""
@@ -636,6 +640,10 @@ const Memory = Html.component({
 											MemoryMessage.ClickedLink({ href: sessionHref }),
 											"default",
 										).children("Use in new session"),
+										Button(h, { variant: "outline", size: "sm" })
+											.disabled(blocked)
+											.on("click", MemoryMessage.ClickedNewMemory())
+											.children("New memory"),
 										Button(h, { variant: "destructive", size: "sm" })
 											.disabled(blocked)
 											.on("click", MemoryMessage.ClickedArchive())
@@ -762,8 +770,9 @@ const Memory = Html.component({
 												},
 												(attrs) => [
 													Input(h, { style: ui.code, invalid: pathError !== undefined })
+														.ref(NewMemoryPath)
 														.attrs({ ...attrs, required: "", placeholder: "/notes/reading.md" })
-														.value(model.path)
+														.value(model.path ?? folder ?? "")
 														.on("input", ({ value }) => MemoryMessage.ChangedPath({ path: value })),
 												],
 											),

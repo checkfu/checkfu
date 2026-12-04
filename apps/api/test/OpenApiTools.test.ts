@@ -11,11 +11,11 @@ import * as Option from "effect/Option"
 import { vi } from "vitest"
 import { OpenApiDocumentFetch, importedTools } from "../src/Http/OpenApiTools.ts"
 import { CustomToolFaults, OpenApiImporter } from "../src/Http/ToolSchemas.ts"
-import { requestOf } from "../src/OpenApi/OpenApiCall.ts"
+import { requestOf } from "@checkfu/cloudflare-harnesses/internal/OpenApi/OpenApiCall"
 import { importOpenApi } from "../src/OpenApi/OpenApiImport.ts"
-import { buildRequest } from "../src/OpenApi/OpenApiRequest.ts"
-import { publicDocumentHost } from "../src/OpenApi/OpenApiUrl.ts"
-import { customToolFaults } from "../src/Pi/PiToolSchema.ts"
+import { buildRequest } from "@checkfu/cloudflare-harnesses/internal/OpenApi/OpenApiRequest"
+import { publicDocumentHost } from "@checkfu/cloudflare-harnesses/internal/OpenApi/OpenApiUrl"
+import { customToolFaults } from "@checkfu/cloudflare-harnesses/internal/Pi/PiToolSchema"
 
 const billing = (parameterSchema: Schema.JsonObject = { type: "string" }): Schema.JsonObject => ({
 	openapi: "3.1.0",

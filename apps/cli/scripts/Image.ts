@@ -34,22 +34,27 @@ const checkoutRoot = fileURLToPath(new URL("../../../", import.meta.url))
 export const workspaceImageTag = (root = checkoutRoot) =>
 	sandboxImageTag(join(root, "apps/api/src/Sandbox/image"))
 
-export const nativeImageTag = async (root = checkoutRoot) => {
+const nativeImage = async () =>
+	(await import("@checkfu/cloudflare-harnesses/container-image")).harnessContainerImage()
+
+export const nativeImageTag = async (context?: string) => {
 	const [
 		{ selectDockerBuildContext },
 		{ listFileSystemDirectory, walkIgnoring },
 		BunServices,
 		Effect,
+		image,
 	] = await Promise.all([
 		import("@alchemy.run/docker/BuildHash"),
 		import("alchemy/Util/Ignore"),
 		import("@effect/platform-bun/BunServices"),
 		import("effect/Effect"),
+		nativeImage(),
 	])
 	return Effect.gen(function* () {
 		const selection = yield* selectDockerBuildContext({
-			context: root,
-			dockerfile: "packages/native-harness/Dockerfile",
+			context: context ?? image.context,
+			dockerfile: image.dockerfile,
 		})
 		const list = yield* listFileSystemDirectory(selection.context)
 		const entries = yield* walkIgnoring({
@@ -82,6 +87,12 @@ export const nativeImageTag = async (root = checkoutRoot) => {
 }
 
 if (import.meta.main) {
-	const tag = process.argv[2] === "--native" ? await nativeImageTag() : await workspaceImageTag()
-	process.stdout.write(`${tag}\n`)
+	const mode = process.argv[2]
+	const value =
+		mode === "--native-context"
+			? JSON.stringify(await nativeImage())
+			: mode === "--native"
+				? await nativeImageTag()
+				: await workspaceImageTag()
+	process.stdout.write(`${value}\n`)
 }

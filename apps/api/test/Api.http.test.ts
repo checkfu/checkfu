@@ -987,7 +987,14 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 			"user.tool_confirmation": ["tool_use_id", "result", "deny_message"],
 			"user.custom_tool_result": ["custom_tool_use_id", "content", "is_error"],
 			"agent.tool_use": ["tool_use_id", "name", "input", "truncated"],
-			"agent.tool_result": ["tool_use_id", "content", "is_error", "rejected", "truncated"],
+			"agent.tool_result": [
+				"tool_use_id",
+				"content",
+				"is_error",
+				"rejected",
+				"truncated",
+				"unconfirmed",
+			],
 			"agent.mcp_tool_use": [
 				"tool_use_id",
 				"mcp_server_name",
@@ -1003,6 +1010,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 				"is_error",
 				"rejected",
 				"truncated",
+				"unconfirmed",
 			],
 			"agent.custom_tool_use": ["tool_use_id", "name", "input"],
 			"agent.message": ["content", "truncated"],
@@ -1024,6 +1032,14 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 				[...envelope, ...fields].toSorted(),
 			)
 			expect(byType.get(type)?.required).toContain("processed_at")
+		}
+		for (const type of ["agent.tool_result", "agent.mcp_tool_result"]) {
+			const toolResult = byType.get(type)
+			expect(toolResult?.properties?.["unconfirmed"]).toMatchObject({
+				type: "boolean",
+				enum: [true],
+			})
+			expect(toolResult?.required).not.toContain("unconfirmed")
 		}
 		expect(byType.get("agent.message")?.required?.toSorted()).toEqual([
 			"content",

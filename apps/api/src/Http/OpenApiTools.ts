@@ -10,7 +10,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { operationProblem } from "../OpenApi/OpenApiEnvelope.ts"
-import { publicDocumentHost } from "../OpenApi/OpenApiUrl.ts"
+import { publicDocumentHost } from "@checkfu/cloudflare-harnesses/openapi"
 import { reject } from "./HttpHelpers.ts"
 import { CustomToolFaults, OpenApiImporter } from "./ToolSchemas.ts"
 

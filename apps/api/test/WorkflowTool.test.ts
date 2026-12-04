@@ -1,3 +1,4 @@
+import { MAX_AUTOMATION_TOOL_OUTPUT_BYTES } from "@checkfu/sdk/Schemas"
 import type { WorkflowToolRequest } from "@checkfu/domain/Automation/WorkflowTool.external"
 import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
@@ -10,9 +11,12 @@ it.effect("builds a scoped OpenAPI request and refuses a path that leaves the op
 		const tools = makeAutomationTool({
 			mcpList: () => Effect.die("Unexpected MCP list"),
 			mcpCall: () => Effect.die("Unexpected MCP call"),
-			apiCall: (vault, credential, request, key) =>
+			apiCall: (vault, credential, request, key, authorization, limit) =>
 				Effect.sync(() => {
-					dispatched.push([vault, credential, request, key])
+					dispatched.push([vault, credential, request, key, authorization, limit])
+					if (key === "run/large") {
+						return { ok: false, message: "The response was too large.", too_large: true }
+					}
 					return {
 						ok: true,
 						status: 200,
@@ -57,6 +61,8 @@ it.effect("builds a scoped OpenAPI request and refuses a path that leaves the op
 					],
 				},
 				"run/get",
+				undefined,
+				MAX_AUTOMATION_TOOL_OUTPUT_BYTES,
 			],
 		])
 		const refused = yield* Effect.flip(
@@ -70,5 +76,8 @@ it.effect("builds a scoped OpenAPI request and refuses a path that leaves the op
 		)
 		expect(refused.error_type).toBe("tool_arguments_invalid")
 		expect(dispatched).toHaveLength(1)
+		const overflow = yield* Effect.flip(tools.call({ call_id: "run/large", request }))
+		expect(overflow.error_type).toBe("tool_result_too_large")
+		expect(dispatched).toHaveLength(2)
 	}).pipe(Effect.provide(TestRuntimeContext)),
 )

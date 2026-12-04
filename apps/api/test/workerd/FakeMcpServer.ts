@@ -6,6 +6,7 @@ import {
 	WebStandardStreamableHTTPServerTransport,
 	createMcpHandler,
 } from "@modelcontextprotocol/server"
+import { INTERNAL_ERROR_CODE } from "effect/ai/McpSchema"
 import { z } from "zod"
 
 export const mcpSamplePng =
@@ -46,9 +47,11 @@ export const startFakeMcpServer = async (
 		readonly onToolCall?: (count: number) => void
 		readonly readIssue?: (id: string) => string | undefined | Promise<string | undefined>
 		readonly createIssue?: (title: string) => Promise<number>
+		readonly failToolReply?: { readonly name: string; readonly kind: "disconnect" | "internal" }
 		readonly emptyCatalogFor?: string
 		readonly richResults?: boolean
 		readonly structuredReport?: boolean
+		readonly get?: (url: string, token: string | undefined) => string | undefined
 	} = {},
 ): Promise<FakeMcpServer> => {
 	const calls: Array<RecordedMcpToolCall> = []
@@ -195,13 +198,28 @@ export const startFakeMcpServer = async (
 				response.end("unauthorized")
 				return
 			}
+			const target = request.headers["x-fixture-provider-url"]
+			if (options.get !== undefined && request.method === "GET" && typeof target === "string") {
+				const body = options.get(target, token)
+				if (body !== undefined) {
+					response.writeHead(200, { "content-type": "text/plain; charset=utf-8" })
+					response.write(body)
+					response.end()
+					return
+				}
+			}
 			const body =
 				request.method === "GET" || request.method === "HEAD" ? null : await readBody(request)
-			if (body !== null && body !== "") {
-				const { method } = JSON.parse(body) as { method?: string }
-				if (method === "tools/list") {
-					lists.push(token)
-				}
+			const message =
+				body === null || body === ""
+					? undefined
+					: (JSON.parse(body) as {
+							id?: string | number
+							method?: string
+							params?: { name?: string }
+						})
+			if (message?.method === "tools/list") {
+				lists.push(token)
 			}
 			const headers = new Headers()
 			for (const [name, value] of Object.entries(request.headers)) {
@@ -220,8 +238,32 @@ export const startFakeMcpServer = async (
 						...(body === null ? {} : { body }),
 					}),
 				)
+				const bytes = new Uint8Array(await answer.arrayBuffer())
+				const failure = options.failToolReply
+				if (
+					failure !== undefined &&
+					message?.method === "tools/call" &&
+					message.params?.name === failure.name
+				) {
+					if (failure.kind === "disconnect") {
+						request.socket.destroy()
+						return
+					}
+					response.writeHead(200, { "content-type": "application/json" })
+					response.end(
+						JSON.stringify({
+							jsonrpc: "2.0",
+							id: message.id ?? null,
+							error: {
+								code: INTERNAL_ERROR_CODE,
+								message: "The provider could not return the tool result.",
+							},
+						}),
+					)
+					return
+				}
 				response.writeHead(answer.status, Object.fromEntries(answer.headers))
-				response.end(new Uint8Array(await answer.arrayBuffer()))
+				response.end(bytes)
 				return
 			}
 			const known = request.headers["mcp-session-id"]

@@ -14,12 +14,14 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { harnessCall } from "../HarnessCall.ts"
-import { ApiAnswer } from "../OpenApi/OpenApiCall.ts"
-import { buildRequest } from "../OpenApi/OpenApiRequest.ts"
+import { ApiAnswer, buildRequest } from "@checkfu/cloudflare-harnesses/openapi"
 import { PiHarnessWorker } from "../Pi/PiHarness.ts"
 import type { PiHarnessShape } from "../Pi/PiHarness.ts"
-import { MAX_TOOL_LIST_BYTES } from "../Pi/PiMcp.ts"
-import { McpCallOutcome, McpListOutcome } from "../Pi/PiMcpTypes.ts"
+import {
+	MAX_TOOL_LIST_BYTES,
+	McpCallOutcome,
+	McpListOutcome,
+} from "@checkfu/cloudflare-harnesses/mcp"
 
 const utf8 = new TextEncoder()
 const decodeTools = Schema.decodeUnknownOption(McpListOutcome)
@@ -42,6 +44,7 @@ const unavailable = refusal(
 	"The MCP tool list could not be read with this credential.",
 )
 const missing = refusal("tool_not_found", "The selected MCP tool is unavailable.")
+const oversized = refusal("tool_result_too_large", "The tool result exceeds 2 KiB.")
 
 export const readAutomationToolCatalog = (harness: Pick<PiHarnessShape, "mcpList">) =>
 	Effect.fn(function* (credential: ToolCredential, url: string, callId: string) {
@@ -176,11 +179,18 @@ export const makeAutomationTool = (
 			),
 		)
 		const response = yield* harnessCall(
-			harness.apiCall(request.vault_id, request.credential_id, built, callId),
+			harness.apiCall(
+				request.vault_id,
+				request.credential_id,
+				built,
+				callId,
+				undefined,
+				MAX_AUTOMATION_TOOL_OUTPUT_BYTES,
+			),
 		).pipe(Effect.mapError(() => failed))
 		const answer = Option.getOrUndefined(decodeOpenApi(response))
 		if (answer?.ok !== true) {
-			return yield* Effect.fail(failed)
+			return yield* Effect.fail(answer?.too_large === true ? oversized : failed)
 		}
 		if (answer.status < 200 || answer.status >= 300) {
 			return yield* Effect.fail(
@@ -211,9 +221,7 @@ export const makeAutomationTool = (
 				? callMcp(request, url, call_id, request.target.name)
 				: callOpenApi(request, url, call_id)
 			if (utf8.encode(JSON.stringify(output)).length > MAX_AUTOMATION_TOOL_OUTPUT_BYTES) {
-				return yield* Effect.fail(
-					refusal("tool_result_too_large", "The tool result exceeds 2 KiB."),
-				)
+				return yield* Effect.fail(oversized)
 			}
 			return { output }
 		}),

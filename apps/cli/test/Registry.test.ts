@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process"
+import { harnessContainerImage } from "@checkfu/cloudflare-harnesses/container-image"
 import { createHash } from "node:crypto"
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -23,32 +24,40 @@ const execute = promisify(execFile)
 it("keeps browser and CLI source changes out of the native image build context", async () => {
 	const root = await mkdtemp(join(tmpdir(), "checkfu-native-image-context-"))
 	directories.push(root)
-	await copyFile(join(import.meta.dirname, "../../../.dockerignore"), join(root, ".dockerignore"))
 	const write = async (path: string, content: string) => {
 		const file = join(root, path)
 		await mkdir(dirname(file), { recursive: true })
 		await writeFile(file, content)
 	}
+	await mkdir(join(root, "harness"), { recursive: true })
+	await copyFile(
+		join(harnessContainerImage().context, ".dockerignore"),
+		join(root, "harness/.dockerignore"),
+	)
 	await write("package.json", '{"private":true}')
 	await write("apps/app/package.json", '{"name":"dashboard"}')
 	await write("apps/app/src/index.ts", "export const current = true")
 	await write("apps/cli/src/index.ts", "export const current = true")
-	await write("packages/native-harness/Dockerfile", "FROM scratch\nCOPY . /srv\n")
-	await write("packages/native-harness/src/Serve.ts", "export const main = true")
-	await write("packages/sdk/src/Limits.ts", "export const MAX_MESSAGE_TEXT_LENGTH = 16_384")
+	await write("harness/container/Dockerfile", "FROM scratch\nCOPY . /srv\n")
+	await write("harness/container/src/Serve.ts", "export const main = true")
+	await write("harness/src/Protocol/Limits.ts", "export const MAX_MESSAGE_TEXT_LENGTH = 16_384")
 	await write("packages/sdk/src/index.ts", "export const current = true")
 	await write("tools/release/test.sh", "exit 0")
-	const installed = await nativeImageTag(root)
+	const installed = await nativeImageTag(join(root, "harness"))
 	await write("apps/app/src/index.ts", "export const current = false")
 	await write("apps/cli/src/index.ts", "export const current = false")
 	await write("packages/sdk/src/index.ts", "export const current = false")
 	await write("tools/release/test.sh", "exit 1")
-	expect(await nativeImageTag(root)).toBe(installed)
-	await write("packages/sdk/src/Limits.ts", "export const MAX_MESSAGE_TEXT_LENGTH = 32_768")
-	const newLimit = await nativeImageTag(root)
+	await write("harness/container/test/Serve.test.ts", "export const test = true")
+	await write("harness/container/.turbo/turbo-typecheck.log", "typecheck")
+	await write("harness/src/Harness/Session.ts", "export const session = true")
+	await write("harness/src/Protocol/CustomHarness.ts", "export const version = 1")
+	expect(await nativeImageTag(join(root, "harness"))).toBe(installed)
+	await write("harness/src/Protocol/Limits.ts", "export const MAX_MESSAGE_TEXT_LENGTH = 32_768")
+	const newLimit = await nativeImageTag(join(root, "harness"))
 	expect(newLimit).not.toBe(installed)
-	await write("packages/native-harness/src/Serve.ts", "export const main = false")
-	expect(await nativeImageTag(root)).not.toBe(newLimit)
+	await write("harness/container/src/Serve.ts", "export const main = false")
+	expect(await nativeImageTag(join(root, "harness"))).not.toBe(newLimit)
 })
 
 afterEach(async () => {

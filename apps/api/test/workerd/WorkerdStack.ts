@@ -389,6 +389,7 @@ interface WorkerdDevOptions {
 	}
 	readonly webhookEgressUrl?: string
 	readonly oauthProviderUrl?: string
+	readonly oauthProviderOrigin?: string
 	readonly canonicalOpenAI?: boolean
 	readonly viteAllowedHost?: string
 	readonly startupTimeoutMs?: number
@@ -487,6 +488,9 @@ const startAlchemyDevOnce = async (
 				...(options?.oauthProviderUrl === undefined
 					? []
 					: [`OAUTH_PROVIDER_URL=${options.oauthProviderUrl}`]),
+				...(options?.oauthProviderOrigin === undefined
+					? []
+					: [`OAUTH_PROVIDER_ORIGIN=${options.oauthProviderOrigin}`]),
 				...(options?.webhookEgressUrl === undefined
 					? []
 					: [`CHECKFU_WEBHOOK_EGRESS_URL=${options.webhookEgressUrl}`]),

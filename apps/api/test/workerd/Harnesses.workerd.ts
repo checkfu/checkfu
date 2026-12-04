@@ -4,6 +4,7 @@ import { accumulateSessionEvent, Checkfu } from "@checkfu/sdk"
 import type { JsonSessionEvent, SessionMessagePreview } from "@checkfu/sdk"
 import type { SendSessionEventsResponse } from "@checkfu/sdk/Api"
 import { MAX_MESSAGE_TEXT_LENGTH, MAX_TOOL_CALLS_PER_TURN } from "@checkfu/sdk/Limits"
+import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import type {
 	CustomHarnessRequest,
@@ -54,7 +55,13 @@ import {
 	startScriptedCustomHarnessServer,
 } from "./ScriptedCustomHarnessServer.ts"
 import { startScriptedMessagesServer } from "./ScriptedMessagesServer.ts"
-import { richMcpFile, richMcpPrompt, richMcpReply, richMcpStep } from "./RichMcpToolJourney.ts"
+import {
+	hasInlineImageCaption,
+	richMcpFile,
+	richMcpPrompt,
+	richMcpReply,
+	richMcpStep,
+} from "./RichMcpToolJourney.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import {
 	startAlchemyDev,
@@ -86,6 +93,11 @@ const previewPausePrompt = "Ask for an approval with a tentative preamble."
 const previewPreamble = "I need your confirmation."
 const previewReceipt = "Owner confirmed."
 const previewTool = "approve_preview"
+const interruptedWireTool = "record_restart_receipt"
+const interruptedWirePrompt = "Record the durable restart receipt."
+const interruptedWireReceipt = "receipt-held-through-invalid-provider-frame"
+const interruptedWireNext = "Start a fresh turn after the invalid provider frame."
+const interruptedWireReply = "The Session accepted the next turn."
 const repliesOnlyPrompt = "Verify the replies-only Session"
 const repliesOnlyReply = "Replies-only Session verified."
 let previewRelease = Promise.resolve()
@@ -383,7 +395,11 @@ const scriptedOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction 
 	if (call !== undefined) {
 		const tool = request.toolNames.find((name) => (codex ? aliasOf(name) : name) === call.tool)
 		if (tool === undefined && !codex && request.toolNames.includes("tool_search")) {
-			return { kind: "tool_call", name: "tool_search", arguments: { query: "echo" } }
+			return {
+				kind: "tool_call",
+				name: "tool_search",
+				arguments: { query: call.tool.split("__").at(-1) ?? call.tool },
+			}
 		}
 		if (tool !== undefined) {
 			const outputs = codex ? codexToolOutputs(request) : request.toolOutputs.slice(1)
@@ -402,25 +418,39 @@ const restartedApprovalInput = (harness: string) =>
 		? `${"x".repeat(10_000)}:${harness}:tail`
 		: harness
 
-const restartedApprovalCases = AGENT_HARNESSES.filter((harness) => harness !== "custom").map(
-	(harness) => {
-		const text = restartedApprovalInput(harness)
-		return {
-			prompt: restartedApprovalPrompt(harness),
-			tool: restartedApprovalTool,
-			id: restartedApprovalCall,
-			input: { text },
-			reply: (answer: string) => {
-				if (/archived or deleted|authorization has changed/u.test(answer)) {
-					return "Connection unavailable."
-				}
-				return answer.includes(`echo:${text}`)
-					? `Approved echo:${harness}`
-					: "Incomplete tool result."
-			},
-		}
-	},
-)
+const lostReplyHarnesses = ["pi", "deepseek"] as const
+const lostReplyPrompt = (harness: (typeof lostReplyHarnesses)[number]) =>
+	`Create a delivery issue after confirmation using ${harness}.`
+const lostReplyCases = lostReplyHarnesses.map((harness) => ({
+	prompt: lostReplyPrompt(harness),
+	tool: "mcp__dispatch__create_issue",
+	id: "toolu_issue_reply_loss",
+	input: { title: harness === "pi" ? "Recheck today's delivery" : "Recheck tomorrow's delivery" },
+	reply: (answer: string) =>
+		answer.includes("Check the provider before retrying.")
+			? "I will check whether the issue was created."
+			: "Tool response received.",
+}))
+
+const echoApprovals = AGENT_HARNESSES.filter((harness) => harness !== "custom").map((harness) => {
+	const text = restartedApprovalInput(harness)
+	return {
+		prompt: restartedApprovalPrompt(harness),
+		tool: restartedApprovalTool,
+		id: restartedApprovalCall,
+		input: { text },
+		reply: (answer: string) => {
+			if (/archived or deleted|authorization has changed/u.test(answer)) {
+				return "Connection unavailable."
+			}
+			return answer.includes(`echo:${text}`)
+				? `Approved echo:${harness}`
+				: "Incomplete tool result."
+		},
+	}
+})
+
+const restartedApprovalCases = [...echoApprovals, ...lostReplyCases]
 
 const orderPrompt = "Fetch test order 42."
 const approvalPrompt = "Ask before loading the order."
@@ -596,6 +626,24 @@ beforeAll(async () => {
 								? nativeHistory.preserved
 								: "The preserved messages were missing.",
 					}
+			}
+			if (task === interruptedWirePrompt) {
+				if (results.some(({ result }) => result === interruptedWireReceipt)) {
+					return {
+						tool: "CallMcpTool",
+						id: "fixture-invalid-chat-tool-index",
+						input: { server: "checkfu", toolName: interruptedWireTool, arguments: {} },
+						chatToolIndex: 1,
+					}
+				}
+				return vendorToolAnswer(request, {
+					tool: interruptedWireTool,
+					id: "fixture-original-tool",
+					input: {},
+				})
+			}
+			if (task === interruptedWireNext) {
+				return { text: interruptedWireReply }
 			}
 			if (task.startsWith(switchRecall)) {
 				const carries = (role: "user" | "assistant", text: string) =>
@@ -1131,18 +1179,16 @@ it.for(AGENT_HARNESSES)(
 			expect(JSON.stringify(events)).not.toContain(mcpSamplePng)
 			if (harness === "pi" || harness === "codex") {
 				const model = productModels[harness]
-				const requests = openAI.requests
-					.filter((request) => request.model === model && request.userTexts.includes(richMcpPrompt))
-					.map(({ body }) => JSON.stringify(body.input))
-				expect(requests).toContainEqual(
-					expect.stringContaining(`data:image/png;base64,${mcpSamplePng}`),
+				const requests = openAI.requests.filter(
+					(request) => request.model === model && request.userTexts.includes(richMcpPrompt),
 				)
+				expect(requests.some(({ body }) => hasInlineImageCaption(body.input))).toBe(true)
 			} else if (harness === "claude-code" || harness === "opencode") {
 				const modelId = productModels[harness].slice("anthropic/".length)
 				const requests = provider.calls
 					.filter(({ body, model }) => model === modelId && body.includes(richMcpPrompt))
 					.map(({ body }) => body)
-				expect(requests).toContainEqual(expect.stringContaining(mcpSamplePng))
+				expect(requests.some((body) => hasInlineImageCaption(JSON.parse(body)))).toBe(true)
 			} else if (vendor) {
 				const requests = provider.calls
 					.filter(
@@ -1151,9 +1197,7 @@ it.for(AGENT_HARNESSES)(
 							readVendorRequest(body)?.prompt.task === richMcpPrompt,
 					)
 					.map(({ body }) => body)
-				expect(requests).toContainEqual(
-					expect.stringContaining(`data:image/png;base64,${mcpSamplePng}`),
-				)
+				expect(requests.some((body) => hasInlineImageCaption(JSON.parse(body)))).toBe(true)
 			}
 			const { files } = await outputsAt(session.id, 1)
 			expect(files.map(({ origin }) => origin.path)).toEqual([richMcpFile])
@@ -1214,6 +1258,36 @@ it.for(AGENT_HARNESSES)(
 						expect(
 							(await listAllEvents(session.id)).some(({ type }) => type === "agent.message"),
 						).toBe(false)
+						const stopOpening = new Error("The second subscriber stopped opening its stream.")
+						const cancelBody = vi.fn()
+						const subscriber = new Checkfu({
+							baseUrl: worker.baseUrl,
+							apiKey: TEST_API_KEY,
+							fetch: async (input, init) => {
+								const response = await fetch(input, init)
+								const body = response.body
+								if (body === null) {
+									throw new Error("The Session event stream has no body.")
+								}
+								const cancel = body.cancel.bind(body)
+								vi.spyOn(body, "cancel").mockImplementation((reason) => {
+									cancelBody()
+									return cancel(reason)
+								})
+								return response
+							},
+						})
+						try {
+							await expect(
+								subscriber.sessions.events.stream(session.id, undefined, {
+									maxReconnectAttempts: 0,
+									onOpen: () => Effect.die(stopOpening),
+								}),
+							).rejects.toBe(stopOpening)
+						} finally {
+							await subscriber.close()
+						}
+						expect(cancelBody).toHaveBeenCalledTimes(1)
 						sawPartial = true
 						providerGate.resolve()
 					}
@@ -1239,6 +1313,7 @@ it.for(AGENT_HARNESSES)(
 			])
 		} finally {
 			providerGate.resolve()
+			await client.close()
 		}
 	},
 )
@@ -1752,6 +1827,100 @@ it.for(["antigravity", "grok-build"] as const)(
 				{ turn: 2, id: pending?.id, status: "settled", usage: null },
 				{ turn: 3, status: "settled", usage: { input_tokens: 19, output_tokens: 7 } },
 			])
+	},
+)
+
+it(
+	"settles a resumed Grok Build turn when the provider sends an invalid tool call",
+	{ tags: ["acceptance", "native-malformed-tool-stream"], timeout: 420_000 },
+	async () => {
+		const { apiJson, createResource, listAllEvents, replyAfterTurn } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "Recover after an invalid provider stream",
+			harness: "grok-build",
+			model: productModels["grok-build"],
+			tools: [
+				{
+					type: "custom",
+					name: interruptedWireTool,
+					description: "Accept the operator receipt.",
+					input_schema: { type: "object", properties: {}, additionalProperties: false },
+				},
+			],
+		})
+		const environment = await createResource("/v1/environments", { name: "Restart recovery" })
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		const path = `/v1/sessions/${session.id}/events`
+		const post = (event: Schema.JsonObject) =>
+			apiJson(path, {
+				method: "POST",
+				body: { events: [event] },
+			})
+		const firstCall = provider.calls.length
+		const requests = () =>
+			provider.calls.slice(firstCall).flatMap(({ body }) => {
+				const request = readVendorRequest(body)
+				return request === undefined ? [] : [request.prompt]
+			})
+		const events = () => listAllEvents(session.id)
+		const paused = async () =>
+			(await events()).find((event) => event.type === "agent.custom_tool_use")
+		expect((await post(userMessage(interruptedWirePrompt))).status).toBe(200)
+		await expect.poll(paused, { timeout: 75_000 }).toMatchObject({ input: {} })
+		const original = await paused()
+		assert(original?.tool_use_id !== undefined)
+		await expect
+			.poll(() => modelReceipts(session.id), { timeout: 35_000 })
+			.toMatchObject([
+				{ turn: 1, status: "settled", usage: { input_tokens: 19, output_tokens: 7 } },
+				{ turn: 1, status: "settled", usage: { input_tokens: 19, output_tokens: 7 } },
+			])
+		const originalReceipts = await modelReceipts(session.id)
+
+		const { stage } = worker
+		await worker.crash()
+		worker = await startHarnesses(stage)
+		expect((await paused())?.tool_use_id).toBe(original.tool_use_id)
+		expect(
+			(
+				await post({
+					type: "user.custom_tool_result",
+					custom_tool_use_id: original.tool_use_id,
+					content: [{ type: "text", text: interruptedWireReceipt }],
+				})
+			).status,
+		).toBe(200)
+		const malformed = () =>
+			requests().filter(
+				({ task, completed_tool_calls }) =>
+					task === interruptedWirePrompt &&
+					completed_tool_calls.some(({ result }) => result === interruptedWireReceipt),
+			)
+		const receivedResult = () => malformed().length > 0
+		await expect.poll(receivedResult, { timeout: 90_000 }).toBe(true)
+		await expect
+			.poll(async () => (await events()).filter(({ type }) => type === "session.error"), {
+				timeout: 150_000,
+			})
+			.toMatchObject([{ error: { type: "native_harness_unavailable" } }])
+
+		const failed = await events()
+		expect(failed.filter(({ type }) => type === "agent.custom_tool_use")).toHaveLength(1)
+		expect(failed.filter(({ type }) => type === "user.custom_tool_result")).toHaveLength(1)
+		expect(failed.filter(({ type }) => type === "agent.message")).toEqual([])
+		expect(await replyAfterTurn(session.id, interruptedWireNext, 2)).toBe(interruptedWireReply)
+		const expected = [
+			...originalReceipts.map(({ turn, status }) => ({ turn, status })),
+			...malformed().map(() => ({ turn: 1, status: "settled", usage: null })),
+			{ turn: 2, status: "settled", usage: { input_tokens: 19, output_tokens: 7 } },
+		]
+		await expect.poll(() => modelReceipts(session.id), { timeout: 35_000 }).toMatchObject(expected)
+		const settled = await modelReceipts(session.id)
+		expect(settled).toHaveLength(requests().length)
+		expect(settled.slice(0, originalReceipts.length)).toEqual(originalReceipts)
 	},
 )
 
@@ -2325,7 +2494,8 @@ it(
 it(
 	"accounts for OpenCode retries and compaction on their initiating turn",
 	{ tags: ["acceptance", "opencode-request-accounting"], timeout: 120_000 },
-	async () => {
+	async ({ task }) => {
+		Object.assign(task.meta, { contractClause: "retries-and-compaction" })
 		const { createResource, replyAfterTurn, listAllEvents, outputsAt, fileBytes } = helpers()
 		const agent = await createResource("/v1/agents", {
 			name: "Context recovery",
@@ -2386,8 +2556,9 @@ it(
 
 it(
 	"retains observed OpenCode usage when a later provider request fails",
-	{ timeout: 300_000 },
-	async () => {
+	{ tags: ["acceptance", "opencode-request-accounting"], timeout: 300_000 },
+	async ({ task }) => {
+		Object.assign(task.meta, { contractClause: "later-request-failure" })
 		const { apiJson, createResource, listAllEvents, replyAfterTurn } = helpers()
 		const agent = await createResource("/v1/agents", {
 			name: "Failure accounting",
@@ -2402,14 +2573,24 @@ it(
 		await replyAfterTurn(session.id, failedAccountingPrompt, 1)
 		const sessionPath = `/v1/sessions/${session.id}`
 		const usage = { input_tokens: 19, output_tokens: 7 }
-		const failed = (await listAllEvents(session.id)).filter(({ type }) => type === "session.error")
-		expect(failed).toMatchObject([{ error: { type: "opencode_turn_failed" } }])
-		expect((await apiJson(sessionPath)).body).toMatchObject({ usage })
-		const before = await modelReceipts(session.id)
-		expect(before).toMatchObject([
+		const expectedReceipts = [
 			{ turn: 1, status: "settled", usage },
 			{ turn: 1, status: "settled", usage: null },
+		]
+		const errors = async () =>
+			(await listAllEvents(session.id)).filter(({ type }) => type === "session.error")
+		await Promise.all([
+			expect
+				.poll(errors, { timeout: 20_000 })
+				.toMatchObject([{ error: { type: "opencode_turn_failed" } }]),
+			expect
+				.poll(async () => (await apiJson(sessionPath)).body, { timeout: 20_000 })
+				.toMatchObject({ usage }),
+			expect
+				.poll(() => modelReceipts(session.id), { timeout: 20_000 })
+				.toMatchObject(expectedReceipts),
 		])
+		const [failed, before] = await Promise.all([errors(), modelReceipts(session.id)])
 		expect(new Set(before.map(({ id }) => id)).size).toBe(2)
 		const { stage } = worker
 		await worker.halt()
@@ -3977,12 +4158,13 @@ it(
 const parkRestartApproval = async (
 	harness: (typeof AGENT_HARNESSES)[number],
 	sessionId: string,
+	tool = { server: "restart", name: "echo", prompt: restartedApprovalPrompt(harness) },
 ) => {
 	const { apiJson, listAllEvents } = helpers()
 	const path = `/v1/sessions/${sessionId}/events`
 	const sent = await apiJson(path, {
 		method: "POST",
-		body: { events: [userMessage(restartedApprovalPrompt(harness))] },
+		body: { events: [userMessage(tool.prompt)] },
 	})
 	expect(sent.status).toBe(200)
 	const events = await vi.waitFor(
@@ -3994,11 +4176,11 @@ const parkRestartApproval = async (
 		},
 		{ timeout: 45_000, interval: 150 },
 	)
-	const call = events.find(({ type, name }) => type === "agent.mcp_tool_use" && name === "echo")
+	const call = events.find(({ type, name }) => type === "agent.mcp_tool_use" && name === tool.name)
 	if (call?.tool_use_id === undefined) {
 		throw new Error(`The ${harness} output has no pending approval.`)
 	}
-	expect(call.mcp_server_name).toBe("restart")
+	expect(call.mcp_server_name).toBe(tool.server)
 	expect(events.findLast(({ type }) => type === "session.status_idle")?.stop_reason).toEqual({
 		type: "requires_action",
 		event_ids: [call.id],
@@ -4133,6 +4315,123 @@ const replayRestartApproval = async (approval: ParkedRestartApproval) => {
 	expect(events.filter(({ type }) => type === "session.error")).toEqual([])
 	return events.filter(({ type }) => type === "agent.mcp_tool_result")
 }
+
+it(
+	"records and replays a lost MCP reply without repeating the provider write",
+	{ tags: ["acceptance", "unconfirmed-mcp-outcomes"], timeout: 360_000 },
+	async ({ signal, task }) => {
+		const token = `fixture-lost-reply-${crypto.randomUUID()}`
+		const issues: Array<string> = []
+		const mcp = await startFakeMcpServer(null, {
+			modern: true,
+			createIssue: async (title) => issues.push(title),
+			failToolReply: { name: "create_issue", kind: "disconnect" },
+		})
+		try {
+			const { createResource, apiJson } = helpers()
+			const environment = await createResource("/v1/environments", { name: "Delivery operations" })
+			const vault = await createResource("/v1/vaults", { display_name: "Delivery account" })
+			const credentialPath = `/v1/vaults/${vault.id}/credentials`
+			const credential = await createResource(credentialPath, {
+				auth: {
+					type: "static_secret",
+					scope: { match: "exact", targets: [mcp.url] },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					token,
+				},
+			})
+			const park = async (harness: (typeof lostReplyHarnesses)[number], bound: boolean) => {
+				const agent = await createResource("/v1/agents", {
+					name: "Delivery approval",
+					harness,
+					model: productModels[harness],
+					mcp_servers: [{ type: "url", name: "dispatch", url: mcp.url }],
+					tools: [
+						{
+							type: "mcp_toolset",
+							mcp_server_name: "dispatch",
+							default_config: { permission_policy: { type: "always_ask" } },
+						},
+					],
+				})
+				const session = await createResource("/v1/sessions", {
+					agent: agent.id,
+					environment_id: environment.id,
+					...(bound
+						? {
+								vault_ids: [vault.id],
+								mcp_server_credentials: [
+									{ mcp_server_name: "dispatch", credential_id: credential.id },
+								],
+							}
+						: {}),
+				})
+				return parkRestartApproval(harness, session.id, {
+					server: "dispatch",
+					name: "create_issue",
+					prompt: lostReplyPrompt(harness),
+				})
+			}
+			const direct = await park("pi", false)
+			const bound = await park("deepseek", true)
+			const revoked = await park("deepseek", true)
+			expect(issues).toEqual([])
+
+			handoffClients ??= await installCodingClients()
+			Object.assign(task.meta, { candidateIntegrity: handoffClients.candidateIntegrity })
+			const installed = await handoffClients.connect(worker.baseUrl, "", environment.id, signal)
+			const results = new Map<string, Awaited<ReturnType<typeof replayRestartApproval>>>()
+			for (const call of [direct, bound]) {
+				const events = await replayRestartApproval(call)
+				results.set(call.sessionId, events)
+				expect(events).toMatchObject([
+					{
+						tool_use_id: call.action,
+						is_error: true,
+						unconfirmed: true,
+					},
+				])
+				expect(events[0]?.content?.[0]?.text).toContain("Check the provider before retrying.")
+				for (const surface of ["sdk", "cli"] as const) {
+					const page = await installed.listMcpResults(surface, call.sessionId)
+					expect(page.data).toMatchObject([
+						{
+							tool_use_id: call.action,
+							is_error: true,
+							unconfirmed: true,
+						},
+					])
+				}
+			}
+			expect(issues).toEqual(lostReplyCases.map(({ input }) => input.title))
+			expect(mcp.calls.map(({ token }) => token)).toEqual([undefined, token])
+			expect(
+				(await apiJson(`${credentialPath}/${credential.id}/archive`, { method: "POST" })).status,
+			).toBe(200)
+			const sent = mcp.tokens.length
+
+			const stage = worker.stage
+			await worker.halt()
+			worker = await startHarnesses(stage)
+			for (const call of [direct, bound]) {
+				expect(await replayRestartApproval(call)).toEqual(results.get(call.sessionId))
+			}
+			const refusal = await replayRestartApproval(revoked)
+			expect(refusal).toMatchObject([
+				{
+					tool_use_id: revoked.action,
+					is_error: true,
+				},
+			])
+			expect(refusal[0]).not.toHaveProperty("unconfirmed")
+			expect(refusal[0]?.content?.[0]?.text).toContain("archived or deleted")
+			expect(issues).toEqual(lostReplyCases.map(({ input }) => input.title))
+			expect(mcp.tokens).toHaveLength(sent)
+		} finally {
+			await mcp.close()
+		}
+	},
+)
 
 describe("credentialed approvals across a Worker restart", () => {
 	const retainedToken = `fixture-retained-${crypto.randomUUID()}`
@@ -4286,7 +4585,7 @@ it(
 			})
 
 			const pending = []
-			for (const harness of ["pi", "custom"] as const) {
+			for (const harness of AGENT_HARNESSES) {
 				const agent = await createResource("/v1/agents", {
 					name: "Review a credentialed call",
 					harness,
@@ -4335,7 +4634,9 @@ it(
 					{ tool_use_id: fresh.action, is_error: false },
 				])
 			}
-			expect(mcp.calls.map(({ token }) => token)).toEqual([replacementToken, replacementToken])
+			expect(mcp.calls.map(({ token }) => token)).toEqual(
+				AGENT_HARNESSES.map(() => replacementToken),
+			)
 		} finally {
 			await mcp.close()
 		}

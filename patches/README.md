@@ -32,8 +32,6 @@ The Alchemy patch passes previous resource attributes to local configuration res
 
 The Workerd retirement fixture checks both cases through the local provider and HTTP. Remove both local retirement changes when the pinned versions support the same behavior.
 
-## Optional structured tool output
+## Workflow tool access through the standalone harness
 
-The pinned durable harness patch lets an HTTP tool declare a schema and return bounded text when a successful response has no value that matches it. Nested calls store the text separately, so scripts can read the HTTP result and typed values still pass the declared schema. The change advances the script replay version because scripts can now observe that fallback.
-
-Remove the patch and its manifest, lockfile, and setup guard entries when the pinned harness supports optional structured output with a text fallback.
+The pinned harness patch exposes the existing OpenAPI request builder, tool response schemas, and script boundary wrapper on its host interfaces. The OpenAPI response reader accepts a smaller body limit for Workflow actions and reports overflow before persisting or retransmitting the response. Existing Session tools retain the package's default limit. Remove the patch and its dependency guard when the pinned harness exposes these interfaces and preserves the bounded reads.

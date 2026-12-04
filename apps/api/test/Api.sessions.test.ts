@@ -102,10 +102,10 @@ import {
 import { SessionPreviewSource } from "../src/Http/SessionPreviewSource.ts"
 import { serializeSessionEvent } from "../src/Http/SessionsHandlers.ts"
 import type { DomainSessionEvent } from "../src/Http/SessionsHandlers.ts"
-import { conversationName } from "../src/Harness/RuntimeConversation.ts"
+import { makeTurnPreviews } from "@checkfu/cloudflare-harnesses/internal/Harness/TurnPreviews"
+import { conversationName } from "@checkfu/cloudflare-harnesses/session-protocol"
+import type { PreviewPacket } from "@checkfu/cloudflare-harnesses/session-protocol"
 import { HarnessLimits } from "../src/HarnessCall.ts"
-import { makeTurnPreviews } from "../src/Harness/TurnPreviews.ts"
-import type { PreviewPacket } from "../src/Harness/TurnPreviews.ts"
 import { segmentKey } from "@checkfu/domain/Session/RunTurn.saga"
 import {
 	AUTH_HEADERS,

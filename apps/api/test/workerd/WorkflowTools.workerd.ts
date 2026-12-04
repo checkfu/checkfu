@@ -1,3 +1,4 @@
+import { MAX_AUTOMATION_HTTP_OUTPUT_BYTES } from "@checkfu/sdk/Schemas"
 import type { AutomationRunResource } from "@checkfu/sdk/Api"
 import { expect, it } from "vitest"
 import { startFakeMcpServer } from "./FakeMcpServer.ts"
@@ -9,7 +10,18 @@ it(
 	{ timeout: 300_000, tags: ["acceptance", "workflow-tool-custody"] },
 	async ({ signal }) => {
 		const token = `workflow-tool-${crypto.randomUUID()}`
-		const upstream = await startFakeMcpServer([token], { stateful: true })
+		const origin = "https://tools.example.com"
+		const fetched: Array<{ url: string; token: string | undefined }> = []
+		const upstream = await startFakeMcpServer([token], {
+			stateful: true,
+			get: (url, token) => {
+				if (url !== `${origin}/large-http` && url !== `${origin}/large-openapi`) {
+					return undefined
+				}
+				fetched.push({ url, token })
+				return "é".repeat(MAX_AUTOMATION_HTTP_OUTPUT_BYTES) + token
+			},
+		})
 		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
 		try {
 			worker = await startAlchemyDev(upstream.url, upstream.url, undefined, {
@@ -34,12 +46,12 @@ it(
 			})
 			const environment = await api.createResource("/v1/environments", { name: "Tool workspace" })
 			const vault = await api.createResource("/v1/vaults", { display_name: "Tool credentials" })
-			const toolUrl = "https://tools.example.com/mcp"
+			const toolUrl = `${origin}/mcp`
 			const credential = await api.createResource(`/v1/vaults/${vault.id}/credentials`, {
 				display_name: "Tools bearer token",
 				auth: {
 					type: "static_secret",
-					scope: { match: "exact", targets: [toolUrl] },
+					scope: { match: "prefix", targets: [`${origin}/`] },
 					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 					token,
 				},
@@ -63,7 +75,31 @@ it(
 						...base,
 						target: { type: "mcp", url: toolUrl, name: "leak" },
 						arguments: {},
-						then: { ...base.then, out: "finish" },
+						then: { ...base.then, out: "large_http" },
+					},
+					large_http: {
+						type: "http",
+						method: "GET",
+						url: `${origin}/large-http`,
+						credential: { vault_id: vault.id, credential_id: credential.id },
+						then: { error: "large_openapi", out: null },
+					},
+					large_openapi: {
+						...base,
+						target: {
+							type: "openapi",
+							url: origin,
+							operation: {
+								name: "readLarge",
+								description: "Read the response boundary.",
+								method: "get",
+								path: "/large-openapi",
+								parameters: [],
+								input_schema: {},
+							},
+						},
+						arguments: {},
+						then: { error: "finish", out: null },
 					},
 					finish: { type: "end", result: "{{nodes.echo.output.0.text}}" },
 				},
@@ -94,7 +130,7 @@ it(
 						},
 						wrong_address: {
 							...graph.nodes.echo,
-							target: { type: "mcp", url: "https://tools.example.com/another", name: "echo" },
+							target: { type: "mcp", url: "https://other-tools.example.com/another", name: "echo" },
 							then: { ...base.then, out: "finish" },
 						},
 						finish: graph.nodes.finish,
@@ -149,7 +185,29 @@ it(
 				30_000,
 				signal,
 			)
-			expect(run).toMatchObject({ status: "succeeded", result: "echo:hello", session_id: null })
+			expect(run).toMatchObject({
+				status: "succeeded",
+				result: "echo:hello",
+				session_id: null,
+			})
+			expect(run.steps).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({
+						node: "large_http",
+						exit: "error",
+						error: expect.objectContaining({ type: "http_result_too_large" }),
+					}),
+					expect.objectContaining({
+						node: "large_openapi",
+						exit: "error",
+						error: expect.objectContaining({ type: "tool_result_too_large" }),
+					}),
+				]),
+			)
+			expect(fetched).toEqual([
+				{ url: `${origin}/large-http`, token },
+				{ url: `${origin}/large-openapi`, token },
+			])
 			expect(upstream.calls).toMatchObject([
 				{ tool: "echo", arguments: { text: "hello" }, token },
 				{ tool: "leak", arguments: {}, token },

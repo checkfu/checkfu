@@ -2,11 +2,16 @@ import { truncateText } from "@checkfu/domain/Session/TextBounds"
 import * as JsonPointer from "effect/JsonPointer"
 import * as JsonSchema from "effect/JsonSchema"
 import * as Schema from "effect/Schema"
-import { schemaFault } from "../Pi/PiSchemaFault.ts"
+import {
+	schemaFault,
+	OpenApiImportError,
+	isJsonArray,
+	isJsonObject,
+	isSchemaObject,
+} from "@checkfu/cloudflare-harnesses/openapi"
 import { resolvePointer, walkKeywordObjects } from "./OpenApiDocument.ts"
 import type { OpenApiDocument } from "./OpenApiDocument.ts"
-import { OpenApiImportError, isJsonArray, isJsonObject, isSchemaObject } from "./OpenApiTypes.ts"
-import type { OpenApiLimits } from "./OpenApiTypes.ts"
+import type { OpenApiLimits } from "@checkfu/cloudflare-harnesses/openapi"
 
 export interface ConvertedSchema {
 	readonly schema: JsonSchema.JsonSchema

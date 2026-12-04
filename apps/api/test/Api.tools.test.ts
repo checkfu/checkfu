@@ -16,11 +16,11 @@ import * as Effect from "effect/Effect"
 import type * as Schema from "effect/Schema"
 import { LIST_PAGE_BYTES } from "../src/Http/Listing.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
-import { conversationName } from "../src/Harness/RuntimeConversation.ts"
+import { conversationName } from "@checkfu/cloudflare-harnesses/internal/Harness/RuntimeConversation"
 import { recordSettledToolEvents } from "../src/Harness/SessionHarness.ts"
 import { HarnessLimits } from "../src/HarnessCall.ts"
-import { createCheckfuRegistry } from "../src/Pi/PiRefusals.ts"
-import { blockAtGate } from "../src/Pi/PiRejection.ts"
+import { createCheckfuRegistry } from "@checkfu/cloudflare-harnesses/internal/Pi/PiRefusals"
+import { blockAtGate } from "@checkfu/cloudflare-harnesses/internal/Pi/PiRejection"
 import {
 	AUTH_HEADERS,
 	createIdleSession,

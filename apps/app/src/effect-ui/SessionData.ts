@@ -105,6 +105,7 @@ export const RunSessionActivity = Schema.Struct({
 	seq: Schema.Int,
 	status: RunSessionStatus,
 	captureTurn: Schema.Int,
+	settledTurn: Schema.optionalKey(Schema.Int),
 	issue: Schema.optionalKey(Schema.Struct({ turn: Schema.Int, reason: Schema.String })),
 })
 const stopIssue = {
@@ -129,6 +130,7 @@ export const runSessionActivityOf = (
 				seq: event.seq,
 				status: reason === "requires_action" ? "waiting" : "idle",
 				captureTurn: captureTurnOf(event) ?? 0,
+				settledTurn: event.turn,
 				...(issue === null ? {} : { issue: { turn: event.turn, reason: issue } }),
 			}
 		}
@@ -171,6 +173,59 @@ export class ReadRunSessionStatus extends Query.Service<ReadRunSessionStatus>()(
 				})
 				return runSessionActivityOf(event) ?? { seq: 0, status: "starting", captureTurn: 0 }
 			},
+			catch: collectionError,
+		}),
+	)
+}
+
+const hasUnconfirmedOutcome = async (
+	sessionId: string,
+	settled: { readonly seq: number; readonly turn: number },
+	signal: AbortSignal,
+): Promise<boolean> => {
+	let page: string | null = null
+	do {
+		const result: typeof EventPage.Type = await apiRequest("sessions.events.list", {
+			path: { session_id: sessionId },
+			query: {
+				...(page === null ? {} : { page }),
+				order: "desc",
+				types: ["session.status_idle", "agent.mcp_tool_result", "agent.tool_result"],
+			},
+			signal,
+		})
+		for (const event of result.data) {
+			if (event.seq >= settled.seq) {
+				continue
+			}
+			if (event.type === "session.status_idle") {
+				if (event.turn < settled.turn) {
+					return false
+				}
+			} else if (
+				(event.type === "agent.mcp_tool_result" || event.type === "agent.tool_result") &&
+				event.unconfirmed === true
+			) {
+				return true
+			}
+		}
+		page = result.next_page
+	} while (page !== null)
+	return false
+}
+
+export class ReadRunToolOutcome extends Query.Service<ReadRunToolOutcome>()(
+	"dashboard/ReadRunToolOutcome",
+	{
+		args: { ...SessionKey, seq: Schema.Int, turn: Schema.Int },
+		success: Schema.Boolean,
+		error: CollectionError,
+		staleTime: 0,
+	},
+) {
+	static readonly layer = this.toLayer((args) =>
+		Effect.tryPromise({
+			try: (signal) => hasUnconfirmedOutcome(args.sessionId, args, signal),
 			catch: collectionError,
 		}),
 	)

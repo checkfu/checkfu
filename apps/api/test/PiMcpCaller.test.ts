@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import { VAULT_MCP_IDLE_MS } from "../src/Connection/VaultMcp.ts"
-import { makeMcpCaller } from "../src/Pi/PiMcpCaller.ts"
-import type { McpPeer } from "../src/Pi/PiMcpCaller.ts"
-import { NO_CREDENTIAL, mcpCallScope } from "../src/Pi/PiMcpTypes.ts"
-import type { McpToolDescriptor } from "../src/Pi/PiMcpTypes.ts"
+import { makeMcpCaller } from "@checkfu/cloudflare-harnesses/internal/Pi/PiMcpCaller"
+import type { McpPeer } from "@checkfu/cloudflare-harnesses/internal/Pi/PiMcpCaller"
+import { NO_CREDENTIAL, mcpCallScope } from "@checkfu/cloudflare-harnesses/internal/Pi/PiMcpTypes"
+import type { McpToolDescriptor } from "@checkfu/cloudflare-harnesses/internal/Pi/PiMcpTypes"
 import { startScriptedMcpServer } from "./workerd/ScriptedMcpServer.ts"
 import type { ScriptedMcpServer } from "./workerd/ScriptedMcpServer.ts"
 

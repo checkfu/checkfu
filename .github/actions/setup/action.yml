@@ -54,9 +54,9 @@ runs:
             sha256: "7283a71593c75e6cfd71b15fdab5ae39b7bf73287557a41b6db8338ef9cac637",
           },
           {
-            dependency: "@earendil-works/pi-durable",
-            pin: manifest.workspaces.catalog["@earendil-works/pi-durable"],
-            sha256: "2586517767fdae78dbe406efe3f0c09514dc527dcd830c49082bbe96585ee4c0",
+            dependency: "@checkfu/cloudflare-harnesses",
+            pin: manifest.workspaces.catalog["@checkfu/cloudflare-harnesses"],
+            sha256: "a2884c6c199765ddf1f489c97cec72426be85cd56f4e3f552dfd5c08e0840b4c",
           },
           {
             dependency: "alchemy",

@@ -4,12 +4,12 @@ import {
 } from "@checkfu/domain/Session/SessionTypes"
 import * as Schema from "effect/Schema"
 import { expect, it, vi } from "vitest"
-import { openDeepSeek } from "../src/Harness/DeepSeek/DeepSeek.ts"
-import { makeDeepSeekReceipts } from "../src/Harness/DeepSeek/RequestUsage.ts"
-import { withRepliesOnly } from "../src/Harness/HarnessTools.ts"
-import type { HarnessToolHost } from "../src/Harness/HarnessTools.ts"
-import { interruptedTurn } from "../src/Harness/HarnessTurn.ts"
-import type { HarnessTurnRequest } from "../src/Harness/TurnContract.ts"
+import { openDeepSeek } from "@checkfu/cloudflare-harnesses/internal/Harness/DeepSeek/DeepSeek"
+import { makeDeepSeekReceipts } from "@checkfu/cloudflare-harnesses/internal/Harness/DeepSeek/RequestUsage"
+import { withRepliesOnly } from "@checkfu/cloudflare-harnesses/internal/Harness/HarnessTools"
+import type { HarnessToolHost } from "@checkfu/cloudflare-harnesses/internal/Harness/HarnessTools"
+import { interruptedTurn } from "@checkfu/cloudflare-harnesses/internal/Harness/HarnessTurn"
+import type { HarnessTurnRequest } from "@checkfu/cloudflare-harnesses/internal/Harness/TurnContract"
 import {
 	decodeProductResults,
 	modelResultText,

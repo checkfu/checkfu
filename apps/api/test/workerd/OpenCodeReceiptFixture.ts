@@ -2,13 +2,13 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 import { SessionId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
-import { makeAlternateTurns } from "../../src/Harness/AlternateTurns.ts"
-import { makeHarnessUsageReceipts } from "../../src/Harness/HarnessUsageReceipts.ts"
-import { interruptedTurn } from "../../src/Harness/HarnessTurn.ts"
-import { cancelOpenCodeOperation } from "../../src/Harness/OpenCodeToolPauses.ts"
-import { unknownRequest } from "../../src/Harness/ProviderUsageReceipts.ts"
-import type { HarnessTurnRequest } from "../../src/Harness/TurnContract.ts"
-import type { SettleUsageInput } from "../../src/Pi/ModelUsageCalls.ts"
+import { makeAlternateTurns } from "@checkfu/cloudflare-harnesses/internal/Harness/AlternateTurns"
+import { makeHarnessUsageReceipts } from "@checkfu/cloudflare-harnesses/internal/Harness/HarnessUsageReceipts"
+import { interruptedTurn } from "@checkfu/cloudflare-harnesses/internal/Harness/HarnessTurn"
+import { cancelOpenCodeOperation } from "@checkfu/cloudflare-harnesses/internal/Harness/OpenCodeToolPauses"
+import { unknownRequest } from "@checkfu/cloudflare-harnesses/internal/Harness/ProviderUsageReceipts"
+import type { HarnessTurnRequest } from "@checkfu/cloudflare-harnesses/internal/Harness/TurnContract"
+import type { SettleUsageInput } from "@checkfu/cloudflare-harnesses/internal/Pi/ModelUsageCalls"
 
 export const OpenCodeReceiptCase = Schema.Literals([
 	"cold",
@@ -37,7 +37,8 @@ export class OpenCodeReceiptProbe extends Cloudflare.DurableObject<OpenCodeRecei
 		Effect.promise(async () => {
 			const { Lifecycle, LifecycleCapability } = await import("agents/lifecycle")
 			const { ROOT_SESSION } = await import("agents/harness/opencode")
-			const { openOpenCode } = await import("../../src/Harness/OpenCode.ts")
+			const { openOpenCode } =
+				await import("@checkfu/cloudflare-harnesses/internal/Harness/OpenCode")
 			// Recreate the jobs left by a previous SDK invocation.
 			class PriorOpenCodeJobs extends LifecycleCapability {
 				constructor() {

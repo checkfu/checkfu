@@ -3,7 +3,6 @@ import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import { afterAll, beforeAll, expect, it } from "vitest"
 import { removeCrashedRuntimes } from "./CrashedRuntimes.ts"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
-import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { verifyAutomationTriggers } from "./HarnessAutomationTriggerJourney.ts"
 import {
 	privateHandoffRepo,
@@ -11,29 +10,19 @@ import {
 	productJourneyRepoText,
 	createHandoffAutomation,
 	productModels,
-	productPrompt,
 	repositoryPushCases,
 	repositoryPushReply,
 	runProductJourney,
 	startHandoffMcpServer,
+	verifySavedArtifactReuse,
 } from "./HarnessProductJourney.ts"
-import {
-	productCustomAnswer,
-	productModelAnswer,
-	productOpenAIAnswer,
-	productVendorAnswer,
-	readVendorRequest,
-} from "./HarnessProductMessages.ts"
+import { startProductProviders } from "./HarnessProductProviders.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
-import { startScriptedCustomHarnessServer } from "./ScriptedCustomHarnessServer.ts"
-import { startScriptedMessagesServer } from "./ScriptedMessagesServer.ts"
 import { TEST_GITHUB_TOKEN, startAlchemyDev, userMessage } from "./WorkerdStack.ts"
 
 // The Automation journeys on every harness, split from Harnesses.workerd.ts so each file fits
 // one CI runner's time budget.
-let provider: Awaited<ReturnType<typeof startScriptedMessagesServer>>
-let openAI: Awaited<ReturnType<typeof startFakeOpenAIResponsesServer>>
-let custom: Awaited<ReturnType<typeof startScriptedCustomHarnessServer>>
+let providers: Awaited<ReturnType<typeof startProductProviders>>
 let github: Awaited<ReturnType<typeof startFakeGitHubServer>>
 let worker: Awaited<ReturnType<typeof startAlchemyDev>>
 const startedStages = new Set<string>()
@@ -48,14 +37,8 @@ const helpers = () =>
 	})
 
 beforeAll(async () => {
-	openAI = await startFakeOpenAIResponsesServer((request) =>
-		request.lastUserText === childPrompt
-			? { kind: "reply", text: childReply }
-			: (productOpenAIAnswer(request) ?? {
-					kind: "http_error",
-					status: 400,
-					message: "Unknown scripted request.",
-				}),
+	providers = await startProductProviders((request) =>
+		request.lastUserText === childPrompt ? { kind: "reply", text: childReply } : undefined,
 	)
 	github = await startFakeGitHubServer([
 		{ name: productJourneyRepo, files: { "notes.txt": productJourneyRepoText } },
@@ -65,24 +48,7 @@ beforeAll(async () => {
 			token: TEST_GITHUB_TOKEN,
 		},
 	])
-	provider = await startScriptedMessagesServer(({ body, model, path }) => {
-		if (path?.endsWith("/chat/completions")) {
-			const request = readVendorRequest(body)
-			return request !== undefined &&
-				productPrompt((prompt) => request.prompt.task === prompt) !== undefined
-				? productVendorAnswer(request)
-				: { text: "Checkfu vendor harness fixture." }
-		}
-		const prompt = productPrompt((text) => body.includes(text))
-		return prompt === undefined
-			? { text: "Unknown scripted request." }
-			: productModelAnswer(body, model === "claude-sonnet-4-6", prompt)
-	})
-	custom = await startScriptedCustomHarnessServer((request) =>
-		productPrompt((prompt) => request.input === prompt) === undefined
-			? undefined
-			: productCustomAnswer(request),
-	)
+	const { openAI, provider, custom } = providers
 	worker = await startAlchemyDev(openAI.baseUrl, github.baseUrl, undefined, {
 		anthropicBaseUrl: provider.baseUrl,
 		deepSeekBaseUrl: provider.baseUrl,
@@ -99,7 +65,12 @@ afterAll(async () => {
 		try {
 			await removeCrashedRuntimes(startedStages)
 		} finally {
-			await Promise.all([openAI?.close(), provider?.close(), custom?.close(), github?.close()])
+			await Promise.all([
+				providers?.openAI.close(),
+				providers?.provider.close(),
+				providers?.custom.close(),
+				github?.close(),
+			])
 		}
 	}
 }, 120_000)
@@ -194,7 +165,9 @@ it.for(AGENT_HARNESSES)(
 		Object.assign(task.meta, { contractClause: harness })
 		const mcp = await startHandoffMcpServer()
 		try {
-			await runProductJourney(helpers(), { harness, model: productModels[harness] }, mcp)
+			const api = helpers()
+			const report = await runProductJourney(api, { harness, model: productModels[harness] }, mcp)
+			await verifySavedArtifactReuse(api, report)
 		} finally {
 			await mcp.close()
 		}
@@ -210,7 +183,7 @@ it.for(AGENT_HARNESSES)(
 			helpers(),
 			worker.baseUrl,
 			{ harness, model: productModels[harness] },
-			custom.calls,
+			providers.custom.calls,
 			context,
 		)
 	},
@@ -283,11 +256,13 @@ it.for(repositoryPushCases)(
 			publicRequests.map(() => undefined),
 		)
 		const upstream = JSON.stringify([
-			...openAI.requests
+			...providers.openAI.requests
 				.filter(({ userTexts }) => userTexts.includes(prompt))
 				.map(({ body }) => body),
-			...provider.calls.filter(({ body }) => body.includes(prompt)).map(({ body }) => body),
-			...custom.calls.filter(({ session_id }) => session_id === session.id),
+			...providers.provider.calls
+				.filter(({ body }) => body.includes(prompt))
+				.map(({ body }) => body),
+			...providers.custom.calls.filter(({ session_id }) => session_id === session.id),
 		])
 		const exposed = JSON.stringify([session, events, upstream])
 		expect(exposed).not.toContain(TEST_GITHUB_TOKEN)

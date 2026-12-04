@@ -7,7 +7,8 @@ import { RemoteCodemodeSandbox } from "@earendil-works/pi-codemode/portable"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-import { codemodeSandboxes, withScriptBounds } from "../Pi/PiCodemode.ts"
+import { withScriptBounds } from "@checkfu/cloudflare-harnesses/pi"
+import { codemodeSandboxes } from "../Pi/PiCodemode.ts"
 import { placement, placedStub } from "../Placement.ts"
 
 const utf8 = new TextEncoder()

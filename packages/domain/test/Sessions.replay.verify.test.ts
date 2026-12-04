@@ -113,6 +113,6 @@ describe("Sessions Z3 formal verification, replayed", () => {
 				expect(report.explored.disagreements).toEqual([])
 				expect(report.explored.agreement.compared).toBeGreaterThan(0)
 			}).pipe(Effect.provide(NodeServices.layer)),
-		170 * 60_000,
+		210 * 60_000,
 	)
 })

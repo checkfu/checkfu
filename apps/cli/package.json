@@ -17,7 +17,7 @@
 		"@alchemy.run/cloudflare": "catalog:",
 		"@alchemy.run/docker": "catalog:",
 		"@checkfu/authoring": "workspace:*",
-		"@checkfu/pi-providers": "workspace:*",
+		"@checkfu/cloudflare-harnesses": "catalog:",
 		"@checkfu/sdk": "workspace:*",
 		"@effect/platform-bun": "catalog:",
 		"alchemy": "catalog:",

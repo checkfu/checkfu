@@ -10,10 +10,14 @@ import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import { HarnessCallFailed, harnessCall } from "../HarnessCall.ts"
 import { PiHarnessWorker } from "../Pi/PiHarness.ts"
-import type { HarnessActionAnswer, HarnessTurnOutcome, HarnessTurnRequest } from "./TurnContract.ts"
+import type {
+	HarnessActionAnswer,
+	HarnessTurnOutcome,
+	HarnessTurnRequest,
+} from "@checkfu/cloudflare-harnesses/session-protocol"
 import { AlternateHarnessWorker } from "./AlternateHarness.ts"
-import type { AlternateHarnessShape } from "./AlternateHarness.ts"
-import { failedHarnessTurn } from "./HarnessTurn.ts"
+import type { HarnessTurnWorker } from "./AlternateHarness.ts"
+import { failedHarnessTurn } from "@checkfu/cloudflare-harnesses/session-protocol"
 
 type TurnRuntime = "pi" | "alternate"
 
@@ -59,8 +63,8 @@ export class TurnExecutor extends Context.Service<TurnExecutor, TurnExecutorServ
 ) {}
 
 export const makeTurnExecutor = (
-	pi: AlternateHarnessShape,
-	alternate: AlternateHarnessShape,
+	pi: HarnessTurnWorker,
+	alternate: HarnessTurnWorker,
 ): TurnExecutorService => {
 	const runtimes = { pi, alternate }
 	const owner = (route: TurnControlRoute) => (route === DEFAULT_AGENT_HARNESS ? pi : alternate)
@@ -81,7 +85,7 @@ export const makeTurnExecutor = (
 			)
 		},
 		recoverTurn: (conversation, operationId, route, segment) => {
-			const recover = (worker: AlternateHarnessShape) =>
+			const recover = (worker: HarnessTurnWorker) =>
 				harnessCall(Effect.suspend(() => worker.recoverTurn(conversation, operationId, segment)))
 			const inspect = (runtime: TurnRuntime) =>
 				Effect.map(Effect.result(recover(runtimes[runtime])), (result) => ({ runtime, result }))
@@ -133,7 +137,7 @@ export const makeTurnExecutor = (
 			return work.pipe(Effect.withSpan("TurnExecutor.recoverTurn"))
 		},
 		abortTurn: (conversation, operationId, harness) => {
-			const abort = (worker: AlternateHarnessShape) =>
+			const abort = (worker: HarnessTurnWorker) =>
 				harnessCall(Effect.suspend(() => worker.abortTurn(conversation, operationId)))
 			const work =
 				harness === null

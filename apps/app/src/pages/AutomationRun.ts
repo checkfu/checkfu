@@ -24,6 +24,7 @@ import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { signInSearch } from "../return-to.ts"
 import {
 	ReadRunSessionStatus,
+	ReadRunToolOutcome,
 	RunSessionActivity,
 	runSessionActivityOf,
 	SessionKey,
@@ -81,6 +82,15 @@ const followRunSession = (sessionId: string, after: number) =>
 		),
 	).pipe(Stream.map((activity) => Message.SessionUpdated({ update: { sessionId, activity } })))
 
+const latestActivity = (
+	sessionId: string | null | undefined,
+	snapshot: typeof RunSessionActivity.Type | undefined,
+	live: typeof SessionUpdate.Type | null,
+) =>
+	live !== null && live.sessionId === sessionId && live.activity.seq > (snapshot?.seq ?? 0)
+		? live.activity
+		: snapshot
+
 class RefreshStatus extends Command.Service<RefreshStatus>()("dashboard/RefreshRunSessionStatus", {
 	args: SessionKey,
 	invalidates: (args) => [ReadRunSessionStatus.entry(args)],
@@ -122,6 +132,17 @@ export const AutomationRun = Html.component({
 				const run = valueOf(queries.run)
 				return run?.status === "started" && run.session_id !== null
 					? { sessionId: run.session_id }
+					: undefined
+			},
+			dropPrevious: true,
+		},
+		toolOutcome: {
+			query: ReadRunToolOutcome,
+			args: ({ model, queries }) => {
+				const sessionId = valueOf(queries.run)?.session_id
+				const activity = latestActivity(sessionId, valueOf(queries.sessionStatus), model)
+				return typeof sessionId === "string" && activity?.settledTurn !== undefined
+					? { sessionId, seq: activity.seq, turn: activity.settledTurn }
 					: undefined
 			},
 			dropPrevious: true,
@@ -176,13 +197,7 @@ export const AutomationRun = Html.component({
 					stepSessions.set(step.session_id, label)
 				}
 			}
-			const snapshot = valueOf(h.queries.sessionStatus)
-			const activity =
-				live !== null &&
-				live.sessionId === run?.session_id &&
-				live.activity.seq > (snapshot?.seq ?? 0)
-					? live.activity
-					: snapshot
+			const activity = latestActivity(run?.session_id, valueOf(h.queries.sessionStatus), live)
 			const issue = activity?.issue
 			const status = activity?.status
 			const statusError = errorOf(h.queries.sessionStatus)
@@ -267,6 +282,11 @@ export const AutomationRun = Html.component({
 								])
 						: h.section.attrs({ "aria-label": "Run details", ...sx(styles.stack) }).children(
 								run.error === null ? null : Callout(h, "error", [run.error.message]),
+								valueOf(h.queries.toolOutcome) === true
+									? Callout(h, "info", [
+											"A tool outcome is unconfirmed. Check the provider before rerunning.",
+										])
+									: null,
 								DescriptionList(h, [
 									...Description(
 										h,
@@ -372,6 +392,7 @@ export const AutomationRun = Html.component({
 			GetAgent.layer,
 			ReloadRun.layer,
 			ReadRunSessionStatus.layer,
+			ReadRunToolOutcome.layer,
 			RefreshStatus.layer,
 		]),
 	)

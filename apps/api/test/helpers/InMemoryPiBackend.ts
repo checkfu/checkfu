@@ -8,11 +8,11 @@ import {
 import type { Id, Storage } from "@earendil-works/pi-durable"
 import * as Effect from "effect/Effect"
 import * as Semaphore from "effect/Semaphore"
-import { PI_HARNESS_SETTINGS } from "../../src/Pi/PiContextBudget.ts"
-import { abortOperation } from "../../src/Pi/PiDurableEngine.ts"
-import type { PiDurableBackend } from "../../src/Pi/PiDurableEngine.ts"
-import { createCheckfuRegistry } from "../../src/Pi/PiRefusals.ts"
-import { CHECKFU_PI_DOCS } from "../../src/Pi/PiTurnUsage.ts"
+import { PI_HARNESS_SETTINGS } from "@checkfu/cloudflare-harnesses/internal/Pi/PiContextBudget"
+import { abortOperation } from "@checkfu/cloudflare-harnesses/internal/Pi/PiDurableEngine"
+import type { PiDurableBackend } from "@checkfu/cloudflare-harnesses/internal/Pi/PiDurableEngine"
+import { createCheckfuRegistry } from "@checkfu/cloudflare-harnesses/internal/Pi/PiRefusals"
+import { CHECKFU_PI_DOCS } from "@checkfu/cloudflare-harnesses/internal/Pi/PiTurnUsage"
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env"
 
 export interface InMemoryPiDurableBackend extends PiDurableBackend {

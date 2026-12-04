@@ -3,9 +3,9 @@ import { expect, it } from "@effect/vitest"
 import * as Fiber from "effect/Fiber"
 import * as TestClock from "effect/testing/TestClock"
 import { vi } from "vitest"
-import type { AlternateHarnessShape } from "../src/Harness/AlternateHarness.ts"
+import type { HarnessTurnWorker } from "../src/Harness/AlternateHarness.ts"
 import { makeTurnExecutor } from "../src/Harness/TurnExecutor.ts"
-import type { HarnessTurnOutcome } from "../src/Harness/TurnContract.ts"
+import type { HarnessTurnOutcome } from "@checkfu/cloudflare-harnesses/session-protocol"
 
 const call = {
 	tool_use_id: "tu_1_1",
@@ -19,7 +19,7 @@ const pause: HarnessTurnOutcome = { ok: "paused", calls: [call] }
 const answer = { type: "result" as const, text: "Found 42", is_error: false }
 const disconnected = () => Effect.die(new Error("Runtime unavailable"))
 
-const runtime = (overrides: Partial<AlternateHarnessShape>): AlternateHarnessShape => ({
+const runtime = (overrides: Partial<HarnessTurnWorker>): HarnessTurnWorker => ({
 	runTurn: disconnected,
 	recoverTurn: disconnected,
 	abortTurn: disconnected,

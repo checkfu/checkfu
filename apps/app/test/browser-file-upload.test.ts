@@ -346,6 +346,65 @@ it.skipIf(!required && !chrome)(
 									"the original mounted File preview despite a newer File with the same name",
 								)
 								expect(contentReads.slice(beforeMountPreview)).toEqual([contentPath])
+
+								const press = async (key: string, windowsVirtualKeyCode: number) => {
+									await send("Input.dispatchKeyEvent", {
+										type: "keyDown",
+										key,
+										code: key,
+										windowsVirtualKeyCode,
+									})
+									await send("Input.dispatchKeyEvent", { type: "keyUp", key, code: key })
+								}
+								const rows = "[...document.querySelectorAll('table tbody a')]"
+								const rowFor = (id: string) =>
+									`${rows}.find(link => new URL(link.href).searchParams.get('file') === ${JSON.stringify(id)})`
+								await contains("Load more Files")
+								expect(
+									await evaluate<boolean>(`!!(${rowFor(decoy.id)}) && !(${rowFor(target.id)})`),
+								).toBe(true)
+								await press("Tab", 9)
+								expect(await evaluate<string>("document.activeElement?.textContent.trim()")).toBe(
+									"Close details",
+								)
+								await press("Enter", 13)
+								await until(
+									() =>
+										evaluate<boolean>(`!new URLSearchParams(location.search).has('file') &&
+											document.activeElement?.id === 'file-library-search'`),
+									"closing an unloaded File to return focus to the Filename search",
+									8000,
+								)
+								expect(contentReads.slice(beforeMountPreview)).toEqual([contentPath])
+
+								const filter = "cafe\u0301 %_!"
+								await search(filter)
+								await until(
+									() =>
+										evaluate<boolean>(
+											`${rows}.length === 2 && !!(${rowFor(target.id)}) && !!(${rowFor(decoy.id)})`,
+										),
+									"both same-name Files in the filtered results",
+								)
+								await evaluate(`(${rowFor(target.id)}).focus()`)
+								await press("Enter", 13)
+								await until(
+									() =>
+										evaluate<boolean>(`document.activeElement === document.querySelector('[aria-label="File details"] h2') &&
+										document.querySelector('[aria-label="File details"] pre')?.textContent === ${JSON.stringify(bytes.toString())}`),
+									"the original File opens with focus in its preview",
+								)
+								await press("Escape", 27)
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+										const query = new URLSearchParams(location.search);
+										return !query.has('file') && query.get('filename') === ${JSON.stringify(filter)} &&
+												document.activeElement === (${rowFor(target.id)});
+									})()`),
+									"Escape to return focus to the original File in the unchanged results",
+									8000,
+								)
 							}),
 						)
 					} finally {

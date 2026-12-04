@@ -3,8 +3,13 @@ import * as Effect from "effect/Effect"
 import * as JsonPointer from "effect/JsonPointer"
 import type * as JsonSchema from "effect/JsonSchema"
 import * as Schema from "effect/Schema"
-import { OpenApiImportError, isJsonArray, isJsonObject, isSchemaObject } from "./OpenApiTypes.ts"
-import type { OpenApiLimits } from "./OpenApiTypes.ts"
+import {
+	OpenApiImportError,
+	isJsonArray,
+	isJsonObject,
+	isSchemaObject,
+} from "@checkfu/cloudflare-harnesses/openapi"
+import type { OpenApiLimits } from "@checkfu/cloudflare-harnesses/openapi"
 
 export interface OpenApiDocument {
 	readonly root: Schema.JsonObject

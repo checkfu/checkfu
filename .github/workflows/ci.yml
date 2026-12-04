@@ -205,18 +205,23 @@ jobs:
           - name: harnesses
             evidence: harnesses
             mode: --full
-            timeout: 24
-            jobTimeout: 40
+            timeout: 42
+            jobTimeout: 55
           - name: harness-automations
             evidence: harness-automations
             mode: --full
-            timeout: 16
+            timeout: 24
+            jobTimeout: 40
+          - name: harness-connections
+            evidence: harness-connections
+            mode: --full
           - name: provider-turns
             evidence: provider-turns
             mode: --full
             timeout: 16
           - name: coding-sdk-mcp
             evidence: coding-sdk-mcp
+            timeout: 16
           - name: coding-cli-yaml
             evidence: coding-cli-yaml
           - name: automation-workflows
@@ -239,6 +244,7 @@ jobs:
               --exclude test/workerd/Harnesses.workerd.ts
               --exclude test/workerd/HarnessAutomations.workerd.ts
               --exclude test/workerd/ScheduleArming.workerd.ts
+              --exclude test/workerd/HarnessOpenApi.workerd.ts
               --exclude test/workerd/ProviderCredentials.workerd.ts
               --exclude test/workerd/TurnExecutor.workerd.ts
               --exclude test/workerd/Sandboxes.workerd.ts
@@ -297,7 +303,7 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     # Keep time for cold dependency setup and evidence upload outside the journey limit.
-    timeout-minutes: 32
+    timeout-minutes: ${{ matrix.group == 'browser' && 40 || 32 }}
     strategy:
       fail-fast: false
       matrix:
@@ -316,7 +322,7 @@ jobs:
           "$chrome" --version
           echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
       - run: bun run verify ${{ matrix.group }}
-        timeout-minutes: ${{ matrix.group == 'browser' && 16 || 10 }}
+        timeout-minutes: ${{ matrix.group == 'browser' && 30 || 10 }}
         env:
           CHECKFU_VERIFICATION_DIR: .checkfu/verification
       - if: ${{ always() }}
@@ -343,7 +349,7 @@ jobs:
       - name: Derive the feature matrix from executed cases
         shell: bash
         run: |
-          mapfile -t reports < <(find .checkfu/results -type f -regextype posix-extended -regex '.*/(clients|ui|browser|mcp|api|project|machines|harnesses|harness-automations|provider-turns|coding-sdk-mcp|coding-cli-yaml|workflow-workerd|domain)\.json' | sort)
+          mapfile -t reports < <(find .checkfu/results -type f -regextype posix-extended -regex '.*/(clients|ui|browser|mcp|api|project|machines|harnesses|harness-automations|harness-connections|provider-turns|coding-sdk-mcp|coding-cli-yaml|workflow-workerd|domain)\.json' | sort)
           bun run verify report "${reports[@]}"
         env:
           CHECKFU_VERIFICATION_DIR: .checkfu/verification

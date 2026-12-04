@@ -5,9 +5,9 @@ import type { OxlintConfig } from "oxlint"
 
 const OWNED = [
 	{
-		owner: "apps/api/src/Pi/PiDocRegistry.ts",
+		owner: "@checkfu/cloudflare-harnesses/internal/Pi/PiDocRegistry",
 		message:
-			"Declare Checkfu Pi documents and document families in apps/api/src/Pi/PiDocRegistry.ts so they are covered by Persisted.lock.json.",
+			"Declare Checkfu Pi documents and document families in @checkfu/cloudflare-harnesses/internal/Pi/PiDocRegistry so they are covered by Persisted.lock.json.",
 		imports: [
 			{ name: "@earendil-works/pi-durable", importNames: ["defineDoc", "defineDocFamily"] },
 		],
@@ -39,6 +39,10 @@ const OWNED = [
 const automationActivities = "packages/domain/src/Automation/AutomationRunActivities.ts"
 
 const DOMAIN = "packages/domain/src/"
+const HARNESS_INTERNAL_IMPORT = {
+	group: ["@checkfu/cloudflare-harnesses/internal/**"],
+	message: "Use the Cloudflare harness package's host interfaces.",
+}
 const SDK_CONTRACTS = ["ArtifactAccess", "Limits", "Schemas", "WebhookUrl"]
 const SDK_CONTRACT_MESSAGE =
 	"The domain imports only the SDK contract modules: ArtifactAccess, Limits, Schemas, and WebhookUrl."
@@ -46,9 +50,12 @@ const SDK_CONTRACT_MESSAGE =
 const confined = ({
 	exempt,
 	domain = false,
-}: { readonly exempt?: string; readonly domain?: boolean } = {}): NonNullable<
-	OxlintConfig["rules"]
-> => {
+	host = domain,
+}: {
+	readonly exempt?: string
+	readonly domain?: boolean
+	readonly host?: boolean
+} = {}): NonNullable<OxlintConfig["rules"]> => {
 	const enforced = OWNED.filter(
 		({ owner }) =>
 			owner !== exempt &&
@@ -67,9 +74,10 @@ const confined = ({
 					),
 					...(domain ? [{ name: "@checkfu/sdk", message: SDK_CONTRACT_MESSAGE }] : []),
 				],
-				...(domain
-					? {
-							patterns: [
+				patterns: [
+					...(host ? [HARNESS_INTERNAL_IMPORT] : []),
+					...(domain
+						? [
 								{
 									group: [
 										"@checkfu/sdk/*",
@@ -81,9 +89,9 @@ const confined = ({
 									regex: String.raw`^(?:\.{1,2}/)+(?:packages/)?sdk(?:/|$)`,
 									message: "Use SDK package contract imports at the domain boundary.",
 								},
-							],
-						}
-					: {}),
+							]
+						: []),
+				],
 			},
 		],
 		"no-restricted-properties": [
@@ -213,7 +221,6 @@ export default defineConfig({
 		},
 		{
 			files: [
-				"apps/api/src/Pi/PiRefusals.ts",
 				"apps/api/test/Api.refusals.anthropic.test.ts",
 				"apps/api/test/Api.refusals.openai.test.ts",
 			],
@@ -285,10 +292,20 @@ export default defineConfig({
 			files: [`${DOMAIN}**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}`],
 			rules: confined({ domain: true }),
 		},
-		...OWNED.map(({ owner }) => ({
-			files: [owner],
-			rules: confined({ exempt: owner, domain: owner.startsWith(DOMAIN) }),
-		})),
+		{
+			files: ["apps/*/src/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+			rules: confined({ host: true }),
+		},
+		...OWNED.flatMap(({ owner }) =>
+			owner.startsWith("@")
+				? []
+				: [
+						{
+							files: [owner],
+							rules: confined({ exempt: owner, domain: owner.startsWith(DOMAIN), host: true }),
+						},
+					],
+		),
 		{
 			files: [automationActivities],
 			rules: confined({ exempt: automationActivities, domain: true }),

@@ -2,8 +2,8 @@ import { SessionId } from "@checkfu/domain/Session/Session.id"
 import type { AssistantMessage } from "@earendil-works/pi-ai"
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
 import { expect, it } from "vitest"
-import { observeSessionPreviews } from "../src/Pi/PiEventPreviews.ts"
-import type { PreviewPacket } from "../src/Harness/TurnPreviews.ts"
+import { observeSessionPreviews } from "@checkfu/cloudflare-harnesses/internal/Pi/PiEventPreviews"
+import type { PreviewPacket } from "@checkfu/cloudflare-harnesses/internal/Harness/TurnPreviews"
 import { sessionPreviewOrder } from "../src/Http/SessionPreviewSource.ts"
 
 it("indexes the text blocks of one reply and emits only a thinking start", async () => {

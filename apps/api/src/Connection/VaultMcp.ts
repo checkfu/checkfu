@@ -1,18 +1,19 @@
 import type * as Schema from "effect/Schema"
-import type { McpCaller } from "../Pi/PiMcpCaller.ts"
+import type { McpCaller } from "@checkfu/cloudflare-harnesses/mcp-client"
 import {
 	MAX_MCP_RESPONSE_BYTES,
 	MCP_CREDENTIAL_EMPTY,
 	MCP_CREDENTIAL_ENDED,
 	mcpCallScope,
-} from "../Pi/PiMcpTypes.ts"
+	unconfirmedMcp,
+} from "@checkfu/cloudflare-harnesses/mcp"
 import type {
 	McpCallOutcome,
 	McpCallScope,
 	McpExit,
 	McpListOutcome,
 	McpToolDescriptor,
-} from "../Pi/PiMcpTypes.ts"
+} from "@checkfu/cloudflare-harnesses/mcp"
 import {
 	credentialBinding,
 	matchesBinding,
@@ -37,7 +38,7 @@ export const makeVaultMcp = (
 ) => {
 	let caller: McpCaller | undefined
 	const loaded = async (): Promise<McpCaller> => {
-		const { makeMcpCaller } = await import("../Pi/PiMcpCaller.ts")
+		const { makeMcpCaller } = await import("@checkfu/cloudflare-harnesses/mcp-client")
 		caller ??= makeMcpCaller({
 			capacity: MAX_VAULT_MCP_CLIENTS,
 			idleMs: VAULT_MCP_IDLE_MS,
@@ -131,8 +132,12 @@ export const makeVaultMcp = (
 								{ url, exit },
 								scope,
 							)
-			} catch (error) {
-				outcome = { ok: false, message: `The MCP server request failed: ${String(error)}` }
+			} catch {
+				const failure = {
+					ok: false as const,
+					message: "The MCP server request could not be completed.",
+				}
+				outcome = scope.dispatch.attempted ? unconfirmedMcp(failure) : failure
 			}
 			const held = custody.read(credentialId)
 			return scrubValue([...scope.sent, ...(held === null ? [] : [held.token])])(outcome)

@@ -1,13 +1,18 @@
 import { describe, expect, it } from "@effect/vitest"
+import { MAX_AUTOMATION_HTTP_OUTPUT_BYTES } from "@checkfu/sdk/Schemas"
 import type { CredentialAuth, OpenApiOperation } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { makeVaultApi } from "../src/Connection/VaultApi.ts"
 import { makeVaultMcp } from "../src/Connection/VaultMcp.ts"
 import type { HeldSecret } from "../src/Connection/SecretCustody.ts"
-import { ApiAnswer, MAX_API_RESPONSE_BYTES, outcomeOf } from "../src/OpenApi/OpenApiCall.ts"
-import type { ApiRequest } from "../src/OpenApi/OpenApiCall.ts"
-import { buildRequest } from "../src/OpenApi/OpenApiRequest.ts"
+import {
+	ApiAnswer,
+	MAX_API_RESPONSE_BYTES,
+	outcomeOf,
+} from "@checkfu/cloudflare-harnesses/internal/OpenApi/OpenApiCall"
+import type { ApiRequest } from "@checkfu/cloudflare-harnesses/internal/OpenApi/OpenApiCall"
+import { buildRequest } from "@checkfu/cloudflare-harnesses/internal/OpenApi/OpenApiRequest"
 import { CREDENTIAL_HEADER } from "../src/Workspace/MachineCredentials.ts"
 import { negotiateResponse } from "./helpers/NegotiateResponse.ts"
 
@@ -105,6 +110,44 @@ describe("an API operation called with a vault credential", () => {
 		} finally {
 			cleanup.resolve()
 		}
+	})
+
+	it("stops reading a streamed Workflow response at its own byte limit", async () => {
+		const body = "é".repeat(MAX_AUTOMATION_HTTP_OUTPUT_BYTES)
+		const bytes = new TextEncoder().encode(body)
+		let cancelled = false
+		const { sent, fetch } = recording(
+			() =>
+				new Response(
+					new ReadableStream({
+						start(controller) {
+							controller.enqueue(bytes)
+						},
+						cancel() {
+							cancelled = true
+						},
+					}),
+					{ headers: { "content-type": "text/plain" } },
+				),
+		)
+		const call = makeVaultApi(holding, fetch)
+		const built = request("https://api.example.com/v1/items", { method: "POST" })
+		const deadline = AbortSignal.timeout(1000)
+		expect(
+			decodeAnswer(
+				await call("vcrd_1", built, deadline, undefined, MAX_AUTOMATION_HTTP_OUTPUT_BYTES),
+			),
+		).toMatchObject({
+			ok: false,
+			too_large: true,
+			message: expect.stringContaining("operation may have taken effect"),
+		})
+		expect(cancelled).toBe(true)
+		expect(sent).toHaveLength(1)
+		expect(sent[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`)
+
+		const regular = makeVaultApi(holding, recording(() => new Response(bytes)).fetch)
+		expect(decodeAnswer(await regular("vcrd_1", built))).toMatchObject({ ok: true, body })
 	})
 
 	it("adds the credential by its send rule and sends nothing that names it", async () => {

@@ -16,7 +16,10 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { ArtifactLinkClaims, linkKey, signLink } from "../src/Content/ArtifactLink.ts"
 import { createPiModels } from "../src/Pi/PiModels.ts"
-import { CHECKFU_PI_DOCS, SettledUsage } from "../src/Pi/PiTurnUsage.ts"
+import {
+	CHECKFU_PI_DOCS,
+	SettledUsage,
+} from "@checkfu/cloudflare-harnesses/internal/Pi/PiTurnUsage"
 import { createInMemoryPiDurableBackend } from "./helpers/InMemoryPiBackend.ts"
 import {
 	PersistedServicesLive,

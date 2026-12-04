@@ -14,6 +14,7 @@ const groupRunners = {
 	machines: { cwd: "apps/api", script: "test:workerd" },
 	harnesses: { cwd: "apps/api", script: "test:workerd" },
 	"harness-automations": { cwd: "apps/api", script: "test:workerd" },
+	"harness-connections": { cwd: "apps/api", script: "test:workerd" },
 	"provider-turns": { cwd: "apps/api", script: "test:workerd" },
 	"coding-sdk-mcp": { cwd: "apps/api", script: "test:workerd" },
 	"coding-cli-yaml": { cwd: "apps/api", script: "test:workerd" },
@@ -80,6 +81,7 @@ const suite = {
 	harnesses: "apps/api/test/workerd/Harnesses.workerd.ts",
 	harnessAutomations: "apps/api/test/workerd/HarnessAutomations.workerd.ts",
 	scheduleArming: "apps/api/test/workerd/ScheduleArming.workerd.ts",
+	harnessOpenApi: "apps/api/test/workerd/HarnessOpenApi.workerd.ts",
 	providerCredentials: "apps/api/test/workerd/ProviderCredentials.workerd.ts",
 	providerCredentialDispatch: "apps/api/test/ProviderCredentials.test.ts",
 	inboundIntegrations: "apps/api/test/workerd/InboundIntegrations.workerd.ts",
@@ -731,7 +733,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		notApplicable: "Secret field lifetime and confirmation focus are dashboard behavior",
 		boundary:
-			"Chrome and the production dashboard Worker use controlled API replies to hold acceptance and erasure. The test checks same-key retry, the blank disabled password field before read-back, token replacement, and keyboard focus on Cancel.",
+			"Chrome and the production dashboard Worker use controlled API replies to hold acceptance and erasure. The test checks same-key retry, the blank disabled password field before read-back, token replacement, and cancelling each deletion without a write while returning focus to its trigger.",
 	},
 	{
 		id: "oauth-reservation-visibility",
@@ -865,10 +867,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "project",
 		file: suite.automationWorkflowTools,
 		promise:
-			"Check a draft MCP tool without executing it, then call a scoped tool from a saved workflow without exposing its credential",
+			"Check draft tool access, call scoped tools, and route oversized credentialed HTTP responses to the error path",
 		surfaces: ["api"],
 		boundary:
-			"Production Workerd HTTP with an MCP fixture. The draft check reports a missing tool and mismatched credential scope without calling a tool. Durable execution verifies the exact rendered arguments and credential custody.",
+			"Production Workerd calls an independent MCP and HTTP fixture. The draft check reports a missing tool and mismatched scope without invoking either. Saved execution verifies rendered arguments, one request per HTTP action, both overflow receipts, and credential custody.",
 	},
 	{
 		id: "workflow-native-webhook-sources",
@@ -1497,10 +1499,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browserMemory,
 		promise:
-			"Find a Memory beyond the first page by folder and keep the draft while changing the list",
+			"Find a Memory beyond the first page, keep an existing draft, and create a note in the selected folder",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome with production HTTP handlers and the Memory index. The directory excludes a similarly named sibling and includes nested entries. An independent SDK list verifies the result and the breadcrumb restores the filter.",
+			"Chrome with production HTTP handlers and the Memory index. New memory moves keyboard focus to the editor below the list. Filtering includes nested entries, excludes a similarly named sibling, and keeps an existing draft. An independent SDK verifies the new note's path and content after it is created in the selected folder.",
 		notApplicable:
 			"This journey covers the dashboard filter, editor draft, and breadcrumb behavior",
 	},
@@ -1587,7 +1589,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Find, preview and download a saved File, then use it and reopen it from a Session",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome with production dashboard and HTTP handlers. The File is outside the first page. Chrome verifies focused details, wide and narrow layout, original preview and download bytes, and browser Back. The Session's mounted path opens the exact File even with a newer upload of the same name. Independent SDK reads verify the mounted ID and both uploads.",
+			"Chrome with production dashboard and HTTP handlers. The File is outside the first page. Chrome verifies wide and narrow layout, original preview and download bytes, and browser Back. Closing details returns keyboard focus to the exact File row or the preserved filter if the row is hidden. Independent SDK reads verify the mounted ID and both same-name uploads.",
 	},
 	{
 		id: "browser-file-library-upload",
@@ -2080,7 +2082,19 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Run the same Automation for each harness with Agent instructions, Environment setup, GitHub, skills, uploads, a read-only Artifact, durable Memory, Code Mode, and tool search",
 		surfaces: ["api"],
 		boundary:
-			"Authenticated HTTP, real Workers and containers, system-context checks at the provider boundary, a Linux setup script, counted MCP and Git calls, unattended OpenAPI refusal, and independent reads of Memory, captured Session File bytes, original and saved Artifact bytes, and the structured Artifact Data row.",
+			"Authenticated HTTP, real Workers and containers, provider context checks, counted MCP and Git calls, unattended OpenAPI refusal, and independent reads of Memory, captured files, and Artifact Data. A second Session reads the saved Artifact's original version after publication of a newer one and cannot modify it.",
+	},
+	{
+		id: "harness-openapi-approval",
+		group: "harness-connections",
+		file: suite.harnessOpenApi,
+		promise:
+			"Approve a credentialed OpenAPI call after restart and read both typed JSON and text results in Code Mode on every harness",
+		surfaces: ["api"],
+		notApplicable:
+			"The server connects to the external API. Approval and result presentation have separate client journeys.",
+		boundary:
+			"Authenticated HTTP, real Workers and containers, public parked and resumed events, and a counted endpoint that verifies the exact credential and path. Exact request counts, typed and text Code Mode results, and secret-free transcripts are verified.",
 	},
 	{
 		id: "harness-automation-triggers",
@@ -2164,10 +2178,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		file: suite.harnesses,
 		requiredClauses: AGENT_HARNESSES,
 		promise:
-			"Receive tentative reply text on the Session stream before the provider finishes and reconcile it to the committed message",
+			"Receive tentative reply text, cancel a second subscriber before it reads, and reconcile the first stream to the committed message",
 		surfaces: ["api"],
 		boundary:
-			"Public SDK requests use actual Workers and native SDK containers. Providers hold final text until the first preview. Chat Completions then ends at EOF after the terminal frame.",
+			"Public SDK requests use actual Workers and native SDK containers. A held provider reply lets the SDK cancel an unread HTTP response before the first subscriber receives the committed reply. Chat Completions ends at EOF after the terminal frame.",
 	},
 	...(["sdk", "cli"] as const).map((surface): Journey => ({
 		id: `live-reply-${surface}`,
@@ -2273,6 +2287,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"The server recovers the original provider receipt. Installed clients and the dashboard exercise usage reads separately.",
 	},
 	{
+		id: "native-malformed-tool-stream",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise:
+			"Settle a restarted Grok Build Session when its provider sends an invalid tool stream and allow a fresh turn",
+		surfaces: ["api"],
+		boundary:
+			"Real Grok Build and Workerd, a saved custom tool result, a scripted invalid Chat Completions frame, and independent Session event and usage reads.",
+		notApplicable: "The server owns provider stream validation and Session recovery.",
+	},
+	{
 		id: "native-harness-interrupt-history",
 		group: "harnesses",
 		file: suite.harnesses,
@@ -2342,15 +2367,16 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "opencode-request-accounting",
+		requiredClauses: ["retries-and-compaction", "later-request-failure"],
 		notApplicable:
 			"Separate journeys verify client queries and UI rendering. This checks provider dispatch and durable receipts.",
 		group: "harnesses",
 		file: suite.harnesses,
 		promise:
-			"Attribute every OpenCode dispatch, retry, and compaction request to its initiating turn",
+			"Attribute every OpenCode request to its initiating turn and retain settled usage after a later request fails",
 		surfaces: ["api"],
 		boundary:
-			"Authenticated HTTP and production Workers and Durable Objects. The provider fixture forces retries and context overflow, and the recovered turn saves bytes through its workspace tool.",
+			"Actual Workers and Durable Objects handle retries, context overflow, and a later provider failure. Read exact output bytes and compare settled receipts before and after a restart.",
 	},
 	{
 		id: "deepseek-session",
@@ -2654,7 +2680,18 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["api"],
 		notApplicable: "The test restarts the Worker and checks dispatch at the upstream boundary.",
 		boundary:
-			"Authenticated HTTP, native durable storage and direct and managed tool dispatch. A bound credential is replaced while both approvals are parked. Independent provider counts verify zero stale calls and one call per fresh approval.",
+			"Authenticated HTTP, real Workerd and container runtimes, durable storage, and an independent MCP server. Across all eight harnesses, replacing the token while approvals are parked sends zero stale calls and one call per fresh approval after restart.",
+	},
+	{
+		id: "unconfirmed-mcp-outcomes",
+		feature: "external-mcp-tools",
+		group: "harnesses",
+		file: suite.harnesses,
+		usesPackageCandidates: true,
+		promise: "Record one unconfirmed result after a provider write loses its reply",
+		surfaces: ["api", "sdk", "cli"],
+		boundary:
+			"Production direct and Vault dispatch, a controlled MCP issue store, typed event reads and a same-stage Worker restart. Confirmation replay preserves one result and one write per call. An archived account causes a definitive refusal with no upstream request.",
 	},
 	{
 		id: "deepseek-turn-executor",
@@ -2968,6 +3005,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		boundary:
 			"Chrome Agent editor and transcript, production API and native Session, persisted revision and tool outcomes, and observed calls at a credentialed MCP fixture",
+	},
+	{
+		id: "unconfirmed-mcp-outcomes-ui",
+		feature: "external-mcp-tools",
+		group: "browser",
+		file: suite.browserStaticMcp,
+		promise: "See provider-state recovery guidance in a Run and its Session",
+		surfaces: ["ui"],
+		boundary:
+			"Native Chrome, Dashboard and Session Workers, a manual Automation and a controlled MCP issue store. The open Run page updates after the provider applies one write and sends a correlated internal RPC error. The Session transcript shows the same outcome.",
 	},
 	...(["sdk", "cli", "yaml", "mcp"] as const).map((surface): Journey => ({
 		id: `agent-mcp-tools-${surface}`,

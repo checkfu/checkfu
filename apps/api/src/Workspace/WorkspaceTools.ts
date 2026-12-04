@@ -1,5 +1,30 @@
-import type { PiTool, PiToolCall, PiToolResult } from "@cloudflare/computer/tools/pi-ai"
-import type { Extension, ToolExecutionResult, ToolRegistration } from "@earendil-works/pi-durable"
+import {
+	piWorkspaceExtension,
+	REPLAY_SAFE_WORKSPACE_TOOLS,
+	toolParameters,
+	WORKSPACE_TOOL_OPTIONS,
+	workspaceOutputLimits,
+} from "@checkfu/cloudflare-harnesses/workspace"
+export {
+	WORKSPACE_EXTENSION,
+	toolParameters,
+	MAX_INLINE_IMAGE_BYTES,
+	COMMAND_OUTPUT_BYTES,
+	COMMAND_OUTPUT_LINES,
+	READ_PAGE_BYTES,
+	WORKSPACE_TOOL_OPTIONS,
+	workspaceOutputLimits,
+} from "@checkfu/cloudflare-harnesses/workspace"
+import type {
+	WorkspaceTool,
+	WorkspaceToolCall,
+	WorkspaceToolResult,
+} from "@checkfu/cloudflare-harnesses/workspace"
+export type {
+	WorkspaceTool,
+	WorkspaceToolCall,
+	WorkspaceToolResult,
+} from "@checkfu/cloudflare-harnesses/workspace"
 import {
 	DEFAULT_ARTIFACT_DOCUMENT_PAGE_SIZE,
 	MAX_ARTIFACT_DOCUMENT_PAGE_SIZE,
@@ -24,17 +49,9 @@ import {
 	MAX_TOOL_ARTIFACT_TOTAL_BYTES,
 } from "./SessionArtifactTool.ts"
 
-export type WorkspaceTool = PiTool
-export type WorkspaceToolCall = Required<PiToolCall>
-export type WorkspaceToolResult = Pick<PiToolResult, "content" | "isError">
-
-export const WORKSPACE_EXTENSION = "checkfu.workspace"
-
-const REPLAY_SAFE: ReadonlySet<string> = new Set(["read", "ls", "find", "grep"])
-
 const MEBIBYTE = 1024 * 1024
 
-const WORKSPACE_PROMPT = `You have a durable workspace that lasts for the whole session. Its working directory is /workspace. Use the read, ls, find, grep, write, edit and delete tools with absolute paths, and the bash tool to run commands. Use copy_file to bring a mounted input into /workspace before running commands on it. Files you leave in ${SESSION_OUTPUTS_PATH} are saved for the user after each completed turn. Put there what the user should keep. A file over ${MAX_OUTPUT_FILE_BYTES / MEBIBYTE} MiB, or past ${MAX_OUTPUT_TOTAL_BYTES / MEBIBYTE} MiB in total, is not saved. With more than ${MAX_OUTPUT_FILES} files, or more than ${MAX_OUTPUT_ENTRIES} files and folders counted together, none are. A file you remove is no longer listed for the user.`
+export const WORKSPACE_PROMPT = `You have a durable workspace that lasts for the whole session. Its working directory is /workspace. Use the read, ls, find, grep, write, edit and delete tools with absolute paths, and the bash tool to run commands. Use copy_file to bring a mounted input into /workspace before running commands on it. Files you leave in ${SESSION_OUTPUTS_PATH} are saved for the user after each completed turn. Put there what the user should keep. A file over ${MAX_OUTPUT_FILE_BYTES / MEBIBYTE} MiB, or past ${MAX_OUTPUT_TOTAL_BYTES / MEBIBYTE} MiB in total, is not saved. With more than ${MAX_OUTPUT_FILES} files, or more than ${MAX_OUTPUT_ENTRIES} files and folders counted together, none are. A file you remove is no longer listed for the user.`
 
 export const BASH_SECONDS = 120
 export const MAX_BASH_SECONDS = 600
@@ -62,17 +79,6 @@ const CopyFileArguments = Schema.Struct({
 export type CopyFileArguments = typeof CopyFileArguments.Type
 export const decodeCopyFileArguments = Schema.decodeUnknownOption(CopyFileArguments)
 
-export const toolParameters = (argumentsSchema: Schema.Constraint): WorkspaceTool["parameters"] => {
-	const { schema, definitions } = Schema.toJsonSchemaDocument(argumentsSchema, {
-		onExcessProperty: "error",
-		referencePolicy: () => undefined,
-	})
-	if (Object.keys(definitions).length !== 0 || schema.type !== "object") {
-		throw new Error("Workspace tool arguments must produce a self-contained object schema.")
-	}
-	return { ...schema, type: "object" }
-}
-
 export const BASH_TOOL: WorkspaceTool = {
 	name: "bash",
 	description: `Run a command with bash in the session's Linux machine, which starts the first time this is called. \`cwd\` is the directory to run in, /workspace when left out. Use /workspace for working files. Write deliverables to ${SESSION_OUTPUTS_PATH} to save them for the user after the turn completes. The machine and the file tools share both directories. The machine saves both when it sleeps after a period of inactivity. Running processes stop, and files and installations elsewhere on the machine are lost, except what the environment's setup installs again each time the machine starts. Keep a setup script in /workspace for anything else. Read mounted inputs with the file tools. Use copy_file to bring a mounted File, Artifact, or Skill into /workspace before running a command on it. git, node, npm, python3 with pip and venv, ripgrep, jq, curl, unzip and zstd are installed, and only HTTP and HTTPS leave the machine, to the hosts the session's environment allows: clone over https, not ssh. The credentials of the repositories mounted in this session are added to their requests for you; they are never inside the machine. stdout and stderr come back together, and only the end of a long output is returned: send it to a file and read that when you need all of it. \`timeout\` is in seconds, ${BASH_SECONDS} when left out and at most ${MAX_BASH_SECONDS}. A command still running then is stopped, so start a server in the background with its output sent to a file. Once the machine has started, list a very large directory with find in a command: the find tool walks at most 100,000 files and directories.`,
@@ -97,35 +103,6 @@ export const ARTIFACT_DATA_TOOL: WorkspaceTool = {
 	parameters: toolParameters(ArtifactDataToolArguments),
 }
 
-export const MAX_INLINE_IMAGE_BYTES = 1024 * 1024
-
-const RESULT_BYTES = 50 * 1024
-const RESULT_LINES = 2000
-
-export const COMMAND_OUTPUT_BYTES = RESULT_BYTES - 2 * 1024
-export const COMMAND_OUTPUT_LINES = RESULT_LINES - 10
-
-export const READ_PAGE_BYTES = 48 * 1024
-const READ_RESULT_BYTES = READ_PAGE_BYTES * 6 + 4 * 1024
-
-const DIFF_BYTES = 12 * 1024
-
-export const WORKSPACE_TOOL_OPTIONS = {
-	edit: { maxDiffBytes: DIFF_BYTES },
-	read: {
-		maxModelBytes: MAX_INLINE_IMAGE_BYTES,
-		maxBytes: READ_PAGE_BYTES,
-		maxLines: RESULT_LINES,
-		lineTruncation: { chars: 2000 },
-	},
-} as const
-
-export const workspaceOutputLimits = (tool: string) =>
-	({
-		maxBytes: tool === "read" ? READ_RESULT_BYTES : RESULT_BYTES,
-		maxLines: RESULT_LINES,
-	}) as const
-
 const encoder = new TextEncoder()
 const byteLength = (text: string): number => encoder.encode(text).byteLength
 
@@ -149,7 +126,7 @@ export const boundWorkspaceResult = (
 	}
 	const bytes = byteLength(text)
 	const lines = text.split("\n").length
-	if (!result.isError && !REPLAY_SAFE.has(tool)) {
+	if (!result.isError && !REPLAY_SAFE_WORKSPACE_TOOLS.has(tool)) {
 		return result
 	}
 	return {
@@ -218,46 +195,7 @@ export const workspaceToolDeclarations = async (): Promise<ReadonlyArray<Workspa
 	]
 }
 
-const INTERRUPTED: ToolExecutionResult = {
-	output: [{ type: "text", text: "The turn was interrupted before this call ran." }],
-	isError: true,
-}
-
 export const workspaceExtension = (
 	tools: ReadonlyArray<WorkspaceTool>,
-	run: (
-		call: WorkspaceToolCall,
-		signal: AbortSignal | undefined,
-		taskId: number,
-	) => Promise<WorkspaceToolResult>,
-): Extension => ({
-	name: WORKSPACE_EXTENSION,
-	sections: [
-		{
-			key: "workspace",
-			render: ({ agent }) =>
-				agent.tools.some(({ name }) => name === BASH_TOOL.name) ? WORKSPACE_PROMPT : undefined,
-		},
-	],
-	tools: tools.map((tool): ToolRegistration => ({
-		name: tool.name,
-		description: tool.description,
-		parameters: tool.parameters,
-		...(tool.constrainedSampling === undefined
-			? {}
-			: { constrainedSampling: tool.constrainedSampling }),
-		replay: REPLAY_SAFE.has(tool.name) ? "safe" : "unsafe",
-		outputLimits: workspaceOutputLimits(tool.name),
-		execute: async (args, api, context) => {
-			if (context.abortSignal?.aborted === true) {
-				return INTERRUPTED
-			}
-			const { content, isError } = await run(
-				{ id: api.callId, name: tool.name, arguments: args },
-				context.abortSignal,
-				api.taskId,
-			)
-			return { output: content, isError }
-		},
-	})),
-})
+	run: Parameters<typeof piWorkspaceExtension>[2],
+) => piWorkspaceExtension(tools, WORKSPACE_PROMPT, run)

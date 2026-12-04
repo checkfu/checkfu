@@ -2,8 +2,8 @@ import { describe, expect, it } from "@effect/vitest"
 import { getCurrentTools } from "@earendil-works/pi-ai"
 import type { TranscriptContext } from "@earendil-works/pi-ai"
 import * as Effect from "effect/Effect"
-import { runPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
-import { createCheckfuRegistry } from "../src/Pi/PiRefusals.ts"
+import { runPiDurableTurn } from "@checkfu/cloudflare-harnesses/internal/Pi/PiDurableEngine"
+import { createCheckfuRegistry } from "@checkfu/cloudflare-harnesses/internal/Pi/PiRefusals"
 import {
 	MAX_INLINE_IMAGE_BYTES,
 	WORKSPACE_TOOL_OPTIONS,

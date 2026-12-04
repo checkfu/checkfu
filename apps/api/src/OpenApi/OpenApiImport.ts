@@ -7,7 +7,6 @@ import type * as JsonSchema from "effect/JsonSchema"
 import * as Schema from "effect/Schema"
 import { dereference, loadDocument } from "./OpenApiDocument.ts"
 import { operationProblem } from "./OpenApiEnvelope.ts"
-import { hasSingleMediaType } from "./OpenApiMedia.ts"
 import { makeSchemaBundler, truncate } from "./OpenApiSchemas.ts"
 import type { ConvertedSchema, SchemaUse } from "./OpenApiSchemas.ts"
 import {
@@ -18,12 +17,18 @@ import {
 	MAX_TOOL_NAME_LENGTH,
 	OpenApiImportError,
 	TRANSPORT_HEADERS,
+	hasSingleMediaType,
 	isJsonArray,
 	isJsonObject,
 	isSchemaObject,
-} from "./OpenApiTypes.ts"
-import type { OpenApiImported, OpenApiImportOptions, OpenApiLimits } from "./OpenApiTypes.ts"
-import { openApiBasePath, publicDocumentHost } from "./OpenApiUrl.ts"
+	openApiBasePath,
+	publicDocumentHost,
+} from "@checkfu/cloudflare-harnesses/openapi"
+import type {
+	OpenApiImported,
+	OpenApiImportOptions,
+	OpenApiLimits,
+} from "@checkfu/cloudflare-harnesses/openapi"
 
 type HttpMethod = (typeof HTTP_METHODS)[number]
 type ParameterStyle = OpenApiParameter["style"]

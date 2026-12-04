@@ -35,6 +35,8 @@ If a built-in provider's key is missing, the Session's turn fails with an error 
 
 For Cloudflare AI Gateway, set only `CLOUDFLARE_GATEWAY_ID` and `checkfu deploy` attaches the Workers `AI` binding, letting requests reach your gateway without an API token.
 
+For HTTPS, `CLOUDFLARE_AI_API_KEY` needs **Workers AI > Read** on that Cloudflare account. [Cloudflare REST API authentication](https://developers.cloudflare.com/ai-gateway/usage/rest-api/#authentication)
+
 ## Custom providers
 
 Add any endpoint that speaks `openai-responses`, `openai-completions`, or `anthropic-messages` by exporting `CHECKFU_PROVIDERS` and its secret variables before deploying:

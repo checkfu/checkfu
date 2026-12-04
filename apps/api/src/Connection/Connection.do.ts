@@ -13,8 +13,8 @@ import { makeProviderCredentials } from "./ProviderCredentials.ts"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Schema from "effect/Schema"
-import type { McpToolDescriptor } from "../Pi/PiMcpTypes.ts"
-import type { ApiRequest } from "../OpenApi/OpenApiCall.ts"
+import type { McpToolDescriptor } from "@checkfu/cloudflare-harnesses/mcp"
+import type { ApiRequest } from "@checkfu/cloudflare-harnesses/openapi"
 import { ApiWorker, bindApiAs } from "../Api.ts"
 import type { CredentialAccess } from "../Api.ts"
 import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
@@ -249,10 +249,11 @@ const makeConnection = connectionInit.pipe(
 				request: ApiRequest,
 				callId: string,
 				expectedAuthorization?: string,
+				responseLimit?: number,
 			): Effect.Effect<Schema.Json> =>
 				Effect.promise(() =>
 					mcp().withCall(callId, (signal) =>
-						api()(credentialId, request, signal, expectedAuthorization),
+						api()(credentialId, request, signal, expectedAuthorization, responseLimit),
 					),
 				),
 		})

@@ -1,19 +1,19 @@
-import { providerModelPrice } from "../src/Harness/ProviderModelUsage.ts"
+import { providerModelPrice } from "@checkfu/cloudflare-harnesses/internal/Harness/ProviderModelUsage"
 import {
 	NATIVE_RELAY_ORIGIN,
 	NativeStepResult,
 	VendorHarness,
 	encodeNativeStepResult,
 	nativeToolAliases,
-} from "@checkfu/native-harness/protocol"
-import type { NativeStepRequest } from "@checkfu/native-harness/protocol"
+} from "@checkfu/cloudflare-harnesses/internal/Protocol/Native"
+import type { NativeStepRequest } from "@checkfu/cloudflare-harnesses/internal/Protocol/Native"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import * as Schema from "effect/Schema"
 import { assert, expect, it, vi } from "vitest"
 import { makeDocumentsSqlite } from "../src/ArtifactData/ArtifactDatabaseMemory.ts"
-import { openNativeHarness } from "../src/Harness/Native/NativeHarness.ts"
-import { makeNativeRelay } from "../src/Harness/Native/NativeRelay.ts"
-import { makeTurnPreviews } from "../src/Harness/TurnPreviews.ts"
+import { openNativeHarness } from "@checkfu/cloudflare-harnesses/internal/Harness/Native/NativeHarness"
+import { makeNativeRelay } from "@checkfu/cloudflare-harnesses/internal/Harness/Native/NativeRelay"
+import { makeTurnPreviews } from "@checkfu/cloudflare-harnesses/internal/Harness/TurnPreviews"
 import { modelEventId } from "@checkfu/domain/Session/Session.id"
 
 const frame = (value: Schema.JsonObject) => `data: ${JSON.stringify(value)}\n\n`
@@ -450,6 +450,11 @@ it("replays only the original Claude tool receipt and never dispatches a tool or
 		isError: true,
 	} as const
 	const image = { type: "image", mimeType: "image/png", data: "iVBORw==" } as const
+	const content = [
+		{ type: "text" as const, text: retained.text },
+		image,
+		{ type: "text" as const, text: "Caption after the image." },
+	]
 	const open = (results: NativeStepRequest["results"]) =>
 		relay.open({
 			step: {
@@ -471,7 +476,7 @@ it("replays only the original Claude tool receipt and never dispatches a tool or
 				headers: { "x-api-key": "test" },
 			},
 			pricing: providerModelPrice("anthropic", "claude-sonnet-4-6"),
-			toolImages: new Map([[retained.id, [image]]]),
+			toolContent: new Map([[retained.id, { content, isError: true }]]),
 			signal: AbortSignal.timeout(10_000),
 			observed: () => {},
 		})
@@ -533,7 +538,7 @@ it("replays only the original Claude tool receipt and never dispatches a tool or
 	]) {
 		expect(await (await call(continuing.token, wrong)).json()).toEqual(refused)
 	}
-	const result = { content: [{ type: "text", text: retained.text }, image], isError: true }
+	const result = { content, isError: true }
 	expect(await (await call(continuing.token)).json()).toEqual({ id: 1, jsonrpc: "2.0", result })
 	expect(await (await call(continuing.token)).json()).toEqual({ id: 1, jsonrpc: "2.0", result })
 	const waiting = Promise.withResolvers<void>()
