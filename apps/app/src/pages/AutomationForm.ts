@@ -740,6 +740,91 @@ export const AutomationForm = Html.component({
 										),
 								),
 							h.section.attrs(sx(styles.section)).children(
+								h.h2.attrs(sx(styles.sectionTitle)).children("Task"),
+								h.div.attrs(sx(styles.sectionContent)).children(
+									Field(
+										h,
+										{
+											id: "automation-message",
+											label: "Message",
+											description: "What each run’s session starts with.",
+										},
+										(attrs) => [
+											Textarea(h)
+												.attrs({ ...attrs, required: "" })
+												.value(draft.message)
+												.on("input", ({ value }) =>
+													Message.ChangeText({ field: "message", value }),
+												),
+										],
+									),
+								),
+							),
+							h.section.attrs(sx(styles.section)).children(
+								h.h2.attrs(sx(styles.sectionTitle)).children("Trigger"),
+								h.div.attrs(sx(styles.sectionContent)).children(
+									eventDriven
+										? h.p
+												.attrs(sx(ui.hint))
+												.children("Runs when the connected endpoint receives an event.")
+										: h.div
+												.attrs({ role: "group", "aria-label": "Trigger", ...sx(styles.trigger) })
+												.children(
+													...[false, true].map((scheduled) =>
+														Button(h, {
+															variant: model.scheduled === scheduled ? "default" : "outline",
+														})
+															.key(String(scheduled))
+															.attr("aria-pressed", String(model.scheduled === scheduled))
+															.on("click", Message.SetScheduled({ scheduled }))
+															.children(scheduled ? "On a schedule" : "On demand"),
+													),
+												),
+									model.scheduled
+										? [
+												h.div.attrs(sx(styles.columns)).children(
+													AutomationSchedulePreset(h, {
+														props: model.draft.expression,
+														onEmit: (message) => message,
+													}),
+												),
+												h.div.attrs(sx(styles.columns)).children(
+													text("expression", "Schedule", {
+														required: true,
+														description: cronExpressionDescription,
+													}),
+													ScheduleTimezone(h, {
+														props: draft.timezone,
+														onEmit: (message) => message,
+													}),
+												),
+											]
+										: eventDriven
+											? null
+											: h.p
+													.attrs(sx(ui.hint))
+													.children("Start a run from the dashboard or a connected client."),
+									model.scheduled
+										? h.section
+												.attrs({ "aria-label": "Next scheduled times", ...sx(styles.preview) })
+												.children(
+													h.h3.attrs(sx(ui.label)).children("Next scheduled times"),
+													firings.length === 0
+														? h.p.attrs(sx(ui.hint)).children(previewMessage)
+														: h.ul
+																.attrs(sx(styles.previewTimes))
+																.children(
+																	firings.map(({ at, label }) =>
+																		h.li
+																			.key(at)
+																			.children(h.time.attr("datetime", at).children(label)),
+																	),
+																),
+												)
+										: null,
+								),
+							),
+							h.section.attrs(sx(styles.section)).children(
 								h.h2.attrs(sx(styles.sectionTitle)).children("Workspace"),
 								h.div.attrs(sx(styles.sectionContent)).children(
 									h.div
@@ -843,91 +928,6 @@ export const AutomationForm = Html.component({
 															)
 													: null,
 											),
-								),
-							),
-							h.section.attrs(sx(styles.section)).children(
-								h.h2.attrs(sx(styles.sectionTitle)).children("Task"),
-								h.div.attrs(sx(styles.sectionContent)).children(
-									Field(
-										h,
-										{
-											id: "automation-message",
-											label: "Message",
-											description: "What each run’s session starts with.",
-										},
-										(attrs) => [
-											Textarea(h)
-												.attrs({ ...attrs, required: "" })
-												.value(draft.message)
-												.on("input", ({ value }) =>
-													Message.ChangeText({ field: "message", value }),
-												),
-										],
-									),
-								),
-							),
-							h.section.attrs(sx(styles.section)).children(
-								h.h2.attrs(sx(styles.sectionTitle)).children("Trigger"),
-								h.div.attrs(sx(styles.sectionContent)).children(
-									eventDriven
-										? h.p
-												.attrs(sx(ui.hint))
-												.children("Runs when the connected endpoint receives an event.")
-										: h.div
-												.attrs({ role: "group", "aria-label": "Trigger", ...sx(styles.trigger) })
-												.children(
-													...[false, true].map((scheduled) =>
-														Button(h, {
-															variant: model.scheduled === scheduled ? "default" : "outline",
-														})
-															.key(String(scheduled))
-															.attr("aria-pressed", String(model.scheduled === scheduled))
-															.on("click", Message.SetScheduled({ scheduled }))
-															.children(scheduled ? "On a schedule" : "On demand"),
-													),
-												),
-									model.scheduled
-										? [
-												h.div.attrs(sx(styles.columns)).children(
-													AutomationSchedulePreset(h, {
-														props: model.draft.expression,
-														onEmit: (message) => message,
-													}),
-												),
-												h.div.attrs(sx(styles.columns)).children(
-													text("expression", "Schedule", {
-														required: true,
-														description: cronExpressionDescription,
-													}),
-													ScheduleTimezone(h, {
-														props: draft.timezone,
-														onEmit: (message) => message,
-													}),
-												),
-											]
-										: eventDriven
-											? null
-											: h.p
-													.attrs(sx(ui.hint))
-													.children("Start a run from the dashboard or a connected client."),
-									model.scheduled
-										? h.section
-												.attrs({ "aria-label": "Next scheduled times", ...sx(styles.preview) })
-												.children(
-													h.h3.attrs(sx(ui.label)).children("Next scheduled times"),
-													firings.length === 0
-														? h.p.attrs(sx(ui.hint)).children(previewMessage)
-														: h.ul
-																.attrs(sx(styles.previewTimes))
-																.children(
-																	firings.map(({ at, label }) =>
-																		h.li
-																			.key(at)
-																			.children(h.time.attr("datetime", at).children(label)),
-																	),
-																),
-												)
-										: null,
 								),
 							),
 							model.error === null ? null : Callout(h, "error", [model.error]),
