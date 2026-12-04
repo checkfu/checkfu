@@ -212,6 +212,19 @@ const sidebarGroups = [
 	{ label: "Resources", entries: sidebar.slice(4, 8) },
 	{ label: "Connections", entries: sidebar.slice(8) },
 ]
+const sectionFor = (path: string) =>
+	sidebar.find(({ href }) => path === href || path.startsWith(`${href}/`))
+
+const pageTitles: Partial<Record<DashboardRoute["_tag"], string>> = {
+	SignIn: "Sign in",
+	NewAutomation: "New automation",
+	NotFound: "Page not found",
+}
+const dashboardTitle = (route: DashboardRoute) => {
+	const page = pageTitles[route._tag] ?? sectionFor(DashboardRoute.printPath(route))?.title
+	return page === undefined ? "Checkfu" : `${page} · Checkfu`
+}
+
 const styles = stylex.create({ logo: { height: 22, width: "auto", display: "block" } })
 const icon = <M>(h: Html.H<M>, name: string) =>
 	h.svg
@@ -294,9 +307,7 @@ export const Dashboard = Html.component({
 				DashboardMessage.ChangedRoute({ route }),
 			),
 		],
-		head: ({ model: { route } }) => [
-			Head.title(route._tag === "SignIn" ? "Sign in · Checkfu" : "Checkfu"),
-		],
+		head: ({ model: { route } }) => [Head.title(dashboardTitle(route))],
 		update: {
 			ChangedRoute: ($, { route }) => {
 				const samePath = DashboardRoute.printPath(route) === DashboardRoute.printPath($.model.route)
@@ -415,6 +426,7 @@ export const Dashboard = Html.component({
 				return h.main.attrs(sx(shellStyles.main)).children(sessionStatus())
 			}
 			const active = DashboardRoute.printPath(route)
+			const currentSection = sectionFor(active)?.href
 			const ChangedOperation = ({ pending }: { readonly pending: boolean }) =>
 				DashboardMessage.ChangedOperation({ path: active, pending })
 			const nextTheme = theme === "dark" ? "light" : "dark"
@@ -618,7 +630,7 @@ export const Dashboard = Html.component({
 												.attrs({ "aria-hidden": "true", ...sx(shellStyles.groupLabel) })
 												.children(label),
 											entries.map(({ href, destination, title }) => {
-												const current = active === href || active.startsWith(`${href}/`)
+												const current = currentSection === href
 												return h.a
 													.key(href)
 													.attrs({
