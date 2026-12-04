@@ -22,8 +22,8 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { createIdentity } from "../Http/HttpHelpers.ts"
-import { PiHarnessWorker } from "../Pi/PiHarness.ts"
-import type { PiHarnessShape } from "../Pi/PiHarness.ts"
+import { SessionHostWorker } from "../Harness/SessionHost.ts"
+import type { SessionHostShape } from "../Harness/SessionHost.ts"
 import {
 	MAX_TOOL_LIST_BYTES,
 	MCP_LIST_TIMEOUT_MS,
@@ -68,7 +68,7 @@ const previewCatalog = (tools: ReadonlyArray<McpToolDescriptor>): McpPreview => 
 
 const previewSchema = (
 	tool: McpToolDescriptor,
-	check: PiHarnessShape["customToolFaults"],
+	check: SessionHostShape["customToolFaults"],
 ): Effect.Effect<McpPreview> =>
 	Effect.gen(function* () {
 		const schemas = [{ name: "input", input_schema: tool.inputSchema }]
@@ -93,7 +93,7 @@ const previewSchema = (
 	})
 
 export const OwnerOAuthApi = Effect.gen(function* () {
-	const harness = yield* Cloudflare.Workers.bindWorker(PiHarnessWorker)
+	const harness = yield* Cloudflare.Workers.bindWorker(SessionHostWorker)
 	const vaults = yield* Vault
 	const credentials = yield* Credential
 	const claims = yield* CredentialUrlClaim

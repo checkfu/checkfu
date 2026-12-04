@@ -1,3 +1,4 @@
+import { SCRIPT_OUTPUT } from "../src/Workspace/WorkspacePolicy.ts"
 import type { OpenApiToolset } from "@checkfu/domain/Mcp/McpServers"
 import { resolveMcpServerCredentials } from "@checkfu/domain/Mcp/McpServers"
 import { describe, expect, it } from "@effect/vitest"
@@ -800,7 +801,7 @@ describe("an agent's OpenAPI toolset in a session", () => {
 			1,
 			registry,
 			undefined,
-			{ env: scriptOutputEnv(async () => undefined) },
+			{ env: scriptOutputEnv(SCRIPT_OUTPUT, async () => undefined) },
 		)
 		try {
 			await Effect.runPromise(

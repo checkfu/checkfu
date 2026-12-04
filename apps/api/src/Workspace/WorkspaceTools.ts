@@ -33,13 +33,7 @@ import {
 } from "@checkfu/sdk/Limits"
 import { MAX_MOUNT_PATH_LENGTH } from "@checkfu/sdk/Schemas"
 import * as Predicate from "effect/Predicate"
-import {
-	MAX_OUTPUT_ENTRIES,
-	MAX_OUTPUT_FILES,
-	MAX_OUTPUT_FILE_BYTES,
-	MAX_OUTPUT_TOTAL_BYTES,
-	SESSION_OUTPUTS_PATH,
-} from "./SessionOutputs.ts"
+import { SESSION_OUTPUTS_PATH, WORKSPACE_PROMPT } from "./WorkspacePolicy.ts"
 import * as Schema from "effect/Schema"
 import { ArtifactToolArguments } from "./ArtifactTool.ts"
 import { ArtifactDataToolArguments } from "./ArtifactDataTool.ts"
@@ -50,8 +44,6 @@ import {
 } from "./SessionArtifactTool.ts"
 
 const MEBIBYTE = 1024 * 1024
-
-export const WORKSPACE_PROMPT = `You have a durable workspace that lasts for the whole session. Its working directory is /workspace. Use the read, ls, find, grep, write, edit and delete tools with absolute paths, and the bash tool to run commands. Use copy_file to bring a mounted input into /workspace before running commands on it. Files you leave in ${SESSION_OUTPUTS_PATH} are saved for the user after each completed turn. Put there what the user should keep. A file over ${MAX_OUTPUT_FILE_BYTES / MEBIBYTE} MiB, or past ${MAX_OUTPUT_TOTAL_BYTES / MEBIBYTE} MiB in total, is not saved. With more than ${MAX_OUTPUT_FILES} files, or more than ${MAX_OUTPUT_ENTRIES} files and folders counted together, none are. A file you remove is no longer listed for the user.`
 
 export const BASH_SECONDS = 120
 export const MAX_BASH_SECONDS = 600

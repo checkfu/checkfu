@@ -1,4 +1,3 @@
-export { MCP_TURN_KEY, PiAdmittedExecution } from "@checkfu/cloudflare-harnesses/pi"
 import { EnvironmentConfig, OpenApiSelection } from "@checkfu/sdk/Schemas"
 import { ModelUsage, PositiveInt } from "@checkfu/domain/Session/SessionTypes"
 import {
@@ -51,7 +50,7 @@ export const scopedSecretCall = (args: typeof PutSecretCall.Type): typeof Scoped
 	return [vaultId, credentialId, retainedBearer(bearer.token, parseRetainedTarget(target)), mode]
 }
 
-export const PiHarnessCalls = {
+export const SessionHostCalls = {
 	...OAuthHarnessCalls,
 	...ProviderCredentialCalls,
 	recoverTurn: {

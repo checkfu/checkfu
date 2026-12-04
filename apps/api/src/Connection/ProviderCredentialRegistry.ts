@@ -33,7 +33,7 @@ export const ProviderCredentialCalls = {
 	revokeProviderCredential: { args: Schema.Tuple([ProviderCredentialId]), result: Schema.Void },
 } as const
 type Calls = typeof ProviderCredentialCalls
-type ProviderCredentialAdminCalls = {
+export type ProviderCredentialAdminCalls = {
 	readonly [Method in keyof Calls]: (
 		...args: Calls[Method]["args"]["Type"]
 	) => Effect.Effect<Calls[Method]["result"]["Type"]>

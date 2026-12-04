@@ -1,7 +1,7 @@
 import { EnvironmentConfig } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { describe, expect, it } from "vitest"
-import { PiHarnessCalls } from "../src/Pi/PiTurn.ts"
+import { SessionHostCalls } from "../src/Harness/SessionHostCalls.ts"
 import { allowedHostsOf, pinnedAllowedHosts } from "../src/Workspace/MachineEgress.ts"
 import {
 	RepositoryMount,
@@ -32,7 +32,7 @@ const previousResult = Schema.Union([
 	Schema.Struct({ ok: Schema.Literal(false), resource_id: Schema.String, message: Schema.String }),
 	Schema.Struct({ ok: Schema.Literal(false), interrupted: Schema.Literal(true) }),
 ])
-const decodeArgs = Schema.decodeUnknownSync(PiHarnessCalls.prepareWorkspace.args)
+const decodeArgs = Schema.decodeUnknownSync(SessionHostCalls.prepareWorkspace.args)
 const decodeResult = Schema.decodeUnknownSync(WorkspacePreparation)
 
 describe("preparing a workspace across a deploy", () => {

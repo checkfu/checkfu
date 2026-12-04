@@ -1,0 +1,132 @@
+import * as Cloudflare from "@alchemy.run/cloudflare"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import { COMPATIBILITY_DATE, TRACE_SAMPLING_RATE } from "../Compatibility.ts"
+import { Connection, ConnectionLive, ConnectionNetwork } from "../Connection/Connection.do.ts"
+import { listPublicMcpTools } from "../Connection/PublicMcpTools.ts"
+import { PROVIDER_CREDENTIAL_REGISTRY } from "../Connection/ProviderCredentialRegistry.ts"
+import type { ProviderCredentialAdminCalls } from "../Connection/ProviderCredentialRegistry.ts"
+import { placedStub, placement } from "../Placement.ts"
+import { SessionHostWorker, TURN_CODE_UPDATE_STRATEGY } from "./SessionHost.ts"
+import { piHarnessAiBindingProps } from "../Pi/PiModels.ts"
+import { scopedSecretCall } from "./SessionHostCalls.ts"
+import { SandboxesCloudflare, sandboxEgress } from "../Sandbox/CloudflareSandboxes.do.ts"
+import { readSkill } from "../Skills/ReadSkill.ts"
+import { SessionWorkspace, SessionWorkspaceLive } from "../Workspace/SessionWorkspace.do.ts"
+import { PiSession, PiSessionLive } from "../Pi/PiSession.do.ts"
+import { customToolFaults } from "@checkfu/cloudflare-harnesses/openapi"
+
+export const SESSION_HOST_WORKER_PROPS = {
+	main: import.meta.url,
+	compatibility: {
+		date: COMPATIBILITY_DATE,
+		flags: ["global_fetch_strictly_public"],
+	},
+	workersDev: false,
+	codeUpdateStrategy: TURN_CODE_UPDATE_STRATEGY,
+	observability: {
+		enabled: true,
+		logs: { enabled: true, invocationLogs: false },
+		issues: { enabled: true },
+	},
+	dev: { port: 1339 },
+} satisfies Cloudflare.WorkerProps
+
+export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
+	Effect.gen(function* () {
+		const where = yield* placement
+		const piSession = placedStub(yield* PiSession, where)
+		const workspace = placedStub(yield* SessionWorkspace, where)
+		const connection = placedStub(yield* Connection, where)
+		const network = yield* ConnectionNetwork
+		const providerCredentials = () => connection(PROVIDER_CREDENTIAL_REGISTRY)
+		const credentialAdmin: ProviderCredentialAdminCalls = credentials ?? {
+			listProviderCredentials: () => Effect.orDie(providerCredentials().listProviderCredentials()),
+			getProviderCredential: (id) => Effect.orDie(providerCredentials().getProviderCredential(id)),
+			createProviderCredential: (...args) =>
+				Effect.orDie(providerCredentials().createProviderCredential(...args)),
+			revokeProviderCredential: (id) =>
+				Effect.orDie(providerCredentials().revokeProviderCredential(id)),
+		}
+		return SessionHostWorker.of({
+			...credentialAdmin,
+			startMcpAuthorization: (vaultId, request) =>
+				Effect.orDie(connection(vaultId).startMcpAuthorization(request)),
+			stageMcpAuthorization: (vaultId, ...args) =>
+				Effect.orDie(connection(vaultId).stageMcpAuthorization(...args)),
+			confirmMcpAuthorization: (vaultId, ...args) =>
+				Effect.orDie(connection(vaultId).confirmMcpAuthorization(...args)),
+			mcpAuthorizationStatus: (vaultId, credentialId) =>
+				Effect.orDie(connection(vaultId).mcpAuthorizationStatus(credentialId)),
+			watchPreviews: (conversation) => piSession(conversation).watchPreviews(conversation),
+			recoverTurn: (conversation, operationId, segment) =>
+				Effect.orDie(piSession(conversation).recoverTurn(operationId, segment)),
+			closeUnsubmittedTurn: (conversation, operationId) =>
+				Effect.orDie(piSession(conversation).closeUnsubmittedTurn(operationId)),
+			toolAuthorization: (vault, credential) =>
+				Effect.orDie(connection(vault).toolAuthorization(credential)),
+			mcpList: (vault, ...args) => Effect.orDie(connection(vault).mcpList(...args)),
+			publicMcpList: (url) => listPublicMcpTools(url, network),
+			mcpCall: (vault, ...args) => Effect.orDie(connection(vault).mcpCall(...args)),
+			mcpCancel: (vault, ...args) => Effect.orDie(connection(vault).mcpCancel(...args)),
+			apiCall: (vault, ...args) => Effect.orDie(connection(vault).apiCall(...args)),
+			runTurn: (conversation, request) => Effect.orDie(piSession(conversation).runTurn(request)),
+			abortTurn: (conversation, operationId) =>
+				Effect.orDie(piSession(conversation).abortTurn(operationId)),
+			enterHarnessWorkspace: (session, token) => Effect.orDie(workspace(session).enter(token)),
+			runHarnessWorkspaceTool: (session, call, token, taskId) =>
+				Effect.orDie(workspace(session).runTool(call, token, taskId)),
+			stopHarnessWorkspaceTask: (session, token, taskId) =>
+				Effect.orDie(workspace(session).stopTask(token, taskId)),
+			saveToolResultFiles: (session, files, token, taskId) =>
+				Effect.orDie(workspace(session).saveToolResultFiles(files, token, taskId)),
+			listOutputs: (sessionId, turn) => Effect.orDie(workspace(sessionId).listOutputs(turn)),
+			readOutputs: (sessionId, turn, files) =>
+				Effect.orDie(workspace(sessionId).readOutputs(turn, files)),
+			pauseUsage: (conversation, operationId, pause, segment) =>
+				Effect.orDie(piSession(conversation).pauseUsage(operationId, pause, segment)),
+			answerCall: (conversation, toolUseId, answer) =>
+				Effect.orDie(piSession(conversation).answerCall(toolUseId, answer)),
+			customToolFaults: (tools, taken) => Effect.sync(() => customToolFaults(tools, taken)),
+			importOpenApi: (document, include, options) =>
+				Effect.promise(() => import("../OpenApi/OpenApiImport.ts")).pipe(
+					Effect.flatMap(({ importOpenApi }) => importOpenApi(document, include, options)),
+					Effect.map((imported) => ({ _tag: "imported" as const, imported })),
+					Effect.catchTag("OpenApiImportError", ({ reason, message }) =>
+						Effect.succeed({ _tag: "refused" as const, reason, message }),
+					),
+				),
+			prepareWorkspace: (sessionId, token, repositories, hosts, config) =>
+				Effect.orDie(workspace(sessionId).prepare(token, repositories, hosts, config)),
+			storeRepositoryToken: (sessionId, resourceId, token, replace) =>
+				Effect.orDie(workspace(sessionId).storeRepositoryToken(resourceId, token, replace)),
+			interruptWorkspace: (sessionId, token) => Effect.orDie(workspace(sessionId).interrupt(token)),
+			discardWorkspace: (sessionId) => Effect.orDie(workspace(sessionId).discard(sessionId)),
+			readSkill: (markdown) => Effect.promise(() => readSkill(markdown)),
+			fetch: yield* sandboxEgress((sessionId, request) =>
+				Effect.orDie(workspace(sessionId).fetch(request)),
+			),
+			putSecret: (...call) =>
+				Effect.sync(() => scopedSecretCall(call)).pipe(
+					Effect.flatMap(([vaultId, credentialId, secret, mode]) =>
+						Effect.orDie(connection(vaultId).putSecret(credentialId, secret, mode)),
+					),
+				),
+			eraseSecret: (vaultId, credentialId) =>
+				Effect.orDie(connection(vaultId).eraseSecret(credentialId)),
+			sealVault: (vaultId) => Effect.orDie(connection(vaultId).seal()),
+		})
+	})
+
+export const sessionHostImplementation = sessionHostRoutes().pipe(
+	Effect.provide([
+		Layer.provideMerge(PiSessionLive, Layer.provide(SessionWorkspaceLive, SandboxesCloudflare)),
+		Cloudflare.Telemetry({ headSamplingRate: TRACE_SAMPLING_RATE }),
+	]),
+	Effect.provide(ConnectionLive),
+)
+
+export default SessionHostWorker.make(
+	Effect.map(piHarnessAiBindingProps, (aiProps) => ({ ...SESSION_HOST_WORKER_PROPS, ...aiProps })),
+	sessionHostImplementation,
+)

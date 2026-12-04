@@ -1,3 +1,4 @@
+import { SCRIPT_OUTPUT } from "../src/Workspace/WorkspacePolicy.ts"
 import { MAX_TOOL_INPUT_JSON_LENGTH } from "@checkfu/domain/Session/SessionTypes"
 import type { AssistantMessage, Api, Model, TranscriptContext } from "@earendil-works/pi-ai"
 import { CodemodeSandbox } from "@earendil-works/pi-codemode"
@@ -97,7 +98,7 @@ const withSandbox = (
 	}
 	return {
 		files,
-		env: scriptOutputEnv(write),
+		env: scriptOutputEnv(SCRIPT_OUTPUT, write),
 		registry: () => {
 			const sandbox = withScriptBounds(new CodemodeSandbox(), limits)
 			sandboxes.push(sandbox)

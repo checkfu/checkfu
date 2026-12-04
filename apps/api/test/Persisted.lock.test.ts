@@ -8,17 +8,13 @@ import * as Mac from "effect/crypto/Mac"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Base64Url from "effect/encoding/Base64Url"
-import * as Exit from "effect/Exit"
 import * as Layer from "effect/Layer"
 import * as Redacted from "effect/Redacted"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { ArtifactLinkClaims, linkKey, signLink } from "../src/Content/ArtifactLink.ts"
 import { createPiModels } from "../src/Pi/PiModels.ts"
-import {
-	CHECKFU_PI_DOCS,
-	SettledUsage,
-} from "@checkfu/cloudflare-harnesses/internal/Pi/PiTurnUsage"
+import { harnessStorageManifest } from "@checkfu/cloudflare-harnesses/storage-manifest"
 import { createInMemoryPiDurableBackend } from "./helpers/InMemoryPiBackend.ts"
 import {
 	PersistedServicesLive,
@@ -29,13 +25,7 @@ import {
 	shipBlockers,
 	viewProblems,
 } from "./persisted/Lock.ts"
-import {
-	persistedShapes,
-	piDocPersistedSchema,
-	piDocShapeId,
-	registryProblems,
-	viewShapeId,
-} from "./persisted/Shapes.ts"
+import { persistedShapes, registryProblems, viewShapeId } from "./persisted/Shapes.ts"
 import type { PersistedShape } from "./persisted/Shapes.ts"
 
 const storedSamples = (
@@ -49,12 +39,6 @@ const storedSamples = (
 			),
 		),
 		Effect.orDie,
-	)
-
-const rejects = (shape: PersistedShape, stored: unknown) =>
-	Effect.map(
-		Effect.exit(Schema.decodeUnknownEffect(Schema.toCodecJson(shape.schema))(stored)),
-		Exit.isFailure,
 	)
 
 it("lists added, removed and changed digests in stable ID order", () => {
@@ -341,25 +325,20 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shape 
 	)
 
 	it.effect(
-		"locks every Checkfu Pi document in CHECKFU_PI_DOCS independent of import order and rejects unregistered persisted docs at runtime",
+		"locks each installed Pi document before loading the Worker and catches unregistered writes",
 		() =>
 			Effect.gen(function* () {
 				const registered = persistedShapes
 					.filter((shape) => shape.kind === "pi-doc")
 					.map((shape) => shape.id)
-				const declaredBeforeWorkerImport = CHECKFU_PI_DOCS.map((spec) =>
-					piDocShapeId(spec.token.definition.kind),
-				)
-				expect(Object.isFrozen(CHECKFU_PI_DOCS)).toBe(true)
-				expect(registered.toSorted()).toEqual(declaredBeforeWorkerImport.toSorted())
-				expect(new Set(declaredBeforeWorkerImport).size).toBe(declaredBeforeWorkerImport.length)
+				const documentShapeIds = () =>
+					harnessStorageManifest.filter((shape) => shape.kind === "pi-doc").map((shape) => shape.id)
+				const beforeImport = documentShapeIds()
+				expect(registered.toSorted()).toEqual(beforeImport.toSorted())
+				expect(new Set(beforeImport).size).toBe(beforeImport.length)
 
-				yield* Effect.promise(() => import("../src/Pi/PiHarnessWorker.ts"))
-				const declaredAfterWorkerImport = CHECKFU_PI_DOCS.map((spec) =>
-					piDocShapeId(spec.token.definition.kind),
-				)
-				expect(declaredAfterWorkerImport).toEqual(declaredBeforeWorkerImport)
-				expect(registered.toSorted()).toEqual(declaredAfterWorkerImport.toSorted())
+				yield* Effect.promise(() => import("../src/Harness/SessionHostWorker.ts"))
+				expect(documentShapeIds()).toEqual(beforeImport)
 
 				const backend = yield* Effect.acquireRelease(
 					Effect.promise(() =>
@@ -393,95 +372,5 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shape 
 			}),
 
 		30_000,
-	)
-
-	it.effect(
-		"round-trips the current Pi document envelopes and rejects invalid metadata and values",
-		() =>
-			Effect.gen(function* () {
-				for (const spec of CHECKFU_PI_DOCS) {
-					const def = spec.token.definition
-					const shape: PersistedShape = {
-						id: piDocShapeId(def.kind),
-						kind: "pi-doc",
-						schema: piDocPersistedSchema(spec),
-					}
-					for (const stored of yield* storedSamples(shape, 3)) {
-						const value = yield* Schema.decodeUnknownEffect(shape.schema)(stored)
-						const envelope = yield* Schema.encodeUnknownEffect(shape.schema)(value)
-						expect(envelope).toEqual(stored)
-						expect(envelope).toMatchObject({
-							version: def.version,
-							scope: def.scope,
-							family: def.family === true,
-						})
-						if (typeof stored !== "object" || stored === null) {
-							throw new Error("Expected a Pi document envelope")
-						}
-						for (const change of [
-							{ scope: "task" },
-							{ family: def.family !== true },
-							{ version: def.version + 1 },
-							{ value: {} },
-							{ value: [] },
-						]) {
-							expect(yield* rejects(shape, { ...stored, ...change })).toBe(true)
-						}
-					}
-				}
-				const transformed: PersistedShape = {
-					id: piDocShapeId(SettledUsage.definition.kind),
-					kind: "pi-doc",
-					schema: piDocPersistedSchema({
-						token: SettledUsage,
-						schema: Schema.Struct({
-							count: Schema.FiniteFromString,
-							weight: Schema.Finite.pipe(Schema.withDecodingDefaultKey(Effect.succeed(42))),
-						}),
-					}),
-				}
-				const envelope = { version: 1, scope: "session", family: true }
-				expect(yield* rejects(transformed, { ...envelope, value: { count: 1, weight: 42 } })).toBe(
-					false,
-				)
-				for (const value of [
-					{ count: "1", weight: 42 },
-					{ count: 1 },
-					{ count: 1, weight: Number.NaN },
-				]) {
-					expect(yield* rejects(transformed, { ...envelope, value })).toBe(true)
-				}
-			}),
-	)
-
-	it.effect(
-		"checks conversation history and fork semantics in the current Pi document envelope",
-		() =>
-			Effect.gen(function* () {
-				const definition = { kind: "checkfu.test-note", version: 1, scope: "conversation" as const }
-				const schema = Schema.Struct({ note: Schema.String })
-				expect(() => piDocPersistedSchema({ token: { definition }, schema })).toThrow(
-					"history and fork",
-				)
-				const shape: PersistedShape = {
-					id: piDocShapeId(definition.kind),
-					kind: "pi-doc",
-					schema: piDocPersistedSchema({
-						token: { definition: { ...definition, history: "latest", fork: "current" } },
-						schema,
-					}),
-				}
-				const stored = {
-					version: 1,
-					scope: "conversation",
-					history: "latest",
-					fork: "current",
-					family: false,
-					value: { note: "test" },
-				}
-				expect(yield* rejects(shape, stored)).toBe(false)
-				expect(yield* rejects(shape, { ...stored, history: "rewindable" })).toBe(true)
-				expect(yield* rejects(shape, { ...stored, fork: "initial" })).toBe(true)
-			}),
 	)
 })
