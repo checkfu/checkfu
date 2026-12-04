@@ -86,6 +86,7 @@ const invalidPathMessage = (path: string) => {
 const styles = stylex.create({
 	folderSearch: { display: "flex", alignItems: "flex-end", flexWrap: "wrap", gap: space.sm },
 	folderField: { flex: "1 1 14rem", maxWidth: "28rem", minWidth: 0 },
+	pathLink: { whiteSpace: "normal", overflowWrap: "anywhere" },
 	root: { display: "contents" },
 	form: { display: "flex", flexDirection: "column", gap: space.xl, maxWidth: "42rem" },
 	fields: { display: "flex", flexDirection: "column", gap: space.xl, minWidth: 0 },
@@ -698,6 +699,8 @@ const Memory = Html.component({
 					list === undefined
 						? null
 						: DataTable(h, {
+								label: "Memory entries",
+								stackOnSmall: true,
 								rows: list.items,
 								rowKey: ({ id }) => id,
 								empty:
@@ -710,7 +713,7 @@ const Memory = Html.component({
 										heading: "Path",
 										cell: ({ id, path }) =>
 											memoryLink(h, detailPath(store.id, id, folder))
-												.attrs(sx(ui.codeSmall, ui.link))
+												.attrs(sx(ui.codeSmall, ui.link, styles.pathLink))
 												.children(path),
 									},
 									{

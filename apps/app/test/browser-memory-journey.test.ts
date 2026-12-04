@@ -46,6 +46,7 @@ it.skipIf(!required && !chrome)(
 						const name = "Browser memory review"
 						const description = "Stores reading notes."
 						const notePath = "/notes/guide.md"
+						const referencesPath = `/notes/topics/${"river-map-cross-reference-index-".repeat(4)}.md`
 						const original = "Original café notes.\n"
 						const newer = "A teammate's saved revision.\n"
 						const draft = "My browser draft.\n"
@@ -181,7 +182,7 @@ it.skipIf(!required && !chrome)(
 										),
 									)
 								}
-								await writeNote("/notes/topics/references.md")
+								await writeNote(referencesPath)
 								await writeNote("/notes-old/archived.md")
 								await until(async () => {
 									const first = await client.memoryStores.memories.list(store.id, { limit: 100 })
@@ -234,12 +235,52 @@ it.skipIf(!required && !chrome)(
 								await fill("memory-folder", "notes")
 								await click("Filter")
 								await hasText(notePath)
-								await hasText("/notes/topics/references.md")
+								await hasText(referencesPath)
 								expect(
 									await evaluate<Array<string>>(
 										"Array.from(document.querySelectorAll('table tbody a'), link => link.textContent)",
 									),
-								).toEqual([notePath, "/notes/topics/references.md"])
+								).toEqual([notePath, referencesPath])
+								const savedReference = (
+									await client.memoryStores.memories.list(store.id, { path_prefix: "/notes/" })
+								).data.find(({ path }) => path === referencesPath)
+								assert.ok(savedReference)
+								await send("Emulation.setDeviceMetricsOverride", {
+									width: 390,
+									height: 844,
+									deviceScaleFactor: 1,
+									mobile: true,
+								})
+								const layout = await evaluate<{
+									href: string
+									size: string
+									updated: string
+									viewportWidth: number
+									contentWidth: number
+									cellsFit: boolean
+								}>(`(() => {
+										const link = [...document.querySelectorAll('tbody a')].find(
+											link => link.textContent === ${JSON.stringify(referencesPath)},
+										);
+										const row = link.closest('tr');
+										const viewport = link.closest('table').parentElement;
+										const bounds = viewport.getBoundingClientRect();
+										return {
+											href: link.pathname,
+											size: row.cells[1].textContent,
+											updated: row.cells[2].textContent,
+											viewportWidth: viewport.clientWidth,
+											contentWidth: viewport.scrollWidth,
+											cellsFit: [...link.getClientRects(), ...row.cells[1].getClientRects(), ...row.cells[2].getClientRects()]
+												.every(rect => rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1),
+										};
+									})()`)
+								expect(layout.href).toBe(`/memory-stores/${store.id}/memories/${savedReference.id}`)
+								expect(layout.size).toBe(`${savedReference.content_size_bytes} B`)
+								expect(layout.updated).not.toBe("")
+								expect(layout.contentWidth).toBe(layout.viewportWidth)
+								expect(layout.cellsFit).toBe(true)
+								await send("Emulation.clearDeviceMetricsOverride")
 								expect(folderReads()).toContain("/notes/")
 								expect(await evaluate<string>('document.getElementById("memory-path").value')).toBe(
 									"/notes/draft.md",
@@ -250,7 +291,7 @@ it.skipIf(!required && !chrome)(
 								await follow(notePath)
 								await contentIs(draft)
 								await follow(name)
-								await hasText("/notes/topics/references.md")
+								await hasText(referencesPath)
 								expect(
 									new URLSearchParams(await evaluate<string>("location.search")).get("folder"),
 								).toBe("/notes/")
@@ -263,7 +304,7 @@ it.skipIf(!required && !chrome)(
 									(
 										await client.memoryStores.memories.list(store.id, { path_prefix: "/notes/" })
 									).data.map(({ path }) => path),
-								).toEqual([notePath, "/notes/topics/references.md"])
+								).toEqual([notePath, referencesPath])
 
 								const folder = "/notes/topics/"
 								const addedPath = `${folder}agenda.md`
@@ -273,7 +314,7 @@ it.skipIf(!required && !chrome)(
 								await until(
 									() =>
 										evaluate<boolean>(`new URLSearchParams(location.search).get('folder') === ${JSON.stringify(folder)} &&
-											document.querySelector('tbody')?.textContent.includes('/notes/topics/references.md') === true`),
+											document.querySelector('tbody')?.textContent.includes(${JSON.stringify(referencesPath)}) === true`),
 									"the selected nested folder",
 								)
 								expect(await evaluate<string>('document.getElementById("memory-path").value')).toBe(
