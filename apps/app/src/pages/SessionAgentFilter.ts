@@ -9,7 +9,7 @@ import { Effect, Option, Schema } from "effect"
 import { apiRequest } from "../api.ts"
 import { CatalogChanged, CollectionError, collectionError } from "../effect-ui/Collection.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
-import { namedOptions } from "./WorkspaceSelections.ts"
+import { namedOptions } from "../option-labels.ts"
 
 const styles = stylex.create({
 	root: { display: "grid", gap: space.md, justifyItems: "start" },

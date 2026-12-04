@@ -6,7 +6,7 @@ import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
 import { localTimezone } from "../automation-form-draft.ts"
-import { readSchedulePreset, scheduleFrequencies } from "../automation-labels.ts"
+import { readSchedulePreset, scheduleFrequencies } from "../automation-schedule-preset.ts"
 import { Message } from "./automation-form-messages.ts"
 
 const styles = stylex.create({

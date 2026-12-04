@@ -31,6 +31,7 @@ const suite = {
 	browserSessionArchive: "apps/app/test/browser-session-archive.test.ts",
 	browserEnvironmentArchive: "apps/app/test/browser-environment-archive.test.ts",
 	browserResourceNameSearch: "apps/app/test/browser-resource-name-search.test.ts",
+	browserWorkspaceNamePicker: "apps/app/test/browser-workspace-name-picker.test.ts",
 	browser: "apps/app/test/browser-agent-journey.test.ts",
 	browserAgentProject: "apps/app/test/browser-agent-project.test.ts",
 	browserAgentReauth: "apps/app/test/browser-agent-reauth.test.ts",
@@ -1600,6 +1601,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"Phone-width Chrome searches with the keyboard from an older page, checks literal name matches, includes an archived match, clears the query with focus preserved, and opens a linked Agent search. Independent SDK reads check the returned resource IDs and confirm the Environment is outside the unfiltered first page.",
 		notApplicable: "This journey exercises dashboard search, page navigation and keyboard focus",
+	},
+	{
+		id: "browser-workspace-name-picker",
+		group: "browser",
+		file: suite.browserWorkspaceNamePicker,
+		promise: "Find a saved workspace resource while authoring a Session or Automation",
+		surfaces: ["ui"],
+		boundary:
+			"Phone-width Chrome finds Agents and Environments beyond the first 100 rows. Starting a Session waits while the exact Environment read is held. Dismissing an unsuccessful search preserves the existing choice, and scheduling from the Session keeps its historical Agent revision. Independent SDK reads verify the saved Environment, Agent revision and task.",
+		notApplicable:
+			"This journey covers dashboard search and the selected resource review during authoring",
 	},
 	{
 		id: "browser-agent-archive",
