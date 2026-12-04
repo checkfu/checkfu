@@ -1448,10 +1448,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browserArtifactFiles,
 		promise:
-			"Create a private Artifact from a saved File, recover a lost reply and keep the copied bytes",
+			"Recover private Artifact creation after a lost reply and expired sign-in, with the copied bytes intact",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome drives the Artifacts and Files entry points and refuses an invalid path. A lost reply after the real create commits preserves the draft and retries the same request key. Independent SDK reads confirm one private version with the original bytes after the source File is deleted.",
+			"Chrome drives the Artifacts and Files entry points and refuses an invalid path. After the real create commits and its reply is lost, Chrome renews sign-in in place and explicitly retries the same request key. Independent SDK reads confirm one private version and verify the bytes after the source File is deleted.",
 		notApplicable: "This journey drives the dashboard creation form and its navigation",
 	},
 	{
