@@ -21,7 +21,6 @@ import {
 	MAX_MCP_RESPONSE_BYTES,
 	MCP_CREDENTIAL_EMPTY,
 	MCP_CREDENTIAL_ENDED,
-	McpCallOutcome,
 	McpListOutcome,
 	mcpCallScope,
 } from "@checkfu/harnesses/mcp"
@@ -30,6 +29,7 @@ import type { SessionMcp } from "@checkfu/harnesses/internal/Pi/PiMcpSession"
 import {
 	MCP_UNCONFIRMED_KEY,
 	McpCall,
+	McpCallOutcome,
 	NO_CREDENTIAL,
 } from "@checkfu/harnesses/internal/Pi/PiMcpTypes"
 import { startFakeMcpServer } from "./workerd/FakeMcpServer.ts"
