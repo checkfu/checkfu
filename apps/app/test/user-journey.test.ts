@@ -1804,17 +1804,21 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 		it.each([
 			{ intent: "recovers the original request", edit: false },
 			{ intent: "uses a new key for changed input", edit: true },
-		])("$intent after signing in again", { timeout: 30_000 }, async ({ edit }) => {
-			await Effect.runPromise(
-				Effect.gen(function* () {
-					const { apiFetch } = yield* makeTestServer.pipe(
-						Effect.provideService(IsSupportedAgentModel, (id) => id === createModel),
-					)
-					yield* Effect.promise(() => interruptedCreateJourney(apiFetch, create, edit))
-				}).pipe(Effect.scoped),
-			)
-			expect(consoleErrors).toEqual([])
-		})
+		])(
+			"$intent after signing in again",
+			{ timeout: 30_000, tags: ["acceptance", `ui-${create.kind}-create-reauth`] },
+			async ({ edit }) => {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const { apiFetch } = yield* makeTestServer.pipe(
+							Effect.provideService(IsSupportedAgentModel, (id) => id === createModel),
+						)
+						yield* Effect.promise(() => interruptedCreateJourney(apiFetch, create, edit))
+					}).pipe(Effect.scoped),
+				)
+				expect(consoleErrors).toEqual([])
+			},
+		)
 	})
 	it(
 		"schedules a session's first task with its admitted versions, paths and exact credential choices",

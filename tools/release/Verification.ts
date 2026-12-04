@@ -1627,6 +1627,23 @@ export const journeys: ReadonlyArray<Journey> = [
 			"The dashboard displays YAML-authored operations and their permissions before and after rebase. A competing SDK editor and real HTTP/domain handlers verify both saved versions.",
 		notApplicable: "The dashboard offers the explicit draft rebase control",
 	},
+	...(
+		[
+			["agents", "an Agent"],
+			["environments", "an Environment"],
+			["vaults", "a Vault"],
+			["memory-stores", "a Memory Store"],
+		] as const
+	).map(([kind, resource]): Journey => ({
+		id: `ui-${kind}-create-reauth`,
+		group: "ui",
+		file: suite.ui,
+		promise: `Resume creating ${resource} after signing in again`,
+		surfaces: ["ui"],
+		boundary:
+			"The mounted dashboard loses a create reply and renews the expired session. A retry reuses the original key, and changed input uses a fresh key. An independent SDK verifies saved records and recovery of the accepted receipt.",
+		notApplicable: "Dashboard sign-in recovery preserves the open creation form",
+	})),
 	{
 		id: "ui-memory-conflict",
 		group: "ui",
