@@ -31,7 +31,8 @@ const Automation = Schema.Struct({
 })
 
 const Id = Schema.Struct({ id: Schema.String })
-const RunScope = Schema.optionalKey(Schema.String)
+const RunTarget = Schema.Struct({ run: Schema.Finite, scope: Schema.optionalKey(Schema.String) })
+const ScopedRun = { ...Id.fields, ...RunTarget.fields }
 type RunReadFailure = typeof CollectionError.Type & { readonly retryable: boolean }
 const RunHistory = Schema.Struct({ ...Id.fields, filter: RunHistoryFilter })
 const FirstTurn = Schema.Struct({
@@ -73,9 +74,7 @@ const Run = Schema.Struct({
 		}),
 	),
 	trigger: Schema.Union([
-		Schema.Struct({ type: Schema.Literal("manual") }),
-		Schema.Struct({ type: Schema.Literal("platform") }),
-		Schema.Struct({ type: Schema.Literal("poll") }),
+		Schema.Struct({ type: Schema.Literals(["manual", "platform", "poll"]) }),
 		Schema.Struct({ type: Schema.Literal("schedule"), scheduled_at: Schema.String }),
 	]),
 	session_id: Schema.NullOr(Schema.String),
@@ -113,7 +112,7 @@ export class GetAutomation extends Query.Service<GetAutomation>()("dashboard/Get
 export class GetAutomationRun extends Query.Service<GetAutomationRun>()(
 	"dashboard/GetAutomationRun",
 	{
-		args: { ...Id.fields, run: Schema.Finite, scope: RunScope },
+		args: ScopedRun,
 		success: Schema.Struct({
 			...Run.fields,
 			agent: Schema.Struct({ id: Schema.String, version: Schema.Finite }),
@@ -145,9 +144,7 @@ export class GetAutomationRun extends Query.Service<GetAutomationRun>()(
 			}),
 		})
 		const retryUnavailable = (failure: RunReadFailure) =>
-			failure.retryable
-				? Effect.sleep("250 millis").pipe(Effect.andThen(read))
-				: Effect.fail(failure)
+			failure.retryable ? Effect.sleep(250).pipe(Effect.andThen(read)) : Effect.fail(failure)
 		return read.pipe(Effect.catch(retryUnavailable), Effect.catch(retryUnavailable))
 	})
 }
@@ -208,7 +205,7 @@ export class ReloadAutomationRuns extends Command.Service<ReloadAutomationRuns>(
 	{
 		args: {
 			...Id.fields,
-			runs: Schema.Array(Schema.Struct({ run: Schema.Finite, scope: RunScope })),
+			runs: Schema.Array(RunTarget),
 		},
 		invalidates: ({ id, runs }) => [
 			...automationRunHistoryEntries(id),
@@ -222,7 +219,7 @@ export class ReloadAutomationRuns extends Command.Service<ReloadAutomationRuns>(
 export class ReloadRequestedRun extends Command.Service<ReloadRequestedRun>()(
 	"dashboard/ReloadRequestedRun",
 	{
-		args: { ...Id.fields, run: Schema.Finite, scope: RunScope },
+		args: ScopedRun,
 		invalidates: (args) => [GetAutomationRun.entry(args)],
 	},
 ) {

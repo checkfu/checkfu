@@ -11,7 +11,7 @@ type Graph = typeof AutomationGraph.Encoded
 type Node = typeof AutomationNode.Encoded
 
 const targets = (node: Node): ReadonlyArray<string | null> => {
-	if (node.type === "end" || (node.type === "agent" && node.then === undefined)) {
+	if (node.type === "end") {
 		return []
 	}
 	return node.type === "if"
@@ -49,47 +49,37 @@ export const simpleChain = (graph: Graph) => {
 	let id: string | undefined = graph.start
 	while (id !== undefined && !ids.has(id)) {
 		const node: Node | undefined = graph.nodes[id]
-		if (node === undefined || new Set(targets(node).filter((target) => target !== null)).size > 1) {
-			return null
+		if (node?.type === "agent") {
+			return Object.keys(node).length === 1 && ids.size + 1 === Object.keys(graph.nodes).length
+				? [...ids, id]
+				: null
 		}
-		if (
-			(node.type === "agent" && Object.keys(node).length > 1) ||
-			((node.type === "if" || node.type === "decide") && node.repeat !== undefined) ||
-			node.type === "wait" ||
-			node.type === "end" ||
-			node.type === "http" ||
-			node.type === "code" ||
-			node.type === "tool" ||
-			node.type === "each" ||
-			node.type === "run" ||
-			node.type === "approve"
-		) {
-			return null
-		}
-		if (
-			node.type === "if" &&
-			(node.cases.length !== 1 || !("all" in (node.cases[0]?.when ?? {})))
-		) {
-			return null
-		}
-		if (node.type === "if") {
+		if (node?.type === "if") {
 			const when = node.cases[0]?.when
-			if (when === undefined || !("all" in when) || when.all.length !== 1) {
+			if (
+				node.repeat !== undefined ||
+				node.cases.length !== 1 ||
+				when === undefined ||
+				!("all" in when) ||
+				when.all.length !== 1
+			) {
 				return null
 			}
+		} else if (
+			node?.type !== "decide" ||
+			node.repeat !== undefined ||
+			node.question.type !== "yes_no"
+		) {
+			return null
 		}
-		if (node.type === "decide" && node.question.type !== "yes_no") {
+		const forward: ReadonlyArray<string> = targets(node).filter((target) => target !== null)
+		if (new Set(forward).size > 1) {
 			return null
 		}
 		ids.add(id)
-		id = successor(node)
+		id = forward[0]
 	}
-	const order = [...ids]
-	return id === undefined &&
-		order.length === Object.keys(graph.nodes).length &&
-		graph.nodes[order.at(-1) ?? ""]?.type === "agent"
-		? order
-		: null
+	return null
 }
 
 const OverviewNode = Schema.Struct({
