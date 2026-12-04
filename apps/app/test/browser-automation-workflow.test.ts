@@ -569,6 +569,9 @@ it.skipIf(!required && !chrome)(
 									saved.polling.cursor_parameter === "offset"
 								)
 							}, "saving the event and polling triggers")
+							await send("Page.reload")
+							await see("memory_store.created")
+							await see("Every 86400 seconds")
 							await see("Edit triggers")
 							const review = await client.waitForPending(
 								await client.automations.create(
