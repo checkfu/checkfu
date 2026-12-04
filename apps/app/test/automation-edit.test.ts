@@ -502,7 +502,7 @@ it("preserves both Automation upload IDs while correcting overlapping paths", as
 		const loaded = { timeout: 8000 }
 		for (const [index, id] of ids.entries()) {
 			const input = await waitFor(() => {
-				const field = page.container.querySelector('input[type="file"]')
+				const field = page.container.querySelector<HTMLInputElement>('input[type="file"]')
 				if (field === null || field.disabled) {
 					throw new Error(`The file picker is not ready for ${id}.`)
 				}

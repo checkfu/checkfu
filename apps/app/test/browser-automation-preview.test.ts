@@ -153,16 +153,8 @@ it.skipIf(!required && !chrome)(
 										"the newly saved automation",
 									)
 
-								const savedAutomation = async () => {
-									const id = await until(
-										() =>
-											evaluate<string | undefined>(
-												String.raw`location.pathname.match(/^\/automations\/(auto_[^/]+)$/u)?.[1]`,
-											),
-										"the newly saved automation",
-									)
-									return client.automations.retrieve(id)
-								}
+								const savedAutomation = async () =>
+									client.automations.retrieve(await newAutomation())
 
 								await send("Page.navigate", { url: origin + "/automations/new" })
 								await enterDashboardKey(browser, TEST_API_KEY)
@@ -394,7 +386,7 @@ it.skipIf(!required && !chrome)(
 								)
 								expect(reopened).toBe("30 8 * * 1")
 								await fill("Schedule", "30 17 * * 1,3")
-								await setScheduleControl("#automation-frequency", "1-5")
+								await setControl("#automation-frequency", "1-5")
 								const weekdays = await upcoming(
 									[
 										"2027-03-12T22:30:00.000Z",
