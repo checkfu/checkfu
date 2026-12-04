@@ -860,6 +860,113 @@ it.each([
 	},
 )
 
+it("keeps both Automation runs readable when the second opening reports first", () => {
+	const runtime = InMemory.make({ now: () => Date.parse(NOW) })
+	const firstDelivery = Deferred.makeUnsafe<Effect.Effect<void>>()
+	const secondDelivery = Deferred.makeUnsafe<Effect.Effect<void>>()
+	let first = true
+	const layer = Layer.effect(
+		Platform,
+		Effect.map(Platform, (platform) => ({
+			...platform,
+			model: (model) =>
+				Effect.map(platform.model(model), (host) => ({
+					...host,
+					policy: (policy, kit) =>
+						Effect.map(host.policy(policy, kit), (store) => {
+							if (kit.name === "StartAutomationRun") {
+								return { ...store, receive: () => Effect.void }
+							}
+							if (kit.name !== "EnsureAutomationRunStarted") {
+								return store
+							}
+							return {
+								...store,
+								receive: (delivery) =>
+									Effect.suspend(() => {
+										const waiting = first ? firstDelivery : secondDelivery
+										first = false
+										return Deferred.succeed(waiting, store.receive(delivery)).pipe(Effect.asVoid)
+									}),
+							}
+						}),
+				})),
+		})),
+	).pipe(Layer.provideMerge(runtime.layer))
+
+	return run(
+		(apiFetch) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Independent receipts",
+					agent: agentId,
+					environment_id: environmentId,
+					initial_events: message("Write the original report."),
+				})
+				expect(created.status).toBe(201)
+				const id = created.body.id
+				const first = yield* call<RunBody>(apiFetch, "POST", `/v1/automations/${id}/run`)
+				const dispatchFirst = yield* Deferred.await(firstDelivery).pipe(
+					Effect.timeout("3 seconds"),
+					Effect.orDie,
+				)
+				const updated = yield* call<AutomationBody>(apiFetch, "POST", `/v1/automations/${id}`, {
+					revision: created.body.revision,
+					initial_events: message("Write the revised report."),
+				})
+				expect(updated.status).toBe(200)
+				const second = yield* call<RunBody>(apiFetch, "POST", `/v1/automations/${id}/run`)
+				const dispatchSecond = yield* Deferred.await(secondDelivery).pipe(
+					Effect.timeout("3 seconds"),
+					Effect.orDie,
+				)
+				expect(first.body).toMatchObject({ run: 1, status: "queued", session_id: `sess_${id}_1` })
+				expect(second.body).toMatchObject({ run: 2, status: "queued", session_id: `sess_${id}_2` })
+
+				expect((yield* call(apiFetch, "GET", `/v1/sessions/${first.body.session_id}`)).status).toBe(
+					404,
+				)
+				yield* dispatchSecond
+				expect(
+					(yield* call(apiFetch, "GET", `/v1/sessions/${second.body.session_id}`)).status,
+				).toBe(200)
+				yield* dispatchFirst
+
+				const history = yield* settledRuns(apiFetch, id, 2)
+				expect(
+					history.body.data.map((record) => [record.run, record.status, record.session_id]),
+				).toEqual([
+					[1, "started", first.body.session_id],
+					[2, "started", second.body.session_id],
+				])
+				for (const [receipt, text] of [
+					[first.body, "Write the original report."],
+					[second.body, "Write the revised report."],
+				] as const) {
+					const byNumber = yield* call<RunBody>(
+						apiFetch,
+						"GET",
+						`/v1/automations/${id}/runs/${receipt.run}`,
+					)
+					expect(byNumber.status).toBe(200)
+					expect(byNumber.body).toMatchObject({ status: "started", session_id: receipt.session_id })
+					expect(yield* call(apiFetch, "GET", `/v1/automation_runs/${receipt.id}`)).toEqual(
+						byNumber,
+					)
+					const events = yield* call<{
+						data: ReadonlyArray<{ type: string; content?: ReadonlyArray<{ text: string }> }>
+					}>(apiFetch, "GET", `/v1/sessions/${receipt.session_id}/events`)
+					expect(events.status).toBe(200)
+					expect(events.body.data.filter((event) => event.type === "user.message")).toEqual([
+						expect.objectContaining({ content: [{ type: "text", text }] }),
+					])
+				}
+			}),
+		{ ...runtime, layer },
+	)
+})
+
 it("opens a missed firing with the configuration captured when it fired", () => {
 	const runtime = InMemory.make({ now: () => Date.parse(NOW) })
 	const waiting = Deferred.makeUnsafe<Effect.Effect<void>>()

@@ -139,25 +139,38 @@ export class EnsureAutomationRunStarted extends Domain.Policy("EnsureAutomationR
 
 export const EnsureAutomationRunStartedLive = EnsureAutomationRunStarted.toLayer(
 	Effect.gen(function* () {
+		const automations = yield* Automation
 		const views = yield* AutomationView
 		const start = yield* startAutomationRun
 		return Effect.fn(function* ({ source, envelope, event }) {
+			const { reported } = yield* automations.get(source)
+			if (reported >= event.run) {
+				return
+			}
 			yield* views
 				.get(source, {
 					atLeast: { stream: envelope.stream, version: envelope.seq },
 				})
 				.pipe(Effect.orDie)
-			const page = yield* views.list(source, {
-				where: { _tag: "automation.fired", run: event.run },
-				take: 1,
-			})
-			const fired = page.entries[0]
-			if (fired === undefined || fired.state === null) {
-				return yield* Effect.die(
-					new Error("The projected firing is missing its Automation inputs."),
-				)
+			// The Automation records receipts in order. Recover any earlier openings before
+			// reporting this one, using each firing's original projected inputs.
+			for (let run = reported + 1; run <= event.run; run += 1) {
+				const page = yield* views.list(source, {
+					where: { _tag: "automation.fired", run },
+					take: 1,
+				})
+				const fired = page.entries[0]
+				if (
+					fired?.event._tag !== "automation.fired" ||
+					fired.event.run !== run ||
+					fired.state === null
+				) {
+					return yield* Effect.die(
+						new Error(`Firing ${run} is missing its projected Automation inputs.`),
+					)
+				}
+				yield* start({ source, event: fired.event, state: fired.state })
 			}
-			yield* start({ source, event, state: fired.state })
 		})
 	}),
 )
