@@ -20,6 +20,12 @@ export const AgentConnection = Schema.Struct({
 })
 export type AgentConnection = typeof AgentConnection.Type
 
+const AgentConnectionLookup = Schema.Struct({
+	...AgentConnection.fields,
+	// Preview refreshes must leave the handoff editor mounted.
+	context: Schema.optionalKey(Schema.Literal("preview")),
+})
+
 const decodeConnection = Schema.decodeUnknownOption(AgentConnection)
 
 export function parseAgentConnection(raw: string | undefined): AgentConnection | undefined {
@@ -49,7 +55,7 @@ export const agentConnectionUnavailable =
 export class ResolveAgentConnection extends Query.Service<ResolveAgentConnection>()(
 	"dashboard/ResolveAgentConnection",
 	{
-		args: AgentConnection,
+		args: AgentConnectionLookup,
 		success: Schema.NullOr(AgentTestAccount),
 		error: CollectionError,
 		staleTime: 0,
@@ -71,7 +77,8 @@ export class ResolveAgentConnection extends Query.Service<ResolveAgentConnection
 						matchesBinding(credential.auth.scope, server_url)
 						? {
 								...connection,
-								display_name: `${vault.display_name} · ${credential.display_name || credential.id}`,
+								vault_name: vault.display_name,
+								display_name: credential.display_name || credential.id,
 							}
 						: null
 				} catch (error) {
@@ -89,7 +96,7 @@ export class ResolveAgentConnection extends Query.Service<ResolveAgentConnection
 export class ReloadAgentConnection extends Command.Service<ReloadAgentConnection>()(
 	"dashboard/ReloadAgentConnection",
 	{
-		args: AgentConnection,
+		args: AgentConnectionLookup,
 		invalidates: (args) => [ResolveAgentConnection.entry(args)],
 	},
 ) {
