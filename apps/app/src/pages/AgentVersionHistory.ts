@@ -192,17 +192,15 @@ export const AgentVersionHistory = Html.component({
 						: h.ul.attrs(sx(styles.list)).children(
 								page.items.map(({ version, updated_at }) => {
 									const latest = version === head
-									const href = hrefWith(`/agents/${encodeURIComponent(id)}`, {
-										version: latest ? undefined : version,
-									})
-									const here = version === selected && (!latest || current)
+									const href = hrefWith(`/agents/${encodeURIComponent(id)}`, { version })
+									const viewing = version === selected
 									return h.li
 										.key(String(version))
 										.attrs(sx(styles.row))
 										.children(
 											routeLink<Message>(h, href, Message.Open({ href }))
-												.attrs(sx(ui.underlined, here && styles.viewing))
-												.attr("aria-current", here ? "page" : undefined)
+												.attrs(sx(ui.underlined, viewing && styles.viewing))
+												.attr("aria-current", viewing && !current ? "page" : undefined)
 												.children(`Version ${version}${latest ? " (current)" : ""}`),
 											h.time
 												.attrs({

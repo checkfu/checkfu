@@ -1577,6 +1577,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "The on-demand version picker is a dashboard control",
 	},
 	{
+		id: "browser-agent-numbered-history",
+		group: "browser",
+		file: suite.browser,
+		promise: "Open the numbered Agent revision shown in history when someone saves a newer version",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome focuses a numbered history link before an independent SDK updates the latest Agent. The link opens the displayed read-only revision, the current Agent action opens the newer version, and a Session started from the numbered revision uses its exact saved instructions.",
+		notApplicable: "The numbered history links are dashboard navigation",
+	},
+	{
 		id: "browser-agent-save-and-test",
 		group: "browser",
 		file: suite.browser,
