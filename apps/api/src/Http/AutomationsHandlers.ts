@@ -784,7 +784,10 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			entry: Parameters<typeof automationRunResource>[1],
 		) {
 			const run = automationRunResource(id, entry)
-			const first_turn = run.session_id === null ? undefined : yield* firstTurn(run.session_id)
+			const first_turn =
+				entry.event._tag === "automation.run_started"
+					? yield* firstTurn(entry.event.session_id)
+					: undefined
 			const resource = first_turn === undefined ? run : { ...run, first_turn }
 			if (entry.event.steps !== "[]") {
 				return resource
