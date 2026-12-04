@@ -285,7 +285,8 @@ export const SessionOutput = Html.component({
 					? null
 					: h.ul.attrs(sx(styles.files)).children(
 							files.map((file) => {
-								const href = hrefWith("/sessions/new", { file: file.id })
+								const sessionHref = hrefWith("/sessions/new", { file: file.id })
+								const automationHref = hrefWith("/automations/new", { file: file.id })
 								const open = showing === file.id && model.fileGroup === group
 								return h.li
 									.key(file.id)
@@ -315,9 +316,22 @@ export const SessionOutput = Html.component({
 															})
 															.on("click", Message.Preview({ file, group }))
 															.children(open ? "Hide preview" : "Preview"),
-												actionLink(h, href, Message.Navigate({ href }), "outline")
+												actionLink(
+													h,
+													sessionHref,
+													Message.Navigate({ href: sessionHref }),
+													"outline",
+												)
 													.attr("aria-label", `Use in new session: ${file.filename}`)
 													.children("Use in new session"),
+												actionLink(
+													h,
+													automationHref,
+													Message.Navigate({ href: automationHref }),
+													"outline",
+												)
+													.attr("aria-label", `Use in new automation: ${file.filename}`)
+													.children("Use in new automation"),
 												Button(h, { variant: "outline", size: "sm" })
 													.attr("aria-label", `Download ${file.filename}`)
 													.disabled(model.downloading)

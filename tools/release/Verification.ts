@@ -851,6 +851,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"dashboard DOM, production dashboard Worker and HTTP/domain handlers; bounded runtime, not scheduled agent execution",
 	},
 	{
+		id: "browser-automation-default-environment",
+		group: "browser",
+		file: suite.automationPreviewBrowser,
+		promise:
+			"Verify the default Environment before saving a new Automation and preserve the task on retry",
+		surfaces: ["ui"],
+		notApplicable: "The implicit selection and its recovery are dashboard interactions",
+		boundary:
+			"Chrome holds the default Environment's exact read then receives a 503. Create stays disabled with zero writes. Retrying the same Environment lets the original task save exactly once. An independent SDK read verifies the Agent revision, Environment and task.",
+	},
+	{
 		id: "browser-automation-preview",
 		group: "browser",
 		file: suite.automationPreviewBrowser,
@@ -3314,10 +3325,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.outputBrowser,
 		promise:
-			"Follow a saved File back to its producing turn, and download the original bytes of an older capture",
+			"Find an older Session output, download its original bytes, and reuse it in an Automation",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome follows a File to the exact older turn across transcript pages, reloads the link, and returns to the same filtered File detail. It also checks keyboard focus, capture pagination and native download through the dashboard Worker and API with 11 persisted captures and independent SDK byte reads and deletion.",
+			"Chrome follows the exact producing turn, reloads, and returns to the same filtered File. Its history keeps keyboard focus, capture pagination and native downloads. At phone width, a surviving older file opens an Automation draft from history. Independent SDK reads verify the exact task, file, run mount and original bytes.",
 	},
 	{
 		id: "agent-mcp-tools",
