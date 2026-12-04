@@ -116,6 +116,11 @@ it.skipIf(!required && !chrome)(
 											),
 										"the newly saved automation",
 									)
+								const workspaceSelections = () =>
+									evaluate<Array<{ value: string; label: string | null }>>(
+										`Array.from(document.querySelectorAll("#workspace-agent, #workspace-environment"),
+											field => ({ value: field.value, label: field.selectedOptions[0]?.textContent ?? null }))`,
+									)
 
 								await send("Page.navigate", { url: origin + "/automations/new" })
 								await enterDashboardKey(browser, TEST_API_KEY)
@@ -126,6 +131,10 @@ it.skipIf(!required && !chrome)(
 										document.querySelector('a[href="' + path + '"][target="_blank"]') !== null)`),
 									"both setup links to open alongside the automation draft",
 								)
+								expect(await workspaceSelections()).toEqual([
+									{ value: "", label: "Choose an agent" },
+									{ value: "", label: "Choose an environment" },
+								])
 								expect(
 									await evaluate<string>(
 										`document.querySelector('[aria-label="Trigger"] button[aria-pressed="true"]')?.textContent.trim()`,
@@ -221,6 +230,15 @@ it.skipIf(!required && !chrome)(
 									await client.environments.create({ name: "Reading list workspace" }),
 								)
 								await click("Refresh choices")
+								await until(async () => {
+									const choices = await workspaceSelections()
+									return (
+										choices[0]?.value === agent.id &&
+										choices[0].label?.startsWith("Reading list helper v") &&
+										choices[1]?.value === environment.id &&
+										choices[1].label === "Reading list workspace"
+									)
+								}, "the visible workspace choices updated without replacing the draft")
 								await click("Create automation")
 								const id = await newAutomation()
 								const saved = await client.automations.retrieve(id)

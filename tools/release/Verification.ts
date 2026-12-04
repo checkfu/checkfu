@@ -808,7 +808,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		notApplicable: "The dashboard previews unsaved firings and updates visible run history",
 		boundary:
-			"Chrome chooses a time zone by city with the keyboard, verifies exact firing times across a clock change, and clears the preview on invalid input. Independent HTTP reads verify the saved schedule, selected workspace, preserved task, and linked Session.",
+			"Chrome shows the empty workspace choices, then refreshes to named resources created separately without losing the draft. It chooses a time zone by city with the keyboard, verifies firing times across a clock change, and clears the preview on invalid input. Independent HTTP reads verify the saved schedule, selected workspace, preserved task, and linked Session.",
 	},
 	{
 		id: "browser-automation-input-names",
