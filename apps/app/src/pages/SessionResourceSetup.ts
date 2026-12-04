@@ -26,6 +26,7 @@ import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { ListWorkspaceItems } from "../effect-ui/WorkspaceData.ts"
 import { SetupChoice } from "./session-setup-choice.ts"
 import { ModelCredentialField } from "./ModelCredentialField.ts"
+import { addProviderKey, focusProviderKey, providerKeySetup } from "./ProviderKeySetup.ts"
 import type { Agent } from "../effect-ui/AgentReads.ts"
 
 const styles = stylex.create({
@@ -49,14 +50,8 @@ const ModelCredential = Schema.NullOr(ProviderCredentialId)
 const Name = Html.ref("SessionResourceSetup.name", "input")
 const CreateTrigger = Html.ref("SessionResourceSetup.create", "button")
 const CheckTrigger = Html.ref("SessionResourceSetup.check", "button")
-const AddCredentialTrigger = Html.ref("SessionResourceSetup.addCredential", "button")
 const SignIn = Component.lazy("SessionSetupSignIn", () =>
 	import("./SignIn.ts").then(({ SignIn }) => SignIn),
-)
-const CredentialForm = Component.lazy("SessionSetupCredentialForm", () =>
-	import("./ProviderCredentialForm.ts").then(
-		({ ProviderCredentialForm }) => ProviderCredentialForm,
-	),
 )
 const Submission = Schema.Struct({
 	body: Schema.String,
@@ -235,12 +230,9 @@ export const SessionResourceSetup = Html.component({
 			CredentialAdded: ($, { id }) =>
 				$.evolve({ addingCredential: false, credential: id }).run(
 					RefreshModelKeys.make(),
-					HtmlCommand.focus(AddCredentialTrigger, () => Component.noop),
+					focusProviderKey(),
 				),
-			CredentialCanceled: ($) =>
-				$.evolve({ addingCredential: false }).run(
-					HtmlCommand.focus(AddCredentialTrigger, () => Component.noop),
-				),
+			CredentialCanceled: ($) => $.evolve({ addingCredential: false }).run(focusProviderKey()),
 			Cancel: ($) => {
 				const { pending, receipt, submission } = $.model
 				return pending || receipt !== null || submission?.outcomeUnknown === true
@@ -338,25 +330,8 @@ export const SessionResourceSetup = Html.component({
 				})
 			}
 			if (addingCredential) {
-				return h.div.attrs(sx(styles.form)).children(
-					h.h2.attrs(sx(ui.label)).children("Add a provider key"),
-					h.p.attrs(sx(ui.hint)).children("Choose the provider for the model in your Agent draft."),
-					CredentialForm(h, {
-						props: { embedded: true },
-						onEmit: {
-							Saved: ({ credential }) => Message.CredentialAdded({ id: credential.id }),
-							Canceled: () => Message.CredentialCanceled(),
-						},
-						fallback: (result) =>
-							result._tag === "Failure"
-								? Callout(h, "error", [
-										"Could not load the credential form. ",
-										Button(h, { type: "button", size: "sm", variant: "outline" })
-											.on("click", Message.CredentialCanceled())
-											.children("Return to agent"),
-									])
-								: h.p.attr("role", "status").children("Loading credential form…"),
-					}),
+				return providerKeySetup(h, (id) =>
+					id === null ? Message.CredentialCanceled() : Message.CredentialAdded({ id }),
 				)
 			}
 			const agent = kind === "agent"
@@ -442,10 +417,7 @@ export const SessionResourceSetup = Html.component({
 												: "Provider credentials could not be loaded.",
 										change: (credential) => Message.ChangedCredential({ credential }),
 										refresh: Message.RefreshModelKeys(),
-										keyAction: Button(h, { type: "button", size: "sm", variant: "outline" })
-											.ref(AddCredentialTrigger)
-											.on("click", Message.AddCredential())
-											.children("Add provider key"),
+										keyAction: addProviderKey(h, Message.AddCredential()),
 									})
 								: null,
 							agent

@@ -19,6 +19,7 @@ import {
 
 const styles = stylex.create({
 	form: {
+		maxWidth: "42rem",
 		borderRadius: radius.lg,
 		borderWidth: 1,
 		borderStyle: "solid",
@@ -144,13 +145,14 @@ export const ProviderCredentialForm = Html.component({
 		view: (h, { formVersion, provider, name, saving, error }) => {
 			const embedded = h.props.embedded === true
 			return h.form
-				.attrs(embedded ? {} : sx(styles.form))
+				.attrs(sx(styles.form))
 				.on("submit", ({ fields }) => Message.Submitted({ key: Redacted.make(fields.key ?? "") }))
 				.children(
 					h.fieldset
 						.attrs(sx(ui.shrinkable, styles.fields))
 						.disabled(saving)
 						.children(
+							embedded ? h.h2.attrs(sx(ui.label)).children("Add a provider key") : null,
 							Field(h, { id: "provider-credential-provider", label: "Provider" }, (attrs) => [
 								Select(h)
 									.attrs(attrs)
