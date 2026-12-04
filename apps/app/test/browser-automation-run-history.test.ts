@@ -321,7 +321,8 @@ it.skipIf(!required && !chrome)(
 							if (
 								request.method === "GET" &&
 								url.pathname === `/v1/sessions/${firstSessionId}/events` &&
-								url.searchParams.get("limit") === "1"
+								url.searchParams.get("limit") === "1" &&
+								url.searchParams.getAll("types").includes("session.status_running")
 							) {
 								sessionReads.push(url.pathname)
 								if (sessionReads.length === 1) {
@@ -718,7 +719,7 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
-	"follows a live Automation Session through a tool pause, SDK result, and later failed turn",
+	"follows a live Automation Session and keeps its original reply after later turns",
 	{ timeout: 420_000, tags: ["acceptance", "browser-automation-run-session-status"] },
 	async ({ signal }) => {
 		assert.ok(chrome)
@@ -749,12 +750,29 @@ it.skipIf(!required && !chrome)(
 			let resultReads = 0
 			let firstRunResponse: Response | undefined
 			let returnFirstRunResponse = false
+			let replyReadUnavailable = false
 			const statusStreams: Array<URLSearchParams> = []
+			const replyReads: Array<URLSearchParams> = []
 			const forward: typeof fetch = async (input, init) => {
 				const request = new Request(input, init)
 				const { pathname, search, searchParams } = new URL(request.url)
 				if (pathname === `/v1/sessions/${session}/events` && searchParams.get("limit") === "1") {
-					statusReads += 1
+					const types = searchParams.getAll("types")
+					if (types.includes("session.status_running")) {
+						statusReads += 1
+					}
+					if (types.includes("agent.message")) {
+						replyReads.push(searchParams)
+						if (replyReadUnavailable) {
+							replyReadUnavailable = false
+							return Response.json(
+								{
+									error: { type: "upstream_error", message: "Reply read temporarily unavailable." },
+								},
+								{ status: 503 },
+							)
+						}
+					}
 				}
 				if (pathname === `/v1/sessions/${session}/events/stream`) {
 					statusStreams.push(searchParams)
@@ -791,6 +809,16 @@ it.skipIf(!required && !chrome)(
 								"the live Session status " + text,
 								25_000,
 							)
+						const taskReply = '[aria-label="Task reply"]'
+						const seeReply = () =>
+							until(
+								() =>
+									evaluate<boolean>(`
+									document.querySelector(${JSON.stringify(taskReply)})?.innerText.includes(${JSON.stringify(reply)}) === true
+								`),
+								"the original task reply on the Run page",
+								5000,
+							)
 						await send("Page.navigate", { url: origin + filteredRun })
 						await enterDashboardKey(browser, WORKERD_API_KEY)
 						await evaluate("document.querySelector('button[type=submit]').click()")
@@ -811,6 +839,12 @@ it.skipIf(!required && !chrome)(
 						assert.ok(call.tool_use_id)
 						await seeStatus("Waiting for input")
 						await seeResult("Needs input")
+						expect(
+							await evaluate<boolean>(
+								`document.querySelector(${JSON.stringify(taskReply)}) === null`,
+							),
+						).toBe(true)
+						expect(replyReads).toHaveLength(0)
 						await owner.sessions.events.send(session, {
 							events: [
 								{
@@ -828,6 +862,7 @@ it.skipIf(!required && !chrome)(
 						)
 						await seeStatus("Idle")
 						await seeResult("Completed")
+						await seeReply()
 						const readsAtCompletion = resultReads
 						expect(readsAtCompletion).toBeGreaterThan(1)
 						expect(await evaluate<number>("performance.timeOrigin")).toBe(page)
@@ -836,6 +871,31 @@ it.skipIf(!required && !chrome)(
 						expect(events.filter(({ type }) => type === "agent.message")).toMatchObject([
 							{ content: [{ text: reply }] },
 						])
+						const settled = events.find(
+							(event) =>
+								event.type === "session.status_idle" &&
+								event.turn === 1 &&
+								event.stop_reason?.type === "end_turn",
+						)
+						assert.ok(settled)
+						const runRead = await owner.automations.runs.retrieve(automation.id, run.run)
+						expect(runRead.first_turn).toMatchObject({
+							status: "completed",
+							event_seq: settled.seq,
+						})
+						const replyRequest = (query: URLSearchParams) => ({
+							page: query.get("page"),
+							order: query.get("order"),
+							limit: query.get("limit"),
+							types: query.getAll("types"),
+						})
+						const expectedReplyRequest = {
+							page: String(settled.seq),
+							order: "desc",
+							limit: "1",
+							types: ["agent.message"],
+						}
+						expect(replyReads).toHaveLength(1)
 						const issue = () =>
 							evaluate<string | null>(
 								`document.querySelector('[aria-label="Latest turn issue"]')?.textContent.trim() ?? null`,
@@ -949,6 +1009,55 @@ it.skipIf(!required && !chrome)(
 						await seeStatus("Idle")
 						await seeResult("Completed")
 
+						await owner.sessions.events.send(session, {
+							events: [
+								{
+									type: "user.message",
+									content: [{ type: "text", text: toolPauseExample.setup }],
+								},
+							],
+						})
+						await fixture.waitForSession(
+							session,
+							(state) => state.status === "idle" && state.turn === 3,
+						)
+						await until(
+							async () =>
+								(await fixture.listAllEvents(session)).some(
+									(event) =>
+										event.type === "agent.message" &&
+										event.seq > settled.seq &&
+										event.content?.some(({ text }) => text === toolPauseExample.setupReply),
+								),
+							"the later successful reply stored in the same Session",
+						)
+						replyReads.length = 0
+						replyReadUnavailable = true
+						await send("Page.navigate", { url: origin + filteredRun })
+						await until(
+							() =>
+								evaluate<boolean>(`(() => {
+								const panel = document.querySelector(${JSON.stringify(taskReply)});
+								const retry = [...panel?.querySelectorAll("button") ?? []].find(
+									button => button.textContent.trim() === "Retry reply"
+								);
+								if (!panel?.innerText.includes("Reply read temporarily unavailable.") || !retry) return false;
+								retry.click();
+								return true;
+							})()`),
+							"the reply read can be retried from the Run page",
+						)
+						await seeReply()
+						expect(
+							await evaluate<boolean>(`
+							document.querySelector(${JSON.stringify(taskReply)})?.innerText.includes(${JSON.stringify(toolPauseExample.setupReply)}) === false
+						`),
+						).toBe(true)
+						expect(replyReads.map(replyRequest)).toEqual([
+							expectedReplyRequest,
+							expectedReplyRequest,
+						])
+
 						const other = await owner.waitForPending(
 							await owner.automations.create(
 								{
@@ -1012,6 +1121,11 @@ it.skipIf(!required && !chrome)(
 						)
 						await seeResult("Failed")
 						await seeStatus("Idle")
+						expect(
+							await evaluate<boolean>(
+								`document.querySelector(${JSON.stringify(taskReply)}) === null`,
+							),
+						).toBe(true)
 						expect(await issue()).toBeNull()
 						await until(
 							() =>

@@ -22,7 +22,7 @@ import {
 	ResourceRow,
 } from "../effect-ui/WorkspaceData.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
-import { checkoutError } from "../session-resources.ts"
+import { checkoutError, repositoryUrlOf } from "../session-resources.ts"
 import { namedOptions } from "./WorkspaceSelections.ts"
 
 const styles = stylex.create({
@@ -215,7 +215,6 @@ function resourceFields<M>(
 ): View.Children<M, never> {
 	const id = `resource-${draft.key}`
 	if (draft.type === "github_repository") {
-		const url = draft.url.trim()
 		const mount = draft.mountPath.trim()
 		return [
 			text(h, `${id}-url`, "Repository URL", draft.url, (url) => change({ ...draft, url }), {
@@ -223,9 +222,9 @@ function resourceFields<M>(
 				type: "url",
 				placeholder: "https://github.com/owner/repo",
 				error:
-					url === "" || isRepositoryUrl(url)
+					draft.url.trim() === "" || isRepositoryUrl(repositoryUrlOf(draft.url))
 						? undefined
-						: "Use the GitHub repository’s HTTPS URL without .git or a branch path.",
+						: "Enter the GitHub repository’s HTTPS URL. Choose a branch under Checkout.",
 			}),
 			tokens
 				? text(
