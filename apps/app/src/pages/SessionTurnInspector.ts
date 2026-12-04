@@ -26,6 +26,13 @@ const styles = stylex.create({
 	},
 	list: { display: "grid", gap: space.sm },
 	request: { display: "grid", gap: space.xs },
+	output: {
+		display: "grid",
+		gap: space.sm,
+		marginBlock: space.sm,
+		minWidth: 0,
+		overflowWrap: "anywhere",
+	},
 	recordActions: { display: "flex", justifyContent: "flex-end" },
 	record: {
 		fontSize: font.control,
@@ -38,6 +45,38 @@ const styles = stylex.create({
 	disclosure: { cursor: "pointer" },
 })
 
+type SavedOutput = Extract<
+	JsonSessionEvent,
+	{ type: "agent.message" | "agent.tool_use" | "agent.mcp_tool_use" | "agent.custom_tool_use" }
+>
+
+const savedOutputsOf = (events: ReadonlyArray<JsonSessionEvent>) => {
+	const saved = new Map<string, ReadonlyArray<SavedOutput>>()
+	let request: { id: string; output: Array<SavedOutput> } | undefined
+	for (const event of events) {
+		switch (event.type) {
+			case "span.model_request_start":
+				request = { id: event.model_request_start_id, output: [] }
+				break
+			case "span.model_request_end":
+				if (request?.id === event.model_request_start_id && request.output.length > 0) {
+					saved.set(request.id, request.output)
+				}
+				request = undefined
+				break
+			case "agent.message":
+			case "agent.tool_use":
+			case "agent.mcp_tool_use":
+			case "agent.custom_tool_use":
+				request?.output.push(event)
+				break
+			default:
+				break
+		}
+	}
+	return saved
+}
+
 const activityOf = (
 	events: ReadonlyArray<JsonSessionEvent>,
 	turn: number,
@@ -46,7 +85,7 @@ const activityOf = (
 ) => {
 	const end = events.findIndex(({ seq }) => seq === endSeq)
 	if (end === -1) {
-		return { complete: false, requests: [] }
+		return { complete: false, events: [] }
 	}
 	const earlier = events.slice(0, end)
 	const previous = earlier.findLastIndex(
@@ -65,11 +104,46 @@ const activityOf = (
 		preceding?.type === "user.message" && preceding.seq + 1 === activity[start]?.seq
 	return {
 		complete: start !== -1 && (!hasEarlier || previous !== -1 || startsWithPrompt),
-		requests: modelRequestsOf(activity.slice(Math.max(0, start))),
+		events: activity.slice(Math.max(0, start)),
 	}
 }
 
 const Event = UiSchema.TaggedEnum({ Earlier: {} })
+
+const showSavedOutput = (h: Html.H<typeof Event.Type>, output: ReadonlyArray<SavedOutput>) =>
+	h.details.children(
+		h.summary.attrs(sx(ui.hint, styles.disclosure)).children("Saved output"),
+		output.map((event) =>
+			h.div
+				.key(String(event.seq))
+				.attrs(sx(styles.output))
+				.children(
+					event.type === "agent.message"
+						? [
+								h.p.attrs(sx(ui.label)).children("Reply"),
+								h.p
+									.attrs({ "aria-label": "Saved reply", ...sx(ui.body, ui.preserveLines) })
+									.children(event.content.map(({ text }) => text).join("")),
+							]
+						: [
+								h.p.attrs(sx(ui.label)).children("Tool call"),
+								h.p
+									.attrs(sx(ui.body))
+									.children(
+										event.type === "agent.mcp_tool_use" ? `${event.mcp_server_name} · ` : null,
+										h.span.attr("aria-label", "Tool name").children(event.name),
+									),
+								h.pre
+									.attrs({ "aria-label": "Tool input", ...sx(styles.record) })
+									.children(JSON.stringify(event.input, null, 2)),
+							],
+					"truncated" in event && event.truncated === true
+						? h.p.attrs(sx(ui.hint)).children("Saved output is truncated.")
+						: null,
+				),
+		),
+	)
+
 const FocusTurn = Mount.make(
 	"SessionTurnInspector.FocusTurn",
 	{ args: { enabled: Schema.Boolean } },
@@ -106,7 +180,10 @@ export const SessionTurnInspector = Html.component({
 	update: { Earlier: ($) => $.emit(Event.Earlier()) },
 	view: (h) => {
 		const { turn, endSeq, events, hasEarlier, canLoadEarlier, loadingEarlier, focus } = h.props
-		const { complete, requests } = activityOf(events, turn, endSeq, hasEarlier)
+		const activity = activityOf(events, turn, endSeq, hasEarlier)
+		const { complete } = activity
+		const requests = modelRequestsOf(activity.events)
+		const savedOutputs = savedOutputsOf(activity.events)
 		return h.section
 			.attrs({
 				id: `session-turn-${turn}`,
@@ -142,7 +219,9 @@ export const SessionTurnInspector = Html.component({
 							)
 					: h.ol.attrs(sx(styles.list)).children(
 							requests.map((request, index) => {
+								const label = `Model request ${index + 1}`
 								const usage = request.end?.model_usage
+								const output = savedOutputs.get(request.id)
 								const record = JSON.stringify({ start: request.start, end: request.end }, null, 2)
 								const outcome = !request.completed
 									? "Completion unavailable"
@@ -153,9 +232,9 @@ export const SessionTurnInspector = Html.component({
 											: "Outcome unavailable"
 								return h.li
 									.key(request.id)
-									.attrs(sx(styles.request))
+									.attrs({ "aria-label": label, ...sx(styles.request) })
 									.children(
-										h.p.attrs(sx(ui.label)).children(`Model request ${index + 1}`),
+										h.p.attrs(sx(ui.label)).children(label),
 										h.p
 											.attrs(sx(ui.hint))
 											.children(
@@ -171,6 +250,7 @@ export const SessionTurnInspector = Html.component({
 													.children(
 														`${usage.input_tokens.toLocaleString()} input · ${usage.output_tokens.toLocaleString()} output tokens`,
 													),
+										output === undefined ? null : showSavedOutput(h, output),
 										h.details.children(
 											h.summary.attrs(sx(ui.hint, styles.disclosure)).children("Recorded events"),
 											h.div.attrs(sx(styles.recordActions)).children(

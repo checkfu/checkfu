@@ -177,11 +177,60 @@ it.skipIf(!required && !chrome)(
 						const requests = await until(async () => {
 							const spans = await evaluate<
 								Array<unknown>
-							>(`[...document.querySelectorAll('[aria-label="Turn 1 activity"] pre')]
-								.map((record) => JSON.parse(record.textContent))`)
+							>(`[...document.querySelectorAll('[aria-label="Turn 1 activity"] summary')]
+								.filter((summary) => summary.textContent === 'Recorded events')
+								.map((summary) => JSON.parse(summary.parentElement.querySelector('pre').textContent))`)
 							return spans.length === 0 ? null : spans
 						}, "recorded activity before and after the tool pause")
 						expect(requests).toEqual(recorded)
+						const [toolRequest, replyRequest] = recorded
+						assert.ok(toolRequest && replyRequest)
+						const tool = committed.find(
+							(event) =>
+								event.type === "agent.custom_tool_use" &&
+								event.seq > toolRequest.start.seq &&
+								event.seq < toolRequest.end.seq,
+						)
+						const message = committed.find(
+							(event) =>
+								event.type === "agent.message" &&
+								event.seq > replyRequest.start.seq &&
+								event.seq < replyRequest.end.seq,
+						)
+						assert.ok(tool?.type === "agent.custom_tool_use" && message?.type === "agent.message")
+						const savedOutput = (request: number) =>
+							until(
+								() =>
+									evaluate<{
+										name: string | null
+										input: unknown
+										reply: string | null
+									} | null>(`(() => {
+								const item = document.querySelector('[aria-label="Turn 1 activity"] [aria-label="Model request ${request}"]');
+								const summary = [...(item?.querySelectorAll('summary') ?? [])].find((entry) => entry.textContent === 'Saved output');
+								if (!summary) return null;
+								if (!summary.parentElement.open) summary.click();
+								const section = summary.parentElement;
+								const input = section.querySelector('[aria-label="Tool input"]');
+								return {
+									name: section.querySelector('[aria-label="Tool name"]')?.textContent ?? null,
+									input: input ? JSON.parse(input.textContent) : null,
+									reply: section.querySelector('[aria-label="Saved reply"]')?.textContent ?? null,
+								};
+							})()`),
+								`saved output for model request ${request}`,
+								5000,
+							)
+						expect(await savedOutput(1)).toEqual({
+							name: tool.name,
+							input: tool.input,
+							reply: null,
+						})
+						expect(await savedOutput(2)).toEqual({
+							name: null,
+							input: null,
+							reply: message.content.map(({ text }) => text).join(""),
+						})
 					}),
 				TEST_API_KEY,
 			)

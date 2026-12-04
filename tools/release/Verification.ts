@@ -2191,7 +2191,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Reload a paused Session, answer the tool call and observe one committed reply",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome drives the built dashboard and Workerd with a held custom harness stream. Independent HTTP history checks one answer, one saved reply, and the displayed duration from the original start through the tool wait and resumed reply.",
+			"Chrome drives the built dashboard and Workerd with a held custom harness stream. Independent HTTP history verifies one answer, one saved reply, the full turn duration, and the exact tool input and reply shown under their separate model requests.",
 	},
 	...(["sdk", "cli"] as const).map((surface): Journey => ({
 		id: `tool-pause-live-reply-${surface}`,
