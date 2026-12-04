@@ -21,6 +21,7 @@ import {
 } from "@checkfu/sdk/CredentialTarget"
 import { scrubValue } from "./Scrub.ts"
 import type { HeldSecret, PutMode, PutOutcome, SecretCustody } from "./SecretCustody.ts"
+import { APPROVAL_AUTHORIZATION_CHANGED } from "./CredentialResolver.ts"
 import type { CredentialResolver } from "./CredentialResolver.ts"
 
 export const MAX_VAULT_MCP_CLIENTS = 128
@@ -65,10 +66,12 @@ export const makeVaultMcp = (
 	}
 
 	const exitOf =
-		(credentialId: string): McpExit =>
+		(credentialId: string, expectedAuthorization?: string): McpExit =>
 		async (url, scope) => {
-			const lease =
-				resolve === undefined ? undefined : await resolve(credentialId, url, scope.signal)
+			if (expectedAuthorization !== undefined && resolve === undefined) {
+				return { refused: APPROVAL_AUTHORIZATION_CHANGED }
+			}
+			const lease = await resolve?.(credentialId, url, scope.signal, expectedAuthorization)
 			if (lease !== undefined && "refused" in lease) {
 				return lease
 			}
@@ -111,9 +114,10 @@ export const makeVaultMcp = (
 			peer: { readonly url: string; readonly exit: McpExit },
 			scope: McpCallScope,
 		) => Promise<McpListOutcome | McpCallOutcome>,
+		expectedAuthorization?: string,
 	): Promise<Schema.Json> =>
 		withCall(callId, async (signal) => {
-			const exit = exitOf(credentialId)
+			const exit = exitOf(credentialId, expectedAuthorization)
 			const scope = mcpCallScope(0, limit, signal)
 			let outcome: McpListOutcome | McpCallOutcome
 			try {
@@ -123,7 +127,7 @@ export const makeVaultMcp = (
 						? { ok: false, message: refusal.refused }
 						: await ask(
 								await loaded(),
-								`${sessionKey}\n${credentialId}\n${url}`,
+								`${sessionKey}\n${credentialId}\n${url}\n${expectedAuthorization ?? ""}`,
 								{ url, exit },
 								scope,
 							)
@@ -142,9 +146,16 @@ export const makeVaultMcp = (
 			url: string,
 			limit: number,
 			callId: string,
+			expectedAuthorization?: string,
 		): Promise<Schema.Json> =>
-			answered(credentialId, sessionKey, url, limit, callId, (client, key, peer, scope) =>
-				client.list(key, peer, scope),
+			answered(
+				credentialId,
+				sessionKey,
+				url,
+				limit,
+				callId,
+				(client, key, peer, scope) => client.list(key, peer, scope),
+				expectedAuthorization,
 			),
 		call: (
 			credentialId: string,
@@ -153,6 +164,7 @@ export const makeVaultMcp = (
 			tool: McpToolDescriptor,
 			args: Schema.JsonObject,
 			callId: string,
+			expectedAuthorization?: string,
 		): Promise<Schema.Json> =>
 			answered(
 				credentialId,
@@ -161,6 +173,7 @@ export const makeVaultMcp = (
 				MAX_MCP_RESPONSE_BYTES,
 				callId,
 				(client, key, peer, scope) => client.call(key, peer, scope, tool, args),
+				expectedAuthorization,
 			),
 		cancel: (callId: string): void => {
 			const abort = running.get(callId)

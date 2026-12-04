@@ -1,33 +1,16 @@
-import { apiRequest, checkfu, newIdempotencyKey } from "./api.ts"
+import { apiRequest, checkfu } from "./api.ts"
 import { settled } from "./mutation-receipt.ts"
 import type { AutomationChange } from "./pages/Automation.ts"
 import { automationWrites } from "./resource-writes-api.ts"
 
-export const applyAutomationChange = async (
-	{ action, id, revision, agentId, agentVersion, key }: AutomationChange,
-	storageKey: string,
-) => {
+export const applyAutomationChange = async ({
+	action,
+	id,
+	revision,
+	agentId,
+	agentVersion,
+}: AutomationChange) => {
 	switch (action) {
-		case "run": {
-			const runKey = key ?? newIdempotencyKey()
-			try {
-				sessionStorage.setItem(storageKey, runKey)
-			} catch {
-				/* The open page can still retry using its in-memory key. */
-			}
-			const result = await apiRequest("automations.run", {
-				path: { automation_id: id },
-				idempotencyKey: runKey,
-			})
-			try {
-				if (sessionStorage.getItem(storageKey) === runKey) {
-					sessionStorage.removeItem(storageKey)
-				}
-			} catch {
-				/* The acknowledged run can still be shown. */
-			}
-			return result.run
-		}
 		case "pause":
 		case "resume": {
 			const pausing = action === "pause"

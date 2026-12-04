@@ -16,9 +16,12 @@ export const Text = Schema.Literals([
 export const Receipt = Schema.Struct({
 	id: Schema.String,
 	signedOut: Schema.Boolean,
+	scope: Schema.NullOr(Schema.String),
+	scopeChanged: Schema.Boolean,
 	submitted: Draft,
 })
 export const Conflict = Schema.Struct({ label: Schema.String, value: Schema.NullOr(Schema.String) })
+export const Recovery = Schema.NullOr(Schema.Literals(["signed-out", "changed-scope"]))
 export const Message = UiSchema.TaggedEnum({
 	ChangeText: { field: Text, value: Schema.String },
 	SetTrigger: { trigger: TriggerMode },
@@ -40,18 +43,25 @@ export const Message = UiSchema.TaggedEnum({
 	RetryEnvironment: {},
 	RetryMounts: {},
 	RetryCredentials: {},
-	Submit: {},
+	Submit: { confirmReview: Schema.Boolean },
+	DiscardAttempt: {},
 	Saved: { id: Schema.String },
 	Review: { latest: Automation, draft: Draft, conflicts: Schema.Array(Conflict) },
 	Accepted: { receipt: Receipt },
 	Failed: {
 		message: Schema.String,
-		code: Schema.NullOr(Schema.String),
+		scope: Schema.NullOr(Schema.String),
+		scopeChanged: Schema.Boolean,
 		signedOut: Schema.Boolean,
 		missing: Schema.Boolean,
 	},
 	CheckReceipt: {},
-	Checked: { id: Schema.String, visible: Schema.Boolean, signedOut: Schema.Boolean },
+	Checked: {
+		id: Schema.String,
+		visible: Schema.Boolean,
+		signedOut: Schema.Boolean,
+		scopeChanged: Schema.Boolean,
+	},
 	Navigate: { href: Schema.String },
 	Cancel: {},
 })

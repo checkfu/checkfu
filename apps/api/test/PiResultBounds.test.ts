@@ -51,6 +51,23 @@ describe("Bounding what a tool result keeps", () => {
 		expect(storedNestedBytes(bounded, nested, limits)).toBeLessThanOrEqual(STORAGE_ROW_BYTES)
 	})
 
+	it("counts fallback text kept by a successful nested call with optional structured output", () => {
+		const limits = [{ maxBytes: 4 * MIB, maxLines: 100_000, retain: "head" as const }]
+		const nested = nestedFormsOf([
+			{ structuredOutputSchema: { type: "object" }, structuredOutputOptional: true },
+		])
+		const output = [{ type: "text" as const, text: "HTTP 202\n\n" + "x".repeat(1_200_000) }]
+		const result: ToolExecutionResult = { output, details: { log: "d".repeat(1_200_000) } }
+		expect(storedNestedBytes(result, { forms: ["structured"] }, limits)).toBeLessThan(
+			STORAGE_ROW_BYTES,
+		)
+		expect(storedNestedBytes(result, nested, limits)).toBeGreaterThan(STORAGE_ROW_BYTES)
+		const bounded = boundNestedResult(result, nested, limits)
+		expect(bounded.isError).toBeUndefined()
+		expect(bounded.output).toEqual(output)
+		expect(storedNestedBytes(bounded, nested, limits)).toBeLessThanOrEqual(STORAGE_ROW_BYTES)
+	})
+
 	it("keeps a nested result's blocks as the tool returned them, or refuses it, never merges them", () => {
 		const blocks = (count: number): ToolExecutionResult => ({
 			output: Array.from({ length: count }, (_, index) => ({

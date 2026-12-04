@@ -1,12 +1,18 @@
 # Dependency patches
 
-## Domain verification
+## Domain runtime and verification
 
 The frozen dependency install applies this patch to the pinned build of `@alchemy.run/domain`. It enables the existing solver feasibility check at the start of aggregate and model exploration, as used by `Prove`. The solver can discard branches it proves unreachable and retains branches whose feasibility is unknown. The verification assertions, exploration bounds and fault obligations are unchanged.
 
 The patch also models the shared path-segment check as a nonempty string that excludes slash, backslash, and the two dot segments. Other patterns remain explicitly unread in the proof report. The runtime codec is unchanged.
 
-Remove the verification hunks when the pinned build supports both capabilities. Update the dependency patch guard in the setup action at the same time.
+The patch also keeps each solver answer for the life of the solver, keyed by a SHA-256 of the query text. Identical text is an identical formula, so an unsat answer holds and a stored model still satisfies it. A stored model is parsed again for each query. An unknown answer is not kept, since a timeout can end differently. In the unified Checkfu proof, 62% of about 103,000 queries repeat an earlier query, and they took 55% of the run.
+
+The Cloudflare backfill waits for the new Worker deployment before starting a changed backfill. An upload with the same backfill inputs leaves the completed backfill in place. [Offline deployment regression](../apps/cli/test/DomainBackfillPlan.test.ts)
+
+Durable schedules commit their arming identity, cancellation token, directory registration job, and callback together. A failed callback write preserves the previous schedule and allows a retry. [Native Workerd regression](../apps/api/test/workerd/ScheduleArming.workerd.ts)
+
+Remove the patch and its manifest and lockfile entries when the pinned build includes these changes. Update the dependency patch guard in the setup action at the same time.
 
 ## Domain history backfill
 
@@ -26,6 +32,8 @@ The Alchemy patch passes previous resource attributes to local configuration res
 
 The Workerd retirement fixture checks both cases through the local provider and HTTP. Remove both local retirement changes when the pinned versions support the same behavior.
 
-## Durable schedule arming
+## Optional structured tool output
 
-The domain runtime stores the command identity, cancellation token, directory registration, and callback in one Durable Object transaction. A failed callback write rolls back the arming receipt, so retrying the same scheduling command inserts the callback. Remove these hunks when the pinned domain runtime commits these writes together.
+The pinned durable harness patch lets an HTTP tool declare a schema and return bounded text when a successful response has no value that matches it. Nested calls store the text separately, so scripts can read the HTTP result and typed values still pass the declared schema. The change advances the script replay version because scripts can now observe that fallback.
+
+Remove the patch and its manifest, lockfile, and setup guard entries when the pinned harness supports optional structured output with a text fallback.

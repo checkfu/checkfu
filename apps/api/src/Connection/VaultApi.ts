@@ -15,16 +15,24 @@ import type { CredentialResolver } from "./CredentialResolver.ts"
 
 const parseJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
 
-const redactBody = (body: string, redact: (value: Schema.Json) => Schema.Json): string => {
-	const parsed = parseJson(body)
+const redactAnswer = (
+	answer: Extract<ApiAnswer, { ok: true }>,
+	redact: (value: Schema.Json) => Schema.Json,
+): ApiAnswer => {
+	const { allow_structured, ...http } = answer
+	const parsed = parseJson(answer.body)
 	if (Option.isSome(parsed)) {
 		const cleaned = JSON.stringify(redact(parsed.value))
 		if (cleaned !== JSON.stringify(parsed.value)) {
-			return cleaned
+			return { ...answer, body: cleaned }
 		}
 	}
-	const text = redact(body)
-	return typeof text === "string" ? text : ""
+	const text = redact(answer.body)
+	return {
+		...http,
+		body: typeof text === "string" ? text : "",
+		...(allow_structured === true && Option.isSome(parsed) ? { allow_structured } : {}),
+	}
 }
 
 export const makeVaultApi = (
@@ -37,6 +45,7 @@ export const makeVaultApi = (
 		credentialId: string,
 		request: ApiRequest,
 		signal?: AbortSignal,
+		expectedAuthorization?: string,
 	): Promise<Schema.Json> => {
 		if (signal?.aborted === true) {
 			return { ok: false, message: "The API request was interrupted." } satisfies ApiAnswer
@@ -64,7 +73,7 @@ export const makeVaultApi = (
 			return { ok: false, message: "The API request could not be built." } satisfies ApiAnswer
 		}
 		try {
-			const answered = await credentialed(outgoing, "text")
+			const answered = await credentialed(outgoing, "text", expectedAuthorization)
 			if ("refused" in answered) {
 				return answered.status === 502
 					? uncertainApiAnswer(request.method, answered.refused)
@@ -76,7 +85,7 @@ export const makeVaultApi = (
 				deadline,
 				answered.contentType,
 			)
-			return reply.ok ? { ...reply, body: redactBody(reply.body, answered.redact) } : reply
+			return reply.ok ? redactAnswer(reply, answered.redact) : reply
 		} catch {
 			return uncertainApiAnswer(request.method, "The API response could not be read.")
 		}

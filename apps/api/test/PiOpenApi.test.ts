@@ -1,18 +1,30 @@
 import type { OpenApiToolset } from "@checkfu/domain/Mcp/McpServers"
 import { resolveMcpServerCredentials } from "@checkfu/domain/Mcp/McpServers"
 import { describe, expect, it } from "@effect/vitest"
+import { compile } from "@earendil-works/pi-schema"
+import { formats } from "@earendil-works/pi-schema/formats"
+import { InlineCodemodeSandbox, loadQuickJSWasm } from "@earendil-works/pi-codemode"
+import type { ToolResultMessage } from "@earendil-works/pi-ai"
+import type { NestedToolExecutionResult } from "@earendil-works/pi-durable"
 import * as Effect from "effect/Effect"
 import * as Result from "effect/Result"
 import type * as Schema from "effect/Schema"
+import { makeVaultApi } from "../src/Connection/VaultApi.ts"
 import { gateDecision } from "../src/Pi/PiActions.ts"
-import { makeSessionMcp } from "../src/Pi/PiMcpSession.ts"
-import type { SessionVaults } from "../src/Pi/PiMcpSession.ts"
+import { loadToolSurface, scriptOutputEnv } from "../src/Pi/PiCodemode.ts"
+import { runPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
+import { makeSessionMcp, vaultsOver } from "../src/Pi/PiMcpSession.ts"
+import { createCheckfuRegistry } from "../src/Pi/PiRefusals.ts"
 import { MAX_API_RESPONSE_BYTES } from "../src/OpenApi/OpenApiCall.ts"
 import type { ApiRequest } from "../src/OpenApi/OpenApiCall.ts"
 import { importOpenApi } from "../src/OpenApi/OpenApiImport.ts"
+import { makeAssistantReply, makeScriptedPiModels } from "./helpers/ApiHarness.ts"
+import { createInMemoryPiDurableBackend } from "./helpers/InMemoryPiBackend.ts"
 import { negotiateResponse } from "./helpers/NegotiateResponse.ts"
 
 const BASE = "https://api.example.com/v1"
+const VAULT_CREDENTIAL = { vault_id: "vlt_1", credential_id: "vcrd_1" }
+const VAULT_TOKEN = "fixture-vault-api-token"
 
 const toolset = (overrides: Partial<OpenApiToolset> = {}): OpenApiToolset => ({
 	type: "openapi_toolset",
@@ -52,23 +64,52 @@ const session = (options: {
 	const kv = new Map<string, string>()
 	const fetched: Array<Request> = []
 	const vaulted: Array<ApiRequest> = []
-	const vaults: SessionVaults = {
-		list: async () => {
-			throw new Error("an API is never listed")
+	const vaultApi = makeVaultApi(
+		{
+			read: (id) =>
+				id !== VAULT_CREDENTIAL.credential_id
+					? null
+					: {
+							token: VAULT_TOKEN,
+							auth: {
+								type: "static_secret",
+								scope: { match: "prefix", targets: [`${BASE}/`] },
+								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+							},
+						},
+			ended: () => false,
 		},
-		call: async () => {
-			throw new Error("an API is never called as MCP")
-		},
-		api: async (_vault, _credential, request) => {
-			vaulted.push(request)
-			return { ok: true, status: 200, content_type: null, location: null, body: "from the vault" }
-		},
-	}
+		async (input) =>
+			options.answer?.(new Request(input)) ??
+			new Response(new TextEncoder().encode("from the vault")),
+	)
+	const vaults = vaultsOver(
+		() => ({
+			mcpList: async () => {
+				throw new Error("an API is never listed")
+			},
+			mcpCall: async () => {
+				throw new Error("an API is never called as MCP")
+			},
+			mcpCancel: async () => {},
+			apiCall: async (credential, request) => {
+				vaulted.push(request)
+				return vaultApi(credential, request)
+			},
+		}),
+		"session",
+		async () => "held",
+	)
 	const mcp = makeSessionMcp({
 		kv: { get: (key) => kv.get(key), put: (key, value) => kv.set(key, value) },
 		vaults,
 		admittedTurn: () => 1,
-		agentTools: () => options.tools ?? [toolset()],
+		agentTools: () =>
+			(options.tools ?? [toolset()]).map((tool) =>
+				options.credential !== undefined && tool.default_config === undefined
+					? { ...tool, default_config: { permission_policy: { type: "always_allow" } } }
+					: tool,
+			),
 		fetch: async (input: RequestInfo | URL) => {
 			const request = new Request(input)
 			fetched.push(request)
@@ -97,15 +138,17 @@ const session = (options: {
 						allowed_hosts: options.hosts,
 					},
 	})
-	const call = (name: string, args: Schema.JsonObject) => {
+	const registered = (name: string) => {
 		const tool = mcp
 			.extensions()
 			.flatMap((extension) => extension.tools ?? [])
 			.find((registered) => registered.name === name)
 		expect(tool, name).toBeDefined()
-		return tool!.execute(args, {} as never, {} as never)
+		return tool!
 	}
-	return { mcp, call, fetched, vaulted }
+	const call = (name: string, args: Schema.JsonObject) =>
+		registered(name).execute(args, {} as never, {} as never)
+	return { mcp, call, registered, fetched, vaulted }
 }
 
 describe("an agent's OpenAPI toolset in a session", () => {
@@ -115,6 +158,42 @@ describe("an agent's OpenAPI toolset in a session", () => {
 		const [extension] = mcp.extensions()
 		expect(extension?.namespace?.description).toBe("HTTP API at api.example.com.")
 		expect(extension?.tools?.map((tool) => tool.name)).toEqual(["mcp__billing__getInvoice"])
+	})
+
+	it("publishes only callable operations when a declared input reference is missing", async () => {
+		const responses = { "200": { description: "ok" } }
+		const { operations } = await Effect.runPromise(
+			importOpenApi({
+				openapi: "3.1.0",
+				info: { title: "Reports", version: "1" },
+				paths: {
+					"/send": {
+						post: {
+							operationId: "sendReport",
+							requestBody: { $ref: "#/components/requestBodies/Report" },
+							responses,
+						},
+					},
+					"/search": {
+						get: {
+							operationId: "searchReports",
+							parameters: [{ $ref: "#/components/parameters/Region" }],
+							responses,
+						},
+					},
+					"/status": { get: { operationId: "status", responses } },
+				},
+			}),
+		)
+		const { mcp, call, fetched, vaulted } = session({ tools: [toolset({ operations })] })
+		const names = mcp.extensions().flatMap(({ tools }) => tools?.map(({ name }) => name) ?? [])
+		expect(names).toEqual(["mcp__billing__status"])
+		expect(mcp.toolOf("mcp__billing__sendReport")).toBeUndefined()
+		expect(mcp.toolOf("mcp__billing__searchReports")).toBeUndefined()
+		expect(fetched).toEqual([])
+		expect(await call("mcp__billing__status", {})).toMatchObject({ isError: false })
+		expect(fetched.map(({ method, url }) => [method, url])).toEqual([["GET", `${BASE}/status`]])
+		expect(vaulted).toEqual([])
 	})
 
 	it("calls an operation without a credential straight to the base URL", async () => {
@@ -306,11 +385,347 @@ describe("an agent's OpenAPI toolset in a session", () => {
 
 	it("sends a call through the vault when the session bound a credential", async () => {
 		const { call, fetched, vaulted } = session({
-			credential: { vault_id: "vlt_1", credential_id: "vcrd_1" },
+			credential: VAULT_CREDENTIAL,
 		})
-		await call("mcp__billing__getInvoice", { path: { id: "inv_1" } })
+		expect(await call("mcp__billing__getInvoice", { path: { id: "inv_1" } })).toEqual({
+			isError: false,
+			output: [{ type: "text", text: "HTTP 200\n\nfrom the vault" }],
+		})
 		expect(fetched).toEqual([])
 		expect(vaulted.map((request) => request.url)).toEqual([`${BASE}/invoices/inv_1`])
+	})
+
+	it.each([
+		{ status: 200, media: "application/json", text: '{"id":"r1"}', value: { id: "r1" } },
+		{
+			status: 200,
+			media: 'Application/Vnd.Report+JSON; profile="draft,review"; charset=utf-8',
+			text: '{"id":7}',
+			value: { id: 7 },
+		},
+		{ status: 202, media: "text/plain", text: "42" },
+		{ status: 200, media: "application/json", text: "42" },
+		{ status: 200, media: "application/json", text: '{"id":false}' },
+		{ status: 200, media: "text/plain", text: '{"id":"r1"}' },
+		{ status: 202, media: "text/plain", text: "Queued." },
+		{ status: 200, media: null, text: '{"id":"r1"}' },
+		{ status: 200, media: "not a media type", text: '{"id":"r1"}' },
+		{ status: 200, media: "application/json; charset=utf-8, text/plain", text: '{"id":"r1"}' },
+		{ status: 200, media: "application/*+json", text: '{"id":"r1"}' },
+		{ status: 204, media: "application/json", text: null },
+		{ status: 400, media: "application/json", text: '{"id":"r1"}' },
+	])(
+		"qualifies structured output for $status $media $text",
+		async ({ status, media, text, value }) => {
+			const imported = await Effect.runPromise(
+				importOpenApi({
+					openapi: "3.1.0",
+					info: { title: "Reports", version: "1" },
+					servers: [{ url: BASE }],
+					components: {
+						schemas: {
+							Report: {
+								type: "object",
+								properties: { id: { anyOf: [{ type: "string" }, { type: "integer" }] } },
+								required: ["id"],
+							},
+						},
+					},
+					paths: {
+						"/report": {
+							post: {
+								operationId: "readReport",
+								responses: {
+									"200": {
+										description: "Report",
+										content: {
+											"application/json": { schema: { $ref: "#/components/schemas/Report" } },
+										},
+									},
+									"202": {
+										description: "Queued",
+										content: { "text/plain": { schema: { type: "string" } } },
+									},
+								},
+							},
+						},
+					},
+				}),
+			)
+			const { call, registered, fetched } = session({
+				tools: [toolset({ operations: imported.operations })],
+				answer: () =>
+					new Response(text === null ? null : new TextEncoder().encode(text), {
+						status,
+						headers: media === null ? {} : { "content-type": media },
+					}),
+			})
+			const name = "mcp__billing__readReport"
+			const schema = registered(name).structuredOutputSchema
+			expect(schema).toMatchObject({ $ref: "#/$defs/Report" })
+			const result = await call(name, {})
+			const head = media === null ? `HTTP ${status}` : `HTTP ${status}\ncontent-type: ${media}`
+			expect(result).toEqual({
+				isError: status >= 400,
+				output: [{ type: "text", text: text === null ? head : `${head}\n\n${text}` }],
+				...(value === undefined ? {} : { structuredOutput: value }),
+			})
+			if (value !== undefined) {
+				expect(compile(schema!, { formats }).check(result.structuredOutput)).toBe(true)
+			}
+			expect(fetched.map(({ method, url }) => [method, url])).toEqual([["POST", `${BASE}/report`]])
+		},
+	)
+
+	describe.each(["direct", "vault"] as const)("UTF-8 responses via %s", (route) => {
+		it.each([
+			{ name: "literal replacement character", chunks: ['"A�B"'], display: '"A�B"', value: "A�B" },
+			{
+				name: "valid split sequence",
+				chunks: ['"A', [0xc3], [0xa9], 'B"'],
+				display: '"AéB"',
+				value: "AéB",
+			},
+			{ name: "invalid split sequence", chunks: ['"A', [0xe2], [0x82], 'B"'], display: '"A�B"' },
+			{ name: "incomplete sequence at EOF", chunks: ['"A"', [0xe2], [0x82]], display: '"A"�' },
+		])("preserves the text of $name", async ({ chunks, display, value }) => {
+			const invoice = toolset().operations[0]!
+			const { call, fetched, vaulted } = session({
+				...(route === "vault" ? { credential: VAULT_CREDENTIAL } : {}),
+				tools: [toolset({ operations: [{ ...invoice, output_schema: { type: "string" } }] })],
+				answer: (request) => {
+					expect(request.headers.get("authorization")).toBe(
+						route === "vault" ? `Bearer ${VAULT_TOKEN}` : null,
+					)
+					return new Response(
+						new ReadableStream<Uint8Array>({
+							start(controller) {
+								for (const chunk of chunks) {
+									controller.enqueue(
+										typeof chunk === "string"
+											? new TextEncoder().encode(chunk)
+											: Uint8Array.from(chunk),
+									)
+								}
+								controller.close()
+							},
+						}),
+						{ headers: { "content-type": "application/json" } },
+					)
+				},
+			})
+			expect(await call("mcp__billing__getInvoice", { path: { id: "inv_1" } })).toEqual({
+				isError: false,
+				output: [{ type: "text", text: `HTTP 200\ncontent-type: application/json\n\n${display}` }],
+				...(value === undefined ? {} : { structuredOutput: value }),
+			})
+			expect([fetched.length, vaulted.length]).toEqual(route === "vault" ? [0, 1] : [1, 0])
+		})
+	})
+
+	it("keeps a successful POST as text when a nested call receives no typed value", async () => {
+		const invoice = toolset().operations[0]!
+		const { mcp, fetched } = session({
+			tools: [
+				toolset({
+					operations: [{ ...invoice, method: "post", output_schema: { type: "object" } }],
+				}),
+			],
+			answer: () =>
+				new Response("Queued.", { status: 202, headers: { "content-type": "text/plain" } }),
+		})
+		const registry = createCheckfuRegistry()
+		for (const extension of mcp.extensions()) {
+			registry.install(extension)
+		}
+		const nested: Array<NestedToolExecutionResult> = []
+		registry.install({
+			name: "report-probe",
+			tools: [
+				{
+					name: "startReport",
+					description: "Calls the report tool.",
+					parameters: { type: "object" },
+					execute: async (_args, api, context) => {
+						nested.push(
+							await api.executeTool(
+								"mcp__billing__getInvoice",
+								{ path: { id: "inv_1" } },
+								context,
+								{
+									key: "report",
+								},
+							),
+						)
+						return { output: [{ type: "text", text: "Done." }] }
+					},
+				},
+			],
+		})
+		let step = 0
+		const backend = await createInMemoryPiDurableBackend(
+			makeScriptedPiModels(async (model) => {
+				const reply = makeAssistantReply(model, null, "Done.", 2, 1)
+				return step++ > 0
+					? reply
+					: {
+							...reply,
+							content: [{ type: "toolCall", id: "report_1", name: "startReport", arguments: {} }],
+							stopReason: "toolUse",
+						}
+			}),
+			1,
+			registry,
+		)
+		try {
+			await Effect.runPromise(
+				runPiDurableTurn(backend, {
+					operationId: "turn:1",
+					unpublishedOperationIds: [],
+					turn: 1,
+					provider: "openai",
+					modelId: "gpt-4o-mini",
+					system: null,
+					text: "Start a report.",
+				}),
+			)
+			expect(fetched.map(({ method }) => method)).toEqual(["POST"])
+			expect(nested).toHaveLength(1)
+			expect(nested[0]).toMatchObject({
+				isError: false,
+				diagnostics: [],
+				textOutput: "HTTP 202\ncontent-type: text/plain\n\nQueued.",
+			})
+			expect(nested[0]).not.toHaveProperty("structuredOutput")
+		} finally {
+			await backend.close()
+		}
+	})
+
+	it("lets a script read the text fallback and the exact typed JSON values", async () => {
+		const invoice = toolset().operations[0]!
+		const { mcp, fetched } = session({
+			tools: [
+				toolset({
+					operations: [
+						{ ...invoice, method: "post", output_schema: { type: ["boolean", "null"] } },
+					],
+				}),
+			],
+			answer: (request) => {
+				const id = new URL(request.url).pathname.split("/").at(-1)
+				if (id === "queued") {
+					return new Response("Queued.", { status: 202 })
+				}
+				return Response.json(id === "false" ? false : null)
+			},
+		})
+		const registry = createCheckfuRegistry()
+		const createSurface = await loadToolSurface()
+		const sandbox = new InlineCodemodeSandbox({ wasm: loadQuickJSWasm() })
+		for (const extension of createSurface(sandbox, mcp.extensions())) {
+			registry.install(extension)
+		}
+		registry.install({
+			name: "strict-result",
+			tools: [
+				{
+					name: "strictFailure",
+					description: "Reports a failure without a typed value.",
+					parameters: { type: "object" },
+					structuredOutputSchema: { type: "object" },
+					execute: async () => ({
+						isError: true,
+						output: [{ type: "text", text: "Strict tool failed." }],
+						textOutput: "Injected value.",
+					}),
+				},
+			],
+		})
+		const results: Array<ToolResultMessage> = []
+		let started = false
+		const backend = await createInMemoryPiDurableBackend(
+			makeScriptedPiModels(async (model, context) => {
+				const reply = makeAssistantReply(model, null, "Done.", 2, 1)
+				if (started) {
+					const last = context.messages.findLast((message) => message.role === "toolResult")
+					if (last !== undefined) {
+						results.push(last)
+					}
+					return reply
+				}
+				started = true
+				return {
+					...reply,
+					content: [
+						{
+							type: "toolCall",
+							id: "script_1",
+							name: "codemode",
+							arguments: {
+								code: `
+									const call = (id) => tools.mcp__billing__getInvoice({ path: { id } })
+									const declaration = await describeTool("mcp__billing__getInvoice")
+									let strictFailure = false
+									try {
+										await tools.strictFailure({})
+									} catch (error) {
+										strictFailure = String(error).includes("Strict tool failed.")
+									}
+									return {
+										declaresText: JSON.stringify(declaration).includes("| string"),
+										strictFailure,
+										queued: await call("queued"),
+										explicitFalse: await call("false"),
+										explicitNull: await call("null"),
+									}
+								`,
+							},
+						},
+					],
+					stopReason: "toolUse",
+				}
+			}),
+			1,
+			registry,
+			undefined,
+			{ env: scriptOutputEnv(async () => undefined) },
+		)
+		try {
+			await Effect.runPromise(
+				runPiDurableTurn(backend, {
+					operationId: "turn:1",
+					unpublishedOperationIds: [],
+					turn: 1,
+					provider: "openai",
+					modelId: "gpt-4o-mini",
+					system: null,
+					text: "Start a report and check its status.",
+				}),
+			)
+			expect(
+				fetched.map(({ method, url }) => [method, new URL(url).pathname.split("/").at(-1)]),
+			).toEqual([
+				["POST", "queued"],
+				["POST", "false"],
+				["POST", "null"],
+			])
+			const result = results.at(-1)
+			expect(result).toMatchObject({ isError: false })
+			const output = result?.content.at(-1)
+			expect(output?.type).toBe("text")
+			if (output?.type === "text") {
+				expect(JSON.parse(output.text)).toEqual({
+					declaresText: true,
+					strictFailure: true,
+					queued: "HTTP 202\ncontent-type: text/plain;charset=UTF-8\n\nQueued.",
+					explicitFalse: false,
+					explicitNull: null,
+				})
+			}
+		} finally {
+			await backend.close()
+		}
 	})
 
 	it.each([

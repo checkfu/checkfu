@@ -74,20 +74,26 @@ export const startScriptedCustomHarnessServer = async (
 			let result: CustomHarnessResponse
 			if (step.input === restartedApprovalPrompt("custom")) {
 				const returned = step.tool_results[0]
-				result =
-					returned === undefined
-						? {
-								version: 1,
-								type: "tool_call",
-								id: restartedApprovalCall,
-								name: restartedApprovalTool,
-								arguments: { text: "custom" },
-							}
-						: returned.id === restartedApprovalCall &&
-							  !returned.is_error &&
-							  returned.text === "echo:custom"
-							? reply("Approved echo:custom")
-							: { version: 1, type: "error" }
+				if (returned === undefined) {
+					result = {
+						version: 1,
+						type: "tool_call",
+						id: restartedApprovalCall,
+						name: restartedApprovalTool,
+						arguments: { text: "custom" },
+					}
+				} else if (returned.id !== restartedApprovalCall) {
+					result = { version: 1, type: "error" }
+				} else if (!returned.is_error && returned.text === "echo:custom") {
+					result = reply("Approved echo:custom")
+				} else if (
+					returned.is_error &&
+					/archived or deleted|authorization has changed/u.test(returned.text)
+				) {
+					result = reply("Connection unavailable.")
+				} else {
+					result = { version: 1, type: "error" }
+				}
 			} else if (step.input === "Fetch test order 42.") {
 				result =
 					step.tool_results.length === 0

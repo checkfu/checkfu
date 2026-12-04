@@ -1,0 +1,7 @@
+{
+	"before": "76e5717af79793381245debd7c27b31e71404ffb02b26750f996fb1f493b540e",
+	"after": "16ab453b2f2cbf1c4d95f01bf85742b844459b1b5d6ff65d6b6f0a975ea9b664",
+	"change": "Expose workflow graphs, execution, run controls, and workflow results through the generated HTTP, SDK, CLI, and MCP contracts on the current main baseline.",
+	"compatibility": "Keep the existing Automation endpoints and the default single-agent behavior. Workflow documents and controls extend that behavior, and the merged dashboard retains scoped write recovery.",
+	"evidence": "Regenerate the public descriptions and bindings from the merged source. Exercise Automation development, execution, run history, and authentication recovery against the merged dashboard and API."
+}

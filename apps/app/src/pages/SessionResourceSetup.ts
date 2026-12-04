@@ -1,4 +1,5 @@
 import { agentWrites, environmentWrites } from "../resource-writes-api.ts"
+import { ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -15,10 +16,16 @@ import {
 	isSignedOut,
 	newIdempotencyKey,
 } from "../api.ts"
-import { ListModels, RefreshModels } from "../effect-ui/AgentData.ts"
+import {
+	AgentCredentials,
+	ListModels,
+	RefreshModelKeys,
+	RefreshModels,
+} from "../effect-ui/AgentData.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { ListWorkspaceItems } from "../effect-ui/WorkspaceData.ts"
 import { SetupChoice } from "./session-setup-choice.ts"
+import { ModelCredentialField } from "./ModelCredentialField.ts"
 import type { Agent } from "../effect-ui/AgentReads.ts"
 
 const styles = stylex.create({
@@ -38,6 +45,7 @@ const styles = stylex.create({
 })
 
 const Kind = Schema.Literals(["agent", "environment"])
+const ModelCredential = Schema.NullOr(ProviderCredentialId)
 const Name = Html.ref("SessionResourceSetup.name", "input")
 const Receipt = Schema.Struct({ id: Schema.String, signedOut: Schema.Boolean })
 const Submission = Schema.Struct({
@@ -48,10 +56,12 @@ const Submission = Schema.Struct({
 const Message = UiSchema.TaggedEnum({
 	ChangedName: { name: Schema.String },
 	ChangedModel: { model: Schema.String },
+	ChangedCredential: { credential: ModelCredential },
 	ChangedInstructions: { instructions: Schema.String },
 	FindModels: {},
 	MoreModels: {},
 	RetryModels: {},
+	RefreshModelKeys: {},
 	Create: {},
 	Cancel: {},
 	Saved: { choice: SetupChoice },
@@ -80,6 +90,7 @@ class CreateChoice extends Command.Service<CreateChoice>()("dashboard/SessionCre
 		kind: Kind,
 		name: Schema.String,
 		model: Schema.String,
+		credential: ModelCredential,
 		instructions: Schema.NullOr(Schema.String),
 		key: Schema.String,
 	},
@@ -88,7 +99,7 @@ class CreateChoice extends Command.Service<CreateChoice>()("dashboard/SessionCre
 		ListWorkspaceItems.entry({ kind: kind === "agent" ? "agents" : "environments" }),
 	],
 }) {
-	static readonly layer = this.toLayer(({ kind, name, model, instructions, key }) =>
+	static readonly layer = this.toLayer(({ kind, name, model, credential, instructions, key }) =>
 		Effect.promise(async () => {
 			try {
 				const choice =
@@ -96,7 +107,10 @@ class CreateChoice extends Command.Service<CreateChoice>()("dashboard/SessionCre
 						? await agentWrites.create(
 								{
 									name,
-									model: { id: model },
+									model: {
+										id: model,
+										...(credential === null ? {} : { provider_credential_id: credential }),
+									},
 									...(instructions === null ? {} : { system: instructions }),
 								},
 								key,
@@ -141,6 +155,7 @@ export const SessionResourceSetup = Html.component({
 	model: Schema.Struct({
 		name: Schema.String,
 		model: Schema.String,
+		credential: ModelCredential,
 		instructions: Schema.String,
 		finding: Schema.Boolean,
 		pending: Schema.Boolean,
@@ -152,6 +167,10 @@ export const SessionResourceSetup = Html.component({
 	events: Events,
 	restore: false,
 	queries: {
+		keys: {
+			query: AgentCredentials,
+			args: ({ props }) => (props.kind === "agent" ? {} : undefined),
+		},
 		models: {
 			query: ListModels,
 			args: ({ model, props }) =>
@@ -166,6 +185,7 @@ export const SessionResourceSetup = Html.component({
 			const initial = {
 				name: $.props.kind === "agent" ? "Assistant" : "Workspace",
 				model: "",
+				credential: null,
 				instructions: "",
 				finding: false,
 				pending: false,
@@ -180,6 +200,7 @@ export const SessionResourceSetup = Html.component({
 		update: {
 			ChangedName: ($, { name }) => $.evolve({ name }),
 			ChangedModel: ($, { model }) => $.evolve({ model, finding: true }),
+			ChangedCredential: ($, { credential }) => $.evolve({ credential }),
 			ChangedInstructions: ($, { instructions }) => $.evolve({ instructions }),
 			FindModels: ($) => $.evolve({ finding: true }),
 			MoreModels: ($) => $.loadMore("models"),
@@ -187,25 +208,26 @@ export const SessionResourceSetup = Html.component({
 				valueOf($.queries.models)?.more._tag === "Failed"
 					? $.loadMore("models")
 					: $.run(RefreshModels.make({ search: $.model.model.trim() })),
+			RefreshModelKeys: ($) => $.run(RefreshModelKeys.make()),
 			Cancel: ($) =>
 				$.model.submission === null ? $.emit(Events.Cancelled({ kind: $.props.kind })) : $.model,
 			Create: ($) => {
 				const { kind } = $.props
-				const { pending, receipt, submission } = $.model
+				const { credential, pending, receipt, submission } = $.model
 				const name = $.model.name.trim()
 				const model = $.model.model.trim()
 				if (pending || receipt !== null || name === "" || (kind === "agent" && model === "")) {
 					return $.model
 				}
 				const instructions = $.model.instructions.trim() === "" ? null : $.model.instructions
-				const body = JSON.stringify({ name, model, instructions })
+				const body = JSON.stringify({ name, model, credential, instructions })
 				const attempt =
 					submission?.body === body
 						? submission
 						: { body, key: newIdempotencyKey(), outcomeUnknown: false }
 				return $.evolve({ pending: true, submission: attempt, error: null })
 					.emit(Events.Started({ kind }))
-					.run(CreateChoice.make({ kind, name, model, instructions, key: attempt.key }))
+					.run(CreateChoice.make({ kind, name, model, credential, instructions, key: attempt.key }))
 			},
 			Saved: ($, { choice }) =>
 				$.evolve({ pending: false, receipt: null, submission: null }).emit(
@@ -243,7 +265,7 @@ export const SessionResourceSetup = Html.component({
 					? $.model
 					: $.emit(Events.Selected({ kind: $.props.kind, choice: $.props.existing })),
 		},
-		view: (h, { name, model, instructions, pending, submission, receipt, error }) => {
+		view: (h, { name, model, credential, instructions, pending, submission, receipt, error }) => {
 			const { kind, optional } = h.props
 			const agent = kind === "agent"
 			const blocked = pending || receipt !== null
@@ -331,6 +353,20 @@ export const SessionResourceSetup = Html.component({
 									)
 								: null,
 							agent
+								? ModelCredentialField(h, {
+										id: "session-setup-model-credential",
+										selected: credential ?? "",
+										keys: valueOf(h.queries.keys) ?? [],
+										waiting: h.queries.keys.waiting,
+										description:
+											errorOf(h.queries.keys) === undefined
+												? "Choose a saved key for the model’s provider."
+												: "Provider credentials could not be loaded.",
+										change: (credential) => Message.ChangedCredential({ credential }),
+										refresh: Message.RefreshModelKeys(),
+									})
+								: null,
+							agent
 								? Field(
 										h,
 										{
@@ -393,7 +429,9 @@ export const SessionResourceSetup = Html.component({
 		Component.provide([
 			CreateChoice.layer,
 			CheckChoice.layer,
+			AgentCredentials.layer,
 			ListModels.layer,
+			RefreshModelKeys.layer,
 			RefreshModels.layer,
 		]),
 	)

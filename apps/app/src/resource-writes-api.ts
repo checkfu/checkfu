@@ -1,7 +1,6 @@
 import type { FetchInput, JsonOperationId } from "@checkfu/sdk/fetch"
 import type {
 	CreateAgentBody,
-	CreateAutomationBody,
 	CreateEnvironmentBody,
 	CreateMemoryStoreBody,
 	UpdateAgentBody,
@@ -91,11 +90,6 @@ export const environmentWrites = {
 }
 
 export const automationWrites = {
-	create: async (body: CreateAutomationBody, idempotencyKey: string) =>
-		settled(
-			checkfu.automations.retrieve,
-			await request("automations.create", { body, idempotencyKey }),
-		),
 	update: async (
 		automation_id: string,
 		body: typeof UpdateAutomationBody.Encoded & { readonly revision: number },

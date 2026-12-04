@@ -96,18 +96,8 @@ const resourceOf = (row: AutomationResourceDraft): ResourceInput => {
 	if (original !== undefined && canonicalJson(draft) === canonicalJson(original.draft)) {
 		return original.body
 	}
-	const body = resourceBody(draft.type === "github_repository" ? { ...draft, token: "" } : draft)
-	if (
-		draft.type === "memory_store" &&
-		body.type === "memory_store" &&
-		original?.draft.type === "memory_store" &&
-		original.body.type === "memory_store" &&
-		draft.instructions === original.draft.instructions &&
-		original.body.instructions !== undefined
-	) {
-		return { ...body, instructions: original.body.instructions }
-	}
-	return body
+	const safeDraft = draft.type === "github_repository" ? { ...draft, token: "" } : draft
+	return resourceBody(original === undefined ? safeDraft : { ...safeDraft, original })
 }
 
 export const contextBody = (context: AutomationContext) => ({

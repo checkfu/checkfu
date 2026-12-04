@@ -30,6 +30,8 @@ import { HarnessSettledTurn } from "../../src/Harness/TurnContract.ts"
 import { ModelUsage, PositiveInt } from "@checkfu/sdk/Schemas"
 import { HarnessPauseRow } from "../../src/Harness/AlternateTurns.ts"
 import { HarnessActionRow } from "../../src/Harness/ToolActions.ts"
+import { ActionMemo } from "../../src/Pi/PiActions.ts"
+import { McpCatalogEntry } from "../../src/Pi/PiMcpSession.ts"
 import { CANCELLED_OPS_TABLE } from "../../src/Pi/TurnFence.ts"
 import { WEBHOOK_FANOUT_PAYLOADS } from "../../src/Webhooks/FanoutPayloads.ts"
 import {
@@ -429,6 +431,8 @@ const API_CALLS: ReadonlyArray<PersistedShape> = Object.entries(ApiCalls).flatMa
 
 const HARNESS_RECORDS: ReadonlyArray<PersistedShape> = Object.entries({
 	action: HarnessActionRow,
+	"mcp-catalog": McpCatalogEntry,
+	"pi-action-memo": ActionMemo,
 	"pi-admitted-execution": PiAdmittedExecution,
 	outcome: HarnessSettledTurn,
 	pause: HarnessPauseRow,

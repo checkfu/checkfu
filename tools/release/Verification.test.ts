@@ -423,10 +423,18 @@ it("selects the versioned mount cases in the default coding runs", () => {
 	expect(commands).toContain("automation-schedule-cli-yaml")
 })
 
-it("runs the harness Automation journeys from their own file", () => {
-	expect(groups("harness-automations").files).toEqual([
-		"test/workerd/HarnessAutomations.workerd.ts",
-	])
+it("registers both scheduler fault cases alongside the harness Automation journeys", () => {
+	const file = "test/workerd/ScheduleArming.workerd.ts"
+	const group = groups("harness-automations")
+	expect(group.files).toEqual(["test/workerd/HarnessAutomations.workerd.ts", file])
+	expect(
+		journeys
+			.filter(
+				(journey) =>
+					journey.group === "harness-automations" && journey.file === `${group.cwd}/${file}`,
+			)
+			.map((journey) => journey.id),
+	).toEqual(["automation-schedule-failed-arming", "automation-schedule-failed-replacement"])
 	expect(groups("harnesses").files).toEqual(["test/workerd/Harnesses.workerd.ts"])
 })
 

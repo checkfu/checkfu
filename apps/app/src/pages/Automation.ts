@@ -10,6 +10,7 @@ import { Command, Component, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema, Stream } from "effect"
+import { AUTOMATION_SCOPE_CHANGED } from "../../session-scope.ts"
 import { checkfu, errorMessage, isAcceptedReceipt, isSignedOut, newIdempotencyKey } from "../api.ts"
 import { firingLabel, messageOf, readSchedulePreset } from "../automation-labels.ts"
 import {
@@ -29,6 +30,7 @@ import {
 	ListAutomationRuns,
 	ReloadAutomation,
 	ReloadAutomationRuns,
+	automationRunHistoryEntries,
 } from "../effect-ui/AutomationReads.ts"
 import { actionLink, CatalogChanged, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
@@ -88,14 +90,13 @@ const Editor = Component.lazy("AutomationForm", () =>
 const RunPath = Component.lazy("AutomationRunPath", () =>
 	import("./AutomationRunPath.ts").then(({ AutomationRunPath }) => AutomationRunPath),
 )
-const Action = Schema.Literals(["run", "pause", "resume", "archive", "repin"])
+const Action = Schema.Literals(["pause", "resume", "archive", "repin"])
 const Change = Schema.Struct({
 	action: Action,
 	id: Schema.String,
 	revision: Schema.Finite,
 	agentId: Schema.String,
 	agentVersion: Schema.NullOr(Schema.Finite),
-	key: Schema.NullOr(Schema.String),
 })
 export type AutomationChange = typeof Change.Type
 const Receipt = Schema.Struct({ change: Change, signedOut: Schema.Boolean })
@@ -114,6 +115,12 @@ const RunFollow = Schema.Struct({
 	previousWait: WaitPosition,
 	resolution: WaitDecision.fields.resolution,
 })
+const RunAttempt = Schema.Struct({
+	id: Schema.String,
+	key: Schema.String,
+	scope: Schema.NullOr(Schema.String),
+})
+const RunReceipt = Schema.Struct({ run: Schema.Finite, scope: Schema.optionalKey(Schema.String) })
 const Message = UiSchema.TaggedEnum({
 	Link: { href: Schema.String },
 	Retry: {},
@@ -128,8 +135,16 @@ const Message = UiSchema.TaggedEnum({
 	Rerun: { runId: Schema.String, start: Schema.String },
 	ResolveWait: WaitDecision.fields,
 	WaitAccepted: { follow: RunFollow },
-	RunQueued: { run: Schema.Finite },
 	Changed: {},
+	Run: {},
+	RunQueued: { receipt: RunReceipt },
+	RunFailed: {
+		message: Schema.String,
+		signedOut: Schema.Boolean,
+		scope: Schema.NullOr(Schema.String),
+		scopeChanged: Schema.Boolean,
+	},
+	DiscardRun: {},
 	Accepted: { receipt: Receipt },
 	Failed: { message: Schema.String, signedOut: Schema.Boolean },
 	Check: {},
@@ -175,30 +190,70 @@ const skipReason = (step: AutomationRunStep | undefined) =>
 		? "Workflow ended before starting a session."
 		: `Skipped at ${step.node} · ${step.exit ?? "ended"}${step.probability === undefined ? "" : ` (${step.probability.toFixed(2)})`}`
 
-const pendingRunStorageKey = (id: string) => `checkfu.pending-automation-run.${id}`
-const readPendingRunKey = (id: string): string | null => {
-	try {
-		return sessionStorage.getItem(pendingRunStorageKey(id))
-	} catch {
-		return null
-	}
+const signInHref = (id: string, runs: string | undefined) =>
+	hrefWith("/sign-in", signInSearch(automationPath(id, readRunHistoryFilter(runs))))
+
+class RunAutomation extends Command.Service<RunAutomation>()("dashboard/RunAutomation", {
+	args: RunAttempt,
+	success: Message,
+	invalidates: ({ id }) => [
+		CatalogChanged,
+		GetAutomation.entry({ id }),
+		...automationRunHistoryEntries(id),
+		SessionsChanged,
+	],
+}) {
+	static readonly layer = this.toLayer(({ id, key, scope }) =>
+		Effect.promise((signal) =>
+			import("../automation-write-scope.ts").then(
+				async ({ attemptAutomationWrite, automationScopeChanged }) => {
+					const outcome = await attemptAutomationWrite(scope, signal, async (client) => {
+						const result = await client("automations.run", {
+							path: { automation_id: id },
+							idempotencyKey: key,
+							signal,
+						})
+						if (
+							result.automation_id !== id ||
+							!Number.isSafeInteger(result.run) ||
+							result.run < 1
+						) {
+							throw new Error("The Dashboard could not confirm the run receipt.")
+						}
+						return result
+					})
+					return outcome._tag === "Saved"
+						? Message.RunQueued({ receipt: { run: outcome.value.run, scope: outcome.scope } })
+						: Message.RunFailed({
+								message: errorMessage(outcome.error),
+								signedOut: isSignedOut(outcome.error),
+								scope: outcome.scope,
+								scopeChanged: automationScopeChanged(outcome.error),
+							})
+				},
+				() =>
+					Message.RunFailed({
+						message: "Could not load the run actions. Reload the page and try again.",
+						signedOut: false,
+						scope,
+						scopeChanged: false,
+					}),
+			),
+		),
+	)
 }
+
 class ApplyAction extends Command.Service<ApplyAction>()("dashboard/ApplyAutomationAction", {
 	args: Change,
 	success: Message,
-	invalidates: ({ id, action }) => [
-		CatalogChanged,
-		GetAutomation.entry({ id }),
-		AutomationRunsChanged,
-		...(action === "run" ? [SessionsChanged] : []),
-	],
+	invalidates: ({ id }) => [CatalogChanged, GetAutomation.entry({ id }), AutomationRunsChanged],
 }) {
 	static readonly layer = this.toLayer((change) =>
 		Effect.promise(async () => {
 			try {
 				const { applyAutomationChange } = await import("../automation-actions.ts")
-				const run = await applyAutomationChange(change, pendingRunStorageKey(change.id))
-				return run === undefined ? Message.Changed() : Message.RunQueued({ run })
+				await applyAutomationChange(change)
+				return Message.Changed()
 			} catch (error) {
 				return isAcceptedReceipt(error)
 					? Message.Accepted({ receipt: { change, signedOut: isSignedOut(error.cause) } })
@@ -222,7 +277,7 @@ class Rerun extends Command.Service<Rerun>()("dashboard/RerunAutomation", {
 		Effect.promise(async () => {
 			try {
 				const result = await checkfu.automations.rerun(replay.runId, replay.key, replay.start)
-				return Message.RunQueued({ run: result.run })
+				return Message.RunQueued({ receipt: { run: result.run } })
 			} catch (error) {
 				return Message.Failed({ message: errorMessage(error), signedOut: isSignedOut(error) })
 			}
@@ -305,8 +360,9 @@ export const Automation = Html.component({
 		exporting: Schema.Boolean,
 		receipt: Schema.NullOr(Receipt),
 		error: Schema.NullOr(Schema.String),
-		runKey: Schema.NullOr(Schema.String),
-		requestedRun: Schema.NullOr(Schema.Finite),
+		runAttempt: Schema.NullOr(RunAttempt),
+		runRecovery: Schema.NullOr(Schema.Literals(["signed-out", "changed-scope"])),
+		runReceipt: Schema.NullOr(RunReceipt),
 		runFollow: Schema.NullOr(RunFollow),
 		openedPaths: Schema.Array(Schema.String),
 		replay: Schema.NullOr(Replay),
@@ -326,10 +382,11 @@ export const Automation = Html.component({
 		requested: {
 			query: GetAutomationRun,
 			args: ({ props, model }) =>
-				model.edit === null && model.requestedRun !== null
-					? { id: props.id, run: model.requestedRun }
+				model.edit === null && model.runReceipt !== null
+					? { id: props.id, ...model.runReceipt }
 					: undefined,
 			dropPrevious: true,
+			restore: false,
 		},
 		controlled: {
 			query: GetAutomationRun,
@@ -338,6 +395,7 @@ export const Automation = Html.component({
 					? { id: props.id, run: model.runFollow.run }
 					: undefined,
 			dropPrevious: true,
+			restore: false,
 		},
 		pinnedAgent: {
 			query: GetAgent,
@@ -372,14 +430,15 @@ export const Automation = Html.component({
 	},
 })
 	.make({
-		init: ({ props }) => ({
+		init: () => ({
 			edit: null,
 			pending: false,
 			exporting: false,
 			receipt: null,
 			error: null,
-			runKey: readPendingRunKey(props.id),
-			requestedRun: null,
+			runAttempt: null,
+			runRecovery: null,
+			runReceipt: null,
 			runFollow: null,
 			openedPaths: [],
 			replay: null,
@@ -393,7 +452,7 @@ export const Automation = Html.component({
 			const filter = readRunHistoryFilter(props.runs)
 			const requested = valueOf(queries.requested)
 			const watchRequest =
-				model.requestedRun !== null &&
+				model.runReceipt !== null &&
 				errorOf(queries.requested)?.signedOut !== true &&
 				(requested === undefined ||
 					runIsInProgress(requested.status) ||
@@ -415,7 +474,7 @@ export const Automation = Html.component({
 						"automation-run-visibility",
 						[
 							props.id,
-							model.requestedRun,
+							model.runReceipt?.run,
 							follow?.run ?? null,
 							follow?.resolution ?? null,
 							follow?.previousWait.node ?? null,
@@ -433,16 +492,21 @@ export const Automation = Html.component({
 		update: {
 			Link: ($, { href }) => $.run(Navigate.make({ href })),
 			Retry: ($) => $.run(ReloadAutomation.make({ id: $.props.id })),
-			RefreshRuns: ($) =>
-				$.run(
+			RefreshRuns: ($) => {
+				const { runReceipt, runFollow } = $.model
+				return $.run(
 					ReloadAutomationRuns.make({
 						id: $.props.id,
-						filter: readRunHistoryFilter($.props.runs),
-						runs: [...new Set([$.model.requestedRun, $.model.runFollow?.run ?? null])].filter(
-							(run) => run !== null,
-						),
+						runs: [
+							...(runReceipt === null ? [] : [runReceipt]),
+							...(runFollow === null ||
+							(runReceipt?.scope === undefined && runReceipt?.run === runFollow.run)
+								? []
+								: [{ run: runFollow.run }]),
+						],
 					}),
-				),
+				)
+			},
 			MoreRuns: ($) => $.loadMore("runs"),
 			OpenPath: ($, { id }) =>
 				$.model.openedPaths.includes(id)
@@ -472,15 +536,13 @@ export const Automation = Html.component({
 				) {
 					return $.model
 				}
-				const key = action === "run" ? ($.model.runKey ?? newIdempotencyKey()) : null
-				return $.evolve({ pending: true, error: null, runKey: key ?? $.model.runKey }).run(
+				return $.evolve({ pending: true, error: null }).run(
 					ApplyAction.make({
 						action,
 						id: automation.id,
 						revision: automation.revision,
 						agentId: automation.agent.id,
 						agentVersion: version,
-						key,
 					}),
 				)
 			},
@@ -518,33 +580,70 @@ export const Automation = Html.component({
 							}),
 						),
 			WaitAccepted: ($, { follow }) => $.evolve({ pending: false, runFollow: follow }),
-			RunQueued: ($, { run }) => {
+			Run: ($) => {
+				const { edit, pending, receipt, runAttempt, runRecovery } = $.model
+				if (pending || edit !== null || receipt !== null || runRecovery === "changed-scope") {
+					return $.model
+				}
+				const automation = valueOf($.queries.automation)
+				if (
+					runAttempt === null &&
+					(automation?.type !== "automation" || automation.status === "archived")
+				) {
+					return $.model
+				}
+				const attempt = runAttempt ?? { id: $.props.id, key: newIdempotencyKey(), scope: null }
+				return attempt.id === $.props.id
+					? $.evolve({ runAttempt: attempt, pending: true, error: null }).run(
+							RunAutomation.make(attempt),
+						)
+					: $.model
+			},
+			RunQueued: ($, { receipt: runReceipt }) => {
 				const changed = $.evolve({
 					pending: false,
-					receipt: null,
-					requestedRun: run,
+					runReceipt,
 					runFollow: null,
-					runKey: null,
 					replay: null,
+					runAttempt: null,
+					runRecovery: null,
 				})
-				return $.props.runs === undefined
-					? changed
-					: changed.run(Navigate.make({ href: automationPath($.props.id), replace: true }))
+				return $.props.runs !== undefined
+					? changed.run(Navigate.make({ href: automationPath($.props.id), replace: true }))
+					: changed
 			},
 			Changed: ($) => $.evolve({ pending: false, receipt: null }),
 			Accepted: ($, { receipt }) => $.evolve({ pending: false, receipt }),
+			DiscardRun: ($) =>
+				$.model.pending ? $.model : $.evolve({ runAttempt: null, runRecovery: null, error: null }),
 			Failed: ($, { message, signedOut }) =>
 				signedOut
 					? $.evolve({ pending: false }).run(
-							Navigate.make({
-								href: hrefWith(
-									"/sign-in",
-									signInSearch(automationPath($.props.id, readRunHistoryFilter($.props.runs))),
-								),
-								replace: true,
-							}),
+							Navigate.make({ href: signInHref($.props.id, $.props.runs), replace: true }),
 						)
 					: $.evolve({ pending: false, error: message }),
+			RunFailed: ($, { message, signedOut, scope, scopeChanged }) => {
+				const original = $.model.runAttempt
+				const runAttempt = original !== null && scope !== null ? { ...original, scope } : null
+				if (runAttempt === null && signedOut) {
+					return $.evolve({ pending: false, runAttempt: null, runRecovery: null }).run(
+						Navigate.make({ href: signInHref($.props.id, $.props.runs), replace: true }),
+					)
+				}
+				return $.evolve({
+					pending: false,
+					runAttempt,
+					runRecovery:
+						runAttempt === null
+							? null
+							: scopeChanged
+								? "changed-scope"
+								: signedOut
+									? "signed-out"
+									: null,
+					error: runAttempt !== null && (signedOut || scopeChanged) ? null : message,
+				})
+			},
 			Check: ($) =>
 				$.model.receipt === null || $.model.pending
 					? $.model
@@ -568,9 +667,47 @@ export const Automation = Html.component({
 					.attrs(sx(ui.link))
 					.children(text)
 			const breadcrumb = [link("/automations", "Automations")]
+			const busy = model.pending || model.receipt !== null
+			const signInLink = () =>
+				h.a
+					.attrs({
+						href: "/sign-in",
+						rel: "noopener noreferrer",
+						target: "_blank",
+						...sx(ui.underlined),
+					})
+					.children("Sign in (new tab)")
+			const runControl = () =>
+				Button(h, { size: "sm" })
+					.disabled(busy || model.runRecovery === "changed-scope")
+					.on("click", Message.Run())
+					.children(model.runAttempt === null ? "Run now" : "Retry run")
+			const runRecovery = () => [
+				model.runRecovery === null
+					? null
+					: Callout(h, "error", [
+							h.p.children(
+								model.runRecovery === "signed-out"
+									? "Your session expired. Sign in again, then retry here to recover the original run."
+									: AUTOMATION_SCOPE_CHANGED,
+							),
+							model.runRecovery === "signed-out" ? signInLink() : null,
+						]),
+				model.runAttempt !== null && model.runAttempt.scope !== null
+					? Button(h, { size: "sm", variant: "ghost" })
+							.disabled(busy)
+							.on("click", Message.DiscardRun())
+							.children("Discard pending run")
+					: null,
+			]
 			if (automation === undefined) {
 				return h.div.children(
-					PageHeader(h, { title: "Automation", breadcrumb }),
+					PageHeader(h, {
+						title: "Automation",
+						breadcrumb,
+						...(model.runAttempt === null ? {} : { actions: [runControl()] }),
+					}),
+					...runRecovery(),
 					problem === undefined
 						? h.p.attr("role", "status").children("Loading automation…")
 						: Callout(h, "error", [
@@ -786,7 +923,6 @@ export const Automation = Html.component({
 								.children(runs.more._tag === "Failed" ? "Retry older runs" : "Older runs"),
 				)
 			const archived = automation.status === "archived"
-			const busy = model.pending || model.receipt !== null
 			const agent = valueOf(h.queries.agent)
 			const pinned = valueOf(h.queries.pinnedAgent)
 			const environment = valueOf(h.queries.environment)
@@ -816,10 +952,11 @@ export const Automation = Html.component({
 				...((automation.platform_triggers?.length ?? 0) > 0 ? ["Platform event"] : []),
 				...(automation.polling ? ["Polling"] : []),
 			]
-			const queued = model.requestedRun
+			const queued = model.runReceipt?.run
 			const endpoint = hrefWith("/integrations", { automation: automation.id })
-			const requested =
-				valueOf(h.queries.requested) ?? runs?.items.find(({ run }) => run === queued)
+			const showRequestedRun = queued !== undefined && model.edit === null
+			const requestProblem = errorOf(h.queries.requested)
+			const requested = requestProblem === undefined ? valueOf(h.queries.requested) : undefined
 			const sessionPath =
 				requested !== undefined && requested.session_id !== null
 					? automationRunSessionPath(requested.session_id, automation.id, requested.run, filter)
@@ -836,16 +973,7 @@ export const Automation = Html.component({
 									.disabled(model.pending)
 									.on("click", Message.Check())
 									.children(model.pending ? "Checking…" : "Check change"),
-								model.receipt.signedOut
-									? h.a
-											.attrs({
-												href: "/sign-in",
-												rel: "noopener noreferrer",
-												target: "_blank",
-												...sx(ui.underlined),
-											})
-											.children("Sign in (new tab)")
-									: null,
+								model.receipt.signedOut ? signInLink() : null,
 							),
 						]),
 				PageHeader(h, {
@@ -860,21 +988,26 @@ export const Automation = Html.component({
 							archived ? "gray" : automation.status === "active" ? "green" : "yellow",
 						),
 					],
-					...(archived || model.edit !== null
+					...(model.edit !== null || (archived && model.runAttempt === null)
 						? {}
 						: {
 								actions: [
-									Button(h, { size: "sm", variant: "outline" })
-										.disabled(busy)
-										.on("click", Message.Edit())
-										.children("Edit"),
-									action("run", model.runKey === null ? "Run now" : "Retry run", "default"),
+									...(archived
+										? []
+										: [
+												Button(h, { size: "sm", variant: "outline" })
+													.disabled(busy)
+													.on("click", Message.Edit())
+													.children("Edit"),
+											]),
+									runControl(),
 								],
 							}),
 				}),
 				h.div.attrs(sx(styles.main)).children(
 					model.error === null ? null : Callout(h, "error", [model.error]),
-					queued !== null && model.edit === null
+					...runRecovery(),
+					showRequestedRun
 						? Callout(h, requested?.status === "failed" ? "error" : "info", [
 								h.div
 									.attrs({ role: "group", "aria-label": "Latest requested run", ...sx(styles.row) })
@@ -894,6 +1027,12 @@ export const Automation = Html.component({
 											? null
 											: link(automationRunPath(automation.id, requested.run, filter), "View run"),
 									),
+								requestProblem === undefined || requestProblem.unavailable
+									? null
+									: h.p.children(
+											requestProblem.message,
+											requestProblem.signedOut ? [" ", signInLink()] : null,
+										),
 							])
 						: null,
 					model.edit !== null
@@ -1044,6 +1183,7 @@ export const Automation = Html.component({
 			GetAgent.layer,
 			GetWorkspaceEnvironment.layer,
 			ReloadAutomationRuns.layer,
+			RunAutomation.layer,
 			ApplyAction.layer,
 			Rerun.layer,
 			ResolveWait.layer,

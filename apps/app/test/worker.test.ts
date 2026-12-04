@@ -189,6 +189,67 @@ describe("app worker", () => {
 		expect(seen.every(({ headers }) => !headers.has(DASHBOARD_SCOPE_HEADER))).toBe(true)
 	})
 
+	it.each(["/v1/automations", "/v1/automations/auto_fixture/run"])(
+		"checks the Automation owner and deployment immediately before forwarding %s",
+		async (path) => {
+			const { env, seen } = makeEnv()
+			const deployment = { ...env, CHECKFU_PUBLIC_API_URL: "https://api.example" }
+			const originalCookie = await sessionCookie(deployment)
+			const scopeRequest = (cookie: string) =>
+				new Request(`${ORIGIN}/auth/session`, {
+					headers: { cookie, [DASHBOARD_SCOPE_HEADER]: DASHBOARD_SCOPE_REQUEST },
+				})
+			expect((await worker.fetch(scopeRequest(""), deployment)).status).toBe(401)
+			expect((await worker.fetch(scopeRequest(originalCookie), env)).status).toBe(503)
+			const initial = await worker.fetch(scopeRequest(originalCookie), deployment)
+			expect(initial.status).toBe(204)
+			const scope = initial.headers.get(DASHBOARD_SCOPE_HEADER)
+			if (scope === null) {
+				throw new Error("Missing authenticated scope.")
+			}
+			const renewedCookie = await sessionCookie(deployment)
+			const sameOwner = await worker.fetch(scopeRequest(renewedCookie), deployment)
+			expect(sameOwner.headers.get(DASHBOARD_SCOPE_HEADER)).toBe(scope)
+			const send = (cookie: string, proof?: string) =>
+				new Request(`${ORIGIN}${path}`, {
+					method: "POST",
+					headers: {
+						origin: ORIGIN,
+						cookie,
+						"idempotency-key": "fixture-key",
+						...(proof === undefined ? {} : { [DASHBOARD_SCOPE_HEADER]: proof }),
+					},
+				})
+			expect((await worker.fetch(send("", scope), deployment)).status).toBe(401)
+			expect((await worker.fetch(send(renewedCookie), deployment)).status).toBe(409)
+			const changedDeployment = {
+				...deployment,
+				CHECKFU_PUBLIC_API_URL: "https://other-api.example",
+			}
+			expect((await worker.fetch(send(renewedCookie, scope), changedDeployment)).status).toBe(409)
+			const changedOwner = { ...deployment, CHECKFU_API_KEY: "different-owner" }
+			const changedSignIn = await worker.fetch(signIn("different-owner"), changedOwner)
+			const changedCookie = changedSignIn.headers.get("set-cookie")?.split(";")[0] ?? ""
+			expect((await worker.fetch(send(changedCookie, scope), changedOwner)).status).toBe(409)
+			expect(seen).toHaveLength(0)
+			expect((await worker.fetch(send(renewedCookie, scope), deployment)).status).toBe(200)
+			expect(seen).toHaveLength(1)
+			expect(seen[0]?.headers.get("idempotency-key")).toBe("fixture-key")
+			expect(seen[0]?.headers.has(DASHBOARD_SCOPE_HEADER)).toBe(false)
+			const receiptPath = path.endsWith("/run") ? `${path}s/1` : `${path}/auto_fixture`
+			const read = (cookie: string) =>
+				new Request(`${ORIGIN}${receiptPath}`, {
+					headers: { cookie, [DASHBOARD_SCOPE_HEADER]: scope },
+				})
+			expect((await worker.fetch(read(""), deployment)).status).toBe(401)
+			expect((await worker.fetch(read(changedCookie), changedOwner)).status).toBe(409)
+			expect((await worker.fetch(read(renewedCookie), changedDeployment)).status).toBe(409)
+			expect(seen).toHaveLength(1)
+			expect((await worker.fetch(read(renewedCookie), deployment)).status).toBe(200)
+			expect(seen[1]?.headers.has(DASHBOARD_SCOPE_HEADER)).toBe(false)
+		},
+	)
+
 	it("provides the underlying public API URL for a signed-in export", async () => {
 		const apiUrl = "https://api.example"
 		const { env } = makeEnv()

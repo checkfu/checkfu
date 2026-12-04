@@ -3562,6 +3562,13 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-checkfu-mcp": { name: "sessions_getOutputs" },
 				"x-checkfu-cli": {
 					groupDescription: "Retrieve the files a session saved from its outputs directory",
+					examples: [
+						{
+							command:
+								'FILE_ID=$(checkfu sessions:outputs retrieve --session-id "$SESSION_ID" --transform files.0.id -r)\n  checkfu files download --file-id "$FILE_ID" --output ./report.txt',
+							description: "Download the first file after the Session saves its outputs",
+						},
+					],
 				},
 			}),
 	)
@@ -3917,6 +3924,15 @@ const Automations = HttpApiGroup.make("automations")
 				"x-forge-method-name": "run",
 				"x-checkfu-endpoint": { group: "automations", endpoint: "run" },
 				"x-checkfu-mcp": { name: "automations_runAutomation" },
+				"x-checkfu-cli": {
+					examples: [
+						{
+							command:
+								'AUTOMATION_RUN_ID=$(checkfu automations run --automation-id "$AUTOMATION_ID" --idempotency-key "$AUTOMATION_RUN_KEY" --transform id -r)\n  checkfu automation-runs retrieve --automation-run-id "$AUTOMATION_RUN_ID"',
+							description: "Run with a saved retry key and check whether its Session opened",
+						},
+					],
+				},
 			}),
 	)
 	.add(
@@ -4004,6 +4020,15 @@ const Automations = HttpApiGroup.make("automations")
 				"x-forge-method-name": "retrieve",
 				"x-checkfu-endpoint": { group: "automations", endpoint: "getRunById" },
 				"x-checkfu-mcp": { name: "automationRuns_retrieve" },
+				"x-checkfu-cli": {
+					examples: [
+						{
+							command:
+								'SESSION_ID=$(checkfu automation-runs retrieve --automation-run-id "$AUTOMATION_RUN_ID" --transform session_id -r)\n  checkfu sessions:outputs retrieve --session-id "$SESSION_ID"',
+							description: "Find the saved outputs for a run whose status is started",
+						},
+					],
+				},
 			}),
 	)
 	.add(

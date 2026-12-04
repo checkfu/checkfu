@@ -16,11 +16,13 @@ export const TURN_CODE_UPDATE_STRATEGY = {
 
 type Calls = typeof PiHarnessCalls
 
+type VaultRemote = Required<VaultMcpRemote>
+
 type VaultCalls = {
-	readonly [Method in keyof VaultMcpRemote]: (
+	readonly [Method in keyof VaultRemote]: (
 		vaultId: string,
-		...args: Parameters<VaultMcpRemote[Method]>
-	) => Effect.Effect<Awaited<ReturnType<VaultMcpRemote[Method]>>>
+		...args: Parameters<VaultRemote[Method]>
+	) => Effect.Effect<Awaited<ReturnType<VaultRemote[Method]>>>
 }
 
 export type PiHarnessShape = {

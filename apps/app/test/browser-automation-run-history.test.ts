@@ -334,15 +334,39 @@ it.skipIf(!required && !chrome)(
 									"a visible failure after the run has already committed",
 								)
 								await click("Retry run")
-								await until(
-									() => evaluate<boolean>(`location.pathname === '/sign-in'`),
-									"sign-in to recover the run",
+								const signInPath = await until(
+									() =>
+										evaluate<string | null>(
+											`document.querySelector('main a[href="/sign-in"][target="_blank"]')?.getAttribute('href') ?? null`,
+										),
+									"the new-tab sign-in to recover the run",
 								)
-								await enterDashboardKey(browser, TEST_API_KEY)
-								await click("Sign in")
 								await seeFilter("failed", historyPath + runSearch("failed"))
-								await send("Page.reload")
+								expect(
+									await evaluate<number>(
+										'fetch("/auth/sign-out",{method:"POST"}).then(reply => reply.status)',
+									),
+								).toBe(204)
+								const signIn = await browser.openTab(origin + signInPath)
+								await signIn.send("Page.bringToFront")
+								await enterDashboardKey(signIn, TEST_API_KEY)
+								await signIn.evaluate<void>(
+									`document.querySelector('button[type="submit"]').click()`,
+								)
+								await until(
+									async () =>
+										(await evaluate<number>(
+											'fetch("/auth/session").then(reply => reply.status)',
+										)) === 204,
+									"the renewed session in the original tab",
+								)
+								await send("Page.bringToFront")
 								await seeFilter("failed", historyPath + runSearch("failed"))
+								expect(runKeys).toEqual([expect.any(String), runKeys[0]])
+								expect(
+									await evaluate<boolean>(`[sessionStorage, localStorage].some(storage =>
+										Object.values(storage).some(value => value.includes(${JSON.stringify(runKeys[0])})))`),
+								).toBe(false)
 								await click("Retry run")
 								await until(() => runKeys.length === 3, "a third request after sign-in")
 								expect(runKeys).toEqual([expect.any(String), runKeys[0], runKeys[0]])
@@ -485,6 +509,7 @@ it.skipIf(!required && !chrome)(
 			assert.ok(run.session_id)
 			const session = run.session_id
 			const path = `/automations/${automation.id}/runs/${run.run}`
+			const filteredRun = `${path}?runs=started`
 			const forward: typeof fetch = (input, init) => {
 				const request = new Request(input, init)
 				const { pathname, search } = new URL(request.url)
@@ -504,7 +529,7 @@ it.skipIf(!required && !chrome)(
 								"the live Session status " + text,
 								25_000,
 							)
-						await send("Page.navigate", { url: origin + path })
+						await send("Page.navigate", { url: origin + filteredRun })
 						await enterDashboardKey(browser, WORKERD_API_KEY)
 						await evaluate("document.querySelector('button[type=submit]').click()")
 						await seeStatus("Running")
@@ -546,14 +571,19 @@ it.skipIf(!required && !chrome)(
 						await owner.sessions.events.send(session, {
 							events: [{ type: "user.message", content: [{ type: "text", text: unavailable }] }],
 						})
-						await until(async () => {
-							const events = await fixture.listAllEvents(session)
-							return events.find(
-								(event) =>
-									event.type === "session.status_idle" &&
-									event.turn === 2 &&
-									event.stop_reason?.type === "retries_exhausted",
+						const failedTurn = await until(async () => {
+							const { data } = await owner.sessions.events.list(session, { limit: 100 })
+							const start = data.find(
+								(event) => event.type === "session.status_running" && event.turn === 2,
 							)
+							const end = data.find(
+								(event) => event.type === "session.status_idle" && event.turn === 2,
+							)
+							return start &&
+								end?.type === "session.status_idle" &&
+								end.stop_reason.type === "retries_exhausted"
+								? data.filter(({ seq }) => start.seq < seq && seq < end.seq)
+								: undefined
 						}, "the persisted later turn's exhausted retries")
 						expect(fixture.calls.some(({ input }) => input === unavailable)).toBe(true)
 						await evaluate(
@@ -565,6 +595,70 @@ it.skipIf(!required && !chrome)(
 						)
 						await seeStatus("Idle")
 						expect(await evaluate<number>("performance.timeOrigin")).toBe(page)
+						const failure = failedTurn.find(
+							(event) =>
+								event.type === "session.error" && event.error.retry_status.type === "exhausted",
+						)
+						assert.ok(failure?.type === "session.error")
+						await until(
+							() =>
+								evaluate<boolean>(`(() => {
+									const link = document.querySelector('[aria-label="Latest turn issue"] a');
+									if (link?.textContent !== 'Turn 2') return false;
+									link.click();
+									return true;
+								})()`),
+							"the link from the Automation issue to the failed turn",
+							5000,
+						)
+						const transcript = `document.querySelector('[aria-label="Session transcript"]')`
+						await until(
+							() =>
+								evaluate<boolean>(`location.pathname === ${JSON.stringify(`/sessions/${session}`)} &&
+								${transcript}?.innerText.includes('Turn 2 failed after retries')`),
+							"the failed turn in the linked Session transcript",
+						)
+						await until(
+							() =>
+								evaluate<boolean>(`(() => {
+									const turn = document.querySelector('[aria-label="Turn 2 activity"]');
+									return new URLSearchParams(location.search).get('turn') === '2' &&
+										turn?.contains(document.activeElement) === true;
+								})()`),
+							"the failed turn activity opened and focused directly",
+						)
+						const detail = `Array.from(${transcript}.querySelectorAll('summary'))
+							.find((summary) => summary.textContent === 'Error details' &&
+								summary.closest('li')?.innerText.includes(${JSON.stringify(failure.error.message)}))`
+						expect(
+							await evaluate<boolean>(
+								`${transcript}.innerText.includes(${JSON.stringify(failure.error.type)})`,
+							),
+						).toBe(false)
+						await evaluate(`(${detail}).click()`)
+						expect(
+							await evaluate(
+								`(${detail}).closest('details[open]')?.querySelector('code').innerText`,
+							),
+						).toBe(failure.error.type)
+						await until(
+							() =>
+								evaluate<boolean>(`(() => {
+									const link = Array.from(document.querySelectorAll('main a'))
+										.find((a) => a.getAttribute('href') === ${JSON.stringify(filteredRun)});
+									if (!link || link.textContent !== ${JSON.stringify(`Run #${run.run}`)}) return false;
+									link.click();
+									return true;
+								})()`),
+							"the return link to the filtered Automation run",
+						)
+						await until(
+							() =>
+								evaluate<boolean>(
+									`location.pathname + location.search === ${JSON.stringify(filteredRun)}`,
+								),
+							"the same Run with the original history filter",
+						)
 					}),
 				WORKERD_API_KEY,
 			)

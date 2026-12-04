@@ -8,6 +8,7 @@ import {
 	verifyOwnerMessage,
 } from "./sessions.ts"
 import {
+	AUTOMATION_SCOPE_CHANGED,
 	DASHBOARD_SCOPE_CHANGED,
 	DASHBOARD_SCOPE_HEADER,
 	DASHBOARD_SCOPE_RELOAD,
@@ -41,6 +42,13 @@ const webhookScopeRoutes = FindMyWay.make<"detail" | "rotation">({
 })
 webhookScopeRoutes.on("GET", "/v1/webhooks/:webhook_id", "detail")
 webhookScopeRoutes.on(["POST", "HEAD"], "/v1/webhooks/:webhook_id/rotate-secret", "rotation")
+const automationScopeRoutes = FindMyWay.make<"read" | "write">({
+	maxParamLength: Number.MAX_SAFE_INTEGER,
+})
+automationScopeRoutes.on("GET", "/v1/automations/:automation_id", "read")
+automationScopeRoutes.on("GET", "/v1/automations/:automation_id/runs/:run", "read")
+automationScopeRoutes.on("POST", "/v1/automations", "write")
+automationScopeRoutes.on("POST", "/v1/automations/:automation_id/run", "write")
 const validSchedule = Schema.is(AutomationCronSchedule)
 const utf8 = new TextEncoder()
 
@@ -79,6 +87,13 @@ const signedIn = async (request: Request, env: Env, now: number): Promise<boolea
 
 const webhookScope = (url: URL, env: Env, endpoint: string): string =>
 	JSON.stringify(["webhook-rotation", url.origin, env.CHECKFU_PUBLIC_API_URL, endpoint])
+
+const automationScope = (url: URL, env: Env): string | undefined => {
+	const apiUrl = env.CHECKFU_PUBLIC_API_URL
+	return apiUrl === undefined || apiUrl === ""
+		? undefined
+		: JSON.stringify(["automation-write", url.origin, apiUrl])
+}
 
 const signInLimit = (apiKey: string): number =>
 	Math.max(MIN_SIGN_IN_BYTES, "key=".length + 3 * utf8.encode(apiKey).byteLength)
@@ -150,25 +165,29 @@ const proxy = async (request: Request, url: URL, env: Env, now: number): Promise
 		endpoint !== undefined &&
 		route?.handler === "rotation" &&
 		(request.method === "POST" || (request.method === "HEAD" && scope !== null))
+	const automation = automationScopeRoutes.find(request.method, request.url)?.handler
+	const scopedAutomation = automation === "write" || (automation === "read" && scope !== null)
 	const key = env.CHECKFU_API_KEY
 	const authenticated = key !== undefined && (await signedIn(request, env, now))
 	headers.delete("cookie")
 	headers.delete("x-api-key")
 	headers.delete("authorization")
 	headers.delete(DASHBOARD_SCOPE_HEADER)
-	if (scopedRotation) {
+	if (scopedRotation || scopedAutomation) {
 		if (!authenticated) {
 			return new Response(null, { status: 401, headers: NO_STORE })
 		}
+		const expected = scopedRotation ? webhookScope(url, env, endpoint) : automationScope(url, env)
 		if (
 			scope === null ||
-			!(await verifyOwnerMessage(key, webhookScope(url, env, endpoint), scope))
+			expected === undefined ||
+			!(await verifyOwnerMessage(key, expected, scope))
 		) {
 			return Response.json(
 				{
 					error: {
 						type: DASHBOARD_SCOPE_CHANGED,
-						message: DASHBOARD_SCOPE_RELOAD,
+						message: scopedRotation ? DASHBOARD_SCOPE_RELOAD : AUTOMATION_SCOPE_CHANGED,
 					},
 				},
 				{ status: 409, headers: NO_STORE },
@@ -238,10 +257,23 @@ export default {
 			)
 		}
 		if (url.pathname === "/auth/session" && request.method === "GET") {
-			return new Response(null, {
-				status: (await signedIn(request, env, now)) ? 204 : 401,
-				headers: NO_STORE,
-			})
+			const key = env.CHECKFU_API_KEY
+			if (key === undefined || !(await signedIn(request, env, now))) {
+				return new Response(null, { status: 401, headers: NO_STORE })
+			}
+			if (request.headers.get(DASHBOARD_SCOPE_HEADER) === DASHBOARD_SCOPE_REQUEST) {
+				const scope = automationScope(url, env)
+				return scope === undefined
+					? new Response(null, { status: 503, headers: NO_STORE })
+					: new Response(null, {
+							status: 204,
+							headers: {
+								...NO_STORE,
+								[DASHBOARD_SCOPE_HEADER]: await signOwnerMessage(key, scope),
+							},
+						})
+			}
+			return new Response(null, { status: 204, headers: NO_STORE })
 		}
 		if (url.pathname === "/auth/deployment" && request.method === "GET") {
 			if (!(await signedIn(request, env, now))) {

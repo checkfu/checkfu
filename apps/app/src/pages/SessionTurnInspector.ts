@@ -1,12 +1,13 @@
 import type { JsonSessionEvent } from "@checkfu/sdk/client"
+import { CopyButton } from "@checkfu/ui/clipboard"
 import { Button } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
-import { UiSchema } from "@effect/ui"
+import { Component, Mount, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { LiveEvent } from "../effect-ui/SessionData.ts"
 import { modelRequestsOf } from "../session-timing.ts"
 
@@ -25,6 +26,7 @@ const styles = stylex.create({
 	},
 	list: { display: "grid", gap: space.sm },
 	request: { display: "grid", gap: space.xs },
+	recordActions: { display: "flex", justifyContent: "flex-end" },
 	record: {
 		fontSize: font.control,
 		whiteSpace: "pre-wrap",
@@ -68,6 +70,21 @@ const activityOf = (
 }
 
 const Event = UiSchema.TaggedEnum({ Earlier: {} })
+const FocusTurn = Mount.make(
+	"SessionTurnInspector.FocusTurn",
+	{ args: { enabled: Schema.Boolean } },
+	(element: HTMLElement, { enabled }) =>
+		Effect.sync(() => {
+			if (enabled) {
+				element.ownerDocument.defaultView?.requestAnimationFrame(() => {
+					if (element.isConnected) {
+						element.focus()
+					}
+				})
+			}
+			return Component.noop
+		}),
+)
 
 export const SessionTurnInspector = Html.component({
 	name: "SessionTurnInspector",
@@ -78,6 +95,7 @@ export const SessionTurnInspector = Html.component({
 		hasEarlier: Schema.Boolean,
 		canLoadEarlier: Schema.Boolean,
 		loadingEarlier: Schema.Boolean,
+		focus: Schema.Boolean,
 	}),
 	model: Schema.Null,
 	message: Event,
@@ -87,14 +105,16 @@ export const SessionTurnInspector = Html.component({
 	init: () => null,
 	update: { Earlier: ($) => $.emit(Event.Earlier()) },
 	view: (h) => {
-		const { turn, endSeq, events, hasEarlier, canLoadEarlier, loadingEarlier } = h.props
+		const { turn, endSeq, events, hasEarlier, canLoadEarlier, loadingEarlier, focus } = h.props
 		const { complete, requests } = activityOf(events, turn, endSeq, hasEarlier)
 		return h.section
 			.attrs({
 				id: `session-turn-${turn}`,
+				tabindex: "-1",
 				"aria-label": `Turn ${turn} activity`,
 				...sx(styles.panel),
 			})
+			.onMount(FocusTurn({ enabled: focus }))
 			.children(
 				h.h3.attrs(sx(ui.label)).children(`Turn ${turn} activity`),
 				complete
@@ -123,6 +143,7 @@ export const SessionTurnInspector = Html.component({
 					: h.ol.attrs(sx(styles.list)).children(
 							requests.map((request, index) => {
 								const usage = request.end?.model_usage
+								const record = JSON.stringify({ start: request.start, end: request.end }, null, 2)
 								const outcome = !request.completed
 									? "Completion unavailable"
 									: request.failed === true
@@ -152,11 +173,15 @@ export const SessionTurnInspector = Html.component({
 													),
 										h.details.children(
 											h.summary.attrs(sx(ui.hint, styles.disclosure)).children("Recorded events"),
-											h.pre
-												.attrs(sx(styles.record))
-												.children(
-													JSON.stringify({ start: request.start, end: request.end }, null, 2),
-												),
+											h.div.attrs(sx(styles.recordActions)).children(
+												CopyButton(h, {
+													props: {
+														value: record,
+														label: `Copy events for model request ${index + 1}`,
+													},
+												}),
+											),
+											h.pre.attrs(sx(styles.record)).children(record),
 										),
 									)
 							}),

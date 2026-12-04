@@ -66,8 +66,12 @@ export default ScheduleArmingFixture.make(
 						return HttpServerResponse.jsonUnsafe({ outcome })
 					}
 					case "/arm":
-						yield* arm((yield* Clock.currentTimeMillis) + 250)
-						return HttpServerResponse.empty({ status: 202 })
+					case "/arm-deferred": {
+						const delay = path === "/arm" ? 250 : 20_000
+						const at = (yield* Clock.currentTimeMillis) + delay
+						yield* arm(at)
+						return HttpServerResponse.jsonUnsafe({ at }, { status: 202 })
+					}
 					case "/count":
 						return HttpServerResponse.jsonUnsafe(yield* counters.get("counter"))
 					default:

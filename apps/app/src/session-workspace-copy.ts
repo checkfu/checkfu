@@ -1,0 +1,34 @@
+import { checkfu } from "./api.ts"
+import { resourceDraftsOf } from "./automation-context.ts"
+import { emptyWorkspace } from "./effect-ui/WorkspaceData.ts"
+import { sessionResourceInput } from "./session-resources.ts"
+import { sessionTitle } from "./session-title.ts"
+import { editModelSpendLimit } from "./session-usage-format.ts"
+
+export async function loadSessionWorkspace(id: string, signal: AbortSignal) {
+	const session = await checkfu.sessions.retrieve(id, signal)
+	const runtime = session.runtime
+	return {
+		sessionId: session.id,
+		title: sessionTitle(session) ?? "Source session",
+		agent: { id: session.agent.id, version: session.agent.version },
+		environment: session.environment_id,
+		spendLimit: editModelSpendLimit(session.model_spend_limit_micro_usd),
+		workspace: {
+			...emptyWorkspace,
+			resources: resourceDraftsOf(session.resources.map(sessionResourceInput)),
+			explicit: Object.fromEntries(
+				session.mcp_server_credentials.flatMap(({ mcp_server_name, credential_id, vault_id }) =>
+					vault_id === undefined ? [] : [[mcp_server_name, { credential_id, vault_id }]],
+				),
+			),
+		},
+		repositoryAccess: session.resources.some(({ type }) => type === "github_repository"),
+		credentialReview:
+			session.machine_credentials.length > 0 ||
+			session.mcp_server_credentials.some(({ vault_id }) => vault_id === undefined),
+		switchedRuntime:
+			runtime !== undefined &&
+			(runtime.harness !== session.agent.harness || runtime.model.id !== session.agent.model.id),
+	}
+}

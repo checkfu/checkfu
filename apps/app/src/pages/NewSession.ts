@@ -6,7 +6,7 @@ import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, screen, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Subscription, UiSchema } from "@effect/ui"
+import { Command, Component, Query, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema, Stream } from "effect"
@@ -19,7 +19,7 @@ import {
 	newIdempotencyKey,
 } from "../api.ts"
 import { GetAgent, RefreshAgent } from "../effect-ui/AgentReads.ts"
-import { routeLink } from "../effect-ui/Collection.ts"
+import { CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import {
 	CheckWorkspaceCredentials,
@@ -68,6 +68,7 @@ const WorkspaceFileUpload = Component.lazy("WorkspaceFileUpload", () =>
 const WorkspaceSavedFiles = Component.lazy("WorkspaceSavedFiles", () =>
 	import("./WorkspaceSavedFiles.ts").then(({ WorkspaceSavedFiles }) => WorkspaceSavedFiles),
 )
+const SignIn = Component.lazy("SignIn", () => import("./SignIn.ts").then(({ SignIn }) => SignIn))
 
 const styles = stylex.create({
 	form: { maxWidth: "55rem", display: "flex", flexDirection: "column", gap: space.xl },
@@ -94,6 +95,47 @@ const styles = stylex.create({
 })
 
 const Pin = Schema.Struct({ id: Schema.String, version: Schema.Finite })
+const ReusedWorkspace = Schema.Struct({
+	sessionId: Schema.String,
+	title: Schema.String,
+	agent: Pin,
+	environment: Schema.String,
+	spendLimit: Schema.String,
+	workspace: Workspace,
+	repositoryAccess: Schema.Boolean,
+	credentialReview: Schema.Boolean,
+	switchedRuntime: Schema.Boolean,
+})
+
+class ReadSessionWorkspace extends Query.Service<ReadSessionWorkspace>()(
+	"dashboard/ReadSessionWorkspace",
+	{
+		args: { id: Schema.String },
+		success: ReusedWorkspace,
+		error: CollectionError,
+		staleTime: 0,
+		idleTimeToLive: 0,
+	},
+) {
+	static readonly layer = this.toLayer(({ id }) =>
+		Effect.tryPromise({
+			try: async (signal) =>
+				(await import("../session-workspace-copy.ts")).loadSessionWorkspace(id, signal),
+			catch: collectionError,
+		}),
+	)
+}
+
+class RetrySessionWorkspace extends Command.Service<RetrySessionWorkspace>()(
+	"dashboard/RetrySessionWorkspace",
+	{
+		args: { id: Schema.String },
+		invalidates: (args) => [ReadSessionWorkspace.entry(args)],
+	},
+) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
 type Search = typeof NewSessionSearch.Type
 const parsePin = (id: string | undefined, rawVersion: string | undefined) => {
 	if (id === undefined && rawVersion === undefined) {
@@ -111,8 +153,10 @@ const parsePin = (id: string | undefined, rawVersion: string | undefined) => {
 const Kind = Schema.Literals(["agent", "environment"])
 type Kind = typeof Kind.Type
 const SetupTrigger = Html.ref("SessionStartForm.setupTrigger", "button")
+const StartTrigger = Html.ref("SessionStartForm.startTrigger", "button")
 const ListState = Schema.Struct({
 	items: Schema.Array(WorkspaceItem),
+	loaded: Schema.Boolean,
 	more: Schema.Boolean,
 	waiting: Schema.Boolean,
 	failed: Schema.NullOr(Schema.String),
@@ -187,6 +231,7 @@ const Model = Schema.Struct({
 	choosingFile: Schema.Boolean,
 	uploadBlocked: Schema.Boolean,
 	saving: Schema.Boolean,
+	signInRequired: Schema.Boolean,
 	attempt: Schema.NullOr(StartAttempt),
 	error: Schema.NullOr(Schema.String),
 	errorCode: Schema.NullOr(Schema.String),
@@ -195,6 +240,7 @@ const Model = Schema.Struct({
 type Model = typeof Model.Type
 const Props = Schema.Struct({
 	search: NewSessionSearch,
+	reused: Schema.NullOr(Schema.Struct({ spendLimit: Schema.String, workspace: Workspace })),
 	pin: Schema.NullOr(Pin),
 	artifact: Schema.NullOr(Pin),
 	testAccounts: SessionTestAccounts,
@@ -231,6 +277,7 @@ const Message = UiSchema.TaggedEnum({
 	RetryVaults: {},
 	MoreVaults: {},
 	Submit: {},
+	Authenticated: {},
 	Saved: { id: Schema.String },
 	Accepted: { receipt: Receipt },
 	MountsChanged: {},
@@ -635,8 +682,8 @@ const SessionForm = Html.component({
 			inlineSetup: null,
 			task: "",
 			title: "",
-			spendLimit: "",
-			workspace: {
+			spendLimit: props.reused?.spendLimit ?? "",
+			workspace: props.reused?.workspace ?? {
 				...initialWorkspace(
 					props.artifact,
 					props.search.memory_store,
@@ -650,6 +697,7 @@ const SessionForm = Html.component({
 			choosingFile: false,
 			uploadBlocked: false,
 			saving: false,
+			signInRequired: false,
 			attempt: null,
 			error: null,
 			errorCode: null,
@@ -813,7 +861,7 @@ const SessionForm = Html.component({
 				),
 			Submit: ($) => {
 				const { model, props, queries } = $
-				if (model.saving || model.receipt !== null) {
+				if (model.saving || model.signInRequired || model.receipt !== null) {
 					return model
 				}
 				const info = sessionState(model, props, queries)
@@ -843,6 +891,10 @@ const SessionForm = Html.component({
 			Saved: ($, { id }) =>
 				$.evolve({ saving: false, receipt: null }).run(Navigate.make({ href: SessionLink(id) })),
 			Accepted: ($, { receipt }) => $.evolve({ receipt, saving: false, attempt: null }),
+			Authenticated: ($) =>
+				$.evolve({ signInRequired: false }).run(
+					HtmlCommand.focus(StartTrigger, () => Component.noop),
+				),
 			MountsChanged: ($) =>
 				$.evolve({
 					saving: false,
@@ -851,12 +903,7 @@ const SessionForm = Html.component({
 				}).run(ReloadMountChecks.make(mountArgs(resourcesOf($.model, $.props.search)))),
 			Failed: ($, { message, code, status, signedOut, clear }) => {
 				if (signedOut) {
-					return $.evolve({ saving: false }).run(
-						Navigate.make({
-							href: hrefWith("/sign-in", signInSearch(sessionHref($.props.search))),
-							replace: true,
-						}),
-					)
+					return $.evolve({ saving: false, signInRequired: true })
 				}
 				const before = $.model.attempt
 				const attempt =
@@ -892,6 +939,20 @@ const SessionForm = Html.component({
 			Navigate: ($, { href }) => $.run(Navigate.make({ href })),
 		},
 		view: (h, model) => {
+			if (model.signInRequired) {
+				return h.div.attrs(sx(styles.form)).children(
+					h.p
+						.attrs(sx(ui.body))
+						.children(
+							"Your draft is still here. After signing in, select Start session to continue.",
+						),
+					SignIn(h, {
+						props: { embedded: true },
+						onEmit: { Authenticated: () => Message.Authenticated() },
+						fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
+					}),
+				)
+			}
 			const { props, queries } = h
 			const info = sessionState(model, props, queries)
 			const {
@@ -924,18 +985,13 @@ const SessionForm = Html.component({
 					: [preview, ...agentItems.filter((item) => item.id !== id)]
 			const needsAgent =
 				model.creatingAgent ||
-				(id === "" &&
-					agents.length === 0 &&
-					!props.agents.waiting &&
-					!props.agents.more &&
-					props.agents.failed === null)
+				(id === "" && agents.length === 0 && props.agents.loaded && !props.agents.more)
 			const needsEnvironment =
 				model.creatingEnvironment ||
 				(environmentIdOf(model, props) === "" &&
 					environments.length === 0 &&
-					!props.environments.waiting &&
-					!props.environments.more &&
-					props.environments.failed === null)
+					props.environments.loaded &&
+					!props.environments.more)
 			const setup =
 				model.inlineSetup !== null || (info.retry === null && (needsAgent || needsEnvironment))
 			const environmentError = errorOf(queries.environment)
@@ -1193,6 +1249,7 @@ const SessionForm = Html.component({
 										: null,
 									h.div.attrs(sx(styles.actions)).children(
 										Button(h, { type: "submit" })
+											.ref(StartTrigger)
 											.disabled(blocked || !info.canStart)
 											.children(model.saving ? "Starting session…" : "Start session"),
 									),
@@ -1219,6 +1276,7 @@ const SessionForm = Html.component({
 
 const PageMessage = UiSchema.TaggedEnum({
 	Sessions: {},
+	RetrySource: { id: Schema.String },
 	Open: { href: Schema.String },
 	More: { kind: Kind },
 	Retry: { kind: Kind },
@@ -1230,6 +1288,12 @@ export const NewSession = Html.component({
 	message: PageMessage,
 	restore: false,
 	queries: {
+		source: {
+			query: ReadSessionWorkspace,
+			args: ({ props }) => (props.from_session ? { id: props.from_session } : undefined),
+			dropPrevious: true,
+			restore: false,
+		},
 		agents: { query: ListWorkspaceItems, args: () => ({ kind: "agents" as const }) },
 		environments: { query: ListWorkspaceItems, args: () => ({ kind: "environments" as const }) },
 	},
@@ -1237,6 +1301,7 @@ export const NewSession = Html.component({
 	.make({
 		init: () => null,
 		update: {
+			RetrySource: ($, { id }) => $.run(RetrySessionWorkspace.make({ id })),
 			Sessions: ($) => $.run(Navigate.make({ href: "/sessions" })),
 			Open: ($, { href }) => $.run(Navigate.make({ href })),
 			More: ($, { kind }) => $.loadMore(kind === "agent" ? "agents" : "environments"),
@@ -1248,10 +1313,28 @@ export const NewSession = Html.component({
 			},
 		},
 		view: (h) => {
-			const { artifact, artifact_version, artifact_use, ...setup } = h.props
+			const source = h.props.from_session
+			const sourceError = errorOf(h.queries.source)
+			const reused = sourceError === undefined ? valueOf(h.queries.source) : undefined
+			const recovery =
+				sourceError?.signedOut === true
+					? { href: hrefWith("/sign-in", signInSearch(sessionHref(h.props))), label: "Sign in" }
+					: sourceError?.unavailable === true
+						? { href: "/sessions/new", label: "Open a blank draft" }
+						: undefined
+			const search: Search =
+				reused === undefined
+					? h.props
+					: {
+							from_session: reused.sessionId,
+							agent: reused.agent.id,
+							agent_version: String(reused.agent.version),
+							environment: reused.environment,
+						}
+			const { artifact, artifact_version, artifact_use, ...setup } = search
 			const pin = parsePin(setup.agent, setup.agent_version)
 			const artifactPin = parsePin(artifact, artifact_version)
-			const testAccounts = parseSessionTestAccounts(h.props.mcp_accounts)
+			const testAccounts = parseSessionTestAccounts(search.mcp_accounts)
 			const setupHref = sessionHref(setup)
 			const agents = valueOf(h.queries.agents)
 			const environments = valueOf(h.queries.environments)
@@ -1260,6 +1343,7 @@ export const NewSession = Html.component({
 				value: typeof agents,
 			): typeof ListState.Type => ({
 				items: (value?.items ?? []).filter(({ archived }) => !archived),
+				loaded: value !== undefined,
 				more: value !== undefined && value.more._tag !== "End",
 				waiting: query.waiting || value?.more._tag === "Loading",
 				failed:
@@ -1271,44 +1355,96 @@ export const NewSession = Html.component({
 					title: "New session",
 					breadcrumb: [routeLink(h, "/sessions", PageMessage.Sessions()).children("Sessions")],
 				}),
-				pin === false
-					? Callout(h, "error", ["Choose an agent and a positive version number."])
-					: testAccounts === null || (testAccounts.length > 0 && pin === null)
-						? Callout(h, "error", [
-								"Open the test session from a saved Agent version to use its selected accounts.",
+				reused === undefined
+					? null
+					: Callout(h, "info", [
+							h.p.children(
+								"Workspace from ",
+								routeLink(
+									h,
+									SessionLink(reused.sessionId),
+									PageMessage.Open({ href: SessionLink(reused.sessionId) }),
+								)
+									.attrs(sx(ui.underlined))
+									.children(reused.title),
+								". Add a task for the new session.",
+							),
+							reused.repositoryAccess
+								? h.p.children("Enter a fresh token for each private repository.")
+								: null,
+							reused.credentialReview
+								? h.p.children("Review connections and choose Vaults for machine access.")
+								: null,
+							reused.switchedRuntime
+								? h.p.children(
+										"This draft uses the saved Agent runtime. The source session switched runtimes.",
+									)
+								: null,
+						]),
+				source && reused === undefined
+					? sourceError === undefined
+						? h.p.attr("role", "status").children("Loading the source workspace…")
+						: Callout(h, "error", [
+								sourceError.message,
+								" ",
+								recovery !== undefined
+									? routeLink(h, recovery.href, PageMessage.Open({ href: recovery.href }))
+											.attrs(sx(ui.underlined))
+											.children(recovery.label)
+									: Button(h, { variant: "outline", size: "sm" })
+											.on("click", PageMessage.RetrySource({ id: source }))
+											.children("Retry"),
 							])
-						: artifactPin === false
+					: pin === false
+						? Callout(h, "error", ["Choose an agent and a positive version number."])
+						: testAccounts === null || (testAccounts.length > 0 && pin === null)
 							? Callout(h, "error", [
-									"Choose an Artifact and a positive version number. ",
-									routeLink(h, setupHref, PageMessage.Open({ href: setupHref }))
-										.attrs(sx(ui.underlined))
-										.children("Open session setup"),
+									"Open the test session from a saved Agent version to use its selected accounts.",
 								])
-							: SessionForm(h, {
-									key: [
-										pin?.id,
-										pin?.version,
-										h.props.environment,
-										h.props.mcp_accounts,
-										artifactPin?.id,
-										artifactPin?.version,
-										artifact_use,
-										h.props.memory_store,
-									].join(":"),
-									props: {
-										search: h.props,
-										pin,
-										artifact: artifactPin,
-										testAccounts,
-										agents: list(h.queries.agents, agents),
-										environments: list(h.queries.environments, environments),
-									},
-									onEmit: {
-										More: ({ kind }) => PageMessage.More({ kind }),
-										Retry: ({ kind }) => PageMessage.Retry({ kind }),
-									},
-								}),
+							: artifactPin === false
+								? Callout(h, "error", [
+										"Choose an Artifact and a positive version number. ",
+										routeLink(h, setupHref, PageMessage.Open({ href: setupHref }))
+											.attrs(sx(ui.underlined))
+											.children("Open session setup"),
+									])
+								: SessionForm(h, {
+										key: [
+											pin?.id,
+											pin?.version,
+											search.environment,
+											search.mcp_accounts,
+											reused?.sessionId,
+											artifactPin?.id,
+											artifactPin?.version,
+											artifact_use,
+											search.memory_store,
+										].join(":"),
+										props: {
+											search,
+											reused:
+												reused === undefined
+													? null
+													: { spendLimit: reused.spendLimit, workspace: reused.workspace },
+											pin,
+											artifact: artifactPin,
+											testAccounts,
+											agents: list(h.queries.agents, agents),
+											environments: list(h.queries.environments, environments),
+										},
+										onEmit: {
+											More: ({ kind }) => PageMessage.More({ kind }),
+											Retry: ({ kind }) => PageMessage.Retry({ kind }),
+										},
+									}),
 			)
 		},
 	})
-	.pipe(Component.provide([ListWorkspaceItems.layer, ReloadWorkspaceItems.layer]))
+	.pipe(
+		Component.provide([
+			ListWorkspaceItems.layer,
+			ReloadWorkspaceItems.layer,
+			ReadSessionWorkspace.layer,
+			RetrySessionWorkspace.layer,
+		]),
+	)

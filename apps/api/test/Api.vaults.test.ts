@@ -1126,7 +1126,7 @@ describe("Vaults", () => {
 							undefined,
 						),
 					),
-				).toEqual({ ok: false, message: MCP_CREDENTIAL_ENDED })
+				).toEqual({ ok: false, message: MCP_CREDENTIAL_ENDED, credentialEnded: true })
 				expect(yield* call("DELETE", `${base}/${deleted.id}`)).toEqual({
 					status: 202,
 					body: { id: deleted.id, type: "vault_credential_deleted", custody: "erasing" },

@@ -104,7 +104,7 @@ const RunSessionStatus = Schema.Literals([
 const RunSessionActivity = Schema.Struct({
 	status: RunSessionStatus,
 	captureTurn: Schema.Int,
-	issue: Schema.optionalKey(Schema.String),
+	issue: Schema.optionalKey(Schema.Struct({ turn: Schema.Int, reason: Schema.String })),
 })
 const stopIssue = {
 	end_turn: null,
@@ -153,7 +153,7 @@ export class ReadRunSessionStatus extends Query.Service<ReadRunSessionStatus>()(
 						return {
 							status: reason === "requires_action" ? "waiting" : "idle",
 							captureTurn: captureTurnOf(event) ?? 0,
-							...(issue === null ? {} : { issue: `Turn ${event.turn} · ${issue}` }),
+							...(issue === null ? {} : { issue: { turn: event.turn, reason: issue } }),
 						}
 					}
 					case "session.status_terminated":

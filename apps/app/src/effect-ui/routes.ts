@@ -11,6 +11,7 @@ export const SessionHistorySearch = Schema.Struct({
 	title: optionalTextKey,
 })
 export const NewSessionSearch = Schema.Struct({
+	from_session: optionalTextKey,
 	mcp_accounts: optionalTextKey,
 	file: optionalTextKey,
 	artifact: optionalTextKey,
@@ -42,7 +43,7 @@ export const DashboardRoute = Route.union({
 	}),
 	SessionDetail: Route.make("/sessions/:sessionId", {
 		params: { sessionId: Schema.String },
-		search: { details: optionalTextKey, from: optionalTextKey },
+		search: { details: optionalTextKey, from: optionalTextKey, turn: optionalTextKey },
 	}),
 	Agents: Route.make("/agents", { search: { page } }),
 	NewAgent: Route.make("/agents/new"),

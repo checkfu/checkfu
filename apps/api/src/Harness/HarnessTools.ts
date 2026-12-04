@@ -8,7 +8,10 @@ import type {
 	WorkspaceToolResult,
 } from "../Workspace/WorkspaceTools.ts"
 
-export type HarnessToolDeclaration = WorkspaceTool & { readonly outputSchema?: Schema.JsonObject }
+export type HarnessToolDeclaration = WorkspaceTool & {
+	readonly outputSchema?: Schema.JsonObject
+	readonly structuredOutputOptional?: true
+}
 export type HarnessToolResult = WorkspaceToolResult & { readonly structuredOutput?: Schema.Json }
 
 export type HarnessToolOutcome =

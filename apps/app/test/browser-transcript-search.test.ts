@@ -119,6 +119,11 @@ it.skipIf(!required && !chrome)(
 					}
 					await withDashboard(dashboardFetch, (origin) =>
 						withChrome(chrome, async ({ send, evaluate }) => {
+							await send("Page.addScriptToEvaluateOnNewDocument", {
+								source: `Object.defineProperty(navigator, 'clipboard', { value: {
+									writeText(text) { window.copiedModelEvents = text; return Promise.resolve() }
+								} });`,
+							})
 							await send("Emulation.setDeviceMetricsOverride", {
 								width: 390,
 								height: 720,
@@ -214,7 +219,7 @@ it.skipIf(!required && !chrome)(
 								() =>
 									evaluate<boolean>(`(() => {
 										const activity = document.querySelector('[aria-label="Turn 2 activity"]')
-										return !!activity?.querySelector('details') && !activity.querySelector('button')
+									return !!activity?.querySelector('details') && !activity.querySelector(':scope > button')
 									})()`),
 								"the full turn is usable without loading the preceding turn",
 							)
@@ -291,7 +296,7 @@ it.skipIf(!required && !chrome)(
 							await until(
 								() =>
 									evaluate<boolean>(
-										`!!document.querySelector('[aria-label="Turn 2 activity"]')?.querySelector('button')`,
+										`!!document.querySelector('[aria-label="Turn 2 activity"] > button')`,
 									),
 								"the selected turn offers to load earlier activity",
 							)
@@ -318,7 +323,7 @@ it.skipIf(!required && !chrome)(
 										evaluate<{ activity: string; raw: unknown; fits: boolean } | null>(`(() => {
 										const activity = document.querySelector(${JSON.stringify(region)})
 										const disclosure = activity?.querySelector('details')
-										if (!disclosure || activity.querySelector('button')) return null
+										if (!disclosure || activity.querySelector(':scope > button')) return null
 										if (!disclosure.open) disclosure.querySelector('summary').click()
 										if (!disclosure.open) return null
 										return {
@@ -330,8 +335,20 @@ it.skipIf(!required && !chrome)(
 									`the complete activity for turn ${turn}`,
 								)
 							}
+							const copyActivity = async () => {
+								await evaluate("delete window.copiedModelEvents")
+								await click("Copy events for model request 1")
+								return until(
+									() =>
+										evaluate(
+											`window.copiedModelEvents === undefined ? null : JSON.parse(window.copiedModelEvents)`,
+										),
+									"the selected request's events on the clipboard",
+								)
+							}
 							const secondActivity = await readActivity(2)
 							expect(secondActivity.raw).toEqual(secondRequest)
+							expect(await copyActivity()).toEqual(secondRequest)
 							expect(secondActivity.activity).toContain(
 								`${secondRequest.end.model_usage.input_tokens} input`,
 							)
@@ -340,6 +357,7 @@ it.skipIf(!required && !chrome)(
 							await click("Inspect turn 1")
 							const firstActivity = await readActivity(1)
 							expect(firstActivity.raw).toEqual(firstRequest)
+							expect(await copyActivity()).toEqual(firstRequest)
 							expect(firstActivity.activity).toContain(
 								`${firstRequest.end.model_usage.output_tokens} output`,
 							)

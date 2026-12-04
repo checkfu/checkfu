@@ -10,12 +10,13 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"keeps a saved model credential when changing harness in Chrome, uses it in Codex, and explains revocation",
+	"uses a saved key from first-session setup and Agent authoring, then explains revocation",
 	{ tags: ["acceptance", "browser-provider-credential-custody"], timeout: 420_000 },
 	async ({ signal }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the provider credential browser journey")
 		const key = "browser-fixture-credential"
 		const name = "Reading list key"
+		const firstTask = "List the titles in the reading room."
 		const task = "Summarize the reading list status."
 		const answer = "The reading list is ready."
 		const provider = await startFakeOpenAIResponsesServer(() => ({ kind: "reply", text: answer }))
@@ -33,16 +34,19 @@ it.skipIf(!required && !chrome)(
 				},
 			})
 			const baseUrl = worker.baseUrl
-			const { apiFetch, apiJson, createResource, waitForSession } = piSessionHelpers({
+			const { apiFetch, apiJson, waitForSession } = piSessionHelpers({
 				baseUrl: () => baseUrl,
 				agentId: () => "",
 				environmentId: () => "",
 			})
-			await createResource("/v1/environments", { name: "Reading list workspace" })
 			const deletes: Array<string> = []
+			let agentReads = 0
 			const forward: typeof fetch = (input, init) => {
 				const request = new Request(input, init)
 				const url = new URL(request.url)
+				if (request.method === "GET" && url.pathname === "/v1/agents") {
+					agentReads += 1
+				}
 				if (request.method === "DELETE") {
 					deletes.push(url.pathname)
 				}
@@ -51,33 +55,38 @@ it.skipIf(!required && !chrome)(
 			await withDashboard(
 				forward,
 				(origin) =>
-					withChrome(chrome, async ({ send, evaluate }) => {
+					withChrome(chrome, async (browser) => {
+						const { send, evaluate } = browser
+						type Tab = Pick<typeof browser, "send" | "evaluate">
 						const go = (path: string) => send("Page.navigate", { url: origin + path })
-						const contains = (text: string) =>
+						const contains = (text: string, tab: Tab = browser) =>
 							until(
 								() =>
-									evaluate<boolean>(`document.body?.innerText.includes(${JSON.stringify(text)})`),
+									tab.evaluate<boolean>(
+										`document.body?.innerText.includes(${JSON.stringify(text)})`,
+									),
 								text,
 							)
 						const control = (label: string) =>
 							`[...document.querySelectorAll("label")].find(label => label.textContent.trim() === ${JSON.stringify(label)})?.control`
-						const fill = async (field: string, value: string) => {
+						const fill = async (field: string, value: string, tab: Tab = browser) => {
 							await until(
 								() =>
-									evaluate<boolean>(`(() => {
+									tab.evaluate<boolean>(`(() => {
 										const field = ${field};
 										if (!field || field.disabled) return false;
 										field.focus();
+										field.select();
 										return true;
 									})()`),
 								field,
 							)
-							await send("Input.insertText", { text: value })
+							await tab.send("Input.insertText", { text: value })
 						}
-						const click = (tag: "a" | "button", label: string) =>
+						const click = (tag: "a" | "button", label: string, tab: Tab = browser) =>
 							until(
 								() =>
-									evaluate<boolean>(`[...document.querySelectorAll(${JSON.stringify(tag)})].some(element => {
+									tab.evaluate<boolean>(`[...document.querySelectorAll(${JSON.stringify(tag)})].some(element => {
 										if ((element.getAttribute("aria-label") ?? element.textContent.trim()) !== ${JSON.stringify(label)} || element.disabled) return false;
 										element.click();
 										return true;
@@ -85,17 +94,26 @@ it.skipIf(!required && !chrome)(
 								label,
 							)
 						const credentialPath = "/v1/provider_credentials"
-						await go("/vaults")
+						await go("/sessions")
 						await contains("Sign in")
 						await fill('document.querySelector("input[name=key]")', TEST_API_KEY)
 						await click("button", "Sign in")
-						await contains("Model provider credentials")
-						await fill(control("Credential name"), name)
-						await fill(control("API key"), key)
-						await click("button", "Add credential")
-						await contains(name)
+						await click("a", "New session")
+						await fill(control("Task"), firstTask)
+						await fill(control("Agent name"), "Reading room helper")
+						await fill(control("Model"), "gpt-5.4")
+						await fill(control("Environment name"), "Reading list workspace")
+						const draftDocument = await evaluate<number>("performance.timeOrigin")
+						const initialAgentReads = agentReads
+						await click("a", "Manage provider keys (new tab)")
+						const vault = await browser.waitForTab(origin + "/vaults#provider-credentials")
+						await contains("Model provider credentials", vault)
+						await fill(control("Credential name"), name, vault)
+						await fill(control("API key"), key, vault)
+						await click("button", "Add credential", vault)
+						await contains(name, vault)
 						await until(
-							() => evaluate<boolean>(`(${control("API key")})?.value === ""`),
+							() => vault.evaluate<boolean>(`(${control("API key")})?.value === ""`),
 							"the cleared password field",
 						)
 						const listed = await apiFetch(credentialPath)
@@ -109,6 +127,74 @@ it.skipIf(!required && !chrome)(
 							{ id: expect.stringMatching(/^pcrd_/u), display_name: name },
 						])
 						const credential = data[0]!.id
+						await send("Page.bringToFront")
+						await until(
+							() => agentReads > initialAgentReads,
+							"the Agent list rechecked on tab return",
+						)
+						await click("button", "Refresh keys")
+						await until(
+							() =>
+								evaluate<boolean>(`(() => {
+								const field = ${control("Model credential")};
+								const id = ${JSON.stringify(credential)};
+								if (!field || ![...field.options].some(option => option.value === id)) return false;
+								field.value = id;
+								field.dispatchEvent(new Event("change", { bubbles: true }));
+								return true;
+							})()`),
+							"the key saved from the first Session draft",
+						)
+						expect(await evaluate<string>(`(${control("Task")})?.value`)).toBe(firstTask)
+						expect(await evaluate<string>(`(${control("Agent name")})?.value`)).toBe(
+							"Reading room helper",
+						)
+						expect(await evaluate<string>(`(${control("Model")})?.value`)).toBe("gpt-5.4")
+						expect(await evaluate<string>(`(${control("Environment name")})?.value`)).toBe(
+							"Reading list workspace",
+						)
+						expect(await evaluate<number>("performance.timeOrigin")).toBe(draftDocument)
+						await click("button", "Create agent")
+						await click("button", "Create environment")
+						await click("button", "Start session")
+						const currentSession = () =>
+							until(async () => {
+								const path = await evaluate<string>("location.pathname")
+								return path.startsWith("/sessions/sess_") ? path.split("/").at(-1) : undefined
+							}, "session details")
+						const firstSession = await currentSession()
+						await waitForSession(
+							firstSession,
+							(state) => state.status === "idle" && state.turn === 1,
+							60_000,
+							signal,
+						)
+						await contains(answer)
+						const savedFirst = await apiJson<{ readonly environment_id: string }>(
+							`/v1/sessions/${firstSession}`,
+						)
+						expect(savedFirst).toMatchObject({
+							status: 200,
+							body: {
+								agent: {
+									name: "Reading room helper",
+									model: { id: "gpt-5.4", provider_credential_id: credential },
+								},
+							},
+						})
+						expect(
+							await apiJson(`/v1/environments/${savedFirst.body.environment_id}`),
+						).toMatchObject({
+							status: 200,
+							body: { name: "Reading list workspace" },
+						})
+						expect(provider.requests.length).toBe(1)
+						expect(
+							provider.requests[0]?.authorization === `Bearer ${key}`,
+							"The first Session used the saved key",
+						).toBe(true)
+						expect(provider.requests[0]?.lastUserText).toBe(firstTask)
+
 						const duplicate = `pcrd_${"a".repeat(24)}${credential.slice(-8)}`
 						const other = `pcrd_${"b".repeat(24)}${credential.slice(-8)}`
 						for (const [id, provider] of [
@@ -165,12 +251,7 @@ it.skipIf(!required && !chrome)(
 						await click("a", "Start session")
 						await fill(control("Task"), task)
 						await click("button", "Start session")
-						const session = await until(async () => {
-							const path = await evaluate<string>("location.pathname")
-							return path.startsWith("/sessions/sess_") ? path.split("/").at(-1) : undefined
-						}, "session details")
-						await contains(answer)
-						await waitForSession(session, (state) => state.status === "idle" && state.turn === 1)
+						const session = await currentSession()
 						const sessionPath = `/v1/sessions/${session}`
 						expect(await apiJson(sessionPath)).toMatchObject({
 							status: 200,
@@ -181,6 +262,13 @@ it.skipIf(!required && !chrome)(
 								},
 							},
 						})
+						await waitForSession(
+							session,
+							(state) => state.status === "idle" && state.turn === 1,
+							60_000,
+							signal,
+						)
+						await contains(answer)
 						const usagePath = `${sessionPath}/usage`
 						const usage = await apiJson(usagePath)
 						expect(usage).toMatchObject({
@@ -193,13 +281,13 @@ it.skipIf(!required && !chrome)(
 							status: 200,
 							body: { data: [{ turn: 1, status: "settled" }], next_page: null },
 						})
-						expect(provider.requests.length).toBe(1)
+						expect(provider.requests.length).toBe(2)
 						expect(
-							provider.requests[0]?.authorization === `Bearer ${key}`,
+							provider.requests[1]?.authorization === `Bearer ${key}`,
 							"The provider received the selected key",
 						).toBe(true)
 						expect(
-							provider.requests[0]?.lastUserText === task,
+							provider.requests[1]?.lastUserText === task,
 							"The provider received the task",
 						).toBe(true)
 
@@ -238,7 +326,7 @@ it.skipIf(!required && !chrome)(
 						await waitForSession(session, (state) => state.status === "idle" && state.turn === 2)
 						expect(await apiJson(usagePath)).toEqual(usage)
 						expect(await apiJson(receiptsPath)).toEqual(receipts)
-						expect(provider.requests.length).toBe(1)
+						expect(provider.requests.length).toBe(2)
 					}),
 				TEST_API_KEY,
 			)

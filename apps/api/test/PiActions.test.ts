@@ -458,6 +458,7 @@ describe("an operation that waits on a custom tool", () => {
 					},
 				],
 				vaults: {
+					authorization: async () => "fixture-authorization",
 					api: async () => ({ ok: false, message: "unexpected API call" }),
 					list: async () => {
 						listings++

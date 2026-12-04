@@ -7,6 +7,7 @@ import type * as JsonSchema from "effect/JsonSchema"
 import * as Schema from "effect/Schema"
 import { dereference, loadDocument } from "./OpenApiDocument.ts"
 import { operationProblem } from "./OpenApiEnvelope.ts"
+import { hasSingleMediaType } from "./OpenApiMedia.ts"
 import { makeSchemaBundler, truncate } from "./OpenApiSchemas.ts"
 import type { ConvertedSchema } from "./OpenApiSchemas.ts"
 import {
@@ -54,34 +55,37 @@ const isBaseUrl = Schema.is(OpenApiBaseUrl)
 const jsonObjectOr = (value: unknown, fallback: Schema.JsonObject): Schema.JsonObject =>
 	isSchemaJson(value) ? value : fallback
 
+const unresolvedInputReference = (
+	input: Schema.Json | undefined,
+	resolved: Schema.JsonObject | undefined,
+	matches: (value: Schema.JsonObject) => boolean,
+): boolean =>
+	isJsonObject(input) &&
+	Object.hasOwn(input, "$ref") &&
+	(resolved === undefined || Object.hasOwn(resolved, "$ref") || !matches(resolved))
+
+const isParameterObject = (value: Schema.JsonObject): boolean => {
+	const { in: location, name } = value
+	return (
+		typeof name === "string" &&
+		name.length > 0 &&
+		(location === "path" || location === "query" || location === "header" || location === "cookie")
+	)
+}
+
+const isRequestBodyObject = (value: Schema.JsonObject): boolean => isJsonObject(value["content"])
+
 const MAX_SKIPPED = 100
 const JSON_MEDIA_TYPE = /^application\/(?:[\w.-]+\+)?json$/iu
 
 const defaultEncoding = new TextDecoder().encoding
 const JSON_REQUEST_ESSENCE = /^application\/(?:json|[a-z0-9][a-z0-9!#$&^_.+-]{0,121}\+json)$/iu
 
-const MEDIA_TOKEN = "[!#$%&'*+.^_`|~0-9A-Za-z-]+"
-const QUOTED_MEDIA_VALUE = String.raw`"(?:[\t !#-\[\]-~\x80-\xff]|\\[\t -~\x80-\xff])*"`
-const MEDIA_PARAMETER = String.raw`[ \t]*;[ \t]*(${MEDIA_TOKEN})=(?:${MEDIA_TOKEN}|${QUOTED_MEDIA_VALUE})`
-const REQUEST_MEDIA = new RegExp(
-	String.raw`^${MEDIA_TOKEN}/${MEDIA_TOKEN}(?:${MEDIA_PARAMETER})*$`,
-	"u",
-)
-const REQUEST_PARAMETERS = new RegExp(MEDIA_PARAMETER, "gu")
 const MAX_REQUEST_MEDIA_LENGTH = 256
 
 const jsonRequestMedia = (key: string): MIMEType | undefined => {
-	if (key.length > MAX_REQUEST_MEDIA_LENGTH || !REQUEST_MEDIA.test(key)) {
+	if (key.length > MAX_REQUEST_MEDIA_LENGTH || !hasSingleMediaType(key)) {
 		return undefined
-	}
-	// The MIME parser keeps only the first value for case-insensitive parameter names.
-	const names = new Set<string>()
-	for (const match of key.matchAll(REQUEST_PARAMETERS)) {
-		const name = match[1]?.toLowerCase()
-		if (name === undefined || names.has(name)) {
-			return undefined
-		}
-		names.add(name)
 	}
 	try {
 		const media = new MIMEType(key)
@@ -281,6 +285,9 @@ export const importOpenApi = (
 				const headerNames = new Set<string>()
 				for (const raw of isJsonArray(list) ? list : []) {
 					const parameter = dereference(root, raw)
+					if (unresolvedInputReference(raw, parameter, isParameterObject)) {
+						return { skip: "A parameter reference could not be resolved." }
+					}
 					const location = parameter?.["in"]
 					if (parameter === undefined || typeof location !== "string") {
 						continue
@@ -389,7 +396,11 @@ export const importOpenApi = (
 			if ("skip" in parameters) {
 				return parameters
 			}
-			const body = dereference(root, operation["requestBody"])
+			const requestBody = operation["requestBody"]
+			const body = dereference(root, requestBody)
+			if (unresolvedInputReference(requestBody, body, isRequestBodyObject)) {
+				return { skip: "The request body reference could not be resolved." }
+			}
 			const media = jsonBodyMedia(body?.["content"])
 			const required = body?.["required"] === true
 			if (body !== undefined && media === undefined && required) {

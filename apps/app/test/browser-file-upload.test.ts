@@ -37,7 +37,7 @@ it.skipIf(!required && !chrome)(
 							await owner.agents.create({ name: "Report reviewer", model: "fixture" }),
 						)
 						await owner.waitForPending(await owner.environments.create({ name: "Workspace" }))
-						const upload = async (filename: string) => {
+						const upload = async (filename: string, content = bytes) => {
 							const response = await apiFetch(
 								`https://api.test/v1/files?${new URLSearchParams({ filename })}`,
 								{
@@ -45,9 +45,9 @@ it.skipIf(!required && !chrome)(
 									headers: {
 										authorization: `Bearer ${TEST_API_KEY}`,
 										"content-type": "text/csv",
-										"content-length": String(bytes.length),
+										"content-length": String(content.length),
 									},
-									body: bytes,
+									body: content,
 								},
 							)
 							expect(response.status).toBe(201)
@@ -311,6 +311,41 @@ it.skipIf(!required && !chrome)(
 								])
 								expect(Buffer.from(await owner.files.content(target.id))).toEqual(bytes)
 								expect((await owner.files.list()).data).toHaveLength(26)
+
+								const decoyBytes = Buffer.from("newer copy with different contents\n")
+								const decoy = await upload("Café %_!.csv", decoyBytes)
+								expect(decoy.id).not.toBe(target.id)
+								expect(Buffer.from(await owner.files.content(decoy.id))).toEqual(decoyBytes)
+								const [mounted] = (await owner.sessions.retrieve(again.id)).resources
+								assert.ok(mounted?.type === "file")
+								const resourcePanel = `Array.from(document.querySelectorAll('[aria-label="Session activity and settings"] summary'))
+									.find(summary => summary.textContent.trim() === 'Resources (1)')`
+								await until(
+									() =>
+										evaluate<boolean>(
+											`location.pathname === ${JSON.stringify("/sessions/" + again.id)} && !!(${resourcePanel})`,
+										),
+									"the mounted resource panel on the new Session",
+								)
+								await evaluate(`(${resourcePanel}).click()`)
+								const beforeMountPreview = contentReads.length
+								await until(
+									() =>
+										evaluate<boolean>(`Array.from((${resourcePanel}).closest('details').querySelectorAll('a')).some(link => {
+										if (link.textContent.trim() !== ${JSON.stringify(mounted.mount_path)} || !link.getClientRects().length) return false
+										link.click()
+										return true
+									})`),
+									"the mounted File link in Session resources",
+									10_000,
+								)
+								await until(
+									() =>
+										evaluate<boolean>(`location.pathname === '/files' && new URL(location.href).searchParams.get('file') === ${JSON.stringify(target.id)} &&
+										document.querySelector('[aria-label="File details"] pre')?.textContent === ${JSON.stringify(bytes.toString())}`),
+									"the original mounted File preview despite a newer File with the same name",
+								)
+								expect(contentReads.slice(beforeMountPreview)).toEqual([contentPath])
 							}),
 						)
 					} finally {

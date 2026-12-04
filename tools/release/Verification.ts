@@ -46,7 +46,6 @@ const suite = {
 	automationWorkflows: "apps/api/test/workerd/AutomationWorkflows.workerd.ts",
 	automationWorkflowRestarts: "apps/api/test/workerd/AutomationWorkflowRestarts.workerd.ts",
 	workerRetirement: "apps/api/test/workerd/WorkerRetirement.workerd.ts",
-	workerScheduleArming: "apps/api/test/workerd/ScheduleArming.workerd.ts",
 	automationEditRetryBrowser: "apps/app/test/browser-automation-edit-retry.test.ts",
 	codingBrowser: "apps/app/test/browser-coding-journey.test.ts",
 	browserFiles: "apps/app/test/browser-file-upload.test.ts",
@@ -79,6 +78,7 @@ const suite = {
 	piReceiptRecovery: "apps/api/test/workerd/PiModelReceiptRecovery.workerd.ts",
 	harnesses: "apps/api/test/workerd/Harnesses.workerd.ts",
 	harnessAutomations: "apps/api/test/workerd/HarnessAutomations.workerd.ts",
+	scheduleArming: "apps/api/test/workerd/ScheduleArming.workerd.ts",
 	providerCredentials: "apps/api/test/workerd/ProviderCredentials.workerd.ts",
 	providerCredentialDispatch: "apps/api/test/ProviderCredentials.test.ts",
 	inboundIntegrations: "apps/api/test/workerd/InboundIntegrations.workerd.ts",
@@ -429,7 +429,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Save a model key and MCP credential in Chrome, configure a Linear automation, and read the exact issue after OAuth expiry and duplicate delivery",
 		surfaces: ["ui", "api"],
 		boundary:
-			"Chrome and the built dashboard with native API, Connection and harness Workers, signed Linear event fixture, and local model and OAuth MCP services",
+			"Chrome and native API, Connection and harness Workers, a stateful Linear GraphQL emulator with a signed native delivery and independent issue read, and controlled model and OAuth MCP services",
 		notApplicable:
 			"This journey uses dashboard controls for credential setup and transcript navigation",
 	},
@@ -588,6 +588,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"production grant resolver, actual MCP client and local HTTP server; pinned OAuth SDK with a controlled authorization-server HTTP boundary",
 		notApplicable:
 			"This verifies internal dispatch and literal/hostname URL validation; owner browser authorization and connection-time DNS egress policy remain separate.",
+	},
+	{
+		id: "oauth-approval-generation",
+		group: "api",
+		file: suite.oauthDispatch,
+		promise:
+			"Keep a reviewed OAuth authorization through token refresh and refuse it after explicit reconnect",
+		surfaces: [],
+		boundary:
+			"Production credential resolver, private SQLite grants, local MCP transport, and independently observed OpenAPI dispatch. An expired grant refreshes under its original authorization. Explicit reconnection blocks earlier approvals before any request.",
 	},
 	{
 		id: "oauth-lifecycle-proof",
@@ -849,16 +859,6 @@ export const journeys: ReadonlyArray<Journey> = [
 			"A signed Discord interaction starts a real agent step. A same-stage Workerd restart preserves its answer and waiting approval. Independent HTTP reads check the linked Session and Discord receives the approved result.",
 	},
 	{
-		id: "workflow-worker-schedule-arming",
-		feature: "automation-workflow",
-		group: "workflow-workerd",
-		file: suite.workerScheduleArming,
-		promise: "Roll back a failed alarm registration across a Worker restart",
-		surfaces: ["api"],
-		boundary:
-			"Native Workerd rejects an invalid timer. After a crash and restart, its name has no pending timer and a valid timer using that name fires.",
-	},
-	{
 		id: "workflow-worker-retiring-classes",
 		feature: "automation-workflow",
 		group: "workflow-workerd",
@@ -959,7 +959,18 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		notApplicable: "The dashboard owns sign-in recovery and run history navigation",
 		boundary:
-			"Chrome uses one-row pages through production HTTP handlers. It restores filters after Back and Session reload, loses a committed run response, then signs in and reloads before recovering the receipt while reads are held. Independent reads verify one Session for that request, the persisted failure of a later run, and Automation scope.",
+			"Chrome uses one-row pages through production HTTP handlers. The original tab keeps its filter and pending run while the operator signs in on a second tab. An explicit retry recovers the original run while reads are held. Independent reads verify one Session for that request, the persisted failure of a later run, and Automation scope.",
+	},
+	{
+		id: "browser-automation-create-recovery",
+		group: "browser",
+		file: suite.automationEditRetryBrowser,
+		requiredClauses: ["scheduled", "on-demand"],
+		promise: "Recover the original Automation after an unconfirmed creation and renewed sign-in",
+		surfaces: ["ui"],
+		notApplicable: "The dashboard owns the mounted creation form and renewed sign-in",
+		boundary:
+			"Chrome retains the original draft while sign-in runs in a second tab. After the Agent advances, an explicit retry sends the original body and key. An independent API read confirms that only the original Automation exists.",
 	},
 	{
 		id: "browser-automation-edit-retry",
@@ -1530,11 +1541,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		feature: "saved-file-search",
 		group: "browser",
 		file: suite.browserFiles,
-		promise:
-			"Find a saved File in the Files tab, preview and download it, and use it in a new Session",
+		promise: "Find, preview and download a saved File, then use it and reopen it from a Session",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome with production dashboard and HTTP handlers. The File is outside the first page. Chrome verifies focused details, wide and narrow layout, original preview and download bytes, and browser Back. An independent Session read verifies the reused ID.",
+			"Chrome with production dashboard and HTTP handlers. The File is outside the first page. Chrome verifies focused details, wide and narrow layout, original preview and download bytes, and browser Back. The Session's mounted path opens the exact File even with a newer upload of the same name. Independent SDK reads verify the mounted ID and both uploads.",
 	},
 	{
 		id: "browser-file-library-upload",
@@ -1582,10 +1592,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "browser-turn-inspection",
 		group: "browser",
 		file: suite.browserTranscript,
-		promise: "Inspect the recorded model requests and token usage for one turn from the transcript",
+		promise: "Inspect and copy the recorded events for one model request from the transcript",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome opens a turn on a partial history page, loads its earlier activity, and switches to a different turn. Independent SDK reads verify the exact model events and recorded usage in each selection.",
+			"Chrome opens a turn on a partial history page, loads its earlier activity, and switches to a different turn. Independent SDK reads verify the exact rendered and copied model events and recorded usage in each selection.",
 		notApplicable: "This verifies the dashboard's inline inspection of existing Session events",
 	},
 	{
@@ -1620,6 +1630,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		boundary:
 			"Chrome preserves typed search text through browser input reconciliation, then finds an older title with a server request that retains status and drops the cursor. It opens and filters history within a saved Agent revision, switches between configuration and Sessions, and restores that scope and search after reloading the Session. The same journey verifies archived Agent lookup, revision labels and narrow detail layout.",
+	},
+	{
+		id: "browser-session-reuse-workspace",
+		group: "browser",
+		file: suite.browserSessionNavigation,
+		promise: "Reuse a Session’s saved workspace in an editable draft",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome recovers a failed source read, opens a draft without admitting a Session, and starts a separate Session. Independent SDK reads verify the older Agent and Artifact pins, exact mount paths, read-only memory, selected MCP account, and spend limit.",
+		notApplicable: "Opening and reviewing a draft from the Session page is a dashboard action.",
 	},
 	{
 		id: "session-title-search-clients",
@@ -1693,8 +1713,9 @@ export const journeys: ReadonlyArray<Journey> = [
 		file: suite.ui,
 		promise: "Rebase a stale dashboard draft while preserving tools and historic versions",
 		surfaces: ["ui"],
+		boundary:
+			"The dashboard displays YAML-authored operations and their permissions before and after rebase. A competing SDK editor and real HTTP/domain handlers verify both saved versions.",
 		notApplicable: "The dashboard offers the explicit draft rebase control",
-		boundary: "happy-dom; independent competing SDK editor and HTTP/domain",
 	},
 	{
 		id: "ui-memory-conflict",
@@ -1761,6 +1782,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "This journey drives the dashboard's empty-state setup",
 		boundary:
 			"Chrome, production dashboard and HTTP/domain handlers, with a simulated model. Independent reads confirm the saved Agent instructions and Session, and Chrome follows the named Environment link to the exact resource saved on the Session.",
+	},
+	{
+		id: "browser-session-start-reauth",
+		group: "browser",
+		file: suite.browser,
+		promise: "Sign in again during a Session start and recover the original Session and task",
+		surfaces: ["ui"],
+		notApplicable: "This journey verifies recovery of a dashboard draft across sign-in",
+		boundary:
+			"Chrome loses an accepted create response and its dashboard cookie. Sign-in keeps the same draft and waits for an explicit retry. HTTP observes the original key and body, and independent SDK reads confirm one Session, the pinned workspace, and one initial message.",
 	},
 	{
 		id: "browser-session-spend-limit",
@@ -1928,7 +1959,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browserCredentials,
 		promise:
-			"Save a write-only credential, keep it when choosing Codex, and explain revocation without recording another model request",
+			"Save a write-only credential from a first Session draft, use it in that Session and after choosing another harness, and explain revocation without an extra model request",
 		surfaces: ["ui"],
 		boundary:
 			"Chrome, production dashboard and signed-cookie Worker, isolated Alchemy Workers and Durable Objects, independent usage reads, and a provider fixture that records requests",
@@ -2000,6 +2031,24 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"Durable Object alarm, independently signed HTTP delivery, native runtimes, exact Vault token at the MCP boundary, original Model, Environment setup and uploaded bytes, durable cross-run Memory, and a duplicate delivery returning the same run.",
 	},
+	{
+		id: "automation-schedule-failed-arming",
+		group: "harness-automations",
+		file: suite.scheduleArming,
+		promise: "Roll back a failed alarm and fire a valid registration under the same name once",
+		surfaces: [],
+		boundary:
+			"Native Workerd and the production Durable Object scheduler, driven through fixture HTTP. Reject an invalid callback, restart on the same storage, confirm the name is unused, and fire a valid alarm once.",
+	},
+	{
+		id: "automation-schedule-failed-replacement",
+		group: "harness-automations",
+		file: suite.scheduleArming,
+		promise: "Keep the earlier alarm when registering its replacement fails",
+		surfaces: [],
+		boundary:
+			"Native Workerd and the production Durable Object scheduler, driven through fixture HTTP. Reject a replacement, stop before the original due time, and verify one firing on the restarted Worker.",
+	},
 	...(["cli", "yaml", "sdk", "mcp"] as const).map((surface) => ({
 		id: `harness-automation-handoff-${surface}`,
 		feature: "harness-automation-handoff" as const,
@@ -2030,7 +2079,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Follow the Automation run's linked Session through a tool pause, reply, and later failed turn",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome stays on one run while Workerd asks for a tool result. The SDK resumes the exact Session and Chrome returns to idle. A later turn fails after retries. Independent event reads verify both the saved reply and the failed turn number shown after a status refresh.",
+			"Chrome stays on one run while Workerd asks for a tool result. The SDK resumes the exact Session and Chrome returns to idle. After a later turn fails, Chrome follows the Session link, reads the saved failure in the transcript, and opens its technical details and turn activity. Independent event reads confirm the reply, failure reason, and error code.",
 		notApplicable:
 			"The dashboard joins the durable run and the linked Session lifecycle for display",
 	},
@@ -2523,6 +2572,28 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Authenticated HTTP, Durable Objects and native SDK containers. Wait for durable approval, restart, then verify the exact reply and public tool result against one independently counted Connection effect per harness.",
 	},
 	{
+		id: "credentialed-approval-restart",
+		group: "harnesses",
+		file: suite.harnesses,
+		requiredClauses: AGENT_HARNESSES,
+		promise:
+			"Resume a parked tool approval only through its held credential after a Worker restart",
+		surfaces: ["api"],
+		notApplicable: "The test restarts the Worker and checks dispatch at the upstream boundary.",
+		boundary:
+			"Authenticated HTTP, production Workers and durable storage, including host dispatch for custom harnesses. Independent upstream counts prove one effect on duplicate approval replay and no revoked credential traffic.",
+	},
+	{
+		id: "approval-authorization-replacement",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise: "Refuse a parked approval after replacing the bound authorization",
+		surfaces: ["api"],
+		notApplicable: "The test restarts the Worker and checks dispatch at the upstream boundary.",
+		boundary:
+			"Authenticated HTTP, native durable storage and direct and managed tool dispatch. A bound credential is replaced while both approvals are parked. Independent provider counts verify zero stale calls and one call per fresh approval.",
+	},
+	{
 		id: "deepseek-turn-executor",
 		group: "provider-turns",
 		file: suite.turnExecutors,
@@ -2777,10 +2848,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.outputBrowser,
 		promise:
-			"Reach saved files from the producing turn, page to an older capture and download its original bytes",
+			"Follow a saved File back to its producing turn, and download the original bytes of an older capture",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome keyboard focus, history pagination and native download through the production dashboard Worker and API; 11 persisted captures, workspace and model fixtures, and independent SDK deletion and byte reads",
+			"Chrome follows a File to the exact older turn across transcript pages, reloads the link, and returns to the same filtered File detail. It also checks keyboard focus, capture pagination and native download through the dashboard Worker and API with 11 persisted captures and independent SDK byte reads and deletion.",
 	},
 	{
 		id: "agent-mcp-tools",

@@ -62,9 +62,14 @@ class ReadUsage extends Query.Service<ReadUsage>()("dashboard/ReadSessionUsage",
 	)
 }
 class RefreshUsage extends Command.Service<RefreshUsage>()("dashboard/RefreshSessionUsage", {
-	args: { ...SessionKey, requests: Schema.Boolean },
-	invalidates: ({ sessionId, requests }) =>
-		requests ? [SessionUsageChanged] : [ReadUsage.entry({ sessionId })],
+	args: { ...SessionKey, scope: Schema.Literals(["poll", "summary", "history"]) },
+	invalidates: ({ sessionId, scope }) => {
+		const summary = ReadUsage.entry({ sessionId })
+		if (scope === "poll") {
+			return [summary]
+		}
+		return [ReadSession.entry({ sessionId }), scope === "history" ? SessionUsageChanged : summary]
+	},
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }
@@ -143,7 +148,12 @@ export const SessionUsage = Html.component({
 		update: {
 			Toggle: ($) => $.evolve({ expanded: !$.model.expanded }),
 			Refresh: ($) =>
-				$.run(RefreshUsage.make({ sessionId: $.props.sessionId, requests: $.model.expanded })),
+				$.run(
+					RefreshUsage.make({
+						sessionId: $.props.sessionId,
+						scope: $.model.expanded ? "history" : "summary",
+					}),
+				),
 			EditLimit: ($) => $.evolve({ draft: editModelSpendLimit($.props.limit), error: null }),
 			CancelLimit: ($) => $.evolve({ draft: null, error: null }),
 			ChangeLimit: ($, { value }) => $.evolve({ draft: value, error: null }),
@@ -161,7 +171,7 @@ export const SessionUsage = Html.component({
 			},
 			LimitSaved: ($) => $.evolve({ draft: null, saving: false, error: null }),
 			LimitFailed: ($, { error }) => $.evolve({ saving: false, error }),
-			Poll: ($) => $.run(RefreshUsage.make({ sessionId: $.props.sessionId, requests: false })),
+			Poll: ($) => $.run(RefreshUsage.make({ sessionId: $.props.sessionId, scope: "poll" })),
 		},
 		view: (h, { expanded, draft, saving, error: saveError }) => {
 			const limit = h.props.limit

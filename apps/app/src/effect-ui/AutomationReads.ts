@@ -31,6 +31,7 @@ const Automation = Schema.Struct({
 })
 
 const Id = Schema.Struct({ id: Schema.String })
+const RunScope = Schema.optionalKey(Schema.String)
 const RunHistory = Schema.Struct({ ...Id.fields, filter: RunHistoryFilter })
 const Run = Schema.Struct({
 	id: Schema.String,
@@ -117,7 +118,7 @@ export class GetAutomation extends Query.Service<GetAutomation>()("dashboard/Get
 export class GetAutomationRun extends Query.Service<GetAutomationRun>()(
 	"dashboard/GetAutomationRun",
 	{
-		args: { ...Id.fields, run: Schema.Finite },
+		args: { ...Id.fields, run: Schema.Finite, scope: RunScope },
 		success: Schema.Struct({
 			...Run.fields,
 			agent: Schema.Struct({ id: Schema.String, version: Schema.Finite }),
@@ -127,10 +128,22 @@ export class GetAutomationRun extends Query.Service<GetAutomationRun>()(
 		staleTime: 0,
 	},
 ) {
-	static readonly layer = this.toLayer(({ id, run }) =>
+	static readonly layer = this.toLayer(({ id, run, scope }) =>
 		Effect.tryPromise({
-			try: (signal) =>
-				apiRequest("automations.runs.retrieve", { path: { automation_id: id, run }, signal }),
+			try: async (signal) => {
+				const request =
+					scope === undefined
+						? apiRequest
+						: (await import("../automation-write-scope.ts")).scopedAutomationClient(scope)
+				const result = await request("automations.runs.retrieve", {
+					path: { automation_id: id, run },
+					signal,
+				})
+				if (scope !== undefined && (result.automation_id !== id || result.run !== run)) {
+					throw new Error("The Dashboard could not confirm the requested run.")
+				}
+				return result
+			},
 			catch: collectionError,
 		}),
 	)
@@ -174,6 +187,9 @@ export class ListAutomationRuns extends Query.InfiniteService<ListAutomationRuns
 	)
 }
 
+export const automationRunHistoryEntries = (id: string) =>
+	RunHistoryFilter.literals.map((filter) => ListAutomationRuns.entry({ id, filter }))
+
 export class ReloadAutomation extends Command.Service<ReloadAutomation>()(
 	"dashboard/ReloadAutomation",
 	{
@@ -187,10 +203,13 @@ export class ReloadAutomation extends Command.Service<ReloadAutomation>()(
 export class ReloadAutomationRuns extends Command.Service<ReloadAutomationRuns>()(
 	"dashboard/ReloadAutomationRuns",
 	{
-		args: { ...RunHistory.fields, runs: Schema.Array(Schema.Finite) },
-		invalidates: ({ runs, ...filter }) => [
-			ListAutomationRuns.entry(filter),
-			...runs.map((run) => GetAutomationRun.entry({ id: filter.id, run })),
+		args: {
+			...Id.fields,
+			runs: Schema.Array(Schema.Struct({ run: Schema.Finite, scope: RunScope })),
+		},
+		invalidates: ({ id, runs }) => [
+			...automationRunHistoryEntries(id),
+			...runs.map((run) => GetAutomationRun.entry({ id, ...run })),
 		],
 	},
 ) {

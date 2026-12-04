@@ -112,15 +112,27 @@ export const makeManagedToolHost = (options: {
 					name: tool.name,
 					description: tool.description,
 					parameters: parametersOf(tool.parameters),
-					...(tool.outputSchema === undefined ? {} : { outputSchema: tool.outputSchema }),
+					...(tool.outputSchema === undefined
+						? {}
+						: {
+								outputSchema: tool.outputSchema,
+								...(tool.structuredOutputOptional === true
+									? { structuredOutputOptional: tool.structuredOutputOptional }
+									: {}),
+							}),
 				},
 				policy: {
 					name: tool.publicName,
 					server: tool.server,
 					awaits: tool.permission === "ask" ? "confirmation" : null,
-					execute: async (args, active, taskId) =>
+					...(tool.authorization === undefined ? {} : { authorization: tool.authorization }),
+					execute: async (args, active, taskId, authorization) =>
 						resultOf(
-							await tool.execute(args, active),
+							await tool.execute(
+								args,
+								active,
+								...(authorization === undefined ? [] : [authorization]),
+							),
 							request,
 							taskId,
 							active,

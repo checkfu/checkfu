@@ -136,14 +136,17 @@ const open = async (
 		}
 		return response
 	}
-	const signedIn = await fetchDashboard(`${ORIGIN}/auth/sign-in`, {
-		method: "POST",
-		headers: { "content-type": "application/x-www-form-urlencoded" },
-		body: new URLSearchParams({ key: TEST_API_KEY }).toString(),
-	})
-	expect(signedIn.status).toBe(204)
-	expect(cookie).not.toBe("")
-	expect((await fetchDashboard(`${ORIGIN}/auth/session`)).status).toBe(204)
+	const renewSignIn = async () => {
+		const signedIn = await fetchDashboard(`${ORIGIN}/auth/sign-in`, {
+			method: "POST",
+			headers: { "content-type": "application/x-www-form-urlencoded" },
+			body: new URLSearchParams({ key: TEST_API_KEY }).toString(),
+		})
+		expect(signedIn.status).toBe(204)
+		expect(cookie).not.toBe("")
+		expect((await fetchDashboard(`${ORIGIN}/auth/session`)).status).toBe(204)
+	}
+	await renewSignIn()
 	vi.stubGlobal("fetch", fetchDashboard)
 	vi.stubGlobal(
 		"EventSource",
@@ -155,7 +158,7 @@ const open = async (
 	)
 	const page = await mountRoute(path)
 	const address = () => new URL(page.location().url, ORIGIN)
-	return { ...page, address }
+	return { ...page, address, renewSignIn }
 }
 
 const clickAndNavigate = async (page: Awaited<ReturnType<typeof open>>, element: HTMLElement) => {
@@ -300,6 +303,11 @@ const agentJourney = async (apiFetch: typeof globalThis.fetch) => {
 			"      required: [reference]",
 			"  - type: openapi_toolset",
 			"    name: reports",
+			"    default_config:",
+			"      permission_policy: {type: always_ask}",
+			"    configs:",
+			"      - {name: getReport, permission_policy: {type: always_allow}}",
+			"      - {name: archiveReport, enabled: false}",
 			"    document:",
 			"      openapi: 3.1.0",
 			"      info: {title: Reports, version: '1'}",
@@ -309,6 +317,14 @@ const agentJourney = async (apiFetch: typeof globalThis.fetch) => {
 			"          get:",
 			"            operationId: listReports",
 			"            summary: List reports.",
+			"            responses: {'200': {description: Success}}",
+			"        /reports/latest:",
+			"          get:",
+			"            operationId: getReport",
+			"            responses: {'200': {description: Success}}",
+			"        /reports/archive:",
+			"          post:",
+			"            operationId: archiveReport",
 			"            responses: {'200': {description: Success}}",
 		].join("\n")
 		await type(field(page.container, "Agent definition"), `${source}\nunknown_field: reject this\n`)
@@ -364,9 +380,38 @@ const agentJourney = async (apiFetch: typeof globalThis.fetch) => {
 				base_url: "https://reports.example.com",
 				operations: [
 					expect.objectContaining({ name: "listReports", method: "get", path: "/reports" }),
+					expect.objectContaining({ name: "getReport", method: "get", path: "/reports/latest" }),
+					expect.objectContaining({
+						name: "archiveReport",
+						method: "post",
+						path: "/reports/archive",
+					}),
 				],
 			}),
 		])
+		const savedOperations = async () => {
+			const disclosure = await waitFor(() => {
+				const summary = [...page.container.querySelectorAll("summary")].find(
+					(summary) => summary.textContent === "3 operations",
+				)
+				expect(summary).toBeDefined()
+				return summary!
+			})
+			expect(disclosure.parentElement?.hasAttribute("open")).toBe(false)
+			const operations = disclosure.parentElement?.querySelector("ul")
+			expect(operations).not.toBeNull()
+			await click(disclosure)
+			expect(disclosure.parentElement?.hasAttribute("open")).toBe(true)
+			const rows = [...(operations?.querySelectorAll("li") ?? [])].map((row) =>
+				[...row.children].map((part) => part.textContent),
+			)
+			expect(rows).toEqual([
+				["listReports", "GET /reports", "Ask first"],
+				["getReport", "GET /reports/latest", "Always run"],
+				["archiveReport", "POST /reports/archive", "Disabled"],
+			])
+		}
+		await savedOperations()
 		await click(button(page.container, "Edit"))
 		await type(field(page.container, "Description"), "My unsaved description")
 		await otherUser.agents.update(agent.id, {
@@ -392,6 +437,7 @@ const agentJourney = async (apiFetch: typeof globalThis.fetch) => {
 		expect(saved.system).toBe("A teammate's newer instructions.")
 		expect(saved.tools).toEqual(agent.tools)
 		expect(saved.metadata).toEqual(agent.metadata)
+		await savedOperations()
 		const historical = await otherUser.agents.retrieve(agent.id, { version: 1 })
 		expect(historical.system).toBe("Original agent instructions.")
 		expect(historical.description).toBeNull()
@@ -1159,6 +1205,9 @@ const automationContextJourney = async (apiFetch: typeof globalThis.fetch) => {
 				key: request.headers.get("idempotency-key"),
 				body: await request.clone().json(),
 			})
+			if (writes.length === 2) {
+				return new Response(null, { status: 401 })
+			}
 		}
 		const response = await apiFetch(input, init)
 		if (request.method === "POST" && new URL(request.url).pathname === "/v1/files") {
@@ -1269,12 +1318,20 @@ const automationContextJourney = async (apiFetch: typeof globalThis.fetch) => {
 		expectOriginalChoices()
 		expect(button(page.container, "Create automation").disabled).toBe(false)
 		await click(button(page.container, "Create automation"))
+		const signIn = await page.findByRole("link", { name: "Sign in (new tab)" })
+		expect(signIn.getAttribute("target")).toBe("_blank")
+		expect(signIn.getAttribute("href")).toBe("/sign-in")
+		expect(page.address().pathname).toBe("/automations/new")
+		await page.renewSignIn()
+		expect(writes).toHaveLength(2)
+		await click(button(page.container, "Retry creation"))
 		await waitFor(() =>
 			expect(page.container.querySelector("h1")?.textContent).toBe("Review source daily"),
 		)
-		expect(writes).toHaveLength(2)
+		expect(writes).toHaveLength(3)
 		expect(writes[0]?.key).toBeTruthy()
 		expect(writes[1]).toEqual(writes[0])
+		expect(writes[2]).toEqual(writes[0])
 		choicesUnavailable = false
 		await refreshChoices()
 		const saved = (await owner.automations.list()).data[0]

@@ -6,6 +6,11 @@ import { strFromU8, unzipSync } from "fflate"
 import { parseProjectDocument } from "@checkfu/authoring/document"
 import type { JsonAutomation } from "@checkfu/sdk/client"
 import { afterEach, expect, it, vi } from "vitest"
+import {
+	DASHBOARD_SCOPE_CHANGED,
+	DASHBOARD_SCOPE_HEADER,
+	DASHBOARD_SCOPE_REQUEST,
+} from "../session-scope.ts"
 import { agentWrites, automationWrites, environmentWrites } from "../src/resource-writes-api.ts"
 import type { JsonAutomationRun } from "../src/api.ts"
 import { BrowserHost } from "@effect/ui/html"
@@ -57,6 +62,11 @@ const automation: JsonAutomation = {
 }
 
 const endpoint = "/v1/automations/auto_1"
+const scopeFixture = {
+	status: 204,
+	headers: { [DASHBOARD_SCOPE_HEADER]: "fixture-owner-scope" },
+	body: null,
+}
 const emptyPage = { data: [], next_page: null }
 const conflict = {
 	status: 409,
@@ -200,6 +210,10 @@ const editor = async ({
 		current = { ...current, ...fields, revision: current.revision + 1 }
 	}
 	const sent = stubApi((request) => {
+		if (request.path === "/auth/session") {
+			expect(request.headers.get(DASHBOARD_SCOPE_HEADER)).toBe(DASHBOARD_SCOPE_REQUEST)
+			return scopeFixture
+		}
 		if (request.path === `${endpoint}/run` && request.method === "POST") {
 			return {
 				status: 409,
@@ -459,9 +473,25 @@ it("keeps the saved Agent pin and stable selection when namesakes load during ed
 })
 
 it("creates an Automation with the selected namesake Agent revision and Environment ID", async () => {
+	let unavailable = 401
 	const sent = stubApi(({ method, path }) => {
+		if (path === "/auth/session") {
+			return scopeFixture
+		}
 		if (method === "POST") {
-			return { body: automation }
+			return { status: 202, body: { id: automation.id, pending: true } }
+		}
+		if (path === endpoint) {
+			return unavailable === 200
+				? { body: automation }
+				: {
+						status: unavailable,
+						body: {
+							error: {
+								type: unavailable === 401 ? "authentication_error" : DASHBOARD_SCOPE_CHANGED,
+							},
+						},
+					}
 		}
 		if (path === "/v1/agents/agent_peer") {
 			return {
@@ -537,6 +567,21 @@ it("creates an Automation with the selected namesake Agent revision and Environm
 				environment_id: "env_peer",
 			}),
 		])
+		await page.findByText(`Change accepted for ${automation.id}. It is not visible yet.`)
+		expect(page.queryByRole("link", { name: "Open resource" })).toBeNull()
+		unavailable = 409
+		await click(button(page.container, "Check change"))
+		await page.findByText(/Check Automations and their runs on the original deployment/)
+		expect(page.location().url).toBe("/automations/new")
+		unavailable = 200
+		await click(button(page.container, "Check change"))
+		await waitFor(() => expect(page.location().url).toBe(`/automations/${automation.id}`))
+		expect(sent.filter(({ method }) => method === "POST")).toHaveLength(1)
+		expect(
+			sent
+				.filter(({ method, path }) => method === "GET" && path === endpoint)
+				.map(({ headers }) => headers.get(DASHBOARD_SCOPE_HEADER)),
+		).toEqual(Array(3).fill("fixture-owner-scope"))
 	} finally {
 		await page.unmount()
 	}
@@ -1012,7 +1057,7 @@ it("reuses the manual run key after a lost reply and gives each later run its ow
 	const page = await editor({ openEditor: false })
 	const firstReply = Promise.withResolvers<void>()
 	const originalFetch = globalThis.fetch
-	const posts: Array<{ path: string; key: string }> = []
+	const posts: Array<{ path: string; key: string; scope: string | null }> = []
 	const receipts = new Map<string, Map<string, number>>()
 	vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
 		if (path.includes("/runs/")) {
@@ -1021,11 +1066,15 @@ it("reuses the manual run key after a lost reply and gives each later run its ow
 		if (!path.endsWith("/run") || init.method !== "POST") {
 			return originalFetch(path, init)
 		}
-		const key = new Headers(init.headers).get("idempotency-key")
+		const headers = new Headers(init.headers)
+		const key = headers.get("idempotency-key")
 		if (key === null || key.length === 0) {
 			throw new Error("The manual run request needs a key")
 		}
-		posts.push({ path, key })
+		posts.push({ path, key, scope: headers.get(DASHBOARD_SCOPE_HEADER) })
+		if (posts.length === 2) {
+			return new Response(null, { status: 401 })
+		}
 		const byKey = receipts.get(path) ?? new Map<string, number>()
 		const run = byKey.get(key) ?? byKey.size + 1
 		byKey.set(key, run)
@@ -1034,7 +1083,7 @@ it("reuses the manual run key after a lost reply and gives each later run its ow
 			await firstReply.promise
 			throw new TypeError("The reply was lost.")
 		}
-		return Response.json({ run }, { status: 202 })
+		return Response.json({ run, automation_id: path.split("/").at(-2) }, { status: 202 })
 	})
 	const runNow = () => button(page.container, "Run now")
 	const retryRun = () => button(page.container, "Retry run")
@@ -1046,13 +1095,21 @@ it("reuses the manual run key after a lost reply and gives each later run its ow
 		firstReply.resolve()
 		await waitFor(() => expect(retryRun().disabled).toBe(false))
 		await click(retryRun())
-		await waitFor(() => expect(page.container.textContent).toContain("Run #1 is queued"))
+		const signIn = await page.findByRole("link", { name: "Sign in (new tab)" })
+		expect(signIn.getAttribute("target")).toBe("_blank")
+		expect(signIn.getAttribute("href")).toBe("/sign-in")
+		expect(page.location().url).toBe(`/automations/${automation.id}`)
+		expect(sessionStorage.length).toBe(0)
 		expect(posts).toEqual([posts[0], posts[0]])
+		expect(posts[0]?.scope).toBe("fixture-owner-scope")
+		await click(retryRun())
+		await waitFor(() => expect(page.container.textContent).toContain("Run #1 is queued"))
+		expect(posts).toEqual([posts[0], posts[0], posts[0]])
 		expect(receipts.get(`${endpoint}/run`)?.size).toBe(1)
 
 		await click(runNow())
 		await waitFor(() => expect(page.container.textContent).toContain("Run #2 is queued"))
-		expect(posts[2]?.key).not.toBe(posts[0]?.key)
+		expect(posts[3]?.key).not.toBe(posts[0]?.key)
 		expect(receipts.get(`${endpoint}/run`)?.size).toBe(2)
 	} finally {
 		firstReply.resolve()
@@ -1073,6 +1130,141 @@ it("reuses the manual run key after a lost reply and gives each later run its ow
 		expect(new Set(posts.map(({ key }) => key)).size).toBe(3)
 	} finally {
 		await opened.unmount()
+	}
+})
+
+it.each([false, true])(
+	"requires discarding a run after the operator scope changes (lost reply %s)",
+	async (lostReply) => {
+		const page = await editor({ openEditor: false })
+		const originalFetch = globalThis.fetch
+		const posts: Array<string | null> = []
+		const mismatch = lostReply ? 2 : 1
+		vi.stubGlobal("fetch", (path: string, init: RequestInit = {}) => {
+			if (path === `${endpoint}/runs/2`) {
+				return Promise.resolve(new Response(null, { status: 404 }))
+			}
+			if (path !== `${endpoint}/run` || init.method !== "POST") {
+				return originalFetch(path, init)
+			}
+			posts.push(new Headers(init.headers).get("idempotency-key"))
+			if (lostReply && posts.length === 1) {
+				return Promise.resolve(
+					Response.json({ error: { message: "Reply unavailable." } }, { status: 503 }),
+				)
+			}
+			if (posts.length === mismatch) {
+				return Promise.resolve(
+					Response.json({ error: { type: DASHBOARD_SCOPE_CHANGED } }, { status: 409 }),
+				)
+			}
+			return Promise.resolve(
+				Response.json({ run: 2, automation_id: automation.id }, { status: 202 }),
+			)
+		})
+		try {
+			await click(button(page.container, "Run now"))
+			if (lostReply) {
+				await page.findByText("Reply unavailable.")
+				await click(button(page.container, "Retry run"))
+			}
+			await page.findByText(/Check Automations and their runs on the original deployment/)
+			expect(button(page.container, "Retry run").disabled).toBe(true)
+			expect(posts).toHaveLength(mismatch)
+			expect(posts[0]).toEqual(expect.any(String))
+			expect(posts.every((key) => key === posts[0])).toBe(true)
+			await click(button(page.container, "Discard pending run"))
+			expect(posts).toHaveLength(mismatch)
+			await click(button(page.container, "Run now"))
+			await page.findByText(/Run #2 is queued/)
+			expect(posts[mismatch]).toEqual(expect.any(String))
+			expect(posts[mismatch]).not.toBe(posts[0])
+		} finally {
+			await page.unmount()
+		}
+	},
+)
+
+it("replays an archived Automation's pending run and scopes its exact receipt read", async () => {
+	const page = await editor({ openEditor: false })
+	const originalFetch = globalThis.fetch
+	const writes: Array<string | null> = []
+	const reads: Array<string | null> = []
+	const firstReply = Promise.withResolvers<void>()
+	let allowReceipt = false
+	const saved = {
+		automation_id: automation.id,
+		run: 3,
+		status: "started",
+		trigger: { type: "manual" },
+		agent: automation.agent,
+		created_at: automation.created_at,
+		session_id: "sess_original",
+		error: null,
+	}
+	vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
+		const headers = new Headers(init.headers)
+		if (path === `${endpoint}/run` && init.method === "POST") {
+			writes.push(headers.get("idempotency-key"))
+			if (writes.length === 1) {
+				await firstReply.promise
+				return new Response(null, { status: 503 })
+			}
+			return Response.json({ run: saved.run, automation_id: automation.id }, { status: 202 })
+		}
+		if (path === `${endpoint}/runs/${saved.run}`) {
+			reads.push(headers.get(DASHBOARD_SCOPE_HEADER))
+			return allowReceipt
+				? Response.json(saved)
+				: Response.json({ error: { message: "Receipt owner changed." } }, { status: 409 })
+		}
+		if (path.startsWith(`${endpoint}/runs?`)) {
+			return Response.json({ data: [{ ...saved, session_id: "sess_unrelated" }], next_page: null })
+		}
+		return originalFetch(path, init)
+	})
+	try {
+		await click(button(page.container, "Run now"))
+		await waitFor(() => expect(writes).toHaveLength(1))
+		page.advance({ status: "archived", archived_at: automation.created_at })
+		firstReply.resolve()
+		await page.findByText("Inputs saved for this archived Automation.")
+		await click(button(page.container, "Retry run"))
+		await page.findByText("Receipt owner changed.")
+		const latest = await page.findByRole("group", { name: "Latest requested run" })
+		expect(within(latest).queryByRole("link", { name: "Open session" })).toBeNull()
+		expect(writes).toEqual([expect.any(String), writes[0]])
+		expect(reads).toContain("fixture-owner-scope")
+		allowReceipt = true
+		await click(button(page.container, "Refresh runs"))
+		const sessionLink = await within(latest).findByRole("link", { name: "Open session" })
+		expect(sessionLink.getAttribute("href")).toMatch(/^\/sessions\/sess_original\?/u)
+		expect(reads.every((scope) => scope === "fixture-owner-scope")).toBe(true)
+	} finally {
+		firstReply.resolve()
+		await page.unmount()
+	}
+})
+
+it("uses ordinary sign-in when the first manual run is denied", async () => {
+	const page = await editor({ openEditor: false })
+	const originalFetch = globalThis.fetch
+	const writes: Array<string> = []
+	vi.stubGlobal("fetch", (path: string, init: RequestInit = {}) => {
+		if (path !== `${endpoint}/run` || init.method !== "POST") {
+			return originalFetch(path, init)
+		}
+		writes.push(path)
+		return Promise.resolve(new Response(null, { status: 401 }))
+	})
+	try {
+		await click(button(page.container, "Run now"))
+		await waitFor(() => expect(page.location().url).toMatch(/^\/sign-in\?/u))
+		expect(writes).toEqual([`${endpoint}/run`])
+		expect(page.queryByText("Discard pending run")).toBeNull()
+		expect(sessionStorage.length).toBe(0)
+	} finally {
+		await page.unmount()
 	}
 })
 
@@ -1202,6 +1394,12 @@ it("shows the conflicting server field and keeps the draft until the user choose
 		)
 		expect(field(page.container, "Name").value).toBe("My report")
 		expect(page.current().name).toBe("Server report")
+		await submit(page.container.querySelector("form"))
+		expect(page.writes()).toEqual([{ name: "My report", revision: 1 }])
+		await type(field(page.container, "Name"), "")
+		await click(button(page.container, "Save my edits"))
+		expect(page.writes()).toEqual([{ name: "My report", revision: 1 }])
+		await type(field(page.container, "Name"), "My report")
 		await click(button(page.container, "Save my edits"))
 		expect(page.writes()).toEqual([
 			{ name: "My report", revision: 1 },

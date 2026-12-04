@@ -207,7 +207,7 @@ export const errorMessage = (error: unknown): string =>
 export const isSignedOut = (error: unknown): boolean =>
 	error instanceof CheckfuFetchError && error.status === 401
 
-export const SchedulePreviewTimes = Schema.Array(Schema.String)
+const SchedulePreviewTimes = Schema.Array(Schema.String)
 const decodeSchedulePreview = Schema.decodeUnknownSync(SchedulePreviewTimes)
 
 export const fetchSchedulePreview = async (

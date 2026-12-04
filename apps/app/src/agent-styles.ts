@@ -152,6 +152,23 @@ export const toolStyles = stylex.create({
 	},
 	previewToggle: { alignSelf: "flex-start" },
 	previewResults: { width: "100%", minWidth: 0 },
+	operationsToggle: {
+		cursor: "pointer",
+		color: color.mutedText,
+		fontSize: font.control,
+		paddingBlock: space.sm,
+	},
+	operation: {
+		display: "grid",
+		gridTemplateColumns: {
+			default: "minmax(0, 1fr)",
+			[screen.md]: "minmax(0, 1fr) minmax(0, 1.4fr) 5rem",
+		},
+		gap: space.sm,
+		paddingBlock: space.sm,
+		overflowWrap: "anywhere",
+		borderTop: `1px solid ${color.border}`,
+	},
 	previewList: {
 		display: "grid",
 		margin: 0,

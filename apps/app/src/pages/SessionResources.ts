@@ -13,7 +13,7 @@ import { Effect, Redacted, Schema } from "effect"
 import { sessionDetails } from "../session-details-api.ts"
 import { errorMessage } from "../api.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
-import { artifactPath, Navigate } from "../effect-ui/Navigation.ts"
+import { artifactPath, hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { SessionSnapshot } from "../effect-ui/SessionData.ts"
 import { describeResource } from "../session-resources.ts"
 
@@ -115,6 +115,20 @@ const RepositoryToken = Html.component({
 	})
 	.pipe(Component.provide(RotateToken.layer))
 
+const resourceHref = (resource: JsonSession["resources"][number]) => {
+	switch (resource.type) {
+		case "file":
+			return hrefWith("/files", { file: resource.file_id })
+		case "memory_store":
+			return `/memory-stores/${encodeURIComponent(resource.memory_store_id)}`
+		case "artifact":
+		case "skill":
+			return artifactPath(resource.artifact_id, resource.version)
+		case "github_repository":
+			return undefined
+	}
+}
+
 function resourceList<M>(
 	h: Html.H<M>,
 	session: JsonSession,
@@ -164,16 +178,11 @@ function resourceList<M>(
 						h,
 						session.resources.flatMap((resource) => {
 							const { label, name, detail } = describeResource(resource)
-							const resourceName =
-								resource.type === "memory_store"
-									? link(`/memory-stores/${encodeURIComponent(resource.memory_store_id)}`, name)
-									: resource.type === "artifact" || resource.type === "skill"
-										? link(
-												artifactPath(resource.artifact_id, resource.version),
-												name,
-												`${label} ${name}, ${detail}, ${resource.artifact_id}`,
-											)
-										: name
+							const href = resourceHref(resource)
+							const linkLabel =
+								resource.type === "artifact" || resource.type === "skill"
+									? `${label} ${name}, ${detail}, ${resource.artifact_id}`
+									: undefined
 							return Description(h, label, [
 								h.div
 									.key(resource.id)
@@ -182,9 +191,11 @@ function resourceList<M>(
 										h.div
 											.attrs(sx(styles.row))
 											.children(
-												resourceName,
+												href === undefined ? name : link(href, name, linkLabel),
 												h.span.attrs(sx(ui.muted)).children(detail),
-												h.span.attrs(sx(ui.codeMuted)).children(resource.mount_path),
+												resource.type === "file"
+													? null
+													: h.span.attrs(sx(ui.codeMuted)).children(resource.mount_path),
 											),
 										open && resource.type === "github_repository"
 											? RepositoryToken(h, {

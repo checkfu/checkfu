@@ -238,6 +238,7 @@ jobs:
               --exclude test/workerd/CodingClients.workerd.ts
               --exclude test/workerd/Harnesses.workerd.ts
               --exclude test/workerd/HarnessAutomations.workerd.ts
+              --exclude test/workerd/ScheduleArming.workerd.ts
               --exclude test/workerd/ProviderCredentials.workerd.ts
               --exclude test/workerd/TurnExecutor.workerd.ts
               --exclude test/workerd/Sandboxes.workerd.ts
@@ -249,7 +250,6 @@ jobs:
               --exclude test/workerd/AutomationWorkflows.workerd.ts
               --exclude test/workerd/AutomationWorkflowRestarts.workerd.ts
               --exclude test/workerd/WorkerRetirement.workerd.ts
-              --exclude test/workerd/ScheduleArming.workerd.ts
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:

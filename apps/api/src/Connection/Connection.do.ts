@@ -218,14 +218,19 @@ const makeConnection = connectionInit.pipe(
 			eraseSecret: (credentialId: string): Effect.Effect<void> =>
 				Effect.promise(() => connection().erase(credentialId)),
 			seal: (): Effect.Effect<void> => Effect.promise(() => connection().seal()),
+			toolAuthorization: (credentialId: string) =>
+				Effect.sync(() => credentials().authorization(credentialId)),
 			mcpList: (
 				credentialId: string,
 				sessionKey: string,
 				url: string,
 				limit: number,
 				callId: string,
+				expectedAuthorization?: string,
 			): Effect.Effect<Schema.Json> =>
-				Effect.promise(() => mcp().list(credentialId, sessionKey, url, limit, callId)),
+				Effect.promise(() =>
+					mcp().list(credentialId, sessionKey, url, limit, callId, expectedAuthorization),
+				),
 			mcpCall: (
 				credentialId: string,
 				sessionKey: string,
@@ -233,16 +238,22 @@ const makeConnection = connectionInit.pipe(
 				tool: McpToolDescriptor,
 				args: Schema.JsonObject,
 				callId: string,
+				expectedAuthorization?: string,
 			): Effect.Effect<Schema.Json> =>
-				Effect.promise(() => mcp().call(credentialId, sessionKey, url, tool, args, callId)),
+				Effect.promise(() =>
+					mcp().call(credentialId, sessionKey, url, tool, args, callId, expectedAuthorization),
+				),
 			mcpCancel: (callId: string): Effect.Effect<void> => Effect.sync(() => mcp().cancel(callId)),
 			apiCall: (
 				credentialId: string,
 				request: ApiRequest,
 				callId: string,
+				expectedAuthorization?: string,
 			): Effect.Effect<Schema.Json> =>
 				Effect.promise(() =>
-					mcp().withCall(callId, (signal) => api()(credentialId, request, signal)),
+					mcp().withCall(callId, (signal) =>
+						api()(credentialId, request, signal, expectedAuthorization),
+					),
 				),
 		})
 	}),

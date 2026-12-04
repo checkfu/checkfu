@@ -3,7 +3,7 @@ import type { AutomationRunStatus } from "@checkfu/sdk/AutomationRuns"
 import { Button, Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { space } from "@checkfu/ui/tokens.stylex"
+import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import * as stylex from "@stylexjs/stylex"
 import { Command, Component, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
@@ -23,12 +23,19 @@ import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { signInSearch } from "../return-to.ts"
 import { ReadRunSessionStatus, SessionKey } from "../effect-ui/SessionData.ts"
-import { AutomationRunFiles } from "./AutomationRunFiles.ts"
+import { sessionPath } from "../session-navigation.ts"
+
+const AutomationRunFiles = Component.lazy("AutomationRunFiles", () =>
+	import("./AutomationRunFiles.ts").then((module) => module.AutomationRunFiles),
+)
 
 const styles = stylex.create({
 	stack: { display: "grid", gap: space.lg },
 	status: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: space.sm },
 	issue: { flexBasis: "100%" },
+	files: { border: `1px solid ${color.border}`, borderRadius: radius.lg, padding: space.xl },
+	summary: { cursor: "pointer", fontSize: font.sm, fontWeight: 500 },
+	fileBody: { paddingTop: space.lg },
 })
 const RunPath = Component.lazy("AutomationRunPath", () =>
 	import("./AutomationRunPath.ts").then(({ AutomationRunPath }) => AutomationRunPath),
@@ -47,6 +54,7 @@ const Message = UiSchema.TaggedEnum({
 	Link: { href: Schema.String },
 	Retry: {},
 	RefreshStatus: {},
+	ToggleFiles: { open: Schema.Boolean },
 })
 const statusBadge = {
 	starting: ["Starting", "blue"],
@@ -82,7 +90,7 @@ export const AutomationRun = Html.component({
 		run: Schema.String,
 		runs: Schema.optionalKey(Schema.String),
 	}),
-	model: Schema.Null,
+	model: Schema.Boolean,
 	message: Message,
 	restore: false,
 	queries: {
@@ -110,7 +118,7 @@ export const AutomationRun = Html.component({
 	},
 })
 	.make({
-		init: () => null,
+		init: () => false,
 		subscriptions: ({ queries }) => {
 			const sessionId = valueOf(queries.run)?.session_id ?? undefined
 			const status = valueOf(queries.sessionStatus)?.status
@@ -128,6 +136,7 @@ export const AutomationRun = Html.component({
 			]
 		},
 		update: {
+			ToggleFiles: (_, { open }) => open,
 			RefreshStatus: ($) => {
 				const sessionId = valueOf($.queries.run)?.session_id ?? undefined
 				return sessionId === undefined || $.queries.sessionStatus.waiting
@@ -140,7 +149,7 @@ export const AutomationRun = Html.component({
 				return args === undefined ? $.model : $.run(ReloadRun.make(args))
 			},
 		},
-		view: (h) => {
+		view: (h, filesOpen) => {
 			const { id, runs } = h.props
 			const filter = readRunHistoryFilter(runs)
 			const args = target(h.props)
@@ -155,6 +164,7 @@ export const AutomationRun = Html.component({
 				}
 			}
 			const activity = valueOf(h.queries.sessionStatus)
+			const issue = activity?.issue
 			const status = activity?.status
 			const statusError = errorOf(h.queries.sessionStatus)
 			const problem = errorOf(h.queries.run)
@@ -167,6 +177,13 @@ export const AutomationRun = Html.component({
 					: undefined
 			const schedule = automation?.schedule
 			const zone = schedule?.type === "cron" ? schedule.timezone : "UTC"
+			const issueTurn =
+				issue !== undefined && run?.status === "started" && run.session_id !== null
+					? sessionPath(run.session_id, {
+							from: automationRunPath(id, run.run, filter),
+							turn: issue.turn,
+						})
+					: undefined
 			const time = (at: string) => h.time.attr("datetime", at).children(firingLabel(at, zone))
 			return h.div.attrs(sx(styles.stack)).children(
 				PageHeader(h, {
@@ -268,14 +285,14 @@ export const AutomationRun = Html.component({
 															.on("click", Message.RefreshStatus())
 															.children("Refresh status"),
 													),
-												statusError === undefined && activity?.issue !== undefined
+												statusError === undefined && issue !== undefined && issueTurn !== undefined
 													? h.p
 															.attrs({
 																role: "status",
 																"aria-label": "Latest turn issue",
 																...sx(ui.controlHint, styles.issue),
 															})
-															.children(activity.issue)
+															.children(link(issueTurn, `Turn ${issue.turn}`), ` · ${issue.reason}`)
 													: null,
 											])),
 									...(run.wait === undefined
@@ -305,10 +322,29 @@ export const AutomationRun = Html.component({
 										),
 								run.status !== "started" || run.session_id === null
 									? null
-									: AutomationRunFiles(h, {
-											key: run.session_id,
-											props: { sessionId: run.session_id, turn: activity?.captureTurn ?? 0 },
-										}),
+									: h.details
+											.attrs({
+												"aria-label": "Saved session files",
+												open: filesOpen ? "" : undefined,
+												...sx(styles.files),
+											})
+											.on("toggle", ({ open }) => Message.ToggleFiles({ open }))
+											.children(
+												h.summary.attrs(sx(styles.summary)).children("Saved files"),
+												!filesOpen
+													? null
+													: h.div.attrs(sx(styles.fileBody)).children(
+															AutomationRunFiles(h, {
+																key: run.session_id,
+																props: {
+																	sessionId: run.session_id,
+																	turn: activity?.captureTurn ?? 0,
+																},
+																fallback: () =>
+																	h.p.attr("role", "status").children("Loading saved files…"),
+															}),
+														),
+											),
 								...Array.from(stepSessions, ([sessionId, step]) =>
 									AutomationRunFiles(h, { key: sessionId, props: { sessionId, step } }),
 								),

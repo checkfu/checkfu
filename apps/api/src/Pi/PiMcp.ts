@@ -1,18 +1,18 @@
 import type { AgentTool, McpServerBinding } from "@checkfu/domain/Mcp/McpServers"
 import { truncateText } from "@checkfu/domain/Session/TextBounds"
-import type { McpToolOf } from "@checkfu/domain/Session/ToolEventBounds"
 import { isJsonValue } from "@earendil-works/chord/json"
-import { renderToolSample } from "@earendil-works/pi-codemode/declarations"
 import type { Extension, ToolRegistration } from "@earendil-works/pi-durable"
 import * as Schema from "effect/Schema"
+import type { ToolAuthorization } from "../Connection/CredentialResolver.ts"
 import { prepareMcpToolResult } from "../Harness/McpToolResult.ts"
 import type { ToolResultFile } from "../Workspace/ToolResultFiles.ts"
 import { MAX_TOOL_LIST_BYTES, McpToolDescriptors } from "./PiMcpTypes.ts"
 import type { McpCallOutcome, McpListOutcome, McpToolDescriptor } from "./PiMcpTypes.ts"
-import { mcpPermission } from "./PiActions.ts"
+import { ACTION_MEMO, actionAuthorization, mcpPermission } from "./PiActions.ts"
 import type { Permission } from "./PiActions.ts"
 import { assignToolNames } from "./PiToolNames.ts"
 import type { ToolNames } from "./PiToolNames.ts"
+import { scriptToolSample } from "./PiToolSchema.ts"
 import { MODEL_TEXT_LIMITS, boundModelOutput } from "./PiToolText.ts"
 import { schemaFault } from "./PiSchemaFault.ts"
 
@@ -82,16 +82,20 @@ export const mcpToolDeclaration = (tool: McpToolDescriptor) => {
 
 const utf8 = new TextEncoder()
 
-const catalogBytes = (server: string, tools: ReadonlyArray<McpToolDescriptor>): number =>
+type McpServerKind = "MCP server" | "HTTP API"
+
+const catalogBytes = (
+	server: string,
+	tools: ReadonlyArray<McpToolDescriptor>,
+	kind: McpServerKind | undefined,
+): number =>
 	tools.reduce((total, tool) => {
 		const { description, parameters, outputSchema } = mcpToolDeclaration(tool)
 		const name = `${mcpToolPrefix(server)}${tool.name}`
-		const sample = renderToolSample({
-			name,
-			description,
-			inputSchema: parameters,
-			outputSchema: outputSchema ?? TEXT_OUTPUT,
-		})
+		const sample = scriptToolSample(
+			{ name, description, inputSchema: parameters, outputSchema: outputSchema ?? TEXT_OUTPUT },
+			{ structuredOutputOptional: kind === "HTTP API" && outputSchema !== undefined },
+		)
 		return (
 			total + utf8.encode(JSON.stringify({ name, jsName: name, description: sample })).byteLength
 		)
@@ -100,6 +104,8 @@ const catalogBytes = (server: string, tools: ReadonlyArray<McpToolDescriptor>): 
 export interface McpServerEntry {
 	readonly binding: McpServerBinding
 	readonly tools: McpServerTools
+	readonly authorization?: ToolAuthorization | null
+	readonly kind?: McpServerKind
 }
 
 export const withinCatalog = (
@@ -115,7 +121,7 @@ export const withinCatalog = (
 		const enabled = server.tools.tools.filter(
 			(tool) => mcpPermission(agentTools, name, tool) !== null,
 		)
-		const bytes = catalogBytes(name, enabled)
+		const bytes = catalogBytes(name, enabled, server.kind)
 		if (total + bytes > MAX_TOOL_CATALOG_BYTES) {
 			return {
 				...server,
@@ -135,20 +141,21 @@ export interface McpRegistered {
 	readonly tool: McpToolDescriptor
 	readonly names: ToolNames
 	readonly permission: Permission
+	readonly authorization?: ToolAuthorization | null
 }
 
 export const mcpRegistry = (
-	servers: ReadonlyArray<{ readonly binding: McpServerBinding; readonly tools: McpServerTools }>,
+	servers: ReadonlyArray<McpServerEntry>,
 	agentTools: ReadonlyArray<AgentTool> = [],
 ) => {
-	const offered = servers.flatMap(({ binding, tools }) => {
+	const offered = servers.flatMap(({ binding, tools, authorization }) => {
 		if (tools.status !== "listed") {
 			return []
 		}
 		const prefix = mcpToolPrefix(binding.name)
 		return tools.tools.flatMap((tool) => {
 			const permission = mcpPermission(agentTools, binding.name, tool)
-			return permission === null ? [] : [{ binding, tool, prefix, permission }]
+			return permission === null ? [] : [{ binding, tool, prefix, permission, authorization }]
 		})
 	})
 	const offeredAs = new Map<string, Map<string, (typeof offered)[number]>>()
@@ -173,10 +180,11 @@ export const mcpRegistry = (
 				tool: entry.tool,
 				names,
 				permission: entry.permission,
+				...(entry.authorization === undefined ? {} : { authorization: entry.authorization }),
 			})
 		}
 	}
-	const toolOf: McpToolOf = (name) => {
+	const toolOf = (name: string) => {
 		const registered = byName.get(name)
 		return registered === undefined
 			? undefined
@@ -184,6 +192,9 @@ export const mcpRegistry = (
 					server: registered.binding.name,
 					tool: registered.names.public,
 					permission: registered.permission,
+					...(registered.authorization === undefined
+						? {}
+						: { authorization: registered.authorization }),
 				}
 	}
 	return { byName, toolOf }
@@ -198,6 +209,7 @@ export type McpDispatch = (
 	tool: McpToolDescriptor,
 	args: Schema.JsonObject,
 	signal: AbortSignal | undefined,
+	authorization?: ToolAuthorization | null,
 ) => Promise<McpCallOutcome>
 
 export interface McpResultWorkspace {
@@ -215,12 +227,12 @@ export const mcpExtension = (
 	tools: McpServerTools,
 	registry: McpRegistry,
 	dispatch: McpDispatch,
-	kind = "MCP server",
+	kind: McpServerKind = "MCP server",
 	workspace?: McpResultWorkspace,
 ): Extension => {
 	const { host } = new URL(binding.url)
 	const registrations: Array<ToolRegistration> = []
-	for (const [name, { binding: owner, tool }] of registry.byName) {
+	for (const [name, { binding: owner, tool, permission }] of registry.byName) {
 		if (owner.name !== binding.name) {
 			continue
 		}
@@ -229,13 +241,28 @@ export const mcpExtension = (
 			name,
 			description,
 			parameters,
-			...(outputSchema === undefined ? {} : { structuredOutputSchema: outputSchema }),
+			...(outputSchema === undefined
+				? {}
+				: {
+						structuredOutputSchema: outputSchema,
+						...(kind === "HTTP API" ? { structuredOutputOptional: true } : {}),
+					}),
 			deferred: true,
 			outputLimits: MODEL_TEXT_LIMITS,
 			execute: async (args, api, context) => {
 				const turn = workspace?.admittedTurn()
 				const signal = context.abortSignal
-				const outcome = await dispatch(binding, tool, isJsonObject(args) ? args : {}, signal)
+				const approved =
+					permission === "ask" && binding.credential_id !== null
+						? (actionAuthorization(await api.memo(ACTION_MEMO, context)) ?? null)
+						: undefined
+				const outcome = await dispatch(
+					binding,
+					tool,
+					isJsonObject(args) ? args : {},
+					signal,
+					...(approved === undefined ? [] : [approved]),
+				)
 				if (!outcome.ok) {
 					return { output: [{ type: "text" as const, text: outcome.message }], isError: true }
 				}
