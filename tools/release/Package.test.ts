@@ -1339,6 +1339,9 @@ it(
 		})
 		const dashboardRequests: Array<{ method: string; path: string; body: unknown }> = []
 		let trackDashboard = false
+		let directStreamsOpened = 0
+		let directStreamsClosed = 0
+		const directStreamClosed = Promise.withResolvers<void>()
 		let publicationCase: { readonly replace: boolean } | undefined
 		const revocations: Array<Awaited<ReturnType<typeof revokeDocumentedAddress>>["revocation"]> = []
 		const exercise = async (url: string) => {
@@ -1558,6 +1561,22 @@ it(
 		}
 		const forward = async (request: Request, apiFetch: (request: Request) => Promise<Response>) => {
 			const route = new URL(request.url)
+			if (route.pathname === "/__fixture/direct-event-stream") {
+				await directStreamClosed.promise
+				return Response.json({ opened: directStreamsOpened, closed: directStreamsClosed })
+			}
+			if (request.headers.get("x-checkfu-fixture") === "direct-event-stream") {
+				expect(route.pathname).toMatch(/^\/v1\/sessions\/sess_[^/]+\/events\/stream$/u)
+				directStreamsOpened += 1
+				request.signal.addEventListener(
+					"abort",
+					() => {
+						directStreamsClosed += 1
+						directStreamClosed.resolve()
+					},
+					{ once: true },
+				)
+			}
 			if (trackDashboard) {
 				dashboardRequests.push({
 					method: request.method,
@@ -1581,5 +1600,7 @@ it(
 			return result
 		}
 		await withTestApi(exercise, forward)
+		expect(directStreamsOpened).toBe(1)
+		expect(directStreamsClosed).toBe(1)
 	},
 )
