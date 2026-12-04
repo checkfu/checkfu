@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Checkfu } from "@checkfu/sdk"
@@ -591,7 +591,7 @@ it.skipIf(!required && !chrome)(
 						fetch: apiFetch,
 					})
 					const filename = "review/Café summary.txt"
-					const first = "Draft summary\nTotal: 24\n"
+					const first = `Draft summary\nTotal: 24\nReference: ${"1234567890".repeat(16)}\n`
 					const last = "Approved summary\nTotal: 37\n"
 					const files = Array.from({ length: 32 }, (_, index) => ({
 						path: `drafts/iteration-${index}/Café summary.txt`,
@@ -618,7 +618,7 @@ it.skipIf(!required && !chrome)(
 						const pinned = `${path}?${new URLSearchParams({ version: "1", path: filename })}`
 						await withDashboard(apiFetch, (origin) =>
 							withChrome(chrome, async (browser) => {
-								const { send, evaluate } = browser
+								const { send, evaluate, onDownloadProgress } = browser
 								const viewport = (width: number) =>
 									send("Emulation.setDeviceMetricsOverride", {
 										width,
@@ -754,6 +754,50 @@ it.skipIf(!required && !chrome)(
 								const narrow = await layout()
 								expect(narrow.previewTop).toBeGreaterThanOrEqual(narrow.listBottom)
 								expect(narrow.fits).toBe(true)
+								const controls = await evaluate<{
+									visible: boolean
+									scrolls: boolean
+									x: number
+									y: number
+								}>(`(() => {
+									const pane = document.querySelector(${JSON.stringify(preview)});
+									const link = pane.querySelector('a[download]');
+									const text = pane.querySelector('pre');
+									link.scrollIntoView({ block: 'center', inline: 'nearest' });
+									text.scrollLeft = text.scrollWidth;
+									const bounds = link.getBoundingClientRect();
+									const x = (bounds.left + bounds.right) / 2;
+									const y = (bounds.top + bounds.bottom) / 2;
+									return {
+										visible: bounds.left >= 0 && bounds.right <= innerWidth &&
+											link.contains(document.elementFromPoint(x, y)),
+										scrolls: text.scrollLeft > 0 && text.getBoundingClientRect().right <= innerWidth,
+										x, y,
+									};
+								})()`)
+								expect(controls.visible, "the full Download control is reachable").toBe(true)
+								expect(controls.scrolls, "the long line scrolls inside the preview").toBe(true)
+								const downloads = await mkdtemp(join(tmpdir(), "artifact-preview-download-"))
+								let downloaded = false
+								const stopDownload = onDownloadProgress(({ state }) => {
+									downloaded ||= state === "completed"
+								})
+								try {
+									await send("Browser.setDownloadBehavior", {
+										behavior: "allow",
+										downloadPath: downloads,
+										eventsEnabled: true,
+									})
+									const { x, y } = controls
+									const pointer = { x, y, button: "left", clickCount: 1 }
+									await send("Input.dispatchMouseEvent", { type: "mousePressed", ...pointer })
+									await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...pointer })
+									await until(() => downloaded, "the pinned version downloaded in Chrome")
+									expect(await readFile(join(downloads, "Café summary.txt"), "utf8")).toBe(first)
+								} finally {
+									stopDownload()
+									await rm(downloads, { recursive: true, force: true })
+								}
 								await send("Page.reload")
 								await readPreview(first)
 								expect(await location()).toEqual({ path, version: "1", file: filename })
