@@ -157,7 +157,7 @@ To use OpenRouter with the DeepSeek harness, set `OPENROUTER_API_KEY` on the ser
 
 | Layer | Packages | Role |
 | :--- | :--- | :--- |
-| **Harnesses** | [`@checkfu/cloudflare-harnesses`](https://www.npmjs.com/package/@checkfu/cloudflare-harnesses) | Runs agent turns and tool pauses across Durable Objects, containers, and custom endpoints. |
+| **Harnesses** | [`@checkfu/harnesses`](https://www.npmjs.com/package/@checkfu/harnesses) | Runs agent turns and tool pauses across Durable Objects, containers, and custom endpoints. |
 | **Alchemy** | `alchemy`, `@alchemy.run/cloudflare`, `@alchemy.run/domain` | Infrastructure in `alchemy.run.ts` (no `wrangler.toml`) and event-sourced domain logic proved with **Z3**. |
 | **Effect & Forge** | `effect`, `@cloudflare/forge` | Single `CheckfuApi` schema generating `openapi.json`, `@checkfu/sdk`, the CLI, and the MCP server. |
 | **Cloudflare** | `@cloudflare/computer`, Durable Objects, D1, R2 | Per-session filesystems, Linux shells, Vault connections, and webhooks in Durable Objects; D1 lists; R2 bytes. |

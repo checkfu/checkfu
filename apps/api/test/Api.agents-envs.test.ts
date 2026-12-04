@@ -8,7 +8,7 @@ import { OutputsUnsaved } from "@checkfu/domain/Session/OutputsSaver.external"
 import { SessionInputsUnresolved } from "@checkfu/domain/Automation/SessionInputs.external"
 import * as Domain from "@alchemy.run/domain"
 import * as DurableObjects from "@alchemy.run/domain/DurableObjects"
-import { MAX_MODEL_ID_LENGTH } from "@checkfu/cloudflare-harnesses/internal/Providers/Catalog"
+import { MAX_MODEL_ID_LENGTH } from "@checkfu/harnesses/internal/Providers/Catalog"
 import { Agent } from "@checkfu/domain/Agent/Agent.aggregate"
 import { AgentId } from "@checkfu/domain/Agent/Agent.id"
 import { AgentVersionId } from "@checkfu/domain/Agent/AgentVersion.id"
@@ -108,7 +108,7 @@ import { HarnessCallFailed, HarnessLimits } from "../src/HarnessCall.ts"
 import {
 	recoverPiDurableTurn,
 	runPiDurableTurn,
-} from "@checkfu/cloudflare-harnesses/internal/Pi/PiDurableEngine"
+} from "@checkfu/harnesses/internal/Pi/PiDurableEngine"
 import {
 	AUTH_HEADERS,
 	extractLastUserText,

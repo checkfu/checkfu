@@ -1,4 +1,4 @@
-import { makeModelUsageRecorder } from "@checkfu/cloudflare-harnesses/usage"
+import { makeModelUsageRecorder } from "@checkfu/harnesses/usage"
 import * as Effect from "effect/Effect"
 import type { ApiShape } from "../Api.ts"
 

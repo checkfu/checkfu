@@ -4,12 +4,8 @@ import {
 	TurnInterrupted,
 	PublishedTurn,
 	truncateText,
-} from "@checkfu/cloudflare-harnesses/session-protocol"
-export {
-	ModelStopReason,
-	TurnFailed,
-	TurnInterrupted,
-} from "@checkfu/cloudflare-harnesses/session-protocol"
+} from "@checkfu/harnesses/session-protocol"
+export { ModelStopReason, TurnFailed, TurnInterrupted } from "@checkfu/harnesses/session-protocol"
 import * as Domain from "@alchemy.run/domain"
 import * as Cause from "effect/Cause"
 import * as Effect from "effect/Effect"

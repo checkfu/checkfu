@@ -8,8 +8,8 @@ import {
 	isJsonArray,
 	isJsonObject,
 	isSchemaObject,
-} from "@checkfu/cloudflare-harnesses/openapi"
-import type { OpenApiLimits } from "@checkfu/cloudflare-harnesses/openapi"
+} from "@checkfu/harnesses/openapi"
+import type { OpenApiLimits } from "@checkfu/harnesses/openapi"
 
 export interface OpenApiDocument {
 	readonly root: Schema.JsonObject

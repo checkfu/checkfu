@@ -3,11 +3,11 @@ import type { TurnToken } from "../Workspace/WorkspaceShapes.ts"
 import type { WorkspaceToolCall, WorkspaceToolResult } from "../Workspace/WorkspaceTools.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type * as Stream from "effect/Stream"
-import type { PreviewPacket } from "@checkfu/cloudflare-harnesses/session-protocol"
+import type { PreviewPacket } from "@checkfu/harnesses/session-protocol"
 import type * as Effect from "effect/Effect"
 import type { SessionHostCalls } from "./SessionHostCalls.ts"
-import type { McpListOutcome, VaultMcpRemote } from "@checkfu/cloudflare-harnesses/mcp"
-import type { ToolResultFile } from "@checkfu/cloudflare-harnesses/workspace"
+import type { McpListOutcome, VaultMcpRemote } from "@checkfu/harnesses/mcp"
+import type { ToolResultFile } from "@checkfu/harnesses/workspace"
 
 export const TURN_CODE_UPDATE_STRATEGY = {
 	mode: "deferred",

@@ -12,17 +12,17 @@ import {
 	providerRequiredSecretEnvs,
 	shouldBindCloudflareAiGateway,
 	PI_DEFAULT_COMPACTION_MIN_CONTEXT_WINDOW,
-} from "@checkfu/cloudflare-harnesses/providers"
+} from "@checkfu/harnesses/providers"
 import type {
 	CloudflareAiBindingLike,
 	ProviderRuntimeConfig,
 	ProviderSpec,
-} from "@checkfu/cloudflare-harnesses/providers"
+} from "@checkfu/harnesses/providers"
 import {
 	createNoRedirectProviderFetch,
 	createProviderModels,
 	parseLoopbackBaseUrl as parseProviderLoopbackBaseUrl,
-} from "@checkfu/cloudflare-harnesses/provider-runtime"
+} from "@checkfu/harnesses/provider-runtime"
 import type { MutableModels } from "@earendil-works/pi-ai/models"
 import { AlchemyContext } from "alchemy/AlchemyContext"
 import * as Output from "alchemy/Output"

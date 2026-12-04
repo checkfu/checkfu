@@ -15,11 +15,11 @@ import {
 	previewOpenApiToolset,
 } from "../src/Http/OpenApiTools.ts"
 import { CustomToolFaults, OpenApiImporter } from "../src/Http/ToolSchemas.ts"
-import { requestOf } from "@checkfu/cloudflare-harnesses/internal/OpenApi/OpenApiCall"
+import { requestOf } from "@checkfu/harnesses/internal/OpenApi/OpenApiCall"
 import { importOpenApi } from "../src/OpenApi/OpenApiImport.ts"
-import { buildRequest } from "@checkfu/cloudflare-harnesses/internal/OpenApi/OpenApiRequest"
-import { publicDocumentHost } from "@checkfu/cloudflare-harnesses/internal/OpenApi/OpenApiUrl"
-import { customToolFaults } from "@checkfu/cloudflare-harnesses/internal/Pi/PiToolSchema"
+import { buildRequest } from "@checkfu/harnesses/internal/OpenApi/OpenApiRequest"
+import { publicDocumentHost } from "@checkfu/harnesses/internal/OpenApi/OpenApiUrl"
+import { customToolFaults } from "@checkfu/harnesses/internal/Pi/PiToolSchema"
 
 const billing = (parameterSchema: Schema.JsonObject = { type: "string" }): Schema.JsonObject => ({
 	openapi: "3.1.0",

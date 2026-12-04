@@ -1,4 +1,4 @@
-import { ToolInput } from "@checkfu/cloudflare-harnesses/session-protocol"
+import { ToolInput } from "@checkfu/harnesses/session-protocol"
 export {
 	ModelReplyBlockLengths,
 	MAX_TOOL_INPUT_JSON_LENGTH,
@@ -12,7 +12,7 @@ export {
 	ToolResult,
 	ToolEvent,
 	Unattended,
-} from "@checkfu/cloudflare-harnesses/session-protocol"
+} from "@checkfu/harnesses/session-protocol"
 import { McpServerName, ResourceId, TextBlock, ToolRejection } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 

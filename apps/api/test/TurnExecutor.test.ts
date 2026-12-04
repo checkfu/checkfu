@@ -5,7 +5,7 @@ import * as TestClock from "effect/testing/TestClock"
 import { vi } from "vitest"
 import type { HarnessTurnWorker } from "../src/Harness/AlternateHarness.ts"
 import { makeTurnExecutor } from "../src/Harness/TurnExecutor.ts"
-import type { HarnessTurnOutcome } from "@checkfu/cloudflare-harnesses/session-protocol"
+import type { HarnessTurnOutcome } from "@checkfu/harnesses/session-protocol"
 
 const call = {
 	tool_use_id: "tu_1_1",

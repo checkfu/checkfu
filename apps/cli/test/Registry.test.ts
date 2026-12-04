@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { harnessContainerImage } from "@checkfu/cloudflare-harnesses/container-image"
+import { harnessContainerImage } from "@checkfu/harnesses/container-image"
 import { createHash } from "node:crypto"
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"

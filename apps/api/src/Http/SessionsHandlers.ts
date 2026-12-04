@@ -12,10 +12,10 @@ import {
 	resolveHarnessModel,
 	supportsHarnessModel,
 	MAX_MODEL_ID_LENGTH,
-} from "@checkfu/cloudflare-harnesses/providers"
+} from "@checkfu/harnesses/providers"
 import { customHarnessEnabled } from "../Harness/CustomHarnessDeployment.ts"
 import { configuredApiCustomProviders, resolveCatalogModel } from "../Pi/PiCatalog.ts"
-import { conversationName } from "@checkfu/cloudflare-harnesses/session-protocol"
+import { conversationName } from "@checkfu/harnesses/session-protocol"
 import { relativeFileMountPath } from "@checkfu/sdk/PathSegment"
 import { ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import type { SessionEventType, TextBlock } from "@checkfu/sdk/Schemas"

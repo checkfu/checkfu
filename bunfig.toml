@@ -1,4 +1,4 @@
 [install]
 minimumReleaseAge = 86400
 # Checkfu releases are pinned exactly and can be tested as soon as they are published.
-minimumReleaseAgeExcludes = ["@checkfu/cloudflare-harnesses", "@checkfu/deepseek-durable-objects"]
+minimumReleaseAgeExcludes = ["@checkfu/harnesses", "@checkfu/deepseek-durable-objects"]

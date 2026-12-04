@@ -11,13 +11,13 @@ import {
 	loadToolSurface,
 	scriptOutputEnv,
 	withScriptBounds,
-} from "@checkfu/cloudflare-harnesses/internal/Pi/Codemode"
-import { SCRIPT_LIMITS } from "@checkfu/cloudflare-harnesses/internal/Workspace/CodeModeLimits"
+} from "@checkfu/harnesses/internal/Pi/Codemode"
+import { SCRIPT_LIMITS } from "@checkfu/harnesses/internal/Workspace/CodeModeLimits"
 import type {
 	ScriptDeadline,
 	ScriptLimits,
-} from "@checkfu/cloudflare-harnesses/internal/Workspace/CodeModeLimits"
-import { createCheckfuRegistry } from "@checkfu/cloudflare-harnesses/internal/Pi/PiRefusals"
+} from "@checkfu/harnesses/internal/Workspace/CodeModeLimits"
+import { createCheckfuRegistry } from "@checkfu/harnesses/internal/Pi/PiRefusals"
 import {
 	AUTH_HEADERS,
 	createIdleSession,
@@ -27,7 +27,7 @@ import {
 	sendRequest,
 } from "./helpers/ApiHarness.ts"
 import { storedWrites } from "./helpers/InMemoryPiBackend.ts"
-import { STORAGE_ROW_BYTES } from "@checkfu/cloudflare-harnesses/internal/Pi/PiResultBounds"
+import { STORAGE_ROW_BYTES } from "@checkfu/harnesses/internal/Pi/PiResultBounds"
 
 const lookup: Extension = {
 	name: "probe",

@@ -30,11 +30,11 @@ import { HarnessCallFailed } from "../src/HarnessCall.ts"
 import { idempotentCommandId } from "../src/Http/HttpHelpers.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { TurnExecutor } from "../src/Harness/TurnExecutor.ts"
-import { conversationName } from "@checkfu/cloudflare-harnesses/internal/Harness/RuntimeConversation"
+import { conversationName } from "@checkfu/harnesses/internal/Harness/RuntimeConversation"
 import {
 	MAX_PUBLIC_TOOL_NAME_LENGTH,
 	assignToolNames,
-} from "@checkfu/cloudflare-harnesses/internal/Pi/PiToolNames"
+} from "@checkfu/harnesses/internal/Pi/PiToolNames"
 import {
 	AUTH_HEADERS,
 	TEST_API_KEY,

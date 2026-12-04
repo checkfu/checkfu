@@ -2,13 +2,13 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 import { SessionId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
-import { makeAlternateTurns } from "@checkfu/cloudflare-harnesses/internal/Harness/AlternateTurns"
-import { makeHarnessUsageReceipts } from "@checkfu/cloudflare-harnesses/internal/Harness/HarnessUsageReceipts"
-import { interruptedTurn } from "@checkfu/cloudflare-harnesses/internal/Harness/HarnessTurn"
-import { cancelOpenCodeOperation } from "@checkfu/cloudflare-harnesses/internal/Harness/OpenCodeToolPauses"
-import { unknownRequest } from "@checkfu/cloudflare-harnesses/internal/Harness/ProviderUsageReceipts"
-import type { HarnessTurnRequest } from "@checkfu/cloudflare-harnesses/internal/Harness/TurnContract"
-import type { SettleUsageInput } from "@checkfu/cloudflare-harnesses/internal/Pi/ModelUsageCalls"
+import { makeAlternateTurns } from "@checkfu/harnesses/internal/Harness/AlternateTurns"
+import { makeHarnessUsageReceipts } from "@checkfu/harnesses/internal/Harness/HarnessUsageReceipts"
+import { interruptedTurn } from "@checkfu/harnesses/internal/Harness/HarnessTurn"
+import { cancelOpenCodeOperation } from "@checkfu/harnesses/internal/Harness/OpenCodeToolPauses"
+import { unknownRequest } from "@checkfu/harnesses/internal/Harness/ProviderUsageReceipts"
+import type { HarnessTurnRequest } from "@checkfu/harnesses/internal/Harness/TurnContract"
+import type { SettleUsageInput } from "@checkfu/harnesses/internal/Pi/ModelUsageCalls"
 
 export const OpenCodeReceiptCase = Schema.Literals([
 	"cold",
@@ -37,8 +37,7 @@ export class OpenCodeReceiptProbe extends Cloudflare.DurableObject<OpenCodeRecei
 		Effect.promise(async () => {
 			const { Lifecycle, LifecycleCapability } = await import("agents/lifecycle")
 			const { ROOT_SESSION } = await import("agents/harness/opencode")
-			const { openOpenCode } =
-				await import("@checkfu/cloudflare-harnesses/internal/Harness/OpenCode")
+			const { openOpenCode } = await import("@checkfu/harnesses/internal/Harness/OpenCode")
 			// Recreate the jobs left by a previous SDK invocation.
 			class PriorOpenCodeJobs extends LifecycleCapability {
 				constructor() {

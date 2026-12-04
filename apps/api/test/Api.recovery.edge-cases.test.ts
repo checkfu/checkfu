@@ -24,7 +24,7 @@ import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	recoverPiDurableTurn,
 	runPiDurableTurn,
-} from "@checkfu/cloudflare-harnesses/internal/Pi/PiDurableEngine"
+} from "@checkfu/harnesses/internal/Pi/PiDurableEngine"
 import {
 	AgentVersionLookupTimeout,
 	HarnessTurnTimeout,

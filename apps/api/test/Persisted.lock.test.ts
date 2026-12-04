@@ -14,7 +14,7 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { ArtifactLinkClaims, linkKey, signLink } from "../src/Content/ArtifactLink.ts"
 import { createPiModels } from "../src/Pi/PiModels.ts"
-import { harnessStorageManifest } from "@checkfu/cloudflare-harnesses/storage-manifest"
+import { harnessStorageManifest } from "@checkfu/harnesses/storage-manifest"
 import { createInMemoryPiDurableBackend } from "./helpers/InMemoryPiBackend.ts"
 import {
 	PersistedServicesLive,

@@ -2,7 +2,7 @@ import {
 	DEFAULT_ANTHROPIC_BASE_URL,
 	DEFAULT_OPENAI_BASE_URL,
 	DEFAULT_OPENROUTER_BASE_URL,
-} from "@checkfu/cloudflare-harnesses/providers"
+} from "@checkfu/harnesses/providers"
 import { BEARER_SEND, TOKEN_PLACEHOLDER } from "@checkfu/sdk/CredentialTarget"
 import { ProviderCredential } from "@checkfu/sdk/Schemas"
 import type {

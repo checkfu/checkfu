@@ -11,13 +11,10 @@ import fc from "fast-check"
 import {
 	readTurnToolEvents,
 	runPiDurableTurn,
-} from "@checkfu/cloudflare-harnesses/internal/Pi/PiDurableEngine"
-import { createCheckfuRegistry } from "@checkfu/cloudflare-harnesses/internal/Pi/PiRefusals"
-import {
-	STORAGE_ROW_BYTES,
-	serializedBytes,
-} from "@checkfu/cloudflare-harnesses/internal/Pi/PiResultBounds"
-import type { HarnessTurnRequest } from "@checkfu/cloudflare-harnesses/internal/Harness/TurnContract"
+} from "@checkfu/harnesses/internal/Pi/PiDurableEngine"
+import { createCheckfuRegistry } from "@checkfu/harnesses/internal/Pi/PiRefusals"
+import { STORAGE_ROW_BYTES, serializedBytes } from "@checkfu/harnesses/internal/Pi/PiResultBounds"
+import type { HarnessTurnRequest } from "@checkfu/harnesses/internal/Harness/TurnContract"
 import { makeAssistantReply, makeScriptedPiModels } from "./helpers/ApiHarness.ts"
 import { createInMemoryPiDurableBackend, storedWrites } from "./helpers/InMemoryPiBackend.ts"
 

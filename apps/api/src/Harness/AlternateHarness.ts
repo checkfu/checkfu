@@ -1,5 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import type { HarnessSession } from "@checkfu/cloudflare-harnesses"
+import type { HarnessSession } from "@checkfu/harnesses"
 
 export type HarnessTurnWorker = {
 	readonly [Method in Exclude<keyof HarnessSession, "alarm" | "watchPreviews">]: (

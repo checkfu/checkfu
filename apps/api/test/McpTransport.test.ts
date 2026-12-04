@@ -12,17 +12,11 @@ import {
 	MAX_TOOL_LIST_BYTES,
 	mcpExtension,
 	mcpRegistry,
-} from "@checkfu/cloudflare-harnesses/internal/Pi/PiMcp"
-import { MODEL_TEXT_LIMITS } from "@checkfu/cloudflare-harnesses/internal/Pi/PiToolText"
-import {
-	connectMcp,
-	describeMcpFailure,
-} from "@checkfu/cloudflare-harnesses/internal/Pi/PiMcpClient"
-import { makeSessionMcp, vaultsOver } from "@checkfu/cloudflare-harnesses/internal/Pi/PiMcpSession"
-import type {
-	SessionMcp,
-	SessionVaults,
-} from "@checkfu/cloudflare-harnesses/internal/Pi/PiMcpSession"
+} from "@checkfu/harnesses/internal/Pi/PiMcp"
+import { MODEL_TEXT_LIMITS } from "@checkfu/harnesses/internal/Pi/PiToolText"
+import { connectMcp, describeMcpFailure } from "@checkfu/harnesses/internal/Pi/PiMcpClient"
+import { makeSessionMcp, vaultsOver } from "@checkfu/harnesses/internal/Pi/PiMcpSession"
+import type { SessionMcp, SessionVaults } from "@checkfu/harnesses/internal/Pi/PiMcpSession"
 import {
 	MAX_MCP_RESPONSE_BYTES,
 	MCP_CREDENTIAL_EMPTY,
@@ -33,8 +27,8 @@ import {
 	McpListOutcome,
 	mcpCallScope,
 	NO_CREDENTIAL,
-} from "@checkfu/cloudflare-harnesses/internal/Pi/PiMcpTypes"
-import type { McpToolDescriptor } from "@checkfu/cloudflare-harnesses/internal/Pi/PiMcpTypes"
+} from "@checkfu/harnesses/internal/Pi/PiMcpTypes"
+import type { McpToolDescriptor } from "@checkfu/harnesses/internal/Pi/PiMcpTypes"
 import { startFakeMcpServer } from "./workerd/FakeMcpServer.ts"
 import { exactToken, makeCustodyDatabase } from "./helpers/CustodyDatabase.ts"
 import { startScriptedMcpServer } from "./workerd/ScriptedMcpServer.ts"

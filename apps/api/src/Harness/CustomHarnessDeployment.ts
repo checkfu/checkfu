@@ -1,7 +1,7 @@
 import {
 	isCustomHarnessToken,
 	parseCustomHarnessEndpoint,
-} from "@checkfu/cloudflare-harnesses/custom-harness/endpoint"
+} from "@checkfu/harnesses/custom-harness/endpoint"
 import { AlchemyContext } from "alchemy/AlchemyContext"
 import { Stage } from "alchemy/Stage"
 import * as Config from "effect/Config"

@@ -102,9 +102,9 @@ import {
 import { SessionPreviewSource } from "../src/Http/SessionPreviewSource.ts"
 import { serializeSessionEvent } from "../src/Http/SessionsHandlers.ts"
 import type { DomainSessionEvent } from "../src/Http/SessionsHandlers.ts"
-import { makeTurnPreviews } from "@checkfu/cloudflare-harnesses/internal/Harness/TurnPreviews"
-import { conversationName } from "@checkfu/cloudflare-harnesses/session-protocol"
-import type { PreviewPacket } from "@checkfu/cloudflare-harnesses/session-protocol"
+import { makeTurnPreviews } from "@checkfu/harnesses/internal/Harness/TurnPreviews"
+import { conversationName } from "@checkfu/harnesses/session-protocol"
+import type { PreviewPacket } from "@checkfu/harnesses/session-protocol"
 import { segmentKey } from "@checkfu/domain/Session/RunTurn.saga"
 import {
 	AUTH_HEADERS,
