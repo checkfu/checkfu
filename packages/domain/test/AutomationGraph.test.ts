@@ -170,6 +170,22 @@ describe("automation graph", () => {
 		expect(Option.getOrNull(decodeGraph(encodeGraph(gated)))).toEqual(gated)
 	})
 
+	it.effect("only follows a graph step declared in the workflow", () =>
+		Effect.gen(function* () {
+			const context = () => issue
+			const ask = () => Effect.die("An absent step cannot ask a question.")
+			const missing = yield* walkGraph({ ...DEFAULT_GRAPH, start: "constructor" }, context, ask)
+			expect(missing).toMatchObject({ kind: "failed", error_type: "graph_unusable", steps: [] })
+
+			const declared = { start: "constructor", nodes: { constructor: { type: "end" as const } } }
+			const finished = yield* walkGraph(declared, context, ask)
+			expect(finished).toEqual({
+				kind: "completed",
+				steps: [{ node: "constructor", type: "end", exit: null }],
+			})
+		}),
+	)
+
 	it("renders references to the delivery, and leaves a missing one empty", () => {
 		expect(renderTemplate("{{trigger.source}}/{{ trigger.event }}", issue)).toBe(
 			"github/issues.opened",

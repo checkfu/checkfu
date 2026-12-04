@@ -1191,7 +1191,9 @@ export const walkGraph = <R>(
 			visit = (visits.get(id) ?? 0) + 1
 			visits.set(id, visit)
 			const activity = nodeVisitKey(id, visit)
-			const node: AutomationNode | undefined = graph.nodes[id]
+			const node: AutomationNode | undefined = Object.hasOwn(graph.nodes, id)
+				? graph.nodes[id]
+				: undefined
 			if (node === undefined) {
 				break
 			}
