@@ -1396,11 +1396,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		feature: "saved-file-search",
 		group: "browser",
 		file: suite.browserFiles,
-		promise:
-			"Find a saved File in the Files tab, preview and download it, and use it in a new Session",
+		promise: "Find, preview and download a saved File, then use it and reopen it from a Session",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome with production dashboard and HTTP handlers. The File is outside the first page. Chrome verifies focused details, wide and narrow layout, original preview and download bytes, and browser Back. An independent Session read verifies the reused ID.",
+			"Chrome with production dashboard and HTTP handlers. The File is outside the first page. Chrome verifies focused details, wide and narrow layout, original preview and download bytes, and browser Back. The Session's mounted path opens the exact File even with a newer upload of the same name. Independent SDK reads verify the mounted ID and both uploads.",
 	},
 	{
 		id: "browser-file-library-upload",
