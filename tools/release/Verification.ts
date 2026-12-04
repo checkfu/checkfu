@@ -1285,10 +1285,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browserRepositorySetup,
 		promise:
-			"Paste a standard GitHub URL and save the intended checkout in a Session and an Automation",
+			"Paste repository links, save the intended branch or commit, and clear a token when switching repositories",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome corrects an invalid branch, repository subpage and mount path before saving a clone URL and a URL with a trailing slash. The HTTP requests and independent reads agree on the canonical repository, branch and mount directory.",
+			"Chrome corrects an invalid branch, subpage and mount path, and recognizes full-SHA commit and file links. The private token survives a paste for the same repository and is absent from the write for a different repository. Independent reads verify the saved repository and checkout.",
 		notApplicable: "Live field feedback and correction within the form are dashboard behavior",
 	},
 	{
@@ -2162,7 +2162,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Author a DeepSeek Automation with a selected Environment, read-only Artifact, and writable Memory, answer its paused tool, and read the saved Artifact in the dashboard",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome selects the Environment, authors the mounts and tool policy, follows the run, submits the tool result, and opens the saved file preview. Workerd executes the setup script and independent API reads confirm the saved Memory and Artifact.",
+			"Chrome pastes the repository permalink, selects the Environment, authors the mounts and tool policy, follows the run, replies to the paused tool, and opens the saved file. Workerd reads the pinned Git revision after the default branch moves. Independent API reads confirm the checkout, Memory and Artifact.",
 	},
 	{
 		id: "browser-agent-export-cli",

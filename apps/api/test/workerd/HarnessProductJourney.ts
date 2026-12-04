@@ -80,8 +80,8 @@ const artifactText =
 		customText,
 	].join("\n") + "\n"
 
-export const productJourneyMountDescriptions = [
-	`- /workspace/parity-input: https://github.com/${productJourneyRepo} (default branch, read-only: pushing is refused)`,
+export const productJourneyMountDescriptions = (repositoryCheckout = "default branch") => [
+	`- /workspace/parity-input: https://github.com/${productJourneyRepo} (${repositoryCheckout}, read-only: pushing is refused)`,
 	"- /mnt/skills/handoff/SKILL.md: handoff. Build a handoff.",
 	`- /mnt/session/uploads/source.txt (${Buffer.byteLength(productJourneyFileText)} bytes)`,
 	"- /mnt/memory/handoff-notes (read and write): Handoff Notes.",

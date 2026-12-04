@@ -44,11 +44,15 @@ export const aliasOf = (name: string) => /^(?:mcp__checkfu__)?cf\d+_(.*)$/u.exec
 export const modelToolName = (body: string, canonical: string, native: boolean) =>
 	declaredTools(body).tools?.find(({ name }) => (native ? aliasOf(name) : name) === canonical)?.name
 
-const missingHandoffContext = (instructions: string, mounts = instructions) => {
+const missingHandoffContext = (
+	instructions: string,
+	mounts = instructions,
+	repositoryCheckout?: string,
+) => {
 	if (!instructions.includes(productJourneyInstructions)) {
 		return "The provider request was missing the handoff Agent instructions."
 	}
-	const missingMount = productJourneyMountDescriptions.find(
+	const missingMount = productJourneyMountDescriptions(repositoryCheckout).find(
 		(description) => !mounts.includes(description),
 	)
 	return missingMount === undefined
@@ -56,10 +60,16 @@ const missingHandoffContext = (instructions: string, mounts = instructions) => {
 		: `The provider request was missing this mount description: ${missingMount}`
 }
 
-export const productModelAnswer = (body: string, native = false, prompt?: string) => {
+export const productModelAnswer = (
+	body: string,
+	native = false,
+	prompt?: string,
+	repositoryCheckout?: string,
+) => {
 	const { messages, system } = decodeProductResults(body)
 	if (prompt === undefined || prompt === productJourneyPrompt) {
-		const missing = missingHandoffContext(modelResultText(system))
+		const instructions = modelResultText(system)
+		const missing = missingHandoffContext(instructions, instructions, repositoryCheckout)
 		if (missing !== undefined) {
 			return { text: missing }
 		}
