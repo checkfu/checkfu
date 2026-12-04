@@ -1334,7 +1334,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Find a Memory beyond the first page, keep an existing draft, and create a note in the selected folder",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome with production HTTP handlers and the Memory index. The folder includes nested entries and excludes a similarly named sibling. Chrome keeps an existing draft and uses the folder path for a fresh note. An independent SDK verifies the exact new path and content, and the breadcrumb restores the folder.",
+			"Chrome with production HTTP handlers and the Memory index. New memory moves keyboard focus to the editor below the list. Filtering includes nested entries, excludes a similarly named sibling, and keeps an existing draft. An independent SDK verifies the new note's path and content after it is created in the selected folder.",
 		notApplicable:
 			"This journey covers the dashboard filter, editor draft, and breadcrumb behavior",
 	},

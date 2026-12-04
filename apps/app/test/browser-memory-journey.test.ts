@@ -203,6 +203,17 @@ it.skipIf(!required && !chrome)(
 								await follow(name)
 								await hasText("/archive/000.md")
 								expect(await evaluate<string>("document.body.innerText")).not.toContain(notePath)
+								await click("New memory")
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+										const input = document.getElementById('memory-path');
+										if (!input || document.activeElement !== input) return false;
+										const bounds = input.getBoundingClientRect();
+										return bounds.top >= 0 && bounds.bottom <= innerHeight;
+									})()`),
+									"New memory to focus the editor below the results",
+								)
 								await fill("memory-path", "/notes/draft.md")
 								await fill("memory-content", "Unsaved working notes")
 								await fill("memory-folder", "../notes")
@@ -272,7 +283,11 @@ it.skipIf(!required && !chrome)(
 									await evaluate<boolean>(`document.getElementById('memory-path').getAttribute('aria-invalid') !== 'true' &&
 									[...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Add memory' && button.disabled)`),
 								).toBe(true)
-								await evaluate('document.getElementById("memory-path").focus()')
+								await click("New memory")
+								await until(
+									() => evaluate<boolean>("document.activeElement?.id === 'memory-path'"),
+									"focus on the path in the selected folder",
+								)
 								await send("Input.dispatchKeyEvent", {
 									type: "keyDown",
 									key: "End",

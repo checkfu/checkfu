@@ -231,6 +231,7 @@ const MemoryMessage = UiSchema.TaggedEnum({
 	ClearedFolder: {},
 	ChangedPath: { path: Schema.String },
 	ChangedContent: { text: Schema.String },
+	ClickedNewMemory: {},
 	SubmittedNewMemory: {},
 	ClickedArchive: {},
 	SubmittedEdit: {},
@@ -378,6 +379,7 @@ const sizeOf = (bytes: number) =>
 	bytes < 1000 ? `${bytes} B` : `${(bytes / 1000).toFixed(bytes < 10_000 ? 1 : 0)} kB`
 const memoryLink = (h: Html.H<MemoryMessage>, href: string) =>
 	routeLink(h, href, MemoryMessage.ClickedLink({ href }))
+const NewMemoryPath = Html.ref("Memory.newPath", "input")
 const DeleteTrigger = Html.ref("Memory.deleteTrigger", "button")
 const CancelDelete = Html.ref("Memory.cancelDelete", "button")
 const silent = () => Component.noop
@@ -447,6 +449,7 @@ const Memory = Html.component({
 					? $.model
 					: $.evolve({ edit: { base: $.model.edit?.base ?? memory, text } })
 			},
+			ClickedNewMemory: ($) => $.run(HtmlCommand.focus(NewMemoryPath, silent)),
 			SubmittedNewMemory: ($) => {
 				const { content, pending, receipt } = $.model
 				const path = $.model.path?.trim() ?? ""
@@ -637,6 +640,10 @@ const Memory = Html.component({
 											MemoryMessage.ClickedLink({ href: sessionHref }),
 											"default",
 										).children("Use in new session"),
+										Button(h, { variant: "outline", size: "sm" })
+											.disabled(blocked)
+											.on("click", MemoryMessage.ClickedNewMemory())
+											.children("New memory"),
 										Button(h, { variant: "destructive", size: "sm" })
 											.disabled(blocked)
 											.on("click", MemoryMessage.ClickedArchive())
@@ -763,6 +770,7 @@ const Memory = Html.component({
 												},
 												(attrs) => [
 													Input(h, { style: ui.code, invalid: pathError !== undefined })
+														.ref(NewMemoryPath)
 														.attrs({ ...attrs, required: "", placeholder: "/notes/reading.md" })
 														.value(model.path ?? folder ?? "")
 														.on("input", ({ value }) => MemoryMessage.ChangedPath({ path: value })),
