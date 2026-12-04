@@ -10,6 +10,7 @@ import { PendingToolAnswersChanged } from "../Session/PauseTurn.command.ts"
 import { Session } from "../Session/Session.aggregate.ts"
 import { SessionView } from "../Session/SessionView.view.ts"
 import { automationAgentSignal } from "./AutomationRunActivities.ts"
+import { AutomationRunControl } from "./AutomationRunControl.aggregate.ts"
 import { ExecuteAutomationRun } from "./ExecuteAutomationRun.saga.ts"
 
 export class SignalAutomationAgent extends Domain.Policy("SignalAutomationAgent", {
@@ -59,6 +60,7 @@ const findCommittedReply = Effect.fnUntraced(function* (
 export const SignalAutomationAgentLive = SignalAutomationAgent.toLayer(
 	Effect.gen(function* () {
 		const executions = yield* ExecuteAutomationRun
+		const controls = yield* AutomationRunControl
 		const sessions = yield* SessionView
 		return Effect.fn(function* ({ source, event, envelope }) {
 			const turn = event._tag === "session.status_terminated" ? event.running_turn : event.turn
@@ -69,7 +71,18 @@ export const SignalAutomationAgentLive = SignalAutomationAgent.toLayer(
 				sessions.get(source, { atLeast: { stream: envelope.stream, version: envelope.seq } }),
 			)
 			const link = Option.getOrUndefined(state)?.automation_run
-			if (link === undefined || !source.id.endsWith(`_${link.node}`)) {
+			if (link === undefined) {
+				return
+			}
+			const run = yield* controls.get(link.run_id)
+			const delegation = run.delegation
+			if (
+				run.stop !== undefined ||
+				run.cancellation_requested === true ||
+				delegation?.type !== "agent" ||
+				delegation.session_id !== source.id ||
+				delegation.turn !== turn
+			) {
 				return
 			}
 			const execution = executions.get(link.run_id)

@@ -104,6 +104,7 @@ export class StartWorkflowAgentRevision extends Domain.Command("StartWorkflowAge
 export class StartWorkflowAgentRevisionDecision extends Domain.Decision(
 	StartWorkflowAgentRevision,
 	{
+		// The run stream commits the new turn before the Session can publish its completion.
 		reads: { run: AutomationRunControl, session: Session },
 		keyOf: (command) => ({ run: command.run_id, session: command.session_id }),
 		decide: ({ run, session }, { position, previous_turn, content }, ctx) => {

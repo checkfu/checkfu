@@ -64,6 +64,7 @@ import type { ListingStore } from "@checkfu/domain/Listing/ListingStore"
 import { AutomationRunDeadline } from "@checkfu/domain/Automation/AutomationRunDeadline"
 import { AutomationRunControl } from "@checkfu/domain/Automation/AutomationRunControl.aggregate"
 import {
+	automationAgentSignal,
 	automationCancelSignal,
 	automationWaitSignal,
 } from "@checkfu/domain/Automation/AutomationRunActivities"
@@ -860,6 +861,125 @@ it(
 				})
 			}),
 		),
+)
+
+it(
+	"routes only the completion of a Session still owned by the workflow",
+	{ timeout: 20_000 },
+	() => {
+		const runtime = InMemory.make({ now: () => Date.parse(NOW) })
+		const followup = Deferred.makeUnsafe<void>()
+		let finishedSession: string | undefined
+		let followupSignal: string | undefined
+		let forwarded = 0
+		const watchSignals = Layer.effect(
+			WorkflowEngine.WorkflowEngine,
+			Effect.map(WorkflowEngine.WorkflowEngine, (engine) => ({
+				...engine,
+				deferredDone: (deferred, options) => {
+					if (options.deferredName === followupSignal) {
+						forwarded += 1
+					}
+					return engine.deferredDone(deferred, options)
+				},
+			})),
+		)
+		const awaitDelivery = Layer.effect(
+			Platform,
+			Effect.map(Platform, (platform) => ({
+				...platform,
+				model: (model) =>
+					Effect.map(platform.model(model), (host) => ({
+						...host,
+						policy: (policy, kit) =>
+							host.policy(
+								policy,
+								kit.name !== "SignalAutomationAgent"
+									? kit
+									: {
+											...kit,
+											run: (delivery) => {
+												const complete = kit.run(delivery)
+												return delivery.envelope.id === finishedSession &&
+													delivery.tag === "session.status_idle"
+													? complete.pipe(Effect.ensuring(Deferred.succeed(followup, undefined)))
+													: complete
+											},
+										},
+							),
+					})),
+			})),
+		)
+		const layer = Layer.merge(watchSignals, awaitDelivery).pipe(Layer.provideMerge(runtime.layer))
+		return run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const { agentId, environmentId } = yield* prerequisites(apiFetch)
+					const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						name: "Owned workflow Session",
+						agent: agentId,
+						environment_id: environmentId,
+						initial_events: message("Complete the workflow request."),
+						start: "review",
+						nodes: {
+							review: {
+								type: "agent",
+								then: { done: "approval", needs_action: null, error: null },
+							},
+							approval: {
+								type: "approve",
+								message: "Keep the original reply?",
+								then: { approved: "finish", declined: null, timed_out: null },
+							},
+							finish: { type: "end", result: "{{nodes.review.output.text}}" },
+						},
+					})
+					expect(created.status).toBe(201)
+					const accepted = yield* call<RunBody>(
+						apiFetch,
+						"POST",
+						`/v1/automations/${created.body.id}/run`,
+					)
+					expect(accepted.status).toBe(201)
+					const path = `/v1/automation_runs/${accepted.body.id}`
+					const original = yield* readSettledRun(call<RunBody>(apiFetch, "GET", path))
+					expect(original.body).toMatchObject({
+						status: "waiting",
+						wait: { node: "approval" },
+					})
+					finishedSession = original.body.steps?.find((step) => step.node === "review")?.session_id
+					if (finishedSession === undefined) {
+						throw new Error("The approval did not retain its completed Agent Session.")
+					}
+					followupSignal = automationAgentSignal(SessionId.make(finishedSession), 2).name
+					const sessionPath = `/v1/sessions/${finishedSession}`
+					expect(
+						(yield* call(apiFetch, "POST", `${sessionPath}/events`, {
+							events: message("This is a new request for the Session."),
+						})).status,
+					).toBe(200)
+					yield* waitForSession(
+						apiFetch,
+						finishedSession,
+						(state) => state.turn === 2 && state.status === "idle",
+					)
+					yield* Deferred.await(followup)
+					expect(forwarded).toBe(0)
+					expect((yield* call<RunBody>(apiFetch, "GET", path)).body).toEqual(original.body)
+					const approved = yield* call(apiFetch, "POST", `${path}/approval`, {
+						node: "approval",
+						resolution: "approved",
+					})
+					expect(approved.status).toBe(200)
+					const finished = yield* readSettledRun(call<RunBody>(apiFetch, "GET", path))
+					expect(finished.body).toMatchObject({
+						status: "succeeded",
+						result: "Done: Complete the workflow request.",
+					})
+				}),
+			{ ...runtime, layer },
+		)
+	},
 )
 
 it(
