@@ -192,24 +192,25 @@ function entry<M>(
 						: reason === "end_turn" || failed
 							? null
 							: reason.replaceAll("_", " ")
-			return h.p
-				.attrs(sx(ui.controlHint, failed && ui.error))
-				.children(
-					summary,
-					elapsed === undefined
-						? null
-						: [
-								" · ",
-								h.time
-									.attr("datetime", `PT${elapsed / 1000}S`)
-									.children(
-										elapsed < 1000
-											? `${elapsed} ms`
-											: `${(elapsed / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} s`,
-									),
-							],
-					description === null ? null : ` · ${description}`,
-				)
+			return h.p.attrs(sx(ui.controlHint, failed && ui.error)).children(
+				summary,
+				elapsed === undefined
+					? null
+					: [
+							" · ",
+							h.time
+								.attrs({
+									datetime: `PT${elapsed / 1000}S`,
+									title: "Total time, including waits for input",
+								})
+								.children(
+									elapsed < 1000
+										? `${elapsed} ms`
+										: `${(elapsed / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} s`,
+								),
+						],
+				description === null ? null : ` · ${description}`,
+			)
 		}
 		case "session.status_terminated":
 			return h.p.attrs(sx(ui.controlHint)).children("Session terminated.")
@@ -285,7 +286,10 @@ export function SessionTranscript<M>(
 		readonly loadingEarlier: boolean
 	},
 ): View.Content<M> {
-	const timing = { tools: toolElapsedOf(events), turns: turnElapsedOf(events) }
+	const timing = {
+		tools: toolElapsedOf(events),
+		turns: turnElapsedOf(events, inspection?.hasEarlier ?? false),
+	}
 	const filesEvent = savedFiles === null ? undefined : savedFilesEvent(events, savedFiles.turn)
 	const lastIdleByTurn = new Map<number, number>()
 	for (const event of events) {
