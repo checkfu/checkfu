@@ -36,10 +36,18 @@ const ConnectionCheck = Component.lazy("VaultConnectionCheck", () =>
 	import("./ConnectionCheck.ts").then(({ ConnectionCheck }) => ConnectionCheck),
 )
 
+const ConnectionAgentPicker = Component.lazy("ConnectionAgentPicker", () =>
+	import("./ConnectionAgentPicker.ts").then(({ ConnectionAgentPicker }) => ConnectionAgentPicker),
+)
+
 const Pending = Schema.Literals(["ArchiveVault", "DeleteVault"])
 const DeleteTrigger = Html.ref("VaultDetail.deleteTrigger", "button")
 const Watch = Schema.Struct({ before: Schema.String, receipts: Schema.Int })
-const Inspection = Schema.Struct({ id: Schema.String, target: Schema.String })
+const Inspection = Schema.Struct({
+	id: Schema.String,
+	target: Schema.String,
+	mode: Schema.Literals(["check", "agent"]),
+})
 const isServerUrl = (value: string) => parsedUrl(value, false) !== undefined && !value.includes("#")
 const Message = UiSchema.TaggedEnum({
 	Navigate: { href: Schema.String },
@@ -103,18 +111,22 @@ function InspectConnection(
 	h: Html.H<Message>,
 	vault: Vault,
 	credential: Credential,
-	target: string,
+	{ target, mode }: typeof Inspection.Type,
 ) {
-	const id = "vault-connection-check"
+	const checking = mode === "check"
+	const id = checking ? "vault-connection-check" : "vault-agent-connection"
+	const title = checking ? "Check connection" : "Use with an Agent"
 	const scope = credential.auth.scope
 	const targets = scope.targets.filter(isServerUrl)
 	const selected = isServerUrl(target) && matchesBinding(scope, target)
 	const connection = { vault_id: vault.id, credential_id: credential.id, server_url: target }
+	const label = `${vault.display_name} · ${credential.display_name || shortId(credential.id)}`
+	const key = JSON.stringify([connection, credential.updated_at])
 	return h.section.attrs({ id, ...sx(styles.section), "aria-labelledby": `${id}-title` }).children(
 		h.div
 			.attrs(sx(styles.stack))
 			.children(
-				h.h3.attrs({ id: `${id}-title`, ...sx(ui.label) }).children("Check connection"),
+				h.h3.attrs({ id: `${id}-title`, ...sx(ui.label) }).children(title),
 				Button(h, { size: "sm", variant: "ghost" })
 					.on("click", Message.CloseInspection())
 					.children("Close inspection"),
@@ -134,28 +146,36 @@ function InspectConnection(
 							.on("change", ({ value }) => Message.InspectTarget({ target: value }))
 							.children(targets.map((url) => h.option.key(url).attr("value", url).children(url))),
 					]),
-		selected
-			? ConnectionCheck(h, {
-					key: JSON.stringify([connection, credential.updated_at]),
-					props: {
-						id,
-						connection,
-						label: `${vault.display_name} · ${credential.display_name || shortId(credential.id)}`,
-						reconnectHref: `#vault-credential-${credential.id}`,
-					},
-					fallback: (result) =>
-						h.p
-							.attr("role", result._tag === "Failure" ? "alert" : "status")
-							.children(
-								result._tag === "Failure"
-									? "Could not load the connection check."
-									: "Loading connection check…",
-							),
-				})
-			: h.p
+		!selected
+			? h.p
 					.attr("role", "status")
 					.attrs(sx(ui.controlHint))
-					.children("Choose an HTTPS endpoint in this credential’s scope."),
+					.children("Choose an HTTPS endpoint in this credential’s scope.")
+			: checking
+				? ConnectionCheck(h, {
+						key,
+						props: { id, connection, label, reconnectHref: `#vault-credential-${credential.id}` },
+						fallback: (result) =>
+							h.p
+								.attr("role", result._tag === "Failure" ? "alert" : "status")
+								.children(
+									result._tag === "Failure"
+										? "Could not load the connection check."
+										: "Loading connection check…",
+								),
+					})
+				: ConnectionAgentPicker(h, {
+						key,
+						props: { connection, label },
+						fallback: (result) =>
+							h.p
+								.attr("role", result._tag === "Failure" ? "alert" : "status")
+								.children(
+									result._tag === "Failure"
+										? "Could not load Agent setup."
+										: "Loading Agent setup…",
+								),
+					}),
 	)
 }
 
@@ -258,7 +278,9 @@ export const VaultDetail = Html.component({
 				case "LoadMore":
 					return $.loadMore("credentials")
 				case "Inspect":
-					return $.evolve({ inspection: { id: message.id, target: message.target } })
+					return $.evolve({
+						inspection: { id: message.id, target: message.target, mode: message.mode },
+					})
 				case "InspectTarget":
 					return $.model.inspection === null
 						? $.model
@@ -436,13 +458,11 @@ export const VaultDetail = Html.component({
 					h.h2.attrs(sx(ui.label)).children("Credentials"),
 					connector === undefined || !writable
 						? null
-						: h.p.attrs(sx(ui.hint)).children(
-								`Save the ${connector.name} connection here. Then add the same MCP server in `,
-								routeLink(h, "/agents", Message.Navigate({ href: "/agents" }))
-									.attrs(sx(ui.link))
-									.children("the agent’s settings"),
-								", and select this vault when starting its session or configuring its automation.",
-							),
+						: h.p
+								.attrs(sx(ui.hint))
+								.children(
+									`Save the ${connector.name} connection here. Then choose Use with an Agent beside the account.`,
+								),
 					listError === undefined ? null : Callout(h, "error", [listError.message]),
 					listed === undefined
 						? listError === undefined
@@ -507,11 +527,33 @@ export const VaultDetail = Html.component({
 													Button(h, { size: "sm", variant: "outline" })
 														.attrs({
 															"aria-label": `Check connection for ${credential.display_name || shortId(credential.id)}`,
-															"aria-expanded": String(inspection?.id === credential.id),
+															"aria-expanded": String(
+																inspection?.id === credential.id && inspection.mode === "check",
+															),
 															"aria-controls": "vault-connection-check",
 														})
-														.on("click", Message.Inspect({ id: credential.id, target }))
+														.on(
+															"click",
+															Message.Inspect({ id: credential.id, target, mode: "check" }),
+														)
 														.children("Check connection"),
+												writable &&
+													credential.archived_at === null &&
+													credential.custody === "held" &&
+													target !== undefined &&
+													Button(h, { size: "sm", variant: "outline" })
+														.attrs({
+															"aria-label": `Use ${credential.display_name || shortId(credential.id)} with an Agent`,
+															"aria-expanded": String(
+																inspection?.id === credential.id && inspection.mode === "agent",
+															),
+															"aria-controls": "vault-agent-connection",
+														})
+														.on(
+															"click",
+															Message.Inspect({ id: credential.id, target, mode: "agent" }),
+														)
+														.children("Use with an Agent"),
 												server === undefined
 													? null
 													: VaultOAuth(h, {
@@ -543,7 +585,7 @@ export const VaultDetail = Html.component({
 							}),
 					inspection !== null &&
 						inspected !== undefined &&
-						InspectConnection(h, vault, inspected, inspection.target),
+						InspectConnection(h, vault, inspected, inspection),
 					listed === undefined || listed.more._tag === "End"
 						? null
 						: Button(h, { variant: "ghost", size: "sm", style: styles.standalone })

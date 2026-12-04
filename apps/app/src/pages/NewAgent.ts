@@ -11,6 +11,9 @@ const AgentForm = Component.lazy("NewAgentForm", () =>
 	import("./AgentForm.ts").then(({ AgentForm }) => AgentForm),
 )
 
+const ConnectionEditor = Component.lazy("AgentConnectionEditor", () =>
+	import("./AgentConnectionEditor.ts").then(({ AgentConnectionEditor }) => AgentConnectionEditor),
+)
 const Message = UiSchema.TaggedEnum({
 	Back: {},
 	Created: { id: Schema.String },
@@ -21,6 +24,7 @@ type Message = typeof Message.Type
 
 export const NewAgent = Html.component({
 	name: "NewAgent",
+	props: Schema.Struct({ connection: Schema.optionalKey(Schema.String) }),
 	model: Schema.Null,
 	message: Message,
 	events: Events,
@@ -32,14 +36,16 @@ export const NewAgent = Html.component({
 		Created: ($, { id }) => $.run(Navigate.make({ href: `/agents/${encodeURIComponent(id)}` })),
 		ChangedCreate: ($, { pending }) => $.emit(Events.ChangedCreate({ pending })),
 	},
-	view: (h) =>
-		h.div.attrs(sx(agentStyles.root)).children(
+	view: (h) => {
+		const Editor = h.props.connection === undefined ? AgentForm : ConnectionEditor
+		return h.div.attrs(sx(agentStyles.root)).children(
 			PageHeader(h, {
 				title: "New agent",
 				breadcrumb: [routeLink<Message>(h, "/agents", Message.Back()).children("Agents")],
 			}),
-			AgentForm(h, {
-				props: { current: null },
+			Editor(h, {
+				key: h.props.connection ?? "",
+				props: { current: null, ...h.props },
 				onEmit: {
 					Saved: Message.Created,
 					Cancelled: () => Message.Back(),
@@ -50,5 +56,6 @@ export const NewAgent = Html.component({
 						.attr("role", result._tag === "Failure" ? "alert" : "status")
 						.children(result._tag === "Failure" ? "Could not load the editor." : "Loading editor…"),
 			}),
-		),
+		)
+	},
 })
