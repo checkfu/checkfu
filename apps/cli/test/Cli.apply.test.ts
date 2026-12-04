@@ -107,7 +107,8 @@ describe("YAML projects", () => {
 							id ?? "",
 						])
 						expect(response.exitCode, response.stderr).toBe(0)
-						expect(JSON.parse(response.stdout)).toMatchObject(byFile.get(file))
+						const { start, nodes } = JSON.parse(response.stdout) as JsonAutomation
+						expect({ start, nodes }).toEqual(byFile.get(file))
 					}
 					expect(plan(yield* apply("--dry-run")).map(({ action }) => action)).toEqual([
 						"unchanged",

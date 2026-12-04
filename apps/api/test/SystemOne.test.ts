@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { expect, it, vi } from "vitest"
 import { SystemOneJudgmentLive, SystemOneNetwork } from "../src/Judgment/SystemOne.ts"
+import { TestRuntimeContext } from "./helpers/ApiHarness.ts"
 
 const systemOne = (network: typeof fetch, key: string | null = "fixture-key") =>
 	SystemOneJudgmentLive.pipe(
@@ -14,6 +15,7 @@ const systemOne = (network: typeof fetch, key: string | null = "fixture-key") =>
 				ConfigProvider.fromUnknown(key === null ? {} : { TYPESAFE_API_KEY: key }),
 			),
 		]),
+		Layer.provideMerge(TestRuntimeContext),
 	)
 
 const input = { model: "jev", state: "The rendered input", node: "gate" } as const
