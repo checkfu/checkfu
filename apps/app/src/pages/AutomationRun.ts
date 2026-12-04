@@ -8,7 +8,7 @@ import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import * as stylex from "@stylexjs/stylex"
 import { Command, Component, Query, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
-import { Effect, Queue, Schema, Stream } from "effect"
+import { Effect, Schema, Stream } from "effect"
 import { apiRequest } from "../api.ts"
 import { firingLabel } from "../automation-labels.ts"
 import {
@@ -23,10 +23,8 @@ import { GetAutomation, GetAutomationRun } from "../effect-ui/AutomationReads.ts
 import { actionLink, CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
-import { follow } from "../event-stream.ts"
 import { signInSearch } from "../return-to.ts"
 import { captureTurnOf } from "../session-capture.ts"
-import { sessionDetails } from "../session-details-api.ts"
 import { sessionPath } from "../session-navigation.ts"
 
 const AutomationRunFiles = Component.lazy("AutomationRunFiles", () =>
@@ -109,30 +107,13 @@ const activityOf = (
 }
 
 const followRunSession = (sessionId: string, after: number) =>
-	Stream.callback<typeof Message.Type>((queue) =>
-		Effect.acquireRelease(
-			Effect.sync(() => {
-				let cursor = after
-				return follow({
-					open: (seq) => new EventSource(sessionDetails.streamUrl(sessionId, seq, false)),
-					cursor: () => cursor,
-					receive: (event) => {
-						if (event.seq <= cursor) {
-							return
-						}
-						cursor = event.seq
-						const activity = activityOf(event)
-						if (activity !== undefined) {
-							Queue.offerUnsafe(queue, Message.SessionUpdated({ update: { sessionId, activity } }))
-						}
-					},
-					mayRetry: (signal) => sessionDetails.probe(sessionId, signal),
-					connection: () => undefined,
-				})
-			}),
-			(stop) => Effect.sync(stop),
+	Stream.unwrap(
+		Effect.promise(() =>
+			import("../session-event-stream.ts").then(({ watchSessionEvents }) =>
+				watchSessionEvents(sessionId, after, activityOf),
+			),
 		),
-	)
+	).pipe(Stream.map((activity) => Message.SessionUpdated({ update: { sessionId, activity } })))
 
 class ReadRunSessionStatus extends Query.Service<ReadRunSessionStatus>()(
 	"dashboard/ReadRunSessionStatus",
