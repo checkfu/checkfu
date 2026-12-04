@@ -9,7 +9,12 @@ import { basename, dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { gunzipSync } from "node:zlib"
 import { prepareCandidateDirectory, validateCandidateDestination } from "./CandidateDirectory.ts"
-import { checkoutReleaseSource, isDirtyCheckout, releaseGit } from "./ReleaseSource.ts"
+import {
+	checkoutReleaseSource,
+	installReleaseDependencies,
+	isDirtyCheckout,
+	releaseGit,
+} from "./ReleaseSource.ts"
 
 export const repoRoot = fileURLToPath(new URL("../../", import.meta.url))
 export const releaseRoot = join(repoRoot, "dist", "npm")
@@ -351,11 +356,7 @@ const buildCandidates = async (directory: string, commit: string, source: Candid
 		let sourceRoot = repoRoot
 		if (source === "commit") {
 			sourceRoot = await checkoutReleaseSource(repoRoot, commit, scratch)
-			execFileSync("bun", ["install", "--frozen-lockfile", "--ignore-scripts"], {
-				cwd: sourceRoot,
-				stdio: "pipe",
-				timeout: 120_000,
-			})
+			await installReleaseDependencies(sourceRoot)
 		}
 		const cli = await buildCliPackage(scratch, sourceRoot)
 		const sdk = await buildSdkPackage(scratch, sourceRoot, source)
