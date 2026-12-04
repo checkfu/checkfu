@@ -37,10 +37,8 @@ export const AutomationArchiveConfirmation = Html.component({
 	},
 })
 
-const pauseGuidance = (reason: string | null): string | undefined => {
+const pauseGuidance = (reason: string | null): string => {
 	switch (reason) {
-		case "manual":
-			return undefined
 		case "agent_unavailable":
 			return "The selected agent or version is unavailable. Choose an available agent version, then resume the automation."
 		case "environment_unavailable":
@@ -68,8 +66,5 @@ export const AutomationPauseGuidance = Html.component({
 }).make({
 	init: () => ({}),
 	update: {},
-	view: (h) => {
-		const guidance = pauseGuidance(h.props.reason)
-		return guidance === undefined ? null : Callout(h, "info", [guidance])
-	},
+	view: (h) => Callout(h, "info", [pauseGuidance(h.props.reason)]),
 })
