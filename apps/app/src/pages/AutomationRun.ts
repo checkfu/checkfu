@@ -1,5 +1,6 @@
 import { Chip, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout } from "@checkfu/ui/controls"
+import type { JsonSessionEvent } from "@checkfu/sdk/client"
 import type { IdleStopReason } from "@checkfu/sdk/Schemas"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -38,12 +39,6 @@ const styles = stylex.create({
 	summary: { cursor: "pointer", fontSize: font.sm, fontWeight: 500 },
 	fileBody: { paddingTop: space.lg },
 })
-const Message = UiSchema.TaggedEnum({
-	Link: { href: Schema.String },
-	Retry: {},
-	RefreshStatus: {},
-	ToggleFiles: { open: Schema.Boolean },
-})
 const SessionKey = { sessionId: Schema.String }
 const SessionStatus = Schema.Literals([
 	"starting",
@@ -54,9 +49,19 @@ const SessionStatus = Schema.Literals([
 	"archived",
 ])
 const SessionActivity = Schema.Struct({
+	seq: Schema.Int,
 	status: SessionStatus,
 	captureTurn: Schema.Int,
 	issue: Schema.optionalKey(Schema.Struct({ turn: Schema.Int, reason: Schema.String })),
+})
+const SessionUpdate = Schema.Struct({ ...SessionKey, activity: SessionActivity })
+const Model = Schema.Struct({ filesOpen: Schema.Boolean, live: Schema.NullOr(SessionUpdate) })
+const Message = UiSchema.TaggedEnum({
+	Link: { href: Schema.String },
+	Retry: {},
+	RefreshStatus: {},
+	ToggleFiles: { open: Schema.Boolean },
+	SessionUpdated: { update: SessionUpdate },
 })
 const statusBadge = {
 	starting: ["Starting", "blue"],
@@ -75,6 +80,40 @@ const stopIssue = {
 	refusal: "Reply refused",
 	requires_action: null,
 } satisfies Record<IdleStopReason["type"], string | null>
+
+const activityOf = (
+	event: JsonSessionEvent | undefined,
+): typeof SessionActivity.Type | undefined => {
+	switch (event?.type) {
+		case "session.status_running":
+			return { seq: event.seq, status: "running", captureTurn: 0 }
+		case "session.status_idle": {
+			const reason = event.stop_reason.type
+			const issue = event.stop_details?.type === "refusal" ? stopIssue.refusal : stopIssue[reason]
+			return {
+				seq: event.seq,
+				status: reason === "requires_action" ? "waiting" : "idle",
+				captureTurn: captureTurnOf(event) ?? 0,
+				...(issue === null ? {} : { issue: { turn: event.turn, reason: issue } }),
+			}
+		}
+		case "session.status_terminated":
+			return { seq: event.seq, status: "terminated", captureTurn: 0 }
+		case "session.archived":
+			return { seq: event.seq, status: "archived", captureTurn: 0 }
+		default:
+			return undefined
+	}
+}
+
+const followRunSession = (sessionId: string, after: number) =>
+	Stream.unwrap(
+		Effect.promise(() =>
+			import("../session-event-stream.ts").then(({ watchSessionEvents }) =>
+				watchSessionEvents(sessionId, after, activityOf),
+			),
+		),
+	).pipe(Stream.map((activity) => Message.SessionUpdated({ update: { sessionId, activity } })))
 
 class ReadRunSessionStatus extends Query.Service<ReadRunSessionStatus>()(
 	"dashboard/ReadRunSessionStatus",
@@ -104,26 +143,7 @@ class ReadRunSessionStatus extends Query.Service<ReadRunSessionStatus>()(
 					},
 					signal,
 				})
-				switch (event?.type) {
-					case "session.status_running":
-						return { status: "running", captureTurn: 0 }
-					case "session.status_idle": {
-						const reason = event.stop_reason.type
-						const issue =
-							event.stop_details?.type === "refusal" ? stopIssue.refusal : stopIssue[reason]
-						return {
-							status: reason === "requires_action" ? "waiting" : "idle",
-							captureTurn: captureTurnOf(event) ?? 0,
-							...(issue === null ? {} : { issue: { turn: event.turn, reason: issue } }),
-						}
-					}
-					case "session.status_terminated":
-						return { status: "terminated", captureTurn: 0 }
-					case "session.archived":
-						return { status: "archived", captureTurn: 0 }
-					default:
-						return { status: "starting", captureTurn: 0 }
-				}
+				return activityOf(event) ?? { seq: 0, status: "starting", captureTurn: 0 }
 			},
 			catch: collectionError,
 		}),
@@ -155,7 +175,7 @@ export const AutomationRun = Html.component({
 		run: Schema.String,
 		runs: Schema.optionalKey(Schema.String),
 	}),
-	model: Schema.Boolean,
+	model: Model,
 	message: Message,
 	restore: false,
 	queries: {
@@ -183,25 +203,25 @@ export const AutomationRun = Html.component({
 	},
 })
 	.make({
-		init: () => false,
+		init: () => ({ filesOpen: false, live: null }),
 		subscriptions: ({ queries }) => {
 			const sessionId = valueOf(queries.run)?.session_id ?? undefined
-			const status = valueOf(queries.sessionStatus)?.status
+			const snapshot = valueOf(queries.sessionStatus)
 			return [
 				sessionId !== undefined &&
-					(status === "starting" || status === "running" || status === "waiting") &&
-					errorOf(queries.sessionStatus) === undefined &&
+					snapshot !== undefined &&
+					snapshot.status !== "archived" &&
 					Subscription.make("run-session-status", sessionId, () =>
-						Stream.tick("5 seconds").pipe(
-							Stream.drop(1),
-							Stream.filter(() => document.visibilityState === "visible"),
-							Stream.as(Message.RefreshStatus()),
-						),
+						followRunSession(sessionId, snapshot.seq),
 					),
 			]
 		},
 		update: {
-			ToggleFiles: (_, { open }) => open,
+			ToggleFiles: ($, { open }) => $.evolve({ filesOpen: open }),
+			SessionUpdated: ($, { update }) =>
+				valueOf($.queries.run)?.session_id === update.sessionId
+					? $.evolve({ live: update })
+					: $.model,
 			RefreshStatus: ($) => {
 				const sessionId = valueOf($.queries.run)?.session_id ?? undefined
 				return sessionId === undefined || $.queries.sessionStatus.waiting
@@ -214,14 +234,20 @@ export const AutomationRun = Html.component({
 				return args === undefined ? $.model : $.run(ReloadRun.make(args))
 			},
 		},
-		view: (h, filesOpen) => {
+		view: (h, { filesOpen, live }) => {
 			const { id, runs } = h.props
 			const filter = readRunHistoryFilter(runs)
 			const args = target(h.props)
 			const automation = valueOf(h.queries.automation)
 			const run = valueOf(h.queries.run)
 			const agent = valueOf(h.queries.agent)
-			const activity = valueOf(h.queries.sessionStatus)
+			const snapshot = valueOf(h.queries.sessionStatus)
+			const activity =
+				live !== null &&
+				live.sessionId === run?.session_id &&
+				live.activity.seq > (snapshot?.seq ?? 0)
+					? live.activity
+					: snapshot
 			const issue = activity?.issue
 			const status = activity?.status
 			const statusError = errorOf(h.queries.sessionStatus)
