@@ -1161,6 +1161,11 @@ export const SessionSnapshot = Schema.Struct({
 	id: SessionId,
 	type: Schema.Literal("session"),
 	status: SessionStatus,
+	requires_action: Schema.optionalKey(
+		Schema.Boolean.annotate({
+			description: "Whether a turn is waiting for a tool approval or result.",
+		}),
+	),
 	agent_id: Schema.String,
 	agent_version: PositiveInt,
 	runtime: Schema.optionalKey(SessionRuntime),

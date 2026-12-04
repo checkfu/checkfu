@@ -38,9 +38,10 @@ import { AUTH_HEADERS, TEST_API_KEY } from "./WorkerdStack.ts"
 const execute = promisify(execFile)
 const decodeId = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))
 const decodeBytes = Schema.decodeUnknownSync(Schema.Struct({ bytes: Schema.String }))
-interface SessionTitleQuery {
+interface SessionSearchQuery {
 	readonly agent_id: string
-	readonly title: string
+	readonly title?: string
+	readonly requires_action?: boolean
 	readonly limit: number
 	readonly page?: string
 }
@@ -397,7 +398,7 @@ export const installCodingClients = async () => {
 									"--type",
 									"agent.mcp_tool_result",
 								]),
-					searchSessionsFromSdk: (query: SessionTitleQuery) =>
+					searchSessionsFromSdk: (query: SessionSearchQuery) =>
 						sdk<ReadonlyArray<SessionPage["data"][number]>>("searchSessions", query),
 					inspectSkillFromSdk: (id: string, version?: number) =>
 						sdk<SkillInspection>("inspectSkill", { id, version }),
@@ -422,14 +423,22 @@ export const installCodingClients = async () => {
 							order,
 							...(page === undefined ? [] : ["--page", page]),
 						]),
-					searchSessionsFromCli: ({ agent_id, title, limit, page }: SessionTitleQuery) =>
+					searchSessionsFromCli: ({
+						agent_id,
+						title,
+						limit,
+						page,
+						requires_action,
+					}: SessionSearchQuery) =>
 						cli<SessionPage>([
 							"sessions",
 							"list",
 							"--agent-id",
 							agent_id,
-							"--title",
-							title,
+							...(title === undefined ? [] : ["--title", title]),
+							...(requires_action === undefined
+								? []
+								: ["--requires-action", String(requires_action)]),
 							"--limit",
 							String(limit),
 							...(page === undefined ? [] : ["--page", page]),
@@ -690,7 +699,7 @@ export const codingMcpClient = async (
 					}),
 			}
 		},
-		searchSessions: async (query: SessionTitleQuery) => {
+		searchSessions: async (query: SessionSearchQuery) => {
 			const { tools } = await client.listTools()
 			expect(
 				tools.find(({ name }) => name === "sessions_listSessions")?.inputSchema,

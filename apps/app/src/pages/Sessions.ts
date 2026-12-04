@@ -69,7 +69,7 @@ const styles = stylex.create({
 const Status = Schema.Literals(["running", "idle", "terminated"])
 const SessionCriteria = Schema.Struct({
 	page: Schema.optionalKey(Schema.String),
-	status: Schema.optionalKey(Status),
+	status: Schema.optionalKey(Schema.Union([Status, Schema.Literal("waiting")])),
 	title: Schema.optionalKey(Schema.String),
 	agent: Schema.optionalKey(Schema.String),
 	agent_version: Schema.optionalKey(
@@ -93,6 +93,7 @@ const SessionRow = Schema.Struct({
 	id: Schema.String,
 	title: Schema.NullOr(Schema.String),
 	status: Status,
+	requires_action: Schema.optionalKey(Schema.Boolean),
 	archived_at: Schema.NullOr(Schema.String),
 	agent: Schema.Struct({ id: Schema.String, name: Schema.String, version: Schema.Finite }),
 	turn: Schema.Finite,
@@ -119,7 +120,11 @@ class ListSessions extends Query.Service<ListSessions>()("dashboard/ListSessions
 						limit: 25,
 						order: "desc",
 						...(page === undefined ? {} : { page }),
-						...(status === undefined ? {} : { statuses: [status] }),
+						...(status === "waiting"
+							? { requires_action: true }
+							: status === undefined
+								? {}
+								: { statuses: [status], ...(status === "idle" ? { requires_action: false } : {}) }),
 						...(title === undefined ? {} : { title }),
 						...(agent === undefined ? {} : { agent_id: agent }),
 						...(agent_version === undefined ? {} : { agent_version }),
@@ -317,6 +322,9 @@ const Sessions = Html.component({
 			if (session.archived_at !== null) {
 				return Chip(h, "Archived", "gray")
 			}
+			if (session.requires_action === true) {
+				return Chip(h, "Waiting on you", "yellow")
+			}
 			if (session.status === "running") {
 				return Chip(h, "Running", "green", true)
 			}
@@ -335,9 +343,11 @@ const Sessions = Html.component({
 		const empty =
 			props.title !== undefined
 				? "No sessions match this title."
-				: props.status === undefined
-					? "No sessions yet."
-					: "No matching sessions on this page."
+				: props.status === "waiting"
+					? "No sessions are waiting on you."
+					: props.status === undefined
+						? "No sessions yet."
+						: "No matching sessions on this page."
 		return h.div.attrs(sx(styles.root)).children(
 			embedded === true
 				? null
@@ -434,6 +444,7 @@ const Sessions = Html.component({
 									.children(
 										h.option.attr("value", "").children("All statuses"),
 										h.option.attr("value", "running").children("Running"),
+										h.option.attr("value", "waiting").children("Waiting on you"),
 										h.option.attr("value", "idle").children("Idle"),
 										h.option.attr("value", "terminated").children("Terminated"),
 									),

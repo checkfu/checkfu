@@ -67,7 +67,10 @@ export class Sessions extends Domain.Model("Sessions", {
 					if (!sessionWasAdmitted(s.state)) {
 						return view === undefined
 					}
-					if (view === undefined) {
+					if (
+						view === undefined ||
+						view.state.requires_action !== (s.state._tag === "Running" && s.state.paused)
+					) {
 						return false
 					}
 					if (s.state._tag === "Idle") {

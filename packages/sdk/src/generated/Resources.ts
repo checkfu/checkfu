@@ -5779,6 +5779,9 @@ export class EffectSessionsResource {
 								? {}
 								: { memory_store_id: params["memory_store_id"] }),
 							...(params?.["statuses"] === undefined ? {} : { statuses: params["statuses"] }),
+							...(params?.["requires_action"] === undefined
+								? {}
+								: { requires_action: params["requires_action"] }),
 							...(params?.["created_at[gt]"] === undefined
 								? {}
 								: { "created_at[gt]": params["created_at[gt]"] }),

@@ -46,6 +46,7 @@ const SOURCES = [
 	{ name: "SessionView", version: 11, from: ["Session"] },
 	{ name: "SessionView", version: 12, from: ["Session"] },
 	{ name: "SessionView", version: 13, from: ["Session"] },
+	{ name: "SessionView", version: 14, from: ["Session"] },
 	{ name: "SessionTurnCompletion", version: 1, from: ["Session"] },
 	{ name: "SessionOutputHistory", version: 1, from: ["SessionOutputs"] },
 	{ name: "ModelUsageHistory", version: 1, from: ["SessionUsage"] },
@@ -113,16 +114,7 @@ const SOURCES = [
 	{
 		name: "Listing",
 		version: 9,
-		from: [
-			"Agent",
-			"Artifact",
-			"Automation",
-			"AutomationRunControl",
-			"Environment",
-			"File",
-			"MemoryStore",
-			"Session",
-		],
+		from: ["Agent", "Artifact", "Automation", "Environment", "File", "MemoryStore", "Session"],
 	},
 	{
 		name: "Listing",
@@ -155,6 +147,20 @@ const SOURCES = [
 	{
 		name: "Listing",
 		version: 12,
+		from: [
+			"Agent",
+			"Artifact",
+			"Automation",
+			"AutomationRunControl",
+			"Environment",
+			"File",
+			"MemoryStore",
+			"Session",
+		],
+	},
+	{
+		name: "Listing",
+		version: 13,
 		from: [
 			"Agent",
 			"Artifact",

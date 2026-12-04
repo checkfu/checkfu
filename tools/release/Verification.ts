@@ -2412,10 +2412,11 @@ export const journeys: ReadonlyArray<Journey> = [
 		feature: "tool-pause-live-reply",
 		group: "browser",
 		file: suite.browserSessionToolPause,
-		promise: "Reload a paused Session, answer the tool call and observe one committed reply",
+		promise:
+			"Find a waiting Session in history, reopen it across reload, and observe one committed reply",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome drives the built dashboard and Workerd with a held custom harness stream. Independent HTTP history verifies one answer, one saved reply, the full turn duration, and the exact tool input and reply shown under their separate model requests.",
+			"Chrome drives the built dashboard and Workerd with a held custom harness stream. Independent HTTP reads verify waiting and resumption, one answer, one saved reply, the full turn duration, and the exact tool input and reply under their separate model requests.",
 	},
 	...(["sdk", "cli"] as const).map((surface): Journey => ({
 		id: `tool-pause-live-reply-${surface}`,
@@ -2423,7 +2424,8 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: surface === "sdk" ? "coding-sdk-mcp" : "coding-cli-yaml",
 		file: suite.toolPauseClients,
 		usesPackageCandidates: true,
-		promise: "Receive both previews through the installed client and submit the tool result once",
+		promise:
+			"Receive both previews, find the waiting Session, and submit the tool result once through the installed client",
 		surfaces: [surface],
 		boundary:
 			"Installed package streams and answers through Workerd and the same held custom harness. Independent HTTP history checks the result and final reply.",
@@ -2449,7 +2451,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			: {}),
 		boundary:
 			surface === "mcp" || surface === "yaml"
-				? "Workerd with a registered custom harness. Read the pending tool, retry the same result, and verify the completed transcript through the client and independent HTTP."
+				? "Workerd with a registered custom harness. Find the waiting Session, retry the same result, and verify the completed transcript through the client and independent HTTP."
 				: "Workerd with a custom harness and a live client. Compare one accepted result and one committed message with the saved HTTP events.",
 	})),
 	{

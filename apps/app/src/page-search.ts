@@ -5,18 +5,14 @@ const pageSearch = (search: { readonly page?: unknown }): { readonly page?: stri
 	typeof search.page === "string" ? { page: search.page } : {}
 
 // Route search runs in the route parser, so it must not load the SDK schemas at runtime.
-const SESSION_STATUSES = [
-	"idle",
-	"running",
-	"terminated",
-] as const satisfies ReadonlyArray<SessionStatus>
+type SessionStatusFilter = SessionStatus | "waiting"
 
-const isSessionStatus = (value: unknown): value is SessionStatus =>
-	SESSION_STATUSES.some((status) => status === value)
+const isSessionStatusFilter = (value: unknown): value is SessionStatusFilter =>
+	value === "idle" || value === "running" || value === "terminated" || value === "waiting"
 
 export type SessionListSearch = {
 	readonly page?: string
-	readonly status?: SessionStatus
+	readonly status?: SessionStatusFilter
 	readonly agent?: string
 	readonly agent_version?: number
 	readonly title?: string
@@ -36,7 +32,7 @@ export const sessionListSearch = (search: {
 	return {
 		...pageSearch(search),
 		...(title !== "" && title.length <= MAX_TITLE_LENGTH ? { title } : {}),
-		...(isSessionStatus(search.status) ? { status: search.status } : {}),
+		...(isSessionStatusFilter(search.status) ? { status: search.status } : {}),
 		...(typeof id === "string" && id.length > 0
 			? {
 					agent: id,

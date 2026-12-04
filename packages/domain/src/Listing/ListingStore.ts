@@ -43,7 +43,11 @@ export interface ListingChange {
 	readonly run_trigger?: AutomationTrigger
 	readonly run_has_error?: boolean
 	readonly run_status?: AutomationRunStatus
-	readonly session_status?: { readonly value: SessionStatus; readonly seq: number }
+	readonly session_status?: {
+		readonly value: SessionStatus
+		readonly requires_action: boolean
+		readonly seq: number
+	}
 }
 
 export interface ListingFilter {
@@ -62,6 +66,7 @@ export interface ListingFilter {
 	readonly has_error?: boolean
 	readonly run_status?: AutomationRunStatus
 	readonly statuses?: readonly [SessionStatus, ...Array<SessionStatus>]
+	readonly requires_action?: boolean
 }
 
 // Use the same case and normalization rules in JS, SQLite and Postgres. Postgres text cannot hold NUL.
@@ -165,6 +170,8 @@ export const makeListingStoreMemory = () => {
 						(filter.statuses === undefined ||
 							(row.session_status !== undefined &&
 								filter.statuses.includes(row.session_status.value))) &&
+						(filter.requires_action === undefined ||
+							row.session_status?.requires_action === filter.requires_action) &&
 						containsListingTime(row.created_at, filter) &&
 						(cursor === undefined || compareRows(row, cursor) * direction > 0),
 				)

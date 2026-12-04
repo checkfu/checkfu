@@ -39,6 +39,12 @@ for (const surface of ["sdk", "cli"] as const) {
 				)
 				const driver = clients[surface]
 				const { id } = await driver.create([])
+				const waiting = async () => {
+					const filter = { agent_id: fixture.agentId, requires_action: true, limit: 1 }
+					return surface === "sdk"
+						? clients.searchSessionsFromSdk(filter)
+						: (await clients.searchSessionsFromCli(filter)).data
+				}
 				await driver.send(id, scenario.setup)
 				await fixture.waitForSession(id, (state) => state.status === "idle" && state.turn === 1)
 				const events = () => fixture.listAllEvents(id)
@@ -87,6 +93,9 @@ for (const surface of ["sdk", "cli"] as const) {
 							if (toolUseId === undefined) {
 								throw new Error("The paused Session did not identify the tool call.")
 							}
+							await expect
+								.poll(waiting, { timeout: 20_000 })
+								.toMatchObject([{ id, status: "idle", requires_action: true }])
 							await clients.sendEvents(surface, id, {
 								events: [
 									{
@@ -117,6 +126,7 @@ for (const surface of ["sdk", "cli"] as const) {
 							break
 						}
 					}
+					await expect.poll(waiting, { timeout: 20_000 }).toEqual([])
 					expect(committed).toBeDefined()
 					expect(await replies()).toMatchObject([
 						...saved,

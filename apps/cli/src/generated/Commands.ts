@@ -5052,6 +5052,14 @@ const sessionsListCommandSpec: GeneratedOperationDescriptor = {
 			min: 0,
 		},
 		{
+			propName: "requiresAction",
+			flagName: "requires-action",
+			wireName: "requires_action",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
 			propName: "createdAtGt",
 			flagName: "created-at-gt",
 			wireName: "created_at[gt]",
@@ -5143,6 +5151,10 @@ const sessionsListCommand = CommandMake(
 				"Only sessions in any of these statuses. Repeat to include more than one status.",
 			),
 			FlagAtLeast(0),
+		),
+		requiresAction: FlagLiterals("requires-action", ["true", "false"]).pipe(
+			FlagWithDescription("Filter by whether a turn is waiting for a tool approval or result."),
+			FlagOptional,
 		),
 		createdAtGt: FlagString("created-at-gt").pipe(
 			FlagWithDescription("Only sessions created after this time."),
