@@ -100,6 +100,43 @@ const changePreset = (day: string, time: string) => {
 			})
 }
 
+const readSingleClockValue = (field: string, max: number): number | undefined => {
+	let value: number | undefined
+	for (const part of field.split(",")) {
+		const match = /^(\d+)(?:-(\d+))?(?:\/(\d+))?$/u.exec(part)
+		if (match === null) {
+			return undefined
+		}
+		const start = Number(match[1])
+		const step = Number(match[3] ?? 1)
+		const end = Number(match[2] ?? (match[3] === undefined ? start : max))
+		if (
+			end < start ||
+			end > max ||
+			step < 1 ||
+			step > max ||
+			end - start >= step ||
+			(value !== undefined && value !== start)
+		) {
+			return undefined
+		}
+		value = start
+	}
+	return value
+}
+
+const readFixedTime = (expression: string): string | undefined => {
+	// Repeat replaces the calendar fields. Keep the time when both clock fields select one value.
+	const fields = expression.trim().split(/\s+/u)
+	const [minuteField, hourField] = fields
+	if (fields.length !== 5 || minuteField === undefined || hourField === undefined) {
+		return undefined
+	}
+	const minute = readSingleClockValue(minuteField, 59)
+	const hour = readSingleClockValue(hourField, 23)
+	return minute === undefined || hour === undefined ? undefined : `${hour}:${minute}`
+}
+
 export const AutomationSchedulePreset = Html.component({
 	name: "AutomationSchedulePreset",
 	props: Schema.String,
@@ -111,14 +148,16 @@ export const AutomationSchedulePreset = Html.component({
 	init: () => null,
 	update: ($, message) => $.emit(message),
 	view: (h) => {
-		const preset = readSchedulePreset(h.props)
-		const time = preset?.time ?? "09:00"
+		const expression = h.props
+		const preset = readSchedulePreset(expression)
 		return h.div.attrs(sx(styles.contents)).children(
 			Field(h, { id: "automation-frequency", label: "Repeat" }, (attrs) => [
 				Select(h)
 					.attrs(attrs)
 					.value(preset?.frequency ?? "")
-					.on("change", ({ value }) => changePreset(value, time))
+					.on("change", ({ value }) =>
+						changePreset(value, preset?.time ?? readFixedTime(expression) ?? "09:00"),
+					)
 					.children(
 						preset === undefined
 							? h.option.attrs({ value: "", disabled: "" }).children("Custom cron")
@@ -133,7 +172,7 @@ export const AutomationSchedulePreset = Html.component({
 				: Field(h, { id: "automation-local-time", label: "Local time" }, (attrs) => [
 						Input(h)
 							.attrs({ ...attrs, type: "time" })
-							.value(time)
+							.value(preset.time)
 							.on("change", ({ value }) => changePreset(preset.frequency, value)),
 					]),
 		)
