@@ -209,19 +209,47 @@ describe("Files API", () => {
 					{ range: { offset: data.length - block, length: block }, size: block },
 					{ range: { offset: block * 2, length: block * 2 }, size: block * 2 },
 				])
+				const unrelated = '"draft,*,old"'
+				const mismatches = [unrelated, '"*"', '"draft,*,old', `${etag}, *`, `w/${etag}`]
+				for (const validator of mismatches) {
+					const response = yield* call("GET", path, { "if-none-match": validator })
+					expect(response.status, validator).toBe(200)
+					expect(new Uint8Array(yield* Effect.promise(() => response.arrayBuffer()))).toEqual(data)
+				}
+				expect(transfers.slice(4)).toEqual(
+					mismatches.map(() => ({ range: undefined, size: data.length })),
+				)
+				const range = { range: "bytes=0-1" }
+				const reads = transfers.length + 1
+				const changed = yield* call("GET", path, { ...range, "if-none-match": unrelated })
+				expect(changed.status).toBe(206)
+				expect(new Uint8Array(yield* Effect.promise(() => changed.arrayBuffer()))).toEqual(
+					data.subarray(0, 2),
+				)
+				expect(transfers.at(-1)).toEqual({ range: { offset: 0, length: 2 }, size: 2 })
+				for (const validator of [
+					"*",
+					`${unrelated}, \tW/${etag}`,
+					`, ${etag}, ${unrelated},`,
+					`"draft\\", W/${etag}`,
+				]) {
+					const response = yield* call("GET", path, { ...range, "if-none-match": validator })
+					expect(response.status, validator).toBe(304)
+					expect((yield* Effect.promise(() => response.arrayBuffer())).byteLength).toBe(0)
+				}
 				const atEnd = { range: `bytes=${data.length}-` }
 				const cached = yield* call("GET", path, { ...atEnd, "if-none-match": `W/${etag}` })
 				expect(cached.status).toBe(304)
 				const unsatisfied = yield* call("GET", path, atEnd)
 				expect(unsatisfied.status).toBe(416)
 				expect(unsatisfied.headers.get("content-range")).toBe(`bytes */${data.length}`)
-				expect(transfers).toHaveLength(4)
+				expect(transfers).toHaveLength(reads)
 				const head = yield* call("HEAD", path, atEnd)
 				expect(head.status).toBe(200)
 				expect(head.headers.get("content-range")).toBeNull()
 				expect(head.headers.get("content-length")).toBe(String(data.length))
 				expect((yield* Effect.promise(() => head.arrayBuffer())).byteLength).toBe(0)
-				expect(transfers).toHaveLength(4)
+				expect(transfers).toHaveLength(reads)
 				for (const headers of [
 					{ range: "bytes=3-1" },
 					{ range: "bytes=9007199254740993-9007199254740992" },
