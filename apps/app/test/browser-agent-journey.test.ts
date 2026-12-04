@@ -736,6 +736,7 @@ it.skipIf(!required && !chrome)(
 						const releaseAgent = Promise.withResolvers<void>()
 						let holdAgent = false
 						let heldRevision = false
+						let laterAgents: Array<{ id: string; version: number }> = []
 						const dashboardFetch: typeof fetch = async (input, init) => {
 							const request = new Request(input, init)
 							const url = new URL(request.url)
@@ -745,7 +746,12 @@ it.skipIf(!required && !chrome)(
 							}
 							if (holdAgent && url.pathname === "/v1/agents") {
 								url.searchParams.set("limit", "1")
-								return apiFetch(new Request(url, request))
+								const response = await apiFetch(new Request(url, request))
+								if (response.ok && url.searchParams.has("page")) {
+									const { data } = (await response.clone().json()) as { data: typeof laterAgents }
+									laterAgents = data
+								}
+								return response
 							}
 							return apiFetch(request)
 						}
@@ -840,6 +846,21 @@ it.skipIf(!required && !chrome)(
 										expect(pending.text).not.toContain("The selected agent is no longer available.")
 										expect(pending.busy).toBe("true")
 										expect(pending.label).toBe("Checking agent…")
+										await click("button", "Load more agents")
+										await until(
+											() =>
+												laterAgents.some(
+													({ id, version }) => id === original.id && version === latest.version,
+												) &&
+												evaluate<boolean>(`![...document.querySelectorAll('main button')]
+													.some(button => button.textContent.trim() === 'Load more agents')`),
+											"the catalog page containing the newer Agent revision while the saved revision is still held",
+										)
+										expect(
+											await evaluate<string>(
+												`document.querySelector('#workspace-agent').selectedOptions[0].textContent.trim()`,
+											),
+										).toBe("Checking agent…")
 									} finally {
 										releaseAgent.resolve()
 									}

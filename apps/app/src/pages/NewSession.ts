@@ -1014,6 +1014,7 @@ const SessionForm = Html.component({
 					checking: checkingAgent,
 					error: agentError === undefined ? undefined : agentErrorMessage,
 					retry: Message.RetryAgent(),
+					pinnedVersion: props.pin?.id === id ? props.pin.version : undefined,
 				},
 				environment:
 					linkedEnvironment(model, props) === undefined
