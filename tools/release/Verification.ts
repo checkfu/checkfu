@@ -2091,6 +2091,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"The server recovers the original provider receipt. Installed clients and the dashboard exercise usage reads separately.",
 	},
 	{
+		id: "native-malformed-tool-stream",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise:
+			"Settle a restarted Grok Build Session when its provider sends an invalid tool stream and allow a fresh turn",
+		surfaces: ["api"],
+		boundary:
+			"Real Grok Build and Workerd, a saved custom tool result, a scripted invalid Chat Completions frame, and independent Session event and usage reads.",
+		notApplicable: "The server owns provider stream validation and Session recovery.",
+	},
+	{
 		id: "native-harness-interrupt-history",
 		group: "harnesses",
 		file: suite.harnesses,
