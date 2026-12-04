@@ -1,12 +1,11 @@
-import type { ProviderCredentialId } from "@checkfu/sdk/Schemas"
-import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
+import { Button, Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, Query, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
-import { Effect, Option, Redacted, Schema } from "effect"
+import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { catalogQueries } from "../effect-ui/catalog-queries.ts"
 import { mcpConnector } from "../mcp-connectors.ts"
@@ -17,9 +16,9 @@ import {
 	Provider,
 	providerNames,
 	revokeProviderCredential,
-	writeProviderCredential,
 } from "../model-provider-credentials.ts"
 import { Catalog } from "./Catalog.ts"
+import { ProviderCredentialForm } from "./ProviderCredentialForm.ts"
 
 const styles = stylex.create({
 	root: { display: "contents" },
@@ -39,8 +38,6 @@ const styles = stylex.create({
 		paddingInline: space.xl,
 		paddingBlock: space.md,
 	},
-	form: { padding: space.xl },
-	fields: { display: "flex", flexDirection: "column", rowGap: space.lg },
 	confirmText: { marginBlockEnd: space.md },
 	actions: { display: "flex", gap: space.md },
 })
@@ -68,12 +65,6 @@ class ListCredentials extends Query.Service<ListCredentials>()(
 }
 
 const Message = UiSchema.TaggedEnum({
-	ChangedProvider: { value: Provider },
-	ChangedName: { value: Schema.String },
-	EditedKey: {},
-	Submitted: { key: Schema.Redacted(Schema.String) },
-	Saved: {},
-	SaveFailed: { message: Schema.String },
 	ClickedRefresh: {},
 	RequestedRevoke: { credential: Credential },
 	CanceledRevoke: {},
@@ -81,43 +72,6 @@ const Message = UiSchema.TaggedEnum({
 	Revoked: {},
 	RevokeFailed: {},
 })
-
-class Save extends Command.Service<Save>()("dashboard/SaveProviderCredential", {
-	args: {
-		id: Schema.String,
-		provider: Provider,
-		name: Schema.String,
-		key: Schema.Redacted(Schema.String),
-	},
-	success: Message,
-	invalidates: () => [ListCredentials.entry({})],
-}) {
-	static readonly layer = this.toLayer(({ id, provider, name, key }) => {
-		const rejected = "Could not add the credential. Check the key and try again."
-		return Effect.tryPromise({
-			try: (signal) =>
-				writeProviderCredential(
-					id,
-					{ provider, display_name: name, key: Redacted.value(key) },
-					signal,
-				),
-			catch: () => rejected,
-		}).pipe(
-			Effect.match({
-				onFailure: (message) => Message.SaveFailed({ message }),
-				onSuccess: (response) =>
-					response.ok
-						? Message.Saved()
-						: Message.SaveFailed({
-								message:
-									response.status === 409
-										? "This credential was already saved or revoked. Refresh the list before trying again."
-										: rejected,
-							}),
-			}),
-		)
-	})
-}
 
 class Revoke extends Command.Service<Revoke>()("dashboard/RevokeProviderCredential", {
 	args: { id: Schema.String },
@@ -152,14 +106,8 @@ export const ProviderCredentialsPanel = Html.component({
 	name: "ProviderCredentials",
 	props: Schema.Struct({ provider: Schema.optionalKey(Provider) }),
 	model: Schema.Struct({
-		provider: Provider,
-		name: Schema.String,
-		attempt: Schema.NullOr(Schema.String),
-		formVersion: Schema.Int,
-		saving: Schema.Boolean,
 		revoking: Schema.Boolean,
 		target: Schema.NullOr(Credential),
-		saveError: Schema.NullOr(Schema.String),
 		revokeFailed: Schema.Boolean,
 	}),
 	message: Message,
@@ -167,40 +115,12 @@ export const ProviderCredentialsPanel = Html.component({
 	queries: { credentials: { query: ListCredentials, args: () => ({}) } },
 })
 	.make({
-		init: ({ props }) => ({
-			provider: props.provider ?? "openai",
-			name: "",
-			attempt: null,
-			formVersion: 0,
-			saving: false,
+		init: () => ({
 			revoking: false,
 			target: null,
-			saveError: null,
 			revokeFailed: false,
 		}),
 		update: {
-			ChangedProvider: ($, { value }) => $.evolve({ provider: value, attempt: null }),
-			ChangedName: ($, { value }) => $.evolve({ name: value, attempt: null }),
-			EditedKey: ($) => $.evolve({ attempt: null }),
-			Submitted: ($, { key }) => {
-				const { attempt, name, provider, saving } = $.model
-				if (saving || name.trim() === "" || Redacted.value(key) === "") {
-					return $.model
-				}
-				const id: ProviderCredentialId =
-					attempt ?? `pcrd_${crypto.randomUUID().replaceAll("-", "")}`
-				return $.evolve({ saving: true, saveError: null, attempt: id }).run(
-					Save.make({ id, name: name.trim(), provider, key }),
-				)
-			},
-			Saved: ($) =>
-				$.evolve({
-					name: "",
-					attempt: null,
-					saving: false,
-					formVersion: $.model.formVersion + 1,
-				}),
-			SaveFailed: ($, { message }) => $.evolve({ saving: false, saveError: message }),
 			ClickedRefresh: ($) => $.run(Refresh.make()),
 			RequestedRevoke: ($, { credential }) =>
 				$.model.revoking
@@ -237,8 +157,7 @@ export const ProviderCredentialsPanel = Html.component({
 				$.evolve({ revoking: false, revokeFailed: true }).run(HtmlCommand.focus(Cancel, silent)),
 		},
 		view: (h, model) => {
-			const { target, formVersion, name, provider, revoking, saving, saveError, revokeFailed } =
-				model
+			const { target, revoking, revokeFailed } = model
 			const credentials = Option.getOrUndefined(AsyncResult.value(h.queries.credentials))
 			const error = Option.getOrUndefined(AsyncResult.error(h.queries.credentials))
 			const labelForCredential = credentialLabels(credentials ?? [])
@@ -325,65 +244,14 @@ export const ProviderCredentialsPanel = Html.component({
 										.children("Cancel"),
 								),
 							]).attrs({ role: "group", "aria-labelledby": "revoke-provider-description" }),
-					h.form
-						.attrs(sx(styles.card, styles.form))
-						.on("submit", ({ fields }) =>
-							Message.Submitted({ key: Redacted.make(fields.key ?? "") }),
-						)
-						.children(
-							h.fieldset
-								.attrs(sx(ui.shrinkable, styles.fields))
-								.disabled(saving)
-								.children(
-									Field(h, { id: "provider-credential-provider", label: "Provider" }, (attrs) => [
-										Select(h)
-											.attrs(attrs)
-											.on("change", ({ value }) =>
-												isProvider(value) ? Message.ChangedProvider({ value }) : undefined,
-											)
-											.children(
-												...Provider.literals.map((value) =>
-													h.option
-														.key(value)
-														.attr("value", value)
-														.selected(value === provider)
-														.children(providerNames[value]),
-												),
-											),
-									]),
-									Field(
-										h,
-										{ id: "provider-credential-name", label: "Credential name" },
-										(attrs) => [
-											Input(h)
-												.attrs({ ...attrs, required: "", maxlength: "255" })
-												.value(name)
-												.on("input", ({ value }) => Message.ChangedName({ value })),
-										],
-									),
-									Field(h, { id: "provider-credential-key", label: "API key" }, (attrs) => [
-										Input(h)
-											.key(`secret-${formVersion}`)
-											.attrs({
-												...attrs,
-												name: "key",
-												type: "password",
-												autocomplete: "new-password",
-												spellcheck: "false",
-												required: "",
-											})
-											.on("input", Message.EditedKey()),
-									]),
-									saveError === null ? null : Callout(h, "error", [saveError]),
-									Button(h, { type: "submit", size: "sm" })
-										.disabled(saving || name.trim() === "")
-										.children(saving ? "Saving…" : "Add credential"),
-								),
-						),
+					ProviderCredentialForm(h, {
+						props: h.props,
+						onEmit: { Saved: () => Message.ClickedRefresh(), Canceled: () => undefined },
+					}),
 				)
 		},
 	})
-	.pipe(Component.provide([ListCredentials.layer, Save.layer, Revoke.layer, Refresh.layer]))
+	.pipe(Component.provide([ListCredentials.layer, Revoke.layer, Refresh.layer]))
 
 export const VaultsIndex = Html.component({
 	name: "VaultsIndex",

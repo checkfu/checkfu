@@ -49,8 +49,14 @@ const ModelCredential = Schema.NullOr(ProviderCredentialId)
 const Name = Html.ref("SessionResourceSetup.name", "input")
 const CreateTrigger = Html.ref("SessionResourceSetup.create", "button")
 const CheckTrigger = Html.ref("SessionResourceSetup.check", "button")
+const AddCredentialTrigger = Html.ref("SessionResourceSetup.addCredential", "button")
 const SignIn = Component.lazy("SessionSetupSignIn", () =>
 	import("./SignIn.ts").then(({ SignIn }) => SignIn),
+)
+const CredentialForm = Component.lazy("SessionSetupCredentialForm", () =>
+	import("./ProviderCredentialForm.ts").then(
+		({ ProviderCredentialForm }) => ProviderCredentialForm,
+	),
 )
 const Submission = Schema.Struct({
 	body: Schema.String,
@@ -66,6 +72,9 @@ const Message = UiSchema.TaggedEnum({
 	MoreModels: {},
 	RetryModels: {},
 	RefreshModelKeys: {},
+	AddCredential: {},
+	CredentialAdded: { id: ProviderCredentialId },
+	CredentialCanceled: {},
 	Create: {},
 	Cancel: {},
 	Saved: { choice: SetupChoice },
@@ -172,6 +181,7 @@ export const SessionResourceSetup = Html.component({
 		receipt: Schema.NullOr(Schema.String),
 		error: Schema.NullOr(Schema.String),
 		signInRequired: Schema.Boolean,
+		addingCredential: Schema.Boolean,
 	}),
 	message: Message,
 	events: Events,
@@ -203,6 +213,7 @@ export const SessionResourceSetup = Html.component({
 				receipt: null,
 				error: null,
 				signInRequired: false,
+				addingCredential: false,
 			}
 			return $.props.optional
 				? $.set(initial).run(HtmlCommand.focus(Name, () => Component.noop))
@@ -220,6 +231,16 @@ export const SessionResourceSetup = Html.component({
 					? $.loadMore("models")
 					: $.run(RefreshModels.make({ search: $.model.model.trim() })),
 			RefreshModelKeys: ($) => $.run(RefreshModelKeys.make()),
+			AddCredential: ($) => $.evolve({ addingCredential: true }),
+			CredentialAdded: ($, { id }) =>
+				$.evolve({ addingCredential: false, credential: id }).run(
+					RefreshModelKeys.make(),
+					HtmlCommand.focus(AddCredentialTrigger, () => Component.noop),
+				),
+			CredentialCanceled: ($) =>
+				$.evolve({ addingCredential: false }).run(
+					HtmlCommand.focus(AddCredentialTrigger, () => Component.noop),
+				),
 			Cancel: ($) => {
 				const { pending, receipt, submission } = $.model
 				return pending || receipt !== null || submission?.outcomeUnknown === true
@@ -298,6 +319,7 @@ export const SessionResourceSetup = Html.component({
 				receipt,
 				error,
 				signInRequired,
+				addingCredential,
 			},
 		) => {
 			const { kind, optional } = h.props
@@ -314,6 +336,28 @@ export const SessionResourceSetup = Html.component({
 					onEmit: { Authenticated: () => Message.Authenticated() },
 					fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
 				})
+			}
+			if (addingCredential) {
+				return h.div.attrs(sx(styles.form)).children(
+					h.h2.attrs(sx(ui.label)).children("Add a provider key"),
+					h.p.attrs(sx(ui.hint)).children("Choose the provider for the model in your Agent draft."),
+					CredentialForm(h, {
+						props: { embedded: true },
+						onEmit: {
+							Saved: ({ credential }) => Message.CredentialAdded({ id: credential.id }),
+							Canceled: () => Message.CredentialCanceled(),
+						},
+						fallback: (result) =>
+							result._tag === "Failure"
+								? Callout(h, "error", [
+										"Could not load the credential form. ",
+										Button(h, { type: "button", size: "sm", variant: "outline" })
+											.on("click", Message.CredentialCanceled())
+											.children("Return to agent"),
+									])
+								: h.p.attr("role", "status").children("Loading credential form…"),
+					}),
+				)
 			}
 			const agent = kind === "agent"
 			const blocked = pending || receipt !== null
@@ -398,6 +442,10 @@ export const SessionResourceSetup = Html.component({
 												: "Provider credentials could not be loaded.",
 										change: (credential) => Message.ChangedCredential({ credential }),
 										refresh: Message.RefreshModelKeys(),
+										keyAction: Button(h, { type: "button", size: "sm", variant: "outline" })
+											.ref(AddCredentialTrigger)
+											.on("click", Message.AddCredential())
+											.children("Add provider key"),
 									})
 								: null,
 							agent
