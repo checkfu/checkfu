@@ -32,6 +32,11 @@ const NewSession = Component.lazy("NewSession", () =>
 const NewAutomation = Component.lazy("NewAutomation", () =>
 	import("../pages/NewAutomation.ts").then(({ NewAutomation }) => NewAutomation),
 )
+const ArtifactAutomationDraft = Component.lazy("ArtifactAutomationDraft", () =>
+	import("../pages/ArtifactAutomationDraft.ts").then(
+		({ ArtifactAutomationDraft }) => ArtifactAutomationDraft,
+	),
+)
 const Automation = Component.lazy("Automation", () =>
 	import("../pages/Automation.ts").then(({ Automation }) => Automation),
 )
@@ -547,7 +552,17 @@ export const Dashboard = Html.component({
 					case "NewSession":
 						return NewSession(h, { key: route.search.from_session, props: route.search, fallback })
 					case "NewAutomation": {
-						const { from_session, source } = route.search
+						const { from_session, source, ...artifactSetup } = route.search
+						if (Object.keys(artifactSetup).length > 0) {
+							return ArtifactAutomationDraft(h, {
+								key: JSON.stringify(route.search),
+								props: {
+									...artifactSetup,
+									hasOtherSource: !!from_session || source !== undefined,
+								},
+								fallback,
+							})
+						}
 						return NewAutomation(h, {
 							key: JSON.stringify([from_session, source]),
 							props: {

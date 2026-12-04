@@ -30,7 +30,12 @@ const filesStyles = stylex.create({
 		alignItems: "start",
 		gap: space.lg,
 	},
-	pane: { display: "grid", minWidth: 0, gap: space.sm },
+	pane: {
+		display: "grid",
+		gridTemplateColumns: "minmax(0, 1fr)",
+		minWidth: 0,
+		gap: space.sm,
+	},
 	filter: { width: "100%", minWidth: 0 },
 	list: {
 		maxHeight: { default: "14rem", [screen.md]: "24rem" },

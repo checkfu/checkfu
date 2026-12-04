@@ -8,7 +8,7 @@ import { Command, Component, Query, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
-import { fetchSchedulePreview, newIdempotencyKey } from "../api.ts"
+import { newIdempotencyKey } from "../api.ts"
 import { draftOf, emptyDraft, localTimezone, scheduleOf } from "../automation-form-draft.ts"
 import type { AutomationDraft } from "../automation-form-draft.ts"
 import { cronExpressionDescription } from "../automation-labels.ts"
@@ -31,9 +31,10 @@ import {
 	ListWorkspaceItems,
 	ReloadMountChecks,
 	ReloadWorkspaceItems,
+	ResourceRow,
 	mountArgs,
 } from "../effect-ui/WorkspaceData.ts"
-import type { ResourceRow, Workspace } from "../effect-ui/WorkspaceData.ts"
+import type { Workspace } from "../effect-ui/WorkspaceData.ts"
 import { harnessLabel } from "../harness-labels.ts"
 import { newEventAutomationHref } from "../incoming-setup-paths.ts"
 import type { Text } from "./automation-form-messages.ts"
@@ -53,15 +54,8 @@ class PreviewSchedule extends Query.Service<PreviewSchedule>()("dashboard/Previe
 }) {
 	static readonly layer = this.toLayer((args) =>
 		Effect.tryPromise({
-			try: async (signal) => {
-				const times = await fetchSchedulePreview(args, signal)
-				if (times.length === 0) {
-					return []
-				}
-				const { makeFiringLabel } = await import("../automation-firing-label.ts")
-				const format = makeFiringLabel()
-				return times.map((at) => ({ at, label: format(at, args.timezone) }))
-			},
+			try: async (signal) =>
+				(await import("../automation-schedule-preview.ts")).loadSchedulePreview(args, signal),
 			catch: collectionError,
 		}).pipe(Effect.delay("200 millis")),
 	)
@@ -148,6 +142,7 @@ const Events = UiSchema.TaggedEnum({ Closed: {}, Saved: { id: Schema.String } })
 const Props = Schema.Struct({
 	initial: Schema.NullOr(Automation),
 	seed: Schema.NullOr(ScheduleSeed),
+	artifactSetup: Schema.optionalKey(Schema.Struct({ mount: ResourceRow, href: Schema.String })),
 	source: Schema.optionalKey(Schema.String),
 })
 const Model = Schema.Struct({
@@ -332,32 +327,39 @@ export const AutomationForm = Html.component({
 	},
 })
 	.make({
-		init: ({ props }) => ({
-			base: props.initial,
-			trigger:
-				props.source !== undefined
-					? "manual"
-					: props.initial !== null
-						? (props.initial.schedule?.type ?? "manual")
-						: props.seed?.draft.onceAt
-							? "once"
-							: props.seed?.draft.expression
-								? "cron"
-								: "manual",
-			draft:
+		init: ({ props }) => {
+			const draft =
 				props.initial !== null
 					? draftOf(props.initial)
-					: (props.seed?.draft ?? emptyDraft(localTimezone())),
-			contextOpen: props.initial !== null,
-			choosingFile: false,
-			uploadBlocked: false,
-			pending: false,
-			attempt: null,
-			recovery: null,
-			review: null,
-			receipt: null,
-			error: null,
-		}),
+					: (props.seed?.draft ?? emptyDraft(localTimezone()))
+			const artifact = props.artifactSetup
+			return {
+				base: props.initial,
+				trigger:
+					props.source !== undefined
+						? "manual"
+						: props.initial !== null
+							? (props.initial.schedule?.type ?? "manual")
+							: props.seed?.draft.onceAt
+								? "once"
+								: props.seed?.draft.expression
+									? "cron"
+									: "manual",
+				draft:
+					artifact === undefined
+						? draft
+						: { ...draft, context: { ...draft.context, resources: [artifact.mount] } },
+				contextOpen: props.initial !== null || artifact !== undefined,
+				choosingFile: false,
+				uploadBlocked: false,
+				pending: false,
+				attempt: null,
+				recovery: null,
+				review: null,
+				receipt: null,
+				error: null,
+			}
+		},
 		update: {
 			ChangeText: ($, { field, value }) =>
 				$.evolve({ draft: { ...$.model.draft, [field]: value } }),
@@ -557,7 +559,8 @@ export const AutomationForm = Html.component({
 						$.props.source !== undefined
 							? newEventAutomationHref($.props.source)
 							: base === null
-								? hrefWith("/automations/new", { from_session: $.props.seed?.sessionId })
+								? ($.props.artifactSetup?.href ??
+									hrefWith("/automations/new", { from_session: $.props.seed?.sessionId }))
 								: automationHref(base.id)
 					return $.evolve({ pending: false, attempt: null, recovery: null }).run(
 						Navigate.make({ href: hrefWith("/sign-in", signInSearch(path)), replace: true }),

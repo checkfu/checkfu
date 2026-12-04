@@ -164,8 +164,12 @@ const ROUTES = Object.keys(DashboardRoute.routes)
 	.filter((tag) => tag !== "Home" && tag !== "NotFound")
 	.sort()
 
-function expectWithinBudget(route: string, name: string, initialDynamic: ReadonlyArray<string>) {
-	const page = NATIVE_PAGES.get(route)
+function expectWithinBudget(
+	route: string,
+	name: string,
+	initialDynamic: ReadonlyArray<string>,
+	page = NATIVE_PAGES.get(route),
+) {
 	if (page === undefined) {
 		throw new Error(`Dashboard route has no Effect UI page: ${route}`)
 	}
@@ -236,6 +240,15 @@ describe("first view", () => {
 
 	it("keeps the form opened from a session within budget", () => {
 		expectWithinBudget("NewAutomation", "Session scheduling form", ["src/session-schedule.ts"])
+	})
+
+	it("keeps the form opened from an artifact within budget", () => {
+		expectWithinBudget(
+			"NewAutomation",
+			"Artifact Automation draft",
+			[],
+			"src/pages/ArtifactAutomationDraft.ts",
+		)
 	})
 
 	it("keeps the integration catalog within budget", () => {

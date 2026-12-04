@@ -1,5 +1,4 @@
 import { CheckfuFetchError, createFetchClient } from "@checkfu/sdk/fetch"
-import * as Schema from "effect/Schema"
 import type { AcceptedReceipt } from "./mutation-receipt.ts"
 import type { FetchResult } from "@checkfu/sdk/fetch"
 import type {
@@ -147,21 +146,6 @@ export const errorMessage = (error: unknown): string =>
 
 export const isSignedOut = (error: unknown): boolean =>
 	error instanceof CheckfuFetchError && error.status === 401
-
-const SchedulePreviewTimes = Schema.Array(Schema.String)
-const decodeSchedulePreview = Schema.decodeUnknownSync(SchedulePreviewTimes)
-
-export const fetchSchedulePreview = async (
-	schedule: { readonly expression: string; readonly timezone: string },
-	signal: AbortSignal,
-): Promise<typeof SchedulePreviewTimes.Type> => {
-	const query = new URLSearchParams(schedule)
-	const response = await fetch(`/dashboard/automation-schedule?${query}`, { signal })
-	if (!response.ok) {
-		throw new Error("Could not preview the schedule.")
-	}
-	return decodeSchedulePreview(await response.json())
-}
 
 export const signedIn = async (): Promise<boolean> => {
 	const response = await fetch("/auth/session")

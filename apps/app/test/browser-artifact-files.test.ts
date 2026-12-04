@@ -1,10 +1,12 @@
 import assert from "node:assert/strict"
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Checkfu } from "@checkfu/sdk"
 import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
+import { startToolPauseFixture, toolPauseExample } from "../../api/test/workerd/ToolPauseFixture.ts"
+import { TEST_API_KEY as WORKERD_API_KEY } from "../../api/test/workerd/WorkerdStack.ts"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
@@ -158,30 +160,26 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
-	"starts Sessions with the Artifact or Skill version on screen and blocks unavailable versions",
-	{ timeout: 75_000, tags: ["acceptance", "browser-artifact-session-handoff"] },
-	async () => {
+	"uses the Artifact or Skill version on screen in Sessions and Automations",
+	{
+		timeout: 420_000,
+		tags: ["acceptance", "browser-artifact-session-handoff", "browser-artifact-automation-handoff"],
+	},
+	async ({ signal }) => {
 		assert.ok(chrome)
 		await Effect.runPromise(
 			Effect.scoped(
 				Effect.gen(function* () {
-					const { apiFetch } = yield* makeTestServer
+					const fixture = yield* Effect.acquireRelease(
+						Effect.promise(() => startToolPauseFixture(signal)),
+						(value) => Effect.promise(value.close),
+					)
 					yield* Effect.promise(async () => {
 						const owner = new Checkfu({
-							baseUrl: "https://api.test",
-							apiKey: TEST_API_KEY,
-							fetch: apiFetch,
+							baseUrl: fixture.baseUrl,
+							apiKey: WORKERD_API_KEY,
 						})
 						try {
-							await owner.waitForPending(
-								await owner.agents.create({
-									name: "Reading list reviewer",
-									model: "gpt-4o-mini",
-								}),
-							)
-							await owner.waitForPending(
-								await owner.environments.create({ name: "Reading workspace" }),
-							)
 							const historicalNotes = "Bring two questions about the first chapter."
 							const currentNotes = "The second chapter is ready to discuss."
 							const appendix = "Reading list and references for next week."
@@ -208,19 +206,26 @@ it.skipIf(!required && !chrome)(
 									{ path: "SKILL.md", content: "The new version is missing its frontmatter." },
 								],
 							})
-							const task = "Summarize the attached reading notes."
+							const task = toolPauseExample.setup
 							const title = "Review the first reading notes"
 							const location = `/artifacts/${artifact.id}?version=1&path=notes.txt`
 							const draftLink = `/sessions/new?artifact=${artifact.id}&artifact_version=1`
 							let creates = 0
+							let automationCreates = 0
 							const countStarts: typeof fetch = (input, init) => {
 								const request = new Request(input, init)
-								if (request.method === "POST" && new URL(request.url).pathname === "/v1/sessions") {
+								const { pathname, search } = new URL(request.url)
+								if (request.method === "POST" && pathname === "/v1/sessions") {
 									creates += 1
 								}
-								return apiFetch(request)
+								if (request.method === "POST" && pathname === "/v1/automations") {
+									automationCreates += 1
+								}
+								return fetch(new Request(fixture.baseUrl + pathname + search, request))
 							}
-							await withDashboard(countStarts, (origin) =>
+							const dashboard = (run: (origin: string) => Promise<void>) =>
+								withDashboard(countStarts, run, WORKERD_API_KEY)
+							await dashboard((origin) =>
 								withChrome(chrome, async ({ send, evaluate }) => {
 									const click = (label: string) =>
 										until(
@@ -261,7 +266,7 @@ it.skipIf(!required && !chrome)(
 								.find(button => button.textContent === "Start session")?.disabled === true`)
 
 									await send("Page.navigate", { url: origin + location })
-									await enterDashboardKey({ send, evaluate }, TEST_API_KEY)
+									await enterDashboardKey({ send, evaluate }, WORKERD_API_KEY)
 									await click("Sign in")
 									await contains(historicalNotes)
 									const versionShown = (version: string) =>
@@ -357,7 +362,7 @@ it.skipIf(!required && !chrome)(
 									await contains("SKILL.md must start with YAML frontmatter")
 									expect(
 										await evaluate<boolean>(`[...document.querySelectorAll('main a')].some(link =>
-										link.textContent.trim() === 'Use as skill in a new session')`),
+										['Use as skill in a new session', 'Use as skill in a new automation'].includes(link.textContent.trim()))`),
 									).toBe(false)
 									await fill("Version", "1")
 									await click("Go")
@@ -382,6 +387,105 @@ it.skipIf(!required && !chrome)(
 										expect.objectContaining({ type: "skill", artifact_id: skill.id, version: 1 }),
 									])
 									expect(creates).toBe(2)
+									for (const choice of [
+										{
+											type: "artifact",
+											label: "Artifact",
+											artifact_id: artifact.id,
+											path: location,
+											action: "Use in new automation",
+											name: "Review pinned notes",
+										},
+										{
+											type: "skill",
+											label: "Skill",
+											artifact_id: skill.id,
+											path: `/artifacts/${skill.id}?version=1&path=SKILL.md`,
+											action: "Use as skill in a new automation",
+											name: "Run pinned reading review",
+										},
+									] as const) {
+										await send("Page.navigate", { url: origin + choice.path })
+										await click(choice.action)
+										const selectedMount = () =>
+											until(
+												() =>
+													evaluate<boolean>(`location.pathname === '/automations/new' &&
+												(${byLabel(choice.label)})?.value === ${JSON.stringify(choice.artifact_id)} &&
+												(${byLabel("Version")})?.value === '1'`),
+												"the exact resource visible in the new Automation draft",
+											)
+										await selectedMount()
+										if (choice.type === "skill") {
+											const draftUrl = await evaluate<string>("location.href")
+											expect(
+												await evaluate<number>(
+													"fetch('/auth/sign-out', { method: 'POST' }).then(reply => reply.status)",
+												),
+											).toBe(204)
+											await send("Page.navigate", { url: draftUrl })
+											await enterDashboardKey({ send, evaluate }, WORKERD_API_KEY)
+											await click("Sign in")
+											await selectedMount()
+										}
+										const before = await owner.sessions.list()
+										await fill("Name", choice.name)
+										await fill("Message", task)
+										await click("Create automation")
+										const saved = await until(
+											async () =>
+												(await owner.automations.list()).data.find(
+													({ name }) => name === choice.name,
+												),
+											"the Automation saved from the resource page",
+										)
+										const mount = {
+											type: choice.type,
+											artifact_id: choice.artifact_id,
+											version: 1,
+										}
+										expect(await owner.automations.retrieve(saved.id)).toMatchObject({
+											resources: [mount],
+											initial_events: [
+												{ type: "user.message", content: [{ type: "text", text: task }] },
+											],
+										})
+										expect((await owner.sessions.list()).data.map(({ id }) => id)).toEqual(
+											before.data.map(({ id }) => id),
+										)
+										await click("Run now")
+										const runSession = await until(
+											async () => (await owner.automations.runs.list(saved.id)).data[0]?.session_id,
+											"the Session opened by the user-requested run",
+										)
+										expect((await owner.sessions.retrieve(runSession)).resources).toMatchObject([
+											mount,
+										])
+									}
+									await send("Page.navigate", {
+										url: `${origin}/automations/new?artifact=${artifact.id}&artifact_version=0`,
+									})
+									await contains("Choose an Artifact and a positive version number.")
+									expect(
+										await evaluate<boolean>(`[...document.querySelectorAll('main button')].some(
+										(button) => button.textContent === 'Create automation' && !button.disabled
+									)`),
+									).toBe(false)
+									await send("Page.navigate", {
+										url: `${origin}/automations/new?artifact=${skill.id}&artifact_version=2&artifact_use=skill`,
+									})
+									await contains(
+										"Version 2 cannot be mounted. SKILL.md must start with YAML frontmatter",
+									)
+									await fill("Name", "Reject the invalid reading skill")
+									await fill("Message", task)
+									expect(
+										await evaluate<boolean>(`[...document.querySelectorAll('main button')].some(
+										(button) => button.textContent === 'Create automation' && button.disabled
+									)`),
+									).toBe(true)
+									expect(automationCreates).toBe(3)
+									expect((await owner.automations.list()).data).toHaveLength(3)
 								}),
 							)
 						} finally {
@@ -591,7 +695,7 @@ it.skipIf(!required && !chrome)(
 						fetch: apiFetch,
 					})
 					const filename = "review/Café summary.txt"
-					const first = "Draft summary\nTotal: 24\n"
+					const first = `Draft summary\nTotal: 24\nReference: ${"1234567890".repeat(16)}\n`
 					const last = "Approved summary\nTotal: 37\n"
 					const files = Array.from({ length: 32 }, (_, index) => ({
 						path: `drafts/iteration-${index}/Café summary.txt`,
@@ -618,7 +722,7 @@ it.skipIf(!required && !chrome)(
 						const pinned = `${path}?${new URLSearchParams({ version: "1", path: filename })}`
 						await withDashboard(apiFetch, (origin) =>
 							withChrome(chrome, async (browser) => {
-								const { send, evaluate } = browser
+								const { send, evaluate, onDownloadProgress } = browser
 								const viewport = (width: number) =>
 									send("Emulation.setDeviceMetricsOverride", {
 										width,
@@ -754,6 +858,50 @@ it.skipIf(!required && !chrome)(
 								const narrow = await layout()
 								expect(narrow.previewTop).toBeGreaterThanOrEqual(narrow.listBottom)
 								expect(narrow.fits).toBe(true)
+								const controls = await evaluate<{
+									visible: boolean
+									scrolls: boolean
+									x: number
+									y: number
+								}>(`(() => {
+									const pane = document.querySelector(${JSON.stringify(preview)});
+									const link = pane.querySelector('a[download]');
+									const text = pane.querySelector('pre');
+									link.scrollIntoView({ block: 'center', inline: 'nearest' });
+									text.scrollLeft = text.scrollWidth;
+									const bounds = link.getBoundingClientRect();
+									const x = (bounds.left + bounds.right) / 2;
+									const y = (bounds.top + bounds.bottom) / 2;
+									return {
+										visible: bounds.left >= 0 && bounds.right <= innerWidth &&
+											link.contains(document.elementFromPoint(x, y)),
+										scrolls: text.scrollLeft > 0 && text.getBoundingClientRect().right <= innerWidth,
+										x, y,
+									};
+								})()`)
+								expect(controls.visible, "the full Download control is reachable").toBe(true)
+								expect(controls.scrolls, "the long line scrolls inside the preview").toBe(true)
+								const downloads = await mkdtemp(join(tmpdir(), "artifact-preview-download-"))
+								let downloaded = false
+								const stopDownload = onDownloadProgress(({ state }) => {
+									downloaded ||= state === "completed"
+								})
+								try {
+									await send("Browser.setDownloadBehavior", {
+										behavior: "allow",
+										downloadPath: downloads,
+										eventsEnabled: true,
+									})
+									const { x, y } = controls
+									const pointer = { x, y, button: "left", clickCount: 1 }
+									await send("Input.dispatchMouseEvent", { type: "mousePressed", ...pointer })
+									await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...pointer })
+									await until(() => downloaded, "the pinned version downloaded in Chrome")
+									expect(await readFile(join(downloads, "Café summary.txt"), "utf8")).toBe(first)
+								} finally {
+									stopDownload()
+									await rm(downloads, { recursive: true, force: true })
+								}
 								await send("Page.reload")
 								await readPreview(first)
 								expect(await location()).toEqual({ path, version: "1", file: filename })

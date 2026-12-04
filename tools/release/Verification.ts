@@ -1595,13 +1595,23 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "This journey drives the dashboard route and Session form",
 	},
 	{
+		id: "browser-artifact-automation-handoff",
+		group: "browser",
+		file: suite.browserArtifactFiles,
+		promise: "Start an Automation draft from the exact Artifact or Skill version on screen",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome opens the reviewed older Artifact and Skill directly in new Automation drafts and recovers the exact Skill after sign-in. An independent API reads the saved mount and task, verifies no Session before Run now, and confirms the same mount on the Session opened by native Workers. Malformed and unavailable pins block submission.",
+		notApplicable: "The dashboard selects the on-screen resource and opens its matching draft",
+	},
+	{
 		id: "browser-artifact-files",
 		group: "browser",
 		file: suite.browserArtifactFiles,
 		promise: "Find a file by path and preview its exact bytes across saved Artifact versions",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome opens the Artifact from its catalog, filters its manifest, keeps the preview beside the file list on wider screens and stacked at narrow widths, and reloads a pinned version link. An independent SDK read and observed requests verify the file identity and version.",
+			"Chrome filters the Artifact manifest and previews the selected file at wide and narrow widths. A long line stays inside the narrow preview, where Chrome downloads the exact pinned bytes. An independent SDK read and observed requests verify the file identity and version across navigation and reload.",
 		notApplicable:
 			"File layout, live manifest filtering and browser history are dashboard behavior",
 	},
