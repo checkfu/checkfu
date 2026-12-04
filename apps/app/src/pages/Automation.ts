@@ -178,7 +178,9 @@ const RunAttempt = Schema.Struct({
 	id: Schema.String,
 	key: Schema.String,
 	scope: Schema.NullOr(Schema.String),
+	replay: Schema.optionalKey(Schema.Struct({ runId: Schema.String, start: Schema.String })),
 })
+export type AutomationRunAttempt = typeof RunAttempt.Type
 const RunReceipt = Schema.Struct({ run: Schema.Finite, scope: Schema.optionalKey(Schema.String) })
 const Message = UiSchema.TaggedEnum({
 	Link: { href: Schema.String },
@@ -265,11 +267,11 @@ class RunAutomation extends Command.Service<RunAutomation>()("dashboard/RunAutom
 		SessionsChanged,
 	],
 }) {
-	static readonly layer = this.toLayer(({ id, key, scope }) =>
+	static readonly layer = this.toLayer((attempt) =>
 		Effect.promise((signal) =>
 			import("../automation-actions.ts").then(
 				async ({ runAutomation, automationScopeChanged }) => {
-					const outcome = await runAutomation(id, key, scope, signal)
+					const outcome = await runAutomation(attempt, signal)
 					return outcome._tag === "Saved"
 						? Message.RunQueued({ receipt: { run: outcome.value.run, scope: outcome.scope } })
 						: Message.RunFailed({
@@ -283,7 +285,7 @@ class RunAutomation extends Command.Service<RunAutomation>()("dashboard/RunAutom
 					Message.RunFailed({
 						message: "Could not load the run actions. Reload the page and try again.",
 						signedOut: false,
-						scope,
+						scope: attempt.scope,
 						scopeChanged: false,
 					}),
 			),
@@ -311,30 +313,6 @@ class ApplyAction extends Command.Service<ApplyAction>()("dashboard/ApplyAutomat
 		}),
 	)
 }
-const Replay = Schema.Struct({
-	runId: Schema.String,
-	key: Schema.String,
-	start: Schema.String,
-})
-
-class Rerun extends Command.Service<Rerun>()("dashboard/RerunAutomation", {
-	args: { id: Schema.String, replay: Replay },
-	success: Message,
-	invalidates: ({ id }) => [GetAutomation.entry({ id }), SessionsChanged, AutomationRunsChanged],
-}) {
-	static readonly layer = this.toLayer(({ replay }) =>
-		Effect.promise(async () => {
-			try {
-				const { workflowApi } = await import("../workflow-api.ts")
-				const result = await workflowApi.rerun(replay.runId, replay.key, replay.start)
-				return Message.RunQueued({ receipt: { run: result.run } })
-			} catch (error) {
-				return Message.Failed({ message: errorMessage(error), signedOut: isSignedOut(error) })
-			}
-		}),
-	)
-}
-
 class ResolveWait extends Command.Service<ResolveWait>()("dashboard/ResolveAutomationWait", {
 	args: { id: Schema.String, decision: WaitDecision },
 	success: Message,
@@ -422,7 +400,6 @@ export const Automation = Html.component({
 		inputsOpen: Schema.Boolean,
 		editTriggers: Schema.Boolean,
 		editWorkflow: Schema.Boolean,
-		replay: Schema.NullOr(Replay),
 	}),
 	message: Message,
 	restore: false,
@@ -507,7 +484,6 @@ export const Automation = Html.component({
 			inputsOpen: false,
 			editTriggers: false,
 			editWorkflow: false,
-			replay: null,
 		}),
 
 		subscriptions: ({ props, model, queries }) => {
@@ -709,22 +685,27 @@ export const Automation = Html.component({
 				)
 			},
 			Rerun: ($, { runId, start }) => {
+				const { archiveReview, edit, pending, receipt, runAttempt } = $.model
 				const automation = valueOf($.queries.automation)
 				if (
-					$.model.pending ||
-					$.model.archiveReview !== null ||
-					$.model.receipt !== null ||
+					archiveReview !== null ||
+					edit !== null ||
+					pending ||
+					receipt !== null ||
+					runAttempt !== null ||
 					automation === undefined ||
 					automation.status === "archived"
 				) {
 					return $.model
 				}
-				const replay =
-					$.model.replay?.runId === runId
-						? $.model.replay
-						: { runId, start, key: newIdempotencyKey() }
-				return $.evolve({ pending: true, error: null, replay }).run(
-					Rerun.make({ id: automation.id, replay }),
+				const attempt = {
+					id: automation.id,
+					key: newIdempotencyKey(),
+					scope: null,
+					replay: { runId, start },
+				}
+				return $.evolve({ pending: true, error: null, runAttempt: attempt }).run(
+					RunAutomation.make(attempt),
 				)
 			},
 			ResolveWait: ($, { run, runId, node, resolution, visit }) =>
@@ -775,7 +756,6 @@ export const Automation = Html.component({
 					pending: false,
 					runReceipt,
 					runFollow: null,
-					replay: null,
 					runAttempt: null,
 					runRecovery: null,
 				})
@@ -965,7 +945,7 @@ export const Automation = Html.component({
 						archived || runIsInProgress(status) || status === "waiting"
 							? null
 							: Button(h, { size: "sm", variant: "outline" })
-									.disabled(controlsBlocked)
+									.disabled(controlsBlocked || model.runAttempt !== null)
 									.on(
 										"click",
 										Message.Rerun({ runId: id, start: bypass ?? automation.workflow.start }),
@@ -1481,7 +1461,6 @@ export const Automation = Html.component({
 			ReloadRequestedRun.layer,
 			RunAutomation.layer,
 			ApplyAction.layer,
-			Rerun.layer,
 			ResolveWait.layer,
 			CheckAction.layer,
 			Export.layer,

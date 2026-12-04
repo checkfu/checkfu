@@ -197,6 +197,11 @@ describe("app worker", () => {
 			requiresProof: true,
 		},
 		{
+			path: "/v1/automation_runs/arun_fixture/rerun",
+			receiptPath: "/v1/automations/auto_fixture/runs/1",
+			requiresProof: true,
+		},
+		{
 			method: "DELETE",
 			path: "/v1/automation_runs/arun_fixture/delivery",
 			receiptPath: "/v1/automation_runs/arun_fixture/delivery",

@@ -56,12 +56,6 @@ export const workflowApi = {
 		apiRequest("automations.testTools", { body, ...withSignal(signal) }),
 	delivery: (automation_run_id: string, signal?: AbortSignal) =>
 		apiRequest("automationRuns.delivery", { path: { automation_run_id }, ...withSignal(signal) }),
-	rerun: (automation_run_id: string, idempotencyKey: string, start?: string) =>
-		apiRequest("automationRuns.rerun", {
-			path: { automation_run_id },
-			...(start === undefined ? {} : { query: { start } }),
-			idempotencyKey,
-		}),
 	resolveApproval,
 	cancelRun: (automation_run_id: string, node?: string, visit?: number) =>
 		apiRequest("automationRuns.cancel", { path: { automation_run_id }, query: { node, visit } }),

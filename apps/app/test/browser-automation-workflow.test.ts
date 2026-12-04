@@ -63,16 +63,18 @@ it.skipIf(!required && !chrome)(
 							{ idempotencyKey: "automation-workflow-browser" },
 						),
 					)
-					const manualRunKeys: string[] = []
+					const manualRunKeys: Array<string> = []
 					const replayReads = Promise.withResolvers<void>()
 					let bypassReceipt: { readonly id: string; readonly run: number } | undefined
+					let bypassPath: string | undefined
+					const bypassAttempts: Array<{ key: string; start: string | null }> = []
 					let followedApproval: { automation: string; run: string } | undefined
 					let approvalPosts = 0
 					let approvalAccepted = false
 					let runningRead = false
 					const dashboardFetch: typeof fetch = async (input, init) => {
 						const request = new Request(input, init)
-						const { pathname } = new URL(request.url)
+						const { pathname, searchParams } = new URL(request.url)
 						if (
 							request.method === "GET" &&
 							bypassReceipt !== undefined &&
@@ -100,13 +102,15 @@ it.skipIf(!required && !chrome)(
 								return new Response(null, { status: 401 })
 							}
 						}
-						if (
-							request.method === "POST" &&
-							pathname.endsWith("/rerun") &&
-							bypassReceipt === undefined &&
-							response.ok
-						) {
-							bypassReceipt = await response.clone().json()
+						if (request.method === "POST" && pathname === bypassPath) {
+							const key = request.headers.get("idempotency-key")
+							assert.ok(key)
+							expect(response.ok).toBe(true)
+							bypassAttempts.push({ key, start: searchParams.get("start") })
+							if (bypassAttempts.length === 1) {
+								bypassReceipt = await response.json()
+								return new Response(null, { status: 401 })
+							}
 						}
 						const follow = followedApproval
 						if (follow === undefined || !response.ok) {
@@ -387,28 +391,33 @@ it.skipIf(!required && !chrome)(
 									},
 								},
 							})
-							const workflowDocument = await evaluate<number>("performance.timeOrigin")
-							await click("Run now")
-							await until(
-								() => evaluate<boolean>(`document.activeElement?.getAttribute("name") === "key"`),
-								"the focused sign-in form for an accepted Workflow run",
-							)
-							expect((await client.automations.retrieve(automation.id)).run_count).toBe(1)
-							expect(
-								await evaluate<number>(
-									'fetch("/auth/sign-out", { method: "POST" }).then(response => response.status)',
-								),
-							).toBe(204)
-							await send("Input.insertText", { text: TEST_API_KEY })
-							await click("Sign in")
-							await until(
-								() =>
-									evaluate<boolean>(`document.activeElement?.textContent.trim() === "Retry run"`),
-								"focus on the explicit Workflow run retry",
-							)
-							expect(await evaluate<number>("performance.timeOrigin")).toBe(workflowDocument)
-							expect(manualRunKeys).toHaveLength(1)
-							await click("Retry run")
+							const recoverRun = async (action: string, beforeRetry: () => Promise<void>) => {
+								const workflowDocument = await evaluate<number>("performance.timeOrigin")
+								await click(action)
+								await until(
+									() => evaluate<boolean>(`document.activeElement?.getAttribute("name") === "key"`),
+									`the focused sign-in form after ${action}`,
+								)
+								expect(
+									await evaluate<number>(
+										'fetch("/auth/sign-out", { method: "POST" }).then(response => response.status)',
+									),
+								).toBe(204)
+								await send("Input.insertText", { text: TEST_API_KEY })
+								await click("Sign in")
+								await until(
+									() =>
+										evaluate<boolean>(`document.activeElement?.textContent.trim() === "Retry run"`),
+									"focus on the explicit Workflow run retry",
+								)
+								expect(await evaluate<number>("performance.timeOrigin")).toBe(workflowDocument)
+								await beforeRetry()
+								await click("Retry run")
+							}
+							await recoverRun("Run now", async () => {
+								expect((await client.automations.retrieve(automation.id)).run_count).toBe(1)
+								expect(manualRunKeys).toHaveLength(1)
+							})
 							await until(() => manualRunKeys.length === 2, "the retried Workflow run request")
 							expect(manualRunKeys).toEqual([expect.any(String), manualRunKeys[0]])
 							await see("Skipped")
@@ -429,8 +438,17 @@ it.skipIf(!required && !chrome)(
 							expect(runs.data).toMatchObject([{ run: 1, status: "skipped", session_id: null }])
 							const [skipped] = runs.data
 							assert.ok(skipped)
+							bypassPath = `/v1/automation_runs/${skipped.id}/rerun`
 							try {
-								await click("Run anyway")
+								await recoverRun("Run anyway", async () => {
+									expect((await client.automations.retrieve(automation.id)).run_count).toBe(2)
+									expect(bypassAttempts).toEqual([{ key: expect.any(String), start: "agent" }])
+								})
+								await until(
+									() => bypassAttempts.length === 2,
+									"the retried Workflow replay request",
+								)
+								expect(bypassAttempts).toEqual([bypassAttempts[0], bypassAttempts[0]])
 								const queued = await until(() => bypassReceipt, "the real replay receipt")
 								await until(
 									() =>
@@ -448,6 +466,8 @@ it.skipIf(!required && !chrome)(
 								})
 								return started.data.find((run) => run.rerun_of === skipped.id)
 							}, "the Run anyway replay")
+							expect(bypassed.run).toBe(2)
+							expect((await client.automations.retrieve(automation.id)).run_count).toBe(2)
 							expect(bypassed.steps).toMatchObject([
 								{ node: "agent", agent: { id: agent.id, version: agent.version } },
 							])

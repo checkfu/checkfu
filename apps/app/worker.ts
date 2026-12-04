@@ -54,6 +54,7 @@ writeScopeRoutes.on(["GET", "POST"], "/v1/automations/:automation_id", "automati
 writeScopeRoutes.on("GET", "/v1/automations/:automation_id/runs/:run", "automation-scoped")
 writeScopeRoutes.on("POST", "/v1/automations", "automation-write")
 writeScopeRoutes.on("POST", "/v1/automations/:automation_id/run", "automation-write")
+writeScopeRoutes.on("POST", "/v1/automation_runs/:automation_run_id/rerun", "automation-write")
 writeScopeRoutes.on("GET", "/v1/automation_runs/:automation_run_id/delivery", "automation-scoped")
 writeScopeRoutes.on("DELETE", "/v1/automation_runs/:automation_run_id/delivery", "automation-write")
 writeScopeRoutes.on(
