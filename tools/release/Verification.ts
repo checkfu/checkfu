@@ -1449,10 +1449,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browserFiles,
 		promise:
-			"Upload text and binary files in Chrome and retry a task session without duplicating its files or first message",
+			"Choose text and binary files with the keyboard and retry a task session without duplicating its files or first message",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome file picker; production dashboard Worker and HTTP/domain; independent SDK byte download; not agent execution",
+			"Chrome follows keyboard focus to the native single-file chooser and uploads through the production dashboard Worker and API. Independent SDK reads verify both file identities and bytes after a lost upload reply and a lost Session reply.",
 		notApplicable:
 			"Only the dashboard has a browser file picker; API and installed clients have separate file-transfer coverage",
 	},
