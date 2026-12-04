@@ -45,7 +45,7 @@ const useSavedCredential = async ({
 	const sent = stubApi(({ method, path, body, headers }) => {
 		if (method === "GET" && path === "/auth/session") {
 			expect(headers.get(DASHBOARD_SCOPE_HEADER)).toBe(DASHBOARD_SCOPE_REQUEST)
-			return { status: 204, headers: { [DASHBOARD_SCOPE_HEADER]: scope } }
+			return { status: 204, body: null, headers: { [DASHBOARD_SCOPE_HEADER]: scope } }
 		}
 		if (method === "POST" && path === "/v1/agents/" + current.id) {
 			expect(headers.get(DASHBOARD_SCOPE_HEADER)).toBe(scope)
