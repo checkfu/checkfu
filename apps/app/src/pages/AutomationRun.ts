@@ -17,7 +17,6 @@ import { runResult } from "../automation-run-label.ts"
 import {
 	automationPath,
 	automationRunPath,
-	automationRunSessionPath,
 	readAutomationRunNumber,
 	readRunHistoryFilter,
 } from "../automation-run-path.ts"
@@ -59,6 +58,7 @@ const SessionActivity = Schema.Struct({
 	seq: Schema.Int,
 	status: SessionStatus,
 	captureTurn: Schema.Int,
+	review: Schema.optionalKey(Schema.String),
 	issue: Schema.optionalKey(Schema.Struct({ turn: Schema.Int, reason: Schema.String })),
 })
 const SessionUpdate = Schema.Struct({ ...SessionKey, activity: SessionActivity })
@@ -100,11 +100,14 @@ const activityOf = (
 			return { seq: event.seq, status: "running", captureTurn: 0 }
 		case "session.status_idle": {
 			const reason = event.stop_reason.type
+			const review =
+				event.stop_reason.type === "requires_action" ? event.stop_reason.event_ids[0] : undefined
 			const issue = event.stop_details?.type === "refusal" ? stopIssue.refusal : stopIssue[reason]
 			return {
 				seq: event.seq,
 				status: reason === "requires_action" ? "waiting" : "idle",
 				captureTurn: captureTurnOf(event) ?? 0,
+				...(review === undefined ? {} : { review }),
 				...(issue === null ? {} : { issue: { turn: event.turn, reason: issue } }),
 			}
 		}
@@ -363,9 +366,10 @@ export const AutomationRun = Html.component({
 			const go = (href: string) => Message.Link({ href })
 			const link = (href: string, text: string) =>
 				routeLink(h, href, go(href)).attrs(sx(ui.underlined)).children(text)
+			const review = statusError === undefined ? activity?.review : undefined
 			const session =
 				run?.status === "started" && run.session_id !== null
-					? automationRunSessionPath(run.session_id, id, run.run, filter)
+					? sessionPath(run.session_id, { from: automationRunPath(id, run.run, filter), review })
 					: undefined
 			const result = run === undefined ? undefined : runResult(run)
 			const failedTurn = run?.first_turn?.status === "failed" ? run.first_turn.stop_reason : null
@@ -403,7 +407,11 @@ export const AutomationRun = Html.component({
 					...(session === undefined
 						? {}
 						: {
-								actions: [actionLink(h, session, go(session), "default").children("Open session")],
+								actions: [
+									actionLink(h, session, go(session), "default").children(
+										review === undefined ? "Open session" : "Review tool request",
+									),
+								],
 							}),
 				}),
 				args === undefined

@@ -4,10 +4,11 @@ import { Button } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
-import { Component, Mount, UiSchema } from "@effect/ui"
+import { UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
-import { Effect, Schema } from "effect"
+import { Schema } from "effect"
+import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { LiveEvent } from "../effect-ui/SessionData.ts"
 import { modelRequestsOf } from "../session-timing.ts"
 
@@ -144,22 +145,6 @@ const showSavedOutput = (h: Html.H<typeof Event.Type>, output: ReadonlyArray<Sav
 		),
 	)
 
-const FocusTurn = Mount.make(
-	"SessionTurnInspector.FocusTurn",
-	{ args: { enabled: Schema.Boolean } },
-	(element: HTMLElement, { enabled }) =>
-		Effect.sync(() => {
-			if (enabled) {
-				element.ownerDocument.defaultView?.requestAnimationFrame(() => {
-					if (element.isConnected) {
-						element.focus()
-					}
-				})
-			}
-			return Component.noop
-		}),
-)
-
 export const SessionTurnInspector = Html.component({
 	name: "SessionTurnInspector",
 	props: Schema.Struct({
@@ -191,7 +176,7 @@ export const SessionTurnInspector = Html.component({
 				"aria-label": `Turn ${turn} activity`,
 				...sx(styles.panel),
 			})
-			.onMount(FocusTurn({ enabled: focus }))
+			.onMount(FocusOnMount({ enabled: focus }))
 			.children(
 				h.h3.attrs(sx(ui.label)).children(`Turn ${turn} activity`),
 				complete

@@ -9,6 +9,7 @@ import type { View } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
+import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { AnswerKind } from "../effect-ui/SessionActions.ts"
 import { denialLengthError, MAX_RESULT_LENGTH } from "../session-errors.ts"
 import { TOOL_REJECTIONS } from "../tool-calls.ts"
@@ -158,6 +159,7 @@ function toolCard<M>(
 	call: ToolCall,
 	elapsed: number | undefined,
 	answer: AnswerView<M> | undefined,
+	focus: boolean,
 ) {
 	const status =
 		call.outcome?.unconfirmed === true
@@ -176,10 +178,12 @@ function toolCard<M>(
 				? "Elapsed, including approval"
 				: "Recorded elapsed"
 	return h.details
-		.attrs({ open: waiting ? "" : undefined, ...sx(styles.card) })
+		.attr("open", waiting ? "" : undefined)
+		.attrs(sx(styles.card))
 		.children(
 			h.summary
 				.attrs(sx(styles.summary))
+				.onMount(FocusOnMount({ enabled: focus }))
 				.children(
 					h.span.attrs(sx(ui.code)).children(call.name),
 					call.server === undefined
@@ -263,6 +267,7 @@ export const SessionToolCall = Html.component({
 	name: "SessionToolCall",
 	props: Schema.Struct({
 		call: Tool,
+		focus: Schema.optionalKey(Schema.Boolean),
 		elapsed: Schema.NullOr(Schema.Finite),
 		answer: Schema.NullOr(Answer),
 	}),
@@ -286,5 +291,6 @@ export const SessionToolCall = Html.component({
 						markedFailed: (checked) => Interaction.Marked({ checked }),
 						send: (kind) => Interaction.Requested({ kind }),
 					},
+			h.props.focus === true,
 		),
 })
