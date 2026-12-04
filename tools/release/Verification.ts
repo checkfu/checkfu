@@ -2020,7 +2020,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Track the result of a manually requested Automation from its overview",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome requests a run, sees it running and waiting for input, and links to its exact Session. An independent SDK answers the stored tool request and confirms the original terminal event and reply. The requested run and matching history row then show completion without refreshing or leaving the overview.",
+			"Chrome requests a run, sees it running and waiting for input, and links to its exact Session. The run result, trigger, and recorded time fit at phone width. An independent SDK answers the stored tool request and confirms the terminal event and reply. The requested run and matching history row show completion without refreshing or leaving the overview.",
 		notApplicable: "This verifies live feedback after using Run now in the dashboard",
 	},
 	{
