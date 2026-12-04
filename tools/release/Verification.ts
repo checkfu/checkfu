@@ -1540,6 +1540,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Chrome, production dashboard and HTTP handlers. Independent SDK reads check the selected File ID, exact bytes and absence of accidental writes while searching.",
 	},
 	{
+		id: "browser-file-removal",
+		group: "browser",
+		file: suite.browserFiles,
+		promise:
+			"Review and delete the exact File, and recover a lost delete reply without losing the library filter",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome cancels by keyboard, changes the selected File while reviewing, then retries a committed delete after the response is lost. Independent SDK reads verify the original is gone and a same-name File and Artifact copy retain their bytes.",
+		notApplicable: "This journey covers the confirmation, retry, and navigation in the dashboard",
+	},
+	{
 		id: "browser-file-library",
 		feature: "saved-file-search",
 		group: "browser",

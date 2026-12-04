@@ -8,8 +8,14 @@ import { Command, Component, Head, Mount, Query, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
-import { checkfu } from "../api.ts"
-import { actionLink, CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
+import { ApiError, apiRequest, checkfu } from "../api.ts"
+import {
+	actionLink,
+	CollectionError,
+	collectionError,
+	routeLink,
+	SavedFilesChanged,
+} from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { ListSavedFiles, ReloadSavedFiles } from "../effect-ui/SavedFilesData.ts"
@@ -17,6 +23,10 @@ import { previewKind } from "../file-preview-kind.ts"
 import { signInSearch } from "../return-to.ts"
 import { sessionPath } from "../session-navigation.ts"
 import { WorkspaceFileUpload } from "./WorkspaceFiles.ts"
+
+const FileDeleteReview = Component.lazy("FileDeleteReview", () =>
+	import("./FileDeleteReview.ts").then((module) => module.FileDeleteReview),
+)
 
 const styles = stylex.create({
 	searchBar: { alignItems: "flex-end" },
@@ -127,11 +137,44 @@ class RefreshPreview extends Command.Service<RefreshPreview>()(
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 
+const ReviewedFile = { ...FileKey, filename: Schema.String }
+const DeleteIssue = Schema.Struct({ ...CollectionError.fields, uncertain: Schema.Boolean })
+const Deletion = Schema.Struct({
+	...ReviewedFile,
+	pending: Schema.Boolean,
+	issue: Schema.NullOr(DeleteIssue),
+})
+class DeleteSavedFile extends Command.Service<DeleteSavedFile>()("dashboard/DeleteSavedFile", {
+	args: FileKey,
+	error: DeleteIssue,
+	invalidates: ({ id }) => [ReadFile.entry({ id }), SavedFilesChanged],
+}) {
+	static readonly layer = this.toLayer(({ id }) =>
+		Effect.tryPromise({
+			try: async (signal) => {
+				const receipt = await apiRequest("files.delete", { path: { file_id: id }, signal })
+				if (receipt.id !== id) {
+					throw new Error("The delete response identified a different File.")
+				}
+			},
+			catch: (error) => ({
+				...collectionError(error),
+				uncertain:
+					!(error instanceof ApiError) ||
+					error.status === 408 ||
+					error.status === 429 ||
+					error.status >= 500,
+			}),
+		}),
+	)
+}
+
 const Message = UiSchema.TaggedEnum({
 	Go: { href: Schema.String },
 	Close: { id: Schema.String },
 	FocusFile: { id: Schema.String },
 	FocusSearch: {},
+	FocusClose: {},
 	Uploaded: { id: Schema.String },
 	UploadBlocked: { blocked: Schema.Boolean },
 	Change: { draft: Schema.String },
@@ -141,11 +184,18 @@ const Message = UiSchema.TaggedEnum({
 	RetryList: {},
 	RetryFile: { id: Schema.String },
 	RetryPreview: FilePreviewInput.fields,
+	AskDelete: ReviewedFile,
+	CancelDelete: FileKey,
+	Delete: FileKey,
+	Deleted: ReviewedFile,
+	DeleteFailed: { ...FileKey, issue: DeleteIssue },
 })
 
 type Message = typeof Message.Type
 const FileRowLink = Html.ref("FileLibrary.file", "a")
 const SearchInput = Html.ref("FileLibrary.search", "input")
+const DeleteTrigger = Html.ref("FileLibrary.delete", "button")
+const CloseDetails = Html.ref("FileLibrary.close", "a")
 const FocusDetails = Mount.make("FileLibrary.FocusDetails", {}, (element: HTMLHeadingElement) =>
 	Effect.sync(() => {
 		element.focus()
@@ -164,7 +214,12 @@ export const FileLibrary = Html.component({
 		filename: Schema.optionalKey(Schema.String),
 		file: Schema.optionalKey(Schema.String),
 	}),
-	model: Schema.Struct({ draft: Schema.NullOr(Schema.String), uploadBlocked: Schema.Boolean }),
+	model: Schema.Struct({
+		draft: Schema.NullOr(Schema.String),
+		uploadBlocked: Schema.Boolean,
+		deletion: Schema.NullOr(Deletion),
+		deleted: Schema.NullOr(Schema.Struct(ReviewedFile)),
+	}),
 	message: Message,
 	restore: false,
 	queries: {
@@ -201,11 +256,18 @@ export const FileLibrary = Html.component({
 				? []
 				: [Head.title(`${file.filename} · Checkfu`)]
 		},
-		init: () => ({ draft: null, uploadBlocked: false }),
+		init: () => ({ draft: null, uploadBlocked: false, deletion: null, deleted: null }),
 		update: {
-			Go: ($, { href }) => $.evolve({ draft: null }).run(Navigate.make({ href })),
+			Go: ($, { href }) =>
+				$.evolve({
+					draft: null,
+					deletion: $.model.deletion?.pending === true ? $.model.deletion : null,
+				}).run(Navigate.make({ href })),
 			Close: ($, { id }) =>
-				$.evolve({ draft: null }).run(
+				$.evolve({
+					draft: null,
+					deletion: $.model.deletion?.pending === true ? $.model.deletion : null,
+				}).run(
 					Command.map(Navigate.make({ href: libraryHref(queryOf($.props.filename)) }), () =>
 						Message.FocusFile({ id }),
 					),
@@ -235,14 +297,84 @@ export const FileLibrary = Html.component({
 				$.run(
 					RefreshPreview.make({ id: args.id, size: args.size, content_type: args.content_type }),
 				),
+			AskDelete: ($, { id, filename }) =>
+				id === $.props.file && $.model.deletion?.pending !== true
+					? $.evolve({ deletion: { id, filename, pending: false, issue: null }, deleted: null })
+					: $.model,
+			CancelDelete: ($, { id }) => {
+				const deletion = $.model.deletion
+				if (deletion?.id !== id || deletion.pending) {
+					return $.model
+				}
+				const next = $.evolve({ deletion: null }).run(
+					HtmlCommand.focus(DeleteTrigger, ({ found }) =>
+						found ? Component.noop : Message.FocusClose(),
+					),
+				)
+				return deletion.issue?.uncertain === true
+					? next.run(
+							RefreshFile.make({ id }),
+							ReloadSavedFiles.make({ filename: queryOf($.props.filename) }),
+						)
+					: next
+			},
+			FocusClose: ($) => $.run(HtmlCommand.focus(CloseDetails, () => Component.noop)),
+			Delete: ($, { id }) => {
+				const deletion = $.model.deletion
+				if (id !== $.props.file || deletion?.id !== id || deletion.pending) {
+					return $.model
+				}
+				return $.evolve({ deletion: { ...deletion, pending: true } }).run(
+					DeleteSavedFile.make({ id }).pipe(
+						Command.match({
+							onSuccess: () => Message.Deleted({ id, filename: deletion.filename }),
+							onFailure: (issue) => Message.DeleteFailed({ id, issue }),
+						}),
+					),
+				)
+			},
+			Deleted: ($, { id, filename }) => {
+				const next = $.evolve({ deletion: null, deleted: { id, filename } })
+				return $.props.file === id
+					? next.run(
+							Command.map(
+								Navigate.make({ href: libraryHref(queryOf($.props.filename)), replace: true }),
+								() => Message.FocusSearch(),
+							),
+						)
+					: next
+			},
+			DeleteFailed: ($, { id, issue }) =>
+				$.model.deletion?.id === id
+					? $.evolve({
+							deletion: {
+								...$.model.deletion,
+								pending: false,
+								issue: {
+									...issue,
+									uncertain: issue.uncertain || $.model.deletion.issue?.uncertain === true,
+								},
+							},
+						})
+					: $.model,
 		},
-		view: (h, { draft, uploadBlocked }) => {
+		view: (h, { draft, uploadBlocked, deletion, deleted }) => {
 			const filename = queryOf(h.props.filename)
 			const id = h.props.file || undefined
 			const files = valueOf(h.queries.files)
 			const listError = errorOf(h.queries.files)
 			const file = valueOf(h.queries.file)
 			const fileError = errorOf(h.queries.file)
+			const confirming = id !== undefined && deletion?.id === id ? deletion : undefined
+			const deleteIssue = confirming?.issue
+			const deleteProblem =
+				deleteIssue === null || deleteIssue === undefined
+					? null
+					: deleteIssue.signedOut
+						? "Your sign-in expired. Return here to retry after signing in."
+						: deleteIssue.uncertain
+							? "The deletion may have completed. Retry to check the same File."
+							: deleteIssue.message
 			const source =
 				file?.origin.type === "session"
 					? {
@@ -285,7 +417,8 @@ export const FileLibrary = Html.component({
 					: DataTable(h, {
 							label: "Saved Files",
 							stackOnSmall: true,
-							rows: files.items,
+							rows:
+								deleted === null ? files.items : files.items.filter(({ id }) => id !== deleted.id),
 							rowKey: ({ id }) => id,
 							empty: filename === "" ? "No saved Files yet." : "No saved Files match your search.",
 							columns: [
@@ -321,7 +454,9 @@ export const FileLibrary = Html.component({
 							.on(
 								"keydown",
 								({ key, composing }) =>
-									key === "Escape" && !composing ? Message.Close({ id }) : undefined,
+									key === "Escape" && !composing && confirming === undefined
+										? Message.Close({ id })
+										: undefined,
 								{ preventDefault: true },
 							)
 							.children(
@@ -330,10 +465,34 @@ export const FileLibrary = Html.component({
 										.attrs({ tabindex: "-1", ...sx(styles.name) })
 										.onMount(FocusDetails())
 										.children(file?.filename ?? "File details"),
-									routeLink(h, libraryHref(filename), Message.Close({ id }))
-										.attrs(sx(ui.link))
-										.children("Close details"),
+									h.div.attrs(sx(styles.row)).children(
+										routeLink(h, libraryHref(filename), Message.Close({ id }))
+											.ref(CloseDetails)
+											.attrs(sx(ui.link))
+											.children("Close details"),
+										file === undefined || fileError !== undefined || confirming !== undefined
+											? null
+											: Button(h, { size: "sm", variant: "ghost" })
+													.ref(DeleteTrigger)
+													.disabled(deletion?.pending === true)
+													.on("click", Message.AskDelete({ id, filename: file.filename }))
+													.children("Delete"),
+									),
 								),
+								confirming === undefined
+									? null
+									: FileDeleteReview(h, {
+											props: {
+												filename: confirming.filename,
+												pending: confirming.pending,
+												problem: deleteProblem,
+												signedOut: confirming.issue?.signedOut === true,
+											},
+											onEmit: {
+												Confirm: () => Message.Delete({ id }),
+												Cancel: () => Message.CancelDelete({ id }),
+											},
+										}),
 								fileError !== undefined
 									? fileError.unavailable
 										? Callout(h, "error", ["This File is no longer available."])
@@ -341,33 +500,35 @@ export const FileLibrary = Html.component({
 									: file === undefined
 										? h.p.attr("role", "status").children("Loading File…")
 										: [
-												h.div.attrs(sx(styles.row)).children(
-													actionLink(
-														h,
-														openSession,
-														Message.Go({ href: openSession }),
-														"default",
-													).children("Use in new session"),
-													actionLink(
-														h,
-														openAutomation,
-														Message.Go({ href: openAutomation }),
-														"outline",
-													).children("Use in new automation"),
-													actionLink(
-														h,
-														createArtifact,
-														Message.Go({ href: createArtifact }),
-														"outline",
-													).children("Create artifact"),
-													h.a
-														.attrs({
-															...sx(ui.link),
-															href: `/v1/files/${encodeURIComponent(id)}/content`,
-															download: file.filename,
-														})
-														.children("Download"),
-												),
+												confirming !== undefined
+													? null
+													: h.div.attrs(sx(styles.row)).children(
+															actionLink(
+																h,
+																openSession,
+																Message.Go({ href: openSession }),
+																"default",
+															).children("Use in new session"),
+															actionLink(
+																h,
+																openAutomation,
+																Message.Go({ href: openAutomation }),
+																"outline",
+															).children("Use in new automation"),
+															actionLink(
+																h,
+																createArtifact,
+																Message.Go({ href: createArtifact }),
+																"outline",
+															).children("Create artifact"),
+															h.a
+																.attrs({
+																	...sx(ui.link),
+																	href: `/v1/files/${encodeURIComponent(id)}/content`,
+																	download: file.filename,
+																})
+																.children("Download"),
+														),
 												DescriptionList(h, [
 													...Description(h, "Size", [`${file.size.toLocaleString()} bytes`]),
 													...Description(
@@ -445,6 +606,9 @@ export const FileLibrary = Html.component({
 						? null
 						: Button(h, { variant: "ghost" }).on("click", Message.Clear()).children("Clear"),
 				),
+				deleted === null
+					? null
+					: h.p.attrs({ role: "status", ...sx(ui.hint) }).children(`Deleted ${deleted.filename}.`),
 				h.div.attrs(sx(id !== undefined && styles.columns)).children(panel, list),
 			)
 		},
@@ -457,6 +621,7 @@ export const FileLibrary = Html.component({
 			ReadPreview.layer,
 			RefreshFile.layer,
 			RefreshPreview.layer,
+			DeleteSavedFile.layer,
 			Navigate.browser,
 		]),
 	)
