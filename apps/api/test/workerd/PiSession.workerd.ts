@@ -258,16 +258,21 @@ describe("PiSession real Durable Object under workerd", () => {
 					},
 				],
 			})
-			fakeOpenAI.setHandler((request) =>
-				request.toolOutputs.length === 0
+			const prompt = "Review the source status."
+			const otherPrompt = "Check an unrelated Session while the source review is paused."
+			fakeOpenAI.setHandler((request) => {
+				if (request.lastUserText !== prompt) {
+					return { kind: "reply", text: `Echo: ${request.lastUserText}` }
+				}
+				return request.toolOutputs.length === 0
 					? { kind: "tool_call", name: "source_status", arguments: {} }
-					: { kind: "reply", text: "The source is clean.", inputTokens: 21, outputTokens: 7 },
-			)
+					: { kind: "reply", text: "The source is clean.", inputTokens: 21, outputTokens: 7 }
+			})
 			const before = fakeOpenAI.requests.length
 			const session = await createResource<SessionResource>("/v1/sessions", {
 				agent: agent.id,
 				environment_id: environmentId,
-				initial_events: [userMessage("Review the source status.")],
+				initial_events: [userMessage(prompt)],
 			})
 			try {
 				await expect
@@ -291,6 +296,12 @@ describe("PiSession real Durable Object under workerd", () => {
 					requests_settled: 1,
 					known_cost_micro_usd: 6,
 				})
+				const unrelated = await createSession()
+				try {
+					expect(await replyAfterTurn(unrelated.id, otherPrompt, 1)).toBe(`Echo: ${otherPrompt}`)
+				} finally {
+					await apiJson(`/v1/sessions/${unrelated.id}/archive`, { method: "POST" })
+				}
 				const waiting = (await listAllEvents(session.id)).find(
 					(event) => event.type === "agent.custom_tool_use",
 				)
@@ -353,7 +364,9 @@ describe("PiSession real Durable Object under workerd", () => {
 					cost: { type: "catalog_estimate", micro_usd: 8 },
 				})
 				expect(next.body.data[0]?.id).not.toBe(requests.body.data[0]?.id)
-				expect(fakeOpenAI.requests.length - before).toBe(2)
+				expect(
+					fakeOpenAI.requests.slice(before).filter(({ lastUserText }) => lastUserText === prompt),
+				).toHaveLength(2)
 				expect(JSON.stringify([total.body, requests.body, next.body])).not.toContain(
 					TEST_OPENAI_KEY,
 				)
