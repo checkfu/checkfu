@@ -1003,7 +1003,28 @@ const SessionForm = Html.component({
 					!props.environments.more)
 			const setup =
 				model.inlineSetup !== null || (info.retry === null && (needsAgent || needsEnvironment))
+			const agentError = errorOf(queries.agent) ?? errorOf(queries.owner)
+			const checkingAgent = checking && !ownerGone && agentError === undefined
+			const agentErrorMessage = ownerGone
+				? "This Agent is no longer available."
+				: "Could not check this Agent."
 			const environmentError = errorOf(queries.environment)
+			const selection = {
+				agent: {
+					checking: checkingAgent,
+					error: agentError === undefined ? undefined : agentErrorMessage,
+					retry: Message.RetryAgent(),
+				},
+				environment:
+					linkedEnvironment(model, props) === undefined
+						? undefined
+						: {
+								checking: queries.environment.waiting,
+								error:
+									environmentError?.unavailable === false ? environmentError.message : undefined,
+								retry: Message.RetryEnvironment(),
+							},
+			}
 			const selectedError = credentialErrorFor(model.error, model.errorCode, servers)
 			const blocked = model.saving || model.receipt !== null
 			const choice = (
@@ -1024,14 +1045,7 @@ const SessionForm = Html.component({
 							more: Message.MoreList({ kind }),
 							retry: Message.RetryList({ kind }),
 						},
-						kind === "environment" && linkedEnvironment(model, props) !== undefined
-							? {
-									checking: queries.environment.waiting,
-									error:
-										environmentError?.unavailable === false ? environmentError.message : undefined,
-									retry: Message.RetryEnvironment(),
-								}
-							: undefined,
+						selection[kind],
 					),
 					Button(h, { type: "button", variant: "outline", size: "sm", style: styles.choiceAction })
 						.ref(SetupTrigger.at(kind))
@@ -1152,20 +1166,11 @@ const SessionForm = Html.component({
 								.children(
 									h.h2.attrs(sx(ui.medium)).children("Workspace"),
 									choice("agent", agents, id, props.agents),
-									errorOf(queries.agent) === undefined && errorOf(queries.owner) === undefined
-										? checking && !ownerGone
-											? h.p
-													.attrs({ role: "status", ...sx(ui.controlHint) })
-													.children("Checking the Agent…")
-											: null
-										: Callout(h, "error", [
-												ownerGone
-													? "This Agent is no longer available."
-													: "Could not check this Agent.",
-												Button(h, { variant: "outline", size: "sm" })
-													.on("click", Message.RetryAgent())
-													.children("Retry Agent check"),
-											]),
+									checkingAgent && agents.some((item) => item.id === id)
+										? h.p
+												.attrs({ role: "status", ...sx(ui.controlHint) })
+												.children("Checking the Agent…")
+										: null,
 									choice(
 										"environment",
 										environments,
