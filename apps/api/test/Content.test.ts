@@ -719,6 +719,27 @@ describe("Artifact viewing links", () => {
 					{ range: { offset: data.length - block, length: block }, size: block },
 					{ range: { offset: block * 2, length: block * 2 }, size: block * 2 },
 				])
+				const unrelated = '"draft,*,old"'
+				const unrelatedResponse = yield* open(url, "GET", unrelated)
+				expect(unrelatedResponse.status).toBe(200)
+				expect(
+					new Uint8Array(yield* Effect.promise(() => unrelatedResponse.arrayBuffer())),
+				).toEqual(data)
+				const range = { range: "bytes=0-1" }
+				const ranged = yield* open(url, "GET", unrelated, range)
+				expect(ranged.status).toBe(206)
+				expect(new Uint8Array(yield* Effect.promise(() => ranged.arrayBuffer()))).toEqual(
+					data.subarray(0, 2),
+				)
+				expect(transfers.slice(4)).toEqual([
+					{ range: undefined, size: data.length },
+					{ range: { offset: 0, length: 2 }, size: 2 },
+				])
+				for (const validator of ["*", `${unrelated}, W/${etag}`, `${etag}, ${unrelated}`]) {
+					const response = yield* open(url, "GET", validator, range)
+					expect(response.status, validator).toBe(304)
+					expect((yield* Effect.promise(() => response.arrayBuffer())).byteLength).toBe(0)
+				}
 				const outside = { range: `bytes=${data.length}-` }
 				const cached = yield* open(url, "GET", `W/${etag}`, outside)
 				expect(cached.status).toBe(304)
@@ -729,7 +750,7 @@ describe("Artifact viewing links", () => {
 				expect(head.status).toBe(200)
 				expect(head.headers.get("content-length")).toBe(String(data.length))
 				expect(head.headers.get("content-range")).toBeNull()
-				expect(transfers).toHaveLength(4)
+				expect(transfers).toHaveLength(6)
 				const changed = yield* open(url, "GET", undefined, {
 					range: "bytes=0-1",
 					"if-range": '"old"',
