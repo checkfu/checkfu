@@ -29,6 +29,7 @@ const suite = {
 	browserSessionToolIssues: "apps/app/test/browser-session-tool-issues.test.ts",
 	browserSessionToolPause: "apps/app/test/browser-session-tool-pause.test.ts",
 	browser: "apps/app/test/browser-agent-journey.test.ts",
+	browserAgentProject: "apps/app/test/browser-agent-project.test.ts",
 	browserAgentReauth: "apps/app/test/browser-agent-reauth.test.ts",
 	browserAuth: "apps/app/test/browser-auth.test.ts",
 	browserNavigation: "apps/app/test/browser-narrow-navigation.test.ts",
@@ -1521,6 +1522,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Phone-width Chrome proves Escape cancels without an archive request, a concurrent edit leaves the newer Agent active, and confirming the updated revision removes it from the active list. Independent SDK reads verify saved state.",
 		notApplicable:
 			"This verifies the dashboard confirmation and keyboard focus around Agent archive",
+	},
+	{
+		id: "browser-agent-project",
+		group: "browser",
+		file: suite.browserAgentProject,
+		promise: "Distinguish code examples and project export from the saved Agent's Session action",
+		surfaces: ["ui"],
+		boundary:
+			"Phone-width Chrome verifies action placement, on-page examples for the saved revision, one ZIP download, and a Session draft pinned to that revision. The downloaded definition and lock are checked against independent SDK reads of the saved Agent.",
+		notApplicable: "This verifies the dashboard actions for using and exporting the saved Agent",
 	},
 	{
 		id: "browser-agent-revision-comparison",

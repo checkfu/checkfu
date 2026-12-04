@@ -196,7 +196,7 @@ export const AgentExamples = Html.component({
 				.attrs({ "aria-label": "Integration examples", ...sx(styles.section) })
 				.children(
 					h.div.children(
-						h.h2.attrs(sx(ui.label)).children("Use with code"),
+						h.h2.attrs(sx(ui.label)).children("Code examples"),
 						h.p
 							.attrs(sx(styles.description))
 							.children(

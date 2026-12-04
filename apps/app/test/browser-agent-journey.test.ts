@@ -1532,7 +1532,7 @@ it.skipIf(!required && !chrome)(
 								await send("Page.navigate", { url: origin + detail })
 								await view(detail, "v3")
 								const verifyCliExample = async (revision: number) => {
-									await click("button", "Use with code")
+									await click("button", "Code examples")
 									await view(detail, `Start a new session using agent v${revision}.`)
 									await until(
 										() =>
