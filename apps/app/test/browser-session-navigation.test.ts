@@ -104,6 +104,7 @@ it.skipIf(!required && !chrome)(
 									"the Session composer",
 								)
 								await send("Input.insertText", { text: prompt })
+								expect(await evaluate<string>("document.title")).toBe("Catalog review · Checkfu")
 								await click("Send")
 								await until(
 									() =>
@@ -137,6 +138,7 @@ it.skipIf(!required && !chrome)(
 										"document.querySelector('[aria-label=Conversation]') === null",
 									),
 								).toBe(true)
+								expect(await evaluate<string>("document.title")).toBe("Sign in · Checkfu")
 								const firstWrite = writes[0]
 								assert.ok(firstWrite)
 								const refusedWrite = { ...firstWrite, status: 401 }
@@ -164,6 +166,7 @@ it.skipIf(!required && !chrome)(
 								)
 								expect(await evaluate("performance.timeOrigin")).toBe(documentStart)
 								expect(writes).toEqual([firstWrite, refusedWrite])
+								expect(await evaluate<string>("document.title")).toBe("Catalog review · Checkfu")
 								await click("Send")
 								await until(
 									() =>
@@ -240,7 +243,7 @@ it.skipIf(!required && !chrome)(
 					for (let index = 1; index <= 24; index++) {
 						await startSession(`Reading note ${index}`)
 					}
-					await startSession("Field Notes")
+					const fieldNotes = await startSession("Field Notes")
 					await withDashboard(apiFetch, (origin) =>
 						withChrome(chrome, async (browser) => {
 							const { evaluate, send } = browser
@@ -351,6 +354,19 @@ it.skipIf(!required && !chrome)(
 							assert.ok(desktop)
 							expect(desktop.conversationRight).toBeLessThan(desktop.inspectorLeft)
 							expect(desktop.overflows).toBe(false)
+							const otherTab = await browser.openTab(origin + `/sessions/${fieldNotes.id}`)
+							await until(
+								() =>
+									otherTab.evaluate<boolean>(
+										`document.querySelector("main h1")?.textContent === "Field Notes"`,
+									),
+								"Field Notes opens in another Chrome tab",
+							)
+							expect(await otherTab.evaluate<string>("document.title")).toBe(
+								"Field Notes · Checkfu",
+							)
+							expect(await evaluate<string>("document.title")).toBe("River Maps · Checkfu")
+							await send("Page.bringToFront")
 							await viewport(390)
 							const mobile = await until(async () => {
 								const boxes = await layout()
@@ -432,6 +448,9 @@ it.skipIf(!required && !chrome)(
 								)
 							}
 							await scoped()
+							expect(await evaluate<string>("document.title")).toBe(
+								`${updatedAgent.name} · Checkfu`,
+							)
 							const row = (title: string) =>
 								until(
 									() =>
@@ -459,6 +478,9 @@ it.skipIf(!required && !chrome)(
 								href: `${agentPath}?version=${agent.version}`,
 							})
 							await scoped(agent.version)
+							expect(await evaluate<string>("document.title")).toBe(
+								`${agent.name} (v${agent.version}) · Checkfu`,
+							)
 							await row("Field Notes")
 							const revisionList = `${agentPath}?version=${agent.version}&view=sessions`
 							const idleRevision = {

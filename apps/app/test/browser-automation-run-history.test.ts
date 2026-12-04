@@ -379,6 +379,9 @@ it.skipIf(!required && !chrome)(
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
 								await openRun(first.run)
+								expect(await evaluate<string>("document.title")).toBe(
+									`${automation.name} · Run #${first.run} · Checkfu`,
+								)
 								const seeLinkedStatus = (text: string) =>
 									until(
 										() =>
@@ -393,6 +396,9 @@ it.skipIf(!required && !chrome)(
 								expect(sessionReads).toHaveLength(2)
 								await clickLink(historyPath)
 								await seeRuns(newest.run)
+								expect(await evaluate<string>("document.title")).toBe(
+									`${automation.name} · Checkfu`,
+								)
 								await choose("failed")
 								expect(await seeRuns(failed.run)).toEqual([
 									{

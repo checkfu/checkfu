@@ -70,10 +70,10 @@ import { CustomToolFaults, OpenApiImporter } from "./Http/ToolSchemas.ts"
 import { previewOpenApiToolset } from "./Http/OpenApiTools.ts"
 import { SessionHarnessLive } from "./Harness/SessionHarness.ts"
 import { TurnExecutorLive } from "./Harness/TurnExecutor.ts"
-import { putSecretArguments } from "./Pi/PiTurn.ts"
+import { putSecretArguments } from "./Harness/SessionHostCalls.ts"
 import { harnessCall } from "./HarnessCall.ts"
 import { OpenApiImportError } from "@checkfu/cloudflare-harnesses/openapi"
-import { PiHarnessWorker, TURN_CODE_UPDATE_STRATEGY } from "./Pi/PiHarness.ts"
+import { SessionHostWorker, TURN_CODE_UPDATE_STRATEGY } from "./Harness/SessionHost.ts"
 import { PlacedDurableObjects, PlacedObjectHost } from "./PlacedDurableObjects.ts"
 import { readRetainedWebhookRows } from "./Webhooks/RetainedWebhookSql.ts"
 import { makeWebhookDeliveryStoreObjects } from "./Webhooks/WebhookDeliverer.ts"
@@ -92,7 +92,7 @@ const decodeUsagePricing = Schema.decodeUnknownEffect(Schema.fromJsonString(Mode
 const SessionWorkspacesLive = Layer.effect(
 	SessionWorkspaces,
 	Effect.gen(function* () {
-		const harness = yield* Cloudflare.Workers.bindWorker(PiHarnessWorker)
+		const harness = yield* Cloudflare.Workers.bindWorker(SessionHostWorker)
 		return {
 			prepareWorkspace: (sessionId, token, repositories, hosts, config) =>
 				harnessCall(
@@ -148,7 +148,7 @@ const connectionCall = <A, E, R>(
 const ConnectionExecutorLive = Layer.effect(
 	ConnectionExecutor,
 	Effect.gen(function* () {
-		const harness = yield* Cloudflare.Workers.bindWorker(PiHarnessWorker)
+		const harness = yield* Cloudflare.Workers.bindWorker(SessionHostWorker)
 		return {
 			put: (vaultId, credentialId, secret, mode) =>
 				connectionCall(
@@ -170,13 +170,13 @@ const ConnectionExecutorLive = Layer.effect(
 
 const ProviderCredentialRegistryLive = Layer.effect(
 	ProviderCredentialRegistry,
-	Cloudflare.Workers.bindWorker(PiHarnessWorker),
+	Cloudflare.Workers.bindWorker(SessionHostWorker),
 )
 
 const CustomToolFaultsLive = Layer.effect(
 	CustomToolFaults,
 	Effect.gen(function* () {
-		const harness = yield* Cloudflare.Workers.bindWorker(PiHarnessWorker)
+		const harness = yield* Cloudflare.Workers.bindWorker(SessionHostWorker)
 		return (tools, taken) =>
 			harnessCall(Effect.suspend(() => harness.customToolFaults(tools, taken))).pipe(
 				Effect.mapError(() => ({ _tag: "CustomToolsUncheckable" as const })),
@@ -188,7 +188,7 @@ const CustomToolFaultsLive = Layer.effect(
 const OpenApiImporterLive = Layer.effect(
 	OpenApiImporter,
 	Effect.gen(function* () {
-		const harness = yield* Cloudflare.Workers.bindWorker(PiHarnessWorker)
+		const harness = yield* Cloudflare.Workers.bindWorker(SessionHostWorker)
 		return (document, include, options) =>
 			harnessCall(Effect.suspend(() => harness.importOpenApi(document, include, options))).pipe(
 				Effect.mapError(() => ({ _tag: "OpenApiImportUnavailable" as const })),
@@ -257,7 +257,7 @@ const VaultsLive = Vaults.layer(
 const SkillReaderLive = Layer.effect(
 	SkillReader,
 	Effect.gen(function* () {
-		const harness = yield* Cloudflare.Workers.bindWorker(PiHarnessWorker)
+		const harness = yield* Cloudflare.Workers.bindWorker(SessionHostWorker)
 		return {
 			read: (markdown: string) =>
 				harnessCall(Effect.suspend(() => harness.readSkill(markdown))).pipe(
@@ -302,7 +302,7 @@ const HarnessLive = SessionHarnessLive.pipe(
 const PreviewSourceLive = Layer.effect(
 	SessionPreviewSource,
 	Effect.gen(function* () {
-		const pi = yield* Cloudflare.Workers.bindWorker(PiHarnessWorker)
+		const pi = yield* Cloudflare.Workers.bindWorker(SessionHostWorker)
 		const alternate = yield* Cloudflare.Workers.bindWorker(AlternateHarnessWorker)
 		return (id, harness) => (harness === "pi" ? pi : alternate).watchPreviews(id)
 	}),

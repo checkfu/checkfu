@@ -15,7 +15,7 @@ import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { runPiDurableTurn } from "@checkfu/cloudflare-harnesses/internal/Pi/PiDurableEngine"
-import { PiHarnessWorker } from "../src/Pi/PiHarness.ts"
+import { SessionHostWorker } from "../src/Harness/SessionHost.ts"
 import {
 	EnvPiProviderRuntimeLive,
 	PiProviderRuntime,
@@ -204,11 +204,11 @@ describe("PiProviderRuntime", () => {
 							)
 						: PiSessionLive
 					const providerLayer = Layer.provideMerge(sessionLayer, PlannedWorkspace)
-					const worker = PiHarnessWorker.make(
+					const worker = SessionHostWorker.make(
 						{ main: import.meta.url },
 						Effect.gen(function* () {
 							yield* PiSession
-							return PiHarnessWorker.of({
+							return SessionHostWorker.of({
 								listProviderCredentials: () => Effect.succeed([]),
 								getProviderCredential: () => Effect.succeed(null),
 								createProviderCredential: () => Effect.succeed(null),
@@ -264,7 +264,7 @@ describe("PiProviderRuntime", () => {
 						Effect.gen(function* () {
 							yield* Cloudflare.Worker(ApiWorker.LogicalId, { main: import.meta.url })
 							yield* Cloudflare.Worker(AlternateHarnessWorker.LogicalId, { main: import.meta.url })
-							yield* PiHarnessWorker
+							yield* SessionHostWorker
 						}).pipe(Effect.provide(worker)),
 					)
 					return Alchemist.plan({

@@ -39,7 +39,7 @@ export const ProviderCredentialCalls = {
 	},
 } as const
 type Calls = typeof ProviderCredentialCalls
-type ProviderCredentialAdminCalls = {
+export type ProviderCredentialAdminCalls = {
 	readonly [Method in keyof Calls]: (
 		...args: Calls[Method]["args"]["Type"]
 	) => Effect.Effect<Calls[Method]["result"]["Type"]>

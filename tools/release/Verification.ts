@@ -1039,7 +1039,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		notApplicable: "The dashboard owns sign-in recovery and run history navigation",
 		boundary:
-			"Chrome uses one-row pages through production HTTP handlers. The original tab keeps its filter and pending run while the operator signs in on a second tab. An explicit retry recovers the original run while reads are held. Independent reads verify one Session for that request, the persisted failure of a later run, and Automation scope.",
+			"Chrome uses one-row pages through production HTTP handlers and distinguishes the named Automation from its numbered run in the tab title. The original tab keeps its filter and pending run while the operator signs in on a second tab. An explicit retry recovers the original run while reads are held. Independent reads verify one Session for that request, the persisted failure of a later run, and Automation scope.",
 	},
 	{
 		id: "browser-automation-create-recovery",
@@ -1610,7 +1610,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Use the viewed Artifact or Skill version in a new Session",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome previews the older Artifact, corrects an unavailable pin without losing the task, and follows its handoff into a Session and Automation. The same journey checks that a malformed current Skill is unavailable and mounts the exact inspected older Skill. Independent SDK reads verify the saved mount kinds, identities, and versions.",
+			"Chrome shows the Artifact name and viewed version in the tab title as it previews current and older bytes. It corrects an unavailable pin without losing the task and follows the handoff into a Session and Automation. A malformed current Skill is unavailable. Independent SDK reads verify the saved mount kinds, identities, and versions.",
 		notApplicable: "This journey drives the dashboard route and Session form",
 	},
 	{
@@ -1653,7 +1653,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Find, preview and download a saved File, then use it and reopen it from a Session",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome with production dashboard and HTTP handlers. The File is outside the first page. Chrome verifies wide and narrow layout, original preview and download bytes, and browser Back. Closing details returns keyboard focus to the exact File row or the preserved filter if the row is hidden. Independent SDK reads verify the mounted ID and both same-name uploads.",
+			"Chrome with production dashboard and HTTP handlers. The File is outside the first page. Chrome verifies wide and narrow layout, original preview and download bytes, and browser Back. Closing details restores the Files tab title and returns keyboard focus to the exact File row or the preserved filter if the row is hidden. Independent SDK reads verify the mounted ID and both same-name uploads.",
 	},
 	{
 		id: "browser-file-library-upload",
@@ -1757,7 +1757,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		notApplicable: "The recovery keeps a draft in the dashboard during sign-in.",
 		boundary:
-			"Chrome at a narrow viewport loses an accepted send response, signs in within the same Session, and focuses the restored draft. An explicit retry reuses the original key and body. The API persists one message, and the next reply appears in the same document.",
+			"Chrome at a narrow viewport loses an accepted send response, signs in within the same Session, and focuses the restored draft. The browser tab uses the sign-in title until access is restored. An explicit retry reuses the original key and body. The API persists one message, and the next reply appears in the same document.",
 	},
 	{
 		id: "browser-session-list-return",
@@ -1768,7 +1768,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Read pinned Agent revisions, open history within an Agent, filter saved Sessions, and return to the same history",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome preserves typed search text through browser input reconciliation, then finds an older title with a server request that retains status and drops the cursor. It opens and filters history within a saved Agent revision, switches between configuration and Sessions, and restores that scope and search after reloading the Session. The same journey verifies archived Agent lookup, revision labels and narrow detail layout.",
+			"Chrome preserves typed search text through browser input reconciliation, then finds an older title with a server request that retains status and drops the cursor. It opens and filters history within a saved Agent revision, switches between configuration and Sessions, and restores that scope and search after reloading the Session. The same journey verifies archived Agent lookup, browser titles for separate Sessions and Agent revisions, and narrow detail layout.",
 	},
 	{
 		id: "browser-session-reuse-workspace",

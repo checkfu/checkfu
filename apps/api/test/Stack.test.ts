@@ -25,7 +25,7 @@ import stack, {
 	publishDomainOnlyWhenRouted,
 } from "../../../alchemy.run.ts"
 import ApiWorker, { API_WORKER_PROPS } from "../src/ApiWorker.ts"
-import { PI_HARNESS_WORKER_PROPS } from "../src/Pi/PiHarnessWorker.ts"
+import { SESSION_HOST_WORKER_PROPS } from "../src/Harness/SessionHostWorker.ts"
 import { ARTIFACT_BUCKET_PROPS, artifactBucketProps } from "../src/Artifacts/ArtifactStore.ts"
 import { CONTENT_WORKER_PROPS } from "../src/Content/ContentWorker.ts"
 import {
@@ -62,16 +62,16 @@ describe("Alchemy stack and worker entry", () => {
 					enabled: true,
 					issues: { enabled: true },
 				})
-				expect(PI_HARNESS_WORKER_PROPS.compatibility.date >= "2026-11-17").toBe(true)
-				expect(PI_HARNESS_WORKER_PROPS.compatibility.flags).toEqual([
+				expect(SESSION_HOST_WORKER_PROPS.compatibility.date >= "2026-11-17").toBe(true)
+				expect(SESSION_HOST_WORKER_PROPS.compatibility.flags).toEqual([
 					"global_fetch_strictly_public",
 				])
-				expect(PI_HARNESS_WORKER_PROPS.codeUpdateStrategy).toEqual({
+				expect(SESSION_HOST_WORKER_PROPS.codeUpdateStrategy).toEqual({
 					mode: "deferred",
 					maxDelay: "12 minutes",
 				})
-				expect(PI_HARNESS_WORKER_PROPS.workersDev).toBe(false)
-				expect(PI_HARNESS_WORKER_PROPS.observability).toEqual({
+				expect(SESSION_HOST_WORKER_PROPS.workersDev).toBe(false)
+				expect(SESSION_HOST_WORKER_PROPS.observability).toEqual({
 					enabled: true,
 					logs: { enabled: true, invocationLogs: false },
 					issues: { enabled: true },

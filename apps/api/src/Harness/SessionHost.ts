@@ -5,7 +5,7 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 import type * as Stream from "effect/Stream"
 import type { PreviewPacket } from "@checkfu/cloudflare-harnesses/session-protocol"
 import type * as Effect from "effect/Effect"
-import type { PiHarnessCalls } from "./PiTurn.ts"
+import type { SessionHostCalls } from "./SessionHostCalls.ts"
 import type { McpListOutcome, VaultMcpRemote } from "@checkfu/cloudflare-harnesses/mcp"
 import type { ToolResultFile } from "@checkfu/cloudflare-harnesses/workspace"
 
@@ -14,22 +14,22 @@ export const TURN_CODE_UPDATE_STRATEGY = {
 	maxDelay: "12 minutes",
 } as const
 
-type Calls = typeof PiHarnessCalls
+type Calls = typeof SessionHostCalls
 
 type VaultRemote = Required<VaultMcpRemote>
 
-type VaultCalls = {
+type VaultToolCalls = {
 	readonly [Method in keyof VaultRemote]: (
 		vaultId: string,
 		...args: Parameters<VaultRemote[Method]>
 	) => Effect.Effect<Awaited<ReturnType<VaultRemote[Method]>>>
 }
 
-export type PiHarnessShape = {
+export type SessionHostShape = {
 	readonly [Method in keyof Calls]: (
 		...args: Calls[Method]["args"]["Type"]
 	) => Effect.Effect<Calls[Method]["result"]["Type"]>
-} & VaultCalls & {
+} & VaultToolCalls & {
 		readonly watchPreviews: (conversation: string) => Stream.Stream<PreviewPacket>
 		readonly publicMcpList: (url: string) => Effect.Effect<McpListOutcome>
 		readonly enterHarnessWorkspace: (session: string, token: TurnToken) => Effect.Effect<boolean>
@@ -52,8 +52,8 @@ export type PiHarnessShape = {
 		) => Effect.Effect<boolean>
 	}
 
-export class PiHarnessWorker extends Cloudflare.Worker<
-	PiHarnessWorker,
-	PiHarnessShape,
+export class SessionHostWorker extends Cloudflare.Worker<
+	SessionHostWorker,
+	SessionHostShape,
 	Connection
 >()("PiHarnessWorker") {}

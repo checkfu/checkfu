@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect"
 import { COMPATIBILITY_DATE } from "../Compatibility.ts"
 import { placedStub, placement } from "../Placement.ts"
-import { TURN_CODE_UPDATE_STRATEGY } from "../Pi/PiHarness.ts"
+import { TURN_CODE_UPDATE_STRATEGY } from "./SessionHost.ts"
 import { piHarnessAiBindingProps } from "../Pi/PiModels.ts"
 import { sandboxEgress } from "../Sandbox/CloudflareSandboxes.do.ts"
 import { alternateCustomHarnessEnv } from "./CustomHarnessDeployment.ts"

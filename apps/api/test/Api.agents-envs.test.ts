@@ -1,3 +1,4 @@
+import { WORKSPACE_PROMPT } from "../src/Workspace/WorkspacePolicy.ts"
 import * as v8 from "node:v8"
 import { Artifact } from "@checkfu/domain/Artifact/Artifact.aggregate"
 import { ArtifactBytesKept } from "@checkfu/domain/Artifact/ArtifactBytes.external"
@@ -705,8 +706,12 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 	it("keeps every turn after the last published reply out of the model's context, even one that never reached Pi", async () => {
 		const contexts: Array<string> = []
 		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
+			expect(context.messages.filter(({ role }) => role === "system")).toMatchObject([
+				{ content: WORKSPACE_PROMPT },
+			])
 			contexts.push(
 				context.messages
+					.filter(({ role }) => role !== "system")
 					.map((m) =>
 						typeof m.content === "string"
 							? m.content

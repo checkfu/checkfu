@@ -35,7 +35,6 @@ import {
 	mountArgs,
 } from "../effect-ui/WorkspaceData.ts"
 import type { Workspace } from "../effect-ui/WorkspaceData.ts"
-import { harnessLabel } from "../harness-labels.ts"
 import { newEventAutomationHref } from "../incoming-setup-paths.ts"
 import type { Text } from "./automation-form-messages.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
@@ -71,6 +70,11 @@ const AutomationSchedulePreset = Component.lazy("AutomationSchedulePreset", () =
 )
 const ScheduleTimezone = Component.lazy("ScheduleTimezone", () =>
 	import("./AutomationSchedulePreset.ts").then((module) => module.ScheduleTimezone),
+)
+const AutomationRuntimeNotice = Component.lazy("AutomationRuntimeNotice", () =>
+	import("./AutomationRuntimeNotice.ts").then(
+		({ AutomationRuntimeNotice }) => AutomationRuntimeNotice,
+	),
 )
 // Load the recovery controls with the submit module before sending a write.
 const loadActions = () => import("./automation-form-write.ts")
@@ -781,11 +785,22 @@ export const AutomationForm = Html.component({
 															.attrs(sx(ui.hint))
 															.children(`Runs use agent v${state.agent?.version}.`),
 									runtimeDiffers
-										? h.p
-												.attrs(sx(ui.hint))
-												.children(
-													`The source session uses ${harnessLabel(sourceRuntime.harness)} with ${sourceRuntime.model}. Scheduled runs use agent v${reviewedAgent.version} with ${harnessLabel(reviewedAgent.harness)} and ${reviewedAgent.model.id}.`,
-												)
+										? AutomationRuntimeNotice(h, {
+												props: {
+													source: sourceRuntime,
+													scheduled: {
+														harness: reviewedAgent.harness,
+														model: reviewedAgent.model.id,
+														version: reviewedAgent.version,
+													},
+												},
+												fallback: () =>
+													h.p
+														.attrs(sx(ui.hint))
+														.children(
+															"The scheduled run uses a different runtime than the source session.",
+														),
+											})
 										: null,
 									model.contextOpen
 										? h.section

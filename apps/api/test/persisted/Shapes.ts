@@ -1,10 +1,7 @@
+import { harnessStorageManifest } from "@checkfu/cloudflare-harnesses/storage-manifest"
 import { RUN_TURN_ACTIVITIES } from "@checkfu/domain/Session/RunTurn.saga"
 import { AUTOMATION_RUN_ACTIVITIES } from "@checkfu/domain/Automation/AutomationRunActivities"
-import { copyJson } from "@earendil-works/chord/json"
-import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
-import * as SchemaIssue from "effect/SchemaIssue"
-import * as SchemaTransformation from "effect/SchemaTransformation"
 import { Checkfu } from "@checkfu/domain/Checkfu.model"
 import { Webhooks } from "@checkfu/domain/Webhooks.model"
 import { ApiCalls } from "../../src/Api.ts"
@@ -23,23 +20,13 @@ import { ArtifactManifest } from "../../src/Artifacts/ArtifactFiles.ts"
 import { OwnerMarks } from "@checkfu/domain/Bytes/ByteOwnership"
 import { ArtifactLinkClaims } from "../../src/Content/ArtifactLink.ts"
 import { Vaults } from "@checkfu/domain/Vaults.model"
-import { CHECKFU_PI_DOCS } from "@checkfu/cloudflare-harnesses/internal/Pi/PiDocRegistry"
-import type { CheckfuPiDocSpec } from "@checkfu/cloudflare-harnesses/internal/Pi/PiDocRegistry"
-import { PiAdmittedExecution, PiHarnessCalls } from "../../src/Pi/PiTurn.ts"
-import { HarnessSettledTurn } from "@checkfu/cloudflare-harnesses/internal/Harness/TurnContract"
-import { ModelUsage, PositiveInt } from "@checkfu/sdk/Schemas"
-import { McpCatalogEntry } from "@checkfu/cloudflare-harnesses/mcp"
-import { ActionMemo } from "@checkfu/cloudflare-harnesses/pi"
-import { HarnessPauseRow } from "@checkfu/cloudflare-harnesses/internal/Harness/AlternateTurns"
-import { HarnessActionRow } from "@checkfu/cloudflare-harnesses/internal/Harness/ToolActions"
-import { CANCELLED_OPS_TABLE } from "@checkfu/cloudflare-harnesses/internal/Pi/TurnFence"
+import { SessionHostCalls } from "../../src/Harness/SessionHostCalls.ts"
 import { WEBHOOK_FANOUT_PAYLOADS } from "../../src/Webhooks/FanoutPayloads.ts"
 import {
 	RetainedWebhookQueueRestored,
 	StoredDelivery,
 	StoredHealthOutcome,
 } from "../../src/Webhooks/WebhookDeliveryEngine.ts"
-import { TURN_CALLS_TABLE } from "@checkfu/cloudflare-harnesses/internal/Pi/PiTurnCalls"
 
 export type PersistedSchema = Schema.Codec<unknown, unknown, never, never>
 
@@ -222,101 +209,6 @@ export const parseViewShapeId = (
 		: { name: match[1], version: Number(match[2]) }
 }
 
-export const piDocShapeId = (kind: string): string => `pi-doc:${kind}`
-
-const validatePiDocRuntimeValue = (
-	kind: string,
-	version: number,
-	validator: (input: unknown) => Effect.Effect<unknown, Schema.SchemaError>,
-	rawValue: unknown,
-): Effect.Effect<Readonly<Record<string, Schema.Json>>, SchemaIssue.Issue> =>
-	Effect.try({
-		try: (): Readonly<Record<string, Schema.Json>> => {
-			const copied = copyJson(rawValue)
-			if (copied === null || typeof copied !== "object" || Array.isArray(copied)) {
-				throw new TypeError(`Pi doc "${kind}" v${version} value must be a JSON object`)
-			}
-			return copied
-		},
-		catch: (cause) =>
-			new SchemaIssue.InvalidValue(
-				{
-					message: `Pi doc "${kind}" v${version} is not strict JSON: ${
-						cause instanceof Error ? cause.message : String(cause)
-					}`,
-				},
-				rawValue,
-			),
-	}).pipe(Effect.tap((copied) => validator(copied).pipe(Effect.mapError((error) => error.issue))))
-
-export const piDocPersistedSchema = (spec: CheckfuPiDocSpec): PersistedSchema => {
-	const def = spec.token.definition
-	const family = def.family === true
-	let conversationSemantics: {
-		readonly history: "latest" | "rewindable"
-		readonly fork: "asOf" | "current" | "initial"
-	} | null = null
-	if (def.scope === "conversation") {
-		if (def.history === undefined || def.fork === undefined) {
-			throw new Error(
-				`Conversation-scoped Pi doc "${def.kind}" must declare both history and fork semantics`,
-			)
-		}
-		conversationSemantics = { history: def.history, fork: def.fork }
-	}
-	const runtimeSchema = Schema.toType(spec.schema)
-	const runtimeCodecJson = Schema.toCodecJson(runtimeSchema)
-	const validateCurrent = Schema.decodeUnknownEffect(runtimeSchema)
-	const value = Schema.Record(Schema.String, Schema.Json).annotate({
-		description: JSON.stringify(Schema.toJsonSchemaDocument(runtimeCodecJson)),
-	})
-	const wireSchema =
-		conversationSemantics !== null
-			? Schema.Struct({
-					version: Schema.Literal(def.version),
-					scope: Schema.Literal("conversation" as const),
-					history: Schema.Literal(conversationSemantics.history),
-					fork: Schema.Literal(conversationSemantics.fork),
-					family: Schema.Literal(family),
-					value,
-				})
-			: Schema.Struct({
-					version: Schema.Literal(def.version),
-					scope: Schema.Literal(def.scope),
-					family: Schema.Literal(family),
-					value,
-				})
-	return wireSchema.pipe(
-		Schema.decodeTo(
-			runtimeCodecJson,
-			SchemaTransformation.transformEffect({
-				decode: (envelope) =>
-					validatePiDocRuntimeValue(def.kind, def.version, validateCurrent, envelope.value),
-				encode: (value: Schema.Json) =>
-					validatePiDocRuntimeValue(def.kind, def.version, validateCurrent, value).pipe(
-						Effect.map((copied) =>
-							conversationSemantics !== null
-								? {
-										version: def.version,
-										scope: "conversation" as const,
-										history: conversationSemantics.history,
-										fork: conversationSemantics.fork,
-										family,
-										value: copied,
-									}
-								: {
-										version: def.version,
-										scope: def.scope,
-										family,
-										value: copied,
-									},
-						),
-					),
-			}),
-		),
-	)
-}
-
 const SAGA_STEPS: ReadonlyArray<PersistedShape> = [
 	...Object.values(RUN_TURN_ACTIVITIES).map((activity): PersistedShape => ({
 		id: `saga-step:Checkfu.RunTurn/${activity.name}`,
@@ -332,31 +224,12 @@ const SAGA_STEPS: ReadonlyArray<PersistedShape> = [
 	})),
 ]
 
-const PI_DOCS: ReadonlyArray<PersistedShape> = CHECKFU_PI_DOCS.map((spec): PersistedShape => ({
-	id: piDocShapeId(spec.token.definition.kind),
-	kind: "pi-doc",
-	schema: piDocPersistedSchema(spec),
-}))
-
-const HARNESS_CALLS: ReadonlyArray<PersistedShape> = Object.entries(PiHarnessCalls).flatMap(
+const HARNESS_CALLS: ReadonlyArray<PersistedShape> = Object.entries(SessionHostCalls).flatMap(
 	([method, { args, result }]): ReadonlyArray<PersistedShape> => [
 		{ id: `harness-call:PiHarness.${method}/args`, kind: "harness-call", schema: args },
 		{ id: `harness-call:PiHarness.${method}/result`, kind: "harness-call", schema: result },
 	],
 )
-
-const SESSION_TABLES: ReadonlyArray<PersistedShape> = [
-	{
-		id: "session-table:checkfu_cancelled_ops",
-		kind: "session-table",
-		schema: Schema.Literal(CANCELLED_OPS_TABLE),
-	},
-	{
-		id: "session-table:checkfu_turn_calls",
-		kind: "session-table",
-		schema: Schema.Literal(TURN_CALLS_TABLE),
-	},
-]
 
 const WEBHOOK_RECORDS: ReadonlyArray<PersistedShape> = [
 	{
@@ -429,31 +302,13 @@ const API_CALLS: ReadonlyArray<PersistedShape> = Object.entries(ApiCalls).flatMa
 	],
 )
 
-const HARNESS_RECORDS: ReadonlyArray<PersistedShape> = Object.entries({
-	action: HarnessActionRow,
-	"mcp-catalog": McpCatalogEntry,
-	"pi-action-memo": ActionMemo,
-	"pi-admitted-execution": PiAdmittedExecution,
-	outcome: HarnessSettledTurn,
-	pause: HarnessPauseRow,
-	"pause-usage": ModelUsage,
-	"reported-tools": Schema.Array(Schema.String),
-	"tool-slot": PositiveInt,
-}).map(([name, schema]) => ({
-	id: `harness-record:${name}`,
-	kind: "harness-record",
-	schema: Schema.toType(schema),
-}))
-
 export const persistedShapes: ReadonlyArray<PersistedShape> = [
 	...shapesOfModel(Checkfu as unknown as PersistedModelClass),
 	...shapesOfModel(Webhooks as unknown as PersistedModelClass),
 	...shapesOfModel(Vaults as unknown as PersistedModelClass),
 	...SAGA_STEPS,
-	...PI_DOCS,
+	...harnessStorageManifest,
 	...HARNESS_CALLS,
-	...HARNESS_RECORDS,
-	...SESSION_TABLES,
 	...WEBHOOK_RECORDS,
 	...WEBHOOK_CALLBACKS,
 	...VAULT_TABLES,

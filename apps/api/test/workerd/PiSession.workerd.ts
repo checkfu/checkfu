@@ -1083,13 +1083,13 @@ describe("PiSession real Durable Object under workerd", () => {
 			tags: ["acceptance", "worker-bundle-boundary"],
 		},
 		async () => {
-			const workers = {
-				ApiWorker: "ApiWorker.js",
-				ContentWorker: "ContentWorker.js",
-				PiHarnessWorker: "PiHarnessWorker.js",
-				CodemodeSandboxWorker: "PiCodemodeSandboxWorker.js",
-			}
-			for (const [worker, entry] of Object.entries(workers)) {
+			// Alchemy names the directory after the Worker ID and the entry after its source file.
+			for (const [worker, entry] of [
+				["ApiWorker", "ApiWorker.js"],
+				["ContentWorker", "ContentWorker.js"],
+				["PiHarnessWorker", "SessionHostWorker.js"],
+				["CodemodeSandboxWorker", "PiCodemodeSandboxWorker.js"],
+			] as const) {
 				const measured = await measureBundle(
 					join(stageAlchemyDirectory(stage), "bundles", `Checkfu-${stage}-${worker}`),
 					entry,

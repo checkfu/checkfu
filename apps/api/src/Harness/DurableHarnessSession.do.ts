@@ -1,5 +1,4 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import type { WorkspaceRuntimeLoader } from "@cloudflare/computer"
 import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
@@ -14,28 +13,18 @@ import { makeProviderCredentialClient } from "../Connection/ProviderCredentialCl
 import { PROVIDER_CREDENTIAL_REGISTRY } from "../Connection/ProviderCredentialRegistry.ts"
 import { recordHarnessUsage } from "./HarnessUsage.ts"
 import { placedStub, placement } from "../Placement.ts"
-import { PiHarnessWorker } from "../Pi/PiHarness.ts"
+import { SessionHostWorker } from "./SessionHost.ts"
 import { localDevBaseUrl, OPENROUTER_BASE_URL_ENV } from "../Pi/PiModels.ts"
 import { loadEnvProviderConfig } from "../Pi/PiProviderRuntime.ts"
 import { optionalSecret } from "../Secrets.ts"
-import { workspaceToolDeclarations } from "../Workspace/WorkspaceTools.ts"
+import {
+	CODEMODE_LOADER,
+	mcpOver,
+	workspaceOver,
+	workspaceScriptLoader,
+} from "./SessionHostPorts.ts"
 import { customHarnessRegistration } from "./CustomHarnessDeployment.ts"
 import { NativeHarnessMachine } from "./Native/NativeContainer.ts"
-
-const CODEMODE_LOADER = "CODEMODE_LOADER"
-
-const isWorkspaceLoader = (value: unknown): value is WorkspaceRuntimeLoader =>
-	typeof value === "object" && value !== null && "load" in value && typeof value.load === "function"
-
-const workspaceScriptLoader = (env: unknown): WorkspaceRuntimeLoader => {
-	if (typeof env === "object" && env !== null && CODEMODE_LOADER in env) {
-		const binding = env[CODEMODE_LOADER]
-		if (isWorkspaceLoader(binding)) {
-			return binding
-		}
-	}
-	throw new Error("The Code Mode Worker Loader is unavailable.")
-}
 
 export type DurableHarnessSessionShape = HarnessSession
 
@@ -51,9 +40,9 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 		const workerEnv = yield* Cloudflare.Workers.WorkerEnvironment
 		const { raw } = state
 		const machine = yield* NativeHarnessMachine
-		const piWorker = Cloudflare.Worker.ref(PiHarnessWorker)
-		const workspace = yield* Cloudflare.Workers.bindWorker(piWorker)
-		const connections = yield* Connection.from(piWorker)
+		const hostWorker = Cloudflare.Worker.ref(SessionHostWorker)
+		const host = yield* Cloudflare.Workers.bindWorker(hostWorker)
+		const connections = yield* Connection.from(hostWorker)
 		const where = yield* placement.pipe(Effect.orDie)
 		const api = yield* bindApiAs("harness", Cloudflare.Worker.ref(ApiWorker))
 		const deepSeekKey = yield* Effect.orDie(optionalSecret("DEEPSEEK_API_KEY"))
@@ -92,40 +81,14 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 					),
 					codeModeLoader: () => workspaceScriptLoader(workerEnv),
 					nativeStep: (step, signal) => runNative(native.step(step), { signal }),
-					workspace: (session) => ({
-						declarations: workspaceToolDeclarations,
-						enter: (turn) => run(workspace.enterHarnessWorkspace(session, { turn })),
-						call: (turn, call, taskId, signal) =>
-							run(
-								workspace
-									.runHarnessWorkspaceTool(session, call, { turn }, taskId)
-									.pipe(
-										Effect.onInterrupt(() =>
-											Effect.ignore(workspace.stopHarnessWorkspaceTask(session, { turn }, taskId)),
-										),
-									),
-								{ signal },
-							),
-						saveToolResultFiles: (turn, files, taskId, signal) =>
-							run(workspace.saveToolResultFiles(session, files, { turn }, taskId), { signal }),
-					}),
+					workspace: workspaceOver(host, run),
 					usage: recordHarnessUsage(api, run),
-					createMcp: async (session, admittedTurn, agentTools) => {
-						const { durableSessionMcp } = await import("@checkfu/cloudflare-harnesses/mcp")
-						return durableSessionMcp(
-							raw.storage,
-							(vault) => ({
-								toolAuthorization: (credential) =>
-									run(workspace.toolAuthorization(vault, credential)),
-								mcpList: (...args) => run(workspace.mcpList(vault, ...args)),
-								mcpCall: (...args) => run(workspace.mcpCall(vault, ...args)),
-								mcpCancel: (...args) => run(workspace.mcpCancel(vault, ...args)),
-								apiCall: (...args) => run(workspace.apiCall(vault, ...args)),
-							}),
-							(vault, credential, signal) =>
-								run(api.credentialAccess(vault, credential), { signal }),
-						)(session, admittedTurn, agentTools)
-					},
+					createMcp: mcpOver(
+						raw.storage,
+						host,
+						(vault, credential, signal) => run(api.credentialAccess(vault, credential), { signal }),
+						run,
+					),
 				})
 				return {
 					...runtime,

@@ -1,15 +1,15 @@
 import * as Effect from "effect/Effect"
 import * as Stream from "effect/Stream"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
-import { PiHarnessWorker } from "../../src/Pi/PiHarness.ts"
+import { SessionHostWorker } from "../../src/Harness/SessionHost.ts"
 
 const unexpectedCall = () => new Error("Unexpected Pi harness call in workflow acceptance.")
 const unavailable = () => Effect.die(unexpectedCall())
 
-export default PiHarnessWorker.make(
+export default SessionHostWorker.make(
 	{ main: import.meta.url, compatibility: { date: COMPATIBILITY_DATE }, workersDev: false },
 	Effect.succeed(
-		PiHarnessWorker.of({
+		SessionHostWorker.of({
 			startMcpAuthorization: unavailable,
 			stageMcpAuthorization: unavailable,
 			confirmMcpAuthorization: unavailable,

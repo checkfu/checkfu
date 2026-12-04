@@ -16,7 +16,7 @@ import {
 	openApiAnswerOf,
 	uncertainApiAnswer,
 } from "@checkfu/cloudflare-harnesses/openapi"
-import { PiHarnessWorker } from "../Pi/PiHarness.ts"
+import { SessionHostWorker } from "../Harness/SessionHost.ts"
 import {
 	WEBHOOK_LOCAL_RUNTIME_ENV,
 	WEBHOOK_LOCAL_RUNTIME_VALUE,
@@ -139,7 +139,7 @@ export const makeAutomationHttp = Effect.fnUntraced(function* (
 
 export const AutomationHttpLive = WorkflowHttp.toLayer(
 	Effect.gen(function* () {
-		const harness = yield* Cloudflare.Workers.bindWorker(PiHarnessWorker)
+		const harness = yield* Cloudflare.Workers.bindWorker(SessionHostWorker)
 		return yield* makeAutomationHttp((vault, id, request, callId) => {
 			const { credential: _credential, ...apiRequest } = request
 			return harness.apiCall(

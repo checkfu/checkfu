@@ -12,8 +12,13 @@ import { PI_HARNESS_SETTINGS } from "@checkfu/cloudflare-harnesses/internal/Pi/P
 import { abortOperation } from "@checkfu/cloudflare-harnesses/internal/Pi/PiDurableEngine"
 import type { PiDurableBackend } from "@checkfu/cloudflare-harnesses/internal/Pi/PiDurableEngine"
 import { createCheckfuRegistry } from "@checkfu/cloudflare-harnesses/internal/Pi/PiRefusals"
-import { CHECKFU_PI_DOCS } from "@checkfu/cloudflare-harnesses/internal/Pi/PiTurnUsage"
+import { harnessStorageManifest } from "@checkfu/cloudflare-harnesses/storage-manifest"
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env"
+
+export {
+	recoverPiDurableTurn,
+	runPiDurableTurn,
+} from "@checkfu/cloudflare-harnesses/internal/Pi/PiDurableEngine"
 
 export interface InMemoryPiDurableBackend extends PiDurableBackend {
 	readonly storage: InMemoryStorage
@@ -31,6 +36,10 @@ export interface StoredWrite {
 }
 
 export const storedWrites: Array<StoredWrite> = []
+
+const piDocShapeIds = new Set(
+	harnessStorageManifest.filter(({ kind }) => kind === "pi-doc").map(({ id }) => id),
+)
 
 class InstrumentedMemoryStorage extends MemoryStorage {
 	readonly cancelledOps = new Set<string>()
@@ -70,11 +79,11 @@ class InstrumentedMemoryStorage extends MemoryStorage {
 				if (
 					(write.type === "document.create" || write.type === "document.copy") &&
 					!write.record.kind.startsWith("pi.") &&
-					!CHECKFU_PI_DOCS.some((spec) => spec.token.definition.kind === write.record.kind)
+					!piDocShapeIds.has(`pi-doc:${write.record.kind}`)
 				) {
 					return Promise.reject(
 						new Error(
-							`Unregistered Pi durable document "${write.record.kind}" was persisted without registering it in CHECKFU_PI_DOCS.`,
+							`Unregistered Pi durable document "${write.record.kind}" was persisted without a storage manifest entry.`,
 						),
 					)
 				}

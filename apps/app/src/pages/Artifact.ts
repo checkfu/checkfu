@@ -6,7 +6,7 @@ import { timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Mount, UiSchema } from "@effect/ui"
+import { Command, Component, Head, Mount, UiSchema } from "@effect/ui"
 import type { View } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
@@ -479,6 +479,12 @@ const ArtifactDetail = Html.component({
 	},
 })
 	.make({
+		head: ({ props, queries }) => {
+			const artifact = valueOf(queries.artifact)
+			return artifact === undefined || errorOf(queries.artifact)?.signedOut === true
+				? []
+				: [Head.title(`${artifact.name} (v${props.version ?? artifact.version}) · Checkfu`)]
+		},
 		init: () => ({ confirming: false, recoveringSession: false, deleting: false, error: null }),
 		update: {
 			Back: ($) => $.run(Navigate.make({ href: "/artifacts" })),

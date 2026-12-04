@@ -15,8 +15,8 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { harnessCall } from "../HarnessCall.ts"
 import { ApiAnswer, buildRequest } from "@checkfu/cloudflare-harnesses/openapi"
-import { PiHarnessWorker } from "../Pi/PiHarness.ts"
-import type { PiHarnessShape } from "../Pi/PiHarness.ts"
+import { SessionHostWorker } from "../Harness/SessionHost.ts"
+import type { SessionHostShape } from "../Harness/SessionHost.ts"
 import {
 	MAX_TOOL_LIST_BYTES,
 	McpCallOutcome,
@@ -46,7 +46,7 @@ const unavailable = refusal(
 const missing = refusal("tool_not_found", "The selected MCP tool is unavailable.")
 const oversized = refusal("tool_result_too_large", "The tool result exceeds 2 KiB.")
 
-export const readAutomationToolCatalog = (harness: Pick<PiHarnessShape, "mcpList">) =>
+export const readAutomationToolCatalog = (harness: Pick<SessionHostShape, "mcpList">) =>
 	Effect.fn(function* (credential: ToolCredential, url: string, callId: string) {
 		const listing = yield* harnessCall(
 			harness.mcpList(
@@ -68,7 +68,7 @@ export const AutomationToolCatalog = Context.Reference<ReturnType<
 
 export const AutomationToolCatalogLive = Layer.effect(
 	AutomationToolCatalog,
-	Effect.map(Cloudflare.Workers.bindWorker(PiHarnessWorker), readAutomationToolCatalog),
+	Effect.map(Cloudflare.Workers.bindWorker(SessionHostWorker), readAutomationToolCatalog),
 )
 
 type McpStep = { node: string; credential: ToolCredential; target: McpTarget }
@@ -134,7 +134,7 @@ export const checkAutomationMcpTools = Effect.fn(function* (
 })
 
 export const makeAutomationTool = (
-	harness: Pick<PiHarnessShape, "mcpList" | "mcpCall" | "apiCall">,
+	harness: Pick<SessionHostShape, "mcpList" | "mcpCall" | "apiCall">,
 ) => {
 	const list = readAutomationToolCatalog(harness)
 	const callMcp = Effect.fn(function* (
@@ -229,5 +229,5 @@ export const makeAutomationTool = (
 }
 
 export const AutomationToolLive = WorkflowTool.toLayer(
-	Effect.map(Cloudflare.Workers.bindWorker(PiHarnessWorker), makeAutomationTool),
+	Effect.map(Cloudflare.Workers.bindWorker(SessionHostWorker), makeAutomationTool),
 )
