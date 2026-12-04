@@ -507,23 +507,22 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 						...(trace.length === 0 ? {} : { criteria: trace }),
 					} satisfies AutomationAgentResult
 				}
-				const answer = yield* Effect.result(
-					askWorkflowCriteria(
-						activity,
-						attempt,
-						judgment.askMany({
-							automation_id: trigger.source.id,
-							run: trigger.event.run,
-							node: id,
-							model: DEFAULT_DECIDE_MODEL,
-							state: reply.output ?? "",
-							questions: criteriaQuestions(criteria),
-							...(criteria.provider_credential_id === undefined
-								? {}
-								: { provider_credential_id: criteria.provider_credential_id }),
-						}),
-					),
+				const review = interruptibleAction(
+					key,
+					judgment.askMany({
+						automation_id: trigger.source.id,
+						run: trigger.event.run,
+						node: id,
+						model: DEFAULT_DECIDE_MODEL,
+						state: reply.output ?? "",
+						questions: criteriaQuestions(criteria),
+						...(criteria.provider_credential_id === undefined
+							? {}
+							: { provider_credential_id: criteria.provider_credential_id }),
+					}),
+					(failure) => JudgmentRefused.make(failure),
 				)
+				const answer = yield* Effect.result(askWorkflowCriteria(activity, attempt, review))
 				if (Result.isFailure(answer)) {
 					return {
 						...reply,

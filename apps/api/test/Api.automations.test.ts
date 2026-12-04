@@ -3075,6 +3075,81 @@ it("honors approval and cancellation for guarded requests", { timeout: 60_000 },
 	})
 })
 
+it("does not call Agent criteria after accepting cancellation", { timeout: 20_000 }, () => {
+	const platform = InMemory.make({ now: () => Date.parse(NOW) })
+	const replyArrived = Promise.withResolvers<void>()
+	const releaseReply = Promise.withResolvers<void>()
+	const releaseCancellation = Promise.withResolvers<void>()
+	const layer = Layer.effect(
+		WorkflowEngine.WorkflowEngine,
+		Effect.map(WorkflowEngine.WorkflowEngine, (engine) => ({
+			...engine,
+			deferredDone: (deferred, options) => {
+				const done = engine.deferredDone(deferred, options)
+				if (options.deferredName.startsWith("agent-completion/")) {
+					replyArrived.resolve()
+					return Effect.promise(() => releaseReply.promise).pipe(Effect.andThen(done))
+				}
+				if (options.deferredName === automationCancelSignal.name) {
+					return Effect.promise(() => releaseCancellation.promise).pipe(Effect.andThen(done))
+				}
+				return done
+			},
+		})),
+	).pipe(Layer.provideMerge(platform.layer))
+	const judged: Array<string> = []
+	const judge: typeof fetch = async (_input, init) => {
+		judged.push(String(init?.body))
+		return Response.json({
+			answers: { ready: { type: "noul", noul: 0.97 } },
+			usage: { input_tokens: 7 },
+		})
+	}
+	return run(
+		(apiFetch) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Cancel an Agent before reviewing its reply",
+					agent: agentId,
+					environment_id: environmentId,
+					initial_events: message("Write the draft."),
+					start: "review",
+					nodes: {
+						review: {
+							type: "agent",
+							criteria: { checks: [{ name: "ready", ask: "Is the draft ready?" }] },
+							then: { done: "finish", not_met: null, needs_action: null, error: null },
+						},
+						finish: { type: "end", result: "Approved draft" },
+					},
+				})
+				expect(saved.status).toBe(201)
+				const queued = yield* call<RunBody>(
+					apiFetch,
+					"POST",
+					`/v1/automations/${saved.body.id}/run`,
+				)
+				expect(queued.status).toBe(201)
+				yield* Effect.promise(() => replyArrived.promise)
+				const path = `/v1/automation_runs/${queued.body.id}`
+				expect((yield* call(apiFetch, "POST", `${path}/cancel`)).status).toBe(200)
+				const controls = yield* AutomationRunControl
+				expect((yield* controls.get(queued.body.id)).cancellation_requested).toBe(true)
+				// Let the reply wake the workflow before delivering the cancellation signal.
+				releaseReply.resolve()
+				const cancelled = yield* readSettledRun(call<RunBody>(apiFetch, "GET", path))
+				expect(cancelled.body).toMatchObject({ status: "cancelled" })
+				expect(judged).toEqual([])
+			}),
+		{ ...platform, layer },
+		judge,
+	).finally(() => {
+		releaseReply.resolve()
+		releaseCancellation.resolve()
+	})
+})
+
 it("consumes a signal token once and omits it from automation history", { timeout: 60_000 }, () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {
