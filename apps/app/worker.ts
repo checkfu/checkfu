@@ -17,10 +17,14 @@ import {
 } from "./session-scope.ts"
 import { ownerOAuthRoutes } from "./oauth.ts"
 import { THEME_SCRIPT } from "@checkfu/ui/theme-script"
+import { makeRpcStub } from "@alchemy.run/cloudflare/Workers/Rpc"
 import { UPCOMING_FIRINGS, upcomingOccurrences } from "@checkfu/domain/Automation/Schedule"
+import { MAX_OPENAPI_DOCUMENT_BYTES } from "@checkfu/sdk/Api"
 import { AutomationCronSchedule } from "@checkfu/sdk/Schemas"
+import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import * as FindMyWay from "effect/http/FindMyWay"
+import type { ApiShape } from "../api/src/Api.ts"
 
 interface Env {
 	readonly OWNER_API?: unknown
@@ -65,6 +69,7 @@ writeScopeRoutes.on(
 writeScopeRoutes.on("POST", "/v1/agents", "agent")
 writeScopeRoutes.on(["GET", "POST"], "/v1/agents/:agent_id", "agent")
 const validSchedule = Schema.is(AutomationCronSchedule)
+const openApiPreviewInput = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject))
 const utf8 = new TextEncoder()
 
 const assetPolicy = async (): Promise<string> => {
@@ -248,6 +253,28 @@ export default {
 		}
 		if (unsafe && request.headers.get("origin") !== url.origin) {
 			return new Response(null, { status: 403 })
+		}
+		if (url.pathname === "/dashboard/openapi-preview") {
+			if (request.method !== "POST") {
+				return new Response(null, { status: 405, headers: { ...NO_STORE, allow: "POST" } })
+			}
+			if (!(await signedIn(request, env, now))) {
+				return new Response(null, { status: 401, headers: NO_STORE })
+			}
+			if (env.OWNER_API === undefined) {
+				return new Response(null, { status: 503, headers: NO_STORE })
+			}
+			const body = await boundedText(request, MAX_OPENAPI_DOCUMENT_BYTES + 16 * 1024)
+			if (body === undefined) {
+				return new Response(null, { status: 413, headers: NO_STORE })
+			}
+			const input = openApiPreviewInput(body)
+			if (input._tag === "None") {
+				return new Response(null, { status: 400, headers: NO_STORE })
+			}
+			const api = makeRpcStub<Pick<ApiShape, "previewOpenApi">>(env.OWNER_API)
+			const result = await Effect.runPromise(api.previewOpenApi(input.value))
+			return Response.json(result, { status: result.ok ? 200 : result.status, headers: NO_STORE })
 		}
 		const oauth = await ownerOAuthRoutes(request, env, now)
 		if (oauth !== undefined) {

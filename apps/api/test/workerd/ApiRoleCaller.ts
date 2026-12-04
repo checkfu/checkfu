@@ -100,6 +100,7 @@ const probes: Record<
 				server_url: "https://tools.example/mcp",
 			}),
 		),
+	previewOpenApi: (api) => probe(api.previewOpenApi({})),
 	credentialAccess: (api) => probe(api.credentialAccess("vault_role_probe", "vcrd_role_probe")),
 	resolveArtifactVersion: (api) => probe(api.resolveArtifactVersion(missingArtifact, 1)),
 	resolvePublication: (api) => probe(api.resolvePublication("role-probe")),

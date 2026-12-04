@@ -17,6 +17,9 @@ const AgentServerRow = Component.lazy("AgentServerRow", () =>
 const AgentCustomToolRow = Component.lazy("AgentCustomToolRow", () =>
 	import("./AgentToolRows.ts").then(({ AgentCustomToolRow }) => AgentCustomToolRow),
 )
+const AgentOpenApiTools = Component.lazy("AgentOpenApiTools", () =>
+	import("./AgentOpenApiTools.ts").then(({ AgentOpenApiTools }) => AgentOpenApiTools),
+)
 
 const toolSection = <M, C extends View.Children<M>>(
 	h: Html.H<M>,
@@ -41,6 +44,7 @@ export function AgentToolFields<M>(
 		readonly accounts: typeof AgentTestAccounts.Type
 		readonly choose: (row: string, account: typeof AgentTestAccount.Type | null) => M
 	},
+	openApi?: { readonly visible: boolean; readonly toggle: M },
 ) {
 	const fallback = (result: { readonly _tag: string }) =>
 		h.p
@@ -119,5 +123,25 @@ export function AgentToolFields<M>(
 					.children(Plus(h), "Add custom tool"),
 			],
 		),
+		openApi === undefined
+			? null
+			: toolSection(h, "OpenAPI toolsets", "Select operations from an OpenAPI document.", [
+					Button(h, { type: "button", variant: "outline", size: "sm" })
+						.attr("aria-expanded", String(openApi.visible))
+						.on("click", openApi.toggle)
+						.children(openApi.visible ? "Hide OpenAPI editor" : "Edit OpenAPI toolsets"),
+					openApi.visible
+						? AgentOpenApiTools(h, {
+								props: {
+									apis: draft.apis ?? [],
+									serverNames: draft.servers.map(({ name }) => name.trim()),
+								},
+								fallback,
+								onEmit: {
+									Changed: ({ apis }) => change({ ...draft, apis }),
+								},
+							})
+						: null,
+				]),
 	]
 }

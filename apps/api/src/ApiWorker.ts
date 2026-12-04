@@ -67,6 +67,7 @@ import { HealthTracerDisabledWhen, makeApiHandler } from "./Http/Router.ts"
 import { apiCustomHarnessEnv } from "./Harness/CustomHarnessDeployment.ts"
 import { apiWorkerCustomProvidersProps } from "./Pi/PiCatalog.ts"
 import { CustomToolFaults, OpenApiImporter } from "./Http/ToolSchemas.ts"
+import { previewOpenApiToolset } from "./Http/OpenApiTools.ts"
 import { SessionHarnessLive } from "./Harness/SessionHarness.ts"
 import { TurnExecutorLive } from "./Harness/TurnExecutor.ts"
 import { putSecretArguments } from "./Pi/PiTurn.ts"
@@ -421,6 +422,8 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 			from("app")(oauth.mcpAuthorizationStatus(...args).pipe(Effect.provide(services))),
 		previewMcpTools: (request) =>
 			from("app")(oauth.previewMcpTools(request).pipe(Effect.provide(services))),
+		previewOpenApi: (request) =>
+			from("app")(previewOpenApiToolset(request).pipe(Effect.provide(services))),
 		...handler,
 		beginModelUsage: (input) =>
 			fromHarness(
