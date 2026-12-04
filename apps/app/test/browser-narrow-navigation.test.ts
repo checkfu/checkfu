@@ -88,6 +88,13 @@ it.skipIf(!required && !chrome)(
 						await withDashboard(forward, (origin) =>
 							withChrome(chrome, async (browser) => {
 								const { evaluate, send } = browser
+								const viewport = (width: number) =>
+									send("Emulation.setDeviceMetricsOverride", {
+										width,
+										height: 844,
+										deviceScaleFactor: 1,
+										mobile: false,
+									})
 								const see = (text: string) =>
 									until(
 										() =>
@@ -109,6 +116,7 @@ it.skipIf(!required && !chrome)(
 										"the Include archived checkbox",
 									)
 								await send("Page.navigate", { url: origin + "/agents" })
+								await viewport(390)
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await evaluate(`document.querySelector('button[type="submit"]').click()`)
 								for (const [path, archived, defaultText] of catalog) {
@@ -136,6 +144,37 @@ it.skipIf(!required && !chrome)(
 										)
 									await toggle()
 									await archivedRow()
+									expect(
+										await evaluate<{
+											scrolls: boolean
+											cellsFit: boolean
+											nameAndStatusShareRow: boolean
+										}>(`(() => {
+											const link = document.querySelector(${JSON.stringify(target)})
+											const row = link.closest('tr')
+											const viewport = row.closest('table').parentElement
+											const bounds = viewport.getBoundingClientRect()
+											const status = [...row.cells].find(cell => cell.textContent.includes('Archived'))
+											return {
+												scrolls: viewport.scrollWidth > viewport.clientWidth,
+												cellsFit: [...row.cells].every(cell => {
+													const rect = cell.getBoundingClientRect()
+													return rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1
+												}),
+												nameAndStatusShareRow: Math.abs(link.closest('td').getBoundingClientRect().top - status.getBoundingClientRect().top) <= 1,
+											}
+										})()`),
+										`the phone-width ${path} resource row`,
+									).toEqual({ scrolls: false, cellsFit: true, nameAndStatusShareRow: true })
+									if (path === "/agents") {
+										await viewport(1200)
+										expect(
+											await evaluate<string>(
+												`getComputedStyle(document.querySelector(${JSON.stringify(target)}).closest('tr')).display`,
+											),
+										).toBe("table-row")
+										await viewport(390)
+									}
 									await evaluate(`document.querySelector(${JSON.stringify(target)}).click()`)
 									await until(
 										() =>

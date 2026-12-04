@@ -280,7 +280,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Find archived Agents, Environments, Automations, and Memory stores in the dashboard",
 		surfaces: ["ui"],
 		boundary:
-			"The SDK creates and archives named resources. Chrome verifies the default catalogs hide them, turns on Include archived, opens each saved resource ID, and uses Back to restore the filtered catalog. The Agent catalog carries the filter to its next page and resets the cursor when the filter turns off.",
+			"The SDK creates and archives named resources. At phone width Chrome opens each archived row with its status alongside the name and every cell in view without sideways scrolling. Back restores the filtered catalog. The Agent catalog keeps its desktop table, carries the filter to its next page, and resets the cursor when the filter turns off.",
 		notApplicable: "This verifies discoverability in dashboard catalogs.",
 	},
 	{
