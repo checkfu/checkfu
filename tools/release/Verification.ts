@@ -43,6 +43,7 @@ const suite = {
 	automationInputNamesBrowser: "apps/app/test/browser-automation-inputs.test.ts",
 	handoffBrowser: "apps/app/test/browser-harness-automation-handoff.test.ts",
 	automationRunHistoryBrowser: "apps/app/test/browser-automation-run-history.test.ts",
+	automationArchiveBrowser: "apps/app/test/browser-automation-archive.test.ts",
 	automationRunFilesBrowser: "apps/app/test/browser-automation-run-files.test.ts",
 	automationPreviewBrowser: "apps/app/test/browser-automation-preview.test.ts",
 	automationExportBrowser: "apps/app/test/browser-automation-export.test.ts",
@@ -856,6 +857,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"Chrome opens the first active run and sees its file arrive without a reload. An independent SDK checks each capture's session, turn, and bytes. Two runs save the same filename with different content, and navigating between them shows their respective previews and reuse links. Closed file panels make no output reads.",
 		notApplicable: "This is the dashboard view of an Automation run's linked Session files",
+	},
+	{
+		id: "browser-automation-archive",
+		group: "browser",
+		file: suite.automationArchiveBrowser,
+		promise:
+			"Confirm the exact Automation revision before stopping new runs and keep its saved run history",
+		surfaces: ["ui"],
+		boundary:
+			"Phone-width Chrome cancels with Escape before any write and reopens the confirmation. A concurrent edit rejects the first reviewed revision. A fresh confirmation archives the newer revision without clearing the history filter. The saved Run can still be opened. Independent SDK reads verify that future runs are refused and the original Run and Session remain.",
+		notApplicable: "The dashboard owns confirmation, keyboard focus and run history navigation",
 	},
 	{
 		id: "browser-automation-run-history",

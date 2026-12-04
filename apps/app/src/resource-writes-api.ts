@@ -24,7 +24,7 @@ export const requireAutomationRevision = (revision: number): number => {
 	return revision
 }
 
-const requireArchiveVersion = (version: number): number => {
+export const requireArchiveVersion = (version: number): number => {
 	if (!Number.isInteger(version) || version < 1 || version > MAX_QUERY_INTEGER) {
 		throw new Error("The API did not return a usable version. Reload before archiving.")
 	}

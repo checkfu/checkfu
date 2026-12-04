@@ -1,4 +1,4 @@
-import { automationWrites } from "../resource-writes-api.ts"
+import { automationWrites, requireArchiveVersion } from "../resource-writes-api.ts"
 import { Chip, DataTable, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Select } from "@checkfu/ui/controls"
 import { shortId, timeAgo } from "@checkfu/ui/format"
@@ -6,11 +6,12 @@ import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, screen, space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, Head, Subscription, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema, Stream } from "effect"
 import { AUTOMATION_SCOPE_CHANGED } from "../../session-scope.ts"
 import {
+	ApiError,
 	apiRequest,
 	checkfu,
 	errorMessage,
@@ -40,6 +41,7 @@ import {
 	ReloadRequestedRun,
 } from "../effect-ui/AutomationReads.ts"
 import { actionLink, CatalogChanged, routeLink } from "../effect-ui/Collection.ts"
+import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { SessionsChanged } from "../effect-ui/SessionCache.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
@@ -115,7 +117,15 @@ const styles = stylex.create({
 const Editor = Component.lazy("AutomationForm", () =>
 	import("./AutomationForm.ts").then(({ AutomationForm }) => AutomationForm),
 )
-const Action = Schema.Literals(["pause", "resume", "archive", "repin"])
+const ChangeAction = Schema.Literals(["pause", "resume", "repin"])
+const Action = Schema.Union([ChangeAction, Schema.Literal("archive")])
+const ArchiveReview = Schema.Struct({
+	id: Schema.String,
+	name: Schema.String,
+	revision: Schema.Finite,
+})
+const ArchiveTrigger = Html.ref("Automation.archiveTrigger", "button")
+const archiveConfirmationId = "automation-archive-confirmation"
 const Change = Schema.Struct({
 	action: Action,
 	id: Schema.String,
@@ -140,7 +150,10 @@ const Message = UiSchema.TaggedEnum({
 	Edit: {},
 	Closed: {},
 	Saved: {},
-	Change: { action: Action, version: Schema.NullOr(Schema.Finite) },
+	Change: { action: ChangeAction, version: Schema.NullOr(Schema.Finite) },
+	ReviewArchive: {},
+	CancelArchive: {},
+	ConfirmArchive: {},
 	Changed: {},
 	Run: {},
 	RunQueued: { receipt: RunReceipt },
@@ -265,9 +278,14 @@ class ApplyAction extends Command.Service<ApplyAction>()("dashboard/ApplyAutomat
 				}
 				return Message.Changed()
 			} catch (error) {
-				return isAcceptedReceipt(error)
-					? Message.Accepted({ receipt: { change, signedOut: isSignedOut(error.cause) } })
-					: Message.Failed({ message: errorMessage(error), signedOut: isSignedOut(error) })
+				if (isAcceptedReceipt(error)) {
+					return Message.Accepted({ receipt: { change, signedOut: isSignedOut(error.cause) } })
+				}
+				const message =
+					action === "archive" && error instanceof ApiError && error.status === 409
+						? "This Automation changed. Review the latest revision before archiving."
+						: errorMessage(error)
+				return Message.Failed({ message, signedOut: isSignedOut(error) })
 			}
 		}),
 	)
@@ -324,6 +342,8 @@ export const Automation = Html.component({
 	props: AutomationRoute,
 	model: Schema.Struct({
 		edit: Schema.NullOr(AutomationData),
+		archiveReview: Schema.NullOr(ArchiveReview),
+		archiveError: Schema.NullOr(Schema.String),
 		pending: Schema.Boolean,
 		exportState: Schema.Literals(["idle", "exporting", "ready"]),
 		receipt: Schema.NullOr(Receipt),
@@ -391,6 +411,8 @@ export const Automation = Html.component({
 		},
 		init: () => ({
 			edit: null,
+			archiveReview: null,
+			archiveError: null,
 			pending: false,
 			exportState: "idle",
 			receipt: null,
@@ -455,19 +477,68 @@ export const Automation = Html.component({
 				const edit = valueOf($.queries.automation)
 				return $.model.pending ||
 					$.model.receipt !== null ||
+					$.model.archiveReview !== null ||
 					edit?.type !== "automation" ||
 					edit.status === "archived"
 					? $.model
-					: $.evolve({ edit, error: null })
+					: $.evolve({ edit, error: null, archiveError: null })
 			},
 			Closed: ($) => $.evolve({ edit: null }).run(ReloadAutomation.make(historyQuery($.props))),
 			Saved: ($) => $.evolve({ edit: null }),
+			ReviewArchive: ($) => {
+				const automation = valueOf($.queries.automation)
+				const { archiveReview, pending, receipt, edit } = $.model
+				if (
+					archiveReview !== null ||
+					pending ||
+					receipt !== null ||
+					edit !== null ||
+					automation?.type !== "automation" ||
+					automation.status === "archived"
+				) {
+					return $.model
+				}
+				try {
+					const revision = requireArchiveVersion(automation.revision)
+					return $.evolve({
+						archiveReview: { id: automation.id, name: automation.name, revision },
+						archiveError: null,
+					})
+				} catch (error) {
+					return $.evolve({ archiveError: errorMessage(error) })
+				}
+			},
+			CancelArchive: ($) =>
+				$.model.pending
+					? $.model
+					: $.evolve({ archiveReview: null }).run(
+							HtmlCommand.focus(ArchiveTrigger, () => Component.noop),
+						),
+			ConfirmArchive: ($) => {
+				const automation = valueOf($.queries.automation)
+				const { archiveReview, pending } = $.model
+				return archiveReview === null ||
+					pending ||
+					automation?.id !== archiveReview.id ||
+					automation.status === "archived"
+					? $.model
+					: $.evolve({ pending: true }).run(
+							ApplyAction.make({
+								action: "archive",
+								id: archiveReview.id,
+								revision: archiveReview.revision,
+								agentId: automation.agent.id,
+								agentVersion: null,
+							}),
+						)
+			},
 			Change: ($, { action, version }) => {
 				const automation = valueOf($.queries.automation)
 				if (
 					$.model.pending ||
 					$.model.receipt !== null ||
 					$.model.edit !== null ||
+					$.model.archiveReview !== null ||
 					automation?.type !== "automation" ||
 					automation.status === "archived"
 				) {
@@ -483,10 +554,17 @@ export const Automation = Html.component({
 					}),
 				)
 			},
-			Changed: ($) => $.evolve({ pending: false, receipt: null }),
+			Changed: ($) =>
+				$.evolve({ pending: false, archiveReview: null, archiveError: null, receipt: null }),
 			Run: ($) => {
-				const { edit, pending, receipt, runAttempt, runRecovery } = $.model
-				if (pending || edit !== null || receipt !== null || runRecovery === "changed-scope") {
+				const { archiveReview, edit, pending, receipt, runAttempt, runRecovery } = $.model
+				if (
+					archiveReview !== null ||
+					pending ||
+					edit !== null ||
+					receipt !== null ||
+					runRecovery === "changed-scope"
+				) {
 					return $.model
 				}
 				const automation = valueOf($.queries.automation)
@@ -514,15 +592,20 @@ export const Automation = Html.component({
 					? changed.run(Navigate.make({ href: automationPath($.props.id), replace: true }))
 					: changed
 			},
-			Accepted: ($, { receipt }) => $.evolve({ pending: false, receipt }),
+			Accepted: ($, { receipt }) => $.evolve({ pending: false, archiveReview: null, receipt }),
 			DiscardRun: ($) =>
 				$.model.pending ? $.model : $.evolve({ runAttempt: null, runRecovery: null, error: null }),
-			Failed: ($, { message, signedOut }) =>
-				signedOut
-					? $.evolve({ pending: false }).run(
-							Navigate.make({ href: signInHref($.props), replace: true }),
-						)
-					: $.evolve({ pending: false, error: message }),
+			Failed: ($, { message, signedOut }) => {
+				const next = $.evolve({ pending: false, archiveReview: null })
+				if (signedOut) {
+					return next.run(Navigate.make({ href: signInHref($.props), replace: true }))
+				}
+				return $.model.archiveReview === null
+					? next.evolve({ error: message })
+					: next
+							.evolve({ archiveError: message })
+							.run(HtmlCommand.focus(ArchiveTrigger, () => Component.noop))
+			},
 			RunFailed: ($, { message, signedOut, scope, scopeChanged }) => {
 				const original = $.model.runAttempt
 				const runAttempt = original !== null && scope !== null ? { ...original, scope } : null
@@ -572,6 +655,8 @@ export const Automation = Html.component({
 					.children(text)
 			const breadcrumb = [link("/automations", "Automations")]
 			const busy = model.pending || model.receipt !== null
+			const { archiveReview, archiveError } = model
+			const controlsBlocked = busy || archiveReview !== null
 			const submittingRun = h.isRunning(RunAutomation)
 			const retryingRun = typeof model.runAttempt?.scope === "string"
 			const signInLink = () =>
@@ -585,7 +670,7 @@ export const Automation = Html.component({
 					.children("Sign in (new tab)")
 			const runControl = () =>
 				Button(h, { size: "sm" })
-					.disabled(busy || model.runRecovery === "changed-scope")
+					.disabled(controlsBlocked || model.runRecovery === "changed-scope")
 					.attr("aria-busy", submittingRun ? "true" : undefined)
 					.on("click", Message.Run())
 					.children(
@@ -778,13 +863,12 @@ export const Automation = Html.component({
 					? agent.version
 					: undefined
 			const action = (
-				action: typeof Action.Type,
+				action: typeof ChangeAction.Type,
 				label: string,
-				variant: "default" | "outline" | "destructive",
 				version: number | null = null,
 			) =>
-				Button(h, { size: "sm", variant })
-					.disabled(busy)
+				Button(h, { size: "sm", variant: "outline" })
+					.disabled(controlsBlocked)
 					.on("click", Message.Change({ action, version }))
 					.children(label)
 			const guidance =
@@ -837,7 +921,7 @@ export const Automation = Html.component({
 										? []
 										: [
 												Button(h, { size: "sm", variant: "outline" })
-													.disabled(busy)
+													.disabled(controlsBlocked)
 													.on("click", Message.Edit())
 													.children("Edit"),
 											]),
@@ -931,9 +1015,7 @@ export const Automation = Html.component({
 													h.span
 														.attrs(sx(ui.muted))
 														.children(`pinned to v${automation.agent.version}`),
-													newer === undefined
-														? null
-														: action("repin", `Use v${newer}`, "outline", newer),
+													newer === undefined ? null : action("repin", `Use v${newer}`, newer),
 												]),
 												...Description(h, "Environment", [
 													link(
@@ -984,10 +1066,30 @@ export const Automation = Html.component({
 																		: "Export as code",
 																),
 															automation.status === "paused"
-																? action("resume", "Resume", "outline")
-																: action("pause", "Pause", "outline"),
-															action("archive", "Archive", "destructive"),
+																? action("resume", "Resume")
+																: action("pause", "Pause"),
+															Button(h, { size: "sm", variant: "ghost" })
+																.ref(ArchiveTrigger)
+																.attrs({
+																	"aria-expanded": String(archiveReview !== null),
+																	"aria-controls":
+																		archiveReview === null ? undefined : archiveConfirmationId,
+																})
+																.disabled(controlsBlocked)
+																.on("click", Message.ReviewArchive())
+																.children("Archive"),
 														),
+											archiveError === null ? null : Callout(h, "error", [archiveError]),
+											archiveReview === null || archived
+												? null
+												: ConfirmAction(h, {
+														id: archiveConfirmationId,
+														label: model.pending ? "Archiving…" : "Archive automation",
+														description: `Archive ${archiveReview.name} (revision ${archiveReview.revision})? This stops new runs. Past runs stay available.`,
+														pending: model.pending,
+														confirm: Message.ConfirmArchive(),
+														cancel: Message.CancelArchive(),
+													}),
 											archived || model.exportState !== "ready"
 												? null
 												: h.p
