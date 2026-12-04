@@ -14,7 +14,7 @@ import navigationIcons from "../dashboard-navigation.svg?no-inline"
 import type { CatalogKind } from "../pages/Catalog.ts"
 import { artifactSearch } from "../page-search.ts"
 import { returnTo, signInSearch } from "../return-to.ts"
-import { hrefWith, Navigate } from "./Navigation.ts"
+import { followsLink, hrefWith, Navigate } from "./Navigation.ts"
 import { DashboardRoute } from "./routes.ts"
 
 const SignIn = Component.lazy("SignIn", () =>
@@ -104,6 +104,7 @@ const NewEnvironment = Component.lazy("NewEnvironment", () =>
 const Theme = Schema.Literals(["light", "dark"])
 const SessionCheck = Schema.Struct({ visit: Schema.Int, signedIn: Schema.Boolean })
 const NavigationToggle = Html.ref("Dashboard.navigationToggle", "button")
+const DashboardMain = Html.ref("Dashboard.main", "main")
 
 const DashboardMessage = UiSchema.TaggedEnum({
 	ChangedRoute: { route: DashboardRoute },
@@ -116,6 +117,7 @@ const DashboardMessage = UiSchema.TaggedEnum({
 	ClickedTheme: {},
 	ToggledNavigation: {},
 	ClosedNavigation: {},
+	SelectedNavigation: { href: Schema.String },
 })
 
 class DashboardSession extends Query.Service<DashboardSession>()("dashboard/DashboardSession", {
@@ -378,6 +380,11 @@ export const Dashboard = Html.component({
 			ClosedNavigation: ($) =>
 				$.evolve({ navigationOpen: false }).run(
 					HtmlCommand.focus(NavigationToggle, () => Component.noop),
+				),
+			SelectedNavigation: ($, { href }) =>
+				$.evolve({ navigationOpen: false }).run(
+					Navigate.make({ href }),
+					HtmlCommand.focus(DashboardMain, () => Component.noop),
 				),
 		},
 		view: (
@@ -651,13 +658,22 @@ export const Dashboard = Html.component({
 												.children(label),
 											entries.map(({ href, destination, title }) => {
 												const current = currentSection === href
+												const target = destination ?? href
 												return h.a
 													.key(href)
 													.attrs({
-														href: destination ?? href,
+														href: target,
 														"aria-current": current ? "page" : undefined,
 														...sx(shellStyles.link, current && shellStyles.current),
 													})
+													.on(
+														"click",
+														(event) =>
+															navigationOpen && followsLink(event)
+																? DashboardMessage.SelectedNavigation({ href: target })
+																: undefined,
+														{ preventDefault: true },
+													)
 													.children(icon(h, href.slice(1)), title)
 											}),
 										),
@@ -675,29 +691,32 @@ export const Dashboard = Html.component({
 								.children(icon(h, "sign-out")),
 						),
 					),
-				h.main.attrs({ id: "dashboard-main", tabindex: "-1", ...sx(shellStyles.main) }).children(
-					signOutError === null ? null : Callout(h, "error", [signOutError]),
-					(!ready && !keepContent) || AsyncResult.isFailure(session) ? sessionStatus() : null,
-					ready || keepContent ? content() : null,
-					visitedArtifact
-						? ArtifactOutlet(h, {
-								key: "artifact-outlet",
-								props: {
-									location:
-										ready && route._tag === "ArtifactDetail"
-											? {
-													id: route.params.id,
-													...artifactSearch({
-														version: readRouteNumber(route.search.version),
-														path: route.search.path,
-													}),
-												}
-											: null,
-								},
-								...(route._tag === "ArtifactDetail" ? { fallback } : {}),
-							})
-						: null,
-				),
+				h.main
+					.ref(DashboardMain)
+					.attrs({ id: "dashboard-main", tabindex: "-1", ...sx(shellStyles.main) })
+					.children(
+						signOutError === null ? null : Callout(h, "error", [signOutError]),
+						(!ready && !keepContent) || AsyncResult.isFailure(session) ? sessionStatus() : null,
+						ready || keepContent ? content() : null,
+						visitedArtifact
+							? ArtifactOutlet(h, {
+									key: "artifact-outlet",
+									props: {
+										location:
+											ready && route._tag === "ArtifactDetail"
+												? {
+														id: route.params.id,
+														...artifactSearch({
+															version: readRouteNumber(route.search.version),
+															path: route.search.path,
+														}),
+													}
+												: null,
+									},
+									...(route._tag === "ArtifactDetail" ? { fallback } : {}),
+								})
+							: null,
+					),
 			)
 		},
 	})
