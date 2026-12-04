@@ -858,7 +858,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		notApplicable: "The dashboard previews unsaved firings and updates visible run history",
 		boundary:
-			"At phone width, Chrome enters the task and chooses a trigger with the keyboard before reaching workspace setup. Refresh loads newly created resources and preserves the draft. Chrome chooses a time zone by city, checks recurring and one-time previews across a clock change, and clears the preview on invalid input. When editing, the Agent picker names the saved revision before and after loading a later page containing the current revision. Independent HTTP reads verify the saved revisions and schedules, edited workspace, preserved task, and linked Session.",
+			"At phone width, Chrome enters the task and selects the trigger with the keyboard before workspace setup. Refresh loads newly created resources and preserves the draft. Chrome chooses a time zone by city, previews recurring and one-time firings across a clock change, and clears an invalid preview. The Agent picker preserves its saved revision while the read is held and a newer revision arrives. Independent HTTP reads verify the saved schedule and Agent revision, edited workspace, preserved task, and linked Session.",
 	},
 	{
 		id: "browser-automation-workflow",
@@ -1858,7 +1858,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Open the numbered Agent revision shown in history when someone saves a newer version",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome focuses a numbered history link before an independent SDK updates the latest Agent. The link opens the displayed read-only revision, the current Agent action opens the newer version, and a Session started from the numbered revision uses its exact saved instructions.",
+			"Chrome focuses a numbered history link before an independent SDK updates the latest Agent. The link opens the displayed read-only revision and the current Agent action opens the newer version. While the saved revision's read is held, the picker shows that it is checking even after fetching the page with the newer revision. The SDK confirms the new Session uses the saved revision's exact instructions.",
 		notApplicable: "The numbered history links are dashboard navigation",
 	},
 	{

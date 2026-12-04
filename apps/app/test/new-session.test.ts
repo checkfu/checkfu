@@ -459,7 +459,7 @@ it("waits for the current Agent lookup and lets the user recover from a failed c
 			}),
 		)
 		const retry = await screen.findByRole<HTMLButtonElement>("button", {
-			name: "Retry Agent check",
+			name: "Retry selected agent",
 		})
 		expect(start().disabled).toBe(true)
 		expect(api.started()).toEqual([])

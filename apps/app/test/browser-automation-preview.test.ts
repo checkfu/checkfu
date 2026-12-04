@@ -47,6 +47,9 @@ it.skipIf(!required && !chrome)(
 						let runWrites = 0
 						let historyReads = 0
 						let paginateAgents = false
+						let holdRevision: { id: string; version: number } | undefined
+						let revisionRequested = false
+						const releaseRevision = Promise.withResolvers<void>()
 						const agentPages: Array<{
 							cursor: string | null
 							data: Array<{ id: string; version: number }>
@@ -55,6 +58,14 @@ it.skipIf(!required && !chrome)(
 							const request = new Request(input, init)
 							const url = new URL(request.url)
 							const path = url.pathname
+							if (
+								holdRevision !== undefined &&
+								path === `/v1/agents/${holdRevision.id}` &&
+								url.searchParams.get("version") === String(holdRevision.version)
+							) {
+								revisionRequested = true
+								await releaseRevision.promise
+							}
 							if (paginateAgents && request.method === "GET" && path === "/v1/agents") {
 								url.searchParams.set("limit", "1")
 								const response = await apiFetch(new Request(url, request))
@@ -671,19 +682,34 @@ it.skipIf(!required && !chrome)(
 										`document.querySelector('main')?.innerText.includes("The selected agent is no longer available.")`,
 									),
 								).toBe(false)
-								await click("Load more agents")
+								holdRevision = { id: selectedAgent.id, version: selectedAgent.version }
+								try {
+									await send("Page.reload")
+									await click("Edit")
+									await until(
+										() => revisionRequested,
+										"the held check for the saved Agent revision",
+									)
+									await click("Load more agents")
+									await until(
+										() =>
+											evaluate<boolean>(`document.querySelector('#workspace-agent') !== null &&
+												![...document.querySelectorAll('main button')].some(button => button.textContent.trim() === "Load more agents")`),
+										"the last Agent page rendered while the saved Agent revision is held",
+									)
+									expect(
+										agentPages.filter(({ cursor }) => cursor !== null).flatMap(({ data }) => data),
+									).toEqual([
+										expect.objectContaining({ id: selectedAgent.id, version: newest.version }),
+									])
+									expect(await pickedAgentLabel()).toBe("Checking agent…")
+								} finally {
+									releaseRevision.resolve()
+								}
 								await until(
-									() =>
-										evaluate<boolean>(`document.querySelector('#workspace-agent') !== null &&
-											![...document.querySelectorAll('main button')].some(button => button.textContent.trim() === "Load more agents")`),
-									"the last Agent page rendered in the picker",
+									async () => (await pickedAgentLabel()) === pinnedLabel,
+									"the saved revision restored to the populated Agent picker",
 								)
-								expect(
-									agentPages.filter(({ cursor }) => cursor !== null).flatMap(({ data }) => data),
-								).toEqual([
-									expect.objectContaining({ id: selectedAgent.id, version: newest.version }),
-								])
-								expect(await pickedAgentLabel()).toBe(pinnedLabel)
 								await chooseWorkspace("environment", environment.id)
 								await click("Save")
 								const edited = await until(async () => {

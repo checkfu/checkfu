@@ -730,8 +730,33 @@ it.skipIf(!required && !chrome)(
 						)
 						const detail = `/agents/${original.id}`
 						const revision = `${detail}?version=${reviewed.version}`
+						const otherAgent = await owner.waitForPending(
+							await owner.agents.create({ name: "Meeting notes helper", model: "gpt-4o-mini" }),
+						)
+						const releaseAgent = Promise.withResolvers<void>()
+						let holdAgent = false
+						let heldRevision = false
+						let laterAgents: Array<{ id: string; version: number }> = []
+						const dashboardFetch: typeof fetch = async (input, init) => {
+							const request = new Request(input, init)
+							const url = new URL(request.url)
+							if (holdAgent && url.pathname === `/v1${detail}`) {
+								heldRevision ||= url.searchParams.get("version") === String(reviewed.version)
+								await releaseAgent.promise
+							}
+							if (holdAgent && url.pathname === "/v1/agents") {
+								url.searchParams.set("limit", "1")
+								const response = await apiFetch(new Request(url, request))
+								if (response.ok && url.searchParams.has("page")) {
+									const { data } = (await response.clone().json()) as { data: typeof laterAgents }
+									laterAgents = data
+								}
+								return response
+							}
+							return apiFetch(request)
+						}
 						await withDashboard(
-							apiFetch,
+							dashboardFetch,
 							(origin) =>
 								withChrome(chrome, async (browser) => {
 									const { evaluate, send } = browser
@@ -798,6 +823,54 @@ it.skipIf(!required && !chrome)(
 									await click("a", "Start session")
 									const setup = `/sessions/new?agent=${original.id}&agent_version=${reviewed.version}`
 									await view(setup, "New session")
+									holdAgent = true
+									try {
+										await send("Page.reload")
+										await view(setup, "New session")
+										await until(
+											() =>
+												heldRevision &&
+												evaluate<boolean>(`[...document.querySelectorAll('#workspace-agent option')]
+													.some(option => option.value === ${JSON.stringify(otherAgent.id)})`),
+											"the first catalog page while the saved Agent is still being checked",
+										)
+										const pending = await evaluate<{
+											text: string
+											busy: string | null
+											label: string
+										}>(`({
+											text: document.querySelector('main').innerText,
+											busy: document.querySelector('#workspace-agent').getAttribute('aria-busy'),
+											label: document.querySelector('#workspace-agent').selectedOptions[0].textContent.trim()
+										})`)
+										expect(pending.text).not.toContain("The selected agent is no longer available.")
+										expect(pending.busy).toBe("true")
+										expect(pending.label).toBe("Checking agent…")
+										await click("button", "Load more agents")
+										await until(
+											() =>
+												laterAgents.some(
+													({ id, version }) => id === original.id && version === latest.version,
+												) &&
+												evaluate<boolean>(`![...document.querySelectorAll('main button')]
+													.some(button => button.textContent.trim() === 'Load more agents')`),
+											"the catalog page containing the newer Agent revision while the saved revision is still held",
+										)
+										expect(
+											await evaluate<string>(
+												`document.querySelector('#workspace-agent').selectedOptions[0].textContent.trim()`,
+											),
+										).toBe("Checking agent…")
+									} finally {
+										releaseAgent.resolve()
+									}
+									const agentLabel = `${reviewed.name} v${reviewed.version} (${reviewed.model.id})`
+									await until(
+										() =>
+											evaluate<boolean>(`document.querySelector('#workspace-agent').selectedOptions[0]?.textContent.trim() === ${JSON.stringify(agentLabel)} &&
+												document.querySelector('#workspace-agent').getAttribute('aria-busy') === null`),
+										"the checked name and version of the Agent in the picker",
+									)
 									expect((await owner.sessions.list()).data).toEqual([])
 									await click("button", "Start session")
 									const saved = await until(

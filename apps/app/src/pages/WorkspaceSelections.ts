@@ -38,6 +38,7 @@ export function workspaceChoice<M>(
 		readonly checking: boolean
 		readonly error: string | undefined
 		readonly retry: M
+		readonly pinnedVersion?: number | undefined
 	},
 ) {
 	const label = kind === "agent" ? "Agent" : "Environment"
@@ -45,8 +46,13 @@ export function workspaceChoice<M>(
 		kind === "agent" && item.version !== null
 			? `${item.name} v${item.version}${item.model === undefined ? "" : ` (${item.model})`}`
 			: item.name
-	const options = namedOptions(items.map((item) => ({ id: item.id, label: title(item) })))
-	const unavailable = selected !== "" && !items.some(({ id }) => id === selected)
+	const pinnedVersion = selection?.pinnedVersion
+	const choices =
+		pinnedVersion === undefined
+			? items
+			: items.filter(({ id, version }) => id !== selected || version === pinnedVersion)
+	const options = namedOptions(choices.map((item) => ({ id: item.id, label: title(item) })))
+	const unavailable = selected !== "" && !options.some(({ id }) => id === selected)
 	const noun = label.toLowerCase()
 	const selectionError =
 		selection?.error ??
@@ -71,7 +77,11 @@ export function workspaceChoice<M>(
 						h.option
 							.attrs({ value: "", disabled: "", selected: selected === "" ? "" : undefined })
 							.children(`Choose an ${noun}`),
-						unavailable ? h.option.attr("value", selected).children(selected) : null,
+						unavailable
+							? h.option
+									.attr("value", selected)
+									.children(selection?.checking ? `Checking ${noun}…` : selected)
+							: null,
 						options.map(({ id, label }) => h.option.key(id).attr("value", id).children(label)),
 					),
 			],
