@@ -201,6 +201,7 @@ it.skipIf(!required && !chrome).for(presets)(
 			},
 			{
 				resource: server,
+				...(id === "linear" && auth === "oauth" ? { toolScope: "read" } : {}),
 				readIssue: async (value) => (value === resourceId ? record : undefined),
 				readIssueTool: tool,
 				...(auth === "bearer"

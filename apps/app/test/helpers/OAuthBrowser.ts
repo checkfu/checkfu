@@ -82,6 +82,7 @@ export const withOAuthBrowser = async <A>(
 		readonly readIssue?: (id: string) => Promise<string | undefined>
 		readonly readIssueTool?: string
 		readonly resource?: string
+		readonly toolScope?: string
 		readonly createIssue?: (title: string) => Promise<number>
 		readonly staticAccounts?: { readonly withTools: string; readonly withoutTools: string }
 		readonly allowPublicMcp?: true
@@ -278,6 +279,7 @@ export const withOAuthBrowser = async <A>(
 			server: options.resource ?? `https://tools.resource.test:${port}/mcp`,
 			issuer: `https://auth.provider.test:${port}`,
 			lifetimeSeconds: 30,
+			...(options.toolScope === undefined ? {} : { toolScope: options.toolScope }),
 		})
 		network = httpServer((incoming, outgoing) => {
 			void (async () => {
