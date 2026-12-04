@@ -48,7 +48,7 @@ export const controlStyles = stylex.create({
 			default: `color-mix(in oklab, ${color.danger} 10%, transparent)`,
 			":hover": `color-mix(in oklab, ${color.danger} 20%, transparent)`,
 		},
-		color: color.danger,
+		color: color.red,
 	},
 	md: { height: 32, paddingInline: space.control },
 	sm: { height: 28, paddingInline: space.control, fontSize: font.control },
