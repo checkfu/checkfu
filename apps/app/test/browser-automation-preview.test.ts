@@ -453,7 +453,14 @@ it.skipIf(!required && !chrome)(
 											searchParams.get("status") === "waiting"
 										)
 									}).length
-								await setControl(runFilter, "waiting")
+								await send("Page.navigate", { url: `${origin}/automations/${id}?runs=waiting` })
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.querySelector(${JSON.stringify(runFilter)})?.value === "waiting"`,
+										),
+									"the selected history filter from the URL",
+								)
 								await until(() => Promise.resolve(filteredReads() > 0), "the filtered run history")
 								const filteredBeforeRefresh = filteredReads()
 								await click("Refresh runs")
