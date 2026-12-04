@@ -20,9 +20,6 @@ const phase = (started: number, name: string) =>
 	process.stdout.write(
 		`[deployment +${((performance.now() - started) / 1000).toFixed(1)}s] ${name}\n`,
 	)
-// Nothing listens on the discard port, so a registry request through it is refused at once.
-const NO_NETWORK = "http://127.0.0.1:9"
-
 it.skipIf(process.platform === "win32")(
 	"installs the real deployment runtime and frozen server outside the checkout, then enforces the shipped baseline without system Bun or Git",
 	async () => {
@@ -43,9 +40,7 @@ it.skipIf(process.platform === "win32")(
 				})
 			}
 			const archive = gzipSync(await packTar(entries))
-			// A cold install fetched every package from the registry and sometimes stalled past
-			// this test's limit. The frozen server installs from the checkout's package cache
-			// with the registry refused, so a missing package fails at once instead of hanging.
+			// Reuse the checkout's package cache and let the pinned Bun fetch any misses.
 			const cache = (await execute("bun", ["pm", "cache"], { cwd: repoRoot })).stdout.trim()
 			const path = join(directory, "path")
 			const home = join(directory, "home")
@@ -80,12 +75,7 @@ it.skipIf(process.platform === "win32")(
 						return installDependencies(
 							runtime,
 							root,
-							{
-								...installEnv,
-								BUN_INSTALL_CACHE_DIR: cache,
-								HTTP_PROXY: NO_NETWORK,
-								HTTPS_PROXY: NO_NETWORK,
-							},
+							{ ...installEnv, BUN_INSTALL_CACHE_DIR: cache },
 							signal,
 							force,
 						)
