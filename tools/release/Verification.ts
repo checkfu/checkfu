@@ -2665,10 +2665,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.outputBrowser,
 		promise:
-			"Reach saved files from the producing turn, page to an older capture and download its original bytes",
+			"Follow a saved File back to its producing turn, and download the original bytes of an older capture",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome keyboard focus, history pagination and native download through the production dashboard Worker and API; 11 persisted captures, workspace and model fixtures, and independent SDK deletion and byte reads",
+			"Chrome follows a File to the exact older turn across transcript pages, reloads the link, and returns to the same filtered File detail. It also checks keyboard focus, capture pagination and native download through the dashboard Worker and API with 11 persisted captures and independent SDK byte reads and deletion.",
 	},
 	{
 		id: "agent-mcp-tools",

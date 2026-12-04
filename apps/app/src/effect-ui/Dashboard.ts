@@ -543,13 +543,14 @@ export const Dashboard = Html.component({
 					case "AutomationRun":
 						return AutomationRun(h, { props: { ...route.params, ...route.search }, fallback })
 					case "SessionDetail": {
-						const from = route.search.from
+						const { from, turn } = route.search
 						return SessionDetail(h, {
 							key: route.params.sessionId,
 							props: {
 								...route.params,
 								...(route.search.details === "true" ? { details: true } : {}),
 								...(from === undefined ? {} : { from }),
+								...(turn === undefined ? {} : { turn }),
 							},
 							fallback: (result) =>
 								AsyncResult.isFailure(result)

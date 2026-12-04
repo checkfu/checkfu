@@ -99,8 +99,29 @@ it.skipIf(!required && !chrome)(
 							const laterFile = second.files[0]
 							assert.ok(file && laterFile)
 							expect(laterFile.id).not.toBe(file.id)
+							expect(laterFile.origin).toMatchObject({
+								type: "session",
+								session_id: session.id,
+								turn: 2,
+							})
+							let checkingSource = false
+							const transcriptPages: Array<string | null> = []
+							const browserFetch: typeof fetch = (input, init) => {
+								const request = new Request(input, init)
+								const url = new URL(request.url)
+								if (
+									checkingSource &&
+									request.method === "GET" &&
+									url.pathname === `/v1/sessions/${session.id}/events`
+								) {
+									transcriptPages.push(url.searchParams.get("page"))
+									url.searchParams.set("limit", "18")
+									return apiFetch(new Request(url, request))
+								}
+								return apiFetch(request)
+							}
 							await withDashboard(
-								apiFetch,
+								browserFetch,
 								(origin) =>
 									withChrome(chrome, async ({ send, evaluate, onDownloadProgress }) => {
 										const contains = (text: string) =>
@@ -279,6 +300,57 @@ it.skipIf(!required && !chrome)(
 										)
 										expect(Buffer.from(await owner.files.content(laterFile.id)).toString()).toBe(
 											replacement,
+										)
+										const filePath = `/files?filename=result.html&file=${laterFile.id}`
+										checkingSource = true
+										await send("Page.navigate", { url: origin + filePath })
+										const since = transcriptPages.length
+										await until(
+											() =>
+												evaluate<boolean>(`(() => {
+													const source = Array.from(document.querySelectorAll('[aria-label="File details"] a'))
+														.find(link => link.textContent.trim() === "Session · Turn 2");
+													if (!source) return false;
+													source.click();
+													return true;
+												})()`),
+											"the saved File's producing turn link",
+										)
+										const producingTurn = 'section[aria-label="Turn 2 activity"]'
+										const focusProducingTurn = () =>
+											until(
+												() =>
+													evaluate<boolean>(`(() => {
+														const turn = document.querySelector(${JSON.stringify(producingTurn)});
+														const visible = turn?.getBoundingClientRect();
+														return new URLSearchParams(location.search).get("turn") === "2"
+															&& turn !== null && turn.contains(document.activeElement)
+															&& visible.top < innerHeight && visible.bottom > 0;
+													})()`),
+												"visible, focused activity for the File's older producing turn",
+											)
+										await focusProducingTurn()
+										expect(transcriptPages.slice(since).some((cursor) => cursor !== null)).toBe(
+											true,
+										)
+										await send("Page.reload")
+										await focusProducingTurn()
+										await until(
+											() =>
+												evaluate<boolean>(`(() => {
+													const back = Array.from(document.querySelectorAll('main a'))
+														.find(link => link.getAttribute("href") === ${JSON.stringify(filePath)});
+													if (!back) return false;
+													back.click();
+													return true;
+												})()`),
+											"the return link to the same filtered File detail",
+										)
+										await until(
+											() =>
+												evaluate<boolean>(`location.pathname + location.search === ${JSON.stringify(filePath)}
+													&& document.querySelector('[aria-label="File details"] h2')?.textContent === "result.html"`),
+											"the original File after returning from its producing turn",
 										)
 									}),
 								TEST_API_KEY,
