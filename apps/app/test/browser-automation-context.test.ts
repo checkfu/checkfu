@@ -266,6 +266,14 @@ it.skipIf(!required && !chrome)(
 												document.querySelector('[aria-label="Session transcript"]')?.innerText.includes(${JSON.stringify(reply)})`),
 										`the completed ${trigger} transcript`,
 									)
+									await until(
+										() =>
+											evaluate<boolean>(`[...document.querySelectorAll('aside[aria-label="Session activity and settings"] a')].some(link =>
+												link.getAttribute("href") === ${JSON.stringify("/automations/" + automationId)} &&
+												link.textContent.trim() === "Open automation"
+											)`),
+										"the Session link to the originating Automation",
+									)
 								},
 							}
 							await scheduledAutomationJourney({

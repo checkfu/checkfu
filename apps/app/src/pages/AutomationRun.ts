@@ -9,19 +9,16 @@ import { Html } from "@effect/ui/html"
 import { Effect, Schema, Stream } from "effect"
 import { firingLabel } from "../automation-labels.ts"
 import { runResult } from "../automation-run-label.ts"
+import { readAutomationRunNumber } from "../automation-run-number.ts"
 import {
 	automationPath,
 	automationRunPath,
 	automationRunSessionPath,
-	readAutomationRunNumber,
 	readRunHistoryFilter,
 } from "../automation-run-path.ts"
 import { GetAgent } from "../effect-ui/AgentReads.ts"
-import {
-	type AutomationRunRow,
-	GetAutomation,
-	GetAutomationRun,
-} from "../effect-ui/AutomationReads.ts"
+import { GetAutomation, GetAutomationRun } from "../effect-ui/AutomationReads.ts"
+import type { AutomationRunRow } from "../effect-ui/AutomationReads.ts"
 import { actionLink, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
