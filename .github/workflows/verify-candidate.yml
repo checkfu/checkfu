@@ -126,6 +126,8 @@ jobs:
           ref: ${{ env.VERIFY_COMMIT }}
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          machine-images: ${{ contains(fromJSON('["browser","project","machines","harnesses","harness-automations","harness-connections","provider-turns","coding-sdk-mcp","coding-cli-yaml"]'), matrix.group) }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           artifact-ids: ${{ needs.packages.outputs.artifact_id }}
@@ -142,8 +144,8 @@ jobs:
           "$chrome" --version
           echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
       - name: Run the registered journey
-        # These suites build Workerd stages and exercise real runtimes and recovery.
-        timeout-minutes: ${{ matrix.group == 'harnesses' && 42 || matrix.group == 'browser' && 30 || matrix.group == 'harness-automations' && 24 || (matrix.group == 'provider-turns' || matrix.group == 'coding-sdk-mcp') && 16 || 10 }}
+        # Allow the provider suite to complete even when the container image cache is cold.
+        timeout-minutes: ${{ matrix.group == 'harnesses' && 42 || matrix.group == 'browser' && 30 || matrix.group == 'provider-turns' && 26 || matrix.group == 'harness-automations' && 24 || matrix.group == 'coding-sdk-mcp' && 16 || 10 }}
         shell: bash
         run: |
           actual="$(git rev-parse HEAD)"
