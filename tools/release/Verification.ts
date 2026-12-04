@@ -2078,6 +2078,18 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Chrome selects the Environment, authors the mounts and tool policy, follows the run, submits the tool result, and opens the saved file preview. Workerd executes the setup script and independent API reads confirm the saved Memory and Artifact.",
 	},
 	{
+		id: "browser-agent-export-cli",
+		group: "browser",
+		file: suite.automationExportBrowser,
+		usesPackageCandidates: true,
+		promise:
+			"Download an Agent project and use the installed CLI to preview and apply an edit to the same Agent",
+		surfaces: ["ui", "cli", "yaml"],
+		boundary:
+			"Chrome downloads the saved Agent's project. The installed CLI previews the unchanged definition, previews an edit without advancing the version, and applies the edit once. Independent SDK reads verify the original Agent ID, new revision and unchanged Automation pin.",
+		notApplicable: "Project export and reapply are a dashboard download and CLI authoring workflow",
+	},
+	{
 		id: "browser-automation-export",
 		group: "browser",
 		file: suite.automationExportBrowser,
