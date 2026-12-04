@@ -2,6 +2,7 @@ import type { JsonEnvironment } from "@checkfu/sdk/client"
 import { Command, Query, UiSchema } from "@effect/ui"
 import { Effect, Option, Schema } from "effect"
 import { checkfu } from "../api.ts"
+import type { Agent } from "./AgentReads.ts"
 import { CatalogChanged, CollectionError, collectionError } from "./Collection.ts"
 
 export const addKinds = ["github_repository", "memory_store", "artifact", "skill"] as const
@@ -152,6 +153,20 @@ const item = (
 	archived = false,
 ): WorkspaceItem => ({ id, name, version, archived })
 
+export const agentItem = ({
+	id,
+	name,
+	version,
+	archived_at,
+	model,
+}: Pick<
+	typeof Agent.Type,
+	"id" | "name" | "version" | "archived_at" | "model"
+>): WorkspaceItem => ({
+	...item(id, name, version, archived_at !== null),
+	model: model.id,
+})
+
 const environmentItem = ({ id, name, version, archived_at }: JsonEnvironment) =>
 	item(id, name, version, archived_at !== null)
 const WorkspaceEnvironmentKey = { id: Schema.String }
@@ -204,10 +219,7 @@ export class ListWorkspaceItems extends Query.InfiniteService<ListWorkspaceItems
 				})
 				switch (kind) {
 					case "agents":
-						return from(await checkfu.agents.list(page, signal), (row) => ({
-							...item(row.id, row.name, row.version, row.archived_at !== null),
-							model: row.model.id,
-						}))
+						return from(await checkfu.agents.list(page, signal), agentItem)
 					case "environments":
 						return from(await checkfu.environments.list(page, signal), environmentItem)
 					case "vaults":
