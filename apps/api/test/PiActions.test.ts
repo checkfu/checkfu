@@ -15,7 +15,7 @@ import {
 	recoverPiDurableTurn,
 	runPiDurableTurn,
 } from "@checkfu/harnesses/internal/Pi/PiDurableEngine"
-import { makeSessionMcp } from "@checkfu/harnesses/internal/Pi/PiMcpSession"
+import { makeSessionMcp } from "@checkfu/harnesses/mcp"
 import { createCheckfuRegistry } from "@checkfu/harnesses/internal/Pi/PiRefusals"
 import { makeAssistantReply, makeScriptedPiModels } from "./helpers/ApiHarness.ts"
 import { createInMemoryPiDurableBackend } from "./helpers/InMemoryPiBackend.ts"

@@ -14,7 +14,7 @@ import {
 } from "@checkfu/harnesses/internal/Pi/PiDurableEngine"
 import { createCheckfuRegistry } from "@checkfu/harnesses/internal/Pi/PiRefusals"
 import { STORAGE_ROW_BYTES, serializedBytes } from "@checkfu/harnesses/internal/Pi/PiResultBounds"
-import type { HarnessTurnRequest } from "@checkfu/harnesses/internal/Harness/TurnContract"
+import type { HarnessTurnRequest } from "@checkfu/harnesses/session-protocol"
 import { makeAssistantReply, makeScriptedPiModels } from "./helpers/ApiHarness.ts"
 import { createInMemoryPiDurableBackend, storedWrites } from "./helpers/InMemoryPiBackend.ts"
 

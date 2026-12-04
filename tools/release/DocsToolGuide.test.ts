@@ -17,7 +17,7 @@ import { MAX_AGENT_BODY_BYTES } from "../../apps/api/src/Http/HttpHelpers.ts"
 import { importedTools, OpenApiDocumentFetch } from "../../apps/api/src/Http/OpenApiTools.ts"
 import { CustomToolFaults, OpenApiImporter } from "../../apps/api/src/Http/ToolSchemas.ts"
 import { importOpenApi } from "../../apps/api/src/OpenApi/OpenApiImport.ts"
-import { customToolFaults } from "@checkfu/harnesses/internal/Pi/PiToolSchema"
+import { customToolFaults } from "@checkfu/harnesses/openapi"
 
 const fixture = String.raw`import assert from "node:assert/strict"
 import Checkfu, { resumeToolCalls } from "@checkfu/sdk"

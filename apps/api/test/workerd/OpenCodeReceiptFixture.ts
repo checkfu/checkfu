@@ -7,8 +7,8 @@ import { makeHarnessUsageReceipts } from "@checkfu/harnesses/internal/Harness/Ha
 import { interruptedTurn } from "@checkfu/harnesses/internal/Harness/HarnessTurn"
 import { cancelOpenCodeOperation } from "@checkfu/harnesses/internal/Harness/OpenCodeToolPauses"
 import { unknownRequest } from "@checkfu/harnesses/internal/Harness/ProviderUsageReceipts"
-import type { HarnessTurnRequest } from "@checkfu/harnesses/internal/Harness/TurnContract"
-import type { SettleUsageInput } from "@checkfu/harnesses/internal/Pi/ModelUsageCalls"
+import type { HarnessTurnRequest } from "@checkfu/harnesses/session-protocol"
+import type { SettleUsageInput } from "@checkfu/harnesses/usage"
 
 export const OpenCodeReceiptCase = Schema.Literals([
 	"cold",

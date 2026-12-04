@@ -6,11 +6,8 @@ import {
 	recoverPiDurableTurn,
 	runPiDurableTurn,
 } from "@checkfu/harnesses/internal/Pi/PiDurableEngine"
-import type { PiDurableBackend } from "@checkfu/harnesses/internal/Pi/PiDurableEngine"
-import type {
-	HarnessTurnOutcome,
-	HarnessTurnRequest,
-} from "@checkfu/harnesses/internal/Harness/TurnContract"
+import type { PiDurableBackend } from "@checkfu/harnesses/pi"
+import type { HarnessTurnOutcome, HarnessTurnRequest } from "@checkfu/harnesses/session-protocol"
 import type { InMemoryPiDurableBackend } from "./InMemoryPiBackend.ts"
 
 export type WaitPath = "fresh" | "recovery"

@@ -1,11 +1,5 @@
-import {
-	createProviderModels,
-	modelPriceEvidence,
-} from "@checkfu/harnesses/internal/Providers/Runtime"
-import type {
-	BeginUsageInput,
-	SettleUsageInput,
-} from "@checkfu/harnesses/internal/Pi/ModelUsageCalls"
+import { createProviderModels, modelPriceEvidence } from "@checkfu/harnesses/provider-runtime"
+import type { BeginUsageInput, SettleUsageInput } from "@checkfu/harnesses/usage"
 import { recordModelRequests } from "@checkfu/harnesses/internal/Pi/PiModelUsage"
 import type { Api, Model } from "@earendil-works/pi-ai"
 import { expect, it } from "vitest"

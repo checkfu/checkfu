@@ -22,14 +22,14 @@ import {
 	recoverPiDurableTurn,
 	runPiDurableTurn,
 } from "@checkfu/harnesses/internal/Pi/PiDurableEngine"
-import type { HarnessTurnOutcome } from "@checkfu/harnesses/internal/Harness/TurnContract"
-import { AgentVersionLookupTimeout, SessionHarnessLive } from "../src/Harness/SessionHarness.ts"
-import { makeTurnExecutorLayer } from "./helpers/TurnExecutorLayer.ts"
-import { createPiModels } from "../src/Pi/PiModels.ts"
+import type { HarnessTurnOutcome } from "@checkfu/harnesses/session-protocol"
 import {
 	DEFAULT_REFUSAL_TEXT,
 	PROVIDER_FAILURE_MESSAGE,
 } from "@checkfu/harnesses/internal/Pi/PiRefusals"
+import { AgentVersionLookupTimeout, SessionHarnessLive } from "../src/Harness/SessionHarness.ts"
+import { makeTurnExecutorLayer } from "./helpers/TurnExecutorLayer.ts"
+import { createPiModels } from "../src/Pi/PiModels.ts"
 import {
 	AUTH_HEADERS,
 	checkfuWithHarness,

@@ -5,12 +5,9 @@ import * as Schema from "effect/Schema"
 import { makeVaultApi } from "../src/Connection/VaultApi.ts"
 import { makeVaultMcp } from "../src/Connection/VaultMcp.ts"
 import type { HeldSecret } from "../src/Connection/SecretCustody.ts"
-import {
-	ApiAnswer,
-	MAX_API_RESPONSE_BYTES,
-	outcomeOf,
-} from "@checkfu/harnesses/internal/OpenApi/OpenApiCall"
-import type { ApiRequest } from "@checkfu/harnesses/internal/OpenApi/OpenApiCall"
+import { ApiAnswer } from "@checkfu/harnesses/openapi"
+import type { ApiRequest } from "@checkfu/harnesses/openapi"
+import { MAX_API_RESPONSE_BYTES, outcomeOf } from "@checkfu/harnesses/internal/OpenApi/OpenApiCall"
 import { buildRequest } from "@checkfu/harnesses/internal/OpenApi/OpenApiRequest"
 import { CREDENTIAL_HEADER } from "../src/Workspace/MachineCredentials.ts"
 import { negotiateResponse } from "./helpers/NegotiateResponse.ts"
