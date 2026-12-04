@@ -13,7 +13,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"follows the result of a manually requested Automation on its overview",
+	"recovers the first manual Automation request and follows the original result on its overview",
 	{ timeout: 420_000, tags: ["acceptance", "browser-automation-requested-result"] },
 	async ({ signal }) => {
 		assert.ok(chrome)
@@ -35,7 +35,7 @@ it.skipIf(!required && !chrome)(
 			)
 			const path = `/automations/${automation.id}`
 			const firstResponse = Promise.withResolvers<void>()
-			let manualPosts = 0
+			const runKeys: Array<string> = []
 			await withDashboard(
 				async (input, init) => {
 					const request = new Request(input, init)
@@ -44,10 +44,18 @@ it.skipIf(!required && !chrome)(
 					if (pathname !== `/v1${path}/run` || request.method !== "POST") {
 						return fetch(forward)
 					}
-					manualPosts++
+					const key = request.headers.get("idempotency-key")
+					assert.ok(key)
+					runKeys.push(key)
+					const firstRequest = runKeys.length === 1
 					const response = await fetch(forward)
+					if (!firstRequest) {
+						return response
+					}
+					expect(response.ok).toBe(true)
 					await firstResponse.promise
-					return response
+					await response.body?.cancel()
+					return new Response(null, { status: 401 })
 				},
 				(origin) =>
 					withChrome(chrome, async (browser) => {
@@ -103,6 +111,7 @@ it.skipIf(!required && !chrome)(
 							})()`),
 							"the settled initial run history",
 						)
+						const openedAt = await evaluate<number>("performance.timeOrigin")
 						try {
 							expect(
 								await evaluate<boolean>(`(() => {
@@ -112,7 +121,7 @@ it.skipIf(!required && !chrome)(
 							})()`),
 							).toBe(true)
 							await pressEnter()
-							await until(() => manualPosts === 1, "the held first run request")
+							await until(() => runKeys.length === 1, "the held first run request")
 							expect(
 								await evaluate<string>(`[...document.querySelectorAll('main button')].find(button =>
 									button.disabled && /run/i.test(button.textContent) && !button.closest('[aria-label="Runs"]')
@@ -125,11 +134,32 @@ it.skipIf(!required && !chrome)(
 								),
 							).toBe("Waiting for run history…")
 							await pressEnter()
-							expect(manualPosts).toBe(1)
+							expect(runKeys).toHaveLength(1)
 						} finally {
 							firstResponse.resolve()
 						}
-						const openedAt = await evaluate<number>("performance.timeOrigin")
+						await until(
+							() =>
+								evaluate<boolean>(`document.activeElement?.id === "automation-run-sign-in-key"`),
+							"the focused sign-in form for the first accepted run",
+						)
+						expect(await evaluate<string>("location.pathname")).toBe(path)
+						expect(
+							await evaluate<number>(
+								'fetch("/auth/sign-out", { method: "POST" }).then(response => response.status)',
+							),
+						).toBe(204)
+						await send("Input.insertText", { text: WORKERD_API_KEY })
+						await pressEnter()
+						await until(
+							() => evaluate<boolean>(`document.activeElement?.textContent.trim() === "Retry run"`),
+							"focus on explicit retry after sign-in",
+						)
+						expect(await evaluate<number>("performance.timeOrigin")).toBe(openedAt)
+						expect(runKeys).toHaveLength(1)
+						await pressEnter()
+						await until(() => runKeys.length === 2, "the replay of the original run request")
+						expect(runKeys).toEqual([expect.any(String), runKeys[0]])
 						const run = await until(async () => {
 							const [item] = (await owner.automations.runs.list(automation.id)).data
 							return item?.first_turn?.status === "running" ? item : undefined
@@ -273,7 +303,7 @@ it.skipIf(!required && !chrome)(
 						)
 						expect(await evaluate<number>("performance.timeOrigin")).toBe(openedAt)
 						expect(await evaluate<string>("location.pathname")).toBe(path)
-						expect(manualPosts).toBe(1)
+						expect(runKeys).toEqual([expect.any(String), runKeys[0]])
 						await runTab.evaluate(`[...document.querySelectorAll("main header a")]
 							.find(link => link.getAttribute("href") === ${JSON.stringify(runPath)} &&
 								link.textContent.trim() === ${JSON.stringify(`Run #${run.run}`)}).click()`)

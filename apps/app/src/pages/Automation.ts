@@ -205,21 +205,26 @@ class RunAutomation extends Command.Service<RunAutomation>()("dashboard/RunAutom
 		Effect.promise((signal) =>
 			import("../automation-write-scope.ts").then(
 				async ({ attemptAutomationWrite, automationScopeChanged }) => {
-					const outcome = await attemptAutomationWrite(scope, signal, async (client) => {
-						const result = await client("automations.run", {
-							path: { automation_id: id },
-							idempotencyKey: key,
-							signal,
-						})
-						if (
-							result.automation_id !== id ||
-							!Number.isSafeInteger(result.run) ||
-							result.run < 1
-						) {
-							throw new Error("The Dashboard could not confirm the run receipt.")
-						}
-						return result
-					})
+					const outcome = await attemptAutomationWrite(
+						scope,
+						signal,
+						async (client) => {
+							const result = await client("automations.run", {
+								path: { automation_id: id },
+								idempotencyKey: key,
+								signal,
+							})
+							if (
+								result.automation_id !== id ||
+								!Number.isSafeInteger(result.run) ||
+								result.run < 1
+							) {
+								throw new Error("The Dashboard could not confirm the run receipt.")
+							}
+							return result
+						},
+						{ keepScopeAfterSignOut: true },
+					)
 					return outcome._tag === "Saved"
 						? Message.RunQueued({ receipt: { run: outcome.value.run, scope: outcome.scope } })
 						: Message.RunFailed({

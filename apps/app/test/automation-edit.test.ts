@@ -1236,21 +1236,23 @@ it("replays an archived Automation's pending run and scopes its exact receipt re
 	}
 })
 
-it("uses ordinary sign-in when the first manual run is denied", async () => {
+it("uses ordinary sign-in when access expires before the first manual run request", async () => {
 	const page = await editor({ openEditor: false })
 	const originalFetch = globalThis.fetch
 	const writes: Array<string> = []
 	vi.stubGlobal("fetch", (path: string, init: RequestInit = {}) => {
-		if (path !== `${endpoint}/run` || init.method !== "POST") {
-			return originalFetch(path, init)
+		if (path === "/auth/session" && new Headers(init.headers).has(DASHBOARD_SCOPE_HEADER)) {
+			return Promise.resolve(new Response(null, { status: 401 }))
 		}
-		writes.push(path)
-		return Promise.resolve(new Response(null, { status: 401 }))
+		if (path === `${endpoint}/run` && init.method === "POST") {
+			writes.push(path)
+		}
+		return originalFetch(path, init)
 	})
 	try {
 		await click(button(page.container, "Run now"))
 		await waitFor(() => expect(page.location().url).toMatch(/^\/sign-in\?/u))
-		expect(writes).toEqual([`${endpoint}/run`])
+		expect(writes).toEqual([])
 		expect(page.queryByText("Discard pending run")).toBeNull()
 		expect(sessionStorage.length).toBe(0)
 	} finally {
