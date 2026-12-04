@@ -12,6 +12,122 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
+	"follows the result of a manually requested Automation on its overview",
+	{ timeout: 420_000, tags: ["acceptance", "browser-automation-requested-result"] },
+	async ({ signal }) => {
+		assert.ok(chrome)
+		const fixture = await startToolPauseFixture(signal)
+		const owner = new Checkfu({ baseUrl: fixture.baseUrl, apiKey: WORKERD_API_KEY })
+		try {
+			const { task, result, reply } = toolPauseExample
+			const automation = await owner.waitForPending(
+				await owner.automations.create(
+					{
+						name: "Find a title on the shelf",
+						agent: fixture.agentId,
+						environment_id: fixture.environmentId,
+						custom_tools: "wait",
+						initial_events: [{ type: "user.message", content: [{ type: "text", text: task }] }],
+					},
+					{ idempotencyKey: "create-shelf-lookup" },
+				),
+			)
+			const path = `/automations/${automation.id}`
+			await withDashboard(
+				(input, init) => {
+					const request = new Request(input, init)
+					const { pathname, search } = new URL(request.url)
+					return fetch(new Request(fixture.baseUrl + pathname + search, request))
+				},
+				(origin) =>
+					withChrome(chrome, async (browser) => {
+						const { evaluate, send } = browser
+						const card = `document.querySelector('[aria-label="Latest requested run"]')`
+						const showsResult = (label: string) =>
+							until(
+								() => evaluate<boolean>(`${card}?.innerText.includes(${JSON.stringify(label)})`),
+								`the requested run reports ${label}`,
+								12_000,
+							)
+						await send("Page.navigate", { url: origin + path })
+						await enterDashboardKey(browser, WORKERD_API_KEY)
+						await evaluate("document.querySelector('button[type=submit]').click()")
+						await until(
+							() =>
+								evaluate<boolean>(`(() => {
+								const button = [...document.querySelectorAll('main button')].find((b) => b.textContent === 'Run now');
+								if (!button || button.disabled) return false;
+								button.click();
+								return true;
+							})()`),
+							"the dashboard starts the Automation",
+						)
+						const openedAt = await evaluate<number>("performance.timeOrigin")
+						const run = await until(async () => {
+							const [item] = (await owner.automations.runs.list(automation.id)).data
+							return item?.first_turn?.status === "running" ? item : undefined
+						}, "the independent API sees the first running task")
+						const session = run.session_id
+						assert.ok(session)
+						await showsResult("Running")
+						fixture.requestTool()
+						const call = await until(async () => {
+							const events = await fixture.listAllEvents(session)
+							return events.find(({ type }) => type === "agent.custom_tool_use")
+						}, "the persisted tool call on the exact Session")
+						assert.ok(call.tool_use_id)
+						await showsResult("Needs input")
+						const sessionLink = await evaluate<string>(`[...${card}.querySelectorAll('a')]
+							.find((link) => link.textContent === 'Open session').getAttribute('href')`)
+						const linkedSession = new URL(sessionLink, origin)
+						expect(linkedSession.pathname).toBe(`/sessions/${session}`)
+						expect(linkedSession.searchParams.get("from")).toBe(`${path}/runs/${run.run}`)
+						await owner.sessions.events.send(session, {
+							events: [
+								{
+									type: "user.custom_tool_result",
+									custom_tool_use_id: call.tool_use_id,
+									content: [{ type: "text", text: result }],
+								},
+							],
+						})
+						fixture.finishReply()
+						const terminal = await until(async () => {
+							const events = await fixture.listAllEvents(session)
+							return events.find(
+								(event) =>
+									event.type === "session.status_idle" &&
+									event.turn === 1 &&
+									event.stop_reason?.type === "end_turn",
+							)
+						}, "the original task's committed terminal event")
+						expect(await owner.automations.runs.retrieve(automation.id, run.run)).toMatchObject({
+							session_id: session,
+							first_turn: { status: "completed", event_seq: terminal.seq },
+						})
+						expect(
+							(await fixture.listAllEvents(session)).filter(({ type }) => type === "agent.message"),
+						).toMatchObject([{ content: [{ text: reply }] }])
+						await showsResult("Completed")
+						await until(
+							() =>
+								evaluate<boolean>(`[...document.querySelectorAll('[aria-label="Runs"] tbody tr')]
+								.some((row) => row.cells[0]?.textContent === ${JSON.stringify(`#${run.run}`)} &&
+									row.cells[2]?.textContent === 'Completed')`),
+							"the matching history row has the same result",
+						)
+						expect(await evaluate<number>("performance.timeOrigin")).toBe(openedAt)
+						expect(await evaluate<string>("location.pathname")).toBe(path)
+					}),
+				WORKERD_API_KEY,
+			)
+		} finally {
+			await fixture.close()
+		}
+	},
+)
+
+it.skipIf(!required && !chrome)(
 	"keeps a filtered run history and recovers the same run after a lost reply and renewed sign-in",
 	{ timeout: 80_000, tags: ["acceptance", "browser-automation-run-history"] },
 	async () => {

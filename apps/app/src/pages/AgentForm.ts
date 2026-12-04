@@ -111,11 +111,12 @@ const Message = UiSchema.TaggedEnum({
 })
 type Message = typeof Message.Type
 
-const Events = UiSchema.TaggedEnum({
+export const AgentEditorEventFields = {
 	Saved: { id: Schema.String },
 	Cancelled: {},
 	ChangedCreate: { pending: Schema.Boolean },
-})
+}
+export const AgentEditorEvents = UiSchema.TaggedEnum(AgentEditorEventFields)
 
 class LoadYaml extends Command.Service<LoadYaml>()("dashboard/LoadAgentFormYaml", {
 	args: { draft: Draft, editing: Schema.Boolean },
@@ -319,7 +320,11 @@ const findTestAccounts = ({ draft, testAccounts }: FormModel): typeof SessionTes
 					: []
 			})
 
-const testSessionPath = (id: string, version: number, accounts: typeof SessionTestAccounts.Type) =>
+export const testSessionPath = (
+	id: string,
+	version: number,
+	accounts: typeof SessionTestAccounts.Type,
+) =>
 	hrefWith("/sessions/new", {
 		agent: id,
 		agent_version: version,
@@ -336,6 +341,11 @@ const needsReview = (model: FormModel, current: Agent | null) =>
 	model.base !== null &&
 	current !== null &&
 	(current.archived_at !== null || current.version > model.base.version || model.stale)
+const BindingSetup = Schema.Struct({
+	draft: Draft,
+	testAccounts: AgentTestAccounts,
+})
+
 const canSubmit = (model: FormModel, current: Agent | null, problems: DraftProblems) => {
 	const { draft, source, showYaml } = model
 	return (
@@ -351,10 +361,13 @@ const canSubmit = (model: FormModel, current: Agent | null, problems: DraftProbl
 
 export const AgentForm = Html.component({
 	name: "AgentForm",
-	props: Schema.Struct({ current: Schema.NullOr(Agent) }),
+	props: Schema.Struct({
+		current: Schema.NullOr(Agent),
+		bindingSetup: Schema.optionalKey(BindingSetup),
+	}),
 	model: FormModel,
 	message: Message,
-	events: Events,
+	events: AgentEditorEvents,
 	restore: false,
 	queries: {
 		review: {
@@ -382,7 +395,8 @@ export const AgentForm = Html.component({
 	.make({
 		init: ({ props }) => ({
 			base: props.current,
-			draft: props.current === null ? emptyDraft : draftOf(props.current),
+			draft:
+				props.bindingSetup?.draft ?? (props.current === null ? emptyDraft : draftOf(props.current)),
 			showYaml: false,
 			source: null,
 			loadingYaml: false,
@@ -396,7 +410,7 @@ export const AgentForm = Html.component({
 			stale: false,
 			error: null,
 			receipt: null,
-			testAccounts: {},
+			testAccounts: props.bindingSetup?.testAccounts ?? {},
 			testRun: null,
 		}),
 		update: {
@@ -480,7 +494,7 @@ export const AgentForm = Html.component({
 					? $.loadMore("models")
 					: $.run(RefreshModels.make(modelArgs($.model))),
 			RefreshModelKeys: ($) => $.run(RefreshModelKeys.make()),
-			Cancel: ($) => $.emit(Events.Cancelled()),
+			Cancel: ($) => $.emit(AgentEditorEvents.Cancelled()),
 			ChangedTestAccount: ($, { row, account }) => {
 				const entries = Object.entries($.model.testAccounts).filter(([key]) => key !== row)
 				return $.evolve({
@@ -494,13 +508,16 @@ export const AgentForm = Html.component({
 				if (!canSubmit($.model, $.props.current, problemsOf(draft))) {
 					return $.model
 				}
+
 				const text = showYaml || source?.touched === true ? (source?.text ?? null) : null
 				const saving = $.evolve({
 					pending: true,
 					error: null,
 					testRun: test ? findTestAccounts($.model) : null,
 				}).run(WriteAgent.make({ base, draft, text, previous: submission, scope }))
-				return base === null ? saving.emit(Events.ChangedCreate({ pending: true })) : saving
+				return base === null
+					? saving.emit(AgentEditorEvents.ChangedCreate({ pending: true }))
+					: saving
 			},
 			Saved: ($, { id, version }) => {
 				const { testRun } = $.model
@@ -508,7 +525,7 @@ export const AgentForm = Html.component({
 					RefreshSavedAgent.make({ id }),
 				)
 				return testRun === null
-					? saved.emit(Events.Saved({ id }))
+					? saved.emit(AgentEditorEvents.Saved({ id }))
 					: saved.run(Navigate.make({ href: testSessionPath(id, version, testRun) }))
 			},
 			Accepted: ($, { receipt, signedOut }) =>
@@ -535,7 +552,7 @@ export const AgentForm = Html.component({
 					return next.run(GetLatest.make({ id: base.id }))
 				}
 				return base === null && submission === null && !signedOut
-					? next.emit(Events.ChangedCreate({ pending: false }))
+					? next.emit(AgentEditorEvents.ChangedCreate({ pending: false }))
 					: next
 			},
 			CheckLatest: ($) =>
@@ -583,7 +600,7 @@ export const AgentForm = Html.component({
 					RefreshSavedAgent.make({ id: receipt.id }),
 				)
 				return testRun === null
-					? saved.emit(Events.Saved({ id: receipt.id }))
+					? saved.emit(AgentEditorEvents.Saved({ id: receipt.id }))
 					: saved.run(Navigate.make({ href: testSessionPath(receipt.id, version, testRun) }))
 			},
 		},

@@ -1,7 +1,6 @@
 import { Component, Mount } from "@effect/ui"
 import type { View } from "@effect/ui"
 import { Effect } from "effect"
-import { CopyButton } from "./clipboard.ts"
 import { shortId } from "./format.ts"
 import type { Html } from "@effect/ui/html"
 import { chipStyles } from "./chip-styles.ts"
@@ -16,6 +15,10 @@ export const Chip = <M>(h: Html.H<M>, label: string, tone: Tone = "neutral", liv
 	h.span
 		.attrs(sx(chipStyles.root, chipStyles[tone]))
 		.children(live ? h.span.attrs(sx(chipStyles.dot)) : null, label)
+
+const CopyIdButton = Component.lazy("CopyIdButton", () =>
+	import("./clipboard.ts").then(({ CopyButton }) => CopyButton),
+)
 
 const FocusPageTitle = Mount.make("FocusPageTitle", {}, (element: HTMLHeadingElement) =>
 	Effect.sync(() => {
@@ -62,7 +65,7 @@ export const PageHeader = <
 					? null
 					: h.p.attrs({ title: options.id, ...sx(headerStyles.id, ui.codeMuted) }).children(
 							shortId(options.id),
-							CopyButton(h, {
+							CopyIdButton(h, {
 								key: options.id,
 								props: { value: options.id, label: "Copy ID" },
 							}),

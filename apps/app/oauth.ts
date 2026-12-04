@@ -364,9 +364,9 @@ export const ownerOAuthRoutes = async (
 				api.confirmMcpAuthorization(route.vault, route.attempt, held.nonce, session.browserBinding),
 			)
 			if (result.type !== "connected") {
-				return response(
-					409,
-					"This connection expired or changed. Return to the vault and connect again.",
+				return new Response(
+					`<!doctype html><html lang="en"><meta charset="utf-8"><title>Connection setup</title><main><h1>Could not finish signing in</h1><p><a href="/vaults/${route.vault}#vault-credentials">Return to Vault</a></p></main></html>`,
+					{ status: 409, headers: { ...HEADERS, "content-type": "text/html; charset=utf-8" } },
 				)
 			}
 			return redirect(`/vaults/${route.vault}`, attemptCookie(route.attempt, "", 0))

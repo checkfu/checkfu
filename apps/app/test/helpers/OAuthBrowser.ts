@@ -80,6 +80,9 @@ export const withOAuthBrowser = async <A>(
 	options: {
 		readonly issue?: { readonly id: string; readonly title: string }
 		readonly readIssue?: (id: string) => Promise<string | undefined>
+		readonly readIssueTool?: string
+		readonly resource?: string
+		readonly toolScope?: string
 		readonly createIssue?: (title: string) => Promise<number>
 		readonly staticAccounts?: { readonly withTools: string; readonly withoutTools: string }
 		readonly allowPublicMcp?: true
@@ -103,6 +106,7 @@ export const withOAuthBrowser = async <A>(
 					paginatedTools: (token) => (token === alternate.token ? alternate.tools : undefined),
 				}),
 		...(readIssue === undefined ? {} : { readIssue }),
+		...(options.readIssueTool === undefined ? {} : { readIssueTool: options.readIssueTool }),
 		...(options.createIssue === undefined ? {} : { createIssue: options.createIssue }),
 		...(options.staticAccounts === undefined
 			? {}
@@ -227,7 +231,7 @@ export const withOAuthBrowser = async <A>(
 						return reply(
 							outgoing,
 							new Response(
-								`<!doctype html><html lang="en"><title>Authorize tools</title><h1>Allow access to tools</h1><p>Allow reading tools and keeping the connection signed in.</p><form method="post" action="/approve"><input type="hidden" name="ticket" value="${ticket}"><button>Allow access</button></form></html>`,
+								`<!doctype html><html lang="en"><title>Authorize tools</title><h1>Allow access to tools</h1><p>Allow reading tools and keeping the connection signed in.</p><form method="post" action="/approve"><input type="hidden" name="ticket" value="${ticket}"><button>Allow access</button><button name="decision" value="deny">Deny access</button></form></html>`,
 								{ headers: { "content-type": "text/html", "cache-control": "no-store" } },
 							),
 						)
@@ -237,16 +241,22 @@ export const withOAuthBrowser = async <A>(
 						url.pathname === "/approve" &&
 						incoming.method === "POST"
 					) {
-						const ticket = new URLSearchParams(await text(incoming)).get("ticket") ?? ""
+						const fields = new URLSearchParams(await text(incoming))
+						const ticket = fields.get("ticket") ?? ""
 						const authorization = approvals.get(ticket)
 						assert.ok(authorization)
 						approvals.delete(ticket)
+						const callback = provider.authorize(authorization)
+						if (fields.get("decision") === "deny") {
+							callback.searchParams.delete("code")
+							callback.searchParams.set("error", "access_denied")
+						}
 						return reply(
 							outgoing,
 							new Response(null, {
 								status: 303,
 								headers: {
-									location: provider.authorize(authorization).href,
+									location: callback.href,
 									"cache-control": "no-store",
 									"referrer-policy": "no-referrer",
 								},
@@ -266,9 +276,10 @@ export const withOAuthBrowser = async <A>(
 		const port = portOf(secure)
 		const provider = makeOAuthProvider({
 			now: Date.now,
-			server: `https://tools.resource.test:${port}/mcp`,
+			server: options.resource ?? `https://tools.resource.test:${port}/mcp`,
 			issuer: `https://auth.provider.test:${port}`,
 			lifetimeSeconds: 30,
+			...(options.toolScope === undefined ? {} : { toolScope: options.toolScope }),
 		})
 		network = httpServer((incoming, outgoing) => {
 			void (async () => {
@@ -278,7 +289,9 @@ export const withOAuthBrowser = async <A>(
 				if (url.href === "https://api.openai.com/v1/responses" && modelUrl !== undefined) {
 					return reply(outgoing, await fetch(await webRequest(incoming, modelUrl)))
 				}
-				assert.ok(["tools.resource.test", "auth.provider.test"].includes(url.hostname))
+				assert.ok(
+					[new URL(provider.server).origin, new URL(provider.issuer).origin].includes(url.origin),
+				)
 				return reply(outgoing, await handleProvider(await webRequest(incoming, url.href)))
 			})().catch(() => {
 				failedReply(outgoing, "The provider fixture failed.")

@@ -4,6 +4,7 @@ import { font, space } from "@checkfu/ui/tokens.stylex"
 import { Component } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
+import type { Agent } from "../effect-ui/AgentReads.ts"
 import type { CredentialChecks, Server, VaultOptions } from "../effect-ui/WorkspaceCredentials.ts"
 import type { Workspace } from "../effect-ui/WorkspaceData.ts"
 
@@ -23,10 +24,13 @@ interface CredentialControls<M> {
 	readonly moreVaults: M
 }
 
+export type ReviewTools = (typeof Agent.Type)["tools"] | null
+
 export function WorkspaceCredentialFields<M>(
 	h: Html.H<M>,
 	workspace: Workspace,
 	servers: ReadonlyArray<Server>,
+	tools: ReviewTools | undefined,
 	vaultOptions: VaultOptions,
 	checks: CredentialChecks,
 	checking: boolean,
@@ -47,7 +51,7 @@ export function WorkspaceCredentialFields<M>(
 		servers.length === 0 && !forMachine && vaultIds.length === 0
 			? null
 			: Options(h, {
-					props: { workspace, servers, vaultOptions, checks, checking, error },
+					props: { workspace, servers, tools, vaultOptions, checks, checking, error },
 					onEmit: {
 						Changed: ({ workspace }) => controls.change(workspace),
 						Retry: () => controls.retry,

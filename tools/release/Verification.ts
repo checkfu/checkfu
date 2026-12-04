@@ -67,6 +67,7 @@ const suite = {
 	browserStaticMcp: "apps/app/test/browser-static-mcp-revocation.test.ts",
 	browserAgentMcpPreview: "apps/app/test/browser-agent-mcp-preview.test.ts",
 	browserAgentConnectionHandoff: "apps/app/test/browser-agent-connection-handoff.test.ts",
+	browserMcpConnectorPresets: "apps/app/test/browser-mcp-connector-presets.test.ts",
 	mcp: "apps/mcp/test/Mcp.interoperability.test.ts",
 	api: "apps/api/test/Api.mounted-admission.test.ts",
 	webhooksApi: "apps/api/test/Api.webhooks.test.ts",
@@ -2219,6 +2220,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Chrome selects the Environment, authors the mounts and tool policy, follows the run, submits the tool result, and opens the saved file preview. Workerd executes the setup script and independent API reads confirm the saved Memory and Artifact.",
 	},
 	{
+		id: "browser-automation-requested-result",
+		group: "browser",
+		file: suite.automationRunHistoryBrowser,
+		promise: "Track the result of a manually requested Automation from its overview",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome requests a run, sees it running and waiting for input, and links to its exact Session. An independent SDK answers the stored tool request and confirms the original terminal event and reply. The requested run and matching history row then show completion without refreshing or leaving the overview.",
+		notApplicable: "This verifies live feedback after using Run now in the dashboard",
+	},
+	{
 		id: "browser-automation-run-session-status",
 		group: "browser",
 		file: suite.automationRunHistoryBrowser,
@@ -3072,10 +3083,21 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browserAgentConnectionHandoff,
 		promise:
-			"Connect from a draft, test the saved Agent with the chosen account, and reuse it in an Automation",
+			"Connect from a draft or Vault, test a new or saved Agent with the chosen account, and reuse it in an Automation",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome uses a fixture OAuth provider and native Dashboard, Vault, Session and Automation Workers. Independent reads verify the saved bindings, one approved emulator write, and no writes after a denial or unattended run.",
+			"Chrome uses synthetic OAuth and a stateful provider with native Dashboard, Vault, Session and Automation Workers. Independent reads verify exact saved versions, chosen Environment and account, one approved write, and no writes after a denial or unattended run.",
+	},
+	{
+		id: "browser-mcp-connector-presets",
+		feature: "external-mcp-tools",
+		group: "browser",
+		file: suite.browserMcpConnectorPresets,
+		expectedCases: 4,
+		promise: "Set up every advertised MCP authorization mode and read through the chosen account",
+		surfaces: ["ui"],
+		boundary:
+			"The catalog opens each real preset. Native Vault and Session Workers handle synthetic OAuth or bearer credentials. A fixture resolver preserves the preset resource URL and observes one tool read with the exact chosen account.",
 	},
 	{
 		id: "agent-mcp-account-preview-ui",

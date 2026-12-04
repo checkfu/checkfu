@@ -49,6 +49,7 @@ export const startFakeMcpServer = async (
 		readonly modern?: boolean
 		readonly onToolCall?: (count: number) => void
 		readonly readIssue?: (id: string) => string | undefined | Promise<string | undefined>
+		readonly readIssueTool?: string
 		readonly createIssue?: (title: string) => Promise<number>
 		readonly failToolReply?: { readonly name: string; readonly kind: "disconnect" | "internal" }
 		readonly emptyCatalogFor?: string
@@ -127,14 +128,15 @@ export const startFakeMcpServer = async (
 		}
 		const readIssue = options.readIssue
 		if (readIssue !== undefined) {
+			const name = options.readIssueTool ?? "get_issue"
 			server.registerTool(
-				"get_issue",
+				name,
 				{
 					description: "Read an issue by its ID.",
 					inputSchema: z.object({ id: z.string() }),
 				},
 				async (args) => {
-					recordCall({ tool: "get_issue", arguments: args, token, session: session() })
+					recordCall({ tool: name, arguments: args, token, session: session() })
 					const title = await readIssue(args.id)
 					return title !== undefined
 						? { content: [{ type: "text", text: title }] }

@@ -1,3 +1,4 @@
+import { Chip } from "@checkfu/ui/collection"
 import { Button, Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -23,6 +24,9 @@ export const RequestedAutomationRun = Html.component({
 	name: "RequestedAutomationRun",
 	props: Schema.Struct({
 		label: Schema.String,
+		result: Schema.NullOr(
+			Schema.Tuple([Schema.String, Schema.Literals(["blue", "green", "yellow", "red", "gray"])]),
+		),
 		failed: Schema.Boolean,
 		sessionHref: Schema.NullOr(Schema.String),
 		runHref: Schema.NullOr(Schema.String),
@@ -36,14 +40,17 @@ export const RequestedAutomationRun = Html.component({
 	init: () => undefined,
 	update: { Link: ($, { href }) => $.emit(Events.Link({ href })) },
 	view: (h) => {
-		const { label, failed, sessionHref, runHref, problem } = h.props
+		const { label, result, failed, sessionHref, runHref, problem } = h.props
 		const link = (href: string, text: string) =>
 			routeLink(h, href, Events.Link({ href })).attrs(sx(ui.underlined)).children(text)
 		return Callout(h, failed ? "error" : "info", [
 			h.div
 				.attrs({ role: "group", "aria-label": "Latest requested run", ...sx(styles.row) })
 				.children(
-					h.span.attr("role", failed ? undefined : "status").children(label),
+					h.span
+						.attr("role", failed ? undefined : "status")
+						.attrs(sx(styles.row))
+						.children(label, result === null ? null : Chip(h, result[0], result[1])),
 					sessionHref === null
 						? null
 						: actionLink(h, sessionHref, Events.Link({ href: sessionHref }), "outline").children(
