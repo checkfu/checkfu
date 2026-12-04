@@ -71,7 +71,11 @@ export function workspaceChoice<M>(
 						h.option
 							.attrs({ value: "", disabled: "", selected: selected === "" ? "" : undefined })
 							.children(`Choose an ${noun}`),
-						unavailable ? h.option.attr("value", selected).children(selected) : null,
+						unavailable
+							? h.option
+									.attr("value", selected)
+									.children(selection?.checking ? `Checking ${noun}…` : selected)
+							: null,
 						options.map(({ id, label }) => h.option.key(id).attr("value", id).children(label)),
 					),
 			],
