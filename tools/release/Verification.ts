@@ -274,6 +274,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "The dashboard navigation is a browser control.",
 	},
 	{
+		id: "browser-page-recovery",
+		group: "browser",
+		file: suite.browserNavigation,
+		promise: "Recover the signed-in page after an interrupted route load",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome blocks a route script during signed-in navigation. The recovery control reloads the same Vaults URL into a fresh document and shows a Vault independently created through the API without signing in again.",
+		notApplicable: "Reloading the dashboard is a browser action.",
+	},
+	{
 		id: "browser-integration-catalog",
 		group: "browser",
 		file: suite.browserIntegrationCatalog,

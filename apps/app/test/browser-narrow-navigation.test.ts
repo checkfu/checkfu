@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { Checkfu } from "@checkfu/sdk"
 import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
@@ -19,6 +20,103 @@ const sections = [
 	["/integrations?view=catalog", "Integrations", "Integration catalog"],
 	["/webhooks", "Webhooks", "Webhooks"],
 ] as const
+
+it.skipIf(!required && !chrome)(
+	"recovers the signed-in destination after a route script fails to load",
+	{ timeout: 75_000, tags: ["acceptance", "browser-page-recovery"] },
+	async () => {
+		assert.ok(chrome, "Set CHROME_PATH to run the page recovery journey.")
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				const owner = yield* Effect.acquireRelease(
+					Effect.sync(
+						() =>
+							new Checkfu({ baseUrl: "https://api.test", apiKey: TEST_API_KEY, fetch: apiFetch }),
+					),
+					(owner) => Effect.promise(() => owner.close()),
+				)
+				const vault = yield* Effect.promise(async () =>
+					owner.waitForPending(await owner.vaults.create({ display_name: "Reading room access" })),
+				)
+				yield* Effect.promise(() =>
+					withDashboard(apiFetch, (origin) =>
+						withChrome(chrome, async (browser) => {
+							const { evaluate, send } = browser
+							await send("Page.navigate", { url: origin + "/sessions" })
+							await enterDashboardKey(browser, TEST_API_KEY)
+							await evaluate(`document.querySelector('button[type="submit"]').click()`)
+							await until(
+								() =>
+									evaluate<boolean>(
+										`document.querySelector("main h1")?.textContent === "Sessions"`,
+									),
+								"the signed-in Sessions page",
+							)
+							const originalDocument = await evaluate<number>("performance.timeOrigin")
+							let blockedScript = false
+							browser.onEvent("Network.loadingFailed", (params) => {
+								const failure = params as { type?: string; blockedReason?: string }
+								if (failure.type === "Script" && failure.blockedReason === "inspector") {
+									blockedScript = true
+								}
+							})
+							await send("Network.setBlockedURLs", { urls: [origin + "/assets/*.js"] })
+							try {
+								await evaluate(
+									`document.querySelector('nav[aria-label="Main"] a[href="/vaults"]').click()`,
+								)
+								await until(() => blockedScript, "Chrome to block a route script")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.querySelector("main")?.textContent.includes("Could not load this page")`,
+										),
+									"the route load failure in the dashboard",
+								)
+							} finally {
+								await send("Network.setBlockedURLs", { urls: [] })
+							}
+							expect(await evaluate<string>("location.pathname")).toBe("/vaults")
+							const failedUrl = await evaluate<string>("location.href")
+							expect(await evaluate<number>("performance.timeOrigin")).toBe(originalDocument)
+							expect(
+								await evaluate<boolean>(`(() => {
+								const button = [...document.querySelectorAll("main button")].find(button => button.textContent.trim() === "Reload page")
+								if (!button || button.disabled || !button.getBoundingClientRect().height) return false
+								button.focus()
+								return document.activeElement === button
+							})()`),
+							).toBe(true)
+							await send("Input.dispatchKeyEvent", {
+								type: "keyDown",
+								key: "Enter",
+								code: "Enter",
+								windowsVirtualKeyCode: 13,
+								text: "\r",
+							})
+							await until(
+								() =>
+									evaluate<boolean>(
+										`performance.timeOrigin !== ${originalDocument} &&
+											document.querySelector("main h1")?.textContent === "Vaults" &&
+											document.querySelector('main a[href="/vaults/${vault.id}"]')?.textContent.trim() === ${JSON.stringify(vault.display_name)}`,
+									),
+								"the saved Vault in the signed-in page of a fresh document",
+							)
+							expect(await evaluate<string>("location.href")).toBe(failedUrl)
+							expect(
+								await evaluate<string>(
+									`document.querySelector('nav [aria-current="page"]')?.textContent.trim()`,
+								),
+							).toBe("Vaults")
+						}),
+					),
+				)
+			}).pipe(Effect.scoped),
+		)
+	},
+)
 
 it.skipIf(!required && !chrome)(
 	"keeps the narrow header compact and opens every dashboard section through the disclosed navigation",

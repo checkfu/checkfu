@@ -111,6 +111,7 @@ const DashboardMessage = UiSchema.TaggedEnum({
 	CheckedSession: { check: Schema.NullOr(SessionCheck) },
 	ChangedOperation: { path: Schema.String, pending: Schema.Boolean },
 	ClickedRetry: {},
+	ClickedReload: {},
 	ClickedSignOut: {},
 	SucceededSignOut: {},
 	FailedSignOut: { message: Schema.String },
@@ -140,6 +141,10 @@ class ReloadSession extends Command.Service<ReloadSession>()("dashboard/ReloadSe
 	invalidates: (args) => [DashboardSession.entry(args)],
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+class ReloadPage extends Command.Service<ReloadPage>()("dashboard/ReloadPage", {}) {
+	static readonly layer = this.toLayer(() => Effect.sync(() => location.reload()))
 }
 
 class EndSession extends Command.Service<EndSession>()("dashboard/EndSession", {
@@ -362,6 +367,7 @@ export const Dashboard = Html.component({
 				})
 			},
 			ClickedRetry: ($) => $.run(ReloadSession.make({ visit: $.model.visit })),
+			ClickedReload: ($) => $.run(ReloadPage.make()),
 			ClickedSignOut: ($) =>
 				$.evolve({ signOutError: null }).run(EndSession.make({ visit: $.model.visit })),
 			SucceededSignOut: ($) =>
@@ -402,13 +408,14 @@ export const Dashboard = Html.component({
 			},
 		) => {
 			const fallback = (result: AsyncResult.AsyncResult<unknown, unknown>) =>
-				h.p
-					.attr("role", "status")
-					.children(
-						AsyncResult.isFailure(result)
-							? "Could not load this page. Reload to try again."
-							: "Loading…",
-					)
+				AsyncResult.isFailure(result)
+					? Callout(h, "error", [
+							"Could not load this page. ",
+							Button(h, { variant: "outline", size: "sm" })
+								.on("click", DashboardMessage.ClickedReload())
+								.children("Reload page"),
+						])
+					: h.p.attr("role", "status").children("Loading…")
 			if (route._tag === "SignIn") {
 				const redirect = returnTo(route.search.redirect)
 				return SignIn(h, { props: redirect === undefined ? {} : { redirect }, fallback })
@@ -718,6 +725,7 @@ export const Dashboard = Html.component({
 		Component.provide([
 			DashboardSession.layer,
 			ReloadSession.layer,
+			ReloadPage.layer,
 			EndSession.layer,
 			ApplyTheme.layer,
 			ReturnToSignIn.layer,
