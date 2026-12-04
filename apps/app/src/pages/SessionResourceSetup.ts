@@ -322,7 +322,7 @@ export const SessionResourceSetup = Html.component({
 						idPrefix: `session-setup-${kind}-sign-in`,
 						description:
 							receipt === null
-								? `Your ${kind} and Session drafts are still here. Sign in again to continue setup.`
+								? "Your draft is still here. Sign in again to continue setup."
 								: `Your ${kind} was accepted. Sign in again to check whether it is ready.`,
 					},
 					onEmit: { Authenticated: () => Message.Authenticated() },

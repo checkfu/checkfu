@@ -5,6 +5,7 @@ import { expect, it, vi } from "vitest"
 import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { connectionControls } from "./helpers/ConnectionControls.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
@@ -167,9 +168,10 @@ it.skipIf(!required && !chrome)(
 								await click("Sign in")
 								await until(
 									() =>
-										evaluate<boolean>(`["/agents/new", "/environments/new"].every(path =>
-										document.querySelector('a[href="' + path + '"][target="_blank"]') !== null)`),
-									"both setup links to open alongside the automation draft",
+										evaluate<boolean>(`["New agent", "New environment"].every(label =>
+												[...document.querySelectorAll('main form button')].some(button =>
+													!button.disabled && button.textContent.trim() === label))`),
+									"both in-page workspace setup actions",
 								)
 								expect(await workspaceSelections()).toEqual([
 									{ value: "", label: "Choose an agent" },
@@ -598,5 +600,118 @@ it.skipIf(!required && !chrome)(
 		} finally {
 			clock.mockRestore()
 		}
+	},
+)
+
+it.skipIf(!required && !chrome)(
+	"creates and selects the first workspace resources without leaving the Automation draft",
+	{ timeout: 75_000, tags: ["acceptance", "browser-automation-inline-workspace"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer.pipe(
+					Effect.provideService(IsSupportedAgentModel, (id) => id === "fixture"),
+				)
+				yield* Effect.promise(async () => {
+					const owner = new Checkfu({
+						baseUrl: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						await withDashboard(apiFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { evaluate, send } = browser
+								const { click, fill } = connectionControls(browser)
+								const task = "Summarize changes to the reading list."
+								const workspace = (kind: "agent" | "environment") =>
+									until(
+										() => evaluate<string>(`document.querySelector('#workspace-${kind}')?.value`),
+										`the selected ${kind}`,
+									)
+								await send("Emulation.setDeviceMetricsOverride", {
+									width: 390,
+									height: 844,
+									deviceScaleFactor: 1,
+									mobile: true,
+								})
+								await send("Page.navigate", { url: origin + "/automations/new" })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await fill("#automation-name", "Weekly research")
+								await fill("#automation-message", task)
+								await click("On a schedule")
+								await fill("#automation-expression", "0 13 * * 1")
+								await fill("#automation-timezone", "Etc/UTC")
+								const documentStart = await evaluate<number>("performance.timeOrigin")
+								const restoredDraft = (focus: string) =>
+									until(
+										() =>
+											evaluate<boolean>(`location.pathname === '/automations/new' &&
+												performance.timeOrigin === ${documentStart} &&
+												document.activeElement?.textContent.trim() === ${JSON.stringify(focus)} &&
+												document.querySelector('#automation-name')?.value === 'Weekly research' &&
+												document.querySelector('#automation-message')?.value === ${JSON.stringify(task)} &&
+												document.querySelector('#automation-expression')?.value === '0 13 * * 1' &&
+												document.querySelector('#automation-timezone')?.value === 'Etc/UTC' &&
+												document.documentElement.scrollWidth <= innerWidth`),
+										`the Automation draft and focus returned to ${focus}`,
+									)
+
+								await click("New environment")
+								await fill("#session-setup-environment", "Discard this name")
+								await click("Cancel")
+								await restoredDraft("New environment")
+								expect((await owner.environments.list()).data).toEqual([])
+
+								await click("New agent")
+								await fill("#session-setup-agent", "Research helper")
+								await fill("#session-setup-model", "fixture")
+								await fill("#session-setup-instructions", "Cite the reading list.")
+								await click("Create agent")
+								await restoredDraft("New agent")
+								const agent = await owner.agents.retrieve(await workspace("agent"))
+								expect(agent).toMatchObject({
+									name: "Research helper",
+									system: "Cite the reading list.",
+								})
+								expect((await owner.agents.list()).data.map(({ id }) => id)).toEqual([agent.id])
+
+								await click("New environment")
+								await fill("#session-setup-environment", "Research workspace")
+								await click("Create environment")
+								await restoredDraft("New environment")
+								const environment = await owner.environments.retrieve(
+									await workspace("environment"),
+								)
+								expect(environment.name).toBe("Research workspace")
+								expect((await owner.environments.list()).data.map(({ id }) => id)).toEqual([
+									environment.id,
+								])
+								expect((await owner.automations.list()).data).toEqual([])
+
+								await click("Create automation")
+								const saved = await until(
+									async () => (await owner.automations.list()).data[0],
+									"one saved Automation",
+								)
+								expect(await owner.automations.retrieve(saved.id)).toMatchObject({
+									name: "Weekly research",
+									agent: { id: agent.id, version: agent.version },
+									environment_id: environment.id,
+									schedule: { expression: "0 13 * * 1", timezone: "Etc/UTC" },
+									initial_events: [
+										{ type: "user.message", content: [{ type: "text", text: task }] },
+									],
+								})
+							}),
+						)
+					} finally {
+						await owner.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
 	},
 )
