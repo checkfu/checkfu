@@ -28,7 +28,8 @@ it.skipIf(!required && !chrome)(
 		const readPrompt = "Read the handoff issue"
 		const newAgentPrompt = "Read the handoff issue with the new Agent"
 		const savedAgentPrompt = "Read the handoff issue with the saved Agent"
-		const readPrompts = new Set([readPrompt, newAgentPrompt, savedAgentPrompt])
+		const automaticPrompt = "Read the handoff issue with the matched Vault account"
+		const readPrompts = new Set([readPrompt, newAgentPrompt, savedAgentPrompt, automaticPrompt])
 		const approvePrompt = "Create the approved issue"
 		const denyPrompt = "Create the denied issue"
 		const unattendedPrompt = "Read the handoff issue, then create the unattended issue"
@@ -148,7 +149,7 @@ it.skipIf(!required && !chrome)(
 								await page.choose("-preview-vault", existingVault.id)
 								await page.choose("-preview-credential", existing.id)
 								await page.click("Use for test session")
-								await page.text("Test account · Issue reader")
+								await page.text("Test account · Existing Vault · Issue reader")
 								const linked = await page.link("Connect an account (new tab)")
 								expect(new URL(linked).pathname).toBe("/vaults/" + existingVault.id)
 								expect(new URL(linked).searchParams.get("server")).toBe(fixture.provider.server)
@@ -225,13 +226,14 @@ it.skipIf(!required && !chrome)(
 								await page.click("Refresh Vaults")
 								await page.choose("-preview-vault", vaultId)
 								await page.choose("-preview-credential", account.id)
+								await page.text("Test account · Existing Vault · Issue reader")
 								await page.choose("-access", "selected")
 								await page.click("List tools")
 								await page.click("Add rule for get_issue")
 								await page.choose("-tool-permission-0", "always_allow")
 								await page.click("Add rule for create_issue")
 								await page.click("Use for test session")
-								await page.text("Test account · Issue reader")
+								await page.text("Test account · Issue tools · Issue reader")
 								await page.click("Create and test")
 								phases.push("OAuth account connected and Agent draft saved")
 								await page.text("New session")
@@ -456,14 +458,95 @@ it.skipIf(!required && !chrome)(
 								expect(fixture.mcp.lists).toHaveLength(listsBefore)
 								expect(fixture.mcp.calls).toHaveLength(3)
 								await openHandoff()
+								await consentTab.send("Emulation.setDeviceMetricsOverride", {
+									width: 390,
+									height: 844,
+									deviceScaleFactor: 1,
+									mobile: true,
+								})
 								await consent.click("Create a new Agent", "a")
 								await consent.text("Test account · Issue tools · Issue reader")
+								const listingBeforePreview = fixture.mcp.lists.length
+								await consent.click("Preview connected tools")
+								await until(
+									() =>
+										consentTab.evaluate<boolean>(`
+											document.querySelector('select[id$="-preview-vault"]')?.value === ${JSON.stringify(vaultId)} &&
+											document.querySelector('select[id$="-preview-credential"]')?.value === ${JSON.stringify(account.id)} &&
+											[...document.querySelectorAll('button')].some(button => button.textContent.trim() === "List tools" && !button.disabled)
+										`),
+									"the reviewed Vault account preselected for preview",
+								)
+								const formLayout = await consentTab.evaluate<{
+									urlBelowName: boolean
+									urlHasSpace: boolean
+									previewFits: boolean
+								}>(`(() => {
+									const name = document.querySelector('input[id^="agent-server-"][id$="-name"]');
+									const url = document.querySelector('input[id^="agent-server-"][id$="-url"]');
+									const endpoint = [...document.querySelectorAll('code')].find(
+										code => code.textContent === ${JSON.stringify(fixture.provider.server)},
+									);
+									const nameBounds = name.getBoundingClientRect();
+									const urlBounds = url.getBoundingClientRect();
+									const panel = endpoint.parentElement.getBoundingClientRect();
+									const text = document.createRange();
+									text.selectNodeContents(endpoint);
+									return {
+										urlBelowName: urlBounds.top >= nameBounds.bottom,
+										urlHasSpace: urlBounds.width > nameBounds.width * 0.7,
+										previewFits: [...text.getClientRects()].every(line => line.right <= panel.right),
+									};
+								})()`)
+								expect(formLayout).toEqual({
+									urlBelowName: true,
+									urlHasSpace: true,
+									previewFits: true,
+								})
+								expect(fixture.mcp.lists).toHaveLength(listingBeforePreview)
+								await consent.click("List tools")
+								await consent.text("get_issue")
+								expect(fixture.mcp.lists.slice(listingBeforePreview)).toEqual([
+									expect.stringMatching(/^private-access-/u),
+								])
 								await consent.fill("#agent-name", "Vault issue Agent")
+								const credentialRead = `/v1/vaults/${vaultId}/credentials/${account.id}`
+								await consentTab.evaluate(`(() => {
+									const send = window.fetch.bind(window);
+									const read = ${JSON.stringify(credentialRead)};
+									const gate = new Promise(resolve => { window.releasePreviewAccount = resolve; });
+									window.previewDraftInput = document.getElementById("agent-name");
+									window.fetch = async (input, init) => {
+										const url = new URL(input instanceof Request ? input.url : input, location.origin);
+										if (url.pathname === read) {
+											window.previewAccountReadHeld = true;
+											await gate;
+										}
+										return send(input, init);
+									};
+									window.resumePreviewAccount = () => { window.fetch = send; window.releasePreviewAccount(); };
+								})()`)
+								try {
+									await consent.click("Refresh accounts")
+									await until(
+										() => consentTab.evaluate<boolean>("window.previewAccountReadHeld === true"),
+										"the exact preview account refresh",
+									)
+									expect(
+										await consentTab.evaluate<boolean>(`
+											document.getElementById("agent-name") === window.previewDraftInput &&
+											window.previewDraftInput.value === "Vault issue Agent"
+										`),
+									).toBe(true)
+								} finally {
+									await consentTab.evaluate("window.resumePreviewAccount()")
+								}
 								await consent.fill("#agent-model", "gpt-4o-mini")
 								await consent.fill('input[id^="agent-server-"][id$="-name"]', "issues")
 								await consent.choose("-permission", "always_allow")
 								await consent.click("Create and test")
 								expect(await readInReviewedSession(newAgentPrompt)).not.toBe(agent)
+								await consentTab.send("Emulation.clearDeviceMetricsOverride")
 								await openHandoff()
 								await consent.choose("connection-handoff-agent", agent)
 								await consent.click("Open Agent setup", "a")
@@ -473,6 +556,67 @@ it.skipIf(!required && !chrome)(
 								phases.push(
 									"Vault handoff tested a new and a saved Agent with the same exact account",
 								)
+								await consentTab.send("Page.navigate", {
+									url:
+										fixture.origin +
+										"/sessions/new?" +
+										new URLSearchParams({
+											agent,
+											agent_version: "1",
+										}),
+								})
+								const checkVault = (name: string, checked: boolean) =>
+									until(
+										() =>
+											consentTab.evaluate<boolean>(`[...document.querySelectorAll('label')].some(label => {
+												if (label.textContent.trim() !== ${JSON.stringify(name)}) return false;
+												const input = label.querySelector('input[type="checkbox"]');
+												if (!input || input.disabled) return false;
+												if (input.checked !== ${checked}) input.click();
+												return input.checked === ${checked};
+											})`),
+										`Vault checkbox for ${name}`,
+									)
+								const callsBeforeMatch = fixture.mcp.calls.length
+								await checkVault("Issue tools", true)
+								await consent.text("Matching account · Issue reader · Issue tools")
+								await checkVault("Existing Vault", true)
+								await consent.text(
+									"More than one account matches this server. Choose an account above.",
+								)
+								await checkVault("Existing Vault", false)
+								await consent.text("Matching account · Issue reader · Issue tools")
+								expect(
+									await consentTab.evaluate<string>(
+										'document.getElementById("workspace-server-issues").value',
+									),
+								).toBe("")
+								expect(fixture.mcp.calls).toHaveLength(callsBeforeMatch)
+								await consent.choose("workspace-environment", secondEnvironment.id)
+								await consent.fill(
+									'textarea[placeholder="Describe what you want the agent to do"]',
+									automaticPrompt,
+								)
+								await consent.click("Start session")
+								const automaticSession = await until(
+									() =>
+										consentTab.evaluate<string | undefined>(
+											String.raw`location.pathname.match(/^\/sessions\/(sess_[^/]+)$/u)?.[1]`,
+										),
+									"the Session using the matching Vault account",
+								)
+								await finishedTurn(automaticSession, 1)
+								expect((await api.apiJson("/v1/sessions/" + automaticSession)).body).toMatchObject({
+									agent: { id: agent, version: 1 },
+									environment_id: secondEnvironment.id,
+									mcp_server_credentials: [binding],
+								})
+								expect(fixture.mcp.calls.slice(callsBeforeMatch)).toEqual([
+									expect.objectContaining({
+										tool: "get_issue",
+										token: expect.stringMatching(/^private-access-/u),
+									}),
+								])
 								Object.assign(task.meta, {
 									verification: {
 										agentVersion: 1,

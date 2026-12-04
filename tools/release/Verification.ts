@@ -30,6 +30,7 @@ const suite = {
 	browserSessionToolIssues: "apps/app/test/browser-session-tool-issues.test.ts",
 	browserSessionToolPause: "apps/app/test/browser-session-tool-pause.test.ts",
 	browser: "apps/app/test/browser-agent-journey.test.ts",
+	browserAgentProject: "apps/app/test/browser-agent-project.test.ts",
 	browserAgentReauth: "apps/app/test/browser-agent-reauth.test.ts",
 	browserAuth: "apps/app/test/browser-auth.test.ts",
 	browserNavigation: "apps/app/test/browser-narrow-navigation.test.ts",
@@ -1577,7 +1578,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Find a Memory beyond the first page, keep an existing draft, and create a note in the selected folder",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome with production HTTP handlers and the Memory index. New memory moves keyboard focus to the editor below the list. Filtering includes nested entries, excludes a similarly named sibling, and keeps an existing draft. An independent SDK verifies the new note's path and content after it is created in the selected folder.",
+			"Chrome with production HTTP handlers and the Memory index. New memory moves keyboard focus to the editor below the list. Filtering includes nested entries, excludes a similarly named sibling, and keeps an existing draft. At phone width the full nested path, size, and update time fit without horizontal scrolling. An independent SDK verifies the exact link and saved note.",
 		notApplicable:
 			"This journey covers the dashboard filter, editor draft, and breadcrumb behavior",
 	},
@@ -1651,7 +1652,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Find a file by path and preview its exact bytes across saved Artifact versions",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome filters the Artifact manifest and previews the selected file at wide and narrow widths. A long line stays inside the narrow preview, where Chrome downloads the exact pinned bytes. An independent SDK read and observed requests verify the file identity and version across navigation and reload.",
+			"Chrome filters the Artifact manifest and keeps the selected file when stepping between versions. It downloads the exact pinned bytes at phone width, retains a pin after an independent SDK publishes a new revision, then follows latest to the new bytes. SDK reads and observed requests check file identity.",
 		notApplicable:
 			"File layout, live manifest filtering and browser history are dashboard behavior",
 	},
@@ -1684,7 +1685,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Upload a File, recover a lost reply through sign-in, then preview it and attach it to a Session",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome file picker, production dashboard and HTTP handlers. The upload commits before its reply is lost and the next retry receives an expired-session refusal. After signing in separately, the original document replays the same key only when asked. Independent SDK reads confirm one File with the original bytes and a Session mounting that exact identity.",
+			"Chrome file picker, production dashboard and HTTP handlers. The upload commits before its reply is lost and the next retry receives an expired-session refusal. After signing in separately, the original document replays the same key only when asked. The saved filename, source, and size fit at phone width. Independent SDK reads confirm one File with the original bytes and a Session mounting that exact identity.",
 		notApplicable: "The other surfaces use their own file-transfer entry points",
 	},
 	{
@@ -1727,6 +1728,27 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"Chrome opens a turn on a partial history page, loads its earlier activity, and switches to a different turn. Independent SDK reads verify the exact rendered and copied model events and recorded usage in each selection.",
 		notApplicable: "This verifies the dashboard's inline inspection of existing Session events",
+	},
+	{
+		id: "browser-agent-archive",
+		group: "browser",
+		file: suite.browser,
+		promise: "Review the exact saved Agent revision before archiving it",
+		surfaces: ["ui"],
+		boundary:
+			"Phone-width Chrome proves Escape cancels without an archive request, a concurrent edit leaves the newer Agent active, and confirming the updated revision removes it from the active list. Independent SDK reads verify saved state.",
+		notApplicable:
+			"This verifies the dashboard confirmation and keyboard focus around Agent archive",
+	},
+	{
+		id: "browser-agent-project",
+		group: "browser",
+		file: suite.browserAgentProject,
+		promise: "Distinguish code examples and project export from the saved Agent's Session action",
+		surfaces: ["ui"],
+		boundary:
+			"Phone-width Chrome verifies action placement, on-page examples for the saved revision, one ZIP download, and a Session draft pinned to that revision. The downloaded definition and lock are checked against independent SDK reads of the saved Agent.",
+		notApplicable: "This verifies the dashboard actions for using and exporting the saved Agent",
 	},
 	{
 		id: "browser-agent-revision-comparison",
@@ -2281,6 +2303,18 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		boundary:
 			"Chrome selects the Environment, authors the mounts and tool policy, follows the run, submits the tool result, and opens the saved file preview. Workerd executes the setup script and independent API reads confirm the saved Memory and Artifact.",
+	},
+	{
+		id: "browser-agent-export-cli",
+		group: "browser",
+		file: suite.automationExportBrowser,
+		usesPackageCandidates: true,
+		promise:
+			"Download an Agent project and use the installed CLI to preview and apply an edit to the same Agent",
+		surfaces: ["ui", "cli", "yaml"],
+		boundary:
+			"Chrome downloads the saved Agent's project. The installed CLI previews the unchanged definition, previews an edit without advancing the version, and applies the edit once. Independent SDK reads verify the original Agent ID, new revision and unchanged Automation pin.",
+		notApplicable: "Project export and reapply are a dashboard download and CLI authoring workflow",
 	},
 	{
 		id: "browser-automation-export",
@@ -3172,7 +3206,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Connect from a draft or Vault, test a new or saved Agent with the chosen account, and reuse it in an Automation",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome uses synthetic OAuth and a stateful provider with native Dashboard, Vault, Session and Automation Workers. Independent reads verify exact saved versions, chosen Environment and account, one approved write, and no writes after a denial or unattended run.",
+			"Chrome uses synthetic OAuth and a stateful provider with native Dashboard, Vault, Session and Automation Workers. It distinguishes same-named accounts by Vault, previews only on request, and preserves the Agent draft during refresh. The Session form identifies the matching account and surfaces ambiguity. Independent reads verify the exact bindings, one approved write, and no writes after denial or unattended execution.",
 	},
 	{
 		id: "browser-mcp-connector-presets",

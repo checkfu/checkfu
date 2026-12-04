@@ -3,7 +3,8 @@ import { sx } from "@checkfu/ui/sx"
 import { Command, Component, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import { Redacted, Schema } from "effect"
-import { ConfirmVaultAction, ReceiptNotice, SecretField, styles } from "./VaultControls.ts"
+import { ConfirmAction } from "./ConfirmAction.ts"
+import { ReceiptNotice, SecretField, styles } from "./VaultControls.ts"
 import {
 	Checked,
 	CheckVaultReceipt,
@@ -193,7 +194,7 @@ export const VaultCredentialActions = Html.component({
 								.children("Delete"),
 				),
 				confirming
-					? ConfirmVaultAction(h, {
+					? ConfirmAction(h, {
 							id: `${id}-delete`,
 							label: "Delete credential",
 							description: "Delete this credential? Its secret is erased. This cannot be undone.",

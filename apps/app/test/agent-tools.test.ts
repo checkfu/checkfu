@@ -529,13 +529,16 @@ describe("agent revision navigation", () => {
 
 	it("refreshes the shown version after archive refusal and preserves dependency errors", async () => {
 		const view = await openRoute(agentPath)
-		await view.findByRole("button", { name: "Archive" }, routeRenderWait)
+		await click(await view.findByRole("button", { name: "Archive" }, routeRenderWait))
+		const confirm = await view.findByRole("button", { name: "Archive agent" }, routeRenderWait)
+		expect(view.archives()).toEqual([])
 		view.advanceAgent({ name: "New agent name" })
-		await click(button(view.container, "Archive"))
+		await click(confirm)
 		await view.findByText("Agent changed.", undefined, routeRenderWait)
 		await view.findByRole("heading", { name: "New agent name" }, routeRenderWait)
 		expect(view.archives()).toEqual([`${agentApiPath}/archive?version=2`])
 		await click(button(view.container, "Archive"))
+		await click(await view.findByRole("button", { name: "Archive agent" }, routeRenderWait))
 		await view.findByText("An active automation uses this agent.", undefined, routeRenderWait)
 		expect(view.archives()).toEqual([
 			`${agentApiPath}/archive?version=2`,

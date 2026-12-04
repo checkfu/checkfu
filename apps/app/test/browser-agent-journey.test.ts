@@ -18,6 +18,130 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 const model = "browser-journey-model"
 
 it.skipIf(!required && !chrome)(
+	"archives only the Agent revision explicitly confirmed in Chrome",
+	{ timeout: 60_000, tags: ["acceptance", "browser-agent-archive"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer.pipe(
+					Effect.provideService(IsSupportedAgentModel, (id) => id === model),
+				)
+				yield* Effect.promise(async () => {
+					const owner = new Checkfu({
+						baseUrl: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const agent = await owner.waitForPending(
+							await owner.agents.create({ name: "Reading room assistant", model }),
+						)
+						const path = "/agents/" + agent.id
+						const archiveRequests: Array<string | null> = []
+						await withDashboard(
+							async (input, init) => {
+								const request = new Request(input, init)
+								const url = new URL(request.url)
+								if (request.method === "POST" && url.pathname === "/v1" + path + "/archive") {
+									archiveRequests.push(url.searchParams.get("version"))
+								}
+								return apiFetch(request)
+							},
+							(origin) =>
+								withChrome(chrome, async ({ send, evaluate }) => {
+									const contains = (text: string) =>
+										until(
+											() =>
+												evaluate<boolean>(
+													`document.querySelector('main')?.innerText.includes(${JSON.stringify(text)})`,
+												),
+											text,
+										)
+									const click = (label: string) =>
+										until(
+											() =>
+												evaluate<boolean>(`[...document.querySelectorAll('button')].some(button => {
+													if (button.textContent.trim() !== ${JSON.stringify(label)} || button.disabled) return false;
+													button.click();
+													return true;
+												})`),
+											label,
+										)
+									const focused = (label: string) =>
+										until(
+											() =>
+												evaluate<boolean>(
+													`document.activeElement?.textContent.trim() === ${JSON.stringify(label)}`,
+												),
+											`focus on ${label}`,
+										)
+									const review = async (name: string, version: number) => {
+										await click("Archive")
+										await contains(`Archive ${name} (v${version})?`)
+										await focused("Cancel")
+									}
+									await send("Emulation.setDeviceMetricsOverride", {
+										width: 390,
+										height: 844,
+										deviceScaleFactor: 1,
+										mobile: true,
+									})
+									await send("Page.navigate", { url: origin + path })
+									await enterDashboardKey({ send, evaluate }, TEST_API_KEY)
+									await click("Sign in")
+									await review(agent.name, agent.version)
+									await send("Input.dispatchKeyEvent", {
+										type: "keyDown",
+										key: "Escape",
+										code: "Escape",
+									})
+									await send("Input.dispatchKeyEvent", {
+										type: "keyUp",
+										key: "Escape",
+										code: "Escape",
+									})
+									await focused("Archive")
+									expect(archiveRequests).toEqual([])
+									expect((await owner.agents.retrieve(agent.id)).archived_at).toBeNull()
+
+									await review(agent.name, agent.version)
+									const latest = await owner.waitForPending(
+										await owner.agents.update(agent.id, {
+											version: agent.version,
+											name: "Reading room catalog assistant",
+										}),
+									)
+									await click("Archive agent")
+									await contains("Agent version does not match.")
+									await contains(latest.name)
+									expect(archiveRequests).toEqual([String(agent.version)])
+									expect(await owner.agents.retrieve(agent.id)).toMatchObject({
+										version: latest.version,
+										archived_at: null,
+									})
+									await review(latest.name, latest.version)
+									await click("Archive agent")
+									await contains("Archived")
+									const archived = await owner.agents.retrieve(agent.id)
+									expect(archived).toMatchObject({ version: latest.version, name: latest.name })
+									expect(archived.archived_at).not.toBeNull()
+									expect((await owner.agents.list()).data.map(({ id }) => id)).not.toContain(
+										agent.id,
+									)
+									expect(archiveRequests).toEqual([String(agent.version), String(latest.version)])
+								}),
+						)
+					} finally {
+						await owner.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
 	"creates and tests a replies-only Agent, then uses the exact revision saved in the editor",
 	{ timeout: 90_000, tags: ["acceptance", "browser-agent-save-and-test"] },
 	async () => {
@@ -1430,7 +1554,7 @@ it.skipIf(!required && !chrome)(
 								await send("Page.navigate", { url: origin + detail })
 								await view(detail, "v3")
 								const verifyCliExample = async (revision: number) => {
-									await click("button", "Use with code")
+									await click("button", "Code examples")
 									await view(detail, `Start a new session using agent v${revision}.`)
 									await until(
 										() =>

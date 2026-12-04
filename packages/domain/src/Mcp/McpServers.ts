@@ -13,6 +13,8 @@ import type { AgentTool, McpServer, McpServerCredential } from "@checkfu/sdk/Sch
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
+import { matchVaultCredentials } from "./CredentialMatches.ts"
+import type { VaultCredentialClaim } from "./CredentialMatches.ts"
 
 export {
 	AgentTool,
@@ -96,10 +98,7 @@ export interface CredentialRequest {
 	}>
 	readonly vaults: ReadonlyArray<{
 		readonly id: string
-		readonly credentials: ReadonlyArray<{
-			readonly credential_id: string
-			readonly mcp_server_url: string
-		}>
+		readonly credentials: ReadonlyArray<VaultCredentialClaim>
 	}>
 }
 
@@ -157,15 +156,10 @@ export const resolveMcpServerCredentials = ({
 	const held = new Map(vaults.map((vault) => [vault.id, vault.credentials]))
 	for (const server of servers) {
 		const pair = named.get(server.name)
-		const matches = new Map(
+		const matches =
 			pair !== undefined && pair.vault_id !== null
-				? [[pair.credential_id, pair.vault_id] as const]
-				: [...held].flatMap(([vault_id, credentials]) =>
-						credentials
-							.filter((credential) => credential.mcp_server_url === server.url)
-							.map((credential) => [credential.credential_id, vault_id] as const),
-					),
-		)
+				? new Map([[pair.credential_id, pair.vault_id]])
+				: matchVaultCredentials(held, server.url)
 		if (matches.size > 1) {
 			return Result.fail({
 				kind: "ambiguous_credentials",

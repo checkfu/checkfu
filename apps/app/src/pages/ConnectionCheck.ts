@@ -127,7 +127,7 @@ export const ConnectionCheck = Html.component({
 						.on("click", Message.Check())
 						.children(model.checked ? "Refresh tools" : "List tools"),
 				),
-				h.code.attrs(sx(ui.codeSmall, ui.muted)).children(connection.server_url),
+				h.code.attrs(sx(ui.codeSmall, ui.muted, ui.breakAnywhere)).children(connection.server_url),
 				model.checked && catalog.waiting && h.p.attr("role", "status").children("Listing tools…"),
 				model.checked &&
 					!catalog.waiting &&

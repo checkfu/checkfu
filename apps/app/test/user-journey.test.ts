@@ -746,8 +746,8 @@ const integrationJourney = async (
 		}
 		const empty = await open(forward, initial)
 		try {
-			await observe(() => expect(button(empty.container, "Use with code")).toBeTruthy())
-			await click(button(empty.container, "Use with code"))
+			await observe(() => expect(button(empty.container, "Code examples")).toBeTruthy())
+			await click(button(empty.container, "Code examples"))
 			await observe(() => expect(button(empty.container, "Create an environment")).toBeTruthy())
 			expect(empty.container.querySelector('[aria-label="Integration examples"] code')).toBeNull()
 			const task = "Relis les notes dans le dossier 日本語."
@@ -839,8 +839,8 @@ const integrationJourney = async (
 		let endpoint = supportedUrl
 		const page = await open(apiFetch, `/agents/${agent.id}`, () => endpoint)
 		try {
-			await observe(() => expect(button(page.container, "Use with code")).toBeTruthy())
-			await click(button(page.container, "Use with code"))
+			await observe(() => expect(button(page.container, "Code examples")).toBeTruthy())
+			await click(button(page.container, "Code examples"))
 			await observe(() => expect(page.container.querySelector("pre code")).not.toBeNull())
 			const control = [...page.container.querySelectorAll("label")].find(
 				(label) => label.textContent === "Example environment",

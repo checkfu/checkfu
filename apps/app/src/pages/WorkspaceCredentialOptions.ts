@@ -1,3 +1,4 @@
+import { matchVaultCredentials } from "@checkfu/domain/Mcp/CredentialMatches"
 import { configuredToolPermission } from "@checkfu/domain/Mcp/ToolPermission"
 import { MAX_MACHINE_CREDENTIALS, MAX_SESSION_VAULTS } from "@checkfu/sdk/Limits"
 import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
@@ -92,6 +93,22 @@ function credentialOptions<M>(
 	].filter(({ id }) => !checks.goneVaults.includes(id))
 	const vaultLabel = distinctOptionLabels(vaults.map(({ id, name }) => ({ id, text: name })))
 	const selected = workspace.vaultIds
+	const claims = new Map(
+		selected.map((id) => [
+			id,
+			checks.items.flatMap(({ id: credential_id, vault_id, scope }) => {
+				const target = scope.targets[0]
+				return vault_id === id && scope.match === "exact" && target !== undefined
+					? [{ credential_id, mcp_server_url: target }]
+					: []
+			}),
+		]),
+	)
+	const vaultsChecked =
+		!checking &&
+		checks.goneVaults.length === 0 &&
+		checks.failedVaults.length === 0 &&
+		checks.failedLists.length === 0
 	const full = selected.length >= MAX_SESSION_VAULTS
 	const setVault = (id: string, checked: boolean) =>
 		controls.change({
@@ -207,6 +224,14 @@ function credentialOptions<M>(
 			const unset = chosen !== undefined && !options.some(({ id }) => id === chosen)
 			const gone = checks.goneServers.includes(server.name)
 			const failed = checks.failedServers.includes(server.name)
+			const matches =
+				chosen === undefined && server.type === "url" && vaultsChecked
+					? matchVaultCredentials(claims, server.url)
+					: undefined
+			const matched =
+				matches?.size === 1
+					? options.find(({ id, vault_id }) => matches.get(id) === vault_id)
+					: undefined
 			const change = (id: string) => {
 				const entry = options.find((option) => option.id === id)
 				const { [server.name]: _previous, ...rest } = workspace.explicit
@@ -256,6 +281,16 @@ function credentialOptions<M>(
 								),
 						],
 					),
+					matched === undefined
+						? null
+						: h.p
+								.attrs({ role: "status", ...sx(ui.controlHint) })
+								.children(`Matching account · ${labelOf(matched, vaults)}`),
+					matches !== undefined && matches.size > 1
+						? Callout(h, "info", [
+								"More than one account matches this server. Choose an account above.",
+							])
+						: null,
 					tools === undefined ? null : toolPermissions(h, server, tools),
 					server.type !== "openapi" &&
 						chosen === undefined &&

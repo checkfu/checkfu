@@ -4,8 +4,11 @@ const AccountIds = { vault_id: Schema.NonEmptyString, credential_id: Schema.NonE
 export const AgentTestAccount = Schema.Struct({
 	...AccountIds,
 	server_url: Schema.String,
+	vault_name: Schema.String,
 	display_name: Schema.String,
 })
+export const agentTestAccountLabel = ({ vault_name, display_name }: typeof AgentTestAccount.Type) =>
+	`${vault_name} · ${display_name}`
 export const AgentTestAccounts = Schema.Record(Schema.String, AgentTestAccount)
 export const SessionTestAccounts = Schema.Array(
 	Schema.Struct({ ...AccountIds, server: Schema.NonEmptyString }),

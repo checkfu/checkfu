@@ -3,7 +3,7 @@ import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, screen, space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, Router, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
 import { byteSize, downloadUrl, fileView, previewable } from "../artifact-view.ts"
@@ -164,13 +164,14 @@ const Message = UiSchema.TaggedEnum({
 	ChangedVersion: { value: Schema.String },
 	ChangedSearch: { text: Schema.String },
 	Go: {},
-	Latest: {},
+	SelectVersion: { version: Schema.optionalKey(Schema.Finite) },
 	ClickedFile: { path: Schema.String },
 	CheckedSession: { signedOut: Schema.Boolean },
 })
 type Message = typeof Message.Type
 
 const VersionDraft = Schema.Struct({ base: Schema.NullOr(Schema.Finite), value: Schema.String })
+const VersionInput = Html.ref("ArtifactFiles.version", "input")
 const versionInput = (
 	{ artifact, version }: typeof ArtifactFilesProps.Type,
 	draft: typeof VersionDraft.Type | null,
@@ -210,10 +211,15 @@ export const ArtifactFiles = Html.component({
 					? $.model
 					: $.evolve({ draft: null }).run(patchArtifactSearch(artifact.id, selected, path))
 			},
-			Latest: ($) =>
-				$.evolve({ draft: null }).run(
-					patchArtifactSearch($.props.artifact.id, undefined, $.props.path),
-				),
+			SelectVersion: ($, { version }) => {
+				const { artifact, path } = $.props
+				const selected = $.evolve({ draft: null }).run(
+					patchArtifactSearch(artifact.id, version, path),
+				)
+				return version === 1 || version === artifact.version
+					? selected.run(HtmlCommand.focus(VersionInput, () => Component.noop))
+					: selected
+			},
 			ClickedFile: ($, { path }) =>
 				$.run(patchArtifactSearch($.props.artifact.id, $.props.version, path)),
 			CheckedSession: ($, { signedOut }) =>
@@ -236,6 +242,13 @@ export const ArtifactFiles = Html.component({
 			const matching = (files ?? []).filter(
 				(file) => needle === "" || pathKey(file.path).includes(needle),
 			)
+			const versionLink = (selected: number, label: string) =>
+				actionLink<Message>(
+					h,
+					artifactPath(artifact.id, selected, path),
+					Message.SelectVersion({ version: selected }),
+					"outline",
+				).children(label)
 			return h.section.attrs(sx(styles.section)).children(
 				h.div.attrs(sx(styles.toolbar)).children(
 					h.div.children(
@@ -243,9 +256,9 @@ export const ArtifactFiles = Html.component({
 						viewed === undefined
 							? null
 							: h.p
-									.attrs(sx(ui.hint))
+									.attrs({ role: "status", ...sx(ui.hint) })
 									.children(
-										`${viewed.file_count} ${viewed.file_count === 1 ? "file" : "files"} · ${byteSize(viewed.total_bytes)}`,
+										`Viewing v${version} · ${viewed.file_count} ${viewed.file_count === 1 ? "file" : "files"} · ${byteSize(viewed.total_bytes)}`,
 									),
 					),
 					h.form
@@ -257,6 +270,7 @@ export const ArtifactFiles = Html.component({
 								{ id: "artifact-version", label: "Version", style: styles.field },
 								(attrs) => [
 									Input(h)
+										.ref(VersionInput)
 										.attrs({
 											...attrs,
 											type: "number",
@@ -271,13 +285,21 @@ export const ArtifactFiles = Html.component({
 								],
 							),
 							Button(h, { type: "submit", variant: "outline" }).children("Go"),
-							actionLink<Message>(
-								h,
-								artifactPath(artifact.id, undefined, path),
-								Message.Latest(),
-								"outline",
-							).children(`Latest (v${artifact.version})`),
 						),
+				),
+				h.nav.attrs({ "aria-label": "Artifact versions", ...sx(styles.form) }).children(
+					version > 1 && version <= artifact.version
+						? versionLink(version - 1, `Previous (v${version - 1})`)
+						: null,
+					version < artifact.version ? versionLink(version + 1, `Next (v${version + 1})`) : null,
+					actionLink<Message>(
+						h,
+						artifactPath(artifact.id, undefined, path),
+						Message.SelectVersion({}),
+						"outline",
+					)
+						.attr("aria-current", pinned === undefined ? "true" : undefined)
+						.children(`Follow latest (v${artifact.version})`),
 				),
 				files === undefined
 					? error !== undefined

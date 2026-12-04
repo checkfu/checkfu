@@ -8,7 +8,7 @@ import { timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { Command, Component, Head, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Html, HtmlCommand } from "@effect/ui/html"
 import { Effect, Schema } from "effect"
 import { ApiError, checkfu, errorMessage, isAcceptedReceipt, isSignedOut } from "../api.ts"
 import { deploymentApiUrl } from "../deployment-api-url.ts"
@@ -16,6 +16,7 @@ import { loadAgentSource } from "../agent-source.ts"
 import { agentStyles as styles, sourceStyles, toolStyles } from "../agent-styles.ts"
 import { Agent, AgentKey, GetAgent, RefreshAgent } from "../effect-ui/AgentData.ts"
 import { actionLink, CatalogChanged, routeLink } from "../effect-ui/Collection.ts"
+import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { harnessLabels } from "../harness-labels.ts"
@@ -44,6 +45,10 @@ const AgentSessions = Component.lazy("AgentSessions", () =>
 const ArchiveReceipt = Schema.Struct({ id: Schema.String, signedOut: Schema.Boolean })
 const YamlRevision = Schema.Struct({ id: Schema.String, version: Schema.Finite })
 type YamlRevision = typeof YamlRevision.Type
+const ArchiveReview = Schema.Struct({ ...YamlRevision.fields, name: Schema.String })
+const ArchiveTrigger = Html.ref("Agent.archiveTrigger", "button")
+const archiveConfirmationId = "agent-archive-confirmation"
+const codeExamplesId = "agent-code-examples"
 
 const sameRevision = (left: YamlRevision | null | undefined, right: YamlRevision): boolean =>
 	left?.id === right.id && left.version === right.version
@@ -68,7 +73,9 @@ const Message = UiSchema.TaggedEnum({
 	Export: {},
 	Exported: {},
 	FailedExport: { error: Schema.String },
-	Archive: {},
+	ReviewArchive: {},
+	CancelArchive: {},
+	ConfirmArchive: {},
 	Archived: {},
 	AcceptedArchive: { receipt: ArchiveReceipt },
 	FailedArchive: { error: Schema.String, stale: Schema.Boolean },
@@ -190,8 +197,9 @@ const model = Schema.Struct({
 	yamlError: Schema.NullOr(Schema.String),
 	loadingYaml: Schema.Boolean,
 	exportError: Schema.NullOr(Schema.String),
-	exporting: Schema.Boolean,
+	exportState: Schema.Literals(["idle", "exporting", "ready"]),
 	archiveError: Schema.NullOr(Schema.String),
+	archiveReview: Schema.NullOr(ArchiveReview),
 	archiving: Schema.Boolean,
 	receipt: Schema.NullOr(ArchiveReceipt),
 })
@@ -238,8 +246,9 @@ const AgentPage = Html.component({
 			yamlError: null,
 			loadingYaml: false,
 			exportError: null,
-			exporting: false,
+			exportState: "idle",
 			archiveError: null,
+			archiveReview: null,
 			archiving: false,
 			receipt: null,
 		}),
@@ -267,7 +276,7 @@ const AgentPage = Html.component({
 				const agent = valueOf($.queries.agent)
 				return $.props.version !== undefined || agent === undefined || agent.archived_at !== null
 					? $.model
-					: $.evolve({ editing: true, archiveError: null })
+					: $.evolve({ editing: true, archiveError: null, archiveReview: null })
 			},
 			CancelEdit: ($) =>
 				$.props.connection === undefined
@@ -313,29 +322,58 @@ const AgentPage = Html.component({
 			},
 			Export: ($) => {
 				const agent = valueOf($.queries.agent)
-				return agent === undefined || $.model.exporting || !isAgentHarness(agent.harness)
+				return agent === undefined ||
+					$.model.exportState === "exporting" ||
+					!isAgentHarness(agent.harness)
 					? $.model
-					: $.evolve({ exporting: true, exportError: null }).run(ExportAgent.make(agent))
+					: $.evolve({ exportState: "exporting", exportError: null }).run(ExportAgent.make(agent))
 			},
-			Exported: ($) => $.evolve({ exporting: false }),
-			FailedExport: ($, { error }) => $.evolve({ exporting: false, exportError: error }),
-			Archive: ($) => {
+			Exported: ($) => $.evolve({ exportState: "ready" }),
+			FailedExport: ($, { error }) => $.evolve({ exportState: "idle", exportError: error }),
+			ReviewArchive: ($) => {
 				const agent = valueOf($.queries.agent)
 				return agent === undefined ||
 					$.props.version !== undefined ||
+					$.props.sessions !== undefined ||
 					agent.archived_at !== null ||
 					$.model.archiving ||
 					$.model.receipt !== null ||
+					$.model.archiveReview !== null ||
+					$.model.editing
+					? $.model
+					: $.evolve({
+							archiveError: null,
+							archiveReview: { id: agent.id, name: agent.name, version: agent.version },
+						})
+			},
+			CancelArchive: ($) =>
+				$.model.archiving
+					? $.model
+					: $.evolve({ archiveReview: null }).run(
+							HtmlCommand.focus(ArchiveTrigger, () => Component.noop),
+						),
+			ConfirmArchive: ($) => {
+				const { archiveReview, archiving } = $.model
+				const agent = valueOf($.queries.agent)
+				return archiveReview === null ||
+					agent?.id !== archiveReview.id ||
+					agent.archived_at !== null ||
+					$.props.version !== undefined ||
+					$.props.sessions !== undefined ||
+					archiving ||
 					$.model.editing
 					? $.model
 					: $.evolve({ archiving: true, archiveError: null }).run(
-							ArchiveAgent.make({ id: agent.id, version: agent.version }),
+							ArchiveAgent.make({ id: archiveReview.id, version: archiveReview.version }),
 						)
 			},
-			Archived: ($) => $.evolve({ archiving: false, receipt: null }),
-			AcceptedArchive: ($, { receipt }) => $.evolve({ archiving: false, receipt }),
+			Archived: ($) => $.evolve({ archiving: false, archiveReview: null, receipt: null }),
+			AcceptedArchive: ($, { receipt }) =>
+				$.evolve({ archiving: false, archiveReview: null, receipt }),
 			FailedArchive: ($, { error, stale }) => {
-				const next = $.evolve({ archiving: false, archiveError: error })
+				const next = $.evolve({ archiving: false, archiveReview: null, archiveError: error }).run(
+					HtmlCommand.focus(ArchiveTrigger, () => Component.noop),
+				)
 				return stale ? next.run(RefreshAgent.make(agentKey($.props))) : next
 			},
 			CheckArchive: ($) =>
@@ -364,11 +402,13 @@ const AgentPage = Html.component({
 			}
 			const readOnly = h.props.version !== undefined
 			const active = agent.archived_at === null
-			const { examples, exporting, exportError, receipt, archiving, archiveError } = state
+			const { receipt, archiving, archiveError } = state
 			const { sessions } = h.props
 			const historySearch = sessions === undefined ? undefined : sessionListSearch(sessions)
 			const showingSessions = historySearch !== undefined
 			const editing = state.editing && active && !readOnly && !showingSessions
+			const archiveReview =
+				active && !readOnly && !showingSessions && !editing ? state.archiveReview : null
 			const Editor = h.props.connection === undefined ? AgentEditor : ConnectionEditor
 			const start = hrefWith("/sessions/new", { agent: agent.id, agent_version: agent.version })
 			const current = agentPath({ id: agent.id })
@@ -389,10 +429,6 @@ const AgentPage = Html.component({
 				Message.Link({ href: start }),
 				"default",
 			).children("Start session")
-			const useWithCode = Button(h, { size: "sm", variant: "outline" })
-				.attr("aria-expanded", String(examples))
-				.on("click", Message.ToggleExamples())
-				.children("Use with code")
 			const actions = showingSessions
 				? active
 					? [startSession]
@@ -400,7 +436,6 @@ const AgentPage = Html.component({
 				: readOnly
 					? [
 							active ? startSession : null,
-							active ? useWithCode : null,
 							actionLink<Message>(h, current, Message.Link({ href: current }), "outline").children(
 								"View current agent",
 							),
@@ -408,18 +443,18 @@ const AgentPage = Html.component({
 					: active && !editing
 						? [
 								startSession,
-								useWithCode,
-								Button(h, { size: "sm", variant: "ghost" })
-									.disabled(exporting || !isAgentHarness(agent.harness))
-									.on("click", Message.Export())
-									.children("Export as code"),
 								Button(h, { size: "sm", variant: "outline" })
-									.disabled(archiving || receipt !== null)
+									.disabled(archiveReview !== null || archiving || receipt !== null)
 									.on("click", Message.Edit())
 									.children("Edit"),
 								Button(h, { size: "sm", variant: "ghost" })
-									.disabled(archiving || receipt !== null)
-									.on("click", Message.Archive())
+									.ref(ArchiveTrigger)
+									.attrs({
+										"aria-expanded": String(archiveReview !== null),
+										"aria-controls": archiveReview === null ? undefined : archiveConfirmationId,
+									})
+									.disabled(archiving || receipt !== null || archiveReview !== null)
+									.on("click", Message.ReviewArchive())
 									.children("Archive"),
 							]
 						: []
@@ -490,15 +525,16 @@ const AgentPage = Html.component({
 							),
 				),
 				archiveError === null || receipt !== null ? null : Callout(h, "error", [archiveError]),
-				exportError === null ? null : Callout(h, "error", [exportError]),
-				examples && !editing && !showingSessions && active
-					? h.div.attrs(sx(styles.body)).children(
-							AgentExamples(h, {
-								props: { id: agent.id, version: agent.version },
-								fallback: (result) => deferred(result, h, "Loading examples…"),
-							}),
-						)
-					: null,
+				archiveReview === null
+					? null
+					: ConfirmAction(h, {
+							id: archiveConfirmationId,
+							label: archiving ? "Archiving…" : "Archive agent",
+							description: `Archive ${archiveReview.name} (v${archiveReview.version})? It will be removed from the active Agents list.`,
+							pending: archiving,
+							confirm: Message.ConfirmArchive(),
+							cancel: Message.CancelArchive(),
+						}),
 				editing
 					? Editor(h, {
 							props: {
@@ -545,7 +581,7 @@ function configuration(
 	state: typeof model.Type,
 	readOnly: boolean,
 ) {
-	const { showYaml, yaml, loadingYaml, yamlError } = state
+	const { showYaml, yaml, loadingYaml, yamlError, examples, exportState, exportError } = state
 	const supported = isAgentHarness(agent.harness)
 	const { harness } = agent
 	const details = () =>
@@ -601,6 +637,45 @@ function configuration(
 					props: { id: agent.id, version: agent.version, current: !readOnly },
 				})
 			: null,
+		agent.archived_at !== null
+			? null
+			: h.section.attrs({ "aria-label": "Code and export", ...sx(styles.section) }).children(
+					h.div.attrs(sx(styles.row)).children(
+						Button(h, { size: "sm", variant: "outline" })
+							.attrs({
+								"aria-expanded": String(examples),
+								"aria-controls": examples ? codeExamplesId : undefined,
+							})
+							.on("click", Message.ToggleExamples())
+							.children("Code examples"),
+						readOnly
+							? null
+							: Button(h, { size: "sm", variant: "outline" })
+									.disabled(exportState === "exporting" || !supported)
+									.on("click", Message.Export())
+									.children(
+										exportState === "exporting" ? "Preparing download…" : "Download project",
+									),
+					),
+					exportError === null ? null : Callout(h, "error", [exportError]),
+					readOnly || exportState !== "ready"
+						? null
+						: h.p
+								.attrs({ role: "status", ...sx(ui.hint) })
+								.children(
+									"Unzip the project, then preview changes with ",
+									h.code.attrs(sx(ui.code)).children("checkfu apply . --dry-run"),
+									".",
+								),
+					examples
+						? h.div.attr("id", codeExamplesId).children(
+								AgentExamples(h, {
+									props: { id: agent.id, version: agent.version },
+									fallback: (result) => deferred(result, h, "Loading examples…"),
+								}),
+							)
+						: null,
+				),
 		!supported || !showYaml
 			? details()
 			: h.section
