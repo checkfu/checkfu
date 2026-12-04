@@ -8,11 +8,21 @@ import { makeSecretCustody } from "../src/Connection/SecretCustody.ts"
 import type { HeldSecret } from "../src/Connection/SecretCustody.ts"
 import { makeVaultConnection, makeVaultMcp } from "../src/Connection/VaultMcp.ts"
 import type { VaultMcp } from "../src/Connection/VaultMcp.ts"
-import { MAX_TOOL_LIST_BYTES, mcpExtension, mcpRegistry } from "../src/Pi/PiMcp.ts"
-import { MODEL_TEXT_LIMITS } from "../src/Pi/PiToolText.ts"
-import { connectMcp, describeMcpFailure } from "../src/Pi/PiMcpClient.ts"
-import { makeSessionMcp, vaultsOver } from "../src/Pi/PiMcpSession.ts"
-import type { SessionMcp, SessionVaults } from "../src/Pi/PiMcpSession.ts"
+import {
+	MAX_TOOL_LIST_BYTES,
+	mcpExtension,
+	mcpRegistry,
+} from "@checkfu/cloudflare-harnesses/internal/Pi/PiMcp"
+import { MODEL_TEXT_LIMITS } from "@checkfu/cloudflare-harnesses/internal/Pi/PiToolText"
+import {
+	connectMcp,
+	describeMcpFailure,
+} from "@checkfu/cloudflare-harnesses/internal/Pi/PiMcpClient"
+import { makeSessionMcp, vaultsOver } from "@checkfu/cloudflare-harnesses/internal/Pi/PiMcpSession"
+import type {
+	SessionMcp,
+	SessionVaults,
+} from "@checkfu/cloudflare-harnesses/internal/Pi/PiMcpSession"
 import {
 	MAX_MCP_RESPONSE_BYTES,
 	MCP_CREDENTIAL_EMPTY,
@@ -22,8 +32,8 @@ import {
 	McpListOutcome,
 	mcpCallScope,
 	NO_CREDENTIAL,
-} from "../src/Pi/PiMcpTypes.ts"
-import type { McpToolDescriptor } from "../src/Pi/PiMcpTypes.ts"
+} from "@checkfu/cloudflare-harnesses/internal/Pi/PiMcpTypes"
+import type { McpToolDescriptor } from "@checkfu/cloudflare-harnesses/internal/Pi/PiMcpTypes"
 import { startFakeMcpServer } from "./workerd/FakeMcpServer.ts"
 import { exactToken, makeCustodyDatabase } from "./helpers/CustodyDatabase.ts"
 import { startScriptedMcpServer } from "./workerd/ScriptedMcpServer.ts"

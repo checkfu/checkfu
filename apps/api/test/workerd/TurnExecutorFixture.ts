@@ -1,5 +1,6 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { AgentHarness } from "@checkfu/sdk/Schemas"
+import * as Cause from "effect/Cause"
 import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -9,7 +10,10 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import { TurnExecutor, TurnExecutorLive } from "../../src/Harness/TurnExecutor.ts"
-import { HarnessActionAnswer, HarnessTurnRequest } from "../../src/Harness/TurnContract.ts"
+import {
+	HarnessActionAnswer,
+	HarnessTurnRequest,
+} from "@checkfu/cloudflare-harnesses/session-protocol"
 import { placedStub } from "../../src/Placement.ts"
 import { OpenCodeReceiptCase, OpenCodeReceiptProbe } from "./OpenCodeReceiptFixture.ts"
 
@@ -137,7 +141,12 @@ export default TurnExecutorTestWorker.make(
 							),
 						)
 				}
-			}).pipe(Effect.orDie),
+			}).pipe(
+				Effect.tapCause((cause) =>
+					Effect.logError("Turn executor fixture failed", Cause.pretty(cause)),
+				),
+				Effect.orDie,
+			),
 		}
 	}).pipe(Effect.provide(TurnExecutorLive)),
 )

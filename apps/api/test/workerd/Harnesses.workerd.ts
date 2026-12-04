@@ -4,6 +4,7 @@ import { accumulateSessionEvent, Checkfu } from "@checkfu/sdk"
 import type { SessionMessagePreview } from "@checkfu/sdk"
 import type { SendSessionEventsResponse } from "@checkfu/sdk/Api"
 import { MAX_TOOL_CALLS_PER_TURN } from "@checkfu/sdk/Limits"
+import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import type {
 	CustomHarnessRequest,
@@ -54,7 +55,13 @@ import {
 	startScriptedCustomHarnessServer,
 } from "./ScriptedCustomHarnessServer.ts"
 import { startScriptedMessagesServer } from "./ScriptedMessagesServer.ts"
-import { richMcpFile, richMcpPrompt, richMcpReply, richMcpStep } from "./RichMcpToolJourney.ts"
+import {
+	hasInlineImageCaption,
+	richMcpFile,
+	richMcpPrompt,
+	richMcpReply,
+	richMcpStep,
+} from "./RichMcpToolJourney.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import {
 	startAlchemyDev,
@@ -86,6 +93,11 @@ const previewPausePrompt = "Ask for an approval with a tentative preamble."
 const previewPreamble = "I need your confirmation."
 const previewReceipt = "Owner confirmed."
 const previewTool = "approve_preview"
+const interruptedWireTool = "record_restart_receipt"
+const interruptedWirePrompt = "Record the durable restart receipt."
+const interruptedWireReceipt = "receipt-held-through-invalid-provider-frame"
+const interruptedWireNext = "Start a fresh turn after the invalid provider frame."
+const interruptedWireReply = "The Session accepted the next turn."
 const repliesOnlyPrompt = "Verify the replies-only Session"
 const repliesOnlyReply = "Replies-only Session verified."
 let previewRelease = Promise.resolve()
@@ -589,6 +601,24 @@ beforeAll(async () => {
 								? nativeHistory.preserved
 								: "The preserved messages were missing.",
 					}
+			}
+			if (task === interruptedWirePrompt) {
+				if (results.some(({ result }) => result === interruptedWireReceipt)) {
+					return {
+						tool: "CallMcpTool",
+						id: "fixture-invalid-chat-tool-index",
+						input: { server: "checkfu", toolName: interruptedWireTool, arguments: {} },
+						chatToolIndex: 1,
+					}
+				}
+				return vendorToolAnswer(request, {
+					tool: interruptedWireTool,
+					id: "fixture-original-tool",
+					input: {},
+				})
+			}
+			if (task === interruptedWireNext) {
+				return { text: interruptedWireReply }
 			}
 			if (task.startsWith(switchRecall)) {
 				const carries = (role: "user" | "assistant", text: string) =>
@@ -1124,18 +1154,16 @@ it.for(AGENT_HARNESSES)(
 			expect(JSON.stringify(events)).not.toContain(mcpSamplePng)
 			if (harness === "pi" || harness === "codex") {
 				const model = productModels[harness]
-				const requests = openAI.requests
-					.filter((request) => request.model === model && request.userTexts.includes(richMcpPrompt))
-					.map(({ body }) => JSON.stringify(body.input))
-				expect(requests).toContainEqual(
-					expect.stringContaining(`data:image/png;base64,${mcpSamplePng}`),
+				const requests = openAI.requests.filter(
+					(request) => request.model === model && request.userTexts.includes(richMcpPrompt),
 				)
+				expect(requests.some(({ body }) => hasInlineImageCaption(body.input))).toBe(true)
 			} else if (harness === "claude-code" || harness === "opencode") {
 				const modelId = productModels[harness].slice("anthropic/".length)
 				const requests = provider.calls
 					.filter(({ body, model }) => model === modelId && body.includes(richMcpPrompt))
 					.map(({ body }) => body)
-				expect(requests).toContainEqual(expect.stringContaining(mcpSamplePng))
+				expect(requests.some((body) => hasInlineImageCaption(JSON.parse(body)))).toBe(true)
 			} else if (vendor) {
 				const requests = provider.calls
 					.filter(
@@ -1144,9 +1172,7 @@ it.for(AGENT_HARNESSES)(
 							readVendorRequest(body)?.prompt.task === richMcpPrompt,
 					)
 					.map(({ body }) => body)
-				expect(requests).toContainEqual(
-					expect.stringContaining(`data:image/png;base64,${mcpSamplePng}`),
-				)
+				expect(requests.some((body) => hasInlineImageCaption(JSON.parse(body)))).toBe(true)
 			}
 			const { files } = await outputsAt(session.id, 1)
 			expect(files.map(({ origin }) => origin.path)).toEqual([richMcpFile])
@@ -1207,6 +1233,36 @@ it.for(AGENT_HARNESSES)(
 						expect(
 							(await listAllEvents(session.id)).some(({ type }) => type === "agent.message"),
 						).toBe(false)
+						const stopOpening = new Error("The second subscriber stopped opening its stream.")
+						const cancelBody = vi.fn()
+						const subscriber = new Checkfu({
+							baseUrl: worker.baseUrl,
+							apiKey: TEST_API_KEY,
+							fetch: async (input, init) => {
+								const response = await fetch(input, init)
+								const body = response.body
+								if (body === null) {
+									throw new Error("The Session event stream has no body.")
+								}
+								const cancel = body.cancel.bind(body)
+								vi.spyOn(body, "cancel").mockImplementation((reason) => {
+									cancelBody()
+									return cancel(reason)
+								})
+								return response
+							},
+						})
+						try {
+							await expect(
+								subscriber.sessions.events.stream(session.id, undefined, {
+									maxReconnectAttempts: 0,
+									onOpen: () => Effect.die(stopOpening),
+								}),
+							).rejects.toBe(stopOpening)
+						} finally {
+							await subscriber.close()
+						}
+						expect(cancelBody).toHaveBeenCalledTimes(1)
 						sawPartial = true
 						providerGate.resolve()
 					}
@@ -1232,6 +1288,7 @@ it.for(AGENT_HARNESSES)(
 			])
 		} finally {
 			providerGate.resolve()
+			await client.close()
 		}
 	},
 )
@@ -1745,6 +1802,100 @@ it.for(["antigravity", "grok-build"] as const)(
 				{ turn: 2, id: pending?.id, status: "settled", usage: null },
 				{ turn: 3, status: "settled", usage: { input_tokens: 19, output_tokens: 7 } },
 			])
+	},
+)
+
+it(
+	"settles a resumed Grok Build turn when the provider sends an invalid tool call",
+	{ tags: ["acceptance", "native-malformed-tool-stream"], timeout: 420_000 },
+	async () => {
+		const { apiJson, createResource, listAllEvents, replyAfterTurn } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "Recover after an invalid provider stream",
+			harness: "grok-build",
+			model: productModels["grok-build"],
+			tools: [
+				{
+					type: "custom",
+					name: interruptedWireTool,
+					description: "Accept the operator receipt.",
+					input_schema: { type: "object", properties: {}, additionalProperties: false },
+				},
+			],
+		})
+		const environment = await createResource("/v1/environments", { name: "Restart recovery" })
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		const path = `/v1/sessions/${session.id}/events`
+		const post = (event: Schema.JsonObject) =>
+			apiJson(path, {
+				method: "POST",
+				body: { events: [event] },
+			})
+		const firstCall = provider.calls.length
+		const requests = () =>
+			provider.calls.slice(firstCall).flatMap(({ body }) => {
+				const request = readVendorRequest(body)
+				return request === undefined ? [] : [request.prompt]
+			})
+		const events = () => listAllEvents(session.id)
+		const paused = async () =>
+			(await events()).find((event) => event.type === "agent.custom_tool_use")
+		expect((await post(userMessage(interruptedWirePrompt))).status).toBe(200)
+		await expect.poll(paused, { timeout: 75_000 }).toMatchObject({ input: {} })
+		const original = await paused()
+		assert(original?.tool_use_id !== undefined)
+		await expect
+			.poll(() => modelReceipts(session.id), { timeout: 35_000 })
+			.toMatchObject([
+				{ turn: 1, status: "settled", usage: { input_tokens: 19, output_tokens: 7 } },
+				{ turn: 1, status: "settled", usage: { input_tokens: 19, output_tokens: 7 } },
+			])
+		const originalReceipts = await modelReceipts(session.id)
+
+		const { stage } = worker
+		await worker.crash()
+		worker = await startHarnesses(stage)
+		expect((await paused())?.tool_use_id).toBe(original.tool_use_id)
+		expect(
+			(
+				await post({
+					type: "user.custom_tool_result",
+					custom_tool_use_id: original.tool_use_id,
+					content: [{ type: "text", text: interruptedWireReceipt }],
+				})
+			).status,
+		).toBe(200)
+		const malformed = () =>
+			requests().filter(
+				({ task, completed_tool_calls }) =>
+					task === interruptedWirePrompt &&
+					completed_tool_calls.some(({ result }) => result === interruptedWireReceipt),
+			)
+		const receivedResult = () => malformed().length > 0
+		await expect.poll(receivedResult, { timeout: 90_000 }).toBe(true)
+		await expect
+			.poll(async () => (await events()).filter(({ type }) => type === "session.error"), {
+				timeout: 150_000,
+			})
+			.toMatchObject([{ error: { type: "native_harness_unavailable" } }])
+
+		const failed = await events()
+		expect(failed.filter(({ type }) => type === "agent.custom_tool_use")).toHaveLength(1)
+		expect(failed.filter(({ type }) => type === "user.custom_tool_result")).toHaveLength(1)
+		expect(failed.filter(({ type }) => type === "agent.message")).toEqual([])
+		expect(await replyAfterTurn(session.id, interruptedWireNext, 2)).toBe(interruptedWireReply)
+		const expected = [
+			...originalReceipts.map(({ turn, status }) => ({ turn, status })),
+			...malformed().map(() => ({ turn: 1, status: "settled", usage: null })),
+			{ turn: 2, status: "settled", usage: { input_tokens: 19, output_tokens: 7 } },
+		]
+		await expect.poll(() => modelReceipts(session.id), { timeout: 35_000 }).toMatchObject(expected)
+		const settled = await modelReceipts(session.id)
+		expect(settled).toHaveLength(requests().length)
+		expect(settled.slice(0, originalReceipts.length)).toEqual(originalReceipts)
 	},
 )
 
@@ -2318,7 +2469,8 @@ it(
 it(
 	"accounts for OpenCode retries and compaction on their initiating turn",
 	{ tags: ["acceptance", "opencode-request-accounting"], timeout: 120_000 },
-	async () => {
+	async ({ task }) => {
+		Object.assign(task.meta, { contractClause: "retries-and-compaction" })
 		const { createResource, replyAfterTurn, listAllEvents, outputsAt, fileBytes } = helpers()
 		const agent = await createResource("/v1/agents", {
 			name: "Context recovery",
@@ -2379,8 +2531,9 @@ it(
 
 it(
 	"retains observed OpenCode usage when a later provider request fails",
-	{ timeout: 300_000 },
-	async () => {
+	{ tags: ["acceptance", "opencode-request-accounting"], timeout: 300_000 },
+	async ({ task }) => {
+		Object.assign(task.meta, { contractClause: "later-request-failure" })
 		const { apiJson, createResource, listAllEvents, replyAfterTurn } = helpers()
 		const agent = await createResource("/v1/agents", {
 			name: "Failure accounting",
@@ -2395,14 +2548,24 @@ it(
 		await replyAfterTurn(session.id, failedAccountingPrompt, 1)
 		const sessionPath = `/v1/sessions/${session.id}`
 		const usage = { input_tokens: 19, output_tokens: 7 }
-		const failed = (await listAllEvents(session.id)).filter(({ type }) => type === "session.error")
-		expect(failed).toMatchObject([{ error: { type: "opencode_turn_failed" } }])
-		expect((await apiJson(sessionPath)).body).toMatchObject({ usage })
-		const before = await modelReceipts(session.id)
-		expect(before).toMatchObject([
+		const expectedReceipts = [
 			{ turn: 1, status: "settled", usage },
 			{ turn: 1, status: "settled", usage: null },
+		]
+		const errors = async () =>
+			(await listAllEvents(session.id)).filter(({ type }) => type === "session.error")
+		await Promise.all([
+			expect
+				.poll(errors, { timeout: 20_000 })
+				.toMatchObject([{ error: { type: "opencode_turn_failed" } }]),
+			expect
+				.poll(async () => (await apiJson(sessionPath)).body, { timeout: 20_000 })
+				.toMatchObject({ usage }),
+			expect
+				.poll(() => modelReceipts(session.id), { timeout: 20_000 })
+				.toMatchObject(expectedReceipts),
 		])
+		const [failed, before] = await Promise.all([errors(), modelReceipts(session.id)])
 		expect(new Set(before.map(({ id }) => id)).size).toBe(2)
 		const { stage } = worker
 		await worker.halt()
@@ -4232,7 +4395,7 @@ it(
 			})
 
 			const pending = []
-			for (const harness of ["pi", "custom"] as const) {
+			for (const harness of AGENT_HARNESSES) {
 				const agent = await createResource("/v1/agents", {
 					name: "Review a credentialed call",
 					harness,
@@ -4281,7 +4444,9 @@ it(
 					{ tool_use_id: fresh.action, is_error: false },
 				])
 			}
-			expect(mcp.calls.map(({ token }) => token)).toEqual([replacementToken, replacementToken])
+			expect(mcp.calls.map(({ token }) => token)).toEqual(
+				AGENT_HARNESSES.map(() => replacementToken),
+			)
 		} finally {
 			await mcp.close()
 		}

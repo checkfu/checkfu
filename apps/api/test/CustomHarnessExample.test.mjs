@@ -8,7 +8,7 @@ import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import * as Schema from "effect/Schema"
 import { afterEach, expect, it, vi } from "vitest"
 import worker from "../../../examples/custom-harness/worker.mjs"
-import { openCustomHarness } from "../src/Harness/CustomHarness.ts"
+import { openCustomHarness } from "@checkfu/cloudflare-harnesses/internal/Harness/CustomHarness"
 
 const encodeStep = Schema.encodeSync(Schema.fromJsonString(CustomHarnessRequest))
 const decodeResponse = Schema.decodeUnknownSync(Schema.fromJsonString(CustomHarnessResponse), {

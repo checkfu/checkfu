@@ -12,8 +12,8 @@ import {
 	serializeCustomProviderCatalog,
 	shouldBindCloudflareAiGateway,
 	validateCustomProviderCredentials,
-} from "@checkfu/pi-providers/catalog"
-import type { ProviderSpec } from "@checkfu/pi-providers/catalog"
+} from "@checkfu/cloudflare-harnesses/providers"
+import type { ProviderSpec } from "@checkfu/cloudflare-harnesses/providers"
 import { createHash } from "node:crypto"
 import * as Command from "effect/cli/Command"
 import * as Hex from "effect/encoding/Hex"

@@ -88,26 +88,29 @@ const archive = async (files: Record<string, string>) =>
 it("selects the published native image from a managed source archive", async () => {
 	const checkout = await temporary()
 	const extracted = await temporary()
-	const dockerfile = "packages/native-harness/Dockerfile"
-	const runtime = "packages/native-harness/src/Serve.ts"
+	const dockerfile = "harness/container/Dockerfile"
+	const runtime = "harness/container/src/Serve.ts"
 	const files = {
-		".dockerignore": "**\n!packages/native-harness/src/**\n",
+		"harness/.dockerignore": "**\n!container/src/**\n",
 		[dockerfile]: "FROM scratch\nCOPY . .\n",
 		[runtime]: 'console.log("engine")\n',
 		"README.md": "Ignored documentation.\n",
 	}
-	await mkdir(join(checkout, "packages/native-harness/src"), { recursive: true, mode: 0o755 })
+	await mkdir(join(checkout, "harness/container/src"), {
+		recursive: true,
+		mode: 0o755,
+	})
 	for (const [path, body] of Object.entries(files)) {
 		await writeFile(join(checkout, path), body, { mode: 0o644 })
 	}
 	await extract(await archive(files), extracted)
-	const published = await nativeImageTag(checkout)
+	const published = await nativeImageTag(join(checkout, "harness"))
 	expect(published).toMatch(/^sha256-[0-9a-f]{64}$/u)
-	expect(await nativeImageTag(extracted)).toBe(published)
+	expect(await nativeImageTag(join(extracted, "harness"))).toBe(published)
 	await writeFile(join(extracted, "README.md"), "Different documentation.\n")
-	expect(await nativeImageTag(extracted)).toBe(published)
+	expect(await nativeImageTag(join(extracted, "harness"))).toBe(published)
 	await writeFile(join(extracted, runtime), 'console.log("next engine")\n')
-	expect(await nativeImageTag(extracted)).not.toBe(published)
+	expect(await nativeImageTag(join(extracted, "harness"))).not.toBe(published)
 })
 
 const fixture = async (protocol = 3, qualified = false) => {

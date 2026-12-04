@@ -30,6 +30,7 @@ on:
           - machines
           - harnesses
           - harness-automations
+          - harness-connections
           - provider-turns
           - coding-sdk-mcp
           - coding-cli-yaml
@@ -112,7 +113,7 @@ jobs:
     needs: packages
     runs-on: ubuntu-latest
     # Keep time for cold dependency setup and evidence upload outside the journey limit.
-    timeout-minutes: 40
+    timeout-minutes: ${{ matrix.group == 'harnesses' && 55 || 40 }}
     strategy:
       fail-fast: false
       matrix:
@@ -142,7 +143,7 @@ jobs:
           echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
       - name: Run the registered journey
         # These suites build Workerd stages and exercise real runtimes and recovery.
-        timeout-minutes: ${{ matrix.group == 'harnesses' && 24 || (matrix.group == 'browser' || matrix.group == 'provider-turns' || matrix.group == 'harness-automations') && 16 || 10 }}
+        timeout-minutes: ${{ matrix.group == 'harnesses' && 42 || matrix.group == 'browser' && 30 || matrix.group == 'harness-automations' && 24 || (matrix.group == 'provider-turns' || matrix.group == 'coding-sdk-mcp') && 16 || 10 }}
         shell: bash
         run: |
           actual="$(git rev-parse HEAD)"

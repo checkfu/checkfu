@@ -1,16 +1,12 @@
-import {
-	EnvironmentConfig,
-	NonEmptyString,
-	OpenApiSelection,
-	ProviderCredentialId,
-} from "@checkfu/sdk/Schemas"
+export { MCP_TURN_KEY, PiAdmittedExecution } from "@checkfu/cloudflare-harnesses/pi"
+import { EnvironmentConfig, OpenApiSelection } from "@checkfu/sdk/Schemas"
 import { ModelUsage, PositiveInt } from "@checkfu/domain/Session/SessionTypes"
 import {
 	HarnessActionAnswer,
 	HarnessRecoveredTurn,
 	HarnessTurnOutcome,
 	HarnessTurnRequest,
-} from "../Harness/TurnContract.ts"
+} from "@checkfu/cloudflare-harnesses/session-protocol"
 import * as Schema from "effect/Schema"
 import { OutputBytes, OutputRead, OutputsListing } from "../Workspace/SessionOutputs.ts"
 import {
@@ -25,23 +21,8 @@ import {
 import { ProviderCredentialCalls } from "../Connection/ProviderCredentialRegistry.ts"
 import { OAuthHarnessCalls } from "../Connection/OAuthCalls.ts"
 import { SkillReading } from "../Skills/SkillReader.ts"
-import { OpenApiImportOptions, OpenApiImportOutcome } from "../OpenApi/OpenApiTypes.ts"
+import { OpenApiImportOptions, OpenApiImportOutcome } from "@checkfu/cloudflare-harnesses/openapi"
 import { RepositoryMount, TurnToken, WorkspacePreparation } from "../Workspace/WorkspaceShapes.ts"
-
-export const PiAdmittedExecution = Schema.Struct({
-	turn: PositiveInt,
-	operationId: NonEmptyString,
-	segment: PositiveInt,
-	modelCredential: Schema.optionalKey(
-		Schema.Struct({
-			id: ProviderCredentialId,
-			provider: NonEmptyString,
-		}),
-	),
-})
-export type PiAdmittedExecution = typeof PiAdmittedExecution.Type
-
-export const MCP_TURN_KEY = "mcp-turn"
 
 const ScopedSecretCall = Schema.Tuple([Schema.String, Schema.String, HeldSecret, PutMode])
 const PutSecretCall = Schema.Union([

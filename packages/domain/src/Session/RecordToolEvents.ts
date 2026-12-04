@@ -23,7 +23,7 @@ export {
 	type TranscriptToolResult,
 	type TranscriptToolUse,
 	type TurnCalls,
-} from "./ToolEventBounds.ts"
+} from "@checkfu/cloudflare-harnesses/session-protocol"
 
 const TOOL_EVENTS_NOT_RECORDED: TurnFailed = {
 	_tag: "TurnFailed",
