@@ -1,7 +1,6 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { Random } from "alchemy/Random"
 import { RuntimeContext } from "alchemy/RuntimeContext"
-import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Mac from "effect/crypto/Mac"
 import type * as SecureRandom from "effect/crypto/SecureRandom"
@@ -15,7 +14,6 @@ import * as Result from "effect/Result"
 export const WebhookSigningSecret = Random("WebhookSigningSecret")
 
 export const WEBHOOK_SECRET_PREFIX = "whsec_"
-export const DEFAULT_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS = 300
 
 export const STANDARD_WEBHOOK_HEADERS = {
 	id: "webhook-id",
@@ -131,56 +129,4 @@ export const signStandardWebhook = (
 			signatures.push(`v1,${Base64.encode(tag)}`)
 		}
 		return signatures.join(" ")
-	})
-
-export interface VerifyStandardWebhookInput {
-	readonly secret: string
-	readonly webhookId: string
-	readonly timestampSeconds: number
-	readonly signatureHeader: string
-	readonly payload: string
-	readonly nowSeconds?: number
-	readonly toleranceSeconds?: number
-}
-
-export const verifyStandardWebhook = (
-	mac: Mac.Mac["Service"],
-	input: VerifyStandardWebhookInput,
-): Effect.Effect<boolean> =>
-	Effect.gen(function* () {
-		if (!Number.isInteger(input.timestampSeconds) || input.timestampSeconds < 0) {
-			return false
-		}
-		const nowSeconds = input.nowSeconds ?? Math.floor((yield* Clock.currentTimeMillis) / 1000)
-		const tolerance = input.toleranceSeconds ?? DEFAULT_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS
-		if (Math.abs(nowSeconds - input.timestampSeconds) > tolerance) {
-			return false
-		}
-		const bytes = decodeSigningSecretBytes(input.secret)
-		if (bytes === null) {
-			return false
-		}
-		const key = yield* Mac.key(Mac.hmacSha256, bytes).pipe(Effect.orDie)
-		const content = signedContentOf(input.webhookId, input.timestampSeconds, input.payload)
-		const tokens = input.signatureHeader
-			.trim()
-			.split(/\s+/)
-			.filter((token) => token.length > 0)
-		for (const token of tokens) {
-			const comma = token.indexOf(",")
-			if (comma === -1 || token.slice(0, comma) !== "v1") {
-				continue
-			}
-			const decodedTag = Base64.decode(token.slice(comma + 1))
-			if (Result.isFailure(decodedTag)) {
-				continue
-			}
-			const valid = yield* mac
-				.verify(key, decodedTag.success, content)
-				.pipe(Effect.orElseSucceed(() => false))
-			if (valid) {
-				return true
-			}
-		}
-		return false
 	})

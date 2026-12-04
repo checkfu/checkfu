@@ -1,16 +1,15 @@
+import { verifyWebhookSignature } from "@checkfu/sdk"
 import { describe, expect, it } from "@effect/vitest"
 import * as Mac from "effect/crypto/Mac"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import * as TestClock from "effect/testing/TestClock"
 import {
 	WEBHOOK_SECRET_PREFIX,
 	deriveWebhookSigningSecret,
 	makeWebhookMasterKey,
 	newWebhookSecretSalt,
 	signStandardWebhook,
-	verifyStandardWebhook,
 } from "../src/Webhooks/WebhookSigning.ts"
 
 const CryptoLive = Mac.layerWebCrypto.pipe(Layer.provideMerge(SecureRandom.layerWebCrypto))
@@ -91,6 +90,7 @@ describe("WebhookSigning (Standard Webhooks HMAC-SHA256)", () => {
 
 				const payload = JSON.stringify({ id: "evt_1", type: "session.status_idle", data: {} })
 				const timestampSeconds = 1_767_225_600
+				const nowSeconds = timestampSeconds + 10
 
 				const dualHeader = yield* signStandardWebhook(mac, {
 					secrets: [newSecret, oldSecret],
@@ -101,91 +101,37 @@ describe("WebhookSigning (Standard Webhooks HMAC-SHA256)", () => {
 				expect(dualHeader.split(" ")).toHaveLength(2)
 				expect(dualHeader.split(" ").every((part) => part.startsWith("v1,"))).toBe(true)
 
-				expect(
-					yield* verifyStandardWebhook(mac, {
-						secret: newSecret,
-						webhookId: "wdel_1",
-						timestampSeconds,
-						signatureHeader: dualHeader,
-						payload,
-						nowSeconds: timestampSeconds + 10,
-					}),
-				).toBe(true)
-				expect(
-					yield* verifyStandardWebhook(mac, {
-						secret: oldSecret,
-						webhookId: "wdel_1",
-						timestampSeconds,
-						signatureHeader: dualHeader,
-						payload,
-						nowSeconds: timestampSeconds + 10,
-					}),
-				).toBe(true)
-				expect(
-					yield* verifyStandardWebhook(mac, {
-						secret: thirdSecret,
-						webhookId: "wdel_1",
-						timestampSeconds,
-						signatureHeader: dualHeader,
-						payload,
-						nowSeconds: timestampSeconds + 10,
-					}),
-				).toBe(false)
+				const headers = new Headers({
+					"webhook-id": "wdel_1",
+					"webhook-timestamp": String(timestampSeconds),
+					"webhook-signature": dualHeader,
+				})
+				const verify = yield* Effect.forEach([newSecret, oldSecret, thirdSecret], (secret) =>
+					Effect.promise(() => verifyWebhookSignature(payload, headers, { secret, nowSeconds })),
+				)
+				expect(verify).toEqual([true, true, false])
 
-				// Tampered payload, id, timestamp, or expired replay window must fail.
-				expect(
-					yield* verifyStandardWebhook(mac, {
-						secret: newSecret,
-						webhookId: "wdel_1",
-						timestampSeconds,
-						signatureHeader: dualHeader,
-						payload: `${payload} `,
-						nowSeconds: timestampSeconds + 10,
-					}),
-				).toBe(false)
-				expect(
-					yield* verifyStandardWebhook(mac, {
-						secret: newSecret,
-						webhookId: "wdel_other",
-						timestampSeconds,
-						signatureHeader: dualHeader,
-						payload,
-						nowSeconds: timestampSeconds + 10,
-					}),
-				).toBe(false)
-				expect(
-					yield* verifyStandardWebhook(mac, {
-						secret: newSecret,
-						webhookId: "wdel_1",
-						timestampSeconds,
-						signatureHeader: dualHeader,
-						payload,
-						nowSeconds: timestampSeconds + 301,
-					}),
-				).toBe(false)
-
-				// By default (without nowSeconds), Clock enforces the 5-minute replay window.
-				yield* TestClock.setTime((timestampSeconds + 10) * 1000)
-				expect(
-					yield* verifyStandardWebhook(mac, {
-						secret: newSecret,
-						webhookId: "wdel_1",
-						timestampSeconds,
-						signatureHeader: dualHeader,
-						payload,
-					}),
-				).toBe(true)
-
-				yield* TestClock.setTime((timestampSeconds + 301) * 1000)
-				expect(
-					yield* verifyStandardWebhook(mac, {
-						secret: newSecret,
-						webhookId: "wdel_1",
-						timestampSeconds,
-						signatureHeader: dualHeader,
-						payload,
-					}),
-				).toBe(false)
+				const wrongId = new Headers(headers)
+				wrongId.set("webhook-id", "wdel_other")
+				const wrongTimestamp = new Headers(headers)
+				wrongTimestamp.set("webhook-timestamp", String(timestampSeconds + 1))
+				const options = { secret: newSecret, nowSeconds }
+				const modified = yield* Effect.forEach(
+					[
+						{ body: `${payload} `, headers, nowSeconds },
+						{ body: payload, headers: wrongId, nowSeconds },
+						{ body: payload, headers: wrongTimestamp, nowSeconds },
+						{ body: payload, headers, nowSeconds: timestampSeconds + 301 },
+					],
+					(input) =>
+						Effect.promise(() =>
+							verifyWebhookSignature(input.body, input.headers, {
+								...options,
+								nowSeconds: input.nowSeconds,
+							}),
+						),
+				)
+				expect(modified).toEqual([false, false, false, false])
 			}).pipe(Effect.provide(CryptoLive)),
 	)
 })

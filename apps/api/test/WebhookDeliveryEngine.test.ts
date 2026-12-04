@@ -1,6 +1,7 @@
 import type { WebhookEndpointState } from "@checkfu/domain/Webhook/WebhookEndpoint.aggregate"
 import { SUSTAINED_FAILURE_DISABLE_WINDOW_MS } from "@checkfu/domain/Webhook/WebhookTypes"
 import { WebhookDeliveryId, WebhookEventId, WebhookId } from "@checkfu/sdk/Schemas"
+import { verifyWebhookSignature } from "@checkfu/sdk"
 import { describe, expect, it } from "@effect/vitest"
 import { DatabaseSync } from "node:sqlite"
 import * as Mac from "effect/crypto/Mac"
@@ -33,7 +34,6 @@ import {
 	STANDARD_WEBHOOK_HEADERS,
 	deriveWebhookSigningSecret,
 	makeWebhookMasterKey,
-	verifyStandardWebhook,
 } from "../src/Webhooks/WebhookSigning.ts"
 
 const syncEngine = (engine: WebhookDeliveryEngine) => ({
@@ -396,26 +396,22 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 					secretSalt: endpoint.previous_secret_salt,
 				})
 				const req = sent[0]!
-				const sig = req.headers[STANDARD_WEBHOOK_HEADERS.signature] ?? ""
-				const ts = Number(req.headers[STANDARD_WEBHOOK_HEADERS.timestamp] ?? "0")
 				expect(req.headers[STANDARD_WEBHOOK_HEADERS.id]).toBe("evt_1")
 				expect(
-					yield* verifyStandardWebhook(mac, {
-						secret: currentSecret,
-						webhookId: "evt_1",
-						timestampSeconds: ts,
-						signatureHeader: sig,
-						payload: req.body,
-					}),
+					yield* Effect.promise(() =>
+						verifyWebhookSignature(req.body, req.headers, {
+							secret: currentSecret,
+							nowSeconds: T0 / 1000,
+						}),
+					),
 				).toBe(true)
 				expect(
-					yield* verifyStandardWebhook(mac, {
-						secret: prevSecret,
-						webhookId: "evt_1",
-						timestampSeconds: ts,
-						signatureHeader: sig,
-						payload: req.body,
-					}),
+					yield* Effect.promise(() =>
+						verifyWebhookSignature(req.body, req.headers, {
+							secret: prevSecret,
+							nowSeconds: T0 / 1000,
+						}),
+					),
 				).toBe(true)
 
 				// Once grace expires, only the current secret is sent.
@@ -446,22 +442,20 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 				const postGrace = sent[1]!
 				expect(postGrace.headers[STANDARD_WEBHOOK_HEADERS.id]).toBe("evt_2")
 				expect(
-					yield* verifyStandardWebhook(mac, {
-						secret: currentSecret,
-						webhookId: "evt_2",
-						timestampSeconds: Number(postGrace.headers[STANDARD_WEBHOOK_HEADERS.timestamp] ?? "0"),
-						signatureHeader: postGrace.headers[STANDARD_WEBHOOK_HEADERS.signature] ?? "",
-						payload: postGrace.body,
-					}),
+					yield* Effect.promise(() =>
+						verifyWebhookSignature(postGrace.body, postGrace.headers, {
+							secret: currentSecret,
+							nowSeconds: (T0 + 86_400_000 + 1000) / 1000,
+						}),
+					),
 				).toBe(true)
 				expect(
-					yield* verifyStandardWebhook(mac, {
-						secret: prevSecret,
-						webhookId: "evt_2",
-						timestampSeconds: Number(postGrace.headers[STANDARD_WEBHOOK_HEADERS.timestamp] ?? "0"),
-						signatureHeader: postGrace.headers[STANDARD_WEBHOOK_HEADERS.signature] ?? "",
-						payload: postGrace.body,
-					}),
+					yield* Effect.promise(() =>
+						verifyWebhookSignature(postGrace.body, postGrace.headers, {
+							secret: prevSecret,
+							nowSeconds: (T0 + 86_400_000 + 1000) / 1000,
+						}),
+					),
 				).toBe(false)
 
 				// When idle past 14d retention, reads immediately enforce expiry AND the retention alarm clears storage.
@@ -1245,13 +1239,12 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 				expect(firstSend.headers[STANDARD_WEBHOOK_HEADERS.id]).toBe("evt_stable_msg_1")
 				expect(replaySend.headers[STANDARD_WEBHOOK_HEADERS.id]).toBe("evt_stable_msg_1")
 				expect(
-					yield* verifyStandardWebhook(mac, {
-						secret,
-						webhookId: "evt_stable_msg_1",
-						timestampSeconds: Number(replaySend.headers[STANDARD_WEBHOOK_HEADERS.timestamp] ?? "0"),
-						signatureHeader: replaySend.headers[STANDARD_WEBHOOK_HEADERS.signature] ?? "",
-						payload: replaySend.body,
-					}),
+					yield* Effect.promise(() =>
+						verifyWebhookSignature(replaySend.body, replaySend.headers, {
+							secret,
+							nowSeconds: Number(replaySend.headers[STANDARD_WEBHOOK_HEADERS.timestamp]),
+						}),
+					),
 				).toBe(true)
 			}).pipe(Effect.provide(CryptoLive)),
 	)
