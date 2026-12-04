@@ -869,7 +869,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		notApplicable: "This journey drives the dashboard workflow editor and run trace",
 		boundary:
-			"Chrome builds conditions from scalar and nested sample data, distinguishes text from boolean values, and checks a numeric threshold. Previews take both branches without writing a run or Session. Cancel offers to keep or discard edited workflow drafts. The Dashboard recovers an approval after its response is lost and follows the replay through a transient running state. Independent SDK reads verify the saved boolean condition, replay input and lineage, and cancellation of both runs.",
+			"Chrome builds conditions from scalar and nested sample data, distinguishes text from boolean values, and checks a numeric threshold. Previews take both branches without writing a run or Session. Cancel offers to keep or discard edited workflow drafts. Same-document sign-in recovers an accepted manual run by explicit retry with the original key. The Dashboard recovers an approval after its response is lost and follows the replay through a transient running state. Independent SDK reads verify the saved boolean condition, replay input and lineage, and cancellation of both runs.",
 	},
 	{
 		id: "browser-workflow-save-recovery",
@@ -1117,7 +1117,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		notApplicable: "The dashboard owns sign-in recovery and run history navigation",
 		boundary:
-			"Chrome uses one-row pages through production HTTP handlers and distinguishes the named Automation from its numbered run in the tab title. After reloading the linked Session, Chrome returns to the older run and refreshes its exact cursor before reopening the latest runs. An in-flight retry is labeled while the original tab keeps its filter and pending run through sign-in. An explicit retry recovers the original run while reads are held. Independent reads verify one Session for that request, the persisted failure of a later run, and Automation scope.",
+			"Chrome uses one-row pages through production HTTP handlers and distinguishes the named Automation from its numbered run in the tab title. After reloading the linked Session, Chrome returns to the older run and refreshes its exact cursor. Phone-width sign-in keeps the same document, filter, and pending run, then focuses the explicit retry. Independent reads verify one Session for that request, the persisted failure of a later run, and Automation scope.",
 	},
 	{
 		id: "browser-automation-create-recovery",

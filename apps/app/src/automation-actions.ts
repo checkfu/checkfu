@@ -72,14 +72,19 @@ export const automationChangeVisible = async (
 }
 
 export const runAutomation = (id: string, key: string, scope: string | null, signal: AbortSignal) =>
-	attemptAutomationWrite(scope, signal, async (client) => {
-		const result = await client("automations.run", {
-			path: { automation_id: id },
-			idempotencyKey: key,
-			signal,
-		})
-		if (result.automation_id !== id || !Number.isSafeInteger(result.run) || result.run < 1) {
-			throw new Error("The Dashboard could not confirm the run receipt.")
-		}
-		return result
-	})
+	attemptAutomationWrite(
+		scope,
+		signal,
+		async (client) => {
+			const result = await client("automations.run", {
+				path: { automation_id: id },
+				idempotencyKey: key,
+				signal,
+			})
+			if (result.automation_id !== id || !Number.isSafeInteger(result.run) || result.run < 1) {
+				throw new Error("The Dashboard could not confirm the run receipt.")
+			}
+			return result
+		},
+		{ keepScopeAfterSignOut: true },
+	)

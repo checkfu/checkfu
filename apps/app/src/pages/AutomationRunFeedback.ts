@@ -4,7 +4,7 @@ import { Button, Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
-import { UiSchema } from "@effect/ui"
+import { Component, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
@@ -96,7 +96,12 @@ export const RequestedAutomationRun = Html.component({
 	},
 })
 
+const SignIn = Component.lazy("AutomationRunSignIn", () =>
+	import("./SignIn.ts").then(({ SignIn }) => SignIn),
+)
+
 const Recovery = UiSchema.TaggedEnum({
+	Authenticated: {},
 	Discard: {},
 })
 
@@ -114,21 +119,26 @@ export const AutomationRunRecovery = Html.component({
 }).make({
 	init: () => undefined,
 	update: {
+		Authenticated: ($) => $.emit(Recovery.Authenticated()),
 		Discard: ($) => $.emit(Recovery.Discard()),
 	},
 	view: (h) => {
 		const { recovery, canDiscard, busy } = h.props
 		return h.div.children(
-			recovery === null
-				? null
-				: Callout(h, "error", [
-						h.p.children(
-							recovery === "signed-out"
-								? "Your session expired. Sign in again, then retry here to recover the original run."
-								: AUTOMATION_SCOPE_CHANGED,
-						),
-						recovery === "signed-out" ? signIn(h) : null,
-					]),
+			recovery === "signed-out"
+				? SignIn(h, {
+						props: {
+							embedded: true,
+							idPrefix: "automation-run-sign-in",
+							description:
+								"Your pending run request is still here. After signing in, select Retry run to recover it.",
+						},
+						onEmit: { Authenticated: () => Recovery.Authenticated() },
+						fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
+					})
+				: recovery === "changed-scope"
+					? Callout(h, "error", [AUTOMATION_SCOPE_CHANGED])
+					: null,
 			canDiscard
 				? Button(h, { size: "sm", variant: "ghost" })
 						.disabled(busy)

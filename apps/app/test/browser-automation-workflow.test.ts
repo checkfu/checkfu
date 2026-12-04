@@ -63,6 +63,7 @@ it.skipIf(!required && !chrome)(
 							{ idempotencyKey: "automation-workflow-browser" },
 						),
 					)
+					const manualRunKeys: string[] = []
 					const replayReads = Promise.withResolvers<void>()
 					let bypassReceipt: { readonly id: string; readonly run: number } | undefined
 					let followedApproval: { automation: string; run: string } | undefined
@@ -89,6 +90,16 @@ it.skipIf(!required && !chrome)(
 							approvalPosts += 1
 						}
 						const response = await apiFetch(request)
+						if (request.method === "POST" && pathname === `/v1/automations/${automation.id}/run`) {
+							const key = request.headers.get("idempotency-key")
+							assert.ok(key)
+							expect(response.status).toBe(201)
+							manualRunKeys.push(key)
+							if (manualRunKeys.length === 1) {
+								await response.body?.cancel()
+								return new Response(null, { status: 401 })
+							}
+						}
 						if (
 							request.method === "POST" &&
 							pathname.endsWith("/rerun") &&
@@ -376,7 +387,30 @@ it.skipIf(!required && !chrome)(
 									},
 								},
 							})
+							const workflowDocument = await evaluate<number>("performance.timeOrigin")
 							await click("Run now")
+							await until(
+								() => evaluate<boolean>(`document.activeElement?.getAttribute("name") === "key"`),
+								"the focused sign-in form for an accepted Workflow run",
+							)
+							expect((await client.automations.retrieve(automation.id)).run_count).toBe(1)
+							expect(
+								await evaluate<number>(
+									'fetch("/auth/sign-out", { method: "POST" }).then(response => response.status)',
+								),
+							).toBe(204)
+							await send("Input.insertText", { text: TEST_API_KEY })
+							await click("Sign in")
+							await until(
+								() =>
+									evaluate<boolean>(`document.activeElement?.textContent.trim() === "Retry run"`),
+								"focus on the explicit Workflow run retry",
+							)
+							expect(await evaluate<number>("performance.timeOrigin")).toBe(workflowDocument)
+							expect(manualRunKeys).toHaveLength(1)
+							await click("Retry run")
+							await until(() => manualRunKeys.length === 2, "the retried Workflow run request")
+							expect(manualRunKeys).toEqual([expect.any(String), manualRunKeys[0]])
 							await see("Skipped")
 							await until(
 								() =>
@@ -392,7 +426,7 @@ it.skipIf(!required && !chrome)(
 								automation_id: AutomationId.make(automation.id),
 								status: "skipped",
 							})
-							expect(runs.data).toMatchObject([{ status: "skipped", session_id: null }])
+							expect(runs.data).toMatchObject([{ run: 1, status: "skipped", session_id: null }])
 							const [skipped] = runs.data
 							assert.ok(skipped)
 							try {

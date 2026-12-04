@@ -148,6 +148,7 @@ const ArchiveReview = Schema.Struct({
 	revision: Schema.Finite,
 })
 const ArchiveTrigger = Html.ref("Automation.archiveTrigger", "button")
+const RunTrigger = Html.ref("Automation.runTrigger", "button")
 const archiveConfirmationId = "automation-archive-confirmation"
 const Change = Schema.Struct({
 	action: Action,
@@ -210,6 +211,7 @@ const Message = UiSchema.TaggedEnum({
 		scope: Schema.NullOr(Schema.String),
 		scopeChanged: Schema.Boolean,
 	},
+	RunAuthenticated: {},
 	DiscardRun: {},
 	Accepted: { receipt: Receipt },
 	Failed: { message: Schema.String, signedOut: Schema.Boolean },
@@ -750,7 +752,7 @@ export const Automation = Html.component({
 					pending ||
 					edit !== null ||
 					receipt !== null ||
-					runRecovery === "changed-scope"
+					runRecovery !== null
 				) {
 					return $.model
 				}
@@ -817,6 +819,13 @@ export const Automation = Html.component({
 					error: runAttempt !== null && (signedOut || scopeChanged) ? null : message,
 				})
 			},
+			RunAuthenticated: ($) =>
+				$.model.runRecovery !== "signed-out"
+					? $.model
+					: $.evolve({ runRecovery: null }).run(
+							ReloadAutomation.make(historyQuery($.props)),
+							HtmlCommand.focus(RunTrigger, () => Component.noop),
+						),
 			Check: ($) =>
 				$.model.receipt === null || $.model.pending
 					? $.model
@@ -845,7 +854,7 @@ export const Automation = Html.component({
 			const breadcrumb = [link("/automations", "Automations")]
 			const busy = model.pending || model.receipt !== null
 			const { archiveReview, archiveError } = model
-			const controlsBlocked = busy || archiveReview !== null
+			const controlsBlocked = busy || archiveReview !== null || model.runRecovery === "signed-out"
 			const submittingRun = h.isRunning(RunAutomation)
 			const retryingRun = typeof model.runAttempt?.scope === "string"
 			const signInLink = () =>
@@ -859,6 +868,7 @@ export const Automation = Html.component({
 					.children("Sign in (new tab)")
 			const runControl = () =>
 				Button(h, { size: "sm" })
+					.ref(RunTrigger)
 					.disabled(controlsBlocked || model.runRecovery === "changed-scope")
 					.attr("aria-busy", submittingRun ? "true" : undefined)
 					.on("click", Message.Run())
@@ -881,7 +891,10 @@ export const Automation = Html.component({
 								canDiscard: canDiscardRun,
 								busy,
 							},
-							onEmit: { Discard: () => Message.DiscardRun() },
+							onEmit: {
+								Authenticated: () => Message.RunAuthenticated(),
+								Discard: () => Message.DiscardRun(),
+							},
 						})
 			if (automation === undefined) {
 				return h.div.children(

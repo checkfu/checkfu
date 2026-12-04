@@ -1190,6 +1190,9 @@ it("reuses the manual run key after a lost reply and gives each later run its ow
 	const posts: Array<{ path: string; key: string; scope: string | null }> = []
 	const receipts = new Map<string, Map<string, number>>()
 	vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
+		if (path === "/auth/sign-in" && init.method === "POST") {
+			return new Response(null, { status: 204 })
+		}
 		if (path.includes("/runs/")) {
 			return Response.json({ error: { message: "History unavailable." } }, { status: 500 })
 		}
@@ -1227,13 +1230,19 @@ it("reuses the manual run key after a lost reply and gives each later run its ow
 		firstReply.resolve()
 		await waitFor(() => expect(retryRun().disabled).toBe(false))
 		await click(retryRun())
-		const signIn = await page.findByRole("link", { name: "Sign in (new tab)" })
-		expect(signIn.getAttribute("target")).toBe("_blank")
-		expect(signIn.getAttribute("href")).toBe("/sign-in")
+		const signIn = await page.findByLabelText("API key")
+		if (signIn.tagName !== "INPUT") {
+			throw new Error("Expected an API key input.")
+		}
+		expect(retryRun().disabled).toBe(true)
 		expect(page.location().url).toBe(`/automations/${automation.id}`)
 		expect(sessionStorage.length).toBe(0)
 		expect(posts).toEqual([posts[0], posts[0]])
 		expect(posts[0]?.scope).toBe("fixture-owner-scope")
+		await type(signIn as HTMLInputElement, "fixture-key")
+		await submit(signIn.closest("form"))
+		await waitFor(() => expect(page.container.ownerDocument.activeElement).toBe(retryRun()))
+		expect(posts).toEqual([posts[0], posts[0]])
 		await click(retryRun())
 		await waitFor(() => expect(page.container.textContent).toContain("Run #1 is queued"))
 		expect(posts).toEqual([posts[0], posts[0], posts[0]])
@@ -1378,21 +1387,23 @@ it("replays an archived Automation's pending run and scopes its exact receipt re
 	}
 })
 
-it("uses ordinary sign-in when the first manual run is denied", async () => {
+it("uses ordinary sign-in when access expires before the first manual run request", async () => {
 	const page = await editor({ openEditor: false })
 	const originalFetch = globalThis.fetch
 	const writes: Array<string> = []
 	vi.stubGlobal("fetch", (path: string, init: RequestInit = {}) => {
-		if (path !== `${endpoint}/run` || init.method !== "POST") {
-			return originalFetch(path, init)
+		if (path === "/auth/session" && new Headers(init.headers).has(DASHBOARD_SCOPE_HEADER)) {
+			return Promise.resolve(new Response(null, { status: 401 }))
 		}
-		writes.push(path)
-		return Promise.resolve(new Response(null, { status: 401 }))
+		if (path === `${endpoint}/run` && init.method === "POST") {
+			writes.push(path)
+		}
+		return originalFetch(path, init)
 	})
 	try {
 		await click(button(page.container, "Run now"))
 		await waitFor(() => expect(page.location().url).toMatch(/^\/sign-in\?/u))
-		expect(writes).toEqual([`${endpoint}/run`])
+		expect(writes).toEqual([])
 		expect(page.queryByText("Discard pending run")).toBeNull()
 		expect(sessionStorage.length).toBe(0)
 	} finally {
