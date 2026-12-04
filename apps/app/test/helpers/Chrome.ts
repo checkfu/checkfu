@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
+import type { JsonObject } from "effect/Schema"
 
 const BROWSER_START_MS = 60_000
 
@@ -181,10 +182,7 @@ export const openDevtools = async (url: string) => {
 		}
 		replies.clear()
 	})
-	const send = async (
-		method: string,
-		params: Record<string, string | number | boolean | ReadonlyArray<string>> = {},
-	) => {
+	const send = async (method: string, params: JsonObject = {}) => {
 		const id = ++nextId
 		const pending = Promise.withResolvers<ProtocolResult | undefined>()
 		const timeout = setTimeout(
