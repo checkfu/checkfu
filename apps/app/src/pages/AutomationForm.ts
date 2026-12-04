@@ -157,6 +157,7 @@ const Events = UiSchema.TaggedEnum({ Closed: {}, Saved: { id: Schema.String } })
 const Props = Schema.Struct({
 	initial: Schema.NullOr(Automation),
 	seed: Schema.NullOr(ScheduleSeed),
+	environmentId: Schema.optionalKey(Schema.String),
 	mountSetup: Schema.optionalKey(Schema.Struct({ mount: ResourceRow, href: Schema.String })),
 	source: Schema.optionalKey(Schema.String),
 })
@@ -358,7 +359,10 @@ export const AutomationForm = Html.component({
 			const draft =
 				props.initial !== null
 					? draftOf(props.initial)
-					: (props.seed?.draft ?? emptyDraft(localTimezone()))
+					: (props.seed?.draft ?? {
+							...emptyDraft(localTimezone()),
+							environmentId: props.environmentId ?? "",
+						})
 			const mounted = props.mountSetup
 			return {
 				base: props.initial,
@@ -594,7 +598,10 @@ export const AutomationForm = Html.component({
 						$.props.source !== undefined
 							? newEventAutomationHref($.props.source)
 							: ($.props.mountSetup?.href ??
-								hrefWith("/automations/new", { from_session: $.props.seed?.sessionId }))
+								hrefWith("/automations/new", {
+									from_session: $.props.seed?.sessionId,
+									environment: $.props.environmentId,
+								}))
 					return $.evolve({ pending: false, attempt: null, recovery: null }).run(
 						Navigate.make({ href: hrefWith("/sign-in", signInSearch(path)), replace: true }),
 					)
