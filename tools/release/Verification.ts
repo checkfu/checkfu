@@ -839,6 +839,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"At phone width, Chrome enters the task and chooses a trigger with the keyboard before reaching workspace setup. It refreshes to newly created resources without losing the draft, verifies firing times across a clock change, and clears the preview on invalid input. When editing, the Agent picker names the saved revision even outside the current page. A newer revision reaches the picker while the saved revision's read is held, and the picker shows that it is checking. Independent HTTP reads verify the preserved Agent revision, edited Environment, saved schedule, preserved task, and linked Session.",
 	},
 	{
+		id: "browser-automation-inline-workspace",
+		group: "browser",
+		file: suite.automationPreviewBrowser,
+		promise: "Create the first Agent and Environment from an Automation draft",
+		surfaces: ["ui"],
+		boundary:
+			"At phone width, Chrome cancels a workspace form and creates both resources without leaving the draft. The original task, schedule and focus return, the saved resources are selected, and independent SDK reads confirm one Automation with those exact settings.",
+		notApplicable: "This checks in-page dashboard setup and focus",
+	},
+	{
 		id: "browser-automation-input-names",
 		group: "browser",
 		file: suite.automationInputNamesBrowser,
