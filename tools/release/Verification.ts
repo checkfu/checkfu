@@ -1757,7 +1757,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Review the exact saved Agent revision before archiving it",
 		surfaces: ["ui"],
 		boundary:
-			"Phone-width Chrome proves Escape cancels without an archive request, a concurrent edit leaves the newer Agent active, and confirming the updated revision removes it from the active list. Independent SDK reads verify saved state.",
+			"Chrome measures the archive confirmation's text contrast in both themes at rest and on hover. At phone width, Escape cancels without an archive request, a concurrent edit leaves the newer Agent active, and confirming the updated revision removes it from the active list. Independent SDK reads verify saved state.",
 		notApplicable:
 			"This verifies the dashboard confirmation and keyboard focus around Agent archive",
 	},

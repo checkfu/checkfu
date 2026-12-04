@@ -81,16 +81,68 @@ it.skipIf(!required && !chrome)(
 										await contains(`Archive ${name} (v${version})?`)
 										await focused("Cancel")
 									}
+									const confirmButton = `[...document.querySelectorAll('main button')].find(button => button.textContent.trim() === 'Archive agent')`
+									const contrast = (hovered: boolean) =>
+										evaluate<number>(`(async () => {
+											const button = ${confirmButton}
+											if (button.matches(':hover') !== ${hovered}) throw new Error('Archive hover state differs')
+											await Promise.all(button.getAnimations().map(animation => animation.finished))
+											const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
+											const sample = (paint) => {
+												canvas.fillStyle = paint
+												canvas.fillRect(0, 0, 1, 1)
+											}
+											const luminance = () => {
+												const [r, g, b] = [...canvas.getImageData(0, 0, 1, 1).data.slice(0, 3)].map((byte) => {
+													const value = byte / 255
+													return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+												})
+												return r * 0.2126 + g * 0.7152 + b * 0.0722
+											}
+											const layers = []
+											for (let element = button; element; element = element.parentElement) {
+												layers.unshift(getComputedStyle(element).backgroundColor)
+											}
+											for (const paint of layers) sample(paint)
+											const background = luminance()
+											sample(getComputedStyle(button).color)
+											const foreground = luminance()
+											return (Math.max(background, foreground) + 0.05) / (Math.min(background, foreground) + 0.05)
+										})()`)
+									await send("Page.navigate", { url: origin + path })
+									await enterDashboardKey({ send, evaluate }, TEST_API_KEY)
+									await click("Sign in")
+									await review(agent.name, agent.version)
+									for (const theme of ["light", "dark"]) {
+										const applied = () =>
+											evaluate<boolean>(`document.documentElement.classList.contains('${theme}')`)
+										if (!(await applied())) {
+											await evaluate(
+												`document.querySelector('button[aria-label="Switch to ${theme} theme"]').click()`,
+											)
+											await until(applied, `the ${theme} theme`)
+										}
+										await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 })
+										expect(
+											await contrast(false),
+											`${theme} theme archive confirmation`,
+										).toBeGreaterThanOrEqual(4.5)
+										const at = await evaluate<{ x: number; y: number }>(`(() => {
+											const rect = (${confirmButton}).getBoundingClientRect()
+											return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }
+										})()`)
+										await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at })
+										expect(
+											await contrast(true),
+											`${theme} theme hovered archive confirmation`,
+										).toBeGreaterThanOrEqual(4.5)
+									}
 									await send("Emulation.setDeviceMetricsOverride", {
 										width: 390,
 										height: 844,
 										deviceScaleFactor: 1,
 										mobile: true,
 									})
-									await send("Page.navigate", { url: origin + path })
-									await enterDashboardKey({ send, evaluate }, TEST_API_KEY)
-									await click("Sign in")
-									await review(agent.name, agent.version)
 									await send("Input.dispatchKeyEvent", {
 										type: "keyDown",
 										key: "Escape",
