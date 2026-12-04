@@ -6166,6 +6166,10 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							description:
 								"Only sessions in any of these statuses. Repeat to include more than one status.",
 						},
+						requires_action: {
+							type: "boolean",
+							description: "Filter by whether a turn is waiting for a tool approval or result.",
+						},
 						"created_at[gt]": {
 							type: "string",
 							description: "Only sessions created after this time.",

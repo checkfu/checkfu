@@ -73,7 +73,7 @@ const finishPreview = (
 }
 
 export class SessionView extends Domain.View("SessionView", {
-	version: 12,
+	version: 13,
 	from: [Session],
 	key: Session,
 	state: Schema.NullOr(SessionViewSnapshot),
@@ -117,6 +117,7 @@ export class SessionView extends Domain.View("SessionView", {
 						id: ctx.key.id,
 						type: "session" as const,
 						status: "idle" as const,
+						requires_action: false,
 						agent_id: e.agent_id,
 						agent_version: e.agent_version,
 						environment_id: e.environment_id,
@@ -181,6 +182,7 @@ export class SessionView extends Domain.View("SessionView", {
 				: {
 						...state,
 						status: "running" as const,
+						requires_action: false,
 						turn: e.turn,
 						preview: closePreview(state.preview),
 						updated_at: ctx.at,
@@ -230,12 +232,13 @@ export class SessionView extends Domain.View("SessionView", {
 						},
 						updated_at: ctx.at,
 					},
-		"session.status_idle": (state, _e, ctx) =>
+		"session.status_idle": (state, e, ctx) =>
 			state === null
 				? null
 				: {
 						...state,
 						status: "idle" as const,
+						requires_action: e.stop_reason.type === "requires_action",
 						preview: closePreview(state.preview),
 						updated_at: ctx.at,
 					},
@@ -258,6 +261,7 @@ export class SessionView extends Domain.View("SessionView", {
 				: {
 						...state,
 						status: "terminated" as const,
+						requires_action: false,
 						preview: closePreview(state.preview),
 						updated_at: ctx.at,
 					},

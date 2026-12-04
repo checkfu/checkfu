@@ -1,0 +1,7 @@
+{
+	"before": "ee1dcec399583c2f9f6df247a28338351c2209569d31d3b644cb2885865b5ac5",
+	"after": "717b7702711226114057e59edf752b6182fdd07acb2f370119066961e8b4a8e2",
+	"change": "Session responses expose an optional requires_action boolean. Session lists can filter by that field over HTTP, the SDK, the CLI, and MCP.",
+	"compatibility": "A parked Session retains the idle lifecycle status. Requests that omit the new filter retain their existing results, ordering, and cursors. The new filter applies before pagination. Project YAML is unchanged.",
+	"evidence": "Chrome opens a paused Session from filtered history, submits the tool result, and sees it leave the waiting list before the reply ends. Native Workerd journeys read the waiting state through installed CLI and SDK packages and management MCP, then resume with a tool result including YAML input. Listing tests cover pagination, event reordering, and migration and replay of a retained waiting row."
+}

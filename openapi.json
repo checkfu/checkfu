@@ -16348,6 +16348,10 @@
 											"type": "string",
 											"enum": ["idle", "running", "terminated"]
 										},
+										"requires_action": {
+											"type": "boolean",
+											"description": "Whether a turn is waiting for a tool approval or result."
+										},
 										"runtime": {
 											"type": "object",
 											"properties": {
@@ -18360,6 +18364,16 @@
 						"required": false
 					},
 					{
+						"name": "requires_action",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"enum": ["true", "false"],
+							"description": "Filter by whether a turn is waiting for a tool approval or result."
+						},
+						"required": false
+					},
+					{
 						"name": "created_at[gt]",
 						"in": "query",
 						"schema": {
@@ -18437,6 +18451,10 @@
 													"status": {
 														"type": "string",
 														"enum": ["idle", "running", "terminated"]
+													},
+													"requires_action": {
+														"type": "boolean",
+														"description": "Whether a turn is waiting for a tool approval or result."
 													},
 													"runtime": {
 														"type": "object",
@@ -19910,6 +19928,10 @@
 											"type": "string",
 											"enum": ["idle", "running", "terminated"]
 										},
+										"requires_action": {
+											"type": "boolean",
+											"description": "Whether a turn is waiting for a tool approval or result."
+										},
 										"runtime": {
 											"type": "object",
 											"properties": {
@@ -21334,6 +21356,10 @@
 										"status": {
 											"type": "string",
 											"enum": ["idle", "running", "terminated"]
+										},
+										"requires_action": {
+											"type": "boolean",
+											"description": "Whether a turn is waiting for a tool approval or result."
 										},
 										"runtime": {
 											"type": "object",
@@ -22901,6 +22927,10 @@
 										"status": {
 											"type": "string",
 											"enum": ["idle", "running", "terminated"]
+										},
+										"requires_action": {
+											"type": "boolean",
+											"description": "Whether a turn is waiting for a tool approval or result."
 										},
 										"runtime": {
 											"type": "object",

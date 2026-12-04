@@ -34,6 +34,7 @@ export class ListResources extends Domain.Query(
 			statuses: Schema.optionalKey(
 				Schema.NonEmptyArray(SessionStatus).check(Schema.isMaxLength(12)),
 			),
+			requires_action: Schema.optionalKey(Schema.Boolean),
 		},
 		success: ListingEntry,
 		paged: true,

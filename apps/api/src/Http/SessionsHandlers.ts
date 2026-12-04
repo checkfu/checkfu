@@ -987,6 +987,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					return {
 						...serializeSession(snapshot, pinnedReady),
 						status: initialMessage === undefined ? ("idle" as const) : ("running" as const),
+						requires_action: false,
 						turn: initialMessage === undefined ? 0 : 1,
 						usage: { input_tokens: 0, output_tokens: 0 },
 						updated_at: snapshot.created_at,
@@ -1025,6 +1026,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							? {}
 							: { memory_store_id: query.memory_store_id }),
 						...(query.statuses === undefined ? {} : { statuses: query.statuses }),
+						...(query.requires_action === undefined
+							? {}
+							: { requires_action: query.requires_action }),
 						...(query.include_archived === true ? { include_archived: true } : {}),
 					}
 					if (
@@ -1059,7 +1063,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								retrieve(SessionId.make(id), (agentId, version) =>
 									Cache.get(pinned, `${version}:${agentId}`),
 								),
-							(resource) => query.statuses?.includes(resource.status) ?? true,
+							(resource) =>
+								(query.statuses?.includes(resource.status) ?? true) &&
+								(query.requires_action === undefined ||
+									query.requires_action === resource.requires_action),
 						)
 					const { page, lastScanned } = yield* readPage(
 						previous ? reverseOrder : order,

@@ -18,6 +18,8 @@ it.skipIf(!required && !chrome)(
 		const fixture = await startToolPauseFixture(signal)
 		try {
 			const session = await fixture.createSession()
+			const quiet = await fixture.createSession()
+			const client = new Checkfu({ baseUrl: fixture.baseUrl, apiKey: TEST_API_KEY })
 			const forward: typeof fetch = (input, init) => {
 				const request = new Request(input, init)
 				const { pathname, search } = new URL(request.url)
@@ -30,6 +32,21 @@ it.skipIf(!required && !chrome)(
 				(origin) =>
 					withChrome(chrome, async (browser) => {
 						const { send, evaluate } = browser
+						await send("Emulation.setDeviceMetricsOverride", {
+							width: 390,
+							height: 844,
+							deviceScaleFactor: 1,
+							mobile: false,
+						})
+						const sessionTable = '[aria-label="Session results"]'
+						const sessionRow = (id: string) =>
+							`document.querySelector(${JSON.stringify(sessionTable)})?.querySelector(
+								'a[href^="/sessions/${id}"]'
+							)?.closest('tr, [role="row"]')`
+						const rowShows = (id: string, status: string) =>
+							evaluate<boolean>(
+								`${sessionRow(id)}?.innerText.includes(${JSON.stringify(status)}) ?? false`,
+							)
 						const transcript = '[aria-label="Session transcript"]'
 						const read = () =>
 							evaluate<string>(
@@ -82,6 +99,43 @@ it.skipIf(!required && !chrome)(
 						)
 						const pending = (await events()).find(({ type }) => type === "agent.custom_tool_use")
 						expect(pending).toMatchObject({ name: call.name, input: call.arguments })
+						await send("Page.navigate", { url: `${origin}/sessions` })
+						await until(() => rowShows(quiet.id, "Idle"), "the idle Session in history")
+						await until(
+							() => rowShows(session.id, "Waiting on you"),
+							"the waiting Session in history",
+						)
+						await until(
+							() =>
+								evaluate<boolean>(`(() => {
+									const field = document.getElementById('session-list-status');
+									if (!field || ![...field.options].some(option => option.value === 'waiting')) return false;
+									field.value = 'waiting';
+									field.dispatchEvent(new Event('change', { bubbles: true }));
+									return true;
+								})()`),
+							"the Waiting on you filter",
+						)
+						await until(
+							() =>
+								evaluate<boolean>(
+									`location.search.includes('status=waiting') && Boolean(${sessionRow(session.id)}) && !(${sessionRow(quiet.id)})`,
+								),
+							"history narrowed to the waiting Session",
+						)
+						const waiting = await client.sessions.list({ requires_action: true, limit: 1 })
+						expect(waiting.data).toMatchObject([
+							{ id: session.id, status: "idle", requires_action: true },
+						])
+						expect(waiting.next_page).toBeNull()
+						expect(
+							(await client.sessions.list({ statuses: ["idle"] })).data.map(({ id }) => id),
+						).toEqual(expect.arrayContaining([session.id, quiet.id]))
+						await evaluate(`${sessionRow(session.id)}.querySelector('a').click()`)
+						await until(
+							() => evaluate<boolean>(`location.pathname === '/sessions/${session.id}'`),
+							"the selected Session",
+						)
 						await reload()
 						await see("Waiting on you")
 						expect(await read()).not.toContain(preamble)
@@ -90,6 +144,14 @@ it.skipIf(!required && !chrome)(
 						await click("Send result")
 						await see(reply)
 						expect(await replies()).toEqual([])
+						await expect
+							.poll(() => client.sessions.retrieve(session.id), { timeout: 20_000 })
+							.toMatchObject({ status: "running", requires_action: false })
+						await expect
+							.poll(async () => (await client.sessions.list({ requires_action: true })).data, {
+								timeout: 20_000,
+							})
+							.toEqual([])
 						fixture.finishReply()
 						await expect
 							.poll(
@@ -133,7 +195,6 @@ it.skipIf(!required && !chrome)(
 						expect(saved.split("Turn 1 ended")).toHaveLength(2)
 						expect(saved).not.toContain(preamble)
 						expect(saved).not.toContain("Waiting on you")
-						const client = new Checkfu({ baseUrl: fixture.baseUrl, apiKey: TEST_API_KEY })
 						const { data: committed } = await client.sessions.events.list(session.id, {
 							limit: 100,
 						})
@@ -231,6 +292,25 @@ it.skipIf(!required && !chrome)(
 							input: null,
 							reply: message.content.map(({ text }) => text).join(""),
 						})
+						const filteredHistory = "/sessions?status=waiting"
+						await until(
+							() =>
+								evaluate<boolean>(`(() => {
+									const link = document.querySelector('main a[href="${filteredHistory}"]');
+									if (!link) return false;
+									link.click();
+									return true;
+								})()`),
+							"the link back to the filtered history",
+						)
+						await until(
+							() =>
+								evaluate<boolean>(
+									`location.pathname + location.search === ${JSON.stringify(filteredHistory)} &&
+									document.querySelector('main').innerText.includes('No sessions are waiting on you.')`,
+								),
+							"the empty waiting list after the turn completed",
+						)
 					}),
 				TEST_API_KEY,
 			)

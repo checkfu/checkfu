@@ -586,6 +586,7 @@ it.skipIf(!required && !chrome)(
 									limit: "25",
 									order: "desc",
 									statuses: "idle",
+									requires_action: "false",
 									agent_id: agent.id,
 									agent_version: String(agent.version),
 									page: olderIdle.prev_page,
