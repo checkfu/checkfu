@@ -425,7 +425,7 @@ it.skipIf(!required && !chrome)(
 		assert.ok(chrome, "Set CHROME_PATH to run the Files library upload.")
 		const directory = await mkdtemp(join(tmpdir(), "library-upload-"))
 		try {
-			const filename = "meeting-notes.txt"
+			const filename = `reading-room-${"catalog-index-revision-".repeat(5)}notes.txt`
 			const bytes = Buffer.from("Reading group · Thursday\nBring two questions.\n")
 			const path = join(directory, filename)
 			await writeFile(path, bytes)
@@ -559,6 +559,47 @@ it.skipIf(!required && !chrome)(
 											[saved.id],
 										)
 										expect(Buffer.from(await owner.files.content(saved.id))).toEqual(bytes)
+										await send("Emulation.setDeviceMetricsOverride", {
+											width: 390,
+											height: 844,
+											deviceScaleFactor: 1,
+											mobile: true,
+										})
+										const rowLink = `[...document.querySelectorAll('table tbody a')].find(
+											link => new URL(link.href).searchParams.get('file') === ${JSON.stringify(saved.id)})`
+										const layout = await until(
+											() =>
+												evaluate<{
+													name: string
+													source: string
+													size: string
+													viewportWidth: number
+													contentWidth: number
+													cellsFit: boolean
+												} | null>(`(() => {
+													const link = ${rowLink};
+													if (!link) return null;
+													const row = link.closest('tr');
+													const viewport = link.closest('table').parentElement;
+													const bounds = viewport.getBoundingClientRect();
+													return {
+														name: link.textContent,
+														source: row.cells[1].textContent,
+														size: row.cells[2].textContent,
+														viewportWidth: viewport.clientWidth,
+														contentWidth: viewport.scrollWidth,
+														cellsFit: [...link.getClientRects(), ...row.cells[1].getClientRects(), ...row.cells[2].getClientRects()]
+															.every(rect => rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1),
+													};
+												})()`),
+											"the saved File row in the phone-width list",
+										)
+										expect(layout.name).toBe(filename)
+										expect(layout.source).toBe("Upload")
+										expect(layout.size).toBe(`${saved.size} B`)
+										expect(layout.contentWidth).toBe(layout.viewportWidth)
+										expect(layout.cellsFit).toBe(true)
+										await send("Emulation.clearDeviceMetricsOverride")
 										await until(
 											() =>
 												evaluate<boolean>(`[...document.querySelectorAll("a")].some(link => {

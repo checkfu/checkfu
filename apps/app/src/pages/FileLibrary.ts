@@ -45,7 +45,7 @@ const styles = stylex.create({
 		borderRadius: radius.lg,
 		padding: space.lg,
 	},
-	name: { overflowWrap: "anywhere" },
+	name: { overflowWrap: "anywhere", whiteSpace: "normal" },
 	selected: { fontWeight: 600 },
 	preview: {
 		backgroundColor: color.muted,
@@ -282,6 +282,8 @@ export const FileLibrary = Html.component({
 				files === undefined
 					? null
 					: DataTable(h, {
+							label: "Saved Files",
+							stackOnSmall: true,
 							rows: files.items,
 							rowKey: ({ id }) => id,
 							empty: filename === "" ? "No saved Files yet." : "No saved Files match your search.",

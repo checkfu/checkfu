@@ -1467,7 +1467,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Upload a File, recover a lost reply through sign-in, then preview it and attach it to a Session",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome file picker, production dashboard and HTTP handlers. The upload commits before its reply is lost and the next retry receives an expired-session refusal. After signing in separately, the original document replays the same key only when asked. Independent SDK reads confirm one File with the original bytes and a Session mounting that exact identity.",
+			"Chrome file picker, production dashboard and HTTP handlers. The upload commits before its reply is lost and the next retry receives an expired-session refusal. After signing in separately, the original document replays the same key only when asked. The saved filename, source, and size fit at phone width. Independent SDK reads confirm one File with the original bytes and a Session mounting that exact identity.",
 		notApplicable: "The other surfaces use their own file-transfer entry points",
 	},
 	{
