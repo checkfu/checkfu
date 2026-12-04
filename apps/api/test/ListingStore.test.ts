@@ -386,7 +386,18 @@ describe.each(Object.entries(stores))("ListingStore (%s)", (_name, store) => {
 				const withoutErrors = { ...newest, trigger_type: "manual", has_error: false } as const
 				expect(ids(yield* listing.page(withoutErrors, first))).toEqual(["waiting", "manual"])
 				expect(ids(yield* listing.page({ ...withoutErrors, has_error: true }, first))).toEqual([])
+				const firing = {
+					...waiting,
+					created_at: 19,
+					resource_created_at: 19,
+					run_status: "queued",
+				} as const
+				yield* listing.record([firing])
+				expect((yield* listing.page({ ...newest, run_status: "waiting" }, first)).entries).toEqual([
+					{ id: "waiting", created_at: 19 },
+				])
 				yield* listing.record([{ ...waiting, run_status: "failed", run_has_error: true }])
+				yield* listing.record([firing])
 				expect(ids(yield* listing.page(withoutErrors, first))).toEqual(["manual"])
 				expect(ids(yield* listing.page({ ...withoutErrors, has_error: true }, first))).toEqual([
 					"waiting",

@@ -811,7 +811,16 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			id: AutomationId,
 			entry: Parameters<typeof automationRunResource>[1],
 		) {
-			const run = automationRunResource(id, entry)
+			const resourceAtReport = automationRunResource(id, entry)
+			// A Workflow always records its trace, even when it is empty. Legacy runs have
+			// no trace and retain the timestamp of their original Session opening receipt.
+			const run =
+				entry.event.steps === undefined
+					? resourceAtReport
+					: {
+							...resourceAtReport,
+							created_at: (yield* readFiring({ id, run: entry.event.run })).created_at,
+						}
 			const first_turn =
 				entry.event._tag === "automation.run_started"
 					? yield* firstTurn(entry.event.session_id)

@@ -161,7 +161,11 @@ export const makeSqlListingStore = Effect.gen(function* () {
 						deployment_id = COALESCE(excluded.deployment_id, listing.deployment_id),
 						run_trigger = COALESCE(excluded.run_trigger, listing.run_trigger),
 						run_has_error = COALESCE(excluded.run_has_error, listing.run_has_error),
-						run_status = CASE WHEN excluded.run_status IN ('queued', 'waiting', 'running') AND listing.run_status NOT IN ('queued', 'waiting', 'running') THEN listing.run_status ELSE COALESCE(excluded.run_status, listing.run_status) END,
+						run_status = CASE
+							WHEN excluded.run_status = 'queued' THEN COALESCE(listing.run_status, excluded.run_status)
+							WHEN excluded.run_status IN ('waiting', 'running') AND listing.run_status NOT IN ('queued', 'waiting', 'running') THEN listing.run_status
+							ELSE COALESCE(excluded.run_status, listing.run_status)
+						END,
 						session_status = CASE WHEN excluded.session_status_seq > COALESCE(listing.session_status_seq, 0) THEN excluded.session_status ELSE listing.session_status END,
 						session_requires_action = CASE
 							WHEN excluded.session_status_seq > COALESCE(listing.session_status_seq, 0)

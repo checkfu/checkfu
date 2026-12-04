@@ -9,6 +9,7 @@ import { AgentCreated } from "../Agent/CreateAgent.command.ts"
 import { AgentUpdated } from "../Agent/UpdateAgent.command.ts"
 import { AutomationArchived } from "../Automation/ArchiveAutomation.command.ts"
 import { Automation } from "../Automation/Automation.aggregate.ts"
+import { AutomationView } from "../Automation/AutomationView.view.ts"
 import { AutomationRunControl } from "../Automation/AutomationRunControl.aggregate.ts"
 import {
 	AutomationRunExecutionOpened,
@@ -18,7 +19,7 @@ import {
 	AutomationRunWaitOpened,
 	AutomationRunWaitResolved,
 } from "../Automation/AutomationRunWait.command.ts"
-import { automationRunId } from "../Automation/Automation.id.ts"
+import { automationRunId, automationRunPosition } from "../Automation/Automation.id.ts"
 import { AutomationRunStarted } from "../Automation/RecordAutomationRunStarted.command.ts"
 import { AutomationRunFailed } from "../Automation/RecordAutomationRunFailed.command.ts"
 import {
@@ -270,12 +271,42 @@ const changeOf = ({
 	}
 }
 
-export const LISTING_VERSION = 14
+export const LISTING_VERSION = 15
 
 export const ListingLive = Listing.toLayer(
 	Effect.gen(function* () {
 		const store = yield* ListingStore
-		return (batch) => store.record(batch.map(changeOf))
+		const automations = yield* AutomationView
+		return Effect.fnUntraced(function* (batch: ReadonlyArray<Projection.InputOf<typeof Listing>>) {
+			const rows = batch.map(changeOf)
+			const opening = batch.find(
+				({ event }) =>
+					event._tag === "automation_run.execution_queued" ||
+					event._tag === "automation_run.execution_opened",
+			)
+			const position = opening === undefined ? undefined : automationRunPosition(opening.key)
+			if (position === undefined) {
+				return yield* store.record(rows)
+			}
+
+			// Run-control events can arrive well after the original firing. Backfill uses
+			// the same retained firing to repair the creation time in an existing row.
+			const automation = Automation.ref(position.id)
+			yield* automations
+				.waitFor(automation, { runs: { gte: position.run } }, { timeout: "5 seconds" })
+				.pipe(Effect.orDie)
+			const {
+				entries: [firing],
+			} = yield* automations.list(automation, {
+				where: { _tag: "automation.fired", run: position.run },
+				take: 1,
+			})
+			if (firing === undefined) {
+				return yield* store.record(rows)
+			}
+			const resource_created_at = DateTime.toEpochMillis(firing.envelope.at)
+			yield* store.record(rows.map((row) => ({ ...row, resource_created_at })))
+		})
 	}),
 	{ batch: { size: 100 }, version: LISTING_VERSION },
 )

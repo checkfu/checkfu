@@ -4291,6 +4291,126 @@ it(
 	},
 )
 
+it(
+	"keeps a Workflow's creation time stable from firing through delayed approval and history",
+	{ timeout: 45_000 },
+	() => {
+		let now = Date.parse(NOW)
+		const platform = InMemory.make({ now: () => now })
+		const queued = Deferred.makeUnsafe<Effect.Effect<void>>()
+		const layer = Layer.effect(
+			Platform,
+			Effect.map(Platform, (underlying) => ({
+				...underlying,
+				model: (model) =>
+					Effect.map(underlying.model(model), (host) => ({
+						...host,
+						policy: (policy, kit) =>
+							Effect.map(host.policy(policy, kit), (store) => {
+								switch (kit.name) {
+									case "StartAutomationRun":
+										return {
+											...store,
+											receive: (delivery) =>
+												Deferred.succeed(queued, store.receive(delivery)).pipe(Effect.asVoid),
+										}
+									case "EnsureAutomationRunStarted":
+										return { ...store, receive: () => Effect.void }
+									default:
+										return store
+								}
+							}),
+					})),
+			})),
+		).pipe(Layer.provideMerge(platform.layer))
+		return run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const { agentId, environmentId } = yield* prerequisites(apiFetch)
+					const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						name: "Approve a report later",
+						agent: agentId,
+						environment_id: environmentId,
+						initial_events: message("Review the report."),
+						start: "review",
+						nodes: {
+							review: {
+								type: "approve",
+								message: "Publish the report?",
+								timeout: 120,
+								then: { approved: "done", declined: null, timed_out: null },
+							},
+							done: { type: "end", result: "Published" },
+						},
+					})
+					expect(created.status).toBe(201)
+					const endpoint = `/v1/automations/${created.body.id}`
+					const accepted = yield* call<RunBody>(apiFetch, "POST", `${endpoint}/run`)
+					expect(accepted.status).toBe(201)
+					const dispatch = yield* Deferred.await(queued).pipe(
+						Effect.timeout("3 seconds"),
+						Effect.orDie,
+					)
+					now += 17_000
+					const startedAt = DateTime.formatIso(DateTime.makeUnsafe(now))
+					yield* dispatch
+					yield* platform.control.drain
+					const path = `/v1/automation_runs/${accepted.body.id}`
+					const waiting = yield* readSettledRun(call<RunBody>(apiFetch, "GET", path))
+					expect(waiting.body).toMatchObject({ status: "waiting", created_at: NOW })
+					yield* platform.control.drain
+					now += 31_000
+					const { fetch: laterFetch } = yield* atTime(makeApiHandler, now)
+					const approved = yield* call(laterFetch, "POST", `${path}/approval`, {
+						node: "review",
+						resolution: "approved",
+					})
+					expect(approved.status).toBe(200)
+					yield* platform.control.drain
+
+					const finished = yield* readSettledRun(call<RunBody>(apiFetch, "GET", path))
+					expect(finished.body.status).toBe("succeeded")
+					expect(finished.body.created_at).toBe(NOW)
+					expect(
+						(yield* call<RunBody>(apiFetch, "GET", `${endpoint}/runs/${accepted.body.run}`)).body,
+					).toMatchObject({
+						id: accepted.body.id,
+						created_at: NOW,
+					})
+					const history = (createdAt: string) => {
+						const params = new URLSearchParams({
+							automation_id: created.body.id,
+							status: "succeeded",
+							"created_at[gte]": createdAt,
+							"created_at[lte]": createdAt,
+						})
+						return call<{ data: ReadonlyArray<RunBody> }>(
+							apiFetch,
+							"GET",
+							`/v1/automation_runs?${params}`,
+						)
+					}
+					const included = yield* history(NOW).pipe(
+						Effect.repeat({
+							schedule: Schedule.spaced("10 millis"),
+							times: 20,
+							until: ({ body }) => body.data.some(({ id }) => id === accepted.body.id),
+						}),
+					)
+					expect(included.status).toBe(200)
+					expect(included.body.data).toMatchObject([
+						{ id: accepted.body.id, status: "succeeded", created_at: NOW },
+					])
+					expect((yield* history(startedAt)).body.data).toEqual([])
+					expect((yield* history(DateTime.formatIso(DateTime.makeUnsafe(now)))).body.data).toEqual(
+						[],
+					)
+				}),
+			{ ...platform, layer },
+		)
+	},
+)
+
 it("lists settled runs across automations and filters their committed history", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {

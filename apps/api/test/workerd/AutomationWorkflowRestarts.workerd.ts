@@ -224,13 +224,49 @@ describe("automation workflow recovery through native Workers", () => {
 			await queue(4)
 			const retained = { status: 200, runs: [1, 3, 4] }
 			await expect.poll(waiting, { timeout: 30_000 }).toEqual(retained)
+			const runId = `arun_${id}_3`
+			const { status: initialStatus, body: initial } = await apiJson<{ created_at: string }>(
+				`/v1/automation_runs/${runId}`,
+				{ signal },
+			)
+			expect(initialStatus).toBe(200)
+			const origin = { id: runId, created_at: initial.created_at }
+			const listedAtFiring = async (status: "waiting" | "succeeded") => {
+				const page = await apiJson<ListAutomationRunsResponse>(
+					`/v1/automation_runs?${new URLSearchParams({
+						automation_id: id,
+						status,
+						"created_at[gte]": initial.created_at,
+						"created_at[lte]": initial.created_at,
+					})}`,
+					{ signal },
+				)
+				return { status: page.status, run: page.body.data?.find(({ id }) => id === runId) }
+			}
 
 			const stage = worker().stage
 			await worker().crash()
 			await start(stage, signal)
 
 			await expect.poll(waiting, { timeout: 30_000 }).toEqual(retained)
+			await expect
+				.poll(() => listedAtFiring("waiting"), { timeout: 30_000 })
+				.toMatchObject({
+					status: 200,
+					run: { ...origin, status: "waiting" },
+				})
 			await approve(3)
+			const completed = { ...origin, status: "succeeded", result }
+			expect(await apiJson(`${automation}/runs/3`, { signal })).toMatchObject({
+				status: 200,
+				body: completed,
+			})
+			await expect
+				.poll(() => listedAtFiring("succeeded"), { timeout: 30_000 })
+				.toMatchObject({
+					status: 200,
+					run: completed,
+				})
 			await expect.poll(waiting, { timeout: 30_000 }).toEqual({ status: 200, runs: [1, 4] })
 		},
 	)

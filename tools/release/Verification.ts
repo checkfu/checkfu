@@ -1035,7 +1035,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Keep pending runs visible around an out-of-order result after a Worker restart",
 		surfaces: ["api"],
 		boundary:
-			"Native Workerd approves a middle run, queues a later one, and restarts the same stage. Separate HTTP history and detail reads verify the waiting runs, the completed result, and a subsequent approval.",
+			"Native Workerd approves a middle run, queues a later one, and restarts the same stage. HTTP history and detail verify the waiting runs, a subsequent approval, and the original firing time through completion.",
 	},
 	{
 		id: "workflow-schedule-capacity-restart",

@@ -130,9 +130,9 @@ export const mergeListingChange = (row: ListingChange, change: ListingChange): L
 		(change.session_agent_version === undefined ? row.created_at : change.created_at),
 	agent_id: change.agent_id ?? row.agent_id,
 	status: change.status > row.status ? change.status : row.status,
-	...(isPendingRun(change.run_status) &&
-	row.run_status !== undefined &&
-	!isPendingRun(row.run_status)
+	...(row.run_status !== undefined &&
+	isPendingRun(change.run_status) &&
+	(change.run_status === "queued" || !isPendingRun(row.run_status))
 		? { run_status: row.run_status }
 		: {}),
 	...(row.resource_name !== undefined &&
