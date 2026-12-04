@@ -5,7 +5,7 @@ import { shortId, timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, screen, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Subscription, UiSchema } from "@effect/ui"
+import { Command, Component, Head, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema, Stream } from "effect"
@@ -369,6 +369,12 @@ export const Automation = Html.component({
 	},
 })
 	.make({
+		head: ({ queries }) => {
+			const automation = valueOf(queries.automation)
+			return automation === undefined || errorOf(queries.automation)?.signedOut === true
+				? []
+				: [Head.title(`${automation.name} · Checkfu`)]
+		},
 		init: () => ({
 			edit: null,
 			pending: false,

@@ -4,7 +4,7 @@ import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Mount, Query, UiSchema } from "@effect/ui"
+import { Command, Component, Head, Mount, Query, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
@@ -195,6 +195,12 @@ export const FileLibrary = Html.component({
 	},
 })
 	.make({
+		head: ({ queries }) => {
+			const file = valueOf(queries.file)
+			return file === undefined || errorOf(queries.file)?.signedOut === true
+				? []
+				: [Head.title(`${file.filename} · Checkfu`)]
+		},
 		init: () => ({ draft: null, uploadBlocked: false }),
 		update: {
 			Go: ($, { href }) => $.evolve({ draft: null }).run(Navigate.make({ href })),

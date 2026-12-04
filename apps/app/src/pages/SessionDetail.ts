@@ -4,7 +4,7 @@ import { Button, Callout, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Router, Subscription, UiSchema } from "@effect/ui"
+import { Command, Component, Head, Router, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema, Stream } from "effect"
@@ -224,6 +224,15 @@ export const SessionDetail = Html.component({
 	},
 })
 	.make({
+		head: ({ model, queries }) => {
+			if (model.signInRequired || errorOf(queries.session)?.signedOut === true) {
+				return [Head.title("Sign in · Checkfu")]
+			}
+			const session = valueOf(queries.session)
+			return session === undefined
+				? []
+				: [Head.title(`${sessionTitle(session) ?? "Untitled session"} · Checkfu`)]
+		},
 		init: () => ({
 			tail: [],
 			preview: null,
