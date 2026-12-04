@@ -15,7 +15,6 @@ import {
 	recoverPiDurableTurn,
 	runPiDurableTurn,
 } from "@checkfu/cloudflare-harnesses/internal/Pi/PiDurableEngine"
-import { createToolSearchExtension } from "@earendil-works/pi-durable/tool-search"
 import { makeSessionMcp } from "@checkfu/cloudflare-harnesses/internal/Pi/PiMcpSession"
 import { createCheckfuRegistry } from "@checkfu/cloudflare-harnesses/internal/Pi/PiRefusals"
 import { makeAssistantReply, makeScriptedPiModels } from "./helpers/ApiHarness.ts"
@@ -550,7 +549,6 @@ describe("an operation that waits on a custom tool", () => {
 				}
 			}
 			install()
-			registry.install(createToolSearchExtension())
 			registry.install(actionsExtension((name) => mcp.toolOf(name)))
 			const scripted = makeScriptedPiModels(async (model, context) => {
 				const last = context.messages.at(-1)

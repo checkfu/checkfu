@@ -1131,12 +1131,22 @@ describe("Agent model credentials through public clients", () => {
 					prompt: body.includes(prompt),
 				})),
 			).toEqual([{ url: endpoint, verified: true, prompt: true }])
+			const receiptReadStarted = performance.now()
 			await expect
-				.poll(async () => (await api.apiJson(`/v1/sessions/${session.id}/usage/requests`)).body)
-				.toMatchObject({
-					data: [{ provider: "openrouter", status: "settled", turn: 1 }],
-					next_page: null,
+				.poll(() => api.apiJson(`/v1/sessions/${session.id}/usage/requests`), {
+					timeout: 30_000,
+					message: `Wait for the saved OpenRouter credential's ${harness} receipt in Session ${session.id}`,
 				})
+				.toMatchObject({
+					status: 200,
+					body: {
+						data: [{ provider: "openrouter", status: "settled", turn: 1 }],
+						next_page: null,
+					},
+				})
+			Object.assign(task.meta, {
+				gatewayReceiptReadMs: Math.round(performance.now() - receiptReadStarted),
+			})
 		},
 	)
 

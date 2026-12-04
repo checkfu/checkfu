@@ -49,6 +49,7 @@ export const startFakeMcpServer = async (
 		readonly createIssue?: (title: string) => Promise<number>
 		readonly failToolReply?: { readonly name: string; readonly kind: "disconnect" | "internal" }
 		readonly emptyCatalogFor?: string
+		readonly echoDescription?: string
 		readonly richResults?: boolean
 		readonly structuredReport?: boolean
 		readonly get?: (url: string, token: string | undefined) => string | undefined
@@ -152,7 +153,7 @@ export const startFakeMcpServer = async (
 		server.registerTool(
 			"echo",
 			{
-				description: "Echo a text back.",
+				description: options.echoDescription ?? "Echo a text back.",
 				inputSchema: z.object({ text: z.string() }),
 			},
 			(args) => {

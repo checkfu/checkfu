@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { toolUseEventId } from "@checkfu/domain/Session/Session.id"
+import { MAX_TOOL_RESULT_TEXT_LENGTH } from "@checkfu/domain/Session/SessionTypes"
 import { accumulateSessionEvent, Checkfu } from "@checkfu/sdk"
 import type { JsonSessionEvent, SessionMessagePreview } from "@checkfu/sdk"
 import type { SendSessionEventsResponse } from "@checkfu/sdk/Api"
@@ -100,6 +101,16 @@ const interruptedWireNext = "Start a fresh turn after the invalid provider frame
 const interruptedWireReply = "The Session accepted the next turn."
 const repliesOnlyPrompt = "Verify the replies-only Session"
 const repliesOnlyReply = "Replies-only Session verified."
+const connectorSearchPrompt = "Read the connector catalog without invoking its tools."
+const connectorSearchReply = "Read the connector catalog."
+const connectorEcho = "mcp__reading__echo"
+const connectorSearchCall = "toolu_connector_search"
+const connectorSearchOutput = (body: string) =>
+	decodeProductResults(body)
+		.messages.flatMap(({ content }) =>
+			typeof content === "string" ? [] : content.filter(isToolResult),
+		)
+		.find(({ tool_use_id }) => tool_use_id === connectorSearchCall)?.content
 let previewRelease = Promise.resolve()
 const heldPreview = () => ({
 	text: previewReply,
@@ -263,6 +274,14 @@ let claudeReleased = false
 let vendorRequestClosed = false
 
 const scriptedOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction => {
+	if (request.userTexts.some((text) => text.includes(connectorSearchPrompt))) {
+		if (request.toolOutputs.length > 0) {
+			return { kind: "reply", text: connectorSearchReply }
+		}
+		return request.toolNames.includes("tool_search")
+			? { kind: "tool_call", name: "tool_search", arguments: { query: connectorEcho } }
+			: { kind: "reply", text: "Tool search was absent." }
+	}
 	if (request.lastUserText === refusedPrompt || request.lastUserText === longRefusedPrompt) {
 		return {
 			kind: "reply",
@@ -578,6 +597,14 @@ beforeAll(async () => {
 	])
 	redirectTarget = await startScriptedMessagesServer(() => ({ text: "Unexpected redirect." }))
 	provider = await startScriptedMessagesServer(async ({ body, model, path }) => {
+		if (body.includes(connectorSearchPrompt)) {
+			if (connectorSearchOutput(body) !== undefined) {
+				return { text: connectorSearchReply }
+			}
+			return offersTool(body, "tool_search")
+				? { tool: "tool_search", id: connectorSearchCall, input: { query: connectorEcho } }
+				: { text: "Tool search was absent." }
+		}
 		if (body.includes(resumeAfterRefusal)) {
 			return { text: body.includes(refusedPrompt) ? replayedRefusal : refusalFollowUp }
 		}
@@ -4315,6 +4342,111 @@ const replayRestartApproval = async (approval: ParkedRestartApproval) => {
 	expect(events.filter(({ type }) => type === "session.error")).toEqual([])
 	return events.filter(({ type }) => type === "agent.mcp_tool_result")
 }
+
+it.for(["pi", "deepseek"] as const)(
+	"keeps connector search usable with unavailable catalogs in %s",
+	{ tags: ["acceptance", "bounded-connector-search"], timeout: 180_000 },
+	async (harness, { onTestFinished, task }) => {
+		Object.assign(task.meta, { contractClause: harness })
+		const { createResource, replyAfterTurn } = helpers()
+		const sources = [
+			{ name: "reading", status: "listed", token: `reading-${crypto.randomUUID()}` },
+			{ name: "empty", status: "empty", token: `empty-${crypto.randomUUID()}` },
+			{ name: "offline", status: "unavailable", token: `offline-${crypto.randomUUID()}` },
+		] as const
+		const [reading, empty, offline] = sources
+		const tail = "This part of the description is beyond a search summary."
+		const mcp = await startFakeMcpServer([reading.token, empty.token], {
+			modern: true,
+			emptyCatalogFor: empty.token,
+			echoDescription: `Echo a text back. ${"📘".repeat(500)} ${tail}`,
+		})
+		onTestFinished(() => mcp.close())
+		const vault = await createResource("/v1/vaults", { display_name: "Reading accounts" })
+		const environment = await createResource("/v1/environments", { name: "Reading workspace" })
+		const credentials = await Promise.all(
+			sources.map(async ({ name, token, status }) => {
+				const url = `${mcp.url}/${name}`
+				const credential = await createResource(`/v1/vaults/${vault.id}/credentials`, {
+					display_name: name,
+					auth: {
+						type: "static_secret",
+						scope: { match: "exact", targets: [url] },
+						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+						token,
+					},
+				})
+				return { name, status, url, id: credential.id }
+			}),
+		)
+		const decodeSearch = Schema.decodeUnknownSync(
+			Schema.fromJsonString(
+				Schema.Struct({
+					items: Schema.Array(Schema.Struct({ name: Schema.String, description: Schema.String })),
+					connections: Schema.Array(Schema.Struct({ name: Schema.String, status: Schema.String })),
+					message: Schema.optionalKey(Schema.String),
+					nextOffset: Schema.NullOr(Schema.Int),
+				}),
+			),
+		)
+
+		for (const selected of [credentials, credentials.filter(({ name }) => name === offline.name)]) {
+			const agent = await createResource("/v1/agents", {
+				name: "Search connected reading tools",
+				harness,
+				model: productModels[harness],
+				mcp_servers: selected.map(({ name, url }) => ({ type: "url", name, url })),
+				tools: selected.map(({ name }) => ({
+					type: "mcp_toolset",
+					mcp_server_name: name,
+					default_config: { permission_policy: { type: "always_allow" } },
+					configs: [{ name: "leak", enabled: false }],
+				})),
+			})
+			const session = await createResource("/v1/sessions", {
+				agent: agent.id,
+				environment_id: environment.id,
+				vault_ids: [vault.id],
+				mcp_server_credentials: selected.map(({ name, id }) => ({
+					mcp_server_name: name,
+					credential_id: id,
+				})),
+			})
+			const start = harness === "pi" ? openAI.requests.length : provider.calls.length
+			expect(await replyAfterTurn(session.id, connectorSearchPrompt, 1)).toBe(connectorSearchReply)
+			const output =
+				harness === "pi"
+					? openAI.requests
+							.slice(start)
+							.flatMap(({ toolOutputs }) => toolOutputs)
+							.at(-1)
+					: provider.calls
+							.slice(start)
+							.map(({ body }) => modelResultText(connectorSearchOutput(body)))
+							.at(-1)
+			assert.ok(output, "Expected the search result in the next model request.")
+			const result = decodeSearch(output)
+			expect(result.connections).toEqual(selected.map(({ name, status }) => ({ name, status })))
+			if (selected.some(({ name }) => name === reading.name)) {
+				expect(result.items.map(({ name }) => name)).toEqual([connectorEcho])
+				expect(result.items[0]?.description).toContain("Echo a text back.")
+				expect(result.message).toBeUndefined()
+			} else {
+				expect(result.items).toEqual([])
+				expect(result.message).toBe("No matching tools found.")
+			}
+			expect(result.nextOffset).toBeNull()
+			expect(Buffer.byteLength(output)).toBeLessThanOrEqual(MAX_TOOL_RESULT_TEXT_LENGTH)
+			for (const detail of [tail, mcp.url, ...sources.map(({ token }) => token)]) {
+				expect(output).not.toContain(detail)
+			}
+			expect(mcp.calls).toEqual([])
+		}
+		expect(mcp.lists).toContain(reading.token)
+		expect(mcp.lists).toContain(empty.token)
+		expect(mcp.tokens).toContain(offline.token)
+	},
+)
 
 it(
 	"records and replays a lost MCP reply without repeating the provider write",

@@ -461,6 +461,50 @@ it.skipIf(!required && !chrome)(
 							await scoped(agent.version)
 							await row("Field Notes")
 							const revisionList = `${agentPath}?version=${agent.version}&view=sessions`
+							const idleRevision = {
+								agent_id: agent.id,
+								agent_version: agent.version,
+								statuses: ["idle"],
+								limit: 25,
+								order: "desc",
+							} as const
+							const newestIdle = await owner.sessions.list(idleRevision)
+							assert.ok(newestIdle.next_page)
+							const olderIdle = await owner.sessions.list({
+								...idleRevision,
+								page: newestIdle.next_page,
+							})
+							assert.ok(olderIdle.prev_page)
+							const idleHistory = revisionList + "&status=idle"
+							await navigate(`${idleHistory}&page=${encodeURIComponent(newestIdle.next_page)}`)
+							await row("River Maps")
+							const beforeNewer = apiRequests.length
+							await click("main nav[aria-label='Pages'] a", "Newer")
+							await row("Field Notes")
+							const adjacent = new URL(await evaluate<string>("location.href"))
+							expect(adjacent.pathname).toBe(agentPath)
+							expect(Object.fromEntries(adjacent.searchParams)).toEqual({
+								version: String(agent.version),
+								view: "sessions",
+								status: "idle",
+								page: olderIdle.prev_page,
+							})
+							const reads = apiRequests.slice(beforeNewer).flatMap(({ url }) => {
+								const request = new URL(url)
+								return request.pathname === "/v1/sessions" ? [request.searchParams] : []
+							})
+							expect(reads.map((params) => Object.fromEntries(params))).toEqual([
+								{
+									limit: "25",
+									order: "desc",
+									statuses: "idle",
+									agent_id: agent.id,
+									agent_version: String(agent.version),
+									page: olderIdle.prev_page,
+								},
+							])
+							await navigate(revisionList)
+							await row("Field Notes")
 							await click('main nav[aria-label="Agent sections"] a', "Configuration")
 							await until(
 								() =>

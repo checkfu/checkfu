@@ -190,7 +190,7 @@ describe("an agent's OpenAPI toolset in a session", () => {
 		)
 		const { mcp, call, fetched, vaulted } = session({ tools: [toolset({ operations })] })
 		const names = mcp.extensions().flatMap(({ tools }) => tools?.map(({ name }) => name) ?? [])
-		expect(names).toEqual(["mcp__billing__status"])
+		expect(names).toEqual(["mcp__billing__status", "tool_search"])
 		expect(mcp.toolOf("mcp__billing__sendReport")).toBeUndefined()
 		expect(mcp.toolOf("mcp__billing__searchReports")).toBeUndefined()
 		expect(fetched).toEqual([])
@@ -1108,7 +1108,10 @@ describe("an agent's OpenAPI toolset in a session", () => {
 		const defaults = { enabled: false, permission_policy: { type: "always_allow" } } as const
 		const operation = "mcp__billing__getInvoice"
 		const disabled = session({ tools: [toolset({ default_config: defaults })] })
-		expect(disabled.mcp.extensions().flatMap((extension) => extension.tools ?? [])).toEqual([])
+		expect(
+			disabled.mcp.extensions().flatMap(({ tools }) => tools?.map(({ name }) => name) ?? []),
+		).toEqual(["tool_search"])
+		expect(disabled.mcp.toolOf(operation)).toBeUndefined()
 
 		const enabled = session({
 			tools: [
@@ -1122,7 +1125,7 @@ describe("an agent's OpenAPI toolset in a session", () => {
 			enabled.mcp
 				.extensions()
 				.flatMap((extension) => extension.tools?.map((tool) => tool.name) ?? []),
-		).toEqual([operation])
+		).toEqual([operation, "tool_search"])
 		expect(gateDecision({ name: operation }, enabled.mcp.toolOf)).toEqual({ kind: "run" })
 	})
 })

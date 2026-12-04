@@ -1,8 +1,8 @@
 # Dependency patches
 
-## OpenAPI query serialization
+## Workflow harness host
 
-The pinned Cloudflare harness patch rejects query fields claimed by two tool arguments before resolving credentials or dispatching a request. It preserves repeated values from the same argument and checks declared field ownership against the compiled input schema. Remove the patch and its manifest, lockfile, and setup guard entries once the pinned build includes both the query and workflow host changes. [Request builder coverage](../apps/api/test/OpenApi.test.ts)
+Workflows use the Cloudflare harness host to validate tool replies, build OpenAPI requests and bound code execution. This patch exposes the host functions and schemas and carries the workflow response limit through the OpenAPI transport. Version 0.0.12 includes the query ownership checks from the previous patch. Remove the workflow patch and its setup guard once the pinned release includes these host contracts. [Request builder coverage](../apps/api/test/OpenApi.test.ts) [Workflow tool coverage](../apps/api/test/WorkflowTool.test.ts)
 
 ## Domain runtime and verification
 

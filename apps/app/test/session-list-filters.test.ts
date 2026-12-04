@@ -24,6 +24,7 @@ it("preserves a shareable status across empty pages, navigation and refresh", as
 	const page = await mountRoute(initial)
 	expect(await page.findByText("No matching sessions on this page.")).toBeTruthy()
 	expect(page.getByRole("combobox", { name: "Status" })).toHaveProperty("value", "idle")
+	expect(page.queryByRole("link", { name: "Newer" })).toBeNull()
 	await click(await page.findByRole("link", { name: "Older" }))
 	await page.findByRole("link", { name: "Newest" })
 	const older = page.location().url
@@ -60,4 +61,78 @@ it("preserves a shareable status across empty pages, navigation and refresh", as
 	await reloaded.findByRole("link", { name: "Newest" })
 	expect(reloaded.getByRole("combobox", { name: "Status" })).toHaveProperty("value", "idle")
 	expect(calls.at(-1)).toEqual({ status: "idle", page: "older-idle" })
+})
+
+it("follows a newer cursor from a shared sparse page with its filters intact", async () => {
+	const newer = "newer +/=?&"
+	const deep = "shared-page"
+	const oldest = "oldest-page"
+	const requests: Array<string | null> = []
+	stubApi(({ path, method }) => {
+		const url = new URL(path, "https://checkfu.example.test")
+		if (url.pathname === "/auth/session") {
+			return { body: {} }
+		}
+		expect([method, url.pathname]).toEqual(["GET", "/v1/sessions"])
+		expect(url.searchParams.get("statuses")).toBe("idle")
+		expect(url.searchParams.get("title")).toBe("river map")
+		expect(url.searchParams.get("order")).toBe("desc")
+		const page = url.searchParams.get("page")
+		requests.push(page)
+		switch (page) {
+			case deep:
+				return { body: { data: [], next_page: oldest, prev_page: newer } }
+			case oldest:
+				return { body: { data: [], next_page: null, prev_page: deep } }
+			case newer:
+				return {
+					body: {
+						data: [
+							{
+								id: "sess_neighbor",
+								title: "River map neighbor",
+								status: "idle",
+								archived_at: null,
+								agent: { id: "agt_example", name: "Cartographer", version: 2 },
+								turn: 1,
+								updated_at: "2026-12-01T00:00:00Z",
+							},
+						],
+						next_page: deep,
+						prev_page: null,
+					},
+				}
+			default:
+				return { body: { data: [], next_page: deep, prev_page: null } }
+		}
+	})
+	const page = await mountRoute(`/sessions?status=idle&title=river+map&page=${deep}`)
+	expect(await page.findByText("No sessions match this title.")).toBeTruthy()
+	const newerLink = await page.findByRole("link", { name: "Newer" })
+	const href = newerLink.getAttribute("href") ?? ""
+	expect(Object.fromEntries(new URL(href, "https://checkfu.example.test").searchParams)).toEqual({
+		status: "idle",
+		title: "river map",
+		page: newer,
+	})
+	expect(page.getByRole("link", { name: "Newest" }).getAttribute("href")).toBe(
+		"/sessions?status=idle&title=river+map",
+	)
+	await click(page.getByRole("link", { name: "Older" }))
+	await waitFor(() => {
+		expect(page.location().url).toContain(`page=${oldest}`)
+		expect(page.queryByRole("link", { name: "Older" })).toBeNull()
+	})
+	await click(await page.findByRole("link", { name: "Newer" }))
+	await waitFor(() => expect(page.location().url).toContain(`page=${deep}`))
+	await click(await page.findByRole("link", { name: "Newer" }))
+	await page.findByRole("link", { name: "River map neighbor" })
+	expect(page.location().url).toBe(href)
+	expect(requests).toEqual([deep, oldest, deep, newer])
+	await page.unmount()
+
+	const reloaded = await mountRoute(href)
+	await reloaded.findByRole("link", { name: "River map neighbor" })
+	expect(reloaded.getByRole("combobox", { name: "Status" })).toHaveProperty("value", "idle")
+	expect(requests).toEqual([deep, oldest, deep, newer, newer])
 })

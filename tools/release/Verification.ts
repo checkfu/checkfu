@@ -2694,6 +2694,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Authenticated HTTP, real Workerd and container runtimes, durable storage, and an independent MCP server. Across all eight harnesses, replacing the token while approvals are parked sends zero stale calls and one call per fresh approval after restart.",
 	},
 	{
+		id: "bounded-connector-search",
+		feature: "external-mcp-tools",
+		group: "harnesses",
+		file: suite.harnesses,
+		requiredClauses: ["pi", "deepseek"],
+		promise: "Search tools when a connector is empty or cannot be listed",
+		surfaces: ["api"],
+		boundary:
+			"Default and alternate native Sessions, a scripted model provider, and real MCP listing with synthetic Vault credentials. The provider receives the exact callable name and a bounded summary alongside empty and unavailable status. Search remains offered when no catalog loads, with zero upstream tool invocations.",
+	},
+	{
 		id: "unconfirmed-mcp-outcomes",
 		feature: "external-mcp-tools",
 		group: "harnesses",
