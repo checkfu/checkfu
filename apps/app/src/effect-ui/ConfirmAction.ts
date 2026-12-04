@@ -1,14 +1,26 @@
 import { Button, Callout } from "@checkfu/ui/controls"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
+import { Component, Mount } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
-import { FocusOnMount } from "./FocusOnMount.ts"
+import { Effect } from "effect"
 
 const styles = stylex.create({
 	notice: { maxWidth: "42rem", display: "flex", flexDirection: "column", gap: space.md },
 	actions: { display: "flex", flexWrap: "wrap", gap: space.md },
 })
+
+const FocusCancel = Mount.make("FocusConfirmationCancel", {}, (button: HTMLButtonElement) =>
+	Effect.sync(() => {
+		button.ownerDocument.defaultView?.requestAnimationFrame(() => {
+			if (button.isConnected) {
+				button.focus()
+			}
+		})
+		return Component.noop
+	}),
+)
 
 export const ConfirmAction = <M>(
 	h: Html.H<M>,
@@ -42,7 +54,7 @@ export const ConfirmAction = <M>(
 						.attr("aria-describedby", options.id + "-description")
 						.disabled(options.pending)
 						.on("click", options.cancel)
-						.onMount(FocusOnMount({ enabled: true }))
+						.onMount(FocusCancel())
 						.children("Cancel"),
 				),
 			),
