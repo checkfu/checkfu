@@ -71,6 +71,7 @@ const Message = UiSchema.TaggedEnum({
 	ChangedText: { field: Editable, value: Schema.String },
 	ChangedHarness: { harness: Harness },
 	ToggledRepliesOnly: { enabled: Schema.Boolean },
+	ToggledOpenApi: {},
 	ChangedCredential: { id: Schema.NullOr(Schema.String) },
 	ChangedTestAccount: { row: Schema.String, account: Schema.NullOr(AgentTestAccount) },
 	SelectedYaml: { open: Schema.Boolean },
@@ -292,6 +293,7 @@ const FormModel = Schema.Struct({
 	base: Schema.NullOr(Agent),
 	draft: Draft,
 	showYaml: Schema.Boolean,
+	showOpenApi: Schema.Boolean,
 	source: Schema.NullOr(Source),
 	loadingYaml: Schema.Boolean,
 	yamlError: Schema.NullOr(Schema.String),
@@ -398,6 +400,7 @@ export const AgentForm = Html.component({
 			draft:
 				props.bindingSetup?.draft ?? (props.current === null ? emptyDraft : draftOf(props.current)),
 			showYaml: false,
+			showOpenApi: false,
 			source: null,
 			loadingYaml: false,
 			yamlError: null,
@@ -431,6 +434,7 @@ export const AgentForm = Html.component({
 				}),
 			ToggledRepliesOnly: ($, { enabled }) =>
 				$.evolve({ draft: { ...$.model.draft, repliesOnly: enabled }, source: null }),
+			ToggledOpenApi: ($) => $.evolve({ showOpenApi: !$.model.showOpenApi }),
 			ChangedCredential: ($, { id }) =>
 				$.evolve({ draft: { ...$.model.draft, modelCredential: id }, source: null }),
 			SelectedYaml: ($, { open }) => {
@@ -828,6 +832,7 @@ export const AgentForm = Html.component({
 													accounts: model.testAccounts,
 													choose: (row, account) => Message.ChangedTestAccount({ row, account }),
 												},
+												{ visible: model.showOpenApi, toggle: Message.ToggledOpenApi() },
 											),
 										),
 									),

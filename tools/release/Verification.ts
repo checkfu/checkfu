@@ -61,6 +61,7 @@ const suite = {
 	browserStaticMcp: "apps/app/test/browser-static-mcp-revocation.test.ts",
 	browserAgentMcpPreview: "apps/app/test/browser-agent-mcp-preview.test.ts",
 	browserAgentConnectionHandoff: "apps/app/test/browser-agent-connection-handoff.test.ts",
+	browserAgentOpenApi: "apps/app/test/browser-agent-openapi.test.ts",
 	browserMcpConnectorPresets: "apps/app/test/browser-mcp-connector-presets.test.ts",
 	mcp: "apps/mcp/test/Mcp.interoperability.test.ts",
 	api: "apps/api/test/Api.mounted-admission.test.ts",
@@ -2905,6 +2906,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		boundary:
 			"The catalog opens each real preset. Native Vault and Session Workers handle synthetic OAuth or bearer credentials. A fixture resolver preserves the preset resource URL and observes one tool read with the exact chosen account.",
+	},
+	{
+		id: "agent-openapi-authoring-ui",
+		group: "browser",
+		file: suite.browserAgentOpenApi,
+		notApplicable: "The OpenAPI preview and operation selector are dashboard authoring controls.",
+		promise:
+			"Review OpenAPI operations, scope a Session to the chosen account and retain the saved operation version",
+		surfaces: ["ui", "api", "sdk"],
+		boundary:
+			"Chrome authors and reviews operations with native Dashboard, Vault and Session Workers. The SDK reads both Agent versions, and a stateful REST fixture counts scoped requests and confirms the only approved write. Denied, excluded, invalid, unattended and out-of-scope requests produce zero effects.",
 	},
 	{
 		id: "agent-mcp-account-preview-ui",

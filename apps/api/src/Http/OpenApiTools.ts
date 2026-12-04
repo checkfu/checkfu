@@ -1,7 +1,6 @@
 import { inputEnvelope } from "@checkfu/authoring/openapi"
 import type { AgentTool, OpenApiToolset } from "@checkfu/domain/Mcp/McpServers"
-import { MAX_OPENAPI_DOCUMENT_BYTES } from "@checkfu/sdk/Api"
-import type { AgentToolInput } from "@checkfu/sdk/Api"
+import { AgentToolInput, MAX_OPENAPI_DOCUMENT_BYTES, statusOf } from "@checkfu/sdk/Api"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import { OpenApiBaseUrl } from "@checkfu/sdk/Schemas"
 import type { OpenApiOperation, OpenApiSource } from "@checkfu/sdk/Schemas"
@@ -10,6 +9,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { operationProblem } from "../OpenApi/OpenApiEnvelope.ts"
+import type { OpenApiPreview } from "../OpenApi/Preview.ts"
 import { publicDocumentHost } from "@checkfu/cloudflare-harnesses/openapi"
 import { reject } from "./HttpHelpers.ts"
 import { CustomToolFaults, OpenApiImporter } from "./ToolSchemas.ts"
@@ -259,6 +259,38 @@ const checkedSchemas = (toolset: OpenApiToolset) =>
 		}
 		return toolset
 	})
+
+const decodeToolInput = Schema.decodeUnknownOption(AgentToolInput)
+
+export const previewOpenApiToolset = (
+	input: Schema.JsonObject,
+): Effect.Effect<typeof OpenApiPreview.Type> => {
+	const decoded = decodeToolInput(input)
+	if (
+		decoded._tag === "None" ||
+		decoded.value.type !== "openapi_toolset" ||
+		"operations" in decoded.value
+	) {
+		return Effect.succeed({
+			ok: false,
+			status: 400,
+			message:
+				"Enter a valid toolset name and an OpenAPI JSON document or public HTTPS document URL.",
+		})
+	}
+	return imported(decoded.value).pipe(
+		Effect.flatMap(checkedSchemas),
+		Effect.match({
+			onSuccess: (toolset) => ({ ok: true, toolset }) as const,
+			onFailure: (failure) =>
+				({
+					ok: false,
+					status: statusOf(failure) === 503 ? 503 : 400,
+					message: failure.error.message,
+				}) as const,
+		}),
+	)
+}
 
 export const importedTools = (
 	tools: ReadonlyArray<AgentToolInput>,

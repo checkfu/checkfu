@@ -220,6 +220,34 @@ it("lists tools only for a signed-in same-origin request with one valid target",
 	expect(list).toHaveBeenNthCalledWith(2, publicInput)
 })
 
+it("previews an OpenAPI document only in the signed-in dashboard and bounds the request", async () => {
+	const f = fixture()
+	const session = await f.signIn()
+	const outcome = { ok: false, status: 400, message: "Unsupported OpenAPI document." }
+	const compile = vi.fn(async (_: unknown) => outcome)
+	const env = { ...f.env, OWNER_API: { ...f.env.OWNER_API, previewOpenApi: compile } }
+	const input = { type: "openapi_toolset", name: "inventory", document: {} }
+	const preview = (cookie: string, submittedOrigin: string, body = JSON.stringify(input)) =>
+		worker.fetch(
+			new Request(origin + "/dashboard/openapi-preview", {
+				method: "POST",
+				headers: { cookie, origin: submittedOrigin, "content-type": "application/json" },
+				body,
+			}),
+			env,
+		)
+	expect((await preview("", origin)).status).toBe(401)
+	expect((await preview(session, "https://other.example")).status).toBe(403)
+	expect((await preview(session, origin, "[]")).status).toBe(400)
+	expect((await preview(session, origin, "x".repeat(5 * 1024 * 1024))).status).toBe(413)
+	expect(compile).not.toHaveBeenCalled()
+	const response = await preview(session, origin)
+	expect(response.headers.get("cache-control")).toBe("no-store")
+	expect(response.status).toBe(400)
+	expect(await response.json()).toEqual(outcome)
+	expect(compile).toHaveBeenCalledExactlyOnceWith(input)
+})
+
 describe(
 	"dashboard owner authorization with production custody and PKCE",
 	{ tags: ["acceptance", "oauth-dashboard-http"] },

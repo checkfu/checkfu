@@ -9,7 +9,11 @@ import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Option from "effect/Option"
 import { vi } from "vitest"
-import { OpenApiDocumentFetch, importedTools } from "../src/Http/OpenApiTools.ts"
+import {
+	OpenApiDocumentFetch,
+	importedTools,
+	previewOpenApiToolset,
+} from "../src/Http/OpenApiTools.ts"
 import { CustomToolFaults, OpenApiImporter } from "../src/Http/ToolSchemas.ts"
 import { requestOf } from "@checkfu/cloudflare-harnesses/internal/OpenApi/OpenApiCall"
 import { importOpenApi } from "../src/OpenApi/OpenApiImport.ts"
@@ -91,6 +95,53 @@ const streamedDocument = (chunks: ReadonlyArray<Uint8Array>) =>
 	)
 
 describe("importing an openapi_toolset at version create", () => {
+	it("saves the reviewed operations even if the remote document changes before saving", async () => {
+		const input = {
+			type: "openapi_toolset",
+			name: "billing",
+			document_url: "https://billing.example.com/openapi.json",
+			include: { operations: ["getInvoice"] },
+		}
+		const send = vi
+			.fn<typeof fetch>()
+			.mockImplementationOnce(async () => Response.json(billing()))
+			.mockImplementationOnce(async () => Response.json(billing({ type: "integer" })))
+		const preview = () =>
+			Effect.runPromise(
+				previewOpenApiToolset(input).pipe(
+					Effect.provideService(OpenApiDocumentFetch, send),
+					Effect.provideService(OpenApiImporter, importOpenApi),
+					Effect.provideService(CustomToolFaults, (tools, taken) =>
+						Effect.succeed(customToolFaults(tools, taken)),
+					),
+				),
+			)
+		const first = await preview()
+		if (!first.ok) {
+			throw new Error(first.message)
+		}
+		const { source: _source, ...reviewed } = first.toolset
+		const saved = await run([reviewed], send)
+		expect(saved).toEqual(Exit.succeed([reviewed]))
+		expect(send).toHaveBeenCalledOnce()
+		const latest = await preview()
+		if (!latest.ok) {
+			throw new Error(latest.message)
+		}
+		expect(send).toHaveBeenCalledTimes(2)
+		expect(
+			send.mock.calls.every(
+				([, init]) =>
+					init?.headers !== undefined &&
+					new Headers(init.headers).get("authorization") === null &&
+					init.redirect === "manual",
+			),
+		).toBe(true)
+		expect(latest.toolset.operations[0]?.input_schema).not.toEqual(
+			reviewed.operations[0]?.input_schema,
+		)
+	})
+
 	it("records where the operations came from", async () => {
 		const document = billing()
 		const exit = await run([

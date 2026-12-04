@@ -9,6 +9,7 @@ import { SessionMemoryCalls } from "./Workspace/SessionMemory.ts"
 import { ModelUsageCalls } from "@checkfu/cloudflare-harnesses/usage"
 import { OAuthApiCalls } from "./Connection/OAuthCalls.ts"
 import { McpPreview, McpPreviewRequest } from "./Connection/McpPreview.ts"
+import { OpenApiPreview } from "./OpenApi/Preview.ts"
 
 export class ArtifactVersionNotReady extends Schema.TaggedError<
 	ArtifactVersionNotReady,
@@ -49,6 +50,7 @@ export const ApiCalls = {
 	...ModelUsageCalls,
 	...OAuthApiCalls,
 	previewMcpTools: { args: Schema.Tuple([McpPreviewRequest]), result: McpPreview },
+	previewOpenApi: { args: Schema.Tuple([Schema.JsonObject]), result: OpenApiPreview },
 	credentialAccess: {
 		args: Schema.Tuple([Schema.String, Schema.String]),
 		result: CredentialAccess,
