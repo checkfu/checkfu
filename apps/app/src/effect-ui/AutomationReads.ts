@@ -1,6 +1,6 @@
 import { Command, Query } from "@effect/ui"
 import { Effect, Option, Schema } from "effect"
-import { apiRequest, checkfu } from "../api.ts"
+import { ApiError, apiRequest, checkfu } from "../api.ts"
 import { RunHistoryFilter } from "../automation-run-path.ts"
 import { Automation } from "./AutomationData.ts"
 import { AutomationChanged } from "./AutomationCache.ts"
@@ -8,6 +8,7 @@ import { CollectionError, collectionError } from "./Collection.ts"
 
 const Id = Schema.Struct({ id: Schema.String })
 const RunScope = Schema.optionalKey(Schema.String)
+type RunReadFailure = { readonly error: typeof CollectionError.Type; readonly retryable: boolean }
 const RunHistory = Schema.Struct({ ...Id.fields, filter: RunHistoryFilter })
 const FirstTurn = Schema.Struct({
 	event_seq: Schema.Int,
@@ -76,8 +77,8 @@ export class GetAutomationRun extends Query.Service<GetAutomationRun>()(
 		staleTime: 0,
 	},
 ) {
-	static readonly layer = this.toLayer(({ id, run, scope }) =>
-		Effect.tryPromise({
+	static readonly layer = this.toLayer(({ id, run, scope }) => {
+		const read = Effect.tryPromise({
 			try: async (signal) => {
 				const request =
 					scope === undefined
@@ -92,9 +93,21 @@ export class GetAutomationRun extends Query.Service<GetAutomationRun>()(
 				}
 				return result
 			},
-			catch: collectionError,
-		}),
-	)
+			catch: (error): RunReadFailure => ({
+				error: collectionError(error),
+				retryable: error instanceof ApiError && error.status === 503,
+			}),
+		})
+		const retryUnavailable = (failure: RunReadFailure) =>
+			failure.retryable
+				? Effect.sleep("250 millis").pipe(Effect.andThen(read))
+				: Effect.fail(failure)
+		return read.pipe(
+			Effect.catch(retryUnavailable),
+			Effect.catch(retryUnavailable),
+			Effect.mapError(({ error }) => error),
+		)
+	})
 }
 
 export class ListAutomationRuns extends Query.InfiniteService<ListAutomationRuns>()(
