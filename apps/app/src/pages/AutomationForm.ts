@@ -780,7 +780,6 @@ export const AutomationForm = Html.component({
 										{
 											id: "automation-message",
 											label: "Message",
-											description: "What each run’s session starts with.",
 										},
 										(attrs) => [
 											Textarea(h)
@@ -831,25 +830,23 @@ export const AutomationForm = Html.component({
 														onEmit: (message) => message,
 													}),
 												),
-											]
-										: null,
-									model.scheduled
-										? h.section
-												.attrs({ "aria-label": "Next scheduled times", ...sx(styles.preview) })
-												.children(
-													h.h3.attrs(sx(ui.label)).children("Next scheduled times"),
-													firings.length === 0
-														? h.p.attrs(sx(ui.hint)).children(previewMessage)
-														: h.ul
-																.attrs(sx(styles.previewTimes))
-																.children(
-																	firings.map(({ at, label }) =>
-																		h.li
-																			.key(at)
-																			.children(h.time.attr("datetime", at).children(label)),
+												h.section
+													.attrs({ "aria-label": "Next scheduled times", ...sx(styles.preview) })
+													.children(
+														h.h3.attrs(sx(ui.label)).children("Next scheduled times"),
+														firings.length === 0
+															? h.p.attrs(sx(ui.hint)).children(previewMessage)
+															: h.ul
+																	.attrs(sx(styles.previewTimes))
+																	.children(
+																		firings.map(({ at, label }) =>
+																			h.li
+																				.key(at)
+																				.children(h.time.attr("datetime", at).children(label)),
+																		),
 																	),
-																),
-												)
+													),
+											]
 										: null,
 								),
 							),
@@ -883,13 +880,11 @@ export const AutomationForm = Html.component({
 													.children(
 														`Retry uses agent v${retry.submitted.agentPin.version} from the original request.`,
 													)
-											: agentError !== undefined || state.agentUnavailable
+											: reviewedAgent === undefined
 												? null
-												: reviewedAgent === undefined
-													? h.p.attr("role", "status").children("Loading agent configuration…")
-													: h.p
-															.attrs(sx(ui.hint))
-															.children(`Runs use agent v${reviewedAgent.version}.`),
+												: h.p
+														.attrs(sx(ui.hint))
+														.children(`Runs use agent v${reviewedAgent.version}.`),
 									runtimeDiffers
 										? AutomationRuntimeNotice(h, {
 												props: {
@@ -925,7 +920,7 @@ export const AutomationForm = Html.component({
 															customTools: draft.context.customTools,
 															choosingFile: model.choosingFile,
 															vaultOptions: {
-																items: (vaults?.items ?? []).filter(({ archived }) => !archived),
+																items: vaults?.items ?? [],
 																waiting: h.queries.vaults.waiting,
 																more: vaults !== undefined && vaults.more._tag !== "End",
 																error: errorOf(h.queries.vaults)?.message,
@@ -937,9 +932,7 @@ export const AutomationForm = Html.component({
 														},
 														onEmit: (message) => message,
 														fallback: () =>
-															h.p
-																.attr("role", "status")
-																.children("Loading resources and credentials…"),
+															h.p.attr("role", "status").children("Loading workspace resources…"),
 													}),
 												)
 										: h.div.children(
@@ -952,7 +945,7 @@ export const AutomationForm = Html.component({
 															.attrs({ role: "status", ...sx(ui.hint) })
 															.children(
 																h.queries.mounts.waiting || checkingCredentials
-																	? "Checking copied resources and credentials…"
+																	? "Checking workspace access…"
 																	: "Review resources and credentials to continue.",
 															)
 													: null,

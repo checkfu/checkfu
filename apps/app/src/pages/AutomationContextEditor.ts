@@ -85,7 +85,7 @@ export const AutomationContextEditor = Html.component({
 				workspace,
 				servers,
 				tools,
-				vaultOptions,
+				{ ...vaultOptions, items: vaultOptions.items.filter(({ archived }) => !archived) },
 				credentials,
 				checkingCredentials,
 				{
