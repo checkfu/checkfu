@@ -1804,6 +1804,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "The on-demand version picker is a dashboard control",
 	},
 	{
+		id: "browser-agent-numbered-history",
+		group: "browser",
+		file: suite.browser,
+		promise: "Open the numbered Agent revision shown in history when someone saves a newer version",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome focuses a numbered history link before an independent SDK updates the latest Agent. The link opens the displayed read-only revision, the current Agent action opens the newer version, and a Session started from the numbered revision uses its exact saved instructions.",
+		notApplicable: "The numbered history links are dashboard navigation",
+	},
+	{
 		id: "browser-agent-save-and-test",
 		group: "browser",
 		file: suite.browser,
@@ -2468,6 +2478,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		boundary:
 			"Chrome drives the built dashboard and Workerd with a held custom harness stream. Independent HTTP reads verify waiting and resumption, one answer, one saved reply, the full turn duration, and the exact tool input and reply under their separate model requests.",
+	},
+	{
+		id: "browser-tool-response-reauth",
+		group: "browser",
+		file: suite.browserSessionToolPause,
+		promise: "Keep a tool response draft and retry it explicitly after dashboard sign-in",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome clears the dashboard cookie and Workerd refuses the first tool response. Sign-in stays inside the Session and restores the exact response without submitting it. The explicit retry sends the same body and key. Workerd commits one tool response and one reply, independently read over HTTP.",
+		notApplicable: "This covers recovery of an unfinished dashboard response through sign-in",
 	},
 	...(["sdk", "cli"] as const).map((surface): Journey => ({
 		id: `tool-pause-live-reply-${surface}`,

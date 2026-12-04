@@ -698,6 +698,129 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
+	"opens the exact numbered revision from Agent history even when a newer version is saved",
+	{ timeout: 65_000, tags: ["acceptance", "browser-agent-numbered-history"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const owner = new Checkfu({
+						baseUrl: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const original = await owner.waitForPending(
+							await owner.agents.create({
+								name: "Reading room assistant",
+								model: "gpt-4o-mini",
+								system: "List the current holdings.",
+							}),
+						)
+						const reviewed = await owner.waitForPending(
+							await owner.agents.update(original.id, {
+								version: original.version,
+								system: "Describe the changes to the reading list.",
+							}),
+						)
+						const environment = await owner.waitForPending(
+							await owner.environments.create({ name: "Reading room" }),
+						)
+						const detail = `/agents/${original.id}`
+						const revision = `${detail}?version=${reviewed.version}`
+						await withDashboard(
+							apiFetch,
+							(origin) =>
+								withChrome(chrome, async (browser) => {
+									const { evaluate, send } = browser
+									const click = (tag: "a" | "button", label: string) =>
+										until(
+											() =>
+												evaluate<boolean>(`[...document.querySelectorAll('main ${tag}')].some(control => {
+									if (control.disabled || !control.getClientRects().length || control.textContent.trim() !== ${JSON.stringify(label)}) return false;
+									control.click(); return true;
+								})`),
+											label,
+										)
+									const view = (path: string, text: string) =>
+										until(
+											() =>
+												evaluate<boolean>(`location.pathname + location.search === ${JSON.stringify(path)} &&
+									document.querySelector('main')?.innerText.includes(${JSON.stringify(text)}) === true`),
+											`${text} at ${path}`,
+										)
+									await send("Page.navigate", {
+										url: `${origin}${detail}?version=${original.version}`,
+									})
+									await enterDashboardKey(browser, TEST_API_KEY)
+									await click("button", "Sign in")
+									await click("button", "Version history")
+									const label = `Version ${reviewed.version} (current)`
+									await until(
+										() =>
+											evaluate<boolean>(`(() => {
+								const link = [...document.querySelectorAll('section[aria-label="Agent version history"] a')]
+									.find(item => item.textContent === ${JSON.stringify(label)});
+								if (!link) return false;
+								link.focus();
+								return document.activeElement === link;
+							})()`),
+										"keyboard focus on the displayed numbered revision",
+									)
+									const latest = await owner.waitForPending(
+										await owner.agents.update(original.id, {
+											version: reviewed.version,
+											system: "Verify the publication dates instead.",
+										}),
+									)
+									expect((await owner.agents.retrieve(original.id)).version).toBe(latest.version)
+									await send("Input.dispatchKeyEvent", {
+										type: "keyDown",
+										key: "Enter",
+										code: "Enter",
+										windowsVirtualKeyCode: 13,
+									})
+									await send("Input.dispatchKeyEvent", {
+										type: "keyUp",
+										key: "Enter",
+										code: "Enter",
+										windowsVirtualKeyCode: 13,
+									})
+									assert.ok(reviewed.system && latest.system)
+									await view(revision, reviewed.system)
+									await view(revision, "Read-only revision")
+									await click("a", "View current agent")
+									await view(detail, latest.system)
+									await evaluate("history.back()")
+									await view(revision, reviewed.system)
+									await click("a", "Start session")
+									const setup = `/sessions/new?agent=${original.id}&agent_version=${reviewed.version}`
+									await view(setup, "New session")
+									expect((await owner.sessions.list()).data).toEqual([])
+									await click("button", "Start session")
+									const saved = await until(
+										async () => (await owner.sessions.list()).data[0],
+										"the started Session",
+									)
+									expect(await owner.sessions.retrieve(saved.id)).toMatchObject({
+										agent: { id: original.id, version: reviewed.version, system: reviewed.system },
+										environment_id: environment.id,
+									})
+								}),
+							TEST_API_KEY,
+						)
+					} finally {
+						await owner.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
 	"compares two saved Agent versions directly from a Session’s pinned configuration",
 	{ timeout: 90_000, tags: ["acceptance", "browser-agent-revision-comparison"] },
 	async () => {
