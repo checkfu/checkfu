@@ -11,7 +11,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { harnessCall } from "../HarnessCall.ts"
-import { ApiAnswer, openApiAnswerOf } from "../OpenApi/OpenApiCall.ts"
+import { ApiAnswer, openApiAnswerOf, uncertainApiAnswer } from "../OpenApi/OpenApiCall.ts"
 import { PiHarnessWorker } from "../Pi/PiHarness.ts"
 import {
 	WEBHOOK_LOCAL_RUNTIME_ENV,
@@ -39,10 +39,11 @@ const notAvailable = refuse(
 	"http_unavailable",
 	"This deployment could not use the selected vault credential.",
 )
-const oversized = refuse(
-	"http_result_too_large",
-	"The HTTP response exceeds the workflow output limit.",
-)
+const oversized = (method: string) =>
+	refuse(
+		"http_result_too_large",
+		uncertainApiAnswer(method, "The HTTP response exceeds the workflow output limit.").message,
+	)
 
 export const makeAutomationHttp = Effect.fnUntraced(function* (
 	credentialed?: (
@@ -113,7 +114,9 @@ export const makeAutomationHttp = Effect.fnUntraced(function* (
 				})
 			}
 			if (!answer.ok) {
-				return yield* Effect.fail(networkFailure)
+				return yield* Effect.fail(
+					answer.too_large === true ? oversized(request.method) : networkFailure,
+				)
 			}
 			if (answer.status < 200 || answer.status >= 300) {
 				return yield* Effect.fail(
@@ -123,7 +126,7 @@ export const makeAutomationHttp = Effect.fnUntraced(function* (
 			const value = Option.getOrElse(parseJson(answer.body), () => answer.body)
 			const output = { status: answer.status, body: value }
 			if (utf8.encode(JSON.stringify(output)).byteLength > MAX_AUTOMATION_HTTP_OUTPUT_BYTES) {
-				return yield* Effect.fail(oversized)
+				return yield* Effect.fail(oversized(request.method))
 			}
 			return { output }
 		}),

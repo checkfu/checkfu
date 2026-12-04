@@ -765,6 +765,21 @@ it(
 			const request = new Request(input, init)
 			expect(request.redirect).toBe("manual")
 			requested.push(request.url)
+			if (request.url.endsWith("/declared")) {
+				return new Response("large response", { headers: { "Content-Length": "4096" } })
+			}
+			if (request.url.endsWith("/streamed")) {
+				return new Response(
+					new ReadableStream<Uint8Array>({
+						start(controller) {
+							const chunk = new TextEncoder().encode("é".repeat(700))
+							controller.enqueue(chunk)
+							controller.enqueue(chunk)
+							controller.close()
+						},
+					}),
+				)
+			}
 			return Response.json({ state: "reviewed" })
 		}
 		return run(
@@ -834,7 +849,23 @@ it(
 						result: "Destination refused",
 						steps: [{ exit: "error", error: { type: "http_url_refused" } }, { node: "refused" }],
 					})
-					expect(requested).toEqual([url])
+					const oversized = ["https://example.com/declared", "https://example.com/streamed"]
+					for (const target of oversized) {
+						const queued = yield* trigger(target)
+						const run = yield* readSettledRun(
+							call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${queued.body.id}`),
+						)
+						expect(run.body).toMatchObject({
+							status: "succeeded",
+							result: "Destination refused",
+							steps: [
+								{ exit: "error", error: { type: "http_result_too_large" } },
+								{ node: "refused" },
+							],
+						})
+						expect(run.body.steps?.[0]).not.toHaveProperty("output")
+					}
+					expect(requested).toEqual([url, ...oversized])
 				}),
 			undefined,
 			undefined,
