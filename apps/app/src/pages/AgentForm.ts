@@ -1,4 +1,3 @@
-import { agentWritesFor } from "../resource-writes-api.ts"
 import { AgentTestAccount, AgentTestAccounts, SessionTestAccounts } from "../agent-test-setup.ts"
 import { CatalogChanged, CollectionError, collectionError } from "../effect-ui/Collection.ts"
 import { AGENT_HARNESSES, isAgentHarness, normalizeAgentCreateBody } from "@checkfu/sdk/AgentInput"
@@ -171,7 +170,10 @@ class WriteAgent extends Command.Service<WriteAgent>()("dashboard/WriteAgent", {
 			let submission = previous
 			let scope = originalScope
 			try {
-				const { bodyOf, changesFrom, changesFromSource } = await import("../agent-draft-write.ts")
+				const [{ bodyOf, changesFrom, changesFromSource }, { agentWritesFor }] = await Promise.all([
+					import("../agent-draft-write.ts"),
+					import("../resource-writes-api.ts"),
+				])
 				const source =
 					text === null ? undefined : (await loadAgentSource()).parseAgentDefinition(text)
 				scope ??= await readDashboardScope(signal)
