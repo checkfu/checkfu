@@ -22,6 +22,164 @@ const sections = [
 ] as const
 
 it.skipIf(!required && !chrome)(
+	"finds archived Agents, Environments, Automations, and Memory stores from their catalogs",
+	{ timeout: 75_000, tags: ["acceptance", "browser-archived-catalogs"] },
+	async () => {
+		assert.ok(chrome, "Set CHROME_PATH to run the archived catalog journey.")
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const owner = new Checkfu({
+						baseUrl: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const active = await owner.waitForPending(
+							await owner.agents.create({ name: "Reading assistant", model: "gpt-4o-mini" }),
+						)
+						const agent = await owner.waitForPending(
+							await owner.agents.create({
+								name: "Retired reading assistant",
+								model: "gpt-4o-mini",
+							}),
+						)
+						const environment = await owner.waitForPending(
+							await owner.environments.create({ name: "Retired workspace" }),
+						)
+						const store = await owner.waitForPending(
+							await owner.memoryStores.create({ name: "Retired reading notes" }),
+						)
+						const automation = await owner.waitForPending(
+							await owner.automations.create(
+								{
+									name: "Retired reading review",
+									agent: active.id,
+									environment_id: environment.id,
+									initial_events: [
+										{ type: "user.message", content: [{ type: "text", text: "Review one book." }] },
+									],
+								},
+								{ idempotencyKey: "catalog-retired-reading-review" },
+							),
+						)
+						await owner.waitForPending(await owner.automations.archive(automation.id))
+						await owner.waitForPending(
+							await owner.agents.archive(agent.id, { version: agent.version }),
+						)
+						await owner.waitForPending(await owner.environments.archive(environment.id))
+						await owner.waitForPending(await owner.memoryStores.archive(store.id))
+						const catalog = [
+							["/agents", agent, active.name],
+							["/environments", environment, "No environments yet."],
+							["/automations", automation, "No automations yet."],
+							["/memory-stores", store, "No memory stores yet."],
+						] as const
+						const forward: typeof fetch = (input, init) => {
+							const request = new Request(input, init)
+							const url = new URL(request.url)
+							if (request.method === "GET" && url.pathname === "/v1/agents") {
+								url.searchParams.set("limit", "1")
+								return apiFetch(new Request(url, request))
+							}
+							return apiFetch(request)
+						}
+						await withDashboard(forward, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { evaluate, send } = browser
+								const see = (text: string) =>
+									until(
+										() =>
+											evaluate<boolean>(
+												`document.querySelector('main')?.innerText.includes(${JSON.stringify(text)})`,
+											),
+										text,
+									)
+								const checkbox = `[...document.querySelectorAll('main label')].find(label => label.textContent.trim() === 'Include archived')?.control`
+								const toggle = () =>
+									until(
+										() =>
+											evaluate<boolean>(`(() => {
+									const checkbox = ${checkbox}
+									if (!checkbox || checkbox.disabled) return false
+									checkbox.click()
+									return true
+								})()`),
+										"the Include archived checkbox",
+									)
+								await send("Page.navigate", { url: origin + "/agents" })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await evaluate(`document.querySelector('button[type="submit"]').click()`)
+								for (const [path, archived, defaultText] of catalog) {
+									if (path !== "/agents") {
+										await send("Page.navigate", { url: origin + path })
+									}
+									await see(defaultText)
+									const target = `main a[href="${path}/${archived.id}"]`
+									expect(
+										await evaluate<boolean>(`!!document.querySelector(${JSON.stringify(target)})`),
+									).toBe(false)
+									expect(
+										await evaluate<boolean>(`!!(${checkbox})`),
+										`${path} has an archive filter`,
+									).toBe(true)
+									const archivedRow = () =>
+										until(
+											() =>
+												evaluate<boolean>(`(() => {
+											const link = document.querySelector(${JSON.stringify(target)})
+											return location.pathname === ${JSON.stringify(path)} && location.search === '?include_archived=true' &&
+												link?.textContent.trim() === ${JSON.stringify(archived.name)} && link.closest('tr').textContent.includes('Archived')
+										})()`),
+											`the archived ${archived.name}`,
+										)
+									await toggle()
+									await archivedRow()
+									await evaluate(`document.querySelector(${JSON.stringify(target)}).click()`)
+									await until(
+										() =>
+											evaluate<boolean>(
+												`location.pathname === ${JSON.stringify(`${path}/${archived.id}`)} && document.querySelector('main h1')?.textContent.trim() === ${JSON.stringify(archived.name)}`,
+											),
+										`the saved detail page for ${archived.name}`,
+									)
+									await evaluate("history.back()")
+									await archivedRow()
+									if (path === "/agents") {
+										const pageLink = await until(
+											() =>
+												evaluate<string | undefined>(
+													`document.querySelector('main a[href*="page="]')?.href`,
+												),
+											"the archived Agent catalog’s next page",
+										)
+										expect(new URL(pageLink).searchParams.get("include_archived")).toBe("true")
+										await send("Page.navigate", { url: pageLink })
+										await see(active.name)
+										expect(await evaluate<boolean>(`(${checkbox})?.checked === true`)).toBe(true)
+									}
+									await toggle()
+									await until(
+										() =>
+											evaluate<boolean>(
+												`location.search === '' && !document.querySelector(${JSON.stringify(target)})`,
+											),
+										"the default catalog at its first page",
+									)
+								}
+							}),
+						)
+					} finally {
+						await owner.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
 	"recovers the signed-in destination after a route script fails to load",
 	{ timeout: 75_000, tags: ["acceptance", "browser-page-recovery"] },
 	async () => {
