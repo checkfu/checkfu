@@ -3,6 +3,12 @@ import { Schema } from "effect"
 
 const optionalText = Schema.optional(Schema.String)
 const optionalTextKey = Schema.optionalKey(Schema.String)
+export const artifactSetupSearch = {
+	artifact: optionalTextKey,
+	artifact_version: optionalTextKey,
+	artifact_use: optionalTextKey,
+}
+export type ArtifactSetupSearch = Schema.Struct<typeof artifactSetupSearch>["Type"]
 const page = optionalText
 const runHistorySearch = { runs: optionalTextKey }
 export const SessionHistorySearch = Schema.Struct({
@@ -14,9 +20,7 @@ export const NewSessionSearch = Schema.Struct({
 	from_session: optionalTextKey,
 	mcp_accounts: optionalTextKey,
 	file: optionalTextKey,
-	artifact: optionalTextKey,
-	artifact_version: optionalTextKey,
-	artifact_use: optionalTextKey,
+	...artifactSetupSearch,
 	memory_store: optionalTextKey,
 	agent: optionalTextKey,
 	agent_version: optionalTextKey,
@@ -62,6 +66,7 @@ export const DashboardRoute = Route.union({
 		search: {
 			from_session: optionalTextKey,
 			source: optionalTextKey,
+			...artifactSetupSearch,
 		},
 	}),
 	Automation: Route.make("/automations/:id", {

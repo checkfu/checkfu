@@ -1,10 +1,13 @@
 import { Button, Callout } from "@checkfu/ui/controls"
+import { sx } from "@checkfu/ui/sx"
 import { Component, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Schema } from "effect"
+import { artifactMountPath } from "../artifact-mount-setup.ts"
+import { styles } from "../artifact-styles.ts"
 import { ArtifactVersionKey } from "../effect-ui/ArtifactData.ts"
 import { actionLink } from "../effect-ui/Collection.ts"
-import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
+import { Navigate } from "../effect-ui/Navigation.ts"
 import { GetMountChecks, ReloadMountChecks } from "../effect-ui/WorkspaceData.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 
@@ -33,14 +36,19 @@ export const ArtifactSkill = Html.component({
 			const { id, version } = h.props
 			const skill = valueOf(h.queries.skill)?.[0]?.result
 			if (skill?._tag === "Active") {
-				const href = hrefWith("/sessions/new", {
-					artifact: id,
-					artifact_version: version,
-					artifact_use: "skill",
-				})
-				return actionLink(h, href, Message.Open({ href }), "outline").children(
-					"Use as skill in a new session",
-				)
+				const pin = { id, version, kind: "skill" } as const
+				const session = artifactMountPath("/sessions/new", pin)
+				const automation = artifactMountPath("/automations/new", pin)
+				return h.div
+					.attrs(sx(styles.form))
+					.children(
+						actionLink(h, session, Message.Open({ href: session }), "outline").children(
+							"Use as skill in a new session",
+						),
+						actionLink(h, automation, Message.Open({ href: automation }), "outline").children(
+							"Use as skill in a new automation",
+						),
+					)
 			}
 			if (skill?._tag === "Invalid") {
 				return Callout(h, "info", [skill.message])
