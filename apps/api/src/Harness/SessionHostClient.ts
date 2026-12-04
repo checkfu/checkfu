@@ -1,0 +1,136 @@
+import * as Workers from "@alchemy.run/cloudflare/Workers"
+import { DEFAULT_AGENT_HARNESS } from "@checkfu/sdk/AgentInput"
+import { OpenApiImportError } from "@checkfu/harnesses/openapi"
+import * as Cause from "effect/Cause"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import { ConnectionCallFailed, ConnectionExecutor } from "../Connection/CredentialCustody.ts"
+import { harnessCall } from "../HarnessCall.ts"
+import { SessionPreviewSource } from "../Http/SessionPreviewSource.ts"
+import { CustomToolFaults, OpenApiImporter } from "../Http/ToolSchemas.ts"
+import { SkillReader } from "../Skills/SkillReader.ts"
+import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
+import { AlternateHarnessWorker } from "./AlternateHarness.ts"
+import { SessionHostWorker } from "./SessionHost.ts"
+import { putSecretArguments } from "./SessionHostCalls.ts"
+
+export const SessionWorkspacesLive = Layer.effect(
+	SessionWorkspaces,
+	Effect.gen(function* () {
+		const harness = yield* Workers.bindWorker(SessionHostWorker)
+		return {
+			prepareWorkspace: (sessionId, token, repositories, hosts, config) =>
+				harnessCall(
+					Effect.suspend(() =>
+						harness.prepareWorkspace(sessionId, token, repositories, hosts, config),
+					),
+				).pipe(Effect.withSpan("SessionWorkspaces.prepareWorkspace")),
+			storeRepositoryToken: (sessionId, resourceId, token, replace) =>
+				harnessCall(
+					Effect.suspend(() => harness.storeRepositoryToken(sessionId, resourceId, token, replace)),
+				).pipe(Effect.withSpan("SessionWorkspaces.storeRepositoryToken")),
+			interruptWorkspace: (sessionId, token) =>
+				harnessCall(Effect.suspend(() => harness.interruptWorkspace(sessionId, token))).pipe(
+					Effect.withSpan("SessionWorkspaces.interruptWorkspace"),
+				),
+			listOutputs: (sessionId, turn) =>
+				harnessCall(Effect.suspend(() => harness.listOutputs(sessionId, turn))).pipe(
+					Effect.withSpan("SessionWorkspaces.listOutputs"),
+				),
+			readOutputs: (sessionId, turn, files) =>
+				harnessCall(Effect.suspend(() => harness.readOutputs(sessionId, turn, files))).pipe(
+					Effect.withSpan("SessionWorkspaces.readOutputs"),
+				),
+			discardWorkspace: (sessionId) =>
+				harnessCall(Effect.suspend(() => harness.discardWorkspace(sessionId))).pipe(
+					Effect.withSpan("SessionWorkspaces.discardWorkspace"),
+				),
+		}
+	}),
+)
+
+const connectionCall = <A, E, R>(
+	call: Effect.Effect<A, E, R>,
+): Effect.Effect<A, ConnectionCallFailed, R> =>
+	Effect.catchCause(call, (cause): Effect.Effect<never, ConnectionCallFailed> =>
+		Cause.hasInterruptsOnly(cause)
+			? Effect.interrupt
+			: Effect.fail(new ConnectionCallFailed({ cause })),
+	)
+
+export const ConnectionExecutorLive = Layer.effect(
+	ConnectionExecutor,
+	Effect.gen(function* () {
+		const harness = yield* Workers.bindWorker(SessionHostWorker)
+		return {
+			put: (vaultId, credentialId, secret, mode) =>
+				connectionCall(
+					Effect.suspend(() =>
+						harness.putSecret(...putSecretArguments(vaultId, credentialId, secret, mode)),
+					),
+				).pipe(Effect.withSpan("Connection.put")),
+			erase: (vaultId, credentialId) =>
+				connectionCall(Effect.suspend(() => harness.eraseSecret(vaultId, credentialId))).pipe(
+					Effect.withSpan("Connection.erase"),
+				),
+			seal: (vaultId) =>
+				connectionCall(Effect.suspend(() => harness.sealVault(vaultId))).pipe(
+					Effect.withSpan("Connection.seal"),
+				),
+		}
+	}),
+)
+
+export const CustomToolFaultsLive = Layer.effect(
+	CustomToolFaults,
+	Effect.gen(function* () {
+		const harness = yield* Workers.bindWorker(SessionHostWorker)
+		return (tools, taken) =>
+			harnessCall(Effect.suspend(() => harness.customToolFaults(tools, taken))).pipe(
+				Effect.mapError(() => ({ _tag: "CustomToolsUncheckable" as const })),
+				Effect.withSpan("PiHarness.customToolFaults"),
+			)
+	}),
+)
+
+export const OpenApiImporterLive = Layer.effect(
+	OpenApiImporter,
+	Effect.gen(function* () {
+		const harness = yield* Workers.bindWorker(SessionHostWorker)
+		return (document, include, options) =>
+			harnessCall(Effect.suspend(() => harness.importOpenApi(document, include, options))).pipe(
+				Effect.mapError(() => ({ _tag: "OpenApiImportUnavailable" as const })),
+				Effect.flatMap((outcome) =>
+					outcome._tag === "imported"
+						? Effect.succeed(outcome.imported)
+						: Effect.fail(
+								new OpenApiImportError({ reason: outcome.reason, message: outcome.message }),
+							),
+				),
+				Effect.withSpan("PiHarness.importOpenApi"),
+			)
+	}),
+)
+
+export const SkillReaderLive = Layer.effect(
+	SkillReader,
+	Effect.gen(function* () {
+		const harness = yield* Workers.bindWorker(SessionHostWorker)
+		return {
+			read: (markdown: string) =>
+				harnessCall(Effect.suspend(() => harness.readSkill(markdown))).pipe(
+					Effect.withSpan("PiHarness.readSkill"),
+					Effect.orDie,
+				),
+		}
+	}),
+)
+
+export const PreviewSourceLive = Layer.effect(
+	SessionPreviewSource,
+	Effect.gen(function* () {
+		const pi = yield* Workers.bindWorker(SessionHostWorker)
+		const alternate = yield* Workers.bindWorker(Workers.Worker.ref(AlternateHarnessWorker))
+		return (id, harness) => (harness === DEFAULT_AGENT_HARNESS ? pi : alternate).watchPreviews(id)
+	}),
+)
