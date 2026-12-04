@@ -110,6 +110,35 @@ it.skipIf(!required && !chrome)(
 									),
 								"Escape returns focus to the menu button",
 							)
+
+							await key("Enter", 13)
+							await until(
+								() =>
+									evaluate<boolean>(`document.querySelector(${JSON.stringify(menuButton)})
+										?.getAttribute("aria-expanded") === "true"`),
+								"the compact menu opens again",
+							)
+							await key("Tab", 9)
+							await key("Tab", 9)
+							expect(await evaluate<string>("document.activeElement.textContent.trim()")).toBe(
+								"Agents",
+							)
+							await key("Enter", 13)
+							await until(
+								() =>
+									evaluate<boolean>(
+										`location.pathname === "/agents" &&
+											document.querySelector("main h1")?.textContent === "Agents"`,
+									),
+								"Agents opens after keyboard activation",
+							)
+							await collapsed()
+							expect(await evaluate<string>("document.activeElement.id")).toBe("dashboard-main")
+							await key("Tab", 9)
+							expect(await evaluate<string>("document.activeElement.textContent.trim()")).toBe(
+								"New agent",
+							)
+
 							for (const [route, label, heading] of sections) {
 								await evaluate(`document.querySelector(${JSON.stringify(menuButton)}).click()`)
 								await until(

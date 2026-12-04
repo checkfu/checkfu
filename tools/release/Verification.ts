@@ -278,7 +278,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Open every dashboard section from the narrow navigation without scrolling sideways",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome authenticates at narrow width, opens the compact menu with the keyboard, and checks Escape returns focus. Every link fits, opens the right page with a matching browser title and active section, and closes the menu. Widening verifies the desktop sidebar. An Automation draft and Webhooks have distinct titles in separate tabs.",
+			"Chrome authenticates at narrow width and opens the compact menu with the keyboard. Escape returns focus to the menu, and activating Agents moves focus into the page so Tab reaches New agent. Every link fits, opens the right page with a matching title and active section, and closes the menu. Widening verifies the desktop sidebar. An Automation draft and Webhooks have distinct titles in separate tabs.",
 		notApplicable: "The dashboard navigation is a browser control.",
 	},
 	{
