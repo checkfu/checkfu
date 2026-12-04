@@ -29,6 +29,7 @@ const suite = {
 	uiSessionDiagnostics: "apps/app/test/session-diagnostics.test.ts",
 	browserSessionToolIssues: "apps/app/test/browser-session-tool-issues.test.ts",
 	browserSessionToolPause: "apps/app/test/browser-session-tool-pause.test.ts",
+	browserSessionArchive: "apps/app/test/browser-session-archive.test.ts",
 	browser: "apps/app/test/browser-agent-journey.test.ts",
 	browserAgentProject: "apps/app/test/browser-agent-project.test.ts",
 	browserAgentReauth: "apps/app/test/browser-agent-reauth.test.ts",
@@ -1801,6 +1802,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "The recovery keeps a draft in the dashboard during sign-in.",
 		boundary:
 			"Chrome at a narrow viewport loses an accepted send response, signs in within the same Session, and focuses the restored draft. The browser tab uses the sign-in title until access is restored. An explicit retry reuses the original key and body. The API persists one message, and the next reply appears in the same document.",
+	},
+	{
+		id: "browser-session-archive",
+		group: "browser",
+		file: suite.browserSessionArchive,
+		promise: "Review and archive a waiting Session, then find its saved transcript in history",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome cancels archive with Escape, restores focus, and confirms a second review. Independent Workerd HTTP reads verify the pending tool survives cancellation, one archive request ends the Session, and excluded history can be reopened read-only.",
+		notApplicable: "This verifies the dashboard confirmation and history controls.",
 	},
 	{
 		id: "browser-session-list-return",

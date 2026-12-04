@@ -50,7 +50,7 @@ it("preserves a shareable status across empty pages, navigation and refresh", as
 		]),
 	)
 	await page.navigate("/sessions?status=unknown")
-	await page.findByRole("heading", { name: "Start your first session" })
+	await page.findByRole("heading", { name: "Start a session" })
 	const start = page.getByRole("link", { name: "New session" })
 	expect(start.getAttribute("href")).toBe("/sessions/new")
 	expect(page.queryByRole("combobox", { name: "Status" })).toBeNull()
@@ -77,6 +77,7 @@ it("follows a newer cursor from a shared sparse page with its filters intact", a
 		expect(url.searchParams.get("statuses")).toBe("idle")
 		expect(url.searchParams.get("title")).toBe("river map")
 		expect(url.searchParams.get("order")).toBe("desc")
+		expect(url.searchParams.get("include_archived")).toBe("true")
 		const page = url.searchParams.get("page")
 		requests.push(page)
 		switch (page) {
@@ -106,7 +107,9 @@ it("follows a newer cursor from a shared sparse page with its filters intact", a
 				return { body: { data: [], next_page: deep, prev_page: null } }
 		}
 	})
-	const page = await mountRoute(`/sessions?status=idle&title=river+map&page=${deep}`)
+	const page = await mountRoute(
+		`/sessions?status=idle&title=river+map&page=${deep}&include_archived=true`,
+	)
 	expect(await page.findByText("No sessions match this title.")).toBeTruthy()
 	const newerLink = await page.findByRole("link", { name: "Newer" })
 	const href = newerLink.getAttribute("href") ?? ""
@@ -114,9 +117,10 @@ it("follows a newer cursor from a shared sparse page with its filters intact", a
 		status: "idle",
 		title: "river map",
 		page: newer,
+		include_archived: "true",
 	})
 	expect(page.getByRole("link", { name: "Newest" }).getAttribute("href")).toBe(
-		"/sessions?status=idle&title=river+map",
+		"/sessions?status=idle&title=river+map&include_archived=true",
 	)
 	await click(page.getByRole("link", { name: "Older" }))
 	await waitFor(() => {
@@ -134,5 +138,9 @@ it("follows a newer cursor from a shared sparse page with its filters intact", a
 	const reloaded = await mountRoute(href)
 	await reloaded.findByRole("link", { name: "River map neighbor" })
 	expect(reloaded.getByRole("combobox", { name: "Status" })).toHaveProperty("value", "idle")
+	expect(reloaded.getByRole("checkbox", { name: "Include archived" })).toHaveProperty(
+		"checked",
+		true,
+	)
 	expect(requests).toEqual([deep, oldest, deep, newer, newer])
 })

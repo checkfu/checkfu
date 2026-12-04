@@ -32,6 +32,7 @@ const styles = stylex.create({
 	root: { display: "contents" },
 	filter: { width: "10rem" },
 	filters: { display: "flex", flexWrap: "wrap", alignItems: "end", gap: space.md },
+	archiveFilter: { display: "inline-flex", alignItems: "center", gap: space.sm, minHeight: "2rem" },
 	search: {
 		display: "flex",
 		flexWrap: "wrap",
@@ -71,6 +72,7 @@ const SessionCriteria = Schema.Struct({
 	page: Schema.optionalKey(Schema.String),
 	status: Schema.optionalKey(Schema.Union([Status, Schema.Literal("waiting")])),
 	title: Schema.optionalKey(Schema.String),
+	include_archived: Schema.optionalKey(Schema.Literal("true")),
 	agent: Schema.optionalKey(Schema.String),
 	agent_version: Schema.optionalKey(
 		Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_QUERY_INTEGER })),
@@ -84,10 +86,11 @@ type SearchPatch = {
 	readonly [K in keyof SessionListSearch]?: SessionListSearch[K] | undefined
 }
 const sessionListHref = ({ search, embedded }: typeof ListProps.Type, patch: SearchPatch = {}) => {
-	const { agent, agent_version, status, title, page } = { ...search, ...patch }
+	const { agent, agent_version, status, title, page, include_archived } = { ...search, ...patch }
+	const filters = { status, title, page, include_archived }
 	return embedded === true && agent !== undefined
-		? agentSessionsPath(agent, agent_version, { status, title, page })
-		: hrefWith("/sessions", { agent, agent_version, status, title, page })
+		? agentSessionsPath(agent, agent_version, filters)
+		: hrefWith("/sessions", { agent, agent_version, ...filters })
 }
 const SessionRow = Schema.Struct({
 	id: Schema.String,
@@ -112,27 +115,32 @@ class ListSessions extends Query.Service<ListSessions>()("dashboard/ListSessions
 	error: CollectionError,
 	staleTime: 0,
 }) {
-	static readonly layer = this.toLayer(({ page, status, agent, agent_version, title }) =>
-		Effect.tryPromise({
-			try: (signal) =>
-				apiRequest("sessions.list", {
-					query: {
-						limit: 25,
-						order: "desc",
-						...(page === undefined ? {} : { page }),
-						...(status === "waiting"
-							? { requires_action: true }
-							: status === undefined
-								? {}
-								: { statuses: [status], ...(status === "idle" ? { requires_action: false } : {}) }),
-						...(title === undefined ? {} : { title }),
-						...(agent === undefined ? {} : { agent_id: agent }),
-						...(agent_version === undefined ? {} : { agent_version }),
-					},
-					signal,
-				}),
-			catch: collectionError,
-		}),
+	static readonly layer = this.toLayer(
+		({ page, status, agent, agent_version, title, include_archived }) =>
+			Effect.tryPromise({
+				try: (signal) =>
+					apiRequest("sessions.list", {
+						query: {
+							limit: 25,
+							order: "desc",
+							...(page === undefined ? {} : { page }),
+							...(status === "waiting"
+								? { requires_action: true }
+								: status === undefined
+									? {}
+									: {
+											statuses: [status],
+											...(status === "idle" ? { requires_action: false } : {}),
+										}),
+							...(title === undefined ? {} : { title }),
+							...(include_archived === "true" ? { include_archived: true } : {}),
+							...(agent === undefined ? {} : { agent_id: agent }),
+							...(agent_version === undefined ? {} : { agent_version }),
+						},
+						signal,
+					}),
+				catch: collectionError,
+			}),
 	)
 }
 
@@ -156,6 +164,7 @@ class GetAgentScope extends Query.Service<GetAgentScope>()("dashboard/GetSession
 
 const SessionsMessage = UiSchema.TaggedEnum({
 	ChangedStatus: { value: Schema.String },
+	ChangedArchiveFilter: { checked: Schema.Boolean },
 	ChangedTitle: { value: Schema.String },
 	Searched: { title: Schema.String },
 	ClearedSearch: {},
@@ -220,6 +229,15 @@ const Sessions = Html.component({
 	init: () => ({ agentFilterOpen: false, idLookupOpen: false, titleDraft: null }),
 	update: {
 		ClickedLink: ($, { href }) => $.run(Navigate.make({ href })),
+		ChangedArchiveFilter: ($, { checked }) =>
+			$.run(
+				Navigate.make({
+					href: sessionListHref($.props, {
+						page: undefined,
+						include_archived: checked ? "true" : undefined,
+					}),
+				}),
+			),
 		ChangedStatus: ($, { value }) =>
 			$.run(
 				Navigate.make({
@@ -294,6 +312,7 @@ const Sessions = Html.component({
 			previous === null &&
 			props.status === undefined &&
 			props.title === undefined &&
+			props.include_archived === undefined &&
 			props.page === undefined &&
 			props.agent === undefined
 		const startPath = hrefWith("/sessions/new", {
@@ -348,6 +367,16 @@ const Sessions = Html.component({
 					: props.status === undefined
 						? "No sessions yet."
 						: "No matching sessions on this page."
+		const archiveFilter = h.label
+			.key("archive-filter")
+			.attrs(sx(styles.archiveFilter, ui.body))
+			.children(
+				h.input
+					.attr("type", "checkbox")
+					.checked(props.include_archived === "true")
+					.on("change", ({ checked }) => SessionsMessage.ChangedArchiveFilter({ checked })),
+				"Include archived",
+			)
 		return h.div.attrs(sx(styles.root)).children(
 			embedded === true
 				? null
@@ -402,7 +431,7 @@ const Sessions = Html.component({
 					})
 				: null,
 			firstSession
-				? null
+				? h.div.attrs(sx(styles.filters)).children(archiveFilter)
 				: h.div.attrs(sx(styles.filters)).children(
 						h.form
 							.attrs({ role: "search", "aria-label": "Sessions", ...sx(styles.search) })
@@ -459,6 +488,7 @@ const Sessions = Html.component({
 									.on("click", SessionsMessage.ToggleAgentFilter())
 									.children("Filter by agent"),
 						embedded === true ? allSessions : null,
+						archiveFilter,
 					),
 			model.agentFilterOpen
 				? h.div.attr("id", "session-agent-filter").children(
@@ -487,9 +517,9 @@ const Sessions = Html.component({
 					]),
 			firstSession
 				? h.section
-						.attrs({ "aria-label": "First session", ...sx(styles.empty) })
+						.attrs({ "aria-label": "Start a session", ...sx(styles.empty) })
 						.children(
-							h.h2.attrs(sx(styles.emptyTitle)).children("Start your first session"),
+							h.h2.attrs(sx(styles.emptyTitle)).children("Start a session"),
 							h.p
 								.attrs(sx(ui.hint))
 								.children("Choose an agent and environment, then give the agent a task."),

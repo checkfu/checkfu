@@ -15,6 +15,7 @@ export const SessionHistorySearch = Schema.Struct({
 	page,
 	status: optionalText,
 	title: optionalTextKey,
+	include_archived: optionalTextKey,
 })
 export const AgentDetailSearch = Schema.Struct({
 	version: optionalText,

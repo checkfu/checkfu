@@ -18,6 +18,7 @@ import { captureTurnOf } from "../session-capture.ts"
 import { sessionTitle } from "../session-title.ts"
 import { sessionCallsOf } from "../tool-calls.ts"
 import { actionLink, routeLink } from "../effect-ui/Collection.ts"
+import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { DashboardRoute } from "../effect-ui/routes.ts"
@@ -63,6 +64,8 @@ const SignIn = Component.lazy("SignIn", () => import("./SignIn.ts").then(({ Sign
 const FilesPanel = Html.ref("SessionDetail.files", "section")
 const FindTrigger = Html.ref("SessionDetail.findTrigger", "button")
 const Composer = Html.ref("SessionDetail.composer", "textarea")
+const ArchiveTrigger = Html.ref("SessionDetail.archiveTrigger", "button")
+const archiveConfirmationId = "session-archive-confirmation"
 
 const SessionUsage = Component.lazy("SessionUsage", () =>
 	import("./SessionUsage.ts").then(({ SessionUsage }) => SessionUsage),
@@ -144,7 +147,9 @@ const Message = UiSchema.TaggedEnum({
 	SetDraft: { text: Schema.String },
 	Send: {},
 	Interrupt: {},
-	Archive: {},
+	ReviewArchive: {},
+	CancelArchive: {},
+	ConfirmArchive: {},
 	CheckArchive: {},
 	EditAnswer: { id: Schema.String, text: Schema.String },
 	MarkFailed: { id: Schema.String, checked: Schema.Boolean },
@@ -176,7 +181,7 @@ const Model = Schema.Struct({
 	signInRequired: Schema.Boolean,
 	sending: Schema.Boolean,
 	interrupting: Schema.Boolean,
-	archive: Schema.Literals(["idle", "pending", "accepted"]),
+	archive: Schema.Literals(["idle", "review", "pending", "accepted"]),
 	sendKey: Schema.NullOr(Submission),
 	interruptKey: Schema.NullOr(Submission),
 	answers: Schema.Record(Schema.String, Answer),
@@ -458,12 +463,20 @@ export const SessionDetail = Html.component({
 						write(SessionWrite.Interrupt({ key: interruptKey.key })),
 					)
 				}
-				case "Archive":
+				case "ReviewArchive":
 					return session === undefined || session.archived_at !== null || model.archive !== "idle"
 						? model
-						: $.evolve({ archive: "pending", archiveError: null }).run(
-								write(SessionWrite.Archive()),
+						: $.evolve({ archive: "review", archiveError: null })
+				case "CancelArchive":
+					return model.archive === "review"
+						? $.evolve({ archive: "idle" }).run(
+								HtmlCommand.focus(ArchiveTrigger, () => Component.noop),
 							)
+						: model
+				case "ConfirmArchive":
+					return session === undefined || session.archived_at !== null || model.archive !== "review"
+						? model
+						: $.evolve({ archive: "pending" }).run(write(SessionWrite.Archive()))
 				case "CheckArchive":
 					return $.run(refresh)
 				case "EditAnswer":
@@ -601,6 +614,7 @@ export const SessionDetail = Html.component({
 			const events = transcriptEvents(history?.items.toReversed() ?? [], model.tail)
 			const { fold, waiting, unseen } = sessionCallsOf(events)
 			const archived = session.archived_at !== null
+			const reviewingArchive = model.archive === "review" || model.archive === "pending"
 			const open = !archived && session.status !== "terminated"
 			const historyError = errorOf(h.queries.history)
 			const more = history?.more
@@ -692,11 +706,27 @@ export const SessionDetail = Html.component({
 						archived
 							? null
 							: Button(h, { variant: "ghost", size: "sm" })
+									.ref(ArchiveTrigger)
+									.attrs({
+										"aria-expanded": String(reviewingArchive),
+										"aria-controls": reviewingArchive ? archiveConfirmationId : undefined,
+									})
 									.disabled(model.archive !== "idle")
-									.on("click", Message.Archive())
+									.on("click", Message.ReviewArchive())
 									.children("Archive"),
 					],
 				}),
+				!archived && reviewingArchive
+					? ConfirmAction(h, {
+							id: archiveConfirmationId,
+							label: model.archive === "pending" ? "Archiving…" : "Archive session",
+							description:
+								"Archiving stops any unfinished turn. You can still open this transcript and its saved files from Session history.",
+							pending: model.archive === "pending",
+							confirm: Message.ConfirmArchive(),
+							cancel: Message.CancelArchive(),
+						})
+					: null,
 				review !== undefined && history !== undefined && (!open || !waiting.has(review))
 					? Callout(h, "info", ["This tool request is no longer pending."])
 					: null,
