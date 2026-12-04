@@ -43,6 +43,7 @@ const suite = {
 	automationRunHistoryBrowser: "apps/app/test/browser-automation-run-history.test.ts",
 	automationRunFilesBrowser: "apps/app/test/browser-automation-run-files.test.ts",
 	automationPreviewBrowser: "apps/app/test/browser-automation-preview.test.ts",
+	automationExportBrowser: "apps/app/test/browser-automation-export.test.ts",
 	automationWorkflowBrowser: "apps/app/test/browser-automation-workflow.test.ts",
 	workflowApprovalsBrowser: "apps/app/test/browser-workflow-approvals.test.ts",
 	automationWorkflowTools: "apps/api/test/workerd/WorkflowTools.workerd.ts",
@@ -2218,6 +2219,18 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		boundary:
 			"Chrome selects the Environment, authors the mounts and tool policy, follows the run, submits the tool result, and opens the saved file preview. Workerd executes the setup script and independent API reads confirm the saved Memory and Artifact.",
+	},
+	{
+		id: "browser-automation-export",
+		group: "browser",
+		file: suite.automationExportBrowser,
+		usesPackageCandidates: true,
+		promise:
+			"Download a saved Automation and use the CLI to preview and apply a YAML edit to that same Automation",
+		surfaces: ["ui", "cli", "yaml"],
+		boundary:
+			"Chrome downloads the project and shows the dry-run command. The installed CLI reads the downloaded lock and YAML, reports unchanged, previews a name edit without writing, and applies it once. An independent API read confirms the original identity, workflow graph, pinned Agent, Environment, and task.",
+		notApplicable: "Project export and reapply are a dashboard download and CLI authoring workflow",
 	},
 	{
 		id: "browser-automation-requested-result",

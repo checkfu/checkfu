@@ -115,6 +115,10 @@ export const installCodingClients = async () => {
 					body?: unknown,
 					options?: Parameters<typeof runCli>[2],
 				): Promise<T> => JSON.parse(await runCli(args, body, options)) as T
+				const applyProject = (cwd: string, mode: "--dry-run" | "--yes") =>
+					cli<
+						ReadonlyArray<{ readonly file: string; readonly action: string; readonly id?: string }>
+					>(["apply", ".", mode], undefined, { cwd })
 				const sdk = async <T>(operation: string, body: unknown): Promise<T> => {
 					const child = execute(process.execPath, [bridge, baseUrl, TEST_API_KEY, operation], {
 						cwd: consumer,
@@ -253,6 +257,7 @@ export const installCodingClients = async () => {
 				}
 				return {
 					sdk: sdkDriver,
+					applyProject,
 					spendLimit: (surface: "sdk" | "cli" | "yaml") => ({
 						create: (limit: number) => {
 							const body = { agent, environment_id, model_spend_limit_micro_usd: limit }
@@ -475,39 +480,29 @@ export const installCodingClients = async () => {
 							await writeFile(join(agents, "override.yaml"), stringify(nodeAgent.definition))
 						}
 						await writeFile(file, stringify(authored))
-						const apply = <T>(flags: ReadonlyArray<string>) =>
-							cli<T>(["apply", ".", ...flags], undefined, { cwd: project })
-						const preview = await apply<ReadonlyArray<{ readonly action: string }>>(["--dry-run"])
+						const preview = await applyProject(project, "--dry-run")
 						expect(preview.map(({ action }) => action)).toEqual(expectedActions)
-						const applied = await apply<
-							ReadonlyArray<{ readonly file: string; readonly action: string; readonly id: string }>
-						>(["--yes"])
+						const applied = await applyProject(project, "--yes")
 						expect(applied.map(({ action }) => action)).toEqual(expectedActions)
 						const id = applied.find(({ file }) => file === "./automations/connected.yaml")?.id
 						expect(id).toMatch(/^auto_/u)
 						if (id === undefined) {
 							throw new Error("The applied automation has no ID")
 						}
-						expect(
-							(await apply<ReadonlyArray<{ readonly action: string }>>(["--yes"])).map(
-								({ action }) => action,
-							),
-						).toEqual(expectedActions.map(() => "unchanged"))
+						expect((await applyProject(project, "--yes")).map(({ action }) => action)).toEqual(
+							expectedActions.map(() => "unchanged"),
+						)
 						return {
 							id,
 							nodeAgentId: applied.find(({ file }) => file === "./agents/override.yaml")?.id,
 							updateContext: async (change: Parameters<typeof automationContextEdit>[0]) => {
 								const changed = { action: "update", id }
 								await writeFile(file, stringify({ ...authored, ...automationContextEdit(change) }))
-								const preview = await apply<ReadonlyArray<{ readonly action: string }>>([
-									"--dry-run",
-								])
+								const preview = await applyProject(project, "--dry-run")
 								expect(preview.map(({ action }) => action)).toEqual(
 									nodeAgent === undefined ? ["update"] : ["unchanged", "update"],
 								)
-								const applied = await apply<
-									ReadonlyArray<{ readonly action: string; readonly id: string }>
-								>(["--yes"])
+								const applied = await applyProject(project, "--yes")
 								expect(applied).toMatchObject(
 									nodeAgent === undefined ? [changed] : [{ action: "unchanged" }, changed],
 								)
