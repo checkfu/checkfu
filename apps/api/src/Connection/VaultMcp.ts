@@ -5,6 +5,7 @@ import {
 	MCP_CREDENTIAL_EMPTY,
 	MCP_CREDENTIAL_ENDED,
 	mcpCallScope,
+	unconfirmedMcp,
 } from "@checkfu/cloudflare-harnesses/mcp"
 import type {
 	McpCallOutcome,
@@ -131,8 +132,12 @@ export const makeVaultMcp = (
 								{ url, exit },
 								scope,
 							)
-			} catch (error) {
-				outcome = { ok: false, message: `The MCP server request failed: ${String(error)}` }
+			} catch {
+				const failure = {
+					ok: false as const,
+					message: "The MCP server request could not be completed.",
+				}
+				outcome = scope.dispatch.attempted ? unconfirmedMcp(failure) : failure
 			}
 			const held = custody.read(credentialId)
 			return scrubValue([...scope.sent, ...(held === null ? [] : [held.token])])(outcome)

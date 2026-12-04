@@ -388,7 +388,11 @@ const scriptedOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction 
 	if (call !== undefined) {
 		const tool = request.toolNames.find((name) => (codex ? aliasOf(name) : name) === call.tool)
 		if (tool === undefined && !codex && request.toolNames.includes("tool_search")) {
-			return { kind: "tool_call", name: "tool_search", arguments: { query: "echo" } }
+			return {
+				kind: "tool_call",
+				name: "tool_search",
+				arguments: { query: call.tool.split("__").at(-1) ?? call.tool },
+			}
 		}
 		if (tool !== undefined) {
 			const outputs = codex ? codexToolOutputs(request) : request.toolOutputs.slice(1)
@@ -407,25 +411,39 @@ const restartedApprovalInput = (harness: string) =>
 		? `${"x".repeat(10_000)}:${harness}:tail`
 		: harness
 
-const restartedApprovalCases = AGENT_HARNESSES.filter((harness) => harness !== "custom").map(
-	(harness) => {
-		const text = restartedApprovalInput(harness)
-		return {
-			prompt: restartedApprovalPrompt(harness),
-			tool: restartedApprovalTool,
-			id: restartedApprovalCall,
-			input: { text },
-			reply: (answer: string) => {
-				if (/archived or deleted|authorization has changed/u.test(answer)) {
-					return "Connection unavailable."
-				}
-				return answer.includes(`echo:${text}`)
-					? `Approved echo:${harness}`
-					: "Incomplete tool result."
-			},
-		}
-	},
-)
+const lostReplyHarnesses = ["pi", "deepseek"] as const
+const lostReplyPrompt = (harness: (typeof lostReplyHarnesses)[number]) =>
+	`Create a delivery issue after confirmation using ${harness}.`
+const lostReplyCases = lostReplyHarnesses.map((harness) => ({
+	prompt: lostReplyPrompt(harness),
+	tool: "mcp__dispatch__create_issue",
+	id: "toolu_issue_reply_loss",
+	input: { title: harness === "pi" ? "Recheck today's delivery" : "Recheck tomorrow's delivery" },
+	reply: (answer: string) =>
+		answer.includes("Check the provider before retrying.")
+			? "I will check whether the issue was created."
+			: "Tool response received.",
+}))
+
+const echoApprovals = AGENT_HARNESSES.filter((harness) => harness !== "custom").map((harness) => {
+	const text = restartedApprovalInput(harness)
+	return {
+		prompt: restartedApprovalPrompt(harness),
+		tool: restartedApprovalTool,
+		id: restartedApprovalCall,
+		input: { text },
+		reply: (answer: string) => {
+			if (/archived or deleted|authorization has changed/u.test(answer)) {
+				return "Connection unavailable."
+			}
+			return answer.includes(`echo:${text}`)
+				? `Approved echo:${harness}`
+				: "Incomplete tool result."
+		},
+	}
+})
+
+const restartedApprovalCases = [...echoApprovals, ...lostReplyCases]
 
 const orderPrompt = "Fetch test order 42."
 const approvalPrompt = "Ask before loading the order."
@@ -4086,12 +4104,13 @@ it(
 const parkRestartApproval = async (
 	harness: (typeof AGENT_HARNESSES)[number],
 	sessionId: string,
+	tool = { server: "restart", name: "echo", prompt: restartedApprovalPrompt(harness) },
 ) => {
 	const { apiJson, listAllEvents } = helpers()
 	const path = `/v1/sessions/${sessionId}/events`
 	const sent = await apiJson(path, {
 		method: "POST",
-		body: { events: [userMessage(restartedApprovalPrompt(harness))] },
+		body: { events: [userMessage(tool.prompt)] },
 	})
 	expect(sent.status).toBe(200)
 	const events = await vi.waitFor(
@@ -4103,11 +4122,11 @@ const parkRestartApproval = async (
 		},
 		{ timeout: 45_000, interval: 150 },
 	)
-	const call = events.find(({ type, name }) => type === "agent.mcp_tool_use" && name === "echo")
+	const call = events.find(({ type, name }) => type === "agent.mcp_tool_use" && name === tool.name)
 	if (call?.tool_use_id === undefined) {
 		throw new Error(`The ${harness} output has no pending approval.`)
 	}
-	expect(call.mcp_server_name).toBe("restart")
+	expect(call.mcp_server_name).toBe(tool.server)
 	expect(events.findLast(({ type }) => type === "session.status_idle")?.stop_reason).toEqual({
 		type: "requires_action",
 		event_ids: [call.id],
@@ -4242,6 +4261,123 @@ const replayRestartApproval = async (approval: ParkedRestartApproval) => {
 	expect(events.filter(({ type }) => type === "session.error")).toEqual([])
 	return events.filter(({ type }) => type === "agent.mcp_tool_result")
 }
+
+it(
+	"records and replays a lost MCP reply without repeating the provider write",
+	{ tags: ["acceptance", "unconfirmed-mcp-outcomes"], timeout: 360_000 },
+	async ({ signal, task }) => {
+		const token = `fixture-lost-reply-${crypto.randomUUID()}`
+		const issues: Array<string> = []
+		const mcp = await startFakeMcpServer(null, {
+			modern: true,
+			createIssue: async (title) => issues.push(title),
+			failToolReply: { name: "create_issue", kind: "disconnect" },
+		})
+		try {
+			const { createResource, apiJson } = helpers()
+			const environment = await createResource("/v1/environments", { name: "Delivery operations" })
+			const vault = await createResource("/v1/vaults", { display_name: "Delivery account" })
+			const credentialPath = `/v1/vaults/${vault.id}/credentials`
+			const credential = await createResource(credentialPath, {
+				auth: {
+					type: "static_secret",
+					scope: { match: "exact", targets: [mcp.url] },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					token,
+				},
+			})
+			const park = async (harness: (typeof lostReplyHarnesses)[number], bound: boolean) => {
+				const agent = await createResource("/v1/agents", {
+					name: "Delivery approval",
+					harness,
+					model: productModels[harness],
+					mcp_servers: [{ type: "url", name: "dispatch", url: mcp.url }],
+					tools: [
+						{
+							type: "mcp_toolset",
+							mcp_server_name: "dispatch",
+							default_config: { permission_policy: { type: "always_ask" } },
+						},
+					],
+				})
+				const session = await createResource("/v1/sessions", {
+					agent: agent.id,
+					environment_id: environment.id,
+					...(bound
+						? {
+								vault_ids: [vault.id],
+								mcp_server_credentials: [
+									{ mcp_server_name: "dispatch", credential_id: credential.id },
+								],
+							}
+						: {}),
+				})
+				return parkRestartApproval(harness, session.id, {
+					server: "dispatch",
+					name: "create_issue",
+					prompt: lostReplyPrompt(harness),
+				})
+			}
+			const direct = await park("pi", false)
+			const bound = await park("deepseek", true)
+			const revoked = await park("deepseek", true)
+			expect(issues).toEqual([])
+
+			handoffClients ??= await installCodingClients()
+			Object.assign(task.meta, { candidateIntegrity: handoffClients.candidateIntegrity })
+			const installed = await handoffClients.connect(worker.baseUrl, "", environment.id, signal)
+			const results = new Map<string, Awaited<ReturnType<typeof replayRestartApproval>>>()
+			for (const call of [direct, bound]) {
+				const events = await replayRestartApproval(call)
+				results.set(call.sessionId, events)
+				expect(events).toMatchObject([
+					{
+						tool_use_id: call.action,
+						is_error: true,
+						unconfirmed: true,
+					},
+				])
+				expect(events[0]?.content?.[0]?.text).toContain("Check the provider before retrying.")
+				for (const surface of ["sdk", "cli"] as const) {
+					const page = await installed.listMcpResults(surface, call.sessionId)
+					expect(page.data).toMatchObject([
+						{
+							tool_use_id: call.action,
+							is_error: true,
+							unconfirmed: true,
+						},
+					])
+				}
+			}
+			expect(issues).toEqual(lostReplyCases.map(({ input }) => input.title))
+			expect(mcp.calls.map(({ token }) => token)).toEqual([undefined, token])
+			expect(
+				(await apiJson(`${credentialPath}/${credential.id}/archive`, { method: "POST" })).status,
+			).toBe(200)
+			const sent = mcp.tokens.length
+
+			const stage = worker.stage
+			await worker.halt()
+			worker = await startHarnesses(stage)
+			for (const call of [direct, bound]) {
+				expect(await replayRestartApproval(call)).toEqual(results.get(call.sessionId))
+			}
+			const refusal = await replayRestartApproval(revoked)
+			expect(refusal).toMatchObject([
+				{
+					tool_use_id: revoked.action,
+					is_error: true,
+				},
+			])
+			expect(refusal[0]).not.toHaveProperty("unconfirmed")
+			expect(refusal[0]?.content?.[0]?.text).toContain("archived or deleted")
+			expect(issues).toEqual(lostReplyCases.map(({ input }) => input.title))
+			expect(mcp.tokens).toHaveLength(sent)
+		} finally {
+			await mcp.close()
+		}
+	},
+)
 
 describe("credentialed approvals across a Worker restart", () => {
 	const retainedToken = `fixture-retained-${crypto.randomUUID()}`

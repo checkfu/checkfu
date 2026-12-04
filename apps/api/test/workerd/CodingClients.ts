@@ -319,6 +319,17 @@ export const installCodingClients = async () => {
 									body,
 									{ yaml: surface === "yaml" },
 								),
+					listMcpResults: (surface: "sdk" | "cli", id: string) =>
+						surface === "sdk"
+							? sdk<typeof ListSessionEventsResponse.Encoded>("listMcpResults", { id })
+							: cli<typeof ListSessionEventsResponse.Encoded>([
+									"sessions:events",
+									"list",
+									"--session-id",
+									id,
+									"--type",
+									"agent.mcp_tool_result",
+								]),
 					searchSessionsFromSdk: (query: SessionTitleQuery) =>
 						sdk<ReadonlyArray<SessionPage["data"][number]>>("searchSessions", query),
 					inspectSkillFromSdk: (id: string, version?: number) =>

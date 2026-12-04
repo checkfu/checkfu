@@ -10,6 +10,7 @@ import { Command, Component, Query, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Effect, Schema, Stream } from "effect"
 import { apiRequest } from "../api.ts"
+import type { EventPage } from "../api.ts"
 import { firingLabel } from "../automation-labels.ts"
 import {
 	automationPath,
@@ -52,6 +53,7 @@ const SessionActivity = Schema.Struct({
 	seq: Schema.Int,
 	status: SessionStatus,
 	captureTurn: Schema.Int,
+	settledTurn: Schema.optionalKey(Schema.Int),
 	issue: Schema.optionalKey(Schema.Struct({ turn: Schema.Int, reason: Schema.String })),
 })
 const SessionUpdate = Schema.Struct({ ...SessionKey, activity: SessionActivity })
@@ -94,6 +96,7 @@ const activityOf = (
 				seq: event.seq,
 				status: reason === "requires_action" ? "waiting" : "idle",
 				captureTurn: captureTurnOf(event) ?? 0,
+				settledTurn: event.turn,
 				...(issue === null ? {} : { issue: { turn: event.turn, reason: issue } }),
 			}
 		}
@@ -114,6 +117,68 @@ const followRunSession = (sessionId: string, after: number) =>
 			),
 		),
 	).pipe(Stream.map((activity) => Message.SessionUpdated({ update: { sessionId, activity } })))
+
+const latestActivity = (
+	sessionId: string | null | undefined,
+	snapshot: typeof SessionActivity.Type | undefined,
+	live: typeof SessionUpdate.Type | null,
+) =>
+	live !== null && live.sessionId === sessionId && live.activity.seq > (snapshot?.seq ?? 0)
+		? live.activity
+		: snapshot
+
+const hasUnconfirmedOutcome = async (
+	sessionId: string,
+	settled: { readonly seq: number; readonly turn: number },
+	signal: AbortSignal,
+): Promise<boolean> => {
+	let page: string | null = null
+	do {
+		const result: EventPage = await apiRequest("sessions.events.list", {
+			path: { session_id: sessionId },
+			query: {
+				...(page === null ? {} : { page }),
+				order: "desc",
+				types: ["session.status_idle", "agent.mcp_tool_result", "agent.tool_result"],
+			},
+			signal,
+		})
+		for (const event of result.data) {
+			if (event.seq >= settled.seq) {
+				continue
+			}
+			if (event.type === "session.status_idle") {
+				if (event.turn < settled.turn) {
+					return false
+				}
+			} else if (
+				(event.type === "agent.mcp_tool_result" || event.type === "agent.tool_result") &&
+				event.unconfirmed === true
+			) {
+				return true
+			}
+		}
+		page = result.next_page
+	} while (page !== null)
+	return false
+}
+
+class ReadRunToolOutcome extends Query.Service<ReadRunToolOutcome>()(
+	"dashboard/ReadRunToolOutcome",
+	{
+		args: { ...SessionKey, seq: Schema.Int, turn: Schema.Int },
+		success: Schema.Boolean,
+		error: CollectionError,
+		staleTime: 0,
+	},
+) {
+	static readonly layer = this.toLayer((args) =>
+		Effect.tryPromise({
+			try: (signal) => hasUnconfirmedOutcome(args.sessionId, args, signal),
+			catch: collectionError,
+		}),
+	)
+}
 
 class ReadRunSessionStatus extends Query.Service<ReadRunSessionStatus>()(
 	"dashboard/ReadRunSessionStatus",
@@ -195,6 +260,17 @@ export const AutomationRun = Html.component({
 			},
 			dropPrevious: true,
 		},
+		toolOutcome: {
+			query: ReadRunToolOutcome,
+			args: ({ model, queries }) => {
+				const sessionId = valueOf(queries.run)?.session_id
+				const activity = latestActivity(sessionId, valueOf(queries.sessionStatus), model.live)
+				return sessionId != null && activity?.settledTurn !== undefined
+					? { sessionId, seq: activity.seq, turn: activity.settledTurn }
+					: undefined
+			},
+			dropPrevious: true,
+		},
 		agent: {
 			query: GetAgent,
 			args: ({ queries }) => valueOf(queries.run)?.agent,
@@ -241,13 +317,7 @@ export const AutomationRun = Html.component({
 			const automation = valueOf(h.queries.automation)
 			const run = valueOf(h.queries.run)
 			const agent = valueOf(h.queries.agent)
-			const snapshot = valueOf(h.queries.sessionStatus)
-			const activity =
-				live !== null &&
-				live.sessionId === run?.session_id &&
-				live.activity.seq > (snapshot?.seq ?? 0)
-					? live.activity
-					: snapshot
+			const activity = latestActivity(run?.session_id, valueOf(h.queries.sessionStatus), live)
 			const issue = activity?.issue
 			const status = activity?.status
 			const statusError = errorOf(h.queries.sessionStatus)
@@ -315,6 +385,11 @@ export const AutomationRun = Html.component({
 								])
 						: h.section.attrs({ "aria-label": "Run details", ...sx(styles.stack) }).children(
 								run.error === null ? null : Callout(h, "error", [run.error.message]),
+								valueOf(h.queries.toolOutcome) === true
+									? Callout(h, "info", [
+											"A tool outcome is unconfirmed. Check the provider before rerunning.",
+										])
+									: null,
 								DescriptionList(h, [
 									...Description(
 										h,
@@ -403,6 +478,7 @@ export const AutomationRun = Html.component({
 			GetAgent.layer,
 			ReloadRun.layer,
 			ReadRunSessionStatus.layer,
+			ReadRunToolOutcome.layer,
 			RefreshStatus.layer,
 		]),
 	)

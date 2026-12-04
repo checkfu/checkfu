@@ -72276,6 +72276,11 @@
 							"rejected": {
 								"type": "string",
 								"enum": ["unavailable", "invalid_arguments", "blocked"]
+							},
+							"unconfirmed": {
+								"type": "boolean",
+								"enum": [true],
+								"description": "The remote operation may have taken effect. Check provider state before retrying."
 							}
 						},
 						"required": [
@@ -72422,6 +72427,11 @@
 							"rejected": {
 								"type": "string",
 								"enum": ["unavailable", "invalid_arguments", "blocked"]
+							},
+							"unconfirmed": {
+								"type": "boolean",
+								"enum": [true],
+								"description": "The remote operation may have taken effect. Check provider state before retrying."
 							},
 							"mcp_tool_use_id": {
 								"type": "string",
