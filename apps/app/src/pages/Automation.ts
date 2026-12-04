@@ -37,6 +37,7 @@ import {
 	ListAutomationRuns,
 	ReloadAutomation,
 	ReloadAutomationRuns,
+	ReloadRequestedRun,
 } from "../effect-ui/AutomationReads.ts"
 import { actionLink, CatalogChanged, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
@@ -110,6 +111,7 @@ const Message = UiSchema.TaggedEnum({
 	Link: { href: Schema.String },
 	Retry: {},
 	RefreshRuns: {},
+	PollRequestedRun: {},
 	FilterRuns: { filter: RunHistoryFilter },
 	MoreRuns: {},
 	Edit: {},
@@ -362,32 +364,52 @@ export const Automation = Html.component({
 			runReceipt: null,
 		}),
 
-		subscriptions: ({ props, model, queries }) => [
-			model.runReceipt !== null &&
-				model.edit === null &&
-				errorOf(queries.runs)?.signedOut !== true &&
-				errorOf(queries.requested)?.signedOut !== true &&
+		subscriptions: ({ props, model, queries }) => {
+			const receipt = model.runReceipt
+			const problem = errorOf(queries.requested)
+			if (
+				receipt === null ||
+				model.edit !== null ||
+				errorOf(queries.runs)?.signedOut === true ||
+				problem?.signedOut === true ||
+				problem?.message === AUTOMATION_SCOPE_CHANGED
+			) {
+				return []
+			}
+			const requested = valueOf(queries.requested)
+			const firstTurn = requested?.first_turn?.status
+			const key = [props.id, receipt.run, receipt.scope]
+			return [
 				// The exact receipt can be available before the run appears in the list.
-				(valueOf(queries.requested) === undefined ||
+				(requested === undefined ||
 					(readRunHistoryFilter(props.runs) === "all" &&
-						valueOf(queries.runs)?.items.some(({ run }) => run === model.runReceipt?.run) !==
-							true)) &&
-				Subscription.make("automation-run-visibility", [props.id, model.runReceipt.run], () =>
-					Stream.fromIterable([500, 1000, 2000, 4000, 8000]).pipe(
-						Stream.mapEffect((delay) => Effect.sleep(delay).pipe(Effect.as(Message.RefreshRuns()))),
+						valueOf(queries.runs)?.items.some(({ run }) => run === receipt.run) !== true)) &&
+					Subscription.make("automation-run-visibility", key, () =>
+						Stream.fromIterable([500, 1000, 2000, 4000, 8000]).pipe(
+							Stream.mapEffect((delay) =>
+								Effect.sleep(delay).pipe(Effect.as(Message.RefreshRuns())),
+							),
+						),
 					),
-				),
-		],
+				requested?.status === "started" &&
+					(firstTurn === undefined || firstTurn === "running" || firstTurn === "requires_action") &&
+					Subscription.make("automation-requested-run-result", key, () =>
+						Stream.tick("4 seconds").pipe(Stream.drop(1), Stream.as(Message.PollRequestedRun())),
+					),
+			]
+		},
 		update: {
 			Link: ($, { href }) => $.run(Navigate.make({ href })),
 			Retry: ($) => $.run(ReloadAutomation.make({ id: $.props.id })),
-			RefreshRuns: ($) => {
-				const receipt =
-					errorOf($.queries.requested) !== undefined || valueOf($.queries.requested) === undefined
-						? $.model.runReceipt
-						: null
-				return $.run(ReloadAutomationRuns.make({ id: $.props.id, ...(receipt ?? {}) }))
-			},
+			RefreshRuns: ($) =>
+				$.run(ReloadAutomationRuns.make({ id: $.props.id, ...($.model.runReceipt ?? {}) })),
+			PollRequestedRun: ($) =>
+				$.model.runReceipt === null ||
+				$.model.edit !== null ||
+				$.queries.requested.waiting ||
+				document.visibilityState === "hidden"
+					? $.model
+					: $.run(ReloadRequestedRun.make({ id: $.props.id, ...$.model.runReceipt })),
 			FilterRuns: ($, { filter }) =>
 				$.run(Navigate.make({ href: automationPath($.props.id, filter) })),
 			MoreRuns: ($) => $.loadMore("runs"),
@@ -562,6 +584,8 @@ export const Automation = Html.component({
 			}
 			const runs = valueOf(h.queries.runs)
 			const runError = errorOf(h.queries.runs)
+			const requestProblem = errorOf(h.queries.requested)
+			const requested = requestProblem === undefined ? valueOf(h.queries.requested) : undefined
 			const filter = readRunHistoryFilter(h.props.runs)
 			const renderRuns = (zone: string) =>
 				h.section.attrs({ "aria-label": "Runs", ...sx(styles.panel) }).children(
@@ -618,7 +642,13 @@ export const Automation = Html.component({
 										key: "status",
 										heading: "Result",
 										cell: (run) => {
-											const [label, color] = runResult(run)
+											const latest =
+												requested?.run === run.run &&
+												requested.session_id === run.session_id &&
+												(requested.first_turn?.event_seq ?? 0) > (run.first_turn?.event_seq ?? 0)
+													? requested
+													: run
+											const [label, color] = runResult(latest)
 											return Chip(h, label, color)
 										},
 									},
@@ -679,8 +709,7 @@ export const Automation = Html.component({
 			const queued = model.runReceipt?.run
 			const endpoint = hrefWith("/integrations", { automation: automation.id })
 			const showRequestedRun = queued !== undefined && model.edit === null
-			const requestProblem = errorOf(h.queries.requested)
-			const requested = requestProblem === undefined ? valueOf(h.queries.requested) : undefined
+			const requestedResult = requested === undefined ? undefined : runResult(requested)
 			const sessionPath =
 				requested?.status === "started" && requested.session_id !== null
 					? automationRunSessionPath(requested.session_id, automation.id, requested.run, filter)
@@ -738,12 +767,16 @@ export const Automation = Html.component({
 									.children(
 										h.span
 											.attr("role", requested?.status === "failed" ? undefined : "status")
+											.attrs(sx(styles.row))
 											.children(
 												requested === undefined
 													? `Run #${queued} is queued.`
 													: requested.status === "failed"
 														? `Run #${queued} failed to start. ${requested.error?.message ?? ""}`
-														: `Run #${queued} opened a session.`,
+														: `Run #${queued}`,
+												requested?.status === "started" && requestedResult !== undefined
+													? Chip(h, requestedResult[0], requestedResult[1])
+													: null,
 											),
 										sessionPath === null
 											? null
@@ -886,6 +919,7 @@ export const Automation = Html.component({
 			GetAgent.layer,
 			GetWorkspaceEnvironment.layer,
 			ReloadAutomationRuns.layer,
+			ReloadRequestedRun.layer,
 			RunAutomation.layer,
 			ApplyAction.layer,
 			CheckAction.layer,
