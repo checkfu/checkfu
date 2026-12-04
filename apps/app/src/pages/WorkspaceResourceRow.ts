@@ -22,6 +22,7 @@ import {
 	ResourceRow,
 } from "../effect-ui/WorkspaceData.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { editRepositoryUrl } from "../repository-url-edit.ts"
 import { checkoutError, repositoryUrlOf } from "../session-resources.ts"
 import { namedOptions } from "./WorkspaceSelections.ts"
 
@@ -217,15 +218,23 @@ function resourceFields<M>(
 	if (draft.type === "github_repository") {
 		const mount = draft.mountPath.trim()
 		return [
-			text(h, `${id}-url`, "Repository URL", draft.url, (url) => change({ ...draft, url }), {
-				required: true,
-				type: "url",
-				placeholder: "https://github.com/owner/repo",
-				error:
-					draft.url.trim() === "" || isRepositoryUrl(repositoryUrlOf(draft.url))
-						? undefined
-						: "Enter the GitHub repository’s HTTPS URL. Choose a branch under Checkout.",
-			}),
+			text(
+				h,
+				`${id}-url`,
+				"Repository URL",
+				draft.url,
+				(url) => change({ ...draft, ...editRepositoryUrl(draft, url) }),
+				{
+					required: true,
+					type: "url",
+					placeholder: "https://github.com/owner/repo",
+					description: "Paste a repository URL, a full commit link, or a file permalink.",
+					error:
+						draft.url.trim() === "" || isRepositoryUrl(repositoryUrlOf(draft.url))
+							? undefined
+							: "Enter the GitHub repository’s HTTPS URL. Choose a branch under Checkout.",
+				},
+			),
 			tokens
 				? text(
 						h,
@@ -235,7 +244,7 @@ function resourceFields<M>(
 						(token) => change({ ...draft, token }),
 						{
 							type: "password",
-							description: "Only needed for private repositories.",
+							description: "Private repositories need a token. Changing repositories clears it.",
 						},
 					)
 				: h.p

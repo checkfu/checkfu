@@ -24,21 +24,38 @@ it.skipIf(!required && !chrome)(
 	{ tags: ["acceptance", "harness-automation-handoff-ui"], timeout: 420_000 },
 	async ({ signal }) => {
 		assert.ok(chrome)
-		const provider = await startScriptedMessagesServer(({ body }) =>
-			body.includes(productJourneyPrompt)
-				? productModelAnswer(body)
-				: { status: 400, error: { type: "invalid_request_error", message: "Unexpected task." } },
-		)
+		let provider: Awaited<ReturnType<typeof startScriptedMessagesServer>> | undefined
 		let github: Awaited<ReturnType<typeof startFakeGitHubServer>> | undefined
 		let mcp: Awaited<ReturnType<typeof startHandoffMcpServer>> | undefined
 		try {
 			github = await startFakeGitHubServer([
 				{ name: productJourneyRepo, files: { "notes.txt": productJourneyRepoText } },
 			])
+			const pinnedCommit = github.git(productJourneyRepo, "rev-parse", "main").trim()
+			const emptyTree = github.git(productJourneyRepo, "mktree").trim()
+			const newHead = github
+				.git(
+					productJourneyRepo,
+					"commit-tree",
+					emptyTree,
+					"-p",
+					pinnedCommit,
+					"-m",
+					"Remove the notes on the default branch",
+				)
+				.trim()
+			github.git(productJourneyRepo, "update-ref", "refs/heads/main", newHead, pinnedCommit)
+			const started = await startScriptedMessagesServer(({ body }) =>
+				body.includes(productJourneyPrompt)
+					? productModelAnswer(body, false, productJourneyPrompt, `commit ${pinnedCommit}`)
+					: { status: 400, error: { type: "invalid_request_error", message: "Unexpected task." } },
+			)
+			provider = started
+			const checkout = { type: "commit", sha: pinnedCommit }
 			const tools = await startHandoffMcpServer()
 			mcp = tools
-			const worker = await startAlchemyDev(provider.baseUrl, github.baseUrl, undefined, {
-				deepSeekBaseUrl: provider.baseUrl,
+			const worker = await startAlchemyDev(started.baseUrl, github.baseUrl, undefined, {
+				deepSeekBaseUrl: started.baseUrl,
 				signal,
 			})
 			const client = new Checkfu({ baseUrl: worker.baseUrl, apiKey: TEST_API_KEY })
@@ -154,7 +171,17 @@ it.skipIf(!required && !chrome)(
 										await field("Timezone", body.schedule.timezone)
 										await click("Resources and credentials")
 										await click("Repository")
-										await field("Repository URL", repository.url)
+										await field(
+											"Repository URL",
+											`${repository.url}/blob/${pinnedCommit}/notes.txt`,
+										)
+										await until(
+											() =>
+												evaluate<boolean>(
+													`(${selectorForLabel("Commit ID")})?.value === ${JSON.stringify(pinnedCommit)}`,
+												),
+											"the repository permalink’s exact commit",
+										)
 										await until(
 											() =>
 												evaluate<boolean>(`(() => {
@@ -188,6 +215,13 @@ it.skipIf(!required && !chrome)(
 										)
 										const saved = await client.automations.retrieve(id)
 										expect(
+											saved.resources.find(({ type }) => type === "github_repository"),
+										).toMatchObject({
+											url: repository.url,
+											access: "read_only",
+											checkout,
+										})
+										expect(
 											saved.resources.find((resource) => resource.type === "artifact"),
 											"the saved Automation Artifact mount",
 										).toMatchObject({ artifact_id: source.artifact_id, version: source.version })
@@ -209,6 +243,11 @@ it.skipIf(!required && !chrome)(
 										)
 									},
 									answer: async (session, body) => {
+										expect(
+											(await client.sessions.retrieve(session)).resources.find(
+												({ type }) => type === "github_repository",
+											),
+										).toMatchObject({ checkout, access: "read_only" })
 										const result = body.events.find(
 											(item) => item.type === "user.custom_tool_result",
 										)?.content[0]?.text
@@ -255,7 +294,7 @@ it.skipIf(!required && !chrome)(
 									),
 								"the exact artifact preview",
 							)
-							expect([...new Set(provider.calls.map(({ model }) => model))]).toEqual([model])
+							expect([...new Set(started.calls.map(({ model }) => model))]).toEqual([model])
 						}),
 					TEST_API_KEY,
 				)
@@ -264,7 +303,7 @@ it.skipIf(!required && !chrome)(
 				await worker.stop()
 			}
 		} finally {
-			await Promise.all([provider.close(), github?.close(), mcp?.close()])
+			await Promise.all([provider?.close(), github?.close(), mcp?.close()])
 		}
 	},
 )

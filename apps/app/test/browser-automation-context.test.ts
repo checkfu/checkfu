@@ -15,7 +15,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"creates and reruns a scheduled automation from Chrome with the saved file, memory and credential",
+	"starts a scheduled Automation with the selected saved File and verifies its context on rerun",
 	{
 		timeout: 300_000,
 		tags: [
@@ -138,15 +138,32 @@ it.skipIf(!required && !chrome)(
 											),
 										"the new vault in the vault listing",
 									)
-									await navigate("/automations/new")
-									await choose("Agent", agentId)
-									await choose("Environment", environmentId)
-									await click("Resources and credentials")
+									const alternate = "A different file with the same name."
+									const uploaded = await fetch(
+										worker.baseUrl + "/v1/files?" + new URLSearchParams({ filename }),
+										{
+											method: "POST",
+											headers: {
+												authorization: `Bearer ${TEST_API_KEY}`,
+												"content-type": "text/plain",
+											},
+											body: alternate,
+										},
+									)
+									expect(uploaded.status, await uploaded.clone().text()).toBe(201)
+									const { id: alternateId } = (await uploaded.json()) as { readonly id: string }
+									await send("Emulation.setDeviceMetricsOverride", {
+										width: 390,
+										height: 844,
+										deviceScaleFactor: 1,
+										mobile: false,
+									})
+									await navigate("/files")
 									const path = join(directory, filename)
 									await writeFile(path, source)
 									await until(
 										() => evaluate<boolean>("document.querySelector('input[type=file]') !== null"),
-										"the automation's file upload control",
+										"the Files library upload control",
 									)
 									const dom = await send("DOM.getDocument")
 									assert.ok(dom?.root)
@@ -156,15 +173,43 @@ it.skipIf(!required && !chrome)(
 									})
 									assert.ok(control?.nodeId)
 									await send("DOM.setFileInputFiles", { nodeId: control.nodeId, files: [path] })
-									await textVisible(filename + " · read-only")
 									const attached = await until(
 										async () =>
-											(await owner.files.list()).data.find((file) => file.filename === filename),
-										filename + " persisted",
+											(await owner.files.list()).data.find(
+												(file) => file.filename === filename && file.id !== alternateId,
+											),
+										filename + " persisted as a separate File",
 									)
+									await until(
+										() =>
+											evaluate<boolean>(`new URLSearchParams(location.search).get('file') === ${JSON.stringify(attached.id)} &&
+												document.querySelector('[aria-label="File details"] h2')?.textContent.trim() === ${JSON.stringify(filename)}`),
+										"the uploaded File selected in the details panel",
+									)
+									expect(Buffer.from(await owner.files.content(attached.id)).toString()).toBe(
+										source,
+									)
+									expect(Buffer.from(await owner.files.content(alternateId)).toString()).toBe(
+										alternate,
+									)
+									await until(
+										() =>
+											evaluate<boolean>(`[...document.querySelectorAll('[aria-label="File details"] a')].some(link => {
+												if (link.textContent.trim() !== "Use in new automation") return false
+												const { left, right, width } = link.getBoundingClientRect()
+												if (width === 0 || left < 0 || right > document.documentElement.clientWidth) return false
+												link.click()
+												return true
+											})`),
+										"Use in new automation from the selected File",
+									)
+									await textVisible(filename + " · read-only")
+									await send("Emulation.clearDeviceMetricsOverride")
+									await choose("Agent", agentId)
+									await choose("Environment", environmentId)
 									return attached.id
 								},
-								create: async ({ name, prompt, expression, memoryId, credentialId }) => {
+								create: async ({ name, prompt, expression, fileId, memoryId, credentialId }) => {
 									await fill("Name", name)
 									await fill("Message", prompt)
 									await click("On a schedule")
@@ -183,6 +228,10 @@ it.skipIf(!required && !chrome)(
 										"the automation saved from the form",
 									)
 									await textVisible("No runs yet.")
+									const saved = await owner.automations.retrieve(id)
+									expect(saved.resources.filter(({ type }) => type === "file")).toEqual([
+										expect.objectContaining({ type: "file", file_id: fileId }),
+									])
 									return id
 								},
 								edit: async (id, revision, { message, credentialId, vaultId }) => {

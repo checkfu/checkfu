@@ -121,6 +121,20 @@ it.skipIf(!required && !chrome)(
 										await send("Input.insertText", { text })
 									}
 								}
+								const pressTab = async () => {
+									await send("Input.dispatchKeyEvent", {
+										type: "keyDown",
+										key: "Tab",
+										code: "Tab",
+										windowsVirtualKeyCode: 9,
+									})
+									await send("Input.dispatchKeyEvent", {
+										type: "keyUp",
+										key: "Tab",
+										code: "Tab",
+										windowsVirtualKeyCode: 9,
+									})
+								}
 								const preview = () =>
 									evaluate<Array<{ at: string; label: string }>>(
 										`Array.from(document.querySelectorAll('[aria-label="Next scheduled times"] time'),
@@ -184,9 +198,40 @@ it.skipIf(!required && !chrome)(
 										`document.querySelector('#automation-expression, #automation-timezone, [aria-label="Matching time zones"], [aria-label="Next scheduled times"]') === null`,
 									),
 								).toBe(true)
+								await send("Emulation.setDeviceMetricsOverride", {
+									width: 390,
+									height: 844,
+									deviceScaleFactor: 1,
+									mobile: false,
+								})
 								await fill("Name", "Daily reading list")
-								await fill("Message", "Review the reading list.")
+								await pressTab()
+								expect(await evaluate<string>("document.activeElement.id")).toBe(
+									"automation-description",
+								)
+								await pressTab()
+								expect(await evaluate<string>("document.activeElement.id")).toBe(
+									"automation-message",
+								)
+								await send("Input.insertText", { text: "Review the reading list." })
+								await pressTab()
+								expect(await evaluate<string>("document.activeElement.textContent.trim()")).toBe(
+									"On demand",
+								)
+								await pressTab()
+								expect(await evaluate<string>("document.activeElement.textContent.trim()")).toBe(
+									"On a schedule",
+								)
+								expect(
+									await evaluate<boolean>(`(() => {
+										const message = document.querySelector('#automation-message').getBoundingClientRect()
+										const trigger = document.querySelector('[aria-label="Trigger"]').getBoundingClientRect()
+										const submit = document.querySelector('main form button[type="submit"]').getBoundingClientRect()
+										return window.scrollY === 0 && message.top >= 0 && message.bottom <= trigger.top && trigger.bottom <= submit.top
+									})()`),
+								).toBe(true)
 								await click("On a schedule")
+								await send("Emulation.clearDeviceMetricsOverride")
 								await fill("Schedule", "0 9 * * *")
 								await fill("Timezone", "Phoenix")
 								await until(
@@ -196,18 +241,7 @@ it.skipIf(!required && !chrome)(
 										),
 									"a city search to show the exact time zone",
 								)
-								await send("Input.dispatchKeyEvent", {
-									type: "keyDown",
-									key: "Tab",
-									code: "Tab",
-									windowsVirtualKeyCode: 9,
-								})
-								await send("Input.dispatchKeyEvent", {
-									type: "keyUp",
-									key: "Tab",
-									code: "Tab",
-									windowsVirtualKeyCode: 9,
-								})
+								await pressTab()
 								expect(await evaluate<string>("document.activeElement.textContent.trim()")).toBe(
 									"America/Phoenix",
 								)

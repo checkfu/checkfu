@@ -3,12 +3,13 @@ import { Schema } from "effect"
 
 const optionalText = Schema.optional(Schema.String)
 const optionalTextKey = Schema.optionalKey(Schema.String)
-export const artifactSetupSearch = {
+const artifactSetupSearch = {
 	artifact: optionalTextKey,
 	artifact_version: optionalTextKey,
 	artifact_use: optionalTextKey,
 }
 export type ArtifactSetupSearch = Schema.Struct<typeof artifactSetupSearch>["Type"]
+export const automationMountSearch = { ...artifactSetupSearch, file: optionalTextKey }
 const page = optionalText
 const catalogSearch = { page, include_archived: optionalTextKey }
 const runHistorySearch = { runs: optionalTextKey, page: optionalTextKey }
@@ -76,7 +77,7 @@ export const DashboardRoute = Route.union({
 		search: {
 			from_session: optionalTextKey,
 			source: optionalTextKey,
-			...artifactSetupSearch,
+			...automationMountSearch,
 		},
 	}),
 	Automation: Route.make("/automations/:id", {

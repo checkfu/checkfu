@@ -11,7 +11,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"corrects repository setup and saves pasted GitHub URLs in a Session and an Automation",
+	"corrects repository setup and preserves the intended branch, commit, and access",
 	{ timeout: 75_000, tags: ["acceptance", "browser-repository-setup"] },
 	async () => {
 		assert.ok(chrome)
@@ -141,6 +141,58 @@ it.skipIf(!required && !chrome)(
 								])
 								expect(writes("sessions")).toHaveLength(1)
 								expect(await writes("sessions")[0]?.json()).toMatchObject({ resources: [expected] })
+								await send("Page.navigate", { url: origin + "/sessions/new" })
+								await click("Repository")
+								const originalRepo = "https://github.com/example/private-notes"
+								const originalToken = "local-fixture-private-repository-token"
+								const firstCommit = "f".repeat(40)
+								const nextCommit = "0123456789".repeat(4)
+								await fill("Repository URL", originalRepo + ".git")
+								await fill("Repository access token", originalToken)
+								await fill("Repository URL", `${originalRepo}/blob/${firstCommit}/README.md#L2`)
+								await until(
+									() =>
+										evaluate<boolean>(`(${field("Repository URL")})?.value === ${JSON.stringify(originalRepo)} &&
+										(${field("Checkout")})?.value === "commit" &&
+										(${field("Commit ID")})?.value === ${JSON.stringify(firstCommit)}`),
+									"the full file permalink to select its precise commit",
+								)
+								expect(
+									await evaluate<boolean>(
+										`(${field("Repository access token")})?.value === ${JSON.stringify(originalToken)}`,
+									),
+								).toBe(true)
+								await fill("Repository URL", `${expected.url}/commit/${nextCommit}?diff=split`)
+								await until(
+									() =>
+										evaluate<boolean>(`(${field("Repository URL")})?.value === ${JSON.stringify(expected.url)} &&
+										(${field("Commit ID")})?.value === ${JSON.stringify(nextCommit)}`),
+									"the other repository’s commit with its own access",
+								)
+								expect(await evaluate<string>(`(${field("Repository access token")})?.value`)).toBe(
+									"",
+								)
+								const pinned = {
+									type: "github_repository",
+									url: expected.url,
+									checkout: { type: "commit", sha: nextCommit },
+								}
+								await click("Start session")
+								const pinnedSession = await until(
+									async () =>
+										(await owner.sessions.list()).data.find(({ id }) => id !== session.id),
+									"the Session from the commit link",
+								)
+								expect((await owner.sessions.retrieve(pinnedSession.id)).resources).toEqual([
+									expect.objectContaining(pinned),
+								])
+								expect(writes("sessions")).toHaveLength(2)
+								expect(await writes("sessions")[1]?.clone().json()).toMatchObject({
+									resources: [pinned],
+								})
+								expect((await writes("sessions")[1]?.text())?.includes("authorization_token")).toBe(
+									false,
+								)
 								await send("Page.navigate", { url: origin + "/automations/new" })
 								await fill("Name", "Review project")
 								await fill("Message", "Summarize pending changes.")

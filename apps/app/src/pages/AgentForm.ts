@@ -1,6 +1,6 @@
 import { AgentTestAccount, AgentTestAccounts, SessionTestAccounts } from "../agent-test-setup.ts"
 import { CatalogChanged, CollectionError, collectionError } from "../effect-ui/Collection.ts"
-import { AGENT_HARNESSES, isAgentHarness, normalizeAgentCreateBody } from "@checkfu/sdk/AgentInput"
+import { AGENT_HARNESSES, isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -8,22 +8,10 @@ import { Command, Component, Query, UiSchema } from "@effect/ui"
 import type { View } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import { Effect, Schema } from "effect"
-import {
-	ApiError,
-	errorMessage,
-	isAcceptedReceipt,
-	isSignedOut,
-	newIdempotencyKey,
-} from "../api.ts"
+import { errorMessage } from "../api.ts"
 import { draftOf, emptyDraft, hasProblems, problemsOf } from "../agent-draft.ts"
 import type { DraftProblems } from "../agent-draft.ts"
-import { loadAgentSource, readAgentSource } from "../agent-source.ts"
-import { agentStyles as styles, sourceStyles } from "../agent-styles.ts"
-import {
-	dashboardScopeChanged,
-	readDashboardScope,
-	scopedDashboardClient,
-} from "../dashboard-write-scope.ts"
+import { agentStyles as styles } from "../agent-styles.ts"
 import {
 	Agent,
 	AgentCredentials,
@@ -39,12 +27,18 @@ import { harnessLabels } from "../harness-labels.ts"
 import { AgentToolFields } from "./AgentToolFields.ts"
 import { ModeControl } from "./AgentSourceControls.ts"
 import { ModelCredentialField } from "./ModelCredentialField.ts"
+import { addProviderKey, focusProviderKey, providerKeySetup } from "./ProviderKeySetup.ts"
 
 const DraftReview = Component.lazy("AgentDraftReview", () =>
 	import("./AgentDraftReview.ts").then(({ AgentDraftReview }) => AgentDraftReview),
 )
 const SignIn = Component.lazy("AgentSignIn", () =>
 	import("./SignIn.ts").then(({ SignIn }) => SignIn),
+)
+const loadDefinitionEditor = () => import("./AgentDefinitionEditor.ts")
+const loadAgentWrite = () => import("../agent-form-write.ts")
+const DefinitionEditor = Component.lazy("AgentDefinitionEditor", () =>
+	loadDefinitionEditor().then(({ AgentDefinitionEditor }) => AgentDefinitionEditor),
 )
 
 const Source = Schema.Struct({
@@ -73,6 +67,8 @@ const Message = UiSchema.TaggedEnum({
 	ToggledRepliesOnly: { enabled: Schema.Boolean },
 	ToggledOpenApi: {},
 	ChangedCredential: { id: Schema.NullOr(Schema.String) },
+	AddCredential: {},
+	CloseCredential: { id: Schema.NullOr(Schema.String) },
 	ChangedTestAccount: { row: Schema.String, account: Schema.NullOr(AgentTestAccount) },
 	SelectedYaml: { open: Schema.Boolean },
 	LoadedYaml: { text: Schema.String },
@@ -111,6 +107,8 @@ const Message = UiSchema.TaggedEnum({
 	},
 })
 type Message = typeof Message.Type
+export type AgentWriteResult = Extract<Message, { _tag: "Saved" | "Accepted" | "Failed" }>
+export type AgentReceiptCheck = Extract<Message, { _tag: "Checked" }>
 
 export const AgentEditorEventFields = {
 	Saved: { id: Schema.String },
@@ -126,12 +124,8 @@ class LoadYaml extends Command.Service<LoadYaml>()("dashboard/LoadAgentFormYaml"
 	static readonly layer = this.toLayer(({ draft, editing }) =>
 		Effect.promise(async () => {
 			try {
-				const [codec, { bodyOf, editSourceBody }] = await Promise.all([
-					loadAgentSource(),
-					import("../agent-draft-write.ts"),
-				])
 				return Message.LoadedYaml({
-					text: codec.agentDefinitionYaml(editing ? editSourceBody(draft) : bodyOf(draft)),
+					text: await (await loadDefinitionEditor()).formYaml(draft, editing),
 				})
 			} catch (error) {
 				return Message.FailedYaml({ error: errorMessage(error) })
@@ -148,11 +142,9 @@ class ParseYaml extends Command.Service<ParseYaml>()("dashboard/ParseAgentFormYa
 	static readonly layer = this.toLayer(({ text }) =>
 		Effect.promise(async () => {
 			try {
-				const reading = readAgentSource(await loadAgentSource(), text)
 				return Message.ParsedYaml({
 					text,
-					draft: reading.body === undefined ? null : draftOf(reading.body),
-					error: reading.error ?? null,
+					...(await (await loadDefinitionEditor()).parseFormYaml(text)),
 				})
 			} catch (error) {
 				return Message.ParsedYaml({ text, draft: null, error: errorMessage(error) })
@@ -171,54 +163,18 @@ class WriteAgent extends Command.Service<WriteAgent>()("dashboard/WriteAgent", {
 	},
 	success: Message,
 }) {
-	static readonly layer = this.toLayer(({ base, draft, text, previous, scope: originalScope }) =>
+	static readonly layer = this.toLayer((args) =>
 		Effect.promise(async (signal) => {
-			let submission = previous
-			let scope = originalScope
 			try {
-				const [{ bodyOf, changesFrom, changesFromSource }, { agentWritesFor }] = await Promise.all([
-					import("../agent-draft-write.ts"),
-					import("../resource-writes-api.ts"),
-				])
-				const source =
-					text === null ? undefined : (await loadAgentSource()).parseAgentDefinition(text)
-				scope ??= await readDashboardScope(signal)
-				const agentWrites = agentWritesFor(scopedDashboardClient(scope))
-				if (base === null) {
-					const input = normalizeAgentCreateBody(source ?? bodyOf(draft))
-					const body = JSON.stringify(input)
-					const key = submission?.body === body ? submission.key : newIdempotencyKey()
-					submission = { body, key }
-					const agent = await agentWrites.create(input, key)
-					return Message.Saved({ id: agent.id, version: 1 })
-				}
-				const changes =
-					source === undefined ? changesFrom(base, draft) : changesFromSource(base, source)
-				if (Object.keys(changes).length === 0) {
-					return Message.Saved({ id: base.id, version: base.version })
-				}
-				await agentWrites.update(base.id, { version: base.version, ...changes })
-				return Message.Saved({ id: base.id, version: base.version + 1 })
+				return await (await loadAgentWrite()).writeAgent(args, signal)
 			} catch (error) {
-				if (scope !== null && isAcceptedReceipt(error)) {
-					return Message.Accepted({
-						receipt: {
-							id: error.id,
-							previous: base?.version ?? 0,
-							scope,
-						},
-						signedOut: isSignedOut(error.cause),
-					})
-				}
-				const scopeChanged = dashboardScopeChanged(error)
-				const status = error instanceof ApiError ? error.status : 0
 				return Message.Failed({
 					error: errorMessage(error),
-					stale: !scopeChanged && status === 409,
-					signedOut: isSignedOut(error),
-					scope,
-					scopeChanged,
-					submission: status === 0 || status >= 500 ? submission : previous,
+					stale: false,
+					signedOut: false,
+					scope: args.scope,
+					scopeChanged: false,
+					submission: args.previous,
 				})
 			}
 		}),
@@ -229,24 +185,12 @@ class CheckReceipt extends Command.Service<CheckReceipt>()("dashboard/CheckAgent
 	args: Receipt,
 	success: Message,
 }) {
-	static readonly layer = this.toLayer(({ id, previous, scope }) =>
+	static readonly layer = this.toLayer((args) =>
 		Effect.promise(async (signal) => {
 			try {
-				const saved = await scopedDashboardClient(scope)("agents.retrieve", {
-					path: { agent_id: id },
-					signal,
-				})
-				return Message.Checked({
-					version: saved.version > previous ? previous + 1 : null,
-					error: null,
-					signedOut: false,
-				})
-			} catch (error) {
-				return Message.Checked({
-					version: null,
-					error: dashboardScopeChanged(error) ? errorMessage(error) : null,
-					signedOut: isSignedOut(error),
-				})
+				return await (await loadAgentWrite()).checkAgentReceipt(args, signal)
+			} catch {
+				return Message.Checked({ version: null, error: null, signedOut: false })
 			}
 		}),
 	)
@@ -302,6 +246,7 @@ const FormModel = Schema.Struct({
 	scope: Schema.NullOr(Schema.String),
 	scopeChanged: Schema.Boolean,
 	signInRequired: Schema.Boolean,
+	addingCredential: Schema.Boolean,
 	pending: Schema.Boolean,
 	stale: Schema.Boolean,
 	error: Schema.NullOr(Schema.String),
@@ -352,6 +297,7 @@ const canSubmit = (model: FormModel, current: Agent | null, problems: DraftProbl
 	const { draft, source, showYaml } = model
 	return (
 		!model.pending &&
+		!model.addingCredential &&
 		!model.scopeChanged &&
 		model.receipt === null &&
 		!needsReview(model, current) &&
@@ -409,6 +355,7 @@ export const AgentForm = Html.component({
 			scope: null,
 			scopeChanged: false,
 			signInRequired: false,
+			addingCredential: false,
 			pending: false,
 			stale: false,
 			error: null,
@@ -437,6 +384,15 @@ export const AgentForm = Html.component({
 			ToggledOpenApi: ($) => $.evolve({ showOpenApi: !$.model.showOpenApi }),
 			ChangedCredential: ($, { id }) =>
 				$.evolve({ draft: { ...$.model.draft, modelCredential: id }, source: null }),
+			AddCredential: ($) => $.evolve({ addingCredential: true }),
+			CloseCredential: ($, { id }) => {
+				const next = $.evolve({ addingCredential: false }).run(focusProviderKey())
+				return id === null
+					? next
+					: next
+							.evolve({ draft: { ...$.model.draft, modelCredential: id }, source: null })
+							.run(RefreshModelKeys.make())
+			},
 			SelectedYaml: ($, { open }) => {
 				if (!open && sourceInvalid($.model.source)) {
 					return $.model
@@ -627,6 +583,9 @@ export const AgentForm = Html.component({
 					}),
 				)
 			}
+			if (model.addingCredential) {
+				return providerKeySetup(h, (id) => Message.CloseCredential({ id }))
+			}
 			const problems = problemsOf(draft)
 			const blocked = pending || receipt !== null
 			const review = needsReview(model, h.props.current)
@@ -679,27 +638,21 @@ export const AgentForm = Html.component({
 									? yamlError === null
 										? h.p.attrs({ role: "status", ...sx(ui.hint) }).children("Loading YAML…")
 										: Callout(h, "error", [yamlError])
-									: Field(
-											h,
-											{
-												id: "agent-definition",
-												label: "Agent definition",
-												description:
-													"Paste YAML, JSON, or Markdown with YAML frontmatter. The same definition works with checkfu apply.",
-												...(source.error === null ? {} : { error: source.error }),
+									: DefinitionEditor(h, {
+											props: { text: source.text, error: source.error },
+											onEmit: {
+												Changed: Message.ChangedYaml,
+												Discarded: () => Message.DiscardInvalidYaml(),
 											},
-											(attrs) => [
-												Textarea(h, { style: sourceStyles.editor, invalid: source.error !== null })
-													.attrs({
-														...attrs,
-														rows: "12",
-														spellcheck: "false",
-														autocapitalize: "off",
-													})
-													.value(source.text)
-													.on("input", ({ value }) => Message.ChangedYaml({ text: value })),
-											],
-										)
+											fallback: (result) =>
+												h.p
+													.attr("role", "status")
+													.children(
+														result._tag === "Failure"
+															? "Could not load the YAML editor."
+															: "Loading YAML…",
+													),
+										})
 								: h.div.attrs(sx(styles.fields)).children(
 										section(
 											"Details",
@@ -738,8 +691,8 @@ export const AgentForm = Html.component({
 													label: "Model",
 													description:
 														draft.harness === "custom"
-															? "Enter your harness model ID or choose a Checkfu-managed model."
-															: "Choose a suggestion or enter a model ID configured for this deployment.",
+															? "Enter a harness model ID or choose a Checkfu-managed model."
+															: "Choose a suggestion or enter a configured model ID.",
 												},
 												(attrs) => [
 													Input(h, { style: ui.code })
@@ -785,12 +738,11 @@ export const AgentForm = Html.component({
 														waiting: h.queries.keys.waiting,
 														description:
 															keysError === undefined
-																? draft.harness === "custom"
-																	? "Use a saved key with a Checkfu-managed model."
-																	: "Select a saved key for the model’s provider."
-																: "Provider credentials could not be loaded.",
+																? "Select a saved key for the model’s provider."
+																: "Could not load provider keys.",
 														change: (id) => Message.ChangedCredential({ id }),
 														refresh: Message.RefreshModelKeys(),
+														keyAction: addProviderKey(h, Message.AddCredential()),
 													}),
 										),
 										section(
@@ -836,16 +788,6 @@ export const AgentForm = Html.component({
 											),
 										),
 									),
-							showYaml && source !== null && source.error !== null
-								? h.div
-										.attrs(sx(styles.row))
-										.children(
-											Button(h, { type: "button", size: "sm", variant: "outline" })
-												.on("click", Message.DiscardInvalidYaml())
-												.children("Discard invalid YAML"),
-											h.p.attrs(sx(ui.hint)).children("Return to your last valid draft."),
-										)
-								: null,
 							error === null || receipt !== null || review ? null : Callout(h, "error", [error]),
 							review && h.props.current !== null && base !== null
 								? DraftReview(h, {

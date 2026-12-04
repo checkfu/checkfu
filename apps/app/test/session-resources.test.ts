@@ -1,7 +1,9 @@
 import { ArtifactMountParams } from "@checkfu/sdk/Api"
 import { isArtifactMountName } from "@checkfu/sdk/PathSegment"
+import { isRepositoryUrl } from "@checkfu/sdk/Repository"
 import * as Schema from "effect/Schema"
 import { describe, expect, it } from "vitest"
+import { editRepositoryUrl } from "../src/repository-url-edit.ts"
 import {
 	artifactMountError,
 	checkoutOf,
@@ -134,6 +136,40 @@ describe("session resources", () => {
 				checkout: { type: "branch", name },
 			})
 		}
+	})
+
+	it("keeps unpinned paths invalid and clears the previous checkout and token when replacing a repository", () => {
+		const draft = repository({ checkoutKind: "branch", checkout: "release/next", token: "fixture" })
+		const sha = "a".repeat(40)
+		for (const url of [
+			`${draft.url}/tree/release/next`,
+			`${draft.url}/blob/main/README.md`,
+			`${draft.url}/commit/abcdef0`,
+			`https://github.com.invalid/acme/api/commit/${sha}`,
+		]) {
+			const edited = editRepositoryUrl(draft, url)
+			expect(edited.url).toBe(url)
+			expect(isRepositoryUrl(edited.url)).toBe(false)
+			expect(edited.checkoutKind).not.toBe("commit")
+		}
+		const typed = editRepositoryUrl(draft, `${draft.url}/comm`)
+		expect(typed).toMatchObject({ checkout: "release/next", token: "fixture" })
+		const next = editRepositoryUrl(
+			{ ...draft, ...typed },
+			`${draft.url}/commit/${sha.toUpperCase()}`,
+		)
+		expect(next).toEqual({
+			url: draft.url,
+			checkoutKind: "commit",
+			checkout: sha,
+			token: "fixture",
+		})
+		expect(editRepositoryUrl({ ...draft, ...next }, "https://github.com/acme/web")).toEqual({
+			url: "https://github.com/acme/web",
+			checkoutKind: "default",
+			checkout: "",
+			token: "",
+		})
 	})
 
 	it("includes read-only access when selected", () => {

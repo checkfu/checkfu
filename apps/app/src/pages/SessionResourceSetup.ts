@@ -26,6 +26,7 @@ import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { ListWorkspaceItems } from "../effect-ui/WorkspaceData.ts"
 import { SetupChoice } from "./session-setup-choice.ts"
 import { ModelCredentialField } from "./ModelCredentialField.ts"
+import { addProviderKey, focusProviderKey, providerKeySetup } from "./ProviderKeySetup.ts"
 import type { Agent } from "../effect-ui/AgentReads.ts"
 
 const styles = stylex.create({
@@ -66,6 +67,9 @@ const Message = UiSchema.TaggedEnum({
 	MoreModels: {},
 	RetryModels: {},
 	RefreshModelKeys: {},
+	AddCredential: {},
+	CredentialAdded: { id: ProviderCredentialId },
+	CredentialCanceled: {},
 	Create: {},
 	Cancel: {},
 	Saved: { choice: SetupChoice },
@@ -172,6 +176,7 @@ export const SessionResourceSetup = Html.component({
 		receipt: Schema.NullOr(Schema.String),
 		error: Schema.NullOr(Schema.String),
 		signInRequired: Schema.Boolean,
+		addingCredential: Schema.Boolean,
 	}),
 	message: Message,
 	events: Events,
@@ -203,6 +208,7 @@ export const SessionResourceSetup = Html.component({
 				receipt: null,
 				error: null,
 				signInRequired: false,
+				addingCredential: false,
 			}
 			return $.props.optional
 				? $.set(initial).run(HtmlCommand.focus(Name, () => Component.noop))
@@ -220,6 +226,13 @@ export const SessionResourceSetup = Html.component({
 					? $.loadMore("models")
 					: $.run(RefreshModels.make({ search: $.model.model.trim() })),
 			RefreshModelKeys: ($) => $.run(RefreshModelKeys.make()),
+			AddCredential: ($) => $.evolve({ addingCredential: true }),
+			CredentialAdded: ($, { id }) =>
+				$.evolve({ addingCredential: false, credential: id }).run(
+					RefreshModelKeys.make(),
+					focusProviderKey(),
+				),
+			CredentialCanceled: ($) => $.evolve({ addingCredential: false }).run(focusProviderKey()),
 			Cancel: ($) => {
 				const { pending, receipt, submission } = $.model
 				return pending || receipt !== null || submission?.outcomeUnknown === true
@@ -298,6 +311,7 @@ export const SessionResourceSetup = Html.component({
 				receipt,
 				error,
 				signInRequired,
+				addingCredential,
 			},
 		) => {
 			const { kind, optional } = h.props
@@ -314,6 +328,11 @@ export const SessionResourceSetup = Html.component({
 					onEmit: { Authenticated: () => Message.Authenticated() },
 					fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
 				})
+			}
+			if (addingCredential) {
+				return providerKeySetup(h, (id) =>
+					id === null ? Message.CredentialCanceled() : Message.CredentialAdded({ id }),
+				)
 			}
 			const agent = kind === "agent"
 			const blocked = pending || receipt !== null
@@ -398,6 +417,7 @@ export const SessionResourceSetup = Html.component({
 												: "Provider credentials could not be loaded.",
 										change: (credential) => Message.ChangedCredential({ credential }),
 										refresh: Message.RefreshModelKeys(),
+										keyAction: addProviderKey(h, Message.AddCredential()),
 									})
 								: null,
 							agent

@@ -248,12 +248,12 @@ describe("first view", () => {
 		expectWithinBudget("NewAutomation", "Session scheduling form", ["src/session-schedule.ts"])
 	})
 
-	it("keeps the form opened from an artifact within budget", () => {
+	it("keeps the form opened from a saved resource within budget", () => {
 		expectWithinBudget(
 			"NewAutomation",
-			"Artifact Automation draft",
+			"Automation draft from a resource",
 			[],
-			"src/pages/ArtifactAutomationDraft.ts",
+			"src/pages/MountAutomationDraft.ts",
 		)
 	})
 

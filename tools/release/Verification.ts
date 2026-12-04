@@ -858,7 +858,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		notApplicable: "The dashboard previews unsaved firings and updates visible run history",
 		boundary:
-			"Chrome shows the empty workspace choices and refreshes to named resources created separately without losing the draft. It chooses a time zone by city with the keyboard, verifies recurring and one-time previews across a clock change, and clears invalid previews. Independent HTTP reads verify the saved schedules, selected workspace, preserved task, and linked Session.",
+			"At phone width, Chrome enters the task and chooses a trigger with the keyboard before reaching workspace setup. It keeps the draft through a refresh that loads separately created resources. It chooses a time zone by city with the keyboard, verifies recurring and one-time previews across a clock change, and clears invalid previews. Independent HTTP reads verify the saved schedules, selected workspace, preserved task, and linked Session.",
 	},
 	{
 		id: "browser-automation-workflow",
@@ -1160,7 +1160,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: features["automation-scheduled-context"].promise,
 		surfaces: ["ui"],
 		boundary:
-			"Chrome fills the schedule, uploads source and selects the memory store and credential. Native alarms admit a run. The Chrome user refreshes Runs in place and follows the new row to its completed transcript. Independent reads confirm exact source bytes and stored memory; the MCP server confirms the call.",
+			"Chrome opens Automation setup from the selected saved File, fills the schedule, and selects the memory store and credential. Native alarms admit a run. The Chrome user refreshes Runs in place and follows the new row to its completed transcript. Independent reads confirm exact source bytes and stored memory; the MCP server confirms the call.",
 	},
 	{
 		id: "automation-context-reuse",
@@ -1524,10 +1524,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browserRepositorySetup,
 		promise:
-			"Paste a standard GitHub URL and save the intended checkout in a Session and an Automation",
+			"Paste repository links, save the intended branch or commit, and clear a token when switching repositories",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome corrects an invalid branch, repository subpage and mount path before saving a clone URL and a URL with a trailing slash. The HTTP requests and independent reads agree on the canonical repository, branch and mount directory.",
+			"Chrome corrects an invalid branch, subpage and mount path, and recognizes full-SHA commit and file links. The private token survives a paste for the same repository and is absent from the write for a different repository. Independent reads verify the saved repository and checkout.",
 		notApplicable: "Live field feedback and correction within the form are dashboard behavior",
 	},
 	{
@@ -2289,10 +2289,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browserCredentials,
 		promise:
-			"Save a write-only credential from a first Session draft, use it across harnesses, explain provider rejection, and refuse a revoked key without another request",
+			"Add a write-only key inside the first Session and Agent editor, test the exact saved revision, and refuse a revoked key without another request",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome, production dashboard and signed-cookie Worker, isolated Alchemy Workers and Durable Objects, independent usage reads, and a provider fixture that records requests",
+			"Chrome keeps both drafts in place, binds a first credential after its save reply is lost despite a same-name key, and creates a test Session pinned to the Agent revision holding a second key. Native Workers, Durable Objects, independent reads, and recorded provider calls verify both bindings, rejection and revocation.",
 	},
 	...(["sdk", "cli", "yaml", "mcp"] as const).map((surface): Journey => ({
 		id: `provider-model-binding-${surface}`,
@@ -2411,7 +2411,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Author a DeepSeek Automation with a selected Environment, read-only Artifact, and writable Memory, answer its paused tool, and read the saved Artifact in the dashboard",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome selects the Environment, authors the mounts and tool policy, follows the run, submits the tool result, and opens the saved file preview. Workerd executes the setup script and independent API reads confirm the saved Memory and Artifact.",
+			"Chrome pastes the repository permalink, selects the Environment, authors the mounts and tool policy, follows the run, replies to the paused tool, and opens the saved file. Workerd reads the pinned Git revision after the default branch moves. Independent API reads confirm the checkout, Memory and Artifact.",
 	},
 	{
 		id: "browser-agent-export-cli",
@@ -2441,10 +2441,11 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "browser-automation-requested-result",
 		group: "browser",
 		file: suite.automationRunHistoryBrowser,
-		promise: "Track the result of a manually requested Automation from its overview",
+		promise:
+			"Recover a first Run now request through renewed sign-in and follow its original result",
 		surfaces: ["ui"],
 		boundary:
-			"At phone width, Chrome starts one run by keyboard and checks that the result, trigger and recorded time fit. The Run opens and focuses the exact pending tool request, accepts one result and returns to the Run. The old review link has no answer form after the request settles. Independent SDK reads confirm the request identity, saved result, terminal event and reply. The overview shows completion without leaving the page.",
+			"At phone width, Chrome starts one run by keyboard and receives a sign-in error after the request commits. It renews sign-in in the same document, focuses Retry run and explicitly retries with the original key. Independent reads confirm one run and the exact original Session. The result, trigger and recorded time fit. The Run opens and focuses the exact pending tool request, accepts one result and returns to the Run. The old review link has no answer form after the request settles. Independent SDK reads confirm the request identity, saved result, terminal event and reply. The overview shows completion without leaving the page.",
 		notApplicable: "This verifies live feedback after using Run now in the dashboard",
 	},
 	{
