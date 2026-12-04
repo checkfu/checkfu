@@ -1,4 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
+import type * as Policy from "@alchemy.run/domain/Policy"
 import { MAX_AUTOMATION_CRITERIA_ATTEMPTS } from "@checkfu/sdk/Schemas"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import * as Effect from "effect/Effect"
@@ -15,6 +16,50 @@ export class SignalAutomationAgent extends Domain.Policy("SignalAutomationAgent"
 	from: Session,
 	on: [SessionStatusIdle, SessionStatusTerminated, PendingToolAnswersChanged],
 }) {}
+
+const REPLY_PAGE_SIZE = 32
+
+const readCommittedReply = Effect.fnUntraced(function* (
+	sessions: typeof SessionView.Service,
+	{ source, envelope }: Pick<Policy.TriggerOf<typeof SignalAutomationAgent>, "source" | "envelope">,
+	turn: number,
+) {
+	let after: number | undefined
+	let completionSeen = false
+	for (;;) {
+		// A bound on filtered results can still scan the whole transcript. Page the raw entries
+		// so a completed Session with later activity never requires an unbounded storage read.
+		const page = yield* sessions.list(source, {
+			order: "desc",
+			take: REPLY_PAGE_SIZE,
+			...(after === undefined ? {} : { after }),
+		})
+		for (const entry of page.entries) {
+			const sameCommand = entry.envelope.commandId === envelope.commandId
+			if (!completionSeen) {
+				completionSeen =
+					sameCommand && entry.event._tag === "session.status_idle" && entry.event.turn === turn
+			} else if (!sameCommand) {
+				return ""
+			} else if (entry.event._tag === "agent.message") {
+				return entry.event.content
+					.map((part) => part.text)
+					.join("\n")
+					.slice(0, MAX_MESSAGE_TEXT_LENGTH)
+			}
+		}
+		if (page.cursor === null) {
+			return completionSeen
+				? ""
+				: yield* Effect.die(
+						new Error(
+							`The transcript for Session ${source.id} is missing its turn ${turn} completion.`,
+						),
+					)
+		}
+		after = page.cursor
+	}
+})
 
 export const SignalAutomationAgentLive = SignalAutomationAgent.toLayer(
 	Effect.gen(function* () {
@@ -53,45 +98,7 @@ export const SignalAutomationAgentLive = SignalAutomationAgent.toLayer(
 					},
 				})
 			}
-			// The transcript has its own cursor. Find the completion emitted by this commit
-			// before reading the reply so a later turn cannot change the signal's output.
-			let after: number | undefined
-			let completion: number
-			for (;;) {
-				const page = yield* sessions.list(source, {
-					where: { _tag: "session.status_idle", turn },
-					order: "desc",
-					...(after === undefined ? {} : { after }),
-				})
-				const match = page.entries.find((entry) => entry.envelope.commandId === envelope.commandId)
-				if (match !== undefined) {
-					completion = match.envelope.seq
-					break
-				}
-				if (page.cursor === null) {
-					return yield* Effect.die(
-						new Error(
-							`The transcript for Session ${source.id} is missing its turn ${turn} completion.`,
-						),
-					)
-				}
-				after = page.cursor
-			}
-			const {
-				entries: [message],
-			} = yield* sessions.list(source, {
-				where: { _tag: "agent.message" },
-				order: "desc",
-				after: completion,
-				take: 1,
-			})
-			const text =
-				message?.event._tag === "agent.message" && message.envelope.commandId === envelope.commandId
-					? message.event.content
-							.map((part) => part.text)
-							.join("\n")
-							.slice(0, MAX_MESSAGE_TEXT_LENGTH)
-					: ""
+			const text = yield* readCommittedReply(sessions, { source, envelope }, turn)
 			yield* execution.signal(signal, { exit: "done", output: text })
 		})
 	}),

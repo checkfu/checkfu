@@ -1224,11 +1224,13 @@ it(
 )
 
 it(
-	"waits for a child's terminal agent response when view deliveries are suppressed",
+	"keeps a child's committed reply across bounded transcript pages when view deliveries are suppressed",
 	{ timeout: 60_000 },
 	() => {
 		const runtime = InMemory.make({ now: () => Date.parse(NOW) })
 		const sources = new Map<string, string>()
+		const replyPageLimits: Array<number | undefined> = []
+		const terminal = Deferred.makeUnsafe<{ session: string; receive: Effect.Effect<void> }>()
 		const layer = Layer.effect(
 			Platform,
 			Effect.map(Platform, (platform) => ({
@@ -1236,6 +1238,20 @@ it(
 				model: (model) =>
 					Effect.map(platform.model(model), (host) => ({
 						...host,
+						view: (view, kit) =>
+							Effect.map(host.view(view, kit), (store) =>
+								view !== SessionView
+									? store
+									: {
+											...store,
+											list: (key, range) => {
+												if (range?.order === "desc") {
+													replyPageLimits.push(range.limit)
+												}
+												return store.list(key, range)
+											},
+										},
+							),
 						policy: (policy, kit) =>
 							Effect.map(host.policy(policy, kit), (store) => {
 								if (kit.name !== "SignalAutomationAgent" && kit.name !== "SignalAutomationParent") {
@@ -1245,10 +1261,22 @@ it(
 									...store,
 									receive: (delivery) => {
 										sources.set(kit.name, delivery.origin)
-										return delivery.origin === "SessionView" ||
+										if (
+											delivery.origin === "SessionView" ||
 											delivery.origin === "AutomationRunView"
-											? Effect.void
-											: store.receive(delivery)
+										) {
+											return Effect.void
+										}
+										if (
+											kit.name === "SignalAutomationAgent" &&
+											delivery.tag === "session.status_idle"
+										) {
+											return Deferred.succeed(terminal, {
+												session: delivery.envelope.id,
+												receive: store.receive(delivery),
+											}).pipe(Effect.asVoid)
+										}
+										return store.receive(delivery)
 									},
 								}
 							}),
@@ -1289,6 +1317,21 @@ it(
 						`/v1/automations/${parent.body.id}/run`,
 					)
 					expect(run.status).toBe(201)
+					const original = yield* Deferred.await(terminal)
+					yield* waitForSession(apiFetch, original.session, (state) => state.status === "idle")
+					for (let turn = 2; turn <= 10; turn++) {
+						const sent = yield* call(apiFetch, "POST", `/v1/sessions/${original.session}/events`, {
+							events: message(`Later reply ${turn}`),
+						})
+						expect(sent.status).toBe(200)
+						yield* waitForSession(
+							apiFetch,
+							original.session,
+							(state) => state.status === "idle" && state.turn === turn,
+						)
+					}
+					replyPageLimits.length = 0
+					yield* original.receive
 					const outcome = yield* readSettledRun(
 						call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${run.body.id}`),
 					)
@@ -1312,6 +1355,8 @@ it(
 					})
 					expect(sources.get("SignalAutomationAgent")).toBe("Session")
 					expect(sources.get("SignalAutomationParent")).toBe("Automation")
+					expect(replyPageLimits.length).toBeGreaterThan(1)
+					expect(replyPageLimits).not.toContain(undefined)
 				}),
 			{ ...runtime, layer },
 		)
