@@ -13,11 +13,25 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"previews two accounts separately, saves a discovered rule and reads an issue in a Session",
+	"checks scoped accounts and a public catalog, saves a discovered rule and reads an issue in a Session",
 	{ timeout: 420_000, tags: ["acceptance", "agent-mcp-account-preview-ui"] },
 	async ({ signal, task }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the account tool preview journey")
 		const staticAccounts = { withTools: crypto.randomUUID(), withoutTools: crypto.randomUUID() }
+		const referenceToken = crypto.randomUUID()
+		const referenceTool = {
+			name: "lookup_reference",
+			inputSchema: {
+				type: "object" as const,
+				properties: { reference: { type: "string" } },
+				required: ["reference"],
+			},
+			outputSchema: {
+				type: "object" as const,
+				properties: { found: { type: "boolean" } },
+				required: ["found"],
+			},
+		}
 		const logs: Array<string> = []
 		const phases: Array<{ readonly phase: string; readonly at: number }> = []
 		const mark = (phase: string) => phases.push({ phase, at: Date.now() })
@@ -76,6 +90,7 @@ it.skipIf(!required && !chrome)(
 						}
 						const reader = await createAccount("Issue reader", staticAccounts.withTools)
 						const empty = await createAccount("Empty account", staticAccounts.withoutTools)
+						const reference = await createAccount("Reference reader", referenceToken)
 						const environment = await api.createResource("/v1/environments", {
 							name: "Preview workspace",
 						})
@@ -110,7 +125,7 @@ it.skipIf(!required && !chrome)(
 						expect(login.status).toBe(204)
 						const cookie = login.headers.get("set-cookie")?.split(";")[0]
 						assert.ok(cookie, "Expected a signed fixture Dashboard session")
-						const preview = (input: typeof previewInput) =>
+						const preview = (input: typeof previewInput & { readonly tool_name?: string }) =>
 							fetch(route, {
 								method: "POST",
 								body: new URLSearchParams(input),
@@ -127,6 +142,26 @@ it.skipIf(!required && !chrome)(
 							expect(await result.json()).toEqual({ status })
 						}
 						expect(fixture.mcp.tokens).toEqual([])
+						expect(
+							await (await preview({ ...previewInput, tool_name: "GET_ISSUE" })).json(),
+						).toEqual({
+							status: "schema_unavailable",
+						})
+						expect(
+							await (
+								await preview({
+									...previewInput,
+									vault_id: reference.vault,
+									credential_id: reference.credential,
+									tool_name: referenceTool.name,
+								})
+							).json(),
+						).toEqual({
+							status: "schema",
+							name: referenceTool.name,
+							input_schema: referenceTool.inputSchema,
+							output_schema: referenceTool.outputSchema,
+						})
 						mark("verify preview access")
 						await withChrome(
 							chrome,
@@ -163,6 +198,23 @@ it.skipIf(!required && !chrome)(
 								await send("Page.navigate", { url: `${fixture.origin}/agents/${agent.id}` })
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
+								await contains("Issue helper")
+								await send("Page.navigate", { url: `${fixture.origin}/vaults/${reference.vault}` })
+								const vaultListsBefore = fixture.mcp.lists.length
+								await click("Check connection for Reference reader")
+								await click("List tools")
+								await click("Inspect lookup_reference")
+								await contains("Input schema")
+								await contains('"reference"')
+								await contains("Output schema")
+								await contains('"found"')
+								expect(fixture.mcp.lists.slice(vaultListsBefore)).toEqual([
+									referenceToken,
+									referenceToken,
+								])
+								mark("check the Vault account and both schemas")
+								await send("Page.navigate", { url: `${fixture.origin}/agents/${agent.id}` })
+								const agentListsBefore = fixture.mcp.lists.length
 								await click("Edit")
 								await select("access", "selected")
 								await click("Preview connected tools")
@@ -170,6 +222,9 @@ it.skipIf(!required && !chrome)(
 								await select("preview-credential", reader.credential)
 								await click("List tools")
 								await contains("get_issue")
+								await click("Inspect get_issue")
+								await contains("Input schema")
+								await contains('"id"')
 								await until(
 									() =>
 										evaluate<boolean>(`(() => {
@@ -195,14 +250,29 @@ it.skipIf(!required && !chrome)(
 										`!document.querySelector('input[id$="-preview-search"]')`,
 									),
 								).toBe(true)
-								expect(fixture.mcp.lists).toEqual([
+								expect(fixture.mcp.lists.slice(agentListsBefore)).toEqual([
+									staticAccounts.withTools,
 									staticAccounts.withTools,
 									staticAccounts.withoutTools,
 								])
 
 								fixture.mcp.accept([])
 								await click("Refresh tools")
-								await contains("Tools could not be listed with this account.")
+								await contains("Tools could not be listed.")
+								fixture.mcp.accept(null)
+								const publicListsBefore = fixture.mcp.lists.length
+								const publicTokensBefore = fixture.mcp.tokens.length
+								await select("preview-access-mode", "public")
+								await click("List tools")
+								await click("Inspect get_issue")
+								await contains("Input schema")
+								await contains('"id"')
+								expect(fixture.mcp.lists.slice(publicListsBefore)).toEqual([undefined, undefined])
+								expect(
+									fixture.mcp.tokens
+										.slice(publicTokensBefore)
+										.every((token) => token === undefined),
+								).toBe(true)
 								expect(fixture.mcp.calls).toEqual([])
 								mark("verify empty and unavailable previews")
 								expect(
@@ -288,7 +358,7 @@ it.skipIf(!required && !chrome)(
 								Object.assign(task.meta, {
 									verification: {
 										agentVersion: 2,
-										previewLists: 2,
+										publicLists: 2,
 										previewToolCalls: 0,
 										sessionToolCalls: 1,
 										issueNumber: issue.number,
@@ -308,6 +378,8 @@ it.skipIf(!required && !chrome)(
 				},
 				{
 					staticAccounts,
+					allowPublicMcp: true,
+					alternateCatalog: { token: referenceToken, tools: [referenceTool] },
 					readIssue: async (id) =>
 						Number(id) === issue.number ? (await github.readIssue(issue.number)).title : undefined,
 				},

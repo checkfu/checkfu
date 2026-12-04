@@ -1,10 +1,12 @@
+import { execFile } from "node:child_process"
 import { createHash } from "node:crypto"
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { promisify } from "node:util"
 import * as Schema from "effect/Schema"
 import { unpackTar } from "modern-tar"
-import { nativeImageTag, workspaceImageTag } from "../../apps/cli/scripts/Image.ts"
+import { workspaceImageTag } from "../../apps/cli/scripts/Image.ts"
 import { publishedSandboxDigest } from "../../apps/cli/scripts/Registry.ts"
 import { makeGithubDistribution } from "../../apps/cli/src/Deployment/Distribution.ts"
 import {
@@ -14,12 +16,17 @@ import {
 	RELEASE_TAG,
 } from "../../apps/cli/src/Deployment/Release.ts"
 import type { qualifiedPackages } from "./Build.ts"
-import { archiveReleaseSource, checkoutReleaseSource } from "./ReleaseSource.ts"
+import {
+	archiveReleaseSource,
+	checkoutReleaseSource,
+	installReleaseDependencies,
+} from "./ReleaseSource.ts"
 import type { Source } from "./Verification.ts"
 import { verifySource } from "./VerifySource.ts"
 
 const lockPath = "apps/api/test/persisted/Persisted.lock.json"
 const archivePrefix = "checkfu/"
+const run = promisify(execFile)
 const digest = (input: Uint8Array) => `sha256:${createHash("sha256").update(input).digest("hex")}`
 const releaseMetadata = ({ version, filename, integrity }: typeof DeploymentRelease.Type.cli) => ({
 	version,
@@ -48,8 +55,14 @@ const prepareDeploymentTree = async (root: string, commit: string) => {
 			throw new Error("The deployment archive must contain the committed persisted schema lock.")
 		}
 		const workspaceTag = await workspaceImageTag(source)
-		const nativeTag = await nativeImageTag(source)
-		return { archive, archivedLock, workspaceTag, nativeTag }
+		// The native Docker context ships in the harness package pinned by this commit.
+		await installReleaseDependencies(source)
+		const { stdout } = await run(
+			"bun",
+			["--no-env-file", "apps/cli/scripts/Image.ts", "--native"],
+			{ cwd: source, timeout: 60_000 },
+		)
+		return { archive, archivedLock, workspaceTag, nativeTag: stdout.trim() }
 	} finally {
 		await rm(scratch, { recursive: true, force: true })
 	}

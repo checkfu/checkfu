@@ -247,6 +247,7 @@ describe("PiProviderRuntime", () => {
 								importOpenApi: () => Effect.die(new Error("Unexpected OpenAPI import")),
 								toolAuthorization: () => Effect.succeed(null),
 								mcpList: () => Effect.die(new Error("Unexpected MCP discovery")),
+								publicMcpList: () => Effect.die(new Error("Unexpected public MCP discovery")),
 								mcpCall: () => Effect.die(new Error("Unexpected MCP call")),
 								mcpCancel: () => Effect.void,
 								apiCall: () => Effect.die(new Error("Unexpected OpenAPI call")),

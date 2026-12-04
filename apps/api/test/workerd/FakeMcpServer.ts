@@ -10,6 +10,8 @@ import type { Tool } from "@modelcontextprotocol/server"
 import { INTERNAL_ERROR_CODE } from "effect/ai/McpSchema"
 import { z } from "zod"
 
+export type { Tool as McpFixtureTool }
+
 export const mcpSamplePng =
 	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="
 export const mcpSampleCaption = "This image has a caption."
@@ -51,7 +53,7 @@ export const startFakeMcpServer = async (
 		readonly failToolReply?: { readonly name: string; readonly kind: "disconnect" | "internal" }
 		readonly emptyCatalogFor?: string
 		readonly echoDescription?: string
-		readonly paginatedTools?: (token: string | undefined) => ReadonlyArray<Tool>
+		readonly paginatedTools?: (token: string | undefined) => ReadonlyArray<Tool> | undefined
 		readonly richResults?: boolean
 		readonly structuredReport?: boolean
 		readonly get?: (
@@ -190,8 +192,8 @@ export const startFakeMcpServer = async (
 				}
 			},
 		)
-		if (options.paginatedTools !== undefined) {
-			const catalog = options.paginatedTools(token)
+		const catalog = options.paginatedTools?.(token)
+		if (catalog !== undefined) {
 			const pageSize = 8
 			server.server.setRequestHandler("tools/list", ({ params }) => {
 				const offset = Number(params?.cursor ?? 0)

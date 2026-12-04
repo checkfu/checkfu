@@ -274,7 +274,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Open every dashboard section from the narrow navigation without scrolling sideways",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome authenticates at narrow width, opens the compact menu with the keyboard, and checks Escape returns focus. Every dashboard link fits, opens the right page, marks that section active, and closes the menu. Widening verifies the desktop sidebar.",
+			"Chrome authenticates at narrow width, opens the compact menu with the keyboard, and checks Escape returns focus. Every link fits, opens the right page with a matching browser title and active section, and closes the menu. Widening verifies the desktop sidebar. An Automation draft and Webhooks have distinct titles in separate tabs.",
 		notApplicable: "The dashboard navigation is a browser control.",
 	},
 	{
@@ -669,7 +669,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.oauthBrowser,
 		promise:
-			"Authorize and select an MCP credential in Chrome, start a tool-using session, refresh an expired token and refuse further requests after revocation",
+			"Authorize and select an MCP credential in Chrome, start a tool-using session, refresh an expired token, reconnect a refused grant and refuse further requests after revocation",
 		surfaces: ["ui", "api"],
 		boundary:
 			"Chrome across distinct HTTPS sites, built dashboard assets and production dashboard Worker with app-only API service binding, native API/harness/Connection Workers, durable SQLite and a real Linux workspace; external authorization server and model are protocol fixtures",
@@ -1607,10 +1607,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browserFiles,
 		promise:
-			"Upload a file from Files, recover a lost reply, preview it and attach it to a Session",
+			"Upload a File, recover a lost reply through sign-in, then preview it and attach it to a Session",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome file picker and production dashboard and HTTP handlers. The initial upload commits before its reply is lost. Independent SDK reads confirm retry kept one File with the original bytes and the newly started Session mounts that exact File.",
+			"Chrome file picker, production dashboard and HTTP handlers. The upload commits before its reply is lost and the next retry receives an expired-session refusal. After signing in separately, the original document replays the same key only when asked. Independent SDK reads confirm one File with the original bytes and a Session mounting that exact identity.",
 		notApplicable: "The other surfaces use their own file-transfer entry points",
 	},
 	{
@@ -3051,10 +3051,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browserAgentMcpPreview,
 		promise:
-			"Preview the tools for a named account, add a rule and use the resulting Agent version",
+			"Inspect exact schemas for scoped and public tools, add a rule and use the resulting Agent version",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome Agent editor, native Dashboard and Vault Workers, separate credentialed MCP list and call assertions, saved policy readback and a seeded emulator issue",
+			"Chrome Vault and Agent editor, native Dashboard and Vault Workers, observed scoped and anonymous MCP discovery with zero calls, saved policy readback and a seeded emulator issue",
 	},
 	{
 		id: "agent-mcp-tool-selection-ui",

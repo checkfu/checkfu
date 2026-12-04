@@ -28,6 +28,9 @@ import {
 	MCP_LIST_TIMEOUT_MS,
 	McpListOutcome,
 } from "@checkfu/cloudflare-harnesses/mcp"
+import type { McpToolDescriptor } from "@checkfu/cloudflare-harnesses/mcp"
+import { schemaFault } from "@checkfu/cloudflare-harnesses/openapi"
+import { MAX_TOOL_RESULT_TEXT_LENGTH } from "@checkfu/cloudflare-harnesses/session-protocol"
 import { credentialAccessInVault } from "./CredentialCustody.ts"
 import type { McpPreview, McpPreviewRequest } from "./McpPreview.ts"
 import { oauthEndpoint } from "./OAuthHttp.ts"
@@ -51,6 +54,34 @@ const safe = <A, E, R>(call: Effect.Effect<A, E, R>, fallback: () => A) =>
 	)
 const readList = Schema.decodeUnknownOption(McpListOutcome)
 const previewUnavailable = (): McpPreview => ({ status: "unavailable" })
+const schemaUnavailable = (): McpPreview => ({ status: "schema_unavailable" })
+
+const previewCatalog = (tools: ReadonlyArray<McpToolDescriptor>, exact?: string): McpPreview => {
+	if (exact !== undefined) {
+		const found = tools.find(({ name }) => name === exact)
+		if (found === undefined || schemaFault(found.inputSchema) !== null) {
+			return schemaUnavailable()
+		}
+		const detail = {
+			status: "schema" as const,
+			name: found.name,
+			input_schema: found.inputSchema,
+			...(found.outputSchema !== undefined && schemaFault(found.outputSchema) === null
+				? { output_schema: found.outputSchema }
+				: {}),
+		}
+		return new TextEncoder().encode(JSON.stringify(detail)).byteLength > MAX_TOOL_RESULT_TEXT_LENGTH
+			? schemaUnavailable()
+			: detail
+	}
+	const summaries = tools.map(({ name, description }) => ({
+		name,
+		description: truncateText(description, 4096),
+	}))
+	return new TextEncoder().encode(JSON.stringify(summaries)).byteLength > MAX_TOOL_LIST_BYTES
+		? { status: "too_large" }
+		: { status: "listed", tools: summaries }
+}
 
 export const OwnerOAuthApi = Effect.gen(function* () {
 	const harness = yield* Cloudflare.Workers.bindWorker(PiHarnessWorker)
@@ -178,24 +209,30 @@ export const OwnerOAuthApi = Effect.gen(function* () {
 				}),
 				() => unavailable,
 			),
-		previewMcpTools: ({ vault_id, credential_id, server_url }: McpPreviewRequest) =>
+		previewMcpTools: (request: McpPreviewRequest) =>
 			safe(
 				Effect.gen(function* () {
 					const url = yield* Effect.try({
-						try: () => oauthEndpoint(server_url).href,
+						try: () => oauthEndpoint(request.server_url).href,
 						catch: () => ({ _tag: "InvalidMcpServer" as const }),
 					}).pipe(Effect.orElseSucceed(() => null))
 					if (url === null) {
 						return { status: "invalid_server" } as const
 					}
-					if ((yield* credentialAccessInVault(vault_id, credential_id, url)) !== "held") {
-						return previewUnavailable()
+					let listed: Option.Option<McpListOutcome>
+					if ("access" in request) {
+						listed = Option.some(yield* harness.publicMcpList(url))
+					} else {
+						const { vault_id, credential_id } = request
+						if ((yield* credentialAccessInVault(vault_id, credential_id, url)) !== "held") {
+							return previewUnavailable()
+						}
+						const callId = yield* random.uuidV4()
+						const result = yield* harness
+							.mcpList(vault_id, credential_id, "owner-preview", url, MAX_TOOL_LIST_BYTES, callId)
+							.pipe(Effect.onInterrupt(() => harness.mcpCancel(vault_id, callId)))
+						listed = readList(result)
 					}
-					const callId = yield* random.uuidV4()
-					const result = yield* harness
-						.mcpList(vault_id, credential_id, "owner-preview", url, MAX_TOOL_LIST_BYTES, callId)
-						.pipe(Effect.onInterrupt(() => harness.mcpCancel(vault_id, callId)))
-					const listed = readList(result)
 					if (Option.isNone(listed)) {
 						return previewUnavailable()
 					}
@@ -203,21 +240,21 @@ export const OwnerOAuthApi = Effect.gen(function* () {
 						if (listed.value.tooLarge === true) {
 							return { status: "too_large" } as const
 						}
-						const auth = yield* harness.mcpAuthorizationStatus(vault_id, credential_id)
+						if ("access" in request) {
+							return previewUnavailable()
+						}
+						const auth = yield* harness.mcpAuthorizationStatus(
+							request.vault_id,
+							request.credential_id,
+						)
 						return auth.state === "authorizing" || auth.state === "reconnect"
 							? ({ status: "sign_in_required" } as const)
 							: previewUnavailable()
 					}
-					const tools = listed.value.tools?.map(({ name, description }) => ({
-						name,
-						description: truncateText(description, 4096),
-					}))
-					if (tools === undefined) {
-						return previewUnavailable()
-					}
-					return new TextEncoder().encode(JSON.stringify(tools)).byteLength > MAX_TOOL_LIST_BYTES
-						? ({ status: "too_large" } as const)
-						: { status: "listed" as const, tools }
+					const tools = listed.value.tools
+					return tools === undefined
+						? previewUnavailable()
+						: previewCatalog(tools, request.tool_name)
 				}).pipe(
 					Effect.timeoutOption(MCP_LIST_TIMEOUT_MS),
 					Effect.map(Option.getOrElse(previewUnavailable)),

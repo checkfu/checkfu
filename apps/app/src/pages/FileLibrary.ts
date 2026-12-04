@@ -133,6 +133,7 @@ const Message = UiSchema.TaggedEnum({
 	FocusFile: { id: Schema.String },
 	FocusSearch: {},
 	Uploaded: { id: Schema.String },
+	UploadBlocked: { blocked: Schema.Boolean },
 	Change: { draft: Schema.String },
 	Search: {},
 	Clear: {},
@@ -163,7 +164,7 @@ export const FileLibrary = Html.component({
 		filename: Schema.optionalKey(Schema.String),
 		file: Schema.optionalKey(Schema.String),
 	}),
-	model: Schema.Struct({ draft: Schema.NullOr(Schema.String) }),
+	model: Schema.Struct({ draft: Schema.NullOr(Schema.String), uploadBlocked: Schema.Boolean }),
 	message: Message,
 	restore: false,
 	queries: {
@@ -194,7 +195,7 @@ export const FileLibrary = Html.component({
 	},
 })
 	.make({
-		init: () => ({ draft: null }),
+		init: () => ({ draft: null, uploadBlocked: false }),
 		update: {
 			Go: ($, { href }) => $.evolve({ draft: null }).run(Navigate.make({ href })),
 			Close: ($, { id }) =>
@@ -211,7 +212,10 @@ export const FileLibrary = Html.component({
 				),
 			FocusSearch: ($) => $.run(HtmlCommand.focus(SearchInput, () => Component.noop)),
 			Uploaded: ($, { id }) =>
-				$.evolve({ draft: null }).run(Navigate.make({ href: libraryHref("", id) })),
+				$.evolve({ draft: null, uploadBlocked: false }).run(
+					Navigate.make({ href: libraryHref("", id) }),
+				),
+			UploadBlocked: ($, { blocked }) => $.evolve({ uploadBlocked: blocked }),
 			Change: ($, { draft }) => $.evolve({ draft }),
 			Search: ($) =>
 				$.evolve({ draft: null }).run(
@@ -226,7 +230,7 @@ export const FileLibrary = Html.component({
 					RefreshPreview.make({ id: args.id, size: args.size, content_type: args.content_type }),
 				),
 		},
-		view: (h, { draft }) => {
+		view: (h, { draft, uploadBlocked }) => {
 			const filename = queryOf(h.props.filename)
 			const id = h.props.file || undefined
 			const files = valueOf(h.queries.files)
@@ -250,15 +254,20 @@ export const FileLibrary = Html.component({
 			const link = (href: string, text: string) =>
 				routeLink(h, href, Message.Go({ href })).attrs(sx(ui.link)).children(text)
 			const errorNotice = (error: typeof CollectionError.Type, retry: Message) =>
-				Callout(h, "error", [
-					error.message,
-					" ",
-					error.signedOut
-						? link(hrefWith("/sign-in", signInSearch(libraryHref(filename, id))), "Sign in again")
-						: Button(h, { size: "sm", variant: "outline" })
-								.on("click", retry)
-								.children("Try again"),
-				])
+				uploadBlocked && error.signedOut
+					? null
+					: Callout(h, "error", [
+							error.message,
+							" ",
+							error.signedOut
+								? link(
+										hrefWith("/sign-in", signInSearch(libraryHref(filename, id))),
+										"Sign in again",
+									)
+								: Button(h, { size: "sm", variant: "outline" })
+										.on("click", retry)
+										.children("Try again"),
+						])
 			const list = h.div.attrs(sx(styles.stack, styles.list)).children(
 				listError === undefined ? null : errorNotice(listError, Message.RetryList()),
 				files === undefined && listError === undefined
@@ -389,8 +398,8 @@ export const FileLibrary = Html.component({
 				PageHeader(h, { title: "Files", description: "Uploads and files saved by sessions." }),
 				h.section.attrs({ "aria-label": "Upload file", ...sx(styles.upload) }).children(
 					WorkspaceFileUpload(h, {
-						props: "attachment",
-						onEmit: { Uploaded: Message.Uploaded, Blocked: () => undefined },
+						props: "upload",
+						onEmit: { Uploaded: Message.Uploaded, Blocked: Message.UploadBlocked },
 					}),
 				),
 				h.div.attrs({ role: "search", ...sx(styles.row, styles.searchBar) }).children(

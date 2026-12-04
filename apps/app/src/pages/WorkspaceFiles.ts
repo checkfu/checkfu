@@ -1,11 +1,12 @@
 import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
+import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema, Stream } from "effect"
-import { errorMessage, newIdempotencyKey } from "../api.ts"
+import { errorMessage, isSignedOut, newIdempotencyKey } from "../api.ts"
 import { SavedFilesChanged } from "../effect-ui/Collection.ts"
 
 const styles = stylex.create({
@@ -20,13 +21,14 @@ const styles = stylex.create({
 	row: { display: "flex", gap: space.md },
 })
 const Attempt = Schema.Struct({ key: Schema.String, name: Schema.String })
+const UploadError = Schema.Struct({ message: Schema.String, signedOut: Schema.Boolean })
 const FileRef = Schema.instanceOf(File)
 const Message = UiSchema.TaggedEnum({
 	Picked: { file: FileRef },
 	Retry: {},
 	Cancel: {},
 	Uploaded: { key: Schema.String, id: Schema.String },
-	Failed: { key: Schema.String, error: Schema.String },
+	Failed: { key: Schema.String, error: UploadError },
 })
 const UploadEvents = UiSchema.TaggedEnum({
 	Uploaded: { id: Schema.String },
@@ -49,7 +51,7 @@ class Upload extends Command.Service<Upload>()("dashboard/UploadWorkspaceFile", 
 				if (chosen === undefined) {
 					return Message.Failed({
 						key: attempt.key,
-						error: "Choose the File again before retrying.",
+						error: { message: "Choose the File again before retrying.", signedOut: false },
 					})
 				}
 				attempts.set(attempt.key, chosen)
@@ -58,7 +60,10 @@ class Upload extends Command.Service<Upload>()("dashboard/UploadWorkspaceFile", 
 				attempts.delete(attempt.key)
 				return Message.Uploaded({ key: attempt.key, id: saved.id })
 			} catch (error) {
-				return Message.Failed({ key: attempt.key, error: errorMessage(error) })
+				return Message.Failed({
+					key: attempt.key,
+					error: { message: errorMessage(error), signedOut: isSignedOut(error) },
+				})
 			}
 		}),
 	)
@@ -66,11 +71,11 @@ class Upload extends Command.Service<Upload>()("dashboard/UploadWorkspaceFile", 
 
 export const WorkspaceFileUpload = Html.component({
 	name: "WorkspaceFileUpload",
-	props: Schema.Literals(["attachment", "artifact"]),
+	props: Schema.Literals(["attachment", "upload"]),
 	model: Schema.Struct({
 		attempt: Schema.NullOr(Attempt),
 		pending: Schema.Boolean,
-		error: Schema.NullOr(Schema.String),
+		error: Schema.NullOr(UploadError),
 	}),
 	message: Message,
 	events: UploadEvents,
@@ -128,7 +133,7 @@ export const WorkspaceFileUpload = Html.component({
 					h,
 					{
 						id: "workspace-upload",
-						...(h.props === "artifact"
+						...(h.props === "upload"
 							? { label: "Upload a file" }
 							: {
 									label: "Attach a file",
@@ -154,9 +159,28 @@ export const WorkspaceFileUpload = Html.component({
 								.children(pending ? `Uploading ${attempt.name}…` : `Retry ${attempt.name}`),
 							Button(h, { size: "sm", variant: "ghost" })
 								.on("click", Message.Cancel())
-								.children("Cancel attachment"),
+								.children(h.props === "upload" ? "Cancel upload" : "Cancel attachment"),
 						),
-				error === null ? null : Callout(h, "error", [error]),
+				error === null
+					? null
+					: Callout(
+							h,
+							"error",
+							error.signedOut
+								? [
+										"The file is ready to retry. ",
+										h.a
+											.attrs({
+												href: "/sign-in",
+												target: "_blank",
+												rel: "noopener noreferrer",
+												...sx(ui.underlined),
+											})
+											.children("Sign in (new tab)"),
+										", then return here and select Retry.",
+									]
+								: [error.message],
+						),
 			),
 	})
 	.pipe(Component.provide(Upload.layer))
