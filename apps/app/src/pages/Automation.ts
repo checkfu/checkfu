@@ -721,7 +721,7 @@ export const Automation = Html.component({
 					h.div.attrs(sx(styles.row)).children(
 						h.h2.attrs(sx(styles.panelTitle, ui.fill)).children("Run history"),
 						Select(h, { style: styles.runFilter })
-							.attr("aria-label", "Filter by Session start")
+							.attr("aria-label", "Run status")
 							.value(filter)
 							.on("change", ({ value }) =>
 								Message.FilterRuns({

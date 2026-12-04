@@ -165,7 +165,7 @@ it.skipIf(!required && !chrome)(
 								const choose = async (status: string) => {
 									expect(
 										await evaluate<boolean>(`(() => {
-										const filter = document.querySelector('select[aria-label="Filter by Session start"]')
+										const filter = document.querySelector('select[aria-label="Run status"]')
 										if (!filter) return false
 										filter.value = ${JSON.stringify(status)}
 										filter.dispatchEvent(new Event("change", { bubbles: true }))
@@ -221,7 +221,7 @@ it.skipIf(!required && !chrome)(
 									until(
 										() =>
 											evaluate<boolean>(`location.pathname + location.search === ${JSON.stringify(href)}
-											&& document.querySelector('select[aria-label="Filter by Session start"]')?.value === ${JSON.stringify(status)}`),
+											&& document.querySelector('select[aria-label="Run status"]')?.value === ${JSON.stringify(status)}`),
 										`the ${status} run filter at ${href}`,
 									)
 								await send("Page.navigate", { url: origin + runPath(first.run) })
