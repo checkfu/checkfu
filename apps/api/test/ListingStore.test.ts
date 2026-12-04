@@ -833,44 +833,49 @@ describe("D1 listing queries", () => {
 		)
 	})
 
-	for (const remaining of ["0005_automation_run_status.sql", "0005_file_name_search.sql"]) {
-		it.effect(`upgrades a listing that still needs ${remaining}`, () => {
-			const sqlite = new DatabaseSync(":memory:")
-			sqlite.exec(migrationDdl(migrationFiles.filter((file) => file !== remaining)))
-			sqlite.exec(
-				`INSERT INTO listing (kind, id, created_at, status, deployment_id, run_has_error) VALUES
-					('deployment_run', 'old-run', 10, 0, 'daily', 1),
-					('file', 'old-file', 20, 0, NULL, NULL)`,
-			)
-			sqlite.exec(migration(remaining))
-			return Effect.gen(function* () {
-				const listing = yield* ListingStore
-				const runs = filter({ kind: "deployment_run", deployment_id: "daily" })
-				expect(ids(yield* listing.page({ ...runs, run_status: "failed" }, first))).toEqual([
-					"old-run",
-				])
-				yield* listing.record([
-					{
-						kind: "deployment_run",
-						id: "waiting-run",
-						created_at: 30,
-						agent_id: null,
-						status: LISTED,
-						deployment_id: "daily",
-						run_status: "waiting",
-					},
-					{ ...row("file", "old-file", 20), file_name_search: listingSearchKey("Old report.csv") },
-				])
-				expect(ids(yield* listing.page({ ...runs, run_status: "waiting" }, first))).toEqual([
-					"waiting-run",
-				])
-				const files = filter({ kind: "file", filename_contains: listingSearchKey("old report") })
-				expect(ids(yield* listing.page(files, first))).toEqual(["old-file"])
-			}).pipe(
-				Effect.provide([SqlListingStore.pipe(Layer.provide(d1(sqlite))), RuntimeContext.phantom]),
-			)
-		})
-	}
+	it.effect("adds Workflow run status after the released Session and file migrations", () => {
+		const sqlite = new DatabaseSync(":memory:")
+		const runStatusMigration = "0007_automation_run_status.sql"
+		const previous = migrationFiles.filter((file) => file < runStatusMigration)
+		expect(previous).toContain("0005_file_name_search.sql")
+		expect(previous).toContain(actionMigration)
+		sqlite.exec(migrationDdl(previous))
+		sqlite.exec(
+			`INSERT INTO listing (kind, id, created_at, status, deployment_id, run_has_error, session_status, session_requires_action)
+			 VALUES ('deployment_run', 'old-run', 10, 0, 'daily', 1, NULL, NULL),
+				('file', 'old-file', 20, 0, NULL, NULL, NULL, NULL),
+				('session', 'old-session', 30, 0, NULL, NULL, 'idle', 1)`,
+		)
+		sqlite.exec(migration(runStatusMigration))
+		return Effect.gen(function* () {
+			const listing = yield* ListingStore
+			const waitingSessions = filter({ kind: "session", requires_action: true })
+			expect(ids(yield* listing.page(waitingSessions, first))).toEqual(["old-session"])
+			const runs = filter({ kind: "deployment_run", deployment_id: "daily" })
+			expect(ids(yield* listing.page({ ...runs, run_status: "failed" }, first))).toEqual([
+				"old-run",
+			])
+			yield* listing.record([
+				{
+					kind: "deployment_run",
+					id: "waiting-run",
+					created_at: 30,
+					agent_id: null,
+					status: LISTED,
+					deployment_id: "daily",
+					run_status: "waiting",
+				},
+				{ ...row("file", "old-file", 20), file_name_search: listingSearchKey("Old report.csv") },
+			])
+			expect(ids(yield* listing.page({ ...runs, run_status: "waiting" }, first))).toEqual([
+				"waiting-run",
+			])
+			const files = filter({ kind: "file", filename_contains: listingSearchKey("old report") })
+			expect(ids(yield* listing.page(files, first))).toEqual(["old-file"])
+		}).pipe(
+			Effect.provide([SqlListingStore.pipe(Layer.provide(d1(sqlite))), RuntimeContext.phantom]),
+		)
+	})
 
 	it.effect("seek through the partial index that holds only the rows the page may return", () => {
 		const sqlite = freshSqlite()
