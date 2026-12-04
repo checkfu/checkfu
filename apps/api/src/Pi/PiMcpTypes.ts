@@ -25,6 +25,7 @@ export const McpFailure = Schema.Struct({
 	tooLarge: Schema.optionalKey(Schema.Boolean),
 	interrupted: Schema.optionalKey(Schema.Boolean),
 	busy: Schema.optionalKey(Schema.Boolean),
+	credentialEnded: Schema.optionalKey(Schema.Literal(true)),
 })
 export type McpFailure = typeof McpFailure.Type
 
