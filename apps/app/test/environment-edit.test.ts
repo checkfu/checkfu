@@ -534,12 +534,18 @@ it("refreshes the environment after a stale archive and settles an explicit retr
 	const page = await showEnvironment()
 	try {
 		const archives = () => sent.filter(({ method }) => method === "POST").map(({ path }) => path)
-		ownerHasUpdated = true
 		await click(button(page.container, "Archive"))
+		expect(archives()).toEqual([])
+		ownerHasUpdated = true
+		await refreshFromVisibility()
+		await waitFor(() => expect(page.container.textContent).toContain(updated.name))
+		expect(page.container.textContent).toContain("Archive Reports (v1)?")
+		await click(button(page.container, "Archive environment"))
 		await waitFor(() => expect(page.container.textContent).toContain("The environment changed."))
 		expect(page.container.textContent).toContain(updated.name)
 		expect(archives()).toEqual([`${archive}?version=1`])
 		await click(button(page.container, "Archive"))
+		await click(button(page.container, "Archive environment"))
 		await waitFor(() => expect(page.container.textContent).toContain("Archived"))
 		expect(archives()).toEqual([`${archive}?version=1`, `${archive}?version=2`])
 		expect(reads).toBeGreaterThanOrEqual(2)
