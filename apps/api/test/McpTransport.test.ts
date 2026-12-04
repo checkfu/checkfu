@@ -889,7 +889,7 @@ describe("A session's MCP servers", () => {
 		clock = 1000
 		const [revoked] = await admit(2)
 		expect(revoked?.publicName).toBe("echo")
-		expect(await revoked?.execute({}, new AbortController().signal)).toMatchObject({
+		expect(await revoked?.execute({}, new AbortController().signal)).toEqual({
 			ok: false,
 			message: MCP_CREDENTIAL_ENDED,
 		})
