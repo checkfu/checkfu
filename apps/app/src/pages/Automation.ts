@@ -69,6 +69,13 @@ const styles = stylex.create({
 	},
 	panelTitle: { fontWeight: 600, letterSpacing: "-0.015em" },
 	runFilter: { width: "auto", maxWidth: "100%" },
+	emptyRuns: {
+		display: "grid",
+		gap: space.xs,
+		padding: space.lg,
+		borderRadius: radius.md,
+		backgroundColor: color.muted,
+	},
 	runTable: { display: { default: "none", [screen.sm]: "block" } },
 	runCards: {
 		display: { default: "grid", [screen.sm]: "none" },
@@ -556,6 +563,8 @@ export const Automation = Html.component({
 					.children(text)
 			const breadcrumb = [link("/automations", "Automations")]
 			const busy = model.pending || model.receipt !== null
+			const submittingRun = h.isRunning(RunAutomation)
+			const retryingRun = typeof model.runAttempt?.scope === "string"
 			const signInLink = () =>
 				h.a
 					.attrs({
@@ -568,8 +577,17 @@ export const Automation = Html.component({
 			const runControl = () =>
 				Button(h, { size: "sm" })
 					.disabled(busy || model.runRecovery === "changed-scope")
+					.attr("aria-busy", submittingRun ? "true" : undefined)
 					.on("click", Message.Run())
-					.children(model.runAttempt === null ? "Run now" : "Retry run")
+					.children(
+						submittingRun
+							? retryingRun
+								? "Retrying run…"
+								: "Starting run…"
+							: retryingRun
+								? "Retry run"
+								: "Run now",
+					)
 			const runRecovery = () => [
 				model.runRecovery === null
 					? null
@@ -612,6 +630,12 @@ export const Automation = Html.component({
 			const requestProblem = errorOf(h.queries.requested)
 			const requested = requestProblem === undefined ? valueOf(h.queries.requested) : undefined
 			const filter = readRunHistoryFilter(h.props.runs)
+			const firstRun =
+				filter === "all" &&
+				runs?.items.length === 0 &&
+				runs.more._tag === "End" &&
+				automation.run_count === 0 &&
+				model.runReceipt === null
 			const renderRuns = (zone: string) => {
 				type RunRow = NonNullable<typeof runs>["items"][number]
 				const triggerLabel = ({ trigger }: RunRow) =>
@@ -642,24 +666,30 @@ export const Automation = Html.component({
 					runs?.more._tag !== "End"
 						? "No runs on this page."
 						: filter === "all"
-							? "No runs yet."
+							? firstRun && !submittingRun
+								? "No runs yet."
+								: "Waiting for run history…"
 							: filter === "failed"
 								? "No failed starts."
 								: "No runs opened a session."
 				return h.section.attrs({ "aria-label": "Runs", ...sx(styles.panel) }).children(
 					h.div.attrs(sx(styles.row)).children(
 						h.h2.attrs(sx(styles.panelTitle, ui.fill)).children("Run history"),
-						Select(h, { style: styles.runFilter })
-							.attr("aria-label", "Filter by Session start")
-							.value(filter)
-							.on("change", ({ value }) =>
-								Message.FilterRuns({ filter: Schema.decodeUnknownSync(RunHistoryFilter)(value) }),
-							)
-							.children(
-								h.option.attr("value", "all").children("All runs"),
-								h.option.attr("value", "started").children("Session opened"),
-								h.option.attr("value", "failed").children("Failed to start"),
-							),
+						filter === "all" && (runs === undefined || firstRun)
+							? null
+							: Select(h, { style: styles.runFilter })
+									.attr("aria-label", "Filter by Session start")
+									.value(filter)
+									.on("change", ({ value }) =>
+										Message.FilterRuns({
+											filter: Schema.decodeUnknownSync(RunHistoryFilter)(value),
+										}),
+									)
+									.children(
+										h.option.attr("value", "all").children("All runs"),
+										h.option.attr("value", "started").children("Session opened"),
+										h.option.attr("value", "failed").children("Failed to start"),
+									),
 						Button(h, { size: "sm", variant: "outline" })
 							.disabled(h.queries.runs.waiting)
 							.on("click", Message.RefreshRuns())
@@ -670,38 +700,47 @@ export const Automation = Html.component({
 						? runError === undefined
 							? h.p.attr("role", "status").children("Loading runs…")
 							: null
-						: [
-								h.div.attrs(sx(styles.runTable)).children(
-									DataTable(h, {
-										rows: runs.items,
-										rowKey: ({ run }) => String(run),
-										empty,
-										columns: [
-											{ key: "run", heading: "Run", cell: ({ run }) => runLink(run, `#${run}`) },
-											{ key: "trigger", heading: "Trigger", cell: triggerLabel },
-											{ key: "status", heading: "Result", cell: resultBadge },
-											{ key: "session", heading: "Session", cell: sessionLink },
-											{ key: "when", heading: "When", style: ui.muted, cell: when },
-										],
-									}),
-								),
-								runs.items.length === 0
-									? h.p.attrs(sx(styles.runCards, ui.hint)).children(empty)
-									: h.ul.attrs({ role: "list", ...sx(styles.runCards) }).children(
-											runs.items.map((item) =>
-												h.li
-													.key(String(item.run))
-													.attrs(sx(styles.runCard))
-													.children(
-														h.div
-															.attrs(sx(styles.row, styles.runCardHeader))
-															.children(runLink(item.run, `Run #${item.run}`), resultBadge(item)),
-														h.p.attrs(sx(ui.hint)).children(triggerLabel(item), " · ", when(item)),
-														h.div.attrs(sx(ui.body)).children(sessionLink(item)),
-													),
-											),
+						: runs.items.length === 0
+							? h.div
+									.attrs(sx(styles.emptyRuns))
+									.children(
+										h.p.attrs({ role: "status", ...sx(styles.panelTitle) }).children(empty),
+										firstRun && automation.status !== "archived" && model.runAttempt === null
+											? h.p
+													.attrs(sx(ui.hint))
+													.children("Use Run now to check the task and workspace.")
+											: null,
+									)
+							: [
+									h.div.attrs(sx(styles.runTable)).children(
+										DataTable(h, {
+											rows: runs.items,
+											rowKey: ({ run }) => String(run),
+											empty,
+											columns: [
+												{ key: "run", heading: "Run", cell: ({ run }) => runLink(run, `#${run}`) },
+												{ key: "trigger", heading: "Trigger", cell: triggerLabel },
+												{ key: "status", heading: "Result", cell: resultBadge },
+												{ key: "session", heading: "Session", cell: sessionLink },
+												{ key: "when", heading: "When", style: ui.muted, cell: when },
+											],
+										}),
+									),
+									h.ul.attrs({ role: "list", ...sx(styles.runCards) }).children(
+										runs.items.map((item) =>
+											h.li
+												.key(String(item.run))
+												.attrs(sx(styles.runCard))
+												.children(
+													h.div
+														.attrs(sx(styles.row, styles.runCardHeader))
+														.children(runLink(item.run, `Run #${item.run}`), resultBadge(item)),
+													h.p.attrs(sx(ui.hint)).children(triggerLabel(item), " · ", when(item)),
+													h.div.attrs(sx(ui.body)).children(sessionLink(item)),
+												),
 										),
-							],
+									),
+								],
 					runs?.more._tag === "Failed" ? Callout(h, "error", [runs.more.error.message]) : null,
 					runs === undefined || runs.more._tag === "End"
 						? null
