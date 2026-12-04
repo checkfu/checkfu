@@ -39,6 +39,9 @@ const gitText = (env: NodeJS.ProcessEnv, cwd: string, arguments_: ReadonlyArray<
 export const releaseGit = (cwd: string, ...arguments_: ReadonlyArray<string>) =>
 	gitText(releaseGitEnvironment(), cwd, arguments_)
 
+export const installReleaseDependencies = (cwd: string) =>
+	run("bun", ["install", "--frozen-lockfile", "--ignore-scripts"], { cwd, timeout: 120_000 })
+
 export const archiveReleaseSource = async (source: string, commit: string, prefix: string) => {
 	const { stdout } = await run(
 		"git",

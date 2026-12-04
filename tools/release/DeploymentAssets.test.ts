@@ -26,11 +26,17 @@ vi.mock("../../apps/cli/src/Deployment/Distribution.ts", () => ({
 
 vi.mock("../../apps/cli/scripts/Image.ts", () => ({
 	workspaceImageTag: () => Promise.resolve("workspace"),
-	nativeImageTag: () => Promise.resolve("native"),
 }))
 vi.mock("../../apps/cli/scripts/Registry.ts", () => ({
-	publishedSandboxDigest: async (tag: string) =>
-		`sha256:${(tag === "workspace" ? "a" : "b").repeat(64)}`,
+	publishedSandboxDigest: async (tag: string) => {
+		if (tag === "workspace") {
+			return `sha256:${"a".repeat(64)}`
+		}
+		if (tag !== "native-from-committed-package") {
+			throw new Error(`Expected the committed package's image tag, got ${tag}.`)
+		}
+		return `sha256:${"b".repeat(64)}`
+	},
 }))
 
 const sha256 = (bytes: Uint8Array) => "sha256:" + createHash("sha256").update(bytes).digest("hex")
@@ -52,7 +58,43 @@ it("writes only server assets and records the qualified client packages", async 
 		await writeFile(join(root, path), lock)
 		await writeFile(join(root, server), "export default {}\n")
 		await writeFile(join(root, ".gitattributes"), `${server} export-ignore\n`)
-		git("add", "--", path, server, ".gitattributes")
+		await writeFile(join(root, ".gitignore"), "node_modules/\n")
+		await writeFile(
+			join(root, "package.json"),
+			JSON.stringify({
+				private: true,
+				type: "module",
+				dependencies: { "@checkfu/cloudflare-harnesses": "file:harness" },
+			}),
+		)
+		await mkdir(join(root, "harness"))
+		await writeFile(
+			join(root, "harness/package.json"),
+			JSON.stringify({
+				name: "@checkfu/cloudflare-harnesses",
+				version: "0.0.1",
+				type: "module",
+				exports: "./image.js",
+			}),
+		)
+		await writeFile(
+			join(root, "harness/image.js"),
+			'export default "native-from-committed-package"\n',
+		)
+		await mkdir(join(root, "apps/cli/scripts"), { recursive: true })
+		await writeFile(
+			join(root, "apps/cli/scripts/Image.ts"),
+			`import imageTag from "@checkfu/cloudflare-harnesses"
+if (process.argv[2] !== "--native") throw new Error("Expected --native")
+console.log(imageTag)
+`,
+		)
+		execFileSync("bun", ["install", "--lockfile-only", "--ignore-scripts"], {
+			cwd: root,
+			stdio: "pipe",
+			timeout: 15_000,
+		})
+		git("add", "--all")
 		git(
 			"-c",
 			"user.name=Test",
