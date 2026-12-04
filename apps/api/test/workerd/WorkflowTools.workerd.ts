@@ -1,9 +1,9 @@
 import { MAX_AUTOMATION_HTTP_OUTPUT_BYTES } from "@checkfu/sdk/Schemas"
-import type { AutomationRunResource } from "@checkfu/sdk/Api"
+import type { AutomationRunQueued, AutomationRunResource } from "@checkfu/sdk/Api"
 import { expect, it } from "vitest"
 import { startFakeMcpServer } from "./FakeMcpServer.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
-import { startAlchemyDev } from "./WorkerdStack.ts"
+import { startAlchemyDev, userMessage } from "./WorkerdStack.ts"
 
 it(
 	"runs a scoped MCP step and keeps its credential out of workflow results",
@@ -235,6 +235,145 @@ it(
 			])
 		} finally {
 			releaseHttp.resolve()
+			await worker?.stop()
+			await upstream.close()
+		}
+	},
+)
+
+it(
+	"does not repeat an MCP write after the Worker crashes before its reply",
+	{ timeout: 540_000, tags: ["acceptance", "workflow-tool-dispatch-restart"] },
+	async ({ signal }) => {
+		const token = `workflow-write-${crypto.randomUUID()}`
+		const origin = "https://tools.example.com"
+		const release = Promise.withResolvers<void>()
+		const writes: Array<string> = []
+		const upstream = await startFakeMcpServer([token], {
+			stateful: true,
+			createIssue: async (title) => {
+				const issue = writes.push(title)
+				if (issue === 1) {
+					await release.promise
+				}
+				return issue
+			},
+		})
+		const start = (stage?: string) =>
+			startAlchemyDev(upstream.url, upstream.url, stage, {
+				oauthProviderUrl: upstream.url,
+				signal,
+				fixture: {
+					config: "apps/api/test/workerd/WorkflowToolFixture.stack.ts",
+					stack: "WorkflowToolFixture",
+					worker: "ApiWorker",
+					harness: true,
+					waitForApply: true,
+				},
+			})
+		let worker: Awaited<ReturnType<typeof start>> | undefined
+		try {
+			worker = await start()
+			const api = piSessionHelpers({
+				baseUrl: () => worker?.baseUrl ?? "",
+				agentId: () => "",
+				environmentId: () => "",
+			})
+			const [agent, environment, vault] = await Promise.all([
+				api.createResource("/v1/agents", { name: "Connector fixture", model: "gpt-4o-mini" }),
+				api.createResource("/v1/environments", { name: "Connector workspace" }),
+				api.createResource("/v1/vaults", { display_name: "Connector credentials" }),
+			])
+			const toolUrl = `${origin}/mcp`
+			const credential = await api.createResource(`/v1/vaults/${vault.id}/credentials`, {
+				display_name: "Issue writer",
+				auth: {
+					type: "static_secret",
+					scope: { match: "prefix", targets: [toolUrl] },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					token,
+				},
+			})
+			const saved = await api.apiJson<{ readonly id: string }>("/v1/automations", {
+				method: "POST",
+				headers: { "idempotency-key": crypto.randomUUID() },
+				body: {
+					name: "Record one issue",
+					agent: agent.id,
+					environment_id: environment.id,
+					initial_events: [userMessage("Record the issue.")],
+					start: "write",
+					nodes: {
+						write: {
+							type: "tool",
+							vault_id: vault.id,
+							credential_id: credential.id,
+							target: { type: "mcp", url: toolUrl, name: "create_issue" },
+							arguments: { title: "{{trigger.body.title}}" },
+							then: { out: "saved", error: "review" },
+						},
+						saved: { type: "end", result: "{{nodes.write.output.0.text}}" },
+						review: { type: "end", result: "Check the issue tracker" },
+					},
+				},
+			})
+			expect(saved.status, JSON.stringify(saved.body)).toBe(201)
+			await api.pollResourceReady(`/v1/automations/${saved.body.id}`, undefined, 15_000, signal)
+			const run = async (title: string) => {
+				const receipt = await api.apiJson<AutomationRunQueued>(
+					`/v1/automations/${saved.body.id}/run_with_input`,
+					{
+						method: "POST",
+						headers: { "idempotency-key": crypto.randomUUID() },
+						body: { input: { title } },
+						signal,
+					},
+				)
+				expect(receipt.status, JSON.stringify(receipt.body)).toBe(201)
+				return receipt.body.id
+			}
+			const read = (id: string) =>
+				api.pollResourceReady<typeof AutomationRunResource.Encoded>(
+					`/v1/automation_runs/${id}`,
+					(resource) => !["queued", "running", "waiting"].includes(resource.status),
+					30_000,
+					signal,
+				)
+
+			const interrupted = await run("Original issue")
+			await expect.poll(() => writes, { timeout: 20_000 }).toEqual(["Original issue"])
+			const stage = worker.stage
+			await worker.crash()
+			release.resolve()
+			worker = await start(stage)
+
+			const recovered = await read(interrupted)
+			expect(writes).toEqual(["Original issue"])
+			expect(recovered).toMatchObject({
+				id: interrupted,
+				status: "succeeded",
+				result: "Check the issue tracker",
+				steps: [
+					{ node: "write", exit: "error", error: { type: "tool_outcome_unconfirmed" } },
+					{ node: "review" },
+				],
+			})
+			expect(JSON.stringify(recovered)).not.toContain(token)
+
+			const fresh = await run("New issue")
+			expect(fresh).not.toBe(interrupted)
+			expect(await read(fresh)).toMatchObject({
+				id: fresh,
+				status: "succeeded",
+				result: "Issue 2 created",
+			})
+			expect(writes).toEqual(["Original issue", "New issue"])
+			expect(upstream.calls).toMatchObject([
+				{ tool: "create_issue", arguments: { title: "Original issue" }, token },
+				{ tool: "create_issue", arguments: { title: "New issue" }, token },
+			])
+		} finally {
+			release.resolve()
 			await worker?.stop()
 			await upstream.close()
 		}

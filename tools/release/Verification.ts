@@ -934,6 +934,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Native Workerd crashes after an independent HTTP receiver has read a POST and before it replies. A same-stage restart reports the error path and the receiver counts one request. A fresh firing reaches the receiver once and returns the saved result.",
 	},
 	{
+		id: "workflow-tool-dispatch-restart",
+		feature: "automation-workflow",
+		group: "workflow-workerd",
+		file: suite.automationWorkflowTools,
+		promise: "Report an unconfirmed MCP write without repeating it after a Worker crash",
+		surfaces: ["api"],
+		boundary:
+			"Native Workerd crashes after a credentialed MCP tool accepts a write and before its reply. Same-stage recovery reports the error exit and one upstream write. A fresh run records its own write and result.",
+	},
+	{
 		id: "workflow-schedule-restart",
 		feature: "automation-workflow",
 		group: "workflow-workerd",
