@@ -255,6 +255,19 @@ it.skipIf(!required && !chrome)(
 									revision: other.revision + 1,
 									updated_at: saved.updated_at,
 								})
+
+								await click("Edit")
+								await rename("Unsaved reading review")
+								await signOut()
+								await click("Save")
+								await contains("Your changes are still here.")
+								await click("Close editor")
+								await until(
+									() => evaluate<boolean>(`!(${name})`),
+									"the editor to close without a save",
+								)
+								expect(writes).toHaveLength(beforeConfirmation + 1)
+								expect(await owner.automations.retrieve(automation.id)).toEqual(saved)
 							}),
 						)
 					} finally {

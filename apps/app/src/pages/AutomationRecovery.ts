@@ -69,12 +69,10 @@ export const AutomationRecovery = Html.component({
 											.children(creating ? "Retry creation" : "Retry save"),
 									]
 								: null,
-							creating
-								? Button(h, { size: "sm", variant: "ghost" })
-										.disabled(pending)
-										.on("click", Message.DiscardAttempt())
-										.children("Discard pending creation")
-								: null,
+							Button(h, { size: "sm", variant: "ghost" })
+								.disabled(pending)
+								.on("click", creating ? Message.DiscardAttempt() : Message.Cancel())
+								.children(creating ? "Discard pending creation" : "Close editor"),
 						),
 					]),
 			receipt === null

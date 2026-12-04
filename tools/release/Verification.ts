@@ -888,7 +888,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable:
 			"The dashboard reconciles a saved draft and prompts before replacing another editor's value",
 		boundary:
-			"Chrome keeps the edit across real sign-out and renewed sign-in after a lost reply and during conflict confirmation. An independent client verifies exactly one Automation, one revision per accepted edit, and preservation of the other editor’s unrelated field.",
+			"Chrome keeps the edit across sign-out and renewed sign-in after a lost reply and during conflict confirmation, then closes an unsaved edit without writing. An independent client verifies one Automation, one revision per accepted edit, and preservation of the other editor’s unrelated field.",
 	},
 	{
 		id: "automation-scheduled-context",
