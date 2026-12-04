@@ -108,7 +108,7 @@ it.skipIf(!required && !chrome)(
 											(await owner.files.list()).data.find((item) => item.filename === filename),
 										"the first committed upload",
 									)
-									await click("Retry " + filename)
+									await click("Retry upload")
 									await until(
 										() =>
 											evaluate<boolean>(`location.pathname === "/artifacts/new" &&

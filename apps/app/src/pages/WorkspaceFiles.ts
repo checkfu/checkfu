@@ -18,7 +18,11 @@ const styles = stylex.create({
 		borderColor: color.border,
 		padding: space.lg,
 	},
-	row: { display: "flex", gap: space.md },
+	row: { display: "flex", flexWrap: "wrap", gap: space.md },
+	fileStatus: {
+		position: { default: "static", ":empty": "absolute" },
+		overflowWrap: "anywhere",
+	},
 })
 const Attempt = Schema.Struct({ key: Schema.String, name: Schema.String })
 const UploadError = Schema.Struct({ message: Schema.String, signedOut: Schema.Boolean })
@@ -127,8 +131,9 @@ export const WorkspaceFileUpload = Html.component({
 			Failed: ($, { key, error }) =>
 				$.model.attempt?.key === key ? $.evolve({ pending: false, error }) : $.model,
 		},
-		view: (h, { attempt, pending, error }) =>
-			h.div.attrs(sx(styles.stack, styles.upload)).children(
+		view: (h, { attempt, pending, error }) => {
+			const action = h.props === "upload" ? "upload" : "attachment"
+			return h.div.attrs(sx(styles.stack, styles.upload)).children(
 				Field(
 					h,
 					{
@@ -150,17 +155,25 @@ export const WorkspaceFileUpload = Html.component({
 							),
 					],
 				),
+				h.p
+					.attrs({ role: "status", ...sx(ui.hint, styles.fileStatus) })
+					.children(
+						attempt === null ? null : pending ? `Uploading ${attempt.name}…` : attempt.name,
+					),
 				attempt === null
 					? null
-					: h.div.attrs(sx(styles.row)).children(
-							Button(h, { size: "sm" })
-								.disabled(pending)
-								.on("click", Message.Retry())
-								.children(pending ? `Uploading ${attempt.name}…` : `Retry ${attempt.name}`),
-							Button(h, { size: "sm", variant: "ghost" })
-								.on("click", Message.Cancel())
-								.children(h.props === "upload" ? "Cancel upload" : "Cancel attachment"),
-						),
+					: h.div
+							.attrs(sx(styles.row))
+							.children(
+								pending
+									? null
+									: Button(h, { size: "sm" })
+											.on("click", Message.Retry())
+											.children(`Retry ${action}`),
+								Button(h, { size: "sm", variant: "ghost" })
+									.on("click", Message.Cancel())
+									.children(`Cancel ${action}`),
+							),
 				error === null
 					? null
 					: Callout(
@@ -181,7 +194,8 @@ export const WorkspaceFileUpload = Html.component({
 									]
 								: [error.message],
 						),
-			),
+			)
+		},
 	})
 	.pipe(Component.provide(Upload.layer))
 
