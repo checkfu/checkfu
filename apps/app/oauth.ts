@@ -251,10 +251,27 @@ export const ownerOAuthRoutes = async (
 		}
 		if (url.pathname === "/connections/tools" && request.method === "POST") {
 			const fields = await bodyFields(request)
+			if (fields === undefined) {
+				return response(400)
+			}
+			const keys = [...fields.keys()]
+			if (new Set(keys).size !== keys.length) {
+				return response(400)
+			}
+			const access = one(fields, "access")
+			const vault = one(fields, "vault_id")
+			const credential = one(fields, "credential_id")
+			if (
+				access !== undefined &&
+				(access !== "public" || vault !== undefined || credential !== undefined)
+			) {
+				return response(400)
+			}
+			const tool = one(fields, "tool_name")
 			const input = Schema.decodeUnknownOption(McpPreviewRequest)({
-				vault_id: fields && one(fields, "vault_id"),
-				credential_id: fields && one(fields, "credential_id"),
-				server_url: fields && one(fields, "server_url"),
+				server_url: one(fields, "server_url"),
+				...(tool === undefined ? {} : { tool_name: tool }),
+				...(access === "public" ? { access } : { vault_id: vault, credential_id: credential }),
 			})
 			if (input._tag === "None") {
 				return response(400)

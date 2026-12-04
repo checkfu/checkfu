@@ -2,7 +2,8 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { COMPATIBILITY_DATE, TRACE_SAMPLING_RATE } from "../Compatibility.ts"
-import { Connection, ConnectionLive } from "../Connection/Connection.do.ts"
+import { Connection, ConnectionLive, ConnectionNetwork } from "../Connection/Connection.do.ts"
+import { oauthEndpoint } from "../Connection/OAuthHttp.ts"
 import { PROVIDER_CREDENTIAL_REGISTRY } from "../Connection/ProviderCredentialRegistry.ts"
 import { placedStub, placement } from "../Placement.ts"
 import { PiHarnessWorker, TURN_CODE_UPDATE_STRATEGY } from "./PiHarness.ts"
@@ -13,6 +14,11 @@ import { readSkill } from "../Skills/ReadSkill.ts"
 import { SessionWorkspace, SessionWorkspaceLive } from "../Workspace/SessionWorkspace.do.ts"
 import { PiSession, PiSessionLive } from "./PiSession.do.ts"
 import { customToolFaults } from "@checkfu/cloudflare-harnesses/openapi"
+import {
+	MAX_TOOL_LIST_BYTES,
+	MCP_LIST_TIMEOUT_MS,
+	mcpCallScope,
+} from "@checkfu/cloudflare-harnesses/mcp"
 
 export const PI_HARNESS_WORKER_PROPS = {
 	main: import.meta.url,
@@ -35,6 +41,7 @@ export const piHarnessImplementation = Effect.gen(function* () {
 	const piSession = placedStub(yield* PiSession, where)
 	const workspace = placedStub(yield* SessionWorkspace, where)
 	const connection = placedStub(yield* Connection, where)
+	const network = yield* ConnectionNetwork
 	const providerCredentials = () => connection(PROVIDER_CREDENTIAL_REGISTRY)
 	return PiHarnessWorker.of({
 		listProviderCredentials: () => Effect.orDie(providerCredentials().listProviderCredentials()),
@@ -59,6 +66,22 @@ export const piHarnessImplementation = Effect.gen(function* () {
 		toolAuthorization: (vault, credential) =>
 			Effect.orDie(connection(vault).toolAuthorization(credential)),
 		mcpList: (vault, ...args) => Effect.orDie(connection(vault).mcpList(...args)),
+		publicMcpList: (url) =>
+			Effect.promise(async (signal) => {
+				const target = oauthEndpoint(url).href
+				const { makeMcpCaller } = await import("@checkfu/cloudflare-harnesses/mcp-client")
+				const client = makeMcpCaller({ capacity: 1, fetch: network })
+				const deadline = AbortSignal.any([signal, AbortSignal.timeout(MCP_LIST_TIMEOUT_MS)])
+				try {
+					return await client.list(
+						target,
+						{ url: target, exit: () => ({ headers: [], secrets: [] }) },
+						mcpCallScope(0, MAX_TOOL_LIST_BYTES, deadline),
+					)
+				} finally {
+					await client.drop(() => true)
+				}
+			}),
 		mcpCall: (vault, ...args) => Effect.orDie(connection(vault).mcpCall(...args)),
 		mcpCancel: (vault, ...args) => Effect.orDie(connection(vault).mcpCancel(...args)),
 		apiCall: (vault, ...args) => Effect.orDie(connection(vault).apiCall(...args)),

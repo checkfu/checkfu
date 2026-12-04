@@ -649,7 +649,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.oauthBrowser,
 		promise:
-			"Authorize and select an MCP credential in Chrome, start a tool-using session, refresh an expired token and refuse further requests after revocation",
+			"Authorize and select an MCP credential in Chrome, start a tool-using session, refresh an expired token, reconnect a refused grant and refuse further requests after revocation",
 		surfaces: ["ui", "api"],
 		boundary:
 			"Chrome across distinct HTTPS sites, built dashboard assets and production dashboard Worker with app-only API service binding, native API/harness/Connection Workers, durable SQLite and a real Linux workspace; external authorization server and model are protocol fixtures",
@@ -2865,10 +2865,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browserAgentMcpPreview,
 		promise:
-			"Preview the tools for a named account, add a rule and use the resulting Agent version",
+			"Inspect exact schemas for scoped and public tools, add a rule and use the resulting Agent version",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome Agent editor, native Dashboard and Vault Workers, separate credentialed MCP list and call assertions, saved policy readback and a seeded emulator issue",
+			"Chrome Vault and Agent editor, native Dashboard and Vault Workers, observed scoped and anonymous MCP discovery with zero calls, saved policy readback and a seeded emulator issue",
 	},
 	{
 		id: "agent-mcp-tool-selection-ui",

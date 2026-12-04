@@ -6,7 +6,7 @@ import type * as Stream from "effect/Stream"
 import type { PreviewPacket } from "@checkfu/cloudflare-harnesses/session-protocol"
 import type * as Effect from "effect/Effect"
 import type { PiHarnessCalls } from "./PiTurn.ts"
-import type { VaultMcpRemote } from "@checkfu/cloudflare-harnesses/mcp"
+import type { McpListOutcome, VaultMcpRemote } from "@checkfu/cloudflare-harnesses/mcp"
 import type { ToolResultFile } from "@checkfu/cloudflare-harnesses/workspace"
 
 export const TURN_CODE_UPDATE_STRATEGY = {
@@ -31,6 +31,7 @@ export type PiHarnessShape = {
 	) => Effect.Effect<Calls[Method]["result"]["Type"]>
 } & VaultCalls & {
 		readonly watchPreviews: (conversation: string) => Stream.Stream<PreviewPacket>
+		readonly publicMcpList: (url: string) => Effect.Effect<McpListOutcome>
 		readonly enterHarnessWorkspace: (session: string, token: TurnToken) => Effect.Effect<boolean>
 		readonly runHarnessWorkspaceTool: (
 			session: string,

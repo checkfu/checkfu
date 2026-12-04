@@ -1,5 +1,6 @@
 import { Chip, DataTable, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
-import { Button, Callout } from "@checkfu/ui/controls"
+import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
+import { matchesBinding, parsedUrl } from "@checkfu/sdk/CredentialTargetUrl"
 import { shortId, timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -31,15 +32,24 @@ import { VaultOAuth } from "../effect-ui/VaultOAuth.ts"
 import { mcpConnector } from "../mcp-connectors.ts"
 import { signInSearch } from "../return-to.ts"
 
+const ConnectionCheck = Component.lazy("VaultConnectionCheck", () =>
+	import("./ConnectionCheck.ts").then(({ ConnectionCheck }) => ConnectionCheck),
+)
+
 const Pending = Schema.Literals(["ArchiveVault", "DeleteVault"])
 const DeleteTrigger = Html.ref("VaultDetail.deleteTrigger", "button")
 const Watch = Schema.Struct({ before: Schema.String, receipts: Schema.Int })
+const Inspection = Schema.Struct({ id: Schema.String, target: Schema.String })
+const isServerUrl = (value: string) => parsedUrl(value, false) !== undefined && !value.includes("#")
 const Message = UiSchema.TaggedEnum({
 	Navigate: { href: Schema.String },
 	Observed: { signedOut: Schema.Boolean },
 	Refresh: {},
 	Changes: { custody: Schema.NullOr(Custody), before: Schema.String },
 	LoadMore: {},
+	Inspect: Inspection.fields,
+	InspectTarget: { target: Schema.String },
+	CloseInspection: {},
 	Archive: {},
 	AskDelete: {},
 	CancelDelete: {},
@@ -89,6 +99,66 @@ const sendRule = ({ auth: { send } }: Credential) =>
 		? `${send.name}: ${send.value}`
 		: `Basic auth, user ${send.username === "" ? "(empty)" : send.username}`
 
+function InspectConnection(
+	h: Html.H<Message>,
+	vault: Vault,
+	credential: Credential,
+	target: string,
+) {
+	const id = "vault-connection-check"
+	const scope = credential.auth.scope
+	const targets = scope.targets.filter(isServerUrl)
+	const selected = isServerUrl(target) && matchesBinding(scope, target)
+	const connection = { vault_id: vault.id, credential_id: credential.id, server_url: target }
+	return h.section.attrs({ id, ...sx(styles.section), "aria-labelledby": `${id}-title` }).children(
+		h.div
+			.attrs(sx(styles.stack))
+			.children(
+				h.h3.attrs({ id: `${id}-title`, ...sx(ui.label) }).children("Check connection"),
+				Button(h, { size: "sm", variant: "ghost" })
+					.on("click", Message.CloseInspection())
+					.children("Close inspection"),
+			),
+		scope.match === "prefix"
+			? Field(h, { id: `${id}-target`, label: "MCP server URL" }, (attrs) => [
+					Input(h)
+						.attrs({ ...attrs, type: "url" })
+						.value(target)
+						.on("input", ({ value }) => Message.InspectTarget({ target: value })),
+				])
+			: targets.length > 1 &&
+					Field(h, { id: `${id}-target`, label: "MCP server URL" }, (attrs) => [
+						Select(h)
+							.attrs(attrs)
+							.value(target)
+							.on("change", ({ value }) => Message.InspectTarget({ target: value }))
+							.children(targets.map((url) => h.option.key(url).attr("value", url).children(url))),
+					]),
+		selected
+			? ConnectionCheck(h, {
+					key: JSON.stringify([connection, credential.updated_at]),
+					props: {
+						id,
+						connection,
+						label: `${vault.display_name} · ${credential.display_name || shortId(credential.id)}`,
+						reconnectHref: `#vault-credential-${credential.id}`,
+					},
+					fallback: (result) =>
+						h.p
+							.attr("role", result._tag === "Failure" ? "alert" : "status")
+							.children(
+								result._tag === "Failure"
+									? "Could not load the connection check."
+									: "Loading connection check…",
+							),
+				})
+			: h.p
+					.attr("role", "status")
+					.attrs(sx(ui.controlHint))
+					.children("Choose an HTTPS endpoint in this credential’s scope."),
+	)
+}
+
 export const VaultDetail = Html.component({
 	name: "VaultDetail",
 	props: Schema.Struct({
@@ -104,6 +174,7 @@ export const VaultDetail = Html.component({
 		confirming: Schema.Boolean,
 		removed: Schema.NullOr(Vault),
 		error: Schema.NullOr(Schema.String),
+		inspection: Schema.NullOr(Inspection),
 	}),
 	message: Message,
 	restore: false,
@@ -131,6 +202,7 @@ export const VaultDetail = Html.component({
 			confirming: false,
 			removed: null,
 			error: null,
+			inspection: null,
 		}),
 		subscriptions: ({ model, queries }) => {
 			const vault = valueOf(queries.vault)
@@ -185,6 +257,14 @@ export const VaultDetail = Html.component({
 						: $.run(refresh)
 				case "LoadMore":
 					return $.loadMore("credentials")
+				case "Inspect":
+					return $.evolve({ inspection: { id: message.id, target: message.target } })
+				case "InspectTarget":
+					return $.model.inspection === null
+						? $.model
+						: $.evolve({ inspection: { ...$.model.inspection, target: message.target } })
+				case "CloseInspection":
+					return $.evolve({ inspection: null })
 				case "Archive":
 					return vault === undefined ||
 						vault.archived_at !== null ||
@@ -249,7 +329,7 @@ export const VaultDetail = Html.component({
 							}).run(refresh)
 			}
 		},
-		view: (h, { pending, receipt, confirming, watch, removed, error }) => {
+		view: (h, { pending, receipt, confirming, watch, removed, error, inspection }) => {
 			const vault = removed ?? valueOf(h.queries.vault)
 			const readError = errorOf(h.queries.vault)
 			const listed = valueOf(h.queries.credentials)
@@ -284,6 +364,13 @@ export const VaultDetail = Html.component({
 					)
 			}
 			const writable = vault.archived_at === null
+			const inspected =
+				writable && inspection !== null
+					? listed?.items.find(
+							({ id, archived_at, custody }) =>
+								id === inspection.id && archived_at === null && custody === "held",
+						)
+					: undefined
 			const connector = mcpConnector(h.props.connector)
 			const blocked = pending !== null || receipt !== null
 			const owed = outstanding(vault, watch)
@@ -369,7 +456,10 @@ export const VaultDetail = Html.component({
 									{
 										key: "name",
 										heading: "Name",
-										cell: (row) => row.display_name ?? shortId(row.id),
+										cell: (row) =>
+											h.span
+												.attr("id", `vault-credential-${row.id}`)
+												.children(row.display_name ?? shortId(row.id)),
 									},
 									{
 										key: "server",
@@ -408,7 +498,20 @@ export const VaultDetail = Html.component({
 										style: ui.rightAligned,
 										cell: (credential) => {
 											const server = oauthServer(credential, writable)
+											const target = credential.auth.scope.targets.find(isServerUrl)
 											return h.div.attrs(sx(styles.section)).children(
+												writable &&
+													credential.archived_at === null &&
+													credential.custody === "held" &&
+													target !== undefined &&
+													Button(h, { size: "sm", variant: "outline" })
+														.attrs({
+															"aria-label": `Check connection for ${credential.display_name || shortId(credential.id)}`,
+															"aria-expanded": String(inspection?.id === credential.id),
+															"aria-controls": "vault-connection-check",
+														})
+														.on("click", Message.Inspect({ id: credential.id, target }))
+														.children("Check connection"),
 												server === undefined
 													? null
 													: VaultOAuth(h, {
@@ -438,6 +541,9 @@ export const VaultDetail = Html.component({
 									},
 								],
 							}),
+					inspection !== null &&
+						inspected !== undefined &&
+						InspectConnection(h, vault, inspected, inspection.target),
 					listed === undefined || listed.more._tag === "End"
 						? null
 						: Button(h, { variant: "ghost", size: "sm", style: styles.standalone })

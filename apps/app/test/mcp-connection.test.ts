@@ -283,7 +283,7 @@ describe(
 			})
 			try {
 				await within(page.container).findByText("Sign-in required")
-				await page.open("Connect with OAuth")
+				await page.open("Reconnect")
 				page.submit()
 				await within(page.container).findByText(/This credential changed while connecting/u)
 				expect(sent[0]?.get("credential_id")).toBe("vcrd_tools")

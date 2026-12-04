@@ -487,9 +487,39 @@ it.skipIf(!required && !chrome)(
 							}
 							expect(fixture.mcp.calls.map(({ tool }) => tool)).toEqual(expectedTools)
 
+							progress("check and reconnect an expired OAuth account")
+							const vaultUrl = fixture.origin + "/vaults/" + vault.id
+							const expiry = fixture.provider.accessExpiresAt()
+							assert.ok(expiry)
+							fixture.provider.invalidateRefresh()
+							await send("Page.navigate", { url: vaultUrl })
+							await click("Check connection", "button", "#vault-credentials")
+							await until(() => Date.now() >= expiry, "the provider’s token expiry", 35_000)
+							const listsBeforeCheck = fixture.mcp.lists.length
+							const refreshesBeforeCheck = fixture.provider.counts().refreshes
+							await click("List tools", "button", "#vault-connection-check")
+							await visible("Sign in again from the Vault to check this connection.")
+							expect(fixture.provider.counts().refreshes).toBe(refreshesBeforeCheck + 1)
+							expect(fixture.mcp.lists).toHaveLength(listsBeforeCheck)
+							const accountHref = `#vault-credential-${credential.id}`
+							await click("Open account in Vault", "a", "#vault-connection-check")
+							await until(
+								() => evaluate<boolean>(`location.hash === ${JSON.stringify(accountHref)}`),
+								"the checked account’s Vault row",
+							)
+							const row = `tr:has(${accountHref})`
+							await click("Reconnect", "button", row)
+							await click("Continue to sign in", "button", row)
+							await click("Allow access")
+							await visible("Connected")
+							expect(fixture.provider.counts().exchanges).toBe(2)
+							await click("Check connection", "button", row)
+							await click("List tools", "button", "#vault-connection-check")
+							await visible("2 tools")
+							expect(fixture.mcp.lists).toHaveLength(listsBeforeCheck + 1)
+							expect(fixture.mcp.calls.map(({ tool }) => tool)).toEqual(expectedTools)
 							progress("archive the credential from Chrome")
-							await send("Page.navigate", { url: fixture.origin + "/vaults/" + vault.id })
-							await click("Archive", "button", "#vault-credentials")
+							await click("Archive", "button", row)
 							await visible("Archived")
 							await until(async () => {
 								const details = await api.apiJson<{ readonly archived_at: string | null }>(

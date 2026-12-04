@@ -111,6 +111,9 @@ export const makeOAuthProvider = (settings: {
 		requests,
 		counts: () => ({ exchanges, refreshes }),
 		accessExpiresAt: () => access?.expires,
+		invalidateRefresh: () => {
+			refresh = undefined
+		},
 		accepts: (authorization: string | null) =>
 			access !== undefined &&
 			access.expires > settings.now() &&
