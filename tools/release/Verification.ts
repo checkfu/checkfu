@@ -843,7 +843,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		notApplicable: "The dashboard owns sign-in recovery and run history navigation",
 		boundary:
-			"Chrome uses one-row pages through production HTTP handlers and distinguishes the named Automation from its numbered run in the tab title. The original tab keeps its filter and pending run while the operator signs in on a second tab. An explicit retry recovers the original run while reads are held. Independent reads verify one Session for that request, the persisted failure of a later run, and Automation scope.",
+			"Chrome uses one-row pages through production HTTP handlers and distinguishes the named Automation from its numbered run in the tab title. An in-flight retry is labeled while the original tab keeps its filter and pending run through sign-in. An explicit retry recovers the original run while reads are held. Independent reads verify one Session for that request, the persisted failure of a later run, and Automation scope.",
 	},
 	{
 		id: "browser-automation-create-recovery",
@@ -2074,7 +2074,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Track the result of a manually requested Automation from its overview",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome requests a run, sees it running and waiting for input, and links to its exact Session. The run result, trigger, and recorded time fit at phone width. An independent SDK answers the stored tool request and confirms the terminal event and reply. The requested run and matching history row show completion without refreshing or leaving the overview.",
+			"At phone width, Chrome checks the empty history and uses the sole Run now action by keyboard. A held response shows that the first run is starting and repeated activation leaves one request. Chrome follows the run to its exact Session and verifies the result, trigger and recorded time fit. An independent SDK answers the stored tool request and confirms one saved run, the terminal event and reply. Both results show completion without leaving the page.",
 		notApplicable: "This verifies live feedback after using Run now in the dashboard",
 	},
 	{
