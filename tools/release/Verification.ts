@@ -85,6 +85,7 @@ const suite = {
 	turnExecutors: "apps/api/test/workerd/TurnExecutor.workerd.ts",
 	codingClients: "apps/api/test/workerd/CodingClients.workerd.ts",
 	toolPauseClients: "apps/api/test/workerd/ToolPauseClients.workerd.ts",
+	toolRecoveryClients: "apps/api/test/workerd/ToolRecoveryClients.workerd.ts",
 	toolResultClients: "apps/api/test/workerd/ToolResultClients.workerd.ts",
 	files: "packages/domain/test/Files.verify.test.ts",
 	mounts: "packages/domain/test/MountedSession.verify.test.ts",
@@ -2151,6 +2152,17 @@ export const journeys: ReadonlyArray<Journey> = [
 				? "Workerd with a registered custom harness. Read the pending tool, retry the same result, and verify the completed transcript through the client and independent HTTP."
 				: "Workerd with a custom harness and a live client. Compare one accepted result and one committed message with the saved HTTP events.",
 	})),
+	{
+		id: "sdk-application-tool-recovery",
+		group: "coding-sdk-mcp",
+		file: suite.toolRecoveryClients,
+		usesPackageCandidates: true,
+		promise: "Resume a paused application tool with the same durable result after process restart",
+		surfaces: ["sdk"],
+		notApplicable: "This verifies the SDK callback and application-owned result store.",
+		boundary:
+			"Fresh installed SDK processes share a private file store against a native Workerd Session. Delivery before and after a lost acknowledgement is checked through independent committed events. The fixture records one effect per invocation and zero callbacks for stale, foreign or archived pauses.",
+	},
 	{
 		id: "native-harness-receipt-recovery",
 		group: "harnesses",

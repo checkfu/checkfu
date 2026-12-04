@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { promisify } from "node:util"
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client"
 import type { CallToolRequestParams } from "@modelcontextprotocol/client"
+import type { ApplicationToolPause, ResumeToolCallsResult } from "@checkfu/sdk"
 import type { FetchResult } from "@checkfu/sdk/fetch"
 import type { ModelRequestUsage } from "@checkfu/sdk/ModelUsageLedger"
 import type {
@@ -74,6 +75,10 @@ export const installCodingClients = async () => {
 		await copyFile(
 			new URL("../../../../tools/release/fixtures/CodingSdk.mjs", import.meta.url),
 			bridge,
+		)
+		await copyFile(
+			new URL("../../../../tools/release/fixtures/ApplicationToolConsumer.mjs", import.meta.url),
+			join(consumer, "ApplicationToolConsumer.mjs"),
 		)
 		const binary = join(consumer, "node_modules", "checkfu", "bin", "checkfu.mjs")
 		return {
@@ -258,6 +263,17 @@ export const installCodingClients = async () => {
 				}
 				return {
 					sdk: sdkDriver,
+					resumeApplicationTools: (
+						id: string,
+						directory: string,
+						mode: "before-delivery" | "after-commit" | "unknown" | "normal",
+						expectedPause?: ApplicationToolPause,
+					) =>
+						sdk<{
+							readonly result: ResumeToolCallsResult
+							readonly submitted: ReadonlyArray<string>
+							readonly pid: number
+						}>("resumeApplicationTools", { id, directory, mode, expectedPause }),
 					applyProject,
 					spendLimit: (surface: "sdk" | "cli" | "yaml") => ({
 						create: (limit: number) => {
