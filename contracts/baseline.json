@@ -2,7 +2,7 @@
 	"format": 1,
 	"entries": {
 		"Apply agent.json": "18c875855cd60c16f8a6640001c3b1447ad4d8830fc7e97053e8ffcfeebb86db",
-		"Apply automation.json": "b81f0a8d1f77872ed0b5d670dae6fa18aad472507bc23b4adbb88d02985788f4",
+		"Apply automation.json": "6dc2abcfcf0342d95f4b49c9de03fe8ac25f883789962698e959890c34c00543",
 		"Apply environment.json": "8156995dc67f7e13b6c6eac25518e2088b6ad7f846aed24648d1a10b9cf6c372",
 		"Apply memory_store.json": "74c337f1430083a0d04e39ce78de66258603c5d0bd5f522b24e5a6c0fcf17eee",
 		"Apply vault.json": "4dbc60a5f03c61ae7267cbe26e8d436c1c4337caf5f3cdd3f3ca4cc73380443b",
@@ -304,7 +304,7 @@
 		"SDK declaration ResourceConfiguration.d.ts": "7a38a29fd893d6e81dd1656133cf56a8a87a040a74e2f76402f47a3fdb869683",
 		"SDK declaration Runtime.d.ts": "34d4e15b3b6731a461d40f92c67dc956325a0407d9504a660a00bb762cc5506d",
 		"SDK declaration SchemaPrimitives.d.ts": "dfb272cc52567ddd49e4a9d02cb776ad7bd21b278b82335e96e3abb1f0d10013",
-		"SDK declaration Schemas.d.ts": "81336b359202bd55cdb54dce91ae2923dff6950a8f3f48eb469751744e7bf62e",
+		"SDK declaration Schemas.d.ts": "802ddb0db32433e1399ad357909ed9377030a04eb5f6f3f12e3165ad37eb86a2",
 		"SDK declaration Secret.d.ts": "25bf551babd5d908249df715fd89de9ce11a5fcc3169b841786b0503c42a38b5",
 		"SDK declaration SessionEventPreview.d.ts": "256bc6bb4c267a192bf5f5a3343fecc9e8362682ce8683cdfe997ca930977731",
 		"SDK declaration SessionFold.d.ts": "8fea87cc31752410f2e140cee2b687cb762e5fc1fb6f95f06c02030dff1b6e3d",
