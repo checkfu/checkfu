@@ -53,6 +53,8 @@ import { DiscordNetwork, Inbound, MAX_INBOUND_BYTES } from "./Inbound.ts"
 import type { InboundReply } from "./Inbound.ts"
 import { InboundSecrets } from "./InboundSecrets.ts"
 
+type NativeWebhookSource = Extract<InboundBinding["type"], NativeWebhookId>
+
 const objectId = "bindings"
 const bindingPrefix = "binding:"
 const bindingKey = (id: string) => bindingPrefix + id
@@ -106,7 +108,7 @@ const readNotionPage = Schema.decodeUnknownOption(
 )
 
 const incomingContext = (
-	source: NativeWebhookId,
+	source: NativeWebhookSource,
 	event: string,
 	bytes: Uint8Array,
 ): IncomingAutomationEvent | undefined => {
@@ -167,7 +169,7 @@ type EventRoute = StoredTarget & {
 }
 
 interface NativeBinding {
-	readonly type: NativeWebhookId
+	readonly type: NativeWebhookSource
 	readonly account: string
 	readonly sealed: string | null
 	readonly pendingUntil: number | null
