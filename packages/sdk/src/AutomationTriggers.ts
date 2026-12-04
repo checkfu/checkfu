@@ -45,12 +45,21 @@ export const AutomationCredential = Schema.optionalKey(
 )
 
 export const InboundBindingId = Schema.String.check(Schema.isPattern(/^inb_[0-9a-f]{24}$/u))
+export const EndpointWebhookSource = Schema.Literals([
+	"clerk",
+	"paddle",
+	"polar",
+	"resend",
+	"stripe",
+])
+export const isEndpointWebhookSource = Schema.is(EndpointWebhookSource)
 export const InboundBindingType = Schema.Literals([
 	"webhook",
 	"discord",
 	"github",
 	"linear",
 	"notion",
+	...EndpointWebhookSource.literals,
 ])
 export const AutomationIncomingTrigger = Schema.Struct({
 	id: InboundBindingId,

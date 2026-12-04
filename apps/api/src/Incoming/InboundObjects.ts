@@ -21,7 +21,14 @@ import type { SessionId } from "@checkfu/domain/Session/Session.id"
 import { SessionView } from "@checkfu/domain/Session/SessionView.view"
 import { discordReplyRequest, verifyDiscordInteraction } from "@checkfu/integrations/channels"
 import { verifyWebhookDelivery } from "@checkfu/integrations/triggers"
-import { readNotionChallenge, verifyNativeWebhook } from "@checkfu/integrations/webhooks"
+import { isEndpointWebhookSource } from "@checkfu/sdk/AutomationTriggers"
+import {
+	isWebhookEndpointSecret,
+	readNotionChallenge,
+	verifyNativeWebhook,
+	WEBHOOK_ENDPOINT_ACCOUNT,
+	webhooks,
+} from "@checkfu/integrations/webhooks"
 import type { NativeWebhookId } from "@checkfu/integrations/webhooks"
 import type {
 	InboundBinding,
@@ -343,8 +350,10 @@ const inboundObject = Effect.gen(function* () {
 					? null
 					: {
 							...base,
-							source_account: binding.account,
-							...(binding.type === "linear"
+							...(binding.account === WEBHOOK_ENDPOINT_ACCOUNT
+								? {}
+								: { source_account: binding.account }),
+							...(webhooks[binding.type].setup === "import"
 								? { needs_signing_secret: binding.sealed === null }
 								: {}),
 							automation_id: targetAutomationId(route),
@@ -539,7 +548,9 @@ const inboundObject = Effect.gen(function* () {
 									? input.repository_id
 									: input.type === "linear"
 										? input.organization_id
-										: input.workspace_id
+										: input.type === "notion"
+											? input.workspace_id
+											: WEBHOOK_ENDPOINT_ACCOUNT
 								).toLowerCase(),
 								sealed,
 								pendingUntil,
@@ -624,14 +635,25 @@ const inboundObject = Effect.gen(function* () {
 
 			const setSigningSecret = (id: string, secret: string) =>
 				Effect.gen(function* () {
+					const binding = yield* loadBinding(id)
+					if (
+						binding === null ||
+						binding === undefined ||
+						(binding.type !== "linear" && !isEndpointWebhookSource(binding.type))
+					) {
+						return false
+					}
+					if (binding.type !== "linear" && !isWebhookEndpointSecret(binding.type, secret)) {
+						return "invalid" as const
+					}
 					const sealed = yield* secrets.seal(id, secret)
 					return yield* storage.transaction(
 						Effect.gen(function* () {
-							const binding = yield* loadBinding(id)
-							if (binding?.type !== "linear") {
+							const current = yield* loadBinding(id)
+							if (current?.type !== binding.type) {
 								return false
 							}
-							yield* storage.put(bindingKey(id), { ...binding, sealed })
+							yield* storage.put(bindingKey(id), { ...current, sealed })
 							return true
 						}),
 					)

@@ -3991,7 +3991,7 @@ const inboundBindingsSetSigningSecretCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(inboundBindingsSetSigningSecretCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Install or replace a Linear webhook signing secret (accepts flags and/or JSON/YAML on stdin; signing_secret is read only from stdin because it carries a secret)",
+		"Install or replace an incoming webhook signing secret (accepts flags and/or JSON/YAML on stdin; signing_secret is read only from stdin because it carries a secret)",
 	),
 )
 

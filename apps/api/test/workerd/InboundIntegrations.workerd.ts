@@ -108,6 +108,178 @@ const automationCreator =
 		return api.pollResourceReady<{ readonly id: string }>(`/v1/automations/${created.body.id}`)
 	}
 
+const fixtureSigningSecret = (source: string) =>
+	(source === "paddle" ? "pdl_ntfset_" : "whsec_") + randomBytes(32).toString("base64")
+
+it(
+	"fires each added native webhook once with its own imported secret",
+	{ timeout: 480_000, tags: ["acceptance", "workflow-native-webhook-sources"] },
+	async ({ signal }) => {
+		const worker = await startInbound("http://127.0.0.1:1", "http://127.0.0.1:1", signal)
+		try {
+			const api = piSessionHelpers({
+				baseUrl: () => worker.baseUrl,
+				agentId: () => "",
+				environmentId: () => "",
+			})
+			const agent = await api.createResource("/v1/agents", {
+				name: "Webhook workflow agent",
+				model: "gpt-4o-mini",
+			})
+			const environment = await api.createResource("/v1/environments", {
+				name: "Webhook workflow environment",
+			})
+			const automation = await automationCreator(api)(crypto.randomUUID(), {
+				name: "Native webhook workflows",
+				agent: agent.id,
+				environment_id: environment.id,
+				initial_events: [
+					{ type: "user.message", content: [{ type: "text", text: "Review event" }] },
+				],
+				start: "done",
+				nodes: { done: { type: "end", result: "{{trigger.event}} {{trigger.body.data.marker}}" } },
+			})
+			const bindings = "/v1/inbound_bindings"
+			const define = (type: string, event: string) =>
+				api.apiJson<{ readonly id: string; readonly path: string }>(bindings, {
+					method: "POST",
+					body: { type, event, automation_id: automation.id },
+					signal,
+				})
+			const definitions = [
+				{
+					source: "clerk",
+					event: "user.created",
+					ignored: "user.updated",
+					prefix: "svix-",
+					standard: true,
+				},
+				{
+					source: "resend",
+					event: "email.received",
+					ignored: "email.delivered",
+					prefix: "svix-",
+					standard: true,
+				},
+				{
+					source: "polar",
+					event: "order.paid",
+					ignored: "order.refunded",
+					prefix: "webhook-",
+					standard: true,
+				},
+				{
+					source: "stripe",
+					event: "checkout.session.completed",
+					ignored: "charge.refunded",
+					standard: false,
+				},
+				{
+					source: "paddle",
+					event: "transaction.completed",
+					ignored: "subscription.canceled",
+					standard: false,
+				},
+			] as const
+			const install = (id: string, secret: string) =>
+				api.apiFetch(`${bindings}/${id}/signing_secret`, {
+					method: "PUT",
+					body: { signing_secret: secret },
+					signal,
+				})
+			for (const definition of definitions) {
+				const { source, event, ignored } = definition
+				expect((await define(source, "invalid.event")).status).toBe(400)
+				const { status, body: binding } = await define(source, event)
+				expect(status, JSON.stringify(binding)).toBe(201)
+				expect(binding).not.toHaveProperty("signing_secret")
+				const firstSecret = fixtureSigningSecret(source)
+				const replacement = fixtureSigningSecret(source)
+				const deliver = (
+					key: string,
+					eventName: string = event,
+					id = "evt_" + randomBytes(12).toString("hex"),
+				) => {
+					const body = JSON.stringify(
+						source === "paddle"
+							? { event_type: eventName, event_id: id, data: { marker: source } }
+							: { type: eventName, id, data: { marker: source } },
+					)
+					const time = String(Math.floor(Date.now() / 1000))
+					const headers = new Headers({ "content-type": "application/json" })
+					if (definition.standard) {
+						const secret = Buffer.from(key.slice("whsec_".length), "base64")
+						const signature = createHmac("sha256", secret)
+							.update(`${id}.${time}.`)
+							.update(body)
+							.digest("base64")
+						headers.set(definition.prefix + "id", id)
+						headers.set(definition.prefix + "timestamp", time)
+						headers.set(definition.prefix + "signature", "v1," + signature)
+					} else {
+						const paddle = source === "paddle"
+						const signature = createHmac("sha256", key)
+							.update(time + (paddle ? ":" : "."))
+							.update(body)
+							.digest("hex")
+						headers.set(
+							paddle ? "paddle-signature" : "stripe-signature",
+							paddle ? `ts=${time};h1=${signature}` : `t=${time},v1=${signature}`,
+						)
+					}
+					return fetch(worker.baseUrl + binding.path, { method: "POST", body, headers, signal })
+				}
+				expect((await deliver(firstSecret)).status).toBe(401)
+				expect((await install(binding.id, "invalid_secret_value")).status).toBe(400)
+				expect((await install(binding.id, firstSecret)).status).toBe(204)
+				expect(await (await deliver(firstSecret, ignored)).json()).toEqual({ status: "ignored" })
+				expect((await install(binding.id, replacement)).status).toBe(204)
+				expect((await deliver(firstSecret)).status).toBe(401)
+				const id = "evt_" + randomBytes(12).toString("hex")
+				const original = await deliver(replacement, event, id)
+				const replay = await deliver(replacement, event, id)
+				expect([original.status, replay.status]).toEqual([200, 200])
+				expect(await replay.json()).toEqual(await original.json())
+			}
+
+			const history = () =>
+				api.apiJson<{
+					readonly data: ReadonlyArray<{
+						status: string
+						result: string
+						session_id: string | null
+					}>
+				}>(`/v1/automations/${automation.id}/runs`, { signal })
+			await expect.poll(history, { timeout: 30_000 }).toMatchObject({
+				status: 200,
+				body: {
+					data: definitions.map(({ source, event }) => ({
+						status: "succeeded",
+						result: `${event} ${source}`,
+						session_id: null,
+					})),
+				},
+			})
+			const endpoints = await api.apiJson<typeof InboundBindingPage.Encoded>(bindings, { signal })
+			expect(
+				endpoints.body.data
+					.map(({ type, event, needs_signing_secret }) => ({
+						type,
+						event,
+						needs_signing_secret,
+					}))
+					.toSorted((left, right) => left.type.localeCompare(right.type)),
+			).toEqual(
+				definitions
+					.map(({ source, event }) => ({ type: source, event, needs_signing_secret: false }))
+					.toSorted((left, right) => left.type.localeCompare(right.type)),
+			)
+		} finally {
+			await worker.stop()
+		}
+	},
+)
+
 it(
 	"runs configured automations from signed webhooks and rotates credentials through installed clients",
 	{

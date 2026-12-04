@@ -456,6 +456,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Chrome and the production dashboard create and manage the endpoint. An independent sender verifies old, fresh, duplicate and revoked signatures against Workerd and counts provider requests.",
 	},
 	{
+		id: "browser-workflow-native-account-events",
+		feature: "automation-workflow",
+		group: "browser",
+		file: suite.browserInbound,
+		promise: "Configure a native payment webhook and run its selected workflow once",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome configures the event and signing secret. Workerd processes the signed Stripe fixture twice, and an independent HTTP read checks the single resulting workflow run.",
+	},
+	{
 		id: "coding-task-ui",
 		feature: "coding-task",
 		group: "browser",
@@ -847,6 +857,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["api"],
 		boundary:
 			"Production Workerd HTTP, durable workflow execution and vault custody with an MCP fixture",
+	},
+	{
+		id: "workflow-native-webhook-sources",
+		feature: "automation-workflow",
+		group: "project",
+		file: suite.inboundIntegrations,
+		promise: "Run a selected workflow once for each configured native webhook source",
+		surfaces: ["api"],
+		boundary:
+			"Production Workerd imports and replaces endpoint secrets for Clerk, Resend, Polar, Stripe and Paddle. Independent signers exercise event selection, secret replacement, signed retries and stored workflow results.",
 	},
 	{
 		id: "workflow-approval-restart",

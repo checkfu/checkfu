@@ -4027,7 +4027,7 @@ export class EffectInboundBindingsResource {
 		)
 	}
 
-	/** Install or replace a Linear webhook signing secret */
+	/** Install or replace an incoming webhook signing secret */
 	setSigningSecret(
 		bindingId: PathParam<"inbound_bindings", "set_signing_secret", "binding_id">,
 		params: RequestBody<"inbound_bindings", "set_signing_secret">,
@@ -8198,7 +8198,7 @@ export class InboundBindingsResource {
 		)
 	}
 
-	/** Install or replace a Linear webhook signing secret */
+	/** Install or replace an incoming webhook signing secret */
 	setSigningSecret(
 		bindingId: PathParam<"inbound_bindings", "set_signing_secret", "binding_id">,
 		params: RequestBody<"inbound_bindings", "set_signing_secret">,

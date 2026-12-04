@@ -1,6 +1,6 @@
 ---
 title: Start an automation from an incoming integration
-description: Start a Checkfu automation from GitHub, Linear, Notion, Discord, or any Standard Webhooks sender.
+description: Start a Checkfu automation from a native incoming integration or a Standard Webhooks sender.
 ---
 
 Open **Integrations**, choose a source, and select an existing automation by name. To start from scratch, choose **Create an on-demand automation**, set an agent, environment, and starting message, then select **Create and continue**. Checkfu returns you to endpoint setup with the new automation selected.
@@ -20,7 +20,7 @@ Redelivery returns the same run and Session IDs. The Dashboard's Runs list group
 
 ## Recover an uncertain creation
 
-If the Dashboard loses the creation reply, choose **Refresh endpoint list** and look for the endpoint by ID when the reply supplied one. The list shows the endpoint URL and available setup controls. GitHub and signed webhook secrets appear only in the successful creation reply. Linear and Notion use the setup controls on their saved endpoints. Discord uses the saved endpoint URL.
+If the Dashboard loses the creation reply, choose **Refresh endpoint list** and look for the endpoint by ID when the reply supplied one. The list shows the endpoint URL and available setup controls. GitHub and signed webhook secrets appear only in the successful creation reply. Linear, Notion, and the providers that generate their own signing secrets use the setup controls on their saved endpoints. Discord uses the saved endpoint URL.
 
 If you need a fresh signing secret or choose to replace the endpoint, select **Allow replacement**, then **Create endpoint**. Revoke an earlier endpoint by selecting its specific row and confirming the revocation. Separate endpoints can share the same settings.
 
@@ -45,6 +45,17 @@ For a verified issue or pull request, the session starts with the event type, re
 For tools, choose **Linear** under **Vaults → Connect an MCP server** and sign in. Add Linear to the agent's MCP servers and attach the same Vault to its session or automation.
 
 For a verified issue delivery, the session starts with the Linear issue ID and event type alongside your automation's starting message. For example, ask the agent to look up the triggering issue and summarize it. The agent reads the issue through its configured Linear MCP connection.
+
+## Clerk, Paddle, Polar, Resend, and Stripe
+
+1. In Checkfu, select the provider and the event that should start the automation.
+2. In your provider’s webhook settings, enter the Checkfu endpoint URL and subscribe to that event. Use raw JSON delivery where the provider offers a choice.
+3. Copy the endpoint signing secret from the provider. In Checkfu, open **Set signing secret** for the saved endpoint. After a provider rotates its secret, use **Replace signing secret** on the same endpoint.
+4. Send a test event and open the automation’s **Run history**. Workflow expressions can read the event type through `trigger.event` and the verified payload through `trigger.body`.
+
+Use a distinct provider-generated secret for each endpoint. A successful retry of the same signed event returns the original run.
+
+[Clerk](https://clerk.com/docs/guides/development/webhooks/overview) · [Paddle](https://developer.paddle.com/webhooks/about/signature-verification/) · [Polar](https://polar.sh/docs/integrate/webhooks/endpoints) · [Resend](https://resend.com/docs/webhooks/verify-webhooks-requests) · [Stripe](https://docs.stripe.com/events/set-up-events)
 
 ## Notion
 

@@ -1,0 +1,7 @@
+{
+	"before": "76e5717af79793381245debd7c27b31e71404ffb02b26750f996fb1f493b540e",
+	"after": "2ad9c6a2605988fc99a9e1629416aa27515ec2ccf0e3994205506e79338f7d31",
+	"change": "Add workflow definitions, run controls, delivery retention, and native signed events to the public Automation contract.",
+	"compatibility": "Preserve existing webhook bindings and provide an additional provider and event selection. Provider-specific verification uses the secret stored for the chosen endpoint.",
+	"evidence": "Verify provider signatures through the pinned integration package, then exercise secret replacement, retries, event selection, and independent run history in native Workerd and Chrome."
+}

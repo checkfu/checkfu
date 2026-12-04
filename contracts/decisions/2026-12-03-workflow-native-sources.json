@@ -1,0 +1,7 @@
+{
+	"before": "f520603dec8e866a4edd74098a97e7e2b2a5b96c8301a4f144d0a8a671bb57a8",
+	"after": "2ad9c6a2605988fc99a9e1629416aa27515ec2ccf0e3994205506e79338f7d31",
+	"change": "Add native Clerk, Paddle, Polar, Resend, and Stripe endpoints and reuse the signing-secret operation.",
+	"compatibility": "Preserve existing webhook bindings and provide an additional provider and event selection. Provider-specific verification uses the secret stored for the chosen endpoint.",
+	"evidence": "Verify provider signatures through the pinned integration package, then exercise secret replacement, retries, event selection, and independent run history in native Workerd and Chrome."
+}
