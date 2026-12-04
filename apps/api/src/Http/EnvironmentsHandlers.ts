@@ -29,7 +29,7 @@ import * as Option from "effect/Option"
 import { CheckfuApi } from "./Api.ts"
 import { setupNetworkingProblem } from "../Workspace/MachineSetup.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
-import { makeLister } from "./Listing.ts"
+import { byResourceName, makeLister } from "./Listing.ts"
 import {
 	reusedKey,
 	archiveAndRead,
@@ -202,7 +202,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 				}).pipe(handled),
 			)
 			.handle("list", ({ query }) =>
-				list("environment", query, (id) =>
+				list("environment", byResourceName(query), (id) =>
 					retrieve(EnvironmentId.make(id)).pipe(Effect.map(publicEnvironment)),
 				).pipe(handled),
 			)

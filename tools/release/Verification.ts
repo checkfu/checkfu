@@ -31,6 +31,7 @@ const suite = {
 	browserSessionToolPause: "apps/app/test/browser-session-tool-pause.test.ts",
 	browserSessionArchive: "apps/app/test/browser-session-archive.test.ts",
 	browserEnvironmentArchive: "apps/app/test/browser-environment-archive.test.ts",
+	browserResourceNameSearch: "apps/app/test/browser-resource-name-search.test.ts",
 	browser: "apps/app/test/browser-agent-journey.test.ts",
 	browserAgentProject: "apps/app/test/browser-agent-project.test.ts",
 	browserAgentReauth: "apps/app/test/browser-agent-reauth.test.ts",
@@ -1817,6 +1818,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"Phone-width Chrome cancels with Escape without sending a write. The exact reviewed version is refused after a concurrent edit, and a paused Automation prevents a second archive. The refusal focuses the link to the exact Automation. Chrome moves it to another Environment, returns to the original page, and archives after a fresh review. Agent archive links to the same dependent Automation. Independent SDK reads verify the archived Environment, retained Agent and Session, and transferred Automation.",
 		notApplicable: "The dashboard owns the archive confirmation, cancellation and keyboard focus",
+	},
+	{
+		id: "browser-resource-name-search",
+		group: "browser",
+		file: suite.browserResourceNameSearch,
+		promise: "Find Agents and Environments by name across the full catalog",
+		surfaces: ["ui"],
+		boundary:
+			"Phone-width Chrome searches with the keyboard from an older page, checks literal name matches, includes an archived match, clears the query with focus preserved, and opens a linked Agent search. Independent SDK reads check the returned resource IDs and confirm the Environment is outside the unfiltered first page.",
+		notApplicable: "This journey exercises dashboard search, page navigation and keyboard focus",
 	},
 	{
 		id: "browser-agent-archive",

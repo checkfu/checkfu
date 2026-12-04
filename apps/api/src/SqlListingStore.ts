@@ -51,6 +51,9 @@ export const listingPage = (
 		...(filter.agent_version === undefined
 			? []
 			: [sql`session_agent_version = ${filter.agent_version}`]),
+		...(filter.name_contains === undefined
+			? []
+			: [sql`resource_name_search LIKE ${containsPattern(filter.name_contains)} ESCAPE '!'`]),
 		...(filter.title_contains === undefined
 			? []
 			: [sql`session_title_search LIKE ${containsPattern(filter.title_contains)} ESCAPE '!'`]),
@@ -109,6 +112,9 @@ export const makeSqlListingStore = Effect.gen(function* () {
 					created_at: row.created_at,
 					agent_id: row.agent_id,
 					status: row.status,
+					resource_created_at: row.resource_created_at ?? null,
+					resource_name_search: row.resource_name?.search ?? null,
+					resource_name_version: row.resource_name?.version ?? null,
 					session_agent_version: row.session_agent_version ?? null,
 					session_title_search: row.session_title_search ?? null,
 					file_name_search: row.file_name_search ?? null,
@@ -131,9 +137,24 @@ export const makeSqlListingStore = Effect.gen(function* () {
 					Arr.chunksOf(records, batchSize),
 					(batch) =>
 						sql`INSERT INTO listing ${sql.insert(batch)} ON CONFLICT (kind, id) DO UPDATE SET
-						created_at = CASE WHEN excluded.session_agent_version IS NULL THEN listing.created_at ELSE excluded.created_at END,
+						created_at = CASE
+							WHEN excluded.resource_created_at IS NOT NULL THEN excluded.resource_created_at
+							WHEN excluded.session_agent_version IS NOT NULL THEN excluded.created_at
+							ELSE listing.created_at
+						END,
 						status = CASE WHEN excluded.status > listing.status THEN excluded.status ELSE listing.status END,
 						agent_id = COALESCE(excluded.agent_id, listing.agent_id),
+						resource_created_at = COALESCE(excluded.resource_created_at, listing.resource_created_at),
+						resource_name_search = CASE
+							WHEN excluded.resource_name_version > COALESCE(listing.resource_name_version, 0)
+								THEN excluded.resource_name_search
+							ELSE listing.resource_name_search
+						END,
+						resource_name_version = CASE
+							WHEN excluded.resource_name_version > COALESCE(listing.resource_name_version, 0)
+								THEN excluded.resource_name_version
+							ELSE listing.resource_name_version
+						END,
 						session_agent_version = COALESCE(excluded.session_agent_version, listing.session_agent_version),
 						session_title_search = COALESCE(excluded.session_title_search, listing.session_title_search),
 						file_name_search = COALESCE(excluded.file_name_search, listing.file_name_search),

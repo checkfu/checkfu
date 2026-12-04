@@ -1,11 +1,12 @@
+import { MAX_AGENT_NAME_LENGTH, MAX_ENVIRONMENT_NAME_LENGTH } from "@checkfu/sdk/Schemas"
 import { Chip, DataTable, PageHeader } from "@checkfu/ui/collection"
-import { Button, Callout } from "@checkfu/ui/controls"
+import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
 import { shortId, timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { color, font, radius, screen, space } from "@checkfu/ui/tokens.stylex"
 import { sx } from "@checkfu/ui/sx"
 import { Command, Component, Query, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -24,12 +25,27 @@ import { signInSearch } from "../return-to.ts"
 
 const styles = stylex.create({
 	root: { display: "contents" },
+	filters: {
+		display: "flex",
+		alignItems: "end",
+		flexWrap: "wrap",
+		gap: space.md,
+		marginBlockEnd: space.lg,
+	},
+	search: {
+		display: "flex",
+		alignItems: "end",
+		gap: space.sm,
+		width: "100%",
+		maxWidth: "26rem",
+	},
+	searchField: { flex: "1 1 8rem", minWidth: 0 },
 	archiveFilter: {
 		display: "flex",
 		alignItems: "center",
 		gap: space.sm,
 		width: "fit-content",
-		marginBlockEnd: space.lg,
+		minHeight: "2.25rem",
 	},
 	compactName: { fontWeight: { default: "inherit", [screen.compact]: 600 } },
 	compactFullName: { gridColumn: { default: "auto", [screen.compact]: "1 / -1" } },
@@ -66,6 +82,7 @@ const CatalogPage = Schema.Struct({
 	kind: CatalogKind,
 	page: Schema.optionalKey(Schema.String),
 	include_archived: Schema.optionalKey(Schema.String),
+	name: Schema.optionalKey(Schema.String),
 })
 const CatalogProps = Schema.Struct({
 	...CatalogPage.fields,
@@ -73,17 +90,30 @@ const CatalogProps = Schema.Struct({
 	provider: Schema.optionalKey(Schema.String),
 })
 
-const listing = ({
-	kind,
-	page,
-	include_archived,
-}: typeof CatalogProps.Type): typeof CatalogPage.Type => ({
-	kind,
-	...(page === undefined ? {} : { page }),
-	...(include_archived === "true" ? { include_archived } : {}),
-})
+const nameSearchLimit = (kind: CatalogKind) =>
+	kind === "agents"
+		? MAX_AGENT_NAME_LENGTH
+		: kind === "environments"
+			? MAX_ENVIRONMENT_NAME_LENGTH
+			: 0
+
+const searchText = (kind: CatalogKind, value: string | undefined) => {
+	const name = value?.trim()
+	return name && Array.from(name).length <= nameSearchLimit(kind) ? name : undefined
+}
+
+const listing = (props: typeof CatalogProps.Type): typeof CatalogPage.Type => {
+	const { kind, page, include_archived } = props
+	const name = searchText(kind, props.name)
+	return {
+		kind,
+		...(page === undefined ? {} : { page }),
+		...(include_archived === "true" ? { include_archived } : {}),
+		...(name === undefined ? {} : { name }),
+	}
+}
 const catalogHref = (
-	{ kind, connector, provider, include_archived }: typeof CatalogProps.Type,
+	{ kind, connector, provider, include_archived, name }: typeof CatalogProps.Type,
 	page?: string,
 	includeArchived = include_archived === "true",
 ) =>
@@ -92,6 +122,7 @@ const catalogHref = (
 		connector,
 		provider,
 		include_archived: includeArchived ? "true" : undefined,
+		name: searchText(kind, name),
 	}) + (provider === undefined ? "" : "#provider-credentials")
 
 const BadgeTone = Schema.Literals(["green", "yellow", "gray", "neutral"])
@@ -204,7 +235,12 @@ const CatalogMessage = UiSchema.TaggedEnum({
 	ChangedArchiveFilter: { checked: Schema.Boolean },
 	ClickedRetry: {},
 	ChangedCatalogQuery: { signedOut: Schema.Boolean },
+	ChangedSearchText: { value: Schema.String },
+	Searched: { name: Schema.String },
+	ClearedSearch: {},
 })
+
+const CatalogSearchInput = Html.ref("Catalog.nameSearch", "input")
 
 const renderCell = <M>(h: Html.H<M>, cell: CatalogCell | undefined, heading: string) => {
 	switch (cell?._tag) {
@@ -239,7 +275,9 @@ const renderCell = <M>(h: Html.H<M>, cell: CatalogCell | undefined, heading: str
 export const Catalog = Html.component({
 	name: "Catalog",
 	props: CatalogProps,
-	model: Schema.Struct({}),
+	model: Schema.Struct({
+		searchDraft: Schema.NullOr(Schema.Struct({ value: Schema.String, applied: Schema.String })),
+	}),
 	message: CatalogMessage,
 	restore: false,
 	queries: {
@@ -255,11 +293,24 @@ export const Catalog = Html.component({
 	},
 })
 	.make({
-		init: () => ({}),
+		init: () => ({ searchDraft: null }),
 		update: {
 			ClickedLink: ($, { href }) => $.run(Navigate.make({ href })),
 			ChangedArchiveFilter: ($, { checked }) =>
 				$.run(Navigate.make({ href: catalogHref($.props, undefined, checked) })),
+			ChangedSearchText: ($, { value }) =>
+				$.evolve({ searchDraft: { value, applied: searchText($.props.kind, $.props.name) ?? "" } }),
+			Searched: ($, { name }) =>
+				$.evolve({ searchDraft: null }).run(
+					Navigate.make({ href: catalogHref({ ...$.props, name }) }),
+				),
+			ClearedSearch: ($) => {
+				const { name: _name, ...props } = $.props
+				return $.evolve({ searchDraft: null }).run(
+					Navigate.make({ href: catalogHref(props) }),
+					HtmlCommand.focus(CatalogSearchInput, () => Component.noop),
+				)
+			},
 			ClickedRetry: ($) => $.run(ReloadCatalog.make(listing($.props))),
 			ChangedCatalogQuery: ($, { signedOut }) =>
 				!signedOut
@@ -271,10 +322,15 @@ export const Catalog = Html.component({
 							}),
 						),
 		},
-		view: (h) => {
+		view: (h, { searchDraft: draft }) => {
 			const { kind, page, connector } = h.props
 			const canIncludeArchived = kind !== "artifacts" && kind !== "vaults"
 			const { title, description, create, headings, empty } = configuration[kind]
+			const appliedName = searchText(kind, h.props.name) ?? ""
+			const name = draft?.applied === appliedName ? draft.value : appliedName
+			const searchLimit = nameSearchLimit(kind)
+			const emptyMessage =
+				appliedName === "" ? empty : `No ${title.toLowerCase()} match “${appliedName}”.`
 			const hasStatus = headings.includes("Status")
 			const entry = mcpConnector(connector)
 			const result = Option.getOrUndefined(AsyncResult.value(h.queries.catalog))
@@ -312,12 +368,53 @@ export const Catalog = Html.component({
 				}),
 				!canIncludeArchived
 					? null
-					: h.label.attrs(sx(styles.archiveFilter, ui.body)).children(
-							h.input
-								.attr("type", "checkbox")
-								.checked(h.props.include_archived === "true")
-								.on("change", ({ checked }) => CatalogMessage.ChangedArchiveFilter({ checked })),
-							"Include archived",
+					: h.div.attrs(sx(styles.filters)).children(
+							searchLimit === 0
+								? null
+								: h.form
+										.attrs({ role: "search", "aria-label": title, ...sx(styles.search) })
+										.on("submit", ({ fields }) =>
+											CatalogMessage.Searched({ name: fields.name ?? "" }),
+										)
+										.children(
+											Field(
+												h,
+												{
+													id: "catalog-name-search",
+													label: kind === "agents" ? "Agent name" : "Environment name",
+													style: styles.searchField,
+												},
+												(attrs) => [
+													Input(h)
+														.ref(CatalogSearchInput)
+														.attrs({
+															...attrs,
+															name: "name",
+															inputmode: "search",
+															enterkeyhint: "search",
+															maxlength: String(searchLimit),
+														})
+														.value(name)
+														.on("input", ({ value }) =>
+															CatalogMessage.ChangedSearchText({ value }),
+														),
+												],
+											),
+											Button(h, { type: "submit", variant: "outline" }).children("Search"),
+											appliedName === ""
+												? null
+												: Button(h, { variant: "ghost" })
+														.attr("aria-label", "Clear name search")
+														.on("click", CatalogMessage.ClearedSearch())
+														.children("Clear"),
+										),
+							h.label.attrs(sx(styles.archiveFilter, ui.body)).children(
+								h.input
+									.attr("type", "checkbox")
+									.checked(h.props.include_archived === "true")
+									.on("change", ({ checked }) => CatalogMessage.ChangedArchiveFilter({ checked })),
+								"Include archived",
+							),
 						),
 				error === undefined
 					? null
@@ -332,7 +429,7 @@ export const Catalog = Html.component({
 					? h.section
 							.attrs({ "aria-label": title + " empty", ...sx(styles.empty) })
 							.children(
-								h.p.attrs(sx(ui.hint)).children(empty),
+								h.p.attrs(sx(ui.hint)).children(emptyMessage),
 								canIncludeArchived ? null : createAction(),
 							)
 					: result === undefined
@@ -346,7 +443,7 @@ export const Catalog = Html.component({
 								empty:
 									kind === "automations" && (page !== undefined || result.next !== null)
 										? "No automations on this page."
-										: empty,
+										: emptyMessage,
 								columns: [
 									{
 										key: "name",

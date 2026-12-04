@@ -271,6 +271,14 @@ const agentsListCommandSpec: GeneratedOperationDescriptor = {
 			kind: "literals",
 			required: false,
 		},
+		{
+			propName: "name",
+			flagName: "name",
+			wireName: "name",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -292,6 +300,12 @@ const agentsListCommand = CommandMake(
 		),
 		includeArchived: FlagLiterals("include-archived", ["true", "false"]).pipe(
 			FlagWithDescription("Include archived results: true or false (default false)"),
+			FlagOptional,
+		),
+		name: FlagString("name").pipe(
+			FlagWithDescription(
+				"Match a literal part of the agent name, ignoring case and surrounding whitespace.",
+			),
 			FlagOptional,
 		),
 	},
@@ -3499,6 +3513,14 @@ const environmentsListCommandSpec: GeneratedOperationDescriptor = {
 			kind: "literals",
 			required: false,
 		},
+		{
+			propName: "name",
+			flagName: "name",
+			wireName: "name",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -3520,6 +3542,12 @@ const environmentsListCommand = CommandMake(
 		),
 		includeArchived: FlagLiterals("include-archived", ["true", "false"]).pipe(
 			FlagWithDescription("Include archived results: true or false (default false)"),
+			FlagOptional,
+		),
+		name: FlagString("name").pipe(
+			FlagWithDescription(
+				"Match a literal part of the environment name, ignoring case and surrounding whitespace.",
+			),
 			FlagOptional,
 		),
 	},

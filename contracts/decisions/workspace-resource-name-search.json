@@ -1,0 +1,7 @@
+{
+	"before": "16a20de7d494675b3e222ce8913af7913dfc657798beba649f1e04bf1fd0a08e",
+	"after": "36f8bee896078c87975025562a7f0419b7bfd2ba1d0114885981cfcdc8d00bfb",
+	"change": "Agent and Environment lists accept an optional name substring over HTTP, the SDK, the CLI and MCP.",
+	"compatibility": "When omitted, the filter leaves the existing ordering, pagination and archive behavior intact. When supplied, it matches literal text before pagination and keeps each resource's creation position across renames.",
+	"evidence": "Chrome finds an Environment outside the first 100 results, narrows by name and archive status, restores keyboard focus, and opens a linked Agent search. API and listing tests verify pagination, revised names and retained rows. The CLI, MCP and SDK each exercise the same filter."
+}

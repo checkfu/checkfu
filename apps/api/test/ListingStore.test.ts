@@ -44,6 +44,7 @@ const migrationFiles = readdirSync(migrations)
 	.sort()
 const migrationDdl = (files: ReadonlyArray<string>) => files.map(migration).join("\n")
 const actionMigration = "0006_session_requires_action.sql"
+const resourceNameMigration = "0007_resource_name_search.sql"
 const sqliteDdl = migrationDdl(migrationFiles)
 const isRunStatusMigration = (name: string) => name.endsWith("_automation_run_status.sql")
 const listingMigrations = migrationFiles.map((name): MigrationRecord => {
@@ -555,6 +556,61 @@ describe.each(Object.entries(stores))("ListingStore (%s)", (_name, store) => {
 		),
 	)
 
+	it.effect(
+		"paginates literal name matches and keeps the latest name through replay and retirement",
+		() =>
+			provided(
+				Effect.gen(function* () {
+					const listing = yield* ListingStore
+					const name = (value: string, version: number) => ({
+						resource_name: { search: listingSearchKey(value), version },
+					})
+					yield* listing.record([
+						{ ...row("agent", "unrelated", 1), ...name("Replaced", 1) },
+						{ ...row("agent", "first", 2), ...name("Café %_! One", 1) },
+						{ ...row("environment", "environment", 4), ...name("Café %_! Shared", 1) },
+						{ ...row("agent", "decoy", 5), ...name("Café ABC One", 1) },
+					])
+					yield* listing.record([{ ...row("agent", "renamed", 0), ...name("Café %_! Two", 3) }])
+					yield* listing.record([
+						{ ...row("agent", "renamed", 6), ...name("Stale rename", 2) },
+						{ ...row("agent", "renamed", 3), resource_created_at: 3, ...name("Old name", 1) },
+					])
+					const agents = filter({
+						kind: "agent",
+						name_contains: listingSearchKey("  cafe\u0301 %_! "),
+					})
+					const page = yield* listing.page(agents, { ...first, take: 1 })
+					expect(page).toEqual({ entries: [{ id: "first", created_at: 2 }], cursor: "2:first" })
+					expect(yield* listing.page(agents, { after: "2:first", take: 1 })).toEqual({
+						entries: [{ id: "renamed", created_at: 3 }],
+						cursor: null,
+					})
+					expect(ids(yield* listing.page({ ...agents, name_contains: "OLD NAME" }, first))).toEqual(
+						[],
+					)
+					expect(ids(yield* listing.page({ ...agents, kind: "environment" }, first))).toEqual([
+						"environment",
+					])
+					yield* listing.record([row("agent", "renamed", 9, ARCHIVED)])
+					expect(ids(yield* listing.page(agents, first))).toEqual(["first"])
+					expect(ids(yield* listing.page({ ...agents, include_archived: true }, first))).toEqual([
+						"first",
+						"renamed",
+					])
+					yield* listing.record([row("environment", "environment", 10, DELETED)])
+					expect(
+						ids(
+							yield* listing.page(
+								{ ...agents, kind: "environment", include_archived: true },
+								first,
+							),
+						),
+					).toEqual([])
+				}),
+			),
+	)
+
 	it.effect("filters by kind, status and agent, and moves a status only forward", () =>
 		provided(
 			Effect.gen(function* () {
@@ -804,7 +860,7 @@ describe("list cursors", () => {
 })
 
 describe("D1 listing queries", () => {
-	it.effect("upgrades retained rows and replays searchable File and Session fields", () => {
+	it.effect("upgrades retained rows and replays searchable Agent, File and Session fields", () => {
 		const sqlite = new DatabaseSync(":memory:")
 		sqlite.exec(migration(initialMigration))
 		sqlite.exec(
@@ -815,12 +871,19 @@ describe("D1 listing queries", () => {
 		)
 		sqlite.exec(
 			migrationDdl(
-				migrationFiles.filter((file) => file !== initialMigration && file !== actionMigration),
+				migrationFiles.filter(
+					(file) =>
+						file !== initialMigration && file !== actionMigration && file !== resourceNameMigration,
+				),
 			),
 		)
 		sqlite.exec(`INSERT INTO listing (kind, id, created_at, agent_id, status, session_status, session_status_seq)
 			VALUES ('session', 'held', 15, 'reporter', 0, 'idle', 6)`)
 		sqlite.exec(migration(actionMigration))
+		sqlite.exec(
+			"INSERT INTO listing (kind, id, created_at, agent_id, status) VALUES ('agent', 'retained-agent', 9, NULL, 1)",
+		)
+		sqlite.exec(migration(resourceNameMigration))
 		return Effect.gen(function* () {
 			const listing = yield* ListingStore
 			const kept = filter({ include_archived: true })
@@ -830,10 +893,23 @@ describe("D1 listing queries", () => {
 			const title_contains = listingSearchKey("Retained title")
 			const files = filter({ kind: "file" })
 			const search = { ...files, filename_contains: listingSearchKey("retained %_!") }
+			const agents = filter({ kind: "agent", include_archived: true })
+			const agentSearch = { ...agents, name_contains: listingSearchKey("Renamed agent") }
+			expect(ids(yield* listing.page(agents, first))).toEqual(["retained-agent"])
+			expect(ids(yield* listing.page(agentSearch, first))).toEqual([])
 			expect(ids(yield* listing.page(files, first))).toEqual(["retained-file"])
 			expect(ids(yield* listing.page(search, first))).toEqual([])
 			expect(ids(yield* listing.page({ ...kept, title_contains }, first))).toEqual([])
 			yield* listing.record([
+				{
+					...row("agent", "retained-agent", 9),
+					resource_created_at: 9,
+					resource_name: { search: listingSearchKey("Original agent"), version: 1 },
+				},
+				{
+					...row("agent", "retained-agent", 19),
+					resource_name: { search: listingSearchKey("Renamed agent"), version: 2 },
+				},
 				{
 					...row("session", "retained", 10, LISTED, "reporter"),
 					session_agent_version: 2,
@@ -854,6 +930,12 @@ describe("D1 listing queries", () => {
 					file_name_search: listingSearchKey("Retained %_!.csv"),
 				},
 			])
+			expect((yield* listing.page(agentSearch, first)).entries).toEqual([
+				{ id: "retained-agent", created_at: 9 },
+			])
+			expect(ids(yield* listing.page({ ...agentSearch, include_archived: false }, first))).toEqual(
+				[],
+			)
 			expect(
 				(yield* listing.page(
 					{ ...kept, memory_store_id: "notes", agent_version: 2, title_contains },
@@ -870,15 +952,13 @@ describe("D1 listing queries", () => {
 		)
 	})
 
-	it.effect("adds Workflow run status after the released Session and file migrations", () => {
+	it.effect("adds Workflow run status after the released catalog migration", () => {
 		const sqlite = new DatabaseSync(":memory:")
 		return Effect.gen(function* () {
 			// Establish the released history with the exact migration runner used by D1.
 			yield* applyListingMigrations(
 				sqlite,
-				listingMigrations.filter(
-					({ name }) => name <= actionMigration && !isRunStatusMigration(name),
-				),
+				listingMigrations.filter(({ name }) => !isRunStatusMigration(name)),
 			)
 			sqlite.exec(
 				`INSERT INTO listing (kind, id, created_at, status, deployment_id, run_has_error, session_status, session_requires_action)
@@ -886,11 +966,17 @@ describe("D1 listing queries", () => {
 					('file', 'old-file', 20, 0, NULL, NULL, NULL, NULL),
 					('session', 'old-session', 30, 0, NULL, NULL, 'idle', 1)`,
 			)
+			sqlite.exec(
+				`INSERT INTO listing (kind, id, created_at, status, resource_name_search, resource_name_version)
+				 VALUES ('agent', 'old-agent', 8, 0, 'previous catalog name', 1)`,
+			)
 			yield* applyListingMigrations(sqlite, listingMigrations)
 			yield* applyListingMigrations(sqlite, listingMigrations)
 			const listing = yield* ListingStore
 			const waitingSessions = filter({ kind: "session", requires_action: true })
 			expect(ids(yield* listing.page(waitingSessions, first))).toEqual(["old-session"])
+			const agents = filter({ kind: "agent", name_contains: listingSearchKey("catalog name") })
+			expect(ids(yield* listing.page(agents, first))).toEqual(["old-agent"])
 			const runs = filter({ kind: "deployment_run", deployment_id: "daily" })
 			expect(ids(yield* listing.page({ ...runs, run_status: "failed" }, first))).toEqual([
 				"old-run",
@@ -917,26 +1003,24 @@ describe("D1 listing queries", () => {
 		)
 	})
 
-	it.effect("carries forward the already applied Workflow status migration by content", () =>
+	it.effect.each([
+		{ name: "0005_automation_run_status.sql", next: actionMigration },
+		{ name: "0007_automation_run_status.sql", next: resourceNameMigration },
+	])("carries forward a preview with $name after applying the catalog history", ({ name, next }) =>
 		Effect.gen(function* () {
 			const sqlite = new DatabaseSync(":memory:")
-			const olderName = listingMigrations
-				.map((record) =>
-					isRunStatusMigration(record.name)
-						? { ...record, name: "0005_automation_run_status.sql" }
-						: record,
-				)
+			const bridge = listingMigrations
+				.map((record) => (isRunStatusMigration(record.name) ? { ...record, name } : record))
 				.toSorted((left, right) => left.name.localeCompare(right.name))
 			yield* applyListingMigrations(
 				sqlite,
-				olderName.filter(({ name }) => name < actionMigration),
+				bridge.filter((record) => record.name < next),
 			)
 			sqlite.exec(`INSERT INTO listing (kind, id, created_at, status, run_status)
 				VALUES ('deployment_run', 'preview-run', 10, 0, 'waiting')`)
-			yield* applyListingMigrations(
-				sqlite,
-				olderName.filter(({ name }) => name <= actionMigration),
-			)
+			// A preview can first apply the newer main files in its existing migration order.
+			yield* applyListingMigrations(sqlite, bridge)
+			yield* applyListingMigrations(sqlite, listingMigrations)
 			yield* applyListingMigrations(sqlite, listingMigrations)
 			expect(
 				sqlite.prepare("SELECT run_status FROM listing WHERE id = 'preview-run'").get(),
@@ -951,8 +1035,8 @@ describe("D1 listing queries", () => {
 					.all(),
 			).toEqual(
 				listingMigrations
-					.filter(({ name }) => isRunStatusMigration(name))
-					.map(({ name }) => ({ name })),
+					.filter((record) => isRunStatusMigration(record.name))
+					.map((record) => ({ name: record.name })),
 			)
 		}),
 	)

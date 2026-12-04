@@ -58,7 +58,7 @@ import * as Struct from "effect/Struct"
 import { configuredApiCustomProviders, resolveCatalogModel } from "../Pi/PiCatalog.ts"
 import { CheckfuApi } from "./Api.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
-import { hydratePage, listPage, makeLister } from "./Listing.ts"
+import { byResourceName, hydratePage, listPage, makeLister } from "./Listing.ts"
 import { CustomToolFaults } from "./ToolSchemas.ts"
 import { OpenApiDocumentFetch, importedTools } from "./OpenApiTools.ts"
 import {
@@ -485,9 +485,9 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				}).pipe(handled),
 			)
 			.handle("list", ({ query }) =>
-				list("agent", query, (id) => retrieve(AgentId.make(id)).pipe(Effect.map(publicAgent))).pipe(
-					handled,
-				),
+				list("agent", byResourceName(query), (id) =>
+					retrieve(AgentId.make(id)).pipe(Effect.map(publicAgent)),
+				).pipe(handled),
 			)
 			.handle("get", ({ params, query }) =>
 				(query.version === undefined

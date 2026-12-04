@@ -35,6 +35,11 @@ export interface ListingChange {
 	readonly created_at: number
 	readonly agent_id: string | null
 	readonly status: ListingStatus
+	readonly resource_created_at?: number
+	readonly resource_name?: {
+		readonly search: string
+		readonly version: number
+	}
 	readonly session_agent_version?: number
 	readonly session_title_search?: string
 	readonly file_name_search?: string
@@ -58,6 +63,7 @@ export interface ListingFilter {
 	readonly created_from?: number
 	readonly created_through?: number
 	readonly agent_version?: number
+	readonly name_contains?: string
 	readonly title_contains?: string
 	readonly filename_contains?: string
 	readonly deployment_id?: string
@@ -119,13 +125,19 @@ const isPendingRun = (status: AutomationRunStatus | undefined) =>
 export const mergeListingChange = (row: ListingChange, change: ListingChange): ListingChange => ({
 	...row,
 	...change,
-	created_at: change.session_agent_version === undefined ? row.created_at : change.created_at,
+	created_at:
+		change.resource_created_at ??
+		(change.session_agent_version === undefined ? row.created_at : change.created_at),
 	agent_id: change.agent_id ?? row.agent_id,
 	status: change.status > row.status ? change.status : row.status,
 	...(isPendingRun(change.run_status) &&
 	row.run_status !== undefined &&
 	!isPendingRun(row.run_status)
 		? { run_status: row.run_status }
+		: {}),
+	...(row.resource_name !== undefined &&
+	row.resource_name.version >= (change.resource_name?.version ?? 0)
+		? { resource_name: row.resource_name }
 		: {}),
 	...(row.session_status !== undefined && row.session_status.seq > (change.session_status?.seq ?? 0)
 		? { session_status: row.session_status }
@@ -157,6 +169,8 @@ export const makeListingStoreMemory = () => {
 						(filter.agent_id === null || row.agent_id === filter.agent_id) &&
 						(filter.agent_version === undefined ||
 							row.session_agent_version === filter.agent_version) &&
+						(filter.name_contains === undefined ||
+							row.resource_name?.search.includes(filter.name_contains) === true) &&
 						(filter.title_contains === undefined ||
 							row.session_title_search?.includes(filter.title_contains) === true) &&
 						(filter.filename_contains === undefined ||
