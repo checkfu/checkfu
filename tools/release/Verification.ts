@@ -2053,7 +2053,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Add and select a write-only credential inside the first Session setup, use it across harnesses, and refuse a revoked key without another request",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome keeps the draft in one document and binds the exact credential after its save response is lost. The production dashboard, native Workers and Durable Objects, independent usage reads, and a recording provider verify custody, rejection and revocation.",
+			"Chrome keeps the draft in one document and binds the exact credential after its save response is lost, even with a newer credential of the same name and provider. Native Workers, Durable Objects, independent usage reads, and a recording provider verify custody, rejection and revocation.",
 	},
 	...(["sdk", "cli", "yaml", "mcp"] as const).map((surface): Journey => ({
 		id: `provider-model-binding-${surface}`,

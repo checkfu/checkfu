@@ -47,6 +47,7 @@ it.skipIf(!required && !chrome)(
 			const deletes: Array<string> = []
 			const creates: Array<string> = []
 			const credentialPath = "/v1/provider_credentials"
+			const duplicateOf = (id: string) => `pcrd_${"0".repeat(24)}${id.slice(-8)}`
 			const forward: typeof fetch = async (input, init) => {
 				const request = new Request(input, init)
 				const url = new URL(request.url)
@@ -58,6 +59,11 @@ it.skipIf(!required && !chrome)(
 					creates.push(url.pathname)
 					if (creates.length === 1) {
 						expect(response.ok).toBe(true)
+						const duplicate = await apiJson(`${credentialPath}/${duplicateOf(url.pathname)}`, {
+							method: "PUT",
+							body: { provider: "openai", display_name: name, key: "secondary-fixture-credential" },
+						})
+						expect([200, 201]).toContain(duplicate.status)
 						return new Response(null, { status: 503 })
 					}
 				}
@@ -158,10 +164,14 @@ it.skipIf(!required && !chrome)(
 						const { data } = JSON.parse(listedBody) as {
 							readonly data: ReadonlyArray<{ readonly id: string; readonly display_name: string }>
 						}
+						expect(data).toHaveLength(2)
+						const credential = creates[0]?.split("/").at(-1)
+						assert.ok(credential)
+						const duplicate = duplicateOf(credential)
 						expect(data).toMatchObject([
-							{ id: expect.stringMatching(/^pcrd_/u), display_name: name },
+							{ id: duplicate, display_name: name },
+							{ id: credential, display_name: name },
 						])
-						const credential = data[0]!.id
 						expect(creates).toEqual([`${credentialPath}/${credential}`])
 						expect(await evaluate<string>(`(${control("Model credential")})?.value`)).toBe(
 							credential,
@@ -225,18 +235,16 @@ it.skipIf(!required && !chrome)(
 						).toBe(true)
 						expect(provider.requests[0]?.lastUserText).toBe(firstTask)
 
-						const duplicate = `pcrd_${"a".repeat(24)}${credential.slice(-8)}`
 						const other = `pcrd_${"b".repeat(24)}${credential.slice(-8)}`
-						for (const [id, provider] of [
-							[duplicate, "openai"],
-							[other, "openrouter"],
-						] as const) {
-							const saved = await apiJson(`${credentialPath}/${id}`, {
-								method: "PUT",
-								body: { provider, display_name: name, key: "secondary-fixture-credential" },
-							})
-							expect([200, 201]).toContain(saved.status)
-						}
+						const savedOther = await apiJson(`${credentialPath}/${other}`, {
+							method: "PUT",
+							body: {
+								provider: "openrouter",
+								display_name: name,
+								key: "secondary-fixture-credential",
+							},
+						})
+						expect([200, 201]).toContain(savedOther.status)
 						const credentialLabel = `${name} · OpenAI · ${credential}`
 						const duplicateLabel = `${name} · OpenAI · ${duplicate}`
 
