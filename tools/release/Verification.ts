@@ -2192,10 +2192,11 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "browser-automation-requested-result",
 		group: "browser",
 		file: suite.automationRunHistoryBrowser,
-		promise: "Track the result of a manually requested Automation from its overview",
+		promise:
+			"Recover a first Run now request through renewed sign-in and follow its original result",
 		surfaces: ["ui"],
 		boundary:
-			"At phone width, Chrome starts one run by keyboard and checks that the result, trigger and recorded time fit. The Run opens and focuses the exact pending tool request, accepts one result and returns to the Run. The old review link has no answer form after the request settles. Independent SDK reads confirm the request identity, saved result, terminal event and reply. The overview shows completion without leaving the page.",
+			"At phone width, Chrome starts one run by keyboard and receives a sign-in error after the request commits. It renews sign-in in the same document, focuses Retry run and explicitly retries with the original key. Independent reads confirm one run and the exact original Session. The result, trigger and recorded time fit. The Run opens and focuses the exact pending tool request, accepts one result and returns to the Run. The old review link has no answer form after the request settles. Independent SDK reads confirm the request identity, saved result, terminal event and reply. The overview shows completion without leaving the page.",
 		notApplicable: "This verifies live feedback after using Run now in the dashboard",
 	},
 	{
