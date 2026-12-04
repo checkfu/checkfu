@@ -1,8 +1,15 @@
-import { randomUUID } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import { readFileSync, readdirSync } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
 import type * as Cloudflare from "@alchemy.run/cloudflare"
 import * as SQL from "@alchemy.run/cloudflare/D1/SQL"
+import {
+	ALCHEMY_DEFAULT_TABLE,
+	applyAlchemyFormat,
+	inlineSqlParams,
+	migrationError,
+} from "@alchemy.run/sql/Migrations"
+import type { MigrationRecord } from "@alchemy.run/sql/Migrations"
 import {
 	ARCHIVED,
 	DELETED,
@@ -38,6 +45,36 @@ const migrationFiles = readdirSync(migrations)
 const migrationDdl = (files: ReadonlyArray<string>) => files.map(migration).join("\n")
 const actionMigration = "0006_session_requires_action.sql"
 const sqliteDdl = migrationDdl(migrationFiles)
+const isRunStatusMigration = (name: string) => name.endsWith("_automation_run_status.sql")
+const listingMigrations = migrationFiles.map((name): MigrationRecord => {
+	const sql = migration(name)
+	return {
+		name,
+		hash: createHash("sha256").update(sql).digest("hex"),
+		createdAtMillis: undefined,
+		sql,
+		statements: [sql],
+	}
+})
+
+const applyListingMigrations = (sqlite: DatabaseSync, records: ReadonlyArray<MigrationRecord>) =>
+	applyAlchemyFormat({
+		table: ALCHEMY_DEFAULT_TABLE,
+		records,
+		executor: {
+			dialect: "sqlite",
+			query: (sql, params) =>
+				Effect.try({
+					try: () => sqlite.prepare(inlineSqlParams(sql, params ?? [], "sqlite")).all(),
+					catch: migrationError("Read the SQLite migration history"),
+				}),
+			batch: (statements) =>
+				Effect.try({
+					try: () => sqlite.exec(statements.join(";\n")),
+					catch: migrationError("Apply the SQLite migration batch"),
+				}),
+		},
+	})
 
 type D1Database = Effect.Success<Cloudflare.D1.QueryDatabaseClient["raw"]>
 
@@ -835,19 +872,22 @@ describe("D1 listing queries", () => {
 
 	it.effect("adds Workflow run status after the released Session and file migrations", () => {
 		const sqlite = new DatabaseSync(":memory:")
-		const runStatusMigration = "0007_automation_run_status.sql"
-		const previous = migrationFiles.filter((file) => file < runStatusMigration)
-		expect(previous).toContain("0005_file_name_search.sql")
-		expect(previous).toContain(actionMigration)
-		sqlite.exec(migrationDdl(previous))
-		sqlite.exec(
-			`INSERT INTO listing (kind, id, created_at, status, deployment_id, run_has_error, session_status, session_requires_action)
-			 VALUES ('deployment_run', 'old-run', 10, 0, 'daily', 1, NULL, NULL),
-				('file', 'old-file', 20, 0, NULL, NULL, NULL, NULL),
-				('session', 'old-session', 30, 0, NULL, NULL, 'idle', 1)`,
-		)
-		sqlite.exec(migration(runStatusMigration))
 		return Effect.gen(function* () {
+			// Establish the released history with the exact migration runner used by D1.
+			yield* applyListingMigrations(
+				sqlite,
+				listingMigrations.filter(
+					({ name }) => name <= actionMigration && !isRunStatusMigration(name),
+				),
+			)
+			sqlite.exec(
+				`INSERT INTO listing (kind, id, created_at, status, deployment_id, run_has_error, session_status, session_requires_action)
+				 VALUES ('deployment_run', 'old-run', 10, 0, 'daily', 1, NULL, NULL),
+					('file', 'old-file', 20, 0, NULL, NULL, NULL, NULL),
+					('session', 'old-session', 30, 0, NULL, NULL, 'idle', 1)`,
+			)
+			yield* applyListingMigrations(sqlite, listingMigrations)
+			yield* applyListingMigrations(sqlite, listingMigrations)
 			const listing = yield* ListingStore
 			const waitingSessions = filter({ kind: "session", requires_action: true })
 			expect(ids(yield* listing.page(waitingSessions, first))).toEqual(["old-session"])
@@ -876,6 +916,46 @@ describe("D1 listing queries", () => {
 			Effect.provide([SqlListingStore.pipe(Layer.provide(d1(sqlite))), RuntimeContext.phantom]),
 		)
 	})
+
+	it.effect("carries forward the already applied Workflow status migration by content", () =>
+		Effect.gen(function* () {
+			const sqlite = new DatabaseSync(":memory:")
+			const olderName = listingMigrations
+				.map((record) =>
+					isRunStatusMigration(record.name)
+						? { ...record, name: "0005_automation_run_status.sql" }
+						: record,
+				)
+				.toSorted((left, right) => left.name.localeCompare(right.name))
+			yield* applyListingMigrations(
+				sqlite,
+				olderName.filter(({ name }) => name < actionMigration),
+			)
+			sqlite.exec(`INSERT INTO listing (kind, id, created_at, status, run_status)
+				VALUES ('deployment_run', 'preview-run', 10, 0, 'waiting')`)
+			yield* applyListingMigrations(
+				sqlite,
+				olderName.filter(({ name }) => name <= actionMigration),
+			)
+			yield* applyListingMigrations(sqlite, listingMigrations)
+			expect(
+				sqlite.prepare("SELECT run_status FROM listing WHERE id = 'preview-run'").get(),
+			).toEqual({
+				run_status: "waiting",
+			})
+			expect(
+				sqlite
+					.prepare(
+						`SELECT name FROM "${ALCHEMY_DEFAULT_TABLE}" WHERE name LIKE '%automation_run_status.sql'`,
+					)
+					.all(),
+			).toEqual(
+				listingMigrations
+					.filter(({ name }) => isRunStatusMigration(name))
+					.map(({ name }) => ({ name })),
+			)
+		}),
+	)
 
 	it.effect("seek through the partial index that holds only the rows the page may return", () => {
 		const sqlite = freshSqlite()

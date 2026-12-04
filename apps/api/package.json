@@ -35,6 +35,7 @@
 		"zod": "catalog:"
 	},
 	"devDependencies": {
+		"@alchemy.run/sql": "catalog:",
 		"@earendil-works/chord": "catalog:",
 		"@earendil-works/pi-durable": "catalog:",
 		"@earendil-works/pi-schema": "catalog:",
