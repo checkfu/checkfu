@@ -209,6 +209,7 @@ const SessionRequest = Schema.Struct({
 const StartAttempt = Schema.Struct({
 	intent: Schema.String,
 	body: SessionRequest,
+	agentPreview: WorkspaceItem,
 	key: Schema.String,
 	retry: Schema.Boolean,
 	refused: Schema.Boolean,
@@ -503,8 +504,14 @@ const sessionState = (
 		machine: workspace.machine,
 	})
 	const noAgent = ownerGone || (agent !== undefined && agent.archived_at !== null)
-	const newest = model.latestCreatedAgent?.id === agentId ? model.latestCreatedAgent.version : null
-	const agentVersion = agent === undefined ? null : Math.max(agent.version, newest ?? agent.version)
+	const listed = model.latestCreatedAgent
+	const agentPreview =
+		agent === undefined || noAgent
+			? undefined
+			: listed?.id === agentId && listed.version !== null && listed.version > agent.version
+				? listed
+				: previewItem(agent, agent.model.id)
+	const agentVersion = agentPreview?.version ?? null
 	const retry =
 		model.attempt?.intent === intent &&
 		model.attempt.retry &&
@@ -574,6 +581,7 @@ const sessionState = (
 		checkingCredentials,
 		environments,
 		request,
+		agentPreview,
 		retry,
 		intent,
 		taskError,
@@ -871,12 +879,13 @@ const SessionForm = Html.component({
 				const key = model.attempt?.intent === info.intent ? model.attempt.key : newIdempotencyKey()
 				const attempt =
 					info.retry === null
-						? info.request === undefined
+						? info.request === undefined || info.agentPreview === undefined
 							? null
 							: {
 									key,
 									intent: info.intent,
 									body: info.request,
+									agentPreview: info.agentPreview,
 									retry: false,
 									refused: false,
 								}
@@ -884,9 +893,14 @@ const SessionForm = Html.component({
 				if (attempt === null) {
 					return model
 				}
-				return $.evolve({ saving: true, attempt, error: null, errorCode: null }).run(
-					StartSession.make(attempt),
-				)
+				return $.evolve({
+					agent: attempt.body.agent.id,
+					environment: attempt.body.environment_id,
+					saving: true,
+					attempt,
+					error: null,
+					errorCode: null,
+				}).run(StartSession.make(attempt))
 			},
 			Saved: ($, { id }) =>
 				$.evolve({ saving: false, receipt: null }).run(Navigate.make({ href: SessionLink(id) })),
@@ -972,13 +986,7 @@ const SessionForm = Html.component({
 				(item) =>
 					item.id !== id || (!ownerGone && (current === undefined || current.archived_at === null)),
 			)
-			const preview =
-				current === undefined || current.archived_at !== null || ownerGone
-					? undefined
-					: model.latestCreatedAgent?.id === current.id &&
-						  (model.latestCreatedAgent.version ?? 0) > current.version
-						? model.latestCreatedAgent
-						: previewItem(current, current.model.id)
+			const preview = info.retry?.agentPreview ?? info.agentPreview
 			const agents =
 				preview === undefined
 					? agentItems
