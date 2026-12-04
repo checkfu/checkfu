@@ -8,13 +8,13 @@ import { Command, Component, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Effect, Schema, Stream } from "effect"
 import { firingLabel } from "../automation-labels.ts"
+import { readRunHistoryFilter } from "../automation-run-filter.ts"
 import { runResult } from "../automation-run-label.ts"
 import { readAutomationRunNumber } from "../automation-run-number.ts"
 import {
 	automationPath,
 	automationRunPath,
 	automationRunSessionPath,
-	readRunHistoryFilter,
 } from "../automation-run-path.ts"
 import { GetAgent } from "../effect-ui/AgentReads.ts"
 import { GetAutomation, GetAutomationRun } from "../effect-ui/AutomationReads.ts"

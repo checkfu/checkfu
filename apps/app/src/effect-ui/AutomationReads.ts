@@ -11,7 +11,7 @@ import {
 	AutomationPollingShape,
 } from "@checkfu/sdk/AutomationTriggers"
 import { apiRequest, checkfu } from "../api.ts"
-import { RunHistoryFilter } from "../automation-run-path.ts"
+import { RunHistoryFilter } from "../automation-run-filter.ts"
 import { WorkflowOverview, describeWorkflow } from "../workflow-overview.ts"
 import { Automation as AutomationDetails } from "./AutomationData.ts"
 import { AutomationChanged, AutomationRunsChanged } from "./AutomationCache.ts"

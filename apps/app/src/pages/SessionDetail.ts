@@ -9,6 +9,7 @@ import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
+import { automationPath, automationRunPathOf } from "../automation-run-path.ts"
 import { mergeBySeq, transcriptEvents } from "../event-tail.ts"
 import { signInSearch } from "../return-to.ts"
 import { readSessionTurn, sessionOrigin, sessionPath } from "../session-navigation.ts"
@@ -625,10 +626,10 @@ export const SessionDetail = Html.component({
 					: null
 			const matches = transcriptMatches(events, model.search)
 			const index = matchIndex(matches, model.selectedMatch)
+			const automation = session.automation_run
 			const automationHref =
-				session.automation_run === undefined
-					? null
-					: `/automations/${encodeURIComponent(session.automation_run.automation_id)}`
+				automation === undefined ? undefined : automationPath(automation.automation_id)
+			const runHref = automation === undefined ? undefined : automationRunPathOf(automation)
 			const draftError = lengthError(model.draft, MAX_MESSAGE_TEXT_LENGTH)
 			const canSend =
 				history !== undefined &&
@@ -838,12 +839,19 @@ export const SessionDetail = Html.component({
 								]),
 								...Description(h, "Model", [(session.runtime ?? session.agent).model.id]),
 								...Description(h, "Tokens", [tokens.toLocaleString()]),
-								...(automationHref === null
+								...(automationHref === undefined
 									? []
 									: Description(h, "Automation", [
 											routeLink(h, automationHref, to(automationHref))
 												.attrs(sx(ui.underlined))
 												.children("Open automation"),
+										])),
+								...(runHref === undefined
+									? []
+									: Description(h, "Run", [
+											routeLink(h, runHref, to(runHref))
+												.attrs(sx(ui.underlined))
+												.children("Open run"),
 										])),
 							]),
 							h.div.children(

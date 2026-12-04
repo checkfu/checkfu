@@ -274,6 +274,29 @@ it.skipIf(!required && !chrome)(
 											)`),
 										"the Session link to the originating Automation",
 									)
+									expect((await owner.sessions.retrieve(sessionId)).automation_run).toMatchObject({
+										run_id: run.id,
+										automation_id: automationId,
+									})
+									await navigate(session)
+									const runPath = `/automations/${automationId}/runs/${run.run}`
+									await until(
+										() =>
+											evaluate<boolean>(`(() => {
+												if (location.pathname !== ${JSON.stringify(session)} || location.search !== "") return false
+												const link = document.querySelector('aside[aria-label="Session activity and settings"] a[href=' + JSON.stringify(${JSON.stringify(runPath)}) + ']')
+												if (!(link instanceof HTMLAnchorElement)) return false
+												link.click()
+												return true
+											})()`),
+										"the direct Session URL links to its exact run",
+									)
+									await until(
+										() =>
+											evaluate<boolean>(`location.pathname === ${JSON.stringify(runPath)} &&
+												document.querySelector('[aria-label="Automation result"]')?.textContent.includes("Completed") === true`),
+										"the original outcome appears on the linked Run page",
+									)
 								},
 							}
 							await scheduledAutomationJourney({

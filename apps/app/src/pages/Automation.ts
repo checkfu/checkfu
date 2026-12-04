@@ -12,13 +12,12 @@ import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema, Stream } from "effect"
 import { errorMessage, isAcceptedReceipt, isSignedOut, newIdempotencyKey } from "../api.ts"
 import { firingLabel, messageOf, readSchedulePreset } from "../automation-labels.ts"
+import { readRunHistoryFilter, RunHistoryFilter } from "../automation-run-filter.ts"
 import { runResult } from "../automation-run-label.ts"
 import {
 	automationPath,
 	automationRunPath,
 	automationRunSessionPath,
-	readRunHistoryFilter,
-	RunHistoryFilter,
 } from "../automation-run-path.ts"
 import { GetAgent } from "../effect-ui/AgentReads.ts"
 import { Automation as AutomationData } from "../effect-ui/AutomationData.ts"
