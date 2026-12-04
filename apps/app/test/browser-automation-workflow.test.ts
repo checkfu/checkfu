@@ -625,7 +625,17 @@ it.skipIf(!required && !chrome)(
 									document.querySelector('[aria-label="Workflow path"]')?.textContent.includes("review") === true`),
 								"the shareable run link shows the workflow result and path",
 							)
-							await click('details[aria-label="Delivery input"] summary')
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+									const panel = document.querySelector('details[aria-label="Delivery input"]')
+									const summary = panel?.querySelector('summary')
+									if (!(summary instanceof HTMLElement)) return false
+									if (!panel.open) summary.click()
+									return panel.open
+								})()`),
+								"opening the retained delivery",
+							)
 							await see('"subject": "Issue assignment"')
 							await click("Delete stored delivery")
 							await click("Keep delivery")
