@@ -934,6 +934,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"The Worker is down at the scheduled instant. After a same-stage restart, the production HTTP API shows one completed run in both histories and an exhausted schedule.",
 	},
 	{
+		id: "workflow-pending-history-restart",
+		feature: "automation-workflow",
+		group: "workflow-workerd",
+		file: suite.automationWorkflowRestarts,
+		promise: "Keep pending runs visible around an out-of-order result after a Worker restart",
+		surfaces: ["api"],
+		boundary:
+			"Native Workerd approves a middle run, queues a later one, and restarts the same stage. Separate HTTP history and detail reads verify the waiting runs, the completed result, and a subsequent approval.",
+	},
+	{
 		id: "workflow-schedule-capacity-restart",
 		feature: "automation-workflow",
 		group: "workflow-workerd",

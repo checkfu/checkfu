@@ -169,6 +169,66 @@ describe("automation workflow recovery through native Workers", () => {
 		},
 	)
 	it(
+		"preserves waiting runs around an out-of-order report through a Worker restart",
+		{ timeout: WORKER_RESTART_TIMEOUT, tags: ["acceptance", "workflow-pending-history-restart"] },
+		async ({ signal }) => {
+			const result = "The queued review was approved."
+			const id = await createWorkflow(
+				workflow("Recover pending reviews", {
+					...reviewGraph,
+					nodes: { ...reviewGraph.nodes, done: { type: "end", result } },
+				}),
+				signal,
+			)
+			const automation = `/v1/automations/${id}`
+			const queue = async (run: number) => {
+				expect(
+					await apiJson<AutomationRunQueued>(`${automation}/run`, {
+						method: "POST",
+						headers: { "idempotency-key": crypto.randomUUID() },
+						signal,
+					}),
+				).toMatchObject({ status: 201, body: { run, id: `arun_${id}_${run}` } })
+			}
+			const waiting = async () => {
+				const { status, body } = await apiJson<ListAutomationRunsResponse>(
+					`${automation}/runs?status=waiting&order=asc`,
+					{ signal },
+				)
+				return { status, runs: body.data?.map(({ run }) => run) }
+			}
+			const approve = async (run: number) => {
+				expect(
+					await apiJson(`/v1/automation_runs/arun_${id}_${run}/approval`, {
+						method: "POST",
+						body: { node: "review", resolution: "approved" },
+						signal,
+					}),
+				).toMatchObject({ status: 200 })
+				await expect
+					.poll(() => apiJson(`${automation}/runs/${run}`, { signal }), { timeout: 30_000 })
+					.toMatchObject({ status: 200, body: { run, status: "succeeded", result } })
+			}
+			for (const run of [1, 2, 3]) {
+				await queue(run)
+			}
+			await expect.poll(waiting, { timeout: 30_000 }).toEqual({ status: 200, runs: [1, 2, 3] })
+			await approve(2)
+			await queue(4)
+			const retained = { status: 200, runs: [1, 3, 4] }
+			await expect.poll(waiting, { timeout: 30_000 }).toEqual(retained)
+
+			const stage = worker().stage
+			await worker().crash()
+			await start(stage, signal)
+
+			await expect.poll(waiting, { timeout: 30_000 }).toEqual(retained)
+			await approve(3)
+			await expect.poll(waiting, { timeout: 30_000 }).toEqual({ status: 200, runs: [1, 4] })
+		},
+	)
+
+	it(
 		"keeps a capacity-delayed one-time firing across a Worker restart",
 		{ timeout: WORKER_RESTART_TIMEOUT, tags: ["acceptance", "workflow-schedule-capacity-restart"] },
 		async ({ signal }) => {
