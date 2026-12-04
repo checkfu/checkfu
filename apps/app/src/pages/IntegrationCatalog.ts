@@ -20,6 +20,7 @@ const styles = stylex.create({
 	root: { display: "grid", rowGap: space.xl, maxWidth: "48rem" },
 	search: { maxWidth: "24rem" },
 	filters: { display: "flex", flexWrap: "wrap", gap: space.sm },
+	group: { display: "grid", gap: space.md },
 	results: {
 		listStyle: "none",
 		margin: 0,
@@ -144,17 +145,74 @@ export const IntegrationCatalog = Html.component({
 			const availableOnly = setup === "true"
 			const candidates = kind === "all" ? catalog : catalogByKind[kind]
 			const term = query.trim().toLowerCase()
-			const results = candidates
+			const matches = candidates
 				.filter((entry) => searchText(entry).includes(term))
-				.map((entry) => ({
-					...entry,
-					rows: entry.capabilities
+				.map((entry) => {
+					const rows = entry.capabilities
 						.filter((capability) => kind === "all" || capability.kind === kind)
 						.map(({ surface }) => ({ surface, action: setupAction(entry.id, entry.name, surface) }))
-						.filter(({ action }) => !availableOnly || action !== undefined),
-				}))
+					return { ...entry, rows, hasSetup: rows.some(({ action }) => action !== undefined) }
+				})
 				.filter(({ rows }) => rows.length > 0)
 				.sort((left, right) => left.name.localeCompare(right.name))
+			const setupMatches = matches.filter(({ hasSetup }) => hasSetup)
+			const available = availableOnly
+				? setupMatches.map((entry) => ({
+						...entry,
+						rows: entry.rows.filter(({ action }) => action !== undefined),
+					}))
+				: setupMatches
+			const reference = availableOnly ? [] : matches.filter(({ hasSetup }) => !hasSetup)
+			const count = available.length + reference.length
+			const resultGroup = (id: string, heading: string, entries: typeof matches) =>
+				entries.length === 0
+					? null
+					: h.section.attrs({ "aria-labelledby": id, ...sx(styles.group) }).children(
+							h.h2.attr("id", id).attrs(sx(ui.label)).children(heading),
+							h.ul.attrs(sx(styles.results)).children(
+								entries.map(({ id, name, source, rows }) =>
+									h.li
+										.key(id)
+										.attrs(sx(styles.entry))
+										.children(
+											h.div.attrs(sx(styles.row)).children(
+												h.h3.attrs(sx(ui.label)).children(name),
+												source === undefined
+													? null
+													: h.a
+															.attrs({
+																href: source,
+																target: "_blank",
+																rel: "noreferrer",
+																"aria-label": `${name} source YAML`,
+																...sx(ui.link),
+															})
+															.children("Source YAML"),
+											),
+											h.ul.attrs(sx(styles.capabilities)).children(
+												rows.map(({ surface, action }) =>
+													h.li
+														.key(surface)
+														.attrs(sx(styles.row))
+														.children(
+															h.span.attrs(sx(ui.hint)).children(surfaceNames[surface]),
+															action === undefined
+																? h.span.attrs(sx(ui.hint)).children("Catalog only")
+																: actionLink(
+																		h,
+																		action.href,
+																		Message.Navigate({ href: action.href }),
+																		"outline",
+																	)
+																		.attr("aria-label", action.accessibleName)
+																		.children(action.label),
+														),
+												),
+											),
+										),
+								),
+							),
+						)
 			return h.div.attrs(sx(styles.root)).children(
 				PageHeader(h, {
 					title: "Integration catalog",
@@ -183,7 +241,7 @@ export const IntegrationCatalog = Html.component({
 								.on("click", Message.SelectedFilter({ kind: filter }))
 								.children(filterNames[filter]),
 						),
-						Button(h, { size: "sm", variant: "outline" })
+						Button(h, { size: "sm", variant: availableOnly ? "default" : "outline" })
 							.attrs({ "aria-pressed": String(availableOnly) })
 							.on("click", Message.ToggleAvailable())
 							.children("Setup available"),
@@ -191,55 +249,19 @@ export const IntegrationCatalog = Html.component({
 				h.p
 					.attrs({ role: "status", ...sx(ui.hint) })
 					.children(
-						results.length === 0
+						count === 0
 							? "No matching integrations."
-							: `${results.length} ${results.length === 1 ? "integration" : "integrations"}`,
+							: `${count} ${count === 1 ? "integration" : "integrations"}`,
 					),
-				results.length === 0
-					? null
-					: h.ul.attrs(sx(styles.results)).children(
-							results.map(({ id, name, source, rows }) =>
-								h.li
-									.key(id)
-									.attrs(sx(styles.entry))
-									.children(
-										h.div.attrs(sx(styles.row)).children(
-											h.h2.attrs(sx(ui.label)).children(name),
-											source === undefined
-												? null
-												: h.a
-														.attrs({
-															href: source,
-															target: "_blank",
-															rel: "noreferrer",
-															"aria-label": `${name} source YAML`,
-															...sx(ui.link),
-														})
-														.children("Source YAML"),
-										),
-										h.ul.attrs(sx(styles.capabilities)).children(
-											rows.map(({ surface, action }) =>
-												h.li
-													.key(surface)
-													.attrs(sx(styles.row))
-													.children(
-														h.span.attrs(sx(ui.hint)).children(surfaceNames[surface]),
-														action === undefined
-															? h.span.attrs(sx(ui.hint)).children("Catalog only")
-															: actionLink(
-																	h,
-																	action.href,
-																	Message.Navigate({ href: action.href }),
-																	"outline",
-																)
-																	.attr("aria-label", action.accessibleName)
-																	.children(action.label),
-													),
-											),
-										),
-									),
-							),
-						),
+				availableOnly && count === 0 && matches.length > 0
+					? h.div.children(
+							Button(h, { size: "sm", variant: "outline" })
+								.on("click", Message.ToggleAvailable())
+								.children("Show catalog matches"),
+						)
+					: null,
+				resultGroup("integration-setup-results", "Set up in Checkfu", available),
+				resultGroup("integration-reference-results", "Catalog reference", reference),
 			)
 		},
 	})

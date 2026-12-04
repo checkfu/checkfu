@@ -280,7 +280,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Open the integration catalog from the dashboard navigation and open supported provider, MCP, webhook, and channel setup with the integration selected",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome, production Effect UI assets, dashboard authentication and controlled API replies",
+			"At phone width, Chrome finds setup actions above catalog reference entries and sees the first action without scrolling. A reference-only result can be restored while its category and search stay active. Chrome follows supported setup links through the production dashboard with controlled API replies.",
 		notApplicable: "The dashboard catalog opens preselected setup forms",
 	},
 	{
