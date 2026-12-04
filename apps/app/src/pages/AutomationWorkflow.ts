@@ -1,4 +1,4 @@
-import { automationWrites } from "../resource-writes-api.ts"
+import { automationWritesFor } from "../resource-writes-api.ts"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import {
 	AutomationComparison,
@@ -16,9 +16,9 @@ import { Command, Component, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
-import { ApiError, errorMessage } from "../api.ts"
+import { ApiError, errorMessage, isSignedOut } from "../api.ts"
+import { attemptAutomationWrite, automationScopeChanged } from "../automation-write-scope.ts"
 import { workflowApi } from "../workflow-api.ts"
-import { GetAutomation } from "../effect-ui/AutomationReads.ts"
 import { AgentCredentials } from "../effect-ui/AgentData.ts"
 import { valueOf } from "../effect-ui/query-result.ts"
 import type { CredentialChoice } from "../model-provider-credentials.ts"
@@ -63,6 +63,7 @@ const ToolCheck = Schema.Struct({
 	problems: Schema.Array(Schema.Struct({ node: Schema.String, problem: Schema.String })),
 })
 const Action = Schema.Literals(["save", "test", "testTools", "useYaml", "showYaml"])
+const SaveRecovery = Schema.NullOr(Schema.Literals(["signed-out", "scope-changed"]))
 const Message = UiSchema.TaggedEnum({
 	Close: {},
 	KeepEditing: {},
@@ -85,6 +86,7 @@ const Message = UiSchema.TaggedEnum({
 	Decoded: { graph: AutomationGraph },
 	YamlOpened: { yaml: Schema.String },
 	Saved: {},
+	SaveFailed: { error: Schema.String, scope: Schema.NullOr(Schema.String), recovery: SaveRecovery },
 	Failed: { error: Schema.String },
 })
 type Message = typeof Message.Type
@@ -100,13 +102,13 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 		yaml: Schema.NullOr(Schema.String),
 		prompt: Schema.String,
 		savedPrompt: Schema.String,
+		saveScope: Schema.NullOr(Schema.String),
 		trigger: Sample,
 	},
 	success: Message,
-	invalidates: ({ id, action }) => (action === "save" ? [GetAutomation.entry({ id })] : []),
 }) {
 	static readonly layer = this.toLayer(
-		({ action, id, revision, graph, yaml, prompt, savedPrompt, trigger }) =>
+		({ action, id, revision, graph, yaml, prompt, savedPrompt, saveScope, trigger }) =>
 			Effect.promise(async (signal) => {
 				try {
 					if (action === "showYaml") {
@@ -128,7 +130,7 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 						const result = await workflowApi.testTools(config, signal)
 						return Message.ToolsChecked({ result })
 					}
-					await automationWrites.update(id, {
+					const changes = {
 						...config,
 						revision,
 						...(prompt === savedPrompt
@@ -136,10 +138,52 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 							: {
 									initial_events: [
 										{ type: "user.message", content: [{ type: "text", text: prompt }] },
-									],
+									] as const,
 								}),
+					}
+					const outcome = await attemptAutomationWrite(
+						saveScope,
+						signal,
+						async (client) => {
+							const writes = automationWritesFor(client, signal)
+							try {
+								await writes.update(id, changes)
+							} catch (error) {
+								if (
+									saveScope === null ||
+									!(error instanceof ApiError) ||
+									error.status !== 409 ||
+									automationScopeChanged(error)
+								) {
+									throw error
+								}
+								const latest = await writes.retrieve(id)
+								const { showsChanges } = await import("../automation-receipt.ts")
+								if (
+									latest.id !== id ||
+									latest.status === "archived" ||
+									latest.revision <= revision ||
+									!showsChanges(latest, changes)
+								) {
+									throw error
+								}
+							}
+						},
+						{ keepScopeAfterSignOut: true },
+					)
+					if (outcome._tag === "Saved") {
+						return Message.Saved()
+					}
+					const recovery = isSignedOut(outcome.error)
+						? "signed-out"
+						: automationScopeChanged(outcome.error)
+							? "scope-changed"
+							: null
+					return Message.SaveFailed({
+						error: errorMessage(outcome.error),
+						scope: outcome.scope,
+						recovery,
 					})
-					return Message.Saved()
 				} catch (error) {
 					return Message.Failed({ error: errorMessage(error) })
 				}
@@ -556,7 +600,7 @@ function stepFields(
 	return []
 }
 
-const Events = UiSchema.TaggedEnum({ Closed: {} })
+const Events = UiSchema.TaggedEnum({ Closed: {}, Saved: {} })
 const AutomationWorkflow = Html.component({
 	name: "AutomationWorkflow",
 	props: Schema.Struct({
@@ -586,6 +630,8 @@ const AutomationWorkflow = Html.component({
 		baseRevision: Schema.Finite,
 		baseGraph: Schema.String,
 		basePrompt: Schema.String,
+		saveScope: Schema.NullOr(Schema.String),
+		saveRecovery: SaveRecovery,
 	}),
 	message: Message,
 	events: Events,
@@ -616,6 +662,8 @@ const AutomationWorkflow = Html.component({
 			baseRevision: props.revision,
 			baseGraph: canonicalJson(props.graph),
 			basePrompt: props.prompt,
+			saveScope: null,
+			saveRecovery: null,
 		}),
 		update: {
 			Recipe: ($, { id }) => {
@@ -666,7 +714,7 @@ const AutomationWorkflow = Html.component({
 					preview: null,
 				}),
 			Submit: ($, { action }) => {
-				if ($.model.busy) {
+				if ($.model.busy || (action === "save" && $.model.saveRecovery === "scope-changed")) {
 					return $.model
 				}
 				try {
@@ -687,6 +735,7 @@ const AutomationWorkflow = Html.component({
 							yaml: $.model.source,
 							prompt: $.model.prompt,
 							savedPrompt: $.model.basePrompt,
+							saveScope: $.model.saveScope,
 							trigger,
 						}),
 					)
@@ -706,7 +755,9 @@ const AutomationWorkflow = Html.component({
 					toolCheck: null,
 				}),
 			YamlOpened: ($, { yaml }) => $.evolve({ busy: false, source: yaml, baseSource: yaml }),
-			Saved: ($) => $.emit(Events.Closed()),
+			Saved: ($) => $.emit(Events.Saved()),
+			SaveFailed: ($, { error, scope, recovery }) =>
+				$.evolve({ busy: false, error, saveScope: scope, saveRecovery: recovery }),
 			Failed: ($, { error }) => $.evolve({ busy: false, error }),
 		},
 		view: (h, model) => {
@@ -756,7 +807,16 @@ const AutomationWorkflow = Html.component({
 								? null
 								: button(showMap ? "Show list" : "Show map", Message.ToggleMap()),
 						),
-					model.error === null ? null : Callout(h, "error", [model.error]),
+					model.saveRecovery === "signed-out"
+						? Callout(h, "error", [
+								h.p.children("Your session expired. Sign in again, then retry the workflow save."),
+								h.a
+									.attrs({ href: "/sign-in", target: "_blank", rel: "noopener", ...sx(ui.link) })
+									.children("Sign in (new tab)"),
+							])
+						: model.error === null
+							? null
+							: Callout(h, "error", [model.error]),
 					defaultGraph && model.source === null
 						? h.details.children(
 								h.summary.children("Start with a recipe"),
@@ -910,9 +970,13 @@ const AutomationWorkflow = Html.component({
 								? button("Check MCP tools", Message.Submit({ action: "testTools" }))
 								: null,
 							Button(h, { size: "sm" })
-								.disabled(model.busy || h.props.archived)
+								.disabled(model.busy || h.props.archived || model.saveRecovery === "scope-changed")
 								.on("click", Message.Submit({ action: "save" }))
-								.children("Save workflow"),
+								.children(
+									model.saveRecovery === "signed-out" || model.saveScope !== null
+										? "Retry save"
+										: "Save workflow",
+								),
 							Button(h, { size: "sm", variant: "outline" })
 								.attr("aria-expanded", String(model.confirmDiscard))
 								.disabled(model.busy)
@@ -1004,7 +1068,7 @@ export const AutomationWorkflowEditor = Html.component({
 		return graph._tag === "Some"
 			? AutomationWorkflow(h, {
 					props: { ...props, graph: graph.value },
-					onEmit: { Closed: () => Events.Closed() },
+					onEmit: { Closed: () => Events.Closed(), Saved: () => Events.Saved() },
 				})
 			: h.div.children(
 					Callout(h, "error", ["The saved workflow is invalid."]),

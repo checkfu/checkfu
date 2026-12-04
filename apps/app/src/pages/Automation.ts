@@ -1252,6 +1252,7 @@ export const Automation = Html.component({
 										workflow: automation.workflow,
 										runs: runs?.items.map(({ id, run }) => ({ id, run })) ?? [],
 									},
+									onEmit: { Saved: () => Message.Retry() },
 								}),
 								h.section
 									.attrs(sx(styles.stack))

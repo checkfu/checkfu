@@ -48,6 +48,7 @@ const suite = {
 	automationExportBrowser: "apps/app/test/browser-automation-export.test.ts",
 	automationWorkflowBrowser: "apps/app/test/browser-automation-workflow.test.ts",
 	workflowApprovalsBrowser: "apps/app/test/browser-workflow-approvals.test.ts",
+	workflowSaveRecoveryBrowser: "apps/app/test/browser-workflow-save-recovery.test.ts",
 	automationWorkflowTools: "apps/api/test/workerd/WorkflowTools.workerd.ts",
 	automationWorkflows: "apps/api/test/workerd/AutomationWorkflows.workerd.ts",
 	automationWorkflowRestarts: "apps/api/test/workerd/AutomationWorkflowRestarts.workerd.ts",
@@ -867,6 +868,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "This journey drives the dashboard workflow editor and run trace",
 		boundary:
 			"Chrome builds conditions from scalar and nested sample data, distinguishes text from boolean values, and checks a numeric threshold. Previews take both branches without writing a run or Session. Cancel offers to keep or discard edited workflow drafts. The Dashboard recovers an approval after its response is lost and follows the replay through a transient running state. Independent SDK reads verify the saved boolean condition, replay input and lineage, and cancellation of both runs.",
+	},
+	{
+		id: "browser-workflow-save-recovery",
+		feature: "automation-workflow",
+		group: "browser",
+		file: suite.workflowSaveRecoveryBrowser,
+		promise: "Recover the saved Workflow draft through renewed sign-in",
+		surfaces: ["ui"],
+		notApplicable: "The dashboard owns draft retention and sign-in recovery",
+		boundary:
+			"Chrome holds the initial save response after the API commits the graph and prompt. The original tab keeps the YAML and prompt through sign-in. The explicit retry sends the same revision and fields, and an independent SDK read verifies the exact original saved revision. A concurrent graph change stays saved and leaves the local draft editable.",
 	},
 	{
 		id: "browser-workflow-approvals",

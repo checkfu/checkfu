@@ -37,9 +37,12 @@ const styles = stylex.create({
 const Message = UiSchema.TaggedEnum({
 	Edit: {},
 	Closed: {},
+	Saved: {},
 	ToggleMap: {},
 	SelectNode: { node: Schema.String },
 })
+
+const Events = UiSchema.TaggedEnum({ Saved: {} })
 
 export const AutomationWorkflowPanel = Html.component({
 	name: "AutomationWorkflowPanel",
@@ -57,12 +60,14 @@ export const AutomationWorkflowPanel = Html.component({
 		selected: Schema.String,
 	}),
 	message: Message,
+	events: Events,
 	restore: false,
 }).make({
 	init: ({ props }) => ({ editing: false, map: false, selected: props.workflow.start }),
 	update: {
 		Edit: ($) => $.evolve({ editing: true }),
 		Closed: ($) => $.evolve({ editing: false }),
+		Saved: ($) => $.evolve({ editing: false }).emit(Events.Saved()),
 		ToggleMap: ($) => $.evolve({ map: !$.model.map }),
 		SelectNode: ($, { node }) => $.evolve({ selected: node }),
 	},
@@ -75,7 +80,7 @@ export const AutomationWorkflowPanel = Html.component({
 		if (model.editing) {
 			return Editor(h, {
 				props: { ...props, definition, map: model.map, selected },
-				onEmit: { Closed: () => Message.Closed() },
+				onEmit: { Closed: () => Message.Closed(), Saved: () => Message.Saved() },
 				fallback: () => h.p.attr("role", "status").children("Loading workflow editor…"),
 			})
 		}
