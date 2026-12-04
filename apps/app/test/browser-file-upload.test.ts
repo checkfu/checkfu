@@ -440,6 +440,7 @@ it.skipIf(!required && !chrome)(
 								fetch: apiFetch,
 							})
 							const uploads: Array<{ key: string | null; status: number }> = []
+							const firstReply = Promise.withResolvers<void>()
 							let refusedListRead = false
 							const loseFirstReply: typeof fetch = async (input, init) => {
 								const request = new Request(input, init)
@@ -459,6 +460,7 @@ it.skipIf(!required && !chrome)(
 									return response
 								}
 								expect(response.status).toBe(201)
+								await firstReply.promise
 								return Response.json({ message: "The upload reply was lost." }, { status: 503 })
 							}
 							try {
@@ -474,6 +476,12 @@ it.skipIf(!required && !chrome)(
 								await withDashboard(loseFirstReply, (origin) =>
 									withChrome(chrome, async (browser) => {
 										const { evaluate, send } = browser
+										await send("Emulation.setDeviceMetricsOverride", {
+											width: 390,
+											height: 844,
+											deviceScaleFactor: 1,
+											mobile: true,
+										})
 										const click = (label: string) =>
 											until(
 												() =>
@@ -501,7 +509,39 @@ it.skipIf(!required && !chrome)(
 											selector: "#" + selector,
 										})
 										assert.ok(control?.nodeId)
-										await send("DOM.setFileInputFiles", { nodeId: control.nodeId, files: [path] })
+										const uploadState = () =>
+											evaluate<{
+												status: string | null
+												pickerVisible: boolean
+												cancelFits: boolean
+												pageFits: boolean
+											}>(`(() => {
+												const upload = document.querySelector('[aria-label="Upload file"]')
+												const cancel = [...upload.querySelectorAll('button')].find(button => button.textContent === 'Cancel upload')
+												const frame = upload.getBoundingClientRect()
+												const button = cancel?.getBoundingClientRect()
+												return {
+													status: upload.querySelector('[role="status"]')?.textContent.trim() ?? null,
+													pickerVisible: !!upload.querySelector('input[type="file"]')?.getClientRects().length,
+													cancelFits: !!button?.width && !cancel.disabled && button.left >= frame.left && button.right <= frame.right,
+													pageFits: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+												}
+											})()`)
+										try {
+											await send("DOM.setFileInputFiles", { nodeId: control.nodeId, files: [path] })
+											await until(
+												() => uploads.length === 1,
+												"the committed upload with its reply held",
+											)
+											expect(await uploadState()).toEqual({
+												status: `Uploading ${filename}…`,
+												pickerVisible: false,
+												cancelFits: true,
+												pageFits: true,
+											})
+										} finally {
+											firstReply.resolve()
+										}
 										await until(
 											() =>
 												evaluate<boolean>(
@@ -509,6 +549,12 @@ it.skipIf(!required && !chrome)(
 												),
 											"the upload recovery message",
 										)
+										expect(await uploadState()).toEqual({
+											status: filename,
+											pickerVisible: true,
+											cancelFits: true,
+											pageFits: true,
+										})
 										const saved = await until(
 											async () => (await owner.files.list({ filename })).data[0],
 											"the File committed before the reply was lost",
@@ -518,7 +564,7 @@ it.skipIf(!required && !chrome)(
 										const authStatus = () =>
 											evaluate<number>('fetch("/auth/session").then(response => response.status)')
 										expect(await authStatus()).toBe(401)
-										await click("Retry " + filename)
+										await click("Retry upload")
 										const signInPath = await until(
 											() =>
 												evaluate<
@@ -544,7 +590,7 @@ it.skipIf(!required && !chrome)(
 										await send("Page.bringToFront")
 										expect(await evaluate<number>("performance.timeOrigin")).toBe(documentStartedAt)
 										expect(uploads).toHaveLength(2)
-										await click("Retry " + filename)
+										await click("Retry upload")
 										await until(
 											() =>
 												evaluate<boolean>(`new URLSearchParams(location.search).get("file") ===
@@ -559,12 +605,6 @@ it.skipIf(!required && !chrome)(
 											[saved.id],
 										)
 										expect(Buffer.from(await owner.files.content(saved.id))).toEqual(bytes)
-										await send("Emulation.setDeviceMetricsOverride", {
-											width: 390,
-											height: 844,
-											deviceScaleFactor: 1,
-											mobile: true,
-										})
 										const rowLink = `[...document.querySelectorAll('table tbody a')].find(
 											link => new URL(link.href).searchParams.get('file') === ${JSON.stringify(saved.id)})`
 										const layout = await until(
@@ -767,7 +807,8 @@ it.skipIf(!required && !chrome)(
 													"Array.from(document.querySelectorAll('button')).find(button => button.textContent.trim() === 'Start session').disabled",
 												),
 											).toBe(true)
-											await click(`Retry ${input.name}`)
+											await contains(input.name)
+											await click("Retry attachment")
 										}
 										await contains(input.name + " · read-only")
 									}
