@@ -58,8 +58,10 @@ const SessionFind = Component.lazy("SessionFind", () =>
 const SessionOutput = Component.lazy("SessionOutput", () =>
 	import("./SessionOutput.ts").then(({ SessionOutput }) => SessionOutput),
 )
+const SignIn = Component.lazy("SignIn", () => import("./SignIn.ts").then(({ SignIn }) => SignIn))
 const FilesPanel = Html.ref("SessionDetail.files", "section")
 const FindTrigger = Html.ref("SessionDetail.findTrigger", "button")
+const Composer = Html.ref("SessionDetail.composer", "textarea")
 
 const SessionUsage = Component.lazy("SessionUsage", () =>
 	import("./SessionUsage.ts").then(({ SessionUsage }) => SessionUsage),
@@ -128,6 +130,7 @@ const Message = UiSchema.TaggedEnum({
 	ToggleDetails: {},
 	SessionObserved: {},
 	HistoryObserved: {},
+	Authenticated: {},
 	Live: { activity: SessionActivity },
 	RetrySession: {},
 	RetryHistory: {},
@@ -169,6 +172,7 @@ const Model = Schema.Struct({
 	selectedMatch: Schema.NullOr(Schema.Int),
 	inspectedTurn: Schema.optionalKey(Schema.NullOr(Schema.Int)),
 	draft: Schema.String,
+	signInRequired: Schema.Boolean,
 	sending: Schema.Boolean,
 	interrupting: Schema.Boolean,
 	archive: Schema.Literals(["idle", "pending", "accepted"]),
@@ -229,6 +233,7 @@ export const SessionDetail = Html.component({
 			search: "",
 			selectedMatch: null,
 			draft: "",
+			signInRequired: false,
 			sending: false,
 			interrupting: false,
 			archive: "idle" as const,
@@ -239,11 +244,12 @@ export const SessionDetail = Html.component({
 			interruptError: null,
 			archiveError: null,
 		}),
-		subscriptions: ({ props: { sessionId }, queries }) => {
+		subscriptions: ({ props: { sessionId }, queries, model }) => {
 			const history = valueOf(queries.history)
 			const archived = history?.items.some((event) => event.type === "session.archived") === true
 			return [
-				history !== undefined &&
+				!model.signInRequired &&
+					history !== undefined &&
 					!archived &&
 					Subscription.make("session-activity", sessionId, () =>
 						followSession(sessionId, history.items[0]?.seq ?? 0).pipe(
@@ -284,6 +290,12 @@ export const SessionDetail = Html.component({
 				href: hrefWith("/sign-in", signInSearch(path)),
 				replace: true,
 			})
+			const requestSignIn = () =>
+				model.signInRequired
+					? model
+					: model.draft.trim() === ""
+						? $.run(redirect)
+						: $.evolve({ signInRequired: true })
 			const selectMatch = (search: string, selectedMatch: number | null) => {
 				const next = $.evolve({ search, selectedMatch })
 				return selectedMatch === null ? next : next.run(scrollToMatch(selectedMatch))
@@ -307,8 +319,11 @@ export const SessionDetail = Html.component({
 						).pipe(Command.asNoop),
 					)
 				case "SessionObserved":
-					if (errorOf($.queries.session)?.signedOut === true) {
-						return $.run(redirect)
+					if (model.signInRequired) {
+						return model
+					}
+					if (!$.queries.session.waiting && errorOf($.queries.session)?.signedOut === true) {
+						return requestSignIn()
 					}
 					if (session !== undefined && session.archived_at !== null && model.archive !== "idle") {
 						return $.evolve({ archive: "idle", archiveError: null })
@@ -318,11 +333,15 @@ export const SessionDetail = Html.component({
 						? $.loadMore("history")
 						: model
 				case "HistoryObserved": {
+					if (model.signInRequired) {
+						return model
+					}
 					if (
-						errorOf($.queries.history)?.signedOut === true ||
-						(history?.more._tag === "Failed" && history.more.error.signedOut)
+						!$.queries.history.waiting &&
+						(errorOf($.queries.history)?.signedOut === true ||
+							(history?.more._tag === "Failed" && history.more.error.signedOut))
 					) {
-						return $.run(redirect)
+						return requestSignIn()
 					}
 					if (
 						(seekEarlierTurn || (open && unseen.length > 0)) &&
@@ -333,6 +352,13 @@ export const SessionDetail = Html.component({
 					const first = firstUnselected(events)
 					return first === undefined ? model : selectMatch(model.search, first.seq)
 				}
+				case "Authenticated":
+					return $.evolve({ signInRequired: false }).run(
+						HtmlCommand.focus(Composer, () => Component.noop),
+						refresh,
+						RestartSessionHistory.make({ sessionId }),
+						RefreshSessionOutputs.make(),
+					)
 				case "Live": {
 					const captured = () =>
 						$.evolve({ recovery: model.recovery + 1 }).run(RefreshSessionOutputs.make())
@@ -357,7 +383,7 @@ export const SessionDetail = Html.component({
 						SnapshotChanged: () => $.run(refresh),
 						Captured: captured,
 						Recovered: captured,
-						SignedOut: () => $.run(redirect),
+						SignedOut: requestSignIn,
 					})
 				}
 				case "RetrySession":
@@ -393,6 +419,7 @@ export const SessionDetail = Html.component({
 				}
 				case "Send": {
 					if (
+						model.signInRequired ||
 						!open ||
 						history === undefined ||
 						model.sending ||
@@ -479,7 +506,9 @@ export const SessionDetail = Html.component({
 				case "Written": {
 					const { action, outcome } = message.receipt
 					if (outcome._tag === "Refused" && outcome.signedOut) {
-						return $.run(redirect)
+						return action._tag === "Send"
+							? $.evolve({ sending: false, signInRequired: true })
+							: $.run(redirect)
 					}
 					const error = outcome._tag === "Refused" ? outcome.error : null
 					switch (action._tag) {
@@ -520,6 +549,16 @@ export const SessionDetail = Html.component({
 			}
 		},
 		view: (h, model) => {
+			if (model.signInRequired) {
+				return SignIn(h, {
+					props: {
+						embedded: true,
+						description: "Your draft is still here. After signing in, select Send to continue.",
+					},
+					onEmit: { Authenticated: () => Message.Authenticated() },
+					fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
+				})
+			}
 			const session = valueOf(h.queries.session)
 			const problem = errorOf(h.queries.session)
 			if (session === undefined) {
@@ -743,6 +782,7 @@ export const SessionDetail = Html.component({
 									.on("submit", Message.Send())
 									.children(
 										Textarea(h, { invalid: draftError !== undefined })
+											.ref(Composer)
 											.attrs({
 												"aria-label": "Message",
 												"aria-describedby":

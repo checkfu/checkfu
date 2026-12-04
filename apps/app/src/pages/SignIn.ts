@@ -32,6 +32,7 @@ const styles = stylex.create({
 	},
 	logo: { height: 24, width: "auto", alignSelf: "flex-start" },
 	title: { fontSize: "1.5rem", letterSpacing: "-0.028em", fontWeight: 600 },
+	intro: { display: "flex", flexDirection: "column", gap: space.sm },
 	helpSummary: { cursor: "pointer" },
 	helpText: { marginTop: space.sm, overflowWrap: "anywhere" },
 })
@@ -70,6 +71,7 @@ export const SignIn = Html.component({
 	props: Schema.Struct({
 		redirect: Schema.optionalKey(Schema.String),
 		embedded: Schema.optionalKey(Schema.Boolean),
+		description: Schema.optionalKey(Schema.String),
 	}),
 	model: Schema.Struct({ error: Schema.NullOr(Schema.String) }),
 	message: SignInMessage,
@@ -89,6 +91,7 @@ export const SignIn = Html.component({
 		},
 		view: (h, { error }) => {
 			const embedded = h.props.embedded === true
+			const description = h.props.description
 			const form = h.form
 				.attrs(sx(styles.form))
 				.on("submit", ({ fields }) =>
@@ -97,7 +100,16 @@ export const SignIn = Html.component({
 				.children(
 					embedded ? null : Logo(h, styles.logo),
 					embedded
-						? h.h2.attrs(sx(styles.title)).children("Sign in to continue")
+						? h.div
+								.attrs(sx(styles.intro))
+								.children(
+									h.h2.attrs(sx(styles.title)).children("Sign in to continue"),
+									description === undefined
+										? null
+										: h.p
+												.attrs({ id: "sign-in-description", ...sx(ui.body) })
+												.children(description),
+								)
 						: h.h1.attrs(sx(styles.title)).children("Sign in to Checkfu"),
 					Field(
 						h,
@@ -111,6 +123,10 @@ export const SignIn = Html.component({
 								.ref(SignInKey)
 								.attrs({
 									...attrs,
+									"aria-describedby":
+										embedded && description !== undefined
+											? ["sign-in-description", attrs["aria-describedby"]].filter(Boolean).join(" ")
+											: attrs["aria-describedby"],
 									type: "password",
 									autocomplete: "current-password",
 									name: "key",
