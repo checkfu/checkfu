@@ -391,6 +391,161 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
+	"recovers malformed Agent and test-account links without losing the Session workspace",
+	{ timeout: 60_000, tags: ["acceptance", "browser-session-handoff-recovery"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const owner = new Checkfu({
+						baseUrl: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const agent = await owner.waitForPending(
+							await owner.agents.create({
+								name: "Reading list assistant",
+								model: "gpt-4o-mini",
+								system: "Summarize the reading list.",
+							}),
+						)
+						await owner.waitForPending(
+							await owner.agents.update(agent.id, {
+								version: agent.version,
+								system: "Review the source references.",
+							}),
+						)
+						const environment = await owner.waitForPending(
+							await owner.environments.create({ name: "Reading room" }),
+						)
+						await owner.waitForPending(await owner.environments.create({ name: "Other room" }))
+						const memory = await owner.waitForPending(
+							await owner.memoryStores.create({ name: "Reading notes" }),
+						)
+						const workspace = { environment: environment.id, memory_store: memory.id }
+						const pin = { agent: agent.id, agent_version: String(agent.version) }
+						const href = (search: Record<string, string>) =>
+							`/sessions/new?${new URLSearchParams(search)}`
+						let starts = 0
+						const forward: typeof fetch = (input, init) => {
+							const request = new Request(input, init)
+							if (request.method === "POST" && new URL(request.url).pathname === "/v1/sessions") {
+								starts++
+							}
+							return apiFetch(request)
+						}
+						await withDashboard(
+							forward,
+							(origin) =>
+								withChrome(chrome, async (browser) => {
+									const { evaluate, send } = browser
+									const click = (tag: "button" | "a", label: string) =>
+										until(
+											() =>
+												evaluate<boolean>(`[...document.querySelectorAll('main ${tag}')].some(element => {
+									if (element.disabled || element.textContent.trim() !== ${JSON.stringify(label)}) return false
+									element.click()
+									return true
+								})`),
+											label,
+										)
+									const blocked = (message: string) =>
+										until(
+											() =>
+												evaluate<boolean>(
+													`document.querySelector('main [role="alert"]')?.textContent.includes(${JSON.stringify(message)}) === true && document.getElementById('create-session') === null`,
+												),
+											"the broken handoff to block Session creation",
+										)
+									const openWorkspace = (search: Record<string, string>) =>
+										until(
+											() =>
+												evaluate<boolean>(`(() => {
+									const query = Object.fromEntries(new URLSearchParams(location.search))
+									const expected = ${JSON.stringify(search)}
+									return location.pathname === '/sessions/new' &&
+										Object.keys(query).length === Object.keys(expected).length &&
+										Object.entries(expected).every(([key, value]) => query[key] === value) &&
+										document.querySelector('#workspace-environment')?.value === ${JSON.stringify(environment.id)} &&
+										!!document.getElementById('create-session')
+								})()`),
+											"the recovered Session draft and exact Environment",
+										)
+									const invalidAccounts = { mcp_accounts: '[{"server":"catalog"}]' }
+									await send("Page.navigate", {
+										url:
+											origin +
+											href({ ...workspace, ...pin, agent_version: "0", ...invalidAccounts }),
+									})
+									await enterDashboardKey(browser, TEST_API_KEY)
+									await click("button", "Sign in")
+									await blocked("This link does not specify a valid Agent version.")
+									await click("a", "Open session setup")
+									await openWorkspace(workspace)
+									expect(starts).toBe(0)
+
+									const unpinned = JSON.stringify([
+										{
+											server: "catalog",
+											vault_id: "vault_fixture",
+											credential_id: "credential_fixture",
+										},
+									])
+									await send("Page.navigate", {
+										url: origin + href({ ...workspace, mcp_accounts: unpinned }),
+									})
+									await blocked("Linked test accounts require a saved Agent version.")
+									await click("a", "Continue without linked accounts")
+									await openWorkspace(workspace)
+									expect(starts).toBe(0)
+
+									await send("Page.navigate", {
+										url: origin + href({ ...workspace, ...pin, ...invalidAccounts }),
+									})
+									await blocked("This link contains invalid test accounts.")
+									await click("a", "Continue without linked accounts")
+									await openWorkspace({ ...workspace, ...pin })
+									expect(starts).toBe(0)
+									const task = "Read the saved reading notes."
+									await evaluate(`document.getElementById('session-task').focus()`)
+									await send("Input.insertText", { text: task })
+									await click("button", "Start session")
+									const saved = await until(
+										async () => (await owner.sessions.list()).data[0],
+										"the explicitly started Session",
+									)
+									expect(starts).toBe(1)
+									expect(await owner.sessions.retrieve(saved.id)).toMatchObject({
+										agent: { id: agent.id, version: agent.version, system: agent.system },
+										environment_id: environment.id,
+										resources: [
+											{ type: "memory_store", memory_store_id: memory.id, access: "read_only" },
+										],
+										mcp_server_credentials: [],
+									})
+									const message = await until(
+										async () =>
+											(await owner.sessions.events.list(saved.id, { types: ["user.message"] }))
+												.data[0],
+										"the recovered draft's initial message",
+									)
+									expect(message).toMatchObject({ content: [{ type: "text", text: task }] })
+								}),
+							TEST_API_KEY,
+						)
+					} finally {
+						await owner.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
 	"keeps a Session draft and recovers its original create after signing in again",
 	{ timeout: 90_000, tags: ["acceptance", "browser-session-start-reauth"] },
 	async () => {
