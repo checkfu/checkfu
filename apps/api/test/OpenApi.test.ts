@@ -1699,6 +1699,242 @@ describe("importOpenApi", () => {
 })
 
 describe("buildRequest", () => {
+	it.effect("detects overlapping query names and preserves distinct wire encodings", () =>
+		Effect.gen(function* () {
+			const string = { type: "string" }
+			const object = { type: "object", additionalProperties: string }
+			const {
+				operations: [compiled],
+			} = yield* importOpenApi(
+				document(
+					{
+						"/search": {
+							get: {
+								operationId: "search",
+								parameters: [
+									{ in: "query", name: "filter", schema: object },
+									{ in: "query", name: "page", schema: string },
+									{
+										in: "query",
+										name: "tag",
+										schema: { allOf: [{ type: "array", items: string }, { minItems: 1 }] },
+									},
+									{ in: "query", name: "other", schema: { $ref: "#/components/schemas/Filter" } },
+									{
+										in: "query",
+										name: "scope",
+										style: "deepObject",
+										explode: true,
+										schema: object,
+									},
+									{
+										in: "query",
+										name: "page+token",
+										schema: {
+											anyOf: [{ $ref: "#/components/schemas/Cursor" }, { type: "null" }],
+										},
+									},
+									{ in: "query", name: "mode", schema: { enum: ["brief", "full"] } },
+									{ in: "query", name: "view", schema: { const: "public" } },
+									{ in: "query", name: "mixed", schema: { oneOf: [object, string] } },
+								],
+								responses: OK,
+							},
+						},
+					},
+					{ schemas: { Filter: object, Cursor: string } },
+				),
+			)
+			assert.ok(compiled)
+			const validator = compile(compiled.input_schema)
+			const distinct: ReadonlyArray<readonly [Schema.JsonObject, string]> = [
+				[{ page: "next" }, "?page=next"],
+				[
+					{
+						filter: { region: "east" },
+						page: "next",
+						tag: ["a", "b"],
+						other: { realm: "west" },
+						scope: { page: "inside" },
+					},
+					"?region=east&page=next&tag=a&tag=b&realm=west&scope%5Bpage%5D=inside",
+				],
+				[
+					{ filter: { Page: "separate", "x & ü": "a b", "page%2Btoken": "literal" } },
+					"?Page=separate&x%20%26%20%C3%BC=a%20b&page%252Btoken=literal",
+				],
+				[
+					{ filter: { other: "flat", scope: "flat", mixed: "flat" } },
+					"?other=flat&scope=flat&mixed=flat",
+				],
+			]
+			for (const [query, expected] of distinct) {
+				expect(validator.check({ query })).toBe(true)
+				const request = yield* buildRequest(compiled, { query }, BASE)
+				expect(new URL(request.url).search).toBe(expected)
+			}
+
+			const conflicts: ReadonlyArray<Schema.JsonObject> = [
+				{ filter: { page: "next" } },
+				{ filter: { page: "next" }, page: "first" },
+				{ filter: { tag: "a" } },
+				{ filter: { "page+token": "reserved" } },
+				{ filter: { mode: "brief" } },
+				{ filter: { view: "public" } },
+				{ filter: { region: "east" }, other: { region: "west" } },
+				{ filter: { "scope[page]": "outside" }, scope: { page: "inside" } },
+				{ filter: { mixed: "outside" }, mixed: "inside" },
+			]
+			for (const query of conflicts) {
+				expect(validator.check({ query })).toBe(true)
+				expect(yield* Effect.result(buildRequest(compiled, { query }, BASE))).toMatchObject({
+					_tag: "Failure",
+					failure: { _tag: "OpenApiRequestError", reason: "invalid_arguments" },
+				})
+			}
+		}),
+	)
+
+	it.effect("resolves query field schemas within their embedded resources", () =>
+		Effect.gen(function* () {
+			const string = { type: "string" }
+			const object = { type: "object", additionalProperties: string }
+			const {
+				operations: [compiled],
+			} = yield* importOpenApi(
+				document(
+					{
+						"/search": {
+							get: {
+								parameters: [
+									{ in: "query", name: "filter", schema: object },
+									{
+										in: "query",
+										name: "page",
+										schema: {
+											allOf: [
+												{
+													$id: "https://schemas.example.com/page",
+													allOf: [{ $ref: "#/$defs/Cursor" }],
+													$defs: { Cursor: object },
+												},
+											],
+										},
+									},
+									{
+										in: "query",
+										name: "key",
+										schema: {
+											anyOf: [
+												{
+													$id: "https://schemas.example.com/key",
+													anyOf: [{ $ref: "#/$defs/Offset" }, { type: "null" }],
+													$defs: { Offset: string },
+												},
+											],
+										},
+									},
+									{ in: "query", name: "value", schema: { $ref: "#/components/schemas/Cursor" } },
+									{ in: "query", name: "meta", schema: { $ref: "#/components/schemas/Offset" } },
+								],
+								responses: OK,
+							},
+						},
+					},
+					{ schemas: { Cursor: string, Offset: object } },
+				),
+			)
+			assert.ok(compiled)
+			const validator = compile(compiled.input_schema)
+			expect(validator.check({ query: { page: { offset: "next" }, key: "next" } })).toBe(true)
+			expect(validator.check({ query: { page: "next" } })).toBe(false)
+			const disjoint = { query: { filter: { page: "next" } } }
+			expect(validator.check(disjoint)).toBe(true)
+			const request = yield* buildRequest(compiled, disjoint, BASE)
+			expect(request.url).toBe(`${BASE}/search?page=next`)
+			const conflict = { query: { filter: { key: "next" } } }
+			expect(validator.check(conflict)).toBe(true)
+			expect(yield* Effect.result(buildRequest(compiled, conflict, BASE))).toMatchObject({
+				_tag: "Failure",
+				failure: { reason: "invalid_arguments", parameter: "filter" },
+			})
+		}),
+	)
+
+	it.effect("resolves a declared query field after a deeper schema walk", () =>
+		Effect.gen(function* () {
+			const chainLength = 42
+			const ref = (name: string) => ({ $ref: `#/$defs/${name}` })
+			const chain = Object.fromEntries(
+				Array.from({ length: chainLength }, (_, index) => [
+					`Step${index}`,
+					{ allOf: [{ allOf: [ref(index + 1 === chainLength ? "Leaf" : `Step${index + 1}`)] }] },
+				]),
+			)
+			const compiled = operation({
+				path: "/search",
+				parameters: [
+					parameter("filter", "query"),
+					parameter("first", "query"),
+					parameter("second", "query"),
+				],
+				input_schema: {
+					type: "object",
+					properties: {
+						query: {
+							type: "object",
+							properties: {
+								filter: { type: "object", additionalProperties: { type: "string" } },
+								first: ref("Step0"),
+								second: ref("Leaf"),
+							},
+						},
+					},
+					$defs: { ...chain, Leaf: { allOf: [{ type: "string" }] } },
+				},
+			})
+			const validator = compile(compiled.input_schema)
+			for (const filter of [
+				{ first: "x", second: "x" },
+				{ second: "x", first: "x" },
+			]) {
+				const args = { query: { filter } }
+				expect(validator.check(args)).toBe(true)
+				expect(yield* Effect.result(buildRequest(compiled, args, BASE))).toMatchObject({
+					_tag: "Failure",
+					failure: { reason: "invalid_arguments", parameter: "filter" },
+				})
+			}
+		}),
+	)
+
+	it.effect("preserves a query field with an unresolved recursive form", () =>
+		Effect.gen(function* () {
+			const cursor = { $ref: "#/$defs/Cursor" }
+			const compiled = operation({
+				path: "/search",
+				parameters: [parameter("filter", "query"), parameter("cursor", "query")],
+				input_schema: {
+					type: "object",
+					properties: {
+						query: {
+							type: "object",
+							properties: {
+								filter: { type: "object", additionalProperties: { type: "string" } },
+								cursor,
+							},
+						},
+					},
+					$defs: { Cursor: { anyOf: [cursor, { type: "object" }] } },
+				},
+			})
+			const args = { query: { filter: { cursor: "next" } } }
+			expect(compile(compiled.input_schema).check(args)).toBe(true)
+			const request = yield* buildRequest(compiled, args, BASE)
+			expect(request.url).toBe(`${BASE}/search?cursor=next`)
+		}),
+	)
+
 	it.effect("requires a wire representation only for required query values", () =>
 		Effect.gen(function* () {
 			const array = { type: "array", items: { type: "string" } }

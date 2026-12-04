@@ -53,6 +53,11 @@ runs:
             pin: manifest.workspaces.catalog["@alchemy.run/domain"],
             sha256: "f3c83c5c7d3d527cc71ab9b2658496239b20ad1373fab3d1ae4a993b92f06b9c",
           },
+          {
+            dependency: "@checkfu/cloudflare-harnesses",
+            pin: manifest.workspaces.catalog["@checkfu/cloudflare-harnesses"],
+            sha256: "781f2938fa0dcc9e5ebeeedb139cd7665c45ac858ae9ccf5d128a2a6ad9c289b",
+          },
         ].map(({ dependency, pin, sha256 }) => ({
           id: `${dependency}@${pin}`,
           file: `${encode(dependency)}@${encode(pin)}.patch`,

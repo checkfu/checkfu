@@ -1,5 +1,9 @@
 # Dependency patches
 
+## OpenAPI query serialization
+
+The pinned Cloudflare harness patch rejects query fields claimed by two tool arguments before resolving credentials or dispatching a request. It preserves repeated values from the same argument and checks declared field ownership against the compiled input schema. Remove the patch and its manifest, lockfile, and setup guard entries when the pinned harness package includes this behavior. [Request builder coverage](../apps/api/test/OpenApi.test.ts)
+
 ## Domain runtime and verification
 
 The frozen dependency install applies this patch to the pinned build of `@alchemy.run/domain`. It enables the existing solver feasibility check at the start of aggregate and model exploration, as used by `Prove`. The solver can discard branches it proves unreachable and retains branches whose feasibility is unknown. The verification assertions, exploration bounds and fault obligations are unchanged.
