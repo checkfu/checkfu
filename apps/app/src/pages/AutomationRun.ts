@@ -10,8 +10,9 @@ import { Command, Component, Query, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Effect, Schema, Stream } from "effect"
 import { apiRequest } from "../api.ts"
-import type { EventPage } from "../api.ts"
+import type { EventPage, JsonAutomationRun } from "../api.ts"
 import { firingLabel } from "../automation-labels.ts"
+import { runResult } from "../automation-run-label.ts"
 import {
 	automationPath,
 	automationRunPath,
@@ -41,6 +42,7 @@ const styles = stylex.create({
 	fileBody: { paddingTop: space.lg },
 })
 const SessionKey = { sessionId: Schema.String }
+const RunKey = { id: Schema.String, run: Schema.Finite }
 const SessionStatus = Schema.Literals([
 	"starting",
 	"running",
@@ -53,7 +55,6 @@ const SessionActivity = Schema.Struct({
 	seq: Schema.Int,
 	status: SessionStatus,
 	captureTurn: Schema.Int,
-	settledTurn: Schema.optionalKey(Schema.Int),
 	issue: Schema.optionalKey(Schema.Struct({ turn: Schema.Int, reason: Schema.String })),
 })
 const SessionUpdate = Schema.Struct({ ...SessionKey, activity: SessionActivity })
@@ -83,6 +84,10 @@ const stopIssue = {
 	requires_action: null,
 } satisfies Record<IdleStopReason["type"], string | null>
 
+const firstTurnNeedsUpdate = (
+	status: NonNullable<JsonAutomationRun["first_turn"]>["status"] | undefined,
+) => status === undefined || status === "running" || status === "requires_action"
+
 const activityOf = (
 	event: JsonSessionEvent | undefined,
 ): typeof SessionActivity.Type | undefined => {
@@ -96,7 +101,6 @@ const activityOf = (
 				seq: event.seq,
 				status: reason === "requires_action" ? "waiting" : "idle",
 				captureTurn: captureTurnOf(event) ?? 0,
-				settledTurn: event.turn,
 				...(issue === null ? {} : { issue: { turn: event.turn, reason: issue } }),
 			}
 		}
@@ -129,34 +133,28 @@ const latestActivity = (
 
 const hasUnconfirmedOutcome = async (
 	sessionId: string,
-	settled: { readonly seq: number; readonly turn: number },
+	before: number,
 	signal: AbortSignal,
 ): Promise<boolean> => {
-	let page: string | null = null
+	let page: string | null = String(before)
 	do {
 		const result: EventPage = await apiRequest("sessions.events.list", {
 			path: { session_id: sessionId },
 			query: {
-				...(page === null ? {} : { page }),
+				page,
 				order: "desc",
-				types: ["session.status_idle", "agent.mcp_tool_result", "agent.tool_result"],
+				types: ["agent.mcp_tool_result", "agent.tool_result"],
 			},
 			signal,
 		})
-		for (const event of result.data) {
-			if (event.seq >= settled.seq) {
-				continue
-			}
-			if (event.type === "session.status_idle") {
-				if (event.turn < settled.turn) {
-					return false
-				}
-			} else if (
-				(event.type === "agent.mcp_tool_result" || event.type === "agent.tool_result") &&
-				event.unconfirmed === true
-			) {
-				return true
-			}
+		if (
+			result.data.some(
+				(event) =>
+					(event.type === "agent.mcp_tool_result" || event.type === "agent.tool_result") &&
+					event.unconfirmed === true,
+			)
+		) {
+			return true
 		}
 		page = result.next_page
 	} while (page !== null)
@@ -166,7 +164,7 @@ const hasUnconfirmedOutcome = async (
 class ReadRunToolOutcome extends Query.Service<ReadRunToolOutcome>()(
 	"dashboard/ReadRunToolOutcome",
 	{
-		args: { ...SessionKey, seq: Schema.Int, turn: Schema.Int },
+		args: { ...SessionKey, seq: Schema.Int },
 		success: Schema.Boolean,
 		error: CollectionError,
 		staleTime: 0,
@@ -174,7 +172,7 @@ class ReadRunToolOutcome extends Query.Service<ReadRunToolOutcome>()(
 ) {
 	static readonly layer = this.toLayer((args) =>
 		Effect.tryPromise({
-			try: (signal) => hasUnconfirmedOutcome(args.sessionId, args, signal),
+			try: (signal) => hasUnconfirmedOutcome(args.sessionId, args.seq, signal),
 			catch: collectionError,
 		}),
 	)
@@ -216,8 +214,11 @@ class ReadRunSessionStatus extends Query.Service<ReadRunSessionStatus>()(
 }
 
 class RefreshStatus extends Command.Service<RefreshStatus>()("dashboard/RefreshRunSessionStatus", {
-	args: SessionKey,
-	invalidates: (args) => [ReadRunSessionStatus.entry(args)],
+	args: { ...SessionKey, run: Schema.optionalKey(Schema.Struct(RunKey)) },
+	invalidates: ({ sessionId, run }) => [
+		ReadRunSessionStatus.entry({ sessionId }),
+		...(run === undefined ? [] : [GetAutomationRun.entry(run)]),
+	],
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }
@@ -227,7 +228,7 @@ const target = ({ id, run }: { readonly id: string; readonly run: string }) => {
 }
 
 class ReloadRun extends Command.Service<ReloadRun>()("dashboard/ReloadRun", {
-	args: { id: Schema.String, run: Schema.Finite },
+	args: RunKey,
 	invalidates: (args) => [GetAutomationRun.entry(args)],
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
@@ -262,11 +263,13 @@ export const AutomationRun = Html.component({
 		},
 		toolOutcome: {
 			query: ReadRunToolOutcome,
-			args: ({ model, queries }) => {
-				const sessionId = valueOf(queries.run)?.session_id
-				const activity = latestActivity(sessionId, valueOf(queries.sessionStatus), model.live)
-				return typeof sessionId === "string" && activity?.settledTurn !== undefined
-					? { sessionId, seq: activity.seq, turn: activity.settledTurn }
+			args: ({ queries }) => {
+				const run = valueOf(queries.run)
+				const firstTurn = run?.first_turn
+				return typeof run?.session_id === "string" &&
+					firstTurn !== undefined &&
+					firstTurn.status !== "running"
+					? { sessionId: run.session_id, seq: firstTurn.event_seq }
 					: undefined
 			},
 			dropPrevious: true,
@@ -283,26 +286,47 @@ export const AutomationRun = Html.component({
 		subscriptions: ({ queries }) => {
 			const sessionId = valueOf(queries.run)?.session_id ?? undefined
 			const snapshot = valueOf(queries.sessionStatus)
+			// The Session can advance between the Run read and attaching the event stream.
 			return [
 				sessionId !== undefined &&
 					snapshot !== undefined &&
-					snapshot.status !== "archived" &&
 					Subscription.make("run-session-status", sessionId, () =>
-						followRunSession(sessionId, snapshot.seq),
+						Stream.make(Message.SessionUpdated({ update: { sessionId, activity: snapshot } })).pipe(
+							Stream.concat(
+								snapshot.status === "archived"
+									? Stream.empty
+									: followRunSession(sessionId, snapshot.seq),
+							),
+						),
 					),
 			]
 		},
 		update: {
 			ToggleFiles: ($, { open }) => $.evolve({ filesOpen: open }),
-			SessionUpdated: ($, { update }) =>
-				valueOf($.queries.run)?.session_id === update.sessionId
-					? $.evolve({ live: update })
-					: $.model,
+			SessionUpdated: ($, { update }) => {
+				const run = valueOf($.queries.run)
+				if (run?.session_id !== update.sessionId) {
+					return $.model
+				}
+				const model = $.evolve({ live: update })
+				return firstTurnNeedsUpdate(run.first_turn?.status) &&
+					update.activity.seq > (run.first_turn?.event_seq ?? 0)
+					? model.run(ReloadRun.make({ id: $.props.id, run: run.run }))
+					: model
+			},
 			RefreshStatus: ($) => {
-				const sessionId = valueOf($.queries.run)?.session_id ?? undefined
-				return sessionId === undefined || $.queries.sessionStatus.waiting
-					? $.model
-					: $.run(RefreshStatus.make({ sessionId }))
+				const run = valueOf($.queries.run)
+				if (run === undefined || run.session_id === null || $.queries.sessionStatus.waiting) {
+					return $.model
+				}
+				return $.run(
+					RefreshStatus.make({
+						sessionId: run.session_id,
+						...(firstTurnNeedsUpdate(run.first_turn?.status)
+							? { run: { id: $.props.id, run: run.run } }
+							: {}),
+					}),
+				)
 			},
 			Link: ($, { href }) => $.run(Navigate.make({ href })),
 			Retry: ($) => {
@@ -329,8 +353,14 @@ export const AutomationRun = Html.component({
 				run?.status === "started" && run.session_id !== null
 					? automationRunSessionPath(run.session_id, id, run.run, filter)
 					: undefined
+			const result = run === undefined ? undefined : runResult(run)
+			const failedTurn = run?.first_turn?.status === "failed" ? run.first_turn.stop_reason : null
+			const failure = failedTurn === null ? null : stopIssue[failedTurn]
 			const issueTurn =
-				issue !== undefined && run?.status === "started" && run.session_id !== null
+				issue !== undefined &&
+				(failure === null || issue.turn !== 1) &&
+				run?.status === "started" &&
+				run.session_id !== null
 					? sessionPath(run.session_id, {
 							from: automationRunPath(id, run.run, filter),
 							turn: issue.turn,
@@ -347,15 +377,13 @@ export const AutomationRun = Html.component({
 						h.span.attr("aria-hidden", "true").children(" / "),
 						link(automationPath(id, filter), automation?.name ?? "Run history"),
 					],
-					...(run === undefined
+					...(result === undefined
 						? {}
 						: {
 								accessory: [
-									Chip(
-										h,
-										run.status === "failed" ? "Failed to start" : "Session opened",
-										run.status === "failed" ? "red" : "green",
-									),
+									h.span
+										.attrs({ role: "status", "aria-label": "Automation result" })
+										.children(Chip(h, result[0], result[1])),
 								],
 							}),
 					...(session === undefined
@@ -399,6 +427,17 @@ export const AutomationRun = Html.component({
 											: ["Scheduled for ", time(run.trigger.scheduled_at)],
 									),
 									...Description(h, "Recorded", [time(run.created_at)]),
+									...(failure === null || run.session_id === null
+										? []
+										: Description(h, "First turn", [
+												link(
+													sessionPath(run.session_id, {
+														from: automationRunPath(id, run.run, filter),
+														turn: 1,
+													}),
+													failure,
+												),
+											])),
 									...(session === undefined
 										? []
 										: Description(h, "Session status", [

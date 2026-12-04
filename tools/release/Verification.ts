@@ -1746,7 +1746,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["yaml", "cli"],
 		notApplicable: "The installed CLI owns local project preview, apply, and prune",
 		boundary:
-			"installed candidate CLI with authored Markdown and YAML; independent SDK and HTTP verify stored history and output bytes; local Alchemy Workers, DOs, R2 and sandbox",
+			"Installed CLI with authored Markdown and YAML. Native Workers, Durable Objects, R2 and sandbox. Independent Session events anchor the completed Run read through the CLI, installed SDK and MCP. HTTP verifies saved output bytes.",
 	},
 	{
 		id: "authored-project-mcp",
@@ -1758,7 +1758,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["mcp"],
 		notApplicable: "This journey exercises the MCP side of an edit against a CLI project",
 		boundary:
-			"independent MCP client reads pins established by CLI apply, writes a competing edit and observes one winning revision; local Alchemy Workers and DOs",
+			"Independent MCP client reads the pins and completed Run from the CLI-authored project, writes a competing edit and observes one winning revision. Native Workers and Durable Objects.",
 	},
 	{
 		id: "provider-credential-custody",
@@ -1978,10 +1978,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.automationRunHistoryBrowser,
 		promise:
-			"Follow the Automation run's linked Session through a tool pause, reply, and later failed turn",
+			"Follow a live Automation result and keep its original outcome when the linked Session continues",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome stays on one run while Workerd asks for a tool result. The SDK resumes the exact Session and Chrome returns to idle. After a later turn fails, Chrome follows the Session link, reads the saved failure in the transcript, and opens its technical details and turn activity. Independent event reads confirm the reply, failure reason, and error code.",
+			"Chrome follows a tool pause through completion. The earlier Run response can arrive before the current Session snapshot without leaving the result stuck. Independent Session events confirm the reply and a later failure that leaves the original result completed. A second run remains failed in history after its follow-up succeeds, and Chrome opens the exact failed turn.",
 		notApplicable:
 			"The dashboard joins the durable run and the linked Session lifecycle for display",
 	},
@@ -2839,7 +2839,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "See provider-state recovery guidance in a Run and its Session",
 		surfaces: ["ui"],
 		boundary:
-			"Native Chrome, Dashboard and Session Workers, a manual Automation and a controlled MCP issue store. The open Run page updates after the provider applies one write and sends a correlated internal RPC error. The Session transcript shows the same outcome.",
+			"Native Chrome, Dashboard and Session Workers, a manual Automation and a controlled MCP issue store. The provider applies one write and returns a correlated internal RPC error. The public Session journal confirms the original turn's event sequence. The warning survives a successful follow-up and reopening the Run, and the Session transcript shows the same outcome.",
 	},
 	...(["sdk", "cli", "yaml", "mcp"] as const).map((surface): Journey => ({
 		id: `agent-mcp-tools-${surface}`,

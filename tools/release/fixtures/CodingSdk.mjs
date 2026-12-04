@@ -55,6 +55,7 @@ const operations = {
 	editAutomation: async () =>
 		client.waitForPending(await client.automations.update(input.id, input.body)),
 	runAutomation: () => client.automations.run(input.id, { idempotencyKey: input.idempotencyKey }),
+	automationRun: () => client.automationRuns.retrieve(input.id),
 	createInboundBinding: () => client.inboundBindings.create(input),
 	setInboundSigningSecret: async () => {
 		const request = client.inboundBindings.setSigningSecret(input.id, {

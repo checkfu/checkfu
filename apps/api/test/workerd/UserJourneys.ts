@@ -69,7 +69,7 @@ export const authoredProjectJourney = async (options: {
 		return result.structuredContent
 	}
 	const installedSdk = async (
-		operation: "history" | "usage" | "usageRequests" | "download",
+		operation: "automationRun" | "history" | "usage" | "usageRequests" | "download",
 		id: string,
 	) => {
 		const running = execute(
@@ -163,30 +163,12 @@ export const authoredProjectJourney = async (options: {
 		)
 		expect(automation.agent).toEqual({ id: agentId, version: 1 })
 		expect(automation.environment_id).toBe(environmentId)
-		const queued = await cli<{ readonly run: number }>(
-			"automations",
-			"run",
-			"--automation-id",
-			automationId,
-		)
-		const retrieved = await cli(
-			"automations:runs",
-			"retrieve",
-			"--automation-id",
-			automationId,
-			"--run",
-			String(queued.run),
-		)
-		const run = await sdk.automations.runs.retrieve(automationId, queued.run)
-		expect(run.status).toBe("started")
-		expect(retrieved).toEqual(run)
-		expect(
-			await call({ name: "automations_getRun", arguments: { path: { ...path, run: queued.run } } }),
-		).toEqual(run)
-		if (run.session_id === null) {
-			throw new Error("The started run has no session")
-		}
-		const sessionId = run.session_id
+		const queued = await cli<{
+			readonly id: string
+			readonly run: number
+			readonly session_id: string
+		}>("automations", "run", "--automation-id", automationId)
+		const sessionId = queued.session_id
 		await expect
 			.poll(
 				async () => {
@@ -202,14 +184,41 @@ export const authoredProjectJourney = async (options: {
 			.poll(
 				async () => {
 					const events = await sdk.sessions.events.list(sessionId)
-					return ["agent.tool_use", "agent.tool_result", "agent.message"].map(
-						(type) => events.data.filter((event) => event.type === type).length,
-					)
+					return [
+						"agent.tool_use",
+						"agent.tool_result",
+						"agent.message",
+						"session.status_idle",
+					].map((type) => events.data.filter((event) => event.type === type).length)
 				},
 				{ timeout: 10_000 },
 			)
-			.toEqual([1, 1, 1])
+			.toEqual([1, 1, 1, 1])
 		const history = await sdk.sessions.events.list(sessionId)
+		const end = history.data.find((event) => event.type === "session.status_idle")
+		expect(end).toMatchObject({ turn: 1, stop_reason: { type: "end_turn" } })
+		const settled = await sdk.automations.runs.retrieve(automationId, queued.run)
+		expect(settled).toMatchObject({ id: queued.id, session_id: sessionId, status: "started" })
+		expect(settled.first_turn).toEqual({
+			status: "completed",
+			stop_reason: "end_turn",
+			event_seq: end?.seq,
+			updated_at: end?.created_at,
+		})
+		expect(
+			await cli(
+				"automations:runs",
+				"retrieve",
+				"--automation-id",
+				automationId,
+				"--run",
+				String(queued.run),
+			),
+		).toEqual(settled)
+		expect(await installedSdk("automationRun", queued.id)).toEqual(settled)
+		expect(
+			await call({ name: "automations_getRun", arguments: { path: { ...path, run: queued.run } } }),
+		).toEqual(settled)
 		expect(history.data.filter((event) => event.type === "agent.tool_use")).toEqual([
 			expect.objectContaining({
 				name: "write",

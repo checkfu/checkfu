@@ -49,6 +49,7 @@ import {
 	extractLastUserText,
 	makeAssistantReply,
 	makePiDurableTestLayer,
+	sendAndSettle,
 	sendRequest,
 	waitForSession,
 } from "./helpers/ApiHarness.ts"
@@ -93,6 +94,7 @@ interface RunBody {
 	readonly session_id: string | null
 	readonly error: { readonly type: string; readonly message: string } | null
 	readonly created_at?: string
+	readonly first_turn?: { readonly status: string; readonly event_seq: number }
 }
 
 interface ErrorBody {
@@ -247,6 +249,73 @@ it("lists settled runs across automations and filters their committed history", 
 			const absent = yield* list("?automation_id=auto_unknown")
 			expect(absent.status).toBe(200)
 			expect(absent.body.data).toEqual([])
+		}),
+	))
+
+it("keeps the original turn outcome across all run reads after a later turn and archive", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const { agentId, environmentId } = yield* prerequisites(apiFetch)
+			const created = yield* call<{ id: string }>(apiFetch, "POST", "/v1/automations", {
+				name: "Reading list review",
+				agent: agentId,
+				environment_id: environmentId,
+				initial_events: message("Summarize the reading list."),
+			})
+			expect(created.status).toBe(201)
+			const automation = `/v1/automations/${created.body.id}`
+			const run = yield* call<RunBody>(apiFetch, "POST", `${automation}/run`)
+			expect(run.status).toBe(201)
+			const session = run.body.session_id!
+			yield* waitForSession(
+				apiFetch,
+				session,
+				(state) => state.status === "idle" && state.turn === 1,
+			)
+			const ends = () =>
+				call<{ data: ReadonlyArray<{ turn: number; seq: number; created_at: string }> }>(
+					apiFetch,
+					"GET",
+					`/v1/sessions/${session}/events?types[]=session.status_idle`,
+				)
+			const first = (yield* ends()).body.data.find(({ turn }) => turn === 1)!
+			const read = (path: string) => call<RunBody>(apiFetch, "GET", path)
+			const expected = {
+				status: "completed",
+				stop_reason: "end_turn",
+				event_seq: first.seq,
+				updated_at: first.created_at,
+			}
+			const initial = yield* read(`${automation}/runs/${run.body.run}`)
+			expect(initial.status).toBe(200)
+			expect(initial.body.first_turn).toEqual(expected)
+
+			yield* sendAndSettle(apiFetch, session, ["Sort the titles alphabetically."], 2)
+			const later = (yield* ends()).body.data.find(({ turn }) => turn === 2)!
+			expect(later.seq).toBeGreaterThan(first.seq)
+			const archived = yield* call(apiFetch, "POST", `/v1/sessions/${session}/archive`)
+			expect(archived.status).toBe(200)
+
+			for (const path of [
+				`${automation}/runs/${run.body.run}`,
+				`/v1/automation_runs/${run.body.id}`,
+			]) {
+				const saved = yield* read(path)
+				expect(saved.status).toBe(200)
+				expect(saved.body).toMatchObject({
+					id: run.body.id,
+					status: "started",
+					first_turn: expected,
+				})
+			}
+			for (const path of [
+				`${automation}/runs`,
+				`/v1/automation_runs?automation_id=${created.body.id}`,
+			]) {
+				const list = yield* call<{ data: ReadonlyArray<RunBody> }>(apiFetch, "GET", path)
+				expect(list.status).toBe(200)
+				expect(list.body.data).toMatchObject([{ id: run.body.id, first_turn: expected }])
+			}
 		}),
 	))
 
@@ -1476,10 +1545,6 @@ describe("Automations API", () => {
 						],
 					},
 				})
-				const one = yield* call<RunBody>(apiFetch, "GET", `/v1/automations/${id}/runs/1`)
-				expect([one.status, one.body]).toEqual([200, recorded])
-				const byId = yield* call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${first.body.id}`)
-				expect([byId.status, byId.body]).toEqual([200, recorded])
 				for (const [path, status] of [
 					[`/v1/automation_runs/arun_${id}_02`, 404],
 					[`/v1/automation_runs/arun_${id}_2`, 404],
@@ -1498,6 +1563,16 @@ describe("Automations API", () => {
 					`sess_${id}_1`,
 					(session) => session.status === "idle" && session.turn === 1,
 				)
+				const firstHistory = yield* settledRuns(apiFetch, id, 1)
+				const firstResult = firstHistory.body.data[0]
+				expect(firstResult?.first_turn).toMatchObject({
+					status: "completed",
+					stop_reason: "end_turn",
+				})
+				const one = yield* call<RunBody>(apiFetch, "GET", `/v1/automations/${id}/runs/1`)
+				expect([one.status, one.body]).toEqual([200, firstResult])
+				const byId = yield* call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${first.body.id}`)
+				expect([byId.status, byId.body]).toEqual([200, firstResult])
 				const session = yield* call<{
 					agent: { id: string; version: number }
 					environment_id: string
@@ -1521,6 +1596,11 @@ describe("Automations API", () => {
 				])
 
 				yield* call<RunBody>(apiFetch, "POST", `/v1/automations/${id}/run`)
+				yield* waitForSession(
+					apiFetch,
+					`sess_${id}_2`,
+					(session) => session.status === "idle" && session.turn === 1,
+				)
 				const afterSecond = yield* settledRuns(apiFetch, id, 2)
 				const second = yield* call<RunBody>(apiFetch, "GET", `/v1/automations/${id}/runs/2`)
 				expect([second.status, second.body]).toEqual([200, afterSecond.body.data[1]])
