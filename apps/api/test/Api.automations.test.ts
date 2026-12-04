@@ -6596,6 +6596,18 @@ describe("Automations API", () => {
 				})
 				const session = yield* call<ErrorBody>(apiFetch, "GET", `/v1/sessions/sess_${id}_1`)
 				expect(session.status).toBe(404)
+				const archived = yield* call<AutomationBody>(
+					apiFetch,
+					"POST",
+					`/v1/automations/${id}/archive`,
+				)
+				expect([archived.status, archived.body.status]).toEqual([200, "archived"])
+				const retained = yield* call<RunBody>(
+					apiFetch,
+					"GET",
+					`/v1/automation_runs/${queued.body.id}`,
+				)
+				expect([retained.status, retained.body]).toEqual([200, runs.body.data[0]])
 			}),
 		))
 
