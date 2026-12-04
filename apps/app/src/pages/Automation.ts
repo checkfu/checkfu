@@ -117,6 +117,9 @@ const styles = stylex.create({
 const Editor = Component.lazy("AutomationForm", () =>
 	import("./AutomationForm.ts").then(({ AutomationForm }) => AutomationForm),
 )
+const SignIn = Component.lazy("AutomationRunSignIn", () =>
+	import("./SignIn.ts").then(({ SignIn }) => SignIn),
+)
 const ChangeAction = Schema.Literals(["pause", "resume", "repin"])
 const Action = Schema.Union([ChangeAction, Schema.Literal("archive")])
 const ArchiveReview = Schema.Struct({
@@ -125,6 +128,7 @@ const ArchiveReview = Schema.Struct({
 	revision: Schema.Finite,
 })
 const ArchiveTrigger = Html.ref("Automation.archiveTrigger", "button")
+const RunTrigger = Html.ref("Automation.runTrigger", "button")
 const archiveConfirmationId = "automation-archive-confirmation"
 const Change = Schema.Struct({
 	action: Action,
@@ -163,6 +167,7 @@ const Message = UiSchema.TaggedEnum({
 		scope: Schema.NullOr(Schema.String),
 		scopeChanged: Schema.Boolean,
 	},
+	RunAuthenticated: {},
 	DiscardRun: {},
 	Accepted: { receipt: Receipt },
 	Failed: { message: Schema.String, signedOut: Schema.Boolean },
@@ -563,7 +568,7 @@ export const Automation = Html.component({
 					pending ||
 					edit !== null ||
 					receipt !== null ||
-					runRecovery === "changed-scope"
+					runRecovery !== null
 				) {
 					return $.model
 				}
@@ -628,6 +633,13 @@ export const Automation = Html.component({
 					error: runAttempt !== null && (signedOut || scopeChanged) ? null : message,
 				})
 			},
+			RunAuthenticated: ($) =>
+				$.model.runRecovery !== "signed-out"
+					? $.model
+					: $.evolve({ runRecovery: null }).run(
+							ReloadAutomation.make(historyQuery($.props)),
+							HtmlCommand.focus(RunTrigger, () => Component.noop),
+						),
 			Check: ($) =>
 				$.model.receipt === null || $.model.pending
 					? $.model
@@ -656,7 +668,7 @@ export const Automation = Html.component({
 			const breadcrumb = [link("/automations", "Automations")]
 			const busy = model.pending || model.receipt !== null
 			const { archiveReview, archiveError } = model
-			const controlsBlocked = busy || archiveReview !== null
+			const controlsBlocked = busy || archiveReview !== null || model.runRecovery === "signed-out"
 			const submittingRun = h.isRunning(RunAutomation)
 			const retryingRun = typeof model.runAttempt?.scope === "string"
 			const signInLink = () =>
@@ -670,6 +682,7 @@ export const Automation = Html.component({
 					.children("Sign in (new tab)")
 			const runControl = () =>
 				Button(h, { size: "sm" })
+					.ref(RunTrigger)
 					.disabled(controlsBlocked || model.runRecovery === "changed-scope")
 					.attr("aria-busy", submittingRun ? "true" : undefined)
 					.on("click", Message.Run())
@@ -683,16 +696,20 @@ export const Automation = Html.component({
 								: "Run now",
 					)
 			const runRecovery = () => [
-				model.runRecovery === null
-					? null
-					: Callout(h, "error", [
-							h.p.children(
-								model.runRecovery === "signed-out"
-									? "Your session expired. Sign in again, then retry here to recover the original run."
-									: AUTOMATION_SCOPE_CHANGED,
-							),
-							model.runRecovery === "signed-out" ? signInLink() : null,
-						]),
+				model.runRecovery === "signed-out"
+					? SignIn(h, {
+							props: {
+								embedded: true,
+								idPrefix: "automation-run-sign-in",
+								description:
+									"Your pending run request is still here. After signing in, select Retry run to recover it.",
+							},
+							onEmit: { Authenticated: () => Message.RunAuthenticated() },
+							fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
+						})
+					: model.runRecovery === "changed-scope"
+						? Callout(h, "error", [AUTOMATION_SCOPE_CHANGED])
+						: null,
 				model.runAttempt !== null && model.runAttempt.scope !== null
 					? Button(h, { size: "sm", variant: "ghost" })
 							.disabled(busy)

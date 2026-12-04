@@ -667,6 +667,7 @@ it.skipIf(!required && !chrome)(
 								await seeRuns(newest.run)
 								await choose("failed")
 								await seeRuns(failed.run)
+								const documentStart = await evaluate<number>("performance.timeOrigin")
 								await click("Run now")
 								const receipt = await until(() => accepted, "the real queued run receipt")
 								await until(
@@ -684,34 +685,53 @@ it.skipIf(!required && !chrome)(
 								} finally {
 									retryResponse.resolve()
 								}
-								const signInPath = await until(
+								await send("Emulation.setDeviceMetricsOverride", {
+									width: 390,
+									height: 844,
+									deviceScaleFactor: 1,
+									mobile: false,
+								})
+								await until(
 									() =>
-										evaluate<string | null>(
-											`document.querySelector('main a[href="/sign-in"][target="_blank"]')?.getAttribute('href') ?? null`,
+										evaluate<boolean>(
+											`document.querySelector('main input[name="key"]') === document.activeElement`,
 										),
-									"the new-tab sign-in to recover the run",
+									"the focused sign-in field on the same Automation",
 								)
 								await seeFilter("failed", historyPath + runSearch("failed"))
+								expect(
+									await evaluate<boolean>(`(() => {
+										const viewport = document.documentElement
+										const form = document.querySelector('main input[name="key"]')?.form
+										const controls = [...(form?.querySelectorAll('input, button[type="submit"]') ?? [])]
+										return viewport.scrollWidth <= viewport.clientWidth && controls.length === 2 && controls.every(control => {
+											const { left, right, width } = control.getBoundingClientRect()
+											return width > 0 && left >= 0 && right <= viewport.clientWidth
+										})
+									})()`),
+								).toBe(true)
+								expect(
+									await evaluate<boolean>(`[...document.querySelectorAll('main button')].some(button =>
+									button.textContent.trim() === 'Retry run' && button.disabled)`),
+								).toBe(true)
 								expect(
 									await evaluate<number>(
 										'fetch("/auth/sign-out",{method:"POST"}).then(reply => reply.status)',
 									),
 								).toBe(204)
-								const signIn = await browser.openTab(origin + signInPath)
-								await signIn.send("Page.bringToFront")
-								await enterDashboardKey(signIn, TEST_API_KEY)
-								await signIn.evaluate<void>(
-									`document.querySelector('button[type="submit"]').click()`,
-								)
+								await send("Input.insertText", { text: TEST_API_KEY })
+								await click("Sign in")
 								await until(
-									async () =>
-										(await evaluate<number>(
-											'fetch("/auth/session").then(reply => reply.status)',
-										)) === 204,
-									"the renewed session in the original tab",
+									() =>
+										evaluate<boolean>(`document.activeElement?.textContent.trim() === 'Retry run'`),
+									"focus returned to the explicit Retry run action",
 								)
-								await send("Page.bringToFront")
+								expect(
+									await evaluate<number>(`fetch('/auth/session').then(reply => reply.status)`),
+								).toBe(204)
+								expect(await evaluate<number>("performance.timeOrigin")).toBe(documentStart)
 								await seeFilter("failed", historyPath + runSearch("failed"))
+								await send("Emulation.clearDeviceMetricsOverride")
 								expect(runKeys).toEqual([expect.any(String), runKeys[0]])
 								expect(
 									await evaluate<boolean>(`[sessionStorage, localStorage].some(storage =>
