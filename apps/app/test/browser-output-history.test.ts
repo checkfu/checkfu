@@ -17,13 +17,14 @@ import {
 	TEST_RUNTIME,
 } from "../../api/test/helpers/ApiHarness.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { connectionControls } from "./helpers/ConnectionControls.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"pages through saved captures in Chrome, downloads the original, and refreshes after deletion",
+	"pages through saved captures in Chrome, reuses the original, and refreshes after deletion",
 	{ timeout: 75_000, tags: ["acceptance", "browser-output-history"] },
 	async () => {
 		assert.ok(chrome)
@@ -123,7 +124,9 @@ it.skipIf(!required && !chrome)(
 							await withDashboard(
 								browserFetch,
 								(origin) =>
-									withChrome(chrome, async ({ send, evaluate, onDownloadProgress }) => {
+									withChrome(chrome, async (browser) => {
+										const { send, evaluate, onDownloadProgress } = browser
+										const { fill } = connectionControls(browser)
 										const contains = (text: string) =>
 											until(
 												() =>
@@ -351,6 +354,63 @@ it.skipIf(!required && !chrome)(
 												evaluate<boolean>(`location.pathname + location.search === ${JSON.stringify(filePath)}
 													&& document.querySelector('[aria-label="File details"] h2')?.textContent === "result.html"`),
 											"the original File after returning from its producing turn",
+										)
+
+										await send("Emulation.setDeviceMetricsOverride", {
+											width: 390,
+											height: 844,
+											deviceScaleFactor: 1,
+											mobile: false,
+										})
+										await send("Page.navigate", { url: origin + "/sessions/" + session.id })
+										await click("Output history")
+										await contains("Turn 2 · Saved")
+										expect(
+											await evaluate<number>("document.documentElement.scrollWidth"),
+										).toBeLessThanOrEqual(390)
+										await until(
+											() =>
+												evaluate<boolean>(`(() => {
+													const capture = document.querySelector('[aria-label="Output capture from turn 2"]');
+													const action = capture?.querySelector('a[aria-label="Use in new automation: result.html"]');
+													if (!action) return false;
+													action.click(); return true;
+												})()`),
+											"the older capture's Use in new automation action",
+											5000,
+										)
+										await contains("New automation")
+										expect(
+											await evaluate<string>("new URLSearchParams(location.search).get('file')"),
+										).toBe(laterFile.id)
+										const name = "Review an earlier build"
+										const task = "Summarize the attached build status page."
+										await fill("#automation-name", name)
+										await fill("#automation-message", task)
+										await click("Create automation")
+										const automation = await until(
+											async () =>
+												(await owner.automations.list()).data.find((item) => item.name === name),
+											"the Automation reviewing the older build",
+										)
+										const mounted = { type: "file", file_id: laterFile.id }
+										expect(await owner.automations.retrieve(automation.id)).toMatchObject({
+											resources: [mounted],
+											initial_events: [
+												{ type: "user.message", content: [{ type: "text", text: task }] },
+											],
+										})
+										await click("Run now")
+										const runSession = await until(
+											async () =>
+												(await owner.automations.runs.list(automation.id)).data[0]?.session_id,
+											"the resulting Automation run",
+										)
+										expect((await owner.sessions.retrieve(runSession)).resources).toMatchObject([
+											mounted,
+										])
+										expect(Buffer.from(await owner.files.content(laterFile.id)).toString()).toBe(
+											replacement,
 										)
 									}),
 								TEST_API_KEY,

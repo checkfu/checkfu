@@ -3065,10 +3065,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.outputBrowser,
 		promise:
-			"Follow a saved File back to its producing turn, and download the original bytes of an older capture",
+			"Find an older Session output, download its original bytes, and reuse it in an Automation",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome follows a File to the exact older turn across transcript pages, reloads the link, and returns to the same filtered File detail. It also checks keyboard focus, capture pagination and native download through the dashboard Worker and API with 11 persisted captures and independent SDK byte reads and deletion.",
+			"Chrome follows the exact producing turn, reloads, and returns to the same filtered File. Its history keeps keyboard focus, capture pagination and native downloads. At phone width, a surviving older file opens an Automation draft from history. Independent SDK reads verify the exact task, file, run mount and original bytes.",
 	},
 	{
 		id: "agent-mcp-tools",
