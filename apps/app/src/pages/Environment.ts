@@ -504,6 +504,7 @@ export const EnvironmentPage = Html.component({
 						])
 			}
 			const start = hrefWith("/sessions/new", { environment: current.id })
+			const automation = hrefWith("/automations/new", { environment: current.id })
 			return h.div.attrs(sx(styles.root)).children(
 				receipt === null ? null : receiptView(h, receipt, h.isRunning(CheckReceipt)),
 				PageHeader(h, {
@@ -532,6 +533,14 @@ export const EnvironmentPage = Html.component({
 												Message.ClickedLink({ href: start }),
 												"default",
 											).children("Start session"),
+									blocked || archiveOpen
+										? null
+										: actionLink(
+												h,
+												automation,
+												Message.ClickedLink({ href: automation }),
+												"outline",
+											).children("Use in new automation"),
 									Button(h, { size: "sm", variant: "outline" })
 										.disabled(blocked || archiveOpen)
 										.on("click", Message.Edit())
