@@ -308,7 +308,7 @@ export const Automation = Html.component({
 	model: Schema.Struct({
 		edit: Schema.NullOr(AutomationData),
 		pending: Schema.Boolean,
-		exporting: Schema.Boolean,
+		exportState: Schema.Literals(["idle", "exporting", "ready"]),
 		receipt: Schema.NullOr(Receipt),
 		error: Schema.NullOr(Schema.String),
 		runAttempt: Schema.NullOr(RunAttempt),
@@ -372,7 +372,7 @@ export const Automation = Html.component({
 		init: () => ({
 			edit: null,
 			pending: false,
-			exporting: false,
+			exportState: "idle",
 			receipt: null,
 			error: null,
 			runAttempt: null,
@@ -533,10 +533,13 @@ export const Automation = Html.component({
 					receipt: visible || $.model.receipt === null ? null : { ...$.model.receipt, signedOut },
 				}),
 			Export: ($) =>
-				$.model.exporting
+				$.model.exportState === "exporting"
 					? $.model
-					: $.evolve({ exporting: true, error: null }).run(Export.make({ id: $.props.id })),
-			Exported: ($, { error }) => $.evolve({ exporting: false, error }),
+					: $.evolve({ exportState: "exporting", error: null }).run(
+							Export.make({ id: $.props.id }),
+						),
+			Exported: ($, { error }) =>
+				$.evolve({ exportState: error === null ? "ready" : "idle", error }),
 		},
 		view: (h, model) => {
 			const automation = valueOf(h.queries.automation)
@@ -911,13 +914,26 @@ export const Automation = Html.component({
 																	).children("Connect endpoint")
 																: null,
 															Button(h, { size: "sm", variant: "outline" })
-																.disabled(model.exporting)
+																.disabled(model.exportState === "exporting")
 																.on("click", Message.Export())
-																.children(model.exporting ? "Exporting…" : "Export as code"),
+																.children(
+																	model.exportState === "exporting"
+																		? "Exporting…"
+																		: "Export as code",
+																),
 															automation.status === "paused"
 																? action("resume", "Resume", "outline")
 																: action("pause", "Pause", "outline"),
 															action("archive", "Archive", "destructive"),
+														),
+											archived || model.exportState !== "ready"
+												? null
+												: h.p
+														.attrs({ role: "status", ...sx(ui.hint) })
+														.children(
+															"Unzip the project and preview changes with ",
+															h.code.attrs(sx(ui.code)).children("checkfu apply . --dry-run"),
+															".",
 														),
 										),
 								),

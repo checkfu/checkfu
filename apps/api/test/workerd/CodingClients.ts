@@ -114,6 +114,12 @@ export const installCodingClients = async () => {
 					body?: unknown,
 					options?: Parameters<typeof runCli>[2],
 				): Promise<T> => JSON.parse(await runCli(args, body, options)) as T
+				const applyProject = (cwd: string, mode: "--dry-run" | "--yes") =>
+					cli<ReadonlyArray<{ readonly action: string; readonly id?: string }>>(
+						["apply", ".", mode],
+						undefined,
+						{ cwd },
+					)
 				const sdk = async <T>(operation: string, body: unknown): Promise<T> => {
 					const child = execute(process.execPath, [bridge, baseUrl, TEST_API_KEY, operation], {
 						cwd: consumer,
@@ -252,6 +258,7 @@ export const installCodingClients = async () => {
 				}
 				return {
 					sdk: sdkDriver,
+					applyProject,
 					spendLimit: (surface: "sdk" | "cli" | "yaml") => ({
 						create: (limit: number) => {
 							const body = { agent, environment_id, model_spend_limit_micro_usd: limit }
@@ -412,35 +419,25 @@ export const installCodingClients = async () => {
 						await mkdir(directory, { recursive: true })
 						const file = join(directory, "connected.yaml")
 						await writeFile(file, stringify(body))
-						const apply = <T>(flags: ReadonlyArray<string>) =>
-							cli<T>(["apply", ".", ...flags], undefined, { cwd: project })
-						const preview = await apply<ReadonlyArray<{ readonly action: string }>>(["--dry-run"])
+						const preview = await applyProject(project, "--dry-run")
 						expect(preview.map(({ action }) => action)).toEqual(["create"])
-						const applied = await apply<
-							ReadonlyArray<{ readonly action: string; readonly id: string }>
-						>(["--yes"])
+						const applied = await applyProject(project, "--yes")
 						expect(applied.map(({ action }) => action)).toEqual(["create"])
 						const id = applied[0]?.id
 						expect(id).toMatch(/^auto_/u)
 						if (id === undefined) {
 							throw new Error("The applied automation has no ID")
 						}
-						expect(
-							(await apply<ReadonlyArray<{ readonly action: string }>>(["--yes"])).map(
-								({ action }) => action,
-							),
-						).toEqual(["unchanged"])
+						expect((await applyProject(project, "--yes")).map(({ action }) => action)).toEqual([
+							"unchanged",
+						])
 						return {
 							id,
 							updateContext: async (change: Parameters<typeof automationContextEdit>[0]) => {
 								await writeFile(file, stringify({ ...body, ...automationContextEdit(change) }))
-								const preview = await apply<ReadonlyArray<{ readonly action: string }>>([
-									"--dry-run",
-								])
+								const preview = await applyProject(project, "--dry-run")
 								expect(preview.map(({ action }) => action)).toEqual(["update"])
-								const applied = await apply<
-									ReadonlyArray<{ readonly action: string; readonly id: string }>
-								>(["--yes"])
+								const applied = await applyProject(project, "--yes")
 								expect(applied).toMatchObject([{ action: "update", id }])
 							},
 							run: () => runAutomation("cli", id, crypto.randomUUID()),
