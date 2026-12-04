@@ -949,10 +949,18 @@ it("keeps both Automation runs readable when the second opening reports first", 
 						"GET",
 						`/v1/automations/${id}/runs/${receipt.run}`,
 					)
-					expect(byNumber.status).toBe(200)
-					expect(byNumber.body).toMatchObject({ status: "started", session_id: receipt.session_id })
-					expect(yield* call(apiFetch, "GET", `/v1/automation_runs/${receipt.id}`)).toEqual(
-						byNumber,
+					const expected = {
+						status: 200,
+						body: {
+							id: receipt.id,
+							run: receipt.run,
+							status: "started",
+							session_id: receipt.session_id,
+						},
+					}
+					expect(byNumber).toMatchObject(expected)
+					expect(yield* call(apiFetch, "GET", `/v1/automation_runs/${receipt.id}`)).toMatchObject(
+						expected,
 					)
 					const events = yield* call<{
 						data: ReadonlyArray<{ type: string; content?: ReadonlyArray<{ text: string }> }>
