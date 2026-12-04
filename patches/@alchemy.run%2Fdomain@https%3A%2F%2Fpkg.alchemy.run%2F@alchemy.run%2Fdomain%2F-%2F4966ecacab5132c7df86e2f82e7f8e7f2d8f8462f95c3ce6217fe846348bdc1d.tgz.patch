@@ -759,7 +759,8 @@ diff --git a/lib/Backfill.js b/lib/Backfill.js
      const [kind, rest] = target.split(/:(.*)/s);
      return { kind: kind, name: rest.replace(/[#@]\d+$/, "") };
  };
--//# sourceMappingURL=Backfill.js.mapdiff --git a/src/DurableObjects.ts b/src/DurableObjects.ts
+-//# sourceMappingURL=Backfill.js.map
+diff --git a/src/DurableObjects.ts b/src/DurableObjects.ts
 --- a/src/DurableObjects.ts
 +++ b/src/DurableObjects.ts
 @@ -2218,13 +2218,17 @@
