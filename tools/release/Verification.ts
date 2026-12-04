@@ -1814,7 +1814,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browserCredentials,
 		promise:
-			"Save a write-only credential, keep it when choosing Codex, and explain revocation without recording another model request",
+			"Save a write-only credential from a first Session draft, use it in that Session and after choosing another harness, and explain revocation without an extra model request",
 		surfaces: ["ui"],
 		boundary:
 			"Chrome, production dashboard and signed-cookie Worker, isolated Alchemy Workers and Durable Objects, independent usage reads, and a provider fixture that records requests",
