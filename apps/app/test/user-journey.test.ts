@@ -1371,7 +1371,7 @@ const automationContextJourney = async (apiFetch: typeof globalThis.fetch) => {
 		}
 		await click(summary)
 		expect(context?.open).toBe(true)
-		expect(context?.textContent).toContain("input/total.ts")
+		await waitFor(() => expect(context?.textContent).toContain("input/total.ts"))
 		expect(page.container.textContent).not.toContain("fixture-docs-secret")
 		await click(button(page.container, "Edit"))
 		await waitFor(() => expect(page.container.textContent).toContain("Runs use agent v1."))
