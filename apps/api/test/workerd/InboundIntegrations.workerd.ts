@@ -576,9 +576,13 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 			expect(await ack.json()).toEqual({ type: 5, data: { flags: 64 } })
 			expect(await replay.json()).toEqual({ type: 5, data: { flags: 64 } })
 			const listRuns = () =>
-				api.apiJson<{ readonly data: ReadonlyArray<{ id: string; session_id: string }> }>(
-					`/v1/automation_runs?automation_id=${automation.id}&status=started`,
-				)
+				api.apiJson<{
+					readonly data: ReadonlyArray<
+						Pick<typeof AutomationRunResource.Encoded, "id" | "first_turn"> & {
+							readonly session_id: string
+						}
+					>
+				}>(`/v1/automation_runs?automation_id=${automation.id}&status=started`)
 			await expect
 				.poll(async () => (await listRuns()).body.data.length, { timeout: 20_000 })
 				.toBe(2)
@@ -683,15 +687,32 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 				githubRun.session_id,
 				(session) => session.status === "idle" && session.turn === 1,
 			)
-			const githubEvents = JSON.stringify(await api.listAllEvents(githubRun.session_id))
+			const githubHistory = await api.listAllEvents(githubRun.session_id)
+			const githubEvents = JSON.stringify(githubHistory)
 			expect(githubEvents).toContain(
 				`GitHub issue: checkfu-fixture/event-routing#${openedIssue.number}`,
 			)
 			expect(githubEvents).not.toContain(issueTitle)
+			const completed = githubHistory.find(
+				(event) => event.type === "session.status_idle" && event.turn === 1,
+			)
+			if (completed === undefined) {
+				throw new Error("The GitHub run did not record its original turn outcome.")
+			}
+			await expect
+				.poll(
+					async () =>
+						(await listRuns()).body.data.find(({ id }) => id === githubRun.id)?.first_turn,
+					{
+						timeout: 20_000,
+					},
+				)
+				.toMatchObject({ status: "completed", stop_reason: "end_turn", event_seq: completed.seq })
+			const beforeRedelivery = (await listRuns()).body.data
 			expect(await emulatedGitHub.redeliver(firstIssueDelivery.id)).toMatchObject({
 				status_code: 200,
 			})
-			expect((await listRuns()).body.data).toEqual(githubRuns.body.data)
+			expect((await listRuns()).body.data).toEqual(beforeRedelivery)
 
 			const linear = await endpoint({
 				type: "linear",
