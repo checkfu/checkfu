@@ -20,8 +20,8 @@ import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { harnessLabels } from "../harness-labels.ts"
 import { signInSearch } from "../return-to.ts"
-import { SessionHistorySearch } from "../effect-ui/routes.ts"
-import { sessionListSearch } from "../page-search.ts"
+import { AgentDetailSearch, SessionHistorySearch } from "../effect-ui/routes.ts"
+import { readRouteNumber, sessionListSearch } from "../page-search.ts"
 import { agentSessionsPath } from "../session-navigation.ts"
 import { ModeControl } from "./AgentSourceControls.ts"
 import { AgentVersionHistory } from "./AgentVersionHistory.ts"
@@ -694,3 +694,36 @@ function policySummary(agent: Agent, server: string) {
 		? `All tools · ${fallback}`
 		: `All tools unless excluded · ${fallback} · ${configs.length} tool rule${configs.length === 1 ? "" : "s"}`
 }
+
+export const AgentDetailRoute = Html.component({
+	name: "AgentDetailRoute",
+	props: Schema.Struct({ id: Schema.String, search: AgentDetailSearch }),
+	model: Schema.Null,
+	message: Schema.Never,
+	restore: false,
+}).make({
+	init: () => null,
+	update: {},
+	view: (h) => {
+		const {
+			id,
+			search: { version: rawVersion, view, connection, ...sessions },
+		} = h.props
+		const version = readRouteNumber(rawVersion)
+		if (
+			rawVersion !== undefined &&
+			(version === undefined || !Number.isSafeInteger(version) || version < 1)
+		) {
+			return Callout(h, "error", ["Agent version must be a positive integer."])
+		}
+		return AgentPage(h, {
+			key: JSON.stringify([id, version, connection]),
+			props: {
+				id,
+				...(version === undefined ? {} : { version }),
+				...(view === "sessions" ? { sessions } : {}),
+				...(connection === undefined ? {} : { connection }),
+			},
+		})
+	},
+})

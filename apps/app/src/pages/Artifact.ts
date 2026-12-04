@@ -32,6 +32,8 @@ import { actionLink, routeLink } from "../effect-ui/Collection.ts"
 import { artifactPath, hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { artifactMountPath } from "../artifact-mount-setup.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { ArtifactDetailSearch } from "../effect-ui/routes.ts"
+import { artifactSearch, readRouteNumber } from "../page-search.ts"
 import { ListCatalog } from "./Catalog.ts"
 import { ArtifactFiles } from "./ArtifactFiles.ts"
 import { AccessSelect, ACCESS_LEVELS, Address, ArtifactLink } from "./ArtifactLink.ts"
@@ -625,7 +627,9 @@ const OutletMessage = UiSchema.TaggedEnum({
 // the shared Query entries even if the user leaves the Artifact before the response arrives.
 export const ArtifactOutlet = Html.component({
 	name: "ArtifactOutlet",
-	props: Schema.Struct({ location: Schema.NullOr(ArtifactLocation) }),
+	props: Schema.Struct({
+		location: Schema.NullOr(Schema.Struct({ id: Schema.String, search: ArtifactDetailSearch })),
+	}),
 	model: Schema.Struct({ pending: Schema.Array(Schema.String) }),
 	message: OutletMessage,
 	restore: false,
@@ -651,7 +655,11 @@ export const ArtifactOutlet = Html.component({
 					: ArtifactDetail(h, {
 							key: h.props.location.id,
 							props: {
-								...h.props.location,
+								id: h.props.location.id,
+								...artifactSearch({
+									version: readRouteNumber(h.props.location.search.version),
+									path: h.props.location.search.path,
+								}),
 								publicationPending: pending.includes(h.props.location.id),
 							},
 							onEmit: {

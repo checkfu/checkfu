@@ -48,6 +48,18 @@ export const sessionListSearch = (search: {
 	}
 }
 
+export const readRouteNumber = (raw: string | undefined): number | undefined => {
+	if (raw === undefined) {
+		return undefined
+	}
+	try {
+		const value: unknown = JSON.parse(raw)
+		return typeof value === "number" ? value : undefined
+	} catch {
+		return undefined
+	}
+}
+
 export interface ArtifactSearch {
 	readonly version?: number
 	readonly path?: string

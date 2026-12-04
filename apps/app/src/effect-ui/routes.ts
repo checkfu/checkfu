@@ -16,6 +16,13 @@ export const SessionHistorySearch = Schema.Struct({
 	status: optionalText,
 	title: optionalTextKey,
 })
+export const AgentDetailSearch = Schema.Struct({
+	version: optionalText,
+	view: optionalTextKey,
+	connection: optionalTextKey,
+	...SessionHistorySearch.fields,
+})
+export const ArtifactDetailSearch = Schema.Struct({ version: optionalText, path: optionalText })
 export const NewSessionSearch = Schema.Struct({
 	from_session: optionalTextKey,
 	mcp_accounts: optionalTextKey,
@@ -53,12 +60,7 @@ export const DashboardRoute = Route.union({
 	NewAgent: Route.make("/agents/new", { search: { connection: optionalTextKey } }),
 	AgentDetail: Route.make("/agents/:id", {
 		params: { id: Schema.String },
-		search: {
-			version: optionalText,
-			view: optionalTextKey,
-			connection: optionalTextKey,
-			...SessionHistorySearch.fields,
-		},
+		search: AgentDetailSearch.fields,
 	}),
 	Environments: Route.make("/environments", { search: { page } }),
 	Automations: Route.make("/automations", { search: { page } }),
@@ -90,7 +92,7 @@ export const DashboardRoute = Route.union({
 	}),
 	ArtifactDetail: Route.make("/artifacts/:id", {
 		params: { id: Schema.String },
-		search: { version: optionalText, path: optionalText },
+		search: ArtifactDetailSearch.fields,
 	}),
 	Memory: Route.make("/memory-stores", { search: { page } }),
 	NewEnvironment: Route.make("/environments/new"),
