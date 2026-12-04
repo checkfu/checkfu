@@ -698,6 +698,7 @@ export const AutomationForm = Html.component({
 								checking: checkingAgent,
 								error: !choiceGone && agentError !== undefined ? agentError.message : undefined,
 								retry: Message.RetryAgent(),
+								pinnedVersion: draft.agentPin?.id === value ? draft.agentPin.version : undefined,
 							},
 				)
 			}
