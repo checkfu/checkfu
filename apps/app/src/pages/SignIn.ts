@@ -72,6 +72,7 @@ export const SignIn = Html.component({
 		redirect: Schema.optionalKey(Schema.String),
 		embedded: Schema.optionalKey(Schema.Boolean),
 		description: Schema.optionalKey(Schema.String),
+		idPrefix: Schema.optionalKey(Schema.String),
 	}),
 	model: Schema.Struct({ error: Schema.NullOr(Schema.String) }),
 	message: SignInMessage,
@@ -92,6 +93,8 @@ export const SignIn = Html.component({
 		view: (h, { error }) => {
 			const embedded = h.props.embedded === true
 			const description = h.props.description
+			const idPrefix = h.props.idPrefix ?? "sign-in"
+			const descriptionId = `${idPrefix}-description`
 			const form = h.form
 				.attrs(sx(styles.form))
 				.on("submit", ({ fields }) =>
@@ -106,15 +109,13 @@ export const SignIn = Html.component({
 									h.h2.attrs(sx(styles.title)).children("Sign in to continue"),
 									description === undefined
 										? null
-										: h.p
-												.attrs({ id: "sign-in-description", ...sx(ui.body) })
-												.children(description),
+										: h.p.attrs({ id: descriptionId, ...sx(ui.body) }).children(description),
 								)
 						: h.h1.attrs(sx(styles.title)).children("Sign in to Checkfu"),
 					Field(
 						h,
 						{
-							id: "sign-in-key",
+							id: `${idPrefix}-key`,
 							label: "API key",
 							...(error === null ? {} : { error }),
 						},
@@ -125,7 +126,7 @@ export const SignIn = Html.component({
 									...attrs,
 									"aria-describedby":
 										embedded && description !== undefined
-											? ["sign-in-description", attrs["aria-describedby"]].filter(Boolean).join(" ")
+											? [descriptionId, attrs["aria-describedby"]].filter(Boolean).join(" ")
 											: attrs["aria-describedby"],
 									type: "password",
 									autocomplete: "current-password",

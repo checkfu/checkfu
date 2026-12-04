@@ -24,13 +24,9 @@ import * as Schema from "effect/Schema"
 import { createIdentity } from "../Http/HttpHelpers.ts"
 import { SessionHostWorker } from "../Harness/SessionHost.ts"
 import type { SessionHostShape } from "../Harness/SessionHost.ts"
-import {
-	MAX_TOOL_LIST_BYTES,
-	MCP_LIST_TIMEOUT_MS,
-	McpListOutcome,
-} from "@checkfu/cloudflare-harnesses/mcp"
-import type { McpToolDescriptor } from "@checkfu/cloudflare-harnesses/mcp"
-import { MAX_TOOL_RESULT_TEXT_LENGTH } from "@checkfu/cloudflare-harnesses/session-protocol"
+import { MAX_TOOL_LIST_BYTES, MCP_LIST_TIMEOUT_MS, McpListOutcome } from "@checkfu/harnesses/mcp"
+import type { McpToolDescriptor } from "@checkfu/harnesses/mcp"
+import { MAX_TOOL_RESULT_TEXT_LENGTH } from "@checkfu/harnesses/session-protocol"
 import { credentialAccessInVault } from "./CredentialCustody.ts"
 import type { McpPreview, McpPreviewRequest } from "./McpPreview.ts"
 import { oauthEndpoint } from "./OAuthHttp.ts"

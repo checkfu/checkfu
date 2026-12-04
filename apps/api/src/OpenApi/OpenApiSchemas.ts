@@ -8,10 +8,10 @@ import {
 	isJsonArray,
 	isJsonObject,
 	isSchemaObject,
-} from "@checkfu/cloudflare-harnesses/openapi"
+} from "@checkfu/harnesses/openapi"
 import { resolvePointer, walkKeywordObjects } from "./OpenApiDocument.ts"
 import type { OpenApiDocument } from "./OpenApiDocument.ts"
-import type { OpenApiLimits } from "@checkfu/cloudflare-harnesses/openapi"
+import type { OpenApiLimits } from "@checkfu/harnesses/openapi"
 
 export interface ConvertedSchema {
 	readonly schema: JsonSchema.JsonSchema

@@ -4,7 +4,7 @@ import {
 	toolParameters,
 	WORKSPACE_TOOL_OPTIONS,
 	workspaceOutputLimits,
-} from "@checkfu/cloudflare-harnesses/workspace"
+} from "@checkfu/harnesses/workspace"
 export {
 	WORKSPACE_EXTENSION,
 	toolParameters,
@@ -14,17 +14,17 @@ export {
 	READ_PAGE_BYTES,
 	WORKSPACE_TOOL_OPTIONS,
 	workspaceOutputLimits,
-} from "@checkfu/cloudflare-harnesses/workspace"
+} from "@checkfu/harnesses/workspace"
 import type {
 	WorkspaceTool,
 	WorkspaceToolCall,
 	WorkspaceToolResult,
-} from "@checkfu/cloudflare-harnesses/workspace"
+} from "@checkfu/harnesses/workspace"
 export type {
 	WorkspaceTool,
 	WorkspaceToolCall,
 	WorkspaceToolResult,
-} from "@checkfu/cloudflare-harnesses/workspace"
+} from "@checkfu/harnesses/workspace"
 import {
 	DEFAULT_ARTIFACT_DOCUMENT_PAGE_SIZE,
 	MAX_ARTIFACT_DOCUMENT_PAGE_SIZE,

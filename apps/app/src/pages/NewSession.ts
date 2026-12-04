@@ -755,9 +755,10 @@ const SessionForm = Html.component({
 					: $.evolve({ environment: id }),
 			OpenedSetup: ($, { kind }) => $.evolve({ inlineSetup: kind }),
 			CancelledSetup: ($, { kind }) =>
-				$.evolve({ inlineSetup: null }).run(
-					HtmlCommand.focus(SetupTrigger.at(kind), () => Component.noop),
-				),
+				$.evolve({
+					inlineSetup: null,
+					...(kind === "agent" ? { creatingAgent: false } : { creatingEnvironment: false }),
+				}).run(HtmlCommand.focus(SetupTrigger.at(kind), () => Component.noop)),
 			StartSetup: ($, { kind }) =>
 				kind === "agent"
 					? $.evolve({ creatingAgent: true })

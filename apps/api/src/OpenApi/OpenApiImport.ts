@@ -23,12 +23,12 @@ import {
 	isSchemaObject,
 	openApiBasePath,
 	publicDocumentHost,
-} from "@checkfu/cloudflare-harnesses/openapi"
+} from "@checkfu/harnesses/openapi"
 import type {
 	OpenApiImported,
 	OpenApiImportOptions,
 	OpenApiLimits,
-} from "@checkfu/cloudflare-harnesses/openapi"
+} from "@checkfu/harnesses/openapi"
 
 type HttpMethod = (typeof HTTP_METHODS)[number]
 type ParameterStyle = OpenApiParameter["style"]

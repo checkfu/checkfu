@@ -6,7 +6,7 @@ import type {
 	OpenApiImportError,
 	OpenApiImported,
 	OpenApiImportOptions,
-} from "@checkfu/cloudflare-harnesses/openapi"
+} from "@checkfu/harnesses/openapi"
 
 export interface CustomToolsUncheckable {
 	readonly _tag: "CustomToolsUncheckable"

@@ -1972,8 +1972,8 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
-	"keeps the first session draft while creating its agent and environment inline",
-	{ timeout: 60_000, tags: ["acceptance", "browser-first-session", "browser-session-spend-limit"] },
+	"keeps the first session draft while creating its agent and environment through renewed sign-in",
+	{ timeout: 90_000, tags: ["acceptance", "browser-first-session", "browser-session-spend-limit"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to run the first session journey.")
 		await Effect.runPromise(
@@ -1989,12 +1989,49 @@ it.skipIf(!required && !chrome)(
 					const prompt = "Find the unread titles in River Maps and Field Notes."
 					const instructions = "Use only the reading list supplied with each task."
 					const limitWrites: Array<unknown> = []
+					const agentWrites: Array<{ key: string; body: unknown }> = []
+					let environmentId: string | undefined
+					let environmentWrites = 0
+					let expiredEnvironmentRead = false
 					const dashboardFetch: typeof fetch = async (input, init) => {
 						const request = new Request(input, init)
+						const path = new URL(request.url).pathname
+						if (request.method === "POST" && path === "/v1/agents") {
+							const key = request.headers.get("idempotency-key")
+							assert.ok(key)
+							agentWrites.push({ key, body: await request.clone().json() })
+							const real = await apiFetch(request)
+							if (agentWrites.length !== 1) {
+								return real
+							}
+							expect(real.ok).toBe(true)
+							await real.body?.cancel()
+							return Response.json(
+								{ error: { type: "api_error", message: "The Agent create response was lost." } },
+								{ status: 503 },
+							)
+						}
+						if (request.method === "POST" && path === "/v1/environments") {
+							environmentWrites++
+							const real = await apiFetch(request)
+							expect(real.ok).toBe(true)
+							const { id } = (await real.json()) as { id: string }
+							environmentId = id
+							return Response.json({ type: "environment", id, pending: true }, { status: 202 })
+						}
 						if (
-							request.method !== "POST" ||
-							!new URL(request.url).pathname.endsWith("/usage/limit")
+							request.method === "GET" &&
+							environmentId !== undefined &&
+							path === `/v1/environments/${environmentId}` &&
+							!expiredEnvironmentRead
 						) {
+							expiredEnvironmentRead = true
+							return Response.json(
+								{ error: { type: "authentication_error", message: "Sign in again." } },
+								{ status: 401 },
+							)
+						}
+						if (request.method !== "POST" || !path.endsWith("/usage/limit")) {
 							return apiFetch(request)
 						}
 						limitWrites.push(await request.clone().json())
@@ -2035,6 +2072,25 @@ it.skipIf(!required && !chrome)(
 									)
 									await send("Input.insertText", { text: value })
 								}
+								const signInAgain = async (kind: "agent" | "environment", action: string) => {
+									const field = `session-setup-${kind}-sign-in-key`
+									await fill(field, TEST_API_KEY)
+									await click("Sign in")
+									await until(
+										() =>
+											evaluate<boolean>(
+												`document.activeElement?.textContent.trim() === ${JSON.stringify(action)}`,
+											),
+										`focus on ${action} after sign-in`,
+									)
+									expect(await evaluate<string>("location.pathname")).toBe("/sessions/new")
+									expect(
+										await evaluate<string>(`document.getElementById("session-title").value`),
+									).toBe(title)
+									expect(
+										await evaluate<string>(`document.getElementById("session-task").value`),
+									).toBe(prompt)
+								}
 								const seeSession = () =>
 									until(
 										() =>
@@ -2048,6 +2104,7 @@ it.skipIf(!required && !chrome)(
 								await send("Page.navigate", { url: origin + "/sessions/new" })
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
+								const documentStart = await evaluate<number>("performance.timeOrigin")
 								await fill("session-title", title)
 								await fill("session-task", prompt)
 								await fill("session-start-spend-limit", "invalid limit")
@@ -2072,8 +2129,42 @@ it.skipIf(!required && !chrome)(
 								await fill("session-setup-model", modelId)
 								await fill("session-setup-instructions", instructions)
 								await click("Create agent")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.querySelector("main")?.innerText.includes("The Agent create response was lost.")`,
+										),
+									"the lost Agent create response",
+								)
+								const [savedAgent] = (await owner.agents.list()).data
+								assert.ok(savedAgent)
+								expect(
+									await evaluate<number>(
+										`fetch("/auth/sign-out", { method: "POST" }).then(result => result.status)`,
+									),
+								).toBe(204)
+								await click("Retry creating agent")
+								await signInAgain("agent", "Retry creating agent")
+								expect(
+									await evaluate<string>(`document.getElementById("session-setup-agent").value`),
+								).toBe(savedAgent.name)
+								expect(
+									await evaluate<string>(`document.getElementById("session-setup-model").value`),
+								).toBe(modelId)
+								expect(
+									await evaluate<string>(
+										`document.getElementById("session-setup-instructions").value`,
+									),
+								).toBe(instructions)
+								expect(agentWrites).toEqual([agentWrites[0], agentWrites[0]])
+								await click("Retry creating agent")
 								await fill("session-setup-environment", "Reading list workspace")
 								await click("Create environment")
+								await signInAgain("environment", "Check change")
+								expect(expiredEnvironmentRead).toBe(true)
+								expect(environmentWrites).toBe(1)
+								expect(await evaluate<number>("performance.timeOrigin")).toBe(documentStart)
+								await click("Check change")
 								await until(
 									() =>
 										evaluate<boolean>(`[...document.querySelectorAll("button")].some(
@@ -2094,6 +2185,16 @@ it.skipIf(!required && !chrome)(
 								)
 								const [started] = (await owner.sessions.list()).data
 								assert.ok(started)
+								expect(started.agent.id).toBe(savedAgent.id)
+								expect(started.environment_id).toBe(environmentId)
+								expect(agentWrites).toEqual([agentWrites[0], agentWrites[0], agentWrites[0]])
+								expect(environmentWrites).toBe(1)
+								expect((await owner.agents.list()).data.map(({ id }) => id)).toEqual([
+									savedAgent.id,
+								])
+								expect((await owner.environments.list()).data.map(({ id }) => id)).toEqual([
+									environmentId,
+								])
 								const environmentPath = "/environments/" + started.environment_id
 								const seeWorkspace = (open: boolean) =>
 									until(

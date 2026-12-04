@@ -14,7 +14,7 @@ import { SandboxesCloudflare, sandboxEgress } from "../Sandbox/CloudflareSandbox
 import { readSkill } from "../Skills/ReadSkill.ts"
 import { SessionWorkspace, SessionWorkspaceLive } from "../Workspace/SessionWorkspace.do.ts"
 import { PiSession, PiSessionLive } from "../Pi/PiSession.do.ts"
-import { customToolFaults } from "@checkfu/cloudflare-harnesses/openapi"
+import { customToolFaults } from "@checkfu/harnesses/openapi"
 
 export const SESSION_HOST_WORKER_PROPS = {
 	main: import.meta.url,

@@ -10,9 +10,9 @@ import {
 	ApiAnswer,
 	MAX_API_RESPONSE_BYTES,
 	outcomeOf,
-} from "@checkfu/cloudflare-harnesses/internal/OpenApi/OpenApiCall"
-import type { ApiRequest } from "@checkfu/cloudflare-harnesses/internal/OpenApi/OpenApiCall"
-import { buildRequest } from "@checkfu/cloudflare-harnesses/internal/OpenApi/OpenApiRequest"
+} from "@checkfu/harnesses/internal/OpenApi/OpenApiCall"
+import type { ApiRequest } from "@checkfu/harnesses/internal/OpenApi/OpenApiCall"
+import { buildRequest } from "@checkfu/harnesses/internal/OpenApi/OpenApiRequest"
 import { CREDENTIAL_HEADER } from "../src/Workspace/MachineCredentials.ts"
 import { negotiateResponse } from "./helpers/NegotiateResponse.ts"
 

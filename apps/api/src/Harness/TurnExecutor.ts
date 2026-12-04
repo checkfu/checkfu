@@ -14,10 +14,10 @@ import type {
 	HarnessActionAnswer,
 	HarnessTurnOutcome,
 	HarnessTurnRequest,
-} from "@checkfu/cloudflare-harnesses/session-protocol"
+} from "@checkfu/harnesses/session-protocol"
 import { AlternateHarnessWorker } from "./AlternateHarness.ts"
 import type { HarnessTurnWorker } from "./AlternateHarness.ts"
-import { failedHarnessTurn } from "@checkfu/cloudflare-harnesses/session-protocol"
+import { failedHarnessTurn } from "@checkfu/harnesses/session-protocol"
 
 type TurnRuntime = "pi" | "alternate"
 

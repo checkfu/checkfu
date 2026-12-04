@@ -8,7 +8,7 @@ import { createServer } from "node:http"
 import { text as requestText } from "node:stream/consumers"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { HarnessCallFailed } from "../../src/HarnessCall.ts"
-import { HarnessTurnOutcome } from "@checkfu/cloudflare-harnesses/session-protocol"
+import { HarnessTurnOutcome } from "@checkfu/harnesses/session-protocol"
 import {
 	seenInMessages,
 	turnExecutorLifecycleContract,

@@ -7,8 +7,8 @@ import {
 	serializeCustomProviderCatalog,
 	usesLoopbackHttpBaseUrl,
 	PI_DEFAULT_COMPACTION_MIN_CONTEXT_WINDOW,
-} from "@checkfu/cloudflare-harnesses/providers"
-import type { ProviderSpec } from "@checkfu/cloudflare-harnesses/providers"
+} from "@checkfu/harnesses/providers"
+import type { ProviderSpec } from "@checkfu/harnesses/providers"
 import { AlchemyContext } from "alchemy/AlchemyContext"
 import * as Output from "alchemy/Output"
 import { CurrentRuntimeContext, packEnvValue } from "alchemy/RuntimeContext"
@@ -29,7 +29,7 @@ export {
 	serializeCustomProviderCatalog,
 	suggestedCatalogModelIds,
 	supportedProvidersDescription,
-} from "@checkfu/cloudflare-harnesses/providers"
+} from "@checkfu/harnesses/providers"
 
 export const LOCAL_DEV_SIGNAL_ENV = "CHECKFU_LOCAL_DEV"
 export const LOCAL_DEV_SIGNAL_VALUE = "local-dev"

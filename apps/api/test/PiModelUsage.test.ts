@@ -1,12 +1,12 @@
 import {
 	createProviderModels,
 	modelPriceEvidence,
-} from "@checkfu/cloudflare-harnesses/internal/Providers/Runtime"
+} from "@checkfu/harnesses/internal/Providers/Runtime"
 import type {
 	BeginUsageInput,
 	SettleUsageInput,
-} from "@checkfu/cloudflare-harnesses/internal/Pi/ModelUsageCalls"
-import { recordModelRequests } from "@checkfu/cloudflare-harnesses/internal/Pi/PiModelUsage"
+} from "@checkfu/harnesses/internal/Pi/ModelUsageCalls"
+import { recordModelRequests } from "@checkfu/harnesses/internal/Pi/PiModelUsage"
 import type { Api, Model } from "@earendil-works/pi-ai"
 import { expect, it } from "vitest"
 

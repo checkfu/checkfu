@@ -14,7 +14,7 @@
 	},
 	"dependencies": {
 		"@alchemy.run/domain": "catalog:",
-		"@checkfu/cloudflare-harnesses": "catalog:",
+		"@checkfu/harnesses": "catalog:",
 		"@checkfu/sdk": "workspace:*",
 		"@checkfu/snapshots": "workspace:*",
 		"alchemy": "catalog:",

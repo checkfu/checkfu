@@ -35,7 +35,7 @@ export const workspaceImageTag = (root = checkoutRoot) =>
 	sandboxImageTag(join(root, "apps/api/src/Sandbox/image"))
 
 const nativeImage = async () =>
-	(await import("@checkfu/cloudflare-harnesses/container-image")).harnessContainerImage()
+	(await import("@checkfu/harnesses/container-image")).harnessContainerImage()
 
 export const nativeImageTag = async (context?: string) => {
 	const [

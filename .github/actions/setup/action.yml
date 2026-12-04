@@ -54,8 +54,8 @@ runs:
             sha256: "7283a71593c75e6cfd71b15fdab5ae39b7bf73287557a41b6db8338ef9cac637",
           },
           {
-            dependency: "@checkfu/cloudflare-harnesses",
-            pin: manifest.workspaces.catalog["@checkfu/cloudflare-harnesses"],
+            dependency: "@checkfu/harnesses",
+            pin: manifest.workspaces.catalog["@checkfu/harnesses"],
             sha256: "b2d6b1366416c3ec80279c2960ffc8b4464994995dcb3aa3aef07b0ba6354e82",
           },
           {

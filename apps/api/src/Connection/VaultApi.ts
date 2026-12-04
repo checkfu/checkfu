@@ -6,8 +6,8 @@ import {
 	openApiAnswerOf,
 	requestOf,
 	uncertainApiAnswer,
-} from "@checkfu/cloudflare-harnesses/openapi"
-import type { ApiAnswer, ApiRequest } from "@checkfu/cloudflare-harnesses/openapi"
+} from "@checkfu/harnesses/openapi"
+import type { ApiAnswer, ApiRequest } from "@checkfu/harnesses/openapi"
 import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
 import { makeCredentialedFetch } from "./MachineFetch.ts"
 import type { SecretCustody } from "./SecretCustody.ts"

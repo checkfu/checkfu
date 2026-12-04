@@ -1,4 +1,4 @@
-import { toolResultFilePath } from "@checkfu/cloudflare-harnesses/workspace"
+import { toolResultFilePath } from "@checkfu/harnesses/workspace"
 import { SCRIPT_OUTPUT, WORKING_DIRECTORY } from "./WorkspacePolicy.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type { EnvironmentConfig } from "@checkfu/sdk/Schemas"
@@ -69,7 +69,7 @@ import {
 } from "./WorkspaceTools.ts"
 import type { WorkspaceToolCall, WorkspaceToolResult } from "./WorkspaceTools.ts"
 import { ARTIFACT_DATA_RESULTS_PATH } from "./SessionArtifactTool.ts"
-import type { ToolResultFile } from "@checkfu/cloudflare-harnesses/workspace"
+import type { ToolResultFile } from "@checkfu/harnesses/workspace"
 import { callSignal, throwIfCallStopped, withCallSignal } from "./CallSignal.ts"
 
 const DISCARDED = "discarded"

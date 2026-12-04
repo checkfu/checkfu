@@ -14,14 +14,10 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { harnessCall } from "../HarnessCall.ts"
-import { ApiAnswer, buildRequest } from "@checkfu/cloudflare-harnesses/openapi"
+import { ApiAnswer, buildRequest } from "@checkfu/harnesses/openapi"
 import { SessionHostWorker } from "../Harness/SessionHost.ts"
 import type { SessionHostShape } from "../Harness/SessionHost.ts"
-import {
-	MAX_TOOL_LIST_BYTES,
-	McpCallOutcome,
-	McpListOutcome,
-} from "@checkfu/cloudflare-harnesses/mcp"
+import { MAX_TOOL_LIST_BYTES, McpCallOutcome, McpListOutcome } from "@checkfu/harnesses/mcp"
 
 const utf8 = new TextEncoder()
 const decodeTools = Schema.decodeUnknownOption(McpListOutcome)

@@ -5,7 +5,7 @@ import {
 	RETRY_EXIT_CODE,
 	USAGE_EXIT_CODE,
 } from "../src/Errors.ts"
-import { parseCustomProvidersManifest } from "@checkfu/cloudflare-harnesses/internal/Providers/Catalog"
+import { parseCustomProvidersManifest } from "@checkfu/harnesses/internal/Providers/Catalog"
 import { describe, expect, it } from "@effect/vitest"
 import { createHash, randomUUID } from "node:crypto"
 import { mkdtemp, rm } from "node:fs/promises"

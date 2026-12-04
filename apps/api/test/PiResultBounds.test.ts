@@ -20,7 +20,7 @@ import {
 	serializedBytes,
 	storedNestedBytes,
 	storedRowBytes,
-} from "@checkfu/cloudflare-harnesses/internal/Pi/PiResultBounds"
+} from "@checkfu/harnesses/internal/Pi/PiResultBounds"
 import { workspaceOutputLimits } from "../src/Workspace/WorkspaceTools.ts"
 
 const MIB = 1024 * 1024

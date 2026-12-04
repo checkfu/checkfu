@@ -11,11 +11,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { harnessCall } from "../HarnessCall.ts"
-import {
-	ApiAnswer,
-	openApiAnswerOf,
-	uncertainApiAnswer,
-} from "@checkfu/cloudflare-harnesses/openapi"
+import { ApiAnswer, openApiAnswerOf, uncertainApiAnswer } from "@checkfu/harnesses/openapi"
 import { SessionHostWorker } from "../Harness/SessionHost.ts"
 import {
 	WEBHOOK_LOCAL_RUNTIME_ENV,

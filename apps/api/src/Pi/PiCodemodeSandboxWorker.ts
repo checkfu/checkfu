@@ -1,4 +1,4 @@
-import { withScriptBounds } from "@checkfu/cloudflare-harnesses/pi"
+import { withScriptBounds } from "@checkfu/harnesses/pi"
 import { MAX_AUTOMATION_CODE_OUTPUT_BYTES } from "@checkfu/sdk/Schemas"
 import {
 	CodemodeSandboxDurableObject,

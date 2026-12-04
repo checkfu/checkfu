@@ -26,19 +26,19 @@ import * as Redacted from "effect/Redacted"
 import * as References from "effect/References"
 import * as Schema from "effect/Schema"
 import { SessionHostCalls } from "../src/Harness/SessionHostCalls.ts"
-import { HarnessTurnReply } from "@checkfu/cloudflare-harnesses/internal/Harness/TurnContract"
+import { HarnessTurnReply } from "@checkfu/harnesses/internal/Harness/TurnContract"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	PI_DEFAULT_COMPACTION_MIN_CONTEXT_WINDOW,
 	PI_HARNESS_SETTINGS,
-} from "@checkfu/cloudflare-harnesses/internal/Pi/PiContextBudget"
+} from "@checkfu/harnesses/internal/Pi/PiContextBudget"
 import {
 	CLOUDFLARE_WORKER_ENV_VAR_MAX_BYTES,
 	packAlchemyConfigEnvValue,
 	parseCustomProvidersManifest,
 	serializeCustomProviderCatalog,
 	utf8ByteLength,
-} from "@checkfu/cloudflare-harnesses/internal/Providers/Catalog"
+} from "@checkfu/harnesses/internal/Providers/Catalog"
 import {
 	CUSTOM_PROVIDERS_ENV,
 	CUSTOM_PROVIDER_CATALOG_ENV,
@@ -53,12 +53,12 @@ import {
 	closeUnsubmittedPiDurableTurn,
 	recoverPiDurableTurn,
 	runPiDurableTurn,
-} from "@checkfu/cloudflare-harnesses/internal/Pi/PiDurableEngine"
-import type { PiDurableBackend } from "@checkfu/cloudflare-harnesses/internal/Pi/PiDurableEngine"
+} from "@checkfu/harnesses/internal/Pi/PiDurableEngine"
+import type { PiDurableBackend } from "@checkfu/harnesses/internal/Pi/PiDurableEngine"
 import type {
 	HarnessTurnOutcome,
 	HarnessTurnRequest,
-} from "@checkfu/cloudflare-harnesses/internal/Harness/TurnContract"
+} from "@checkfu/harnesses/internal/Harness/TurnContract"
 import {
 	CLOUDFLARE_AI_GATEWAY_BASE_URL_ENV,
 	CLOUDFLARE_WORKERS_AI_BASE_URL_ENV,
@@ -80,7 +80,7 @@ import {
 	isProviderRefusalStopReason,
 	isRefusalAssistantMessage,
 	mapAssistantMessageToOutcome,
-} from "@checkfu/cloudflare-harnesses/internal/Pi/PiRefusals"
+} from "@checkfu/harnesses/internal/Pi/PiRefusals"
 import { makePiHarnessBackend, runPiSessionTurn } from "../src/Pi/PiSession.do.ts"
 import {
 	AUTH_HEADERS,
@@ -93,7 +93,7 @@ import {
 	providerError,
 	sendRequest,
 } from "./helpers/ApiHarness.ts"
-import { ActiveUsage, SettledUsage } from "@checkfu/cloudflare-harnesses/internal/Pi/PiTurnUsage"
+import { ActiveUsage, SettledUsage } from "@checkfu/harnesses/internal/Pi/PiTurnUsage"
 import { createInMemoryPiDurableBackend, storedWrites } from "./helpers/InMemoryPiBackend.ts"
 import type { InMemoryPiDurableBackend, InMemoryStorage } from "./helpers/InMemoryPiBackend.ts"
 import {

@@ -1,7 +1,7 @@
 import { posix } from "node:path"
 import { CustomToolFaults, OpenApiImporter } from "@checkfu/api/Http/ToolSchemas"
 import { importOpenApi } from "@checkfu/api/OpenApi/OpenApiImport"
-import { customToolFaults } from "@checkfu/cloudflare-harnesses/internal/Pi/PiToolSchema"
+import { customToolFaults } from "@checkfu/harnesses/internal/Pi/PiToolSchema"
 import * as Domain from "@alchemy.run/domain"
 import { ArtifactBytesKept } from "@checkfu/domain/Artifact/ArtifactBytes.external"
 import { FileBytesKept } from "@checkfu/domain/File/FileBytes.external"

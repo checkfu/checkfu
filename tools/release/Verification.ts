@@ -2084,11 +2084,11 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browser,
 		promise:
-			"Create the first named Session and both prerequisites in one draft, then reopen its saved transcript",
+			"Create the first Session and both prerequisites in one draft through renewed sign-in, then reopen its saved transcript",
 		surfaces: ["ui"],
 		notApplicable: "This journey drives the dashboard's empty-state setup",
 		boundary:
-			"Chrome, production dashboard and HTTP/domain handlers, with a simulated model. Independent reads confirm the saved Agent instructions and Session, and Chrome follows the named Environment link to the exact resource saved on the Session.",
+			"Chrome, production dashboard and HTTP/domain handlers, with a simulated model. Chrome signs in in place after an unconfirmed Agent create and after an accepted Environment receipt, then retries the original key or checks the receipt. Independent reads verify one of each prerequisite, the saved instructions and task, and the exact Environment linked from the Session.",
 	},
 	{
 		id: "browser-session-handoff-recovery",

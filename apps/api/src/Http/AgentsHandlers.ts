@@ -6,7 +6,7 @@ import {
 	resolveHarnessModel,
 	supportsHarnessModel,
 	MAX_MODEL_ID_LENGTH,
-} from "@checkfu/cloudflare-harnesses/providers"
+} from "@checkfu/harnesses/providers"
 import { customHarnessEnabled } from "../Harness/CustomHarnessDeployment.ts"
 import type { AgentHarness, AgentModelWithCredential } from "@checkfu/sdk/Schemas"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"

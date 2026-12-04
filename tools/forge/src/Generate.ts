@@ -19,7 +19,7 @@ import { generateSdkFiles } from "./SdkTransformer.ts"
 const THIS_DIR = import.meta.dirname
 export const REPO_ROOT = resolve(THIS_DIR, "../../..")
 
-const harnessPackage = import.meta.resolve("@checkfu/cloudflare-harnesses/package.json")
+const harnessPackage = import.meta.resolve("@checkfu/harnesses/package.json")
 const harnessProtocol = (name: string): string =>
 	readFileSync(new URL(`./src/Protocol/${name}.ts`, harnessPackage), "utf8")
 

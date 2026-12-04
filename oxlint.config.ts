@@ -5,9 +5,9 @@ import type { OxlintConfig } from "oxlint"
 
 const OWNED = [
 	{
-		owner: "@checkfu/cloudflare-harnesses/internal/Pi/PiDocRegistry",
+		owner: "@checkfu/harnesses/internal/Pi/PiDocRegistry",
 		message:
-			"Declare Checkfu Pi documents and document families in @checkfu/cloudflare-harnesses/internal/Pi/PiDocRegistry so they are covered by Persisted.lock.json.",
+			"Declare Checkfu Pi documents and document families in @checkfu/harnesses/internal/Pi/PiDocRegistry so they are covered by Persisted.lock.json.",
 		imports: [
 			{ name: "@earendil-works/pi-durable", importNames: ["defineDoc", "defineDocFamily"] },
 		],
@@ -40,7 +40,7 @@ const automationActivities = "packages/domain/src/Automation/AutomationRunActivi
 
 const DOMAIN = "packages/domain/src/"
 const HARNESS_INTERNAL_IMPORT = {
-	group: ["@checkfu/cloudflare-harnesses/internal/**"],
+	group: ["@checkfu/harnesses/internal/**"],
 	message: "Use the Cloudflare harness package's host interfaces.",
 }
 const SDK_CONTRACTS = ["ArtifactAccess", "Limits", "Schemas", "WebhookUrl"]
