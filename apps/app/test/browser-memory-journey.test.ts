@@ -432,8 +432,25 @@ it.skipIf(!required && !chrome)(
 							memory_store_id: store.id,
 							access: "read_only",
 						}
+						let archiveDuringSubmit = false
+						const submitStatuses: Array<number> = []
+						const forward: typeof fetch = async (input, init) => {
+							const request = new Request(input, init)
+							if (
+								!archiveDuringSubmit ||
+								request.method !== "POST" ||
+								new URL(request.url).pathname !== "/v1/sessions"
+							) {
+								return apiFetch(request)
+							}
+							archiveDuringSubmit = false
+							await owner.waitForPending(await owner.memoryStores.archive(later.id))
+							const refusal = await apiFetch(request)
+							submitStatuses.push(refusal.status)
+							return refusal
+						}
 						await withDashboard(
-							apiFetch,
+							forward,
 							(origin) =>
 								withChrome(chrome, async ({ evaluate, send }) => {
 									const click = (label: string) =>
@@ -546,14 +563,12 @@ it.skipIf(!required && !chrome)(
 									await view("/sessions/new")
 									await reviewedStore(later.id)
 									await fill("Task", task)
-									await owner.waitForPending(await owner.memoryStores.archive(later.id))
+									archiveDuringSubmit = true
 									await click("Start session")
-									await until(
-										() =>
-											evaluate<boolean>(`[...document.querySelectorAll('main [role="alert"]')]
-									.some(alert => /archived|no longer available/i.test(alert.textContent))`),
-										"the archived store refusal",
-									)
+									const archivedNotice = `[...document.querySelectorAll('main [role="alert"]')]
+										.some(alert => /archived|no longer available/i.test(alert.textContent))`
+									await until(() => evaluate<boolean>(archivedNotice), "the archived store refusal")
+									expect(submitStatuses).toEqual([409])
 									await view("/sessions/new")
 									expect(await evaluate<string>(`(${control("Task")})?.value`)).toBe(task)
 									expect((await owner.sessions.list()).data.map(({ id }) => id).sort()).toEqual(
@@ -564,6 +579,14 @@ it.skipIf(!required && !chrome)(
 											evaluate<boolean>(`[...document.querySelectorAll('main button')]
 										.some(button => button.textContent.trim() === "Start session" && button.disabled)`),
 										"the refused store to disable Session creation",
+									)
+									const originalDocument = await evaluate<number>("performance.timeOrigin")
+									await send("Page.reload")
+									await until(
+										() =>
+											evaluate<boolean>(`performance.timeOrigin !== ${originalDocument} && (${archivedNotice}) &&
+											[...document.querySelectorAll('main button')].some(button => button.textContent.trim() === 'Start session' && button.disabled)`),
+										"the archived store to block a fresh draft before submission",
 									)
 								}),
 							SESSION_API_KEY,

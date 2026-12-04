@@ -25,10 +25,11 @@ export const readCatalogPage = async (
 	page: string | undefined,
 	signal: AbortSignal,
 	readers = direct,
+	includeArchived = false,
 ) => {
 	switch (kind) {
 		case "agents":
-			return pageOf(await readers.agents(page, signal), (agent) => ({
+			return pageOf(await readers.agents(page, signal, includeArchived), (agent) => ({
 				id: agent.id,
 				name: agent.name,
 				cells: [
@@ -40,7 +41,7 @@ export const readCatalogPage = async (
 				],
 			}))
 		case "environments":
-			return pageOf(await readers.environments(page, signal), (environment) => ({
+			return pageOf(await readers.environments(page, signal, includeArchived), (environment) => ({
 				id: environment.id,
 				name: environment.name,
 				cells: [
@@ -57,7 +58,7 @@ export const readCatalogPage = async (
 				cells: [idCell(vault.id), lifecycle(vault.archived_at), updated(vault.updated_at)],
 			}))
 		case "memory-stores":
-			return pageOf(await readers["memory-stores"](page, signal), (store) => ({
+			return pageOf(await readers["memory-stores"](page, signal, includeArchived), (store) => ({
 				id: store.id,
 				name: store.name,
 				cells: [idCell(store.id), lifecycle(store.archived_at), updated(store.updated_at)],
@@ -81,7 +82,7 @@ export const readCatalogPage = async (
 				}
 			})
 		case "automations": {
-			const response = await readers.automations(page, signal)
+			const response = await readers.automations(page, signal, includeArchived)
 			const firingLabel = makeFiringLabel()
 			return pageOf(response, (automation) => {
 				const schedule = automation.schedule
@@ -126,9 +127,9 @@ export const readCatalogPage = async (
 }
 
 export const catalogQueries = (readers = direct) =>
-	ListCatalog.toLayer(({ kind, page }) =>
+	ListCatalog.toLayer(({ kind, page, include_archived }) =>
 		Effect.tryPromise({
-			try: (signal) => readCatalogPage(kind, page, signal, readers),
+			try: (signal) => readCatalogPage(kind, page, signal, readers, include_archived === "true"),
 			catch: collectionError,
 		}),
 	)

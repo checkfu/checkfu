@@ -10,6 +10,7 @@ export const artifactSetupSearch = {
 }
 export type ArtifactSetupSearch = Schema.Struct<typeof artifactSetupSearch>["Type"]
 const page = optionalText
+const catalogSearch = { page, include_archived: optionalTextKey }
 const runHistorySearch = { runs: optionalTextKey }
 export const SessionHistorySearch = Schema.Struct({
 	page,
@@ -62,14 +63,14 @@ export const DashboardRoute = Route.union({
 			turn: optionalTextKey,
 		},
 	}),
-	Agents: Route.make("/agents", { search: { page } }),
+	Agents: Route.make("/agents", { search: catalogSearch }),
 	NewAgent: Route.make("/agents/new", { search: { connection: optionalTextKey } }),
 	AgentDetail: Route.make("/agents/:id", {
 		params: { id: Schema.String },
 		search: AgentDetailSearch.fields,
 	}),
-	Environments: Route.make("/environments", { search: { page } }),
-	Automations: Route.make("/automations", { search: { page } }),
+	Environments: Route.make("/environments", { search: catalogSearch }),
+	Automations: Route.make("/automations", { search: catalogSearch }),
 	WorkflowApprovals: Route.make("/automations/approvals"),
 	NewAutomation: Route.make("/automations/new", {
 		search: {
@@ -100,7 +101,7 @@ export const DashboardRoute = Route.union({
 		params: { id: Schema.String },
 		search: ArtifactDetailSearch.fields,
 	}),
-	Memory: Route.make("/memory-stores", { search: { page } }),
+	Memory: Route.make("/memory-stores", { search: catalogSearch }),
 	NewEnvironment: Route.make("/environments/new"),
 	Environment: Route.make("/environments/:id", { params: { id: Schema.String } }),
 	Vaults: Route.make("/vaults", {
