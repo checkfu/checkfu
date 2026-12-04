@@ -874,6 +874,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Production Workerd calls an independent MCP and HTTP fixture. The draft check reports a missing tool and mismatched scope without invoking either. While the upstream holds an HTTP response, the run list and both detail routes return the same running workflow. Saved execution verifies rendered arguments, one request per HTTP action, both overflow receipts, and credential custody.",
 	},
 	{
+		id: "workflow-tool-dispatch-restart",
+		feature: "automation-workflow",
+		group: "project",
+		file: suite.automationWorkflowTools,
+		promise: "Report an unconfirmed MCP write without repeating it after a Worker crash",
+		surfaces: ["api"],
+		boundary:
+			"Native Workerd crashes after a credentialed MCP tool accepts a write and before its reply. Same-stage recovery reports the error exit and one upstream write. A fresh run records its own write and result.",
+	},
+	{
 		id: "workflow-native-webhook-sources",
 		feature: "automation-workflow",
 		group: "project",
@@ -932,16 +942,6 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["api"],
 		boundary:
 			"Native Workerd crashes after an independent HTTP receiver has read a POST and before it replies. A same-stage restart reports the error path and the receiver counts one request. A fresh firing reaches the receiver once and returns the saved result.",
-	},
-	{
-		id: "workflow-tool-dispatch-restart",
-		feature: "automation-workflow",
-		group: "workflow-workerd",
-		file: suite.automationWorkflowTools,
-		promise: "Report an unconfirmed MCP write without repeating it after a Worker crash",
-		surfaces: ["api"],
-		boundary:
-			"Native Workerd crashes after a credentialed MCP tool accepts a write and before its reply. Same-stage recovery reports the error exit and one upstream write. A fresh run records its own write and result.",
 	},
 	{
 		id: "workflow-schedule-restart",
