@@ -1,7 +1,5 @@
 import type { ProviderCredentialId, ProviderCredentialProvider } from "@checkfu/sdk/Schemas"
 import { Button, Field, Select } from "@checkfu/ui/controls"
-import { ui } from "@checkfu/ui/layout-styles"
-import { sx } from "@checkfu/ui/sx"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { credentialLabels, isProviderCredentialId } from "../model-provider-credentials.ts"
@@ -18,7 +16,7 @@ interface ModelCredentialFieldOptions<Message> {
 	readonly description: string
 	readonly change: (id: ProviderCredentialId | null) => Message
 	readonly refresh: Message
-	readonly keyAction?: View.Input<Message>
+	readonly keyAction: View.Input<Message>
 }
 
 export function ModelCredentialField<Message>(
@@ -49,15 +47,7 @@ export function ModelCredentialField<Message>(
 				keys.map((key) => h.option.key(key.id).attr("value", key.id).children(labelFor(key))),
 			),
 		h.div.children(
-			keyAction ??
-				h.a
-					.attrs({
-						href: "/vaults#provider-credentials",
-						target: "_blank",
-						rel: "noopener",
-						...sx(ui.link),
-					})
-					.children("Manage provider keys (new tab)"),
+			keyAction,
 			Button(h, { type: "button", size: "sm", variant: "ghost" })
 				.disabled(waiting)
 				.on("click", refresh)
