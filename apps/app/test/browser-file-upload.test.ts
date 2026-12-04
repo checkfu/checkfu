@@ -892,7 +892,7 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
-	"uploads source files in Chrome and retries a task session with both original file identities",
+	"chooses source files with the keyboard and retries a task session with both original file identities",
 	{ timeout: 75_000, tags: ["acceptance", "browser-file-upload"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to the Chrome executable for this verification.")
@@ -969,7 +969,7 @@ it.skipIf(!required && !chrome)(
 							)
 							await owner.waitForPending(await owner.environments.create({ name: "Workspace" }))
 							await withDashboard(interrupted, (origin) =>
-								withChrome(chrome, async ({ send, evaluate }) => {
+								withChrome(chrome, async ({ send, evaluate, onEvent }) => {
 									const contains = (value: string) =>
 										until(
 											() =>
@@ -997,16 +997,54 @@ it.skipIf(!required && !chrome)(
 									const task = "Review sum.ts.\n  Keep both attached files unchanged. Café 🧪\n"
 									await evaluate("document.querySelector('textarea').focus()")
 									await send("Input.insertText", { text: task })
+									const pressKey = async (
+										key: string,
+										code: string,
+										windowsVirtualKeyCode: number,
+									) => {
+										const event = { key, code, windowsVirtualKeyCode }
+										await send("Input.dispatchKeyEvent", { ...event, type: "keyDown" })
+										await send("Input.dispatchKeyEvent", { ...event, type: "keyUp" })
+									}
+									let opened: number | undefined
+									onEvent("Page.fileChooserOpened", (event) => {
+										if (
+											typeof event === "object" &&
+											event !== null &&
+											"mode" in event &&
+											event.mode === "selectSingle" &&
+											"backendNodeId" in event &&
+											typeof event.backendNodeId === "number"
+										) {
+											opened = event.backendNodeId
+										}
+									})
+									await send("Page.setInterceptFileChooserDialog", { enabled: true })
 									for (const input of inputs) {
-										const document = await send("DOM.getDocument")
-										assert.ok(document?.root)
-										const field = await send("DOM.querySelector", {
-											nodeId: document.root.nodeId,
-											selector: "input[type=file]",
-										})
-										assert.ok(field?.nodeId)
+										await until(async () => {
+											if (
+												await evaluate<boolean>(
+													`document.activeElement?.matches('input[type="file"]:focus-visible')`,
+												)
+											) {
+												return true
+											}
+											await pressKey("Tab", "Tab", 9)
+											return false
+										}, "keyboard focus on the attachment chooser")
+										expect(
+											await evaluate<number>(
+												`parseFloat(getComputedStyle(document.activeElement).outlineWidth)`,
+											),
+										).toBeGreaterThan(0)
+										opened = undefined
+										await pressKey(" ", "Space", 32)
+										const backendNodeId = await until(
+											() => opened,
+											"the native single-file chooser",
+										)
 										await send("DOM.setFileInputFiles", {
-											nodeId: field.nodeId,
+											backendNodeId,
 											files: [join(directory, input.folder, input.name)],
 										})
 										if (input === inputs[0]) {
@@ -1021,6 +1059,7 @@ it.skipIf(!required && !chrome)(
 										}
 										await contains(input.name + " · read-only")
 									}
+									await send("Page.setInterceptFileChooserDialog", { enabled: false })
 									await contains("Choose File paths that are neither equal nor inside one another.")
 									expect(
 										await evaluate<boolean>(
