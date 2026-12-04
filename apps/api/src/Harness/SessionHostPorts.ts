@@ -1,11 +1,27 @@
 import type { AlternateSessionOptions, HarnessWorkspace } from "@checkfu/cloudflare-harnesses"
 import type { durableSessionMcp } from "@checkfu/cloudflare-harnesses/mcp"
+import type { WorkspaceRuntimeLoader } from "@cloudflare/computer"
 import * as Effect from "effect/Effect"
 import { workspaceToolDeclarations } from "../Workspace/WorkspaceTools.ts"
 import type { SessionHostShape } from "./SessionHost.ts"
 
 type Run = typeof Effect.runPromise
 type McpOptions = Parameters<typeof durableSessionMcp>
+
+export const CODEMODE_LOADER = "CODEMODE_LOADER"
+
+const isWorkspaceLoader = (value: unknown): value is WorkspaceRuntimeLoader =>
+	typeof value === "object" && value !== null && "load" in value && typeof value.load === "function"
+
+export const workspaceScriptLoader = (env: unknown): WorkspaceRuntimeLoader => {
+	if (typeof env === "object" && env !== null && CODEMODE_LOADER in env) {
+		const binding = env[CODEMODE_LOADER]
+		if (isWorkspaceLoader(binding)) {
+			return binding
+		}
+	}
+	throw new Error("The Code Mode Worker Loader is unavailable.")
+}
 
 export const workspaceOver =
 	(

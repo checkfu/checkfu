@@ -1,5 +1,4 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import type { WorkspaceRuntimeLoader } from "@cloudflare/computer"
 import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
@@ -18,24 +17,14 @@ import { SessionHostWorker } from "./SessionHost.ts"
 import { localDevBaseUrl, OPENROUTER_BASE_URL_ENV } from "../Pi/PiModels.ts"
 import { loadEnvProviderConfig } from "../Pi/PiProviderRuntime.ts"
 import { optionalSecret } from "../Secrets.ts"
-import { mcpOver, workspaceOver } from "./SessionHostPorts.ts"
+import {
+	CODEMODE_LOADER,
+	mcpOver,
+	workspaceOver,
+	workspaceScriptLoader,
+} from "./SessionHostPorts.ts"
 import { customHarnessRegistration } from "./CustomHarnessDeployment.ts"
 import { NativeHarnessMachine } from "./Native/NativeContainer.ts"
-
-const CODEMODE_LOADER = "CODEMODE_LOADER"
-
-const isWorkspaceLoader = (value: unknown): value is WorkspaceRuntimeLoader =>
-	typeof value === "object" && value !== null && "load" in value && typeof value.load === "function"
-
-const workspaceScriptLoader = (env: unknown): WorkspaceRuntimeLoader => {
-	if (typeof env === "object" && env !== null && CODEMODE_LOADER in env) {
-		const binding = env[CODEMODE_LOADER]
-		if (isWorkspaceLoader(binding)) {
-			return binding
-		}
-	}
-	throw new Error("The Code Mode Worker Loader is unavailable.")
-}
 
 export type DurableHarnessSessionShape = HarnessSession
 
