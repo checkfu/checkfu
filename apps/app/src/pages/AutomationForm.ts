@@ -145,7 +145,7 @@ const Events = UiSchema.TaggedEnum({ Closed: {}, Saved: { id: Schema.String } })
 const Props = Schema.Struct({
 	initial: Schema.NullOr(Automation),
 	seed: Schema.NullOr(ScheduleSeed),
-	artifactSetup: Schema.optionalKey(Schema.Struct({ mount: ResourceRow, href: Schema.String })),
+	mountSetup: Schema.optionalKey(Schema.Struct({ mount: ResourceRow, href: Schema.String })),
 	source: Schema.optionalKey(Schema.String),
 })
 const Model = Schema.Struct({
@@ -333,17 +333,17 @@ export const AutomationForm = Html.component({
 				props.initial !== null
 					? draftOf(props.initial)
 					: (props.seed?.draft ?? emptyDraft(localTimezone()))
-			const artifact = props.artifactSetup
+			const mounted = props.mountSetup
 			return {
 				base: props.initial,
 				scheduled:
 					props.source === undefined &&
 					(props.initial === null ? props.seed !== null : props.initial.schedule !== null),
 				draft:
-					artifact === undefined
+					mounted === undefined
 						? draft
-						: { ...draft, context: { ...draft.context, resources: [artifact.mount] } },
-				contextOpen: props.initial !== null || artifact !== undefined,
+						: { ...draft, context: { ...draft.context, resources: [mounted.mount] } },
+				contextOpen: props.initial !== null || mounted !== undefined,
 				choosingFile: false,
 				uploadBlocked: false,
 				pending: false,
@@ -558,7 +558,7 @@ export const AutomationForm = Html.component({
 					const path =
 						$.props.source !== undefined
 							? newEventAutomationHref($.props.source)
-							: ($.props.artifactSetup?.href ??
+							: ($.props.mountSetup?.href ??
 								hrefWith("/automations/new", { from_session: $.props.seed?.sessionId }))
 					return $.evolve({ pending: false, attempt: null, recovery: null }).run(
 						Navigate.make({ href: hrefWith("/sign-in", signInSearch(path)), replace: true }),

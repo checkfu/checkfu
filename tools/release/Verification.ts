@@ -921,7 +921,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: features["automation-scheduled-context"].promise,
 		surfaces: ["ui"],
 		boundary:
-			"Chrome fills the schedule, uploads source and selects the memory store and credential. Native alarms admit a run. The Chrome user refreshes Runs in place and follows the new row to its completed transcript. Independent reads confirm exact source bytes and stored memory; the MCP server confirms the call.",
+			"Chrome opens Automation setup from the selected saved File, fills the schedule, and selects the memory store and credential. Native alarms admit a run. The Chrome user refreshes Runs in place and follows the new row to its completed transcript. Independent reads confirm exact source bytes and stored memory; the MCP server confirms the call.",
 	},
 	{
 		id: "automation-context-reuse",
