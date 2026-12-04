@@ -8,24 +8,30 @@ const isRunHistoryFilter = Schema.is(RunHistoryFilter)
 export const readRunHistoryFilter = (raw: string | undefined): RunHistoryStatus =>
 	isRunHistoryFilter(raw) ? raw : "all"
 
-const historySearch = (filter: RunHistoryStatus) => ({
+const historySearch = (filter: RunHistoryStatus, page?: string) => ({
 	runs: filter === "all" ? undefined : filter,
+	page,
 })
 
-export const automationPath = (id: string, filter: RunHistoryStatus = "all") =>
-	hrefWith(`/automations/${encodeURIComponent(id)}`, historySearch(filter))
+export const automationPath = (id: string, filter: RunHistoryStatus = "all", page?: string) =>
+	hrefWith(`/automations/${encodeURIComponent(id)}`, historySearch(filter, page))
 
-export const automationRunPath = (id: string, run: number, filter: RunHistoryStatus = "all") =>
-	hrefWith(`${automationPath(id)}/runs/${run}`, historySearch(filter))
+export const automationRunPath = (
+	id: string,
+	run: number,
+	filter: RunHistoryStatus = "all",
+	page?: string,
+) => hrefWith(`${automationPath(id)}/runs/${run}`, historySearch(filter, page))
 
 export const automationRunSessionPath = (
 	session: string,
 	automation: string,
 	run: number,
 	filter: RunHistoryStatus = "all",
+	page?: string,
 ) =>
 	hrefWith(`/sessions/${encodeURIComponent(session)}`, {
-		from: automationRunPath(automation, run, filter),
+		from: automationRunPath(automation, run, filter, page),
 	})
 
 export const readAutomationRunNumber = (raw: string): number | undefined => {

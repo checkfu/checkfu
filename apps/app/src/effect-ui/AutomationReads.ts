@@ -9,7 +9,11 @@ import { CollectionError, collectionError } from "./Collection.ts"
 const Id = Schema.Struct({ id: Schema.String })
 const RunScope = Schema.optionalKey(Schema.String)
 type RunReadFailure = { readonly error: typeof CollectionError.Type; readonly retryable: boolean }
-const RunHistory = Schema.Struct({ ...Id.fields, filter: RunHistoryFilter })
+const RunHistory = Schema.Struct({
+	...Id.fields,
+	filter: RunHistoryFilter,
+	page: Schema.optionalKey(Schema.String),
+})
 const FirstTurn = Schema.Struct({
 	event_seq: Schema.Int,
 	status: Schema.Literals([
@@ -126,10 +130,10 @@ export class ListAutomationRuns extends Query.InfiniteService<ListAutomationRuns
 		staleTime: 0,
 	},
 ) {
-	static readonly layer = this.toLayer(({ id, filter }, cursor) =>
+	static readonly layer = this.toLayer(({ id, filter, page: firstPage }, cursor) =>
 		Effect.tryPromise({
 			try: async (signal) => {
-				const page = Option.getOrUndefined(cursor)
+				const page = Option.getOrUndefined(cursor) ?? firstPage
 				const paging = { limit: 20, ...(page === undefined ? {} : { page }) }
 				const response = await (filter === "all"
 					? apiRequest("automations.runs.list", {
@@ -148,14 +152,19 @@ export class ListAutomationRuns extends Query.InfiniteService<ListAutomationRuns
 	)
 }
 
-export const automationRunHistoryEntries = (id: string) =>
-	RunHistoryFilter.literals.map((filter) => ListAutomationRuns.entry({ id, filter }))
+export const automationRunHistoryEntries = (id: string, current?: typeof RunHistory.Type) => [
+	...RunHistoryFilter.literals.map((filter) => ListAutomationRuns.entry({ id, filter })),
+	...(current?.page === undefined ? [] : [ListAutomationRuns.entry(current)]),
+]
 
 export class ReloadAutomation extends Command.Service<ReloadAutomation>()(
 	"dashboard/ReloadAutomation",
 	{
-		args: Id,
-		invalidates: ({ id }) => [GetAutomation.entry({ id }), ...automationRunHistoryEntries(id)],
+		args: RunHistory,
+		invalidates: (history) => [
+			GetAutomation.entry({ id: history.id }),
+			...automationRunHistoryEntries(history.id, history),
+		],
 	},
 ) {
 	static readonly layer = this.toLayer(() => Effect.void)
@@ -164,9 +173,9 @@ export class ReloadAutomation extends Command.Service<ReloadAutomation>()(
 export class ReloadAutomationRuns extends Command.Service<ReloadAutomationRuns>()(
 	"dashboard/ReloadAutomationRuns",
 	{
-		args: { ...Id.fields, run: Schema.optionalKey(Schema.Finite), scope: RunScope },
-		invalidates: ({ id, run, scope }) => [
-			...automationRunHistoryEntries(id),
+		args: { ...RunHistory.fields, run: Schema.optionalKey(Schema.Finite), scope: RunScope },
+		invalidates: ({ id, run, scope, ...history }) => [
+			...automationRunHistoryEntries(id, { id, ...history }),
 			...(run === undefined
 				? []
 				: [GetAutomationRun.entry({ id, run, ...(scope === undefined ? {} : { scope }) })]),
