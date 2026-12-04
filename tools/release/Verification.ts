@@ -1662,6 +1662,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Only the dashboard has a browser file picker; API and installed clients have separate file-transfer coverage",
 	},
 	{
+		id: "browser-artifact-removal",
+		group: "browser",
+		file: suite.browserArtifactFiles,
+		promise: "Review the full scope of Artifact removal and cancel from the keyboard",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome cancels unpublishing and deletion, restores focus, and keeps the pinned preview. Independent SDK reads verify the publication and document survive cancellation, then verify both versions and the document are unavailable after the confirmed deletion.",
+		notApplicable: "The confirmation, keyboard recovery, and pinned preview are dashboard behavior",
+	},
+	{
 		id: "browser-artifact-first-upload",
 		group: "browser",
 		file: suite.browserArtifactFiles,

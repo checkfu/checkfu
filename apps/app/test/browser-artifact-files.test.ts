@@ -15,6 +15,162 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
+	"cancels Artifact removal with the keyboard and confirms its full scope from an older version",
+	{ timeout: 80_000, tags: ["acceptance", "browser-artifact-removal"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const owner = new Checkfu({
+						baseUrl: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const artifact = await owner.waitForPending(
+							await owner.artifacts.create({
+								name: "Reading group notes",
+								files: [{ path: "notes.txt", content: "The original reading list." }],
+							}),
+						)
+						await owner.waitForPending(
+							await owner.artifacts.versions.create(artifact.id, {
+								version: 1,
+								files: [{ path: "notes.txt", content: "The revised reading list." }],
+							}),
+						)
+						const document = await owner.artifacts.data.put(artifact.id, "notes", "count", {
+							data: { books: 2 },
+						})
+						const published = await owner.artifacts.publish(artifact.id, { version: 1 })
+						const page = `/artifacts/${artifact.id}?version=1&path=notes.txt`
+						const writes: Array<{ path: string; status: number }> = []
+						await withDashboard(
+							async (input, init) => {
+								const request = new Request(input, init)
+								const response = await apiFetch(request)
+								const path = new URL(request.url).pathname
+								if (
+									request.method === "DELETE" &&
+									path.startsWith(`/v1/artifacts/${artifact.id}`)
+								) {
+									writes.push({ path, status: response.status })
+								}
+								return response
+							},
+							(origin) =>
+								withChrome(chrome, async (browser) => {
+									const { send, evaluate } = browser
+									await send("Emulation.setDeviceMetricsOverride", {
+										width: 390,
+										height: 844,
+										deviceScaleFactor: 1,
+										mobile: false,
+									})
+									const click = (label: string) =>
+										until(
+											() =>
+												evaluate<boolean>(`[...document.querySelectorAll('main button')].some(button => {
+											if (button.disabled || button.textContent.trim() !== ${JSON.stringify(label)}) return false
+											button.click()
+											return true
+										})`),
+											label,
+										)
+									const review = (text: string) =>
+										until(
+											() =>
+												evaluate<boolean>(
+													`[...document.querySelectorAll('main [role=group]')].some(panel => panel.textContent.includes(${JSON.stringify(text)}))`,
+												),
+											text,
+										)
+									const focus = (label: string) =>
+										until(
+											() =>
+												evaluate<boolean>(
+													`document.activeElement?.tagName === 'BUTTON' && document.activeElement.textContent.trim() === ${JSON.stringify(label)}`,
+												),
+											`focus on ${label}`,
+										)
+									const cancelWithEscape = async (trigger: string) => {
+										await focus("Cancel")
+										await send("Input.dispatchKeyEvent", {
+											type: "keyDown",
+											key: "Escape",
+											code: "Escape",
+										})
+										await send("Input.dispatchKeyEvent", {
+											type: "keyUp",
+											key: "Escape",
+											code: "Escape",
+										})
+										await focus(trigger)
+										assert.equal(
+											await evaluate<string>("location.pathname + location.search"),
+											page,
+										)
+										expect(writes).toEqual([])
+									}
+									await send("Page.navigate", { url: origin + page })
+									await enterDashboardKey(browser, TEST_API_KEY)
+									await click("Sign in")
+									await until(
+										() =>
+											evaluate<boolean>(
+												`document.querySelector('[aria-label="File preview"] pre')?.textContent === 'The original reading list.'`,
+											),
+										"the older version preview",
+									)
+									await click("Unpublish")
+									await review(`Unpublish ${artifact.name}?`)
+									await cancelWithEscape("Unpublish")
+									expect((await owner.artifacts.retrieve(artifact.id)).publication).toEqual(
+										published.publication,
+									)
+
+									await click("Delete")
+									await review("every version of its files")
+									await cancelWithEscape("Delete")
+									expect(
+										await owner.artifacts.data.retrieve(artifact.id, "notes", "count"),
+									).toEqual(document)
+									expect((await owner.artifacts.retrieve(artifact.id)).version).toBe(2)
+
+									await click("Delete")
+									await review("The latest version is v2.")
+									await review("currently has 1 document")
+									await click("Delete artifact")
+									await until(
+										() =>
+											evaluate<boolean>(
+												`location.pathname === '/artifacts' && document.querySelector('main h1')?.textContent === 'Artifacts'`,
+											),
+										"return to Artifacts",
+									)
+									expect(writes).toEqual([{ path: `/v1/artifacts/${artifact.id}`, status: 200 }])
+									for (const version of [1, 2]) {
+										await expect(
+											owner.artifacts.versions.file(artifact.id, version, { file: "notes.txt" }),
+										).rejects.toMatchObject({ status: 404 })
+									}
+									await expect(
+										owner.artifacts.data.retrieve(artifact.id, "notes", "count"),
+									).rejects.toMatchObject({ status: 404 })
+								}),
+						)
+					} finally {
+						await owner.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
 	"uploads the first File inside Artifact setup and creates a private copy of the same bytes after retry",
 	{ timeout: 80_000, tags: ["acceptance", "browser-artifact-first-upload"] },
 	async () => {
