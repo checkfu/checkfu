@@ -819,6 +819,7 @@ it.skipIf(!required && !chrome)(
 			const filteredRun = `${path}?runs=started`
 			let statusReads = 0
 			let resultReads = 0
+			let repeatedStarts = 0
 			let firstRunResponse: Response | undefined
 			let returnFirstRunResponse = false
 			let replyReadUnavailable = false
@@ -827,6 +828,9 @@ it.skipIf(!required && !chrome)(
 			const forward: typeof fetch = async (input, init) => {
 				const request = new Request(input, init)
 				const { pathname, search, searchParams } = new URL(request.url)
+				if (pathname === `/v1/automations/${automation.id}/run` && request.method === "POST") {
+					repeatedStarts += 1
+				}
 				if (pathname === `/v1/sessions/${session}/events` && searchParams.get("limit") === "1") {
 					const types = searchParams.getAll("types")
 					if (types.includes("session.status_running")) {
@@ -850,6 +854,17 @@ it.skipIf(!required && !chrome)(
 				}
 				if (pathname === `/v1${path}` && request.method === "GET") {
 					resultReads += 1
+					if (resultReads === 1) {
+						return Response.json(
+							{
+								error: {
+									type: "upstream_error",
+									message: `Automation run ${run.id} is still starting.`,
+								},
+							},
+							{ status: 503 },
+						)
+					}
 					if (returnFirstRunResponse && firstRunResponse !== undefined) {
 						returnFirstRunResponse = false
 						return firstRunResponse.clone()
@@ -895,6 +910,8 @@ it.skipIf(!required && !chrome)(
 						await evaluate("document.querySelector('button[type=submit]').click()")
 						await seeStatus("Running")
 						await seeResult("Running")
+						expect(resultReads).toBeGreaterThanOrEqual(2)
+						expect(repeatedStarts).toBe(0)
 						firstRunResponse = await fetch(`${fixture.baseUrl}/v1${path}`, {
 							headers: { authorization: `Bearer ${WORKERD_API_KEY}` },
 						})
