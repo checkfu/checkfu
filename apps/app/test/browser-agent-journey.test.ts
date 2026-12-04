@@ -1894,6 +1894,12 @@ it.skipIf(!required && !chrome)(
 									environment_id: beforeRepin.environment_id,
 								})
 								await click("button", "Archive")
+								await view(
+									automationPath,
+									`Archive ${repinned.name} (revision ${repinned.revision})?`,
+								)
+								expect(await other.automations.retrieve(automation.id)).toEqual(repinned)
+								await click("button", "Archive automation")
 								await view(automationPath, "Archived")
 								expect(await other.automations.retrieve(automation.id)).toMatchObject({
 									status: "archived",
