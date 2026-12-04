@@ -846,7 +846,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		notApplicable: "This journey drives the dashboard workflow editor and run trace",
 		boundary:
-			"Chrome builds conditions from scalar and nested sample data, distinguishes text from boolean values, and checks a numeric threshold. Previews take both branches without writing a run or Session. Cancel offers to keep or discard edited workflow drafts. The dashboard follows an approval replay through a transient running state. Independent SDK reads verify the saved boolean condition, replay input and lineage, and cancellation of both runs.",
+			"Chrome builds conditions from scalar and nested sample data, distinguishes text from boolean values, and checks a numeric threshold. Previews take both branches without writing a run or Session. Cancel offers to keep or discard edited workflow drafts. The Dashboard recovers an approval after its response is lost and follows the replay through a transient running state. Independent SDK reads verify the saved boolean condition, replay input and lineage, and cancellation of both runs.",
 	},
 	{
 		id: "browser-workflow-approvals",
@@ -857,7 +857,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		notApplicable: "The dashboard owns inbox navigation, focus, and approval feedback",
 		boundary:
-			"Chrome reviews the exact run, returns to two waiting approvals, and uses the keyboard to approve one. Focus moves to the receipt link and Enter opens the saved result and path. A recorded HTTP call and independent SDK reads confirm the selected run, its answer, and the other waiting run.",
+			"Chrome reviews the exact run, returns to two waiting approvals, and uses the keyboard to approve one. Focus moves to the receipt link and Enter opens the saved result and path. A recorded HTTP call and independent SDK reads confirm the selected run and the other waiting run. If the approval response is lost, the inbox reads the recorded outcome for that visit and preserves errors for conflicting decisions.",
 	},
 	{
 		id: "automation-workflow-operators",

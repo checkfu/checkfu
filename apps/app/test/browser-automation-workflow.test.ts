@@ -66,6 +66,7 @@ it.skipIf(!required && !chrome)(
 					const replayReads = Promise.withResolvers<void>()
 					let bypassReceipt: { readonly id: string; readonly run: number } | undefined
 					let followedApproval: { automation: string; run: string } | undefined
+					let approvalPosts = 0
 					let approvalAccepted = false
 					let runningRead = false
 					const dashboardFetch: typeof fetch = async (input, init) => {
@@ -80,6 +81,13 @@ it.skipIf(!required && !chrome)(
 						) {
 							await replayReads.promise
 						}
+						const followedApprovalPost =
+							request.method === "POST" &&
+							followedApproval !== undefined &&
+							pathname === `/v1/automation_runs/${followedApproval.run}/approval`
+						if (followedApprovalPost) {
+							approvalPosts += 1
+						}
 						const response = await apiFetch(request)
 						if (
 							request.method === "POST" &&
@@ -93,11 +101,16 @@ it.skipIf(!required && !chrome)(
 						if (follow === undefined || !response.ok) {
 							return response
 						}
-						if (
-							request.method === "POST" &&
-							pathname === `/v1/automation_runs/${follow.run}/approval`
-						) {
+						if (followedApprovalPost) {
+							await until(async () => {
+								const run = await client.automationRuns.retrieve(follow.run)
+								return run.steps.some(({ node, exit }) => node === "review" && exit === "approved")
+							}, "the independently committed overview approval")
 							approvalAccepted = true
+							return Response.json(
+								{ error: { message: "The approval response was lost." } },
+								{ status: 503 },
+							)
 						}
 						if (
 							request.method !== "GET" ||
@@ -695,6 +708,7 @@ it.skipIf(!required && !chrome)(
 									`),
 								"the replay result after its approval first appeared to be running",
 							)
+							expect(approvalPosts).toBe(1)
 							expect(runningRead).toBe(true)
 							await until(
 								() =>

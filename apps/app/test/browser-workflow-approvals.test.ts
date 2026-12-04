@@ -10,10 +10,10 @@ import { withDashboard } from "./helpers/Dashboard.ts"
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
-it.skipIf(!required && !chrome)(
-	"approves one run with the keyboard and opens that run from the narrow inbox",
+it.skipIf(!required && !chrome).each(["received", "lost", "conflicting"] as const)(
+	"approves one run from the narrow keyboard inbox with its reply %s",
 	{ timeout: 90_000, tags: ["acceptance", "browser-workflow-approvals"] },
-	async () => {
+	async (reply) => {
 		assert.ok(chrome, "Set CHROME_PATH to verify workflow approvals in Chrome")
 		await Effect.runPromise(
 			Effect.scoped(
@@ -81,12 +81,39 @@ it.skipIf(!required && !chrome)(
 							const { visit } = waiting.wait
 							const path = `/automations/${automation.id}/runs/${target.run}`
 							const inbox = "/automations/approvals"
+							const runResource = `/v1/automation_runs/${target.id}`
 							const answers: Array<{ path: string; body: unknown }> = []
+							const recoveryReads: Array<string> = []
+							let lostReply = false
 							const forward: typeof fetch = async (input, init) => {
 								const request = new Request(input, init)
 								const { pathname } = new URL(request.url)
-								if (request.method === "POST" && pathname.endsWith("/approval")) {
+								if (request.method === "POST" && pathname === `${runResource}/approval`) {
 									answers.push({ path: pathname, body: await request.clone().json() })
+									const outcome = reply === "conflicting" ? "declined" : "approved"
+									if (reply === "conflicting") {
+										await sdk.automationRuns.resolveApproval(target.id, {
+											node: "review",
+											resolution: outcome,
+										})
+									} else {
+										const response = await apiFetch(request)
+										if (reply === "received" || !response.ok) {
+											return response
+										}
+									}
+									await until(async () => {
+										const run = await sdk.automationRuns.retrieve(target.id)
+										return run.steps.some(({ node, exit }) => node === "review" && exit === outcome)
+									}, `the committed ${outcome} outcome before losing the response`)
+									lostReply = true
+									return Response.json(
+										{ error: { message: "The approval response was lost." } },
+										{ status: 503 },
+									)
+								}
+								if (lostReply && request.method === "GET" && pathname === runResource) {
+									recoveryReads.push(pathname)
 								}
 								return apiFetch(request)
 							}
@@ -150,6 +177,37 @@ it.skipIf(!required && !chrome)(
 							document.activeElement.closest('tr')?.querySelector('a')?.textContent.trim().endsWith('#${target.run}')`)
 										await key("Enter")
 										const notice = '[aria-label="Approval recorded"]'
+										const expectedAnswers = [
+											{
+												path: `${runResource}/approval`,
+												body: {
+													node: "review",
+													resolution: "approved",
+													...(visit === undefined ? {} : { visit }),
+												},
+											},
+										]
+										if (reply === "conflicting") {
+											await until(
+												() =>
+													evaluate<boolean>(
+														`document.querySelector('main [role="alert"]')?.textContent.includes('The approval response was lost.')`,
+													),
+												"the reported failure for a conflicting outcome",
+												6000,
+											)
+											expect(answers).toEqual(expectedAnswers)
+											expect(recoveryReads).toEqual([runResource])
+											expect(
+												await evaluate(
+													`document.querySelector(${JSON.stringify(`${notice} a`)}) === null`,
+												),
+											).toBe(true)
+											expect(await sdk.automationRuns.retrieve(target.id)).toMatchObject({
+												steps: [{ node: "review", exit: "declined" }],
+											})
+											return
+										}
 										await until(
 											() =>
 												evaluate<boolean>(`(() => {
@@ -159,17 +217,10 @@ it.skipIf(!required && !chrome)(
 								document.activeElement === link && document.scrollingElement.scrollWidth <= innerWidth;
 						})()`),
 											"the accessible approval confirmation and exact focused run link",
+											6000,
 										)
-										expect(answers).toEqual([
-											{
-												path: `/v1/automation_runs/${target.id}/approval`,
-												body: {
-													node: "review",
-													resolution: "approved",
-													...(visit === undefined ? {} : { visit }),
-												},
-											},
-										])
+										expect(answers).toEqual(expectedAnswers)
+										expect(recoveryReads).toEqual(reply === "received" ? [] : [runResource])
 										const approved = await until(async () => {
 											const run = await sdk.automationRuns.retrieve(target.id)
 											return run.status === "succeeded" ? run : undefined
