@@ -19,7 +19,7 @@ import {
 	routeLink,
 } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
-import { readSchedulePreset } from "../automation-labels.ts"
+import { readSchedulePreset } from "../automation-schedule-preset.ts"
 import { mcpConnector } from "../mcp-connectors.ts"
 import { signInSearch } from "../return-to.ts"
 

@@ -12,6 +12,129 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
+	"checks the only Environment before creating an Automation and retries without losing the draft",
+	{ timeout: 45_000, tags: ["acceptance", "browser-automation-default-environment"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch, apiRequests } = yield* makeTestServer.pipe(
+					Effect.provideService(IsSupportedAgentModel, () => true),
+				)
+				yield* Effect.promise(async () => {
+					const owner = new Checkfu({
+						baseUrl: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					const firstRead = Promise.withResolvers<void>()
+					try {
+						const agent = await owner.waitForPending(
+							await owner.agents.create({ name: "Reading assistant", model: "test-model" }),
+						)
+						const environment = await owner.waitForPending(
+							await owner.environments.create({ name: "Reading room" }),
+						)
+						const name = "Weekly notes"
+						const task = "Summarize the reading notes."
+						const problem = "Environment temporarily unavailable."
+						let reads = 0
+						const dashboardFetch: typeof fetch = async (input, init) => {
+							const request = new Request(input, init)
+							if (
+								request.method === "GET" &&
+								new URL(request.url).pathname === `/v1/environments/${environment.id}`
+							) {
+								reads += 1
+								if (reads === 1) {
+									await firstRead.promise
+									return Response.json(
+										{ error: { type: "service_unavailable_error", message: problem } },
+										{ status: 503 },
+									)
+								}
+							}
+							return apiFetch(request)
+						}
+						const creates = () =>
+							apiRequests.filter(
+								({ method, url }) =>
+									method === "POST" && new URL(url).pathname === "/v1/automations",
+							)
+						await withDashboard(dashboardFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { send, evaluate } = browser
+								const { click, fill, text } = connectionControls(browser)
+								const canCreate = () =>
+									evaluate<boolean>(`[...document.querySelectorAll('main button')].some(
+										button => button.textContent.trim() === 'Create automation' && !button.disabled)`)
+								await send("Emulation.setDeviceMetricsOverride", {
+									width: 390,
+									height: 844,
+									deviceScaleFactor: 1,
+									mobile: false,
+								})
+								await send("Page.navigate", { url: origin + "/automations/new" })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await fill("#automation-name", name)
+								await fill("#automation-message", task)
+								await until(
+									() =>
+										evaluate(
+											`document.querySelector('#workspace-environment')?.value === ${JSON.stringify(environment.id)}`,
+										),
+									"the only Environment to be selected",
+								)
+								await until(
+									() => reads > 0 || canCreate(),
+									"the Environment read or an enabled Create action",
+								)
+								expect(reads, "Verify the default before enabling Create").toBe(1)
+								expect(
+									await evaluate(
+										"document.querySelector('#workspace-environment').getAttribute('aria-busy')",
+									),
+								).toBe("true")
+								expect(await canCreate()).toBe(false)
+								await text("Checking environment…")
+								expect(
+									await evaluate<number>("document.documentElement.scrollWidth"),
+								).toBeLessThanOrEqual(390)
+								firstRead.resolve()
+								await text(problem)
+								expect(await canCreate()).toBe(false)
+								expect(creates()).toHaveLength(0)
+								await click("Retry selected environment")
+								await until(canCreate, "the verified Environment enables Create")
+								expect(reads).toBe(2)
+								await click("Create automation")
+								const saved = await until(
+									async () =>
+										(await owner.automations.list()).data.find((row) => row.name === name),
+									"the recovered Automation",
+								)
+								expect(creates()).toHaveLength(1)
+								expect(await owner.automations.retrieve(saved.id)).toMatchObject({
+									agent: { id: agent.id, version: agent.version },
+									environment_id: environment.id,
+									initial_events: [
+										{ type: "user.message", content: [{ type: "text", text: task }] },
+									],
+								})
+							}),
+						)
+					} finally {
+						firstRead.resolve()
+						await owner.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
 	"defaults to on demand, previews an explicit schedule, and follows an on-demand run",
 	{ timeout: 75_000, tags: ["acceptance", "browser-automation-preview"] },
 	async () => {
@@ -270,7 +393,7 @@ it.skipIf(!required && !chrome)(
 								)
 								expect(
 									await evaluate<boolean>(
-										'document.body.innerText.includes("To set seconds, add one value at the start")',
+										'document.body.innerText.includes("six with seconds first")',
 									),
 								).toBe(true)
 								await fill("Schedule", "30 0 9 * * *")

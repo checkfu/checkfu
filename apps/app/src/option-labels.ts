@@ -27,3 +27,11 @@ export const distinctOptionLabels = (choices: ReadonlyArray<Choice>) => {
 		return described
 	}
 }
+
+export function namedOptions(
+	options: ReadonlyArray<{ readonly id: string; readonly label: string }>,
+) {
+	const choices = options.map(({ id, label }) => ({ id, text: displayText(label) }))
+	const labelFor = distinctOptionLabels(choices)
+	return choices.map((choice) => ({ id: choice.id, label: labelFor(choice) }))
+}

@@ -92,14 +92,12 @@ export const NewAutomation = Html.component({
 					? null
 					: Callout(h, "info", [
 							h.p.children(
-								"Starting from ",
+								"From ",
 								link(`/sessions/${encodeURIComponent(seed.sessionId)}`, seed.title),
 								". Each run starts a new workspace.",
 							),
 							seed.draft.context.forMachine
-								? h.p.children(
-										"Select Vaults for the copied machine bindings and matching MCP credentials.",
-									)
+								? h.p.children("Select Vaults for copied credential bindings.")
 								: null,
 							seed.hasRepositories
 								? h.p.children("Repository credentials are not copied. Use public repositories.")

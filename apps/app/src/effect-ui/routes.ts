@@ -9,7 +9,11 @@ const artifactSetupSearch = {
 	artifact_use: optionalTextKey,
 }
 export type ArtifactSetupSearch = Schema.Struct<typeof artifactSetupSearch>["Type"]
-export const automationMountSearch = { ...artifactSetupSearch, file: optionalTextKey }
+export const automationMountSearch = {
+	file: optionalTextKey,
+	...artifactSetupSearch,
+	memory_store: optionalTextKey,
+}
 const page = optionalText
 const catalogSearch = { page, include_archived: optionalTextKey, name: optionalTextKey }
 const runHistorySearch = { runs: optionalTextKey, page: optionalTextKey }
@@ -22,9 +26,7 @@ export const SessionHistorySearch = Schema.Struct({
 export const NewSessionSearch = Schema.Struct({
 	from_session: optionalTextKey,
 	mcp_accounts: optionalTextKey,
-	file: optionalTextKey,
-	...artifactSetupSearch,
-	memory_store: optionalTextKey,
+	...automationMountSearch,
 	agent: optionalTextKey,
 	agent_version: optionalTextKey,
 	environment: optionalTextKey,

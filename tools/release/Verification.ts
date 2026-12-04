@@ -31,6 +31,7 @@ const suite = {
 	browserSessionArchive: "apps/app/test/browser-session-archive.test.ts",
 	browserEnvironmentArchive: "apps/app/test/browser-environment-archive.test.ts",
 	browserResourceNameSearch: "apps/app/test/browser-resource-name-search.test.ts",
+	browserWorkspaceNamePicker: "apps/app/test/browser-workspace-name-picker.test.ts",
 	browser: "apps/app/test/browser-agent-journey.test.ts",
 	browserAgentProject: "apps/app/test/browser-agent-project.test.ts",
 	browserAgentReauth: "apps/app/test/browser-agent-reauth.test.ts",
@@ -829,6 +830,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"dashboard DOM, production dashboard Worker and HTTP/domain handlers; bounded runtime, not scheduled agent execution",
 	},
 	{
+		id: "browser-automation-default-environment",
+		group: "browser",
+		file: suite.automationPreviewBrowser,
+		promise:
+			"Verify the default Environment before saving a new Automation and preserve the task on retry",
+		surfaces: ["ui"],
+		notApplicable: "The implicit selection and its recovery are dashboard interactions",
+		boundary:
+			"Chrome holds the default Environment's exact read then receives a 503. Create stays disabled with zero writes. Retrying the same Environment lets the original task save exactly once. An independent SDK read verifies the Agent revision, Environment and task.",
+	},
+	{
 		id: "browser-automation-preview",
 		group: "browser",
 		file: suite.automationPreviewBrowser,
@@ -1400,6 +1412,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"The handoff carries a Memory store from its dashboard into user-reviewed Session setup",
 	},
 	{
+		id: "browser-memory-automation-handoff",
+		group: "browser",
+		file: suite.browserMemory,
+		promise: "Start an Automation directly from a Memory store without granting write access",
+		surfaces: ["ui"],
+		boundary:
+			"Phone-width Chrome reviews the Memory mount, saves the Automation, and starts a run. An independent SDK read verifies the exact Agent, Environment, store, access and task. The mounted note retains its bytes and rejects writes. Archiving a store during another save blocks creation until the user replaces the mount, and the recovered draft retains its task.",
+		notApplicable: "This journey verifies the dashboard handoff and draft recovery",
+	},
+	{
 		id: "browser-memory-folders",
 		group: "browser",
 		file: suite.browserMemory,
@@ -1589,6 +1611,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"Phone-width Chrome searches with the keyboard from an older page, checks literal name matches, includes an archived match, clears the query with focus preserved, and opens a linked Agent search. Independent SDK reads check the returned resource IDs and confirm the Environment is outside the unfiltered first page.",
 		notApplicable: "This journey exercises dashboard search, page navigation and keyboard focus",
+	},
+	{
+		id: "browser-workspace-name-picker",
+		group: "browser",
+		file: suite.browserWorkspaceNamePicker,
+		promise: "Find a saved workspace resource while authoring a Session or Automation",
+		surfaces: ["ui"],
+		boundary:
+			"Phone-width Chrome finds Agents and Environments beyond the first 100 rows. Starting a Session waits while the exact Environment read is held. Dismissing an unsuccessful search preserves the existing choice, and scheduling from the Session keeps its historical Agent revision. Independent SDK reads verify the saved Environment, Agent revision and task.",
+		notApplicable:
+			"This journey covers dashboard search and the selected resource review during authoring",
 	},
 	{
 		id: "browser-agent-archive",
