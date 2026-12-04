@@ -253,6 +253,58 @@ it.skipIf(!required && !chrome)(
 										await client.memoryStores.memories.list(store.id, { path_prefix: "/notes/" })
 									).data.map(({ path }) => path),
 								).toEqual([notePath, "/notes/topics/references.md"])
+
+								const folder = "/notes/topics/"
+								const addedPath = `${folder}agenda.md`
+								const contents = "Bring the river maps to the reading group."
+								await fill("memory-folder", "notes/topics")
+								await click("Filter")
+								await until(
+									() =>
+										evaluate<boolean>(`new URLSearchParams(location.search).get('folder') === ${JSON.stringify(folder)} &&
+											document.querySelector('tbody')?.textContent.includes('/notes/topics/references.md') === true`),
+									"the selected nested folder",
+								)
+								expect(await evaluate<string>('document.getElementById("memory-path").value')).toBe(
+									folder,
+								)
+								expect(
+									await evaluate<boolean>(`document.getElementById('memory-path').getAttribute('aria-invalid') !== 'true' &&
+									[...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Add memory' && button.disabled)`),
+								).toBe(true)
+								await evaluate('document.getElementById("memory-path").focus()')
+								await send("Input.dispatchKeyEvent", {
+									type: "keyDown",
+									key: "End",
+									code: "End",
+									windowsVirtualKeyCode: 35,
+								})
+								await send("Input.dispatchKeyEvent", { type: "keyUp", key: "End", code: "End" })
+								await fill("memory-path", "agenda.md")
+								await fill("memory-content", contents)
+								await click("Add memory")
+								await contentIs(contents)
+								const { id: addedId } = await until(async () => {
+									const { data } = await client.memoryStores.memories.list(store.id, {
+										path_prefix: folder,
+									})
+									return data.find(({ path }) => path === addedPath)
+								}, "the new memory listed in the selected folder")
+								expect(
+									await client.memoryStores.memories.retrieve(store.id, addedId),
+								).toMatchObject({
+									path: addedPath,
+									content: contents,
+									version: 1,
+								})
+								expect(await evaluate<string>("location.pathname")).toBe(
+									`/memory-stores/${store.id}/memories/${addedId}`,
+								)
+								await follow(name)
+								await hasText(addedPath)
+								expect(
+									new URLSearchParams(await evaluate<string>("location.search")).get("folder"),
+								).toBe(folder)
 								process.stdout.write(
 									JSON.stringify({ browser, memoryId: saved.id, version: saved.version }) + "\n",
 								)

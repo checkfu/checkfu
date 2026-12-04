@@ -1331,10 +1331,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browserMemory,
 		promise:
-			"Find a Memory beyond the first page by folder and keep the draft while changing the list",
+			"Find a Memory beyond the first page, keep an existing draft, and create a note in the selected folder",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome with production HTTP handlers and the Memory index. The directory excludes a similarly named sibling and includes nested entries. An independent SDK list verifies the result and the breadcrumb restores the filter.",
+			"Chrome with production HTTP handlers and the Memory index. The folder includes nested entries and excludes a similarly named sibling. Chrome keeps an existing draft and uses the folder path for a fresh note. An independent SDK verifies the exact new path and content, and the breadcrumb restores the folder.",
 		notApplicable:
 			"This journey covers the dashboard filter, editor draft, and breadcrumb behavior",
 	},
