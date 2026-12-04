@@ -3,12 +3,39 @@ const failure = () => Response.json({ version: 1, type: "error" })
 const encoder = new TextEncoder()
 const replyLimit = 16_384
 const toolArgumentLimit = 16_384
+const tokenLimit = 100_000_000
 const toolIdentifier = /^[A-Za-z0-9_-]{1,128}$/u
 
 const boundReply = (text) => {
 	const prefix = text.slice(0, replyLimit)
 	const malformed = /\p{Surrogate}/u.exec(prefix)
 	return malformed === null ? prefix : prefix.slice(0, malformed.index)
+}
+
+const isTokenCount = (value) => Number.isSafeInteger(value) && value >= 0 && value <= tokenLimit
+
+const terminalUsage = (usage) => {
+	const prompt = usage?.prompt_tokens
+	const output = usage?.completion_tokens
+	const details = usage?.prompt_tokens_details
+	if (
+		!Number.isSafeInteger(prompt) ||
+		!isTokenCount(output) ||
+		(details !== undefined &&
+			details !== null &&
+			(typeof details !== "object" || Array.isArray(details)))
+	) {
+		return undefined
+	}
+	const cached = details?.cached_tokens ?? 0
+	if (!isTokenCount(cached)) {
+		return undefined
+	}
+	const input = prompt - cached
+	if (!isTokenCount(input)) {
+		return undefined
+	}
+	return { input_tokens: input, output_tokens: output, cache_read_input_tokens: cached }
 }
 
 const authorized = (request, token) => {
@@ -151,6 +178,7 @@ export default {
 				version: 1,
 				type: "reply",
 				text: bounded,
+				usage: terminalUsage(answer?.usage),
 				...(refused ? { stop_reason: "refusal" } : {}),
 				...((reason === "length" && !refused) || bounded !== content ? { truncated: true } : {}),
 			})

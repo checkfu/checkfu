@@ -29,8 +29,8 @@ const result = {
 	is_error: false,
 }
 
-const providerAnswer = (finish_reason, message) =>
-	Response.json({ choices: [{ finish_reason, message }] })
+const providerAnswer = (finish_reason, message, usage) =>
+	Response.json({ choices: [{ finish_reason, message }], usage })
 
 const step = async (tool_results = [], number = 1, signal) => {
 	const response = await worker.fetch(
@@ -72,6 +72,44 @@ const example = (answer) => {
 }
 
 afterEach(() => vi.unstubAllGlobals())
+
+const driverExample = (answer, execute = vi.fn()) => {
+	const { requests } = example(answer)
+	const rows = new Map()
+	const input = {
+		harness: "custom",
+		operationId: "turn:1",
+		turn: 1,
+		provider: "fixture",
+		modelId: "fixture-model",
+		system: null,
+		text: "Read the report.",
+		unpublishedOperationIds: [],
+	}
+	const options = {
+		ctx: {
+			id: { name: "sess_fixture" },
+			storage: {
+				setAlarm: async () => {},
+				sync: async () => {},
+				kv: { get: (key) => rows.get(key), put: (key, value) => rows.set(key, value) },
+			},
+		},
+		first: input,
+		tools: { list: async () => [tool], call: execute },
+		endpoint: "https://harness.example.test/step",
+		token,
+		history: () => [],
+		restoreWorkspace: vi.fn(),
+		send: (url, init) =>
+			worker.fetch(new Request(url, init), {
+				CHECKFU_CUSTOM_HARNESS_TOKEN: token,
+				OPENAI_API_KEY: "fixture-provider-token",
+			}),
+	}
+	const signal = new AbortController().signal
+	return { requests, execute, settle: () => openCustomHarness(options).settle(input, signal) }
+}
 
 it.each([429, 500, 302])(
 	"returns a provider HTTP %i failure while cleanup is pending",
@@ -207,6 +245,33 @@ it("rejects an endpoint reply whose text is not a string", () => {
 	)
 })
 
+const measured = {
+	prompt_tokens: 12,
+	completion_tokens: 3,
+	prompt_tokens_details: { cached_tokens: 2 },
+}
+const counted = { input_tokens: 10, output_tokens: 3, cache_read_input_tokens: 2 }
+
+it.each([
+	["measured", measured, counted],
+	["missing", undefined, { input_tokens: 0, output_tokens: 0 }],
+])(
+	"preserves %s terminal token usage through the driver and replay",
+	async (_label, usage, expected) => {
+		const { requests, execute, settle } = driverExample(() =>
+			providerAnswer("stop", { content: "Done." }, usage),
+		)
+		const settled = await settle()
+		expect(settled).toEqual({
+			ok: true,
+			reply: { thinking: null, text: "Done.", stop_reason: { type: "end_turn" }, ...expected },
+		})
+		expect(await settle()).toEqual(settled)
+		expect(requests).toHaveLength(1)
+		expect(execute).not.toHaveBeenCalled()
+	},
+)
+
 const completedCall = {
 	id: "generated-call",
 	type: "function",
@@ -219,6 +284,92 @@ const completedTool = {
 	name: tool.name,
 	arguments: { section: 7 },
 }
+it("reports only the terminal call's usage after a tool step and replays both exactly once", async () => {
+	const execute = vi.fn(async () => ({
+		kind: "result",
+		result: { content: [{ type: "text", text: "Report read." }], isError: false },
+	}))
+	const { requests, settle } = driverExample(
+		({ messages }) =>
+			messages.at(-1)?.role === "tool"
+				? providerAnswer("stop", { content: "The report is ready." }, measured)
+				: providerAnswer(
+						"tool_calls",
+						{ tool_calls: [completedCall] },
+						{ prompt_tokens: 30, completion_tokens: 6 },
+					),
+		execute,
+	)
+	const settled = await settle()
+	expect(settled).toMatchObject({
+		ok: true,
+		reply: { text: "The report is ready.", stop_reason: { type: "end_turn" }, ...counted },
+	})
+	expect(await settle()).toEqual(settled)
+	expect(requests).toHaveLength(2)
+	expect(requests[1].messages.at(-1)).toMatchObject({
+		role: "tool",
+		tool_call_id: completedCall.id,
+	})
+	expect(execute).toHaveBeenCalledOnce()
+})
+
+it.each([
+	[
+		"zero counts",
+		{ prompt_tokens: 0, completion_tokens: 0 },
+		{ input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0 },
+	],
+	[
+		"missing cache details",
+		{ prompt_tokens: 12, completion_tokens: 3 },
+		{ input_tokens: 12, output_tokens: 3, cache_read_input_tokens: 0 },
+	],
+	[
+		"null cached count",
+		{ ...measured, prompt_tokens_details: { cached_tokens: null } },
+		{ input_tokens: 12, output_tokens: 3, cache_read_input_tokens: 0 },
+	],
+	[
+		"counts at the protocol limit",
+		{
+			prompt_tokens: 200_000_000,
+			completion_tokens: 100_000_000,
+			prompt_tokens_details: { cached_tokens: 100_000_000 },
+		},
+		{ input_tokens: 100_000_000, output_tokens: 100_000_000, cache_read_input_tokens: 100_000_000 },
+	],
+	["missing completion count", { prompt_tokens: 12 }, undefined],
+	["out-of-range uncached input", { ...measured, prompt_tokens: 100_000_003 }, undefined],
+	["out-of-range output", { ...measured, completion_tokens: 100_000_001 }, undefined],
+	[
+		"out-of-range cache reads",
+		{
+			...measured,
+			prompt_tokens: 100_000_001,
+			prompt_tokens_details: { cached_tokens: 100_000_001 },
+		},
+		undefined,
+	],
+	[
+		"cache larger than prompt",
+		{ ...measured, prompt_tokens_details: { cached_tokens: 13 } },
+		undefined,
+	],
+	["fractional input", { ...measured, prompt_tokens: 1.5 }, undefined],
+	["negative output", { ...measured, completion_tokens: -1 }, undefined],
+	["non-integer cache", { ...measured, prompt_tokens_details: { cached_tokens: "2" } }, undefined],
+	["malformed cache details", { ...measured, prompt_tokens_details: [] }, undefined],
+])("keeps terminal replies usable with %s", async (_label, usage, expected) => {
+	const { step } = example(() => providerAnswer("stop", { content: "Done." }, usage))
+	expect(await step()).toEqual({
+		version: 1,
+		type: "reply",
+		text: "Done.",
+		...(expected === undefined ? {} : { usage: expected }),
+	})
+})
+
 const completionError = { version: 1, type: "error" }
 const argsAtLimit = {
 	section: "x".repeat(MAX_CUSTOM_HARNESS_TOOL_ARGUMENT_LENGTH - '{"section":""}'.length),
@@ -254,47 +405,15 @@ it.each([
 ])(
 	"settles the provider %s outcome through the real BYOH driver",
 	async (reason, message, expected) => {
-		const { requests } = example(() => providerAnswer(reason, message))
-		const rows = new Map()
-		const execute = vi.fn()
-		const input = {
-			harness: "custom",
-			operationId: "turn:1",
-			turn: 1,
-			provider: "fixture",
-			modelId: "fixture-model",
-			system: null,
-			text: "Read the report.",
-			unpublishedOperationIds: [],
-		}
-		const options = {
-			ctx: {
-				id: { name: "sess_fixture" },
-				storage: {
-					setAlarm: async () => {},
-					sync: async () => {},
-					kv: { get: (key) => rows.get(key), put: (key, value) => rows.set(key, value) },
-				},
-			},
-			first: input,
-			tools: { list: async () => [tool], call: execute },
-			endpoint: "https://harness.example.test/step",
-			token,
-			history: () => [],
-			restoreWorkspace: vi.fn(),
-			send: (url, init) =>
-				worker.fetch(new Request(url, init), {
-					CHECKFU_CUSTOM_HARNESS_TOKEN: token,
-					OPENAI_API_KEY: "fixture-provider-token",
-				}),
-		}
-		const signal = new AbortController().signal
-		const settled = await openCustomHarness(options).settle(input, signal)
-		expect(settled).toMatchObject({ ok: true, reply: expected })
+		const { requests, execute, settle } = driverExample(() =>
+			providerAnswer(reason, message, measured),
+		)
+		const settled = await settle()
+		expect(settled).toMatchObject({ ok: true, reply: { ...expected, ...counted } })
 		if (expected.stop_reason.type === "refusal") {
 			expect(settled.reply).not.toHaveProperty("truncated")
 		}
-		expect(await openCustomHarness(options).settle(input, signal)).toEqual(settled)
+		expect(await settle()).toEqual(settled)
 		expect(requests).toHaveLength(1)
 		expect(execute).not.toHaveBeenCalled()
 	},
