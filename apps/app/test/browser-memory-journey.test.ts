@@ -21,7 +21,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"opens a memory saved in Chrome and requires a deliberate overwrite after a stale edit",
+	"keeps Memory drafts through sign-in and requires a deliberate overwrite of newer content",
 	{
 		timeout: 100_000,
 		tags: [
@@ -54,6 +54,11 @@ it.skipIf(!required && !chrome)(
 							withChrome(chrome, async (tab, browser) => {
 								const { evaluate, send } = tab
 								const field = "document.querySelector('textarea[aria-label=\"Content\"]')"
+								const creates = () =>
+									apiRequests.filter(
+										({ method, url }) =>
+											method === "POST" && new URL(url).pathname.endsWith("/memories"),
+									)
 								const hasText = (value: string) =>
 									until(
 										() =>
@@ -92,6 +97,30 @@ it.skipIf(!required && !chrome)(
 									)
 									await send("Input.insertText", { text })
 								}
+								const expireSignIn = async () => {
+									const document = await evaluate<[string, number]>(
+										"[location.pathname + location.search, performance.timeOrigin]",
+									)
+									expect(
+										await evaluate<number>(
+											'fetch("/auth/sign-out", { method: "POST" }).then(reply => reply.status)',
+										),
+									).toBe(204)
+									return document
+								}
+								const recover = async (document: [string, number]) => {
+									await until(
+										() =>
+											evaluate<boolean>(`document.activeElement?.getAttribute("name") === "key" ||
+											location.pathname + location.search !== ${JSON.stringify(document[0])}`),
+										"focus in the renewed sign-in form",
+									)
+									expect(
+										await evaluate("[location.pathname + location.search, performance.timeOrigin]"),
+									).toEqual(document)
+									await send("Input.insertText", { text: TEST_API_KEY })
+									await click("Sign in")
+								}
 								await send("Page.navigate", { url: origin + "/memory-stores/new" })
 								await enterDashboardKey(tab, TEST_API_KEY)
 								await click("Sign in")
@@ -108,14 +137,24 @@ it.skipIf(!required && !chrome)(
 											button.textContent.trim() === "Add memory" && button.disabled)
 									`),
 								).toBe(true)
-								expect(
-									apiRequests.filter(
-										({ method, url }) =>
-											method === "POST" && new URL(url).pathname.endsWith("/memories"),
-									),
-								).toHaveLength(0)
+								expect(creates()).toHaveLength(0)
 								await evaluate('document.getElementById("memory-path").select()')
 								await fill("memory-path", notePath)
+								const addDocument = await expireSignIn()
+								await click("Add memory")
+								await recover(addDocument)
+								await until(
+									() => evaluate<boolean>('document.activeElement?.id === "memory-path"'),
+									"focus returned to the new Memory path",
+								)
+								expect(
+									await evaluate<[string, string]>(
+										'[document.getElementById("memory-path").value, document.getElementById("memory-content").value]',
+									),
+								).toEqual([notePath, original])
+								expect(creates().map(({ headers }) => headers.has("authorization"))).toEqual([
+									false,
+								])
 								await click("Add memory")
 								await until(
 									() =>
@@ -125,6 +164,10 @@ it.skipIf(!required && !chrome)(
 									"the saved memory to open",
 								)
 								await contentIs(original)
+								expect(creates().map(({ headers }) => headers.has("authorization"))).toEqual([
+									false,
+									true,
+								])
 								const stores = await client.memoryStores.list()
 								const [store] = stores.data
 								expect(stores.data).toHaveLength(1)
@@ -142,6 +185,9 @@ it.skipIf(!required && !chrome)(
 								await evaluate(`${field}.select()`)
 								await send("Input.insertText", { text: draft })
 								await contentIs(draft)
+								const editDocument = await expireSignIn()
+								await click("Save")
+								await hasText("Sign in to continue")
 								const updated = await client.waitForPending(
 									await client.memoryStores.memories.update(store.id, memory.id, {
 										content: newer,
@@ -149,10 +195,17 @@ it.skipIf(!required && !chrome)(
 									}),
 								)
 								expect(updated).toMatchObject({ id: memory.id, version: 2, content: newer })
-
-								await click("Save")
+								await recover(editDocument)
 								await hasText("This memory was saved as v2 while you were editing v1.")
 								await contentIs(draft)
+								expect(await evaluate<boolean>(`document.activeElement === ${field}`)).toBe(true)
+								expect(
+									await evaluate("[location.pathname + location.search, performance.timeOrigin]"),
+								).toEqual(editDocument)
+								expect(
+									await evaluate<boolean>(`[...document.querySelectorAll("button")].some(button =>
+										button.textContent.trim() === "Save" && button.disabled)`),
+								).toBe(true)
 								expect(await retrieve()).toMatchObject({
 									id: memory.id,
 									version: 2,
@@ -170,6 +223,41 @@ it.skipIf(!required && !chrome)(
 								const saved = await retrieve()
 								expect(saved).toMatchObject({ id: memory.id, path: memory.path, version: 3 })
 								expect(saved.content_sha256).not.toBe(updated.content_sha256)
+								const updates = apiRequests.filter(
+									({ method, url }) =>
+										method === "POST" &&
+										new URL(url).pathname === `/v1/memory_stores/${store.id}/memories/${memory.id}`,
+								)
+								expect(updates.map(({ headers }) => headers.has("authorization"))).toEqual([
+									false,
+									true,
+									true,
+								])
+								expect(await Promise.all(updates.map((request) => request.clone().json()))).toEqual(
+									[
+										{
+											content: draft,
+											precondition: {
+												type: "content_sha256",
+												content_sha256: memory.content_sha256,
+											},
+										},
+										{
+											content: newer,
+											precondition: {
+												type: "content_sha256",
+												content_sha256: memory.content_sha256,
+											},
+										},
+										{
+											content: draft,
+											precondition: {
+												type: "content_sha256",
+												content_sha256: updated.content_sha256,
+											},
+										},
+									],
+								)
 								const writeNote = async (path: string) => {
 									await client.waitForPending(
 										await client.memoryStores.memories.create(store.id, { path, content: path }),

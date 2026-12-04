@@ -1404,10 +1404,11 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "browser-memory-conflict",
 		group: "browser",
 		file: suite.browserMemory,
-		promise: "Keep a memory draft through a stale save and confirm an overwrite in Chrome",
+		promise:
+			"Keep new and edited memory drafts through renewed sign-in and require a deliberate overwrite",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome, production dashboard and HTTP/domain; independent SDK reads verify identity, versions and content hashes",
+			"Chrome, production dashboard, real cookie sign-out and HTTP/domain; independent SDK reads and write hashes verify the reviewed version",
 		notApplicable: "The editable draft and overwrite confirmation are dashboard controls",
 	},
 	{
