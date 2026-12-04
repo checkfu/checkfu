@@ -882,12 +882,13 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "browser-automation-edit-retry",
 		group: "browser",
 		file: suite.automationEditRetryBrowser,
-		promise: "Recover a lost save reply and review a genuine concurrent edit before replacing it",
+		promise:
+			"Recover an Automation edit after a lost save reply and renewed sign-in, then explicitly review a concurrent edit",
 		surfaces: ["ui"],
 		notApplicable:
 			"The dashboard reconciles a saved draft and prompts before replacing another editor's value",
 		boundary:
-			"Chrome and the dashboard Worker use production HTTP and domain handlers; an independent client confirms the original write, revision, and concurrent edit",
+			"Chrome keeps the edit across sign-out and renewed sign-in after a lost reply and during conflict confirmation, then closes an unsaved edit without writing. An independent client verifies one Automation, one revision per accepted edit, and preservation of the other editor’s unrelated field.",
 	},
 	{
 		id: "automation-scheduled-context",
