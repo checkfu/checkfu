@@ -1651,6 +1651,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"The handoff carries a Memory store from its dashboard into user-reviewed Session setup",
 	},
 	{
+		id: "browser-memory-automation-handoff",
+		group: "browser",
+		file: suite.browserMemory,
+		promise: "Start an Automation directly from a Memory store without granting write access",
+		surfaces: ["ui"],
+		boundary:
+			"Phone-width Chrome reviews the Memory mount, saves the Automation, and starts a run. An independent SDK read verifies the exact Agent, Environment, store, access and task. The mounted note retains its bytes and rejects writes. Archiving a store during another save blocks creation until the user replaces the mount, and the recovered draft retains its task.",
+		notApplicable: "This journey verifies the dashboard handoff and draft recovery",
+	},
+	{
 		id: "browser-memory-folders",
 		group: "browser",
 		file: suite.browserMemory,
@@ -1694,6 +1704,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"Chrome cancels unpublishing and deletion, restores focus, and keeps the pinned preview. Independent SDK reads verify the publication and document survive cancellation, then verify both versions and the document are unavailable after the confirmed deletion.",
 		notApplicable: "The confirmation, keyboard recovery, and pinned preview are dashboard behavior",
+	},
+	{
+		id: "browser-artifact-new-version",
+		group: "browser",
+		file: suite.browserArtifactFiles,
+		promise: "Save a new Artifact version from Files while preserving older and untouched bytes",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome assembles a draft from saved Files. The API rejects a stale draft after a competing edit and recovers a lost success reply on exact retry. Independent SDK reads verify all three versions, retained bytes and media type, and private access.",
+		notApplicable: "This journey covers the dashboard version editor and its draft recovery",
 	},
 	{
 		id: "browser-artifact-first-upload",
@@ -1757,6 +1777,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		boundary:
 			"Chrome, production dashboard and HTTP handlers. Independent SDK reads check the selected File ID, exact bytes and absence of accidental writes while searching.",
+	},
+	{
+		id: "browser-file-removal",
+		group: "browser",
+		file: suite.browserFiles,
+		promise:
+			"Review and delete the exact File, and recover a lost delete reply without losing the library filter",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome cancels by keyboard, changes the selected File while reviewing, then retries a committed delete after the response is lost. Independent SDK reads verify the original is gone and a same-name File and Artifact copy retain their bytes.",
+		notApplicable: "This journey covers the confirmation, retry, and navigation in the dashboard",
 	},
 	{
 		id: "browser-file-library",
@@ -1912,7 +1943,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Create or save a replies-only Agent and test the exact saved version",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome creates a replies-only Agent and saves an edit using the test action. Both open a pinned Session draft without the selected MCP test account. An independent SDK adds a newer version, confirms one Session uses the intended saved instructions, and reads the committed reply.",
+			"Chrome creates a replies-only Agent and saves an edit using the test action. Both open a pinned Session draft without the selected MCP test account. At phone width, the user inspects the saved instructions in a separate tab while keeping the task. The independent SDK advances the current version, verifies the exact version used by the single Session, and reads its committed reply.",
 		notApplicable: "The save and test handoff is a dashboard action",
 	},
 	{

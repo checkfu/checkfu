@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Checkfu } from "@checkfu/sdk"
+import { FileId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
@@ -14,6 +15,199 @@ import { withDashboard } from "./helpers/Dashboard.ts"
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 const decodeUploaded = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))
+
+it.skipIf(!required && !chrome)(
+	"confirms and recovers deleting the reviewed File without removing a same-name File or Artifact copy",
+	{ timeout: 75_000, tags: ["acceptance", "browser-file-removal"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const owner = new Checkfu({
+						baseUrl: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const filename = "June notes.txt"
+						const original = "Notes from the first meeting."
+						const newer = "Notes from the second meeting."
+						const upload = async (text: string) => {
+							const body = Buffer.from(text)
+							const response = await apiFetch(
+								`https://api.test/v1/files?${new URLSearchParams({ filename })}`,
+								{
+									method: "POST",
+									headers: {
+										authorization: `Bearer ${TEST_API_KEY}`,
+										"content-type": "text/plain",
+										"content-length": String(body.length),
+									},
+									body,
+								},
+							)
+							expect(response.status).toBe(201)
+							return decodeUploaded(await response.json())
+						}
+						const selected = await upload(original)
+						const sibling = await upload(newer)
+						const copy = await owner.waitForPending(
+							await owner.artifacts.create({
+								name: "Meeting archive",
+								files: [{ path: filename, file_id: FileId.make(selected.id) }],
+							}),
+						)
+						const writes: Array<{ path: string; status: number }> = []
+						const dropReply: typeof fetch = async (input, init) => {
+							const request = new Request(input, init)
+							const path = new URL(request.url).pathname
+							const response = await apiFetch(request)
+							if (request.method !== "DELETE" || !path.startsWith("/v1/files/")) {
+								return response
+							}
+							writes.push({ path, status: response.status })
+							if (writes.length !== 1 || !response.ok) {
+								return response
+							}
+							await response.body?.cancel()
+							return new Response(null, { status: 503 })
+						}
+						const filter = `/files?${new URLSearchParams({ filename: "June notes" })}`
+						const location = (id: string) => `${filter}&file=${encodeURIComponent(id)}`
+						const path = `/v1/files/${selected.id}`
+						await withDashboard(dropReply, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { send, evaluate } = browser
+								await send("Emulation.setDeviceMetricsOverride", {
+									width: 390,
+									height: 844,
+									deviceScaleFactor: 1,
+									mobile: true,
+								})
+								const click = (name: string) =>
+									until(
+										() =>
+											evaluate<boolean>(`[...document.querySelectorAll("main button")].some(button => {
+											if (button.disabled || button.textContent.trim() !== ${JSON.stringify(name)}) return false
+											button.click()
+											return true
+										})`),
+										name,
+									)
+								const shows = (value: string) =>
+									until(
+										() =>
+											evaluate<boolean>(
+												`document.querySelector("main")?.innerText.includes(${JSON.stringify(value)})`,
+											),
+										value,
+									)
+								const fileLink = (id: string) =>
+									`[...document.querySelectorAll('main a[href]')].find(a => a.getAttribute('href') === ${JSON.stringify(location(id))})`
+								const openFile = (id: string) =>
+									until(
+										() =>
+											evaluate<boolean>(`(() => {
+											const link = ${fileLink(id)}
+											if (!link) return false
+											link.click()
+											return true
+										})()`),
+										"the exact File row",
+									)
+								await send("Page.navigate", { url: origin + location(selected.id) })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await shows(original)
+								await click("Delete")
+								await shows("Existing Artifact copies keep their files.")
+								expect(
+									await evaluate<boolean>("document.documentElement.scrollWidth === innerWidth"),
+								).toBe(true)
+								await until(
+									() =>
+										evaluate<boolean>(`document.activeElement?.textContent.trim() === "Cancel"`),
+									"focus on the safe action",
+								)
+								await send("Input.dispatchKeyEvent", {
+									type: "keyDown",
+									key: "Escape",
+									code: "Escape",
+									windowsVirtualKeyCode: 27,
+								})
+								await send("Input.dispatchKeyEvent", {
+									type: "keyUp",
+									key: "Escape",
+									code: "Escape",
+									windowsVirtualKeyCode: 27,
+								})
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.activeElement?.textContent.trim() === "Delete" && location.search.includes(${JSON.stringify(selected.id)})`,
+										),
+									"the Delete trigger regains focus while the selected File stays open",
+								)
+								expect(writes).toEqual([])
+								expect(await owner.files.content(selected.id)).toEqual(
+									new TextEncoder().encode(original),
+								)
+								await click("Delete")
+								await openFile(sibling.id)
+								await shows(newer)
+								expect(
+									await evaluate<boolean>(
+										`document.getElementById("file-delete-confirmation") === null`,
+									),
+								).toBe(true)
+								expect(writes).toEqual([])
+								await openFile(selected.id)
+								await shows(original)
+								await click("Delete")
+								await click("Delete file")
+								await shows("The deletion may have completed.")
+								await expect(owner.files.retrieve(selected.id)).rejects.toMatchObject({
+									status: 404,
+								})
+								await click("Retry delete")
+								await until(
+									() =>
+										evaluate<boolean>(`location.pathname + location.search === ${JSON.stringify(filter)}
+										&& document.activeElement?.id === "file-library-search"
+										&& (${fileLink(selected.id)}) === undefined
+										&& (${fileLink(sibling.id)}) !== undefined`),
+									"the same filtered library, with only the reviewed File removed",
+								)
+								await shows(`Deleted ${filename}.`)
+								expect(writes).toEqual([
+									{ path, status: 200 },
+									{ path, status: 200 },
+								])
+								await send("Page.navigate", { url: origin + location(selected.id) })
+								await shows("This File is no longer available.")
+								expect(
+									await evaluate<boolean>(
+										`!document.querySelector('[aria-label="File details"]')?.innerText.includes(${JSON.stringify(original)})`,
+									),
+								).toBe(true)
+							}),
+						)
+						await expect(owner.files.retrieve(selected.id)).rejects.toMatchObject({ status: 404 })
+						await expect(owner.files.content(selected.id)).rejects.toMatchObject({ status: 404 })
+						expect(await owner.files.content(sibling.id)).toEqual(new TextEncoder().encode(newer))
+						expect(
+							(await owner.artifacts.versions.file(copy.id, 1, { file: filename })).content,
+						).toBe(original)
+					} finally {
+						await owner.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
 
 it.skipIf(!required && !chrome)(
 	"finds an older File in setup and Files, previews and downloads it, and reuses its identity",

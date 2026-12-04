@@ -9,6 +9,7 @@ import { artifactMountPath, artifactMountRow, readArtifactMount } from "../artif
 import { routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { automationMountSearch } from "../effect-ui/routes.ts"
+import { memoryStoreMount } from "../effect-ui/WorkspaceData.ts"
 import { AutomationForm } from "./AutomationForm.ts"
 
 const Message = UiSchema.TaggedEnum({
@@ -31,24 +32,30 @@ export const MountAutomationDraft = Html.component({
 		Saved: ($, { id }) => $.run(Navigate.make({ href: `/automations/${encodeURIComponent(id)}` })),
 	},
 	view: (h) => {
-		const { file, artifact, artifact_version, artifact_use, hasOtherSource } = h.props
+		const { file, memory_store, artifact, artifact_version, artifact_use, hasOtherSource } = h.props
 		const pin = readArtifactMount(h.props)
-		const conflicting =
-			hasOtherSource ||
-			(file !== undefined &&
-				(artifact !== undefined || artifact_version !== undefined || artifact_use !== undefined))
+		const artifactProvided =
+			artifact !== undefined || artifact_version !== undefined || artifact_use !== undefined
+		const resources = [file !== undefined, memory_store !== undefined, artifactProvided]
+		const conflicting = hasOtherSource || resources.filter(Boolean).length > 1
+		const store = memory_store?.trim()
 		const mountSetup =
 			file !== undefined && file.trim() !== ""
 				? {
 						mount: { type: "file" as const, key: file, fileId: file, mountPath: "" },
 						href: hrefWith("/automations/new", { file }),
 					}
-				: pin === undefined
-					? undefined
-					: {
-							mount: artifactMountRow(pin),
-							href: artifactMountPath("/automations/new", pin),
+				: store
+					? {
+							mount: memoryStoreMount(store),
+							href: hrefWith("/automations/new", { memory_store: store }),
 						}
+					: pin === undefined
+						? undefined
+						: {
+								mount: artifactMountRow(pin),
+								href: artifactMountPath("/automations/new", pin),
+							}
 		return h.div.children(
 			PageHeader(h, {
 				title: "New automation",
@@ -65,7 +72,9 @@ export const MountAutomationDraft = Html.component({
 								? "Open one resource on its own to start an Automation draft."
 								: file !== undefined
 									? "Choose a saved file."
-									: "Choose an Artifact and a positive version number.",
+									: memory_store !== undefined
+										? "Choose a Memory store."
+										: "Choose an Artifact and a positive version number.",
 						),
 						routeLink(h, "/automations/new", Message.OpenBlank())
 							.attrs(sx(ui.underlined))

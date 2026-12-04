@@ -125,6 +125,15 @@ export const emptyWorkspace: Workspace = {
 	machine: {},
 }
 
+export const memoryStoreMount = (id: string) =>
+	({
+		type: "memory_store",
+		key: `memory-${id}`,
+		memoryStoreId: id,
+		access: "read_only",
+		instructions: "",
+	}) as const
+
 const WorkspaceListKind = Schema.Literals([
 	"agents",
 	"environments",
