@@ -8,6 +8,7 @@ import {
 	verifyOwnerMessage,
 } from "./sessions.ts"
 import {
+	AGENT_SCOPE_CHANGED,
 	AUTOMATION_SCOPE_CHANGED,
 	DASHBOARD_SCOPE_CHANGED,
 	DASHBOARD_SCOPE_HEADER,
@@ -42,13 +43,15 @@ const webhookScopeRoutes = FindMyWay.make<"detail" | "rotation">({
 })
 webhookScopeRoutes.on("GET", "/v1/webhooks/:webhook_id", "detail")
 webhookScopeRoutes.on(["POST", "HEAD"], "/v1/webhooks/:webhook_id/rotate-secret", "rotation")
-const automationScopeRoutes = FindMyWay.make<"read" | "write">({
+const writeScopeRoutes = FindMyWay.make<"automation-read" | "automation-write" | "agent">({
 	maxParamLength: Number.MAX_SAFE_INTEGER,
 })
-automationScopeRoutes.on("GET", "/v1/automations/:automation_id", "read")
-automationScopeRoutes.on("GET", "/v1/automations/:automation_id/runs/:run", "read")
-automationScopeRoutes.on("POST", "/v1/automations", "write")
-automationScopeRoutes.on("POST", "/v1/automations/:automation_id/run", "write")
+writeScopeRoutes.on("GET", "/v1/automations/:automation_id", "automation-read")
+writeScopeRoutes.on("GET", "/v1/automations/:automation_id/runs/:run", "automation-read")
+writeScopeRoutes.on("POST", "/v1/automations", "automation-write")
+writeScopeRoutes.on("POST", "/v1/automations/:automation_id/run", "automation-write")
+writeScopeRoutes.on("POST", "/v1/agents", "agent")
+writeScopeRoutes.on(["GET", "POST"], "/v1/agents/:agent_id", "agent")
 const validSchedule = Schema.is(AutomationSchedule)
 const utf8 = new TextEncoder()
 
@@ -165,15 +168,16 @@ const proxy = async (request: Request, url: URL, env: Env, now: number): Promise
 		endpoint !== undefined &&
 		route?.handler === "rotation" &&
 		(request.method === "POST" || (request.method === "HEAD" && scope !== null))
-	const automation = automationScopeRoutes.find(request.method, request.url)?.handler
-	const scopedAutomation = automation === "write" || (automation === "read" && scope !== null)
+	const writeRoute = writeScopeRoutes.find(request.method, request.url)?.handler
+	const scopedWrite =
+		writeRoute === "automation-write" || (writeRoute !== undefined && scope !== null)
 	const key = env.CHECKFU_API_KEY
 	const authenticated = key !== undefined && (await signedIn(request, env, now))
 	headers.delete("cookie")
 	headers.delete("x-api-key")
 	headers.delete("authorization")
 	headers.delete(DASHBOARD_SCOPE_HEADER)
-	if (scopedRotation || scopedAutomation) {
+	if (scopedRotation || scopedWrite) {
 		if (!authenticated) {
 			return new Response(null, { status: 401, headers: NO_STORE })
 		}
@@ -187,7 +191,11 @@ const proxy = async (request: Request, url: URL, env: Env, now: number): Promise
 				{
 					error: {
 						type: DASHBOARD_SCOPE_CHANGED,
-						message: scopedRotation ? DASHBOARD_SCOPE_RELOAD : AUTOMATION_SCOPE_CHANGED,
+						message: scopedRotation
+							? DASHBOARD_SCOPE_RELOAD
+							: writeRoute === "agent"
+								? AGENT_SCOPE_CHANGED
+								: AUTOMATION_SCOPE_CHANGED,
 					},
 				},
 				{ status: 409, headers: NO_STORE },

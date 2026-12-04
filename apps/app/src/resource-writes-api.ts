@@ -1,4 +1,4 @@
-import type { FetchInput, JsonOperationId } from "@checkfu/sdk/fetch"
+import type { FetchClient, FetchInput, JsonOperationId } from "@checkfu/sdk/fetch"
 import type {
 	CreateAgentBody,
 	CreateEnvironmentBody,
@@ -31,33 +31,37 @@ const requireArchiveVersion = (version: number): number => {
 	return version
 }
 
-export const agentWrites = {
-	create: async (
-		body: CreateAgentBody,
-		idempotencyKey: string,
-		onReceiptVisible?: (resource: JsonAgent) => void,
-	) =>
-		settled(
-			checkfu.agents.retrieve,
-			await request("agents.create", { body, idempotencyKey }),
-			undefined,
-			undefined,
-			onReceiptVisible,
-		),
-	update: async (agent_id: string, body: UpdateAgentBody & { readonly version: number }) => {
-		const result = await request("agents.update", { path: { agent_id }, body })
-		return settled(checkfu.agents.retrieve, result, (saved) => saved.version >= result.version)
-	},
-	archive: async (agent_id: string, version: number) =>
-		settled(
-			checkfu.agents.retrieve,
-			await request("agents.archive", {
-				path: { agent_id },
-				query: { version: requireArchiveVersion(version) },
-			}),
-			isArchived,
-		),
+export const agentWritesFor = (client: FetchClient) => {
+	const retrieve = (agent_id: string) => client("agents.retrieve", { path: { agent_id } })
+	return {
+		create: async (
+			body: CreateAgentBody,
+			idempotencyKey: string,
+			onReceiptVisible?: (resource: JsonAgent) => void,
+		) =>
+			settled(
+				retrieve,
+				await client("agents.create", { body, idempotencyKey }),
+				undefined,
+				undefined,
+				onReceiptVisible,
+			),
+		update: async (agent_id: string, body: UpdateAgentBody & { readonly version: number }) => {
+			const result = await client("agents.update", { path: { agent_id }, body })
+			return settled(retrieve, result, (saved) => saved.version >= result.version)
+		},
+		archive: async (agent_id: string, version: number) =>
+			settled(
+				retrieve,
+				await client("agents.archive", {
+					path: { agent_id },
+					query: { version: requireArchiveVersion(version) },
+				}),
+				isArchived,
+			),
+	}
 }
+export const agentWrites = agentWritesFor(request)
 
 export const environmentWrites = {
 	create: async (

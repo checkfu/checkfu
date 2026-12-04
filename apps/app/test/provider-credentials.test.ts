@@ -5,6 +5,7 @@ import { BrowserHost } from "@effect/ui/html"
 import { waitFor } from "@testing-library/dom"
 import { Effect } from "effect"
 import { afterEach, expect, it, vi } from "vitest"
+import { DASHBOARD_SCOPE_HEADER, DASHBOARD_SCOPE_REQUEST } from "../session-scope.ts"
 import { listProviderCredentials } from "../src/model-provider-credentials.ts"
 import { AgentForm } from "../src/pages/AgentForm.ts"
 import { ProviderCredentialsPanel } from "../src/pages/VaultsIndex.ts"
@@ -40,8 +41,14 @@ const useSavedCredential = async ({
 		updated_at: date,
 		archived_at: null,
 	}
-	const sent = stubApi(({ method, path, body }) => {
+	const scope = "fixture-dashboard-scope"
+	const sent = stubApi(({ method, path, body, headers }) => {
+		if (method === "GET" && path === "/auth/session") {
+			expect(headers.get(DASHBOARD_SCOPE_HEADER)).toBe(DASHBOARD_SCOPE_REQUEST)
+			return { status: 204, headers: { [DASHBOARD_SCOPE_HEADER]: scope } }
+		}
 		if (method === "POST" && path === "/v1/agents/" + current.id) {
+			expect(headers.get(DASHBOARD_SCOPE_HEADER)).toBe(scope)
 			return { body: { ...current, version: 3 } }
 		}
 		if (method === "PUT" && path.startsWith("/v1/provider_credentials/")) {
