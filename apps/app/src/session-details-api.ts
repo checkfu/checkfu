@@ -59,10 +59,10 @@ export const sessionDetails = {
 			query: { order: "desc", limit: 100, ...(page === undefined ? {} : { page }) },
 			...withSignal(signal),
 		}),
-	streamUrl: (session_id: string, after: number) =>
+	streamUrl: (session_id: string, after: number, preview = true) =>
 		operationUrl("sessions.events.stream", {
 			path: { session_id },
-			query: { after, "event_deltas[]": ["agent.message"] },
+			query: { after, ...(preview ? { "event_deltas[]": ["agent.message"] } : {}) },
 		}),
 	selectRuntime: (
 		session_id: string,

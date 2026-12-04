@@ -510,9 +510,17 @@ it.skipIf(!required && !chrome)(
 			const session = run.session_id
 			const path = `/automations/${automation.id}/runs/${run.run}`
 			const filteredRun = `${path}?runs=started`
+			let statusReads = 0
+			const statusStreams: Array<URLSearchParams> = []
 			const forward: typeof fetch = (input, init) => {
 				const request = new Request(input, init)
-				const { pathname, search } = new URL(request.url)
+				const { pathname, search, searchParams } = new URL(request.url)
+				if (pathname === `/v1/sessions/${session}/events` && searchParams.get("limit") === "1") {
+					statusReads += 1
+				}
+				if (pathname === `/v1/sessions/${session}/events/stream`) {
+					statusStreams.push(searchParams)
+				}
 				return fetch(new Request(fixture.baseUrl + pathname + search, request))
 			}
 			await withDashboard(
@@ -586,15 +594,20 @@ it.skipIf(!required && !chrome)(
 								: undefined
 						}, "the persisted later turn's exhausted retries")
 						expect(fixture.calls.some(({ input }) => input === unavailable)).toBe(true)
-						await evaluate(
-							`Array.from(document.querySelectorAll('button')).find((button) => button.textContent === 'Refresh status').click()`,
-						)
 						await until(
 							() => issue().then((text) => text === "Turn 2 · Failed after retries"),
-							"the exact latest turn issue on the run page",
+							"the exact later turn issue on the original run page without refreshing",
 						)
 						await seeStatus("Idle")
 						expect(await evaluate<number>("performance.timeOrigin")).toBe(page)
+						const firstStart = events.find(
+							(event) => event.type === "session.status_running" && event.turn === 1,
+						)
+						assert.ok(firstStart)
+						expect(statusStreams.map((query) => [...query])).toEqual([
+							[["after", String(firstStart.seq)]],
+						])
+						expect(statusReads).toBe(1)
 						const failure = failedTurn.find(
 							(event) =>
 								event.type === "session.error" && event.error.retry_status.type === "exhausted",
