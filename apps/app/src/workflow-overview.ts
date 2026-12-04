@@ -3,7 +3,6 @@ import {
 	DEFAULT_AUTOMATION_GRAPH,
 	defaultAutomationReplayNode,
 } from "@checkfu/sdk/AutomationRuns"
-import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import type { AutomationGraph, AutomationNode } from "@checkfu/sdk/Schemas"
 import { Schema } from "effect"
 
@@ -105,12 +104,13 @@ const decodeDefinition = Schema.decodeUnknownSync(WorkflowDefinition)
 
 export const describeWorkflow = (graph: Graph): typeof WorkflowOverview.Type => {
 	const replayAgent = defaultAutomationReplayNode(graph.nodes)
+	const order = simpleChain(graph)
 	return {
 		start: graph.start,
 		definition: decodeDefinition(graph),
-		agentOnly: canonicalJson(graph) === canonicalJson(DEFAULT_AUTOMATION_GRAPH),
+		agentOnly: order?.length === 1 && graph.start === DEFAULT_AUTOMATION_GRAPH.start,
 		...(replayAgent === undefined ? {} : { replayAgent }),
-		order: simpleChain(graph),
+		order,
 		nodes: Object.entries(graph.nodes).map(([id, node]) => ({
 			id,
 			type: node.type,
