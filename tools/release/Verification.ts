@@ -1811,7 +1811,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Read pinned Agent revisions, open history within an Agent, filter saved Sessions, and return to the same history",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome preserves typed search text through browser input reconciliation, then finds an older title with a server request that retains status and drops the cursor. It opens and filters history within a saved Agent revision, switches between configuration and Sessions, and restores that scope and search after reloading the Session. The same journey verifies archived Agent lookup, browser titles for separate Sessions and Agent revisions, and narrow detail layout.",
+			"Chrome opens a Session from another page by its exact ID without scanning the list, handles an unknown ID, and returns to the same filtered page. It also finds an older title with a server request that retains status and resets the cursor, restores scoped Agent revision history after reloading a Session, and verifies archived Agent lookup, browser titles and narrow detail layout.",
 	},
 	{
 		id: "browser-session-list-narrow",

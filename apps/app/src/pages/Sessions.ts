@@ -25,7 +25,7 @@ import { DashboardRoute } from "../effect-ui/routes.ts"
 import { sessionListSearch } from "../page-search.ts"
 import type { SessionListSearch } from "../page-search.ts"
 import { signInSearch } from "../return-to.ts"
-import { agentSessionsPath } from "../session-navigation.ts"
+import { agentSessionsPath, sessionPath } from "../session-navigation.ts"
 import { sessionTitle } from "../session-title.ts"
 
 const styles = stylex.create({
@@ -154,6 +154,8 @@ const SessionsMessage = UiSchema.TaggedEnum({
 	ChangedTitle: { value: Schema.String },
 	Searched: { title: Schema.String },
 	ClearedSearch: {},
+	ToggleIdLookup: {},
+	CloseIdLookup: {},
 	ToggleAgentFilter: {},
 	ChangedAgent: { id: Schema.String },
 	ClickedLink: { href: Schema.String },
@@ -162,6 +164,10 @@ const SessionsMessage = UiSchema.TaggedEnum({
 })
 const AgentFilterTrigger = Html.ref("Sessions.agentFilter", "button")
 const TitleSearch = Html.ref("Sessions.titleSearch", "input")
+const OpenById = Html.ref("Sessions.openById", "button")
+const SessionIdLookup = Component.lazy("SessionIdLookup", () =>
+	import("./SessionIdLookup.ts").then(({ SessionIdLookup }) => SessionIdLookup),
+)
 const SessionAgentFilter = Component.lazy("SessionAgentFilter", () =>
 	import("./SessionAgentFilter.ts").then(({ SessionAgentFilter }) => SessionAgentFilter),
 )
@@ -178,6 +184,7 @@ const Sessions = Html.component({
 	props: ListProps,
 	model: Schema.Struct({
 		agentFilterOpen: Schema.Boolean,
+		idLookupOpen: Schema.Boolean,
 		titleDraft: Schema.NullOr(Schema.Struct({ value: Schema.String, applied: Schema.String })),
 	}),
 	message: SessionsMessage,
@@ -205,7 +212,7 @@ const Sessions = Html.component({
 		},
 	},
 }).make({
-	init: () => ({ agentFilterOpen: false, titleDraft: null }),
+	init: () => ({ agentFilterOpen: false, idLookupOpen: false, titleDraft: null }),
 	update: {
 		ClickedLink: ($, { href }) => $.run(Navigate.make({ href })),
 		ChangedStatus: ($, { value }) =>
@@ -233,6 +240,9 @@ const Sessions = Html.component({
 				Navigate.make({ href: sessionListHref($.props, { page: undefined, title: undefined }) }),
 				HtmlCommand.focus(TitleSearch, () => Component.noop),
 			),
+		ToggleIdLookup: ($) => $.evolve({ idLookupOpen: !$.model.idLookupOpen }),
+		CloseIdLookup: ($) =>
+			$.evolve({ idLookupOpen: false }).run(HtmlCommand.focus(OpenById, () => Component.noop)),
 		ToggleAgentFilter: ($) => $.evolve({ agentFilterOpen: !$.model.agentFilterOpen }),
 		ChangedAgent: ($, { id }) =>
 			$.evolve({ agentFilterOpen: false }).run(
@@ -349,10 +359,38 @@ const Sessions = Html.component({
 										),
 									],
 								}),
-						...(firstSession || (props.agent !== undefined && agent?.archived !== false)
-							? {}
-							: { actions: [start()] }),
+						actions: [
+							Button(h, { size: "sm", variant: "outline" })
+								.ref(OpenById)
+								.attrs({
+									"aria-expanded": String(model.idLookupOpen),
+									"aria-controls": model.idLookupOpen ? "session-id-lookup" : undefined,
+								})
+								.on("click", SessionsMessage.ToggleIdLookup())
+								.children("Open by ID"),
+							firstSession || (props.agent !== undefined && agent?.archived !== false)
+								? null
+								: start(),
+						],
 					}),
+			model.idLookupOpen && embedded !== true
+				? SessionIdLookup(h, {
+						props: {},
+						onEmit: {
+							Opened: ({ id }) =>
+								link(sessionPath(id, { from: listPath === "/sessions" ? undefined : listPath })),
+							Closed: () => SessionsMessage.CloseIdLookup(),
+						},
+						fallback: (result) =>
+							h.p
+								.attr("role", "status")
+								.children(
+									AsyncResult.isFailure(result)
+										? "Could not load the ID lookup. Reload to try again."
+										: "Loading ID lookup…",
+								),
+					})
+				: null,
 			firstSession
 				? null
 				: h.div.attrs(sx(styles.filters)).children(
