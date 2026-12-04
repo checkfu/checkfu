@@ -42,6 +42,7 @@ const suite = {
 	automationRunFilesBrowser: "apps/app/test/browser-automation-run-files.test.ts",
 	automationPreviewBrowser: "apps/app/test/browser-automation-preview.test.ts",
 	automationWorkflowBrowser: "apps/app/test/browser-automation-workflow.test.ts",
+	workflowApprovalsBrowser: "apps/app/test/browser-workflow-approvals.test.ts",
 	automationWorkflowTools: "apps/api/test/workerd/WorkflowTools.workerd.ts",
 	automationWorkflows: "apps/api/test/workerd/AutomationWorkflows.workerd.ts",
 	automationWorkflowRestarts: "apps/api/test/workerd/AutomationWorkflowRestarts.workerd.ts",
@@ -836,6 +837,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "This journey drives the dashboard workflow editor and run trace",
 		boundary:
 			"Chrome builds conditions from scalar and nested sample data, distinguishes text from boolean values, and checks a numeric threshold. Previews take both branches without writing a run or Session. Cancel offers to keep or discard edited workflow drafts. The dashboard follows an approval replay through a transient running state. Independent SDK reads verify the saved boolean condition, replay input and lineage, and cancellation of both runs.",
+	},
+	{
+		id: "browser-workflow-approvals",
+		feature: "automation-workflow",
+		group: "browser",
+		file: suite.workflowApprovalsBrowser,
+		promise: "Review and approve the exact pending workflow from the narrow inbox using a keyboard",
+		surfaces: ["ui"],
+		notApplicable: "The dashboard owns inbox navigation, focus, and approval feedback",
+		boundary:
+			"Chrome reviews the exact run, returns to two waiting approvals, and uses the keyboard to approve one. Focus moves to the receipt link and Enter opens the saved result and path. A recorded HTTP call and independent SDK reads confirm the selected run, its answer, and the other waiting run.",
 	},
 	{
 		id: "automation-workflow-operators",
