@@ -108,7 +108,7 @@ function ServerFields<M>(
 								),
 							),
 					]),
-			h.div.attrs(sx(styles.row)).children(
+			h.div.attrs(sx(styles.serverFields)).children(
 				textField(
 					h,
 					`${id}-name`,
@@ -117,13 +117,13 @@ function ServerFields<M>(
 					(name) => change({ ...server, name, nameEdited: true }),
 					{
 						placeholder: "github",
-						width: styles.field,
+						width: styles.serverName,
 						error: problem,
 					},
 				),
 				textField(h, `${id}-url`, "URL", server.url, (url) => changeUrl(url, connectorFor(url)), {
 					placeholder: "https://mcp.example.com/mcp",
-					width: ui.fill,
+					width: ui.shrinkable,
 					url: true,
 				}),
 				remove(h, `Remove ${server.name || "this server"}`, removeMessage),

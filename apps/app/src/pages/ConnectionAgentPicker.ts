@@ -43,7 +43,7 @@ export const ConnectionAgentPicker = Html.component({
 			const selected = available.find((agent) => agent.id === id)
 			return h.div.attrs(sx(styles.section)).children(
 				h.p.attrs(sx(ui.controlHint)).children(label),
-				h.code.attrs(sx(ui.codeSmall)).children(connection.server_url),
+				h.code.attrs(sx(ui.codeSmall, ui.breakAnywhere)).children(connection.server_url),
 				ButtonLink(h, agentConnectionPath(connection), { size: "sm" }).children(
 					"Create a new Agent",
 				),

@@ -304,8 +304,9 @@ describe("an API token that matches a server", () => {
 	it("prompts for a prefix-scoped token only when there is no automatic MCP match", async () => {
 		const prefix = await render(undefined, {}, { a: [token], b: [] })
 		expect(prefix).toContain("An API token in the chosen vaults matches this server.")
+		expect(prefix).not.toContain("Matching account")
 		const both = await render(undefined, {}, { a: [token, linear], b: [] })
-		expect(both).toContain(linear.display_name)
+		expect(both).toContain(`Matching account · ${linear.display_name} · Vault vlt_a`)
 		expect(both).not.toContain("An API token in the chosen vaults matches this server.")
 	})
 })
