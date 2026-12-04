@@ -230,7 +230,7 @@ describe("List endpoints", () => {
 						created_at: 0,
 						agent_id: null,
 						status: ARCHIVED,
-						session_status: { value: "idle", seq: Number.MAX_SAFE_INTEGER },
+						session_status: { value: "idle", requires_action: false, seq: Number.MAX_SAFE_INTEGER },
 					},
 				])
 				const collection = "/v1/sessions?limit=1&include_archived=true&statuses=idle"

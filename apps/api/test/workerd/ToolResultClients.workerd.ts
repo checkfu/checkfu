@@ -1,5 +1,6 @@
 import type {
 	ListSessionEventsResponse,
+	ListSessionsResponse,
 	SendSessionEventsBody,
 	SendSessionEventsResponse,
 } from "@checkfu/sdk/Api"
@@ -11,6 +12,7 @@ interface ToolResultDriver {
 	readonly create: () => Promise<{ readonly id: string }>
 	readonly send: (session: string, prompt: string) => Promise<void>
 	readonly sessionEvents: (session: string) => Promise<typeof ListSessionEventsResponse.Encoded>
+	readonly waitingSessions: () => Promise<typeof ListSessionsResponse.Encoded>
 	readonly sendEvents: (
 		session: string,
 		body: typeof SendSessionEventsBody.Encoded,
@@ -34,6 +36,10 @@ const verifyResult = async (
 			timeout: 20_000,
 		})
 		.toMatchObject({ stop_reason: { type: "requires_action" } })
+	await expect.poll(driver.waitingSessions, { timeout: 20_000 }).toMatchObject({
+		data: [{ id, status: "idle", requires_action: true }],
+		next_page: null,
+	})
 	const pending = (await events()).find(({ type }) => type === "agent.custom_tool_use")
 	if (pending?.type !== "agent.custom_tool_use") {
 		throw new Error("The client did not read the paused tool call.")
@@ -74,6 +80,7 @@ const verifyResult = async (
 		.poll(async () => completed(await events()), { timeout: 20_000 })
 		.toMatchObject(expected)
 	expect(completed(await fixture.listAllEvents(id))).toMatchObject(expected)
+	await expect.poll(driver.waitingSessions, { timeout: 20_000 }).toMatchObject({ data: [] })
 	expect(
 		fixture.calls.map(({ input, step, tool_results }) => ({ input, step, tool_results })),
 	).toMatchObject([
@@ -110,6 +117,8 @@ it(
 				await verifyResult(fixture, {
 					create: () => client.driver.create([]),
 					send: client.driver.send,
+					waitingSessions: () =>
+						client.searchSessions({ agent_id: fixture.agentId, requires_action: true, limit: 1 }),
 					...(await client.eventTools()),
 				})
 			} finally {
@@ -143,6 +152,12 @@ it(
 					create: () => clients.yaml.create([]),
 					send: clients.yaml.send,
 					sessionEvents: clients.sessionEvents,
+					waitingSessions: () =>
+						clients.searchSessionsFromCli({
+							agent_id: fixture.agentId,
+							requires_action: true,
+							limit: 1,
+						}),
 					sendEvents: (id, body) => clients.sendEvents("yaml", id, body),
 				})
 			} finally {

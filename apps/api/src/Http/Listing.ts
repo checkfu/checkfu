@@ -32,6 +32,7 @@ export interface ListQuery {
 	readonly deployment_id?: ListingFilter["deployment_id"]
 	readonly memory_store_id?: ListingFilter["memory_store_id"]
 	readonly statuses?: ListingFilter["statuses"]
+	readonly requires_action?: boolean
 	readonly trigger_type?: ListingFilter["trigger_type"]
 	readonly has_error?: ListingFilter["has_error"]
 }
@@ -264,6 +265,9 @@ const listWith = <RP>(pageOf: PageOf<RP>, ownedBy: OwnedBy = ownedByAgent) => {
 						? {}
 						: { memory_store_id: input.memory_store_id }),
 					...(input.statuses === undefined ? {} : { statuses: input.statuses }),
+					...(input.requires_action === undefined
+						? {}
+						: { requires_action: input.requires_action }),
 					...(input.trigger_type === undefined ? {} : { trigger_type: input.trigger_type }),
 					...(input.has_error === undefined ? {} : { has_error: input.has_error }),
 					...(input.created_from === undefined ? {} : { created_from: input.created_from }),

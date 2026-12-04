@@ -61,6 +61,9 @@ export const listingPage = (
 		...(filter.trigger_type === undefined ? [] : [sql`run_trigger = ${filter.trigger_type}`]),
 		...(filter.has_error === undefined ? [] : [sql`run_has_error = ${Number(filter.has_error)}`]),
 		...(filter.statuses === undefined ? [] : [sql.in("session_status", filter.statuses)]),
+		...(filter.requires_action === undefined
+			? []
+			: [sql`session_requires_action = ${Number(filter.requires_action)}`]),
 		...(filter.memory_store_id === undefined
 			? []
 			: [
@@ -93,7 +96,8 @@ export const makeSqlListingStore = Effect.gen(function* () {
 						sql`INSERT INTO session_listing_memory ${sql.insert(batch)} ON CONFLICT DO NOTHING`,
 					{ discard: true },
 				)
-				// D1 permits only 100 bindings per statement. Each row has thirteen columns.
+				// D1 permits only 100 bindings per statement. Each row has fourteen columns.
+				// Replaying the current status also fills the action flag on rows from the old schema.
 				yield* Effect.forEach(
 					Arr.chunksOf(rows, 7),
 					(batch) =>
@@ -112,6 +116,10 @@ export const makeSqlListingStore = Effect.gen(function* () {
 								run_has_error: row.run_has_error === undefined ? null : Number(row.run_has_error),
 								session_status: row.session_status?.value ?? null,
 								session_status_seq: row.session_status?.seq ?? null,
+								session_requires_action:
+									row.session_status === undefined
+										? null
+										: Number(row.session_status.requires_action),
 							})),
 						)} ON CONFLICT (kind, id) DO UPDATE SET
 						created_at = CASE WHEN excluded.session_agent_version IS NULL THEN listing.created_at ELSE excluded.created_at END,
@@ -124,6 +132,13 @@ export const makeSqlListingStore = Effect.gen(function* () {
 						run_trigger = COALESCE(excluded.run_trigger, listing.run_trigger),
 						run_has_error = COALESCE(excluded.run_has_error, listing.run_has_error),
 						session_status = CASE WHEN excluded.session_status_seq > COALESCE(listing.session_status_seq, 0) THEN excluded.session_status ELSE listing.session_status END,
+						session_requires_action = CASE
+							WHEN excluded.session_status_seq > COALESCE(listing.session_status_seq, 0)
+								THEN excluded.session_requires_action
+							WHEN excluded.session_status_seq = listing.session_status_seq
+								THEN COALESCE(listing.session_requires_action, excluded.session_requires_action)
+							ELSE listing.session_requires_action
+						END,
 						session_status_seq = CASE WHEN excluded.session_status_seq > COALESCE(listing.session_status_seq, 0) THEN excluded.session_status_seq ELSE listing.session_status_seq END`,
 					{ discard: true },
 				)

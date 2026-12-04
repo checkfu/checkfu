@@ -314,6 +314,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 					}
 					const identity = [
 						view.state.id === s.id,
+						view.state.requires_action === (s.state._tag === "Running" && s.state.paused),
 						view.state.agent_id === created.agent_id,
 						view.state.agent_version === created.agent_version,
 						view.state.environment_id === created.environment_id,

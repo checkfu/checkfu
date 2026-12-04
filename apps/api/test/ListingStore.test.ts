@@ -36,7 +36,8 @@ const sqliteDdl =
 	migration("../migrations/0002_session_listing_filters.sql") +
 	migration("../migrations/0003_deployment_run_listing.sql") +
 	migration("../migrations/0004_session_title_search.sql") +
-	migration("../migrations/0005_file_name_search.sql")
+	migration("../migrations/0005_file_name_search.sql") +
+	migration("../migrations/0006_session_requires_action.sql")
 
 type D1Database = Effect.Success<Cloudflare.D1.QueryDatabaseClient["raw"]>
 
@@ -252,7 +253,7 @@ it.effect("keeps current rows when installing the Postgres listing schema again"
 				...row("session", "listed", 10, LISTED, "reporter"),
 				session_agent_version: 2,
 				memory_store_ids: ["notes"],
-				session_status: { value: "idle", seq: 1 },
+				session_status: { value: "idle", requires_action: false, seq: 1 },
 			},
 		])
 		yield* migratePostgres(sql)
@@ -345,7 +346,10 @@ describe.each(Object.entries(stores))("ListingStore (%s)", (_name, store) => {
 					const listing = yield* ListingStore
 					// A late historical create restores stable identity and position. It cannot undo a newer status.
 					yield* listing.record([
-						{ ...row("session", "seeded", 10), session_status: { value: "running", seq: 6 } },
+						{
+							...row("session", "seeded", 10),
+							session_status: { value: "running", requires_action: false, seq: 6 },
+						},
 					])
 					const created = {
 						...row("session", "seeded", 1, LISTED, "reporter"),
@@ -353,7 +357,7 @@ describe.each(Object.entries(stores))("ListingStore (%s)", (_name, store) => {
 						session_title_search: listingSearchKey("Café 100%_!"),
 						deployment_id: "automatic",
 						memory_store_ids: ["notes"],
-						session_status: { value: "idle", seq: 1 },
+						session_status: { value: "idle", requires_action: false, seq: 1 },
 					} as const
 					yield* listing.record([
 						created,
@@ -385,9 +389,12 @@ describe.each(Object.entries(stores))("ListingStore (%s)", (_name, store) => {
 					yield* listing.record([
 						{
 							...row("session", "seeded", 12, ARCHIVED),
-							session_status: { value: "terminated", seq: 20 },
+							session_status: { value: "terminated", requires_action: false, seq: 20 },
 						},
-						{ ...row("session", "seeded", 9), session_status: { value: "idle", seq: 5 } },
+						{
+							...row("session", "seeded", 9),
+							session_status: { value: "idle", requires_action: false, seq: 5 },
+						},
 					])
 					expect(
 						ids(yield* listing.page(filter({ ...filters, statuses: ["terminated"] }), first)),
@@ -455,6 +462,39 @@ describe.each(Object.entries(stores))("ListingStore (%s)", (_name, store) => {
 						{ ...first, take: 25 },
 					)).entries,
 				).toHaveLength(25)
+			}),
+		),
+	)
+
+	it.effect("pages waiting Sessions and ignores an older pause after resumption", () =>
+		provided(
+			Effect.gen(function* () {
+				const listing = yield* ListingStore
+				const waiting = { value: "idle", requires_action: true, seq: 3 } as const
+				const ready = { value: "idle", requires_action: false, seq: 1 } as const
+				yield* listing.record([
+					{ ...row("session", "older", 1), session_status: waiting },
+					{ ...row("session", "quiet", 2), session_status: ready },
+					{ ...row("session", "newer", 3), session_status: waiting },
+				])
+				const pending = filter({ order: "desc", statuses: ["idle"], requires_action: true })
+				const page = yield* listing.page(pending, { ...first, take: 1 })
+				expect(page).toEqual({ entries: [{ id: "newer", created_at: 3 }], cursor: "3:newer" })
+				expect(yield* listing.page(pending, { take: 1, after: "3:newer" })).toEqual({
+					entries: [{ id: "older", created_at: 1 }],
+					cursor: null,
+				})
+				yield* listing.record([
+					{
+						...row("session", "newer", 3),
+						session_status: { value: "running", requires_action: false, seq: 4 },
+					},
+				])
+				yield* listing.record([{ ...row("session", "newer", 3), session_status: waiting }])
+				expect(ids(yield* listing.page(pending, first))).toEqual(["older"])
+				expect(
+					ids(yield* listing.page(filter({ statuses: ["idle"], requires_action: false }), first)),
+				).toEqual(["quiet"])
 			}),
 		),
 	)
@@ -721,10 +761,15 @@ describe("D1 listing queries", () => {
 		sqlite.exec(migration("../migrations/0003_deployment_run_listing.sql"))
 		sqlite.exec(migration("../migrations/0004_session_title_search.sql"))
 		sqlite.exec(migration("../migrations/0005_file_name_search.sql"))
+		sqlite.exec(`INSERT INTO listing (kind, id, created_at, agent_id, status, session_status, session_status_seq)
+			VALUES ('session', 'held', 15, 'reporter', 0, 'idle', 6)`)
+		sqlite.exec(migration("../migrations/0006_session_requires_action.sql"))
 		return Effect.gen(function* () {
 			const listing = yield* ListingStore
 			const kept = filter({ include_archived: true })
-			expect(ids(yield* listing.page(kept, first))).toEqual(["retained"])
+			expect(ids(yield* listing.page(kept, first))).toEqual(["retained", "held"])
+			const waiting = filter({ requires_action: true })
+			expect(ids(yield* listing.page(waiting, first))).toEqual([])
 			const title_contains = listingSearchKey("Retained title")
 			const files = filter({ kind: "file" })
 			const search = { ...files, filename_contains: listingSearchKey("retained %_!") }
@@ -737,7 +782,11 @@ describe("D1 listing queries", () => {
 					session_agent_version: 2,
 					session_title_search: listingSearchKey("Retained title"),
 					memory_store_ids: ["notes"],
-					session_status: { value: "idle", seq: 1 },
+					session_status: { value: "idle", requires_action: false, seq: 1 },
+				},
+				{
+					...row("session", "held", 15),
+					session_status: { value: "idle", requires_action: true, seq: 6 },
 				},
 				{
 					...row("file", "retained-file", 20),
@@ -755,6 +804,7 @@ describe("D1 listing queries", () => {
 				)).entries,
 			).toEqual([{ id: "retained", created_at: 10 }])
 			expect(ids(yield* listing.page(filter({ memory_store_id: "notes" }), first))).toEqual([])
+			expect(ids(yield* listing.page(waiting, first))).toEqual(["held"])
 			expect((yield* listing.page(search, first)).entries).toEqual([
 				{ id: "retained-file", created_at: 20 },
 			])
@@ -767,10 +817,21 @@ describe("D1 listing queries", () => {
 		const sqlite = freshSqlite()
 		return Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient
-			const plan = (order: "asc" | "desc", archived: boolean, byAgent: boolean, after: boolean) => {
+			const plan = (
+				order: "asc" | "desc",
+				archived: boolean,
+				byAgent: boolean,
+				after: boolean,
+				waiting = false,
+			) => {
 				const [query, params] = listingPage(
 					sql,
-					filter({ order, include_archived: archived, agent_id: byAgent ? "a1" : null }),
+					filter({
+						order,
+						include_archived: archived,
+						agent_id: byAgent ? "a1" : null,
+						...(waiting ? { requires_action: true } : {}),
+					}),
 					after ? { created_at: 1, id: "s1" } : undefined,
 					2,
 				).compile()
@@ -782,6 +843,9 @@ describe("D1 listing queries", () => {
 			}
 			for (const order of ["asc", "desc"] as const) {
 				for (const after of [false, true]) {
+					const waiting = plan(order, false, false, after, true)
+					expect(waiting).toContain("INDEX listing_sessions_by_requires_action")
+					expect(waiting).not.toContain("TEMP B-TREE")
 					for (const [archived, prefix] of [
 						[false, "listing_live"],
 						[true, "listing_kept"],

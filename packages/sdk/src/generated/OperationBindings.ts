@@ -1274,6 +1274,7 @@ export const SDK_OPERATION_BINDINGS = [
 			"automation_id",
 			"memory_store_id",
 			"statuses",
+			"requires_action",
 			"created_at[gt]",
 			"created_at[gte]",
 			"created_at[lt]",

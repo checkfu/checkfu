@@ -110,7 +110,7 @@ const changeOf = ({
 				memory_store_ids: memoryStoresOf(event.resources).map(
 					({ memory_store_id }) => memory_store_id,
 				),
-				session_status: { value: "idle", seq: envelope.seq },
+				session_status: { value: "idle", requires_action: false, seq: envelope.seq },
 			}
 		case "session.status_running":
 		case "session.status_idle":
@@ -129,6 +129,8 @@ const changeOf = ({
 								? "idle"
 								: "terminated",
 					seq: envelope.seq,
+					requires_action:
+						event._tag === "session.status_idle" && event.stop_reason.type === "requires_action",
 				},
 			}
 		case "session.archived":
@@ -175,7 +177,7 @@ const changeOf = ({
 	}
 }
 
-export const LISTING_VERSION = 8
+export const LISTING_VERSION = 9
 
 export const ListingLive = Listing.toLayer(
 	Effect.gen(function* () {

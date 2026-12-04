@@ -3221,6 +3221,9 @@ const Sessions = HttpApiGroup.make("sessions")
 							"Only sessions in any of these statuses. Repeat to include more than one status.",
 					}),
 				),
+				requires_action: Schema.optionalKey(
+					booleanQuery("Filter by whether a turn is waiting for a tool approval or result."),
+				),
 				"created_at[gt]": sessionCreationBound("Only sessions created after this time."),
 				"created_at[gte]": sessionCreationBound("Only sessions created at or after this time."),
 				"created_at[lt]": sessionCreationBound("Only sessions created before this time."),
