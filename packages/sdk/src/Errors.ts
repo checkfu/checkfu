@@ -1,10 +1,12 @@
 import type * as Cause from "effect/Cause"
 import * as Data from "effect/Data"
+import * as Effect from "effect/Effect"
 import * as HttpClientError from "effect/http/HttpClientError"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import { API_ERROR_TYPE_LITERALS, ErrorCodeField, statusOfErrorType } from "./Api.ts"
 import type { ApiError as ApiErrorEnvelopeWire, ErrorStatus } from "./Api.ts"
+import { AutomationId } from "./Schemas.ts"
 
 const ApiErrorEnvelopeSchema = Schema.Struct({
 	type: Schema.Literal("error"),
@@ -12,6 +14,9 @@ const ApiErrorEnvelopeSchema = Schema.Struct({
 		type: Schema.Literals(API_ERROR_TYPE_LITERALS),
 		message: Schema.String,
 		code: ErrorCodeField,
+		automation_id: Schema.optionalKey(AutomationId).pipe(
+			Schema.catchDecoding(() => Effect.succeedNone),
+		),
 	}),
 	request_id: Schema.optional(Schema.String),
 	accepted: Schema.optional(Schema.Array(Schema.Unknown)),

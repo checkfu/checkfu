@@ -6,6 +6,7 @@ export const ERROR_CODES = {
 	automationMemoryStoreArchived: "automation_memory_store_archived",
 	automationScheduleUnusable: "automation_schedule_unusable",
 	automationCapacityReached: "automation_capacity_reached",
+	automationDependencyInUse: "automation_dependency_in_use",
 	credentialUrlTaken: "credential_url_taken",
 	mcpServerBlocked: "mcp_server_blocked",
 	mcpServerCredentialInvalid: "mcp_server_credential_invalid",

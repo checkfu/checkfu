@@ -34,6 +34,30 @@ describe("errors for a non-2xx response", () => {
 		expect(isApiErrorEnvelope({ type: "error", error: { ...error, code: "other" } })).toBe(false)
 	})
 
+	it("preserves the Automation blocking a reviewed archive in the SDK error body", async () => {
+		const error = {
+			type: "conflict_error",
+			message: "The archive was refused.",
+			code: ERROR_CODES.automationDependencyInUse,
+			automation_id: "auto_1",
+		}
+		const envelope = { type: "error", error, request_id: "req_1" }
+		const client = new Checkfu({
+			apiKey: "ck_test",
+			baseUrl: "http://localhost:1337",
+			maxRetries: 0,
+			fetch: async () => Response.json(envelope, { status: 409 }),
+		})
+		try {
+			await expect(client.environments.archive("env_1")).rejects.toMatchObject({
+				status: 409,
+				body: envelope,
+			})
+		} finally {
+			await client.close()
+		}
+	})
+
 	it("keeps a refusal when a response includes an unrecognized code", async () => {
 		const error = { type: "invalid_request_error", message: "This request was refused." }
 		const envelope = { type: "error", error: { ...error, code: "other" }, request_id: "req_1" }

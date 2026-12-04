@@ -10,8 +10,13 @@ import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
-import { ApiError, checkfu, errorMessage, isAcceptedReceipt, isSignedOut } from "../api.ts"
+import { ApiError, checkfu, isAcceptedReceipt, isSignedOut } from "../api.ts"
 import { actionLink, CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
+import {
+	ArchiveFailure,
+	archiveFailureOf,
+	archiveFailureNotice,
+} from "../effect-ui/ArchiveFailure.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import {
@@ -177,7 +182,7 @@ const Message = UiSchema.TaggedEnum({
 	Review: {},
 	Succeeded: {},
 	Accepted: { receipt: Receipt },
-	Failed: { error: Schema.String, conflicted: Schema.Boolean, signedOut: Schema.Boolean },
+	Failed: { error: ArchiveFailure, conflicted: Schema.Boolean, signedOut: Schema.Boolean },
 	CheckReceipt: {},
 	ReceiptChecked: { visible: Schema.Boolean, signedOut: Schema.Boolean },
 })
@@ -219,7 +224,7 @@ class WriteEnvironment extends Command.Service<WriteEnvironment>()("dashboard/Wr
 					})
 				}
 				return Message.Failed({
-					error: errorMessage(error),
+					error: archiveFailureOf(error),
 					conflicted: error instanceof ApiError && error.status === 409,
 					signedOut: isSignedOut(error),
 				})
@@ -316,7 +321,7 @@ export const EnvironmentPage = Html.component({
 		edit: Schema.NullOr(Edit),
 		archiveReview: Schema.NullOr(Environment),
 		receipt: Schema.NullOr(Receipt),
-		error: Schema.NullOr(Schema.String),
+		error: Schema.NullOr(ArchiveFailure),
 	}),
 	message: Message,
 	restore: false,
@@ -464,7 +469,9 @@ export const EnvironmentPage = Html.component({
 					return next
 				}
 				return next.run(
-					HtmlCommand.focus(ArchiveTrigger, () => Component.noop),
+					...(error.automationId === null
+						? [HtmlCommand.focus(ArchiveTrigger, () => Component.noop)]
+						: []),
 					...(conflicted ? [RefreshEnvironment.make($.props)] : []),
 				)
 			},
@@ -553,7 +560,11 @@ export const EnvironmentPage = Html.component({
 					: null,
 				edit === null
 					? [
-							model.error === null ? null : Callout(h, "error", [model.error]),
+							model.error === null
+								? null
+								: archiveFailureNotice(h, model.error, "Environment", (href) =>
+										Message.ClickedLink({ href }),
+									),
 							DescriptionList(h, [
 								...networkFacts(h, current),
 								...setupFacts(h, current),
@@ -561,7 +572,7 @@ export const EnvironmentPage = Html.component({
 								...Description(h, "Created", [timeAgo(current.created_at)]),
 							]),
 						]
-					: editor(h, current, edit, blocked, model.error),
+					: editor(h, current, edit, blocked, model.error?.message ?? null),
 			)
 		},
 	})
