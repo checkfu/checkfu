@@ -8,6 +8,7 @@ import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Redacted, Schema } from "effect"
 import { signIn } from "../api.ts"
+import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { Navigate } from "../effect-ui/Navigation.ts"
 
 const styles = stylex.create({
@@ -122,6 +123,7 @@ export const SignIn = Html.component({
 						(attrs) => [
 							Input(h, { invalid: error !== null })
 								.ref(SignInKey)
+								.onMount(FocusOnMount({ enabled: embedded }))
 								.attrs({
 									...attrs,
 									"aria-describedby":
@@ -132,7 +134,6 @@ export const SignIn = Html.component({
 									autocomplete: "current-password",
 									name: "key",
 									required: "",
-									autofocus: embedded ? "" : undefined,
 								}),
 						],
 					),
