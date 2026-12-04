@@ -713,7 +713,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		notApplicable: "Secret field lifetime and confirmation focus are dashboard behavior",
 		boundary:
-			"Chrome and the production dashboard Worker use controlled API replies to hold acceptance and erasure. The test checks same-key retry, the blank disabled password field before read-back, token replacement, and keyboard focus on Cancel.",
+			"Chrome and the production dashboard Worker use controlled API replies to hold acceptance and erasure. The test checks same-key retry, the blank disabled password field before read-back, token replacement, and cancelling each deletion without a write while returning focus to its trigger.",
 	},
 	{
 		id: "oauth-reservation-visibility",

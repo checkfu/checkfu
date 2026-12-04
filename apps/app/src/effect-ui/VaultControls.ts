@@ -55,6 +55,12 @@ export const ConfirmVaultAction = <M>(
 	Callout(h, "info", [
 		h.div
 			.attrs(sx(styles.notice))
+			.on(
+				"keydown",
+				({ key, composing }) =>
+					key === "Escape" && !composing && !options.pending ? options.cancel : undefined,
+				{ preventDefault: true },
+			)
 			.children(
 				h.p.attr("id", options.id).children(options.description),
 				h.div
