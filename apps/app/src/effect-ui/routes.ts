@@ -46,12 +46,13 @@ export const DashboardRoute = Route.union({
 		search: { details: optionalTextKey, from: optionalTextKey, turn: optionalTextKey },
 	}),
 	Agents: Route.make("/agents", { search: { page } }),
-	NewAgent: Route.make("/agents/new"),
+	NewAgent: Route.make("/agents/new", { search: { connection: optionalTextKey } }),
 	AgentDetail: Route.make("/agents/:id", {
 		params: { id: Schema.String },
 		search: {
 			version: optionalText,
 			view: optionalTextKey,
+			connection: optionalTextKey,
 			...SessionHistorySearch.fields,
 		},
 	}),

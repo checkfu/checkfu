@@ -9,10 +9,12 @@ export const makeOAuthProvider = (settings: {
 	readonly lifetimeSeconds?: number
 	readonly identifiesIssuer?: boolean
 	readonly requiresClient?: boolean
+	readonly toolScope?: string
 }) => {
 	const server = settings.server ?? "https://tools.resource.test/mcp"
 	const issuer = settings.issuer ?? "https://auth.provider.test"
 	const identifiesIssuer = settings.identifiesIssuer !== false
+	const toolScope = settings.toolScope ?? "tools:read"
 	const codes = new Map<string, URL>()
 	const requests: Array<Request> = []
 	let exchanges = 0
@@ -32,7 +34,7 @@ export const makeOAuthProvider = (settings: {
 			refresh_token: refresh,
 			token_type: "Bearer",
 			expires_in: settings.lifetimeSeconds ?? 60,
-			scope: "tools:read offline_access",
+			scope: `${toolScope} offline_access`,
 		})
 	}
 	const send: typeof fetch = async (input, init) => {
@@ -60,7 +62,7 @@ export const makeOAuthProvider = (settings: {
 				token_endpoint_auth_methods_supported: ["none"],
 				client_id_metadata_document_supported: !settings.requiresClient,
 				authorization_response_iss_parameter_supported: identifiesIssuer,
-				scopes_supported: ["tools:read", "offline_access"],
+				scopes_supported: [toolScope, "offline_access"],
 			})
 		}
 		if (url.href !== issuer + "/token" || request.method !== "POST") {

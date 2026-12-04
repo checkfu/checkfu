@@ -29,6 +29,10 @@ import { AgentVersionHistory } from "./AgentVersionHistory.ts"
 const AgentEditor = Component.lazy("AgentEditor", () =>
 	import("./AgentForm.ts").then(({ AgentForm }) => AgentForm),
 )
+const ConnectionEditor = Component.lazy("AgentConnectionEditor", () =>
+	import("./AgentConnectionEditor.ts").then(({ AgentConnectionEditor }) => AgentConnectionEditor),
+)
+
 const AgentExamples = Component.lazy("AgentExamples", () =>
 	import("./AgentExamples.ts").then(({ AgentExamples }) => AgentExamples),
 )
@@ -169,12 +173,13 @@ class CheckArchive extends Command.Service<CheckArchive>()("dashboard/CheckAgent
 const AgentProps = Schema.Struct({
 	...AgentKey.fields,
 	sessions: Schema.optionalKey(SessionHistorySearch),
+	connection: Schema.optionalKey(Schema.String),
 })
 const agentKey = ({ id, version }: typeof AgentProps.Type) =>
 	version === undefined ? { id } : { id, version }
-const agentPath = ({ id, version, sessions }: typeof AgentProps.Type) =>
+const agentPath = ({ id, version, sessions, connection }: typeof AgentProps.Type) =>
 	sessions === undefined
-		? hrefWith(`/agents/${encodeURIComponent(id)}`, { version })
+		? hrefWith(`/agents/${encodeURIComponent(id)}`, { version, connection })
 		: agentSessionsPath(id, version, sessionListSearch(sessions))
 const model = Schema.Struct({
 	editing: Schema.Boolean,
@@ -214,8 +219,8 @@ export const AgentPage = Html.component({
 	},
 })
 	.make({
-		init: () => ({
-			editing: false,
+		init: ({ props }) => ({
+			editing: props.connection !== undefined && props.version === undefined,
 			examples: false,
 			history: false,
 			showYaml: false,
@@ -254,8 +259,17 @@ export const AgentPage = Html.component({
 					? $.model
 					: $.evolve({ editing: true, archiveError: null })
 			},
-			CancelEdit: ($) => $.evolve({ editing: false }),
-			SavedEdit: ($) => $.evolve({ editing: false }).run(RefreshAgent.make(agentKey($.props))),
+			CancelEdit: ($) =>
+				$.props.connection === undefined
+					? $.evolve({ editing: false })
+					: $.run(Navigate.make({ href: agentPath(agentKey($.props)), replace: true })),
+			SavedEdit: ($) => {
+				const key = agentKey($.props)
+				const saved = $.evolve({ editing: false }).run(RefreshAgent.make(key))
+				return $.props.connection === undefined
+					? saved
+					: saved.run(Navigate.make({ href: agentPath(key), replace: true }))
+			},
 			ToggleExamples: ($) => $.evolve({ examples: !$.model.examples }),
 			ToggleHistory: ($) => $.evolve({ history: !$.model.history }),
 			ToggleYaml: ($, { open }) => {
@@ -344,7 +358,8 @@ export const AgentPage = Html.component({
 			const { sessions } = h.props
 			const historySearch = sessions === undefined ? undefined : sessionListSearch(sessions)
 			const showingSessions = historySearch !== undefined
-			const editing = state.editing && !showingSessions
+			const editing = state.editing && active && !readOnly && !showingSessions
+			const Editor = h.props.connection === undefined ? AgentEditor : ConnectionEditor
 			const start = hrefWith("/sessions/new", { agent: agent.id, agent_version: agent.version })
 			const current = agentPath({ id: agent.id })
 			const configurationPath = agentPath(agentKey(h.props))
@@ -475,8 +490,11 @@ export const AgentPage = Html.component({
 						)
 					: null,
 				editing
-					? AgentEditor(h, {
-							props: { current: agent },
+					? Editor(h, {
+							props: {
+								current: agent,
+								...(h.props.connection === undefined ? {} : { connection: h.props.connection }),
+							},
 							onEmit: {
 								Saved: () => Message.SavedEdit(),
 								Cancelled: () => Message.CancelEdit(),

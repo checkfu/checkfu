@@ -469,9 +469,13 @@ export const Dashboard = Html.component({
 					case "ArtifactDetail":
 						return null
 					case "NewAgent":
-						return NewAgent(h, { onEmit: { ChangedCreate: ChangedOperation }, fallback })
+						return NewAgent(h, {
+							props: route.search,
+							onEmit: { ChangedCreate: ChangedOperation },
+							fallback,
+						})
 					case "AgentDetail": {
-						const { version: rawVersion, view, ...sessions } = route.search
+						const { version: rawVersion, view, connection, ...sessions } = route.search
 						const version = readRouteNumber(rawVersion)
 						if (
 							rawVersion !== undefined &&
@@ -480,11 +484,12 @@ export const Dashboard = Html.component({
 							return Callout(h, "error", ["Agent version must be a positive integer."])
 						}
 						return AgentDetail(h, {
-							key: JSON.stringify([route.params.id, version ?? null]),
+							key: JSON.stringify([route.params.id, version, connection]),
 							props: {
 								id: route.params.id,
 								...(version === undefined ? {} : { version }),
 								...(view === "sessions" ? { sessions } : {}),
+								...(connection === undefined ? {} : { connection }),
 							},
 							fallback,
 						})

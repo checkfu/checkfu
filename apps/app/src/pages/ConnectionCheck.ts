@@ -152,19 +152,18 @@ export const ConnectionCheck = Html.component({
 					result !== undefined &&
 					result.status !== "listed" &&
 					result.status !== "schema" &&
-					h.div
-						.attrs(sx(styles.row))
-						.children(
-							h.p
-								.attr("role", "status")
-								.attrs(sx(ui.controlHint))
-								.children(MESSAGES[result.status]),
-							reconnectHref !== undefined &&
-								(result.status === "sign_in_required" || result.status === "unavailable") &&
-								ButtonLink(h, reconnectHref, { size: "sm", variant: "outline" }).children(
-									"Open account in Vault",
+					h.div.attrs(sx(styles.row)).children(
+						h.p.attr("role", "status").attrs(sx(ui.controlHint)).children(MESSAGES[result.status]),
+						reconnectHref !== undefined &&
+							(result.status === "sign_in_required" || result.status === "unavailable") &&
+							ButtonLink(h, reconnectHref, { size: "sm", variant: "outline" })
+								.attrs(reconnectHref.startsWith("#") ? {} : { target: "_blank", rel: "noopener" })
+								.children(
+									reconnectHref.startsWith("#")
+										? "Open account in Vault"
+										: "Open account in Vault (new tab)",
 								),
-						),
+					),
 			)
 		},
 	})

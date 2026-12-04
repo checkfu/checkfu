@@ -3,6 +3,7 @@ import { Html } from "@effect/ui/html"
 import { sx } from "@checkfu/ui/sx"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
+import { Agent } from "../effect-ui/AgentReads.ts"
 import { CustomTools } from "../effect-ui/AutomationData.ts"
 import { CredentialChecks, Server, VaultOptions } from "../effect-ui/WorkspaceCredentials.ts"
 import { MountStatus, Workspace } from "../effect-ui/WorkspaceData.ts"
@@ -18,6 +19,7 @@ export const AutomationContextEditor = Html.component({
 	props: Schema.Struct({
 		workspace: Workspace,
 		servers: Schema.Array(Server),
+		tools: Schema.optional(Schema.NullOr(Agent.fields.tools)),
 		credentials: CredentialChecks,
 		mountChecks: Schema.Array(Schema.Tuple([Schema.String, MountStatus])),
 		mountErrors: Schema.Array(Schema.Tuple([Schema.String, Schema.String])),
@@ -38,6 +40,7 @@ export const AutomationContextEditor = Html.component({
 		const {
 			workspace,
 			servers,
+			tools,
 			credentials,
 			mountChecks,
 			mountErrors,
@@ -81,6 +84,7 @@ export const AutomationContextEditor = Html.component({
 				h,
 				workspace,
 				servers,
+				tools,
 				vaultOptions,
 				credentials,
 				checkingCredentials,

@@ -776,6 +776,7 @@ export const AutomationForm = Html.component({
 														props: {
 															workspace,
 															servers,
+															tools: state.agent?.replies_only ? null : state.agent?.tools,
 															credentials,
 															mountChecks: [...mounts.checks],
 															mountErrors: [...mounts.errors],
