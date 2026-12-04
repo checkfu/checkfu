@@ -417,8 +417,13 @@ it(
 					initial_events: [
 						{ type: "user.message", content: [{ type: "text", text: "Call the action." }] },
 					],
-					start: "write",
+					start: "approve_write",
 					nodes: {
+						approve_write: {
+							type: "approve",
+							message: "Write the item?",
+							then: { approved: "write", declined: "review", timed_out: "review" },
+						},
 						write: {
 							type: "http",
 							method: "POST",
@@ -442,6 +447,20 @@ it(
 					},
 				)
 				expect(receipt.status, JSON.stringify(receipt.body)).toBe(201)
+				const path = `/v1/automation_runs/${receipt.body.id}`
+				await api.pollResourceReady<typeof AutomationRunResource.Encoded>(
+					path,
+					(entry) => entry.wait?.node === "approve_write",
+					30_000,
+					signal,
+				)
+				expect(
+					await api.apiJson(`${path}/approval`, {
+						method: "POST",
+						body: { node: "approve_write", resolution: "approved" },
+						signal,
+					}),
+				).toMatchObject({ status: 200, body: { resolution: "approved" } })
 				return receipt.body.id
 			}
 			const read = (id: string) =>
@@ -454,6 +473,21 @@ it(
 			const request = { method: "POST", target: destination }
 			const interrupted = await run()
 			await expect.poll(() => requests, { timeout: 15_000 }).toEqual([request])
+			// The receiver is still holding the request open. A run read must not wait
+			// for the terminal receipt after the workflow leaves its approval.
+			const live = await api.apiJson<typeof AutomationRunResource.Encoded>(
+				`/v1/automation_runs/${interrupted}`,
+				{ signal: AbortSignal.any([signal, AbortSignal.timeout(3500)]) },
+			)
+			expect(live).toMatchObject({
+				status: 200,
+				body: {
+					id: interrupted,
+					status: "running",
+					steps: [{ node: "approve_write", exit: "approved" }],
+				},
+			})
+			expect(live.body).not.toHaveProperty("wait")
 			const stage = worker.stage
 			await worker.crash()
 			release.resolve()
@@ -464,6 +498,7 @@ it(
 				id: interrupted,
 				result: "Check the receiver",
 				steps: [
+					{ node: "approve_write", exit: "approved" },
 					{ node: "write", exit: "error", error: { type: "http_outcome_unconfirmed" } },
 					{ node: "review" },
 				],

@@ -1011,9 +1011,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const control = yield* controls.get(raw)
 			const executing =
 				control.stop === undefined &&
-				control.resolution === null &&
-				control.cancellation_requested !== true
-			const wait = executing ? control.wait : null
+				control.cancellation_requested !== true &&
+				control.resolution !== "cancelled"
+			const wait = executing && control.resolution === null ? control.wait : null
 			// The run stays in progress until its result is recorded, even after execution closes.
 			const runStatus: ActiveRunStatus =
 				wait !== null ? "waiting" : control.execution_deadline === undefined ? "queued" : "running"

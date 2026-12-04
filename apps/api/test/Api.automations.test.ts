@@ -630,10 +630,8 @@ it(
 					yield* platform.control.drain
 					now += 1001
 					yield* platform.control.drain
-					const finish = yield* call<RunBody>(
-						apiFetch,
-						"GET",
-						`/v1/automation_runs/${first.body.id}`,
+					const finish = yield* readSettledRun(
+						call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${first.body.id}`),
 					)
 					expect(finish.status).toBe(200)
 					expect(finish.body).toMatchObject({
@@ -740,7 +738,7 @@ it(
 						resolution: "approved",
 					})).status,
 				).toBe(409)
-				const decided = yield* call<RunBody>(apiFetch, "GET", path)
+				const decided = yield* readSettledRun(call<RunBody>(apiFetch, "GET", path))
 				expect(decided.body).toMatchObject({
 					status: "succeeded",
 					result: "declined",
@@ -1288,7 +1286,7 @@ it("finishes later firings while an earlier approval is waiting", { timeout: 60_
 				{ node: "review", resolution: "approved" },
 			)
 			expect(resolved.status).toBe(200)
-			expect((yield* get(first.body.id)).body).toMatchObject({
+			expect((yield* readSettledRun(get(first.body.id))).body).toMatchObject({
 				status: "succeeded",
 				result: "first",
 				run: 1,
@@ -2571,7 +2569,7 @@ it(
 					expect((yield* approve()).status).toBe(409)
 					expect(calls).toEqual(["https://example.com/status"])
 					expect((yield* approve(2)).status).toBe(200)
-					const complete = yield* call<RunBody>(apiFetch, "GET", path)
+					const complete = yield* readSettledRun(call<RunBody>(apiFetch, "GET", path))
 					expect(complete.body).toMatchObject({
 						status: "succeeded",
 						result: "Review limit reached",
@@ -2587,6 +2585,107 @@ it(
 					})
 					expect(calls).toEqual(["https://example.com/status", "https://example.com/status"])
 				}),
+			undefined,
+			undefined,
+			network,
+		)
+	},
+)
+
+it(
+	"reads a live workflow while the action after its approval is still running",
+	{ timeout: 30_000 },
+	() => {
+		const entered = Promise.withResolvers<void>()
+		const release = Promise.withResolvers<void>()
+		let calls = 0
+		const network: typeof fetch = async () => {
+			calls += 1
+			entered.resolve()
+			await release.promise
+			return Response.json({ ok: true })
+		}
+		return run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const { agentId, environmentId } = yield* prerequisites(apiFetch)
+					const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						name: "Approval followed by a slow request",
+						agent: agentId,
+						environment_id: environmentId,
+						initial_events: message("Review the request."),
+						start: "review",
+						nodes: {
+							review: {
+								type: "approve",
+								message: "Send the request?",
+								then: { approved: "send", declined: null, timed_out: null },
+							},
+							send: {
+								type: "http",
+								method: "GET",
+								url: "https://example.com/report",
+								then: { out: "done", error: null },
+							},
+							done: { type: "end", result: "sent" },
+						},
+					})
+					expect(saved.status).toBe(201)
+					const automation = `/v1/automations/${saved.body.id}`
+					const queued = yield* call<RunBody>(apiFetch, "POST", `${automation}/run`)
+					const detail = `/v1/automation_runs/${queued.body.id}`
+					const waiting = yield* readSettledRun(call<RunBody>(apiFetch, "GET", detail))
+					expect(waiting.body).toMatchObject({ status: "waiting", wait: { node: "review" } })
+					expect(
+						(yield* call(apiFetch, "POST", `${detail}/approval`, {
+							node: "review",
+							resolution: "approved",
+						})).status,
+					).toBe(200)
+					yield* Effect.promise(() => entered.promise)
+
+					const active = yield* call<{ data: ReadonlyArray<RunBody> }>(
+						apiFetch,
+						"GET",
+						`${automation}/runs?status=running`,
+					)
+					expect(active.body.data).toMatchObject([
+						{
+							id: queued.body.id,
+							status: "running",
+							steps: [{ node: "review", exit: "approved" }],
+						},
+					])
+
+					const view = yield* AutomationRunView
+					let terminalWaits = 0
+					const { fetch: read } = yield* makeApiHandler.pipe(
+						Effect.provideService(AutomationReadWaitTimeout, "50 millis"),
+						Effect.provideService(AutomationRunView, {
+							...view,
+							waitFor: (...args) => {
+								terminalWaits += 1
+								return view.waitFor(...args)
+							},
+						}),
+					)
+					for (const path of [detail, `${automation}/runs/${queued.body.run}`]) {
+						const live = yield* call<RunBody>(read, "GET", path)
+						expect(live.status).toBe(200)
+						expect(live.body).toMatchObject({
+							id: queued.body.id,
+							status: "running",
+							steps: [{ node: "review", exit: "approved" }],
+						})
+						expect(live.body).not.toHaveProperty("wait")
+					}
+					expect(terminalWaits).toBe(0)
+
+					release.resolve()
+					const finished = yield* readSettledRun(call<RunBody>(apiFetch, "GET", detail))
+					expect(finished.body).toMatchObject({ status: "succeeded", result: "sent" })
+					expect(calls).toBe(1)
+				}).pipe(Effect.ensuring(Effect.sync(() => release.resolve()))),
 			undefined,
 			undefined,
 			network,
@@ -3022,7 +3121,7 @@ it("honors approval and cancellation for guarded requests", { timeout: 60_000 },
 					resolution: "approved",
 				})
 				expect(approved.status).toBe(200)
-				const finished = yield* call(apiFetch, "GET", path)
+				const finished = yield* readSettledRun(call<RunBody>(apiFetch, "GET", path))
 				expect(finished.body).toMatchObject({
 					status: "succeeded",
 					result: "delivered",
@@ -3208,7 +3307,7 @@ it("consumes a signal token once and omits it from automation history", { timeou
 			})
 			expect((yield* resume(token)).status).toBe(409)
 			expect((yield* call(apiFetch, "GET", `${path}/signal_token`)).status).toBe(409)
-			const finished = yield* call(apiFetch, "GET", path)
+			const finished = yield* readSettledRun(call<RunBody>(apiFetch, "GET", path))
 			expect(finished.body).toMatchObject({
 				status: "succeeded",
 				result: "ready",
@@ -4365,7 +4464,7 @@ it("limits workflow history reads and keeps settling runs visible", { timeout: 6
 										resolution: "approved",
 									})
 									expect(approved.status).toBe(200)
-									const finished = yield* call<RunBody>(apiFetch, "GET", runPath)
+									const finished = yield* readSettledRun(call<RunBody>(apiFetch, "GET", runPath))
 									expect(finished.body.status).toBe("succeeded")
 								}),
 							),
