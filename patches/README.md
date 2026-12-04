@@ -1,6 +1,6 @@
 # Dependency patches
 
-## Domain verification
+## Domain runtime and verification
 
 The frozen dependency install applies this patch to the pinned build of `@alchemy.run/domain`. It enables the existing solver feasibility check at the start of aggregate and model exploration, as used by `Prove`. The solver can discard branches it proves unreachable and retains branches whose feasibility is unknown. The verification assertions, exploration bounds and fault obligations are unchanged.
 
@@ -8,7 +8,9 @@ The patch also models the shared path-segment check as a nonempty string that ex
 
 The patch also keeps each solver answer for the life of the solver, keyed by a SHA-256 of the query text. Identical text is an identical formula, so an unsat answer holds and a stored model still satisfies it. A stored model is parsed again for each query. An unknown answer is not kept, since a timeout can end differently. In the unified Checkfu proof, 62% of about 103,000 queries repeat an earlier query, and they took 55% of the run.
 
-Remove the patch and its manifest and lockfile entries when the pinned build supports all three capabilities. Update the dependency patch guard in the setup action at the same time.
+The Cloudflare backfill waits for the new Worker deployment before starting a changed backfill. An upload with the same backfill inputs leaves the completed backfill in place. [Offline deployment regression](../apps/cli/test/DomainBackfillPlan.test.ts)
+
+Remove the patch and its manifest and lockfile entries when the pinned build includes these changes. Update the dependency patch guard in the setup action at the same time.
 
 ## Cloudflare Worker export comparison
 

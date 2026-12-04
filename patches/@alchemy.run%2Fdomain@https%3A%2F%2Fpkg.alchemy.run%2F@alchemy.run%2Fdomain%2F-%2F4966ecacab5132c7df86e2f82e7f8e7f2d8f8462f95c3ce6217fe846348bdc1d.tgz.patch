@@ -393,3 +393,114 @@ index 6f78f0b87e8f96e59ff7a768a6c18769ffd57af1..d7ee431b4a2fec6914c49bc21da51706
        return value._tag === "Term" && sort === "String"
          ? all(checkFormulas(checks, "String", value.term.text))
          : "false";
+diff --git a/lib/Cloudflare/Backfill.d.ts b/lib/Cloudflare/Backfill.d.ts
+index 7698fd20fa9da394ee119a049138155dba231730..b2ae57ba9a8d33716d1f13a63d7dbb2b2b368fe9 100644
+--- a/lib/Cloudflare/Backfill.d.ts
++++ b/lib/Cloudflare/Backfill.d.ts
+@@ -6,6 +6,8 @@ import type { Progress } from "../Backfill.ts";
+ export interface BackfillProps {
+     /** The Domain's Worker: a run starts once the Worker carrying its Workflow is deployed. */
+     scriptName: string;
++    /** Orders the backfill after the Worker deployment without changing its targets. */
++    workerVersion?: string | undefined;
+     /** The Workflow, hosted by the Domain's Worker, that starts the runs and waits for them. */
+     workflowName: string;
+     /**
+diff --git a/lib/Cloudflare/Backfill.js b/lib/Cloudflare/Backfill.js
+index 9612a6707e92f4b442d07a45ccd6dff5ef8afb7e..62f327ba72441a8b80d8edb74ca5760a1872c256 100644
+--- a/lib/Cloudflare/Backfill.js
++++ b/lib/Cloudflare/Backfill.js
+@@ -1,6 +1,6 @@
+ import { CloudflareEnvironment } from "@alchemy.run/cloudflare/CloudflareEnvironment";
+ import * as workflows from "@distilled.cloud/cloudflare/workflows";
+-import { isResolved } from "alchemy/Diff";
++import { havePropsChanged, isResolved } from "alchemy/Diff";
+ import * as ProviderLayer from "alchemy/Local/ProviderLayer";
+ import * as Provider from "alchemy/Provider";
+ import { Resource } from "alchemy/Resource";
+@@ -128,12 +128,13 @@ export const describeProgress = (run) => {
+ const BackfillLive = () => Provider.succeed(Backfill, {
+     stables: ["accountId", "workflowName"],
+     diff: Effect.fn(function* ({ olds, news }) {
+-        if (!isResolved(news))
+-            return { action: "update" };
+-        const changed = olds.workflowName !== news.workflowName ||
+-            [...olds.targets].sort().join("|") !== [...(news.targets ?? [])].sort().join("|");
+-        if (changed)
++        const { workerVersion: _oldVersion, ...previous } = olds;
++        const { workerVersion: _newVersion, ...desired } = news;
++        if (!isResolved(desired)) {
+             return { action: "update" };
++        }
++        const changed = havePropsChanged({ ...previous, targets: [...previous.targets].sort() }, { ...desired, targets: [...desired.targets].sort() });
++        return { action: changed ? "update" : "noop" };
+     }),
+     // The runs are the state, and they live on Cloudflare: what was recorded stands
+     // until a deploy changes the targets (an instance Workflows has since dropped
+diff --git a/lib/Cloudflare/index.js b/lib/Cloudflare/index.js
+index 9315afad798840e03e036be5eb17cf57b1fd8849..308ef80fb5ba1d87e61c0efa01552afa5cbacdf5 100644
+--- a/lib/Cloudflare/index.js
++++ b/lib/Cloudflare/index.js
+@@ -330,6 +330,7 @@ oneClass, retention) => Layer.unwrap(Effect.gen(function* () {
+                 const worker = yield* CloudflareWorker;
+                 yield* BackfillRun(named(modelName, "DomainBackfillRun"), {
+                     scriptName: worker.workerName,
++                    workerVersion: worker.versionId,
+                     workflowName: backfill.workflowName,
+                     targets: [...targets],
+                     plans: plansOf(targets),
+diff --git a/src/Cloudflare/Backfill.ts b/src/Cloudflare/Backfill.ts
+index 92b3b9b9784920b5cbd4c84f0c9427861150509d..d3e8e2c48ebb37b84f8d27d9c9512cb684172a64 100644
+--- a/src/Cloudflare/Backfill.ts
++++ b/src/Cloudflare/Backfill.ts
+@@ -1,6 +1,6 @@
+ import { CloudflareEnvironment } from "@alchemy.run/cloudflare/CloudflareEnvironment";
+ import * as workflows from "@distilled.cloud/cloudflare/workflows";
+-import { isResolved } from "alchemy/Diff";
++import { havePropsChanged, isResolved } from "alchemy/Diff";
+ import * as ProviderLayer from "alchemy/Local/ProviderLayer";
+ import * as Provider from "alchemy/Provider";
+ import { Resource } from "alchemy/Resource";
+@@ -13,6 +13,8 @@ import type { Progress } from "../Backfill.ts";
+ export interface BackfillProps {
+   /** The Domain's Worker: a run starts once the Worker carrying its Workflow is deployed. */
+   scriptName: string;
++  /** Orders the backfill after the Worker deployment without changing its targets. */
++  workerVersion?: string | undefined;
+   /** The Workflow, hosted by the Domain's Worker, that starts the runs and waits for them. */
+   workflowName: string;
+   /**
+@@ -239,11 +241,16 @@ const BackfillLive = () =>
+   Provider.succeed(Backfill, {
+     stables: ["accountId", "workflowName"],
+     diff: Effect.fn(function* ({ olds, news }) {
+-      if (!isResolved(news)) return { action: "update" } as const;
+-      const changed =
+-        olds.workflowName !== news.workflowName ||
+-        [...olds.targets].sort().join("|") !== [...(news.targets ?? [])].sort().join("|");
+-      if (changed) return { action: "update" } as const;
++      const { workerVersion: _oldVersion, ...previous } = olds;
++      const { workerVersion: _newVersion, ...desired } = news;
++      if (!isResolved(desired)) {
++        return { action: "update" } as const;
++      }
++      const changed = havePropsChanged(
++        { ...previous, targets: [...previous.targets].sort() },
++        { ...desired, targets: [...desired.targets].sort() },
++      );
++      return { action: changed ? "update" : "noop" } as const;
+     }),
+     // The runs are the state, and they live on Cloudflare: what was recorded stands
+     // until a deploy changes the targets (an instance Workflows has since dropped
+diff --git a/src/Cloudflare/index.ts b/src/Cloudflare/index.ts
+index 1232effa79801fb73540b3449483d7ac69acf3dc..49d2dcd3c7568718d28397542f559a9e7f810f5c 100644
+--- a/src/Cloudflare/index.ts
++++ b/src/Cloudflare/index.ts
+@@ -559,6 +559,7 @@ const cloudflareHost = (
+                 const worker = yield* CloudflareWorker;
+                 yield* BackfillRun(named(modelName, "DomainBackfillRun"), {
+                   scriptName: worker.workerName as unknown as string,
++                  workerVersion: worker.versionId,
+                   workflowName: backfill.workflowName as string,
+                   targets: [...targets],
+                   plans: plansOf(targets) as Record<
