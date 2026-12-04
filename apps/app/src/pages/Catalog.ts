@@ -24,6 +24,13 @@ import { signInSearch } from "../return-to.ts"
 
 const styles = stylex.create({
 	root: { display: "contents" },
+	archiveFilter: {
+		display: "flex",
+		alignItems: "center",
+		gap: space.sm,
+		width: "fit-content",
+		marginBlockEnd: space.lg,
+	},
 	empty: {
 		display: "grid",
 		gap: space.lg,
@@ -43,18 +50,37 @@ export const CatalogKind = Schema.Literals([
 	"memory-stores",
 ])
 export type CatalogKind = typeof CatalogKind.Type
-const CatalogPage = Schema.Struct({ kind: CatalogKind, page: Schema.optionalKey(Schema.String) })
+const CatalogPage = Schema.Struct({
+	kind: CatalogKind,
+	page: Schema.optionalKey(Schema.String),
+	include_archived: Schema.optionalKey(Schema.String),
+})
 const CatalogProps = Schema.Struct({
 	...CatalogPage.fields,
 	connector: Schema.optionalKey(Schema.String),
 	provider: Schema.optionalKey(Schema.String),
 })
 
-const listing = ({ kind, page }: typeof CatalogProps.Type): typeof CatalogPage.Type =>
-	page === undefined ? { kind } : { kind, page }
-const catalogHref = ({ kind, connector, provider }: typeof CatalogProps.Type, page?: string) =>
-	hrefWith(`/${kind}`, { page, connector, provider }) +
-	(provider === undefined ? "" : "#provider-credentials")
+const listing = ({
+	kind,
+	page,
+	include_archived,
+}: typeof CatalogProps.Type): typeof CatalogPage.Type => ({
+	kind,
+	...(page === undefined ? {} : { page }),
+	...(include_archived === "true" ? { include_archived } : {}),
+})
+const catalogHref = (
+	{ kind, connector, provider, include_archived }: typeof CatalogProps.Type,
+	page?: string,
+	includeArchived = include_archived === "true",
+) =>
+	hrefWith(`/${kind}`, {
+		page,
+		connector,
+		provider,
+		include_archived: includeArchived ? "true" : undefined,
+	}) + (provider === undefined ? "" : "#provider-credentials")
 
 const BadgeTone = Schema.Literals(["green", "yellow", "gray", "neutral"])
 const CatalogRow = Schema.Struct({
@@ -162,6 +188,7 @@ class ReloadCatalog extends Command.Service<ReloadCatalog>()("dashboard/ReloadCa
 
 const CatalogMessage = UiSchema.TaggedEnum({
 	ClickedLink: { href: Schema.String },
+	ChangedArchiveFilter: { checked: Schema.Boolean },
 	ClickedRetry: {},
 	ChangedCatalogQuery: { signedOut: Schema.Boolean },
 })
@@ -206,6 +233,7 @@ export const Catalog = Html.component({
 		catalog: {
 			query: ListCatalog,
 			args: ({ props }) => listing(props),
+			dropPrevious: true,
 			onChange: (result) =>
 				CatalogMessage.ChangedCatalogQuery({
 					signedOut: Option.getOrUndefined(AsyncResult.error(result))?.signedOut === true,
@@ -217,6 +245,8 @@ export const Catalog = Html.component({
 		init: () => ({}),
 		update: {
 			ClickedLink: ($, { href }) => $.run(Navigate.make({ href })),
+			ChangedArchiveFilter: ($, { checked }) =>
+				$.run(Navigate.make({ href: catalogHref($.props, undefined, checked) })),
 			ClickedRetry: ($) => $.run(ReloadCatalog.make(listing($.props))),
 			ChangedCatalogQuery: ($, { signedOut }) =>
 				!signedOut
@@ -230,6 +260,7 @@ export const Catalog = Html.component({
 		},
 		view: (h) => {
 			const { kind, page, connector } = h.props
+			const canIncludeArchived = kind !== "artifacts" && kind !== "vaults"
 			const { title, description, create, headings, empty } = configuration[kind]
 			const entry = mcpConnector(connector)
 			const result = Option.getOrUndefined(AsyncResult.value(h.queries.catalog))
@@ -253,8 +284,19 @@ export const Catalog = Html.component({
 						entry === undefined
 							? description
 							: `Choose a vault for ${entry.name} or create one to continue.`,
-					...(create === null || firstPageEmpty ? {} : { actions: [createAction()] }),
+					...(create !== null && (canIncludeArchived || !firstPageEmpty)
+						? { actions: [createAction()] }
+						: {}),
 				}),
+				!canIncludeArchived
+					? null
+					: h.label.attrs(sx(styles.archiveFilter, ui.body)).children(
+							h.input
+								.attr("type", "checkbox")
+								.checked(h.props.include_archived === "true")
+								.on("change", ({ checked }) => CatalogMessage.ChangedArchiveFilter({ checked })),
+							"Include archived",
+						),
 				error === undefined
 					? null
 					: Callout(h, "error", [
@@ -267,7 +309,10 @@ export const Catalog = Html.component({
 				firstPageEmpty
 					? h.section
 							.attrs({ "aria-label": title + " empty", ...sx(styles.empty) })
-							.children(h.p.attrs(sx(ui.hint)).children(empty), createAction())
+							.children(
+								h.p.attrs(sx(ui.hint)).children(empty),
+								canIncludeArchived ? null : createAction(),
+							)
 					: result === undefined
 						? error === undefined
 							? h.p.attr("role", "status").children(`Loading ${title.toLowerCase()}…`)

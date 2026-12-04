@@ -612,10 +612,14 @@ export const Dashboard = Html.component({
 							h.a.attrs({ href: "/sessions", ...sx(ui.underlined) }).children("Sessions"),
 						)
 					default: {
-						const { page } = route.search
+						const { page, ...search } = route.search
 						return Catalog(h, {
 							key: route._tag,
-							props: { kind: kindByRoute[route._tag], ...(page === undefined ? {} : { page }) },
+							props: {
+								kind: kindByRoute[route._tag],
+								...search,
+								...(page === undefined ? {} : { page }),
+							},
 							fallback,
 						})
 					}

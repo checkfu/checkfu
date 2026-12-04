@@ -274,6 +274,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "The dashboard navigation is a browser control.",
 	},
 	{
+		id: "browser-archived-catalogs",
+		group: "browser",
+		file: suite.browserNavigation,
+		promise: "Find archived Agents, Environments, Automations, and Memory stores in the dashboard",
+		surfaces: ["ui"],
+		boundary:
+			"The SDK creates and archives named resources. Chrome verifies the default catalogs hide them, turns on Include archived, opens each saved resource ID, and uses Back to restore the filtered catalog. The Agent catalog carries the filter to its next page and resets the cursor when the filter turns off.",
+		notApplicable: "This verifies discoverability in dashboard catalogs.",
+	},
+	{
 		id: "browser-page-recovery",
 		group: "browser",
 		file: suite.browserNavigation,

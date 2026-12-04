@@ -37,6 +37,10 @@ const newestFirst = (page: string | undefined) => ({
 	order: "desc" as const,
 	...(page === undefined ? {} : { page }),
 })
+const catalogPage = (page: string | undefined, includeArchived: boolean) => ({
+	...newestFirst(page),
+	...(includeArchived ? { include_archived: true } : {}),
+})
 
 export const withSignal = (signal: AbortSignal | undefined) =>
 	signal === undefined ? {} : { signal }
@@ -86,7 +90,7 @@ const retrieveCredential = (vault_id: string, credential_id: string, signal?: Ab
 const vaults = {
 	list: (token?: string, signal?: AbortSignal, includeArchived = false) =>
 		request("vaults.list", {
-			query: { ...newestFirst(token), ...(includeArchived ? { include_archived: true } : {}) },
+			query: catalogPage(token, includeArchived),
 			...withSignal(signal),
 		}),
 	retrieve: retrieveVault,
@@ -107,18 +111,24 @@ export const checkfu = {
 			request("files.retrieve", { path: { file_id }, ...withSignal(signal) }),
 	},
 	agents: {
-		list: (page?: string, signal?: AbortSignal) =>
-			request("agents.list", { query: newestFirst(page), ...withSignal(signal) }),
+		list: (page?: string, signal?: AbortSignal, includeArchived = false) =>
+			request("agents.list", { query: catalogPage(page, includeArchived), ...withSignal(signal) }),
 		retrieve: retrieveAgent,
 	},
 	environments: {
-		list: (page?: string, signal?: AbortSignal) =>
-			request("environments.list", { query: newestFirst(page), ...withSignal(signal) }),
+		list: (page?: string, signal?: AbortSignal, includeArchived = false) =>
+			request("environments.list", {
+				query: catalogPage(page, includeArchived),
+				...withSignal(signal),
+			}),
 		retrieve: retrieveEnvironment,
 	},
 	automations: {
-		list: (page?: string, signal?: AbortSignal) =>
-			request("automations.list", { query: newestFirst(page), ...withSignal(signal) }),
+		list: (page?: string, signal?: AbortSignal, includeArchived = false) =>
+			request("automations.list", {
+				query: catalogPage(page, includeArchived),
+				...withSignal(signal),
+			}),
 		retrieve: retrieveAutomation,
 	},
 	vaults,
@@ -156,9 +166,9 @@ export const checkfu = {
 		},
 	},
 	memoryStores: {
-		list: (page?: string, signal?: AbortSignal) =>
+		list: (page?: string, signal?: AbortSignal, includeArchived = false) =>
 			request("memoryStores.list", {
-				query: { order: "desc", limit: 100, ...(page === undefined ? {} : { page }) },
+				query: catalogPage(page, includeArchived),
 				...withSignal(signal),
 			}),
 		retrieve: retrieveMemoryStore,
