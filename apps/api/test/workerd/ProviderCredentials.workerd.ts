@@ -53,6 +53,7 @@ const openRouterResponsesEndpoint = "https://openrouter.ai/api/v1/responses"
 const deepSeekEndpoint = "https://api.deepseek.com/anthropic/v1/messages"
 const openRouterMessagesEndpoint = "https://openrouter.ai/api/v1/messages"
 const openRouterChatEndpoint = "https://openrouter.ai/api/v1/chat/completions"
+const rejectedCredentialPrefix = "rejected-model-credential-"
 
 const startCustodyProxy = async (openAIUrl: string, messagesUrl: string) => {
 	const targets = new Map([
@@ -82,6 +83,12 @@ const startCustodyProxy = async (openAIUrl: string, messagesUrl: string) => {
 			calls.push({ url, authorization, apiKey, body })
 			if (request.method !== "POST" || target === undefined) {
 				response.writeHead(404).end()
+				return
+			}
+			if (authorization?.startsWith(`Bearer ${rejectedCredentialPrefix}`)) {
+				response
+					.writeHead(401, { "content-type": "application/json" })
+					.end(JSON.stringify({ error: { message: `Private diagnostic for ${authorization}` } }))
 				return
 			}
 			const upstream = await fetch(target, {
@@ -517,6 +524,112 @@ describe("Agent model credentials through public clients", () => {
 			])
 		}
 	}, 30_000)
+
+	it.for([
+		{ harness: "codex", model: "openrouter/openai/gpt-5.4", endpoint: openRouterResponsesEndpoint },
+		{
+			harness: "claude-code",
+			model: "openrouter/anthropic/claude-sonnet-4.6",
+			endpoint: openRouterMessagesEndpoint,
+		},
+		{ harness: "antigravity", model: openRouterModel, endpoint: openRouterChatEndpoint },
+		{ harness: "grok-build", model: openRouterModel, endpoint: openRouterChatEndpoint },
+	] as const)(
+		"reports one rejected provider credential without retrying the $harness request",
+		{ timeout: 150_000, tags: ["acceptance", "native-provider-credential-rejection"] },
+		async ({ harness, model, endpoint }, { task, signal, onTestFinished }) => {
+			if (!worker || !environmentId || !custody || !installed) {
+				throw new Error("The native provider credential fixture did not start.")
+			}
+			Object.assign(task.meta, {
+				contractClause: harness,
+				candidateIntegrity: installed.candidateIntegrity,
+			})
+			const baseUrl = worker.baseUrl
+			const api = piSessionHelpers({
+				baseUrl: () => baseUrl,
+				agentId: () => "",
+				environmentId: () => "",
+			})
+			const id = ProviderCredentialId.make("pcrd_" + crypto.randomUUID().replaceAll("-", ""))
+			const key = rejectedCredentialPrefix + id
+			const credentialPath = `/v1/provider_credentials/${id}`
+			expect(
+				(
+					await api.apiFetch(credentialPath, {
+						method: "PUT",
+						body: { provider: "openrouter", key, display_name: "Rejected gateway credential" },
+					})
+				).status,
+			).toBe(200)
+			onTestFinished(async () => {
+				expect((await api.apiFetch(credentialPath, { method: "DELETE" })).status).toBe(204)
+			})
+			const agent = await api.createResource("/v1/agents", {
+				name: harness,
+				harness,
+				model: { id: model, provider_credential_id: id },
+			})
+			const clients = await installed.connect(baseUrl, agent.id, environmentId, signal)
+			const session = await clients.sdk.create([])
+			const prompt = `Try the rejected credential for ${harness}.`
+			const writer = harness === "codex" || harness === "grok-build" ? clients.yaml : clients.cli
+			await writer.send(session.id, prompt)
+			await api.waitForSession(
+				session.id,
+				(state) => state.status === "idle" && state.turn === 1,
+				75_000,
+				signal,
+			)
+			expect(
+				custody.calls
+					.filter(({ authorization }) => authorization === `Bearer ${key}`)
+					.map(({ url, body }) => ({ url: url?.split("?")[0], usedPrompt: body.includes(prompt) })),
+			).toEqual([{ url: endpoint, usedPrompt: true }])
+
+			const errors = async () =>
+				(await api.listAllEvents(session.id)).filter(({ type }) => type === "session.error")
+			await expect.poll(errors, { timeout: 30_000 }).toMatchObject([
+				{
+					error: {
+						type: "model_credential_rejected",
+						message:
+							"The model provider rejected the credential. Choose an active credential on the Agent and start a new Session, or update the deployment’s provider key.",
+						retry_status: { type: "exhausted" },
+					},
+				},
+			])
+			const saved = await errors()
+			const mcpUrl = stripAnsi(worker.logs.join("")).match(
+				/\[McpWorker\] ready at (http:\/\/[^\s]+)/u,
+			)?.[1]
+			if (mcpUrl === undefined) {
+				throw new Error("MCP Worker did not start.")
+			}
+			const mcp = await codingMcpClient(`${mcpUrl}/mcp`, baseUrl, agent.id, environmentId)
+			try {
+				const eventTools = await mcp.eventTools()
+				const pages = await Promise.all([
+					clients.sessionEvents(session.id, "sdk"),
+					clients.sessionEvents(session.id),
+					eventTools.sessionEvents(session.id),
+				])
+				for (const { data } of pages) {
+					expect(data.filter(({ type }) => type === "session.error")).toEqual(saved)
+					expect(data.some(({ type }) => type === "agent.message")).toBe(false)
+					expect(JSON.stringify(data)).not.toContain(key)
+				}
+			} finally {
+				await mcp.close()
+			}
+			await expect
+				.poll(() => api.apiJson(`/v1/sessions/${session.id}/usage/requests`), { timeout: 30_000 })
+				.toMatchObject({
+					status: 200,
+					body: { data: [{ provider: "openrouter", status: "settled", turn: 1, usage: null }] },
+				})
+		},
+	)
 
 	for (const surface of ["sdk", "cli", "yaml", "mcp"] as const) {
 		it(
