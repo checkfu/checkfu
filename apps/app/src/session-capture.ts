@@ -11,7 +11,10 @@ const CAPTURES_OUTPUTS = {
 	requires_action: false,
 } satisfies Record<IdleStopReason["type"], boolean>
 
+export const capturesOutputs = (reason: IdleStopReason["type"] | null | undefined) =>
+	reason !== null && reason !== undefined && CAPTURES_OUTPUTS[reason]
+
 export const captureTurnOf = (event: JsonSessionEvent) =>
-	event.type === "session.status_idle" && CAPTURES_OUTPUTS[event.stop_reason.type] === true
+	event.type === "session.status_idle" && capturesOutputs(event.stop_reason.type)
 		? event.turn
 		: undefined
