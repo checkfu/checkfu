@@ -254,6 +254,7 @@ export const FileLibrary = Html.component({
 						}
 					: undefined
 			const openSession = hrefWith("/sessions/new", { file: id })
+			const openAutomation = hrefWith("/automations/new", { file: id })
 			const createArtifact = hrefWith("/artifacts/new", { file: id })
 			const preview = valueOf(h.queries.preview)
 			const previewError = errorOf(h.queries.preview)
@@ -347,6 +348,12 @@ export const FileLibrary = Html.component({
 														Message.Go({ href: openSession }),
 														"default",
 													).children("Use in new session"),
+													actionLink(
+														h,
+														openAutomation,
+														Message.Go({ href: openAutomation }),
+														"outline",
+													).children("Use in new automation"),
 													actionLink(
 														h,
 														createArtifact,
