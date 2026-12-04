@@ -110,7 +110,8 @@ it(
 							provider_credential_id: id,
 							input: "{{trigger.body.summary}}",
 							question: { type: "yes_no", ask: "Is this an incident?" },
-							then: { yes: "page", no: null, unsure: null, error: "unavailable" },
+							then: { yes: "page", no: null, unsure: null, error: "triage" },
+							repeat: { exit: "error", max_attempts: 2, exhausted: "unavailable" },
 						},
 						page: { type: "end", result: "Page the team" },
 						unavailable: { type: "end", result: "Decision unavailable" },
@@ -159,7 +160,19 @@ it(
 				session_id: null,
 				result: "Decision unavailable",
 				steps: [
-					{ node: "triage", exit: "error", error: { type: "judgment_credential_rejected" } },
+					{
+						node: "triage",
+						exit: "error",
+						error: { type: "judgment_credential_rejected" },
+						repeat: { attempt: 1, exhausted: false },
+					},
+					{
+						node: "triage",
+						visit: 2,
+						exit: "error",
+						error: { type: "judgment_credential_rejected" },
+						repeat: { attempt: 2, exhausted: true },
+					},
 					{ node: "unavailable" },
 				],
 			})

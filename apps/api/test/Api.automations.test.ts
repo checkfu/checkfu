@@ -487,6 +487,78 @@ it(
 	},
 )
 
+it("takes the exhausted route of a failed decision in preview and in a saved run", () => {
+	const graph = {
+		start: "decide",
+		nodes: {
+			decide: {
+				type: "decide",
+				input: "{{trigger.body.summary}}",
+				question: { type: "yes_no", ask: "Does the request need review?" },
+				then: { yes: null, no: null, unsure: null, error: "decide" },
+				repeat: { exit: "error", max_attempts: 2, exhausted: "unavailable" },
+			},
+			unavailable: { type: "end", result: "Decision unavailable" },
+		},
+	} satisfies AutomationGraph
+	const step = {
+		node: "decide",
+		exit: "error",
+		error: { type: "judgment_credential_rejected" },
+	}
+	const outcome = {
+		result: "Decision unavailable",
+		steps: [
+			{ ...step, repeat: { attempt: 1, exhausted: false } },
+			{ ...step, visit: 2, repeat: { attempt: 2, exhausted: true } },
+			{ node: "unavailable", type: "end" },
+		],
+	}
+	const input = { summary: "Request a review" }
+	let calls = 0
+	return run(
+		(apiFetch) =>
+			Effect.gen(function* () {
+				const preview = yield* call(apiFetch, "POST", "/v1/automations/test", {
+					...graph,
+					text: "Review.",
+					trigger: { source: "webhook", body: input },
+				})
+				expect(preview.status).toBe(200)
+				expect(preview.body).toMatchObject({ verdict: "completed", ...outcome })
+				expect(calls).toBe(2)
+
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					...graph,
+					name: "Bounded decision retry",
+					agent: agentId,
+					environment_id: environmentId,
+					initial_events: message("Review."),
+				})
+				expect(saved.status).toBe(201)
+				const admitted = yield* call<RunBody>(
+					apiFetch,
+					"POST",
+					`/v1/automations/${saved.body.id}/run_with_input`,
+					{ input },
+				)
+				expect(admitted.status).toBe(201)
+				const settled = yield* readSettledRun(
+					call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${admitted.body.id}`),
+				)
+				expect(settled.status).toBe(200)
+				expect(settled.body).toMatchObject({ status: "succeeded", session_id: null, ...outcome })
+				expect(calls).toBe(4)
+			}),
+		undefined,
+		async () => {
+			calls += 1
+			return new Response(null, { status: 401 })
+		},
+	)
+})
+
 it(
 	"durably waits and returns an explicit workflow result from manual input",
 	{ timeout: 20_000 },

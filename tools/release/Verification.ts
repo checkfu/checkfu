@@ -916,7 +916,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Run a stored decision using its provider credential and refuse it after revocation",
 		surfaces: ["api"],
 		boundary:
-			"Native Workerd forwards the request through the credential-owning Worker to a controlled TypeSafe endpoint. HTTP run receipts and the provider trace verify the selected input, output and refusal.",
+			"Native Workerd forwards the request through the credential-owning Worker to a controlled TypeSafe endpoint. After revocation the saved graph reaches its fallback after two refusals. The provider trace confirms it receives no request with the revoked credential.",
 	},
 	{
 		id: "workflow-agent-repeat-restart",
