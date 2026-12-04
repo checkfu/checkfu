@@ -2497,6 +2497,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Authenticated HTTP, real Workerd and container runtimes, durable storage, and an independent MCP server. Across all eight harnesses, replacing the token while approvals are parked sends zero stale calls and one call per fresh approval after restart.",
 	},
 	{
+		id: "unconfirmed-mcp-outcomes",
+		feature: "external-mcp-tools",
+		group: "harnesses",
+		file: suite.harnesses,
+		usesPackageCandidates: true,
+		promise: "Record one unconfirmed result after a provider write loses its reply",
+		surfaces: ["api", "sdk", "cli"],
+		boundary:
+			"Production direct and Vault dispatch, a controlled MCP issue store, typed event reads and a same-stage Worker restart. Confirmation replay preserves one result and one write per call. An archived account causes a definitive refusal with no upstream request.",
+	},
+	{
 		id: "deepseek-turn-executor",
 		group: "provider-turns",
 		file: suite.turnExecutors,
@@ -2808,6 +2819,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		boundary:
 			"Chrome Agent editor and transcript, production API and native Session, persisted revision and tool outcomes, and observed calls at a credentialed MCP fixture",
+	},
+	{
+		id: "unconfirmed-mcp-outcomes-ui",
+		feature: "external-mcp-tools",
+		group: "browser",
+		file: suite.browserStaticMcp,
+		promise: "See provider-state recovery guidance in a Run and its Session",
+		surfaces: ["ui"],
+		boundary:
+			"Native Chrome, Dashboard and Session Workers, a manual Automation and a controlled MCP issue store. The open Run page updates after the provider applies one write and sends a correlated internal RPC error. The Session transcript shows the same outcome.",
 	},
 	...(["sdk", "cli", "yaml", "mcp"] as const).map((surface): Journey => ({
 		id: `agent-mcp-tools-${surface}`,

@@ -510,6 +510,7 @@ export const serializeSessionEvent = (
 				is_error: event.is_error,
 				...(event.truncated === true ? { truncated: true as const } : {}),
 				...(event.rejected === undefined ? {} : { rejected: event.rejected }),
+				...(event.unconfirmed === true ? { unconfirmed: true as const } : {}),
 			}
 		}
 		default: {

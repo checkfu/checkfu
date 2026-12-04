@@ -61,6 +61,7 @@ export class PublishMcpToolResultDecision extends Domain.Decision(PublishMcpTool
 					content: result.content,
 					is_error: result.is_error,
 					...(result.truncated === true ? { truncated: true as const } : {}),
+					...(result.unconfirmed === true ? { unconfirmed: true as const } : {}),
 					...(result.rejected === undefined ? {} : { rejected: result.rejected }),
 				}),
 			),

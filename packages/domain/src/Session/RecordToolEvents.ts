@@ -79,6 +79,7 @@ export const toolRecordsOf = (events: ReadonlyArray<ToolEvent>): Array<ToolRecor
 				content: result.content,
 				is_error: result.is_error,
 				...(result.truncated === true ? { result_truncated: true as const } : {}),
+				...(result.unconfirmed === true ? { unconfirmed: true as const } : {}),
 				...(result.rejected === undefined ? {} : { rejected: result.rejected }),
 			},
 		})

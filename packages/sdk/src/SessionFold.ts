@@ -34,6 +34,7 @@ export interface ToolCallOutcome {
 	readonly isError: boolean
 	readonly truncated: boolean
 	readonly rejected: ToolRejection | undefined
+	readonly unconfirmed?: true
 }
 
 export type ToolCallAnswer =
@@ -278,6 +279,7 @@ export const foldSessionEvents = (
 						isError: event.is_error,
 						truncated: event.truncated === true,
 						rejected: event.rejected,
+						...(event.unconfirmed === true ? { unconfirmed: true as const } : {}),
 					},
 				}))
 				break

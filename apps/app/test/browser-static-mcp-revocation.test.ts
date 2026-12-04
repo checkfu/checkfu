@@ -1,12 +1,12 @@
 import assert from "node:assert/strict"
 import { expect, it } from "vitest"
+import { startFakeMcpServer } from "../../api/test/workerd/FakeMcpServer.ts"
 import { mcpToolDiscoveryJourney } from "../../api/test/workerd/McpToolDiscoveryJourney.ts"
-import { startPiSessionStack } from "../../api/test/workerd/PiSessionStack.ts"
-import type { piSessionHelpers } from "../../api/test/workerd/PiSessionStack.ts"
+import { piSessionHelpers, startPiSessionStack } from "../../api/test/workerd/PiSessionStack.ts"
 import type { StaticMcpConnection } from "../../api/test/workerd/StaticMcpRevocationJourney.ts"
 import { withStaticMcpConnection } from "../../api/test/workerd/StaticMcpRevocationJourney.ts"
 import { withStaticMcpServer } from "../../api/test/workerd/StaticMcpFixture.ts"
-import { TEST_API_KEY } from "../../api/test/workerd/WorkerdStack.ts"
+import { TEST_API_KEY, userMessage } from "../../api/test/workerd/WorkerdStack.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
 import type { openDevtools } from "./helpers/Chrome.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
@@ -19,10 +19,10 @@ const sessionPath = (id: string) => "/sessions/" + id
 
 const dashboardSession = (browser: Awaited<ReturnType<typeof openDevtools>>, origin: string) => {
 	const { send, evaluate } = browser
-	const click = (text: string) =>
+	const click = (text: string, selector = "main button, form button") =>
 		until(
 			() =>
-				evaluate<boolean>(`[...document.querySelectorAll("main button, form button")].some(button => {
+				evaluate<boolean>(`[...document.querySelectorAll(${JSON.stringify(selector)})].some(button => {
 					if (button.disabled || button.getClientRects().length === 0 || button.textContent.trim() !== ${JSON.stringify(text)}) return false;
 					button.click();
 					return true;
@@ -35,6 +35,25 @@ const dashboardSession = (browser: Awaited<ReturnType<typeof openDevtools>>, ori
 	return {
 		click,
 		open,
+		openToolResult: async (name: string) => {
+			await until(
+				() =>
+					evaluate<boolean>(`[...document.querySelectorAll('[aria-label="Session transcript"] details > summary')]
+					.some(summary => {
+						if (summary.firstElementChild?.textContent !== ${JSON.stringify(name)}) return false;
+						if (!summary.parentElement.open) summary.click();
+						return summary.parentElement.open;
+					})`),
+				`open the result of ${name}`,
+			)
+		},
+		shows: (selector: string, text: string) =>
+			until(
+				() =>
+					evaluate<boolean>(`[...document.querySelectorAll(${JSON.stringify(selector)})]
+					.some(element => element.getClientRects().length > 0 && element.innerText.includes(${JSON.stringify(text)}))`),
+				text,
+			),
 		signIn: async (path: string) => {
 			await open(path)
 			await enterDashboardKey(browser, TEST_API_KEY)
@@ -294,5 +313,136 @@ it.skipIf(!required && !chrome)(
 				])
 			}),
 		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
+	"shows an unconfirmed tool write in the Automation run and Session transcript",
+	{ timeout: 240_000, tags: ["acceptance", "unconfirmed-mcp-outcomes-ui"] },
+	async ({ task, signal }) => {
+		assert.ok(chrome, "Set CHROME_PATH for the native browser tool outcome journey")
+		const logs: Array<string> = []
+		Object.assign(task.meta, { workerLogs: logs })
+		const token = "fixture-delivery-account"
+		const issue = "Check the delivery address"
+		const issues: Array<string> = []
+		const releaseReply = Promise.withResolvers<void>()
+		const upstream = await startFakeMcpServer([token], {
+			modern: true,
+			createIssue: async (title) => {
+				const number = issues.push(title)
+				await releaseReply.promise
+				return number
+			},
+			failToolReply: { name: "create_issue", kind: "internal" },
+		})
+		try {
+			await withNativeDashboard(chrome, signal, logs, async (stack, page) => {
+				stack.fakeOpenAI.setHandler(({ toolOutputs }) => {
+					if (toolOutputs.length >= 2) {
+						return { kind: "reply", text: "The delivery issue needs verification." }
+					}
+					if (toolOutputs.length === 1) {
+						return {
+							kind: "tool_call",
+							name: "mcp__delivery__create_issue",
+							arguments: { title: issue },
+						}
+					}
+					return { kind: "tool_call", name: "tool_search", arguments: { query: "create_issue" } }
+				})
+				const api = piSessionHelpers({
+					baseUrl: () => stack.worker.baseUrl,
+					agentId: () => stack.agentId,
+					environmentId: () => stack.environmentId,
+				})
+				const agent = await api.createResource("/v1/agents", {
+					name: "Delivery Agent",
+					model: "gpt-4o-mini",
+					mcp_servers: [{ type: "url", name: "delivery", url: upstream.url }],
+					tools: [
+						{
+							type: "mcp_toolset",
+							mcp_server_name: "delivery",
+							default_config: { permission_policy: { type: "always_allow" } },
+						},
+					],
+				})
+				const vault = await api.createResource("/v1/vaults", { display_name: "Delivery account" })
+				const credential = await api.createResource(`/v1/vaults/${vault.id}/credentials`, {
+					auth: {
+						type: "static_secret",
+						scope: { match: "exact", targets: [upstream.url] },
+						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+						token,
+					},
+				})
+				const created = await api.apiJson<{ readonly id: string }>("/v1/automations", {
+					method: "POST",
+					headers: { "idempotency-key": "delivery-run" },
+					body: {
+						name: "Create delivery issue",
+						agent: agent.id,
+						environment_id: stack.environmentId,
+						vault_ids: [vault.id],
+						mcp_server_credentials: [{ mcp_server_name: "delivery", credential_id: credential.id }],
+						initial_events: [userMessage("Create a delivery issue.")],
+					},
+				})
+				expect([201, 202]).toContain(created.status)
+				const automation = await api.pollResourceReady<{ readonly id: string }>(
+					`/v1/automations/${created.body.id}`,
+				)
+				await page.signIn(`/automations/${automation.id}`)
+				await page.click("Run now")
+				const run = await api.pollResourceReady<{ readonly session_id: string }>(
+					`/v1/automations/${automation.id}/runs/1`,
+					(row) => typeof row.session_id === "string",
+					45_000,
+					signal,
+				)
+				await page.open(`/automations/${automation.id}/runs/1`)
+				await page.shows('[aria-label="Session status"]', "Running")
+				releaseReply.resolve()
+				const events = await until(
+					async () => {
+						const history = await api.listAllEvents(run.session_id)
+						return history.some(
+							(event) =>
+								event.type === "session.status_idle" &&
+								event.turn === 1 &&
+								event.stop_reason?.type === "end_turn",
+						)
+							? history
+							: undefined
+					},
+					"the first Run turn to commit",
+					60_000,
+				)
+				const call = events.find(({ type }) => type === "agent.mcp_tool_use")
+				assert.ok(call?.tool_use_id)
+				expect(issues).toEqual([issue])
+				expect(upstream.calls).toMatchObject([
+					{ tool: "create_issue", arguments: { title: issue }, token },
+				])
+				expect(events.filter(({ type }) => type === "agent.mcp_tool_result")).toMatchObject([
+					{
+						tool_use_id: call.tool_use_id,
+						is_error: true,
+						unconfirmed: true,
+					},
+				])
+
+				await page.shows('[aria-label="Run details"]', "Check the provider before rerunning.")
+				await page.click("Open session", "main a")
+				const transcript = '[aria-label="Session transcript"]'
+				await page.shows(`${transcript} summary`, "Outcome unconfirmed")
+				await page.openToolResult("create_issue")
+				await page.shows(`${transcript} details[open] pre`, "Check the provider before retrying.")
+			})
+		} finally {
+			releaseReply.resolve()
+			await upstream.close()
+		}
 	},
 )
