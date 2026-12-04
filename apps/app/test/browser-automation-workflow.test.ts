@@ -621,7 +621,28 @@ it.skipIf(!required && !chrome)(
 								"the replay is presented as waiting for approval",
 							)
 							followedApproval = { automation: review.id, run: replay.id }
-							await click("Approve")
+							await send("Emulation.setDeviceMetricsOverride", {
+								width: 390,
+								height: 844,
+								deviceScaleFactor: 1,
+								mobile: false,
+							})
+							const replayPath = `/automations/${review.id}/runs/${replay.run}`
+							const replayCard = `[...document.querySelectorAll('[aria-label="Runs"] li')].find(card =>
+								card.getClientRects().length > 0 &&
+								card.querySelector('a[href=' + JSON.stringify(${JSON.stringify(replayPath)}) + ']'))`
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+										const card = ${replayCard};
+										const approve = [...(card?.querySelectorAll('button') ?? [])]
+											.find((button) => button.textContent === "Approve" && !button.disabled);
+										if (!approve || document.documentElement.scrollWidth > innerWidth) return false;
+										approve.click();
+										return true;
+									})()`),
+								"approving the exact replay from the phone-width history card",
+							)
 							const replayed = await until(async () => {
 								const run = await client.automationRuns.retrieve(replay.id)
 								return run.status === "succeeded" ? run : undefined
@@ -630,6 +651,14 @@ it.skipIf(!required && !chrome)(
 								rerun_of: waiting.id,
 								result: "Approved: Issue assignment",
 							})
+							await until(
+								() =>
+									evaluate<boolean>(
+										`(${replayCard})?.innerText.includes("Approved: Issue assignment") === true`,
+									),
+								"the same phone-width history card shows the approved result",
+							)
+							await send("Emulation.clearDeviceMetricsOverride")
 							await until(
 								() =>
 									evaluate<boolean>(`
