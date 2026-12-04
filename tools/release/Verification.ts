@@ -1521,6 +1521,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "The editor and dashboard sign-in are browser controls",
 	},
 	{
+		id: "browser-session-followup-reauth",
+		group: "browser",
+		file: suite.browserSessionNavigation,
+		promise: "Recover an uncertain Session follow-up after signing in again",
+		surfaces: ["ui"],
+		notApplicable: "The recovery keeps a draft in the dashboard during sign-in.",
+		boundary:
+			"Chrome at a narrow viewport loses an accepted send response, signs in within the same Session, and focuses the restored draft. An explicit retry reuses the original key and body. The API persists one message, and the next reply appears in the same document.",
+	},
+	{
 		id: "browser-session-list-return",
 		feature: "session-title-search",
 		group: "browser",

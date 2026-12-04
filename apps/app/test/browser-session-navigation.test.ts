@@ -14,6 +14,195 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
+	"keeps a Session follow-up and recovers its original send after signing in again",
+	{ timeout: 90_000, tags: ["acceptance", "browser-session-followup-reauth"] },
+	async () => {
+		assert.ok(chrome)
+		const model = "session-navigation-fixture"
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer.pipe(
+					Effect.provideService(IsSupportedAgentModel, (id) => id === model),
+				)
+				yield* Effect.promise(async () => {
+					const owner = new Checkfu({
+						baseUrl: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const agent = await owner.waitForPending(
+							await owner.agents.create({ name: "Catalog reader", model }),
+						)
+						const environment = await owner.waitForPending(
+							await owner.environments.create({ name: "Reading room" }),
+						)
+						const session = await owner.waitForPending(
+							await owner.sessions.create({
+								agent: agent.id,
+								environment_id: environment.id,
+								title: "Catalog review",
+							}),
+						)
+						const path = `/sessions/${session.id}`
+						const prompt = "Which reading room entries changed?"
+						const writes: Array<{ key: string; body: unknown; status: number }> = []
+						const forward: typeof fetch = async (input, init) => {
+							const request = new Request(input, init)
+							if (
+								request.method !== "POST" ||
+								new URL(request.url).pathname !== `/v1${path}/events`
+							) {
+								return apiFetch(request)
+							}
+							const key = request.headers.get("idempotency-key")
+							assert.ok(key)
+							const body: unknown = await request.clone().json()
+							const response = await apiFetch(request)
+							writes.push({ key, body, status: response.status })
+							if (writes.length !== 1) {
+								return response
+							}
+							expect(response.ok).toBe(true)
+							return Response.json(
+								{ error: { type: "upstream_error", message: "The reply was lost." } },
+								{ status: 503 },
+							)
+						}
+						const ownMessages = async () =>
+							(await owner.sessions.events.list(session.id, { types: ["user.message"] })).data
+						await withDashboard(forward, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { send, evaluate } = browser
+								await send("Emulation.setDeviceMetricsOverride", {
+									width: 390,
+									height: 844,
+									deviceScaleFactor: 1,
+									mobile: false,
+								})
+								const click = (label: string) =>
+									until(
+										() =>
+											evaluate<boolean>(`[...document.querySelectorAll('main button')].some(button => {
+									if (button.disabled || !button.getClientRects().length || button.textContent.trim() !== ${JSON.stringify(label)}) return false
+									button.click()
+									return true
+								})`),
+										label,
+									)
+								await send("Page.navigate", { url: origin + path })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+								const composer = document.querySelector('textarea[aria-label="Message"]')
+								if (!composer) return false
+								composer.focus()
+								return composer === document.activeElement
+							})()`),
+									"the Session composer",
+								)
+								await send("Input.insertText", { text: prompt })
+								await click("Send")
+								await until(
+									() =>
+										evaluate<boolean>(
+											"document.querySelector('main')?.innerText.includes('The reply was lost.') === true",
+										),
+									"the lost send response",
+								)
+								const committed = await until(
+									async () => (await ownMessages())[0],
+									"the committed message",
+								)
+								expect(writes).toHaveLength(1)
+								const documentStart = await evaluate<number>("performance.timeOrigin")
+								expect(
+									await evaluate(
+										"fetch('/auth/sign-out', { method: 'POST' }).then(response => response.status)",
+									),
+								).toBe(204)
+								await click("Send")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`location.pathname === ${JSON.stringify(path)} && !!document.querySelector('main input[name="key"]')`,
+										),
+									"sign-in in the original Session",
+									8000,
+								)
+								expect(
+									await evaluate<boolean>(
+										"document.querySelector('[aria-label=Conversation]') === null",
+									),
+								).toBe(true)
+								const firstWrite = writes[0]
+								assert.ok(firstWrite)
+								const refusedWrite = { ...firstWrite, status: 401 }
+								expect(writes).toEqual([firstWrite, refusedWrite])
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.activeElement?.matches('main input[name="key"]') === true`,
+										),
+									"focus on the inline API key field",
+								)
+								expect(
+									await evaluate<string | undefined>(
+										`document.getElementById(document.activeElement.getAttribute('aria-describedby'))?.textContent`,
+									),
+								).toContain("Your draft is still here.")
+								await send("Input.insertText", { text: TEST_API_KEY })
+								await click("Sign in")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.activeElement?.matches('textarea[aria-label="Message"]') === true && document.activeElement.value === ${JSON.stringify(prompt)}`,
+										),
+									"the restored and focused follow-up",
+								)
+								expect(await evaluate("performance.timeOrigin")).toBe(documentStart)
+								expect(writes).toEqual([firstWrite, refusedWrite])
+								await click("Send")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.querySelector('textarea[aria-label="Message"]')?.value === ''`,
+										),
+									"the cleared composer after successful retry",
+								)
+								expect(writes).toEqual([firstWrite, refusedWrite, firstWrite])
+								expect(await ownMessages()).toMatchObject([
+									{
+										id: committed.id,
+										seq: committed.seq,
+										content: [{ type: "text", text: prompt }],
+									},
+								])
+								const nextPrompt = "Who reviewed those entries?"
+								await send("Input.insertText", { text: nextPrompt })
+								await click("Send")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.querySelector('[aria-label=Conversation]')?.innerText.includes(${JSON.stringify(`Echo: ${nextPrompt}`)}) === true`,
+										),
+									"the next reply in the live transcript",
+								)
+								expect(await evaluate("performance.timeOrigin")).toBe(documentStart)
+							}),
+						)
+					} finally {
+						await owner.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
 	"keeps agent-scoped history in place and returns to the same filtered Session page",
 	{ timeout: 75_000, tags: ["acceptance", "browser-session-list-return"] },
 	async () => {
