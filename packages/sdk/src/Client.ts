@@ -406,9 +406,23 @@ const fetchTransportLayer = (
 	fetchImpl?: typeof globalThis.fetch,
 ): Layer.Layer<HttpClient.HttpClient | SecureRandom.SecureRandom> => {
 	const base = Layer.merge(FetchHttpClient.layer, SecureRandom.layerWebCrypto)
-	return fetchImpl === undefined
-		? base
-		: Layer.provide(base, Layer.succeed(FetchHttpClient.Fetch, fetchImpl))
+	if (fetchImpl === undefined) {
+		return base
+	}
+	const fetch: typeof globalThis.fetch = (input, init) => {
+		const request = fetchImpl(input, init)
+		// A custom fetch can finish after the HTTP client has released its request.
+		void request.then(
+			(response) => {
+				if (init?.signal?.aborted === true) {
+					void response.body?.cancel().catch(() => undefined)
+				}
+			},
+			() => undefined,
+		)
+		return request
+	}
+	return Layer.provide(base, Layer.succeed(FetchHttpClient.Fetch, fetch))
 }
 
 export const makeNormalizedCheckfuClientLayer = (

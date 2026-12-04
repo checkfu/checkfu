@@ -72,6 +72,8 @@ import {
 	ConflictError,
 	EffectAgentsResource,
 	EffectSessionsEventsResource,
+	EventStream,
+	EventStreamPromise,
 	InternalServerError,
 	NotFoundError,
 	PaginationCursorCycleError,
@@ -4307,6 +4309,444 @@ describe("@checkfu/sdk", () => {
 				await client.close()
 			}
 		})
+
+		it.each([
+			{ consumer: "awaited iterator", pending: false, keepalive: false },
+			{ consumer: "awaited iterator", pending: true, keepalive: false },
+			{ consumer: "direct iterator", pending: false, keepalive: false },
+			{ consumer: "direct iterator", pending: true, keepalive: false },
+			{ consumer: "direct iterator", pending: true, keepalive: true },
+		])(
+			"closes a $consumer after opening (pending=$pending, keepalive=$keepalive)",
+			async ({ consumer, pending, keepalive }) => {
+				const pulled = Promise.withResolvers<void>()
+				const cancel = vi.fn()
+				let sentKeepalive = false
+				const body = new ReadableStream<Uint8Array>(
+					{
+						pull(controller) {
+							pulled.resolve()
+							if (keepalive && !sentKeepalive) {
+								controller.enqueue(new TextEncoder().encode(": keepalive\n\n"))
+								sentKeepalive = true
+							}
+						},
+						cancel,
+					},
+					{ highWaterMark: 0 },
+				)
+				const fetch = vi.fn(
+					async () => new Response(body, { headers: { "content-type": "text/event-stream" } }),
+				)
+				const client = new Checkfu({ apiKey: "ck_test", fetch })
+				try {
+					const request = client.sessions.events.stream("sess_1", undefined, { idleTimeoutMs: 0 })
+					const opened = await request
+					await pulled.promise
+					const iterator = (consumer === "direct iterator" ? request : opened)[
+						Symbol.asyncIterator
+					]()
+					const read = pending ? iterator.next() : undefined
+					const returned = iterator.return?.(undefined)
+					await expect.poll(() => cancel.mock.calls.length, { timeout: 500 }).toBe(1)
+					expect(await returned).toEqual({ done: true, value: undefined })
+					if (read !== undefined) {
+						expect(await read).toEqual({ done: true, value: undefined })
+					}
+					await expect(iterator.next()).resolves.toEqual({ done: true, value: undefined })
+					await expect(iterator.return?.(undefined)).resolves.toEqual({
+						done: true,
+						value: undefined,
+					})
+					expect(cancel).toHaveBeenCalledTimes(1)
+					expect(fetch).toHaveBeenCalledTimes(1)
+				} finally {
+					await client.close()
+				}
+			},
+		)
+
+		it("closes a direct iterator before dispatching its opening request", async () => {
+			const fetch = vi.fn(async () => new Response(null, { status: 204 }))
+			const client = new Checkfu({ apiKey: "ck_test", fetch })
+			try {
+				const request = client.sessions.events.stream("sess_1")
+				const iterator = request[Symbol.asyncIterator]()
+				await expect(iterator.return(undefined)).resolves.toEqual({ done: true, value: undefined })
+				await expect(request).rejects.toBeInstanceOf(APIUserAbortError)
+				await expect(iterator.next()).resolves.toEqual({ done: true, value: undefined })
+				expect(fetch).not.toHaveBeenCalled()
+			} finally {
+				await client.close()
+			}
+		})
+
+		it("lets only the direct iterator that owns a pending open cancel the request", async () => {
+			const dispatched = Promise.withResolvers<AbortSignal>()
+			const abort = vi.fn()
+			const fetch = vi
+				.fn<typeof globalThis.fetch>()
+				.mockImplementationOnce(async (_input, options) => {
+					const signal = options?.signal
+					if (signal === undefined || signal === null) {
+						throw new Error("The session stream did not pass a request signal.")
+					}
+					dispatched.resolve(signal)
+					return new Promise<Response>((_resolve, reject) => {
+						signal.addEventListener(
+							"abort",
+							() => {
+								abort()
+								reject(signal.reason)
+							},
+							{ once: true },
+						)
+					})
+				})
+				.mockImplementationOnce(async () => jsonResponse(sampleAgent()))
+			const client = new Checkfu({ apiKey: "ck_test", fetch })
+			try {
+				const request = client.sessions.events.stream("sess_1", undefined, { idleTimeoutMs: 0 })
+				const owner = request[Symbol.asyncIterator]()
+				const read = owner.next()
+				const signal = await dispatched.promise
+				const other = request[Symbol.asyncIterator]()
+				await expect(other.return(undefined)).resolves.toEqual({ done: true, value: undefined })
+				const leaving = request[Symbol.asyncIterator]()
+				const abandonedRead = leaving.next()
+				await expect(leaving.return(undefined)).resolves.toEqual({ done: true, value: undefined })
+				await expect(abandonedRead).resolves.toEqual({ done: true, value: undefined })
+				expect(signal.aborted).toBe(false)
+				expect(fetch).toHaveBeenCalledTimes(1)
+				const waiting = request[Symbol.asyncIterator]().next()
+				const observedFailure = expect(waiting).rejects.toBeInstanceOf(APIUserAbortError)
+				const returned = owner.return(undefined)
+				await expect.poll(() => signal.aborted, { timeout: 1000 }).toBe(true)
+				await expect(returned).resolves.toEqual({ done: true, value: undefined })
+				await expect(read).resolves.toEqual({ done: true, value: undefined })
+				await observedFailure
+				await expect(request).rejects.toBeInstanceOf(APIUserAbortError)
+				expect(abort).toHaveBeenCalledTimes(1)
+				expect(fetch).toHaveBeenCalledTimes(1)
+				await expect(client.agents.retrieve("agent_1")).resolves.toMatchObject({ id: "agent_1" })
+			} finally {
+				await client.close()
+			}
+		})
+
+		it("closes a direct iterator while an opening callback holds a response body", async () => {
+			const entered = Promise.withResolvers<void>()
+			const cancel = vi.fn()
+			const pull = vi.fn()
+			const body = new ReadableStream<Uint8Array>({ cancel, pull }, { highWaterMark: 0 })
+			const fetch = vi.fn(
+				async () => new Response(body, { headers: { "content-type": "text/event-stream" } }),
+			)
+			const client = new Checkfu({ apiKey: "ck_test", fetch })
+			try {
+				const request = client.sessions.events.stream("sess_1", undefined, {
+					onOpen: () => Effect.sync(() => entered.resolve()).pipe(Effect.andThen(Effect.never)),
+				})
+				await entered.promise
+				const iterator = request[Symbol.asyncIterator]()
+				const returned = iterator.return(undefined)
+				await expect.poll(() => cancel.mock.calls.length, { timeout: 1000 }).toBe(1)
+				await expect(returned).resolves.toEqual({ done: true, value: undefined })
+				await expect(request).rejects.toBeInstanceOf(APIUserAbortError)
+				expect(pull).not.toHaveBeenCalled()
+				expect(body.locked).toBe(false)
+				expect(fetch).toHaveBeenCalledTimes(1)
+			} finally {
+				await client.close()
+			}
+		})
+
+		it("leaves a pending awaited stream open when an unused direct iterator returns", async () => {
+			const dispatched = Promise.withResolvers<AbortSignal | null | undefined>()
+			const response = Promise.withResolvers<Response>()
+			const cancel = vi.fn()
+			const fetch = vi.fn<typeof globalThis.fetch>((_input, options) => {
+				dispatched.resolve(options?.signal)
+				return response.promise
+			})
+			const client = new Checkfu({ apiKey: "ck_test", fetch })
+			try {
+				const request = client.sessions.events.stream("sess_1", undefined, { idleTimeoutMs: 0 })
+				const owner = (async () => (await request)[Symbol.asyncIterator]())()
+				void owner.catch(() => undefined)
+				const signal = await dispatched.promise
+				await expect(request[Symbol.asyncIterator]().return(undefined)).resolves.toEqual({
+					done: true,
+					value: undefined,
+				})
+				expect(signal?.aborted).toBe(false)
+				const body = new ReadableStream<Uint8Array>({
+					start: (controller) =>
+						controller.enqueue(new TextEncoder().encode(sseFrame(sampleUserMessageEvent(1)))),
+					cancel,
+				})
+				response.resolve(new Response(body, { headers: { "content-type": "text/event-stream" } }))
+				const iterator = await owner
+				await expect(iterator.next()).resolves.toMatchObject({ done: false, value: { seq: 1 } })
+				await iterator.return?.(undefined)
+				expect(cancel).toHaveBeenCalledTimes(1)
+				expect(fetch).toHaveBeenCalledTimes(1)
+			} finally {
+				response.resolve(new Response(null, { status: 204 }))
+				await client.close()
+			}
+		})
+
+		it.each([
+			{ turns: 0, observation: "await" },
+			{ turns: 2, observation: "await" },
+			{ turns: 4, observation: "await" },
+			{ turns: 6, observation: "await" },
+			{ turns: 8, observation: "await" },
+			{ turns: 4, observation: "finally" },
+			{ turns: 6, observation: "finally" },
+			{ turns: 8, observation: "catch" },
+			{ turns: 4, observation: "all" },
+			{ turns: 4, observation: "allSettled" },
+			{ turns: 4, observation: "race" },
+		])(
+			"leaves the stream with an earlier awaited iterator as opening settles ($observation, $turns microtasks)",
+			async ({ turns, observation }) => {
+				const entered = Promise.withResolvers<void>()
+				const release = Promise.withResolvers<void>()
+				const cancel = vi.fn()
+				const body = new ReadableStream<Uint8Array>({
+					start: (controller) =>
+						controller.enqueue(new TextEncoder().encode(sseFrame(sampleUserMessageEvent(1)))),
+					cancel,
+				})
+				const fetch = vi.fn(
+					async () => new Response(body, { headers: { "content-type": "text/event-stream" } }),
+				)
+				const client = new Checkfu({ apiKey: "ck_test", fetch })
+				try {
+					const request = client.sessions.events.stream("sess_1", undefined, {
+						idleTimeoutMs: 0,
+						onOpen: () =>
+							Effect.sync(() => entered.resolve()).pipe(
+								Effect.andThen(Effect.promise(() => release.promise)),
+							),
+					})
+					const observe = () => {
+						switch (observation) {
+							case "finally":
+								return request.finally(() => undefined)
+							case "catch":
+								return request.catch((error: unknown) => {
+									throw error
+								})
+							case "all":
+								return Promise.all([request]).then(([stream]) => stream)
+							case "allSettled":
+								return Promise.allSettled([request]).then(([result]) => {
+									if (result.status !== "fulfilled") {
+										throw new Error("The awaited stream failed to open.")
+									}
+									return result.value
+								})
+							case "race":
+								return Promise.race([request])
+							default:
+								return request
+						}
+					}
+					const observed = observe()
+					const awaiting = (async () => (await observed)[Symbol.asyncIterator]())()
+					void awaiting.catch(() => undefined)
+					await entered.promise
+					release.resolve()
+					// Let the contender arrive at different points in the opening handoff.
+					for (let turn = 0; turn < turns; turn += 1) {
+						await Promise.resolve()
+					}
+					await expect(request[Symbol.asyncIterator]().return(undefined)).resolves.toEqual({
+						done: true,
+						value: undefined,
+					})
+					const owner = await awaiting
+					expect(cancel).not.toHaveBeenCalled()
+					await expect(owner.next()).resolves.toMatchObject({ value: { seq: 1 }, done: false })
+					await owner.return?.(undefined)
+					expect(cancel).toHaveBeenCalledTimes(1)
+					expect(fetch).toHaveBeenCalledTimes(1)
+				} finally {
+					release.resolve()
+					await client.close()
+				}
+			},
+		)
+
+		it("returns an unused public EventStreamPromise iterator while its promise is pending", async () => {
+			const pending = Promise.withResolvers<EventStream<string>>()
+			const request = new EventStreamPromise(pending.promise)
+			const stream = new EventStream<string>(
+				new AbortController(),
+				() => Promise.resolve({ done: true, value: undefined }),
+				() => Promise.resolve(),
+			)
+			const completed = vi.fn()
+			const returned = request[Symbol.asyncIterator]().return(undefined).then(completed)
+			try {
+				await expect.poll(() => completed.mock.calls.length, { timeout: 500 }).toBe(1)
+				expect(completed).toHaveBeenCalledExactlyOnceWith({ done: true, value: undefined })
+			} finally {
+				pending.resolve(stream)
+				await returned
+			}
+			expect(await request).toBe(stream)
+		})
+
+		it("releases a late response from a fetch that resolves after its direct iterator returns", async () => {
+			const dispatched = Promise.withResolvers<AbortSignal | null | undefined>()
+			const response = Promise.withResolvers<Response>()
+			const cancel = vi.fn()
+			const fetch = vi.fn<typeof globalThis.fetch>((_input, options) => {
+				dispatched.resolve(options?.signal)
+				return response.promise
+			})
+			const client = new Checkfu({ apiKey: "ck_test", fetch })
+			try {
+				const request = client.sessions.events.stream("sess_1", undefined, { idleTimeoutMs: 0 })
+				const iterator = request[Symbol.asyncIterator]()
+				const read = iterator.next()
+				const signal = await dispatched.promise
+				await expect(iterator.return(undefined)).resolves.toEqual({ done: true, value: undefined })
+				await expect(read).resolves.toEqual({ done: true, value: undefined })
+				expect(signal?.aborted).toBe(true)
+				response.resolve(
+					new Response(new ReadableStream({ cancel }), {
+						headers: { "content-type": "text/event-stream" },
+					}),
+				)
+				await expect.poll(() => cancel.mock.calls.length, { timeout: 500 }).toBe(1)
+				expect(fetch).toHaveBeenCalledTimes(1)
+			} finally {
+				response.resolve(new Response(null, { status: 204 }))
+				await client.close()
+			}
+		})
+
+		it("does not close a Session event stream already claimed through await", async () => {
+			const cancel = vi.fn()
+			const body = new ReadableStream<Uint8Array>({ cancel })
+			const fetch = vi.fn(
+				async () => new Response(body, { headers: { "content-type": "text/event-stream" } }),
+			)
+			const client = new Checkfu({ apiKey: "ck_test", fetch })
+			try {
+				const request = client.sessions.events.stream("sess_1", undefined, { idleTimeoutMs: 0 })
+				const owner = (await request)[Symbol.asyncIterator]()
+				const pending = owner.next()
+				const other = request[Symbol.asyncIterator]()
+				await expect(other.return(undefined)).resolves.toEqual({ done: true, value: undefined })
+				expect(cancel).not.toHaveBeenCalled()
+				await expect(request[Symbol.asyncIterator]().next()).rejects.toBeInstanceOf(
+					APIConnectionError,
+				)
+				await owner.return?.(undefined)
+				await expect(pending).resolves.toEqual({ done: true, value: undefined })
+				expect(cancel).toHaveBeenCalledTimes(1)
+				expect(fetch).toHaveBeenCalledTimes(1)
+			} finally {
+				await client.close()
+			}
+		})
+
+		it("closes the response when a directly iterated Session event loop breaks", async () => {
+			const cancel = vi.fn()
+			const body = new ReadableStream<Uint8Array>({
+				start: (controller) =>
+					controller.enqueue(new TextEncoder().encode(sseFrame(sampleUserMessageEvent(1)))),
+				cancel,
+			})
+			const fetch = vi.fn(
+				async () => new Response(body, { headers: { "content-type": "text/event-stream" } }),
+			)
+			const client = new Checkfu({ apiKey: "ck_test", fetch })
+			try {
+				const events: Array<number> = []
+				for await (const event of client.sessions.events.stream("sess_1")) {
+					events.push(event.seq)
+					break
+				}
+				expect(events).toEqual([1])
+				expect(cancel).toHaveBeenCalledTimes(1)
+				expect(fetch).toHaveBeenCalledTimes(1)
+			} finally {
+				await client.close()
+			}
+		})
+
+		it("reports a failed opening through direct iteration and leaves its iterator completed", async () => {
+			const fetch = vi.fn(async () =>
+				Response.json(
+					{ error: { type: "not_found_error", message: "Session missing" } },
+					{ status: 404 },
+				),
+			)
+			const client = new Checkfu({ apiKey: "ck_test", fetch })
+			try {
+				const request = client.sessions.events.stream("sess_1")
+				const iterator = request[Symbol.asyncIterator]()
+				await expect(iterator.next()).rejects.toMatchObject({ status: 404 })
+				await expect(request).rejects.toMatchObject({ status: 404 })
+				await expect(iterator.next()).resolves.toEqual({ done: true, value: undefined })
+				await expect(iterator.return(undefined)).resolves.toEqual({ done: true, value: undefined })
+				expect(fetch).toHaveBeenCalledTimes(1)
+			} finally {
+				await client.close()
+			}
+		})
+
+		it.each(["throw", "async disposal", "external abort", "client close"] as const)(
+			"settles a pending direct iterator read on %s",
+			async (ending) => {
+				const abort = new AbortController()
+				const cancel = vi.fn()
+				const fetch = vi.fn(
+					async () =>
+						new Response(new ReadableStream<Uint8Array>({ cancel }), {
+							headers: { "content-type": "text/event-stream" },
+						}),
+				)
+				const client = new Checkfu({ apiKey: "ck_test", fetch })
+				try {
+					const request = client.sessions.events.stream("sess_1", undefined, {
+						signal: abort.signal,
+						idleTimeoutMs: 0,
+					})
+					await request
+					const iterator = request[Symbol.asyncIterator]()
+					expect(iterator[Symbol.asyncIterator]()).toBe(iterator)
+					const first = iterator.next()
+					const read =
+						ending === "external abort"
+							? expect(first).rejects.toBeInstanceOf(APIUserAbortError)
+							: expect(first).resolves.toEqual({ done: true, value: undefined })
+					if (ending === "throw") {
+						const error = new Error("Consumer stopped.")
+						await expect(iterator.throw(error)).rejects.toBe(error)
+					} else if (ending === "async disposal") {
+						await iterator[Symbol.asyncDispose]()
+					} else if (ending === "external abort") {
+						abort.abort()
+					} else {
+						await Promise.all([iterator.return(undefined), client.close()])
+					}
+					await read
+					await expect(iterator.next()).resolves.toEqual({ done: true, value: undefined })
+					await expect.poll(() => cancel.mock.calls.length, { timeout: 1000 }).toBe(1)
+					expect(fetch).toHaveBeenCalledTimes(1)
+				} finally {
+					await client.close()
+				}
+			},
+		)
 
 		it("stops yielding buffered events immediately after abort() or iterator.return()", async () => {
 			const payload = [
