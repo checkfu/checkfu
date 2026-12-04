@@ -1807,6 +1807,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Chrome, production dashboard and HTTP/domain handlers, with a simulated model. Independent reads confirm the saved Agent instructions and Session, and Chrome follows the named Environment link to the exact resource saved on the Session.",
 	},
 	{
+		id: "browser-session-handoff-recovery",
+		group: "browser",
+		file: suite.browser,
+		promise: "Recover a broken Agent handoff without losing valid Session setup",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome rejects a malformed Agent pin and malformed or unpinned test-account links before any Session write. The recovery links retain the Environment and Memory, and preserve a valid historical Agent pin. An independent SDK checks the one explicitly started Session and its task and read-only mount.",
+		notApplicable: "This is recovery from an invalid dashboard link",
+	},
+	{
 		id: "browser-session-start-reauth",
 		group: "browser",
 		file: suite.browser,

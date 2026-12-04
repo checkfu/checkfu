@@ -1341,10 +1341,19 @@ export const NewSession = Html.component({
 							environment: reused.environment,
 						}
 			const { artifact, artifact_version, artifact_use, ...setup } = search
-			const pin = parsePin(setup.agent, setup.agent_version)
+			const { mcp_accounts, ...withoutTestAccounts } = search
+			const { agent, agent_version, ...withoutAgent } = withoutTestAccounts
+			const pin = parsePin(agent, agent_version)
 			const artifactPin = parsePin(artifact, artifact_version)
-			const testAccounts = parseSessionTestAccounts(search.mcp_accounts)
-			const setupHref = sessionHref(setup)
+			const testAccounts = parseSessionTestAccounts(mcp_accounts)
+			const recoverSetup = (message: string, label: string, retained: Search) => {
+				const href = sessionHref(retained)
+				return Callout(h, "error", [
+					message,
+					" ",
+					routeLink(h, href, PageMessage.Open({ href })).attrs(sx(ui.underlined)).children(label),
+				])
+			}
 			const agents = valueOf(h.queries.agents)
 			const environments = valueOf(h.queries.environments)
 			const list = (
@@ -1405,18 +1414,25 @@ export const NewSession = Html.component({
 											.children("Retry"),
 							])
 					: pin === false
-						? Callout(h, "error", ["Choose an agent and a positive version number."])
+						? recoverSetup(
+								"This link does not specify a valid Agent version.",
+								"Open session setup",
+								withoutAgent,
+							)
 						: testAccounts === null || (testAccounts.length > 0 && pin === null)
-							? Callout(h, "error", [
-									"Open the test session from a saved Agent version to use its selected accounts.",
-								])
+							? recoverSetup(
+									testAccounts === null
+										? "This link contains invalid test accounts."
+										: "Linked test accounts require a saved Agent version.",
+									"Continue without linked accounts",
+									withoutTestAccounts,
+								)
 							: artifactPin === false
-								? Callout(h, "error", [
-										"Choose an Artifact and a positive version number. ",
-										routeLink(h, setupHref, PageMessage.Open({ href: setupHref }))
-											.attrs(sx(ui.underlined))
-											.children("Open session setup"),
-									])
+								? recoverSetup(
+										"Choose an Artifact and a positive version number.",
+										"Open session setup",
+										setup,
+									)
 								: SessionForm(h, {
 										key: [
 											pin?.id,
