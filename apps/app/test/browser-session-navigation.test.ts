@@ -708,13 +708,13 @@ it.skipIf(!required && !chrome)(
 							expect(await evaluate<number>("document.querySelectorAll('tbody tr').length")).toBe(1)
 							await viewport(390)
 							const narrowResult = await evaluate<{
-								height: number
+								fits: boolean
 								overflows: boolean
 							}>(`({
-								height: document.querySelector("tbody tr").getBoundingClientRect().height,
+								fits: document.querySelector("tbody tr").getBoundingClientRect().bottom <= innerHeight,
 								overflows: document.documentElement.scrollWidth > innerWidth,
 							})`)
-							expect(narrowResult.height).toBeLessThan(80)
+							expect(narrowResult.fits).toBe(true)
 							expect(narrowResult.overflows).toBe(false)
 							await send("Emulation.clearDeviceMetricsOverride")
 							const searchResults = await evaluate<string>("location.pathname + location.search")
@@ -999,6 +999,157 @@ it.skipIf(!required && !chrome)(
 					})
 				}),
 			),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
+	"reads full Session and Agent names on a phone and opens the selected Session by keyboard",
+	{ timeout: 60_000, tags: ["acceptance", "browser-session-list-narrow"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const owner = new Checkfu({
+						baseUrl: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const agent = await owner.waitForPending(
+							await owner.agents.create({
+								name: "Reading room collection and inventory assistant for the reference desk",
+								model: "gpt-4o-mini",
+							}),
+						)
+						const environment = await owner.waitForPending(
+							await owner.environments.create({ name: "Reading room" }),
+						)
+						const session = await owner.waitForPending(
+							await owner.sessions.create({
+								title: "Reading room inventory and notes for the spring review",
+								agent: agent.id,
+								environment_id: environment.id,
+							}),
+						)
+						const list = "/sessions?status=idle"
+						const destination = `/sessions/${session.id}?${new URLSearchParams({ from: list })}`
+						const revision = `/agents/${agent.id}?version=${agent.version}`
+						await withDashboard(apiFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { send, evaluate } = browser
+								const viewport = (width: number) =>
+									send("Emulation.setDeviceMetricsOverride", {
+										width,
+										height: 844,
+										deviceScaleFactor: 1,
+										mobile: false,
+									})
+								const title = `document.querySelector('main table[aria-label="Session results"] a[href="${destination}"]')`
+								await viewport(1200)
+								await send("Page.navigate", { url: origin + list })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await evaluate("document.querySelector('button[type=submit]').click()")
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+										const link = ${title};
+										return !!link && getComputedStyle(link.closest("tr")).display === "table-row"
+									})()`),
+									"the desktop table",
+								)
+								await viewport(390)
+								const row = await evaluate<{
+									wrapped: boolean
+									complete: boolean
+									title: string
+									agent: string
+									updated: string
+									status: string
+									turns: string
+								} | null>(`(() => {
+									const title = ${title}
+									const row = title?.closest("tr")
+									const agent = row?.querySelector('a[href="${revision}"]')
+									if (!title || !row || !agent || getComputedStyle(row).display !== "grid") return null
+									const textRects = (element) => {
+										const range = document.createRange()
+										range.selectNodeContents(element)
+										return [...range.getClientRects()]
+									}
+									const titleLines = textRects(title)
+									const viewport = document.documentElement
+									const bounds = row.getBoundingClientRect()
+									return {
+										wrapped: titleLines.length > 1,
+										complete: viewport.scrollWidth === viewport.clientWidth &&
+											[...titleLines, ...textRects(agent)].every(rect => rect.left >= bounds.left && rect.right <= bounds.right),
+										title: title.textContent.trim(),
+										agent: agent.textContent.trim(),
+										updated: row.querySelector("time")?.dateTime ?? "",
+										status: row.innerText.includes("Idle") ? "Idle" : "",
+										turns: row.innerText.includes("0 turns") ? "0 turns" : "",
+									}
+								})()`)
+								expect(row).toEqual({
+									wrapped: true,
+									complete: true,
+									title: session.title,
+									agent: agent.name + ` v${agent.version}`,
+									updated: session.updated_at,
+									status: "Idle",
+									turns: "0 turns",
+								})
+								const AxValue = Schema.Struct({ value: Schema.String })
+								const { nodes } = Schema.decodeUnknownSync(
+									Schema.Struct({
+										nodes: Schema.Array(
+											Schema.Struct({
+												ignored: Schema.Boolean,
+												role: Schema.optionalKey(AxValue),
+												name: Schema.optionalKey(AxValue),
+											}),
+										),
+									}),
+								)(await send("Accessibility.getFullAXTree"))
+								const exposed = (role: string, name: string) =>
+									nodes.filter(
+										(node) =>
+											!node.ignored && node.role?.value === role && node.name?.value === name,
+									)
+								expect(exposed("table", "Session results")).toHaveLength(1)
+								expect(exposed("link", session.title ?? "")).toHaveLength(1)
+								expect(exposed("columnheader", "Updated")).toHaveLength(1)
+								await evaluate(`(${title}).focus()`)
+								await send("Input.dispatchKeyEvent", {
+									type: "keyDown",
+									key: "Enter",
+									code: "Enter",
+									text: "\r",
+									windowsVirtualKeyCode: 13,
+								})
+								await send("Input.dispatchKeyEvent", {
+									type: "keyUp",
+									key: "Enter",
+									code: "Enter",
+									windowsVirtualKeyCode: 13,
+								})
+								await until(
+									() =>
+										evaluate<boolean>(`location.pathname + location.search === ${JSON.stringify(destination)} &&
+										document.querySelector("main h1")?.textContent === ${JSON.stringify(session.title)} &&
+										!!document.querySelector('main a[href="${list}"]')`),
+									"the exact Session with the filtered-list return link",
+								)
+							}),
+						)
+					} finally {
+						await owner.close()
+					}
+				})
+			}).pipe(Effect.scoped),
 		)
 	},
 )

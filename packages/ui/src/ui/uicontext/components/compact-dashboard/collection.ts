@@ -108,40 +108,81 @@ export const DataTable = <M, Row>(
 		readonly rowKey: (row: Row) => string
 		readonly columns: ReadonlyArray<Column<Row, M>>
 		readonly empty: string
+		readonly stackOnSmall?: boolean
+		readonly label?: string
 	},
-) =>
-	h.div.attrs(sx(tableStyles.viewport)).children(
-		h.table.attrs(sx(tableStyles.table)).children(
-			h.thead.children(
-				h.tr.attrs(sx(tableStyles.row)).children(
-					options.columns.map(({ key, heading }) =>
-						h.th
-							.key(key)
-							.attrs({ scope: "col", ...sx(tableStyles.heading) })
-							.children(heading),
-					),
-				),
-			),
-			h.tbody.children(
-				options.rows.length === 0
-					? h.tr.children(
-							h.td
-								.attrs({
-									colspan: String(options.columns.length),
-									...sx(tableStyles.cell, tableStyles.empty),
-								})
-								.children(options.empty),
-						)
-					: options.rows.map((row) =>
-							h.tr
-								.key(options.rowKey(row))
-								.attrs(sx(tableStyles.row, tableStyles.bodyRow))
-								.children(
-									options.columns.map(({ key, cell, style }) =>
-										h.td.key(key).attrs(sx(tableStyles.cell, style)).children(cell(row)),
-									),
-								),
+) => {
+	const stacked = options.stackOnSmall === true
+	const role = (value: string) => (stacked ? value : undefined)
+	return h.div.attrs(sx(tableStyles.viewport)).children(
+		h.table
+			.attrs({
+				role: role("table"),
+				"aria-label": options.label,
+				...sx(tableStyles.table, stacked && tableStyles.stackedTable),
+			})
+			.children(
+				h.thead
+					.attrs({
+						role: role("rowgroup"),
+						...sx(stacked && tableStyles.stackedHead),
+					})
+					.children(
+						h.tr.attrs({ role: role("row"), ...sx(tableStyles.row) }).children(
+							options.columns.map(({ key, heading }) =>
+								h.th
+									.key(key)
+									.attrs({ scope: "col", role: role("columnheader"), ...sx(tableStyles.heading) })
+									.children(heading),
+							),
 						),
+					),
+				h.tbody
+					.attrs({
+						role: role("rowgroup"),
+						...sx(stacked && tableStyles.stackedBody),
+					})
+					.children(
+						options.rows.length === 0
+							? h.tr
+									.attrs({ role: role("row"), ...sx(stacked && tableStyles.stackedRow) })
+									.children(
+										h.td
+											.attrs({
+												role: role("cell"),
+												colspan: String(options.columns.length),
+												...sx(
+													tableStyles.cell,
+													tableStyles.empty,
+													stacked && tableStyles.stackedEmpty,
+												),
+											})
+											.children(options.empty),
+									)
+							: options.rows.map((row) =>
+									h.tr
+										.key(options.rowKey(row))
+										.attrs({
+											role: role("row"),
+											...sx(
+												tableStyles.row,
+												tableStyles.bodyRow,
+												stacked && tableStyles.stackedRow,
+											),
+										})
+										.children(
+											options.columns.map(({ key, cell, style }) =>
+												h.td
+													.key(key)
+													.attrs({
+														role: role("cell"),
+														...sx(tableStyles.cell, stacked && tableStyles.stackedCell, style),
+													})
+													.children(cell(row)),
+											),
+										),
+								),
+					),
 			),
-		),
 	)
+}
