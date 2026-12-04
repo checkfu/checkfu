@@ -1508,6 +1508,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "The save and test handoff is a dashboard action",
 	},
 	{
+		id: "browser-agent-save-reauth",
+		group: "browser",
+		file: suite.browser,
+		promise: "Recover an Agent save and test after the dashboard session expires",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome loses an accepted Agent create response, signs in in the existing editor, and retries with the original key and draft. It also signs in during a later edit. An independent SDK verifies one Agent and both test Session drafts open against their exact saved revisions.",
+		notApplicable: "The editor and dashboard sign-in are browser controls",
+	},
+	{
 		id: "browser-session-list-return",
 		feature: "session-title-search",
 		group: "browser",

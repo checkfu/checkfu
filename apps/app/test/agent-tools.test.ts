@@ -7,6 +7,7 @@ import { BrowserHost, Html } from "@effect/ui/html"
 import { waitFor } from "@testing-library/dom"
 import { Effect } from "effect"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { DASHBOARD_SCOPE_HEADER } from "../session-scope.ts"
 import * as AgentSource from "../src/agent-source.ts"
 import { draftOf, problemsOf } from "../src/agent-draft.ts"
 import { bodyOf } from "../src/agent-draft-write.ts"
@@ -26,6 +27,11 @@ import {
 } from "./native-dom.ts"
 
 const AT = "2026-11-24T00:00:00.000Z"
+const dashboardSession = {
+	status: 204,
+	body: null,
+	headers: { [DASHBOARD_SCOPE_HEADER]: "fixture-dashboard-scope" },
+}
 
 const agent: JsonAgent = {
 	type: "agent",
@@ -110,7 +116,7 @@ it("rejects duplicate schema members during Agent creation and preserves the cor
 	const sent = stubApi(({ path, method }) => {
 		switch (new URL(path, "https://dashboard.test").pathname) {
 			case "/auth/session":
-				return { body: {} }
+				return dashboardSession
 			case "/v1/provider_credentials":
 			case "/v1/models":
 				return { body: { data: [], next_page: null } }
@@ -377,7 +383,7 @@ describe("agent revision navigation", () => {
 			const url = new URL(path, "https://dashboard.test")
 			switch (url.pathname) {
 				case "/auth/session":
-					return { body: {} }
+					return dashboardSession
 				case "/v1/sessions":
 					return { body: { data: [session], next_page: null } }
 				case `/v1/sessions/${session.id}`:
