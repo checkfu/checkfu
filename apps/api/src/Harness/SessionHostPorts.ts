@@ -1,5 +1,5 @@
-import type { AlternateSessionOptions, HarnessWorkspace } from "@checkfu/cloudflare-harnesses"
-import type { durableSessionMcp } from "@checkfu/cloudflare-harnesses/mcp"
+import type { AlternateSessionOptions, HarnessWorkspace } from "@checkfu/harnesses"
+import type { durableSessionMcp } from "@checkfu/harnesses/mcp"
 import type { WorkspaceRuntimeLoader } from "@cloudflare/computer"
 import * as Effect from "effect/Effect"
 import { workspaceToolDeclarations } from "../Workspace/WorkspaceTools.ts"
@@ -63,7 +63,7 @@ export const mcpOver =
 		run: Run,
 	): NonNullable<AlternateSessionOptions["createMcp"]> =>
 	async (session, turn, tools) => {
-		const { durableSessionMcp } = await import("@checkfu/cloudflare-harnesses/mcp")
+		const { durableSessionMcp } = await import("@checkfu/harnesses/mcp")
 		return durableSessionMcp(
 			storage,
 			(vault) => ({

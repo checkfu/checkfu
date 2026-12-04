@@ -1,11 +1,11 @@
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
-import { conversationName, turnOperationId } from "@checkfu/cloudflare-harnesses/session-protocol"
+import { conversationName, turnOperationId } from "@checkfu/harnesses/session-protocol"
 import { isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { TurnExecutor } from "./TurnExecutor.ts"
 import type { RecoveredTurn, TurnControlRoute } from "./TurnExecutor.ts"
 import { MachineCredentialAccess } from "../MachineCredentialAccess.ts"
 import { describeMachineCredentials } from "../Workspace/MachineCredentials.ts"
-import { resolveHarnessModel, supportsHarnessModel } from "@checkfu/cloudflare-harnesses/providers"
+import { resolveHarnessModel, supportsHarnessModel } from "@checkfu/harnesses/providers"
 import {
 	AgentVersionByNumberView,
 	agentVersionLookupKey,
@@ -69,7 +69,7 @@ import type {
 	HarnessParkedCall,
 	HarnessTurnOutcome,
 	HarnessTurnRequest,
-} from "@checkfu/cloudflare-harnesses/session-protocol"
+} from "@checkfu/harnesses/session-protocol"
 import { HarnessCallFailed, HarnessLimits } from "../HarnessCall.ts"
 import { WORKSPACE_PROMPT } from "../Workspace/WorkspacePolicy.ts"
 import { allowedHostsOf } from "../Workspace/MachineEgress.ts"

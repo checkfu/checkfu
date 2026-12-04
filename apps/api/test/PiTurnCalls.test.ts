@@ -15,17 +15,14 @@ import type { SessionFoldEvent } from "@checkfu/sdk"
 import * as Effect from "effect/Effect"
 import fc from "fast-check"
 import { describe, expect, it } from "vitest"
-import {
-	actionsExtension,
-	customToolsExtension,
-} from "@checkfu/cloudflare-harnesses/internal/Pi/PiActions"
+import { actionsExtension, customToolsExtension } from "@checkfu/harnesses/internal/Pi/PiActions"
 import {
 	answerPiDurableCall,
 	recoverPiDurableTurn,
 	runPiDurableTurn,
-} from "@checkfu/cloudflare-harnesses/internal/Pi/PiDurableEngine"
-import { createCheckfuRegistry } from "@checkfu/cloudflare-harnesses/internal/Pi/PiRefusals"
-import { turnCallLog } from "@checkfu/cloudflare-harnesses/internal/Pi/PiTurnCalls"
+} from "@checkfu/harnesses/internal/Pi/PiDurableEngine"
+import { createCheckfuRegistry } from "@checkfu/harnesses/internal/Pi/PiRefusals"
+import { turnCallLog } from "@checkfu/harnesses/internal/Pi/PiTurnCalls"
 import { makeAssistantReply, makeScriptedPiModels } from "./helpers/ApiHarness.ts"
 import { createInMemoryPiDurableBackend } from "./helpers/InMemoryPiBackend.ts"
 

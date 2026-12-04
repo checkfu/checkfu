@@ -15,4 +15,4 @@ export const toolUseIdFromEvent = (sessionId: string, eventId: string): string =
 	return eventId.startsWith(prefix) ? eventId.slice(prefix.length) : eventId
 }
 
-export { modelEventId } from "@checkfu/cloudflare-harnesses/session-protocol"
+export { modelEventId } from "@checkfu/harnesses/session-protocol"

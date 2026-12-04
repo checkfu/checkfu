@@ -10,7 +10,7 @@ import {
 	resolveCustomManagedModel,
 	resolveHarnessModel,
 	supportsHarnessModel,
-} from "@checkfu/cloudflare-harnesses/providers"
+} from "@checkfu/harnesses/providers"
 import { customHarnessEnabled } from "../Harness/CustomHarnessDeployment.ts"
 import {
 	configuredApiCustomProviders,

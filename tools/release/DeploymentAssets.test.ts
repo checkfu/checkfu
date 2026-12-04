@@ -64,14 +64,14 @@ it("writes only server assets and records the qualified client packages", async 
 			JSON.stringify({
 				private: true,
 				type: "module",
-				dependencies: { "@checkfu/cloudflare-harnesses": "file:harness" },
+				dependencies: { "@checkfu/harnesses": "file:harness" },
 			}),
 		)
 		await mkdir(join(root, "harness"))
 		await writeFile(
 			join(root, "harness/package.json"),
 			JSON.stringify({
-				name: "@checkfu/cloudflare-harnesses",
+				name: "@checkfu/harnesses",
 				version: "0.0.1",
 				type: "module",
 				exports: "./image.js",
@@ -84,7 +84,7 @@ it("writes only server assets and records the qualified client packages", async 
 		await mkdir(join(root, "apps/cli/scripts"), { recursive: true })
 		await writeFile(
 			join(root, "apps/cli/scripts/Image.ts"),
-			`import imageTag from "@checkfu/cloudflare-harnesses"
+			`import imageTag from "@checkfu/harnesses"
 if (process.argv[2] !== "--native") throw new Error("Expected --native")
 console.log(imageTag)
 `,

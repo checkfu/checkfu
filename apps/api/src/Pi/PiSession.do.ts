@@ -3,14 +3,11 @@ import type {
 	CloudflareAiBindingLike,
 	ProviderCredentialCheck,
 	ProviderSpec,
-} from "@checkfu/cloudflare-harnesses/providers"
+} from "@checkfu/harnesses/providers"
 import { checkCatalogProviderCredentials } from "./PiCatalog.ts"
-import type { PiDurableBackend, SqliteTurnFence } from "@checkfu/cloudflare-harnesses/pi"
-import {
-	makePiHarnessBackend as makeBackend,
-	makePiSession,
-} from "@checkfu/cloudflare-harnesses/pi"
-import type { HarnessSession } from "@checkfu/cloudflare-harnesses"
+import type { PiDurableBackend, SqliteTurnFence } from "@checkfu/harnesses/pi"
+import { makePiHarnessBackend as makeBackend, makePiSession } from "@checkfu/harnesses/pi"
+import type { HarnessSession } from "@checkfu/harnesses"
 import type { PiHarness } from "agents/harness/pi"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -30,7 +27,7 @@ import { PiProviderRuntime, loadEnvPiProviderRuntime } from "./PiProviderRuntime
 
 export { PiProviderRuntime, loadEnvPiProviderRuntime } from "./PiProviderRuntime.ts"
 export type { PiProviderRuntimeService, PiSessionProviders } from "./PiProviderRuntime.ts"
-export { runPiSessionTurn } from "@checkfu/cloudflare-harnesses/pi"
+export { runPiSessionTurn } from "@checkfu/harnesses/pi"
 
 export const makePiHarnessBackend = (
 	harness: PiHarness,
@@ -112,7 +109,7 @@ export const PiSessionLive = PiSession.make(
 					},
 					usage: recordHarnessUsage(api, run),
 					createMcp: async (sessionId, admittedTurn, agentTools) => {
-						const { durableSessionMcp } = await import("@checkfu/cloudflare-harnesses/mcp")
+						const { durableSessionMcp } = await import("@checkfu/harnesses/mcp")
 						return durableSessionMcp(
 							raw.storage,
 							(vaultId) => {

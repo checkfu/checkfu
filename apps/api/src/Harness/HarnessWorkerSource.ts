@@ -1,3 +1,3 @@
-import { harnessWorkerSource } from "@checkfu/cloudflare-harnesses/alchemy"
+import { harnessWorkerSource } from "@checkfu/harnesses/alchemy"
 
 export default harnessWorkerSource(new URL("./AlternateHarnessWorker.ts", import.meta.url).href)

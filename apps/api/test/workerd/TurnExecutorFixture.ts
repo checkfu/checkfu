@@ -10,10 +10,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import { TurnExecutor, TurnExecutorLive } from "../../src/Harness/TurnExecutor.ts"
-import {
-	HarnessActionAnswer,
-	HarnessTurnRequest,
-} from "@checkfu/cloudflare-harnesses/session-protocol"
+import { HarnessActionAnswer, HarnessTurnRequest } from "@checkfu/harnesses/session-protocol"
 import { placedStub } from "../../src/Placement.ts"
 import { OpenCodeReceiptCase, OpenCodeReceiptProbe } from "./OpenCodeReceiptFixture.ts"
 

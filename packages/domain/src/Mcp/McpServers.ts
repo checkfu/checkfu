@@ -5,9 +5,9 @@ export {
 	McpServerBinding,
 	MAX_AGENT_TOOLS_TEXT_LENGTH,
 	decodeAgentTools,
-} from "@checkfu/cloudflare-harnesses/session-protocol"
-import { AgentToolsText, openApiToolsets } from "@checkfu/cloudflare-harnesses/session-protocol"
-import type { McpServerBinding } from "@checkfu/cloudflare-harnesses/session-protocol"
+} from "@checkfu/harnesses/session-protocol"
+import { AgentToolsText, openApiToolsets } from "@checkfu/harnesses/session-protocol"
+import type { McpServerBinding } from "@checkfu/harnesses/session-protocol"
 import { AgentTools, McpServerCredentials, McpServers, matchesBinding } from "@checkfu/sdk/Schemas"
 import type { AgentTool, McpServer, McpServerCredential } from "@checkfu/sdk/Schemas"
 import * as Option from "effect/Option"

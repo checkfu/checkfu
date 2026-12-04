@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
-import { DEFAULT_PROVIDERS } from "@checkfu/cloudflare-harnesses/internal/Providers/Catalog"
+import { DEFAULT_PROVIDERS } from "@checkfu/harnesses/internal/Providers/Catalog"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	AUTH_HEADERS,

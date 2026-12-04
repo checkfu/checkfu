@@ -1,4 +1,4 @@
-import { harnessStorageManifest } from "@checkfu/cloudflare-harnesses/storage-manifest"
+import { harnessStorageManifest } from "@checkfu/harnesses/storage-manifest"
 import { RUN_TURN_ACTIVITIES } from "@checkfu/domain/Session/RunTurn.saga"
 import * as Schema from "effect/Schema"
 import { Checkfu } from "@checkfu/domain/Checkfu.model"

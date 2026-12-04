@@ -1,7 +1,7 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
-import { harnessContainerImage } from "@checkfu/cloudflare-harnesses/container-image"
+import { harnessContainerImage } from "@checkfu/harnesses/container-image"
 
 export const nativeImageProps = Effect.gen(function* () {
 	const schedulingPolicy = "durable_object" as const

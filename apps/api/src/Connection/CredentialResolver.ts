@@ -1,7 +1,7 @@
 import { credentialBinding, matchesBinding } from "@checkfu/sdk/CredentialTarget"
 import type { HeldSecret, SecretCustody } from "./SecretCustody.ts"
 
-export { APPROVAL_AUTHORIZATION_CHANGED } from "@checkfu/cloudflare-harnesses/mcp"
+export { APPROVAL_AUTHORIZATION_CHANGED } from "@checkfu/harnesses/mcp"
 
 export interface CredentialLease {
 	readonly held: HeldSecret
