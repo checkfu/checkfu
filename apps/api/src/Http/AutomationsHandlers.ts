@@ -501,16 +501,19 @@ const testAutomation = Effect.fnUntraced(function* ({
 		body: trigger.body,
 	} as const
 	const judgment = yield* Judgment
-	const outcome = yield* walkGraph(graph, context, (node, decide, state) =>
-		judgment.ask({
-			node,
-			model: decide.model ?? DEFAULT_DECIDE_MODEL,
-			state,
-			question: decide.question,
-			...(decide.provider_credential_id === undefined
-				? {}
-				: { provider_credential_id: decide.provider_credential_id }),
-		}),
+	const outcome = yield* walkGraph(
+		graph,
+		() => context,
+		(node, decide, state) =>
+			judgment.ask({
+				node,
+				model: decide.model ?? DEFAULT_DECIDE_MODEL,
+				state,
+				question: decide.question,
+				...(decide.provider_credential_id === undefined
+					? {}
+					: { provider_credential_id: decide.provider_credential_id }),
+			}),
 	)
 	if (outcome.kind === "failed") {
 		return {

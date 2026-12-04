@@ -305,7 +305,7 @@ export const evaluateAutomationRun = Effect.fn(function* <R>(
 			}
 		: yield* walkGraph(
 				event.replay === undefined ? graph : { ...graph, start: event.replay.start },
-				triggerContext(event),
+				() => triggerContext(event),
 				(node, decide, text, visit) =>
 					ask(
 						{

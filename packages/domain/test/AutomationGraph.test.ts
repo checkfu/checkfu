@@ -1,8 +1,14 @@
 import { describe, expect, it } from "@effect/vitest"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import type { AutomationGraph, AutomationQuestion } from "@checkfu/sdk/Schemas"
+import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
+import { AutomationId } from "../src/Automation/Automation.id.ts"
+import type { AutomationSnapshot } from "../src/Automation/AutomationView.view.ts"
+import { evaluateAutomationRun } from "../src/Automation/AutomationRunExecution.ts"
+import { AutomationFired } from "../src/Automation/RunAutomation.command.ts"
+import { SessionId } from "../src/Session/Session.id.ts"
 import {
 	DEFAULT_GRAPH,
 	conditionHolds,
@@ -90,6 +96,73 @@ describe("automation graph", () => {
 			error_type: "prompt_too_long",
 		})
 	})
+
+	it.effect("decodes the delivery only when the selected graph path needs it", () =>
+		Effect.gen(function* () {
+			const automation = AutomationId.make("auto_graph_input")
+			const at = DateTime.makeUnsafe(0)
+			const state: AutomationSnapshot = {
+				id: automation,
+				type: "automation",
+				name: "Review",
+				description: null,
+				agent_id: "agent_fixture",
+				agent_version: 1,
+				environment_id: "env_fixture",
+				text: "Review the issue.",
+				schedule: null,
+				status: "active",
+				pause_reason: null,
+				runs: 1,
+				activation: 0,
+				revision: 1,
+				upcoming: [],
+				last_run_at: at,
+				created_at: at,
+				updated_at: at,
+				archived_at: null,
+				started_count: 0,
+				skipped_count: 0,
+			}
+			let reads = 0
+			const firing = new AutomationFired({
+				run: 1,
+				session_id: SessionId.make("sess_auto_graph_input_1"),
+				trigger: "manual",
+				scheduled_at: null,
+			})
+			const encodedBody = JSON.stringify(issue.body)
+			const event = Object.assign(firing, {
+				delivery: {
+					source: "github",
+					get body() {
+						reads += 1
+						return encodedBody
+					},
+				},
+			})
+			const run = { source: { id: automation }, state, event }
+			expect((yield* evaluateAutomationRun(run, answering([0.93]))).kind).toBe("agent")
+			expect(reads).toBe(0)
+
+			const graph = encodeGraph(gated)
+			if (graph === undefined) {
+				return yield* Effect.die(new Error("The graph fixture could not be encoded."))
+			}
+			const prompted: Array<string> = []
+			const routed = yield* evaluateAutomationRun(
+				{ ...run, state: { ...state, graph } },
+				({ state }) =>
+					Effect.sync(() => {
+						prompted.push(state)
+						return { probabilities: [0.93] }
+					}),
+			)
+			expect(routed.steps.map(({ exit }) => exit)).toEqual(["case_1", "yes", null])
+			expect(prompted).toEqual(["Crash on launch"])
+			expect(reads).toBe(1)
+		}),
+	)
 
 	it("reads the default graph as the automation's agent alone", () => {
 		expect(graphProblems(DEFAULT_GRAPH)).toEqual([])
@@ -179,7 +252,7 @@ describe("automation graph", () => {
 		"follows a confident yes and an unsure answer to the agent, and ends on a confident no",
 		() =>
 			Effect.gen(function* () {
-				const yes = yield* walkGraph(gated, issue, answering([0.93]))
+				const yes = yield* walkGraph(gated, () => issue, answering([0.93]))
 				expect(yes.kind).toBe("agent")
 				expect(yes.steps).toEqual([
 					{ node: "opened", type: "if", exit: "case_1" },
@@ -193,10 +266,10 @@ describe("automation graph", () => {
 					},
 					{ node: "agent", type: "agent", exit: null },
 				])
-				const unsure = yield* walkGraph(gated, issue, answering([0.5]))
+				const unsure = yield* walkGraph(gated, () => issue, answering([0.5]))
 				expect(unsure.kind).toBe("agent")
 				expect(unsure.steps[1]?.exit).toBe("unsure")
-				const no = yield* walkGraph(gated, issue, answering([0.02]))
+				const no = yield* walkGraph(gated, () => issue, answering([0.02]))
 				expect(no.kind).toBe("ended")
 				expect(no.steps.map((step) => step.exit)).toEqual(["case_1", "no"])
 			}),
@@ -210,11 +283,14 @@ describe("automation graph", () => {
 				scheduled_at: null,
 				delivery: { source: "github", event: "issues.closed", body: '{"action":"closed"}' },
 			})
-			const outcome = yield* walkGraph(gated, closed, () =>
-				Effect.sync(() => {
-					asked += 1
-					return { probabilities: [1] }
-				}),
+			const outcome = yield* walkGraph(
+				gated,
+				() => closed,
+				() =>
+					Effect.sync(() => {
+						asked += 1
+						return { probabilities: [1] }
+					}),
 			)
 			expect(outcome).toEqual({
 				kind: "ended",
@@ -231,7 +307,11 @@ describe("automation graph", () => {
 				message: "No key.",
 				unrecoverable: true,
 			}
-			const failed = yield* walkGraph(gated, issue, () => Effect.fail(refusal))
+			const failed = yield* walkGraph(
+				gated,
+				() => issue,
+				() => Effect.fail(refusal),
+			)
 			expect(failed).toMatchObject({ kind: "failed", ...refusal })
 			const worth = gated.nodes["worth"]
 			if (worth?.type !== "decide") {
@@ -241,7 +321,11 @@ describe("automation graph", () => {
 				...gated,
 				nodes: { ...gated.nodes, worth: { ...worth, then: { ...worth.then, error: "agent" } } },
 			}
-			const routed = yield* walkGraph(tolerant, issue, () => Effect.fail(refusal))
+			const routed = yield* walkGraph(
+				tolerant,
+				() => issue,
+				() => Effect.fail(refusal),
+			)
 			expect(routed.kind).toBe("agent")
 			expect(routed.steps[1]).toEqual({
 				node: "worth",
@@ -249,7 +333,7 @@ describe("automation graph", () => {
 				exit: "error",
 				error: { type: refusal.error_type, message: refusal.message },
 			})
-			const misfit = yield* walkGraph(gated, issue, answering([0.5, 0.5]))
+			const misfit = yield* walkGraph(gated, () => issue, answering([0.5, 0.5]))
 			expect(misfit).toMatchObject({ kind: "failed", error_type: "judgment_invalid" })
 		}),
 	)

@@ -1161,12 +1161,14 @@ const guardAction = <R>(
 
 export const walkGraph = <R>(
 	graph: AutomationGraph,
-	context: AutomationTriggerContext,
+	readContext: () => AutomationTriggerContext,
 	judge: Judge<R>,
 	effects?: AutomationEffects<R>,
 	waitForTerminalAgent = false,
 ): Effect.Effect<GraphOutcome, never, R> =>
 	Effect.gen(function* () {
+		let loadedContext: AutomationTriggerContext | undefined
+		const context = () => (loadedContext ??= readContext())
 		const steps: Array<AutomationRunStep> = []
 		let at: string | null = graph.start
 		let spent = 0
@@ -1256,7 +1258,7 @@ export const walkGraph = <R>(
 			if (node.type === "end") {
 				yield* append({ node: id, type: "end", exit: null })
 				const result =
-					node.result === undefined ? undefined : renderTemplate(node.result, context, steps)
+					node.result === undefined ? undefined : renderTemplate(node.result, context(), steps)
 				if (result !== undefined && !fitsResult(result)) {
 					return {
 						kind: "failed",
@@ -1285,7 +1287,7 @@ export const walkGraph = <R>(
 						: {
 								kind: "approval" as const,
 								seconds: node.timeout ?? 86_400,
-								message: renderTemplate(node.message, context, steps),
+								message: renderTemplate(node.message, context(), steps),
 							}
 				if (request.message !== null && !fitsResult(request.message)) {
 					return {
@@ -1313,7 +1315,7 @@ export const walkGraph = <R>(
 				continue
 			}
 			if (node.type === "each") {
-				const items = resolveTemplate(node.items, context, steps)
+				const items = resolveTemplate(node.items, context(), steps)
 				const maxItems = node.max_items ?? MAX_AUTOMATION_EACH_ITEMS
 				let failure: JudgmentFailure | undefined
 				if (!isList(items) || items.length > maxItems) {
@@ -1336,7 +1338,7 @@ export const walkGraph = <R>(
 					const output = yield* Effect.result(
 						effects === undefined
 							? Effect.succeed([])
-							: runEach(activity, node, items, context, steps, effects),
+							: runEach(activity, node, items, context(), steps, effects),
 					)
 					if (Result.isSuccess(output)) {
 						yield* append({ node: id, type: "each", exit: "out", output: output.success })
@@ -1359,7 +1361,7 @@ export const walkGraph = <R>(
 			}
 			if (node.type === "run") {
 				const input = mapArgument(node.input ?? null, (text) =>
-					resolveTemplate(text, context, steps),
+					resolveTemplate(text, context(), steps),
 				)
 				const body = JSON.stringify(input)
 				const child =
@@ -1402,9 +1404,9 @@ export const walkGraph = <R>(
 				continue
 			}
 			if (node.type === "http" || node.type === "code" || node.type === "tool") {
-				const action = renderAction<R>(activity, node, context, steps, effects)
+				const action = renderAction<R>(activity, node, context(), steps, effects)
 				const guarded = yield* Effect.result(
-					guardAction(id, node.guard, context, action.summary, judge, effects?.wait, visit),
+					guardAction(id, node.guard, context(), action.summary, judge, effects?.wait, visit),
 				)
 				let result: Result.Result<Json, JudgmentFailure>
 				let guard: AutomationRunStep["guard"]
@@ -1456,7 +1458,7 @@ export const walkGraph = <R>(
 				continue
 			}
 			if (node.type === "if") {
-				const taken = node.cases.findIndex((item) => conditionHolds(item.when, context, steps))
+				const taken = node.cases.findIndex((item) => conditionHolds(item.when, context(), steps))
 				const target: string | null | undefined = node.cases[taken]?.then
 				const exit = target === undefined ? ELSE_EXIT : `case_${taken + 1}`
 				const route = followRepeat(
@@ -1475,7 +1477,7 @@ export const walkGraph = <R>(
 				at = route.target
 				continue
 			}
-			const input = renderTemplate(node.input, context, steps)
+			const input = renderTemplate(node.input, context(), steps)
 			const judged = yield* Effect.result(judgeQuestion(judge, id, node, input, visit))
 			if (Result.isFailure(judged)) {
 				const failure = judged.failure
