@@ -180,6 +180,20 @@ it.skipIf(!required && !chrome).each(["committed", "conflicting"] as const)(
 									)
 									await send("Page.bringToFront")
 									expect(writes).toHaveLength(1)
+									if (outcome === "committed") {
+										await fill("workflow-yaml", "start: [")
+										await click("Retry save")
+										await until(
+											() =>
+												evaluate<boolean>(
+													`[...document.querySelectorAll('main [role="alert"]')].some(alert => alert.textContent.includes("Flow sequence in block collection"))`,
+												),
+											"the invalid YAML error during save recovery",
+											6000,
+										)
+										expect(writes).toHaveLength(1)
+										await fill("workflow-yaml", yaml)
+									}
 									await click("Retry save")
 									await until(
 										async () => writes.length === 2,

@@ -86,7 +86,11 @@ const Message = UiSchema.TaggedEnum({
 	Decoded: { graph: AutomationGraph },
 	YamlOpened: { yaml: Schema.String },
 	Saved: {},
-	SaveFailed: { error: Schema.String, scope: Schema.NullOr(Schema.String), recovery: SaveRecovery },
+	SaveFailed: {
+		error: Schema.NullOr(Schema.String),
+		scope: Schema.NullOr(Schema.String),
+		recovery: SaveRecovery,
+	},
 	Failed: { error: Schema.String },
 })
 type Message = typeof Message.Type
@@ -180,7 +184,7 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 							? "scope-changed"
 							: null
 					return Message.SaveFailed({
-						error: errorMessage(outcome.error),
+						error: recovery === "signed-out" ? null : errorMessage(outcome.error),
 						scope: outcome.scope,
 						recovery,
 					})
@@ -814,9 +818,8 @@ const AutomationWorkflow = Html.component({
 									.attrs({ href: "/sign-in", target: "_blank", rel: "noopener", ...sx(ui.link) })
 									.children("Sign in (new tab)"),
 							])
-						: model.error === null
-							? null
-							: Callout(h, "error", [model.error]),
+						: null,
+					model.error === null ? null : Callout(h, "error", [model.error]),
 					defaultGraph && model.source === null
 						? h.details.children(
 								h.summary.children("Start with a recipe"),
