@@ -42,6 +42,7 @@ it.skipIf(!required && !chrome)(
 							await viewport(390)
 							await send("Page.navigate", { url: origin + "/sessions" })
 							await enterDashboardKey(browser, TEST_API_KEY)
+							expect(await evaluate<string>("document.title")).toBe("Sign in · Checkfu")
 							await evaluate<void>(`document.querySelector('button[type="submit"]').click()`)
 							const mainNavigation = 'nav[aria-label="Main"]'
 							const menuButton = 'button[aria-controls="dashboard-navigation"]'
@@ -157,6 +158,7 @@ it.skipIf(!required && !chrome)(
 									})()`),
 									label + " to open and mark its own link active",
 								)
+								expect(await evaluate<string>("document.title")).toBe(label + " · Checkfu")
 								await collapsed()
 							}
 							await viewport(1200)
@@ -174,6 +176,18 @@ it.skipIf(!required && !chrome)(
 								}
 							})()`)
 							expect(desktop).toEqual({ column: true, active: "Webhooks", menuVisible: false })
+							const draft = await browser.openTab(origin + "/automations/new")
+							await until(
+								() =>
+									draft.evaluate<boolean>(
+										`document.querySelector("main h1")?.textContent.trim() === "New automation"`,
+									),
+								"the Automation draft in a second tab",
+							)
+							expect(await draft.evaluate<string>("document.title")).toBe(
+								"New automation · Checkfu",
+							)
+							expect(await evaluate<string>("document.title")).toBe("Webhooks · Checkfu")
 						}),
 					),
 				)
