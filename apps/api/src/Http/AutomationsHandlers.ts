@@ -187,6 +187,7 @@ const automationResource = (
 		text,
 		runs,
 		activation: _activation,
+		delivery_erasure_revision: _deliveryErasureRevision,
 		replaced_firing: _replacedFiring,
 		last_scheduled_run_at: _lastScheduledRunAt,
 		upcoming,
@@ -968,13 +969,15 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			return { id, fired: entry.event, snapshot: entry.state, created_at: entry.envelope.at }
 		})
 
-		const getFiring = Effect.fnUntraced(function* (raw: string) {
+		const findFiringPosition = Effect.fnUntraced(function* (raw: string) {
 			const position = automationRunPosition(raw)
 			if (position === undefined || position.run > (yield* committed(position.id)).runs) {
 				return yield* reject(404, `Automation run ${raw} not found.`)
 			}
-			return yield* readFiring(position)
+			return position
 		})
+
+		const getFiring = (raw: string) => Effect.flatMap(findFiringPosition(raw), readFiring)
 
 		const activeRunResource = Effect.fnUntraced(function* (
 			position: AutomationRunPosition,
@@ -1637,6 +1640,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				.send(command, commandId === undefined ? undefined : { commandId })
 				.pipe(
 					Effect.catchTags({
+						AutomationReplayDeliveryChanged: () =>
+							reject(409, "The stored deliveries changed before this rerun was queued. Try again."),
 						AutomationReplayStartInvalid: () =>
 							reject(400, "Choose an existing node where the rerun should start.", {
 								code: ERROR_CODES.automationGraphUnusable,
@@ -1703,11 +1708,14 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			requested: string | undefined,
 			key: string | undefined,
 		) {
-			const { id, fired } = yield* getFiring(original)
+			const position = yield* findFiringPosition(original)
+			const { id } = position
+			// Capture the view revision first. Admission compares it to the committed rewrite.
+			const current = yield* currentOf(id)
+			const { fired } = yield* readFiring(position)
 			if (fired.delivery_erased === true) {
 				return yield* reject(409, "The run’s delivery was deleted and can no longer be replayed.")
 			}
-			const current = yield* currentOf(id)
 			const graph = graphOfSnapshot(current.graph)
 			const start = requested ?? defaultAutomationReplayNode(graph.nodes)
 			const commandId =
@@ -1722,6 +1730,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				new ReplayAutomationRun({
 					automation_id: id,
 					expected_revision: current.revision,
+					expected_delivery_erasure_revision: current.delivery_erasure_revision ?? 0,
 					replay:
 						start === undefined || !Object.hasOwn(graph.nodes, start)
 							? null

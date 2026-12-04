@@ -27,6 +27,11 @@ export class AutomationReplayStartInvalid extends Domain.Rejection("AutomationRe
 	automation_id: AutomationId,
 }) {}
 
+export class AutomationReplayDeliveryChanged extends Domain.Rejection(
+	"AutomationReplayDeliveryChanged",
+	{ automation_id: AutomationId },
+) {}
+
 export const AutomationRunReplay = Schema.Struct({
 	from: PositiveInt,
 	start: AutomationNodeId,
@@ -44,6 +49,7 @@ export class AutomationFired extends Domain.Event("automation.fired", {
 	trigger: AutomationTrigger,
 	scheduled_at: Schema.NullOr(NonNegativeInt),
 	delivery_erased: Schema.optionalKey(Schema.Literal(true)),
+	delivery_replay_fenced: Schema.optionalKey(Schema.Literal(true)),
 	...triggerInput,
 	replay: Schema.optionalKey(AutomationRunReplay),
 	parent: Schema.optionalKey(AutomationRunParent),
@@ -61,6 +67,7 @@ export class ReplayAutomationRun extends Domain.Command("ReplayAutomationRun", {
 	input: {
 		automation_id: AutomationId,
 		expected_revision: PositiveInt,
+		expected_delivery_erasure_revision: NonNegativeInt,
 		replay: Schema.NullOr(AutomationRunReplay),
 		...triggerInput,
 	},
@@ -71,6 +78,7 @@ export class ReplayAutomationRun extends Domain.Command("ReplayAutomationRun", {
 		AutomationRevisionConflict,
 		AutomationFiringLimitReached,
 		AutomationReplayStartInvalid,
+		AutomationReplayDeliveryChanged,
 	],
 	reply: {
 		run: PositiveInt,

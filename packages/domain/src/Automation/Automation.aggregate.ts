@@ -56,6 +56,7 @@ import {
 	AutomationFired,
 	AutomationFiringLimitReached,
 	AutomationPlatformTriggerInactive,
+	AutomationReplayDeliveryChanged,
 	AutomationReplayStartInvalid,
 	FirePlatformAutomation,
 	ReplayAutomationRun,
@@ -71,6 +72,7 @@ export const AutomationState = Schema.Struct({
 	status: Schema.Literals(["", "active", "paused", "archived"]),
 	runs: NonNegativeInt,
 	reported: NonNegativeInt,
+	delivery_erasure_revision: Schema.optionalKey(NonNegativeInt),
 	routed: Schema.optionalKey(NonNegativeInt),
 	pending_runs: Schema.optionalKey(
 		Schema.Array(
@@ -405,7 +407,14 @@ export class Automation extends Domain.Aggregate("Automation", {
 			)
 		},
 		ReplayAutomationRun: (state, cmd, ctx) => {
-			const { _tag, automation_id: _automationId, expected_revision, replay, ...details } = cmd
+			const {
+				_tag,
+				automation_id: _automationId,
+				expected_revision,
+				expected_delivery_erasure_revision,
+				replay,
+				...details
+			} = cmd
 			const refusal = manualRunRefusal(state, ctx.id)
 			if (refusal !== undefined) {
 				return refusal
@@ -416,6 +425,9 @@ export class Automation extends Domain.Aggregate("Automation", {
 					expected_revision,
 					current_revision: state.revision,
 				})
+			}
+			if (expected_delivery_erasure_revision !== (state.delivery_erasure_revision ?? 0)) {
+				return new AutomationReplayDeliveryChanged({ automation_id: ctx.id })
 			}
 			if (replay === null) {
 				return new AutomationReplayStartInvalid({ automation_id: ctx.id })
@@ -666,6 +678,9 @@ export class Automation extends Domain.Aggregate("Automation", {
 				: state,
 		"automation.fired": (state, e, ctx) => ({
 			...admitPendingRun(state, e.run),
+			...(e.delivery_replay_fenced === true
+				? { delivery_erasure_revision: (state.delivery_erasure_revision ?? 0) + 1 }
+				: {}),
 			recent_firings: recordAutomationFiring(state, DateTime.toEpochMillis(ctx.at)),
 			...(e.scheduled_at === null
 				? {}

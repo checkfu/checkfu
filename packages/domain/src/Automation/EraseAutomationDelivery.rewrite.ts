@@ -15,7 +15,12 @@ export class EraseAutomationDelivery extends Domain.Rewrite("EraseAutomationDeli
 				return event
 			}
 			const { _tag, delivery: _delivery, incoming_event: _incoming, ...firing } = event
-			return new AutomationFired({ ...firing, delivery_erased: true })
+			return new AutomationFired({
+				...firing,
+				delivery_erased: true,
+				// Erasures recorded before the replay fence leave the revision unchanged.
+				delivery_replay_fenced: true,
+			})
 		},
 	},
 }) {}

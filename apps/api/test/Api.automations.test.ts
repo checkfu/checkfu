@@ -5841,6 +5841,84 @@ describe("Automations API", () => {
 			}),
 		))
 
+	it("fences delivery replay that has read the input when deletion commits", () =>
+		run((apiFetch) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Delivery replay",
+					agent: agentId,
+					environment_id: environmentId,
+					initial_events: message("Review the input."),
+					start: "done",
+					nodes: { done: { type: "end", result: "{{trigger.body.item}}" } },
+				})
+				expect(saved.status).toBe(201)
+				const id = AutomationId.make(saved.body.id)
+				const start = (item: string) =>
+					call<RunBody>(apiFetch, "POST", `/v1/automations/${id}/run_with_input`, {
+						input: { item },
+					})
+				const first = yield* start("first")
+				const second = yield* start("second")
+				for (const accepted of [first, second]) {
+					expect(accepted, JSON.stringify(accepted.body)).toMatchObject({ status: 201 })
+				}
+				const firstRun = `/v1/automation_runs/${first.body.id}`
+				const secondRun = `/v1/automation_runs/${second.body.id}`
+				for (const path of [firstRun, secondRun]) {
+					const finished = yield* readSettledRun(call<RunBody>(apiFetch, "GET", path))
+					expect(finished, JSON.stringify(finished.body)).toMatchObject({
+						status: 200,
+						body: { status: "succeeded" },
+					})
+				}
+
+				const earlier = yield* call<RunBody>(apiFetch, "POST", `${firstRun}/rerun?start=done`)
+				expect(earlier.status).toBe(201)
+				expect(earlier.body.run).toBe(3)
+				const earlierDelivery = `/v1/automation_runs/${earlier.body.id}/delivery`
+
+				const submitting = yield* Deferred.make<void>()
+				const release = yield* Deferred.make<void>()
+				const automations = yield* Automation
+				const { fetch: delayed } = yield* makeApiHandler.pipe(
+					Effect.provideService(Automation, {
+						...automations,
+						send: (command, options) => {
+							const submit = automations.send(command, options)
+							return command._tag !== "ReplayAutomationRun"
+								? submit
+								: Deferred.succeed(submitting, undefined).pipe(
+										Effect.andThen(Deferred.await(release)),
+										Effect.andThen(submit),
+									)
+						},
+					}),
+				)
+				const replay = yield* Effect.forkChild(
+					call<ErrorBody>(delayed, "POST", `${firstRun}/rerun?start=done`),
+				)
+				yield* Deferred.await(submitting).pipe(Effect.timeout("5 seconds"), Effect.orDie)
+				expect((yield* call(apiFetch, "DELETE", `${firstRun}/delivery`)).status).toBe(200)
+				expect((yield* call(apiFetch, "GET", `${firstRun}/delivery`)).status).toBe(404)
+				yield* Deferred.succeed(release, undefined)
+				const rejected = yield* Fiber.join(replay)
+				expect(rejected.status).toBe(409)
+				expect((yield* automations.get(id)).runs).toBe(3)
+				expect((yield* call(apiFetch, "GET", earlierDelivery)).body).toMatchObject({
+					body: { item: "first" },
+				})
+
+				const other = yield* call<RunBody>(apiFetch, "POST", `${secondRun}/rerun?start=done`)
+				expect(other.status).toBe(201)
+				expect(other.body.run).toBe(4)
+				expect(
+					(yield* call(apiFetch, "GET", `/v1/automation_runs/${other.body.id}/delivery`)).body,
+				).toMatchObject({ body: { item: "second" } })
+			}),
+		))
+
 	it("replays the original run and session for the same key, including after later runs", () =>
 		run((apiFetch) =>
 			Effect.gen(function* () {

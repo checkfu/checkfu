@@ -250,6 +250,7 @@ describe("Automations", () => {
 				new ReplayAutomationRun({
 					automation_id: automation.id,
 					expected_revision: 2,
+					expected_delivery_erasure_revision: 0,
 					replay: null,
 					delivery,
 				}),
@@ -265,6 +266,7 @@ describe("Automations", () => {
 				new ReplayAutomationRun({
 					automation_id: automation.id,
 					expected_revision: 1,
+					expected_delivery_erasure_revision: 0,
 					replay: null,
 					delivery,
 				}),
@@ -274,6 +276,7 @@ describe("Automations", () => {
 				new ReplayAutomationRun({
 					automation_id: automation.id,
 					expected_revision: 1,
+					expected_delivery_erasure_revision: 0,
 					replay,
 					delivery,
 				}),

@@ -26,6 +26,7 @@ import { AutomationUpdated } from "./UpdateAutomation.command.ts"
 export const AutomationViewState = Schema.Struct({
 	...PublicAutomationSnapshot.fields,
 	schedule: Schema.NullOr(AutomationSchedule),
+	delivery_erasure_revision: Schema.optionalKey(NonNegativeInt),
 	last_scheduled_run_at: Schema.optionalKey(Schema.DateTimeUtc),
 	replaced_firing: Schema.optionalKey(
 		Schema.Struct({ activation: NonNegativeInt, scheduled_at: NonNegativeInt }),
@@ -56,7 +57,7 @@ const upcomingAfter = (schedule: AutomationSnapshot["schedule"], at: DateTime.Ut
 }
 
 export class AutomationView extends Domain.View("AutomationView", {
-	version: 14,
+	version: 15,
 	from: [Automation],
 	key: Automation,
 	state: Schema.NullOr(AutomationViewState),
@@ -179,6 +180,9 @@ export class AutomationView extends Domain.View("AutomationView", {
 				: {
 						...state,
 						runs: e.run,
+						...(e.delivery_replay_fenced === true
+							? { delivery_erasure_revision: (state.delivery_erasure_revision ?? 0) + 1 }
+							: {}),
 						upcoming:
 							e.trigger !== "schedule"
 								? state.upcoming
