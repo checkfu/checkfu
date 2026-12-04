@@ -8,7 +8,14 @@ import { Command, Component, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
-import { checkfu, errorMessage, isAcceptedReceipt, isSignedOut, newIdempotencyKey } from "../api.ts"
+import {
+	ApiError,
+	checkfu,
+	errorMessage,
+	isAcceptedReceipt,
+	isSignedOut,
+	newIdempotencyKey,
+} from "../api.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { mcpConnector } from "../mcp-connectors.ts"
@@ -25,6 +32,7 @@ const styles = stylex.create({
 export const ResourceKind = Schema.Literals(["vaults", "memory-stores"])
 export type ResourceKind = typeof ResourceKind.Type
 const Submission = Schema.Struct({
+	kind: ResourceKind,
 	name: Schema.String,
 	description: Schema.String,
 	key: Schema.String,
@@ -41,11 +49,13 @@ const CreateResourceMessage = UiSchema.TaggedEnum({
 	SubmittedResource: {},
 	SucceededStoreResource: { id: Schema.String },
 	AcceptedStoreResource: { receipt: Receipt },
-	FailedStoreResource: { message: Schema.String, submission: Submission },
-	LostSession: {},
+	FailedStoreResource: { message: Schema.String, submission: Schema.NullOr(Submission) },
+	LostSession: { uncertain: Schema.Boolean },
 	ClickedCheckReceipt: {},
 	CompletedCheckResource: { receipt: Receipt },
 })
+
+const Events = UiSchema.TaggedEnum({ ChangedCreate: { pending: Schema.Boolean } })
 
 class StoreResource extends Command.Service<StoreResource>()("dashboard/StoreResource", {
 	args: {
@@ -58,11 +68,9 @@ class StoreResource extends Command.Service<StoreResource>()("dashboard/StoreRes
 }) {
 	static readonly layer = this.toLayer(({ kind, name, description, previous }) =>
 		Effect.promise(async () => {
+			const prior = previous?.kind === kind ? previous : null
 			const key =
-				previous?.name === name && previous.description === description
-					? previous.key
-					: newIdempotencyKey()
-			const submission = { name, description, key }
+				prior?.name === name && prior.description === description ? prior.key : newIdempotencyKey()
 			try {
 				const resource =
 					kind === "vaults"
@@ -75,9 +83,14 @@ class StoreResource extends Command.Service<StoreResource>()("dashboard/StoreRes
 						receipt: { id: error.id, state: isSignedOut(error.cause) ? "signed-out" : "pending" },
 					})
 				}
-				return isSignedOut(error)
-					? CreateResourceMessage.LostSession()
-					: CreateResourceMessage.FailedStoreResource({ message: errorMessage(error), submission })
+				if (isSignedOut(error)) {
+					return CreateResourceMessage.LostSession({ uncertain: prior !== null })
+				}
+				const status = error instanceof ApiError ? error.status : 0
+				return CreateResourceMessage.FailedStoreResource({
+					message: errorMessage(error),
+					submission: status === 0 || status >= 500 ? { kind, name, description, key } : prior,
+				})
 			}
 		}),
 	)
@@ -146,8 +159,10 @@ export const CreateResource = Html.component({
 		previous: Schema.NullOr(Submission),
 		receipt: Schema.NullOr(Receipt),
 		error: Schema.NullOr(Schema.String),
+		requiresSignIn: Schema.Boolean,
 	}),
 	message: CreateResourceMessage,
+	events: Events,
 	restore: false,
 })
 	.make({
@@ -158,6 +173,7 @@ export const CreateResource = Html.component({
 			previous: null,
 			receipt: null,
 			error: null,
+			requiresSignIn: false,
 		}),
 		update: {
 			ClickedLink: ($, { href }) => $.run(Navigate.make({ href })),
@@ -168,9 +184,9 @@ export const CreateResource = Html.component({
 				if (saving || receipt !== null || name.trim() === "") {
 					return $.model
 				}
-				return $.evolve({ saving: true, error: null }).run(
-					StoreResource.make({ kind: $.props.kind, name: name.trim(), description, previous }),
-				)
+				return $.evolve({ saving: true, error: null, requiresSignIn: false })
+					.emit(Events.ChangedCreate({ pending: true }))
+					.run(StoreResource.make({ kind: $.props.kind, name: name.trim(), description, previous }))
 			},
 			SucceededStoreResource: ($, { id }) =>
 				$.evolve({ previous: null, saving: false }).run(
@@ -179,35 +195,48 @@ export const CreateResource = Html.component({
 					}),
 				),
 			AcceptedStoreResource: ($, { receipt }) => $.evolve({ receipt, saving: false }),
-			FailedStoreResource: ($, { message, submission }) =>
-				$.evolve({ previous: submission, saving: false, error: message }),
-			LostSession: ($) =>
-				$.evolve({ saving: false }).run(
-					Navigate.make({
-						href: hrefWith(
-							"/sign-in",
-							signInSearch(
-								hrefWith(`/${$.props.kind}/new`, {
-									connector: $.props.connector,
-									server: $.props.server,
-								}),
-							),
+			FailedStoreResource: ($, { message, submission }) => {
+				const failed = $.evolve({ previous: submission, saving: false, error: message })
+				return submission === null ? failed.emit(Events.ChangedCreate({ pending: false })) : failed
+			},
+			LostSession: ($, { uncertain }) =>
+				uncertain
+					? $.evolve({ saving: false, requiresSignIn: true })
+					: $.evolve({ saving: false }).run(
+							Navigate.make({
+								href: hrefWith(
+									"/sign-in",
+									signInSearch(
+										hrefWith(`/${$.props.kind}/new`, {
+											connector: $.props.connector,
+											server: $.props.server,
+										}),
+									),
+								),
+								replace: true,
+							}),
 						),
-						replace: true,
-					}),
-				),
 			ClickedCheckReceipt: ($) =>
 				$.model.receipt === null
 					? $.model
 					: $.run(CheckResource.make({ kind: $.props.kind, id: $.model.receipt.id })),
 			CompletedCheckResource: ($, { receipt }) => $.evolve({ receipt }),
 		},
-		view: (h, { name, description, saving, receipt, error }) => {
+		view: (h, { name, description, saving, receipt, error, requiresSignIn }) => {
 			const { kind, connector, server } = h.props
 			const text = copy[kind]
 			const href = hrefWith(`/${kind}`, { connector })
 			const blocked = saving || receipt !== null
 			const checking = h.isRunning(CheckResource)
+			const signInLink = () =>
+				h.a
+					.attrs({
+						href: "/sign-in",
+						rel: "noopener noreferrer",
+						target: "_blank",
+						...sx(ui.underlined),
+					})
+					.children("Sign in (new tab)")
 			return h.div.attrs(sx(styles.root)).children(
 				receipt === null
 					? null
@@ -229,16 +258,7 @@ export const CreateResource = Html.component({
 									.disabled(checking)
 									.on("click", CreateResourceMessage.ClickedCheckReceipt())
 									.children(checking ? "Checking…" : "Check change"),
-								receipt.state === "signed-out"
-									? h.a
-											.attrs({
-												href: "/sign-in",
-												rel: "noopener noreferrer",
-												target: "_blank",
-												...sx(ui.underlined),
-											})
-											.children("Sign in (new tab)")
-									: null,
+								receipt.state === "signed-out" ? signInLink() : null,
 								receipt.state === "visible"
 									? h.a
 											.attrs({
@@ -291,7 +311,14 @@ export const CreateResource = Html.component({
 													),
 											],
 										),
-								receipt !== null || error === null ? null : Callout(h, "error", [error]),
+								requiresSignIn
+									? Callout(h, "error", [
+											"Sign in again, then return here to finish creating. ",
+											signInLink(),
+										])
+									: receipt !== null || error === null
+										? null
+										: Callout(h, "error", [error]),
 								Button(h, { type: "submit", style: styles.submit })
 									.disabled(blocked || (kind === "vaults" && name.trim() === ""))
 									.children(text.submit),

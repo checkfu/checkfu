@@ -477,7 +477,11 @@ export const AgentPage = Html.component({
 				editing
 					? AgentEditor(h, {
 							props: { current: agent },
-							onEmit: { Saved: () => Message.SavedEdit(), Cancelled: () => Message.CancelEdit() },
+							onEmit: {
+								Saved: () => Message.SavedEdit(),
+								Cancelled: () => Message.CancelEdit(),
+								ChangedCreate: () => undefined,
+							},
 							fallback: (result) => deferred(result, h, "Loading editor…"),
 						})
 					: historySearch === undefined
