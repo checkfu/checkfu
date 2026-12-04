@@ -1498,6 +1498,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "The on-demand version picker is a dashboard control",
 	},
 	{
+		id: "browser-agent-save-and-test",
+		group: "browser",
+		file: suite.browser,
+		promise: "Create or save a replies-only Agent and test the exact saved version",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome creates a replies-only Agent and saves an edit using the test action. Both open a pinned Session draft without the selected MCP test account. An independent SDK adds a newer version, confirms one Session uses the intended saved instructions, and reads the committed reply.",
+		notApplicable: "The save and test handoff is a dashboard action",
+	},
+	{
 		id: "browser-session-list-return",
 		feature: "session-title-search",
 		group: "browser",

@@ -263,18 +263,20 @@ type FormModel = typeof FormModel.Type
 type Agent = typeof Agent.Type
 
 const findTestAccounts = ({ draft, testAccounts }: FormModel): typeof SessionTestAccounts.Type =>
-	draft.servers.flatMap(({ row, name, url }) => {
-		const account = testAccounts[row]
-		return account?.server_url === url
-			? [{ server: name, vault_id: account.vault_id, credential_id: account.credential_id }]
-			: []
-	})
+	draft.repliesOnly
+		? []
+		: draft.servers.flatMap(({ row, name, url }) => {
+				const account = testAccounts[row]
+				return account?.server_url === url
+					? [{ server: name, vault_id: account.vault_id, credential_id: account.credential_id }]
+					: []
+			})
 
 const testSessionPath = (id: string, version: number, accounts: typeof SessionTestAccounts.Type) =>
 	hrefWith("/sessions/new", {
 		agent: id,
 		agent_version: version,
-		mcp_accounts: JSON.stringify(accounts),
+		...(accounts.length === 0 ? {} : { mcp_accounts: JSON.stringify(accounts) }),
 	})
 
 const modelArgs = ({ draft }: FormModel) => ({
@@ -766,12 +768,10 @@ export const AgentForm = Html.component({
 								Button(h, { type: "submit" })
 									.disabled(!canSubmit(model, h.props.current, problems))
 									.children(base === null ? "Create agent" : "Save new version"),
-								findTestAccounts(model).length > 0 &&
-									!draft.repliesOnly &&
-									Button(h, { type: "button", variant: "outline" })
-										.disabled(!canSubmit(model, h.props.current, problems))
-										.on("click", Message.Submit({ test: true }))
-										.children(base === null ? "Create and test" : "Save and test"),
+								Button(h, { type: "button", variant: "outline" })
+									.disabled(!canSubmit(model, h.props.current, problems))
+									.on("click", Message.Submit({ test: true }))
+									.children(base === null ? "Create and test" : "Save and test"),
 							),
 						),
 				)

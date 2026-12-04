@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { Checkfu } from "@checkfu/sdk"
 import type { JsonSessionEvent } from "@checkfu/sdk/client"
 import * as Effect from "effect/Effect"
+import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
 import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
@@ -15,6 +16,203 @@ import { withDashboard } from "./helpers/Dashboard.ts"
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 const model = "browser-journey-model"
+
+it.skipIf(!required && !chrome)(
+	"creates and tests a replies-only Agent, then uses the exact revision saved in the editor",
+	{ timeout: 90_000, tags: ["acceptance", "browser-agent-save-and-test"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer.pipe(
+					Effect.provideService(IsSupportedAgentModel, (id) => id === model),
+				)
+				yield* Effect.promise(async () => {
+					const owner = new Checkfu({
+						baseUrl: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const name = "Reading room assistant"
+						const instructions = "List two titles from the reading room."
+						const revised = "Use short labels for the two titles."
+						const task = "Read the catalog entry for River Maps."
+						const server = "https://catalog.example.test/mcp"
+						const environment = await owner.waitForPending(
+							await owner.environments.create(
+								{
+									name: "Reading room",
+								},
+								{ idempotencyKey: "first-test-workspace" },
+							),
+						)
+						const vault = await owner.waitForPending(
+							await owner.vaults.create(
+								{ display_name: "Catalog access" },
+								{ idempotencyKey: "catalog-test-vault" },
+							),
+						)
+						const account = await owner.vaults.credentials.create(vault.id, {
+							display_name: "Catalog account",
+							auth: {
+								type: "static_secret",
+								scope: { match: "exact", targets: [server] },
+								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+								token: Redacted.make("catalog-fixture-token"),
+							},
+						})
+						await withDashboard(
+							apiFetch,
+							(origin) =>
+								withChrome(chrome, async (browser) => {
+									const { evaluate, send } = browser
+									const click = (label: string) =>
+										until(
+											() =>
+												evaluate<boolean>(`
+								[...document.querySelectorAll('main button')].some(button => {
+									if (button.disabled || !button.getClientRects().length || button.textContent.trim() !== ${JSON.stringify(label)}) return false;
+									button.click(); return true;
+								})`),
+											label,
+											8000,
+										)
+									const fill = async (selector: string, text: string) => {
+										await until(
+											() =>
+												evaluate<boolean>(`(() => {
+									const field = document.querySelector(${JSON.stringify(selector)});
+									if (!field || field.disabled) return false;
+									field.focus(); field.select(); return document.activeElement === field;
+								})()`),
+											selector,
+										)
+										await send("Input.insertText", { text })
+									}
+									const setup = () =>
+										until(
+											() =>
+												evaluate<{
+													id: string
+													version: string
+													accounts: boolean
+												} | null>(`(() => {
+								if (location.pathname !== '/sessions/new' || !document.querySelector('#session-task')) return null;
+								const query = new URLSearchParams(location.search);
+								return { id: query.get('agent'), version: query.get('agent_version'), accounts: query.has('mcp_accounts') };
+							})()`),
+											"a new Session draft from the saved Agent revision",
+										)
+									const chooseAccount = (suffix: string, id: string) =>
+										until(
+											() =>
+												evaluate<boolean>(`(() => {
+											const select = document.querySelector(${JSON.stringify(`select[id$="${suffix}"]`)});
+											const id = ${JSON.stringify(id)};
+											if (!select || ![...select.options].some(option => option.value === id && !option.disabled)) return false;
+											select.value = id;
+											select.dispatchEvent(new Event('change', { bubbles: true }));
+											return true;
+										})()`),
+											`the account choice ${suffix}`,
+										)
+									await send("Page.navigate", { url: origin + "/agents/new" })
+									await enterDashboardKey(browser, TEST_API_KEY)
+									await click("Sign in")
+									await fill("#agent-name", name)
+									await fill("#agent-model", model)
+									await fill("#agent-system", instructions)
+									await click("Add server")
+									await fill('input[id^="agent-server-"][id$="-name"]', "catalog")
+									await fill('input[id^="agent-server-"][id$="-url"]', server)
+									await click("Preview connected tools")
+									await chooseAccount("-preview-vault", vault.id)
+									await chooseAccount("-preview-credential", account.id)
+									await click("Use for test session")
+									await until(
+										() =>
+											evaluate<boolean>(`
+										document.querySelector('main')?.innerText.includes('Test account · Catalog account') === true
+									`),
+										"the deliberately selected test account",
+									)
+									await evaluate(`document.querySelector('#agent-replies-only').click()`)
+									await click("Create and test")
+									const first = await setup()
+									const { id } = first
+									expect(first).toEqual({ id, version: "1", accounts: false })
+									expect(await owner.agents.retrieve(id, { version: 1 })).toMatchObject({
+										id,
+										name,
+										system: instructions,
+										replies_only: true,
+										mcp_servers: [{ name: "catalog", url: server }],
+									})
+									expect((await owner.sessions.list()).data).toEqual([])
+
+									await send("Page.navigate", { url: `${origin}/agents/${id}` })
+									await click("Edit")
+									await fill("#agent-system", revised)
+									await click("Save and test")
+									expect(await setup()).toEqual({ id, version: "2", accounts: false })
+									await owner.waitForPending(
+										await owner.agents.update(id, {
+											version: 2,
+											system: "The latest version checks publication dates.",
+										}),
+									)
+									expect((await owner.agents.retrieve(id)).version).toBe(3)
+									expect((await owner.sessions.list()).data).toEqual([])
+
+									await fill("#session-task", task)
+									await click("Start session")
+									const sessionId = await until(
+										() =>
+											evaluate<string | null>(`
+								location.pathname.startsWith('/sessions/sess_') ? location.pathname.split('/').at(-1) : null
+							`),
+										"the created test Session",
+									)
+									await until(
+										() =>
+											evaluate<boolean>(`
+								document.querySelector('[aria-label="Session transcript"]')?.innerText.includes(${JSON.stringify(`Echo: ${task}`)}) === true
+							`),
+										"the test reply in Chrome",
+									)
+									expect((await owner.sessions.list()).data.map(({ id }) => id)).toEqual([
+										sessionId,
+									])
+									expect(await owner.sessions.retrieve(sessionId)).toMatchObject({
+										environment_id: environment.id,
+										agent: { id, version: 2, system: revised },
+									})
+									const reply = await until(async () => {
+										const { data } = await owner.sessions.events.list(sessionId)
+										if (
+											!data.some(
+												(event) => event.type === "session.status_idle" && event.turn === 1,
+											)
+										) {
+											return null
+										}
+										return data.find((event) => event.type === "agent.message")
+									}, "the committed first test reply")
+									expect(reply).toMatchObject({
+										content: [{ type: "text", text: `Echo: ${task}` }],
+									})
+								}),
+							TEST_API_KEY,
+						)
+					} finally {
+						await owner.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
 
 it.skipIf(!required && !chrome)(
 	"keeps a Session draft and recovers its original create after signing in again",
