@@ -5,7 +5,7 @@ import { fireEvent, waitFor, within } from "@testing-library/dom"
 import { afterEach, expect, it, vi } from "vitest"
 import { SessionDiagnostics } from "../src/pages/SessionDiagnostics.ts"
 import { loadSessionTrace } from "../src/session-diagnostics.ts"
-import { modelRequestsOf, toolElapsedOf } from "../src/session-timing.ts"
+import { modelRequestsOf, toolElapsedOf, turnElapsedOf } from "../src/session-timing.ts"
 import { button, mountView, stubApi } from "./native-dom.ts"
 
 const at = "2026-11-28T12:00:00.000Z"
@@ -51,6 +51,54 @@ const message = (seq: number): JsonSessionEvent => ({
 	...envelope(seq),
 	type: "user.message",
 	content: [{ type: "text", text: `Message ${seq}` }],
+})
+
+it("measures complete turns through tool pauses and leaves a paged-off start unknown", () => {
+	const offset = (seq: number, ms: number) =>
+		envelope(seq, new Date(Date.parse(at) + ms).toISOString())
+	const events: ReadonlyArray<JsonSessionEvent> = [
+		message(1),
+		{ ...offset(2, 1000), type: "session.status_running", turn: 1 },
+		{
+			...offset(3, 2000),
+			type: "session.status_idle",
+			turn: 1,
+			stop_reason: { type: "requires_action", event_ids: ["tool_1"] },
+			stop_details: null,
+		},
+		{
+			...offset(4, 8000),
+			type: "user.custom_tool_result",
+			custom_tool_use_id: "tool_1",
+			content: [{ type: "text", text: "The item is available." }],
+		},
+		{ ...offset(5, 8000), type: "session.status_running", turn: 1 },
+		{
+			...offset(6, 9000),
+			type: "session.status_idle",
+			turn: 1,
+			stop_reason: { type: "end_turn" },
+			stop_details: null,
+		},
+		{ ...offset(7, 9000), type: "session.status_running", turn: 2 },
+		{
+			...offset(8, 11_000),
+			type: "session.status_idle",
+			turn: 2,
+			stop_reason: { type: "end_turn" },
+			stop_details: null,
+		},
+	]
+	// Turn 2 was already queued when turn 1 ended.
+	expect([...turnElapsedOf(events, false)]).toEqual([
+		[1, 8000],
+		[2, 2000],
+	])
+	expect([...turnElapsedOf(events.slice(3), true)]).toEqual([[2, 2000]])
+	expect([...turnElapsedOf(events, true)]).toEqual([
+		[1, 8000],
+		[2, 2000],
+	])
 })
 
 afterEach(() => vi.unstubAllGlobals())

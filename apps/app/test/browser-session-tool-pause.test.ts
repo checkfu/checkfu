@@ -137,6 +137,27 @@ it.skipIf(!required && !chrome)(
 						const { data: committed } = await client.sessions.events.list(session.id, {
 							limit: 100,
 						})
+						const [started, resumed] = committed
+							.filter((event) => event.type === "session.status_running" && event.turn === 1)
+							.toSorted((left, right) => left.seq - right.seq)
+						const finished = committed.find(
+							(event) =>
+								event.type === "session.status_idle" &&
+								event.turn === 1 &&
+								event.stop_reason.type === "end_turn",
+						)
+						assert.ok(started?.processed_at && resumed?.processed_at && finished?.processed_at)
+						expect(Date.parse(resumed.processed_at)).toBeGreaterThan(
+							Date.parse(started.processed_at),
+						)
+						const duration = Date.parse(finished.processed_at) - Date.parse(started.processed_at)
+						expect(
+							await evaluate(
+								`[...document.querySelectorAll(${JSON.stringify(`${transcript} time`)})]
+									.find((element) => element.parentElement.textContent.startsWith('Turn 1 ended'))
+									?.getAttribute('datetime')`,
+							),
+						).toBe(`PT${duration / 1000}S`)
 						const recorded = committed
 							.toSorted((a, b) => a.seq - b.seq)
 							.flatMap((start) => {
