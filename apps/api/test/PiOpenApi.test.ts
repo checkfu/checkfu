@@ -196,6 +196,108 @@ describe("an agent's OpenAPI toolset in a session", () => {
 		expect(vaulted).toEqual([])
 	})
 
+	it("sends a 3.0 request without a server-assigned field and publishes the response", async () => {
+		const content = { "application/json": { schema: { $ref: "#/components/schemas/Note" } } }
+		const { operations } = await Effect.runPromise(
+			importOpenApi({
+				openapi: "3.0.3",
+				info: { title: "Notes", version: "1" },
+				components: {
+					schemas: {
+						Note: {
+							type: "object",
+							required: ["id", "name", "draft"],
+							properties: {
+								id: { type: "string", readOnly: true },
+								name: { type: "string" },
+								draft: { type: "string", writeOnly: true },
+							},
+						},
+					},
+				},
+				paths: {
+					"/notes": {
+						post: {
+							operationId: "createNote",
+							requestBody: { required: true, content },
+							responses: { "200": { description: "Saved note", content } },
+						},
+					},
+				},
+			}),
+		)
+		const returned = { id: "note_1", name: "Release checklist" }
+		const body = { name: returned.name, draft: "Internal notes" }
+		const { mcp, fetched, vaulted } = session({
+			tools: [toolset({ operations })],
+			answer: () => Response.json(returned),
+		})
+		const registry = createCheckfuRegistry()
+		for (const extension of mcp.extensions()) {
+			registry.install(extension)
+		}
+		const results: Array<NestedToolExecutionResult> = []
+		registry.install({
+			name: "note-probe",
+			tools: [
+				{
+					name: "createNotePair",
+					description: "Tries an incomplete note followed by a complete one.",
+					parameters: { type: "object" },
+					execute: async (_args, api, context) => {
+						const tool = "mcp__billing__createNote"
+						results.push(
+							await api.executeTool(tool, { body: { name: returned.name } }, context, {
+								key: "incomplete",
+							}),
+							await api.executeTool(tool, { body }, context, { key: "complete" }),
+						)
+						return { output: [{ type: "text", text: "Done." }] }
+					},
+				},
+			],
+		})
+		let step = 0
+		const backend = await createInMemoryPiDurableBackend(
+			makeScriptedPiModels(async (model) => {
+				const reply = makeAssistantReply(model, null, "Done.", 2, 1)
+				return step++ > 0
+					? reply
+					: {
+							...reply,
+							content: [
+								{ type: "toolCall", id: "note_pair", name: "createNotePair", arguments: {} },
+							],
+							stopReason: "toolUse",
+						}
+			}),
+			1,
+			registry,
+		)
+		try {
+			await Effect.runPromise(
+				runPiDurableTurn(backend, {
+					operationId: "turn:1",
+					unpublishedOperationIds: [],
+					turn: 1,
+					provider: "openai",
+					modelId: "gpt-4o-mini",
+					system: null,
+					text: "Create a note.",
+				}),
+			)
+			expect(results).toMatchObject([
+				{ isError: true },
+				{ isError: false, structuredOutput: returned },
+			])
+			expect(fetched.map(({ method, url }) => [method, url])).toEqual([["POST", `${BASE}/notes`]])
+			expect(await fetched[0]?.json()).toEqual(body)
+			expect(vaulted).toEqual([])
+		} finally {
+			await backend.close()
+		}
+	})
+
 	it("calls an operation without a credential straight to the base URL", async () => {
 		const { call, fetched, vaulted } = session({})
 		const result = await call("mcp__billing__getInvoice", { path: { id: "inv_1" } })

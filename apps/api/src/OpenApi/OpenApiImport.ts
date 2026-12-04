@@ -9,7 +9,7 @@ import { dereference, loadDocument } from "./OpenApiDocument.ts"
 import { operationProblem } from "./OpenApiEnvelope.ts"
 import { hasSingleMediaType } from "./OpenApiMedia.ts"
 import { makeSchemaBundler, truncate } from "./OpenApiSchemas.ts"
-import type { ConvertedSchema } from "./OpenApiSchemas.ts"
+import type { ConvertedSchema, SchemaUse } from "./OpenApiSchemas.ts"
 import {
 	CREDENTIAL_HEADERS,
 	DEFAULT_OPENAPI_LIMITS,
@@ -20,6 +20,7 @@ import {
 	TRANSPORT_HEADERS,
 	isJsonArray,
 	isJsonObject,
+	isSchemaObject,
 } from "./OpenApiTypes.ts"
 import type { OpenApiImported, OpenApiImportOptions, OpenApiLimits } from "./OpenApiTypes.ts"
 import { openApiBasePath, publicDocumentHost } from "./OpenApiUrl.ts"
@@ -460,9 +461,18 @@ export const importOpenApi = (
 			schema: JsonSchema.JsonSchema,
 			roots: ReadonlyArray<ConvertedSchema>,
 			accountFor: AccountFor,
+			use: SchemaUse,
 		): JsonSchema.JsonSchema => {
-			const definitions = bundler.definitions(roots, accountFor)
-			return definitions === undefined ? schema : { ...schema, $defs: definitions }
+			const definitions = bundler.definitions(roots)
+			const bundled = definitions === undefined ? schema : { ...schema, $defs: definitions }
+			const projected = bundler.project(bundled, use)
+			const kept = projected["$defs"]
+			if (isSchemaObject(kept)) {
+				for (const [name, definition] of Object.entries(kept)) {
+					accountFor({ [name]: definition })
+				}
+			}
+			return projected
 		}
 
 		const outputSchema = (responses: Schema.Json | undefined, accountFor: AccountFor) => {
@@ -479,7 +489,7 @@ export const importOpenApi = (
 			}
 			const converted = bundler.convert(schemas[0])
 			accountFor(converted.schema)
-			return bundle(converted.schema, [converted], accountFor)
+			return bundle(converted.schema, [converted], accountFor, "response")
 		}
 
 		const inputSchema = (
@@ -548,6 +558,7 @@ export const importOpenApi = (
 				},
 				roots,
 				accountFor,
+				"request",
 			)
 		}
 
