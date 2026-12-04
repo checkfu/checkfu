@@ -5960,40 +5960,49 @@ describe("@checkfu/sdk", () => {
 			}),
 		)
 
+		const controlledEventBody = (readCount: number) => {
+			const read = Array.from({ length: readCount }, () => Promise.withResolvers<void>())
+			const opened = Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>()
+			let nextRead = 0
+			let cancellations = 0
+			const body = new ReadableStream<Uint8Array>(
+				{
+					start: (controller) => opened.resolve(controller),
+					pull: () => read[nextRead++]?.resolve(),
+					cancel: () => {
+						cancellations += 1
+					},
+				},
+				{ highWaterMark: 0 },
+			)
+			return {
+				body,
+				opened: opened.promise,
+				read: read.map(({ promise }) => promise),
+				cancellations: () => cancellations,
+			}
+		}
+
 		const keepalives = (finishWithEvent: boolean) =>
 			Effect.gen(function* () {
 				const encoder = new TextEncoder()
-				const read = Array.from({ length: 4 }, () => Promise.withResolvers<void>())
-				const opened = Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>()
+				const first = controlledEventBody(4)
 				const signals: Array<AbortSignal> = []
-				let nextRead = 0
-				let cancellations = 0
 				const fetch: typeof globalThis.fetch = async (_input, init) => {
 					signals.push(transportSignal(init))
-					return eventStreamResponse(
-						new ReadableStream<Uint8Array>(
-							{
-								start: (controller) => opened.resolve(controller),
-								pull: () => read[nextRead++]?.resolve(),
-								cancel: () => {
-									cancellations += 1
-								},
-							},
-							{ highWaterMark: 0 },
-						),
-					)
+					return eventStreamResponse(first.body)
 				}
 				const consuming = yield* Effect.forkChild(
 					collectEvents(fetch, { idleTimeoutMs: 40, maxReconnectAttempts: 0 }),
 					{ startImmediately: true },
 				)
-				const controller = yield* Effect.promise(() => opened.promise)
-				for (const pulled of read.slice(0, -1)) {
-					yield* Effect.promise(() => pulled.promise)
+				const controller = yield* Effect.promise(() => first.opened)
+				for (const pulled of first.read.slice(0, -1)) {
+					yield* Effect.promise(() => pulled)
 					yield* TestClock.adjust("30 millis")
 					controller.enqueue(encoder.encode(": keepalive\n\n"))
 				}
-				yield* Effect.promise(() => read.at(-1)!.promise)
+				yield* Effect.promise(() => first.read.at(-1)!)
 
 				if (finishWithEvent) {
 					yield* TestClock.adjust("30 millis")
@@ -6008,7 +6017,7 @@ describe("@checkfu/sdk", () => {
 						_tag: "APIConnectionTimeoutError",
 						message: "The event stream received no data for 40 ms.",
 					})
-					expect(cancellations).toBe(1)
+					expect(first.cancellations()).toBe(1)
 					expect(signals[0]?.aborted).toBe(true)
 				}
 				expect(signals).toHaveLength(1)
@@ -6016,6 +6025,153 @@ describe("@checkfu/sdk", () => {
 
 		it.effect("counts keepalive bytes as event stream activity", () => keepalives(true))
 		it.effect("counts keepalive bytes before renewed silence times out", () => keepalives(false))
+
+		it.effect.each([false, true])(
+			"excludes empty chunks from idle byte activity (reconnect: %s)",
+			(reconnect) =>
+				Effect.gen(function* () {
+					const first = controlledEventBody(reconnect ? 3 : 2)
+					const signals: Array<AbortSignal> = []
+					const cursors: Array<string | null> = []
+					const fetch: typeof globalThis.fetch = async (input, init) => {
+						signals.push(transportSignal(init))
+						cursors.push(toWebRequest(input, init).headers.get("last-event-id"))
+						return signals.length === 1
+							? eventStreamResponse(first.body)
+							: eventStreamResponse(sseFrame(sampleArchivedEvent(2)))
+					}
+					const consuming = yield* Effect.forkChild(
+						collectEvents(fetch, {
+							idleTimeoutMs: 40,
+							maxReconnectAttempts: reconnect ? 1 : 0,
+							baseReconnectDelayMs: 0,
+						}),
+						{ startImmediately: true },
+					)
+					const controller = yield* Effect.promise(() => first.opened)
+					yield* Effect.promise(() => first.read[0]!)
+					if (reconnect) {
+						controller.enqueue(new TextEncoder().encode(sseFrame(sampleUserMessageEvent(1))))
+						yield* Effect.promise(() => first.read[1]!)
+					}
+					yield* TestClock.adjust("30 millis")
+					controller.enqueue(new Uint8Array())
+					yield* Effect.promise(() => first.read.at(-1)!)
+					yield* TestClock.adjust("9 millis")
+					expect(first.cancellations()).toBe(0)
+					expect(signals).toHaveLength(1)
+					yield* TestClock.adjust("1 millis")
+					expect(first.cancellations()).toBe(1)
+					if (reconnect) {
+						const events = yield* Fiber.join(consuming)
+						expect(events.map(({ seq }) => seq)).toEqual([1, 2])
+						expect(cursors).toEqual([null, "1"])
+						expect(signals).toHaveLength(2)
+					} else {
+						const error = yield* Effect.flip(Fiber.join(consuming))
+						expect(error).toMatchObject({
+							_tag: "APIConnectionTimeoutError",
+							message: "The event stream received no data for 40 ms.",
+						})
+						expect(signals).toHaveLength(1)
+					}
+					expect(signals[0]?.aborted).toBe(true)
+					expect(first.body.locked).toBe(false)
+				}),
+		)
+
+		it.effect("counts a partial UTF-8 character as idle byte activity", () =>
+			Effect.gen(function* () {
+				const first = controlledEventBody(3)
+				const encoder = new TextEncoder()
+				const text = "🌊"
+				const wire = sseFrame(sampleUserMessageEvent(1, text)) + sseFrame(sampleArchivedEvent(2))
+				const start = encoder.encode(wire.slice(0, wire.indexOf(text))).byteLength
+				const bytes = encoder.encode(wire)
+				const consuming = yield* Effect.forkChild(
+					collectEvents(async () => eventStreamResponse(first.body), {
+						idleTimeoutMs: 40,
+						maxReconnectAttempts: 0,
+					}),
+					{ startImmediately: true },
+				)
+				const controller = yield* Effect.promise(() => first.opened)
+				yield* Effect.promise(() => first.read[0]!)
+				controller.enqueue(bytes.subarray(0, start))
+				yield* Effect.promise(() => first.read[1]!)
+				yield* TestClock.adjust("30 millis")
+				controller.enqueue(bytes.subarray(start, start + 1))
+				yield* Effect.promise(() => first.read[2]!)
+				yield* TestClock.adjust("30 millis")
+				expect(first.cancellations()).toBe(0)
+				controller.enqueue(bytes.subarray(start + 1))
+				controller.close()
+				const events = yield* Fiber.join(consuming)
+				expect(events).toMatchObject([
+					{ seq: 1, type: "user.message", content: [{ type: "text", text }] },
+					{ seq: 2, type: "session.archived" },
+				])
+			}),
+		)
+
+		it.effect("allows data after empty chunks when the idle timeout is disabled", () =>
+			Effect.gen(function* () {
+				const first = controlledEventBody(2)
+				const consuming = yield* Effect.forkChild(
+					collectEvents(async () => eventStreamResponse(first.body), {
+						idleTimeoutMs: 0,
+						maxReconnectAttempts: 0,
+					}),
+					{ startImmediately: true },
+				)
+				const controller = yield* Effect.promise(() => first.opened)
+				yield* Effect.promise(() => first.read[0]!)
+				controller.enqueue(new Uint8Array())
+				yield* Effect.promise(() => first.read[1]!)
+				yield* TestClock.adjust("2 minutes")
+				expect(first.cancellations()).toBe(0)
+				controller.enqueue(new TextEncoder().encode(sseFrame(sampleArchivedEvent(1))))
+				controller.close()
+				expect((yield* Fiber.join(consuming)).map(({ seq }) => seq)).toEqual([1])
+			}),
+		)
+
+		it("excludes empty chunks from Promise stream idle byte activity", async () => {
+			const first = controlledEventBody(2)
+			const controller = await first.opened
+			const client = new Checkfu({
+				apiKey: "ck_test_key",
+				baseUrl: "https://api.example.test",
+				fetch: async () => eventStreamResponse(first.body),
+			})
+			vi.useFakeTimers()
+			try {
+				const stream = await client.sessions.events.stream("sess_idle", undefined, {
+					idleTimeoutMs: 40,
+					maxReconnectAttempts: 0,
+				})
+				const result = stream[Symbol.asyncIterator]()
+					.next()
+					.catch((error: unknown) => error)
+				try {
+					await first.read[0]
+					await vi.advanceTimersByTimeAsync(30)
+					controller.enqueue(new Uint8Array())
+					await first.read[1]
+					await vi.advanceTimersByTimeAsync(9)
+					expect(first.cancellations()).toBe(0)
+					await vi.advanceTimersByTimeAsync(1)
+					expect(first.cancellations()).toBe(1)
+					expect(await result).toBeInstanceOf(APIConnectionTimeoutError)
+				} finally {
+					stream.controller.abort()
+					await result
+					expect(first.body.locked).toBe(false)
+				}
+			} finally {
+				vi.useRealTimers()
+			}
+		})
 
 		it.live(
 			"requires an explicit until predicate for copied or serialized pending receipts without readiness metadata",
