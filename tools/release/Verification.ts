@@ -1072,6 +1072,25 @@ export const journeys: ReadonlyArray<Journey> = [
 			"The fixture drives the Workerd restart and verifies the resulting model requests through the API",
 	},
 	{
+		id: "worker-bundle-boundary",
+		group: "project",
+		file: suite.project,
+		promise:
+			"Keep provider SDK code in the harness Worker and each Worker within its deployment limits",
+		surfaces: [],
+		boundary:
+			"Production Worker bundles executed cold in Node. Source maps cover eager and lazy code, with the Pi Worker as a positive control for harness sources.",
+	},
+	{
+		id: "worker-credential-bindings",
+		group: "project",
+		file: suite.project,
+		promise: "Bind the API key to the API Worker and provider secrets to the harness Worker",
+		surfaces: [],
+		boundary:
+			"The production Workerd configuration proves the exact binding names and checks that the API Worker catalog omits private provider headers and values.",
+	},
+	{
 		id: "model-request-accounting",
 		notApplicable:
 			"Provider dispatch and durable receipts are server behavior; client queries and UI rendering have separate journeys",

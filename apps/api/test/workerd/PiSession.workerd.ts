@@ -1076,58 +1076,74 @@ describe("PiSession real Durable Object under workerd", () => {
 		}
 	}, 30_000)
 
-	it("keeps every Worker's start-up and size well inside Cloudflare's limits", async () => {
-		for (const worker of ["ApiWorker", "ContentWorker", "PiHarnessWorker"] as const) {
-			const measured = await measureBundle(
-				join(stageAlchemyDirectory(stage), "bundles", `Checkfu-${stage}-${worker}`),
-				`${worker}.js`,
-			)
-			process.stdout.write(`${describeMeasured(worker, measured)}\n`)
-			expect(
-				measured.startupCpuMs,
-				`${STARTUP_HELP}\n${describeEager(worker, measured)}`,
-			).toBeLessThanOrEqual(WORKER_LIMITS.startupCpuMs)
-			expect(
-				measured.totalBytes,
-				`${TOTAL_BYTES_HELP} ${describeMeasured(worker, measured)}`,
-			).toBeLessThanOrEqual(WORKER_LIMITS.totalBytes)
-			if (worker === "PiHarnessWorker") {
-				expect(measured.harnessSources.length).toBeGreaterThan(0)
-			} else {
-				expect(measured.harnessSources, HARNESS_SOURCES_HELP).toEqual([])
+	it(
+		"keeps every Worker's start-up and size well inside Cloudflare's limits",
+		{
+			timeout: 60_000,
+			tags: ["acceptance", "worker-bundle-boundary"],
+		},
+		async () => {
+			for (const worker of ["ApiWorker", "ContentWorker", "PiHarnessWorker"] as const) {
+				const measured = await measureBundle(
+					join(stageAlchemyDirectory(stage), "bundles", `Checkfu-${stage}-${worker}`),
+					`${worker}.js`,
+				)
+				process.stdout.write(`${describeMeasured(worker, measured)}\n`)
+				expect(
+					measured.startupCpuMs,
+					`${STARTUP_HELP}\n${describeEager(worker, measured)}`,
+				).toBeLessThanOrEqual(WORKER_LIMITS.startupCpuMs)
+				expect(
+					measured.totalBytes,
+					`${TOTAL_BYTES_HELP} ${describeMeasured(worker, measured)}`,
+				).toBeLessThanOrEqual(WORKER_LIMITS.totalBytes)
+				if (worker === "PiHarnessWorker") {
+					expect(measured.harnessSources.length).toBeGreaterThan(0)
+				} else {
+					expect(
+						measured.harnessSources,
+						`${HARNESS_SOURCES_HELP}\n${worker}:\n${measured.harnessSources.join("\n")}`,
+					).toEqual([])
+				}
 			}
-		}
-	}, 60_000)
+		},
+	)
 
-	it("binds provider keys only to the harness Worker and the API key only to the API Worker", () => {
-		const api = boundNames(stage, "ApiWorker")
-		const apiEnvSerialized = JSON.stringify(boundEnv(stage, "ApiWorker"))
-		const harness = boundNames(stage, "PiHarnessWorker")
-		expect(api).toContain("CHECKFU_API_KEY")
-		expect(api).toContain("CHECKFU_PROVIDER_CATALOG")
-		expect(api).not.toContain("CHECKFU_PROVIDERS")
-		expect(apiEnvSerialized).toContain(TEST_CUSTOM_PROVIDER_ID)
-		expect(apiEnvSerialized).not.toContain("x-tenant")
-		expect(apiEnvSerialized).not.toContain("acme-tenant-tag")
-		expect(apiEnvSerialized).not.toContain("x-custom-secret")
-		expect(apiEnvSerialized).not.toContain("CHECKFU_PROVIDER_SECRET_CUSTOM_LOCAL_API_KEY")
-		expect(api).not.toContain("OPENAI_API_KEY")
-		expect(api).not.toContain("ANTHROPIC_API_KEY")
-		expect(api).not.toContain("OPENROUTER_API_KEY")
-		expect(api).not.toContain("CLOUDFLARE_AI_API_KEY")
-		expect(api).not.toContain("CLOUDFLARE_API_KEY")
-		expect(api).not.toContain("CHECKFU_PROVIDER_SECRET_CUSTOM_LOCAL_API_KEY")
-		expect(api).not.toContain("CHECKFU_PROVIDER_SECRET_CUSTOM_LOCAL_HEADER_SECRET")
-		expect(harness).toContain("CHECKFU_PROVIDERS")
-		expect(harness).toContain("OPENAI_API_KEY")
-		expect(harness).toContain("ANTHROPIC_API_KEY")
-		expect(harness).toContain("OPENROUTER_API_KEY")
-		expect(harness).toContain("CLOUDFLARE_AI_API_KEY")
-		expect(harness).not.toContain("CLOUDFLARE_API_KEY")
-		expect(harness).toContain("CHECKFU_PROVIDER_SECRET_CUSTOM_LOCAL_API_KEY")
-		expect(harness).toContain("CHECKFU_PROVIDER_SECRET_CUSTOM_LOCAL_HEADER_SECRET")
-		expect(harness).not.toContain("CHECKFU_API_KEY")
-	})
+	it(
+		"binds provider keys only to the harness Worker and the API key only to the API Worker",
+		{
+			tags: ["acceptance", "worker-credential-bindings"],
+		},
+		() => {
+			const api = boundNames(stage, "ApiWorker")
+			const apiEnvSerialized = JSON.stringify(boundEnv(stage, "ApiWorker"))
+			const harness = boundNames(stage, "PiHarnessWorker")
+			expect(api).toContain("CHECKFU_API_KEY")
+			expect(api).toContain("CHECKFU_PROVIDER_CATALOG")
+			expect(api).not.toContain("CHECKFU_PROVIDERS")
+			expect(apiEnvSerialized).toContain(TEST_CUSTOM_PROVIDER_ID)
+			expect(apiEnvSerialized).not.toContain("x-tenant")
+			expect(apiEnvSerialized).not.toContain("acme-tenant-tag")
+			expect(apiEnvSerialized).not.toContain("x-custom-secret")
+			expect(apiEnvSerialized).not.toContain("CHECKFU_PROVIDER_SECRET_CUSTOM_LOCAL_API_KEY")
+			expect(api).not.toContain("OPENAI_API_KEY")
+			expect(api).not.toContain("ANTHROPIC_API_KEY")
+			expect(api).not.toContain("OPENROUTER_API_KEY")
+			expect(api).not.toContain("CLOUDFLARE_AI_API_KEY")
+			expect(api).not.toContain("CLOUDFLARE_API_KEY")
+			expect(api).not.toContain("CHECKFU_PROVIDER_SECRET_CUSTOM_LOCAL_API_KEY")
+			expect(api).not.toContain("CHECKFU_PROVIDER_SECRET_CUSTOM_LOCAL_HEADER_SECRET")
+			expect(harness).toContain("CHECKFU_PROVIDERS")
+			expect(harness).toContain("OPENAI_API_KEY")
+			expect(harness).toContain("ANTHROPIC_API_KEY")
+			expect(harness).toContain("OPENROUTER_API_KEY")
+			expect(harness).toContain("CLOUDFLARE_AI_API_KEY")
+			expect(harness).not.toContain("CLOUDFLARE_API_KEY")
+			expect(harness).toContain("CHECKFU_PROVIDER_SECRET_CUSTOM_LOCAL_API_KEY")
+			expect(harness).toContain("CHECKFU_PROVIDER_SECRET_CUSTOM_LOCAL_HEADER_SECRET")
+			expect(harness).not.toContain("CHECKFU_API_KEY")
+		},
+	)
 
 	it("runs a turn against a custom format-compatible provider with isolated secrets", async () => {
 		fakeOpenAI.setHandler((req) => ({
