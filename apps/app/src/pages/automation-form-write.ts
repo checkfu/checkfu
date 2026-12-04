@@ -51,36 +51,38 @@ export const saveAutomation = async (
 	},
 	signal: AbortSignal,
 ) => {
-	try {
-		if (base === null) {
+	const outcome = await attemptAutomationWrite(
+		scope,
+		signal,
+		async (client) => {
+			if (base !== null) {
+				const review = await saveAutomationEdit(base, submitted, client, signal)
+				return review === undefined
+					? Message.Saved({ id: base.id })
+					: Message.Review({
+							latest: review.latest,
+							draft: rebaseDraft(draftOf(base), submitted, draftOf(review.latest)),
+							conflicts: review.conflicts,
+						})
+			}
 			const body = scheduledBody(submitted, seed ?? undefined)
-			const outcome = await attemptAutomationWrite(scope, signal, async (client) => {
-				const result = await client("automations.create", {
-					body: eventDriven ? { ...body, schedule: null } : body,
-					idempotencyKey: key,
-					signal,
-				})
-				return settled(
-					(automation_id) => client("automations.retrieve", { path: { automation_id }, signal }),
-					result,
-					(saved) => saved.id === result.id,
-				)
+			const result = await client("automations.create", {
+				body: eventDriven ? { ...body, schedule: null } : body,
+				idempotencyKey: key,
+				signal,
 			})
-			return outcome._tag === "Saved"
-				? Message.Saved({ id: outcome.value.id })
-				: writeFailed(outcome.error, submitted, outcome.scope)
-		}
-		const review = await saveAutomationEdit(base, submitted)
-		return review === undefined
-			? Message.Saved({ id: base.id })
-			: Message.Review({
-					latest: review.latest,
-					draft: rebaseDraft(draftOf(base), submitted, draftOf(review.latest)),
-					conflicts: review.conflicts,
-				})
-	} catch (error) {
-		return writeFailed(error, submitted, scope)
-	}
+			const saved = await settled(
+				(automation_id) => client("automations.retrieve", { path: { automation_id }, signal }),
+				result,
+				(automation) => automation.id === result.id,
+			)
+			return Message.Saved({ id: saved.id })
+		},
+		{ keepScopeAfterSignOut: base !== null },
+	)
+	return outcome._tag === "Saved"
+		? outcome.value
+		: writeFailed(outcome.error, submitted, outcome.scope)
 }
 
 export const checkAutomationReceipt = async (

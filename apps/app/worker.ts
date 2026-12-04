@@ -47,11 +47,11 @@ const webhookScopeRoutes = FindMyWay.make<"detail" | "rotation">({
 })
 webhookScopeRoutes.on("GET", "/v1/webhooks/:webhook_id", "detail")
 webhookScopeRoutes.on(["POST", "HEAD"], "/v1/webhooks/:webhook_id/rotate-secret", "rotation")
-const writeScopeRoutes = FindMyWay.make<"automation-read" | "automation-write" | "agent">({
+const writeScopeRoutes = FindMyWay.make<"automation-scoped" | "automation-write" | "agent">({
 	maxParamLength: Number.MAX_SAFE_INTEGER,
 })
-writeScopeRoutes.on("GET", "/v1/automations/:automation_id", "automation-read")
-writeScopeRoutes.on("GET", "/v1/automations/:automation_id/runs/:run", "automation-read")
+writeScopeRoutes.on(["GET", "POST"], "/v1/automations/:automation_id", "automation-scoped")
+writeScopeRoutes.on("GET", "/v1/automations/:automation_id/runs/:run", "automation-scoped")
 writeScopeRoutes.on("POST", "/v1/automations", "automation-write")
 writeScopeRoutes.on("POST", "/v1/automations/:automation_id/run", "automation-write")
 writeScopeRoutes.on("POST", "/v1/agents", "agent")

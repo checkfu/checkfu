@@ -176,7 +176,6 @@ const singleActiveId = (query: WorkspaceListing) => {
 }
 const reloadEnvironment = (environmentId: string) =>
 	ReloadWorkspaceItems.make({ kind: "environments", environmentId })
-const automationHref = (id: string) => `/automations/${encodeURIComponent(id)}`
 const workspaceOf = (draft: AutomationDraft): Workspace => ({
 	resources: draft.context.resources,
 	vaultIds: draft.context.vaultIds,
@@ -481,7 +480,9 @@ export const AutomationForm = Html.component({
 				}
 				if (recovery === "signed-out" && previous !== null) {
 					return $.evolve({ pending: true }).run(
-						Save.make({ base: null, attempt: previous }).pipe(Command.afterRefetch("5 seconds")),
+						Save.make({ base: $.model.base, attempt: previous }).pipe(
+							Command.afterRefetch("5 seconds"),
+						),
 					)
 				}
 				const context = formState($.model, $.queries)
@@ -507,7 +508,7 @@ export const AutomationForm = Html.component({
 					intent,
 					key: newIdempotencyKey(),
 					submitted,
-					scope: null,
+					scope: $.model.base === null ? null : (previous?.scope ?? null),
 					seed: $.props.seed,
 					eventDriven: $.props.source !== undefined,
 				}
@@ -534,13 +535,17 @@ export const AutomationForm = Html.component({
 					review: conflicts,
 					pending: false,
 					attempt: null,
+					recovery: null,
 				}),
 			Accepted: ($, { receipt }) =>
 				$.evolve({ pending: false, receipt, attempt: null, recovery: null }),
 			Failed: ($, { message, signedOut, missing, scope, scopeChanged }) => {
-				const base = $.model.base
+				const editing = $.model.base !== null
+				const previous = $.model.attempt
 				const attempt =
-					scope === null || $.model.attempt === null ? null : { ...$.model.attempt, scope }
+					previous !== null && (scope !== null || (editing && signedOut))
+						? { ...previous, scope }
+						: null
 				if (attempt !== null && (signedOut || scopeChanged)) {
 					return $.evolve({
 						pending: false,
@@ -553,10 +558,8 @@ export const AutomationForm = Html.component({
 					const path =
 						$.props.source !== undefined
 							? newEventAutomationHref($.props.source)
-							: base === null
-								? ($.props.artifactSetup?.href ??
-									hrefWith("/automations/new", { from_session: $.props.seed?.sessionId }))
-								: automationHref(base.id)
+							: ($.props.artifactSetup?.href ??
+								hrefWith("/automations/new", { from_session: $.props.seed?.sessionId }))
 					return $.evolve({ pending: false, attempt: null, recovery: null }).run(
 						Navigate.make({ href: hrefWith("/sign-in", signInSearch(path)), replace: true }),
 					)
@@ -619,7 +622,8 @@ export const AutomationForm = Html.component({
 				(sourceRuntime.harness !== reviewedAgent.harness ||
 					sourceRuntime.model !== reviewedAgent.model.id)
 			const blocked = model.pending || model.receipt !== null || model.recovery !== null
-			const pendingCreation = model.attempt !== null && model.attempt.scope !== null
+			const creating = model.base === null
+			const pendingCreation = creating && model.attempt !== null && model.attempt.scope !== null
 			const text = (
 				field: Exclude<typeof Text.Type, "message">,
 				label: string,
@@ -702,13 +706,17 @@ export const AutomationForm = Html.component({
 						])
 					: null,
 				h.form.on("submit", submitForm).children(
-					!pendingCreation && model.receipt === null && model.review === null
+					!pendingCreation &&
+						model.recovery === null &&
+						model.receipt === null &&
+						model.review === null
 						? null
 						: AutomationRecovery(h, {
 								props: {
 									recovery: model.recovery,
 									receipt: model.receipt,
 									review: model.review,
+									creating,
 									pendingCreation,
 									pending: model.pending,
 									canConfirm: state.canSubmit,
@@ -989,7 +997,7 @@ function formState(
 		...(model.scheduled ? {} : { expression: "", timezone: "" }),
 	}
 	const intent = canonicalJson(authored)
-	const retry = model.base === null && model.attempt?.intent === intent ? model.attempt : null
+	const retry = model.attempt?.intent === intent ? model.attempt : null
 	const draft = {
 		...authored,
 		agentId:

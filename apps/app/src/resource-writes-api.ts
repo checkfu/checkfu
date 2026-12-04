@@ -93,20 +93,34 @@ export const environmentWrites = {
 		),
 }
 
+export const automationWritesFor = (client: FetchClient, signal?: AbortSignal) => {
+	const cancellation = signal === undefined ? {} : { signal }
+	const retrieve = (automation_id: string) =>
+		client("automations.retrieve", { path: { automation_id }, ...cancellation })
+	return {
+		retrieve,
+		update: async (
+			automation_id: string,
+			body: UpdateAutomationBody & { readonly revision: number },
+		) => {
+			requireAutomationRevision(body.revision)
+			const { showsChanges } = await import("./automation-receipt.ts")
+			const result = await client("automations.update", {
+				path: { automation_id },
+				body,
+				...cancellation,
+			})
+			return settled(
+				retrieve,
+				result,
+				(saved) => saved.revision >= result.revision && showsChanges(saved, body),
+			)
+		},
+	}
+}
+
 export const automationWrites = {
-	update: async (
-		automation_id: string,
-		body: UpdateAutomationBody & { readonly revision: number },
-	) => {
-		requireAutomationRevision(body.revision)
-		const { showsChanges } = await import("./automation-receipt.ts")
-		const result = await request("automations.update", { path: { automation_id }, body })
-		return settled(
-			checkfu.automations.retrieve,
-			result,
-			(saved) => saved.revision >= result.revision && showsChanges(saved, body),
-		)
-	},
+	...automationWritesFor(request),
 	archive: async (automation_id: string, revision: number) =>
 		settled(
 			checkfu.automations.retrieve,

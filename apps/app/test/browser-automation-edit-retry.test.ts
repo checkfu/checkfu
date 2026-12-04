@@ -10,7 +10,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"recovers a saved automation edit and still asks before overwriting a conflicting edit",
+	"recovers a saved automation edit through sign-in and still asks before overwriting a conflicting edit",
 	{ timeout: 60_000, tags: ["acceptance", "browser-automation-edit-retry"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to verify automation edits in Chrome")
@@ -48,14 +48,16 @@ it.skipIf(!required && !chrome)(
 							),
 						)
 						const writes: Array<number> = []
+						let creates = 0
 						const releaseFirstSave = Promise.withResolvers<void>()
 						const dashboardFetch: typeof fetch = async (input, init) => {
 							const request = new Request(input, init)
+							const path = new URL(request.url).pathname
+							if (request.method === "POST" && path === "/v1/automations") {
+								creates += 1
+							}
 							const response = await apiFetch(request)
-							if (
-								request.method === "POST" &&
-								new URL(request.url).pathname === `/v1/automations/${automation.id}`
-							) {
+							if (request.method === "POST" && path === `/v1/automations/${automation.id}`) {
 								writes.push(response.status)
 								if (writes.length === 1 && response.ok) {
 									await releaseFirstSave.promise
@@ -112,6 +114,38 @@ it.skipIf(!required && !chrome)(
 											),
 										"the saved automation " + text,
 									)
+								const signOut = async () => {
+									expect(
+										await evaluate<number>(
+											'fetch("/auth/sign-out",{method:"POST"}).then(reply => reply.status)',
+										),
+									).toBe(204)
+								}
+								const renewSignIn = async (draft: string, before: number) => {
+									await contains("Your changes are still here.")
+									expect(await evaluate("location.pathname")).toBe("/automations/" + automation.id)
+									expect(await evaluate(`${name}?.value`)).toBe(draft)
+									const path = await evaluate<string>(
+										`document.querySelector('main a[href="/sign-in"][target="_blank"]').getAttribute("href")`,
+									)
+									const signIn = await browser.openTab(origin + path)
+									await signIn.send("Page.bringToFront")
+									await enterDashboardKey(signIn, TEST_API_KEY)
+									await signIn.evaluate<void>(
+										`document.querySelector('button[type="submit"]').click()`,
+									)
+									await until(
+										async () =>
+											(await evaluate<number>(
+												'fetch("/auth/session").then(reply => reply.status)',
+											)) === 204,
+										"renewed access in the Automation editor",
+									)
+									await send("Page.bringToFront")
+									expect(writes).toHaveLength(before)
+									expect(await evaluate(`${name}?.value`)).toBe(draft)
+									await click("Retry save")
+								}
 								await send("Page.navigate", { url: `${origin}/automations/${automation.id}` })
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
@@ -157,7 +191,9 @@ it.skipIf(!required && !chrome)(
 									name: desired,
 									revision: automation.revision + 1,
 								})
+								await signOut()
 								await click("Save")
+								await renewSignIn(desired, 1)
 								await savedTitle(desired)
 								expect(writes).toHaveLength(2)
 								expect(writes.at(-1)).toBe(409)
@@ -203,8 +239,15 @@ it.skipIf(!required && !chrome)(
 								})
 								expect(await evaluate(`${name}?.form?.dataset.submitted ?? null`)).toBeNull()
 								expect(writes).toHaveLength(beforeConfirmation)
+								await signOut()
 								await click("Save my edits")
+								await renewSignIn(final, beforeConfirmation)
 								await savedTitle(final)
+								expect(creates).toBe(0)
+								expect(writes).toHaveLength(beforeConfirmation + 1)
+								expect((await owner.automations.list()).data.map(({ id }) => id)).toEqual([
+									automation.id,
+								])
 								const saved = await owner.automations.retrieve(automation.id)
 								expect(saved).toEqual({
 									...other,
