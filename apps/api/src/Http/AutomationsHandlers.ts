@@ -76,7 +76,10 @@ import type {
 	AutomationRunCompleted,
 	AutomationRunSkipped,
 } from "@checkfu/domain/Automation/RouteAutomationRun.command"
-import { RunAutomation } from "@checkfu/domain/Automation/RunAutomation.command"
+import {
+	ReplayAutomationRun,
+	RunAutomation,
+} from "@checkfu/domain/Automation/RunAutomation.command"
 import type { AutomationFired } from "@checkfu/domain/Automation/RunAutomation.command"
 import {
 	firingsAhead,
@@ -1626,7 +1629,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		})
 
 		const queue = Effect.fnUntraced(function* (
-			command: RunAutomation,
+			command: RunAutomation | ReplayAutomationRun,
 			commandId: string | undefined,
 		) {
 			const id = command.automation_id
@@ -1716,12 +1719,13 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 							key,
 						])
 			return yield* queue(
-				new RunAutomation({
+				new ReplayAutomationRun({
 					automation_id: id,
 					expected_revision: current.revision,
-					...(start === undefined || !Object.hasOwn(graph.nodes, start)
-						? { invalid_replay_start: true }
-						: { replay: { from: fired.run, start } }),
+					replay:
+						start === undefined || !Object.hasOwn(graph.nodes, start)
+							? null
+							: { from: fired.run, start },
 					...(fired.delivery === undefined ? {} : { delivery: fired.delivery }),
 					...(fired.incoming_event === undefined ? {} : { incoming_event: fired.incoming_event }),
 				}),

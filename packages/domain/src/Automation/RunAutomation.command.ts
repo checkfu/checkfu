@@ -33,12 +33,9 @@ export const AutomationRunReplay = Schema.Struct({
 })
 export type AutomationRunReplay = typeof AutomationRunReplay.Type
 
-const incomingEvent = {
+const triggerInput = {
 	incoming_event: Schema.optionalKey(IncomingAutomationEvent),
 	delivery: Schema.optionalKey(AutomationDelivery),
-	replay: Schema.optionalKey(AutomationRunReplay),
-	parent: Schema.optionalKey(AutomationRunParent),
-	platform_origin: Schema.optionalKey(PlatformAutomationOrigin),
 }
 
 export class AutomationFired extends Domain.Event("automation.fired", {
@@ -47,15 +44,25 @@ export class AutomationFired extends Domain.Event("automation.fired", {
 	trigger: AutomationTrigger,
 	scheduled_at: Schema.NullOr(NonNegativeInt),
 	delivery_erased: Schema.optionalKey(Schema.Literal(true)),
-	...incomingEvent,
+	...triggerInput,
+	replay: Schema.optionalKey(AutomationRunReplay),
+	parent: Schema.optionalKey(AutomationRunParent),
+	platform_origin: Schema.optionalKey(PlatformAutomationOrigin),
 }) {}
 
 export class RunAutomation extends Domain.Command("RunAutomation", {
+	input: { automation_id: AutomationId, ...triggerInput },
+	events: [AutomationFired],
+	rejects: [AutomationNotFound, AutomationArchivedError, AutomationFiringLimitReached],
+	reply: { run: PositiveInt },
+}) {}
+
+export class ReplayAutomationRun extends Domain.Command("ReplayAutomationRun", {
 	input: {
 		automation_id: AutomationId,
-		expected_revision: Schema.optionalKey(PositiveInt),
-		invalid_replay_start: Schema.optionalKey(Schema.Boolean),
-		...incomingEvent,
+		expected_revision: PositiveInt,
+		replay: Schema.NullOr(AutomationRunReplay),
+		...triggerInput,
 	},
 	events: [AutomationFired],
 	rejects: [

@@ -634,6 +634,7 @@ export class CheckfuDomainApi extends Domain.Api("CheckfuDomainApi", {
 		"ResumeAutomation",
 		"ArchiveAutomation",
 		"RunAutomation",
+		"ReplayAutomationRun",
 		"ReserveArtifact",
 		"CreateArtifact",
 		"AddArtifactVersion",

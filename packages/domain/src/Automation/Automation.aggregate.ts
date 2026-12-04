@@ -58,6 +58,7 @@ import {
 	AutomationPlatformTriggerInactive,
 	AutomationReplayStartInvalid,
 	FirePlatformAutomation,
+	ReplayAutomationRun,
 	RunAutomation,
 } from "./RunAutomation.command.ts"
 import { SuspendAutomation } from "./SuspendAutomation.command.ts"
@@ -137,6 +138,28 @@ export const manualAutomationFired = (
 	details: FiringDetails,
 ) => fired(automationId, state, "manual", null, details)
 
+const manualRunRefusal = (state: AutomationState, automation_id: AutomationId) => {
+	if (state.status === "") {
+		return new AutomationNotFound({ automation_id })
+	}
+	if (state.status === "archived") {
+		return new AutomationArchivedError({ automation_id })
+	}
+	return undefined
+}
+
+const admitManualFiring = (
+	state: AutomationState,
+	automation_id: AutomationId,
+	now: number,
+	details: FiringDetails,
+) => {
+	const limit = automationFiringLimit(state, now)
+	return limit === null
+		? [manualAutomationFired(state, automation_id, details)]
+		: new AutomationFiringLimitReached({ automation_id, limit })
+}
+
 export class Automation extends Domain.Aggregate("Automation", {
 	id: AutomationId,
 	state: AutomationStateSnapshot,
@@ -160,6 +183,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 		ResumeAutomation,
 		ArchiveAutomation,
 		RunAutomation,
+		ReplayAutomationRun,
 		FireAutomation,
 		FirePlatformAutomation,
 		RequestAutomationPoll,
@@ -210,6 +234,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 			after.runs === before.runs ||
 			[
 				"RunAutomation",
+				"ReplayAutomationRun",
 				"FireAutomation",
 				"FirePlatformAutomation",
 				"SettleAutomationPoll",
@@ -373,27 +398,32 @@ export class Automation extends Domain.Aggregate("Automation", {
 			]
 		},
 		RunAutomation: (state, cmd, ctx) => {
-			const { _tag, automation_id, expected_revision, invalid_replay_start, ...details } = cmd
-			if (state.status === "") {
-				return new AutomationNotFound({ automation_id: ctx.id })
+			const { _tag, automation_id: _automationId, ...details } = cmd
+			return (
+				manualRunRefusal(state, ctx.id) ??
+				admitManualFiring(state, ctx.id, DateTime.toEpochMillis(ctx.now), details)
+			)
+		},
+		ReplayAutomationRun: (state, cmd, ctx) => {
+			const { _tag, automation_id: _automationId, expected_revision, replay, ...details } = cmd
+			const refusal = manualRunRefusal(state, ctx.id)
+			if (refusal !== undefined) {
+				return refusal
 			}
-			if (state.status === "archived") {
-				return new AutomationArchivedError({ automation_id: ctx.id })
-			}
-			if (expected_revision !== undefined && expected_revision !== state.revision) {
+			if (expected_revision !== state.revision) {
 				return new AutomationRevisionConflict({
 					automation_id: ctx.id,
 					expected_revision,
 					current_revision: state.revision,
 				})
 			}
-			if (invalid_replay_start === true) {
+			if (replay === null) {
 				return new AutomationReplayStartInvalid({ automation_id: ctx.id })
 			}
-			const limit = automationFiringLimit(state, DateTime.toEpochMillis(ctx.now))
-			return limit === null
-				? [manualAutomationFired(state, automation_id, details)]
-				: new AutomationFiringLimitReached({ automation_id: ctx.id, limit })
+			return admitManualFiring(state, ctx.id, DateTime.toEpochMillis(ctx.now), {
+				...details,
+				replay,
+			})
 		},
 		FirePlatformAutomation: (state, cmd, ctx) => {
 			if (state.status !== "active") {
@@ -585,6 +615,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 	},
 	reply: {
 		RunAutomation: (state) => ({ run: state.runs }),
+		ReplayAutomationRun: (state) => ({ run: state.runs }),
 	},
 	evolve: {
 		"automation.created": (state, e) =>

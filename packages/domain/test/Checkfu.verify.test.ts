@@ -680,6 +680,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 			"ResumeAutomation",
 			"ArchiveAutomation",
 			"RunAutomation",
+			"ReplayAutomationRun",
 			"ReserveArtifact",
 			"CreateArtifact",
 			"AddArtifactVersion",
