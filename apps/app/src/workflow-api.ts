@@ -7,17 +7,19 @@ const resolveApproval = async (
 	resolution: "approved" | "declined",
 	visit?: number,
 ): Promise<void> => {
+	const path = { automation_run_id }
+	const body = { node, resolution, ...(visit === undefined ? {} : { visit }) }
+	const submit = (signal?: AbortSignal) =>
+		apiRequest("automationRuns.resolveApproval", { path, body, ...withSignal(signal) })
 	try {
-		await apiRequest("automationRuns.resolveApproval", {
-			path: { automation_run_id },
-			body: { node, resolution, ...(visit === undefined ? {} : { visit }) },
-		})
+		await submit()
 	} catch (error) {
 		if (error instanceof ApiError && error.status < 500) {
 			throw error
 		}
 		// The decision may have committed before the response was lost. Read the exact visit.
 		const signal = AbortSignal.timeout(3000)
+		let retried = false
 		for (let attempt = 0; attempt < 3; attempt += 1) {
 			if (attempt > 0) {
 				await new Promise<void>((resolve) => {
@@ -26,7 +28,7 @@ const resolveApproval = async (
 			}
 			try {
 				const run = await apiRequest("automationRuns.retrieve", {
-					path: { automation_run_id },
+					path,
 					signal,
 				})
 				const step = run.steps.find(
@@ -38,6 +40,18 @@ const resolveApproval = async (
 				}
 				if (outcome !== null || !["queued", "running", "waiting"].includes(run.status)) {
 					break
+				}
+				if (!retried) {
+					retried = true
+					// A guarded action records its step when it finishes. Until then the same
+					// node and visit can acknowledge the existing decision without applying it twice.
+					const acknowledged = await submit(signal).then(
+						() => true,
+						() => false,
+					)
+					if (acknowledged) {
+						return
+					}
 				}
 			} catch (readError) {
 				if (signal.aborted || (readError instanceof ApiError && readError.status < 500)) {

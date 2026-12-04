@@ -3,14 +3,19 @@ import { Checkfu } from "@checkfu/sdk"
 import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
 import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
-import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
+import {
+	JudgmentNetworkInTest,
+	makeTestServer,
+	TEST_API_KEY,
+	WorkflowHttpInTest,
+} from "../../mcp/test/helpers/McpHarness.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
-it.skipIf(!required && !chrome).each(["received", "lost", "conflicting"] as const)(
+it.skipIf(!required && !chrome).each(["received", "lost", "conflicting", "guarded"] as const)(
 	"approves one run from the narrow keyboard inbox with its reply %s",
 	{ timeout: 90_000, tags: ["acceptance", "browser-workflow-approvals"] },
 	async (reply) => {
@@ -18,7 +23,40 @@ it.skipIf(!required && !chrome).each(["received", "lost", "conflicting"] as cons
 		await Effect.runPromise(
 			Effect.scoped(
 				Effect.gen(function* () {
+					const guarded = reply === "guarded"
+					const release = Promise.withResolvers<void>()
+					const entered = Promise.withResolvers<void>()
+					let dispatched = 0
 					const { apiFetch } = yield* makeTestServer.pipe(
+						Effect.provideService(
+							WorkflowHttpInTest,
+							guarded
+								? {
+										send: () =>
+											Effect.gen(function* () {
+												dispatched += 1
+												entered.resolve()
+												yield* Effect.promise(() => release.promise)
+												return { output: { status: 200, body: true } }
+											}),
+									}
+								: null,
+						),
+						Effect.provideService(
+							JudgmentNetworkInTest,
+							guarded
+								? async () =>
+										Response.json({
+											answers: {
+												answer: {
+													type: "choice",
+													probabilities: { run: 0.41, review: 0.38, refuse: 0.21 },
+												},
+											},
+											usage: { input_tokens: 27 },
+										})
+								: null,
+						),
 						Effect.provideService(IsSupportedAgentModel, () => true),
 					)
 					yield* Effect.promise(async () => {
@@ -54,12 +92,20 @@ it.skipIf(!required && !chrome).each(["received", "lost", "conflicting"] as cons
 										],
 										start: "review",
 										nodes: {
-											review: {
-												type: "approve",
-												message: "Approve the catalog entry",
-												timeout: 300,
-												then: { approved: "publish", declined: null, timed_out: null },
-											},
+											review: guarded
+												? {
+														type: "http",
+														method: "GET",
+														url: "https://example.com/catalog",
+														guard: { ask: "Approve the catalog entry?" },
+														then: { out: "publish", error: null, refused: null },
+													}
+												: {
+														type: "approve",
+														message: "Approve the catalog entry",
+														timeout: 300,
+														then: { approved: "publish", declined: null, timed_out: null },
+													},
 											publish: { type: "end", result: "Approved: {{trigger.body.title}}" },
 										},
 									},
@@ -98,14 +144,24 @@ it.skipIf(!required && !chrome).each(["received", "lost", "conflicting"] as cons
 										})
 									} else {
 										const response = await apiFetch(request)
-										if (reply === "received" || !response.ok) {
+										if (reply === "received" || lostReply || !response.ok) {
 											return response
 										}
 									}
-									await until(async () => {
-										const run = await sdk.automationRuns.retrieve(target.id)
-										return run.steps.some(({ node, exit }) => node === "review" && exit === outcome)
-									}, `the committed ${outcome} outcome before losing the response`)
+									if (guarded) {
+										await entered.promise
+										expect(await sdk.automationRuns.retrieve(target.id)).toMatchObject({
+											status: "running",
+											steps: [],
+										})
+									} else {
+										await until(async () => {
+											const run = await sdk.automationRuns.retrieve(target.id)
+											return run.steps.some(
+												({ node, exit }) => node === "review" && exit === outcome,
+											)
+										}, `the committed ${outcome} outcome before losing the response`)
+									}
 									lostReply = true
 									return Response.json(
 										{ error: { message: "The approval response was lost." } },
@@ -219,13 +275,30 @@ it.skipIf(!required && !chrome).each(["received", "lost", "conflicting"] as cons
 											"the accessible approval confirmation and exact focused run link",
 											6000,
 										)
-										expect(answers).toEqual(expectedAnswers)
+										expect(answers).toEqual(
+											guarded ? [...expectedAnswers, ...expectedAnswers] : expectedAnswers,
+										)
 										expect(recoveryReads).toEqual(reply === "received" ? [] : [runResource])
+										if (guarded) {
+											expect(await sdk.automationRuns.retrieve(target.id)).toMatchObject({
+												status: "running",
+												steps: [],
+											})
+											expect(dispatched).toBe(1)
+											release.resolve()
+										}
 										const approved = await until(async () => {
 											const run = await sdk.automationRuns.retrieve(target.id)
 											return run.status === "succeeded" ? run : undefined
 										}, "the independently saved approved run")
 										expect(approved.result).toBe("Approved: River Maps")
+										if (guarded) {
+											expect(approved.steps[0]).toMatchObject({
+												node: "review",
+												guard: { approval: "approved" },
+											})
+											expect(dispatched).toBe(1)
+										}
 										expect(await sdk.automationRuns.retrieve(other.id)).toMatchObject({
 											status: "waiting",
 											wait: { node: "review" },
@@ -255,6 +328,7 @@ it.skipIf(!required && !chrome).each(["received", "lost", "conflicting"] as cons
 								TEST_API_KEY,
 							)
 						} finally {
+							release.resolve()
 							await sdk.close()
 						}
 					})

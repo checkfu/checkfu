@@ -3,6 +3,7 @@ import { ArtifactBytesKept } from "@checkfu/domain/Artifact/ArtifactBytes.extern
 import { FileBytesKept } from "@checkfu/domain/File/FileBytes.external"
 import { OutputsUnsaved } from "@checkfu/domain/Session/OutputsSaver.external"
 import { SessionInputsUnresolved } from "@checkfu/domain/Automation/SessionInputs.external"
+import { WorkflowHttp } from "@checkfu/domain/Automation/WorkflowHttp.external"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import { makeArtifactStoreMemory } from "@checkfu/api/Artifacts/ArtifactStoreMemory"
 import { makeArtifactDatabaseMemory } from "@checkfu/api/ArtifactData/ArtifactDatabaseMemory"
@@ -72,10 +73,16 @@ export const JudgmentNetworkInTest = Context.Reference<typeof fetch | null>(
 	},
 )
 
+export const WorkflowHttpInTest = Context.Reference<WorkflowHttp["Service"] | null>(
+	"WorkflowHttpInTest",
+	{ defaultValue: () => null },
+)
+
 export const makeTestServer = Effect.gen(function* () {
 	const memoryIndexInTest = yield* MemoryIndexInTest
 	const customHarnessEnabled = yield* CustomHarnessEnabledInTest
 	const judgmentNetwork = yield* JudgmentNetworkInTest
+	const workflowHttp = yield* WorkflowHttpInTest
 	const HarnessLive = boundedHarness(
 		Effect.succeed({
 			runTurn: (args: { readonly input: ReadonlyArray<string> }) =>
@@ -125,6 +132,9 @@ export const makeTestServer = Effect.gen(function* () {
 				Layer.provide(WebhookEventsNoop),
 				Layer.provide(HarnessLive),
 				Layer.provide(SystemOneJudgmentLive),
+				Layer.provide(
+					workflowHttp === null ? Layer.empty : Layer.succeed(WorkflowHttp, workflowHttp),
+				),
 			),
 		).pipe(Layer.provide(Domain.InMemory)),
 		Layer.mergeAll(
