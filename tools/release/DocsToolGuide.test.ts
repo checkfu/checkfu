@@ -20,38 +20,61 @@ import { importOpenApi } from "../../apps/api/src/OpenApi/OpenApiImport.ts"
 import { customToolFaults } from "@checkfu/cloudflare-harnesses/internal/Pi/PiToolSchema"
 
 const fixture = String.raw`import assert from "node:assert/strict"
-import Checkfu from "@checkfu/sdk"
-import type { JsonSessionEvent } from "@checkfu/sdk"
-import { createToolProcessor, isRejectedToolRequest, type ToolResult } from "./tools.ts"
+import Checkfu, { resumeToolCalls } from "@checkfu/sdk"
+import type { ApplicationToolRecord, JsonSessionEvent } from "@checkfu/sdk"
+type ToolResult = { id: string; type: "user.custom_tool_result"; custom_tool_use_id: string; content: Array<{ type: "text"; text: string }>; is_error: boolean }
+type Client = Parameters<typeof resumeToolCalls>[0]
+const processor = (
+	client: Client,
+	lookup: (input: Record<string, unknown>) => Promise<unknown>,
+	outcomes: Map<string, ApplicationToolRecord>,
+) => async (sessionId: string, pause: { seq: number }) => {
+	const result = await resumeToolCalls(client, sessionId, {
+		expectedPause: { sessionId, seq: pause.seq },
+		handlers: { lookup_order: async ({ input }) => ({ status: "succeeded", text: JSON.stringify(await lookup(input)) ?? "null" }) },
+		store: {
+			read: async (key) => outcomes.get(key),
+			claim: async (key) => {
+				if (outcomes.has(key)) return false
+				outcomes.set(key, { state: "claimed" })
+				return true
+			},
+			save: async (key, outcome) => { outcomes.set(key, { state: "recorded", outcome }) },
+		},
+	})
+	const pending = result.calls.find((call) => call.status === "submission_pending")
+	if (pending !== undefined) throw pending.submissionError ?? new Error("Missing submission receipt")
+}
 
 const textLimit = Number(process.argv[2])
 let lookups = 0
 let replies = 0
 let toolOutput: unknown = { status: "shipped" }
-const call = { type: "agent.custom_tool_use", id: "tool-1", name: "lookup_order", input: { order_id: "1042" } }
+const call = { type: "agent.custom_tool_use", id: "tool-1", seq: 1, name: "lookup_order", input: { order_id: "1042" } }
 const pause = { type: "session.status_idle", seq: 3, turn: 1, stop_reason: { type: "requires_action", event_ids: [call.id] } }
-const confirmation = { type: "agent.mcp_tool_use", id: "mcp-1" }
+const confirmation = { type: "agent.mcp_tool_use", seq: 2, id: "mcp-1" }
 pause.stop_reason.event_ids.unshift(confirmation.id)
 let current = pause
-let accepted: object | undefined
+let accepted: ToolResult | undefined
 let failAfterCommit = false
 let failBeforeCommit = true
 let refused: Error | undefined
 let statusUnavailable = false
-type Submitted = { id: string; content: Array<{ text: string }>; is_error: boolean }
-const sends: Array<Submitted> = []
-const saved = new Map<string, Submitted>()
+const sends: Array<ToolResult> = []
+const saved = new Map<string, ApplicationToolRecord>()
 const deployment = (baseUrl: string, apiKey = "ck_test_key") => new Checkfu({ baseUrl, apiKey }).baseUrl
 const primary = deployment("https://primary.example.test")
 const client = {
 	baseUrl: primary,
 	sessions: {
-		retrieve: async () => {
+		retrieve: async (id: string) => {
 			assert.equal(statusUnavailable, false, "A definitive refusal needs no status read")
-			return { status: "idle", archived_at: null }
+			return { id, status: "idle", archived_at: null, turn: current.turn }
 		},
 		events: {
 			list: (_id: string, params: { types: Array<string> }) => {
+				assert.equal(statusUnavailable, false, "A definitive refusal needs no result probe")
+				if (params.types.includes("user.custom_tool_result")) return accepted === undefined ? [] : [{ ...accepted, seq: current.seq + 1 }]
 				if (params.types.includes("agent.custom_tool_use")) return [confirmation, call].filter((record) => params.types.includes(record.type))
 				const latest = accepted === undefined ? current : {
 					...current,
@@ -60,9 +83,9 @@ const client = {
 				}
 				return { data: [latest] }
 			},
-			send: async (_id: string, payload: { events: Array<Submitted> }) => {
+			send: async (_id: string, payload: { events: Array<ToolResult> }) => {
 				const result = payload.events[0]!
-				assert.deepEqual(saved.get(result.id.slice("result-".length)), result)
+				assert.equal(saved.get(result.id.slice("result-".length))?.state, "recorded")
 				assert.ok(result.content.map((block) => block.text).join("\n").length <= textLimit, "The API refused too-long tool result text")
 				sends.push(result)
 				if (refused !== undefined) {
@@ -76,19 +99,15 @@ const client = {
 				accepted = result
 				replies += 1
 				if (failAfterCommit) throw new Error("Connection closed after commit")
+				return { data: [result] }
 			},
 		},
 	},
 }
-const owner = (baseUrl = primary) => createToolProcessor({ ...client, baseUrl }, {
-	lookup_order: async () => {
-		lookups += 1
-		return toolOutput
-	},
-}, {
-	read: async (key) => saved.get(key),
-	write: async (key, result) => { saved.set(key, structuredClone(result)) },
-})
+const owner = (baseUrl = primary) => processor({ ...client, baseUrl } as unknown as Client, async () => {
+	lookups += 1
+	return toolOutput
+}, saved)
 await assert.rejects(owner()("sess_1", pause))
 await owner()("sess_1", pause)
 assert.equal(lookups, 1)
@@ -130,9 +149,10 @@ for (const length of [textLimit, textLimit + 1]) {
 	assert.equal(sends.length, previousSends + 2)
 	assert.deepEqual(sends[previousSends], sends[previousSends + 1])
 	const sent = sends[previousSends]!
-	assert.deepEqual([...saved.values()], [sent])
-	assert.equal(sent.is_error, length > textLimit)
-	assert.equal(sent.content[0]!.text, length === textLimit ? serialized : "Application tool result exceeds the text limit.")
+	const expectedText = length === textLimit ? serialized : "The application tool succeeded. Its response exceeded the text limit."
+	assert.deepEqual([...saved.values()], [{ state: "recorded", outcome: { status: "succeeded", text: expectedText } }])
+	assert.equal(sent.is_error, false)
+	assert.equal(sent.content[0]!.text, expectedText)
 }
 
 const equivalentPrimary = deployment("https://PRIMARY.example.test:443/", "ck_rotated_key")
@@ -173,7 +193,6 @@ for (const error of [
 	statusUnavailable = false
 	refused = error
 	await assert.rejects(owner()("sess_3", pause), (caught) => caught === error)
-	assert.equal(isRejectedToolRequest(error), true)
 }
 const checkBatch = async (size: number, scenario = "stable") => {
 	const stamp = "2026-01-01T00:00:00.000Z"
@@ -236,7 +255,7 @@ const checkBatch = async (size: number, scenario = "stable") => {
 	}
 	const ran: Array<string> = []
 	const sent: Array<string> = []
-	const results = new Map<string, ToolResult>()
+	const results = new Map<string, ApplicationToolRecord>()
 	let archived_at: string | null = null
 	let failRead = false
 	let beforeStatusPage: (() => void) | undefined
@@ -289,7 +308,7 @@ const checkBatch = async (size: number, scenario = "stable") => {
 			assert.equal(request.method, "POST")
 			const { events: [result] } = await request.json() as { events: [ToolResult] }
 			assert.equal(result.content[0].text.length, 4096)
-			assert.deepEqual(results.get(result.id.slice("result-".length)), result)
+			assert.deepEqual(results.get(result.id.slice("result-".length)), { state: "recorded", outcome: { status: "succeeded", text: result.content[0]!.text } })
 			sent.push(result.custom_tool_use_id)
 			const stored = accept(result)
 			if (sent.length === 1) {
@@ -303,26 +322,21 @@ const checkBatch = async (size: number, scenario = "stable") => {
 			return Response.json({ data: [stored] })
 		},
 	})
-	const process = createToolProcessor({
+	const process = processor({
 		baseUrl: sdk.baseUrl,
 		sessions: {
-			retrieve: async () => {
+			retrieve: async (id: string) => {
 				reading.metadata += 1
-				return { status: archived_at === null ? "idle" : "terminated", archived_at }
+				return { id, turn: 1, status: archived_at === null ? "idle" : "terminated", archived_at }
 			},
 			events: sdk.sessions.events,
 		},
-	} as unknown as Parameters<typeof createToolProcessor>[0], {
-		lookup_order: async ({ order_id }) => {
-			assert.ok(reading.latestPages > previousCheck, "Check live eligibility before running a tool")
-			previousCheck = reading.latestPages
-			ran.push(String(order_id))
-			return output
-		},
-	}, {
-		read: async (key) => results.get(key),
-		write: async (key, result) => { results.set(key, result) },
-	})
+	} as unknown as Client, async ({ order_id }) => {
+		assert.ok(reading.latestPages > previousCheck, "Check live eligibility before running a tool")
+		previousCheck = reading.latestPages
+		ran.push(String(order_id))
+		return output
+	}, results)
 	if (scenario === "stale") replacePause(2)
 	try {
 		if (scenario === "read failure") {
@@ -343,12 +357,13 @@ const checkBatch = async (size: number, scenario = "stable") => {
 		assert.equal(reading.definitionPages, scenario === "stale" ? 0 : scenario === "read failure" ? 2 * definitionPages : definitionPages)
 		assert.equal(reading.resultCharacters, 0, "Eligibility fetched earlier tool result payload")
 		if (scenario === "stable" || mixed) {
-			assert.equal(reading.metadata, size + 1)
-			assert.equal(reading.latestPages, size + 1)
-			assert.equal(reading.latestRows, size + 1)
+			const expectedReads = 3 * size + (mixed ? -1 : 1)
+			assert.equal(reading.metadata, expectedReads)
+			assert.equal(reading.latestPages, expectedReads)
+			assert.equal(reading.latestRows, expectedReads)
 		} else if (["running", "moved", "replaced", "archived", "archive event"].includes(scenario)) {
-			assert.equal(reading.metadata, 3, "A moved or ended pause stops the batch")
-			assert.equal(reading.latestPages, scenario === "archived" ? 2 : 3)
+			assert.equal(reading.metadata, 5, "A moved or ended pause stops the batch")
+			assert.equal(reading.latestPages, scenario === "archived" ? 4 : 5)
 		}
 	} finally {
 		await sdk.close()
@@ -558,9 +573,11 @@ it("replays owned application tool work independently of stream viewers", () => 
 	const server = guide.split("```ts server.mts\n")[1]?.split("\n```")[0]
 	expect(source).toBeTypeOf("string")
 	expect(server).toContain("ownSession(session.id)")
+	expect(server).toContain("resumeToolCalls(client, sessionId")
+	expect(server).toContain("await recover(sessionId)")
 	const relay = server?.split('action === "events"')[1]?.split("} else if")[0]
 	expect(relay).toContain("relaySession")
-	expect(relay).not.toContain("processEvent")
+	expect(relay).not.toContain("recover")
 	expect(relay).not.toContain("ownSession")
 	expect(guide).toContain('source.addEventListener("session.archived", () => source.close())')
 	const directory = mkdtempSync(join(tmpdir(), "checkfu-docs-tools-"))

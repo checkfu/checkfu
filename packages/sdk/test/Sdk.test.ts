@@ -88,10 +88,13 @@ import {
 	isAPIError,
 	isPendingResource,
 	normalizeApiUrl,
+	resumeToolCalls,
 	streamApiSse,
 	streamSessionEvents,
 } from "../src/index.ts"
 import type {
+	ApplicationToolStore,
+	ApplicationToolRecord,
 	BodyOf,
 	JsonResultOf,
 	JsonSessionEvent,
@@ -6886,5 +6889,196 @@ describe("@checkfu/sdk", () => {
 				await managed.dispose()
 			}
 		})
+	})
+})
+
+describe("application tool recovery", () => {
+	const eventBase = { created_at: ISO_NOW, processed_at: ISO_NOW }
+	const call = {
+		...eventBase,
+		id: "tool_sess_1_lookup",
+		tool_use_id: "tool_sess_1_lookup",
+		seq: 8,
+		type: "agent.custom_tool_use",
+		name: "lookup",
+		input: { id: "order-42" },
+	}
+	const paused = {
+		...eventBase,
+		id: "sevt_pause",
+		seq: 10,
+		type: "session.status_idle",
+		turn: 1,
+		stop_reason: { type: "requires_action", event_ids: [call.id] },
+		stop_details: null,
+	}
+	const clientFixture = () => {
+		const pages: Array<string | null> = []
+		const submissions: Array<unknown> = []
+		let status: "idle" | "terminated" = "idle"
+		const fetchMock: typeof fetch = async (input, init) => {
+			const request = toWebRequest(input, init)
+			const url = new URL(request.url)
+			if (url.pathname === "/v1/sessions/sess_1") {
+				return jsonResponse({ ...sampleSession({ status }), turn: 1 })
+			}
+			if (request.method === "POST") {
+				const body: unknown = await request.json()
+				submissions.push(body)
+				return jsonResponse({
+					data: [
+						{
+							id: "sevt_submitted",
+							type: "user.custom_tool_result",
+							processed_at: ISO_NOW,
+							custom_tool_use_id: call.id,
+						},
+					],
+				})
+			}
+			if (url.searchParams.getAll("types").some((value) => value.includes("session.status_idle"))) {
+				return jsonResponse({ data: [paused], next_page: null })
+			}
+			const page = url.searchParams.get("page")
+			pages.push(page)
+			return page === null
+				? jsonResponse({
+						data: [{ ...call, seq: 11, input: { id: "after-the-pause" } }],
+						next_page: "11",
+					})
+				: jsonResponse({ data: [call], next_page: null })
+		}
+		return {
+			client: new Checkfu({
+				apiKey: "ck_fixture",
+				baseUrl: "http://localhost:1337",
+				fetch: fetchMock,
+				maxRetries: 0,
+			}),
+			pages,
+			submissions,
+			terminate: () => {
+				status = "terminated"
+			},
+		}
+	}
+	const storeFixture = () => {
+		const records = new Map<string, ApplicationToolRecord>()
+		return {
+			store: {
+				read: (id) => Promise.resolve(records.get(id)),
+				claim: (id) => {
+					if (records.has(id)) {
+						return Promise.resolve(false)
+					}
+					records.set(id, { state: "claimed" })
+					return Promise.resolve(true)
+				},
+				save: (id, outcome) => {
+					records.set(id, { state: "recorded", outcome })
+					return Promise.resolve()
+				},
+			} satisfies ApplicationToolStore,
+		}
+	}
+
+	it("follows the event cursor, ignores a newer event, and respects a concurrent claim", async () => {
+		const { client, pages, submissions } = clientFixture()
+		const { store } = storeFixture()
+		const entered = Promise.withResolvers<void>()
+		const finish = Promise.withResolvers<void>()
+		const lookup = vi.fn(async () => {
+			entered.resolve()
+			await finish.promise
+			return { status: "failed" as const, text: "No matching order" }
+		})
+		try {
+			const first = resumeToolCalls(client, "sess_1", { store, handlers: { lookup } })
+			await Promise.race([
+				entered.promise,
+				first.then(() => {
+					throw new Error("No callback was started.")
+				}),
+			])
+			const second = await resumeToolCalls(client, "sess_1", { store, handlers: { lookup } })
+			expect(second.calls).toMatchObject([{ callId: call.id, status: "needs_recovery" }])
+			finish.resolve()
+			const completed = await first
+			expect(pages).toEqual([null, "11", null, "11"])
+			expect(lookup).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ input: call.input, sessionId: "sess_1" }),
+			)
+			expect(completed.calls).toMatchObject([
+				{ callId: call.id, status: "submitted", resultEventId: "sevt_submitted" },
+			])
+			expect(submissions).toEqual([
+				{
+					events: [
+						expect.objectContaining({
+							id: "result-" + completed.calls[0]?.invocationId,
+							custom_tool_use_id: call.id,
+							content: [{ type: "text", text: "No matching order" }],
+							is_error: true,
+						}),
+					],
+				},
+			])
+		} finally {
+			finish.resolve()
+			await client.close()
+		}
+	})
+
+	it("rechecks eligibility after an application acquires the claim", async () => {
+		const { client, terminate, submissions } = clientFixture()
+		const { store } = storeFixture()
+		const lookup = vi.fn(() => ({ status: "succeeded" as const, text: "done" }))
+		try {
+			const result = await resumeToolCalls(client, "sess_1", {
+				handlers: { lookup },
+				store: {
+					...store,
+					claim: async (id) => {
+						const claimed = await store.claim(id)
+						terminate()
+						return claimed
+					},
+				},
+			})
+			expect(result.calls).toMatchObject([{ status: "stale" }])
+			expect(lookup).not.toHaveBeenCalled()
+			expect(submissions).toEqual([])
+			expect(await resumeToolCalls(client, "sess_1", { handlers: { lookup }, store })).toEqual({
+				pause: null,
+				calls: [],
+			})
+		} finally {
+			await client.close()
+		}
+	})
+
+	it("retains an outcome when the pause ends after the callback and before submission", async () => {
+		const { client, terminate, submissions } = clientFixture()
+		const { store } = storeFixture()
+		try {
+			const result = await resumeToolCalls(client, "sess_1", {
+				store,
+				handlers: {
+					lookup: () => {
+						terminate()
+						return { status: "succeeded", text: "done" }
+					},
+				},
+			})
+			const [call] = result.calls
+			expect(result.calls).toMatchObject([{ status: "stale" }])
+			expect(await store.read(call?.invocationId ?? "")).toEqual({
+				state: "recorded",
+				outcome: { status: "succeeded", text: "done" },
+			})
+			expect(submissions).toEqual([])
+		} finally {
+			await client.close()
+		}
 	})
 })

@@ -28,11 +28,9 @@ curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/agents" \
 ## The server
 
 ```ts tools.ts
-import { createHash } from "node:crypto"
 import { once } from "node:events"
 import type { IncomingMessage, ServerResponse } from "node:http"
-import Checkfu from "@checkfu/sdk"
-import type { JsonSessionEvent } from "@checkfu/sdk"
+import type Checkfu from "@checkfu/sdk"
 import * as Effect from "effect/Effect"
 
 export async function relaySession(
@@ -83,175 +81,84 @@ export async function relaySession(
 		controller.abort()
 	}
 }
-
-type CustomCall = Extract<JsonSessionEvent, { type: "agent.custom_tool_use" }>
-const MAX_TOOL_RESULT_LENGTH = 16_384
-export const isRejectedToolRequest = (error: unknown) =>
-	error instanceof Checkfu.BadRequestError || error instanceof Checkfu.PayloadTooLargeError
-
-export type ToolResult = {
-	id: string
-	type: "user.custom_tool_result"
-	custom_tool_use_id: string
-	content: [{ type: "text"; text: string }]
-	is_error: boolean
-}
-type Results = {
-	read: (key: string) => Promise<ToolResult | undefined>
-	write: (key: string, result: ToolResult) => Promise<void>
-}
-
-export function createToolProcessor(
-	client: Pick<Checkfu, "baseUrl" | "sessions">,
-	tools: Record<string, (input: Record<string, unknown>) => Promise<unknown>>,
-	results: Results,
-) {
-	const readPendingPause = async (sessionId: string) => {
-		const session = await client.sessions.retrieve(sessionId)
-		if (session.status !== "idle" || session.archived_at !== null) return
-		const {
-			data: [latest],
-		} = await client.sessions.events.list(sessionId, {
-			limit: 1,
-			order: "desc",
-			types: [
-				"session.status_idle",
-				"session.status_running",
-				"session.status_terminated",
-				"session.archived",
-			],
-		})
-		if (latest?.type === "session.status_idle" && latest.stop_reason.type === "requires_action") {
-			return { seq: latest.seq, turn: latest.turn, ids: latest.stop_reason.event_ids }
-		}
-	}
-	const findCalls = async (sessionId: string, ids: ReadonlyArray<string>) => {
-		const pending = new Set(ids)
-		const calls = new Map<string, CustomCall>()
-		for await (const event of client.sessions.events.list(sessionId, {
-			order: "desc",
-			types: ["agent.custom_tool_use", "agent.mcp_tool_use"],
-		})) {
-			if (pending.delete(event.id) && event.type === "agent.custom_tool_use") {
-				calls.set(event.id, event)
-			}
-			if (pending.size === 0) break
-		}
-		return calls
-	}
-	const answer = async (
-		sessionId: string,
-		call: CustomCall,
-		stillWaiting: () => Promise<boolean>,
-	) => {
-		if (!(await stillWaiting())) return
-		const key = createHash("sha256")
-			.update(JSON.stringify([client.baseUrl, sessionId, call.id]))
-			.digest("hex")
-		let result = await results.read(key)
-		if (result === undefined) {
-			const evaluate = async (): Promise<readonly [string, boolean]> => {
-				const run = Object.hasOwn(tools, call.name) ? tools[call.name] : undefined
-				if (run === undefined) throw new Error("Unknown application tool")
-				const text = JSON.stringify(await run(call.input)) ?? "null"
-				if (text.length > MAX_TOOL_RESULT_LENGTH) {
-					return ["Application tool result exceeds the text limit.", true]
-				}
-				return [text, false]
-			}
-			const [text, isError] = await evaluate().catch(
-				() => ["Application tool failed.", true] as const,
-			)
-			result = {
-				id: "result-" + key,
-				type: "user.custom_tool_result",
-				custom_tool_use_id: call.id,
-				content: [{ type: "text", text }],
-				is_error: isError,
-			}
-			await results.write(key, result)
-		}
-		try {
-			await client.sessions.events.send(sessionId, { events: [result] })
-		} catch (error) {
-			if (isRejectedToolRequest(error) || (await stillWaiting())) throw error
-		}
-	}
-	return async (sessionId: string, event: JsonSessionEvent) => {
-		if (event.type !== "session.status_idle" || event.stop_reason.type !== "requires_action") return
-		const pause = await readPendingPause(sessionId)
-		if (pause?.seq !== event.seq || pause.ids.length === 0) return
-		const ids = pause.ids
-		const calls = await findCalls(sessionId, ids)
-		let pending = new Set(ids)
-		let lastSeq = pause.seq
-		const stillWaiting = async (callId: string) => {
-			const latest = await readPendingPause(sessionId)
-			if (latest === undefined || latest.turn !== pause.turn) {
-				pending.clear()
-				return false
-			}
-			if (latest.seq < lastSeq) return false
-			if (latest.seq > lastSeq) {
-				if (latest.ids.length >= pending.size || latest.ids.some((id) => !pending.has(id))) {
-					pending.clear()
-					return false
-				}
-				pending = new Set(latest.ids)
-				lastSeq = latest.seq
-			}
-			return pending.has(callId)
-		}
-		for (const id of ids) {
-			if (pending.size === 0) break
-			const call = calls.get(id)
-			if (call !== undefined) await answer(sessionId, call, () => stillWaiting(id))
-		}
-	}
-}
 ```
 
 ```ts server.mts
 import { createServer, type IncomingMessage } from "node:http"
 import { text as readText } from "node:stream/consumers"
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
+import { access, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
-import Checkfu from "@checkfu/sdk"
-import {
-	createToolProcessor,
-	isRejectedToolRequest,
-	relaySession,
-	type ToolResult,
-} from "./tools.ts"
+import Checkfu, { resumeToolCalls } from "@checkfu/sdk"
+import type {
+	ApplicationToolOutcome,
+	ApplicationToolPause,
+	ApplicationToolStore,
+} from "@checkfu/sdk"
+import { relaySession } from "./tools.ts"
 
 const client = new Checkfu()
 const resultDirectory = ".checkfu-tool-results"
-const processEvent = createToolProcessor(
-	client,
-	{ lookup_order: async ({ order_id }) => ({ order_id, status: "shipped" }) },
-	{
-		read: async (key) => {
-			try {
-				return JSON.parse(await readFile(join(resultDirectory, key), "utf8")) as ToolResult
-			} catch (error) {
-				if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined
-				throw error
-			}
-		},
-		write: async (key, result) => {
-			await mkdir(resultDirectory, { recursive: true, mode: 0o700 })
-			const final = join(resultDirectory, key)
-			const staged = final + "." + crypto.randomUUID()
-			try {
-				await writeFile(staged, JSON.stringify(result), { flag: "wx", mode: 0o600 })
-				await rename(staged, final)
-			} finally {
-				await rm(staged, { force: true })
-			}
-		},
+await mkdir(resultDirectory, { recursive: true, mode: 0o700 })
+const fileError = (error: unknown, code: string) => (error as NodeJS.ErrnoException).code === code
+const results: ApplicationToolStore = {
+	async read(key) {
+		try {
+			const outcome = JSON.parse(
+				await readFile(join(resultDirectory, key + ".json"), "utf8"),
+			) as ApplicationToolOutcome
+			return { state: "recorded", outcome }
+		} catch (error) {
+			if (!fileError(error, "ENOENT")) throw error
+		}
+		try {
+			await access(join(resultDirectory, key + ".claim"))
+			return { state: "claimed" }
+		} catch (error) {
+			if (!fileError(error, "ENOENT")) throw error
+		}
 	},
-)
+	async claim(key) {
+		try {
+			await writeFile(join(resultDirectory, key + ".claim"), "", { flag: "wx", mode: 0o600 })
+			return true
+		} catch (error) {
+			if (fileError(error, "EEXIST")) return false
+			throw error
+		}
+	},
+	async save(key, outcome) {
+		const final = join(resultDirectory, key + ".json")
+		const staged = final + "." + crypto.randomUUID()
+		try {
+			await writeFile(staged, JSON.stringify(outcome), { flag: "wx", mode: 0o600 })
+			await rename(staged, final)
+		} finally {
+			await rm(staged, { force: true })
+		}
+	},
+}
+
+async function recover(sessionId: string, expectedPause?: ApplicationToolPause) {
+	const { calls } = await resumeToolCalls(client, sessionId, {
+		expectedPause,
+		store: results,
+		handlers: {
+			lookup_order: ({ input: { order_id } }) =>
+				typeof order_id === "string"
+					? { status: "succeeded", text: JSON.stringify({ order_id, status: "shipped" }) }
+					: { status: "failed", text: "Enter an order ID." },
+		},
+	})
+	for (const call of calls) {
+		if (call.status === "needs_recovery") {
+			console.error("Reconcile the application tool invocation", call.invocationId)
+		}
+		if (call.status === "submission_pending") {
+			throw call.submissionError ?? new Error("Checkfu has not confirmed the saved result.")
+		}
+	}
+}
 
 const processing = new Set<string>()
 function ownSession(sessionId: string) {
@@ -261,8 +168,14 @@ function ownSession(sessionId: string) {
 		let after: number | undefined
 		for (;;) {
 			try {
+				if (after === undefined) await recover(sessionId)
 				for await (const event of await client.sessions.events.stream(sessionId, { after })) {
-					await processEvent(sessionId, event)
+					if (
+						event.type === "session.status_idle" &&
+						event.stop_reason.type === "requires_action"
+					) {
+						await recover(sessionId, { sessionId, seq: event.seq })
+					}
 					after = event.seq
 					if (event.type === "session.status_terminated" || event.type === "session.archived")
 						return
@@ -270,7 +183,10 @@ function ownSession(sessionId: string) {
 			} catch (error) {
 				if (error instanceof Checkfu.NotFoundError || error instanceof Checkfu.AuthenticationError)
 					throw error
-				if (isRejectedToolRequest(error)) {
+				if (
+					error instanceof Checkfu.BadRequestError ||
+					error instanceof Checkfu.PayloadTooLargeError
+				) {
 					console.error("Checkfu rejected the tool processor request", sessionId, error.requestID)
 					return
 				}
@@ -374,8 +290,8 @@ A pause arrives as `session.status_idle` with stop reason `requires_action`. Ans
 - Answer `agent.custom_tool_use` with `user.custom_tool_result`.
 - Answer `agent.mcp_tool_use` that has `evaluated_permission: "ask"` with `user.tool_confirmation` (`result: "allow"` or `"deny"`).
 
-Tool result text can contain up to 16,384 UTF-16 code units after JSON serialization, including escape characters. Have tools return a bounded summary when their output can be large. If a serialized result exceeds the limit, the processor saves a short `is_error` result and submits it with the same stable ID on each retry. If the API rejects a tool processor request as invalid or too large, the processor logs the request ID and stops so you can investigate.
+Tool result text can contain up to 16,384 UTF-16 code units. Have tools return a bounded summary when their output can be large. The helper sends a short message with the same success or failure status when a result exceeds the limit.
 
-The server owns one tool processor per Session, even with zero browsers connected. Browser streams only observe events. The processor checks that a pause is still current, then scans call history once for the listed IDs. Partial answers publish a new `requires_action` event with the remaining IDs. Before each call, the processor reads the latest status event and checks that the ID is still pending within that pause. The tracked IDs belong to one invocation. Processing a later pause event starts with a fresh read.
+`resumeToolCalls` checks the Session’s committed pause and rechecks a call before invoking its handler and before submitting its result. For stream-driven recovery, pass the observed Session ID and sequence as `expectedPause`. After a process restart, supply the active Session IDs and reuse your durable store. A pending submission reuses the saved outcome and result ID.
 
-The processor saves each result and its stable event ID before submitting it. The result key hashes the SDK's normalized deployment URL, Session ID, and tool call ID. A retry in the same deployment reuses the saved result. After a restart, supply the active Session IDs from your application and reuse the same private results directory. This example uses one server and a read-only lookup. For several servers, claim each call in a shared durable store. For a side-effecting tool, use the same call key with a downstream idempotency check or commit the application effect and result together. Reusing a Checkfu event ID only deduplicates the submitted answer. While paused, the Session waits without making any model requests. See [Tools](/concepts/tools) and [Resume a stream](/guides/resume-a-stream).
+For side effects, pass the handler’s `invocationId` to the downstream service as its idempotency key. Use a shared store with atomic claims when several processes own Sessions. The local example uses a private results directory and a simulated order lookup. An outstanding claim or an unknown outcome is reported as `needs_recovery`. Reconcile that ID with the downstream service, save a known outcome, and call `resumeToolCalls` again. While the turn waits for the application’s result, the Session makes no model requests. [Tools](/concepts/tools) · [Resume a stream](/guides/resume-a-stream)

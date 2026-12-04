@@ -43,6 +43,18 @@ export { EffectFiles, Files } from "./FileTransfer.ts"
 export { secret } from "./Secret.ts"
 export type { Secret } from "./Secret.ts"
 export type { FileBytes, UploadFileParams } from "./FileTransfer.ts"
+export { resumeToolCalls } from "./ToolCallRecovery.ts"
+export type {
+	ApplicationToolContext,
+	ApplicationToolHandler,
+	ApplicationToolOutcome,
+	ApplicationToolPause,
+	ApplicationToolRecord,
+	ApplicationToolStore,
+	ResumeToolCallsOptions,
+	ResumeToolCallsResult,
+	ResumedToolCall,
+} from "./ToolCallRecovery.ts"
 export {
 	emptySessionFold,
 	foldSessionEvent,
