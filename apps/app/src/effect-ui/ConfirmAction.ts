@@ -24,6 +24,7 @@ export const ConfirmAction = <M>(
 		id: string
 		label: string
 		description: string
+		status?: string
 		pending: boolean
 		confirm: M
 		cancel: M
@@ -40,6 +41,7 @@ export const ConfirmAction = <M>(
 			)
 			.children(
 				h.p.attr("id", options.id + "-description").children(options.description),
+				options.status === undefined ? null : h.p.attr("role", "status").children(options.status),
 				h.div.attrs(sx(styles.actions)).children(
 					Button(h, { variant: "destructive", size: "sm" })
 						.attr("aria-describedby", options.id + "-description")

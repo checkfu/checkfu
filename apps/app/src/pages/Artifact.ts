@@ -5,10 +5,9 @@ import { Button, Callout, Field, Select } from "@checkfu/ui/controls"
 import { timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Head, Mount, UiSchema } from "@effect/ui"
+import { Command, Component, Head, UiSchema } from "@effect/ui"
 import type { View } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
 import { errorMessage, newIdempotencyKey } from "../api.ts"
@@ -29,6 +28,7 @@ import {
 	publicationCondition,
 } from "../effect-ui/ArtifactData.ts"
 import { actionLink, routeLink } from "../effect-ui/Collection.ts"
+import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import { artifactPath, hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { artifactMountPath } from "../artifact-mount-setup.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
@@ -39,8 +39,10 @@ import { signInSearch } from "../return-to.ts"
 
 const detailStyles = stylex.create({
 	root: { display: "contents" },
-	confirm: { display: "flex", flexDirection: "column", gap: space.md, maxWidth: "42rem" },
 })
+
+const UnpublishTrigger = Html.ref("Artifact.unpublishTrigger", "button")
+const DeleteTrigger = Html.ref("Artifact.deleteTrigger", "button")
 
 const ArtifactLocation = Schema.Struct({
 	id: Schema.String,
@@ -87,45 +89,6 @@ function facts<M>(h: Html.H<M>, fields: ReadonlyArray<readonly [string, View.Inp
 		}),
 	)
 }
-
-const FocusCancel = Mount.make("FocusArtifactCancel", {}, (element: HTMLButtonElement) =>
-	Effect.sync(() => {
-		element.focus()
-		return Component.noop
-	}),
-)
-
-const confirm = <M, C extends View.Children<M>>(
-	h: Html.H<M>,
-	id: string,
-	label: string,
-	description: C,
-	pending: boolean,
-	accept: M,
-	cancel: M,
-) =>
-	Callout(h, "info", [
-		h.div
-			.attrs(sx(detailStyles.confirm))
-			.children(
-				h.p.attr("id", id).children(description),
-				h.div
-					.attrs(sx(styles.publicationActions))
-					.children(
-						Button(h, { variant: "destructive", size: "sm" })
-							.attr("aria-describedby", id)
-							.disabled(pending)
-							.on("click", accept)
-							.children(label),
-						Button(h, { variant: "ghost", size: "sm" })
-							.attr("aria-describedby", id)
-							.disabled(pending)
-							.on("click", cancel)
-							.onMount(FocusCancel())
-							.children("Cancel"),
-					),
-			),
-	]).attrs({ role: "group", "aria-labelledby": id })
 
 const targetOf = (artifact: Artifact, serve: typeof Serve.Type, version: number) =>
 	artifact.publication === null
@@ -239,7 +202,9 @@ const PublicationPanel = Html.component({
 				case "ChangedAccess":
 					return $.evolve({ access: message.access })
 				case "Cancel":
-					return $.evolve({ confirming: false })
+					return $.evolve({ confirming: false }).run(
+						HtmlCommand.focus(UnpublishTrigger, () => Component.noop),
+					)
 				case "RequestUnpublish":
 					return artifact.publication === null ? $.model : $.evolve({ confirming: true })
 				case "Unpublish":
@@ -371,17 +336,14 @@ const PublicationPanel = Html.component({
 								["Saved collection grants", grantsView(h, publication.grants)],
 							]),
 							confirming
-								? confirm(
-										h,
-										"artifact-unpublish",
-										"Unpublish",
-										[
-											`Unpublish ${artifact.name}? Its address stops working at once, and publishing again gives it a new one.`,
-										],
+								? ConfirmAction(h, {
+										id: "artifact-unpublish",
+										label: "Unpublish",
+										description: `Unpublish ${artifact.name}? Its address stops working at once, and publishing again gives it a new one.`,
 										pending,
-										PublicationMessage.Unpublish(),
-										PublicationMessage.Cancel(),
-									)
+										confirm: PublicationMessage.Unpublish(),
+										cancel: PublicationMessage.Cancel(),
+									})
 								: h.div
 										.attrs(sx(styles.section))
 										.children(
@@ -402,6 +364,7 @@ const PublicationPanel = Html.component({
 																.on("click", PublicationMessage.Follow())
 																.children("Follow latest"),
 													Button(h, { variant: "destructive", size: "sm" })
+														.ref(UnpublishTrigger)
 														.disabled(pending)
 														.on("click", PublicationMessage.RequestUnpublish())
 														.children("Unpublish"),
@@ -502,7 +465,12 @@ const ArtifactDetail = Html.component({
 						)
 			},
 			AskDelete: ($) => $.evolve({ confirming: true }),
-			Cancel: ($) => ($.model.deleting ? $.model : $.evolve({ confirming: false })),
+			Cancel: ($) =>
+				$.model.deleting
+					? $.model
+					: $.evolve({ confirming: false }).run(
+							HtmlCommand.focus(DeleteTrigger, () => Component.noop),
+						),
 			Delete: ($) =>
 				$.model.deleting || !$.model.confirming
 					? $.model
@@ -543,6 +511,8 @@ const ArtifactDetail = Html.component({
 						: documents === 0
 							? "The Artifact database currently has no documents."
 							: `The Artifact database currently has ${documents.toLocaleString()} ${documents === 1 ? "document" : "documents"} (${byteSize(database.bytes)}).`
+			const latestVersion =
+				version < artifact.version ? ` The latest version is v${artifact.version}.` : ""
 			return h.div.attrs(sx(detailStyles.root)).children(
 				PageHeader(h, {
 					title: artifact.name,
@@ -565,24 +535,22 @@ const ArtifactDetail = Html.component({
 												"outline",
 											).children("Use in new automation"),
 									Button(h, { variant: "destructive", size: "sm" })
+										.ref(DeleteTrigger)
 										.on("click", Message.AskDelete())
 										.children("Delete"),
 								],
 							}),
 				}),
 				confirming
-					? confirm(
-							h,
-							"artifact-delete",
-							"Delete artifact",
-							[
-								`Delete ${artifact.name}, every version of its files, and all documents in its database? Its public address and every viewing link stop working at once. This cannot be undone.`,
-								h.span.attrs({ role: "status", ...sx(styles.spacing) }).children(databaseInfo),
-							],
-							deleting,
-							Message.Delete(),
-							Message.Cancel(),
-						)
+					? ConfirmAction(h, {
+							id: "artifact-delete",
+							label: "Delete artifact",
+							description: `Delete ${artifact.name}, every version of its files, and all documents in its database?${latestVersion} Its public address and every viewing link stop working at once. This cannot be undone.`,
+							status: databaseInfo,
+							pending: deleting,
+							confirm: Message.Delete(),
+							cancel: Message.Cancel(),
+						})
 					: null,
 				error === null ? null : Callout(h, "error", [error]),
 				facts(h, [
