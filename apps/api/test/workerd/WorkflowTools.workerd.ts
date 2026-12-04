@@ -190,20 +190,14 @@ it(
 				result: "echo:hello",
 				session_id: null,
 			})
-			expect(run.steps).toEqual(
-				expect.arrayContaining([
-					expect.objectContaining({
-						node: "large_http",
-						exit: "error",
-						error: expect.objectContaining({ type: "http_result_too_large" }),
-					}),
-					expect.objectContaining({
-						node: "large_openapi",
-						exit: "error",
-						error: expect.objectContaining({ type: "tool_result_too_large" }),
-					}),
-				]),
-			)
+			expect(
+				run.steps
+					?.filter(({ node }) => node === "large_http" || node === "large_openapi")
+					.map(({ node, exit, error }) => ({ node, exit, error: error?.type })),
+			).toEqual([
+				{ node: "large_http", exit: "error", error: "http_result_too_large" },
+				{ node: "large_openapi", exit: "error", error: "tool_result_too_large" },
+			])
 			expect(fetched).toEqual([
 				{ url: `${origin}/large-http`, token },
 				{ url: `${origin}/large-openapi`, token },
