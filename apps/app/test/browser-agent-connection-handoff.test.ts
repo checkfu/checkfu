@@ -246,6 +246,9 @@ it.skipIf(!required && !chrome)(
 								option.value === select.value && option.textContent.includes("Issue reader")))`),
 									"the prefilled named account",
 								)
+								await page.click("Tool permission rules", "summary")
+								await page.text("get_issue · Always run")
+								await page.text("create_issue · Ask first")
 								await page.fill(
 									'textarea[placeholder="Describe what you want the agent to do"]',
 									readPrompt,
@@ -292,6 +295,15 @@ it.skipIf(!required && !chrome)(
 								phases.push("approved and denied the write in a Session")
 								await page.click("Schedule this session", "a")
 								await page.fill("#automation-message", unattendedPrompt)
+								await page.click("Resources and credentials")
+								await page.click("Tool permission rules", "summary")
+								await page.text("get_issue · Always run")
+								await page.text("create_issue · Ask first")
+								expect(
+									await browser.evaluate<string>(
+										'document.querySelector("#workspace-server-issues")?.value',
+									),
+								).toBe(account.id)
 								await page.click("On demand")
 								await page.click("Create automation")
 								const automation = await until(async () => {

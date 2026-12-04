@@ -1,3 +1,4 @@
+import { configuredToolPermission } from "@checkfu/domain/Mcp/ToolPermission"
 import { MAX_MACHINE_CREDENTIALS, MAX_SESSION_VAULTS } from "@checkfu/sdk/Limits"
 import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
 import { shortId } from "@checkfu/ui/format"
@@ -8,11 +9,13 @@ import { Html } from "@effect/ui/html"
 import { UiSchema } from "@effect/ui"
 import { Schema } from "effect"
 import * as stylex from "@stylexjs/stylex"
+import { Agent } from "../effect-ui/AgentReads.ts"
 import { CredentialChecks, Server, VaultOptions } from "../effect-ui/WorkspaceCredentials.ts"
 import type { Credential, VaultName } from "../effect-ui/WorkspaceCredentials.ts"
 import { Workspace } from "../effect-ui/WorkspaceData.ts"
 import { credentialsFor } from "../effect-ui/workspace-bindings.ts"
 import { distinctOptionLabels } from "../option-labels.ts"
+import type { ReviewTools } from "./WorkspaceCredentialFields.ts"
 import { machineChoices, workspaceMachine } from "./workspace-machine.ts"
 
 const styles = stylex.create({
@@ -35,10 +38,47 @@ interface CredentialControls<M> {
 	readonly moreVaults: M
 }
 
+const permissionLabel = (permission: ReturnType<typeof configuredToolPermission>) =>
+	permission === "allow" ? "Always run" : permission === "ask" ? "Ask first" : "Disabled"
+
+function toolPermissions<M>(h: Html.H<M>, server: Server, tools: ReviewTools) {
+	const toolset = tools?.find((tool) =>
+		tool.type === "mcp_toolset"
+			? server.type === "url" && tool.mcp_server_name === server.name
+			: tool.type === "openapi_toolset" && server.type === "openapi" && tool.name === server.name,
+	)
+	const configured = toolset?.type === "custom" ? undefined : toolset
+	const defaults = configured?.default_config
+	const fallback =
+		tools === null
+			? null
+			: configuredToolPermission(
+					defaults === undefined ? undefined : { default_config: defaults },
+					"",
+				)
+	const rules = (configured?.configs ?? []).flatMap(({ name }) => {
+		const permission = configuredToolPermission(configured, name)
+		return permission === fallback
+			? []
+			: [h.li.key(name).children(`${name} · ${permissionLabel(permission)}`)]
+	})
+	return h.div
+		.attrs(sx(ui.controlHint))
+		.children(
+			h.p.children(
+				`${rules.length === 0 ? "Tools" : "Other tools"} · ${permissionLabel(fallback)}`,
+			),
+			rules.length === 0
+				? null
+				: h.details.children(h.summary.children("Tool permission rules"), h.ul.children(rules)),
+		)
+}
+
 function credentialOptions<M>(
 	h: Html.H<M>,
 	workspace: Workspace,
 	servers: ReadonlyArray<Server>,
+	tools: ReviewTools | undefined,
 	vaultOptions: VaultOptions,
 	checks: CredentialChecks,
 	checking: boolean,
@@ -216,6 +256,7 @@ function credentialOptions<M>(
 								),
 						],
 					),
+					tools === undefined ? null : toolPermissions(h, server, tools),
 					server.type !== "openapi" &&
 						chosen === undefined &&
 						options.length > 0 &&
@@ -258,6 +299,7 @@ export const WorkspaceCredentialOptions = Html.component({
 	props: Schema.Struct({
 		workspace: Workspace,
 		servers: Schema.Array(Server),
+		tools: Schema.optional(Schema.NullOr(Agent.fields.tools)),
 		vaultOptions: VaultOptions,
 		checks: CredentialChecks,
 		checking: Schema.Boolean,
@@ -276,11 +318,12 @@ export const WorkspaceCredentialOptions = Html.component({
 		MoreVaults: ($) => $.emit(Message.MoreVaults()),
 	},
 	view: (h) => {
-		const { workspace, servers, vaultOptions, checks, checking, error } = h.props
+		const { workspace, servers, tools, vaultOptions, checks, checking, error } = h.props
 		return credentialOptions(
 			h,
 			workspace,
 			servers,
+			tools,
 			vaultOptions,
 			checks,
 			checking,

@@ -1204,6 +1204,7 @@ const SessionForm = Html.component({
 										h,
 										model.workspace,
 										servers,
+										current?.replies_only ? null : current?.tools,
 										{
 											items: (vaults?.items ?? []).filter(({ archived }) => !archived),
 											waiting: queries.vaults.waiting,
