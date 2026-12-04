@@ -20,7 +20,7 @@ import {
 	serializedBytes,
 	storedNestedBytes,
 	storedRowBytes,
-} from "../src/Pi/PiResultBounds.ts"
+} from "@checkfu/cloudflare-harnesses/internal/Pi/PiResultBounds"
 import { workspaceOutputLimits } from "../src/Workspace/WorkspaceTools.ts"
 
 const MIB = 1024 * 1024
@@ -54,13 +54,17 @@ describe("Bounding what a tool result keeps", () => {
 	it("counts fallback text kept by a successful nested call with optional structured output", () => {
 		const limits = [{ maxBytes: 4 * MIB, maxLines: 100_000, retain: "head" as const }]
 		const nested = nestedFormsOf([
-			{ structuredOutputSchema: { type: "object" }, structuredOutputOptional: true },
+			{ structuredOutputSchema: { anyOf: [{ type: "object" }, { type: "string" }] } },
 		])
-		const output = [{ type: "text" as const, text: "HTTP 202\n\n" + "x".repeat(1_200_000) }]
-		const result: ToolExecutionResult = { output, details: { log: "d".repeat(1_200_000) } }
-		expect(storedNestedBytes(result, { forms: ["structured"] }, limits)).toBeLessThan(
-			STORAGE_ROW_BYTES,
-		)
+		const text = "HTTP 202\n\n" + "x".repeat(1_200_000)
+		const output = [{ type: "text" as const, text }]
+		const result: ToolExecutionResult = {
+			output,
+			structuredOutput: text,
+			details: { log: "d".repeat(1_200_000) },
+		}
+		const { structuredOutput: _, ...withoutValue } = result
+		expect(storedNestedBytes(withoutValue, nested, limits)).toBeLessThan(STORAGE_ROW_BYTES)
 		expect(storedNestedBytes(result, nested, limits)).toBeGreaterThan(STORAGE_ROW_BYTES)
 		const bounded = boundNestedResult(result, nested, limits)
 		expect(bounded.isError).toBeUndefined()

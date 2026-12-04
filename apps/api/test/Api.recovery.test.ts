@@ -7,7 +7,7 @@ import * as Effect from "effect/Effect"
 import * as Latch from "effect/Latch"
 import * as Layer from "effect/Layer"
 import { makeApiHandler } from "../src/Http/Router.ts"
-import { conversationName } from "../src/Harness/RuntimeConversation.ts"
+import { conversationName } from "@checkfu/cloudflare-harnesses/internal/Harness/RuntimeConversation"
 import { HarnessTurnTimeout } from "../src/Harness/SessionHarness.ts"
 import {
 	AUTH_HEADERS,

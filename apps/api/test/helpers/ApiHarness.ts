@@ -7,9 +7,12 @@ import {
 	CUSTOM_PROVIDERS_ENV,
 	allProviders,
 	parseCustomProvidersManifest,
-} from "@checkfu/pi-providers/catalog"
-import type { ProviderSpec } from "@checkfu/pi-providers/catalog"
-import { buildPiProvider, withDynamicModelLookup } from "@checkfu/pi-providers/runtime"
+} from "@checkfu/cloudflare-harnesses/internal/Providers/Catalog"
+import type { ProviderSpec } from "@checkfu/cloudflare-harnesses/internal/Providers/Catalog"
+import {
+	buildPiProvider,
+	withDynamicModelLookup,
+} from "@checkfu/cloudflare-harnesses/internal/Providers/Runtime"
 import type { TurnFailed } from "@checkfu/domain/Session/Harness.external"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import { ToolConfirmation } from "@checkfu/domain/Session/ToolConfirmation.aggregate"
@@ -45,13 +48,16 @@ import { makeCheckfuClientWith } from "../../src/Http/Api.ts"
 import { checkCatalogProviderCredentials } from "../../src/Pi/PiCatalog.ts"
 import { CustomToolFaults, OpenApiImporter } from "../../src/Http/ToolSchemas.ts"
 import { importOpenApi } from "../../src/OpenApi/OpenApiImport.ts"
-import { customToolFaults } from "../../src/Pi/PiToolSchema.ts"
+import { customToolFaults } from "@checkfu/cloudflare-harnesses/internal/Pi/PiToolSchema"
 import { decodeAgentTools } from "@checkfu/domain/Mcp/McpServers"
 import type { CustomTool } from "@checkfu/domain/Mcp/McpServers"
 import { defineExtension } from "@earendil-works/pi-durable"
-import { actionsExtension, customToolsExtension } from "../../src/Pi/PiActions.ts"
-import { mcpRegistry } from "../../src/Pi/PiMcp.ts"
-import { createCheckfuRegistry } from "../../src/Pi/PiRefusals.ts"
+import {
+	actionsExtension,
+	customToolsExtension,
+} from "@checkfu/cloudflare-harnesses/internal/Pi/PiActions"
+import { mcpRegistry } from "@checkfu/cloudflare-harnesses/internal/Pi/PiMcp"
+import { createCheckfuRegistry } from "@checkfu/cloudflare-harnesses/internal/Pi/PiRefusals"
 import {
 	AbortGrace,
 	abortPiDurableTurn,
@@ -59,8 +65,8 @@ import {
 	pausePiDurableTurn,
 	recoverPiDurableTurn,
 	runPiDurableTurn,
-} from "../../src/Pi/PiDurableEngine.ts"
-import type { HarnessTurnRequest } from "../../src/Harness/TurnContract.ts"
+} from "@checkfu/cloudflare-harnesses/internal/Pi/PiDurableEngine"
+import type { HarnessTurnRequest } from "@checkfu/cloudflare-harnesses/internal/Harness/TurnContract"
 import { SessionHarnessLive } from "../../src/Harness/SessionHarness.ts"
 import { makeTurnExecutorLayer } from "./TurnExecutorLayer.ts"
 import { HarnessCallFailed, HarnessLimits, harnessCall } from "../../src/HarnessCall.ts"

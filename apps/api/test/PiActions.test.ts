@@ -6,7 +6,7 @@ import {
 	customToolsExtension,
 	gateDecision,
 	mcpPermission,
-} from "../src/Pi/PiActions.ts"
+} from "@checkfu/cloudflare-harnesses/internal/Pi/PiActions"
 import {
 	abortOperation,
 	answerPiDurableCall,
@@ -14,10 +14,10 @@ import {
 	pausePiDurableTurn,
 	recoverPiDurableTurn,
 	runPiDurableTurn,
-} from "../src/Pi/PiDurableEngine.ts"
+} from "@checkfu/cloudflare-harnesses/internal/Pi/PiDurableEngine"
 import { createToolSearchExtension } from "@earendil-works/pi-durable/tool-search"
-import { makeSessionMcp } from "../src/Pi/PiMcpSession.ts"
-import { createCheckfuRegistry } from "../src/Pi/PiRefusals.ts"
+import { makeSessionMcp } from "@checkfu/cloudflare-harnesses/internal/Pi/PiMcpSession"
+import { createCheckfuRegistry } from "@checkfu/cloudflare-harnesses/internal/Pi/PiRefusals"
 import { makeAssistantReply, makeScriptedPiModels } from "./helpers/ApiHarness.ts"
 import { createInMemoryPiDurableBackend } from "./helpers/InMemoryPiBackend.ts"
 import type { InMemoryPiDurableBackend } from "./helpers/InMemoryPiBackend.ts"

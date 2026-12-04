@@ -11,17 +11,18 @@ import {
 	providerRequiredConfigEnvs,
 	providerRequiredSecretEnvs,
 	shouldBindCloudflareAiGateway,
-} from "@checkfu/pi-providers/catalog"
+	PI_DEFAULT_COMPACTION_MIN_CONTEXT_WINDOW,
+} from "@checkfu/cloudflare-harnesses/providers"
 import type {
 	CloudflareAiBindingLike,
 	ProviderRuntimeConfig,
 	ProviderSpec,
-} from "@checkfu/pi-providers/catalog"
+} from "@checkfu/cloudflare-harnesses/providers"
 import {
 	createNoRedirectProviderFetch,
 	createProviderModels,
 	parseLoopbackBaseUrl as parseProviderLoopbackBaseUrl,
-} from "@checkfu/pi-providers/runtime"
+} from "@checkfu/cloudflare-harnesses/provider-runtime"
 import type { MutableModels } from "@earendil-works/pi-ai/models"
 import { AlchemyContext } from "alchemy/AlchemyContext"
 import * as Output from "alchemy/Output"
@@ -38,7 +39,6 @@ import {
 	PROVIDER_API_KEY_ENV,
 	allProviders,
 } from "./PiCatalog.ts"
-import { PI_DEFAULT_COMPACTION_MIN_CONTEXT_WINDOW } from "./PiContextBudget.ts"
 
 export {
 	DEFAULT_ANTHROPIC_BASE_URL,

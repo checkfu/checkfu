@@ -1,24 +1,14 @@
 import {
-	BUILTIN_PROVIDERS,
 	CUSTOM_PROVIDERS_ENV,
 	CUSTOM_PROVIDER_CATALOG_ENV,
-	DEFAULT_PROVIDER_MODELS,
-	allProviders,
 	assertCloudflareWorkerEnvByteLimit,
-	checkProviderCredentials,
-	findProvider,
-	formatSupportedProviders,
 	parseCustomProviderCatalog,
 	parseCustomProvidersManifest,
-	resolveModelSpecifier,
 	serializeCustomProviderCatalog,
 	usesLoopbackHttpBaseUrl,
-} from "@checkfu/pi-providers/catalog"
-import type {
-	ProviderRuntimeConfig,
-	ProviderSpec,
-	ResolvedModelSpecifier,
-} from "@checkfu/pi-providers/catalog"
+	PI_DEFAULT_COMPACTION_MIN_CONTEXT_WINDOW,
+} from "@checkfu/cloudflare-harnesses/providers"
+import type { ProviderSpec } from "@checkfu/cloudflare-harnesses/providers"
 import { AlchemyContext } from "alchemy/AlchemyContext"
 import * as Output from "alchemy/Output"
 import { CurrentRuntimeContext, packEnvValue } from "alchemy/RuntimeContext"
@@ -27,27 +17,22 @@ import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
-import { PI_DEFAULT_COMPACTION_MIN_CONTEXT_WINDOW } from "./PiContextBudget.ts"
-
 export {
 	CUSTOM_PROVIDERS_ENV,
 	CUSTOM_PROVIDER_CATALOG_ENV,
+	PROVIDER_API_KEY_ENV,
 	allProviders,
+	checkCatalogProviderCredentials,
 	parseCustomProviderCatalog,
 	parseCustomProvidersManifest,
+	resolveCatalogModel,
 	serializeCustomProviderCatalog,
-}
+	suggestedCatalogModelIds,
+	supportedProvidersDescription,
+} from "@checkfu/cloudflare-harnesses/providers"
 
 export const LOCAL_DEV_SIGNAL_ENV = "CHECKFU_LOCAL_DEV"
 export const LOCAL_DEV_SIGNAL_VALUE = "local-dev"
-
-export const PROVIDER_API_KEY_ENV: Readonly<Record<string, string>> = Object.fromEntries(
-	BUILTIN_PROVIDERS.flatMap((provider) =>
-		provider.auth.kind === "bearer" || provider.auth.kind === "api_key_header"
-			? [[provider.id, provider.auth.env] as const]
-			: [],
-	),
-)
 
 const optionalConfigString = (name: string): Config.Config<string | null> =>
 	Config.option(Config.String(name)).pipe(
@@ -172,45 +157,3 @@ export const configuredApiCustomProviders = Effect.gen(function* () {
 				minContextWindow: PI_DEFAULT_COMPACTION_MIN_CONTEXT_WINDOW,
 			})
 }).pipe(Effect.orDie)
-
-export const resolveCatalogModel = (
-	requestedModelId: string,
-	customProviders?: ReadonlyArray<ProviderSpec>,
-): ResolvedModelSpecifier | null =>
-	resolveModelSpecifier(requestedModelId, {
-		...(customProviders === undefined ? {} : { customProviders }),
-		minContextWindow: PI_DEFAULT_COMPACTION_MIN_CONTEXT_WINDOW,
-	})
-
-export const supportedProvidersDescription = (
-	customProviders?: ReadonlyArray<ProviderSpec>,
-): string => formatSupportedProviders(customProviders)
-
-export const checkCatalogProviderCredentials = (
-	providerId: string,
-	config: Pick<ProviderRuntimeConfig, "env" | "aiBinding">,
-	customProviders?: ReadonlyArray<ProviderSpec>,
-) => {
-	const provider = findProvider(providerId, customProviders)
-	if (provider === undefined) {
-		return {
-			ok: false as const,
-			missing: [] as ReadonlyArray<string>,
-			message: `Unknown provider "${providerId}".`,
-		}
-	}
-	return checkProviderCredentials(provider, config)
-}
-
-export const suggestedCatalogModelIds = (customProviders: ReadonlyArray<ProviderSpec>) => {
-	const ids = new Set(DEFAULT_PROVIDER_MODELS.map(({ specifier }) => specifier))
-	for (const provider of customProviders) {
-		if (provider.defaultModel !== undefined) {
-			ids.add(provider.defaultModel)
-		}
-		for (const modelId of Object.keys(provider.models ?? {})) {
-			ids.add(`${provider.id}/${modelId}`)
-		}
-	}
-	return [...ids].filter((id) => resolveCatalogModel(id, customProviders) !== null).sort()
-}

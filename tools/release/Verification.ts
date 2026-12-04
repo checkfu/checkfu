@@ -14,6 +14,7 @@ const groupRunners = {
 	machines: { cwd: "apps/api", script: "test:workerd" },
 	harnesses: { cwd: "apps/api", script: "test:workerd" },
 	"harness-automations": { cwd: "apps/api", script: "test:workerd" },
+	"harness-connections": { cwd: "apps/api", script: "test:workerd" },
 	"provider-turns": { cwd: "apps/api", script: "test:workerd" },
 	"coding-sdk-mcp": { cwd: "apps/api", script: "test:workerd" },
 	"coding-cli-yaml": { cwd: "apps/api", script: "test:workerd" },
@@ -73,6 +74,7 @@ const suite = {
 	harnesses: "apps/api/test/workerd/Harnesses.workerd.ts",
 	harnessAutomations: "apps/api/test/workerd/HarnessAutomations.workerd.ts",
 	scheduleArming: "apps/api/test/workerd/ScheduleArming.workerd.ts",
+	harnessOpenApi: "apps/api/test/workerd/HarnessOpenApi.workerd.ts",
 	providerCredentials: "apps/api/test/workerd/ProviderCredentials.workerd.ts",
 	providerCredentialDispatch: "apps/api/test/ProviderCredentials.test.ts",
 	inboundIntegrations: "apps/api/test/workerd/InboundIntegrations.workerd.ts",
@@ -1884,7 +1886,19 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Run the same Automation for each harness with Agent instructions, Environment setup, GitHub, skills, uploads, a read-only Artifact, durable Memory, Code Mode, and tool search",
 		surfaces: ["api"],
 		boundary:
-			"Authenticated HTTP, real Workers and containers, system-context checks at the provider boundary, a Linux setup script, counted MCP and Git calls, unattended OpenAPI refusal, and independent reads of Memory, captured Session File bytes, original and saved Artifact bytes, and the structured Artifact Data row.",
+			"Authenticated HTTP, real Workers and containers, provider context checks, counted MCP and Git calls, unattended OpenAPI refusal, and independent reads of Memory, captured files, and Artifact Data. A second Session reads the saved Artifact's original version after publication of a newer one and cannot modify it.",
+	},
+	{
+		id: "harness-openapi-approval",
+		group: "harness-connections",
+		file: suite.harnessOpenApi,
+		promise:
+			"Approve a credentialed OpenAPI call after restart and read both typed JSON and text results in Code Mode on every harness",
+		surfaces: ["api"],
+		notApplicable:
+			"The server connects to the external API. Approval and result presentation have separate client journeys.",
+		boundary:
+			"Authenticated HTTP, real Workers and containers, public parked and resumed events, and a counted endpoint that verifies the exact credential and path. Exact request counts, typed and text Code Mode results, and secret-free transcripts are verified.",
 	},
 	{
 		id: "harness-automation-triggers",
@@ -1968,10 +1982,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		file: suite.harnesses,
 		requiredClauses: AGENT_HARNESSES,
 		promise:
-			"Receive tentative reply text on the Session stream before the provider finishes and reconcile it to the committed message",
+			"Receive tentative reply text, cancel a second subscriber before it reads, and reconcile the first stream to the committed message",
 		surfaces: ["api"],
 		boundary:
-			"Public SDK requests use actual Workers and native SDK containers. Providers hold final text until the first preview. Chat Completions then ends at EOF after the terminal frame.",
+			"Public SDK requests use actual Workers and native SDK containers. A held provider reply lets the SDK cancel an unread HTTP response before the first subscriber receives the committed reply. Chat Completions ends at EOF after the terminal frame.",
 	},
 	...(["sdk", "cli"] as const).map((surface): Journey => ({
 		id: `live-reply-${surface}`,
@@ -2146,15 +2160,16 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "opencode-request-accounting",
+		requiredClauses: ["retries-and-compaction", "later-request-failure"],
 		notApplicable:
 			"Separate journeys verify client queries and UI rendering. This checks provider dispatch and durable receipts.",
 		group: "harnesses",
 		file: suite.harnesses,
 		promise:
-			"Attribute every OpenCode dispatch, retry, and compaction request to its initiating turn",
+			"Attribute every OpenCode request to its initiating turn and retain settled usage after a later request fails",
 		surfaces: ["api"],
 		boundary:
-			"Authenticated HTTP and production Workers and Durable Objects. The provider fixture forces retries and context overflow, and the recovered turn saves bytes through its workspace tool.",
+			"Actual Workers and Durable Objects handle retries, context overflow, and a later provider failure. Read exact output bytes and compare settled receipts before and after a restart.",
 	},
 	{
 		id: "deepseek-session",
@@ -2458,7 +2473,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["api"],
 		notApplicable: "The test restarts the Worker and checks dispatch at the upstream boundary.",
 		boundary:
-			"Authenticated HTTP, native durable storage and direct and managed tool dispatch. A bound credential is replaced while both approvals are parked. Independent provider counts verify zero stale calls and one call per fresh approval.",
+			"Authenticated HTTP, real Workerd and container runtimes, durable storage, and an independent MCP server. Across all eight harnesses, replacing the token while approvals are parked sends zero stale calls and one call per fresh approval after restart.",
 	},
 	{
 		id: "deepseek-turn-executor",

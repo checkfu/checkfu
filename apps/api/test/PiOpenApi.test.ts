@@ -9,14 +9,17 @@ import type { NestedToolExecutionResult } from "@earendil-works/pi-durable"
 import * as Effect from "effect/Effect"
 import * as Result from "effect/Result"
 import type * as Schema from "effect/Schema"
+import { gateDecision } from "@checkfu/cloudflare-harnesses/internal/Pi/PiActions"
+import {
+	loadToolSurface,
+	scriptOutputEnv,
+} from "@checkfu/cloudflare-harnesses/internal/Pi/Codemode"
+import { runPiDurableTurn } from "@checkfu/cloudflare-harnesses/internal/Pi/PiDurableEngine"
+import { createCheckfuRegistry } from "@checkfu/cloudflare-harnesses/internal/Pi/PiRefusals"
+import { makeSessionMcp, vaultsOver } from "@checkfu/cloudflare-harnesses/mcp"
+import { MAX_API_RESPONSE_BYTES } from "@checkfu/cloudflare-harnesses/internal/OpenApi/OpenApiCall"
+import type { ApiRequest } from "@checkfu/cloudflare-harnesses/openapi"
 import { makeVaultApi } from "../src/Connection/VaultApi.ts"
-import { gateDecision } from "../src/Pi/PiActions.ts"
-import { loadToolSurface, scriptOutputEnv } from "../src/Pi/PiCodemode.ts"
-import { runPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
-import { makeSessionMcp, vaultsOver } from "../src/Pi/PiMcpSession.ts"
-import { createCheckfuRegistry } from "../src/Pi/PiRefusals.ts"
-import { MAX_API_RESPONSE_BYTES } from "../src/OpenApi/OpenApiCall.ts"
-import type { ApiRequest } from "../src/OpenApi/OpenApiCall.ts"
 import { importOpenApi } from "../src/OpenApi/OpenApiImport.ts"
 import { makeAssistantReply, makeScriptedPiModels } from "./helpers/ApiHarness.ts"
 import { createInMemoryPiDurableBackend } from "./helpers/InMemoryPiBackend.ts"
@@ -353,10 +356,13 @@ describe("an agent's OpenAPI toolset in a session", () => {
 			tools: [toolset({ operations: imported.operations })],
 			answer: (request) => negotiateResponse(request, offers),
 		})
+		const output = `HTTP 200\ncontent-type: ${served.type}\n\n${served.body}`
 		expect(await call("mcp__billing__readReport", {})).toEqual({
 			isError: false,
-			output: [{ type: "text", text: `HTTP 200\ncontent-type: ${served.type}\n\n${served.body}` }],
-			...(structured ? { structuredOutput: "ready" } : {}),
+			output: [{ type: "text", text: output }],
+			...(imported.operations[0]?.output_schema === undefined
+				? {}
+				: { structuredOutput: structured ? "ready" : output }),
 		})
 		expect(fetched.map(({ method, url }) => [method, url])).toEqual([["GET", `${BASE}/report`]])
 		expect(vaulted).toEqual([])
@@ -564,17 +570,20 @@ describe("an agent's OpenAPI toolset in a session", () => {
 			})
 			const name = "mcp__billing__readReport"
 			const schema = registered(name).structuredOutputSchema
-			expect(schema).toMatchObject({ $ref: "#/$defs/Report" })
+			expect(schema).toMatchObject({
+				anyOf: [{ $ref: "#/$defs/Report" }, { type: "string" }],
+			})
 			const result = await call(name, {})
 			const head = media === null ? `HTTP ${status}` : `HTTP ${status}\ncontent-type: ${media}`
+			const output = text === null ? head : `${head}\n\n${text}`
 			expect(result).toEqual({
 				isError: status >= 400,
-				output: [{ type: "text", text: text === null ? head : `${head}\n\n${text}` }],
-				...(value === undefined ? {} : { structuredOutput: value }),
+				output: [{ type: "text", text: output }],
+				...(status >= 400 ? {} : { structuredOutput: value === undefined ? output : value }),
 			})
-			if (value !== undefined) {
-				expect(compile(schema!, { formats }).check(result.structuredOutput)).toBe(true)
-			}
+			const validate = compile(schema!, { formats })
+			expect(validate.check({ id: "reference-resolution" })).toBe(true)
+			expect(validate.check({ id: false })).toBe(false)
 			expect(fetched.map(({ method, url }) => [method, url])).toEqual([["POST", `${BASE}/report`]])
 		},
 	)
@@ -616,10 +625,11 @@ describe("an agent's OpenAPI toolset in a session", () => {
 					)
 				},
 			})
+			const output = `HTTP 200\ncontent-type: application/json\n\n${display}`
 			expect(await call("mcp__billing__getInvoice", { path: { id: "inv_1" } })).toEqual({
 				isError: false,
-				output: [{ type: "text", text: `HTTP 200\ncontent-type: application/json\n\n${display}` }],
-				...(value === undefined ? {} : { structuredOutput: value }),
+				output: [{ type: "text", text: output }],
+				structuredOutput: value === undefined ? output : value,
 			})
 			expect([fetched.length, vaulted.length]).toEqual(route === "vault" ? [0, 1] : [1, 0])
 		})
@@ -696,9 +706,8 @@ describe("an agent's OpenAPI toolset in a session", () => {
 			expect(nested[0]).toMatchObject({
 				isError: false,
 				diagnostics: [],
-				textOutput: "HTTP 202\ncontent-type: text/plain\n\nQueued.",
+				structuredOutput: "HTTP 202\ncontent-type: text/plain\n\nQueued.",
 			})
-			expect(nested[0]).not.toHaveProperty("structuredOutput")
 		} finally {
 			await backend.close()
 		}
@@ -862,7 +871,7 @@ describe("an agent's OpenAPI toolset in a session", () => {
 		{ status: 200, payload: "false", declared: false },
 		{ status: 400, payload: "false", declared: true },
 	])(
-		"omits structured output when the reply is unusable ($status $payload $declared)",
+		"returns declared successful replies as text when JSON is invalid ($status $payload $declared)",
 		async ({ status, payload, declared }) => {
 			const invoice = toolset().operations[0]!
 			const { call } = session({
@@ -876,9 +885,14 @@ describe("an agent's OpenAPI toolset in a session", () => {
 				answer: () =>
 					new Response(payload, { status, headers: { "content-type": "application/json" } }),
 			})
-			expect(await call("mcp__billing__getInvoice", { path: { id: "inv_1" } })).not.toHaveProperty(
-				"structuredOutput",
-			)
+			const result = await call("mcp__billing__getInvoice", { path: { id: "inv_1" } })
+			if (declared && status === 200) {
+				expect(result.structuredOutput).toBe(
+					`HTTP ${status}\ncontent-type: application/json${payload === "" ? "" : `\n\n${payload}`}`,
+				)
+			} else {
+				expect(result).not.toHaveProperty("structuredOutput")
+			}
 		},
 	)
 

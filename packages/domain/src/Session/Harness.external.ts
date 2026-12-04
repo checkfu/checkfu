@@ -1,16 +1,25 @@
+import {
+	ModelStopReason,
+	TurnFailed,
+	TurnInterrupted,
+	PublishedTurn,
+	truncateText,
+} from "@checkfu/cloudflare-harnesses/session-protocol"
+export {
+	ModelStopReason,
+	TurnFailed,
+	TurnInterrupted,
+} from "@checkfu/cloudflare-harnesses/session-protocol"
 import * as Domain from "@alchemy.run/domain"
 import * as Cause from "effect/Cause"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Schema from "effect/Schema"
 import * as Struct from "effect/Struct"
-import { PublishedTurn } from "./PublishedTurn.ts"
 import { SessionRuntime } from "./SessionRuntime.ts"
 import { SessionId } from "./Session.id.ts"
 import { RepositoryToken, SessionResourceId, SessionResources } from "./SessionResource.ts"
 import {
-	ErrorMessage,
-	ErrorType,
 	MAX_ERROR_MESSAGE_LENGTH,
 	MAX_ERROR_TYPE_LENGTH,
 	MAX_MESSAGE_TEXT_LENGTH,
@@ -24,27 +33,8 @@ import {
 	ThinkingText,
 	Unattended,
 } from "./SessionTypes.ts"
-import { truncateText } from "./TextBounds.ts"
 
 export const DEFAULT_TURN_TIMEOUT_MS = 600_000
-
-export const ModelStopReason = Schema.Struct({
-	type: Schema.Literals(["end_turn", "budget_reached", "refusal"]),
-})
-export type ModelStopReason = typeof ModelStopReason.Type
-
-export const TurnFailed = Schema.TaggedStruct("TurnFailed", {
-	error_type: ErrorType,
-	message: ErrorMessage,
-	terminal: Schema.Boolean,
-	model_usage: Schema.optionalKey(ModelUsage),
-})
-export type TurnFailed = typeof TurnFailed.Type
-
-export const TurnInterrupted = Schema.TaggedStruct("TurnInterrupted", {
-	model_usage: Schema.optionalKey(ModelUsage),
-})
-export type TurnInterrupted = typeof TurnInterrupted.Type
 
 export const TurnPaused = Schema.TaggedStruct("TurnPaused", {
 	model_usage: ModelUsage,

@@ -23,7 +23,7 @@ import {
 	removeToolUseId,
 } from "../src/Session/SessionTypes.ts"
 import type { ToolEvent } from "../src/Session/SessionTypes.ts"
-import { truncateText } from "../src/Session/TextBounds.ts"
+import { truncateText } from "@checkfu/cloudflare-harnesses/internal/Protocol/TextBounds"
 import * as Effect from "effect/Effect"
 
 const use = (
