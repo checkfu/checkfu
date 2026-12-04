@@ -1399,6 +1399,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "This journey drives the dashboard route and Session form",
 	},
 	{
+		id: "browser-artifact-automation-handoff",
+		group: "browser",
+		file: suite.browserArtifactFiles,
+		promise: "Start an Automation draft from the exact Artifact or Skill version on screen",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome opens the reviewed older Artifact and Skill directly in new Automation drafts and recovers the exact Skill after sign-in. An independent API reads the saved mount and task, verifies no Session before Run now, and confirms the same mount on the Session opened by native Workers. Malformed and unavailable pins block submission.",
+		notApplicable: "The dashboard selects the on-screen resource and opens its matching draft",
+	},
+	{
 		id: "browser-artifact-files",
 		group: "browser",
 		file: suite.browserArtifactFiles,

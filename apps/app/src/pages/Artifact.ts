@@ -30,6 +30,7 @@ import {
 } from "../effect-ui/ArtifactData.ts"
 import { actionLink, routeLink } from "../effect-ui/Collection.ts"
 import { artifactPath, hrefWith, Navigate } from "../effect-ui/Navigation.ts"
+import { artifactMountPath } from "../artifact-mount-setup.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { ListCatalog } from "./Catalog.ts"
 import { ArtifactFiles } from "./ArtifactFiles.ts"
@@ -420,7 +421,7 @@ const PublicationPanel = Html.component({
 
 const Message = UiSchema.TaggedEnum({
 	Back: {},
-	OpenSession: { href: Schema.String },
+	OpenDraft: { href: Schema.String },
 	Retry: {},
 	RecoverSession: { signedOut: Schema.Boolean, returnTo: Schema.optionalKey(Schema.String) },
 	AskDelete: {},
@@ -479,7 +480,7 @@ const ArtifactDetail = Html.component({
 		init: () => ({ confirming: false, recoveringSession: false, deleting: false, error: null }),
 		update: {
 			Back: ($) => $.run(Navigate.make({ href: "/artifacts" })),
-			OpenSession: ($, { href }) => $.run(Navigate.make({ href })),
+			OpenDraft: ($, { href }) => $.run(Navigate.make({ href })),
 			Retry: ($) => $.run(RefreshArtifact.make({ id: $.props.id })),
 			RecoverSession: ($, { signedOut, returnTo }) => {
 				const selected = artifactPath($.props.id, $.props.version, $.props.path)
@@ -521,10 +522,9 @@ const ArtifactDetail = Html.component({
 			}
 			const { path, version: pinned } = h.props
 			const version = pinned ?? artifact.version
-			const session = hrefWith("/sessions/new", {
-				artifact: artifact.id,
-				artifact_version: version,
-			})
+			const pin = { id: artifact.id, version, kind: "artifact" } as const
+			const session = artifactMountPath("/sessions/new", pin)
+			const automation = artifactMountPath("/automations/new", pin)
 			const label = publicationLabel(artifact.publication)
 			const database = valueOf(h.queries.database)
 			const databaseIssue = errorOf(h.queries.database)
@@ -547,12 +547,17 @@ const ArtifactDetail = Html.component({
 						? {}
 						: {
 								actions: [
-									actionLink(
-										h,
-										session,
-										Message.OpenSession({ href: session }),
-										"default",
-									).children("Use in new session"),
+									actionLink(h, session, Message.OpenDraft({ href: session }), "default").children(
+										"Use in new session",
+									),
+									version > artifact.version
+										? null
+										: actionLink(
+												h,
+												automation,
+												Message.OpenDraft({ href: automation }),
+												"outline",
+											).children("Use in new automation"),
 									Button(h, { variant: "destructive", size: "sm" })
 										.on("click", Message.AskDelete())
 										.children("Delete"),
