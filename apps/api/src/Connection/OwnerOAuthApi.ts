@@ -23,13 +23,13 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { createIdentity } from "../Http/HttpHelpers.ts"
 import { PiHarnessWorker } from "../Pi/PiHarness.ts"
+import type { PiHarnessShape } from "../Pi/PiHarness.ts"
 import {
 	MAX_TOOL_LIST_BYTES,
 	MCP_LIST_TIMEOUT_MS,
 	McpListOutcome,
 } from "@checkfu/cloudflare-harnesses/mcp"
 import type { McpToolDescriptor } from "@checkfu/cloudflare-harnesses/mcp"
-import { schemaFault } from "@checkfu/cloudflare-harnesses/openapi"
 import { MAX_TOOL_RESULT_TEXT_LENGTH } from "@checkfu/cloudflare-harnesses/session-protocol"
 import { credentialAccessInVault } from "./CredentialCustody.ts"
 import type { McpPreview, McpPreviewRequest } from "./McpPreview.ts"
@@ -56,24 +56,7 @@ const readList = Schema.decodeUnknownOption(McpListOutcome)
 const previewUnavailable = (): McpPreview => ({ status: "unavailable" })
 const schemaUnavailable = (): McpPreview => ({ status: "schema_unavailable" })
 
-const previewCatalog = (tools: ReadonlyArray<McpToolDescriptor>, exact?: string): McpPreview => {
-	if (exact !== undefined) {
-		const found = tools.find(({ name }) => name === exact)
-		if (found === undefined || schemaFault(found.inputSchema) !== null) {
-			return schemaUnavailable()
-		}
-		const detail = {
-			status: "schema" as const,
-			name: found.name,
-			input_schema: found.inputSchema,
-			...(found.outputSchema !== undefined && schemaFault(found.outputSchema) === null
-				? { output_schema: found.outputSchema }
-				: {}),
-		}
-		return new TextEncoder().encode(JSON.stringify(detail)).byteLength > MAX_TOOL_RESULT_TEXT_LENGTH
-			? schemaUnavailable()
-			: detail
-	}
+const previewCatalog = (tools: ReadonlyArray<McpToolDescriptor>): McpPreview => {
 	const summaries = tools.map(({ name, description }) => ({
 		name,
 		description: truncateText(description, 4096),
@@ -82,6 +65,32 @@ const previewCatalog = (tools: ReadonlyArray<McpToolDescriptor>, exact?: string)
 		? { status: "too_large" }
 		: { status: "listed", tools: summaries }
 }
+
+const previewSchema = (
+	tool: McpToolDescriptor,
+	check: PiHarnessShape["customToolFaults"],
+): Effect.Effect<McpPreview> =>
+	Effect.gen(function* () {
+		const schemas = [{ name: "input", input_schema: tool.inputSchema }]
+		if (tool.outputSchema !== undefined) {
+			schemas.push({ name: "output", input_schema: tool.outputSchema })
+		}
+		const [inputFault, outputFault] = yield* check(schemas, [])
+		if (inputFault !== null) {
+			return schemaUnavailable()
+		}
+		const detail = {
+			status: "schema" as const,
+			name: tool.name,
+			input_schema: tool.inputSchema,
+			...(tool.outputSchema !== undefined && outputFault === null
+				? { output_schema: tool.outputSchema }
+				: {}),
+		}
+		return new TextEncoder().encode(JSON.stringify(detail)).byteLength > MAX_TOOL_RESULT_TEXT_LENGTH
+			? schemaUnavailable()
+			: detail
+	})
 
 export const OwnerOAuthApi = Effect.gen(function* () {
 	const harness = yield* Cloudflare.Workers.bindWorker(PiHarnessWorker)
@@ -252,9 +261,18 @@ export const OwnerOAuthApi = Effect.gen(function* () {
 							: previewUnavailable()
 					}
 					const tools = listed.value.tools
-					return tools === undefined
-						? previewUnavailable()
-						: previewCatalog(tools, request.tool_name)
+					if (tools === undefined) {
+						return previewUnavailable()
+					}
+					if (request.tool_name === undefined) {
+						return previewCatalog(tools)
+					}
+					const tool = tools.find(({ name }) => name === request.tool_name)
+					return tool === undefined
+						? schemaUnavailable()
+						: yield* previewSchema(tool, (schemas, taken) =>
+								harness.customToolFaults(schemas, taken),
+							)
 				}).pipe(
 					Effect.timeoutOption(MCP_LIST_TIMEOUT_MS),
 					Effect.map(Option.getOrElse(previewUnavailable)),
