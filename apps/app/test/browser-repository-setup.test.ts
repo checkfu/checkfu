@@ -11,7 +11,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"corrects repository setup before saving a Session and an Automation",
+	"corrects repository setup and saves pasted GitHub URLs in a Session and an Automation",
 	{ timeout: 75_000, tags: ["acceptance", "browser-repository-setup"] },
 	async () => {
 		assert.ok(chrome)
@@ -105,6 +105,7 @@ it.skipIf(!required && !chrome)(
 								const checkRepository = async (
 									resource: "sessions" | "automations",
 									submit: string,
+									pastedUrl: string,
 								) => {
 									await click("Repository")
 									await fill("Repository URL", expected.url + "/tree/release")
@@ -112,20 +113,25 @@ it.skipIf(!required && !chrome)(
 									await errorNear("Branch name", "Enter a branch name.")
 									await fill("Branch name", "release..next")
 									await fill("Mount path", "/tmp/review")
-									await errorNear("Repository URL", "without .git or a branch path")
+									await errorNear("Repository URL", "Choose a branch under Checkout.")
 									await errorNear("Branch name", "Enter a valid Git branch name.")
 									await errorNear("Mount path", "under /workspace")
 									expect(await evaluate<boolean>(`${button(submit)}?.disabled === true`)).toBe(true)
 									expect(writes(resource)).toHaveLength(0)
-									await fill("Repository URL", expected.url)
+									await fill("Repository URL", pastedUrl)
 									await fill("Branch name", expected.checkout.name)
 									await fill("Mount path", expected.mount_path)
+									await until(
+										() => evaluate<boolean>(`${button(submit)}?.disabled === false`),
+										`save enabled for the pasted repository URL in ${resource}`,
+										5000,
+									)
 									await click(submit)
 								}
 								await send("Page.navigate", { url: origin + "/sessions/new" })
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
-								await checkRepository("sessions", "Start session")
+								await checkRepository("sessions", "Start session", expected.url + ".git")
 								const session = await until(
 									async () => (await owner.sessions.list()).data[0],
 									"the saved Session",
@@ -134,12 +140,13 @@ it.skipIf(!required && !chrome)(
 									expect.objectContaining(expected),
 								])
 								expect(writes("sessions")).toHaveLength(1)
+								expect(await writes("sessions")[0]?.json()).toMatchObject({ resources: [expected] })
 								await send("Page.navigate", { url: origin + "/automations/new" })
 								await fill("Name", "Review project")
 								await fill("Message", "Summarize pending changes.")
 								await click("On demand")
 								await click("Resources and credentials")
-								await checkRepository("automations", "Create automation")
+								await checkRepository("automations", "Create automation", expected.url + "/")
 								const automation = await until(
 									async () => (await owner.automations.list()).data[0],
 									"the saved Automation",
@@ -148,6 +155,9 @@ it.skipIf(!required && !chrome)(
 									expect.objectContaining(expected),
 								])
 								expect(writes("automations")).toHaveLength(1)
+								expect(await writes("automations")[0]?.json()).toMatchObject({
+									resources: [expected],
+								})
 							}),
 						)
 					} finally {
