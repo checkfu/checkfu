@@ -50,11 +50,12 @@ export const Pager = <M>(
 	options: {
 		readonly next: string | null
 		readonly newest: string | null
+		readonly newer?: string | null
 		readonly onNavigate: (href: string) => M
 	},
 ) => {
-	const { newest, next, onNavigate } = options
-	return newest === null && next === null
+	const { newest, newer = null, next, onNavigate } = options
+	return newest === null && newer === null && next === null
 		? null
 		: h.nav
 				.attrs({ "aria-label": "Pages", ...sx(styles.pagination) })
@@ -62,6 +63,9 @@ export const Pager = <M>(
 					newest === null
 						? null
 						: actionLink(h, newest, onNavigate(newest), "outline").children("Newest"),
+					newer === null
+						? null
+						: actionLink(h, newer, onNavigate(newer), "outline").children("Newer"),
 					next === null ? null : actionLink(h, next, onNavigate(next), "outline").children("Older"),
 				)
 }

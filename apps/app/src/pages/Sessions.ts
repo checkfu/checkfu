@@ -97,6 +97,7 @@ class ListSessions extends Query.Service<ListSessions>()("dashboard/ListSessions
 	success: Schema.Struct({
 		data: Schema.Array(SessionRow),
 		next_page: Schema.NullOr(Schema.String),
+		prev_page: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	}),
 	error: CollectionError,
 	staleTime: 0,
@@ -259,12 +260,14 @@ const Sessions = Html.component({
 		const appliedTitle = props.title ?? ""
 		const title = model.titleDraft?.applied === appliedTitle ? model.titleDraft.value : appliedTitle
 		const result = Option.getOrUndefined(AsyncResult.value(page))
+		const previous = result?.prev_page ?? null
 		const error = Option.getOrUndefined(AsyncResult.error(page))
 		const link = (href: string) => SessionsMessage.ClickedLink({ href })
 		const firstSession =
 			error === undefined &&
 			result?.data.length === 0 &&
 			result.next_page === null &&
+			previous === null &&
 			props.status === undefined &&
 			props.title === undefined &&
 			props.page === undefined &&
@@ -476,6 +479,7 @@ const Sessions = Html.component({
 				? null
 				: Pager(h, {
 						newest: props.page === undefined ? null : sessionListHref(h.props, { page: undefined }),
+						newer: previous === null ? null : sessionListHref(h.props, { page: previous }),
 						next:
 							result.next_page === null
 								? null
