@@ -1,7 +1,7 @@
 import { isRepositoryMountPath, isRepositoryUrl } from "@checkfu/sdk/Repository"
 import { mountKey, mountReferenceKey } from "../effect-ui/WorkspaceData.ts"
 import type { MountStatus, ResourceRow } from "../effect-ui/WorkspaceData.ts"
-import { checkoutError, namesResource } from "../session-resources.ts"
+import { checkoutError, namesResource, repositoryUrlOf } from "../session-resources.ts"
 import { resourceMountErrors } from "./resource-mount-errors.ts"
 
 export const mountStatus = (
@@ -33,7 +33,7 @@ export const mountStatus = (
 				namesResource(row) &&
 				checkoutError(row) === undefined &&
 				(row.type === "github_repository"
-					? isRepositoryUrl(row.url.trim()) &&
+					? isRepositoryUrl(repositoryUrlOf(row.url)) &&
 						(row.mountPath.trim() === "" || isRepositoryMountPath(row.mountPath.trim()))
 					: checks.get(row.key)?._tag === "Active"),
 		)

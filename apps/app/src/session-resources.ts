@@ -68,6 +68,12 @@ export const checkoutError = (draft: ResourceDraft): string | undefined => {
 	return "error" in parsed ? parsed.error : undefined
 }
 
+export const repositoryUrlOf = (text: string): string =>
+	text
+		.trim()
+		.replace(/\/$/u, "")
+		.replace(/\.git$/u, "")
+
 export const RESOURCE_LABELS: Readonly<Record<ResourceType, string>> = {
 	github_repository: "Repository",
 	memory_store: "Memory store",
@@ -131,7 +137,7 @@ export const resourceBody = (
 			}
 			return {
 				type: draft.type,
-				url: draft.url.trim(),
+				url: repositoryUrlOf(draft.url),
 				...(draft.token === "" ? {} : { authorization_token: draft.token }),
 				...checkout,
 				...(draft.access === "read_only" ? { access: draft.access } : {}),

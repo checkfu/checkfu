@@ -1250,10 +1250,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browserRepositorySetup,
 		promise:
-			"Correct repository mount fields and save the intended checkout in a Session and an Automation",
+			"Paste a standard GitHub URL and save the intended checkout in a Session and an Automation",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome exercises an unfinished and invalid branch, a deep repository URL and a bad mount path. Independent HTTP reads verify the exact saved repository, branch and mount directory after correction.",
+			"Chrome corrects an invalid branch, repository subpage and mount path before saving a clone URL and a URL with a trailing slash. The HTTP requests and independent reads agree on the canonical repository, branch and mount directory.",
 		notApplicable: "Live field feedback and correction within the form are dashboard behavior",
 	},
 	{
@@ -1814,7 +1814,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Carry the Replies only setting through guided agent authoring, YAML, and a new version",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome, built dashboard, shared YAML codec and production HTTP/domain. Independent SDK reads verify that the new version can change the setting without changing the original version.",
+			"Chrome checks that the control and its tap label stay together at phone width, then exercises the shared YAML codec and production HTTP/domain. Independent SDK reads verify each saved version.",
 		notApplicable: "Form and YAML tab switching is a dashboard workflow",
 	},
 	{
