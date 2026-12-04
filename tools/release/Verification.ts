@@ -1421,7 +1421,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Find, preview and download a saved File, then use it and reopen it from a Session",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome with production dashboard and HTTP handlers. The File is outside the first page. Chrome verifies focused details, wide and narrow layout, original preview and download bytes, and browser Back. The Session's mounted path opens the exact File even with a newer upload of the same name. Independent SDK reads verify the mounted ID and both uploads.",
+			"Chrome with production dashboard and HTTP handlers. The File is outside the first page. Chrome verifies wide and narrow layout, original preview and download bytes, and browser Back. Closing details returns keyboard focus to the exact File row or the preserved filter if the row is hidden. Independent SDK reads verify the mounted ID and both same-name uploads.",
 	},
 	{
 		id: "browser-file-library-upload",

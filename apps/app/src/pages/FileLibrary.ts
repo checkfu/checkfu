@@ -5,7 +5,7 @@ import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, Mount, Query, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
 import { checkfu } from "../api.ts"
@@ -129,6 +129,9 @@ class RefreshPreview extends Command.Service<RefreshPreview>()(
 
 const Message = UiSchema.TaggedEnum({
 	Go: { href: Schema.String },
+	Close: { id: Schema.String },
+	FocusFile: { id: Schema.String },
+	FocusSearch: {},
 	Uploaded: { id: Schema.String },
 	Change: { draft: Schema.String },
 	Search: {},
@@ -140,6 +143,8 @@ const Message = UiSchema.TaggedEnum({
 })
 
 type Message = typeof Message.Type
+const FileRowLink = Html.ref("FileLibrary.file", "a")
+const SearchInput = Html.ref("FileLibrary.search", "input")
 const FocusDetails = Mount.make("FileLibrary.FocusDetails", {}, (element: HTMLHeadingElement) =>
 	Effect.sync(() => {
 		element.focus()
@@ -192,6 +197,19 @@ export const FileLibrary = Html.component({
 		init: () => ({ draft: null }),
 		update: {
 			Go: ($, { href }) => $.evolve({ draft: null }).run(Navigate.make({ href })),
+			Close: ($, { id }) =>
+				$.evolve({ draft: null }).run(
+					Command.map(Navigate.make({ href: libraryHref(queryOf($.props.filename)) }), () =>
+						Message.FocusFile({ id }),
+					),
+				),
+			FocusFile: ($, { id }) =>
+				$.run(
+					HtmlCommand.focus(FileRowLink.at(id), ({ found }) =>
+						found ? Component.noop : Message.FocusSearch(),
+					),
+				),
+			FocusSearch: ($) => $.run(HtmlCommand.focus(SearchInput, () => Component.noop)),
 			Uploaded: ($, { id }) =>
 				$.evolve({ draft: null }).run(Navigate.make({ href: libraryHref("", id) })),
 			Change: ($, { draft }) => $.evolve({ draft }),
@@ -257,10 +275,12 @@ export const FileLibrary = Html.component({
 									key: "name",
 									heading: "Name",
 									cell: (row) =>
-										link(libraryHref(filename, row.id), row.name).attrs({
-											...(row.id === id ? { "aria-current": "true" } : {}),
-											...sx(styles.name, row.id === id && styles.selected),
-										}),
+										link(libraryHref(filename, row.id), row.name)
+											.ref(FileRowLink.at(row.id))
+											.attrs({
+												...(row.id === id ? { "aria-current": "true" } : {}),
+												...sx(styles.name, row.id === id && styles.selected),
+											}),
 								},
 								{ key: "origin", heading: "Source", cell: (row) => row.origin },
 								{ key: "size", heading: "Size", cell: (row) => `${row.size.toLocaleString()} B` },
@@ -280,13 +300,21 @@ export const FileLibrary = Html.component({
 					: h.section
 							.key(id)
 							.attrs({ "aria-label": "File details", ...sx(styles.stack, styles.panel) })
+							.on(
+								"keydown",
+								({ key, composing }) =>
+									key === "Escape" && !composing ? Message.Close({ id }) : undefined,
+								{ preventDefault: true },
+							)
 							.children(
 								h.div.attrs(sx(styles.row, styles.panelHeader)).children(
 									h.h2
 										.attrs({ tabindex: "-1", ...sx(styles.name) })
 										.onMount(FocusDetails())
 										.children(file?.filename ?? "File details"),
-									link(libraryHref(filename), "Close details"),
+									routeLink(h, libraryHref(filename), Message.Close({ id }))
+										.attrs(sx(ui.link))
+										.children("Close details"),
 								),
 								fileError !== undefined
 									? fileError.unavailable
@@ -371,6 +399,7 @@ export const FileLibrary = Html.component({
 						{ id: "file-library-search", label: "Filename", style: styles.search },
 						(attrs) => [
 							Input(h)
+								.ref(SearchInput)
 								.attrs({
 									...attrs,
 									"aria-label": "Search saved Files",
