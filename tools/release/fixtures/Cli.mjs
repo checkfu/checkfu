@@ -468,6 +468,7 @@ const graph = {
 	},
 }
 const input = { item: "keep" }
+assert.deepEqual(await run(["automations", "test-tools"], graph), { checked: 0, problems: [] })
 const workflowPreview = await run(["automations", "test"], { ...graph, trigger: { body: input } })
 assert.equal(workflowPreview.verdict, "waiting")
 assert.equal(workflowPreview.steps[0].exit, "yes")
@@ -552,6 +553,11 @@ assert.deepEqual(
 	{ run_id: replay.id, resolution: "cancelled" },
 )
 assert.equal((await waitForRun(replay.id, "cancelled")).rerun_of, original.id)
+assert.deepEqual(await run(["automation-runs", "delete-delivery", ...originalId]), {
+	deleted: true,
+})
+assert.equal((await fetchResource(`automation_runs/${original.id}/delivery`)).status, 404)
+assert.equal((await fetchResource(`automation_runs/${replay.id}/delivery`)).status, 200)
 assert.equal((await get(`automations/${workflow.id}`)).run_count, 2)
 
 const webhook = await run(["webhooks", "create"], {

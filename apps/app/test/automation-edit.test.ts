@@ -392,19 +392,25 @@ it("preserves both Automation upload IDs while correcting overlapping paths", as
 	})
 	try {
 		const screen = within(page.container)
+		const loaded = { timeout: 8000 }
 		for (const [index, id] of ids.entries()) {
 			const input = await waitFor(() => {
 				const field = page.container.querySelector('input[type="file"]')
-				if (field === null) {
-					throw new Error(`Missing file upload for ${id}.`)
+				if (field === null || field.disabled) {
+					throw new Error(`The file picker is not ready for ${id}.`)
 				}
 				return field
-			})
+			}, loaded)
 			await flush(async () =>
 				fireEvent.change(input, { target: { files: [new File([id], "report.csv")] } }),
 			)
-			await waitFor(() =>
-				expect(screen.getAllByRole("textbox", { name: "File mount path" })).toHaveLength(index + 1),
+			await waitFor(() => expect(uploads).toBe(index + 1), loaded)
+			await waitFor(
+				() =>
+					expect(screen.getAllByRole("textbox", { name: "File mount path" })).toHaveLength(
+						index + 1,
+					),
+				loaded,
 			)
 		}
 		await waitFor(() =>
@@ -654,10 +660,13 @@ it("opens the Artifact manifest declared by a saved Automation instead of the ow
 	const page = await mountInventory("/automations/" + automation.id)
 	const follow = async (href: string) => {
 		await click(await page.findByText("Session inputs", undefined, rendered))
-		const link = page.container.querySelector<HTMLAnchorElement>(`details[open] a[href="${href}"]`)
-		if (link === null) {
-			throw new Error(`Missing saved input link ${href}`)
-		}
+		const link = await waitFor(() => {
+			const target = page.container.querySelector<HTMLAnchorElement>(
+				`details[open] a[href="${href}"]`,
+			)
+			expect(target).not.toBeNull()
+			return target!
+		}, rendered)
 		await click(link)
 	}
 	try {
@@ -774,6 +783,7 @@ it("keeps the declared Vault list current on refresh", async () => {
 	stubApi(({ path }) => ({ body: path === endpoint ? current : emptyPage }))
 	const page = await openAutomation()
 	try {
+		await click(await page.findByText("Session inputs"))
 		const declaredVaults = () =>
 			[...page.container.querySelectorAll('details a[href^="/vaults/"]')].map(
 				(entry) => entry.textContent,
@@ -917,9 +927,9 @@ it("refuses to archive a changed automation until the operator sees its new revi
 		expect(page.container.textContent).toContain("Review the new schedule")
 		expect(archives()).toEqual([`${archive}?revision=1`])
 		await click(button(page.container, "Archive"))
-		await waitFor(() =>
-			expect(page.container.textContent).toContain("Inputs saved for this archived Automation."),
-		)
+		await page.findByText("Archived")
+		await click(await page.findByText("Session inputs"))
+		await page.findByText("Inputs saved for this archived Automation.")
 		expect(archives()).toEqual([`${archive}?revision=1`, `${archive}?revision=2`])
 	} finally {
 		await page.unmount()
@@ -943,9 +953,15 @@ it("refreshes a queued run until its session link is available", async () => {
 	let accepted = false
 	let ready = false
 	const sent = stubApi(({ method, path }) => {
+		if (path === "/auth/session") {
+			return scopeFixture
+		}
 		if (method === "POST" && path === endpoint + "/run") {
 			accepted = true
-			return { status: 202, body: { id: queued.id, run: queued.run } }
+			return {
+				status: 202,
+				body: { id: queued.id, automation_id: queued.automation_id, run: queued.run },
+			}
 		}
 		if (path === endpoint + "/runs/1") {
 			return { body: queued }
@@ -1228,7 +1244,7 @@ it("replays an archived Automation's pending run and scopes its exact receipt re
 		await waitFor(() => expect(writes).toHaveLength(1))
 		page.advance({ status: "archived", archived_at: automation.created_at })
 		firstReply.resolve()
-		await page.findByText("Inputs saved for this archived Automation.")
+		await page.findByText("Archived")
 		await click(button(page.container, "Retry run"))
 		await page.findByText("Receipt owner changed.")
 		const latest = await page.findByRole("group", { name: "Latest requested run" })

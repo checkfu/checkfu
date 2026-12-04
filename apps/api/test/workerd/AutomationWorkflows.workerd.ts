@@ -9,7 +9,7 @@ import {
 } from "./AutomationWorkflowTestFixture.ts"
 import type { WorkflowGraph } from "./AutomationWorkflowTestFixture.ts"
 import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
-import { stripAnsi } from "./WorkerdStack.ts"
+import { stageObjectInventory, stripAnsi } from "./WorkerdStack.ts"
 
 const mcpAddress = (logs: ReadonlyArray<string>) =>
 	stripAnsi(logs.join("")).match(/\[McpWorker\] ready at (http:\/\/[^\s]+)/u)?.[1]
@@ -23,7 +23,16 @@ describe("automation workflows through native Workers", () => {
 	it(
 		"delivers a child's completion to another subscriber without restarting its parent",
 		{ timeout: 60_000, tags: ["acceptance", "workflow-platform-lineage"] },
-		async ({ signal }) => {
+		async ({ signal, task }) => {
+			const { namespaces, retiring } = stageObjectInventory(
+				worker().stage,
+				"AutomationWorkflowFixture",
+				"ApiWorker",
+			)
+			Object.assign(task.meta, { apiWorkerNamespaces: namespaces })
+			expect(retiring).toContain("Checkfu.AutomationRunControlAggregate")
+			expect(namespaces).toContain("Checkfu.Domain")
+			expect(namespaces.filter((name) => retiring.includes(name))).toEqual([])
 			const subscribeToCompletion = (name: string, graph: WorkflowGraph) =>
 				createWorkflow(
 					{

@@ -286,6 +286,26 @@ export const boundNames = (
 	worker: (typeof WORKERS)[number],
 ): ReadonlyArray<string> => Object.keys(boundEnv(stage, worker))
 
+export const stageObjectInventory = (stage: string, stack: string, worker: string) => {
+	const saved = JSON.parse(
+		readFileSync(
+			join(stageAlchemyDirectory(stage), "state", stack, stage, `${worker}.json`),
+			"utf8",
+		),
+	) as {
+		readonly attr: { readonly durableObjectNamespaces: Readonly<Record<string, string>> }
+		readonly bindings: ReadonlyArray<{
+			readonly data: { readonly retiringClasses?: ReadonlyArray<{ readonly className: string }> }
+		}>
+	}
+	return {
+		namespaces: Object.keys(saved.attr.durableObjectNamespaces).toSorted(),
+		retiring: saved.bindings.flatMap(({ data }) =>
+			(data.retiringClasses ?? []).map(({ className }) => className),
+		),
+	}
+}
+
 export const webhookFanoutFixture = {
 	config: "apps/api/test/workerd/WebhookFanoutFixture.stack.ts",
 	stack: "WebhookFanoutFixture",

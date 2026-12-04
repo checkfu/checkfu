@@ -117,6 +117,7 @@ describe("MCP tool projection", () => {
 			"artifacts_deleteArtifact",
 			"artifacts_deleteDocument",
 			"artifacts_putDocument",
+			"automationRuns_deleteDelivery",
 			"automations_archiveAutomation",
 			"automations_clearDecisionLabels",
 			"automations_createAutomation",
@@ -136,7 +137,7 @@ describe("MCP tool projection", () => {
 		])
 		expect(
 			tools.filter((tool) => tool.readOnly && !tool.idempotent).map(({ name }) => name),
-		).toEqual(["automations_testAutomation"])
+		).toEqual(["automations_testAutomation", "automations_testTools"])
 
 		expect(
 			tools.filter((tool) => !tool.readOnly && !tool.destructive).map((tool) => tool.name),

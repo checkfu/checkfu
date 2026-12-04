@@ -1,7 +1,5 @@
-import { readFileSync } from "node:fs"
-import { join } from "node:path"
 import { afterEach, expect, it, vi } from "vitest"
-import { stageAlchemyDirectory, startAlchemyDev } from "./WorkerdStack.ts"
+import { stageObjectInventory, startAlchemyDev } from "./WorkerdStack.ts"
 
 const fixture = {
 	config: "apps/api/test/workerd/WorkerRetirementFixture.stack.ts",
@@ -13,27 +11,7 @@ const fixture = {
 const start = (signal: AbortSignal, stage?: string) =>
 	startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", stage, { fixture, signal })
 
-const stageInventory = (stage: string) => {
-	const file = join(
-		stageAlchemyDirectory(stage),
-		"state",
-		fixture.stack,
-		stage,
-		`${fixture.worker}.json`,
-	)
-	const saved = JSON.parse(readFileSync(file, "utf8")) as {
-		readonly attr: { readonly durableObjectNamespaces: Readonly<Record<string, string>> }
-		readonly bindings: ReadonlyArray<{
-			readonly data: { readonly retiringClasses?: ReadonlyArray<{ readonly className: string }> }
-		}>
-	}
-	return {
-		namespaces: Object.keys(saved.attr.durableObjectNamespaces).toSorted(),
-		retiring: saved.bindings.flatMap(({ data }) =>
-			(data.retiringClasses ?? []).map(({ className }) => className),
-		),
-	}
-}
+const stageInventory = (stage: string) => stageObjectInventory(stage, fixture.stack, fixture.worker)
 
 const retirement = "CHECKFU_TEST_RETIRE_COUNTER"
 

@@ -49,7 +49,12 @@ it.effect("builds a scoped OpenAPI request and refuses a path that leaves the op
 				{
 					method: "GET",
 					url: "https://tools.example.com/v1/issues/42",
-					headers: [["accept", "application/json"]],
+					headers: [
+						[
+							"accept",
+							"application/json, text/*;q=0.9, application/*;q=0.8, application/octet-stream;q=0",
+						],
+					],
 				},
 				"run/get",
 			],
