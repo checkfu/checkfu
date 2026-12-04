@@ -1431,10 +1431,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browserFiles,
 		promise:
-			"Upload a file from Files, recover a lost reply, preview it and attach it to a Session",
+			"Upload a File, recover a lost reply through sign-in, then preview it and attach it to a Session",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome file picker and production dashboard and HTTP handlers. The initial upload commits before its reply is lost. Independent SDK reads confirm retry kept one File with the original bytes and the newly started Session mounts that exact File.",
+			"Chrome file picker, production dashboard and HTTP handlers. The upload commits before its reply is lost and the next retry receives an expired-session refusal. After signing in separately, the original document replays the same key only when asked. Independent SDK reads confirm one File with the original bytes and a Session mounting that exact identity.",
 		notApplicable: "The other surfaces use their own file-transfer entry points",
 	},
 	{

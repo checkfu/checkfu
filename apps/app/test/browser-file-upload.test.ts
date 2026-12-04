@@ -417,7 +417,7 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
-	"uploads from the Files library, recovers a lost reply, and mounts the saved File in a Session",
+	"recovers a lost File upload through sign-in and mounts the original File in a Session",
 	{ timeout: 60_000, tags: ["acceptance", "browser-file-library-upload"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to run the Files library upload.")
@@ -437,14 +437,22 @@ it.skipIf(!required && !chrome)(
 								apiKey: TEST_API_KEY,
 								fetch: apiFetch,
 							})
-							const uploads: Array<string | null> = []
+							const uploads: Array<{ key: string | null; status: number }> = []
+							let refusedListRead = false
 							const loseFirstReply: typeof fetch = async (input, init) => {
 								const request = new Request(input, init)
 								const response = await apiFetch(request)
-								if (request.method !== "POST" || new URL(request.url).pathname !== "/v1/files") {
+								if (new URL(request.url).pathname !== "/v1/files") {
 									return response
 								}
-								uploads.push(request.headers.get("idempotency-key"))
+								if (request.method !== "POST") {
+									refusedListRead ||= response.status === 401
+									return response
+								}
+								uploads.push({
+									key: request.headers.get("idempotency-key"),
+									status: response.status,
+								})
 								if (uploads.length !== 1) {
 									return response
 								}
@@ -462,7 +470,8 @@ it.skipIf(!required && !chrome)(
 									await owner.environments.create({ name: "Reading workspace" }),
 								)
 								await withDashboard(loseFirstReply, (origin) =>
-									withChrome(chrome, async ({ evaluate, send }) => {
+									withChrome(chrome, async (browser) => {
+										const { evaluate, send } = browser
 										const click = (label: string) =>
 											until(
 												() =>
@@ -502,6 +511,37 @@ it.skipIf(!required && !chrome)(
 											async () => (await owner.files.list({ filename })).data[0],
 											"the File committed before the reply was lost",
 										)
+										const documentStartedAt = await evaluate<number>("performance.timeOrigin")
+										await send("Network.clearBrowserCookies")
+										const authStatus = () =>
+											evaluate<number>('fetch("/auth/session").then(response => response.status)')
+										expect(await authStatus()).toBe(401)
+										await click("Retry " + filename)
+										const signInPath = await until(
+											() =>
+												evaluate<
+													string | undefined
+												>(`[...document.querySelectorAll('[aria-label="Upload file"] a[target="_blank"]')]
+												.find(link => link.textContent === "Sign in (new tab)" && link.relList.contains("noopener"))
+												?.getAttribute("href")`),
+											"the upload's sign-in action without leaving the original tab",
+										)
+										expect(signInPath).toBe("/sign-in")
+										expect(uploads[1]).toEqual({ key: uploads[0]?.key, status: 401 })
+										await until(async () => refusedListRead, "the signed-out file list read")
+										expect(
+											await evaluate<boolean>(`[...document.querySelectorAll('main a[href^="/sign-in"]')]
+												.some(link => link.target !== "_blank")`),
+										).toBe(false)
+										const signIn = await browser.openTab(origin + signInPath)
+										await enterDashboardKey(signIn, TEST_API_KEY)
+										await signIn.evaluate<void>(
+											`document.querySelector('button[type="submit"]').click()`,
+										)
+										await until(async () => (await authStatus()) === 204, "renewed upload access")
+										await send("Page.bringToFront")
+										expect(await evaluate<number>("performance.timeOrigin")).toBe(documentStartedAt)
+										expect(uploads).toHaveLength(2)
 										await click("Retry " + filename)
 										await until(
 											() =>
@@ -510,9 +550,9 @@ it.skipIf(!required && !chrome)(
 										document.querySelector('[aria-label="File details"] pre')?.textContent === ${JSON.stringify(bytes.toString())}`),
 											"the originally saved File and its exact preview",
 										)
-										expect(uploads).toHaveLength(2)
-										expect(uploads[0]).toBeTruthy()
-										expect(uploads[1]).toBe(uploads[0])
+										expect(uploads).toHaveLength(3)
+										expect(uploads[0]?.key).toBeTruthy()
+										expect(uploads[2]?.key).toBe(uploads[0]?.key)
 										expect((await owner.files.list({ filename })).data.map(({ id }) => id)).toEqual(
 											[saved.id],
 										)
