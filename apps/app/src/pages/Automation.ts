@@ -20,7 +20,9 @@ import {
 	newIdempotencyKey,
 } from "../api.ts"
 import { settled } from "../mutation-receipt.ts"
-import { firingLabel, messageOf, readSchedulePreset } from "../automation-labels.ts"
+import { firingLabel } from "../automation-firing-label.ts"
+import { messageOf } from "../automation-labels.ts"
+import { readSchedulePreset } from "../automation-schedule-preset.ts"
 import { runResult } from "../automation-run-label.ts"
 import {
 	automationPath,

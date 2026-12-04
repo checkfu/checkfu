@@ -12,7 +12,7 @@ import { Effect, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { apiRequest } from "../api.ts"
 import type { EventPage, JsonAutomationRun } from "../api.ts"
-import { firingLabel } from "../automation-labels.ts"
+import { firingLabel } from "../automation-firing-label.ts"
 import { runResult } from "../automation-run-label.ts"
 import {
 	automationPath,

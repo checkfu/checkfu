@@ -1,6 +1,6 @@
 import { Effect } from "effect"
 import { byteSize, publicationLabel } from "../artifact-view.ts"
-import { makeFiringLabel } from "../automation-labels.ts"
+import { makeFiringLabel } from "../automation-firing-label.ts"
 import { checkfu } from "../api.ts"
 import { idCell, lifecycle, ListCatalog, text, updated } from "../pages/Catalog.ts"
 import type { CatalogKind, CatalogRow } from "../pages/Catalog.ts"
