@@ -1,7 +1,6 @@
 import { Chip, DataTable, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
-import { matchesBinding } from "@checkfu/sdk/CredentialTargetUrl"
-import { McpServerUrl } from "@checkfu/sdk/Schemas"
+import { matchesBinding, parsedUrl } from "@checkfu/sdk/CredentialTargetUrl"
 import { shortId, timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -32,13 +31,16 @@ import type { Credential } from "../effect-ui/VaultData.ts"
 import { VaultOAuth } from "../effect-ui/VaultOAuth.ts"
 import { mcpConnector } from "../mcp-connectors.ts"
 import { signInSearch } from "../return-to.ts"
-import { ConnectionCheck } from "./ConnectionCheck.ts"
+
+const ConnectionCheck = Component.lazy("VaultConnectionCheck", () =>
+	import("./ConnectionCheck.ts").then(({ ConnectionCheck }) => ConnectionCheck),
+)
 
 const Pending = Schema.Literals(["ArchiveVault", "DeleteVault"])
 const DeleteTrigger = Html.ref("VaultDetail.deleteTrigger", "button")
 const Watch = Schema.Struct({ before: Schema.String, receipts: Schema.Int })
 const Inspection = Schema.Struct({ id: Schema.String, target: Schema.String })
-const isServerUrl = Schema.is(McpServerUrl)
+const isServerUrl = (value: string) => parsedUrl(value, false) !== undefined && !value.includes("#")
 const Message = UiSchema.TaggedEnum({
 	Navigate: { href: Schema.String },
 	Observed: { signedOut: Schema.Boolean },
@@ -141,6 +143,14 @@ function InspectConnection(
 						label: `${vault.display_name} · ${credential.display_name || shortId(credential.id)}`,
 						reconnectHref: `#vault-credential-${credential.id}`,
 					},
+					fallback: (result) =>
+						h.p
+							.attr("role", result._tag === "Failure" ? "alert" : "status")
+							.children(
+								result._tag === "Failure"
+									? "Could not load the connection check."
+									: "Loading connection check…",
+							),
 				})
 			: h.p
 					.attr("role", "status")
