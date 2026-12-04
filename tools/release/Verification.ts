@@ -1814,7 +1814,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Carry the Replies only setting through guided agent authoring, YAML, and a new version",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome, built dashboard, shared YAML codec and production HTTP/domain. Independent SDK reads verify that the new version can change the setting without changing the original version.",
+			"Chrome checks that the control and its tap label stay together at phone width, then exercises the shared YAML codec and production HTTP/domain. Independent SDK reads verify each saved version.",
 		notApplicable: "Form and YAML tab switching is a dashboard workflow",
 	},
 	{

@@ -117,3 +117,23 @@
 		display: none !important;
 	}
 }
+
+div:has(> #agent-replies-only) {
+	grid-template-columns: max-content minmax(0, 1fr);
+	align-items: center;
+}
+
+#agent-replies-only {
+	grid-area: 1 / 1;
+}
+
+label[for="agent-replies-only"] {
+	grid-area: 1 / 2;
+	display: flex;
+	align-items: center;
+	min-height: 2rem;
+}
+
+#agent-replies-only-description {
+	grid-column: 1 / -1;
+}

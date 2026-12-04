@@ -257,7 +257,7 @@ it.skipIf(!required && !chrome)(
 									await until(
 										() =>
 											evaluate<boolean>(`
-										document.querySelector('main')?.innerText.includes('Test account · Catalog account') === true
+										document.querySelector('main')?.innerText.includes('Test account · Catalog access · Catalog account') === true
 									`),
 										"the deliberately selected test account",
 									)
@@ -819,12 +819,36 @@ it.skipIf(!required && !chrome)(
 								() => evaluate<boolean>(`${repliesOnly}?.checked === true`),
 								"the Replies only checkbox",
 							)
-							await evaluate(`${repliesOnly}.click()`)
+							await send("Emulation.setDeviceMetricsOverride", {
+								width: 390,
+								height: 844,
+								deviceScaleFactor: 1,
+								mobile: true,
+							})
+							const repliesOnlyLayout = await evaluate<string | null>(`(() => {
+								const input = ${repliesOnly};
+								const label = input.labels[0];
+								const text = document.createRange();
+								text.selectNodeContents([...label.childNodes].find(
+									node => node.textContent.trim() === "Replies only"
+								));
+								const control = input.getBoundingClientRect();
+								const caption = text.getBoundingClientRect();
+								if (control.right > caption.left || control.top >= caption.bottom ||
+									control.bottom <= caption.top || label.getBoundingClientRect().height < 24) {
+									return "the checkbox should sit next to its tap label";
+								}
+								const hint = document.getElementById(input.getAttribute("aria-describedby"));
+								return hint?.textContent.includes("Tool settings stay saved.") ? null : "missing help";
+							})()`)
+							expect(repliesOnlyLayout).toBeNull()
+							await evaluate(`${repliesOnly}.labels[0].click()`)
 							await until(
 								() => evaluate<boolean>(`${repliesOnly}?.checked === false`),
 								"Replies only turned off in the draft",
 							)
-							await evaluate(`${repliesOnly}.click()`)
+							await evaluate(`${repliesOnly}.labels[0].click()`)
+							await send("Emulation.clearDeviceMetricsOverride")
 							selectedHarness = await until(
 								() =>
 									evaluate<string | undefined>(`(() => {
