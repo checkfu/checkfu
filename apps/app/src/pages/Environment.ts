@@ -6,12 +6,13 @@ import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, screen, space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, Query, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { ApiError, checkfu, errorMessage, isAcceptedReceipt, isSignedOut } from "../api.ts"
 import { actionLink, CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
+import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import {
 	changesOf,
@@ -102,6 +103,8 @@ const Environment = Schema.Struct({
 })
 type Environment = typeof Environment.Type
 const EnvironmentKey = Schema.Struct({ id: Schema.String })
+const ArchiveTrigger = Html.ref("Environment.archiveTrigger", "button")
+const archiveConfirmationId = "environment-archive-confirmation"
 const Mode = Schema.Literals(["unrestricted", "limited"])
 const SetupKey = Schema.Literals(["apt", "npm", "pip", "script"])
 const Choice = Schema.Literals(["saved", "draft"])
@@ -164,7 +167,9 @@ const Message = UiSchema.TaggedEnum({
 	QueryChanged: { version: Schema.NullOr(Schema.Finite), signedOut: Schema.Boolean },
 	Edit: {},
 	Cancel: {},
-	Archive: {},
+	ReviewArchive: {},
+	CancelArchive: {},
+	ConfirmArchive: {},
 	Save: {},
 	ChangeDraft: { draft: Draft },
 	ChooseHosts: { choice: Choice },
@@ -309,6 +314,7 @@ export const EnvironmentPage = Html.component({
 	model: Schema.Struct({
 		writing: Schema.Boolean,
 		edit: Schema.NullOr(Edit),
+		archiveReview: Schema.NullOr(Environment),
 		receipt: Schema.NullOr(Receipt),
 		error: Schema.NullOr(Schema.String),
 	}),
@@ -327,7 +333,7 @@ export const EnvironmentPage = Html.component({
 	},
 })
 	.make({
-		init: () => ({ edit: null, receipt: null, error: null, writing: false }),
+		init: () => ({ edit: null, archiveReview: null, receipt: null, error: null, writing: false }),
 		update: {
 			ClickedLink: ($, { href }) => $.run(Navigate.make({ href })),
 			Refetch: ($) => $.run(RefreshEnvironment.make($.props)),
@@ -342,7 +348,10 @@ export const EnvironmentPage = Html.component({
 			},
 			Edit: ($) => {
 				const current = valueOf($.queries.environment)
-				return current === undefined || current.archived_at !== null || $.model.receipt !== null
+				return current === undefined ||
+					current.archived_at !== null ||
+					$.model.receipt !== null ||
+					$.model.archiveReview !== null
 					? $.model
 					: $.evolve({ edit: newEdit(current), error: null })
 			},
@@ -387,15 +396,34 @@ export const EnvironmentPage = Html.component({
 					? $.model
 					: $.evolve({ edit: reviewed(current, edit, edit.hosts), error: null })
 			},
-			Archive: ($) => {
+			ReviewArchive: ($) => {
 				const current = valueOf($.queries.environment)
+				const { archiveReview, edit, receipt, writing } = $.model
 				return current === undefined ||
 					current.archived_at !== null ||
-					$.model.receipt !== null ||
-					$.model.writing
+					archiveReview !== null ||
+					edit !== null ||
+					receipt !== null ||
+					writing
+					? $.model
+					: $.evolve({ archiveReview: current, error: null })
+			},
+			CancelArchive: ($) =>
+				$.model.writing
+					? $.model
+					: $.evolve({ archiveReview: null }).run(
+							HtmlCommand.focus(ArchiveTrigger, () => Component.noop),
+						),
+			ConfirmArchive: ($) => {
+				const current = valueOf($.queries.environment)
+				const { archiveReview, writing } = $.model
+				return archiveReview === null ||
+					current?.id !== archiveReview.id ||
+					current.archived_at !== null ||
+					writing
 					? $.model
 					: $.evolve({ error: null, writing: true }).run(
-							WriteEnvironment.make({ base: current, draft: null }),
+							WriteEnvironment.make({ base: archiveReview, draft: null }),
 						)
 			},
 			Save: ($) => {
@@ -412,10 +440,15 @@ export const EnvironmentPage = Html.component({
 						)
 			},
 			Succeeded: ($) =>
-				$.evolve({ edit: null, receipt: null, error: null, writing: false }).run(
-					RefreshEnvironment.make($.props),
-				),
-			Accepted: ($, { receipt }) => $.evolve({ receipt, error: null, writing: false }),
+				$.evolve({
+					edit: null,
+					archiveReview: null,
+					receipt: null,
+					error: null,
+					writing: false,
+				}).run(RefreshEnvironment.make($.props)),
+			Accepted: ($, { receipt }) =>
+				$.evolve({ archiveReview: null, receipt, error: null, writing: false }),
 			Failed: ($, { error, conflicted, signedOut }) => {
 				if (signedOut) {
 					return $.run(returnToSignIn($.props.id))
@@ -424,9 +457,16 @@ export const EnvironmentPage = Html.component({
 				const next = $.evolve({
 					error,
 					writing: false,
+					archiveReview: null,
 					edit: edit === null ? null : { ...edit, conflicted },
 				})
-				return conflicted && edit === null ? next.run(RefreshEnvironment.make($.props)) : next
+				if ($.model.archiveReview === null) {
+					return next
+				}
+				return next.run(
+					HtmlCommand.focus(ArchiveTrigger, () => Component.noop),
+					...(conflicted ? [RefreshEnvironment.make($.props)] : []),
+				)
 			},
 			CheckReceipt: ($) =>
 				$.model.receipt === null ? $.model : $.run(CheckReceipt.make($.model.receipt)),
@@ -442,8 +482,9 @@ export const EnvironmentPage = Html.component({
 		view: (h, model) => {
 			const current = valueOf(h.queries.environment)
 			const error = errorOf(h.queries.environment)
-			const { edit, receipt } = model
+			const { archiveReview, edit, receipt } = model
 			const blocked = receipt !== null || model.writing
+			const archiveOpen = archiveReview !== null && current?.archived_at === null
 			if (current === undefined || error?.unavailable === true) {
 				return error === undefined
 					? h.p.attr("role", "status").children("Loading environment…")
@@ -476,7 +517,7 @@ export const EnvironmentPage = Html.component({
 						? {}
 						: {
 								actions: [
-									blocked
+									blocked || archiveOpen
 										? null
 										: actionLink(
 												h,
@@ -485,16 +526,31 @@ export const EnvironmentPage = Html.component({
 												"default",
 											).children("Start session"),
 									Button(h, { size: "sm", variant: "outline" })
-										.disabled(blocked)
+										.disabled(blocked || archiveOpen)
 										.on("click", Message.Edit())
 										.children("Edit"),
-									Button(h, { size: "sm", variant: "destructive" })
-										.disabled(blocked)
-										.on("click", Message.Archive())
+									Button(h, { size: "sm", variant: "ghost" })
+										.ref(ArchiveTrigger)
+										.attrs({
+											"aria-expanded": String(archiveOpen),
+											"aria-controls": archiveOpen ? archiveConfirmationId : undefined,
+										})
+										.disabled(blocked || archiveOpen)
+										.on("click", Message.ReviewArchive())
 										.children("Archive"),
 								],
 							}),
 				}),
+				archiveOpen
+					? ConfirmAction(h, {
+							id: archiveConfirmationId,
+							label: model.writing ? "Archiving…" : "Archive environment",
+							description: `Archive ${archiveReview.name} (v${archiveReview.version})? New Sessions will need a different Environment. Move or archive any Automations that still use this one first.`,
+							pending: model.writing,
+							confirm: Message.ConfirmArchive(),
+							cancel: Message.CancelArchive(),
+						})
+					: null,
 				edit === null
 					? [
 							model.error === null ? null : Callout(h, "error", [model.error]),

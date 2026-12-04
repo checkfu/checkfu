@@ -30,6 +30,7 @@ const suite = {
 	browserSessionToolIssues: "apps/app/test/browser-session-tool-issues.test.ts",
 	browserSessionToolPause: "apps/app/test/browser-session-tool-pause.test.ts",
 	browserSessionArchive: "apps/app/test/browser-session-archive.test.ts",
+	browserEnvironmentArchive: "apps/app/test/browser-environment-archive.test.ts",
 	browser: "apps/app/test/browser-agent-journey.test.ts",
 	browserAgentProject: "apps/app/test/browser-agent-project.test.ts",
 	browserAgentReauth: "apps/app/test/browser-agent-reauth.test.ts",
@@ -1772,6 +1773,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"Chrome opens a turn on a partial history page, loads its earlier activity, and switches to a different turn. Independent SDK reads verify the exact rendered and copied model events and recorded usage in each selection.",
 		notApplicable: "This verifies the dashboard's inline inspection of existing Session events",
+	},
+	{
+		id: "browser-environment-archive",
+		group: "browser",
+		file: suite.browserEnvironmentArchive,
+		promise:
+			"Review the saved Environment revision and resolve a dependent Automation before archiving",
+		surfaces: ["ui"],
+		boundary:
+			"Phone-width Chrome cancels with Escape without sending a write. The exact reviewed version is refused after a concurrent edit, and a paused Automation prevents a second archive. After it moves to another Environment, a fresh confirmation archives the reviewed version. Independent SDK reads verify the archived resource, the previous Session and the transferred Automation.",
+		notApplicable: "The dashboard owns the archive confirmation, cancellation and keyboard focus",
 	},
 	{
 		id: "browser-agent-archive",
