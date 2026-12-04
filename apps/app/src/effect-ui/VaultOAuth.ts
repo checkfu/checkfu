@@ -313,7 +313,9 @@ export const VaultOAuth = Html.component({
 			const id = `oauth-${vaultId}-${credentialId ?? "new"}`
 			const status = Option.getOrUndefined(AsyncResult.value(h.queries.status)) ?? ""
 			const label =
-				status === "connected" || status === "refreshing" ? "Reconnect" : "Connect with OAuth"
+				status === "connected" || status === "refreshing" || status === "reconnect"
+					? "Reconnect"
+					: "Connect with OAuth"
 			const target = reservation?.server ?? serverUrl ?? serverDraft
 			return h.div.attrs(sx(styles.stack)).children(
 				h.div.attrs(sx(styles.row)).children(

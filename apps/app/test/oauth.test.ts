@@ -196,11 +196,28 @@ it("lists tools only for a signed-in same-origin request with one valid target",
 	const ambiguous = new URLSearchParams(input)
 	ambiguous.append("server_url", "https://other.example/mcp")
 	expect((await preview(session, origin, ambiguous)).status).toBe(400)
+	const publicInput = { access: "public", server_url: f.provider.server, tool_name: "get_issue" }
+	const duplicateTool = new URLSearchParams(publicInput)
+	duplicateTool.append("tool_name", "echo")
+	const duplicateAccess = new URLSearchParams(publicInput)
+	duplicateAccess.append("access", "vault")
+	for (const body of [
+		new URLSearchParams({ ...input, access: "public" }),
+		new URLSearchParams({ ...input, access: "other" }),
+		duplicateTool,
+		duplicateAccess,
+	]) {
+		expect((await preview(session, origin, body)).status).toBe(400)
+	}
 	expect(list).not.toHaveBeenCalled()
 	const response = await preview(session, origin)
 	expect(response.headers.get("cache-control")).toBe("no-store")
 	expect(await response.json()).toEqual({ status: "listed", tools: [] })
 	expect(list).toHaveBeenCalledExactlyOnceWith(input)
+	const anonymous = await preview(session, origin, new URLSearchParams(publicInput))
+	expect(await anonymous.json()).toEqual({ status: "listed", tools: [] })
+	expect(anonymous.headers.get("cache-control")).toBe("no-store")
+	expect(list).toHaveBeenNthCalledWith(2, publicInput)
 })
 
 describe(

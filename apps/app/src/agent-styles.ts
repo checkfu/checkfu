@@ -186,6 +186,18 @@ export const toolStyles = stylex.create({
 		overflowWrap: "anywhere",
 		borderTop: `1px solid ${color.border}`,
 	},
+	previewSchema: { display: "grid", gap: space.sm, minWidth: 0, paddingBottom: space.md },
+	previewJson: {
+		maxHeight: "16rem",
+		margin: 0,
+		padding: space.md,
+		border: `1px solid ${color.border}`,
+		borderRadius: radius.md,
+		fontSize: font.control,
+		overflow: "auto",
+		whiteSpace: "pre-wrap",
+		overflowWrap: "anywhere",
+	},
 	row: {
 		display: "flex",
 		alignItems: "flex-end",

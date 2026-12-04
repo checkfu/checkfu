@@ -12,6 +12,7 @@ import { text } from "node:stream/consumers"
 import { promisify } from "node:util"
 import { makeOAuthProvider } from "../../../api/test/helpers/OAuthProvider.ts"
 import { startFakeMcpServer } from "../../../api/test/workerd/FakeMcpServer.ts"
+import type { McpFixtureTool } from "../../../api/test/workerd/FakeMcpServer.ts"
 
 const execute = promisify(execFile)
 const headersOf = (request: IncomingMessage) => {
@@ -81,6 +82,11 @@ export const withOAuthBrowser = async <A>(
 		readonly readIssue?: (id: string) => Promise<string | undefined>
 		readonly createIssue?: (title: string) => Promise<number>
 		readonly staticAccounts?: { readonly withTools: string; readonly withoutTools: string }
+		readonly allowPublicMcp?: true
+		readonly alternateCatalog?: {
+			readonly token: string
+			readonly tools: ReadonlyArray<McpFixtureTool>
+		}
 	} = {},
 ): Promise<A> => {
 	const directory = await mkdtemp(join(tmpdir(), "oauth-browser-"))
@@ -88,8 +94,14 @@ export const withOAuthBrowser = async <A>(
 	const readIssue =
 		options.readIssue ??
 		(issue === undefined ? undefined : (id: string) => (id === issue.id ? issue.title : undefined))
+	const alternate = options.alternateCatalog
 	const mcp = await startFakeMcpServer(null, {
 		modern: true,
+		...(alternate === undefined
+			? {}
+			: {
+					paginatedTools: (token) => (token === alternate.token ? alternate.tools : undefined),
+				}),
 		...(readIssue === undefined ? {} : { readIssue }),
 		...(options.createIssue === undefined ? {} : { createIssue: options.createIssue }),
 		...(options.staticAccounts === undefined
@@ -134,6 +146,8 @@ export const withOAuthBrowser = async <A>(
 			if (
 				request.url === provider.server &&
 				(provider.accepts(authorization) ||
+					(options.allowPublicMcp === true && authorization === null) ||
+					(alternate !== undefined && authorization === `Bearer ${alternate.token}`) ||
 					(options.staticAccounts !== undefined &&
 						[
 							`Bearer ${options.staticAccounts.withTools}`,
