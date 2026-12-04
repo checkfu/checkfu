@@ -98,7 +98,10 @@ const report: JsonArtifact = {
 
 const page = (data: ReadonlyArray<unknown>) => ({ data, next_page: null })
 
-const server = () => {
+const server = (authentication?: {
+	readonly createSession: Parameters<typeof stubApi>[0]
+	readonly signIn: () => void
+}) => {
 	const fileId = "file_selected"
 	const state = {
 		vaults: [vault("vlt_work"), vault("vlt_personal")],
@@ -136,7 +139,17 @@ const server = () => {
 	}
 	const gone = { status: 404, body: { error: { type: "not_found_error", message: "Not found." } } }
 	const down = { status: 503, body: { error: { type: "api_error", message: "Unavailable." } } }
-	const sent = stubApi(({ method, path }) => {
+	const sent = stubApi((request) => {
+		const { method, path } = request
+		if (method === "POST" && authentication !== undefined) {
+			if (path === "/auth/sign-in") {
+				authentication.signIn()
+				return { status: 204, body: null }
+			}
+			if (path === "/v1/sessions") {
+				return authentication.createSession(request)
+			}
+		}
 		if (method === "POST") {
 			if (state.createStatus === 503) {
 				return down
@@ -718,6 +731,126 @@ describe("starting a session", () => {
 			})
 		} finally {
 			await mounted.unmount()
+		}
+	})
+
+	it.each([
+		["a lost create", true],
+		["an initial sign-in refusal", false],
+	] as const)("recovers the Session draft after %s", async (_case, lost) => {
+		let authenticated = lost
+		let loseReply = lost
+		const admitted = new Map<string, { readonly id: string; readonly body: unknown }>()
+		const api = server({
+			signIn: () => {
+				authenticated = true
+			},
+			createSession: ({ body, headers }) => {
+				if (!authenticated) {
+					return {
+						status: 401,
+						body: { error: { type: "authentication_error", message: "Signed out." } },
+					}
+				}
+				const key = headers.get("idempotency-key")
+				if (key === null) {
+					throw new Error("Expected a Session create key.")
+				}
+				const session = admitted.get(key) ?? { id: `sesn_${admitted.size + 1}`, body }
+				admitted.set(key, session)
+				if (loseReply) {
+					loseReply = false
+					throw new TypeError("The create response was lost.")
+				}
+				return { status: 201, body: { id: session.id, type: "session" } }
+			},
+		})
+		const writes = () => api.started().filter(({ path }) => path === "/v1/sessions")
+		const prompt = "Read the attached notes."
+		const mounted = await open(api.fileId)
+		try {
+			const { container } = mounted
+			await type(container.querySelector("textarea"), prompt)
+			await type(container.querySelector("#session-start-spend-limit"), "0.05")
+			await vi.waitFor(() => expect(button(container, START).disabled).toBe(false))
+			await click(button(container, START))
+			if (lost) {
+				await vi.waitFor(() => expect(button(container, START).disabled).toBe(false))
+				expect(admitted.size).toBe(1)
+				authenticated = false
+				await click(button(container, START))
+			}
+
+			await mounted.findByRole("heading", { name: "Sign in to continue" })
+			expect(admitted.size).toBe(lost ? 1 : 0)
+			const beforeSignIn = writes().length
+			const beforeRefresh = api.sent.length
+			expect(beforeSignIn).toBe(lost ? 2 : 1)
+			if (lost) {
+				api.state.agent = { ...agent, name: "Updated triage", version: 2 }
+				api.state.others = [{ ...agent, id: "agent_other", name: "Other Agent" }]
+			}
+			await type(container.querySelector("#sign-in-key"), "fixture-key")
+			await click(button(container, "Sign in"))
+			await mounted.findByRole("button", { name: START })
+			await refreshFromVisibility()
+			expect(writes()).toHaveLength(beforeSignIn)
+			expect(mounted.location().url).toBe("/sessions/new")
+			expect(container.querySelector("textarea")).toHaveProperty("value", prompt)
+			expect(container.querySelector("#session-start-spend-limit")).toHaveProperty("value", "0.05")
+
+			if (lost) {
+				const agentChoice = mounted.getByRole<HTMLSelectElement>("combobox", { name: "Agent" })
+				await vi.waitFor(() => expect(agentChoice.textContent).toContain("Other Agent"))
+				await vi.waitFor(() =>
+					expect(
+						api.sent.slice(beforeRefresh).some(({ path }) => path === `/v1/agents/${agent.id}`),
+					).toBe(true),
+				)
+				expect(agentChoice.value).toBe(agent.id)
+				expect(agentChoice.selectedOptions[0]?.textContent).toContain(`${agent.name} v1`)
+			}
+			await vi.waitFor(() => expect(button(container, START).disabled).toBe(false))
+			await click(button(container, START))
+			await vi.waitFor(() => expect(mounted.location().url).toBe("/sessions/sesn_1"))
+
+			const requests = writes()
+			expect(requests).toHaveLength(beforeSignIn + 1)
+			expect(admitted.size).toBe(1)
+			expect([...admitted.values()]).toEqual([
+				{
+					id: "sesn_1",
+					body: expect.objectContaining({
+						agent: { type: "agent", id: agent.id, version: 1 },
+						model_spend_limit_micro_usd: 50_000,
+						resources: [{ type: "file", file_id: api.fileId }],
+						initial_events: [{ type: "user.message", content: [{ type: "text", text: prompt }] }],
+					}),
+				},
+			])
+			if (lost) {
+				const [first, ...retries] = requests
+				for (const retry of retries) {
+					expect(retry.headers.get("idempotency-key")).toBe(first?.headers.get("idempotency-key"))
+					expect(retry.body).toEqual(first?.body)
+				}
+			}
+		} finally {
+			await mounted.unmount()
+		}
+		if (lost) {
+			const writeCount = writes().length
+			const fresh = await open()
+			try {
+				expect(fresh.container.querySelector("textarea")).toHaveProperty("value", "")
+				expect(fresh.container.querySelector("#session-start-spend-limit")).toHaveProperty(
+					"value",
+					"",
+				)
+				expect(writes()).toHaveLength(writeCount)
+			} finally {
+				await fresh.unmount()
+			}
 		}
 	})
 

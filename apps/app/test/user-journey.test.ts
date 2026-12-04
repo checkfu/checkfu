@@ -25,6 +25,7 @@ import {
 } from "./native-dom.ts"
 
 const ORIGIN = "https://dashboard.test"
+const readAgentVersion = Schema.decodeUnknownSync(Schema.Struct({ version: Schema.Finite }))
 
 // A lazy route or its HTTP reads can take longer than the DOM helper's default
 // when the release suites run together. Each wait still requires the user-visible state.
@@ -1650,6 +1651,7 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 						})
 						const writes: Array<{ readonly key: string | null; readonly body: string }> = []
 						const setupWrites: Array<{ readonly key: string | null; readonly body: string }> = []
+						const agentVersions = new Map<string, number>()
 						let laggingChoices = true
 						let loseAgentReply = true
 						let loseReply = true
@@ -1679,6 +1681,14 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 								})
 							}
 							const response = await apiFetch(input, init)
+							if (
+								response.ok &&
+								request.method === "GET" &&
+								/^\/v1\/agents\/[^/]+$/u.test(pathname)
+							) {
+								const { version } = readAgentVersion(await response.clone().json())
+								agentVersions.set(pathname, version)
+							}
 							if (creatingAgent && loseAgentReply) {
 								expect(response.ok).toBe(true)
 								loseAgentReply = false
@@ -1772,9 +1782,14 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 							await vi.waitFor(
 								async () => {
 									await refreshFromVisibility()
-									expect(page.container.textContent).toContain("Assistant v2")
+									expect(agentVersions.get(`/v1/agents/${agent.id}`)).toBe(2)
 								},
 								{ timeout: 5000 },
+							)
+							const agentPicker =
+								page.container.querySelector<HTMLSelectElement>("#workspace-agent")
+							expect(agentPicker?.selectedOptions[0]?.textContent).toContain(
+								`${agent.name} v${agent.version}`,
 							)
 							await clickAndNavigate(page, button(page.container, "Start session"))
 							await waitFor(() => expect(page.address().pathname).toBe(`/sessions/${session.id}`))
