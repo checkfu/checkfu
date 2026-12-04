@@ -9,6 +9,7 @@ import * as stylex from "@stylexjs/stylex"
 import { Command, Component, Head, Query, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Effect, Schema, Stream } from "effect"
+import { AsyncResult } from "effect/reactivity"
 import { apiRequest } from "../api.ts"
 import type { EventPage, JsonAutomationRun } from "../api.ts"
 import { firingLabel } from "../automation-labels.ts"
@@ -31,6 +32,9 @@ import { sessionPath } from "../session-navigation.ts"
 
 const AutomationRunFiles = Component.lazy("AutomationRunFiles", () =>
 	import("./AutomationRunFiles.ts").then((module) => module.AutomationRunFiles),
+)
+const AutomationRunReply = Component.lazy("AutomationRunReply", () =>
+	import("./AutomationRunReply.ts").then(({ AutomationRunReply }) => AutomationRunReply),
 )
 
 const styles = stylex.create({
@@ -427,6 +431,19 @@ export const AutomationRun = Html.component({
 									? Callout(h, "info", [
 											"A tool outcome is unconfirmed. Check the provider before rerunning.",
 										])
+									: null,
+								run.session_id !== null && run.first_turn?.status === "completed"
+									? AutomationRunReply(h, {
+											props: { sessionId: run.session_id, endSeq: run.first_turn.event_seq },
+											fallback: (result) =>
+												h.p
+													.attrs({ role: "status", ...sx(ui.hint) })
+													.children(
+														AsyncResult.isFailure(result)
+															? "The reply could not be displayed. Open the Session to read it."
+															: "Loading reply…",
+													),
+										})
 									: null,
 								DescriptionList(h, [
 									...Description(
