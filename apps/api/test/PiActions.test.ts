@@ -249,6 +249,74 @@ describe("an operation that waits on a custom tool", () => {
 		return { parked: parked.promise, detach: () => watcher.detach() }
 	}
 
+	it("commits an unconfirmed MCP outcome when a running write is recovered", async () => {
+		const issued = Promise.withResolvers<void>()
+		const release = Promise.withResolvers<void>()
+		const write = vi.fn(async () => {
+			issued.resolve()
+			await release.promise
+			return { output: [{ type: "text" as const, text: "The issue was created." }] }
+		})
+		const toolOf = (name: string) =>
+			name === "fixture_write" ? { server: "delivery", tool: "write" } : undefined
+		const registry = createCheckfuRegistry()
+		registry.install(actionsExtension(toolOf))
+		registry.install({
+			name: "delivery",
+			tools: [
+				{
+					name: "fixture_write",
+					description: "Create an issue.",
+					parameters: { type: "object", properties: {} },
+					execute: write,
+				},
+			],
+		})
+		const scripted = makeScriptedPiModels(async (model, context) =>
+			context.messages.at(-1)?.role === "toolResult"
+				? makeAssistantReply(model, null, "Check the delivery board.", 1, 1)
+				: {
+						...makeAssistantReply(model, null, "", 1, 1),
+						content: [{ type: "toolCall", id: "lost", name: "fixture_write", arguments: {} }],
+						stopReason: "toolUse",
+					},
+		)
+		const connect = (storage?: InMemoryPiDurableBackend["storage"]) =>
+			createInMemoryPiDurableBackend(scripted, undefined, registry, undefined, {
+				...(storage === undefined ? {} : { storage }),
+				mcpToolOf: toolOf,
+			})
+		const first = await connect()
+		const running = Effect.runPromise(runPiDurableTurn(first, request))
+		await issued.promise
+		first.retire()
+		const restarted = await connect(first.storage)
+		try {
+			expect(
+				await Effect.runPromise(recoverPiDurableTurn(restarted, request.operationId)),
+			).toMatchObject({
+				ok: true,
+				tool_events: [
+					{ type: "tool_use", mcp_server_name: "delivery", name: "write" },
+					{
+						type: "tool_result",
+						is_error: true,
+						unconfirmed: true,
+						content: expect.arrayContaining([
+							expect.objectContaining({
+								text: expect.stringContaining("Check the provider before retrying."),
+							}),
+						]),
+					},
+				],
+			})
+			expect(write).toHaveBeenCalledTimes(1)
+		} finally {
+			release.resolve()
+			await Promise.allSettled([restarted.close(), running])
+		}
+	})
+
 	it.each(["fresh", "recovery"] as const)(
 		"counts a pending ordinary tool on a %s wait",
 		async (path) => {

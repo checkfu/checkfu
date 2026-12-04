@@ -774,6 +774,12 @@ export const SessionEventFields = {
 		is_error: Schema.Boolean,
 		truncated: Schema.optionalKey(Schema.Literal(true)),
 		rejected: Schema.optionalKey(ToolRejection),
+		unconfirmed: Schema.optionalKey(
+			Schema.Literal(true).annotate({
+				description:
+					"The remote operation may have taken effect. Check provider state before retrying.",
+			}),
+		),
 	},
 	"agent.mcp_tool_use": {
 		tool_use_id: ResourceId,
@@ -793,6 +799,12 @@ export const SessionEventFields = {
 		is_error: Schema.Boolean,
 		truncated: Schema.optionalKey(Schema.Literal(true)),
 		rejected: Schema.optionalKey(ToolRejection),
+		unconfirmed: Schema.optionalKey(
+			Schema.Literal(true).annotate({
+				description:
+					"The remote operation may have taken effect. Check provider state before retrying.",
+			}),
+		),
 	},
 	"agent.custom_tool_use": {
 		tool_use_id: ResourceId,

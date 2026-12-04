@@ -18,6 +18,7 @@ const operations = {
 			events: [{ type: "user.message", content: [{ type: "text", text: input.text }] }],
 		}),
 	sendEvents: () => client.sessions.events.send(input.id, input.body),
+	listMcpResults: () => client.sessions.events.list(input.id, { types: ["agent.mcp_tool_result"] }),
 	outputs: () => client.sessions.outputs.retrieve(input.id),
 	history: () => client.sessions.outputs.history(input.id, input.query),
 	usage: () => client.sessions.usage.retrieve(input.id),
