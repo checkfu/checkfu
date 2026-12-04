@@ -39,6 +39,7 @@ export default PiHarnessWorker.make(
 			readSkill: unavailable,
 			toolAuthorization: unavailable,
 			mcpList: unavailable,
+			publicMcpList: unavailable,
 			mcpCall: unavailable,
 			mcpCancel: unavailable,
 			apiCall: unavailable,
