@@ -43,6 +43,7 @@ import {
 	WorkspaceItem,
 	checkWorkspaceMounts,
 	emptyWorkspace,
+	memoryStoreMount,
 	mountArgs,
 } from "../effect-ui/WorkspaceData.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
@@ -404,13 +405,7 @@ const initialWorkspace = (
 		)
 	}
 	if (store !== undefined && store !== "") {
-		resources.push({
-			type: "memory_store",
-			key: `memory-${store}`,
-			memoryStoreId: store,
-			access: "read_only",
-			instructions: "",
-		})
+		resources.push(memoryStoreMount(store))
 	}
 	return { ...emptyWorkspace, resources }
 }

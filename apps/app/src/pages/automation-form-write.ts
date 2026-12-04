@@ -1,3 +1,4 @@
+import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import {
 	attemptAutomationWrite,
 	automationScopeChanged,
@@ -32,7 +33,9 @@ const writeFailed = (error: unknown, submitted: AutomationDraft, scope: string |
 				signedOut: isSignedOut(error),
 				scope,
 				scopeChanged: automationScopeChanged(error),
-				missing: error instanceof ApiError && error.status === 404,
+				missing:
+					error instanceof ApiError &&
+					(error.status === 404 || error.code === ERROR_CODES.automationMemoryStoreArchived),
 			})
 
 export const saveAutomation = async (
