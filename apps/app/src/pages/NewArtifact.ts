@@ -5,7 +5,7 @@ import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Mount, Query, UiSchema } from "@effect/ui"
+import { Command, Component, Query, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
@@ -23,6 +23,7 @@ import {
 	collectionError,
 	routeLink,
 } from "../effect-ui/Collection.ts"
+import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { artifactPath, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { settled } from "../mutation-receipt.ts"
@@ -46,11 +47,8 @@ const styles = stylex.create({
 	filename: { overflowWrap: "anywhere" },
 	submit: { alignSelf: "flex-start" },
 })
-const FocusName = Mount.make("NewArtifact.FocusName", {}, (field: HTMLInputElement) =>
-	Effect.sync(() => {
-		field.focus()
-		return Component.noop
-	}),
+const SignIn = Component.lazy("NewArtifactSignIn", () =>
+	import("./SignIn.ts").then(({ SignIn }) => SignIn),
 )
 const ArtifactDraft = Schema.Struct({
 	fileId: Schema.String,
@@ -67,6 +65,7 @@ const Message = UiSchema.TaggedEnum({
 	ChangeSource: {},
 	ChangeName: { value: Schema.String },
 	ChangePath: { value: Schema.String },
+	Authenticated: {},
 	Submit: {},
 	Created: { href: Schema.String },
 	Pending: { href: Schema.String },
@@ -190,6 +189,12 @@ export const NewArtifact = Html.component({
 			ChangeSource: ($) => $.evolve({ file: null, name: null, path: null, problem: null }),
 			ChangeName: ($, { value }) => $.evolve({ name: value, problem: null }),
 			ChangePath: ($, { value }) => $.evolve({ path: value, problem: null }),
+			Authenticated: ($) => {
+				const { file } = $.model
+				return file === null
+					? $.model
+					: $.evolve({ problem: null }).run(ReloadSource.make({ id: file }))
+			},
 			Submit: ($) => {
 				const source = valueOf($.queries.source)
 				if (source === undefined || $.model.saving || $.model.pending !== null) {
@@ -219,14 +224,27 @@ export const NewArtifact = Html.component({
 		},
 		view: (h, model) => {
 			const source = valueOf(h.queries.source)
-			const sourceError = errorOf(h.queries.source)
+			const sourceError = h.queries.source.waiting ? undefined : errorOf(h.queries.source)
+			if (model.problem?.signedOut === true || sourceError?.signedOut === true) {
+				return SignIn(h, {
+					props: {
+						embedded: true,
+						idPrefix: "artifact-sign-in",
+						description:
+							model.attempt === null
+								? "Sign in again to load the selected File."
+								: "Your Artifact draft is still here. Sign in again to retry creation.",
+					},
+					onEmit: { Authenticated: () => Message.Authenticated() },
+					fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
+				})
+			}
 			const link = (href: string, label: string) =>
 				routeLink(h, href, Message.Navigate({ href })).attrs(sx(ui.underlined)).children(label)
-			const signIn = h.a
-				.attrs({ href: "/sign-in", target: "_blank", rel: "noopener", ...sx(ui.underlined) })
-				.children("Sign in again")
 			const blocked = model.saving || model.pending !== null
 			const draft = source === undefined ? undefined : draftOf(source, model.name, model.path)
+			const retrying =
+				model.attempt !== null && draft !== undefined && sameDraft(model.attempt, draft)
 			const nameProblem = draft === undefined ? undefined : nameError(draft.name)
 			const pathProblem = draft === undefined ? undefined : pathError(draft.path)
 			return h.div.attrs(sx(styles.page)).children(
@@ -260,8 +278,6 @@ export const NewArtifact = Html.component({
 													sourceError.unavailable
 														? "This File is no longer available."
 														: sourceError.message,
-													" ",
-													sourceError.signedOut ? signIn : null,
 												])
 										: h.div
 												.attrs(sx(styles.sourceInfo))
@@ -299,7 +315,7 @@ export const NewArtifact = Html.component({
 										(attrs) => [
 											Input(h, { invalid: nameProblem !== undefined })
 												.attrs({ ...attrs, required: "" })
-												.onMount(FocusName())
+												.onMount(FocusOnMount({ enabled: !retrying }))
 												.disabled(blocked)
 												.value(model.name ?? source?.filename ?? "")
 												.on("input", ({ value }) => Message.ChangeName({ value })),
@@ -321,6 +337,7 @@ export const NewArtifact = Html.component({
 										],
 									),
 									Button(h, { type: "submit", style: styles.submit })
+										.onMount(FocusOnMount({ enabled: retrying }))
 										.disabled(
 											blocked ||
 												draft.name === "" ||
@@ -330,13 +347,7 @@ export const NewArtifact = Html.component({
 										)
 										.children(model.saving ? "Creating…" : "Create artifact"),
 								],
-						model.problem === null
-							? null
-							: Callout(h, "error", [
-									model.problem.detail,
-									model.problem.signedOut ? " " : null,
-									model.problem.signedOut ? signIn : null,
-								]),
+						model.problem === null ? null : Callout(h, "error", [model.problem.detail]),
 						model.pending === null
 							? null
 							: Callout(h, "info", [

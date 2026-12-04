@@ -661,7 +661,7 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
-	"creates a private Artifact from a saved File and recovers its original version after a lost reply",
+	"recovers the original private Artifact after a lost reply and expired sign-in",
 	{ timeout: 75_000, tags: ["acceptance", "browser-artifact-from-file"] },
 	async () => {
 		assert.ok(chrome)
@@ -680,7 +680,8 @@ it.skipIf(!required && !chrome)(
 						const bytes = Buffer.from(content)
 						const shareName = "Reading group notes"
 						const artifactFile = "reports/notes.txt"
-						const writes: Array<{ key: string | null; payload: unknown }> = []
+						const writes: Array<{ key: string | null; authenticated: boolean; payload: unknown }> =
+							[]
 						const dropFirstResponse: typeof fetch = async (input, init) => {
 							const request = new Request(input, init)
 							if (request.method !== "POST" || new URL(request.url).pathname !== "/v1/artifacts") {
@@ -688,6 +689,7 @@ it.skipIf(!required && !chrome)(
 							}
 							writes.push({
 								key: request.headers.get("idempotency-key"),
+								authenticated: request.headers.has("authorization"),
 								payload: await request.clone().json(),
 							})
 							const response = await apiFetch(request)
@@ -782,6 +784,37 @@ it.skipIf(!required && !chrome)(
 											),
 										"the one Artifact committed before the reply was lost",
 									)
+									const page = await evaluate<[string, number]>(
+										"[location.pathname + location.search, performance.timeOrigin]",
+									)
+									expect(
+										await evaluate<number>(
+											'fetch("/auth/sign-out", { method: "POST" }).then(reply => reply.status)',
+										),
+									).toBe(204)
+									await click("Create artifact")
+									await until(
+										() =>
+											evaluate<boolean>(`document.activeElement?.id === "artifact-sign-in-key" ||
+												document.querySelector('main a[href="/sign-in"][target="_blank"]') !== null`),
+										"the dashboard sign-in response",
+									)
+									expect(await evaluate<string>("document.activeElement?.id")).toBe(
+										"artifact-sign-in-key",
+									)
+									await send("Input.insertText", { text: TEST_API_KEY })
+									await click("Sign in")
+									await until(
+										() =>
+											evaluate<boolean>(`document.activeElement?.textContent.trim() === "Create artifact" &&
+												document.getElementById("artifact-create-name")?.value === ${JSON.stringify(shareName)} &&
+												document.getElementById("artifact-create-path")?.value === ${JSON.stringify(artifactFile)}`),
+										"the original draft and focused Create artifact action",
+									)
+									expect(
+										await evaluate("[location.pathname + location.search, performance.timeOrigin]"),
+									).toEqual(page)
+									expect(writes.map(({ authenticated }) => authenticated)).toEqual([true, false])
 									await click("Create artifact")
 									await until(
 										() =>
@@ -797,8 +830,9 @@ it.skipIf(!required && !chrome)(
 									}
 									expect(writes[0]?.key).toBeTruthy()
 									expect(writes).toEqual([
-										{ key: writes[0]?.key, payload: body },
-										{ key: writes[0]?.key, payload: body },
+										{ key: writes[0]?.key, authenticated: true, payload: body },
+										{ key: writes[0]?.key, authenticated: false, payload: body },
+										{ key: writes[0]?.key, authenticated: true, payload: body },
 									])
 									expect((await owner.artifacts.list()).data.map(({ id }) => id)).toEqual([
 										created.id,

@@ -219,11 +219,11 @@ const MemoryReceipt = Schema.Struct({
 	mutation: Schema.Literals(["Archive", "Add", "Save"]),
 	id: Schema.String,
 	previousVersion: Schema.Finite,
-	signedOut: Schema.Boolean,
 })
 const MemoryMessage = UiSchema.TaggedEnum({
 	ClickedLink: { href: Schema.String },
 	ChangedDetails: { signedOut: Schema.Boolean },
+	Authenticated: {},
 	ClickedRetryRead: {},
 	InvalidatedMemoryRead: {},
 	ClickedLoadMore: {},
@@ -247,7 +247,7 @@ const MemoryMessage = UiSchema.TaggedEnum({
 		operation: Schema.Literals(["Archive", "Add", "Save", "Delete"]),
 		error: CollectionError,
 	},
-	AcceptedWriteMemory: { receipt: MemoryReceipt },
+	AcceptedWriteMemory: { receipt: MemoryReceipt, signedOut: Schema.Boolean },
 	ClickedCheckReceipt: {},
 	CheckedReceipt: { visible: Schema.Boolean, signedOut: Schema.Boolean },
 })
@@ -288,8 +288,8 @@ class WriteMemory extends Command.Service<WriteMemory>()("dashboard/WriteMemory"
 							mutation: mutation._tag,
 							id: error.id,
 							previousVersion: mutation._tag === "Save" ? mutation.base.version : 0,
-							signedOut: isSignedOut(error.cause),
 						},
+						signedOut: isSignedOut(error.cause),
 					})
 				}
 				return MemoryMessage.FailedWriteMemory({
@@ -350,6 +350,7 @@ const MemoryModel = Schema.Struct({
 	deleting: Schema.NullOr(MemoryRecord),
 	pending: Schema.NullOr(Schema.Literals(["Archive", "Add", "Save", "Delete"])),
 	receipt: Schema.NullOr(MemoryReceipt),
+	signInRequired: Schema.Boolean,
 	error: Schema.NullOr(Schema.String),
 	deleteError: Schema.NullOr(Schema.String),
 })
@@ -359,7 +360,11 @@ const value = <A, E>(result: AsyncResult.AsyncResult<A, E>) =>
 const errorOf = <A, E>(result: AsyncResult.AsyncResult<A, E>) =>
 	Option.getOrUndefined(AsyncResult.error(result))
 const observed = (result: AsyncResult.AsyncResult<unknown, typeof CollectionError.Type>) =>
-	MemoryMessage.ChangedDetails({ signedOut: errorOf(result)?.signedOut === true })
+	MemoryMessage.ChangedDetails({
+		signedOut: !result.waiting && errorOf(result)?.signedOut === true,
+	})
+const hasDraft = (model: typeof MemoryModel.Type) =>
+	model.edit !== null || model.path !== null || model.content !== ""
 const listingKey = (store: string, folder: string | undefined) => {
 	const normalized = folderOf(folder)
 	return { store, ...(normalized === undefined ? {} : { folder: normalized }) }
@@ -381,8 +386,14 @@ const sizeOf = (bytes: number) =>
 const memoryLink = (h: Html.H<MemoryMessage>, href: string) =>
 	routeLink(h, href, MemoryMessage.ClickedLink({ href }))
 const NewMemoryPath = Html.ref("Memory.newPath", "input")
+const Editor = Html.ref("Memory.editor", "textarea")
 const DeleteTrigger = Html.ref("Memory.deleteTrigger", "button")
 const CancelDelete = Html.ref("Memory.cancelDelete", "button")
+const ArchiveTrigger = Html.ref("Memory.archiveTrigger", "button")
+const CheckTrigger = Html.ref("Memory.checkTrigger", "button")
+const SignIn = Component.lazy("MemorySignIn", () =>
+	import("./SignIn.ts").then(({ SignIn }) => SignIn),
+)
 const silent = () => Component.noop
 
 const Memory = Html.component({
@@ -420,12 +431,38 @@ const Memory = Html.component({
 			deleting: null,
 			pending: null,
 			receipt: null,
+			signInRequired: false,
 			error: null,
 			deleteError: null,
 		}),
 		update: {
 			ClickedLink: ($, { href }) => $.run(Navigate.make({ href })),
-			ChangedDetails: ($, { signedOut }) => (signedOut ? $.run(signIn($.props)) : $.model),
+			ChangedDetails: ($, { signedOut }) => {
+				const { model } = $
+				if (!signedOut || model.signInRequired) {
+					return model
+				}
+				return hasDraft(model) ||
+					model.pending !== null ||
+					model.receipt !== null ||
+					model.deleting !== null
+					? $.evolve({ signInRequired: true })
+					: $.run(signIn($.props))
+			},
+			Authenticated: ($) => {
+				const { model, props } = $
+				const focus =
+					model.receipt !== null
+						? HtmlCommand.focus(CheckTrigger, silent)
+						: model.deleting !== null
+							? HtmlCommand.focus(CancelDelete, silent)
+							: props.id !== undefined
+								? HtmlCommand.focus(Editor, silent)
+								: hasDraft(model)
+									? HtmlCommand.focus(NewMemoryPath, silent)
+									: HtmlCommand.focus(ArchiveTrigger, silent)
+				return $.evolve({ signInRequired: false }).run(RefreshMemory.make(props), focus)
+			},
 			ClickedRetryRead: ($) => $.run(RefreshMemory.make($.props)),
 			InvalidatedMemoryRead: ($) => $.run(RefreshMemory.make($.props)),
 			ClickedLoadMore: ($) => $.loadMore("rows"),
@@ -536,12 +573,17 @@ const Memory = Html.component({
 					? next.run(Navigate.make({ href: storePath($.props.store, $.props.folder) }))
 					: next.run(RefreshMemory.make($.props))
 			},
-			FailedWriteMemory: ($, { operation, error }) =>
-				$.evolve({
+			FailedWriteMemory: ($, { operation, error }) => {
+				if (error.signedOut) {
+					return $.evolve({ pending: null, signInRequired: true })
+				}
+				return $.evolve({
 					pending: null,
 					...(operation === "Delete" ? { deleteError: error.message } : { error: error.message }),
-				}).run(error.signedOut ? signIn($.props) : RefreshMemory.make($.props)),
-			AcceptedWriteMemory: ($, { receipt }) => $.evolve({ pending: null, receipt }),
+				}).run(RefreshMemory.make($.props))
+			},
+			AcceptedWriteMemory: ($, { receipt, signedOut }) =>
+				$.evolve({ pending: null, receipt, signInRequired: $.model.signInRequired || signedOut }),
 			ClickedCheckReceipt: ($) =>
 				$.model.receipt === null
 					? $.model
@@ -552,7 +594,7 @@ const Memory = Html.component({
 					return $.model
 				}
 				if (!visible) {
-					return $.evolve({ receipt: { ...receipt, signedOut } })
+					return signedOut ? $.evolve({ signInRequired: true }) : $.model
 				}
 				if (receipt.mutation === "Add") {
 					return $.evolve({ receipt: null, path: null, content: "" }).run(
@@ -566,6 +608,22 @@ const Memory = Html.component({
 			},
 		},
 		view: (h, model) => {
+			if (model.signInRequired) {
+				return SignIn(h, {
+					props: {
+						embedded: true,
+						idPrefix: "memory-sign-in",
+						description:
+							model.receipt !== null
+								? "Your change was accepted. Sign in again to check it."
+								: hasDraft(model)
+									? "Your draft is still here. Sign in again to keep editing."
+									: "Sign in again to continue here.",
+					},
+					onEmit: { Authenticated: () => MemoryMessage.Authenticated() },
+					fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
+				})
+			}
 			const { id } = h.props
 			const store = value(h.queries.store)
 			const memory = value(h.queries.entry)
@@ -588,26 +646,14 @@ const Memory = Html.component({
 								.children(
 									"Change accepted for ",
 									h.code.attrs(sx(ui.breakAnywhere)).children(model.receipt.id),
-									". ",
-									model.receipt.signedOut
-										? "Sign in again before checking this change."
-										: "The change is not visible yet.",
+									". The change is not visible yet.",
 								),
 							h.div.attrs(sx(styles.actions)).children(
 								Button(h, { size: "sm", variant: "outline" })
+									.ref(CheckTrigger)
 									.disabled(h.isRunning(CheckMemoryReceipt))
 									.on("click", MemoryMessage.ClickedCheckReceipt())
 									.children(h.isRunning(CheckMemoryReceipt) ? "Checking…" : "Check change"),
-								model.receipt.signedOut
-									? h.a
-											.attrs({
-												href: "/sign-in",
-												rel: "noopener noreferrer",
-												target: "_blank",
-												...sx(ui.underlined),
-											})
-											.children("Sign in (new tab)")
-									: null,
 							),
 						])
 			if (store === undefined || (id !== undefined && memory === undefined)) {
@@ -807,6 +853,7 @@ const Memory = Html.component({
 						? {
 								actions: [
 									Button(h, { variant: "destructive", size: "sm" })
+										.ref(ArchiveTrigger)
 										.ref(DeleteTrigger)
 										.attr("aria-expanded", String(model.deleting !== null))
 										.disabled(model.pending === "Delete")
@@ -856,6 +903,7 @@ const Memory = Html.component({
 					.on("submit", MemoryMessage.SubmittedEdit())
 					.children(
 						Textarea(h, { style: ui.code })
+							.ref(Editor)
 							.attrs({ "aria-label": "Content", readonly: !writable || blocked ? "" : undefined })
 							.value(text)
 							.on("input", ({ value }) => MemoryMessage.ChangedContent({ text: value })),
