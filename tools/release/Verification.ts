@@ -1030,6 +1030,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"A same-stage Workerd restart recovers the child approval. Separate HTTP reads verify cancellation of the parent and child.",
 	},
+	{
+		id: "workflow-large-child-results",
+		feature: "automation-workflow",
+		group: "workflow-workerd",
+		file: suite.automationWorkflows,
+		promise: "Finish a parent workflow whose accumulated child results exceed one storage row",
+		surfaces: ["api"],
+		boundary:
+			"Native Workerd completes 48 sequential child runs with over 9 MB of combined multibyte results. Independent HTTP reads verify the last child, the parent outcome, and the exact child result in every recorded step.",
+	},
 	...(["sdk", "mcp", "cli", "yaml"] as const).map((surface): Journey => ({
 		id: `automation-workflow-${surface}`,
 		feature: "automation-workflow",

@@ -795,25 +795,29 @@ const GraphSteps = Schema.Array(AutomationRunStep).check(
 	Schema.isMaxLength(MAX_AUTOMATION_RUN_STEPS),
 )
 
-export const GraphOutcome = Schema.Union([
+// Earlier workflow executions stored the trace in the checkpoint as well. Keep those readable.
+const CheckpointSteps = Schema.optionalKey(GraphSteps)
+export const GraphOutcomeCheckpoint = Schema.Union([
 	Schema.Struct({
 		kind: Schema.Literals(["agent", "ended", "waiting", "cancelled"]),
-		steps: GraphSteps,
+		steps: CheckpointSteps,
 	}),
 	Schema.Struct({
 		kind: Schema.Literal("completed"),
-		steps: GraphSteps,
+		steps: CheckpointSteps,
 		result: Schema.optionalKey(AutomationResultText),
 	}),
 	Schema.Struct({
 		kind: Schema.Literal("failed"),
-		steps: GraphSteps,
+		steps: CheckpointSteps,
 		error_type: Schema.String,
 		message: Schema.String,
 		unrecoverable: Schema.Boolean,
 	}),
 ])
-export type GraphOutcome = typeof GraphOutcome.Type
+export type GraphOutcome = typeof GraphOutcomeCheckpoint.Type & {
+	readonly steps: ReadonlyArray<AutomationRunStep>
+}
 
 export const JUDGMENT_INVALID = "judgment_invalid"
 export const GRAPH_UNUSABLE = "graph_unusable"

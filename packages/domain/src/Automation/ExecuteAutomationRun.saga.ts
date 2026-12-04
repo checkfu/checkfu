@@ -78,7 +78,7 @@ import type {
 	RenderedAutomationChild,
 	RenderedAutomationWait,
 } from "./Graph.ts"
-import { DEFAULT_DECIDE_MODEL, GraphOutcome, WORKFLOW_DEADLINE } from "./Graph.ts"
+import { DEFAULT_DECIDE_MODEL, GraphOutcomeCheckpoint, WORKFLOW_DEADLINE } from "./Graph.ts"
 import { JudgmentRefused } from "./Judgment.external.ts"
 import { AutomationFired } from "./RunAutomation.command.ts"
 import {
@@ -112,12 +112,11 @@ export class ExecuteAutomationRun extends Domain.Saga("ExecuteAutomationRun", {
 const childFailure = (error_type: string, message: string) =>
 	Effect.fail({ error_type, message, unrecoverable: false } satisfies JudgmentFailure)
 
-const cancelledRun = { kind: "cancelled", steps: [] } satisfies GraphOutcome
+const cancelledRun = { kind: "cancelled" } as const
 const expiredRun = {
 	kind: "failed",
-	steps: [],
 	...WORKFLOW_DEADLINE,
-} satisfies GraphOutcome
+} as const
 
 const workflowStopFailure = (stop: "cancelled" | "timed_out" | null): JudgmentFailure =>
 	stop === "cancelled"
@@ -703,10 +702,15 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			const outcome = mayRun
 				? yield* DurableDeferred.raceAll({
 						name: "run-outcome",
-						success: GraphOutcome,
+						success: GraphOutcomeCheckpoint,
 						error: Schema.Never,
 						effects: [
-							evaluate,
+							// Each step is durable already. The accumulated output can exceed a single journal row.
+							evaluate.pipe(
+								Effect.map(
+									({ steps: _steps, ...outcome }): typeof GraphOutcomeCheckpoint.Type => outcome,
+								),
+							),
 							DurableDeferred.await(automationCancelSignal).pipe(Effect.as(cancelledRun)),
 							DurableClock.sleep({
 								name: "run-deadline",
@@ -744,19 +748,13 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 				)
 			}
 			const record = Effect.gen(function* () {
+				const legacySteps = stop === "finished" && "steps" in outcome ? outcome.steps : undefined
 				const steps =
-					stop === "finished"
-						? outcome.steps
-						: yield* readProgress(key, (yield* controls.get(key)).step_count ?? 0).pipe(
-								Effect.orDie,
-							)
+					legacySteps ??
+					(yield* readProgress(key, (yield* controls.get(key)).step_count ?? 0).pipe(Effect.orDie))
 				const final =
-					stop === "cancelled"
-						? { ...cancelledRun, steps }
-						: stop === "timed_out"
-							? { ...expiredRun, steps }
-							: outcome
-				yield* execution.execute(trigger, final)
+					stop === "cancelled" ? cancelledRun : stop === "timed_out" ? expiredRun : outcome
+				yield* execution.execute(trigger, { ...final, steps })
 			})
 			yield* recordRunResult(record)
 		})

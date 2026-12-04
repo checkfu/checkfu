@@ -1,5 +1,9 @@
 import { DEFAULT_AUTOMATION_RUN_DEADLINE_SECONDS } from "@checkfu/domain/Automation/AutomationRunDeadline"
-import type { CreateAutomationBody, TestAutomationBody } from "@checkfu/sdk/Api"
+import type {
+	AutomationRunResource,
+	CreateAutomationBody,
+	TestAutomationBody,
+} from "@checkfu/sdk/Api"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import {
 	automationWorkflowTestFixture,
@@ -89,6 +93,115 @@ describe("automation workflows through native Workers", () => {
 					),
 				)
 			}
+		},
+	)
+
+	it(
+		"completes a parent whose child results exceed a single Durable Object row",
+		{ timeout: 170_000, tags: ["acceptance", "workflow-large-child-results"] },
+		async ({ signal, task }) => {
+			const part = "\u0800".repeat(2000)
+			const parts = 32
+			const result = part.repeat(parts)
+			const visits = 8
+			const callsPerVisit = 6
+			const childCount = visits * callsPerVisit
+			const combinedResultBytes = Buffer.byteLength(result) * childCount
+			Object.assign(task.meta, { combinedResultBytes, childCount })
+			const child = await createWorkflow(
+				workflow("Large result child", {
+					start: "done",
+					nodes: { done: { type: "end", result: "{{trigger.body.part}}".repeat(parts) } },
+				}),
+				signal,
+			)
+			const calls = Object.fromEntries(
+				Array.from({ length: callsPerVisit }, (_, index) => {
+					const next = index + 1
+					return [
+						`call_${next}`,
+						{
+							type: "run" as const,
+							automation_id: child,
+							input: { part: "{{trigger.body.part}}" },
+							then: { out: next === callsPerVisit ? "repeat" : `call_${next + 1}`, error: null },
+						},
+					]
+				}),
+			)
+			const parent = await createWorkflow(
+				workflow("Large child results parent", {
+					start: "call_1",
+					nodes: {
+						...calls,
+						repeat: {
+							type: "if",
+							cases: [
+								{
+									when: {
+										all: [
+											{
+												value: `{{nodes.call_${callsPerVisit}.output.status}}`,
+												op: "equals",
+												to: "succeeded",
+											},
+										],
+									},
+									then: "call_1",
+								},
+							],
+							else: "done",
+							repeat: { exit: "case_1", max_attempts: visits, exhausted: "done" },
+						},
+						done: { type: "end", result: "All child calls completed" },
+					},
+				}),
+				signal,
+			)
+			const queued = await apiJson<{ readonly id: string }>(
+				`/v1/automations/${parent}/run_with_input`,
+				{
+					method: "POST",
+					headers: { "idempotency-key": crypto.randomUUID() },
+					body: { input: { part } },
+					signal,
+				},
+			)
+			expect(queued.status, JSON.stringify(queued.body)).toBe(201)
+			await expect
+				.poll(
+					async () => {
+						const { status, body } = await apiJson<{
+							readonly status?: string
+							readonly parent_run_id?: string
+						}>(`/v1/automations/${child}/runs/${childCount}`, { signal })
+						return { status, outcome: body.status, parent: body.parent_run_id }
+					},
+					{ timeout: 95_000, interval: 500 },
+				)
+				.toEqual({ status: 200, outcome: "succeeded", parent: queued.body.id })
+			const readParent = () =>
+				apiJson<typeof AutomationRunResource.Encoded>(`/v1/automation_runs/${queued.body.id}`, {
+					signal,
+				})
+			await expect
+				.poll(
+					async () => {
+						const { status, body } = await readParent()
+						return { status, outcome: body.status, result: body.result }
+					},
+					{ timeout: 10_000 },
+				)
+				.toEqual({ status: 200, outcome: "succeeded", result: "All child calls completed" })
+			const { body } = await readParent()
+			const childSteps = body.steps?.filter(({ type }) => type === "run") ?? []
+			expect(childSteps).toHaveLength(childCount)
+			expect(body.steps?.map(({ node }) => node).at(-1)).toBe("done")
+			const outputs = childSteps.map(
+				({ output }) => output as { readonly result: string; readonly run_id: string },
+			)
+			expect(new Set(outputs.map(({ run_id }) => run_id)).size).toBe(childCount)
+			expect(outputs.filter((output) => output.result === result)).toHaveLength(childCount)
 		},
 	)
 
