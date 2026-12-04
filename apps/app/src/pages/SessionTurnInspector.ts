@@ -4,10 +4,10 @@ import { Button } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
-import { UiSchema } from "@effect/ui"
+import { Component, Mount, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { LiveEvent } from "../effect-ui/SessionData.ts"
 import { modelRequestsOf } from "../session-timing.ts"
 
@@ -70,6 +70,21 @@ const activityOf = (
 }
 
 const Event = UiSchema.TaggedEnum({ Earlier: {} })
+const FocusTurn = Mount.make(
+	"SessionTurnInspector.FocusTurn",
+	{ args: { enabled: Schema.Boolean } },
+	(element: HTMLElement, { enabled }) =>
+		Effect.sync(() => {
+			if (enabled) {
+				element.ownerDocument.defaultView?.requestAnimationFrame(() => {
+					if (element.isConnected) {
+						element.focus()
+					}
+				})
+			}
+			return Component.noop
+		}),
+)
 
 export const SessionTurnInspector = Html.component({
 	name: "SessionTurnInspector",
@@ -80,6 +95,7 @@ export const SessionTurnInspector = Html.component({
 		hasEarlier: Schema.Boolean,
 		canLoadEarlier: Schema.Boolean,
 		loadingEarlier: Schema.Boolean,
+		focus: Schema.Boolean,
 	}),
 	model: Schema.Null,
 	message: Event,
@@ -89,14 +105,16 @@ export const SessionTurnInspector = Html.component({
 	init: () => null,
 	update: { Earlier: ($) => $.emit(Event.Earlier()) },
 	view: (h) => {
-		const { turn, endSeq, events, hasEarlier, canLoadEarlier, loadingEarlier } = h.props
+		const { turn, endSeq, events, hasEarlier, canLoadEarlier, loadingEarlier, focus } = h.props
 		const { complete, requests } = activityOf(events, turn, endSeq, hasEarlier)
 		return h.section
 			.attrs({
 				id: `session-turn-${turn}`,
+				tabindex: "-1",
 				"aria-label": `Turn ${turn} activity`,
 				...sx(styles.panel),
 			})
+			.onMount(FocusTurn({ enabled: focus }))
 			.children(
 				h.h3.attrs(sx(ui.label)).children(`Turn ${turn} activity`),
 				complete
