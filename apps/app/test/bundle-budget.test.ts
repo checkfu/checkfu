@@ -237,6 +237,12 @@ describe("first view", () => {
 		expectWithinBudget(route, route, route === "NewAgent" ? ["src/pages/AgentForm.ts"] : [])
 	})
 
+	it("keeps a completed Automation run with its reply within budget", () => {
+		expectWithinBudget("AutomationRun", "Completed Automation run", [
+			"src/pages/AutomationRunReply.ts",
+		])
+	})
+
 	it("keeps the form opened from a session within budget", () => {
 		expectWithinBudget("NewAutomation", "Session scheduling form", ["src/session-schedule.ts"])
 	})

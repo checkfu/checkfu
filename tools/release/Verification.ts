@@ -2119,7 +2119,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Follow a live Automation result and keep its original outcome when the linked Session continues",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome follows a tool pause through completion. The earlier Run response can arrive before the current Session snapshot without leaving the result stuck. Independent Session events confirm the reply and a later failure that leaves the original result completed. A second run remains failed in history after its follow-up succeeds, and Chrome opens the exact failed turn.",
+			"Chrome follows a tool pause through completion and recovers from a stale Run response. The original reply is still shown after later Session turns fail and succeed and the reply read is retried. Independent events confirm the request uses the original completion boundary. A second run stays failed after its follow-up succeeds and links to the exact failed turn.",
 		notApplicable:
 			"The dashboard joins the durable run and the linked Session lifecycle for display",
 	},
