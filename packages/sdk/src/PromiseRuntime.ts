@@ -81,6 +81,13 @@ export interface PromiseSdkRuntime {
 
 const runtimeDisposal = new WeakMap<PromiseSdkRuntime, AbortSignal>()
 const streamDisposal = new WeakMap<AbortController, AbortSignal>()
+interface StreamOpening {
+	owner?: symbol
+	delivering?: boolean
+	cancel: (() => Promise<void>) | undefined
+}
+const openingStreams = new WeakMap<Promise<unknown>, StreamOpening>()
+const awaitedStreamOwner = Symbol()
 
 export const makePromiseSdkRuntime = <R>(
 	managed: ManagedRuntime.ManagedRuntime<R, CheckfuConfigError>,
@@ -572,24 +579,129 @@ export class EventStreamPromise<T> implements Promise<EventStream<T>>, AsyncIter
 		onfulfilled?: ((value: EventStream<T>) => TResult1 | PromiseLike<TResult1>) | null,
 		onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
 	): Promise<TResult1 | TResult2> {
-		return this.#promise.then(onfulfilled, onrejected)
+		return this.#observeOpening(this.#promise.then(onfulfilled, onrejected))
 	}
 
 	catch<TResult = never>(
 		onrejected?: ((reason: unknown) => TResult | PromiseLike<TResult>) | null,
 	): Promise<EventStream<T> | TResult> {
-		return this.#promise.catch(onrejected)
+		return this.#observeOpening(this.#promise.catch(onrejected))
 	}
 
 	finally(onfinally?: (() => void) | null): Promise<EventStream<T>> {
-		return this.#promise.finally(onfinally)
+		return this.#observeOpening(this.#promise.finally(onfinally))
 	}
 
-	async *[Symbol.asyncIterator](): AsyncGenerator<T, void, undefined> {
-		const stream = await this.#promise
-		for await (const event of stream) {
-			yield event
+	#observeOpening<Value>(observed: Promise<Value>): Promise<Value> {
+		const opening = openingStreams.get(this.#promise)
+		if (opening?.cancel !== undefined && opening.owner === undefined) {
+			opening.owner = awaitedStreamOwner
+			opening.delivering = true
+			return observed.finally(() => {
+				opening.delivering = false
+			})
 		}
+		return observed
+	}
+
+	[Symbol.asyncIterator](): AsyncGenerator<T, void, undefined> {
+		const owner = Symbol()
+		const leftOpening = Promise.withResolvers<undefined>()
+		let claim: Promise<AsyncIterator<T, undefined> | undefined> | undefined
+		let claimed: AsyncIterator<T, undefined> | undefined
+		let leftBeforeClaim = false
+		let stopped = false
+		let closing: Promise<void> | undefined
+		const claimStream = (stream: EventStream<T>): AsyncIterator<T, undefined> | undefined => {
+			if (!leftBeforeClaim) {
+				claimed = stream[Symbol.asyncIterator]()
+			}
+			return claimed
+		}
+		const source = (closeOnly = false) => {
+			if (claim !== undefined) {
+				return claim
+			}
+			const opening = openingStreams.get(this.#promise)
+			if (opening?.cancel !== undefined) {
+				opening.owner ??= owner
+			}
+			// Let an earlier Promise observer finish its same-turn continuation before claiming.
+			claim =
+				opening?.owner === awaitedStreamOwner
+					? this.#promise.then(async (stream) => {
+							await new Promise<void>((resume) => {
+								setTimeout(resume, 0)
+							})
+							return closeOnly && opening.delivering === true ? undefined : claimStream(stream)
+						})
+					: this.#promise.then(claimStream)
+			return claim
+		}
+		const iterator = (async function* (): AsyncGenerator<T, void, undefined> {
+			try {
+				const stream = await Promise.race([source(), leftOpening.promise])
+				if (stream === undefined) {
+					return
+				}
+				while (!stopped) {
+					const step = await stream.next()
+					if (stopped || step.done) {
+						return
+					}
+					yield step.value
+				}
+			} catch (error) {
+				if (!stopped) {
+					throw error
+				}
+			} finally {
+				stopped = true
+			}
+		})()
+
+		const stopWaiting = (): void => {
+			leftBeforeClaim = true
+			leftOpening.resolve(undefined)
+		}
+		const stop = async (): Promise<void> => {
+			if (closing !== undefined || stopped) {
+				return closing
+			}
+			stopped = true
+			const opening = openingStreams.get(this.#promise)
+			if (opening?.cancel !== undefined) {
+				opening.owner ??= owner
+				if (opening.owner === owner) {
+					void this.#promise.catch(() => undefined)
+					closing = opening.cancel()
+				} else {
+					stopWaiting()
+				}
+			} else if (opening !== undefined || claimed !== undefined) {
+				closing = source(true).then(
+					async (stream) => {
+						await stream?.return?.()
+					},
+					() => undefined,
+				)
+			} else {
+				stopWaiting()
+			}
+			return closing
+		}
+		// Closing the source wakes a pending read before the generator processes its return.
+		const complete = iterator.return.bind(iterator)
+		iterator.return = async (value) => {
+			await stop()
+			return complete(value)
+		}
+		iterator.throw = async (error: unknown) => {
+			await stop().catch(() => undefined)
+			await complete(undefined)
+			throw error
+		}
+		return iterator
 	}
 
 	get [Symbol.toStringTag](): string {
@@ -686,6 +798,13 @@ export const executeSseStreamPromise = <Event>(
 		effectStreamOpts: AnySessionEventsStreamOptions,
 	) => Stream.Stream<Event, CheckfuSdkError>,
 ): EventStreamPromise<IsoDateTimes<Event>> => {
+	let cancelledBeforeStart = false
+	const opening: StreamOpening = {
+		cancel: () => {
+			cancelledBeforeStart = true
+			return Promise.resolve()
+		},
+	}
 	const promise = (async (): Promise<EventStream<IsoDateTimes<Event>>> => {
 		const externalSignal = streamOptions?.signal
 		const disposal = runtimeDisposal.get(runtime)
@@ -707,6 +826,9 @@ export const executeSseStreamPromise = <Event>(
 		let closedByConsumer = false
 		let interrupted = false
 
+		if (cancelledBeforeStart) {
+			throw eventStreamAborted()
+		}
 		const cleanup = (): void => {
 			externalSignal?.removeEventListener("abort", onExternalAbort)
 			disposal?.removeEventListener("abort", onDispose)
@@ -785,17 +907,6 @@ export const executeSseStreamPromise = <Event>(
 			onExternalAbort()
 		}
 
-		const openExit = await runtime
-			.runPromiseExit(Deferred.await(opened))
-			.catch((error: unknown) => {
-				cleanup()
-				throw error
-			})
-		if (Exit.isFailure(openExit)) {
-			cleanup()
-			unwrapPromiseExit(openExit, controller.signal.aborted)
-		}
-
 		const closeStream = async (): Promise<void> => {
 			if (closedByConsumer || isSignalAborted(disposal)) {
 				return
@@ -805,12 +916,25 @@ export const executeSseStreamPromise = <Event>(
 			cleanup()
 			controller.abort()
 			await runtime.runPromise(
-				Queue.end(queue).pipe(
+				Deferred.fail(opened, eventStreamAborted()).pipe(
+					Effect.andThen(Queue.end(queue)),
 					Effect.andThen(Queue.shutdown(queue)),
 					Effect.andThen(Fiber.interrupt(fiber)),
 					Effect.ignore,
 				),
 			)
+		}
+		opening.cancel = closeStream
+
+		const openExit = await runtime
+			.runPromiseExit(Deferred.await(opened))
+			.catch((error: unknown) => {
+				cleanup()
+				throw error
+			})
+		if (Exit.isFailure(openExit)) {
+			cleanup()
+			unwrapPromiseExit(openExit, controller.signal.aborted)
 		}
 
 		const nextItem = async (): Promise<IteratorResult<IsoDateTimes<Event>, undefined>> => {
@@ -862,7 +986,10 @@ export const executeSseStreamPromise = <Event>(
 		}
 
 		return new EventStream(controller, nextItem, closeStream)
-	})()
+	})().finally(() => {
+		opening.cancel = undefined
+	})
 
+	openingStreams.set(promise, opening)
 	return new EventStreamPromise(promise)
 }
