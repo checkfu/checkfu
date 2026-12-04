@@ -192,6 +192,7 @@ export const SessionOutput = Html.component({
 		problem: Schema.optional(CollectionError),
 		waiting: Schema.Boolean,
 		heading: Schema.optionalKey(Schema.NullOr(Schema.String)),
+		showHistory: Schema.optionalKey(Schema.Boolean),
 	}),
 	model: Schema.Struct({
 		history: Schema.Boolean,
@@ -383,23 +384,30 @@ export const SessionOutput = Html.component({
 							}),
 						)
 			return h.div.attrs(sx(styles.stack)).children(
-				h.div.attrs(sx(styles.toolbar)).children(
-					h.props.heading === null
-						? null
-						: h.h2.attrs(sx(ui.label)).children(h.props.heading ?? "Files"),
-					h.div.attrs(sx(styles.row)).children(
-						Button(h, { variant: "ghost", size: "sm" })
-							.attr("aria-expanded", model.history ? "true" : "false")
-							.on("click", Message.ToggleHistory())
-							.children(model.history ? "Hide output history" : "Output history"),
-						lagging || problem !== undefined
-							? Button(h, { variant: "ghost", size: "sm" })
-									.disabled(waiting)
-									.on("click", Message.Refresh())
-									.children(problem === undefined ? "Refresh files" : "Retry files")
-							: null,
-					),
-				),
+				h.props.heading === null &&
+					h.props.showHistory === false &&
+					!lagging &&
+					problem === undefined
+					? null
+					: h.div.attrs(sx(styles.toolbar)).children(
+							h.props.heading === null
+								? null
+								: h.h2.attrs(sx(ui.label)).children(h.props.heading ?? "Files"),
+							h.div.attrs(sx(styles.row)).children(
+								h.props.showHistory === false
+									? null
+									: Button(h, { variant: "ghost", size: "sm" })
+											.attr("aria-expanded", model.history ? "true" : "false")
+											.on("click", Message.ToggleHistory())
+											.children(model.history ? "Hide output history" : "Output history"),
+								lagging || problem !== undefined
+									? Button(h, { variant: "ghost", size: "sm" })
+											.disabled(waiting)
+											.on("click", Message.Refresh())
+											.children(problem === undefined ? "Refresh files" : "Retry files")
+									: null,
+							),
+						),
 				output === undefined && problem === undefined
 					? h.p.attr("role", "status").children("Loading saved files…")
 					: null,

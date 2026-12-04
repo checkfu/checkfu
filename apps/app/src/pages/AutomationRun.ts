@@ -26,7 +26,7 @@ import { actionLink, CollectionError, collectionError, routeLink } from "../effe
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { signInSearch } from "../return-to.ts"
-import { captureTurnOf } from "../session-capture.ts"
+import { capturesOutputs } from "../session-capture.ts"
 import { sessionPath } from "../session-navigation.ts"
 
 const AutomationRunFiles = Component.lazy("AutomationRunFiles", () =>
@@ -57,7 +57,6 @@ const SessionStatus = Schema.Literals([
 const SessionActivity = Schema.Struct({
 	seq: Schema.Int,
 	status: SessionStatus,
-	captureTurn: Schema.Int,
 	review: Schema.optionalKey(Schema.String),
 	issue: Schema.optionalKey(Schema.Struct({ turn: Schema.Int, reason: Schema.String })),
 })
@@ -97,7 +96,7 @@ const activityOf = (
 ): typeof SessionActivity.Type | undefined => {
 	switch (event?.type) {
 		case "session.status_running":
-			return { seq: event.seq, status: "running", captureTurn: 0 }
+			return { seq: event.seq, status: "running" }
 		case "session.status_idle": {
 			const reason = event.stop_reason.type
 			const review =
@@ -106,15 +105,14 @@ const activityOf = (
 			return {
 				seq: event.seq,
 				status: reason === "requires_action" ? "waiting" : "idle",
-				captureTurn: captureTurnOf(event) ?? 0,
 				...(review === undefined ? {} : { review }),
 				...(issue === null ? {} : { issue: { turn: event.turn, reason: issue } }),
 			}
 		}
 		case "session.status_terminated":
-			return { seq: event.seq, status: "terminated", captureTurn: 0 }
+			return { seq: event.seq, status: "terminated" }
 		case "session.archived":
-			return { seq: event.seq, status: "archived", captureTurn: 0 }
+			return { seq: event.seq, status: "archived" }
 		default:
 			return undefined
 	}
@@ -213,7 +211,7 @@ class ReadRunSessionStatus extends Query.Service<ReadRunSessionStatus>()(
 					},
 					signal,
 				})
-				return activityOf(event) ?? { seq: 0, status: "starting", captureTurn: 0 }
+				return activityOf(event) ?? { seq: 0, status: "starting" }
 			},
 			catch: collectionError,
 		}),
@@ -527,7 +525,7 @@ export const AutomationRun = Html.component({
 									? null
 									: h.details
 											.attrs({
-												"aria-label": "Saved session files",
+												"aria-label": "Saved run files",
 												open: filesOpen ? "" : undefined,
 												...sx(styles.files),
 											})
@@ -541,7 +539,7 @@ export const AutomationRun = Html.component({
 																key: run.session_id,
 																props: {
 																	sessionId: run.session_id,
-																	turn: activity?.captureTurn ?? 0,
+																	expectCapture: capturesOutputs(run.first_turn?.stop_reason),
 																},
 																fallback: () =>
 																	h.p.attr("role", "status").children("Loading saved files…"),
