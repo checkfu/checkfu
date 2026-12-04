@@ -48,7 +48,8 @@ const controls = ({ send, evaluate }: Tab) => {
 		)
 	const text = (value: string) =>
 		until(
-			() => evaluate<boolean>(`document.body.innerText.includes(${JSON.stringify(value)})`),
+			() =>
+				evaluate<boolean>(`document.body?.innerText.includes(${JSON.stringify(value)}) === true`),
 			value,
 			35_000,
 		)
