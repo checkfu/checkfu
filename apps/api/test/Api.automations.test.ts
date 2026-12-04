@@ -3050,6 +3050,119 @@ it(
 )
 
 it(
+	"reads a new agent visit's reply separately from the previous visit's revision",
+	{ timeout: 60_000 },
+	() => {
+		const judged: Array<string> = []
+		const judge: typeof fetch = async (input, init) => {
+			const { state } = Schema.decodeUnknownSync(Schema.Struct({ state: Schema.String }))(
+				await new Request(input, init).json(),
+			)
+			judged.push(state)
+			return Response.json({
+				answers: { ready: { type: "noul", noul: judged.length === 1 ? 0.05 : 0.97 } },
+				usage: { input_tokens: 10 },
+			})
+		}
+		let replies = 0
+		return run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const { agentId, environmentId } = yield* prerequisites(apiFetch)
+					const graph = {
+						start: "draft",
+						nodes: {
+							draft: {
+								type: "agent",
+								criteria: {
+									checks: [{ name: "ready", ask: "Is this draft ready?" }],
+									max_attempts: 2,
+								},
+								then: { done: "check", error: null, needs_action: null, not_met: null },
+							},
+							check: {
+								type: "if",
+								cases: [
+									{
+										when: {
+											all: [
+												{
+													value: "{{nodes.draft.output.text}}",
+													op: "equals",
+													to: "First visit revised",
+												},
+											],
+										},
+										then: "draft",
+									},
+								],
+								else: "finish",
+								repeat: { exit: "case_1", max_attempts: 2, exhausted: "finish" },
+							},
+							finish: { type: "end", result: "{{nodes.draft.output.text}}" },
+						},
+					} satisfies AutomationGraph
+					const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						...graph,
+						name: "Repeat a reviewed agent",
+						agent: agentId,
+						environment_id: environmentId,
+						initial_events: message("Write a draft."),
+					})
+					expect(saved.status, JSON.stringify(saved.body)).toBe(201)
+					const queued = yield* call<RunBody>(
+						apiFetch,
+						"POST",
+						`/v1/automations/${saved.body.id}/run`,
+					)
+					expect(queued.status).toBe(201)
+					const finished = yield* readSettledRun(
+						call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${queued.body.id}`),
+					)
+					expect(finished.body, JSON.stringify({ judged, run: finished.body })).toMatchObject({
+						status: "succeeded",
+						result: "Second visit reply",
+						steps: [
+							{
+								node: "draft",
+								exit: "done",
+								output: { text: "First visit revised" },
+								criteria: [{ attempt: 1 }, { attempt: 2 }],
+							},
+							{ node: "check", exit: "case_1", repeat: { attempt: 1, exhausted: false } },
+							{
+								node: "draft",
+								visit: 2,
+								exit: "done",
+								output: { text: "Second visit reply" },
+								criteria: [{ attempt: 1 }],
+							},
+							{ node: "check", visit: 2, exit: "else" },
+							{ node: "finish" },
+						],
+					})
+					expect(judged).toEqual(["First draft", "First visit revised", "Second visit reply"])
+				}),
+			undefined,
+			judge,
+			undefined,
+			undefined,
+			{
+				respond: async (model, context) => {
+					replies += 1
+					const output = extractLastUserText(context).startsWith("Revise your previous reply")
+						? "First visit revised"
+						: replies === 1
+							? "First draft"
+							: "Second visit reply"
+					return makeAssistantReply(model, null, output, 4, 2)
+				},
+			},
+		)
+	},
+)
+
+it(
 	"does not reuse the first turn's reply when an agent revision needs a tool result",
 	{ timeout: 60_000 },
 	() =>

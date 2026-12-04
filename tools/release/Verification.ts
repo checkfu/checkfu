@@ -919,6 +919,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Native Workerd forwards the request through the credential-owning Worker to a controlled TypeSafe endpoint. HTTP run receipts and the provider trace verify the selected input, output and refusal.",
 	},
 	{
+		id: "workflow-agent-repeat-restart",
+		feature: "automation-workflow",
+		group: "workflow-workerd",
+		file: suite.workflowJudgment,
+		promise: "Use a fresh agent reply on a repeated workflow step after a Worker crash",
+		surfaces: ["api"],
+		boundary:
+			"Native Workerd restarts at the approval between agent visits. Independent model and judge endpoints supply distinct replies, and HTTP run receipts confirm the second Session, exact reply and exit.",
+	},
+	{
 		id: "workflow-worker-retiring-classes",
 		feature: "automation-workflow",
 		group: "workflow-workerd",

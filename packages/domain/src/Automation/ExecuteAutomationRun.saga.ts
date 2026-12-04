@@ -409,12 +409,11 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 		})
 		const waitForAgentTurn = Effect.fn(function* (
 			key: string,
-			id: string,
+			label: string,
 			session_id: SessionId,
 			turn: number,
 			timeoutSeconds: number,
 		) {
-			const label = turn === 1 ? id : `${id}/${turn}`
 			const signal = automationAgentSignal(session_id, turn)
 			const timeout = Effect.gen(function* () {
 				yield* DurableClock.sleep({
@@ -489,7 +488,16 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			let turn = 1
 			let attempt = 1
 			for (;;) {
-				const reply = yield* waitForAgentTurn(key, activity, session_id, turn, node.timeout ?? 3600)
+				// A repeated visit includes a turn suffix even on its first turn, so
+				// it cannot reuse an earlier visit's revision outcome.
+				const turnActivity = visit === 1 && turn === 1 ? activity : `${activity}/${turn}`
+				const reply = yield* waitForAgentTurn(
+					key,
+					turnActivity,
+					session_id,
+					turn,
+					node.timeout ?? 3600,
+				)
 				if (reply.exit !== "done" || criteria === undefined) {
 					return {
 						...reply,
