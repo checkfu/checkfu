@@ -22,6 +22,15 @@ const expected = {
 	],
 	credentialAccess: ["harness", "ended"],
 	previewMcpTools: ["app", { status: "unavailable" }],
+	previewOpenApi: [
+		"app",
+		{
+			ok: false,
+			status: 400,
+			message:
+				"Enter a valid toolset name and an OpenAPI JSON document or public HTTPS document URL.",
+		},
+	],
 	resolveArtifactVersion: ["content", null],
 	resolvePublication: ["content", null],
 	artifactData: ["content", { status: 404, body: '{"error":{"message":"Not found."}}' }],

@@ -49,7 +49,7 @@ const OpenApiImport = {
 	default_config: OpenApiToolset.fields.default_config,
 	configs: OpenApiToolset.fields.configs,
 }
-const OpenApiInput = Schema.Union([
+export const OpenApiInput = Schema.Union([
 	Schema.Struct({
 		...OpenApiToolset.fields,
 		operations: Schema.Array(
