@@ -172,14 +172,15 @@ export const executePlan = (
 			pending,
 		} of plan.resources) {
 			const file = row.file
-			for (const reference of source.references) {
-				const dependency = applied.get(reference.target)
+			const targets = new Set(source.references.map(({ target }) => target))
+			for (const target of targets) {
+				const dependency = applied.get(target)
 				if (dependency === undefined) {
-					return yield* usageError(`${file}: no applied ID for ${reference.target}.`)
+					return yield* usageError(`${file}: no applied ID for ${target}.`)
 				}
-				if ((yield* verifyUnchanged(reference.target, dependency.resource)) === null) {
+				if ((yield* verifyUnchanged(target, dependency.resource)) === null) {
 					return yield* usageError(
-						`${reference.target}: the dependency was archived or deleted after planning. Run apply again.`,
+						`${target}: the dependency was archived or deleted after planning. Run apply again.`,
 					)
 				}
 			}

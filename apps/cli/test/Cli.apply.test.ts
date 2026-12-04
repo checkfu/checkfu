@@ -229,11 +229,22 @@ describe("YAML projects", () => {
 					expect(JSON.parse(readback.stdout)).toMatchObject({
 						nodes: { review: { agent: { ...pin, version: 2 } }, confirm: { agent: pin } },
 					})
-					expect(
-						plan(yield* cli.run([...apply, "--dry-run"], options)).every(
-							({ action }) => action === "unchanged",
-						),
-					).toBe(true)
+					let reviewerReads = 0
+					const settled = yield* cli.run([...apply, "--yes"], {
+						...options,
+						interceptFetch: (next, request) => {
+							if (
+								request.method === "GET" &&
+								new URL(request.url).pathname === `/v1/agents/${reviewerId}`
+							) {
+								reviewerReads += 1
+							}
+							return next(request)
+						},
+					})
+					expect(plan(settled).every(({ action }) => action === "unchanged")).toBe(true)
+					// Apply reads the Agent when planning and rechecks it once before using it.
+					expect(reviewerReads).toBe(2)
 				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
 			),
 		)
