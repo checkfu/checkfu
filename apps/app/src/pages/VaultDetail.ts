@@ -10,7 +10,8 @@ import { Schema, Stream } from "effect"
 import { routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
-import { ConfirmVaultAction, ReceiptNotice, styles } from "../effect-ui/VaultControls.ts"
+import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
+import { ReceiptNotice, styles } from "../effect-ui/VaultControls.ts"
 import { VaultCredentialActions } from "../effect-ui/VaultCredentialActions.ts"
 import { VaultCredentialForm } from "../effect-ui/VaultCredentialForm.ts"
 import {
@@ -428,7 +429,7 @@ export const VaultDetail = Html.component({
 					],
 				}),
 				confirming
-					? ConfirmVaultAction(h, {
+					? ConfirmAction(h, {
 							id: "vault-delete-description",
 							label: "Delete vault",
 							description:

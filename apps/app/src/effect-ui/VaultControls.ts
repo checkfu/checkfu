@@ -2,10 +2,8 @@ import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
-import { Component, Mount } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
-import { Effect } from "effect"
 import type { Receipt } from "./VaultData.ts"
 
 export const styles = stylex.create({
@@ -33,53 +31,6 @@ export const styles = stylex.create({
 	notice: { maxWidth: "42rem", display: "flex", flexDirection: "column", gap: space.md },
 	standalone: { alignSelf: "flex-start" },
 })
-
-const FocusCancel = Mount.make("FocusVaultCancel", {}, (button: HTMLButtonElement) =>
-	Effect.sync(() => {
-		button.focus()
-		return Component.noop
-	}),
-)
-
-export const ConfirmVaultAction = <M>(
-	h: Html.H<M>,
-	options: {
-		id: string
-		label: string
-		description: string
-		pending: boolean
-		confirm: M
-		cancel: M
-	},
-) =>
-	Callout(h, "info", [
-		h.div
-			.attrs(sx(styles.notice))
-			.on(
-				"keydown",
-				({ key, composing }) =>
-					key === "Escape" && !composing && !options.pending ? options.cancel : undefined,
-				{ preventDefault: true },
-			)
-			.children(
-				h.p.attr("id", options.id).children(options.description),
-				h.div
-					.attrs(sx(styles.actions))
-					.children(
-						Button(h, { variant: "destructive", size: "sm" })
-							.attr("aria-describedby", options.id)
-							.disabled(options.pending)
-							.on("click", options.confirm)
-							.children(options.label),
-						Button(h, { variant: "ghost", size: "sm" })
-							.attr("aria-describedby", options.id)
-							.disabled(options.pending)
-							.on("click", options.cancel)
-							.onMount(FocusCancel())
-							.children("Cancel"),
-					),
-			),
-	]).attrs({ role: "group", "aria-labelledby": options.id })
 
 export const ReceiptNotice = <M>(h: Html.H<M>, receipt: Receipt, checking: boolean, check: M) =>
 	Callout(h, "info", [
