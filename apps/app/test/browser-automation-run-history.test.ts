@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { Checkfu } from "@checkfu/sdk"
+import { AutomationId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
 import { startToolPauseFixture, toolPauseExample } from "../../api/test/workerd/ToolPauseFixture.ts"
@@ -376,15 +377,46 @@ it.skipIf(!required && !chrome)(
 						expect(newest.status).toBe("started")
 
 						const historyPath = `/automations/${automation.id}`
-						const runSearch = (status?: string) => (status === undefined ? "" : `?runs=${status}`)
-						const runPath = (run: number, status?: string) =>
-							`${historyPath}/runs/${run}${runSearch(status)}`
-						const sessionPath = (session: string | null, run: number, status?: string) =>
-							`/sessions/${session}?from=${encodeURIComponent(runPath(run, status))}`
+						const { currentPage, olderCursor } = await until(async () => {
+							const currentPage = await owner.automationRuns.list({
+								automation_id: AutomationId.make(automation.id),
+								has_error: false,
+								limit: 1,
+							})
+							const olderCursor = currentPage.next_page
+							return currentPage.data[0]?.run === newest.run && olderCursor !== null
+								? { currentPage, olderCursor }
+								: undefined
+						}, "the SDK to read both started runs")
+						expect((await currentPage.getNextPage()).data.map(({ run }) => run)).toEqual([
+							first.run,
+						])
+						const runSearch = (status?: string, page?: string) => {
+							const search = new URLSearchParams()
+							if (status !== undefined) {
+								search.set("runs", status)
+							}
+							if (page !== undefined) {
+								search.set("page", page)
+							}
+							return search.size === 0 ? "" : `?${search}`
+						}
+						const runPath = (run: number, status?: string, page?: string) =>
+							`${historyPath}/runs/${run}${runSearch(status, page)}`
+						const sessionPath = (
+							session: string | null,
+							run: number,
+							status?: string,
+							page?: string,
+						) => `/sessions/${session}?from=${encodeURIComponent(runPath(run, status, page))}`
+						const olderRunPath = runPath(first.run, "started", olderCursor)
+						const olderHistoryPath = historyPath + runSearch("started", olderCursor)
+						const olderSession = sessionPath(first.session_id, first.run, "started", olderCursor)
 						const endpoint = `/v1${historyPath}`
 						let accepted: { readonly run: number; readonly session_id: string } | undefined
 						const runKeys: Array<string | null> = []
 						let detailLookups = 0
+						let olderPageReads = 0
 						let publishNewRun = false
 						const dashboardFetch: typeof fetch = async (input, init) => {
 							const request = new Request(input, init)
@@ -423,6 +455,11 @@ it.skipIf(!required && !chrome)(
 								request.method === "GET" &&
 								(url.pathname === "/v1/automation_runs" || url.pathname === endpoint + "/runs")
 							) {
+								if (url.searchParams.get("page") === olderCursor) {
+									expect(url.pathname).toBe("/v1/automation_runs")
+									expect(url.searchParams.get("has_error")).toBe("false")
+									olderPageReads++
+								}
 								url.searchParams.set("limit", "1")
 								const response = await apiFetch(new Request(url, request))
 								if (accepted !== undefined && !publishNewRun) {
@@ -567,11 +604,8 @@ it.skipIf(!required && !chrome)(
 								await click("Older runs")
 								expect(
 									(await seeRuns(newest.run, first.run)).map(({ session }) => session),
-								).toEqual([
-									sessionPath(newest.session_id, newest.run, "started"),
-									sessionPath(first.session_id, first.run, "started"),
-								])
-								await clickLink(runPath(first.run, "started"))
+								).toEqual([sessionPath(newest.session_id, newest.run, "started"), olderSession])
+								await clickLink(olderRunPath)
 								await openRun(first.run)
 								await until(
 									() =>
@@ -589,7 +623,6 @@ it.skipIf(!required && !chrome)(
 										`document.querySelector('[aria-label="Run details"] time').dateTime`,
 									),
 								).toBe(first.created_at)
-								const olderSession = sessionPath(first.session_id, first.run, "started")
 								await clickLink(olderSession)
 								await until(
 									() =>
@@ -598,10 +631,21 @@ it.skipIf(!required && !chrome)(
 									"the selected older run's Session",
 								)
 								await send("Page.navigate", { url: origin + olderSession })
-								await clickLink(runPath(first.run, "started"))
+								await clickLink(olderRunPath)
 								await openRun(first.run)
+								await clickLink(olderHistoryPath)
+								await seeFilter("started", olderHistoryPath)
+								expect(await seeRuns(first.run)).toMatchObject([{ session: olderSession }])
+								const readsBeforeRefresh = olderPageReads
+								await click("Refresh runs")
+								await until(
+									() => olderPageReads > readsBeforeRefresh,
+									"the older run page to refresh",
+								)
+								await seeRuns(first.run)
 								await clickLink(historyPath + runSearch("started"))
 								await seeFilter("started", historyPath + runSearch("started"))
+								await seeRuns(newest.run)
 								await send("Page.navigate", {
 									url: `${origin}/automations/${other.id}/runs/${newest.run}`,
 								})
