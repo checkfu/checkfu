@@ -127,6 +127,12 @@ const emptyAnswer: Answer = {
 }
 const answerOf = (answers: Readonly<Record<string, Answer>>, id: string) =>
 	Object.hasOwn(answers, id) ? (answers[id] ?? emptyAnswer) : emptyAnswer
+const draftedAnswer = (answers: Readonly<Record<string, Answer>>) =>
+	Object.entries(answers).find(
+		([, answer]) =>
+			answer.state !== "locked" &&
+			(answer.draft !== "" || answer.failed || answer.submission !== null),
+	)?.[0]
 
 const Message = UiSchema.TaggedEnum({
 	Navigate: { href: Schema.String },
@@ -178,6 +184,7 @@ const Model = Schema.Struct({
 	inspectedTurn: Schema.optionalKey(Schema.NullOr(Schema.Int)),
 	draft: Schema.String,
 	signInRequired: Schema.Boolean,
+	restoredAnswer: Schema.NullOr(Schema.String),
 	sending: Schema.Boolean,
 	interrupting: Schema.Boolean,
 	archive: Schema.Literals(["idle", "review", "pending", "accepted"]),
@@ -249,6 +256,7 @@ export const SessionDetail = Html.component({
 			selectedMatch: null,
 			draft: "",
 			signInRequired: false,
+			restoredAnswer: null,
 			sending: false,
 			interrupting: false,
 			archive: "idle" as const,
@@ -305,12 +313,13 @@ export const SessionDetail = Html.component({
 				href: hrefWith("/sign-in", signInSearch(path)),
 				replace: true,
 			})
+			const hasDraft = () => model.draft.trim() !== "" || draftedAnswer(model.answers) !== undefined
 			const requestSignIn = () =>
 				model.signInRequired
 					? model
-					: model.draft.trim() === ""
-						? $.run(redirect)
-						: $.evolve({ signInRequired: true })
+					: hasDraft()
+						? $.evolve({ signInRequired: true })
+						: $.run(redirect)
 			const selectMatch = (search: string, selectedMatch: number | null) => {
 				const next = $.evolve({ search, selectedMatch })
 				return selectedMatch === null ? next : next.run(scrollToMatch(selectedMatch))
@@ -367,13 +376,15 @@ export const SessionDetail = Html.component({
 					const first = firstUnselected(events)
 					return first === undefined ? model : selectMatch(model.search, first.seq)
 				}
-				case "Authenticated":
-					return $.evolve({ signInRequired: false }).run(
-						HtmlCommand.focus(Composer, () => Component.noop),
+				case "Authenticated": {
+					const restoredAnswer = draftedAnswer(model.answers) ?? null
+					return $.evolve({ signInRequired: false, restoredAnswer }).run(
+						...(restoredAnswer === null ? [HtmlCommand.focus(Composer, () => Component.noop)] : []),
 						refresh,
 						RestartSessionHistory.make({ sessionId }),
 						RefreshSessionOutputs.make(),
 					)
+				}
 				case "Live": {
 					const captured = () =>
 						$.evolve({ recovery: model.recovery + 1 }).run(RefreshSessionOutputs.make())
@@ -495,6 +506,7 @@ export const SessionDetail = Html.component({
 					const answer = answerOf(model.answers, id)
 					const call = fold.calls.get(id)
 					if (
+						model.signInRequired ||
 						!open ||
 						!waiting.has(id) ||
 						call === undefined ||
@@ -528,28 +540,38 @@ export const SessionDetail = Html.component({
 				}
 				case "Written": {
 					const { action, outcome } = message.receipt
-					if (outcome._tag === "Refused" && outcome.signedOut) {
-						return action._tag === "Send"
-							? $.evolve({ sending: false, signInRequired: true })
-							: $.run(redirect)
+					const refused = outcome._tag === "Refused"
+					const signedOut = refused && outcome.signedOut
+					if (
+						signedOut &&
+						!model.signInRequired &&
+						action._tag !== "Send" &&
+						action._tag !== "Answer" &&
+						!hasDraft()
+					) {
+						return $.run(redirect)
 					}
-					const error = outcome._tag === "Refused" ? outcome.error : null
+					const error = refused && !signedOut ? outcome.error : null
+					const signInRequired = model.signInRequired || signedOut
 					switch (action._tag) {
 						case "Send":
 							return $.evolve({
+								signInRequired,
 								sending: false,
 								sendError: error,
-								sendKey: error === null ? null : model.sendKey,
-								draft: error === null && action.text === model.draft ? "" : model.draft,
+								sendKey: refused ? model.sendKey : null,
+								draft: !refused && action.text === model.draft ? "" : model.draft,
 							})
 						case "Interrupt":
 							return $.evolve({
+								signInRequired,
 								interrupting: false,
 								interruptError: error,
-								interruptKey: error === null ? null : model.interruptKey,
+								interruptKey: refused ? model.interruptKey : null,
 							})
 						case "Archive":
 							return $.evolve({
+								signInRequired,
 								archive: outcome._tag === "Accepted" ? "accepted" : "idle",
 								archiveError: error,
 							})
@@ -561,6 +583,7 @@ export const SessionDetail = Html.component({
 							const locked =
 								outcome._tag === "Saved" || (outcome._tag === "Refused" && outcome.settled)
 							return $.evolve({
+								signInRequired,
 								answers: {
 									...model.answers,
 									[action.id]: { ...current, state: locked ? "locked" : "editing", error },
@@ -576,7 +599,10 @@ export const SessionDetail = Html.component({
 				return SignIn(h, {
 					props: {
 						embedded: true,
-						description: "Your draft is still here. After signing in, select Send to continue.",
+						description:
+							draftedAnswer(model.answers) === undefined
+								? "Your draft is still here. After signing in, select Send to continue."
+								: "Your tool response is still here. Review it and submit it after signing in.",
 					},
 					onEmit: { Authenticated: () => Message.Authenticated() },
 					fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
@@ -813,7 +839,7 @@ export const SessionDetail = Html.component({
 											selected:
 												model.inspectedTurn === undefined ? (turn ?? null) : model.inspectedTurn,
 											focusSelection: model.inspectedTurn === undefined,
-											focusTool: review,
+											focusTool: model.restoredAnswer ?? review,
 											select: (turn) => Message.InspectTurn({ turn }),
 											loadEarlier: Message.LoadEarlier(),
 											hasEarlier: blocked || hasEarlier,
