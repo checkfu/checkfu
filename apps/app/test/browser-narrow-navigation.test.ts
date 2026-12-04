@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { Checkfu } from "@checkfu/sdk"
 import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
@@ -28,6 +29,14 @@ it.skipIf(!required && !chrome)(
 		await Effect.runPromise(
 			Effect.gen(function* () {
 				const { apiFetch } = yield* makeTestServer
+				const owner = new Checkfu({
+					baseUrl: "https://api.test",
+					apiKey: TEST_API_KEY,
+					fetch: apiFetch,
+				})
+				const vault = yield* Effect.promise(() =>
+					owner.vaults.create({ display_name: "Reading room access" }),
+				)
 				yield* Effect.promise(() =>
 					withDashboard(apiFetch, (origin) =>
 						withChrome(chrome, async (browser) => {
@@ -87,9 +96,11 @@ it.skipIf(!required && !chrome)(
 							await until(
 								() =>
 									evaluate<boolean>(
-										`performance.timeOrigin !== ${originalDocument} && document.querySelector("main h1")?.textContent === "Vaults" && document.querySelector("main")?.textContent.includes("Model provider credentials")`,
+										`performance.timeOrigin !== ${originalDocument} &&
+											document.querySelector("main h1")?.textContent === "Vaults" &&
+											document.querySelector('main a[href="/vaults/${vault.id}"]')?.textContent.trim() === ${JSON.stringify(vault.display_name)}`,
 									),
-								"the signed-in Vaults page in a fresh document",
+								"the saved Vault in the signed-in page of a fresh document",
 							)
 							expect(await evaluate<string>("location.href")).toBe(failedUrl)
 							expect(

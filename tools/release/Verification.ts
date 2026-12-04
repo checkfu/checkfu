@@ -280,7 +280,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Recover the signed-in page after an interrupted route load",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome blocks a route script during signed-in navigation. The recovery control reloads the same Vaults URL into a fresh document and restores the authenticated view without signing in again.",
+			"Chrome blocks a route script during signed-in navigation. The recovery control reloads the same Vaults URL into a fresh document and shows a Vault independently created through the API without signing in again.",
 		notApplicable: "Reloading the dashboard is a browser action.",
 	},
 	{
