@@ -29,6 +29,7 @@ const suite = {
 	browserSessionToolIssues: "apps/app/test/browser-session-tool-issues.test.ts",
 	browserSessionToolPause: "apps/app/test/browser-session-tool-pause.test.ts",
 	browser: "apps/app/test/browser-agent-journey.test.ts",
+	browserAgentReauth: "apps/app/test/browser-agent-reauth.test.ts",
 	browserAuth: "apps/app/test/browser-auth.test.ts",
 	browserNavigation: "apps/app/test/browser-narrow-navigation.test.ts",
 	browserTranscript: "apps/app/test/browser-transcript-search.test.ts",
@@ -1512,7 +1513,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	{
 		id: "browser-agent-save-reauth",
 		group: "browser",
-		file: suite.browser,
+		file: suite.browserAgentReauth,
 		promise: "Recover an Agent save and test after the dashboard session expires",
 		surfaces: ["ui"],
 		boundary:
