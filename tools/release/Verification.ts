@@ -2232,6 +2232,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"Chrome drives the built dashboard and Workerd with a held custom harness stream. Independent HTTP reads verify waiting and resumption, one answer, one saved reply, the full turn duration, and the exact tool input and reply under their separate model requests.",
 	},
+	{
+		id: "browser-tool-response-reauth",
+		group: "browser",
+		file: suite.browserSessionToolPause,
+		promise: "Keep a tool response draft and retry it explicitly after dashboard sign-in",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome clears the dashboard cookie and Workerd refuses the first tool response. Sign-in stays inside the Session and restores the exact response without submitting it. The explicit retry sends the same body and key. Workerd commits one tool response and one reply, independently read over HTTP.",
+		notApplicable: "This covers recovery of an unfinished dashboard response through sign-in",
+	},
 	...(["sdk", "cli"] as const).map((surface): Journey => ({
 		id: `tool-pause-live-reply-${surface}`,
 		feature: "tool-pause-live-reply",

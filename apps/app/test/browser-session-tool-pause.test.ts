@@ -11,7 +11,15 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
 	"resumes a live Session from a custom tool result after reloading the dashboard",
-	{ tags: ["acceptance", "browser-session-tool-pause", "tool-result-ui"], timeout: 420_000 },
+	{
+		tags: [
+			"acceptance",
+			"browser-session-tool-pause",
+			"tool-result-ui",
+			"browser-tool-response-reauth",
+		],
+		timeout: 420_000,
+	},
 	async ({ signal }) => {
 		assert.ok(chrome)
 		const { task, preamble, result, reply, call } = toolPauseExample
@@ -20,10 +28,24 @@ it.skipIf(!required && !chrome)(
 			const session = await fixture.createSession()
 			const quiet = await fixture.createSession()
 			const client = new Checkfu({ baseUrl: fixture.baseUrl, apiKey: TEST_API_KEY })
-			const forward: typeof fetch = (input, init) => {
+			const submissions: Array<{ key: string | null; body: unknown; status: number }> = []
+			const forward: typeof fetch = async (input, init) => {
 				const request = new Request(input, init)
 				const { pathname, search } = new URL(request.url)
-				return fetch(new Request(fixture.baseUrl + pathname + search, request))
+				const upstream = new Request(fixture.baseUrl + pathname + search, request)
+				if (request.method !== "POST" || pathname !== `/v1/sessions/${session.id}/events`) {
+					return fetch(upstream)
+				}
+				const body = (await upstream.clone().json()) as { events: ReadonlyArray<{ type: string }> }
+				const response = await fetch(upstream)
+				if (body.events.some(({ type }) => type === "user.custom_tool_result")) {
+					submissions.push({
+						key: request.headers.get("idempotency-key"),
+						body,
+						status: response.status,
+					})
+				}
+				return response
 			}
 			const events = () => fixture.listAllEvents(session.id)
 			const replies = async () => (await events()).filter(({ type }) => type === "agent.message")
@@ -141,8 +163,54 @@ it.skipIf(!required && !chrome)(
 						expect(await read()).not.toContain(preamble)
 						expect(await read()).not.toContain("Turn 1 ended")
 						await typeInto("Result", result)
+						const path = await evaluate<string>("location.pathname + location.search")
+						const documentStart = await evaluate<number>("performance.timeOrigin")
+						expect(
+							await evaluate<number>(
+								"fetch('/auth/sign-out', { method: 'POST' }).then(response => response.status)",
+							),
+						).toBe(204)
+						await click("Send result")
+						await until(
+							() =>
+								evaluate<boolean>(`location.pathname + location.search === ${JSON.stringify(path)} &&
+							document.querySelector('main h2')?.textContent === 'Sign in to continue' &&
+							document.querySelector('main form')?.textContent.includes('Your tool response is still here.') === true`),
+							"sign-in inside the Session with its tool response draft",
+						)
+						expect(submissions).toHaveLength(1)
+						expect(submissions[0]).toMatchObject({ key: expect.any(String), status: 401 })
+						expect(
+							(await events()).filter(({ type }) => type === "user.custom_tool_result"),
+						).toEqual([])
+						await until(
+							() =>
+								evaluate<boolean>(
+									`document.activeElement?.matches('main input[name="key"]') === true`,
+								),
+							"focus in the inline sign-in form",
+						)
+						await send("Input.insertText", { text: TEST_API_KEY })
+						await click("Sign in")
+						await until(
+							() =>
+								evaluate<boolean>(`(() => {
+								const field = document.querySelector('textarea[aria-label="Result"]');
+								return location.pathname + location.search === ${JSON.stringify(path)} &&
+									field?.value === ${JSON.stringify(result)} &&
+									document.activeElement === field.closest('details')?.querySelector('summary') &&
+									[...field.form.elements].some(button => button.textContent === 'Send result' && !button.disabled);
+							})()`),
+							"the original tool response ready to resubmit after sign-in",
+						)
+						expect(await evaluate<number>("performance.timeOrigin")).toBe(documentStart)
+						expect(submissions).toHaveLength(1)
 						await click("Send result")
 						await see(reply)
+						expect(submissions.map(({ key, body }) => ({ key, body }))).toEqual([
+							{ key: submissions[0]?.key, body: submissions[0]?.body },
+							{ key: submissions[0]?.key, body: submissions[0]?.body },
+						])
 						expect(await replies()).toEqual([])
 						await expect
 							.poll(() => client.sessions.retrieve(session.id), { timeout: 20_000 })
