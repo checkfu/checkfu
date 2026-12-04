@@ -147,6 +147,7 @@ function entry<M>(
 	},
 	answer: (id: string) => AnswerView<M> | undefined,
 	match: TranscriptMatch | undefined,
+	focusTool: string | undefined,
 ): View.Content<M> | null {
 	switch (event.type) {
 		case "system.message":
@@ -226,6 +227,7 @@ function entry<M>(
 				key: String(event.seq),
 				props: {
 					call,
+					focus: edit !== undefined && focusTool === call.id,
 					elapsed: timing.tools.get(call.id) ?? null,
 					answer:
 						edit === undefined
@@ -279,6 +281,7 @@ export function SessionTranscript<M>(
 	inspection?: {
 		readonly selected: number | null
 		readonly focusSelection: boolean
+		readonly focusTool?: string | undefined
 		readonly select: (turn: number) => M
 		readonly loadEarlier: M
 		readonly hasEarlier: boolean
@@ -298,7 +301,15 @@ export function SessionTranscript<M>(
 		}
 	}
 	const rows = events.flatMap((event) => {
-		const row = entry(h, event, calls, timing, answer, match?.seq === event.seq ? match : undefined)
+		const row = entry(
+			h,
+			event,
+			calls,
+			timing,
+			answer,
+			match?.seq === event.seq ? match : undefined,
+			inspection?.focusTool,
+		)
 		const files =
 			savedFiles !== null && event === filesEvent
 				? Button(h, { variant: "outline", size: "sm" })
