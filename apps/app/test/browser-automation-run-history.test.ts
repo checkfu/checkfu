@@ -77,6 +77,41 @@ it.skipIf(!required && !chrome)(
 						}, "the persisted tool call on the exact Session")
 						assert.ok(call.tool_use_id)
 						await showsResult("Needs input")
+						await send("Emulation.setDeviceMetricsOverride", {
+							width: 360,
+							height: 850,
+							deviceScaleFactor: 1,
+							mobile: false,
+						})
+						const runPath = `${path}/runs/${run.run}`
+						await until(
+							() =>
+								evaluate<boolean>(`(() => {
+								const history = document.querySelector('[aria-label="Runs"]');
+								const link = [...history.querySelectorAll('a')].find((entry) =>
+									entry.getAttribute('href') === ${JSON.stringify(runPath)} && entry.getClientRects().length > 0);
+								const row = link?.closest('li, tr');
+								const time = row?.querySelector('time') ?? row?.lastElementChild;
+								if (!time || !row.innerText.includes('Needs input') || !row.innerText.includes('On request')) return false;
+								const session = [...row.querySelectorAll('a')].find((entry) => entry.textContent === 'Open session');
+								if (session?.pathname !== ${JSON.stringify(`/sessions/${session}`)} ||
+									new URL(session.href).searchParams.get('from') !== ${JSON.stringify(runPath)}) return false;
+								const bounds = history.getBoundingClientRect();
+								const range = document.createRange();
+								range.selectNodeContents(time);
+								const stamp = range.getBoundingClientRect();
+								return stamp.width > 0 && stamp.left >= bounds.left && stamp.right <= bounds.right &&
+									document.documentElement.scrollWidth <= innerWidth;
+							})()`),
+							"the run result, trigger and timestamp are visible at phone width",
+						)
+						expect(
+							await evaluate<
+								string | null
+							>(`[...document.querySelectorAll('[aria-label="Runs"] li time')]
+								.find((element) => element.getClientRects().length > 0)?.getAttribute('datetime')`),
+						).toBe(run.created_at)
+						await send("Emulation.clearDeviceMetricsOverride")
 						const sessionLink = await evaluate<string>(`[...${card}.querySelectorAll('a')]
 							.find((link) => link.textContent === 'Open session').getAttribute('href')`)
 						const linkedSession = new URL(sessionLink, origin)
