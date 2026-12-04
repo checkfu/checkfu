@@ -485,6 +485,7 @@ it.skipIf(!required && !chrome)(
 			assert.ok(run.session_id)
 			const session = run.session_id
 			const path = `/automations/${automation.id}/runs/${run.run}`
+			const filteredRun = `${path}?runs=started`
 			const forward: typeof fetch = (input, init) => {
 				const request = new Request(input, init)
 				const { pathname, search } = new URL(request.url)
@@ -504,7 +505,7 @@ it.skipIf(!required && !chrome)(
 								"the live Session status " + text,
 								25_000,
 							)
-						await send("Page.navigate", { url: origin + path })
+						await send("Page.navigate", { url: origin + filteredRun })
 						await enterDashboardKey(browser, WORKERD_API_KEY)
 						await evaluate("document.querySelector('button[type=submit]').click()")
 						await seeStatus("Running")
@@ -575,8 +576,16 @@ it.skipIf(!required && !chrome)(
 								event.type === "session.error" && event.error.retry_status.type === "exhausted",
 						)
 						assert.ok(failure?.type === "session.error")
-						await evaluate(
-							`Array.from(document.querySelectorAll('a')).find((link) => link.textContent === 'Open session').click()`,
+						await until(
+							() =>
+								evaluate<boolean>(`(() => {
+									const link = document.querySelector('[aria-label="Latest turn issue"] a');
+									if (link?.textContent !== 'Turn 2') return false;
+									link.click();
+									return true;
+								})()`),
+							"the link from the Automation issue to the failed turn",
+							5000,
 						)
 						const transcript = `document.querySelector('[aria-label="Session transcript"]')`
 						await until(
@@ -584,6 +593,15 @@ it.skipIf(!required && !chrome)(
 								evaluate<boolean>(`location.pathname === ${JSON.stringify(`/sessions/${session}`)} &&
 								${transcript}?.innerText.includes('Turn 2 failed after retries')`),
 							"the failed turn in the linked Session transcript",
+						)
+						await until(
+							() =>
+								evaluate<boolean>(`(() => {
+									const turn = document.querySelector('[aria-label="Turn 2 activity"]');
+									return new URLSearchParams(location.search).get('turn') === '2' &&
+										turn?.contains(document.activeElement) === true;
+								})()`),
+							"the failed turn activity opened and focused directly",
 						)
 						const detail = `Array.from(${transcript}.querySelectorAll('summary'))
 							.find((summary) => summary.textContent === 'Error details' &&
@@ -599,12 +617,23 @@ it.skipIf(!required && !chrome)(
 								`(${detail}).closest('details[open]')?.querySelector('code').innerText`,
 							),
 						).toBe(failure.error.type)
-						await evaluate(
-							`document.querySelector('button[aria-label="Inspect failed turn 2"]').click()`,
+						await until(
+							() =>
+								evaluate<boolean>(`(() => {
+									const link = Array.from(document.querySelectorAll('main a'))
+										.find((a) => a.getAttribute('href') === ${JSON.stringify(filteredRun)});
+									if (!link || link.textContent !== ${JSON.stringify(`Run #${run.run}`)}) return false;
+									link.click();
+									return true;
+								})()`),
+							"the return link to the filtered Automation run",
 						)
 						await until(
-							() => evaluate<boolean>(`!!document.querySelector('[aria-label="Turn 2 activity"]')`),
-							"activity for the same failed turn",
+							() =>
+								evaluate<boolean>(
+									`location.pathname + location.search === ${JSON.stringify(filteredRun)}`,
+								),
+							"the same Run with the original history filter",
 						)
 					}),
 				WORKERD_API_KEY,
