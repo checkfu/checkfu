@@ -6,7 +6,9 @@ The frozen dependency install applies this patch to the pinned build of `@alchem
 
 The patch also models the shared path-segment check as a nonempty string that excludes slash, backslash, and the two dot segments. Other patterns remain explicitly unread in the proof report. The runtime codec is unchanged.
 
-Remove the patch and its manifest and lockfile entries when the pinned build supports both capabilities. Update the dependency patch guard in the setup action at the same time.
+The patch also keeps each solver answer for the life of the solver, keyed by a SHA-256 of the query text. Identical text is an identical formula, so an unsat answer holds and a stored model still satisfies it. A stored model is parsed again for each query. An unknown answer is not kept, since a timeout can end differently. In the unified Checkfu proof, 62% of about 103,000 queries repeat an earlier query, and they took 55% of the run.
+
+Remove the patch and its manifest and lockfile entries when the pinned build supports all three capabilities. Update the dependency patch guard in the setup action at the same time.
 
 ## Cloudflare Worker export comparison
 
