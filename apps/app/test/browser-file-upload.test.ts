@@ -233,6 +233,7 @@ it.skipIf(!required && !chrome)(
 										),
 									"keyboard focus on the selected File",
 								)
+								expect(await evaluate<string>("document.title")).toBe("Café %_!.csv · Checkfu")
 								const previewPlacement = () =>
 									evaluate<{
 										tableTop: number
@@ -405,6 +406,7 @@ it.skipIf(!required && !chrome)(
 									"Escape to return focus to the original File in the unchanged results",
 									8000,
 								)
+								expect(await evaluate<string>("document.title")).toBe("Files · Checkfu")
 							}),
 						)
 					} finally {

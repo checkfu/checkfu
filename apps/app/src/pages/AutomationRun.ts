@@ -6,7 +6,7 @@ import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import * as stylex from "@stylexjs/stylex"
-import { Command, Component, Query, Subscription, UiSchema } from "@effect/ui"
+import { Command, Component, Head, Query, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Effect, Schema, Stream } from "effect"
 import { apiRequest } from "../api.ts"
@@ -282,6 +282,16 @@ export const AutomationRun = Html.component({
 	},
 })
 	.make({
+		head: ({ queries }) => {
+			const automation = valueOf(queries.automation)
+			const run = valueOf(queries.run)
+			return automation === undefined ||
+				run === undefined ||
+				errorOf(queries.automation)?.signedOut === true ||
+				errorOf(queries.run)?.signedOut === true
+				? []
+				: [Head.title(`${automation.name} · Run #${run.run} · Checkfu`)]
+		},
 		init: () => ({ filesOpen: false, live: null }),
 		subscriptions: ({ queries }) => {
 			const sessionId = valueOf(queries.run)?.session_id ?? undefined

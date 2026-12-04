@@ -7,7 +7,7 @@ import { Button, Callout } from "@checkfu/ui/controls"
 import { timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { Command, Component, UiSchema } from "@effect/ui"
+import { Command, Component, Head, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Effect, Schema } from "effect"
 import { ApiError, checkfu, errorMessage, isAcceptedReceipt, isSignedOut } from "../api.ts"
@@ -219,6 +219,16 @@ export const AgentPage = Html.component({
 	},
 })
 	.make({
+		head: ({ props, queries }) => {
+			const agent = valueOf(queries.agent)
+			return agent === undefined || errorOf(queries.agent)?.signedOut === true
+				? []
+				: [
+						Head.title(
+							`${agent.name}${props.version === undefined ? "" : ` (v${agent.version})`} · Checkfu`,
+						),
+					]
+		},
 		init: ({ props }) => ({
 			editing: props.connection !== undefined && props.version === undefined,
 			examples: false,

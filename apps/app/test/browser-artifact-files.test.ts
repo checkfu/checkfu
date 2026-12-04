@@ -277,9 +277,15 @@ it.skipIf(!required && !chrome)(
 											`the displayed Artifact version ${version}`,
 										)
 									await versionShown("v1")
+									expect(await evaluate<string>("document.title")).toBe(
+										"Reading group notes (v1) · Checkfu",
+									)
 									await contains(`1 file · ${Buffer.byteLength(historicalNotes)} B`)
 									await click("Latest (v2)")
 									await versionShown("v2")
+									expect(await evaluate<string>("document.title")).toBe(
+										"Reading group notes (v2) · Checkfu",
+									)
 									await contains(currentNotes)
 									await contains(`2 files · ${Buffer.byteLength(currentNotes + appendix)} B`)
 									await fill("Version", "1")
