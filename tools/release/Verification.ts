@@ -829,6 +829,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"dashboard DOM, production dashboard Worker and HTTP/domain handlers; bounded runtime, not scheduled agent execution",
 	},
 	{
+		id: "browser-automation-default-environment",
+		group: "browser",
+		file: suite.automationPreviewBrowser,
+		promise:
+			"Verify the default Environment before saving a new Automation and preserve the task on retry",
+		surfaces: ["ui"],
+		notApplicable: "The implicit selection and its recovery are dashboard interactions",
+		boundary:
+			"Chrome holds the default Environment's exact read then receives a 503. Create stays disabled with zero writes. Retrying the same Environment lets the original task save exactly once. An independent SDK read verifies the Agent revision, Environment and task.",
+	},
+	{
 		id: "browser-automation-preview",
 		group: "browser",
 		file: suite.automationPreviewBrowser,

@@ -185,6 +185,7 @@ const singleActiveId = (query: WorkspaceListing) => {
 	const active = page.items.filter(({ archived }) => !archived)
 	return active.length === 1 ? active[0]?.id : undefined
 }
+const selectedWorkspaceId = (id: string, listing: WorkspaceListing) => id || singleActiveId(listing)
 const reloadEnvironment = (environmentId: string) =>
 	ReloadWorkspaceItems.make({ kind: "environments", environmentId })
 const workspaceOf = (draft: AutomationDraft): Workspace => ({
@@ -285,14 +286,16 @@ export const AutomationForm = Html.component({
 		environments: { query: ListWorkspaceItems, args: () => ({ kind: "environments" as const }) },
 		environment: {
 			query: GetWorkspaceEnvironment,
-			args: ({ model: { draft } }) =>
-				draft.environmentId === "" ? undefined : { id: draft.environmentId },
+			args: ({ model: { draft }, queries }) => {
+				const id = selectedWorkspaceId(draft.environmentId, queries.environments)
+				return id === undefined ? undefined : { id }
+			},
 			dropPrevious: true,
 		},
 		agent: {
 			query: GetAgent,
 			args: ({ model: { draft, base }, props, queries }) => {
-				const id = draft.agentId || singleActiveId(queries.agents)
+				const id = selectedWorkspaceId(draft.agentId, queries.agents)
 				const pin = draft.agentPin
 				return id === undefined || id === ""
 					? undefined
@@ -482,7 +485,7 @@ export const AutomationForm = Html.component({
 					ReloadWorkspaceItems.make({ kind: "environments" }),
 				),
 			RetryAgent: ($) => {
-				const id = $.model.draft.agentId || singleActiveId($.queries.agents)
+				const id = selectedWorkspaceId($.model.draft.agentId, $.queries.agents)
 				const pin = $.model.draft.agentPin
 				return id === undefined
 					? $.model
@@ -491,7 +494,10 @@ export const AutomationForm = Html.component({
 							...(pin?.id === id ? [RefreshAgent.make({ id, version: pin.version })] : []),
 						)
 			},
-			RetryEnvironment: ($) => $.run(reloadEnvironment($.model.draft.environmentId)),
+			RetryEnvironment: ($) => {
+				const id = selectedWorkspaceId($.model.draft.environmentId, $.queries.environments)
+				return id === undefined ? $.model : $.run(reloadEnvironment(id))
+			},
 			RetryMounts: ($) => $.run(ReloadMountChecks.make(mountArgs($.model.draft.context.resources))),
 			RetryCredentials: ($) =>
 				$.run(
@@ -591,13 +597,14 @@ export const AutomationForm = Html.component({
 					)
 				}
 				const next = $.evolve({ pending: false, error: message, attempt, recovery: null })
+				const environment = previous?.submitted.environmentId
 				return !missing
 					? next
 					: next.run(
 							ReloadMountChecks.make(mountArgs($.model.draft.context.resources)),
 							ReloadWorkspaceItems.make({ kind: "environments" as const }),
 							ReloadWorkspaceItems.make({ kind: "agents" as const }),
-							reloadEnvironment($.model.draft.environmentId),
+							...(environment === undefined ? [] : [reloadEnvironment(environment)]),
 						)
 			},
 			CheckReceipt: ($) =>
@@ -956,7 +963,13 @@ export const AutomationForm = Html.component({
 							h.div.attrs(sx(styles.buttonBar)).children(
 								h.span
 									.attr("role", "status")
-									.children(model.pending && model.receipt === null ? "Saving…" : ""),
+									.children(
+										model.pending && model.receipt === null
+											? "Saving…"
+											: !state.canSubmit && h.queries.environment.waiting
+												? "Checking environment…"
+												: "",
+									),
 								model.review !== null
 									? null
 									: Button(h, { type: "submit" })
@@ -1023,10 +1036,11 @@ function formState(
 	const draft = {
 		...authored,
 		agentId:
-			retry?.submitted.agentId ?? (model.draft.agentId || singleActiveId(queries.agents) || ""),
+			retry?.submitted.agentId ?? selectedWorkspaceId(model.draft.agentId, queries.agents) ?? "",
 		environmentId:
 			retry?.submitted.environmentId ??
-			(model.draft.environmentId || singleActiveId(queries.environments) || ""),
+			selectedWorkspaceId(model.draft.environmentId, queries.environments) ??
+			"",
 	}
 	const workspace = workspaceOf(draft)
 	const mounts = mountStatus(
@@ -1064,11 +1078,10 @@ function formState(
 	const agentActive =
 		agent !== undefined && agent.id === draft.agentId && !queries.agent.waiting && !agentUnavailable
 	const environmentActive =
-		model.draft.environmentId === ""
-			? draft.environmentId !== ""
-			: environment?.archived === false &&
-				!queries.environment.waiting &&
-				errorOf(queries.environment) === undefined
+		environment?.id === draft.environmentId &&
+		!environment.archived &&
+		!queries.environment.waiting &&
+		errorOf(queries.environment) === undefined
 	const canSubmit =
 		!model.pending &&
 		model.recovery === null &&
