@@ -637,7 +637,9 @@ it.skipIf(!required && !chrome)(
 										const card = ${replayCard};
 										const approve = [...(card?.querySelectorAll('button') ?? [])]
 											.find((button) => button.textContent === "Approve" && !button.disabled);
-										if (!approve || document.documentElement.scrollWidth > innerWidth) return false;
+										if (!approve ||
+											document.querySelector('[aria-label="Runs"] table') ||
+											document.documentElement.scrollWidth > innerWidth) return false;
 										approve.click();
 										return true;
 									})()`),
@@ -662,6 +664,7 @@ it.skipIf(!required && !chrome)(
 							await until(
 								() =>
 									evaluate<boolean>(`
+										!document.querySelector('[aria-label="Runs"] li') &&
 										[...document.querySelectorAll('[aria-label="Runs"] tbody tr')].some(row =>
 											row.cells[0]?.textContent === "#${replay.run}" &&
 											row.textContent.includes("Approved: Issue assignment")

@@ -9,7 +9,7 @@ import { color, font, radius, screen, space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
-import { Effect, Schema, Stream } from "effect"
+import { Effect, Queue, Schema, Stream } from "effect"
 import { AUTOMATION_SCOPE_CHANGED } from "../../session-scope.ts"
 import { errorMessage, isAcceptedReceipt, isSignedOut, newIdempotencyKey } from "../api.ts"
 import { firingLabel, messageOf, readSchedulePreset } from "../automation-labels.ts"
@@ -64,9 +64,8 @@ const styles = stylex.create({
 	},
 	panelTitle: { fontWeight: 600, letterSpacing: "-0.015em" },
 	runFilter: { width: "auto", maxWidth: "100%" },
-	runTable: { display: { default: "none", [screen.sm]: "block" } },
 	runCards: {
-		display: { default: "grid", [screen.sm]: "none" },
+		display: "grid",
 		listStyle: "none",
 		margin: 0,
 		padding: 0,
@@ -150,6 +149,7 @@ const Message = UiSchema.TaggedEnum({
 	Link: { href: Schema.String },
 	Retry: {},
 	RefreshRuns: {},
+	RunHistoryLayout: { narrow: Schema.Boolean },
 	PollRequestedRun: {},
 	MoreRuns: {},
 	OpenPath: { id: Schema.String },
@@ -180,6 +180,11 @@ const Message = UiSchema.TaggedEnum({
 	Exported: { error: Schema.NullOr(Schema.String) },
 })
 type Message = typeof Message.Type
+const runHistoryBreakpoint = screen.sm.replace(/^@media /u, "")
+const runHistoryViewport = () =>
+	typeof window === "undefined" || typeof window.matchMedia !== "function"
+		? undefined
+		: window.matchMedia(runHistoryBreakpoint)
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 const runIsInProgress = (status: AutomationRunStatus) => status === "queued" || status === "running"
 const waitStillPending = (follow: typeof RunFollow.Type, run: AutomationRunRow | undefined) =>
@@ -380,6 +385,7 @@ export const Automation = Html.component({
 		runReceipt: Schema.NullOr(RunReceipt),
 		runFollow: Schema.NullOr(RunFollow),
 		openedPaths: Schema.Array(Schema.String),
+		narrowHistory: Schema.Boolean,
 		inputsOpen: Schema.Boolean,
 		replay: Schema.NullOr(Replay),
 	}),
@@ -457,13 +463,33 @@ export const Automation = Html.component({
 			runReceipt: null,
 			runFollow: null,
 			openedPaths: [],
+			narrowHistory: runHistoryViewport()?.matches === false,
 			inputsOpen: false,
 			replay: null,
 		}),
 
 		subscriptions: ({ props, model, queries }) => {
+			const layout = Subscription.make("automation-run-history-layout", props.id, () => {
+				const viewport = runHistoryViewport()
+				if (viewport === undefined) {
+					return Stream.empty
+				}
+				return Stream.callback<Message>((queue) =>
+					Effect.acquireRelease(
+						Effect.sync(() => {
+							const changed = () => {
+								Queue.offerUnsafe(queue, Message.RunHistoryLayout({ narrow: !viewport.matches }))
+							}
+							viewport.addEventListener("change", changed)
+							changed()
+							return changed
+						}),
+						(changed) => Effect.sync(() => viewport.removeEventListener("change", changed)),
+					),
+				)
+			})
 			if (model.edit !== null || errorOf(queries.runs)?.signedOut === true) {
-				return []
+				return [layout]
 			}
 			const rows = valueOf(queries.runs)?.items
 			const filter = readRunHistoryFilter(props.runs)
@@ -492,6 +518,7 @@ export const Automation = Html.component({
 				(waitStillPending(follow, controlled) ||
 					(controlledRow !== undefined && waitStillPending(follow, controlledRow)))
 			return [
+				layout,
 				(watchRequest || watchControl) &&
 					Subscription.make(
 						"automation-run-visibility",
@@ -525,6 +552,7 @@ export const Automation = Html.component({
 		update: {
 			Link: ($, { href }) => $.run(Navigate.make({ href })),
 			Retry: ($) => $.run(ReloadAutomation.make({ id: $.props.id })),
+			RunHistoryLayout: ($, { narrow }) => $.evolve({ narrowHistory: narrow }),
 			RefreshRuns: ($) => {
 				const { runReceipt, runFollow } = $.model
 				return $.run(
@@ -840,14 +868,13 @@ export const Automation = Html.component({
 								),
 						)
 				}
-				const pathDetail = ({ id, steps }: RunRow, layout: "table" | "card") => {
+				const pathDetail = ({ id, steps }: RunRow) => {
 					if (steps === undefined || steps.length === 0) {
 						return null
 					}
-					const openKey = `${id}/${layout}`
 					return h.details.children(
-						h.summary.on("click", Message.OpenPath({ id: openKey })).children("Show path"),
-						model.openedPaths.includes(openKey)
+						h.summary.on("click", Message.OpenPath({ id })).children("Show path"),
+						model.openedPaths.includes(id)
 							? RunPath(h, {
 									props: { automation: automation.id, run: id, steps },
 									fallback: () => h.p.attr("role", "status").children("Loading run path…"),
@@ -901,50 +928,47 @@ export const Automation = Html.component({
 						? runError === undefined
 							? h.p.attr("role", "status").children("Loading runs…")
 							: null
-						: [
-								h.div.attrs(sx(styles.runTable)).children(
-									DataTable(h, {
-										rows: runs.items,
-										rowKey: ({ run }) => String(run),
-										empty,
-										columns: [
-											{ key: "run", heading: "Run", cell: ({ run }) => runLink(run, `#${run}`) },
-											{ key: "trigger", heading: "Trigger", cell: triggerLabel },
-											{ key: "status", heading: "Result", cell: resultBadge },
-											{ key: "session", heading: "Session", cell: sessionControls },
-											{
-												key: "waiting",
-												heading: "Waiting step",
-												cell: (row) => waitingControls(row) ?? "—",
-											},
-											{
-												key: "path",
-												heading: "Path",
-												cell: (row) => pathDetail(row, "table") ?? "—",
-											},
-											{ key: "when", heading: "When", style: ui.muted, cell: when },
-										],
-									}),
-								),
-								runs.items.length === 0
-									? h.p.attrs(sx(styles.runCards, ui.hint)).children(empty)
-									: h.ul.attrs({ role: "list", ...sx(styles.runCards) }).children(
-											runs.items.map((item) =>
-												h.li
-													.key(String(item.run))
-													.attrs(sx(styles.runCard))
-													.children(
-														h.div
-															.attrs(sx(styles.row, styles.runCardHeader))
-															.children(runLink(item.run, `Run #${item.run}`), resultBadge(item)),
-														h.p.attrs(sx(ui.hint)).children(triggerLabel(item), " · ", when(item)),
-														h.div.attrs(sx(ui.body)).children(sessionControls(item)),
-														waitingControls(item),
-														pathDetail(item, "card"),
-													),
-											),
+						: model.narrowHistory
+							? runs.items.length === 0
+								? h.p.attrs(sx(ui.hint)).children(empty)
+								: h.ul.attrs({ role: "list", ...sx(styles.runCards) }).children(
+										runs.items.map((item) =>
+											h.li
+												.key(String(item.run))
+												.attrs(sx(styles.runCard))
+												.children(
+													h.div
+														.attrs(sx(styles.row, styles.runCardHeader))
+														.children(runLink(item.run, `Run #${item.run}`), resultBadge(item)),
+													h.p.attrs(sx(ui.hint)).children(triggerLabel(item), " · ", when(item)),
+													h.div.attrs(sx(ui.body)).children(sessionControls(item)),
+													waitingControls(item),
+													pathDetail(item),
+												),
 										),
-							],
+									)
+							: DataTable(h, {
+									rows: runs.items,
+									rowKey: ({ run }) => String(run),
+									empty,
+									columns: [
+										{ key: "run", heading: "Run", cell: ({ run }) => runLink(run, `#${run}`) },
+										{ key: "trigger", heading: "Trigger", cell: triggerLabel },
+										{ key: "status", heading: "Result", cell: resultBadge },
+										{ key: "session", heading: "Session", cell: sessionControls },
+										{
+											key: "waiting",
+											heading: "Waiting step",
+											cell: (row) => waitingControls(row) ?? "—",
+										},
+										{
+											key: "path",
+											heading: "Path",
+											cell: (row) => pathDetail(row) ?? "—",
+										},
+										{ key: "when", heading: "When", style: ui.muted, cell: when },
+									],
+								}),
 					runs?.more._tag === "Failed" ? Callout(h, "error", [runs.more.error.message]) : null,
 					runs === undefined || runs.more._tag === "End"
 						? null
