@@ -455,7 +455,9 @@ it.skipIf(!required && !chrome)(
 							const visible = (text: string) =>
 								until(
 									() =>
-										evaluate<boolean>(`document.body.innerText.includes(${JSON.stringify(text)})`),
+										evaluate<boolean>(
+											`document.querySelector("main")?.innerText.includes(${JSON.stringify(text)}) === true`,
+										),
 									text,
 								)
 							const sendTask = async (prompt: string, turn: number) => {
