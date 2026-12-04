@@ -1359,7 +1359,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["cli", "sdk"],
 		notApplicable: "The CLI and SDK are the installable packages covered by this journey",
 		boundary:
-			"installed candidate tarballs; production HTTP/domain; bounded echo runtime, not agent execution",
+			"Installed candidate tarballs over production HTTP and a bounded echo runtime. The server independently sees the directly iterated SDK event stream close with a read pending, while the same client can still read its Session.",
 	},
 	{
 		id: "installed-download-caps",
