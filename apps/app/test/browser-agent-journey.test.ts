@@ -342,6 +342,42 @@ it.skipIf(!required && !chrome)(
 									expect((await owner.sessions.list()).data).toEqual([])
 
 									await fill("#session-task", task)
+									await send("Emulation.setDeviceMetricsOverride", {
+										width: 390,
+										height: 844,
+										deviceScaleFactor: 1,
+										mobile: false,
+									})
+									const revisionPath = `/agents/${id}?version=2`
+									await until(
+										() =>
+											evaluate<boolean>(`(() => {
+												const link = Array.from(document.querySelectorAll("main a[target='_blank']"))
+													.find(node => node.getAttribute("href") === ${JSON.stringify(revisionPath)}
+														&& node.textContent.trim() === ${JSON.stringify(`${name} v2`)});
+												if (!link) return false;
+												const task = document.querySelector('#session-task');
+												if (link.getBoundingClientRect().bottom > task.getBoundingClientRect().top) return false;
+												link.click(); return true;
+											})()`),
+										"the exact saved Agent revision link above the task",
+										5000,
+									)
+									const revision = await browser.waitForTab(origin + revisionPath)
+									await until(
+										() =>
+											revision.evaluate<boolean>(`document.querySelector('h1')?.textContent.trim() === ${JSON.stringify(name)}
+												&& document.querySelector('main')?.innerText.includes(${JSON.stringify(revised)})
+												&& window.opener === null`),
+										"the exact saved instructions in a separate tab",
+									)
+									expect(
+										await evaluate<string>("document.querySelector('#session-task').value"),
+									).toBe(task)
+									expect(
+										await evaluate<number>("document.documentElement.scrollWidth"),
+									).toBeLessThanOrEqual(390)
+									expect((await owner.sessions.list()).data).toEqual([])
 									await click("Start session")
 									const sessionId = await until(
 										() =>
