@@ -836,7 +836,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		notApplicable: "The dashboard previews unsaved firings and updates visible run history",
 		boundary:
-			"At phone width, Chrome can enter the task and choose a trigger with the keyboard before reaching workspace setup. It refreshes to named resources created separately without losing the draft. It chooses a time zone by city with the keyboard, verifies firing times across a clock change, and clears the preview on invalid input. Independent HTTP reads verify the saved schedule, selected workspace, preserved task, and linked Session.",
+			"At phone width, Chrome enters the task and chooses a trigger with the keyboard before reaching workspace setup. It refreshes to newly created resources without losing the draft, verifies firing times across a clock change, and clears the preview on invalid input. When editing, the Agent picker names the saved revision before and after loading a later page containing the current revision. Independent HTTP reads verify the preserved Agent revision, edited Environment, saved schedule, preserved task, and linked Session.",
 	},
 	{
 		id: "browser-automation-input-names",
