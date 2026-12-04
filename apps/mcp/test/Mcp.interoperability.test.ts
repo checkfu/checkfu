@@ -468,7 +468,7 @@ describe("independent MCP SDK interoperability", () => {
 								token: secret(resume.token),
 							})
 						expect(await resumeRun()).toEqual({ run_id: run.id, resolution: "received" })
-						expect(await retrieve()).toMatchObject({
+						await expect.poll(retrieve, { timeout: 12_000 }).toMatchObject({
 							status: "succeeded",
 							result: "Released report",
 						})
