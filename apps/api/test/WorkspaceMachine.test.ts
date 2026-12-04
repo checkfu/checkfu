@@ -376,24 +376,30 @@ describe("machine setup", () => {
 	})
 
 	it("tells the agent when setup failed, and still runs the command", async () => {
-		const { machine, state } = makeMachine(undefined, { setup: () => SETUP })
+		const { machine, state, again } = makeMachine(undefined, { setup: () => SETUP })
+		const lastOutput = "x".repeat(1995) + "last"
 		state.answer = () => {
 			const last = state.commands.at(-1) ?? []
 			return Promise.resolve(
 				isSetup(last)
 					? {
 							exitCode: 1,
-							stdout:
-								"checkfu-setup-step npm\nnpm ERR! 404 @scope/cli\n\ncheckfu-setup-failed npm 1\n",
+							stdout: `checkfu-setup-step npm\n🧪${lastOutput}\ncheckfu-setup-failed npm 1\n`,
 							stderr: "",
 						}
-					: ok,
+					: { ...ok, stdout: "command ran\n" },
 			)
 		}
-		const result = await run(machine, ["gh", "--version"])
-		expect(textOf(result)).toContain("setup failed at the npm packages")
-		expect(textOf(result)).toContain("npm ERR! 404 @scope/cli")
+		await machine.setUp(undefined)
+		const result = await run(again(), ["gh", "--version"])
+		const received = textOf(result)
+		expect(received).toContain("setup failed at the npm packages")
+		expect(received).toContain(`last output:]\n${lastOutput}\ncommand ran`)
+		expect(received.isWellFormed()).toBe(true)
+		expect(result.isError).toBe(false)
 		expect(state.commands.at(-1)?.slice(-2)).toEqual(["gh", "--version"])
+		expect(textOf(await run(again(), ["true"]))).toBe("command ran")
+		expect(state.commands.filter(isSetup)).toHaveLength(1)
 	})
 
 	it("runs an interrupted setup again on the next command, and not again once one completed", async () => {

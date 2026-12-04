@@ -199,6 +199,46 @@ describe("the setup command", () => {
 		expect(setupNotice({ ok: false, step: "npm", tail: "x" })).toContain(
 			"failed at the npm packages",
 		)
+		expect(
+			readSetupResult({ exitCode: 2, stdout: "checkfu-setup-failed script 2\n", stderr: "" }, 0),
+		).toEqual({ ok: false, step: "script", tail: "Exit code 2." })
+	})
+
+	it.each([
+		{ trailing: 1998, keepEmoji: true },
+		{ trailing: 1999, keepEmoji: false },
+		{ trailing: 2000, keepEmoji: false },
+	])("keeps complete characters with $trailing units after an emoji", ({ trailing, keepEmoji }) => {
+		const lastOutput = "x".repeat(trailing - 4) + "last"
+		const outcome = readSetupResult(
+			{
+				exitCode: 2,
+				stdout: `checkfu-setup-step script\n🧪${lastOutput}\ncheckfu-setup-failed script 2\n`,
+				stderr: "",
+			},
+			0,
+		)
+		expect(outcome).toEqual({
+			ok: false,
+			step: "script",
+			tail: keepEmoji ? `🧪${lastOutput}` : lastOutput,
+		})
+		expect(setupNotice(outcome).isWellFormed()).toBe(true)
+	})
+
+	it("keeps complete output characters after the timeout notice", () => {
+		const lastOutput = "x".repeat(1995) + "last"
+		const outcome = readSetupResult(
+			{ exitCode: TIMED_OUT, stdout: `checkfu-setup-step script\n🧪${lastOutput}`, stderr: "" },
+			5,
+			5,
+		)
+		expect(outcome).toEqual({
+			ok: false,
+			step: "script",
+			tail: `Setup stopped at its limit of 5 seconds.\n${lastOutput}`,
+		})
+		expect(setupNotice(outcome).isWellFormed()).toBe(true)
 	})
 
 	it("says setup could not start when it failed before any step began", () => {
@@ -443,17 +483,26 @@ describe("the setup driver, run by bash", () => {
 		expect(readSetupResult(again, 0)).toMatchObject({ ok: false, step: "npm" })
 	})
 
-	it("returns and retains a bounded tail even when a setup step emits a long line", () => {
+	it.each([
+		{
+			output: "a long ASCII line",
+			script: String.raw`printf "%0100000d\n" 0; echo last; exit 2`,
+			tail: "0".repeat(1995) + "\nlast",
+		},
+		{
+			output: "an emoji at the tail boundary",
+			script: String.raw`printf "🧪%01995dlast\n" 0; exit 2`,
+			tail: "0".repeat(1995) + "last",
+		},
+	])("returns and retains a bounded tail for $output", ({ script, tail }) => {
 		const { command, exec, driverOnly } = stubbed()
-		const setup = () =>
-			exec(
-				driverOnly(command({ script: "x" }, String.raw`printf "%0100000d\n" 0; echo last; exit 2`)),
-			)
+		const setup = () => exec(driverOnly(command({ script: "x" }, script)))
 		const first = setup()
 		const replay = setup()
 		expect(Buffer.byteLength(first.stdout)).toBeLessThan(8100)
+		expect(first.stdout.isWellFormed()).toBe(true)
 		expect(replay.stdout).toBe(first.stdout)
-		expect(readSetupResult(first, 0)).toMatchObject({ ok: false, step: "script" })
+		expect(readSetupResult(first, 0)).toEqual({ ok: false, step: "script", tail })
 		expect(readSetupResult(first, 0)).toEqual(readSetupResult(replay, 0))
 		expect(readFileSync(join(directory, "state", "output")).byteLength).toBeLessThanOrEqual(8000)
 	})

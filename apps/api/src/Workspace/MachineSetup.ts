@@ -128,7 +128,12 @@ const tailOf = (output: string): string => {
 		.filter((line) => !line.startsWith(STEP) && !line.startsWith(FAILED))
 		.join("\n")
 		.trim()
-	return text.length <= TAIL_CHARACTERS ? text : text.slice(-TAIL_CHARACTERS)
+	if (text.length <= TAIL_CHARACTERS) {
+		return text
+	}
+	const start = text.length - TAIL_CHARACTERS
+	const splitsPair = (text.codePointAt(start - 1) ?? 0) > 0xff_ff
+	return text.slice(splitsPair ? start + 1 : start)
 }
 
 export const readSetupResult = (
