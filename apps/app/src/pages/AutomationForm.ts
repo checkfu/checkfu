@@ -7,24 +7,14 @@ import { Command, Component, Query, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
-import {
-	SchedulePreviewTimes,
-	errorMessage,
-	fetchSchedulePreview,
-	newIdempotencyKey,
-} from "../api.ts"
+import { fetchSchedulePreview, newIdempotencyKey } from "../api.ts"
 import { draftOf, emptyDraft, localTimezone, scheduleOf } from "../automation-form-draft.ts"
 import type { AutomationDraft } from "../automation-form-draft.ts"
-import { cronExpressionDescription, firingLabel } from "../automation-labels.ts"
+import { cronExpressionDescription } from "../automation-labels.ts"
 import { GetAgent, RefreshAgent } from "../effect-ui/AgentReads.ts"
 import { Automation, Draft, ScheduleSeed } from "../effect-ui/AutomationData.ts"
 import { AutomationChanged } from "../effect-ui/AutomationCache.ts"
-import {
-	CatalogChanged,
-	CollectionError,
-	collectionError,
-	routeLink,
-} from "../effect-ui/Collection.ts"
+import { CatalogChanged, CollectionError, collectionError } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import {
 	CheckWorkspaceCredentials,
@@ -49,20 +39,28 @@ import type { Text } from "./automation-form-messages.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { signInSearch } from "../return-to.ts"
 import { emptyDraft as emptyResource } from "../session-resources.ts"
-import { Conflict, Message, Receipt } from "./automation-form-messages.ts"
+import { Conflict, Message, Receipt, Recovery } from "./automation-form-messages.ts"
 import { workspaceMachine } from "./workspace-machine.ts"
 import { workspaceChoice } from "./WorkspaceSelections.ts"
 import { mountStatus } from "./workspace-mount-status.ts"
 
 class PreviewSchedule extends Query.Service<PreviewSchedule>()("dashboard/PreviewSchedule", {
 	args: Schema.Struct({ expression: Schema.String, timezone: Schema.String }),
-	success: SchedulePreviewTimes,
+	success: Schema.Array(Schema.Struct({ at: Schema.String, label: Schema.String })),
 	error: CollectionError,
 	staleTime: 0,
 }) {
 	static readonly layer = this.toLayer((args) =>
 		Effect.tryPromise({
-			try: (signal) => fetchSchedulePreview(args, signal),
+			try: async (signal) => {
+				const times = await fetchSchedulePreview(args, signal)
+				if (times.length === 0) {
+					return []
+				}
+				const { makeFiringLabel } = await import("../automation-firing-label.ts")
+				const format = makeFiringLabel()
+				return times.map((at) => ({ at, label: format(at, args.timezone) }))
+			},
 			catch: collectionError,
 		}).pipe(Effect.delay("200 millis")),
 	)
@@ -78,6 +76,11 @@ const AutomationSchedulePreset = Component.lazy("AutomationSchedulePreset", () =
 )
 const ScheduleTimezone = Component.lazy("ScheduleTimezone", () =>
 	import("./AutomationSchedulePreset.ts").then((module) => module.ScheduleTimezone),
+)
+// Load the recovery controls with the submit module before sending a write.
+const loadActions = () => import("./automation-form-write.ts")
+const AutomationRecovery = Component.lazy("AutomationRecovery", () =>
+	loadActions().then(({ AutomationRecovery }) => AutomationRecovery),
 )
 
 const styles = stylex.create({
@@ -132,7 +135,14 @@ const styles = stylex.create({
 	notice: { maxWidth: "42rem", marginBottom: space.xl },
 })
 
-const Attempt = Schema.Struct({ intent: Schema.String, key: Schema.String, submitted: Draft })
+const Attempt = Schema.Struct({
+	intent: Schema.String,
+	key: Schema.String,
+	submitted: Draft,
+	scope: Schema.NullOr(Schema.String),
+	seed: Schema.NullOr(ScheduleSeed),
+	eventDriven: Schema.Boolean,
+})
 const Events = UiSchema.TaggedEnum({ Closed: {}, Saved: { id: Schema.String } })
 const Props = Schema.Struct({
 	initial: Schema.NullOr(Automation),
@@ -148,6 +158,7 @@ const Model = Schema.Struct({
 	uploadBlocked: Schema.Boolean,
 	pending: Schema.Boolean,
 	attempt: Schema.NullOr(Attempt),
+	recovery: Recovery,
 	review: Schema.NullOr(Schema.Array(Conflict)),
 	receipt: Schema.NullOr(Receipt),
 	error: Schema.NullOr(Schema.String),
@@ -203,29 +214,24 @@ const emptySchedule = (zone: string) => {
 	const { expression, timezone } = emptyDraft(zone)
 	return { expression, timezone }
 }
-const intentOf = (draft: AutomationDraft) => canonicalJson(draft)
-const retryOf = (model: Model, draft: AutomationDraft) =>
-	model.attempt?.intent === intentOf(draft) ? model.attempt : null
-
 class Save extends Command.Service<Save>()("dashboard/SaveAutomationForm", {
 	args: {
 		base: Schema.NullOr(Automation),
-		seed: Schema.NullOr(ScheduleSeed),
 		attempt: Attempt,
-		eventDriven: Schema.Boolean,
 	},
 	success: Message,
 	invalidates: () => [CatalogChanged, AutomationChanged],
 }) {
 	static readonly layer = this.toLayer((args) =>
-		Effect.promise(() =>
-			import("./automation-form-write.ts").then(
-				({ saveAutomation }) => saveAutomation(args),
-				(error: unknown) =>
+		Effect.promise((signal) =>
+			loadActions().then(
+				({ saveAutomation }) => saveAutomation(args, signal),
+				() =>
 					Message.Failed({
-						message: errorMessage(error),
+						message: "Could not load the form actions. Reload the page and try again.",
 						signedOut: false,
-						code: null,
+						scope: args.attempt.scope,
+						scopeChanged: false,
 						missing: false,
 					}),
 			),
@@ -239,13 +245,15 @@ class CheckReceipt extends Command.Service<CheckReceipt>()("dashboard/CheckAutom
 }) {
 	static readonly layer = this.toLayer(({ receipt, base }) =>
 		Effect.promise((signal) =>
-			import("./automation-form-write.ts").then(
-				({ checkAutomationReceipt }) => checkAutomationReceipt(receipt, base, signal),
-				() => Message.Checked({ id: receipt.id, visible: false, signedOut: false }),
+			loadActions().then(({ checkAutomationReceipt }) =>
+				checkAutomationReceipt(receipt, base, signal),
 			),
 		),
 	)
 }
+
+const submitForm = ({ fields }: Html.SubmitPayload) =>
+	Message.Submit({ confirmReview: fields["confirm-review"] === "yes" })
 
 export const AutomationForm = Html.component({
 	name: "AutomationForm",
@@ -336,6 +344,7 @@ export const AutomationForm = Html.component({
 			uploadBlocked: false,
 			pending: false,
 			attempt: null,
+			recovery: null,
 			review: null,
 			receipt: null,
 			error: null,
@@ -459,12 +468,21 @@ export const AutomationForm = Html.component({
 						credentialKey(workspaceOf($.model.draft), valueOf($.queries.agent)),
 					),
 				),
-			Submit: ($) => {
+			Submit: ($, { confirmReview }) => {
+				const { pending, recovery, attempt: previous, review } = $.model
+				if (pending || recovery === "changed-scope" || (review !== null) !== confirmReview) {
+					return $.model
+				}
+				if (recovery === "signed-out" && previous !== null) {
+					return $.evolve({ pending: true }).run(
+						Save.make({ base: null, attempt: previous }).pipe(Command.afterRefetch("5 seconds")),
+					)
+				}
 				const context = formState($.model, $.queries)
 				if (!context.canSubmit) {
 					return $.model
 				}
-				const { draft, agent, machine, needsContext, retry } = context
+				const { draft, intent, agent, machine, needsContext, retry } = context
 				const submitted =
 					retry?.submitted ??
 					(needsContext && agent !== undefined
@@ -479,17 +497,29 @@ export const AutomationForm = Html.component({
 								},
 							}
 						: draft)
-				const attempt = retry ?? { intent: intentOf(draft), key: newIdempotencyKey(), submitted }
+				const attempt = retry ?? {
+					intent,
+					key: newIdempotencyKey(),
+					submitted,
+					scope: null,
+					seed: $.props.seed,
+					eventDriven: $.props.source !== undefined,
+				}
 				return $.evolve({ pending: true, attempt, error: null }).run(
 					Save.make({
 						base: $.model.base,
-						seed: $.props.seed,
 						attempt,
-						eventDriven: $.props.source !== undefined,
 					}).pipe(Command.afterRefetch("5 seconds")),
 				)
 			},
-			Saved: ($, { id }) => $.evolve({ pending: false, receipt: null }).emit(Events.Saved({ id })),
+			DiscardAttempt: ($) =>
+				$.model.pending || $.model.receipt !== null
+					? $.model
+					: $.evolve({ attempt: null, recovery: null, error: null }),
+			Saved: ($, { id }) =>
+				$.evolve({ pending: false, receipt: null, attempt: null, recovery: null }).emit(
+					Events.Saved({ id }),
+				),
 			Review: ($, { latest, draft, conflicts }) =>
 				$.evolve({
 					base: latest,
@@ -499,9 +529,20 @@ export const AutomationForm = Html.component({
 					pending: false,
 					attempt: null,
 				}),
-			Accepted: ($, { receipt }) => $.evolve({ pending: false, receipt }),
-			Failed: ($, { message, signedOut, missing }) => {
+			Accepted: ($, { receipt }) =>
+				$.evolve({ pending: false, receipt, attempt: null, recovery: null }),
+			Failed: ($, { message, signedOut, missing, scope, scopeChanged }) => {
 				const base = $.model.base
+				const attempt =
+					scope === null || $.model.attempt === null ? null : { ...$.model.attempt, scope }
+				if (attempt !== null && (signedOut || scopeChanged)) {
+					return $.evolve({
+						pending: false,
+						attempt,
+						recovery: scopeChanged ? "changed-scope" : "signed-out",
+						error: null,
+					})
+				}
 				if (signedOut) {
 					const path =
 						$.props.source !== undefined
@@ -509,11 +550,11 @@ export const AutomationForm = Html.component({
 							: base === null
 								? hrefWith("/automations/new", { from_session: $.props.seed?.sessionId })
 								: automationHref(base.id)
-					return $.evolve({ pending: false }).run(
+					return $.evolve({ pending: false, attempt: null, recovery: null }).run(
 						Navigate.make({ href: hrefWith("/sign-in", signInSearch(path)), replace: true }),
 					)
 				}
-				const next = $.evolve({ pending: false, error: message })
+				const next = $.evolve({ pending: false, error: message, attempt, recovery: null })
 				return !missing
 					? next
 					: next.run(
@@ -532,13 +573,13 @@ export const AutomationForm = Html.component({
 								base: $.model.base,
 							}).pipe(Command.afterRefetch("5 seconds")),
 						),
-			Checked: ($, { id, visible, signedOut }) => {
+			Checked: ($, { id, visible, signedOut, scopeChanged }) => {
 				const receipt = $.model.receipt
 				return visible
 					? $.evolve({ pending: false, receipt: null }).emit(Events.Saved({ id }))
 					: $.evolve({
 							pending: false,
-							receipt: receipt === null ? null : { ...receipt, signedOut },
+							receipt: receipt === null ? null : { ...receipt, signedOut, scopeChanged },
 						})
 			},
 			Navigate: ($, { href }) => $.run(Navigate.make({ href })),
@@ -549,7 +590,6 @@ export const AutomationForm = Html.component({
 			const state = formState(model, h.queries)
 			const { draft, workspace, mounts, credentials, checkingCredentials, servers, unused, retry } =
 				state
-			const { timezone } = scheduleOf(model.draft)
 			const firings = valueOf(h.queries.schedule) ?? []
 			const previewMessage = h.queries.schedule.waiting
 				? "Checking the schedule…"
@@ -571,7 +611,8 @@ export const AutomationForm = Html.component({
 					(retryPin.id === reviewedAgent.id && retryPin.version === reviewedAgent.version)) &&
 				(sourceRuntime.harness !== reviewedAgent.harness ||
 					sourceRuntime.model !== reviewedAgent.model.id)
-			const blocked = model.pending || model.receipt !== null
+			const blocked = model.pending || model.receipt !== null || model.recovery !== null
+			const pendingCreation = model.attempt !== null && model.attempt.scope !== null
 			const text = (
 				field: Exclude<typeof Text.Type, "message">,
 				label: string,
@@ -631,10 +672,6 @@ export const AutomationForm = Html.component({
 						: undefined,
 				)
 			}
-			const link = (path: string, title: string) =>
-				routeLink(h, path, Message.Navigate({ href: path }))
-					.attrs(sx(ui.underlined))
-					.children(title)
 			const empty = (pages: typeof agents) =>
 				pages?.more._tag === "End" && pages.items.every(({ archived }) => archived)
 			const needsAgent = empty(agents)
@@ -642,54 +679,6 @@ export const AutomationForm = Html.component({
 			const setupLink = (href: string, label: string) =>
 				h.a.attrs({ href, target: "_blank", rel: "noopener", ...sx(ui.underlined) }).children(label)
 			return h.div.attrs(sx(styles.form)).children(
-				model.receipt === null
-					? null
-					: Callout(h, "info", [
-							h.p
-								.attr("role", "status")
-								.children(`Change accepted for ${model.receipt.id}. It is not visible yet.`),
-							h.div.attrs(sx(styles.row)).children(
-								Button(h, { size: "sm", variant: "outline" })
-									.disabled(model.pending)
-									.on("click", Message.CheckReceipt())
-									.children(model.pending ? "Checking…" : "Check change"),
-								model.base === null
-									? link(automationHref(model.receipt.id), "Open resource")
-									: null,
-								model.receipt.signedOut
-									? h.a
-											.attrs({
-												href: "/sign-in",
-												target: "_blank",
-												rel: "noopener noreferrer",
-												...sx(ui.underlined),
-											})
-											.children("Sign in (new tab)")
-									: null,
-							),
-						]),
-				model.review === null
-					? null
-					: Callout(h, "error", [
-							h.p.children(
-								model.review.length === 0
-									? "The automation changed again while saving. Your edits are still here."
-									: "These fields changed while you were editing. Review the latest values before saving your edits.",
-							),
-							model.review.length === 0
-								? null
-								: h.ul.children(
-										model.review.map(({ label, value }) =>
-											h.li
-												.key(label)
-												.children(
-													h.strong.children(label),
-													" ",
-													h.span.attrs(sx(ui.preserveLines)).children(value || "None"),
-												),
-										),
-									),
-						]),
 				model.base === null && retry === null && (needsAgent || needsEnvironment)
 					? Callout(h, "info", [
 							h.p.children("Create the missing Agent or Environment to continue."),
@@ -705,7 +694,21 @@ export const AutomationForm = Html.component({
 							),
 						])
 					: null,
-				h.form.on("submit", Message.Submit()).children(
+				h.form.on("submit", submitForm).children(
+					!pendingCreation && model.receipt === null && model.review === null
+						? null
+						: AutomationRecovery(h, {
+								props: {
+									recovery: model.recovery,
+									receipt: model.receipt,
+									review: model.review,
+									pendingCreation,
+									pending: model.pending,
+									canConfirm: state.canSubmit,
+								},
+								onEmit: (message) => message,
+								fallback: () => h.p.attr("role", "status").children("Loading the update…"),
+							}),
 					h.fieldset
 						.attrs(sx(styles.fields))
 						.disabled(blocked)
@@ -890,14 +893,10 @@ export const AutomationForm = Html.component({
 														: h.ul
 																.attrs(sx(styles.previewTimes))
 																.children(
-																	firings.map((at) =>
+																	firings.map(({ at, label }) =>
 																		h.li
 																			.key(at)
-																			.children(
-																				h.time
-																					.attr("datetime", at)
-																					.children(firingLabel(at, timezone)),
-																			),
+																			.children(h.time.attr("datetime", at).children(label)),
 																	),
 																),
 												)
@@ -909,17 +908,17 @@ export const AutomationForm = Html.component({
 								h.span
 									.attr("role", "status")
 									.children(model.pending && model.receipt === null ? "Saving…" : ""),
-								Button(h, { type: "submit" })
-									.disabled(!state.canSubmit)
-									.children(
-										model.base === null
-											? eventDriven
-												? "Create and continue"
-												: "Create automation"
-											: model.review === null
-												? "Save"
-												: "Save my edits",
-									),
+								model.review !== null
+									? null
+									: Button(h, { type: "submit" })
+											.disabled(!state.canSubmit)
+											.children(
+												model.base === null
+													? eventDriven
+														? "Create and continue"
+														: "Create automation"
+													: "Save",
+											),
 								model.base === null
 									? null
 									: Button(h, { variant: "outline" })
@@ -966,13 +965,20 @@ function formState(
 ) {
 	const agent = valueOf(queries.agent)
 	const environment = valueOf(queries.environment)
-	const draft = {
+	const authored = {
 		...model.draft,
 		...(model.scheduled ? {} : { expression: "", timezone: "" }),
-		agentId: model.draft.agentId || singleActiveId(queries.agents) || "",
-		environmentId: model.draft.environmentId || singleActiveId(queries.environments) || "",
 	}
-	const retry = model.base === null ? retryOf(model, draft) : null
+	const intent = canonicalJson(authored)
+	const retry = model.base === null && model.attempt?.intent === intent ? model.attempt : null
+	const draft = {
+		...authored,
+		agentId:
+			retry?.submitted.agentId ?? (model.draft.agentId || singleActiveId(queries.agents) || ""),
+		environmentId:
+			retry?.submitted.environmentId ??
+			(model.draft.environmentId || singleActiveId(queries.environments) || ""),
+	}
 	const workspace = workspaceOf(draft)
 	const mounts = mountStatus(
 		workspace.resources,
@@ -1016,11 +1022,13 @@ function formState(
 				errorOf(queries.environment) === undefined
 	const canSubmit =
 		!model.pending &&
+		model.recovery === null &&
 		model.receipt === null &&
 		!model.uploadBlocked &&
 		(retry !== null || !needsContext || (ready && agentActive && environmentActive))
 	return {
 		draft,
+		intent,
 		workspace,
 		mounts,
 		credentials,

@@ -136,14 +136,17 @@ const open = async (
 		}
 		return response
 	}
-	const signedIn = await fetchDashboard(`${ORIGIN}/auth/sign-in`, {
-		method: "POST",
-		headers: { "content-type": "application/x-www-form-urlencoded" },
-		body: new URLSearchParams({ key: TEST_API_KEY }).toString(),
-	})
-	expect(signedIn.status).toBe(204)
-	expect(cookie).not.toBe("")
-	expect((await fetchDashboard(`${ORIGIN}/auth/session`)).status).toBe(204)
+	const renewSignIn = async () => {
+		const signedIn = await fetchDashboard(`${ORIGIN}/auth/sign-in`, {
+			method: "POST",
+			headers: { "content-type": "application/x-www-form-urlencoded" },
+			body: new URLSearchParams({ key: TEST_API_KEY }).toString(),
+		})
+		expect(signedIn.status).toBe(204)
+		expect(cookie).not.toBe("")
+		expect((await fetchDashboard(`${ORIGIN}/auth/session`)).status).toBe(204)
+	}
+	await renewSignIn()
 	vi.stubGlobal("fetch", fetchDashboard)
 	vi.stubGlobal(
 		"EventSource",
@@ -155,7 +158,7 @@ const open = async (
 	)
 	const page = await mountRoute(path)
 	const address = () => new URL(page.location().url, ORIGIN)
-	return { ...page, address }
+	return { ...page, address, renewSignIn }
 }
 
 const clickAndNavigate = async (page: Awaited<ReturnType<typeof open>>, element: HTMLElement) => {
@@ -1202,6 +1205,9 @@ const automationContextJourney = async (apiFetch: typeof globalThis.fetch) => {
 				key: request.headers.get("idempotency-key"),
 				body: await request.clone().json(),
 			})
+			if (writes.length === 2) {
+				return new Response(null, { status: 401 })
+			}
 		}
 		const response = await apiFetch(input, init)
 		if (request.method === "POST" && new URL(request.url).pathname === "/v1/files") {
@@ -1311,12 +1317,20 @@ const automationContextJourney = async (apiFetch: typeof globalThis.fetch) => {
 		expectOriginalChoices()
 		expect(button(page.container, "Create automation").disabled).toBe(false)
 		await click(button(page.container, "Create automation"))
+		const signIn = await page.findByRole("link", { name: "Sign in (new tab)" })
+		expect(signIn.getAttribute("target")).toBe("_blank")
+		expect(signIn.getAttribute("href")).toBe("/sign-in")
+		expect(page.address().pathname).toBe("/automations/new")
+		await page.renewSignIn()
+		expect(writes).toHaveLength(2)
+		await click(button(page.container, "Retry creation"))
 		await waitFor(() =>
 			expect(page.container.querySelector("h1")?.textContent).toBe("Review source daily"),
 		)
-		expect(writes).toHaveLength(2)
+		expect(writes).toHaveLength(3)
 		expect(writes[0]?.key).toBeTruthy()
 		expect(writes[1]).toEqual(writes[0])
+		expect(writes[2]).toEqual(writes[0])
 		choicesUnavailable = false
 		await refreshChoices()
 		const saved = (await owner.automations.list()).data[0]

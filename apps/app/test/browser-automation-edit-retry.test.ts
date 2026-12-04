@@ -177,6 +177,32 @@ it.skipIf(!required && !chrome)(
 								await contains("These fields changed while you were editing")
 								await contains(other.name)
 								expect(await owner.automations.retrieve(automation.id)).toEqual(other)
+								const beforeConfirmation = writes.length
+								await rename("")
+								await click("Save my edits")
+								expect(await evaluate(`${name}?.validity.valueMissing`)).toBe(true)
+								expect(await owner.automations.retrieve(automation.id)).toEqual(other)
+								expect(writes).toHaveLength(beforeConfirmation)
+								await rename(final)
+								await evaluate(`(() => {
+									const form = ${name}.form
+									form.addEventListener("submit", () => { form.dataset.submitted = "yes" }, { once: true })
+								})()`)
+								await send("Input.dispatchKeyEvent", {
+									type: "keyDown",
+									text: "\r",
+									key: "Enter",
+									code: "Enter",
+									windowsVirtualKeyCode: 13,
+								})
+								await send("Input.dispatchKeyEvent", {
+									type: "keyUp",
+									key: "Enter",
+									code: "Enter",
+									windowsVirtualKeyCode: 13,
+								})
+								expect(await evaluate(`${name}?.form?.dataset.submitted ?? null`)).toBeNull()
+								expect(writes).toHaveLength(beforeConfirmation)
 								await click("Save my edits")
 								await savedTitle(final)
 								const saved = await owner.automations.retrieve(automation.id)
@@ -186,6 +212,210 @@ it.skipIf(!required && !chrome)(
 									revision: other.revision + 1,
 									updated_at: saved.updated_at,
 								})
+							}),
+						)
+					} finally {
+						await owner.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome).for([
+	{ mode: "scheduled", scheduled: true },
+	{ mode: "on-demand", scheduled: false },
+])(
+	"recovers the original $mode Automation in the same Chrome tab",
+	{ timeout: 60_000, tags: ["acceptance", "browser-automation-create-recovery"] },
+	({ mode, scheduled }, { task }) => {
+		Object.assign(task.meta, { contractClause: mode })
+		assert.ok(chrome, "Set CHROME_PATH to verify Automation recovery in Chrome")
+		return Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const owner = new Checkfu({
+						baseUrl: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const name = "Reading list review"
+						const message = "Review the unpublished reading notes."
+						const agent = await owner.waitForPending(
+							await owner.agents.create({ name: "Reading list helper", model: "gpt-4o-mini" }),
+						)
+						const environment = await owner.waitForPending(
+							await owner.environments.create({ name: "Reading workspace" }),
+						)
+						const writes: Array<{ key: string | null; body: unknown }> = []
+						const replacementChoices = new Map<string, unknown>()
+						const dashboardFetch: typeof fetch = async (input, init) => {
+							const request = new Request(input, init)
+							const path = new URL(request.url).pathname
+							const replacement = replacementChoices.get(path)
+							if (request.method === "GET" && replacement !== undefined) {
+								return Response.json({ data: [replacement], next_page: null })
+							}
+							if (request.method !== "POST" || path !== "/v1/automations") {
+								return apiFetch(request)
+							}
+							writes.push({
+								key: request.headers.get("idempotency-key"),
+								body: await request.clone().json(),
+							})
+							if (writes.length === 2) {
+								return new Response(null, { status: 401 })
+							}
+							const response = await apiFetch(request)
+							if (writes.length === 1) {
+								expect(response.ok).toBe(true)
+								await response.body?.cancel()
+								replacementChoices.set(
+									"/v1/agents",
+									await owner.waitForPending(
+										await owner.agents.create({
+											name: "Replacement reviewer",
+											model: agent.model.id,
+										}),
+									),
+								)
+								replacementChoices.set(
+									"/v1/environments",
+									await owner.waitForPending(
+										await owner.environments.create({ name: "Replacement workspace" }),
+									),
+								)
+								return Response.json(
+									{
+										error: { type: "service_unavailable", message: "The creation reply was lost." },
+									},
+									{ status: 503 },
+								)
+							}
+							return response
+						}
+						await withDashboard(dashboardFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { evaluate, send } = browser
+								const click = (label: string) =>
+									until(
+										() =>
+											evaluate<boolean>(`Array.from(document.querySelectorAll("button")).some(button => {
+											if (button.matches(":disabled") || button.textContent.trim() !== ${JSON.stringify(label)}) return false
+											button.click()
+											return true
+										})`),
+										label,
+									)
+								const field = (label: string) =>
+									`Array.from(document.querySelectorAll("label")).find(label => label.textContent.trim() === ${JSON.stringify(label)})?.control`
+								const fill = async (label: string, value: string) => {
+									await until(
+										() =>
+											evaluate<boolean>(`(() => {
+											const field = ${field(label)}
+											if (!field || field.matches(":disabled")) return false
+											field.focus()
+											field.select()
+											return document.activeElement === field
+										})()`),
+										label,
+									)
+									await send("Input.insertText", { text: value })
+								}
+								await send("Page.navigate", { url: origin + "/automations/new" })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await fill("Name", name)
+								await fill("Message", message)
+								if (scheduled) {
+									await click("On a schedule")
+									await fill("Schedule", "0 9 * * 1-5")
+								}
+								await click("Create automation")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`Array.from(document.querySelectorAll('main [role="alert"]'))
+												.some(alert => alert.textContent.includes("The creation reply was lost."))`,
+										),
+									"the unconfirmed creation",
+								)
+								await until(
+									() =>
+										evaluate<boolean>(`Array.from(${field("Agent")}?.options ?? []).some(option => option.textContent.includes("Replacement reviewer")) &&
+											Array.from(${field("Environment")}?.options ?? []).some(option => option.textContent.includes("Replacement workspace"))`),
+									"the refreshed workspace selections",
+								)
+								expect(await evaluate(`${field("Agent")}?.value`)).toBe(agent.id)
+								expect(await evaluate(`${field("Environment")}?.value`)).toBe(environment.id)
+								const [created] = (await owner.automations.list()).data
+								assert.ok(created)
+								expect(created).toMatchObject({
+									name,
+									agent: { id: agent.id, version: agent.version },
+									environment_id: environment.id,
+									schedule: scheduled ? { type: "cron", expression: "0 9 * * 1-5" } : null,
+								})
+								await click("Create automation")
+								const signInPath = await until(
+									() =>
+										evaluate<string | null>(
+											`document.querySelector('main a[href="/sign-in"][target="_blank"]')?.getAttribute("href") ?? null`,
+										),
+									"the sign-in link for the original draft",
+								)
+								expect(await evaluate("location.pathname")).toBe("/automations/new")
+								expect(await evaluate(`${field("Message")}?.value`)).toBe(message)
+								expect(
+									await evaluate<number>(
+										'fetch("/auth/sign-out",{method:"POST"}).then(reply => reply.status)',
+									),
+								).toBe(204)
+								const changed = await owner.waitForPending(
+									await owner.agents.update(agent.id, {
+										version: agent.version,
+										name: "Updated reviewer",
+									}),
+								)
+								expect(changed.version).toBeGreaterThan(agent.version)
+								const signIn = await browser.openTab(origin + signInPath)
+								await signIn.send("Page.bringToFront")
+								await enterDashboardKey(signIn, TEST_API_KEY)
+								await signIn.evaluate<void>(
+									`document.querySelector('button[type="submit"]').click()`,
+								)
+								await until(
+									async () =>
+										(await evaluate<number>(
+											'fetch("/auth/session").then(reply => reply.status)',
+										)) === 204,
+									"renewed access in the original tab",
+								)
+								await send("Page.bringToFront")
+								expect(writes).toEqual([writes[0], writes[0]])
+								expect(await evaluate("location.pathname")).toBe("/automations/new")
+								expect(
+									await evaluate<boolean>(`[sessionStorage, localStorage].some(storage =>
+									Object.values(storage).some(value => value.includes(${JSON.stringify(writes[0]?.key)}) ||
+										value.includes(${JSON.stringify(message)})))`),
+								).toBe(false)
+								await click("Retry creation")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`location.pathname === ${JSON.stringify("/automations/" + created.id)}`,
+										),
+									"the original saved Automation",
+								)
+								expect(writes[0]?.key).toBeTruthy()
+								expect(writes).toEqual([writes[0], writes[0], writes[0]])
+								expect((await owner.automations.list()).data.map(({ id }) => id)).toEqual([
+									created.id,
+								])
 							}),
 						)
 					} finally {
