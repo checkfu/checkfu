@@ -22,6 +22,9 @@ export const automationFiringLimit = (
 		return "in_flight" as const
 	}
 	const firings = state.recent_firings ?? []
+	if (firings.length < MAX_AUTOMATION_FIRINGS_PER_MINUTE) {
+		return null
+	}
 	const cutoff = now - AUTOMATION_FIRING_WINDOW_MS
 	// At the history limit, every timestamp must be recent to refuse a firing.
 	const atCapacity =

@@ -42,7 +42,8 @@ export class AutomationFiringCapacity extends Domain.Aggregate("AutomationFiring
 		AnExpiredFiringOpensTheWindowAtItsDeadline: ({ command, after }) =>
 			after.limit === "in_flight" ||
 			(after.limit === null) ===
-				command.recent_firings.some((at) => at + AUTOMATION_FIRING_WINDOW_MS <= command.now),
+				(command.recent_firings.length < MAX_AUTOMATION_FIRINGS_PER_MINUTE ||
+					command.recent_firings.some((at) => at + AUTOMATION_FIRING_WINDOW_MS <= command.now)),
 	},
 	decide: {
 		ObserveFiringCapacity: (_state, command) => [

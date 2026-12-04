@@ -8,7 +8,7 @@
 			},
 			"AnExpiredFiringOpensTheWindowAtItsDeadline": {
 				"kind": "transition",
-				"source": "({ command, after }) =>\n\t\t\tafter.limit === \"in_flight\" ||\n\t\t\t(after.limit === null) ===\n\t\t\t\tcommand.recent_firings.some((at) => at + AUTOMATION_FIRING_WINDOW_MS <= command.now)"
+				"source": "({ command, after }) =>\n\t\t\tafter.limit === \"in_flight\" ||\n\t\t\t(after.limit === null) ===\n\t\t\t\t(command.recent_firings.length < MAX_AUTOMATION_FIRINGS_PER_MINUTE ||\n\t\t\t\t\tcommand.recent_firings.some((at) => at + AUTOMATION_FIRING_WINDOW_MS <= command.now))"
 			}
 		}
 	}
