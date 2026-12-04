@@ -43,10 +43,11 @@ it.skipIf(!required && !chrome)(
 			archived_at: null,
 		}
 		let listed = false
-		let eraseReported = false
 		const processed = Promise.withResolvers<void>()
 		const attempts: Array<string | null> = []
 		let writes = 0
+		let vaultDeletes = 0
+		let credentialDeletes = 0
 		let credentialReads = 0
 		await withDashboard(
 			async (input, init) => {
@@ -58,6 +59,7 @@ it.skipIf(!required && !chrome)(
 						return Response.json(vault)
 					}
 					if (request.method === "DELETE") {
+						vaultDeletes += 1
 						return Response.json({
 							id: vault.id,
 							type: "vault_deleted",
@@ -111,7 +113,7 @@ it.skipIf(!required && !chrome)(
 					}
 					if (request.method === "DELETE") {
 						listed = false
-						eraseReported = true
+						credentialDeletes += 1
 						return Response.json(
 							{ id: credential.id, type: "vault_credential_deleted", custody: "erasing" },
 							{ status: 202 },
@@ -157,6 +159,14 @@ it.skipIf(!required && !chrome)(
 					}
 					const fieldValue = (selector: string) =>
 						evaluate<string>(`document.querySelector(${JSON.stringify(selector)})?.value`)
+					const focused = (selector: string, label: string) =>
+						until(
+							() =>
+								evaluate<boolean>(
+									`document.activeElement?.matches(${JSON.stringify(selector)}) && document.activeElement.textContent.trim() === ${JSON.stringify(label)}`,
+								),
+							`focus on ${label} in ${selector}`,
+						)
 					try {
 						await send("Page.navigate", { url: origin + "/vaults/" + vault.id })
 						await enter('input[name="key"]', apiKey)
@@ -198,24 +208,32 @@ it.skipIf(!required && !chrome)(
 						expect(writes).toBe(1)
 						await click("Delete", "td")
 						await contains("Delete this credential?")
-						await until(
-							() => evaluate<boolean>("document.activeElement?.textContent.trim() === 'Cancel'"),
-							"Cancel receives focus",
-						)
+						await focused("td button", "Cancel")
+						await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape" })
+						await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape" })
+						await focused("td button", "Delete")
+						expect(credentialDeletes).toBe(0)
+						await click("Delete", "td")
 						await click("Delete credential")
 						await contains("1 secret is still being erased.")
-						expect(eraseReported).toBe(true)
+						expect(credentialDeletes).toBe(1)
 						vault = { ...vault, updated_at: newer }
 						await until(
 							() => evaluate<boolean>("!document.body.innerText.includes('still being erased')"),
 							"a newer vault read confirmed erasure",
 						)
 						await click("Delete")
+						await focused("main button", "Cancel")
+						await click("Cancel")
+						await focused("main button", "Delete")
+						expect(vaultDeletes).toBe(0)
+						await click("Delete")
 						await click("Delete vault")
 						await until(
 							() => evaluate<boolean>("location.pathname === '/vaults'"),
 							"deletion returns to the list",
 						)
+						expect(vaultDeletes).toBe(1)
 					} catch (error) {
 						const alert = await evaluate<string | undefined>(
 							"document.querySelector('[role=alert]')?.textContent",

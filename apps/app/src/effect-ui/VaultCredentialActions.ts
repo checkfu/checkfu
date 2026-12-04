@@ -1,7 +1,7 @@
 import { Button, Callout } from "@checkfu/ui/controls"
 import { sx } from "@checkfu/ui/sx"
 import { Command, Component, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Html, HtmlCommand } from "@effect/ui/html"
 import { Redacted, Schema } from "effect"
 import { ConfirmVaultAction, ReceiptNotice, SecretField, styles } from "./VaultControls.ts"
 import {
@@ -15,6 +15,7 @@ import {
 } from "./VaultData.ts"
 
 const tokenField = (id: string) => `vault-credential-${id}-token`
+const DeleteTrigger = Html.ref("VaultCredentialActions.deleteTrigger", "button")
 
 const ReceiptKind = Schema.Literals(["rotateReceipt", "archiveReceipt"])
 const Message = UiSchema.TaggedEnum({
@@ -110,7 +111,11 @@ export const VaultCredentialActions = Html.component({
 				case "AskDelete":
 					return busy ? $.model : $.evolve({ confirming: true })
 				case "CancelDelete":
-					return busy ? $.model : $.evolve({ confirming: false })
+					return busy || !confirming
+						? $.model
+						: $.evolve({ confirming: false }).run(
+								HtmlCommand.focus(DeleteTrigger, () => Component.noop),
+							)
 				case "ConfirmDelete":
 					return !confirming || busy
 						? $.model
@@ -182,6 +187,7 @@ export const VaultCredentialActions = Html.component({
 					confirming
 						? null
 						: Button(h, { variant: "destructive", size: "sm" })
+								.ref(DeleteTrigger)
 								.disabled(busy)
 								.on("click", Message.AskDelete())
 								.children("Delete"),

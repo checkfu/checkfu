@@ -4,7 +4,7 @@ import { shortId, timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { Command, Component, Subscription, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Html, HtmlCommand } from "@effect/ui/html"
 import { Schema, Stream } from "effect"
 import { routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
@@ -32,6 +32,7 @@ import { mcpConnector } from "../mcp-connectors.ts"
 import { signInSearch } from "../return-to.ts"
 
 const Pending = Schema.Literals(["ArchiveVault", "DeleteVault"])
+const DeleteTrigger = Html.ref("VaultDetail.deleteTrigger", "button")
 const Watch = Schema.Struct({ before: Schema.String, receipts: Schema.Int })
 const Message = UiSchema.TaggedEnum({
 	Navigate: { href: Schema.String },
@@ -196,7 +197,11 @@ export const VaultDetail = Html.component({
 				case "AskDelete":
 					return pending === null && receipt === null ? $.evolve({ confirming: true }) : $.model
 				case "CancelDelete":
-					return pending === null ? $.evolve({ confirming: false }) : $.model
+					return pending !== null || receipt !== null || !confirming
+						? $.model
+						: $.evolve({ confirming: false }).run(
+								HtmlCommand.focus(DeleteTrigger, () => Component.noop),
+							)
 				case "Delete":
 					return vault === undefined || !confirming || pending !== null || receipt !== null
 						? $.model
@@ -307,6 +312,7 @@ export const VaultDetail = Html.component({
 						confirming
 							? null
 							: Button(h, { variant: "destructive", size: "sm" })
+									.ref(DeleteTrigger)
 									.disabled(blocked)
 									.on("click", Message.AskDelete())
 									.children("Delete"),
