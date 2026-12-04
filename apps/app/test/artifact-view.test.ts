@@ -9,7 +9,7 @@ import {
 	publicationLabel,
 	webUrl,
 } from "../src/artifact-view.ts"
-import { artifactSearch } from "../src/page-search.ts"
+import { artifactSearch } from "../src/artifact-search.ts"
 import { ArtifactFiles } from "../src/pages/ArtifactFiles.ts"
 import { mountView, stubApi } from "./native-dom.ts"
 

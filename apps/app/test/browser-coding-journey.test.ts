@@ -256,6 +256,7 @@ it.skipIf(!required && !chrome)(
 							},
 							archive: async () => {
 								await click("Archive")
+								await click("Archive session")
 								await until(async () => {
 									const result = await apiJson<{ archived_at: string | null }>(
 										`/v1/sessions/${sessionId}`,
