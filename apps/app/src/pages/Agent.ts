@@ -203,7 +203,7 @@ const deferred = (result: { readonly _tag: string }, h: Html.H<Message>, label: 
 			result._tag === "Failure" ? "Could not load this section. Reload to try again." : label,
 		)
 
-export const AgentPage = Html.component({
+const AgentPage = Html.component({
 	name: "AgentDetail",
 	props: AgentProps,
 	model,
