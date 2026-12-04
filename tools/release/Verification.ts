@@ -1412,6 +1412,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"The handoff carries a Memory store from its dashboard into user-reviewed Session setup",
 	},
 	{
+		id: "browser-memory-automation-handoff",
+		group: "browser",
+		file: suite.browserMemory,
+		promise: "Start an Automation directly from a Memory store without granting write access",
+		surfaces: ["ui"],
+		boundary:
+			"Phone-width Chrome reviews the Memory mount, saves the Automation, and starts a run. An independent SDK read verifies the exact Agent, Environment, store, access and task. The mounted note retains its bytes and rejects writes. Archiving a store during another save blocks creation until the user replaces the mount, and the recovered draft retains its task.",
+		notApplicable: "This journey verifies the dashboard handoff and draft recovery",
+	},
+	{
 		id: "browser-memory-folders",
 		group: "browser",
 		file: suite.browserMemory,
