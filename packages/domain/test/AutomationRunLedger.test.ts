@@ -37,6 +37,28 @@ it("keeps a large inherited backlog compact when a run settles out of order", ()
 	expect(pendingRunNumbers(restored, 500_001, "desc").next().value).toBe(499_999)
 })
 
+it("keeps the persisted backlog compact through a burst after an out-of-order report", () => {
+	const snapshot = Schema.fromJsonString(AutomationStateSnapshot)
+	const save = Schema.encodeSync(snapshot)
+	const restore = Schema.decodeSync(snapshot)
+	let state = settlePendingRun({ ...Automation.definition.initial, runs: 10 }, 5)
+	const last = 10_010
+	for (let run = 11; run <= last; run += 1) {
+		state = admitPendingRun(state, run)
+	}
+	const saved = save(state)
+	expect(saved.length).toBeLessThan(500)
+	const restored = restore(saved)
+	expect(restored.reported).toBe(1)
+	expect(restored.runs).toBe(last)
+	expect(pendingRun(restored, 4)).toBe(true)
+	expect(pendingRun(restored, 5)).toBe(false)
+	expect(pendingRunNumbers(restored, 4, "asc").next().value).toBe(6)
+	expect(pendingRunNumbers(restored, 6, "desc").next().value).toBe(4)
+	expect(pendingRunNumbers(restored, last - 1, "asc").next().value).toBe(last)
+	expect(canRouteRun(restored, last)).toBe(true)
+})
+
 it("preserves the exact outstanding runs across out-of-order reports and snapshots", () => {
 	const snapshot = Schema.fromJsonString(AutomationStateSnapshot)
 	const save = Schema.encodeSync(snapshot)

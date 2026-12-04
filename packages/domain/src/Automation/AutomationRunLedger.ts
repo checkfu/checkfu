@@ -95,11 +95,20 @@ export const claimRunRoute = <S extends Ledger>(state: S, run: number): S => ({
 	routed_runs: [...routeClaims(state), run],
 })
 
-export const admitPendingRun = <S extends Ledger>(state: S, run: number): S => ({
-	...state,
-	runs: run,
-	...(state.pending_runs === undefined ? {} : { pending_runs: [...state.pending_runs, run] }),
-})
+export const admitPendingRun = <S extends Ledger>(state: S, run: number): S => {
+	const pending = state.pending_runs
+	if (pending === undefined) {
+		return { ...state, runs: run }
+	}
+	const last = pending.length - 1
+	const tail = pending[last]
+	// Once a report creates a gap, keep each newly continuous suffix as a range.
+	const pending_runs =
+		tail !== undefined && lastRun(tail) === run - 1
+			? pending.map((entry, index) => (index === last ? runRange(firstRun(tail), run) : entry))
+			: [...pending, run]
+	return { ...state, runs: run, pending_runs }
+}
 
 const removePendingRun = (entry: PendingRunEntry, run: number): ReadonlyArray<PendingRunEntry> => {
 	const first = firstRun(entry)
