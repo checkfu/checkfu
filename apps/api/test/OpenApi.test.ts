@@ -1,3 +1,4 @@
+import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import type { OpenApiOperation, OpenApiParameter } from "@checkfu/sdk/Schemas"
 import { OpenApiOperation as OperationSchema } from "@checkfu/sdk/Schemas"
@@ -368,6 +369,116 @@ describe("importOpenApi", () => {
 				),
 			)
 			expect(read.operations[0]?.parameters.map((entry) => entry.name)).toEqual(["limit"])
+		}),
+	)
+
+	it.effect("skips unresolved input references and keeps the valid sibling contract", () =>
+		Effect.gen(function* () {
+			const ref = (kind: string, name: string) => ({ $ref: `#/components/${kind}/${name}` })
+			const chain = (kind: string, name: string, hops: number, target: Schema.JsonObject) => ({
+				...Object.fromEntries(
+					Array.from({ length: hops - 1 }, (_, index) => [
+						`${name}${index}`,
+						ref(kind, `${name}${index + 1}`),
+					]),
+				),
+				[`${name}${hops - 1}`]: target,
+			})
+			const region = { name: "region", in: "query", required: true, schema: { type: "string" } }
+			const body = {
+				required: true,
+				content: { "application/json": { schema: { type: "object" } } },
+			}
+			const source = document(
+				{
+					"/valid": {
+						parameters: [ref("parameters", "Short0"), ref("parameters", "Optional")],
+						post: {
+							operationId: "valid",
+							requestBody: ref("requestBodies", "Short0"),
+							responses: OK,
+						},
+					},
+					"/long-parameter": {
+						parameters: [ref("parameters", "Long0")],
+						post: {
+							operationId: "longParameter",
+							parameters: [region],
+							responses: OK,
+						},
+					},
+					"/long-body": { post: { requestBody: ref("requestBodies", "Long0"), responses: OK } },
+					"/cyclic-parameter": {
+						get: { parameters: [ref("parameters", "CycleA")], responses: OK },
+					},
+					"/dangling-body": {
+						post: {
+							operationId: "danglingBody",
+							requestBody: ref("requestBodies", "Missing"),
+							responses: OK,
+						},
+					},
+					"/invalid-reference": {
+						post: { requestBody: ref("requestBodies", "Invalid"), responses: OK },
+					},
+					"/wrong-parameter-kind": {
+						get: { parameters: [ref("schemas", "Value")], responses: OK },
+					},
+					"/wrong-body-kind": {
+						post: { requestBody: ref("schemas", "Value"), responses: OK },
+					},
+					"/plain": { post: { operationId: "plain", responses: OK } },
+				},
+				{
+					parameters: {
+						...chain("parameters", "Short", 8, region),
+						...chain("parameters", "Long", 9, region),
+						Optional: { ...region, name: "sort", required: false },
+						CycleA: ref("parameters", "CycleB"),
+						CycleB: ref("parameters", "CycleA"),
+					},
+					requestBodies: {
+						...chain("requestBodies", "Short", 8, body),
+						...chain("requestBodies", "Long", 9, body),
+						Invalid: { $ref: 1 },
+					},
+					schemas: { Value: { type: "object" } },
+				},
+			)
+			const { operations, skipped } = yield* importOpenApi(source, undefined, { maxOperations: 2 })
+			expect(operations.map(({ name }) => name)).toEqual(["valid", "plain"])
+			const parameterReason = "A parameter reference could not be resolved."
+			const bodyReason = "The request body reference could not be resolved."
+			expect(skipped).toEqual([
+				{ method: "post", path: "/long-parameter", reason: parameterReason },
+				{ method: "post", path: "/long-body", reason: bodyReason },
+				{ method: "get", path: "/cyclic-parameter", reason: parameterReason },
+				{ method: "post", path: "/dangling-body", reason: bodyReason },
+				{ method: "post", path: "/invalid-reference", reason: bodyReason },
+				{ method: "get", path: "/wrong-parameter-kind", reason: parameterReason },
+				{ method: "post", path: "/wrong-body-kind", reason: bodyReason },
+			])
+			const [valid, plain] = operations
+			assert.ok(valid && plain)
+			expect(valid.parameters.map(({ name, required }) => [name, required])).toEqual([
+				["region", true],
+				["sort", false],
+			])
+			expect(valid.input_schema["required"]).toEqual(["query", "body"])
+			expect(yield* reasonOf(buildRequest(valid, { body: {} }, BASE))).toBe("missing_argument")
+			expect(yield* reasonOf(buildRequest(valid, { query: { region: "north" } }, BASE))).toBe(
+				"missing_argument",
+			)
+			const request = yield* buildRequest(valid, { query: { region: "north" }, body: {} }, BASE)
+			expect(request.url).toBe(`${BASE}/valid?region=north`)
+			expect((yield* buildRequest(plain, {}, BASE)).url).toBe(`${BASE}/plain`)
+
+			const isolated = yield* importOpenApi(source, { operations: ["longParameter"] })
+			expect(isolated.operations).toEqual([])
+			expect(isolated.skipped).toEqual([skipped[0]])
+			const mixed = yield* importOpenApi(source, { operations: ["danglingBody", "plain"] })
+			expect(mixed.operations.map(({ name }) => name)).toEqual(["plain"])
+			expect(mixed.skipped).toEqual([skipped[3]])
 		}),
 	)
 

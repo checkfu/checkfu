@@ -160,6 +160,42 @@ describe("an agent's OpenAPI toolset in a session", () => {
 		expect(extension?.tools?.map((tool) => tool.name)).toEqual(["mcp__billing__getInvoice"])
 	})
 
+	it("publishes only callable operations when a declared input reference is missing", async () => {
+		const responses = { "200": { description: "ok" } }
+		const { operations } = await Effect.runPromise(
+			importOpenApi({
+				openapi: "3.1.0",
+				info: { title: "Reports", version: "1" },
+				paths: {
+					"/send": {
+						post: {
+							operationId: "sendReport",
+							requestBody: { $ref: "#/components/requestBodies/Report" },
+							responses,
+						},
+					},
+					"/search": {
+						get: {
+							operationId: "searchReports",
+							parameters: [{ $ref: "#/components/parameters/Region" }],
+							responses,
+						},
+					},
+					"/status": { get: { operationId: "status", responses } },
+				},
+			}),
+		)
+		const { mcp, call, fetched, vaulted } = session({ tools: [toolset({ operations })] })
+		const names = mcp.extensions().flatMap(({ tools }) => tools?.map(({ name }) => name) ?? [])
+		expect(names).toEqual(["mcp__billing__status"])
+		expect(mcp.toolOf("mcp__billing__sendReport")).toBeUndefined()
+		expect(mcp.toolOf("mcp__billing__searchReports")).toBeUndefined()
+		expect(fetched).toEqual([])
+		expect(await call("mcp__billing__status", {})).toMatchObject({ isError: false })
+		expect(fetched.map(({ method, url }) => [method, url])).toEqual([["GET", `${BASE}/status`]])
+		expect(vaulted).toEqual([])
+	})
+
 	it("calls an operation without a credential straight to the base URL", async () => {
 		const { call, fetched, vaulted } = session({})
 		const result = await call("mcp__billing__getInvoice", { path: { id: "inv_1" } })
