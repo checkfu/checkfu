@@ -684,8 +684,7 @@ export const AgentForm = Html.component({
 											{
 												id: "agent-definition",
 												label: "Agent definition",
-												description:
-													"Paste YAML, JSON, or Markdown with YAML frontmatter. The same definition works with checkfu apply.",
+												description: "Paste YAML, JSON, or Markdown frontmatter for checkfu apply.",
 												...(source.error === null ? {} : { error: source.error }),
 											},
 											(attrs) => [
@@ -738,8 +737,8 @@ export const AgentForm = Html.component({
 													label: "Model",
 													description:
 														draft.harness === "custom"
-															? "Enter your harness model ID or choose a Checkfu-managed model."
-															: "Choose a suggestion or enter a model ID configured for this deployment.",
+															? "Enter a harness model ID or choose a Checkfu-managed model."
+															: "Choose a suggestion or enter a configured model ID.",
 												},
 												(attrs) => [
 													Input(h, { style: ui.code })
@@ -785,10 +784,8 @@ export const AgentForm = Html.component({
 														waiting: h.queries.keys.waiting,
 														description:
 															keysError === undefined
-																? draft.harness === "custom"
-																	? "Use a saved key with a Checkfu-managed model."
-																	: "Select a saved key for the model’s provider."
-																: "Provider credentials could not be loaded.",
+																? "Select a saved key for the model’s provider."
+																: "Could not load provider keys.",
 														change: (id) => Message.ChangedCredential({ id }),
 														refresh: Message.RefreshModelKeys(),
 													}),
