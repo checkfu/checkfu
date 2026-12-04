@@ -1,33 +1,13 @@
-import { createFetchClient } from "@checkfu/sdk/fetch"
 import type { FetchClient } from "@checkfu/sdk/fetch"
-import {
-	DASHBOARD_SCOPE_CHANGED,
-	DASHBOARD_SCOPE_HEADER,
-	DASHBOARD_SCOPE_REQUEST,
-} from "../session-scope.ts"
 import { ApiError, isAcceptedReceipt } from "./api.ts"
+import {
+	dashboardScopeChanged as automationScopeChanged,
+	readDashboardScope,
+	scopedDashboardClient as scopedAutomationClient,
+} from "./dashboard-write-scope.ts"
 
-export const scopedAutomationClient = (scope: string) =>
-	createFetchClient({ headers: { [DASHBOARD_SCOPE_HEADER]: scope } })
-
-export const readAutomationScope = async (signal: AbortSignal): Promise<string> => {
-	const response = await fetch("/auth/session", {
-		headers: { [DASHBOARD_SCOPE_HEADER]: DASHBOARD_SCOPE_REQUEST },
-		signal,
-	})
-	const scope = response.headers.get(DASHBOARD_SCOPE_HEADER)
-	if (!response.ok || scope === null || scope === "") {
-		throw new ApiError(
-			response.ok ? 503 : response.status,
-			null,
-			"Could not verify Dashboard access.",
-		)
-	}
-	return scope
-}
-
-export const automationScopeChanged = (error: unknown): boolean =>
-	error instanceof ApiError && error.type === DASHBOARD_SCOPE_CHANGED
+export { automationScopeChanged, scopedAutomationClient }
+export { readDashboardScope as readAutomationScope }
 
 export const attemptAutomationWrite = async <A>(
 	priorScope: string | null,
@@ -36,7 +16,7 @@ export const attemptAutomationWrite = async <A>(
 ) => {
 	let scope = priorScope
 	try {
-		scope ??= await readAutomationScope(signal)
+		scope ??= await readDashboardScope(signal)
 		return { _tag: "Saved", value: await write(scopedAutomationClient(scope)), scope } as const
 	} catch (error) {
 		const uncertain =

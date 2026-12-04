@@ -10,7 +10,6 @@ import { Html, HtmlCommand } from "@effect/ui/html"
 import { Effect, Schema } from "effect"
 import {
 	ApiError,
-	checkfu,
 	errorMessage,
 	isAcceptedReceipt,
 	isSignedOut,
@@ -20,6 +19,11 @@ import { draftOf, emptyDraft, hasProblems, problemsOf } from "../agent-draft.ts"
 import type { DraftProblems } from "../agent-draft.ts"
 import { loadAgentSource, readAgentSource } from "../agent-source.ts"
 import { agentStyles as styles, sourceStyles } from "../agent-styles.ts"
+import {
+	dashboardScopeChanged,
+	readDashboardScope,
+	scopedDashboardClient,
+} from "../dashboard-write-scope.ts"
 import {
 	Agent,
 	AgentCredentials,
@@ -32,13 +36,15 @@ import {
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { harnessLabels } from "../harness-labels.ts"
-import { signInSearch } from "../return-to.ts"
 import { AgentToolFields } from "./AgentToolFields.ts"
 import { ModeControl } from "./AgentSourceControls.ts"
 import { ModelCredentialField } from "./ModelCredentialField.ts"
 
 const DraftReview = Component.lazy("AgentDraftReview", () =>
 	import("./AgentDraftReview.ts").then(({ AgentDraftReview }) => AgentDraftReview),
+)
+const SignIn = Component.lazy("AgentSignIn", () =>
+	import("./SignIn.ts").then(({ SignIn }) => SignIn),
 )
 
 const Source = Schema.Struct({
@@ -49,10 +55,13 @@ const Source = Schema.Struct({
 	lastValid: Schema.NullOr(Schema.String),
 })
 const DraftField = Html.ref("AgentForm.field", "input")
+const SaveButton = Html.ref("AgentForm.save", "button")
+const TestButton = Html.ref("AgentForm.test", "button")
+const ReceiptButton = Html.ref("AgentForm.receipt", "button")
 const Receipt = Schema.Struct({
 	id: Schema.String,
 	previous: Schema.Finite,
-	signedOut: Schema.Boolean,
+	scope: Schema.String,
 })
 const Submission = Schema.Struct({ body: Schema.String, key: Schema.String })
 const Editable = Schema.Literals(["name", "model", "description", "system"])
@@ -79,19 +88,26 @@ const Message = UiSchema.TaggedEnum({
 	RetryModels: {},
 	RefreshModelKeys: {},
 	Submit: { test: Schema.Boolean },
+	Authenticated: {},
 	Cancel: {},
 	Rebase: {},
 	CheckLatest: {},
 	CheckReceipt: {},
 	Saved: { id: Schema.String, version: Schema.Finite },
-	Accepted: { receipt: Receipt },
+	Accepted: { receipt: Receipt, signedOut: Schema.Boolean },
 	Failed: {
 		error: Schema.String,
 		stale: Schema.Boolean,
 		signedOut: Schema.Boolean,
+		scope: Schema.NullOr(Schema.String),
+		scopeChanged: Schema.Boolean,
 		submission: Schema.NullOr(Submission),
 	},
-	Checked: { version: Schema.NullOr(Schema.Finite), signedOut: Schema.Boolean },
+	Checked: {
+		version: Schema.NullOr(Schema.Finite),
+		error: Schema.NullOr(Schema.String),
+		signedOut: Schema.Boolean,
+	},
 })
 type Message = typeof Message.Type
 
@@ -145,20 +161,23 @@ class WriteAgent extends Command.Service<WriteAgent>()("dashboard/WriteAgent", {
 		draft: Draft,
 		text: Schema.NullOr(Schema.String),
 		previous: Schema.NullOr(Submission),
+		scope: Schema.NullOr(Schema.String),
 	},
 	success: Message,
-	invalidates: ({ base }) => [
-		CatalogChanged,
-		...(base === null ? [] : [GetAgent.entry({ id: base.id })]),
-	],
 }) {
-	static readonly layer = this.toLayer(({ base, draft, text, previous }) =>
-		Effect.promise(async () => {
+	static readonly layer = this.toLayer(({ base, draft, text, previous, scope: originalScope }) =>
+		Effect.promise(async (signal) => {
 			let submission = previous
+			let scope = originalScope
 			try {
-				const { bodyOf, changesFrom, changesFromSource } = await import("../agent-draft-write.ts")
+				const [{ bodyOf, changesFrom, changesFromSource }, { agentWritesFor }] = await Promise.all([
+					import("../agent-draft-write.ts"),
+					import("../resource-writes-api.ts"),
+				])
 				const source =
 					text === null ? undefined : (await loadAgentSource()).parseAgentDefinition(text)
+				scope ??= await readDashboardScope(signal)
+				const agentWrites = agentWritesFor(scopedDashboardClient(scope))
 				if (base === null) {
 					const input = normalizeAgentCreateBody(source ?? bodyOf(draft))
 					const body = JSON.stringify(input)
@@ -177,19 +196,23 @@ class WriteAgent extends Command.Service<WriteAgent>()("dashboard/WriteAgent", {
 				await agentWrites.update(base.id, { version: base.version, ...changes })
 				return Message.Saved({ id: base.id, version: base.version + 1 })
 			} catch (error) {
-				if (isAcceptedReceipt(error)) {
+				if (scope !== null && isAcceptedReceipt(error)) {
 					return Message.Accepted({
 						receipt: {
 							id: error.id,
 							previous: base?.version ?? 0,
-							signedOut: isSignedOut(error.cause),
+							scope,
 						},
+						signedOut: isSignedOut(error.cause),
 					})
 				}
+				const scopeChanged = dashboardScopeChanged(error)
 				return Message.Failed({
 					error: errorMessage(error),
-					stale: error instanceof ApiError && error.status === 409,
+					stale: !scopeChanged && error instanceof ApiError && error.status === 409,
 					signedOut: isSignedOut(error),
+					scope,
+					scopeChanged,
 					submission,
 				})
 			}
@@ -200,18 +223,25 @@ class WriteAgent extends Command.Service<WriteAgent>()("dashboard/WriteAgent", {
 class CheckReceipt extends Command.Service<CheckReceipt>()("dashboard/CheckAgentReceipt", {
 	args: Receipt,
 	success: Message,
-	invalidates: ({ id }) => [GetAgent.entry({ id }), CatalogChanged],
 }) {
-	static readonly layer = this.toLayer(({ id, previous }) =>
-		Effect.promise(async () => {
+	static readonly layer = this.toLayer(({ id, previous, scope }) =>
+		Effect.promise(async (signal) => {
 			try {
-				const saved = await checkfu.agents.retrieve(id)
+				const saved = await scopedDashboardClient(scope)("agents.retrieve", {
+					path: { agent_id: id },
+					signal,
+				})
 				return Message.Checked({
 					version: saved.version > previous ? previous + 1 : null,
+					error: null,
 					signedOut: false,
 				})
 			} catch (error) {
-				return Message.Checked({ version: null, signedOut: isSignedOut(error) })
+				return Message.Checked({
+					version: null,
+					error: dashboardScopeChanged(error) ? errorMessage(error) : null,
+					signedOut: isSignedOut(error),
+				})
 			}
 		}),
 	)
@@ -221,6 +251,16 @@ class GetLatest extends Command.Service<GetLatest>()("dashboard/RefreshAgentForm
 	args: { id: Schema.String },
 	invalidates: ({ id }) => [GetAgent.entry({ id })],
 }) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+class RefreshSavedAgent extends Command.Service<RefreshSavedAgent>()(
+	"dashboard/RefreshSavedAgent",
+	{
+		args: { id: Schema.String },
+		invalidates: ({ id }) => [GetAgent.entry({ id }), CatalogChanged],
+	},
+) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 
@@ -253,6 +293,9 @@ const FormModel = Schema.Struct({
 	yamlError: Schema.NullOr(Schema.String),
 	findingModels: Schema.Boolean,
 	submission: Schema.NullOr(Submission),
+	scope: Schema.NullOr(Schema.String),
+	scopeChanged: Schema.Boolean,
+	signInRequired: Schema.Boolean,
 	pending: Schema.Boolean,
 	stale: Schema.Boolean,
 	error: Schema.NullOr(Schema.String),
@@ -264,18 +307,20 @@ type FormModel = typeof FormModel.Type
 type Agent = typeof Agent.Type
 
 const findTestAccounts = ({ draft, testAccounts }: FormModel): typeof SessionTestAccounts.Type =>
-	draft.servers.flatMap(({ row, name, url }) => {
-		const account = testAccounts[row]
-		return account?.server_url === url
-			? [{ server: name, vault_id: account.vault_id, credential_id: account.credential_id }]
-			: []
-	})
+	draft.repliesOnly
+		? []
+		: draft.servers.flatMap(({ row, name, url }) => {
+				const account = testAccounts[row]
+				return account?.server_url === url
+					? [{ server: name, vault_id: account.vault_id, credential_id: account.credential_id }]
+					: []
+			})
 
 const testSessionPath = (id: string, version: number, accounts: typeof SessionTestAccounts.Type) =>
 	hrefWith("/sessions/new", {
 		agent: id,
 		agent_version: version,
-		mcp_accounts: JSON.stringify(accounts),
+		...(accounts.length === 0 ? {} : { mcp_accounts: JSON.stringify(accounts) }),
 	})
 
 const modelArgs = ({ draft }: FormModel) => ({
@@ -292,6 +337,7 @@ const canSubmit = (model: FormModel, current: Agent | null, problems: DraftProbl
 	const { draft, source, showYaml } = model
 	return (
 		!model.pending &&
+		!model.scopeChanged &&
 		model.receipt === null &&
 		!needsReview(model, current) &&
 		!sourceInvalid(source) &&
@@ -340,6 +386,9 @@ export const AgentForm = Html.component({
 			yamlError: null,
 			findingModels: false,
 			submission: null,
+			scope: null,
+			scopeChanged: false,
+			signInRequired: false,
 			pending: false,
 			stale: false,
 			error: null,
@@ -438,7 +487,7 @@ export const AgentForm = Html.component({
 				})
 			},
 			Submit: ($, { test }) => {
-				const { base, draft, source, showYaml, submission } = $.model
+				const { base, draft, source, showYaml, submission, scope } = $.model
 				if (!canSubmit($.model, $.props.current, problemsOf(draft))) {
 					return $.model
 				}
@@ -447,25 +496,39 @@ export const AgentForm = Html.component({
 					pending: true,
 					error: null,
 					testRun: test ? findTestAccounts($.model) : null,
-				}).run(WriteAgent.make({ base, draft, text, previous: submission }))
+				}).run(WriteAgent.make({ base, draft, text, previous: submission, scope }))
 			},
 			Saved: ($, { id, version }) => {
 				const { testRun } = $.model
-				const saved = $.evolve({ pending: false, receipt: null, testRun: null })
+				const saved = $.evolve({ pending: false, receipt: null, testRun: null }).run(
+					RefreshSavedAgent.make({ id }),
+				)
 				return testRun === null
 					? saved.emit(Events.Saved({ id }))
 					: saved.run(Navigate.make({ href: testSessionPath(id, version, testRun) }))
 			},
-			Accepted: ($, { receipt }) => $.evolve({ pending: false, receipt }),
-			Failed: ($, { error, stale, signedOut, submission }) => {
-				if (signedOut) {
-					const target =
-						$.model.base === null ? "/agents/new" : `/agents/${encodeURIComponent($.model.base.id)}`
-					return $.evolve({ pending: false }).run(
-						Navigate.make({ href: hrefWith("/sign-in", signInSearch(target)), replace: true }),
-					)
-				}
-				return $.evolve({ pending: false, error, stale, submission })
+			Accepted: ($, { receipt, signedOut }) =>
+				$.evolve({ pending: false, receipt, signInRequired: signedOut }),
+			Authenticated: ($) => {
+				const { receipt, testRun } = $.model
+				const button = receipt !== null ? ReceiptButton : testRun === null ? SaveButton : TestButton
+				return $.evolve({ signInRequired: false }).run(
+					HtmlCommand.focus(button, () => Component.noop),
+				)
+			},
+			Failed: ($, { error, stale, signedOut, scope, scopeChanged, submission }) => {
+				const next = $.evolve({
+					pending: false,
+					error: signedOut ? null : error,
+					stale,
+					submission,
+					scope,
+					scopeChanged,
+					signInRequired: signedOut,
+				})
+				return stale && $.model.base !== null
+					? next.run(GetLatest.make({ id: $.model.base.id }))
+					: next
 			},
 			CheckLatest: ($) =>
 				$.model.base === null ? $.model : $.run(GetLatest.make({ id: $.model.base.id })),
@@ -492,18 +555,25 @@ export const AgentForm = Html.component({
 						})
 			},
 			CheckReceipt: ($) =>
-				$.model.receipt === null || $.model.pending
+				$.model.receipt === null || $.model.pending || $.model.scopeChanged
 					? $.model
 					: $.evolve({ pending: true }).run(CheckReceipt.make($.model.receipt)),
-			Checked: ($, { version, signedOut }) => {
+			Checked: ($, { version, signedOut, error }) => {
 				const { receipt, testRun } = $.model
 				if (receipt === null) {
 					return $.evolve({ pending: false })
 				}
 				if (version === null) {
-					return $.evolve({ pending: false, receipt: { ...receipt, signedOut } })
+					return $.evolve({
+						pending: false,
+						error,
+						scopeChanged: error !== null,
+						signInRequired: signedOut,
+					})
 				}
-				const saved = $.evolve({ pending: false, receipt: null, testRun: null })
+				const saved = $.evolve({ pending: false, receipt: null, testRun: null }).run(
+					RefreshSavedAgent.make({ id: receipt.id }),
+				)
 				return testRun === null
 					? saved.emit(Events.Saved({ id: receipt.id }))
 					: saved.run(Navigate.make({ href: testSessionPath(receipt.id, version, testRun) }))
@@ -512,6 +582,22 @@ export const AgentForm = Html.component({
 		view: (h, model) => {
 			const { draft, base, showYaml, source, loadingYaml, yamlError, pending, receipt, error } =
 				model
+			if (model.signInRequired) {
+				return h.div.attrs(sx(styles.form)).children(
+					h.p
+						.attrs(sx(ui.body))
+						.children(
+							receipt === null
+								? "Your draft is still here. Sign in again to finish saving."
+								: "Your change was accepted. Sign in again to check it.",
+						),
+					SignIn(h, {
+						props: { embedded: true },
+						onEmit: { Authenticated: () => Message.Authenticated() },
+						fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
+					}),
+				)
+			}
 			const problems = problemsOf(draft)
 			const blocked = pending || receipt !== null
 			const review = needsReview(model, h.props.current)
@@ -537,25 +623,14 @@ export const AgentForm = Html.component({
 									.attr("role", "status")
 									.children(
 										`Change accepted for ${receipt.id}. `,
-										receipt.signedOut
-											? "Sign in again before checking this change."
-											: "The change is not visible yet.",
+										error ?? "The change is not visible yet.",
 									),
 								h.div.attrs(sx(styles.row)).children(
 									Button(h, { size: "sm", variant: "outline" })
-										.disabled(pending)
+										.ref(ReceiptButton)
+										.disabled(pending || model.scopeChanged)
 										.on("click", Message.CheckReceipt())
 										.children(pending ? "Checking…" : "Check change"),
-									receipt.signedOut
-										? h.a
-												.attrs({
-													href: "/sign-in",
-													target: "_blank",
-													rel: "noopener noreferrer",
-													...sx(ui.underlined),
-												})
-												.children("Sign in (new tab)")
-										: null,
 								),
 							]),
 					h.fieldset
@@ -765,14 +840,14 @@ export const AgentForm = Html.component({
 											.on("click", Message.Cancel())
 											.children("Cancel"),
 								Button(h, { type: "submit" })
+									.ref(SaveButton)
 									.disabled(!canSubmit(model, h.props.current, problems))
 									.children(base === null ? "Create agent" : "Save new version"),
-								findTestAccounts(model).length > 0 &&
-									!draft.repliesOnly &&
-									Button(h, { type: "button", variant: "outline" })
-										.disabled(!canSubmit(model, h.props.current, problems))
-										.on("click", Message.Submit({ test: true }))
-										.children(base === null ? "Create and test" : "Save and test"),
+								Button(h, { type: "button", variant: "outline" })
+									.ref(TestButton)
+									.disabled(!canSubmit(model, h.props.current, problems))
+									.on("click", Message.Submit({ test: true }))
+									.children(base === null ? "Create and test" : "Save and test"),
 							),
 						),
 				)
@@ -788,6 +863,7 @@ export const AgentForm = Html.component({
 			ParseYaml.layer,
 			WriteAgent.layer,
 			CheckReceipt.layer,
+			RefreshSavedAgent.layer,
 			GetLatest.layer,
 			ReviewAgentDraft.layer,
 		]),

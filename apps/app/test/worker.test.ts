@@ -189,9 +189,22 @@ describe("app worker", () => {
 		expect(seen.every(({ headers }) => !headers.has(DASHBOARD_SCOPE_HEADER))).toBe(true)
 	})
 
-	it.each(["/v1/automations", "/v1/automations/auto_fixture/run"])(
-		"checks the Automation owner and deployment immediately before forwarding %s",
-		async (path) => {
+	it.each([
+		{ path: "/v1/automations", receiptPath: "/v1/automations/auto_fixture", requiresProof: true },
+		{
+			path: "/v1/automations/auto_fixture/run",
+			receiptPath: "/v1/automations/auto_fixture/runs/1",
+			requiresProof: true,
+		},
+		{ path: "/v1/agents", receiptPath: "/v1/agents/agent_fixture", requiresProof: false },
+		{
+			path: "/v1/agents/agent_fixture",
+			receiptPath: "/v1/agents/agent_fixture",
+			requiresProof: false,
+		},
+	])(
+		"checks the owner and deployment before forwarding a scoped write to $path",
+		async ({ path, receiptPath, requiresProof }) => {
 			const { env, seen } = makeEnv()
 			const deployment = { ...env, CHECKFU_PUBLIC_API_URL: "https://api.example" }
 			const originalCookie = await sessionCookie(deployment)
@@ -221,7 +234,9 @@ describe("app worker", () => {
 					},
 				})
 			expect((await worker.fetch(send("", scope), deployment)).status).toBe(401)
-			expect((await worker.fetch(send(renewedCookie), deployment)).status).toBe(409)
+			if (requiresProof) {
+				expect((await worker.fetch(send(renewedCookie), deployment)).status).toBe(409)
+			}
 			const changedDeployment = {
 				...deployment,
 				CHECKFU_PUBLIC_API_URL: "https://other-api.example",
@@ -236,7 +251,6 @@ describe("app worker", () => {
 			expect(seen).toHaveLength(1)
 			expect(seen[0]?.headers.get("idempotency-key")).toBe("fixture-key")
 			expect(seen[0]?.headers.has(DASHBOARD_SCOPE_HEADER)).toBe(false)
-			const receiptPath = path.endsWith("/run") ? `${path}s/1` : `${path}/auto_fixture`
 			const read = (cookie: string) =>
 				new Request(`${ORIGIN}${receiptPath}`, {
 					headers: { cookie, [DASHBOARD_SCOPE_HEADER]: scope },

@@ -558,6 +558,7 @@ export const streamApiSse = <Event, E extends ApiSseError = ApiSseError>(
 					idleTimeoutMs === 0
 						? stream
 						: stream.pipe(
+								Stream.filter((chunk) => chunk.byteLength > 0),
 								Stream.timeoutOrElse({
 									duration: Duration.millis(idleTimeoutMs),
 									orElse: () =>
