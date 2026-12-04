@@ -1843,9 +1843,13 @@ it.each([undefined, "choices"])(
 			if (deepLink === undefined) {
 				await vi.waitFor(() => expect(button(container, START).disabled).toBe(false))
 				await submit(container.querySelector("form"))
-				expect(api.started().map(({ body }) => body)).toEqual([
-					expect.objectContaining({ resources: [{ type: "file", file_id: "file_output" }] }),
-				])
+				await vi.waitFor(
+					() =>
+						expect(api.started().map(({ body }) => body)).toEqual([
+							expect.objectContaining({ resources: [{ type: "file", file_id: "file_output" }] }),
+						]),
+					{ timeout: 5000 },
+				)
 			} else {
 				await screen.findByText("This saved file is no longer available.")
 				await screen.findByText("report.csv · read-only")

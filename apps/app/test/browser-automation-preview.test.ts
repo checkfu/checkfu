@@ -46,9 +46,24 @@ it.skipIf(!required && !chrome)(
 						let runPath: string | undefined
 						let runWrites = 0
 						let historyReads = 0
+						let paginateAgents = false
+						const agentPages: Array<{
+							cursor: string | null
+							data: Array<{ id: string; version: number }>
+						}> = []
 						const dashboardFetch: typeof fetch = async (input, init) => {
 							const request = new Request(input, init)
-							const path = new URL(request.url).pathname
+							const url = new URL(request.url)
+							const path = url.pathname
+							if (paginateAgents && request.method === "GET" && path === "/v1/agents") {
+								url.searchParams.set("limit", "1")
+								const response = await apiFetch(new Request(url, request))
+								if (response.ok) {
+									const { data } = (await response.clone().json()) as (typeof agentPages)[number]
+									agentPages.push({ cursor: url.searchParams.get("page"), data })
+								}
+								return response
+							}
 							const response = await apiFetch(request)
 							if (request.method === "POST" && path.endsWith("/run") && response.ok) {
 								runWrites++
@@ -582,6 +597,9 @@ it.skipIf(!required && !chrome)(
 								const otherEnvironment = await client.waitForPending(
 									await client.environments.create({ name: "Review workspace" }),
 								)
+								const firstPage = await client.agents.list({ limit: 1, order: "desc" })
+								expect(firstPage.next_page).not.toBeNull()
+								const selectedAgent = firstPage.data[0]?.id === otherAgent.id ? agent : otherAgent
 								const writesBeforeWorkspaceChoice = writes().length
 								await send("Page.navigate", { url: origin + "/automations/new" })
 								await fill("Name", "Reading follow-up")
@@ -608,7 +626,7 @@ it.skipIf(!required && !chrome)(
 										select.value = ${JSON.stringify(id)}
 										select.dispatchEvent(new Event('change', { bubbles: true }))
 									})()`)
-								await chooseWorkspace("agent", otherAgent.id)
+								await chooseWorkspace("agent", selectedAgent.id)
 								expect(await saveDisabled()).toBe(true)
 								expect(writes()).toHaveLength(writesBeforeWorkspaceChoice)
 								await chooseWorkspace("environment", otherEnvironment.id)
@@ -616,11 +634,67 @@ it.skipIf(!required && !chrome)(
 								const defaultId = await newAutomation()
 								expect(await client.automations.retrieve(defaultId)).toMatchObject({
 									name: "Reading follow-up",
-									agent: { id: otherAgent.id, version: otherAgent.version },
+									agent: { id: selectedAgent.id, version: selectedAgent.version },
 									environment_id: otherEnvironment.id,
 									schedule: null,
 									upcoming_runs_at: [],
 								})
+								const newest = await client.waitForPending(
+									await client.agents.update(selectedAgent.id, {
+										version: selectedAgent.version,
+										name: "Newer review instructions",
+									}),
+								)
+								expect(newest.version).toBeGreaterThan(selectedAgent.version)
+								const pinnedLabel = `${selectedAgent.name} v${selectedAgent.version} (${selectedAgent.model.id})`
+								const pickedAgentLabel = () =>
+									evaluate<string>(
+										`document.querySelector('#workspace-agent').selectedOptions[0].textContent.trim()`,
+									)
+								paginateAgents = true
+								await send("Page.navigate", { url: origin + "/automations/" + defaultId })
+								await click("Edit")
+								await until(
+									() =>
+										evaluate<boolean>(`document.querySelector('main')?.innerText.includes("Runs use agent v${selectedAgent.version}.") &&
+											[...document.querySelectorAll('main button')].some(button => button.textContent.trim() === "Load more agents")`),
+									"the saved Agent revision read independently of its catalog page",
+								)
+								expect(agentPages.length).toBeGreaterThan(0)
+								expect(agentPages.every(({ cursor }) => cursor === null)).toBe(true)
+								expect(agentPages.flatMap(({ data }) => data.map(({ id }) => id))).not.toContain(
+									selectedAgent.id,
+								)
+								expect(await pickedAgentLabel()).toBe(pinnedLabel)
+								expect(
+									await evaluate<boolean>(
+										`document.querySelector('main')?.innerText.includes("The selected agent is no longer available.")`,
+									),
+								).toBe(false)
+								await click("Load more agents")
+								await until(
+									() =>
+										evaluate<boolean>(`document.querySelector('#workspace-agent') !== null &&
+											![...document.querySelectorAll('main button')].some(button => button.textContent.trim() === "Load more agents")`),
+									"the last Agent page rendered in the picker",
+								)
+								expect(
+									agentPages.filter(({ cursor }) => cursor !== null).flatMap(({ data }) => data),
+								).toEqual([
+									expect.objectContaining({ id: selectedAgent.id, version: newest.version }),
+								])
+								expect(await pickedAgentLabel()).toBe(pinnedLabel)
+								await chooseWorkspace("environment", environment.id)
+								await click("Save")
+								const edited = await until(async () => {
+									const snapshot = await client.automations.retrieve(defaultId)
+									return snapshot.revision === 2 ? snapshot : undefined
+								}, "the edited Automation")
+								expect(edited.agent).toMatchObject({
+									id: selectedAgent.id,
+									version: selectedAgent.version,
+								})
+								expect(edited.environment_id).toBe(environment.id)
 								expect((await client.automations.runs.list(defaultId)).data).toEqual([])
 								expect(writes()).toHaveLength(writesBeforeWorkspaceChoice + 1)
 							}),

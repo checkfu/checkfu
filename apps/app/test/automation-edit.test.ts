@@ -305,7 +305,7 @@ const editor = async ({
 							{
 								id: "agent_peer",
 								name: "Reporter",
-								version: 1,
+								version: initial.agent.version,
 								archived_at: null,
 								model: { id: "model" },
 							},
@@ -321,7 +321,7 @@ const editor = async ({
 						{
 							id: "agent_1",
 							name: "Reporter",
-							version: 1,
+							version: latestAgentVersion,
 							archived_at: null,
 							model: { id: "model" },
 						},
@@ -551,18 +551,21 @@ it("preserves both Automation upload IDs while correcting overlapping paths", as
 })
 
 it("keeps the saved Agent pin and stable selection when namesakes load during editing", async () => {
-	const page = await editor({ paginateChoices: true })
+	const page = await editor({ paginateChoices: true, latestAgentVersion: 3 })
 	try {
 		const screen = within(page.container)
 		const agents = screen.getByRole<HTMLSelectElement>("combobox", { name: "Agent" })
 		const environments = screen.getByRole<HTMLSelectElement>("combobox", { name: "Environment" })
 		expect(agents.value).toBe(automation.agent.id)
 		expect(environments.value).toBe(automation.environment_id)
+		const pinnedLabel = "Reporter v2 (model) · agent_1"
+		await waitFor(() => expect(agents.selectedOptions[0]?.textContent).toBe(pinnedLabel))
 		await click(await screen.findByRole("button", { name: "Load more agents" }))
 		await click(await screen.findByRole("button", { name: "Load more environments" }))
 		await waitFor(() =>
-			expect(agents.selectedOptions[0]?.textContent).toBe("Reporter v1 (model) · agent_1"),
+			expect(screen.queryByRole("button", { name: "Load more agents" })).toBeNull(),
 		)
+		expect(agents.selectedOptions[0]?.textContent).toBe(pinnedLabel)
 		expect(agents.value).toBe(automation.agent.id)
 		expect(environments.value).toBe(automation.environment_id)
 		const peer = await within(environments).findByRole<HTMLOptionElement>("option", {

@@ -858,7 +858,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		notApplicable: "The dashboard previews unsaved firings and updates visible run history",
 		boundary:
-			"At phone width, Chrome enters the task and chooses a trigger with the keyboard before reaching workspace setup. It keeps the draft through a refresh that loads separately created resources. It chooses a time zone by city with the keyboard, verifies recurring and one-time previews across a clock change, and clears invalid previews. Independent HTTP reads verify the saved schedules, selected workspace, preserved task, and linked Session.",
+			"At phone width, Chrome enters the task and chooses a trigger with the keyboard before reaching workspace setup. Refresh loads newly created resources and preserves the draft. Chrome chooses a time zone by city, checks recurring and one-time previews across a clock change, and clears the preview on invalid input. When editing, the Agent picker names the saved revision before and after loading a later page containing the current revision. Independent HTTP reads verify the saved revisions and schedules, edited workspace, preserved task, and linked Session.",
 	},
 	{
 		id: "browser-automation-workflow",
@@ -1753,7 +1753,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Upload a File, recover a lost reply through sign-in, then preview it and attach it to a Session",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome file picker, production dashboard and HTTP handlers. At phone width, the long filename is announced while the upload reply is held, and Cancel fits before and after the lost reply. The next retry receives an expired-session refusal. After signing in separately, the original document replays the same key only when asked. The saved filename, source, and size fit at phone width. Independent SDK reads confirm one File with the original bytes and a Session mounting that exact identity.",
+			"Chrome drops one File through the production dashboard and HTTP handlers. A multi-file drop uploads nothing, and dropping another File during the upload leaves the original in progress. At phone width, the long filename is announced while the reply is held, and Cancel fits before and after the lost reply. The next retry receives an expired-session refusal. After signing in separately, the original document replays the same key only when asked. The saved filename, source, and size fit at phone width. Independent SDK reads confirm one File with the original bytes and a Session mounting that exact identity.",
 		notApplicable: "The other surfaces use their own file-transfer entry points",
 	},
 	{

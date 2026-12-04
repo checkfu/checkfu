@@ -32,6 +32,7 @@ import {
 	ReloadMountChecks,
 	ReloadWorkspaceItems,
 	ResourceRow,
+	agentItem,
 	mountArgs,
 } from "../effect-ui/WorkspaceData.ts"
 import type { Workspace } from "../effect-ui/WorkspaceData.ts"
@@ -630,11 +631,14 @@ export const AutomationForm = Html.component({
 			const agents = valueOf(h.queries.agents)
 			const environments = valueOf(h.queries.environments)
 			const vaults = valueOf(h.queries.vaults)
-			const modelText = errorOf(h.queries.agent)?.message
+			const agentError = errorOf(h.queries.agent) ?? errorOf(h.queries.owner)
 			const environmentError = errorOf(h.queries.environment)
-			const waiting = state.agent === undefined || h.queries.agent.waiting
+			const checkingAgent = h.queries.agent.waiting || h.queries.owner.waiting
 			const sourceRuntime = h.props.seed?.runtime
-			const reviewedAgent = waiting || modelText !== undefined ? undefined : state.agent
+			const reviewedAgent =
+				checkingAgent || state.agentUnavailable || agentError !== undefined
+					? undefined
+					: state.agent
 			const retryPin = retry?.submitted.agentPin
 			const runtimeDiffers =
 				sourceRuntime !== undefined &&
@@ -668,15 +672,25 @@ export const AutomationForm = Html.component({
 			const picker = (kind: "agent" | "environment", value: string) => {
 				const query = kind === "agent" ? h.queries.agents : h.queries.environments
 				const pages = kind === "agent" ? agents : environments
-				const saved = kind === "environment" ? state.environment : undefined
+				const saved =
+					kind === "environment"
+						? state.environment
+						: state.agent === undefined
+							? undefined
+							: agentItem(state.agent)
 				const choiceGone =
-					kind === "environment" &&
-					(saved?.archived === true || environmentError?.unavailable === true)
+					saved?.archived === true ||
+					(kind === "agent" ? state.agentUnavailable : environmentError?.unavailable === true)
 				const items = (pages?.items ?? []).filter(
 					({ id, archived }) => !archived && !(choiceGone && id === value),
 				)
-				if (!choiceGone && saved?.id === value && !items.some(({ id }) => id === value)) {
-					items.push(saved)
+				if (!choiceGone && saved?.id === value) {
+					const index = items.findIndex(({ id }) => id === value)
+					if (index === -1) {
+						items.push(saved)
+					} else {
+						items[index] = saved
+					}
 				}
 				return workspaceChoice(
 					h,
@@ -702,7 +716,11 @@ export const AutomationForm = Html.component({
 									environmentError?.unavailable === false ? environmentError.message : undefined,
 								retry: Message.RetryEnvironment(),
 							}
-						: undefined,
+						: {
+								checking: checkingAgent,
+								error: !choiceGone && agentError !== undefined ? agentError.message : undefined,
+								retry: Message.RetryAgent(),
+							},
 				)
 			}
 			const empty = (pages: typeof agents) =>
@@ -876,18 +894,13 @@ export const AutomationForm = Html.component({
 													.children(
 														`Retry uses agent v${retry.submitted.agentPin.version} from the original request.`,
 													)
-											: modelText !== undefined
-												? Callout(h, "error", [
-														`The agent could not be loaded: ${modelText} `,
-														Button(h, { variant: "outline", size: "sm" })
-															.on("click", Message.RetryAgent())
-															.children("Retry"),
-													])
-												: waiting
+											: agentError !== undefined || state.agentUnavailable
+												? null
+												: reviewedAgent === undefined
 													? h.p.attr("role", "status").children("Loading agent configuration…")
 													: h.p
 															.attrs(sx(ui.hint))
-															.children(`Runs use agent v${state.agent?.version}.`),
+															.children(`Runs use agent v${reviewedAgent.version}.`),
 									runtimeDiffers
 										? AutomationRuntimeNotice(h, {
 												props: {
@@ -1069,13 +1082,13 @@ function formState(
 		unused.length === 0 &&
 		(!workspace.forMachine || (!machine.invalid && machine.gone.length === 0))
 	const owner = valueOf(queries.owner)
+	const agentUnavailable =
+		(agent !== undefined && agent.archived_at !== null) ||
+		(owner !== undefined && owner.archived_at !== null) ||
+		errorOf(queries.agent)?.unavailable === true ||
+		errorOf(queries.owner)?.unavailable === true
 	const agentActive =
-		agent !== undefined &&
-		agent.id === draft.agentId &&
-		agent.archived_at === null &&
-		!queries.agent.waiting &&
-		(owner === undefined || owner.archived_at === null) &&
-		errorOf(queries.owner)?.unavailable !== true
+		agent !== undefined && agent.id === draft.agentId && !queries.agent.waiting && !agentUnavailable
 	const environmentActive =
 		model.draft.environmentId === ""
 			? draft.environmentId !== ""
@@ -1103,6 +1116,7 @@ function formState(
 		needsContext,
 		ready,
 		agent,
+		agentUnavailable,
 		environment,
 		canSubmit,
 	}
