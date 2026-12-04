@@ -321,7 +321,6 @@ it.skipIf(!required && !chrome)(
 								"the filtered older page",
 							)
 							const list = await evaluate<string>(`location.pathname + location.search`)
-							await click("tbody a", "River Maps")
 							const viewport = (width: number) =>
 								send("Emulation.setDeviceMetricsOverride", {
 									width,
@@ -329,6 +328,73 @@ it.skipIf(!required && !chrome)(
 									deviceScaleFactor: 1,
 									mobile: false,
 								})
+							await viewport(390)
+							const lookup = 'main form[aria-label="Open a session by ID"]'
+							const openLookup = async () => {
+								await click("main header button", "Open by ID")
+								await until(
+									() =>
+										evaluate<boolean>(`document.activeElement?.getAttribute("name") === "session_id" &&
+										document.activeElement.closest(${JSON.stringify(lookup)}) !== null`),
+									"keyboard focus in the Session ID field",
+								)
+							}
+							const backToHistory = async () => {
+								await click("main a", "Sessions")
+								await until(
+									() =>
+										evaluate<boolean>(`location.pathname + location.search === ${JSON.stringify(list)} &&
+										document.querySelector("tbody")?.innerText.includes("River Maps") === true`),
+									"the same filtered older page after the ID lookup",
+								)
+							}
+							await openLookup()
+							await send("Input.insertText", { text: "../outside" })
+							await until(
+								() =>
+									evaluate<boolean>(`document.querySelector(${JSON.stringify(lookup + ' button[type="submit"]')})?.disabled === true &&
+									document.querySelector(${JSON.stringify(lookup)})?.innerText.includes("Enter a valid Session ID.")`),
+								"the malformed ID is refused in place",
+							)
+							await click(lookup + " button", "Cancel")
+							await until(
+								() =>
+									evaluate<boolean>(`document.activeElement?.textContent.trim() === "Open by ID"`),
+								"focus returns to the Session lookup button",
+							)
+							await openLookup()
+							const beforeLookup = apiRequests.length
+							await send("Input.insertText", { text: " " + fieldNotes.id + " " })
+							await click(lookup + " button", "Open session")
+							await until(
+								() =>
+									evaluate<boolean>(`location.pathname === ${JSON.stringify(`/sessions/${fieldNotes.id}`)} &&
+									document.querySelector("main h1")?.textContent === "Field Notes"`),
+								"the exact Session from a different history page",
+							)
+							const lookupReads = apiRequests.slice(beforeLookup).flatMap(({ url, method }) => {
+								const { pathname } = new URL(url)
+								return method === "GET" &&
+									["/v1/sessions", `/v1/sessions/${fieldNotes.id}`].includes(pathname)
+									? [pathname]
+									: []
+							})
+							expect(lookupReads).toEqual([`/v1/sessions/${fieldNotes.id}`])
+							await backToHistory()
+							await openLookup()
+							await send("Input.insertText", { text: "sess_missing_reading_list" })
+							await click(lookup + " button", "Open session")
+							await until(
+								() =>
+									evaluate<boolean>(`location.pathname === "/sessions/sess_missing_reading_list" &&
+									document.querySelector("main h1")?.textContent === "Session not found"`),
+								"the unknown ID explains why the Session cannot open",
+							)
+							await backToHistory()
+							expect(
+								await evaluate<boolean>("document.documentElement.scrollWidth <= innerWidth"),
+							).toBe(true)
+							await click("tbody a", "River Maps")
 							const layout = () =>
 								evaluate<{
 									conversationBottom: number

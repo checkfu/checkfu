@@ -571,16 +571,30 @@ export const SessionDetail = Html.component({
 			}
 			const session = valueOf(h.queries.session)
 			const problem = errorOf(h.queries.session)
+			const origin = sessionOrigin(h.props.from) ?? { href: "/sessions", label: "Sessions" }
+			const historyLink = () =>
+				routeLink(h, origin.href, to(origin.href)).attrs(sx(ui.underlined)).children(origin.label)
 			if (session === undefined) {
 				return problem === undefined
 					? h.p.attr("role", "status").children("Loading session…")
-					: Callout(h, "error", [
-							problem.message,
-							" ",
-							Button(h, { variant: "outline", size: "sm" })
-								.on("click", Message.RetrySession())
-								.children("Try again"),
-						])
+					: h.div.attrs(sx(styles.stack)).children(
+							PageHeader(h, {
+								title: problem.unavailable ? "Session not found" : "Could not open session",
+								breadcrumb: [historyLink()],
+								focus: true,
+							}),
+							problem.unavailable
+								? h.p
+										.attrs(sx(ui.hint))
+										.children("Check the Session ID and try again from the history.")
+								: Callout(h, "error", [
+										problem.message,
+										" ",
+										Button(h, { variant: "outline", size: "sm" })
+											.on("click", Message.RetrySession())
+											.children("Try again"),
+									]),
+						)
 			}
 			const history = valueOf(h.queries.history)
 			const events = transcriptEvents(history?.items.toReversed() ?? [], model.tail)
@@ -603,7 +617,6 @@ export const SessionDetail = Html.component({
 				!events.some((event) => event.type === "session.status_idle" && event.turn < turn) &&
 				(more?._tag === "Loading" || more?._tag === "Available")
 			const details = h.props.details === true
-			const origin = sessionOrigin(h.props.from) ?? { href: "/sessions", label: "Sessions" }
 			const agentHref = hrefWith(`/agents/${encodeURIComponent(session.agent.id)}`, {
 				version: session.agent.version,
 			})
@@ -662,11 +675,7 @@ export const SessionDetail = Html.component({
 				PageHeader(h, {
 					title: sessionTitle(session) ?? "Untitled session",
 					id: session.id,
-					breadcrumb: [
-						routeLink(h, origin.href, to(origin.href))
-							.attrs(sx(ui.underlined))
-							.children(origin.label),
-					],
+					breadcrumb: [historyLink()],
 					accessory: [
 						Chip(h, label, tone, !archived && waiting.size === 0 && session.status === "running"),
 					],
