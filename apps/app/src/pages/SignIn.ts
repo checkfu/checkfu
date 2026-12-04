@@ -43,8 +43,9 @@ const SignInMessage = UiSchema.TaggedEnum({
 	SucceededAuthenticate: {},
 	FailedAuthenticate: { message: Schema.String },
 })
+const SignInEvent = UiSchema.TaggedEnum({ Authenticated: {} })
 
-export class Authenticate extends Command.Service<Authenticate>()("dashboard/Authenticate", {
+class Authenticate extends Command.Service<Authenticate>()("dashboard/Authenticate", {
 	args: { key: Schema.Redacted(Schema.String) },
 	success: SignInMessage,
 }) {
@@ -66,73 +67,84 @@ export class Authenticate extends Command.Service<Authenticate>()("dashboard/Aut
 
 export const SignIn = Html.component({
 	name: "SignIn",
-	props: Schema.Struct({ redirect: Schema.optionalKey(Schema.String) }),
+	props: Schema.Struct({
+		redirect: Schema.optionalKey(Schema.String),
+		embedded: Schema.optionalKey(Schema.Boolean),
+	}),
 	model: Schema.Struct({ error: Schema.NullOr(Schema.String) }),
 	message: SignInMessage,
+	events: SignInEvent,
 	restore: false,
 })
 	.make({
 		init: () => ({ error: null }),
 		update: {
 			SubmittedKey: ($, { key }) => $.evolve({ error: null }).run(Authenticate.make({ key })),
-			SucceededAuthenticate: ($) => $.run(Navigate.make({ href: $.props.redirect ?? "/sessions" })),
+			SucceededAuthenticate: ($) =>
+				$.props.embedded === true
+					? $.emit(SignInEvent.Authenticated())
+					: $.run(Navigate.make({ href: $.props.redirect ?? "/sessions" })),
 			FailedAuthenticate: ($, { message }) =>
 				$.evolve({ error: message }).run(HtmlCommand.focus(SignInKey, () => Component.noop)),
 		},
-		view: (h, { error }) =>
-			h.main.attrs(sx(styles.main)).children(
-				h.form
-					.attrs(sx(styles.form))
-					.on("submit", ({ fields }) =>
-						SignInMessage.SubmittedKey({ key: Redacted.make(fields.key ?? "") }),
-					)
-					.children(
-						Logo(h, styles.logo),
-						h.h1.attrs(sx(styles.title)).children("Sign in to Checkfu"),
-						Field(
-							h,
-							{
-								id: "sign-in-key",
-								label: "API key",
-								...(error === null ? {} : { error }),
-							},
-							(attrs) => [
-								Input(h, { invalid: error !== null })
-									.ref(SignInKey)
-									.attrs({
-										...attrs,
-										type: "password",
-										autocomplete: "current-password",
-										name: "key",
-										required: "",
-									}),
-							],
-						),
-						Button(h, { type: "submit", style: ui.fullWidth })
-							.disabled(h.isRunning(Authenticate))
-							.children(h.isRunning(Authenticate) ? "Signing in…" : "Sign in"),
-						h.details
-							.attrs(sx(ui.hint))
-							.children(
-								h.summary.attrs(sx(styles.helpSummary)).children("Find your API key"),
-								h.p
-									.attrs(sx(styles.helpText))
-									.children(
-										"After ",
-										h.code.children("checkfu deploy"),
-										", open the file listed next to API key in the deploy output and use its ",
-										h.code.children("api_key"),
-										" value.",
-									),
-								h.p
-									.attrs(sx(styles.helpText))
-									.children(
-										"If you set up Checkfu yourself, use the ",
-										h.code.children("CHECKFU_API_KEY"),
-										" set on this deployment.",
-									),
-							),
+		view: (h, { error }) => {
+			const embedded = h.props.embedded === true
+			const form = h.form
+				.attrs(sx(styles.form))
+				.on("submit", ({ fields }) =>
+					SignInMessage.SubmittedKey({ key: Redacted.make(fields.key ?? "") }),
+				)
+				.children(
+					embedded ? null : Logo(h, styles.logo),
+					embedded
+						? h.h2.attrs(sx(styles.title)).children("Sign in to continue")
+						: h.h1.attrs(sx(styles.title)).children("Sign in to Checkfu"),
+					Field(
+						h,
+						{
+							id: "sign-in-key",
+							label: "API key",
+							...(error === null ? {} : { error }),
+						},
+						(attrs) => [
+							Input(h, { invalid: error !== null })
+								.ref(SignInKey)
+								.attrs({
+									...attrs,
+									type: "password",
+									autocomplete: "current-password",
+									name: "key",
+									required: "",
+									autofocus: embedded ? "" : undefined,
+								}),
+						],
 					),
-			),
+					Button(h, { type: "submit", style: ui.fullWidth })
+						.disabled(h.isRunning(Authenticate))
+						.children(h.isRunning(Authenticate) ? "Signing in…" : "Sign in"),
+					h.details
+						.attrs(sx(ui.hint))
+						.children(
+							h.summary.attrs(sx(styles.helpSummary)).children("Find your API key"),
+							h.p
+								.attrs(sx(styles.helpText))
+								.children(
+									"After ",
+									h.code.children("checkfu deploy"),
+									", open the file listed next to API key in the deploy output and use its ",
+									h.code.children("api_key"),
+									" value.",
+								),
+							h.p
+								.attrs(sx(styles.helpText))
+								.children(
+									"If you set up Checkfu yourself, use the ",
+									h.code.children("CHECKFU_API_KEY"),
+									" set on this deployment.",
+								),
+						),
+				)
+			return embedded ? form : h.main.attrs(sx(styles.main)).children(form)
+		},
 	})
 	.pipe(Component.provide(Authenticate.layer))

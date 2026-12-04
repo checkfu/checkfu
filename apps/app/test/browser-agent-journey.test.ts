@@ -17,6 +17,158 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 const model = "browser-journey-model"
 
 it.skipIf(!required && !chrome)(
+	"keeps a Session draft and recovers its original create after signing in again",
+	{ timeout: 90_000, tags: ["acceptance", "browser-session-start-reauth"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer.pipe(
+					Effect.provideService(IsSupportedAgentModel, (id) => id === model),
+				)
+				yield* Effect.promise(async () => {
+					const owner = new Checkfu({
+						baseUrl: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const title = "River catalog review"
+						const prompt = "Find the newest guide to the river."
+						const agent = await owner.waitForPending(
+							await owner.agents.create({ name: "Catalog helper", model }),
+						)
+						const environment = await owner.waitForPending(
+							await owner.environments.create({ name: "Reading room" }),
+						)
+						const writes: Array<{ key: string; body: unknown }> = []
+						const dashboardFetch: typeof fetch = async (input, init) => {
+							const request = new Request(input, init)
+							if (request.method !== "POST" || new URL(request.url).pathname !== "/v1/sessions") {
+								return apiFetch(request)
+							}
+							const key = request.headers.get("idempotency-key")
+							assert.ok(key)
+							writes.push({ key, body: await request.clone().json() })
+							const response = await apiFetch(request)
+							if (request.headers.get("authorization") === null) {
+								expect(response.status).toBe(401)
+							}
+							if (writes.length > 1) {
+								return response
+							}
+							expect(response.ok).toBe(true)
+							return Response.json(
+								{ error: { type: "upstream_error", message: "The response was lost." } },
+								{ status: 503 },
+							)
+						}
+						const savedSessions = async () => (await owner.sessions.list()).data
+						await withDashboard(dashboardFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { send, evaluate } = browser
+								const click = (label: string) =>
+									until(
+										() =>
+											evaluate<boolean>(`[...document.querySelectorAll('button')].some(button => {
+										if (button.textContent.trim() !== ${JSON.stringify(label)} || button.disabled) return false
+										button.click()
+										return true
+									})`),
+										label,
+									)
+								const fill = async (selector: string, value: string) => {
+									await until(
+										() =>
+											evaluate<boolean>(`(() => {
+										const field = document.querySelector(${JSON.stringify(selector)})
+										field?.focus()
+										return !!field && field === document.activeElement
+									})()`),
+										selector,
+									)
+									await send("Input.insertText", { text: value })
+								}
+								await send("Page.navigate", { url: origin + "/sessions/new" })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								const page = await evaluate<number>("performance.timeOrigin")
+								await fill("#session-title", title)
+								await fill("#session-task", prompt)
+								await click("Start session")
+								await until(
+									() =>
+										evaluate<boolean>(
+											"document.querySelector('main').innerText.includes('The response was lost.')",
+										),
+									"the uncertain create",
+								)
+								const saved = await until(
+									async () => (await savedSessions())[0],
+									"the committed first Session",
+								)
+								expect(writes).toHaveLength(1)
+
+								await evaluate(
+									"fetch('/auth/sign-out', { method: 'POST' }).then(response => response.status)",
+								)
+								expect(
+									await evaluate("fetch('/auth/session').then(response => response.status)"),
+								).toBe(401)
+								await click("Start session")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`location.pathname === '/sessions/new' && !!document.querySelector('input[name="key"]')`,
+										),
+									"sign-in on the same Session draft",
+									10_000,
+								)
+								await fill('input[name="key"]', TEST_API_KEY)
+								await click("Sign in")
+								await until(
+									() =>
+										evaluate<boolean>(`document.querySelector('#session-title')?.value === ${JSON.stringify(title)} &&
+												document.querySelector('#session-task')?.value === ${JSON.stringify(prompt)} &&
+												document.activeElement?.textContent.trim() === 'Start session'`),
+									"the exact restored draft with focus on Start session",
+								)
+								expect(await evaluate<number>("performance.timeOrigin")).toBe(page)
+								expect(
+									await evaluate("fetch('/auth/session').then(response => response.status)"),
+								).toBe(204)
+								expect(writes).toEqual([writes[0], writes[0]])
+								await click("Start session")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`location.pathname === ${JSON.stringify("/sessions/" + saved.id)}`,
+										),
+									"the original Session after retry",
+								)
+								expect(writes).toEqual([writes[0], writes[0], writes[0]])
+								expect((await savedSessions()).map(({ id }) => id)).toEqual([saved.id])
+								expect(await owner.sessions.retrieve(saved.id)).toMatchObject({
+									title,
+									agent: { id: agent.id, version: agent.version },
+									environment_id: environment.id,
+								})
+								const { data } = await owner.sessions.events.list(saved.id)
+								expect(data.filter((event) => event.type === "user.message")).toMatchObject([
+									{ content: [{ type: "text", text: prompt }] },
+								])
+							}),
+						)
+					} finally {
+						await owner.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
 	"compares two saved Agent versions directly from a Session’s pinned configuration",
 	{ timeout: 90_000, tags: ["acceptance", "browser-agent-revision-comparison"] },
 	async () => {
