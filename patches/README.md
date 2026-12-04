@@ -1,5 +1,9 @@
 # Dependency patches
 
+## OpenAPI query serialization
+
+The pinned Cloudflare harness patch rejects query fields claimed by two tool arguments before resolving credentials or dispatching a request. It preserves repeated values from the same argument and checks declared field ownership against the compiled input schema. Remove the patch and its manifest, lockfile, and setup guard entries once the pinned build includes both the query and workflow host changes. [Request builder coverage](../apps/api/test/OpenApi.test.ts)
+
 ## Domain runtime and verification
 
 The frozen dependency install applies this patch to the pinned build of `@alchemy.run/domain`. It enables the existing solver feasibility check at the start of aggregate and model exploration, as used by `Prove`. The solver can discard branches it proves unreachable and retains branches whose feasibility is unknown. The verification assertions, exploration bounds and fault obligations are unchanged.
@@ -34,4 +38,4 @@ The Workerd retirement fixture checks both cases through the local provider and 
 
 ## Workflow tool access through the standalone harness
 
-The pinned harness patch exposes the existing OpenAPI request builder, tool response schemas, and script boundary wrapper on its host interfaces. The OpenAPI response reader accepts a smaller body limit for Workflow actions and reports overflow before persisting or retransmitting the response. Existing Session tools retain the package's default limit. Remove the patch and its dependency guard when the pinned harness exposes these interfaces and preserves the bounded reads.
+The pinned harness patch exposes the existing OpenAPI request builder, tool response schemas, and script boundary wrapper on its host interfaces. The OpenAPI response reader accepts a smaller body limit for Workflow actions and reports overflow before persisting or retransmitting the response. Existing Session tools retain the package's default limit. Remove the patch and its dependency guard once the pinned build includes both the query and workflow host changes.

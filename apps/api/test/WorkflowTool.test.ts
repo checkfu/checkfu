@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect"
 import { makeAutomationTool } from "../src/Workflow/AutomationTool.ts"
 import { TestRuntimeContext } from "./helpers/ApiHarness.ts"
 
-it.effect("builds a scoped OpenAPI request and refuses a path that leaves the operation", () =>
+it.effect("builds a scoped OpenAPI request and refuses invalid path and query arguments", () =>
 	Effect.gen(function* () {
 		const dispatched: Array<ReadonlyArray<unknown>> = []
 		const tools = makeAutomationTool({
@@ -75,6 +75,27 @@ it.effect("builds a scoped OpenAPI request and refuses a path that leaves the op
 			}),
 		)
 		expect(refused.error_type).toBe("tool_arguments_invalid")
+		const conflictingQuery = yield* Effect.flip(
+			tools.call({
+				call_id: "run/conflicting-query",
+				request: {
+					...request,
+					target: {
+						...request.target,
+						operation: {
+							...request.target.operation,
+							parameters: [
+								...request.target.operation.parameters,
+								{ name: "filter", in: "query", required: false, style: "form", explode: true },
+								{ name: "page", in: "query", required: false, style: "form", explode: false },
+							],
+						},
+					},
+					arguments: { ...request.arguments, query: { filter: { page: "unexpected" } } },
+				},
+			}),
+		)
+		expect(conflictingQuery.error_type).toBe("tool_arguments_invalid")
 		expect(dispatched).toHaveLength(1)
 		const overflow = yield* Effect.flip(tools.call({ call_id: "run/large", request }))
 		expect(overflow.error_type).toBe("tool_result_too_large")

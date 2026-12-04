@@ -56,7 +56,7 @@ runs:
           {
             dependency: "@checkfu/cloudflare-harnesses",
             pin: manifest.workspaces.catalog["@checkfu/cloudflare-harnesses"],
-            sha256: "a2884c6c199765ddf1f489c97cec72426be85cd56f4e3f552dfd5c08e0840b4c",
+            sha256: "e60d88cbf668357b696a55d52ceb4974d86ff11af3e28e14d66bee7c33e7d9c8",
           },
           {
             dependency: "alchemy",
