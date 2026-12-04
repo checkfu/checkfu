@@ -3241,7 +3241,8 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			await say("Call both.")
 			await waitForSession(session.id, (s) => s.status === "idle" && s.turn === 1, 60_000)
 			const both = await scriptResult(0)
-			expect(both).toContain("boom failed")
+			expect(both).toContain("Check the provider before retrying.")
+			expect(both).not.toContain("boom failed")
 			expect(both).toContain("echo:beside:scripted-1")
 			expect(raw.methods.filter((method) => method === "initialize")).toHaveLength(1)
 			const pages = huge.methods.filter((method) => method === "tools/list").length
