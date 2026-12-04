@@ -52,6 +52,7 @@ export const AutomationWorkflowPanel = Html.component({
 		revision: Schema.Finite,
 		prompt: Schema.String,
 		archived: Schema.Boolean,
+		startEditing: Schema.Boolean,
 		runs: Schema.Array(Schema.Struct({ id: Schema.String, run: Schema.Finite })),
 	}),
 	model: Schema.Struct({
@@ -63,7 +64,11 @@ export const AutomationWorkflowPanel = Html.component({
 	events: Events,
 	restore: false,
 }).make({
-	init: ({ props }) => ({ editing: false, map: false, selected: props.workflow.start }),
+	init: ({ props }) => ({
+		editing: props.startEditing,
+		map: false,
+		selected: props.workflow.start,
+	}),
 	update: {
 		Edit: ($) => $.evolve({ editing: true }),
 		Closed: ($) => $.evolve({ editing: false }),

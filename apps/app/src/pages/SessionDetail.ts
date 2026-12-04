@@ -18,7 +18,6 @@ import { captureTurnOf } from "../session-capture.ts"
 import { sessionTitle } from "../session-title.ts"
 import { sessionCallsOf } from "../tool-calls.ts"
 import { actionLink, routeLink } from "../effect-ui/Collection.ts"
-import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { DashboardRoute } from "../effect-ui/routes.ts"
@@ -48,6 +47,9 @@ import {
 } from "../effect-ui/SessionData.ts"
 import { SessionTranscript, TranscriptMatchRef, transcriptMatches } from "./SessionTranscript.ts"
 
+const ArchiveConfirmation = Component.lazy("ActionConfirmation", () =>
+	import("../effect-ui/ConfirmAction.ts").then(({ ActionConfirmation }) => ActionConfirmation),
+)
 const SessionResources = Component.lazy("SessionResources", () =>
 	import("./SessionResources.ts").then(({ SessionResources }) => SessionResources),
 )
@@ -743,14 +745,19 @@ export const SessionDetail = Html.component({
 					],
 				}),
 				!archived && reviewingArchive
-					? ConfirmAction(h, {
-							id: archiveConfirmationId,
-							label: model.archive === "pending" ? "Archiving…" : "Archive session",
-							description:
-								"Archiving stops any unfinished turn. You can still open this transcript and its saved files from Session history.",
-							pending: model.archive === "pending",
-							confirm: Message.ConfirmArchive(),
-							cancel: Message.CancelArchive(),
+					? ArchiveConfirmation(h, {
+							props: {
+								id: archiveConfirmationId,
+								label: model.archive === "pending" ? "Archiving…" : "Archive session",
+								description:
+									"Archiving stops any unfinished turn. You can still open this transcript and its saved files from Session history.",
+								pending: model.archive === "pending",
+							},
+							onEmit: {
+								Confirm: () => Message.ConfirmArchive(),
+								Cancel: () => Message.CancelArchive(),
+							},
+							fallback: () => h.p.attr("role", "status").children("Loading archive confirmation…"),
 						})
 					: null,
 				review !== undefined && history !== undefined && (!open || !waiting.has(review))

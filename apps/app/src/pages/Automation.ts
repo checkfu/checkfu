@@ -11,13 +11,7 @@ import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Queue, Schema, Stream } from "effect"
 import { AUTOMATION_SCOPE_CHANGED } from "../../session-scope.ts"
-import {
-	ApiError,
-	errorMessage,
-	isAcceptedReceipt,
-	isSignedOut,
-	newIdempotencyKey,
-} from "../api.ts"
+import { errorMessage, isAcceptedReceipt, isSignedOut, newIdempotencyKey } from "../api.ts"
 import { firingLabel, messageOf, readSchedulePreset } from "../automation-labels.ts"
 import { readRunHistoryFilter, RunHistoryFilter } from "../automation-run-filter.ts"
 import { runResult, runTriggerLabels } from "../automation-run-label.ts"
@@ -46,7 +40,6 @@ import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { requireArchiveVersion } from "../resource-archive-version.ts"
 import { signInSearch } from "../return-to.ts"
 import { GetWorkspaceEnvironment } from "../effect-ui/WorkspaceData.ts"
-import { AutomationWorkflowPanel } from "./AutomationWorkflowPanel.ts"
 
 const styles = stylex.create({
 	main: { display: "flex", flexDirection: "column", gap: space.xxl, marginTop: space.xl },
@@ -142,6 +135,11 @@ const TriggerSettings = Component.lazy("AutomationTriggerSettings", () =>
 		({ AutomationTriggerSettings }) => AutomationTriggerSettings,
 	),
 )
+const WorkflowPanel = Component.lazy("AutomationWorkflowPanel", () =>
+	import("./AutomationWorkflowPanel.ts").then(
+		({ AutomationWorkflowPanel }) => AutomationWorkflowPanel,
+	),
+)
 const ChangeAction = Schema.Literals(["pause", "resume", "repin"])
 const Action = Schema.Union([ChangeAction, Schema.Literal("archive")])
 const ArchiveReview = Schema.Struct({
@@ -191,6 +189,7 @@ const Message = UiSchema.TaggedEnum({
 	OpenPath: { id: Schema.String },
 	ToggleInputs: { open: Schema.Boolean },
 	EditTriggers: {},
+	EditWorkflow: {},
 	FilterRuns: { filter: RunHistoryFilter },
 	Edit: {},
 	Closed: {},
@@ -305,11 +304,7 @@ class ApplyAction extends Command.Service<ApplyAction>()("dashboard/ApplyAutomat
 				if (isAcceptedReceipt(error)) {
 					return Message.Accepted({ receipt: { change, signedOut: isSignedOut(error.cause) } })
 				}
-				const message =
-					change.action === "archive" && error instanceof ApiError && error.status === 409
-						? "This Automation changed. Review the latest revision before archiving."
-						: errorMessage(error)
-				return Message.Failed({ message, signedOut: isSignedOut(error) })
+				return Message.Failed({ message: errorMessage(error), signedOut: isSignedOut(error) })
 			}
 		}),
 	)
@@ -424,6 +419,7 @@ export const Automation = Html.component({
 		narrowHistory: Schema.Boolean,
 		inputsOpen: Schema.Boolean,
 		editTriggers: Schema.Boolean,
+		editWorkflow: Schema.Boolean,
 		replay: Schema.NullOr(Replay),
 	}),
 	message: Message,
@@ -508,6 +504,7 @@ export const Automation = Html.component({
 			narrowHistory: runHistoryViewport()?.matches === false,
 			inputsOpen: false,
 			editTriggers: false,
+			editWorkflow: false,
 			replay: null,
 		}),
 
@@ -614,6 +611,7 @@ export const Automation = Html.component({
 			MoreRuns: ($) => $.loadMore("runs"),
 			ToggleInputs: ($, { open }) => $.evolve({ inputsOpen: open }),
 			EditTriggers: ($) => $.evolve({ editTriggers: true }),
+			EditWorkflow: ($) => $.evolve({ editWorkflow: true }),
 			OpenPath: ($, { id }) =>
 				$.model.openedPaths.includes(id)
 					? $.model
@@ -1396,17 +1394,39 @@ export const Automation = Html.component({
 																	.children("Edit triggers"),
 													),
 											),
-								AutomationWorkflowPanel(h, {
-									props: {
-										id: automation.id,
-										revision: automation.revision,
-										archived,
-										prompt: messageOf(automation),
-										workflow: automation.workflow,
-										runs: runs?.items.map(({ id, run }) => ({ id, run })) ?? [],
-									},
-									onEmit: { Saved: () => Message.Retry() },
-								}),
+								model.editWorkflow || !automation.workflow.agentOnly
+									? WorkflowPanel(h, {
+											key: automation.id,
+											props: {
+												id: automation.id,
+												revision: automation.revision,
+												archived,
+												startEditing: model.editWorkflow,
+												prompt: messageOf(automation),
+												workflow: automation.workflow,
+												runs: runs?.items.map(({ id, run }) => ({ id, run })) ?? [],
+											},
+											onEmit: { Saved: () => Message.Retry() },
+											fallback: () => h.p.attr("role", "status").children("Loading workflow…"),
+										})
+									: h.section
+											.attr("aria-label", "Before the agent runs")
+											.children(
+												h.div
+													.attrs(sx(styles.row))
+													.children(
+														h.h2.attrs(sx(ui.label, ui.fill)).children("Before the agent runs"),
+														archived
+															? null
+															: Button(h, { size: "sm", variant: "outline" })
+																	.disabled(controlsBlocked)
+																	.on("click", Message.EditWorkflow())
+																	.children("Edit workflow"),
+													),
+												h.p
+													.attrs(sx(ui.muted))
+													.children("Every firing starts the configured agent."),
+											),
 								h.section
 									.attrs(sx(styles.stack))
 									.children(

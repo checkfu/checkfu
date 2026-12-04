@@ -1,10 +1,10 @@
 import { Button, Callout } from "@checkfu/ui/controls"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
-import { Component, Mount } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Component, Mount, UiSchema } from "@effect/ui"
+import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 
 const styles = stylex.create({
 	notice: { maxWidth: "42rem", display: "flex", flexDirection: "column", gap: space.md },
@@ -59,3 +59,31 @@ export const ConfirmAction = <M>(
 				),
 			),
 	]).attrs({ id: options.id, role: "group", "aria-labelledby": options.id + "-description" })
+
+const ConfirmationEvent = UiSchema.TaggedEnum({ Confirm: {}, Cancel: {} })
+
+export const ActionConfirmation = Html.component({
+	name: "ActionConfirmation",
+	props: Schema.Struct({
+		id: Schema.String,
+		label: Schema.String,
+		description: Schema.String,
+		pending: Schema.Boolean,
+	}),
+	model: Schema.Struct({}),
+	message: ConfirmationEvent,
+	events: ConfirmationEvent,
+	restore: false,
+}).make({
+	init: () => ({}),
+	update: {
+		Confirm: ($) => $.emit(ConfirmationEvent.Confirm()),
+		Cancel: ($) => $.emit(ConfirmationEvent.Cancel()),
+	},
+	view: (h) =>
+		ConfirmAction(h, {
+			...h.props,
+			confirm: ConfirmationEvent.Confirm(),
+			cancel: ConfirmationEvent.Cancel(),
+		}),
+})

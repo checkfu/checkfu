@@ -1,4 +1,4 @@
-import { apiRequest, checkfu } from "./api.ts"
+import { ApiError, apiRequest, checkfu } from "./api.ts"
 import { attemptAutomationWrite } from "./automation-write-scope.ts"
 export { automationScopeChanged } from "./automation-write-scope.ts"
 import { settled } from "./mutation-receipt.ts"
@@ -28,7 +28,16 @@ export const applyAutomationChange = async ({
 			break
 		}
 		case "archive":
-			await automationWrites.archive(id, revision)
+			try {
+				await automationWrites.archive(id, revision)
+			} catch (error) {
+				if (error instanceof ApiError && error.status === 409) {
+					throw new Error("This Automation changed. Review the latest revision before archiving.", {
+						cause: error,
+					})
+				}
+				throw error
+			}
 			break
 		case "repin":
 			if (agentVersion !== null) {
