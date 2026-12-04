@@ -125,7 +125,7 @@ index 09596a3..a0928e1 100644
      const representationLength = response.body === null && (method === "HEAD" || (method === "GET" && response.status === 304));
      if (!representationLength && Number.isFinite(declared) && declared > limit) {
 diff --git a/dist/Pi/PiMcpSession.d.ts b/dist/Pi/PiMcpSession.d.ts
-index 52a46c1..01003e1 100644
+index be49d6c..1e59e51 100644
 --- a/dist/Pi/PiMcpSession.d.ts
 +++ b/dist/Pi/PiMcpSession.d.ts
 @@ -53,7 +53,7 @@ export interface VaultMcpRemote {

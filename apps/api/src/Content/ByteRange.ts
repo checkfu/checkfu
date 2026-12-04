@@ -43,9 +43,25 @@ export const requestedRange = (
 export const contentRange = (range: ByteRange, size: number): string =>
 	`bytes ${range.offset}-${range.offset + range.length - 1}/${size}`
 
-export const matchesETag = (ifNoneMatch: string | undefined, etag: string): boolean =>
-	ifNoneMatch !== undefined &&
-	ifNoneMatch.split(",").some((candidate) => {
-		const tag = candidate.trim()
-		return tag === "*" || (tag.startsWith("W/") ? tag.slice(2) : tag) === etag
-	})
+const wildcard = /^[\t ]*\*[\t ]*$/u
+// HTTP list recipients allow empty members. The sticky match stops at any malformed member.
+const entityTagMember = /[\t ]*(?:(?:W\/)?("[!#-~\u0080-\u00ff]*")[\t ]*)?(,|$)/guy
+
+export const matchesETag = (ifNoneMatch: string | undefined, etag: string): boolean => {
+	if (ifNoneMatch === undefined) {
+		return false
+	}
+	if (wildcard.test(ifNoneMatch)) {
+		return true
+	}
+
+	const opaqueTag = etag.startsWith("W/") ? etag.slice(2) : etag
+	let matches = false
+	for (const [, member, separator] of ifNoneMatch.matchAll(entityTagMember)) {
+		matches ||= member === opaqueTag
+		if (separator === "") {
+			return matches
+		}
+	}
+	return false
+}

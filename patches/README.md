@@ -2,7 +2,7 @@
 
 ## Workflow harness host
 
-Workflows use the Cloudflare harness host to validate tool replies, build OpenAPI requests and bound code execution. This patch exposes the host functions and schemas and carries the workflow response limit through the OpenAPI transport. Version 0.0.12 includes the query ownership checks from the previous patch. Remove the workflow patch and its setup guard once the pinned release includes these host contracts. [Request builder coverage](../apps/api/test/OpenApi.test.ts) [Workflow tool coverage](../apps/api/test/WorkflowTool.test.ts)
+Workflows use the Cloudflare harness host to validate tool replies, build OpenAPI requests and bound code execution. This patch exposes the host functions and schemas and carries the workflow response limit through the OpenAPI transport. The pinned release includes query ownership checks and exact tool schemas for paginated connector catalogs. Remove the workflow patch and its setup guard once the pinned release includes these host contracts. [Request builder coverage](../apps/api/test/OpenApi.test.ts) [Workflow tool coverage](../apps/api/test/WorkflowTool.test.ts)
 
 ## Domain runtime and verification
 

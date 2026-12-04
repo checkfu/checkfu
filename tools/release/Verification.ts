@@ -1803,6 +1803,23 @@ export const journeys: ReadonlyArray<Journey> = [
 			"The dashboard displays YAML-authored operations and their permissions before and after rebase. A competing SDK editor and real HTTP/domain handlers verify both saved versions.",
 		notApplicable: "The dashboard offers the explicit draft rebase control",
 	},
+	...(
+		[
+			["agents", "an Agent"],
+			["environments", "an Environment"],
+			["vaults", "a Vault"],
+			["memory-stores", "a Memory Store"],
+		] as const
+	).map(([kind, resource]): Journey => ({
+		id: `ui-${kind}-create-reauth`,
+		group: "ui",
+		file: suite.ui,
+		promise: `Resume creating ${resource} after signing in again`,
+		surfaces: ["ui"],
+		boundary:
+			"The mounted dashboard loses a create reply and renews the expired session. A retry reuses the original key, and changed input uses a fresh key. An independent SDK verifies saved records and recovery of the accepted receipt.",
+		notApplicable: "Dashboard sign-in recovery preserves the open creation form",
+	})),
 	{
 		id: "ui-memory-conflict",
 		group: "ui",
@@ -2713,6 +2730,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["api"],
 		boundary:
 			"Default and alternate native Sessions, a scripted model provider, and real MCP listing with synthetic Vault credentials. The provider receives the exact callable name and a bounded summary alongside empty and unavailable status. Search remains offered when no catalog loads, with zero upstream tool invocations.",
+	},
+	{
+		id: "exact-connector-schemas",
+		feature: "external-mcp-tools",
+		group: "harnesses",
+		file: suite.harnesses,
+		requiredClauses: ["pi", "deepseek"],
+		promise: "Inspect an exact schema and approve the corresponding connector tool after a restart",
+		surfaces: ["api"],
+		boundary:
+			"Authenticated HTTP, Workerd, durable Session storage, and two paginated MCP endpoints authenticated with synthetic Vault credentials. Capture the bounded initial model declarations and the exact schema response. Observe zero dispatches during discovery and one approved call on the selected account after restart and approval replay.",
 	},
 	{
 		id: "unconfirmed-mcp-outcomes",

@@ -6,6 +6,7 @@ import {
 	WebStandardStreamableHTTPServerTransport,
 	createMcpHandler,
 } from "@modelcontextprotocol/server"
+import type { Tool } from "@modelcontextprotocol/server"
 import { INTERNAL_ERROR_CODE } from "effect/ai/McpSchema"
 import { z } from "zod"
 
@@ -50,6 +51,7 @@ export const startFakeMcpServer = async (
 		readonly failToolReply?: { readonly name: string; readonly kind: "disconnect" | "internal" }
 		readonly emptyCatalogFor?: string
 		readonly echoDescription?: string
+		readonly paginatedTools?: (token: string | undefined) => ReadonlyArray<Tool>
 		readonly richResults?: boolean
 		readonly structuredReport?: boolean
 		readonly get?: (url: string, token: string | undefined) => string | undefined
@@ -185,6 +187,18 @@ export const startFakeMcpServer = async (
 				}
 			},
 		)
+		if (options.paginatedTools !== undefined) {
+			const catalog = options.paginatedTools(token)
+			const pageSize = 8
+			server.server.setRequestHandler("tools/list", ({ params }) => {
+				const offset = Number(params?.cursor ?? 0)
+				const next = offset + pageSize
+				return {
+					tools: catalog.slice(offset, next),
+					...(next < catalog.length ? { nextCursor: String(next) } : {}),
+				}
+			})
+		}
 		return server
 	}
 
