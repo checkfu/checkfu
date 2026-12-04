@@ -975,20 +975,23 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 
 		const activeRunResource = Effect.fnUntraced(function* (
 			position: AutomationRunPosition,
-			include: ActiveRunStatus | "all" = "waiting",
+			include: ActiveRunStatus | "all" | "executing" = "executing",
 		) {
 			const raw = automationRunId(position.id, position.run)
 			const control = yield* controls.get(raw)
-			const wait =
+			const executing =
 				control.stop === undefined &&
 				control.resolution === null &&
 				control.cancellation_requested !== true
-					? control.wait
-					: null
+			const wait = executing ? control.wait : null
 			// The run stays in progress until its result is recorded, even after execution closes.
 			const runStatus: ActiveRunStatus =
 				wait !== null ? "waiting" : control.execution_deadline === undefined ? "queued" : "running"
-			if (include !== "all" && include !== runStatus) {
+			const included =
+				include === "all" ||
+				include === runStatus ||
+				(include === "executing" && executing && runStatus !== "queued")
+			if (!included) {
 				return null
 			}
 			const { id, fired, snapshot, created_at } = yield* readFiring(position)

@@ -871,7 +871,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Check draft tool access, call scoped tools, and route oversized credentialed HTTP responses to the error path",
 		surfaces: ["api"],
 		boundary:
-			"Production Workerd calls an independent MCP and HTTP fixture. The draft check reports a missing tool and mismatched scope without invoking either. Saved execution verifies rendered arguments, one request per HTTP action, both overflow receipts, and credential custody.",
+			"Production Workerd calls an independent MCP and HTTP fixture. The draft check reports a missing tool and mismatched scope without invoking either. While the upstream holds an HTTP response, the run list and both detail routes return the same running workflow. Saved execution verifies rendered arguments, one request per HTTP action, both overflow receipts, and credential custody.",
 	},
 	{
 		id: "workflow-native-webhook-sources",

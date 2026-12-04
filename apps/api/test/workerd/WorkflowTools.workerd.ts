@@ -12,13 +12,17 @@ it(
 		const token = `workflow-tool-${crypto.randomUUID()}`
 		const origin = "https://tools.example.com"
 		const fetched: Array<{ url: string; token: string | undefined }> = []
+		const releaseHttp = Promise.withResolvers<void>()
 		const upstream = await startFakeMcpServer([token], {
 			stateful: true,
-			get: (url, token) => {
+			get: async (url, token) => {
 				if (url !== `${origin}/large-http` && url !== `${origin}/large-openapi`) {
 					return undefined
 				}
 				fetched.push({ url, token })
+				if (url === `${origin}/large-http`) {
+					await releaseHttp.promise
+				}
 				return "é".repeat(MAX_AUTOMATION_HTTP_OUTPUT_BYTES) + token
 			},
 		})
@@ -168,7 +172,7 @@ it(
 			const automation = await api.pollResourceReady<{ readonly id: string }>(
 				`/v1/automations/${created.body.id}`,
 			)
-			const queued = await api.apiJson<{ readonly id: string }>(
+			const queued = await api.apiJson<{ readonly id: string; readonly run: number }>(
 				`/v1/automations/${automation.id}/run_with_input`,
 				{
 					method: "POST",
@@ -176,8 +180,31 @@ it(
 				},
 			)
 			expect(queued.status).toBe(201)
+			await expect
+				.poll(() => fetched.map(({ url }) => url), { timeout: 20_000 })
+				.toEqual([`${origin}/large-http`])
+			const history = `/v1/automations/${automation.id}/runs`
+			const detail = `/v1/automation_runs/${queued.body.id}`
+			const expected = { id: queued.body.id, status: "running" }
+			const listed = await api.apiJson<{
+				data: ReadonlyArray<typeof AutomationRunResource.Encoded>
+			}>(`${history}?status=running`, { signal })
+			expect(listed).toMatchObject({ status: 200, body: { data: [expected] } })
+			const readSignal = AbortSignal.any([signal, AbortSignal.timeout(3500)])
+			const details = await Promise.all([
+				api.apiJson(detail, { signal: readSignal }),
+				api.apiJson(`${history}/${queued.body.run}`, { signal: readSignal }),
+			])
+			for (const snapshot of details) {
+				expect(snapshot).toMatchObject({
+					status: 200,
+					body: { ...expected, steps: [{ node: "echo" }, { node: "leak" }] },
+				})
+				expect(JSON.stringify(snapshot)).not.toContain(token)
+			}
+			releaseHttp.resolve()
 			const run = await api.pollResourceReady<typeof AutomationRunResource.Encoded>(
-				`/v1/automation_runs/${queued.body.id}`,
+				detail,
 				(resource) => {
 					expect(JSON.stringify(resource)).not.toContain(token)
 					return !["queued", "running", "waiting"].includes(resource.status)
@@ -207,6 +234,7 @@ it(
 				{ tool: "leak", arguments: {}, token },
 			])
 		} finally {
+			releaseHttp.resolve()
 			await worker?.stop()
 			await upstream.close()
 		}

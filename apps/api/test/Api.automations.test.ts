@@ -1195,10 +1195,8 @@ it(
 					{ node: "approve", resolution: "approved" },
 				)
 				expect(resolved.status).toBe(200)
-				const finished = yield* call<RunBody>(
-					apiFetch,
-					"GET",
-					`/v1/automation_runs/${parentRun.body.id}`,
+				const finished = yield* readSettledRun(
+					call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${parentRun.body.id}`),
 				)
 				expect(finished.body).toMatchObject({
 					status: "succeeded",
@@ -1211,7 +1209,9 @@ it(
 				const updated = yield* call(apiFetch, "POST", parentPath, graph(parent.body.id))
 				expect(updated.status).toBe(200)
 				const loop = yield* start
-				const refused = yield* call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${loop.body.id}`)
+				const refused = yield* readSettledRun(
+					call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${loop.body.id}`),
+				)
 				expect(refused.body).toMatchObject({
 					result: "Child refused",
 					steps: [
@@ -2933,8 +2933,24 @@ it(
 			})
 		}
 		return run(
-			(apiFetch) =>
+			() =>
 				Effect.gen(function* () {
+					const runHistory = yield* AutomationRunView
+					let settlementReads = 0
+					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(AutomationReadWaitTimeout, "50 millis"),
+						Effect.provideService(AutomationRunView, {
+							...runHistory,
+							waitFor: (...args) => {
+								settlementReads += 1
+								return runHistory.waitFor(...args)
+							},
+							events: (...args) => {
+								settlementReads += 1
+								return runHistory.events(...args)
+							},
+						}),
+					)
 					const { agentId, environmentId } = yield* prerequisites(apiFetch)
 					const graph = {
 						start: "draft",
@@ -2969,26 +2985,24 @@ it(
 					)
 					expect(queued.status).toBe(201)
 					yield* Effect.promise(() => firstJudgment.promise)
-					const read = call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${queued.body.id}`)
-					let firstRead = true
-					const finished = yield* readSettledRun(
-						Effect.suspend(() => {
-							if (!firstRead) {
-								return read
-							}
-							firstRead = false
-							return read.pipe(
-								Effect.provideService(AutomationReadWaitTimeout, "50 millis"),
-								Effect.tap(({ status, body }) =>
-									Effect.sync(() => {
-										expect(status).toBe(200)
-										expect(body.status).toBe("running")
-										releaseJudgment.resolve()
-									}),
-								),
-							)
-						}),
+					const history = `/v1/automations/${saved.body.id}/runs`
+					const detail = `/v1/automation_runs/${queued.body.id}`
+					const expected = { id: queued.body.id, status: "running" }
+					const listed = yield* call<{ data: ReadonlyArray<RunBody> }>(
+						apiFetch,
+						"GET",
+						`${history}?status=running`,
 					)
+					expect(listed).toMatchObject({ status: 200, body: { data: [expected] } })
+					for (const path of [detail, `${history}/${queued.body.run}`]) {
+						expect(yield* call<RunBody>(apiFetch, "GET", path)).toMatchObject({
+							status: 200,
+							body: expected,
+						})
+					}
+					expect(settlementReads).toBe(0)
+					releaseJudgment.resolve()
+					const finished = yield* readSettledRun(call<RunBody>(apiFetch, "GET", detail))
 					expect(finished.status).toBe(200)
 					expect(finished.body).toMatchObject({
 						status: "succeeded",
