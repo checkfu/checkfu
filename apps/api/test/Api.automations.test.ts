@@ -1457,6 +1457,8 @@ it(
 		const sources = new Map<string, string>()
 		const replyPageLimits: Array<number | undefined> = []
 		const terminal = Deferred.makeUnsafe<{ session: string; receive: Effect.Effect<void> }>()
+		const followup = Deferred.makeUnsafe<void>()
+		let admittedFollowup: string | undefined
 		const layer = Layer.effect(
 			Platform,
 			Effect.map(Platform, (platform) => ({
@@ -1478,8 +1480,21 @@ it(
 											},
 										},
 							),
-						policy: (policy, kit) =>
-							Effect.map(host.policy(policy, kit), (store) => {
+						policy: (policy, kit) => {
+							const isFollowup = (id: string, tag: string) =>
+								kit.name === "SignalAutomationAgent" &&
+								id === admittedFollowup &&
+								tag === "session.status_idle"
+							const watchedKit: typeof kit = {
+								...kit,
+								run: (delivery) => {
+									const complete = kit.run(delivery)
+									return isFollowup(delivery.envelope.id, delivery.tag)
+										? complete.pipe(Effect.ensuring(Deferred.succeed(followup, undefined)))
+										: complete
+								},
+							}
+							return Effect.map(host.policy(policy, watchedKit), (store) => {
 								if (kit.name !== "SignalAutomationAgent" && kit.name !== "SignalAutomationParent") {
 									return store
 								}
@@ -1493,6 +1508,9 @@ it(
 										) {
 											return Effect.void
 										}
+										if (isFollowup(delivery.envelope.id, delivery.tag)) {
+											return store.receive(delivery)
+										}
 										if (
 											kit.name === "SignalAutomationAgent" &&
 											delivery.tag === "session.status_idle"
@@ -1505,7 +1523,8 @@ it(
 										return store.receive(delivery)
 									},
 								}
-							}),
+							})
+						},
 					})),
 			})),
 		).pipe(Layer.provideMerge(runtime.layer))
@@ -1545,6 +1564,8 @@ it(
 					expect(run.status).toBe(201)
 					const original = yield* Deferred.await(terminal)
 					yield* waitForSession(apiFetch, original.session, (state) => state.status === "idle")
+					// Deliver the next turn while the workflow still owns the first turn.
+					admittedFollowup = original.session
 					for (let turn = 2; turn <= 10; turn++) {
 						const sent = yield* call(apiFetch, "POST", `/v1/sessions/${original.session}/events`, {
 							events: message(`Later reply ${turn}`),
@@ -1555,6 +1576,11 @@ it(
 							original.session,
 							(state) => state.status === "idle" && state.turn === turn,
 						)
+						if (turn === 2) {
+							yield* Deferred.await(followup)
+							admittedFollowup = undefined
+							expect(replyPageLimits).toEqual([])
+						}
 					}
 					replyPageLimits.length = 0
 					yield* original.receive
