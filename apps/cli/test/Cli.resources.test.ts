@@ -496,6 +496,88 @@ describe("CLI help, errors, and resource commands", () => {
 		)
 	})
 
+	it.live("waits for the accepted Automation run by number within a bounded retry", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const created = yield* cli.run([
+					"agents",
+					"create",
+					"--name",
+					"Reader",
+					"--model",
+					"gpt-4o-mini",
+				])
+				const agent = JSON.parse(created.stdout) as { readonly id: string }
+				const environment = yield* cli.run(["environments", "create", "--name", "Reading room"])
+				const workspace = JSON.parse(environment.stdout) as { readonly id: string }
+				const automation = yield* cli.run([
+					"automations",
+					"create",
+					"--name",
+					"Review reading notes",
+					"--agent",
+					agent.id,
+					"--environment-id",
+					workspace.id,
+					"--initial-event",
+					'{"type":"user.message","content":[{"type":"text","text":"Summarize the reading notes."}]}',
+				])
+				const { id } = JSON.parse(automation.stdout) as { readonly id: string }
+				const queued = yield* cli.run(["automations", "run", "--automation-id", id])
+				expect(queued.exitCode).toBe(0)
+				const receipt = JSON.parse(queued.stdout) as {
+					readonly run: number
+					readonly session_id: string
+				}
+				const command = ["automations:runs", "retrieve", "--automation-id", id, "--run"]
+				const pending = () =>
+					Response.json(
+						{
+							type: "error",
+							error: { type: "service_unavailable", message: "The run is still starting." },
+							request_id: "req_run_starting",
+						},
+						{ status: 503 },
+					)
+				const reads: Array<string> = []
+				const recovered = yield* cli.run([...command, String(receipt.run)], {
+					interceptFetch: (dispatch, request) => {
+						reads.push(`${request.method} ${new URL(request.url).pathname}`)
+						return reads.length < 3 ? Promise.resolve(pending()) : dispatch(request)
+					},
+				})
+				expect(recovered).toMatchObject({ exitCode: 0, stderr: "" })
+				expect(JSON.parse(recovered.stdout)).toMatchObject({
+					run: receipt.run,
+					session_id: receipt.session_id,
+					status: "started",
+				})
+				expect(reads).toEqual(Array(3).fill(`GET /v1/automations/${id}/runs/${receipt.run}`))
+
+				let missingReads = 0
+				const missing = yield* cli.run([...command, String(receipt.run + 1)], {
+					interceptFetch: (dispatch, request) => {
+						missingReads += 1
+						return dispatch(request)
+					},
+				})
+				expect(missing.exitCode).toBe(NOT_FOUND_EXIT_CODE)
+				expect(missingReads).toBe(1)
+
+				let stalledReads = 0
+				const stalled = yield* cli.run([...command, String(receipt.run)], {
+					interceptFetch: () => {
+						stalledReads += 1
+						return Promise.resolve(pending())
+					},
+				})
+				expect(stalled.exitCode).toBe(RETRY_EXIT_CODE)
+				expect(stalledReads).toBe(3)
+			}),
+		),
+	)
+
 	it("manages an automation with the documented flags: create, pause, run, list runs, archive", async () => {
 		await Effect.runPromise(
 			Effect.scoped(
