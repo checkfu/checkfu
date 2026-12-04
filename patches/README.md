@@ -10,6 +10,8 @@ The patch also keeps each solver answer for the life of the solver, keyed by a S
 
 The Cloudflare backfill waits for the new Worker deployment before starting a changed backfill. An upload with the same backfill inputs leaves the completed backfill in place. [Offline deployment regression](../apps/cli/test/DomainBackfillPlan.test.ts)
 
+Durable schedules commit their arming identity, cancellation token, directory registration job, and callback together. A failed callback write preserves the previous schedule and allows a retry. [Native Workerd regression](../apps/api/test/workerd/ScheduleArming.workerd.ts)
+
 Remove the patch and its manifest and lockfile entries when the pinned build includes these changes. Update the dependency patch guard in the setup action at the same time.
 
 ## Cloudflare Worker export comparison

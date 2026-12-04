@@ -72,6 +72,7 @@ const suite = {
 	piReceiptRecovery: "apps/api/test/workerd/PiModelReceiptRecovery.workerd.ts",
 	harnesses: "apps/api/test/workerd/Harnesses.workerd.ts",
 	harnessAutomations: "apps/api/test/workerd/HarnessAutomations.workerd.ts",
+	scheduleArming: "apps/api/test/workerd/ScheduleArming.workerd.ts",
 	providerCredentials: "apps/api/test/workerd/ProviderCredentials.workerd.ts",
 	providerCredentialDispatch: "apps/api/test/ProviderCredentials.test.ts",
 	inboundIntegrations: "apps/api/test/workerd/InboundIntegrations.workerd.ts",
@@ -1896,6 +1897,24 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["api"],
 		boundary:
 			"Durable Object alarm, independently signed HTTP delivery, native runtimes, exact Vault token at the MCP boundary, original Model, Environment setup and uploaded bytes, durable cross-run Memory, and a duplicate delivery returning the same run.",
+	},
+	{
+		id: "automation-schedule-failed-arming",
+		group: "harness-automations",
+		file: suite.scheduleArming,
+		promise: "Roll back a failed alarm and fire a valid registration under the same name once",
+		surfaces: [],
+		boundary:
+			"Native Workerd and the production Durable Object scheduler, driven through fixture HTTP. Reject an invalid callback, restart on the same storage, confirm the name is unused, and fire a valid alarm once.",
+	},
+	{
+		id: "automation-schedule-failed-replacement",
+		group: "harness-automations",
+		file: suite.scheduleArming,
+		promise: "Keep the earlier alarm when registering its replacement fails",
+		surfaces: [],
+		boundary:
+			"Native Workerd and the production Durable Object scheduler, driven through fixture HTTP. Reject a replacement, stop before the original due time, and verify one firing on the restarted Worker.",
 	},
 	...(["cli", "yaml", "sdk", "mcp"] as const).map((surface) => ({
 		id: `harness-automation-handoff-${surface}`,
