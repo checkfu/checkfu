@@ -11,7 +11,9 @@ import * as Schema from "effect/Schema"
 import { EventSource as HttpEventSource } from "eventsource"
 import { Headers as HttpHeaders, Request as HttpRequest, Response as HttpResponse } from "undici"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
+import { DASHBOARD_SCOPE_HEADER } from "../session-scope.ts"
 import dashboard from "../worker.ts"
 import {
 	button,
@@ -26,6 +28,7 @@ import {
 
 const ORIGIN = "https://dashboard.test"
 const readAgentVersion = Schema.decodeUnknownSync(Schema.Struct({ version: Schema.Finite }))
+const readResourceId = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))
 
 // A lazy route or its HTTP reads can take longer than the DOM helper's default
 // when the release suites run together. Each wait still requires the user-visible state.
@@ -159,13 +162,240 @@ const open = async (
 	)
 	const page = await mountRoute(path)
 	const address = () => new URL(page.location().url, ORIGIN)
-	return { ...page, address, renewSignIn }
+	return { ...page, address, fetchDashboard, renewSignIn }
 }
 
 const clickAndNavigate = async (page: Awaited<ReturnType<typeof open>>, element: HTMLElement) => {
 	const seq = page.location().seq
 	await click(element)
 	await waitFor(() => expect(page.location().seq).toBeGreaterThan(seq))
+}
+
+const createModel = "create-recovery-model"
+const standaloneCreates = [
+	{ kind: "agents", route: "/agents/new", title: "New agent", action: "Create agent" },
+	{
+		kind: "environments",
+		route: "/environments/new",
+		title: "New environment",
+		action: "Create environment",
+	},
+	{
+		kind: "vaults",
+		route: "/vaults/new?server=reading-room",
+		title: "New vault",
+		action: "Create vault",
+	},
+	{
+		kind: "memory-stores",
+		route: "/memory-stores/new",
+		title: "New memory store",
+		action: "Create store",
+	},
+] as const
+
+const interruptedCreateJourney = async (
+	apiFetch: typeof globalThis.fetch,
+	{ kind, route, title, action }: (typeof standaloneCreates)[number],
+	edit: boolean,
+) => {
+	const owner = new Checkfu({ baseUrl: "https://api.test", apiKey: TEST_API_KEY, fetch: apiFetch })
+	const list = {
+		agents: () => owner.agents.list(),
+		environments: () => owner.environments.list(),
+		vaults: () => owner.vaults.list(),
+		"memory-stores": () => owner.memoryStores.list(),
+	}[kind]
+	const writes: Array<{ key: string | null; body: string }> = []
+	const rejectedSessions: Array<number> = []
+	let originalId: string | undefined
+	let acceptedId: string | undefined
+	let receiptReads = 0
+	const endpoint = kind === "memory-stores" ? "/v1/memory_stores" : `/v1/${kind}`
+	const interrupted: typeof globalThis.fetch = async (input, init) => {
+		const request =
+			typeof input === "object" && "method" in input ? input : new Request(input, init)
+		const pathname = new URL(request.url).pathname
+		if (
+			request.method === "GET" &&
+			acceptedId !== undefined &&
+			pathname === `${endpoint}/${acceptedId}`
+		) {
+			receiptReads++
+			if (receiptReads === 1) {
+				return Response.json(
+					{ error: { type: "rate_limit_error", message: "Try checking the change again." } },
+					{ status: 429 },
+				)
+			}
+		}
+		if (request.method !== "POST" || pathname !== endpoint) {
+			return apiFetch(input, init)
+		}
+		const response = await apiFetch(input, init)
+		if (writes.length === 1) {
+			expect(response.ok).toBe(true)
+			originalId = readResourceId(await response.json()).id
+			return Response.json(
+				{ error: { type: "api_error", message: "The create response was lost." } },
+				{ status: 503 },
+			)
+		}
+		if (edit && writes.length === 3) {
+			expect(response.ok).toBe(true)
+			acceptedId = readResourceId(await response.json()).id
+			const type = {
+				agents: "agent",
+				environments: "environment",
+				vaults: "vault",
+				"memory-stores": "memory_store",
+			}[kind]
+			return Response.json({ id: acceptedId, type, pending: true }, { status: 202 })
+		}
+		return response
+	}
+	const openCreate = async () => {
+		const page = await open(interrupted, route)
+		const fetchObserved: typeof fetch = async (input, init) => {
+			const request = new Request(
+				typeof input === "string" || "href" in input ? new URL(String(input), ORIGIN) : input,
+				init,
+			)
+			const path = new URL(request.url).pathname
+			if (request.method === "POST" && path === endpoint) {
+				writes.push({
+					key: request.headers.get("idempotency-key"),
+					body: await request.clone().text(),
+				})
+			}
+			const response = await page.fetchDashboard(request)
+			if (
+				path === "/auth/session" &&
+				!request.headers.has(DASHBOARD_SCOPE_HEADER) &&
+				response.status === 401
+			) {
+				rejectedSessions.push(response.status)
+			}
+			return response
+		}
+		vi.stubGlobal("fetch", fetchObserved)
+		return page
+	}
+	const expire = async (page: Awaited<ReturnType<typeof open>>) => {
+		expect((await page.fetchDashboard("/auth/sign-out", { method: "POST" })).status).toBe(204)
+	}
+	const page = await openCreate()
+	const name = "Reading room"
+	const submittedName = edit ? "Reading room annex" : name
+	try {
+		await waitFor(() => expect(page.container.querySelector("h1")?.textContent).toBe(title))
+		await type(await waitFor(() => field(page.container, "Name")), name)
+		if (kind === "agents") {
+			await type(field(page.container, "Model"), createModel)
+			await type(field(page.container, "System prompt"), "Summarize the reading room inventory.")
+		} else if (kind !== "vaults") {
+			await type(field(page.container, "Description"), "Keep the inventory for the reading room.")
+			if (kind === "environments") {
+				await choose(page.container, "Network access", "Limited")
+			}
+		}
+		await click(button(page.container, action))
+		await waitFor(() =>
+			expect(page.container.textContent).toContain("The create response was lost."),
+		)
+		expect(originalId).toEqual(expect.any(String))
+		expect((await list()).data.map(({ id }) => id)).toEqual([originalId])
+		await expire(page)
+		await click(button(page.container, action))
+		if (kind === "agents") {
+			await waitFor(() => expect(field(page.container, "API key")).toBeDefined())
+		} else {
+			const signIn = await waitFor(() => link(page.container, "Sign in (new tab)"))
+			expect(signIn.getAttribute("href")).toBe("/sign-in")
+			expect(signIn.target).toBe("_blank")
+			expect(signIn.rel).toBe("noopener noreferrer")
+		}
+		await refreshFromVisibility()
+		await waitFor(() => expect(rejectedSessions).toEqual([401]))
+		expect(page.address().href).toBe(new URL(route, ORIGIN).href)
+		if (kind === "agents") {
+			await type(field(page.container, "API key"), TEST_API_KEY)
+			await click(button(page.container, "Sign in"))
+		} else {
+			expect(field(page.container, "Name").value).toBe(name)
+			await page.renewSignIn()
+		}
+		await refreshFromVisibility()
+		await waitFor(() => expect(field(page.container, "Name").value).toBe(name))
+		expect(writes).toHaveLength(2)
+		expect(writes[0]?.key).toEqual(expect.any(String))
+		expect(writes[1]).toEqual(writes[0])
+		// A whitespace-only edit normalizes back to the original request.
+		await type(field(page.container, "Name"), edit ? submittedName : ` ${name} `)
+		await click(button(page.container, action))
+		if (edit) {
+			await waitFor(() =>
+				expect(page.container.textContent).toContain(`Change accepted for ${acceptedId}`),
+			)
+			expect(acceptedId).toEqual(expect.any(String))
+			expect(receiptReads).toBe(1)
+			expect(button(page.container, action).disabled).toBe(true)
+			await expire(page)
+			await refreshFromVisibility()
+			await waitFor(() => expect(rejectedSessions).toEqual([401, 401]))
+			expect(page.address().href).toBe(new URL(route, ORIGIN).href)
+			expect(page.container.textContent).toContain(`Change accepted for ${acceptedId}`)
+			expect(receiptReads).toBe(1)
+			await page.renewSignIn()
+			await click(button(page.container, "Check change"))
+			await waitFor(() => expect(receiptReads).toBeGreaterThanOrEqual(2))
+			expect(writes).toHaveLength(3)
+			if (kind !== "agents") {
+				const saved = await waitFor(() =>
+					link(page.container, kind === "environments" ? "Open environment" : "Open resource"),
+				)
+				expect(receiptReads).toBe(2)
+				await page.navigate(saved.pathname + saved.search + saved.hash)
+			}
+		}
+		await waitFor(() => expect(page.container.querySelector("h1")?.textContent).toBe(submittedName))
+		expect(writes).toHaveLength(3)
+		const ids = (await list()).data.map(({ id }) => id)
+		if (edit) {
+			expect(writes[2]?.key).toEqual(expect.any(String))
+			expect(writes[2]?.key).not.toBe(writes[0]?.key)
+			expect(writes[2]?.body).not.toBe(writes[0]?.body)
+			expect(acceptedId).not.toBe(originalId)
+			expect(new Set(ids)).toEqual(new Set([originalId, acceptedId]))
+			expect(page.address().pathname).toBe(`/${kind}/${acceptedId}`)
+		} else {
+			expect(writes[2]).toEqual(writes[0])
+			expect(ids).toEqual([originalId])
+			expect(page.address().pathname).toBe(`/${kind}/${originalId}`)
+		}
+		expect(page.address().search).toBe(kind === "vaults" ? "?server=reading-room" : "")
+		expect(page.location().hash).toBe(kind === "vaults" ? "#vault-credentials" : "")
+	} finally {
+		await page.unmount()
+	}
+	const fresh = await openCreate()
+	try {
+		await waitFor(() => expect(fresh.container.querySelector("h1")?.textContent).toBe(title))
+		await waitFor(() => expect(field(fresh.container, "Name").value).toBe(""))
+		expect(writes).toHaveLength(3)
+		if (!edit && kind !== "agents") {
+			await type(field(fresh.container, "Name"), name)
+			await expire(fresh)
+			await click(button(fresh.container, action))
+			await waitFor(() => expect(fresh.address().pathname).toBe("/sign-in"))
+			expect(fresh.address().searchParams.get("redirect")).toBe(route)
+			expect(writes).toHaveLength(4)
+			expect(writes[3]?.key).not.toBe(writes[0]?.key)
+			expect((await list()).data.map(({ id }) => id)).toEqual([originalId])
+		}
+	} finally {
+		await fresh.unmount()
+	}
 }
 
 const memoryJourney = async (apiFetch: typeof globalThis.fetch) => {
@@ -1570,6 +1800,22 @@ afterEach(() => {
 })
 
 describe("dashboard journeys through the production HTTP boundary and domain", () => {
+	describe.each(standaloneCreates)("$title", (create) => {
+		it.each([
+			{ intent: "recovers the original request", edit: false },
+			{ intent: "uses a new key for changed input", edit: true },
+		])("$intent after signing in again", { timeout: 30_000 }, async ({ edit }) => {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { apiFetch } = yield* makeTestServer.pipe(
+						Effect.provideService(IsSupportedAgentModel, (id) => id === createModel),
+					)
+					yield* Effect.promise(() => interruptedCreateJourney(apiFetch, create, edit))
+				}).pipe(Effect.scoped),
+			)
+			expect(consoleErrors).toEqual([])
+		})
+	})
 	it(
 		"schedules a session's first task with its admitted versions, paths and exact credential choices",
 		{ timeout: 30_000, tags: ["acceptance", "ui-schedule-session"] },
