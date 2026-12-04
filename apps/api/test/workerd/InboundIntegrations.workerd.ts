@@ -353,7 +353,14 @@ it(
 				nodes: {
 					transform: {
 						type: "code",
+						timeout: 1,
 						script: `if (typeof fetch !== "undefined" || typeof require !== "undefined") throw new Error("Unexpected globals")
+if (trigger.body.items === "oversized") return "é".repeat(1300)
+if (trigger.body.items === "store") {
+  store("large", "é".repeat(140000))
+  return { total: 0 }
+}
+if (trigger.body.items === "timeout") while (true) {}
 if (!Array.isArray(trigger.body.items)) throw new Error("An array is required")
 return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 						then: { out: "result", error: "invalid" },
@@ -362,26 +369,36 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 					invalid: { type: "end", result: "Invalid input" },
 				},
 			})
-			for (const [items, result, exit] of [
-				[[2, 5, 8], "Total 15", "out"],
-				[null, "Invalid input", "error"],
+			for (const [items, result, error] of [
+				[[2, 5, 8], "Total 15", null],
+				[null, "Invalid input", "code_failed"],
+				["oversized", "Invalid input", "code_result_too_large"],
+				["store", "Invalid input", "code_failed"],
+				["timeout", "Invalid input", "code_timeout"],
+				[[1, 2], "Total 3", null],
 			] as const) {
 				const queued = await api.apiJson<{ readonly id: string }>(
 					`/v1/automations/${transform.id}/run_with_input`,
 					{ method: "POST", body: { input: { items } } },
 				)
 				expect(queued.status).toBe(201)
-				await expect
-					.poll(() => api.apiJson(`/v1/automation_runs/${queued.body.id}`), { timeout: 30_000 })
-					.toMatchObject({
-						status: 200,
-						body: {
-							status: "succeeded",
-							session_id: null,
-							result,
-							steps: [{ node: "transform", exit }, { type: "end" }],
-						},
-					})
+				const read = () =>
+					api.apiJson<typeof AutomationRunResource.Encoded>(`/v1/automation_runs/${queued.body.id}`)
+				await expect.poll(read, { timeout: 30_000 }).toMatchObject({
+					status: 200,
+					body: { status: "succeeded" },
+				})
+				const { body } = await read()
+				expect(body, JSON.stringify(body.steps)).toMatchObject({
+					session_id: null,
+					result,
+					steps: [
+						error === null
+							? { node: "transform", exit: "out" }
+							: { node: "transform", exit: "error", error: { type: error } },
+						{ type: "end" },
+					],
+				})
 			}
 			const automation = await createAutomation("inbound-automation-fixture", {
 				name: "External deliveries",

@@ -1,11 +1,27 @@
+import type { WorkflowCodeRequest } from "@checkfu/domain/Automation/WorkflowCode.external"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type {
 	CodemodeRemoteExchange,
 	CodemodeRemoteRequest,
 } from "@earendil-works/pi-codemode/portable"
 import type * as Effect from "effect/Effect"
+import type * as Schema from "effect/Schema"
 import { COMPATIBILITY_DATE } from "../Compatibility.ts"
 import { hostOf } from "../WorkerHost.ts"
+
+export type SandboxWorkflowRequest = Pick<WorkflowCodeRequest, "script" | "timeout"> & {
+	readonly input: string
+}
+
+export type SandboxWorkflowResult =
+	| { readonly output: Schema.Json }
+	| {
+			readonly error:
+				| "code_timeout"
+				| "code_failed"
+				| "code_result_invalid"
+				| "code_result_too_large"
+	  }
 
 const SANDBOX_CLASS = "CodemodeSandbox"
 
@@ -26,6 +42,9 @@ export class CodemodeSandbox extends Cloudflare.DurableObject<
 			request: CodemodeRemoteRequest,
 			exchange: CodemodeRemoteExchange,
 		) => Effect.Effect<void>
+		readonly executeWorkflow: (
+			request: SandboxWorkflowRequest,
+		) => Effect.Effect<SandboxWorkflowResult>
 	}
 >()(SANDBOX_CLASS) {}
 
