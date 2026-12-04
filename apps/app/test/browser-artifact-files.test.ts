@@ -281,7 +281,7 @@ it.skipIf(!required && !chrome)(
 										"Reading group notes (v1) · Checkfu",
 									)
 									await contains(`1 file · ${Buffer.byteLength(historicalNotes)} B`)
-									await click("Latest (v2)")
+									await click("Follow latest (v2)")
 									await versionShown("v2")
 									expect(await evaluate<string>("document.title")).toBe(
 										"Reading group notes (v2) · Checkfu",
@@ -764,6 +764,7 @@ it.skipIf(!required && !chrome)(
 								const preview = '[aria-label="File preview"]'
 								const navigator = '[aria-label="Artifact file paths"]'
 								const filter = '[aria-label="Filter files by path"]'
+								const versions = '[aria-label="Artifact versions"]'
 								const location = () =>
 									evaluate<{ path: string; version: string | null; file: string | null }>(`(() => {
 										const url = new URL(window.location.href);
@@ -830,9 +831,25 @@ it.skipIf(!required && !chrome)(
 								expect(wide.previewLeft).toBeGreaterThanOrEqual(wide.listRight)
 								expect(wide.previewTop).toBeLessThan(wide.listBottom)
 								expect(wide.fits).toBe(true)
-								await fill("#artifact-version", "1")
-								await click('button[type="submit"]')
+								const versionLinks = () =>
+									evaluate<
+										Array<string>
+									>(`[...document.querySelectorAll(${JSON.stringify(versions + " a")})]
+										.map(link => link.textContent.trim())`)
+								expect(await versionLinks()).toEqual(["Previous (v1)", "Follow latest (v2)"])
+								const previous = `${versions} a[href="${pinned}"]`
+								await evaluate(`document.querySelector(${JSON.stringify(previous)}).focus()`)
+								await send("Input.dispatchKeyEvent", {
+									type: "keyDown",
+									key: "Enter",
+									code: "Enter",
+									windowsVirtualKeyCode: 13,
+								})
+								await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter" })
 								await readPreview(first)
+								expect(await evaluate<string>("document.activeElement?.id")).toBe(
+									"artifact-version",
+								)
 								expect(await links()).toEqual([pinned])
 								expect(await location()).toEqual({ path, version: "1", file: filename })
 								expect(
@@ -915,6 +932,28 @@ it.skipIf(!required && !chrome)(
 									file: filename,
 								})
 								expect(saved.content).toBe(first)
+								expect(await versionLinks()).toEqual(["Next (v2)", "Follow latest (v2)"])
+								const pinnedSecond = `${path}?${new URLSearchParams({ version: "2", path: filename })}`
+								await click(`${versions} a[href="${pinnedSecond}"]`)
+								await readPreview(last)
+								expect(await location()).toEqual({ path, version: "2", file: filename })
+								const revised = "Published summary\nTotal: 46\n"
+								await owner.waitForPending(
+									await owner.artifacts.versions.create(artifact.id, {
+										version: 2,
+										files: [{ path: filename, content: revised }],
+									}),
+								)
+								await send("Page.reload")
+								await until(
+									async () => (await versionLinks()).includes("Follow latest (v3)"),
+									"the newer available version",
+								)
+								await readPreview(last)
+								expect(await location()).toEqual({ path, version: "2", file: filename })
+								await click(`${versions} a[href="${selected}"]`)
+								await readPreview(revised)
+								expect(await location()).toEqual({ path, version: null, file: filename })
 							}),
 						)
 					} finally {

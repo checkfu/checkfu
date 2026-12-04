@@ -1435,7 +1435,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Find a file by path and preview its exact bytes across saved Artifact versions",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome filters the Artifact manifest and previews the selected file at wide and narrow widths. A long line stays inside the narrow preview, where Chrome downloads the exact pinned bytes. An independent SDK read and observed requests verify the file identity and version across navigation and reload.",
+			"Chrome filters the Artifact manifest and keeps the selected file when stepping between versions. It downloads the exact pinned bytes at phone width, retains a pin after an independent SDK publishes a new revision, then follows latest to the new bytes. SDK reads and observed requests check file identity.",
 		notApplicable:
 			"File layout, live manifest filtering and browser history are dashboard behavior",
 	},

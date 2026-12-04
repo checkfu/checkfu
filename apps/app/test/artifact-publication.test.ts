@@ -266,7 +266,7 @@ it.each([5, 1000])(
 					({ path, method }) => method === "GET" && path.startsWith(`${artifactPath}/versions/`),
 				)
 				.map(({ path }) => path)
-		expect(form.querySelectorAll("input, select, option, button, a")).toHaveLength(3)
+		expect(form.querySelectorAll("input, select, option, button, a")).toHaveLength(2)
 		expect(page.getByRole("spinbutton", { name: "Version" })).toHaveProperty("value", "1")
 		await page.findByText("Test")
 		expect(versionRequests()).toEqual([
@@ -297,7 +297,7 @@ it.each([5, 1000])(
 		await waitFor(() =>
 			expect(page.getByRole("spinbutton", { name: "Version" })).toHaveProperty("value", "1"),
 		)
-		const following = page.getByRole("link", { name: `Latest (v${latest})` })
+		const following = page.getByRole("link", { name: `Follow latest (v${latest})` })
 		await flush(async () => following.click())
 		await waitFor(() => expect(page.search()).toEqual({ path: "report.txt" }))
 		await waitFor(() =>
@@ -321,7 +321,7 @@ it.each([5, 1000])(
 it("resets a drafted version when selecting Latest at the current head", async () => {
 	const page = await open({ currentVersion: 5, initialSearch: "?version=5" })
 	const input = () => page.getByRole("spinbutton", { name: "Version" })
-	const link = () => page.getByRole("link", { name: "Latest (v5)" })
+	const link = () => page.getByRole("link", { name: "Follow latest (v5)" })
 	for (const draft of ["2", "3"]) {
 		await flush(async () => fireEvent.input(input(), { target: { value: draft } }))
 		expect(input()).toHaveProperty("value", draft)
@@ -332,7 +332,7 @@ it("resets a drafted version when selecting Latest at the current head", async (
 	await flush(async () => fireEvent.input(input(), { target: { value: "4" } }))
 	page.advanceVersion()
 	await page.refresh()
-	const updated = await page.findByRole("link", { name: "Latest (v6)" })
+	const updated = await page.findByRole("link", { name: "Follow latest (v6)" })
 	expect(input()).toHaveProperty("value", "4")
 	await flush(async () => updated.click())
 	expect(input()).toHaveProperty("value", "6")
