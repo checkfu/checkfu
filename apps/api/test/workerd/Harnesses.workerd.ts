@@ -1,9 +1,9 @@
 import assert from "node:assert/strict"
 import { toolUseEventId } from "@checkfu/domain/Session/Session.id"
 import { accumulateSessionEvent, Checkfu } from "@checkfu/sdk"
-import type { SessionMessagePreview } from "@checkfu/sdk"
+import type { JsonSessionEvent, SessionMessagePreview } from "@checkfu/sdk"
 import type { SendSessionEventsResponse } from "@checkfu/sdk/Api"
-import { MAX_TOOL_CALLS_PER_TURN } from "@checkfu/sdk/Limits"
+import { MAX_MESSAGE_TEXT_LENGTH, MAX_TOOL_CALLS_PER_TURN } from "@checkfu/sdk/Limits"
 import * as Schema from "effect/Schema"
 import type {
 	CustomHarnessRequest,
@@ -140,11 +140,13 @@ const cappedReply = "Partial reply."
 const capFollowUp = "Completed the queued turn."
 let cappedReplyReady = Promise.resolve()
 const refusedPrompt = "Test the provider's terminal refusal."
+const longRefusedPrompt = "Test a terminal refusal with a long explanation."
 const beforeRefusalPrompt = "Remember the earlier accepted launch marker."
 const beforeRefusalReply = "The earlier launch marker is willow."
 const parkedAfterRefusal = "Keep this queued after the provider refusal."
 const resumeAfterRefusal = "Start a new turn after the provider refusal."
 const publicRefusal = "The provider declined this fictional request."
+const longRefusalPrefix = publicRefusal.padEnd(MAX_MESSAGE_TEXT_LENGTH, ".")
 const fallbackRefusal = "The model refused to complete the request."
 const refusalFollowUp = "Completed the new turn and its queued message."
 const replayedRefusal = "The follow-up incorrectly repeated the refused input."
@@ -249,10 +251,13 @@ let claudeReleased = false
 let vendorRequestClosed = false
 
 const scriptedOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction => {
-	if (request.lastUserText === refusedPrompt) {
+	if (request.lastUserText === refusedPrompt || request.lastUserText === longRefusedPrompt) {
 		return {
 			kind: "reply",
-			text: publicRefusal,
+			text:
+				request.lastUserText === longRefusedPrompt
+					? longRefusalPrefix + " Extra text."
+					: publicRefusal,
 			refusal: true,
 			holdAfter: { splitAt: 7, release: refusalReady },
 		}
@@ -260,7 +265,9 @@ const scriptedOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction 
 	if (request.lastUserText.includes(resumeAfterRefusal)) {
 		return {
 			kind: "reply",
-			text: request.userTexts.includes(refusedPrompt) ? replayedRefusal : refusalFollowUp,
+			text: request.userTexts.some((text) => text === refusedPrompt || text === longRefusedPrompt)
+				? replayedRefusal
+				: refusalFollowUp,
 		}
 	}
 	if (request.lastUserText === beforeRefusalPrompt) {
@@ -2913,6 +2920,8 @@ it.for(AGENT_HARNESSES)(
 				body: { events: [userMessage(text)] },
 			})
 		const responses = harness === "codex" || harness === "pi"
+		const longRefusal = harness === "codex"
+		const refusalPrompt = longRefusal ? longRefusedPrompt : refusedPrompt
 		const dispatches = () => {
 			if (harness === "custom") {
 				return custom.calls
@@ -2925,7 +2934,7 @@ it.for(AGENT_HARNESSES)(
 			return requests.filter(
 				(input) =>
 					input.includes(beforeRefusalPrompt) ||
-					input.includes(refusedPrompt) ||
+					input.includes(refusalPrompt) ||
 					input.includes(parkedAfterRefusal) ||
 					input.includes(resumeAfterRefusal),
 			)
@@ -2937,15 +2946,43 @@ it.for(AGENT_HARNESSES)(
 		await expect
 			.poll(idleEvents, { timeout: 60_000 })
 			.toMatchObject([{ turn: 1, stop_reason: { type: "end_turn" } }])
+		const after = (await idleEvents()).at(-1)?.seq
+		assert.ok(after !== undefined)
+		const client = new Checkfu({ baseUrl: worker.baseUrl, apiKey: TEST_API_KEY })
+		const streamRefusal = () =>
+			client.sessions.events.stream(
+				session.id,
+				{ after },
+				{
+					maxReconnectAttempts: 0,
+					idleTimeoutMs: 45_000,
+				},
+			)
+		const readRefusal = async (stream: Awaited<ReturnType<typeof streamRefusal>>) => {
+			const events: Array<JsonSessionEvent> = []
+			for await (const event of stream) {
+				if (event.type === "agent.message") {
+					events.push(event)
+				}
+				if (event.type === "session.status_idle" && event.turn === 2) {
+					return [...events, event]
+				}
+			}
+			throw new Error("The stream ended before the refusal settled.")
+		}
+		let live: Awaited<ReturnType<typeof streamRefusal>> | undefined
 		const release = Promise.withResolvers<void>()
 		refusalReady = release.promise
 		try {
-			expect((await send(refusedPrompt)).status).toBe(200)
+			expect((await send(refusalPrompt)).status).toBe(200)
 			await expect.poll(() => dispatches().length, { timeout: 60_000 }).toBe(firstDispatch + 2)
 			expect(await send(parkedAfterRefusal)).toMatchObject({
 				status: 200,
 				body: { data: [{ queued: true }] },
 			})
+			if (longRefusal) {
+				live = await streamRefusal()
+			}
 		} finally {
 			release.resolve()
 		}
@@ -2956,6 +2993,16 @@ it.for(AGENT_HARNESSES)(
 			{ turn: 1, stop_reason: { type: "end_turn" } },
 			{ turn: 2, stop_reason: { type: "refusal" } },
 		])
+		if (live !== undefined) {
+			const saved = (await listAllEvents(session.id)).filter(
+				(event) =>
+					event.seq > after &&
+					(event.type === "agent.message" ||
+						(event.type === "session.status_idle" && event.turn === 2)),
+			)
+			expect(await readRefusal(live)).toEqual(saved)
+			expect(await readRefusal(await streamRefusal())).toEqual(saved)
+		}
 		expect(dispatches()).toHaveLength(firstDispatch + 2)
 		expect((await send(resumeAfterRefusal)).status).toBe(200)
 		await expect.poll(async () => (await idleEvents()).length, { timeout: 40_000 }).toBe(3)
@@ -2966,18 +3013,25 @@ it.for(AGENT_HARNESSES)(
 		])
 		const history = await listAllEvents(session.id)
 		expect(history.filter(({ type }) => type === "session.error")).toEqual([])
-		expect(history.filter(({ type }) => type === "agent.message")).toMatchObject([
+		const replies = history.filter(({ type }) => type === "agent.message")
+		const refusal = longRefusal ? longRefusalPrefix : responses ? publicRefusal : fallbackRefusal
+		expect(replies).toMatchObject([
 			{ content: [{ type: "text", text: beforeRefusalReply }] },
-			{ content: [{ type: "text", text: responses ? publicRefusal : fallbackRefusal }] },
+			{ content: [{ type: "text", text: refusal }] },
 			{ content: [{ type: "text", text: refusalFollowUp }] },
 		])
+		if (longRefusal) {
+			expect(replies[1]).toHaveProperty("truncated", true)
+		} else {
+			expect(replies[1]).not.toHaveProperty("truncated")
+		}
 		const requests = dispatches().slice(firstDispatch)
 		expect(requests).toHaveLength(3)
 		expect(requests[2]).toContain(beforeRefusalPrompt)
 		expect(requests[2]).toContain(beforeRefusalReply)
 		expect(requests[2]).toContain(parkedAfterRefusal)
 		expect(requests[2]).toContain(resumeAfterRefusal)
-		expect(requests[2]).not.toContain(refusedPrompt)
+		expect(requests[2]).not.toContain(refusalPrompt)
 		if (harness !== "custom") {
 			const usage = responses
 				? { input_tokens: 12, output_tokens: 6 }

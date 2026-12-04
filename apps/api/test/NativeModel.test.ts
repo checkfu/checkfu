@@ -4,7 +4,9 @@ import {
 } from "@checkfu/pi-providers/runtime"
 import { snapshotRequestPricing } from "../src/Pi/PiRequestPricing.ts"
 import { meteredModelStream, providerModelPrice } from "../src/Harness/ProviderModelUsage.ts"
+import type { MeteredReplyEnding } from "../src/Harness/ProviderModelUsage.ts"
 import { MAX_NATIVE_REQUEST_BYTES } from "@checkfu/native-harness/protocol"
+import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import type * as Schema from "effect/Schema"
 import { setImmediate } from "node:timers/promises"
 import { expect, it, vi } from "vitest"
@@ -240,6 +242,96 @@ it.each([
 		expect(settle).toHaveBeenCalledBefore(complete)
 	},
 )
+
+const refusalBelowLimit = "x".repeat(MAX_MESSAGE_TEXT_LENGTH - 1)
+const refusalAtLimit = refusalBelowLimit + "!"
+const blankRefusalPrefix = " ".repeat(MAX_MESSAGE_TEXT_LENGTH)
+
+const refusalBoundaries = [
+	{ name: "below the limit", chunks: [refusalBelowLimit], text: refusalBelowLimit },
+	{ name: "at the limit", chunks: [refusalBelowLimit, "!", ""], text: refusalAtLimit },
+	{
+		name: "over the limit in a later frame",
+		chunks: [refusalBelowLimit, "!", "?"],
+		text: refusalAtLimit,
+		truncated: true,
+	},
+	{
+		name: "a split surrogate pair at the limit",
+		chunks: [refusalBelowLimit, "\uD83D", "\uDE00", "Later text."],
+		text: refusalBelowLimit,
+		truncated: true,
+	},
+	{
+		name: "blank even beyond the limit",
+		chunks: [blankRefusalPrefix, " \n"],
+		text: "The model refused to complete the request.",
+	},
+	{
+		name: "text beyond a blank prefix",
+		chunks: [blankRefusalPrefix, "The provider declined this request."],
+		text: blankRefusalPrefix,
+		chatText: "The model refused to complete the request.",
+		truncated: true,
+	},
+] as const
+
+it.each(
+	(["openai", "openai-completions"] as const).flatMap((provider) =>
+		refusalBoundaries.map((sample) => ({ provider, ...sample })),
+	),
+)("reports $provider refusal truncation $name", async ({ provider, chunks, ...sample }) => {
+	const frame = (value: Schema.JsonObject) => `data: ${JSON.stringify(value)}\n\n`
+	const wire =
+		provider === "openai-completions"
+			? chunks
+					.map((refusal) =>
+						frame({ choices: [{ index: 0, delta: { refusal }, finish_reason: null }] }),
+					)
+					.join("") +
+				frame({ choices: [{ index: 0, delta: {}, finish_reason: "length" }] }) +
+				frame({ choices: [], usage: { prompt_tokens: 12, completion_tokens: 3 } }) +
+				"data: [DONE]\n\n"
+			: frame({
+					type: "response.completed",
+					response: {
+						status: "completed",
+						output: [
+							{
+								type: "message",
+								role: "assistant",
+								content: chunks.map((refusal) => ({ type: "refusal", refusal })),
+							},
+						],
+						usage: { input_tokens: 12, output_tokens: 3 },
+					},
+				})
+	const upstream = new Response(wire).body
+	if (upstream === null) {
+		throw new Error("Missing provider stream.")
+	}
+	const complete = vi.fn<(ending: MeteredReplyEnding) => void>()
+	const settle = vi.fn(async () => {})
+	const stream = meteredModelStream(
+		upstream,
+		provider,
+		{ active: () => true, signal: AbortSignal.timeout(5000), complete },
+		settle,
+	)
+	expect(await new Response(stream).text()).toBe(wire)
+	expect(complete).toHaveBeenCalledOnce()
+	const ending = complete.mock.calls[0]?.[0]
+	const text =
+		provider === "openai-completions" && "chatText" in sample ? sample.chatText : sample.text
+	expect(ending?.type === "refusal" && ending.text === text).toBe(true)
+	expect(ending?.type === "refusal" ? ending.truncated : undefined).toBe(
+		"truncated" in sample ? true : undefined,
+	)
+	expect(settle).toHaveBeenCalledExactlyOnceWith(
+		expect.objectContaining({ input_tokens: 12, output_tokens: 3 }),
+	)
+	expect(settle).toHaveBeenCalledBefore(complete)
+})
 
 it("keeps the Chat Completions finish frame private until the following usage is settled", async () => {
 	const encode = new TextEncoder()

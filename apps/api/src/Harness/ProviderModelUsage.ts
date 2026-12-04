@@ -14,7 +14,7 @@ export type ProviderTokenCounts = { [K in keyof typeof emptyTokenCounts]: number
 type MeteredWire = MeteredProvider | "openai-completions"
 export type MeteredReplyEnding =
 	| { readonly type: "normal" | "output_limit" }
-	| { readonly type: "refusal"; readonly text: string }
+	| { readonly type: "refusal"; readonly text: string; readonly truncated?: true }
 
 const isObject = Schema.is(Schema.JsonObject)
 const decodeObject = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))
@@ -164,11 +164,15 @@ const namedFrame = (type: string, event: Schema.JsonObject) =>
 const withFields = (object: Schema.JsonObject, fields: Schema.JsonObject): Schema.JsonObject =>
 	Object.fromEntries<Schema.Json>([...Object.entries(object), ...Object.entries(fields)])
 
-const refusalEnding = (text = ""): MeteredReplyEnding => ({
-	type: "refusal",
-	text:
-		text.trim().length === 0 ? DEFAULT_REFUSAL_TEXT : truncateText(text, MAX_MESSAGE_TEXT_LENGTH),
-})
+const refusalEnding = (text = "", wasShortened = false): MeteredReplyEnding => {
+	const blank = text.trim().length === 0
+	const bounded = blank ? DEFAULT_REFUSAL_TEXT : truncateText(text, MAX_MESSAGE_TEXT_LENGTH)
+	return {
+		type: "refusal",
+		text: bounded,
+		...(wasShortened || (!blank && bounded !== text) ? { truncated: true } : {}),
+	}
+}
 
 const responseRefusal = (type: string, response: Schema.JsonObject) => {
 	if (type === "response.incomplete" && response["status"] === "incomplete") {
@@ -245,6 +249,8 @@ export const meteredModelStream = (
 	let chatStopReason: string | undefined
 	let chatFailed = false
 	let chatRefusal = ""
+	let chatRefusalTruncated = false
+	let chatRefusalHasText = false
 	let terminalOutput: number | undefined
 	const isChatCompletion = provider === "openai-completions"
 	const nextFrame = async () => {
@@ -359,7 +365,13 @@ export const meteredModelStream = (
 				}
 				const delta = choice["delta"]
 				if (isObject(delta) && typeof delta["refusal"] === "string") {
-					chatRefusal = truncateText(chatRefusal + delta["refusal"], MAX_MESSAGE_TEXT_LENGTH)
+					chatRefusalHasText ||= delta["refusal"].trim().length > 0
+					// Freeze the prefix after clipping, even if dropping a surrogate leaves room.
+					if (!chatRefusalTruncated) {
+						const text = chatRefusal + delta["refusal"]
+						chatRefusal = truncateText(text, MAX_MESSAGE_TEXT_LENGTH)
+						chatRefusalTruncated = chatRefusal !== text
+					}
 				}
 				const reason = choice["finish_reason"]
 				hasFinishReason ||= typeof reason === "string"
@@ -427,7 +439,7 @@ export const meteredModelStream = (
 			: chatStopReason === "content_filter"
 				? refusalEnding()
 				: explicitRefusal
-					? refusalEnding(chatRefusal)
+					? refusalEnding(chatRefusal, chatRefusalTruncated && chatRefusalHasText)
 					: outputLimited
 						? { type: "output_limit" as const }
 						: doneFrame || chatStopReason === "stop"

@@ -177,6 +177,107 @@ it.each([
 
 const atLimit = "x".repeat(MAX_MESSAGE_TEXT_LENGTH)
 
+it.each([false, true])(
+	"retains a settled refusal without an engine result (truncated: %s)",
+	async (truncated) => {
+		const session = "sess_00000000000000000000000000000000"
+		const first = {
+			operationId: "turn:1",
+			turn: 1,
+			provider: "fixture",
+			modelId: "fixture/model",
+			system: null,
+			text: "Reply.",
+			unpublishedOperationIds: [],
+		}
+		const wire =
+			frame({ choices: [{ index: 0, delta: { refusal: atLimit }, finish_reason: null }] }) +
+			frame({
+				choices: [{ index: 0, delta: { refusal: truncated ? "!" : "" }, finish_reason: "stop" }],
+			}) +
+			frame({ choices: [], usage: { prompt_tokens: 5, completion_tokens: 3 } }) +
+			"data: [DONE]\n\n"
+		const storage = {
+			kv: memoryKv(),
+			sql: { exec: () => [] },
+			transactionSync: <A>(action: () => A) => action(),
+			sync: async () => {},
+			setAlarm: async () => {},
+		}
+		const begin = vi.fn(async () => {})
+		const settle = vi.fn(async () => {})
+		const relay = makeNativeRelay({ session, storage, record: { begin, settle } })
+		const statuses: Array<number> = []
+		const send = vi.fn(async (step: NativeStepRequest) => {
+			const attempt = () =>
+				relay.fetch(
+					new Request(`${NATIVE_RELAY_ORIGIN}/v1/chat/completions`, {
+						method: "POST",
+						headers: { authorization: `Bearer ${step.relayToken}` },
+						body: JSON.stringify({
+							model: first.modelId,
+							messages: [{ role: "user", content: first.text }],
+							stream: true,
+						}),
+					}),
+				)
+			const initial = await attempt()
+			statuses.push(initial.status)
+			await initial.text()
+			const retry = await attempt()
+			statuses.push(retry.status)
+			await retry.body?.cancel()
+			throw new Error("The engine did not return a result.")
+		})
+		const fetch = vi.fn(
+			async () => new Response(wire, { headers: { "content-type": "text/event-stream" } }),
+		)
+		const driver = () =>
+			openNativeHarness({
+				harness: VendorHarness.literals[0],
+				binding: {
+					format: "chat-completions",
+					provider: "openrouter",
+					model: first.modelId,
+					endpoint: new URL("https://provider.test/v1/chat/completions"),
+					headers: {},
+					fetch,
+				},
+				pricing: providerModelPrice("openrouter", first.modelId),
+				ctx: { id: { name: session }, storage } as unknown as Parameters<
+					typeof openNativeHarness
+				>[0]["ctx"],
+				first,
+				tools: { list: async () => [], call: vi.fn() },
+				send,
+				relay,
+				history: () => [],
+				restoreWorkspace: () => {},
+			})
+		const signal = AbortSignal.timeout(10_000)
+		const result = await driver().settle(first, signal)
+		expect(result).toEqual({
+			ok: true,
+			reply: {
+				text: atLimit,
+				thinking: null,
+				stop_reason: { type: "refusal" },
+				input_tokens: 5,
+				output_tokens: 3,
+				...(truncated ? { truncated: true } : {}),
+			},
+		})
+		expect(await driver().settle(first, signal)).toEqual(result)
+		expect(statuses).toEqual([200, 400])
+		expect(send).toHaveBeenCalledOnce()
+		expect(fetch).toHaveBeenCalledOnce()
+		expect(begin).toHaveBeenCalledOnce()
+		expect(settle).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ usage_known: true, input_tokens: 5, output_tokens: 3 }),
+		)
+	},
+)
+
 it.each([
 	["empty", "", "", "", false],
 	["at the limit", atLimit, atLimit, atLimit, false],
