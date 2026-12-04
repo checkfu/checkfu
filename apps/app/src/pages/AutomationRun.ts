@@ -24,6 +24,7 @@ import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { signInSearch } from "../return-to.ts"
 import { captureTurnOf } from "../session-capture.ts"
+import { sessionPath } from "../session-navigation.ts"
 
 const AutomationRunFiles = Component.lazy("AutomationRunFiles", () =>
 	import("./AutomationRunFiles.ts").then((module) => module.AutomationRunFiles),
@@ -55,7 +56,7 @@ const SessionStatus = Schema.Literals([
 const SessionActivity = Schema.Struct({
 	status: SessionStatus,
 	captureTurn: Schema.Int,
-	issue: Schema.optionalKey(Schema.String),
+	issue: Schema.optionalKey(Schema.Struct({ turn: Schema.Int, reason: Schema.String })),
 })
 const statusBadge = {
 	starting: ["Starting", "blue"],
@@ -113,7 +114,7 @@ class ReadRunSessionStatus extends Query.Service<ReadRunSessionStatus>()(
 						return {
 							status: reason === "requires_action" ? "waiting" : "idle",
 							captureTurn: captureTurnOf(event) ?? 0,
-							...(issue === null ? {} : { issue: `Turn ${event.turn} · ${issue}` }),
+							...(issue === null ? {} : { issue: { turn: event.turn, reason: issue } }),
 						}
 					}
 					case "session.status_terminated":
@@ -221,6 +222,7 @@ export const AutomationRun = Html.component({
 			const run = valueOf(h.queries.run)
 			const agent = valueOf(h.queries.agent)
 			const activity = valueOf(h.queries.sessionStatus)
+			const issue = activity?.issue
 			const status = activity?.status
 			const statusError = errorOf(h.queries.sessionStatus)
 			const problem = errorOf(h.queries.run)
@@ -230,6 +232,13 @@ export const AutomationRun = Html.component({
 			const session =
 				run?.status === "started" && run.session_id !== null
 					? automationRunSessionPath(run.session_id, id, run.run, filter)
+					: undefined
+			const issueTurn =
+				issue !== undefined && run?.status === "started" && run.session_id !== null
+					? sessionPath(run.session_id, {
+							from: automationRunPath(id, run.run, filter),
+							turn: issue.turn,
+						})
 					: undefined
 			const zone = automation?.schedule?.timezone ?? "UTC"
 			const time = (at: string) => h.time.attr("datetime", at).children(firingLabel(at, zone))
@@ -313,14 +322,14 @@ export const AutomationRun = Html.component({
 															.on("click", Message.RefreshStatus())
 															.children("Refresh status"),
 													),
-												statusError === undefined && activity?.issue !== undefined
+												statusError === undefined && issue !== undefined && issueTurn !== undefined
 													? h.p
 															.attrs({
 																role: "status",
 																"aria-label": "Latest turn issue",
 																...sx(ui.controlHint, styles.issue),
 															})
-															.children(activity.issue)
+															.children(link(issueTurn, `Turn ${issue.turn}`), ` · ${issue.reason}`)
 													: null,
 											])),
 									...Description(h, "Agent", [
