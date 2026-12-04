@@ -12,7 +12,7 @@
 			"@alchemy.run/cloudflare": "https://pkg.alchemy.run/@alchemy.run/cloudflare/-/e1dd1b2d61a0b7e27472c351591ac6bef25cddd8b452174dcda95afec05d41c2.tgz",
 			"@alchemy.run/docker": "https://pkg.alchemy.run/@alchemy.run/docker/-/02d4991b2eb032eb7464a8312e9244b9a9a025547966aa753d01ef6f27602abe.tgz",
 			"@alchemy.run/domain": "https://pkg.alchemy.run/@alchemy.run/domain/-/4966ecacab5132c7df86e2f82e7f8e7f2d8f8462f95c3ce6217fe846348bdc1d.tgz",
-			"@checkfu/cloudflare-harnesses": "0.0.11",
+			"@checkfu/cloudflare-harnesses": "0.0.12",
 			"@checkfu/integrations": "github:checkfu/integrations#c3fd381d831bcf8df1fe8ef2e5a8b1bb291f50c6",
 			"@cloudflare/computer": "0.11.4",
 			"@cloudflare/forge": "0.3.0",
@@ -107,8 +107,7 @@
 	"packageManager": "bun@1.4.2",
 	"patchedDependencies": {
 		"@alchemy.run/domain@https://pkg.alchemy.run/@alchemy.run/domain/-/4966ecacab5132c7df86e2f82e7f8e7f2d8f8462f95c3ce6217fe846348bdc1d.tgz": "patches/@alchemy.run%2Fdomain@https%3A%2F%2Fpkg.alchemy.run%2F@alchemy.run%2Fdomain%2F-%2F4966ecacab5132c7df86e2f82e7f8e7f2d8f8462f95c3ce6217fe846348bdc1d.tgz.patch",
-		"@alchemy.run/cloudflare@https://pkg.alchemy.run/@alchemy.run/cloudflare/-/e1dd1b2d61a0b7e27472c351591ac6bef25cddd8b452174dcda95afec05d41c2.tgz": "patches/@alchemy.run%2Fcloudflare@https%3A%2F%2Fpkg.alchemy.run%2F@alchemy.run%2Fcloudflare%2F-%2Fe1dd1b2d61a0b7e27472c351591ac6bef25cddd8b452174dcda95afec05d41c2.tgz.patch",
-		"@checkfu/cloudflare-harnesses@0.0.11": "patches/@checkfu%2Fcloudflare-harnesses@0.0.11.patch"
+		"@alchemy.run/cloudflare@https://pkg.alchemy.run/@alchemy.run/cloudflare/-/e1dd1b2d61a0b7e27472c351591ac6bef25cddd8b452174dcda95afec05d41c2.tgz": "patches/@alchemy.run%2Fcloudflare@https%3A%2F%2Fpkg.alchemy.run%2F@alchemy.run%2Fcloudflare%2F-%2Fe1dd1b2d61a0b7e27472c351591ac6bef25cddd8b452174dcda95afec05d41c2.tgz.patch"
 	},
 	"trustedDependencies": [
 		"esbuild"
