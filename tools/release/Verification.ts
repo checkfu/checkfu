@@ -2546,6 +2546,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Default and alternate native Sessions, a scripted model provider, and real MCP listing with synthetic Vault credentials. The provider receives the exact callable name and a bounded summary alongside empty and unavailable status. Search remains offered when no catalog loads, with zero upstream tool invocations.",
 	},
 	{
+		id: "exact-connector-schemas",
+		feature: "external-mcp-tools",
+		group: "harnesses",
+		file: suite.harnesses,
+		requiredClauses: ["pi", "deepseek"],
+		promise: "Inspect an exact schema and approve the corresponding connector tool after a restart",
+		surfaces: ["api"],
+		boundary:
+			"Authenticated HTTP, Workerd, durable Session storage, and two paginated MCP endpoints authenticated with synthetic Vault credentials. Capture the bounded initial model declarations and the exact schema response. Observe zero dispatches during discovery and one approved call on the selected account after restart and approval replay.",
+	},
+	{
 		id: "unconfirmed-mcp-outcomes",
 		feature: "external-mcp-tools",
 		group: "harnesses",

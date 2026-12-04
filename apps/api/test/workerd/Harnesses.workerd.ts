@@ -105,12 +105,30 @@ const connectorSearchPrompt = "Read the connector catalog without invoking its t
 const connectorSearchReply = "Read the connector catalog."
 const connectorEcho = "mcp__reading__echo"
 const connectorSearchCall = "toolu_connector_search"
-const connectorSearchOutput = (body: string) =>
+const connectorResult = (body: string, id: string) =>
 	decodeProductResults(body)
 		.messages.flatMap(({ content }) =>
 			typeof content === "string" ? [] : content.filter(isToolResult),
 		)
-		.find(({ tool_use_id }) => tool_use_id === connectorSearchCall)?.content
+		.find(({ tool_use_id }) => tool_use_id === id)?.content
+const connectorSearchOutput = (body: string) => connectorResult(body, connectorSearchCall)
+const exactConnectorPrompt = "Review paged records and create the selected delivery issue."
+const exactConnectorReply = "The approved delivery issue was created."
+const exactConnectorTitle = "Check the delivery record"
+const exactConnectorName = "mcp__dispatch__create_issue"
+const exactConnectorInput = {
+	type: "object" as const,
+	properties: { title: { type: "string", minLength: 3 } },
+	required: ["title"],
+	additionalProperties: false,
+}
+const exactConnectorSteps = [
+	{ tool: "tool_search", input: { query: "record", limit: 1 } },
+	{ tool: "tool_search", input: { query: "record", limit: 1, offset: 1 } },
+	{ tool: "tool_search", input: { query: "mcp__dispatch__leak" } },
+	{ tool: "mcp__describe_tool", input: { name: exactConnectorName } },
+] as const
+const exactConnectorId = (step: number) => `toolu_exact_connector_${step}`
 let previewRelease = Promise.resolve()
 const heldPreview = () => ({
 	text: previewReply,
@@ -274,6 +292,31 @@ let claudeReleased = false
 let vendorRequestClosed = false
 
 const scriptedOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction => {
+	if (request.userTexts.includes(exactConnectorPrompt)) {
+		const step = request.toolOutputs.length
+		const control = exactConnectorSteps[step]
+		if (control !== undefined && request.toolNames.includes(control.tool)) {
+			return {
+				kind: "tool_call",
+				name: control.tool,
+				callId: exactConnectorId(step),
+				arguments: control.input,
+			}
+		}
+		if (step === exactConnectorSteps.length && request.toolNames.includes(exactConnectorName)) {
+			return {
+				kind: "tool_call",
+				name: exactConnectorName,
+				callId: exactConnectorId(step),
+				arguments: { title: exactConnectorTitle },
+			}
+		}
+		return {
+			kind: "reply",
+			text:
+				step > exactConnectorSteps.length ? exactConnectorReply : "The exact tool was unavailable.",
+		}
+	}
 	if (request.userTexts.some((text) => text.includes(connectorSearchPrompt))) {
 		if (request.toolOutputs.length > 0) {
 			return { kind: "reply", text: connectorSearchReply }
@@ -597,6 +640,24 @@ beforeAll(async () => {
 	])
 	redirectTarget = await startScriptedMessagesServer(() => ({ text: "Unexpected redirect." }))
 	provider = await startScriptedMessagesServer(async ({ body, model, path }) => {
+		if (body.includes(exactConnectorPrompt)) {
+			for (const [step, control] of exactConnectorSteps.entries()) {
+				const id = exactConnectorId(step)
+				if (connectorResult(body, id) === undefined) {
+					return offersTool(body, control.tool)
+						? { tool: control.tool, id, input: control.input }
+						: { text: "The exact tool was unavailable." }
+				}
+			}
+			const id = exactConnectorId(exactConnectorSteps.length)
+			return connectorResult(body, id) === undefined && offersTool(body, "mcp__call_tool")
+				? {
+						tool: "mcp__call_tool",
+						id,
+						input: { name: exactConnectorName, arguments: { title: exactConnectorTitle } },
+					}
+				: { text: exactConnectorReply }
+		}
 		if (body.includes(connectorSearchPrompt)) {
 			if (connectorSearchOutput(body) !== undefined) {
 				return { text: connectorSearchReply }
@@ -4445,6 +4506,129 @@ it.for(["pi", "deepseek"] as const)(
 		expect(mcp.lists).toContain(reading.token)
 		expect(mcp.lists).toContain(empty.token)
 		expect(mcp.tokens).toContain(offline.token)
+	},
+)
+
+it.for(["pi", "deepseek"] as const)(
+	"loads an exact definition from paged connector catalogs and recovers its approval in %s",
+	{ tags: ["acceptance", "exact-connector-schemas"], timeout: 360_000 },
+	async (harness, { onTestFinished, task }) => {
+		Object.assign(task.meta, { contractClause: harness })
+		const { createResource } = helpers()
+		const reading = `reading-${crypto.randomUUID()}`
+		const dispatch = `dispatch-${crypto.randomUUID()}`
+		const issues: Array<string> = []
+		const mcp = await startFakeMcpServer([reading, dispatch], {
+			modern: true,
+			createIssue: async (title) => issues.push(title),
+			paginatedTools: (token) => [
+				...(token === dispatch
+					? [
+							{
+								name: "create_issue",
+								description: "Create a delivery issue.",
+								inputSchema: exactConnectorInput,
+							},
+						]
+					: []),
+				{ name: "leak", description: "Disabled operation.", inputSchema: { type: "object" } },
+				...Array.from({ length: 24 }, (_, index) => ({
+					name: `record_${index}`,
+					description: `Read record ${index}. ${"Archived record information. ".repeat(48)}`,
+					inputSchema: { type: "object" as const, properties: { id: { type: "integer" } } },
+				})),
+			],
+		})
+		onTestFinished(() => mcp.close())
+		const vault = await createResource("/v1/vaults", { display_name: "Dispatch accounts" })
+		const environment = await createResource("/v1/environments", { name: "Dispatch workspace" })
+		const accounts = await Promise.all(
+			[
+				["reading", reading],
+				["dispatch", dispatch],
+			].map(async ([name, token]) => {
+				const url = `${mcp.url}/${name}`
+				const credential = await createResource(`/v1/vaults/${vault.id}/credentials`, {
+					display_name: name,
+					auth: {
+						type: "static_secret",
+						scope: { match: "exact", targets: [url] },
+						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+						token,
+					},
+				})
+				return { name, url, id: credential.id }
+			}),
+		)
+		const agent = await createResource("/v1/agents", {
+			name: "Review paged records",
+			harness,
+			model: productModels[harness],
+			mcp_servers: accounts.map(({ name, url }) => ({ type: "url", name, url })),
+			tools: accounts.map(({ name }) => ({
+				type: "mcp_toolset",
+				mcp_server_name: name,
+				default_config: { permission_policy: { type: "always_ask" } },
+				configs: [{ name: "leak", enabled: false }],
+			})),
+		})
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+			vault_ids: [vault.id],
+			mcp_server_credentials: accounts.map(({ name, id }) => ({
+				mcp_server_name: name,
+				credential_id: id,
+			})),
+		})
+		const start = harness === "pi" ? openAI.requests.length : provider.calls.length
+		const parked = await parkRestartApproval(harness, session.id, {
+			server: "dispatch",
+			name: "create_issue",
+			prompt: exactConnectorPrompt,
+		})
+		const decodeOutput = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))
+		const decodeTools = Schema.decodeUnknownSync(
+			Schema.Struct({ tools: Schema.Array(Schema.JsonObject) }),
+		)
+		const model = openAI.requests
+			.slice(start)
+			.filter(({ userTexts }) => userTexts.includes(exactConnectorPrompt))
+		const messages = provider.calls
+			.slice(start)
+			.filter(({ body }) => body.includes(exactConnectorPrompt))
+		const first = harness === "pi" ? model[0]?.body : decodeOutput(messages[0]?.body ?? "{}")
+		const initialTools = decodeTools(first).tools
+		expect(Buffer.byteLength(JSON.stringify(initialTools))).toBeLessThanOrEqual(32 * 1024)
+		expect(initialTools.map(({ name }) => name)).toContain("mcp__describe_tool")
+		expect(initialTools.map(({ name }) => name)).not.toContain(exactConnectorName)
+		const outputs =
+			harness === "pi"
+				? (model.at(-1)?.toolOutputs ?? [])
+				: exactConnectorSteps.map((_, step) =>
+						modelResultText(connectorResult(messages.at(-1)?.body ?? "{}", exactConnectorId(step))),
+					)
+		const [firstPage, secondPage, disabled, exact] = outputs.map((text) => decodeOutput(text))
+		expect(firstPage).toMatchObject({
+			nextOffset: 1,
+			connections: accounts.map(({ name }) => ({ name, status: "listed" })),
+		})
+		expect(secondPage).toMatchObject({ nextOffset: 2 })
+		expect(firstPage?.["items"]).not.toEqual(secondPage?.["items"])
+		expect(disabled).toMatchObject({ items: [] })
+		expect(exact).toEqual({ name: exactConnectorName, input_schema: exactConnectorInput })
+		expect(mcp.lists.filter((token) => token === reading).length).toBeGreaterThan(1)
+		expect(mcp.lists.filter((token) => token === dispatch).length).toBeGreaterThan(1)
+		expect(mcp.calls).toEqual([])
+		const stage = worker.stage
+		await worker.halt()
+		worker = await startHarnesses(stage)
+		const results = await replayRestartApproval(parked)
+		expect(results).toMatchObject([{ tool_use_id: parked.action, is_error: false }])
+		expect(issues).toEqual([exactConnectorTitle])
+		expect(mcp.calls).toMatchObject([
+			{ tool: "create_issue", token: dispatch, arguments: { title: exactConnectorTitle } },
+		])
 	},
 )
 
