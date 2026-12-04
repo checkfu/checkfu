@@ -47,7 +47,11 @@ const styles = stylex.create({
 const Kind = Schema.Literals(["agent", "environment"])
 const ModelCredential = Schema.NullOr(ProviderCredentialId)
 const Name = Html.ref("SessionResourceSetup.name", "input")
-const Receipt = Schema.Struct({ id: Schema.String, signedOut: Schema.Boolean })
+const CreateTrigger = Html.ref("SessionResourceSetup.create", "button")
+const CheckTrigger = Html.ref("SessionResourceSetup.check", "button")
+const SignIn = Component.lazy("SessionSetupSignIn", () =>
+	import("./SignIn.ts").then(({ SignIn }) => SignIn),
+)
 const Submission = Schema.Struct({
 	body: Schema.String,
 	key: Schema.String,
@@ -65,8 +69,9 @@ const Message = UiSchema.TaggedEnum({
 	Create: {},
 	Cancel: {},
 	Saved: { choice: SetupChoice },
-	Accepted: { receipt: Receipt },
-	Failed: { error: Schema.String, refused: Schema.Boolean },
+	Accepted: { id: Schema.String, signedOut: Schema.Boolean },
+	Failed: { error: Schema.String, refused: Schema.Boolean, signedOut: Schema.Boolean },
+	Authenticated: {},
 	Check: {},
 	Checked: { visible: Schema.NullOr(SetupChoice), signedOut: Schema.Boolean },
 	UseExisting: {},
@@ -84,7 +89,7 @@ const setupChoiceOf = (row: typeof SetupChoice.Type | typeof Agent.Type): typeof
 		: row
 
 const refused = (error: unknown) =>
-	error instanceof ApiError && [400, 401, 403, 404, 422].includes(error.status)
+	error instanceof ApiError && [400, 403, 404, 422].includes(error.status)
 class CreateChoice extends Command.Service<CreateChoice>()("dashboard/SessionCreateChoice", {
 	args: {
 		kind: Kind,
@@ -119,8 +124,12 @@ class CreateChoice extends Command.Service<CreateChoice>()("dashboard/SessionCre
 				return Message.Saved({ choice: setupChoiceOf(choice) })
 			} catch (error) {
 				return isAcceptedReceipt(error)
-					? Message.Accepted({ receipt: { id: error.id, signedOut: isSignedOut(error.cause) } })
-					: Message.Failed({ error: errorMessage(error), refused: refused(error) })
+					? Message.Accepted({ id: error.id, signedOut: isSignedOut(error.cause) })
+					: Message.Failed({
+							error: errorMessage(error),
+							refused: refused(error),
+							signedOut: isSignedOut(error),
+						})
 			}
 		}),
 	)
@@ -160,8 +169,9 @@ export const SessionResourceSetup = Html.component({
 		finding: Schema.Boolean,
 		pending: Schema.Boolean,
 		submission: Schema.NullOr(Submission),
-		receipt: Schema.NullOr(Receipt),
+		receipt: Schema.NullOr(Schema.String),
 		error: Schema.NullOr(Schema.String),
+		signInRequired: Schema.Boolean,
 	}),
 	message: Message,
 	events: Events,
@@ -192,6 +202,7 @@ export const SessionResourceSetup = Html.component({
 				submission: null,
 				receipt: null,
 				error: null,
+				signInRequired: false,
 			}
 			return $.props.optional
 				? $.set(initial).run(HtmlCommand.focus(Name, () => Component.noop))
@@ -209,8 +220,12 @@ export const SessionResourceSetup = Html.component({
 					? $.loadMore("models")
 					: $.run(RefreshModels.make({ search: $.model.model.trim() })),
 			RefreshModelKeys: ($) => $.run(RefreshModelKeys.make()),
-			Cancel: ($) =>
-				$.model.submission === null ? $.emit(Events.Cancelled({ kind: $.props.kind })) : $.model,
+			Cancel: ($) => {
+				const { pending, receipt, submission } = $.model
+				return pending || receipt !== null || submission?.outcomeUnknown === true
+					? $.model
+					: $.emit(Events.Cancelled({ kind: $.props.kind }))
+			},
 			Create: ($) => {
 				const { kind } = $.props
 				const { credential, pending, receipt, submission } = $.model
@@ -233,8 +248,12 @@ export const SessionResourceSetup = Html.component({
 				$.evolve({ pending: false, receipt: null, submission: null }).emit(
 					Events.Selected({ kind: $.props.kind, choice }),
 				),
-			Accepted: ($, { receipt }) => $.evolve({ pending: false, receipt }),
-			Failed: ($, { error, refused }) => {
+			Accepted: ($, { id, signedOut }) =>
+				$.evolve({ pending: false, receipt: id, signInRequired: signedOut }),
+			Failed: ($, { error, refused, signedOut }) => {
+				if (signedOut) {
+					return $.evolve({ pending: false, signInRequired: true })
+				}
 				const previous = $.model.submission
 				// A refused retry cannot establish whether the earlier create committed.
 				const confirmedRefusal = refused && previous?.outcomeUnknown !== true
@@ -243,30 +262,59 @@ export const SessionResourceSetup = Html.component({
 				const next = $.evolve({ pending: false, error, submission })
 				return confirmedRefusal ? next.emit(Events.Refused({ kind: $.props.kind })) : next
 			},
+			Authenticated: ($) =>
+				$.evolve({ signInRequired: false }).run(
+					HtmlCommand.focus(
+						$.model.receipt === null ? CreateTrigger : CheckTrigger,
+						() => Component.noop,
+					),
+				),
 			Check: ($) =>
 				$.model.receipt === null || $.model.pending
 					? $.model
 					: $.evolve({ pending: true }).run(
-							CheckChoice.make({ kind: $.props.kind, id: $.model.receipt.id }),
+							CheckChoice.make({ kind: $.props.kind, id: $.model.receipt }),
 						),
-			Checked: ($, { visible, signedOut }) => {
-				const receipt = $.model.receipt
-				return visible !== null
+			Checked: ($, { visible, signedOut }) =>
+				visible !== null
 					? $.evolve({ pending: false, receipt: null, submission: null }).emit(
 							Events.Selected({ kind: $.props.kind, choice: visible }),
 						)
-					: $.evolve({
-							pending: false,
-							receipt: receipt === null ? null : { ...receipt, signedOut },
-						})
-			},
+					: $.evolve({ pending: false, signInRequired: signedOut }),
 			UseExisting: ($) =>
 				$.props.existing === null
 					? $.model
 					: $.emit(Events.Selected({ kind: $.props.kind, choice: $.props.existing })),
 		},
-		view: (h, { name, model, credential, instructions, pending, submission, receipt, error }) => {
+		view: (
+			h,
+			{
+				name,
+				model,
+				credential,
+				instructions,
+				pending,
+				submission,
+				receipt,
+				error,
+				signInRequired,
+			},
+		) => {
 			const { kind, optional } = h.props
+			if (signInRequired) {
+				return SignIn(h, {
+					props: {
+						embedded: true,
+						idPrefix: `session-setup-${kind}-sign-in`,
+						description:
+							receipt === null
+								? `Your ${kind} and Session drafts are still here. Sign in again to continue setup.`
+								: `Your ${kind} was accepted. Sign in again to check whether it is ready.`,
+					},
+					onEmit: { Authenticated: () => Message.Authenticated() },
+					fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
+				})
+			}
 			const agent = kind === "agent"
 			const blocked = pending || receipt !== null
 			const unresolved = submission?.outcomeUnknown === true && !blocked
@@ -283,27 +331,13 @@ export const SessionResourceSetup = Html.component({
 						: Callout(h, "info", [
 								h.p
 									.attr("role", "status")
-									.children(
-										`Change accepted for ${receipt.id}. `,
-										receipt.signedOut
-											? "Sign in again before checking this change."
-											: "The change is not visible yet.",
-									),
+									.children(`Change accepted for ${receipt}. It is not visible yet.`),
 								h.div.attrs(sx(styles.row)).children(
 									Button(h, { size: "sm", variant: "outline" })
+										.ref(CheckTrigger)
 										.disabled(pending)
 										.on("click", Message.Check())
 										.children(pending ? "Checking…" : "Check change"),
-									receipt.signedOut
-										? h.a
-												.attrs({
-													href: "/sign-in",
-													target: "_blank",
-													rel: "noopener",
-													...sx(ui.underlined),
-												})
-												.children("Sign in (new tab)")
-										: null,
 								),
 							]),
 					receipt === null || h.props.existing === null
@@ -413,11 +447,12 @@ export const SessionResourceSetup = Html.component({
 						: null,
 					h.div.attrs(sx(styles.row)).children(
 						Button(h, { type: "submit" })
+							.ref(CreateTrigger)
 							.disabled(blocked || name.trim() === "" || (agent && model.trim() === ""))
 							.children(unresolved ? `Retry creating ${kind}` : `Create ${kind}`),
 						optional
 							? Button(h, { type: "button", variant: "outline" })
-									.disabled(submission !== null)
+									.disabled(blocked || unresolved)
 									.on("click", Message.Cancel())
 									.children("Cancel")
 							: null,
