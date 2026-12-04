@@ -4,6 +4,7 @@ import { Automation, CustomTools, Draft } from "../effect-ui/AutomationData.ts"
 import { AddKind, ResourceRow, Workspace } from "../effect-ui/WorkspaceData.ts"
 
 const Kind = Schema.Literals(["agent", "environment", "vault"])
+export const WorkspaceChoiceKind = Schema.Literals(["agent", "environment"])
 export const TriggerMode = Schema.Literals(["cron", "once", "manual"])
 export const Text = Schema.Literals([
 	"name",
@@ -25,7 +26,9 @@ export const Recovery = Schema.NullOr(Schema.Literals(["signed-out", "changed-sc
 export const Message = UiSchema.TaggedEnum({
 	ChangeText: { field: Text, value: Schema.String },
 	SetTrigger: { trigger: TriggerMode },
-	ChangeChoice: { kind: Schema.Literals(["agent", "environment"]), id: Schema.String },
+	ChangeChoice: { kind: WorkspaceChoiceKind, id: Schema.String },
+	OpenSetup: { kind: WorkspaceChoiceKind },
+	CloseSetup: { id: Schema.optionalKey(Schema.String) },
 	ChangeWorkspace: { workspace: Workspace },
 	ChangeTools: { value: CustomTools },
 	AddedResource: { kind: AddKind },

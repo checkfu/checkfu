@@ -1077,6 +1077,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Installed SDK or CLI, project YAML, or independent MCP client against native Workers. Separate HTTP reads check the graph, replay, delivery erasure, and parent and child cancellation.",
 	})),
 	{
+		id: "browser-automation-inline-workspace",
+		group: "browser",
+		file: suite.automationPreviewBrowser,
+		promise: "Create the first Agent and Environment from an Automation draft",
+		surfaces: ["ui"],
+		boundary:
+			"At phone width, Chrome cancels a workspace form and creates both resources without leaving the draft. The original task, schedule and focus return, the saved resources are selected, and independent SDK reads confirm one Automation with those exact settings.",
+		notApplicable: "This checks in-page dashboard setup and focus",
+	},
+	{
 		id: "browser-automation-input-names",
 		group: "browser",
 		file: suite.automationInputNamesBrowser,

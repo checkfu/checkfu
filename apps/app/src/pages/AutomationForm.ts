@@ -41,7 +41,14 @@ import type { Text } from "./automation-form-messages.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { signInSearch } from "../return-to.ts"
 import { emptyDraft as emptyResource } from "../session-resources.ts"
-import { Conflict, Message, Receipt, Recovery, TriggerMode } from "./automation-form-messages.ts"
+import {
+	Conflict,
+	Message,
+	Receipt,
+	Recovery,
+	TriggerMode,
+	WorkspaceChoiceKind,
+} from "./automation-form-messages.ts"
 import { workspaceMachine } from "./workspace-machine.ts"
 import { workspaceChoice } from "./WorkspaceSelections.ts"
 import { mountStatus } from "./workspace-mount-status.ts"
@@ -71,6 +78,9 @@ const AutomationSchedulePreset = Component.lazy("AutomationSchedulePreset", () =
 )
 const ScheduleTimezone = Component.lazy("ScheduleTimezone", () =>
 	import("./AutomationSchedulePreset.ts").then((module) => module.ScheduleTimezone),
+)
+const WorkspaceSetup = Component.lazy("AutomationWorkspaceSetup", () =>
+	import("./SessionResourceSetup.ts").then(({ SessionResourceSetup }) => SessionResourceSetup),
 )
 const AutomationRuntimeNotice = Component.lazy("AutomationRuntimeNotice", () =>
 	import("./AutomationRuntimeNotice.ts").then(
@@ -125,14 +135,13 @@ const styles = stylex.create({
 	trigger: { display: "flex", gap: space.md, flexWrap: "wrap" },
 	fields: { display: "flex", flexDirection: "column", minWidth: 0 },
 	smallFields: { display: "flex", flexDirection: "column", gap: space.lg },
+	setupAction: { alignSelf: "start", justifySelf: "start" },
 	columns: {
 		display: "grid",
 		alignItems: "start",
 		gap: space.xl,
 		gridTemplateColumns: { default: "1fr", [screen.sm]: "minmax(0, 1.35fr) minmax(0, 1fr)" },
 	},
-	row: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: space.md },
-	notice: { maxWidth: "42rem", marginBottom: space.xl },
 })
 
 const Attempt = Schema.Struct({
@@ -154,6 +163,7 @@ const Model = Schema.Struct({
 	base: Schema.NullOr(Automation),
 	draft: Draft,
 	trigger: TriggerMode,
+	setup: Schema.NullOr(WorkspaceChoiceKind),
 	contextOpen: Schema.Boolean,
 	choosingFile: Schema.Boolean,
 	uploadBlocked: Schema.Boolean,
@@ -166,6 +176,7 @@ const Model = Schema.Struct({
 })
 type Model = typeof Model.Type
 const ContextSection = Html.ref("AutomationForm.context", "section")
+const SetupTrigger = Html.ref("AutomationForm.setup", "button")
 const queryNames = { agent: "agents", environment: "environments", vault: "vaults" } as const
 type WorkspaceListing = Component.QueryResultOf<Component.QueryOne<typeof ListWorkspaceItems>>
 const singleActiveId = (query: WorkspaceListing) => {
@@ -204,6 +215,15 @@ const withWorkspace = (
 		})),
 	},
 })
+const chooseWorkspace = (
+	draft: AutomationDraft,
+	kind: typeof WorkspaceChoiceKind.Type,
+	id: string,
+) => ({
+	...draft,
+	...(kind === "agent" ? { agentId: id, agentPin: undefined } : { environmentId: id }),
+})
+
 const changesContext = (base: AutomationDraft | undefined, draft: AutomationDraft) =>
 	base === undefined ||
 	base.agentId !== draft.agentId ||
@@ -349,6 +369,7 @@ export const AutomationForm = Html.component({
 								: props.seed?.draft.expression
 									? "cron"
 									: "manual",
+				setup: null,
 				draft:
 					mounted === undefined
 						? draft
@@ -381,12 +402,17 @@ export const AutomationForm = Html.component({
 				})
 			},
 			ChangeChoice: ($, { kind, id }) =>
-				$.evolve({
-					draft:
-						kind === "agent"
-							? { ...$.model.draft, agentId: id, agentPin: undefined }
-							: { ...$.model.draft, environmentId: id },
-				}),
+				$.evolve({ draft: chooseWorkspace($.model.draft, kind, id) }),
+			OpenSetup: ($, { kind }) => $.evolve({ setup: kind }),
+			CloseSetup: ($, { id }) => {
+				const kind = $.model.setup
+				return kind === null
+					? $.model
+					: $.evolve({
+							setup: null,
+							draft: id === undefined ? $.model.draft : chooseWorkspace($.model.draft, kind, id),
+						}).run(HtmlCommand.focus(SetupTrigger.at(kind), () => Component.noop))
+			},
 			ChangeWorkspace: ($, { workspace }) =>
 				$.evolve({ draft: withWorkspace($.model.draft, workspace) }),
 			ChangeTools: ($, { value }) =>
@@ -606,6 +632,18 @@ export const AutomationForm = Html.component({
 			Cancel: ($) => $.emit(Events.Closed()),
 		},
 		view: (h, model) => {
+			if (model.setup !== null) {
+				return WorkspaceSetup(h, {
+					props: { kind: model.setup, existing: null, optional: true },
+					onEmit: (event) =>
+						event._tag === "Selected"
+							? Message.CloseSetup({ id: event.choice.id })
+							: event._tag === "Cancelled"
+								? Message.CloseSetup({})
+								: undefined,
+					fallback: () => h.p.attr("role", "status").children("Loading setup…"),
+				})
+			}
 			const eventDriven = h.props.source !== undefined
 			const state = formState(model, h.queries)
 			const { draft, workspace, mounts, credentials, checkingCredentials, servers, unused, retry } =
@@ -653,22 +691,14 @@ export const AutomationForm = Html.component({
 			const text = (
 				field: Exclude<typeof Text.Type, "message">,
 				label: string,
-				options: { required?: boolean; description?: string } = {},
+				{ required, ...options }: { required?: boolean; description?: string } = {},
 			) =>
-				Field(
-					h,
-					{
-						id: `automation-${field}`,
-						label,
-						...(options.description === undefined ? {} : { description: options.description }),
-					},
-					(attrs) => [
-						Input(h)
-							.attrs({ ...attrs, required: options.required ? "" : undefined })
-							.value(draft[field] ?? "")
-							.on("input", ({ value }) => Message.ChangeText({ field, value })),
-					],
-				)
+				Field(h, { id: `automation-${field}`, label, ...options }, (attrs) => [
+					Input(h)
+						.attrs({ ...attrs, required: required ? "" : undefined })
+						.value(draft[field] ?? "")
+						.on("input", ({ value }) => Message.ChangeText({ field, value })),
+				])
 			const picker = (kind: "agent" | "environment", value: string) => {
 				const query = kind === "agent" ? h.queries.agents : h.queries.environments
 				const pages = kind === "agent" ? agents : environments
@@ -692,60 +722,46 @@ export const AutomationForm = Html.component({
 						items[index] = saved
 					}
 				}
-				return workspaceChoice(
-					h,
-					kind,
-					items,
-					value,
-					{
-						more: pages !== undefined && pages.more._tag !== "End",
-						waiting: query.waiting || pages?.more._tag === "Loading",
-						error:
-							errorOf(query)?.message ??
-							(pages?.more._tag === "Failed" ? pages.more.error.message : undefined),
-					},
-					{
-						select: (id) => Message.ChangeChoice({ kind, id }),
-						more: Message.More({ kind }),
-						retry: Message.Retry({ kind }),
-					},
-					kind === "environment"
-						? {
-								checking: h.queries.environment.waiting,
-								error:
-									environmentError?.unavailable === false ? environmentError.message : undefined,
-								retry: Message.RetryEnvironment(),
-							}
-						: {
-								checking: checkingAgent,
-								error: !choiceGone && agentError !== undefined ? agentError.message : undefined,
-								retry: Message.RetryAgent(),
-								pinnedVersion: draft.agentPin?.id === value ? draft.agentPin.version : undefined,
-							},
-				)
+				return [
+					...workspaceChoice(
+						h,
+						kind,
+						items,
+						value,
+						{
+							more: pages !== undefined && pages.more._tag !== "End",
+							waiting: query.waiting || pages?.more._tag === "Loading",
+							error:
+								errorOf(query)?.message ??
+								(pages?.more._tag === "Failed" ? pages.more.error.message : undefined),
+						},
+						{
+							select: (id) => Message.ChangeChoice({ kind, id }),
+							more: Message.More({ kind }),
+							retry: Message.Retry({ kind }),
+						},
+						kind === "environment"
+							? {
+									checking: h.queries.environment.waiting,
+									error:
+										environmentError?.unavailable === false ? environmentError.message : undefined,
+									retry: Message.RetryEnvironment(),
+								}
+							: {
+									checking: checkingAgent,
+									error: !choiceGone && agentError !== undefined ? agentError.message : undefined,
+									retry: Message.RetryAgent(),
+									pinnedVersion: draft.agentPin?.id === value ? draft.agentPin.version : undefined,
+								},
+					),
+					Button(h, { type: "button", variant: "outline", size: "sm", style: styles.setupAction })
+						.ref(SetupTrigger.at(kind))
+						.disabled(model.uploadBlocked)
+						.on("click", Message.OpenSetup({ kind }))
+						.children(`New ${kind}`),
+				]
 			}
-			const empty = (pages: typeof agents) =>
-				pages?.more._tag === "End" && pages.items.every(({ archived }) => archived)
-			const needsAgent = empty(agents)
-			const needsEnvironment = draft.environmentId === "" && empty(environments)
-			const setupLink = (href: string, label: string) =>
-				h.a.attrs({ href, target: "_blank", rel: "noopener", ...sx(ui.underlined) }).children(label)
 			return h.div.attrs(sx(styles.form)).children(
-				model.base === null && retry === null && (needsAgent || needsEnvironment)
-					? Callout(h, "info", [
-							h.p.children("Create the missing Agent or Environment to continue."),
-							h.div.attrs(sx(styles.row)).children(
-								needsAgent ? setupLink("/agents/new", "Create agent (new tab)") : null,
-								needsEnvironment
-									? setupLink("/environments/new", "Create environment (new tab)")
-									: null,
-								Button(h, { size: "sm", variant: "outline" })
-									.disabled(h.queries.agents.waiting || h.queries.environments.waiting)
-									.on("click", Message.RefreshChoices())
-									.children("Refresh choices"),
-							),
-						])
-					: null,
 				h.form.on("submit", submitForm).children(
 					!pendingCreation &&
 						model.recovery === null &&
@@ -788,7 +804,6 @@ export const AutomationForm = Html.component({
 										{
 											id: "automation-message",
 											label: "Message",
-											description: "What each run’s session starts with.",
 										},
 										(attrs) => [
 											Textarea(h)
@@ -887,6 +902,17 @@ export const AutomationForm = Html.component({
 												.attrs(sx(styles.smallFields))
 												.children(picker("environment", draft.environmentId)),
 										),
+									creating && (draft.agentId === "" || draft.environmentId === "")
+										? Button(h, {
+												type: "button",
+												size: "sm",
+												variant: "ghost",
+												style: styles.setupAction,
+											})
+												.disabled(h.queries.agents.waiting || h.queries.environments.waiting)
+												.on("click", Message.RefreshChoices())
+												.children("Refresh choices")
+										: null,
 									draft.agentId === "" && retry === null
 										? null
 										: retry?.submitted.agentPin !== undefined
@@ -895,13 +921,11 @@ export const AutomationForm = Html.component({
 													.children(
 														`Retry uses agent v${retry.submitted.agentPin.version} from the original request.`,
 													)
-											: agentError !== undefined || state.agentUnavailable
+											: reviewedAgent === undefined
 												? null
-												: reviewedAgent === undefined
-													? h.p.attr("role", "status").children("Loading agent configuration…")
-													: h.p
-															.attrs(sx(ui.hint))
-															.children(`Runs use agent v${reviewedAgent.version}.`),
+												: h.p
+														.attrs(sx(ui.hint))
+														.children(`Runs use agent v${reviewedAgent.version}.`),
 									runtimeDiffers
 										? AutomationRuntimeNotice(h, {
 												props: {
@@ -912,12 +936,6 @@ export const AutomationForm = Html.component({
 														version: reviewedAgent.version,
 													},
 												},
-												fallback: () =>
-													h.p
-														.attrs(sx(ui.hint))
-														.children(
-															"The scheduled run uses a different runtime than the source session.",
-														),
 											})
 										: null,
 									model.contextOpen
@@ -943,7 +961,7 @@ export const AutomationForm = Html.component({
 															customTools: draft.context.customTools,
 															choosingFile: model.choosingFile,
 															vaultOptions: {
-																items: (vaults?.items ?? []).filter(({ archived }) => !archived),
+																items: vaults?.items ?? [],
 																waiting: h.queries.vaults.waiting,
 																more: vaults !== undefined && vaults.more._tag !== "End",
 																error: errorOf(h.queries.vaults)?.message,
@@ -955,9 +973,7 @@ export const AutomationForm = Html.component({
 														},
 														onEmit: (message) => message,
 														fallback: () =>
-															h.p
-																.attr("role", "status")
-																.children("Loading resources and credentials…"),
+															h.p.attr("role", "status").children("Loading workspace resources…"),
 													}),
 												)
 										: h.div.children(
@@ -970,7 +986,7 @@ export const AutomationForm = Html.component({
 															.attrs({ role: "status", ...sx(ui.hint) })
 															.children(
 																h.queries.mounts.waiting || checkingCredentials
-																	? "Checking copied resources and credentials…"
+																	? "Checking workspace access…"
 																	: "Review resources and credentials to continue.",
 															)
 													: null,
