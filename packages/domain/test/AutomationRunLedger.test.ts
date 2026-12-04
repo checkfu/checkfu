@@ -1,8 +1,16 @@
+import { MAX_AUTOMATION_INFLIGHT_RUNS } from "@checkfu/sdk/Schemas"
 import { expect, it } from "@effect/vitest"
+import * as DateTime from "effect/DateTime"
 import * as Schema from "effect/Schema"
 import * as fc from "fast-check"
 import { Automation, AutomationStateSnapshot } from "../src/Automation/Automation.aggregate.ts"
 import type { AutomationState } from "../src/Automation/Automation.aggregate.ts"
+import { AutomationId } from "../src/Automation/Automation.id.ts"
+import {
+	AutomationFired,
+	AutomationFiringLimitReached,
+	RunAutomation,
+} from "../src/Automation/RunAutomation.command.ts"
 import {
 	admitPendingRun,
 	canRouteRun,
@@ -37,25 +45,57 @@ it("keeps a large inherited backlog compact when a run settles out of order", ()
 	expect(pendingRunNumbers(restored, 500_001, "desc").next().value).toBe(499_999)
 })
 
-it("keeps the persisted backlog compact through a burst after an out-of-order report", () => {
+it("restores every pending run when real admission fills an out-of-order backlog", () => {
 	const snapshot = Schema.fromJsonString(AutomationStateSnapshot)
 	const save = Schema.encodeSync(snapshot)
 	const restore = Schema.decodeSync(snapshot)
-	let state = settlePendingRun({ ...Automation.definition.initial, runs: 10 }, 5)
-	const last = 10_010
-	for (let run = 11; run <= last; run += 1) {
-		state = admitPendingRun(state, run)
+	let state: AutomationState = settlePendingRun(
+		{
+			...Automation.definition.initial,
+			status: "active" as const,
+			revision: 1,
+			runs: 10,
+		},
+		5,
+	)
+	const id = AutomationId.make("auto_pending_history")
+	const now = DateTime.makeUnsafe(120_000)
+	const stream = `Automation/${id}`
+	const decide = () =>
+		Automation.definition.decide.RunAutomation(state, new RunAutomation({ automation_id: id }), {
+			id,
+			now,
+			stream,
+			version: state.runs + 2,
+			commandId: `run:${state.runs}`,
+		})
+	const last = MAX_AUTOMATION_INFLIGHT_RUNS + 1
+	const isFiring = Schema.is(AutomationFired)
+	for (let run = state.runs + 1; run <= last; run += 1) {
+		const decision = decide()
+		const firing = Array.isArray(decision) ? decision[0] : undefined
+		if (!isFiring(firing)) {
+			throw new Error(`Expected admission before the run limit at ${run}.`)
+		}
+		state = Automation.definition.evolve["automation.fired"](state, firing, {
+			id,
+			stream,
+			seq: run + 2,
+			at: now,
+			commandId: `run:${run}`,
+			correlationId: `run:${run}`,
+		})
 	}
-	const saved = save(state)
-	expect(saved.length).toBeLessThan(500)
-	const restored = restore(saved)
+	expect(decide()).toBeInstanceOf(AutomationFiringLimitReached)
+	expect(decide()).toMatchObject({ limit: "in_flight" })
+	const restored = restore(save(state))
 	expect(restored.reported).toBe(1)
 	expect(restored.runs).toBe(last)
-	expect(pendingRun(restored, 4)).toBe(true)
-	expect(pendingRun(restored, 5)).toBe(false)
+	expect([...pendingRunNumbers(restored, undefined, "asc")]).toEqual(
+		Array.from({ length: last }, (_, index) => index + 1).filter((run) => run !== 5),
+	)
 	expect(pendingRunNumbers(restored, 4, "asc").next().value).toBe(6)
 	expect(pendingRunNumbers(restored, 6, "desc").next().value).toBe(4)
-	expect(pendingRunNumbers(restored, last - 1, "asc").next().value).toBe(last)
 	expect(canRouteRun(restored, last)).toBe(true)
 })
 

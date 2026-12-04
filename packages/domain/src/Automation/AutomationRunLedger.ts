@@ -95,22 +95,11 @@ export const claimRunRoute = <S extends Ledger>(state: S, run: number): S => ({
 	routed_runs: [...routeClaims(state), run],
 })
 
-export const admitPendingRun = <S extends Ledger>(state: S, run: number): S => {
-	const pending = state.pending_runs
-	if (pending === undefined) {
-		return { ...state, runs: run }
-	}
-	const tail = pending.at(-1)
-	// Extend a contiguous tail only when its stored endpoints form a valid range.
-	if (tail !== undefined) {
-		const first = firstRun(tail)
-		const last = lastRun(tail)
-		if (first <= last && last === run - 1) {
-			return { ...state, runs: run, pending_runs: [...pending.slice(0, -1), { first, last: run }] }
-		}
-	}
-	return { ...state, runs: run, pending_runs: [...pending, run] }
-}
+export const admitPendingRun = <S extends Ledger>(state: S, run: number): S => ({
+	...state,
+	runs: run,
+	...(state.pending_runs === undefined ? {} : { pending_runs: [...state.pending_runs, run] }),
+})
 
 const removePendingRun = (entry: PendingRunEntry, run: number): ReadonlyArray<PendingRunEntry> => {
 	const first = firstRun(entry)
