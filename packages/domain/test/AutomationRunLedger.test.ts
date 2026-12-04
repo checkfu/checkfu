@@ -59,6 +59,24 @@ it("keeps the persisted backlog compact through a burst after an out-of-order re
 	expect(canRouteRun(restored, last)).toBe(true)
 })
 
+it("keeps a new run reachable when the stored tail has inverted endpoints", () => {
+	const snapshot = Schema.fromJsonString(AutomationStateSnapshot)
+	const save = Schema.encodeSync(snapshot)
+	const restore = Schema.decodeSync(snapshot)
+	const original = restore(
+		save({
+			...Automation.definition.initial,
+			runs: 4,
+			reported: 3,
+			pending_runs: [{ first: 9, last: 4 }],
+		}),
+	)
+	const updated = restore(save(admitPendingRun(original, 5)))
+	expect(pendingRun(updated, 5)).toBe(true)
+	expect(canRouteRun(updated, 5)).toBe(true)
+	expect([...pendingRunNumbers(updated, undefined, "asc")]).toEqual([5])
+})
+
 it("preserves the exact outstanding runs across out-of-order reports and snapshots", () => {
 	const snapshot = Schema.fromJsonString(AutomationStateSnapshot)
 	const save = Schema.encodeSync(snapshot)

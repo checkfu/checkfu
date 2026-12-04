@@ -100,14 +100,16 @@ export const admitPendingRun = <S extends Ledger>(state: S, run: number): S => {
 	if (pending === undefined) {
 		return { ...state, runs: run }
 	}
-	const last = pending.length - 1
-	const tail = pending[last]
-	// Once a report creates a gap, keep each newly continuous suffix as a range.
-	const pending_runs =
-		tail !== undefined && lastRun(tail) === run - 1
-			? pending.map((entry, index) => (index === last ? runRange(firstRun(tail), run) : entry))
-			: [...pending, run]
-	return { ...state, runs: run, pending_runs }
+	const tail = pending.at(-1)
+	// Extend a contiguous tail only when its stored endpoints form a valid range.
+	if (tail !== undefined) {
+		const first = firstRun(tail)
+		const last = lastRun(tail)
+		if (first <= last && last === run - 1) {
+			return { ...state, runs: run, pending_runs: [...pending.slice(0, -1), { first, last: run }] }
+		}
+	}
+	return { ...state, runs: run, pending_runs: [...pending, run] }
 }
 
 const removePendingRun = (entry: PendingRunEntry, run: number): ReadonlyArray<PendingRunEntry> => {
