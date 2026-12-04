@@ -991,6 +991,11 @@ const SessionForm = Html.component({
 					item.id !== id || (!ownerGone && (current === undefined || current.archived_at === null)),
 			)
 			const preview = info.retry?.agentPreview ?? info.agentPreview
+			const pin = props.pin
+			const revision =
+				pin !== null && preview?.id === pin.id && preview.version === pin.version
+					? { ...pin, label: `${preview.name} v${pin.version}` }
+					: undefined
 			const agents =
 				preview === undefined
 					? agentItems
@@ -1103,6 +1108,22 @@ const SessionForm = Html.component({
 									: null,
 							),
 						]),
+				revision === undefined
+					? null
+					: h.p.attrs(sx(ui.hint)).children(
+							"Using ",
+							h.a
+								.attrs({
+									href: hrefWith(`/agents/${encodeURIComponent(revision.id)}`, {
+										version: revision.version,
+									}),
+									target: "_blank",
+									rel: "noopener noreferrer",
+									"aria-label": `${revision.label} (opens in a new tab)`,
+									...sx(ui.underlined),
+								})
+								.children(revision.label),
+						),
 				Field(
 					h,
 					{

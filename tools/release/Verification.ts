@@ -1683,7 +1683,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Create or save a replies-only Agent and test the exact saved version",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome creates a replies-only Agent and saves an edit using the test action. Both open a pinned Session draft without the selected MCP test account. An independent SDK adds a newer version, confirms one Session uses the intended saved instructions, and reads the committed reply.",
+			"Chrome creates a replies-only Agent and saves an edit using the test action. Both open a pinned Session draft without the selected MCP test account. At phone width, the user inspects the saved instructions in a separate tab while keeping the task. The independent SDK advances the current version, verifies the exact version used by the single Session, and reads its committed reply.",
 		notApplicable: "The save and test handoff is a dashboard action",
 	},
 	{
