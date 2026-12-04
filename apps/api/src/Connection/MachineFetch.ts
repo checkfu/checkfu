@@ -5,6 +5,7 @@ import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
 import { scrubValue, secretForms } from "./Scrub.ts"
 import { scrubStream } from "./ScrubStream.ts"
 import type { SecretCustody } from "./SecretCustody.ts"
+import { APPROVAL_AUTHORIZATION_CHANGED } from "./CredentialResolver.ts"
 import type { CredentialResolver } from "./CredentialResolver.ts"
 
 const DROPPED_HEADERS = [
@@ -41,13 +42,19 @@ export const makeCredentialedFetch =
 		fetchFn: typeof fetch = fetch,
 		resolve?: CredentialResolver,
 	) =>
-	async (request: Request, format: "binary" | "text"): Promise<CredentialedResponse | Refused> => {
+	async (
+		request: Request,
+		format: "binary" | "text",
+		expectedAuthorization?: string,
+	): Promise<CredentialedResponse | Refused> => {
 		const credentialId = request.headers.get(CREDENTIAL_HEADER)
 		if (credentialId === null || credentialId === "") {
 			return { refused: "The request names no credential.", status: 403 }
 		}
-		const lease =
-			resolve === undefined ? undefined : await resolve(credentialId, request.url, request.signal)
+		if (expectedAuthorization !== undefined && resolve === undefined) {
+			return { refused: APPROVAL_AUTHORIZATION_CHANGED, status: 403 }
+		}
+		const lease = await resolve?.(credentialId, request.url, request.signal, expectedAuthorization)
 		if (lease !== undefined && "refused" in lease) {
 			return { refused: lease.refused, status: 403 }
 		}

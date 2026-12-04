@@ -1,5 +1,6 @@
 import type { CredentialResolution, CredentialResolver } from "./CredentialResolver.ts"
-import { staticCredential } from "./CredentialResolver.ts"
+import { APPROVAL_AUTHORIZATION_CHANGED, staticCredential } from "./CredentialResolver.ts"
+import { grantAuthorization } from "./OAuthGrantStore.ts"
 import type { makeOAuthGrantStore, StoredOAuthGrant } from "./OAuthGrantStore.ts"
 import { refreshOAuthTokens } from "./OAuthHttp.ts"
 import type { SecretCustody } from "./SecretCustody.ts"
@@ -117,7 +118,7 @@ export const makeOAuthCredentials = (
 		)
 		return promise
 	}
-	const resolve: CredentialResolver = async (credentialId, url, signal) => {
+	const resolve: CredentialResolver = async (credentialId, url, signal, expectedAuthorization) => {
 		try {
 			let refreshed = false
 			for (;;) {
@@ -127,6 +128,12 @@ export const makeOAuthCredentials = (
 					return base
 				}
 				const current = grants.read(credentialId)
+				if (
+					expectedAuthorization !== undefined &&
+					grantAuthorization(current) !== expectedAuthorization
+				) {
+					return { refused: APPROVAL_AUTHORIZATION_CHANGED }
+				}
 				const grant = current.type === "held" ? current.grant : null
 				if (
 					current.type === "missing" ||
@@ -211,6 +218,7 @@ export const makeOAuthCredentials = (
 	}
 	return {
 		resolve,
+		authorization: grants.authorization,
 		status: (credentialId: string): OAuthStatus => {
 			const current = grants.read(credentialId)
 			const empty = { expires_at: null, issuer: null, server_url: null }

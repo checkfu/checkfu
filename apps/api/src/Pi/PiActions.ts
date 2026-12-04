@@ -22,7 +22,9 @@ import type {
 	ToolRegistration,
 } from "@earendil-works/pi-durable"
 import { bool, obj, str } from "@earendil-works/pi-schema"
+import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import { ToolAuthorization } from "../Connection/CredentialResolver.ts"
 import { blockAtGate } from "./PiRejection.ts"
 
 export const ToolConfirmationSignal = defineSignal({
@@ -45,10 +47,13 @@ export const ActionMemo = Schema.Struct({
 	awaits: Schema.Literals(["confirmation", "result"]),
 	name: Schema.String,
 	mcp_server_name: Schema.String,
+	authorization: Schema.optionalKey(ToolAuthorization),
 	input: Schema.JsonObject,
 })
 export type ActionMemo = typeof ActionMemo.Type
 const readMemo = Schema.decodeUnknownOption(ActionMemo)
+export const actionAuthorization = (value: unknown) =>
+	Option.getOrUndefined(readMemo(value))?.authorization
 
 export type Permission = "allow" | "ask"
 
@@ -72,15 +77,23 @@ const publishable = Schema.is(ResourceId)
 
 export type GateDecision =
 	| { readonly kind: "run" }
-	| { readonly kind: "ask"; readonly server: string; readonly tool: string }
+	| {
+			readonly kind: "ask"
+			readonly server: string
+			readonly tool: string
+			readonly authorization?: ToolAuthorization | null
+	  }
 	| { readonly kind: "refuse"; readonly message: string }
 
 export const gateDecision = (
 	call: Pick<ToolHookCall, "name" | "parent">,
-	toolOf: (
-		name: string,
-	) =>
-		| { readonly server: string; readonly tool: string; readonly permission?: Permission }
+	toolOf: (name: string) =>
+		| {
+				readonly server: string
+				readonly tool: string
+				readonly permission?: Permission
+				readonly authorization?: ToolAuthorization | null
+		  }
 		| undefined,
 	unattended = false,
 ): GateDecision => {
@@ -106,7 +119,12 @@ export const gateDecision = (
 			message: `This tool of ${mcp.server} has a name too long to ask a person about, so it cannot be called.`,
 		}
 	}
-	return { kind: "ask", server: mcp.server, tool: mcp.tool }
+	return {
+		kind: "ask",
+		server: mcp.server,
+		tool: mcp.tool,
+		...(mcp.authorization === undefined ? {} : { authorization: mcp.authorization }),
+	}
 }
 
 const jsonObjectOf = (value: unknown): JsonObject | undefined =>
@@ -163,16 +181,19 @@ export const actionsExtension = (
 					if (!placed()) {
 						return blockAtGate(api, TURN_FULL, context)
 					}
-					await api.memo(
-						ACTION_MEMO,
-						{
-							awaits: "confirmation",
-							name: decision.tool,
-							mcp_server_name: decision.server,
-							input,
-						},
-						context,
-					)
+					if ((await api.memo(ACTION_MEMO, context)) === undefined) {
+						await api.memo(
+							ACTION_MEMO,
+							{
+								awaits: "confirmation",
+								name: decision.tool,
+								mcp_server_name: decision.server,
+								input,
+								...(!decision.authorization ? {} : { authorization: decision.authorization }),
+							},
+							context,
+						)
+					}
 					const answer = await api.readSignal(ToolConfirmationSignal, ANSWER, context)
 					if (answer === undefined) {
 						return { sleep: { signals: [ToolConfirmationSignal.key(ANSWER)] } }

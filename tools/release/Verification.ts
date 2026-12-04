@@ -580,6 +580,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"This verifies internal dispatch and literal/hostname URL validation; owner browser authorization and connection-time DNS egress policy remain separate.",
 	},
 	{
+		id: "oauth-approval-generation",
+		group: "api",
+		file: suite.oauthDispatch,
+		promise:
+			"Keep a reviewed OAuth authorization through token refresh and refuse it after explicit reconnect",
+		surfaces: [],
+		boundary:
+			"Production credential resolver, private SQLite grants, local MCP transport, and independently observed OpenAPI dispatch. An expired grant refreshes under its original authorization. Explicit reconnection blocks earlier approvals before any request.",
+	},
+	{
 		id: "oauth-lifecycle-proof",
 		group: "domain",
 		file: suite.oauthProof,
@@ -2399,6 +2409,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "The test restarts the Worker and checks dispatch at the upstream boundary.",
 		boundary:
 			"Authenticated HTTP, production Workers and durable storage, including host dispatch for custom harnesses. Independent upstream counts prove one effect on duplicate approval replay and no revoked credential traffic.",
+	},
+	{
+		id: "approval-authorization-replacement",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise: "Refuse a parked approval after replacing the bound authorization",
+		surfaces: ["api"],
+		notApplicable: "The test restarts the Worker and checks dispatch at the upstream boundary.",
+		boundary:
+			"Authenticated HTTP, native durable storage and direct and managed tool dispatch. A bound credential is replaced while both approvals are parked. Independent provider counts verify zero stale calls and one call per fresh approval.",
 	},
 	{
 		id: "deepseek-turn-executor",

@@ -86,7 +86,10 @@ export const startScriptedCustomHarnessServer = async (
 					result = { version: 1, type: "error" }
 				} else if (!returned.is_error && returned.text === "echo:custom") {
 					result = reply("Approved echo:custom")
-				} else if (returned.is_error && returned.text.includes("archived or deleted")) {
+				} else if (
+					returned.is_error &&
+					/archived or deleted|authorization has changed/u.test(returned.text)
+				) {
 					result = reply("Connection unavailable.")
 				} else {
 					result = { version: 1, type: "error" }

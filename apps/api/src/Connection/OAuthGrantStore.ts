@@ -39,6 +39,7 @@ export type OAuthTokenPair = typeof OAuthTokenPair.Type
 export const StoredOAuthGrant = Schema.Struct({
 	version: Schema.Literal(1),
 	lifecycle: OAuthLifecycle,
+	authorization: Schema.optionalKey(Schema.String),
 	profile: Schema.NullOr(OAuthProfile),
 	access_token: Schema.NullOr(PrivateText),
 	refresh_token: Schema.NullOr(PrivateText),
@@ -66,6 +67,14 @@ type ReadGrant =
 	| { readonly type: "missing" }
 	| { readonly type: "invalid" }
 	| { readonly type: "held"; readonly grant: StoredOAuthGrant }
+
+const permitsAuthorization = ({ phase }: OAuthLifecycle) =>
+	phase === "static" || phase === "erased" || phase === "ready" || phase === "refreshing"
+
+export const grantAuthorization = (read: ReadGrant | { readonly type: "unavailable" }) =>
+	read.type === "held" && permitsAuthorization(read.grant.lifecycle)
+		? (read.grant.authorization ?? null)
+		: null
 
 export const makeOAuthGrantStore = (
 	sql: CustodySql,
@@ -147,6 +156,27 @@ export const makeOAuthGrantStore = (
 	return {
 		read: (credentialId: string) =>
 			active(credentialId) ? read(credentialId) : { type: "unavailable" as const },
+		authorization: (credentialId: string): string | null =>
+			sql.transaction(() => {
+				if (!active(credentialId)) {
+					return null
+				}
+				const current = read(credentialId)
+				if (current.type === "invalid") {
+					return null
+				}
+				const grant = current.type === "missing" ? cleared(initialOAuthGrant) : current.grant
+				if (!permitsAuthorization(grant.lifecycle)) {
+					return null
+				}
+				if (grant.authorization !== undefined) {
+					return grant.authorization
+				}
+				// Give retained credentials an identity before ever recording a new approval.
+				const authorization = crypto.randomUUID()
+				write(credentialId, { ...grant, authorization })
+				return authorization
+			}),
 		beginAuthorization: (
 			credentialId: string,
 			profile: OAuthProfile,
@@ -179,7 +209,7 @@ export const makeOAuthGrantStore = (
 				if (next === previous) {
 					return null
 				}
-				write(credentialId, { ...cleared(next), profile })
+				write(credentialId, { ...cleared(next), authorization: crypto.randomUUID(), profile })
 				hooks?.committed?.(next.epoch)
 				return next.epoch
 			}),
@@ -242,16 +272,13 @@ export const makeOAuthGrantStore = (
 		// These hooks participate in the secret writer's existing SQL transaction.
 		replaced: (credentialId: string): void => {
 			const current = read(credentialId)
-			if (current.type !== "missing") {
-				write(
-					credentialId,
-					cleared(
-						current.type === "invalid"
-							? { phase: "erased", epoch: Number.MAX_SAFE_INTEGER }
-							: oauthGrantReplaced(current.grant.lifecycle),
-					),
-				)
-			}
+			const lifecycle =
+				current.type === "invalid"
+					? { phase: "erased" as const, epoch: Number.MAX_SAFE_INTEGER }
+					: oauthGrantReplaced(
+							current.type === "missing" ? initialOAuthGrant : current.grant.lifecycle,
+						)
+			write(credentialId, { ...cleared(lifecycle), authorization: crypto.randomUUID() })
 		},
 		erased: (credentialId: string): void => {
 			const current = read(credentialId)
