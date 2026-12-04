@@ -1370,7 +1370,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Start from a Memory store and keep its reviewed read-only mount in a Session and its Automation",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome follows the store action, reviews access, and starts a Session and Automation. Independent SDK reads verify the exact store, access, workspace, and saved task. The spawned Session can read the original note through its mounted filesystem and a write returns EROFS. Archiving another store after setup refuses admission while preserving the draft.",
+			"Chrome follows the store action, reviews access, and starts a Session and Automation. Independent SDK reads verify the exact store, access, workspace, and saved task. The spawned Session can read the original note through its mounted filesystem and a write returns EROFS. Archiving another store as the checked draft submits produces a real 409 and preserves the draft. A fresh form also warns and disables submission for the archived store.",
 		notApplicable:
 			"The handoff carries a Memory store from its dashboard into user-reviewed Session setup",
 	},
