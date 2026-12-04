@@ -15,6 +15,7 @@ import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { ListSavedFiles, ReloadSavedFiles } from "../effect-ui/SavedFilesData.ts"
 import { previewKind } from "../file-preview-kind.ts"
 import { signInSearch } from "../return-to.ts"
+import { sessionPath } from "../session-navigation.ts"
 import { WorkspaceFileUpload } from "./WorkspaceFiles.ts"
 
 const styles = stylex.create({
@@ -214,6 +215,16 @@ export const FileLibrary = Html.component({
 			const listError = errorOf(h.queries.files)
 			const file = valueOf(h.queries.file)
 			const fileError = errorOf(h.queries.file)
+			const source =
+				file?.origin.type === "session"
+					? {
+							href: sessionPath(file.origin.session_id, {
+								from: libraryHref(filename, id),
+								turn: file.origin.turn,
+							}),
+							label: `Session · Turn ${file.origin.turn}`,
+						}
+					: undefined
 			const openSession = hrefWith("/sessions/new", { file: id })
 			const createArtifact = hrefWith("/artifacts/new", { file: id })
 			const preview = valueOf(h.queries.preview)
@@ -310,14 +321,7 @@ export const FileLibrary = Html.component({
 													...Description(
 														h,
 														"Source",
-														file.origin.type === "upload"
-															? ["Upload"]
-															: [
-																	link(
-																		`/sessions/${encodeURIComponent(file.origin.session_id)}`,
-																		`Session · Turn ${file.origin.turn}`,
-																	),
-																],
+														source === undefined ? ["Upload"] : [link(source.href, source.label)],
 													),
 												]),
 												previewKind(file) === undefined

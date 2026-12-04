@@ -277,6 +277,7 @@ export function SessionTranscript<M>(
 	match?: TranscriptMatch,
 	inspection?: {
 		readonly selected: number | null
+		readonly focusSelection: boolean
 		readonly select: (turn: number) => M
 		readonly loadEarlier: M
 		readonly hasEarlier: boolean
@@ -286,6 +287,12 @@ export function SessionTranscript<M>(
 ): View.Content<M> {
 	const timing = { tools: toolElapsedOf(events), turns: turnElapsedOf(events) }
 	const filesEvent = savedFiles === null ? undefined : savedFilesEvent(events, savedFiles.turn)
+	const lastIdleByTurn = new Map<number, number>()
+	for (const event of events) {
+		if (event.type === "session.status_idle") {
+			lastIdleByTurn.set(event.turn, event.seq)
+		}
+	}
 	const rows = events.flatMap((event) => {
 		const row = entry(h, event, calls, timing, answer, match?.seq === event.seq ? match : undefined)
 		const files =
@@ -298,7 +305,12 @@ export function SessionTranscript<M>(
 								: `View files from turn ${savedFiles.turn}`,
 						)
 				: null
-		if (event.type === "session.status_idle" && row !== null && inspection !== undefined) {
+		if (
+			event.type === "session.status_idle" &&
+			row !== null &&
+			inspection !== undefined &&
+			lastIdleByTurn.get(event.turn) === event.seq
+		) {
 			const selected = inspection.selected === event.turn
 			const turn = `${event.stop_reason.type === "retries_exhausted" ? "failed turn" : "turn"} ${event.turn}`
 			return [
@@ -321,6 +333,7 @@ export function SessionTranscript<M>(
 									hasEarlier: inspection.hasEarlier,
 									canLoadEarlier: inspection.canLoadEarlier,
 									loadingEarlier: inspection.loadingEarlier,
+									focus: inspection.focusSelection,
 								},
 								onEmit: { Earlier: () => inspection.loadEarlier },
 								fallback: () => h.p.attr("role", "status").children("Loading turn activity…"),

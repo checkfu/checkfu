@@ -14,12 +14,38 @@ export const agentSessionsPath = (
 ) =>
 	hrefWith(`/agents/${encodeURIComponent(id)}`, { version, view: "sessions", status, title, page })
 
+export const sessionPath = (
+	id: string,
+	{
+		details,
+		from,
+		turn,
+	}: { details?: boolean | undefined; from?: string | undefined; turn?: number | undefined },
+) => {
+	const href = hrefWith(`/sessions/${encodeURIComponent(id)}`, {
+		details: details === true ? "true" : undefined,
+		from,
+		turn,
+	})
+	return turn === undefined ? href : `${href}#session-turn-${turn}`
+}
+
+export const readSessionTurn = (raw: string | undefined): number | undefined => {
+	const turn = Number(raw)
+	return raw !== undefined && /^[1-9][0-9]*$/u.test(raw) && Number.isSafeInteger(turn)
+		? turn
+		: undefined
+}
+
 const runPath = /^\/automations\/[^/?#]+\/runs\/([1-9][0-9]*)(?:\?[^#]*)?$/u
 
 export const sessionOrigin = (from: string | undefined) => {
 	const href = returnTo(from)
 	if (href === "/sessions" || href?.startsWith("/sessions?") === true) {
 		return { href, label: "Sessions" }
+	}
+	if (href === "/files" || href?.startsWith("/files?") === true) {
+		return { href, label: "Files" }
 	}
 	if (href === undefined) {
 		return undefined
