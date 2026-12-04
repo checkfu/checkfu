@@ -256,14 +256,36 @@ it.skipIf(!required && !chrome)(
 							),
 						"the incoming endpoint setup",
 					)
+					await send("Emulation.setDeviceMetricsOverride", {
+						width: 390,
+						height: 844,
+						deviceScaleFactor: 1,
+						mobile: false,
+					})
 					await browse()
 					await filters("", "All", false)
+					await until(
+						() =>
+							evaluate<boolean>(`(() => {
+								const setup = document.querySelector('section[aria-labelledby="integration-setup-results"]')
+								const reference = document.querySelector('section[aria-labelledby="integration-reference-results"]')
+								if (!setup || !reference) return false
+								const firstAction = [...setup.querySelectorAll('a')].find(link => link.matches('[href^="/"]'))
+								return setup.compareDocumentPosition(reference) & Node.DOCUMENT_POSITION_FOLLOWING &&
+									firstAction?.getBoundingClientRect().bottom <= innerHeight &&
+									!reference.querySelector('a[href^="/"]') &&
+									!!reference.querySelector('a[target="_blank"]')
+							})()`),
+						"the setup actions come before the reference entries and an action is visible immediately",
+					)
+					await send("Emulation.clearDeviceMetricsOverride")
 
 					await find("Providers", "gemini")
 					await until(
 						() =>
 							evaluate<boolean>(`(() => {
-								const row = [...document.querySelectorAll("li")].find(entry => entry.querySelector("h2")?.textContent === "Google Gemini API");
+								const row = [...document.querySelectorAll('[aria-labelledby="integration-reference-results"] li')]
+									.find(entry => entry.querySelector("h3")?.textContent === "Google Gemini API");
 								return row?.textContent.includes("Catalog only") &&
 									row.querySelector('a[href$="/catalog/providers/google-gemini.yaml"]') !== null &&
 									row.querySelectorAll("a").length === 1;
@@ -278,6 +300,17 @@ it.skipIf(!required && !chrome)(
 							),
 						"the setup filter excludes catalog-only providers",
 					)
+					await click("Show catalog matches", "button")
+					await filters("gemini", "Providers", false)
+					await until(
+						() =>
+							evaluate<boolean>(
+								`!!document.querySelector('[aria-labelledby="integration-reference-results"] a[href$="/catalog/providers/google-gemini.yaml"]')`,
+							),
+						"the exact reference result returns with the same category and search",
+					)
+					expect(writes).toBe(0)
+					await click("Setup available", "button")
 					await fill("#integration-search", "anthropic")
 					await click("Add Anthropic key")
 					await selected("#provider-credential-provider", "anthropic")

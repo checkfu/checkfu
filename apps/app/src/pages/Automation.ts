@@ -64,6 +64,13 @@ const styles = stylex.create({
 	},
 	panelTitle: { fontWeight: 600, letterSpacing: "-0.015em" },
 	runFilter: { width: "auto", maxWidth: "100%" },
+	emptyRuns: {
+		display: "grid",
+		gap: space.xs,
+		padding: space.lg,
+		borderRadius: radius.md,
+		backgroundColor: color.muted,
+	},
 	runCards: {
 		display: "grid",
 		listStyle: "none",
@@ -746,6 +753,8 @@ export const Automation = Html.component({
 					.children(text)
 			const breadcrumb = [link("/automations", "Automations")]
 			const busy = model.pending || model.receipt !== null
+			const submittingRun = h.isRunning(RunAutomation)
+			const retryingRun = typeof model.runAttempt?.scope === "string"
 			const signInLink = () =>
 				h.a
 					.attrs({
@@ -758,8 +767,17 @@ export const Automation = Html.component({
 			const runControl = () =>
 				Button(h, { size: "sm" })
 					.disabled(busy || model.runRecovery === "changed-scope")
+					.attr("aria-busy", submittingRun ? "true" : undefined)
 					.on("click", Message.Run())
-					.children(model.runAttempt === null ? "Run now" : "Retry run")
+					.children(
+						submittingRun
+							? retryingRun
+								? "Retrying run…"
+								: "Starting run…"
+							: retryingRun
+								? "Retry run"
+								: "Run now",
+					)
 			const canDiscardRun = model.runAttempt !== null && model.runAttempt.scope !== null
 			const runRecovery =
 				model.runRecovery === null && !canDiscardRun
@@ -797,6 +815,12 @@ export const Automation = Html.component({
 			const requestProblem = errorOf(h.queries.requested)
 			const requested = requestProblem === undefined ? valueOf(h.queries.requested) : undefined
 			const filter = readRunHistoryFilter(h.props.runs)
+			const firstRun =
+				filter === "all" &&
+				runs?.items.length === 0 &&
+				runs.more._tag === "End" &&
+				automation.run_count === 0 &&
+				model.runReceipt === null
 			const renderRuns = (zone: string) => {
 				type RunRow = NonNullable<typeof runs>["items"][number]
 				const triggerLabel = ({ trigger }: RunRow) =>
@@ -901,25 +925,29 @@ export const Automation = Html.component({
 					runs?.more._tag !== "End"
 						? "No runs on this page."
 						: filter === "all"
-							? "No runs yet."
+							? firstRun && !submittingRun
+								? "No runs yet."
+								: "Waiting for run history…"
 							: "No runs match this status."
 				return h.section.attrs({ "aria-label": "Runs", ...sx(styles.panel) }).children(
 					h.div.attrs(sx(styles.row)).children(
 						h.h2.attrs(sx(styles.panelTitle, ui.fill)).children("Run history"),
-						Select(h, { style: styles.runFilter })
-							.attr("aria-label", "Run status")
-							.value(filter)
-							.on("change", ({ value }) =>
-								Message.FilterRuns({
-									filter: readRunHistoryFilter(value),
-								}),
-							)
-							.children(
-								h.option.attr("value", "all").children("All statuses"),
-								...AutomationRunStatus.literals.map((status) =>
-									h.option.key(status).attr("value", status).children(capitalize(status)),
-								),
-							),
+						filter === "all" && (runs === undefined || firstRun)
+							? null
+							: Select(h, { style: styles.runFilter })
+									.attr("aria-label", "Run status")
+									.value(filter)
+									.on("change", ({ value }) =>
+										Message.FilterRuns({
+											filter: readRunHistoryFilter(value),
+										}),
+									)
+									.children(
+										h.option.attr("value", "all").children("All statuses"),
+										...AutomationRunStatus.literals.map((status) =>
+											h.option.key(status).attr("value", status).children(capitalize(status)),
+										),
+									),
 						Button(h, { size: "sm", variant: "outline" })
 							.disabled(h.queries.runs.waiting)
 							.on("click", Message.RefreshRuns())
@@ -937,10 +965,19 @@ export const Automation = Html.component({
 						? runError === undefined
 							? h.p.attr("role", "status").children("Loading runs…")
 							: null
-						: model.narrowHistory
-							? runs.items.length === 0
-								? h.p.attrs(sx(ui.hint)).children(empty)
-								: h.ul.attrs({ role: "list", ...sx(styles.runCards) }).children(
+						: runs.items.length === 0
+							? h.div
+									.attrs(sx(styles.emptyRuns))
+									.children(
+										h.p.attrs({ role: "status", ...sx(styles.panelTitle) }).children(empty),
+										firstRun && automation.status !== "archived" && model.runAttempt === null
+											? h.p
+													.attrs(sx(ui.hint))
+													.children("Use Run now to check the task and workspace.")
+											: null,
+									)
+							: model.narrowHistory
+								? h.ul.attrs({ role: "list", ...sx(styles.runCards) }).children(
 										runs.items.map((item) =>
 											h.li
 												.key(String(item.run))
@@ -956,28 +993,28 @@ export const Automation = Html.component({
 												),
 										),
 									)
-							: DataTable(h, {
-									rows: runs.items,
-									rowKey: ({ run }) => String(run),
-									empty,
-									columns: [
-										{ key: "run", heading: "Run", cell: ({ run }) => runLink(run, `#${run}`) },
-										{ key: "trigger", heading: "Trigger", cell: triggerLabel },
-										{ key: "status", heading: "Result", cell: resultBadge },
-										{ key: "session", heading: "Session", cell: sessionControls },
-										{
-											key: "waiting",
-											heading: "Waiting step",
-											cell: (row) => waitingControls(row) ?? "—",
-										},
-										{
-											key: "path",
-											heading: "Path",
-											cell: (row) => pathDetail(row) ?? "—",
-										},
-										{ key: "when", heading: "When", style: ui.muted, cell: when },
-									],
-								}),
+								: DataTable(h, {
+										rows: runs.items,
+										rowKey: ({ run }) => String(run),
+										empty,
+										columns: [
+											{ key: "run", heading: "Run", cell: ({ run }) => runLink(run, `#${run}`) },
+											{ key: "trigger", heading: "Trigger", cell: triggerLabel },
+											{ key: "status", heading: "Result", cell: resultBadge },
+											{ key: "session", heading: "Session", cell: sessionControls },
+											{
+												key: "waiting",
+												heading: "Waiting step",
+												cell: (row) => waitingControls(row) ?? "—",
+											},
+											{
+												key: "path",
+												heading: "Path",
+												cell: (row) => pathDetail(row) ?? "—",
+											},
+											{ key: "when", heading: "When", style: ui.muted, cell: when },
+										],
+									}),
 					runs?.more._tag === "Failed" ? Callout(h, "error", [runs.more.error.message]) : null,
 					runs === undefined || runs.more._tag === "End"
 						? null

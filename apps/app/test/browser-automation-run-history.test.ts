@@ -33,11 +33,20 @@ it.skipIf(!required && !chrome)(
 				),
 			)
 			const path = `/automations/${automation.id}`
+			const firstResponse = Promise.withResolvers<void>()
+			let manualPosts = 0
 			await withDashboard(
-				(input, init) => {
+				async (input, init) => {
 					const request = new Request(input, init)
 					const { pathname, search } = new URL(request.url)
-					return fetch(new Request(fixture.baseUrl + pathname + search, request))
+					const forward = new Request(fixture.baseUrl + pathname + search, request)
+					if (pathname !== `/v1${path}/run` || request.method !== "POST") {
+						return fetch(forward)
+					}
+					manualPosts++
+					const response = await fetch(forward)
+					await firstResponse.promise
+					return response
 				},
 				(origin) =>
 					withChrome(chrome, async (browser) => {
@@ -49,19 +58,76 @@ it.skipIf(!required && !chrome)(
 								`the requested run reports ${label}`,
 								12_000,
 							)
+						await send("Emulation.setDeviceMetricsOverride", {
+							width: 360,
+							height: 850,
+							deviceScaleFactor: 1,
+							mobile: false,
+						})
 						await send("Page.navigate", { url: origin + path })
 						await enterDashboardKey(browser, WORKERD_API_KEY)
 						await evaluate("document.querySelector('button[type=submit]').click()")
-						await until(
+						const history = `document.querySelector('[aria-label="Runs"]')`
+						const firstRun = `[...document.querySelectorAll('main button')].find(button => button.textContent === 'Run now')`
+						const pressEnter = async () => {
+							await send("Input.dispatchKeyEvent", {
+								type: "keyDown",
+								key: "Enter",
+								code: "Enter",
+								windowsVirtualKeyCode: 13,
+								text: "\r",
+							})
+							await send("Input.dispatchKeyEvent", {
+								type: "keyUp",
+								key: "Enter",
+								code: "Enter",
+								windowsVirtualKeyCode: 13,
+							})
+						}
+						const empty = await until(
 							() =>
-								evaluate<boolean>(`(() => {
-								const button = [...document.querySelectorAll('main button')].find((b) => b.textContent === 'Run now');
-								if (!button || button.disabled) return false;
-								button.click();
-								return true;
+								evaluate<{
+									filter: boolean
+									table: boolean
+									primaryActions: number
+								} | null>(`(() => {
+								const history = ${history}
+								if (!history?.innerText.includes("No runs yet.")) return null
+								return {
+									filter: history.querySelector("select") !== null,
+									table: history.querySelector("table") !== null,
+									primaryActions: [...document.querySelectorAll('main button')]
+										.filter(button => !button.disabled && button.textContent === "Run now").length,
+								}
 							})()`),
-							"the dashboard starts the Automation",
+							"the settled initial run history",
 						)
+						try {
+							expect(
+								await evaluate<boolean>(`(() => {
+								const button = ${firstRun}
+								button?.focus()
+								return !!button && document.activeElement === button
+							})()`),
+							).toBe(true)
+							await pressEnter()
+							await until(() => manualPosts === 1, "the held first run request")
+							expect(
+								await evaluate<string>(`[...document.querySelectorAll('main button')].find(button =>
+									button.disabled && /run/i.test(button.textContent) && !button.closest('[aria-label="Runs"]')
+								)?.textContent`),
+							).toBe("Starting run…")
+							expect(empty).toEqual({ filter: false, table: false, primaryActions: 1 })
+							expect(
+								await evaluate<string>(
+									`(${history}).querySelector('[role="status"]')?.textContent`,
+								),
+							).toBe("Waiting for run history…")
+							await pressEnter()
+							expect(manualPosts).toBe(1)
+						} finally {
+							firstResponse.resolve()
+						}
 						const openedAt = await evaluate<number>("performance.timeOrigin")
 						const run = await until(async () => {
 							const [item] = (await owner.automations.runs.list(automation.id)).data
@@ -77,17 +143,12 @@ it.skipIf(!required && !chrome)(
 						}, "the persisted tool call on the exact Session")
 						assert.ok(call.tool_use_id)
 						await showsResult("Needs input")
-						await send("Emulation.setDeviceMetricsOverride", {
-							width: 360,
-							height: 850,
-							deviceScaleFactor: 1,
-							mobile: false,
-						})
 						const runPath = `${path}/runs/${run.run}`
 						await until(
 							() =>
 								evaluate<boolean>(`(() => {
 								const history = document.querySelector('[aria-label="Runs"]');
+								if (history.querySelector('select')?.value !== "all") return false;
 								const link = [...history.querySelectorAll('a')].find((entry) =>
 									entry.getAttribute('href') === ${JSON.stringify(runPath)} && entry.getClientRects().length > 0);
 								const row = link?.closest('li, tr');
@@ -153,6 +214,10 @@ it.skipIf(!required && !chrome)(
 						)
 						expect(await evaluate<number>("performance.timeOrigin")).toBe(openedAt)
 						expect(await evaluate<string>("location.pathname")).toBe(path)
+						expect(manualPosts).toBe(1)
+						expect(
+							(await owner.automations.runs.list(automation.id)).data.map(({ run }) => run),
+						).toEqual([run.run])
 					}),
 				WORKERD_API_KEY,
 			)
@@ -177,6 +242,7 @@ it.skipIf(!required && !chrome)(
 						fetch: apiFetch,
 					})
 					const runDetails = Promise.withResolvers<void>()
+					const retryResponse = Promise.withResolvers<void>()
 					try {
 						const agent = await owner.waitForPending(
 							await owner.agents.create({ name: "Reading reviewer", model: "gpt-4o-mini" }),
@@ -265,6 +331,7 @@ it.skipIf(!required && !chrome)(
 							if (request.method === "POST" && url.pathname === endpoint + "/run") {
 								runKeys.push(request.headers.get("idempotency-key"))
 								if (runKeys.length === 2) {
+									await retryResponse.promise
 									return new Response(null, { status: 401 })
 								}
 								const response = await apiFetch(request)
@@ -491,6 +558,16 @@ it.skipIf(!required && !chrome)(
 									"a visible failure after the run has already committed",
 								)
 								await click("Retry run")
+								try {
+									await until(() => runKeys.length === 2, "the held retry of the original request")
+									expect(
+										await evaluate<string>(
+											`document.querySelector('main button[aria-busy="true"]')?.textContent`,
+										),
+									).toBe("Retrying run…")
+								} finally {
+									retryResponse.resolve()
+								}
 								const signInPath = await until(
 									() =>
 										evaluate<string | null>(
@@ -631,6 +708,7 @@ it.skipIf(!required && !chrome)(
 						)
 					} finally {
 						runDetails.resolve()
+						retryResponse.resolve()
 						await owner.close()
 					}
 				})
