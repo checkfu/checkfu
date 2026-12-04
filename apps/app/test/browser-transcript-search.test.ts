@@ -322,7 +322,8 @@ it.skipIf(!required && !chrome)(
 									() =>
 										evaluate<{ activity: string; raw: unknown; fits: boolean } | null>(`(() => {
 										const activity = document.querySelector(${JSON.stringify(region)})
-										const disclosure = activity?.querySelector('details')
+										const disclosure = [...(activity?.querySelectorAll('summary') ?? [])]
+											.find((summary) => summary.textContent === 'Recorded events')?.parentElement
 										if (!disclosure || activity.querySelector(':scope > button')) return null
 										if (!disclosure.open) disclosure.querySelector('summary').click()
 										if (!disclosure.open) return null
