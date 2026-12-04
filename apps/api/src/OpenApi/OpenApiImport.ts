@@ -55,6 +55,26 @@ const isBaseUrl = Schema.is(OpenApiBaseUrl)
 const jsonObjectOr = (value: unknown, fallback: Schema.JsonObject): Schema.JsonObject =>
 	isSchemaJson(value) ? value : fallback
 
+const unresolvedInputReference = (
+	input: Schema.Json | undefined,
+	resolved: Schema.JsonObject | undefined,
+	matches: (value: Schema.JsonObject) => boolean,
+): boolean =>
+	isJsonObject(input) &&
+	Object.hasOwn(input, "$ref") &&
+	(resolved === undefined || Object.hasOwn(resolved, "$ref") || !matches(resolved))
+
+const isParameterObject = (value: Schema.JsonObject): boolean => {
+	const { in: location, name } = value
+	return (
+		typeof name === "string" &&
+		name.length > 0 &&
+		(location === "path" || location === "query" || location === "header" || location === "cookie")
+	)
+}
+
+const isRequestBodyObject = (value: Schema.JsonObject): boolean => isJsonObject(value["content"])
+
 const MAX_SKIPPED = 100
 const JSON_MEDIA_TYPE = /^application\/(?:[\w.-]+\+)?json$/iu
 
@@ -265,6 +285,9 @@ export const importOpenApi = (
 				const headerNames = new Set<string>()
 				for (const raw of isJsonArray(list) ? list : []) {
 					const parameter = dereference(root, raw)
+					if (unresolvedInputReference(raw, parameter, isParameterObject)) {
+						return { skip: "A parameter reference could not be resolved." }
+					}
 					const location = parameter?.["in"]
 					if (parameter === undefined || typeof location !== "string") {
 						continue
@@ -373,7 +396,11 @@ export const importOpenApi = (
 			if ("skip" in parameters) {
 				return parameters
 			}
-			const body = dereference(root, operation["requestBody"])
+			const requestBody = operation["requestBody"]
+			const body = dereference(root, requestBody)
+			if (unresolvedInputReference(requestBody, body, isRequestBodyObject)) {
+				return { skip: "The request body reference could not be resolved." }
+			}
 			const media = jsonBodyMedia(body?.["content"])
 			const required = body?.["required"] === true
 			if (body !== undefined && media === undefined && required) {
