@@ -251,6 +251,7 @@ export const AgentExamples = Html.component({
 						? NewEnvironment(h, {
 								props: { embedded: true },
 								onEmit: {
+									ChangedCreate: () => undefined,
 									Created: ({ id }) => Message.EnvironmentCreated({ id }),
 									Cancelled: () => Message.CancelEnvironment(),
 								},

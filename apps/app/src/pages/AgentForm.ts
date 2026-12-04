@@ -111,7 +111,11 @@ const Message = UiSchema.TaggedEnum({
 })
 type Message = typeof Message.Type
 
-const Events = UiSchema.TaggedEnum({ Saved: { id: Schema.String }, Cancelled: {} })
+const Events = UiSchema.TaggedEnum({
+	Saved: { id: Schema.String },
+	Cancelled: {},
+	ChangedCreate: { pending: Schema.Boolean },
+})
 
 class LoadYaml extends Command.Service<LoadYaml>()("dashboard/LoadAgentFormYaml", {
 	args: { draft: Draft, editing: Schema.Boolean },
@@ -205,13 +209,14 @@ class WriteAgent extends Command.Service<WriteAgent>()("dashboard/WriteAgent", {
 					})
 				}
 				const scopeChanged = dashboardScopeChanged(error)
+				const status = error instanceof ApiError ? error.status : 0
 				return Message.Failed({
 					error: errorMessage(error),
-					stale: !scopeChanged && error instanceof ApiError && error.status === 409,
+					stale: !scopeChanged && status === 409,
 					signedOut: isSignedOut(error),
 					scope,
 					scopeChanged,
-					submission,
+					submission: status === 0 || status >= 500 ? submission : previous,
 				})
 			}
 		}),
@@ -490,11 +495,12 @@ export const AgentForm = Html.component({
 					return $.model
 				}
 				const text = showYaml || source?.touched === true ? (source?.text ?? null) : null
-				return $.evolve({
+				const saving = $.evolve({
 					pending: true,
 					error: null,
 					testRun: test ? findTestAccounts($.model) : null,
 				}).run(WriteAgent.make({ base, draft, text, previous: submission, scope }))
+				return base === null ? saving.emit(Events.ChangedCreate({ pending: true })) : saving
 			},
 			Saved: ($, { id, version }) => {
 				const { testRun } = $.model
@@ -524,8 +530,12 @@ export const AgentForm = Html.component({
 					scopeChanged,
 					signInRequired: signedOut,
 				})
-				return stale && $.model.base !== null
-					? next.run(GetLatest.make({ id: $.model.base.id }))
+				const { base } = $.model
+				if (stale && base !== null) {
+					return next.run(GetLatest.make({ id: base.id }))
+				}
+				return base === null && submission === null && !signedOut
+					? next.emit(Events.ChangedCreate({ pending: false }))
 					: next
 			},
 			CheckLatest: ($) =>

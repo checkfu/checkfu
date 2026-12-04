@@ -293,7 +293,13 @@ it(
 	},
 	async ({ signal, task }) => {
 		const discord = await fakeDiscord()
-		const provider = await startFakeOpenAIResponsesServer((request) => {
+		const githubReply = Promise.withResolvers<void>()
+		let holdNextReply = false
+		const provider = await startFakeOpenAIResponsesServer(async (request) => {
+			if (holdNextReply) {
+				holdNextReply = false
+				await githubReply.promise
+			}
 			const issue = request.lastUserText.match(/^Read issue ([1-9][0-9]*)\.$/u)?.[1]
 			if (issue !== undefined) {
 				const result = request.toolOutputs.at(-1)
@@ -661,6 +667,7 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 			})
 			const hook = await emulatedGitHub.subscribe(baseUrl + github.path, githubSecret)
 			const issueTitle = `Incident ${crypto.randomUUID()}`
+			holdNextReply = true
 			const openedIssue = await emulatedGitHub.openIssue(issueTitle)
 			const issueDelivery = () =>
 				emulatedGitHub.deliveries(hook.id).find(({ event }) => event === "issues")
@@ -676,43 +683,57 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 			await expect
 				.poll(async () => (await listRuns()).body.data.length, { timeout: 20_000 })
 				.toBe(3)
-			const githubRuns = await listRuns()
-			const githubRun = githubRuns.body.data.find((run) =>
-				listed.body.data.every((previous) => previous.session_id !== run.session_id),
-			)
+			const runFromIssue = (runs: Awaited<ReturnType<typeof listRuns>>) =>
+				runs.body.data.find((run) => listed.body.data.every((previous) => previous.id !== run.id))
+			await expect
+				.poll(async () => runFromIssue(await listRuns()), { timeout: 20_000 })
+				.toMatchObject({ first_turn: { status: "running" } })
+			const githubRun = runFromIssue(await listRuns())
 			if (githubRun === undefined) {
 				throw new Error("Checkfu did not start a run for the emulated issue.")
 			}
-			await api.waitForSession(
-				githubRun.session_id,
-				(session) => session.status === "idle" && session.turn === 1,
-			)
-			const githubHistory = await api.listAllEvents(githubRun.session_id)
-			const githubEvents = JSON.stringify(githubHistory)
-			expect(githubEvents).toContain(
-				`GitHub issue: checkfu-fixture/event-routing#${openedIssue.number}`,
-			)
-			expect(githubEvents).not.toContain(issueTitle)
-			const completed = githubHistory.find(
-				(event) => event.type === "session.status_idle" && event.turn === 1,
-			)
-			if (completed === undefined) {
-				throw new Error("The GitHub run did not record its original turn outcome.")
-			}
-			await expect
-				.poll(
-					async () =>
-						(await listRuns()).body.data.find(({ id }) => id === githubRun.id)?.first_turn,
-					{
-						timeout: 20_000,
-					},
-				)
-				.toMatchObject({ status: "completed", stop_reason: "end_turn", event_seq: completed.seq })
+			await expect.poll(() => provider.requests.length, { timeout: 20_000 }).toBe(3)
 			const beforeRedelivery = (await listRuns()).body.data
 			expect(await emulatedGitHub.redeliver(firstIssueDelivery.id)).toMatchObject({
 				status_code: 200,
 			})
 			expect((await listRuns()).body.data).toEqual(beforeRedelivery)
+
+			githubReply.resolve()
+			await api.waitForSession(
+				githubRun.session_id,
+				(session) => session.status === "idle" && session.turn === 1,
+			)
+			const firstTurnEnd = (events: Awaited<ReturnType<typeof api.listAllEvents>>) =>
+				events.find((event) => event.type === "session.status_idle" && event.turn === 1)
+			await expect
+				.poll(async () => firstTurnEnd(await api.listAllEvents(githubRun.session_id)), {
+					timeout: 20_000,
+				})
+				.toMatchObject({ stop_reason: { type: "end_turn" } })
+			const githubEvents = await api.listAllEvents(githubRun.session_id)
+			const githubTranscript = JSON.stringify(githubEvents)
+			expect(githubTranscript).toContain(
+				`GitHub issue: checkfu-fixture/event-routing#${openedIssue.number}`,
+			)
+			expect(githubTranscript).not.toContain(issueTitle)
+			const terminal = firstTurnEnd(githubEvents)
+			if (terminal === undefined) {
+				throw new Error("The issue Session did not record completion of its first turn.")
+			}
+			await expect
+				.poll(async () => runFromIssue(await listRuns()), { timeout: 20_000 })
+				.toMatchObject({
+					id: githubRun.id,
+					session_id: githubRun.session_id,
+					first_turn: { status: "completed", stop_reason: "end_turn", event_seq: terminal.seq },
+				})
+			const settledGitHubRuns = await listRuns()
+			expect(await emulatedGitHub.redeliver(firstIssueDelivery.id)).toMatchObject({
+				status_code: 200,
+			})
+			expect((await listRuns()).body.data).toEqual(settledGitHubRuns.body.data)
+			expect(provider.requests).toHaveLength(3)
 
 			const linear = await endpoint({
 				type: "linear",
@@ -1018,6 +1039,7 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 				connectorToken,
 			)
 		} finally {
+			githubReply.resolve()
 			await installed?.close()
 			await githubEmulator?.close()
 			await worker?.stop()

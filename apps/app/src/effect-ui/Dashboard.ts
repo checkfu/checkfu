@@ -106,7 +106,7 @@ const NavigationToggle = Html.ref("Dashboard.navigationToggle", "button")
 const DashboardMessage = UiSchema.TaggedEnum({
 	ChangedRoute: { route: DashboardRoute },
 	CheckedSession: { check: Schema.NullOr(SessionCheck) },
-	ChangedWebhookOperation: { path: Schema.String, pending: Schema.Boolean },
+	ChangedOperation: { path: Schema.String, pending: Schema.Boolean },
 	ClickedRetry: {},
 	ClickedSignOut: {},
 	SucceededSignOut: {},
@@ -258,7 +258,7 @@ export const Dashboard = Html.component({
 		theme: Theme,
 		visit: Schema.Int,
 		authorized: Schema.Boolean,
-		webhookOperation: Schema.Literals(["idle", "pending", "checking"]),
+		operation: Schema.Literals(["idle", "pending", "checking"]),
 		sessionEnded: Schema.Boolean,
 		visitedArtifact: Schema.Boolean,
 		signOutError: Schema.NullOr(Schema.String),
@@ -286,7 +286,7 @@ export const Dashboard = Html.component({
 			theme: props.theme,
 			visit: 0,
 			authorized: false,
-			webhookOperation: "idle",
+			operation: "idle",
 			sessionEnded: false,
 			visitedArtifact: props.route._tag === "ArtifactDetail",
 			signOutError: null,
@@ -307,7 +307,7 @@ export const Dashboard = Html.component({
 					route,
 					visit: samePath ? $.model.visit : $.model.visit + 1,
 					sessionEnded: false,
-					webhookOperation: samePath ? $.model.webhookOperation : "idle",
+					operation: samePath ? $.model.operation : "idle",
 					visitedArtifact: $.model.visitedArtifact || route._tag === "ArtifactDetail",
 					navigationOpen: false,
 				})
@@ -317,33 +317,32 @@ export const Dashboard = Html.component({
 					return $.model
 				}
 				if (!check.signedIn) {
-					if ($.model.webhookOperation === "pending") {
-						return $.evolve({ visitedArtifact: false })
+					if ($.model.operation === "pending") {
+						return $.evolve({ authorized: false, visitedArtifact: false })
 					}
 					return $.evolve({
 						authorized: false,
-						webhookOperation: "idle",
+						operation: "idle",
 						visitedArtifact: false,
 					}).run(ReturnToSignIn.make())
 				}
 				const authorized = $.evolve({
 					authorized: true,
-					webhookOperation:
-						$.model.webhookOperation === "checking" ? "idle" : $.model.webhookOperation,
+					operation: $.model.operation === "checking" ? "idle" : $.model.operation,
 				})
 				return $.model.route._tag === "Home"
 					? authorized.run(Navigate.make({ href: "/sessions", replace: true }))
 					: authorized
 			},
-			ChangedWebhookOperation: ($, { path, pending }) => {
+			ChangedOperation: ($, { path, pending }) => {
 				if (DashboardRoute.printPath($.model.route) !== path) {
 					return $.model
 				}
 				if (pending) {
-					return $.evolve({ webhookOperation: "pending" })
+					return $.evolve({ operation: "pending" })
 				}
 				return $.evolve({
-					webhookOperation: "checking",
+					operation: "checking",
 					visit: $.model.visit + 1,
 				})
 			},
@@ -353,7 +352,7 @@ export const Dashboard = Html.component({
 			SucceededSignOut: ($) =>
 				$.evolve({
 					authorized: false,
-					webhookOperation: "idle",
+					operation: "idle",
 					sessionEnded: true,
 					visitedArtifact: false,
 				}).run(Navigate.make({ href: "/sign-in", replace: true })),
@@ -375,7 +374,7 @@ export const Dashboard = Html.component({
 				theme,
 				visit,
 				authorized,
-				webhookOperation,
+				operation,
 				sessionEnded,
 				signOutError,
 				visitedArtifact,
@@ -398,7 +397,7 @@ export const Dashboard = Html.component({
 			const check = Option.getOrUndefined(AsyncResult.value(session))
 			const access = check?.visit === visit ? check.signedIn : undefined
 			const ready = access === true
-			const recoveringWebhook = webhookOperation !== "idle"
+			const keepContent = operation !== "idle"
 			const sessionStatus = () => {
 				const error = Option.getOrUndefined(AsyncResult.error(session))
 				return error === undefined
@@ -413,12 +412,14 @@ export const Dashboard = Html.component({
 			}
 			if (
 				sessionEnded ||
-				(!recoveringWebhook && (access === false || (!authorized && !ready))) ||
+				(!keepContent && (access === false || (!authorized && !ready))) ||
 				route._tag === "Home"
 			) {
 				return h.main.attrs(sx(shellStyles.main)).children(sessionStatus())
 			}
 			const active = DashboardRoute.printPath(route)
+			const ChangedOperation = ({ pending }: { readonly pending: boolean }) =>
+				DashboardMessage.ChangedOperation({ path: active, pending })
 			const nextTheme = theme === "dark" ? "light" : "dark"
 			const content = () => {
 				switch (route._tag) {
@@ -436,20 +437,14 @@ export const Dashboard = Html.component({
 						return Webhooks(h, {
 							key: "directory",
 							props: { _tag: "Directory", signedOut: !ready },
-							onEmit: {
-								ChangedOperation: ({ pending }) =>
-									DashboardMessage.ChangedWebhookOperation({ path: active, pending }),
-							},
+							onEmit: { ChangedOperation },
 							fallback,
 						})
 					case "Webhook":
 						return Webhooks(h, {
 							key: route.params.endpoint,
 							props: { _tag: "Endpoint", ...route.params, signedOut: !ready },
-							onEmit: {
-								ChangedOperation: ({ pending }) =>
-									DashboardMessage.ChangedWebhookOperation({ path: active, pending }),
-							},
+							onEmit: { ChangedOperation },
 							fallback,
 						})
 					case "WebhookDelivery":
@@ -465,7 +460,7 @@ export const Dashboard = Html.component({
 					case "ArtifactDetail":
 						return null
 					case "NewAgent":
-						return NewAgent(h, { fallback })
+						return NewAgent(h, { onEmit: { ChangedCreate: ChangedOperation }, fallback })
 					case "AgentDetail": {
 						const { version: rawVersion, view, ...sessions } = route.search
 						const version = readRouteNumber(rawVersion)
@@ -488,7 +483,15 @@ export const Dashboard = Html.component({
 					case "Environment":
 						return EnvironmentDetail(h, { key: route.params.id, props: route.params, fallback })
 					case "NewEnvironment":
-						return NewEnvironment(h, { props: {}, fallback })
+						return NewEnvironment(h, {
+							props: {},
+							onEmit: {
+								ChangedCreate: ChangedOperation,
+								Created: () => undefined,
+								Cancelled: () => undefined,
+							},
+							fallback,
+						})
 					case "Vaults": {
 						const { page, ...search } = route.search
 						return Vaults(h, { props: page === undefined ? search : { ...search, page }, fallback })
@@ -507,12 +510,14 @@ export const Dashboard = Html.component({
 						return CreateResource(h, {
 							key: "vaults",
 							props: { kind: "vaults", ...route.search },
+							onEmit: { ChangedCreate: ChangedOperation },
 							fallback,
 						})
 					case "NewMemoryStore":
 						return CreateResource(h, {
 							key: "memory-stores",
 							props: { kind: "memory-stores" },
+							onEmit: { ChangedCreate: ChangedOperation },
 							fallback,
 						})
 					case "MemoryStore":
@@ -649,8 +654,8 @@ export const Dashboard = Html.component({
 					),
 				h.main.attrs({ id: "dashboard-main", tabindex: "-1", ...sx(shellStyles.main) }).children(
 					signOutError === null ? null : Callout(h, "error", [signOutError]),
-					(!ready && !recoveringWebhook) || AsyncResult.isFailure(session) ? sessionStatus() : null,
-					ready || recoveringWebhook ? content() : null,
+					(!ready && !keepContent) || AsyncResult.isFailure(session) ? sessionStatus() : null,
+					ready || keepContent ? content() : null,
 					visitedArtifact
 						? ArtifactOutlet(h, {
 								key: "artifact-outlet",

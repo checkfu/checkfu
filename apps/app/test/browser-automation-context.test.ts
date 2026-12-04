@@ -242,23 +242,26 @@ it.skipIf(!required && !chrome)(
 									)
 									const documentStarted = await evaluate<number>("performance.timeOrigin")
 									const session = "/sessions/" + sessionId
-									const run = (await owner.automations.runs.list(automationId)).data.find(
-										({ session_id }) => session_id === sessionId,
+									const run = await until(
+										async () =>
+											(await owner.automations.runs.list(automationId)).data.find(
+												({ session_id, first_turn }) =>
+													session_id === sessionId && first_turn?.status === "completed",
+											),
+										`the completed ${trigger} run recorded for this Session`,
 									)
-									assert.ok(run)
-									expect(run.first_turn?.status).toBe("completed")
 									await click("Refresh runs")
 									const href = `${session}?from=${encodeURIComponent(`/automations/${automationId}/runs/${run.run}`)}`
 									await until(
 										() =>
 											evaluate<boolean>(`[...document.querySelectorAll('tr')].some(row => {
 												const link = row.querySelector('a[href="' + ${JSON.stringify(href)} + '"]');
-												if (!link || !row.innerText.includes(${JSON.stringify(trigger)}) || !row.innerText.includes('Completed')) return false;
+											if (!link || !row.cells[1]?.innerText.startsWith(${JSON.stringify(trigger)}) || row.cells[2]?.innerText.trim() !== 'Completed') return false;
 												if (performance.timeOrigin !== ${JSON.stringify(documentStarted)}) return false;
 												link.click();
 												return true;
 											})`),
-										`the ${trigger} run linked to its own session`,
+										`the completed ${trigger} run linked to its own Session`,
 									)
 									await until(
 										() =>

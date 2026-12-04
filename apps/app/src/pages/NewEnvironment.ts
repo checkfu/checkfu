@@ -9,7 +9,14 @@ import { Command, Component, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
-import { checkfu, errorMessage, isAcceptedReceipt, isSignedOut, newIdempotencyKey } from "../api.ts"
+import {
+	ApiError,
+	checkfu,
+	errorMessage,
+	isAcceptedReceipt,
+	isSignedOut,
+	newIdempotencyKey,
+} from "../api.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import {
@@ -59,7 +66,10 @@ const Draft = Schema.Struct({
 		script: Schema.String,
 	}),
 })
-const Submission = Schema.Struct({ body: Schema.String, key: Schema.String })
+const Submission = Schema.Struct({
+	body: Schema.String,
+	key: Schema.String,
+})
 const Receipt = Schema.Struct({
 	id: Schema.String,
 	result: Schema.Literals(["pending", "visible", "archived", "signed-out"]),
@@ -80,8 +90,8 @@ const NewEnvironmentMessage = UiSchema.TaggedEnum({
 	SubmittedEnvironment: {},
 	SucceededCreateEnvironment: { id: Schema.String, archived: Schema.Boolean },
 	AcceptedCreateEnvironment: { receipt: Receipt },
-	FailedCreateEnvironment: { message: Schema.String, previous: Submission },
-	LostSession: {},
+	FailedCreateEnvironment: { message: Schema.String, previous: Schema.NullOr(Submission) },
+	LostSession: { uncertain: Schema.Boolean },
 	ClickedCheckReceipt: {},
 	CheckedReceipt: { receipt: Receipt },
 })
@@ -89,6 +99,7 @@ const NewEnvironmentMessage = UiSchema.TaggedEnum({
 const Events = UiSchema.TaggedEnum({
 	Created: { id: Schema.String },
 	Cancelled: {},
+	ChangedCreate: { pending: Schema.Boolean },
 })
 
 class CreateEnvironment extends Command.Service<CreateEnvironment>()(
@@ -122,12 +133,14 @@ class CreateEnvironment extends Command.Service<CreateEnvironment>()(
 						},
 					})
 				}
-				return isSignedOut(error)
-					? NewEnvironmentMessage.LostSession()
-					: NewEnvironmentMessage.FailedCreateEnvironment({
-							message: errorMessage(error),
-							previous: { body: json, key },
-						})
+				if (isSignedOut(error)) {
+					return NewEnvironmentMessage.LostSession({ uncertain: previous !== null })
+				}
+				const status = error instanceof ApiError ? error.status : 0
+				return NewEnvironmentMessage.FailedCreateEnvironment({
+					message: errorMessage(error),
+					previous: status === 0 || status >= 500 ? { body: json, key } : previous,
+				})
 			}
 		}),
 	)
@@ -251,9 +264,9 @@ export const NewEnvironment = Html.component({
 					draft.name.trim() === "" ||
 					setupNetworkingProblem(draft) !== undefined
 					? $.model
-					: $.evolve({ saving: true, error: null, requiresSignIn: false }).run(
-							CreateEnvironment.make({ draft, previous }),
-						)
+					: $.evolve({ saving: true, error: null, requiresSignIn: false })
+							.emit(Events.ChangedCreate({ pending: true }))
+							.run(CreateEnvironment.make({ draft, previous }))
 			},
 			SucceededCreateEnvironment: ($, { id, archived }) => {
 				const done = $.evolve({ saving: false, previous: null })
@@ -265,10 +278,12 @@ export const NewEnvironment = Html.component({
 					: done.emit(Events.Created({ id }))
 			},
 			AcceptedCreateEnvironment: ($, { receipt }) => $.evolve({ receipt, saving: false }),
-			FailedCreateEnvironment: ($, { message, previous }) =>
-				$.evolve({ previous, saving: false, error: message }),
-			LostSession: ($) =>
-				$.props.embedded
+			FailedCreateEnvironment: ($, { message, previous }) => {
+				const failed = $.evolve({ previous, saving: false, error: message })
+				return previous === null ? failed.emit(Events.ChangedCreate({ pending: false })) : failed
+			},
+			LostSession: ($, { uncertain }) =>
+				$.props.embedded || uncertain
 					? $.evolve({ saving: false, requiresSignIn: true })
 					: $.evolve({ saving: false }).run(
 							Navigate.make({
@@ -442,7 +457,7 @@ export const NewEnvironment = Html.component({
 								}),
 								requiresSignIn
 									? Callout(h, "error", [
-											"Sign in again before creating the environment. ",
+											"Sign in again, then submit this form to finish creating the environment. ",
 											signInLink(),
 										])
 									: error === null || receipt !== null
