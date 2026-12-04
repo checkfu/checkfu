@@ -44,6 +44,7 @@ const suite = {
 	automationInputNamesBrowser: "apps/app/test/browser-automation-inputs.test.ts",
 	handoffBrowser: "apps/app/test/browser-harness-automation-handoff.test.ts",
 	automationRunHistoryBrowser: "apps/app/test/browser-automation-run-history.test.ts",
+	automationArchiveBrowser: "apps/app/test/browser-automation-archive.test.ts",
 	automationRunFilesBrowser: "apps/app/test/browser-automation-run-files.test.ts",
 	automationPreviewBrowser: "apps/app/test/browser-automation-preview.test.ts",
 	automationExportBrowser: "apps/app/test/browser-automation-export.test.ts",
@@ -1095,6 +1096,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Chrome opens the first active run and sees its file arrive without a reload. An independent SDK checks each capture's session, turn, and bytes. Two directly linked Sessions and a workflow step save the same filename with different content. The run detail shows each exact preview and reuse link. Closed file panels make no output reads.",
 		notApplicable:
 			"This is the dashboard view of the Session files produced by a run or workflow step",
+	},
+	{
+		id: "browser-automation-archive",
+		group: "browser",
+		file: suite.automationArchiveBrowser,
+		promise:
+			"Confirm the exact Automation revision before stopping new runs and keep its saved run history",
+		surfaces: ["ui"],
+		boundary:
+			"Phone-width Chrome cancels with Escape before any write and reopens the confirmation. A concurrent edit rejects the first reviewed revision. A fresh confirmation archives the newer revision without clearing the history filter. The exact saved Run can still be opened for both an Agent and a Workflow. Independent SDK reads verify future runs are refused and the original Agent Session and the Workflow result remain.",
+		notApplicable: "The dashboard owns confirmation, keyboard focus and run history navigation",
 	},
 	{
 		id: "browser-automation-run-history",

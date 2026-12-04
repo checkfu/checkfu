@@ -26,6 +26,7 @@ export const AutomationTriggerSettings = Html.component({
 		triggers: AutomationPlatformTriggers,
 		polling: Schema.NullOr(AutomationPollingShape),
 		archived: Schema.Boolean,
+		startEditing: Schema.Boolean,
 		incoming: Schema.Array(AutomationIncomingTrigger),
 		integrations_href: Schema.String,
 		last_poll: Schema.optionalKey(
@@ -36,7 +37,7 @@ export const AutomationTriggerSettings = Html.component({
 	message: Message,
 	restore: false,
 }).make({
-	init: () => ({ editing: false }),
+	init: ({ props }) => ({ editing: props.startEditing }),
 	update: {
 		Edit: ($) => $.evolve({ editing: true }),
 		Closed: ($) => $.evolve({ editing: false }),

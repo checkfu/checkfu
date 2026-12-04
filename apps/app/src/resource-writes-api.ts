@@ -8,9 +8,9 @@ import type {
 	UpdateEnvironmentBody,
 } from "@checkfu/sdk/Api"
 import type { JsonAgent, JsonEnvironment } from "@checkfu/sdk/client"
-import { MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
 import { apiRequest as request, checkfu, isArchived } from "./api.ts"
 import { settled } from "./mutation-receipt.ts"
+import { requireArchiveVersion } from "./resource-archive-version.ts"
 
 type BodyOf<Op extends JsonOperationId> =
 	FetchInput<Op> extends { readonly body: infer Body } ? Body : never
@@ -22,13 +22,6 @@ export const requireAutomationRevision = (revision: number): number => {
 		)
 	}
 	return revision
-}
-
-const requireArchiveVersion = (version: number): number => {
-	if (!Number.isInteger(version) || version < 1 || version > MAX_QUERY_INTEGER) {
-		throw new Error("The API did not return a usable version. Reload before archiving.")
-	}
-	return version
 }
 
 export const agentWritesFor = (client: FetchClient) => {
