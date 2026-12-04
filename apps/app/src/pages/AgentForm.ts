@@ -27,15 +27,16 @@ import {
 	Draft,
 	GetAgent,
 	ListModels,
+	RefreshModelKeys,
 	RefreshModels,
 } from "../effect-ui/AgentData.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { harnessLabels } from "../harness-labels.ts"
-import { credentialLabels, isProviderCredentialId } from "../model-provider-credentials.ts"
 import { signInSearch } from "../return-to.ts"
 import { AgentToolFields } from "./AgentToolFields.ts"
 import { ModeControl } from "./AgentSourceControls.ts"
+import { ModelCredentialField } from "./ModelCredentialField.ts"
 
 const DraftReview = Component.lazy("AgentDraftReview", () =>
 	import("./AgentDraftReview.ts").then(({ AgentDraftReview }) => AgentDraftReview),
@@ -218,12 +219,6 @@ class CheckReceipt extends Command.Service<CheckReceipt>()("dashboard/CheckAgent
 class GetLatest extends Command.Service<GetLatest>()("dashboard/RefreshAgentForm", {
 	args: { id: Schema.String },
 	invalidates: ({ id }) => [GetAgent.entry({ id })],
-}) {
-	static readonly layer = this.toLayer(() => Effect.void)
-}
-
-class RefreshModelKeys extends Command.Service<RefreshModelKeys>()("dashboard/RefreshModelKeys", {
-	invalidates: () => [AgentCredentials.entry({})],
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }
@@ -522,10 +517,7 @@ export const AgentForm = Html.component({
 			const unavailable = draft.harness === ""
 			const suggestions = valueOf(h.queries.models)
 			const keys = valueOf(h.queries.keys) ?? []
-			const labelForCredential = credentialLabels(keys)
 			const keysError = errorOf(h.queries.keys)
-			const credential = draft.modelCredential ?? ""
-			const staleCredential = credential !== "" && !keys.some(({ id }) => id === credential)
 			const section = (title: string, ...fields: ReadonlyArray<View.Input<Message>>) =>
 				h.section
 					.attrs(sx(styles.formSection))
@@ -681,57 +673,20 @@ export const AgentForm = Html.component({
 															.children("Load more models"),
 											draft.harness === ""
 												? null
-												: Field(
-														h,
-														{
-															id: "agent-model-credential",
-															label: "Model credential",
-															description:
-																keysError === undefined
-																	? draft.harness === "custom"
-																		? "Use a saved key with a Checkfu-managed model."
-																		: "Select a saved key for the model’s provider."
-																	: "Provider credentials could not be loaded.",
-														},
-														(attrs) => [
-															Select(h)
-																.attrs(attrs)
-																.value(credential)
-																.on("change", ({ value }) =>
-																	value === "" || isProviderCredentialId(value)
-																		? Message.ChangedCredential({ id: value || null })
-																		: undefined,
-																)
-																.children(
-																	h.option.attr("value", "").children("Deployment credentials"),
-																	staleCredential
-																		? h.option
-																				.attr("value", credential)
-																				.children("Unavailable credential")
-																		: null,
-																	keys.map((entry) =>
-																		h.option
-																			.key(entry.id)
-																			.attr("value", entry.id)
-																			.children(labelForCredential(entry)),
-																	),
-																),
-															h.div.children(
-																h.a
-																	.attrs({
-																		href: "/vaults#provider-credentials",
-																		target: "_blank",
-																		rel: "noopener",
-																		...sx(ui.link),
-																	})
-																	.children("Manage provider keys (new tab)"),
-																Button(h, { type: "button", size: "sm", variant: "ghost" })
-																	.disabled(h.queries.keys.waiting)
-																	.on("click", Message.RefreshModelKeys())
-																	.children("Refresh keys"),
-															),
-														],
-													),
+												: ModelCredentialField(h, {
+														id: "agent-model-credential",
+														selected: draft.modelCredential ?? "",
+														keys,
+														waiting: h.queries.keys.waiting,
+														description:
+															keysError === undefined
+																? draft.harness === "custom"
+																	? "Use a saved key with a Checkfu-managed model."
+																	: "Select a saved key for the model’s provider."
+																: "Provider credentials could not be loaded.",
+														change: (id) => Message.ChangedCredential({ id }),
+														refresh: Message.RefreshModelKeys(),
+													}),
 										),
 										section(
 											"Instructions",
