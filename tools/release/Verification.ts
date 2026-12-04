@@ -1275,7 +1275,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Keep provider SDK code in the harness Worker and each Worker within its deployment limits",
 		surfaces: [],
 		boundary:
-			"Production Worker bundles executed cold in Node. Source maps cover eager and lazy code, with the Pi Worker as a positive control for harness sources.",
+			"Production Worker bundles loaded cold in Node. Source maps cover eager and lazy code. The Pi Worker contains harness sources, and the sandbox Worker contains the Codemode runtime.",
 	},
 	{
 		id: "worker-credential-bindings",
@@ -1284,7 +1284,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Bind the API key to the API Worker and provider secrets to the harness Worker",
 		surfaces: [],
 		boundary:
-			"The production Workerd configuration proves the exact binding names and checks that the API Worker catalog omits private provider headers and values.",
+			"The production Workerd configuration checks binding names, keeps credentials out of the sandbox, and checks that the API Worker catalog omits private provider headers and values.",
 	},
 	{
 		id: "model-request-accounting",

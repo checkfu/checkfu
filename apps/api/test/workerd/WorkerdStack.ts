@@ -269,7 +269,7 @@ const ANSI_ESCAPE_RE = new RegExp(
 
 export const stripAnsi = (text: string): string => text.replaceAll(ANSI_ESCAPE_RE, "")
 
-const WORKERS = ["ApiWorker", "PiHarnessWorker"] as const
+const WORKERS = ["ApiWorker", "PiHarnessWorker", "CodemodeSandboxWorker"] as const
 
 export const boundEnv = (stage: string, worker: (typeof WORKERS)[number]): object => {
 	const saved = JSON.parse(
