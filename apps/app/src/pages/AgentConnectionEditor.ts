@@ -12,6 +12,7 @@ import {
 	ResolveAgentConnection,
 } from "../agent-connection.ts"
 import { draftOf, emptyDraft } from "../agent-draft.ts"
+import { agentTestAccountLabel } from "../agent-test-setup.ts"
 import { agentStyles } from "../agent-styles.ts"
 import { Agent } from "../effect-ui/AgentData.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
@@ -87,14 +88,16 @@ export const AgentConnectionEditor = Html.component({
 				current.replies_only !== true &&
 				prepared?.savedName !== undefined
 			) {
-				const { credential_id, vault_id, display_name, server_url } = prepared.account
+				const { credential_id, vault_id, server_url } = prepared.account
 				const href = testSessionPath(current.id, current.version, [
 					{ server: prepared.savedName, vault_id, credential_id },
 				])
 				return h.div
 					.attrs(sx(agentStyles.form))
 					.children(
-						h.p.attrs(sx(ui.controlHint)).children(`Test account · ${display_name}`),
+						h.p
+							.attrs(sx(ui.controlHint))
+							.children(`Test account · ${agentTestAccountLabel(prepared.account)}`),
 						h.p.children(`MCP server · ${prepared.savedName}`),
 						h.code.attrs(sx(ui.codeSmall)).children(server_url),
 						h.div

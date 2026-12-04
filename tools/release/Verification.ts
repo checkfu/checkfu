@@ -2979,7 +2979,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Connect from a draft or Vault, test a new or saved Agent with the chosen account, and reuse it in an Automation",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome uses synthetic OAuth and a stateful provider with native Dashboard, Vault, Session and Automation Workers. Independent reads verify exact saved versions, chosen Environment and account, one approved write, and no writes after a denial or unattended run.",
+			"Chrome uses synthetic OAuth and a stateful provider with native Dashboard, Vault, Session and Automation Workers. It distinguishes same-named accounts by Vault, previews the preselected account only on request, and preserves the live Agent draft during a held refresh. Independent reads verify the exact versions, Environment and account, one approved write, and no writes after denial or unattended execution.",
 	},
 	{
 		id: "browser-mcp-connector-presets",

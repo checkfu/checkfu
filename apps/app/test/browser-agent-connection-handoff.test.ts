@@ -148,7 +148,7 @@ it.skipIf(!required && !chrome)(
 								await page.choose("-preview-vault", existingVault.id)
 								await page.choose("-preview-credential", existing.id)
 								await page.click("Use for test session")
-								await page.text("Test account · Issue reader")
+								await page.text("Test account · Existing Vault · Issue reader")
 								const linked = await page.link("Connect an account (new tab)")
 								expect(new URL(linked).pathname).toBe("/vaults/" + existingVault.id)
 								expect(new URL(linked).searchParams.get("server")).toBe(fixture.provider.server)
@@ -225,13 +225,14 @@ it.skipIf(!required && !chrome)(
 								await page.click("Refresh Vaults")
 								await page.choose("-preview-vault", vaultId)
 								await page.choose("-preview-credential", account.id)
+								await page.text("Test account · Existing Vault · Issue reader")
 								await page.choose("-access", "selected")
 								await page.click("List tools")
 								await page.click("Add rule for get_issue")
 								await page.choose("-tool-permission-0", "always_allow")
 								await page.click("Add rule for create_issue")
 								await page.click("Use for test session")
-								await page.text("Test account · Issue reader")
+								await page.text("Test account · Issue tools · Issue reader")
 								await page.click("Create and test")
 								phases.push("OAuth account connected and Agent draft saved")
 								await page.text("New session")
@@ -458,7 +459,55 @@ it.skipIf(!required && !chrome)(
 								await openHandoff()
 								await consent.click("Create a new Agent", "a")
 								await consent.text("Test account · Issue tools · Issue reader")
+								const listingBeforePreview = fixture.mcp.lists.length
+								await consent.click("Preview connected tools")
+								await until(
+									() =>
+										consentTab.evaluate<boolean>(`
+											document.querySelector('select[id$="-preview-vault"]')?.value === ${JSON.stringify(vaultId)} &&
+											document.querySelector('select[id$="-preview-credential"]')?.value === ${JSON.stringify(account.id)} &&
+											[...document.querySelectorAll('button')].some(button => button.textContent.trim() === "List tools" && !button.disabled)
+										`),
+									"the reviewed Vault account preselected for preview",
+								)
+								expect(fixture.mcp.lists).toHaveLength(listingBeforePreview)
+								await consent.click("List tools")
+								await consent.text("get_issue")
+								expect(fixture.mcp.lists.slice(listingBeforePreview)).toEqual([
+									expect.stringMatching(/^private-access-/u),
+								])
 								await consent.fill("#agent-name", "Vault issue Agent")
+								const credentialRead = `/v1/vaults/${vaultId}/credentials/${account.id}`
+								await consentTab.evaluate(`(() => {
+									const send = window.fetch.bind(window);
+									const read = ${JSON.stringify(credentialRead)};
+									const gate = new Promise(resolve => { window.releasePreviewAccount = resolve; });
+									window.previewDraftInput = document.getElementById("agent-name");
+									window.fetch = async (input, init) => {
+										const url = new URL(input instanceof Request ? input.url : input, location.origin);
+										if (url.pathname === read) {
+											window.previewAccountReadHeld = true;
+											await gate;
+										}
+										return send(input, init);
+									};
+									window.resumePreviewAccount = () => { window.fetch = send; window.releasePreviewAccount(); };
+								})()`)
+								try {
+									await consent.click("Refresh accounts")
+									await until(
+										() => consentTab.evaluate<boolean>("window.previewAccountReadHeld === true"),
+										"the exact preview account refresh",
+									)
+									expect(
+										await consentTab.evaluate<boolean>(`
+											document.getElementById("agent-name") === window.previewDraftInput &&
+											window.previewDraftInput.value === "Vault issue Agent"
+										`),
+									).toBe(true)
+								} finally {
+									await consentTab.evaluate("window.resumePreviewAccount()")
+								}
 								await consent.fill("#agent-model", "gpt-4o-mini")
 								await consent.fill('input[id^="agent-server-"][id$="-name"]', "issues")
 								await consent.choose("-permission", "always_allow")
