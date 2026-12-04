@@ -19,6 +19,7 @@ import { readCatalogPage } from "../src/effect-ui/catalog-queries.ts"
 import { NewAutomation } from "../src/pages/NewAutomation.ts"
 import {
 	button,
+	choose,
 	click,
 	flush,
 	mountRoute,
@@ -181,6 +182,7 @@ const field = (container: HTMLElement, label: string): HTMLInputElement => {
 }
 
 const editor = async ({
+	initial = automation,
 	pending = false,
 	lagOnConflict = false,
 	openEditor = true,
@@ -190,6 +192,7 @@ const editor = async ({
 	omitRevision,
 	beforeWrite,
 }: {
+	readonly initial?: JsonAutomation
 	readonly pending?: boolean
 	readonly lagOnConflict?: boolean
 	readonly openEditor?: boolean
@@ -201,7 +204,7 @@ const editor = async ({
 		advance: (fields: Partial<JsonAutomation>) => void,
 	) => ReturnType<Parameters<typeof stubApi>[0]> | void
 } = {}) => {
-	let current = automation
+	let current = initial
 	let previous: JsonAutomation | undefined
 	let writeAccepted = false
 	let delayedConflict = false
@@ -228,7 +231,7 @@ const editor = async ({
 			const body = request.body as UpdateAutomationBody
 			if (body.revision !== current.revision) {
 				if (lagOnConflict && !delayedConflict) {
-					previous = automation
+					previous = initial
 					delayedConflict = true
 				}
 				return conflict
@@ -375,6 +378,110 @@ const editor = async ({
 		archiveRequests: () => sent.filter(({ path }) => path.startsWith(`${endpoint}/archive`)),
 	}
 }
+
+it.each([
+	["30  17 * * 1,3", "17:30", "30 17 * * 1-5"],
+	["30 17 * * 1", "17:30", "30 17 * * 1-5"],
+	["0 0 15 JAN *", "00:00", "0 0 * * 1-5"],
+	["30-30 17,17 * * MON,WED", "17:30", "30 17 * * 1-5"],
+	["59/59 17-18/2 * * 1,3", "17:59", "59 17 * * 1-5"],
+	["30 9,17 * * 1,3", "09:00", "0 9 * * 1-5"],
+	["30 17/6 * * 1,3", "09:00", "0 9 * * 1-5"],
+	["15 30 17 * * 1,3", "09:00", "0 9 * * 1-5"],
+])("uses %s to set the repeat preset at %s when editing", async (expression, time, expected) => {
+	const timezone = "America/Los_Angeles"
+	const page = await editor({
+		initial: { ...automation, schedule: { ...schedule, expression, timezone } },
+	})
+	try {
+		const repeat = await within(page.container).findByRole<HTMLSelectElement>("combobox", {
+			name: "Repeat",
+		})
+		expect(field(page.container, "Schedule").value).toBe(expression)
+		expect(page.writes()).toEqual([])
+		await choose(repeat, "1-5")
+		expect(field(page.container, "Local time").value).toBe(time)
+		expect(field(page.container, "Schedule").value).toBe(expected)
+		expect(field(page.container, "Timezone").value).toBe(timezone)
+		await submit(page.container.querySelector("form"))
+		await waitFor(() =>
+			expect(page.writes()).toEqual([{ revision: 1, schedule: { expression: expected } }]),
+		)
+		expect(page.current().schedule).toEqual({ ...schedule, expression: expected, timezone })
+	} finally {
+		await page.unmount()
+	}
+})
+
+it("preserves the local clock when choosing a repeat preset during creation", async () => {
+	const timezone = "America/Los_Angeles"
+	const expected = { ...schedule, expression: "30 17 * * 1-5", timezone }
+	const agent = {
+		id: "agent_1",
+		name: "Reporter",
+		version: 2,
+		archived_at: null,
+		model: { id: "model" },
+		mcp_servers: [],
+		tools: [],
+	}
+	const environment = { id: "env_1", name: "Cloud", version: 1, archived_at: null }
+	const sent = stubApi(({ path, method }) => {
+		const pathname = path.split("?")[0]
+		switch (pathname) {
+			case "/auth/session":
+				return scopeFixture
+			case "/v1/agents":
+				return { body: { ...emptyPage, data: [agent] } }
+			case "/v1/agents/agent_1":
+				return { body: agent }
+			case "/v1/environments":
+				return { body: { ...emptyPage, data: [environment] } }
+			case "/v1/environments/env_1":
+				return { body: environment }
+			case "/v1/automations":
+				if (method === "POST") {
+					return { body: { ...automation, schedule: expected } }
+				}
+				return { body: emptyPage }
+			default:
+				return { body: emptyPage }
+		}
+	})
+	const page = await startAutomation()
+	try {
+		const screen = within(page.container)
+		for (const [label, id] of [
+			["Agent", agent.id],
+			["Environment", environment.id],
+		] as const) {
+			const picker = await screen.findByRole<HTMLSelectElement>("combobox", { name: label })
+			await waitFor(() => expect(picker.querySelector(`option[value="${id}"]`)).not.toBeNull())
+			await choose(picker, id)
+		}
+		await type(field(page.container, "Name"), "Report")
+		await type(
+			screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" }),
+			"Write the report.",
+		)
+		await click(button(page.container, "On a schedule"))
+		await type(field(page.container, "Schedule"), "30 17 * * 1,3")
+		const repeat = await screen.findByRole<HTMLSelectElement>("combobox", { name: "Repeat" })
+		await screen.findByRole("textbox", { name: "Timezone" })
+		await type(field(page.container, "Timezone"), timezone)
+		await choose(repeat, "1-5")
+		expect(field(page.container, "Local time").value).toBe("17:30")
+		expect(field(page.container, "Schedule").value).toBe(expected.expression)
+		await submit(page.container.querySelector("form"))
+		await waitFor(() =>
+			expect(sent.filter(({ method }) => method === "POST").map(({ body }) => body)).toEqual([
+				expect.objectContaining({ schedule: expected }),
+			]),
+		)
+	} finally {
+		await page.unmount()
+	}
+})
 
 it("preserves both Automation upload IDs while correcting overlapping paths", async () => {
 	const page = await editor()

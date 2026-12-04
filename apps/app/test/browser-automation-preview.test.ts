@@ -135,13 +135,13 @@ it.skipIf(!required && !chrome)(
 									)
 									expect(await preview()).toEqual([])
 								}
-								const upcoming = async (expected: ReadonlyArray<string>) => {
+								const upcoming = async (expected: ReadonlyArray<string>, localTime = "9:00") => {
 									const rows = await until(async () => {
 										const times = await preview()
 										return times[0]?.at === expected[0] ? times : undefined
 									}, "the next local firing times")
 									expect(rows.map(({ at }) => at)).toEqual(expected)
-									expect(rows.every(({ label }) => label.includes("9:00"))).toBe(true)
+									expect(rows.every(({ label }) => label.includes(localTime))).toBe(true)
 									return rows.map(({ at }) => at)
 								}
 								const newAutomation = () =>
@@ -393,11 +393,38 @@ it.skipIf(!required && !chrome)(
 									"the reopened schedule",
 								)
 								expect(reopened).toBe("30 8 * * 1")
+								await fill("Schedule", "30 17 * * 1,3")
+								await setScheduleControl("#automation-frequency", "1-5")
+								const weekdays = await upcoming(
+									[
+										"2027-03-12T22:30:00.000Z",
+										"2027-03-15T21:30:00.000Z",
+										"2027-03-16T21:30:00.000Z",
+										"2027-03-17T21:30:00.000Z",
+										"2027-03-18T21:30:00.000Z",
+									],
+									"5:30",
+								)
+								expect(
+									await evaluate<string>('document.querySelector("#automation-local-time").value'),
+								).toBe("17:30")
+								await click("Save")
+								const weekday = await until(async () => {
+									const read = await client.automations.retrieve(id)
+									return read.revision > weekly.revision ? read : undefined
+								}, "the saved weekday schedule")
+								expect(weekday.schedule).toEqual({
+									type: "cron",
+									expression: "30 17 * * 1-5",
+									timezone: "America/New_York",
+								})
+								expect(weekday.upcoming_runs_at).toEqual(weekdays)
+								await click("Edit")
 								await click("On demand")
 								await click("Save")
 								await until(async () => {
 									const read = await client.automations.retrieve(id)
-									return read.schedule === null && read.revision > weekly.revision
+									return read.schedule === null && read.revision > weekday.revision
 										? read
 										: undefined
 								}, "the persisted on-demand trigger")
