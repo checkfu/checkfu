@@ -1010,6 +1010,76 @@ describe("an agent's OpenAPI toolset in a session", () => {
 		},
 	)
 
+	it.each([false, true])(
+		"reports overlapping imported query names without dispatching (Vault: %s)",
+		async (withVault) => {
+			const string = { type: "string" }
+			const { operations } = await Effect.runPromise(
+				importOpenApi({
+					openapi: "3.1.0",
+					info: { title: "Query fixture", version: "1" },
+					paths: {
+						"/search": {
+							get: {
+								operationId: "search",
+								parameters: [
+									{
+										in: "query",
+										name: "filter",
+										schema: { type: "object", additionalProperties: string },
+									},
+									{ in: "query", name: "page", schema: string },
+									{ in: "query", name: "tags", schema: { type: "array", items: string } },
+								],
+								responses: { "200": { description: "ok" } },
+							},
+						},
+					},
+				}),
+			)
+			expect(operations).toHaveLength(1)
+			const received: Array<Request> = []
+			const { call, fetched, vaulted } = session({
+				tools: [toolset({ operations })],
+				...(withVault ? { credential: VAULT_CREDENTIAL } : {}),
+				answer: (request) => {
+					received.push(request)
+					return Response.json({ found: true })
+				},
+			})
+			for (const query of [
+				{ filter: { page: "next" } },
+				{ filter: { page: "next" }, page: "first" },
+			]) {
+				expect(await call("mcp__billing__search", { query })).toMatchObject({
+					isError: true,
+					output: [
+						{
+							type: "text",
+							text: 'The query parameter "filter" uses the field "page" assigned to "page".',
+						},
+					],
+				})
+			}
+			expect(fetched).toEqual([])
+			expect(vaulted).toEqual([])
+			expect(received).toEqual([])
+			expect(
+				await call("mcp__billing__search", {
+					query: { filter: { region: "west & north" }, page: "first", tags: ["a", "b"] },
+				}),
+			).toMatchObject({ isError: false })
+			expect(fetched).toHaveLength(withVault ? 0 : 1)
+			expect(vaulted).toHaveLength(withVault ? 1 : 0)
+			expect(received.map(({ url }) => new URL(url).search)).toEqual([
+				"?region=west%20%26%20north&page=first&tags=a&tags=b",
+			])
+			expect(received[0]?.headers.get("authorization")).toBe(
+				withVault ? `Bearer ${VAULT_TOKEN}` : null,
+			)
+		},
+	)
+
 	it("refuses a call the environment's network rules do not allow", async () => {
 		const { call, fetched } = session({ hosts: ["other.example.com"] })
 		const result = await call("mcp__billing__getInvoice", { path: { id: "inv_1" } })
