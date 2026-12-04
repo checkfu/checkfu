@@ -1,3 +1,4 @@
+import { MAX_FILE_BYTES } from "@checkfu/sdk/Limits"
 import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -18,6 +19,8 @@ const styles = stylex.create({
 		borderColor: color.border,
 		padding: space.lg,
 	},
+	dropTarget: { borderStyle: "dashed" },
+	dragging: { borderStyle: "solid", borderColor: color.primary, backgroundColor: color.accent },
 	row: { display: "flex", flexWrap: "wrap", gap: space.md },
 	hidden: { display: "none" },
 	fileStatus: {
@@ -28,8 +31,18 @@ const styles = stylex.create({
 const Attempt = Schema.Struct({ key: Schema.String, name: Schema.String })
 const UploadError = Schema.Struct({ message: Schema.String, signedOut: Schema.Boolean })
 const FileRef = Schema.instanceOf(File)
+const idle = {
+	attempt: null,
+	pending: false,
+	error: null,
+	dragging: false,
+	multipleDropped: false,
+}
+const chooseHelp = `Choose a file or drop it here. Up to ${MAX_FILE_BYTES / 1024 / 1024} MiB.`
 const Message = UiSchema.TaggedEnum({
 	Picked: { file: FileRef },
+	Dragging: { over: Schema.Boolean },
+	MultipleDropped: {},
 	Retry: {},
 	Cancel: {},
 	Uploaded: { key: Schema.String, id: Schema.String },
@@ -81,13 +94,15 @@ export const WorkspaceFileUpload = Html.component({
 		attempt: Schema.NullOr(Attempt),
 		pending: Schema.Boolean,
 		error: Schema.NullOr(UploadError),
+		dragging: Schema.Boolean,
+		multipleDropped: Schema.Boolean,
 	}),
 	message: Message,
 	events: UploadEvents,
 	restore: false,
 })
 	.make({
-		init: () => ({ attempt: null, pending: false, error: null }),
+		init: () => idle,
 		subscriptions: ({ model }) =>
 			model.attempt === null
 				? []
@@ -110,93 +125,115 @@ export const WorkspaceFileUpload = Html.component({
 					],
 		update: {
 			Picked: ($, { file }) => {
+				if ($.model.pending) {
+					return $.model
+				}
 				const attempt = { key: newIdempotencyKey(), name: file.name }
-				return $.evolve({ attempt, pending: true, error: null })
+				return $.evolve({ ...idle, attempt, pending: true })
 					.emit(UploadEvents.Blocked({ blocked: true }))
 					.run(Upload.make({ attempt, file }))
 			},
+			Dragging: ($, { over }) => $.evolve({ dragging: over && !$.model.pending }),
+			MultipleDropped: ($) => $.evolve({ dragging: false, multipleDropped: true }),
 			Retry: ($) =>
 				$.model.pending || $.model.attempt === null
 					? $.model
-					: $.evolve({ pending: true, error: null }).run(Upload.make({ attempt: $.model.attempt })),
+					: $.evolve({ pending: true, error: null, multipleDropped: false }).run(
+							Upload.make({ attempt: $.model.attempt }),
+						),
 			Cancel: ($) =>
-				$.evolve({ attempt: null, pending: false, error: null })
+				$.evolve(idle)
 					.run(Command.interrupt(Upload))
 					.emit(UploadEvents.Blocked({ blocked: false })),
 			Uploaded: ($, { key, id }) =>
-				$.model.attempt?.key !== key
-					? $.model
-					: $.evolve({ attempt: null, pending: false, error: null }).emit(
-							UploadEvents.Uploaded({ id }),
-						),
+				$.model.attempt?.key !== key ? $.model : $.evolve(idle).emit(UploadEvents.Uploaded({ id })),
 			Failed: ($, { key, error }) =>
 				$.model.attempt?.key === key ? $.evolve({ pending: false, error }) : $.model,
 		},
-		view: (h, { attempt, pending, error }) => {
+		view: (h, { attempt, pending, error, dragging, multipleDropped }) => {
 			const action = h.props === "upload" ? "upload" : "attachment"
-			return h.div.attrs(sx(styles.stack, styles.upload)).children(
-				Field(
-					h,
-					{
-						id: "workspace-upload",
-						...(pending ? { style: styles.hidden } : {}),
-						...(h.props === "upload"
-							? { label: "Upload a file" }
-							: {
-									label: "Attach a file",
-									description: "Uploaded files are mounted read-only under /mnt/session/uploads.",
-								}),
-					},
-					(attrs) => [
-						Input(h)
-							.attrs({ ...attrs, type: "file" })
-							.value("")
-							.disabled(pending)
-							.on("change", ({ files }) =>
-								files[0] === undefined ? Message.Cancel() : Message.Picked({ file: files[0] }),
-							),
-					],
-				),
-				h.p
-					.attrs({ role: "status", ...sx(ui.hint, styles.fileStatus) })
-					.children(
-						attempt === null ? null : pending ? `Uploading ${attempt.name}…` : attempt.name,
+			return h.div
+				.attrs(
+					sx(
+						styles.stack,
+						styles.upload,
+						!pending && styles.dropTarget,
+						dragging && styles.dragging,
 					),
-				attempt === null
-					? null
-					: h.div
-							.attrs(sx(styles.row))
-							.children(
-								pending
-									? null
-									: Button(h, { size: "sm" })
-											.on("click", Message.Retry())
-											.children(`Retry ${action}`),
-								Button(h, { size: "sm", variant: "ghost" })
-									.on("click", Message.Cancel())
-									.children(`Cancel ${action}`),
-							),
-				error === null
-					? null
-					: Callout(
-							h,
-							"error",
-							error.signedOut
-								? [
-										"The file is ready to retry. ",
-										h.a
-											.attrs({
-												href: "/sign-in",
-												target: "_blank",
-												rel: "noopener noreferrer",
-												...sx(ui.underlined),
-											})
-											.children("Sign in (new tab)"),
-										", then return here and select Retry.",
-									]
-								: [error.message],
+				)
+				.dropTarget({ accepts: ["Files"], dropEffect: "copy" })
+				.on("dragenter", Message.Dragging({ over: true }))
+				.on("dragleave", Message.Dragging({ over: false }))
+				.on("drop", ({ files }) => {
+					if (pending || files[0] === undefined) {
+						return undefined
+					}
+					return files.length === 1 ? Message.Picked({ file: files[0] }) : Message.MultipleDropped()
+				})
+				.children(
+					Field(
+						h,
+						{
+							id: "workspace-upload",
+							...(pending ? { style: styles.hidden } : {}),
+							...(h.props === "upload"
+								? { label: "Upload a file", description: chooseHelp }
+								: {
+										label: "Attach a file",
+										description: `${chooseHelp} Files mount read-only under /mnt/session/uploads.`,
+									}),
+						},
+						(attrs) => [
+							Input(h)
+								.attrs({ ...attrs, type: "file" })
+								.value("")
+								.disabled(pending)
+								.on("change", ({ files }) =>
+									files[0] === undefined ? Message.Cancel() : Message.Picked({ file: files[0] }),
+								),
+						],
+					),
+					multipleDropped ? Callout(h, "error", ["Drop one file at a time."]) : null,
+					h.p
+						.attrs({ role: "status", ...sx(ui.hint, styles.fileStatus) })
+						.children(
+							attempt === null ? null : pending ? `Uploading ${attempt.name}…` : attempt.name,
 						),
-			)
+					attempt === null
+						? null
+						: h.div
+								.attrs(sx(styles.row))
+								.children(
+									pending
+										? null
+										: Button(h, { size: "sm" })
+												.on("click", Message.Retry())
+												.children(`Retry ${action}`),
+									Button(h, { size: "sm", variant: "ghost" })
+										.on("click", Message.Cancel())
+										.children(`Cancel ${action}`),
+								),
+					error === null
+						? null
+						: Callout(
+								h,
+								"error",
+								error.signedOut
+									? [
+											"The file is ready to retry. ",
+											h.a
+												.attrs({
+													href: "/sign-in",
+													target: "_blank",
+													rel: "noopener noreferrer",
+													...sx(ui.underlined),
+												})
+												.children("Sign in (new tab)"),
+											", then return here and select Retry.",
+										]
+									: [error.message],
+							),
+				)
 		},
 	})
 	.pipe(Component.provide(Upload.layer))

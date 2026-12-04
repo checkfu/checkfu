@@ -419,7 +419,7 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
-	"recovers a lost File upload through sign-in and mounts the original File in a Session",
+	"drops one File, recovers its lost reply through sign-in, and mounts the original File in a Session",
 	{ timeout: 60_000, tags: ["acceptance", "browser-file-library-upload"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to run the Files library upload.")
@@ -428,7 +428,8 @@ it.skipIf(!required && !chrome)(
 			const filename = `reading-room-${"catalog-index-revision-".repeat(5)}notes.txt`
 			const bytes = Buffer.from("Reading group · Thursday\nBring two questions.\n")
 			const path = join(directory, filename)
-			await writeFile(path, bytes)
+			const otherPath = join(directory, "additional-notes.txt")
+			await Promise.all([writeFile(path, bytes), writeFile(otherPath, "A second file.")])
 			await Effect.runPromise(
 				Effect.scoped(
 					Effect.gen(function* () {
@@ -495,20 +496,22 @@ it.skipIf(!required && !chrome)(
 										await send("Page.navigate", { url: origin + "/files" })
 										await enterDashboardKey({ evaluate, send }, TEST_API_KEY)
 										await click("Sign in")
-										const selector = await until(
-											() =>
-												evaluate<string | null>(
-													`document.querySelector('[aria-label="Upload file"] input[type="file"]')?.id ?? null`,
-												),
-											"the Files library upload control",
-										)
-										const document = await send("DOM.getDocument")
-										assert.ok(document?.root)
-										const control = await send("DOM.querySelector", {
-											nodeId: document.root.nodeId,
-											selector: "#" + selector,
-										})
-										assert.ok(control?.nodeId)
+										const dropFiles = async (files: ReadonlyArray<string>) => {
+											const point = await until(
+												() =>
+													evaluate<{ x: number; y: number } | null>(`(() => {
+													const upload = document.querySelector('[aria-label="Upload file"] > div')
+													if (!upload) return null
+													const { left, top } = upload.getBoundingClientRect()
+													return { x: left + 16, y: top + 8 }
+												})()`),
+												"the Files library upload target",
+											)
+											const drag = { ...point, data: { items: [], files, dragOperationsMask: 1 } }
+											await send("Input.dispatchDragEvent", { ...drag, type: "dragEnter" })
+											await send("Input.dispatchDragEvent", { ...drag, type: "dragOver" })
+											await send("Input.dispatchDragEvent", { ...drag, type: "drop" })
+										}
 										const uploadState = () =>
 											evaluate<{
 												status: string | null
@@ -528,11 +531,20 @@ it.skipIf(!required && !chrome)(
 												}
 											})()`)
 										try {
-											await send("DOM.setFileInputFiles", { nodeId: control.nodeId, files: [path] })
+											await dropFiles([path, otherPath])
+											await until(
+												() =>
+													evaluate<boolean>(`document.querySelector('[aria-label="Upload file"] [role="alert"]')
+													?.textContent.includes("Drop one file at a time.") === true`),
+												"the explanation when dropping more than one File",
+											)
+											expect(uploads).toHaveLength(0)
+											await dropFiles([path])
 											await until(
 												() => uploads.length === 1,
 												"the committed upload with its reply held",
 											)
+											await dropFiles([otherPath])
 											expect(await uploadState()).toEqual({
 												status: `Uploading ${filename}…`,
 												pickerVisible: false,
@@ -605,6 +617,9 @@ it.skipIf(!required && !chrome)(
 											[saved.id],
 										)
 										expect(Buffer.from(await owner.files.content(saved.id))).toEqual(bytes)
+										expect(
+											(await owner.files.list({ filename: "additional-notes.txt" })).data,
+										).toEqual([])
 										const rowLink = `[...document.querySelectorAll('table tbody a')].find(
 											link => new URL(link.href).searchParams.get('file') === ${JSON.stringify(saved.id)})`
 										const layout = await until(
