@@ -892,6 +892,294 @@ describe("importOpenApi", () => {
 		}),
 	)
 
+	it.effect("compiles directional required fields consistently for OpenAPI 3.0", () =>
+		Effect.gen(function* () {
+			const component = (name: string) => ({ $ref: `#/components/schemas/${name}` })
+			const example = { required: ["id"], properties: { id: { readOnly: true } } }
+			const note = {
+				type: "object",
+				required: ["id", "name", "draft"],
+				example,
+				properties: {
+					id: { allOf: [component("ServerId"), { maxLength: 30 }] },
+					name: { type: "string", minLength: 1 },
+					draft: { type: "string", writeOnly: true },
+				},
+			}
+			const nested = { type: "array", items: note }
+			const json = (schema: Schema.JsonObject) => ({ "application/json": { schema } })
+			const response = (schema: Schema.JsonObject) => ({
+				"200": { description: "Saved note", content: json(schema) },
+			})
+			const bodyOperation = (operationId: string, schema: Schema.JsonObject) => ({
+				post: {
+					operationId,
+					requestBody: { required: true, content: json(schema) },
+					responses: response(schema),
+				},
+			})
+			const paths = {
+				"/notes": bodyOperation("createNote", component("Note")),
+				"/batches": bodyOperation("createBatch", nested),
+				"/search": {
+					get: {
+						operationId: "searchNotes",
+						parameters: [
+							{ name: "note", in: "query", required: true, content: json(component("Note")) },
+						],
+						responses: response(component("Note")),
+					},
+				},
+			}
+			const components = {
+				schemas: {
+					Note: note,
+					ServerId: component("Key"),
+					Key: { $ref: "#/x-tool-types/Key" },
+				},
+			}
+			const request = { name: "Draft note", draft: "private drafting text" }
+			const returned = { id: "note_1", name: "Draft note" }
+			const complete = { ...request, ...returned }
+			for (const [version, expected] of [
+				["3.0.3", true],
+				["3.1.0", false],
+			] as const) {
+				for (const ordered of [paths, Object.fromEntries(Object.entries(paths).reverse())]) {
+					const source = {
+						...document(ordered, components, version),
+						"x-tool-types": { Key: { type: "string", readOnly: true } },
+					}
+					const before = JSON.stringify(source)
+					const { operations, skipped } = yield* importOpenApi(source)
+					expect(skipped).toEqual([])
+					expect(operations).toHaveLength(3)
+					for (const operation of operations) {
+						const submitted = (value: Schema.JsonObject) =>
+							operation.name === "searchNotes"
+								? { query: { note: value } }
+								: { body: operation.name === "createBatch" ? [value] : value }
+						const result = (value: Schema.JsonObject) =>
+							operation.name === "createBatch" ? [value] : value
+						assert.ok(operation.output_schema)
+						const input = compile(operation.input_schema)
+						const output = compile(operation.output_schema)
+						if (operation.name === "createNote") {
+							expect(operation.output_schema).toMatchObject({
+								$defs: { Note: { examples: [example] } },
+							})
+						}
+						expect(input.check(submitted(request)), operation.name).toBe(expected)
+						expect(output.check(result(returned)), operation.name).toBe(expected)
+						expect(input.check(submitted(complete))).toBe(true)
+						expect(output.check(result(complete))).toBe(true)
+						expect(input.check(submitted({ id: "note_1", name: "Draft note" }))).toBe(false)
+						expect(input.check(submitted({ id: "note_1", draft: "private" }))).toBe(false)
+						expect(output.check(result({ name: "Draft note", draft: "private" }))).toBe(false)
+						expect(output.check(result({ id: "note_1", draft: "private" }))).toBe(false)
+						expect(input.check(submitted({ ...complete, id: 1 }))).toBe(false)
+						expect(output.check(result({ ...complete, draft: 1 }))).toBe(false)
+					}
+					expect(JSON.stringify(source)).toBe(before)
+				}
+			}
+		}),
+	)
+
+	it.effect("keeps directional requiredness local to each composed schema use", () =>
+		Effect.gen(function* () {
+			const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` })
+			const readOnly = { type: "string", readOnly: true }
+			const readId = { type: "object", properties: { id: readOnly } }
+			const withRequiredId = (id: Schema.JsonObject) => ({
+				type: "object",
+				properties: { id },
+				required: ["id"],
+			})
+			const schema = {
+				type: "object",
+				properties: {
+					composed: { allOf: [ref("Required"), ref("ReadProperties")] },
+					standalone: ref("Required"),
+					positive: ref("ReadRequired"),
+					negative: { not: ref("ReadRequired") },
+					conflict: { allOf: [ref("ReadRequired"), ref("WriteProperties")] },
+					nullable: withRequiredId({ nullable: true, allOf: [ref("Id")] }),
+					alternative: withRequiredId({ anyOf: [ref("Id"), { type: "number" }] }),
+					parentReadOnly: {
+						properties: { id: readOnly },
+						anyOf: [{ required: ["id"] }, { required: ["other"] }],
+					},
+					parentWriteOnly: {
+						properties: { id: { type: "string", writeOnly: true } },
+						anyOf: [withRequiredId(readOnly), { required: ["other"] }],
+					},
+					exclusive: { oneOf: [ref("ReadRequired"), { required: ["other"] }] },
+				},
+			}
+			const { operations } = yield* importOpenApi(
+				document(
+					{
+						"/notes": {
+							post: {
+								responses: OK,
+								requestBody: { required: true, content: { "application/json": { schema } } },
+							},
+						},
+					},
+					{
+						schemas: {
+							Id: readOnly,
+							Required: { type: "object", required: ["id"] },
+							ReadProperties: readId,
+							ReadRequired: { ...readId, required: ["id"] },
+							WriteProperties: {
+								type: "object",
+								properties: { id: { type: "string", writeOnly: true } },
+							},
+						},
+					},
+					"3.0.3",
+				),
+			)
+			const [operation] = operations
+			assert.ok(operation)
+			const input = compile(operation.input_schema)
+			for (const [body, expected] of [
+				[{ composed: {} }, true],
+				[{ composed: { id: 7 } }, false],
+				[{ standalone: {} }, false],
+				[{ standalone: { id: "n1" } }, true],
+				[{ positive: {} }, true],
+				[{ negative: {} }, true],
+				[{ negative: { id: "n1" } }, false],
+				[{ conflict: {} }, false],
+				[{ nullable: {} }, true],
+				[{ nullable: { id: null } }, true],
+				[{ nullable: { id: 7 } }, false],
+				[{ alternative: {} }, false],
+				[{ parentReadOnly: {} }, true],
+				[{ parentWriteOnly: {} }, false],
+				[{ parentWriteOnly: { id: "n1" } }, true],
+				[{ exclusive: { other: "other" } }, true],
+				[{ exclusive: {} }, false],
+			] as const) {
+				expect(input.check({ body }), JSON.stringify(body)).toBe(expected)
+			}
+		}),
+	)
+
+	it.effect(
+		"keeps unchanged directional required reference targets within the definition budget",
+		() =>
+			Effect.gen(function* () {
+				const untouched = {
+					type: "object",
+					required: ["value"],
+					properties: { value: { type: "string" } },
+				}
+				const ref = { $ref: "#/components/schemas/Holder/properties/value" }
+				const negative = { $ref: "#/components/schemas/Holder" }
+				for (const input of [
+					{ properties: { id: { type: "string", readOnly: true }, nested: ref } },
+					{ properties: { id: { type: "string", readOnly: true } }, not: negative },
+				]) {
+					const { operations } = yield* importOpenApi(
+						document(
+							{
+								"/notes": {
+									post: {
+										responses: OK,
+										requestBody: {
+											required: true,
+											content: { "application/json": { schema: { type: "object", ...input } } },
+										},
+									},
+								},
+							},
+							{ schemas: { Holder: { type: "object", properties: { value: untouched } } } },
+							"3.0.3",
+						),
+						undefined,
+						{ maxDefinitionsPerTool: 1 },
+					)
+					expect(Object.keys(operations[0]?.input_schema["$defs"] ?? {})).toEqual(["Holder"])
+				}
+			}),
+	)
+
+	it.effect("reuses shared definitions when directional required rules are equivalent", () =>
+		Effect.gen(function* () {
+			const required = { type: "object", required: ["id"], properties: { id: { type: "string" } } }
+			const names = Array.from({ length: 33 }, (_, index) => `Rule${index}`)
+			const allOf = names.map((name) => ({ $ref: `#/components/schemas/${name}` }))
+			const schema = {
+				type: "object",
+				properties: {
+					marker: { type: "string", readOnly: true },
+					ordinary: { allOf },
+					writeOnly: { allOf, properties: { id: { type: "string", writeOnly: true } } },
+				},
+			}
+			const { operations } = yield* importOpenApi(
+				document(
+					{
+						"/notes": {
+							post: {
+								responses: OK,
+								requestBody: { required: true, content: { "application/json": { schema } } },
+							},
+						},
+					},
+					{ schemas: Object.fromEntries(names.map((name) => [name, required])) },
+					"3.0.3",
+				),
+			)
+			const [operation] = operations
+			assert.ok(operation)
+			expect(Object.keys(operation.input_schema["$defs"] ?? {}).sort()).toEqual(names.sort())
+			const check = compile(operation.input_schema)
+			expect(check.check({ body: { ordinary: {}, writeOnly: {} } })).toBe(false)
+			expect(check.check({ body: { ordinary: { id: "one" }, writeOnly: { id: "two" } } })).toBe(
+				true,
+			)
+		}),
+	)
+
+	it.effect("counts a replaced directional definition once in the compiled length", () =>
+		Effect.gen(function* () {
+			const schema = {
+				allOf: [
+					{ $ref: "#/components/schemas/Required" },
+					{ properties: { id: { type: "string", readOnly: true } } },
+				],
+			}
+			const { operations } = yield* importOpenApi(
+				document(
+					{
+						"/notes": {
+							post: {
+								responses: OK,
+								requestBody: { required: true, content: { "application/json": { schema } } },
+							},
+						},
+					},
+					{
+						schemas: {
+							Required: { type: "object", required: ["id"], example: { id: "x".repeat(110_000) } },
+						},
+					},
+					"3.0.3",
+				),
+			)
+			const [operation] = operations
+			assert.ok(operation)
+			expect(Object.keys(operation.input_schema["$defs"] ?? {})).toHaveLength(1)
+			expect(JSON.stringify(operation.input_schema).length).toBeLessThan(120_000)
+			expect(compile(operation.input_schema).check({ body: {} })).toBe(true)
+		}),
+	)
+
 	it.effect("validates reusable same-document schema pointers in both supported dialects", () =>
 		Effect.gen(function* () {
 			const schema = { type: "number", minimum: 5 }
