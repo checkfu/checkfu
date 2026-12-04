@@ -10,6 +10,7 @@ import type { FetchResult } from "@checkfu/sdk/fetch"
 import type { ModelRequestUsage } from "@checkfu/sdk/ModelUsageLedger"
 import type {
 	AutomationRunQueued,
+	AutomationRunResource,
 	CreateAgentBody,
 	CreateAutomationBody,
 	CreateSessionBody,
@@ -315,6 +316,13 @@ export const installCodingClients = async () => {
 									["automations", "run-with-input", "--automation-id", id],
 									{ input: delivery },
 								),
+					retrieveWorkflow: (id: string) =>
+						cli<typeof AutomationRunResource.Encoded>([
+							"automation-runs",
+							"retrieve",
+							"--automation-run-id",
+							id,
+						]),
 					replayWorkflow: (surface: "cli" | "sdk", id: string, start: string, key: string) =>
 						surface === "sdk"
 							? sdk<typeof AutomationRunQueued.Encoded>("replayWorkflow", { id, start, key })

@@ -665,11 +665,27 @@ describe("independent MCP SDK interoperability", () => {
 						const replay = decodeQueuedRun(await callOk(client, rerun))
 						expect(replay.id).not.toBe(settled.id)
 						expect(await callOk(client, rerun)).toEqual(replay)
-						expect(await inspector.automationRuns.retrieve(replay.id)).toMatchObject({
+						const replayed = {
 							status: "started",
 							rerun_of: settled.id,
 							session_id: replay.session_id,
-						})
+							steps: [
+								{
+									node: "agent",
+									agent: { id: agent.id, version: 1 },
+									session_id: replay.session_id,
+								},
+							],
+						}
+						expect(await inspector.automationRuns.retrieve(replay.id)).toMatchObject(replayed)
+						expect(
+							decodeRun(
+								await callOk(client, {
+									name: "automationRuns_retrieve",
+									arguments: { path: { automation_run_id: replay.id } },
+								}),
+							),
+						).toMatchObject(replayed)
 					} finally {
 						await inspector.close()
 						await client.close()

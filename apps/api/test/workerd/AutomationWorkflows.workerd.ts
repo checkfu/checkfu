@@ -257,21 +257,23 @@ describe("automation workflows through native Workers", () => {
 								},
 							})
 							const opened = await client.runWorkflow("cli", authored.id, {})
+							const recordedAgent = {
+								node: "agent",
+								agent: { id: authored.nodeAgentId, version: 1 },
+								session_id: opened.session_id,
+							}
 							await expect
 								.poll(() => run(opened.id), { timeout: 30_000 })
 								.toMatchObject({
 									status: 200,
 									body: {
 										status: "started",
-										steps: [
-											{
-												node: "agent",
-												agent: { id: authored.nodeAgentId, version: 1 },
-												session_id: opened.session_id,
-											},
-										],
+										steps: [recordedAgent],
 									},
 								})
+							expect(await client.retrieveWorkflow(opened.id)).toMatchObject({
+								steps: [recordedAgent],
+							})
 						}
 					} finally {
 						await mcp?.close()
