@@ -300,6 +300,14 @@ export async function scheduledAutomationJourney({
 			)
 			await driver.openRun?.(automationId, run.session_id, "Scheduled for", "echo:scheduled-review")
 			const events = await listAllEvents(run.session_id)
+			const end = events.find((event) => event.type === "session.status_idle" && event.turn === 1)
+			expect(end?.stop_reason).toMatchObject({ type: "end_turn" })
+			const completed = await owner.automations.runs.retrieve(automationId, run.run)
+			expect(completed.first_turn).toMatchObject({
+				status: "completed",
+				stop_reason: "end_turn",
+				event_seq: end?.seq,
+			})
 			const reply = events.filter((event) => event.type === "agent.message").at(-1)
 				?.content?.[0]?.text
 			expect(reply).toContain("export const answer = 42")
@@ -342,7 +350,7 @@ export async function scheduledAutomationJourney({
 				trigger: { type: "manual" },
 				session_id: queued.session_id,
 			})
-			expect(await owner.automations.runs.retrieve(automationId, run.run)).toEqual(run)
+			expect(await owner.automations.runs.retrieve(automationId, run.run)).toEqual(completed)
 			expect((await owner.automations.runs.list(automationId)).data).toHaveLength(2)
 			const laterSession = await owner.sessions.retrieve(queued.session_id)
 			expect(laterSession.agent).toEqual(session.agent)

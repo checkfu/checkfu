@@ -1,0 +1,7 @@
+{
+	"before": "f53d1ac790e3423e142558436d68e456d2d841a017579a3c6bac355f105afa16",
+	"after": "d1dd3b194978c28c88a2e6b354b5ae698fd19470873d13f4a76f2fc9aceb9a90",
+	"change": "Add the original task status and event sequence to recorded Automation run reads. The existing status reports Session opening. The optional first_turn reports the latest recorded state of turn one and remains stable after later Session turns or archival.",
+	"compatibility": "The existing start status, error, run receipt, filters, and webhook payloads retain their meaning. The additive outcome uses the existing Session journal and requires no persisted state change.",
+	"evidence": "The HTTP journey compares the outcome sequence with an independently read Session stream through both run lookup and both listing routes before and after a later successful turn and archive. Native Chrome journeys check pausing and resuming, a successful run followed by a failed turn, and a failed run followed by a successful turn. They verify the original failure link focuses turn one and that a later successful turn preserves the original unconfirmed-write warning. The dashboard and API checks use a scripted model."
+}

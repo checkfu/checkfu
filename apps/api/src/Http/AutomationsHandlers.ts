@@ -41,7 +41,10 @@ import {
 } from "@checkfu/domain/Session/AdmitSession.command"
 import { AgentId } from "@checkfu/domain/Agent/Agent.id"
 import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
+import { Session } from "@checkfu/domain/Session/Session.aggregate"
+import type { SessionId } from "@checkfu/domain/Session/Session.id"
 import { MAX_MESSAGE_TEXT_LENGTH, MessageText } from "@checkfu/domain/Session/SessionTypes"
+import { SessionView } from "@checkfu/domain/Session/SessionView.view"
 import {
 	AutomationSessionInputs,
 	NO_SESSION_INPUTS,
@@ -65,6 +68,7 @@ import * as Schedule from "effect/Schedule"
 import { CheckfuApi } from "./Api.ts"
 import type {
 	Automation as AutomationResource,
+	AutomationRunFirstTurn,
 	CreateAutomationBody,
 	UpdateAutomationBody,
 } from "./Api.ts"
@@ -276,6 +280,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		const guardedArchive = yield* ArchiveAutomationIfCurrentDecision
 		const automationViews = yield* AutomationView
 		const automationRuns = yield* AutomationRunView
+		const sessions = yield* SessionView
 		const list = yield* makeLister
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
@@ -316,6 +321,63 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				return state
 			})
 
+		const firstTurn = Effect.fnUntraced(function* (id: SessionId) {
+			const {
+				entries: [latest],
+			} = yield* sessions.list(Session.ref(id), {
+				order: "desc",
+				take: 1,
+				where: {
+					OR: [
+						{ _tag: "session.status_running", turn: 1 },
+						{ _tag: "session.status_idle", turn: 1 },
+						{ _tag: "session.status_terminated", running_turn: 1 },
+					],
+				},
+			})
+			if (latest === undefined) {
+				return undefined
+			}
+			const { event, envelope } = latest
+			const source = { event_seq: envelope.seq, updated_at: envelope.at }
+			switch (event._tag) {
+				case "session.status_running":
+					return {
+						...source,
+						status: "running",
+						stop_reason: null,
+					} satisfies AutomationRunFirstTurn
+				case "session.status_terminated":
+					return {
+						...source,
+						status: "terminated",
+						stop_reason: null,
+					} satisfies AutomationRunFirstTurn
+				case "session.status_idle": {
+					const stop_reason =
+						event.interrupted_by_user === true ? "interrupted" : event.stop_reason.type
+					const status =
+						stop_reason === "end_turn"
+							? "completed"
+							: stop_reason === "interrupted" || stop_reason === "requires_action"
+								? stop_reason
+								: "failed"
+					return { ...source, status, stop_reason } satisfies AutomationRunFirstTurn
+				}
+				default:
+					return undefined
+			}
+		})
+
+		const runResource = Effect.fnUntraced(function* (
+			id: AutomationId,
+			entry: Parameters<typeof automationRunResource>[1],
+		) {
+			const run = automationRunResource(id, entry)
+			const first_turn = run.session_id === null ? undefined : yield* firstTurn(run.session_id)
+			return first_turn === undefined ? run : { ...run, first_turn }
+		})
+
 		const findRun = (id: AutomationId, run: number) =>
 			Effect.gen(function* () {
 				const page = yield* automationRuns.list(Automation.ref(id), { after: run - 1, take: 1 })
@@ -323,7 +385,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				if (entry === undefined || entry.event.run !== run) {
 					return yield* reject(404, `Run ${run} of automation ${id} not found.`)
 				}
-				return automationRunResource(id, entry)
+				return yield* runResource(id, entry)
 			})
 
 		const waitForRun = Effect.fnUntraced(function* (id: AutomationId, run: number) {
@@ -672,10 +734,10 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						take: query.limit ?? 50,
 						order: query.order ?? "asc",
 					})
-					return listPage(
-						page.entries.map((entry) => automationRunResource(id, entry)),
-						page.cursor,
-					)
+					const runs = yield* Effect.forEach(page.entries, (entry) => runResource(id, entry), {
+						concurrency: 8,
+					})
+					return listPage(runs, page.cursor)
 				}).pipe(handled),
 			)
 			.handle("getRun", ({ params }) =>

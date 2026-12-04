@@ -20,6 +20,7 @@ import {
 } from "../api.ts"
 import { settled } from "../mutation-receipt.ts"
 import { firingLabel, messageOf, readSchedulePreset } from "../automation-labels.ts"
+import { runResult } from "../automation-run-label.ts"
 import {
 	automationPath,
 	automationRunPath,
@@ -567,7 +568,7 @@ export const Automation = Html.component({
 					h.div.attrs(sx(styles.row)).children(
 						h.h2.attrs(sx(styles.panelTitle, ui.fill)).children("Run history"),
 						Select(h, { style: styles.runFilter })
-							.attr("aria-label", "Run status")
+							.attr("aria-label", "Filter by Session start")
 							.value(filter)
 							.on("change", ({ value }) =>
 								Message.FilterRuns({ filter: Schema.decodeUnknownSync(RunHistoryFilter)(value) }),
@@ -615,9 +616,11 @@ export const Automation = Html.component({
 									},
 									{
 										key: "status",
-										heading: "Status",
-										cell: ({ status }) =>
-											Chip(h, capitalize(status), status === "failed" ? "red" : "green"),
+										heading: "Result",
+										cell: (run) => {
+											const [label, color] = runResult(run)
+											return Chip(h, label, color)
+										},
 									},
 									{
 										key: "session",

@@ -2,7 +2,11 @@ import assert from "node:assert/strict"
 import { expect, it } from "vitest"
 import { startFakeMcpServer } from "../../api/test/workerd/FakeMcpServer.ts"
 import { mcpToolDiscoveryJourney } from "../../api/test/workerd/McpToolDiscoveryJourney.ts"
-import { piSessionHelpers, startPiSessionStack } from "../../api/test/workerd/PiSessionStack.ts"
+import {
+	piSessionHelpers,
+	PI_WORKER_STARTUP_TIMEOUT_MS,
+	startPiSessionStack,
+} from "../../api/test/workerd/PiSessionStack.ts"
 import type { StaticMcpConnection } from "../../api/test/workerd/StaticMcpRevocationJourney.ts"
 import { withStaticMcpConnection } from "../../api/test/workerd/StaticMcpRevocationJourney.ts"
 import { withStaticMcpServer } from "../../api/test/workerd/StaticMcpFixture.ts"
@@ -318,7 +322,10 @@ it.skipIf(!required && !chrome)(
 
 it.skipIf(!required && !chrome)(
 	"shows an unconfirmed tool write in the Automation run and Session transcript",
-	{ timeout: 240_000, tags: ["acceptance", "unconfirmed-mcp-outcomes-ui"] },
+	{
+		timeout: PI_WORKER_STARTUP_TIMEOUT_MS + 240_000,
+		tags: ["acceptance", "unconfirmed-mcp-outcomes-ui"],
+	},
 	async ({ task, signal }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the native browser tool outcome journey")
 		const logs: Array<string> = []
@@ -327,6 +334,9 @@ it.skipIf(!required && !chrome)(
 		const issue = "Check the delivery address"
 		const issues: Array<string> = []
 		const releaseReply = Promise.withResolvers<void>()
+		const releaseFollowUp = Promise.withResolvers<string>()
+		const followUp = "Read the delivery notes without making changes."
+		const followUpReply = "The delivery notes are available."
 		const upstream = await startFakeMcpServer([token], {
 			modern: true,
 			createIssue: async (title) => {
@@ -338,7 +348,10 @@ it.skipIf(!required && !chrome)(
 		})
 		try {
 			await withNativeDashboard(chrome, signal, logs, async (stack, page) => {
-				stack.fakeOpenAI.setHandler(({ toolOutputs }) => {
+				stack.fakeOpenAI.setHandler(({ toolOutputs, lastUserText }) => {
+					if (lastUserText === followUp) {
+						return { kind: "hold", release: releaseFollowUp.promise }
+					}
 					if (toolOutputs.length >= 2) {
 						return { kind: "reply", text: "The delivery issue needs verification." }
 					}
@@ -395,8 +408,9 @@ it.skipIf(!required && !chrome)(
 				)
 				await page.signIn(`/automations/${automation.id}`)
 				await page.click("Run now")
+				const runPath = `/v1/automations/${automation.id}/runs/1`
 				const run = await api.pollResourceReady<{ readonly session_id: string }>(
-					`/v1/automations/${automation.id}/runs/1`,
+					runPath,
 					(row) => typeof row.session_id === "string",
 					45_000,
 					signal,
@@ -434,6 +448,32 @@ it.skipIf(!required && !chrome)(
 				])
 
 				await page.shows('[aria-label="Run details"]', "Check the provider before rerunning.")
+				await page.shows('[aria-label="Automation result"]', "Completed")
+				const firstCompletion = events.find(
+					(event) =>
+						event.type === "session.status_idle" &&
+						event.turn === 1 &&
+						event.stop_reason?.type === "end_turn",
+				)
+				assert.ok(firstCompletion)
+				const { first_turn: firstTask } = await api.pollResourceReady<{
+					readonly first_turn?: { readonly status: string; readonly event_seq: number }
+				}>(runPath, (row) => row.first_turn?.status === "completed", 20_000, signal)
+				expect(firstTask).toMatchObject({ status: "completed", event_seq: firstCompletion.seq })
+				const [reply] = await Promise.all([
+					api.replyAfterTurn(run.session_id, followUp, 2),
+					page.shows('[aria-label="Session status"]', "Running").finally(() => {
+						releaseFollowUp.resolve(followUpReply)
+					}),
+				])
+				expect(reply).toBe(followUpReply)
+				await page.shows('[aria-label="Session status"]', "Idle")
+				expect((await api.apiJson(runPath)).body).toMatchObject({ first_turn: firstTask })
+				expect(issues).toEqual([issue])
+				await page.shows('[aria-label="Automation result"]', "Completed")
+				await page.shows('[aria-label="Run details"]', "Check the provider before rerunning.")
+				await page.open(`/automations/${automation.id}/runs/1`)
+				await page.shows('[aria-label="Run details"]', "Check the provider before rerunning.")
 				await page.click("Open session", "main a")
 				const transcript = '[aria-label="Session transcript"]'
 				await page.shows(`${transcript} summary`, "Outcome unconfirmed")
@@ -442,6 +482,7 @@ it.skipIf(!required && !chrome)(
 			})
 		} finally {
 			releaseReply.resolve()
+			releaseFollowUp.resolve(followUpReply)
 			await upstream.close()
 		}
 	},

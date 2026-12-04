@@ -38920,7 +38920,8 @@
 													},
 													"status": {
 														"type": "string",
-														"enum": ["started", "failed"]
+														"enum": ["started", "failed"],
+														"description": "Whether the run opened its Session."
 													},
 													"trigger": {
 														"anyOf": [
@@ -38996,6 +38997,52 @@
 																"type": "null"
 															}
 														]
+													},
+													"first_turn": {
+														"type": "object",
+														"properties": {
+															"status": {
+																"type": "string",
+																"enum": [
+																	"running",
+																	"requires_action",
+																	"completed",
+																	"failed",
+																	"interrupted",
+																	"terminated"
+																]
+															},
+															"stop_reason": {
+																"anyOf": [
+																	{
+																		"type": "string",
+																		"enum": [
+																			"end_turn",
+																			"interrupted",
+																			"retries_exhausted",
+																			"budget_reached",
+																			"budget_unavailable",
+																			"refusal",
+																			"requires_action"
+																		]
+																	},
+																	{
+																		"type": "null"
+																	}
+																]
+															},
+															"event_seq": {
+																"type": "integer",
+																"minimum": 1,
+																"maximum": 9007199254740991
+															},
+															"updated_at": {
+																"type": "string"
+															}
+														},
+														"required": ["status", "stop_reason", "event_seq", "updated_at"],
+														"additionalProperties": false,
+														"description": "Latest recorded state of the run's original task. Later Session turns do not change it."
 													},
 													"created_at": {
 														"type": "string"
@@ -39457,7 +39504,8 @@
 										},
 										"status": {
 											"type": "string",
-											"enum": ["started", "failed"]
+											"enum": ["started", "failed"],
+											"description": "Whether the run opened its Session."
 										},
 										"trigger": {
 											"anyOf": [
@@ -39533,6 +39581,52 @@
 													"type": "null"
 												}
 											]
+										},
+										"first_turn": {
+											"type": "object",
+											"properties": {
+												"status": {
+													"type": "string",
+													"enum": [
+														"running",
+														"requires_action",
+														"completed",
+														"failed",
+														"interrupted",
+														"terminated"
+													]
+												},
+												"stop_reason": {
+													"anyOf": [
+														{
+															"type": "string",
+															"enum": [
+																"end_turn",
+																"interrupted",
+																"retries_exhausted",
+																"budget_reached",
+																"budget_unavailable",
+																"refusal",
+																"requires_action"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"event_seq": {
+													"type": "integer",
+													"minimum": 1,
+													"maximum": 9007199254740991
+												},
+												"updated_at": {
+													"type": "string"
+												}
+											},
+											"required": ["status", "stop_reason", "event_seq", "updated_at"],
+											"additionalProperties": false,
+											"description": "Latest recorded state of the run's original task. Later Session turns do not change it."
 										},
 										"created_at": {
 											"type": "string"
@@ -39958,7 +40052,8 @@
 										},
 										"status": {
 											"type": "string",
-											"enum": ["started", "failed"]
+											"enum": ["started", "failed"],
+											"description": "Whether the run opened its Session."
 										},
 										"trigger": {
 											"anyOf": [
@@ -40034,6 +40129,52 @@
 													"type": "null"
 												}
 											]
+										},
+										"first_turn": {
+											"type": "object",
+											"properties": {
+												"status": {
+													"type": "string",
+													"enum": [
+														"running",
+														"requires_action",
+														"completed",
+														"failed",
+														"interrupted",
+														"terminated"
+													]
+												},
+												"stop_reason": {
+													"anyOf": [
+														{
+															"type": "string",
+															"enum": [
+																"end_turn",
+																"interrupted",
+																"retries_exhausted",
+																"budget_reached",
+																"budget_unavailable",
+																"refusal",
+																"requires_action"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"event_seq": {
+													"type": "integer",
+													"minimum": 1,
+													"maximum": 9007199254740991
+												},
+												"updated_at": {
+													"type": "string"
+												}
+											},
+											"required": ["status", "stop_reason", "event_seq", "updated_at"],
+											"additionalProperties": false,
+											"description": "Latest recorded state of the run's original task. Later Session turns do not change it."
 										},
 										"created_at": {
 											"type": "string"
@@ -40544,7 +40685,8 @@
 													},
 													"status": {
 														"type": "string",
-														"enum": ["started", "failed"]
+														"enum": ["started", "failed"],
+														"description": "Whether the run opened its Session."
 													},
 													"trigger": {
 														"anyOf": [
@@ -40620,6 +40762,52 @@
 																"type": "null"
 															}
 														]
+													},
+													"first_turn": {
+														"type": "object",
+														"properties": {
+															"status": {
+																"type": "string",
+																"enum": [
+																	"running",
+																	"requires_action",
+																	"completed",
+																	"failed",
+																	"interrupted",
+																	"terminated"
+																]
+															},
+															"stop_reason": {
+																"anyOf": [
+																	{
+																		"type": "string",
+																		"enum": [
+																			"end_turn",
+																			"interrupted",
+																			"retries_exhausted",
+																			"budget_reached",
+																			"budget_unavailable",
+																			"refusal",
+																			"requires_action"
+																		]
+																	},
+																	{
+																		"type": "null"
+																	}
+																]
+															},
+															"event_seq": {
+																"type": "integer",
+																"minimum": 1,
+																"maximum": 9007199254740991
+															},
+															"updated_at": {
+																"type": "string"
+															}
+														},
+														"required": ["status", "stop_reason", "event_seq", "updated_at"],
+														"additionalProperties": false,
+														"description": "Latest recorded state of the run's original task. Later Session turns do not change it."
 													},
 													"created_at": {
 														"type": "string"

@@ -9,6 +9,27 @@ import { CollectionError, collectionError } from "./Collection.ts"
 const Id = Schema.Struct({ id: Schema.String })
 const RunScope = Schema.optionalKey(Schema.String)
 const RunHistory = Schema.Struct({ ...Id.fields, filter: RunHistoryFilter })
+const FirstTurnLabel = Schema.Struct({
+	status: Schema.Literals([
+		"running",
+		"requires_action",
+		"completed",
+		"failed",
+		"interrupted",
+		"terminated",
+	]),
+	stop_reason: Schema.NullOr(
+		Schema.Literals([
+			"end_turn",
+			"interrupted",
+			"retries_exhausted",
+			"budget_reached",
+			"budget_unavailable",
+			"refusal",
+			"requires_action",
+		]),
+	),
+})
 const Run = Schema.Struct({
 	run: Schema.Finite,
 	status: Schema.Literals(["started", "failed"]),
@@ -18,6 +39,7 @@ const Run = Schema.Struct({
 	]),
 	session_id: Schema.NullOr(Schema.String),
 	error: Schema.NullOr(Schema.Struct({ type: Schema.String, message: Schema.String })),
+	first_turn: Schema.optionalKey(FirstTurnLabel),
 	created_at: Schema.String,
 })
 const RunPage = Schema.Struct({
@@ -47,6 +69,9 @@ export class GetAutomationRun extends Query.Service<GetAutomationRun>()(
 		args: { ...Id.fields, run: Schema.Finite, scope: RunScope },
 		success: Schema.Struct({
 			...Run.fields,
+			first_turn: Schema.optionalKey(
+				Schema.Struct({ ...FirstTurnLabel.fields, event_seq: Schema.Int }),
+			),
 			agent: Schema.Struct({ id: Schema.String, version: Schema.Finite }),
 		}),
 		error: CollectionError,
