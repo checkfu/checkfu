@@ -878,7 +878,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		notApplicable: "The dashboard owns sign-in recovery and run history navigation",
 		boundary:
-			"Chrome uses one-row pages through production HTTP handlers and distinguishes the named Automation from its numbered run in the tab title. After reloading the linked Session, Chrome returns to the older run and refreshes its exact cursor before reopening the latest runs. An in-flight retry is labeled while the original tab keeps its filter and pending run through sign-in. An explicit retry recovers the original run while reads are held. Independent reads verify one Session for that request, the persisted failure of a later run, and Automation scope.",
+			"Chrome uses one-row pages through production HTTP handlers and distinguishes the named Automation from its numbered run in the tab title. After reloading the linked Session, Chrome returns to the older run and refreshes its exact cursor. Phone-width sign-in keeps the same document, filter, and pending run, then focuses the explicit retry. Independent reads verify one Session for that request, the persisted failure of a later run, and Automation scope.",
 	},
 	{
 		id: "browser-automation-create-recovery",

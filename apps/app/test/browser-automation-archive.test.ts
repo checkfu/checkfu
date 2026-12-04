@@ -116,9 +116,28 @@ it.skipIf(!required && !chrome)(
 									await review(automation.name, automation.revision)
 									await see("This stops new runs. Past runs stay available.")
 									expect(archiveRequests).toEqual([])
-									expect(
-										await evaluate<boolean>("document.documentElement.scrollWidth === innerWidth"),
-									).toBe(true)
+									const layout = await evaluate<{
+										viewportWidth: number
+										scrollWidth: number
+										actions: Array<{ left: number; right: number; width: number }>
+									}>(`(() => {
+										const viewport = document.documentElement
+										return {
+											viewportWidth: viewport.clientWidth,
+											scrollWidth: viewport.scrollWidth,
+											actions: Array.from(document.querySelectorAll('#automation-archive-confirmation button'), button => {
+												const { left, right, width } = button.getBoundingClientRect()
+												return { left, right, width }
+											}),
+										}
+									})()`)
+									expect(layout.scrollWidth).toBeLessThanOrEqual(layout.viewportWidth)
+									expect(layout.actions).toHaveLength(2)
+									for (const action of layout.actions) {
+										expect(action.width).toBeGreaterThan(0)
+										expect(action.left).toBeGreaterThanOrEqual(0)
+										expect(action.right).toBeLessThanOrEqual(layout.viewportWidth)
+									}
 									await send("Input.dispatchKeyEvent", {
 										type: "keyDown",
 										key: "Escape",
