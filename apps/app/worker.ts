@@ -52,8 +52,16 @@ writeScopeRoutes.on("POST", "/v1/automations", "automation-write")
 writeScopeRoutes.on("POST", "/v1/automations/:automation_id/run", "automation-write")
 writeScopeRoutes.on("GET", "/v1/automation_runs/:automation_run_id/delivery", "automation-read")
 writeScopeRoutes.on("DELETE", "/v1/automation_runs/:automation_run_id/delivery", "automation-write")
-writeScopeRoutes.on("GET", "/v1/automations/:automation_id/nodes/:node/calibration", "automation-read")
-writeScopeRoutes.on("DELETE", "/v1/automations/:automation_id/nodes/:node/feedback", "automation-write")
+writeScopeRoutes.on(
+	"GET",
+	"/v1/automations/:automation_id/nodes/:node/calibration",
+	"automation-read",
+)
+writeScopeRoutes.on(
+	"DELETE",
+	"/v1/automations/:automation_id/nodes/:node/feedback",
+	"automation-write",
+)
 writeScopeRoutes.on("POST", "/v1/agents", "agent")
 writeScopeRoutes.on(["GET", "POST"], "/v1/agents/:agent_id", "agent")
 const validSchedule = Schema.is(AutomationCronSchedule)
