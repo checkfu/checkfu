@@ -10,7 +10,7 @@ import { withDashboard } from "./helpers/Dashboard.ts"
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
-it.skipIf(!required && !chrome).each(["committed", "conflicting"] as const)(
+it.skipIf(!required && !chrome).each(["committed", "conflicting", "prompt-only"] as const)(
 	"keeps the exact Workflow draft through sign-in when the saved revision is %s",
 	{ timeout: 60_000, tags: ["acceptance", "browser-workflow-save-recovery"] },
 	async (outcome) => {
@@ -61,7 +61,7 @@ it.skipIf(!required && !chrome).each(["committed", "conflicting"] as const)(
 								return apiFetch(request)
 							}
 							const body: unknown = await request.clone().json()
-							if (outcome === "conflicting" && writes.length === 0) {
+							if (outcome !== "committed" && writes.length === 0) {
 								writes.push({ status: 401, body })
 								await held.promise
 								return new Response(null, { status: 401 })
@@ -116,11 +116,23 @@ it.skipIf(!required && !chrome).each(["committed", "conflicting"] as const)(
 									await click("Sign in")
 									await click("Edit workflow")
 									await click("Edit workflow YAML")
-									await fill("workflow-yaml", yaml)
+									const draftYaml =
+										outcome === "prompt-only"
+											? await until(
+													() =>
+														evaluate<string | undefined>(
+															'document.getElementById("workflow-yaml")?.value',
+														),
+													"the starting Workflow YAML to render",
+												)
+											: yaml
+									if (outcome !== "prompt-only") {
+										await fill("workflow-yaml", draftYaml)
+									}
 									await fill("workflow-prompt", prompt)
 									await click("Save workflow")
 									await until(async () => writes.length === 1, "the first Workflow save request")
-									if (outcome === "conflicting") {
+									if (outcome !== "committed") {
 										await owner.automations.update(automation.id, {
 											revision: automation.revision,
 											start: "changed",
@@ -159,7 +171,7 @@ it.skipIf(!required && !chrome).each(["committed", "conflicting"] as const)(
 										6000,
 									)
 									expect(await evaluate('document.getElementById("workflow-yaml")?.value')).toBe(
-										yaml,
+										draftYaml,
 									)
 									expect(await evaluate('document.getElementById("workflow-prompt")?.value')).toBe(
 										prompt,
@@ -199,30 +211,81 @@ it.skipIf(!required && !chrome).each(["committed", "conflicting"] as const)(
 										async () => writes.length === 2,
 										"the same Workflow revision to be retried",
 									)
+									expect(writes[1]).toEqual({ status: 409, body: writes[0]?.body })
+									expect(await owner.automations.retrieve(automation.id)).toEqual(committed)
 									if (outcome === "committed") {
 										await until(
 											() => evaluate<boolean>('!document.getElementById("workflow-yaml")'),
 											"the original save to be confirmed",
 										)
 										expect(writes[0]?.status).toBeLessThan(300)
-									} else {
-										await until(
+										expect(writes).toHaveLength(2)
+										return
+									}
+									const review = (result: string) =>
+										until(
 											() =>
 												evaluate<boolean>(
-													"Array.from(document.querySelectorAll('main button')).some(button => !button.disabled && button.textContent.trim() === 'Retry save')",
+													`(() => {
+											const saved = document.querySelector('main [aria-label="Saved workflow revision"]')
+											if (!saved?.textContent.includes(${JSON.stringify(result)})) return false
+											if (!saved.open) saved.querySelector("summary").click()
+											return saved.querySelector("pre").getClientRects().length > 0
+											})()`,
 												),
-											"the conflicting Workflow draft to stay editable",
+											"the exact saved workflow for review",
+											6000,
 										)
-										expect(await evaluate('document.getElementById("workflow-yaml")?.value')).toBe(
-											yaml,
-										)
-										expect(
-											await evaluate('document.getElementById("workflow-prompt")?.value'),
-										).toBe(prompt)
-									}
+									await review("Another editor's result")
+									expect(await evaluate('document.getElementById("workflow-yaml")?.value')).toBe(
+										draftYaml,
+									)
+									expect(await evaluate('document.getElementById("workflow-prompt")?.value')).toBe(
+										prompt,
+									)
 									expect(writes).toHaveLength(2)
-									expect(writes[1]).toEqual({ status: 409, body: writes[0]?.body })
-									expect(await owner.automations.retrieve(automation.id)).toEqual(committed)
+									await owner.automations.update(automation.id, {
+										revision: committed.revision,
+										name: "Keep the newer title",
+										start: "newer",
+										nodes: { newer: { type: "end", result: "The newest result" } },
+									})
+									const newest = await until(async () => {
+										const saved = await owner.automations.retrieve(automation.id)
+										return saved.revision > committed.revision ? saved : undefined
+									}, "the newest independent revision")
+									await click(`Save my edits to revision ${committed.revision}`)
+									await review("The newest result")
+									expect(writes[2]).toMatchObject({
+										status: 409,
+										body: { revision: committed.revision },
+									})
+									expect(await owner.automations.retrieve(automation.id)).toEqual(newest)
+									await click(`Save my edits to revision ${newest.revision}`)
+									await until(
+										() => evaluate<boolean>('!document.getElementById("workflow-yaml")'),
+										"the reviewed edit to be saved",
+									)
+									expect(writes).toHaveLength(4)
+									expect(writes[3]?.status).toBeLessThan(300)
+									expect(writes[3]?.body).toMatchObject({ revision: newest.revision })
+									if (outcome === "prompt-only") {
+										expect(writes[3]?.body).not.toHaveProperty("start")
+										expect(writes[3]?.body).not.toHaveProperty("nodes")
+									}
+									expect(await owner.automations.retrieve(automation.id)).toMatchObject({
+										revision: newest.revision + 1,
+										name: "Keep the newer title",
+										...(outcome === "prompt-only"
+											? { start: newest.start, nodes: newest.nodes }
+											: {
+													start: "done",
+													nodes: { done: { type: "end", result: "Review approved" } },
+												}),
+										initial_events: [
+											{ type: "user.message", content: [{ type: "text", text: prompt }] },
+										],
+									})
 								}),
 							)
 						} finally {

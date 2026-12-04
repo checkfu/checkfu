@@ -17,6 +17,7 @@ import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
 import { ApiError, errorMessage, isSignedOut } from "../api.ts"
+import { messageOf } from "../automation-labels.ts"
 import { attemptAutomationWrite, automationScopeChanged } from "../automation-write-scope.ts"
 import { workflowApi } from "../workflow-api.ts"
 import { AgentCredentials } from "../effect-ui/AgentData.ts"
@@ -64,6 +65,11 @@ const ToolCheck = Schema.Struct({
 })
 const Action = Schema.Literals(["save", "test", "testTools", "useYaml", "showYaml"])
 const SaveRecovery = Schema.NullOr(Schema.Literals(["signed-out", "scope-changed"]))
+const SavedRevision = Schema.Struct({
+	revision: Schema.Finite,
+	yaml: Schema.String,
+	prompt: Schema.String,
+})
 const Message = UiSchema.TaggedEnum({
 	Close: {},
 	KeepEditing: {},
@@ -86,6 +92,7 @@ const Message = UiSchema.TaggedEnum({
 	Decoded: { graph: AutomationGraph },
 	YamlOpened: { yaml: Schema.String },
 	Saved: {},
+	ReviewSave: { resource: SavedRevision, scope: Schema.String },
 	SaveFailed: {
 		error: Schema.NullOr(Schema.String),
 		scope: Schema.NullOr(Schema.String),
@@ -106,13 +113,14 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 		yaml: Schema.NullOr(Schema.String),
 		prompt: Schema.String,
 		savedPrompt: Schema.String,
+		savedGraph: Schema.String,
 		saveScope: Schema.NullOr(Schema.String),
 		trigger: Sample,
 	},
 	success: Message,
 }) {
 	static readonly layer = this.toLayer(
-		({ action, id, revision, graph, yaml, prompt, savedPrompt, saveScope, trigger }) =>
+		({ action, id, revision, graph, yaml, prompt, savedPrompt, savedGraph, saveScope, trigger }) =>
 			Effect.promise(async (signal) => {
 				try {
 					if (action === "showYaml") {
@@ -135,8 +143,7 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 						return Message.ToolsChecked({ result })
 					}
 					const changes = {
-						...config,
-						revision,
+						...(canonicalJson(config) === savedGraph ? {} : config),
 						...(prompt === savedPrompt
 							? {}
 							: {
@@ -145,16 +152,19 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 									] as const,
 								}),
 					}
+					if (Object.keys(changes).length === 0) {
+						return Message.Saved()
+					}
 					const outcome = await attemptAutomationWrite(
 						saveScope,
 						signal,
 						async (client) => {
 							const writes = automationWritesFor(client, signal)
 							try {
-								await writes.update(id, changes)
+								await writes.update(id, { ...changes, revision })
+								return null
 							} catch (error) {
 								if (
-									saveScope === null ||
 									!(error instanceof ApiError) ||
 									error.status !== 409 ||
 									automationScopeChanged(error)
@@ -162,21 +172,34 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 									throw error
 								}
 								const latest = await writes.retrieve(id)
-								const { showsChanges } = await import("../automation-receipt.ts")
 								if (
 									latest.id !== id ||
 									latest.status === "archived" ||
-									latest.revision <= revision ||
-									!showsChanges(latest, changes)
+									latest.revision <= revision
 								) {
 									throw error
+								}
+								const { showsChanges } = await import("../automation-receipt.ts")
+								if (showsChanges(latest, changes)) {
+									return null
+								}
+								const { automationGraphYaml } = await import("@checkfu/authoring/document")
+								return {
+									revision: latest.revision,
+									yaml: automationGraphYaml({
+										start: latest.start ?? DEFAULT_AUTOMATION_GRAPH.start,
+										nodes: latest.nodes ?? DEFAULT_AUTOMATION_GRAPH.nodes,
+									}),
+									prompt: messageOf(latest),
 								}
 							}
 						},
 						{ keepScopeAfterSignOut: true },
 					)
 					if (outcome._tag === "Saved") {
-						return Message.Saved()
+						return outcome.value === null
+							? Message.Saved()
+							: Message.ReviewSave({ resource: outcome.value, scope: outcome.scope })
 					}
 					const recovery = isSignedOut(outcome.error)
 						? "signed-out"
@@ -636,6 +659,7 @@ const AutomationWorkflow = Html.component({
 		basePrompt: Schema.String,
 		saveScope: Schema.NullOr(Schema.String),
 		saveRecovery: SaveRecovery,
+		saveReview: Schema.NullOr(SavedRevision),
 	}),
 	message: Message,
 	events: Events,
@@ -668,6 +692,7 @@ const AutomationWorkflow = Html.component({
 			basePrompt: props.prompt,
 			saveScope: null,
 			saveRecovery: null,
+			saveReview: null,
 		}),
 		update: {
 			Recipe: ($, { id }) => {
@@ -734,11 +759,12 @@ const AutomationWorkflow = Html.component({
 						Submit.make({
 							action,
 							id: $.props.id,
-							revision: $.model.baseRevision,
+							revision: $.model.saveReview?.revision ?? $.model.baseRevision,
 							graph: $.model.graph,
 							yaml: $.model.source,
 							prompt: $.model.prompt,
 							savedPrompt: $.model.basePrompt,
+							savedGraph: $.model.baseGraph,
 							saveScope: $.model.saveScope,
 							trigger,
 						}),
@@ -760,6 +786,8 @@ const AutomationWorkflow = Html.component({
 				}),
 			YamlOpened: ($, { yaml }) => $.evolve({ busy: false, source: yaml, baseSource: yaml }),
 			Saved: ($) => $.emit(Events.Saved()),
+			ReviewSave: ($, { resource, scope }) =>
+				$.evolve({ busy: false, saveScope: scope, saveReview: resource, saveRecovery: null }),
 			SaveFailed: ($, { error, scope, recovery }) =>
 				$.evolve({ busy: false, error, saveScope: scope, saveRecovery: recovery }),
 			Failed: ($, { error }) => $.evolve({ busy: false, error }),
@@ -820,6 +848,21 @@ const AutomationWorkflow = Html.component({
 							])
 						: null,
 					model.error === null ? null : Callout(h, "error", [model.error]),
+					model.saveReview === null
+						? null
+						: Callout(h, "info", [
+								h.p.children(
+									`Revision ${model.saveReview.revision} was saved while you were editing. Review it before applying your edits.`,
+								),
+								h.details
+									.attr("aria-label", "Saved workflow revision")
+									.children(
+										h.summary.children("View saved workflow and starting message"),
+										h.pre.attrs(sx(styles.detail)).children(model.saveReview.yaml),
+										h.h3.attrs(sx(ui.label)).children("Saved starting message"),
+										h.pre.attrs(sx(styles.detail)).children(model.saveReview.prompt),
+									),
+							]),
 					defaultGraph && model.source === null
 						? h.details.children(
 								h.summary.children("Start with a recipe"),
@@ -976,9 +1019,13 @@ const AutomationWorkflow = Html.component({
 								.disabled(model.busy || h.props.archived || model.saveRecovery === "scope-changed")
 								.on("click", Message.Submit({ action: "save" }))
 								.children(
-									model.saveRecovery === "signed-out" || model.saveScope !== null
+									model.saveRecovery === "signed-out"
 										? "Retry save"
-										: "Save workflow",
+										: model.saveReview !== null
+											? `Save my edits to revision ${model.saveReview.revision}`
+											: model.saveScope !== null
+												? "Retry save"
+												: "Save workflow",
 								),
 							Button(h, { size: "sm", variant: "outline" })
 								.attr("aria-expanded", String(model.confirmDiscard))
