@@ -567,22 +567,16 @@ export const Dashboard = Html.component({
 							props: { ...route.params, ...route.search },
 							fallback,
 						})
-					case "SessionDetail": {
-						const { from, turn } = route.search
+					case "SessionDetail":
 						return SessionDetail(h, {
 							key: route.params.sessionId,
 							props: {
 								...route.params,
-								...(route.search.details === "true" ? { details: true } : {}),
-								...(from === undefined ? {} : { from }),
-								...(turn === undefined ? {} : { turn }),
+								...route.search,
+								details: route.search.details === "true",
 							},
-							fallback: (result) =>
-								AsyncResult.isFailure(result)
-									? fallback(result)
-									: h.p.attr("role", "status").children("Loading session…"),
+							fallback,
 						})
-					}
 					case "Sessions":
 						return Sessions(h, { props: route.search, fallback })
 					case "NotFound":

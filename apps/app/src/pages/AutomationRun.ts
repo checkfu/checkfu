@@ -12,11 +12,7 @@ import { firingLabel } from "../automation-labels.ts"
 import { readRunHistoryFilter } from "../automation-run-filter.ts"
 import { runResult } from "../automation-run-label.ts"
 import { readAutomationRunNumber } from "../automation-run-number.ts"
-import {
-	automationPath,
-	automationRunPath,
-	automationRunSessionPath,
-} from "../automation-run-path.ts"
+import { automationPath, automationRunPath } from "../automation-run-path.ts"
 import { GetAgent } from "../effect-ui/AgentReads.ts"
 import { GetAutomation, GetAutomationRun } from "../effect-ui/AutomationReads.ts"
 import type { AutomationRunRow } from "../effect-ui/AutomationReads.ts"
@@ -241,9 +237,10 @@ export const AutomationRun = Html.component({
 			const go = (href: string) => Message.Link({ href })
 			const link = (href: string, text: string) =>
 				routeLink(h, href, go(href)).attrs(sx(ui.underlined)).children(text)
+			const review = statusError === undefined ? activity?.review : undefined
 			const session =
-				run !== undefined && run.session_id !== null
-					? automationRunSessionPath(run.session_id, id, run.run, filter)
+				run?.status === "started" && run.session_id !== null
+					? sessionPath(run.session_id, { from: automationRunPath(id, run.run, filter), review })
 					: undefined
 			const schedule = automation?.schedule
 			const zone = schedule?.type === "cron" ? schedule.timezone : "UTC"
@@ -295,7 +292,11 @@ export const AutomationRun = Html.component({
 										: []),
 									...(session === undefined
 										? []
-										: [actionLink(h, session, go(session), "default").children("Open session")]),
+										: [
+												actionLink(h, session, go(session), "default").children(
+													review === undefined ? "Open session" : "Review tool request",
+												),
+											]),
 								],
 							}),
 				}),

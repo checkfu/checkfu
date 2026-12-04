@@ -136,6 +136,7 @@ it.skipIf(!required && !chrome)(
 						const session = run.session_id
 						assert.ok(session)
 						await showsResult("Running")
+						const runPath = `${path}/runs/${run.run}`
 						fixture.requestTool()
 						const call = await until(async () => {
 							const events = await fixture.listAllEvents(session)
@@ -143,7 +144,19 @@ it.skipIf(!required && !chrome)(
 						}, "the persisted tool call on the exact Session")
 						assert.ok(call.tool_use_id)
 						await showsResult("Needs input")
-						const runPath = `${path}/runs/${run.run}`
+						const pause = await until(async () => {
+							const { data } = await owner.sessions.events.list(session, {
+								limit: 1,
+								order: "desc",
+								types: ["session.status_idle"],
+							})
+							const [event] = data
+							return event?.type === "session.status_idle" &&
+								event.stop_reason.type === "requires_action"
+								? event.stop_reason
+								: undefined
+						}, "the API's exact outstanding tool request")
+						expect(pause.event_ids).toEqual([call.tool_use_id])
 						await until(
 							() =>
 								evaluate<boolean>(`(() => {
@@ -178,15 +191,60 @@ it.skipIf(!required && !chrome)(
 						const linkedSession = new URL(sessionLink, origin)
 						expect(linkedSession.pathname).toBe(`/sessions/${session}`)
 						expect(linkedSession.searchParams.get("from")).toBe(`${path}/runs/${run.run}`)
-						await owner.sessions.events.send(session, {
-							events: [
-								{
-									type: "user.custom_tool_result",
-									custom_tool_use_id: call.tool_use_id,
-									content: [{ type: "text", text: result }],
-								},
-							],
+						const runTab = await browser.openTab(origin + runPath)
+						await runTab.send("Emulation.setDeviceMetricsOverride", {
+							width: 390,
+							height: 844,
+							deviceScaleFactor: 1,
+							mobile: true,
 						})
+						const actionLink = (label: string) =>
+							until(
+								() =>
+									runTab.evaluate<string>(`[...document.querySelectorAll('main header a')]
+									.find((link) => link.textContent.trim() === ${JSON.stringify(label)})?.href`),
+								label + " on the Run page",
+								5000,
+							)
+						const reviewLink = await actionLink("Review tool request")
+						const review = new URL(reviewLink)
+						expect(review.pathname).toBe(`/sessions/${session}`)
+						expect(review.searchParams.get("from")).toBe(runPath)
+						expect(review.searchParams.get("review")).toBe(pause.event_ids[0])
+						await runTab.evaluate(`[...document.querySelectorAll("main header a")]
+							.find(link => link.href === ${JSON.stringify(reviewLink)}).click()`)
+						const toolName = JSON.stringify(toolPauseExample.call.name)
+						await until(
+							() =>
+								runTab.evaluate<boolean>(`(() => {
+								const summary = document.activeElement;
+								const tool = summary?.closest("details[open]");
+								if (summary?.localName !== "summary" || !summary.innerText.includes(${toolName}) ||
+									!tool?.innerText.includes("River Maps")) return false;
+								const result = tool.querySelector('textarea[aria-label="Result"]');
+								if (!result) return false;
+								result.focus();
+								return true;
+							})()`),
+							"focus on the pending tool card and its editable result",
+						)
+						await runTab.send("Input.insertText", { text: result })
+						await runTab.evaluate(`[...document.activeElement.closest('form').querySelectorAll('button')]
+							.find(button => button.textContent.trim() === "Send result").click()`)
+						const savedResult = await until(async () => {
+							const { data } = await owner.sessions.events.list(session, {
+								types: ["user.custom_tool_result"],
+							})
+							return data.length === 0 ? undefined : data
+						}, "the result saved for the exact pending call")
+						expect(savedResult).toMatchObject([
+							{
+								type: "user.custom_tool_result",
+								custom_tool_use_id: call.tool_use_id,
+								content: [{ type: "text", text: result }],
+							},
+						])
+						await send("Page.bringToFront")
 						fixture.finishReply()
 						const terminal = await until(async () => {
 							const events = await fixture.listAllEvents(session)
@@ -215,6 +273,19 @@ it.skipIf(!required && !chrome)(
 						expect(await evaluate<number>("performance.timeOrigin")).toBe(openedAt)
 						expect(await evaluate<string>("location.pathname")).toBe(path)
 						expect(manualPosts).toBe(1)
+						await runTab.evaluate(`[...document.querySelectorAll("main header a")]
+							.find(link => link.getAttribute("href") === ${JSON.stringify(runPath)} &&
+								link.textContent.trim() === ${JSON.stringify(`Run #${run.run}`)}).click()`)
+						await actionLink("Open session")
+						await runTab.send("Page.navigate", { url: reviewLink })
+						await until(
+							() =>
+								runTab.evaluate<boolean>(`
+							document.querySelector('main')?.innerText.includes("This tool request is no longer pending.") &&
+							!document.querySelector('textarea[aria-label="Result"]') &&
+							document.activeElement?.localName !== "summary"`),
+							"the already answered request is read-only when its review link is opened again",
+						)
 						expect(
 							(await owner.automations.runs.list(automation.id)).data.map(({ run }) => run),
 						).toEqual([run.run])
@@ -839,6 +910,10 @@ it.skipIf(!required && !chrome)(
 						assert.ok(call.tool_use_id)
 						await seeStatus("Waiting for input")
 						await seeResult("Needs input")
+						const liveReview =
+							await evaluate<string>(`[...document.querySelectorAll('main header a')]
+							.find(link => link.textContent.trim() === 'Review tool request')?.href`)
+						expect(new URL(liveReview).searchParams.get("review")).toBe(call.tool_use_id)
 						expect(
 							await evaluate<boolean>(
 								`document.querySelector(${JSON.stringify(taskReply)}) === null`,
@@ -855,6 +930,10 @@ it.skipIf(!required && !chrome)(
 							],
 						})
 						await seeStatus("Running")
+						expect(
+							await evaluate<boolean>(`[...document.querySelectorAll('main header a')]
+							.some(link => link.textContent.trim() === 'Review tool request')`),
+						).toBe(false)
 						fixture.finishReply()
 						await fixture.waitForSession(
 							session,

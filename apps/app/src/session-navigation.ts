@@ -19,12 +19,19 @@ export const sessionPath = (
 	{
 		details,
 		from,
+		review,
 		turn,
-	}: { details?: boolean | undefined; from?: string | undefined; turn?: number | undefined },
+	}: {
+		details?: boolean | undefined
+		from?: string | undefined
+		review?: string | undefined
+		turn?: number | undefined
+	},
 ) => {
 	const href = hrefWith(`/sessions/${encodeURIComponent(id)}`, {
 		details: details === true ? "true" : undefined,
 		from,
+		review,
 		turn,
 	})
 	return turn === undefined ? href : `${href}#session-turn-${turn}`

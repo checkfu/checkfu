@@ -105,6 +105,7 @@ export const RunSessionActivity = Schema.Struct({
 	seq: Schema.Int,
 	status: RunSessionStatus,
 	captureTurn: Schema.Int,
+	review: Schema.optionalKey(Schema.String),
 	issue: Schema.optionalKey(Schema.Struct({ turn: Schema.Int, reason: Schema.String })),
 })
 export const runSessionStopIssue = {
@@ -124,6 +125,8 @@ export const runSessionActivityOf = (
 			return { seq: event.seq, status: "running", captureTurn: 0 }
 		case "session.status_idle": {
 			const reason = event.stop_reason.type
+			const review =
+				event.stop_reason.type === "requires_action" ? event.stop_reason.event_ids[0] : undefined
 			const issue =
 				event.stop_details?.type === "refusal"
 					? runSessionStopIssue.refusal
@@ -132,6 +135,7 @@ export const runSessionActivityOf = (
 				seq: event.seq,
 				status: reason === "requires_action" ? "waiting" : "idle",
 				captureTurn: captureTurnOf(event) ?? 0,
+				...(review === undefined ? {} : { review }),
 				...(issue === null ? {} : { issue: { turn: event.turn, reason: issue } }),
 			}
 		}

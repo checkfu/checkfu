@@ -191,6 +191,7 @@ export const SessionDetail = Html.component({
 		...SessionKey,
 		details: Schema.optionalKey(Schema.Boolean),
 		from: Schema.optionalKey(Schema.String),
+		review: Schema.optionalKey(Schema.String),
 		turn: Schema.optionalKey(Schema.String),
 	}),
 	model: Model,
@@ -274,7 +275,7 @@ export const SessionDetail = Html.component({
 			}
 			const {
 				model,
-				props: { sessionId, details, from, turn: turnSearch },
+				props: { sessionId, details, from, review, turn: turnSearch },
 			} = $
 			const turn = readSessionTurn(turnSearch)
 			const session = valueOf($.queries.session)
@@ -295,7 +296,7 @@ export const SessionDetail = Html.component({
 					Message.Written({ receipt }),
 				)
 			const origin = sessionOrigin(from)?.href
-			const path = sessionPath(sessionId, { details, from: origin, turn })
+			const path = sessionPath(sessionId, { details, from: origin, review, turn })
 			const redirect = Navigate.make({
 				href: hrefWith("/sign-in", signInSearch(path)),
 				replace: true,
@@ -592,6 +593,7 @@ export const SessionDetail = Html.component({
 			const olderError = more?._tag === "Failed" ? more.error.message : null
 			const blocked = history !== undefined && historyBlocked(history.pages)
 			const hasEarlier = more !== undefined && more._tag !== "End"
+			const review = h.props.review
 			const turn = readSessionTurn(h.props.turn)
 			const missingTurn =
 				turn !== undefined &&
@@ -686,6 +688,9 @@ export const SessionDetail = Html.component({
 									.children("Archive"),
 					],
 				}),
+				review !== undefined && history !== undefined && (!open || !waiting.has(review))
+					? Callout(h, "info", ["This tool request is no longer pending."])
+					: null,
 				model.reconnecting
 					? Callout(h, "error", ["Live updates were interrupted. Reconnecting…"])
 					: null,
@@ -774,6 +779,7 @@ export const SessionDetail = Html.component({
 											selected:
 												model.inspectedTurn === undefined ? (turn ?? null) : model.inspectedTurn,
 											focusSelection: model.inspectedTurn === undefined,
+											focusTool: review,
 											select: (turn) => Message.InspectTurn({ turn }),
 											loadEarlier: Message.LoadEarlier(),
 											hasEarlier: blocked || hasEarlier,
