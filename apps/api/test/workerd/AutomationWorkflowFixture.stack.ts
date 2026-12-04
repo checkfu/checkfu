@@ -12,7 +12,11 @@ import { customDomains } from "../../src/CustomDomain.ts"
 import UnusedAlternateHarness from "./UnusedAlternateHarness.ts"
 import UnusedPiHarness from "./UnusedPiHarness.ts"
 
-export const automationWorkflowStack = (name: string, includeMcp: boolean) =>
+export const automationWorkflowStack = (
+	name: string,
+	includeMcp: boolean,
+	apiWorker = ApiWorkerLive,
+) =>
 	Alchemy.Stack(
 		name,
 		{
@@ -32,7 +36,7 @@ export const automationWorkflowStack = (name: string, includeMcp: boolean) =>
 			return { url: api.url }
 		}).pipe(
 			// These graphs use approvals and pure nodes. Any harness call fails the fixture.
-			Effect.provide([UnusedAlternateHarness, UnusedPiHarness, ContentWorkerLive, ApiWorkerLive]),
+			Effect.provide([UnusedAlternateHarness, UnusedPiHarness, ContentWorkerLive, apiWorker]),
 			publishDomainOnlyWhenRouted,
 			(stack) => Effect.andThen(customDomains, stack),
 		),

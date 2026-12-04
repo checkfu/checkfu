@@ -30,6 +30,7 @@ import {
 } from "./Automation/GuardedArchives.ts"
 import { AutomationCapacity } from "./Automation/AutomationCapacity.aggregate.ts"
 import { AutomationRunControl } from "./Automation/AutomationRunControl.aggregate.ts"
+import { WorkflowActionDispatch } from "./Automation/WorkflowActionDispatch.aggregate.ts"
 import {
 	StartWorkflowAgentRevisionDecision,
 	StartWorkflowChildDecision,
@@ -140,6 +141,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		Automation,
 		AutomationCapacity,
 		AutomationRunControl,
+		WorkflowActionDispatch,
 		AutomationDecisionFeedback,
 		Artifact,
 		File,

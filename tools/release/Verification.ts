@@ -924,6 +924,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Production Workerd delivers the child and parent completions to an independent subscriber. HTTP run history confirms that the parent ran once.",
 	},
 	{
+		id: "workflow-http-dispatch-restart",
+		feature: "automation-workflow",
+		group: "workflow-workerd",
+		file: suite.automationWorkflowRestarts,
+		promise: "Report an unconfirmed HTTP write after a Worker crash and avoid a repeat dispatch",
+		surfaces: ["api"],
+		boundary:
+			"Native Workerd crashes after an independent HTTP receiver has read a POST and before it replies. A same-stage restart reports the error path and the receiver counts one request. A fresh firing reaches the receiver once and returns the saved result.",
+	},
+	{
 		id: "workflow-schedule-restart",
 		feature: "automation-workflow",
 		group: "workflow-workerd",

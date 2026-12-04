@@ -1149,6 +1149,14 @@
 			"AutomationRunControl.AcceptedCancellationRemainsRequested": {
 				"kind": "transition",
 				"source": "({ before, after }) =>\n\t\t\tbefore.cancellation_requested !== true || after.cancellation_requested === true"
+			},
+			"WorkflowActionDispatch.OnlyAnUnclaimedActionCanBeClaimed": {
+				"kind": "transition",
+				"source": "({ before, events }) =>\n\t\t\tevents.length === 0 || !before.claimed"
+			},
+			"WorkflowActionDispatch.ClaimedActionsStayClaimed": {
+				"kind": "transition",
+				"source": "({ before, after }) => !before.claimed || after.claimed"
 			}
 		}
 	}

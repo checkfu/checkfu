@@ -1,5 +1,10 @@
+import { createServer } from "node:http"
 import { setTimeout as sleep } from "node:timers/promises"
-import type { AutomationRunQueued, ListAutomationRunsResponse } from "@checkfu/sdk/Api"
+import type {
+	AutomationRunQueued,
+	AutomationRunResource,
+	ListAutomationRunsResponse,
+} from "@checkfu/sdk/Api"
 import { MAX_AUTOMATION_INFLIGHT_RUNS } from "@checkfu/sdk/Schemas"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import {
@@ -8,6 +13,8 @@ import {
 	reviewGraph,
 	WORKER_SETUP_TIMEOUT,
 } from "./AutomationWorkflowTestFixture.ts"
+import { piSessionHelpers } from "./PiSessionStack.ts"
+import { startAlchemyDev } from "./WorkerdStack.ts"
 
 // Allow the Worker to boot before applying the alarm and HTTP polling deadlines below.
 const WORKER_RESTART_TIMEOUT = 540_000
@@ -345,3 +352,133 @@ describe("automation workflow recovery through native Workers", () => {
 		},
 	)
 })
+
+it(
+	"reports an unconfirmed HTTP write after a crash without repeating it",
+	{ timeout: WORKER_RESTART_TIMEOUT, tags: ["acceptance", "workflow-http-dispatch-restart"] },
+	async ({ signal }) => {
+		const release = Promise.withResolvers<void>()
+		const requests: Array<{
+			method: string | undefined
+			target: string | ReadonlyArray<string> | undefined
+		}> = []
+		const destination = "https://actions.example.com/record"
+		const upstream = createServer((request, response) => {
+			request.resume()
+			request.once("end", () => {
+				requests.push({
+					method: request.method,
+					target: request.headers["x-workflow-fixture-target"],
+				})
+				const received = requests.length === 1 ? release.promise : Promise.resolve()
+				void received.then(() => {
+					response.writeHead(200, { "content-type": "application/json" })
+					response.end('{"accepted":true}')
+				})
+			})
+		})
+		await new Promise<void>((listening) => {
+			upstream.listen(0, "127.0.0.1", listening)
+		})
+		const address = upstream.address()
+		if (address === null || typeof address === "string") {
+			throw new Error("The workflow receiver did not bind a TCP address.")
+		}
+		const start = (stage?: string) =>
+			startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", stage, {
+				webhookEgressUrl: `http://127.0.0.1:${address.port}`,
+				signal,
+				fixture: {
+					config: "apps/api/test/workerd/AutomationWorkflowRestartFixture.stack.ts",
+					stack: "AutomationWorkflowRestartFixture",
+					worker: "ApiWorker",
+					waitForApply: true,
+				},
+			})
+		let worker: Awaited<ReturnType<typeof start>> | undefined
+		try {
+			worker = await start()
+			const api = piSessionHelpers({
+				baseUrl: () => worker?.baseUrl ?? "",
+				agentId: () => "",
+				environmentId: () => "",
+			})
+			const [agent, environment] = await Promise.all([
+				api.createResource("/v1/agents", { name: "Action fixture", model: "gpt-4o-mini" }),
+				api.createResource("/v1/environments", { name: "Action workspace" }),
+			])
+			const saved = await api.apiJson<{ readonly id: string }>("/v1/automations", {
+				method: "POST",
+				headers: { "idempotency-key": crypto.randomUUID() },
+				body: {
+					name: "Write one item",
+					agent: agent.id,
+					environment_id: environment.id,
+					initial_events: [
+						{ type: "user.message", content: [{ type: "text", text: "Call the action." }] },
+					],
+					start: "write",
+					nodes: {
+						write: {
+							type: "http",
+							method: "POST",
+							url: destination,
+							body: "one test item",
+							then: { out: "saved", error: "review" },
+						},
+						saved: { type: "end", result: "Saved" },
+						review: { type: "end", result: "Check the receiver" },
+					},
+				},
+			})
+			expect(saved.status, JSON.stringify(saved.body)).toBe(201)
+			const run = async () => {
+				const receipt = await api.apiJson<typeof AutomationRunQueued.Encoded>(
+					`/v1/automations/${saved.body.id}/run`,
+					{
+						method: "POST",
+						headers: { "idempotency-key": crypto.randomUUID() },
+						signal,
+					},
+				)
+				expect(receipt.status, JSON.stringify(receipt.body)).toBe(201)
+				return receipt.body.id
+			}
+			const read = (id: string) =>
+				api.pollResourceReady<typeof AutomationRunResource.Encoded>(
+					`/v1/automation_runs/${id}`,
+					(entry) => entry.status === "succeeded",
+					30_000,
+					signal,
+				)
+			const request = { method: "POST", target: destination }
+			const interrupted = await run()
+			await expect.poll(() => requests, { timeout: 15_000 }).toEqual([request])
+			const stage = worker.stage
+			await worker.crash()
+			release.resolve()
+			worker = await start(stage)
+			const recovered = await read(interrupted)
+			expect(requests).toEqual([request])
+			expect(recovered).toMatchObject({
+				id: interrupted,
+				result: "Check the receiver",
+				steps: [
+					{ node: "write", exit: "error", error: { type: "http_outcome_unconfirmed" } },
+					{ node: "review" },
+				],
+			})
+			const fresh = await run()
+			expect(fresh).not.toBe(interrupted)
+			expect(await read(fresh)).toMatchObject({ id: fresh, result: "Saved" })
+			expect(requests).toEqual([request, request])
+		} finally {
+			release.resolve()
+			await worker?.stop()
+			upstream.closeAllConnections()
+			await new Promise<void>((closed) => {
+				upstream.close(() => closed())
+			})
+		}
+	},
+)

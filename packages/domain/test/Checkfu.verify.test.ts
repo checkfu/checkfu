@@ -358,6 +358,8 @@ const STANDING = {
 	"AutomationRunControl.AcceptedCancellationRemainsRequested": "proved",
 	"AutomationRunControl.StepsOnlyAppend": "proved",
 	"AutomationRunControl.ClosedRunsKeepTheirDelegation": "proved",
+	"WorkflowActionDispatch.OnlyAnUnclaimedActionCanBeClaimed": "proved",
+	"WorkflowActionDispatch.ClaimedActionsStayClaimed": "proved",
 	"StartWorkflowAgentRevision.ARevisionStartsOnlyTheNextOwnedTurn": "proved",
 	"ArchiveAutomationIfCurrent.AnArchiveHappensAtTheExpectedRevision": "proved",
 	"AutomationCapacity.ReservedSlotsStayWithinTheLimit": "proved",

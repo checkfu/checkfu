@@ -84,9 +84,15 @@ import {
 } from "./WorkflowDelegation.decisions.ts"
 import { AutomationChildOutcome } from "./WorkflowChild.ts"
 import type { PlatformAutomationOrigin } from "./PlatformAutomationTrigger.ts"
+import {
+	ClaimWorkflowActionDispatch,
+	WorkflowActionDispatch,
+} from "./WorkflowActionDispatch.aggregate.ts"
 import { WorkflowHttp, WorkflowHttpRefused } from "./WorkflowHttp.external.ts"
+import type { WorkflowHttpRequest } from "./WorkflowHttp.external.ts"
 import { WorkflowCode, WorkflowCodeRefused } from "./WorkflowCode.external.ts"
 import { WorkflowTool, WorkflowToolRefused } from "./WorkflowTool.external.ts"
+import type { WorkflowToolRequest } from "./WorkflowTool.external.ts"
 import { nodeVisitKey } from "./WorkflowLoop.ts"
 
 export class ExecuteAutomationRun extends Domain.Saga("ExecuteAutomationRun", {
@@ -120,6 +126,7 @@ const workflowStopFailure = (stop: "cancelled" | "timed_out" | null): JudgmentFa
 export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 	Effect.gen(function* () {
 		const controls = yield* AutomationRunControl
+		const dispatches = yield* WorkflowActionDispatch
 		const readProgress = yield* makeAutomationRunProgressReader
 		const sessions = yield* Session
 		const sessionViews = yield* SessionView
@@ -190,6 +197,80 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 					),
 				)
 			})
+		const dispatchOnce = <A, E, R>(
+			action_id: string,
+			effect: Effect.Effect<A, E, R>,
+			unconfirmed: E,
+		) =>
+			Effect.gen(function* () {
+				// Each execution attempt owns its receipt. A later attempt must win a new claim.
+				const commandId = yield* random.uuidV4()
+				const { events } = yield* dispatches.send(new ClaimWorkflowActionDispatch({ action_id }), {
+					commandId,
+				})
+				if (events.length === 0) {
+					return yield* Effect.fail(unconfirmed)
+				}
+				return yield* effect
+			})
+		const runTool = (key: string, id: string, request: WorkflowToolRequest) => {
+			if (tools === undefined) {
+				return Effect.fail(
+					WorkflowToolRefused.make({
+						error_type: "tool_unavailable",
+						message: "Workflow tools are unavailable on this deployment.",
+						unrecoverable: false,
+					}),
+				)
+			}
+			const call_id = `${key}/${id}`
+			const execute = interruptibleAction(key, tools.call({ call_id, request }), (failure) =>
+				WorkflowToolRefused.make({ ...failure, unrecoverable: false }),
+			)
+			return Effect.map(
+				dispatchOnce(
+					call_id,
+					execute,
+					WorkflowToolRefused.make({
+						error_type: "tool_outcome_unconfirmed",
+						message:
+							"Check the tool destination to confirm whether the previous request took effect.",
+						unrecoverable: false,
+					}),
+				),
+				({ output }) => output,
+			)
+		}
+		const sendHttp = (key: string, id: string, request: typeof WorkflowHttpRequest.Type) => {
+			if (http === undefined) {
+				return Effect.fail(
+					WorkflowHttpRefused.make({
+						error_type: "http_unavailable",
+						message: "HTTP workflow actions are unavailable on this deployment.",
+						unrecoverable: false,
+					}),
+				)
+			}
+			const call_id = `${key}/${id}`
+			const execute = interruptibleAction(key, http.send({ call_id, request }), (failure) =>
+				WorkflowHttpRefused.make({ ...failure, unrecoverable: false }),
+			)
+			return Effect.map(
+				request.method === "GET" || request.method === "HEAD"
+					? execute
+					: dispatchOnce(
+							call_id,
+							execute,
+							WorkflowHttpRefused.make({
+								error_type: "http_outcome_unconfirmed",
+								message:
+									"Check the HTTP destination to confirm whether the previous request took effect.",
+								unrecoverable: false,
+							}),
+						),
+				({ output }) => output,
+			)
+		}
 		const runChild = Effect.fn(function* (
 			key: string,
 			ancestors: ReadonlyArray<AutomationId>,
@@ -581,26 +662,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 							position,
 							firing.platform_origin,
 						),
-					tool: (id, request) =>
-						callWorkflowTool(
-							id,
-							tools === undefined
-								? Effect.fail(
-										WorkflowToolRefused.make({
-											error_type: "tool_unavailable",
-											message: "Workflow tools are unavailable on this deployment.",
-											unrecoverable: false,
-										}),
-									)
-								: Effect.map(
-										interruptibleAction(
-											key,
-											tools.call({ call_id: `${key}/${id}`, request }),
-											(failure) => WorkflowToolRefused.make({ ...failure, unrecoverable: false }),
-										),
-										({ output }) => output,
-									),
-						),
+					tool: (id, request) => callWorkflowTool(id, runTool(key, id, request)),
 					code: (id, request) =>
 						executeWorkflowCode(
 							id,
@@ -621,26 +683,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 										({ output }) => output,
 									),
 						),
-					http: (id, request) =>
-						sendWorkflowHttp(
-							id,
-							http === undefined
-								? Effect.fail(
-										WorkflowHttpRefused.make({
-											error_type: "http_unavailable",
-											message: "HTTP workflow actions are unavailable on this deployment.",
-											unrecoverable: false,
-										}),
-									)
-								: Effect.map(
-										interruptibleAction(
-											key,
-											http.send({ call_id: `${key}/${id}`, request }),
-											(failure) => WorkflowHttpRefused.make({ ...failure, unrecoverable: false }),
-										),
-										({ output }) => output,
-									),
-						),
+					http: (id, request) => sendWorkflowHttp(id, sendHttp(key, id, request)),
 				},
 			)
 			const outcome = mayRun
