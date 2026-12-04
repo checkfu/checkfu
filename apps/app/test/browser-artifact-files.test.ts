@@ -15,6 +15,191 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
+	"adds an Artifact version from saved Files without overwriting a competing revision",
+	{ timeout: 80_000, tags: ["acceptance", "browser-artifact-new-version"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const owner = new Checkfu({
+						baseUrl: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const notes = "Read chapter one before the meeting."
+						const newerNotes = "The reading group moved to Thursday."
+						const instructions =
+							"---\nname: reading-review\ndescription: Review a reading list.\n---\n\nPreserve the reading order.\n"
+						const replacement = instructions.replace("Preserve", "Discuss")
+						const artifact = await owner.waitForPending(
+							await owner.artifacts.create({
+								name: "Reading review",
+								files: [
+									{ path: "SKILL.md", content: instructions },
+									{ path: "notes.txt", content: notes, content_type: "text/markdown" },
+								],
+							}),
+						)
+						const upload = async (filename: string, content: string) => {
+							const body = new TextEncoder().encode(content)
+							const uploaded = await apiFetch(
+								`https://api.test/v1/files?${new URLSearchParams({ filename })}`,
+								{
+									method: "POST",
+									headers: {
+										authorization: `Bearer ${TEST_API_KEY}`,
+										"content-type": "text/plain",
+										"content-length": String(body.byteLength),
+									},
+									body,
+								},
+							)
+							expect(uploaded.status).toBe(201)
+							return (await uploaded.json()) as { readonly id: string }
+						}
+						const skill = await upload("SKILL.md", replacement)
+						const appendix = await upload("appendix.txt", "Read the appendix as well.")
+						const attempts: Array<{ body: unknown; status: number }> = []
+						const proxy: typeof fetch = async (input, init) => {
+							const request = new Request(input, init)
+							if (
+								request.method !== "POST" ||
+								new URL(request.url).pathname !== `/v1/artifacts/${artifact.id}/versions`
+							) {
+								return apiFetch(request)
+							}
+							const body: unknown = await request.clone().json()
+							const result = await apiFetch(request)
+							attempts.push({ body, status: result.status })
+							if (attempts.length !== 2 || !result.ok) {
+								return result
+							}
+							await result.body?.cancel()
+							return new Response(null, { status: 503 })
+						}
+						const read = (version: number, path: string) =>
+							owner.artifacts.versions.file(artifact.id, version, { file: path })
+						await withDashboard(proxy, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { evaluate, send } = browser
+								await send("Emulation.setDeviceMetricsOverride", {
+									width: 390,
+									height: 844,
+									deviceScaleFactor: 1,
+									mobile: true,
+								})
+								const click = (label: string) =>
+									until(
+										() =>
+											evaluate<boolean>(`[...document.querySelectorAll("main button")].some(button => {
+												if (button.disabled || button.textContent.trim() !== ${JSON.stringify(label)}) return false
+												button.click()
+												return true
+											})`),
+										label,
+									)
+								const shows = (label: string) =>
+									until(
+										() =>
+											evaluate<boolean>(
+												`document.querySelector("main")?.innerText.includes(${JSON.stringify(label)})`,
+											),
+										label,
+									)
+								const choose = (fileId: string) =>
+									until(
+										() =>
+											evaluate<boolean>(`(() => {
+												const picker = document.getElementById("workspace-saved-file")
+												const id = ${JSON.stringify(fileId)}
+												if (!picker || ![...picker.options].some(option => option.value === id)) return false
+												picker.value = id
+												picker.dispatchEvent(new Event("change", { bubbles: true }))
+												return true
+											})()`),
+										"the saved File in the version draft",
+									)
+								await send("Page.navigate", {
+									url: origin + `/artifacts/${artifact.id}?path=SKILL.md`,
+								})
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await shows("Viewing v1")
+								await click("New version")
+								await shows("Saved files · v1")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.activeElement?.id === "new-artifact-version" && document.documentElement.scrollWidth === innerWidth`,
+										),
+									"the focused draft heading without horizontal scrolling at phone width",
+								)
+								await choose(skill.id)
+								await click("Replace in draft")
+								const kept = await read(1, "SKILL.md")
+								await owner.waitForPending(
+									await owner.artifacts.versions.create(artifact.id, {
+										version: 1,
+										files: [
+											{ path: "SKILL.md", sha256: kept.sha256, content_type: kept.content_type },
+											{ path: "notes.txt", content: newerNotes, content_type: "text/markdown" },
+										],
+									}),
+								)
+								await click("Save v2")
+								await shows("Another version was saved")
+								await shows("Replacement")
+								expect((await read(2, "SKILL.md")).content).toBe(instructions)
+								expect(attempts.map(({ status }) => status)).toEqual([409])
+								await click("Discard draft and reload")
+								await shows("Viewing v2")
+								await click("New version")
+								await choose(skill.id)
+								await click("Replace in draft")
+								await click("Choose another file")
+								await choose(appendix.id)
+								await click("Add to draft")
+								await click("Save v3")
+								await shows("Check the save by retrying the same version.")
+								expect((await owner.artifacts.retrieve(artifact.id)).version).toBe(3)
+								await click("Retry save")
+								await shows("Viewing v3")
+								await shows("Discuss the reading order.")
+							}),
+						)
+						const v2Notes = await read(2, "notes.txt")
+						expect(v2Notes.content).toBe(newerNotes)
+						expect(await read(3, "notes.txt")).toEqual(v2Notes)
+						expect((await read(3, "SKILL.md")).content).toBe(replacement)
+						expect((await read(3, "appendix.txt")).content).toBe("Read the appendix as well.")
+						expect((await read(1, "notes.txt")).content).toBe(notes)
+						expect(await owner.artifacts.retrieve(artifact.id)).toMatchObject({
+							version: 3,
+							publication: null,
+						})
+						expect(attempts).toHaveLength(3)
+						expect(attempts[1]?.body).toEqual(attempts[2]?.body)
+						expect(attempts[2]?.body).toEqual({
+							version: 2,
+							files: [
+								{ path: "notes.txt", sha256: v2Notes.sha256, content_type: v2Notes.content_type },
+								{ path: "SKILL.md", file_id: skill.id },
+								{ path: "appendix.txt", file_id: appendix.id },
+							],
+						})
+					} finally {
+						await owner.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
 	"cancels Artifact removal with the keyboard and confirms its full scope from an older version",
 	{ timeout: 80_000, tags: ["acceptance", "browser-artifact-removal"] },
 	async () => {

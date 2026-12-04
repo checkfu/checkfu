@@ -87,6 +87,9 @@ const FileProps = Schema.Struct({ ...ArtifactVersionKey.fields, file: ArtifactFi
 const ArtifactSkill = Component.lazy("ArtifactSkill", () =>
 	import("./ArtifactSkill.ts").then((module) => module.ArtifactSkill),
 )
+const ArtifactVersionEditor = Component.lazy("ArtifactVersionEditor", () =>
+	import("./ArtifactVersionEditor.ts").then((module) => module.ArtifactVersionEditor),
+)
 const PreviewMessage = UiSchema.TaggedEnum({ CheckedSession: { signedOut: Schema.Boolean } })
 const PreviewEvents = UiSchema.TaggedEnum({ Unauthorized: {} })
 
@@ -166,12 +169,17 @@ const Message = UiSchema.TaggedEnum({
 	Go: {},
 	SelectVersion: { version: Schema.optionalKey(Schema.Finite) },
 	ClickedFile: { path: Schema.String },
+	NewVersion: {},
+	ClosedVersion: {},
+	ReloadLatest: {},
+	SavedVersion: { version: Schema.Finite, path: Schema.String },
 	CheckedSession: { signedOut: Schema.Boolean },
 })
 type Message = typeof Message.Type
 
 const VersionDraft = Schema.Struct({ base: Schema.NullOr(Schema.Finite), value: Schema.String })
 const VersionInput = Html.ref("ArtifactFiles.version", "input")
+const NewVersionButton = Html.ref("ArtifactFiles.newVersion", "button")
 const versionInput = (
 	{ artifact, version }: typeof ArtifactFilesProps.Type,
 	draft: typeof VersionDraft.Type | null,
@@ -181,7 +189,11 @@ const pathKey = (path: string) => path.normalize().toUpperCase()
 export const ArtifactFiles = Html.component({
 	name: "ArtifactFiles",
 	props: ArtifactFilesProps,
-	model: Schema.Struct({ draft: Schema.NullOr(VersionDraft), search: Schema.String }),
+	model: Schema.Struct({
+		draft: Schema.NullOr(VersionDraft),
+		search: Schema.String,
+		editing: Schema.Boolean,
+	}),
 	message: Message,
 	events: FilesEvents,
 	restore: false,
@@ -199,7 +211,7 @@ export const ArtifactFiles = Html.component({
 	},
 })
 	.make({
-		init: () => ({ draft: null, search: "" }),
+		init: () => ({ draft: null, search: "", editing: false }),
 		update: {
 			ChangedVersion: ($, { value }) =>
 				$.evolve({ draft: { base: $.props.version ?? null, value } }),
@@ -222,6 +234,17 @@ export const ArtifactFiles = Html.component({
 			},
 			ClickedFile: ($, { path }) =>
 				$.run(patchArtifactSearch($.props.artifact.id, $.props.version, path)),
+			NewVersion: ($) => $.evolve({ editing: true }),
+			ClosedVersion: ($) =>
+				$.evolve({ editing: false }).run(HtmlCommand.focus(NewVersionButton, () => Component.noop)),
+			ReloadLatest: ($) =>
+				$.evolve({ editing: false, draft: null }).run(
+					patchArtifactSearch($.props.artifact.id, undefined, $.props.path),
+				),
+			SavedVersion: ($, { version, path }) =>
+				$.evolve({ editing: false, draft: null, search: "" }).run(
+					patchArtifactSearch($.props.artifact.id, version, path),
+				),
 			CheckedSession: ($, { signedOut }) =>
 				signedOut
 					? $.emit(
@@ -231,7 +254,7 @@ export const ArtifactFiles = Html.component({
 						)
 					: $.model,
 		},
-		view: (h, { draft, search }) => {
+		view: (h, { draft, search, editing }) => {
 			const { artifact, path, version: pinned } = h.props
 			const version = pinned ?? artifact.version
 			const viewed = version === artifact.version ? artifact : valueOf(h.queries.history)
@@ -300,7 +323,29 @@ export const ArtifactFiles = Html.component({
 					)
 						.attr("aria-current", pinned === undefined ? "true" : undefined)
 						.children(`Follow latest (v${artifact.version})`),
+					editing || version !== artifact.version
+						? null
+						: Button(h, { size: "sm" })
+								.ref(NewVersionButton)
+								.on("click", Message.NewVersion())
+								.children("New version"),
 				),
+				editing
+					? ArtifactVersionEditor(h, {
+							props: {
+								artifact,
+								...(selected === undefined ? {} : { path: selected.path }),
+							},
+							onEmit: {
+								Closed: () => Message.ClosedVersion(),
+								Reloaded: () => Message.ReloadLatest(),
+								Saved: Message.SavedVersion,
+							},
+						})
+					: null,
+				editing && files !== undefined
+					? h.h3.attrs(sx(ui.label)).children(`Saved files · v${version}`)
+					: null,
 				files === undefined
 					? error !== undefined
 						? Callout(h, "error", [error.signedOut ? "Sign in to continue." : error.message])
