@@ -273,6 +273,12 @@ describe("Cloudflare Forge pipeline", () => {
 			},
 			{
 				group: "automations",
+				name: "test-tools",
+				httpMethod: "POST",
+				path: "/v1/automations/test_tools",
+			},
+			{
+				group: "automations",
 				name: "unpause",
 				httpMethod: "POST",
 				path: "/v1/automations/{automation_id}/unpause",
