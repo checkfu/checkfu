@@ -1121,6 +1121,7 @@ export class EffectAgentsResource {
 							...(params?.["include_archived"] === undefined
 								? {}
 								: { include_archived: params["include_archived"] }),
+							...(params?.["name"] === undefined ? {} : { name: params["name"] }),
 						},
 						responseMode: "decoded-and-response",
 					}),
@@ -2932,6 +2933,7 @@ export class EffectEnvironmentsResource {
 							...(params?.["include_archived"] === undefined
 								? {}
 								: { include_archived: params["include_archived"] }),
+							...(params?.["name"] === undefined ? {} : { name: params["name"] }),
 						},
 						responseMode: "decoded-and-response",
 					}),

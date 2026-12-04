@@ -860,6 +860,13 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							type: "boolean",
 							description: "Include archived results: true or false (default false)",
 						},
+						name: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+							description:
+								"Match a literal part of the agent name, ignoring case and surrounding whitespace.",
+						},
 					},
 					required: [],
 					additionalProperties: false,
@@ -4359,6 +4366,13 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						include_archived: {
 							type: "boolean",
 							description: "Include archived results: true or false (default false)",
+						},
+						name: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+							description:
+								"Match a literal part of the environment name, ignoring case and surrounding whitespace.",
 						},
 					},
 					required: [],

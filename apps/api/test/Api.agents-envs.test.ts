@@ -144,6 +144,87 @@ class SessionAdmissionStorage extends Domain.Model("SessionAdmissionStorage", {
 }) {}
 
 describe("Agent and environment lifecycle, versioning, and projection consistency", () => {
+	it("searches the whole resource catalog by the current name before pagination", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "unused", 0, 0),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const request = (method: string, path: string, body?: unknown) =>
+						sendRequest(fetch, { method, path, body, headers: AUTH_HEADERS })
+					type Resource = { id: string; name: string; version: number; created_at: string }
+					const read = <T>(response: Response, status: number) => {
+						expect(response.status).toBe(status)
+						return Effect.promise(() => response.json() as Promise<T>)
+					}
+					for (const kind of ["agents", "environments"] as const) {
+						const path = `/v1/${kind}`
+						const create = (name: string) =>
+							Effect.flatMap(
+								request("POST", path, {
+									name,
+									...(kind === "agents" ? { model: "gpt-4o-mini" } : {}),
+								}),
+								(response) => read<Resource>(response, 201),
+							)
+						const list = (name?: string, page?: string, includeArchived = false) => {
+							const query = new URLSearchParams({ limit: "1" })
+							if (name !== undefined) {
+								query.set("name", name)
+							}
+							if (page !== undefined) {
+								query.set("page", page)
+							}
+							if (includeArchived) {
+								query.set("include_archived", "true")
+							}
+							return Effect.flatMap(request("GET", `${path}?${query}`), (response) =>
+								read<{ data: Array<Resource>; next_page: string | null }>(response, 200),
+							)
+						}
+
+						const unfiltered = yield* create("Unrelated")
+						const firstMatch = yield* create("Café %_! North")
+						const renamed = yield* create("Original destination")
+						yield* create("Café abc Decoy")
+						const updated = yield* read<Resource>(
+							yield* request("POST", `${path}/${renamed.id}`, {
+								version: 1,
+								name: "Café %_! South",
+							}),
+							200,
+						)
+						const term = "  cafe\u0301 %_! "
+						expect((yield* list()).data.map(({ id }) => id)).toEqual([unfiltered.id])
+						const first = yield* list(term)
+						expect(first.data.map(({ id }) => id)).toEqual([firstMatch.id])
+						expect(first.next_page).not.toBeNull()
+						const next = yield* list(term, first.next_page ?? undefined)
+						expect(next.data).toMatchObject([
+							{
+								id: renamed.id,
+								name: updated.name,
+								version: 2,
+								created_at: renamed.created_at,
+							},
+						])
+						expect(next.next_page).toBeNull()
+						expect((yield* list("Original destination")).data).toEqual([])
+						expect((yield* request("POST", `${path}/${firstMatch.id}/archive`)).status).toBe(200)
+						expect((yield* list(term)).data.map(({ id }) => id)).toEqual([renamed.id])
+						expect((yield* list(term, undefined, true)).data.map(({ id }) => id)).toEqual([
+							firstMatch.id,
+						])
+					}
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it("rejects a managed model when Agent tools use its reserved name", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(
 			async (model) => makeAssistantReply(model, null, "ok", 1, 1),

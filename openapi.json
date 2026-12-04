@@ -2129,6 +2129,17 @@
 							"description": "Include archived results: true or false (default false)"
 						},
 						"required": false
+					},
+					{
+						"name": "name",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 256,
+							"description": "Match a literal part of the agent name, ignoring case and surrounding whitespace."
+						},
+						"required": false
 					}
 				],
 				"security": [
@@ -13324,6 +13335,17 @@
 							"type": "string",
 							"enum": ["true", "false"],
 							"description": "Include archived results: true or false (default false)"
+						},
+						"required": false
+					},
+					{
+						"name": "name",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 256,
+							"description": "Match a literal part of the environment name, ignoring case and surrounding whitespace."
 						},
 						"required": false
 					}

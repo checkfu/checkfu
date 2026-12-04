@@ -389,6 +389,12 @@ describe("CLI help, errors, and resource commands", () => {
 						name: "Alpha v2",
 						version: 2,
 					})
+					expect(
+						yield* untilListed(cli.run(["agents", "list", "--name", "alpha V2"]), agentId),
+					).toEqual([agentId])
+					const missingName = yield* cli.run(["agents", "list", "--name", "another agent"])
+					expect(missingName.exitCode).toBe(0)
+					expect(listedIds(missingName)).toEqual([])
 
 					const conflict = yield* cli.run([
 						"agents",
@@ -476,10 +482,22 @@ describe("CLI help, errors, and resource commands", () => {
 					expect(JSON.parse(updated.stdout).description).toBe("Updated env")
 					expect(
 						yield* untilListed(
-							cli.run(["environments", "list", "--order", "desc", "--limit", "5"]),
+							cli.run([
+								"environments",
+								"list",
+								"--order",
+								"desc",
+								"--limit",
+								"5",
+								"--name",
+								"DEV-BOX",
+							]),
 							env.id,
 						),
 					).toEqual([env.id])
+					const missingName = yield* cli.run(["environments", "list", "--name", "another box"])
+					expect(missingName.exitCode).toBe(0)
+					expect(listedIds(missingName)).toEqual([])
 
 					const archived = yield* cli.run(["environments", "archive", "--environment-id", env.id])
 					expect(archived.exitCode).toBe(0)

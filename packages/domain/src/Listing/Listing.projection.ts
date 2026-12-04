@@ -6,6 +6,7 @@ import * as Schema from "effect/Schema"
 import { Agent } from "../Agent/Agent.aggregate.ts"
 import { AgentArchived } from "../Agent/ArchiveAgent.command.ts"
 import { AgentCreated } from "../Agent/CreateAgent.command.ts"
+import { AgentUpdated } from "../Agent/UpdateAgent.command.ts"
 import { AutomationArchived } from "../Automation/ArchiveAutomation.command.ts"
 import { Automation } from "../Automation/Automation.aggregate.ts"
 import { automationRunId } from "../Automation/Automation.id.ts"
@@ -23,6 +24,7 @@ import { EnvironmentArchived } from "../Environment/ArchiveEnvironment.command.t
 import { EnvironmentCreated } from "../Environment/CreateEnvironment.command.ts"
 import { EnvironmentDeleted } from "../Environment/DeleteEnvironment.command.ts"
 import { Environment } from "../Environment/Environment.aggregate.ts"
+import { EnvironmentUpdated } from "../Environment/UpdateEnvironment.command.ts"
 import { SessionArchived, SessionStatusTerminated } from "../Session/ArchiveSession.command.ts"
 import { SessionStatusIdle } from "../Session/CommitModelReply.command.ts"
 import { SessionStatusRunning } from "../Session/SendUserMessage.command.ts"
@@ -52,8 +54,10 @@ export class Listing extends Domain.Projection(
 		},
 		on: [
 			AgentCreated,
+			AgentUpdated,
 			AgentArchived,
 			EnvironmentCreated,
+			EnvironmentUpdated,
 			EnvironmentArchived,
 			EnvironmentDeleted,
 			SessionCreated,
@@ -88,11 +92,29 @@ const changeOf = ({
 	const created_at = DateTime.toEpochMillis(envelope.at)
 	switch (event._tag) {
 		case "agent.created":
-			return { kind: "agent", id, created_at, agent_id: null, status: LISTED }
+		case "agent.updated":
+			return {
+				kind: "agent",
+				id,
+				created_at,
+				agent_id: null,
+				status: LISTED,
+				...(event._tag === "agent.created" ? { resource_created_at: created_at } : {}),
+				resource_name: { search: listingSearchKey(event.name), version: event.version },
+			}
 		case "agent.archived":
 			return { kind: "agent", id, created_at, agent_id: null, status: ARCHIVED }
 		case "environment.created":
-			return { kind: "environment", id, created_at, agent_id: null, status: LISTED }
+		case "environment.updated":
+			return {
+				kind: "environment",
+				id,
+				created_at,
+				agent_id: null,
+				status: LISTED,
+				...(event._tag === "environment.created" ? { resource_created_at: created_at } : {}),
+				resource_name: { search: listingSearchKey(event.name), version: event.version },
+			}
 		case "environment.archived":
 			return { kind: "environment", id, created_at, agent_id: null, status: ARCHIVED }
 		case "environment.deleted":
@@ -177,7 +199,7 @@ const changeOf = ({
 	}
 }
 
-export const LISTING_VERSION = 9
+export const LISTING_VERSION = 10
 
 export const ListingLive = Listing.toLayer(
 	Effect.gen(function* () {

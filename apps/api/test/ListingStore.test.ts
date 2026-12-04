@@ -37,7 +37,8 @@ const sqliteDdl =
 	migration("../migrations/0003_deployment_run_listing.sql") +
 	migration("../migrations/0004_session_title_search.sql") +
 	migration("../migrations/0005_file_name_search.sql") +
-	migration("../migrations/0006_session_requires_action.sql")
+	migration("../migrations/0006_session_requires_action.sql") +
+	migration("../migrations/0007_resource_name_search.sql")
 
 type D1Database = Effect.Success<Cloudflare.D1.QueryDatabaseClient["raw"]>
 
@@ -499,6 +500,61 @@ describe.each(Object.entries(stores))("ListingStore (%s)", (_name, store) => {
 		),
 	)
 
+	it.effect(
+		"paginates literal name matches and keeps the latest name through replay and retirement",
+		() =>
+			provided(
+				Effect.gen(function* () {
+					const listing = yield* ListingStore
+					const name = (value: string, version: number) => ({
+						resource_name: { search: listingSearchKey(value), version },
+					})
+					yield* listing.record([
+						{ ...row("agent", "unrelated", 1), ...name("Replaced", 1) },
+						{ ...row("agent", "first", 2), ...name("Café %_! One", 1) },
+						{ ...row("environment", "environment", 4), ...name("Café %_! Shared", 1) },
+						{ ...row("agent", "decoy", 5), ...name("Café ABC One", 1) },
+					])
+					yield* listing.record([{ ...row("agent", "renamed", 0), ...name("Café %_! Two", 3) }])
+					yield* listing.record([
+						{ ...row("agent", "renamed", 6), ...name("Stale rename", 2) },
+						{ ...row("agent", "renamed", 3), resource_created_at: 3, ...name("Old name", 1) },
+					])
+					const agents = filter({
+						kind: "agent",
+						name_contains: listingSearchKey("  cafe\u0301 %_! "),
+					})
+					const page = yield* listing.page(agents, { ...first, take: 1 })
+					expect(page).toEqual({ entries: [{ id: "first", created_at: 2 }], cursor: "2:first" })
+					expect(yield* listing.page(agents, { after: "2:first", take: 1 })).toEqual({
+						entries: [{ id: "renamed", created_at: 3 }],
+						cursor: null,
+					})
+					expect(ids(yield* listing.page({ ...agents, name_contains: "OLD NAME" }, first))).toEqual(
+						[],
+					)
+					expect(ids(yield* listing.page({ ...agents, kind: "environment" }, first))).toEqual([
+						"environment",
+					])
+					yield* listing.record([row("agent", "renamed", 9, ARCHIVED)])
+					expect(ids(yield* listing.page(agents, first))).toEqual(["first"])
+					expect(ids(yield* listing.page({ ...agents, include_archived: true }, first))).toEqual([
+						"first",
+						"renamed",
+					])
+					yield* listing.record([row("environment", "environment", 10, DELETED)])
+					expect(
+						ids(
+							yield* listing.page(
+								{ ...agents, kind: "environment", include_archived: true },
+								first,
+							),
+						),
+					).toEqual([])
+				}),
+			),
+	)
+
 	it.effect("filters by kind, status and agent, and moves a status only forward", () =>
 		provided(
 			Effect.gen(function* () {
@@ -748,7 +804,7 @@ describe("list cursors", () => {
 })
 
 describe("D1 listing queries", () => {
-	it.effect("upgrades retained rows and replays searchable File and Session fields", () => {
+	it.effect("upgrades retained rows and replays searchable Agent, File and Session fields", () => {
 		const sqlite = new DatabaseSync(":memory:")
 		sqlite.exec(migration("../migrations/0001_listing.sql"))
 		sqlite.exec(
@@ -764,6 +820,10 @@ describe("D1 listing queries", () => {
 		sqlite.exec(`INSERT INTO listing (kind, id, created_at, agent_id, status, session_status, session_status_seq)
 			VALUES ('session', 'held', 15, 'reporter', 0, 'idle', 6)`)
 		sqlite.exec(migration("../migrations/0006_session_requires_action.sql"))
+		sqlite.exec(
+			"INSERT INTO listing (kind, id, created_at, agent_id, status) VALUES ('agent', 'retained-agent', 9, NULL, 1)",
+		)
+		sqlite.exec(migration("../migrations/0007_resource_name_search.sql"))
 		return Effect.gen(function* () {
 			const listing = yield* ListingStore
 			const kept = filter({ include_archived: true })
@@ -773,10 +833,23 @@ describe("D1 listing queries", () => {
 			const title_contains = listingSearchKey("Retained title")
 			const files = filter({ kind: "file" })
 			const search = { ...files, filename_contains: listingSearchKey("retained %_!") }
+			const agents = filter({ kind: "agent", include_archived: true })
+			const agentSearch = { ...agents, name_contains: listingSearchKey("Renamed agent") }
+			expect(ids(yield* listing.page(agents, first))).toEqual(["retained-agent"])
+			expect(ids(yield* listing.page(agentSearch, first))).toEqual([])
 			expect(ids(yield* listing.page(files, first))).toEqual(["retained-file"])
 			expect(ids(yield* listing.page(search, first))).toEqual([])
 			expect(ids(yield* listing.page({ ...kept, title_contains }, first))).toEqual([])
 			yield* listing.record([
+				{
+					...row("agent", "retained-agent", 9),
+					resource_created_at: 9,
+					resource_name: { search: listingSearchKey("Original agent"), version: 1 },
+				},
+				{
+					...row("agent", "retained-agent", 19),
+					resource_name: { search: listingSearchKey("Renamed agent"), version: 2 },
+				},
 				{
 					...row("session", "retained", 10, LISTED, "reporter"),
 					session_agent_version: 2,
@@ -797,6 +870,12 @@ describe("D1 listing queries", () => {
 					file_name_search: listingSearchKey("Retained %_!.csv"),
 				},
 			])
+			expect((yield* listing.page(agentSearch, first)).entries).toEqual([
+				{ id: "retained-agent", created_at: 9 },
+			])
+			expect(ids(yield* listing.page({ ...agentSearch, include_archived: false }, first))).toEqual(
+				[],
+			)
 			expect(
 				(yield* listing.page(
 					{ ...kept, memory_store_id: "notes", agent_version: 2, title_contains },

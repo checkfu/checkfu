@@ -37,7 +37,7 @@ const newestFirst = (page: string | undefined) => ({
 	order: "desc" as const,
 	...(page === undefined ? {} : { page }),
 })
-const catalogPage = (page: string | undefined, includeArchived: boolean) => ({
+export const catalogPage = (page: string | undefined, includeArchived: boolean) => ({
 	...newestFirst(page),
 	...(includeArchived ? { include_archived: true } : {}),
 })

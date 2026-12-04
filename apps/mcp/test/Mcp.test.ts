@@ -470,10 +470,23 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 			expect(new URL(server.apiRequests.at(-1)?.url ?? MCP_ORIGIN).searchParams.get("limit")).toBe(
 				"50",
 			)
-			yield* callOk(client, "agents_listAgents", { query: { include_archived: true } })
+			const foundAgents = yield* callOk(client, "agents_listAgents", {
+				query: { include_archived: true, name: " ASSISTANT " },
+			})
+			expect(foundAgents["data"]).toEqual([expect.objectContaining({ id: agent["id"] })])
 			expect(
 				new URL(server.apiRequests.at(-1)?.url ?? MCP_ORIGIN).searchParams.get("include_archived"),
 			).toBe("true")
+			const foundEnvironments = yield* callOk(client, "environments_listEnvironments", {
+				query: { name: "DEFAULT" },
+			})
+			expect(foundEnvironments["data"]).toEqual([
+				expect.objectContaining({ id: environment["id"] }),
+			])
+			const missingEnvironments = yield* callOk(client, "environments_listEnvironments", {
+				query: { name: "another workspace" },
+			})
+			expect(missingEnvironments["data"]).toEqual([])
 			expect(events["next_page"]).toBeNull()
 			const filtered = yield* callOk(client, "sessions_listEvents", {
 				path,
