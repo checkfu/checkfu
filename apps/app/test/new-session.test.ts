@@ -2114,6 +2114,46 @@ const openSetup = async () => {
 	return open()
 }
 
+it("keeps both first-session forms during an empty inventory refresh", async () => {
+	const refreshed = Promise.withResolvers<{ body: ReturnType<typeof page> }>()
+	const reads = new Set<string>()
+	let holdInventory = false
+	stubApi(({ path }) => {
+		const [pathname] = path.split("?")
+		if (holdInventory && (pathname === "/v1/agents" || pathname === "/v1/environments")) {
+			reads.add(pathname)
+			return refreshed.promise
+		}
+		return { body: page([]) }
+	})
+	const { container, unmount } = await openSetup()
+	try {
+		const agent = await within(container).findByRole<HTMLInputElement>("textbox", {
+			name: "Agent name",
+		})
+		const environment = await within(container).findByRole<HTMLInputElement>("textbox", {
+			name: "Environment name",
+		})
+		await type(agent, "Reading room helper")
+		await type(environment, "Reading room workspace")
+
+		holdInventory = true
+		await refreshFromVisibility()
+		await vi.waitFor(() => expect(reads).toEqual(new Set(["/v1/agents", "/v1/environments"])))
+		await settle()
+		expect(within(container).getByRole("textbox", { name: "Agent name" })).toBe(agent)
+		expect(within(container).getByRole("textbox", { name: "Environment name" })).toBe(environment)
+
+		refreshed.resolve({ body: page([]) })
+		await settle()
+		expect(agent.value).toBe("Reading room helper")
+		expect(environment.value).toBe("Reading room workspace")
+	} finally {
+		refreshed.resolve({ body: page([]) })
+		await unmount()
+	}
+})
+
 it(
 	"keeps inline creates selected while their choice lists catch up",
 	{ timeout: 30_000 },

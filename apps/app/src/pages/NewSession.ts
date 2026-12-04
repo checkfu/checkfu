@@ -156,6 +156,7 @@ const SetupTrigger = Html.ref("SessionStartForm.setupTrigger", "button")
 const StartTrigger = Html.ref("SessionStartForm.startTrigger", "button")
 const ListState = Schema.Struct({
 	items: Schema.Array(WorkspaceItem),
+	loaded: Schema.Boolean,
 	more: Schema.Boolean,
 	waiting: Schema.Boolean,
 	failed: Schema.NullOr(Schema.String),
@@ -984,18 +985,13 @@ const SessionForm = Html.component({
 					: [preview, ...agentItems.filter((item) => item.id !== id)]
 			const needsAgent =
 				model.creatingAgent ||
-				(id === "" &&
-					agents.length === 0 &&
-					!props.agents.waiting &&
-					!props.agents.more &&
-					props.agents.failed === null)
+				(id === "" && agents.length === 0 && props.agents.loaded && !props.agents.more)
 			const needsEnvironment =
 				model.creatingEnvironment ||
 				(environmentIdOf(model, props) === "" &&
 					environments.length === 0 &&
-					!props.environments.waiting &&
-					!props.environments.more &&
-					props.environments.failed === null)
+					props.environments.loaded &&
+					!props.environments.more)
 			const setup =
 				model.inlineSetup !== null || (info.retry === null && (needsAgent || needsEnvironment))
 			const environmentError = errorOf(queries.environment)
@@ -1347,6 +1343,7 @@ export const NewSession = Html.component({
 				value: typeof agents,
 			): typeof ListState.Type => ({
 				items: (value?.items ?? []).filter(({ archived }) => !archived),
+				loaded: value !== undefined,
 				more: value !== undefined && value.more._tag !== "End",
 				waiting: query.waiting || value?.more._tag === "Loading",
 				failed:
