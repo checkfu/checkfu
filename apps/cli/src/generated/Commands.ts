@@ -2825,6 +2825,53 @@ const automationsTestCommand = CommandMake(
 	),
 )
 
+const automationsTestToolsCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "automations test-tools",
+	apiGroup: "automations",
+	apiEndpoint: "testTools",
+	hasBody: true,
+	flags: [
+		{
+			propName: "start",
+			flagName: "start",
+			wireName: "start",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "nodes",
+			flagName: "nodes",
+			wireName: "nodes",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+	],
+}
+
+const automationsTestToolsCommand = CommandMake(
+	"test-tools",
+	{
+		start: FlagString("start").pipe(
+			FlagWithDescription("Name of the first workflow node. Supply start and nodes together."),
+			FlagOptional,
+		),
+		nodes: FlagString("nodes").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http, tool, code, and each for actions, run to delegate to a child automation, wait for a delay or signal, approve for a human decision, and end to return a result. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(automationsTestToolsCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Look up the graph's MCP tools with their configured vault credentials and return problems by node. The check lists tools only and creates no run. OpenAPI operations are outside this check. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const automationsUnpauseCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "automations unpause",
 	apiGroup: "automations",
@@ -7188,6 +7235,7 @@ export const buildGeneratedResourceCommands = <
 				automationsRunCommand,
 				automationsRunWithInputCommand,
 				automationsTestCommand,
+				automationsTestToolsCommand,
 				automationsUnpauseCommand,
 				automationsUpdateCommand,
 				...(extras?.["automations"] ?? ([] as const)),

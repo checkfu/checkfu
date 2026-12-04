@@ -131,6 +131,11 @@ describe("automation workflows through native Workers", () => {
 								done: { type: "end", result: "Issue: {{trigger.body.title}}" },
 							},
 						} satisfies Pick<typeof TestAutomationBody.Encoded, "start" | "nodes">
+						expect(
+							surface === "mcp"
+								? await mcp?.checkWorkflowTools(graph)
+								: await client.checkWorkflowTools(surface, graph),
+						).toEqual({ checked: 0, problems: [] })
 						const input = { open: false, title: `Workflow ${surface}` }
 						const preview = { ...graph, trigger: { body: { ...input, open: true } } }
 						const transport = surface === "sdk" ? "sdk" : "cli"

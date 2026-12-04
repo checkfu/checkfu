@@ -1574,6 +1574,11 @@ export const AutomationTestResult = Schema.Struct({
 	error: Schema.NullOr(AutomationRunError),
 }).annotate({ identifier: "AutomationTestResult" })
 
+export const AutomationToolReadiness = Schema.Struct({
+	checked: NonNegativeInt,
+	problems: Schema.Array(Schema.Struct({ node: AutomationNodeId, problem: Schema.String })),
+}).annotate({ identifier: "AutomationToolReadiness" })
+
 export const AutomationRunQueued = Schema.Struct({
 	id: ResourceId,
 	type: Schema.Literal("automation_run"),
@@ -3755,6 +3760,24 @@ const Automations = HttpApiGroup.make("automations")
 				"x-forge-method-name": "test",
 				"x-checkfu-endpoint": { group: "automations", endpoint: "testAutomation" },
 				"x-checkfu-mcp": { name: "automations_testAutomation", readOnly: true },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("testTools", "/v1/automations/test_tools", {
+			payload: Schema.Struct(automationGraphFields),
+			success: AutomationToolReadiness,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Check an automation's MCP tools")
+			.annotate(
+				OpenApi.Description,
+				"Look up the graph's MCP tools with their configured vault credentials and return problems by node. The check lists tools only and creates no run. OpenAPI operations are outside this check.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "automations",
+				"x-forge-method-name": "testTools",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "testTools" },
+				"x-checkfu-mcp": { name: "automations_testTools", readOnly: true },
 			}),
 	)
 	.add(

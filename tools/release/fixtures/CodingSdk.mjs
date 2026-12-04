@@ -54,6 +54,7 @@ const operations = {
 	editAutomation: async () =>
 		client.waitForPending(await client.automations.update(input.id, input.body)),
 	runAutomation: () => client.automations.run(input.id, { idempotencyKey: input.idempotencyKey }),
+	checkWorkflowTools: () => client.automations.testTools(input),
 	previewWorkflow: () => client.automations.test(input),
 	runWorkflow: () => client.automations.runWithInput(input.id, { input: input.delivery }),
 	deleteDelivery: () => client.automationRuns.deleteDelivery(input.id),

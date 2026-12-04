@@ -853,10 +853,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "project",
 		file: suite.automationWorkflowTools,
 		promise:
-			"Call an MCP tool from a saved workflow while keeping its credential out of the run trace",
+			"Check a draft MCP tool without executing it, then call a scoped tool from a saved workflow without exposing its credential",
 		surfaces: ["api"],
 		boundary:
-			"Production Workerd HTTP, durable workflow execution and vault custody with an MCP fixture",
+			"Production Workerd HTTP with an MCP fixture. The draft check reports a missing tool and mismatched credential scope without calling a tool. Durable execution verifies the exact rendered arguments and credential custody.",
 	},
 	{
 		id: "workflow-native-webhook-sources",

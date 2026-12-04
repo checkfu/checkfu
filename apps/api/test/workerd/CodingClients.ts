@@ -278,6 +278,13 @@ export const installCodingClients = async () => {
 					sdkSchedule,
 					createAutomation,
 					runAutomation,
+					checkWorkflowTools: (
+						surface: "cli" | "sdk" | "yaml",
+						body: Pick<typeof TestAutomationBody.Encoded, "start" | "nodes">,
+					) =>
+						surface === "sdk"
+							? sdk("checkWorkflowTools", body)
+							: cli(["automations", "test-tools"], body, { yaml: surface === "yaml" }),
 					previewWorkflow: (surface: "cli" | "sdk", body: typeof TestAutomationBody.Encoded) =>
 						surface === "sdk" ? sdk("previewWorkflow", body) : cli(["automations", "test"], body),
 					runWorkflow: (surface: "cli" | "sdk", id: string, delivery: Schema.Json) =>
@@ -584,6 +591,8 @@ export const codingMcpClient = async (
 		schedule,
 		createAutomation,
 		runAutomation,
+		checkWorkflowTools: (body: Pick<typeof TestAutomationBody.Encoded, "start" | "nodes">) =>
+			call("automations_testTools", { body }),
 		previewWorkflow: (body: typeof TestAutomationBody.Encoded) =>
 			call("automations_testAutomation", { body }),
 		deleteDelivery: (automation_run_id: string) =>

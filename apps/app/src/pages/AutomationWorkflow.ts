@@ -58,7 +58,11 @@ const Outcome = Schema.Struct({
 	result: Schema.optionalKey(Schema.String),
 	error: Schema.NullOr(Schema.Struct({ type: Schema.String, message: Schema.String })),
 })
-const Action = Schema.Literals(["save", "test", "useYaml", "showYaml"])
+const ToolCheck = Schema.Struct({
+	checked: Schema.Finite,
+	problems: Schema.Array(Schema.Struct({ node: Schema.String, problem: Schema.String })),
+})
+const Action = Schema.Literals(["save", "test", "testTools", "useYaml", "showYaml"])
 const Message = UiSchema.TaggedEnum({
 	Close: {},
 	KeepEditing: {},
@@ -77,6 +81,7 @@ const Message = UiSchema.TaggedEnum({
 	Loaded: { source: Sample },
 	Load: { run: Schema.String },
 	Tested: { result: Outcome },
+	ToolsChecked: { result: ToolCheck },
 	Decoded: { graph: AutomationGraph },
 	YamlOpened: { yaml: Schema.String },
 	Saved: {},
@@ -118,6 +123,10 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 					if (action === "test") {
 						const result = await workflowApi.test({ ...config, text: prompt, trigger }, signal)
 						return Message.Tested({ result })
+					}
+					if (action === "testTools") {
+						const result = await workflowApi.testTools(config, signal)
+						return Message.ToolsChecked({ result })
 					}
 					await automationWrites.update(id, {
 						...config,
@@ -571,6 +580,7 @@ const AutomationWorkflow = Html.component({
 		sample: Schema.String,
 		sampleMeta: Sample,
 		preview: Schema.NullOr(Outcome),
+		toolCheck: Schema.NullOr(ToolCheck),
 		busy: Schema.Boolean,
 		error: Schema.NullOr(Schema.String),
 		baseRevision: Schema.Finite,
@@ -600,6 +610,7 @@ const AutomationWorkflow = Html.component({
 			sample: "{}",
 			sampleMeta: { body: null },
 			preview: null,
+			toolCheck: null,
 			busy: false,
 			error: null,
 			baseRevision: props.revision,
@@ -616,6 +627,7 @@ const AutomationWorkflow = Html.component({
 					sample: JSON.stringify(recipe.sample, null, 2),
 					sampleMeta: { body: recipe.sample },
 					preview: null,
+					toolCheck: null,
 					error: null,
 				})
 			},
@@ -629,16 +641,19 @@ const AutomationWorkflow = Html.component({
 			Discard: ($) => $.emit(Events.Closed()),
 			ToggleMap: ($) => $.evolve({ map: !$.model.map }),
 			SelectNode: ($, { node }) => $.evolve({ selected: node }),
-			Yaml: ($, { text }) => $.evolve({ source: text, preview: null }),
+			Yaml: ($, { text }) => $.evolve({ source: text, preview: null, toolCheck: null }),
 			Sample: ($, { text }) => $.evolve({ sample: text, preview: null }),
 			Prompt: ($, { text }) => $.evolve({ prompt: text, preview: null }),
-			Add: ($, { kind }) => $.evolve({ graph: addStep($.model.graph, kind), preview: null }),
+			Add: ($, { kind }) =>
+				$.evolve({ graph: addStep($.model.graph, kind), preview: null, toolCheck: null }),
 			Replace: ($, { id, node }) =>
 				$.evolve({
 					graph: { ...$.model.graph, nodes: { ...$.model.graph.nodes, [id]: node } },
 					preview: null,
+					toolCheck: null,
 				}),
-			Remove: ($, { id }) => $.evolve({ graph: removeStep($.model.graph, id), preview: null }),
+			Remove: ($, { id }) =>
+				$.evolve({ graph: removeStep($.model.graph, id), preview: null, toolCheck: null }),
 			Reference: ($, { reference }) =>
 				$.evolve({ prompt: $.model.prompt + reference, preview: null }),
 			Load: ($, { run }) =>
@@ -659,7 +674,11 @@ const AutomationWorkflow = Html.component({
 						action === "test"
 							? { ...$.model.sampleMeta, body: decodeSample($.model.sample) }
 							: $.model.sampleMeta
-					return $.evolve({ busy: true, error: null }).run(
+					return $.evolve({
+						busy: true,
+						error: null,
+						...(action === "testTools" ? { toolCheck: null } : {}),
+					}).run(
 						Submit.make({
 							action,
 							id: $.props.id,
@@ -676,14 +695,26 @@ const AutomationWorkflow = Html.component({
 				}
 			},
 			Tested: ($, { result }) => $.evolve({ busy: false, preview: result }),
+			ToolsChecked: ($, { result }) => $.evolve({ busy: false, toolCheck: result }),
 			Decoded: ($, { graph }) =>
-				$.evolve({ busy: false, graph, source: null, baseSource: null, preview: null }),
+				$.evolve({
+					busy: false,
+					graph,
+					source: null,
+					baseSource: null,
+					preview: null,
+					toolCheck: null,
+				}),
 			YamlOpened: ($, { yaml }) => $.evolve({ busy: false, source: yaml, baseSource: yaml }),
 			Saved: ($) => $.emit(Events.Closed()),
 			Failed: ($, { error }) => $.evolve({ busy: false, error }),
 		},
 		view: (h, model) => {
 			const graph = model.graph
+			const hasMcp = Object.values(graph.nodes).some((node) => {
+				const step = node.type === "each" ? node.do : node
+				return step.type === "tool" && step.target.type === "mcp"
+			})
 			const order = simpleChain(graph)
 			const defaultGraph = canonicalJson(graph) === canonicalJson(DEFAULT_AUTOMATION_GRAPH)
 			const showMap = order === null || model.map
@@ -875,6 +906,9 @@ const AutomationWorkflow = Html.component({
 						),
 						h.div.attrs(sx(styles.row)).children(
 							button("Test workflow", Message.Submit({ action: "test" })),
+							model.source !== null || hasMcp
+								? button("Check MCP tools", Message.Submit({ action: "testTools" }))
+								: null,
 							Button(h, { size: "sm" })
 								.disabled(model.busy || h.props.archived)
 								.on("click", Message.Submit({ action: "save" }))
@@ -897,6 +931,24 @@ const AutomationWorkflow = Html.component({
 								])
 							: null,
 						model.busy ? h.p.attr("role", "status").children("Working…") : null,
+						model.toolCheck === null
+							? null
+							: model.toolCheck.problems.length === 0
+								? Callout(h, "info", [
+										model.toolCheck.checked === 0
+											? "This workflow has no MCP tools to check."
+											: "All configured MCP tools are available.",
+									])
+								: Callout(h, "error", [
+										h.ul.children(
+											model.toolCheck.problems.map(({ node, problem }) =>
+												h.li.key(node).children(h.strong.children(node), " — ", problem),
+											),
+										),
+										h.a
+											.attrs({ href: "/vaults", target: "_blank", rel: "noopener", ...sx(ui.link) })
+											.children("Open Vaults"),
+									]),
 						model.preview === null
 							? null
 							: h.section

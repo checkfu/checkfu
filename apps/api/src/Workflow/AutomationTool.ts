@@ -1,12 +1,16 @@
 import { WorkflowTool, WorkflowToolRefused } from "@checkfu/domain/Automation/WorkflowTool.external"
 import type { WorkflowToolRequest } from "@checkfu/domain/Automation/WorkflowTool.external"
+import type { AutomationToolNode, AutomationGraph } from "@checkfu/sdk/Schemas"
 import {
 	MAX_AUTOMATION_DECISION_INPUT_BYTES,
 	MAX_AUTOMATION_TOOL_OUTPUT_BYTES,
 } from "@checkfu/sdk/Schemas"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import * as Cloudflare from "@alchemy.run/cloudflare"
+import * as Context from "effect/Context"
+import type * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { harnessCall } from "../HarnessCall.ts"
@@ -30,19 +34,21 @@ const failed = refusal(
 	"The tool call did not complete. Check the tool before retrying.",
 )
 
-export const makeAutomationTool = (
-	harness: Pick<PiHarnessShape, "mcpList" | "mcpCall" | "apiCall">,
-) => {
-	const callMcp = Effect.fn(function* (
-		request: WorkflowToolRequest,
-		url: string,
-		callId: string,
-		name: string,
-	) {
+type McpTarget = Extract<AutomationToolNode["target"], { type: "mcp" }>
+type ToolCredential = Pick<WorkflowToolRequest, "vault_id" | "credential_id">
+
+const unavailable = refusal(
+	"tool_unavailable",
+	"The MCP tool list could not be read with this credential.",
+)
+const missing = refusal("tool_not_found", "The selected MCP tool is unavailable.")
+
+export const readAutomationToolCatalog = (harness: Pick<PiHarnessShape, "mcpList">) =>
+	Effect.fn(function* (credential: ToolCredential, url: string, callId: string) {
 		const listing = yield* harnessCall(
 			harness.mcpList(
-				request.vault_id,
-				request.credential_id,
+				credential.vault_id,
+				credential.credential_id,
 				callId,
 				url,
 				MAX_TOOL_LIST_BYTES,
@@ -50,14 +56,94 @@ export const makeAutomationTool = (
 			),
 		).pipe(Effect.mapError(() => failed))
 		const catalog = Option.getOrUndefined(decodeTools(listing))
-		if (catalog?.ok !== true) {
-			return yield* Effect.fail(
-				refusal("tool_unavailable", "The MCP tool list could not be read with this credential."),
-			)
+		return catalog?.ok === true ? (catalog.tools ?? []) : yield* Effect.fail(unavailable)
+	})
+
+export const AutomationToolCatalog = Context.Reference<ReturnType<
+	typeof readAutomationToolCatalog
+> | null>("@checkfu/api/AutomationToolCatalog", { defaultValue: () => null })
+
+export const AutomationToolCatalogLive = Layer.effect(
+	AutomationToolCatalog,
+	Effect.map(Cloudflare.Workers.bindWorker(PiHarnessWorker), readAutomationToolCatalog),
+)
+
+type McpStep = { node: string; credential: ToolCredential; target: McpTarget }
+
+export const automationMcpTools = (graph: AutomationGraph): ReadonlyArray<McpStep> =>
+	Object.entries(graph.nodes).flatMap(([node, step]) => {
+		const tool = step.type === "each" ? step.do : step
+		return tool.type === "tool" && tool.target.type === "mcp"
+			? [{ node, credential: tool, target: tool.target }]
+			: []
+	})
+
+export const checkAutomationMcpTools = Effect.fn(function* (
+	tools: ReadonlyArray<McpStep>,
+	list: NonNullable<typeof AutomationToolCatalog.Service>,
+	random: SecureRandom.SecureRandom["Service"],
+) {
+	const groups = new Map<string, [McpStep, ...Array<McpStep>]>()
+	for (const tool of tools) {
+		const key = JSON.stringify([
+			tool.credential.vault_id,
+			tool.credential.credential_id,
+			tool.target.url,
+		])
+		const existing = groups.get(key)
+		if (existing === undefined) {
+			groups.set(key, [tool])
+		} else {
+			existing.push(tool)
 		}
-		const tool = catalog.tools?.find((descriptor) => descriptor.name === name)
+	}
+	const problems = yield* Effect.forEach(
+		groups.values(),
+		(group) =>
+			Effect.gen(function* () {
+				const [first] = group
+				const url = parsePublicHttpsWebhookUrl(first.target.url)
+				if (url === null) {
+					return group.map(({ node }) => ({
+						node,
+						problem: "Use a public HTTPS URL for the tool.",
+					}))
+				}
+				const catalog = yield* list(
+					first.credential,
+					url,
+					`workflow-tool-check/${yield* random.uuidV4()}`,
+				).pipe(
+					Effect.timeoutOption("5 seconds"),
+					Effect.catchTag("WorkflowToolRefused", () => Effect.succeedNone),
+				)
+				if (Option.isNone(catalog)) {
+					return group.map(({ node }) => ({ node, problem: unavailable.message }))
+				}
+				const names = new Set(catalog.value.map(({ name }) => name))
+				return group.flatMap(({ node, target }) =>
+					names.has(target.name) ? [] : [{ node, problem: missing.message }],
+				)
+			}),
+		{ concurrency: 8 },
+	)
+	return { checked: tools.length, problems: problems.flat() }
+})
+
+export const makeAutomationTool = (
+	harness: Pick<PiHarnessShape, "mcpList" | "mcpCall" | "apiCall">,
+) => {
+	const list = readAutomationToolCatalog(harness)
+	const callMcp = Effect.fn(function* (
+		request: WorkflowToolRequest,
+		url: string,
+		callId: string,
+		name: string,
+	) {
+		const catalog = yield* list(request, url, callId)
+		const tool = catalog.find((descriptor) => descriptor.name === name)
 		if (tool === undefined) {
-			return yield* Effect.fail(refusal("tool_not_found", "The selected MCP tool is unavailable."))
+			return yield* Effect.fail(missing)
 		}
 		const response = yield* harnessCall(
 			harness.mcpCall(

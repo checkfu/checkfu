@@ -117,6 +117,12 @@ Open **Approvals** from the Automations page to see and answer pending requests 
 
 To wait for a signal, use `until: { signal: "ready", timeout: 3600 }` with `out` and `timed_out` exits. With your API key, request the node and token from `GET /v1/automation_runs/{automation_run_id}/signal_token`. Send them to `POST /v1/automation_runs/{automation_run_id}/resume`. A token resumes its step once. The CLI reads the resume token from standard input.
 
+### Check MCP tools before saving
+
+Use **Check MCP tools** in the workflow editor to find unavailable tools or credentials in the draft. The check reads each MCP catalog using the step's Vault credential and reports any problems by node, including tools inside `each` steps. It does not call a tool or create a run. The result reflects the catalog when you checked it. Saving a graph does not depend on the catalog being online.
+
+The check accepts the same `start` and `nodes` graph used by Apply. Pass it to `checkfu automations test-tools` as JSON or YAML on stdin, to `client.automations.testTools(graph)` in the SDK, or to the `automations_testTools` MCP operation. OpenAPI steps still validate their rendered requests and credentials at execution time.
+
 ## Run and inspect an Automation
 
 Use `schedule: { type: "once", at: "2027-01-05T14:00:00Z" }` to run at one UTC instant. The schedule retires after firing. If a firing limit delays the run, the next retry appears under upcoming runs and the run records the original scheduled time. In the dashboard, choose **Once** and enter the timestamp in **Run once at**. A timestamp that has already passed when you set it has no upcoming firing.

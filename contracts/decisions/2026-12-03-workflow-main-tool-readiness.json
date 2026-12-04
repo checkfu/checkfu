@@ -1,0 +1,7 @@
+{
+	"before": "76e5717af79793381245debd7c27b31e71404ffb02b26750f996fb1f493b540e",
+	"after": "82bd7c69589863d430935b6207dc8ef4f57a0e093fc5ca57258b392c494b690f",
+	"change": "Add workflow definitions, run controls, delivery retention, native signed events, and an explicit draft MCP tool check to the public Automation contract.",
+	"compatibility": "Graph saves and sample previews keep their existing behavior. The new check lists tools inside the configured credential scope and reports problems by node without invoking tools or creating runs.",
+	"evidence": "Native Workerd verifies catalog lookup, grouped requests, credential scope and live tool execution. The browser exercises draft check results and the installed SDK, CLI, YAML input and MCP verify the generated operation."
+}

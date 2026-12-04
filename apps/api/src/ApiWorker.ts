@@ -47,7 +47,7 @@ import { SYSTEM_ONE_KEY_ENV, SystemOneJudgmentLive } from "./Judgment/SystemOne.
 import { optionalSecret } from "./Secrets.ts"
 import { AutomationHttpLive } from "./Workflow/AutomationHttp.ts"
 import { AutomationCodeLive } from "./Workflow/AutomationCode.ts"
-import { AutomationToolLive } from "./Workflow/AutomationTool.ts"
+import { AutomationToolCatalogLive, AutomationToolLive } from "./Workflow/AutomationTool.ts"
 import {
 	ArtifactDataObjectsLive,
 	ArtifactDatabaseDurable,
@@ -323,6 +323,7 @@ export const ApiWorkerLive = Layer.mergeAll(
 	CustomToolFaultsLive,
 	OpenApiImporterLive,
 	ProviderCredentialRegistryLive,
+	AutomationToolCatalogLive,
 	InboundObjectsLive.pipe(Layer.provide([CheckfuLive, PlacedObjectHost, InboundSecretsLive])),
 	Layer.succeed(ViewEventsOverObjectSockets, true),
 	ArtifactLinksLive.pipe(Layer.provide(Mac.layerWebCrypto)),

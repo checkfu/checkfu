@@ -4,6 +4,7 @@ import { Checkfu } from "@checkfu/sdk"
 import { AutomationId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
+import { AutomationToolCatalog } from "../../api/src/Workflow/AutomationTool.ts"
 import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
 import {
 	JudgmentNetworkInTest,
@@ -26,6 +27,7 @@ it.skipIf(!required && !chrome)(
 			Effect.gen(function* () {
 				const { apiFetch } = yield* makeTestServer.pipe(
 					Effect.provideService(IsSupportedAgentModel, () => true),
+					Effect.provideService(AutomationToolCatalog, () => Effect.succeed([])),
 					Effect.provideService(JudgmentNetworkInTest, async () =>
 						Response.json({
 							answers: { answer: { type: "noul", noul: 0.1 } },
@@ -224,8 +226,39 @@ it.skipIf(!required && !chrome)(
 							await click("Cancel")
 							await click("Edit workflow")
 							await click("Edit workflow YAML")
+							await fill(
+								"workflow-yaml",
+								[
+									"start: lookup",
+									"nodes:",
+									"  lookup:",
+									"    type: tool",
+									"    vault_id: vault_fixture",
+									"    credential_id: cred_fixture",
+									"    target: { type: mcp, url: 'https://tools.example.com/mcp', name: missing_tool }",
+									"    arguments: {}",
+									"    then: { out: finish, error: null }",
+									"  finish: { type: end }",
+								].join("\n"),
+							)
+							await click("Check MCP tools")
+							await see("lookup — The selected MCP tool is unavailable.")
+							expect(
+								await evaluate<boolean>(
+									`[...document.querySelectorAll('a[href="/vaults"][target="_blank"]')].some(link => link.textContent === "Open Vaults")`,
+								),
+							).toBe(true)
 							const editedYaml = `${pristineYaml.trimEnd()}\n# Keep this workflow draft\n`
 							await fill("workflow-yaml", editedYaml)
+							await until(
+								() =>
+									evaluate<boolean>(
+										'!document.body.textContent.includes("The selected MCP tool is unavailable.")',
+									),
+								"clearing the result when the draft changes",
+							)
+							await click("Check MCP tools")
+							await see("This workflow has no MCP tools to check.")
 							await click("Cancel")
 							await click("Keep editing")
 							expect(

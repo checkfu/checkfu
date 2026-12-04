@@ -425,6 +425,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"automations", "testAutomation">,
 		EndpointJsonBody<"automations", "testAutomation">
 	>
+	readonly "automations.testTools": OperationShape<
+		EndpointParams<"automations", "testTools">,
+		EndpointQuery<"automations", "testTools">,
+		RequestBody<"automations", "testTools">,
+		EndpointSuccess<"automations", "testTools">,
+		EndpointJsonSuccess<"automations", "testTools">,
+		EndpointJsonBody<"automations", "testTools">
+	>
 	readonly "automations.unpause": OperationShape<
 		EndpointParams<"automations", "unpause">,
 		EndpointQuery<"automations", "unpause">,
@@ -3310,6 +3318,43 @@ export class EffectAutomationsResource {
 							responseMode: "decoded-and-response",
 						}),
 					decodeResponse(CheckfuApi, { group: "automations", endpoint: "testAutomation" }),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Look up the graph's MCP tools with their configured vault credentials and return problems by node. The check lists tools only and creates no run. OpenAPI operations are outside this check. */
+	testTools(
+		params: RequestBody<"automations", "testTools">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"automations", "testTools">>, CheckfuSdkError>
+	testTools(
+		params: RequestBody<"automations", "testTools">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"automations", "testTools">, CheckfuSdkError>
+	testTools(
+		params: RequestBody<"automations", "testTools">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"automations", "testTools">
+		| WithResponse<EndpointSuccess<"automations", "testTools">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("automations.testTools", options), () =>
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.automations.testTools",
+					"pre-commit-only",
+					options,
+					() =>
+						this.#runtime.raw.automations.testTools({
+							payload: dropUndefinedKeys<EndpointBody<"automations", "testTools">>(params),
+							responseMode: "decoded-and-response",
+						}),
+					decodeResponse(CheckfuApi, { group: "automations", endpoint: "testTools" }),
 				),
 			),
 			options,
@@ -7939,6 +7984,19 @@ export class AutomationsResource {
 	): APIPromise<EndpointJsonSuccess<"automations", "testAutomation">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationsResource(effectRuntime).test(params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Look up the graph's MCP tools with their configured vault credentials and return problems by node. The check lists tools only and creates no run. OpenAPI operations are outside this check. */
+	testTools(
+		params: RequestBody<"automations", "testTools">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"automations", "testTools">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectAutomationsResource(effectRuntime).testTools(params, {
 				...effectOpts,
 				withResponse: true,
 			}),

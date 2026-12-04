@@ -140,6 +140,11 @@ import {
 	SystemOneJudgmentLive,
 } from "../Judgment/SystemOne.ts"
 import { optionalSecret } from "../Secrets.ts"
+import {
+	AutomationToolCatalog,
+	automationMcpTools,
+	checkAutomationMcpTools,
+} from "../Workflow/AutomationTool.ts"
 import { Inbound } from "../Incoming/Inbound.ts"
 import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
@@ -443,6 +448,22 @@ const storedGraph = (graph: AutomationGraph) => {
 			})
 		: Effect.succeed({ graph: text })
 }
+
+const testAutomationTools = Effect.fnUntraced(function* (
+	graph: AutomationGraph,
+	random: SecureRandom.SecureRandom["Service"],
+) {
+	yield* validateGraph(graph)
+	yield* storedGraph(graph)
+	const tools = automationMcpTools(graph)
+	if (tools.length === 0) {
+		return { checked: 0, problems: [] }
+	}
+	const catalog = yield* AutomationToolCatalog
+	return catalog === null
+		? yield* reject(503, "The workflow tool catalog is currently unavailable.")
+		: yield* checkAutomationMcpTools(tools, catalog, random)
+})
 
 const rejectUnusableGraph = () =>
 	reject(400, AutomationGraphUnusable.annotations.description ?? "Invalid nodes.", {
@@ -1648,6 +1669,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			.handle("testAutomation", ({ payload }) =>
 				testAutomation(payload).pipe(Effect.provide(SystemOneJudgmentLive), handled),
 			)
+			.handle("testTools", ({ payload }) => testAutomationTools(payload, random).pipe(handled))
 			.handle("create", ({ payload, headers }) =>
 				create(payload, headers["idempotency-key"]).pipe(handled),
 			)

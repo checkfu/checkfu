@@ -74,6 +74,47 @@ it(
 			})
 			expect(preview).toMatchObject({ status: 200, body: { verdict: "waiting" } })
 			expect(upstream.calls).toEqual([])
+			const check = await api.apiJson("/v1/automations/test_tools", {
+				method: "POST",
+				body: {
+					start: "echo",
+					nodes: {
+						echo: { ...graph.nodes.echo, then: { ...base.then, out: "missing" } },
+						missing: {
+							type: "each",
+							items: "{{trigger.body.items}}",
+							do: {
+								type: "tool",
+								vault_id: vault.id,
+								credential_id: credential.id,
+								target: { type: "mcp", url: toolUrl, name: "never_registered" },
+								arguments: {},
+							},
+							then: { out: "wrong_address", error: null },
+						},
+						wrong_address: {
+							...graph.nodes.echo,
+							target: { type: "mcp", url: "https://tools.example.com/another", name: "echo" },
+							then: { ...base.then, out: "finish" },
+						},
+						finish: graph.nodes.finish,
+					},
+				},
+			})
+			expect(check, JSON.stringify(check)).toMatchObject({ status: 200 })
+			expect(check.body).toEqual({
+				checked: 3,
+				problems: [
+					{ node: "missing", problem: "The selected MCP tool is unavailable." },
+					{
+						node: "wrong_address",
+						problem: "The MCP tool list could not be read with this credential.",
+					},
+				],
+			})
+			expect(JSON.stringify(check)).not.toContain(token)
+			expect(upstream.lists).toEqual([token])
+			expect(upstream.calls).toEqual([])
 			const created = await api.apiJson<{ readonly id: string }>("/v1/automations", {
 				method: "POST",
 				headers: { "idempotency-key": "workflow-tool" },
