@@ -2013,6 +2013,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Chrome selects the Environment, authors the mounts and tool policy, follows the run, submits the tool result, and opens the saved file preview. Workerd executes the setup script and independent API reads confirm the saved Memory and Artifact.",
 	},
 	{
+		id: "browser-automation-requested-result",
+		group: "browser",
+		file: suite.automationRunHistoryBrowser,
+		promise: "Track the result of a manually requested Automation from its overview",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome requests a run, sees it running and waiting for input, and links to its exact Session. An independent SDK answers the stored tool request and confirms the original terminal event and reply. The requested run and matching history row then show completion without refreshing or leaving the overview.",
+		notApplicable: "This verifies live feedback after using Run now in the dashboard",
+	},
+	{
 		id: "browser-automation-run-session-status",
 		group: "browser",
 		file: suite.automationRunHistoryBrowser,

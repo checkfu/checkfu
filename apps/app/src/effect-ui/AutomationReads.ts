@@ -9,7 +9,8 @@ import { CollectionError, collectionError } from "./Collection.ts"
 const Id = Schema.Struct({ id: Schema.String })
 const RunScope = Schema.optionalKey(Schema.String)
 const RunHistory = Schema.Struct({ ...Id.fields, filter: RunHistoryFilter })
-const FirstTurnLabel = Schema.Struct({
+const FirstTurn = Schema.Struct({
+	event_seq: Schema.Int,
 	status: Schema.Literals([
 		"running",
 		"requires_action",
@@ -39,7 +40,7 @@ const Run = Schema.Struct({
 	]),
 	session_id: Schema.NullOr(Schema.String),
 	error: Schema.NullOr(Schema.Struct({ type: Schema.String, message: Schema.String })),
-	first_turn: Schema.optionalKey(FirstTurnLabel),
+	first_turn: Schema.optionalKey(FirstTurn),
 	created_at: Schema.String,
 })
 const RunPage = Schema.Struct({
@@ -69,9 +70,6 @@ export class GetAutomationRun extends Query.Service<GetAutomationRun>()(
 		args: { ...Id.fields, run: Schema.Finite, scope: RunScope },
 		success: Schema.Struct({
 			...Run.fields,
-			first_turn: Schema.optionalKey(
-				Schema.Struct({ ...FirstTurnLabel.fields, event_seq: Schema.Int }),
-			),
 			agent: Schema.Struct({ id: Schema.String, version: Schema.Finite }),
 		}),
 		error: CollectionError,
@@ -160,6 +158,16 @@ export class ReloadAutomationRuns extends Command.Service<ReloadAutomationRuns>(
 				? []
 				: [GetAutomationRun.entry({ id, run, ...(scope === undefined ? {} : { scope }) })]),
 		],
+	},
+) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+export class ReloadRequestedRun extends Command.Service<ReloadRequestedRun>()(
+	"dashboard/ReloadRequestedRun",
+	{
+		args: { ...Id.fields, run: Schema.Finite, scope: Schema.String },
+		invalidates: (args) => [GetAutomationRun.entry(args)],
 	},
 ) {
 	static readonly layer = this.toLayer(() => Effect.void)
