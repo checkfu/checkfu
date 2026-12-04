@@ -44,3 +44,9 @@ export const runResult = ({
 	}
 	return workflowBadges[status]
 }
+
+export const runTriggerLabels = {
+	manual: "On request",
+	platform: "Platform event",
+	poll: "Polling",
+} as const satisfies Record<Exclude<JsonAutomationRun["trigger"]["type"], "schedule">, string>

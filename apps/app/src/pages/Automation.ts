@@ -14,7 +14,7 @@ import { AUTOMATION_SCOPE_CHANGED } from "../../session-scope.ts"
 import { errorMessage, isAcceptedReceipt, isSignedOut, newIdempotencyKey } from "../api.ts"
 import { firingLabel, messageOf, readSchedulePreset } from "../automation-labels.ts"
 import { readRunHistoryFilter, RunHistoryFilter } from "../automation-run-filter.ts"
-import { runResult } from "../automation-run-label.ts"
+import { runResult, runTriggerLabels } from "../automation-run-label.ts"
 import {
 	automationPath,
 	automationRunPath,
@@ -803,13 +803,9 @@ export const Automation = Html.component({
 			const renderRuns = (zone: string) => {
 				type RunRow = NonNullable<typeof runs>["items"][number]
 				const triggerLabel = ({ trigger }: RunRow) =>
-					trigger.type === "manual"
-						? "On request"
-						: trigger.type === "platform"
-							? "Platform event"
-							: trigger.type === "poll"
-								? "Polling"
-								: `Scheduled for ${firingLabel(trigger.scheduled_at, zone)}`
+					trigger.type === "schedule"
+						? `Scheduled for ${firingLabel(trigger.scheduled_at, zone)}`
+						: runTriggerLabels[trigger.type]
 				const resultBadge = (run: RunRow) => {
 					const latest =
 						requested?.run === run.run &&

@@ -10,7 +10,7 @@ import { Effect, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { firingLabel } from "../automation-labels.ts"
 import { readRunHistoryFilter } from "../automation-run-filter.ts"
-import { runResult } from "../automation-run-label.ts"
+import { runResult, runTriggerLabels } from "../automation-run-label.ts"
 import { readAutomationRunNumber } from "../automation-run-number.ts"
 import { automationPath, automationRunPath } from "../automation-run-path.ts"
 import { GetAgent } from "../effect-ui/AgentReads.ts"
@@ -345,11 +345,7 @@ export const AutomationRun = Html.component({
 										"Trigger",
 										run.trigger.type === "schedule"
 											? ["Scheduled for ", time(run.trigger.scheduled_at)]
-											: [
-													{ manual: "On request", platform: "Platform event", poll: "Polling" }[
-														run.trigger.type
-													],
-												],
+											: [runTriggerLabels[run.trigger.type]],
 									),
 									...Description(h, "Recorded", [time(run.created_at)]),
 									...(failure === null || run.session_id === null
