@@ -63,7 +63,11 @@ import {
 	OpenAutomationRunWait,
 	ResolveAutomationRunWait,
 } from "./AutomationRunWait.command.ts"
-import { evaluateAutomationRun, makeAutomationRunExecution } from "./AutomationRunExecution.ts"
+import {
+	evaluateAutomationRun,
+	makeAutomationRunExecution,
+	resolveAutomationRunJudgment,
+} from "./AutomationRunExecution.ts"
 import type { AutomationRunTrigger } from "./AutomationRunExecution.ts"
 import type { AutomationSnapshot } from "./AutomationView.view.ts"
 import { AutomationViewState } from "./AutomationView.view.ts"
@@ -133,7 +137,8 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 		const children = yield* StartWorkflowChildDecision
 		const revisions = yield* StartWorkflowAgentRevisionDecision
 		const random = yield* SecureRandom.SecureRandom
-		const execution = yield* makeAutomationRunExecution
+		const judgment = yield* resolveAutomationRunJudgment
+		const execution = yield* makeAutomationRunExecution(judgment)
 		const deadline = yield* AutomationRunDeadline
 		const http = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowHttp))
 		const code = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowCode))
@@ -496,7 +501,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 					askWorkflowCriteria(
 						activity,
 						attempt,
-						execution.judgment.askMany({
+						judgment.askMany({
 							automation_id: trigger.source.id,
 							run: trigger.event.run,
 							node: id,
@@ -620,7 +625,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 				(input, activity) =>
 					askDecision(
 						activity,
-						interruptibleAction(key, execution.judgment.ask(input), (failure) =>
+						interruptibleAction(key, judgment.ask(input), (failure) =>
 							JudgmentRefused.make(failure),
 						),
 					),

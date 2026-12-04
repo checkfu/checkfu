@@ -1,15 +1,21 @@
-import * as Domain from "@alchemy.run/domain"
-import type * as Policy from "@alchemy.run/domain/Policy"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
-import { Automation } from "./Automation.aggregate.ts"
 import { automationRunId } from "./Automation.id.ts"
-import { makeAutomationRunExecution } from "./AutomationRunExecution.ts"
+import {
+	makeAutomationRunExecution,
+	resolveAutomationRunJudgment,
+} from "./AutomationRunExecution.ts"
 import { AutomationRunControl } from "./AutomationRunControl.aggregate.ts"
 import { QueueAutomationRunExecution } from "./AutomationRunLifecycle.command.ts"
-import { AutomationView } from "./AutomationView.view.ts"
 import { ExecuteAutomationRun } from "./ExecuteAutomationRun.saga.ts"
-import { AutomationFired } from "./RunAutomation.command.ts"
+import {
+	ensureAutomationRunStarted,
+	EnsureAutomationRunStarted,
+	StartAutomationRun,
+} from "./StartAutomationRun.ts"
+import type { RunTrigger } from "./StartAutomationRun.ts"
+
+export { EnsureAutomationRunStarted, StartAutomationRun } from "./StartAutomationRun.ts"
 
 export {
 	AGENT_UNAVAILABLE,
@@ -22,15 +28,9 @@ export {
 	SESSION_CONFLICT_MESSAGE,
 } from "./AutomationRunExecution.ts"
 
-export class StartAutomationRun extends Domain.Policy("StartAutomationRun", {
-	from: AutomationView,
-	on: [AutomationFired],
-}) {}
-
-type RunTrigger = Pick<Policy.TriggerOf<typeof StartAutomationRun>, "source" | "state" | "event">
-
 const startAutomationRun = Effect.gen(function* () {
-	const execution = yield* makeAutomationRunExecution
+	const judgment = yield* resolveAutomationRunJudgment
+	const execution = yield* makeAutomationRunExecution(judgment)
 	const workflow = Option.getOrUndefined(yield* Effect.serviceOption(ExecuteAutomationRun))
 	const controls = Option.getOrUndefined(yield* Effect.serviceOption(AutomationRunControl))
 	return Effect.fn(function* (trigger: RunTrigger) {
@@ -66,32 +66,6 @@ const startAutomationRun = Effect.gen(function* () {
 
 export const StartAutomationRunLive = StartAutomationRun.toLayer(startAutomationRun)
 
-export class EnsureAutomationRunStarted extends Domain.Policy("EnsureAutomationRunStarted", {
-	from: Automation,
-	on: [AutomationFired],
-}) {}
-
 export const EnsureAutomationRunStartedLive = EnsureAutomationRunStarted.toLayer(
-	Effect.gen(function* () {
-		const views = yield* AutomationView
-		const start = yield* startAutomationRun
-		return Effect.fn(function* ({ source, envelope, event }) {
-			yield* views
-				.get(source, {
-					atLeast: { stream: envelope.stream, version: envelope.seq },
-				})
-				.pipe(Effect.orDie)
-			const page = yield* views.list(source, {
-				where: { _tag: "automation.fired", run: event.run },
-				take: 1,
-			})
-			const fired = page.entries[0]
-			if (fired === undefined || fired.state === null) {
-				return yield* Effect.die(
-					new Error("The projected firing is missing its Automation inputs."),
-				)
-			}
-			yield* start({ source, event, state: fired.state })
-		})
-	}),
+	ensureAutomationRunStarted(startAutomationRun),
 )

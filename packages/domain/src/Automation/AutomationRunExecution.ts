@@ -94,11 +94,17 @@ export interface AutomationRunTrigger {
 	readonly event: AutomationFired
 }
 
-export const makeAutomationRunExecution = Effect.gen(function* () {
+export const resolveAutomationRunJudgment = Effect.map(
+	Effect.serviceOption(Judgment),
+	Option.getOrElse(() => JudgmentUnresolved),
+)
+
+export const makeAutomationRunExecution = Effect.fnUntraced(function* (
+	judgment: typeof Judgment.Service,
+) {
 	const automations = yield* Automation
 	const opening = yield* OpenAutomationSessionDecision
 	const sessionInputs = yield* SessionInputs
-	const judgment = Option.getOrElse(yield* Effect.serviceOption(Judgment), () => JudgmentUnresolved)
 	const route = Effect.fn(function* (
 		source: AutomationRunTrigger["source"],
 		state: NonNullable<AutomationRunTrigger["state"]>,
@@ -283,7 +289,7 @@ export const makeAutomationRunExecution = Effect.gen(function* () {
 			}),
 		)
 	})
-	return { execute, judgment, openAgent }
+	return { execute, openAgent }
 })
 
 export const evaluateAutomationRun = Effect.fn(function* <R>(
