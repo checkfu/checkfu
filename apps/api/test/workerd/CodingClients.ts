@@ -405,13 +405,15 @@ export const installCodingClients = async () => {
 							String(limit),
 							...(page === undefined ? [] : ["--page", page]),
 						]),
-					sessionEvents: (id: string) =>
-						cli<typeof ListSessionEventsResponse.Encoded>([
-							"sessions:events",
-							"list",
-							"--session-id",
-							id,
-						]),
+					sessionEvents: (id: string, surface: "cli" | "sdk" = "cli") =>
+						surface === "sdk"
+							? sdk<typeof ListSessionEventsResponse.Encoded>("sessionEvents", { id })
+							: cli<typeof ListSessionEventsResponse.Encoded>([
+									"sessions:events",
+									"list",
+									"--session-id",
+									id,
+								]),
 					createAgent: async (surface: "sdk" | "cli" | "yaml", body: CreateAgentBody) =>
 						decodeId(
 							await (surface === "sdk"

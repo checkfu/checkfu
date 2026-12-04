@@ -828,7 +828,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		notApplicable: "The dashboard previews unsaved firings and updates visible run history",
 		boundary:
-			"Chrome chooses a time zone by city with the keyboard, verifies recurring and one-time previews, and clears the preview on invalid input. Independent HTTP reads verify the workspace, persisted schedules, preserved task, and linked Session.",
+			"Chrome shows the empty workspace choices and refreshes to named resources created separately without losing the draft. It chooses a time zone by city with the keyboard, verifies recurring and one-time previews across a clock change, and clears invalid previews. Independent HTTP reads verify the saved schedules, selected workspace, preserved task, and linked Session.",
 	},
 	{
 		id: "browser-automation-workflow",
@@ -2065,6 +2065,18 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Authenticated HTTP, native Workers and containers, exact Responses, Messages and Chat endpoint capture, and an independent usage request receipt.",
 	},
 	{
+		id: "native-provider-credential-rejection",
+		feature: "provider-model-binding",
+		group: "provider-turns",
+		file: suite.providerCredentials,
+		requiredClauses: ["codex", "claude-code", "antigravity", "grok-build"],
+		usesPackageCandidates: true,
+		promise: "Explain a rejected model credential and stop automatic retries on native harnesses",
+		surfaces: ["api", "cli", "yaml", "sdk", "mcp"],
+		boundary:
+			"Native Workers and containers, JSON and YAML commands from the installed CLI, a counted provider returning 401, an independent usage receipt, and identical committed errors through HTTP, CLI, SDK, and management MCP.",
+	},
+	{
 		id: "harness-model-credential-custody",
 		feature: "provider-model-binding",
 		group: "provider-turns",
@@ -2082,7 +2094,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browserCredentials,
 		promise:
-			"Save a write-only credential from a first Session draft, use it in that Session and after choosing another harness, and explain revocation without an extra model request",
+			"Save a write-only credential from a first Session draft, use it across harnesses, explain provider rejection, and refuse a revoked key without another request",
 		surfaces: ["ui"],
 		boundary:
 			"Chrome, production dashboard and signed-cookie Worker, isolated Alchemy Workers and Durable Objects, independent usage reads, and a provider fixture that records requests",

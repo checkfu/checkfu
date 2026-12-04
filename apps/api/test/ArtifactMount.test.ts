@@ -1,4 +1,10 @@
 import { MAX_ARTIFACT_FILE_BYTES, MAX_ARTIFACT_FILES } from "@checkfu/sdk/Limits"
+import {
+	ARTIFACT_MOUNT_ROOT,
+	MAX_SESSION_ARTIFACTS,
+	MAX_SESSION_SKILLS,
+	SKILL_MOUNT_ROOT,
+} from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { makeArtifactMount, makeFilesMount } from "../src/Workspace/ArtifactMount.ts"
@@ -22,6 +28,26 @@ const withMountFixtures = async <A, E>(
 	} finally {
 		await closeAll()
 	}
+}
+
+const countListings = (read: SessionArtifacts["files"]) => {
+	const requested: Array<readonly [string, string | null]> = []
+	const returned: Array<number> = []
+	let active = 0
+	let peak = 0
+	const files: SessionArtifacts["files"] = async (path, subtree) => {
+		requested.push([path, subtree])
+		active++
+		peak = Math.max(peak, active)
+		try {
+			const listing = await read(path, subtree)
+			returned.push(listing.length)
+			return listing
+		} finally {
+			active--
+		}
+	}
+	return { files, requested, returned, active: () => active, peak: () => peak }
 }
 
 describe("artifact mount", () => {
@@ -296,6 +322,136 @@ describe("artifact mount", () => {
 		expect(seen).toEqual(["/mnt/artifacts/a", "/mnt/artifacts/b"])
 		expect(await mount.readdir("", { recursive: true, limit: 12 })).toHaveLength(12)
 	})
+
+	it.each([
+		{ root: ARTIFACT_MOUNT_ROOT, limit: MAX_SESSION_ARTIFACTS, file: "object.txt" },
+		{ root: SKILL_MOUNT_ROOT, limit: MAX_SESSION_SKILLS, file: "SKILL.md" },
+	])(
+		"lists $root at its mount limit with one manifest in flight",
+		async ({ root, limit, file }) => {
+			const names = Array.from({ length: limit }, (_, index) => `mount-${limit - index}`)
+			const paths = names.map((name) => `${root}/${name}`)
+			const probe = countListings(async () => [{ path: file, size: 1 }])
+			let inventories = 0
+			const mount = makeArtifactMount(
+				root,
+				{
+					mounts: async () => {
+						inventories++
+						return paths
+					},
+					files: probe.files,
+					read: async () => {
+						throw new Error("A listing requested file bytes.")
+					},
+				},
+				limit * 2,
+			)
+			expect((await mount.readdir(""))?.map(({ name }) => name)).toEqual(names)
+			expect(probe.requested).toEqual([])
+			expect(inventories).toBe(1)
+			expect((await mount.readdir("", { recursive: true }))?.map(({ name }) => name)).toEqual([
+				...names,
+				...names.map((name) => `${name}/${file}`),
+			])
+			expect(probe.requested).toEqual(paths.map((path) => [path, null]))
+			expect(probe.returned).toEqual(paths.map(() => 1))
+			expect(probe.peak()).toBe(1)
+			expect(probe.active()).toBe(0)
+			expect(inventories).toBe(2)
+		},
+	)
+
+	it("stops a dense listing before the next manifest and checks empty mounts at exact fit", async () => {
+		const root = ARTIFACT_MOUNT_ROOT
+		const paths = ["dense", "empty-1", "empty-2"].map((name) => `${root}/${name}`)
+		const manifest = Array.from({ length: MAX_ARTIFACT_FILES }, (_, index) => ({
+			path: `file-${index}.txt`,
+			size: 1,
+		}))
+		const probe = countListings(async (path) => (path === paths[0] ? manifest : []))
+		const exact = paths.length + manifest.length
+		const mount = makeArtifactMount(
+			root,
+			{ mounts: async () => paths, files: probe.files, read: async () => null },
+			exact,
+		)
+		await expect(mount.readdir("", { recursive: true, limit: exact - 1 })).rejects.toMatchObject({
+			code: "EIO",
+		})
+		expect(probe.requested.splice(0)).toEqual([[paths[0], null]])
+		expect(probe.returned.splice(0)).toEqual([MAX_ARTIFACT_FILES])
+		expect(await mount.readdir("", { recursive: true })).toHaveLength(exact)
+		expect(probe.requested).toEqual(paths.map((path) => [path, null]))
+		expect(probe.returned).toEqual([MAX_ARTIFACT_FILES, 0, 0])
+		expect(probe.peak()).toBe(1)
+		expect(probe.active()).toBe(0)
+	})
+
+	it.each(["failure", "abort", "revocation"] as const)(
+		"waits for the first manifest before reading the next after %s",
+		async (mode) => {
+			const root = ARTIFACT_MOUNT_ROOT
+			const first = `${root}/first`
+			const second = `${root}/second`
+			const third = `${root}/third`
+			const entered = Promise.withResolvers<void>()
+			const release = Promise.withResolvers<void>()
+			const stopped = new AbortController()
+			const refused = new Error("Pinned manifest unavailable.")
+			const available = new Set([first, second, third])
+			const probe = countListings(async (path) => {
+				if (path === first) {
+					entered.resolve()
+					await release.promise
+					stopped.signal.throwIfAborted()
+					if (mode === "failure") {
+						throw refused
+					}
+				}
+				return available.has(path) ? [{ path: "folder/entry.txt", size: 1 }] : []
+			})
+			const mount = makeArtifactMount(
+				root,
+				{ mounts: async () => [first, second, third], files: probe.files, read: async () => null },
+				20,
+			)
+			const listing = mount.readdir("", { recursive: true })
+			try {
+				await entered.promise
+				expect(probe.requested).toEqual([[first, null]])
+				expect(probe.active()).toBe(1)
+				if (mode === "revocation") {
+					available.delete(second)
+					release.resolve()
+					expect((await listing)?.map(({ name }) => name)).toEqual([
+						"first",
+						"second",
+						"third",
+						"first/folder",
+						"first/folder/entry.txt",
+						"third/folder",
+						"third/folder/entry.txt",
+					])
+					expect(probe.requested).toEqual([first, second, third].map((path) => [path, null]))
+					expect(probe.returned).toEqual([1, 0, 1])
+				} else {
+					if (mode === "abort") {
+						stopped.abort()
+					}
+					release.resolve()
+					await expect(listing).rejects.toBe(mode === "abort" ? stopped.signal.reason : refused)
+					expect(probe.requested).toEqual([[first, null]])
+					expect(probe.returned).toEqual([])
+				}
+				expect(probe.active()).toBe(0)
+				expect(probe.peak()).toBe(1)
+			} finally {
+				release.resolve()
+				await listing.catch(() => undefined)
+			}
+		},
+	)
 
 	it("lists a directory's children without walking its subtrees, and refuses a walk past the limit", async () => {
 		const deep = Array.from({ length: 1000 }, (_, file) => ({

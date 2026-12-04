@@ -10,7 +10,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"uses a saved key from first-session setup and Agent authoring, then explains revocation",
+	"uses a saved key across harnesses and explains provider rejection and revocation",
 	{ tags: ["acceptance", "browser-provider-credential-custody"], timeout: 420_000 },
 	async ({ signal }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the provider credential browser journey")
@@ -19,7 +19,12 @@ it.skipIf(!required && !chrome)(
 		const firstTask = "List the titles in the reading room."
 		const task = "Summarize the reading list status."
 		const answer = "The reading list is ready."
-		const provider = await startFakeOpenAIResponsesServer(() => ({ kind: "reply", text: answer }))
+		const rejected = "Check the list with a key the provider has rejected."
+		const provider = await startFakeOpenAIResponsesServer(({ lastUserText }) =>
+			lastUserText === rejected
+				? { kind: "http_error", status: 401, message: "Private provider diagnostics" }
+				: { kind: "reply", text: answer },
+		)
 		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
 		try {
 			worker = await startAlchemyDev(provider.baseUrl, provider.baseUrl, undefined, {
@@ -34,7 +39,7 @@ it.skipIf(!required && !chrome)(
 				},
 			})
 			const baseUrl = worker.baseUrl
-			const { apiFetch, apiJson, waitForSession } = piSessionHelpers({
+			const { apiFetch, apiJson, listAllEvents, waitForSession } = piSessionHelpers({
 				baseUrl: () => baseUrl,
 				agentId: () => "",
 				environmentId: () => "",
@@ -276,7 +281,9 @@ it.skipIf(!required && !chrome)(
 							body: { requests_started: 1, requests_settled: 1 },
 						})
 						const receiptsPath = `${usagePath}/requests`
-						const receipts = await apiJson(receiptsPath)
+						const readReceipts = () =>
+							apiJson<{ readonly data: ReadonlyArray<{ readonly turn: number }> }>(receiptsPath)
+						const receipts = await readReceipts()
 						expect(receipts).toMatchObject({
 							status: 200,
 							body: { data: [{ turn: 1, status: "settled" }], next_page: null },
@@ -290,6 +297,39 @@ it.skipIf(!required && !chrome)(
 							provider.requests[1]?.lastUserText === task,
 							"The provider received the task",
 						).toBe(true)
+
+						await fill('document.querySelector("textarea[aria-label=Message]")', rejected)
+						await click("button", "Send")
+						await contains("The model provider rejected the credential.")
+						await contains(answer)
+						expect(
+							await evaluate<boolean>(
+								'document.body.innerText.includes("Private provider diagnostics")',
+							),
+						).toBe(false)
+						await waitForSession(session, (state) => state.status === "idle" && state.turn === 2)
+						expect(
+							(await listAllEvents(session)).filter(({ type }) => type === "session.error"),
+						).toMatchObject([{ error: { type: "model_credential_rejected" } }])
+						expect(
+							provider.requests.filter(({ lastUserText }) => lastUserText === rejected),
+						).toHaveLength(1)
+						await expect.poll(readReceipts, { timeout: 30_000 }).toMatchObject({
+							status: 200,
+							body: {
+								data: expect.arrayContaining([
+									{ ...receipts.body.data[0] },
+									expect.objectContaining({
+										turn: 2,
+										status: "settled",
+										usage: null,
+									}),
+								]),
+							},
+						})
+						const afterRejected = await readReceipts()
+						expect(afterRejected.body.data).toHaveLength(2)
+						const usageAfterRejected = await apiJson(usagePath)
 
 						await go("/vaults")
 						await click("button", `Revoke ${duplicateLabel}`)
@@ -323,10 +363,10 @@ it.skipIf(!required && !chrome)(
 							"Choose an active model credential on the agent and start a new session.",
 						)
 						await contains(answer)
-						await waitForSession(session, (state) => state.status === "idle" && state.turn === 2)
-						expect(await apiJson(usagePath)).toEqual(usage)
-						expect(await apiJson(receiptsPath)).toEqual(receipts)
-						expect(provider.requests.length).toBe(2)
+						await waitForSession(session, (state) => state.status === "idle" && state.turn === 3)
+						expect(await apiJson(usagePath)).toEqual(usageAfterRejected)
+						expect(await readReceipts()).toEqual(afterRejected)
+						expect(provider.requests.length).toBe(3)
 					}),
 				TEST_API_KEY,
 			)

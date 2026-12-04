@@ -86,7 +86,9 @@ The lock tracks each resource's ID and a configuration fingerprint. Apply checks
 checkfu agent info agents/support.md
 ```
 
-`agent info` validates a single agent file offline and prints what `apply` would send. Editors with `yaml-language-server` can load the JSON Schema served by your deployment at `$CHECKFU_BASE_URL/schemas/apply/agent.json`, `environment.json`, `automation.json`, `memory_store.json`, or `vault.json`, as shown in the comment above.
+`agent info` validates one Agent file offline and prints the decoded definition. A model written as `model: your-model-id` appears as a string in that output. When `apply` creates the Agent, it sends the model as `{ "id": "your-model-id" }` and fills in defaults such as `harness`.
+
+Editors with `yaml-language-server` can load the JSON Schema served by your deployment at `$CHECKFU_BASE_URL/schemas/apply/agent.json`, `environment.json`, `automation.json`, `memory_store.json`, or `vault.json`, as shown in the comment above.
 
 ## Flags
 
