@@ -8,7 +8,7 @@ import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import type { Style } from "@checkfu/ui/sx"
-import { space } from "@checkfu/ui/tokens.stylex"
+import { color, radius, space } from "@checkfu/ui/tokens.stylex"
 import { Component, UiSchema } from "@effect/ui"
 import type { View } from "@effect/ui"
 import { Html } from "@effect/ui/html"
@@ -23,12 +23,21 @@ import {
 } from "../effect-ui/WorkspaceData.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { editRepositoryUrl } from "../repository-url-edit.ts"
-import { checkoutError, repositoryUrlOf } from "../session-resources.ts"
-import { namedOptions } from "./WorkspaceSelections.ts"
+import { RESOURCE_LABELS, checkoutError, repositoryUrlOf } from "../session-resources.ts"
+import { namedOptions } from "../option-labels.ts"
 
 const styles = stylex.create({
 	stack: { display: "flex", flexDirection: "column", gap: space.lg },
 	check: { display: "flex", alignItems: "center", gap: space.md },
+	card: {
+		display: "flex",
+		flexDirection: "column",
+		gap: space.lg,
+		border: `1px solid ${color.border}`,
+		borderRadius: radius.lg,
+		padding: space.lg,
+	},
+	toolbar: { display: "flex", alignItems: "center", justifyContent: "space-between" },
 })
 
 const ResourcePickerKind = Schema.Literals(["memory", "artifact", "skill"])
@@ -458,6 +467,7 @@ const RowEvent = UiSchema.TaggedEnum({
 	Edited: { row: ResourceRow },
 	Retry: {},
 	OpenMemory: {},
+	Removed: {},
 })
 
 export const WorkspaceResourceRow = Html.component({
@@ -478,22 +488,36 @@ export const WorkspaceResourceRow = Html.component({
 		Edited: ($, { row }) => $.emit(RowEvent.Edited({ row })),
 		Retry: ($) => $.emit(RowEvent.Retry()),
 		OpenMemory: ($) => $.emit(RowEvent.OpenMemory()),
+		Removed: ($) => $.emit(RowEvent.Removed()),
 	},
 	view: (h) => {
 		const { draft, check, error, tokens } = h.props
 		return h.div
-			.attrs(sx(styles.stack))
+			.attrs(sx(styles.card))
 			.children(
-				resourceFields(
-					h,
-					draft,
-					check ?? undefined,
-					error ?? undefined,
-					tokens,
-					(row) => RowEvent.Edited({ row }),
-					RowEvent.Retry(),
-					RowEvent.OpenMemory(),
-				),
+				h.div
+					.attrs(sx(styles.toolbar))
+					.children(
+						h.span.attrs(sx(ui.label)).children(RESOURCE_LABELS[draft.type]),
+						Button(h, { size: "icon-sm", variant: "ghost" })
+							.attr("aria-label", `Remove ${RESOURCE_LABELS[draft.type].toLowerCase()}`)
+							.on("click", RowEvent.Removed())
+							.children(h.span.attr("aria-hidden", "true").children("×")),
+					),
+				h.div
+					.attrs(sx(styles.stack))
+					.children(
+						resourceFields(
+							h,
+							draft,
+							check ?? undefined,
+							error ?? undefined,
+							tokens,
+							(row) => RowEvent.Edited({ row }),
+							RowEvent.Retry(),
+							RowEvent.OpenMemory(),
+						),
+					),
 			)
 	},
 })

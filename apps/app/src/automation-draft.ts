@@ -9,7 +9,7 @@ import { messageOf } from "./automation-labels.ts"
 import { scheduleOf } from "./automation-form-draft.ts"
 import type { AutomationDraft } from "./automation-form-draft.ts"
 
-export { firingLabel } from "./automation-labels.ts"
+export { firingLabel } from "./automation-firing-label.ts"
 export { draftOf, emptyDraft } from "./automation-form-draft.ts"
 export type { AutomationDraft } from "./automation-form-draft.ts"
 

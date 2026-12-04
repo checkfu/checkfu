@@ -1,7 +1,7 @@
 import { showsChanges } from "../src/automation-receipt.ts"
 import type { JsonAutomation } from "@checkfu/sdk/client"
 import { describe, expect, it, vi } from "vitest"
-import { makeFiringLabel } from "../src/automation-labels.ts"
+import { makeFiringLabel } from "../src/automation-firing-label.ts"
 import {
 	changesOf,
 	conflictsOf,

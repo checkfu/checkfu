@@ -82,6 +82,9 @@ const ScheduleTimezone = Component.lazy("ScheduleTimezone", () =>
 const WorkspaceSetup = Component.lazy("AutomationWorkspaceSetup", () =>
 	import("./SessionResourceSetup.ts").then(({ SessionResourceSetup }) => SessionResourceSetup),
 )
+const FindWorkspace = Component.lazy("WorkspaceNameFinder", () =>
+	import("./WorkspaceNameFinder.ts").then(({ WorkspaceNameFinder }) => WorkspaceNameFinder),
+)
 const AutomationRuntimeNotice = Component.lazy("AutomationRuntimeNotice", () =>
 	import("./AutomationRuntimeNotice.ts").then(
 		({ AutomationRuntimeNotice }) => AutomationRuntimeNotice,
@@ -732,6 +735,7 @@ export const AutomationForm = Html.component({
 				return [
 					...workspaceChoice(
 						h,
+						FindWorkspace,
 						kind,
 						items,
 						value,

@@ -37,9 +37,10 @@ const newestFirst = (page: string | undefined) => ({
 	order: "desc" as const,
 	...(page === undefined ? {} : { page }),
 })
-export const catalogPage = (page: string | undefined, includeArchived: boolean) => ({
+const catalogPage = (page: string | undefined, includeArchived: boolean, name?: string) => ({
 	...newestFirst(page),
 	...(includeArchived ? { include_archived: true } : {}),
+	...(name === undefined ? {} : { name }),
 })
 
 export const withSignal = (signal: AbortSignal | undefined) =>
@@ -111,14 +112,17 @@ export const checkfu = {
 			request("files.retrieve", { path: { file_id }, ...withSignal(signal) }),
 	},
 	agents: {
-		list: (page?: string, signal?: AbortSignal, includeArchived = false) =>
-			request("agents.list", { query: catalogPage(page, includeArchived), ...withSignal(signal) }),
+		list: (page?: string, signal?: AbortSignal, includeArchived = false, name?: string) =>
+			request("agents.list", {
+				query: catalogPage(page, includeArchived, name),
+				...withSignal(signal),
+			}),
 		retrieve: retrieveAgent,
 	},
 	environments: {
-		list: (page?: string, signal?: AbortSignal, includeArchived = false) =>
+		list: (page?: string, signal?: AbortSignal, includeArchived = false, name?: string) =>
 			request("environments.list", {
-				query: catalogPage(page, includeArchived),
+				query: catalogPage(page, includeArchived, name),
 				...withSignal(signal),
 			}),
 		retrieve: retrieveEnvironment,

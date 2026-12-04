@@ -432,7 +432,7 @@ it.skipIf(!required && !chrome)(
 								)
 								expect(
 									await evaluate<boolean>(
-										'document.body.innerText.includes("To set seconds, add one value at the start")',
+										'document.body.innerText.includes("six with seconds first")',
 									),
 								).toBe(true)
 								await fill("Schedule", "30 0 9 * * *")

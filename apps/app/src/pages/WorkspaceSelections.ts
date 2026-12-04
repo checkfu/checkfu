@@ -1,26 +1,18 @@
 import { Button, Callout, Field, Select } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
+import type { Component } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import type { WorkspaceItem } from "../effect-ui/WorkspaceData.ts"
-import { distinctOptionLabels } from "../option-labels.ts"
+import { namedOptions } from "../option-labels.ts"
+import type { WorkspaceNameFinder } from "./WorkspaceNameFinder.ts"
 
 export const chosenItem = (items: ReadonlyArray<WorkspaceItem>, chosen: string | null) =>
 	chosen === null ? items[0] : items.find(({ id }) => id === chosen)
 
-export function namedOptions(
-	options: ReadonlyArray<{ readonly id: string; readonly label: string }>,
-) {
-	const choices = options.map(({ id, label }) => ({
-		id,
-		text: label.replaceAll(/[\t\n\f\r ]+/gu, " ").trim(),
-	}))
-	const labelFor = distinctOptionLabels(choices)
-	return choices.map((choice) => ({ id: choice.id, label: labelFor(choice) }))
-}
-
 export function workspaceChoice<M>(
 	h: Html.H<M>,
+	FindWorkspace: ReturnType<typeof Component.lazy<typeof WorkspaceNameFinder>>,
 	kind: "agent" | "environment",
 	items: ReadonlyArray<WorkspaceItem>,
 	selected: string,
@@ -53,11 +45,10 @@ export function workspaceChoice<M>(
 			: items.filter(({ id, version }) => id !== selected || version === pinnedVersion)
 	const options = namedOptions(choices.map((item) => ({ id: item.id, label: title(item) })))
 	const unavailable = selected !== "" && !options.some(({ id }) => id === selected)
-	const noun = label.toLowerCase()
 	const selectionError =
 		selection?.error ??
 		(unavailable && !list.waiting && list.error === undefined && !selection?.checking
-			? `The selected ${noun} is no longer available. Choose another.`
+			? `The selected ${kind} is no longer available. Choose another.`
 			: undefined)
 	return [
 		Field(
@@ -76,21 +67,28 @@ export function workspaceChoice<M>(
 					.children(
 						h.option
 							.attrs({ value: "", disabled: "", selected: selected === "" ? "" : undefined })
-							.children(`Choose an ${noun}`),
+							.children(`Choose an ${kind}`),
 						unavailable
 							? h.option
 									.attr("value", selected)
-									.children(selection?.checking ? `Checking ${noun}…` : selected)
+									.children(selection?.checking ? `Checking ${kind}…` : selected)
 							: null,
 						options.map(({ id, label }) => h.option.key(id).attr("value", id).children(label)),
 					),
 			],
 		),
+		list.more || items.length > 1
+			? FindWorkspace(h, {
+					key: kind,
+					props: { kind, selected },
+					onEmit: { Selected: ({ id }) => actions.select(id) },
+				})
+			: null,
 		selection?.error !== undefined
 			? Button(h, { size: "sm", variant: "outline" })
 					.disabled(selection.checking)
 					.on("click", selection.retry)
-					.children(`Retry selected ${noun}`)
+					.children(`Retry selected ${kind}`)
 			: null,
 		list.error === undefined
 			? null
@@ -105,10 +103,10 @@ export function workspaceChoice<M>(
 			? Button(h, { size: "sm", variant: "outline" })
 					.disabled(list.waiting)
 					.on("click", actions.more)
-					.children(`Load more ${noun}s`)
+					.children(`Load more ${kind}s`)
 			: null,
 		list.waiting
-			? h.p.attrs({ role: "status", ...sx(ui.controlHint) }).children(`Loading ${noun}s…`)
+			? h.p.attrs({ role: "status", ...sx(ui.controlHint) }).children(`Loading ${kind}s…`)
 			: null,
 	]
 }
