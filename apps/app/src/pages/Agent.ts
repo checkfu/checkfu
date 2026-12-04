@@ -48,6 +48,7 @@ type YamlRevision = typeof YamlRevision.Type
 const ArchiveReview = Schema.Struct({ ...YamlRevision.fields, name: Schema.String })
 const ArchiveTrigger = Html.ref("Agent.archiveTrigger", "button")
 const archiveConfirmationId = "agent-archive-confirmation"
+const codeExamplesId = "agent-code-examples"
 
 const sameRevision = (left: YamlRevision | null | undefined, right: YamlRevision): boolean =>
 	left?.id === right.id && left.version === right.version
@@ -196,7 +197,7 @@ const model = Schema.Struct({
 	yamlError: Schema.NullOr(Schema.String),
 	loadingYaml: Schema.Boolean,
 	exportError: Schema.NullOr(Schema.String),
-	exporting: Schema.Boolean,
+	exportState: Schema.Literals(["idle", "exporting", "ready"]),
 	archiveError: Schema.NullOr(Schema.String),
 	archiveReview: Schema.NullOr(ArchiveReview),
 	archiving: Schema.Boolean,
@@ -245,7 +246,7 @@ export const AgentPage = Html.component({
 			yamlError: null,
 			loadingYaml: false,
 			exportError: null,
-			exporting: false,
+			exportState: "idle",
 			archiveError: null,
 			archiveReview: null,
 			archiving: false,
@@ -321,12 +322,14 @@ export const AgentPage = Html.component({
 			},
 			Export: ($) => {
 				const agent = valueOf($.queries.agent)
-				return agent === undefined || $.model.exporting || !isAgentHarness(agent.harness)
+				return agent === undefined ||
+					$.model.exportState === "exporting" ||
+					!isAgentHarness(agent.harness)
 					? $.model
-					: $.evolve({ exporting: true, exportError: null }).run(ExportAgent.make(agent))
+					: $.evolve({ exportState: "exporting", exportError: null }).run(ExportAgent.make(agent))
 			},
-			Exported: ($) => $.evolve({ exporting: false }),
-			FailedExport: ($, { error }) => $.evolve({ exporting: false, exportError: error }),
+			Exported: ($) => $.evolve({ exportState: "ready" }),
+			FailedExport: ($, { error }) => $.evolve({ exportState: "idle", exportError: error }),
 			ReviewArchive: ($) => {
 				const agent = valueOf($.queries.agent)
 				return agent === undefined ||
@@ -399,7 +402,7 @@ export const AgentPage = Html.component({
 			}
 			const readOnly = h.props.version !== undefined
 			const active = agent.archived_at === null
-			const { examples, exporting, exportError, receipt, archiving, archiveError } = state
+			const { receipt, archiving, archiveError } = state
 			const { sessions } = h.props
 			const historySearch = sessions === undefined ? undefined : sessionListSearch(sessions)
 			const showingSessions = historySearch !== undefined
@@ -426,10 +429,6 @@ export const AgentPage = Html.component({
 				Message.Link({ href: start }),
 				"default",
 			).children("Start session")
-			const useWithCode = Button(h, { size: "sm", variant: "outline" })
-				.attr("aria-expanded", String(examples))
-				.on("click", Message.ToggleExamples())
-				.children("Use with code")
 			const actions = showingSessions
 				? active
 					? [startSession]
@@ -437,7 +436,6 @@ export const AgentPage = Html.component({
 				: readOnly
 					? [
 							active ? startSession : null,
-							active ? useWithCode : null,
 							actionLink<Message>(h, current, Message.Link({ href: current }), "outline").children(
 								"View current agent",
 							),
@@ -445,11 +443,6 @@ export const AgentPage = Html.component({
 					: active && !editing
 						? [
 								startSession,
-								useWithCode,
-								Button(h, { size: "sm", variant: "ghost" })
-									.disabled(exporting || !isAgentHarness(agent.harness))
-									.on("click", Message.Export())
-									.children("Export as code"),
 								Button(h, { size: "sm", variant: "outline" })
 									.disabled(archiveReview !== null || archiving || receipt !== null)
 									.on("click", Message.Edit())
@@ -542,15 +535,6 @@ export const AgentPage = Html.component({
 							confirm: Message.ConfirmArchive(),
 							cancel: Message.CancelArchive(),
 						}),
-				exportError === null ? null : Callout(h, "error", [exportError]),
-				examples && !editing && !showingSessions && active
-					? h.div.attrs(sx(styles.body)).children(
-							AgentExamples(h, {
-								props: { id: agent.id, version: agent.version },
-								fallback: (result) => deferred(result, h, "Loading examples…"),
-							}),
-						)
-					: null,
 				editing
 					? Editor(h, {
 							props: {
@@ -597,7 +581,7 @@ function configuration(
 	state: typeof model.Type,
 	readOnly: boolean,
 ) {
-	const { showYaml, yaml, loadingYaml, yamlError } = state
+	const { showYaml, yaml, loadingYaml, yamlError, examples, exportState, exportError } = state
 	const supported = isAgentHarness(agent.harness)
 	const { harness } = agent
 	const details = () =>
@@ -653,6 +637,45 @@ function configuration(
 					props: { id: agent.id, version: agent.version, current: !readOnly },
 				})
 			: null,
+		agent.archived_at !== null
+			? null
+			: h.section.attrs({ "aria-label": "Code and export", ...sx(styles.section) }).children(
+					h.div.attrs(sx(styles.row)).children(
+						Button(h, { size: "sm", variant: "outline" })
+							.attrs({
+								"aria-expanded": String(examples),
+								"aria-controls": examples ? codeExamplesId : undefined,
+							})
+							.on("click", Message.ToggleExamples())
+							.children("Code examples"),
+						readOnly
+							? null
+							: Button(h, { size: "sm", variant: "outline" })
+									.disabled(exportState === "exporting" || !supported)
+									.on("click", Message.Export())
+									.children(
+										exportState === "exporting" ? "Preparing download…" : "Download project",
+									),
+					),
+					exportError === null ? null : Callout(h, "error", [exportError]),
+					readOnly || exportState !== "ready"
+						? null
+						: h.p
+								.attrs({ role: "status", ...sx(ui.hint) })
+								.children(
+									"Unzip the project, then preview changes with ",
+									h.code.attrs(sx(ui.code)).children("checkfu apply . --dry-run"),
+									".",
+								),
+					examples
+						? h.div.attr("id", codeExamplesId).children(
+								AgentExamples(h, {
+									props: { id: agent.id, version: agent.version },
+									fallback: (result) => deferred(result, h, "Loading examples…"),
+								}),
+							)
+						: null,
+				),
 		!supported || !showYaml
 			? details()
 			: h.section

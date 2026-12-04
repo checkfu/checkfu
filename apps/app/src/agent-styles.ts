@@ -110,9 +110,6 @@ export const agentStyles = stylex.create({
 	action: {
 		marginTop: space.md,
 	},
-	body: {
-		marginBottom: space.xxl,
-	},
 })
 
 export const toolStyles = stylex.create({
