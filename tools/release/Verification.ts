@@ -1613,6 +1613,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "This verifies the dashboard's inline inspection of existing Session events",
 	},
 	{
+		id: "browser-environment-automation-handoff",
+		group: "browser",
+		file: suite.browserEnvironmentArchive,
+		promise:
+			"Start an Automation draft on a reviewed Environment and recover if a linked Environment is archived",
+		surfaces: ["ui"],
+		boundary:
+			"Phone-width Chrome opens an Environment's Automation draft and runs the saved Automation. Independent SDK reads verify the exact Environment and Agent on both the Automation and the Session it opens. An archived link blocks saving until the user chooses a replacement, with the task intact.",
+		notApplicable: "This journey drives the Environment page link and Automation form",
+	},
+	{
 		id: "browser-environment-archive",
 		group: "browser",
 		file: suite.browserEnvironmentArchive,

@@ -18,16 +18,17 @@ const Message = UiSchema.TaggedEnum({
 	Retry: {},
 })
 
-const selectedSource = (props: { readonly source?: string; readonly fromSession?: string }) =>
-	props.fromSession === undefined && props.source !== undefined && isSource(props.source)
+const selectedSource = (props: { readonly source?: string; readonly from_session?: string }) =>
+	!props.from_session && props.source !== undefined && isSource(props.source)
 		? props.source
 		: undefined
 
 export const NewAutomation = Html.component({
 	name: "NewAutomation",
 	props: Schema.Struct({
-		fromSession: Schema.optionalKey(Schema.String),
+		from_session: Schema.optionalKey(Schema.String),
 		source: Schema.optionalKey(Schema.String),
+		environment: Schema.optionalKey(Schema.String),
 	}),
 	model: Schema.Null,
 	message: Message,
@@ -35,8 +36,7 @@ export const NewAutomation = Html.component({
 	queries: {
 		seed: {
 			query: SessionSchedule,
-			args: ({ props }) =>
-				props.fromSession === undefined ? undefined : { id: props.fromSession },
+			args: ({ props }) => (props.from_session ? { id: props.from_session } : undefined),
 			dropPrevious: true,
 		},
 	},
@@ -57,9 +57,9 @@ export const NewAutomation = Html.component({
 				)
 			},
 			Retry: ($) =>
-				$.props.fromSession === undefined
-					? $.model
-					: $.run(ReloadSessionSchedule.make({ id: $.props.fromSession })),
+				$.props.from_session
+					? $.run(ReloadSessionSchedule.make({ id: $.props.from_session }))
+					: $.model,
 		},
 		view: (h) => {
 			const seed = valueOf(h.queries.seed)
@@ -103,7 +103,7 @@ export const NewAutomation = Html.component({
 								? h.p.children("Repository credentials are not copied. Use public repositories.")
 								: null,
 						]),
-				h.props.fromSession !== undefined && seed === undefined
+				h.props.from_session && seed === undefined
 					? error === undefined
 						? h.p.attr("role", "status").children("Loading session inputs…")
 						: null
@@ -113,6 +113,9 @@ export const NewAutomation = Html.component({
 								initial: null,
 								seed: seed ?? null,
 								...(source === undefined ? {} : { source }),
+								...(h.props.environment === undefined
+									? {}
+									: { environmentId: h.props.environment.trim() }),
 							},
 							onEmit: (event) =>
 								event._tag === "Saved" ? Message.Saved({ id: event.id }) : undefined,
