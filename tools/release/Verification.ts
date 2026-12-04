@@ -1575,6 +1575,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Chrome preserves typed search text through browser input reconciliation, then finds an older title with a server request that retains status and drops the cursor. It opens and filters history within a saved Agent revision, switches between configuration and Sessions, and restores that scope and search after reloading the Session. The same journey verifies archived Agent lookup, browser titles for separate Sessions and Agent revisions, and narrow detail layout.",
 	},
 	{
+		id: "browser-session-list-narrow",
+		group: "browser",
+		file: suite.browserSessionNavigation,
+		promise: "Read a filtered Session list on a phone and open the intended Session by keyboard",
+		surfaces: ["ui"],
+		boundary:
+			"At 390 pixels Chrome renders the complete Session and Agent names, pinned Agent link, exact update timestamp, status and turn count without horizontal overflow. Its accessibility tree retains one table, its headings and the Session link. Keyboard activation opens the seeded Session with its original filtered-list return link. The same table uses columns at desktop width.",
+		notApplicable: "The responsive Session list is a dashboard view.",
+	},
+	{
 		id: "browser-session-reuse-workspace",
 		group: "browser",
 		file: suite.browserSessionNavigation,
