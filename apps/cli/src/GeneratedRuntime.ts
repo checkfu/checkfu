@@ -12,11 +12,12 @@ import type * as HttpClientError from "effect/http/HttpClientError"
 import type * as HttpClientResponse from "effect/http/HttpClientResponse"
 import * as Option from "effect/Option"
 import type * as Path from "effect/Path"
+import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as SchemaAST from "effect/SchemaAST"
 import type * as Stdio from "effect/Stdio"
 import * as Stream from "effect/Stream"
-import { formatClientError, usageError } from "./Errors.ts"
+import { apiErrorStatus, formatClientError, isApiErrorEnvelope, usageError } from "./Errors.ts"
 import type { CliFailure } from "./Errors.ts"
 import { ensureIdempotencyKeyHeader, validateIdempotencyKeyHeader } from "./Hooks.ts"
 import {
@@ -376,7 +377,18 @@ export const invokeGeneratedOperation = (
 			return yield* usageError(`Client method ${spec.apiGroup}.${spec.apiEndpoint} is unavailable.`)
 		}
 
-		const result = yield* method(request).pipe(Effect.mapError(formatClientError))
+		const response = method(request)
+		const result = yield* (
+			spec.apiGroup === "automations" && spec.apiEndpoint === "getRun"
+				? response.pipe(
+						Effect.retry({
+							while: (error) => isApiErrorEnvelope(error) && apiErrorStatus(error) === 503,
+							schedule: Schedule.spaced("250 millis"),
+							times: 2,
+						}),
+					)
+				: response
+		).pipe(Effect.mapError(formatClientError))
 		if (result !== undefined) {
 			yield* renderOutput(result)
 		}

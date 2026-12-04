@@ -16,9 +16,9 @@ export interface ConvertedSchema {
 
 interface SchemaBundler {
 	readonly convert: (raw: Schema.Json | undefined) => ConvertedSchema
+	readonly project: (schema: JsonSchema.JsonSchema, use: SchemaUse) => JsonSchema.JsonSchema
 	readonly definitions: (
 		roots: ReadonlyArray<ConvertedSchema>,
-		accountFor: (schema: JsonSchema.JsonSchema) => void,
 	) => JsonSchema.Definitions | undefined
 }
 
@@ -156,6 +156,397 @@ const unsafeAliases = (
 	return rejected
 }
 
+export type SchemaUse = "request" | "response"
+
+const branches = ["allOf", "anyOf", "oneOf"] as const
+const valueSchemas = ["items", "additionalProperties", "not"] as const
+const schemaArray = (value: unknown): ReadonlyArray<unknown> => (Array.isArray(value) ? value : [])
+
+// The converter represents the nullable single-allOf shorthand as a union.
+// Remember its origin without changing the authored or advertised schema.
+const rememberNullable = (
+	source: JsonSchema.JsonSchema,
+	converted: JsonSchema.JsonSchema,
+	nullable: WeakSet<JsonSchema.JsonSchema>,
+): void => {
+	const visit = (before: unknown, after: unknown) => {
+		if (isSchemaObject(before) && isSchemaObject(after)) {
+			rememberNullable(before, after, nullable)
+		}
+	}
+	const shorthand =
+		source["nullable"] === true &&
+		typeof source["type"] !== "string" &&
+		source["anyOf"] === undefined &&
+		schemaArray(source["allOf"]).length === 1
+	if (shorthand) {
+		nullable.add(converted)
+	}
+	for (const keyword of branches) {
+		const next = schemaArray(converted[shorthand && keyword === "allOf" ? "anyOf" : keyword])
+		schemaArray(source[keyword]).forEach((value, index) => visit(value, next[index]))
+	}
+	for (const keyword of valueSchemas) {
+		visit(source[keyword], converted[keyword])
+	}
+	const before = source["properties"]
+	const after = converted["properties"]
+	if (isSchemaObject(before) && isSchemaObject(after)) {
+		Object.entries(before).forEach(([name, value]) => visit(value, after[name]))
+	}
+}
+
+const tooManyDefinitions = (limits: OpenApiLimits) =>
+	new OpenApiImportError({
+		reason: "too_many_definitions",
+		message: `An operation reaches more than ${limits.maxDefinitionsPerTool} schemas. Simplify its schemas or exclude it with include.`,
+	})
+
+const directionalRequired = (
+	root: Schema.JsonObject,
+	use: SchemaUse,
+	nullable: WeakSet<JsonSchema.JsonSchema>,
+	limits: OpenApiLimits,
+): JsonSchema.JsonSchema => {
+	const excluded = use === "request" ? "readOnly" : "writeOnly"
+	const included = use === "request" ? "writeOnly" : "readOnly"
+	let annotated = false
+	walkKeywordObjects(root, (node) => {
+		annotated ||= node[excluded] === true
+	})
+	if (!annotated) {
+		return root
+	}
+
+	type Fields = ReadonlyMap<string, number>
+	// Null preserves requirements beneath negation or exclusive alternatives.
+	type Direction = Fields | null
+	const targetOf = (node: JsonSchema.JsonSchema) => {
+		const ref = node["$ref"]
+		const target = typeof ref === "string" ? resolvePointer(root, ref, true) : undefined
+		return isSchemaObject(target) ? target : undefined
+	}
+	const related = (
+		schema: JsonSchema.JsonSchema,
+		branch: "conjuncts" | "annotations" | "requirements",
+	) => {
+		const seen = new Set([schema])
+		for (const node of seen) {
+			const target = targetOf(node)
+			if (target !== undefined) {
+				seen.add(target)
+			}
+			const all = schemaArray(node["allOf"])
+			all.filter(isSchemaObject).forEach((child) => seen.add(child))
+			if (branch === "requirements" || (branch === "annotations" && nullable.has(node))) {
+				schemaArray(node["anyOf"])
+					.filter(isSchemaObject)
+					.forEach((child) => seen.add(child))
+			}
+		}
+		return seen
+	}
+	const flags = new WeakMap<JsonSchema.JsonSchema, number>()
+	const annotations = (property: JsonSchema.JsonSchema): number => {
+		const known = flags.get(property)
+		if (known !== undefined) {
+			return known
+		}
+		let kind = 0
+		for (const node of related(property, "annotations")) {
+			kind |= (node[excluded] === true ? 1 : 0) | (node[included] === true ? 2 : 0)
+		}
+		flags.set(property, kind)
+		return kind
+	}
+	const scopes = new WeakMap<JsonSchema.JsonSchema, Fields>()
+	const scopeOf = (schema: JsonSchema.JsonSchema): Fields => {
+		const known = scopes.get(schema)
+		if (known !== undefined) {
+			return known
+		}
+		const fields = new Map<string, number>()
+		for (const node of related(schema, "conjuncts")) {
+			const properties = node["properties"]
+			if (isSchemaObject(properties)) {
+				for (const [name, property] of Object.entries(properties)) {
+					if (isSchemaObject(property)) {
+						const flag = annotations(property)
+						if (flag !== 0) {
+							fields.set(name, (fields.get(name) ?? 0) | flag)
+						}
+					}
+				}
+			}
+		}
+		scopes.set(schema, fields)
+		return fields
+	}
+	const requiredNames = new WeakMap<JsonSchema.JsonSchema, ReadonlyArray<string>>()
+	const requirementsOf = (schema: JsonSchema.JsonSchema): ReadonlyArray<string> => {
+		const known = requiredNames.get(schema)
+		if (known !== undefined) {
+			return known
+		}
+		const names = new Set<string>()
+		for (const node of related(schema, "requirements")) {
+			for (const name of schemaArray(node["required"])) {
+				if (typeof name === "string") {
+					names.add(name)
+				}
+			}
+		}
+		const ordered = [...names].sort()
+		requiredNames.set(schema, ordered)
+		return ordered
+	}
+	const merge = (parent: Fields, local: Fields): Fields => {
+		const added = Array.from(local).filter(
+			([name, flag]) => ((parent.get(name) ?? 0) & flag) !== flag,
+		)
+		return added.length === 0
+			? parent
+			: new Map([
+					...parent,
+					...added.map(([name, flag]) => [name, (parent.get(name) ?? 0) | flag] as const),
+				])
+	}
+	const childScope = (
+		keyword: string,
+		child: JsonSchema.JsonSchema,
+		parent: Direction,
+	): Direction => {
+		if (parent === null || keyword === "not" || keyword === "oneOf") {
+			return null
+		}
+		if (keyword === "allOf") {
+			return parent
+		}
+		const local = scopeOf(child)
+		return keyword === "anyOf" ? merge(parent, local) : local
+	}
+
+	const generated = new Set<JsonSchema.JsonSchema>()
+	if (use === "request") {
+		// The operation declares whether its body and parameters are present.
+		generated.add(root)
+		const groups = root["properties"]
+		if (isJsonObject(groups)) {
+			for (const name of ["path", "query", "headers"]) {
+				const group = groups[name]
+				if (isJsonObject(group)) {
+					generated.add(group)
+				}
+			}
+		}
+	}
+	const isOmitted = (node: JsonSchema.JsonSchema, value: unknown, direction: Direction) =>
+		typeof value === "string" && !generated.has(node) && direction?.get(value) === 1
+
+	const signatureOf = (target: JsonSchema.JsonSchema, direction: Direction) =>
+		direction === null
+			? "null"
+			: JSON.stringify(requirementsOf(target).map((name) => direction.get(name) ?? 0))
+	const equivalent = (start: JsonSchema.JsonSchema, left: Direction, right: Direction): boolean => {
+		const seen = new WeakMap<JsonSchema.JsonSchema, Set<string>>()
+		const pending = [{ schema: start, left, right }]
+		let remaining = limits.maxCompiledLength
+		for (const { schema, left, right } of pending) {
+			if (remaining-- <= 0) {
+				return false
+			}
+			const a = signatureOf(schema, left)
+			const b = signatureOf(schema, right)
+			if (a === b) {
+				continue
+			}
+			const key = `${a}:${b}`
+			const visits = seen.get(schema) ?? new Set<string>()
+			if (visits.has(key)) {
+				continue
+			}
+			visits.add(key)
+			seen.set(schema, visits)
+			if (
+				schemaArray(schema["required"]).some(
+					(name) => isOmitted(schema, name, left) !== isOmitted(schema, name, right),
+				)
+			) {
+				return false
+			}
+			const target = targetOf(schema)
+			if (target !== undefined) {
+				pending.push({ schema: target, left, right })
+			}
+			const addChild = (schema: JsonSchema.JsonSchema, keyword: string) => {
+				pending.push({
+					schema,
+					left: childScope(keyword, schema, left),
+					right: childScope(keyword, schema, right),
+				})
+			}
+			const properties = schema["properties"]
+			if (isSchemaObject(properties)) {
+				Object.values(properties)
+					.filter(isSchemaObject)
+					.forEach((child) => addChild(child, "properties"))
+			}
+			for (const keyword of valueSchemas) {
+				const child = schema[keyword]
+				if (isSchemaObject(child)) {
+					addChild(child, keyword)
+				}
+			}
+			for (const keyword of branches) {
+				schemaArray(schema[keyword])
+					.filter(isSchemaObject)
+					.forEach((child) => addChild(child, keyword))
+			}
+		}
+		return true
+	}
+
+	const scopeAt = (tokens: ReadonlyArray<string>): Direction | undefined => {
+		let direction: Direction = scopeOf(root)
+		for (let index = 0; index < tokens.length;) {
+			const keyword = tokens[index]
+			if (keyword === undefined) {
+				return undefined
+			}
+			const nested =
+				keyword === "properties" || keyword === "$defs" || branches.some((key) => key === keyword)
+			if (!nested && !valueSchemas.some((key) => key === keyword)) {
+				return undefined
+			}
+			index += nested ? 2 : 1
+			const child = resolvePointer(
+				root,
+				JsonPointer.formatUriFragment(tokens.slice(0, index)),
+				true,
+			)
+			if (index > tokens.length || !isSchemaObject(child)) {
+				return undefined
+			}
+			direction = childScope(keyword, child, direction)
+		}
+		return direction
+	}
+
+	const source = root["$defs"]
+	const definitions = new Map(isJsonObject(source) ? Object.entries(source) : [])
+	type Variant = { name: string; target: JsonSchema.JsonSchema; direction: Direction }
+	const variants = new Map<string, ReadonlyArray<Variant>>()
+	const variantDefinitions = new Map<string, Variant>()
+	const definitionNames = new Set(definitions.keys())
+	const reference = (ref: string, direction: Direction): string => {
+		const target = resolvePointer(root, ref, true)
+		const tokens = JsonPointer.parseUriFragment(ref)
+		if (!isSchemaObject(target) || tokens === undefined) {
+			return ref
+		}
+		const site = scopeAt(tokens)
+		if (site !== undefined && equivalent(target, direction, site)) {
+			return ref
+		}
+		const pointer = JsonPointer.formatUriFragment(tokens)
+		const prior = variants.get(pointer) ?? []
+		let name = prior.find((variant) => equivalent(target, direction, variant.direction))?.name
+		if (name === undefined) {
+			if (definitionNames.size >= Math.max(limits.maxDefinitionsPerTool * 2, 64)) {
+				throw tooManyDefinitions(limits)
+			}
+			let index = variantDefinitions.size + 1
+			do {
+				name = `openapi-use-${index++}`
+			} while (definitionNames.has(name))
+			definitionNames.add(name)
+			const variant = { name, target, direction }
+			variants.set(pointer, [...prior, variant])
+			variantDefinitions.set(name, variant)
+		}
+		return `#/$defs/${name}`
+	}
+
+	const project = (
+		node: JsonSchema.JsonSchema,
+		direction: Direction = scopeOf(node),
+	): JsonSchema.JsonSchema => {
+		const next = { ...node }
+		const projectChild = <Value>(value: Value, keyword: string): JsonSchema.JsonSchema | Value =>
+			isSchemaObject(value) ? project(value, childScope(keyword, value, direction)) : value
+		const required = node["required"]
+		if (Array.isArray(required)) {
+			const names = required.filter((name: unknown) => !isOmitted(node, name, direction))
+			if (names.length === 0 && required.length > 0) {
+				Reflect.deleteProperty(next, "required")
+			} else if (names.length < required.length) {
+				next["required"] = names
+			}
+		}
+		const ref = node["$ref"]
+		if (typeof ref === "string") {
+			next["$ref"] = reference(ref, direction)
+		}
+		const properties = node["properties"]
+		if (isSchemaObject(properties)) {
+			next["properties"] = Object.fromEntries(
+				Object.entries(properties).map(([name, value]) => [
+					name,
+					projectChild(value, "properties"),
+				]),
+			)
+		}
+		for (const keyword of branches) {
+			const values = node[keyword]
+			if (Array.isArray(values)) {
+				next[keyword] = values.map((value: unknown) => projectChild(value, keyword))
+			}
+		}
+		for (const keyword of valueSchemas) {
+			if (isSchemaObject(node[keyword])) {
+				next[keyword] = projectChild(node[keyword], keyword)
+			}
+		}
+		return next
+	}
+
+	// Preserve each reference at its original location if the required lists
+	// agree. Otherwise use a separate definition for that application only.
+	const next = project(root)
+	Reflect.deleteProperty(next, "$defs")
+	const reachable = new Set<string>()
+	const collect = (schema: JsonSchema.JsonSchema) =>
+		walkKeywordObjects(schema, (node) => {
+			const ref = node["$ref"]
+			const path = typeof ref === "string" ? JsonPointer.parseUriFragment(ref) : undefined
+			if (path?.[0] === "$defs" && path[1] !== undefined) {
+				reachable.add(path[1])
+			}
+		})
+	collect(next)
+	const compiled = new Map<string, JsonSchema.JsonSchema | Schema.Json>()
+	for (const name of reachable) {
+		const variant = variantDefinitions.get(name)
+		const source = variant?.target ?? definitions.get(name)
+		if (source === undefined) {
+			continue
+		}
+		if (compiled.size >= limits.maxDefinitionsPerTool) {
+			throw tooManyDefinitions(limits)
+		}
+		const schema = isSchemaObject(source) ? project(source, variant?.direction) : source
+		compiled.set(name, schema)
+		if (isSchemaObject(schema)) {
+			collect(schema)
+		}
+	}
+	const kept = Array.from(definitionNames).flatMap((name) => {
+		const schema = compiled.get(name)
+		return schema === undefined ? [] : [[name, schema] as const]
+	})
+	return kept.length === 0 ? next : { ...next, $defs: Object.fromEntries(kept) }
+}
+
 export const makeSchemaBundler = (
 	document: OpenApiDocument,
 	limits: OpenApiLimits,
@@ -164,6 +555,7 @@ export const makeSchemaBundler = (
 	const schemas =
 		isJsonObject(components) && isJsonObject(components["schemas"]) ? components["schemas"] : {}
 	const converted = new Map<string, ConvertedSchema | undefined>()
+	const nullable = new WeakSet<JsonSchema.JsonSchema>()
 
 	const names = new Set(Object.keys(schemas))
 	const nodes: Array<Schema.Json> = [document.root]
@@ -302,6 +694,9 @@ export const makeSchemaBundler = (
 		} catch {
 			return plain({ description: "This schema could not be read." })
 		}
+		if (document.dialect === "3.0") {
+			rememberNullable(raw, parsed.schema, nullable)
+		}
 		const originalBase = !embedded.has(raw)
 		const references = finish(parsed.schema, originalBase)
 		if (copied) {
@@ -338,17 +733,16 @@ export const makeSchemaBundler = (
 
 	return {
 		convert,
-		definitions: (roots, accountFor) => {
+		project: (schema, use) =>
+			document.dialect === "3.0" && isJsonEnvelope(schema)
+				? directionalRequired(schema, use, nullable, limits)
+				: schema,
+		definitions: (roots) => {
 			const definitions = new Map<string, JsonSchema.JsonSchema>()
 			const local = new Map<string, ConvertedSchema>()
 			const reached = new Map<string, ConvertedSchema>()
 			const queue = new Set<string>()
 			const discoveryLimit = Math.max(limits.maxDefinitionsPerTool * 2, 64)
-			const tooManyDefinitions = () =>
-				new OpenApiImportError({
-					reason: "too_many_definitions",
-					message: `An operation reaches more than ${limits.maxDefinitionsPerTool} schemas. Simplify its schemas or exclude it with include.`,
-				})
 			const reach = (schema: ConvertedSchema) => {
 				for (const [name, definition] of schema.local) {
 					if (!local.has(name)) {
@@ -358,7 +752,7 @@ export const makeSchemaBundler = (
 				for (const name of schema.references) {
 					queue.add(name)
 					if (queue.size > discoveryLimit) {
-						throw tooManyDefinitions()
+						throw tooManyDefinitions(limits)
 					}
 				}
 			}
@@ -465,10 +859,7 @@ export const makeSchemaBundler = (
 				}
 			}
 			if (kept.length > limits.maxDefinitionsPerTool) {
-				throw tooManyDefinitions()
-			}
-			for (const [name, schema] of kept) {
-				accountFor({ [name]: schema })
+				throw tooManyDefinitions(limits)
 			}
 			return Object.fromEntries(kept)
 		},

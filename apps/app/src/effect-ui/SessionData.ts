@@ -101,7 +101,8 @@ const RunSessionStatus = Schema.Literals([
 	"terminated",
 	"archived",
 ])
-const RunSessionActivity = Schema.Struct({
+export const RunSessionActivity = Schema.Struct({
+	seq: Schema.Int,
 	status: RunSessionStatus,
 	captureTurn: Schema.Int,
 	issue: Schema.optionalKey(Schema.Struct({ turn: Schema.Int, reason: Schema.String })),
@@ -115,6 +116,31 @@ const stopIssue = {
 	refusal: "Reply refused",
 	requires_action: null,
 } satisfies Record<IdleStopReason["type"], string | null>
+export const runSessionActivityOf = (
+	event: JsonSessionEvent | undefined,
+): typeof RunSessionActivity.Type | undefined => {
+	switch (event?.type) {
+		case "session.status_running":
+			return { seq: event.seq, status: "running", captureTurn: 0 }
+		case "session.status_idle": {
+			const reason = event.stop_reason.type
+			const issue = event.stop_details?.type === "refusal" ? stopIssue.refusal : stopIssue[reason]
+			return {
+				seq: event.seq,
+				status: reason === "requires_action" ? "waiting" : "idle",
+				captureTurn: captureTurnOf(event) ?? 0,
+				...(issue === null ? {} : { issue: { turn: event.turn, reason: issue } }),
+			}
+		}
+		case "session.status_terminated":
+			return { seq: event.seq, status: "terminated", captureTurn: 0 }
+		case "session.archived":
+			return { seq: event.seq, status: "archived", captureTurn: 0 }
+		default:
+			return undefined
+	}
+}
+
 export class ReadRunSessionStatus extends Query.Service<ReadRunSessionStatus>()(
 	"dashboard/ReadRunSessionStatus",
 	{
@@ -143,26 +169,7 @@ export class ReadRunSessionStatus extends Query.Service<ReadRunSessionStatus>()(
 					},
 					signal,
 				})
-				switch (event?.type) {
-					case "session.status_running":
-						return { status: "running", captureTurn: 0 }
-					case "session.status_idle": {
-						const reason = event.stop_reason.type
-						const issue =
-							event.stop_details?.type === "refusal" ? stopIssue.refusal : stopIssue[reason]
-						return {
-							status: reason === "requires_action" ? "waiting" : "idle",
-							captureTurn: captureTurnOf(event) ?? 0,
-							...(issue === null ? {} : { issue: { turn: event.turn, reason: issue } }),
-						}
-					}
-					case "session.status_terminated":
-						return { status: "terminated", captureTurn: 0 }
-					case "session.archived":
-						return { status: "archived", captureTurn: 0 }
-					default:
-						return { status: "starting", captureTurn: 0 }
-				}
+				return runSessionActivityOf(event) ?? { seq: 0, status: "starting", captureTurn: 0 }
 			},
 			catch: collectionError,
 		}),

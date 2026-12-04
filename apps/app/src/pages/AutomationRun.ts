@@ -22,7 +22,12 @@ import { actionLink, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { signInSearch } from "../return-to.ts"
-import { ReadRunSessionStatus, SessionKey } from "../effect-ui/SessionData.ts"
+import {
+	ReadRunSessionStatus,
+	RunSessionActivity,
+	runSessionActivityOf,
+	SessionKey,
+} from "../effect-ui/SessionData.ts"
 import { sessionPath } from "../session-navigation.ts"
 
 const AutomationRunFiles = Component.lazy("AutomationRunFiles", () =>
@@ -51,10 +56,12 @@ const runStatus = {
 	cancelled: ["Cancelled", "gray"],
 	waiting: ["Waiting", "yellow"],
 } as const satisfies Record<AutomationRunStatus, readonly [string, string]>
+const SessionUpdate = Schema.Struct({ ...SessionKey, activity: RunSessionActivity })
 const Message = UiSchema.TaggedEnum({
 	Link: { href: Schema.String },
 	Retry: {},
 	RefreshStatus: {},
+	SessionUpdated: { update: SessionUpdate },
 })
 const statusBadge = {
 	starting: ["Starting", "blue"],
@@ -64,6 +71,15 @@ const statusBadge = {
 	terminated: ["Terminated", "red"],
 	archived: ["Archived", "gray"],
 } as const
+
+const followRunSession = (sessionId: string, after: number) =>
+	Stream.unwrap(
+		Effect.promise(() =>
+			import("../session-event-stream.ts").then(({ watchSessionEvents }) =>
+				watchSessionEvents(sessionId, after, runSessionActivityOf),
+			),
+		),
+	).pipe(Stream.map((activity) => Message.SessionUpdated({ update: { sessionId, activity } })))
 
 class RefreshStatus extends Command.Service<RefreshStatus>()("dashboard/RefreshRunSessionStatus", {
 	args: SessionKey,
@@ -90,7 +106,7 @@ export const AutomationRun = Html.component({
 		run: Schema.String,
 		runs: Schema.optionalKey(Schema.String),
 	}),
-	model: Schema.Void,
+	model: Schema.NullOr(SessionUpdate),
 	message: Message,
 	restore: false,
 	queries: {
@@ -118,24 +134,22 @@ export const AutomationRun = Html.component({
 	},
 })
 	.make({
-		init: () => undefined,
+		init: () => null,
 		subscriptions: ({ queries }) => {
 			const sessionId = valueOf(queries.run)?.session_id ?? undefined
-			const status = valueOf(queries.sessionStatus)?.status
+			const snapshot = valueOf(queries.sessionStatus)
 			return [
 				sessionId !== undefined &&
-					(status === "starting" || status === "running" || status === "waiting") &&
-					errorOf(queries.sessionStatus) === undefined &&
+					snapshot !== undefined &&
+					snapshot.status !== "archived" &&
 					Subscription.make("run-session-status", sessionId, () =>
-						Stream.tick("5 seconds").pipe(
-							Stream.drop(1),
-							Stream.filter(() => document.visibilityState === "visible"),
-							Stream.as(Message.RefreshStatus()),
-						),
+						followRunSession(sessionId, snapshot.seq),
 					),
 			]
 		},
 		update: {
+			SessionUpdated: ($, { update }) =>
+				valueOf($.queries.run)?.session_id === update.sessionId ? update : $.model,
 			RefreshStatus: ($) => {
 				const sessionId = valueOf($.queries.run)?.session_id ?? undefined
 				return sessionId === undefined || $.queries.sessionStatus.waiting
@@ -148,7 +162,7 @@ export const AutomationRun = Html.component({
 				return args === undefined ? $.model : $.run(ReloadRun.make(args))
 			},
 		},
-		view: (h) => {
+		view: (h, live) => {
 			const { id, runs } = h.props
 			const filter = readRunHistoryFilter(runs)
 			const args = target(h.props)
@@ -162,7 +176,13 @@ export const AutomationRun = Html.component({
 					stepSessions.set(step.session_id, label)
 				}
 			}
-			const activity = valueOf(h.queries.sessionStatus)
+			const snapshot = valueOf(h.queries.sessionStatus)
+			const activity =
+				live !== null &&
+				live.sessionId === run?.session_id &&
+				live.activity.seq > (snapshot?.seq ?? 0)
+					? live.activity
+					: snapshot
 			const issue = activity?.issue
 			const status = activity?.status
 			const statusError = errorOf(h.queries.sessionStatus)
