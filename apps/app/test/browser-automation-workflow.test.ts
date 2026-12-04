@@ -164,7 +164,7 @@ it.skipIf(!required && !chrome)(
 								until(
 									() =>
 										evaluate<boolean>(
-											`document.body.textContent.includes(${JSON.stringify(text)})`,
+											`document.body?.textContent?.includes(${JSON.stringify(text)}) === true`,
 										),
 									text,
 								)
@@ -417,10 +417,14 @@ it.skipIf(!required && !chrome)(
 								"the Agent revision link in the exact run history",
 							)
 							expect(revisionPath).toBe(`/agents/${agent.id}?version=${agent.version}`)
-							await send("Page.navigate", {
-								url: new URL(`/automations/${automation.id}`, origin).href,
-							})
-							await see("Incoming issue workflow")
+							const overviewPath = `/automations/${automation.id}`
+							await send("Page.navigate", { url: new URL(overviewPath, origin).href })
+							await until(
+								() =>
+									evaluate<boolean>(`location.pathname === ${JSON.stringify(overviewPath)} &&
+										document.querySelector("main h1")?.textContent?.trim() === ${JSON.stringify(automation.name)}`),
+								"the Automation overview after reading the exact run",
+							)
 							const current = await client.automations.retrieve(automation.id)
 							await client.waitForPending(
 								await client.automations.update(automation.id, {
