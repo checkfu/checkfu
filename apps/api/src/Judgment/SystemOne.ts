@@ -115,6 +115,7 @@ const refused = (error_type: string, message: string, unrecoverable: boolean) =>
 	JudgmentRefused.make({ error_type, message, unrecoverable })
 
 const RETRYABLE = "retryable"
+const RETRYABLE_STATUS_CODES = new Set([429, 500, 502, 503, 504, 529])
 
 const refusalOf = (status: number): JudgmentRefused | typeof RETRYABLE | null => {
 	if (status === 200) {
@@ -127,7 +128,7 @@ const refusalOf = (status: number): JudgmentRefused | typeof RETRYABLE | null =>
 			true,
 		)
 	}
-	if (status === 429 || status === 529) {
+	if (RETRYABLE_STATUS_CODES.has(status)) {
 		return RETRYABLE
 	}
 	if (status >= 500) {
