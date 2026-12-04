@@ -2150,7 +2150,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Follow a live Automation result and keep its original outcome when the linked Session continues",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome follows a tool pause through completion and recovers from a stale Run response. The original reply is still shown after later Session turns fail and succeed and the reply read is retried. Independent events confirm the request uses the original completion boundary. A second run stays failed after its follow-up succeeds and links to the exact failed turn.",
+			"Chrome automatically rereads the same Run after a temporary startup error without starting another run. It follows a tool pause through completion and recovers from a stale Run response. The original reply is still shown after later Session turns fail and succeed and the reply read is retried. Independent events confirm the request uses the original completion boundary. A second run stays failed after its follow-up succeeds and links to the exact failed turn.",
 		notApplicable:
 			"The dashboard joins the durable run and the linked Session lifecycle for display",
 	},
