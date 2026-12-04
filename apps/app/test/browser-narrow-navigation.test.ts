@@ -29,13 +29,15 @@ it.skipIf(!required && !chrome)(
 		await Effect.runPromise(
 			Effect.gen(function* () {
 				const { apiFetch } = yield* makeTestServer
-				const owner = new Checkfu({
-					baseUrl: "https://api.test",
-					apiKey: TEST_API_KEY,
-					fetch: apiFetch,
-				})
-				const vault = yield* Effect.promise(() =>
-					owner.vaults.create({ display_name: "Reading room access" }),
+				const owner = yield* Effect.acquireRelease(
+					Effect.sync(
+						() =>
+							new Checkfu({ baseUrl: "https://api.test", apiKey: TEST_API_KEY, fetch: apiFetch }),
+					),
+					(owner) => Effect.promise(() => owner.close()),
+				)
+				const vault = yield* Effect.promise(async () =>
+					owner.waitForPending(await owner.vaults.create({ display_name: "Reading room access" })),
 				)
 				yield* Effect.promise(() =>
 					withDashboard(apiFetch, (origin) =>
