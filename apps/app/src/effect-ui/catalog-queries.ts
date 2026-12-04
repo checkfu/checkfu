@@ -1,7 +1,7 @@
 import { Effect } from "effect"
 import { byteSize, publicationLabel } from "../artifact-view.ts"
 import { makeFiringLabel } from "../automation-labels.ts"
-import { apiRequest, catalogPage, checkfu } from "../api.ts"
+import { checkfu } from "../api.ts"
 import { idCell, lifecycle, ListCatalog, text, updated } from "../pages/Catalog.ts"
 import type { CatalogKind, CatalogRow } from "../pages/Catalog.ts"
 import { collectionError } from "./Collection.ts"
@@ -11,28 +11,9 @@ const pageOf = <Row>(
 	map: (row: Row) => CatalogRow,
 ) => ({ rows: response.data.map(map), next: response.next_page })
 
-const namedPage = (
-	page: string | undefined,
-	includeArchived: boolean,
-	name: string | undefined,
-) => ({
-	...catalogPage(page, includeArchived),
-	...(name === undefined ? {} : { name }),
-})
-
 const direct = {
-	agents: (
-		page: string | undefined,
-		signal: AbortSignal,
-		includeArchived: boolean,
-		name?: string,
-	) => apiRequest("agents.list", { query: namedPage(page, includeArchived, name), signal }),
-	environments: (
-		page: string | undefined,
-		signal: AbortSignal,
-		includeArchived: boolean,
-		name?: string,
-	) => apiRequest("environments.list", { query: namedPage(page, includeArchived, name), signal }),
+	agents: checkfu.agents.list,
+	environments: checkfu.environments.list,
 	automations: checkfu.automations.list,
 	artifacts: checkfu.artifacts.list,
 	vaults: (page?: string, signal?: AbortSignal) => checkfu.vaults.list(page, signal, true),

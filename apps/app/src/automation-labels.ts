@@ -7,7 +7,7 @@ export const messageOf = (automation: JsonAutomation): string =>
 		.join("\n")
 
 export const cronExpressionDescription =
-	"Use five fields for one minute, such as 0 9 * * 1-5. To set seconds, add one value at the start, such as 30 0 9 * * 1-5."
+	"Use five fields for minutes or six with seconds first. For weekdays at 9 AM, use 0 9 * * 1-5."
 
 export const scheduleFrequencies = [
 	["*", "Every day"],

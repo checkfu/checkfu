@@ -62,6 +62,9 @@ import { SetupChoice } from "./session-setup-choice.ts"
 const SessionResourceSetup = Component.lazy("SessionResourceSetup", () =>
 	import("./SessionResourceSetup.ts").then(({ SessionResourceSetup }) => SessionResourceSetup),
 )
+const FindWorkspace = Component.lazy("WorkspaceNameFinder", () =>
+	import("./WorkspaceNameFinder.ts").then(({ WorkspaceNameFinder }) => WorkspaceNameFinder),
+)
 const WorkspaceFileUpload = Component.lazy("WorkspaceFileUpload", () =>
 	import("./WorkspaceFiles.ts").then(({ WorkspaceFileUpload }) => WorkspaceFileUpload),
 )
@@ -424,10 +427,15 @@ const agentIdOf = (model: Model, props: Props) =>
 	model.agent ?? props.pin?.id ?? singleChoice(props.agents) ?? ""
 const environmentIdOf = (model: Model, props: Props) =>
 	model.environment ?? singleChoice(props.environments) ?? ""
-const linkedEnvironment = (model: Model, props: Props) =>
-	props.search.environment === model.environment ? props.search.environment : undefined
-const checkedEnvironment = (model: Model, props: Props) =>
-	linkedEnvironment(model, props) ?? model.createdEnvironment?.id
+const checkedEnvironment = (model: Model, props: Props) => {
+	const id = model.environment
+	return id &&
+		(id === props.search.environment ||
+			id === model.createdEnvironment?.id ||
+			!props.environments.items.some((item) => item.id === id))
+		? id
+		: undefined
+}
 const reloadEnvironment = (environmentId: string) =>
 	ReloadWorkspaceItems.make({ kind: "environments", environmentId })
 const selectedAgentKey = (model: Model, props: Props) => {
@@ -1017,7 +1025,7 @@ const SessionForm = Html.component({
 					pinnedVersion: props.pin?.id === id ? props.pin.version : undefined,
 				},
 				environment:
-					linkedEnvironment(model, props) === undefined
+					checkedEnvironment(model, props) === undefined
 						? undefined
 						: {
 								checking: queries.environment.waiting,
@@ -1037,6 +1045,7 @@ const SessionForm = Html.component({
 				h.div.attrs(sx(styles.choice)).children(
 					workspaceChoice(
 						h,
+						FindWorkspace,
 						kind,
 						items,
 						value,
