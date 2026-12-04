@@ -71,6 +71,7 @@ import type {
 	HarnessTurnRequest,
 } from "@checkfu/cloudflare-harnesses/session-protocol"
 import { HarnessCallFailed, HarnessLimits } from "../HarnessCall.ts"
+import { WORKSPACE_PROMPT } from "../Workspace/WorkspaceTools.ts"
 import { allowedHostsOf } from "../Workspace/MachineEgress.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import type { RepositoryMount } from "../Workspace/WorkspaceShapes.ts"
@@ -623,7 +624,14 @@ export const SessionHarnessLive = boundedHarness(
 						hasUnavailableMemoryStores: stores.length < attachedStores.length,
 					})
 					const machine = repliesOnly ? null : describeMachineCredentials(machineCredentials)
-					const systemContext = [mounts, machine, args.system_context].filter(Boolean).join("\n\n")
+					const systemContext = [
+						repliesOnly ? null : WORKSPACE_PROMPT,
+						mounts,
+						machine,
+						args.system_context,
+					]
+						.filter(Boolean)
+						.join("\n\n")
 
 					const toolServers = repliesOnly
 						? []

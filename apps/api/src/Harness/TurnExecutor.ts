@@ -9,7 +9,7 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import { HarnessCallFailed, harnessCall } from "../HarnessCall.ts"
-import { PiHarnessWorker } from "../Pi/PiHarness.ts"
+import { SessionHostWorker } from "./SessionHost.ts"
 import type {
 	HarnessActionAnswer,
 	HarnessTurnOutcome,
@@ -168,7 +168,7 @@ export const makeTurnExecutor = (
 export const TurnExecutorLive = Layer.effect(
 	TurnExecutor,
 	Effect.gen(function* () {
-		const pi = yield* Cloudflare.Workers.bindWorker(PiHarnessWorker)
+		const pi = yield* Cloudflare.Workers.bindWorker(SessionHostWorker)
 		const alternate = yield* Cloudflare.Workers.bindWorker(
 			Cloudflare.Worker.ref(AlternateHarnessWorker),
 		)

@@ -1,7 +1,5 @@
-import {
-	SCRIPT_OUTPUT_DIRECTORY,
-	toolResultFilePath,
-} from "@checkfu/cloudflare-harnesses/workspace"
+import { toolResultFilePath } from "@checkfu/cloudflare-harnesses/workspace"
+import { SCRIPT_OUTPUT, WORKING_DIRECTORY } from "./WorkspacePaths.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type { EnvironmentConfig } from "@checkfu/sdk/Schemas"
 import type { Workspace } from "@cloudflare/computer"
@@ -76,10 +74,18 @@ import { callSignal, throwIfCallStopped, withCallSignal } from "./CallSignal.ts"
 
 const DISCARDED = "discarded"
 const NEWEST_TURN = "newest-turn"
-const WORKING_DIRECTORY = "/workspace"
+
+const initializeWorkspace = async (fs: Workspace["fs"]): Promise<void> => {
+	await fs.stat(WORKING_DIRECTORY).catch(async (error: unknown) => {
+		if (!Predicate.hasProperty(error, "code") || error.code !== "ENOENT") {
+			throw error
+		}
+		await fs.mkdir(WORKING_DIRECTORY, { recursive: true })
+	})
+}
 
 const isScriptOutputPath = (path: string): boolean =>
-	path.startsWith(`${SCRIPT_OUTPUT_DIRECTORY}/`) && !path.split("/").includes("..")
+	path.startsWith(`${SCRIPT_OUTPUT.directory}/`) && !path.split("/").includes("..")
 const ENVIRONMENT_CONFIG = "environment-config"
 const ALLOWED_HOSTS = "allowed-hosts"
 const MACHINE_CREDENTIALS = "machine-credentials"
@@ -413,14 +419,6 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					get: () => storage.kv.get<FencedTurn>(NEWEST_TURN),
 					put: (fenced) => storage.kv.put(NEWEST_TURN, fenced),
 				})
-				const initialize = async (fs: Workspace["fs"]): Promise<void> => {
-					await fs.stat(WORKING_DIRECTORY).catch(async (error: unknown) => {
-						if (!Predicate.hasProperty(error, "code") || error.code !== "ENOENT") {
-							throw error
-						}
-						await fs.mkdir(WORKING_DIRECTORY, { recursive: true })
-					})
-				}
 
 				const prepare = async (
 					repositories: ReadonlyArray<RepositoryMount>,
@@ -458,7 +456,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 										}
 							}
 						}
-						await initialize((await workspace()).fs)
+						await initializeWorkspace((await workspace()).fs)
 						const cloned = await cloneRepository(machine, repository, signal).catch(
 							(error: unknown) => failed(messageOf(error)),
 						)
@@ -699,7 +697,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								withCallSignal(
 									signal,
 									async () => {
-										await initialize((await workspace()).fs)
+										await initializeWorkspace((await workspace()).fs)
 										const { content, isError } = await answer(call, signal, token.turn, taskId)
 										return boundWorkspaceResult(call.name, { content, isError })
 									},
@@ -718,7 +716,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					): Effect.Effect<string | undefined> =>
 						isScriptOutputPath(path)
 							? saveFiles(token, taskId, (fs) => writeFileIn(fs, path, content))
-							: Effect.succeed(`Scripts can only save files under ${SCRIPT_OUTPUT_DIRECTORY}.`),
+							: Effect.succeed(`Scripts can only save files under ${SCRIPT_OUTPUT.directory}.`),
 					saveToolResultFiles: (
 						files: ReadonlyArray<ToolResultFile>,
 						token: TurnToken,

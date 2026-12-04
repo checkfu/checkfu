@@ -21,7 +21,8 @@ import { PROVIDER_CREDENTIAL_REGISTRY } from "../Connection/ProviderCredentialRe
 import { recordHarnessUsage } from "../Harness/HarnessUsage.ts"
 import { placedStub, placement } from "../Placement.ts"
 import { SessionWorkspace } from "../Workspace/SessionWorkspace.do.ts"
-import { WORKSPACE_PROMPT, workspaceToolDeclarations } from "../Workspace/WorkspaceTools.ts"
+import { SCRIPT_OUTPUT } from "../Workspace/WorkspacePaths.ts"
+import { workspaceToolDeclarations } from "../Workspace/WorkspaceTools.ts"
 import { codemodeSandboxes } from "./PiCodemode.ts"
 import { toProviderRuntimeConfig } from "./PiModels.ts"
 import type { ProviderApiKeysInput } from "./PiModels.ts"
@@ -75,7 +76,7 @@ export const PiSessionLive = PiSession.make(
 				return yield* makePiSession({
 					state: raw,
 					providers,
-					workspacePrompt: WORKSPACE_PROMPT,
+					scriptOutput: SCRIPT_OUTPUT,
 					modelCredentials: makeProviderCredentialClient(() =>
 						connection(PROVIDER_CREDENTIAL_REGISTRY),
 					),

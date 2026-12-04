@@ -9,9 +9,9 @@ import { COMPATIBILITY_DATE } from "./apps/api/src/Compatibility.ts"
 import { PUBLISH_DOMAIN_ENV, customDomains, publishDomain } from "./apps/api/src/CustomDomain.ts"
 import { ContentWorker } from "./apps/api/src/Content/Content.ts"
 import ContentWorkerLive from "./apps/api/src/Content/ContentWorker.ts"
-import { PiHarnessWorker } from "./apps/api/src/Pi/PiHarness.ts"
+import { SessionHostWorker } from "./apps/api/src/Harness/SessionHost.ts"
 import { PRODUCTION_STAGE, protectInProduction } from "./apps/api/src/Protection.ts"
-import PiHarnessWorkerLive from "./apps/api/src/Pi/PiHarnessWorker.ts"
+import SessionHostWorkerLive from "./apps/api/src/Harness/SessionHostWorker.ts"
 import * as Alchemy from "alchemy"
 import * as Output from "alchemy/Output"
 import * as Config from "effect/Config"
@@ -64,7 +64,7 @@ const requireShippedBaseline = Effect.flatMap(
 
 export const checkfuApiWorkers = [
 	AlternateHarnessWorkerLive,
-	PiHarnessWorkerLive,
+	SessionHostWorkerLive,
 	ContentWorkerLive,
 	ApiWorkerLive,
 ] as const
@@ -85,7 +85,7 @@ export const checkfuStack = (baseline: Effect.Effect<void>) =>
 			),
 		},
 		Effect.gen(function* () {
-			yield* PiHarnessWorker
+			yield* SessionHostWorker
 			yield* AlternateHarnessWorker
 			const content = yield* ContentWorker
 			const publish = yield* publishDomain

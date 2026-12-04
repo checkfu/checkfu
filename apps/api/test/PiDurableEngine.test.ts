@@ -25,7 +25,7 @@ import * as Logger from "effect/Logger"
 import * as Redacted from "effect/Redacted"
 import * as References from "effect/References"
 import * as Schema from "effect/Schema"
-import { PiHarnessCalls } from "../src/Pi/PiTurn.ts"
+import { SessionHostCalls } from "../src/Harness/SessionHostCalls.ts"
 import { HarnessTurnReply } from "@checkfu/cloudflare-harnesses/internal/Harness/TurnContract"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
@@ -127,7 +127,7 @@ it("decodes turn results with or without reply metadata", () => {
 	}
 	const previous = { ok: true, reply }
 	const truncated = { ok: true, reply: { ...reply, truncated: true, text_block_lengths: [8, 5] } }
-	for (const call of [PiHarnessCalls.runTurn, PiHarnessCalls.recoverTurn]) {
+	for (const call of [SessionHostCalls.runTurn, SessionHostCalls.recoverTurn]) {
 		const decode = Schema.decodeUnknownSync(call.result)
 		expect(decode(previous)).toEqual(previous)
 		expect(decode(truncated)).toEqual(truncated)
@@ -135,7 +135,7 @@ it("decodes turn results with or without reply metadata", () => {
 })
 
 it("reads retained finite turn numbers at the Pi binding", () => {
-	const validArgs = Schema.is(PiHarnessCalls.runTurn.args)
+	const validArgs = Schema.is(SessionHostCalls.runTurn.args)
 	const request = {
 		operationId: "turn:1",
 		provider: "fixture",
@@ -143,6 +143,12 @@ it("reads retained finite turn numbers at the Pi binding", () => {
 		system: null,
 		text: "Hello",
 		unpublishedOperationIds: [],
+	}
+	for (const harness of ["unknown", "pi", "deepseek"]) {
+		const retained = { ...request, turn: 1, harness }
+		expect(Schema.decodeSync(SessionHostCalls.runTurn.args)(["session", retained])[1]).toEqual(
+			retained,
+		)
 	}
 	expect(validArgs(["session", { ...request, turn: 1 }])).toBe(true)
 	for (const turn of [-1, 0, 1.5]) {
@@ -995,10 +1001,10 @@ describe("turn engine", () => {
 			)
 			const recovered = await Effect.runPromise(recoverPiDurableTurn(backend, "turn:1"))
 			const decodeFresh = Schema.decodeSync(
-				Schema.fromJsonString(Schema.toCodecJson(PiHarnessCalls.runTurn.result)),
+				Schema.fromJsonString(Schema.toCodecJson(SessionHostCalls.runTurn.result)),
 			)
 			const decodeRecovery = Schema.decodeSync(
-				Schema.fromJsonString(Schema.toCodecJson(PiHarnessCalls.recoverTurn.result)),
+				Schema.fromJsonString(Schema.toCodecJson(SessionHostCalls.recoverTurn.result)),
 			)
 			const freshWire = decodeFresh(JSON.stringify(first))
 			const recoveredWire = decodeRecovery(JSON.stringify(recovered))

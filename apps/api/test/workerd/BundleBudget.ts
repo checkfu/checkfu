@@ -177,7 +177,7 @@ export const WORKER_LIMITS = {
 } as const
 
 export const HARNESS_SOURCES_HELP =
-	"The API Worker bundled code that belongs to the harness Worker. Import the harness through apps/api/src/Pi/PiHarness.ts, PiCatalog.ts or a type-only import, so the public Worker never loads provider SDKs or Pi."
+	"The API Worker bundled code that belongs to the harness Worker. Import the harness through apps/api/src/Harness/SessionHost.ts, PiCatalog.ts or a type-only import, so the public Worker never loads provider SDKs or Pi."
 
 export const describeEager = (worker: string, measured: BundleMeasurement): string =>
 	[

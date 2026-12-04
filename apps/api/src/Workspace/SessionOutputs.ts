@@ -1,5 +1,5 @@
-import { SESSION_OUTPUTS_PATH } from "@checkfu/cloudflare-harnesses/workspace"
-export { SESSION_OUTPUTS_PATH } from "@checkfu/cloudflare-harnesses/workspace"
+import { SESSION_OUTPUTS_PATH } from "./WorkspacePaths.ts"
+export { SESSION_OUTPUTS_PATH } from "./WorkspacePaths.ts"
 import { MAX_ARTIFACT_PATH_LENGTH } from "@checkfu/sdk/Limits"
 import type { Workspace } from "@cloudflare/computer"
 import * as Predicate from "effect/Predicate"

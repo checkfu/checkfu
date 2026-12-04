@@ -4226,16 +4226,14 @@ it(
 				text: repliesOnlyReply,
 			})
 			expect(mcp.calls).toEqual([])
-			for (const [harness, guidance] of [
-				["pi", "Use the read, ls, find, grep"],
-				["deepseek", "Use Checkfu workspace tools"],
-			] as const) {
+			for (const harness of ["pi", "deepseek", "opencode"] as const) {
 				const ordinary = await open(harness, productModels[harness], false)
 				const ordinaryPrompt = await reply(ordinary.id, `${harness} with tools enabled`)
 				expect(ordinaryPrompt.upstream).toHaveLength(1)
 				expect(ordinaryPrompt.upstream[0]?.tools.length ?? 0).toBeGreaterThan(0)
 				expect(ordinaryPrompt.upstream[0]?.system).toContain(agentSystem)
-				expect(ordinaryPrompt.upstream[0]?.system).toContain(guidance)
+				expect(ordinaryPrompt.upstream[0]?.system).toContain("Use the read, ls, find, grep")
+				expect(ordinaryPrompt.upstream[0]?.system).toContain("/mnt/session/outputs")
 			}
 		} finally {
 			await mcp.close()

@@ -2,7 +2,11 @@ import { describe, expect, it } from "@effect/vitest"
 import { BEARER_SEND, credentialBinding } from "@checkfu/sdk/CredentialTarget"
 import * as Schema from "effect/Schema"
 import { makeSecretCustody } from "../src/Connection/SecretCustody.ts"
-import { PiHarnessCalls, putSecretArguments, scopedSecretCall } from "../src/Pi/PiTurn.ts"
+import {
+	SessionHostCalls,
+	putSecretArguments,
+	scopedSecretCall,
+} from "../src/Harness/SessionHostCalls.ts"
 import { exactToken, makeCustodyDatabase } from "./helpers/CustodyDatabase.ts"
 
 const TARGET = "https://docs.mcp.example/mcp"
@@ -233,7 +237,7 @@ describe("Opening a vault with the retained secrets table", () => {
 })
 
 describe("Vault custody calls between Worker versions", () => {
-	const decode = Schema.decodeUnknownSync(PiHarnessCalls.putSecret.args)
+	const decode = Schema.decodeUnknownSync(SessionHostCalls.putSecret.args)
 
 	it("adapts the previous put call and keeps the exact target and custody mode", () => {
 		const target = TARGET + "?account=reports"
