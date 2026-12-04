@@ -1,3 +1,4 @@
+import { CheckfuFetchError } from "@checkfu/sdk/fetch"
 import { MAX_FILE_BYTES } from "@checkfu/sdk/Limits"
 
 export interface UploadedFile {
@@ -32,7 +33,7 @@ export async function uploadFile(
 		signal,
 	})
 	if (response.status === 401) {
-		throw new Error("Sign in again to upload files.")
+		throw new CheckfuFetchError(401, null, "Sign in again to upload files.")
 	}
 	if (!response.ok) {
 		throw new Error(`The file could not be uploaded (${response.status}). Retry the upload.`)

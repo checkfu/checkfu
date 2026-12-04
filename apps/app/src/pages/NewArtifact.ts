@@ -242,7 +242,7 @@ export const NewArtifact = Html.component({
 						model.file === null
 							? [
 									WorkspaceFileUpload(h, {
-										props: "artifact",
+										props: "upload",
 										onEmit: { Uploaded: Message.Pick, Blocked: Message.UploadBlocked },
 									}),
 									model.uploadBlocked
