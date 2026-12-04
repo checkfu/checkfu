@@ -203,27 +203,6 @@ const waitStillPending = (follow: typeof RunFollow.Type, run: AutomationRunRow |
 				run.wait.node === follow.previousWait.node &&
 				(run.wait.visit ?? 1) === (follow.previousWait.visit ?? 1))))
 
-const requestedRunMessage = (number: number, run: AutomationRunRow | undefined) => {
-	const label = `Run #${number}`
-	switch (run?.status) {
-		case "failed":
-			return `${label} ${run.error?.type === "agent_unavailable" ? "failed to start" : "failed"}.${run.error === null ? "" : ` ${run.error.message}`}`
-		case "started":
-			return label
-		case "waiting": {
-			const message = run.wait?.message ?? ""
-			return `${label} is waiting.${message === "" ? "" : ` ${message}`}`
-		}
-		case "running":
-			return `${label} is running.`
-		case "succeeded":
-		case "skipped":
-		case "cancelled":
-			return `${label} ${run.status}.`
-		default:
-			return `${label} is queued.`
-	}
-}
 const skipReason = (step: AutomationRunStep | undefined) =>
 	step === undefined
 		? "Workflow ended before starting a session."
@@ -1111,9 +1090,11 @@ export const Automation = Html.component({
 					showRequestedRun
 						? RequestedAutomationRun(h, {
 								props: {
-									label: requestedRunMessage(queued, requested),
+									run: queued,
+									status: requested?.status ?? null,
+									error: requested?.error ?? null,
+									waitMessage: requested?.wait?.message ?? null,
 									result: requestedResult,
-									failed: requested?.status === "failed",
 									sessionHref: sessionPath,
 									runHref:
 										requested === undefined

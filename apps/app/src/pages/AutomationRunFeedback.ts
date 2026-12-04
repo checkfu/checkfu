@@ -1,3 +1,4 @@
+import { AutomationRunStatus } from "@checkfu/sdk/AutomationRuns"
 import { Chip } from "@checkfu/ui/collection"
 import { Button, Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
@@ -20,14 +21,42 @@ const signIn = <M>(h: Html.H<M>) =>
 
 const Events = UiSchema.TaggedEnum({ Link: { href: Schema.String } })
 
+const RequestedRun = Schema.Struct({
+	run: Schema.Finite,
+	status: Schema.NullOr(AutomationRunStatus),
+	error: Schema.NullOr(Schema.Struct({ type: Schema.String, message: Schema.String })),
+	waitMessage: Schema.NullOr(Schema.String),
+})
+
+const requestedRunMessage = ({ run, status, error, waitMessage }: typeof RequestedRun.Type) => {
+	const label = `Run #${run}`
+	switch (status) {
+		case "failed":
+			return `${label} ${error?.type === "agent_unavailable" ? "failed to start" : "failed"}.${error === null ? "" : ` ${error.message}`}`
+		case "started":
+			return label
+		case "waiting": {
+			const message = waitMessage ?? ""
+			return `${label} is waiting.${message === "" ? "" : ` ${message}`}`
+		}
+		case "running":
+			return `${label} is running.`
+		case "succeeded":
+		case "skipped":
+		case "cancelled":
+			return `${label} ${status}.`
+		default:
+			return `${label} is queued.`
+	}
+}
+
 export const RequestedAutomationRun = Html.component({
 	name: "RequestedAutomationRun",
 	props: Schema.Struct({
-		label: Schema.String,
+		...RequestedRun.fields,
 		result: Schema.NullOr(
 			Schema.Tuple([Schema.String, Schema.Literals(["blue", "green", "yellow", "red", "gray"])]),
 		),
-		failed: Schema.Boolean,
 		sessionHref: Schema.NullOr(Schema.String),
 		runHref: Schema.NullOr(Schema.String),
 		problem: Schema.NullOr(CollectionError),
@@ -40,7 +69,9 @@ export const RequestedAutomationRun = Html.component({
 	init: () => undefined,
 	update: { Link: ($, { href }) => $.emit(Events.Link({ href })) },
 	view: (h) => {
-		const { label, result, failed, sessionHref, runHref, problem } = h.props
+		const { status, result, sessionHref, runHref, problem } = h.props
+		const label = requestedRunMessage(h.props)
+		const failed = status === "failed"
 		const link = (href: string, text: string) =>
 			routeLink(h, href, Events.Link({ href })).attrs(sx(ui.underlined)).children(text)
 		return Callout(h, failed ? "error" : "info", [
