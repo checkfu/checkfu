@@ -1467,6 +1467,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "The confirmation, keyboard recovery, and pinned preview are dashboard behavior",
 	},
 	{
+		id: "browser-artifact-new-version",
+		group: "browser",
+		file: suite.browserArtifactFiles,
+		promise: "Save a new Artifact version from Files while preserving older and untouched bytes",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome assembles a draft from saved Files. The API rejects a stale draft after a competing edit and recovers a lost success reply on exact retry. Independent SDK reads verify all three versions, retained bytes and media type, and private access.",
+		notApplicable: "This journey covers the dashboard version editor and its draft recovery",
+	},
+	{
 		id: "browser-artifact-first-upload",
 		group: "browser",
 		file: suite.browserArtifactFiles,

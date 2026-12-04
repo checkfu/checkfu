@@ -22,6 +22,7 @@ export const ArtifactVersionKey = Schema.Struct({ ...Id.fields, version: Schema.
 const FileKey = Schema.Struct({ ...ArtifactVersionKey.fields, path: Schema.String })
 export const ArtifactFile = Schema.Struct({
 	path: Schema.String,
+	sha256: Schema.String,
 	size: Schema.Finite,
 	content_type: Schema.String,
 })
