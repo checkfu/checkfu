@@ -34,7 +34,11 @@ const Id = Schema.Struct({ id: Schema.String })
 const RunTarget = Schema.Struct({ run: Schema.Finite, scope: Schema.optionalKey(Schema.String) })
 const ScopedRun = { ...Id.fields, ...RunTarget.fields }
 type RunReadFailure = typeof CollectionError.Type & { readonly retryable: boolean }
-const RunHistory = Schema.Struct({ ...Id.fields, filter: RunHistoryFilter })
+const RunHistory = Schema.Struct({
+	...Id.fields,
+	filter: RunHistoryFilter,
+	page: Schema.optionalKey(Schema.String),
+})
 const FirstTurn = Schema.Struct({
 	event_seq: Schema.Int,
 	status: Schema.Literals([
@@ -166,10 +170,10 @@ export class ListAutomationRuns extends Query.InfiniteService<ListAutomationRuns
 		staleTime: 0,
 	},
 ) {
-	static readonly layer = this.toLayer(({ id, filter }, cursor) =>
+	static readonly layer = this.toLayer(({ id, filter, page: firstPage }, cursor) =>
 		Effect.tryPromise({
 			try: async (signal) => {
-				const page = Option.getOrUndefined(cursor)
+				const page = Option.getOrUndefined(cursor) ?? firstPage
 				const response = await apiRequest("automations.runs.list", {
 					path: { automation_id: id },
 					query: {
@@ -187,8 +191,10 @@ export class ListAutomationRuns extends Query.InfiniteService<ListAutomationRuns
 	)
 }
 
-export const automationRunHistoryEntries = (id: string) =>
-	RunHistoryFilter.literals.map((filter) => ListAutomationRuns.entry({ id, filter }))
+export const automationRunHistoryEntries = (id: string, current?: typeof RunHistory.Type) => [
+	...RunHistoryFilter.literals.map((filter) => ListAutomationRuns.entry({ id, filter })),
+	...(current?.page === undefined ? [] : [ListAutomationRuns.entry(current)]),
+]
 
 export class ReloadAutomation extends Command.Service<ReloadAutomation>()(
 	"dashboard/ReloadAutomation",
@@ -204,12 +210,12 @@ export class ReloadAutomationRuns extends Command.Service<ReloadAutomationRuns>(
 	"dashboard/ReloadAutomationRuns",
 	{
 		args: {
-			...Id.fields,
+			...RunHistory.fields,
 			runs: Schema.Array(RunTarget),
 		},
-		invalidates: ({ id, runs }) => [
-			...automationRunHistoryEntries(id),
-			...runs.map((run) => GetAutomationRun.entry({ id, ...run })),
+		invalidates: ({ runs, ...history }) => [
+			...automationRunHistoryEntries(history.id, history),
+			...runs.map((run) => GetAutomationRun.entry({ id: history.id, ...run })),
 		],
 	},
 ) {

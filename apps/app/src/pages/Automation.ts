@@ -208,8 +208,18 @@ const skipReason = (step: AutomationRunStep | undefined) =>
 		? "Workflow ended before starting a session."
 		: `Skipped at ${step.node} · ${step.exit ?? "ended"}${step.probability === undefined ? "" : ` (${step.probability.toFixed(2)})`}`
 
-const signInHref = (id: string, runs: string | undefined) =>
-	hrefWith("/sign-in", signInSearch(automationPath(id, readRunHistoryFilter(runs))))
+const AutomationRoute = Schema.Struct({
+	id: Schema.String,
+	runs: Schema.optionalKey(Schema.String),
+	page: Schema.optionalKey(Schema.String),
+})
+const historyQuery = ({ id, runs, page }: typeof AutomationRoute.Type) => ({
+	id,
+	filter: readRunHistoryFilter(runs),
+	...(page === undefined ? {} : { page }),
+})
+const signInHref = ({ id, runs, page }: typeof AutomationRoute.Type) =>
+	hrefWith("/sign-in", signInSearch(automationPath(id, readRunHistoryFilter(runs), page)))
 
 class RunAutomation extends Command.Service<RunAutomation>()("dashboard/RunAutomation", {
 	args: RunAttempt,
@@ -359,7 +369,7 @@ class Export extends Command.Service<Export>()("dashboard/ExportAutomation", {
 
 export const Automation = Html.component({
 	name: "Automation",
-	props: Schema.Struct({ id: Schema.String, runs: Schema.optionalKey(Schema.String) }),
+	props: AutomationRoute,
 	model: Schema.Struct({
 		edit: Schema.NullOr(AutomationData),
 		pending: Schema.Boolean,
@@ -381,10 +391,7 @@ export const Automation = Html.component({
 		automation: { query: GetAutomation, args: ({ props }) => ({ id: props.id }) },
 		runs: {
 			query: ListAutomationRuns,
-			args: ({ props, model }) =>
-				model.edit === null
-					? { id: props.id, filter: readRunHistoryFilter(props.runs) }
-					: undefined,
+			args: ({ props, model }) => (model.edit === null ? historyQuery(props) : undefined),
 			dropPrevious: true,
 		},
 		requested: {
@@ -549,7 +556,7 @@ export const Automation = Html.component({
 				const { runReceipt, runFollow } = $.model
 				return $.run(
 					ReloadAutomationRuns.make({
-						id: $.props.id,
+						...historyQuery($.props),
 						runs: [
 							...(runReceipt === null ? [] : [runReceipt]),
 							...(runFollow === null ||
@@ -669,7 +676,7 @@ export const Automation = Html.component({
 					runAttempt: null,
 					runRecovery: null,
 				})
-				return $.props.runs !== undefined
+				return $.props.runs !== undefined || $.props.page !== undefined
 					? changed.run(Navigate.make({ href: automationPath($.props.id), replace: true }))
 					: changed
 			},
@@ -680,7 +687,7 @@ export const Automation = Html.component({
 			Failed: ($, { message, signedOut }) =>
 				signedOut
 					? $.evolve({ pending: false }).run(
-							Navigate.make({ href: signInHref($.props.id, $.props.runs), replace: true }),
+							Navigate.make({ href: signInHref($.props), replace: true }),
 						)
 					: $.evolve({ pending: false, error: message }),
 			RunFailed: ($, { message, signedOut, scope, scopeChanged }) => {
@@ -688,7 +695,7 @@ export const Automation = Html.component({
 				const runAttempt = original !== null && scope !== null ? { ...original, scope } : null
 				if (runAttempt === null && signedOut) {
 					return $.evolve({ pending: false, runAttempt: null, runRecovery: null }).run(
-						Navigate.make({ href: signInHref($.props.id, $.props.runs), replace: true }),
+						Navigate.make({ href: signInHref($.props), replace: true }),
 					)
 				}
 				return $.evolve({
@@ -794,7 +801,9 @@ export const Automation = Html.component({
 			const requestProblem = errorOf(h.queries.requested)
 			const requested = requestProblem === undefined ? valueOf(h.queries.requested) : undefined
 			const filter = readRunHistoryFilter(h.props.runs)
+			const page = h.props.page
 			const firstRun =
+				page === undefined &&
 				filter === "all" &&
 				runs?.items.length === 0 &&
 				runs.more._tag === "End" &&
@@ -816,6 +825,8 @@ export const Automation = Html.component({
 					const [label, tone] = runResult(latest)
 					return Chip(h, label, tone)
 				}
+				const pageForRun = (run: number) =>
+					runs?.pages.find(({ rows }) => rows.some((row) => row.run === run))?.cursor ?? undefined
 				const sessionControls = ({ id, run, session_id, error, status, steps, result }: RunRow) => {
 					const bypass = status === "skipped" ? replayAgent : undefined
 					return h.div.attrs(sx(styles.row)).children(
@@ -828,7 +839,7 @@ export const Automation = Html.component({
 											(status === "skipped" ? skipReason(steps?.at(-1)) : "No session"),
 									)
 							: link(
-									automationRunSessionPath(session_id, automation.id, run, filter),
+									automationRunSessionPath(session_id, automation.id, run, filter, pageForRun(run)),
 									"Open session",
 								),
 						archived || runIsInProgress(status) || status === "waiting"
@@ -891,13 +902,13 @@ export const Automation = Html.component({
 					)
 				}
 				const runLink = (run: number, label: string) =>
-					link(automationRunPath(automation.id, run, filter), label)
+					link(automationRunPath(automation.id, run, filter, pageForRun(run)), label)
 				const when = ({ created_at }: RunRow) =>
 					h.time
 						.attrs({ datetime: created_at, ...sx(styles.runTime) })
 						.children(timeAgo(created_at))
 				const empty =
-					runs?.more._tag !== "End"
+					page !== undefined || runs?.more._tag !== "End"
 						? "No runs on this page."
 						: filter === "all"
 							? firstRun && !submittingRun
@@ -923,6 +934,7 @@ export const Automation = Html.component({
 											h.option.key(status).attr("value", status).children(capitalize(status)),
 										),
 									),
+						page === undefined ? null : link(automationPath(automation.id, filter), "Latest runs"),
 						Button(h, { size: "sm", variant: "outline" })
 							.disabled(h.queries.runs.waiting)
 							.on("click", Message.RefreshRuns())

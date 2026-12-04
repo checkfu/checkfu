@@ -116,6 +116,7 @@ export const AutomationRun = Html.component({
 		id: Schema.String,
 		run: Schema.String,
 		runs: Schema.optionalKey(Schema.String),
+		page: Schema.optionalKey(Schema.String),
 	}),
 	model: Schema.NullOr(SessionUpdate),
 	message: Message,
@@ -216,7 +217,7 @@ export const AutomationRun = Html.component({
 			},
 		},
 		view: (h, live) => {
-			const { id, runs } = h.props
+			const { id, runs, page } = h.props
 			const filter = readRunHistoryFilter(runs)
 			const args = target(h.props)
 			const automation = valueOf(h.queries.automation)
@@ -240,7 +241,10 @@ export const AutomationRun = Html.component({
 			const review = statusError === undefined ? activity?.review : undefined
 			const session =
 				run?.status === "started" && run.session_id !== null
-					? sessionPath(run.session_id, { from: automationRunPath(id, run.run, filter), review })
+					? sessionPath(run.session_id, {
+							from: automationRunPath(id, run.run, filter, page),
+							review,
+						})
 					: undefined
 			const schedule = automation?.schedule
 			const zone = schedule?.type === "cron" ? schedule.timezone : "UTC"
@@ -253,7 +257,7 @@ export const AutomationRun = Html.component({
 				run?.status === "started" &&
 				run.session_id !== null
 					? sessionPath(run.session_id, {
-							from: automationRunPath(id, run.run, filter),
+							from: automationRunPath(id, run.run, filter, page),
 							turn: issue.turn,
 						})
 					: undefined
@@ -265,7 +269,7 @@ export const AutomationRun = Html.component({
 					breadcrumb: [
 						link("/automations", "Automations"),
 						h.span.attr("aria-hidden", "true").children(" / "),
-						link(automationPath(id, filter), automation?.name ?? "Run history"),
+						link(automationPath(id, filter, page), automation?.name ?? "Run history"),
 					],
 					...(result === undefined
 						? {}
@@ -310,7 +314,10 @@ export const AutomationRun = Html.component({
 									" ",
 									problem.signedOut
 										? link(
-												hrefWith("/sign-in", signInSearch(automationRunPath(id, args.run, filter))),
+												hrefWith(
+													"/sign-in",
+													signInSearch(automationRunPath(id, args.run, filter, page)),
+												),
 												"Sign in",
 											)
 										: problem.unavailable
@@ -353,7 +360,7 @@ export const AutomationRun = Html.component({
 										: Description(h, "First turn", [
 												link(
 													sessionPath(run.session_id, {
-														from: automationRunPath(id, run.run, filter),
+														from: automationRunPath(id, run.run, filter, page),
 														turn: 1,
 													}),
 													failure,

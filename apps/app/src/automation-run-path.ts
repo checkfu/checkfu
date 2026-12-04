@@ -2,15 +2,20 @@ import type { RunHistoryStatus } from "./automation-run-filter.ts"
 import { readAutomationRunNumber } from "./automation-run-number.ts"
 import { hrefWith } from "./effect-ui/Navigation.ts"
 
-const historySearch = (filter: RunHistoryStatus) => ({
+const historySearch = (filter: RunHistoryStatus, page?: string) => ({
 	runs: filter === "all" ? undefined : filter,
+	page,
 })
 
-export const automationPath = (id: string, filter: RunHistoryStatus = "all") =>
-	hrefWith(`/automations/${encodeURIComponent(id)}`, historySearch(filter))
+export const automationPath = (id: string, filter: RunHistoryStatus = "all", page?: string) =>
+	hrefWith(`/automations/${encodeURIComponent(id)}`, historySearch(filter, page))
 
-export const automationRunPath = (id: string, run: number, filter: RunHistoryStatus = "all") =>
-	hrefWith(`${automationPath(id)}/runs/${run}`, historySearch(filter))
+export const automationRunPath = (
+	id: string,
+	run: number,
+	filter: RunHistoryStatus = "all",
+	page?: string,
+) => hrefWith(`${automationPath(id)}/runs/${run}`, historySearch(filter, page))
 
 export const automationRunPathOf = ({
 	automation_id,
@@ -32,7 +37,8 @@ export const automationRunSessionPath = (
 	automation: string,
 	run: number,
 	filter: RunHistoryStatus = "all",
+	page?: string,
 ) =>
 	hrefWith(`/sessions/${encodeURIComponent(session)}`, {
-		from: automationRunPath(automation, run, filter),
+		from: automationRunPath(automation, run, filter, page),
 	})
