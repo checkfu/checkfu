@@ -458,6 +458,12 @@ it.skipIf(!required && !chrome)(
 								expect(fixture.mcp.lists).toHaveLength(listsBefore)
 								expect(fixture.mcp.calls).toHaveLength(3)
 								await openHandoff()
+								await consentTab.send("Emulation.setDeviceMetricsOverride", {
+									width: 390,
+									height: 844,
+									deviceScaleFactor: 1,
+									mobile: true,
+								})
 								await consent.click("Create a new Agent", "a")
 								await consent.text("Test account · Issue tools · Issue reader")
 								const listingBeforePreview = fixture.mcp.lists.length
@@ -471,6 +477,32 @@ it.skipIf(!required && !chrome)(
 										`),
 									"the reviewed Vault account preselected for preview",
 								)
+								const formLayout = await consentTab.evaluate<{
+									urlBelowName: boolean
+									urlHasSpace: boolean
+									previewFits: boolean
+								}>(`(() => {
+									const name = document.querySelector('input[id^="agent-server-"][id$="-name"]');
+									const url = document.querySelector('input[id^="agent-server-"][id$="-url"]');
+									const endpoint = [...document.querySelectorAll('code')].find(
+										code => code.textContent === ${JSON.stringify(fixture.provider.server)},
+									);
+									const nameBounds = name.getBoundingClientRect();
+									const urlBounds = url.getBoundingClientRect();
+									const panel = endpoint.parentElement.getBoundingClientRect();
+									const text = document.createRange();
+									text.selectNodeContents(endpoint);
+									return {
+										urlBelowName: urlBounds.top >= nameBounds.bottom,
+										urlHasSpace: urlBounds.width > nameBounds.width * 0.7,
+										previewFits: [...text.getClientRects()].every(line => line.right <= panel.right),
+									};
+								})()`)
+								expect(formLayout).toEqual({
+									urlBelowName: true,
+									urlHasSpace: true,
+									previewFits: true,
+								})
 								expect(fixture.mcp.lists).toHaveLength(listingBeforePreview)
 								await consent.click("List tools")
 								await consent.text("get_issue")
@@ -514,6 +546,7 @@ it.skipIf(!required && !chrome)(
 								await consent.choose("-permission", "always_allow")
 								await consent.click("Create and test")
 								expect(await readInReviewedSession(newAgentPrompt)).not.toBe(agent)
+								await consentTab.send("Emulation.clearDeviceMetricsOverride")
 								await openHandoff()
 								await consent.choose("connection-handoff-agent", agent)
 								await consent.click("Open Agent setup", "a")

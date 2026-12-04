@@ -200,6 +200,18 @@ export const toolStyles = stylex.create({
 		alignItems: "flex-end",
 		gap: space.md,
 	},
+	serverFields: {
+		display: "grid",
+		alignItems: "end",
+		gap: space.md,
+		gridTemplateColumns: {
+			default: "minmax(0, 12rem) minmax(0, 1fr) auto",
+			[screen.compact]: "minmax(0, 1fr) auto",
+		},
+	},
+	serverName: {
+		gridColumn: { default: null, [screen.compact]: "1 / -1" },
+	},
 	toolCard: {
 		display: "flex",
 		flexDirection: "column",

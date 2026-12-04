@@ -99,7 +99,7 @@ export const AgentConnectionEditor = Html.component({
 							.attrs(sx(ui.controlHint))
 							.children(`Test account · ${agentTestAccountLabel(prepared.account)}`),
 						h.p.children(`MCP server · ${prepared.savedName}`),
-						h.code.attrs(sx(ui.codeSmall)).children(server_url),
+						h.code.attrs(sx(ui.codeSmall, ui.breakAnywhere)).children(server_url),
 						h.div
 							.attrs(sx(agentStyles.row))
 							.children(
