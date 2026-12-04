@@ -1555,7 +1555,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Review the saved Environment revision and resolve a dependent Automation before archiving",
 		surfaces: ["ui"],
 		boundary:
-			"Phone-width Chrome cancels with Escape without sending a write. The exact reviewed version is refused after a concurrent edit, and a paused Automation prevents a second archive. After it moves to another Environment, a fresh confirmation archives the reviewed version. Independent SDK reads verify the archived resource, the previous Session and the transferred Automation.",
+			"Phone-width Chrome cancels with Escape without sending a write. The exact reviewed version is refused after a concurrent edit, and a paused Automation prevents a second archive. The refusal focuses the link to the exact Automation. Chrome moves it to another Environment, returns to the original page, and archives after a fresh review. Agent archive links to the same dependent Automation. Independent SDK reads verify the archived Environment, retained Agent and Session, and transferred Automation.",
 		notApplicable: "The dashboard owns the archive confirmation, cancellation and keyboard focus",
 	},
 	{
@@ -1901,7 +1901,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Discover a Deployment, start it, then retrieve and replay one settled run through MCP",
 		surfaces: ["mcp"],
 		boundary:
-			"Independent MCP SDK, generated tools and production HTTP/domain; a separate SDK reads the Session",
+			"Independent MCP SDK and generated tools receive the blocking Automation ID from a refused Environment archive, then start and replay that Automation. A separate SDK reads the resulting Session.",
 		notApplicable: "Only the MCP surface exposes tool discovery and tool calls",
 	},
 	{

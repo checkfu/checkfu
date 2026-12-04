@@ -10,7 +10,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"archives only a reviewed Environment revision once its dependent Automation has moved",
+	"opens the Automation blocking an Environment or Agent archive and resolves the Environment dependency",
 	{ timeout: 60_000, tags: ["acceptance", "browser-environment-archive"] },
 	async () => {
 		assert.ok(chrome)
@@ -58,6 +58,7 @@ it.skipIf(!required && !chrome)(
 						)
 						const paused = await owner.waitForPending(await owner.automations.pause(automation.id))
 						const path = "/environments/" + environment.id
+						const automationPath = "/automations/" + automation.id
 						const archiveRequests: Array<{ version: string | null; status: number }> = []
 						await withDashboard(
 							async (input, init) => {
@@ -108,6 +109,36 @@ it.skipIf(!required && !chrome)(
 												),
 											`focus on ${label}`,
 										)
+									const atRoute = (expected: string) =>
+										until(
+											() => evaluate<boolean>(`location.pathname === ${JSON.stringify(expected)}`),
+											expected,
+										)
+									const blockerLink = `[...document.querySelectorAll('main a')].find(link =>
+										link.textContent.trim() === 'Open blocking Automation' && link.getAttribute('href') === ${JSON.stringify(automationPath)})`
+									const followBlocker = async () => {
+										await until(
+											() =>
+												evaluate<boolean>(`Boolean((${blockerLink})?.getClientRects().length) &&
+													(${blockerLink}) === document.activeElement`),
+											"focus on the exact blocking Automation link",
+										)
+										await send("Input.dispatchKeyEvent", {
+											type: "keyDown",
+											key: "Enter",
+											code: "Enter",
+											text: "\r",
+											windowsVirtualKeyCode: 13,
+										})
+										await send("Input.dispatchKeyEvent", {
+											type: "keyUp",
+											key: "Enter",
+											code: "Enter",
+											windowsVirtualKeyCode: 13,
+										})
+										await atRoute(automationPath)
+										await see(automation.name)
+									}
 									const review = async (name: string, version: number) => {
 										await click("Archive")
 										await see(`Archive ${name} (v${version})?`)
@@ -146,6 +177,7 @@ it.skipIf(!required && !chrome)(
 									await click("Archive environment")
 									await see("Environment version does not match")
 									await see(updated.name)
+									expect(await evaluate<boolean>(`Boolean(${blockerLink})`)).toBe(false)
 									expect(archiveRequests).toEqual([
 										{ version: String(environment.version), status: 409 },
 									])
@@ -153,18 +185,36 @@ it.skipIf(!required && !chrome)(
 
 									await review(updated.name, updated.version)
 									await click("Archive environment")
-									await see(`Automation ${automation.id} still references this resource.`)
+									await see("An Automation still uses this Environment.")
 									expect(archiveRequests.at(-1)).toEqual({
 										version: String(updated.version),
 										status: 409,
 									})
 									expect(await owner.environments.retrieve(environment.id)).toEqual(updated)
-									const moved = await owner.waitForPending(
-										await owner.automations.update(automation.id, {
-											revision: paused.revision,
-											environment_id: replacement.id,
-										}),
+									await followBlocker()
+									await click("Edit")
+									await until(
+										() =>
+											evaluate<boolean>(`(() => {
+											const field = [...document.querySelectorAll('label')].find(label =>
+												label.textContent.trim() === 'Environment')?.control
+											const id = ${JSON.stringify(replacement.id)}
+											if (!field || field.matches(':disabled') || ![...field.options].some(option => option.value === id)) return false
+											field.value = id
+											field.dispatchEvent(new Event('change', { bubbles: true }))
+											return true
+										})()`),
+										"the replacement Environment in the blocking Automation editor",
 									)
+									await click("Save")
+									const moved = await until(async () => {
+										const saved = await owner.automations.retrieve(automation.id)
+										return saved.environment_id === replacement.id ? saved : undefined
+									}, "the saved replacement Environment")
+									expect(moved.revision).toBe(paused.revision + 1)
+									await see(replacement.name)
+									await evaluate("history.back()")
+									await atRoute(path)
 									await review(updated.name, updated.version)
 									await click("Archive environment")
 									await see("Archived")
@@ -184,6 +234,13 @@ it.skipIf(!required && !chrome)(
 											`[...document.querySelectorAll('main a')].some(link => link.textContent.trim() === 'Start session')`,
 										),
 									).toBe(false)
+
+									await send("Page.navigate", { url: origin + "/agents/" + agent.id })
+									await click("Archive")
+									await click("Archive agent")
+									await see("An Automation still uses this Agent.")
+									await followBlocker()
+									expect((await owner.agents.retrieve(agent.id)).archived_at).toBeNull()
 								}),
 						)
 					} finally {

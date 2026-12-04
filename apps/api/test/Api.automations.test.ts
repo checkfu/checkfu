@@ -992,9 +992,17 @@ describe("Automations API", () => {
 				expect(paused.body.status).toBe("paused")
 
 				for (const path of [`/v1/agents/${agent}`, `/v1/environments/${environment}`]) {
+					const staleArchive = yield* call<ErrorBody>(apiFetch, "POST", `${path}/archive?version=2`)
+					expect(staleArchive.status).toBe(409)
+					expect(staleArchive.body.error).not.toHaveProperty("automation_id")
 					const refused = yield* call<ErrorBody>(apiFetch, "POST", `${path}/archive?version=1`)
 					expect(refused.status).toBe(409)
-					expect(refused.body.error.message).toContain(`Automation ${id} still references`)
+					expect(refused.body.error).toEqual({
+						type: "conflict_error",
+						message: `Automation ${id} still references this resource.`,
+						code: "automation_dependency_in_use",
+						automation_id: id,
+					})
 					const live = yield* call<{ archived_at: string | null }>(apiFetch, "GET", path)
 					expect(live.body.archived_at).toBeNull()
 				}
