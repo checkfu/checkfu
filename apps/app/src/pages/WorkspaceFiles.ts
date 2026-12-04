@@ -19,6 +19,7 @@ const styles = stylex.create({
 		padding: space.lg,
 	},
 	row: { display: "flex", flexWrap: "wrap", gap: space.md },
+	hidden: { display: "none" },
 	fileStatus: {
 		position: { default: "static", ":empty": "absolute" },
 		overflowWrap: "anywhere",
@@ -138,6 +139,7 @@ export const WorkspaceFileUpload = Html.component({
 					h,
 					{
 						id: "workspace-upload",
+						...(pending ? { style: styles.hidden } : {}),
 						...(h.props === "upload"
 							? { label: "Upload a file" }
 							: {

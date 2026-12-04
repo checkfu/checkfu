@@ -512,6 +512,7 @@ it.skipIf(!required && !chrome)(
 										const uploadState = () =>
 											evaluate<{
 												status: string | null
+												pickerVisible: boolean
 												cancelFits: boolean
 												pageFits: boolean
 											}>(`(() => {
@@ -521,6 +522,7 @@ it.skipIf(!required && !chrome)(
 												const button = cancel?.getBoundingClientRect()
 												return {
 													status: upload.querySelector('[role="status"]')?.textContent.trim() ?? null,
+													pickerVisible: !!upload.querySelector('input[type="file"]')?.getClientRects().length,
 													cancelFits: !!button?.width && !cancel.disabled && button.left >= frame.left && button.right <= frame.right,
 													pageFits: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
 												}
@@ -533,6 +535,7 @@ it.skipIf(!required && !chrome)(
 											)
 											expect(await uploadState()).toEqual({
 												status: `Uploading ${filename}…`,
+												pickerVisible: false,
 												cancelFits: true,
 												pageFits: true,
 											})
@@ -548,6 +551,7 @@ it.skipIf(!required && !chrome)(
 										)
 										expect(await uploadState()).toEqual({
 											status: filename,
+											pickerVisible: true,
 											cancelFits: true,
 											pageFits: true,
 										})
