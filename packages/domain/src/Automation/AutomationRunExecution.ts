@@ -140,7 +140,11 @@ export const makeAutomationRunExecution = Effect.gen(function* () {
 		steps: ReadonlyArray<AutomationRunStep>,
 		link?: WorkflowSessionLink,
 	) {
-		const prompt = renderStartingMessage(node?.prompt ?? state.text, triggerContext(event), steps)
+		const prompt = renderStartingMessage(
+			node?.prompt ?? state.text,
+			() => triggerContext(event),
+			steps,
+		)
 		if (!prompt.ok) {
 			return refused(prompt.error_type, prompt.message, false)
 		}

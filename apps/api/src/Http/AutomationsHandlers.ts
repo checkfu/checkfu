@@ -537,7 +537,7 @@ const testAutomation = Effect.fnUntraced(function* ({
 				: {}),
 		}
 	}
-	const prompt = renderStartingMessage(promptText, context, outcome.steps)
+	const prompt = renderStartingMessage(promptText, () => context, outcome.steps)
 	return prompt.ok
 		? { verdict: outcome.kind, steps: outcome.steps, text: prompt.text, error: null }
 		: {

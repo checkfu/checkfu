@@ -10,8 +10,8 @@ import {
 	MAX_AUTOMATION_RESULT_LENGTH,
 	MAX_AUTOMATION_RUN_STEPS,
 	MAX_WORKFLOW_AGENT_OUTPUT_LENGTH,
-	MessageText,
 } from "@checkfu/sdk/Schemas"
+import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import type {
 	AutomationComparison,
 	AutomationCondition,
@@ -221,15 +221,16 @@ export const renderTemplate = (
 	steps: ReadonlyArray<AutomationRunStep> = [],
 ): string => textOf(resolveTemplate(template, context, steps))
 
-const isMessageText = Schema.is(MessageText)
 const utf8 = new TextEncoder()
 
 export const renderStartingMessage = (
 	template: string,
-	context: AutomationTriggerContext,
+	context: () => AutomationTriggerContext,
 	steps: ReadonlyArray<AutomationRunStep>,
 ) => {
-	const text = textOf(resolveTemplate(template, context, steps, true))
+	const text = template.includes(OPEN)
+		? textOf(resolveTemplate(template, context(), steps, true))
+		: template
 	if (text.length === 0) {
 		return {
 			ok: false as const,
@@ -237,7 +238,7 @@ export const renderStartingMessage = (
 			message: "The rendered starting message is empty.",
 		}
 	}
-	if (isMessageText(text)) {
+	if (text.length <= MAX_MESSAGE_TEXT_LENGTH) {
 		return { ok: true as const, text }
 	}
 	return {

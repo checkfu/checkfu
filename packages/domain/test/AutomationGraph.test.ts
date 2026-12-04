@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
+import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import type { AutomationGraph, AutomationQuestion } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -10,6 +11,7 @@ import {
 	encodeGraph,
 	graphProblems,
 	isUsableGraphText,
+	renderStartingMessage,
 	renderTemplate,
 	triggerContext,
 	walkGraph,
@@ -57,6 +59,38 @@ const answering = (probabilities: ReadonlyArray<number>) => () =>
 	Effect.succeed({ probabilities, input_tokens: 14 })
 
 describe("automation graph", () => {
+	it("reads the trigger only for templated starting messages and keeps the message limit", () => {
+		let contextReads = 0
+		const context = () => {
+			contextReads += 1
+			return issue
+		}
+		expect(renderStartingMessage("Review the issue.", context, [])).toEqual({
+			ok: true,
+			text: "Review the issue.",
+		})
+		expect(contextReads).toBe(0)
+		expect(renderStartingMessage("Review {{trigger.body.issue.title}}.", context, [])).toEqual({
+			ok: true,
+			text: "Review Crash on launch.",
+		})
+		expect(contextReads).toBe(1)
+		expect(renderStartingMessage("Use {{placeholder}} verbatim.", context, [])).toEqual({
+			ok: true,
+			text: "Use {{placeholder}} verbatim.",
+		})
+		expect(renderStartingMessage("{{trigger.body.issue.missing}}", context, [])).toMatchObject({
+			ok: false,
+			error_type: "prompt_empty",
+		})
+		const limit = "😀".repeat(MAX_MESSAGE_TEXT_LENGTH / 2)
+		expect(renderStartingMessage(limit, context, []).ok).toBe(true)
+		expect(renderStartingMessage(`${limit}x`, context, [])).toMatchObject({
+			ok: false,
+			error_type: "prompt_too_long",
+		})
+	})
+
 	it("reads the default graph as the automation's agent alone", () => {
 		expect(graphProblems(DEFAULT_GRAPH)).toEqual([])
 		expect(isUsableGraphText(undefined)).toBe(true)
