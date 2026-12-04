@@ -22,23 +22,23 @@ import { ArtifactManifest } from "../../src/Artifacts/ArtifactFiles.ts"
 import { OwnerMarks } from "@checkfu/domain/Bytes/ByteOwnership"
 import { ArtifactLinkClaims } from "../../src/Content/ArtifactLink.ts"
 import { Vaults } from "@checkfu/domain/Vaults.model"
-import { CHECKFU_PI_DOCS } from "../../src/Pi/PiDocRegistry.ts"
-import type { CheckfuPiDocSpec } from "../../src/Pi/PiDocRegistry.ts"
+import { CHECKFU_PI_DOCS } from "@checkfu/cloudflare-harnesses/internal/Pi/PiDocRegistry"
+import type { CheckfuPiDocSpec } from "@checkfu/cloudflare-harnesses/internal/Pi/PiDocRegistry"
 import { PiAdmittedExecution, PiHarnessCalls } from "../../src/Pi/PiTurn.ts"
-import { HarnessSettledTurn } from "../../src/Harness/TurnContract.ts"
+import { HarnessSettledTurn } from "@checkfu/cloudflare-harnesses/internal/Harness/TurnContract"
 import { ModelUsage, PositiveInt } from "@checkfu/sdk/Schemas"
-import { HarnessPauseRow } from "../../src/Harness/AlternateTurns.ts"
-import { HarnessActionRow } from "../../src/Harness/ToolActions.ts"
-import { ActionMemo } from "../../src/Pi/PiActions.ts"
-import { McpCatalogEntry } from "../../src/Pi/PiMcpSession.ts"
-import { CANCELLED_OPS_TABLE } from "../../src/Pi/TurnFence.ts"
+import { McpCatalogEntry } from "@checkfu/cloudflare-harnesses/mcp"
+import { ActionMemo } from "@checkfu/cloudflare-harnesses/pi"
+import { HarnessPauseRow } from "@checkfu/cloudflare-harnesses/internal/Harness/AlternateTurns"
+import { HarnessActionRow } from "@checkfu/cloudflare-harnesses/internal/Harness/ToolActions"
+import { CANCELLED_OPS_TABLE } from "@checkfu/cloudflare-harnesses/internal/Pi/TurnFence"
 import { WEBHOOK_FANOUT_PAYLOADS } from "../../src/Webhooks/FanoutPayloads.ts"
 import {
 	RetainedWebhookQueueRestored,
 	StoredDelivery,
 	StoredHealthOutcome,
 } from "../../src/Webhooks/WebhookDeliveryEngine.ts"
-import { TURN_CALLS_TABLE } from "../../src/Pi/PiTurnCalls.ts"
+import { TURN_CALLS_TABLE } from "@checkfu/cloudflare-harnesses/internal/Pi/PiTurnCalls"
 
 export type PersistedSchema = Schema.Codec<unknown, unknown, never, never>
 

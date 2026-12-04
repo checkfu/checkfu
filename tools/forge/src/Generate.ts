@@ -19,6 +19,10 @@ import { generateSdkFiles } from "./SdkTransformer.ts"
 const THIS_DIR = import.meta.dirname
 export const REPO_ROOT = resolve(THIS_DIR, "../../..")
 
+const harnessPackage = import.meta.resolve("@checkfu/cloudflare-harnesses/package.json")
+const harnessProtocol = (name: string): string =>
+	readFileSync(new URL(`./src/Protocol/${name}.ts`, harnessPackage), "utf8")
+
 const generatedDirectories = {
 	cli: "apps/cli/src/generated",
 	sdk: "packages/sdk/src/generated",
@@ -30,7 +34,35 @@ export interface EmittedArtifact {
 	readonly content: string
 }
 
+// Keep the portable Worker and container bounds aligned with the SDK's public limits.
+const harnessLimits = (): string => {
+	const limits = readFileSync(join(REPO_ROOT, "packages/sdk/src/Limits.ts"), "utf8")
+	const names = ["MAX_MESSAGE_TEXT_LENGTH", "MAX_TOOL_CALLS_PER_TURN", "MAX_QUERY_INTEGER"]
+	return (
+		names
+			.map((name) => {
+				const definition = limits
+					.split("\n")
+					.find((line) => line.startsWith(`export const ${name} = `))
+				if (definition === undefined) {
+					throw new Error(`Missing SDK limit ${name}`)
+				}
+				return definition
+			})
+			.join("\n") + "\n"
+	)
+}
+
 export const generateAllArtifacts = (): ReadonlyArray<EmittedArtifact> => {
+	if (harnessProtocol("Limits") !== harnessLimits()) {
+		throw new Error("The installed harness package limits must match the Checkfu SDK limits.")
+	}
+	if (
+		harnessProtocol("TextBounds") !==
+		readFileSync(join(REPO_ROOT, "packages/domain/src/Session/TextBounds.ts"), "utf8")
+	) {
+		throw new Error("The installed harness package text bounds must match the Checkfu domain.")
+	}
 	const openApiJson = exportDeterministicOpenApiJson()
 	const forge = parse(openApiJson)
 	const cliFiles = generateCliFiles(forge)
@@ -51,6 +83,14 @@ export const generateAllArtifacts = (): ReadonlyArray<EmittedArtifact> => {
 			content: openApiJson,
 		},
 		...generateApplySchemas(),
+		...["CanonicalJson", "CustomHarness"].map((name) => ({
+			relativePath: `packages/sdk/src/${name}.ts`,
+			content: harnessProtocol(name),
+		})),
+		{
+			relativePath: "packages/sdk/src/WebhookUrl.ts",
+			content: harnessProtocol("Network"),
+		},
 		...cliFiles.map((file) => ({
 			relativePath: `${generatedDirectories.cli}/${file.path}`,
 			content: file.content,

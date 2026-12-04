@@ -10,6 +10,7 @@
 	},
 	"devDependencies": {
 		"@checkfu/cli": "workspace:*",
+		"@checkfu/cloudflare-harnesses": "catalog:",
 		"@checkfu/mcp": "workspace:*",
 		"@checkfu/sdk": "workspace:*",
 		"@types/node": "catalog:",

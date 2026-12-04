@@ -1,4 +1,4 @@
-import { createProviderModels } from "@checkfu/pi-providers/runtime"
+import { createProviderModels } from "@checkfu/cloudflare-harnesses/internal/Providers/Runtime"
 import { ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import * as Redacted from "effect/Redacted"
 import { expect, it, vi } from "vitest"

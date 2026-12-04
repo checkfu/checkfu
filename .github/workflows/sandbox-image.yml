@@ -63,9 +63,10 @@ jobs:
           fi
 
           if [[ "$NATIVE_STATUS" == missing ]]; then
-            bun run --cwd packages/native-harness test
-            chmod -R go-rwx packages/native-harness/src
-            build "$NATIVE_TAG" --file packages/native-harness/Dockerfile .
+            native_image=$(bun apps/cli/scripts/Image.ts --native-context)
+            context=$(jq -er '.context' <<< "$native_image")
+            dockerfile=$(jq -er '.dockerfile' <<< "$native_image")
+            build "$NATIVE_TAG" --file "$context/$dockerfile" "$context"
             native_container=$(docker run -d --network none \
               --env CHECKFU_NATIVE_CONTROL_TOKEN=local-image-check "ghcr.io/checkfu/sandbox:$NATIVE_TAG")
             trap 'docker rm -f "$native_container" >/dev/null' EXIT

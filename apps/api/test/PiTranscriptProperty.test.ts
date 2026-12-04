@@ -8,10 +8,16 @@ import type { EntryRecord, ToolExecutionApi, ToolExecutionResult } from "@earend
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import fc from "fast-check"
-import { readTurnToolEvents, runPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
-import { createCheckfuRegistry } from "../src/Pi/PiRefusals.ts"
-import { STORAGE_ROW_BYTES, serializedBytes } from "../src/Pi/PiResultBounds.ts"
-import type { HarnessTurnRequest } from "../src/Harness/TurnContract.ts"
+import {
+	readTurnToolEvents,
+	runPiDurableTurn,
+} from "@checkfu/cloudflare-harnesses/internal/Pi/PiDurableEngine"
+import { createCheckfuRegistry } from "@checkfu/cloudflare-harnesses/internal/Pi/PiRefusals"
+import {
+	STORAGE_ROW_BYTES,
+	serializedBytes,
+} from "@checkfu/cloudflare-harnesses/internal/Pi/PiResultBounds"
+import type { HarnessTurnRequest } from "@checkfu/cloudflare-harnesses/internal/Harness/TurnContract"
 import { makeAssistantReply, makeScriptedPiModels } from "./helpers/ApiHarness.ts"
 import { createInMemoryPiDurableBackend, storedWrites } from "./helpers/InMemoryPiBackend.ts"
 

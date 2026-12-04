@@ -1,13 +1,20 @@
-import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
-import {
-	McpServerName,
-	PositiveInt,
-	ResourceId,
-	TextBlock,
-	ToolRejection,
-} from "@checkfu/sdk/Schemas"
+import { ToolInput } from "@checkfu/cloudflare-harnesses/session-protocol"
+export {
+	ModelReplyBlockLengths,
+	MAX_TOOL_INPUT_JSON_LENGTH,
+	MAX_ACTION_INPUT_JSON_LENGTH,
+	MAX_TOOL_RESULT_TEXT_LENGTH,
+	MAX_TURN_TOOL_TEXT_LENGTH,
+	ToolInput,
+	ActionInput,
+	ToolResultText,
+	ToolUse,
+	ToolResult,
+	ToolEvent,
+	Unattended,
+} from "@checkfu/cloudflare-harnesses/session-protocol"
+import { McpServerName, ResourceId, TextBlock, ToolRejection } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
-import * as SchemaTransformation from "effect/SchemaTransformation"
 
 export { MAX_MESSAGE_TEXT_LENGTH, MAX_TOOL_CALLS_PER_TURN } from "@checkfu/sdk/Limits"
 
@@ -41,28 +48,6 @@ export {
 	addModelUsage,
 } from "@checkfu/sdk/Schemas"
 
-export const ModelReplyBlockLengths = Schema.Array(PositiveInt).check(
-	Schema.isMinLength(2),
-	Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH),
-)
-
-export const MAX_TOOL_INPUT_JSON_LENGTH = 16_384
-export const MAX_ACTION_INPUT_JSON_LENGTH = 65_536
-export const MAX_TOOL_RESULT_TEXT_LENGTH = 16_384
-export const MAX_TURN_TOOL_TEXT_LENGTH = 131_072
-
-export const ToolInput = Schema.String.check(Schema.isMaxLength(MAX_TOOL_INPUT_JSON_LENGTH)).pipe(
-	Schema.decodeTo(Schema.Unknown, SchemaTransformation.fromJsonString()),
-	Schema.decodeTo(Schema.JsonObject),
-)
-
-export const ActionInput = Schema.String.check(
-	Schema.isMaxLength(MAX_ACTION_INPUT_JSON_LENGTH),
-).pipe(
-	Schema.decodeTo(Schema.Unknown, SchemaTransformation.fromJsonString()),
-	Schema.decodeTo(Schema.JsonObject),
-)
-
 export const MAX_TOOL_USE_IDS_TEXT_LENGTH = 65_536
 export const ToolUseIdsText = Schema.String.check(Schema.isMaxLength(MAX_TOOL_USE_IDS_TEXT_LENGTH))
 const toolUseIdsJson = Schema.fromJsonString(Schema.Array(Schema.String))
@@ -80,33 +65,6 @@ export const addToolUseId = (text: string, id: string): string => {
 export const removeToolUseId = (text: string, id: string): string =>
 	encodeToolUseIds(decodeToolUseIds(text).filter((kept) => kept !== id))
 
-export const ToolResultText = Schema.String.check(Schema.isMaxLength(16_384))
-
-export const ToolUse = Schema.Struct({
-	type: Schema.Literal("tool_use"),
-	tool_use_id: ResourceId,
-	name: ResourceId,
-	input: ToolInput,
-	truncated: Schema.optionalKey(Schema.Literal(true)),
-	mcp_server_name: Schema.optionalKey(McpServerName),
-	evaluated_permission: Schema.optionalKey(Schema.Literal("allow")),
-})
-export type ToolUse = typeof ToolUse.Type
-
-export const ToolResult = Schema.Struct({
-	type: Schema.Literal("tool_result"),
-	tool_use_id: ResourceId,
-	content: Schema.Array(TextBlock),
-	is_error: Schema.Boolean,
-	truncated: Schema.optionalKey(Schema.Literal(true)),
-	rejected: Schema.optionalKey(ToolRejection),
-	mcp: Schema.optionalKey(Schema.Literal(true)),
-})
-export type ToolResult = typeof ToolResult.Type
-
-export const ToolEvent = Schema.Union([ToolUse, ToolResult])
-export type ToolEvent = typeof ToolEvent.Type
-
 export const ToolCall = Schema.Struct({
 	tool_use_id: ResourceId,
 	name: ResourceId,
@@ -120,6 +78,3 @@ export const ToolCall = Schema.Struct({
 	rejected: Schema.optionalKey(ToolRejection),
 })
 export type ToolCall = typeof ToolCall.Type
-
-export const Unattended = Schema.Struct({ custom_tools: Schema.Literals(["refuse", "wait"]) })
-export type Unattended = typeof Unattended.Type

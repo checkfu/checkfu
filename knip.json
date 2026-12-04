@@ -13,9 +13,6 @@
 		"apps/cli": {
 			"entry": ["scripts/*.ts"]
 		},
-		"packages/pi-providers": {
-			"entry": ["scripts/*.ts"]
-		},
 		"tools/release": {
 			"ignoreDependencies": ["@checkfu/cli", "@checkfu/mcp"]
 		}
@@ -26,7 +23,6 @@
 	"ignoreIssues": {
 		"packages/domain/test/fixtures/MountedResourceGuard.ts": ["exports"],
 		"packages/sdk/src/Checkfu.ts": ["duplicates"],
-		"apps/cli/src/Errors.ts": ["duplicates"],
-		"packages/pi-providers/src/Refusals.ts": ["duplicates"]
+		"apps/cli/src/Errors.ts": ["duplicates"]
 	}
 }

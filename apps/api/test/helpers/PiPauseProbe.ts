@@ -2,9 +2,15 @@ import type { JsonObject } from "@earendil-works/pi-durable"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import { vi } from "vitest"
-import { recoverPiDurableTurn, runPiDurableTurn } from "../../src/Pi/PiDurableEngine.ts"
-import type { PiDurableBackend } from "../../src/Pi/PiDurableEngine.ts"
-import type { HarnessTurnOutcome, HarnessTurnRequest } from "../../src/Harness/TurnContract.ts"
+import {
+	recoverPiDurableTurn,
+	runPiDurableTurn,
+} from "@checkfu/cloudflare-harnesses/internal/Pi/PiDurableEngine"
+import type { PiDurableBackend } from "@checkfu/cloudflare-harnesses/internal/Pi/PiDurableEngine"
+import type {
+	HarnessTurnOutcome,
+	HarnessTurnRequest,
+} from "@checkfu/cloudflare-harnesses/internal/Harness/TurnContract"
 import type { InMemoryPiDurableBackend } from "./InMemoryPiBackend.ts"
 
 export type WaitPath = "fresh" | "recovery"

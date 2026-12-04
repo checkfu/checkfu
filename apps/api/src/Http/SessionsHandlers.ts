@@ -11,11 +11,11 @@ import {
 	managedModelToolConflict,
 	resolveHarnessModel,
 	supportsHarnessModel,
-} from "../Harness/AgentHarnessAdmission.ts"
+	MAX_MODEL_ID_LENGTH,
+} from "@checkfu/cloudflare-harnesses/providers"
 import { customHarnessEnabled } from "../Harness/CustomHarnessDeployment.ts"
 import { configuredApiCustomProviders, resolveCatalogModel } from "../Pi/PiCatalog.ts"
-import { MAX_MODEL_ID_LENGTH } from "@checkfu/pi-providers/catalog"
-import { conversationName } from "../Harness/RuntimeConversation.ts"
+import { conversationName } from "@checkfu/cloudflare-harnesses/session-protocol"
 import { relativeFileMountPath } from "@checkfu/sdk/PathSegment"
 import { ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import type { SessionEventType, TextBlock } from "@checkfu/sdk/Schemas"

@@ -23,7 +23,11 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { createIdentity } from "../Http/HttpHelpers.ts"
 import { PiHarnessWorker } from "../Pi/PiHarness.ts"
-import { MAX_TOOL_LIST_BYTES, MCP_LIST_TIMEOUT_MS, McpListOutcome } from "../Pi/PiMcpTypes.ts"
+import {
+	MAX_TOOL_LIST_BYTES,
+	MCP_LIST_TIMEOUT_MS,
+	McpListOutcome,
+} from "@checkfu/cloudflare-harnesses/mcp"
 import { credentialAccessInVault } from "./CredentialCustody.ts"
 import type { McpPreview, McpPreviewRequest } from "./McpPreview.ts"
 import { oauthEndpoint } from "./OAuthHttp.ts"

@@ -5,7 +5,8 @@ import {
 	managedModelToolConflict,
 	resolveHarnessModel,
 	supportsHarnessModel,
-} from "../Harness/AgentHarnessAdmission.ts"
+	MAX_MODEL_ID_LENGTH,
+} from "@checkfu/cloudflare-harnesses/providers"
 import { customHarnessEnabled } from "../Harness/CustomHarnessDeployment.ts"
 import type { AgentHarness, AgentModelWithCredential } from "@checkfu/sdk/Schemas"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
@@ -19,7 +20,6 @@ import {
 	normalizeAgentCreateBody,
 	normalizeAgentModel,
 } from "@checkfu/sdk/AgentInput"
-import { MAX_MODEL_ID_LENGTH } from "@checkfu/pi-providers/catalog"
 import { Agent } from "@checkfu/domain/Agent/Agent.aggregate"
 import { resourceMetadataFields, encodeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
 import { AgentId } from "@checkfu/domain/Agent/Agent.id"

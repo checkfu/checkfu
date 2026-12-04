@@ -1,18 +1,15 @@
-import {
-	AgentTools,
-	McpServerCredentials,
-	McpServerName,
-	McpServerUrl,
-	McpServers,
-	matchesBinding,
-} from "@checkfu/sdk/Schemas"
-import type {
-	AgentTool,
-	EnvironmentNetworking,
-	McpServer,
-	McpServerCredential,
-	OpenApiToolset,
-} from "@checkfu/sdk/Schemas"
+export {
+	mcpHostAllowed,
+	openApiToolsets,
+	AgentToolsText,
+	McpServerBinding,
+	MAX_AGENT_TOOLS_TEXT_LENGTH,
+	decodeAgentTools,
+} from "@checkfu/cloudflare-harnesses/session-protocol"
+import { AgentToolsText, openApiToolsets } from "@checkfu/cloudflare-harnesses/session-protocol"
+import type { McpServerBinding } from "@checkfu/cloudflare-harnesses/session-protocol"
+import { AgentTools, McpServerCredentials, McpServers, matchesBinding } from "@checkfu/sdk/Schemas"
+import type { AgentTool, McpServer, McpServerCredential } from "@checkfu/sdk/Schemas"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
@@ -32,26 +29,15 @@ export {
 
 export const MAX_MCP_SERVERS_TEXT_LENGTH = 65_536
 export const MAX_MCP_SERVER_CREDENTIALS_TEXT_LENGTH = 16_384
-export const MAX_AGENT_TOOLS_TEXT_LENGTH = 200_000
 
 export const McpServersText = Schema.String.check(Schema.isMaxLength(MAX_MCP_SERVERS_TEXT_LENGTH))
 export const McpServerCredentialsText = Schema.String.check(
 	Schema.isMaxLength(MAX_MCP_SERVER_CREDENTIALS_TEXT_LENGTH),
 )
 
-export const AgentToolsText = Schema.String.check(Schema.isMaxLength(MAX_AGENT_TOOLS_TEXT_LENGTH))
-
 export const NO_MCP_SERVERS = "[]"
 export const NO_MCP_SERVER_CREDENTIALS = "[]"
 export const NO_AGENT_TOOLS = "[]"
-
-export const McpServerBinding = Schema.Struct({
-	name: McpServerName,
-	url: McpServerUrl,
-	credential_id: Schema.NullOr(Schema.String.check(Schema.isMinLength(1))),
-	vault_id: Schema.NullOr(Schema.String.check(Schema.isMinLength(1))),
-})
-export type McpServerBinding = typeof McpServerBinding.Type
 
 const checkedText = <A>(list: Schema.Codec<A, string>, text: Schema.Schema<string>) => {
 	const encode = Schema.encodeUnknownOption(list)
@@ -62,7 +48,6 @@ const checkedText = <A>(list: Schema.Codec<A, string>, text: Schema.Schema<strin
 const serversJson = Schema.fromJsonString(McpServers)
 const credentialsJson = Schema.fromJsonString(McpServerCredentials)
 const toolsJson = Schema.fromJsonString(AgentTools)
-const readTools = Schema.decodeOption(toolsJson)
 const readServers = Schema.decodeOption(serversJson)
 const readCredentials = Schema.decodeOption(credentialsJson)
 
@@ -78,19 +63,6 @@ export const decodeMcpServerCredentials = (
 ): ReadonlyArray<McpServerCredential> =>
 	text === undefined ? [] : Option.getOrElse(readCredentials(text), () => [])
 
-export const decodeAgentTools = (text: string): ReadonlyArray<AgentTool> =>
-	Option.getOrElse(readTools(text), () => [])
-
-export const mcpHostAllowed = (
-	networking: EnvironmentNetworking | null | undefined,
-	host: string,
-): boolean =>
-	networking === null ||
-	networking === undefined ||
-	networking.type === "unrestricted" ||
-	networking.allow_mcp_servers ||
-	networking.allowed_hosts.some((allowed) => allowed.toLowerCase() === host.toLowerCase())
-
 export const bindMcpServers = (
 	servers: ReadonlyArray<McpServer>,
 	credentials: ReadonlyArray<McpServerCredential>,
@@ -104,9 +76,6 @@ export const bindMcpServers = (
 			vault_id: pair?.vault_id ?? null,
 		}
 	})
-
-export const openApiToolsets = (tools: ReadonlyArray<AgentTool>): ReadonlyArray<OpenApiToolset> =>
-	tools.filter((tool): tool is OpenApiToolset => tool.type === "openapi_toolset")
 
 export const openApiServers = (tools: ReadonlyArray<AgentTool>): ReadonlyArray<McpServer> =>
 	openApiToolsets(tools).map((toolset) => ({

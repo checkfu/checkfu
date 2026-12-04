@@ -19,6 +19,7 @@
 	"devDependencies": {
 		"@alchemy.run/domain": "catalog:",
 		"@checkfu/api": "workspace:*",
+		"@checkfu/cloudflare-harnesses": "catalog:",
 		"@checkfu/domain": "workspace:*",
 		"@effect/vitest": "catalog:",
 		"@modelcontextprotocol/client": "catalog:",
