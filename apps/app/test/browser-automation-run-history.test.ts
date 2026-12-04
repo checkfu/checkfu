@@ -334,15 +334,39 @@ it.skipIf(!required && !chrome)(
 									"a visible failure after the run has already committed",
 								)
 								await click("Retry run")
-								await until(
-									() => evaluate<boolean>(`location.pathname === '/sign-in'`),
-									"sign-in to recover the run",
+								const signInPath = await until(
+									() =>
+										evaluate<string | null>(
+											`document.querySelector('main a[href="/sign-in"][target="_blank"]')?.getAttribute('href') ?? null`,
+										),
+									"the new-tab sign-in to recover the run",
 								)
-								await enterDashboardKey(browser, TEST_API_KEY)
-								await click("Sign in")
 								await seeFilter("failed", historyPath + runSearch("failed"))
-								await send("Page.reload")
+								expect(
+									await evaluate<number>(
+										'fetch("/auth/sign-out",{method:"POST"}).then(reply => reply.status)',
+									),
+								).toBe(204)
+								const signIn = await browser.openTab(origin + signInPath)
+								await signIn.send("Page.bringToFront")
+								await enterDashboardKey(signIn, TEST_API_KEY)
+								await signIn.evaluate<void>(
+									`document.querySelector('button[type="submit"]').click()`,
+								)
+								await until(
+									async () =>
+										(await evaluate<number>(
+											'fetch("/auth/session").then(reply => reply.status)',
+										)) === 204,
+									"the renewed session in the original tab",
+								)
+								await send("Page.bringToFront")
 								await seeFilter("failed", historyPath + runSearch("failed"))
+								expect(runKeys).toEqual([expect.any(String), runKeys[0]])
+								expect(
+									await evaluate<boolean>(`[sessionStorage, localStorage].some(storage =>
+										Object.values(storage).some(value => value.includes(${JSON.stringify(runKeys[0])})))`),
+								).toBe(false)
 								await click("Retry run")
 								await until(() => runKeys.length === 3, "a third request after sign-in")
 								expect(runKeys).toEqual([expect.any(String), runKeys[0], runKeys[0]])

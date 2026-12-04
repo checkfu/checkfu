@@ -835,7 +835,18 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		notApplicable: "The dashboard owns sign-in recovery and run history navigation",
 		boundary:
-			"Chrome uses one-row pages through production HTTP handlers. It restores filters after Back and Session reload, loses a committed run response, then signs in and reloads before recovering the receipt while reads are held. Independent reads verify one Session for that request, the persisted failure of a later run, and Automation scope.",
+			"Chrome uses one-row pages through production HTTP handlers. The original tab keeps its filter and pending run while the operator signs in on a second tab. An explicit retry recovers the original run while reads are held. Independent reads verify one Session for that request, the persisted failure of a later run, and Automation scope.",
+	},
+	{
+		id: "browser-automation-create-recovery",
+		group: "browser",
+		file: suite.automationEditRetryBrowser,
+		requiredClauses: ["scheduled", "on-demand"],
+		promise: "Recover the original Automation after an unconfirmed creation and renewed sign-in",
+		surfaces: ["ui"],
+		notApplicable: "The dashboard owns the mounted creation form and renewed sign-in",
+		boundary:
+			"Chrome retains the original draft while sign-in runs in a second tab. After the Agent advances, an explicit retry sends the original body and key. An independent API read confirms that only the original Automation exists.",
 	},
 	{
 		id: "browser-automation-edit-retry",
