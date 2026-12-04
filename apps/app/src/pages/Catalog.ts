@@ -2,7 +2,7 @@ import { Chip, DataTable, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout } from "@checkfu/ui/controls"
 import { shortId, timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
-import { color, radius, space } from "@checkfu/ui/tokens.stylex"
+import { color, font, radius, screen, space } from "@checkfu/ui/tokens.stylex"
 import { sx } from "@checkfu/ui/sx"
 import { Command, Component, Query, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
@@ -30,6 +30,18 @@ const styles = stylex.create({
 		gap: space.sm,
 		width: "fit-content",
 		marginBlockEnd: space.lg,
+	},
+	compactName: { fontWeight: { default: "inherit", [screen.compact]: 600 } },
+	compactFullName: { gridColumn: { default: "auto", [screen.compact]: "1 / -1" } },
+	compactStatus: {
+		gridColumn: { default: "auto", [screen.compact]: "2" },
+		gridRow: { default: "auto", [screen.compact]: "1" },
+		justifySelf: { default: "auto", [screen.compact]: "end" },
+	},
+	compactLabel: {
+		display: { default: "none", [screen.compact]: "block" },
+		fontSize: font.xs,
+		color: color.mutedText,
 	},
 	empty: {
 		display: "grid",
@@ -263,6 +275,7 @@ export const Catalog = Html.component({
 			const { kind, page, connector } = h.props
 			const canIncludeArchived = kind !== "artifacts" && kind !== "vaults"
 			const { title, description, create, headings, empty } = configuration[kind]
+			const hasStatus = headings.includes("Status")
 			const entry = mcpConnector(connector)
 			const result = Option.getOrUndefined(AsyncResult.value(h.queries.catalog))
 			const error = Option.getOrUndefined(AsyncResult.error(h.queries.catalog))
@@ -329,6 +342,7 @@ export const Catalog = Html.component({
 						: DataTable(h, {
 								rows: result.rows,
 								rowKey: (row) => row.id,
+								stackOnSmall: true,
 								empty:
 									kind === "automations" && (page !== undefined || result.next !== null)
 										? "No automations on this page."
@@ -337,16 +351,27 @@ export const Catalog = Html.component({
 									{
 										key: "name",
 										heading: "Name",
+										...(!hasStatus ? { style: styles.compactFullName } : {}),
 										cell: ({ id, name }) => {
 											const target = hrefWith(`${path}/${encodeURIComponent(id)}`, { connector })
 											const href = connector === undefined ? target : target + "#vault-credentials"
-											return routeLink(h, href, link(href)).attrs(sx(ui.link)).children(name)
+											return routeLink(h, href, link(href))
+												.attrs(sx(ui.link, styles.compactName))
+												.children(name)
 										},
 									},
 									...headings.map((heading, index) => ({
 										key: heading,
 										heading,
-										cell: (row: CatalogRow) => renderCell(h, row.cells[index], heading),
+										...(heading === "Status" ? { style: styles.compactStatus } : {}),
+										cell: (row: CatalogRow) => [
+											heading === "Status"
+												? null
+												: h.span
+														.attrs({ "aria-hidden": "true", ...sx(styles.compactLabel) })
+														.children(heading),
+											renderCell(h, row.cells[index], heading),
+										],
 									})),
 								],
 							}),
