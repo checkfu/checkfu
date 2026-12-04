@@ -16,6 +16,7 @@ export type SessionListSearch = {
 	readonly agent?: string
 	readonly agent_version?: number
 	readonly title?: string
+	readonly include_archived?: "true"
 }
 
 export const sessionListSearch = (search: {
@@ -24,6 +25,7 @@ export const sessionListSearch = (search: {
 	readonly agent?: unknown
 	readonly agent_version?: unknown
 	readonly title?: unknown
+	readonly include_archived?: unknown
 }): SessionListSearch => {
 	const id = search.agent
 	const title = typeof search.title === "string" ? search.title.trim() : ""
@@ -33,6 +35,7 @@ export const sessionListSearch = (search: {
 		...pageSearch(search),
 		...(title !== "" && title.length <= MAX_TITLE_LENGTH ? { title } : {}),
 		...(isSessionStatusFilter(search.status) ? { status: search.status } : {}),
+		...(search.include_archived === "true" ? { include_archived: "true" } : {}),
 		...(typeof id === "string" && id.length > 0
 			? {
 					agent: id,
@@ -43,20 +46,3 @@ export const sessionListSearch = (search: {
 			: {}),
 	}
 }
-
-export interface ArtifactSearch {
-	readonly version?: number
-	readonly path?: string
-}
-
-export const artifactSearch = (search: {
-	readonly version?: unknown
-	readonly path?: unknown
-}): ArtifactSearch => ({
-	...(typeof search.version === "number" &&
-	Number.isSafeInteger(search.version) &&
-	search.version >= 1
-		? { version: search.version }
-		: {}),
-	...(typeof search.path === "string" && search.path !== "" ? { path: search.path } : {}),
-})
