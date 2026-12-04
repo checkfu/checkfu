@@ -43,6 +43,7 @@ import {
 	automationRunId,
 	sessionIdOfNextRun,
 } from "@checkfu/domain/Automation/Automation.id"
+import { EraseAutomationDelivery } from "@checkfu/domain/Automation/EraseAutomationDelivery.rewrite"
 import { FireAutomation } from "@checkfu/domain/Automation/FireAutomation.command"
 import { AutomationFired, RunAutomation } from "@checkfu/domain/Automation/RunAutomation.command"
 import {
@@ -5916,6 +5917,59 @@ describe("Automations API", () => {
 				expect(
 					(yield* call(apiFetch, "GET", `/v1/automation_runs/${other.body.id}/delivery`)).body,
 				).toMatchObject({ body: { item: "second" } })
+			}),
+		))
+
+	it("acknowledges a repeated delivery deletion through the current view", () =>
+		run((apiFetch) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Previously erased delivery",
+					agent: agentId,
+					environment_id: environmentId,
+					initial_events: message("Review the input."),
+					start: "done",
+					nodes: { done: { type: "end" } },
+				})
+				expect(saved.status).toBe(201)
+				const id = AutomationId.make(saved.body.id)
+				const accepted = yield* call<RunBody>(
+					apiFetch,
+					"POST",
+					`/v1/automations/${id}/run_with_input`,
+					{
+						input: { item: "the original input" },
+					},
+				)
+				expect(accepted.status).toBe(201)
+				const runPath = `/v1/automation_runs/${accepted.body.id}`
+				const previousResult = yield* readSettledRun(call<RunBody>(apiFetch, "GET", runPath))
+				expect(previousResult.body.status).toBe("succeeded")
+				const automations = yield* Automation
+				const previousRewriteId = `automation-delivery/${accepted.body.run}`
+				const previous = yield* automations
+					.rewrite(id, new EraseAutomationDelivery({ run: accepted.body.run }), {
+						rewriteId: previousRewriteId,
+					})
+					.pipe(Effect.orDie)
+				yield* automations.rewritten(previous).pipe(Effect.orDie)
+				const { fetch: rebuiltView } = yield* makeApiHandler.pipe(
+					Effect.provideService(Automation, {
+						...automations,
+						rewritten: (receipt, options) =>
+							receipt.rewriteId === previousRewriteId
+								? Effect.fail(new Domain.WaitTimeout({ view: AutomationView.viewName, key: id }))
+								: automations.rewritten(receipt, options),
+					}),
+				)
+				const delivery = `${runPath}/delivery`
+				expect((yield* call(rebuiltView, "GET", delivery)).status).toBe(404)
+				expect(yield* call(rebuiltView, "DELETE", delivery)).toEqual({
+					status: 200,
+					body: { deleted: true },
+				})
+				expect(yield* call(rebuiltView, "GET", runPath)).toEqual(previousResult)
 			}),
 		))
 

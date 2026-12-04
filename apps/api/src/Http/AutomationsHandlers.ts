@@ -1176,7 +1176,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				id,
 				new EraseAutomationDelivery({ run: fired.run }),
 				{
-					rewriteId: `automation-delivery/${fired.run}`,
+					// A rebuilt view cannot acknowledge a rewrite issued to its previous version.
+					rewriteId: `automation-delivery/${fired.run}/view-${AutomationView.definition.version ?? 0}`,
 				},
 			)
 			yield* automations.rewritten(receipt)
