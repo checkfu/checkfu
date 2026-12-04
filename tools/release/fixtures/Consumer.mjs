@@ -329,6 +329,52 @@ try {
 			event.id,
 		)
 	}
+	const opened = Promise.withResolvers()
+	const direct = new Checkfu({
+		baseUrl,
+		apiKey,
+		maxRetries: 0,
+		fetch: async (input, init) => {
+			const request = new Request(input, init)
+			if (!new URL(request.url).pathname.endsWith("/events/stream")) {
+				return fetch(request)
+			}
+			request.headers.set("x-checkfu-fixture", "direct-event-stream")
+			const response = await fetch(request)
+			assert.equal(response.status, 200)
+			assert.match(response.headers.get("content-type") ?? "", /^text\/event-stream/u)
+			opened.resolve()
+			return response
+		},
+	})
+	try {
+		const quiet = direct.sessions.events.stream(blocks.id, { after: resumedEvents.at(-1).seq })
+		const iterator = quiet[Symbol.asyncIterator]()
+		const pending = iterator.next()
+		const deadline = new Promise((_, reject) => {
+			AbortSignal.timeout(5000).addEventListener(
+				"abort",
+				() => {
+					reject(new Error("The installed SDK did not close its directly iterated event stream."))
+				},
+				{ once: true },
+			)
+		})
+		await Promise.race([opened.promise, deadline])
+		const steps = await Promise.race([Promise.all([pending, iterator.return()]), deadline])
+		assert.deepEqual(
+			steps.map(({ done }) => done),
+			[true, true],
+		)
+		const observed = await Promise.race([
+			fetch(new URL("/__fixture/direct-event-stream", baseUrl)).then((response) => response.json()),
+			deadline,
+		])
+		assert.deepEqual(observed, { opened: 1, closed: 1 })
+		assert.equal((await direct.sessions.retrieve(blocks.id)).status, "idle")
+	} finally {
+		await direct.close()
+	}
 	const newest = await client.waitForPending(
 		await client.sessions.create({ agent: first.id, environment_id: environment.id }),
 	)
