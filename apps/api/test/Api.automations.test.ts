@@ -1226,7 +1226,7 @@ it(
 )
 
 it(
-	"keeps a child's committed reply across bounded transcript pages when view deliveries are suppressed",
+	"recovers a delayed child reply without paging through later turns when view deliveries are suppressed",
 	{ timeout: 60_000 },
 	() => {
 		const runtime = InMemory.make({ now: () => Date.parse(NOW) })
@@ -1357,8 +1357,8 @@ it(
 					})
 					expect(sources.get("SignalAutomationAgent")).toBe("Session")
 					expect(sources.get("SignalAutomationParent")).toBe("Automation")
-					expect(replyPageLimits.length).toBeGreaterThan(1)
-					expect(replyPageLimits).not.toContain(undefined)
+					expect(replyPageLimits).toHaveLength(1)
+					expect(replyPageLimits[0]).toEqual(expect.any(Number))
 				}),
 			{ ...runtime, layer },
 		)

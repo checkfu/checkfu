@@ -19,12 +19,13 @@ export class SignalAutomationAgent extends Domain.Policy("SignalAutomationAgent"
 
 const REPLY_PAGE_SIZE = 32
 
-const readCommittedReply = Effect.fnUntraced(function* (
+const findCommittedReply = Effect.fnUntraced(function* (
 	sessions: typeof SessionView.Service,
 	{ source, envelope }: Pick<Policy.TriggerOf<typeof SignalAutomationAgent>, "source" | "envelope">,
 	turn: number,
+	before?: number,
 ) {
-	let after: number | undefined
+	let after = before
 	let completionSeen = false
 	for (;;) {
 		// A bound on filtered results can still scan the whole transcript. Page the raw entries
@@ -49,13 +50,7 @@ const readCommittedReply = Effect.fnUntraced(function* (
 			}
 		}
 		if (page.cursor === null) {
-			return completionSeen
-				? ""
-				: yield* Effect.die(
-						new Error(
-							`The transcript for Session ${source.id} is missing its turn ${turn} completion.`,
-						),
-					)
+			return completionSeen ? "" : undefined
 		}
 		after = page.cursor
 	}
@@ -98,8 +93,20 @@ export const SignalAutomationAgentLive = SignalAutomationAgent.toLayer(
 					},
 				})
 			}
-			const text = yield* readCommittedReply(sessions, { source, envelope }, turn)
-			yield* execution.signal(signal, { exit: "done", output: text })
+			const trigger = { source, envelope }
+			// SessionView emits at most one entry per source event. The source sequence
+			// bounds where the completion can appear, even if later turns have settled.
+			const reply =
+				(yield* findCommittedReply(sessions, trigger, turn, envelope.seq + 1)) ??
+				(yield* findCommittedReply(sessions, trigger, turn))
+			if (reply === undefined) {
+				return yield* Effect.die(
+					new Error(
+						`The transcript for Session ${source.id} is missing its turn ${turn} completion.`,
+					),
+				)
+			}
+			yield* execution.signal(signal, { exit: "done", output: reply })
 		})
 	}),
 )
