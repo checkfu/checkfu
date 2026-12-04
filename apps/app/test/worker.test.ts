@@ -208,6 +208,11 @@ describe("app worker", () => {
 			receiptPath: "/v1/automations/auto_fixture/nodes/gate/calibration",
 			requiresProof: true,
 		},
+		{
+			path: "/v1/automations/auto_fixture",
+			receiptPath: "/v1/automations/auto_fixture",
+			requiresProof: false,
+		},
 		{ path: "/v1/agents", receiptPath: "/v1/agents/agent_fixture", requiresProof: false },
 		{
 			path: "/v1/agents/agent_fixture",

@@ -1,5 +1,5 @@
 import type { FetchClient } from "@checkfu/sdk/fetch"
-import { ApiError, isAcceptedReceipt } from "./api.ts"
+import { ApiError, isAcceptedReceipt, isSignedOut } from "./api.ts"
 import {
 	dashboardScopeChanged as automationScopeChanged,
 	readDashboardScope,
@@ -13,6 +13,7 @@ export const attemptAutomationWrite = async <A>(
 	priorScope: string | null,
 	signal: AbortSignal,
 	write: (client: FetchClient) => Promise<A>,
+	{ keepScopeAfterSignOut = false }: { readonly keepScopeAfterSignOut?: boolean } = {},
 ) => {
 	let scope = priorScope
 	try {
@@ -23,6 +24,7 @@ export const attemptAutomationWrite = async <A>(
 			priorScope !== null ||
 			automationScopeChanged(error) ||
 			isAcceptedReceipt(error) ||
+			(keepScopeAfterSignOut && isSignedOut(error)) ||
 			!(error instanceof ApiError) ||
 			error.status >= 500
 		return { _tag: "Failed", error, scope: uncertain ? scope : null } as const

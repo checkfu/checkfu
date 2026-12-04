@@ -20,6 +20,7 @@ export const AutomationRecovery = Html.component({
 			Schema.Struct({ id: Schema.String, signedOut: Schema.Boolean, scopeChanged: Schema.Boolean }),
 		),
 		review: Schema.NullOr(Schema.Array(Conflict)),
+		creating: Schema.Boolean,
 		pendingCreation: Schema.Boolean,
 		pending: Schema.Boolean,
 		canConfirm: Schema.Boolean,
@@ -32,7 +33,7 @@ export const AutomationRecovery = Html.component({
 	init: () => null,
 	update: ($, message) => $.emit(message),
 	view: (h) => {
-		const { recovery, receipt, review, pendingCreation, pending, canConfirm } = h.props
+		const { recovery, receipt, review, creating, pendingCreation, pending, canConfirm } = h.props
 		const signInLink = () =>
 			h.a
 				.attrs({ href: "/sign-in", target: "_blank", rel: "noopener", ...sx(ui.underlined) })
@@ -53,7 +54,9 @@ export const AutomationRecovery = Html.component({
 				: Callout(h, "error", [
 						h.p.children(
 							recovery === "signed-out"
-								? "Your session expired. Sign in again, then retry here to recover the original Automation."
+								? creating
+									? "Your session expired. Sign in again, then retry here to recover the original Automation."
+									: "Your session expired. Your changes are still here. Sign in again, then retry the save."
 								: AUTOMATION_SCOPE_CHANGED,
 						),
 						h.div.attrs(sx(styles.row)).children(
@@ -62,14 +65,14 @@ export const AutomationRecovery = Html.component({
 										signInLink(),
 										Button(h, { size: "sm", variant: "outline" })
 											.disabled(pending)
-											.on("click", Message.Submit({ confirmReview: false }))
-											.children("Retry creation"),
+											.on("click", Message.Submit({ confirmReview: review !== null }))
+											.children(creating ? "Retry creation" : "Retry save"),
 									]
 								: null,
 							Button(h, { size: "sm", variant: "ghost" })
 								.disabled(pending)
-								.on("click", Message.DiscardAttempt())
-								.children("Discard pending creation"),
+								.on("click", creating ? Message.DiscardAttempt() : Message.Cancel())
+								.children(creating ? "Discard pending creation" : "Close editor"),
 						),
 					]),
 			receipt === null
