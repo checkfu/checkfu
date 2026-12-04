@@ -8,6 +8,7 @@ import { AutomationDependencyInUse } from "@checkfu/domain/Automation/GuardedArc
 import type { AutomationReference } from "@checkfu/domain/Automation/GuardedArchives"
 import { decodeGraph } from "@checkfu/domain/Automation/Graph"
 import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
+import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import * as Effect from "effect/Effect"
 import * as Predicate from "effect/Predicate"
 import * as Schedule from "effect/Schedule"
@@ -93,6 +94,9 @@ export const withArchiveInventory = <A, E, R>(
 			times: 4,
 		}),
 		Effect.catchIf(Schema.is(AutomationDependencyInUse), (error) =>
-			reject(409, `Automation ${error.automation_id} still references this resource.`),
+			reject(409, `Automation ${error.automation_id} still references this resource.`, {
+				code: ERROR_CODES.automationDependencyInUse,
+				automation_id: error.automation_id,
+			}),
 		),
 	)

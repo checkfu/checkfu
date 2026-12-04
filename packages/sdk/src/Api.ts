@@ -246,13 +246,17 @@ export const ErrorCodeField = Schema.optionalKey(ErrorCodeSchema).pipe(
 	Schema.catchDecoding(() => Effect.succeedNone),
 )
 
-const errorEnvelope = <const S extends ErrorStatus>(status: S) =>
+const errorEnvelope = <const S extends ErrorStatus, const Details extends Schema.Struct.Fields>(
+	status: S,
+	details: Details,
+) =>
 	Schema.Struct({
 		type: Schema.Literal("error"),
 		error: Schema.Struct({
 			type: Schema.Literal(ERROR_TYPES[status]),
 			message: Schema.String,
 			code: ErrorCodeField,
+			...details,
 		}),
 		request_id: RequestId,
 		accepted: Schema.optionalKey(ErrorAccepted),
@@ -261,16 +265,16 @@ const errorEnvelope = <const S extends ErrorStatus>(status: S) =>
 	}).pipe(HttpApiSchema.status(status))
 
 export const ERRORS = {
-	400: errorEnvelope(400),
-	401: errorEnvelope(401),
-	404: errorEnvelope(404),
-	406: errorEnvelope(406),
-	409: errorEnvelope(409),
-	413: errorEnvelope(413),
-	415: errorEnvelope(415),
-	429: errorEnvelope(429),
-	500: errorEnvelope(500),
-	503: errorEnvelope(503),
+	400: errorEnvelope(400, {}),
+	401: errorEnvelope(401, {}),
+	404: errorEnvelope(404, {}),
+	406: errorEnvelope(406, {}),
+	409: errorEnvelope(409, {}),
+	413: errorEnvelope(413, {}),
+	415: errorEnvelope(415, {}),
+	429: errorEnvelope(429, {}),
+	500: errorEnvelope(500, {}),
+	503: errorEnvelope(503, {}),
 } as const
 
 export type ApiError = (typeof ERRORS)[ErrorStatus]["Type"]
@@ -278,6 +282,7 @@ export type HandlerError = (typeof ERRORS)[HandlerErrorStatus]["Type"]
 
 interface ApiErrorExtra {
 	readonly code?: ErrorCode
+	readonly automation_id?: AutomationId
 	readonly accepted?: ReadonlyArray<unknown>
 	readonly failed_index?: number
 	readonly unconfirmed_index?: number
@@ -285,9 +290,18 @@ interface ApiErrorExtra {
 
 const makeError =
 	<const S extends ErrorStatus>(status: S) =>
-	(message: string, request_id: RequestId, { code, ...extra }: ApiErrorExtra = {}) => ({
+	(
+		message: string,
+		request_id: RequestId,
+		{ code, automation_id, ...extra }: ApiErrorExtra = {},
+	) => ({
 		type: "error" as const,
-		error: { type: ERROR_TYPES[status], message, ...(code === undefined ? {} : { code }) },
+		error: {
+			type: ERROR_TYPES[status],
+			message,
+			...(code === undefined ? {} : { code }),
+			...(status === 409 && automation_id !== undefined ? { automation_id } : {}),
+		},
 		request_id: RequestId.make(request_id),
 		...extra,
 	})
@@ -379,6 +393,7 @@ const HandlerErrorInput = Schema.Struct({
 		]),
 		message: Schema.String,
 		code: Schema.optional(ErrorCodeSchema),
+		automation_id: Schema.optional(AutomationId),
 	}),
 	accepted: Schema.optional(ErrorAccepted),
 	failed_index: Schema.optional(ErrorIndex),
@@ -399,6 +414,7 @@ export const parseHandlerError = (
 	const status = HANDLER_ERROR_STATUS_BY_TYPE.get(error.type) ?? 500
 	return apiError(status, error.message, request_id, {
 		...(error.code === undefined ? {} : { code: error.code }),
+		...(error.automation_id === undefined ? {} : { automation_id: error.automation_id }),
 		...(accepted === undefined ? {} : { accepted }),
 		...(failed_index === undefined ? {} : { failed_index }),
 		...(unconfirmed_index === undefined ? {} : { unconfirmed_index }),
@@ -440,7 +456,18 @@ export const redactApiErrorEnvelope = (error: unknown): LoggableApiFailure | nul
 	}
 }
 
-const HandlerErrors = [ERRORS[400], ERRORS[404], ERRORS[409], ERRORS[429], ERRORS[500], ERRORS[503]]
+const handlerErrors = <Conflict extends Schema.Constraint>(conflict: Conflict) => [
+	ERRORS[400],
+	ERRORS[404],
+	conflict,
+	ERRORS[429],
+	ERRORS[500],
+	ERRORS[503],
+]
+const HandlerErrors = handlerErrors(ERRORS[409])
+const GuardedArchiveErrors = handlerErrors(
+	errorEnvelope(409, { automation_id: Schema.optionalKey(AutomationId) }),
+)
 const BodyErrors = [...HandlerErrors, ERRORS[413], ERRORS[415]]
 
 export class Authentication extends HttpApiMiddleware.Service<Authentication>()(
@@ -3140,7 +3167,7 @@ const Agents = HttpApiGroup.make("agents")
 			params: agentParams,
 			query: { version: Schema.optionalKey(ArchiveVersionFromString) },
 			success: [AgentResource, PendingAgent],
-			error: HandlerErrors,
+			error: GuardedArchiveErrors,
 		})
 			.annotate(OpenApi.Summary, "Archive an agent")
 			.annotate(OpenApi.Description, "Archive an agent")
@@ -3265,7 +3292,7 @@ const Environments = HttpApiGroup.make("environments")
 			params: environmentParams,
 			query: { version: Schema.optionalKey(ArchiveVersionFromString) },
 			success: [EnvironmentSnapshot, PendingEnvironment],
-			error: HandlerErrors,
+			error: GuardedArchiveErrors,
 		})
 			.annotate(OpenApi.Summary, "Archive an environment")
 			.annotate(OpenApi.Description, "Archive an environment")

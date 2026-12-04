@@ -16,6 +16,11 @@ import { loadAgentSource } from "../agent-source.ts"
 import { agentStyles as styles, sourceStyles, toolStyles } from "../agent-styles.ts"
 import { Agent, AgentKey, GetAgent, RefreshAgent } from "../effect-ui/AgentData.ts"
 import { actionLink, CatalogChanged, routeLink } from "../effect-ui/Collection.ts"
+import {
+	ArchiveFailure,
+	archiveFailureOf,
+	archiveFailureNotice,
+} from "../effect-ui/ArchiveFailure.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
@@ -78,7 +83,7 @@ const Message = UiSchema.TaggedEnum({
 	ConfirmArchive: {},
 	Archived: {},
 	AcceptedArchive: { receipt: ArchiveReceipt },
-	FailedArchive: { error: Schema.String, stale: Schema.Boolean },
+	FailedArchive: { error: ArchiveFailure, stale: Schema.Boolean },
 	CheckArchive: {},
 	CheckedArchive: { archived: Schema.Boolean, signedOut: Schema.Boolean },
 })
@@ -150,7 +155,7 @@ class ArchiveAgent extends Command.Service<ArchiveAgent>()("dashboard/ArchiveAge
 					})
 				}
 				return Message.FailedArchive({
-					error: errorMessage(error),
+					error: archiveFailureOf(error),
 					stale: error instanceof ApiError && error.status === 409,
 				})
 			}
@@ -198,7 +203,7 @@ const model = Schema.Struct({
 	loadingYaml: Schema.Boolean,
 	exportError: Schema.NullOr(Schema.String),
 	exportState: Schema.Literals(["idle", "exporting", "ready"]),
-	archiveError: Schema.NullOr(Schema.String),
+	archiveError: Schema.NullOr(ArchiveFailure),
 	archiveReview: Schema.NullOr(ArchiveReview),
 	archiving: Schema.Boolean,
 	receipt: Schema.NullOr(ArchiveReceipt),
@@ -372,7 +377,9 @@ const AgentPage = Html.component({
 				$.evolve({ archiving: false, archiveReview: null, receipt }),
 			FailedArchive: ($, { error, stale }) => {
 				const next = $.evolve({ archiving: false, archiveReview: null, archiveError: error }).run(
-					HtmlCommand.focus(ArchiveTrigger, () => Component.noop),
+					...(error.automationId === null
+						? [HtmlCommand.focus(ArchiveTrigger, () => Component.noop)]
+						: []),
 				)
 				return stale ? next.run(RefreshAgent.make(agentKey($.props))) : next
 			},
@@ -524,7 +531,9 @@ const AgentPage = Html.component({
 									: null,
 							),
 				),
-				archiveError === null || receipt !== null ? null : Callout(h, "error", [archiveError]),
+				archiveError === null || receipt !== null
+					? null
+					: archiveFailureNotice(h, archiveError, "Agent", (href) => Message.Link({ href })),
 				archiveReview === null
 					? null
 					: ConfirmAction(h, {

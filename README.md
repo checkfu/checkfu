@@ -241,7 +241,7 @@ Candidate verification exercises the selected source and packages. For a managed
 - [`contracts`](contracts): Public API, SDK, CLI, MCP, and schema compatibility baselines
 - [`packages/authoring`](packages/authoring): Markdown/YAML project parser, validator, and `checkfu-lock.json` codec
 - [`packages/domain`](packages/domain): Event-sourced aggregates, decisions, policies, sagas, views, and Z3 proofs
-- [`checkfu/cloudflare-harnesses`](https://github.com/checkfu/cloudflare-harnesses): Durable harness sessions, runtime adapters, provider routing, and the bring-your-own-harness protocol
+- [`checkfu/harnesses`](https://github.com/checkfu/harnesses): Durable harness sessions, runtime adapters, provider routing, and the bring-your-own-harness protocol
 - [`packages/sdk`](packages/sdk): Effect and Promise SDKs, plus `CheckfuApi`
 - [`packages/snapshots`](packages/snapshots): Versioned snapshot codecs
 - [`packages/ui`](packages/ui): Dashboard UI components

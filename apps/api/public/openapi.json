@@ -7375,6 +7375,11 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"automation_id": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 128
 												}
 											},
 											"required": ["type", "message"],
@@ -16150,6 +16155,11 @@
 												},
 												"code": {
 													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"automation_id": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 128
 												}
 											},
 											"required": ["type", "message"],
@@ -80353,6 +80363,7 @@
 					"automation_graph_unusable",
 					"decision_model_unavailable",
 					"automation_capacity_reached",
+					"automation_dependency_in_use",
 					"credential_url_taken",
 					"mcp_server_blocked",
 					"mcp_server_credential_invalid",

@@ -126,6 +126,35 @@ const untyped = (request: ReturnType<typeof createFetchClient>) =>
 	request as unknown as (operationId: string, input?: LooseInput) => Promise<void>
 
 describe("the fetch client", () => {
+	it.each([
+		{ code: "automation_dependency_in_use", id: "auto_1", expected: "auto_1" },
+		{ code: "automation_dependency_in_use", id: undefined, expected: undefined },
+		{ code: "automation_dependency_in_use", id: "auto_1/other", expected: undefined },
+		{ code: "idempotency_key_reused", id: "auto_1", expected: undefined },
+	])("exposes the blocking Automation when present and typed", async ({ code, id, expected }) => {
+		const { fetch } = recording(
+			409,
+			JSON.stringify({
+				type: "error",
+				error: {
+					type: "conflict_error",
+					message: "The archive was refused.",
+					code,
+					automation_id: id,
+				},
+			}),
+		)
+		const client = createFetchClient({ fetch })
+		await expect(
+			client("environments.archive", { path: { environment_id: "env_1" }, query: { version: 1 } }),
+		).rejects.toMatchObject({
+			status: 409,
+			code,
+			message: "The archive was refused.",
+			automationId: expected,
+		})
+	})
+
 	it("requests full credential data only on the supported Vault operations", async () => {
 		const { sent, fetch } = recording(200, "{}")
 		const request = createFetchClient({ fetch })

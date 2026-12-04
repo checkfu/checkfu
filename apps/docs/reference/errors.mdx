@@ -48,6 +48,7 @@ A `202` is not an error; it is a [pending receipt](/reference/http-api#pending-r
 | `automation_graph_unusable`        | `400`        | The workflow graph or a reference in the starting message is invalid. The response identifies the affected nodes.                  |
 | `decision_model_unavailable`       | `400`        | A decision step needs a valid TypeSafe provider credential or a deployment key in `TYPESAFE_API_KEY`.                              |
 | `automation_capacity_reached`      | `429`        | 100 live Automations. Archive one; waiting does not help.                                                                          |
+| `automation_dependency_in_use`     | `409`        | An Automation blocks a guarded Agent or Environment archive. See `error.automation_id` for its ID.                                 |
 | `credential_url_taken`             | `409`        | The Vault already has an active Credential for this MCP server URL.                                                                |
 | `mcp_server_blocked`               | `400`        | The Environment's network rules block the Agent's MCP server.                                                                      |
 | `mcp_server_credential_invalid`    | `400`        | The chosen Credential cannot be used for that MCP server.                                                                          |

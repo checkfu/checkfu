@@ -618,6 +618,19 @@ describe("independent MCP SDK interoperability", () => {
 							schedule: null,
 							agent: { id: agent.id, version: 1 },
 						})
+						const refused = await client.callTool({
+							name: "environments_archiveEnvironment",
+							arguments: {
+								path: { environment_id: environment.id },
+								query: { version: environment.version },
+							},
+						})
+						expect(refused.isError).toBe(true)
+						const refusalText = refused.content.find((item) => item.type === "text")?.text
+						expect(JSON.parse(refusalText ?? "{}")).toMatchObject({
+							error: { code: "automation_dependency_in_use", automation_id: created.id },
+						})
+
 						const run = {
 							name: "automations_runAutomation",
 							arguments: { path, idempotency_key: "independent-automation-run" },
