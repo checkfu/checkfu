@@ -1,12 +1,11 @@
 import * as Effect from "effect/Effect"
 import { COMPATIBILITY_DATE } from "../Compatibility.ts"
-import { placedStub, placement } from "../Placement.ts"
 import { TURN_CODE_UPDATE_STRATEGY } from "./SessionHost.ts"
 import { piHarnessAiBindingProps } from "../Pi/PiModels.ts"
-import { sandboxEgress } from "../Sandbox/CloudflareSandboxes.do.ts"
 import { alternateCustomHarnessEnv } from "./CustomHarnessDeployment.ts"
 import { AlternateHarnessWorker } from "./AlternateHarness.ts"
-import { DurableHarnessSession, DurableHarnessSessionLive } from "./DurableHarnessSession.do.ts"
+import { alternateHarnessRoutes } from "./AlternateHarnessRoutes.ts"
+import { DurableHarnessSessionLive } from "./DurableHarnessSession.do.ts"
 
 export default AlternateHarnessWorker.make(
 	Effect.gen(function* () {
@@ -23,24 +22,5 @@ export default AlternateHarnessWorker.make(
 			env: { ...(yield* alternateCustomHarnessEnv), ...ai.env },
 		}
 	}),
-	Effect.gen(function* () {
-		const where = yield* placement
-		const sessions = placedStub(yield* DurableHarnessSession, where)
-		return AlternateHarnessWorker.of({
-			fetch: yield* sandboxEgress((session, request) =>
-				Effect.orDie(sessions(session).fetch(request)),
-			),
-			watchPreviews: (session) => sessions(session).watchPreviews(session),
-			runTurn: (session, request) => Effect.orDie(sessions(session).runTurn(request)),
-			recoverTurn: (session, operation, segment) =>
-				Effect.orDie(sessions(session).recoverTurn(operation, segment)),
-			abortTurn: (session, operation) => Effect.orDie(sessions(session).abortTurn(operation)),
-			pauseUsage: (session, operation, pause, segment) =>
-				Effect.orDie(sessions(session).pauseUsage(operation, pause, segment)),
-			answerCall: (session, toolUseId, answer) =>
-				Effect.orDie(sessions(session).answerCall(toolUseId, answer)),
-			closeUnsubmittedTurn: (session, operation) =>
-				Effect.orDie(sessions(session).closeUnsubmittedTurn(operation)),
-		})
-	}).pipe(Effect.provide(DurableHarnessSessionLive)),
+	alternateHarnessRoutes.pipe(Effect.provide(DurableHarnessSessionLive)),
 )

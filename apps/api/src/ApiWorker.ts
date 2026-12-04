@@ -1,9 +1,15 @@
+import {
+	ConnectionExecutorLive,
+	CustomToolFaultsLive,
+	OpenApiImporterLive,
+	PreviewSourceLive,
+	SessionWorkspacesLive,
+	SkillReaderLive,
+} from "./Harness/SessionHostClient.ts"
 import { MachineCredentialAccess } from "./MachineCredentialAccess.ts"
-import { SessionPreviewSource } from "./Http/SessionPreviewSource.ts"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import { MarkSessionModelSpendBlocked } from "@checkfu/domain/Session/SetSessionModelSpendLimit.command"
 import type { ModelSpendStopReason } from "@checkfu/domain/Session/SetSessionModelSpendLimit.command"
-import { AlternateHarnessWorker } from "./Harness/AlternateHarness.ts"
 import { BeginModelUsage, SettleModelUsage } from "@checkfu/domain/Usage/RecordModelUsage.command"
 import {
 	BeginModelUsageDecision,
@@ -15,7 +21,6 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 import { Vaults, VaultsHandlersLive } from "@checkfu/domain/Vaults.model"
 import * as Alchemy from "alchemy"
 import { RuntimeContext } from "alchemy/RuntimeContext"
-import * as Cause from "effect/Cause"
 import * as Config from "effect/Config"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -28,12 +33,7 @@ import * as Scope from "effect/Scope"
 import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
 import { Webhooks, WebhooksHandlersLive } from "@checkfu/domain/Webhooks.model"
 import { COMPATIBILITY_DATE, TRACE_SAMPLING_RATE } from "./Compatibility.ts"
-import {
-	ConnectionCallFailed,
-	ConnectionExecutor,
-	CredentialSecretsLive,
-	credentialAccessInVault,
-} from "./Connection/CredentialCustody.ts"
+import { CredentialSecretsLive, credentialAccessInVault } from "./Connection/CredentialCustody.ts"
 import { ProviderCredentialRegistry } from "./Connection/ProviderCredentialRegistry.ts"
 import { InboundObjectsLive } from "./Incoming/InboundObjects.ts"
 import { InboundSecretsLive } from "./Incoming/InboundSecrets.ts"
@@ -61,13 +61,9 @@ import { WebhookListingQueryLive, vaultListingQueriesFrom } from "./Http/Listing
 import { HealthTracerDisabledWhen, makeApiHandler } from "./Http/Router.ts"
 import { apiCustomHarnessEnv } from "./Harness/CustomHarnessDeployment.ts"
 import { apiWorkerCustomProvidersProps } from "./Pi/PiCatalog.ts"
-import { CustomToolFaults, OpenApiImporter } from "./Http/ToolSchemas.ts"
 import { previewOpenApiToolset } from "./Http/OpenApiTools.ts"
 import { SessionHarnessLive } from "./Harness/SessionHarness.ts"
 import { TurnExecutorLive } from "./Harness/TurnExecutor.ts"
-import { putSecretArguments } from "./Harness/SessionHostCalls.ts"
-import { harnessCall } from "./HarnessCall.ts"
-import { OpenApiImportError } from "@checkfu/harnesses/openapi"
 import { SessionHostWorker, TURN_CODE_UPDATE_STRATEGY } from "./Harness/SessionHost.ts"
 import { PlacedDurableObjects, PlacedObjectHost } from "./PlacedDurableObjects.ts"
 import { readRetainedWebhookRows } from "./Webhooks/RetainedWebhookSql.ts"
@@ -77,47 +73,10 @@ import { WebhookFanoutContinuationObjects } from "./Webhooks/WebhookFanout.ts"
 import { WebhookSigningMasterKeyLive } from "./Webhooks/WebhookSigning.ts"
 import { SessionArtifactAccess } from "./SessionArtifactAccess.ts"
 import { SessionMemoryAccess } from "./SessionMemoryAccess.ts"
-import { SkillReader } from "./Skills/SkillReader.ts"
-import { SessionWorkspaces } from "./Workspace/SessionWorkspaces.ts"
 
 const decodeUsagePricing = Schema.decodeUnknownEffect(Schema.fromJsonString(ModelPricingSnapshot), {
 	onExcessProperty: "error",
 })
-
-const SessionWorkspacesLive = Layer.effect(
-	SessionWorkspaces,
-	Effect.gen(function* () {
-		const harness = yield* Cloudflare.Workers.bindWorker(SessionHostWorker)
-		return {
-			prepareWorkspace: (sessionId, token, repositories, hosts, config) =>
-				harnessCall(
-					Effect.suspend(() =>
-						harness.prepareWorkspace(sessionId, token, repositories, hosts, config),
-					),
-				).pipe(Effect.withSpan("SessionWorkspaces.prepareWorkspace")),
-			storeRepositoryToken: (sessionId, resourceId, token, replace) =>
-				harnessCall(
-					Effect.suspend(() => harness.storeRepositoryToken(sessionId, resourceId, token, replace)),
-				).pipe(Effect.withSpan("SessionWorkspaces.storeRepositoryToken")),
-			interruptWorkspace: (sessionId, token) =>
-				harnessCall(Effect.suspend(() => harness.interruptWorkspace(sessionId, token))).pipe(
-					Effect.withSpan("SessionWorkspaces.interruptWorkspace"),
-				),
-			listOutputs: (sessionId, turn) =>
-				harnessCall(Effect.suspend(() => harness.listOutputs(sessionId, turn))).pipe(
-					Effect.withSpan("SessionWorkspaces.listOutputs"),
-				),
-			readOutputs: (sessionId, turn, files) =>
-				harnessCall(Effect.suspend(() => harness.readOutputs(sessionId, turn, files))).pipe(
-					Effect.withSpan("SessionWorkspaces.readOutputs"),
-				),
-			discardWorkspace: (sessionId) =>
-				harnessCall(Effect.suspend(() => harness.discardWorkspace(sessionId))).pipe(
-					Effect.withSpan("SessionWorkspaces.discardWorkspace"),
-				),
-		}
-	}),
-)
 
 const ArtifactStoreLive = ArtifactStoreR2.pipe(
 	Layer.provide(ArtifactObjectsLive),
@@ -131,72 +90,9 @@ const FileStoreLive = FileStoreR2.pipe(
 	Layer.provide([Cloudflare.R2.ReadBucketBinding, Cloudflare.R2.ReadWriteBucketBinding]),
 )
 
-const connectionCall = <A, E, R>(
-	call: Effect.Effect<A, E, R>,
-): Effect.Effect<A, ConnectionCallFailed, R> =>
-	Effect.catchCause(call, (cause): Effect.Effect<never, ConnectionCallFailed> =>
-		Cause.hasInterruptsOnly(cause)
-			? Effect.interrupt
-			: Effect.fail(new ConnectionCallFailed({ cause })),
-	)
-
-const ConnectionExecutorLive = Layer.effect(
-	ConnectionExecutor,
-	Effect.gen(function* () {
-		const harness = yield* Cloudflare.Workers.bindWorker(SessionHostWorker)
-		return {
-			put: (vaultId, credentialId, secret, mode) =>
-				connectionCall(
-					Effect.suspend(() =>
-						harness.putSecret(...putSecretArguments(vaultId, credentialId, secret, mode)),
-					),
-				).pipe(Effect.withSpan("Connection.put")),
-			erase: (vaultId, credentialId) =>
-				connectionCall(Effect.suspend(() => harness.eraseSecret(vaultId, credentialId))).pipe(
-					Effect.withSpan("Connection.erase"),
-				),
-			seal: (vaultId) =>
-				connectionCall(Effect.suspend(() => harness.sealVault(vaultId))).pipe(
-					Effect.withSpan("Connection.seal"),
-				),
-		}
-	}),
-)
-
 const ProviderCredentialRegistryLive = Layer.effect(
 	ProviderCredentialRegistry,
 	Cloudflare.Workers.bindWorker(SessionHostWorker),
-)
-
-const CustomToolFaultsLive = Layer.effect(
-	CustomToolFaults,
-	Effect.gen(function* () {
-		const harness = yield* Cloudflare.Workers.bindWorker(SessionHostWorker)
-		return (tools, taken) =>
-			harnessCall(Effect.suspend(() => harness.customToolFaults(tools, taken))).pipe(
-				Effect.mapError(() => ({ _tag: "CustomToolsUncheckable" as const })),
-				Effect.withSpan("PiHarness.customToolFaults"),
-			)
-	}),
-)
-
-const OpenApiImporterLive = Layer.effect(
-	OpenApiImporter,
-	Effect.gen(function* () {
-		const harness = yield* Cloudflare.Workers.bindWorker(SessionHostWorker)
-		return (document, include, options) =>
-			harnessCall(Effect.suspend(() => harness.importOpenApi(document, include, options))).pipe(
-				Effect.mapError(() => ({ _tag: "OpenApiImportUnavailable" as const })),
-				Effect.flatMap((outcome) =>
-					outcome._tag === "imported"
-						? Effect.succeed(outcome.imported)
-						: Effect.fail(
-								new OpenApiImportError({ reason: outcome.reason, message: outcome.message }),
-							),
-				),
-				Effect.withSpan("PiHarness.importOpenApi"),
-			)
-	}),
 )
 
 const ListingLive = D1ListingStore.pipe(Layer.provide(Cloudflare.D1.QueryDatabaseBinding))
@@ -249,20 +145,6 @@ const VaultsLive = Vaults.layer(
 	Layer.provide(PlacedDurableObjects),
 )
 
-const SkillReaderLive = Layer.effect(
-	SkillReader,
-	Effect.gen(function* () {
-		const harness = yield* Cloudflare.Workers.bindWorker(SessionHostWorker)
-		return {
-			read: (markdown: string) =>
-				harnessCall(Effect.suspend(() => harness.readSkill(markdown))).pipe(
-					Effect.withSpan("PiHarness.readSkill"),
-					Effect.orDie,
-				),
-		}
-	}),
-)
-
 const CheckfuLive = Checkfu.layer(
 	CheckfuHandlersLive.pipe(
 		Layer.provide(SessionHarnessLive.pipe(Layer.provide(VaultsLive))),
@@ -288,15 +170,6 @@ const HarnessLive = SessionHarnessLive.pipe(
 	Layer.provide([TurnExecutorLive, SessionWorkspacesLive]),
 	Layer.provide(CheckfuLive),
 	Layer.provide(VaultsLive),
-)
-
-const PreviewSourceLive = Layer.effect(
-	SessionPreviewSource,
-	Effect.gen(function* () {
-		const pi = yield* Cloudflare.Workers.bindWorker(SessionHostWorker)
-		const alternate = yield* Cloudflare.Workers.bindWorker(AlternateHarnessWorker)
-		return (id, harness) => (harness === "pi" ? pi : alternate).watchPreviews(id)
-	}),
 )
 
 export const ApiWorkerLive = Layer.mergeAll(
