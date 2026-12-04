@@ -65,6 +65,7 @@ import {
 } from "./AutomationRunWait.command.ts"
 import {
 	evaluateAutomationRun,
+	automationAgentPin,
 	makeAutomationRunExecution,
 	resolveAutomationRunJudgment,
 } from "./AutomationRunExecution.ts"
@@ -483,6 +484,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 					error: { type: open.error_type, message: open.message },
 				} satisfies AutomationAgentResult
 			}
+			const admitted = { session_id, agent: automationAgentPin(trigger.state, node) }
 			const criteria = node.criteria
 			const trace: Array<NonNullable<AutomationRunStep["criteria"]>[number]> = []
 			let turn = 1
@@ -501,7 +503,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 				if (reply.exit !== "done" || criteria === undefined) {
 					return {
 						...reply,
-						session_id,
+						...admitted,
 						...(trace.length === 0 ? {} : { criteria: trace }),
 					} satisfies AutomationAgentResult
 				}
@@ -526,7 +528,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 					return {
 						...reply,
 						exit: "error",
-						session_id,
+						...admitted,
 						criteria: trace,
 						error: { type: answer.failure.error_type, message: answer.failure.message },
 					} satisfies AutomationAgentResult
@@ -536,7 +538,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 					return {
 						...reply,
 						exit: "error",
-						session_id,
+						...admitted,
 						criteria: trace,
 						error: {
 							type: "judgment_invalid",
@@ -546,13 +548,13 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 				}
 				trace.push(reviewed.trace)
 				if (reviewed.revise.length === 0) {
-					return { ...reply, session_id, criteria: trace } satisfies AutomationAgentResult
+					return { ...reply, ...admitted, criteria: trace } satisfies AutomationAgentResult
 				}
 				if (attempt >= (criteria.max_attempts ?? 3)) {
 					return {
 						...reply,
 						exit: "not_met",
-						session_id,
+						...admitted,
 						criteria: trace,
 					} satisfies AutomationAgentResult
 				}
@@ -587,7 +589,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 					return {
 						...reply,
 						exit: "error",
-						session_id,
+						...admitted,
 						criteria: trace,
 						error: {
 							type: "workflow_agent_revision_failed",

@@ -375,6 +375,11 @@ it(
 							summary === "noise" ? "skipped" : summary === "expired" ? "failed" : "started"
 						expect(outcome.body.status).toBe(status)
 						if (status === "started") {
+							expect(outcome.body.steps?.at(-1)).toMatchObject({
+								node: "agent",
+								agent: { id: agentId, version: 1 },
+								session_id: `sess_${id}_${number}`,
+							})
 							const session = yield* waitForSession(
 								apiFetch,
 								`sess_${id}_${number}`,
@@ -795,6 +800,14 @@ it(
 					initial_events: message("Unused default prompt."),
 				})
 				expect(saved.status).toBe(201)
+				for (const id of [agentId, verifier.body.id]) {
+					const agent = yield* call(apiFetch, "POST", `/v1/agents/${id}`, {
+						version: 1,
+						system: "This is the newer configuration.",
+					})
+					expect(agent.status).toBe(200)
+					expect(agent.body).toMatchObject({ version: 2 })
+				}
 				const queued = yield* call<RunBody>(
 					apiFetch,
 					"POST",
@@ -813,11 +826,29 @@ it(
 					status: "succeeded",
 					result: "Done: Verify this result: Done: Review invoice.",
 					steps: [
-						{ node: "review", exit: "done", session_id: first },
-						{ node: "verify", exit: "done", session_id: second },
+						{
+							node: "review",
+							exit: "done",
+							session_id: first,
+							agent: { id: agentId, version: 1 },
+						},
+						{
+							node: "verify",
+							exit: "done",
+							session_id: second,
+							agent: { id: verifier.body.id, version: 1 },
+						},
 						{ node: "finish", type: "end" },
 					],
 				})
+				const list = yield* call<{ readonly data: ReadonlyArray<RunBody> }>(
+					apiFetch,
+					"GET",
+					`/v1/automations/${saved.body.id}/runs`,
+				)
+				expect(list.body.data[0]?.steps).toEqual(complete.body.steps)
+				const firstSession = yield* call(apiFetch, "GET", `/v1/sessions/${first}`)
+				expect(firstSession.body).toMatchObject({ agent: { id: agentId, version: 1 } })
 				const session = yield* call(apiFetch, "GET", `/v1/sessions/${second}`)
 				expect(session.body).toMatchObject({
 					agent: { id: verifier.body.id, version: 1 },

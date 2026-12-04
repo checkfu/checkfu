@@ -401,7 +401,26 @@ it.skipIf(!required && !chrome)(
 								})
 								return started.data.find((run) => run.rerun_of === skipped.id)
 							}, "the Run anyway replay")
-							expect(bypassed.steps.map(({ node }) => node)).toEqual(["agent"])
+							expect(bypassed.steps).toMatchObject([
+								{ node: "agent", agent: { id: agent.id, version: agent.version } },
+							])
+							await send("Page.navigate", {
+								url: new URL(`/automations/${automation.id}/runs/${bypassed.run}`, origin).href,
+							})
+							const revisionPath = await until(
+								() =>
+									evaluate<
+										string | undefined
+									>(`[...document.querySelectorAll('[aria-label="Workflow path"] a')]
+										.find((link) => link.textContent === ${JSON.stringify(`Agent version ${agent.version}`)})
+										?.getAttribute("href")`),
+								"the Agent revision link in the exact run history",
+							)
+							expect(revisionPath).toBe(`/agents/${agent.id}?version=${agent.version}`)
+							await send("Page.navigate", {
+								url: new URL(`/automations/${automation.id}`, origin).href,
+							})
+							await see("Incoming issue workflow")
 							const current = await client.automations.retrieve(automation.id)
 							await client.waitForPending(
 								await client.automations.update(automation.id, {

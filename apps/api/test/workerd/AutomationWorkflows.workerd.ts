@@ -256,6 +256,22 @@ describe("automation workflows through native Workers", () => {
 									},
 								},
 							})
+							const opened = await client.runWorkflow("cli", authored.id, {})
+							await expect
+								.poll(() => run(opened.id), { timeout: 30_000 })
+								.toMatchObject({
+									status: 200,
+									body: {
+										status: "started",
+										steps: [
+											{
+												node: "agent",
+												agent: { id: authored.nodeAgentId, version: 1 },
+												session_id: opened.session_id,
+											},
+										],
+									},
+								})
 						}
 					} finally {
 						await mcp?.close()

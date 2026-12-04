@@ -39,6 +39,15 @@ export function automationTrace<M>(h: Html.H<M>, steps: ReadonlyArray<Automation
 								.children(
 									step.repeat.exhausted ? "Repeat limit reached" : `Repeat ${step.repeat.attempt}`,
 								),
+					step.agent === undefined
+						? null
+						: h.a
+								.attr(
+									"href",
+									`/agents/${encodeURIComponent(step.agent.id)}?version=${step.agent.version}`,
+								)
+								.attrs(sx(ui.underlined))
+								.children(`Agent version ${step.agent.version}`),
 					step.session_id === undefined
 						? null
 						: h.a

@@ -240,15 +240,39 @@ const runLineage = (
 	...(parent === undefined ? {} : { parent_run_id: parent.run_id }),
 })
 
+type AutomationRunEvent =
+	| AutomationRunStarted
+	| AutomationRunFailed
+	| AutomationRunSkipped
+	| AutomationRunCompleted
+	| AutomationRunCancelled
+
+const withTerminalAgent = (
+	steps: AutomationRun["steps"],
+	event: AutomationRunEvent,
+): AutomationRun["steps"] => {
+	const terminal = steps.at(-1)
+	if (
+		event._tag !== "automation.run_started" ||
+		terminal?.type !== "agent" ||
+		terminal.exit !== null
+	) {
+		return steps
+	}
+	return [
+		...steps.slice(0, -1),
+		{
+			...terminal,
+			session_id: event.session_id,
+			agent: { id: event.agent_id, version: event.agent_version },
+		},
+	]
+}
+
 const automationRunResource = (
 	automation_id: AutomationId,
 	entry: {
-		readonly event:
-			| AutomationRunStarted
-			| AutomationRunFailed
-			| AutomationRunSkipped
-			| AutomationRunCompleted
-			| AutomationRunCancelled
+		readonly event: AutomationRunEvent
 		readonly envelope: { readonly at: DateTime.Utc }
 	},
 ): AutomationRun => ({
@@ -266,7 +290,7 @@ const automationRunResource = (
 					: entry.event._tag === "automation.run_completed"
 						? ("succeeded" as const)
 						: ("failed" as const),
-	steps: decodeRunSteps(entry.event.steps),
+	steps: withTerminalAgent(decodeRunSteps(entry.event.steps), entry.event),
 	...runLineage(automation_id, entry.event.rerun_of, entry.event.parent),
 	...(entry.event._tag === "automation.run_completed" && entry.event.result !== undefined
 		? { result: entry.event.result }
@@ -798,7 +822,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			}
 			const progress = yield* controls.get(run.id)
 			const steps = yield* readProgress(run.id, progress.step_count ?? 0)
-			return { ...resource, steps }
+			return { ...resource, steps: withTerminalAgent(steps, entry.event) }
 		})
 
 		const findRunById = Effect.fnUntraced(function* (

@@ -850,6 +850,7 @@ export interface RenderedAutomationChild {
 export interface AutomationAgentResult {
 	readonly exit: "done" | "needs_action" | "error" | "not_met"
 	readonly session_id?: SessionId
+	readonly agent?: AutomationRunStep["agent"]
 	readonly output?: string
 	readonly error?: { readonly type: string; readonly message: string }
 	readonly criteria?: AutomationRunStep["criteria"]
@@ -1221,6 +1222,7 @@ export const walkGraph = <R>(
 					type: "agent",
 					exit: agent.exit,
 					...(agent.session_id === undefined ? {} : { session_id: agent.session_id }),
+					...(agent.agent === undefined ? {} : { agent: agent.agent }),
 					...(agent.output === undefined
 						? {}
 						: { output: { text: agent.output.slice(0, MAX_WORKFLOW_AGENT_OUTPUT_LENGTH) } }),

@@ -43,6 +43,11 @@ export const AutomationRunStep = Schema.Struct({
 	error: Schema.optionalKey(Schema.Struct({ type: ErrorType, message: ErrorMessage })),
 	output: Schema.optionalKey(Schema.Json),
 	session_id: Schema.optionalKey(ResourceId),
+	agent: Schema.optionalKey(
+		Schema.Struct({ id: ResourceId, version: PositiveInt }).annotate({
+			description: "The pinned Agent revision that opened the step's Session.",
+		}),
+	),
 	guard: Schema.optionalKey(
 		Schema.Struct({
 			answer: Schema.Literals(["run", "review", "refuse", "unsure"]),

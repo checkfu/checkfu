@@ -94,6 +94,14 @@ export interface AutomationRunTrigger {
 	readonly event: AutomationFired
 }
 
+export const automationAgentPin = (
+	state: AutomationSnapshot,
+	node: Extract<AutomationNode, { readonly type: "agent" }> | undefined,
+) => ({
+	id: node?.agent?.id ?? state.agent_id,
+	version: node?.agent?.version ?? state.agent_version,
+})
+
 export const resolveAutomationRunJudgment = Effect.map(
 	Effect.serviceOption(Judgment),
 	Option.getOrElse(() => JudgmentUnresolved),
@@ -172,8 +180,7 @@ export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 				)
 			}
 		}
-		const agent_id = node?.agent?.id ?? state.agent_id
-		const agent_version = node?.agent?.version ?? state.agent_version
+		const { id: agent_id, version: agent_version } = automationAgentPin(state, node)
 		const environment_id = node?.environment_id ?? state.environment_id
 		const incoming =
 			event.incoming_event === undefined ? {} : { incoming_event: event.incoming_event }
@@ -280,11 +287,12 @@ export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 			)
 			return
 		}
+		const agent = automationAgentPin(state, agentNode)
 		yield* automations.send(
 			new RecordAutomationRunStarted({
 				...run,
-				agent_id: agentNode?.agent?.id ?? state.agent_id,
-				agent_version: agentNode?.agent?.version ?? state.agent_version,
+				agent_id: agent.id,
+				agent_version: agent.version,
 				...(routed.steps === undefined ? {} : { steps: routed.steps }),
 			}),
 		)

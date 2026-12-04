@@ -310,6 +310,7 @@ it(
 				node: "draft",
 				exit: "done",
 				output: { text: "First visit revised" },
+				agent: { id: agent.id, version: 1 },
 				criteria: [{ attempt: 1 }, { attempt: 2 }],
 			}
 			const checkpoint = { node: "checkpoint", exit: null }
@@ -327,6 +328,7 @@ it(
 				visit: 2,
 				exit: "done",
 				output: { text: "Second visit reply" },
+				agent: { id: agent.id, version: 1 },
 				criteria: [{ attempt: 1 }],
 			})
 			expect(secondDraft?.session_id).toEqual(expect.any(String))
