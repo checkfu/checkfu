@@ -8,7 +8,7 @@ import { timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { Command, Component, Head, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Html, HtmlCommand } from "@effect/ui/html"
 import { Effect, Schema } from "effect"
 import { ApiError, checkfu, errorMessage, isAcceptedReceipt, isSignedOut } from "../api.ts"
 import { deploymentApiUrl } from "../deployment-api-url.ts"
@@ -16,6 +16,7 @@ import { loadAgentSource } from "../agent-source.ts"
 import { agentStyles as styles, sourceStyles, toolStyles } from "../agent-styles.ts"
 import { Agent, AgentKey, GetAgent, RefreshAgent } from "../effect-ui/AgentData.ts"
 import { actionLink, CatalogChanged, routeLink } from "../effect-ui/Collection.ts"
+import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { harnessLabels } from "../harness-labels.ts"
@@ -44,6 +45,9 @@ const AgentSessions = Component.lazy("AgentSessions", () =>
 const ArchiveReceipt = Schema.Struct({ id: Schema.String, signedOut: Schema.Boolean })
 const YamlRevision = Schema.Struct({ id: Schema.String, version: Schema.Finite })
 type YamlRevision = typeof YamlRevision.Type
+const ArchiveReview = Schema.Struct({ ...YamlRevision.fields, name: Schema.String })
+const ArchiveTrigger = Html.ref("Agent.archiveTrigger", "button")
+const archiveConfirmationId = "agent-archive-confirmation"
 
 const sameRevision = (left: YamlRevision | null | undefined, right: YamlRevision): boolean =>
 	left?.id === right.id && left.version === right.version
@@ -68,7 +72,9 @@ const Message = UiSchema.TaggedEnum({
 	Export: {},
 	Exported: {},
 	FailedExport: { error: Schema.String },
-	Archive: {},
+	ReviewArchive: {},
+	CancelArchive: {},
+	ConfirmArchive: {},
 	Archived: {},
 	AcceptedArchive: { receipt: ArchiveReceipt },
 	FailedArchive: { error: Schema.String, stale: Schema.Boolean },
@@ -192,6 +198,7 @@ const model = Schema.Struct({
 	exportError: Schema.NullOr(Schema.String),
 	exporting: Schema.Boolean,
 	archiveError: Schema.NullOr(Schema.String),
+	archiveReview: Schema.NullOr(ArchiveReview),
 	archiving: Schema.Boolean,
 	receipt: Schema.NullOr(ArchiveReceipt),
 })
@@ -240,6 +247,7 @@ export const AgentPage = Html.component({
 			exportError: null,
 			exporting: false,
 			archiveError: null,
+			archiveReview: null,
 			archiving: false,
 			receipt: null,
 		}),
@@ -267,7 +275,7 @@ export const AgentPage = Html.component({
 				const agent = valueOf($.queries.agent)
 				return $.props.version !== undefined || agent === undefined || agent.archived_at !== null
 					? $.model
-					: $.evolve({ editing: true, archiveError: null })
+					: $.evolve({ editing: true, archiveError: null, archiveReview: null })
 			},
 			CancelEdit: ($) =>
 				$.props.connection === undefined
@@ -319,23 +327,50 @@ export const AgentPage = Html.component({
 			},
 			Exported: ($) => $.evolve({ exporting: false }),
 			FailedExport: ($, { error }) => $.evolve({ exporting: false, exportError: error }),
-			Archive: ($) => {
+			ReviewArchive: ($) => {
 				const agent = valueOf($.queries.agent)
 				return agent === undefined ||
 					$.props.version !== undefined ||
+					$.props.sessions !== undefined ||
 					agent.archived_at !== null ||
 					$.model.archiving ||
 					$.model.receipt !== null ||
+					$.model.archiveReview !== null ||
+					$.model.editing
+					? $.model
+					: $.evolve({
+							archiveError: null,
+							archiveReview: { id: agent.id, name: agent.name, version: agent.version },
+						})
+			},
+			CancelArchive: ($) =>
+				$.model.archiving
+					? $.model
+					: $.evolve({ archiveReview: null }).run(
+							HtmlCommand.focus(ArchiveTrigger, () => Component.noop),
+						),
+			ConfirmArchive: ($) => {
+				const { archiveReview, archiving } = $.model
+				const agent = valueOf($.queries.agent)
+				return archiveReview === null ||
+					agent?.id !== archiveReview.id ||
+					agent.archived_at !== null ||
+					$.props.version !== undefined ||
+					$.props.sessions !== undefined ||
+					archiving ||
 					$.model.editing
 					? $.model
 					: $.evolve({ archiving: true, archiveError: null }).run(
-							ArchiveAgent.make({ id: agent.id, version: agent.version }),
+							ArchiveAgent.make({ id: archiveReview.id, version: archiveReview.version }),
 						)
 			},
-			Archived: ($) => $.evolve({ archiving: false, receipt: null }),
-			AcceptedArchive: ($, { receipt }) => $.evolve({ archiving: false, receipt }),
+			Archived: ($) => $.evolve({ archiving: false, archiveReview: null, receipt: null }),
+			AcceptedArchive: ($, { receipt }) =>
+				$.evolve({ archiving: false, archiveReview: null, receipt }),
 			FailedArchive: ($, { error, stale }) => {
-				const next = $.evolve({ archiving: false, archiveError: error })
+				const next = $.evolve({ archiving: false, archiveReview: null, archiveError: error }).run(
+					HtmlCommand.focus(ArchiveTrigger, () => Component.noop),
+				)
 				return stale ? next.run(RefreshAgent.make(agentKey($.props))) : next
 			},
 			CheckArchive: ($) =>
@@ -369,6 +404,8 @@ export const AgentPage = Html.component({
 			const historySearch = sessions === undefined ? undefined : sessionListSearch(sessions)
 			const showingSessions = historySearch !== undefined
 			const editing = state.editing && active && !readOnly && !showingSessions
+			const archiveReview =
+				active && !readOnly && !showingSessions && !editing ? state.archiveReview : null
 			const Editor = h.props.connection === undefined ? AgentEditor : ConnectionEditor
 			const start = hrefWith("/sessions/new", { agent: agent.id, agent_version: agent.version })
 			const current = agentPath({ id: agent.id })
@@ -414,12 +451,17 @@ export const AgentPage = Html.component({
 									.on("click", Message.Export())
 									.children("Export as code"),
 								Button(h, { size: "sm", variant: "outline" })
-									.disabled(archiving || receipt !== null)
+									.disabled(archiveReview !== null || archiving || receipt !== null)
 									.on("click", Message.Edit())
 									.children("Edit"),
 								Button(h, { size: "sm", variant: "ghost" })
-									.disabled(archiving || receipt !== null)
-									.on("click", Message.Archive())
+									.ref(ArchiveTrigger)
+									.attrs({
+										"aria-expanded": String(archiveReview !== null),
+										"aria-controls": archiveReview === null ? undefined : archiveConfirmationId,
+									})
+									.disabled(archiving || receipt !== null || archiveReview !== null)
+									.on("click", Message.ReviewArchive())
 									.children("Archive"),
 							]
 						: []
@@ -490,6 +532,16 @@ export const AgentPage = Html.component({
 							),
 				),
 				archiveError === null || receipt !== null ? null : Callout(h, "error", [archiveError]),
+				archiveReview === null
+					? null
+					: ConfirmAction(h, {
+							id: archiveConfirmationId,
+							label: archiving ? "Archiving…" : "Archive agent",
+							description: `Archive ${archiveReview.name} (v${archiveReview.version})? It will be removed from the active Agents list.`,
+							pending: archiving,
+							confirm: Message.ConfirmArchive(),
+							cancel: Message.CancelArchive(),
+						}),
 				exportError === null ? null : Callout(h, "error", [exportError]),
 				examples && !editing && !showingSessions && active
 					? h.div.attrs(sx(styles.body)).children(

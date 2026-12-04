@@ -1512,6 +1512,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "This verifies the dashboard's inline inspection of existing Session events",
 	},
 	{
+		id: "browser-agent-archive",
+		group: "browser",
+		file: suite.browser,
+		promise: "Review the exact saved Agent revision before archiving it",
+		surfaces: ["ui"],
+		boundary:
+			"Phone-width Chrome proves Escape cancels without an archive request, a concurrent edit leaves the newer Agent active, and confirming the updated revision removes it from the active list. Independent SDK reads verify saved state.",
+		notApplicable:
+			"This verifies the dashboard confirmation and keyboard focus around Agent archive",
+	},
+	{
 		id: "browser-agent-revision-comparison",
 		group: "browser",
 		file: suite.browser,
