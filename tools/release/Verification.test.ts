@@ -970,6 +970,11 @@ it("credits the project interfaces only for the actions each performs", () => {
 							...template!,
 							tags: ["acceptance", "authored-project-cli", "authored-project-mcp"],
 						},
+						{
+							...template!,
+							fullName: "independent Worker bundle boundary",
+							tags: ["acceptance", "worker-bundle-boundary"],
+						},
 					],
 				},
 			],
@@ -988,6 +993,8 @@ it("credits the project interfaces only for the actions each performs", () => {
 		{ id: "workflow-native-webhook-sources", surfaces: ["api"], status: "unverified" },
 		{ id: "workflow-approval-restart", surfaces: ["api"], status: "unverified" },
 		{ id: "pi-replies-only-restart", surfaces: ["api"], status: "unverified" },
+		{ id: "worker-bundle-boundary", surfaces: [], status: "passed" },
+		{ id: "worker-credential-bindings", surfaces: [], status: "unverified" },
 		{ id: "model-request-accounting", surfaces: ["api"], status: "unverified" },
 		{ id: "model-usage-clients", surfaces: ["yaml", "cli", "sdk", "mcp"], status: "unverified" },
 		{ id: "authored-project-cli", surfaces: ["yaml", "cli"], status: "passed" },
@@ -1008,6 +1015,8 @@ it("credits the project interfaces only for the actions each performs", () => {
 		}
 		expect(report.blockers.some((row) => row.id === id)).toBe(false)
 	}
+	expect(report.blockers.some(({ id }) => id === "worker-bundle-boundary")).toBe(false)
+	expect(report.blockers.some(({ id }) => id === "worker-credential-bindings")).toBe(true)
 	const failedProducer = matrix(source, [{ ...evidence, exitCode: 1 }])
 	expect(failedProducer.cases.filter(({ group }) => group === "project")).toMatchObject(
 		report.cases

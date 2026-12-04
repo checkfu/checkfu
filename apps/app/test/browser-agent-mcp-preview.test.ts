@@ -32,6 +32,20 @@ it.skipIf(!required && !chrome)(
 				required: ["found"],
 			},
 		}
+		const invalidSchema = {
+			type: "object" as const,
+			properties: { reference: { $ref: "#/$defs/missing" } },
+		}
+		const invalidInput = {
+			...referenceTool,
+			name: "lookup_missing_input",
+			inputSchema: invalidSchema,
+		}
+		const invalidOutput = {
+			...referenceTool,
+			name: "lookup_missing_output",
+			outputSchema: invalidSchema,
+		}
 		const logs: Array<string> = []
 		const phases: Array<{ readonly phase: string; readonly at: number }> = []
 		const mark = (phase: string) => phases.push({ phase, at: Date.now() })
@@ -161,6 +175,28 @@ it.skipIf(!required && !chrome)(
 							name: referenceTool.name,
 							input_schema: referenceTool.inputSchema,
 							output_schema: referenceTool.outputSchema,
+						})
+						const referenceInput = {
+							...previewInput,
+							vault_id: reference.vault,
+							credential_id: reference.credential,
+						}
+						expect(await (await preview(referenceInput)).json()).toMatchObject({
+							status: "listed",
+							tools: expect.arrayContaining([
+								expect.objectContaining({ name: invalidInput.name }),
+								expect.objectContaining({ name: invalidOutput.name }),
+							]),
+						})
+						expect(
+							await (await preview({ ...referenceInput, tool_name: invalidInput.name })).json(),
+						).toEqual({ status: "schema_unavailable" })
+						expect(
+							await (await preview({ ...referenceInput, tool_name: invalidOutput.name })).json(),
+						).toEqual({
+							status: "schema",
+							name: invalidOutput.name,
+							input_schema: referenceTool.inputSchema,
 						})
 						mark("verify preview access")
 						await withChrome(
@@ -379,7 +415,10 @@ it.skipIf(!required && !chrome)(
 				{
 					staticAccounts,
 					allowPublicMcp: true,
-					alternateCatalog: { token: referenceToken, tools: [referenceTool] },
+					alternateCatalog: {
+						token: referenceToken,
+						tools: [referenceTool, invalidInput, invalidOutput],
+					},
 					readIssue: async (id) =>
 						Number(id) === issue.number ? (await github.readIssue(issue.number)).title : undefined,
 				},
