@@ -235,6 +235,28 @@ describe("automation workflows through native Workers", () => {
 								status: 200,
 								body: { status: "cancelled" },
 							})
+						if (surface === "yaml") {
+							const authored = await client.applyAutomation(
+								workflow("Local step Agent", {
+									start: "agent",
+									nodes: { agent: { type: "agent" } },
+								}),
+								{
+									node: "agent",
+									definition: { name: "Workflow override", model: "gpt-4o-mini" },
+								},
+							)
+							expect(authored.nodeAgentId).toMatch(/^agent_/u)
+							expect(authored.nodeAgentId).not.toBe(agentId)
+							expect(await apiJson(`/v1/automations/${authored.id}`, { signal })).toMatchObject({
+								status: 200,
+								body: {
+									nodes: {
+										agent: { agent: { type: "agent", id: authored.nodeAgentId, version: 1 } },
+									},
+								},
+							})
+						}
 					} finally {
 						await mcp?.close()
 					}

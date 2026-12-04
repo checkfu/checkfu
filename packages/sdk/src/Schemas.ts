@@ -2142,38 +2142,38 @@ const AutomationRepeat = Schema.Struct({
 	exhausted: AutomationTarget,
 })
 
+export const AutomationAgentNode = Schema.Struct({
+	type: Schema.Literal("agent"),
+	agent: Schema.optionalKey(
+		Schema.Struct({
+			type: Schema.Literal("agent"),
+			id: ResourceId,
+			version: PositiveInt,
+		}),
+	),
+	environment_id: Schema.optionalKey(ResourceId),
+	resources: Schema.optionalKey(AutomationSessionInputs.fields.resources),
+	vault_ids: Schema.optionalKey(AutomationSessionInputs.fields.vault_ids),
+	mcp_server_credentials: Schema.optionalKey(AutomationSessionInputs.fields.mcp_server_credentials),
+	machine_credentials: Schema.optionalKey(AutomationSessionInputs.fields.machine_credentials),
+	custom_tools: Schema.optionalKey(AutomationSessionInputs.fields.custom_tools),
+	prompt: Schema.optionalKey(AutomationTemplate),
+	criteria: Schema.optionalKey(AutomationCriteria),
+	timeout: Schema.optionalKey(
+		PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_WORKFLOW_AGENT_TIMEOUT_SECONDS)),
+	),
+	then: Schema.optionalKey(
+		Schema.Struct({
+			done: AutomationTarget,
+			needs_action: AutomationTarget,
+			error: AutomationTarget,
+			not_met: Schema.optionalKey(AutomationTarget),
+		}),
+	),
+})
+
 export const AutomationNode = Schema.Union([
-	Schema.Struct({
-		type: Schema.Literal("agent"),
-		agent: Schema.optionalKey(
-			Schema.Struct({
-				type: Schema.Literal("agent"),
-				id: ResourceId,
-				version: PositiveInt,
-			}),
-		),
-		environment_id: Schema.optionalKey(ResourceId),
-		resources: Schema.optionalKey(AutomationSessionInputs.fields.resources),
-		vault_ids: Schema.optionalKey(AutomationSessionInputs.fields.vault_ids),
-		mcp_server_credentials: Schema.optionalKey(
-			AutomationSessionInputs.fields.mcp_server_credentials,
-		),
-		machine_credentials: Schema.optionalKey(AutomationSessionInputs.fields.machine_credentials),
-		custom_tools: Schema.optionalKey(AutomationSessionInputs.fields.custom_tools),
-		prompt: Schema.optionalKey(AutomationTemplate),
-		criteria: Schema.optionalKey(AutomationCriteria),
-		timeout: Schema.optionalKey(
-			PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_WORKFLOW_AGENT_TIMEOUT_SECONDS)),
-		),
-		then: Schema.optionalKey(
-			Schema.Struct({
-				done: AutomationTarget,
-				needs_action: AutomationTarget,
-				error: AutomationTarget,
-				not_met: Schema.optionalKey(AutomationTarget),
-			}),
-		),
-	}),
+	AutomationAgentNode,
 	AutomationHttpNode,
 	AutomationToolNode,
 	AutomationCodeNode,

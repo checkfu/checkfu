@@ -120,6 +120,125 @@ describe("YAML projects", () => {
 		)
 	})
 
+	it("replays the original workflow agent file pins and applies the new Agent head", async () => {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const lock = path.join(root, "checkfu-lock.json")
+					const workflow = path.join(root, "workflows", "triage.yaml")
+					const reviewer = path.join(root, "agents", "reviewer.yaml")
+					const options = { fileSystem: NodeFileSystem.layer }
+					const apply = ["apply", "--lock-file", lock, workflow]
+					yield* fs.makeDirectory(path.dirname(workflow))
+					yield* fs.makeDirectory(path.dirname(reviewer))
+					yield* fs.writeFileString(reviewer, "name: Reviewer\nmodel: fixture-model\n")
+					yield* fs.writeFileString(
+						path.join(root, "agent.yaml"),
+						"name: Default\nmodel: fixture-model\n",
+					)
+					yield* fs.writeFileString(path.join(root, "environment.yaml"), "name: Cloud\n")
+					yield* fs.writeFileString(
+						workflow,
+						stringify({
+							type: "automation",
+							name: "Triage",
+							agent: "../agent.yaml",
+							environment_id: "../environment.yaml",
+							initial_events: [
+								{ type: "user.message", content: [{ type: "text", text: "Review" }] },
+							],
+							start: "review",
+							nodes: {
+								review: {
+									type: "agent",
+									agent: "../agents/reviewer.yaml",
+									then: { done: "confirm", needs_action: null, error: null },
+								},
+								confirm: { type: "agent", agent: { path: "../agents/reviewer.yaml", version: 1 } },
+							},
+						}),
+					)
+					const preview = plan(yield* cli.run([...apply, "--dry-run"], options))
+					expect(preview.map(({ file, action }) => [file, action])).toContainEqual([
+						"./agents/reviewer.yaml",
+						"create",
+					])
+					expect(preview.at(-1)).toMatchObject({
+						file: "./workflows/triage.yaml",
+						action: "create",
+					})
+					const requests: Array<{ id: string; key: string | null; nodes: unknown }> = []
+					const execute = (loseResponse: boolean) =>
+						cli.run([...apply, "--yes"], {
+							...options,
+							interceptFetch: async (next, request) => {
+								if (
+									request.method !== "POST" ||
+									new URL(request.url).pathname !== "/v1/automations"
+								) {
+									return next(request)
+								}
+								const { nodes } = (await request.clone().json()) as { nodes: unknown }
+								const response = await next(request)
+								expect(response.status).toBe(201)
+								const { id } = (await response.clone().json()) as { id: string }
+								requests.push({ id, key: request.headers.get("idempotency-key"), nodes })
+								if (loseResponse) {
+									throw new Error("lost Automation create response")
+								}
+								return response
+							},
+						})
+					const lost = yield* execute(true)
+					expect(lost.exitCode, lost.stderr).toBe(RETRY_EXIT_CODE)
+					const pending = yield* Schema.decodeEffect(ProjectLockfile)(
+						yield* fs.readFileString(lock),
+					)
+					const reviewerId = pending.resources["./agents/reviewer.yaml"]?.id
+					expect(reviewerId).toBeDefined()
+					const pin = { type: "agent", id: reviewerId, version: 1 }
+					expect(requests[0]).toMatchObject({
+						key: expect.any(String),
+						nodes: { review: { agent: pin }, confirm: { agent: pin } },
+					})
+					expect(pending.pending_creates?.["./workflows/triage.yaml"]).toMatchObject({
+						dependencies: {
+							node_agents: { "./agents/reviewer.yaml": { id: reviewerId, version: 1 } },
+						},
+					})
+					yield* fs.writeFileString(
+						reviewer,
+						"name: Reviewer\nmodel: fixture-model\nsystem: Updated\n",
+					)
+					const replay = plan(yield* execute(false))
+					expect(requests).toHaveLength(2)
+					expect(requests[1]).toEqual(requests[0])
+					const saved = replay.at(-1)
+					expect(saved).toMatchObject({ file: "./workflows/triage.yaml", id: requests[0]?.id })
+					const readback = yield* cli.run([
+						"automations",
+						"retrieve",
+						"--automation-id",
+						saved?.id ?? "",
+					])
+					expect(readback.exitCode, readback.stderr).toBe(0)
+					expect(JSON.parse(readback.stdout)).toMatchObject({
+						nodes: { review: { agent: { ...pin, version: 2 } }, confirm: { agent: pin } },
+					})
+					expect(
+						plan(yield* cli.run([...apply, "--dry-run"], options)).every(
+							({ action }) => action === "unchanged",
+						),
+					).toBe(true)
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		)
+	})
+
 	it("preserves the child and its environment when a retained workflow refers to them", async () => {
 		await Effect.runPromise(
 			Effect.scoped(

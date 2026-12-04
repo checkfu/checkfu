@@ -59,6 +59,9 @@ export const pendingDefinition = (source: ProjectResource, pending: PendingCreat
 		if (pending.kind !== "automation") {
 			return undefined
 		}
+		if (field === "node_agent") {
+			return pending.dependencies.node_agents?.[target]
+		}
 		if (field === "resources" || field === "vault_ids") {
 			const id = pending.dependencies.attachments?.[target]
 			return id === undefined ? undefined : { id }
@@ -389,7 +392,7 @@ const automationRecovery = ({
 	}
 	const replay = { agent: replayAgent }
 	const deferredAgent = deferredReferences.find(({ field }) => field === "agent")
-	if (deferredAgent !== undefined) {
+	if (deferredAgent?.field === "agent") {
 		const authored = source.document["agent"]
 		const reference =
 			typeof authored === "string"
@@ -463,7 +466,8 @@ export const detailedPlan = (plan: ProjectPlan) => [
 						{
 							from: before.get(field),
 							to:
-								(field === "agent" || field === "environment_id") && deferred.has(field)
+								((field === "agent" || field === "environment_id") && deferred.has(field)) ||
+								(field === "nodes" && deferred.has("node_agent"))
 									? source.document[field]
 									: after.get(field),
 						},
