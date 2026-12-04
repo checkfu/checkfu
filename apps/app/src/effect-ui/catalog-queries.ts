@@ -1,7 +1,7 @@
 import { Effect } from "effect"
 import { byteSize, publicationLabel } from "../artifact-view.ts"
 import { makeFiringLabel } from "../automation-labels.ts"
-import { checkfu } from "../api.ts"
+import { apiRequest, catalogPage, checkfu } from "../api.ts"
 import { idCell, lifecycle, ListCatalog, text, updated } from "../pages/Catalog.ts"
 import type { CatalogKind, CatalogRow } from "../pages/Catalog.ts"
 import { collectionError } from "./Collection.ts"
@@ -11,9 +11,28 @@ const pageOf = <Row>(
 	map: (row: Row) => CatalogRow,
 ) => ({ rows: response.data.map(map), next: response.next_page })
 
+const namedPage = (
+	page: string | undefined,
+	includeArchived: boolean,
+	name: string | undefined,
+) => ({
+	...catalogPage(page, includeArchived),
+	...(name === undefined ? {} : { name }),
+})
+
 const direct = {
-	agents: checkfu.agents.list,
-	environments: checkfu.environments.list,
+	agents: (
+		page: string | undefined,
+		signal: AbortSignal,
+		includeArchived: boolean,
+		name?: string,
+	) => apiRequest("agents.list", { query: namedPage(page, includeArchived, name), signal }),
+	environments: (
+		page: string | undefined,
+		signal: AbortSignal,
+		includeArchived: boolean,
+		name?: string,
+	) => apiRequest("environments.list", { query: namedPage(page, includeArchived, name), signal }),
 	automations: checkfu.automations.list,
 	artifacts: checkfu.artifacts.list,
 	vaults: (page?: string, signal?: AbortSignal) => checkfu.vaults.list(page, signal, true),
@@ -26,10 +45,11 @@ export const readCatalogPage = async (
 	signal: AbortSignal,
 	readers = direct,
 	includeArchived = false,
+	name?: string,
 ) => {
 	switch (kind) {
 		case "agents":
-			return pageOf(await readers.agents(page, signal, includeArchived), (agent) => ({
+			return pageOf(await readers.agents(page, signal, includeArchived, name), (agent) => ({
 				id: agent.id,
 				name: agent.name,
 				cells: [
@@ -41,16 +61,19 @@ export const readCatalogPage = async (
 				],
 			}))
 		case "environments":
-			return pageOf(await readers.environments(page, signal, includeArchived), (environment) => ({
-				id: environment.id,
-				name: environment.name,
-				cells: [
-					idCell(environment.id),
-					text(environment.config.networking.type),
-					lifecycle(environment.archived_at),
-					updated(environment.updated_at),
-				],
-			}))
+			return pageOf(
+				await readers.environments(page, signal, includeArchived, name),
+				(environment) => ({
+					id: environment.id,
+					name: environment.name,
+					cells: [
+						idCell(environment.id),
+						text(environment.config.networking.type),
+						lifecycle(environment.archived_at),
+						updated(environment.updated_at),
+					],
+				}),
+			)
 		case "vaults":
 			return pageOf(await readers.vaults(page, signal), (vault) => ({
 				id: vault.id,
@@ -119,9 +142,10 @@ export const readCatalogPage = async (
 }
 
 export const catalogQueries = (readers = direct) =>
-	ListCatalog.toLayer(({ kind, page, include_archived }) =>
+	ListCatalog.toLayer(({ kind, page, include_archived, name }) =>
 		Effect.tryPromise({
-			try: (signal) => readCatalogPage(kind, page, signal, readers, include_archived === "true"),
+			try: (signal) =>
+				readCatalogPage(kind, page, signal, readers, include_archived === "true", name),
 			catch: collectionError,
 		}),
 	)

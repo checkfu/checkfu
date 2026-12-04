@@ -11,7 +11,7 @@ const artifactSetupSearch = {
 export type ArtifactSetupSearch = Schema.Struct<typeof artifactSetupSearch>["Type"]
 export const automationMountSearch = { ...artifactSetupSearch, file: optionalTextKey }
 const page = optionalText
-const catalogSearch = { page, include_archived: optionalTextKey }
+const catalogSearch = { page, include_archived: optionalTextKey, name: optionalTextKey }
 const runHistorySearch = { runs: optionalTextKey, page: optionalTextKey }
 export const SessionHistorySearch = Schema.Struct({
 	page,

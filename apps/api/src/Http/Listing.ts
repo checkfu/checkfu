@@ -1,6 +1,6 @@
 import * as Model from "@alchemy.run/domain/Model"
 import * as Query from "@alchemy.run/domain/Query"
-import { ListingEntry, listingCursor } from "@checkfu/domain/Listing/ListingStore"
+import { ListingEntry, listingCursor, listingSearchKey } from "@checkfu/domain/Listing/ListingStore"
 import type { ListingFilter, ListingKind, ListingOrder } from "@checkfu/domain/Listing/ListingStore"
 import { ListResources } from "@checkfu/domain/Listing/ListResources.query"
 import { ListCredentials } from "@checkfu/domain/Vault/ListCredentials.query"
@@ -27,6 +27,7 @@ export interface ListQuery {
 	readonly created_from?: number
 	readonly created_through?: number
 	readonly agent_version?: ListingFilter["agent_version"]
+	readonly name_contains?: string
 	readonly title_contains?: string
 	readonly filename_contains?: string
 	readonly deployment_id?: ListingFilter["deployment_id"]
@@ -35,6 +36,11 @@ export interface ListQuery {
 	readonly requires_action?: boolean
 	readonly trigger_type?: ListingFilter["trigger_type"]
 	readonly has_error?: ListingFilter["has_error"]
+}
+
+export const byResourceName = (query: ListQuery & { readonly name?: string }): ListQuery => {
+	const name = listingSearchKey(query.name ?? "")
+	return name === "" ? query : { ...query, name_contains: name }
 }
 
 export const creationTimeRange = (query: {
@@ -201,7 +207,7 @@ export const hydratePage = <Entry, A extends object, E, R>(
 
 const scanListingPage = <A extends object, E, R>(
 	page: Query.Page<ListingEntry>,
-	input: Pick<ListQuery, "include_archived" | "agent_id">,
+	input: Pick<ListQuery, "include_archived" | "agent_id" | "name_contains">,
 	retrieve: (id: string) => Effect.Effect<A, E, R>,
 	ownedBy: OwnedBy = ownedByAgent,
 	include?: (resource: A) => boolean,
@@ -216,6 +222,10 @@ const scanListingPage = <A extends object, E, R>(
 						resource === null ||
 						(!includeArchived && "archived_at" in resource && resource.archived_at !== null) ||
 						(input.agent_id !== undefined && !ownedBy(resource, input.agent_id)) ||
+						(input.name_contains !== undefined &&
+							(!Predicate.hasProperty(resource, "name") ||
+								typeof resource.name !== "string" ||
+								!listingSearchKey(resource.name).includes(input.name_contains))) ||
 						include?.(resource) === false
 					) {
 						return null
@@ -256,6 +266,7 @@ const listWith = <RP>(pageOf: PageOf<RP>, ownedBy: OwnedBy = ownedByAgent) => {
 					agent_id: input.agent_id ?? null,
 					order: input.order ?? "asc",
 					...(input.agent_version === undefined ? {} : { agent_version: input.agent_version }),
+					...(input.name_contains === undefined ? {} : { name_contains: input.name_contains }),
 					...(input.title_contains === undefined ? {} : { title_contains: input.title_contains }),
 					...(input.filename_contains === undefined
 						? {}

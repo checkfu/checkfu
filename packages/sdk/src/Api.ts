@@ -2931,7 +2931,15 @@ const Agents = HttpApiGroup.make("agents")
 	)
 	.add(
 		HttpApiEndpoint.get("list", "/v1/agents", {
-			query: resourceListQuery,
+			query: {
+				...resourceListQuery,
+				name: Schema.optionalKey(
+					AgentName.annotate({
+						description:
+							"Match a literal part of the agent name, ignoring case and surrounding whitespace.",
+					}),
+				),
+			},
 			success: ListAgentsResponse,
 			error: HandlerErrors,
 		})
@@ -3067,7 +3075,15 @@ const Environments = HttpApiGroup.make("environments")
 	)
 	.add(
 		HttpApiEndpoint.get("list", "/v1/environments", {
-			query: resourceListQuery,
+			query: {
+				...resourceListQuery,
+				name: Schema.optionalKey(
+					EnvironmentName.annotate({
+						description:
+							"Match a literal part of the environment name, ignoring case and surrounding whitespace.",
+					}),
+				),
+			},
 			success: ListEnvironmentsResponse,
 			error: HandlerErrors,
 		})
