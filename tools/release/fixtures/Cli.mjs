@@ -326,6 +326,10 @@ assert.deepEqual(selected.runtime, {
 	generation: 1,
 })
 assert.equal((await run(["sessions", "retrieve", ...sessionId])).agent.version, 2)
+assert.equal(
+	(await run(["sessions", "update", ...sessionId, "--title", "Installed CLI"])).title,
+	"Installed CLI",
+)
 await listed(["sessions", "list"], session.id)
 const resources = (await run(["sessions:resources", "list", ...sessionId])).data
 assert.equal(resources.length, 3)
