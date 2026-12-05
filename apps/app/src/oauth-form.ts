@@ -9,16 +9,22 @@ export const readOAuthForm = async (request: Request): Promise<URLSearchParams |
 	const decoder = new TextDecoder("utf-8", { fatal: true })
 	let size = 0
 	let text = ""
-	for (;;) {
-		const part = await reader.read()
-		if (part.done) {
-			return new URLSearchParams(text + decoder.decode())
+	try {
+		for (;;) {
+			const part = await reader.read()
+			if (part.done) {
+				return new URLSearchParams(text + decoder.decode())
+			}
+			size += part.value.byteLength
+			if (size > 196_608) {
+				return undefined
+			}
+			text += decoder.decode(part.value, { stream: true })
 		}
-		size += part.value.byteLength
-		if (size > 196_608) {
-			await reader.cancel()
-			return undefined
-		}
-		text += decoder.decode(part.value, { stream: true })
+	} catch {
+		return undefined
+	} finally {
+		void reader.cancel().catch(() => undefined)
+		reader.releaseLock()
 	}
 }
