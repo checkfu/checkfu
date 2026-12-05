@@ -53,7 +53,7 @@ const styles = stylex.create({
 		alignItems: "start",
 		gridTemplateColumns: {
 			default: "minmax(0, 1fr)",
-			"@media (min-width: 61rem)": "minmax(0, 1fr) minmax(15rem, 0.65fr)",
+			"@media (min-width: 90rem)": "minmax(0, 1fr) 18rem",
 		},
 	},
 	panel: {
