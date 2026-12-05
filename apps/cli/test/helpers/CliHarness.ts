@@ -256,6 +256,7 @@ export const makeTestServer = (
 						}),
 					interrupt: effective.interrupt,
 					discardWorkspace: () => Effect.void,
+					eraseSession: () => Effect.void,
 					storeRepositoryToken: () => Effect.void,
 				}
 			}),

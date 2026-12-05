@@ -219,6 +219,7 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 	["models.list", "GET", "/v1/models", 0, ["harness", "page", "limit", "search"]],
 	["sessions.archive", "POST", "/v1/sessions/{session_id}/archive", 0],
 	["sessions.create", "POST", "/v1/sessions", 26],
+	["sessions.delete", "DELETE", "/v1/sessions/{session_id}", 0],
 	[
 		"sessions.list",
 		"GET",

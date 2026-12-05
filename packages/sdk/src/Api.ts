@@ -1268,6 +1268,12 @@ export const EnvironmentDeleted = Schema.Struct({
 })
 export type EnvironmentDeleted = typeof EnvironmentDeleted.Type
 
+export const SessionDeleted = Schema.Struct({
+	id: Schema.String,
+	type: Schema.Literal("session_deleted"),
+})
+export type SessionDeleted = typeof SessionDeleted.Type
+
 export const CreateVaultBody = Schema.Struct({
 	display_name: VaultDisplayName.annotate({ description: "Human-readable vault name" }),
 	metadata: Schema.optionalKey(
@@ -3394,6 +3400,24 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-checkfu-endpoint": { group: "sessions", endpoint: "archive" },
 				"x-checkfu-mcp": { name: "sessions_archiveSession" },
 				"x-checkfu-idempotent": true,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.delete("delete", "/v1/sessions/:session_id", {
+			params: sessionParams,
+			success: SessionDeleted,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Delete a session")
+			.annotate(
+				OpenApi.Description,
+				"Delete a session and its event history. A running turn is stopped first. The session's ID is never reused, and reading or deleting it afterwards returns 404. Files the session saved as outputs are kept; delete them through the files API.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions",
+				"x-forge-method-name": "delete",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "delete" },
+				"x-checkfu-mcp": { name: "sessions_deleteSession" },
 			}),
 	)
 	.add(

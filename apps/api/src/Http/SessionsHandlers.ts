@@ -34,6 +34,7 @@ import { OpenAutomationSession } from "@checkfu/domain/Automation/OpenAutomation
 import { OpenAutomationSessionDecision } from "@checkfu/domain/Automation/OpenAutomationSession.decision"
 import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
 import { ArchiveSession } from "@checkfu/domain/Session/ArchiveSession.command"
+import { DeleteSession } from "@checkfu/domain/Session/DeleteSession.rewrite"
 import {
 	encodeInitialMessages,
 	initialMessagesBytes,
@@ -159,6 +160,7 @@ import {
 	reusedKey,
 	verifyIdempotencyClaim,
 	archiveAndRead,
+	bestEffortAfterCommit,
 	commitForStream,
 	createIdentity,
 	currentRequestId,
@@ -168,6 +170,7 @@ import {
 	idempotentId,
 	orCommitted,
 	retryAfterCommit,
+	RetryHint,
 	present,
 	randomId,
 	readExisting,
@@ -210,6 +213,12 @@ export const SessionReadWaitTimeout = Context.Reference<Duration.Input>(
 )
 
 const notReadable = (id: string) => retryAfterCommit(`Session ${id} is not readable yet.`)
+
+const deleteUnfinished = (id: string, step: string) =>
+	Effect.flatMap(RetryHint, (hint) => {
+		hint.retry = true
+		return reject(503, `Session ${id} was archived but ${step}. Retry the delete to finish it.`)
+	})
 
 const SSE_KEEPALIVE_FRAME = ": keepalive\n\n"
 const reusedEventId = reject(409, "Event id was already used for a different event.")
@@ -1219,6 +1228,51 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						orCommitted(notReadable(params.session_id)),
 					)
 					return serializeSession(result, agent)
+				}).pipe(handled),
+			)
+			.handle("delete", ({ params }) =>
+				Effect.gen(function* () {
+					const id = params.session_id
+					if (!sessionWasAdmitted(yield* sessions.get(id))) {
+						return yield* reject(404, `Session ${id} not found.`)
+					}
+					const archived = yield* sessions.send(new ArchiveSession({ session_id: id }))
+					const stopped = archived.events.find(
+						(event) => event._tag === "session.status_terminated",
+					)
+					if (stopped !== undefined && stopped.running_turn !== null) {
+						yield* harness
+							.interrupt({
+								session_id: id,
+								turn: stopped.running_turn,
+								...(stopped.runtime === undefined ? {} : { runtime: stopped.runtime }),
+							})
+							.pipe(
+								Effect.catchTag("HarnessUnavailable", () =>
+									deleteUnfinished(id, "its running turn could not be stopped"),
+								),
+							)
+					}
+					const view = Option.getOrNull(
+						yield* sessionViews
+							.get(Session.ref(id), { atLeast: archived })
+							.pipe(orCommitted(Effect.succeedNone)),
+					)
+					if (view === null) {
+						return yield* deleteUnfinished(id, "its runtime could not be read")
+					}
+					yield* harness
+						.eraseSession({ session_id: id, generation: view.runtime?.generation ?? 0 })
+						.pipe(
+							Effect.catchTag("HarnessUnavailable", () =>
+								deleteUnfinished(id, "its runtime could not be erased"),
+							),
+						)
+					const receipt = yield* Effect.orDie(
+						sessions.rewrite(id, new DeleteSession(), { rewriteId: "session-delete" }),
+					)
+					yield* sessions.rewritten(receipt).pipe(bestEffortAfterCommit)
+					return { id, type: "session_deleted" as const }
 				}).pipe(handled),
 			)
 			.handle("getOutputs", ({ params }) =>

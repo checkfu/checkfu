@@ -227,6 +227,7 @@ describe("PiProviderRuntime", () => {
 								closeUnsubmittedTurn: () => Effect.succeed(false),
 								runTurn: () => Effect.die(new Error("plan only")),
 								abortTurn: () => Effect.succeed(false),
+								eraseConversation: () => Effect.void,
 								prepareWorkspace: (_sessionId, _token, _repositories, _hosts, config) =>
 									Effect.succeed({
 										ok: true,

@@ -17,6 +17,7 @@ export default AlternateHarnessWorker.make(
 			runTurn: unavailable,
 			recoverTurn: unavailable,
 			abortTurn: unavailable,
+			eraseConversation: unavailable,
 			closeUnsubmittedTurn: unavailable,
 			pauseUsage: unavailable,
 			answerCall: unavailable,

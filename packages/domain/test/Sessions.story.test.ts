@@ -107,6 +107,7 @@ import type { ToolCall } from "../src/Session/SessionTypes.ts"
 import { SessionTurnCompletion, sessionTurnKey } from "../src/Session/SessionTurnCompletion.view.ts"
 import { PauseTurn, TurnAwaiting, TurnContinued } from "../src/Session/PauseTurn.command.ts"
 import { SessionView } from "../src/Session/SessionView.view.ts"
+import { DeleteSession } from "../src/Session/DeleteSession.rewrite.ts"
 import { SessionUpdated, UpdateSession } from "../src/Session/UpdateSession.command.ts"
 import { VaultId } from "../src/Vault/Vault.id.ts"
 import { StaleTurn } from "../src/Session/StaleTurn.rejection.ts"
@@ -156,6 +157,7 @@ const HarnessNoopLayer = Harness.toLayer(
 	Effect.succeed({
 		interrupt: () => Effect.void,
 		discardWorkspace: () => Effect.void,
+		eraseSession: () => Effect.void,
 		storeRepositoryToken: () => Effect.void,
 		runTurn: () =>
 			Effect.succeed({
@@ -1111,6 +1113,42 @@ describe("Sessions", () => {
 		)
 	})
 
+	it.effect("keeps only a tombstone after a deleted session's history is rewritten", () => {
+		const session = Session.ref("sess_deleted")
+		return story(
+			Story.given(
+				session,
+				createdEvent,
+				new UserMessage({ content: messageContent("Hi") }),
+				new SessionStatusRunning({ turn: 1 }),
+				new SessionStatusTerminated({ running_turn: 1, event_ids: "[]" }),
+				new SessionArchived(),
+			),
+			Story.rewrite(session, new DeleteSession()),
+			Story.state(session, { _tag: "Deleted" }),
+			Story.view(SessionView, session, Story.none),
+			Story.view(TurnInput, session, Story.none),
+			Story.rewrite(session, new DeleteSession()),
+			Story.state(session, { _tag: "Deleted" }),
+			Story.when(
+				new CreateSession({
+					session_id: session.id,
+					agent_id: "agent_001",
+					agent_version: 1,
+					environment_id: "env_001",
+					title: null,
+				}),
+			),
+			Story.rejected(new SessionAlreadyExists({ session_id: session.id })),
+			Story.when(new SendUserMessage({ session_id: session.id, content: messageContent("Again") })),
+			Story.rejected(new SessionNotFound({ session_id: session.id })),
+			Story.when(new ArchiveSession({ session_id: session.id })),
+			Story.rejected(new SessionNotFound({ session_id: session.id })),
+			Story.when(new FenceSessionAdmission({ session_id: session.id })),
+			Story.state(session, { _tag: "Deleted" }),
+		)
+	})
+
 	it.effect(
 		"records the first fingerprint claimed under a command id, replays it for every later claim, and claims on an ended session",
 		() => {
@@ -1983,6 +2021,7 @@ describe("Sessions", () => {
 										Effect.succeed({
 											interrupt: () => Effect.void,
 											discardWorkspace: () => Effect.void,
+											eraseSession: () => Effect.void,
 											storeRepositoryToken: () => Effect.void,
 											runTurn: () => {
 												if (mode === "synchronous throw") {
@@ -3304,6 +3343,7 @@ describe("Sessions", () => {
 									Effect.succeed({
 										interrupt: () => Effect.void,
 										discardWorkspace: () => Effect.void,
+										eraseSession: () => Effect.void,
 										storeRepositoryToken: () => Effect.void,
 										runTurn: () => Effect.die("Harness.runTurn must not be called"),
 									}),
@@ -3385,6 +3425,7 @@ describe("Sessions", () => {
 									Effect.succeed({
 										interrupt: () => Effect.void,
 										discardWorkspace: () => Effect.void,
+										eraseSession: () => Effect.void,
 										storeRepositoryToken: () => Effect.void,
 										runTurn: () => Effect.die("Harness.runTurn must not be called"),
 									}),
@@ -3859,6 +3900,7 @@ describe("Sessions", () => {
 									Effect.succeed({
 										interrupt: () => Effect.void,
 										discardWorkspace: () => Effect.void,
+										eraseSession: () => Effect.void,
 										storeRepositoryToken: () => Effect.void,
 										runTurn: () => {
 											callCount += 1

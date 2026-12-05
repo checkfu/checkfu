@@ -112,6 +112,7 @@ const harnessOf =
 				const isStopped = (turn: number) => Deferred.isDoneUnsafe(stopOf(turn))
 				return {
 					discardWorkspace: () => Effect.void,
+					eraseSession: () => Effect.void,
 					storeRepositoryToken: () => Effect.void,
 					interrupt: ({
 						turn,

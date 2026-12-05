@@ -7,7 +7,6 @@ import type {
 import { checkCatalogProviderCredentials } from "./PiCatalog.ts"
 import type { PiDurableBackend, SqliteTurnFence } from "@checkfu/harnesses/pi"
 import { makePiHarnessBackend as makeBackend, makePiSession } from "@checkfu/harnesses/pi"
-import type { HarnessSession } from "@checkfu/harnesses"
 import type { PiHarness } from "agents/harness/pi"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -15,6 +14,8 @@ import { ApiWorker, bindApiAs } from "../Api.ts"
 import { Connection } from "../Connection/Connection.do.ts"
 import { makeProviderCredentialClient } from "../Connection/ProviderCredentialClient.ts"
 import { PROVIDER_CREDENTIAL_REGISTRY } from "../Connection/ProviderCredentialRegistry.ts"
+import { eraseObjectStorage } from "../Harness/ErasableSession.ts"
+import type { ErasableHarnessSession } from "../Harness/ErasableSession.ts"
 import { recordHarnessUsage } from "../Harness/HarnessUsage.ts"
 import { placedStub, placement } from "../Placement.ts"
 import { SessionWorkspace } from "../Workspace/SessionWorkspace.do.ts"
@@ -49,7 +50,9 @@ export const makePiHarnessBackend = (
 	)
 }
 
-export class PiSession extends Cloudflare.DurableObject<PiSession, HarnessSession>()("PiSession") {}
+export class PiSession extends Cloudflare.DurableObject<PiSession, ErasableHarnessSession>()(
+	"PiSession",
+) {}
 
 export const PiSessionLive = PiSession.make(
 	Effect.gen(function* () {
@@ -70,7 +73,7 @@ export const PiSessionLive = PiSession.make(
 		return yield* Effect.succeed(
 			Effect.gen(function* () {
 				const run = Effect.runPromiseWith(yield* Effect.context<never>())
-				return yield* makePiSession({
+				const session = yield* makePiSession({
 					state: raw,
 					providers,
 					scriptOutput: SCRIPT_OUTPUT,
@@ -127,6 +130,7 @@ export const PiSessionLive = PiSession.make(
 						)(sessionId, admittedTurn, agentTools)
 					},
 				})
+				return { ...session, eraseConversation: () => eraseObjectStorage(raw) }
 			}),
 		)
 	}),

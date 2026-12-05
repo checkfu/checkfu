@@ -164,3 +164,13 @@ checkfu sessions archive --session-id "$SESSION_ID"
 	Archiving discards `/workspace`, the Linux machine, and any stored repository tokens. Push or save
 	what you need first.
 </Warning>
+
+## Delete
+
+Deleting a Session archives it, erases its event history and the agent runtime's copy of the conversation, and removes it from lists. Reads and further deletes of its ID then return 404, and the ID is never reused. Files the Session saved as outputs are separate resources and are kept; delete them with `checkfu files delete`.
+
+```sh
+checkfu sessions delete --session-id "$SESSION_ID"
+```
+
+A delete that cannot reach the agent runtime returns 503 with `x-should-retry: true` and leaves the Session archived. Send the same delete again to finish it.

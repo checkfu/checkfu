@@ -5043,6 +5043,38 @@ const sessionsCreateCommand = CommandMake(
 	]),
 )
 
+const sessionsDeleteCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions delete",
+	apiGroup: "sessions",
+	apiEndpoint: "delete",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const sessionsDeleteCommand = CommandMake(
+	"delete",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsDeleteCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Delete a session and its event history. A running turn is stopped first. The session's ID is never reused, and reading or deleting it afterwards returns 404. Files the session saved as outputs are kept; delete them through the files API.",
+	),
+)
+
 const sessionsListCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "sessions list",
 	apiGroup: "sessions",
@@ -7495,6 +7527,7 @@ export const buildGeneratedResourceCommands = <
 			CommandWithSubcommands([
 				sessionsArchiveCommand,
 				sessionsCreateCommand,
+				sessionsDeleteCommand,
 				sessionsListCommand,
 				sessionsRetrieveCommand,
 				sessionsSelectRuntimeCommand,

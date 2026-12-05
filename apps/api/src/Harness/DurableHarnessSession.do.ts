@@ -5,7 +5,6 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
 import { makeAlternateSession } from "@checkfu/harnesses"
-import type { HarnessSession } from "@checkfu/harnesses"
 import { makeNativeContainer } from "@checkfu/harnesses/native-container"
 import { ApiWorker, bindApiAs } from "../Api.ts"
 import { Connection } from "../Connection/Connection.do.ts"
@@ -24,9 +23,11 @@ import {
 	workspaceScriptLoader,
 } from "./SessionHostPorts.ts"
 import { customHarnessRegistration } from "./CustomHarnessDeployment.ts"
+import { eraseObjectStorage } from "./ErasableSession.ts"
+import type { ErasableHarnessSession } from "./ErasableSession.ts"
 import { NativeHarnessMachine } from "./Native/NativeContainer.ts"
 
-export type DurableHarnessSessionShape = HarnessSession
+export type DurableHarnessSessionShape = ErasableHarnessSession
 
 export class DurableHarnessSession extends Cloudflare.DurableObject<
 	DurableHarnessSession,
@@ -92,6 +93,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 				})
 				return {
 					...runtime,
+					eraseConversation: () => eraseObjectStorage(raw),
 					fetch: Effect.gen(function* () {
 						const request = yield* HttpServerRequest.toWeb(
 							yield* HttpServerRequest.HttpServerRequest,

@@ -26,6 +26,7 @@ const runtime = (overrides: Partial<HarnessTurnWorker>): HarnessTurnWorker => ({
 	closeUnsubmittedTurn: disconnected,
 	pauseUsage: disconnected,
 	answerCall: disconnected,
+	eraseConversation: disconnected,
 	...overrides,
 })
 
@@ -115,3 +116,22 @@ it.effect("refuses dual ownership when both Workers return a receipt", () =>
 		expect(error.cause).toBe("Two runtimes own the same Session turn.")
 	}),
 )
+
+it("erases a conversation on both runtimes and fails when either cannot be reached", async () => {
+	const piErase = vi.fn(() => Effect.void)
+	const alternateErase = vi.fn(() => Effect.void)
+	const executor = makeTurnExecutor(
+		runtime({ eraseConversation: piErase }),
+		runtime({ eraseConversation: alternateErase }),
+	)
+	await Effect.runPromise(executor.eraseConversation("session"))
+	expect(piErase).toHaveBeenCalledExactlyOnceWith("session")
+	expect(alternateErase).toHaveBeenCalledExactlyOnceWith("session")
+
+	const halfReachable = makeTurnExecutor(
+		runtime({ eraseConversation: () => Effect.void }),
+		runtime({}),
+	)
+	const failed = await Effect.runPromise(Effect.flip(halfReachable.eraseConversation("session")))
+	expect(failed._tag).toBe("HarnessCallFailed")
+})

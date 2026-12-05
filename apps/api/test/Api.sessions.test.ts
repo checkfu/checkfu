@@ -5484,3 +5484,131 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 		}
 	})
 })
+
+describe("Session delete", () => {
+	it("erases every runtime generation and the event history, and keeps the ID taken", async () => {
+		const { layer, closeAll, erasedConversations, unreachable } = makePiDurableTestLayer(
+			async (model) => makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const kept = yield* createIdleSession(apiFetch)
+					const deleted = yield* createIdleSession(apiFetch)
+					const call = (method: string, path: string, body?: unknown) =>
+						sendRequest(apiFetch, {
+							method,
+							path,
+							headers: AUTH_HEADERS,
+							...(body === undefined ? {} : { body }),
+						})
+					const path = `/v1/sessions/${deleted.id}`
+					yield* sendAndSettle(apiFetch, deleted.id, ["Hello"], 1)
+					expect(
+						(yield* call("POST", `${path}/runtime`, { harness: "pi", model: "gpt-4o-mini" }))
+							.status,
+					).toBe(200)
+					yield* sendAndSettle(apiFetch, deleted.id, ["Again"], 2)
+
+					unreachable.add(conversationName(deleted.id, 1))
+					const unfinished = yield* call("DELETE", path)
+					expect(unfinished.status).toBe(503)
+					expect(unfinished.headers.get("x-should-retry")).toBe("true")
+					const archived = yield* call("GET", path)
+					expect(archived.status).toBe(200)
+					expect(
+						((yield* Effect.promise(() => archived.json())) as { archived_at: string | null })
+							.archived_at,
+					).not.toBeNull()
+
+					unreachable.delete(conversationName(deleted.id, 1))
+					const removed = yield* call("DELETE", path)
+					expect(removed.status).toBe(200)
+					expect(yield* Effect.promise(() => removed.json())).toEqual({
+						id: deleted.id,
+						type: "session_deleted",
+					})
+					expect(new Set(erasedConversations)).toEqual(
+						new Set([deleted.id, conversationName(deleted.id, 1)]),
+					)
+
+					for (const suffix of ["", "/events", "/outputs", "/resources"]) {
+						expect((yield* call("GET", path + suffix)).status, suffix || "session").toBe(404)
+					}
+					expect((yield* call("DELETE", path)).status).toBe(404)
+					expect((yield* call("POST", `${path}/archive`)).status).toBe(404)
+					expect(
+						(yield* call("POST", `${path}/events`, {
+							events: [{ type: "user.message", content: messageContent("Back?") }],
+						})).status,
+					).toBe(404)
+					expect((yield* (yield* Session).get(SessionId.make(deleted.id)))._tag).toBe("Deleted")
+					const history = yield* (yield* SessionView).list(
+						Session.ref(SessionId.make(deleted.id)),
+						{
+							take: 10,
+						},
+					)
+					expect(history.entries).toEqual([])
+
+					for (const includeArchived of [false, true]) {
+						const listed = yield* call("GET", `/v1/sessions?include_archived=${includeArchived}`)
+						const ids = (
+							(yield* Effect.promise(() => listed.json())) as {
+								readonly data: ReadonlyArray<{ readonly id: string }>
+							}
+						).data.map(({ id }) => id)
+						expect(ids).toEqual([kept.id])
+					}
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	it("stops a running turn before erasing the session", async () => {
+		const modelRelease = Promise.withResolvers<void>()
+		const { layer, closeAll, erasedConversations } = makePiDurableTestLayer(
+			async (model, _context, signal) => {
+				await Promise.race([
+					modelRelease.promise,
+					new Promise<void>((resolve) => {
+						signal?.addEventListener("abort", () => resolve())
+					}),
+				])
+				return makeAssistantReply(model, null, "late", 1, 1)
+			},
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(apiFetch)
+					const path = `/v1/sessions/${session.id}`
+					const sent = yield* sendRequest(apiFetch, {
+						method: "POST",
+						path: `${path}/events`,
+						headers: AUTH_HEADERS,
+						body: { events: [{ type: "user.message", content: messageContent("Work") }] },
+					})
+					expect(sent.status).toBe(200)
+					yield* waitForSession(apiFetch, session.id, (head) => head.status === "running")
+					const removed = yield* sendRequest(apiFetch, {
+						method: "DELETE",
+						path,
+						headers: AUTH_HEADERS,
+					})
+					expect(removed.status).toBe(200)
+					expect(erasedConversations).toEqual([session.id])
+					const read = yield* sendRequest(apiFetch, { method: "GET", path, headers: AUTH_HEADERS })
+					expect(read.status).toBe(404)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			modelRelease.resolve()
+			await closeAll()
+		}
+	})
+})

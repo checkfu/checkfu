@@ -29,6 +29,7 @@ const HarnessStubLayer = Harness.toLayer(
 	Effect.succeed({
 		interrupt: () => Effect.void,
 		discardWorkspace: () => Effect.void,
+		eraseSession: () => Effect.void,
 		storeRepositoryToken: () => Effect.void,
 		runTurn: () =>
 			Effect.succeed({
