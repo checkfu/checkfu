@@ -24,6 +24,12 @@ export const scriptPaths = [
 	["refused", "When the guard refuses", "End workflow"],
 ] as const
 
+export const httpPaths = [
+	["out", "On success", "End workflow"],
+	["error", "On request error", "Fail run"],
+	["refused", "When the guard refuses", "End workflow"],
+] as const
+
 type WaitNode = Extract<typeof AutomationNode.Encoded, { type: "wait" }>
 
 export const waitExitLabel = (node: WaitNode, exit: "out" | "timed_out") =>
@@ -427,6 +433,27 @@ function selectedStep<M>(
 				h.summary.children("Script source"),
 				h.pre.attrs(sx(styles.detail)).children(node.script),
 			),
+			details,
+		)
+	}
+	if (node?.type === "http") {
+		return panel.children(
+			heading,
+			DescriptionList(h, [
+				...Description(h, "Request", [
+					h.code.attrs(sx(styles.detail)).children(node.method, " ", node.url),
+				]),
+				...Description(h, "Authentication", [
+					node.credential === undefined ? "None" : "Vault credential",
+				]),
+				...(node.guard === undefined ? [] : Description(h, "Decision guard", [node.guard.ask])),
+				...httpPaths.flatMap(([exit, label, endLabel]) => {
+					const target = node.then[exit]
+					return target === undefined
+						? []
+						: Description(h, label, [target === null ? endLabel : destination(target)])
+				}),
+			]),
 			details,
 		)
 	}

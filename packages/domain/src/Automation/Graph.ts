@@ -543,6 +543,9 @@ const PRIVATE_HTTP_HEADERS = new Set([
 	"x-checkfu-credential",
 ])
 
+export const isReservedWorkflowHttpHeader = (name: string): boolean =>
+	PRIVATE_HTTP_HEADERS.has(name.toLowerCase())
+
 const httpProblems = (id: string, node: AutomationNode | ActionNode): ReadonlyArray<string> => {
 	if (node.type !== "http") {
 		return []

@@ -4,6 +4,7 @@ import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import type { JsonAutomation } from "@checkfu/sdk/client"
 import {
 	AutomationComparison,
+	AutomationHttpMethod,
 	AutomationGraph as AutomationGraphCodec,
 	AutomationNode as AutomationNodeCodec,
 	AutomationNodeId,
@@ -46,6 +47,7 @@ import {
 	mapTargets,
 	forwardDestinations,
 	revealWorkflowCard,
+	httpPaths,
 	scriptPaths,
 	waitExitLabel,
 } from "./AutomationWorkflowMap.ts"
@@ -84,6 +86,14 @@ import {
 } from "./WorkflowInsertion.ts"
 import { automationTrace } from "./AutomationWorkflowTrace.ts"
 import { workflowRecipeIds, workflowRecipes } from "./AutomationWorkflowRecipes.ts"
+import {
+	HttpHeadersInput,
+	HttpUrlInput,
+	allowsHttpBody,
+	httpUrlProblem,
+	parseHttpHeaders,
+	workflowHttpFields,
+} from "./WorkflowHttpEditor.ts"
 
 const styles = stylex.create({
 	stack: { display: "flex", flexDirection: "column", gap: space.md },
@@ -175,6 +185,10 @@ const RemovalReview = Schema.Struct({
 	target: RemovalTarget,
 	problem: Schema.NullOr(Schema.String),
 })
+const HttpDraft = Schema.Struct({
+	headers: Schema.optionalKey(Schema.String),
+	body: Schema.optionalKey(Schema.String),
+})
 const Message = UiSchema.TaggedEnum({
 	Close: {},
 	KeepEditing: {},
@@ -193,6 +207,9 @@ const Message = UiSchema.TaggedEnum({
 	FocusStepTimeout: { id: Schema.String },
 	ScriptSource: { id: Schema.String, value: Schema.String },
 	FocusScriptSource: { id: Schema.String },
+	HttpHeaders: { id: Schema.String, text: Schema.String },
+	HttpMethod: { id: Schema.String, method: AutomationHttpMethod },
+	FocusHttp: { id: Schema.String, field: Schema.Literals(["url", "headers"]) },
 	WaitMode: { id: Schema.String, mode: Schema.Literals(["delay", "signal"]) },
 	WaitSignal: { id: Schema.String, value: Schema.String },
 	FocusWaitSignal: { id: Schema.String },
@@ -251,6 +268,22 @@ const invalidDecisionConfidence = (graph: Graph, drafts: Readonly<Record<string,
 			decisionConfidence(node.question.type, drafts[id] ?? "") === undefined
 		)
 	})
+
+function invalidHttpStep(graph: Graph, drafts: Readonly<Record<string, typeof HttpDraft.Type>>) {
+	for (const [id, node] of Object.entries(graph.nodes)) {
+		if (node.type !== "http") {
+			continue
+		}
+		if (httpUrlProblem(node.url) !== undefined) {
+			return { id, field: "url" } as const
+		}
+		const draft = drafts[id]?.headers
+		if (draft !== undefined && parseHttpHeaders(draft).problem !== undefined) {
+			return { id, field: "headers" } as const
+		}
+	}
+	return undefined
+}
 
 function stepTimeoutLimit(node: TimedStep) {
 	switch (node.type) {
@@ -1378,6 +1411,7 @@ const AutomationWorkflow = Html.component({
 		invalidTimeouts: Schema.Record(Schema.String, Schema.String),
 		invalidWaitSignals: Schema.Record(Schema.String, Schema.String),
 		invalidScripts: Schema.Record(Schema.String, Schema.String),
+		httpDrafts: Schema.Record(Schema.String, HttpDraft),
 		decisionConfidenceDrafts: Schema.Record(Schema.String, Schema.String),
 		criterionDrafts: Schema.Record(Schema.String, CriterionDraft),
 		stepInsertKind: WorkflowStepKind,
@@ -1421,6 +1455,7 @@ const AutomationWorkflow = Html.component({
 				invalidTimeouts: {},
 				invalidWaitSignals: {},
 				invalidScripts: {},
+				httpDrafts: {},
 				decisionConfidenceDrafts: {},
 				criterionDrafts: {},
 				stepInsertKind: "if",
@@ -1455,6 +1490,7 @@ const AutomationWorkflow = Html.component({
 					invalidTimeouts: {},
 					invalidWaitSignals: {},
 					invalidScripts: {},
+					httpDrafts: {},
 					decisionConfidenceDrafts: {},
 					criterionDrafts: {},
 					stepInsertKind: "if",
@@ -1479,6 +1515,7 @@ const AutomationWorkflow = Html.component({
 					invalidTimeouts,
 					invalidWaitSignals,
 					invalidScripts,
+					httpDrafts,
 					decisionConfidenceDrafts,
 					criterionDrafts,
 				} = $.model
@@ -1488,6 +1525,7 @@ const AutomationWorkflow = Html.component({
 					Object.keys(invalidTimeouts).length > 0 ||
 					Object.keys(invalidWaitSignals).length > 0 ||
 					Object.keys(invalidScripts).length > 0 ||
+					invalidHttpStep(graph, httpDrafts) !== undefined ||
 					Object.values(criterionDrafts).some(hasCriterionDraft) ||
 					invalidDecisionConfidence(graph, decisionConfidenceDrafts) !== undefined
 					? $.evolve({ confirmDiscard: true })
@@ -1610,6 +1648,53 @@ const AutomationWorkflow = Html.component({
 					toolCheck: null,
 				})
 			},
+			HttpHeaders: ($, { id, text }) => {
+				const { busy, graph, httpDrafts } = $.model
+				const node = graph.nodes[id]
+				if (busy || node?.type !== "http") {
+					return $.model
+				}
+				const draft = {
+					httpDrafts: { ...httpDrafts, [id]: { ...httpDrafts[id], headers: text } },
+					preview: null,
+					toolCheck: null,
+				}
+				const { headers } = parseHttpHeaders(text)
+				if (headers === undefined) {
+					return $.evolve(draft)
+				}
+				const { headers: _old, ...rest } = node
+				const next = Object.keys(headers).length === 0 ? rest : { ...rest, headers }
+				return $.evolve({ ...draft, graph: { ...graph, nodes: { ...graph.nodes, [id]: next } } })
+			},
+			HttpMethod: ($, { id, method }) => {
+				const { busy, graph, httpDrafts } = $.model
+				const node = graph.nodes[id]
+				if (busy || node?.type !== "http" || node.method === method) {
+					return $.model
+				}
+				const { body: parked, ...draft } = httpDrafts[id] ?? {}
+				const { body: active, ...request } = node
+				const body = active ?? parked
+				const sendBody = allowsHttpBody(method)
+				const next = { ...request, method, ...(!sendBody || body === undefined ? {} : { body }) }
+				return $.evolve({
+					graph: { ...graph, nodes: { ...graph.nodes, [id]: next } },
+					httpDrafts: {
+						...httpDrafts,
+						[id]: sendBody || body === undefined ? draft : { ...draft, body },
+					},
+					preview: null,
+					toolCheck: null,
+				})
+			},
+			FocusHttp: ($, { id, field }) =>
+				$.evolve({ selected: id }).run(
+					revealWorkflowCard(id),
+					field === "url"
+						? HtmlCommand.focus(HttpUrlInput.at(id), () => Component.noop)
+						: HtmlCommand.focus(HttpHeadersInput.at(id), () => Component.noop),
+				),
 			WaitMode: ($, { id, mode }) => {
 				const { busy, graph } = $.model
 				const node = graph.nodes[id]
@@ -1823,6 +1908,7 @@ const AutomationWorkflow = Html.component({
 					invalidTimeouts: withoutStep(invalidTimeouts, id),
 					invalidWaitSignals: withoutStep(invalidWaitSignals, id),
 					invalidScripts: withoutStep(invalidScripts, id),
+					httpDrafts: withoutStep($.model.httpDrafts, id),
 					decisionConfidenceDrafts: withoutStep(decisionConfidenceDrafts, id),
 					criterionDrafts: withoutStep(criterionDrafts, id),
 				}).run(
@@ -1847,6 +1933,8 @@ const AutomationWorkflow = Html.component({
 					Object.keys($.model.invalidTimeouts).length > 0 ||
 					Object.keys($.model.invalidWaitSignals).length > 0 ||
 					Object.keys($.model.invalidScripts).length > 0 ||
+					($.model.source === null &&
+						invalidHttpStep($.model.graph, $.model.httpDrafts) !== undefined) ||
 					invalidDecisionConfidence($.model.graph, $.model.decisionConfidenceDrafts) !==
 						undefined ||
 					(action === "save" && $.model.saveRecovery === "scope-changed")
@@ -1904,6 +1992,7 @@ const AutomationWorkflow = Html.component({
 					invalidTimeouts: {},
 					invalidWaitSignals: {},
 					invalidScripts: {},
+					httpDrafts: {},
 					decisionConfidenceDrafts: {},
 					criterionDrafts: {},
 					stepInsertKind: "if",
@@ -1930,6 +2019,20 @@ const AutomationWorkflow = Html.component({
 		view: (h, model) => {
 			const graph = model.graph
 			const previewStep = model.preview?.steps.at(-1)?.type
+			const previewAction =
+				model.preview?.verdict === "waiting"
+					? previewStep === "http"
+						? {
+								title: "Would send HTTP request",
+								description: "Preview stops before sending the request.",
+							}
+						: previewStep === "code"
+							? {
+									title: "Would run script",
+									description: "Preview stops before executing the script.",
+								}
+							: undefined
+					: undefined
 			const hasMcp = Object.values(graph.nodes).some((node) => {
 				const step = node.type === "each" ? node.do : node
 				return step.type === "tool" && step.target.type === "mcp"
@@ -1945,12 +2048,15 @@ const AutomationWorkflow = Html.component({
 			const invalidTimeout = Object.keys(model.invalidTimeouts)[0]
 			const invalidWaitSignal = Object.keys(model.invalidWaitSignals)[0]
 			const invalidScript = Object.keys(model.invalidScripts)[0]
+			const invalidHttp =
+				model.source === null ? invalidHttpStep(graph, model.httpDrafts) : undefined
 			const invalidConfidence = invalidDecisionConfidence(graph, model.decisionConfidenceDrafts)
 			const submitDisabled =
 				model.busy ||
 				invalidTimeout !== undefined ||
 				invalidWaitSignal !== undefined ||
 				invalidScript !== undefined ||
+				invalidHttp !== undefined ||
 				invalidConfidence !== undefined
 			const sample = parseSample(model.sample)
 			const fields = sample._tag === "Some" ? triggerPaths(sample.value) : []
@@ -2121,6 +2227,45 @@ const AutomationWorkflow = Html.component({
 						model.busy,
 					)
 				}
+				if (node.type === "http") {
+					const targets = forwardDestinations(graph, id)
+					const update = (node: Extract<Node, { type: "http" }>) => Message.Replace({ id, node })
+					return [
+						...workflowHttpFields(
+							h,
+							id,
+							node,
+							model.httpDrafts[id]?.headers,
+							model.busy,
+							update,
+							(text) => Message.HttpHeaders({ id, text }),
+							(method) => Message.HttpMethod({ id, method }),
+						),
+						node.guard === undefined
+							? null
+							: h.p.attrs(sx(ui.controlHint)).children("Decision guard: ", node.guard.ask),
+						h.div
+							.attrs({ role: "group", "aria-label": "HTTP outcomes", ...sx(styles.row) })
+							.children(
+								httpPaths.map(([exit, label, endLabel]) => {
+									const target = node.then[exit]
+									return target === undefined
+										? null
+										: workflowDestination(
+												h,
+												`${id}-${exit}`,
+												label,
+												target,
+												targets,
+												model.busy,
+												(next) => update({ ...node, then: { ...node.then, [exit]: next } }),
+												false,
+												endLabel,
+											)
+								}),
+							),
+					]
+				}
 				if (node.type === "if") {
 					return conditionBranches(h, id, node, Object.keys(graph.nodes), fields, model.busy)
 				}
@@ -2218,6 +2363,12 @@ const AutomationWorkflow = Html.component({
 									`Open ${invalidScript} script`,
 									Message.FocusScriptSource({ id: invalidScript }),
 								),
+							]),
+					invalidHttp === undefined || invalidHttp.id === selected
+						? null
+						: Callout(h, "error", [
+								"Check the request URL and headers before saving or testing. ",
+								button(`Open ${invalidHttp.id}`, Message.FocusHttp(invalidHttp)),
 							]),
 					invalidConfidence === undefined || !showMap || invalidConfidence === selected
 						? null
@@ -2499,18 +2650,10 @@ const AutomationWorkflow = Html.component({
 							: h.section
 									.attrs({ "aria-label": "Preview result", ...sx(styles.stack) })
 									.children(
-										h.h3.children(
-											model.preview.verdict === "waiting" && previewStep === "http"
-												? "Would send HTTP request"
-												: model.preview.verdict === "waiting" && previewStep === "code"
-													? "Would run script"
-													: previewLabel[model.preview.verdict],
-										),
-										model.preview.verdict === "waiting" && previewStep === "code"
-											? h.p
-													.attrs(sx(ui.controlHint))
-													.children("Preview stops before executing the script.")
-											: null,
+										h.h3.children(previewAction?.title ?? previewLabel[model.preview.verdict]),
+										previewAction === undefined
+											? null
+											: h.p.attrs(sx(ui.controlHint)).children(previewAction.description),
 										model.preview.error === null
 											? null
 											: Callout(h, "error", [model.preview.error.message]),
