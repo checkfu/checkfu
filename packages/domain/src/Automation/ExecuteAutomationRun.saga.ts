@@ -96,7 +96,11 @@ import {
 import { WorkflowHttp, WorkflowHttpRefused } from "./WorkflowHttp.external.ts"
 import type { WorkflowHttpRequest } from "./WorkflowHttp.external.ts"
 import { WorkflowCode, WorkflowCodeRefused } from "./WorkflowCode.external.ts"
-import { WorkflowTool, WorkflowToolRefused } from "./WorkflowTool.external.ts"
+import {
+	WorkflowTool,
+	WorkflowToolRefused,
+	workflowToolOutcomeUnconfirmed,
+} from "./WorkflowTool.external.ts"
 import type { WorkflowToolRequest } from "./WorkflowTool.external.ts"
 import { nodeVisitKey } from "./WorkflowLoop.ts"
 
@@ -233,16 +237,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 				WorkflowToolRefused.make({ ...failure, unrecoverable: false }),
 			)
 			return Effect.map(
-				dispatchOnce(
-					call_id,
-					execute,
-					WorkflowToolRefused.make({
-						error_type: "tool_outcome_unconfirmed",
-						message:
-							"Check the tool destination to confirm whether the previous request took effect.",
-						unrecoverable: false,
-					}),
-				),
+				dispatchOnce(call_id, execute, workflowToolOutcomeUnconfirmed),
 				({ output }) => output,
 			)
 		}

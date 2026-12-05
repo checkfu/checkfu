@@ -17,6 +17,12 @@ export const WorkflowToolRefused = Schema.TaggedStruct("WorkflowToolRefused", {
 })
 export type WorkflowToolRefused = typeof WorkflowToolRefused.Type
 
+export const workflowToolOutcomeUnconfirmed = WorkflowToolRefused.make({
+	error_type: "tool_outcome_unconfirmed",
+	message: "Check the tool destination to confirm whether the previous request took effect.",
+	unrecoverable: false,
+})
+
 export class WorkflowTool extends Domain.ExternalSystem("WorkflowTool", {
 	call: {
 		args: { call_id: ResourceId, request: WorkflowToolRequest },

@@ -5,6 +5,50 @@ import * as Effect from "effect/Effect"
 import { makeAutomationTool } from "../src/Workflow/AutomationTool.ts"
 import { TestRuntimeContext } from "./helpers/ApiHarness.ts"
 
+it.effect(
+	"preserves uncertainty for a dispatched MCP write and keeps explicit refusals distinct",
+	() =>
+		Effect.gen(function* () {
+			const dispatched: Array<string> = []
+			const tools = makeAutomationTool({
+				mcpList: () =>
+					Effect.succeed({
+						ok: true,
+						tools: [{ name: "create_issue", description: "Create an issue.", inputSchema: {} }],
+					}),
+				mcpCall: (_vault, _credential, _name, _url, _tool, _input, callId) => {
+					dispatched.push(callId)
+					if (callId === "run/lost-rpc") {
+						return Effect.die(new Error("Private relay disconnected"))
+					}
+					return Effect.succeed({
+						ok: false,
+						message: "The tool did not return a result.",
+						...(callId === "run/lost-reply" ? { unconfirmed: true } : {}),
+					})
+				},
+				apiCall: () => Effect.die("Unexpected OpenAPI call"),
+			})
+			const request = {
+				target: { type: "mcp", url: "https://tools.example.com/mcp", name: "create_issue" },
+				vault_id: "vault_fixture",
+				credential_id: "cred_fixture",
+				arguments: { title: "An issue" },
+			} satisfies WorkflowToolRequest
+			for (const call_id of ["run/lost-rpc", "run/lost-reply"]) {
+				const outcome = yield* Effect.flip(tools.call({ call_id, request }))
+				expect(outcome).toMatchObject({
+					error_type: "tool_outcome_unconfirmed",
+					message:
+						"Check the tool destination to confirm whether the previous request took effect.",
+				})
+			}
+			const refused = yield* Effect.flip(tools.call({ call_id: "run/refused", request }))
+			expect(refused.error_type).toBe("tool_failed")
+			expect(dispatched).toEqual(["run/lost-rpc", "run/lost-reply", "run/refused"])
+		}).pipe(Effect.provide(TestRuntimeContext)),
+)
+
 it.effect("builds a scoped OpenAPI request and refuses invalid path and query arguments", () =>
 	Effect.gen(function* () {
 		const dispatched: Array<ReadonlyArray<unknown>> = []
