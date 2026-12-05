@@ -556,11 +556,26 @@ const helpers = () =>
 	})
 
 const modelReceipts = async (session: string) => {
-	const response = await helpers().apiJson<{
-		readonly data: ReadonlyArray<typeof ModelRequestUsage.Encoded>
-	}>(`/v1/sessions/${session}/usage/requests`)
-	expect(response.status).toBe(200)
-	return [...response.body.data].sort((a, b) => a.sequence - b.sequence)
+	const { apiJson } = helpers()
+	let receipts: ReadonlyArray<typeof ModelRequestUsage.Encoded> = []
+	await expect
+		.poll(
+			async () => {
+				const usage = await apiJson<{ readonly requests_started: number }>(
+					`/v1/sessions/${session}/usage`,
+				)
+				const list = await apiJson<{
+					readonly data: ReadonlyArray<typeof ModelRequestUsage.Encoded>
+				}>(`/v1/sessions/${session}/usage/requests`)
+				expect(usage.status).toBe(200)
+				expect(list.status).toBe(200)
+				receipts = list.body.data
+				return receipts.length >= usage.body.requests_started
+			},
+			{ timeout: 15_000, message: `Wait for the usage history of Session ${session}` },
+		)
+		.toBe(true)
+	return [...receipts].sort((a, b) => a.sequence - b.sequence)
 }
 
 const expectWorkspaceWrite = async (sessionId: string, turn: number, path: string) => {
