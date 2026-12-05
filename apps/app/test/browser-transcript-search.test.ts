@@ -19,6 +19,7 @@ it.skipIf(!required && !chrome)(
 			"browser-transcript-search",
 			"browser-transcript-timing",
 			"browser-turn-inspection",
+			"browser-transcript-latest",
 		],
 	},
 	async () => {
@@ -366,6 +367,86 @@ it.skipIf(!required && !chrome)(
 							expect(
 								await evaluate(`document.querySelector('[aria-label="Turn 2 activity"]') === null`),
 							).toBe(true)
+
+							const draft = "Keep my follow-up while I read the latest reply."
+							await focus('textarea[aria-label="Message"]')
+							await send("Input.insertText", { text: draft })
+							await evaluate(
+								`document.querySelector('[aria-label="Session transcript"]').scrollIntoView({ block: "start" })`,
+							)
+							const reply = `[...document.querySelectorAll('[aria-label="Session transcript"] > li')]
+								.find(row => row.textContent.includes(${JSON.stringify(`Echo: ${newer}`)}))`
+							await until(
+								() => evaluate<boolean>(`(${reply})?.getBoundingClientRect().top > innerHeight`),
+								"the latest reply below the viewport while reading older messages",
+							)
+							const documentTime = await evaluate<number>("performance.timeOrigin")
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+									const button = [...document.querySelectorAll('main form button')]
+										.find(button => button.textContent === 'Jump to latest')
+									if (!button?.getClientRects().length) return false
+									button.focus()
+									return document.activeElement === button
+								})()`),
+								"keyboard focus on Jump to latest in the composer",
+							)
+							await send("Input.dispatchKeyEvent", {
+								type: "keyDown",
+								key: "Enter",
+								code: "Enter",
+								text: "\r",
+								windowsVirtualKeyCode: 13,
+							})
+							await send("Input.dispatchKeyEvent", {
+								type: "keyUp",
+								key: "Enter",
+								code: "Enter",
+								windowsVirtualKeyCode: 13,
+							})
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+									const reply = ${reply}
+									const form = document.querySelector('textarea[aria-label="Message"]')?.form
+									const end = reply?.getBoundingClientRect().bottom
+									return document.activeElement === reply && end > 0 && end <= form?.getBoundingClientRect().top
+								})()`),
+								"the latest saved reply focused above the sticky composer",
+							)
+							expect(await evaluate<number>("performance.timeOrigin")).toBe(documentTime)
+							expect(
+								await evaluate<string>(
+									"document.querySelector('textarea[aria-label=\"Message\"]').value",
+								),
+							).toBe(draft)
+							expect(
+								(await owner.sessions.events.list(session.id, { types: ["user.message"] })).data,
+							).toHaveLength(2)
+
+							await click("Close transcript search")
+							await click("Archive")
+							await click("Archive session")
+							await expect
+								.poll(async () => (await owner.sessions.retrieve(session.id)).archived_at)
+								.toEqual(expect.any(String))
+							await until(
+								() =>
+									evaluate<boolean>(`!document.querySelector('textarea[aria-label="Message"]') &&
+									document.querySelector('main header')?.innerText.includes('Archived') === true`),
+								"the archived transcript without a composer",
+							)
+							await click("Jump to latest")
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+									const reply = ${reply}
+									const end = reply?.getBoundingClientRect().bottom
+									return document.activeElement === reply && end > 0 && end <= innerHeight
+								})()`),
+								"the same saved reply focused from the archived Conversation header",
+							)
 						}),
 					)
 				})
