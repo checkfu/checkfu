@@ -1828,10 +1828,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "browser-session-reuse-workspace",
 		group: "browser",
 		file: suite.browserSessionNavigation,
-		promise: "Reuse a Session’s saved workspace in an editable draft",
+		promise: "Reuse a saved workspace and retest its first message on a chosen Agent revision",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome recovers a failed source read, opens a draft without admitting a Session, and starts a separate Session. Independent SDK reads verify the older Agent and Artifact pins, exact mount paths, read-only memory, selected MCP account, and spend limit.",
+			"Chrome recovers a failed source read and starts a separate Session with the original Agent and mounts. A second draft loads the first message on request, preserves edits made during a delayed read, and chooses a newer saved revision. Independent SDK reads verify the exact prompt blocks, pinned Agent after another update, cleared connections, original mounts and spend limit, and the untouched source transcript.",
 		notApplicable: "Opening and reviewing a draft from the Session page is a dashboard action.",
 	},
 	{
