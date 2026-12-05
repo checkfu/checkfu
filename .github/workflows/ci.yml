@@ -180,9 +180,8 @@ jobs:
         run: git diff --exit-code
 
   # Builds the image of the sessions' machines and runs them under the runner's Docker.
-  # The PiSession and harness suites each start an Alchemy stack and run on dedicated runners;
-  # Harnesses.workerd.ts and HarnessAutomations.workerd.ts each get their own because they restart
-  # their stacks and leave the runner short of memory.
+  # The PiSession and harness suites start Alchemy stacks and run on dedicated runners.
+  # Keep the Automation trigger and handoff files on the same leg, each with its own stack.
   # The sandbox contract starts a machine for each clause, on Cloudflare's containers and on plain
   # Docker through the platform adapter. Other workerd files share one runner.
   workerd-tests:
@@ -241,6 +240,7 @@ jobs:
               --exclude test/workerd/CodingClients.workerd.ts
               --exclude test/workerd/Harnesses.workerd.ts
               --exclude test/workerd/HarnessAutomations.workerd.ts
+              --exclude test/workerd/HarnessAutomationTriggers.workerd.ts
               --exclude test/workerd/ScheduleArming.workerd.ts
               --exclude test/workerd/WorkerRetirement.workerd.ts
               --exclude test/workerd/HarnessOpenApi.workerd.ts
