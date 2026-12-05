@@ -1,4 +1,6 @@
 export const MAX_FILE_BYTES = 100 * 1024 * 1024
+export const MIN_FILE_LIFETIME_SECONDS = 60 * 60
+export const MAX_FILE_LIFETIME_SECONDS = 365 * 24 * 60 * 60
 export const MAX_MULTIPART_FILE_BYTES = 16 * 1024 * 1024
 export const MAX_FILE_NAME_LENGTH = 255
 export const MAX_ARTIFACT_NAME_LENGTH = 256

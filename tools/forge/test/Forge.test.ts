@@ -665,6 +665,7 @@ describe("Cloudflare Forge pipeline", () => {
 		expect(uploadParams.map((parameter) => parameter.name.toLowerCase()).sort()).toEqual([
 			"content-length",
 			"content_type",
+			"expires_in_seconds",
 			"filename",
 			"idempotency-key",
 		])

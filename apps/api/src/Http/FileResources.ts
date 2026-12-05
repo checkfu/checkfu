@@ -22,4 +22,8 @@ export const fileResource = (id: FileId, state: FileState) => ({
 					path: state.origin_path,
 				},
 	created_at: DateTime.makeUnsafe(state.created_at),
+	expires_at:
+		state.expires_in_seconds === 0
+			? null
+			: DateTime.makeUnsafe(state.created_at + state.expires_in_seconds * 1000),
 })

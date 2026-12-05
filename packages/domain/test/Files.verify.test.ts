@@ -51,6 +51,7 @@ describe("Files Z3 formal verification", () => {
 					walks: { count: 50 },
 					lock: "./Files.verify.lock.json",
 					require: { proved: PROVED },
+					allow: { skipped: ["ExpireFiles"] },
 				})
 				expect(Object.fromEntries(report.rules.map((rule) => [rule.name, rule.standing]))).toEqual(
 					STANDING,
@@ -64,7 +65,9 @@ describe("Files Z3 formal verification", () => {
 				expect(report.explored.idle).toEqual([])
 				expect(report.explored.sagas).toEqual([])
 				expect(report.explored.unstarted).toEqual([])
-				expect(report.explored.skipped.map((skipped) => skipped.policy)).toEqual([])
+				// Its lifetime is an input, so the explorer cannot follow the schedule; ExpireFile is
+				// sent directly through FilesApi instead.
+				expect(report.explored.skipped.map((skipped) => skipped.policy)).toEqual(["ExpireFiles"])
 				// This event-stream read model has no admission or mutation authority.
 				// Its pages and original bytes are exercised by Outputs and native runtime journeys.
 				expect(report.explored.aside).toEqual([

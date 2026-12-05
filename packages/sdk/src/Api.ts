@@ -41,6 +41,8 @@ import {
 	MAX_SESSION_INITIAL_MESSAGES_BYTES,
 	MAX_QUERY_INTEGER,
 	MAX_OUTPUT_HISTORY_PAGE_SIZE,
+	MIN_FILE_LIFETIME_SECONDS,
+	MAX_FILE_LIFETIME_SECONDS,
 } from "./Limits.ts"
 import {
 	AgentDescription,
@@ -1888,6 +1890,9 @@ export const FileResource = Schema.Struct({
 	sha256: Sha256Hex,
 	origin: FileOrigin,
 	created_at: Schema.DateTimeUtc,
+	expires_at: Schema.NullOr(Schema.DateTimeUtc).annotate({
+		description: "When the file is deleted automatically, or null when it is kept until deleted",
+	}),
 })
 export type File = typeof FileResource.Type
 
@@ -4385,6 +4390,25 @@ const Automations = HttpApiGroup.make("automations")
 
 const fileParams = { file_id: FileId.annotate({ description: "File ID" }) }
 
+const FileLifetimeFromString = Schema.String.check(Schema.isPattern(/^\d{1,9}$/u))
+	.annotate({
+		description: `Seconds until the file is deleted automatically (${MIN_FILE_LIFETIME_SECONDS} to ${MAX_FILE_LIFETIME_SECONDS}); kept until deleted when omitted`,
+	})
+	.pipe(
+		Schema.decodeTo(
+			Schema.Int.check(
+				Schema.isBetween({
+					minimum: MIN_FILE_LIFETIME_SECONDS,
+					maximum: MAX_FILE_LIFETIME_SECONDS,
+				}),
+			),
+			{
+				decode: SchemaGetter.transform(Number),
+				encode: SchemaGetter.transform(String),
+			},
+		),
+	)
+
 const Files = HttpApiGroup.make("files")
 	.add(
 		HttpApiEndpoint.post("upload", "/v1/files", {
@@ -4400,6 +4424,7 @@ const Files = HttpApiGroup.make("files")
 						description: "Media type; inferred from the filename extension when omitted",
 					}),
 				),
+				expires_in_seconds: Schema.optionalKey(FileLifetimeFromString),
 			},
 			payload: Schema.Uint8Array.pipe(
 				HttpApiSchema.asUint8Array({ contentType: "application/octet-stream" }),

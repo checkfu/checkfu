@@ -15,6 +15,7 @@ const file = {
 	sha256: "a".repeat(64),
 	origin: { type: "upload" },
 	created_at: "2026-11-28T00:00:00.000Z",
+	expires_at: null,
 }
 
 const upload = async (

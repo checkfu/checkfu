@@ -7,6 +7,7 @@ import * as InMemory from "@alchemy.run/domain/InMemory"
 import { ExpireArtifactReservationsLive } from "../src/Artifact/ExpireArtifactReservations.policy.ts"
 import { ReleaseArtifactBytesLive } from "../src/Artifact/ReleaseArtifactBytes.policy.ts"
 import { ExpireFileReservationsLive } from "../src/File/ExpireFileReservations.policy.ts"
+import { ExpireFilesLive } from "../src/File/ExpireFiles.policy.ts"
 import { ReleaseFileBytesLive } from "../src/File/ReleaseFileBytes.policy.ts"
 import { ArtifactBytesKept } from "../src/Artifact/ArtifactBytes.external.ts"
 import { FileBytesKept } from "../src/File/FileBytes.external.ts"
@@ -213,6 +214,7 @@ const handlersOf =
 			ExpireArtifactReservationsLive,
 			ReleaseArtifactBytesLive,
 			ExpireFileReservationsLive,
+			ExpireFilesLive,
 			ReleaseFileBytesLive,
 			PublishWebhookEventsLive,
 			ListingLive,

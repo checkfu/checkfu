@@ -87,6 +87,7 @@ import {
 	ExpireFileReservations,
 	ExpireFileReservationsLive,
 } from "./File/ExpireFileReservations.policy.ts"
+import { ExpireFiles, ExpireFilesLive } from "./File/ExpireFiles.policy.ts"
 import { File } from "./File/File.aggregate.ts"
 import { ReleaseFileBytes, ReleaseFileBytesLive } from "./File/ReleaseFileBytes.policy.ts"
 import { SessionOutputs } from "./Outputs/SessionOutputs.aggregate.ts"
@@ -215,6 +216,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		ExpireArtifactReservations,
 		ReleaseArtifactBytes,
 		ExpireFileReservations,
+		ExpireFiles,
 		ReleaseFileBytes,
 		PublishWebhookEvents,
 	],
@@ -697,6 +699,7 @@ export const CheckfuHandlersLive = Layer.mergeAll(
 	ExpireArtifactReservationsLive,
 	ReleaseArtifactBytesLive,
 	ExpireFileReservationsLive,
+	ExpireFilesLive,
 	ReleaseFileBytesLive,
 	PublishWebhookEventsLive,
 	ListingLive,

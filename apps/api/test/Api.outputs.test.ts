@@ -82,6 +82,7 @@ const saved = (sessionId: string, turn: number, path: string, content: string, t
 		sha256: sha256(content),
 		origin: { type: "session", session_id: sessionId, turn, path },
 		created_at: expect.any(String),
+		expires_at: null,
 	}
 }
 
