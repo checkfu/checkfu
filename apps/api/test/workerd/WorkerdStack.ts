@@ -391,6 +391,7 @@ interface WorkerdDevOptions {
 	readonly oauthProviderUrl?: string
 	readonly oauthProviderOrigin?: string
 	readonly canonicalOpenAI?: boolean
+	readonly useProductionMachineIdle?: boolean
 	readonly viteAllowedHost?: string
 	readonly startupTimeoutMs?: number
 	readonly signal?: AbortSignal
@@ -484,7 +485,7 @@ const startAlchemyDevOnce = async (
 				"CHECKFU_API_DOMAIN=none",
 				"CHECKFU_MCP_DOMAIN=none",
 				`CHECKFU_GITHUB_BASE_URL=${gitHubBaseUrl}`,
-				"CHECKFU_MACHINE_IDLE=10 seconds",
+				...(options?.useProductionMachineIdle === true ? [] : ["CHECKFU_MACHINE_IDLE=10 seconds"]),
 				...(options?.oauthProviderUrl === undefined
 					? []
 					: [`OAUTH_PROVIDER_URL=${options.oauthProviderUrl}`]),
