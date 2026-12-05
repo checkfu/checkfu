@@ -5,14 +5,13 @@ import { ERROR_CODES } from "./ErrorCodes.ts"
 import type { ErrorCode } from "./ErrorCodes.ts"
 import { idempotencyHeaderError } from "./IdempotencyKey.ts"
 import { MAX_EVENTS_BODY_BYTES } from "./Limits.ts"
-import { SDK_FETCH_BINDINGS } from "./generated/OperationBindings.ts"
+import { SDK_FETCH_ROUTES, SdkFetchFlags } from "./generated/FetchBindings.ts"
 import type { SDK_OPERATION_BINDINGS } from "./generated/OperationBindings.ts"
 import type { CheckfuOperations } from "./generated/Resources.ts"
 import { SINGLE_PATH_SEGMENT_MESSAGE, isSinglePathSegment } from "./PathSegment.ts"
 import type { JsonBodyOf, JsonResultOf, PathOf, QueryOf } from "./Runtime.ts"
 
 type Binding = (typeof SDK_OPERATION_BINDINGS)[number]
-type WireBinding = (typeof SDK_FETCH_BINDINGS)[number]
 type BindingOf<Op extends OperationId> = Extract<Binding, { readonly operationId: Op }>
 
 export type OperationId = Binding["operationId"] & keyof CheckfuOperations
@@ -165,11 +164,30 @@ const indexOr = (value: unknown): number | undefined =>
 const listOr = (value: unknown): ReadonlyArray<unknown> | undefined =>
 	Array.isArray(value) ? value : undefined
 
-const bindings: ReadonlyMap<string, WireBinding> = new Map(
-	SDK_FETCH_BINDINGS.map((binding) => [binding.operationId, binding]),
+const bindings = new Map(
+	SDK_FETCH_ROUTES.map(
+		([operationId, httpMethod, path, flags, queryParams = [], requiredQueryParams = []]) =>
+			[
+				operationId,
+				{
+					operationId,
+					httpMethod,
+					path,
+					stream: Boolean(flags & SdkFetchFlags.stream),
+					supportsIdempotencyKey: Boolean(flags & SdkFetchFlags.supportsIdempotencyKey),
+					requiresIdempotencyKey: Boolean(flags & SdkFetchFlags.requiresIdempotencyKey),
+					hasBody: Boolean(flags & SdkFetchFlags.hasBody),
+					bodyRequired: Boolean(flags & SdkFetchFlags.bodyRequired),
+					noContent: Boolean(flags & SdkFetchFlags.noContent),
+					pathParams: (path.match(/\{[^{}]+\}/gu) ?? []).map((field) => field.slice(1, -1)),
+					queryParams,
+					requiredQueryParams,
+				},
+			] as const,
+	),
 )
 
-const bindingOf = (operationId: string): WireBinding => {
+const bindingOf = (operationId: string) => {
 	const binding = bindings.get(operationId)
 	if (binding === undefined) {
 		throw new Error(`Unknown operation ${operationId}.`)
@@ -182,7 +200,7 @@ const undeclaredIn = <Value>(
 	declared: ReadonlyArray<string>,
 ): ReadonlyArray<string> => Object.keys(supplied ?? {}).filter((name) => !declared.includes(name))
 
-const urlOf = (binding: WireBinding, input: RawInput): string => {
+const urlOf = (binding: ReturnType<typeof bindingOf>, input: RawInput): string => {
 	const extraPath = undeclaredIn(input.path, binding.pathParams)
 	if (extraPath.length > 0) {
 		throw new Error(`${binding.operationId} takes no path parameter ${extraPath.join(", ")}.`)
@@ -305,7 +323,7 @@ export const createFetchClient = (options: FetchClientOptions = {}): FetchClient
 	}
 	return async (operationId, ...[input]) => {
 		const binding = bindingOf(operationId)
-		if (binding.kind === "sse") {
+		if (binding.stream) {
 			throw new Error(
 				`${operationId} streams events; open operationUrl("${operationId}") with an EventSource.`,
 			)
@@ -378,7 +396,7 @@ export const createFetchClient = (options: FetchClientOptions = {}): FetchClient
 				},
 			)
 		}
-		if (response.status === 204 && "noContent" in binding) {
+		if (response.status === 204 && binding.noContent) {
 			return undefined
 		}
 		const text = await response.text()

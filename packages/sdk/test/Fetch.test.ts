@@ -11,6 +11,7 @@ import type {
 	UrlInput,
 	UrlInputArgs,
 } from "../src/Fetch.ts"
+import { SDK_FETCH_ROUTES, SdkFetchFlags } from "../src/generated/FetchBindings.ts"
 import { SDK_OPERATION_BINDINGS } from "../src/generated/OperationBindings.ts"
 import { isClientEventId } from "../src/IdempotencyKey.ts"
 import {
@@ -18,6 +19,52 @@ import {
 	MAX_MESSAGE_TEXT_LENGTH,
 	MAX_SESSION_EVENTS_PER_BATCH,
 } from "../src/Limits.ts"
+
+it("derives the compact request table from every public operation", () => {
+	expect(
+		SDK_FETCH_ROUTES.map(
+			([operationId, httpMethod, path, flags, queryParams = [], requiredQueryParams = []]) => ({
+				operationId,
+				httpMethod,
+				path,
+				stream: Boolean(flags & SdkFetchFlags.stream),
+				supportsIdempotencyKey: Boolean(flags & SdkFetchFlags.supportsIdempotencyKey),
+				requiresIdempotencyKey: Boolean(flags & SdkFetchFlags.requiresIdempotencyKey),
+				hasBody: Boolean(flags & SdkFetchFlags.hasBody),
+				bodyRequired: Boolean(flags & SdkFetchFlags.bodyRequired),
+				noContent: Boolean(flags & SdkFetchFlags.noContent),
+				pathParams: Array.from(path.matchAll(/\{([^{}]+)\}/gu), ([, field]) => field),
+				queryParams,
+				requiredQueryParams,
+			}),
+		),
+	).toEqual(
+		SDK_OPERATION_BINDINGS.map((binding) => ({
+			operationId: binding.operationId,
+			httpMethod: binding.httpMethod,
+			path: binding.path,
+			stream: binding.kind === "sse",
+			supportsIdempotencyKey: binding.supportsIdempotencyKey,
+			requiresIdempotencyKey: binding.requiresIdempotencyKey,
+			hasBody: binding.hasBody,
+			bodyRequired: binding.bodyRequired,
+			noContent: "noContent" in binding,
+			pathParams: binding.pathParams,
+			queryParams: binding.queryParams,
+			requiredQueryParams: binding.requiredQueryParams,
+		})),
+	)
+})
+
+it("accepts HTTP 204 only for operations declared to have no response body", async () => {
+	const fetch = createFetchClient({ fetch: async () => new Response(null, { status: 204 }) })
+	await expect(
+		fetch("inboundBindings.revoke", { path: { binding_id: "binding_1" } }),
+	).resolves.toBeUndefined()
+	await expect(fetch("artifacts.retrieve", { path: { artifact_id: "art_1" } })).rejects.toThrow(
+		"artifacts.retrieve answered 204 with an empty body.",
+	)
+})
 
 interface Sent {
 	readonly url: string

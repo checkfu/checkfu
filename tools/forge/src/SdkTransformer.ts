@@ -51,6 +51,63 @@ const collectGroupsBottomUp = (node: SurfaceGroupNode, out: Array<SurfaceGroupNo
 const effectClassName = (node: SurfaceGroupNode): string => `Effect${node.pascalPath}Resource`
 const promiseClassName = (node: SurfaceGroupNode): string => `${node.pascalPath}Resource`
 
+const fetchFlags = {
+	stream: 1,
+	supportsIdempotencyKey: 2,
+	requiresIdempotencyKey: 4,
+	hasBody: 8,
+	bodyRequired: 16,
+	noContent: 32,
+} as const
+
+const generateFetchBindingsFile = (operations: ReadonlyArray<SurfaceOperation>): GeneratedFile => {
+	const out = file("FetchBindings.ts")
+	out("// The fetch client only loads the metadata needed to send an HTTP request.")
+	out("export const SdkFetchFlags = ", JSON.stringify(fetchFlags), " as const")
+	out("export type SdkFetchBinding = readonly [")
+	out.indent(() => {
+		out("operationId: string,")
+		out("httpMethod: string,")
+		out("path: string,")
+		out("flags: number,")
+		out("queryParams?: ReadonlyArray<string>,")
+		out("requiredQueryParams?: ReadonlyArray<string>,")
+	})
+	out("]")
+	out("export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [")
+	out.indent(() => {
+		for (const op of operations) {
+			const flags =
+				(op.kind === "sse" ? fetchFlags.stream : 0) |
+				(op.supportsIdempotencyKey ? fetchFlags.supportsIdempotencyKey : 0) |
+				(op.requiresIdempotencyKey ? fetchFlags.requiresIdempotencyKey : 0) |
+				(op.hasBody ? fetchFlags.hasBody : 0) |
+				(op.bodyRequired ? fetchFlags.bodyRequired : 0) |
+				(op.noContent ? fetchFlags.noContent : 0)
+			const query = op.queryParams.map(({ wireName }) => wireName)
+			const required = op.queryParams
+				.filter(({ required }) => required)
+				.map(({ wireName }) => wireName)
+			out(
+				JSON.stringify([
+					op.operationId,
+					op.httpMethod,
+					op.path,
+					flags,
+					...(required.length > 0 ? [query, required] : query.length > 0 ? [query] : []),
+				]),
+				",",
+			)
+		}
+	})
+	out("]")
+
+	return {
+		path: "FetchBindings.ts",
+		content: cleanGeneratedHeader(out.content),
+	}
+}
+
 const generateOperationBindingsFile = (
 	operations: ReadonlyArray<SurfaceOperation>,
 ): GeneratedFile => {
@@ -1346,6 +1403,7 @@ export const generateSdkFiles = (forge: Forge): ReadonlyArray<GeneratedFile> => 
 	const catalog = buildSurfaceCatalog(forge)
 	return [
 		generateOperationBindingsFile(catalog.operations),
+		generateFetchBindingsFile(catalog.operations),
 		generateResourcesFile(catalog.root, catalog.operations),
 	]
 }
