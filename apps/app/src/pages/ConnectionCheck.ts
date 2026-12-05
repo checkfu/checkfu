@@ -73,9 +73,11 @@ const Message = UiSchema.TaggedEnum({
 	Page: { offset: Schema.Int },
 	Inspect: { name: Schema.String },
 	RetrySchema: {},
-	Rule: { name: Schema.String },
+	SelectTool: { name: Schema.String },
 })
-const Events = UiSchema.TaggedEnum({ Rule: { name: Schema.String } })
+const Events = UiSchema.TaggedEnum({
+	Selected: { name: Schema.String },
+})
 
 export const ConnectionCheck = Html.component({
 	name: "ConnectionCheck",
@@ -85,6 +87,7 @@ export const ConnectionCheck = Html.component({
 		label: Schema.String,
 		server: Schema.optionalKey(ServerDraft),
 		reconnectHref: Schema.optionalKey(Schema.String),
+		chooseTool: Schema.optionalKey(Schema.Boolean),
 	}),
 	model: Schema.Struct({
 		checked: Schema.Boolean,
@@ -131,7 +134,7 @@ export const ConnectionCheck = Html.component({
 								connection: { ...$.props.connection, tool_name: $.model.tool },
 							}),
 						),
-			Rule: ($, { name }) => $.emit(Events.Rule({ name })),
+			SelectTool: ($, { name }) => $.emit(Events.Selected({ name })),
 		},
 		view: (h, model) => {
 			const { id, connection, label, server, reconnectHref } = h.props
@@ -163,6 +166,7 @@ export const ConnectionCheck = Html.component({
 						id,
 						result.tools,
 						server,
+						h.props.chooseTool === true,
 						"access" in connection,
 						model,
 						detail.waiting ? undefined : valueOf(detail),
@@ -200,6 +204,7 @@ function ListedTools(
 	id: string,
 	tools: ReadonlyArray<{ readonly name: string; readonly description: string }>,
 	server: typeof ServerDraft.Type | undefined,
+	chooseTool: boolean,
 	publicAccess: boolean,
 	{
 		search,
@@ -270,8 +275,15 @@ function ListedTools(
 								canAdd &&
 									Button(h, { size: "sm", variant: "outline" })
 										.attr("aria-label", `Add rule for ${name}`)
-										.on("click", Message.Rule({ name }))
+										.on("click", Message.SelectTool({ name }))
 										.children("Add rule"),
+								chooseTool &&
+									name.length > 0 &&
+									name.length <= 256 &&
+									Button(h, { size: "sm", variant: "outline" })
+										.attr("aria-label", `Use ${name}`)
+										.on("click", Message.SelectTool({ name }))
+										.children("Use tool"),
 							),
 						),
 						tool === name &&

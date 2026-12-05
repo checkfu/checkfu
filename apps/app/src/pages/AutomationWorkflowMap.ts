@@ -30,6 +30,12 @@ export const httpPaths = [
 	["refused", "When the guard refuses", "End workflow"],
 ] as const
 
+export const toolPaths = [
+	["out", "On success", "End workflow"],
+	["error", "On tool error", "Fail run"],
+	["refused", "When the guard refuses", "End workflow"],
+] as const
+
 type WaitNode = Extract<typeof AutomationNode.Encoded, { type: "wait" }>
 
 export const waitExitLabel = (node: WaitNode, exit: "out" | "timed_out") =>
@@ -448,6 +454,23 @@ function selectedStep<M>(
 				]),
 				...(node.guard === undefined ? [] : Description(h, "Decision guard", [node.guard.ask])),
 				...httpPaths.flatMap(([exit, label, endLabel]) => {
+					const target = node.then[exit]
+					return target === undefined
+						? []
+						: Description(h, label, [target === null ? endLabel : destination(target)])
+				}),
+			]),
+			details,
+		)
+	}
+	if (node?.type === "tool" && node.target.type === "mcp") {
+		return panel.children(
+			heading,
+			DescriptionList(h, [
+				...Description(h, "MCP tool", [h.code.attrs(sx(ui.codeSmall)).children(node.target.name)]),
+				...Description(h, "Server", [h.code.attrs(sx(styles.detail)).children(node.target.url)]),
+				...(node.guard === undefined ? [] : Description(h, "Decision guard", [node.guard.ask])),
+				...toolPaths.flatMap(([exit, label, endLabel]) => {
 					const target = node.then[exit]
 					return target === undefined
 						? []
