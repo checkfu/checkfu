@@ -32,6 +32,7 @@ export const SessionWrite = UiSchema.TaggedEnum({
 	Send: { text: Schema.String, key: Schema.String },
 	Interrupt: { key: Schema.String },
 	Archive: {},
+	Rename: { title: Schema.NullOr(Schema.String) },
 	Answer: {
 		id: Schema.String,
 		kind: AnswerKind,
@@ -70,6 +71,9 @@ const applyWrite = async (sessionId: string, action: SessionWrite): Promise<void
 				},
 				action.key,
 			)
+			break
+		case "Rename":
+			await sessionDetails.rename(sessionId, action.title)
 			break
 		case "Archive":
 			await sessionDetails.archive(sessionId)
