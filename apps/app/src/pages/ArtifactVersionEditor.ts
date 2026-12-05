@@ -71,6 +71,7 @@ const Events = UiSchema.TaggedEnum({
 	Saved: Saved.fields,
 	Closed: {},
 	Reloaded: {},
+	PreviewAuthenticated: {},
 })
 
 class ReadSource extends Query.Service<ReadSource>()("dashboard/ArtifactVersionSource", {
@@ -168,7 +169,11 @@ const fits = (base: typeof Base.Type, paths: ReadonlyArray<string>) =>
 
 export const ArtifactVersionEditor = Html.component({
 	name: "ArtifactVersionEditor",
-	props: Schema.Struct({ artifact: Artifact, path: Schema.optionalKey(Schema.String) }),
+	props: Schema.Struct({
+		artifact: Artifact,
+		path: Schema.optionalKey(Schema.String),
+		previewSignIn: Schema.Boolean,
+	}),
 	model: Schema.Struct({
 		base: Base,
 		source: Schema.NullOr(Schema.String),
@@ -233,6 +238,7 @@ export const ArtifactVersionEditor = Html.component({
 				$.evolve({ edits: $.model.edits.filter((edit) => edit.path !== path) }),
 			Save: ($) =>
 				$.model.pending ||
+				$.props.previewSignIn ||
 				$.model.source !== null ||
 				$.model.uploadBlocked ||
 				$.model.edits.length === 0 ||
@@ -245,13 +251,14 @@ export const ArtifactVersionEditor = Html.component({
 			Authenticated: ($) => {
 				const { problem } = $.model
 				if (problem?.kind !== "sign-in") {
-					return $.model
+					return $.props.previewSignIn ? $.emit(Events.PreviewAuthenticated()) : $.model
 				}
-				return problem.accepted
+				const resumed = problem.accepted
 					? $.evolve({ pending: true, problem: { ...problem, kind: "unknown" } }).run(
 							saveVersion($.props.artifact.id, $.model, true),
 						)
 					: $.evolve({ problem: null, focusSave: true })
+				return $.props.previewSignIn ? resumed.emit(Events.PreviewAuthenticated()) : resumed
 			},
 			Saved: ($, { version, path }) => $.emit(Events.Saved({ version, path })),
 			Failed: ($, { kind, accepted, message }) =>
@@ -266,19 +273,24 @@ export const ArtifactVersionEditor = Html.component({
 		},
 		view: (h, model) => {
 			const { base, edits, pending, replay, problem } = model
-			if (problem?.kind === "sign-in") {
-				return SignIn(h, {
-					props: {
-						embedded: true,
-						idPrefix: "artifact-version-sign-in",
-						description: problem.accepted
-							? "Your version was accepted. Sign in to check the save."
-							: "Your version draft is still here. Sign in to continue.",
-					},
-					onEmit: { Authenticated: () => Message.Authenticated() },
-					fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
-				})
-			}
+			const { previewSignIn } = h.props
+			const savingSignIn = problem?.kind === "sign-in"
+			const signIn =
+				savingSignIn || previewSignIn
+					? SignIn(h, {
+							props: {
+								embedded: true,
+								idPrefix: "artifact-version-sign-in",
+								description: savingSignIn
+									? problem.accepted
+										? "Your version was accepted. Sign in to check the save."
+										: "Your version draft is still here. Sign in to continue."
+									: "Your version draft is still here. Sign in to reopen the file preview.",
+							},
+							onEmit: { Authenticated: () => Message.Authenticated() },
+							fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
+						})
+					: null
 			const checking = problem?.accepted === true
 			const next = base.version + 1
 			const source = valueOf(h.queries.source)
@@ -295,7 +307,7 @@ export const ArtifactVersionEditor = Html.component({
 				])
 			const editing = !pending && !replay && problem?.kind !== "conflict"
 			const latestPublished = h.props.artifact.publication?.version === null
-			return h.section
+			const form = h.section
 				.attrs({ "aria-labelledby": "new-artifact-version", ...sx(styles.panel) })
 				.children(
 					h.div.attrs(sx(styles.stack)).children(
@@ -442,6 +454,15 @@ export const ArtifactVersionEditor = Html.component({
 							.children("Cancel draft"),
 					),
 				)
+			return h.div.children(
+				signIn,
+				h.div
+					.attrs({
+						hidden: previewSignIn ? "" : undefined,
+						inert: previewSignIn ? "" : undefined,
+					})
+					.children(savingSignIn && !previewSignIn ? null : form),
+			)
 		},
 	})
 	.pipe(Component.provide([ReadSource.layer, SaveVersion.layer, RefreshArtifact.layer]))
