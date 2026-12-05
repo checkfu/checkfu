@@ -126,9 +126,10 @@ it(
 								(event) =>
 									event.type === "agent.tool_result" &&
 									event.is_error === false &&
-									event.content.some(
+									event.content?.some(
 										(part) =>
-											part.type === "text" && part.text.includes("/mnt/session/outputs/report.txt"),
+											part.type === "text" &&
+											part.text?.includes("/mnt/session/outputs/report.txt"),
 									),
 							),
 						).toBe(true)
