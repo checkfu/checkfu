@@ -637,6 +637,7 @@ it.skipIf(!required && !chrome)(
 										})();`,
 									})
 									const priorDocument = await evaluate<number>("performance.timeOrigin")
+									const readsBeforeGrace = webhookReads
 									await send("Page.navigate", { url: origin + path })
 									await until(async () => {
 										const current = await evaluate<number>("performance.timeOrigin")
@@ -644,7 +645,6 @@ it.skipIf(!required && !chrome)(
 									}, "the document opened before grace expires")
 									await see("The previous secret works until")
 									const graceDocument = await evaluate<number>("performance.timeOrigin")
-									const beforeExpiry = webhookReads
 									await until(
 										() =>
 											evaluate<boolean>(`[...document.querySelectorAll('${signingSection} button')].some(button =>
@@ -653,7 +653,7 @@ it.skipIf(!required && !chrome)(
 										14_000,
 									)
 									expect(await evaluate<number>("performance.timeOrigin")).toBe(graceDocument)
-									expect(webhookReads).toBe(beforeExpiry + 1)
+									expect(webhookReads).toBe(readsBeforeGrace + 2)
 									expect(rotations.length).toBe(3)
 									expect(await owner.webhooks.retrieve(endpoint.id)).toEqual(rotated)
 									await click("button", "Pause deliveries")
