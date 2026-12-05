@@ -66,6 +66,7 @@ const SessionOutput = Component.lazy("SessionOutput", () =>
 	import("./SessionOutput.ts").then(({ SessionOutput }) => SessionOutput),
 )
 const SignIn = Component.lazy("SignIn", () => import("./SignIn.ts").then(({ SignIn }) => SignIn))
+const ResourcesPanel = Html.ref("SessionDetail.resources", "section")
 const FilesPanel = Html.ref("SessionDetail.files", "section")
 const FindTrigger = Html.ref("SessionDetail.findTrigger", "button")
 const Composer = Html.ref("SessionDetail.composer", "textarea")
@@ -162,6 +163,8 @@ const Message = UiSchema.TaggedEnum({
 	LoadEarlier: {},
 	InspectTurn: { turn: Schema.Int },
 	ShowFiles: {},
+	ReviewRepositories: {},
+	ToggleResources: { open: Schema.Boolean },
 	JumpToLatest: {},
 	ToggleFind: {},
 	SearchTranscript: { text: Schema.String },
@@ -198,6 +201,7 @@ const Model = Schema.Struct({
 	finding: Schema.Boolean,
 	search: Schema.String,
 	selectedMatch: Schema.NullOr(Schema.Int),
+	resourcesOpen: Schema.Boolean,
 	inspectedTurn: Schema.optionalKey(Schema.NullOr(Schema.Int)),
 	draft: Schema.String,
 	signInRequired: Schema.Boolean,
@@ -272,6 +276,7 @@ export const SessionDetail = Html.component({
 			finding: false,
 			search: "",
 			selectedMatch: null,
+			resourcesOpen: false,
 			draft: "",
 			signInRequired: false,
 			restoredAnswer: null,
@@ -448,6 +453,12 @@ export const SessionDetail = Html.component({
 								? null
 								: message.turn,
 					})
+				case "ReviewRepositories":
+					return $.evolve({ resourcesOpen: true }).run(
+						HtmlCommand.focus(ResourcesPanel, () => Component.noop),
+					)
+				case "ToggleResources":
+					return $.evolve({ resourcesOpen: message.open })
 				case "ShowFiles":
 					return $.run(HtmlCommand.focus(FilesPanel, () => Component.noop))
 				case "JumpToLatest":
@@ -891,6 +902,10 @@ export const SessionDetail = Html.component({
 											locatingRequest,
 											focusSelection: model.inspectedTurn === undefined,
 											focusTool: model.restoredAnswer ?? review,
+											reviewRepositories:
+												open && session.resources.some(({ type }) => type === "github_repository")
+													? Message.ReviewRepositories()
+													: undefined,
 											select: (turn) => Message.InspectTurn({ turn }),
 											loadEarlier: Message.LoadEarlier(),
 											hasEarlier: blocked || hasEarlier,
@@ -999,7 +1014,18 @@ export const SessionDetail = Html.component({
 								session.machine_credentials.length +
 								session.mcp_server_credentials.length >
 								0
-								? SessionResources(h, { props: { session, open } })
+								? h.section
+										.ref(ResourcesPanel)
+										.attrs({ "aria-label": "Session resources", tabindex: "-1" })
+										.children(
+											SessionResources(h, {
+												props: { session, open, expanded: model.resourcesOpen },
+												onEmit: {
+													Toggled: ({ open }) => Message.ToggleResources({ open }),
+												},
+												fallback: () => h.p.attr("role", "status").children("Loading resources…"),
+											}),
+										)
 								: null,
 							h.section
 								.ref(FilesPanel)
