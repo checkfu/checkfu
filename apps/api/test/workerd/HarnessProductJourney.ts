@@ -18,6 +18,8 @@ export const startHandoffMcpServer = () =>
 	startFakeMcpServer(null, { modern: true, structuredReport: true })
 
 export const productJourneyPrompt = "Build my Checkfu handoff report."
+export const workflowChildPrompt = "Confirm the delegated handoff."
+export const workflowChildReply = "The delegated handoff is confirmed."
 export const pausedWorkspacePrompt = "Save the report before asking for the application receipt."
 export const productJourneyInstructions = "Use the Handoff Agent instructions marked HANDOFF-82."
 export const automationTriggerPrompt = "Verify the Automation's Environment and uploaded file."
@@ -298,6 +300,7 @@ const productJourneys = new Map<
 	[artifactReusePrompt, { steps: artifactReuseSteps, reply: artifactReuseReply }],
 	[automationTriggerPrompt, { steps: scheduleSteps, reply: automationTriggerReply }],
 	[automationWebhookPrompt, { steps: webhookSteps, reply: automationTriggerReply }],
+	[workflowChildPrompt, { steps: [], reply: workflowChildReply }],
 	...orderApprovalCases.map(
 		({ harness, prompt, reply, marker }) =>
 			[
