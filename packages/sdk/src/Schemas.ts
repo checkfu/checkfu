@@ -37,6 +37,8 @@ export {
 	MIN_AUTOMATION_POLL_SECONDS,
 } from "./AutomationPolling.ts"
 import { AGENT_HARNESSES } from "./AgentInput.ts"
+import { AgentEffort } from "./ModelEffort.ts"
+export { AGENT_EFFORTS, AgentEffort } from "./ModelEffort.ts"
 export { AGENT_HARNESSES } from "./AgentInput.ts"
 import { CredentialSend, CredentialTargets } from "./CredentialTarget.ts"
 import {
@@ -195,10 +197,6 @@ export const cloudflareDecisionModel = (model: string) =>
 
 export const AgentModel = Schema.Struct({ id: NonEmptyString })
 export type AgentModel = typeof AgentModel.Type
-
-export const AGENT_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const
-export const AgentEffort = Schema.Literals(AGENT_EFFORTS)
-export type AgentEffort = typeof AgentEffort.Type
 
 export const AgentModelWithCredential = Schema.Struct({
 	...AgentModel.fields,

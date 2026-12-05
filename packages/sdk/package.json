@@ -12,6 +12,7 @@
 		"./api": "./src/Api.ts",
 		"./Api": "./src/Api.ts",
 		"./CustomHarness": "./src/CustomHarness.ts",
+		"./ModelEffort": "./src/ModelEffort.ts",
 		"./Schemas": "./src/Schemas.ts",
 		"./Errors": "./src/Errors.ts",
 		"./MachineCredentialEnv": "./src/MachineCredentialEnv.ts",

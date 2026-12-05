@@ -645,6 +645,8 @@ if (!MACHINE_ENV_NAME.test("DEPLOY_TOKEN") || !isReservedMachineEnv("PATH")) {
 				"--eval",
 				`import assert from "node:assert/strict"
 import { CUSTOM_HARNESS_STREAM_TYPE, CustomHarnessRequest, CustomHarnessResponse, CustomHarnessStreamFrame } from "@checkfu/sdk/CustomHarness"
+import { AgentEffort } from "@checkfu/sdk/ModelEffort"
+import { AgentEffort as AgentModelEffort } from "@checkfu/sdk/Schemas"
 import { decodeUnknownSync } from "effect/Schema"
 
 const request = {
@@ -663,6 +665,10 @@ const decodeRequest = decodeUnknownSync(CustomHarnessRequest)
 assert.deepEqual(decodeRequest(request), request)
 const otherSession = { ...request, session_id: "sess_second" }
 assert.deepEqual(decodeRequest(otherSession), otherSession)
+assert.equal(AgentEffort, AgentModelEffort)
+const withEffort = { ...request, effort: "xhigh" }
+assert.deepEqual(decodeRequest(withEffort), withEffort)
+assert.throws(() => decodeRequest({ ...request, effort: "unsupported" }))
 const decodeResponse = decodeUnknownSync(CustomHarnessResponse)
 const reply = { version: 1, type: "reply", text: "Saved." }
 const call = { version: 1, type: "tool_call", id: "save", name: "write", arguments: {} }
