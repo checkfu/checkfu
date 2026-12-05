@@ -24,10 +24,21 @@ it.skipIf(!required && !chrome)(
 			const quiet = await fixture.createSession()
 			const client = new Checkfu({ baseURL: fixture.baseUrl, apiKey: TEST_API_KEY })
 			const submissions: Array<{ key: string | null; body: unknown; status: number }> = []
+			let pageLinkedHistory = false
+			const linkedHistoryPages: Array<string | null> = []
 			const forward: typeof fetch = async (input, init) => {
 				const request = new Request(input, init)
 				const { pathname, search } = new URL(request.url)
-				const upstream = new Request(fixture.baseUrl + pathname + search, request)
+				const target = new URL(pathname + search, fixture.baseUrl)
+				if (
+					pageLinkedHistory &&
+					request.method === "GET" &&
+					pathname === `/v1/sessions/${session.id}/events`
+				) {
+					linkedHistoryPages.push(target.searchParams.get("page"))
+					target.searchParams.set("limit", "3")
+				}
+				const upstream = new Request(target, request)
 				if (request.method !== "POST" || pathname !== `/v1/sessions/${session.id}/events`) {
 					return fetch(upstream)
 				}
@@ -401,6 +412,67 @@ it.skipIf(!required && !chrome)(
 							recorded: replyRequest,
 							selectedCount: 1,
 						})
+						const anchor = `session-tool-${tool.seq}`
+						const toolLink = `${origin}/sessions/${session.id}?tool=${tool.seq}#${anchor}`
+						await until(
+							() =>
+								evaluate<boolean>(`(() => {
+								const card = document.getElementById(${JSON.stringify(anchor)})
+								const summary = card?.querySelector('summary')
+								if (!summary) return false
+								if (!card.open) summary.click()
+								return true
+							})()`),
+							"the committed tool card",
+							5000,
+						)
+						await send("Page.bringToFront")
+						await until(() => evaluate<boolean>("document.hasFocus()"), "the focused dashboard tab")
+						await send("Browser.grantPermissions", {
+							origin,
+							permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"],
+						})
+						await click(`Copy link to ${tool.name} tool call`)
+						await until(
+							() =>
+								evaluate<boolean>(
+									`navigator.clipboard.readText().then(text => text === ${JSON.stringify(toolLink)})`,
+								),
+							"the exact tool URL in the clipboard",
+						)
+						const submittedBeforeLink = submissions.length
+						pageLinkedHistory = true
+						await send("Page.navigate", { url: toolLink })
+						const linkedTool = await until(
+							() =>
+								evaluate<{
+									input: unknown
+									result: string | undefined
+									hasAnswerForm: boolean
+									selected: number
+								} | null>(`(() => {
+								const selected = [...document.querySelectorAll('summary[aria-current="location"]')]
+								const card = document.getElementById(${JSON.stringify(anchor)})
+								if (!card?.open || selected[0]?.parentElement !== card || document.activeElement !== selected[0]) return null
+								const blocks = [...card.querySelectorAll('pre')].map(block => block.textContent)
+								return {
+									input: JSON.parse(blocks[0] ?? 'null'),
+									result: blocks[1],
+									hasAnswerForm: card.querySelector('form, textarea') !== null,
+									selected: selected.length,
+								}
+							})()`),
+							"the focused historical tool with its committed result",
+						)
+						expect(linkedTool).toEqual({
+							input: tool.input,
+							result,
+							hasAnswerForm: false,
+							selected: 1,
+						})
+						expect(linkedHistoryPages[0]).toBeNull()
+						expect(linkedHistoryPages.some((page) => page !== null)).toBe(true)
+						expect(submissions).toHaveLength(submittedBeforeLink)
 					}),
 				TEST_API_KEY,
 			)

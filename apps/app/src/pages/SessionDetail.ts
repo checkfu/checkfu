@@ -251,6 +251,7 @@ export const SessionDetail = Html.component({
 		from: Schema.optionalKey(Schema.String),
 		request: Schema.optionalKey(Schema.String),
 		review: Schema.optionalKey(Schema.String),
+		tool: Schema.optionalKey(Schema.String),
 		turn: Schema.optionalKey(Schema.String),
 	}),
 	model: Model,
@@ -337,10 +338,19 @@ export const SessionDetail = Html.component({
 			}
 			const {
 				model,
-				props: { sessionId, details, from, review, turn: turnSearch, request: requestSearch },
+				props: {
+					sessionId,
+					details,
+					from,
+					review,
+					turn: turnSearch,
+					request: requestSearch,
+					tool: toolSearch,
+				},
 			} = $
 			const turn = readSessionPosition(turnSearch)
 			const request = readSessionPosition(requestSearch)
+			const tool = readSessionPosition(toolSearch)
 			const session = valueOf($.queries.session)
 			const history = valueOf($.queries.history)
 			const stored = history?.items.toReversed() ?? []
@@ -359,7 +369,7 @@ export const SessionDetail = Html.component({
 					Message.Written({ receipt }),
 				)
 			const origin = sessionOrigin(from)?.href
-			const path = sessionPath(sessionId, { details, from: origin, request, review, turn })
+			const path = sessionPath(sessionId, { details, from: origin, request, review, tool, turn })
 			const redirect = Navigate.make({
 				href: hrefWith("/sign-in", signInSearch(path)),
 				replace: true,
@@ -387,6 +397,8 @@ export const SessionDetail = Html.component({
 				model.inspectedTurn === undefined &&
 				(!events.some((event) => event.type === "session.status_idle" && event.turn <= turn) ||
 					(request !== undefined && requestBeforeHistory(events, turn, request)))
+			const seekEarlierTool = tool !== undefined && (stored[0]?.seq ?? 0) > tool
+			const seekEarlier = seekEarlierTurn || seekEarlierTool || (open && unseen.length > 0)
 			switch (message._tag) {
 				case "Navigate":
 					return $.run(Navigate.make({ href: message.href }))
@@ -412,10 +424,7 @@ export const SessionDetail = Html.component({
 					) {
 						return $.evolve({ archive: "idle", archiveError: null, rename: null })
 					}
-					return (seekEarlierTurn || (open && unseen.length > 0)) &&
-						history?.more._tag === "Available"
-						? $.loadMore("history")
-						: model
+					return seekEarlier && history?.more._tag === "Available" ? $.loadMore("history") : model
 				case "HistoryObserved": {
 					if (model.signInRequired) {
 						return model
@@ -427,10 +436,7 @@ export const SessionDetail = Html.component({
 					) {
 						return requestSignIn()
 					}
-					if (
-						(seekEarlierTurn || (open && unseen.length > 0)) &&
-						history?.more._tag === "Available"
-					) {
+					if (seekEarlier && history?.more._tag === "Available") {
 						return $.loadMore("history")
 					}
 					const first = firstUnselected(events)
@@ -776,6 +782,24 @@ export const SessionDetail = Html.component({
 			const blocked = history !== undefined && historyBlocked(history.pages)
 			const hasEarlier = more !== undefined && more._tag !== "End"
 			const review = h.props.review
+			const tool = readSessionPosition(h.props.tool)
+			const locatingTool =
+				tool !== undefined &&
+				(events[0]?.seq ?? 0) > tool &&
+				!blocked &&
+				(more?._tag === "Loading" || more?._tag === "Available")
+			const missingTool =
+				tool !== undefined &&
+				!locatingTool &&
+				!blocked &&
+				olderError === null &&
+				!events.some(
+					(event) =>
+						event.seq === tool &&
+						(event.type === "agent.tool_use" ||
+							event.type === "agent.mcp_tool_use" ||
+							event.type === "agent.custom_tool_use"),
+				)
 			const turn = readSessionPosition(h.props.turn)
 			const request =
 				model.inspectedTurn === undefined ? readSessionPosition(h.props.request) : undefined
@@ -986,6 +1010,11 @@ export const SessionDetail = Html.component({
 											  (session.status !== "running" || turn !== session.turn)
 											? h.p.attrs(sx(ui.hint)).children(`Turn ${turn} activity is unavailable.`)
 											: null,
+									locatingTool
+										? h.p.attr("role", "status").children("Finding tool call…")
+										: missingTool
+											? h.p.attrs(sx(ui.hint)).children("This tool call is unavailable.")
+											: null,
 									model.finding
 										? SessionFind(h, {
 												props: { text: model.search, index, count: matches.length },
@@ -1041,6 +1070,7 @@ export const SessionDetail = Html.component({
 											locatingRequest,
 											focusSelection: model.inspectedTurn === undefined,
 											focusTool: model.restoredAnswer ?? review,
+											tool,
 											reviewRepositories:
 												open && session.resources.some(({ type }) => type === "github_repository")
 													? Message.ReviewRepositories()

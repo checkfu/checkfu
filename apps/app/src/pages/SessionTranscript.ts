@@ -8,6 +8,7 @@ import type { View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { captureTurnOf } from "../session-capture.ts"
+import { sessionPath, sessionToolAnchor } from "../session-navigation.ts"
 import { toolElapsedOf, turnElapsedOf } from "../session-timing.ts"
 import type { ToolCalls } from "../tool-calls.ts"
 
@@ -164,7 +165,13 @@ function entry<M>(
 	},
 	answer: (id: string) => AnswerView<M> | undefined,
 	match: TranscriptMatch | undefined,
-	focusTool: string | undefined,
+	toolLocation:
+		| {
+				readonly sessionId: string
+				readonly seq?: number | undefined
+				readonly review?: string | undefined
+		  }
+		| undefined,
 	reviewRepositories: M | undefined,
 	timedOutTurns: ReadonlySet<number>,
 ): View.Content<M> | null {
@@ -262,7 +269,16 @@ function entry<M>(
 				key: String(event.seq),
 				props: {
 					call,
-					focus: edit !== undefined && focusTool === call.id,
+					focus: edit !== undefined && toolLocation?.review === call.id,
+					...(toolLocation === undefined
+						? {}
+						: {
+								location: {
+									id: sessionToolAnchor(event.seq),
+									href: sessionPath(toolLocation.sessionId, { tool: event.seq }),
+									selected: toolLocation.seq === event.seq,
+								},
+							}),
 					elapsed: timing.tools.get(call.id) ?? null,
 					answer:
 						edit === undefined
@@ -320,6 +336,7 @@ export function SessionTranscript<M>(
 		readonly locatingRequest: boolean
 		readonly focusSelection: boolean
 		readonly focusTool?: string | undefined
+		readonly tool?: number | undefined
 		readonly reviewRepositories?: M | undefined
 		readonly select: (turn: number) => M
 		readonly loadEarlier: M
@@ -362,7 +379,9 @@ export function SessionTranscript<M>(
 			timing,
 			answer,
 			match?.seq === event.seq ? match : undefined,
-			inspection?.focusTool,
+			inspection === undefined
+				? undefined
+				: { sessionId: inspection.sessionId, seq: inspection.tool, review: inspection.focusTool },
 			event === latestRequestOrError &&
 				event.type === "session.error" &&
 				event.error.type === "repository_unavailable"
