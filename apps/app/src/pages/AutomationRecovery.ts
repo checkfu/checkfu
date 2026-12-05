@@ -2,15 +2,20 @@ import { Button, Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
+import { Component } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
 import { AUTOMATION_SCOPE_CHANGED } from "../../session-scope.ts"
+import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { Conflict, Message, Recovery } from "./automation-form-messages.ts"
 
 const styles = stylex.create({
 	row: { display: "flex", flexWrap: "wrap", gap: space.md },
 })
+const SignIn = Component.lazy("AutomationRecoverySignIn", () =>
+	import("./SignIn.ts").then(({ SignIn }) => SignIn),
+)
 
 export const AutomationRecovery = Html.component({
 	name: "AutomationRecovery",
@@ -34,10 +39,29 @@ export const AutomationRecovery = Html.component({
 	update: ($, message) => $.emit(message),
 	view: (h) => {
 		const { recovery, receipt, review, creating, pendingCreation, pending, canConfirm } = h.props
-		const signInLink = () =>
-			h.a
-				.attrs({ href: "/sign-in", target: "_blank", rel: "noopener", ...sx(ui.underlined) })
-				.children("Sign in (new tab)")
+		const receiptNeedsSignIn = receipt?.signedOut === true
+		const close = Button(h, { size: "sm", variant: "ghost" })
+			.disabled(pending)
+			.on("click", creating ? Message.DiscardAttempt() : Message.Cancel())
+			.children(creating ? "Discard pending creation" : "Close editor")
+		if (receiptNeedsSignIn || recovery === "signed-out") {
+			return h.div.children(
+				SignIn(h, {
+					props: {
+						embedded: true,
+						idPrefix: "automation-recovery",
+						description: receiptNeedsSignIn
+							? "Your change was accepted. Sign in to check it."
+							: creating
+								? "Your Automation draft is still here. Sign in to continue."
+								: "Your edits are still here. Sign in to continue.",
+					},
+					onEmit: () => (receiptNeedsSignIn ? Message.CheckReceipt() : Message.Authenticated()),
+					fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
+				}),
+				recovery === "signed-out" ? close : null,
+			)
+		}
 		return h.div.children(
 			// Enter in a text field must never activate the conflict confirmation.
 			review === null
@@ -51,28 +75,25 @@ export const AutomationRecovery = Html.component({
 				: null,
 			recovery === null
 				? null
-				: Callout(h, "error", [
+				: Callout(h, recovery === "ready-to-retry" ? "info" : "error", [
 						h.p.children(
-							recovery === "signed-out"
+							recovery === "ready-to-retry"
 								? creating
-									? "Your session expired. Sign in again, then retry here to recover the original Automation."
-									: "Your session expired. Your changes are still here. Sign in again, then retry the save."
+									? pendingCreation
+										? "Retry to recover the original Automation."
+										: "Your draft is still here. Retry creation."
+									: "Your edits are still here. Retry to save them."
 								: AUTOMATION_SCOPE_CHANGED,
 						),
 						h.div.attrs(sx(styles.row)).children(
-							recovery === "signed-out"
-								? [
-										signInLink(),
-										Button(h, { size: "sm", variant: "outline" })
-											.disabled(pending)
-											.on("click", Message.Submit({ confirmReview: review !== null }))
-											.children(creating ? "Retry creation" : "Retry save"),
-									]
+							recovery === "ready-to-retry"
+								? Button(h, { size: "sm", variant: "outline" })
+										.onMount(FocusOnMount({ enabled: true }))
+										.disabled(pending)
+										.on("click", Message.Submit({ confirmReview: review !== null }))
+										.children(creating ? "Retry creation" : "Retry save")
 								: null,
-							Button(h, { size: "sm", variant: "ghost" })
-								.disabled(pending)
-								.on("click", creating ? Message.DiscardAttempt() : Message.Cancel())
-								.children(creating ? "Discard pending creation" : "Close editor"),
+							close,
 						),
 					]),
 			receipt === null
@@ -87,7 +108,6 @@ export const AutomationRecovery = Html.component({
 								.disabled(pending)
 								.on("click", Message.CheckReceipt())
 								.children(pending ? "Checking…" : "Check change"),
-							receipt.signedOut ? signInLink() : null,
 						),
 					]),
 			review === null

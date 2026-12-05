@@ -512,12 +512,19 @@ export const AutomationForm = Html.component({
 						credentialKey(workspaceOf($.model.draft), valueOf($.queries.agent)),
 					),
 				),
+			Authenticated: ($) =>
+				$.model.recovery === "signed-out" ? $.evolve({ recovery: "ready-to-retry" }) : $.model,
 			Submit: ($, { confirmReview }) => {
 				const { pending, recovery, attempt: previous, review } = $.model
-				if (pending || recovery === "changed-scope" || (review !== null) !== confirmReview) {
+				if (
+					pending ||
+					recovery === "signed-out" ||
+					recovery === "changed-scope" ||
+					(review !== null) !== confirmReview
+				) {
 					return $.model
 				}
-				if (recovery === "signed-out" && previous !== null) {
+				if (recovery === "ready-to-retry" && previous !== null) {
 					return $.evolve({ pending: true }).run(
 						Save.make({ base: $.model.base, attempt: previous }).pipe(
 							Command.afterRefetch("5 seconds"),
@@ -579,12 +586,9 @@ export const AutomationForm = Html.component({
 			Accepted: ($, { receipt }) =>
 				$.evolve({ pending: false, receipt, attempt: null, recovery: null }),
 			Failed: ($, { message, signedOut, missing, scope, scopeChanged }) => {
-				const editing = $.model.base !== null
 				const previous = $.model.attempt
 				const attempt =
-					previous !== null && (scope !== null || (editing && signedOut))
-						? { ...previous, scope }
-						: null
+					previous !== null && (scope !== null || signedOut) ? { ...previous, scope } : null
 				if (attempt !== null && (signedOut || scopeChanged)) {
 					return $.evolve({
 						pending: false,
@@ -617,15 +621,14 @@ export const AutomationForm = Html.component({
 							...(environment === undefined ? [] : [reloadEnvironment(environment)]),
 						)
 			},
-			CheckReceipt: ($) =>
-				$.model.receipt === null || $.model.pending
+			CheckReceipt: ($) => {
+				const { receipt, pending, base } = $.model
+				return receipt === null || pending
 					? $.model
-					: $.evolve({ pending: true }).run(
-							CheckReceipt.make({
-								receipt: $.model.receipt,
-								base: $.model.base,
-							}).pipe(Command.afterRefetch("5 seconds")),
-						),
+					: $.evolve({ pending: true, receipt: { ...receipt, signedOut: false } }).run(
+							CheckReceipt.make({ receipt, base }).pipe(Command.afterRefetch("5 seconds")),
+						)
+			},
 			Checked: ($, { id, visible, signedOut, scopeChanged }) => {
 				const receipt = $.model.receipt
 				return visible
@@ -681,6 +684,7 @@ export const AutomationForm = Html.component({
 			const blocked = model.pending || model.receipt !== null || model.recovery !== null
 			const creating = model.base === null
 			const pendingCreation = creating && model.attempt !== null && model.attempt.scope !== null
+			const needsSignIn = model.receipt?.signedOut === true || model.recovery === "signed-out"
 			const text = (
 				field: Exclude<typeof Text.Type, "message">,
 				label: string,
@@ -755,26 +759,31 @@ export const AutomationForm = Html.component({
 						.children(`New ${kind}`),
 				]
 			}
+			const recovery =
+				!pendingCreation &&
+				model.recovery === null &&
+				model.receipt === null &&
+				model.review === null
+					? null
+					: AutomationRecovery(h, {
+							props: {
+								recovery: model.recovery,
+								receipt: model.receipt,
+								review: model.review,
+								creating,
+								pendingCreation,
+								pending: model.pending,
+								canConfirm: state.canSubmit,
+							},
+							onEmit: (message) => message,
+							fallback: () => h.p.attr("role", "status").children("Loading the update…"),
+						})
+			// Recovery has its own sign-in form. Keep it outside the draft form while signing in.
+			const form = h.form.attr("hidden", needsSignIn ? "" : undefined).on("submit", submitForm)
 			return h.div.attrs(sx(styles.form)).children(
-				h.form.on("submit", submitForm).children(
-					!pendingCreation &&
-						model.recovery === null &&
-						model.receipt === null &&
-						model.review === null
-						? null
-						: AutomationRecovery(h, {
-								props: {
-									recovery: model.recovery,
-									receipt: model.receipt,
-									review: model.review,
-									creating,
-									pendingCreation,
-									pending: model.pending,
-									canConfirm: state.canSubmit,
-								},
-								onEmit: (message) => message,
-								fallback: () => h.p.attr("role", "status").children("Loading the update…"),
-							}),
+				needsSignIn ? recovery : null,
+				form.children(
+					needsSignIn ? null : recovery,
 					h.fieldset
 						.attrs(sx(styles.fields))
 						.disabled(blocked)
