@@ -17,6 +17,7 @@ import {
 	GetArtifactVersion,
 } from "../effect-ui/ArtifactData.ts"
 import { actionLink, routeLink } from "../effect-ui/Collection.ts"
+import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { artifactPath } from "../effect-ui/Navigation.ts"
 import { DashboardRoute } from "../effect-ui/routes.ts"
 import { valueOf, errorOf } from "../effect-ui/query-result.ts"
@@ -83,7 +84,12 @@ const patchArtifactSearch = (id: string, version: number | undefined, path: stri
 		{ history: "push" },
 	).pipe(Command.asNoop)
 
-const FileProps = Schema.Struct({ ...ArtifactVersionKey.fields, file: ArtifactFile })
+const FileLocation = Schema.Struct({ version: Schema.Finite, path: Schema.String })
+const FileProps = Schema.Struct({
+	...ArtifactVersionKey.fields,
+	file: ArtifactFile,
+	focus: Schema.Boolean,
+})
 
 const ArtifactSkill = Component.lazy("ArtifactSkill", () =>
 	import("./ArtifactSkill.ts").then((module) => module.ArtifactSkill),
@@ -91,8 +97,14 @@ const ArtifactSkill = Component.lazy("ArtifactSkill", () =>
 const ArtifactVersionEditor = Component.lazy("ArtifactVersionEditor", () =>
 	import("./ArtifactVersionEditor.ts").then((module) => module.ArtifactVersionEditor),
 )
-const PreviewMessage = UiSchema.TaggedEnum({ CheckedSession: { signedOut: Schema.Boolean } })
-const PreviewEvents = UiSchema.TaggedEnum({ Unauthorized: ArtifactFileKey.fields })
+const PreviewMessage = UiSchema.TaggedEnum({
+	CheckedSession: { signedOut: Schema.Boolean },
+	Focused: {},
+})
+const PreviewEvents = UiSchema.TaggedEnum({
+	Unauthorized: ArtifactFileKey.fields,
+	Focused: FileLocation.fields,
+})
 
 class RefreshPreview extends Command.Service<RefreshPreview>()("dashboard/RefreshArtifactPreview", {
 	args: ArtifactFileKey,
@@ -124,6 +136,10 @@ const Preview = Html.component({
 	.make({
 		init: () => null,
 		update: {
+			Focused: ($) => {
+				const { file, focus, version } = $.props
+				return focus ? $.emit(PreviewEvents.Focused({ version, path: file.path })) : $.model
+			},
 			CheckedSession: ($, { signedOut }) => {
 				const { id, version, file } = $.props
 				return signedOut
@@ -132,13 +148,17 @@ const Preview = Html.component({
 			},
 		},
 		view: (h) => {
-			const { id, version, file } = h.props
+			const { id, version, file, focus } = h.props
 			const content = valueOf(h.queries.file)
 			const error = errorOf(h.queries.file)
 			const view = content === undefined ? undefined : fileView(content)
 			return h.div.attrs(sx(styles.stack)).children(
 				h.div.attrs(sx(styles.fileHeader)).children(
-					h.h3.attrs(sx(styles.heading)).children(file.path),
+					h.h3
+						.attrs({ tabindex: "-1", ...sx(styles.heading) })
+						.onMount(FocusOnMount({ enabled: focus }))
+						.on("focus", PreviewMessage.Focused())
+						.children(file.path),
 					h.span.attrs(sx(styles.description)).children(
 						`${file.content_type} · ${byteSize(file.size)}`,
 						h.a
@@ -185,7 +205,8 @@ const Message = UiSchema.TaggedEnum({
 	NewVersion: {},
 	ClosedVersion: {},
 	ReloadLatest: {},
-	SavedVersion: { version: Schema.Finite, path: Schema.String },
+	SavedVersion: FileLocation.fields,
+	PreviewFocused: FileLocation.fields,
 	CheckedSession: { signedOut: Schema.Boolean },
 	PreviewUnauthorized: ArtifactFileKey.fields,
 	PreviewAuthenticated: {},
@@ -210,6 +231,7 @@ export const ArtifactFiles = Html.component({
 		search: Schema.String,
 		editing: Schema.Boolean,
 		previewSignIn: Schema.NullOr(ArtifactFileKey),
+		focusSavedFile: Schema.NullOr(FileLocation),
 	}),
 	message: Message,
 	events: FilesEvents,
@@ -228,7 +250,13 @@ export const ArtifactFiles = Html.component({
 	},
 })
 	.make({
-		init: () => ({ draft: null, search: "", editing: false, previewSignIn: null }),
+		init: () => ({
+			draft: null,
+			search: "",
+			editing: false,
+			previewSignIn: null,
+			focusSavedFile: null,
+		}),
 		update: {
 			ChangedVersion: ($, { value }) =>
 				$.evolve({ draft: { base: $.props.version ?? null, value } }),
@@ -261,9 +289,17 @@ export const ArtifactFiles = Html.component({
 					patchArtifactSearch($.props.artifact.id, undefined, $.props.path),
 				),
 			SavedVersion: ($, { version, path }) =>
-				$.evolve({ editing: false, draft: null, search: "", previewSignIn: null }).run(
-					patchArtifactSearch($.props.artifact.id, version, path),
-				),
+				$.evolve({
+					editing: false,
+					draft: null,
+					search: "",
+					previewSignIn: null,
+					focusSavedFile: { version, path },
+				}).run(patchArtifactSearch($.props.artifact.id, version, path)),
+			PreviewFocused: ($, { version, path }) =>
+				$.model.focusSavedFile?.version === version && $.model.focusSavedFile.path === path
+					? $.evolve({ focusSavedFile: null })
+					: $.model,
 			CheckedSession: ($, { signedOut }) =>
 				signedOut
 					? $.emit(
@@ -290,7 +326,7 @@ export const ArtifactFiles = Html.component({
 							.run(HtmlCommand.focus(SelectedFile, () => Component.noop))
 			},
 		},
-		view: (h, { draft, search, editing, previewSignIn }) => {
+		view: (h, { draft, search, editing, previewSignIn, focusSavedFile }) => {
 			const { artifact, path, version: pinned } = h.props
 			const version = pinned ?? artifact.version
 			const viewed = version === artifact.version ? artifact : valueOf(h.queries.history)
@@ -442,8 +478,18 @@ export const ArtifactFiles = Html.component({
 								selected !== undefined
 									? Preview(h, {
 											key: JSON.stringify([version, selected.path]),
-											props: { id: artifact.id, version, file: selected },
-											onEmit: { Unauthorized: Message.PreviewUnauthorized },
+											props: {
+												id: artifact.id,
+												version,
+												file: selected,
+												focus:
+													focusSavedFile?.version === version &&
+													focusSavedFile.path === selected.path,
+											},
+											onEmit: {
+												Unauthorized: Message.PreviewUnauthorized,
+												Focused: Message.PreviewFocused,
+											},
 										})
 									: path !== undefined
 										? Callout(h, "info", [

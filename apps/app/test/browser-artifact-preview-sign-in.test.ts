@@ -159,8 +159,35 @@ it.skipIf(!required && !chrome)(
 								expect((await owner.artifacts.retrieve(artifact.id)).version).toBe(1)
 								expect(await evaluate<number>("performance.timeOrigin")).toBe(documentStartedAt)
 
-								await click("main button", "Save v2")
+								await until(
+									() =>
+										evaluate<boolean>(`[...document.querySelectorAll("main button")].some(button => {
+											if (button.textContent.trim() !== "Save v2" || button.disabled) return false
+											button.focus()
+											return document.activeElement === button
+										})`),
+									"focus on Save v2",
+								)
+								await send("Input.dispatchKeyEvent", {
+									type: "keyDown",
+									key: "Enter",
+									code: "Enter",
+									text: "\r",
+									unmodifiedText: "\r",
+									windowsVirtualKeyCode: 13,
+								})
+								await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter" })
 								await contains("Viewing v2")
+								await contains(appendix)
+								expect(
+									await until(
+										() =>
+											evaluate<string | false>(
+												"document.activeElement?.matches('[aria-label=\"File preview\"] h3') && document.activeElement.textContent.trim()",
+											),
+										"focus on the saved file preview",
+									),
+								).toBe(destination)
 								expect(writes).toBe(1)
 								expect(
 									(await owner.artifacts.versions.file(artifact.id, 2, { file: destination }))
