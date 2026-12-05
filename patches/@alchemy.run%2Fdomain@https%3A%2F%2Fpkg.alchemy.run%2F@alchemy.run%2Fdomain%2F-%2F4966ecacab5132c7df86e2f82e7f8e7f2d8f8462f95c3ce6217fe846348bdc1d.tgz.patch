@@ -1435,3 +1435,1174 @@ diff --git a/lib/Prove/internal/Symbolic.d.ts b/lib/Prove/internal/Symbolic.d.ts
      readonly value: unknown;
  } | Unbuildable;
  /** A value as it would be written in TypeScript, on one line. */
+diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSearch.js
+--- a/lib/Explore/internal/ModelSearch.js
++++ b/lib/Explore/internal/ModelSearch.js
+@@ -20,6 +20,19 @@
+ import * as Symbolic from "../../Prove/internal/Symbolic.js";
+ import * as Value from "../../Prove/internal/Value.js";
+ import { lift, stateTags, tagOf } from "./Search.js";
++/** Default key routing keeps this snapshot on one aggregate stream. */
++const canReadSnapshot = (view) => {
++    const def = view.cls.definition;
++    return (view.kind === "view" &&
++        view.stateful &&
++        view.keyedBy !== undefined &&
++        view.sources.size === 1 &&
++        view.sources.values().next().value === view.keyedBy &&
++        def.keyOf === undefined &&
++        def.computed === undefined &&
++        (def.middleware?.length ?? 0) === 0 &&
++        (def.rejects?.length ?? 0) === 0);
++};
+ /**
+  * The first `length` commands of a story. What an external system answered
+  * after the last of them belongs to what came next, which is cut off.
+@@ -73,6 +86,18 @@
+     : value?._tag === "Term" && value.term.sort === "String"
+         ? value.term.text
+         : undefined;
++/** The actual identity of an aggregate event, including a symbolic instance id. */
++const positionOf = (instance, seq) => {
++    const { id, agg } = instance;
++    if (id._tag === "Str")
++        return { stream: Value.str(Aggregate.streamOf({ aggregate: agg.name, id: id.value })), seq };
++    const key = textOf(id);
++    if (key === undefined)
++        return undefined;
++    const prefix = Smt.string(Aggregate.streamOf({ aggregate: agg.name, id: "" })).text;
++    return { stream: Value.term("String", `(str.++ ${prefix} ${key})`), seq };
++};
++const positionFields = (position) => position === undefined ? {} : { stream: position.stream, seq: Value.num(position.seq) };
+ /**
+  * The key an `AI.Process` declared by name carries. Nothing of
+  * `@alchemy.run/ai` is imported: a policy that holds a process is only
+@@ -275,32 +300,60 @@
+             on: def.on ?? [],
+         });
+     }
+-    /** The aggregates a handler's code names. Two handlers that name none in common cannot write the same instance. */
+-    const writesOf = Effect.fnUntraced(function* (module, node) {
+-        const names = new Map();
+-        walk(node, (inner) => {
+-            if (inner.type === "Identifier" && typeof inner.name === "string")
+-                names.set(inner.name, inner);
+-        });
+-        const writes = new Set();
+-        for (const named of names.values()) {
+-            const value = yield* interpreter
+-                .evaluate(named, interpreter.moduleEnv(module))
+-                .pipe(Effect.result);
+-            if (Result.isFailure(value) || value.success._tag !== "Host")
++    /** Collect the aggregate references of a handler and its resolved source helpers. */
++    const touchesOf = Effect.fnUntraced(function* (module, node) {
++        const pending = [
++            { node, env: interpreter.moduleEnv(module) },
++        ];
++        const visited = new Set();
++        const touches = new Set();
++        const readsViews = new Set();
++        let unknown = false;
++        while (pending.length > 0) {
++            const { node: body, env } = pending.pop();
++            if (visited.has(body))
+                 continue;
+-            const host = value.success.value;
+-            if ((model.sagas ?? []).includes(host))
+-                return undefined;
+-            if (aggregates.some((agg) => agg.cls === host))
+-                writes.add(host);
+-            // A decision it names writes to every aggregate the decision reads.
+-            for (const decision of decisions)
+-                if (decision.cls === host)
+-                    for (const agg of Object.values(decision.aggs))
+-                        writes.add(agg.cls);
++            visited.add(body);
++            const names = new Map();
++            walk(body, (inner) => {
++                if (inner.type === "Identifier" && typeof inner.name === "string") {
++                    names.set(inner.name, inner);
++                }
++                else if (inner.type === "MemberExpression" &&
++                    !inner.computed &&
++                    inner.object.type === "Identifier" &&
++                    inner.property.type === "Identifier") {
++                    names.set(`${inner.object.name}.${inner.property.name}`, inner);
++                }
++            });
++            for (const named of names.values()) {
++                const value = yield* interpreter.evaluate(named, env).pipe(Effect.result);
++                if (Result.isFailure(value))
++                    continue;
++                if (value.success._tag === "Fn") {
++                    pending.push({ node: value.success.node, env: value.success.env });
++                    continue;
++                }
++                if (value.success._tag !== "Host")
++                    continue;
++                const host = value.success.value;
++                if ((model.sagas ?? []).includes(host))
++                    unknown = true;
++                if (aggregates.some((agg) => agg.cls === host))
++                    touches.add(host);
++                for (const decision of decisions)
++                    if (decision.cls === host)
++                        for (const agg of Object.values(decision.aggs))
++                            touches.add(agg.cls);
++                const view = views.find((view) => view.cls === host);
++                if (view && canReadSnapshot(view)) {
++                    readsViews.add(host);
++                    for (const source of view.sources.keys())
++                        touches.add(source);
++                }
++            }
+         }
+-        return writes;
++        return { touches: unknown ? undefined : touches, readsViews };
+     });
+     const policies = [];
+     for (const cls of model.definitions.policies) {
+@@ -323,7 +376,7 @@
+                 on: cls.definition.on,
+                 module: handler.module,
+                 node: handler.node,
+-                writes: yield* writesOf(handler.module, handler.node),
++                ...(yield* touchesOf(handler.module, handler.node)),
+             });
+     }
+     const sagas = [];
+@@ -400,9 +453,9 @@
+         .map((name) => `${model.modelName}.${name}`), ...Object.keys(model.sometimes ?? {})
+         .filter((name) => !rules.possible.includes(name))
+         .map((name) => `${model.modelName}.${name}`));
+-    // Only what something depends on is followed: a policy reacts to it, an invariant reads
+-    // it, or a view that is followed reads it.
+-    const wanted = new Set(views.filter((view) => named.has(view.name) || policies.some((policy) => policy.from === view.cls)));
++    // Follow views the API or a rule names, policies depend on, or other followed views read.
++    const wanted = new Set(views.filter((view) => named.has(view.name) ||
++        policies.some((policy) => policy.from === view.cls || policy.readsViews.has(view.cls))));
+     for (let grew = true; grew;) {
+         grew = false;
+         for (const view of views)
+@@ -713,6 +766,8 @@
+         let reacting;
+         /** The delivery a policy is handling, and how many commands it has sent or scheduled for it. */
+         let delivering;
++        const fencedViews = new Set();
++        const journaledViews = new Set(policies.flatMap((policy) => [...policy.readsViews]));
+         /** The saga step in progress, and how many commands it has sent or scheduled. */
+         let stepping;
+         /** What gives the commands being sent their ids: the step of a saga, or the delivery of an event. */
+@@ -828,7 +883,7 @@
+          * for each `evolve`, then `emit` with the state before and after. The
+          * policies and views that read the view get what it emits.
+          */
+-        const fold = Effect.fnUntraced(function* (view, origin, source, state, event, at) {
++        const fold = Effect.fnUntraced(function* (view, origin, source, state, event, at, position) {
+             const site = { module: view.definition.module, node: view.definition.node };
+             const tag = tagOf(event);
+             const from = view.sources.get(origin);
+@@ -836,12 +891,14 @@
+             if (tag === undefined || from === undefined || !consumes(view, tag, from, cls))
+                 return;
+             const entry = sequence.trail[at];
+-            const envelope = Value.obj({
++            const envelopeFields = {
+                 id: idOf(source) ?? Value.undef,
++                ...positionFields(position),
+                 at: entry.inputs.now,
+                 commandId: entry.inputs.commandId,
+                 correlationId: entry.inputs.commandId,
+-            });
++            };
++            const envelope = Value.obj(envelopeFields);
+             const routing = Value.obj({ event, source, state, envelope });
+             const tags = [];
+             for (const { route, key } of yield* routesOf(view, tag, from, routing, source)) {
+@@ -855,7 +912,8 @@
+                 }
+                 const context = { key: ref, source, state, envelope, at: entry.inputs.now };
+                 const where = sequence.views.findIndex((slot) => slot.view === view && same(slot.key, key));
+-                const current = where < 0 ? undefined : sequence.views[where].state;
++                const previous = sequence.views[where];
++                const current = previous?.state;
+                 const before = view.stateful ? (current ?? view.initial) : Value.nil;
+                 const evolve = view.stateful
+                     ? yield* handlerOf(view, "evolve", tag, from, route)
+@@ -864,11 +922,6 @@
+                 if (evolve) {
+                     const made = yield* interpreter.call(evolve, [before, event, Value.obj(context)], site);
+                     after = made._tag === "Null" || made._tag === "Undef" ? undefined : made;
+-                    const next = { view, key, state: after };
+-                    if (where < 0)
+-                        sequence.views.push(next);
+-                    else
+-                        sequence.views[where] = next;
+                 }
+                 const emit = yield* handlerOf(view, "emit", tag, from, route);
+                 const made = !view.declared
+@@ -883,6 +936,37 @@
+                             ? [event]
+                             : [];
+                 const emitted = made.filter((out) => out._tag !== "Undef");
++                const checkpoint = canReadSnapshot(view) ? position : undefined;
++                let journal = previous?.journal;
++                const keyText = textOf(key);
++                if (checkpoint !== undefined && keyText !== undefined && journaledViews.has(view.cls)) {
++                    const saved = journal ?? [];
++                    const length = saved.length;
++                    const stream = key._tag === "Str"
++                        ? Value.str(`${view.name}/${key.value}`)
++                        : Value.term("String", `(str.++ ${Smt.string(`${view.name}/`).text} ${keyText})`);
++                    journal = [...saved, ...emitted.map((out, index) => Value.obj({
++                            event: out,
++                            state: after ?? Value.nil,
++                            envelope: Value.obj({
++                                ...envelopeFields,
++                                id: key,
++                                stream,
++                                seq: Value.num(length + index + 1),
++                            }),
++                        }))];
++                }
++                if (evolve || checkpoint !== undefined) {
++                    const next = {
++                        view, key, state: after,
++                        ...(checkpoint === undefined ? {} : { checkpoint }),
++                        ...(journal === undefined ? {} : { journal }),
++                    };
++                    if (where < 0)
++                        sequence.views.push(next);
++                    else
++                        sequence.views[where] = next;
++                }
+                 tags.push(...emitted.map((out) => tagOf(out) ?? "?"));
+                 for (const [nth, out] of emitted.entries()) {
+                     const emittedClass = out._tag === "Obj" ? out.brand?.cls : undefined;
+@@ -1044,6 +1128,7 @@
+                 ...sent,
+             });
+             for (const [nth, event] of applied.events.entries()) {
++                const position = positionOf(instance, instance.version + nth + 1);
+                 const cls = event._tag === "Obj" ? event.brand?.cls : undefined;
+                 for (const policy of policies)
+                     if (policy.from === agg.cls && policy.on.includes(cls))
+@@ -1053,11 +1138,12 @@
+                             id: instance.id,
+                             event,
+                             parent: at,
++                            ...(position === undefined ? {} : { position }),
+                             key: `${at}/${nth}/${policy.name}`,
+                         });
+                 for (const view of located.views)
+                     if (view.sources.has(agg.cls))
+-                        yield* fold(view, agg.cls, Value.obj({ aggregate: Value.str(agg.name), id: instance.id }), Value.undef, event, at);
++                        yield* fold(view, agg.cls, Value.obj({ aggregate: Value.str(agg.name), id: instance.id }), Value.undef, event, at, position);
+             }
+             return applied;
+         }, Effect.tapError((error) => Effect.sync(() => {
+@@ -1200,7 +1286,8 @@
+             for (const part of parts) {
+                 const instance = sequence.instances[part.instance];
+                 const source = Value.obj({ aggregate: Value.str(part.agg.name), id: instance.id });
+-                for (const event of part.events) {
++                for (const [offset, event] of part.events.entries()) {
++                    const position = positionOf(instance, instance.version - part.events.length + offset + 1);
+                     const cls = event._tag === "Obj" ? event.brand?.cls : undefined;
+                     for (const policy of policies)
+                         if (policy.from === part.agg.cls && policy.on.includes(cls))
+@@ -1210,12 +1297,13 @@
+                                 id: instance.id,
+                                 event,
+                                 parent: at,
++                                ...(position === undefined ? {} : { position }),
+                                 key: `${at}/${nth}/${policy.name}`,
+                             });
+                     nth++;
+                     for (const view of located.views)
+                         if (view.sources.has(part.agg.cls))
+-                            yield* fold(view, part.agg.cls, source, Value.undef, event, at);
++                            yield* fold(view, part.agg.cls, source, Value.undef, event, at, position);
+                 }
+             }
+             return applied;
+@@ -1360,7 +1448,26 @@
+                 })),
+                 schedule: native(`${agg.name}.schedule`, ([command, options], site) => Effect.succeed(effect(() => schedule(agg, command, options, site)))),
+                 unschedule: native(`${agg.name}.unschedule`, ([target, id], site) => Effect.succeed(effect(() => unschedule(agg, target, id, site)))),
+-                get: refuse(`${agg.name}.get`, `reads the state of ${agg.name}, which the explorer does not follow yet`),
++                get: native(`${agg.name}.get`, ([target], site) => Effect.succeed(effect(() => Effect.gen(function* () {
++                    const address = keyOf(target);
++                    if (address === undefined || textOf(address) === undefined)
++                        return yield* Value.notTranslated(site, `reads ${agg.name} at an address the explorer cannot follow`);
++                    if (options.faults.reorder && delivering) {
++                        const touches = policies.find(({ name }) => name === reacting)?.touches;
++                        if (touches !== undefined && !touches.has(agg.cls))
++                            return yield* Value.notTranslated(site, `reads ${agg.name} through a reference whose delivery order the explorer cannot check`);
++                    }
++                    // An absent instance has its initial state. Reading it does not open an instance.
++                    for (const instance of sequence.instances) {
++                        if (instance.agg !== agg)
++                            continue;
++                        if (textOf(instance.id) === undefined)
++                            return yield* Value.notTranslated(site, `reads ${agg.name} beside an address the explorer cannot follow`);
++                        if (same(instance.id, address))
++                            return instance.state;
++                    }
++                    return agg.initial;
++                })))),
+             }),
+         ]));
+         /** The run of a saga under a key, if a policy has started or signalled one. */
+@@ -1371,11 +1478,17 @@
+             return undefined;
+         };
+         const keyOf = (target) => target?._tag === "Obj" && target.fields.id ? target.fields.id : target;
++        const deferredNames = new WeakMap();
+         const signalOf = (deferred) => {
+-            const name = deferred?._tag === "Host"
+-                ? deferred.value?.name
+-                : undefined;
+-            return typeof name === "string" ? name : undefined;
++            if (deferred?._tag !== "Host")
++                return undefined;
++            if (typeof deferred.value === "object" && deferred.value !== null) {
++                const modeled = deferredNames.get(deferred.value);
++                if (modeled !== undefined)
++                    return modeled;
++            }
++            const name = deferred.value?.name;
++            return typeof name === "string" ? Value.str(name) : undefined;
+         };
+         /** Give a run a signal. A run waiting for it goes on; one that has ended ignores it. */
+         const signal = (saga, key, deferred, value, site) => {
+@@ -1391,20 +1504,21 @@
+                     key,
+                     input: undefined,
+                     journal: new Map(),
+-                    signals: new Map([[name, value]]),
++                    signals: [[name, value]],
+                     waiting: undefined,
+                     done: false,
+                 });
+                 return Effect.succeed(Value.undef);
+             }
+-            if (entry.done || entry.signals.has(name))
++            if (entry.done || entry.signals.some(([signalName]) => same(signalName, name)))
+                 return Effect.succeed(Value.undef);
++            const resumes = entry.waiting !== undefined && same(entry.waiting, name);
+             sequence.sagas[index] = {
+                 ...entry,
+-                signals: new Map([...entry.signals, [name, value]]),
+-                waiting: entry.waiting === name ? undefined : entry.waiting,
++                signals: [...entry.signals, [name, value]],
++                waiting: resumes ? undefined : entry.waiting,
+             };
+-            if (entry.waiting === name)
++            if (resumes)
+                 sequence.queue.push({ resume: index });
+             return Effect.succeed(Value.undef);
+         };
+@@ -1428,7 +1542,7 @@
+                     key: existing?.key ?? key,
+                     input,
+                     journal: new Map(),
+-                    signals: existing?.signals ?? new Map(),
++                    signals: existing?.signals ?? [],
+                     waiting: undefined,
+                     done: false,
+                 };
+@@ -1448,10 +1562,75 @@
+                 }),
+             }),
+         ]));
++        const viewClients = new Map(located.views.filter(canReadSnapshot).map((view) => [
++            view.cls,
++            Value.obj({
++                get: native(`${view.name}.get`, ([target, readOptions], site) => Effect.succeed(effect(() => Effect.gen(function* () {
++                    const key = keyOf(target);
++                    const fence = readOptions?._tag === "Obj" && Object.keys(readOptions.fields).length === 1
++                        ? readOptions.fields.atLeast
++                        : undefined;
++                    const stream = fence?._tag === "Obj" ? fence.fields.stream : undefined;
++                    const version = fence?._tag === "Obj" ? fence.fields.version : undefined;
++                    if (key === undefined || textOf(key) === undefined ||
++                        stream === undefined || textOf(stream) === undefined || version?._tag !== "Num")
++                        return yield* Value.notTranslated(site, `reads ${view.name} without a known source fence`);
++                    if (options.faults.reorder && delivering) {
++                        const policy = policies.find(({ name }) => name === reacting);
++                        if (!policy?.readsViews.has(view.cls))
++                            return yield* Value.notTranslated(site, `reads ${view.name} through a reference whose delivery order the explorer cannot check`);
++                    }
++                    const slot = sequence.views.find((one) => one.view === view && same(one.key, key));
++                    const at = slot?.checkpoint;
++                    // A lower bound does not pin the state to either the fence or the latest value.
++                    // This reader only follows a fence that matches the modeled checkpoint exactly.
++                    if (!at || at.seq !== version.value || !same(at.stream, stream))
++                        return yield* Value.notTranslated(site, `reads ${view.name} outside its modeled source checkpoint`);
++                    if (delivering)
++                        fencedViews.add(slot);
++                    return slot.state === undefined ? Value.none : Value.some(slot.state);
++                })))),
++                list: native(`${view.name}.list`, ([target, readOptions], site) => Effect.succeed(effect(() => Effect.gen(function* () {
++                    const key = keyOf(target);
++                    const fields = readOptions?._tag === "Obj" ? readOptions.fields : {};
++                    const { order, after, take } = fields;
++                    const known = key !== undefined && textOf(key) !== undefined &&
++                        (readOptions === undefined || readOptions._tag === "Undef" || readOptions._tag === "Obj") &&
++                        Object.keys(fields).every((field) => field === "order" || field === "after" || field === "take") &&
++                        (order === undefined || order._tag === "Undef" ||
++                            (order._tag === "Str" && (order.value === "asc" || order.value === "desc"))) &&
++                        (after === undefined || after._tag === "Undef" || (after._tag === "Num" && Number.isSafeInteger(after.value) && after.value >= 0)) &&
++                        (take === undefined || take._tag === "Undef" || (take._tag === "Num" && Number.isSafeInteger(take.value) && take.value >= 0));
++                    if (!known)
++                        return yield* Value.notTranslated(site, `pages ${view.name} with options the explorer cannot follow`);
++                    const slot = sequence.views.find((one) => one.view === view && same(one.key, key));
++                    if (slot?.journal === undefined || !delivering || !fencedViews.has(slot))
++                        return yield* Value.notTranslated(site, `pages ${view.name} without a modeled source fence in this delivery`);
++                    const cursor = after?._tag === "Num" ? after.value : undefined;
++                    const limit = take?._tag === "Num" ? take.value : undefined;
++                    const descending = order?._tag === "Str" && order.value === "desc";
++                    const page = descending
++                        ? slot.journal.slice(0, cursor === undefined ? undefined : Math.max(0, cursor - 1)).reverse()
++                        : slot.journal.slice(cursor ?? 0);
++                    const entries = page.slice(0, limit);
++                    const last = entries.at(-1);
++                    const envelope = last?._tag === "Obj" ? last.fields.envelope : undefined;
++                    return Value.obj({
++                        entries: { _tag: "Arr", items: entries },
++                        cursor: page.length > entries.length && envelope?._tag === "Obj"
++                            ? envelope.fields.seq
++                            : Value.nil,
++                    });
++                })))),
++            }),
++        ]));
+         interpreter.hooks.service = (host) => {
+             const agg = byClass.get(host);
+             if (agg)
+                 return clients.get(agg);
++            const view = viewClients.get(host);
++            if (view)
++                return view;
+             const decision = decisions.find((decision) => decision.cls === host);
+             if (decision)
+                 return Value.obj({
+@@ -1546,6 +1725,13 @@
+                 });
+             }));
+         });
++        interpreter.hooks.models.set("effect/workflow:DurableDeferred.make", ([name], site) => {
++            if (name === undefined || textOf(name) === undefined)
++                return Effect.fail(Value.notTranslated(site, "makes a durable signal without a known name"));
++            const deferred = {};
++            deferredNames.set(deferred, name);
++            return Effect.succeed({ _tag: "Host", name: "DurableDeferred", value: deferred });
++        });
+         interpreter.hooks.models.set("effect/workflow:DurableDeferred.await", ([deferred], site) => {
+             const name = signalOf(deferred);
+             if (name === undefined)
+@@ -1554,7 +1740,7 @@
+                 const frame = working;
+                 if (!frame)
+                     return Effect.fail(Value.notTranslated(site, "waits for a signal outside a saga"));
+-                const value = frame.signals.get(name);
++                const value = frame.signals.find(([signalName]) => same(signalName, name))?.[1];
+                 if (value)
+                     return Effect.succeed(value);
+                 frame.waiting = name;
+@@ -1624,7 +1810,7 @@
+                 sequence.sagas[index] = { ...entry, journal: frame.journal, waiting: frame.waiting };
+                 sequence.endings.push({
+                     saga: saga.name,
+-                    ending: `waits for ${frame.waiting}`,
++                    ending: `waits for ${frame.waiting?._tag === "Str" ? frame.waiting.value : Symbolic.show(frame.waiting ?? Value.undef)}`,
+                     at: sequence.trail.length,
+                 });
+             }
+@@ -1679,15 +1865,15 @@
+                 // Reactions that wait at the same time run in no set order: this one may go last.
+                 // One is moved after each command a caller sends, so the orders tried grow with
+                 // the reactions, not with every way to shuffle them.
+-                // Only where it can matter: two that write no aggregate in common give the same
+-                // states in either order.
++                // Reading a snapshot can conflict with a writer, even when the policies write
++                // to different aggregates.
+                 const clashes = (other) => "resume" in other
+-                    ? policy.writes === undefined || policy.writes.size > 0
++                    ? policy.touches === undefined || policy.touches.size > 0
+                     : !other.again &&
+                         other.policy !== policy &&
+-                        (policy.writes === undefined ||
+-                            other.policy.writes === undefined ||
+-                            [...policy.writes].some((agg) => other.policy.writes.has(agg)));
++                        (policy.touches === undefined ||
++                            other.policy.touches === undefined ||
++                            [...policy.touches].some((agg) => other.policy.touches.has(agg)));
+                 if (options.faults.reorder &&
+                     !sequence.moved &&
+                     !trigger.deferred &&
+@@ -1709,6 +1895,7 @@
+                     refused: false,
+                 };
+                 delivering = delivery;
++                fencedViews.clear();
+                 const asked = sequence.calls.length;
+                 const rejection = yield* interpreter
+                     .evaluate(policy.node, interpreter.moduleEnv(policy.module))
+@@ -1720,6 +1907,7 @@
+                         state: trigger.state ?? Value.undef,
+                         envelope: Value.obj({
+                             id: trigger.id,
++                            ...positionFields(trigger.position),
+                             at: parent.inputs.now,
+                             commandId: parent.inputs.commandId,
+                             correlationId: parent.inputs.commandId,
+diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSearch.ts
+--- a/src/Explore/internal/ModelSearch.ts
++++ b/src/Explore/internal/ModelSearch.ts
+@@ -21,7 +21,7 @@
+ import type * as Source from "../../Prove/internal/Source.ts";
+ import * as Suggest from "../../Prove/internal/Suggest.ts";
+ import * as Symbolic from "../../Prove/internal/Symbolic.ts";
+-import type { Eval, Module, Node, Site, V } from "../../Prove/internal/Value.ts";
++import type { Env, Eval, Module, Node, Site, V } from "../../Prove/internal/Value.ts";
+ import * as Value from "../../Prove/internal/Value.ts";
+ import type { Move } from "./Search.ts";
+ import { lift, stateTags, tagOf } from "./Search.ts";
+@@ -326,6 +326,9 @@
+     readonly state?: unknown;
+     readonly initial?: unknown;
+     readonly keyOf?: unknown;
++    readonly computed?: unknown;
++    readonly middleware?: ReadonlyArray<unknown>;
++    readonly rejects?: ReadonlyArray<unknown>;
+     readonly evolve?: Readonly<Record<string, unknown>>;
+     readonly events?: ReadonlyArray<{ readonly tag: string }>;
+     readonly emit?: Readonly<Record<string, unknown>>;
+@@ -353,6 +356,22 @@
+   readonly on: ReadonlyArray<unknown>;
+ }
+ 
++/** Default key routing keeps this snapshot on one aggregate stream. */
++const canReadSnapshot = (view: ViewImpl): boolean => {
++  const def = view.cls.definition;
++  return (
++    view.kind === "view" &&
++    view.stateful &&
++    view.keyedBy !== undefined &&
++    view.sources.size === 1 &&
++    view.sources.values().next().value === view.keyedBy &&
++    def.keyOf === undefined &&
++    def.computed === undefined &&
++    (def.middleware?.length ?? 0) === 0 &&
++    (def.rejects?.length ?? 0) === 0
++  );
++};
++
+ interface SystemClass {
+   readonly systemName: string;
+   readonly ops: Readonly<Record<string, ExternalSystem.OpSpec>>;
+@@ -391,11 +410,9 @@
+   readonly module: Module;
+   /** The handler's construction: the argument of `toLayer`. */
+   readonly node: Node;
+-  /**
+-   * The aggregates its handler names, so may send to: `undefined` when it
+-   * names a saga, whose steps may send to any.
+-   */
+-  readonly writes: ReadonlySet<unknown> | undefined;
++  /** Aggregates the handler can read or write; unknown when it names a saga. */
++  readonly touches: ReadonlySet<unknown> | undefined;
++  readonly readsViews: ReadonlySet<unknown>;
+ }
+ 
+ interface SagaClass {
+@@ -420,15 +437,17 @@
+   | { readonly _tag: "Failure"; readonly rejection: V };
+ 
+ /** One run of a saga, by its key. */
++type SagaSignal = readonly [name: V, value: V];
++
+ interface SagaRun {
+   readonly saga: SagaImpl;
+   readonly key: V;
+   /** `undefined` until a policy starts the run: a signal can come first. */
+   readonly input: V | undefined;
+   readonly journal: ReadonlyMap<string, Journaled>;
+-  readonly signals: ReadonlyMap<string, V>;
++  readonly signals: ReadonlyArray<SagaSignal>;
+   /** The signal the run stopped to wait for. */
+-  readonly waiting: string | undefined;
++  readonly waiting: V | undefined;
+   readonly done: boolean;
+ }
+ 
+@@ -527,6 +546,10 @@
+   readonly key: V;
+   /** `undefined` once the view deleted the key. */
+   readonly state: V | undefined;
++  /** The source checkpoint even when the view does not have a state value. */
++  readonly checkpoint?: SourcePosition;
++  /** Entries the view itself emitted, in its own cursor order. */
++  readonly journal?: ReadonlyArray<V>;
+ }
+ 
+ /** A call to an external system: the answer is an input the solver picks. */
+@@ -547,8 +570,14 @@
+   readonly resume: number;
+ }
+ 
++interface SourcePosition {
++  readonly stream: V;
++  readonly seq: number;
++}
++
+ interface Trigger {
+   readonly policy: PolicyImpl;
++  readonly position?: SourcePosition;
+   /** What the event came from, as the policy is given it: a ref, or a view's key. */
+   readonly source: V;
+   /** The id of what the event came from. */
+@@ -668,6 +697,20 @@
+     : value?._tag === "Term" && value.term.sort === "String"
+       ? value.term.text
+       : undefined;
++
++/** The actual identity of an aggregate event, including a symbolic instance id. */
++const positionOf = (instance: Instance, seq: number): SourcePosition | undefined => {
++  const { id, agg } = instance;
++  if (id._tag === "Str")
++    return { stream: Value.str(Aggregate.streamOf({ aggregate: agg.name, id: id.value })), seq };
++  const key = textOf(id);
++  if (key === undefined) return undefined;
++  const prefix = Smt.string(Aggregate.streamOf({ aggregate: agg.name, id: "" })).text;
++  return { stream: Value.term("String", `(str.++ ${prefix} ${key})`), seq };
++};
++
++const positionFields = (position: SourcePosition | undefined): Readonly<Record<string, V>> =>
++  position === undefined ? {} : { stream: position.stream, seq: Value.num(position.seq) };
+ 
+ /**
+  * The key an `AI.Process` declared by name carries. Nothing of
+@@ -908,28 +951,54 @@
+     });
+   }
+ 
+-  /** The aggregates a handler's code names. Two handlers that name none in common cannot write the same instance. */
+-  const writesOf = Effect.fnUntraced(function* (module: Module, node: Node) {
+-    const names = new Map<string, Node>();
+-    walk(node, (inner) => {
+-      if (inner.type === "Identifier" && typeof inner.name === "string")
+-        names.set(inner.name, inner);
+-    });
+-    const writes = new Set<unknown>();
+-    for (const named of names.values()) {
+-      const value = yield* interpreter
+-        .evaluate(named, interpreter.moduleEnv(module))
+-        .pipe(Effect.result);
+-      if (Result.isFailure(value) || value.success._tag !== "Host") continue;
+-      const host = value.success.value;
+-      if ((model.sagas ?? []).includes(host)) return undefined;
+-      if (aggregates.some((agg) => agg.cls === host)) writes.add(host);
+-      // A decision it names writes to every aggregate the decision reads.
+-      for (const decision of decisions)
+-        if (decision.cls === host)
+-          for (const agg of Object.values(decision.aggs)) writes.add(agg.cls);
++  /** Collect the aggregate references of a handler and its resolved source helpers. */
++  const touchesOf = Effect.fnUntraced(function* (module: Module, node: Node) {
++    const pending: Array<{ readonly node: Node; readonly env: Env }> = [
++      { node, env: interpreter.moduleEnv(module) },
++    ];
++    const visited = new Set<Node>();
++    const touches = new Set<unknown>();
++    const readsViews = new Set<unknown>();
++    let unknown = false;
++    while (pending.length > 0) {
++      const { node: body, env } = pending.pop()!;
++      if (visited.has(body)) continue;
++      visited.add(body);
++      const names = new Map<string, Node>();
++      walk(body, (inner) => {
++        if (inner.type === "Identifier" && typeof inner.name === "string") {
++          names.set(inner.name, inner);
++        } else if (
++          inner.type === "MemberExpression" &&
++          !inner.computed &&
++          inner.object.type === "Identifier" &&
++          inner.property.type === "Identifier"
++        ) {
++          names.set(`${inner.object.name}.${inner.property.name}`, inner);
++        }
++      });
++      for (const named of names.values()) {
++        const value = yield* interpreter.evaluate(named, env).pipe(Effect.result);
++        if (Result.isFailure(value)) continue;
++        if (value.success._tag === "Fn") {
++          pending.push({ node: value.success.node, env: value.success.env });
++          continue;
++        }
++        if (value.success._tag !== "Host") continue;
++        const host = value.success.value;
++        if ((model.sagas ?? []).includes(host)) unknown = true;
++        if (aggregates.some((agg) => agg.cls === host)) touches.add(host);
++        for (const decision of decisions)
++          if (decision.cls === host)
++            for (const agg of Object.values(decision.aggs)) touches.add(agg.cls);
++        const view = views.find((view) => view.cls === host);
++        if (view && canReadSnapshot(view)) {
++          readsViews.add(host);
++          for (const source of view.sources.keys()) touches.add(source);
++        }
++      }
+     }
+-    return writes;
++    return { touches: unknown ? undefined : touches, readsViews };
+   });
+ 
+   const policies: Array<PolicyImpl> = [];
+@@ -954,7 +1023,7 @@
+         on: cls.definition.on,
+         module: handler.module,
+         node: handler.node,
+-        writes: yield* writesOf(handler.module, handler.node),
++        ...(yield* touchesOf(handler.module, handler.node)),
+       });
+   }
+   const sagas: Array<SagaImpl> = [];
+@@ -1045,11 +1114,12 @@
+       .filter((name) => !rules.possible.includes(name))
+       .map((name) => `${model.modelName}.${name}`),
+   );
+-  // Only what something depends on is followed: a policy reacts to it, an invariant reads
+-  // it, or a view that is followed reads it.
++  // Follow views the API or a rule names, policies depend on, or other followed views read.
+   const wanted = new Set(
+     views.filter(
+-      (view) => named.has(view.name) || policies.some((policy) => policy.from === view.cls),
++      (view) =>
++        named.has(view.name) ||
++        policies.some((policy) => policy.from === view.cls || policy.readsViews.has(view.cls)),
+     ),
+   );
+   for (let grew = true; grew;) {
+@@ -1426,6 +1496,8 @@
+     let reacting: string | undefined;
+     /** The delivery a policy is handling, and how many commands it has sent or scheduled for it. */
+     let delivering: Scope | undefined;
++    const fencedViews = new Set<ViewSlot>();
++    const journaledViews = new Set(policies.flatMap((policy) => [...policy.readsViews]));
+     /** The saga step in progress, and how many commands it has sent or scheduled. */
+     let stepping: Scope | undefined;
+     /** What gives the commands being sent their ids: the step of a saga, or the delivery of an event. */
+@@ -1435,12 +1507,12 @@
+           /** Names the run: the commands its steps send get ids from it. */
+           readonly id: string;
+           readonly journal: Map<string, Journaled>;
+-          readonly signals: ReadonlyMap<string, V>;
++          readonly signals: ReadonlyArray<SagaSignal>;
+           /** What to run when the run ends, last registered first. */
+           readonly finalizers: Array<V>;
+           /** Rejections already reported as a failure. */
+           readonly flagged: Set<V>;
+-          waiting: string | undefined;
++          waiting: V | undefined;
+         }
+       | undefined;
+     let stopped: Value.Stop | undefined;
+@@ -1591,6 +1663,7 @@
+       state: V,
+       event: V,
+       at: number,
++      position?: SourcePosition,
+     ) => Eval<void> = Effect.fnUntraced(function* (
+       view: ViewImpl,
+       origin: unknown,
+@@ -1598,6 +1671,7 @@
+       state: V,
+       event: V,
+       at: number,
++      position?: SourcePosition,
+     ) {
+       const site: Site = { module: view.definition.module, node: view.definition.node };
+       const tag = tagOf(event);
+@@ -1605,12 +1679,14 @@
+       const cls = event._tag === "Obj" ? event.brand?.cls : undefined;
+       if (tag === undefined || from === undefined || !consumes(view, tag, from, cls)) return;
+       const entry = sequence.trail[at]!;
+-      const envelope = Value.obj({
++      const envelopeFields = {
+         id: idOf(source) ?? Value.undef,
++        ...positionFields(position),
+         at: entry.inputs.now,
+         commandId: entry.inputs.commandId,
+         correlationId: entry.inputs.commandId,
+-      });
++      };
++      const envelope = Value.obj(envelopeFields);
+       const routing = Value.obj({ event, source, state, envelope });
+       const tags: Array<string> = [];
+       for (const { route, key } of yield* routesOf(view, tag, from, routing, source)) {
+@@ -1625,7 +1701,8 @@
+         }
+         const context = { key: ref, source, state, envelope, at: entry.inputs.now };
+         const where = sequence.views.findIndex((slot) => slot.view === view && same(slot.key, key));
+-        const current = where < 0 ? undefined : sequence.views[where]!.state;
++        const previous = sequence.views[where];
++        const current = previous?.state;
+         const before = view.stateful ? (current ?? view.initial) : Value.nil;
+         const evolve = view.stateful
+           ? yield* handlerOf(view, "evolve", tag, from, route)
+@@ -1634,9 +1711,6 @@
+         if (evolve) {
+           const made = yield* interpreter.call(evolve, [before, event, Value.obj(context)], site);
+           after = made._tag === "Null" || made._tag === "Undef" ? undefined : made;
+-          const next: ViewSlot = { view, key, state: after };
+-          if (where < 0) sequence.views.push(next);
+-          else sequence.views[where] = next;
+         }
+         const emit = yield* handlerOf(view, "emit", tag, from, route);
+         const made = !view.declared
+@@ -1655,6 +1729,35 @@
+               ? [event]
+               : [];
+         const emitted = made.filter((out) => out._tag !== "Undef");
++        const checkpoint = canReadSnapshot(view) ? position : undefined;
++        let journal = previous?.journal;
++        const keyText = textOf(key);
++        if (checkpoint !== undefined && keyText !== undefined && journaledViews.has(view.cls)) {
++          const saved = journal ?? [];
++          const length = saved.length;
++          const stream = key._tag === "Str"
++            ? Value.str(`${view.name}/${key.value}`)
++            : Value.term("String", `(str.++ ${Smt.string(`${view.name}/`).text} ${keyText})`);
++          journal = [...saved, ...emitted.map((out, index) => Value.obj({
++            event: out,
++            state: after ?? Value.nil,
++            envelope: Value.obj({
++              ...envelopeFields,
++              id: key,
++              stream,
++              seq: Value.num(length + index + 1),
++            }),
++          }))];
++        }
++        if (evolve || checkpoint !== undefined) {
++          const next: ViewSlot = {
++            view, key, state: after,
++            ...(checkpoint === undefined ? {} : { checkpoint }),
++            ...(journal === undefined ? {} : { journal }),
++          };
++          if (where < 0) sequence.views.push(next);
++          else sequence.views[where] = next;
++        }
+         tags.push(...emitted.map((out) => tagOf(out) ?? "?"));
+         for (const [nth, out] of emitted.entries()) {
+           const emittedClass = out._tag === "Obj" ? out.brand?.cls : undefined;
+@@ -1863,6 +1966,7 @@
+           ...sent,
+         });
+         for (const [nth, event] of applied.events.entries()) {
++          const position = positionOf(instance, instance.version + nth + 1);
+           const cls = event._tag === "Obj" ? event.brand?.cls : undefined;
+           for (const policy of policies)
+             if (policy.from === agg.cls && policy.on.includes(cls))
+@@ -1872,6 +1976,7 @@
+                 id: instance.id,
+                 event,
+                 parent: at,
++                ...(position === undefined ? {} : { position }),
+                 key: `${at}/${nth}/${policy.name}`,
+               });
+           for (const view of located.views)
+@@ -1883,6 +1988,7 @@
+                 Value.undef,
+                 event,
+                 at,
++                position,
+               );
+         }
+         return applied;
+@@ -2056,7 +2162,8 @@
+         for (const part of parts) {
+           const instance = sequence.instances[part.instance]!;
+           const source = Value.obj({ aggregate: Value.str(part.agg.name), id: instance.id });
+-          for (const event of part.events) {
++          for (const [offset, event] of part.events.entries()) {
++            const position = positionOf(instance, instance.version - part.events.length + offset + 1);
+             const cls = event._tag === "Obj" ? event.brand?.cls : undefined;
+             for (const policy of policies)
+               if (policy.from === part.agg.cls && policy.on.includes(cls))
+@@ -2066,12 +2173,13 @@
+                   id: instance.id,
+                   event,
+                   parent: at,
++                  ...(position === undefined ? {} : { position }),
+                   key: `${at}/${nth}/${policy.name}`,
+                 });
+             nth++;
+             for (const view of located.views)
+               if (view.sources.has(part.agg.cls))
+-                yield* fold(view, part.agg.cls, source, Value.undef, event, at);
++                yield* fold(view, part.agg.cls, source, Value.undef, event, at, position);
+           }
+         }
+         return applied;
+@@ -2296,9 +2404,38 @@
+           unschedule: native(`${agg.name}.unschedule`, ([target, id], site) =>
+             Effect.succeed(effect(() => unschedule(agg, target, id, site))),
+           ),
+-          get: refuse(
+-            `${agg.name}.get`,
+-            `reads the state of ${agg.name}, which the explorer does not follow yet`,
++          get: native(`${agg.name}.get`, ([target], site) =>
++            Effect.succeed(
++              effect(() =>
++                Effect.gen(function* () {
++                  const address = keyOf(target);
++                  if (address === undefined || textOf(address) === undefined)
++                    return yield* Value.notTranslated(
++                      site,
++                      `reads ${agg.name} at an address the explorer cannot follow`,
++                    );
++                  if (options.faults.reorder && delivering) {
++                    const touches = policies.find(({ name }) => name === reacting)?.touches;
++                    if (touches !== undefined && !touches.has(agg.cls))
++                      return yield* Value.notTranslated(
++                        site,
++                        `reads ${agg.name} through a reference whose delivery order the explorer cannot check`,
++                      );
++                  }
++                  // An absent instance has its initial state. Reading it does not open an instance.
++                  for (const instance of sequence.instances) {
++                    if (instance.agg !== agg) continue;
++                    if (textOf(instance.id) === undefined)
++                      return yield* Value.notTranslated(
++                        site,
++                        `reads ${agg.name} beside an address the explorer cannot follow`,
++                      );
++                    if (same(instance.id, address)) return instance.state;
++                  }
++                  return agg.initial;
++                }),
++              ),
++            ),
+           ),
+         }),
+       ]),
+@@ -2311,12 +2448,15 @@
+     };
+     const keyOf = (target: V | undefined): V | undefined =>
+       target?._tag === "Obj" && target.fields.id ? target.fields.id : target;
+-    const signalOf = (deferred: V | undefined): string | undefined => {
+-      const name =
+-        deferred?._tag === "Host"
+-          ? (deferred.value as { readonly name?: unknown } | null)?.name
+-          : undefined;
+-      return typeof name === "string" ? name : undefined;
++    const deferredNames = new WeakMap<object, V>();
++    const signalOf = (deferred: V | undefined): V | undefined => {
++      if (deferred?._tag !== "Host") return undefined;
++      if (typeof deferred.value === "object" && deferred.value !== null) {
++        const modeled = deferredNames.get(deferred.value);
++        if (modeled !== undefined) return modeled;
++      }
++      const name = (deferred.value as { readonly name?: unknown } | null)?.name;
++      return typeof name === "string" ? Value.str(name) : undefined;
+     };
+ 
+     /** Give a run a signal. A run waiting for it goes on; one that has ended ignores it. */
+@@ -2341,19 +2481,21 @@
+           key,
+           input: undefined,
+           journal: new Map(),
+-          signals: new Map([[name, value]]),
++          signals: [[name, value]],
+           waiting: undefined,
+           done: false,
+         });
+         return Effect.succeed(Value.undef);
+       }
+-      if (entry.done || entry.signals.has(name)) return Effect.succeed(Value.undef);
++      if (entry.done || entry.signals.some(([signalName]) => same(signalName, name)))
++        return Effect.succeed(Value.undef);
++      const resumes = entry.waiting !== undefined && same(entry.waiting, name);
+       sequence.sagas[index] = {
+         ...entry,
+-        signals: new Map([...entry.signals, [name, value]]),
+-        waiting: entry.waiting === name ? undefined : entry.waiting,
++        signals: [...entry.signals, [name, value]],
++        waiting: resumes ? undefined : entry.waiting,
+       };
+-      if (entry.waiting === name) sequence.queue.push({ resume: index });
++      if (resumes) sequence.queue.push({ resume: index });
+       return Effect.succeed(Value.undef);
+     };
+ 
+@@ -2397,7 +2539,7 @@
+           key: existing?.key ?? key,
+           input,
+           journal: new Map(),
+-          signals: existing?.signals ?? new Map(),
++          signals: existing?.signals ?? [],
+           waiting: undefined,
+           done: false,
+         };
+@@ -2428,9 +2570,86 @@
+       ]),
+     );
+ 
++    const viewClients = new Map<unknown, V>(
++      located.views.filter(canReadSnapshot).map((view) => [
++        view.cls,
++        Value.obj({
++          get: native(`${view.name}.get`, ([target, readOptions], site) =>
++            Effect.succeed(effect(() => Effect.gen(function* () {
++              const key = keyOf(target);
++              const fence = readOptions?._tag === "Obj" && Object.keys(readOptions.fields).length === 1
++                ? readOptions.fields.atLeast
++                : undefined;
++              const stream = fence?._tag === "Obj" ? fence.fields.stream : undefined;
++              const version = fence?._tag === "Obj" ? fence.fields.version : undefined;
++              if (key === undefined || textOf(key) === undefined ||
++                  stream === undefined || textOf(stream) === undefined || version?._tag !== "Num")
++                return yield* Value.notTranslated(site, `reads ${view.name} without a known source fence`);
++              if (options.faults.reorder && delivering) {
++                const policy = policies.find(({ name }) => name === reacting);
++                if (!policy?.readsViews.has(view.cls))
++                  return yield* Value.notTranslated(
++                    site,
++                    `reads ${view.name} through a reference whose delivery order the explorer cannot check`,
++                  );
++              }
++              const slot = sequence.views.find((one) => one.view === view && same(one.key, key));
++              const at = slot?.checkpoint;
++              // A lower bound does not pin the state to either the fence or the latest value.
++              // This reader only follows a fence that matches the modeled checkpoint exactly.
++              if (!at || at.seq !== version.value || !same(at.stream, stream))
++                return yield* Value.notTranslated(
++                  site,
++                  `reads ${view.name} outside its modeled source checkpoint`,
++                );
++              if (delivering) fencedViews.add(slot);
++              return slot.state === undefined ? Value.none : Value.some(slot.state);
++            }))),
++          ),
++          list: native(`${view.name}.list`, ([target, readOptions], site) =>
++            Effect.succeed(effect(() => Effect.gen(function* () {
++              const key = keyOf(target);
++              const fields = readOptions?._tag === "Obj" ? readOptions.fields : {};
++              const { order, after, take } = fields;
++              const known =
++                key !== undefined && textOf(key) !== undefined &&
++                (readOptions === undefined || readOptions._tag === "Undef" || readOptions._tag === "Obj") &&
++                Object.keys(fields).every((field) => field === "order" || field === "after" || field === "take") &&
++                (order === undefined || order._tag === "Undef" ||
++                  (order._tag === "Str" && (order.value === "asc" || order.value === "desc"))) &&
++                (after === undefined || after._tag === "Undef" || (after._tag === "Num" && Number.isSafeInteger(after.value) && after.value >= 0)) &&
++                (take === undefined || take._tag === "Undef" || (take._tag === "Num" && Number.isSafeInteger(take.value) && take.value >= 0));
++              if (!known)
++                return yield* Value.notTranslated(site, `pages ${view.name} with options the explorer cannot follow`);
++              const slot = sequence.views.find((one) => one.view === view && same(one.key, key));
++              if (slot?.journal === undefined || !delivering || !fencedViews.has(slot))
++                return yield* Value.notTranslated(site, `pages ${view.name} without a modeled source fence in this delivery`);
++              const cursor = after?._tag === "Num" ? after.value : undefined;
++              const limit = take?._tag === "Num" ? take.value : undefined;
++              const descending = order?._tag === "Str" && order.value === "desc";
++              const page = descending
++                ? slot.journal.slice(0, cursor === undefined ? undefined : Math.max(0, cursor - 1)).reverse()
++                : slot.journal.slice(cursor ?? 0);
++              const entries = page.slice(0, limit);
++              const last = entries.at(-1);
++              const envelope = last?._tag === "Obj" ? last.fields.envelope : undefined;
++              return Value.obj({
++                entries: { _tag: "Arr", items: entries },
++                cursor: page.length > entries.length && envelope?._tag === "Obj"
++                  ? envelope.fields.seq!
++                  : Value.nil,
++              });
++            }))),
++          ),
++        }),
++      ]),
++    );
++
+     interpreter.hooks.service = (host) => {
+       const agg = byClass.get(host);
+       if (agg) return clients.get(agg);
++      const view = viewClients.get(host);
++      if (view) return view;
+       const decision = decisions.find((decision) => decision.cls === host);
+       if (decision)
+         return Value.obj({
+@@ -2535,6 +2754,13 @@
+         }),
+       );
+     });
++    interpreter.hooks.models.set("effect/workflow:DurableDeferred.make", ([name], site) => {
++      if (name === undefined || textOf(name) === undefined)
++        return Effect.fail(Value.notTranslated(site, "makes a durable signal without a known name"));
++      const deferred = {};
++      deferredNames.set(deferred, name);
++      return Effect.succeed<V>({ _tag: "Host", name: "DurableDeferred", value: deferred });
++    });
+     interpreter.hooks.models.set("effect/workflow:DurableDeferred.await", ([deferred], site) => {
+       const name = signalOf(deferred);
+       if (name === undefined)
+@@ -2546,7 +2772,7 @@
+           const frame = working;
+           if (!frame)
+             return Effect.fail(Value.notTranslated(site, "waits for a signal outside a saga"));
+-          const value = frame.signals.get(name);
++          const value = frame.signals.find(([signalName]) => same(signalName, name))?.[1];
+           if (value) return Effect.succeed(value);
+           frame.waiting = name;
+           // Nothing that handles a failure handles a saga that is waiting.
+@@ -2650,7 +2876,7 @@
+         sequence.sagas[index] = { ...entry, journal: frame.journal, waiting: frame.waiting };
+         sequence.endings.push({
+           saga: saga.name,
+-          ending: `waits for ${frame.waiting}`,
++          ending: `waits for ${frame.waiting?._tag === "Str" ? frame.waiting.value : Symbolic.show(frame.waiting ?? Value.undef)}`,
+           at: sequence.trail.length,
+         });
+       } else {
+@@ -2711,16 +2937,16 @@
+         // Reactions that wait at the same time run in no set order: this one may go last.
+         // One is moved after each command a caller sends, so the orders tried grow with
+         // the reactions, not with every way to shuffle them.
+-        // Only where it can matter: two that write no aggregate in common give the same
+-        // states in either order.
++        // Reading a snapshot can conflict with a writer, even when the policies write
++        // to different aggregates.
+         const clashes = (other: Trigger | Resume) =>
+           "resume" in other
+-            ? policy.writes === undefined || policy.writes.size > 0
++            ? policy.touches === undefined || policy.touches.size > 0
+             : !other.again &&
+               other.policy !== policy &&
+-              (policy.writes === undefined ||
+-                other.policy.writes === undefined ||
+-                [...policy.writes].some((agg) => other.policy.writes!.has(agg)));
++              (policy.touches === undefined ||
++                other.policy.touches === undefined ||
++                [...policy.touches].some((agg) => other.policy.touches!.has(agg)));
+         if (
+           options.faults.reorder &&
+           !sequence.moved &&
+@@ -2744,6 +2970,7 @@
+           refused: false,
+         };
+         delivering = delivery;
++        fencedViews.clear();
+         const asked = sequence.calls.length;
+         const rejection = yield* interpreter
+           .evaluate(policy.node, interpreter.moduleEnv(policy.module))
+@@ -2760,6 +2987,7 @@
+                     state: trigger.state ?? Value.undef,
+                     envelope: Value.obj({
+                       id: trigger.id,
++                      ...positionFields(trigger.position),
+                       at: parent.inputs.now,
+                       commandId: parent.inputs.commandId,
+                       correlationId: parent.inputs.commandId,

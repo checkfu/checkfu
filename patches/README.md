@@ -12,6 +12,16 @@ The verifier models the shared path-segment check and the anchored lowercase ASC
 
 Replay can construct an empty dictionary when the codec accepts it for an indexed schema. Only fully modeled inputs can establish facts about opaque calls in the solver. A sampled input can be used to compare the symbolic prediction with the real handler after its opaque conditions have been checked.
 
+The policy explorer can read a committed aggregate snapshot by key. A read of an absent key yields its initial state without creating an instance. Delivery-order exploration includes aggregate references in source helpers. The explorer rejects a read when it cannot account for the reference in its ordering analysis.
+
+Policies and directly sourced views receive the aggregate event's actual stream and sequence. Each stream keeps its own sequence when a decision appends to several instances.
+
+The explorer follows policy reads of a directly keyed, single-source view when the requested stream and version match its applied checkpoint. View dependencies are discovered from the policy source and the explorer preserves the distinction between a committed missing value and a missing checkpoint.
+
+After a policy reads an exact, committed view checkpoint, the explorer can follow unfiltered pages of that same view journal during the delivery. Entries keep the original command identity and use the view’s own stream and sequence. The view’s cursor can differ from the source sequence when a source event has no journal entry.
+
+The policy explorer follows durable signals with names built from typed input. It keeps the first result for each name and resumes only the wait for that name. The Workflow fixture covers delivery before and after the wait starts and verifies that a later Session turn cannot consume the original turn’s wait.
+
 The patch also keeps each solver answer for the life of the solver, keyed by a SHA-256 of the query text. Identical text is an identical formula, so an unsat answer holds and a stored model still satisfies it. A stored model is parsed again for each query. An unknown answer is not kept, since a timeout can end differently. In the unified Checkfu proof, 62% of about 103,000 queries repeat an earlier query, and they took 55% of the run.
 
 The Cloudflare backfill waits for the new Worker deployment before starting a changed backfill. An upload with the same backfill inputs leaves the completed backfill in place. [Offline deployment regression](../apps/cli/test/DomainBackfillPlan.test.ts)
