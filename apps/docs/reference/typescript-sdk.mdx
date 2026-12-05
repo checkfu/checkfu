@@ -161,7 +161,7 @@ The SDK retries with exponential backoff (500 ms to 8 seconds, with jitter) and 
 | Reads, idempotent writes (`DELETE`, `PUT`, `archive`, `pause`, `resume`), and keyed writes | `408`, `429`, `5xx`, timeouts, network errors |
 | Non-idempotent writes without an idempotency key                                           | `429` only                                    |
 
-With `autoIdempotencyKey`, each call generates one key and reuses it across retries within that call; to survive a process restart, pass your own key. `automations.create` always requires a key you choose:
+With `autoIdempotencyKey`, each call generates one key and reuses it across retries within that call; to survive a process restart, pass your own key. Resending `automations.create` with the same key and body returns the automation the first call created:
 
 ```ts
 await client.automations.create(

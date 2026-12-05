@@ -34,7 +34,6 @@ import {
 	executeWithRetries,
 	forbidIdempotencyKey,
 	resolveCallIdempotencyKey,
-	resolveRequiredIdempotencyKey,
 	snapshotRequestOptions,
 	unwrapResponse,
 	withResolvedIdempotencyKey,
@@ -3000,25 +2999,25 @@ export class EffectAutomationsResource {
 		)
 	}
 
-	/** Create an automation for manual runs, recurring or one-time schedules, incoming integrations, platform events, or HTTP polling. The default workflow opens a session. Supply start and nodes to run a custom workflow. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. */
+	/** Create an automation for manual runs, recurring or one-time schedules, incoming integrations, platform events, or HTTP polling. The default workflow opens a session. Supply start and nodes to run a custom workflow. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation. */
 	create(
 		params: RequestBody<"automations", "create">,
-		options: WithResponseRequestOptions & { readonly idempotencyKey: string },
+		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"automations", "create">>, CheckfuSdkError>
 	create(
 		params: RequestBody<"automations", "create">,
-		options: RequestOptions & { readonly idempotencyKey: string },
+		options?: RequestOptions,
 	): Effect<EndpointSuccess<"automations", "create">, CheckfuSdkError>
 	create(
 		params: RequestBody<"automations", "create">,
-		options: AnyRequestOptions & { readonly idempotencyKey: string },
+		options?: AnyRequestOptions,
 	): Effect<
 		| EndpointSuccess<"automations", "create">
 		| WithResponse<EndpointSuccess<"automations", "create">>,
 		CheckfuSdkError
 	> {
 		return unwrapResponse(
-			EffectFlatMap(resolveRequiredIdempotencyKey(this.#runtime, options), (key) =>
+			EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
 				executeWithRetries(
 					this.#runtime,
 					"checkfu.automations.create",
@@ -3026,7 +3025,7 @@ export class EffectAutomationsResource {
 					withResolvedIdempotencyKey(options, key),
 					() =>
 						this.#runtime.raw.automations.create({
-							headers: { "idempotency-key": key },
+							headers: key === undefined ? {} : { "idempotency-key": key },
 							payload: dropUndefinedKeys<EndpointBody<"automations", "create">>(params),
 							responseMode: "decoded-and-response",
 						}),
@@ -7847,15 +7846,14 @@ export class AutomationsResource {
 		)
 	}
 
-	/** Create an automation for manual runs, recurring or one-time schedules, incoming integrations, platform events, or HTTP polling. The default workflow opens a session. Supply start and nodes to run a custom workflow. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. */
+	/** Create an automation for manual runs, recurring or one-time schedules, incoming integrations, platform events, or HTTP polling. The default workflow opens a session. Supply start and nodes to run a custom workflow. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation. */
 	create(
 		params: RequestBody<"automations", "create">,
-		options: PromiseRequestOptions & { readonly idempotencyKey: string },
+		options?: PromiseRequestOptions,
 	): APIPromise<EndpointJsonSuccess<"automations", "create">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationsResource(effectRuntime).create(params, {
 				...effectOpts,
-				idempotencyKey: options?.idempotencyKey,
 				withResponse: true,
 			}),
 		)

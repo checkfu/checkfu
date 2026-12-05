@@ -121,7 +121,7 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 		"/v1/automations/{automation_id}/nodes/{node}/feedback",
 		0,
 	],
-	["automations.create", "POST", "/v1/automations", 30],
+	["automations.create", "POST", "/v1/automations", 26],
 	[
 		"automations.list",
 		"GET",

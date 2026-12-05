@@ -3263,11 +3263,11 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "automations_createAutomation",
 		title: "Create an automation",
 		description:
-			"Create an automation for manual runs, recurring or one-time schedules, incoming integrations, platform events, or HTTP polling. The default workflow opens a session. Supply start and nodes to run a custom workflow. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error.",
+			"Create an automation for manual runs, recurring or one-time schedules, incoming integrations, platform events, or HTTP polling. The default workflow opens a session. Supply start and nodes to run a custom workflow. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation.",
 		method: "POST",
 		path: "/v1/automations",
 		readOnly: false,
-		idempotent: true,
+		idempotent: false,
 		destructive: false,
 		inputSchema: {
 			type: "object",
@@ -3830,7 +3830,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						"Stable retry key of printable ASCII characters; reuse the same key and request body for every retry.",
 				},
 			},
-			required: ["body", "idempotency_key"],
+			required: ["body"],
 			additionalProperties: false,
 			$defs: {
 				AutomationNode: {

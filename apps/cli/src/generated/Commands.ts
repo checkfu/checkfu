@@ -2509,16 +2509,14 @@ const automationsCreateCommand = CommandMake(
 		),
 		idempotencyKey: FlagString("idempotency-key").pipe(
 			FlagWithMetavar("KEY"),
-			FlagWithDescription(
-				"Idempotency-Key header. Required: resending the request with the same key returns the automation the first request created, so a lost response never leaves a second schedule running",
-			),
+			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
 			FlagOptional,
 		),
 	},
 	(flags) => invokeGeneratedOperation(automationsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Create an automation for manual runs, recurring or one-time schedules, incoming integrations, platform events, or HTTP polling. The default workflow opens a session. Supply start and nodes to run a custom workflow. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. (accepts flags and/or JSON/YAML on stdin)",
+		"Create an automation for manual runs, recurring or one-time schedules, incoming integrations, platform events, or HTTP polling. The default workflow opens a session. Supply start and nodes to run a custom workflow. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation. (accepts flags and/or JSON/YAML on stdin)",
 	),
 	CommandWithExamples([
 		{

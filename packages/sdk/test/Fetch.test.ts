@@ -233,10 +233,10 @@ describe("the fetch client", () => {
 		expect(sent).toEqual([])
 	})
 
-	it("requires an idempotency key where the API does, and a body wherever the API requires one", async () => {
+	it("takes an optional idempotency key where the API does, and a body wherever the API requires one", async () => {
 		expectTypeOf<
 			Requirement<FetchInput<"automations.create">, "idempotencyKey">
-		>().toEqualTypeOf<"required">()
+		>().toEqualTypeOf<"optional">()
 		expectTypeOf<
 			Requirement<FetchInput<"agents.create">, "idempotencyKey">
 		>().toEqualTypeOf<"optional">()
@@ -254,9 +254,6 @@ describe("the fetch client", () => {
 
 		const { sent, fetch } = recording(200, "{}")
 		const request = untyped(createFetchClient({ fetch }))
-		await expect(request("automations.create", { body: { name: "x" } })).rejects.toThrow(
-			"automations.create needs an idempotency key.",
-		)
 		await expect(request("artifacts.publish", { path: { artifact_id: "art_1" } })).rejects.toThrow(
 			"artifacts.publish needs a body.",
 		)

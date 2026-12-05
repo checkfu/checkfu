@@ -7921,7 +7921,7 @@ describe("Automations API", () => {
 			}),
 		))
 
-	it("returns the same automation for a retried create and refuses a changed one", () =>
+	it("returns the same automation for a retried create, refuses a changed one, and creates a new one each time without a key", () =>
 		run((apiFetch) =>
 			Effect.gen(function* () {
 				const { agentId, environmentId } = yield* prerequisites(apiFetch)
@@ -7951,13 +7951,24 @@ describe("Automations API", () => {
 				)
 				expect(afterCorrection.status).toBe(201)
 
-				const unkeyed = yield* sendRequest(apiFetch, {
-					method: "POST",
-					path: "/v1/automations",
-					headers: AUTH_HEADERS,
-					body,
-				})
-				expect(unkeyed.status).toBe(400)
+				const createUnkeyed = Effect.flatMap(
+					sendRequest(apiFetch, {
+						method: "POST",
+						path: "/v1/automations",
+						headers: AUTH_HEADERS,
+						body,
+					}),
+					(response) =>
+						Effect.promise(async () => ({
+							status: response.status,
+							body: (await response.json()) as AutomationBody,
+						})),
+				)
+				const unkeyed = yield* createUnkeyed
+				const unkeyedAgain = yield* createUnkeyed
+				expect([unkeyed.status, unkeyedAgain.status]).toEqual([201, 201])
+				expect(unkeyed.body.id).not.toBe(unkeyedAgain.body.id)
+				expect(unkeyed.body.id).not.toBe(afterCorrection.body.id)
 				const key = { "idempotency-key": "create-morning-report" }
 				const first = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", body, key)
 				expect(first.status).toBe(201)

@@ -518,7 +518,7 @@ export const SDK_FETCH_BINDINGS = [
 		requiredQueryParams: [],
 		kind: "unary",
 		supportsIdempotencyKey: true,
-		requiresIdempotencyKey: true,
+		requiresIdempotencyKey: false,
 		hasBody: true,
 		bodyRequired: true,
 	},
