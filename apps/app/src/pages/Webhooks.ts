@@ -5,7 +5,7 @@ import { shortId } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Head, Query, UiSchema } from "@effect/ui"
+import { Command, Component, Head, Mount, Query, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
@@ -288,7 +288,7 @@ const WebhooksMessage = UiSchema.TaggedEnum({
 	ClickedEarlierDeliveries: {},
 	ClickedRefreshDeliveries: {},
 	ClickedRetryEndpoints: {},
-	ClickedRetryEndpoint: {},
+	RefreshEndpoint: {},
 	ClickedRetryDeliveries: {},
 	ClickedRetryDelivery: {},
 	ClickedSendTest: {},
@@ -317,6 +317,15 @@ const WebhooksMessage = UiSchema.TaggedEnum({
 	TestUnconfirmed: { signedOut: Schema.Boolean },
 	ChangedWebhookQuery: { signedOut: Schema.Boolean },
 })
+
+const RefreshAtGraceExpiry = Mount.make(
+	"dashboard/RefreshWebhookAtGraceExpiry",
+	{ args: { expiresAt: Schema.String } },
+	(_, { expiresAt }) =>
+		Effect.sleep(Math.max(0, Date.parse(expiresAt) - Date.now())).pipe(
+			Effect.as(WebhooksMessage.RefreshEndpoint()),
+		),
+)
 
 type WebhooksMessage = typeof WebhooksMessage.Type
 
@@ -562,7 +571,7 @@ export const Webhooks = Html.component({
 				Option.getOrUndefined(AsyncResult.value($.queries.directory))?.more._tag === "Failed"
 					? $.loadMore("directory")
 					: $.run(ReloadWebhook.make({ target: $.props })),
-			ClickedRetryEndpoint: ($) =>
+			RefreshEndpoint: ($) =>
 				$.props._tag === "Endpoint" ? $.run(ReloadWebhook.make({ target: $.props })) : $.model,
 			ClickedRetryDeliveries: ($) =>
 				Option.getOrUndefined(AsyncResult.value($.queries.history))?.more._tag === "Failed"
@@ -919,7 +928,7 @@ export const Webhooks = Html.component({
 							? ReadError(
 									h,
 									"Could not load the webhook endpoint.",
-									WebhooksMessage.ClickedRetryEndpoint(),
+									WebhooksMessage.RefreshEndpoint(),
 								)
 							: null,
 					details === undefined
@@ -999,11 +1008,14 @@ export const Webhooks = Html.component({
 														: Loading(h, "Loading rotation form…"),
 											})
 										: previousExpiresAt !== null && Date.parse(previousExpiresAt) > Date.now()
-											? h.p.children(
-													"The previous secret works until ",
-													Timestamp(h, previousExpiresAt),
-													".",
-												)
+											? h.p
+													.key(previousExpiresAt)
+													.onMount(RefreshAtGraceExpiry({ expiresAt: previousExpiresAt }))
+													.children(
+														"The previous secret works until ",
+														Timestamp(h, previousExpiresAt),
+														".",
+													)
 											: h.div.children(
 													Button(h, { variant: "outline", size: "sm" })
 														.disabled(!detailsCurrent || details?.rotationScope === null)
