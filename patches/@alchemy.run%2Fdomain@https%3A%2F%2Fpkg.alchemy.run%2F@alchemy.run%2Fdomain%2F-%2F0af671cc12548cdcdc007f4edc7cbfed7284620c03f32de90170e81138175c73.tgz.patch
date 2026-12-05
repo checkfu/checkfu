@@ -116,10 +116,18 @@ index 0b89fbc560ed9f5fb105c3c73d1650acdc449600..9ac1ef342c827374021f1429e6c50876
      const found = yield* Search.search(solver, interpreter, aggregate, definition, {
          depth,
 diff --git a/lib/Prove/internal/Symbolic.js b/lib/Prove/internal/Symbolic.js
-index baad74eb7cd4a4253071532c3b5c4388c244d8d9..db0342800e58fa3f05c33c1d7d136610055a1c49 100644
+index baad74e..a14af99 100644
 --- a/lib/Prove/internal/Symbolic.js
 +++ b/lib/Prove/internal/Symbolic.js
-@@ -63,6 +63,7 @@ const checksOf = (ast) => {
+@@ -8,6 +8,7 @@ import * as Rational from "effect/Rational";
+ import * as Redacted from "effect/Redacted";
+ import * as Result from "effect/Result";
+ import * as Schema from "effect/Schema";
++import * as SchemaAST from "effect/SchemaAST";
+ import * as Brands from "./Brands.js";
+ import * as Compare from "./Compare.js";
+ import * as Smt from "./Smt.js";
+@@ -63,6 +64,7 @@ const checksOf = (ast) => {
          multiples: [],
          minLength: 0,
          maxLength: undefined,
@@ -127,7 +135,7 @@ index baad74eb7cd4a4253071532c3b5c4388c244d8d9..db0342800e58fa3f05c33c1d7d136610
          decimals: [],
          unread: [],
      };
-@@ -129,6 +130,18 @@ const checksOf = (ast) => {
+@@ -129,6 +131,18 @@ const checksOf = (ast) => {
                      else
                          miss();
                      break;
@@ -146,7 +154,7 @@ index baad74eb7cd4a4253071532c3b5c4388c244d8d9..db0342800e58fa3f05c33c1d7d136610
                  case "isMaxLength":
                      if (sized && typeof payload.maxLength === "number")
                          made.maxLength = Math.min(made.maxLength ?? Infinity, payload.maxLength);
-@@ -154,6 +167,14 @@ const checkFormulas = (checks, sort, text) => sort === "String"
+@@ -154,6 +168,14 @@ const checkFormulas = (checks, sort, text) => sort === "String"
      ? [
          ...(checks.minLength > 0 ? [`(>= (str.len ${text}) ${checks.minLength})`] : []),
          ...(checks.maxLength === undefined ? [] : [`(<= (str.len ${text}) ${checks.maxLength})`]),
@@ -161,7 +169,7 @@ index baad74eb7cd4a4253071532c3b5c4388c244d8d9..db0342800e58fa3f05c33c1d7d136610
      ]
      : [
          ...checks.decimals.map((entry) => `(${entry.operator} ${text} ${Brands.realOf(entry.bound).text})`),
-@@ -178,6 +199,10 @@ const within = (checks, value) => checks.decimals.every((entry) => entry.operato
+@@ -178,6 +200,10 @@ const within = (checks, value) => checks.decimals.every((entry) => entry.operato
              : BigDecimal.isLessThanOrEqualTo(value, entry.bound));
  /** Whether a string the code wrote passes the checks. */
  const long = (checks, length) => length >= checks.minLength && (checks.maxLength === undefined || length <= checks.maxLength);
@@ -172,7 +180,16 @@ index baad74eb7cd4a4253071532c3b5c4388c244d8d9..db0342800e58fa3f05c33c1d7d136610
  /** Whether a property may be left out of its object. */
  const isOptional = (ast) => ast.context?.isOptional === true;
  const isOption = (ast) => ast._tag === "Declaration" && representationOf(ast.annotations)?.id === `${ID}Option`;
-@@ -616,7 +641,7 @@ export const fits = (value, ast, run) => {
+@@ -329,6 +355,8 @@ const ids = (object) => {
+ };
+ /** Whether two schemas allow the same values: a field moved from one to the other fits without being read. */
+ const alike = (a, b) => a === b || signature(a) === signature(b);
++const sameListValue = (from, to) => to._tag === "Arrays" &&
++    alike(SchemaAST.optionalKey(from), SchemaAST.optionalKey(to));
+ /** Whether a value of a schema is a choice the run makes: a member of a union, an `Option`, a `Result`. */
+ const isChoice = (ast) => (ast._tag === "Union" && ast.types.length > 1) || isOption(ast) || isResult(ast);
+ const isResult = (ast) => ast._tag === "Declaration" && representationOf(ast.annotations)?.id === `${ID}Result`;
+@@ -616,7 +644,7 @@ export const fits = (value, ast, run) => {
          case "String": {
              const checks = checksOf(ast);
              if (value._tag === "Str")
@@ -181,6 +198,31 @@ index baad74eb7cd4a4253071532c3b5c4388c244d8d9..db0342800e58fa3f05c33c1d7d136610
              return value._tag === "Term" && sort === "String"
                  ? all(checkFormulas(checks, "String", value.term.text))
                  : "false";
+@@ -633,7 +661,7 @@ export const fits = (value, ast, run) => {
+         }
+         case "Arrays": {
+             // A list no code looked at is the one the input held: it fits where it came from.
+-            if (value._tag === "List" && value.ast === ast)
++            if (value._tag === "List" && sameListValue(value.ast, ast))
+                 return "true";
+             const list = value._tag === "List" && run ? force(value, run) : value;
+             if (list._tag !== "Arr")
+@@ -732,6 +760,8 @@ export const fits = (value, ast, run) => {
+             ]);
+         }
+         case "Union":
++            // A list still fits the union it came from without trying its other members.
++            if (value._tag === "List" && ast.types.some((member) => sameListValue(value.ast, member))) return "true";
+             return any(ast.types.map((member) => fits(value, member, run)));
+         default:
+             return "true";
+@@ -1141,4 +1171,4 @@ export const show = (value) => {
+     const label = named ? (typeof tag === "string" ? tag : name) : "";
+     return fields === "" ? (label === "" ? "{}" : label) : `${label}${label ? " " : ""}{ ${fields} }`;
+ };
+-//# sourceMappingURL=Symbolic.js.map
+\ No newline at end of file
++//# sourceMappingURL=Symbolic.js.map
 diff --git a/src/Cloudflare/Backfill.ts b/src/Cloudflare/Backfill.ts
 index 92b3b9b9784920b5cbd4c84f0c9427861150509d..d3e8e2c48ebb37b84f8d27d9c9512cb684172a64 100644
 --- a/src/Cloudflare/Backfill.ts
@@ -298,9 +340,18 @@ index 677ba25cbf54d5382633350720d7cbeb8b805d91..0403b1d1f1b9dbfef6cbcd22b48d927c
      const found = yield* Search.search(solver, interpreter, aggregate, definition, {
        depth,
 diff --git a/src/Prove/internal/Symbolic.ts b/src/Prove/internal/Symbolic.ts
-index f0fa77c3223f0a148615b36f4a3ba42d31f2ae51..93e8df88bfb4a15d398cf8908f5e498d6a69de97 100644
+index f0fa77c..7c074e3 100644
 --- a/src/Prove/internal/Symbolic.ts
 +++ b/src/Prove/internal/Symbolic.ts
+@@ -8,7 +8,7 @@ import * as Rational from "effect/Rational";
+ import * as Redacted from "effect/Redacted";
+ import * as Result from "effect/Result";
+ import * as Schema from "effect/Schema";
+-import type * as SchemaAST from "effect/SchemaAST";
++import * as SchemaAST from "effect/SchemaAST";
+ import * as Brands from "./Brands.ts";
+ import * as Compare from "./Compare.ts";
+ import type { Sort, Term } from "./Smt.ts";
 @@ -31,6 +31,7 @@ interface Checks {
    /** The least and the most a string's or a list's length may be. */
    minLength: number;
@@ -371,7 +422,18 @@ index f0fa77c3223f0a148615b36f4a3ba42d31f2ae51..93e8df88bfb4a15d398cf8908f5e498d
  /** Whether a property may be left out of its object. */
  const isOptional = (ast: SchemaAST.AST): boolean =>
    (ast as { readonly context?: { readonly isOptional?: boolean } }).context?.isOptional === true;
-@@ -729,7 +757,7 @@ export const fits = (value: V, ast: SchemaAST.AST, run?: Run): string => {
+@@ -406,6 +434,10 @@ const ids = (object: object): number => {
+ const alike = (a: SchemaAST.AST, b: SchemaAST.AST): boolean =>
+   a === b || signature(a) === signature(b);
+ 
++/** A present list has the same value constraints whether its property key was optional or required. */
++const sameListValue = (from: SchemaAST.AST, to: SchemaAST.AST): boolean =>
++  to._tag === "Arrays" && alike(SchemaAST.optionalKey(from), SchemaAST.optionalKey(to));
++
+ /** Whether a value of a schema is a choice the run makes: a member of a union, an `Option`, a `Result`. */
+ const isChoice = (ast: SchemaAST.AST): boolean =>
+   (ast._tag === "Union" && ast.types.length > 1) || isOption(ast) || isResult(ast);
+@@ -729,7 +761,7 @@ export const fits = (value: V, ast: SchemaAST.AST, run?: Run): string => {
    switch (ast._tag) {
      case "String": {
        const checks = checksOf(ast);
@@ -380,3 +442,119 @@ index f0fa77c3223f0a148615b36f4a3ba42d31f2ae51..93e8df88bfb4a15d398cf8908f5e498d
        return value._tag === "Term" && sort === "String"
          ? all(checkFormulas(checks, "String", value.term.text))
          : "false";
+@@ -745,7 +777,7 @@ export const fits = (value: V, ast: SchemaAST.AST, run?: Run): string => {
+     }
+     case "Arrays": {
+       // A list no code looked at is the one the input held: it fits where it came from.
+-      if (value._tag === "List" && value.ast === ast) return "true";
++      if (value._tag === "List" && sameListValue(value.ast as SchemaAST.AST, ast)) return "true";
+       const list = value._tag === "List" && run ? force(value, run) : value;
+       if (list._tag !== "Arr") return String(list._tag === "List");
+       if (!long(checksOf(ast), list.items.length)) return "false";
+@@ -835,6 +867,8 @@ export const fits = (value: V, ast: SchemaAST.AST, run?: Run): string => {
+       ]);
+     }
+     case "Union":
++      // A list still fits the union it came from without trying its other members.
++      if (value._tag === "List" && ast.types.some((member) => sameListValue(value.ast as SchemaAST.AST, member))) return "true";
+       return any(ast.types.map((member) => fits(value, member, run)));
+     default:
+       return "true";
+diff --git a/lib/Prove/internal/Check.js b/lib/Prove/internal/Check.js
+index a18a63c..8070002 100644
+--- a/lib/Prove/internal/Check.js
++++ b/lib/Prove/internal/Check.js
+@@ -552,9 +552,9 @@ const inOrder = (run, build) => Effect.gen(function* () {
+  */
+ export const check = (solver, aggregate, kept, run, inputs, condition) => judged(solver, run, condition, (model) => replay(aggregate, kept, run, inputs, model));
+ /** Whether `condition` can be false on a path: a counterexample counts only when `replay` confirms it. */
+-const judged = (solver, run, condition, replay) => condition === "true"
++const judged = (solver, run, condition, replay, reads) => condition === "true"
+     ? Effect.succeed({ _tag: "Proved" })
+-    : solve(solver, run, condition).pipe(Effect.flatMap((answer) => answer._tag === "Unsat"
++    : solve(solver, run, condition, reads).pipe(Effect.flatMap((answer) => answer._tag === "Unsat"
+         ? Effect.succeed({ _tag: "Proved" })
+         : answer._tag === "Unknown"
+             ? Effect.succeed({ _tag: "Unknown", reason: answer.reason })
+@@ -707,6 +707,12 @@ const namedStreams = (step, streams) => Object.fromEntries(Object.entries(step.n
+     name,
+     typeof index === "number" ? streams[index] : index.map((at) => streams[at]),
+ ]));
++const decisionIds = (step, run) => {
++    const ids = new Map();
++    for (const slot of step.slots)
++        computed(slot.id, ids, run.lists);
++    return ids;
++};
+ /**
+  * Pick inputs that take one path through a decision, run its real `decide`
+  * and each instance's real `evolve` on them, and say whether they do what the
+@@ -721,7 +727,7 @@ aggregates, run, step) {
+     const after = (index) => read._tag === "Changed"
+         ? (read.parts.find((part) => part.slot === index)?.state ?? step.slots[index].state)
+         : step.slots[index].state;
+-    const outputs = new Map();
++    const outputs = decisionIds(step, run);
+     if (read._tag === "Rejected")
+         computed(read.rejection, outputs, run.lists);
+     if (read._tag === "Changed") {
+@@ -827,5 +833,5 @@ aggregates, run, step) {
+  * A counterexample counts only when the real `decide` and `evolve`, run on
+  * it, break it too.
+  */
+-export const checkDecision = (solver, decision, aggregates, kept, run, step, condition) => judged(solver, run, condition, (model) => replayDecision(decision, aggregates, kept, run, step, model));
++export const checkDecision = (solver, decision, aggregates, kept, run, step, condition) => judged(solver, run, condition, (model) => replayDecision(decision, aggregates, kept, run, step, model), [...decisionIds(step, run).values()].filter((term) => !run.declarations.has(term.text)));
+ //# sourceMappingURL=Check.js.map
+\ No newline at end of file
+diff --git a/src/Prove/internal/Check.ts b/src/Prove/internal/Check.ts
+index a54d4bf..32055fa 100644
+--- a/src/Prove/internal/Check.ts
++++ b/src/Prove/internal/Check.ts
+@@ -755,10 +755,11 @@ const judged = (
+   run: Run,
+   condition: string,
+   replay: (model: Model) => Effect.Effect<Verdict, Verdict>,
++  reads?: ReadonlyArray<Smt.Term>,
+ ): Effect.Effect<Verdict, Smt.SolverError> =>
+   condition === "true"
+     ? Effect.succeed<Verdict>({ _tag: "Proved" })
+-    : solve(solver, run, condition).pipe(
++    : solve(solver, run, condition, reads).pipe(
+         Effect.flatMap((answer): Effect.Effect<Verdict> =>
+           answer._tag === "Unsat"
+             ? Effect.succeed({ _tag: "Proved" })
+@@ -1022,6 +1023,12 @@ const namedStreams = (
+ /** What the prover read a decision to do on one path. */
+ export type DecisionRead = DecisionStep["applied"];
+ 
++const decisionIds = (step: DecisionStep, run: Run): Map<string, Smt.Term> => {
++  const ids = new Map<string, Smt.Term>();
++  for (const slot of step.slots) computed(slot.id, ids, run.lists);
++  return ids;
++};
++
+ /**
+  * Pick inputs that take one path through a decision, run its real `decide`
+  * and each instance's real `evolve` on them, and say whether they do what the
+@@ -1042,7 +1049,7 @@ export const agreeDecision = Effect.fn(function* (
+     read._tag === "Changed"
+       ? (read.parts.find((part) => part.slot === index)?.state ?? step.slots[index]!.state)
+       : step.slots[index]!.state;
+-  const outputs = new Map<string, Smt.Term>();
++  const outputs = decisionIds(step, run);
+   if (read._tag === "Rejected") computed(read.rejection, outputs, run.lists);
+   if (read._tag === "Changed") {
+     for (const part of read.parts) computed(part.state, outputs, run.lists);
+@@ -1177,6 +1184,10 @@ export const checkDecision = (
+   step: DecisionStep,
+   condition: string,
+ ): Effect.Effect<Verdict, Smt.SolverError> =>
+-  judged(solver, run, condition, (model) =>
+-    replayDecision(decision, aggregates, kept, run, step, model),
++  judged(
++    solver,
++    run,
++    condition,
++    (model) => replayDecision(decision, aggregates, kept, run, step, model),
++    [...decisionIds(step, run).values()].filter((term) => !run.declarations.has(term.text)),
+   );

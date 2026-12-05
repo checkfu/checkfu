@@ -605,6 +605,7 @@ export class Session extends Domain.Aggregate("Session", {
 							environment_id: cmd.environment_id,
 							title: cmd.title,
 							...sessionModelSpendLimitOf(cmd),
+							resources: [],
 						}),
 					],
 
