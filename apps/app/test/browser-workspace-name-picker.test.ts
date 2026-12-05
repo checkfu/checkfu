@@ -12,7 +12,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
 	"finds older workspace resources while starting a Session and keeps its Agent pin when scheduling",
-	{ timeout: 120_000, tags: ["acceptance", "browser-workspace-name-picker"] },
+	{ timeout: 120_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		await Effect.runPromise(

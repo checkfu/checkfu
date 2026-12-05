@@ -16,7 +16,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
 	"adds an Artifact version from saved Files without overwriting a competing revision",
-	{ timeout: 80_000, tags: ["acceptance", "browser-artifact-new-version"] },
+	{ timeout: 80_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		await Effect.runPromise(
@@ -201,7 +201,7 @@ it.skipIf(!required && !chrome)(
 
 it.skipIf(!required && !chrome)(
 	"cancels Artifact removal with the keyboard and confirms its full scope from an older version",
-	{ timeout: 80_000, tags: ["acceptance", "browser-artifact-removal"] },
+	{ timeout: 80_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		await Effect.runPromise(
@@ -357,7 +357,7 @@ it.skipIf(!required && !chrome)(
 
 it.skipIf(!required && !chrome)(
 	"uploads the first File inside Artifact setup and creates a private copy of the same bytes after retry",
-	{ timeout: 80_000, tags: ["acceptance", "browser-artifact-first-upload"] },
+	{ timeout: 80_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		const directory = await mkdtemp(join(tmpdir(), "artifact-first-upload-"))
@@ -504,7 +504,7 @@ it.skipIf(!required && !chrome)(
 	"uses the Artifact or Skill version on screen in Sessions and Automations",
 	{
 		timeout: 420_000,
-		tags: ["acceptance", "browser-artifact-session-handoff", "browser-artifact-automation-handoff"],
+		tags: ["acceptance"],
 	},
 	async ({ signal }) => {
 		assert.ok(chrome)
@@ -923,7 +923,7 @@ it.skipIf(!required && !chrome)(
 
 it.skipIf(!required && !chrome)(
 	"recovers the original private Artifact after a lost reply and expired sign-in",
-	{ timeout: 75_000, tags: ["acceptance", "browser-artifact-from-file"] },
+	{ timeout: 75_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		await Effect.runPromise(
@@ -1144,7 +1144,7 @@ it.skipIf(!required && !chrome)(
 
 it.skipIf(!required && !chrome)(
 	"filters a large Artifact, previews the selected file beside the list and keeps the pinned revision",
-	{ timeout: 75_000, tags: ["acceptance", "browser-artifact-files"] },
+	{ timeout: 75_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		await Effect.runPromise(

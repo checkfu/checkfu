@@ -121,7 +121,7 @@ it("normalizes file mount paths before admission and preserves the filename defa
 
 it(
 	"checks resolved mounts against their owners at commit in each initial-message mode",
-	{ timeout: 30_000, tags: ["acceptance", "mounted-admission-races"] },
+	{ timeout: 30_000, tags: ["acceptance"] },
 	async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 1, 1),

@@ -1223,9 +1223,8 @@ afterAll(async () => {
 
 it.for(AGENT_HARNESSES)(
 	"publishes exact image bytes and preserves structured MCP output through %s",
-	{ tags: ["acceptance", "harness-rich-mcp-result"], timeout: 120_000 },
+	{ tags: ["acceptance"], timeout: 120_000 },
 	async (harness, { task }) => {
-		Object.assign(task.meta, { contractClause: harness })
 		const vendor = harness === "antigravity" || harness === "grok-build"
 		const selectedModel = vendor ? "openrouter/anthropic/claude-sonnet-5.5" : productModels[harness]
 		const { createResource, replyAfterTurn, listAllEvents, outputsAt, fileBytes } = helpers()
@@ -1302,9 +1301,8 @@ it.for(AGENT_HARNESSES)(
 
 it.for(AGENT_HARNESSES)(
 	"streams a tentative reply before committing it using %s",
-	{ tags: ["acceptance", "harness-live-previews"], timeout: 60_000 },
+	{ tags: ["acceptance"], timeout: 60_000 },
 	async (harness, { task }) => {
-		Object.assign(task.meta, { contractClause: harness })
 		const { createResource, listAllEvents } = helpers()
 		const agent = await createResource("/v1/agents", {
 			name: "Live reply",
@@ -1409,7 +1407,7 @@ it.for(AGENT_HARNESSES)(
 it(
 	"replaces preview text across a durable custom tool pause",
 	{
-		tags: ["acceptance", "harness-preview-approval", "tool-result-api"],
+		tags: ["acceptance"],
 		timeout: 60_000,
 	},
 	async () => {
@@ -1515,7 +1513,7 @@ for (const { surface, harness } of [
 ] as const) {
 	it(
 		`authors and completes an Automation handoff through ${surface} using ${harness}`,
-		{ tags: ["acceptance", `harness-automation-handoff-${surface}`], timeout: 300_000 },
+		{ tags: ["acceptance"], timeout: 300_000 },
 		async ({ signal, task }) => {
 			const externalMcp = await startHandoffMcpServer()
 			let management: Awaited<ReturnType<typeof codingMcpClient>> | undefined
@@ -1548,7 +1546,6 @@ for (const { surface, harness } of [
 							}
 						}
 						handoffClients ??= await installCodingClients()
-						Object.assign(task.meta, { candidateIntegrity: handoffClients.candidateIntegrity })
 						const installed = await handoffClients.connect(
 							worker.baseUrl,
 							agent,
@@ -1577,7 +1574,7 @@ for (const { surface, harness } of [
 
 it(
 	"settles an interrupted native provider receipt after an ungraceful same-stage restart",
-	{ tags: ["acceptance", "native-harness-receipt-recovery"], timeout: 300_000 },
+	{ tags: ["acceptance"], timeout: 300_000 },
 	async () => {
 		const { apiJson, createResource, replyAfterTurn, waitForSession } = helpers()
 		const agent = await createResource("/v1/agents", {
@@ -1638,9 +1635,8 @@ it(
 
 it.for(["codex", "claude-code"] as const)(
 	"interrupts a native model and preserves only published messages using %s",
-	{ tags: ["acceptance", "native-harness-interrupt-history"], timeout: 300_000 },
+	{ tags: ["acceptance"], timeout: 300_000 },
 	async (harness, { task }) => {
-		Object.assign(task.meta, { contractClause: harness })
 		const { createResource, apiJson, replyAfterTurn, waitForSession, listAllEvents } = helpers()
 		const agent = await createResource("/v1/agents", {
 			name: "Native history",
@@ -1853,9 +1849,8 @@ it.for(["codex", "claude-code"] as const)(
 
 it.for(["antigravity", "grok-build"] as const)(
 	"interrupts a held Chat Completions request and preserves only published history using %s",
-	{ tags: ["acceptance", "native-harness-interrupt-history"], timeout: 180_000 },
+	{ tags: ["acceptance"], timeout: 180_000 },
 	async (harness, { task }) => {
-		Object.assign(task.meta, { contractClause: harness })
 		const { apiJson, createResource, listAllEvents, replyAfterTurn, waitForSession } = helpers()
 		const agent = await createResource("/v1/agents", {
 			name: "Vendor interruption",
@@ -1920,7 +1915,7 @@ it.for(["antigravity", "grok-build"] as const)(
 
 it(
 	"settles a resumed Grok Build turn when the provider sends an invalid tool call",
-	{ tags: ["acceptance", "native-malformed-tool-stream"], timeout: 420_000 },
+	{ tags: ["acceptance"], timeout: 420_000 },
 	async () => {
 		const { apiJson, createResource, listAllEvents, replyAfterTurn } = helpers()
 		const agent = await createResource("/v1/agents", {
@@ -2014,7 +2009,7 @@ it(
 
 it(
 	"keeps one Session with its system context and published history across every runtime",
-	{ tags: ["acceptance", "session-runtime-selection"], timeout: 300_000 },
+	{ tags: ["acceptance"], timeout: 300_000 },
 	async () => {
 		const {
 			apiJson,
@@ -2184,13 +2179,13 @@ it(
 
 it(
 	"reads and updates durable Checkfu Memory after switching the same Session from DeepSeek to Codex",
-	{ tags: ["acceptance", "session-runtime-memory"], timeout: 120_000 },
+	{ tags: ["acceptance"], timeout: 120_000 },
 	async () => verifyMemoryContinuity(helpers(), productModels),
 )
 
 it(
 	"passes the original published assistant text to a different runtime after reopening",
-	{ tags: ["acceptance", "session-runtime-published-text"], timeout: 300_000 },
+	{ tags: ["acceptance"], timeout: 300_000 },
 	async () => {
 		const { apiJson, createResource, listAllEvents, replyAfterTurn } = helpers()
 		const agent = await createResource("/v1/agents", {
@@ -2227,7 +2222,7 @@ it(
 
 it(
 	"runs OpenCode on the pinned version and saves workspace bytes",
-	{ tags: ["acceptance", "opencode-session"], timeout: 300_000 },
+	{ tags: ["acceptance"], timeout: 300_000 },
 	async () => {
 		const { createResource, apiJson, replyAfterTurn, listAllEvents, outputsAt, fileBytes } =
 			helpers()
@@ -2306,7 +2301,7 @@ it(
 
 it(
 	"refreshes a warm OpenCode tool catalog and executes its approved call once after restart",
-	{ tags: ["acceptance", "opencode-catalog"], timeout: 480_000 },
+	{ tags: ["acceptance"], timeout: 480_000 },
 	async () => {
 		const mcp = await startFakeMcpServer([], { modern: true })
 		try {
@@ -2420,7 +2415,7 @@ it(
 
 it(
 	"keeps only published OpenCode turns in provider history after a Worker restart",
-	{ tags: ["acceptance", "opencode-history"], timeout: 480_000 },
+	{ tags: ["acceptance"], timeout: 480_000 },
 	async () => {
 		const { createResource, apiJson, replyAfterTurn, waitForSession, listAllEvents } = helpers()
 		const firstRequest = provider.calls.length
@@ -2581,9 +2576,8 @@ it(
 
 it(
 	"accounts for OpenCode retries and compaction on their initiating turn",
-	{ tags: ["acceptance", "opencode-request-accounting"], timeout: 120_000 },
+	{ tags: ["acceptance"], timeout: 120_000 },
 	async ({ task }) => {
-		Object.assign(task.meta, { contractClause: "retries-and-compaction" })
 		const { createResource, replyAfterTurn, listAllEvents, outputsAt, fileBytes } = helpers()
 		const agent = await createResource("/v1/agents", {
 			name: "Context recovery",
@@ -2644,9 +2638,8 @@ it(
 
 it(
 	"retains observed OpenCode usage when a later provider request fails",
-	{ tags: ["acceptance", "opencode-request-accounting"], timeout: 300_000 },
+	{ tags: ["acceptance"], timeout: 300_000 },
 	async ({ task }) => {
-		Object.assign(task.meta, { contractClause: "later-request-failure" })
 		const { apiJson, createResource, listAllEvents, replyAfterTurn } = helpers()
 		const agent = await createResource("/v1/agents", {
 			name: "Failure accounting",
@@ -2693,7 +2686,7 @@ it(
 
 it(
 	"settles the interrupted DeepSeek provider receipt after a same-stage Worker crash",
-	{ tags: ["acceptance", "deepseek-receipt-recovery"], timeout: 300_000 },
+	{ tags: ["acceptance"], timeout: 300_000 },
 	async () => {
 		const { apiJson, createResource, replyAfterTurn, waitForSession } = helpers()
 		const agent = await createResource("/v1/agents", {
@@ -2823,7 +2816,7 @@ const routedAgent = {
 
 it(
 	"runs the DeepSeek SDK with an explicitly routed OpenRouter model on Workerd",
-	{ tags: ["acceptance", "deepseek-openrouter"], timeout: 120_000 },
+	{ tags: ["acceptance"], timeout: 120_000 },
 	async () => {
 		const { apiJson, createResource } = helpers()
 		const agent = await createResource("/v1/agents", routedAgent)
@@ -2849,7 +2842,7 @@ it(
 for (const surface of ["cli", "yaml", "sdk", "mcp"] as const) {
 	it(
 		`selects a routed model and reads charges through ${surface}`,
-		{ tags: ["acceptance", `deepseek-openrouter-${surface}`], timeout: 120_000 },
+		{ tags: ["acceptance"], timeout: 120_000 },
 		async ({ signal, task }) => {
 			const environment = await helpers().createResource("/v1/environments", {
 				name: "Reading room",
@@ -2887,7 +2880,6 @@ for (const surface of ["cli", "yaml", "sdk", "mcp"] as const) {
 				return
 			}
 			handoffClients ??= await installCodingClients()
-			Object.assign(task.meta, { candidateIntegrity: handoffClients.candidateIntegrity })
 			const author = await handoffClients.connect(worker.baseUrl, "", environment.id, signal)
 			const agent = await author.createAgent(surface, agentInput)
 			const bound = await handoffClients.connect(worker.baseUrl, agent.id, environment.id, signal)
@@ -2904,7 +2896,7 @@ for (const surface of ["cli", "yaml", "sdk", "mcp"] as const) {
 it(
 	"runs DeepSeek Harness on workerd and resumes its transcript",
 	{
-		tags: ["acceptance", "deepseek-session", "messages-harness-request-accounting"],
+		tags: ["acceptance"],
 		timeout: 300_000,
 	},
 	async () => {
@@ -2985,7 +2977,7 @@ it(
 
 it(
 	"distinguishes explicit zero tokens from missing or partial accounting",
-	{ tags: ["acceptance", "messages-harness-request-accounting"], timeout: 90_000 },
+	{ tags: ["acceptance"], timeout: 90_000 },
 	async () => {
 		const { createResource, replyAfterTurn } = helpers()
 		const agent = await createResource("/v1/agents", {
@@ -3011,7 +3003,7 @@ it(
 
 it(
 	"keeps the same request receipt when a streamed turn is interrupted",
-	{ tags: ["acceptance", "messages-harness-request-accounting"], timeout: 90_000 },
+	{ tags: ["acceptance"], timeout: 90_000 },
 	async () => {
 		const { apiJson, createResource, replyAfterTurn, waitForSession } = helpers()
 		const agent = await createResource("/v1/agents", {
@@ -3086,9 +3078,8 @@ it(
 
 it.for(AGENT_HARNESSES.filter((harness) => harness !== "custom"))(
 	"finishes an output-limited %s turn and starts the queued message",
-	{ tags: ["acceptance", "harness-output-cap"], timeout: 180_000 },
+	{ tags: ["acceptance"], timeout: 180_000 },
 	async (harness, { task }) => {
-		Object.assign(task.meta, { contractClause: harness })
 		const { apiJson, createResource, listAllEvents, waitForSession } = helpers()
 		const agent = await createResource<{ id: string }>("/v1/agents", {
 			name: "Harness output limit",
@@ -3169,9 +3160,8 @@ it.for(AGENT_HARNESSES.filter((harness) => harness !== "custom"))(
 
 it.for(AGENT_HARNESSES)(
 	"ends a refused %s turn and retains queued work until a new turn starts",
-	{ tags: ["acceptance", "harness-provider-refusal"], timeout: 180_000 },
+	{ tags: ["acceptance"], timeout: 180_000 },
 	async (harness, { task }) => {
-		Object.assign(task.meta, { contractClause: harness })
 		const { apiJson, createResource, listAllEvents } = helpers()
 		const agent = await createResource("/v1/agents", {
 			name: "Provider refusal",
@@ -3319,7 +3309,7 @@ it.for(AGENT_HARNESSES)(
 it(
 	"refuses a DeepSeek provider redirect without forwarding the request or credential",
 	{
-		tags: ["acceptance", "deepseek-redirect", "messages-harness-request-accounting"],
+		tags: ["acceptance"],
 		timeout: 300_000,
 	},
 	async () => {
@@ -3393,7 +3383,7 @@ const pollCustomReply = async (session: string) => {
 
 it(
 	"records every authorized custom harness dispatch at the pinned model and refuses a model override",
-	{ tags: ["acceptance", "custom-managed-model-usage"], timeout: 120_000 },
+	{ tags: ["acceptance"], timeout: 120_000 },
 	async () => {
 		const { apiJson } = helpers()
 		const results = await apiJson<{ readonly data: ReadonlyArray<{ id: string }> }>(
@@ -3460,7 +3450,7 @@ it(
 
 it(
 	"settles a custom harness model receipt after a Worker crash without redelivering the provider call",
-	{ tags: ["acceptance", "custom-managed-model-crash"], timeout: 300_000 },
+	{ tags: ["acceptance"], timeout: 300_000 },
 	async () => {
 		const { apiJson, waitForSession } = helpers()
 		const session = await createCustomModelSession()
@@ -3505,9 +3495,8 @@ it(
 
 it.for(customOutcomeCases)(
 	"preserves the BYOH provider $outcome and handles its queued message",
-	{ tags: ["acceptance", "custom-harness-reply-stops"], timeout: 120_000 },
+	{ tags: ["acceptance"], timeout: 120_000 },
 	async ({ outcome, prompt, reply, stop }, { task }) => {
-		Object.assign(task.meta, { contractClause: outcome })
 		const { createResource, apiJson, listAllEvents, waitForSession } = helpers()
 		const agent = await createResource("/v1/agents", {
 			name: "BYOH provider stop",
@@ -3574,7 +3563,7 @@ it.for(customOutcomeCases)(
 
 it(
 	"lets a custom harness complete the shared number of tool calls",
-	{ tags: ["acceptance", "custom-harness-tool-limit"], timeout: 180_000 },
+	{ tags: ["acceptance"], timeout: 180_000 },
 	async ({ onTestFinished }) => {
 		const mcp = await startFakeMcpServer(null, { modern: true })
 		onTestFinished(() => mcp.close())
@@ -3632,7 +3621,7 @@ it(
 
 it(
 	"runs a custom harness with a pinned Agent, fenced workspace, and interruptible steps",
-	{ tags: ["acceptance", "custom-harness-session"], timeout: 300_000 },
+	{ tags: ["acceptance"], timeout: 300_000 },
 	async () => {
 		const {
 			createResource,
@@ -3732,7 +3721,7 @@ it(
 
 it(
 	"scopes implicit workspace data keys to the turn and honors explicit keys across turns",
-	{ tags: ["acceptance", "harness-workspace-data"], timeout: 300_000 },
+	{ tags: ["acceptance"], timeout: 300_000 },
 	async () => {
 		const { createResource, apiJson, replyAfterTurn } = helpers()
 		const agent = await createResource<{ id: string }>("/v1/agents", {
@@ -3779,7 +3768,7 @@ it(
 it(
 	"replays published DeepSeek tool history across a restart and omits the failed turn",
 	{
-		tags: ["acceptance", "deepseek-history", "messages-harness-request-accounting"],
+		tags: ["acceptance"],
 		timeout: 480_000,
 	},
 	async () => {
@@ -3867,7 +3856,7 @@ it(
 
 it(
 	"resumes a custom result and an OpenAPI approval on every alternate after a Worker restart",
-	{ tags: ["acceptance", "managed-harness-tools"], timeout: 480_000 },
+	{ tags: ["acceptance"], timeout: 480_000 },
 	async () => {
 		const { createResource, apiJson, listAllEvents } = helpers()
 		const environment = await createResource("/v1/environments", { name: "Durable tool actions" })
@@ -4043,7 +4032,7 @@ it(
 
 it(
 	"preserves replies-only policy across every harness and a Session runtime change",
-	{ tags: ["acceptance", "harness-replies-only"], timeout: 480_000 },
+	{ tags: ["acceptance"], timeout: 480_000 },
 	async () => {
 		const mcp = await startFakeMcpServer(null, { modern: true })
 		try {
@@ -4299,7 +4288,7 @@ const settledRestartApproval = async ({ harness, sessionId, parkedAt }: ParkedRe
 
 it(
 	"executes approved Connection calls once on every harness after a Worker restart",
-	{ tags: ["acceptance", "alternate-approved-after-restart"], timeout: 480_000 },
+	{ tags: ["acceptance"], timeout: 480_000 },
 	async () => {
 		const mcp = await startFakeMcpServer(null, { modern: true })
 		try {
@@ -4404,9 +4393,8 @@ const replayRestartApproval = async (approval: ParkedRestartApproval) => {
 
 it.for(["pi", "deepseek"] as const)(
 	"keeps connector search usable with unavailable catalogs in %s",
-	{ tags: ["acceptance", "bounded-connector-search"], timeout: 180_000 },
+	{ tags: ["acceptance"], timeout: 180_000 },
 	async (harness, { onTestFinished, task }) => {
-		Object.assign(task.meta, { contractClause: harness })
 		const { createResource, replyAfterTurn } = helpers()
 		const sources = [
 			{ name: "reading", status: "listed", token: `reading-${crypto.randomUUID()}` },
@@ -4509,9 +4497,8 @@ it.for(["pi", "deepseek"] as const)(
 
 it.for(["pi", "deepseek"] as const)(
 	"loads an exact definition from paged connector catalogs and recovers its approval in %s",
-	{ tags: ["acceptance", "exact-connector-schemas"], timeout: 360_000 },
+	{ tags: ["acceptance"], timeout: 360_000 },
 	async (harness, { onTestFinished, task }) => {
-		Object.assign(task.meta, { contractClause: harness })
 		const { createResource } = helpers()
 		const reading = `reading-${crypto.randomUUID()}`
 		const dispatch = `dispatch-${crypto.randomUUID()}`
@@ -4632,7 +4619,7 @@ it.for(["pi", "deepseek"] as const)(
 
 it(
 	"records and replays a lost MCP reply without repeating the provider write",
-	{ tags: ["acceptance", "unconfirmed-mcp-outcomes"], timeout: 360_000 },
+	{ tags: ["acceptance"], timeout: 360_000 },
 	async ({ signal, task }) => {
 		const token = `fixture-lost-reply-${crypto.randomUUID()}`
 		const issues: Array<string> = []
@@ -4692,7 +4679,6 @@ it(
 			expect(issues).toEqual([])
 
 			handoffClients ??= await installCodingClients()
-			Object.assign(task.meta, { candidateIntegrity: handoffClients.candidateIntegrity })
 			const installed = await handoffClients.connect(worker.baseUrl, "", environment.id, signal)
 			const results = new Map<string, Awaited<ReturnType<typeof replayRestartApproval>>>()
 			for (const call of [direct, bound]) {
@@ -4843,9 +4829,8 @@ describe("credentialed approvals across a Worker restart", () => {
 
 	it.for(AGENT_HARNESSES)(
 		"honors the exact Vault credential when resuming and replaying an approval with %s",
-		{ tags: ["acceptance", "credentialed-approval-restart"], timeout: 150_000 },
+		{ tags: ["acceptance"], timeout: 150_000 },
 		async (harness, { task }) => {
-			Object.assign(task.meta, { contractClause: harness })
 			const approvals = parked.get(harness)
 			if (approvals === undefined) {
 				throw new Error(`The ${harness} approvals were not parked.`)
@@ -4875,7 +4860,7 @@ describe("credentialed approvals across a Worker restart", () => {
 
 it(
 	"requires fresh approvals after replacing the token held by the same credential",
-	{ tags: ["acceptance", "approval-authorization-replacement"], timeout: 480_000 },
+	{ tags: ["acceptance"], timeout: 480_000 },
 	async () => {
 		const originalToken = `fixture-original-${crypto.randomUUID()}`
 		const replacementToken = `fixture-replacement-${crypto.randomUUID()}`

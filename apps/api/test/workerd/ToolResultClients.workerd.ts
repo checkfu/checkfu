@@ -96,7 +96,7 @@ const verifyResult = async (
 it(
 	"reads a paused tool, answers once, and reads the reply through MCP",
 	{
-		tags: ["acceptance", "tool-result-mcp"],
+		tags: ["acceptance", "coding-sdk-mcp"],
 		timeout: 180_000,
 	},
 	async ({ signal }) => {
@@ -133,13 +133,12 @@ it(
 it(
 	"reads a paused tool and answers once with a YAML event in the installed CLI",
 	{
-		tags: ["acceptance", "tool-result-yaml"],
+		tags: ["acceptance", "coding-cli-yaml"],
 		timeout: 240_000,
 	},
 	async ({ signal, task }) => {
 		const installed = await installCodingClients()
 		try {
-			Object.assign(task.meta, { candidateIntegrity: installed.candidateIntegrity })
 			const fixture = await startToolPauseFixture(signal)
 			try {
 				const clients = await installed.connect(

@@ -11,7 +11,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
 	"keeps the standalone Environment draft after sign-in and retrieves an accepted create without sending it again",
-	{ timeout: 90_000, tags: ["acceptance", "browser-environment-create-signin"] },
+	{ timeout: 90_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		await Effect.runPromise(

@@ -15,7 +15,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
 	"recovers the first manual Automation request and follows the original result on its overview",
-	{ timeout: 420_000, tags: ["acceptance", "browser-automation-requested-result"] },
+	{ timeout: 420_000, tags: ["acceptance"] },
 	async ({ signal }) => {
 		assert.ok(chrome)
 		const fixture = await startToolPauseFixture(signal)
@@ -333,7 +333,7 @@ it.skipIf(!required && !chrome)(
 
 it.skipIf(!required && !chrome)(
 	"keeps a filtered run history and recovers the same run after a lost reply and renewed sign-in",
-	{ timeout: 80_000, tags: ["acceptance", "browser-automation-run-history"] },
+	{ timeout: 80_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to verify automation run history in Chrome")
 		await Effect.runPromise(
@@ -997,7 +997,7 @@ it.skipIf(!required && !chrome)(
 
 it.skipIf(!required && !chrome)(
 	"follows a live Automation Session and keeps its original task and reply after edits and later turns",
-	{ timeout: 420_000, tags: ["acceptance", "browser-automation-run-session-status"] },
+	{ timeout: 420_000, tags: ["acceptance"] },
 	async ({ signal }) => {
 		assert.ok(chrome)
 		const fixture = await startToolPauseFixture(signal)

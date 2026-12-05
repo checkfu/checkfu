@@ -127,7 +127,7 @@ const testNotice = (message: string) =>
 
 it(
 	"stores a session model spend limit with its admission, and changes it without starting a turn",
-	{ timeout: 30_000, tags: ["acceptance", "api-session-spend-limit"] },
+	{ timeout: 30_000, tags: ["acceptance"] },
 	async () => {
 		let providerCalls = 0
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) => {

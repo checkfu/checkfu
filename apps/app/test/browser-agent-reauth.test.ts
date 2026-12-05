@@ -13,7 +13,7 @@ const model = "browser-journey-model"
 
 it.skipIf(!required && !chrome)(
 	"recovers an Agent create and keeps an Agent edit after signing in again",
-	{ timeout: 90_000, tags: ["acceptance", "browser-agent-save-reauth"] },
+	{ timeout: 90_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		await Effect.runPromise(

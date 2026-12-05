@@ -20,7 +20,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
 	"changes a Session runtime in Chrome and keeps its original message and file",
-	{ timeout: 60_000, tags: ["acceptance", "session-runtime-selection-ui"] },
+	{ timeout: 60_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to run the Session runtime journey.")
 		await Effect.runPromise(

@@ -14,12 +14,11 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
 	"carries a connected account from Vault or Agent setup into exact Session and Automation bindings",
-	{ timeout: 420_000, tags: ["acceptance", "agent-connection-handoff-ui"] },
+	{ timeout: 420_000, tags: ["acceptance"] },
 	async ({ task, signal }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the Agent connection handoff journey")
 		const logs: Array<string> = []
 		const phases: Array<string> = []
-		Object.assign(task.meta, { workerLogs: logs, phases })
 		const github = await startGitHubEmulator()
 		const title = "Verify the handoff issue"
 		const approvedTitle = "Issue approved in the test session"
@@ -617,14 +616,6 @@ it.skipIf(!required && !chrome)(
 										token: expect.stringMatching(/^private-access-/u),
 									}),
 								])
-								Object.assign(task.meta, {
-									verification: {
-										agentVersion: 1,
-										sessionTools: fixture.mcp.calls.length,
-										approvedWrites: writes.length,
-										unattendedWrites: 0,
-									},
-								})
 								phases.push("Automation preserved the exact binding and refused the write")
 							},
 							{ arguments: fixture.browserArguments },

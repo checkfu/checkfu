@@ -17,6 +17,7 @@ import { mcpToolDiscoveryJourney } from "./McpToolDiscoveryJourney.ts"
 import { automationBody, scheduledAutomationJourney } from "./ScheduledAutomationJourney.ts"
 import { piSessionHelpers, startPiSessionStack } from "./PiSessionStack.ts"
 import { sessionInterruptionJourney } from "./SessionInterruptionJourney.ts"
+import { clientGroup } from "../../../../tools/release/Journeys.ts"
 import { withStaticMcpConnection } from "./StaticMcpRevocationJourney.ts"
 import { stripAnsi } from "./WorkerdStack.ts"
 
@@ -60,13 +61,12 @@ describe("coding through real clients and native Workers", () => {
 	}, 30_000)
 	it(
 		"finds older saved Session titles through HTTP and the installed SDK, CLI and MCP",
-		{ timeout: 120_000, tags: ["acceptance", "session-title-search-clients"] },
+		{ timeout: 120_000, tags: ["acceptance", "coding-sdk-mcp"] },
 		async ({ task, signal }) => {
 			if (stack === undefined) {
 				throw new Error("The native client stack did not start")
 			}
 			const { worker, agentId, environmentId } = stack
-			Object.assign(task.meta, { candidateIntegrity: installed.candidateIntegrity })
 			const { apiJson, createResource, pollResourceReady } = piSessionHelpers({
 				baseUrl: () => worker.baseUrl,
 				agentId: () => agentId,
@@ -125,11 +125,10 @@ describe("coding through real clients and native Workers", () => {
 	)
 	it(
 		"discovers matching saved Files through HTTP and the installed SDK, CLI and MCP",
-		{ timeout: 120_000, tags: ["acceptance", "saved-file-search-clients"] },
+		{ timeout: 120_000, tags: ["acceptance", "coding-sdk-mcp"] },
 		async ({ task, signal }) => {
 			assert.ok(stack)
 			const { worker, agentId, environmentId } = stack
-			Object.assign(task.meta, { candidateIntegrity: installed.candidateIntegrity })
 			const { apiJson, pollResourceReady } = piSessionHelpers({
 				baseUrl: () => worker.baseUrl,
 				agentId: () => agentId,
@@ -181,11 +180,10 @@ describe("coding through real clients and native Workers", () => {
 	)
 	it(
 		"inspects current and pinned Skill content from the generated clients and mounts that version from YAML",
-		{ timeout: 120_000, tags: ["acceptance", "skill-inspection-clients"] },
+		{ timeout: 120_000, tags: ["acceptance", "coding-sdk-mcp"] },
 		async ({ task, signal }) => {
 			assert.ok(stack)
 			const { worker, agentId, environmentId } = stack
-			Object.assign(task.meta, { candidateIntegrity: installed.candidateIntegrity })
 			const { apiFetch, apiJson, createResource, pollResourceReady } = piSessionHelpers({
 				baseUrl: () => worker.baseUrl,
 				agentId: () => agentId,
@@ -269,7 +267,7 @@ describe("coding through real clients and native Workers", () => {
 	for (const surface of ["sdk", "cli", "yaml", "mcp"] as const) {
 		it(
 			`interrupts an in-flight turn and follows up in the same session through ${surface}`,
-			{ timeout: 140_000, tags: ["acceptance", `session-interruption-${surface}`] },
+			{ timeout: 140_000, tags: ["acceptance", clientGroup(surface)] },
 			async ({ signal }) => {
 				if (stack === undefined) {
 					throw new Error("The native client stack did not start")
@@ -322,7 +320,7 @@ describe("coding through real clients and native Workers", () => {
 		)
 		it(
 			`stops an active session from calling a tool after revocation through ${surface}`,
-			{ timeout: 120_000, tags: ["acceptance", `static-mcp-revocation-${surface}`] },
+			{ timeout: 120_000, tags: ["acceptance", clientGroup(surface)] },
 			async ({ signal }) => {
 				if (stack === undefined) {
 					throw new Error("The native coding stack did not start")
@@ -366,7 +364,7 @@ describe("coding through real clients and native Workers", () => {
 		)
 		it(
 			`discovers and calls an external MCP tool without exposing its credential through ${surface}`,
-			{ timeout: 120_000, tags: ["acceptance", `agent-mcp-tools-${surface}`] },
+			{ timeout: 120_000, tags: ["acceptance", clientGroup(surface)] },
 			async ({ signal }) => {
 				if (stack === undefined) {
 					throw new Error("The native coding stack did not start")
@@ -413,20 +411,6 @@ describe("coding through real clients and native Workers", () => {
 		if (stack === undefined) {
 			return
 		}
-		Object.assign(task.meta, {
-			packages: installed?.evidence,
-			candidateIntegrity: installed?.candidateIntegrity,
-			workerLogs: stack.worker.logs.join("").slice(-30_000),
-			workerLifecycle: stripAnsi(stack.worker.logs.join(""))
-				.split("\n")
-				.filter((line) =>
-					/reload|changed|watch|ready at|\[(ApiWorker|PiHarnessWorker)\] (create|update)/iu.test(
-						line,
-					),
-				)
-				.slice(-100),
-			modelRequests: stack.fakeOpenAI.requests.length,
-		})
 		if (task.result?.state !== "pass") {
 			await stopStack()
 		}
@@ -436,16 +420,10 @@ describe("coding through real clients and native Workers", () => {
 			`fixes and independently reruns a mounted project through ${surface}`,
 			{
 				timeout: 180_000,
-				tags: [
-					"acceptance",
-					`coding-task-${surface}`,
-					`file-mount-${surface}`,
-					...(surface === "yaml" ? [] : [`output-history-${surface}`]),
-				],
+				tags: ["acceptance", clientGroup(surface)],
 			},
 			async ({ task, signal }) => {
 				const phases: Array<{ phase: string; at: number }> = []
-				Object.assign(task.meta, { phases })
 				if (stack === undefined) {
 					throw new Error("The native coding stack did not start")
 				}
@@ -484,7 +462,7 @@ describe("coding through real clients and native Workers", () => {
 	for (const surface of ["sdk", "cli"] as const) {
 		it(
 			`receives tentative text before the reply is saved through the installed ${surface}`,
-			{ timeout: 90_000, tags: ["acceptance", `live-reply-${surface}`] },
+			{ timeout: 90_000, tags: ["acceptance", clientGroup(surface)] },
 			async ({ signal }) => {
 				if (stack === undefined) {
 					throw new Error("The native client stack did not start")
@@ -588,7 +566,7 @@ describe("coding through real clients and native Workers", () => {
 			`uses a pinned artifact and skill and preserves both sources through ${surface}`,
 			{
 				timeout: 180_000,
-				tags: ["acceptance", `artifact-mount-${surface}`, `skill-mount-${surface}`],
+				tags: ["acceptance", clientGroup(surface)],
 			},
 			async ({ signal }) => {
 				if (stack === undefined) {
@@ -638,7 +616,7 @@ describe("coding through real clients and native Workers", () => {
 		"applies and edits a scheduled project from YAML, then reruns its saved context through the installed CLI",
 		{
 			timeout: 240_000,
-			tags: ["acceptance", "automation-schedule-cli-yaml", "automation-reuse-cli-yaml"],
+			tags: ["acceptance", "coding-cli-yaml"],
 		},
 		async ({ signal }) => {
 			if (stack === undefined) {
@@ -680,7 +658,7 @@ describe("coding through real clients and native Workers", () => {
 			`creates and reruns an automation with working schedule, mounts and tools through ${surface}`,
 			{
 				timeout: 240_000,
-				tags: ["acceptance", `automation-schedule-${surface}`, `automation-reuse-${surface}`],
+				tags: ["acceptance", clientGroup(surface)],
 			},
 			async ({ signal }) => {
 				if (stack === undefined) {

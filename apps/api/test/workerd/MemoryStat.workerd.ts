@@ -30,10 +30,9 @@ const createResource = async (baseUrl: string, path: string, body: JsonObject) =
 
 it(
 	"returns bounded metadata for mounted Memory files across the production RPC",
-	{ timeout: 240_000, tags: ["acceptance", "mounted-memory-stat"] },
+	{ timeout: 240_000, tags: ["acceptance"] },
 	async ({ task, signal }) => {
 		const logs: Array<string> = []
-		Object.assign(task.meta, { workerLogs: logs })
 		const worker = await startRoleWorker(signal, logs)
 		try {
 			const create = createResource.bind(undefined, worker.baseUrl)

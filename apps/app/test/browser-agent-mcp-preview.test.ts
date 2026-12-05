@@ -14,7 +14,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
 	"checks scoped accounts and a public catalog, saves a discovered rule and reads an issue in a Session",
-	{ timeout: 420_000, tags: ["acceptance", "agent-mcp-account-preview-ui"] },
+	{ timeout: 420_000, tags: ["acceptance"] },
 	async ({ signal, task }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the account tool preview journey")
 		const staticAccounts = { withTools: crypto.randomUUID(), withoutTools: crypto.randomUUID() }
@@ -49,7 +49,6 @@ it.skipIf(!required && !chrome)(
 		const logs: Array<string> = []
 		const phases: Array<{ readonly phase: string; readonly at: number }> = []
 		const mark = (phase: string) => phases.push({ phase, at: Date.now() })
-		Object.assign(task.meta, { workerLogs: logs, phases })
 		const github = await startGitHubEmulator()
 		const title = "Verify the release checklist"
 		try {
@@ -391,15 +390,6 @@ it.skipIf(!required && !chrome)(
 										arguments: { id: String(issue.number) },
 									},
 								])
-								Object.assign(task.meta, {
-									verification: {
-										agentVersion: 2,
-										publicLists: 2,
-										previewToolCalls: 0,
-										sessionToolCalls: 1,
-										issueNumber: issue.number,
-									},
-								})
 								mark("verify the committed Session result")
 							},
 							{ arguments: fixture.browserArguments },

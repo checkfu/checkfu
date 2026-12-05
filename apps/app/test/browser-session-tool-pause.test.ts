@@ -12,12 +12,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 it.skipIf(!required && !chrome)(
 	"resumes a live Session from a custom tool result after reloading the dashboard",
 	{
-		tags: [
-			"acceptance",
-			"browser-session-tool-pause",
-			"tool-result-ui",
-			"browser-tool-response-reauth",
-		],
+		tags: ["acceptance"],
 		timeout: 420_000,
 	},
 	async ({ signal }) => {

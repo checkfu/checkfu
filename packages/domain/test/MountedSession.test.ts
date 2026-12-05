@@ -304,7 +304,7 @@ it("checks two memory owners among file and artifact mounts in every admission m
 
 it(
 	"checks every guarded owner at mixed mount capacity in all admission modes",
-	{ tags: ["acceptance", "mixed-mount-owner-check"] },
+	{ tags: ["acceptance"] },
 	() => {
 		const files = Array.from({ length: MAX_SESSION_FILES }, (_, index) => {
 			const content = Math.floor(index / 2)

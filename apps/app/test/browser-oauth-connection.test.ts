@@ -42,20 +42,13 @@ it.skipIf(!required && !chrome)(
 		// Cold harness Worker startup takes 1.5 to 3 minutes on a CI runner and the scheduled
 		// run waits up to 105 seconds for its minute boundary, so 240 seconds left no headroom.
 		timeout: 420_000,
-		tags: [
-			"acceptance",
-			"browser-mcp-oauth",
-			"oauth-client-bindings",
-			"oauth-authored-automation",
-			"browser-oauth-revokes-credential",
-		],
+		tags: ["acceptance"],
 	},
 	async ({ task, signal }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the native owner authorization journey")
 		const phases: Array<{ readonly phase: string; readonly at: number }> = []
 		const logs: Array<string> = []
 		const progress = (phase: string) => phases.push({ phase, at: Date.now() })
-		Object.assign(task.meta, { phases, workerLogs: logs })
 		progress("start native Workers")
 		await withOAuthBrowser(async (fixture) => {
 			const outputCounts = new Map<string, number>()
@@ -95,7 +88,6 @@ it.skipIf(!required && !chrome)(
 					oauthProviderUrl: fixture.providerUrl,
 				})
 				fixture.attach(worker.baseUrl)
-				Object.assign(task.meta, { workerLogs: worker.logs })
 				const api = piSessionHelpers({
 					baseUrl: () => worker?.baseUrl ?? "",
 					agentId: () => "",
@@ -188,11 +180,6 @@ it.skipIf(!required && !chrome)(
 						expect(await evaluate<string>("document.documentElement.outerHTML")).not.toMatch(
 							/private-(?:access|refresh|code)/u,
 						)
-						Object.assign(task.meta, {
-							browserVersion: version,
-							callbacks: fixture.callbacks,
-							confirmations: fixture.confirmations,
-						})
 						progress("owner authorization completed")
 						const listed = await api.apiJson<{
 							readonly data: ReadonlyArray<{ readonly id: string; readonly custody: string }>
@@ -325,10 +312,6 @@ it.skipIf(!required && !chrome)(
 				progress("first native tool turn completed")
 				const installed = await installCodingClients()
 				progress("candidate packages installed")
-				Object.assign(task.meta, {
-					packages: installed.evidence,
-					candidateIntegrity: installed.candidateIntegrity,
-				})
 				let mcp: Awaited<ReturnType<typeof codingMcpClient>> | undefined
 				try {
 					const clients = await installed.connect(
@@ -558,14 +541,6 @@ it.skipIf(!required && !chrome)(
 					expect(
 						JSON.stringify([events, model.requests.map((request) => request.body), worker.logs]),
 					).not.toMatch(/private-(?:access|refresh|code)-/u)
-					Object.assign(task.meta, {
-						authorizationRequests: fixture.provider.counts(),
-						scheduledTrigger: run.trigger,
-						mcpCalls: fixture.mcp.calls.length,
-						packages: installed.evidence,
-						candidateIntegrity: installed.candidateIntegrity,
-						connectedClients: sessions.map(({ surface }) => surface),
-					})
 				} finally {
 					await mcp?.close()
 					await installed.close()

@@ -7,7 +7,7 @@ import { startAlchemyDev } from "./WorkerdStack.ts"
 
 it(
 	"executes approved OpenAPI after restart and reads typed and text results in Code Mode on every harness",
-	{ tags: ["acceptance", "harness-openapi-approval"], timeout: 720_000 },
+	{ tags: ["acceptance"], timeout: 720_000 },
 	async ({ onTestFinished }) => {
 		const { openAI, provider, custom } = await startProductProviders()
 		const startedStages = new Set<string>()

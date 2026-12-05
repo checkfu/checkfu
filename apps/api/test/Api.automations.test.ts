@@ -1303,7 +1303,7 @@ describe("Automations API", () => {
 
 	it(
 		"gives each run's session the automation's resources and vault credentials, and stores no repository token",
-		{ tags: ["acceptance", "automation-session-inputs"], timeout: 30_000 },
+		{ tags: ["acceptance"], timeout: 30_000 },
 		() =>
 			run((apiFetch) =>
 				Effect.gen(function* () {

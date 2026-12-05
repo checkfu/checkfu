@@ -1,4 +1,4 @@
-import { verificationTags } from "../../tools/release/Verification.ts"
+import { journeyTags } from "../../tools/release/Journeys.ts"
 import { configDefaults, defineConfig } from "vitest/config"
 
 const prove = process.env.CHECKFU_PROVE === "1"
@@ -9,7 +9,7 @@ if (!prove && process.env.GITHUB_ACTIONS === "true") {
 
 export default defineConfig({
 	test: {
-		tags: verificationTags,
+		tags: journeyTags,
 		exclude: prove
 			? configDefaults.exclude
 			: [...configDefaults.exclude, "test/**/*.verify.test.ts"],

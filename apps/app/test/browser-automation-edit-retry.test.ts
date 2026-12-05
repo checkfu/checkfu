@@ -28,7 +28,7 @@ const enterRecoveryKey = async (
 
 it.skipIf(!required && !chrome)(
 	"recovers a saved automation edit through sign-in and still asks before overwriting a conflicting edit",
-	{ timeout: 60_000, tags: ["acceptance", "browser-automation-edit-retry"] },
+	{ timeout: 60_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to verify automation edits in Chrome")
 		await Effect.runPromise(
@@ -344,9 +344,8 @@ it.skipIf(!required && !chrome).for([
 	{ mode: "on-demand", scheduled: false },
 ])(
 	"recovers the original $mode Automation in the same Chrome tab",
-	{ timeout: 60_000, tags: ["acceptance", "browser-automation-create-recovery"] },
+	{ timeout: 60_000, tags: ["acceptance"] },
 	({ mode, scheduled }, { task }) => {
-		Object.assign(task.meta, { contractClause: mode })
 		assert.ok(chrome, "Set CHROME_PATH to verify Automation recovery in Chrome")
 		return Effect.runPromise(
 			Effect.gen(function* () {

@@ -7,10 +7,9 @@ import { startToolPauseFixture, toolPauseExample } from "./ToolPauseFixture.ts"
 
 it(
 	"resumes application tool calls after an installed SDK process restarts",
-	{ tags: ["acceptance", "sdk-application-tool-recovery"], timeout: 360_000 },
+	{ tags: ["acceptance", "coding-sdk-mcp"], timeout: 360_000 },
 	async ({ signal, task }) => {
 		const installed = await installCodingClients()
-		Object.assign(task.meta, { candidateIntegrity: installed.candidateIntegrity })
 		try {
 			const fixture = await startToolPauseFixture(signal)
 			try {

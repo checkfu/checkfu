@@ -89,7 +89,7 @@ for (const [index, title] of [
 
 it.skipIf(!required && !chrome)(
 	"finds failed and denied tool calls across the saved Session history in Chrome",
-	{ timeout: 90_000, tags: ["acceptance", "browser-session-tool-issues"] },
+	{ timeout: 90_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		const sessionPath = `/v1/sessions/${session.id}`

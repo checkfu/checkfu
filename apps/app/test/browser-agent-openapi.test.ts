@@ -137,12 +137,11 @@ const asks = {
 
 it.skipIf(!required && !chrome)(
 	"authors and runs exact OpenAPI operations from two Agent versions",
-	{ timeout: 600_000, tags: ["acceptance", "agent-openapi-authoring-ui"] },
+	{ timeout: 600_000, tags: ["acceptance"] },
 	async ({ task, signal }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the OpenAPI authoring journey")
 		const phases: Array<string> = []
 		const logs: Array<string> = []
-		Object.assign(task.meta, { phases, workerLogs: logs })
 		const inventory = await startInventory()
 		const seen = new Map<string, number>()
 		const model = await startFakeOpenAIResponsesServer(({ lastUserText, toolOutputs }) => {

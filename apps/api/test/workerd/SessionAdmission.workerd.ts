@@ -97,7 +97,7 @@ type MountInput = NonNullable<CreateSessionBody["resources"]>[number]
 
 it(
 	"refuses retired owners after resolving mixed mounts at every guarded resource limit",
-	{ timeout: 240_000, tags: ["acceptance", "mixed-mount-capacity"] },
+	{ timeout: 240_000, tags: ["acceptance"] },
 	async () => {
 		const worker = await startAdmissionFixture()
 		const { apiFetch, apiJson } = apiAt(() => worker.baseUrl)

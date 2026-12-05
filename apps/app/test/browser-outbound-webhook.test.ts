@@ -28,14 +28,7 @@ it.skipIf(!required && !chrome)(
 	"recovers webhook setup, destination changes and secret rotation after lost replies in Chrome",
 	{
 		timeout: 60_000,
-		tags: [
-			"acceptance",
-			"browser-outbound-webhook",
-			"browser-outbound-webhook-setup",
-			"browser-outbound-webhook-delivery-controls",
-			"browser-outbound-webhook-destination",
-			"browser-outbound-webhook-secret-rotation",
-		],
+		tags: ["acceptance"],
 	},
 	async () => {
 		assert.ok(chrome)

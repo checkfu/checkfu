@@ -385,18 +385,11 @@ const backend = (model: ExecutorFactory["model"]): ExecutorFactory => ({
 for (const model of models) {
 	describe(`${model.harness} turn executor in Workerd`, () => {
 		for (const check of [...turnExecutorLifecycleContract, ...turnExecutorParkedToolContract]) {
-			it(
-				check.name,
-				{ tags: ["acceptance", `${model.harness}-turn-executor`], timeout: 60_000 },
-				({ task }) => {
-					Object.assign(task.meta, { contractClause: check.id })
-					return Effect.runPromise(
-						Effect.scoped(
-							check.check(backend(model), `sess_contract-${model.harness}-${check.id}`),
-						),
-					)
-				},
-			)
+			it(check.name, { tags: ["acceptance"], timeout: 60_000 }, ({ task }) => {
+				return Effect.runPromise(
+					Effect.scoped(check.check(backend(model), `sess_contract-${model.harness}-${check.id}`)),
+				)
+			})
 		}
 	})
 }
@@ -404,7 +397,7 @@ for (const model of models) {
 for (const mode of ["cold", "warm", "idle-close", "cold-catalog", "persistent-catalog"] as const) {
 	it(
 		`repairs OpenCode receipt and lifecycle work on physical alarms (${mode})`,
-		{ tags: ["acceptance", "opencode-receipt-alarm"], timeout: 60_000 },
+		{ tags: ["acceptance"], timeout: 60_000 },
 		async () => {
 			const path = `/opencode-receipt/${mode}`
 			const started = await apiJson(path, { method: "POST" })
@@ -476,7 +469,7 @@ for (const mode of ["cold", "warm", "idle-close", "cold-catalog", "persistent-ca
 
 it(
 	"recovers a fenced turn and preserves a completed receipt when the Agent pin is unavailable",
-	{ tags: ["acceptance", "turn-executor-pin-outage"], timeout: 60_000 },
+	{ tags: ["acceptance"], timeout: 60_000 },
 	() =>
 		Effect.runPromise(
 			Effect.scoped(

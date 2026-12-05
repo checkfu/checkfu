@@ -23,7 +23,7 @@ const sections = [
 
 it.skipIf(!required && !chrome)(
 	"finds archived Agents, Environments, Automations, and Memory stores from their catalogs",
-	{ timeout: 75_000, tags: ["acceptance", "browser-archived-catalogs"] },
+	{ timeout: 75_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to run the archived catalog journey.")
 		await Effect.runPromise(
@@ -220,7 +220,7 @@ it.skipIf(!required && !chrome)(
 
 it.skipIf(!required && !chrome)(
 	"recovers the signed-in destination after a route script fails to load",
-	{ timeout: 75_000, tags: ["acceptance", "browser-page-recovery"] },
+	{ timeout: 75_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to run the page recovery journey.")
 		await Effect.runPromise(
@@ -317,7 +317,7 @@ it.skipIf(!required && !chrome)(
 
 it.skipIf(!required && !chrome)(
 	"keeps the narrow header compact and opens every dashboard section through the disclosed navigation",
-	{ timeout: 75_000, tags: ["acceptance", "browser-narrow-navigation"] },
+	{ timeout: 75_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to run the navigation journey.")
 		await Effect.runPromise(

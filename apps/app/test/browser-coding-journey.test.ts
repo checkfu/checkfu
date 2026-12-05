@@ -19,13 +19,12 @@ it.skipIf(!required && !chrome)(
 	"fixes a mounted coding project in Chrome and independently runs both downloaded versions",
 	{
 		timeout: 240_000,
-		tags: ["acceptance", "coding-task-ui", "file-mount-ui", "live-reply-ui"],
+		tags: ["acceptance"],
 	},
 	async ({ task, signal }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the native browser coding journey")
 		const directory = await mkdtemp(join(tmpdir(), "browser-coding-"))
 		const logs: Array<string> = []
-		Object.assign(task.meta, { workerLogs: logs })
 		let stack: Awaited<ReturnType<typeof startPiSessionStack>> | undefined
 		try {
 			stack = await startPiSessionStack({ signal, logs })
@@ -276,91 +275,73 @@ it.skipIf(!required && !chrome)(
 								)
 							},
 						}
+						await codingJourney({
+							baseUrl: worker.baseUrl,
+							agentId,
+							environmentId,
+							model: fakeOpenAI,
+							driver,
+							signal,
+						})
+						await send("Page.navigate", { url: origin + "/sessions/new" })
+						await contains("New session")
+						previousMessage = undefined
+						const { id } = await driver.create([])
+						const prompt = "Write a one-sentence update about the report."
+						const partial = "The revised report"
+						const reply = `${partial} is ready to review.`
+						const suffix = Promise.withResolvers<void>()
+						fakeOpenAI.setHandler(() => ({
+							kind: "reply",
+							text: reply,
+							holdAfter: { splitAt: partial.length, release: suffix.promise },
+						}))
 						try {
-							await codingJourney({
-								baseUrl: worker.baseUrl,
-								agentId,
-								environmentId,
-								model: fakeOpenAI,
-								driver,
-								signal,
-							})
-							await send("Page.navigate", { url: origin + "/sessions/new" })
-							await contains("New session")
-							previousMessage = undefined
-							const { id } = await driver.create([])
-							const prompt = "Write a one-sentence update about the report."
-							const partial = "The revised report"
-							const reply = `${partial} is ready to review.`
-							const suffix = Promise.withResolvers<void>()
-							fakeOpenAI.setHandler(() => ({
-								kind: "reply",
-								text: reply,
-								holdAfter: { splitAt: partial.length, release: suffix.promise },
-							}))
-							try {
-								await driver.send(id, prompt)
-								await fakeOpenAI.waitForRequest(({ lastUserText }) => lastUserText === prompt)
-								await contains(partial)
-								expect(
-									await evaluate<boolean>(`(() => {
-										const row = Array.from(document.querySelectorAll("li")).find(
-											(candidate) => candidate.textContent?.includes(${JSON.stringify(partial)}),
-										)
-										if (row === undefined) return false
-										globalThis.checkfuPreviewRow = row
-										return true
-									})()`),
-								).toBe(true)
-								expect(await evaluate<string>('document.body?.innerText ?? ""')).not.toContain(
-									reply,
-								)
-								expect(
-									(await listAllEvents(id)).filter(({ type }) => type === "agent.message"),
-								).toEqual([])
-							} finally {
-								suffix.resolve()
-							}
-							await waitForSession(id, (state) => state.status === "idle" && state.turn === 1)
-							await until(
-								() => evaluate<boolean>("globalThis.checkfuPreviewRow?.isConnected === false"),
-								"the committed reply replaces the provisional transcript row",
-							)
-							await contains(reply)
-							const expectSingleReply = async () => {
-								const displayed = await evaluate<string>('document.body?.innerText ?? ""')
-								expect(displayed.split(partial)).toHaveLength(2)
-								expect(displayed).toContain(reply)
-							}
-							await expectSingleReply()
+							await driver.send(id, prompt)
+							await fakeOpenAI.waitForRequest(({ lastUserText }) => lastUserText === prompt)
+							await contains(partial)
 							expect(
-								(await listAllEvents(id))
-									.filter(({ type }) => type === "agent.message")
-									.map(({ content }) => content?.map(({ text }) => text).join("")),
-							).toEqual([reply])
-							await send("Page.navigate", { url: `${origin}/sessions/${id}` })
-							await contains(reply)
-							await expectSingleReply()
-							await driver.archive(id)
-						} catch (error) {
-							Object.assign(task.meta, {
-								browserText: await evaluate<string>('document.body?.innerText ?? ""'),
-								browserUrl: await evaluate<string>("location.href"),
-								savedOutputs:
-									sessionId === ""
-										? null
-										: (await apiJson<SavedOutputs>(`/v1/sessions/${sessionId}/outputs`)).body,
-							})
-							throw error
+								await evaluate<boolean>(`(() => {
+									const row = Array.from(document.querySelectorAll("li")).find(
+										(candidate) => candidate.textContent?.includes(${JSON.stringify(partial)}),
+									)
+									if (row === undefined) return false
+									globalThis.checkfuPreviewRow = row
+									return true
+								})()`),
+							).toBe(true)
+							expect(await evaluate<string>('document.body?.innerText ?? ""')).not.toContain(reply)
+							expect(
+								(await listAllEvents(id)).filter(({ type }) => type === "agent.message"),
+							).toEqual([])
+						} finally {
+							suffix.resolve()
 						}
+						await waitForSession(id, (state) => state.status === "idle" && state.turn === 1)
+						await until(
+							() => evaluate<boolean>("globalThis.checkfuPreviewRow?.isConnected === false"),
+							"the committed reply replaces the provisional transcript row",
+						)
+						await contains(reply)
+						const expectSingleReply = async () => {
+							const displayed = await evaluate<string>('document.body?.innerText ?? ""')
+							expect(displayed.split(partial)).toHaveLength(2)
+							expect(displayed).toContain(reply)
+						}
+						await expectSingleReply()
+						expect(
+							(await listAllEvents(id))
+								.filter(({ type }) => type === "agent.message")
+								.map(({ content }) => content?.map(({ text }) => text).join("")),
+						).toEqual([reply])
+						await send("Page.navigate", { url: `${origin}/sessions/${id}` })
+						await contains(reply)
+						await expectSingleReply()
+						await driver.archive(id)
 					}),
 				TEST_API_KEY,
 			)
 		} finally {
-			Object.assign(task.meta, {
-				workerLogs: logs.join("").slice(-30_000),
-				modelRequests: stack?.fakeOpenAI.requests.length ?? 0,
-			})
 			await stack?.worker.stop()
 			await stack?.fakeOpenAI.close()
 			await stack?.fakeGitHub.close()
@@ -371,11 +352,10 @@ it.skipIf(!required && !chrome)(
 
 it.skipIf(!required && !chrome)(
 	"pins older artifact and skill versions in Chrome and reads the current versions in a new session",
-	{ timeout: 240_000, tags: ["acceptance", "artifact-mount-ui", "skill-mount-ui"] },
+	{ timeout: 240_000, tags: ["acceptance"] },
 	async ({ task, signal }) => {
 		assert.ok(chrome, "Set CHROME_PATH to verify artifact and skill mounts in Chrome")
 		const logs: Array<string> = []
-		Object.assign(task.meta, { workerLogs: logs })
 		const { worker, agentId, environmentId, fakeOpenAI, fakeGitHub } = await startPiSessionStack({
 			signal,
 			logs,

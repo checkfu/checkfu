@@ -182,7 +182,7 @@ it("keeps open diagnostics on one event cutoff until refresh", { timeout: 30_000
 
 it(
 	"browses event pages, retries the same cursor, and filters on the server",
-	{ tags: ["acceptance", "ui-session-event-paging"] },
+	{ tags: ["acceptance"] },
 	async () => {
 		const reply: JsonSessionEvent = {
 			...envelope(22),

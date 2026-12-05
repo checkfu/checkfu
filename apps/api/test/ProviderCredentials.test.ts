@@ -60,7 +60,7 @@ it("uses the requested key and returns only credential metadata and scrubbed res
 it(
 	"refuses a different provider, any other URL, and a revoked key before dispatch",
 	{
-		tags: ["acceptance", "provider-credential-dispatch-guard"],
+		tags: ["acceptance"],
 	},
 	async () => {
 		const db = makeCustodyDatabase()

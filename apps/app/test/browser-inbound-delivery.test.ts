@@ -14,12 +14,7 @@ it.skipIf(!required && !chrome)(
 	"configures signed endpoints in Chrome, follows a delivered run, rotates a signing secret, and revokes delivery",
 	{
 		timeout: 420_000,
-		tags: [
-			"acceptance",
-			"browser-inbound-delivery",
-			"browser-inbound-native-credentials",
-			"browser-inbound-stripe",
-		],
+		tags: ["acceptance"],
 	},
 	async ({ signal, task }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the incoming endpoint journey.")
@@ -28,7 +23,6 @@ it.skipIf(!required && !chrome)(
 		const reply = "The reading list is ready for review."
 		const provider = await startFakeOpenAIResponsesServer(() => ({ kind: "reply", text: reply }))
 		const logs: Array<string> = []
-		Object.assign(task.meta, { workerLogs: logs })
 		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
 		try {
 			worker = await startAlchemyDev(provider.baseUrl, provider.baseUrl, undefined, {
@@ -100,7 +94,6 @@ it.skipIf(!required && !chrome)(
 				forward,
 				(origin) =>
 					withChrome(chrome, async ({ evaluate, send }, browserVersion) => {
-						Object.assign(task.meta, { browserVersion })
 						const go = (path: string) => send("Page.navigate", { url: origin + path })
 						const contains = (text: string) =>
 							until(

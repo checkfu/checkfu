@@ -203,7 +203,7 @@ it("rolls back credentials and the callback when expiry scheduling fails", async
 
 describe(
 	"owner authorization through production custody and protocol",
-	{ tags: ["acceptance", "oauth-owner-controller"] },
+	{ tags: ["acceptance"] },
 	() => {
 		it("reserves a pending credential without sending its marker, then authorizes it once for tool use", async () => {
 			const f = fixture()

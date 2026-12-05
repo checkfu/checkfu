@@ -8,7 +8,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
 	"browses the integration catalog and opens the selected setup in Chrome",
-	{ timeout: 90_000, tags: ["acceptance", "browser-integration-catalog"] },
+	{ timeout: 90_000, tags: ["acceptance"] },
 	async ({ task }) => {
 		assert.ok(chrome, "Set CHROME_PATH to run the integration catalog journey.")
 		const apiKey = "ck_catalog_browser_fixture"
@@ -153,7 +153,6 @@ it.skipIf(!required && !chrome)(
 			forward,
 			(origin) =>
 				withChrome(chrome, async ({ evaluate, send }, browserVersion) => {
-					Object.assign(task.meta, { browserVersion })
 					const click = (name: string, selector = "a, button") =>
 						until(
 							() =>
@@ -536,7 +535,7 @@ it.skipIf(!required && !chrome)(
 
 it.skipIf(!required && !chrome)(
 	"recovers from an uncertain endpoint create before deliberately replacing it",
-	{ timeout: 75_000, tags: ["acceptance", "browser-incoming-recovery"] },
+	{ timeout: 75_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to verify endpoint recovery in Chrome.")
 		const apiKey = "ck_incoming_recovery_fixture"

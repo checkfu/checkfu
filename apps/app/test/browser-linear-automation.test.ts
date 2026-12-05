@@ -13,7 +13,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
 	"sets up a Linear automation in Chrome and reads the triggering issue after OAuth expiry",
-	{ tags: ["acceptance", "browser-linear-automation"], timeout: 420_000 },
+	{ tags: ["acceptance"], timeout: 420_000 },
 	async ({ signal, task }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the Linear automation journey")
 		const title = "Plan the release handoff"
@@ -22,7 +22,6 @@ it.skipIf(!required && !chrome)(
 		const modelKey = "browser-linear-model-fixture"
 		const signingSecret = randomBytes(32).toString("hex")
 		const logs: Array<string> = []
-		Object.assign(task.meta, { workerLogs: logs })
 		const model = await startFakeOpenAIResponsesServer((request) => {
 			if (request.toolOutputs.length > 0) {
 				return { kind: "reply", text: request.toolOutputs.at(-1) ?? "Missing issue result" }
@@ -85,7 +84,6 @@ it.skipIf(!required && !chrome)(
 						await withChrome(
 							chrome,
 							async ({ evaluate, send }, version) => {
-								Object.assign(task.meta, { browserVersion: version })
 								const go = (path: string) => send("Page.navigate", { url: fixture.origin + path })
 								const contains = (value: string) =>
 									until(

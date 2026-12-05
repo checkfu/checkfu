@@ -18,17 +18,12 @@ it.skipIf(!required && !chrome)(
 	"starts a scheduled Automation with the selected saved File and verifies its context on rerun",
 	{
 		timeout: 300_000,
-		tags: [
-			"acceptance",
-			"browser-automation-scheduled-context",
-			"browser-automation-context-reuse",
-		],
+		tags: ["acceptance"],
 	},
 	async ({ task, signal }) => {
 		assert.ok(chrome, "Set CHROME_PATH to verify the scheduled Chrome journey")
 		const directory = await mkdtemp(join(tmpdir(), "automation-context-"))
 		const logs: Array<string> = []
-		Object.assign(task.meta, { workerLogs: logs })
 		try {
 			const { worker, environmentId, fakeOpenAI, fakeGitHub } = await startPiSessionStack({
 				signal,
@@ -67,7 +62,6 @@ it.skipIf(!required && !chrome)(
 					(origin) =>
 						withChrome(chrome, async (browser, version) => {
 							const { evaluate, send } = browser
-							Object.assign(task.meta, { browserVersion: version })
 							const navigate = (path: string) => send("Page.navigate", { url: origin + path })
 							const textVisible = (text: string) =>
 								until(

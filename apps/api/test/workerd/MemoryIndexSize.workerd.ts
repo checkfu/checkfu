@@ -47,7 +47,6 @@ it(
 	{ timeout: 480_000 },
 	async ({ task, signal }) => {
 		const logs: Array<string> = []
-		Object.assign(task.meta, { workerLogs: logs })
 		const unused = "http://127.0.0.1:1"
 		const start = (stage?: string) =>
 			startAlchemyDev(unused, unused, stage, {

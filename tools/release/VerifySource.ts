@@ -2,7 +2,12 @@ import { createHash } from "node:crypto"
 import { lstatSync, readFileSync, readlinkSync } from "node:fs"
 import { join } from "node:path"
 import { ignoredSdkInputs, isDirtyCheckout, releaseGit } from "./ReleaseSource.ts"
-import type { Source } from "./Verification.ts"
+
+export interface Source {
+	readonly commit: string
+	readonly fingerprint: string
+	readonly dirty: boolean
+}
 
 export const verifySource = (root: string): Source => {
 	const git = (...args: ReadonlyArray<string>) => releaseGit(root, ...args)

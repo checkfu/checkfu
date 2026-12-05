@@ -19,7 +19,7 @@ const model = "browser-journey-model"
 
 it.skipIf(!required && !chrome)(
 	"archives only the Agent revision explicitly confirmed in Chrome",
-	{ timeout: 60_000, tags: ["acceptance", "browser-agent-archive"] },
+	{ timeout: 60_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		await Effect.runPromise(
@@ -195,7 +195,7 @@ it.skipIf(!required && !chrome)(
 
 it.skipIf(!required && !chrome)(
 	"creates and tests a replies-only Agent, then uses the exact revision saved in the editor",
-	{ timeout: 90_000, tags: ["acceptance", "browser-agent-save-and-test"] },
+	{ timeout: 90_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		await Effect.runPromise(
@@ -428,7 +428,7 @@ it.skipIf(!required && !chrome)(
 
 it.skipIf(!required && !chrome)(
 	"recovers malformed Agent and test-account links without losing the Session workspace",
-	{ timeout: 60_000, tags: ["acceptance", "browser-session-handoff-recovery"] },
+	{ timeout: 60_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		await Effect.runPromise(
@@ -583,7 +583,7 @@ it.skipIf(!required && !chrome)(
 
 it.skipIf(!required && !chrome)(
 	"keeps a Session draft and recovers its original create after signing in again",
-	{ timeout: 90_000, tags: ["acceptance", "browser-session-start-reauth"] },
+	{ timeout: 90_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		await Effect.runPromise(
@@ -736,7 +736,7 @@ it.skipIf(!required && !chrome)(
 
 it.skipIf(!required && !chrome)(
 	"opens the exact numbered revision from Agent history even when a newer version is saved",
-	{ timeout: 65_000, tags: ["acceptance", "browser-agent-numbered-history"] },
+	{ timeout: 65_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		await Effect.runPromise(
@@ -932,7 +932,7 @@ it.skipIf(!required && !chrome)(
 
 it.skipIf(!required && !chrome)(
 	"compares two saved Agent versions directly from a Session’s pinned configuration",
-	{ timeout: 90_000, tags: ["acceptance", "browser-agent-revision-comparison"] },
+	{ timeout: 90_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to run the Agent comparison.")
 		await Effect.runPromise(
@@ -1113,7 +1113,7 @@ it.skipIf(!required && !chrome)(
 	"restores valid Agent YAML and recovers its committed create after a lost reply in Chrome",
 	{
 		timeout: 60_000,
-		tags: ["acceptance", "browser-agent-create-recovery", "browser-agent-replies-only"],
+		tags: ["acceptance"],
 	},
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to run the Agent recovery journey.")
@@ -1410,16 +1410,7 @@ it.skipIf(!required && !chrome)(
 	"signs in in Chrome, resolves an agent edit conflict, starts and schedules a task and opens integration examples",
 	{
 		timeout: 75_000,
-		tags: [
-			"acceptance",
-			"browser-agent-conflict",
-			"browser-agent-version-history",
-			"browser-task-start",
-			"browser-session-diagnostics",
-			"browser-integration-examples",
-			"browser-schedule-session",
-			"browser-environment-setup",
-		],
+		tags: ["acceptance"],
 	},
 	async ({ task: test }) => {
 		assert.ok(chrome, "Set CHROME_PATH to the Chrome executable for this verification.")
@@ -2055,7 +2046,7 @@ it.skipIf(!required && !chrome)(
 
 it.skipIf(!required && !chrome)(
 	"starts from the empty Sessions page and opens the first accepted Session through renewed sign-in",
-	{ timeout: 90_000, tags: ["acceptance", "browser-first-session", "browser-session-spend-limit"] },
+	{ timeout: 90_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to run the first session journey.")
 		await Effect.runPromise(

@@ -18,7 +18,7 @@ const decodeUploaded = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.Strin
 
 it.skipIf(!required && !chrome)(
 	"confirms and recovers deleting the reviewed File without removing a same-name File or Artifact copy",
-	{ timeout: 75_000, tags: ["acceptance", "browser-file-removal"] },
+	{ timeout: 75_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		await Effect.runPromise(
@@ -211,7 +211,7 @@ it.skipIf(!required && !chrome)(
 
 it.skipIf(!required && !chrome)(
 	"finds an older File in setup and Files, previews and downloads it, and reuses its identity",
-	{ timeout: 75_000, tags: ["acceptance", "browser-saved-file-search", "browser-file-library"] },
+	{ timeout: 75_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to the Chrome executable for this verification.")
 		await Effect.runPromise(
@@ -614,7 +614,7 @@ it.skipIf(!required && !chrome)(
 
 it.skipIf(!required && !chrome)(
 	"drops one File, recovers its lost reply through sign-in, and mounts the original File in a Session",
-	{ timeout: 60_000, tags: ["acceptance", "browser-file-library-upload"] },
+	{ timeout: 60_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to run the Files library upload.")
 		const directory = await mkdtemp(join(tmpdir(), "library-upload-"))
@@ -933,7 +933,7 @@ it.skipIf(!required && !chrome)(
 
 it.skipIf(!required && !chrome)(
 	"chooses source files with the keyboard and retries a task session with both original file identities",
-	{ timeout: 75_000, tags: ["acceptance", "browser-file-upload"] },
+	{ timeout: 75_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to the Chrome executable for this verification.")
 		const directory = await mkdtemp(join(tmpdir(), "session-input-"))

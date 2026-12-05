@@ -21,7 +21,7 @@ import {
 	checkoutReleaseSource,
 	installReleaseDependencies,
 } from "./ReleaseSource.ts"
-import type { Source } from "./Verification.ts"
+import type { Source } from "./VerifySource.ts"
 import { verifySource } from "./VerifySource.ts"
 
 const lockPath = "apps/api/test/persisted/Persisted.lock.json"

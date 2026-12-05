@@ -45,7 +45,7 @@ const checks = [
 for (const { name, id, decision, rule, verdict } of checks) {
 	it(
 		`checks the production ${name} keys and refusal against a separate acceptance marker`,
-		{ timeout: 60_000, tags: ["acceptance", id] },
+		{ timeout: 60_000, tags: ["acceptance"] },
 		async ({ task }) => {
 			const report = await Effect.runPromise(
 				Prove.decisionReport(decision, {
@@ -53,14 +53,6 @@ for (const { name, id, decision, rule, verdict } of checks) {
 				}).pipe(Effect.provide(NodeServices.layer)),
 			)
 			const description = Prove.renderDecision(report)
-			Object.assign(task.meta, {
-				admission: {
-					rule,
-					paths: report.paths,
-					schema: report.schema,
-					rules: report.rules.map(({ name, verdict }) => ({ name, verdict })),
-				},
-			})
 			expect(report.accepted, description).toBe(true)
 			if (id === "file-admission-guard" || id === "mixed-mount-admission-guard") {
 				expect(report.unread, description).toEqual([])

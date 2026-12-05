@@ -8,7 +8,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
 	"changes the painted dashboard palette and keeps the selected theme after reload",
-	{ timeout: 45_000, tags: ["acceptance", "browser-dashboard-theme"] },
+	{ timeout: 45_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to verify the production dashboard palette.")
 		await withDashboard(
@@ -74,7 +74,7 @@ it.skipIf(!required && !chrome)(
 
 it.skipIf(!required && !chrome)(
 	"handles deep links and preserves a draft while checking dashboard access in Chrome",
-	{ timeout: 75_000, tags: ["acceptance", "browser-dashboard-auth"] },
+	{ timeout: 75_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to run the dashboard authentication journey.")
 		const key = "ck_dashboard_auth_fixture"
@@ -320,7 +320,7 @@ it.skipIf(!required && !chrome)(
 
 it.skipIf(!required && !chrome)(
 	"keeps a restored dashboard concealed until its session is confirmed",
-	{ timeout: 75_000, tags: ["acceptance", "browser-dashboard-auth"] },
+	{ timeout: 75_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to run the dashboard authentication journey.")
 		const key = "ck_dashboard_restore_fixture"
@@ -522,7 +522,7 @@ it.skipIf(!required && !chrome).each([
 	{ read: "latest file", version: undefined },
 ])(
 	"returns to the selected Artifact after a 401 on the $read",
-	{ timeout: 75_000, tags: ["acceptance", "browser-dashboard-auth"] },
+	{ timeout: 75_000, tags: ["acceptance"] },
 	async ({ version }) => {
 		assert.ok(chrome, "Set CHROME_PATH to run the dashboard authentication journey.")
 		const key = "ck_artifact_auth_fixture"

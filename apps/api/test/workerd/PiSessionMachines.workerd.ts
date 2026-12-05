@@ -2,7 +2,7 @@ import { CREDENTIAL_FORMAT_HEADER } from "@checkfu/sdk/CredentialRepresentation"
 import { Checkfu, accumulateSessionEvent } from "@checkfu/sdk"
 import type { SessionMessagePreview } from "@checkfu/sdk"
 import { MAX_MCP_SERVER_URL_LENGTH } from "@checkfu/sdk/Schemas"
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import type { FakeGitHubServer } from "./FakeGitHubServer.ts"
 import type { FakeOpenAIAction, FakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { startFakeMcpServer } from "./FakeMcpServer.ts"
@@ -102,18 +102,9 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		await fakeGitHub?.close()
 	}, 30_000)
 
-	afterEach(({ task }) => {
-		if (task.tags?.includes("acceptance")) {
-			Object.assign(task.meta, {
-				workerLogs: workerLogs.join("").slice(-30_000),
-				modelRequests: fakeOpenAI.requests.length,
-			})
-		}
-	})
-
 	it(
 		"interrupts an in-flight turn over HTTP and follows up in the same session",
-		{ timeout: 140_000, tags: ["acceptance", "session-interruption-api"] },
+		{ timeout: 140_000, tags: ["acceptance"] },
 		async () => {
 			const { id } = await createSession()
 			await sessionInterruptionJourney({
@@ -611,7 +602,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 
 	it(
 		"fixes and independently executes a mounted coding task, then retains the original outputs after a follow-up",
-		{ timeout: 180_000, tags: ["acceptance", "coding-task-worker"] },
+		{ timeout: 180_000, tags: ["acceptance"] },
 		async () => codingJourney({ baseUrl, agentId, environmentId, model: fakeOpenAI }),
 	)
 
@@ -619,7 +610,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		"fires a scheduled automation and reuses its saved context in a distinct later run",
 		{
 			timeout: 180_000,
-			tags: ["acceptance", "automation-scheduled-context", "automation-context-reuse"],
+			tags: ["acceptance"],
 		},
 		async () =>
 			scheduledAutomationJourney({ baseUrl, environmentId, model: fakeOpenAI, workerLogs }),
@@ -627,7 +618,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 
 	it(
 		"places uploaded files in the uploads directory, where the model can read them and cannot change them",
-		{ timeout: 180_000, tags: ["acceptance", "file-mount"] },
+		{ timeout: 180_000, tags: ["acceptance"] },
 		async () => {
 			const sales = await uploadText("sales.csv", "region,total\nEMEA,4217\n")
 			const notes = await uploadText("notes.md", "Totals are in thousands.")
@@ -719,7 +710,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 
 	it(
 		"mounts an artifact version as read-only files the model can read and cannot change",
-		{ timeout: 180_000, tags: ["acceptance", "artifact-mount"] },
+		{ timeout: 180_000, tags: ["acceptance"] },
 		async () => {
 			const longFile = `${"🙂".repeat(500)}/pixel.bin`
 			const artifact = await createResource<{ readonly id: string }>("/v1/artifacts", {
@@ -807,7 +798,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 
 	it(
 		"mounts a skill the model is told about and reads with its file tools",
-		{ timeout: 180_000, tags: ["acceptance", "skill-mount"] },
+		{ timeout: 180_000, tags: ["acceptance"] },
 		async () => {
 			const skillText =
 				"---\nname: release-notes\ndescription: Write release notes. Use when asked to summarise a release.\n---\nAlways open with the word ZANZIBAR.\n"
@@ -996,7 +987,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 
 	it(
 		"saves what the model leaves in the outputs directory as files, byte for byte",
-		{ timeout: 180_000, tags: ["acceptance", "output-bytes", "output-history-worker"] },
+		{ timeout: 180_000, tags: ["acceptance"] },
 		async () => {
 			const outputs = "/mnt/session/outputs"
 			const report = "# Q3\n\nSales rose 12%.\n"
@@ -2931,7 +2922,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 
 	it(
 		"calls MCP servers from scripts and, once found, directly, keeping the credential in its connection",
-		{ timeout: 120_000, tags: ["acceptance", "agent-mcp-tools"] },
+		{ timeout: 120_000, tags: ["acceptance"] },
 		async () => {
 			const token = "tok/mcp+SECRET&workerd=1"
 			const secure = await startFakeMcpServer([token], { stateful: true })
@@ -3086,7 +3077,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 
 	it(
 		"sends a session's server nothing with a credential once its archive, its delete or its vault's archive has answered",
-		{ timeout: 240_000, tags: ["acceptance", "mcp-revocation"] },
+		{ timeout: 240_000, tags: ["acceptance"] },
 		async () => {
 			const token = "tok-revoked-workerd-secret-1"
 			const secure = await startFakeMcpServer([token])

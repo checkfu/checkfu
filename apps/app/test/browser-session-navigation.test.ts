@@ -15,7 +15,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
 	"keeps a Session follow-up and recovers its original send after signing in again",
-	{ timeout: 90_000, tags: ["acceptance", "browser-session-followup-reauth"] },
+	{ timeout: 90_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		const model = "session-navigation-fixture"
@@ -210,7 +210,7 @@ it.skipIf(!required && !chrome)(
 
 it.skipIf(!required && !chrome)(
 	"keeps agent-scoped history in place and returns to the same filtered Session page",
-	{ timeout: 75_000, tags: ["acceptance", "browser-session-list-return"] },
+	{ timeout: 75_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		const model = "session-navigation-fixture"
@@ -858,7 +858,7 @@ it.skipIf(!required && !chrome)(
 
 it.skipIf(!required && !chrome)(
 	"reuses a saved Session workspace in an editable draft with exact mounts and Agent revision",
-	{ timeout: 90_000, tags: ["acceptance", "browser-session-reuse-workspace"] },
+	{ timeout: 90_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		const model = "reuse-workspace-fixture"
@@ -1302,7 +1302,7 @@ it.skipIf(!required && !chrome)(
 
 it.skipIf(!required && !chrome)(
 	"reads full Session and Agent names on a phone and opens the selected Session by keyboard",
-	{ timeout: 60_000, tags: ["acceptance", "browser-session-list-narrow"] },
+	{ timeout: 60_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		await Effect.runPromise(

@@ -5,6 +5,7 @@ import type { SessionMessagePreview } from "@checkfu/sdk"
 import { SessionStreamEvent } from "@checkfu/sdk/Api"
 import * as Schema from "effect/Schema"
 import { afterAll, beforeAll, expect, it } from "vitest"
+import { clientGroup } from "../../../../tools/release/Journeys.ts"
 import { installCodingClients } from "./CodingClients.ts"
 import { startToolPauseFixture, toolPauseExample } from "./ToolPauseFixture.ts"
 
@@ -23,11 +24,10 @@ for (const surface of ["sdk", "cli"] as const) {
 	it(
 		`resumes a live Session from a tool result through the installed ${surface}`,
 		{
-			tags: ["acceptance", `tool-pause-live-reply-${surface}`, `tool-result-${surface}`],
+			tags: ["acceptance", clientGroup(surface)],
 			timeout: 300_000,
 		},
 		async ({ signal, task }) => {
-			Object.assign(task.meta, { candidateIntegrity: installed.candidateIntegrity })
 			const scenario = toolPauseExample
 			const fixture = await startToolPauseFixture(signal)
 			try {

@@ -14,7 +14,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
 	"renews tool preview sign-in without losing the Agent draft or contacting the account on focus",
-	{ timeout: 90_000, tags: ["acceptance", "browser-connection-preview-reauth"] },
+	{ timeout: 90_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		await Effect.runPromise(

@@ -250,7 +250,7 @@ it("previews an OpenAPI document only in the signed-in dashboard and bounds the 
 
 describe(
 	"dashboard owner authorization with production custody and PKCE",
-	{ tags: ["acceptance", "oauth-dashboard-http"] },
+	{ tags: ["acceptance"] },
 	() => {
 		it.each([true, false])(
 			"stages a cross-site callback and requires the original browser's confirmation (issuer response: %s)",
