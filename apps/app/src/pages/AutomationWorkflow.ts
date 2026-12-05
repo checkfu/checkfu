@@ -5,7 +5,9 @@ import {
 	AutomationGraph as AutomationGraphCodec,
 	AutomationNode as AutomationNodeCodec,
 	AutomationRunStep,
+	cloudflareDecisionModel,
 	DEFAULT_AUTOMATION_GRAPH,
+	isDecisionCredentialProvider,
 	MAX_AUTOMATION_NODES,
 } from "@checkfu/sdk/Schemas"
 import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
@@ -531,7 +533,8 @@ function stepFields(
 					h.option.attr("value", "stop").children("Stop"),
 				),
 		])
-	if (node.type === "decide" && node.question.type === "yes_no") {
+	if (node.type === "decide") {
+		const gatewayModel = cloudflareDecisionModel(node.model ?? "") !== undefined
 		return [
 			Field(h, { id: `workflow-${id}-ask`, label: "Question" }, (attrs) => [
 				Input(h)
@@ -549,11 +552,36 @@ function stepFields(
 					.disabled(busy)
 					.on("input", ({ value }) => update({ ...node, input: value })),
 			]),
+			Field(
+				h,
+				{
+					id: `workflow-${id}-model`,
+					label: "Decision model",
+					description: "Leave blank to use the default decision model.",
+				},
+				(attrs) => [
+					Input(h)
+						.attrs(attrs)
+						.value(node.model ?? "")
+						.disabled(busy)
+						.on("input", ({ value }) => {
+							const { model: _previous, provider_credential_id: credential, ...config } = node
+							const gateway = cloudflareDecisionModel(value) !== undefined
+							return update({
+								...config,
+								...(value === "" ? {} : { model: value }),
+								...(credential === undefined || gateway
+									? {}
+									: { provider_credential_id: credential }),
+							})
+						}),
+				],
+			),
 			Field(h, { id: `workflow-${id}-credential`, label: "Decision credential" }, (attrs) => [
 				Select(h)
 					.attrs(attrs)
 					.value(node.provider_credential_id ?? "")
-					.disabled(busy)
+					.disabled(busy || gatewayModel)
 					.on("change", ({ value }) => {
 						const chosen = credentials.find(({ id }) => id === value)
 						const { provider_credential_id: _previous, ...config } = node
@@ -562,7 +590,9 @@ function stepFields(
 						)
 					})
 					.children(
-						h.option.attr("value", "").children("Deployment key"),
+						h.option
+							.attr("value", "")
+							.children(gatewayModel ? "Cloudflare AI Gateway" : "Deployment credential"),
 						...(node.provider_credential_id !== undefined &&
 						!credentials.some(({ id }) => id === node.provider_credential_id)
 							? [
@@ -576,15 +606,17 @@ function stepFields(
 						),
 					),
 			]),
-			h.div
-				.attrs(sx(styles.row))
-				.children(
-					...["yes", "no", "unsure"].map((name) =>
-						exit(name, node.then[name], (target) =>
-							update({ ...node, then: { ...node.then, [name]: target } }),
+			node.question.type !== "yes_no"
+				? null
+				: h.div
+						.attrs(sx(styles.row))
+						.children(
+							...["yes", "no", "unsure"].map((name) =>
+								exit(name, node.then[name], (target) =>
+									update({ ...node, then: { ...node.then, [name]: target } }),
+								),
+							),
 						),
-					),
-				),
 		]
 	}
 	if (node.type === "if") {
@@ -815,8 +847,8 @@ const AutomationWorkflow = Html.component({
 			const selectedNode = graph.nodes[selected]
 			const sample = parseSample(model.sample)
 			const fields = sample._tag === "Some" ? triggerPaths(sample.value) : []
-			const credentials = (valueOf(h.queries.credentials) ?? []).filter(
-				({ provider }) => provider === "typesafe",
+			const credentials = (valueOf(h.queries.credentials) ?? []).filter(({ provider }) =>
+				isDecisionCredentialProvider(provider),
 			)
 			const button = (label: string, message: Message, disabled = model.busy) =>
 				Button(h, { size: "sm", variant: "outline" })

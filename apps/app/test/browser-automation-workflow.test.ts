@@ -25,15 +25,17 @@ it.skipIf(!required && !chrome)(
 		assert.ok(chrome, "Set CHROME_PATH to verify the workflow in Chrome")
 		await Effect.runPromise(
 			Effect.gen(function* () {
+				const decisions: Array<unknown> = []
 				const { apiFetch } = yield* makeTestServer.pipe(
 					Effect.provideService(IsSupportedAgentModel, () => true),
 					Effect.provideService(AutomationToolCatalog, () => Effect.succeed([])),
-					Effect.provideService(JudgmentNetworkInTest, async () =>
-						Response.json({
+					Effect.provideService(JudgmentNetworkInTest, async (url, init) => {
+						decisions.push(await new Request(url, init).json())
+						return Response.json({
 							answers: { answer: { type: "noul", noul: 0.1 } },
 							usage: { input_tokens: 10 },
-						}),
-					),
+						})
+					}),
 				)
 				yield* Effect.promise(async () => {
 					const client = new Checkfu({
@@ -324,6 +326,31 @@ it.skipIf(!required && !chrome)(
 							expect((await client.automations.retrieve(automation.id)).revision).toBe(
 								automation.revision,
 							)
+							await click("Cancel")
+							await click("Discard changes")
+							await click("Edit workflow")
+							await click("Add question")
+							await fill("workflow-decide_1-model", "fixture-decision")
+							await fill("workflow-decide_1-input", "{{trigger.body.summary}}")
+							await fill("workflow-sample", JSON.stringify({ summary: "Package delivered." }))
+							await click("Test workflow")
+							await until(() => decisions.length === 1, "the decision model received the preview")
+							expect(decisions).toEqual([
+								{
+									model: "fixture-decision",
+									state: "Package delivered.",
+									questions: {
+										answer: {
+											type: "noul",
+											instructions: "Does this need a maintainer's attention?",
+										},
+									},
+								},
+							])
+							expect((await client.automations.retrieve(automation.id)).revision).toBe(
+								automation.revision,
+							)
+							expect((await client.sessions.list()).data).toEqual([])
 							await click("Cancel")
 							await click("Discard changes")
 							await click("Edit workflow")
