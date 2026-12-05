@@ -305,6 +305,24 @@ describe("agent drafts", () => {
 		expect(rebase(base, mine, overlapping).overlapping).toEqual(["OpenAPI tool first"])
 	})
 
+	it("keeps the built-in tool configuration through an edit and a concurrent change", () => {
+		const lookup = tool("lookup")
+		const builtins = {
+			type: "agent_toolset" as const,
+			configs: [{ name: "bash" as const, enabled: false }],
+		}
+		const saved = agent(1, { tools: [builtins, lookup] })
+		const draft = { ...draftOf(saved), name: "Renamed" }
+		expect(editSourceBody(draft).tools).toEqual([builtins, lookup])
+		expect(changesFrom(saved, draft)).toEqual({ name: "Renamed" })
+		const moved = {
+			...builtins,
+			default_config: { permission_policy: { type: "always_ask" as const } },
+		}
+		const latest = agent(2, { system: "Be thorough.", tools: [moved, lookup] })
+		expect(editSourceBody(rebase(saved, draft, latest).draft).tools).toEqual([moved, lookup])
+	})
+
 	it("sends nothing for an unedited agent, even with padding in its name", () => {
 		const base = agent(1, {})
 		expect(changesFrom(base, draftOf(base))).toEqual({})

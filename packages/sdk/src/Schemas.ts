@@ -469,11 +469,43 @@ export const OpenApiToolset = Schema.Struct({
 })
 export type OpenApiToolset = typeof OpenApiToolset.Type
 
-export const AgentTool = Schema.Union([McpToolset, CustomTool, OpenApiToolset])
+export const BUILTIN_TOOL_NAMES = [
+	"read",
+	"ls",
+	"find",
+	"grep",
+	"write",
+	"edit",
+	"delete",
+	"bash",
+	"copy_file",
+	"save_artifact",
+	"artifact_data",
+	"codemode",
+] as const
+export const BuiltinToolName = Schema.Literals(BUILTIN_TOOL_NAMES)
+export type BuiltinToolName = typeof BuiltinToolName.Type
+export const BUILTIN_TOOL_SERVER = "builtin"
+
+export const AgentToolset = Schema.Struct({
+	type: Schema.Literal("agent_toolset"),
+	default_config: Schema.optionalKey(PermissionConfig).annotate({
+		description:
+			"Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default.",
+	}),
+	configs: Schema.optionalKey(
+		Schema.Array(Schema.Struct({ name: BuiltinToolName, ...PermissionConfig.fields })).check(
+			Schema.isMaxLength(BUILTIN_TOOL_NAMES.length),
+		),
+	),
+})
+export type AgentToolset = typeof AgentToolset.Type
+
+export const AgentTool = Schema.Union([McpToolset, CustomTool, OpenApiToolset, AgentToolset])
 export type AgentTool = typeof AgentTool.Type
 
 export const AgentTools = Schema.Array(AgentTool).check(
-	Schema.isMaxLength(MAX_MCP_SERVERS + MAX_CUSTOM_TOOLS + MAX_OPENAPI_TOOLSETS),
+	Schema.isMaxLength(MAX_MCP_SERVERS + MAX_CUSTOM_TOOLS + MAX_OPENAPI_TOOLSETS + 1),
 )
 
 export const MAX_METADATA_PAIRS = 16

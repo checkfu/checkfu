@@ -771,9 +771,88 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 										required: ["type", "name", "document_url"],
 										additionalProperties: false,
 									},
+									{
+										type: "object",
+										properties: {
+											type: {
+												type: "string",
+												enum: ["agent_toolset"],
+											},
+											default_config: {
+												type: "object",
+												properties: {
+													enabled: {
+														type: "boolean",
+														description:
+															"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
+													},
+													permission_policy: {
+														type: "object",
+														properties: {
+															type: {
+																type: "string",
+																enum: ["always_allow", "always_ask"],
+															},
+														},
+														required: ["type"],
+														additionalProperties: false,
+													},
+												},
+												additionalProperties: false,
+												description:
+													"Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default.",
+											},
+											configs: {
+												type: "array",
+												items: {
+													type: "object",
+													properties: {
+														name: {
+															type: "string",
+															enum: [
+																"read",
+																"ls",
+																"find",
+																"grep",
+																"write",
+																"edit",
+																"delete",
+																"bash",
+																"copy_file",
+																"save_artifact",
+																"artifact_data",
+																"codemode",
+															],
+														},
+														enabled: {
+															type: "boolean",
+															description:
+																"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
+														},
+														permission_policy: {
+															type: "object",
+															properties: {
+																type: {
+																	type: "string",
+																	enum: ["always_allow", "always_ask"],
+																},
+															},
+															required: ["type"],
+															additionalProperties: false,
+														},
+													},
+													required: ["name"],
+													additionalProperties: false,
+												},
+												maxItems: 12,
+											},
+										},
+										required: ["type"],
+										additionalProperties: false,
+									},
 								],
 							},
-							maxItems: 104,
+							maxItems: 105,
 							description:
 								"Permission policies for MCP servers' tools (mcp_toolset), HTTP APIs described by an OpenAPI document (openapi_toolset), and custom tools the caller's application runs (custom).",
 						},
@@ -1721,9 +1800,88 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 										required: ["type", "name", "document_url"],
 										additionalProperties: false,
 									},
+									{
+										type: "object",
+										properties: {
+											type: {
+												type: "string",
+												enum: ["agent_toolset"],
+											},
+											default_config: {
+												type: "object",
+												properties: {
+													enabled: {
+														type: "boolean",
+														description:
+															"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
+													},
+													permission_policy: {
+														type: "object",
+														properties: {
+															type: {
+																type: "string",
+																enum: ["always_allow", "always_ask"],
+															},
+														},
+														required: ["type"],
+														additionalProperties: false,
+													},
+												},
+												additionalProperties: false,
+												description:
+													"Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default.",
+											},
+											configs: {
+												type: "array",
+												items: {
+													type: "object",
+													properties: {
+														name: {
+															type: "string",
+															enum: [
+																"read",
+																"ls",
+																"find",
+																"grep",
+																"write",
+																"edit",
+																"delete",
+																"bash",
+																"copy_file",
+																"save_artifact",
+																"artifact_data",
+																"codemode",
+															],
+														},
+														enabled: {
+															type: "boolean",
+															description:
+																"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
+														},
+														permission_policy: {
+															type: "object",
+															properties: {
+																type: {
+																	type: "string",
+																	enum: ["always_allow", "always_ask"],
+																},
+															},
+															required: ["type"],
+															additionalProperties: false,
+														},
+													},
+													required: ["name"],
+													additionalProperties: false,
+												},
+												maxItems: 12,
+											},
+										},
+										required: ["type"],
+										additionalProperties: false,
+									},
 								],
 							},
-							maxItems: 104,
+							maxItems: 105,
 							description: "Replacement list of the agent's tool declarations",
 						},
 						skills: {
