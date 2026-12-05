@@ -355,6 +355,39 @@ it.skipIf(!required && !chrome)(
 							await click("Discard changes")
 							await click("Edit workflow")
 							await click("Add condition")
+							const focusedStep = (name: string) =>
+								until(
+									() =>
+										evaluate<boolean>(`document.activeElement?.matches('[aria-labelledby="automation-workflow-heading"] h3') === true &&
+											document.activeElement.textContent.trim() === ${JSON.stringify(name)}`),
+									"focus on the editable " + name + " step",
+									3500,
+								)
+							await focusedStep("if_1")
+							await click("Show map")
+							await click("Add question")
+							await focusedStep("decide_1")
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+										const node = document.querySelector('[aria-label="Workflow map"] button[title="decide_1"]');
+										const editor = document.querySelector('[aria-label="Selected workflow node"]');
+										const remove = editor?.querySelector('button[aria-label="Remove decide_1"]');
+										if (node?.getAttribute('aria-pressed') !== 'true' || !editor?.contains(document.activeElement) ||
+											!editor.querySelector('#workflow-decide_1-ask') || !remove) return false;
+										remove.click();
+										return true;
+									})()`),
+								"remove the newly selected question directly in the map",
+							)
+							await focusedStep("Start agent")
+							await until(
+								() =>
+									evaluate<boolean>(`document.querySelector('[aria-label="Workflow map"] button[title="agent"]')?.getAttribute('aria-pressed') === 'true' &&
+										document.querySelector('[aria-label="Workflow map"] button[title="decide_1"]') === null`),
+								"the map selects the surviving step",
+							)
+							await click("Show list")
 							await click("Edit workflow YAML")
 							await until(
 								() =>
