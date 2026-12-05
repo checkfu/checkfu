@@ -23,6 +23,7 @@ const CopyReply = Component.lazy("CopyReply", () =>
 
 const styles = stylex.create({
 	list: { display: "flex", flexDirection: "column", rowGap: space.page, overflowWrap: "anywhere" },
+	latest: { scrollMarginBlockEnd: "12rem" },
 	turnFooter: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: space.sm },
 	stack: { display: "flex", flexDirection: "column", rowGap: space.xs },
 	body: { fontSize: font.sm, lineHeight: 1.625, whiteSpace: "pre-wrap" },
@@ -66,6 +67,10 @@ const textOf = (content: ReadonlyArray<{ readonly text: string }>, separator = "
 	content.map((block) => block.text).join(separator)
 
 export const TranscriptMatchRef = Html.ref("SessionDetail.transcriptMatch", "mark")
+export const LatestTranscriptMessage = Html.ref("SessionDetail.latestMessage", "li")
+
+export const latestTranscriptMessage = (events: ReadonlyArray<JsonSessionEvent>) =>
+	events.findLast((event) => event.type === "agent.message" || event.type === "user.message")
 
 interface TranscriptMatch {
 	readonly seq: number
@@ -306,6 +311,7 @@ export function SessionTranscript<M>(
 		turns: turnElapsedOf(events, inspection?.hasEarlier ?? false),
 	}
 	const filesEvent = savedFiles === null ? undefined : savedFilesEvent(events, savedFiles.turn)
+	const latest = latestTranscriptMessage(events)
 	const lastIdleByTurn = new Map<number, number>()
 	for (const event of events) {
 		if (event.type === "session.status_idle") {
@@ -370,7 +376,16 @@ export function SessionTranscript<M>(
 				),
 			]
 		}
-		return row === null && files === null ? [] : [h.li.key(String(event.seq)).children(row, files)]
+		if (row === null && files === null) {
+			return []
+		}
+		const item = h.li.key(String(event.seq))
+		return [
+			(event === latest
+				? item.ref(LatestTranscriptMessage).attrs({ tabindex: "-1", ...sx(styles.latest) })
+				: item
+			).children(row, files),
+		]
 	})
 	const draft =
 		preview === null
