@@ -109,7 +109,11 @@ const DashboardMain = Html.ref("Dashboard.main", "main")
 const DashboardMessage = UiSchema.TaggedEnum({
 	ChangedRoute: { route: DashboardRoute },
 	CheckedSession: { check: Schema.NullOr(SessionCheck) },
-	ChangedOperation: { path: Schema.String, pending: Schema.Boolean },
+	ChangedOperation: {
+		path: Schema.String,
+		pending: Schema.Boolean,
+		refresh: Schema.optionalKey(Schema.Boolean),
+	},
 	ClickedRetry: {},
 	ClickedReload: {},
 	ClickedSignOut: {},
@@ -354,12 +358,15 @@ export const Dashboard = Html.component({
 					? authorized.run(Navigate.make({ href: "/sessions", replace: true }))
 					: authorized
 			},
-			ChangedOperation: ($, { path, pending }) => {
+			ChangedOperation: ($, { path, pending, refresh }) => {
 				if (DashboardRoute.printPath($.model.route) !== path) {
 					return $.model
 				}
 				if (pending) {
-					return $.evolve({ operation: "pending" })
+					return $.evolve({
+						operation: "pending",
+						visit: refresh === true ? $.model.visit + 1 : $.model.visit,
+					})
 				}
 				return $.evolve({
 					operation: "checking",
@@ -446,8 +453,10 @@ export const Dashboard = Html.component({
 			}
 			const active = DashboardRoute.printPath(route)
 			const currentSection = sectionFor(active)?.href
-			const ChangedOperation = ({ pending }: { readonly pending: boolean }) =>
-				DashboardMessage.ChangedOperation({ path: active, pending })
+			const ChangedOperation = (operation: {
+				readonly pending: boolean
+				readonly refresh?: boolean
+			}) => DashboardMessage.ChangedOperation({ path: active, ...operation })
 			const nextTheme = theme === "dark" ? "light" : "dark"
 			const content = () => {
 				switch (route._tag) {
@@ -517,7 +526,7 @@ export const Dashboard = Html.component({
 						return EnvironmentDetail(h, { key: route.params.id, props: route.params, fallback })
 					case "NewEnvironment":
 						return NewEnvironment(h, {
-							props: {},
+							props: { signedOut: access === false },
 							onEmit: {
 								ChangedCreate: ChangedOperation,
 								Created: () => undefined,

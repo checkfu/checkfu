@@ -79,6 +79,7 @@ const Receipt = Schema.Struct({
 })
 const NewEnvironmentMessage = UiSchema.TaggedEnum({
 	ClickedEnvironments: {},
+	FocusedDraft: {},
 	Cancelled: {},
 	UseReceipt: {},
 	ChangedName: { name: Schema.String },
@@ -103,7 +104,7 @@ const NewEnvironmentMessage = UiSchema.TaggedEnum({
 const Events = UiSchema.TaggedEnum({
 	Created: { id: Schema.String },
 	Cancelled: {},
-	ChangedCreate: { pending: Schema.Boolean },
+	ChangedCreate: { pending: Schema.Boolean, refresh: Schema.optionalKey(Schema.Boolean) },
 })
 
 class CreateEnvironment extends Command.Service<CreateEnvironment>()(
@@ -177,7 +178,10 @@ const EnvironmentName = Html.ref("NewEnvironmentName", "input")
 
 export const NewEnvironment = Html.component({
 	name: "NewEnvironment",
-	props: Schema.Struct({ embedded: Schema.optionalKey(Schema.Boolean) }),
+	props: Schema.Struct({
+		embedded: Schema.optionalKey(Schema.Boolean),
+		signedOut: Schema.optionalKey(Schema.Boolean),
+	}),
 	events: Events,
 	model: Schema.Struct({
 		draft: Draft,
@@ -186,6 +190,7 @@ export const NewEnvironment = Html.component({
 		receipt: Schema.NullOr(Receipt),
 		error: Schema.NullOr(Schema.String),
 		requiresSignIn: Schema.Boolean,
+		draftOpen: Schema.Boolean,
 	}),
 	message: NewEnvironmentMessage,
 	restore: false,
@@ -204,6 +209,7 @@ export const NewEnvironment = Html.component({
 				receipt: null,
 				error: null,
 				requiresSignIn: false,
+				draftOpen: false,
 			}
 			return $.props.embedded === true
 				? $.set(initial).run(HtmlCommand.focus(EnvironmentName, () => Component.noop))
@@ -211,6 +217,10 @@ export const NewEnvironment = Html.component({
 		},
 		update: {
 			ClickedEnvironments: ($) => $.run(Navigate.make({ href: "/environments" })),
+			FocusedDraft: ($) =>
+				$.model.draftOpen
+					? $.model
+					: $.evolve({ draftOpen: true }).emit(Events.ChangedCreate({ pending: true })),
 			Cancelled: ($) => {
 				const { saving, receipt } = $.model
 				return saving || (receipt !== null && receipt.result !== "archived")
@@ -288,22 +298,21 @@ export const NewEnvironment = Html.component({
 					: done.emit(Events.Created({ id }))
 			},
 			AcceptedCreateEnvironment: ($, { receipt }) => $.evolve({ receipt, saving: false }),
-			FailedCreateEnvironment: ($, { message, previous }) => {
-				const failed = $.evolve({ previous, saving: false, error: message })
-				return previous === null ? failed.emit(Events.ChangedCreate({ pending: false })) : failed
-			},
+			FailedCreateEnvironment: ($, { message, previous }) =>
+				$.evolve({ previous, saving: false, error: message }),
 			LostSession: ($) => $.evolve({ saving: false, requiresSignIn: true }),
 			Authenticated: ($) => {
-				const { receipt, previous } = $.model
+				const { receipt } = $.model
 				if (receipt?.result === "signed-out") {
-					return $.evolve({ receipt: { ...receipt, result: "pending" } }).run(
-						CheckEnvironment.make({ id: receipt.id, requireActive: $.props.embedded === true }),
-					)
+					return $.evolve({ receipt: { ...receipt, result: "pending" } })
+						.emit(Events.ChangedCreate({ pending: true, refresh: true }))
+						.run(
+							CheckEnvironment.make({ id: receipt.id, requireActive: $.props.embedded === true }),
+						)
 				}
-				const resumed = $.evolve({ requiresSignIn: false }).run(
-					HtmlCommand.focus(EnvironmentName, () => Component.noop),
-				)
-				return previous === null ? resumed.emit(Events.ChangedCreate({ pending: false })) : resumed
+				return $.evolve({ requiresSignIn: false })
+					.emit(Events.ChangedCreate({ pending: true, refresh: true }))
+					.run(HtmlCommand.focus(EnvironmentName, () => Component.noop))
 			},
 			ClickedCheckReceipt: ($) =>
 				$.model.receipt === null
@@ -316,8 +325,12 @@ export const NewEnvironment = Html.component({
 						),
 			CheckedReceipt: ($, { receipt }) => $.evolve({ receipt }),
 		},
-		view: (h, { draft, receipt, saving, error, requiresSignIn }) => {
-			if (requiresSignIn || receipt?.result === "signed-out") {
+		view: (h, { draft, receipt, saving, error, requiresSignIn, draftOpen }) => {
+			if (
+				requiresSignIn ||
+				receipt?.result === "signed-out" ||
+				(receipt === null && draftOpen && h.props.signedOut === true)
+			) {
 				return SignIn(h, {
 					props: {
 						embedded: true,
@@ -384,6 +397,7 @@ export const NewEnvironment = Html.component({
 						}),
 				h.form
 					.attrs(sx(styles.form))
+					.on("focusin", NewEnvironmentMessage.FocusedDraft())
 					.on("submit", NewEnvironmentMessage.SubmittedEnvironment())
 					.children(
 						h.fieldset

@@ -96,6 +96,28 @@ it.skipIf(!required && !chrome)(
 								await fill("environment-description", draft.description)
 								const documentStart = await evaluate<number>("performance.timeOrigin")
 								await signOut()
+								await evaluate(`(() => {
+									for (const value of ["hidden", "visible"]) {
+										Object.defineProperty(document, "visibilityState", { configurable: true, value })
+										document.dispatchEvent(new Event("visibilitychange"))
+									}
+									Reflect.deleteProperty(document, "visibilityState")
+								})()`)
+								await until(
+									() =>
+										evaluate<boolean>(
+											'document.activeElement?.id === "environment-create-sign-in-key"',
+										),
+									"sign-in for the expired session on return to the draft",
+								)
+								expect(statuses).toEqual([])
+								expect(await evaluate<string>("location.pathname")).toBe("/environments/new")
+								await signIn()
+								await until(
+									() => evaluate<boolean>('document.activeElement?.id === "environment-name"'),
+									"focus back in the untouched draft after returning to the tab",
+								)
+								await signOut()
 								await click("Create environment")
 								await until(
 									() =>
