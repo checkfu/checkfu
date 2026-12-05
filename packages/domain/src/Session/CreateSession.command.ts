@@ -1,5 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
-import { AutomationId } from "@checkfu/sdk/Schemas"
+import { AutomationId } from "../Automation/Automation.id.ts"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { McpServerCredentialsText } from "../Mcp/McpServers.ts"

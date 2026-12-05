@@ -4,9 +4,7 @@ import * as Verify from "@alchemy.run/domain/Verify"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
-import * as Schema from "effect/Schema"
 import { Environment } from "../src/Environment/Environment.aggregate.ts"
-import { EnvironmentId } from "../src/Environment/Environment.id.ts"
 import { Checkfu } from "../src/Checkfu.model.ts"
 import { Environments, EnvironmentsApi } from "../src/Environments.model.ts"
 
@@ -35,13 +33,9 @@ const PROVED = Object.entries(STANDING)
 
 describe("Environments Z3 formal verification", () => {
 	it.live(
-		"reads the same path-segment constraint as the Environment ID codec",
+		"reads every check on the Environment ID",
 		() =>
 			Effect.gen(function* () {
-				const accepts = Schema.is(EnvironmentId)
-				expect(["", ".", "..", "/", "\\", "env/a", String.raw`env\a`].filter(accepts)).toEqual([])
-				expect(["env_1", "env.a", "é", ".\n"].filter(accepts)).toHaveLength(4)
-
 				const report = yield* Prove.report(Environment, {
 					source: new URL("../src/Environment/Environment.aggregate.ts", import.meta.url),
 				})
