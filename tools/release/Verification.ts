@@ -1620,7 +1620,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Jump from earlier Session history to the latest saved reply without submitting the draft",
 		surfaces: ["ui"],
 		boundary:
-			"In a narrow Chrome viewport with a long persisted transcript, keyboard activation focuses the latest reply above the sticky composer. The document and unfinished draft stay in place, and an independent SDK read confirms no user message was sent.",
+			"In a narrow Chrome viewport with a long persisted transcript, keyboard activation focuses the latest reply above the sticky composer. The document and unfinished draft stay in place, and an independent SDK read confirms no user message was sent. After archiving, the Conversation header still focuses the same reply.",
 		notApplicable: "The dashboard controls viewport position and keyboard focus",
 	},
 	{

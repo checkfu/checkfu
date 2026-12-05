@@ -451,6 +451,29 @@ it.skipIf(!required && !chrome)(
 							expect(
 								(await owner.sessions.events.list(session.id, { types: ["user.message"] })).data,
 							).toHaveLength(2)
+
+							await click("Close transcript search")
+							await click("Archive")
+							await click("Archive session")
+							await expect
+								.poll(async () => (await owner.sessions.retrieve(session.id)).archived_at)
+								.toEqual(expect.any(String))
+							await until(
+								() =>
+									evaluate<boolean>(`!document.querySelector('textarea[aria-label="Message"]') &&
+									document.querySelector('main header')?.innerText.includes('Archived') === true`),
+								"the archived transcript without a composer",
+							)
+							await click("Jump to latest")
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+									const reply = ${reply}
+									const end = reply?.getBoundingClientRect().bottom
+									return document.activeElement === reply && end > 0 && end <= innerHeight
+								})()`),
+								"the same saved reply focused from the archived Conversation header",
+							)
 						}),
 					)
 				})
