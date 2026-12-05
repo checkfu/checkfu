@@ -51,7 +51,9 @@ const styles = stylex.create({
 		gap: space.md,
 		minWidth: 0,
 		padding: space.md,
-		border: `1px solid ${color.border}`,
+		borderWidth: 1,
+		borderStyle: "solid",
+		borderColor: color.border,
 		borderRadius: radius.md,
 	},
 	conditions: {
@@ -60,6 +62,7 @@ const styles = stylex.create({
 		alignItems: "start",
 		gap: space.sm,
 	},
+	branchSelect: { width: "100%", maxWidth: "24rem" },
 	path: { flex: "1 1 10rem", minWidth: 0 },
 	source: { fontFamily: font.mono, minHeight: "8rem" },
 	detail: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" },
@@ -430,11 +433,12 @@ const triggerFieldPicker = (
 	fields: ReadonlyArray<string>,
 	busy: boolean,
 	pick: (reference: string) => Message,
+	selected = "",
 ) =>
 	Field(h, { id, label }, (attrs) => [
 		Select(h)
 			.attrs(attrs)
-			.value("")
+			.value(selected)
 			.disabled(busy || fields.length === 0)
 			.on("change", ({ value }) => (value === "" ? undefined : pick(`{{${value}}}`)))
 			.children(
@@ -599,10 +603,11 @@ function conditionComparison(
 			: triggerFieldPicker(
 					h,
 					`workflow-${id}-field`,
-					"Choose a trigger field to compare",
+					"Trigger field",
 					fields,
 					busy,
 					setValue,
+					fields.find((field) => comparison.value === `{{${field}}}`),
 				),
 		...comparisonFields(h, id, comparison, busy, update),
 	]
@@ -743,19 +748,25 @@ function conditionBranches(
 							repeats || node.cases.length === 1,
 						),
 					),
-					Field(h, { id: `workflow-${key}-match`, label: "Match" }, (attrs) => [
-						Select(h)
-							.attrs(attrs)
-							.value(mode)
-							.disabled(busy)
-							.on("change", ({ value }) =>
-								value === "all" || value === "any" ? setComparisons(comparisons, value) : undefined,
-							)
-							.children(
-								h.option.attr("value", "all").children("All comparisons"),
-								h.option.attr("value", "any").children("Any comparison"),
-							),
-					]),
+					Field(
+						h,
+						{ id: `workflow-${key}-match`, label: "Match", style: styles.branchSelect },
+						(attrs) => [
+							Select(h)
+								.attrs(attrs)
+								.value(mode)
+								.disabled(busy)
+								.on("change", ({ value }) =>
+									value === "all" || value === "any"
+										? setComparisons(comparisons, value)
+										: undefined,
+								)
+								.children(
+									h.option.attr("value", "all").children("All comparisons"),
+									h.option.attr("value", "any").children("Any comparison"),
+								),
+						],
+					),
 					comparisons.map((comparison, index) => {
 						const key = comparisonId(id, branch, index)
 						return h.div
@@ -797,16 +808,20 @@ function conditionBranches(
 							comparisons.length >= MAX_AUTOMATION_CONDITIONS,
 						),
 					),
-					workflowDestination(
-						h,
-						`${key}-target`,
-						"Go to",
-						entry.then,
-						repeats ? targets : nextTargets,
-						busy,
-						(then) => updateCase({ ...entry, then }),
-						repeats,
-					),
+					h.div
+						.attrs(sx(styles.branchSelect))
+						.children(
+							workflowDestination(
+								h,
+								`${key}-target`,
+								"Go to",
+								entry.then,
+								repeats ? targets : nextTargets,
+								busy,
+								(then) => updateCase({ ...entry, then }),
+								repeats,
+							),
+						),
 					repeats
 						? h.p
 								.attrs(sx(ui.hint))
@@ -834,16 +849,20 @@ function conditionBranches(
 				node.cases.length >= MAX_AUTOMATION_IF_CASES,
 			),
 		),
-		workflowDestination(
-			h,
-			`${id}-otherwise`,
-			"Otherwise",
-			node.else,
-			repeat?.exit === "else" ? targets : nextTargets,
-			busy,
-			(target) => update({ ...node, else: target }),
-			repeat?.exit === "else",
-		),
+		h.div
+			.attrs(sx(styles.branchSelect))
+			.children(
+				workflowDestination(
+					h,
+					`${id}-otherwise`,
+					"Otherwise",
+					node.else,
+					repeat?.exit === "else" ? targets : nextTargets,
+					busy,
+					(target) => update({ ...node, else: target }),
+					repeat?.exit === "else",
+				),
+			),
 	)
 }
 
