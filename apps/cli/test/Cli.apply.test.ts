@@ -341,12 +341,13 @@ describe("YAML projects", () => {
 		const shell = guide.match(/^```sh\n([\s\S]*?)^```$/mu)?.[1] ?? ""
 		const commands = [
 			...shell
-				.replace(/\\\n/gu, " ")
+				.replaceAll("\\\n", " ")
 				.trim()
 				.split(/\n\s*\n/u),
 			...Array.from(guide.matchAll(/`(checkfu [^`]+)`/gu), ([, command]) => command ?? ""),
 		]
 		expect(commands).toHaveLength(3)
+		const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))
 		const judged: Array<unknown> = []
 		const network: typeof fetch = async (input, init) => {
 			const { state } = (await new Request(input, init).json()) as { state: unknown }
@@ -365,7 +366,7 @@ describe("YAML projects", () => {
 					}).pipe(Effect.provideService(IsSupportedAgentModel, (id) => id === "fixture-model"))
 					const json = (result: CliRunResult) => {
 						expect(result.exitCode, result.stderr).toBe(0)
-						return JSON.parse(result.stdout)
+						return decodeJson(result.stdout)
 					}
 					const agent = json(
 						yield* cli.run(["agents", "create", "--name", "Reviewer", "--model", "fixture-model"]),
