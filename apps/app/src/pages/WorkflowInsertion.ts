@@ -52,7 +52,7 @@ const nextWorkflowStepId = (graph: Graph, kind: Node["type"]) => {
 	return `${kind}_${number}`
 }
 
-export const repointSimpleStep = (node: Node, previous: string, next: string): Node => {
+const repointSimpleStep = (node: Node, previous: string, next: string): Node => {
 	if (node.type === "if") {
 		return {
 			...node,
@@ -259,10 +259,10 @@ const replaceNamedExit = <
 >(
 	node: T,
 	exit: string,
-	target: string,
+	target: AutomationTarget,
 ): T => (node.then === undefined ? node : { ...node, then: { ...node.then, [exit]: target } })
 
-function replaceWorkflowExit(node: Node, exit: string, target: string): Node {
+export function replaceWorkflowExit(node: Node, exit: string, target: AutomationTarget): Node {
 	if (node.type === "if") {
 		return exit === "else"
 			? { ...node, else: target }
