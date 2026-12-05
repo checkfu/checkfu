@@ -855,6 +855,15 @@ it.skipIf(!required && !chrome)(
 							)
 							await fill("workflow-review-timeout", String(timeout))
 							await chooseField("workflow-review-approved", "done")
+							await click("Save workflow")
+							await see("agent: nothing leads to this node.")
+							expect(await client.automations.retrieve(review.id)).toMatchObject({
+								revision: review.revision,
+								nodes: review.nodes,
+							})
+							expect(
+								await evaluate<string>(`document.getElementById("workflow-review-message").value`),
+							).toBe(approvalMessage)
 							await chooseField("workflow-review-declined", "agent")
 							await chooseField("workflow-review-timed_out", "")
 							await click("Save workflow")
