@@ -6,9 +6,9 @@ import { tmpdir } from "node:os"
 import { SessionWorkspace } from "../src/Workspace/SessionWorkspace.do.ts"
 import { join } from "node:path"
 import * as Cloudflare from "@alchemy.run/cloudflare"
+import { runPiSessionTurn } from "@checkfu/harnesses/pi"
 import type { ProviderCredentialCheck } from "@checkfu/harnesses/providers"
 import { createProviderModels } from "@checkfu/harnesses/provider-runtime"
-import { runPiDurableTurn } from "@checkfu/harnesses/internal/Pi/PiDurableEngine"
 import type { HarnessTurnRequest } from "@checkfu/harnesses/session-protocol"
 import { describe, expect, it, vi } from "@effect/vitest"
 import * as Alchemy from "alchemy"
@@ -122,7 +122,7 @@ describe("PiProviderRuntime", () => {
 
 				expect(backend.hasApiKey("anthropic")).toBe(true)
 				expect(backend.hasApiKey("openai")).toBe(false)
-				const outcome = yield* runPiDurableTurn(backend, makeTurnRequest(1, "openai"))
+				const outcome = yield* runPiSessionTurn(makeTurnRequest(1, "openai"), backend)
 				expect(outcome).toEqual({
 					ok: false,
 					error: {

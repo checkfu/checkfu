@@ -102,7 +102,6 @@ import {
 import { SessionPreviewSource } from "../src/Http/SessionPreviewSource.ts"
 import { serializeSessionEvent } from "../src/Http/SessionsHandlers.ts"
 import type { DomainSessionEvent } from "../src/Http/SessionsHandlers.ts"
-import { makeTurnPreviews } from "@checkfu/harnesses/internal/Harness/TurnPreviews"
 import { conversationName } from "@checkfu/harnesses/session-protocol"
 import type { PreviewPacket } from "@checkfu/harnesses/session-protocol"
 import { HarnessLimits } from "../src/HarnessCall.ts"
@@ -125,6 +124,25 @@ const testNotice = (message: string) =>
 	new SessionErrorEvent({
 		error: { type: "test_notice", message, retry_status: { type: "retrying" } },
 	})
+
+const offerPreview = (
+	queue: Queue.Queue<PreviewPacket>,
+	request: PreviewPacket["request"],
+	id: string,
+	text: string,
+) =>
+	Queue.offerAll(queue, [
+		{ request, offset: 0, event: { type: "event_start", event: { type: "agent.message", id } } },
+		{
+			request,
+			offset: 1,
+			event: {
+				type: "event_delta",
+				event_id: id,
+				delta: { type: "content_delta", index: 0, content: { type: "text", text } },
+			},
+		},
+	])
 
 it(
 	"stores a session model spend limit with its admission, and changes it without starting a turn",
@@ -610,14 +628,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 								yield* Deferred.await(liveInterrupt).pipe(Effect.timeout("5 seconds"))
 							}
 						}
-						const producer = makeTurnPreviews(id, (packet) => {
-							expect(Queue.offerUnsafe(queue, packet)).toBe(true)
-						})
-						const stop = producer.start("resume", 1, segment, yield* Effect.abortSignal)
-						yield* Effect.addFinalizer(() => Effect.sync(stop))
-						const draft = producer.response("resume", 1000)
-						expect(draft).toBeDefined()
-						draft?.text(0, "Fresh preview")
+						yield* offerPreview(queue, { turn: 1, segment }, draftId, "Fresh preview")
 						const expectedPreview = deltas && !lookupFails && closed === undefined && !finalized
 						const settled = closed === undefined && !finalized ? [message, end(segment)] : [notice]
 						if (held && !expectedPreview) {
@@ -807,34 +818,23 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 								}),
 							),
 						)
-						const preview = (draft: string, turn: number, segment: number) =>
-							Queue.offerAll(queue, [
-								{
-									request: { turn, segment },
-									offset: 0,
-									event: { type: "event_start", event: { type: "agent.message", id: draft } },
-								},
-								{
-									request: { turn, segment },
-									offset: 1,
-									event: {
-										type: "event_delta",
-										event_id: draft,
-										delta: {
-											type: "content_delta",
-											index: 0,
-											content: { type: "text", text: draft },
-										},
-									},
-								},
-							])
-						yield* preview("draft-one", 1, 1)
+						yield* offerPreview(queue, { turn: 1, segment: 1 }, "draft-one", "draft-one")
 						if (!interrupted) {
 							yield* Effect.promise(() => firstDraft.promise).pipe(Effect.timeout("10 seconds"))
 						}
 						yield* Deferred.await(reattached).pipe(Effect.timeout("10 seconds"))
-						yield* preview("draft-continuation", 1, 2)
-						yield* preview("draft-next-turn", 2, 1)
+						yield* offerPreview(
+							queue,
+							{ turn: 1, segment: 2 },
+							"draft-continuation",
+							"draft-continuation",
+						)
+						yield* offerPreview(
+							queue,
+							{ turn: 2, segment: 1 },
+							"draft-next-turn",
+							"draft-next-turn",
+						)
 						yield* Deferred.await(arrived).pipe(Effect.timeout("10 seconds"))
 						const end = (turn: number, segment: number) =>
 							new SpanModelRequestEnd({
