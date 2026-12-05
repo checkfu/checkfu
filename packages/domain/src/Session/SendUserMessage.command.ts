@@ -6,12 +6,7 @@ import { SessionId } from "./Session.id.ts"
 import { SessionNotFound } from "./SessionNotFound.rejection.ts"
 import { SessionTerminated } from "./SessionTerminated.rejection.ts"
 import * as Schema from "effect/Schema"
-import {
-	MAX_MESSAGE_TEXT_LENGTH,
-	MessageText,
-	PositiveInt,
-	SessionEventFields,
-} from "./SessionTypes.ts"
+import { MAX_MESSAGE_TEXT_LENGTH, PositiveInt, SessionEventFields } from "./SessionTypes.ts"
 
 export const isMessageLength = (length: number): boolean =>
 	length >= 1 && length <= MAX_MESSAGE_TEXT_LENGTH
@@ -21,13 +16,10 @@ const MessageBlock = Schema.Struct({
 	text: Schema.String.check(Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH)),
 })
 
-export const UserMessageContent = Schema.Union([
-	Schema.Tuple([Schema.Struct({ ...MessageBlock.fields, text: MessageText })]),
-	Schema.Array(MessageBlock).check(
-		Schema.isMinLength(2),
-		Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH + 1),
-	),
-]).check(
+export const UserMessageContent = Schema.Array(MessageBlock).check(
+	Schema.isMinLength(1),
+	Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH + 1),
+
 	Schema.makeFilter(
 		(blocks) =>
 			isMessageLength(blocks.reduce((length, block) => length + block.text.length + 1, -1)),
