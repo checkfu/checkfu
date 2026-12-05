@@ -795,20 +795,93 @@ it.skipIf(!required && !chrome)(
 											content: [{ type: "text", text: "Review the request." }],
 										},
 									],
-									start: "review",
-									nodes: {
-										review: {
-											type: "approve",
-											message: "Approve the issue assignment",
-											timeout: 2 * DEFAULT_AUTOMATION_RUN_DEADLINE_SECONDS,
-											then: { approved: "done", declined: "agent", timed_out: null },
-										},
-										done: { type: "end", result: "Approved: {{trigger.body.subject}}" },
-										agent: { type: "agent" },
-									},
 								},
 								{ idempotencyKey: "automation-approval-inbox-browser" },
 							)
+
+							await send("Page.navigate", {
+								url: new URL(`/automations/${review.id}`, origin).href,
+							})
+							await click("Edit workflow")
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+									const recipe = [...document.querySelectorAll('[aria-labelledby="automation-workflow-heading"] summary')]
+										.find(item => item.textContent.trim() === 'Start with a recipe');
+									if (!recipe) return false;
+									if (!recipe.parentElement.open) recipe.click();
+									return recipe.parentElement.open;
+								})()`),
+								"the recipe gallery for a blank workflow",
+							)
+							await click("Require approval before running")
+							await until(
+								() =>
+									evaluate<boolean>(`document.activeElement?.matches('[aria-label="Selected workflow node"] h3') === true &&
+									document.activeElement.textContent.trim() === 'review'`),
+								"focus on the approval step after choosing the recipe",
+							)
+							const approvalMessage = "Approve the issue assignment"
+							const timeout = 3 * DEFAULT_AUTOMATION_RUN_DEADLINE_SECONDS
+							await fill("workflow-review-message", approvalMessage)
+							await fill("workflow-review-timeout", "0")
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+									const timeout = document.getElementById('workflow-review-timeout');
+									const save = [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Save workflow');
+									return timeout?.value === '0' && timeout?.getAttribute('aria-invalid') === 'true' && save?.disabled === true;
+								})()`),
+								"the invalid approval timeout stays visible and blocks saving",
+							)
+							expect((await client.automations.retrieve(review.id)).revision).toBe(review.revision)
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+									const ending = document.querySelector('[aria-label="Workflow map"] button[title="done"]');
+									if (!ending) return false;
+									ending.click();
+									return true;
+								})()`),
+								"selecting the end step in the branching map",
+							)
+							await fill("workflow-done-result", "Approved: {{trigger.body.subject}}")
+							await click("Open review")
+							await until(
+								() =>
+									evaluate<boolean>(`document.activeElement?.id === 'workflow-review-timeout' &&
+									document.activeElement.value === '0'`),
+								"focus returns to the unsaved invalid timeout",
+							)
+							await fill("workflow-review-timeout", String(timeout))
+							await chooseField("workflow-review-approved", "done")
+							await click("Save workflow")
+							await see("agent: nothing leads to this node.")
+							expect(await client.automations.retrieve(review.id)).toMatchObject({
+								revision: review.revision,
+								nodes: review.nodes,
+							})
+							expect(
+								await evaluate<string>(`document.getElementById("workflow-review-message").value`),
+							).toBe(approvalMessage)
+							await chooseField("workflow-review-declined", "agent")
+							await chooseField("workflow-review-timed_out", "")
+							await click("Save workflow")
+							const reviewed = await until(async () => {
+								const saved = await client.automations.retrieve(review.id)
+								return saved.revision > review.revision ? saved : undefined
+							}, "the edited approval definition")
+							expect(reviewed.revision).toBe(review.revision + 1)
+							expect(reviewed.nodes).toEqual({
+								...review.nodes,
+								done: { type: "end", result: "Approved: {{trigger.body.subject}}" },
+								review: {
+									type: "approve",
+									message: approvalMessage,
+									timeout,
+									then: { approved: "done", declined: "agent", timed_out: null },
+								},
+							})
 							const requestedAt = Date.now()
 							const waiting = await client.automations.runWithInput(review.id, {
 								input: { subject: "Issue assignment" },
@@ -967,6 +1040,35 @@ it.skipIf(!required && !chrome)(
 							})
 							expect((await client.automationRuns.retrieve(replay.id)).result).toBe(
 								"Approved: Issue assignment",
+							)
+
+							const toDecline = await client.automations.runWithInput(review.id, {
+								input: { subject: "Follow-up assignment" },
+							})
+							await send("Page.navigate", { url: new URL("/automations/approvals", origin).href })
+							await see(approvalMessage)
+							await click("Decline")
+							const declined = await until(async () => {
+								const saved = await client.automationRuns.retrieve(toDecline.id)
+								return saved.session_id === null ? undefined : saved
+							}, "the declined run starts the other branch's Agent Session")
+							expect(declined.steps).toEqual(
+								expect.arrayContaining([
+									expect.objectContaining({ node: "review", exit: "declined" }),
+									expect.objectContaining({ node: "agent", type: "agent" }),
+								]),
+							)
+							assert.ok(declined.session_id)
+							const declinedSession = await client.sessions.retrieve(declined.session_id)
+							expect(declinedSession.automation_run?.run_id).toBe(toDecline.id)
+							await until(
+								async () =>
+									(await client.sessions.events.list(declinedSession.id)).data.some(
+										(event) =>
+											event.type === "agent.message" &&
+											event.content.some(({ text }) => text.includes("Review the request.")),
+									),
+								"the declined path commits its own Agent reply",
 							)
 							const parent = await client.automations.create(
 								{
