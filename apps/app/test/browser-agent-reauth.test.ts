@@ -185,12 +185,10 @@ it.skipIf(!required && !chrome)(
 								expect(await evaluate<string>("location.pathname")).toBe(agentPath)
 								expect(editWrites).toEqual([])
 								const otherDescription = "Instructions maintained by the reading room team."
-								await owner.waitForPending(
-									await owner.agents.update(saved.id, {
-										version: 1,
-										description: otherDescription,
-									}),
-								)
+								await owner.agents.update(saved.id, {
+									version: 1,
+									description: otherDescription,
+								})
 								holdAgentRead = `/v1${agentPath}`
 								await fill("#agent-edit-sign-in-key", TEST_API_KEY)
 								await click("Sign in")

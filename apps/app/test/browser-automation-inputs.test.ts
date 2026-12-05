@@ -26,15 +26,12 @@ it.skipIf(!required && !chrome)(
 						fetch: apiFetch,
 					})
 					try {
-						const agent = await owner.waitForPending(
-							await owner.agents.create({ name: "Reading assistant", model: "gpt-4o-mini" }),
-						)
-						const environment = await owner.waitForPending(
-							await owner.environments.create({ name: "Reading room" }),
-						)
-						const store = await owner.waitForPending(
-							await owner.memoryStores.create({ name: "Reading group notes" }),
-						)
+						const agent = await owner.agents.create({
+							name: "Reading assistant",
+							model: "gpt-4o-mini",
+						})
+						const environment = await owner.environments.create({ name: "Reading room" })
+						const store = await owner.memoryStores.create({ name: "Reading group notes" })
 						const bytes = new TextEncoder().encode("Field notes.")
 						const upload = await apiFetch("https://api.test/v1/files?filename=field-notes.txt", {
 							method: "POST",
@@ -47,51 +44,43 @@ it.skipIf(!required && !chrome)(
 						})
 						expect(upload.status).toBe(201)
 						const file = decodeUploaded(await upload.json())
-						const artifact = await owner.waitForPending(
-							await owner.artifacts.create({
-								name: "Reading archive",
-								files: [{ path: "notes.md", content: "The first version." }],
-							}),
-						)
-						await owner.waitForPending(
-							await owner.artifacts.versions.create(artifact.id, {
-								version: 1,
-								files: [{ path: "notes.md", content: "The current version." }],
-							}),
-						)
-						const skill = await owner.waitForPending(
-							await owner.artifacts.create({
-								name: "Review instructions",
-								files: [
+						const artifact = await owner.artifacts.create({
+							name: "Reading archive",
+							files: [{ path: "notes.md", content: "The first version." }],
+						})
+						await owner.artifacts.versions.create(artifact.id, {
+							version: 1,
+							files: [{ path: "notes.md", content: "The current version." }],
+						})
+						const skill = await owner.artifacts.create({
+							name: "Review instructions",
+							files: [
+								{
+									path: "SKILL.md",
+									content:
+										"---\nname: reading-review\ndescription: Review a reading list.\n---\nCheck the saved titles.\n",
+								},
+							],
+						})
+						const automation = await owner.automations.create(
+							{
+								name: "Review the reading list",
+								agent: agent.id,
+								environment_id: environment.id,
+								initial_events: [
 									{
-										path: "SKILL.md",
-										content:
-											"---\nname: reading-review\ndescription: Review a reading list.\n---\nCheck the saved titles.\n",
+										type: "user.message",
+										content: [{ type: "text", text: "Review the reading list." }],
 									},
 								],
-							}),
-						)
-						const automation = await owner.waitForPending(
-							await owner.automations.create(
-								{
-									name: "Review the reading list",
-									agent: agent.id,
-									environment_id: environment.id,
-									initial_events: [
-										{
-											type: "user.message",
-											content: [{ type: "text", text: "Review the reading list." }],
-										},
-									],
-									resources: [
-										{ type: "memory_store", memory_store_id: store.id, access: "read_only" },
-										{ type: "file", file_id: file.id },
-										{ type: "artifact", artifact_id: artifact.id, version: 1 },
-										{ type: "skill", artifact_id: skill.id, version: 1 },
-									],
-								},
-								{ idempotencyKey: "automation-inputs-review" },
-							),
+								resources: [
+									{ type: "memory_store", memory_store_id: store.id, access: "read_only" },
+									{ type: "file", file_id: file.id },
+									{ type: "artifact", artifact_id: artifact.id, version: 1 },
+									{ type: "skill", artifact_id: skill.id, version: 1 },
+								],
+							},
+							{ idempotencyKey: "automation-inputs-review" },
 						)
 						const memoryPath = `/memory-stores/${store.id}`
 						const filePath = `/files?file=${file.id}`
@@ -201,7 +190,7 @@ it.skipIf(!required && !chrome)(
 								expect(await openInputs()).toBe(true)
 								await openLink(memoryPath)
 								await onPage(store.name)
-								await owner.waitForPending(await owner.memoryStores.archive(store.id))
+								await owner.memoryStores.archive(store.id)
 								await evaluate("history.back()")
 								await onPage(automation.name)
 								expect(await openInputs()).toBe(true)

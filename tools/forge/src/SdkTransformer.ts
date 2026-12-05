@@ -134,13 +134,12 @@ const generateOperationBindingsFile = (
 		out("readonly requiresIdempotencyKey: boolean")
 		out("readonly hasBody: boolean")
 		out("readonly bodyRequired: boolean")
-		out("readonly supportsPending: boolean")
 		out("readonly noContent?: true")
 	})
 	out("}")
 	out()
 	out(
-		'type FetchOperationBinding = Omit<SdkOperationBinding, "apiGroup" | "apiEndpoint" | "member" | "cliCommand" | "retrySafety" | "supportsPending">',
+		'type FetchOperationBinding = Omit<SdkOperationBinding, "apiGroup" | "apiEndpoint" | "member" | "cliCommand" | "retrySafety">',
 	)
 	out()
 	// Keep request metadata shared so the browser can omit CLI and retry metadata.
@@ -187,7 +186,6 @@ const generateOperationBindingsFile = (
 				out(`member: SDK_FETCH_BINDINGS[${index}].operationId,`)
 				out("cliCommand: ", JSON.stringify(op.cliCommand), ",")
 				out("retrySafety: ", JSON.stringify(op.retrySafety), ",")
-				out("supportsPending: ", op.supportsPending, ",")
 			})
 			out("},")
 		}
@@ -250,11 +248,9 @@ const generateResourcesFile = (
 	const CheckfuApi = module("../Api.ts").ident("CheckfuApi")
 	const forbidIdempotencyKey = runtimeMod.ident("forbidIdempotencyKey")
 	const snapshotRequestOptions = runtimeMod.ident("snapshotRequestOptions")
-	const pendingUpdateReadiness = runtimeMod.ident("pendingUpdateReadiness")
 	const resolveCallIdempotencyKey = runtimeMod.ident("resolveCallIdempotencyKey")
 	const resolveRequiredIdempotencyKey = runtimeMod.ident("resolveRequiredIdempotencyKey")
 	const unwrapResponse = runtimeMod.ident("unwrapResponse")
-	const withPendingReadiness = runtimeMod.ident("withPendingReadiness")
 	const withResolvedIdempotencyKey = runtimeMod.ident("withResolvedIdempotencyKey")
 
 	const APIPromise = promiseRuntimeMod.ident("APIPromise").ty()
@@ -696,7 +692,7 @@ const generateResourcesFile = (
 			if (!op.supportsIdempotencyKey) {
 				out("options = ", snapshotRequestOptions, "(options)")
 			}
-			const emitRawInvoke = (): void => {
+			const emitInvoke = (): void => {
 				const safetyExpr =
 					op.retrySafety === "idempotency-key-gated"
 						? 'key !== undefined ? "idempotent" : "pre-commit-only"'
@@ -801,33 +797,6 @@ const generateResourcesFile = (
 						),
 					)
 				}
-				out(")")
-			}
-
-			const emitInvoke = (): void => {
-				if (
-					!op.supportsPending ||
-					op.operationId === "agents.update" ||
-					op.operationId === "automations.update"
-				) {
-					emitRawInvoke()
-					return
-				}
-				const bVar = hasBodyAndQuery ? "body" : "params"
-				out(withPendingReadiness, "(")
-				out.indent(() => {
-					emitRawInvoke()
-					out(",")
-					if (op.methodName === "create") {
-						out('{ kind: "create" },')
-					} else if (op.methodName === "archive") {
-						out('{ kind: "archive" },')
-					} else if (op.methodName === "update" && op.hasBody) {
-						out(pendingUpdateReadiness, "(", bVar, ", ", JSON.stringify(op.operationId), "),")
-					} else {
-						out('{ kind: "requires-until", operation: ', JSON.stringify(op.operationId), " },")
-					}
-				})
 				out(")")
 			}
 

@@ -12,15 +12,14 @@ import Checkfu from "@checkfu/sdk"
 
 const client = new Checkfu()
 
-const store = await client.waitForPending(
-	await client.memoryStores.create({ name: "User Preferences", description: "One file per user." }),
-)
-const memory = await client.waitForPending(
-	await client.memoryStores.memories.create(store.id, {
-		path: "/users/ada.md",
-		content: "Prefers short answers.\n",
-	}),
-)
+const store = await client.memoryStores.create({
+	name: "User Preferences",
+	description: "One file per user.",
+})
+const memory = await client.memoryStores.memories.create(store.id, {
+	path: "/users/ada.md",
+	content: "Prefers short answers.\n",
+})
 ```
 
 ```sh CLI

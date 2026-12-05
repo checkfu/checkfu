@@ -9,7 +9,7 @@ import { hashOf, pendingDefinition } from "./Plan.ts"
 import type { PlanRow, ProjectPlan } from "./Plan.ts"
 import {
 	archiveResource,
-	awaitResource,
+	confirmResource,
 	confirmCreateReplay,
 	createResource,
 	fingerprint,
@@ -131,7 +131,7 @@ export const executePlan = (
 				)
 			}
 			const updated = yield* updateResource(api, desired, latest)
-			return yield* awaitResource(api, updated, matches)
+			return yield* confirmResource(updated, matches)
 		})
 
 		const remaining = new Set(plan.removed)
@@ -142,7 +142,7 @@ export const executePlan = (
 					const latest = yield* verifyUnchanged(row.file, remote)
 					if (latest !== null) {
 						const result = yield* archiveResource(api, latest)
-						yield* awaitResource(api, result, (resource) => resource.archived_at !== null)
+						yield* confirmResource(result, (resource) => resource.archived_at !== null)
 					}
 				}
 				delete resources[row.file]
@@ -267,7 +267,7 @@ export const executePlan = (
 				const matches = matchesDefinition(requestBody)
 				confirmed =
 					pending === undefined
-						? yield* awaitResource(api, created, matches)
+						? yield* confirmResource(created, matches)
 						: yield* confirmCreateReplay(api, requestBody.kind, created.id, matches)
 				confirmed = yield* reconcile(file, desired, confirmed)
 			} else {

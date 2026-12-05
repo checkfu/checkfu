@@ -21,33 +21,29 @@ const page = (text: string) =>
 	`<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="style.css"><h1>Launch notes</h1><p>${text}</p>`
 
 // 1. Create the Artifact. This is version 1.
-const artifact = await client.waitForPending(
-	await client.artifacts.create(
-		{
-			name: "Launch notes",
-			files: [
-				{ path: "index.html", content: page("Uploads are faster.") },
-				{
-					path: "style.css",
-					content: "body { font-family: system-ui; max-width: 40rem; margin: 3rem auto }",
-				},
-			],
-		},
-		{ idempotencyKey: crypto.randomUUID() },
-	),
+const artifact = await client.artifacts.create(
+	{
+		name: "Launch notes",
+		files: [
+			{ path: "index.html", content: page("Uploads are faster.") },
+			{
+				path: "style.css",
+				content: "body { font-family: system-ui; max-width: 40rem; margin: 3rem auto }",
+			},
+		],
+	},
+	{ idempotencyKey: crypto.randomUUID() },
 )
 
 // 2. Add version 2. Keep style.css by its hash instead of sending it again.
 const style = artifact.files.find((file) => file.path === "style.css")!
-const v2 = await client.waitForPending(
-	await client.artifacts.versions.create(artifact.id, {
-		version: artifact.version,
-		files: [
-			{ path: "index.html", content: page("Uploads are faster, and dashboards are new.") },
-			{ path: "style.css", sha256: style.sha256 },
-		],
-	}),
-)
+const v2 = await client.artifacts.versions.create(artifact.id, {
+	version: artifact.version,
+	files: [
+		{ path: "index.html", content: page("Uploads are faster, and dashboards are new.") },
+		{ path: "style.css", sha256: style.sha256 },
+	],
+})
 
 // 3. Share version 2 for one hour.
 const link = await client.artifacts.versions.link(artifact.id, v2.version, { expires_in: 3600 })
@@ -85,24 +81,20 @@ import Checkfu, { ArtifactId } from "@checkfu/sdk"
 const client = new Checkfu()
 const dir = "checkfu/packages/domain/src/Artifact/types/dashboard"
 
-const type = await client.waitForPending(
-	await client.artifacts.create({
-		name: "dashboard",
-		files: await Promise.all(
-			["index.html", "artifact.json", "README.md"].map(async (path) => ({
-				path,
-				content: await readFile(`${dir}/${path}`, "utf8"),
-			})),
-		),
-	}),
-)
+const type = await client.artifacts.create({
+	name: "dashboard",
+	files: await Promise.all(
+		["index.html", "artifact.json", "README.md"].map(async (path) => ({
+			path,
+			content: await readFile(`${dir}/${path}`, "utf8"),
+		})),
+	),
+})
 
-const dashboard = await client.waitForPending(
-	await client.artifacts.create({
-		name: "Weekly numbers",
-		made_from: { artifact_id: ArtifactId.make(type.id), version: type.version },
-	}),
-)
+const dashboard = await client.artifacts.create({
+	name: "Weekly numbers",
+	made_from: { artifact_id: ArtifactId.make(type.id), version: type.version },
+})
 
 await client.artifacts.data.put(dashboard.id, "numbers", "title", { data: "Weekly numbers" })
 await client.artifacts.data.put(dashboard.id, "numbers", "revenue", {

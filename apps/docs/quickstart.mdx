@@ -92,15 +92,9 @@ You need Node.js 22 or later, a Cloudflare account on Workers Paid with R2 enabl
 
     const client = new Checkfu(await readConnection())
 
-    const agent = await client.waitForPending(
-      await client.agents.create({ name: "Assistant", model: process.env.CHECKFU_MODEL_ID! }),
-    )
-    const environment = await client.waitForPending(
-      await client.environments.create({ name: "default" }),
-    )
-    const session = await client.waitForPending(
-      await client.sessions.create({ agent: agent.id, environment_id: environment.id }),
-    )
+    const agent = await client.agents.create({ name: "Assistant", model: process.env.CHECKFU_MODEL_ID! })
+    const environment = await client.environments.create({ name: "default" })
+    const session = await client.sessions.create({ agent: agent.id, environment_id: environment.id })
 
     await client.sessions.events.send(session.id, {
       events: [{ type: "user.message", content: [{ type: "text", text: "Write a short status report." }] }],
@@ -119,8 +113,6 @@ You need Node.js 22 or later, a Cloudflare account on Workers Paid with R2 enabl
     ```
 
     If a turn requests tool answers, submit them from your application or the dashboard, then resume the stream after the reported sequence. See [Tools](/concepts/tools) and [Resume a stream](/guides/resume-a-stream).
-
-    Writes can return HTTP `202` before the read view catches up; `waitForPending` returns settled resources immediately and polls [pending receipts](/reference/http-api#pending-receipts) until they are ready.
 
   </Step>
 </Steps>

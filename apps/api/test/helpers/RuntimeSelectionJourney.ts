@@ -28,16 +28,12 @@ export const runtimeSelectionJourney = async (
 	expect(new Set([alternateRuntime, ...remainingRuntimes].map(({ harness }) => harness))).toEqual(
 		new Set(AGENT_HARNESSES),
 	)
-	const agent = await owner.waitForPending(
-		await owner.agents.create({
-			...originalRuntime,
-			name: "Reading list helper",
-			replies_only: true,
-		}),
-	)
-	const environment = await owner.waitForPending(
-		await owner.environments.create({ name: "Reading list workspace" }),
-	)
+	const agent = await owner.agents.create({
+		...originalRuntime,
+		name: "Reading list helper",
+		replies_only: true,
+	})
+	const environment = await owner.environments.create({ name: "Reading list workspace" })
 	// The in-process transport has no HTTP socket to attach a body length.
 	const uploaded = await (connection.fetch ?? fetch)(
 		new Request(connection.baseUrl + "/v1/files?filename=reading.txt", {
@@ -51,13 +47,11 @@ export const runtimeSelectionJourney = async (
 	)
 	expect(uploaded.status).toBe(201)
 	const file = Schema.decodeUnknownSync(Schema.Struct({ id: FileId }))(await uploaded.json())
-	const session = await owner.waitForPending(
-		await owner.sessions.create({
-			agent: { type: "agent", id: agent.id, version: agent.version },
-			environment_id: environment.id,
-			resources: [{ type: "file", file_id: file.id, mount_path: "reading.txt" }],
-		}),
-	)
+	const session = await owner.sessions.create({
+		agent: { type: "agent", id: agent.id, version: agent.version },
+		environment_id: environment.id,
+		resources: [{ type: "file", file_id: file.id, mount_path: "reading.txt" }],
+	})
 	expect(session.resources).toMatchObject([{ type: "file", file_id: file.id }])
 	const readMessages = async () => (await owner.sessions.events.list(session.id, messages)).data
 	await owner.sessions.events.send(session.id, {
@@ -74,13 +68,11 @@ export const runtimeSelectionJourney = async (
 		.toEqual({ status: "idle", turn: 1, messages: 2 })
 	const transcript = await readMessages()
 	expect(transcript.map(({ type }) => type)).toEqual(["user.message", "agent.message"])
-	const revised = await owner.waitForPending(
-		await owner.agents.update(agent.id, {
-			version: agent.version,
-			system: "Use the new instructions in future Sessions.",
-			replies_only: false,
-		}),
-	)
+	const revised = await owner.agents.update(agent.id, {
+		version: agent.version,
+		system: "Use the new instructions in future Sessions.",
+		replies_only: false,
+	})
 	expect(revised.version).toBe(agent.version + 1)
 	expect(revised.replies_only).toBe(false)
 

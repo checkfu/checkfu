@@ -27,7 +27,11 @@ import { CredentialArchivedError } from "@checkfu/domain/Vault/CredentialArchive
 import { CredentialSecrets } from "@checkfu/domain/Vault/CredentialSecrets.external"
 import { CredentialView } from "@checkfu/domain/Vault/CredentialView.view"
 import type { CredentialViewSnapshot } from "@checkfu/domain/Vault/CredentialView.view"
-import { decodeCredentialAuth, encodeCredentialAuth } from "@checkfu/domain/Vault/VaultTypes"
+import {
+	CredentialAuthText,
+	decodeCredentialAuth,
+	encodeCredentialAuth,
+} from "@checkfu/domain/Vault/VaultTypes"
 import { DeleteCredential } from "@checkfu/domain/Vault/DeleteCredential.command"
 import { DeleteCredentialDecision } from "@checkfu/domain/Vault/DeleteCredential.decision"
 import { DeleteVault } from "@checkfu/domain/Vault/DeleteVault.command"
@@ -65,8 +69,9 @@ import {
 	commitForStream,
 	createIdentity,
 	handled,
-	isPending,
-	orPending,
+	orCommitted,
+	recordedAt,
+	retryAfterCommit,
 	present,
 	reject,
 	sha256Json,
@@ -244,23 +249,70 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 					: yield* exposed(projected)
 			})
 
+		const committedVault = (id: VaultId) =>
+			Effect.gen(function* () {
+				const state = yield* requireVault(id)
+				if (state.created_at === 0) {
+					return yield* retryAfterCommit(`Vault ${id} is not readable yet.`)
+				}
+				return {
+					id,
+					type: "vault" as const,
+					display_name: state.display_name,
+					metadata: state.metadata,
+					custody: { storing: state.storing, held: state.held, erasing: state.erasing },
+					created_at: recordedAt(state.created_at),
+					updated_at: recordedAt(state.updated_at),
+					archived_at: state.archived_at === null ? null : recordedAt(state.archived_at),
+				} satisfies VaultSnapshot
+			})
+
+		const committedCredential = (vaultId: VaultId, id: CredentialId, displayName?: string | null) =>
+			Effect.gen(function* () {
+				const state = yield* requireCredential(vaultId, id)
+				const notReadable = retryAfterCommit(`Credential ${id} is not readable yet.`)
+				if (state.created_at === 0 || state.custody === "") {
+					return yield* notReadable
+				}
+				const named =
+					displayName === undefined
+						? Option.getOrNull(yield* credentialViews.get(Credential.ref(id)))
+						: { display_name: displayName }
+				if (named === null) {
+					return yield* notReadable
+				}
+				return {
+					id,
+					type: "vault_credential" as const,
+					vault_id: vaultId,
+					auth: CredentialAuthText.make(state.auth),
+					display_name: named.display_name,
+					custody: state.custody,
+					metadata: state.metadata,
+					created_at: recordedAt(state.created_at),
+					updated_at: recordedAt(state.updated_at),
+					archived_at: state.archived_at === null ? null : recordedAt(state.archived_at),
+				} satisfies CredentialViewSnapshot
+			})
+
 		const vaultAfter = (
 			id: VaultId,
 			receipt: { readonly stream: string; readonly version: number },
-		) => vaultViews.get(Vault.ref(id), { atLeast: receipt }).pipe(orPending(id, "vault"))
+		) =>
+			vaultViews
+				.get(Vault.ref(id), { atLeast: receipt })
+				.pipe(orCommitted(Effect.asSome(committedVault(id))))
 
 		const credentialAfter = (
 			vaultId: VaultId,
 			id: CredentialId,
 			commits: ReadonlyArray<{ readonly stream: string; readonly version: number }>,
+			displayName?: string | null,
 		) => {
 			const commit = commitForStream(commits, `Credential/${id}`)
 			return credentialViews
 				.get(Credential.ref(id), commit === undefined ? {} : { atLeast: commit })
-				.pipe(
-					orPending(id, "vault_credential"),
-					Effect.map((read) => (isPending(read) ? { ...read, vault_id: vaultId } : read)),
-				)
+				.pipe(orCommitted(Effect.asSome(committedCredential(vaultId, id, displayName))))
 		}
 
 		const revoked = (vaultId: VaultId, id: CredentialId) =>
@@ -296,12 +348,6 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 
 		const erasedCredential = (vaultId: VaultId, id: CredentialId, confirmed: boolean) =>
 			Effect.gen(function* () {
-				const pending = {
-					id,
-					type: "vault_credential" as const,
-					vault_id: vaultId,
-					pending: true as const,
-				}
 				const projected = confirmed
 					? yield* credentialViews
 							.waitFor(
@@ -324,7 +370,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 					parent.status === "deleted",
 				].some(Boolean)
 					? yield* reject(404, `Credential ${id} not found.`)
-					: pending
+					: yield* exposed(yield* committedCredential(vaultId, id))
 			})
 
 		const stored = (vault_id: VaultId, credential_id: CredentialId) =>
@@ -361,9 +407,6 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 						)
 						.pipe(Effect.catchTag("VaultAlreadyExists", () => reusedKey))
 					const result = yield* vaultAfter(id, receipt)
-					if (isPending(result)) {
-						return result
-					}
 					return vaultResource(
 						yield* present(result, 404, `Vault ${id} was deleted after creation committed.`),
 					)
@@ -413,9 +456,6 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 						}),
 					)
 					const result = yield* vaultAfter(id, receipt)
-					if (isPending(result)) {
-						return result
-					}
 					return vaultResource(yield* present(result, 404, `Vault ${id} not found.`))
 				}).pipe(handled),
 			)
@@ -423,14 +463,8 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 				Effect.gen(function* () {
 					const id = params.vault_id
 					yield* vaults.send(new DeleteVault({ vault_id: id }))
-					const confirmed = yield* sealed(id)
-					const { storing, held, erasing } = yield* vaults.get(id)
-					return {
-						id,
-						type: "vault_deleted" as const,
-						secrets: confirmed ? ("erased" as const) : ("erasing" as const),
-						custody: { storing, held, erasing },
-					}
+					yield* sealed(id)
+					return { id, type: "vault_deleted" as const }
 				}).pipe(handled),
 			)
 			.handle("archive", ({ params, query }) =>
@@ -445,20 +479,13 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 								: { expected_configuration_version: expected.configuration_version }),
 						}),
 					)
-					if (!(yield* sealed(id))) {
-						return { id, type: "vault" as const, pending: true as const }
-					}
+					yield* sealed(id)
 					if (receipt.events.length === 0) {
 						yield* requireVault(id)
 						const projected = Option.getOrNull(yield* vaultViews.get(Vault.ref(id)))
-						return projected?.archived_at
-							? vaultResource(projected)
-							: { id, type: "vault" as const, pending: true as const }
+						return vaultResource(projected?.archived_at ? projected : yield* committedVault(id))
 					}
 					const result = yield* vaultAfter(id, receipt)
-					if (isPending(result)) {
-						return result
-					}
 					return vaultResource(yield* present(result, 404, `Vault ${id} not found.`))
 				}).pipe(handled),
 			)
@@ -542,10 +569,8 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 						params.vault_id,
 						id,
 						latest(receipt.commits, confirmed.commits),
+						display_name,
 					)
-					if (isPending(result)) {
-						return result
-					}
 					const snapshot = yield* present(
 						result,
 						404,
@@ -657,10 +682,12 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 							},
 						}),
 					)
-					const result = yield* credentialAfter(vault_id, id, latest(earlier, receipt.commits))
-					if (isPending(result)) {
-						return result
-					}
+					const result = yield* credentialAfter(
+						vault_id,
+						id,
+						latest(earlier, receipt.commits),
+						payload.display_name,
+					)
 					const snapshot = yield* present(result, 404, `Credential ${id} not found.`)
 					return yield* renderCredential(yield* exposed(snapshot), format)
 				}).pipe(handledCredential),
@@ -680,12 +707,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 						Effect.asVoid,
 						bestEffortAfterCommit,
 					)
-					const { custody } = yield* credentials.get(id)
-					return {
-						id,
-						type: "vault_credential_deleted" as const,
-						custody: custody === "erased" ? ("erased" as const) : ("erasing" as const),
-					}
+					return { id, type: "vault_credential_deleted" as const }
 				}).pipe(handled),
 			)
 			.handle("archiveCredential", ({ params, headers }) =>
@@ -705,7 +727,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 					)
 					const confirmed = yield* revoked(params.vault_id, id)
 					const result = yield* erasedCredential(params.vault_id, id, confirmed)
-					return isPending(result) ? result : yield* renderCredential(result, format)
+					return yield* renderCredential(result, format)
 				}).pipe(handledCredential),
 			)
 	}),

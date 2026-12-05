@@ -905,31 +905,6 @@
 							}
 						}
 					},
-					"202": {
-						"description": "Success",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"id": {
-											"type": "string"
-										},
-										"type": {
-											"type": "string",
-											"enum": ["agent"]
-										},
-										"pending": {
-											"type": "boolean",
-											"enum": [true]
-										}
-									},
-									"required": ["id", "type", "pending"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
 					"400": {
 						"description": "Error",
 						"content": {
@@ -4502,37 +4477,6 @@
 							}
 						}
 					},
-					"202": {
-						"description": "Success",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"id": {
-											"type": "string"
-										},
-										"type": {
-											"type": "string",
-											"enum": ["agent"]
-										},
-										"pending": {
-											"type": "boolean",
-											"enum": [true]
-										},
-										"version": {
-											"type": "integer",
-											"minimum": 1,
-											"maximum": 9007199254740991,
-											"description": "The agent version resulting from the update"
-										}
-									},
-									"required": ["id", "type", "pending", "version"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
 					"400": {
 						"description": "Error",
 						"content": {
@@ -7195,31 +7139,6 @@
 										"updated_at",
 										"archived_at"
 									],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
-					"202": {
-						"description": "Success",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"id": {
-											"type": "string"
-										},
-										"type": {
-											"type": "string",
-											"enum": ["agent"]
-										},
-										"pending": {
-											"type": "boolean",
-											"enum": [true]
-										}
-									},
-									"required": ["id", "type", "pending"],
 									"additionalProperties": false
 								}
 							}
@@ -12714,31 +12633,6 @@
 							}
 						}
 					},
-					"202": {
-						"description": "Success",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"id": {
-											"type": "string"
-										},
-										"type": {
-											"type": "string",
-											"enum": ["environment"]
-										},
-										"pending": {
-											"type": "boolean",
-											"enum": [true]
-										}
-									},
-									"required": ["id", "type", "pending"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
 					"400": {
 						"description": "Error",
 						"content": {
@@ -14744,31 +14638,6 @@
 							}
 						}
 					},
-					"202": {
-						"description": "Success",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"id": {
-											"type": "string"
-										},
-										"type": {
-											"type": "string",
-											"enum": ["environment"]
-										},
-										"pending": {
-											"type": "boolean",
-											"enum": [true]
-										}
-									},
-									"required": ["id", "type", "pending"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
 					"400": {
 						"description": "Error",
 						"content": {
@@ -15991,31 +15860,6 @@
 										"updated_at",
 										"archived_at"
 									],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
-					"202": {
-						"description": "Success",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"id": {
-											"type": "string"
-										},
-										"type": {
-											"type": "string",
-											"enum": ["environment"]
-										},
-										"pending": {
-											"type": "boolean",
-											"enum": [true]
-										}
-									},
-									"required": ["id", "type", "pending"],
 									"additionalProperties": false
 								}
 							}
@@ -17461,31 +17305,6 @@
 										"agent",
 										"resources"
 									],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
-					"202": {
-						"description": "Success",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"id": {
-											"type": "string"
-										},
-										"type": {
-											"type": "string",
-											"enum": ["session"]
-										},
-										"pending": {
-											"type": "boolean",
-											"enum": [true]
-										}
-									},
-									"required": ["id", "type", "pending"],
 									"additionalProperties": false
 								}
 							}
@@ -24041,31 +23860,6 @@
 										"agent",
 										"resources"
 									],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
-					"202": {
-						"description": "Success",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"id": {
-											"type": "string"
-										},
-										"type": {
-											"type": "string",
-											"enum": ["session"]
-										},
-										"pending": {
-											"type": "boolean",
-											"enum": [true]
-										}
-									},
-									"required": ["id", "type", "pending"],
 									"additionalProperties": false
 								}
 							}
@@ -31974,31 +31768,6 @@
 							}
 						}
 					},
-					"202": {
-						"description": "Success",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"id": {
-											"type": "string"
-										},
-										"type": {
-											"type": "string",
-											"enum": ["automation"]
-										},
-										"pending": {
-											"type": "boolean",
-											"enum": [true]
-										}
-									},
-									"required": ["id", "type", "pending"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
 					"400": {
 						"description": "Error",
 						"content": {
@@ -35099,37 +34868,6 @@
 							}
 						}
 					},
-					"202": {
-						"description": "Success",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"id": {
-											"type": "string"
-										},
-										"type": {
-											"type": "string",
-											"enum": ["automation"]
-										},
-										"pending": {
-											"type": "boolean",
-											"enum": [true]
-										},
-										"revision": {
-											"type": "integer",
-											"minimum": 1,
-											"maximum": 9007199254740991,
-											"description": "The automation revision resulting from the update"
-										}
-									},
-									"required": ["id", "type", "pending", "revision"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
 					"400": {
 						"description": "Error",
 						"content": {
@@ -36501,31 +36239,6 @@
 							}
 						}
 					},
-					"202": {
-						"description": "Success",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"id": {
-											"type": "string"
-										},
-										"type": {
-											"type": "string",
-											"enum": ["automation"]
-										},
-										"pending": {
-											"type": "boolean",
-											"enum": [true]
-										}
-									},
-									"required": ["id", "type", "pending"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
 					"400": {
 						"description": "Error",
 						"content": {
@@ -37358,31 +37071,6 @@
 										"run_count",
 										"upcoming_runs_at"
 									],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
-					"202": {
-						"description": "Success",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"id": {
-											"type": "string"
-										},
-										"type": {
-											"type": "string",
-											"enum": ["automation"]
-										},
-										"pending": {
-											"type": "boolean",
-											"enum": [true]
-										}
-									},
-									"required": ["id", "type", "pending"],
 									"additionalProperties": false
 								}
 							}
@@ -38230,31 +37918,6 @@
 										"run_count",
 										"upcoming_runs_at"
 									],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
-					"202": {
-						"description": "Success",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"id": {
-											"type": "string"
-										},
-										"type": {
-											"type": "string",
-											"enum": ["automation"]
-										},
-										"pending": {
-											"type": "boolean",
-											"enum": [true]
-										}
-									},
-									"required": ["id", "type", "pending"],
 									"additionalProperties": false
 								}
 							}
@@ -41683,31 +41346,6 @@
 							}
 						}
 					},
-					"202": {
-						"description": "Success",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"id": {
-											"type": "string"
-										},
-										"type": {
-											"type": "string",
-											"enum": ["artifact"]
-										},
-										"pending": {
-											"type": "boolean",
-											"enum": [true]
-										}
-									},
-									"required": ["id", "type", "pending"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
 					"400": {
 						"description": "Error",
 						"content": {
@@ -44435,36 +44073,6 @@
 										"files",
 										"created_at"
 									],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
-					"202": {
-						"description": "Success",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"id": {
-											"type": "string"
-										},
-										"type": {
-											"type": "string",
-											"enum": ["artifact_version"]
-										},
-										"version": {
-											"type": "integer",
-											"minimum": 1,
-											"maximum": 9007199254740991
-										},
-										"pending": {
-											"type": "boolean",
-											"enum": [true]
-										}
-									},
-									"required": ["id", "type", "version", "pending"],
 									"additionalProperties": false
 								}
 							}
@@ -53730,31 +53338,6 @@
 							}
 						}
 					},
-					"202": {
-						"description": "Success",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"id": {
-											"type": "string"
-										},
-										"type": {
-											"type": "string",
-											"enum": ["vault"]
-										},
-										"pending": {
-											"type": "boolean",
-											"enum": [true]
-										}
-									},
-									"required": ["id", "type", "pending"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
 					"400": {
 						"description": "Error",
 						"content": {
@@ -55096,31 +54679,6 @@
 							}
 						}
 					},
-					"202": {
-						"description": "Success",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"id": {
-											"type": "string"
-										},
-										"type": {
-											"type": "string",
-											"enum": ["vault"]
-										},
-										"pending": {
-											"type": "boolean",
-											"enum": [true]
-										}
-									},
-									"required": ["id", "type", "pending"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
 					"400": {
 						"description": "Error",
 						"content": {
@@ -55672,90 +55230,9 @@
 										"type": {
 											"type": "string",
 											"enum": ["vault_deleted"]
-										},
-										"secrets": {
-											"type": "string",
-											"enum": ["erased"],
-											"description": "erased once the vault's storage confirmed every secret gone; erasing while that finishes in the background"
-										},
-										"custody": {
-											"type": "object",
-											"properties": {
-												"storing": {
-													"type": "integer",
-													"minimum": 0,
-													"maximum": 9007199254740991,
-													"description": "Active credentials whose secrets are not yet confirmed stored"
-												},
-												"held": {
-													"type": "integer",
-													"minimum": 0,
-													"maximum": 9007199254740991,
-													"description": "Active credentials whose secrets are held"
-												},
-												"erasing": {
-													"type": "integer",
-													"minimum": 0,
-													"maximum": 9007199254740991,
-													"description": "Archived or deleted credentials whose secrets are not yet confirmed erased"
-												}
-											},
-											"required": ["storing", "held", "erasing"],
-											"additionalProperties": false
 										}
 									},
-									"required": ["id", "type", "secrets", "custody"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
-					"202": {
-						"description": "Success",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"id": {
-											"type": "string"
-										},
-										"type": {
-											"type": "string",
-											"enum": ["vault_deleted"]
-										},
-										"secrets": {
-											"type": "string",
-											"enum": ["erasing"],
-											"description": "erased once the vault's storage confirmed every secret gone; erasing while that finishes in the background"
-										},
-										"custody": {
-											"type": "object",
-											"properties": {
-												"storing": {
-													"type": "integer",
-													"minimum": 0,
-													"maximum": 9007199254740991,
-													"description": "Active credentials whose secrets are not yet confirmed stored"
-												},
-												"held": {
-													"type": "integer",
-													"minimum": 0,
-													"maximum": 9007199254740991,
-													"description": "Active credentials whose secrets are held"
-												},
-												"erasing": {
-													"type": "integer",
-													"minimum": 0,
-													"maximum": 9007199254740991,
-													"description": "Archived or deleted credentials whose secrets are not yet confirmed erased"
-												}
-											},
-											"required": ["storing", "held", "erasing"],
-											"additionalProperties": false
-										}
-									},
-									"required": ["id", "type", "secrets", "custody"],
+									"required": ["id", "type"],
 									"additionalProperties": false
 								}
 							}
@@ -56098,7 +55575,7 @@
 						}
 					}
 				},
-				"description": "Delete a vault and its credentials. A 200 (secrets: erased) means the vault's storage confirmed every secret gone. A 202 (secrets: erasing) means the delete is recorded but that confirmation is still to come; erasure continues in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. custody.erasing counts the credentials whose records have not caught up yet. Sending the delete again returns the current state.",
+				"description": "Delete a vault and its credentials. The delete is recorded when this returns; erasing the stored secrets may finish in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. Sending the delete again is safe.",
 				"summary": "Delete a vault",
 				"x-forge-group-name": "vaults",
 				"x-forge-method-name": "delete",
@@ -56156,31 +55633,6 @@
 							}
 						}
 					},
-					"202": {
-						"description": "Success",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"id": {
-											"type": "string"
-										},
-										"type": {
-											"type": "string",
-											"enum": ["vault"]
-										},
-										"pending": {
-											"type": "boolean",
-											"enum": [true]
-										}
-									},
-									"required": ["id", "type", "pending"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
 					"400": {
 						"description": "Error",
 						"content": {
@@ -56518,7 +55970,7 @@
 						}
 					}
 				},
-				"description": "Archive a vault and its credentials. A 200 means the vault's storage confirmed every secret gone; custody.erasing counts the credentials whose records have not caught up yet. A 202 receipt means the archive is recorded but that confirmation is still to come; erasure continues in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. Resend the archive to check for a 200 confirmation. Reading the vault shows the archived_at timestamp and outstanding credential records.",
+				"description": "Archive a vault and its credentials and return the archived vault. Erasing the stored secrets may finish in the background: custody counts the credentials still storing, held or erasing, and reading the vault again shows the progress. Sessions cannot start new MCP requests using a revoked credential after the change is recorded.",
 				"summary": "Archive a vault",
 				"x-forge-group-name": "vaults",
 				"x-forge-method-name": "archive",
@@ -56585,35 +56037,6 @@
 							"application/json": {
 								"schema": {
 									"$ref": "#/components/schemas/VaultCredentialEncoded"
-								}
-							}
-						}
-					},
-					"202": {
-						"description": "Success",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"id": {
-											"type": "string"
-										},
-										"type": {
-											"type": "string",
-											"enum": ["vault_credential"]
-										},
-										"vault_id": {
-											"type": "string",
-											"minLength": 1
-										},
-										"pending": {
-											"type": "boolean",
-											"enum": [true]
-										}
-									},
-									"required": ["id", "type", "vault_id", "pending"],
-									"additionalProperties": false
 								}
 							}
 						}
@@ -58315,35 +57738,6 @@
 							}
 						}
 					},
-					"202": {
-						"description": "Success",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"id": {
-											"type": "string"
-										},
-										"type": {
-											"type": "string",
-											"enum": ["vault_credential"]
-										},
-										"vault_id": {
-											"type": "string",
-											"minLength": 1
-										},
-										"pending": {
-											"type": "boolean",
-											"enum": [true]
-										}
-									},
-									"required": ["id", "type", "vault_id", "pending"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
 					"400": {
 						"description": "Error",
 						"content": {
@@ -58975,38 +58369,9 @@
 										"type": {
 											"type": "string",
 											"enum": ["vault_credential_deleted"]
-										},
-										"custody": {
-											"type": "string",
-											"enum": ["erased"]
 										}
 									},
-									"required": ["id", "type", "custody"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
-					"202": {
-						"description": "Success",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"id": {
-											"type": "string"
-										},
-										"type": {
-											"type": "string",
-											"enum": ["vault_credential_deleted"]
-										},
-										"custody": {
-											"type": "string",
-											"enum": ["erasing"]
-										}
-									},
-									"required": ["id", "type", "custody"],
+									"required": ["id", "type"],
 									"additionalProperties": false
 								}
 							}
@@ -59349,7 +58714,7 @@
 						}
 					}
 				},
-				"description": "Delete a credential. A 200 (custody: erased) means storage confirmed its secret gone. A 202 (custody: erasing) means the delete is recorded but that confirmation is still to come; erasure continues in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. Sending the delete again returns the current state.",
+				"description": "Delete a credential. The delete is recorded when this returns; erasing its stored secret may finish in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. Sending the delete again is safe.",
 				"summary": "Delete a credential",
 				"x-forge-group-name": "vaults.credentials",
 				"x-forge-method-name": "delete",
@@ -59413,35 +58778,6 @@
 							"application/json": {
 								"schema": {
 									"$ref": "#/components/schemas/VaultCredentialEncoded"
-								}
-							}
-						}
-					},
-					"202": {
-						"description": "Success",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"id": {
-											"type": "string"
-										},
-										"type": {
-											"type": "string",
-											"enum": ["vault_credential"]
-										},
-										"vault_id": {
-											"type": "string",
-											"minLength": 1
-										},
-										"pending": {
-											"type": "boolean",
-											"enum": [true]
-										}
-									},
-									"required": ["id", "type", "vault_id", "pending"],
-									"additionalProperties": false
 								}
 							}
 						}
@@ -59831,7 +59167,7 @@
 						}
 					}
 				},
-				"description": "Archive a credential. A 200 means storage confirmed its secret gone (custody: erased). A 202 receipt means the archive is recorded but that confirmation is still to come; erasure continues in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. Read the credential again until archived_at is set and custody is erased.",
+				"description": "Archive a credential and return it. custody is erased once storage confirmed its secret gone, or erasing while that finishes in the background; read the credential again to follow it. Sessions cannot start new MCP requests using a revoked credential after the change is recorded.",
 				"summary": "Archive a credential",
 				"x-forge-group-name": "vaults.credentials",
 				"x-forge-method-name": "archive",
@@ -59974,38 +59310,6 @@
 										"updated_at",
 										"signing_secret"
 									],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
-					"202": {
-						"description": "Success",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"id": {
-											"type": "string",
-											"minLength": 1,
-											"maxLength": 128
-										},
-										"type": {
-											"type": "string",
-											"enum": ["webhook"]
-										},
-										"pending": {
-											"type": "boolean",
-											"enum": [true]
-										},
-										"signing_secret": {
-											"type": "string",
-											"minLength": 1,
-											"description": "Standard Webhooks signing secret (whsec_...). Shown once while registration finishes propagating."
-										}
-									},
-									"required": ["id", "type", "pending", "signing_secret"],
 									"additionalProperties": false
 								}
 							}
@@ -66291,31 +65595,6 @@
 							}
 						}
 					},
-					"202": {
-						"description": "Success",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"id": {
-											"type": "string"
-										},
-										"type": {
-											"type": "string",
-											"enum": ["memory_store"]
-										},
-										"pending": {
-											"type": "boolean",
-											"enum": [true]
-										}
-									},
-									"required": ["id", "type", "pending"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
 					"400": {
 						"description": "Error",
 						"content": {
@@ -67850,31 +67129,6 @@
 							}
 						}
 					},
-					"202": {
-						"description": "Success",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"id": {
-											"type": "string"
-										},
-										"type": {
-											"type": "string",
-											"enum": ["memory_store"]
-										},
-										"pending": {
-											"type": "boolean",
-											"enum": [true]
-										}
-									},
-									"required": ["id", "type", "pending"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
 					"400": {
 						"description": "Error",
 						"content": {
@@ -68891,31 +68145,6 @@
 							}
 						}
 					},
-					"202": {
-						"description": "Success",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"id": {
-											"type": "string"
-										},
-										"type": {
-											"type": "string",
-											"enum": ["memory_store"]
-										},
-										"pending": {
-											"type": "boolean",
-											"enum": [true]
-										}
-									},
-									"required": ["id", "type", "pending"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
 					"400": {
 						"description": "Error",
 						"content": {
@@ -69357,34 +68586,6 @@
 										"created_at",
 										"updated_at"
 									],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
-					"202": {
-						"description": "Success",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"id": {
-											"type": "string"
-										},
-										"type": {
-											"type": "string",
-											"enum": ["memory"]
-										},
-										"memory_store_id": {
-											"type": "string"
-										},
-										"pending": {
-											"type": "boolean",
-											"enum": [true]
-										}
-									},
-									"required": ["id", "type", "memory_store_id", "pending"],
 									"additionalProperties": false
 								}
 							}
@@ -70928,34 +70129,6 @@
 										"created_at",
 										"updated_at"
 									],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
-					"202": {
-						"description": "Success",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"id": {
-											"type": "string"
-										},
-										"type": {
-											"type": "string",
-											"enum": ["memory"]
-										},
-										"memory_store_id": {
-											"type": "string"
-										},
-										"pending": {
-											"type": "boolean",
-											"enum": [true]
-										}
-									},
-									"required": ["id", "type", "memory_store_id", "pending"],
 									"additionalProperties": false
 								}
 							}

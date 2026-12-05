@@ -37,10 +37,11 @@ import {
 	commitForStream,
 	createIdentity,
 	handled,
-	isPending,
-	orPending,
+	orCommitted,
 	readExisting,
+	recordedAt,
 	reject,
+	retryAfterCommit,
 } from "./HttpHelpers.ts"
 
 const refuseUnreachableSetup = (config: EnvironmentConfig) => {
@@ -84,6 +85,31 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 			})
 		}
 
+		const committed = (id: EnvironmentId) =>
+			Effect.gen(function* () {
+				const state = yield* environments.get(id)
+				if (state.status === "" || state.status === "deleted") {
+					return yield* reject(404, `Environment ${id} not found.`)
+				}
+				if (state.created_at === 0 || state.config === null) {
+					return yield* retryAfterCommit(`Environment ${id} is not readable yet.`)
+				}
+				return {
+					id,
+					type: "environment" as const,
+					version: state.version,
+					name: state.name,
+					description: state.description,
+					config: state.config,
+					metadata: state.metadata,
+					created_at: recordedAt(state.created_at),
+					updated_at: recordedAt(state.updated_at),
+					archived_at: state.archived_at === null ? null : recordedAt(state.archived_at),
+				} satisfies EnvironmentSnapshot
+			})
+
+		const readCommitted = (id: EnvironmentId) => Effect.asSome(committed(id))
+
 		const archiveCommit = Effect.fnUntraced(function* (id: EnvironmentId, version?: number) {
 			if (version === undefined) {
 				return yield* environments.send(new ArchiveEnvironment({ environment_id: id }))
@@ -103,13 +129,17 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 		})
 
 		const archive = (id: EnvironmentId, version?: number) =>
-			archiveAndRead(id, "environment", "Environment", archiveCommit(id, version), (commit) =>
-				environmentViews
-					.get(Environment.ref(id), commit === undefined ? {} : { atLeast: commit })
-					.pipe(
-						Effect.map(Option.map((state) => (state === null ? null : publicEnvironment(state)))),
+			archiveAndRead(
+				id,
+				"Environment",
+				archiveCommit(id, version),
+				(commit) =>
+					environmentViews.get(
+						Environment.ref(id),
+						commit === undefined ? {} : { atLeast: commit },
 					),
-			).pipe(handled)
+				committed(id),
+			).pipe(Effect.map(publicEnvironment), handled)
 
 		return handlers
 			.handle("create", ({ payload, headers }) =>
@@ -142,10 +172,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						.pipe(Effect.catchTag("EnvironmentAlreadyExists", () => reusedKey))
 					const result = yield* environmentViews
 						.get(Environment.ref(id), { atLeast: receipt })
-						.pipe(orPending(id, "environment"))
-					if (isPending(result)) {
-						return result
-					}
+						.pipe(orCommitted(readCommitted(id)))
 					const head = Option.getOrNull(result)
 					if (head !== null) {
 						if (head.version === receipt.reply.version && head.archived_at === null) {
@@ -169,10 +196,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						if (idempotencyKey !== undefined) {
 							const page = yield* environmentViews
 								.list(Environment.ref(id), { take: 1, order: "asc" })
-								.pipe(orPending(id, "environment"))
-							if (isPending(page)) {
-								return page
-							}
+								.pipe(orCommitted(retryAfterCommit(`Environment ${id} is not readable yet.`)))
 							const created = page.entries[0]
 							if (created !== undefined && created.event._tag === "environment.created") {
 								return created.state !== null
@@ -253,10 +277,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					)
 					const result = yield* environmentViews
 						.get(Environment.ref(id), { atLeast: receipt })
-						.pipe(orPending(id, "environment"))
-					if (isPending(result)) {
-						return result
-					}
+						.pipe(orCommitted(readCommitted(id)))
 					const head = Option.getOrNull(result)
 					if (head === null) {
 						const latest = yield* environments.get(id)
@@ -267,7 +288,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					if (head.version === receipt.reply.version && head.archived_at === null) {
 						return publicEnvironment(head)
 					}
-					return { id, type: "environment" as const, pending: true as const }
+					return publicEnvironment(yield* committed(id))
 				}).pipe(handled),
 			)
 			.handle("delete", ({ params }) =>

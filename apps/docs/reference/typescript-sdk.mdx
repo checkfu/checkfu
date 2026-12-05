@@ -16,15 +16,12 @@ import Checkfu from "@checkfu/sdk"
 
 const client = new Checkfu()
 
-const agent = await client.waitForPending(
-	await client.agents.create({ name: "Assistant", model: process.env.CHECKFU_MODEL_ID! }),
-)
-const environment = await client.waitForPending(
-	await client.environments.create({ name: "default" }),
-)
-const session = await client.waitForPending(
-	await client.sessions.create({ agent: agent.id, environment_id: environment.id }),
-)
+const agent = await client.agents.create({
+	name: "Assistant",
+	model: process.env.CHECKFU_MODEL_ID!,
+})
+const environment = await client.environments.create({ name: "default" })
+const session = await client.sessions.create({ agent: agent.id, environment_id: environment.id })
 
 await client.sessions.events.send(session.id, {
 	events: [
@@ -48,9 +45,10 @@ import * as Effect from "effect/Effect"
 
 const program = Effect.gen(function* () {
 	const client = yield* CheckfuClient
-	const agent = yield* client.waitForPending(
-		yield* client.agents.create({ name: "Assistant", model: process.env.CHECKFU_MODEL_ID! }),
-	)
+	const agent = yield* client.agents.create({
+		name: "Assistant",
+		model: process.env.CHECKFU_MODEL_ID!,
+	})
 	yield* Effect.log(agent.id)
 }).pipe(Effect.catchTag("NotFoundError", (error) => Effect.logError(error.message)))
 
@@ -119,35 +117,6 @@ Use `client.inboundBindings` to manage incoming endpoint bindings and `client.we
 Use `client.sessions.usage.retrieve(sessionId)` for recorded model usage totals and `client.sessions.usage.requests.list(sessionId)` for individual request receipts. [Session usage](/concepts/sessions#usage)
 
 `files` includes `upload`, `content` (aliased as `download`), which returns a streamable `Response`, and `bytes`, which returns a `Uint8Array`, alongside metadata methods; see [Files](/concepts/files). `artifacts.versions.content(id, version, { file })` returns a file from a pinned version as a `Response` and `artifacts.versions.bytes` returns its bytes, while `artifacts.versions.file` returns JSON with text or base64 content.
-
-## Pending receipts
-
-`waitForPending(result)` returns an already-settled resource as is. For a [pending receipt](/reference/http-api#pending-receipts), it polls for the requested state. The result returned directly by an SDK mutation can carry readiness information in memory. For a receipt read from HTTP or restored from JSON, use an `until` predicate to confirm the requested state. An Agent update receipt's `version` and an Automation update receipt's `revision` are targets the predicate can check. A receipt with only an ID and type needs the intended state from your application.
-
-For example, load a saved Environment archive receipt and check `archived_at` on the returned Environment.
-
-```ts restore-environment-archive.ts
-import type Checkfu from "@checkfu/sdk"
-import { PendingEnvironment } from "@checkfu/sdk/Api"
-import * as Schema from "effect/Schema"
-
-export function restoreEnvironmentArchive(client: Checkfu, savedReceipt: string) {
-	const receipt = Schema.decodeUnknownSync(Schema.fromJsonString(PendingEnvironment))(savedReceipt)
-	return client.waitForPending(receipt, {
-		until: (environment) => environment.archived_at !== null,
-	})
-}
-```
-
-| Option                     | Default                                             |
-| :------------------------- | :-------------------------------------------------- |
-| `timeout`                  | 30 seconds, then `APIConnectionTimeoutError`        |
-| `initialDelay`, `maxDelay` | 200 ms, growing to 2 seconds                        |
-| `until`                    | A predicate the resource must satisfy when provided |
-
-`maxDelay` caps the local polling delay. A retryable response can increase the next delay through `Retry-After` or `retry-after-ms`. The SDK caps the server hint at 60 seconds and applies the overall `timeout` to the entire wait, including those delays.
-
-For Promise waits, aborting either `signal` or `requestOptions.signal` cancels the pending wait, including an active request or a retry delay. The Promise rejects with `APIUserAbortError`.
 
 ## Pagination
 

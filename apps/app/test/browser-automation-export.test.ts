@@ -49,21 +49,19 @@ it.skipIf(!required && !chrome)(
 			const owner = new Checkfu({ baseUrl: fixture.baseUrl, apiKey: TEST_API_KEY })
 			cleanup.unshift(() => owner.close())
 			const agent = await owner.agents.retrieve(fixture.agentId)
-			const original = await owner.waitForPending(
-				await owner.automations.create(
-					{
-						name: "Monthly reading review",
-						agent: fixture.agentId,
-						environment_id: fixture.environmentId,
-						initial_events: [
-							{
-								type: "user.message",
-								content: [{ type: "text", text: "Review the reading list." }],
-							},
-						],
-					},
-					{ idempotencyKey: "create-monthly-reading-review" },
-				),
+			const original = await owner.automations.create(
+				{
+					name: "Monthly reading review",
+					agent: fixture.agentId,
+					environment_id: fixture.environmentId,
+					initial_events: [
+						{
+							type: "user.message",
+							content: [{ type: "text", text: "Review the reading list." }],
+						},
+					],
+				},
+				{ idempotencyKey: "create-monthly-reading-review" },
 			)
 			const stem = `monthly-reading-review--${original.id}`
 			await withDashboard(

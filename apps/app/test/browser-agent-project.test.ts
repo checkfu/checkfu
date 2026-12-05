@@ -32,20 +32,16 @@ it.skipIf(!required && !chrome)(
 						const baseUrl = "https://api.test"
 						const owner = new Checkfu({ baseUrl, apiKey: TEST_API_KEY, fetch: apiFetch })
 						try {
-							const created = await owner.waitForPending(
-								await owner.agents.create({
-									name: "Reading room assistant",
-									model,
-									system: "List reading room entries.",
-								}),
-							)
-							const saved = await owner.waitForPending(
-								await owner.agents.update(created.id, {
-									version: created.version,
-									system: "List two reading room entries and cite their shelf marks.",
-								}),
-							)
-							await owner.waitForPending(await owner.environments.create({ name: "Reading room" }))
+							const created = await owner.agents.create({
+								name: "Reading room assistant",
+								model,
+								system: "List reading room entries.",
+							})
+							const saved = await owner.agents.update(created.id, {
+								version: created.version,
+								system: "List two reading room entries and cite their shelf marks.",
+							})
+							await owner.environments.create({ name: "Reading room" })
 							await withDashboard(apiFetch, (origin) =>
 								withChrome(chrome, async (browser) => {
 									const { evaluate, send } = browser

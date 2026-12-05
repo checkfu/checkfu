@@ -12,20 +12,18 @@ import Checkfu from "@checkfu/sdk"
 
 const client = new Checkfu()
 
-const environment = await client.waitForPending(
-	await client.environments.create({
-		name: "locked-down",
-		config: {
-			type: "cloud",
-			networking: {
-				type: "limited",
-				allowed_hosts: ["github.com", "api.example.com"],
-				allow_package_managers: true,
-				allow_mcp_servers: true,
-			},
+const environment = await client.environments.create({
+	name: "locked-down",
+	config: {
+		type: "cloud",
+		networking: {
+			type: "limited",
+			allowed_hosts: ["github.com", "api.example.com"],
+			allow_package_managers: true,
+			allow_mcp_servers: true,
 		},
-	}),
-)
+	},
+})
 ```
 
 ```sh CLI

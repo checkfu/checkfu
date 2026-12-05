@@ -10,7 +10,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"keeps an Environment edit through sign-in, reviews the latest revision, and reads an accepted save once",
+	"keeps an Environment edit through sign-in, reviews the latest revision, and saves it once",
 	{ timeout: 90_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
@@ -24,11 +24,8 @@ it.skipIf(!required && !chrome)(
 						fetch: apiFetch,
 					})
 					const releaseRead = Promise.withResolvers<void>()
-					const releaseWrite = Promise.withResolvers<void>()
 					try {
-						const environment = await owner.waitForPending(
-							await owner.environments.create({ name: "Reading workspace" }),
-						)
+						const environment = await owner.environments.create({ name: "Reading workspace" })
 						const path = `/environments/${environment.id}`
 						const writes: Array<{ readonly status: number; readonly body: unknown }> = []
 						let holdRefresh = false
@@ -49,15 +46,7 @@ it.skipIf(!required && !chrome)(
 								return response
 							}
 							writes.push({ status: response.status, body })
-							if (!response.ok) {
-								return response
-							}
-							await releaseWrite.promise
-							await response.body?.cancel()
-							return Response.json(
-								{ id: environment.id, type: "environment", pending: true },
-								{ status: 202 },
-							)
+							return response
 						}
 						await withDashboard(browserFetch, (origin) =>
 							withChrome(chrome, async (browser) => {
@@ -154,12 +143,10 @@ it.skipIf(!required && !chrome)(
 								)
 								expect(await evaluate<string>("location.pathname")).toBe(path)
 								await sees("Your Environment draft is still here.")
-								const latest = await owner.waitForPending(
-									await owner.environments.update(environment.id, {
-										version: environment.version,
-										description: "Owner checked the workspace.",
-									}),
-								)
+								const latest = await owner.environments.update(environment.id, {
+									version: environment.version,
+									description: "Owner checked the workspace.",
+								})
 								await signIn("rejected-test-key")
 								await sees("That key was not accepted.")
 								expect(writes.map(({ status }) => status)).toEqual([401])
@@ -197,13 +184,7 @@ it.skipIf(!required && !chrome)(
 								expect(writes).toHaveLength(1)
 								await click(`Use v${latest.version} as the base`)
 								await click("Save changes")
-								try {
-									await until(() => writes.length === 2, "the accepted save with its reply held")
-									await signOut()
-								} finally {
-									releaseWrite.resolve()
-								}
-								await sees("Your change was accepted.")
+								await until(() => writes.length === 2, "the second save")
 								const saved = await until(async () => {
 									const current = await owner.environments.retrieve(environment.id)
 									return current.version === latest.version + 1 ? current : undefined
@@ -214,13 +195,12 @@ it.skipIf(!required && !chrome)(
 									config: { setup: { script } },
 								})
 								expect(writes[1]?.body).toMatchObject({ version: latest.version, name: draftName })
-								await signIn(TEST_API_KEY)
 								await until(
 									() =>
 										evaluate<boolean>(
 											`document.querySelector('main h1')?.textContent === ${JSON.stringify(draftName)} && document.querySelector('#environment-edit-name') === null`,
 										),
-									"the accepted Environment save read back without a retry",
+									"the saved Environment without a retry",
 								)
 								expect(await evaluate<number>("performance.timeOrigin")).toBe(documentTime)
 								expect(writes).toHaveLength(2)
@@ -229,7 +209,6 @@ it.skipIf(!required && !chrome)(
 						)
 					} finally {
 						releaseRead.resolve()
-						releaseWrite.resolve()
 						await owner.close()
 					}
 				})
@@ -253,15 +232,12 @@ it.skipIf(!required && !chrome)(
 						fetch: apiFetch,
 					})
 					try {
-						const environment = await owner.waitForPending(
-							await owner.environments.create({ name: "Reading room workspace" }),
-						)
-						const other = await owner.waitForPending(
-							await owner.environments.create({ name: "Review workspace" }),
-						)
-						const agent = await owner.waitForPending(
-							await owner.agents.create({ name: "Reading list assistant", model: "gpt-4o-mini" }),
-						)
+						const environment = await owner.environments.create({ name: "Reading room workspace" })
+						const other = await owner.environments.create({ name: "Review workspace" })
+						const agent = await owner.agents.create({
+							name: "Reading list assistant",
+							model: "gpt-4o-mini",
+						})
 						const draft = (id: string) =>
 							`/automations/new?${new URLSearchParams({ environment: id })}`
 						const name = "Review the weekly reading list"
@@ -406,39 +382,32 @@ it.skipIf(!required && !chrome)(
 						fetch: apiFetch,
 					})
 					try {
-						const environment = await owner.waitForPending(
-							await owner.environments.create({ name: "Reading room workspace" }),
-						)
-						const replacement = await owner.waitForPending(
-							await owner.environments.create({ name: "Review workspace" }),
-						)
-						const agent = await owner.waitForPending(
-							await owner.agents.create({ name: "Reading list assistant", model: "gpt-4o-mini" }),
-						)
-						const oldSession = await owner.waitForPending(
-							await owner.sessions.create({
-								agent: agent.id,
+						const environment = await owner.environments.create({ name: "Reading room workspace" })
+						const replacement = await owner.environments.create({ name: "Review workspace" })
+						const agent = await owner.agents.create({
+							name: "Reading list assistant",
+							model: "gpt-4o-mini",
+						})
+						const oldSession = await owner.sessions.create({
+							agent: agent.id,
+							environment_id: environment.id,
+							title: "Previous reading review",
+						})
+						const automation = await owner.automations.create(
+							{
+								name: "Reading list review",
+								agent: { type: "agent", id: agent.id, version: agent.version },
 								environment_id: environment.id,
-								title: "Previous reading review",
-							}),
+								initial_events: [
+									{
+										type: "user.message",
+										content: [{ type: "text", text: "Review the reading list." }],
+									},
+								],
+							},
+							{ idempotencyKey: "reading-list-archive-dependency" },
 						)
-						const automation = await owner.waitForPending(
-							await owner.automations.create(
-								{
-									name: "Reading list review",
-									agent: { type: "agent", id: agent.id, version: agent.version },
-									environment_id: environment.id,
-									initial_events: [
-										{
-											type: "user.message",
-											content: [{ type: "text", text: "Review the reading list." }],
-										},
-									],
-								},
-								{ idempotencyKey: "reading-list-archive-dependency" },
-							),
-						)
-						const paused = await owner.waitForPending(await owner.automations.pause(automation.id))
+						const paused = await owner.automations.pause(automation.id)
 						const path = "/environments/" + environment.id
 						const automationPath = "/automations/" + automation.id
 						const archiveRequests: Array<{ version: string | null; status: number }> = []
@@ -550,12 +519,10 @@ it.skipIf(!required && !chrome)(
 									expect((await owner.environments.retrieve(environment.id)).archived_at).toBeNull()
 
 									await review(environment.name, environment.version)
-									const updated = await owner.waitForPending(
-										await owner.environments.update(environment.id, {
-											name: "Reading room with private access",
-											version: environment.version,
-										}),
-									)
+									const updated = await owner.environments.update(environment.id, {
+										name: "Reading room with private access",
+										version: environment.version,
+									})
 									await click("Archive environment")
 									await see("Environment version does not match")
 									await see(updated.name)

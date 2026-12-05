@@ -25,18 +25,16 @@ try {
 	assert.equal(new Set(pipedEvents.map((event) => event.id)).size, pipedEvents.length)
 	const body = { name: "Installed SDK", model: "gpt-4o-mini", system: "Original instructions" }
 	const options = { idempotencyKey: "npm-sdk-create-retry" }
-	const first = await client.waitForPending(await client.agents.create(body, options))
-	const retry = await retryClient.waitForPending(await retryClient.agents.create(body, options))
+	const first = await client.agents.create(body, options)
+	const retry = await retryClient.agents.create(body, options)
 	assert.equal(retry.id, first.id)
 	await assert.rejects(retryClient.agents.create({ ...body, name: "Conflicting retry" }, options), {
 		status: 409,
 	})
-	const updated = await client.waitForPending(
-		await client.agents.update(first.id, {
-			description: "New description",
-			version: first.version,
-		}),
-	)
+	const updated = await client.agents.update(first.id, {
+		description: "New description",
+		version: first.version,
+	})
 	assert.equal(updated.version, 2)
 	await assert.rejects(
 		client.agents.update(first.id, {
@@ -71,12 +69,10 @@ try {
 	)
 	assert.equal(effectId, first.id)
 
-	const webhook = await client.waitForPending(
-		await client.webhooks.create({
-			url: "https://hooks.example.com/reading",
-			event_types: ["session.status_idled"],
-		}),
-	)
+	const webhook = await client.webhooks.create({
+		url: "https://hooks.example.com/reading",
+		event_types: ["session.status_idled"],
+	})
 	await client.webhooks.pause(webhook.id)
 	await assert.rejects(
 		client.webhooks.update(webhook.id, { url: "http://events.example.org/reading" }),
@@ -97,19 +93,15 @@ try {
 	assert.equal(moved.secret_revision, webhook.secret_revision)
 	assert.equal("signing_secret" in moved, false)
 
-	const vault = await client.waitForPending(
-		await client.vaults.create({ display_name: "Installed SDK vault" }),
-	)
+	const vault = await client.vaults.create({ display_name: "Installed SDK vault" })
 	const scopedAuth = {
 		type: "static_secret",
 		scope: { match: "prefix", targets: ["https://mcp.example.test/connector"] },
 		send: { type: "header", name: "X-Api-Key", value: "{token}" },
 	}
-	const credential = await client.waitForPending(
-		await client.vaults.credentials.create(vault.id, {
-			auth: { ...scopedAuth, token: Redacted.make("fixture-installed-sdk-secret") },
-		}),
-	)
+	const credential = await client.vaults.credentials.create(vault.id, {
+		auth: { ...scopedAuth, token: Redacted.make("fixture-installed-sdk-secret") },
+	})
 	assert.deepEqual(credential.auth, scopedAuth)
 	const effectCredential = await Effect.runPromise(
 		Effect.gen(function* () {
@@ -132,19 +124,15 @@ try {
 		}
 	}
 	assert.ok(listed)
-	const rotated = await client.waitForPending(
-		await client.vaults.credentials.update(vault.id, credential.id, {
-			display_name: "Installed SDK credential rotated",
-			token: Redacted.make(replacementSecret),
-		}),
-	)
+	const rotated = await client.vaults.credentials.update(vault.id, credential.id, {
+		display_name: "Installed SDK credential rotated",
+		token: Redacted.make(replacementSecret),
+	})
 	assert.equal(rotated.display_name, "Installed SDK credential rotated")
 	assert.equal(rotated.custody, "held")
-	const archivedCredential = await client.waitForPending(
-		await client.vaults.credentials.archive(vault.id, credential.id),
-	)
+	const archivedCredential = await client.vaults.credentials.archive(vault.id, credential.id)
 	assert.ok(archivedCredential.archived_at)
-	assert.equal(archivedCredential.custody, "erased")
+	assert.ok(["erasing", "erased"].includes(archivedCredential.custody))
 	for (const entry of [credential, effectCredential, listed, rotated, archivedCredential]) {
 		assert.equal(entry.id, credential.id)
 		assert.deepEqual(entry.auth, scopedAuth)
@@ -202,12 +190,8 @@ try {
 	)
 	assert.equal(pinnedEffect.status, 200)
 	assert.deepEqual(pinnedEffect.data, originalBytes)
-	const environment = await client.waitForPending(
-		await client.environments.create({ name: "Installed SDK environment" }),
-	)
-	const session = await client.waitForPending(
-		await client.sessions.create({ agent: first.id, environment_id: environment.id }),
-	)
+	const environment = await client.environments.create({ name: "Installed SDK environment" })
+	const session = await client.sessions.create({ agent: first.id, environment_id: environment.id })
 	const selectedRuntime = await client.sessions.selectRuntime(session.id, {
 		harness: "deepseek",
 		model: "deepseek-flash",
@@ -251,7 +235,7 @@ try {
 		events.find((event) => event.type === "agent.message").content[0].text,
 		"Echo: Hello from installed SDK",
 	)
-	await client.waitForPending(await client.sessions.archive(session.id))
+	await client.sessions.archive(session.id)
 	const outputHistory = await client.sessions.outputs.history(session.id, {
 		limit: 1,
 		order: "desc",
@@ -289,9 +273,7 @@ try {
 		streamed.push(event)
 	}
 	assert.equal(streamed.filter((event) => event.type === "agent.message").length, 1)
-	const blocks = await client.waitForPending(
-		await client.sessions.create({ agent: first.id, environment_id: environment.id }),
-	)
+	const blocks = await client.sessions.create({ agent: first.id, environment_id: environment.id })
 	const readUntil = async (type, after) => {
 		const controller = new AbortController()
 		const seen = []
@@ -378,9 +360,7 @@ try {
 	} finally {
 		await direct.close()
 	}
-	const newest = await client.waitForPending(
-		await client.sessions.create({ agent: first.id, environment_id: environment.id }),
-	)
+	const newest = await client.sessions.create({ agent: first.id, environment_id: environment.id })
 	const listSessionIds = async () =>
 		(await client.sessions.list({ agent_id: first.id, limit: 100 })).data.map(({ id }) => id)
 	let ids = await listSessionIds()

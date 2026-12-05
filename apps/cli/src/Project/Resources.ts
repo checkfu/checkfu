@@ -12,22 +12,13 @@ import {
 	UpdateEnvironmentBody,
 	UpdateMemoryStoreBody,
 	UpdateVaultBody,
-	isPendingResource,
 } from "@checkfu/sdk/Api"
-import type {
-	Agent,
-	ApiError,
-	Automation,
-	Environment,
-	PendingResource,
-	Vault,
-} from "@checkfu/sdk/Api"
+import type { Agent, ApiError, Automation, Environment, Vault } from "@checkfu/sdk/Api"
 import {
 	agentProjectDefinition,
 	automationProjectDefinition,
 	automationSessionDefaults,
 	canonicalProjectJson,
-	resourceKinds,
 	savedAutomationDefinition,
 } from "@checkfu/authoring/project"
 import { environmentMetadata, materializeEnvironmentConfig } from "@checkfu/sdk/EnvironmentDefaults"
@@ -396,53 +387,23 @@ export const confirmCreateReplay = (
 		),
 	)
 
-const isProjectResourceKind = Schema.is(Schema.Literals(resourceKinds))
-
-export const awaitResource = (
-	api: CheckfuClient["api"],
-	result: Resource | PendingResource,
+export const confirmResource = (
+	result: Resource,
 	matches: (resource: Resource) => boolean,
-): Effect.Effect<Resource, CliFailure> => {
-	if (!isPendingResource(result)) {
-		return matches(result)
-			? Effect.succeed(result)
-			: Effect.fail(
-					networkFailure(
-						`The API returned unexpected configuration for ${result.id}. Run apply again to check its state.`,
-					),
-				)
-	}
-	if (!isProjectResourceKind(result.type)) {
-		return Effect.fail(networkFailure(`Unexpected pending resource ${result.type}.`))
-	}
-	return retrieve(api, result.type, result.id).pipe(
-		Effect.map((resource) => (matches(resource) ? resource : null)),
-		Effect.catch((error) =>
-			transientRead(error) ? Effect.succeed(null) : Effect.fail(formatClientError(error)),
-		),
-		Effect.repeat({
-			schedule: Schedule.spaced("250 millis"),
-			until: (resource) => resource !== null,
-		}),
-		Effect.filterOrFail(
-			(resource): resource is Resource => resource !== null,
-			() => networkFailure(`Could not confirm ${result.id}.`),
-		),
-		Effect.timeoutOrElse({
-			duration: "20 seconds",
-			orElse: () =>
-				Effect.fail(
-					networkFailure(`Timed out waiting for ${result.id}. Run apply again to check its state.`),
+): Effect.Effect<Resource, CliFailure> =>
+	matches(result)
+		? Effect.succeed(result)
+		: Effect.fail(
+				networkFailure(
+					`The API returned unexpected configuration for ${result.id}. Run apply again to check its state.`,
 				),
-		}),
-	)
-}
+			)
 
 export const createResource = (
 	api: CheckfuClient["api"],
 	definition: Definition,
 	key: string,
-): Effect.Effect<Resource | PendingResource, ClientError> => {
+): Effect.Effect<Resource, ClientError> => {
 	const headers = { "idempotency-key": key }
 	switch (definition.kind) {
 		case "agent":
@@ -473,7 +434,7 @@ export const updateResource = (
 	api: CheckfuClient["api"],
 	definition: Definition,
 	current: Resource,
-): Effect.Effect<Resource | PendingResource, CliFailure> => {
+): Effect.Effect<Resource, CliFailure> => {
 	const changes = configurationChanges(current, definition.body)
 	switch (current.type) {
 		case "agent": {
@@ -577,7 +538,7 @@ export const updateResource = (
 export const archiveResource = (
 	api: CheckfuClient["api"],
 	current: Resource,
-): Effect.Effect<Resource | PendingResource, CliFailure> => {
+): Effect.Effect<Resource, CliFailure> => {
 	switch (current.type) {
 		case "agent":
 			return api.agents

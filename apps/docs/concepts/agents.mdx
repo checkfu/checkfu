@@ -12,13 +12,11 @@ import Checkfu from "@checkfu/sdk"
 
 const client = new Checkfu()
 
-const agent = await client.waitForPending(
-	await client.agents.create({
-		name: "Support",
-		model: "claude-sonnet-5-5",
-		system: "Answer support questions and cite your source.",
-	}),
-)
+const agent = await client.agents.create({
+	name: "Support",
+	model: "claude-sonnet-5-5",
+	system: "Answer support questions and cite your source.",
+})
 ```
 
 ```sh curl
@@ -63,7 +61,7 @@ Antigravity runs Google's Python SDK in a container. Grok Build runs the unified
 
 ## Versions
 
-A change to the Agent definition saves a new version. An update with unchanged values keeps the current version and can return a pending receipt while the read view catches up. The receipt's `version` gives the version to confirm. Each Session keeps its pinned version for its whole life.
+A change to the Agent definition saves a new version. An update with unchanged values keeps the current version. Each Session keeps its pinned version for its whole life.
 
 Send only the fields you want to change (optionally include `version` to reject concurrent edits with `409`):
 

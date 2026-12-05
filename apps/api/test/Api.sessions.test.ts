@@ -1338,9 +1338,6 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						headers: {},
 						payload: { display_name: "Release" },
 					})
-					if ("pending" in vault) {
-						throw new Error("Vault creation is still pending.")
-					}
 					const credential = yield* client.vaults.createCredential({
 						headers: {},
 						params: { vault_id: vault.id },
@@ -1353,9 +1350,6 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 							},
 						},
 					})
-					if ("pending" in credential) {
-						throw new Error("Credential creation is still pending.")
-					}
 					const session = yield* client.sessions.create({
 						headers: {},
 						payload: {
@@ -2202,7 +2196,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 		}
 	})
 
-	it("distinguishes pending sessions from missing sessions across get, events, and SSE stream", async () => {
+	it("distinguishes lagging sessions from missing sessions across get, events, and SSE stream", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 1, 1),
 		)
@@ -2326,17 +2320,16 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 							Effect.gen(function* () {
 								const key = `lagging-retry-${index}`
 								const first = yield* keyedCreate(key, messages)
-								expect(first.status).toBe(202)
-								const pending = (yield* Effect.promise(() => first.json())) as { id: string }
-								expect(pending).toEqual({ id: pending.id, type: "session", pending: true })
+								expect(first.status).toBe(503)
+								expect(first.headers.get("x-should-retry")).toBe("true")
 								const conflict = yield* keyedCreate(key, messages, "Different title")
 								expect(conflict.status).toBe(409)
 								const differentCommand = yield* keyedCreate(key, [...messages, "extra"])
 								expect(differentCommand.status).toBe(409)
 								const retried = yield* keyedCreate(key, messages)
-								expect(retried.status).toBe(202)
-								expect(yield* Effect.promise(() => retried.json())).toEqual(pending)
-								return { key, id: pending.id, messages }
+								expect(retried.status).toBe(503)
+								expect(retried.headers.get("x-should-retry")).toBe("true")
+								return { key, messages }
 							}),
 					)
 					aggregateUnavailable = true
@@ -2384,7 +2377,10 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					expect(waitCalls).toBe(6)
 
 					lagMode = "off"
-					for (const { key, id, messages } of admitted) {
+					for (const { key, messages } of admitted) {
+						const replayed = yield* keyedCreate(key, messages)
+						expect(replayed.status).toBe(201)
+						const { id } = (yield* Effect.promise(() => replayed.json())) as { id: string }
 						const recovered = yield* sendRequest(apiFetch, {
 							method: "GET",
 							path: `/v1/sessions/${id}`,
@@ -2528,17 +2524,8 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						headers: AUTH_HEADERS,
 						body: { agent: agent.id, environment_id: env2.id },
 					})
-					expect(pendingValidRes.status).toBe(202)
-					const pendingValid = (yield* Effect.promise(() => pendingValidRes.json())) as {
-						id: string
-						type: string
-						pending: boolean
-					}
-					expect(pendingValid).toEqual({
-						id: pendingValid.id,
-						type: "session",
-						pending: true,
-					})
+					expect(pendingValidRes.status).toBe(503)
+					expect(pendingValidRes.headers.get("x-should-retry")).toBe("true")
 
 					beforeAdmit = () =>
 						agents
@@ -2567,7 +2554,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 		}
 	})
 
-	it("checks readiness for the pinned version after admission and keeps polling pending until that version projects", async () => {
+	it("checks readiness for the pinned version after admission and asks for a retry until that version projects", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 1, 1),
 		)
@@ -2674,14 +2661,15 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						headers: AUTH_HEADERS,
 						body: { agent: agent.id, environment_id: env.id },
 					})
-					expect(pendingRes.status).toBe(202)
+					expect(pendingRes.status).toBe(503)
+					expect(pendingRes.headers.get("x-should-retry")).toBe("true")
 					expect(version2Waits).toBe(1)
-					const pendingBody = (yield* Effect.promise(() => pendingRes.json())) as {
-						id: string
-						type: string
-						pending: boolean
+					const unreadable = (yield* Effect.promise(() => pendingRes.json())) as {
+						error: { message: string }
 					}
-					expect(pendingBody).toEqual({ id: pendingBody.id, type: "session", pending: true })
+					const pendingBody = {
+						id: /^Session (\S+) is not readable yet\./u.exec(unreadable.error.message)?.[1] ?? "",
+					}
 
 					const pendingSessionId = SessionId.make(pendingBody.id)
 					const projectedSession = yield* realSessionViews.waitFor(
@@ -4663,8 +4651,9 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 							return yield* Effect.die(new Error("Seeded admission was never called."))
 						}
 						if (delayArchiveRead) {
-							expect(response.status).toBe(202)
-							expect(created).toEqual({ id, type: "session", pending: true })
+							expect(response.status).toBe(503)
+							expect(response.headers.get("x-should-retry")).toBe("true")
+							expect(created).toMatchObject({ error: { type: "service_unavailable" } })
 							delayArchiveRead = false
 						} else {
 							expect(response.status).toBe(201)
@@ -5147,7 +5136,6 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						headers: {},
 						payload: { agent: agent.id, environment_id: env.id, title: "Client Unkeyed Session" },
 					})
-					expect("pending" in clientUnkeyedSess).toBe(false)
 					expect(clientUnkeyedSess.id).toMatch(/^sess_/)
 
 					const sessCountBeforeClientKey = new Set(admittedSessionIds).size

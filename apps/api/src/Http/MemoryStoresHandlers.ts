@@ -15,6 +15,7 @@ import { encodeResourceMetadata, resourceMetadataFields } from "@checkfu/domain/
 import { MAX_MEMORY_CONTENT_BYTES, MemoryPath } from "@checkfu/domain/Memory/MemoryTypes"
 import type { WritePrecondition } from "@checkfu/domain/Memory/MemoryTypes"
 import { MemoryView } from "@checkfu/domain/Memory/MemoryView.view"
+import type { MemorySnapshot } from "@checkfu/domain/Memory/MemoryView.view"
 import {
 	MemoryStoreConfigurationConflict,
 	UpdateMemoryStore,
@@ -42,9 +43,9 @@ import {
 	createIdentity,
 	reusedKey,
 	handled,
-	isPending,
-	orPending,
-	orPendingWithin,
+	orCommitted,
+	recordedAt,
+	retryAfterCommit,
 	present,
 	readExisting,
 	reject,
@@ -71,6 +72,7 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 		const stores = yield* MemoryStore
 		const storeViews = yield* MemoryStoreView
 		const memoryViews = yield* MemoryView
+		const memories = yield* Memory
 		const access = yield* MemoryAccess
 		const deleteMemory = yield* DeleteMemoryDecision
 		const list = yield* makeLister
@@ -107,6 +109,27 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 			return { configuration_version, metadata }
 		})
 
+		const committedStore = (id: MemoryStoreId) =>
+			Effect.gen(function* () {
+				const state = yield* stores.get(id)
+				if (state.status === "" || state.status === "deleted") {
+					return yield* reject(404, `Memory store ${id} not found.`)
+				}
+				if (state.created_at === 0) {
+					return yield* retryAfterCommit(`Memory store ${id} is not readable yet.`)
+				}
+				return {
+					id,
+					type: "memory_store" as const,
+					name: state.name,
+					description: state.description,
+					metadata: state.metadata,
+					created_at: recordedAt(state.created_at),
+					updated_at: recordedAt(state.updated_at),
+					archived_at: state.archived_at === null ? null : recordedAt(state.archived_at),
+				} satisfies MemoryStoreSnapshot
+			})
+
 		const existingStore = (id: MemoryStoreId) => {
 			const ref = MemoryStore.ref(id)
 			return readExisting({
@@ -134,7 +157,7 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 						`A memory holds at most ${MAX_MEMORY_CONTENT_BYTES} bytes; this one is ${measured.content_size_bytes}.`,
 					)
 				}
-				const { receipt, commit, listed } = yield* access
+				const { receipt, commit } = yield* access
 					.write({
 						storeId,
 						memoryId,
@@ -167,22 +190,37 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 					)
 					return Option.some(written)
 				})
-				const result = yield* read.pipe(
-					orPendingWithin(memoryId, "memory", { memory_store_id: storeId }),
+				const deletedAfterWrite = reject(
+					404,
+					`Memory ${memoryId} was deleted after the write committed.`,
 				)
-				if (isPending(result)) {
-					return result
-				}
-				const written = Option.getOrNull(result)
-				if (written === null || written.version !== receipt.reply.version || !listed) {
+				const committed = Effect.gen(function* () {
+					const state = yield* memories.get(memoryId)
+					if (state.status === "deleted") {
+						return yield* deletedAfterWrite
+					}
+					if (
+						state.status !== "present" ||
+						state.created_at === 0 ||
+						state.version !== receipt.reply.version
+					) {
+						return yield* retryAfterCommit(`Memory ${memoryId} is not readable yet.`)
+					}
 					return {
 						id: memoryId,
 						type: "memory" as const,
-						pending: true as const,
 						memory_store_id: storeId,
-					}
-				}
-				return written
+						path: state.path,
+						content,
+						content_sha256: state.content_sha256,
+						content_size_bytes: measured.content_size_bytes,
+						version: state.version,
+						created_at: recordedAt(state.created_at),
+						updated_at: recordedAt(state.updated_at),
+					} satisfies MemorySnapshot
+				})
+				const result = yield* read.pipe(orCommitted(Effect.asSome(committed)))
+				return Option.getOrNull(result) ?? (yield* deletedAfterWrite)
 			})
 
 		const existingMemory = (storeId: MemoryStoreId, memoryId: MemoryId) =>
@@ -222,16 +260,11 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 						.pipe(Effect.catchTag("MemoryStoreAlreadyExists", () => reusedKey))
 					const caughtUp = yield* storeViews
 						.get(MemoryStore.ref(id), { atLeast: receipt })
-						.pipe(orPending(id, "memory_store"))
-					if (isPending(caughtUp)) {
-						return caughtUp
+						.pipe(Effect.as(true), orCommitted(Effect.succeed(false)))
+					if (!caughtUp) {
+						return storeResource(yield* committedStore(id))
 					}
-					const page = yield* storeViews
-						.list(MemoryStore.ref(id), { take: 1, order: "asc" })
-						.pipe(orPending(id, "memory_store"))
-					if (isPending(page)) {
-						return page
-					}
+					const page = yield* storeViews.list(MemoryStore.ref(id), { take: 1, order: "asc" })
 					const created = page.entries[0]
 					if (created === undefined || created.event._tag !== "memory_store.created") {
 						return yield* reject(500, "Failed to load created memory store.")
@@ -277,10 +310,7 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 					)
 					const result = yield* storeViews
 						.get(MemoryStore.ref(id), { atLeast: receipt })
-						.pipe(orPending(id, "memory_store"))
-					if (isPending(result)) {
-						return result
-					}
+						.pipe(orCommitted(Effect.asSome(committedStore(id))))
 					return storeResource(yield* present(result, 404, `Memory store ${id} not found.`))
 				}).pipe(handled),
 			)
@@ -293,7 +323,6 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 							: yield* expectedConfiguration(id, query.configuration_sha256)
 					const result = yield* archiveAndRead(
 						id,
-						"memory_store",
 						"Memory store",
 						stores.send(
 							new ArchiveMemoryStore({
@@ -304,8 +333,9 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 							}),
 						),
 						(receipt) => storeViews.get(MemoryStore.ref(id), { atLeast: receipt }),
+						committedStore(id),
 					)
-					return isPending(result) ? result : storeResource(result)
+					return storeResource(result)
 				}).pipe(handled),
 			)
 			.handle("delete", ({ params }) =>

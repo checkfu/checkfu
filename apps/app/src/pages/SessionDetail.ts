@@ -175,7 +175,6 @@ const Message = UiSchema.TaggedEnum({
 	ReviewArchive: {},
 	CancelArchive: {},
 	ConfirmArchive: {},
-	CheckArchive: {},
 	EditAnswer: { id: Schema.String, text: Schema.String },
 	MarkFailed: { id: Schema.String, checked: Schema.Boolean },
 	Answer: { id: Schema.String, kind: AnswerKind },
@@ -208,7 +207,7 @@ const Model = Schema.Struct({
 	restoredAnswer: Schema.NullOr(Schema.String),
 	sending: Schema.Boolean,
 	interrupting: Schema.Boolean,
-	archive: Schema.Literals(["idle", "review", "pending", "accepted"]),
+	archive: Schema.Literals(["idle", "review", "pending"]),
 	sendKey: Schema.NullOr(Submission),
 	interruptKey: Schema.NullOr(Submission),
 	answers: Schema.Record(Schema.String, Answer),
@@ -528,8 +527,6 @@ export const SessionDetail = Html.component({
 					return session === undefined || session.archived_at !== null || model.archive !== "review"
 						? model
 						: $.evolve({ archive: "pending" }).run(write(SessionWrite.Archive()))
-				case "CheckArchive":
-					return $.run(refresh)
 				case "EditAnswer":
 				case "MarkFailed": {
 					const answer = answerOf(model.answers, message.id)
@@ -613,7 +610,7 @@ export const SessionDetail = Html.component({
 						case "Archive":
 							return $.evolve({
 								signInRequired,
-								archive: outcome._tag === "Accepted" ? "accepted" : "idle",
+								archive: "idle",
 								archiveError: error,
 							})
 						case "Answer": {
@@ -815,15 +812,6 @@ export const SessionDetail = Html.component({
 				[model.sendError, model.interruptError, model.archiveError].flatMap((error, index) =>
 					error === null ? [] : [h.div.key(String(index)).children(Callout(h, "error", [error]))],
 				),
-				model.archive === "accepted"
-					? Callout(h, "info", [
-							"Archive accepted. The change is still being applied. ",
-							Button(h, { size: "sm", variant: "outline" })
-								.disabled(h.queries.session.waiting)
-								.on("click", Message.CheckArchive())
-								.children("Check status"),
-						])
-					: null,
 				h.div.attrs(sx(styles.layout)).children(
 					h.div.attrs(sx(styles.stack, styles.panel)).children(
 						history === undefined

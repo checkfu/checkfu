@@ -5,7 +5,6 @@ import {
 	AutomationRunQueued,
 	AutomationRunResource,
 	ListAgentsResponse,
-	PendingAutomation,
 } from "@checkfu/sdk/Api"
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client"
 import type { CallToolRequestParams } from "@modelcontextprotocol/client"
@@ -59,14 +58,12 @@ it.live(
 				try {
 					const path = "notes/reading queue #1.bin"
 					const original = new Uint8Array(150_000).fill(0xff)
-					const artifact = await owner.waitForPending(
-						await owner.artifacts.create({
-							name: "Reading notes",
-							files: [
-								{ path, content: Buffer.from(original).toString("base64"), encoding: "base64" },
-							],
-						}),
-					)
+					const artifact = await owner.artifacts.create({
+						name: "Reading notes",
+						files: [
+							{ path, content: Buffer.from(original).toString("base64"), encoding: "base64" },
+						],
+					})
 					const newer = await owner.artifacts.versions.create(artifact.id, {
 						version: 1,
 						files: [{ path, content: "A newer reading list." }],
@@ -177,12 +174,10 @@ it.live(
 				})
 				const client = await connected(fetchWeb)
 				try {
-					const webhook = await owner.waitForPending(
-						await owner.webhooks.create({
-							url: "https://hooks.example.com/reading",
-							event_types: ["session.status_idled"],
-						}),
-					)
+					const webhook = await owner.webhooks.create({
+						url: "https://hooks.example.com/reading",
+						event_types: ["session.status_idled"],
+					})
 					await owner.webhooks.pause(webhook.id)
 					const update = (url: string) => ({
 						name: "webhooks_updateWebhook",
@@ -228,15 +223,12 @@ it.live(
 				})
 				const client = await connected(fetchWeb)
 				try {
-					const agent = await owner.waitForPending(
-						await owner.agents.create({ name: "Source reviewer", model: "gpt-6.2-sol" }),
-					)
-					const environment = await owner.waitForPending(
-						await owner.environments.create({ name: "Workspace" }),
-					)
-					const session = await owner.waitForPending(
-						await owner.sessions.create({ agent: agent.id, environment_id: environment.id }),
-					)
+					const agent = await owner.agents.create({ name: "Source reviewer", model: "gpt-6.2-sol" })
+					const environment = await owner.environments.create({ name: "Workspace" })
+					const session = await owner.sessions.create({
+						agent: agent.id,
+						environment_id: environment.id,
+					})
 					const summary = await callOk(client, {
 						name: "sessions_getUsage",
 						arguments: { path: { session_id: session.id } },
@@ -335,9 +327,7 @@ const exerciseRetry = async (fetch: typeof globalThis.fetch) => {
 	}
 }
 
-const decodeAutomation = Schema.decodeUnknownSync(
-	Schema.toCodecJson(Schema.Union([AutomationResource, PendingAutomation])),
-)
+const decodeAutomation = Schema.decodeUnknownSync(Schema.toCodecJson(AutomationResource))
 const decodeQueuedRun = Schema.decodeUnknownSync(Schema.toCodecJson(AutomationRunQueued))
 const decodeRun = Schema.decodeUnknownSync(Schema.toCodecJson(AutomationRunResource))
 const decodeRuns = Schema.decodeUnknownSync(
@@ -389,12 +379,8 @@ describe("independent MCP SDK interoperability", () => {
 								"automationRuns_list",
 							]),
 						)
-						const agent = await inspector.waitForPending(
-							await inspector.agents.create({ name: "Reporter", model: "gpt-6.2-sol" }),
-						)
-						const environment = await inspector.waitForPending(
-							await inspector.environments.create({ name: "Reports" }),
-						)
+						const agent = await inspector.agents.create({ name: "Reporter", model: "gpt-6.2-sol" })
+						const environment = await inspector.environments.create({ name: "Reports" })
 						const pin = { type: "agent", id: agent.id, version: 1 } as const
 						const created = decodeAutomation(
 							await callOk(client, {
@@ -415,9 +401,6 @@ describe("independent MCP SDK interoperability", () => {
 								},
 							}),
 						)
-						if ("pending" in created) {
-							await inspector.waitForPending(created)
-						}
 						const path = { automation_id: created.id }
 						const automation = await callOk(client, {
 							name: "automations_getAutomation",

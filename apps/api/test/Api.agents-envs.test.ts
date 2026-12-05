@@ -1125,7 +1125,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 		}),
 	)
 
-	it("returns 202 with the committed id when the view lags behind a create", async () => {
+	it("returns the created agent from committed state when the view lags behind a create", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "unused", 1, 1),
 		)
@@ -1156,13 +1156,19 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 						headers: AUTH_HEADERS,
 						body: { name: "Lagging Agent", model: "gpt-4o-mini" },
 					})
-					expect(created.status).toBe(202)
+					expect(created.status).toBe(201)
 					const body = (yield* Effect.promise(() => created.json())) as {
 						id: string
-						type: string
-						pending: boolean
+						created_at: string
+						updated_at: string
 					}
-					expect(body).toEqual({ id: body.id, type: "agent", pending: true })
+					expect(body).toMatchObject({
+						type: "agent",
+						name: "Lagging Agent",
+						version: 1,
+						archived_at: null,
+					})
+					expect(body.updated_at).toBe(body.created_at)
 
 					yield* views.waitFor(
 						Agent.ref(AgentId.make(body.id)),
@@ -1182,7 +1188,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 		}
 	})
 
-	it("returns 202 with the committed id when the read after a create fails outright", async () => {
+	it("returns the created agent from committed state when the read after a create fails outright", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "unused", 1, 1),
 		)
@@ -1206,9 +1212,9 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 						headers: AUTH_HEADERS,
 						body: { name: "Unreadable Agent", model: "gpt-4o-mini" },
 					})
-					expect(created.status).toBe(202)
+					expect(created.status).toBe(201)
 					const body = (yield* Effect.promise(() => created.json())) as { id: string }
-					expect(body).toEqual({ id: body.id, type: "agent", pending: true })
+					expect(body).toMatchObject({ type: "agent", name: "Unreadable Agent", version: 1 })
 					expect(body.id).toMatch(/^agent_/)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
@@ -1277,7 +1283,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 							system: "Keep this system prompt",
 						},
 					})
-					expect(createdAgent.status).toBe(202)
+					expect(createdAgent.status).toBe(201)
 					const { id: agentId } = (yield* Effect.promise(() => createdAgent.json())) as {
 						id: string
 					}
@@ -1288,7 +1294,12 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 						headers: AUTH_HEADERS,
 						body: { version: 1, name: "Renamed While Lagging" },
 					})
-					expect(updatedAgent.status).toBe(202)
+					expect(updatedAgent.status).toBe(200)
+					expect(yield* Effect.promise(() => updatedAgent.json())).toMatchObject({
+						version: 2,
+						name: "Renamed While Lagging",
+						system: "Keep this system prompt",
+					})
 					const agentState = yield* agents.get(AgentId.make(agentId))
 					expect(agentState.version).toBe(2)
 					expect(agentState.name).toBe("Renamed While Lagging")
@@ -1312,7 +1323,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 							description: "Preserve description",
 						},
 					})
-					expect(createdEnv.status).toBe(202)
+					expect(createdEnv.status).toBe(201)
 					const { id: envId } = (yield* Effect.promise(() => createdEnv.json())) as { id: string }
 
 					const updatedEnv = yield* sendRequest(apiFetch, {
@@ -1321,7 +1332,12 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 						headers: AUTH_HEADERS,
 						body: { version: 1, name: "Renamed Env" },
 					})
-					expect(updatedEnv.status).toBe(202)
+					expect(updatedEnv.status).toBe(200)
+					expect(yield* Effect.promise(() => updatedEnv.json())).toMatchObject({
+						version: 2,
+						name: "Renamed Env",
+						description: "Preserve description",
+					})
 					const envState = yield* environments.get(EnvironmentId.make(envId))
 					expect(envState.version).toBe(2)
 					expect(envState.name).toBe("Renamed Env")
@@ -1596,7 +1612,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 		}
 	})
 
-	it("returns 202 pending instead of another writer's version when a newer environment update lands before reading EnvironmentView", async () => {
+	it("returns the current environment when a newer update lands before reading EnvironmentView", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 1, 1),
 		)
@@ -1660,11 +1676,12 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 							config: { type: "cloud", networking: { type: "unrestricted" } },
 						},
 					})
-					expect(updateRes.status).toBe(202)
-					expect(yield* Effect.promise(() => updateRes.json())).toEqual({
+					expect(updateRes.status).toBe(200)
+					expect(yield* Effect.promise(() => updateRes.json())).toMatchObject({
 						id: created.id,
 						type: "environment",
-						pending: true,
+						version: 3,
+						name: "Writer B Env v3",
 					})
 
 					const headRes = yield* sendRequest(apiFetch, {
@@ -1776,13 +1793,13 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 						headers: AUTH_HEADERS,
 						body: { version: 1, name: "No-op Agent" },
 					})
-					expect(stalledRes.status).toBe(202)
+					expect(stalledRes.status).toBe(200)
 					expect(stalledTimeouts).toEqual(["50 millis"])
-					expect(yield* Effect.promise(() => stalledRes.json())).toEqual({
+					expect(yield* Effect.promise(() => stalledRes.json())).toMatchObject({
 						id: created.id,
 						type: "agent",
 						version: 1,
-						pending: true,
+						name: "No-op Agent",
 					})
 				}).pipe(
 					Effect.scoped,
@@ -3012,7 +3029,6 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 						headers: {},
 						payload: { name: "Generated Client Agent", model: "gpt-4o-mini" },
 					})
-					expect("pending" in clientAgent).toBe(false)
 					expect(clientAgent.id).toMatch(/^agent_/)
 					const directRawClient = yield* HttpApiClient.makeWith(CheckfuApi, {
 						baseUrl: "http://localhost",
@@ -3028,13 +3044,11 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 						headers: {},
 						payload: { name: "Generated Client Env" },
 					})
-					expect("pending" in clientEnv).toBe(false)
 					expect(clientEnv.id).toMatch(/^env_/)
 					const clientSession = yield* directRawClient.sessions.create({
 						headers: {},
 						payload: { agent: clientAgent.id, environment_id: clientEnv.id },
 					})
-					expect("pending" in clientSession).toBe(false)
 					expect(clientSession.id).toMatch(/^sess_/)
 
 					const agentCountBeforeClientKey = new Set(sentAgentIds).size

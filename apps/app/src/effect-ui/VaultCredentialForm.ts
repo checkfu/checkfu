@@ -7,16 +7,8 @@ import { Html } from "@effect/ui/html"
 import { Redacted, Schema } from "effect"
 import { mcpConnectors } from "../mcp-connectors.ts"
 import { newIdempotencyKey } from "../api.ts"
-import { ReceiptNotice, SecretField, styles } from "./VaultControls.ts"
-import {
-	Checked,
-	CheckVaultReceipt,
-	CredentialDraft,
-	draftTarget,
-	Outcome,
-	Receipt,
-	WriteVault,
-} from "./VaultData.ts"
+import { SecretField, styles } from "./VaultControls.ts"
+import { CredentialDraft, draftTarget, Outcome, WriteVault } from "./VaultData.ts"
 
 const Fields = Schema.Struct({
 	scope: Schema.Literals(["exact", "prefix"]),
@@ -89,8 +81,6 @@ const Message = UiSchema.TaggedEnum({
 	EditedToken: { filled: Schema.Boolean },
 	Submitted: { token: Schema.Redacted(Schema.String) },
 	Updated: { result: Outcome },
-	Check: {},
-	Checked: { result: Checked },
 })
 const Events = UiSchema.TaggedEnum({ ChangedVault: {} })
 const Attempt = Schema.Struct({
@@ -114,7 +104,6 @@ export const VaultCredentialForm = Html.component({
 		fields: Fields,
 		attempt: Schema.NullOr(Attempt),
 		uncertain: Schema.Array(Schema.String),
-		receipt: Schema.NullOr(Receipt),
 		error: Schema.NullOr(Schema.String),
 		filled: Schema.Boolean,
 		saving: Schema.Boolean,
@@ -135,7 +124,6 @@ export const VaultCredentialForm = Html.component({
 			},
 			attempt: null,
 			uncertain: [],
-			receipt: null,
 			error: null,
 			filled: false,
 			saving: false,
@@ -148,8 +136,8 @@ export const VaultCredentialForm = Html.component({
 				$.evolve({ fields: { ...$.model.fields, [key]: value } }),
 			EditedToken: ($, { filled }) => $.evolve({ filled, tokenEdits: $.model.tokenEdits + 1 }),
 			Submitted: ($, { token }) => {
-				const { fields, saving, receipt, tokenEdits, attempt, uncertain } = $.model
-				if (saving || receipt !== null || !ready(fields) || Redacted.value(token) === "") {
+				const { fields, saving, tokenEdits, attempt, uncertain } = $.model
+				if (saving || !ready(fields) || Redacted.value(token) === "") {
 					return $.model
 				}
 				const draft = buildDraft(fields)
@@ -181,8 +169,6 @@ export const VaultCredentialForm = Html.component({
 							attempt: null,
 							uncertain: uncertain.filter((target) => target !== attempt?.target),
 						}).emit(Events.ChangedVault())
-					case "Waiting":
-						return $.evolve({ receipt: result.receipt, saving: false, filled: false })
 					case "Failed":
 						return $.evolve({
 							saving: false,
@@ -196,33 +182,10 @@ export const VaultCredentialForm = Html.component({
 						return $.model
 				}
 			},
-			Check: ($) =>
-				$.model.receipt === null
-					? $.model
-					: $.run(
-							CheckVaultReceipt.make({ vaultId: $.props.vaultId, receipt: $.model.receipt }).pipe(
-								Command.map((result) => Message.Checked({ result })),
-							),
-						),
-			Checked: ($, { result }) => {
-				const { fields, attempt, receipt, uncertain } = $.model
-				if (receipt === null) {
-					return $.model
-				}
-				return result._tag === "ReceiptWaiting"
-					? $.evolve({ receipt: { ...receipt, signedOut: result.signedOut } })
-					: $.evolve({
-							fields: cleared(fields),
-							receipt: null,
-							filled: false,
-							attempt: null,
-							uncertain: uncertain.filter((target) => target !== attempt?.target),
-						}).emit(Events.ChangedVault())
-			},
 		},
-		view: (h, { fields, saving, receipt, error, filled }) => {
+		view: (h, { fields, saving, error, filled }) => {
 			const connector = bearerConnectors.find(([, { mcp }]) => mcp.url === fields.server)
-			const blocked = saving || receipt !== null
+			const blocked = saving
 			const field = (
 				key: "name" | "server" | "headerName" | "headerValue" | "username" | "password",
 				label: string,
@@ -255,9 +218,6 @@ export const VaultCredentialForm = Html.component({
 					}),
 				)
 				.children(
-					receipt === null
-						? null
-						: ReceiptNotice(h, receipt, h.isRunning(CheckVaultReceipt), Message.Check()),
 					h.fieldset
 						.attrs(sx(styles.fields))
 						.disabled(blocked)
@@ -368,4 +328,4 @@ export const VaultCredentialForm = Html.component({
 				)
 		},
 	})
-	.pipe(Component.provide([WriteVault.layer, CheckVaultReceipt.layer]))
+	.pipe(Component.provide([WriteVault.layer]))

@@ -98,13 +98,11 @@ import Checkfu, { FileId } from "@checkfu/sdk"
 
 const client = new Checkfu()
 
-const session = await client.waitForPending(
-	await client.sessions.create({
-		agent: agent.id,
-		environment_id: environment.id,
-		resources: [{ type: "file", file_id: FileId.make(file.id), mount_path: "/q3/report.pdf" }],
-	}),
-)
+const session = await client.sessions.create({
+	agent: agent.id,
+	environment_id: environment.id,
+	resources: [{ type: "file", file_id: FileId.make(file.id), mount_path: "/q3/report.pdf" }],
+})
 ```
 
 The agent reads it at `/mnt/session/uploads/q3/report.pdf`. A leading slash starts at the uploads directory. `q3/report.pdf` resolves to the same file path. Omit `mount_path` to use the filename, or pass `null` to use the file ID.

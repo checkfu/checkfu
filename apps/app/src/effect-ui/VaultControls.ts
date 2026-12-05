@@ -1,10 +1,8 @@
-import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
+import { Field, Input } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
-import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
 import type { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
-import type { Receipt } from "./VaultData.ts"
 
 export const styles = stylex.create({
 	root: { display: "contents" },
@@ -28,41 +26,8 @@ export const styles = stylex.create({
 		gap: space.md,
 		textAlign: "left",
 	},
-	notice: { maxWidth: "42rem", display: "flex", flexDirection: "column", gap: space.md },
 	standalone: { alignSelf: "flex-start" },
 })
-
-export const ReceiptNotice = <M>(h: Html.H<M>, receipt: Receipt, checking: boolean, check: M) =>
-	Callout(h, "info", [
-		h.div.attrs(sx(styles.notice)).children(
-			h.p
-				.attr("role", "status")
-				.children(
-					"Change accepted for ",
-					h.code.attrs(sx(ui.breakAnywhere)).children(receipt.observation.id),
-					". ",
-					receipt.signedOut
-						? "Sign in again before checking this change."
-						: "The change is not visible yet.",
-				),
-			h.div.attrs(sx(styles.actions)).children(
-				Button(h, { size: "sm", variant: "outline" })
-					.disabled(checking)
-					.on("click", check)
-					.children(checking ? "Checking…" : "Check change"),
-				receipt.signedOut
-					? h.a
-							.attrs({
-								href: "/sign-in",
-								target: "_blank",
-								rel: "noopener noreferrer",
-								...sx(ui.underlined),
-							})
-							.children("Sign in (new tab)")
-					: null,
-			),
-		),
-	])
 
 export const SecretField = <M>(
 	h: Html.H<M>,

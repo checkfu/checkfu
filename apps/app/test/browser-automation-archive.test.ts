@@ -24,26 +24,21 @@ it.skipIf(!required && !chrome)(
 						fetch: apiFetch,
 					})
 					try {
-						const agent = await owner.waitForPending(
-							await owner.agents.create({ name: "Reading reviewer", model: "gpt-4o-mini" }),
-						)
-						const environment = await owner.waitForPending(
-							await owner.environments.create({ name: "Reading workspace" }),
-						)
+						const agent = await owner.agents.create({
+							name: "Reading reviewer",
+							model: "gpt-4o-mini",
+						})
+						const environment = await owner.environments.create({ name: "Reading workspace" })
 						const task = "Review the reading list."
-						const automation = await owner.waitForPending(
-							await owner.automations.create(
-								{
-									name: "Scheduled reading review",
-									agent: agent.id,
-									environment_id: environment.id,
-									initial_events: [
-										{ type: "user.message", content: [{ type: "text", text: task }] },
-									],
-									schedule: { type: "cron", expression: "0 9 * * 1-5", timezone: "UTC" },
-								},
-								{ idempotencyKey: "scheduled-reading-archive" },
-							),
+						const automation = await owner.automations.create(
+							{
+								name: "Scheduled reading review",
+								agent: agent.id,
+								environment_id: environment.id,
+								initial_events: [{ type: "user.message", content: [{ type: "text", text: task }] }],
+								schedule: { type: "cron", expression: "0 9 * * 1-5", timezone: "UTC" },
+							},
+							{ idempotencyKey: "scheduled-reading-archive" },
 						)
 						expect(automation.upcoming_runs_at.length).toBeGreaterThan(0)
 						const queued = await owner.automations.run(automation.id)
@@ -153,12 +148,10 @@ it.skipIf(!required && !chrome)(
 									expect((await owner.automations.retrieve(automation.id)).status).toBe("active")
 
 									await review(automation.name, automation.revision)
-									const saved = await owner.waitForPending(
-										await owner.automations.update(automation.id, {
-											revision: automation.revision,
-											name: "Updated reading review",
-										}),
-									)
+									const saved = await owner.automations.update(automation.id, {
+										revision: automation.revision,
+										name: "Updated reading review",
+									})
 									await click("Archive automation")
 									await see("This Automation changed. Review the latest revision before archiving.")
 									await see(saved.name)

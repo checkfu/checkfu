@@ -10,7 +10,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"keeps the standalone Environment draft after sign-in and retrieves an accepted create without sending it again",
+	"keeps the standalone Environment draft after sign-in and creates it once",
 	{ timeout: 90_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
@@ -23,32 +23,20 @@ it.skipIf(!required && !chrome)(
 						apiKey: TEST_API_KEY,
 						fetch: apiFetch,
 					})
-					const releaseCreate = Promise.withResolvers<void>()
 					const statuses: Array<number> = []
-					let acceptedId: string | undefined
-					let authenticatedReceiptReads = 0
+					let createdId: string | undefined
 					const dashboardFetch: typeof fetch = async (input, init) => {
 						const request = new Request(input, init)
 						const path = new URL(request.url).pathname
-						if (
-							request.method === "GET" &&
-							path === "/v1/environments/" + acceptedId &&
-							request.headers.has("authorization")
-						) {
-							authenticatedReceiptReads++
-						}
 						const response = await apiFetch(request)
 						if (request.method !== "POST" || path !== "/v1/environments") {
 							return response
 						}
 						statuses.push(response.status)
-						if (!response.ok) {
-							return response
+						if (response.ok) {
+							createdId = ((await response.clone().json()) as { id: string }).id
 						}
-						const { id } = (await response.json()) as { id: string }
-						acceptedId = id
-						await releaseCreate.promise
-						return Response.json({ id, type: "environment", pending: true }, { status: 202 })
+						return response
 					}
 					try {
 						await withDashboard(dashboardFetch, (origin) =>
@@ -143,20 +131,7 @@ it.skipIf(!required && !chrome)(
 								).toBe(draft.description)
 								expect(statuses).toEqual([401])
 								await click("Create environment")
-								const id = await until(() => acceptedId, "the accepted Environment identifier")
-								await signOut()
-								releaseCreate.resolve()
-								await until(
-									() =>
-										evaluate<boolean>(
-											'document.activeElement?.id === "environment-create-sign-in-key" && document.querySelector("main").innerText.includes("Your Environment was accepted.")',
-										),
-									"sign-in for the accepted Environment",
-								)
-								expect(authenticatedReceiptReads).toBe(0)
-								await signIn()
-								await until(() => authenticatedReceiptReads === 1, "the automatic receipt read")
-								await click("Open environment")
+								const id = await until(() => createdId, "the created Environment identifier")
 								await until(
 									() =>
 										evaluate<boolean>(
@@ -176,7 +151,6 @@ it.skipIf(!required && !chrome)(
 							}),
 						)
 					} finally {
-						releaseCreate.resolve()
 						await owner.close()
 					}
 				})

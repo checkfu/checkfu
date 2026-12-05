@@ -1,4 +1,3 @@
-import { showsChanges } from "../src/automation-receipt.ts"
 import type { JsonAutomation } from "@checkfu/sdk/client"
 import { describe, expect, it, vi } from "vitest"
 import { makeFiringLabel } from "../src/automation-firing-label.ts"
@@ -154,16 +153,6 @@ it("clears each saved input explicitly when the user removes it", () => {
 	})
 })
 
-it("confirms saved context independently of JSON member order and refuses a missing binding", () => {
-	const changes = {
-		resources: [{ mount_path: "input.ts", file_id: "file_input", type: "file" as const }],
-		mcp_server_credentials: contextual.mcp_server_credentials,
-	}
-	const saved: JsonAutomation = { ...contextual, resources: [contextual.resources[0]!] }
-	expect(showsChanges(saved, changes)).toBe(true)
-	expect(showsChanges({ ...saved, mcp_server_credentials: [] }, changes)).toBe(false)
-})
-
 describe("editing an automation", () => {
 	it("sends nothing when nothing changed, so the server keeps every field as it is", () => {
 		expect(changesOf(draftOf(automation), draftOf(automation))).toEqual({})
@@ -273,31 +262,6 @@ describe("editing one schedule field", () => {
 		expect(changesOf(opened, { ...opened, timezone: "Asia/Tokyo" })).toEqual({
 			schedule: { timezone: "Asia/Tokyo" },
 		})
-	})
-})
-
-describe("waiting for an update to show", () => {
-	it("checks that the requested agent version was pinned", () => {
-		const pinned = { ...automation, agent: { id: "agent_2", version: 1 } }
-		expect(showsChanges(pinned, { agent: "agent_2" })).toBe(true)
-		expect(showsChanges(automation, { agent: "agent_2" })).toBe(false)
-		expect(showsChanges(pinned, { agent: { type: "agent", id: "agent_2", version: 2 } })).toBe(
-			false,
-		)
-	})
-
-	it("accepts a read only once every submitted field is visible", () => {
-		const changes = {
-			name: "Noon report",
-			schedule: { ...schedule, expression: "0 12 * * *" },
-		}
-		expect(showsChanges(automation, changes)).toBe(false)
-		expect(showsChanges({ ...automation, name: "Noon report" }, changes)).toBe(false)
-		expect(showsChanges({ ...automation, schedule: changes.schedule }, changes)).toBe(false)
-		expect(
-			showsChanges({ ...automation, name: "Noon report", schedule: changes.schedule }, changes),
-		).toBe(true)
-		expect(showsChanges(automation, {})).toBe(true)
 	})
 })
 
@@ -473,7 +437,7 @@ describe("an automation's machine credentials", () => {
 		})
 	})
 
-	it("edits past a saved credential that was since archived, and knows when the edit shows", () => {
+	it("edits past a saved credential that was since archived", () => {
 		const opened = draftOf({
 			...automation,
 			vault_ids: ["vlt_a"],
@@ -489,22 +453,5 @@ describe("an automation's machine credentials", () => {
 			machine_credentials: [{ credential_id: "vcrd_kept", env: "GH_TOKEN" }],
 			custom_tools: "wait",
 		})
-		const saved = (machine_credentials: JsonAutomation["machine_credentials"]) => ({
-			...automation,
-			custom_tools: "wait" as const,
-			machine_credentials,
-		})
-		expect(showsChanges(saved([{ credential_id: "vcrd_kept", env: "GH_TOKEN" }]), changes)).toBe(
-			true,
-		)
-		expect(
-			showsChanges(
-				saved([
-					{ credential_id: "vcrd_kept", env: "GH_TOKEN" },
-					{ credential_id: "vcrd_archived" },
-				]),
-				changes,
-			),
-		).toBe(false)
 	})
 })

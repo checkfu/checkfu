@@ -45,12 +45,10 @@ it.skipIf(!required && !chrome)(
 			archived_at: null,
 		}
 		let listed = false
-		const processed = Promise.withResolvers<void>()
 		const attempts: Array<string | null> = []
 		let writes = 0
 		let vaultDeletes = 0
 		let credentialDeletes = 0
-		let credentialReads = 0
 		let refusedVaultRead = false
 		await withDashboard(
 			async (input, init) => {
@@ -70,12 +68,7 @@ it.skipIf(!required && !chrome)(
 					}
 					if (request.method === "DELETE") {
 						vaultDeletes += 1
-						return Response.json({
-							id: vault.id,
-							type: "vault_deleted",
-							secrets: "erased",
-							custody: vault.custody,
-						})
+						return Response.json({ id: vault.id, type: "vault_deleted" })
 					}
 				}
 				if (url.pathname === credentialsPath) {
@@ -100,21 +93,11 @@ it.skipIf(!required && !chrome)(
 								{ status: 503 },
 							)
 						}
-						return Response.json(
-							{ id: credential.id, type: "vault_credential", vault_id: vault.id, pending: true },
-							{ status: 202 },
-						)
+						listed = true
+						return Response.json(credential, { status: 201 })
 					}
 				}
 				if (url.pathname === credentialPath) {
-					if (request.method === "GET") {
-						credentialReads += 1
-						if (credentialReads === 1) {
-							await processed.promise
-						}
-						listed = true
-						return Response.json(credential)
-					}
 					if (request.method === "POST") {
 						writes += 1
 						expect(await request.json()).toEqual({ token: "updated-browser-fixture" })
@@ -124,10 +107,8 @@ it.skipIf(!required && !chrome)(
 					if (request.method === "DELETE") {
 						listed = false
 						credentialDeletes += 1
-						return Response.json(
-							{ id: credential.id, type: "vault_credential_deleted", custody: "erasing" },
-							{ status: 202 },
-						)
+						vault = { ...vault, custody: { storing: 0, held: 0, erasing: 1 } }
+						return Response.json({ id: credential.id, type: "vault_credential_deleted" })
 					}
 				}
 				if (url.pathname === "/v1/vaults") {
@@ -209,18 +190,10 @@ it.skipIf(!required && !chrome)(
 						await contains("Secret storage is temporarily unavailable")
 						expect(await fieldValue("#vault-new-token")).toEqual(key)
 						await click("Save credential")
-						await until(() => credentialReads > 0, "the accepted write read-back starts")
-						await until(
-							() =>
-								evaluate<boolean>(
-									"document.querySelector('#vault-new-token')?.value === '' && document.querySelector('#vault-new-token').closest('fieldset').disabled",
-								),
-							"the accepted secret cleared while its receipt is pending",
-						)
+						await contains(credential.display_name)
 						expect(attempts[0]).toBeTruthy()
 						expect(attempts[1]).toBe(attempts[0])
-						processed.resolve()
-						await contains(credential.display_name)
+						expect(await fieldValue("#vault-new-token")).toEqual("")
 						expect(await evaluate<string>("document.documentElement.outerHTML")).not.toContain(key)
 						await click("Replace token")
 						await enter("td input[type=password]", "updated-browser-fixture")
@@ -241,7 +214,7 @@ it.skipIf(!required && !chrome)(
 						await click("Delete credential")
 						await contains("1 secret is still being erased.")
 						expect(credentialDeletes).toBe(1)
-						vault = { ...vault, updated_at: newer }
+						vault = { ...vault, updated_at: newer, custody: { storing: 0, held: 0, erasing: 0 } }
 						await until(
 							() => evaluate<boolean>("!document.body.innerText.includes('still being erased')"),
 							"a newer vault read confirmed erasure",
@@ -266,8 +239,6 @@ it.skipIf(!required && !chrome)(
 							`Vault browser flow failed after ${attempts.length} POSTs. Alert: ${alert ?? "none"}`,
 							{ cause: error },
 						)
-					} finally {
-						processed.resolve()
 					}
 				}),
 			apiKey,

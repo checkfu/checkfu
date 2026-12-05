@@ -1,12 +1,6 @@
 import { Command, UiSchema } from "@effect/ui"
 import { Effect, Schema } from "effect"
-import {
-	ApiError,
-	errorMessage,
-	isAcceptedReceipt,
-	isSignedOut,
-	newIdempotencyKey,
-} from "../api.ts"
+import { ApiError, errorMessage, isSignedOut, newIdempotencyKey } from "../api.ts"
 import { sessionDetails } from "../session-details-api.ts"
 import { answerFailure, sendFailure } from "../session-errors.ts"
 import { allowEvent, customResultEvent, denyEvent } from "../tool-calls.ts"
@@ -50,7 +44,6 @@ type SessionWrite = typeof SessionWrite.Type
 
 const WriteOutcome = UiSchema.TaggedEnum({
 	Saved: {},
-	Accepted: {},
 	Refused: { error: Schema.String, signedOut: Schema.Boolean, settled: Schema.Boolean },
 })
 export const WriteReceipt = Schema.Struct({ action: SessionWrite, outcome: WriteOutcome })
@@ -96,9 +89,6 @@ export class WriteSession extends Command.Service<WriteSession>()("dashboard/Wri
 				await applyWrite(sessionId, action)
 				return { action, outcome: WriteOutcome.Saved() }
 			} catch (error) {
-				if (action._tag === "Archive" && isAcceptedReceipt(error)) {
-					return { action, outcome: WriteOutcome.Accepted() }
-				}
 				const problem =
 					action._tag === "Answer"
 						? answerFailure(error)

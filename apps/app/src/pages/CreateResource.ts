@@ -8,14 +8,7 @@ import { Command, Component, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
-import {
-	ApiError,
-	checkfu,
-	errorMessage,
-	isAcceptedReceipt,
-	isSignedOut,
-	newIdempotencyKey,
-} from "../api.ts"
+import { ApiError, errorMessage, isSignedOut, newIdempotencyKey } from "../api.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { mcpConnector } from "../mcp-connectors.ts"
@@ -26,7 +19,6 @@ const styles = stylex.create({
 	form: { maxWidth: "42rem" },
 	fields: { display: "flex", flexDirection: "column", rowGap: space.xl, minWidth: 0 },
 	submit: { alignSelf: "flex-start" },
-	receiptActions: { display: "flex", alignItems: "center", gap: space.lg, marginTop: space.md },
 })
 
 export const ResourceKind = Schema.Literals(["vaults", "memory-stores"])
@@ -37,10 +29,6 @@ const Submission = Schema.Struct({
 	description: Schema.String,
 	key: Schema.String,
 })
-const Receipt = Schema.Struct({
-	id: Schema.String,
-	state: Schema.Literals(["pending", "visible", "signed-out"]),
-})
 
 const CreateResourceMessage = UiSchema.TaggedEnum({
 	ClickedLink: { href: Schema.String },
@@ -48,11 +36,8 @@ const CreateResourceMessage = UiSchema.TaggedEnum({
 	ChangedDescription: { value: Schema.String },
 	SubmittedResource: {},
 	SucceededStoreResource: { id: Schema.String },
-	AcceptedStoreResource: { receipt: Receipt },
 	FailedStoreResource: { message: Schema.String, submission: Schema.NullOr(Submission) },
 	LostSession: { uncertain: Schema.Boolean },
-	ClickedCheckReceipt: {},
-	CompletedCheckResource: { receipt: Receipt },
 })
 
 const Events = UiSchema.TaggedEnum({ ChangedCreate: { pending: Schema.Boolean } })
@@ -78,11 +63,6 @@ class StoreResource extends Command.Service<StoreResource>()("dashboard/StoreRes
 						: await memoryStoreWrites.create({ name, description }, key)
 				return CreateResourceMessage.SucceededStoreResource({ id: resource.id })
 			} catch (error) {
-				if (isAcceptedReceipt(error)) {
-					return CreateResourceMessage.AcceptedStoreResource({
-						receipt: { id: error.id, state: isSignedOut(error.cause) ? "signed-out" : "pending" },
-					})
-				}
 				if (isSignedOut(error)) {
 					return CreateResourceMessage.LostSession({ uncertain: prior !== null })
 				}
@@ -93,28 +73,6 @@ class StoreResource extends Command.Service<StoreResource>()("dashboard/StoreRes
 				})
 			}
 		}),
-	)
-}
-
-class CheckResource extends Command.Service<CheckResource>()("dashboard/CheckResource", {
-	args: { kind: ResourceKind, id: Schema.String },
-	success: CreateResourceMessage,
-}) {
-	static readonly layer = this.toLayer(({ kind, id }) =>
-		Effect.tryPromise({
-			try: (signal) =>
-				kind === "vaults"
-					? checkfu.vaults.retrieve(id, signal).then(() => undefined)
-					: checkfu.memoryStores.retrieve(id, signal).then(() => undefined),
-			catch: (error) => (isSignedOut(error) ? ("signed-out" as const) : ("pending" as const)),
-		}).pipe(
-			Effect.match({
-				onSuccess: () =>
-					CreateResourceMessage.CompletedCheckResource({ receipt: { id, state: "visible" } }),
-				onFailure: (state) =>
-					CreateResourceMessage.CompletedCheckResource({ receipt: { id, state } }),
-			}),
-		),
 	)
 }
 
@@ -157,7 +115,6 @@ export const CreateResource = Html.component({
 		description: Schema.String,
 		saving: Schema.Boolean,
 		previous: Schema.NullOr(Submission),
-		receipt: Schema.NullOr(Receipt),
 		error: Schema.NullOr(Schema.String),
 		requiresSignIn: Schema.Boolean,
 	}),
@@ -171,7 +128,6 @@ export const CreateResource = Html.component({
 			description: "",
 			saving: false,
 			previous: null,
-			receipt: null,
 			error: null,
 			requiresSignIn: false,
 		}),
@@ -180,8 +136,8 @@ export const CreateResource = Html.component({
 			ChangedName: ($, { value }) => $.evolve({ name: value }),
 			ChangedDescription: ($, { value }) => $.evolve({ description: value }),
 			SubmittedResource: ($) => {
-				const { saving, name, description, previous, receipt } = $.model
-				if (saving || receipt !== null || name.trim() === "") {
+				const { saving, name, description, previous } = $.model
+				if (saving || name.trim() === "") {
 					return $.model
 				}
 				return $.evolve({ saving: true, error: null, requiresSignIn: false })
@@ -194,7 +150,6 @@ export const CreateResource = Html.component({
 						href: resourceHref($.props.kind, id, $.props.connector, $.props.server),
 					}),
 				),
-			AcceptedStoreResource: ($, { receipt }) => $.evolve({ receipt, saving: false }),
 			FailedStoreResource: ($, { message, submission }) => {
 				const failed = $.evolve({ previous: submission, saving: false, error: message })
 				return submission === null ? failed.emit(Events.ChangedCreate({ pending: false })) : failed
@@ -216,18 +171,12 @@ export const CreateResource = Html.component({
 								replace: true,
 							}),
 						),
-			ClickedCheckReceipt: ($) =>
-				$.model.receipt === null
-					? $.model
-					: $.run(CheckResource.make({ kind: $.props.kind, id: $.model.receipt.id })),
-			CompletedCheckResource: ($, { receipt }) => $.evolve({ receipt }),
 		},
-		view: (h, { name, description, saving, receipt, error, requiresSignIn }) => {
-			const { kind, connector, server } = h.props
+		view: (h, { name, description, saving, error, requiresSignIn }) => {
+			const { kind, connector } = h.props
 			const text = copy[kind]
 			const href = hrefWith(`/${kind}`, { connector })
-			const blocked = saving || receipt !== null
-			const checking = h.isRunning(CheckResource)
+			const blocked = saving
 			const signInLink = () =>
 				h.a
 					.attrs({
@@ -238,37 +187,6 @@ export const CreateResource = Html.component({
 					})
 					.children("Sign in (new tab)")
 			return h.div.attrs(sx(styles.root)).children(
-				receipt === null
-					? null
-					: Callout(h, "info", [
-							h.p
-								.attr("role", "status")
-								.children(
-									"Change accepted for ",
-									h.code.attrs(sx(ui.breakAnywhere)).children(receipt.id),
-									". ",
-									receipt.state === "visible"
-										? "The change is now visible."
-										: receipt.state === "signed-out"
-											? "Sign in again before checking this change."
-											: "The change is not visible yet.",
-								),
-							h.div.attrs(sx(styles.receiptActions)).children(
-								Button(h, { size: "sm", variant: "outline" })
-									.disabled(checking)
-									.on("click", CreateResourceMessage.ClickedCheckReceipt())
-									.children(checking ? "Checking…" : "Check change"),
-								receipt.state === "signed-out" ? signInLink() : null,
-								receipt.state === "visible"
-									? h.a
-											.attrs({
-												href: resourceHref(kind, receipt.id, connector, server),
-												...sx(ui.underlined),
-											})
-											.children("Open resource")
-									: null,
-							),
-						]),
 				PageHeader(h, {
 					title: text.title,
 					breadcrumb: [
@@ -316,7 +234,7 @@ export const CreateResource = Html.component({
 											"Sign in again, then return here to finish creating. ",
 											signInLink(),
 										])
-									: receipt !== null || error === null
+									: error === null
 										? null
 										: Callout(h, "error", [error]),
 								Button(h, { type: "submit", style: styles.submit })
@@ -327,4 +245,4 @@ export const CreateResource = Html.component({
 			)
 		},
 	})
-	.pipe(Component.provide([StoreResource.layer, CheckResource.layer]))
+	.pipe(Component.provide([StoreResource.layer]))

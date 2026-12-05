@@ -33,20 +33,14 @@ it.skipIf(!required && !chrome)(
 						fetch: apiFetch,
 					})
 					try {
-						const agent = await client.waitForPending(
-							await client.agents.create({ name: "Source reviewer", model: "fixture" }),
-						)
+						const agent = await client.agents.create({ name: "Source reviewer", model: "fixture" })
 						for (const description of ["Read incoming records", "Review saved records"]) {
-							await client.waitForPending(
-								await client.environments.create({ name: "Review workspace", description }),
-							)
+							await client.environments.create({ name: "Review workspace", description })
 						}
 						const [defaultEnvironment, environment] = (await client.environments.list()).data
 						assert.ok(defaultEnvironment && environment)
 						expect(environment.name).toBe(defaultEnvironment.name)
-						const memory = await client.waitForPending(
-							await client.memoryStores.create({ name: "Shared notes" }),
-						)
+						const memory = await client.memoryStores.create({ name: "Shared notes" })
 						const source = "value\n42\n// café 🧪\n"
 						const input = await client.artifacts.create({
 							name: "Source input",
@@ -424,7 +418,7 @@ it.skipIf(!required && !chrome)(
 									resources: [{ type: "skill", artifact_id: skill.id, version: 1 }],
 								})
 
-								await client.waitForPending(await client.environments.archive(environment.id))
+								await client.environments.archive(environment.id)
 								await send("Page.navigate", { url: `${origin}/environments/${environment.id}` })
 								await contains("Archived")
 								expect(

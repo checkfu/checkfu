@@ -41,34 +41,28 @@ it.skipIf(!required && !chrome)(
 						fetch: apiFetch,
 					})
 					try {
-						const agent = await owner.waitForPending(
-							await owner.agents.create({ name: "Reading list helper", model: "gpt-4o-mini" }),
-						)
-						const environment = await owner.waitForPending(
-							await owner.environments.create({ name: "Reading list workspace" }),
-						)
-						const automation = await owner.waitForPending(
-							await owner.automations.create(
-								{
-									name: "Daily reading review",
-									agent: { type: "agent", id: agent.id, version: agent.version },
-									environment_id: environment.id,
-									initial_events: [
-										{
-											type: "user.message",
-											content: [{ type: "text", text: "Review the reading list." }],
-										},
-									],
-									schedule: { type: "cron", expression: "0 9 * * 1-5", timezone: "UTC" },
-								},
-								{ idempotencyKey: "reading-list-automation" },
-							),
+						const agent = await owner.agents.create({
+							name: "Reading list helper",
+							model: "gpt-4o-mini",
+						})
+						const environment = await owner.environments.create({ name: "Reading list workspace" })
+						const automation = await owner.automations.create(
+							{
+								name: "Daily reading review",
+								agent: { type: "agent", id: agent.id, version: agent.version },
+								environment_id: environment.id,
+								initial_events: [
+									{
+										type: "user.message",
+										content: [{ type: "text", text: "Review the reading list." }],
+									},
+								],
+								schedule: { type: "cron", expression: "0 9 * * 1-5", timezone: "UTC" },
+							},
+							{ idempotencyKey: "reading-list-automation" },
 						)
 						const writes: Array<number> = []
 						let creates = 0
-						let rejectNextReceipt = false
-						let requireReceiptSignIn = false
-						let rejectedReceiptReads = 0
 						const releaseFirstSave = Promise.withResolvers<void>()
 						const dashboardFetch: typeof fetch = async (input, init) => {
 							const request = new Request(input, init)
@@ -76,27 +70,9 @@ it.skipIf(!required && !chrome)(
 							if (request.method === "POST" && path === "/v1/automations") {
 								creates += 1
 							}
-							if (
-								requireReceiptSignIn &&
-								request.method === "GET" &&
-								path === `/v1/automations/${automation.id}`
-							) {
-								rejectedReceiptReads += 1
-								return new Response(null, { status: 401 })
-							}
 							const response = await apiFetch(request)
 							if (request.method === "POST" && path === `/v1/automations/${automation.id}`) {
 								writes.push(response.status)
-								if (rejectNextReceipt && response.ok) {
-									rejectNextReceipt = false
-									requireReceiptSignIn = true
-									const { id, type, revision } = (await response.json()) as {
-										id: string
-										type: string
-										revision: number
-									}
-									return Response.json({ id, type, revision, pending: true }, { status: 202 })
-								}
 								if (writes.length === 1 && response.ok) {
 									await releaseFirstSave.promise
 									await response.body?.cancel()
@@ -241,13 +217,11 @@ it.skipIf(!required && !chrome)(
 								await click("Edit")
 								const final = "Friday reading review"
 								await rename(final)
-								const other = await owner.waitForPending(
-									await owner.automations.update(automation.id, {
-										revision: committed.revision,
-										name: "Reading notes from another editor",
-										description: "Save the current reading notes.",
-									}),
-								)
+								const other = await owner.automations.update(automation.id, {
+									revision: committed.revision,
+									name: "Reading notes from another editor",
+									description: "Save the current reading notes.",
+								})
 								await click("Save")
 								await contains("These fields changed while you were editing")
 								await contains(other.name)
@@ -307,27 +281,6 @@ it.skipIf(!required && !chrome)(
 								)
 								expect(writes).toHaveLength(beforeConfirmation + 1)
 								expect(await owner.automations.retrieve(automation.id)).toEqual(saved)
-
-								await send("Page.navigate", { url: `${origin}/automations/${automation.id}` })
-								await enterDashboardKey(browser, TEST_API_KEY)
-								await click("Sign in")
-								await click("Edit")
-								const accepted = "Monthly reading review"
-								await rename(accepted)
-								const beforeAcceptedSave = writes.length
-								rejectNextReceipt = true
-								await click("Save")
-								await contains("Your change was accepted. Sign in to check it.")
-								expect(rejectedReceiptReads).toBeGreaterThan(0)
-								const acceptedSave = await owner.automations.retrieve(automation.id)
-								expect(acceptedSave).toMatchObject({ name: accepted, revision: saved.revision + 1 })
-								expect(writes).toHaveLength(beforeAcceptedSave + 1)
-								requireReceiptSignIn = false
-								await enterRecoveryKey(browser, TEST_API_KEY)
-								await click("Sign in")
-								await savedTitle(accepted)
-								expect(await owner.automations.retrieve(automation.id)).toEqual(acceptedSave)
-								expect(writes).toHaveLength(beforeAcceptedSave + 1)
 							}),
 						)
 					} finally {
@@ -359,12 +312,11 @@ it.skipIf(!required && !chrome).for([
 					try {
 						const name = "Reading list review"
 						const message = "Review the unpublished reading notes."
-						const agent = await owner.waitForPending(
-							await owner.agents.create({ name: "Reading list helper", model: "gpt-4o-mini" }),
-						)
-						const environment = await owner.waitForPending(
-							await owner.environments.create({ name: "Reading workspace" }),
-						)
+						const agent = await owner.agents.create({
+							name: "Reading list helper",
+							model: "gpt-4o-mini",
+						})
+						const environment = await owner.environments.create({ name: "Reading workspace" })
 						const writes: Array<{ key: string | null; body: unknown }> = []
 						const replacementChoices = new Map<string, unknown>()
 						const dashboardFetch: typeof fetch = async (input, init) => {
@@ -390,18 +342,14 @@ it.skipIf(!required && !chrome).for([
 								await response.body?.cancel()
 								replacementChoices.set(
 									"/v1/agents",
-									await owner.waitForPending(
-										await owner.agents.create({
-											name: "Replacement reviewer",
-											model: agent.model.id,
-										}),
-									),
+									await owner.agents.create({
+										name: "Replacement reviewer",
+										model: agent.model.id,
+									}),
 								)
 								replacementChoices.set(
 									"/v1/environments",
-									await owner.waitForPending(
-										await owner.environments.create({ name: "Replacement workspace" }),
-									),
+									await owner.environments.create({ name: "Replacement workspace" }),
 								)
 								return Response.json(
 									{
@@ -503,12 +451,10 @@ it.skipIf(!required && !chrome).for([
 										'fetch("/auth/sign-out",{method:"POST"}).then(reply => reply.status)',
 									),
 								).toBe(204)
-								const changed = await owner.waitForPending(
-									await owner.agents.update(agent.id, {
-										version: agent.version,
-										name: "Updated reviewer",
-									}),
-								)
+								const changed = await owner.agents.update(agent.id, {
+									version: agent.version,
+									name: "Updated reviewer",
+								})
 								expect(changed.version).toBeGreaterThan(agent.version)
 								await enterRecoveryKey(browser, TEST_API_KEY)
 								await click("Sign in")

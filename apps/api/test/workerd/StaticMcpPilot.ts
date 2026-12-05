@@ -67,44 +67,34 @@ try {
 				allowInsecureHttp: true,
 			})
 			try {
-				const agent = await client.waitForPending(
-					await client.agents.create({
-						name: "Synthetic reading echo",
-						harness: "custom",
-						model: "synthetic-echo",
-						mcp_servers: [{ type: "url", name: "reading", url: upstream.url }],
-						tools: [
-							{
-								type: "mcp_toolset",
-								mcp_server_name: "reading",
-								default_config: { enabled: false },
-								configs: [
-									{ name: "echo", enabled: true, permission_policy: { type: "always_ask" } },
-								],
-							},
-						],
-					}),
-				)
-				const environment = await client.waitForPending(
-					await client.environments.create({
-						name: "Static echo pilot",
-					}),
-				)
-				const vault = await client.waitForPending(
-					await client.vaults.create({
-						display_name: "Synthetic reading fixture",
-					}),
-				)
-				const credential = await client.waitForPending(
-					await client.vaults.credentials.create(vault.id, {
-						auth: {
-							type: "static_secret",
-							scope: { match: "exact", targets: [upstream.url] },
-							send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-							token: secret(upstreamToken),
+				const agent = await client.agents.create({
+					name: "Synthetic reading echo",
+					harness: "custom",
+					model: "synthetic-echo",
+					mcp_servers: [{ type: "url", name: "reading", url: upstream.url }],
+					tools: [
+						{
+							type: "mcp_toolset",
+							mcp_server_name: "reading",
+							default_config: { enabled: false },
+							configs: [{ name: "echo", enabled: true, permission_policy: { type: "always_ask" } }],
 						},
-					}),
-				)
+					],
+				})
+				const environment = await client.environments.create({
+					name: "Static echo pilot",
+				})
+				const vault = await client.vaults.create({
+					display_name: "Synthetic reading fixture",
+				})
+				const credential = await client.vaults.credentials.create(vault.id, {
+					auth: {
+						type: "static_secret",
+						scope: { match: "exact", targets: [upstream.url] },
+						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+						token: secret(upstreamToken),
+					},
+				})
 				const binding = {
 					agent: { type: "agent", id: agent.id, version: agent.version } as const,
 					environment_id: environment.id,
@@ -139,12 +129,10 @@ try {
 						})
 					}
 				} else {
-					const session = await client.waitForPending(
-						await client.sessions.create({
-							...binding,
-							initial_events: [{ type: "user.message", content: [{ type: "text", text }] }],
-						}),
-					)
+					const session = await client.sessions.create({
+						...binding,
+						initial_events: [{ type: "user.message", content: [{ type: "text", text }] }],
+					})
 					const deadline = AbortSignal.any([shutdown.signal, AbortSignal.timeout(60_000)])
 					const waitFor = async <T>(read: () => Promise<T | undefined>): Promise<T> => {
 						for (;;) {

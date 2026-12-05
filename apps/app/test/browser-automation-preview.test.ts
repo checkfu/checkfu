@@ -29,12 +29,11 @@ it.skipIf(!required && !chrome)(
 					})
 					const firstRead = Promise.withResolvers<void>()
 					try {
-						const agent = await owner.waitForPending(
-							await owner.agents.create({ name: "Reading assistant", model: "test-model" }),
-						)
-						const environment = await owner.waitForPending(
-							await owner.environments.create({ name: "Reading room" }),
-						)
+						const agent = await owner.agents.create({
+							name: "Reading assistant",
+							model: "test-model",
+						})
+						const environment = await owner.environments.create({ name: "Reading room" })
 						const name = "Weekly notes"
 						const task = "Summarize the reading notes."
 						const problem = "Environment temporarily unavailable."
@@ -408,12 +407,13 @@ it.skipIf(!required && !chrome)(
 									),
 								).toBe(true)
 								expect(writes()).toHaveLength(0)
-								const agent = await client.waitForPending(
-									await client.agents.create({ name: "Reading list helper", model: "fixture" }),
-								)
-								const environment = await client.waitForPending(
-									await client.environments.create({ name: "Reading list workspace" }),
-								)
+								const agent = await client.agents.create({
+									name: "Reading list helper",
+									model: "fixture",
+								})
+								const environment = await client.environments.create({
+									name: "Reading list workspace",
+								})
 								await click("Refresh choices")
 								await until(async () => {
 									const choices = await workspaceSelections()
@@ -594,12 +594,13 @@ it.skipIf(!required && !chrome)(
 								expect(runWrites).toBe(1)
 								expect(historyReads).toBeGreaterThanOrEqual(2)
 
-								const otherAgent = await client.waitForPending(
-									await client.agents.create({ name: "Meeting recap helper", model: "fixture" }),
-								)
-								const otherEnvironment = await client.waitForPending(
-									await client.environments.create({ name: "Review workspace" }),
-								)
+								const otherAgent = await client.agents.create({
+									name: "Meeting recap helper",
+									model: "fixture",
+								})
+								const otherEnvironment = await client.environments.create({
+									name: "Review workspace",
+								})
 								const firstPage = await client.agents.list({ limit: 1, order: "desc" })
 								expect(firstPage.next_page).not.toBeNull()
 								const selectedAgent = firstPage.data[0]?.id === otherAgent.id ? agent : otherAgent
@@ -642,12 +643,10 @@ it.skipIf(!required && !chrome)(
 									schedule: null,
 									upcoming_runs_at: [],
 								})
-								const newest = await client.waitForPending(
-									await client.agents.update(selectedAgent.id, {
-										version: selectedAgent.version,
-										name: "Newer review instructions",
-									}),
-								)
+								const newest = await client.agents.update(selectedAgent.id, {
+									version: selectedAgent.version,
+									name: "Newer review instructions",
+								})
 								expect(newest.version).toBeGreaterThan(selectedAgent.version)
 								const pinnedLabel = `${selectedAgent.name} v${selectedAgent.version} (${selectedAgent.model.id})`
 								const pickedAgentLabel = () =>

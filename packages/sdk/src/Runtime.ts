@@ -1,17 +1,14 @@
 import * as Clock from "effect/Clock"
 import type * as SecureRandom from "effect/crypto/SecureRandom"
-import * as Data from "effect/Data"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as HttpClientError from "effect/http/HttpClientError"
 import type * as HttpClientResponse from "effect/http/HttpClientResponse"
 import * as Option from "effect/Option"
-import * as Predicate from "effect/Predicate"
-import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import { CheckfuApi } from "./Api.ts"
-import type { CheckfuHttpApiClient, ClientEventId, PendingResource } from "./Api.ts"
+import type { CheckfuHttpApiClient, ClientEventId } from "./Api.ts"
 import {
 	asEndpointSseEvent,
 	asEndpointSseStream,
@@ -245,14 +242,6 @@ export interface WithResponse<A> {
 export type SessionEventsStreamOptions = StreamSessionEventsOptions
 export type { AnySessionEventsStreamOptions } from "./Sse.ts"
 
-export interface WaitForPendingOptions<T> {
-	readonly timeout?: Duration.Input | undefined
-	readonly initialDelay?: Duration.Input | undefined
-	readonly maxDelay?: Duration.Input | undefined
-	until?(this: void, resource: T): boolean
-	readonly requestOptions?: RequestOptions<never> | undefined
-}
-
 export interface EffectSdkRuntime {
 	readonly baseUrl: string
 	readonly raw: CheckfuHttpApiClient
@@ -263,10 +252,6 @@ export interface EffectSdkRuntime {
 	readonly random: SecureRandom.SecureRandom["Service"]
 	readonly generateIdempotencyKey: Effect.Effect<string>
 }
-
-const DEFAULT_PENDING_TIMEOUT_MS = 30_000
-const DEFAULT_PENDING_INITIAL_DELAY_MS = 200
-const DEFAULT_PENDING_MAX_DELAY_MS = 2000
 
 export const normalizeMaxRetries = (
 	value: number | undefined,
@@ -522,103 +507,6 @@ export const executeWithRetries = <A, E, ReplayError = never>(
 		}
 	}).pipe(Effect.withSpan(spanName))
 
-type VersionField = "version" | "revision"
-
-export type PendingReadiness =
-	| { readonly kind: "create" }
-	| { readonly kind: "archive" }
-	| { readonly kind: "min-version"; readonly field: VersionField; readonly minVersion: number }
-	| { readonly kind: "requires-until"; readonly operation: string }
-
-const pendingReadinessByReceipt = new WeakMap<object, PendingReadiness>()
-
-export const attachPendingReadiness = <A>(value: A, readiness: PendingReadiness): A => {
-	if (typeof value === "object" && value !== null && "pending" in value && value.pending === true) {
-		pendingReadinessByReceipt.set(value, readiness)
-	}
-	return value
-}
-
-const validVersion = (value: unknown): value is number =>
-	typeof value === "number" && Number.isSafeInteger(value) && value >= 1
-
-export const getPendingReadiness = (value: unknown): PendingReadiness | undefined => {
-	if (typeof value !== "object" || value === null) {
-		return undefined
-	}
-	if ("pending" in value && value.pending === true && "type" in value) {
-		if (value.type === "agent" && "version" in value && validVersion(value.version)) {
-			return { kind: "min-version", field: "version", minVersion: value.version }
-		}
-		if (value.type === "automation" && "revision" in value && validVersion(value.revision)) {
-			return { kind: "min-version", field: "revision", minVersion: value.revision }
-		}
-	}
-	return pendingReadinessByReceipt.get(value)
-}
-
-const pendingTargetOf = (receipt: PendingResource): PendingResource => {
-	const common = { id: receipt.id, pending: receipt.pending }
-	switch (receipt.type) {
-		case "agent":
-			return {
-				...common,
-				type: receipt.type,
-				...("version" in receipt ? { version: receipt.version } : {}),
-			}
-		case "automation":
-			return {
-				...common,
-				type: receipt.type,
-				...("revision" in receipt ? { revision: receipt.revision } : {}),
-			}
-		case "artifact_version":
-			return { ...common, type: receipt.type, version: receipt.version }
-		case "vault_credential":
-			return { ...common, type: receipt.type, vault_id: receipt.vault_id }
-		case "webhook":
-			return {
-				...common,
-				id: receipt.id,
-				type: receipt.type,
-				signing_secret: receipt.signing_secret,
-			}
-		case "memory":
-			return { ...common, type: receipt.type, memory_store_id: receipt.memory_store_id }
-		default:
-			return { ...common, type: receipt.type }
-	}
-}
-
-export const capturePendingReceipt = (receipt: PendingResource) => {
-	const readiness: PendingReadiness | undefined =
-		receipt.type === "artifact_version" && "version" in receipt
-			? { kind: "create" }
-			: getPendingReadiness(receipt)
-	return { target: pendingTargetOf(receipt), readiness }
-}
-
-const minimumVersion = (body: unknown, field: VersionField): PendingReadiness | undefined => {
-	const current =
-		typeof body === "object" && body !== null && Predicate.hasProperty(body, field)
-			? body[field]
-			: undefined
-	return validVersion(current) ? { kind: "min-version", field, minVersion: current + 1 } : undefined
-}
-
-export const pendingUpdateReadiness = (body: unknown, operation: string): PendingReadiness =>
-	minimumVersion(body, "version") ??
-	minimumVersion(body, "revision") ?? { kind: "requires-until", operation }
-
-export const withPendingReadiness = <A>(
-	effect: Effect.Effect<WithResponse<A>, CheckfuSdkError>,
-	readiness: PendingReadiness,
-): Effect.Effect<WithResponse<A>, CheckfuSdkError> =>
-	Effect.map(effect, (res) => {
-		attachPendingReadiness(res.data, readiness)
-		return res
-	})
-
 export function unwrapResponse<A>(
 	effect: Effect.Effect<WithResponse<A>, CheckfuSdkError>,
 	options: WithResponseRequestOptions,
@@ -748,141 +636,3 @@ export const executeEndpointSseEffect = <G extends ApiGroupName, E extends ApiEn
 		}),
 	)
 }
-
-const custodySettled = (custody: unknown): boolean =>
-	typeof custody === "string"
-		? custody === "erased"
-		: typeof custody !== "object" ||
-			custody === null ||
-			Object.values(custody).every((count) => typeof count !== "number" || count === 0)
-
-const isResourceReadyForMutation = <T>(
-	resource: T,
-	readiness: PendingReadiness | undefined,
-): boolean => {
-	if (readiness === undefined || readiness.kind === "requires-until") {
-		return true
-	}
-	if (readiness.kind === "create") {
-		return (
-			typeof resource !== "object" ||
-			resource === null ||
-			!("custody" in resource) ||
-			resource.custody !== "storing"
-		)
-	}
-	if (typeof resource !== "object" || resource === null) {
-		return false
-	}
-	if (readiness.kind === "archive") {
-		return (
-			"archived_at" in resource &&
-			resource.archived_at !== null &&
-			resource.archived_at !== undefined &&
-			(!("custody" in resource) || custodySettled(resource.custody))
-		)
-	}
-	const current = Predicate.hasProperty(resource, readiness.field)
-		? resource[readiness.field]
-		: undefined
-	return typeof current === "number" && current >= readiness.minVersion
-}
-
-class PendingNotReady extends Data.TaggedError("PendingNotReady") {}
-
-const isRetryablePendingRead = (error: CheckfuSdkError): boolean =>
-	error._tag === "ServiceUnavailableError" ||
-	error._tag === "NotFoundError" ||
-	error._tag === "RateLimitError" ||
-	error._tag === "APIConnectionTimeoutError" ||
-	(error._tag === "APIConnectionError" && error.retryable)
-
-export const pollPending = <T>(
-	{ target: pending, readiness }: ReturnType<typeof capturePendingReceipt>,
-	fetchResource: (opts?: RequestOptions<never>) => Effect.Effect<T, CheckfuSdkError>,
-	options?: WaitForPendingOptions<T>,
-): Effect.Effect<T, CheckfuSdkError> =>
-	Effect.gen(function* () {
-		if (readiness === undefined && options?.until === undefined) {
-			return yield* new CheckfuConfigError({
-				message: `waitForPending for unrecognized pending ${pending.type} "${pending.id}" requires an explicit "until" predicate because its originating mutation is unknown.`,
-			})
-		}
-		if (readiness?.kind === "requires-until" && options?.until === undefined) {
-			return yield* new CheckfuConfigError({
-				message: `waitForPending for pending ${readiness.operation} requires an explicit "until" predicate to distinguish the updated projection from existing state.`,
-			})
-		}
-		const timeoutDuration = Option.getOrElse(
-			options?.timeout === undefined ? Option.none() : Duration.fromInput(options.timeout),
-			() => Duration.millis(DEFAULT_PENDING_TIMEOUT_MS),
-		)
-		const initialDelayMs = Math.max(
-			1,
-			Duration.toMillis(
-				Option.getOrElse(
-					options?.initialDelay === undefined
-						? Option.none()
-						: Duration.fromInput(options.initialDelay),
-					() => Duration.millis(DEFAULT_PENDING_INITIAL_DELAY_MS),
-				),
-			),
-		)
-		const maxDelayMs = Math.max(
-			1,
-			Duration.toMillis(
-				Option.getOrElse(
-					options?.maxDelay === undefined ? Option.none() : Duration.fromInput(options.maxDelay),
-					() => Duration.millis(DEFAULT_PENDING_MAX_DELAY_MS),
-				),
-			),
-		)
-		const timeoutMs = Duration.toMillis(timeoutDuration)
-		if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
-			return yield* new CheckfuConfigError({
-				message: "waitForPending timeout must be a positive finite duration.",
-			})
-		}
-
-		const poll = Effect.gen(function* () {
-			const resource = yield* fetchResource(options?.requestOptions)
-			if (
-				isResourceReadyForMutation(resource, readiness) &&
-				(options?.until === undefined || options.until(resource))
-			) {
-				return resource
-			}
-			return yield* new PendingNotReady()
-		})
-
-		const timedOut = () =>
-			Effect.fail(
-				new APIConnectionTimeoutError({
-					message: `Timed out waiting for pending ${pending.type} "${pending.id}" after ${Duration.format(timeoutDuration)}.`,
-				}),
-			)
-		return yield* poll.pipe(
-			Effect.retry({
-				while: (error) => error._tag === "PendingNotReady" || isRetryablePendingRead(error),
-				schedule: Schedule.min([
-					Schedule.exponential(Duration.millis(initialDelayMs)),
-					Schedule.spaced(Duration.millis(maxDelayMs)),
-				]).pipe(
-					Schedule.modifyDelay(({ input, duration }) =>
-						isAPIError(input)
-							? Effect.map(Clock.currentTimeMillis, (now) =>
-									Duration.millis(
-										Math.max(
-											Duration.toMillis(duration),
-											parseRetryAfterMs(input.headers, now) ?? 0,
-										),
-									),
-								)
-							: Effect.succeed(duration),
-					),
-				),
-			}),
-			Effect.timeoutOrElse({ duration: timeoutDuration, orElse: timedOut }),
-			Effect.catchTag("PendingNotReady", timedOut),
-		)
-	}).pipe(Effect.withSpan("checkfu.waitForPending"))

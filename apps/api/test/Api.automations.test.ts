@@ -2785,9 +2785,9 @@ describe("Automations API", () => {
 					delayRead = true
 					const result = yield* call(fetch, "POST", path, { name, revision: 1 })
 					delayRead = false
-					expect(result).toEqual({
-						status: 202,
-						body: { id: created.id, type: "automation", pending: true, revision },
+					expect(result).toMatchObject({
+						status: 200,
+						body: { id: created.id, type: "automation", name, revision },
 					})
 					expect((yield* call(fetch, "GET", path)).body).toMatchObject({ name, revision })
 				}

@@ -6,13 +6,6 @@ import { AddKind, ResourceRow, Workspace } from "../effect-ui/WorkspaceData.ts"
 const Kind = Schema.Literals(["agent", "environment", "vault"])
 export const WorkspaceChoiceKind = Schema.Literals(["agent", "environment"])
 export const Text = Schema.Literals(["name", "description", "message", "expression", "timezone"])
-export const Receipt = Schema.Struct({
-	id: Schema.String,
-	signedOut: Schema.Boolean,
-	scope: Schema.NullOr(Schema.String),
-	scopeChanged: Schema.Boolean,
-	submitted: Draft,
-})
 export const Conflict = Schema.Struct({ label: Schema.String, value: Schema.NullOr(Schema.String) })
 export const Recovery = Schema.NullOr(
 	Schema.Literals(["signed-out", "ready-to-retry", "changed-scope"]),
@@ -48,20 +41,12 @@ export const Message = UiSchema.TaggedEnum({
 	DiscardAttempt: {},
 	Saved: { id: Schema.String },
 	Review: { latest: Automation, draft: Draft, conflicts: Schema.Array(Conflict) },
-	Accepted: { receipt: Receipt },
 	Failed: {
 		message: Schema.String,
 		scope: Schema.NullOr(Schema.String),
 		scopeChanged: Schema.Boolean,
 		signedOut: Schema.Boolean,
 		missing: Schema.Boolean,
-	},
-	CheckReceipt: {},
-	Checked: {
-		id: Schema.String,
-		visible: Schema.Boolean,
-		signedOut: Schema.Boolean,
-		scopeChanged: Schema.Boolean,
 	},
 	Navigate: { href: Schema.String },
 	Cancel: {},

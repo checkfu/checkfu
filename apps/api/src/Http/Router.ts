@@ -40,6 +40,7 @@ import {
 	SessionBodyLimitLive,
 	MAX_REQUEST_BODY_BYTES,
 	RequestValidationLive,
+	RetryHint,
 	errorResponse,
 	randomId,
 	requestPath,
@@ -150,6 +151,7 @@ export const makeApiHandler = Effect.gen(function* () {
 			request_id: requestId,
 		}
 		yield* Effect.annotateCurrentSpan({ "request.id": requestId })
+		const retryHint = { retry: false }
 		return yield* app.pipe(
 			Effect.flatMap((response) => {
 				if (response.status === 401 && response.headers["www-authenticate"] === undefined) {
@@ -171,6 +173,7 @@ export const makeApiHandler = Effect.gen(function* () {
 				}
 				return Effect.succeed(response)
 			}),
+			Effect.provideService(RetryHint, retryHint),
 			Effect.provideService(
 				HttpIncomingMessage.MaxBodySize,
 				ByteSize.bytes(MAX_REQUEST_BODY_BYTES),
@@ -198,7 +201,13 @@ export const makeApiHandler = Effect.gen(function* () {
 			}),
 			Effect.map((response) => {
 				const withRequestId = HttpServerResponse.setHeader(
-					withCachePolicy(path, response),
+					retryHint.retry && response.status === 503
+						? HttpServerResponse.setHeader(
+								withCachePolicy(path, response),
+								"x-should-retry",
+								"true",
+							)
+						: withCachePolicy(path, response),
 					REQUEST_ID_HEADER,
 					requestId,
 				)

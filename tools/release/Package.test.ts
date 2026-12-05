@@ -1075,9 +1075,7 @@ it(
 			const [baseUrl, apiKey, serialized, changed, idempotencyKey] = process.argv.slice(1)
 			const client = new Checkfu({ baseUrl, apiKey })
 			try {
-				const agent = await client.waitForPending(
-					await client.agents.create(JSON.parse(serialized), { idempotencyKey }),
-				)
+				const agent = await client.agents.create(JSON.parse(serialized), { idempotencyKey })
 				await assert.rejects(client.agents.create(JSON.parse(changed), { idempotencyKey }), { status: 409 })
 				console.log(JSON.stringify({ id: agent.id }))
 			} finally {
@@ -1259,12 +1257,8 @@ it(
 				if (model === undefined) {
 					throw new Error("The fixture has no model")
 				}
-				const agent = await observer.waitForPending(
-					await observer.agents.create({ name: "Source reviewer", model: model.id }),
-				)
-				const environment = await observer.waitForPending(
-					await observer.environments.create({ name: "Example workspace" }),
-				)
+				const agent = await observer.agents.create({ name: "Source reviewer", model: model.id })
+				const environment = await observer.environments.create({ name: "Example workspace" })
 				await observer.agents.update(agent.id, { version: 1, system: "Newer instructions" })
 				const injected = join(scratch, "EXAMPLE_SHELL_INJECTION")
 				const message = `  Read O'Brien's "source"; café 🧪\n$(touch '${injected}') \`echo expanded\` $CHECKFU_API_KEY\n</script>  `

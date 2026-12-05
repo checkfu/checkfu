@@ -9,10 +9,10 @@ for await (const chunk of process.stdin) {
 const input = JSON.parse(Buffer.concat(chunks).toString())
 const client = new Checkfu({ baseUrl, apiKey, maxRetries: 0 })
 const operations = {
-	createAgent: async () => client.waitForPending(await client.agents.create(input)),
+	createAgent: () => client.agents.create(input),
 	upload: () =>
 		client.files.upload({ filename: input.filename, body: Buffer.from(input.bytes, "base64") }),
-	create: async () => client.waitForPending(await client.sessions.create(input)),
+	create: () => client.sessions.create(input),
 	send: () =>
 		client.sessions.events.send(input.id, {
 			events: [{ type: "user.message", content: [{ type: "text", text: input.text }] }],
@@ -55,12 +55,9 @@ const operations = {
 		input.target === "vault"
 			? client.vaults.archive(input.vault)
 			: client.vaults.credentials.archive(input.vault, input.credential),
-	createAutomation: async () =>
-		client.waitForPending(
-			await client.automations.create(input.body, { idempotencyKey: input.idempotencyKey }),
-		),
-	editAutomation: async () =>
-		client.waitForPending(await client.automations.update(input.id, input.body)),
+	createAutomation: () =>
+		client.automations.create(input.body, { idempotencyKey: input.idempotencyKey }),
+	editAutomation: () => client.automations.update(input.id, input.body),
 	runAutomation: () => client.automations.run(input.id, { idempotencyKey: input.idempotencyKey }),
 	automationRun: () => client.automationRuns.retrieve(input.id),
 	createInboundBinding: () => client.inboundBindings.create(input),

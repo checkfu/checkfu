@@ -1824,7 +1824,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						headers: AUTH_HEADERS,
 						body: { name: "Pending Agent", model: "gpt-4o-mini" },
 					})
-					expect(pendingRes.status).toBe(202)
+					expect(pendingRes.status).toBe(201)
 					const pendingId = pendingRes.headers.get(REQUEST_ID_HEADER)
 					expect(pendingId).toMatch(/^req_[0-9a-f]{24}$/)
 					expect(

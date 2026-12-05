@@ -33,12 +33,10 @@ import {
 	executePaginatedStreamEffect,
 	executeWithRetries,
 	forbidIdempotencyKey,
-	pendingUpdateReadiness,
 	resolveCallIdempotencyKey,
 	resolveRequiredIdempotencyKey,
 	snapshotRequestOptions,
 	unwrapResponse,
-	withPendingReadiness,
 	withResolvedIdempotencyKey,
 } from "../Runtime.ts"
 import type {
@@ -1032,21 +1030,12 @@ export class EffectAgentsResource {
 				decodeEndpointParams("agents", "archive", { agent_id: agentId }),
 				(pathParams) =>
 					EffectFlatMap(forbidIdempotencyKey("agents.archive", options), () =>
-						withPendingReadiness(
-							executeWithRetries(
-								this.#runtime,
-								"checkfu.agents.archive",
-								"idempotent",
-								options,
-								() =>
-									this.#runtime.raw.agents.archive({
-										params: pathParams,
-										query:
-											params?.["version"] === undefined ? {} : { version: params?.["version"] },
-										responseMode: "decoded-and-response",
-									}),
-							),
-							{ kind: "archive" },
+						executeWithRetries(this.#runtime, "checkfu.agents.archive", "idempotent", options, () =>
+							this.#runtime.raw.agents.archive({
+								params: pathParams,
+								query: params?.["version"] === undefined ? {} : { version: params?.["version"] },
+								responseMode: "decoded-and-response",
+							}),
 						),
 					),
 			),
@@ -1072,21 +1061,18 @@ export class EffectAgentsResource {
 	> {
 		return unwrapResponse(
 			EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
-				withPendingReadiness(
-					executeWithRetries(
-						this.#runtime,
-						"checkfu.agents.create",
-						key !== undefined ? "idempotent" : "pre-commit-only",
-						withResolvedIdempotencyKey(options, key),
-						() =>
-							this.#runtime.raw.agents.create({
-								headers: key === undefined ? {} : { "idempotency-key": key },
-								payload: dropUndefinedKeys<EndpointBody<"agents", "create">>(params),
-								responseMode: "decoded-and-response",
-							}),
-						decodeResponse(CheckfuApi, { group: "agents", endpoint: "create" }),
-					),
-					{ kind: "create" },
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.agents.create",
+					key !== undefined ? "idempotent" : "pre-commit-only",
+					withResolvedIdempotencyKey(options, key),
+					() =>
+						this.#runtime.raw.agents.create({
+							headers: key === undefined ? {} : { "idempotency-key": key },
+							payload: dropUndefinedKeys<EndpointBody<"agents", "create">>(params),
+							responseMode: "decoded-and-response",
+						}),
+					decodeResponse(CheckfuApi, { group: "agents", endpoint: "create" }),
 				),
 			),
 			options,
@@ -1626,21 +1612,18 @@ export class EffectArtifactsVersionsResource {
 				decodeEndpointParams("artifacts", "createVersion", { artifact_id: artifactId }),
 				(pathParams) =>
 					EffectFlatMap(forbidIdempotencyKey("artifacts.versions.create", options), () =>
-						withPendingReadiness(
-							executeWithRetries(
-								this.#runtime,
-								"checkfu.artifacts.versions.create",
-								"pre-commit-only",
-								options,
-								() =>
-									this.#runtime.raw.artifacts.createVersion({
-										params: pathParams,
-										payload: dropUndefinedKeys<EndpointBody<"artifacts", "createVersion">>(params),
-										responseMode: "decoded-and-response",
-									}),
-								decodeResponse(CheckfuApi, { group: "artifacts", endpoint: "createVersion" }),
-							),
-							{ kind: "create" },
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.artifacts.versions.create",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.artifacts.createVersion({
+									params: pathParams,
+									payload: dropUndefinedKeys<EndpointBody<"artifacts", "createVersion">>(params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "artifacts", endpoint: "createVersion" }),
 						),
 					),
 			),
@@ -1817,21 +1800,18 @@ export class EffectArtifactsResource {
 	> {
 		return unwrapResponse(
 			EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
-				withPendingReadiness(
-					executeWithRetries(
-						this.#runtime,
-						"checkfu.artifacts.create",
-						key !== undefined ? "idempotent" : "pre-commit-only",
-						withResolvedIdempotencyKey(options, key),
-						() =>
-							this.#runtime.raw.artifacts.create({
-								headers: key === undefined ? {} : { "idempotency-key": key },
-								payload: dropUndefinedKeys<EndpointBody<"artifacts", "create">>(params),
-								responseMode: "decoded-and-response",
-							}),
-						decodeResponse(CheckfuApi, { group: "artifacts", endpoint: "create" }),
-					),
-					{ kind: "create" },
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.artifacts.create",
+					key !== undefined ? "idempotent" : "pre-commit-only",
+					withResolvedIdempotencyKey(options, key),
+					() =>
+						this.#runtime.raw.artifacts.create({
+							headers: key === undefined ? {} : { "idempotency-key": key },
+							payload: dropUndefinedKeys<EndpointBody<"artifacts", "create">>(params),
+							responseMode: "decoded-and-response",
+						}),
+					decodeResponse(CheckfuApi, { group: "artifacts", endpoint: "create" }),
 				),
 			),
 			options,
@@ -2431,21 +2411,18 @@ export class EffectAutomationsResource {
 				decodeEndpointParams("automations", "archive", { automation_id: automationId }),
 				(pathParams) =>
 					EffectFlatMap(forbidIdempotencyKey("automations.archive", options), () =>
-						withPendingReadiness(
-							executeWithRetries(
-								this.#runtime,
-								"checkfu.automations.archive",
-								"idempotent",
-								options,
-								() =>
-									this.#runtime.raw.automations.archive({
-										params: pathParams,
-										query:
-											params?.["revision"] === undefined ? {} : { revision: params?.["revision"] },
-										responseMode: "decoded-and-response",
-									}),
-							),
-							{ kind: "archive" },
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.automations.archive",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.automations.archive({
+									params: pathParams,
+									query:
+										params?.["revision"] === undefined ? {} : { revision: params?.["revision"] },
+									responseMode: "decoded-and-response",
+								}),
 						),
 					),
 			),
@@ -2472,21 +2449,18 @@ export class EffectAutomationsResource {
 	> {
 		return unwrapResponse(
 			EffectFlatMap(resolveRequiredIdempotencyKey(this.#runtime, options), (key) =>
-				withPendingReadiness(
-					executeWithRetries(
-						this.#runtime,
-						"checkfu.automations.create",
-						key !== undefined ? "idempotent" : "pre-commit-only",
-						withResolvedIdempotencyKey(options, key),
-						() =>
-							this.#runtime.raw.automations.create({
-								headers: { "idempotency-key": key },
-								payload: dropUndefinedKeys<EndpointBody<"automations", "create">>(params),
-								responseMode: "decoded-and-response",
-							}),
-						decodeResponse(CheckfuApi, { group: "automations", endpoint: "create" }),
-					),
-					{ kind: "create" },
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.automations.create",
+					key !== undefined ? "idempotent" : "pre-commit-only",
+					withResolvedIdempotencyKey(options, key),
+					() =>
+						this.#runtime.raw.automations.create({
+							headers: { "idempotency-key": key },
+							payload: dropUndefinedKeys<EndpointBody<"automations", "create">>(params),
+							responseMode: "decoded-and-response",
+						}),
+					decodeResponse(CheckfuApi, { group: "automations", endpoint: "create" }),
 				),
 			),
 			options,
@@ -2583,19 +2557,16 @@ export class EffectAutomationsResource {
 				decodeEndpointParams("automations", "pause", { automation_id: automationId }),
 				(pathParams) =>
 					EffectFlatMap(forbidIdempotencyKey("automations.pause", options), () =>
-						withPendingReadiness(
-							executeWithRetries(
-								this.#runtime,
-								"checkfu.automations.pause",
-								"pre-commit-only",
-								options,
-								() =>
-									this.#runtime.raw.automations.pause({
-										params: pathParams,
-										responseMode: "decoded-and-response",
-									}),
-							),
-							{ kind: "requires-until", operation: "automations.pause" },
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.automations.pause",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.automations.pause({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
 						),
 					),
 			),
@@ -2704,19 +2675,16 @@ export class EffectAutomationsResource {
 				decodeEndpointParams("automations", "unpause", { automation_id: automationId }),
 				(pathParams) =>
 					EffectFlatMap(forbidIdempotencyKey("automations.unpause", options), () =>
-						withPendingReadiness(
-							executeWithRetries(
-								this.#runtime,
-								"checkfu.automations.unpause",
-								"pre-commit-only",
-								options,
-								() =>
-									this.#runtime.raw.automations.unpause({
-										params: pathParams,
-										responseMode: "decoded-and-response",
-									}),
-							),
-							{ kind: "requires-until", operation: "automations.unpause" },
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.automations.unpause",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.automations.unpause({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
 						),
 					),
 			),
@@ -2803,21 +2771,17 @@ export class EffectEnvironmentsResource {
 				decodeEndpointParams("environments", "archive", { environment_id: environmentId }),
 				(pathParams) =>
 					EffectFlatMap(forbidIdempotencyKey("environments.archive", options), () =>
-						withPendingReadiness(
-							executeWithRetries(
-								this.#runtime,
-								"checkfu.environments.archive",
-								"idempotent",
-								options,
-								() =>
-									this.#runtime.raw.environments.archive({
-										params: pathParams,
-										query:
-											params?.["version"] === undefined ? {} : { version: params?.["version"] },
-										responseMode: "decoded-and-response",
-									}),
-							),
-							{ kind: "archive" },
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.environments.archive",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.environments.archive({
+									params: pathParams,
+									query: params?.["version"] === undefined ? {} : { version: params?.["version"] },
+									responseMode: "decoded-and-response",
+								}),
 						),
 					),
 			),
@@ -2844,21 +2808,18 @@ export class EffectEnvironmentsResource {
 	> {
 		return unwrapResponse(
 			EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
-				withPendingReadiness(
-					executeWithRetries(
-						this.#runtime,
-						"checkfu.environments.create",
-						key !== undefined ? "idempotent" : "pre-commit-only",
-						withResolvedIdempotencyKey(options, key),
-						() =>
-							this.#runtime.raw.environments.create({
-								headers: key === undefined ? {} : { "idempotency-key": key },
-								payload: dropUndefinedKeys<EndpointBody<"environments", "create">>(params),
-								responseMode: "decoded-and-response",
-							}),
-						decodeResponse(CheckfuApi, { group: "environments", endpoint: "create" }),
-					),
-					{ kind: "create" },
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.environments.create",
+					key !== undefined ? "idempotent" : "pre-commit-only",
+					withResolvedIdempotencyKey(options, key),
+					() =>
+						this.#runtime.raw.environments.create({
+							headers: key === undefined ? {} : { "idempotency-key": key },
+							payload: dropUndefinedKeys<EndpointBody<"environments", "create">>(params),
+							responseMode: "decoded-and-response",
+						}),
+					decodeResponse(CheckfuApi, { group: "environments", endpoint: "create" }),
 				),
 			),
 			options,
@@ -3038,21 +2999,18 @@ export class EffectEnvironmentsResource {
 				decodeEndpointParams("environments", "update", { environment_id: environmentId }),
 				(pathParams) =>
 					EffectFlatMap(forbidIdempotencyKey("environments.update", options), () =>
-						withPendingReadiness(
-							executeWithRetries(
-								this.#runtime,
-								"checkfu.environments.update",
-								"pre-commit-only",
-								options,
-								() =>
-									this.#runtime.raw.environments.update({
-										params: pathParams,
-										payload: dropUndefinedKeys<EndpointBody<"environments", "update">>(params),
-										responseMode: "decoded-and-response",
-									}),
-								decodeResponse(CheckfuApi, { group: "environments", endpoint: "update" }),
-							),
-							pendingUpdateReadiness(params, "environments.update"),
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.environments.update",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.environments.update({
+									params: pathParams,
+									payload: dropUndefinedKeys<EndpointBody<"environments", "update">>(params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "environments", endpoint: "update" }),
 						),
 					),
 			),
@@ -3521,22 +3479,18 @@ export class EffectMemoryStoresMemoriesResource {
 				decodeEndpointParams("memory_stores", "createMemory", { memory_store_id: memoryStoreId }),
 				(pathParams) =>
 					EffectFlatMap(forbidIdempotencyKey("memoryStores.memories.create", options), () =>
-						withPendingReadiness(
-							executeWithRetries(
-								this.#runtime,
-								"checkfu.memoryStores.memories.create",
-								"pre-commit-only",
-								options,
-								() =>
-									this.#runtime.raw.memory_stores.createMemory({
-										params: pathParams,
-										payload:
-											dropUndefinedKeys<EndpointBody<"memory_stores", "createMemory">>(params),
-										responseMode: "decoded-and-response",
-									}),
-								decodeResponse(CheckfuApi, { group: "memory_stores", endpoint: "createMemory" }),
-							),
-							{ kind: "create" },
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.memoryStores.memories.create",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.memory_stores.createMemory({
+									params: pathParams,
+									payload: dropUndefinedKeys<EndpointBody<"memory_stores", "createMemory">>(params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "memory_stores", endpoint: "createMemory" }),
 						),
 					),
 			),
@@ -3816,22 +3770,18 @@ export class EffectMemoryStoresMemoriesResource {
 				}),
 				(pathParams) =>
 					EffectFlatMap(forbidIdempotencyKey("memoryStores.memories.update", options), () =>
-						withPendingReadiness(
-							executeWithRetries(
-								this.#runtime,
-								"checkfu.memoryStores.memories.update",
-								"pre-commit-only",
-								options,
-								() =>
-									this.#runtime.raw.memory_stores.updateMemory({
-										params: pathParams,
-										payload:
-											dropUndefinedKeys<EndpointBody<"memory_stores", "updateMemory">>(params),
-										responseMode: "decoded-and-response",
-									}),
-								decodeResponse(CheckfuApi, { group: "memory_stores", endpoint: "updateMemory" }),
-							),
-							pendingUpdateReadiness(params, "memoryStores.memories.update"),
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.memoryStores.memories.update",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.memory_stores.updateMemory({
+									params: pathParams,
+									payload: dropUndefinedKeys<EndpointBody<"memory_stores", "updateMemory">>(params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "memory_stores", endpoint: "updateMemory" }),
 						),
 					),
 			),
@@ -3875,23 +3825,20 @@ export class EffectMemoryStoresResource {
 				decodeEndpointParams("memory_stores", "archive", { memory_store_id: memoryStoreId }),
 				(pathParams) =>
 					EffectFlatMap(forbidIdempotencyKey("memoryStores.archive", options), () =>
-						withPendingReadiness(
-							executeWithRetries(
-								this.#runtime,
-								"checkfu.memoryStores.archive",
-								"idempotent",
-								options,
-								() =>
-									this.#runtime.raw.memory_stores.archive({
-										params: pathParams,
-										query:
-											params?.["configuration_sha256"] === undefined
-												? {}
-												: { configuration_sha256: params?.["configuration_sha256"] },
-										responseMode: "decoded-and-response",
-									}),
-							),
-							{ kind: "archive" },
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.memoryStores.archive",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.memory_stores.archive({
+									params: pathParams,
+									query:
+										params?.["configuration_sha256"] === undefined
+											? {}
+											: { configuration_sha256: params?.["configuration_sha256"] },
+									responseMode: "decoded-and-response",
+								}),
 						),
 					),
 			),
@@ -3918,21 +3865,18 @@ export class EffectMemoryStoresResource {
 	> {
 		return unwrapResponse(
 			EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
-				withPendingReadiness(
-					executeWithRetries(
-						this.#runtime,
-						"checkfu.memoryStores.create",
-						key !== undefined ? "idempotent" : "pre-commit-only",
-						withResolvedIdempotencyKey(options, key),
-						() =>
-							this.#runtime.raw.memory_stores.create({
-								headers: key === undefined ? {} : { "idempotency-key": key },
-								payload: dropUndefinedKeys<EndpointBody<"memory_stores", "create">>(params),
-								responseMode: "decoded-and-response",
-							}),
-						decodeResponse(CheckfuApi, { group: "memory_stores", endpoint: "create" }),
-					),
-					{ kind: "create" },
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.memoryStores.create",
+					key !== undefined ? "idempotent" : "pre-commit-only",
+					withResolvedIdempotencyKey(options, key),
+					() =>
+						this.#runtime.raw.memory_stores.create({
+							headers: key === undefined ? {} : { "idempotency-key": key },
+							payload: dropUndefinedKeys<EndpointBody<"memory_stores", "create">>(params),
+							responseMode: "decoded-and-response",
+						}),
+					decodeResponse(CheckfuApi, { group: "memory_stores", endpoint: "create" }),
 				),
 			),
 			options,
@@ -4112,21 +4056,18 @@ export class EffectMemoryStoresResource {
 				decodeEndpointParams("memory_stores", "update", { memory_store_id: memoryStoreId }),
 				(pathParams) =>
 					EffectFlatMap(forbidIdempotencyKey("memoryStores.update", options), () =>
-						withPendingReadiness(
-							executeWithRetries(
-								this.#runtime,
-								"checkfu.memoryStores.update",
-								"pre-commit-only",
-								options,
-								() =>
-									this.#runtime.raw.memory_stores.update({
-										params: pathParams,
-										payload: dropUndefinedKeys<EndpointBody<"memory_stores", "update">>(params),
-										responseMode: "decoded-and-response",
-									}),
-								decodeResponse(CheckfuApi, { group: "memory_stores", endpoint: "update" }),
-							),
-							pendingUpdateReadiness(params, "memoryStores.update"),
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.memoryStores.update",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.memory_stores.update({
+									params: pathParams,
+									payload: dropUndefinedKeys<EndpointBody<"memory_stores", "update">>(params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "memory_stores", endpoint: "update" }),
 						),
 					),
 			),
@@ -5001,19 +4942,16 @@ export class EffectSessionsResource {
 				decodeEndpointParams("sessions", "archive", { session_id: sessionId }),
 				(pathParams) =>
 					EffectFlatMap(forbidIdempotencyKey("sessions.archive", options), () =>
-						withPendingReadiness(
-							executeWithRetries(
-								this.#runtime,
-								"checkfu.sessions.archive",
-								"idempotent",
-								options,
-								() =>
-									this.#runtime.raw.sessions.archive({
-										params: pathParams,
-										responseMode: "decoded-and-response",
-									}),
-							),
-							{ kind: "archive" },
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.archive",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.archive({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
 						),
 					),
 			),
@@ -5039,21 +4977,18 @@ export class EffectSessionsResource {
 	> {
 		return unwrapResponse(
 			EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
-				withPendingReadiness(
-					executeWithRetries(
-						this.#runtime,
-						"checkfu.sessions.create",
-						key !== undefined ? "idempotent" : "pre-commit-only",
-						withResolvedIdempotencyKey(options, key),
-						() =>
-							this.#runtime.raw.sessions.create({
-								headers: key === undefined ? {} : { "idempotency-key": key },
-								payload: dropUndefinedKeys<EndpointBody<"sessions", "create">>(params),
-								responseMode: "decoded-and-response",
-							}),
-						decodeResponse(CheckfuApi, { group: "sessions", endpoint: "create" }),
-					),
-					{ kind: "create" },
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.sessions.create",
+					key !== undefined ? "idempotent" : "pre-commit-only",
+					withResolvedIdempotencyKey(options, key),
+					() =>
+						this.#runtime.raw.sessions.create({
+							headers: key === undefined ? {} : { "idempotency-key": key },
+							payload: dropUndefinedKeys<EndpointBody<"sessions", "create">>(params),
+							responseMode: "decoded-and-response",
+						}),
+					decodeResponse(CheckfuApi, { group: "sessions", endpoint: "create" }),
 				),
 			),
 			options,
@@ -5246,7 +5181,7 @@ export class EffectVaultsCredentialsResource {
 		this.#runtime = runtime
 	}
 
-	/** Archive a credential. A 200 means storage confirmed its secret gone (custody: erased). A 202 receipt means the archive is recorded but that confirmation is still to come; erasure continues in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. Read the credential again until archived_at is set and custody is erased. */
+	/** Archive a credential and return it. custody is erased once storage confirmed its secret gone, or erasing while that finishes in the background; read the credential again to follow it. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. */
 	archive(
 		credentialId: PathParam<"vaults", "archiveCredential", "credential_id">,
 		params: { readonly vault_id: PathParam<"vaults", "archiveCredential", "vault_id"> },
@@ -5290,20 +5225,17 @@ export class EffectVaultsCredentialsResource {
 				}),
 				(pathParams) =>
 					EffectFlatMap(forbidIdempotencyKey("vaults.credentials.archive", options), () =>
-						withPendingReadiness(
-							executeWithRetries(
-								this.#runtime,
-								"checkfu.vaults.credentials.archive",
-								"idempotent",
-								options,
-								() =>
-									this.#runtime.raw.vaults.archiveCredential({
-										params: pathParams,
-										headers: {},
-										responseMode: "decoded-and-response",
-									}),
-							),
-							{ kind: "archive" },
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.vaults.credentials.archive",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.vaults.archiveCredential({
+									params: pathParams,
+									headers: {},
+									responseMode: "decoded-and-response",
+								}),
 						),
 					),
 			),
@@ -5336,22 +5268,19 @@ export class EffectVaultsCredentialsResource {
 				decodeEndpointParams("vaults", "createCredential", { vault_id: vaultId }),
 				(pathParams) =>
 					EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
-						withPendingReadiness(
-							executeWithRetries(
-								this.#runtime,
-								"checkfu.vaults.credentials.create",
-								key !== undefined ? "idempotent" : "pre-commit-only",
-								withResolvedIdempotencyKey(options, key),
-								() =>
-									this.#runtime.raw.vaults.createCredential({
-										params: pathParams,
-										headers: key === undefined ? {} : { "idempotency-key": key },
-										payload: dropUndefinedKeys<EndpointBody<"vaults", "createCredential">>(params),
-										responseMode: "decoded-and-response",
-									}),
-								decodeResponse(CheckfuApi, { group: "vaults", endpoint: "createCredential" }),
-							),
-							{ kind: "create" },
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.vaults.credentials.create",
+							key !== undefined ? "idempotent" : "pre-commit-only",
+							withResolvedIdempotencyKey(options, key),
+							() =>
+								this.#runtime.raw.vaults.createCredential({
+									params: pathParams,
+									headers: key === undefined ? {} : { "idempotency-key": key },
+									payload: dropUndefinedKeys<EndpointBody<"vaults", "createCredential">>(params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "vaults", endpoint: "createCredential" }),
 						),
 					),
 			),
@@ -5359,7 +5288,7 @@ export class EffectVaultsCredentialsResource {
 		)
 	}
 
-	/** Delete a credential. A 200 (custody: erased) means storage confirmed its secret gone. A 202 (custody: erasing) means the delete is recorded but that confirmation is still to come; erasure continues in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. Sending the delete again returns the current state. */
+	/** Delete a credential. The delete is recorded when this returns; erasing its stored secret may finish in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. Sending the delete again is safe. */
 	delete(
 		credentialId: PathParam<"vaults", "deleteCredential", "credential_id">,
 		params: { readonly vault_id: PathParam<"vaults", "deleteCredential", "vault_id"> },
@@ -5403,19 +5332,16 @@ export class EffectVaultsCredentialsResource {
 				}),
 				(pathParams) =>
 					EffectFlatMap(forbidIdempotencyKey("vaults.credentials.delete", options), () =>
-						withPendingReadiness(
-							executeWithRetries(
-								this.#runtime,
-								"checkfu.vaults.credentials.delete",
-								"idempotent",
-								options,
-								() =>
-									this.#runtime.raw.vaults.deleteCredential({
-										params: pathParams,
-										responseMode: "decoded-and-response",
-									}),
-							),
-							{ kind: "requires-until", operation: "vaults.credentials.delete" },
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.vaults.credentials.delete",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.vaults.deleteCredential({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
 						),
 					),
 			),
@@ -5632,22 +5558,19 @@ export class EffectVaultsCredentialsResource {
 				}),
 				(pathParams) =>
 					EffectFlatMap(forbidIdempotencyKey("vaults.credentials.update", options), () =>
-						withPendingReadiness(
-							executeWithRetries(
-								this.#runtime,
-								"checkfu.vaults.credentials.update",
-								"pre-commit-only",
-								options,
-								() =>
-									this.#runtime.raw.vaults.updateCredential({
-										params: pathParams,
-										headers: {},
-										payload: dropUndefinedKeys<EndpointBody<"vaults", "updateCredential">>(params),
-										responseMode: "decoded-and-response",
-									}),
-								decodeResponse(CheckfuApi, { group: "vaults", endpoint: "updateCredential" }),
-							),
-							pendingUpdateReadiness(params, "vaults.credentials.update"),
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.vaults.credentials.update",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.vaults.updateCredential({
+									params: pathParams,
+									headers: {},
+									payload: dropUndefinedKeys<EndpointBody<"vaults", "updateCredential">>(params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "vaults", endpoint: "updateCredential" }),
 						),
 					),
 			),
@@ -5665,7 +5588,7 @@ export class EffectVaultsResource {
 		this.credentials = new EffectVaultsCredentialsResource(runtime)
 	}
 
-	/** Archive a vault and its credentials. A 200 means the vault's storage confirmed every secret gone; custody.erasing counts the credentials whose records have not caught up yet. A 202 receipt means the archive is recorded but that confirmation is still to come; erasure continues in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. Resend the archive to check for a 200 confirmation. Reading the vault shows the archived_at timestamp and outstanding credential records. */
+	/** Archive a vault and its credentials and return the archived vault. Erasing the stored secrets may finish in the background: custody counts the credentials still storing, held or erasing, and reading the vault again shows the progress. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. */
 	archive(
 		vaultId: PathParam<"vaults", "archive", "vault_id">,
 		params: RelaxOptionalProps<EndpointQuery<"vaults", "archive">> | undefined,
@@ -5690,23 +5613,15 @@ export class EffectVaultsResource {
 				decodeEndpointParams("vaults", "archive", { vault_id: vaultId }),
 				(pathParams) =>
 					EffectFlatMap(forbidIdempotencyKey("vaults.archive", options), () =>
-						withPendingReadiness(
-							executeWithRetries(
-								this.#runtime,
-								"checkfu.vaults.archive",
-								"idempotent",
-								options,
-								() =>
-									this.#runtime.raw.vaults.archive({
-										params: pathParams,
-										query:
-											params?.["configuration_sha256"] === undefined
-												? {}
-												: { configuration_sha256: params?.["configuration_sha256"] },
-										responseMode: "decoded-and-response",
-									}),
-							),
-							{ kind: "archive" },
+						executeWithRetries(this.#runtime, "checkfu.vaults.archive", "idempotent", options, () =>
+							this.#runtime.raw.vaults.archive({
+								params: pathParams,
+								query:
+									params?.["configuration_sha256"] === undefined
+										? {}
+										: { configuration_sha256: params?.["configuration_sha256"] },
+								responseMode: "decoded-and-response",
+							}),
 						),
 					),
 			),
@@ -5732,28 +5647,25 @@ export class EffectVaultsResource {
 	> {
 		return unwrapResponse(
 			EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
-				withPendingReadiness(
-					executeWithRetries(
-						this.#runtime,
-						"checkfu.vaults.create",
-						key !== undefined ? "idempotent" : "pre-commit-only",
-						withResolvedIdempotencyKey(options, key),
-						() =>
-							this.#runtime.raw.vaults.create({
-								headers: key === undefined ? {} : { "idempotency-key": key },
-								payload: dropUndefinedKeys<EndpointBody<"vaults", "create">>(params),
-								responseMode: "decoded-and-response",
-							}),
-						decodeResponse(CheckfuApi, { group: "vaults", endpoint: "create" }),
-					),
-					{ kind: "create" },
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.vaults.create",
+					key !== undefined ? "idempotent" : "pre-commit-only",
+					withResolvedIdempotencyKey(options, key),
+					() =>
+						this.#runtime.raw.vaults.create({
+							headers: key === undefined ? {} : { "idempotency-key": key },
+							payload: dropUndefinedKeys<EndpointBody<"vaults", "create">>(params),
+							responseMode: "decoded-and-response",
+						}),
+					decodeResponse(CheckfuApi, { group: "vaults", endpoint: "create" }),
 				),
 			),
 			options,
 		)
 	}
 
-	/** Delete a vault and its credentials. A 200 (secrets: erased) means the vault's storage confirmed every secret gone. A 202 (secrets: erasing) means the delete is recorded but that confirmation is still to come; erasure continues in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. custody.erasing counts the credentials whose records have not caught up yet. Sending the delete again returns the current state. */
+	/** Delete a vault and its credentials. The delete is recorded when this returns; erasing the stored secrets may finish in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. Sending the delete again is safe. */
 	delete(
 		vaultId: PathParam<"vaults", "delete", "vault_id">,
 		options: WithResponseRequestOptions<never>,
@@ -5773,14 +5685,11 @@ export class EffectVaultsResource {
 		return unwrapResponse(
 			EffectFlatMap(decodeEndpointParams("vaults", "delete", { vault_id: vaultId }), (pathParams) =>
 				EffectFlatMap(forbidIdempotencyKey("vaults.delete", options), () =>
-					withPendingReadiness(
-						executeWithRetries(this.#runtime, "checkfu.vaults.delete", "idempotent", options, () =>
-							this.#runtime.raw.vaults.delete({
-								params: pathParams,
-								responseMode: "decoded-and-response",
-							}),
-						),
-						{ kind: "requires-until", operation: "vaults.delete" },
+					executeWithRetries(this.#runtime, "checkfu.vaults.delete", "idempotent", options, () =>
+						this.#runtime.raw.vaults.delete({
+							params: pathParams,
+							responseMode: "decoded-and-response",
+						}),
 					),
 				),
 			),
@@ -5910,21 +5819,18 @@ export class EffectVaultsResource {
 		return unwrapResponse(
 			EffectFlatMap(decodeEndpointParams("vaults", "update", { vault_id: vaultId }), (pathParams) =>
 				EffectFlatMap(forbidIdempotencyKey("vaults.update", options), () =>
-					withPendingReadiness(
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.vaults.update",
-							"pre-commit-only",
-							options,
-							() =>
-								this.#runtime.raw.vaults.update({
-									params: pathParams,
-									payload: dropUndefinedKeys<EndpointBody<"vaults", "update">>(params),
-									responseMode: "decoded-and-response",
-								}),
-							decodeResponse(CheckfuApi, { group: "vaults", endpoint: "update" }),
-						),
-						pendingUpdateReadiness(params, "vaults.update"),
+					executeWithRetries(
+						this.#runtime,
+						"checkfu.vaults.update",
+						"pre-commit-only",
+						options,
+						() =>
+							this.#runtime.raw.vaults.update({
+								params: pathParams,
+								payload: dropUndefinedKeys<EndpointBody<"vaults", "update">>(params),
+								responseMode: "decoded-and-response",
+							}),
+						decodeResponse(CheckfuApi, { group: "vaults", endpoint: "update" }),
 					),
 				),
 			),
@@ -6149,21 +6055,18 @@ export class EffectWebhooksResource {
 	> {
 		return unwrapResponse(
 			EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
-				withPendingReadiness(
-					executeWithRetries(
-						this.#runtime,
-						"checkfu.webhooks.create",
-						key !== undefined ? "idempotent" : "pre-commit-only",
-						withResolvedIdempotencyKey(options, key),
-						() =>
-							this.#runtime.raw.webhooks.create({
-								headers: key === undefined ? {} : { "idempotency-key": key },
-								payload: dropUndefinedKeys<EndpointBody<"webhooks", "create">>(params),
-								responseMode: "decoded-and-response",
-							}),
-						decodeResponse(CheckfuApi, { group: "webhooks", endpoint: "create" }),
-					),
-					{ kind: "create" },
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.webhooks.create",
+					key !== undefined ? "idempotent" : "pre-commit-only",
+					withResolvedIdempotencyKey(options, key),
+					() =>
+						this.#runtime.raw.webhooks.create({
+							headers: key === undefined ? {} : { "idempotency-key": key },
+							payload: dropUndefinedKeys<EndpointBody<"webhooks", "create">>(params),
+							responseMode: "decoded-and-response",
+						}),
+					decodeResponse(CheckfuApi, { group: "webhooks", endpoint: "create" }),
 				),
 			),
 			options,
@@ -8102,7 +8005,7 @@ export class VaultsCredentialsResource {
 		this.#runtime = runtime
 	}
 
-	/** Archive a credential. A 200 means storage confirmed its secret gone (custody: erased). A 202 receipt means the archive is recorded but that confirmation is still to come; erasure continues in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. Read the credential again until archived_at is set and custody is erased. */
+	/** Archive a credential and return it. custody is erased once storage confirmed its secret gone, or erasing while that finishes in the background; read the credential again to follow it. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. */
 	archive(
 		credentialId: PathParam<"vaults", "archiveCredential", "credential_id">,
 		params: { readonly vault_id: PathParam<"vaults", "archiveCredential", "vault_id"> },
@@ -8145,7 +8048,7 @@ export class VaultsCredentialsResource {
 		)
 	}
 
-	/** Delete a credential. A 200 (custody: erased) means storage confirmed its secret gone. A 202 (custody: erasing) means the delete is recorded but that confirmation is still to come; erasure continues in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. Sending the delete again returns the current state. */
+	/** Delete a credential. The delete is recorded when this returns; erasing its stored secret may finish in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. Sending the delete again is safe. */
 	delete(
 		credentialId: PathParam<"vaults", "deleteCredential", "credential_id">,
 		params: { readonly vault_id: PathParam<"vaults", "deleteCredential", "vault_id"> },
@@ -8282,7 +8185,7 @@ export class VaultsResource {
 		this.credentials = new VaultsCredentialsResource(runtime)
 	}
 
-	/** Archive a vault and its credentials. A 200 means the vault's storage confirmed every secret gone; custody.erasing counts the credentials whose records have not caught up yet. A 202 receipt means the archive is recorded but that confirmation is still to come; erasure continues in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. Resend the archive to check for a 200 confirmation. Reading the vault shows the archived_at timestamp and outstanding credential records. */
+	/** Archive a vault and its credentials and return the archived vault. Erasing the stored secrets may finish in the background: custody counts the credentials still storing, held or erasing, and reading the vault again shows the progress. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. */
 	archive(
 		vaultId: PathParam<"vaults", "archive", "vault_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"vaults", "archive">>,
@@ -8306,7 +8209,7 @@ export class VaultsResource {
 		)
 	}
 
-	/** Delete a vault and its credentials. A 200 (secrets: erased) means the vault's storage confirmed every secret gone. A 202 (secrets: erasing) means the delete is recorded but that confirmation is still to come; erasure continues in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. custody.erasing counts the credentials whose records have not caught up yet. Sending the delete again returns the current state. */
+	/** Delete a vault and its credentials. The delete is recorded when this returns; erasing the stored secrets may finish in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. Sending the delete again is safe. */
 	delete(
 		vaultId: PathParam<"vaults", "delete", "vault_id">,
 		options?: PromiseRequestOptions<never>,

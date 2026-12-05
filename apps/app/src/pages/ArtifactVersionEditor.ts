@@ -9,20 +9,12 @@ import { Command, Component, Query, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
-import {
-	ApiError,
-	apiRequest,
-	checkfu,
-	errorMessage,
-	isAcceptedReceipt,
-	isSignedOut,
-} from "../api.ts"
+import { ApiError, apiRequest, checkfu, errorMessage, isSignedOut } from "../api.ts"
 import { Artifact, ArtifactFile, GetArtifact, RefreshArtifact } from "../effect-ui/ArtifactData.ts"
 import { CatalogChanged, CollectionError, collectionError } from "../effect-ui/Collection.ts"
 import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { artifactPath } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
-import { settled } from "../mutation-receipt.ts"
 import { WorkspaceFileUpload } from "./WorkspaceFiles.ts"
 import { WorkspaceSavedFiles } from "./WorkspaceSavedFiles.ts"
 
@@ -50,7 +42,6 @@ const Base = Schema.Struct({ version: Artifact.fields.version, files: Schema.Arr
 const Saved = Schema.Struct({ version: Schema.Finite, path: Schema.String })
 const Problem = Schema.Struct({
 	kind: Schema.Literals(["conflict", "unknown", "sign-in", "invalid"]),
-	accepted: Schema.Boolean,
 	message: Schema.String,
 })
 const Message = UiSchema.TaggedEnum({
@@ -105,46 +96,34 @@ const request = ({ version, files }: typeof Base.Type, edits: ReadonlyArray<type
 }
 
 class SaveVersion extends Command.Service<SaveVersion>()("dashboard/SaveArtifactVersion", {
-	args: { id: Schema.String, base: Base, edits: Schema.Array(Edit), check: Schema.Boolean },
+	args: { id: Schema.String, base: Base, edits: Schema.Array(Edit) },
 	success: Saved,
 	error: Problem,
 	invalidates: ({ id }) => [GetArtifact.entry({ id }), CatalogChanged],
 }) {
-	static readonly layer = this.toLayer(({ id, base, edits, check }) =>
+	static readonly layer = this.toLayer(({ id, base, edits }) =>
 		Effect.tryPromise({
 			try: async (signal) => {
-				const readVersion = (artifact_id: string) =>
-					apiRequest("artifacts.versions.retrieve", {
-						path: { artifact_id, version: base.version + 1 },
-						signal,
-					})
-				const next = check
-					? await readVersion(id)
-					: await settled(
-							readVersion,
-							await apiRequest("artifacts.versions.create", {
-								path: { artifact_id: id },
-								body: request(base, edits),
-								signal,
-							}),
-						)
+				const next = await apiRequest("artifacts.versions.create", {
+					path: { artifact_id: id },
+					body: request(base, edits),
+					signal,
+				})
 				return {
 					version: next.version,
 					path: edits.find(({ source }) => source !== null)?.path ?? next.files[0]?.path ?? "",
 				}
 			},
 			catch: (error): typeof Problem.Type => {
-				const receipt = isAcceptedReceipt(error)
-				const accepted = check || receipt
 				const status = error instanceof ApiError ? error.status : 0
-				const kind = isSignedOut(receipt ? error.cause : error)
+				const kind = isSignedOut(error)
 					? "sign-in"
-					: accepted || status === 0 || isTransientHttpStatus(status)
+					: status === 0 || isTransientHttpStatus(status)
 						? "unknown"
 						: status === 409
 							? "conflict"
 							: "invalid"
-				return { kind, accepted, message: errorMessage(error) }
+				return { kind, message: errorMessage(error) }
 			},
 		}),
 	)
@@ -156,9 +135,8 @@ const saveVersion = (
 		base,
 		edits,
 	}: { readonly base: typeof Base.Type; readonly edits: ReadonlyArray<typeof Edit.Type> },
-	check: boolean,
 ) =>
-	SaveVersion.make({ id, base, edits, check }).pipe(
+	SaveVersion.make({ id, base, edits }).pipe(
 		Command.match({ onSuccess: Message.Saved, onFailure: Message.Failed }),
 	)
 
@@ -261,26 +239,22 @@ export const ArtifactVersionEditor = Html.component({
 				$.model.problem?.kind === "sign-in"
 					? $.model
 					: $.evolve({ pending: true, focusSave: false }).run(
-							saveVersion($.props.artifact.id, $.model, $.model.problem?.accepted === true),
+							saveVersion($.props.artifact.id, $.model),
 						),
 			Authenticated: ($) => {
 				const { problem } = $.model
 				if (problem?.kind !== "sign-in") {
 					return $.props.previewSignIn ? $.emit(Events.PreviewAuthenticated()) : $.model
 				}
-				const resumed = problem.accepted
-					? $.evolve({ pending: true, problem: { ...problem, kind: "unknown" } }).run(
-							saveVersion($.props.artifact.id, $.model, true),
-						)
-					: $.evolve({ problem: null, focusSave: true })
+				const resumed = $.evolve({ problem: null, focusSave: true })
 				return $.props.previewSignIn ? resumed.emit(Events.PreviewAuthenticated()) : resumed
 			},
 			Saved: ($, { version, path }) => $.emit(Events.Saved({ version, path })),
-			Failed: ($, { kind, accepted, message }) =>
+			Failed: ($, { kind, message }) =>
 				$.evolve({
 					pending: false,
-					replay: accepted || kind === "unknown" || (kind === "sign-in" && $.model.replay),
-					problem: { kind, accepted, message },
+					replay: kind === "unknown" || (kind === "sign-in" && $.model.replay),
+					problem: { kind, message },
 				}),
 			Cancel: ($) => ($.model.pending ? $.model : $.emit(Events.Closed())),
 			Reload: ($) =>
@@ -297,16 +271,13 @@ export const ArtifactVersionEditor = Html.component({
 								embedded: true,
 								idPrefix: "artifact-version-sign-in",
 								description: savingSignIn
-									? problem.accepted
-										? "Your version was accepted. Sign in to check the save."
-										: "Your version draft is still here. Sign in to continue."
+									? "Your version draft is still here. Sign in to continue."
 									: "Your version draft is still here. Sign in to reopen the file preview.",
 							},
 							onEmit: { Authenticated: () => Message.Authenticated() },
 							fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
 						})
 					: null
-			const checking = problem?.accepted === true
 			const next = base.version + 1
 			const source = valueOf(h.queries.source)
 			const sourceError = errorOf(h.queries.source)
@@ -472,13 +443,9 @@ export const ArtifactVersionEditor = Html.component({
 												})
 												.children("Review latest"),
 										]
-									: problem.accepted
-										? ["Your version was accepted. Check the saved version."]
-										: problem.kind === "unknown"
-											? [
-													"The save may have completed. Check the save by retrying the same version.",
-												]
-											: [problem.message],
+									: problem.kind === "unknown"
+										? ["The save may have completed. Check the save by retrying the same version."]
+										: [problem.message],
 							),
 					empty && editing
 						? h.p
@@ -500,17 +467,7 @@ export const ArtifactVersionEditor = Html.component({
 											model.uploadBlocked,
 									)
 									.on("click", Message.Save())
-									.children(
-										checking
-											? pending
-												? "Checking…"
-												: "Check saved version"
-											: pending
-												? "Saving…"
-												: replay
-													? "Retry save"
-													: `Save v${next}`,
-									),
+									.children(pending ? "Saving…" : replay ? "Retry save" : `Save v${next}`),
 						Button(h, { size: "sm", variant: "ghost" })
 							.disabled(pending)
 							.on("click", Message.Cancel())

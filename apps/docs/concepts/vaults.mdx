@@ -14,20 +14,16 @@ import Checkfu, { secret } from "@checkfu/sdk"
 
 const client = new Checkfu()
 
-const vault = await client.waitForPending(
-	await client.vaults.create({ display_name: "Support tools" }),
-)
+const vault = await client.vaults.create({ display_name: "Support tools" })
 
-await client.waitForPending(
-	await client.vaults.credentials.create(vault.id, {
-		auth: {
-			type: "static_secret",
-			scope: { match: "exact", targets: ["https://mcp.example.com/mcp"] },
-			send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-			token: secret(process.env.DOCS_MCP_TOKEN!),
-		},
-	}),
-)
+await client.vaults.credentials.create(vault.id, {
+	auth: {
+		type: "static_secret",
+		scope: { match: "exact", targets: ["https://mcp.example.com/mcp"] },
+		send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+		token: secret(process.env.DOCS_MCP_TOKEN!),
+	},
+})
 ```
 
 ```sh curl
@@ -58,13 +54,11 @@ import Checkfu, { VaultId } from "@checkfu/sdk"
 
 const client = new Checkfu()
 
-const session = await client.waitForPending(
-	await client.sessions.create({
-		agent: agentId,
-		environment_id: environmentId,
-		vault_ids: [VaultId.make(vault.id)],
-	}),
-)
+const session = await client.sessions.create({
+	agent: agentId,
+	environment_id: environmentId,
+	vault_ids: [VaultId.make(vault.id)],
+})
 ```
 
 For each of the Agent's MCP servers, Checkfu looks for an active Credential with an exact scope matching the server URL in the Vaults listed in `vault_ids`. With no match, requests are unauthenticated. If multiple Vaults have matches, Session creation returns `mcp_server_credentials_ambiguous`.
@@ -85,7 +79,7 @@ The API hands each token straight to the Vault's `Connection` Durable Object, wh
 
 ## Archive or delete
 
-Archiving or deleting a Credential immediately blocks new MCP requests from using its secret and starts erasing it from storage (archiving or deleting a Vault does this for all of its Credentials). Erasure can finish in the background: deleting a Vault returns `200` once storage confirms every secret is gone, or `202` with `"secrets": "erasing"` while erasure continues (deleting a single Credential can likewise return `202` with `"custody": "erasing"`). Send the same `DELETE` again to confirm completion.
+Archiving or deleting a Credential immediately blocks new MCP requests from using its secret and starts erasing it from storage (archiving or deleting a Vault does this for all of its Credentials). Erasure finishes in the background. Archiving a Credential returns it with `custody: "erasing"` until storage confirms, then `"erased"`. Archiving a Vault returns it with `custody` counts of Credentials still storing, held or erasing. Read it again to follow erasure. Deleting a Vault returns `{ "id": "...", "type": "vault_deleted" }`, and deleting a Credential returns `{ "id": "...", "type": "vault_credential_deleted" }`.
 
 ```ts
 const deleted = await client.vaults.delete(vault.id)

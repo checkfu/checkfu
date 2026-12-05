@@ -27,10 +27,8 @@ it.skipIf(!required && !chrome)(
 						fetch: apiFetch,
 					})
 					try {
-						await owner.waitForPending(
-							await owner.agents.create({ name: "Project reviewer", model: "fixture" }),
-						)
-						await owner.waitForPending(await owner.environments.create({ name: "Workspace" }))
+						await owner.agents.create({ name: "Project reviewer", model: "fixture" })
+						await owner.environments.create({ name: "Workspace" })
 						const expected = {
 							type: "github_repository",
 							url: "https://github.com/example/project",

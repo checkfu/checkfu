@@ -7,10 +7,8 @@ import type {
 	UpdateAutomationBody,
 	UpdateEnvironmentBody,
 } from "@checkfu/sdk/Api"
-import type { JsonAgent, JsonEnvironment } from "@checkfu/sdk/client"
 import { MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
-import { apiRequest as request, checkfu, isArchived } from "./api.ts"
-import { settled } from "./mutation-receipt.ts"
+import { apiRequest as request } from "./api.ts"
 
 type BodyOf<Op extends JsonOperationId> =
 	FetchInput<Op> extends { readonly body: infer Body } ? Body : never
@@ -31,90 +29,42 @@ export const requireArchiveVersion = (version: number): number => {
 	return version
 }
 
-export const agentWritesFor = (client: FetchClient) => {
-	const retrieve = (agent_id: string) => client("agents.retrieve", { path: { agent_id } })
-	return {
-		create: async (
-			body: CreateAgentBody,
-			idempotencyKey: string,
-			onReceiptVisible?: (resource: JsonAgent) => void,
-		) =>
-			settled(
-				retrieve,
-				await client("agents.create", { body, idempotencyKey }),
-				undefined,
-				undefined,
-				onReceiptVisible,
-			),
-		update: async (agent_id: string, body: UpdateAgentBody & { readonly version: number }) => {
-			const result = await client("agents.update", { path: { agent_id }, body })
-			return settled(retrieve, result, (saved) => saved.version >= result.version)
-		},
-		archive: async (agent_id: string, version: number) =>
-			settled(
-				retrieve,
-				await client("agents.archive", {
-					path: { agent_id },
-					query: { version: requireArchiveVersion(version) },
-				}),
-				isArchived,
-			),
-	}
-}
+export const agentWritesFor = (client: FetchClient) => ({
+	create: (body: CreateAgentBody, idempotencyKey: string) =>
+		client("agents.create", { body, idempotencyKey }),
+	update: (agent_id: string, body: UpdateAgentBody & { readonly version: number }) =>
+		client("agents.update", { path: { agent_id }, body }),
+	archive: async (agent_id: string, version: number) =>
+		client("agents.archive", {
+			path: { agent_id },
+			query: { version: requireArchiveVersion(version) },
+		}),
+})
 export const agentWrites = agentWritesFor(request)
 
 export const environmentWrites = {
-	create: async (
-		body: CreateEnvironmentBody,
-		idempotencyKey: string,
-		onReceiptVisible?: (resource: JsonEnvironment) => void,
-	) =>
-		settled(
-			checkfu.environments.retrieve,
-			await request("environments.create", { body, idempotencyKey }),
-			undefined,
-			undefined,
-			onReceiptVisible,
-		),
-	update: async (environment_id: string, body: UpdateEnvironmentBody) =>
-		settled(
-			checkfu.environments.retrieve,
-			await request("environments.update", { path: { environment_id }, body }),
-			(saved) => saved.version > body.version,
-		),
+	create: (body: CreateEnvironmentBody, idempotencyKey: string) =>
+		request("environments.create", { body, idempotencyKey }),
+	update: (environment_id: string, body: UpdateEnvironmentBody) =>
+		request("environments.update", { path: { environment_id }, body }),
 	archive: async (environment_id: string, version: number) =>
-		settled(
-			checkfu.environments.retrieve,
-			await request("environments.archive", {
-				path: { environment_id },
-				query: { version: requireArchiveVersion(version) },
-			}),
-			isArchived,
-		),
+		request("environments.archive", {
+			path: { environment_id },
+			query: { version: requireArchiveVersion(version) },
+		}),
 }
 
 export const automationWritesFor = (client: FetchClient, signal?: AbortSignal) => {
 	const cancellation = signal === undefined ? {} : { signal }
-	const retrieve = (automation_id: string) =>
-		client("automations.retrieve", { path: { automation_id }, ...cancellation })
 	return {
-		retrieve,
+		retrieve: (automation_id: string) =>
+			client("automations.retrieve", { path: { automation_id }, ...cancellation }),
 		update: async (
 			automation_id: string,
 			body: UpdateAutomationBody & { readonly revision: number },
 		) => {
 			requireAutomationRevision(body.revision)
-			const { showsChanges } = await import("./automation-receipt.ts")
-			const result = await client("automations.update", {
-				path: { automation_id },
-				body,
-				...cancellation,
-			})
-			return settled(
-				retrieve,
-				result,
-				(saved) => saved.revision >= result.revision && showsChanges(saved, body),
-			)
+			return client("automations.update", { path: { automation_id }, body, ...cancellation })
 		},
 	}
 }
@@ -122,43 +72,27 @@ export const automationWritesFor = (client: FetchClient, signal?: AbortSignal) =
 export const automationWrites = {
 	...automationWritesFor(request),
 	archive: async (automation_id: string, revision: number) =>
-		settled(
-			checkfu.automations.retrieve,
-			await request("automations.archive", {
-				path: { automation_id },
-				query: { revision: requireArchiveVersion(revision) },
-			}),
-			isArchived,
-		),
+		request("automations.archive", {
+			path: { automation_id },
+			query: { revision: requireArchiveVersion(revision) },
+		}),
 }
 
 export const vaultWrites = {
-	create: async (body: BodyOf<"vaults.create">, idempotencyKey: string) =>
-		settled(checkfu.vaults.retrieve, await request("vaults.create", { body, idempotencyKey })),
-	archive: async (vault_id: string) =>
-		settled(
-			checkfu.vaults.retrieve,
-			await request("vaults.archive", { path: { vault_id } }),
-			isArchived,
-		),
+	create: (body: BodyOf<"vaults.create">, idempotencyKey: string) =>
+		request("vaults.create", { body, idempotencyKey }),
+	archive: (vault_id: string) => request("vaults.archive", { path: { vault_id } }),
 	delete: (vault_id: string) => request("vaults.delete", { path: { vault_id } }),
 }
 
 export const sessionWrites = {
-	create: async (body: BodyOf<"sessions.create">, idempotencyKey: string) =>
-		settled(checkfu.sessions.retrieve, await request("sessions.create", { body, idempotencyKey })),
+	create: (body: BodyOf<"sessions.create">, idempotencyKey: string) =>
+		request("sessions.create", { body, idempotencyKey }),
 }
 
 export const memoryStoreWrites = {
-	create: async (body: typeof CreateMemoryStoreBody.Type, idempotencyKey: string) =>
-		settled(
-			checkfu.memoryStores.retrieve,
-			await request("memoryStores.create", { body, idempotencyKey }),
-		),
-	archive: async (memory_store_id: string) =>
-		settled(
-			checkfu.memoryStores.retrieve,
-			await request("memoryStores.archive", { path: { memory_store_id } }),
-			isArchived,
-		),
+	create: (body: typeof CreateMemoryStoreBody.Type, idempotencyKey: string) =>
+		request("memoryStores.create", { body, idempotencyKey }),
+	archive: (memory_store_id: string) =>
+		request("memoryStores.archive", { path: { memory_store_id } }),
 }

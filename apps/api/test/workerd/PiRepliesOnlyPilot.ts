@@ -97,17 +97,15 @@ try {
 		const baseUrl = base.origin
 		const client = new Client({ baseUrl, apiKey: TEST_API_KEY, maxRetries: 0 })
 		try {
-			const agent = await client.waitForPending(
-				await client.agents.create({
-					name: "Local Canvas planner",
-					harness: "pi",
-					model: "gpt-4o-mini",
-					...(system === undefined ? {} : { system }),
-					replies_only: true,
-					mcp_servers: [],
-					tools: [],
-				}),
-			)
+			const agent = await client.agents.create({
+				name: "Local Canvas planner",
+				harness: "pi",
+				model: "gpt-4o-mini",
+				...(system === undefined ? {} : { system }),
+				replies_only: true,
+				mcp_servers: [],
+				tools: [],
+			})
 			const readback = await client.agents.retrieve(agent.id, { version: agent.version })
 			if (
 				readback.id !== agent.id ||
@@ -122,9 +120,7 @@ try {
 					"The local server did not retain the pinned replies-only Agent configuration.",
 				)
 			}
-			const environment = await client.waitForPending(
-				await client.environments.create({ name: "Local Canvas planner" }),
-			)
+			const environment = await client.environments.create({ name: "Local Canvas planner" })
 			const file = await open(configOut, "wx", 0o600)
 			wroteConfig = true
 			try {

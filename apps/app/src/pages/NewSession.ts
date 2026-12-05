@@ -10,14 +10,7 @@ import { Command, Component, Query, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema, Stream } from "effect"
-import {
-	ApiError,
-	checkfu,
-	errorMessage,
-	isAcceptedReceipt,
-	isSignedOut,
-	newIdempotencyKey,
-} from "../api.ts"
+import { ApiError, checkfu, errorMessage, isSignedOut, newIdempotencyKey } from "../api.ts"
 import { GetAgent, RefreshAgent } from "../effect-ui/AgentReads.ts"
 import { CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
@@ -169,7 +162,6 @@ const ListState = Schema.Struct({
 const Choice = Schema.Struct({ id: Schema.String, name: Schema.String, version: Schema.Finite })
 const SessionLink = (id: string) => `/sessions/${encodeURIComponent(id)}`
 const sessionHref = (search: Search) => hrefWith("/sessions/new", search)
-const Receipt = Schema.Struct({ id: Schema.String, signedOut: Schema.Boolean })
 const UserMessage = Schema.Struct({
 	type: Schema.Literal("user.message"),
 	content: Schema.Array(Schema.Struct({ type: Schema.Literal("text"), text: Schema.String })),
@@ -245,7 +237,6 @@ const Model = Schema.Struct({
 	attempt: Schema.NullOr(StartAttempt),
 	error: Schema.NullOr(Schema.String),
 	errorCode: Schema.NullOr(Schema.String),
-	receipt: Schema.NullOr(Receipt),
 })
 type Model = typeof Model.Type
 const Props = Schema.Struct({
@@ -297,7 +288,6 @@ const Message = UiSchema.TaggedEnum({
 	Submit: {},
 	Authenticated: {},
 	Saved: { id: Schema.String },
-	Accepted: { receipt: Receipt },
 	MountsChanged: {},
 	Failed: {
 		message: Schema.String,
@@ -306,9 +296,6 @@ const Message = UiSchema.TaggedEnum({
 		signedOut: Schema.Boolean,
 		clear: Schema.Boolean,
 	},
-	CheckReceipt: {},
-	Checked: { id: Schema.String, visible: Schema.Boolean, signedOut: Schema.Boolean },
-	Navigate: { href: Schema.String },
 })
 const ListEvent = UiSchema.TaggedEnum({ More: { kind: Kind }, Retry: { kind: Kind } })
 
@@ -360,11 +347,6 @@ class StartSession extends Command.Service<StartSession>()("dashboard/StartSessi
 					const session = await sessionWrites.create(body, key)
 					return Message.Saved({ id: session.id })
 				} catch (error) {
-					if (isAcceptedReceipt(error)) {
-						return Message.Accepted({
-							receipt: { id: error.id, signedOut: isSignedOut(error.cause) },
-						})
-					}
 					const status = error instanceof ApiError ? error.status : 0
 					const code = error instanceof ApiError ? (error.code ?? null) : null
 					return Message.Failed({
@@ -379,29 +361,6 @@ class StartSession extends Command.Service<StartSession>()("dashboard/StartSessi
 			})
 		}),
 	)
-}
-class CheckSession extends Command.Service<CheckSession>()("dashboard/CheckStartSession", {
-	args: { id: Schema.String },
-	success: Message,
-	invalidates: () => [SessionsChanged],
-}) {
-	static readonly layer = this.toLayer(({ id }) =>
-		Effect.promise(async (signal) => {
-			try {
-				await checkfu.sessions.retrieve(id, signal)
-				return Message.Checked({ id, visible: true, signedOut: false })
-			} catch (error) {
-				return Message.Checked({ id, visible: false, signedOut: isSignedOut(error) })
-			}
-		}),
-	)
-}
-
-const existing = (items: ReadonlyArray<WorkspaceItem>) => {
-	const first = items[0]
-	return first === undefined || first.version === null
-		? null
-		: { id: first.id, name: first.name, version: first.version }
 }
 
 const previewItem = ({ id, name, version }: typeof Choice.Type, model?: string): WorkspaceItem => ({
@@ -758,7 +717,6 @@ const SessionForm = Html.component({
 			attempt: null,
 			error: null,
 			errorCode: null,
-			receipt: null,
 		}),
 		subscriptions: ({ model, props }) => {
 			const item = props.agents.items.find(({ id }) => id === model.createdAgent?.id)
@@ -813,7 +771,6 @@ const SessionForm = Html.component({
 					props.pin === null ||
 					current === undefined ||
 					model.saving ||
-					model.receipt !== null ||
 					version === current ||
 					(version !== props.pin.version &&
 						(latest?.archived_at !== null || latest.version !== version))
@@ -873,7 +830,6 @@ const SessionForm = Html.component({
 				return !source ||
 					model.task !== "" ||
 					model.saving ||
-					model.receipt !== null ||
 					model.sourceMessageStatus === "loading"
 					? model
 					: $.evolve({ sourceMessageStatus: "loading" }).run(ReadSourceMessage.make({ id: source }))
@@ -989,7 +945,7 @@ const SessionForm = Html.component({
 				),
 			Submit: ($) => {
 				const { model, props, queries } = $
-				if (model.saving || model.signInRequired || model.receipt !== null) {
+				if (model.saving || model.signInRequired) {
 					return model
 				}
 				const info = sessionState(model, props, queries)
@@ -1023,20 +979,12 @@ const SessionForm = Html.component({
 				}).run(StartSession.make(attempt))
 			},
 			Saved: ($, { id }) =>
-				$.evolve({ saving: false, receipt: null }).run(Navigate.make({ href: SessionLink(id) })),
-			Accepted: ($, { receipt }) => $.evolve({ receipt, saving: false, attempt: null }),
+				$.evolve({ saving: false }).run(Navigate.make({ href: SessionLink(id) })),
 			Authenticated: ($) => {
 				if ($.model.sourceMessageStatus === "signed-out") {
 					return $.evolve({ signInRequired: false, sourceMessageStatus: "idle" }).run(
 						HtmlCommand.focus(FirstMessageTrigger, () => Component.noop),
 					)
-				}
-				const receipt = $.model.receipt
-				if (receipt?.signedOut === true) {
-					return $.evolve({
-						saving: true,
-						receipt: { ...receipt, signedOut: false },
-					}).run(CheckSession.make({ id: receipt.id }))
 				}
 				return $.evolve({ signInRequired: false }).run(
 					HtmlCommand.focus(StartTrigger, () => Component.noop),
@@ -1075,27 +1023,16 @@ const SessionForm = Html.component({
 					...(environment === undefined ? [] : [reloadEnvironment(environment)]),
 				)
 			},
-			CheckReceipt: ($) =>
-				$.model.receipt === null || $.model.saving
-					? $.model
-					: $.evolve({ saving: true }).run(CheckSession.make({ id: $.model.receipt.id })),
-			Checked: ($, { id, visible, signedOut }) =>
-				visible
-					? $.evolve({ saving: false, receipt: null }).run(Navigate.make({ href: SessionLink(id) }))
-					: $.evolve({ saving: false, receipt: { id, signedOut } }),
-			Navigate: ($, { href }) => $.run(Navigate.make({ href })),
 		},
 		view: (h, model) => {
-			const receiptSignIn = model.receipt?.signedOut === true
-			if (model.signInRequired || receiptSignIn) {
+			if (model.signInRequired) {
 				return h.div.attrs(sx(styles.form)).children(
 					SignIn(h, {
 						props: {
 							embedded: true,
-							idPrefix: receiptSignIn ? "session-receipt-sign-in" : "sign-in",
-							description: receiptSignIn
-								? "Your Session was accepted. Sign in to open it."
-								: model.sourceMessageStatus === "signed-out"
+							idPrefix: "sign-in",
+							description:
+								model.sourceMessageStatus === "signed-out"
 									? "Your draft is still here. After signing in, select Use first message again."
 									: "Your draft is still here. After signing in, select Start session to continue.",
 						},
@@ -1182,7 +1119,7 @@ const SessionForm = Html.component({
 							},
 			}
 			const selectedError = credentialErrorFor(model.error, model.errorCode, servers)
-			const blocked = model.saving || model.receipt !== null
+			const blocked = model.saving
 			const sourceMessageIssue =
 				model.sourceMessageStatus === "empty"
 					? "The source Session has no saved user message."
@@ -1256,11 +1193,11 @@ const SessionForm = Html.component({
 						.on("click", Message.OpenedSetup({ kind }))
 						.children(`New ${kind}`),
 				)
-			const setupChoice = (kind: Kind, options: ReadonlyArray<WorkspaceItem>) => {
+			const setupChoice = (kind: Kind) => {
 				const optional = model.inlineSetup === kind
 				return SessionResourceSetup(h, {
 					key: kind,
-					props: { kind, existing: optional ? null : existing(options), optional },
+					props: { kind, optional },
 					onEmit: {
 						Started: ({ kind }) => Message.StartSetup({ kind }),
 						Refused: ({ kind }) => Message.RefusedSetup({ kind }),
@@ -1275,26 +1212,6 @@ const SessionForm = Html.component({
 			const editorAttrs = attachmentSignIn ? { hidden: "", inert: "" } : sx(styles.form)
 			const draftRegion = h.div.key("session-draft")
 			const editor = draftRegion.attrs(editorAttrs).children(
-				model.receipt === null
-					? null
-					: Callout(h, "info", [
-							h.p
-								.attr("role", "status")
-								.children(`Session accepted for ${model.receipt.id}. It is not visible yet.`),
-							h.div.attrs(sx(styles.row)).children(
-								Button(h, { variant: "outline", size: "sm" })
-									.disabled(model.saving)
-									.on("click", Message.CheckReceipt())
-									.children(model.saving ? "Checking…" : "Check session"),
-								routeLink(
-									h,
-									SessionLink(model.receipt.id),
-									Message.Navigate({ href: SessionLink(model.receipt.id) }),
-								)
-									.attrs(sx(ui.underlined))
-									.children("Open session"),
-							),
-						]),
 				revision === undefined
 					? null
 					: h.p.attrs(sx(ui.hint)).children(
@@ -1389,9 +1306,9 @@ const SessionForm = Html.component({
 					? h.div
 							.attrs(sx(styles.fields))
 							.children(
-								needsAgent || model.inlineSetup === "agent" ? setupChoice("agent", agents) : null,
+								needsAgent || model.inlineSetup === "agent" ? setupChoice("agent") : null,
 								needsEnvironment || model.inlineSetup === "environment"
-									? setupChoice("environment", environments)
+									? setupChoice("environment")
 									: null,
 							)
 					: form.on("submit", Message.Submit()).children(
@@ -1531,7 +1448,6 @@ const SessionForm = Html.component({
 			GetWorkspaceEnvironment.layer,
 			ReadSourceMessage.layer,
 			StartSession.layer,
-			CheckSession.layer,
 		]),
 	)
 

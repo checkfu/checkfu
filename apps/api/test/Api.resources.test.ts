@@ -270,16 +270,13 @@ describe("Session resources", () => {
 					expect(repositoryTokens.size).toBe(0)
 					unreachable.delete("*")
 					const repaired = yield* create(TOKEN)
-					expect(repaired.status).toBe(202)
-					const pending = yield* json<{ id: string }>(repaired)
-					expect(pending).toEqual({ id: pending.id, type: "session", pending: true })
+					expect(repaired.status).toBe(503)
+					expect(repaired.headers.get("x-should-retry")).toBe("true")
 					expect([...repositoryTokens.values()]).toEqual([TOKEN])
 
 					lagging = false
-					const first = yield* json<SessionBody>(
-						yield* request(apiFetch, "GET", `/v1/sessions/${pending.id}`),
-					)
-					expect(first.id).toBe(pending.id)
+					const first = yield* json<SessionBody>(yield* create(TOKEN))
+					expect(first.id).toMatch(/^sess_/)
 					const key = `${first.id}/${first.resources[0]?.id}`
 					const second = yield* json<SessionBody>(
 						yield* create("ghp_sent_with_a_retry", "read_write"),
@@ -299,8 +296,8 @@ describe("Session resources", () => {
 					expect(rotated.status).toBe(200)
 					lagging = true
 					const late = yield* create("ghp_from_a_late_retry")
-					expect(late.status).toBe(202)
-					expect(yield* json(late)).toEqual(pending)
+					expect(late.status).toBe(503)
+					expect(late.headers.get("x-should-retry")).toBe("true")
 					expect(repositoryTokens.get(key)).toBe("ghp_rotated")
 					const delivered = tokenDeliveries.length
 

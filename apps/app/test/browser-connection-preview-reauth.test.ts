@@ -29,27 +29,21 @@ it.skipIf(!required && !chrome)(
 						})
 						try {
 							const server = "https://mcp.example.com/mcp"
-							const vault = await owner.waitForPending(
-								await owner.vaults.create({ display_name: "Reading account" }),
-							)
-							const credential = await owner.waitForPending(
-								await owner.vaults.credentials.create(vault.id, {
-									display_name: "Shelf lookup",
-									auth: {
-										type: "static_secret",
-										scope: { match: "exact", targets: [server] },
-										send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-										token: Redacted.make("fixture-shelf-credential"),
-									},
-								}),
-							)
-							const agent = await owner.waitForPending(
-								await owner.agents.create({
-									name: "Reading assistant",
-									model: "gpt-4o-mini",
-									mcp_servers: [{ type: "url", name: "reading", url: server }],
-								}),
-							)
+							const vault = await owner.vaults.create({ display_name: "Reading account" })
+							const credential = await owner.vaults.credentials.create(vault.id, {
+								display_name: "Shelf lookup",
+								auth: {
+									type: "static_secret",
+									scope: { match: "exact", targets: [server] },
+									send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+									token: Redacted.make("fixture-shelf-credential"),
+								},
+							})
+							const agent = await owner.agents.create({
+								name: "Reading assistant",
+								model: "gpt-4o-mini",
+								mcp_servers: [{ type: "url", name: "reading", url: server }],
+							})
 							const requests: Array<McpPreviewRequest> = []
 							const previewMcpTools = async (input: McpPreviewRequest): Promise<McpPreview> => {
 								requests.push(input)

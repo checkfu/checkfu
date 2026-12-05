@@ -1,5 +1,4 @@
 import { CheckfuFetchError, createFetchClient } from "@checkfu/sdk/fetch"
-import type { AcceptedReceipt } from "./mutation-receipt.ts"
 import type { FetchResult } from "@checkfu/sdk/fetch"
 import type {
 	JsonAgent,
@@ -20,9 +19,6 @@ export type JsonAutomationRun = RunPage["data"][number]
 export type EventPage = FetchResult<"sessions.events.list">
 export type { JsonSessionOutputs } from "./session-details-api.ts"
 export type { JsonWebhook, JsonWebhookDelivery } from "./webhooks-api.ts"
-
-export const isAcceptedReceipt = (error: unknown): error is AcceptedReceipt =>
-	typeof error === "object" && error !== null && "_tag" in error && error._tag === "AcceptedReceipt"
 
 export const isArchived = (value: unknown): boolean =>
 	typeof value === "object" &&

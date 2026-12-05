@@ -10,7 +10,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"keeps an Artifact version draft and checks an accepted save through renewed sign-in",
+	"keeps an Artifact version draft through renewed sign-in and saves it once",
 	{ timeout: 80_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
@@ -27,12 +27,10 @@ it.skipIf(!required && !chrome)(
 						const content = "Add the appendix to the next reading group review."
 						const bytes = new TextEncoder().encode(content)
 						const original = "The reading group meets on Thursday."
-						const artifact = await owner.waitForPending(
-							await owner.artifacts.create({
-								name: "Reading group notes",
-								files: [{ path: "notes.txt", content: original }],
-							}),
-						)
+						const artifact = await owner.artifacts.create({
+							name: "Reading group notes",
+							files: [{ path: "notes.txt", content: original }],
+						})
 						const fileUpload = await apiFetch("https://api.test/v1/files?filename=appendix.txt", {
 							method: "POST",
 							headers: {
@@ -47,9 +45,7 @@ it.skipIf(!required && !chrome)(
 						const artifactPath = `/artifacts/${artifact.id}`
 						const versions = `/v1${artifactPath}/versions`
 						const writes: Array<unknown> = []
-						const checks: Array<number> = []
 						let forwardWrites = 0
-						let accepted = false
 						const proxy: typeof fetch = async (input, init) => {
 							const request = new Request(input, init)
 							const { pathname } = new URL(request.url)
@@ -59,23 +55,7 @@ it.skipIf(!required && !chrome)(
 									return new Response(null, { status: 401 })
 								}
 								forwardWrites++
-								const committed = await apiFetch(request)
-								expect(committed.ok).toBe(true)
-								await committed.body?.cancel()
-								accepted = true
-								return Response.json(
-									{ type: "artifact_version", id: artifact.id, version: 2, pending: true },
-									{ status: 202 },
-								)
-							}
-							if (request.method === "GET" && pathname === `${versions}/2` && accepted) {
-								if (checks.length === 0) {
-									checks.push(401)
-									return new Response(null, { status: 401 })
-								}
-								const response = await apiFetch(request)
-								checks.push(response.status)
-								return response
+								return apiFetch(request)
 							}
 							return apiFetch(request)
 						}
@@ -167,16 +147,6 @@ it.skipIf(!required && !chrome)(
 								expect((await owner.artifacts.retrieve(artifact.id)).version).toBe(1)
 
 								await click("Save v2")
-								const acceptedNotice = "Your version was accepted. Sign in to check the save."
-								await contains(acceptedNotice)
-								const newer = await owner.waitForPending(
-									await owner.artifacts.versions.create(artifact.id, {
-										version: 2,
-										files: [{ path: "notes.txt", content: "The next review was moved to Friday." }],
-									}),
-								)
-								expect(newer.version).toBe(3)
-								await authenticateDraft(acceptedNotice)
 								await contains("Viewing v2")
 								await contains(content)
 								expect(
@@ -189,10 +159,8 @@ it.skipIf(!required && !chrome)(
 								expect(writes).toHaveLength(2)
 								expect(forwardWrites).toBe(1)
 								expect(writes[1]).toEqual(writes[0])
-								expect(checks[0]).toBe(401)
-								expect(checks.slice(1)).toContain(200)
 								const current = await owner.artifacts.retrieve(artifact.id)
-								expect(current.version).toBe(3)
+								expect(current.version).toBe(2)
 								const saved = await owner.artifacts.versions.file(artifact.id, 2, {
 									file: destination,
 								})

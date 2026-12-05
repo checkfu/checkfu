@@ -16,19 +16,17 @@ const client = new Checkfu()
 const key = process.env.AUTOMATION_CREATE_KEY
 if (!key) throw new Error("Load the saved AUTOMATION_CREATE_KEY before creating the Automation.")
 
-const automation = await client.waitForPending(
-	await client.automations.create(
-		{
-			name: "Morning report",
-			agent: process.env.AGENT_ID!,
-			environment_id: process.env.ENVIRONMENT_ID!,
-			initial_events: [
-				{ type: "user.message", content: [{ type: "text", text: "Write the morning report." }] },
-			],
-			schedule: { type: "cron", expression: "0 9 * * 1-5", timezone: "America/New_York" },
-		},
-		{ idempotencyKey: key },
-	),
+const automation = await client.automations.create(
+	{
+		name: "Morning report",
+		agent: process.env.AGENT_ID!,
+		environment_id: process.env.ENVIRONMENT_ID!,
+		initial_events: [
+			{ type: "user.message", content: [{ type: "text", text: "Write the morning report." }] },
+		],
+		schedule: { type: "cron", expression: "0 9 * * 1-5", timezone: "America/New_York" },
+	},
+	{ idempotencyKey: key },
 )
 console.log(automation.id)
 ```

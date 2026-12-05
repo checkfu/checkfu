@@ -6,7 +6,9 @@ import { Credential } from "@checkfu/domain/Vault/Credential.aggregate"
 import { CredentialId } from "@checkfu/domain/Vault/Credential.id"
 import { CredentialSecrets } from "@checkfu/domain/Vault/CredentialSecrets.external"
 import { CredentialView } from "@checkfu/domain/Vault/CredentialView.view"
+import { Vault } from "@checkfu/domain/Vault/Vault.aggregate"
 import { VaultId } from "@checkfu/domain/Vault/Vault.id"
+import { VaultView } from "@checkfu/domain/Vault/VaultView.view"
 import { credentialUrlClaimId } from "@checkfu/domain/Vault/CredentialUrlClaim.aggregate"
 import { MAX_MCP_SERVER_URL_LENGTH, MAX_VAULT_CREDENTIALS } from "@checkfu/domain/Vault/VaultTypes"
 import { describe, expect, it } from "@effect/vitest"
@@ -41,6 +43,10 @@ interface VaultBody {
 	readonly custody: { readonly storing: number; readonly held: number; readonly erasing: number }
 	readonly archived_at: string | null
 	readonly updated_at: string
+}
+interface WriteBody {
+	readonly id: string
+	readonly archived_at: string | null
 }
 interface CredentialBody {
 	readonly id: string
@@ -413,15 +419,7 @@ describe("Vaults", () => {
 				const late = yield* call("POST", `/v1/vaults/${vault.id}`, { display_name: "Late" })
 				expect(late.status).toBe(409)
 
-				const gone = {
-					status: 200,
-					body: {
-						id: vault.id,
-						type: "vault_deleted",
-						secrets: "erased",
-						custody: { storing: 0, held: 0, erasing: 0 },
-					},
-				}
+				const gone = { status: 200, body: { id: vault.id, type: "vault_deleted" } }
 				expect(yield* call("DELETE", `/v1/vaults/${vault.id}`)).toEqual(gone)
 				expect(yield* call("DELETE", `/v1/vaults/${vault.id}`)).toEqual(gone)
 				for (const [method, path] of [
@@ -730,13 +728,8 @@ describe("Vaults", () => {
 					headers: AUTH_HEADERS,
 					body: { token: ROTATED },
 				})
-				expect({
-					status: pending.status,
-					body: yield* Effect.promise(() => pending.json()),
-				}).toMatchObject({
-					status: 202,
-					body: { id: credential.id, pending: true },
-				})
+				expect(pending.status).toBe(503)
+				expect(pending.headers.get("x-should-retry")).toBe("true")
 				expect(vaults.secretOf(CredentialId.make(credential.id))).toBe(ROTATED)
 
 				const binding = { mcp_server_name: "reports", credential_id: credential.id }
@@ -754,6 +747,93 @@ describe("Vaults", () => {
 				expect(yield* Effect.promise(() => session.json())).toMatchObject({
 					mcp_server_credentials: [{ ...binding, vault_id: vault.id }],
 				})
+			}).pipe(Effect.scoped),
+		)
+	})
+
+	it("answers vault and credential writes from committed state when the views time out", async () => {
+		const { run } = world()
+		await run(() =>
+			Effect.gen(function* () {
+				const vaultViews = yield* VaultView
+				const credentialViews = yield* CredentialView
+				const { fetch } = yield* makeApiHandler.pipe(
+					Effect.provideService(VaultView, {
+						...vaultViews,
+						get: (ref, options) =>
+							options?.atLeast === undefined
+								? vaultViews.get(ref, options)
+								: Effect.fail(
+										new ConsistencyTimeout({ view: "VaultView", key: ref.id, ...options.atLeast }),
+									),
+					}),
+					Effect.provideService(CredentialView, {
+						...credentialViews,
+						get: (ref, options) =>
+							options?.atLeast === undefined
+								? credentialViews.get(ref, options)
+								: Effect.fail(
+										new ConsistencyTimeout({
+											view: "CredentialView",
+											key: ref.id,
+											...options.atLeast,
+										}),
+									),
+					}),
+				)
+				const send = (method: string, path: string, body?: unknown) =>
+					Effect.flatMap(
+						sendRequest(fetch, {
+							method,
+							path,
+							headers: { ...AUTH_HEADERS, [CREDENTIAL_FORMAT_HEADER]: "scoped" },
+							...(body === undefined ? {} : { body }),
+						}),
+						(res) =>
+							Effect.map(
+								Effect.promise(() => res.json() as Promise<WriteBody>),
+								(json) => ({ status: res.status, body: json }),
+							),
+					)
+				const created = yield* send("POST", "/v1/vaults", { display_name: "Alice" })
+				expect(created).toMatchObject({
+					status: 201,
+					body: {
+						type: "vault",
+						display_name: "Alice",
+						custody: { storing: 0, held: 0, erasing: 0 },
+						archived_at: null,
+					},
+				})
+				const vault = created.body as unknown as VaultBody & { readonly created_at: string }
+				expect(vault.updated_at).toBe(vault.created_at)
+				const renamed = yield* send("POST", `/v1/vaults/${vault.id}`, { display_name: "Bob" })
+				expect(renamed).toMatchObject({ status: 200, body: { display_name: "Bob" } })
+				const credential = yield* send("POST", `/v1/vaults/${vault.id}/credentials`, {
+					display_name: "GitHub",
+					auth: {
+						type: "static_secret",
+						token: TOKEN,
+						scope: { match: "exact", targets: [GITHUB] },
+						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					},
+				})
+				expect(credential).toMatchObject({
+					status: 201,
+					body: { type: "vault_credential", vault_id: vault.id, display_name: "GitHub" },
+				})
+				const credentialId = (credential.body as { readonly id: string }).id
+				const ended = yield* send(
+					"POST",
+					`/v1/vaults/${vault.id}/credentials/${credentialId}/archive`,
+				)
+				expect(ended).toMatchObject({
+					status: 200,
+					body: { id: credentialId, archived_at: expect.any(String) },
+				})
+				const archived = yield* send("POST", `/v1/vaults/${vault.id}/archive`)
+				expect(archived.status).toBe(200)
+				expect(archived.body.archived_at).not.toBeNull()
 			}).pipe(Effect.scoped),
 		)
 	})
@@ -1094,7 +1174,7 @@ describe("Vaults", () => {
 
 				const gone = {
 					status: 200,
-					body: { id: credential.id, type: "vault_credential_deleted", custody: "erased" },
+					body: { id: credential.id, type: "vault_credential_deleted" },
 				}
 				expect(yield* call("DELETE", path)).toEqual(gone)
 				expect(yield* call("DELETE", path)).toEqual(gone)
@@ -1114,14 +1194,14 @@ describe("Vaults", () => {
 				const livePath = `/v1/vaults/${vault.id}/credentials/${live.id}`
 				const deleted = {
 					status: 200,
-					body: { id: live.id, type: "vault_credential_deleted", custody: "erased" },
+					body: { id: live.id, type: "vault_credential_deleted" },
 				}
 				expect(yield* call("DELETE", livePath)).toEqual(deleted)
 				expect(vaults.erased(live.id)).toBe(true)
 				expect(yield* vaults.credentialUsable(live.id)).toBe(false)
 				expect(yield* call("DELETE", livePath)).toEqual({
 					status: 200,
-					body: { id: live.id, type: "vault_credential_deleted", custody: "erased" },
+					body: { id: live.id, type: "vault_credential_deleted" },
 				})
 			}),
 		)
@@ -1152,9 +1232,14 @@ describe("Vaults", () => {
 				vaults.eraseBlocked.add(deleted.id)
 
 				const unconfirmed = yield* call("POST", `${base}/${archived.id}/archive`)
-				expect(unconfirmed).toEqual({
-					status: 202,
-					body: { id: archived.id, type: "vault_credential", vault_id: vault.id, pending: true },
+				expect(unconfirmed).toMatchObject({
+					status: 200,
+					body: {
+						id: archived.id,
+						type: "vault_credential",
+						vault_id: vault.id,
+						custody: "erasing",
+					},
 				})
 				expect((yield* call("GET", `${base}/${archived.id}`)).body).toMatchObject({
 					custody: "erasing",
@@ -1177,8 +1262,8 @@ describe("Vaults", () => {
 					credentialEnded: true,
 				})
 				expect(yield* call("DELETE", `${base}/${deleted.id}`)).toEqual({
-					status: 202,
-					body: { id: deleted.id, type: "vault_credential_deleted", custody: "erasing" },
+					status: 200,
+					body: { id: deleted.id, type: "vault_credential_deleted" },
 				})
 				expect(yield* vaults.credentialUsable(deleted.id)).toBe(false)
 				expect(yield* vaultCustody(call, vault.id, (custody) => custody.held === 0)).toEqual({
@@ -1194,14 +1279,14 @@ describe("Vaults", () => {
 				const two = (yield* createCredential(call, gone.id)).body as CredentialBody
 				vaults.unreachable.add(whole.id)
 				vaults.unreachable.add(gone.id)
-				expect(yield* call("POST", `/v1/vaults/${whole.id}/archive`)).toEqual({
-					status: 202,
-					body: { id: whole.id, type: "vault", pending: true },
+				expect(yield* call("POST", `/v1/vaults/${whole.id}/archive`)).toMatchObject({
+					status: 200,
+					body: { id: whole.id, type: "vault", archived_at: expect.any(String) },
 				})
 				const deletedVault = yield* call("DELETE", `/v1/vaults/${gone.id}`)
-				expect(deletedVault).toMatchObject({
-					status: 202,
-					body: { type: "vault_deleted", secrets: "erasing" },
+				expect(deletedVault).toEqual({
+					status: 200,
+					body: { id: gone.id, type: "vault_deleted" },
 				})
 				expect([one.id, two.id].map((id) => vaults.secretOf(id))).toEqual([TOKEN, TOKEN])
 
@@ -1289,9 +1374,9 @@ describe("Vaults", () => {
 				vaults.unreachable.add(gone.id)
 				vaults.eraseBlocked.add(archived.id)
 				expect((yield* call("POST", `/v1/vaults/${whole.id}/archive`)).status).toBe(200)
-				expect(yield* call("DELETE", `/v1/vaults/${gone.id}`)).toMatchObject({
+				expect(yield* call("DELETE", `/v1/vaults/${gone.id}`)).toEqual({
 					status: 200,
-					body: { secrets: "erased" },
+					body: { id: gone.id, type: "vault_deleted" },
 				})
 				expect((yield* call("POST", `${base}/${archived.id}/archive`)).status).toBe(200)
 				expect(vaults.calls.length).toBe(attemptCount)
@@ -1326,7 +1411,7 @@ describe("Vaults", () => {
 				expect(vaults.custodyOf(vault.id).read(archived.id)).toBeNull()
 				expect(yield* call("DELETE", `${base}/${deleted.id}`)).toEqual({
 					status: 200,
-					body: { id: deleted.id, type: "vault_credential_deleted", custody: "erased" },
+					body: { id: deleted.id, type: "vault_credential_deleted" },
 				})
 				expect(vaults.custodyOf(vault.id).read(deleted.id)).toBeNull()
 				expect(vaults.secretOf(kept.id)).toBe(TOKEN)
@@ -1449,7 +1534,7 @@ describe("Vaults", () => {
 
 				expect(
 					(yield* call("POST", `/v1/vaults/${vault.id}/credentials/${ending.id}/archive`)).status,
-				).toBe(202)
+				).toBe(200)
 				const refused = yield* rotate(vault.id, ending.id)
 				expect(refused.status).toBe(409)
 				expect(JSON.stringify(refused.body)).toContain("is archived")
@@ -1647,16 +1732,16 @@ describe("Vaults", () => {
 				expect(
 					(yield* call("GET", `/v1/vaults/${deleted.id}/credentials/${three.id}`)).status,
 				).toBe(404)
-				const settled = yield* Effect.repeat(call("DELETE", `/v1/vaults/${deleted.id}`), {
+				const vaultRecords = yield* Vault
+				const settled = yield* Effect.repeat(vaultRecords.get(VaultId.make(deleted.id)), {
 					schedule: Schedule.spaced("5 millis"),
 					times: 400,
-					until: (res) => (res.body as { custody: { erasing: number } }).custody.erasing === 0,
+					until: (state) => state.erasing === 0,
 				})
-				expect(settled.body).toEqual({
-					id: deleted.id,
-					type: "vault_deleted",
-					secrets: "erased",
-					custody: { storing: 0, held: 0, erasing: 0 },
+				expect(settled).toMatchObject({ status: "deleted", storing: 0, held: 0, erasing: 0 })
+				expect(yield* call("DELETE", `/v1/vaults/${deleted.id}`)).toEqual({
+					status: 200,
+					body: { id: deleted.id, type: "vault_deleted" },
 				})
 			}),
 		)

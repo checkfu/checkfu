@@ -21,9 +21,6 @@ export const AutomationRecovery = Html.component({
 	name: "AutomationRecovery",
 	props: Schema.Struct({
 		recovery: Recovery,
-		receipt: Schema.NullOr(
-			Schema.Struct({ id: Schema.String, signedOut: Schema.Boolean, scopeChanged: Schema.Boolean }),
-		),
 		review: Schema.NullOr(Schema.Array(Conflict)),
 		creating: Schema.Boolean,
 		pendingCreation: Schema.Boolean,
@@ -38,25 +35,22 @@ export const AutomationRecovery = Html.component({
 	init: () => null,
 	update: ($, message) => $.emit(message),
 	view: (h) => {
-		const { recovery, receipt, review, creating, pendingCreation, pending, canConfirm } = h.props
-		const receiptNeedsSignIn = receipt?.signedOut === true
+		const { recovery, review, creating, pendingCreation, pending, canConfirm } = h.props
 		const close = Button(h, { size: "sm", variant: "ghost" })
 			.disabled(pending)
 			.on("click", creating ? Message.DiscardAttempt() : Message.Cancel())
 			.children(creating ? "Discard pending creation" : "Close editor")
-		if (receiptNeedsSignIn || recovery === "signed-out") {
+		if (recovery === "signed-out") {
 			return h.div.children(
 				SignIn(h, {
 					props: {
 						embedded: true,
 						idPrefix: "automation-recovery",
-						description: receiptNeedsSignIn
-							? "Your change was accepted. Sign in to check it."
-							: creating
-								? "Your Automation draft is still here. Sign in to continue."
-								: "Your edits are still here. Sign in to continue.",
+						description: creating
+							? "Your Automation draft is still here. Sign in to continue."
+							: "Your edits are still here. Sign in to continue.",
 					},
-					onEmit: () => (receiptNeedsSignIn ? Message.CheckReceipt() : Message.Authenticated()),
+					onEmit: () => Message.Authenticated(),
 					fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
 				}),
 				recovery === "signed-out" ? close : null,
@@ -94,20 +88,6 @@ export const AutomationRecovery = Html.component({
 										.children(creating ? "Retry creation" : "Retry save")
 								: null,
 							close,
-						),
-					]),
-			receipt === null
-				? null
-				: Callout(h, "info", [
-						h.p
-							.attr("role", "status")
-							.children(`Change accepted for ${receipt.id}. It is not visible yet.`),
-						receipt.scopeChanged ? h.p.children(AUTOMATION_SCOPE_CHANGED) : null,
-						h.div.attrs(sx(styles.row)).children(
-							Button(h, { size: "sm", variant: "outline" })
-								.disabled(pending)
-								.on("click", Message.CheckReceipt())
-								.children(pending ? "Checking…" : "Check change"),
 						),
 					]),
 			review === null

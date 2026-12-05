@@ -510,8 +510,7 @@ it("refreshes the environment after a stale archive and settles an explicit retr
 	const archive = `${endpoint}/archive`
 	const updated = { ...environment, version: 2, name: "Updated reports" }
 	let ownerHasUpdated = false
-	let accepted = false
-	let reads = 0
+	let archived = false
 	const sent = stubApi(({ path, method }) => {
 		if (method === "POST" && path.startsWith(archive)) {
 			if (path !== `${archive}?version=2`) {
@@ -520,16 +519,11 @@ it("refreshes the environment after a stale archive and settles an explicit retr
 					body: { error: { type: "conflict_error", message: "The environment changed." } },
 				}
 			}
-			accepted = true
-			return { status: 202, body: { id: environment.id, type: "environment", pending: true } }
+			archived = true
+			return { body: { ...updated, archived_at: at } }
 		}
 		return {
-			body:
-				accepted && ++reads > 1
-					? { ...updated, archived_at: at }
-					: ownerHasUpdated
-						? updated
-						: environment,
+			body: archived ? { ...updated, archived_at: at } : ownerHasUpdated ? updated : environment,
 		}
 	})
 	const page = await showEnvironment()
@@ -549,7 +543,6 @@ it("refreshes the environment after a stale archive and settles an explicit retr
 		await click(button(page.container, "Archive environment"))
 		await waitFor(() => expect(page.container.textContent).toContain("Archived"))
 		expect(archives()).toEqual([`${archive}?version=1`, `${archive}?version=2`])
-		expect(reads).toBeGreaterThanOrEqual(2)
 		expect(
 			[...page.container.querySelectorAll("button")].map((button) => button.textContent),
 		).not.toContain("Archive")

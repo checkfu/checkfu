@@ -142,40 +142,31 @@ it.skipIf(!required && !chrome)(
 						fetch: apiFetch,
 					})
 					try {
-						const active = await owner.waitForPending(
-							await owner.agents.create({ name: "Reading assistant", model: "gpt-4o-mini" }),
+						const active = await owner.agents.create({
+							name: "Reading assistant",
+							model: "gpt-4o-mini",
+						})
+						const agent = await owner.agents.create({
+							name: "Retired reading assistant",
+							model: "gpt-4o-mini",
+						})
+						const environment = await owner.environments.create({ name: "Retired workspace" })
+						const store = await owner.memoryStores.create({ name: "Retired reading notes" })
+						const automation = await owner.automations.create(
+							{
+								name: "Retired reading review",
+								agent: active.id,
+								environment_id: environment.id,
+								initial_events: [
+									{ type: "user.message", content: [{ type: "text", text: "Review one book." }] },
+								],
+							},
+							{ idempotencyKey: "catalog-retired-reading-review" },
 						)
-						const agent = await owner.waitForPending(
-							await owner.agents.create({
-								name: "Retired reading assistant",
-								model: "gpt-4o-mini",
-							}),
-						)
-						const environment = await owner.waitForPending(
-							await owner.environments.create({ name: "Retired workspace" }),
-						)
-						const store = await owner.waitForPending(
-							await owner.memoryStores.create({ name: "Retired reading notes" }),
-						)
-						const automation = await owner.waitForPending(
-							await owner.automations.create(
-								{
-									name: "Retired reading review",
-									agent: active.id,
-									environment_id: environment.id,
-									initial_events: [
-										{ type: "user.message", content: [{ type: "text", text: "Review one book." }] },
-									],
-								},
-								{ idempotencyKey: "catalog-retired-reading-review" },
-							),
-						)
-						await owner.waitForPending(await owner.automations.archive(automation.id))
-						await owner.waitForPending(
-							await owner.agents.archive(agent.id, { version: agent.version }),
-						)
-						await owner.waitForPending(await owner.environments.archive(environment.id))
-						await owner.waitForPending(await owner.memoryStores.archive(store.id))
+						await owner.automations.archive(automation.id)
+						await owner.agents.archive(agent.id, { version: agent.version })
+						await owner.environments.archive(environment.id)
+						await owner.memoryStores.archive(store.id)
 						const catalog = [
 							["/agents", agent, active.name],
 							["/environments", environment, "No environments yet."],
@@ -339,8 +330,8 @@ it.skipIf(!required && !chrome)(
 					),
 					(owner) => Effect.promise(() => owner.close()),
 				)
-				const vault = yield* Effect.promise(async () =>
-					owner.waitForPending(await owner.vaults.create({ display_name: "Reading room access" })),
+				const vault = yield* Effect.promise(
+					async () => await owner.vaults.create({ display_name: "Reading room access" }),
 				)
 				yield* Effect.promise(() =>
 					withDashboard(apiFetch, (origin) =>

@@ -96,10 +96,8 @@ it.skipIf(!required && !chrome)(
 							return response
 						}
 						try {
-							await owner.waitForPending(
-								await owner.agents.create({ name: "Notes reviewer", model: "fixture" }),
-							)
-							await owner.waitForPending(await owner.environments.create({ name: "Reading group" }))
+							await owner.agents.create({ name: "Notes reviewer", model: "fixture" })
+							await owner.environments.create({ name: "Reading group" })
 							const name = "Review reading list"
 							const task = "Summarize the attached reading list.\nKeep the titles in order."
 							await withDashboard(forward, (origin) =>
@@ -333,12 +331,10 @@ it.skipIf(!required && !chrome)(
 						}
 						const selected = await upload(original)
 						const sibling = await upload(newer)
-						const copy = await owner.waitForPending(
-							await owner.artifacts.create({
-								name: "Meeting archive",
-								files: [{ path: filename, file_id: FileId.make(selected.id) }],
-							}),
-						)
+						const copy = await owner.artifacts.create({
+							name: "Meeting archive",
+							files: [{ path: filename, file_id: FileId.make(selected.id) }],
+						})
 						const writes: Array<{ path: string; status: number }> = []
 						const dropReply: typeof fetch = async (input, init) => {
 							const request = new Request(input, init)
@@ -507,10 +503,8 @@ it.skipIf(!required && !chrome)(
 					})
 					const bytes = Buffer.from("original,verified\n1,café\n")
 					try {
-						await owner.waitForPending(
-							await owner.agents.create({ name: "Report reviewer", model: "fixture" }),
-						)
-						await owner.waitForPending(await owner.environments.create({ name: "Workspace" }))
+						await owner.agents.create({ name: "Report reviewer", model: "fixture" })
+						await owner.environments.create({ name: "Workspace" })
 						const upload = async (filename: string, content = bytes) => {
 							const response = await apiFetch(
 								`https://api.test/v1/files?${new URLSearchParams({ filename })}`,
@@ -941,15 +935,11 @@ it.skipIf(!required && !chrome)(
 								return Response.json({ message: "The upload reply was lost." }, { status: 503 })
 							}
 							try {
-								await owner.waitForPending(
-									await owner.agents.create({
-										name: "Meeting notes reviewer",
-										model: "gpt-4o-mini",
-									}),
-								)
-								await owner.waitForPending(
-									await owner.environments.create({ name: "Reading workspace" }),
-								)
+								await owner.agents.create({
+									name: "Meeting notes reviewer",
+									model: "gpt-4o-mini",
+								})
+								await owner.environments.create({ name: "Reading workspace" })
 								await withDashboard(loseFirstReply, (origin) =>
 									withChrome(chrome, async (browser) => {
 										const { evaluate, send } = browser
@@ -1287,10 +1277,8 @@ it.skipIf(!required && !chrome)(
 							fetch: apiFetch,
 						})
 						try {
-							await owner.waitForPending(
-								await owner.agents.create({ name: "Code reviewer", model: "fixture" }),
-							)
-							await owner.waitForPending(await owner.environments.create({ name: "Workspace" }))
+							await owner.agents.create({ name: "Code reviewer", model: "fixture" })
+							await owner.environments.create({ name: "Workspace" })
 							await withDashboard(interrupted, (origin) =>
 								withChrome(chrome, async ({ send, evaluate, onEvent }) => {
 									const contains = (value: string) =>

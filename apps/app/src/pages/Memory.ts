@@ -13,8 +13,7 @@ import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { apiRequest, checkfu, isAcceptedReceipt, isSignedOut, withSignal } from "../api.ts"
-import { settled } from "../mutation-receipt.ts"
+import { apiRequest, checkfu, withSignal } from "../api.ts"
 import { actionLink, CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { editorOf, rebaseOnto } from "../memory-edit.ts"
@@ -41,26 +40,17 @@ const memoryEntries = {
 			path: { memory_store_id, memory_id },
 			...withSignal(signal),
 		}),
-	createMemory: async (memory_store_id: string, body: typeof CreateMemoryBody.Type) =>
-		settled(
-			(memory_id) =>
-				apiRequest("memoryStores.memories.retrieve", { path: { memory_store_id, memory_id } }),
-			await apiRequest("memoryStores.memories.create", { path: { memory_store_id }, body }),
-		),
-	updateMemory: async (memory_store_id: string, memory: JsonMemory, content: string) => {
+	createMemory: (memory_store_id: string, body: typeof CreateMemoryBody.Type) =>
+		apiRequest("memoryStores.memories.create", { path: { memory_store_id }, body }),
+	updateMemory: (memory_store_id: string, memory: JsonMemory, content: string) => {
 		const body: typeof UpdateMemoryBody.Type = {
 			content,
 			precondition: { type: "content_sha256", content_sha256: memory.content_sha256 },
 		}
-		return settled(
-			(memory_id) =>
-				apiRequest("memoryStores.memories.retrieve", { path: { memory_store_id, memory_id } }),
-			await apiRequest("memoryStores.memories.update", {
-				path: { memory_store_id, memory_id: memory.id },
-				body,
-			}),
-			(saved) => saved.version > memory.version,
-		)
+		return apiRequest("memoryStores.memories.update", {
+			path: { memory_store_id, memory_id: memory.id },
+			body,
+		})
 	},
 	deleteMemory: (memory_store_id: string, memory: JsonMemory) =>
 		apiRequest("memoryStores.memories.delete", {
@@ -215,11 +205,6 @@ const Mutation = UiSchema.TaggedEnum({
 	Save: { base: MemoryRecord, content: Schema.String },
 	Delete: { base: MemoryRecord },
 })
-const MemoryReceipt = Schema.Struct({
-	mutation: Schema.Literals(["Archive", "Add", "Save"]),
-	id: Schema.String,
-	previousVersion: Schema.Finite,
-})
 const MemoryMessage = UiSchema.TaggedEnum({
 	ClickedLink: { href: Schema.String },
 	ChangedDetails: { signedOut: Schema.Boolean },
@@ -247,9 +232,6 @@ const MemoryMessage = UiSchema.TaggedEnum({
 		operation: Schema.Literals(["Archive", "Add", "Save", "Delete"]),
 		error: CollectionError,
 	},
-	AcceptedWriteMemory: { receipt: MemoryReceipt, signedOut: Schema.Boolean },
-	ClickedCheckReceipt: {},
-	CheckedReceipt: { visible: Schema.Boolean, signedOut: Schema.Boolean },
 })
 type MemoryMessage = typeof MemoryMessage.Type
 
@@ -282,47 +264,12 @@ class WriteMemory extends Command.Service<WriteMemory>()("dashboard/WriteMemory"
 				}
 				return MemoryMessage.SucceededWriteMemory({ operation: mutation._tag })
 			} catch (error) {
-				if (mutation._tag !== "Delete" && isAcceptedReceipt(error)) {
-					return MemoryMessage.AcceptedWriteMemory({
-						receipt: {
-							mutation: mutation._tag,
-							id: error.id,
-							previousVersion: mutation._tag === "Save" ? mutation.base.version : 0,
-						},
-						signedOut: isSignedOut(error.cause),
-					})
-				}
 				return MemoryMessage.FailedWriteMemory({
 					operation: mutation._tag,
 					error: collectionError(error),
 				})
 			}
 		}),
-	)
-}
-
-class CheckMemoryReceipt extends Command.Service<CheckMemoryReceipt>()(
-	"dashboard/CheckMemoryReceipt",
-	{
-		args: { store: Schema.String, receipt: MemoryReceipt },
-		success: MemoryMessage,
-		invalidates: ({ receipt }) => (receipt.mutation === "Add" ? [MemoryListingChanged] : []),
-	},
-) {
-	static readonly layer = this.toLayer(({ store, receipt }) =>
-		Effect.tryPromise({
-			try: async (signal) =>
-				receipt.mutation === "Archive"
-					? (await checkfu.memoryStores.retrieve(store, signal)).archived_at !== null
-					: (await memoryEntries.memory(store, receipt.id, signal)).version >
-						receipt.previousVersion,
-			catch: isSignedOut,
-		}).pipe(
-			Effect.match({
-				onSuccess: (visible) => MemoryMessage.CheckedReceipt({ visible, signedOut: false }),
-				onFailure: (signedOut) => MemoryMessage.CheckedReceipt({ visible: false, signedOut }),
-			}),
-		),
 	)
 }
 
@@ -349,7 +296,6 @@ const MemoryModel = Schema.Struct({
 	edit: Schema.NullOr(Schema.Struct({ base: MemoryRecord, text: Schema.String })),
 	deleting: Schema.NullOr(MemoryRecord),
 	pending: Schema.NullOr(Schema.Literals(["Archive", "Add", "Save", "Delete"])),
-	receipt: Schema.NullOr(MemoryReceipt),
 	signInRequired: Schema.Boolean,
 	error: Schema.NullOr(Schema.String),
 	deleteError: Schema.NullOr(Schema.String),
@@ -390,7 +336,6 @@ const Editor = Html.ref("Memory.editor", "textarea")
 const DeleteTrigger = Html.ref("Memory.deleteTrigger", "button")
 const CancelDelete = Html.ref("Memory.cancelDelete", "button")
 const ArchiveTrigger = Html.ref("Memory.archiveTrigger", "button")
-const CheckTrigger = Html.ref("Memory.checkTrigger", "button")
 const SignIn = Component.lazy("MemorySignIn", () =>
 	import("./SignIn.ts").then(({ SignIn }) => SignIn),
 )
@@ -430,7 +375,6 @@ const Memory = Html.component({
 			edit: null,
 			deleting: null,
 			pending: null,
-			receipt: null,
 			signInRequired: false,
 			error: null,
 			deleteError: null,
@@ -442,25 +386,20 @@ const Memory = Html.component({
 				if (!signedOut || model.signInRequired) {
 					return model
 				}
-				return hasDraft(model) ||
-					model.pending !== null ||
-					model.receipt !== null ||
-					model.deleting !== null
+				return hasDraft(model) || model.pending !== null || model.deleting !== null
 					? $.evolve({ signInRequired: true })
 					: $.run(signIn($.props))
 			},
 			Authenticated: ($) => {
 				const { model, props } = $
 				const focus =
-					model.receipt !== null
-						? HtmlCommand.focus(CheckTrigger, silent)
-						: model.deleting !== null
-							? HtmlCommand.focus(CancelDelete, silent)
-							: props.id !== undefined
-								? HtmlCommand.focus(Editor, silent)
-								: hasDraft(model)
-									? HtmlCommand.focus(NewMemoryPath, silent)
-									: HtmlCommand.focus(ArchiveTrigger, silent)
+					model.deleting !== null
+						? HtmlCommand.focus(CancelDelete, silent)
+						: props.id !== undefined
+							? HtmlCommand.focus(Editor, silent)
+							: hasDraft(model)
+								? HtmlCommand.focus(NewMemoryPath, silent)
+								: HtmlCommand.focus(ArchiveTrigger, silent)
 				return $.evolve({ signInRequired: false }).run(RefreshMemory.make(props), focus)
 			},
 			ClickedRetryRead: ($) => $.run(RefreshMemory.make($.props)),
@@ -489,14 +428,9 @@ const Memory = Html.component({
 			},
 			ClickedNewMemory: ($) => $.run(HtmlCommand.focus(NewMemoryPath, silent)),
 			SubmittedNewMemory: ($) => {
-				const { content, pending, receipt } = $.model
+				const { content, pending } = $.model
 				const path = $.model.path?.trim() ?? ""
-				if (
-					pending !== null ||
-					receipt !== null ||
-					!validPath(path) ||
-					value($.queries.store)?.archived_at !== null
-				) {
+				if (pending !== null || !validPath(path) || value($.queries.store)?.archived_at !== null) {
 					return $.model
 				}
 				return $.evolve({ pending: "Add", error: null }).run(
@@ -507,19 +441,16 @@ const Memory = Html.component({
 				)
 			},
 			ClickedArchive: ($) =>
-				$.model.pending !== null ||
-				$.model.receipt !== null ||
-				value($.queries.store)?.archived_at !== null
+				$.model.pending !== null || value($.queries.store)?.archived_at !== null
 					? $.model
 					: $.evolve({ pending: "Archive", error: null }).run(
 							WriteMemory.make({ store: $.props.store, mutation: Mutation.Archive() }),
 						),
 			SubmittedEdit: ($) => {
-				const { edit, pending, receipt } = $.model
+				const { edit, pending } = $.model
 				const memory = value($.queries.entry)
 				if (
 					pending !== null ||
-					receipt !== null ||
 					edit === null ||
 					memory === undefined ||
 					value($.queries.store)?.archived_at !== null ||
@@ -582,30 +513,6 @@ const Memory = Html.component({
 					...(operation === "Delete" ? { deleteError: error.message } : { error: error.message }),
 				}).run(RefreshMemory.make($.props))
 			},
-			AcceptedWriteMemory: ($, { receipt, signedOut }) =>
-				$.evolve({ pending: null, receipt, signInRequired: $.model.signInRequired || signedOut }),
-			ClickedCheckReceipt: ($) =>
-				$.model.receipt === null
-					? $.model
-					: $.run(CheckMemoryReceipt.make({ store: $.props.store, receipt: $.model.receipt })),
-			CheckedReceipt: ($, { visible, signedOut }) => {
-				const { receipt } = $.model
-				if (receipt === null) {
-					return $.model
-				}
-				if (!visible) {
-					return signedOut ? $.evolve({ signInRequired: true }) : $.model
-				}
-				if (receipt.mutation === "Add") {
-					return $.evolve({ receipt: null, path: null, content: "" }).run(
-						Navigate.make({ href: detailPath($.props.store, receipt.id, $.props.folder) }),
-					)
-				}
-				return $.evolve({
-					receipt: null,
-					...(receipt.mutation === "Save" ? { edit: null } : {}),
-				}).run(RefreshMemory.make($.props))
-			},
 		},
 		view: (h, model) => {
 			if (model.signInRequired) {
@@ -613,12 +520,9 @@ const Memory = Html.component({
 					props: {
 						embedded: true,
 						idPrefix: "memory-sign-in",
-						description:
-							model.receipt !== null
-								? "Your change was accepted. Sign in again to check it."
-								: hasDraft(model)
-									? "Your draft is still here. Sign in again to keep editing."
-									: "Sign in again to continue here.",
+						description: hasDraft(model)
+							? "Your draft is still here. Sign in again to keep editing."
+							: "Sign in again to continue here.",
 					},
 					onEmit: { Authenticated: () => MemoryMessage.Authenticated() },
 					fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
@@ -629,7 +533,7 @@ const Memory = Html.component({
 			const memory = value(h.queries.entry)
 			const readError =
 				errorOf(h.queries.store) ?? errorOf(h.queries.entry) ?? errorOf(h.queries.rows)
-			const blocked = model.pending !== null || model.receipt !== null
+			const blocked = model.pending !== null
 			const writable = store?.archived_at === null
 			const path = model.path?.trim() ?? ""
 			const pathError = invalidPathMessage(path)
@@ -637,25 +541,6 @@ const Memory = Html.component({
 			const folderDraft = model.folderDraft ?? h.props.folder ?? ""
 			const badFolder = directoryOf(folderDraft) === null
 			const writeError = model.error === null ? null : Callout(h, "error", [model.error])
-			const receipt =
-				model.receipt === null
-					? null
-					: Callout(h, "info", [
-							h.p
-								.attr("role", "status")
-								.children(
-									"Change accepted for ",
-									h.code.attrs(sx(ui.breakAnywhere)).children(model.receipt.id),
-									". The change is not visible yet.",
-								),
-							h.div.attrs(sx(styles.actions)).children(
-								Button(h, { size: "sm", variant: "outline" })
-									.ref(CheckTrigger)
-									.disabled(h.isRunning(CheckMemoryReceipt))
-									.on("click", MemoryMessage.ClickedCheckReceipt())
-									.children(h.isRunning(CheckMemoryReceipt) ? "Checking…" : "Check change"),
-							),
-						])
 			if (store === undefined || (id !== undefined && memory === undefined)) {
 				return readError === undefined
 					? h.p.attr("role", "status").children("Loading memory…")
@@ -804,14 +689,12 @@ const Memory = Html.component({
 									.on("click", MemoryMessage.ClickedRetryRead())
 									.children("Try again"),
 							]),
-					model.receipt?.mutation === "Archive" ? receipt : null,
 					writable
 						? h.form
 								.attrs(sx(styles.form))
 								.on("submit", MemoryMessage.SubmittedNewMemory())
 								.children(
 									h.h2.attrs(sx(ui.label)).children("Add a memory"),
-									model.receipt?.mutation === "Add" ? receipt : null,
 									h.fieldset
 										.attrs(sx(styles.fields))
 										.disabled(blocked)
@@ -894,7 +777,6 @@ const Memory = Html.component({
 									.children("Cancel"),
 							),
 						]),
-				receipt,
 				h.dl
 					.attrs(sx(styles.facts, ui.body))
 					.children(
@@ -947,13 +829,6 @@ const Memory = Html.component({
 			)
 		},
 	})
-	.pipe(
-		Component.provide([
-			ListMemories.layer,
-			RefreshMemory.layer,
-			WriteMemory.layer,
-			CheckMemoryReceipt.layer,
-		]),
-	)
+	.pipe(Component.provide([ListMemories.layer, RefreshMemory.layer, WriteMemory.layer]))
 
 export const MemoryScreen = Memory.pipe(Component.provide([GetMemoryStore.layer, GetMemory.layer]))

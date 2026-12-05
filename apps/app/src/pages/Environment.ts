@@ -10,7 +10,7 @@ import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
-import { ApiError, checkfu, isAcceptedReceipt, isSignedOut } from "../api.ts"
+import { ApiError, checkfu, isSignedOut } from "../api.ts"
 import { actionLink, CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
 import {
 	ArchiveFailure,
@@ -149,13 +149,6 @@ const Edit = Schema.Struct({
 	}),
 })
 type Edit = typeof Edit.Type
-const Operation = Schema.Literals(["save", "archive"])
-const Receipt = Schema.Struct({
-	id: Schema.String,
-	version: Schema.Finite,
-	operation: Operation,
-})
-type Receipt = typeof Receipt.Type
 const ReadStatus = Schema.Literals(["loading", "signed-out", "failed", "ready"])
 const Recovery = Schema.NullOr(Schema.Literals(["sign-in", "checking", "retry"]))
 
@@ -189,10 +182,7 @@ const Message = UiSchema.TaggedEnum({
 	ChooseSetup: { field: SetupKey, choice: Choice },
 	Review: {},
 	Succeeded: {},
-	Accepted: { receipt: Receipt, signedOut: Schema.Boolean },
 	Failed: { error: ArchiveFailure, conflicted: Schema.Boolean, signedOut: Schema.Boolean },
-	CheckReceipt: {},
-	ReceiptChecked: { visible: Schema.Boolean, signedOut: Schema.Boolean },
 })
 
 const Events = UiSchema.TaggedEnum({
@@ -216,7 +206,6 @@ class WriteEnvironment extends Command.Service<WriteEnvironment>()("dashboard/Wr
 }) {
 	static readonly layer = this.toLayer(({ base, draft }) =>
 		Effect.promise(async () => {
-			const operation = draft === null ? "archive" : "save"
 			try {
 				if (draft === null) {
 					await environmentWrites.archive(base.id, base.version)
@@ -225,41 +214,11 @@ class WriteEnvironment extends Command.Service<WriteEnvironment>()("dashboard/Wr
 				}
 				return Message.Succeeded()
 			} catch (error) {
-				if (isAcceptedReceipt(error)) {
-					return Message.Accepted({
-						receipt: {
-							id: error.id,
-							version: base.version,
-							operation,
-						},
-						signedOut: isSignedOut(error.cause),
-					})
-				}
 				return Message.Failed({
 					error: archiveFailureOf(error),
 					conflicted: error instanceof ApiError && error.status === 409,
 					signedOut: isSignedOut(error),
 				})
-			}
-		}),
-	)
-}
-
-class CheckReceipt extends Command.Service<CheckReceipt>()("dashboard/CheckEnvironmentReceipt", {
-	args: Receipt,
-	success: Message,
-}) {
-	static readonly layer = this.toLayer((receipt) =>
-		Effect.promise(async () => {
-			try {
-				const saved = await checkfu.environments.retrieve(receipt.id)
-				const visible =
-					receipt.operation === "archive"
-						? saved.archived_at !== null
-						: saved.version > receipt.version
-				return Message.ReceiptChecked({ visible, signedOut: false })
-			} catch (error) {
-				return Message.ReceiptChecked({ visible: false, signedOut: isSignedOut(error) })
 			}
 		}),
 	)
@@ -332,7 +291,6 @@ export const EnvironmentPage = Html.component({
 		writing: Schema.Boolean,
 		edit: Schema.NullOr(Edit),
 		archiveReview: Schema.NullOr(Environment),
-		receipt: Schema.NullOr(Receipt),
 		error: Schema.NullOr(ArchiveFailure),
 		recovery: Recovery,
 	}),
@@ -364,7 +322,6 @@ export const EnvironmentPage = Html.component({
 		init: () => ({
 			edit: null,
 			archiveReview: null,
-			receipt: null,
 			error: null,
 			writing: false,
 			recovery: null,
@@ -376,9 +333,9 @@ export const EnvironmentPage = Html.component({
 					RefreshEnvironment.make($.props),
 				),
 			QueryChanged: ($, { version, status }) => {
-				const { edit, receipt, recovery } = $.model
+				const { edit, recovery } = $.model
 				if (status === "signed-out") {
-					return edit === null && receipt === null
+					return edit === null
 						? $.run(returnToSignIn($.props.id))
 						: $.evolve({ recovery: "sign-in" })
 				}
@@ -397,18 +354,13 @@ export const EnvironmentPage = Html.component({
 				return edit === reviewedEdit ? $.model : $.evolve({ edit: reviewedEdit })
 			},
 			Authenticated: ($) =>
-				$.model.receipt === null
-					? $.evolve({ recovery: "checking" })
-							.emit(Events.ChangedEdit({ pending: true, refresh: true }))
-							.run(RefreshEnvironment.make($.props))
-					: $.evolve({ recovery: null })
-							.emit(Events.ChangedEdit({ pending: true, refresh: true }))
-							.run(CheckReceipt.make($.model.receipt)),
+				$.evolve({ recovery: "checking" })
+					.emit(Events.ChangedEdit({ pending: true, refresh: true }))
+					.run(RefreshEnvironment.make($.props)),
 			Edit: ($) => {
 				const current = valueOf($.queries.environment)
 				return current === undefined ||
 					current.archived_at !== null ||
-					$.model.receipt !== null ||
 					$.model.archiveReview !== null
 					? $.model
 					: $.evolve({ edit: newEdit(current), error: null }).emit(
@@ -459,12 +411,11 @@ export const EnvironmentPage = Html.component({
 			},
 			ReviewArchive: ($) => {
 				const current = valueOf($.queries.environment)
-				const { archiveReview, edit, receipt, writing } = $.model
+				const { archiveReview, edit, writing } = $.model
 				return current === undefined ||
 					current.archived_at !== null ||
 					archiveReview !== null ||
 					edit !== null ||
-					receipt !== null ||
 					writing
 					? $.model
 					: $.evolve({ archiveReview: current, error: null })
@@ -493,7 +444,6 @@ export const EnvironmentPage = Html.component({
 				return current === undefined ||
 					edit === null ||
 					!canSave(current, edit) ||
-					$.model.receipt !== null ||
 					$.model.recovery !== null ||
 					$.model.writing
 					? $.model
@@ -505,21 +455,12 @@ export const EnvironmentPage = Html.component({
 				const saved = $.evolve({
 					edit: null,
 					archiveReview: null,
-					receipt: null,
 					error: null,
 					writing: false,
 					recovery: null,
 				}).run(RefreshEnvironment.make($.props))
 				return $.model.edit === null ? saved : saved.emit(Events.ChangedEdit({ pending: false }))
 			},
-			Accepted: ($, { receipt, signedOut }) =>
-				$.evolve({
-					archiveReview: null,
-					receipt,
-					error: null,
-					writing: false,
-					recovery: signedOut ? "sign-in" : $.model.recovery,
-				}),
 			Failed: ($, { error, conflicted, signedOut }) => {
 				const edit = $.model.edit
 				if (signedOut) {
@@ -543,37 +484,17 @@ export const EnvironmentPage = Html.component({
 					...(conflicted ? [RefreshEnvironment.make($.props)] : []),
 				)
 			},
-			CheckReceipt: ($) =>
-				$.model.receipt === null ? $.model : $.run(CheckReceipt.make($.model.receipt)),
-			ReceiptChecked: ($, { visible, signedOut }) => {
-				if (visible) {
-					const checked = $.evolve({
-						edit: null,
-						receipt: null,
-						error: null,
-						writing: false,
-						recovery: null,
-					}).run(RefreshEnvironment.make($.props))
-					return $.model.edit === null
-						? checked
-						: checked.emit(Events.ChangedEdit({ pending: false }))
-				}
-				return signedOut && $.model.receipt !== null ? $.evolve({ recovery: "sign-in" }) : $.model
-			},
 		},
 		view: (h, model) => {
 			const current = valueOf(h.queries.environment)
 			const error = errorOf(h.queries.environment)
-			const { archiveReview, edit, receipt, recovery } = model
+			const { archiveReview, edit, recovery } = model
 			if (recovery === "sign-in") {
 				return SignIn(h, {
 					props: {
 						embedded: true,
 						idPrefix: "environment-sign-in",
-						description:
-							receipt === null
-								? "Your Environment draft is still here. Sign in to continue."
-								: "Your change was accepted. Sign in to check it.",
+						description: "Your Environment draft is still here. Sign in to continue.",
 					},
 					onEmit: () => Message.Authenticated(),
 					fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
@@ -590,12 +511,9 @@ export const EnvironmentPage = Html.component({
 						.children("Try again"),
 				])
 			}
-			const blocked = receipt !== null || model.writing
+			const blocked = model.writing
 			const archiveOpen = archiveReview !== null && current?.archived_at === null
 			if (current === undefined || error?.unavailable === true) {
-				if (receipt !== null) {
-					return receiptView(h, receipt, h.isRunning(CheckReceipt))
-				}
 				return error === undefined
 					? h.p.attr("role", "status").children("Loading environment…")
 					: Callout(h, "error", [
@@ -609,7 +527,6 @@ export const EnvironmentPage = Html.component({
 			const start = hrefWith("/sessions/new", { environment: current.id })
 			const automation = hrefWith("/automations/new", { environment: current.id })
 			return h.div.attrs(sx(styles.root)).children(
-				receipt === null ? null : receiptView(h, receipt, h.isRunning(CheckReceipt)),
 				PageHeader(h, {
 					title: current.name,
 					id: current.id,
@@ -688,14 +605,7 @@ export const EnvironmentPage = Html.component({
 			)
 		},
 	})
-	.pipe(
-		Component.provide([
-			GetEnvironment.layer,
-			RefreshEnvironment.layer,
-			WriteEnvironment.layer,
-			CheckReceipt.layer,
-		]),
-	)
+	.pipe(Component.provide([GetEnvironment.layer, RefreshEnvironment.layer, WriteEnvironment.layer]))
 
 function networkFacts(h: Html.H<Message>, current: Environment) {
 	const network = current.config.networking
@@ -726,24 +636,6 @@ function setupFacts(h: Html.H<Message>, current: Environment) {
 				: h.pre.attrs(sx(styles.preformatted)).children(setup.script),
 		]),
 	]
-}
-
-function receiptView(h: Html.H<Message>, receipt: Receipt, checking: boolean) {
-	return Callout(h, "info", [
-		h.p
-			.attr("role", "status")
-			.children(
-				"Change accepted for ",
-				h.code.attrs(sx(ui.breakAnywhere)).children(receipt.id),
-				". The change is not visible yet.",
-			),
-		h.div.attrs(sx(styles.actions)).children(
-			Button(h, { size: "sm", variant: "outline" })
-				.disabled(checking)
-				.on("click", Message.CheckReceipt())
-				.children(checking ? "Checking…" : "Check change"),
-		),
-	])
 }
 
 function editor(

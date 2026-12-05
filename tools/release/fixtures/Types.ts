@@ -22,8 +22,7 @@ export const inboundBindings = (binding_id: string) => {
 	})
 	return { revoke, confirm, setSigningSecret }
 }
-const created = async (): Promise<JsonAgent> =>
-	client.waitForPending(await client.agents.create(body))
+const created = (): Promise<JsonAgent> => client.agents.create(body)
 const sessionHistory = async (
 	sessionId: string,
 ): Promise<{ readonly session: JsonSession; readonly events: ReadonlyArray<JsonSessionEvent> }> => {
@@ -95,9 +94,7 @@ const sessionDraft = (
 	title: null,
 })
 const promiseNestedOptions = async (path: string | undefined): Promise<string> => {
-	const session = await client.waitForPending(
-		await client.sessions.create(sessionDraft(path, undefined)),
-	)
+	const session = await client.sessions.create(sessionDraft(path, undefined))
 	await client.vaults.credentials.update("vlt_fixture", "vcrd_fixture", {
 		token: undefined,
 	})
@@ -165,13 +162,13 @@ const artifactBytes = (artifactId: string, version: number): Promise<Uint8Array>
 	client.artifacts.versions.bytes(artifactId, version, { file: "assets/image.bin" })
 const streamedFile = (fileId: string): Promise<ReadableStream<Uint8Array> | null> =>
 	client.files.content(fileId).then((response) => response.body)
-const vaultErased = async (vaultId: string): Promise<boolean> => {
+const vaultDeleted = async (vaultId: string): Promise<boolean> => {
 	const vault = await client.vaults.delete(vaultId)
-	return vault.secrets === "erased"
+	return vault.type === "vault_deleted"
 }
-const credentialErased = async (vaultId: string, credentialId: string): Promise<boolean> => {
+const credentialDeleted = async (vaultId: string, credentialId: string): Promise<boolean> => {
 	const credential = await client.vaults.credentials.delete(vaultId, credentialId)
-	return credential.custody === "erased"
+	return credential.type === "vault_credential_deleted"
 }
 const customHarnessStep = (body: unknown): CustomHarnessResponse => {
 	const request: CustomHarnessRequest = Schema.decodeUnknownSync(CustomHarnessRequest)(body)
@@ -196,8 +193,8 @@ export {
 	transferFile,
 	artifactBytes,
 	streamedFile,
-	vaultErased,
-	credentialErased,
+	vaultDeleted,
+	credentialDeleted,
 	rejectsMissingId,
 	keepsDiscriminator,
 	keepsResponseId,

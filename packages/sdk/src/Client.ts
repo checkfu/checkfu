@@ -1,5 +1,4 @@
 import { EffectArtifactsWithContent } from "./ArtifactContent.ts"
-import type { MemorySnapshot, MemoryStoreSnapshot } from "./Schemas.ts"
 import * as Context from "effect/Context"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Duration from "effect/Duration"
@@ -11,32 +10,13 @@ import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
 import * as Layer from "effect/Layer"
 import type * as Redacted from "effect/Redacted"
-import { CheckfuApi, isPendingResource } from "./Api.ts"
+import { CheckfuApi } from "./Api.ts"
 import { EffectFiles } from "./FileTransfer.ts"
-import type {
-	Agent,
-	Artifact,
-	ArtifactVersion,
-	Automation,
-	CheckfuHttpApiClient,
-	Environment,
-	PendingResource,
-	PendingResourceType,
-	Session,
-	Vault,
-	VaultCredential,
-	WebhookCreated,
-} from "./Api.ts"
-import { CheckfuConfigError, ConflictError, NotFoundError } from "./Errors.ts"
-import type { CheckfuSdkError } from "./Errors.ts"
+import type { CheckfuHttpApiClient } from "./Api.ts"
+import type { CheckfuConfigError } from "./Errors.ts"
 import { EffectResources } from "./generated/Resources.ts"
 import type { Op } from "./generated/Resources.ts"
-import {
-	capturePendingReceipt,
-	normalizeMaxRetries,
-	pollPending,
-	resolveTimeout,
-} from "./Runtime.ts"
+import { normalizeMaxRetries, resolveTimeout } from "./Runtime.ts"
 import type {
 	AnyRequestOptions,
 	BodyOf,
@@ -44,7 +24,6 @@ import type {
 	QueryOf,
 	RequestOptions,
 	SessionEventsStreamOptions,
-	WaitForPendingOptions,
 	WithResponse,
 	WithResponseRequestOptions,
 } from "./Runtime.ts"
@@ -68,7 +47,6 @@ export type {
 	AnyRequestOptions,
 	RequestOptions,
 	SessionEventsStreamOptions,
-	WaitForPendingOptions,
 	WithResponse,
 	WithResponseRequestOptions,
 }
@@ -114,105 +92,6 @@ export interface CheckfuClientFetchOptions {
 	readonly fetch?: typeof globalThis.fetch | undefined
 }
 
-export type PendingOf<K extends PendingResourceType> = PendingResource & { readonly type: K }
-
-export interface WaitForPendingMethod {
-	<K extends PendingResourceType>(
-		result: PendingResolved[K] | PendingOf<K>,
-		options?: WaitForPendingOptions<PendingResolved[K]>,
-	): Effect.Effect<PendingResolved[K], CheckfuSdkError>
-}
-
-export interface PendingResolved {
-	readonly agent: Agent
-	readonly environment: Environment
-	readonly session: Session
-	readonly automation: Automation
-	readonly artifact: Artifact
-	readonly artifact_version: ArtifactVersion
-	readonly vault: Vault
-	readonly vault_credential: VaultCredential
-	readonly webhook: WebhookCreated
-	readonly memory_store: MemoryStoreSnapshot
-	readonly memory: MemorySnapshot
-}
-
-export type PendingResolvedResource = PendingResolved[PendingResourceType]
-
-const retrievePending = (
-	client: CheckfuSdkClient,
-	pending: PendingResource,
-	options: RequestOptions<never> | undefined,
-): Effect.Effect<PendingResolvedResource, CheckfuSdkError> => {
-	switch (pending.type) {
-		case "agent":
-			return client.agents.retrieve(pending.id, options)
-		case "environment":
-			return client.environments.retrieve(pending.id, options)
-		case "session":
-			return client.sessions.retrieve(pending.id, options)
-		case "automation":
-			return client.automations.retrieve(pending.id, options)
-		case "artifact":
-			return client.artifacts.retrieve(pending.id, options)
-		case "artifact_version":
-			return Number.isInteger(pending.version) && pending.version >= 1
-				? client.artifacts.versions.retrieve(pending.id, pending.version, options)
-				: Effect.fail(
-						new CheckfuConfigError({
-							message: `waitForPending for pending artifact_version "${pending.id}" needs the version it committed.`,
-						}),
-					)
-		case "vault":
-			return client.vaults.retrieve(pending.id, options)
-		case "vault_credential":
-			return client.vaults.credentials.retrieve(pending.vault_id, pending.id, options)
-		case "webhook":
-			return Effect.gen(function* () {
-				const page = yield* client.webhooks.list({ id: pending.id, limit: 1 }, options)
-				const found = page.data.find((item) => item.id === pending.id)
-				if (found === undefined) {
-					return yield* new NotFoundError({
-						status: 404,
-						errorType: "not_found_error",
-						message: `Webhook "${pending.id}" is not yet listed.`,
-					})
-				}
-				if (found.secret_revision !== 1) {
-					return yield* new ConflictError({
-						status: 409,
-						errorType: "conflict_error",
-						message: `Webhook "${pending.id}" has already rotated its signing secret (revision ${found.secret_revision}); the pending creation receipt's signing_secret is no longer current.`,
-					})
-				}
-				return { ...found, signing_secret: pending.signing_secret }
-			})
-		case "memory_store":
-			return client.memoryStores.retrieve(pending.id, options)
-		case "memory":
-			return client.memoryStores.memories.retrieve(pending.memory_store_id, pending.id, options)
-		default: {
-			const unknown: { readonly type: unknown } = pending
-			return Effect.fail(
-				new CheckfuConfigError({
-					message: `waitForPending cannot wait for a pending ${String(unknown.type)}.`,
-				}),
-			)
-		}
-	}
-}
-
-export const waitForPendingResource = (
-	client: CheckfuSdkClient,
-	receipt: ReturnType<typeof capturePendingReceipt>,
-	options?: WaitForPendingOptions<PendingResolvedResource>,
-): Effect.Effect<PendingResolvedResource, CheckfuSdkError> =>
-	pollPending(
-		receipt,
-		(requestOptions) => retrievePending(client, receipt.target, requestOptions),
-		options,
-	)
-
 export const INTERNAL_EFFECT_RUNTIME = Symbol.for("@checkfu/sdk/EffectSdkRuntime")
 
 export class CheckfuSdkClient extends EffectResources {
@@ -247,19 +126,6 @@ export class CheckfuSdkClient extends EffectResources {
 		overrides: CheckfuClientEnvConfig,
 	): Effect.Effect<CheckfuClientService, CheckfuConfigError> {
 		return this.#withOptionsImpl(overrides)
-	}
-
-	waitForPending<K extends PendingResourceType>(
-		result: PendingResolved[K] | PendingOf<K>,
-		options?: WaitForPendingOptions<PendingResolved[K]>,
-	): Effect.Effect<PendingResolved[K], CheckfuSdkError>
-	waitForPending(
-		result: PendingResolvedResource | PendingResource,
-		options?: WaitForPendingOptions<PendingResolvedResource>,
-	): Effect.Effect<PendingResolvedResource, CheckfuSdkError> {
-		return isPendingResource(result)
-			? Effect.suspend(() => waitForPendingResource(this, capturePendingReceipt(result), options))
-			: Effect.succeed(result)
 	}
 }
 

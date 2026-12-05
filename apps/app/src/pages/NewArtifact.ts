@@ -9,14 +9,7 @@ import { Command, Component, Query, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
-import {
-	apiRequest,
-	checkfu,
-	errorMessage,
-	isAcceptedReceipt,
-	isSignedOut,
-	newIdempotencyKey,
-} from "../api.ts"
+import { apiRequest, checkfu, errorMessage, isSignedOut, newIdempotencyKey } from "../api.ts"
 import {
 	CatalogChanged,
 	CollectionError,
@@ -26,7 +19,6 @@ import {
 import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { artifactPath, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
-import { settled } from "../mutation-receipt.ts"
 import { WorkspaceFileUpload } from "./WorkspaceFiles.ts"
 import { WorkspaceSavedFiles } from "./WorkspaceSavedFiles.ts"
 
@@ -68,7 +60,6 @@ const Message = UiSchema.TaggedEnum({
 	Authenticated: {},
 	Submit: {},
 	Created: { href: Schema.String },
-	Pending: { href: Schema.String },
 	Failed: { problem: Problem },
 })
 
@@ -101,21 +92,16 @@ class CreateArtifact extends Command.Service<CreateArtifact>()("dashboard/NewArt
 	static readonly layer = this.toLayer(({ fileId, name, path, key }) =>
 		Effect.promise(async (signal) => {
 			try {
-				const artifact = await settled(
-					(id) => checkfu.artifacts.retrieve(id, signal),
-					await apiRequest("artifacts.create", {
-						body: { name, files: [{ file_id: fileId, path }] },
-						idempotencyKey: key,
-						signal,
-					}),
-				)
+				const artifact = await apiRequest("artifacts.create", {
+					body: { name, files: [{ file_id: fileId, path }] },
+					idempotencyKey: key,
+					signal,
+				})
 				return Message.Created({ href: artifactPath(artifact.id, 1, path) })
 			} catch (error) {
-				return isAcceptedReceipt(error)
-					? Message.Pending({ href: artifactPath(error.id, 1, path) })
-					: Message.Failed({
-							problem: { detail: errorMessage(error), signedOut: isSignedOut(error) },
-						})
+				return Message.Failed({
+					problem: { detail: errorMessage(error), signedOut: isSignedOut(error) },
+				})
 			}
 		}),
 	)
@@ -156,7 +142,6 @@ export const NewArtifact = Html.component({
 		path: Schema.NullOr(Schema.String),
 		saving: Schema.Boolean,
 		attempt: Schema.NullOr(Attempt),
-		pending: Schema.NullOr(Schema.String),
 		problem: Schema.NullOr(Problem),
 	}),
 	message: Message,
@@ -177,7 +162,6 @@ export const NewArtifact = Html.component({
 			path: null,
 			saving: false,
 			attempt: null,
-			pending: null,
 			problem: null,
 		}),
 		update: {
@@ -197,7 +181,7 @@ export const NewArtifact = Html.component({
 			},
 			Submit: ($) => {
 				const source = valueOf($.queries.source)
-				if (source === undefined || $.model.saving || $.model.pending !== null) {
+				if (source === undefined || $.model.saving) {
 					return $.model
 				}
 				const draft = draftOf(source, $.model.name, $.model.path)
@@ -219,7 +203,6 @@ export const NewArtifact = Html.component({
 				)
 			},
 			Created: ($, { href }) => $.run(Navigate.make({ href })),
-			Pending: ($, { href }) => $.evolve({ saving: false, pending: href }),
 			Failed: ($, { problem }) => $.evolve({ saving: false, problem }),
 		},
 		view: (h, model) => {
@@ -268,7 +251,7 @@ export const NewArtifact = Html.component({
 					),
 				)
 			}
-			const blocked = model.saving || model.pending !== null
+			const blocked = model.saving
 			const draft = source === undefined ? undefined : draftOf(source, model.name, model.path)
 			const retrying =
 				model.attempt !== null && draft !== undefined && sameDraft(model.attempt, draft)
@@ -358,12 +341,6 @@ export const NewArtifact = Html.component({
 										.children(model.saving ? "Creating…" : "Create artifact"),
 								],
 						model.problem === null ? null : Callout(h, "error", [model.problem.detail]),
-						model.pending === null
-							? null
-							: Callout(h, "info", [
-									"Artifact creation was accepted. It may take a moment to appear. ",
-									link(model.pending, "Open artifact"),
-								]),
 					),
 			)
 		},

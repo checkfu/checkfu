@@ -6,7 +6,6 @@ import {
 	CheckfuClient,
 	ConflictError,
 	NotFoundError,
-	isPendingResource,
 } from "@checkfu/sdk"
 import type { JsonSessionEvent, SessionEvent } from "@checkfu/sdk"
 import { RuntimeContext } from "alchemy/RuntimeContext"
@@ -101,31 +100,27 @@ describe("@checkfu/sdk live API integration", () => {
 							)
 							expect(createdAgentRes.status).toBe(201)
 							expect(createdAgentRes.requestId).toBeTruthy()
-							const agent = yield* client.waitForPending(createdAgentRes.data)
+							const agent = createdAgentRes.data
 							expect(agent.name).toBe("SDK Agent")
 							expect(agent.version).toBe(1)
 
-							const replayedAgent = yield* client.waitForPending(
-								yield* client.agents.create(
-									{
-										name: "SDK Agent",
-										model: "gpt-4o-mini",
-										system: "Be concise.",
-									},
-									{ idempotencyKey: "sdk-idem-agent-1" },
-								),
+							const replayedAgent = yield* client.agents.create(
+								{
+									name: "SDK Agent",
+									model: "gpt-4o-mini",
+									system: "Be concise.",
+								},
+								{ idempotencyKey: "sdk-idem-agent-1" },
 							)
 							expect(replayedAgent.id).toBe(agent.id)
 
 							const fetchedAgent = yield* client.agents.retrieve(agent.id)
 							expect(fetchedAgent.id).toBe(agent.id)
 
-							const updatedAgent = yield* client.waitForPending(
-								yield* client.agents.update(agent.id, {
-									version: agent.version,
-									description: "Updated via SDK",
-								}),
-							)
+							const updatedAgent = yield* client.agents.update(agent.id, {
+								version: agent.version,
+								description: "Updated via SDK",
+							})
 							expect(updatedAgent.version).toBe(2)
 							expect(updatedAgent.description).toBe("Updated via SDK")
 
@@ -135,13 +130,9 @@ describe("@checkfu/sdk live API integration", () => {
 							expect(conflictErr._tag).toBe("ConflictError")
 							expect(conflictErr).toBeInstanceOf(ConflictError)
 
-							const env = yield* client.waitForPending(
-								yield* client.environments.create({ name: "sdk-env" }),
-							)
+							const env = yield* client.environments.create({ name: "sdk-env" })
 							expect(env.name).toBe("sdk-env")
-							const env2 = yield* client.waitForPending(
-								yield* client.environments.create({ name: "disposable-env" }),
-							)
+							const env2 = yield* client.environments.create({ name: "disposable-env" })
 							const deleted = yield* client.environments.delete(env2.id)
 							expect(deleted).toEqual({ id: env2.id, type: "environment_deleted" })
 							const missingEnvErr = yield* Effect.flip(client.environments.retrieve(env2.id))
@@ -157,12 +148,10 @@ describe("@checkfu/sdk live API integration", () => {
 							)
 							expect(Array.from(listedEnvironments, (entry) => entry.id)).toEqual([env.id])
 
-							const artifact = yield* client.waitForPending(
-								yield* client.artifacts.create({
-									name: "sdk-artifact",
-									files: [{ path: "index.html", content: "<h1>Hi</h1>" }],
-								}),
-							)
+							const artifact = yield* client.artifacts.create({
+								name: "sdk-artifact",
+								files: [{ path: "index.html", content: "<h1>Hi</h1>" }],
+							})
 							const listedArtifacts = yield* Stream.runCollect(
 								client.artifacts.listStream({ limit: 1, order: "desc" }),
 							).pipe(
@@ -222,9 +211,6 @@ describe("@checkfu/sdk live API integration", () => {
 								},
 								{ idempotencyKey: "sdk-effect-create" },
 							)
-							if ("pending" in automation) {
-								return yield* Effect.die(new Error("automation create stayed pending"))
-							}
 							expect(automation.status).toBe("active")
 							expect(automation.upcoming_runs_at).toHaveLength(5)
 							const queued = yield* client.automations.run(automation.id)
@@ -283,18 +269,13 @@ describe("@checkfu/sdk live API integration", () => {
 							)
 							expect(tooFrequent._tag).toBe("BadRequestError")
 							const archivedAutomation = yield* client.automations.archive(automation.id)
-							if ("pending" in archivedAutomation) {
-								return yield* Effect.die(new Error("automation archive stayed pending"))
-							}
 							expect(archivedAutomation.status).toBe("archived")
 
-							const session = yield* client.waitForPending(
-								yield* client.sessions.create({
-									agent: agent.id,
-									environment_id: env.id,
-									title: "SDK Effect Session",
-								}),
-							)
+							const session = yield* client.sessions.create({
+								agent: agent.id,
+								environment_id: env.id,
+								title: "SDK Effect Session",
+							})
 							expect(session.status).toBe("idle")
 
 							const sendReceipt = yield* client.sessions.events.send(session.id, {
@@ -334,9 +315,7 @@ describe("@checkfu/sdk live API integration", () => {
 							)
 							expect(Array.from(pagedEvents).map((e) => e.seq)).toEqual(liveArray.map((e) => e.seq))
 
-							const archivedSession = yield* client.waitForPending(
-								yield* client.sessions.archive(session.id),
-							)
+							const archivedSession = yield* client.sessions.archive(session.id)
 							expect(archivedSession.archived_at).not.toBeNull()
 
 							const afterCursor = liveArray.at(-1)?.seq ?? 0
@@ -352,9 +331,7 @@ describe("@checkfu/sdk live API integration", () => {
 							)
 							expect(Array.from(empty204)).toEqual([])
 
-							const archivedAgent = yield* client.waitForPending(
-								yield* client.agents.archive(agent.id),
-							)
+							const archivedAgent = yield* client.agents.archive(agent.id)
 							expect(archivedAgent.archived_at).not.toBeNull()
 						}).pipe(Effect.provide(sdkLayer))
 
@@ -407,19 +384,15 @@ describe("@checkfu/sdk live API integration", () => {
 									name: "Promise Agent",
 									model: "gpt-4o-mini",
 								})
-								const agent = await client.waitForPending(createdAgent)
+								const agent = createdAgent
 								expect(typeof agent.created_at).toBe("string")
 
-								const env = await client.waitForPending(
-									await client.environments.create({ name: "promise-env" }),
-								)
+								const env = await client.environments.create({ name: "promise-env" })
 
-								const session = await client.waitForPending(
-									await client.sessions.create({
-										agent: { type: "agent", id: agent.id, version: agent.version },
-										environment_id: env.id,
-									}),
-								)
+								const session = await client.sessions.create({
+									agent: { type: "agent", id: agent.id, version: agent.version },
+									environment_id: env.id,
+								})
 								expect(session.agent).toMatchObject({ type: "agent", id: agent.id, version: 1 })
 								const listedSessions = async () => {
 									const ids: Array<string> = []
@@ -457,19 +430,17 @@ describe("@checkfu/sdk live API integration", () => {
 								}
 								expect(allEvents.length).toBeGreaterThanOrEqual(seen.length)
 
-								const automation = await client.waitForPending(
-									await client.automations.create(
-										{
-											name: "promise-automation",
-											agent: agent.id,
-											environment_id: env.id,
-											initial_events: [
-												{ type: "user.message", content: [{ type: "text", text: "Report." }] },
-											],
-											schedule: { type: "cron", expression: "0 0 29 2 *", timezone: "UTC" },
-										},
-										{ idempotencyKey: "sdk-promise-create" },
-									),
+								const automation = await client.automations.create(
+									{
+										name: "promise-automation",
+										agent: agent.id,
+										environment_id: env.id,
+										initial_events: [
+											{ type: "user.message", content: [{ type: "text", text: "Report." }] },
+										],
+										schedule: { type: "cron", expression: "0 0 29 2 *", timezone: "UTC" },
+									},
+									{ idempotencyKey: "sdk-promise-create" },
 								)
 								for (const expected of [1, 2, 3]) {
 									expect((await client.automations.run(automation.id)).run).toBe(expected)
@@ -505,7 +476,7 @@ describe("@checkfu/sdk live API integration", () => {
 									NotFoundError,
 								)
 
-								expect(isPendingResource(session)).toBe(false)
+								expect(session.type).toBe("session")
 							} finally {
 								await client.close()
 							}
@@ -517,7 +488,7 @@ describe("@checkfu/sdk live API integration", () => {
 	)
 
 	it.live(
-		"resolves real 202 Pending agent creation via waitForPending",
+		"returns the created agent when its views are slow",
 		() =>
 			Effect.scoped(
 				Effect.gen(function* () {
@@ -542,16 +513,17 @@ describe("@checkfu/sdk live API integration", () => {
 
 						yield* Effect.gen(function* () {
 							const client = yield* CheckfuClient
-							const created = yield* client.agents.create({
-								name: "Eventually Ready Agent",
-								model: "gpt-4o-mini",
+							const created = yield* client.agents.create(
+								{ name: "Slow View Agent", model: "gpt-4o-mini" },
+								{ withResponse: true },
+							)
+							expect(created.status).toBe(201)
+							expect(created.data).toMatchObject({
+								type: "agent",
+								name: "Slow View Agent",
+								version: 1,
 							})
-							const ready = yield* client.waitForPending(created, {
-								initialDelay: "5 millis",
-								maxDelay: "50 millis",
-								timeout: "5 seconds",
-							})
-							expect(ready.name).toBe("Eventually Ready Agent")
+							expect(created.data.updated_at).toEqual(created.data.created_at)
 						}).pipe(Effect.provide(sdkLayer))
 					}).pipe(Effect.provide(layer))
 				}),

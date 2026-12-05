@@ -22,12 +22,9 @@ it.skipIf(!required && !chrome)(
 					apiKey: TEST_API_KEY,
 					fetch: apiFetch,
 				})
-				const createEnvironment = async (name: string) =>
-					owner.waitForPending(await owner.environments.create({ name }))
+				const createEnvironment = async (name: string) => await owner.environments.create({ name })
 				const archived = yield* Effect.promise(() => createEnvironment("Café %_! Archive"))
-				yield* Effect.promise(async () =>
-					owner.waitForPending(await owner.environments.archive(archived.id)),
-				)
+				yield* Effect.promise(async () => await owner.environments.archive(archived.id))
 				const active = yield* Effect.promise(() => createEnvironment("Café %_! Review"))
 				yield* Effect.forEach(
 					Array.from({ length: 100 }, (_, index) => `Workspace ${index}`),
@@ -35,12 +32,10 @@ it.skipIf(!required && !chrome)(
 					{ concurrency: 10, discard: true },
 				)
 				yield* Effect.promise(async () => {
-					const agent = await owner.waitForPending(
-						await owner.agents.create({
-							name: "Field notes assistant",
-							model: "gpt-4o-mini",
-						}),
-					)
+					const agent = await owner.agents.create({
+						name: "Field notes assistant",
+						model: "gpt-4o-mini",
+					})
 					const term = "cafe\u0301 %_!"
 					const first = await owner.environments.list({ limit: 100, order: "desc" })
 					expect(first.next_page).not.toBeNull()
