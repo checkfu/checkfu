@@ -248,10 +248,6 @@ Candidate verification exercises the selected source and packages. For a managed
 - [`tools/forge`](tools/forge): OpenAPI, CLI, SDK, and MCP codegen
 - [`tools/release`](tools/release): Release packaging and qualification
 
-## Pinned Preview Dependencies
-
-- `agents` in `package.json` is temporarily pinned to a `pkg.pr.new` preview commit required by `@earendil-works/pi-durable@1.7.0`. Unpin it to a published npm release once `@earendil-works/pi-durable` and `@checkfu/harnesses` are upgraded together with a verified staging migration plan for Pi's session schema upgrade and model catalog changes.
-
 ## License
 
 [Apache 2.0](LICENSE)
