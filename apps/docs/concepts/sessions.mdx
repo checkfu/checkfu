@@ -12,12 +12,10 @@ import Checkfu from "@checkfu/sdk"
 
 const client = new Checkfu()
 
-const session = await client.waitForPending(
-	await client.sessions.create({
-		agent: process.env.AGENT_ID!,
-		environment_id: process.env.ENVIRONMENT_ID!,
-	}),
-)
+const session = await client.sessions.create({
+	agent: process.env.AGENT_ID!,
+	environment_id: process.env.ENVIRONMENT_ID!,
+})
 await client.sessions.events.send(session.id, {
 	events: [
 		{ type: "user.message", content: [{ type: "text", text: "Summarize the open ticket." }] },

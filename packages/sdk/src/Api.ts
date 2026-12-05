@@ -151,7 +151,6 @@ import {
 	Sha256Hex,
 	SystemMessageContent,
 	TextBlocks,
-	VaultCustody,
 	VaultDisplayName,
 	VaultId,
 	VaultSnapshot,
@@ -1366,30 +1365,16 @@ const CredentialResponse = Schema.Union([CredentialResource, BearerCredentialRes
 	}),
 )
 
-const vaultDeleted = <const Secrets extends "erased" | "erasing">(secrets: Secrets) =>
-	Schema.Struct({
-		id: Schema.String,
-		type: Schema.Literal("vault_deleted"),
-		secrets: Schema.Literal(secrets).annotate({
-			description:
-				"erased once the vault's storage confirmed every secret gone; erasing while that finishes in the background",
-		}),
-		custody: VaultCustody,
-	})
-export const VaultDeletedErased = vaultDeleted("erased")
-export const VaultDeletedErasing = vaultDeleted("erasing").pipe(HttpApiSchema.status(202))
-export const VaultDeleted = Schema.Union([VaultDeletedErased, VaultDeletedErasing])
+export const VaultDeleted = Schema.Struct({
+	id: Schema.String,
+	type: Schema.Literal("vault_deleted"),
+})
 export type VaultDeleted = typeof VaultDeleted.Type
 
-const credentialDeleted = <const Custody extends "erased" | "erasing">(custody: Custody) =>
-	Schema.Struct({
-		id: Schema.String,
-		type: Schema.Literal("vault_credential_deleted"),
-		custody: Schema.Literal(custody),
-	})
-export const CredentialDeletedErased = credentialDeleted("erased")
-export const CredentialDeletedErasing = credentialDeleted("erasing").pipe(HttpApiSchema.status(202))
-export const CredentialDeleted = Schema.Union([CredentialDeletedErased, CredentialDeletedErasing])
+export const CredentialDeleted = Schema.Struct({
+	id: Schema.String,
+	type: Schema.Literal("vault_credential_deleted"),
+})
 export type CredentialDeleted = typeof CredentialDeleted.Type
 
 const resourceTimestamps = {
@@ -1905,118 +1890,6 @@ export const ArtifactVersionFromString = Schema.String.check(Schema.isPattern(/^
 			encode: SchemaGetter.transform(String),
 		}),
 	)
-
-export type PendingResourceType =
-	| "agent"
-	| "environment"
-	| "session"
-	| "automation"
-	| "artifact"
-	| "artifact_version"
-	| "vault"
-	| "vault_credential"
-	| "webhook"
-	| "memory_store"
-	| "memory"
-
-const pendingResource = <const T extends PendingResourceType>(type: T) =>
-	Schema.Struct({
-		id: Schema.String,
-		type: Schema.Literal(type),
-		pending: Schema.Literal(true),
-	}).pipe(HttpApiSchema.status(202))
-
-export const PendingAgent = pendingResource("agent")
-export type PendingAgent = typeof PendingAgent.Type
-
-export const PendingAgentUpdate = Schema.Struct({
-	...PendingAgent.fields,
-	version: PositiveInt.annotate({ description: "The agent version resulting from the update" }),
-}).pipe(HttpApiSchema.status(202))
-export type PendingAgentUpdate = typeof PendingAgentUpdate.Type
-
-export const PendingEnvironment = pendingResource("environment")
-export type PendingEnvironment = typeof PendingEnvironment.Type
-
-export const PendingSession = pendingResource("session")
-export type PendingSession = typeof PendingSession.Type
-
-export const PendingAutomation = pendingResource("automation")
-export type PendingAutomation = typeof PendingAutomation.Type
-
-export const PendingAutomationUpdate = Schema.Struct({
-	...PendingAutomation.fields,
-	revision: PositiveInt.annotate({
-		description: "The automation revision resulting from the update",
-	}),
-}).pipe(HttpApiSchema.status(202))
-export type PendingAutomationUpdate = typeof PendingAutomationUpdate.Type
-
-export const PendingArtifact = pendingResource("artifact")
-export type PendingArtifact = typeof PendingArtifact.Type
-
-export const PendingArtifactVersion = Schema.Struct({
-	id: Schema.String,
-	type: Schema.Literal("artifact_version"),
-	version: PositiveInt,
-	pending: Schema.Literal(true),
-}).pipe(HttpApiSchema.status(202))
-export type PendingArtifactVersion = typeof PendingArtifactVersion.Type
-
-export const PendingVault = pendingResource("vault")
-export type PendingVault = typeof PendingVault.Type
-
-export const PendingCredential = Schema.Struct({
-	id: Schema.String,
-	type: Schema.Literal("vault_credential"),
-	vault_id: VaultId,
-	pending: Schema.Literal(true),
-}).pipe(HttpApiSchema.status(202))
-export type PendingCredential = typeof PendingCredential.Type
-
-export const PendingWebhook = Schema.Struct({
-	id: WebhookId,
-	type: Schema.Literal("webhook"),
-	pending: Schema.Literal(true),
-	signing_secret: NonEmptyString.annotate({
-		description:
-			"Standard Webhooks signing secret (whsec_...). Shown once while registration finishes propagating.",
-	}),
-}).pipe(HttpApiSchema.status(202))
-export type PendingWebhook = typeof PendingWebhook.Type
-export const PendingMemoryStore = pendingResource("memory_store")
-export type PendingMemoryStore = typeof PendingMemoryStore.Type
-
-export const PendingMemory = Schema.Struct({
-	id: Schema.String,
-	type: Schema.Literal("memory"),
-	memory_store_id: Schema.String,
-	pending: Schema.Literal(true),
-}).pipe(HttpApiSchema.status(202))
-export type PendingMemory = typeof PendingMemory.Type
-
-export const PendingResource = Schema.Union([
-	PendingAgentUpdate,
-	PendingAgent,
-	PendingEnvironment,
-	PendingSession,
-	PendingAutomationUpdate,
-	PendingAutomation,
-	PendingArtifact,
-	PendingArtifactVersion,
-	PendingVault,
-	PendingCredential,
-	PendingWebhook,
-	PendingMemoryStore,
-	PendingMemory,
-])
-
-export type PendingResource = typeof PendingResource.Type
-
-export const isPendingResource = <T extends { readonly type: string }>(
-	value: T | PendingResource,
-): value is Extract<T | PendingResource, { readonly pending: true }> =>
-	"pending" in value && value.pending === true
 
 export const UserMessageEventReceipt = Schema.Struct({
 	type: Schema.Literal("user.message"),
@@ -2921,7 +2794,7 @@ const Agents = HttpApiGroup.make("agents")
 		HttpApiEndpoint.post("create", "/v1/agents", {
 			headers: IdempotencyHeaders,
 			payload: CreateAgentBody,
-			success: [AgentResource.pipe(HttpApiSchema.status(201)), PendingAgent],
+			success: AgentResource.pipe(HttpApiSchema.status(201)),
 			error: BodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Create an agent")
@@ -3021,7 +2894,7 @@ const Agents = HttpApiGroup.make("agents")
 		HttpApiEndpoint.post("update", "/v1/agents/:agent_id", {
 			params: agentParams,
 			payload: UpdateAgentBody,
-			success: [AgentResource, PendingAgentUpdate],
+			success: AgentResource,
 			error: BodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Update an agent")
@@ -3045,7 +2918,7 @@ const Agents = HttpApiGroup.make("agents")
 		HttpApiEndpoint.post("archive", "/v1/agents/:agent_id/archive", {
 			params: agentParams,
 			query: { version: Schema.optionalKey(ArchiveVersionFromString) },
-			success: [AgentResource, PendingAgent],
+			success: AgentResource,
 			error: GuardedArchiveErrors,
 		})
 			.annotate(OpenApi.Summary, "Archive an agent")
@@ -3070,7 +2943,7 @@ const Environments = HttpApiGroup.make("environments")
 		HttpApiEndpoint.post("create", "/v1/environments", {
 			headers: IdempotencyHeaders,
 			payload: CreateEnvironmentBody,
-			success: [EnvironmentSnapshot.pipe(HttpApiSchema.status(201)), PendingEnvironment],
+			success: EnvironmentSnapshot.pipe(HttpApiSchema.status(201)),
 			error: BodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Create an environment")
@@ -3141,7 +3014,7 @@ const Environments = HttpApiGroup.make("environments")
 		HttpApiEndpoint.post("update", "/v1/environments/:environment_id", {
 			params: environmentParams,
 			payload: UpdateEnvironmentBody,
-			success: [EnvironmentSnapshot, PendingEnvironment],
+			success: EnvironmentSnapshot,
 			error: BodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Update an environment")
@@ -3178,7 +3051,7 @@ const Environments = HttpApiGroup.make("environments")
 		HttpApiEndpoint.post("archive", "/v1/environments/:environment_id/archive", {
 			params: environmentParams,
 			query: { version: Schema.optionalKey(ArchiveVersionFromString) },
-			success: [EnvironmentSnapshot, PendingEnvironment],
+			success: EnvironmentSnapshot,
 			error: GuardedArchiveErrors,
 		})
 			.annotate(OpenApi.Summary, "Archive an environment")
@@ -3203,7 +3076,7 @@ const Sessions = HttpApiGroup.make("sessions")
 		HttpApiEndpoint.post("create", "/v1/sessions", {
 			headers: IdempotencyHeaders,
 			payload: CreateSessionBody,
-			success: [SessionResource.pipe(HttpApiSchema.status(201)), PendingSession],
+			success: SessionResource.pipe(HttpApiSchema.status(201)),
 			error: BodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Create a session")
@@ -3357,7 +3230,7 @@ const Sessions = HttpApiGroup.make("sessions")
 	.add(
 		HttpApiEndpoint.post("archive", "/v1/sessions/:session_id/archive", {
 			params: sessionParams,
-			success: [SessionResource, PendingSession],
+			success: SessionResource,
 			error: HandlerErrors,
 		})
 			.annotate(OpenApi.Summary, "Archive a session")
@@ -3687,7 +3560,7 @@ const Automations = HttpApiGroup.make("automations")
 		HttpApiEndpoint.post("create", "/v1/automations", {
 			headers: RequiredIdempotencyHeaders,
 			payload: CreateAutomationBody,
-			success: [AutomationResource.pipe(HttpApiSchema.status(201)), PendingAutomation],
+			success: AutomationResource.pipe(HttpApiSchema.status(201)),
 			error: BodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Create an automation")
@@ -3761,7 +3634,7 @@ const Automations = HttpApiGroup.make("automations")
 		HttpApiEndpoint.post("update", "/v1/automations/:automation_id", {
 			params: automationParams,
 			payload: UpdateAutomationBody,
-			success: [AutomationResource, PendingAutomationUpdate],
+			success: AutomationResource,
 			error: BodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Update an automation")
@@ -3787,7 +3660,7 @@ const Automations = HttpApiGroup.make("automations")
 	.add(
 		HttpApiEndpoint.post("pause", "/v1/automations/:automation_id/pause", {
 			params: automationParams,
-			success: [AutomationResource, PendingAutomation],
+			success: AutomationResource,
 			error: HandlerErrors,
 		})
 			.annotate(OpenApi.Summary, "Pause an automation")
@@ -3805,7 +3678,7 @@ const Automations = HttpApiGroup.make("automations")
 	.add(
 		HttpApiEndpoint.post("unpause", "/v1/automations/:automation_id/unpause", {
 			params: automationParams,
-			success: [AutomationResource, PendingAutomation],
+			success: AutomationResource,
 			error: HandlerErrors,
 		})
 			.annotate(OpenApi.Summary, "Unpause an automation")
@@ -3824,7 +3697,7 @@ const Automations = HttpApiGroup.make("automations")
 		HttpApiEndpoint.post("archive", "/v1/automations/:automation_id/archive", {
 			params: automationParams,
 			query: { revision: Schema.optionalKey(ArchiveRevisionFromString) },
-			success: [AutomationResource, PendingAutomation],
+			success: AutomationResource,
 			error: HandlerErrors,
 		})
 			.annotate(OpenApi.Summary, "Archive an automation")
@@ -4159,7 +4032,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 		HttpApiEndpoint.post("create", "/v1/artifacts", {
 			headers: IdempotencyHeaders,
 			payload: CreateArtifactBody,
-			success: [ArtifactResource.pipe(HttpApiSchema.status(201)), PendingArtifact],
+			success: ArtifactResource.pipe(HttpApiSchema.status(201)),
 			error: BodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Create an artifact")
@@ -4266,7 +4139,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 		HttpApiEndpoint.post("createVersion", "/v1/artifacts/:artifact_id/versions", {
 			params: artifactParams,
 			payload: CreateArtifactVersionBody,
-			success: [ArtifactVersionResource.pipe(HttpApiSchema.status(201)), PendingArtifactVersion],
+			success: ArtifactVersionResource.pipe(HttpApiSchema.status(201)),
 			error: BodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Create an artifact version")
@@ -4565,7 +4438,7 @@ const Vaults = HttpApiGroup.make("vaults")
 		HttpApiEndpoint.post("create", "/v1/vaults", {
 			headers: IdempotencyHeaders,
 			payload: CreateVaultBody,
-			success: [VaultResource.pipe(HttpApiSchema.status(201)), PendingVault],
+			success: VaultResource.pipe(HttpApiSchema.status(201)),
 			error: BodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Create a vault")
@@ -4615,7 +4488,7 @@ const Vaults = HttpApiGroup.make("vaults")
 		HttpApiEndpoint.post("update", "/v1/vaults/:vault_id", {
 			params: vaultParams,
 			payload: UpdateVaultBody,
-			success: [VaultResource, PendingVault],
+			success: VaultResource,
 			error: BodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Update a vault")
@@ -4630,13 +4503,13 @@ const Vaults = HttpApiGroup.make("vaults")
 	.add(
 		HttpApiEndpoint.delete("delete", "/v1/vaults/:vault_id", {
 			params: vaultParams,
-			success: [VaultDeletedErased, VaultDeletedErasing],
+			success: VaultDeleted,
 			error: HandlerErrors,
 		})
 			.annotate(OpenApi.Summary, "Delete a vault")
 			.annotate(
 				OpenApi.Description,
-				"Delete a vault and its credentials. A 200 (secrets: erased) means the vault's storage confirmed every secret gone. A 202 (secrets: erasing) means the delete is recorded but that confirmation is still to come; erasure continues in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. custody.erasing counts the credentials whose records have not caught up yet. Sending the delete again returns the current state.",
+				"Delete a vault and its credentials. The delete is recorded when this returns; erasing the stored secrets may finish in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. Sending the delete again is safe.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "vaults",
@@ -4655,13 +4528,13 @@ const Vaults = HttpApiGroup.make("vaults")
 					}),
 				),
 			},
-			success: [VaultResource, PendingVault],
+			success: VaultResource,
 			error: HandlerErrors,
 		})
 			.annotate(OpenApi.Summary, "Archive a vault")
 			.annotate(
 				OpenApi.Description,
-				"Archive a vault and its credentials. A 200 means the vault's storage confirmed every secret gone; custody.erasing counts the credentials whose records have not caught up yet. A 202 receipt means the archive is recorded but that confirmation is still to come; erasure continues in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. Resend the archive to check for a 200 confirmation. Reading the vault shows the archived_at timestamp and outstanding credential records.",
+				"Archive a vault and its credentials and return the archived vault. Erasing the stored secrets may finish in the background: custody counts the credentials still storing, held or erasing, and reading the vault again shows the progress. Sessions cannot start new MCP requests using a revoked credential after the change is recorded.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "vaults",
@@ -4676,7 +4549,7 @@ const Vaults = HttpApiGroup.make("vaults")
 			params: vaultParams,
 			headers: CreateCredentialHeaders,
 			payload: CreateCredentialBody,
-			success: [CredentialResponse.pipe(HttpApiSchema.status(201)), PendingCredential],
+			success: CredentialResponse.pipe(HttpApiSchema.status(201)),
 			error: [...BodyErrors, ERRORS[406]],
 		})
 			.annotate(OpenApi.Summary, "Create a credential")
@@ -4729,7 +4602,7 @@ const Vaults = HttpApiGroup.make("vaults")
 			params: credentialParams,
 			headers: CredentialHeaders,
 			payload: UpdateCredentialBody,
-			success: [CredentialResponse, PendingCredential],
+			success: CredentialResponse,
 			error: [...BodyErrors, ERRORS[406]],
 		})
 			.annotate(OpenApi.Summary, "Update a credential")
@@ -4744,13 +4617,13 @@ const Vaults = HttpApiGroup.make("vaults")
 	.add(
 		HttpApiEndpoint.delete("deleteCredential", "/v1/vaults/:vault_id/credentials/:credential_id", {
 			params: credentialParams,
-			success: [CredentialDeletedErased, CredentialDeletedErasing],
+			success: CredentialDeleted,
 			error: HandlerErrors,
 		})
 			.annotate(OpenApi.Summary, "Delete a credential")
 			.annotate(
 				OpenApi.Description,
-				"Delete a credential. A 200 (custody: erased) means storage confirmed its secret gone. A 202 (custody: erasing) means the delete is recorded but that confirmation is still to come; erasure continues in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. Sending the delete again returns the current state.",
+				"Delete a credential. The delete is recorded when this returns; erasing its stored secret may finish in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. Sending the delete again is safe.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "vaults.credentials",
@@ -4766,14 +4639,14 @@ const Vaults = HttpApiGroup.make("vaults")
 			{
 				params: credentialParams,
 				headers: CredentialHeaders,
-				success: [CredentialResponse, PendingCredential],
+				success: CredentialResponse,
 				error: [...HandlerErrors, ERRORS[406]],
 			},
 		)
 			.annotate(OpenApi.Summary, "Archive a credential")
 			.annotate(
 				OpenApi.Description,
-				"Archive a credential. A 200 means storage confirmed its secret gone (custody: erased). A 202 receipt means the archive is recorded but that confirmation is still to come; erasure continues in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. Read the credential again until archived_at is set and custody is erased.",
+				"Archive a credential and return it. custody is erased once storage confirmed its secret gone, or erasing while that finishes in the background; read the credential again to follow it. Sessions cannot start new MCP requests using a revoked credential after the change is recorded.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "vaults.credentials",
@@ -4791,7 +4664,7 @@ const MemoryStores = HttpApiGroup.make("memory_stores")
 		HttpApiEndpoint.post("create", "/v1/memory_stores", {
 			headers: IdempotencyHeaders,
 			payload: CreateMemoryStoreBody,
-			success: [MemoryStoreSnapshot.pipe(HttpApiSchema.status(201)), PendingMemoryStore],
+			success: MemoryStoreSnapshot.pipe(HttpApiSchema.status(201)),
 			error: BodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Create a memory store")
@@ -4860,7 +4733,7 @@ const MemoryStores = HttpApiGroup.make("memory_stores")
 		HttpApiEndpoint.post("update", "/v1/memory_stores/:memory_store_id", {
 			params: memoryStoreParams,
 			payload: UpdateMemoryStoreBody,
-			success: [MemoryStoreSnapshot, PendingMemoryStore],
+			success: MemoryStoreSnapshot,
 			error: BodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Update a memory store")
@@ -4883,7 +4756,7 @@ const MemoryStores = HttpApiGroup.make("memory_stores")
 					}),
 				),
 			},
-			success: [MemoryStoreSnapshot, PendingMemoryStore],
+			success: MemoryStoreSnapshot,
 			error: HandlerErrors,
 		})
 			.annotate(OpenApi.Summary, "Archive a memory store")
@@ -4918,7 +4791,7 @@ const MemoryStores = HttpApiGroup.make("memory_stores")
 		HttpApiEndpoint.post("createMemory", "/v1/memory_stores/:memory_store_id/memories", {
 			params: memoryStoreParams,
 			payload: CreateMemoryBody,
-			success: [MemorySnapshot.pipe(HttpApiSchema.status(201)), PendingMemory],
+			success: MemorySnapshot.pipe(HttpApiSchema.status(201)),
 			error: BodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Create a memory")
@@ -4990,7 +4863,7 @@ const MemoryStores = HttpApiGroup.make("memory_stores")
 		HttpApiEndpoint.post("updateMemory", "/v1/memory_stores/:memory_store_id/memories/:memory_id", {
 			params: memoryParams,
 			payload: UpdateMemoryBody,
-			success: [MemorySnapshot, PendingMemory],
+			success: MemorySnapshot,
 			error: BodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Update a memory")
@@ -5049,7 +4922,7 @@ const Webhooks = HttpApiGroup.make("webhooks")
 		HttpApiEndpoint.post("create", "/v1/webhooks", {
 			headers: IdempotencyHeaders,
 			payload: CreateWebhookBody,
-			success: [WebhookCreatedResource.pipe(HttpApiSchema.status(201)), PendingWebhook],
+			success: WebhookCreatedResource.pipe(HttpApiSchema.status(201)),
 			error: BodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Create a webhook")

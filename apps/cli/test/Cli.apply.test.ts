@@ -50,14 +50,14 @@ describe("YAML projects", () => {
 					expect(help.stdout).toContain("Vault definitions")
 					expect(help.stdout).toContain("checkfu apply . --dry-run")
 					expect(help.stdout).toContain("Archive tracked Agents, Environments, and Automations")
-					const pendingWrites: Array<string> = []
+					const savedWrites: Array<string> = []
 					const apply = (...flags: ReadonlyArray<string>) =>
 						cli.run(["apply", "--lock-file", lockFile, ...flags, root], {
 							fileSystem,
 							interceptFetch: async (next, request) => {
 								const response = await next(request)
-								if (request.method === "POST" && response.status === 202) {
-									pendingWrites.push(new URL(request.url).pathname)
+								if (request.method === "POST" && response.ok) {
+									savedWrites.push(new URL(request.url).pathname)
 								}
 								return response
 							},
@@ -103,7 +103,7 @@ describe("YAML projects", () => {
 						"update",
 						"update",
 					])
-					expect(pendingWrites.toSorted()).toEqual([
+					expect(savedWrites.toSorted()).toEqual([
 						"/v1/memory_stores",
 						`/v1/memory_stores/${store.id}`,
 						"/v1/vaults",

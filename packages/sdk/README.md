@@ -15,7 +15,7 @@ Create an agent and an environment, then create a session that references both. 
 - **Single-source contract:** shares `CheckfuApi` (`effect/http-api/HttpApi`) and Effect `Schema` definitions directly with the Checkfu API server.
 - **Forge-generated resources:** resource classes (`EffectResources` / `PromiseResources`), `CheckfuOperations` (`Op<Id>` / `BodyOf` / `QueryOf` / `ResultOf`), and `SDK_OPERATION_BINDINGS` are generated directly from `openapi.json` via `@cloudflare/forge` in lockstep with the CLI.
 - **Core clients:** use `effect` and standard Web APIs (`fetch`, `ReadableStream`, `AbortController`, WebCrypto).
-- **Resources:** `agents`, `environments`, `sessions`, `automations`, `automationRuns`, `files`, `artifacts`, `memoryStores`, `vaults`, `webhooks`, and `models`. Use `waitForPending` when a mutation returns a receipt with `pending: true` and you need the settled resource.
+- **Resources:** `agents`, `environments`, `sessions`, `automations`, `automationRuns`, `files`, `artifacts`, `memoryStores`, `vaults`, `webhooks`, and `models`. Creates, updates and archives return the saved resource.
 
 Use `client.inboundBindings` to list, create, check Notion setup, confirm Notion verification, set a Linear signing secret, or revoke an incoming endpoint. Save the create response's signing secret for Standard Webhooks and GitHub. Reconcile a timed-out create before retrying because each accepted create allocates a new binding.
 
@@ -31,24 +31,18 @@ import * as Stream from "effect/Stream"
 const program = Effect.gen(function* () {
 	const client = yield* CheckfuClient
 
-	const agent = yield* client.waitForPending(
-		yield* client.agents.create({
-			name: "Assistant",
-			model: "your-model-id",
-			system: "You are concise and helpful.",
-		}),
-	)
+	const agent = yield* client.agents.create({
+		name: "Assistant",
+		model: "your-model-id",
+		system: "You are concise and helpful.",
+	})
 
-	const env = yield* client.waitForPending(
-		yield* client.environments.create({ name: "default" }),
-	)
+	const env = yield* client.environments.create({ name: "default" })
 
-	const session = yield* client.waitForPending(
-		yield* client.sessions.create({
-			agent: agent.id,
-			environment_id: env.id,
-		}),
-	)
+	const session = yield* client.sessions.create({
+		agent: agent.id,
+		environment_id: env.id,
+	})
 
 	yield* client.sessions.events.send(session.id, {
 		events: [{ type: "user.message", content: [{ type: "text", text: "Hello Checkfu!" }] }],
@@ -103,13 +97,9 @@ import Checkfu from "@checkfu/sdk"
 // Reads CHECKFU_API_KEY and CHECKFU_BASE_URL by default.
 const client = new Checkfu()
 
-const agent = await client.waitForPending(
-	await client.agents.create({ name: "Assistant", model: "your-model-id" }),
-)
-const env = await client.waitForPending(await client.environments.create({ name: "default" }))
-const session = await client.waitForPending(
-	await client.sessions.create({ agent: agent.id, environment_id: env.id }),
-)
+const agent = await client.agents.create({ name: "Assistant", model: "your-model-id" })
+const env = await client.environments.create({ name: "default" })
+const session = await client.sessions.create({ agent: agent.id, environment_id: env.id })
 
 await client.sessions.events.send(session.id, {
 	events: [{ type: "user.message", content: [{ type: "text", text: "Hello Checkfu!" }] }],
@@ -253,19 +243,19 @@ Set `allowUnknownEventTypes: true` to receive signed events from a newer server 
 
 It throws on a bad signature or a timestamp older than five minutes. The body is `{ type: "event", id, created_at, data: { type, id, vault_id?, automation_id? } }`, also published as `webhooks.event` in `openapi.json`. See [Receive webhooks](https://docs.checkfu.com/guides/receive-webhooks).
 
-## Confirming vault and credential erasure
+## Following vault and credential erasure
 
-Deleting a vault returns a `vault_deleted` receipt (`secrets: "erased" | "erasing"`). Deleting a single credential returns `vault_credential_deleted` (`custody: "erased" | "erasing"`).
+Archiving a credential returns it with `custody: "erasing"` until storage confirms, then `"erased"`. Archiving a vault returns it with `custody` counts of credentials still `storing`, `held` or `erasing`. Read again to follow progress.
 
 ```ts
-const vault = await client.vaults.delete(vaultId)
-const vaultErased = vault.secrets === "erased"
-
-const credential = await client.vaults.credentials.delete(otherVaultId, credentialId)
+const credential = await client.vaults.credentials.archive(vaultId, credentialId)
 const credentialErased = credential.custody === "erased"
+
+const vault = await client.vaults.archive(otherVaultId)
+const vaultErased = vault.custody.storing + vault.custody.held + vault.custody.erasing === 0
 ```
 
-When a receipt reports `erasing`, deletion is recorded and background erasure is still running. Send the same `DELETE` later to confirm `erased`.
+Deleting returns `{ id, type: "vault_deleted" }` for a vault and `{ id, type: "vault_credential_deleted" }` for a credential.
 
 ## Checking a queued run
 

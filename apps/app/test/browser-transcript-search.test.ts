@@ -30,18 +30,12 @@ it.skipIf(!required && !chrome)(
 						apiKey: TEST_API_KEY,
 						fetch: apiFetch,
 					})
-					const agent = await owner.waitForPending(
-						await owner.agents.create({ name: "Reading list helper", model }),
-					)
-					const environment = await owner.waitForPending(
-						await owner.environments.create({ name: "Reading list" }),
-					)
-					const session = await owner.waitForPending(
-						await owner.sessions.create({
-							agent: agent.id,
-							environment_id: environment.id,
-						}),
-					)
+					const agent = await owner.agents.create({ name: "Reading list helper", model })
+					const environment = await owner.environments.create({ name: "Reading list" })
+					const session = await owner.sessions.create({
+						agent: agent.id,
+						environment_id: environment.id,
+					})
 					const older =
 						"Archived note.\n".repeat(60) + "Compare Field Notes [draft] and River Maps."
 					const newer = "Prior note.\n".repeat(60) + "Summarize field notes [DRAFT]."

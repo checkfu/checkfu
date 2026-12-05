@@ -77,8 +77,8 @@ import {
 	handled,
 	idempotentCommandId,
 	idempotentId,
-	isPending,
-	orPending,
+	orCommitted,
+	retryAfterCommit,
 	randomId,
 	reject,
 	sha256Json,
@@ -169,6 +169,8 @@ const versionResource = (id: ArtifactId, found: LocatedVersion, manifest: Artifa
 })
 
 const interrupted = reject(503, "The create took too long; retry the request.")
+
+const notReadable = (id: ArtifactId) => retryAfterCommit(`Artifact ${id} is not readable yet.`)
 
 export const artifactReads = Effect.gen(function* () {
 	const artifacts = yield* Artifact
@@ -647,7 +649,7 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 						if (existing.creation_request !== request) {
 							return yield* reusedKey
 						}
-						return yield* createdArtifact(id, existing).pipe(orPending(id, "artifact"))
+						return yield* createdArtifact(id, existing).pipe(orCommitted(notReadable(id)))
 					}
 					const resolved = yield* startingFrom(
 						payload.made_from,
@@ -695,7 +697,7 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 						)
 					return yield* Effect.flatMap(artifacts.get(id), (state) =>
 						createdArtifact(id, state, built),
-					).pipe(orPending(id, "artifact"))
+					).pipe(orCommitted(notReadable(id)))
 				}).pipe(
 					Effect.catchTag("ArtifactReservationStale", () => interrupted),
 					handled,
@@ -836,11 +838,9 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 					if (state.version !== payload.version) {
 						if (state.version === payload.version + 1 && state.version_request === request) {
 							const replay = yield* loadVersion(id, state.version).pipe(
-								orPending(id, "artifact_version"),
+								orCommitted(notReadable(id)),
 							)
-							return isPending(replay)
-								? { ...replay, version: state.version }
-								: versionResource(id, replay.found, replay.manifest)
+							return versionResource(id, replay.found, replay.manifest)
 						}
 						return yield* reject(
 							409,
@@ -872,12 +872,7 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 						},
 					)
 					const version = receipt.reply.version
-					const result = yield* loadVersion(id, version, built).pipe(
-						orPending(id, "artifact_version"),
-					)
-					if (isPending(result)) {
-						return { ...result, version }
-					}
+					const result = yield* loadVersion(id, version, built).pipe(orCommitted(notReadable(id)))
 					return versionResource(id, result.found, result.manifest)
 				}).pipe(
 					Effect.catchTag("ArtifactReservationStale", () => interrupted),

@@ -182,7 +182,6 @@ const field = (container: HTMLElement, label: string): HTMLInputElement => {
 
 const editor = async ({
 	initial = automation,
-	pending = false,
 	lagOnConflict = false,
 	openEditor = true,
 	latestAgentVersion = automation.agent.version,
@@ -192,7 +191,6 @@ const editor = async ({
 	beforeWrite,
 }: {
 	readonly initial?: JsonAutomation
-	readonly pending?: boolean
 	readonly lagOnConflict?: boolean
 	readonly openEditor?: boolean
 	readonly latestAgentVersion?: number
@@ -205,9 +203,7 @@ const editor = async ({
 } = {}) => {
 	let current = initial
 	let previous: JsonAutomation | undefined
-	let writeAccepted = false
 	let delayedConflict = false
-	let acceptedReads = 0
 	const advance = (fields: Partial<JsonAutomation>) => {
 		current = { ...current, ...fields, revision: current.revision + 1 }
 	}
@@ -235,7 +231,6 @@ const editor = async ({
 				}
 				return conflict
 			}
-			const before = current
 			advance({
 				agent:
 					typeof body.agent === "object" && body.agent.id === current.agent.id
@@ -249,22 +244,11 @@ const editor = async ({
 							? null
 							: { ...(current.schedule ?? schedule), ...body.schedule },
 			})
-			writeAccepted = true
-			if (pending) {
-				previous = before
-				return {
-					status: 202,
-					body: { id: current.id, type: "automation", pending: true, revision: current.revision },
-				}
-			}
 			return { body: current }
 		}
 		if (request.path === endpoint) {
 			const body = previous ?? current
 			previous = undefined
-			if (writeAccepted) {
-				acceptedReads += 1
-			}
 			if (omitRevision === "opening" || (omitRevision === "refresh" && current.revision > 1)) {
 				const { revision: _revision, ...revisionless } = body
 				return { body: revisionless }
@@ -364,7 +348,6 @@ const editor = async ({
 		...page,
 		advance,
 		current: () => current,
-		acceptedReads: () => acceptedReads,
 		writes: () =>
 			sent.flatMap(({ method, path, body }) =>
 				method === "POST" && path === endpoint ? [body] : [],
@@ -577,28 +560,15 @@ it("keeps the saved Agent pin and stable selection when namesakes load during ed
 })
 
 it("creates an Automation with the selected namesake Agent revision and Environment ID", async () => {
-	let unavailable = 401
 	const sent = stubApi(({ method, path }) => {
 		if (path === "/auth/session") {
 			return scopeFixture
 		}
-		if (path === "/auth/sign-in") {
-			return { status: 204, body: null }
-		}
 		if (method === "POST") {
-			return { status: 202, body: { id: automation.id, pending: true } }
+			return { status: 201, body: automation }
 		}
 		if (path === endpoint) {
-			return unavailable === 200
-				? { body: automation }
-				: {
-						status: unavailable,
-						body: {
-							error: {
-								type: unavailable === 401 ? "authentication_error" : DASHBOARD_SCOPE_CHANGED,
-							},
-						},
-					}
+			return { body: automation }
 		}
 		if (path === "/v1/agents/agent_peer") {
 			return {
@@ -668,31 +638,18 @@ it("creates an Automation with the selected namesake Agent revision and Environm
 		await waitFor(() => expect(screen.getByText("Runs use agent v12.")).toBeTruthy())
 		await waitFor(() => expect(button(page.container, "Create automation").disabled).toBe(false))
 		await submit(page.container.querySelector("form"))
-		await page.findByText("Your change was accepted. Sign in to check it.")
+		await waitFor(() => expect(page.location().url).toBe(`/automations/${automation.id}`))
 		expect(sent.filter(({ method }) => method === "POST").map(({ body }) => body)).toEqual([
 			expect.objectContaining({
 				agent: { type: "agent", id: "agent_peer", version: 12 },
 				environment_id: "env_peer",
 			}),
 		])
-		expect(page.queryByRole("link", { name: "Open resource" })).toBeNull()
-		unavailable = 409
-		const signIn = await page.findByLabelText<HTMLInputElement>("API key")
-		await type(signIn, "fixture-key")
-		await submit(signIn.form)
-		await page.findByText(/Check Automations and their runs on the original deployment/)
-		expect(page.location().url).toBe("/automations/new")
-		unavailable = 200
-		await click(button(page.container, "Check change"))
-		await waitFor(() => expect(page.location().url).toBe(`/automations/${automation.id}`))
-		expect(
-			sent.filter(({ method, path }) => method === "POST" && path === "/v1/automations"),
-		).toHaveLength(1)
 		expect(
 			sent
-				.filter(({ method, path }) => method === "GET" && path === endpoint)
-				.map(({ headers }) => headers.get(DASHBOARD_SCOPE_HEADER)),
-		).toEqual(Array(3).fill("fixture-owner-scope"))
+				.find(({ method, path }) => method === "POST" && path === "/v1/automations")
+				?.headers.get(DASHBOARD_SCOPE_HEADER),
+		).toBe("fixture-owner-scope")
 	} finally {
 		await page.unmount()
 	}
@@ -916,21 +873,13 @@ it("shows guidance for the recorded pause reason and follows the current server 
 		error: { type: "resource_unavailable", message: "Memory store mem_1 is archived." },
 		created_at: automation.created_at,
 	} satisfies JsonAutomationRun
-	let accepted = false
-	let staleReads = 0
 	const sent = stubApi(({ method, path }) => {
 		if (method === "POST" && path === endpoint + "/unpause") {
-			accepted = true
-			return {
-				status: 202,
-				body: { id: automation.id, type: "automation", pending: true },
-			}
+			current = { ...current, status: "active", pause_reason: null }
+			return { body: current }
 		}
 		if (path.startsWith(endpoint + "/runs")) {
 			return { body: { data: [archivedStoreRun], next_page: null } }
-		}
-		if (accepted && path === endpoint && current.status === "paused") {
-			staleReads += 1
 		}
 		return { body: path === endpoint ? current : emptyPage }
 	})
@@ -967,10 +916,6 @@ it("shows guidance for the recorded pause reason and follows the current server 
 		await shows("The schedule has no upcoming runs")
 		expect(sent.filter(({ method }) => method === "POST")).toEqual([])
 		await click(button(page.container, "Resume"))
-		await waitFor(() => expect(staleReads).toBeGreaterThan(0))
-		expect(button(page.container, "Resume").disabled).toBe(true)
-		await shows("The schedule has no upcoming runs")
-		current = { ...current, status: "active", pause_reason: null }
 		await waitFor(() => expect(button(page.container, "Pause").disabled).toBe(false))
 		await waitFor(() =>
 			expect(page.container.textContent).not.toContain("The schedule has no upcoming runs"),
@@ -1271,8 +1216,8 @@ it("uses ordinary sign-in when access expires before the first manual run reques
 	}
 })
 
-it("moves the automation to the displayed agent version after a pending update settles", async () => {
-	const page = await editor({ openEditor: false, latestAgentVersion: 3, pending: true })
+it("moves the automation to the displayed agent version", async () => {
+	const page = await editor({ openEditor: false, latestAgentVersion: 3 })
 	try {
 		await waitFor(() => expect(button(page.container, "Use v3")).toBeTruthy())
 		await click(button(page.container, "Use v3"))
@@ -1280,7 +1225,6 @@ it("moves the automation to the displayed agent version after a pending update s
 		expect(page.writes()).toEqual([
 			{ revision: 1, agent: { type: "agent", id: "agent_1", version: 3 } },
 		])
-		expect(page.acceptedReads()).toBe(3)
 		expect(page.container.textContent).not.toContain("Use v3")
 	} finally {
 		await page.unmount()
@@ -1319,8 +1263,8 @@ it("shows a revision conflict without resubmitting the repin", async () => {
 	}
 })
 
-it("waits for the newer revision, retries a disjoint edit, and settles the accepted write", async () => {
-	const page = await editor({ pending: true, lagOnConflict: true })
+it("waits for the newer revision and retries a disjoint edit", async () => {
+	const page = await editor({ lagOnConflict: true })
 	try {
 		await type(field(page.container, "Schedule"), "0 10 * * *")
 		page.advance({ schedule: { ...schedule, timezone: "Asia/Tokyo" } })
@@ -1330,9 +1274,6 @@ it("waits for the newer revision, retries a disjoint edit, and settles the accep
 			{ revision: 1, schedule: { expression: "0 10 * * *" } },
 			{ revision: 2, schedule: { expression: "0 10 * * *" } },
 		])
-		// The accepted write is settled and refreshed without an unbounded poll.
-		expect(page.acceptedReads()).toBeGreaterThanOrEqual(2)
-		expect(page.acceptedReads()).toBeLessThanOrEqual(4)
 		expect(page.current()).toMatchObject({
 			revision: 3,
 			schedule: { expression: "0 10 * * *", timezone: "Asia/Tokyo" },

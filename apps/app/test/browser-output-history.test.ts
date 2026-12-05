@@ -58,19 +58,13 @@ it.skipIf(!required && !chrome)(
 							fetch: apiFetch,
 						})
 						try {
-							const agent = await owner.waitForPending(
-								await owner.agents.create({ name: "Developer", model: "gpt-4o-mini" }),
-							)
-							const environment = await owner.waitForPending(
-								await owner.environments.create({ name: "Workspace" }),
-							)
-							const session = await owner.waitForPending(
-								await owner.sessions.create({
-									agent: agent.id,
-									environment_id: environment.id,
-									title: "Build status page",
-								}),
-							)
+							const agent = await owner.agents.create({ name: "Developer", model: "gpt-4o-mini" })
+							const environment = await owner.environments.create({ name: "Workspace" })
+							const session = await owner.sessions.create({
+								agent: agent.id,
+								environment_id: environment.id,
+								title: "Build status page",
+							})
 							const original =
 								"<script>globalThis.previewExecuted = true</script><p>First build</p>\n"
 							const replacement = "<p>Second build</p>\n"

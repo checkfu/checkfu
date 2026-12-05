@@ -187,9 +187,7 @@ const server = (authentication?: {
 					body: { error: { type: "invalid_request_error", message: "Agent is archived." } },
 				}
 			}
-			return state.createStatus === 202
-				? { status: 202, body: { id: "sesn_1", type: "session", pending: true } }
-				: { status: state.createStatus, body: { id: "sesn_1", type: "session" } }
+			return { status: state.createStatus, body: { id: "sesn_1", type: "session" } }
 		}
 		if (path === "/v1/sessions/sesn_1") {
 			return { body: { id: "sesn_1", type: "session", status: "running" } }
@@ -861,31 +859,6 @@ describe("starting a session", () => {
 			} finally {
 				await fresh.unmount()
 			}
-		}
-	})
-
-	it("only reads the accepted Session after a 202 for a create with a first message", async () => {
-		const api = server()
-		api.state.createStatus = 202
-		const mounted = await open()
-		try {
-			await type(mounted.container.querySelector("textarea"), "Start after admission.")
-			await submit(mounted.container.querySelector("form"))
-			expect(
-				api.sent
-					.filter((request) => request.path.startsWith("/v1/sessions"))
-					.map(({ method, path }) => [method, path]),
-			).toEqual([
-				["POST", "/v1/sessions"],
-				["GET", "/v1/sessions/sesn_1"],
-			])
-			expect(api.started()[0]?.body).toMatchObject({
-				initial_events: [
-					{ type: "user.message", content: [{ type: "text", text: "Start after admission." }] },
-				],
-			})
-		} finally {
-			await mounted.unmount()
 		}
 	})
 
@@ -2323,7 +2296,6 @@ it(
 		const otherAgent = { ...createdAgent, id: "agent_other", name: "Other agent" }
 		const otherEnvironment = { ...createdEnvironment, id: "env_other", name: "Other workspace" }
 		let otherChoices = false
-		let environmentVisible = false
 		let loseAgentReply = true
 		const missing = { type: "error", error: { type: "api_error", message: "Unavailable." } }
 		const requests = stubApi(({ method, path }) => {
@@ -2335,10 +2307,7 @@ it(
 				return { status: 201, body: createdAgent }
 			}
 			if (method === "POST" && path === "/v1/environments") {
-				return {
-					status: 202,
-					body: { id: createdEnvironment.id, type: "environment", pending: true },
-				}
+				return { status: 201, body: createdEnvironment }
 			}
 			if (method === "POST" && path === "/v1/sessions") {
 				return { status: 201, body: { id: "sess_inline", type: "session" } }
@@ -2347,10 +2316,6 @@ it(
 				return { status: 502, body: missing }
 			}
 			if (path === "/v1/environments/" + createdEnvironment.id) {
-				if (environmentVisible) {
-					environmentVisible = false
-					return { body: createdEnvironment }
-				}
 				return { status: 502, body: missing }
 			}
 			if (path.startsWith("/v1/agents")) {
@@ -2389,13 +2354,11 @@ it(
 			expect(agentWrites[1]).toEqual(agentWrites[0])
 
 			await click(button(container, "Create environment"))
-			await vi.waitFor(() => expect(button(container, "Check change")).toBeDefined())
+			await vi.waitFor(() =>
+				expect(control("Environment")).toMatchObject({ value: createdEnvironment.id }),
+			)
 			otherChoices = true
 			await refreshFromVisibility()
-			expect(button(container, "Create environment").disabled).toBe(true)
-			expect(container.textContent).toContain("Change accepted for")
-			environmentVisible = true
-			await click(button(container, "Check change"))
 			await vi.waitFor(() => {
 				expect(control("Agent")).toMatchObject({ value: createdAgent.id })
 				expect(control("Environment")).toMatchObject({ value: createdEnvironment.id })
@@ -2489,75 +2452,6 @@ it("lets a peer's owner be used after a refused inline create", async () => {
 		await mounted.unmount()
 	}
 })
-
-it(
-	"uses an available Environment after an accepted inline create stays unavailable",
-	{ timeout: 30_000 },
-	async () => {
-		const peer = {
-			type: "environment",
-			id: "env_peer",
-			name: "Peer workspace",
-			version: 1,
-			archived_at: null,
-		}
-		let peerVisible = false
-		const requests = stubApi(({ method, path }) => {
-			if (method === "POST" && path === "/v1/environments") {
-				return { status: 202, body: { id: "env_missing", type: "environment", pending: true } }
-			}
-			if (method === "POST" && path === "/v1/sessions") {
-				return { status: 201, body: { id: "sess_peer", type: "session" } }
-			}
-			if (path === "/v1/environments/env_missing") {
-				return {
-					status: 404,
-					body: { type: "error", error: { type: "not_found_error", message: "Unavailable." } },
-				}
-			}
-			if (path === "/v1/environments/" + peer.id) {
-				return { body: peer }
-			}
-			if (path.startsWith("/v1/environments")) {
-				return { body: page(peerVisible ? [peer] : []) }
-			}
-			if (path === `/v1/agents/${agent.id}`) {
-				return { body: agent }
-			}
-			if (path.startsWith("/v1/agents")) {
-				return { body: page([agent]) }
-			}
-			return { body: page([]) }
-		})
-		const mounted = await openSetup()
-		const { container } = mounted
-		try {
-			const task = container.querySelector("textarea")
-			if (task === null) {
-				throw new Error("Expected the Session task input.")
-			}
-			await type(task, "Keep this task")
-			await click(button(container, "Create environment"))
-			await vi.waitFor(() => expect(container.textContent).toContain("Change accepted"), {
-				timeout: 20_000,
-			})
-			peerVisible = true
-			await refreshFromVisibility()
-			await click(button(container, "Use another environment"))
-			await click(button(container, "Start session"))
-			const writes = requests.filter(({ method }) => method === "POST")
-			expect(writes.map(({ path }) => path)).toEqual(["/v1/environments", "/v1/sessions"])
-			expect(writes[1]?.body).toMatchObject({
-				environment_id: peer.id,
-				initial_events: [
-					{ type: "user.message", content: [{ type: "text", text: "Keep this task" }] },
-				],
-			})
-		} finally {
-			await mounted.unmount()
-		}
-	},
-)
 
 it.each([404, 200])(
 	"retains a confirmed Agent detail through refresh failures (%i)",

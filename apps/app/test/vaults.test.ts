@@ -233,44 +233,6 @@ describe("vault pages", () => {
 		},
 	)
 
-	it("waits for a pending credential create until its token is stored", async () => {
-		const consoleErrors = vi.spyOn(console, "error")
-		const reads: Array<string> = []
-		stubApi((request) => {
-			if (request.method === "POST") {
-				return {
-					status: 202,
-					body: { id: "vcrd_2", type: "vault_credential", vault_id: "vlt_1", pending: true },
-				}
-			}
-			if (request.path === "/v1/vaults/vlt_1/credentials/vcrd_2") {
-				reads.push(request.path)
-				return {
-					body: {
-						...credential,
-						id: "vcrd_2",
-						display_name: "Linear",
-						custody: reads.length === 1 ? "storing" : "held",
-					},
-				}
-			}
-			return { body: pageOf([credential]) }
-		})
-		const page = await openVault(vault, [credential])
-		const form = [...page.container.querySelectorAll("form")].find((candidate) =>
-			candidate.textContent?.includes("Add a credential"),
-		)
-		await type(form?.querySelector('input[type="url"]') ?? null, "https://mcp.linear.app/mcp")
-		await type(form?.querySelector('input[type="password"]') ?? null, TOKEN)
-		await submit(form)
-		await waitFor(() => expect(reads).toHaveLength(2), { timeout: 3000 })
-		await waitFor(() =>
-			expect(form?.querySelector<HTMLInputElement>('input[type="password"]')?.value).toBe(""),
-		)
-		await page.unmount()
-		expect(consoleErrors).not.toHaveBeenCalled()
-	})
-
 	it("keeps the form when a credential is created without its token, and saving again sends the same key", async () => {
 		const refusal =
 			"Credential vcrd_2 was created, but its token was not stored. Send the token again: send the same request again."
@@ -799,10 +761,7 @@ describe("vault pages", () => {
 		const archived = { ...credential, archived_at: AT, custody: "erasing" as const }
 		const sent = stubApi((request) => {
 			if (request.method === "POST" && request.path.endsWith("/archive")) {
-				return {
-					status: 202,
-					body: { id: credential.id, type: "vault_credential", vault_id: vault.id, pending: true },
-				}
+				return { body: archived }
 			}
 			if (request.path === `/v1/vaults/${vault.id}/credentials/${credential.id}`) {
 				return { body: archived }
@@ -820,8 +779,7 @@ describe("vault pages", () => {
 				request.method === "GET" &&
 				request.path === `/v1/vaults/${vault.id}/credentials/${credential.id}`,
 		)
-		expect(reads).toHaveLength(1)
-		expect(page.container.textContent).not.toContain("not visible yet")
+		expect(reads).toHaveLength(0)
 		expect(page.container.querySelector("tbody tr")?.textContent).toMatch(/erasing/iu)
 		await page.unmount()
 	})
@@ -850,7 +808,7 @@ describe("vault pages", () => {
 	it("deletes a credential and lists the vault's credentials again", async () => {
 		const sent = stubApi((request) =>
 			request.method === "DELETE"
-				? { body: { id: credential.id, type: "vault_credential_deleted", custody: "erasing" } }
+				? { body: { id: credential.id, type: "vault_credential_deleted" } }
 				: request.path.includes("/credentials")
 					? { body: pageOf([]) }
 					: { body: { ...vault, custody: { storing: 0, held: 0, erasing: 1 } } },
@@ -866,14 +824,13 @@ describe("vault pages", () => {
 		await page.unmount()
 	})
 
-	it("keeps a deleted credential's pending erasure on the vault until a newer read says it is done", async () => {
+	it("keeps a deleted credential's erasure on the vault until a newer read says it is done", async () => {
+		let deleted = false
 		let erased = false
 		stubApi((request) => {
 			if (request.method === "DELETE") {
-				return {
-					status: 202,
-					body: { id: credential.id, type: "vault_credential_deleted", custody: "erasing" },
-				}
+				deleted = true
+				return { body: { id: credential.id, type: "vault_credential_deleted" } }
 			}
 			if (request.path.includes("/credentials")) {
 				return { body: pageOf([]) }
@@ -885,7 +842,9 @@ describe("vault pages", () => {
 							updated_at: "2026-11-24T00:02:00.000Z",
 							custody: { storing: 0, held: 0, erasing: 0 },
 						}
-					: vault,
+					: deleted
+						? { ...vault, custody: { storing: 0, held: 0, erasing: 1 } }
+						: vault,
 			}
 		})
 		const page = await openVault(vault, [credential])
@@ -894,7 +853,9 @@ describe("vault pages", () => {
 		await click(button(row ?? page.container, "Delete credential"))
 		await settle()
 		expect(page.container.textContent).toContain("No credentials in this vault.")
-		expect(page.container.textContent).toContain("1 secret is still being erased.")
+		await waitFor(() =>
+			expect(page.container.textContent).toContain("1 secret is still being erased."),
+		)
 		expect(page.container.textContent).toContain("New requests using these credentials are refused")
 		await refreshFromVisibility()
 		expect(page.container.textContent).toContain("1 secret is still being erased.")
@@ -907,19 +868,14 @@ describe("vault pages", () => {
 	it("leaves a deleted vault's page for the list, and asks for the vault no more", async () => {
 		const sent = stubApi((request) =>
 			request.method === "DELETE"
-				? {
-						body: {
-							id: vault.id,
-							type: "vault_deleted",
-							secrets: "erased",
-							custody: { storing: 0, held: 0, erasing: 1 },
-						},
-					}
+				? { body: { id: vault.id, type: "vault_deleted" } }
 				: request.path === "/v1/vaults/vlt_1" || request.path.includes("/credentials")
 					? { status: 404, body: { error: { type: "not_found", message: "gone" } } }
 					: { body: pageOf([]) },
 		)
-		const page = await openVault(vault, [credential])
+		const page = await openVault({ ...vault, custody: { storing: 0, held: 0, erasing: 0 } }, [
+			credential,
+		])
 		const requestsBeforeDeletion = sent.length
 		const header = page.container.querySelector<HTMLElement>("header") ?? page.container
 		await click(button(header, "Delete"))
@@ -931,141 +887,6 @@ describe("vault pages", () => {
 		).toEqual([])
 		await page.unmount()
 	})
-
-	it("keeps a pending token replacement open until a read shows the rotation", async () => {
-		const consoleErrors = vi.spyOn(console, "error")
-		const fresh = { ...credential, updated_at: "2026-11-24T01:00:00.000Z" }
-		const refreshWaiting = Promise.withResolvers<void>()
-		const releaseFresh = Promise.withResolvers<void>()
-		const endpoint = `/v1/vaults/${vault.id}/credentials/${credential.id}`
-		let accepted = false
-		let checkedOld = false
-		let freshVisible = false
-		const sent = stubApi(async (request) => {
-			if (request.method === "POST") {
-				accepted = true
-				return {
-					status: 202,
-					body: { id: credential.id, type: "vault_credential", vault_id: vault.id, pending: true },
-				}
-			}
-			if (request.path === endpoint) {
-				if (!accepted || !checkedOld) {
-					checkedOld = accepted
-					return { body: credential }
-				}
-				refreshWaiting.resolve()
-				await releaseFresh.promise
-				return { body: fresh }
-			}
-			return { body: pageOf([freshVisible ? fresh : credential]) }
-		})
-		const page = await openVault(vault, [credential])
-		try {
-			await click(button(page.container, "Replace token"))
-			const field = page.container.querySelector<HTMLInputElement>('td input[type="password"]')
-			await type(field, TOKEN)
-			await submit(field?.closest("form"))
-			await refreshWaiting.promise
-			const awaitingInput = page.container.querySelector<HTMLInputElement>(
-				'td input[type="password"]',
-			)
-			expect(awaitingInput).not.toBeNull()
-			expect(awaitingInput?.value).toBe("")
-			expect(awaitingInput?.closest("fieldset")?.disabled).toBe(true)
-			freshVisible = true
-			releaseFresh.resolve()
-			await waitFor(
-				() => {
-					expect(page.container.querySelector('td input[type="password"]')).toBeNull()
-				},
-				{ timeout: 3000 },
-			)
-			expect(sent.filter(({ method }) => method === "POST")).toEqual([
-				expect.objectContaining({ path: endpoint, body: { token: TOKEN } }),
-			])
-		} finally {
-			releaseFresh.resolve()
-			await page.unmount()
-		}
-		expect(consoleErrors).not.toHaveBeenCalled()
-	})
-
-	it.each(["create", "rotate"] as const)(
-		"checks an accepted credential %s with a GET and keeps its draft locked until visible",
-		async (kind) => {
-			const endpoint = "/v1/vaults/vlt_1/credentials"
-			const target = endpoint + "/vcrd_1"
-			const fresh = { ...credential, updated_at: "2026-11-24T01:00:00.000Z" }
-			let visible = false
-			const sent = stubApi(({ method, path }) => {
-				if (method === "POST") {
-					return {
-						status: 202,
-						body: {
-							id: credential.id,
-							type: "vault_credential",
-							vault_id: vault.id,
-							pending: true,
-						},
-					}
-				}
-				if (path === target) {
-					return visible
-						? { body: fresh }
-						: {
-								status: 401,
-								body: { error: { type: "authentication_error", message: "Sign in again." } },
-							}
-				}
-				return { body: pageOf(visible ? [fresh] : kind === "rotate" ? [credential] : []) }
-			})
-			const page = await openVault(vault, kind === "rotate" ? [credential] : [])
-			try {
-				if (kind === "rotate") {
-					await click(button(page.container, "Replace token"))
-				} else {
-					await type(
-						page.container.querySelector('input[type="url"]'),
-						"https://mcp.example.com/mcp",
-					)
-				}
-				const field = page.container.querySelector<HTMLInputElement>(
-					kind === "rotate" ? 'td input[type="password"]' : 'input[type="password"]',
-				)
-				const form = field?.closest("form")
-				await type(field, TOKEN)
-				await submit(form)
-				await waitFor(() => expect(page.container.textContent).toContain("Change accepted for"))
-				expect(page.container.textContent).toContain("Sign in again before checking this change.")
-				expect(field?.closest("fieldset")?.disabled).toBe(true)
-				expect(field?.value).toBe("")
-				expect(page.container.querySelector('a[href="/sign-in"]')?.getAttribute("target")).toBe(
-					"_blank",
-				)
-				if (kind === "rotate") {
-					const row = field?.closest("tr") ?? page.container
-					expect(button(row, "Archive").disabled).toBe(false)
-					expect(button(row, "Delete").disabled).toBe(false)
-				}
-				await submit(form)
-				expect(sent.filter(({ method }) => method === "POST")).toHaveLength(1)
-				visible = true
-				await click(button(page.container, "Check change"))
-				await waitFor(() => expect(page.container.textContent).not.toContain("Change accepted for"))
-				expect(sent.filter(({ method, path }) => method === "GET" && path === target)).toHaveLength(
-					2,
-				)
-				expect(sent.filter(({ method }) => method === "POST").map(({ path }) => path)).toEqual([
-					kind === "rotate" ? target : endpoint,
-				])
-				expect(page.container.innerHTML).not.toContain(TOKEN)
-				expect(field?.isConnected === true ? field.value : "").toBe("")
-			} finally {
-				await page.unmount()
-			}
-		},
-	)
 
 	it("shows the error of the action tried last, not an earlier one", async () => {
 		stubApi((request) =>
@@ -1099,15 +920,7 @@ describe("vault pages", () => {
 	it("stays on a vault deleted before its secrets are confirmed erased, and says so", async () => {
 		stubApi((request) =>
 			request.method === "DELETE"
-				? {
-						status: 202,
-						body: {
-							id: vault.id,
-							type: "vault_deleted",
-							secrets: "erasing",
-							custody: { storing: 0, held: 1, erasing: 0 },
-						},
-					}
+				? { body: { id: vault.id, type: "vault_deleted" } }
 				: { body: pageOf([credential]) },
 		)
 		const page = await openVault(vault, [credential])

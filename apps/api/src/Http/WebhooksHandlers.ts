@@ -220,37 +220,20 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 						}
 						const signingSecret = yield* deriveCurrentSecret(webhookId, state)
 
-						// Wait until WebhookListing commits this registration to ListingStore so
-						// 201 guarantees immediate fan-out visibility. On timeout OR any post-commit
-						// listing read failure/defect, return 202 PendingWebhook with the committed
-						// id and signing_secret so unkeyed callers never lose the webhook or create
-						// duplicates on retry.
-						const listingReady = yield* webhookListing.waitFor(receipt).pipe(
-							Effect.as(true),
-							Effect.catchTag("WebhookListingTimeout", () => Effect.succeed(false)),
+						yield* webhookListing.waitFor(receipt).pipe(
+							Effect.catchTag("WebhookListingTimeout", () => Effect.void),
 							Effect.catchCause((cause) =>
 								Cause.hasInterruptsOnly(cause)
 									? Effect.interrupt
-									: Effect.andThen(
-											Effect.logError(
-												"Webhook listing wait failed after webhook creation committed",
-												{
-													webhook_id: webhookId,
-													cause: Cause.pretty(cause),
-												},
-											),
-											Effect.succeed(false),
+									: Effect.logError(
+											"Webhook listing wait failed after webhook creation committed",
+											{
+												webhook_id: webhookId,
+												cause: Cause.pretty(cause),
+											},
 										),
 							),
 						)
-						if (!listingReady) {
-							return {
-								id: webhookId,
-								type: "webhook" as const,
-								pending: true as const,
-								signing_secret: signingSecret,
-							}
-						}
 						return { ...webhookResource(webhookId, state), signing_secret: signingSecret }
 					}),
 				),

@@ -30,9 +30,10 @@ it.skipIf(!required && !chrome)(
 							content: "Read the updated chapter list.",
 							content_type: "text/markdown",
 						}
-						const artifact = await owner.waitForPending(
-							await owner.artifacts.create({ name: "Reading group", files: [oldFile, plan] }),
-						)
+						const artifact = await owner.artifacts.create({
+							name: "Reading group",
+							files: [oldFile, plan],
+						})
 						const savedPlan = await owner.artifacts.versions.file(artifact.id, 1, {
 							file: plan.path,
 						})

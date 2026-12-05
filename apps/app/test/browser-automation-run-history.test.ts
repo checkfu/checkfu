@@ -22,17 +22,15 @@ it.skipIf(!required && !chrome)(
 		const owner = new Checkfu({ baseUrl: fixture.baseUrl, apiKey: WORKERD_API_KEY })
 		try {
 			const { task, result, reply } = toolPauseExample
-			const automation = await owner.waitForPending(
-				await owner.automations.create(
-					{
-						name: "Find a title on the shelf",
-						agent: fixture.agentId,
-						environment_id: fixture.environmentId,
-						custom_tools: "wait",
-						initial_events: [{ type: "user.message", content: [{ type: "text", text: task }] }],
-					},
-					{ idempotencyKey: "create-shelf-lookup" },
-				),
+			const automation = await owner.automations.create(
+				{
+					name: "Find a title on the shelf",
+					agent: fixture.agentId,
+					environment_id: fixture.environmentId,
+					custom_tools: "wait",
+					initial_events: [{ type: "user.message", content: [{ type: "text", text: task }] }],
+				},
+				{ idempotencyKey: "create-shelf-lookup" },
 			)
 			const path = `/automations/${automation.id}`
 			const firstResponse = Promise.withResolvers<void>()
@@ -348,31 +346,29 @@ it.skipIf(!required && !chrome)(
 					const runDetails = Promise.withResolvers<void>()
 					const retryResponse = Promise.withResolvers<void>()
 					try {
-						const agent = await owner.waitForPending(
-							await owner.agents.create({ name: "Reading reviewer", model: "gpt-4o-mini" }),
-						)
-						const replacement = await owner.waitForPending(
-							await owner.agents.create({ name: "New reviewer", model: "gpt-4o-mini" }),
-						)
-						const workspace = await owner.waitForPending(
-							await owner.environments.create({ name: "Reading workspace" }),
-						)
+						const agent = await owner.agents.create({
+							name: "Reading reviewer",
+							model: "gpt-4o-mini",
+						})
+						const replacement = await owner.agents.create({
+							name: "New reviewer",
+							model: "gpt-4o-mini",
+						})
+						const workspace = await owner.environments.create({ name: "Reading workspace" })
 						const create = async (name: string) =>
-							owner.waitForPending(
-								await owner.automations.create(
-									{
-										name,
-										agent: agent.id,
-										environment_id: workspace.id,
-										initial_events: [
-											{
-												type: "user.message",
-												content: [{ type: "text", text: "Review the reading list." }],
-											},
-										],
-									},
-									{ idempotencyKey: name.toLowerCase().replaceAll(" ", "-") },
-								),
+							await owner.automations.create(
+								{
+									name,
+									agent: agent.id,
+									environment_id: workspace.id,
+									initial_events: [
+										{
+											type: "user.message",
+											content: [{ type: "text", text: "Review the reading list." }],
+										},
+									],
+								},
+								{ idempotencyKey: name.toLowerCase().replaceAll(" ", "-") },
 							)
 						const automation = await create("Weekly reading review")
 						const other = await create("Unrelated review")
@@ -389,7 +385,7 @@ it.skipIf(!required && !chrome)(
 							return session.status === "idle" && session.turn === 1
 						}, "the first run's saved idle Session")
 						const sessionReads: Array<string> = []
-						await owner.waitForPending(await owner.agents.archive(agent.id))
+						await owner.agents.archive(agent.id)
 						const failed = await run(automation.id)
 						expect(failed).toMatchObject({
 							status: "failed",
@@ -398,13 +394,11 @@ it.skipIf(!required && !chrome)(
 						})
 						expect((await run(other.id)).status).toBe("failed")
 						const paused = await owner.automations.retrieve(automation.id)
-						await owner.waitForPending(
-							await owner.automations.update(automation.id, {
-								revision: paused.revision,
-								agent: replacement.id,
-							}),
-						)
-						await owner.waitForPending(await owner.automations.unpause(automation.id))
+						await owner.automations.update(automation.id, {
+							revision: paused.revision,
+							agent: replacement.id,
+						})
+						await owner.automations.unpause(automation.id)
 						const newest = await run(automation.id)
 						expect(newest.status).toBe("started")
 
@@ -873,7 +867,7 @@ it.skipIf(!required && !chrome)(
 								)
 								expect(runKeys).toHaveLength(3)
 
-								await owner.waitForPending(await owner.agents.archive(replacement.id))
+								await owner.agents.archive(replacement.id)
 								await send("Page.navigate", { url: `${origin}/automations/${automation.id}` })
 								await seeRuns(receipt.run)
 								await click("Run now")
@@ -934,9 +928,10 @@ it.skipIf(!required && !chrome)(
 								await seeFilter("failed", failedHistory)
 								await send("Emulation.clearDeviceMetricsOverride")
 								expect(runKeys).toHaveLength(4)
-								const available = await owner.waitForPending(
-									await owner.agents.create({ name: "Available reviewer", model: "gpt-4o-mini" }),
-								)
+								const available = await owner.agents.create({
+									name: "Available reviewer",
+									model: "gpt-4o-mini",
+								})
 								await click("Edit")
 								await page.choose("workspace-agent", available.id)
 								await click("Save")
@@ -1004,17 +999,15 @@ it.skipIf(!required && !chrome)(
 		const owner = new Checkfu({ baseUrl: fixture.baseUrl, apiKey: WORKERD_API_KEY })
 		try {
 			const { task, result, reply, unavailable } = toolPauseExample
-			const automation = await owner.waitForPending(
-				await owner.automations.create(
-					{
-						name: "Find an item in the catalog",
-						agent: fixture.agentId,
-						environment_id: fixture.environmentId,
-						custom_tools: "wait",
-						initial_events: [{ type: "user.message", content: [{ type: "text", text: task }] }],
-					},
-					{ idempotencyKey: "create-catalog-run" },
-				),
+			const automation = await owner.automations.create(
+				{
+					name: "Find an item in the catalog",
+					agent: fixture.agentId,
+					environment_id: fixture.environmentId,
+					custom_tools: "wait",
+					initial_events: [{ type: "user.message", content: [{ type: "text", text: task }] }],
+				},
+				{ idempotencyKey: "create-catalog-run" },
 			)
 			const run = await owner.automations.run(automation.id, {
 				idempotencyKey: "start-catalog-run",
@@ -1240,14 +1233,12 @@ it.skipIf(!required && !chrome)(
 						expect(await issue()).toBeNull()
 						const editedTask = "Use the updated catalog instructions for future runs."
 						const latest = await owner.automations.retrieve(automation.id)
-						const edited = await owner.waitForPending(
-							await owner.automations.update(automation.id, {
-								revision: latest.revision,
-								initial_events: [
-									{ type: "user.message", content: [{ type: "text", text: editedTask }] },
-								],
-							}),
-						)
+						const edited = await owner.automations.update(automation.id, {
+							revision: latest.revision,
+							initial_events: [
+								{ type: "user.message", content: [{ type: "text", text: editedTask }] },
+							],
+						})
 						expect(edited.initial_events[0]?.content[0]?.text).toBe(editedTask)
 						await owner.sessions.events.send(session, {
 							events: [{ type: "user.message", content: [{ type: "text", text: unavailable }] }],
@@ -1432,18 +1423,16 @@ it.skipIf(!required && !chrome)(
 							expectedReplyRequest,
 						])
 
-						const other = await owner.waitForPending(
-							await owner.automations.create(
-								{
-									name: "Check for Field Notes",
-									agent: fixture.agentId,
-									environment_id: fixture.environmentId,
-									initial_events: [
-										{ type: "user.message", content: [{ type: "text", text: unavailable }] },
-									],
-								},
-								{ idempotencyKey: "create-field-notes-run" },
-							),
+						const other = await owner.automations.create(
+							{
+								name: "Check for Field Notes",
+								agent: fixture.agentId,
+								environment_id: fixture.environmentId,
+								initial_events: [
+									{ type: "user.message", content: [{ type: "text", text: unavailable }] },
+								],
+							},
+							{ idempotencyKey: "create-field-notes-run" },
 						)
 						const failedRun = await owner.automations.run(other.id, {
 							idempotencyKey: "start-field-notes-run",

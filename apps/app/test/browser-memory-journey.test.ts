@@ -205,12 +205,10 @@ it.skipIf(!required && !chrome)(
 								const editDocument = await expireSignIn()
 								await click("Save")
 								await hasText("Sign in to continue")
-								const updated = await client.waitForPending(
-									await client.memoryStores.memories.update(store.id, memory.id, {
-										content: newer,
-										precondition: { type: "content_sha256", content_sha256: memory.content_sha256 },
-									}),
-								)
+								const updated = await client.memoryStores.memories.update(store.id, memory.id, {
+									content: newer,
+									precondition: { type: "content_sha256", content_sha256: memory.content_sha256 },
+								})
 								expect(updated).toMatchObject({ id: memory.id, version: 2, content: newer })
 								await recover(editDocument)
 								await hasText("This memory was saved as v2 while you were editing v1.")
@@ -276,9 +274,7 @@ it.skipIf(!required && !chrome)(
 									],
 								)
 								const writeNote = async (path: string) => {
-									await client.waitForPending(
-										await client.memoryStores.memories.create(store.id, { path, content: path }),
-									)
+									await client.memoryStores.memories.create(store.id, { path, content: path })
 								}
 								for (let start = 0; start < 100; start += 10) {
 									await Promise.all(
@@ -498,23 +494,18 @@ it.skipIf(!required && !chrome)(
 						fetch: apiFetch,
 					})
 					try {
-						const agent = await owner.waitForPending(
-							await owner.agents.create({ name: "Reading assistant", model: "gpt-4o-mini" }),
-						)
-						const environment = await owner.waitForPending(
-							await owner.environments.create({ name: "Reading room" }),
-						)
+						const agent = await owner.agents.create({
+							name: "Reading assistant",
+							model: "gpt-4o-mini",
+						})
+						const environment = await owner.environments.create({ name: "Reading room" })
 						const name = "Reading notes"
-						const store = await owner.waitForPending(await owner.memoryStores.create({ name }))
-						const later = await owner.waitForPending(
-							await owner.memoryStores.create({ name: "Reading notes for later" }),
-						)
-						const note = await owner.waitForPending(
-							await owner.memoryStores.memories.create(store.id, {
-								path: "/reading.md",
-								content: "Keep the original reading list.\n",
-							}),
-						)
+						const store = await owner.memoryStores.create({ name })
+						const later = await owner.memoryStores.create({ name: "Reading notes for later" })
+						const note = await owner.memoryStores.memories.create(store.id, {
+							path: "/reading.md",
+							content: "Keep the original reading list.\n",
+						})
 						const title = "Reading group review"
 						const task = "Prepare a review of this week's reading notes."
 						const expected = {
@@ -534,7 +525,7 @@ it.skipIf(!required && !chrome)(
 								return apiFetch(request)
 							}
 							archiveDuringSubmit = false
-							await owner.waitForPending(await owner.memoryStores.archive(later.id))
+							await owner.memoryStores.archive(later.id)
 							const refusal = await apiFetch(request)
 							submitStatuses.push(refusal.status)
 							return refusal
@@ -709,24 +700,17 @@ it.skipIf(!required && !chrome)(
 						fetch: apiFetch,
 					})
 					try {
-						const agent = await owner.waitForPending(
-							await owner.agents.create({ name: "Reading assistant", model: "gpt-4o-mini" }),
-						)
-						const environment = await owner.waitForPending(
-							await owner.environments.create({ name: "Reading room" }),
-						)
-						const store = await owner.waitForPending(
-							await owner.memoryStores.create({ name: "Reference notes" }),
-						)
-						const note = await owner.waitForPending(
-							await owner.memoryStores.memories.create(store.id, {
-								path: "/reading.md",
-								content: "Keep the reference notes.\n",
-							}),
-						)
-						const temporary = await owner.waitForPending(
-							await owner.memoryStores.create({ name: "Temporary notes" }),
-						)
+						const agent = await owner.agents.create({
+							name: "Reading assistant",
+							model: "gpt-4o-mini",
+						})
+						const environment = await owner.environments.create({ name: "Reading room" })
+						const store = await owner.memoryStores.create({ name: "Reference notes" })
+						const note = await owner.memoryStores.memories.create(store.id, {
+							path: "/reading.md",
+							content: "Keep the reference notes.\n",
+						})
+						const temporary = await owner.memoryStores.create({ name: "Temporary notes" })
 						let archiveOnSave = false
 						const refusals: Array<{ status: number; code?: string }> = []
 						const forward: typeof fetch = async (input, init) => {
@@ -739,7 +723,7 @@ it.skipIf(!required && !chrome)(
 								return apiFetch(request)
 							}
 							archiveOnSave = false
-							await owner.waitForPending(await owner.memoryStores.archive(temporary.id))
+							await owner.memoryStores.archive(temporary.id)
 							const response = await apiFetch(request)
 							const body = (await response.clone().json()) as { error: { code?: string } }
 							refusals.push({

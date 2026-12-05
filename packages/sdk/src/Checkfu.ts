@@ -9,7 +9,6 @@ import * as ManagedRuntime from "effect/ManagedRuntime"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
-import { PendingResource, isPendingResource } from "./Api.ts"
 import type {
 	Agent,
 	Artifact,
@@ -18,7 +17,6 @@ import type {
 	Automation,
 	Environment,
 	ListSessionEventsResponse,
-	PendingResourceType,
 	Session,
 	SessionEvent,
 	SessionEventPreview,
@@ -30,9 +28,8 @@ import {
 	CheckfuClient,
 	INTERNAL_EFFECT_RUNTIME,
 	makeNormalizedCheckfuClientLayer,
-	waitForPendingResource,
 } from "./Client.ts"
-import type { CheckfuClientConfig, PendingResolved, PendingResolvedResource } from "./Client.ts"
+import type { CheckfuClientConfig } from "./Client.ts"
 import {
 	APIConnectionError,
 	APIConnectionTimeoutError,
@@ -61,19 +58,14 @@ import {
 	EventStream,
 	EventStreamPromise,
 	PagePromise,
-	isSignalAborted,
 	makePromiseSdkRuntime,
-	toEffectRequestOptions,
-	toIsoJson,
-	unwrapPromiseExit,
 } from "./PromiseRuntime.ts"
 import type {
 	PromiseRequestOptions,
 	PromiseStreamOptions,
-	PromiseWaitForPendingOptions,
 	PromiseWithResponse,
 } from "./PromiseRuntime.ts"
-import { capturePendingReceipt, snapshotRequestOptions } from "./Runtime.ts"
+import { snapshotRequestOptions } from "./Runtime.ts"
 import type { IsoDateTimes } from "./Runtime.ts"
 import {
 	DEFAULT_API_URL,
@@ -86,13 +78,7 @@ import {
 import type { HeaderMap } from "./Transport.ts"
 
 export { APIPromise, CursorPage, EventStream, EventStreamPromise, PagePromise }
-export type {
-	IsoDateTimes,
-	PromiseRequestOptions,
-	PromiseStreamOptions,
-	PromiseWaitForPendingOptions,
-	PromiseWithResponse,
-}
+export type { IsoDateTimes, PromiseRequestOptions, PromiseStreamOptions, PromiseWithResponse }
 
 export type JsonAgent = IsoDateTimes<Agent>
 export type JsonEnvironment = IsoDateTimes<Environment>
@@ -235,10 +221,6 @@ const resolveConstructorOptions = (
 	}
 }
 
-type Settled<K extends keyof PendingResolved> = IsoDateTimes<PendingResolved[K]>
-
-const isPendingReceipt = Schema.is(PendingResource)
-
 export class Checkfu extends PromiseResources {
 	static readonly CheckfuError = CheckfuError
 	static readonly APIError = APIError
@@ -259,7 +241,6 @@ export class Checkfu extends PromiseResources {
 	static readonly APIUserAbortError = APIUserAbortError
 	static readonly PaginationCursorCycleError = PaginationCursorCycleError
 	static readonly CheckfuConfigError = CheckfuConfigError
-	static readonly isPendingResource = isPendingResource
 	/** Wrap a `Redacted` request field (a vault credential's `auth.token`). See `secret`. */
 	static readonly secret = secret
 
@@ -268,7 +249,6 @@ export class Checkfu extends PromiseResources {
 	override readonly files: Files
 	readonly baseUrl: string
 	readonly #config: ResolvedCheckfuOptions
-	readonly #runtime: ManagedRuntime.ManagedRuntime<CheckfuClient, CheckfuConfigError>
 	readonly #dispose: () => Promise<void>
 
 	constructor(options?: CheckfuOptions) {
@@ -297,7 +277,6 @@ export class Checkfu extends PromiseResources {
 		this.artifacts = new ArtifactsWithContent(promiseRuntime)
 		this.#config = resolved
 		this.baseUrl = resolved.baseUrl
-		this.#runtime = managed
 		this.#dispose = promiseRuntime.dispose
 	}
 
@@ -317,55 +296,6 @@ export class Checkfu extends PromiseResources {
 			preNormalizedOptions.add(nextOptions)
 		}
 		return new Checkfu(nextOptions)
-	}
-
-	waitForPending<R extends Settled<PendingResourceType> | IsoDateTimes<PendingResource>>(
-		result: R,
-		options?: PromiseWaitForPendingOptions<Settled<R["type"]>>,
-	): Promise<Settled<R["type"]>>
-	async waitForPending(
-		result: Settled<keyof PendingResolved> | IsoDateTimes<PendingResource>,
-		options?: PromiseWaitForPendingOptions<Settled<keyof PendingResolved>>,
-	): Promise<Settled<keyof PendingResolved>> {
-		if (!isPendingResource(result)) {
-			return result
-		}
-		const waitSignal = options?.signal
-		const requestSignal = options?.requestOptions?.signal
-		const signal =
-			waitSignal !== undefined && requestSignal !== undefined && waitSignal !== requestSignal
-				? AbortSignal.any([waitSignal, requestSignal])
-				: (waitSignal ?? requestSignal)
-		if (isSignalAborted(signal)) {
-			throw new APIUserAbortError({ message: "Request was aborted." })
-		}
-		if (!isPendingReceipt(result)) {
-			throw new CheckfuConfigError({
-				message: `waitForPending cannot wait for a pending ${String(result.type)}.`,
-			})
-		}
-		const receipt = capturePendingReceipt(result)
-		const requestOptions = toEffectRequestOptions(options?.requestOptions)
-		const until = options?.until
-		const effect = Effect.flatMap(CheckfuClient, (client) =>
-			Effect.map(
-				waitForPendingResource(client, receipt, {
-					...(options?.timeout === undefined ? {} : { timeout: options.timeout }),
-					...(options?.initialDelay === undefined ? {} : { initialDelay: options.initialDelay }),
-					...(options?.maxDelay === undefined ? {} : { maxDelay: options.maxDelay }),
-					...(requestOptions === undefined ? {} : { requestOptions }),
-					...(until === undefined
-						? {}
-						: { until: (resource: PendingResolvedResource) => until(toIsoJson(resource)) }),
-				}),
-				toIsoJson,
-			),
-		)
-		const exit = await this.#runtime.runPromiseExit(
-			effect,
-			signal === undefined ? undefined : { signal },
-		)
-		return unwrapPromiseExit(exit, isSignalAborted(signal))
 	}
 
 	close(): Promise<void> {

@@ -1,7 +1,6 @@
 import * as Cause from "effect/Cause"
 import * as DateTime from "effect/DateTime"
 import * as Deferred from "effect/Deferred"
-import type * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Fiber from "effect/Fiber"
@@ -22,7 +21,7 @@ import {
 	isCheckfuError,
 } from "./Errors.ts"
 import type { CheckfuConfigError, CheckfuSdkError } from "./Errors.ts"
-import { attachPendingReadiness, getPendingReadiness, snapshotRequestOptions } from "./Runtime.ts"
+import { snapshotRequestOptions } from "./Runtime.ts"
 import type {
 	PageEnvelope,
 	EffectSdkRuntime,
@@ -43,15 +42,6 @@ export interface PromiseStreamOptions extends SessionEventsStreamOptions {
 }
 
 export type AnyPromiseStreamOptions = AnySessionEventsStreamOptions & {
-	readonly signal?: AbortSignal | undefined
-}
-
-export interface PromiseWaitForPendingOptions<T> {
-	readonly timeout?: Duration.Input | undefined
-	readonly initialDelay?: Duration.Input | undefined
-	readonly maxDelay?: Duration.Input | undefined
-	until?(this: void, resource: T): boolean
-	readonly requestOptions?: PromiseRequestOptions<never> | undefined
 	readonly signal?: AbortSignal | undefined
 }
 
@@ -148,12 +138,7 @@ export const toIsoJson = <T>(value: T): IsoDateTimes<T> => {
 	if (ArrayBuffer.isView(value)) {
 		return bytesAsIsoDateTimes<T>(value)
 	}
-	const converted = asIsoDateTimes<T>(normalizeDatesToJson(value))
-	const readiness = getPendingReadiness(value)
-	if (readiness !== undefined) {
-		attachPendingReadiness(converted, readiness)
-	}
-	return converted
+	return asIsoDateTimes<T>(normalizeDatesToJson(value))
 }
 
 export const isSignalAborted = (signal: AbortSignal | undefined): boolean =>

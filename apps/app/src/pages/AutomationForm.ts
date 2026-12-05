@@ -40,13 +40,7 @@ import type { Text } from "./automation-form-messages.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { signInSearch } from "../return-to.ts"
 import { emptyDraft as emptyResource } from "../session-resources.ts"
-import {
-	Conflict,
-	Message,
-	Receipt,
-	Recovery,
-	WorkspaceChoiceKind,
-} from "./automation-form-messages.ts"
+import { Conflict, Message, Recovery, WorkspaceChoiceKind } from "./automation-form-messages.ts"
 import { workspaceMachine } from "./workspace-machine.ts"
 import { workspaceChoice } from "./WorkspaceSelections.ts"
 import { mountStatus } from "./workspace-mount-status.ts"
@@ -175,7 +169,6 @@ const Model = Schema.Struct({
 	attempt: Schema.NullOr(Attempt),
 	recovery: Recovery,
 	review: Schema.NullOr(Schema.Array(Conflict)),
-	receipt: Schema.NullOr(Receipt),
 	error: Schema.NullOr(Schema.String),
 })
 type Model = typeof Model.Type
@@ -259,19 +252,6 @@ class Save extends Command.Service<Save>()("dashboard/SaveAutomationForm", {
 						scopeChanged: false,
 						missing: false,
 					}),
-			),
-		),
-	)
-}
-class CheckReceipt extends Command.Service<CheckReceipt>()("dashboard/CheckAutomationFormReceipt", {
-	args: { receipt: Receipt, base: Schema.NullOr(Automation) },
-	success: Message,
-	invalidates: () => [CatalogChanged, AutomationChanged],
-}) {
-	static readonly layer = this.toLayer(({ receipt, base }) =>
-		Effect.promise((signal) =>
-			loadActions().then(({ checkAutomationReceipt }) =>
-				checkAutomationReceipt(receipt, base, signal),
 			),
 		),
 	)
@@ -384,7 +364,6 @@ export const AutomationForm = Html.component({
 				attempt: null,
 				recovery: null,
 				review: null,
-				receipt: null,
 				error: null,
 			}
 		},
@@ -392,8 +371,8 @@ export const AutomationForm = Html.component({
 			ChangeText: ($, { field, value }) =>
 				$.evolve({ draft: { ...$.model.draft, [field]: value } }),
 			SetScheduled: ($, { scheduled }) => {
-				const { draft, pending, receipt } = $.model
-				if ($.props.source !== undefined || pending || receipt !== null) {
+				const { draft, pending } = $.model
+				if ($.props.source !== undefined || pending) {
 					return $.model
 				}
 				return $.evolve({
@@ -584,13 +563,9 @@ export const AutomationForm = Html.component({
 				)
 			},
 			DiscardAttempt: ($) =>
-				$.model.pending || $.model.receipt !== null
-					? $.model
-					: $.evolve({ attempt: null, recovery: null, error: null }),
+				$.model.pending ? $.model : $.evolve({ attempt: null, recovery: null, error: null }),
 			Saved: ($, { id }) =>
-				$.evolve({ pending: false, receipt: null, attempt: null, recovery: null }).emit(
-					Events.Saved({ id }),
-				),
+				$.evolve({ pending: false, attempt: null, recovery: null }).emit(Events.Saved({ id })),
 			Review: ($, { latest, draft, conflicts }) =>
 				$.evolve({
 					base: latest,
@@ -601,8 +576,6 @@ export const AutomationForm = Html.component({
 					attempt: null,
 					recovery: null,
 				}),
-			Accepted: ($, { receipt }) =>
-				$.evolve({ pending: false, receipt, attempt: null, recovery: null }),
 			Failed: ($, { message, signedOut, missing, scope, scopeChanged }) => {
 				const previous = $.model.attempt
 				const attempt =
@@ -639,30 +612,13 @@ export const AutomationForm = Html.component({
 							...(environment === undefined ? [] : [reloadEnvironment(environment)]),
 						)
 			},
-			CheckReceipt: ($) => {
-				const { receipt, pending, base } = $.model
-				return receipt === null || pending
-					? $.model
-					: $.evolve({ pending: true, receipt: { ...receipt, signedOut: false } }).run(
-							CheckReceipt.make({ receipt, base }).pipe(Command.afterRefetch("5 seconds")),
-						)
-			},
-			Checked: ($, { id, visible, signedOut, scopeChanged }) => {
-				const receipt = $.model.receipt
-				return visible
-					? $.evolve({ pending: false, receipt: null }).emit(Events.Saved({ id }))
-					: $.evolve({
-							pending: false,
-							receipt: receipt === null ? null : { ...receipt, signedOut, scopeChanged },
-						})
-			},
 			Navigate: ($, { href }) => $.run(Navigate.make({ href })),
 			Cancel: ($) => $.emit(Events.Closed()),
 		},
 		view: (h, model) => {
 			if (model.setup !== null) {
 				return WorkspaceSetup(h, {
-					props: { kind: model.setup, existing: null, optional: true },
+					props: { kind: model.setup, optional: true },
 					onEmit: (event) =>
 						event._tag === "Selected"
 							? Message.CloseSetup({ id: event.choice.id })
@@ -699,10 +655,10 @@ export const AutomationForm = Html.component({
 					(retryPin.id === reviewedAgent.id && retryPin.version === reviewedAgent.version)) &&
 				(sourceRuntime.harness !== reviewedAgent.harness ||
 					sourceRuntime.model !== reviewedAgent.model.id)
-			const blocked = model.pending || model.receipt !== null || model.recovery !== null
+			const blocked = model.pending || model.recovery !== null
 			const creating = model.base === null
 			const pendingCreation = creating && model.attempt !== null && model.attempt.scope !== null
-			const needsSignIn = model.receipt?.signedOut === true || model.recovery === "signed-out"
+			const needsSignIn = model.recovery === "signed-out"
 			const attachmentSignIn = !needsSignIn && model.attachmentRecovery?.phase === "sign-in"
 			const text = (
 				field: Exclude<typeof Text.Type, "message">,
@@ -779,15 +735,11 @@ export const AutomationForm = Html.component({
 				]
 			}
 			const recovery =
-				!pendingCreation &&
-				model.recovery === null &&
-				model.receipt === null &&
-				model.review === null
+				!pendingCreation && model.recovery === null && model.review === null
 					? null
 					: AutomationRecovery(h, {
 							props: {
 								recovery: model.recovery,
-								receipt: model.receipt,
 								review: model.review,
 								creating,
 								pendingCreation,
@@ -1016,7 +968,7 @@ export const AutomationForm = Html.component({
 								h.span
 									.attr("role", "status")
 									.children(
-										model.pending && model.receipt === null
+										model.pending
 											? "Saving…"
 											: !state.canSubmit && h.queries.environment.waiting
 												? "Checking environment…"
@@ -1057,7 +1009,6 @@ export const AutomationForm = Html.component({
 			CheckWorkspaceCredentials.layer,
 			ReloadWorkspaceCredentials.layer,
 			Save.layer,
-			CheckReceipt.layer,
 		]),
 	)
 
@@ -1137,7 +1088,6 @@ function formState(
 	const canSubmit =
 		!model.pending &&
 		model.recovery === null &&
-		model.receipt === null &&
 		!model.uploadBlocked &&
 		(retry !== null || !needsContext || (ready && agentActive && environmentActive))
 	return {

@@ -21,9 +21,11 @@ import {
 	MAX_METADATA_VALUE_LENGTH,
 } from "@checkfu/sdk/Schemas"
 import * as ByteSize from "effect/ByteSize"
+import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as Mac from "effect/crypto/Mac"
 import type * as SecureRandom from "effect/crypto/SecureRandom"
+import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Hex from "effect/encoding/Hex"
 import * as HttpApiMiddleware from "effect/http-api/HttpApiMiddleware"
@@ -57,14 +59,7 @@ import {
 	redactApiErrorEnvelope,
 	statusOf,
 } from "./Api.ts"
-import type {
-	ApiError,
-	ERRORS,
-	ErrorStatus,
-	HandlerError,
-	HandlerErrorStatus,
-	PendingResourceType,
-} from "./Api.ts"
+import type { ApiError, ERRORS, ErrorStatus, HandlerError, HandlerErrorStatus } from "./Api.ts"
 
 export const MAX_REQUEST_BODY_BYTES = 160 * 1024
 const ESCAPED_UNIT_BYTES = 6
@@ -179,44 +174,46 @@ export const handled = <A, E, R>(
 		),
 	)
 
-export interface Pending<T extends PendingResourceType = PendingResourceType> {
-	readonly id: string
-	readonly type: T
-	readonly pending: true
-}
+export type WriteResourceType =
+	| "agent"
+	| "environment"
+	| "session"
+	| "automation"
+	| "artifact"
+	| "artifact_version"
+	| "vault"
+	| "vault_credential"
+	| "webhook"
+	| "memory_store"
+	| "memory"
 
-export const isPending = (value: unknown): value is Pending =>
-	typeof value === "object" && value !== null && "pending" in value
+export const RetryHint = Context.Reference<{ retry: boolean }>("@checkfu/api/RetryHint", {
+	defaultValue: () => ({ retry: false }),
+})
 
-export const orPending =
-	<const T extends PendingResourceType>(id: string, type: T) =>
-	<A, E, R>(read: Effect.Effect<A, E, R>): Effect.Effect<A | Pending<T>, E, R> =>
+export const retryAfterCommit = (message: string) =>
+	Effect.flatMap(RetryHint, (hint) => {
+		hint.retry = true
+		return reject(
+			503,
+			`${message} The write was saved: retry with the same Idempotency-Key, or read it back by id.`,
+		)
+	})
+
+const isViewTimeout = (err: unknown) =>
+	Predicate.isTagged(err, "ConsistencyTimeout") || Predicate.isTagged(err, "WaitTimeout")
+
+export const orCommitted =
+	<B, E2, R2>(committed: Effect.Effect<B, E2, R2>) =>
+	<A, E, R>(read: Effect.Effect<A, E, R>): Effect.Effect<A | B, E | E2, R | R2> =>
 		read.pipe(
 			Effect.catchDefect((defect) =>
-				Effect.as(Effect.logError("Read after commit failed", defect), {
-					id,
-					type,
-					pending: true as const,
-				}),
+				Effect.andThen(Effect.logError("Read after commit failed", defect), committed),
 			),
-			Effect.catchIf(
-				(err) =>
-					Predicate.isTagged(err, "ConsistencyTimeout") || Predicate.isTagged(err, "WaitTimeout"),
-				() => Effect.succeed({ id, type, pending: true as const }),
-			),
+			Effect.catchIf(isViewTimeout, () => committed),
 		)
 
-export const orPendingWithin =
-	<const T extends PendingResourceType, const P extends Readonly<Record<string, string>>>(
-		id: string,
-		type: T,
-		parent: P,
-	) =>
-	<A, E, R>(read: Effect.Effect<A, E, R>) =>
-		read.pipe(
-			orPending(id, type),
-			Effect.map((result) => (isPending(result) ? { ...result, ...parent } : result)),
-		)
+export const recordedAt = (millis: number) => DateTime.makeUnsafe(millis)
 
 export const bestEffortAfterCommit = <A, E, R>(
 	read: Effect.Effect<A, E, R>,
@@ -296,7 +293,7 @@ export const verifyIdempotencyClaim = (
 
 export const createCommandId = (
 	digest: Digest.Digest["Service"],
-	resource: PendingResourceType,
+	resource: WriteResourceType,
 	idempotencyKey: string,
 	payload: unknown,
 ) =>
@@ -319,7 +316,7 @@ export const createIdentity = (
 	digest: Digest.Digest["Service"],
 	random: SecureRandom.SecureRandom["Service"],
 	create: {
-		readonly resource: PendingResourceType
+		readonly resource: WriteResourceType
 		readonly prefix: string
 		readonly key: string | undefined
 		readonly body: unknown
@@ -367,18 +364,15 @@ export const readExisting = <S, E1, R1, E2, R2, E3, R3>(options: {
 		return projected ?? (yield* Effect.die(new Error("A view wait matched no row.")))
 	})
 
-export const archiveAndRead = <const T extends PendingResourceType, Receipt, S, E1, R1, E2, R2>(
+export const archiveAndRead = <Receipt, S, E1, R1, E2, R2, E3, R3>(
 	id: string,
-	type: T,
 	label: string,
 	archive: Effect.Effect<Receipt, E1, R1>,
 	read: (receipt: Receipt) => Effect.Effect<Option.Option<S | null>, E2, R2>,
+	committed: Effect.Effect<S, E3, R3>,
 ) =>
 	Effect.gen(function* () {
-		const result = yield* read(yield* archive).pipe(orPending(id, type))
-		if (isPending(result)) {
-			return result
-		}
+		const result = yield* read(yield* archive).pipe(orCommitted(Effect.asSome(committed)))
 		return yield* present(result, 404, `${label} ${id} not found.`)
 	})
 

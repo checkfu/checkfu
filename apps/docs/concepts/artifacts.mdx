@@ -10,15 +10,13 @@ import Checkfu from "@checkfu/sdk"
 
 const client = new Checkfu()
 
-const artifact = await client.waitForPending(
-	await client.artifacts.create({
-		name: "Status page",
-		files: [
-			{ path: "index.html", content: '<link rel="stylesheet" href="style.css"><h1>All good</h1>' },
-			{ path: "style.css", content: "h1 { font-family: sans-serif; }" },
-		],
-	}),
-)
+const artifact = await client.artifacts.create({
+	name: "Status page",
+	files: [
+		{ path: "index.html", content: '<link rel="stylesheet" href="style.css"><h1>All good</h1>' },
+		{ path: "style.css", content: "h1 { font-family: sans-serif; }" },
+	],
+})
 ```
 
 On create, supply each file inline with `content` or point to an uploaded [File](/concepts/files) with `file_id`.

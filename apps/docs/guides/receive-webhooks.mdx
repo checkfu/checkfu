@@ -214,12 +214,12 @@ createServer(webhookHandler(receive)).listen(3000, "127.0.0.1", () =>
 
 The example logs the latest recorded idle event. A delayed notification can arrive after the Session has moved to another turn. For completion work, track the relevant turn in the Session history and use the Session ID and turn to deduplicate it.
 
-Use the [private registration example](/concepts/webhooks), then load its receipt before starting the receiver. Use an API key for the deployment saved in that receipt.
+Use the [private registration example](/concepts/webhooks), then load its private file before starting the receiver. Use an API key for the deployment saved in that file.
 
 ```sh
-export CHECKFU_WEBHOOK_RECEIPT=".checkfu/webhook-receipt.json"
-export CHECKFU_WEBHOOK_SECRET="$(jq -er .signing_secret "$CHECKFU_WEBHOOK_RECEIPT")"
-export CHECKFU_BASE_URL="$(jq -er .base_url "$CHECKFU_WEBHOOK_RECEIPT")"
+export CHECKFU_WEBHOOK_FILE=".checkfu/webhook.json"
+export CHECKFU_WEBHOOK_SECRET="$(jq -er .signing_secret "$CHECKFU_WEBHOOK_FILE")"
+export CHECKFU_BASE_URL="$(jq -er .base_url "$CHECKFU_WEBHOOK_FILE")"
 export CHECKFU_API_KEY="<key>"
 npx tsx server.ts
 ```
@@ -252,10 +252,10 @@ const event = await unwrapWebhookEvent(body, request.headers, {
 
 Checkfu delivers only to public HTTPS URLs and skips outbound delivery under `bun run dev`. Use a deployed stage and a tunnel such as `cloudflared tunnel --url http://127.0.0.1:3000`. Set `CHECKFU_WEBHOOK_URL` to the public HTTPS tunnel URL with `/checkfu` appended when you register the webhook.
 
-Once the receiver is running with its signing secret, test the webhook ID from the same receipt:
+Once the receiver is running with its signing secret, test the webhook ID from the same file:
 
 ```sh
-WEBHOOK_ID="$(jq -er .id "$CHECKFU_WEBHOOK_RECEIPT")"
+WEBHOOK_ID="$(jq -er .id "$CHECKFU_WEBHOOK_FILE")"
 checkfu webhooks test --webhook-id "$WEBHOOK_ID"
 checkfu webhooks:deliveries list --webhook-id "$WEBHOOK_ID"
 ```

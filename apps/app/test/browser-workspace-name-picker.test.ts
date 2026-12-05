@@ -24,10 +24,8 @@ it.skipIf(!required && !chrome)(
 					fetch: apiFetch,
 				})
 				const model = "gpt-4o-mini"
-				const createAgent = async (name: string) =>
-					owner.waitForPending(await owner.agents.create({ name, model }))
-				const createEnvironment = async (name: string) =>
-					owner.waitForPending(await owner.environments.create({ name }))
+				const createAgent = async (name: string) => await owner.agents.create({ name, model })
+				const createEnvironment = async (name: string) => await owner.environments.create({ name })
 				const agent = yield* Effect.promise(() => createAgent("Reading list guide"))
 				const environment = yield* Effect.promise(() => createEnvironment("Reading room %_!"))
 				const alternate = yield* Effect.promise(() => createEnvironment("Map room %_!"))
@@ -173,12 +171,10 @@ it.skipIf(!required && !chrome)(
 									agent: { id: agent.id, version: 1 },
 									environment_id: environment.id,
 								})
-								const v2 = await owner.waitForPending(
-									await owner.agents.update(agent.id, {
-										version: 1,
-										name: "Revised reading guide",
-									}),
-								)
+								const v2 = await owner.agents.update(agent.id, {
+									version: 1,
+									name: "Revised reading guide",
+								})
 								expect(v2.version).toBe(2)
 
 								await send("Page.navigate", {

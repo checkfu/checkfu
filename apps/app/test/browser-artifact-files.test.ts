@@ -34,15 +34,13 @@ it.skipIf(!required && !chrome)(
 						const instructions =
 							"---\nname: reading-review\ndescription: Review a reading list.\n---\n\nPreserve the reading order.\n"
 						const replacement = instructions.replace("Preserve", "Discuss")
-						const artifact = await owner.waitForPending(
-							await owner.artifacts.create({
-								name: "Reading review",
-								files: [
-									{ path: "SKILL.md", content: instructions },
-									{ path: "notes.txt", content: notes, content_type: "text/markdown" },
-								],
-							}),
-						)
+						const artifact = await owner.artifacts.create({
+							name: "Reading review",
+							files: [
+								{ path: "SKILL.md", content: instructions },
+								{ path: "notes.txt", content: notes, content_type: "text/markdown" },
+							],
+						})
 						const upload = async (filename: string, content: string) => {
 							const body = new TextEncoder().encode(content)
 							const uploaded = await apiFetch(
@@ -140,15 +138,13 @@ it.skipIf(!required && !chrome)(
 								await choose(skill.id)
 								await click("Replace in draft")
 								const kept = await read(1, "SKILL.md")
-								await owner.waitForPending(
-									await owner.artifacts.versions.create(artifact.id, {
-										version: 1,
-										files: [
-											{ path: "SKILL.md", sha256: kept.sha256, content_type: kept.content_type },
-											{ path: "notes.txt", content: newerNotes, content_type: "text/markdown" },
-										],
-									}),
-								)
+								await owner.artifacts.versions.create(artifact.id, {
+									version: 1,
+									files: [
+										{ path: "SKILL.md", sha256: kept.sha256, content_type: kept.content_type },
+										{ path: "notes.txt", content: newerNotes, content_type: "text/markdown" },
+									],
+								})
 								await click("Save v2")
 								await shows("Another version was saved")
 								await shows("Replacement")
@@ -214,18 +210,14 @@ it.skipIf(!required && !chrome)(
 						fetch: apiFetch,
 					})
 					try {
-						const artifact = await owner.waitForPending(
-							await owner.artifacts.create({
-								name: "Reading group notes",
-								files: [{ path: "notes.txt", content: "The original reading list." }],
-							}),
-						)
-						await owner.waitForPending(
-							await owner.artifacts.versions.create(artifact.id, {
-								version: 1,
-								files: [{ path: "notes.txt", content: "The revised reading list." }],
-							}),
-						)
+						const artifact = await owner.artifacts.create({
+							name: "Reading group notes",
+							files: [{ path: "notes.txt", content: "The original reading list." }],
+						})
+						await owner.artifacts.versions.create(artifact.id, {
+							version: 1,
+							files: [{ path: "notes.txt", content: "The revised reading list." }],
+						})
 						const document = await owner.artifacts.data.put(artifact.id, "notes", "count", {
 							data: { books: 2 },
 						})
@@ -1443,12 +1435,10 @@ it.skipIf(!required && !chrome)(
 								await readPreview(last)
 								expect(await location()).toEqual({ path, version: "2", file: filename })
 								const revised = "Published summary\nTotal: 46\n"
-								await owner.waitForPending(
-									await owner.artifacts.versions.create(artifact.id, {
-										version: 2,
-										files: [{ path: filename, content: revised }],
-									}),
-								)
+								await owner.artifacts.versions.create(artifact.id, {
+									version: 2,
+									files: [{ path: filename, content: revised }],
+								})
 								await send("Page.reload")
 								await until(
 									async () => (await versionLinks()).includes("Follow latest (v3)"),

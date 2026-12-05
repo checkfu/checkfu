@@ -11,19 +11,16 @@ import { routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
-import { ReceiptNotice, styles } from "../effect-ui/VaultControls.ts"
+import { styles } from "../effect-ui/VaultControls.ts"
 import { VaultCredentialActions } from "../effect-ui/VaultCredentialActions.ts"
 import { VaultCredentialForm } from "../effect-ui/VaultCredentialForm.ts"
 import {
-	Checked,
-	CheckVaultReceipt,
 	credentialErasing,
 	Custody,
 	GetVault,
 	ListVaultCredentials,
 	Outcome,
 	owedBy,
-	Receipt,
 	RefreshVault,
 	Vault,
 	WriteVault,
@@ -64,8 +61,6 @@ const Message = UiSchema.TaggedEnum({
 	CancelDelete: {},
 	Delete: {},
 	Written: { result: Outcome },
-	Check: {},
-	Checked: { result: Checked },
 })
 type Message = typeof Message.Type
 
@@ -191,7 +186,6 @@ export const VaultDetail = Html.component({
 		watch: Schema.NullOr(Watch),
 		before: Schema.String,
 		pending: Schema.NullOr(Pending),
-		receipt: Schema.NullOr(Receipt),
 		confirming: Schema.Boolean,
 		removed: Schema.NullOr(Vault),
 		error: Schema.NullOr(Schema.String),
@@ -219,7 +213,6 @@ export const VaultDetail = Html.component({
 			watch: null,
 			before: "",
 			pending: null,
-			receipt: null,
 			confirming: false,
 			removed: null,
 			error: null,
@@ -243,7 +236,7 @@ export const VaultDetail = Html.component({
 		update: ($, message) => {
 			const vault = valueOf($.queries.vault)
 			const { vaultId, connector, server } = $.props
-			const { watch, before, pending, receipt, confirming, removed } = $.model
+			const { watch, before, pending, confirming, removed } = $.model
 			const refresh = RefreshVault.make({ vaultId })
 			const write = (action: typeof Pending.Type) =>
 				WriteVault.make({ vaultId, action: { _tag: action } }).pipe(
@@ -293,31 +286,29 @@ export const VaultDetail = Html.component({
 				case "CloseInspection":
 					return $.evolve({ inspection: null })
 				case "Archive":
-					return vault === undefined ||
-						vault.archived_at !== null ||
-						pending !== null ||
-						receipt !== null
+					return vault === undefined || vault.archived_at !== null || pending !== null
 						? $.model
 						: $.evolve({ pending: "ArchiveVault", error: null, before: vault.updated_at }).run(
 								write("ArchiveVault"),
 							)
 				case "AskDelete":
-					return pending === null && receipt === null ? $.evolve({ confirming: true }) : $.model
+					return pending === null ? $.evolve({ confirming: true }) : $.model
 				case "CancelDelete":
-					return pending !== null || receipt !== null || !confirming
+					return pending !== null || !confirming
 						? $.model
 						: $.evolve({ confirming: false }).run(
 								HtmlCommand.focus(DeleteTrigger, () => Component.noop),
 							)
 				case "Delete":
-					return vault === undefined || !confirming || pending !== null || receipt !== null
+					return vault === undefined || !confirming || pending !== null
 						? $.model
 						: $.evolve({ pending: "DeleteVault", error: null }).run(write("DeleteVault"))
 				case "Written": {
 					const { result } = message
 					switch (result._tag) {
 						case "DeletedVault":
-							return result.erasing && vault !== undefined
+							return vault !== undefined &&
+								vault.custody.storing + vault.custody.held + vault.custody.erasing > 0
 								? $.evolve({ removed: vault, pending: null })
 								: $.run(Navigate.make({ href: "/vaults" }))
 						case "Completed":
@@ -325,8 +316,6 @@ export const VaultDetail = Html.component({
 								pending: null,
 								watch: result.custody === "erasing" ? withErasure(watch, before, 0) : watch,
 							}).run(refresh)
-						case "Waiting":
-							return $.evolve({ receipt: result.receipt, pending: null })
 						case "Failed":
 							return $.evolve({
 								pending: null,
@@ -336,27 +325,9 @@ export const VaultDetail = Html.component({
 							return $.model
 					}
 				}
-				case "Check":
-					return receipt === null
-						? $.model
-						: $.run(
-								CheckVaultReceipt.make({ vaultId, receipt }).pipe(
-									Command.map((result) => Message.Checked({ result })),
-								),
-							)
-				case "Checked":
-					if (receipt === null) {
-						return $.model
-					}
-					return message.result._tag === "ReceiptWaiting"
-						? $.evolve({ receipt: { ...receipt, signedOut: message.result.signedOut } })
-						: $.evolve({
-								receipt: null,
-								watch: message.result.custody === "erasing" ? withErasure(watch, before, 0) : watch,
-							}).run(refresh)
 			}
 		},
-		view: (h, { pending, receipt, confirming, watch, removed, error, inspection }) => {
+		view: (h, { pending, confirming, watch, removed, error, inspection }) => {
 			const vault = removed ?? valueOf(h.queries.vault)
 			const readError = errorOf(h.queries.vault)
 			const listed = valueOf(h.queries.credentials)
@@ -399,7 +370,7 @@ export const VaultDetail = Html.component({
 						)
 					: undefined
 			const connector = mcpConnector(h.props.connector)
-			const blocked = pending !== null || receipt !== null
+			const blocked = pending !== null
 			const owed = outstanding(vault, watch)
 			const refresh = Message.Refresh()
 			const setupProps = {
@@ -408,9 +379,6 @@ export const VaultDetail = Html.component({
 				...(h.props.server === undefined ? {} : { initialServer: h.props.server }),
 			}
 			return h.div.attrs(sx(styles.root)).children(
-				receipt === null
-					? null
-					: ReceiptNotice(h, receipt, h.isRunning(CheckVaultReceipt), Message.Check()),
 				PageHeader(h, {
 					title: vault.display_name,
 					id: vault.id,
@@ -619,6 +587,5 @@ export const VaultDetail = Html.component({
 			ListVaultCredentials.layer,
 			RefreshVault.layer,
 			WriteVault.layer,
-			CheckVaultReceipt.layer,
 		]),
 	)

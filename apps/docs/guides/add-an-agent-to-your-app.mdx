@@ -216,12 +216,10 @@ createServer(async (req, res) => {
 		if (resource !== "sessions") {
 			res.writeHead(404).end()
 		} else if (req.method === "POST" && !sessionId) {
-			const session = await client.waitForPending(
-				await client.sessions.create({
-					agent: process.env.AGENT_ID!,
-					environment_id: process.env.ENVIRONMENT_ID!,
-				}),
-			)
+			const session = await client.sessions.create({
+				agent: process.env.AGENT_ID!,
+				environment_id: process.env.ENVIRONMENT_ID!,
+			})
 			ownSession(session.id)
 			res.end(JSON.stringify({ id: session.id }))
 		} else if (req.method === "GET" && sessionId && action === "events") {

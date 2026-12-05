@@ -16,7 +16,6 @@ const url = "https://hooks.example.com/checkfu"
 const key = "stable-key"
 const confidential = "whsec_fixture_secret"
 const id = "whe_test"
-const receipt = { id, type: "webhook", pending: true, signing_secret: confidential }
 const current = { id, type: "webhook", secret_revision: 1 }
 const deployment = (baseUrl: string, signingSecret: string) => {
 	const requests: string[] = []
@@ -26,7 +25,7 @@ const deployment = (baseUrl: string, signingSecret: string) => {
 			baseUrl,
 			webhooks: {
 				create: async () => { requests.push("create"); return { ...current, signing_secret: signingSecret } },
-				list: async () => { requests.push("list"); return { data: [current], next_page: null } },
+				retrieve: async () => { requests.push("retrieve"); return current },
 			},
 		},
 	}
@@ -42,60 +41,49 @@ await assert.rejects(register(second.client, url, key, firstPath), /different Ch
 assert.deepEqual(second.requests, [])
 assert.equal(await readFile(firstPath, "utf8"), savedFirst)
 await register(second.client, url, key, secondPath)
-assert.deepEqual(first.requests, ["create", "list"])
-assert.deepEqual(second.requests, ["create", "list"])
+assert.deepEqual(first.requests, ["create"])
+assert.deepEqual(second.requests, ["create"])
 assert.equal(JSON.parse(await readFile(secondPath, "utf8")).signing_secret, "whsec_other_deployment_fixture")
 const noIdentity = "private/unbound.json"
 const { base_url, ...withoutIdentity } = JSON.parse(savedFirst)
 await writeFile(noIdentity, JSON.stringify(withoutIdentity), { mode: 0o600 })
 await assert.rejects(register(first.client, url, key, noIdentity), /Verify its origin/)
-assert.deepEqual(first.requests, ["create", "list"])
+assert.deepEqual(first.requests, ["create"])
 assert.equal(await readFile(noIdentity, "utf8"), JSON.stringify(withoutIdentity))
 
-const fixture = async (scenario: "ready" | "pending" | "rotated") => {
+const fixture = async (scenario: "ready" | "rotated") => {
 	const path = "private/" + scenario + ".json"
 	let creates = 0
 	let reads = 0
-	let unavailable = scenario === "pending"
 	const client = {
 		baseUrl: "https://one.checkfu.example",
 		webhooks: {
 			create: async (_body, options) => {
 				creates += 1
 				assert.equal(options.idempotencyKey, key)
-				return scenario === "ready" ? { ...current, signing_secret: confidential } : receipt
+				return { ...current, signing_secret: confidential }
 			},
-			list: async (query) => {
+			retrieve: async (webhookId) => {
 				reads += 1
-				assert.deepEqual(query, { id, limit: 1 })
-				assert.equal(JSON.parse(await readFile(path, "utf8")).signing_secret, confidential)
-				if (process.platform !== "win32") assert.equal((await stat(path)).mode & 0o777, 0o600)
-				if (unavailable) return { data: [], next_page: null }
-				return { data: [scenario === "rotated" ? { ...current, secret_revision: 2 } : current], next_page: null }
+				assert.equal(webhookId, id)
+				return scenario === "rotated" ? { ...current, secret_revision: 2 } : current
 			},
 		},
 	}
 
-	assert.match((await register(client, url, key, path)).next, {
-		ready: /Configure/,
-		pending: /check visibility/,
-		rotated: /revision has moved/,
-	}[scenario])
+	assert.match((await register(client, url, key, path)).next, /Secret saved/)
 	assert.deepEqual(JSON.parse(await readFile(path, "utf8")), { id, base_url: client.baseUrl, key, url, secret_revision: 1, signing_secret: confidential })
+	if (process.platform !== "win32") assert.equal((await stat(path)).mode & 0o777, 0o600)
 	assert.equal(creates, 1)
-	assert.equal(reads, 1)
+	assert.equal(reads, 0)
 	const rechecked = await register(client, url, key, path)
 	assert.equal(rechecked.id, id)
-	if (scenario === "pending") {
-		assert.match(rechecked.next, /check visibility/)
-		unavailable = false
-		assert.match((await register(client, url, key, path)).next, /Configure/)
-	}
+	assert.match(rechecked.next, { ready: /Already registered/, rotated: /revision has moved/ }[scenario])
 	await assert.rejects(register(client, url, "other", path), /another registration/)
 	assert.equal(creates, 1)
-	assert.equal(reads, scenario === "pending" ? 3 : 2)
+	assert.equal(reads, 1)
 }
-for (const scenario of ["ready", "pending", "rotated"] as const) await fixture(scenario)
+for (const scenario of ["ready", "rotated"] as const) await fixture(scenario)
 const path = "private/already-written.json"
 await mkdir(dirname(path), { recursive: true })
 await assert.rejects(register({
@@ -103,14 +91,14 @@ await assert.rejects(register({
 	webhooks: {
 		create: async () => {
 			await writeFile(path, "other owner's file", { flag: "wx" })
-			return receipt
+			return { ...current, signing_secret: confidential }
 		},
 	},
-}, url, key, path), /Could not save the receipt for whe_test/)
+}, url, key, path), /Could not save the signing secret for whe_test/)
 assert.equal(await readFile(path, "utf8"), "other owner's file")
 `
 
-it("saves signing material from the published example before reading registration status", () => {
+it("saves signing material from the published example and checks the signing revision on rerun", () => {
 	const guide = read("concepts/webhooks.mdx")
 	const source = guide.split("```ts registration.ts\n")[1]?.split("\n```")[0]
 	expect(source).toBeTypeOf("string")

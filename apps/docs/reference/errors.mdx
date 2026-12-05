@@ -33,7 +33,7 @@ For provider deliveries at `POST /v1/incoming/{binding_id}`, the endpoint return
 | `500`  | `internal_error`         | Unexpected failure                                                                    | Yes                  |
 | `503`  | `service_unavailable`    | Timed out, dependency not ready, or no `CHECKFU_API_KEY`                              | Yes                  |
 
-A `202` is not an error; it is a [pending receipt](/reference/http-api#pending-receipts) (or background Vault/Credential erasure).
+A `503` with the header `x-should-retry: true` means the write was saved but the server could not read it back. Retry the same request, with the same `Idempotency-Key` if it had one, to get the resource. The SDK does this for you.
 
 ## Error codes
 
@@ -74,7 +74,7 @@ Retry `429`, `500`, `503`, and network errors with backoff. Retry a write only w
 | `ServiceUnavailableError`    | `503`                                                                 | Yes                   |
 | `UnexpectedStatusError`      | Any other status                                                      | Only `408`            |
 | `APIConnectionError`         | Network failure, or a response that failed to decode                  | Network failures only |
-| `APIConnectionTimeoutError`  | Request, stream, or `waitForPending` timed out                        | Yes                   |
+| `APIConnectionTimeoutError`  | Request or stream timed out                                           | Yes                   |
 | `APIUserAbortError`          | You aborted                                                           | No                    |
 | `PaginationCursorCycleError` | Automatic pagination tried to follow a cursor it already used         | No                    |
 | `CheckfuConfigError`         | Bad client options, such as a missing API key or invalid option usage | No                    |

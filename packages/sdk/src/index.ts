@@ -29,7 +29,6 @@ export type {
 	JsonSessionStreamEvent,
 	PromiseRequestOptions,
 	PromiseStreamOptions,
-	PromiseWaitForPendingOptions,
 	PromiseWithResponse,
 } from "./Checkfu.ts"
 export {

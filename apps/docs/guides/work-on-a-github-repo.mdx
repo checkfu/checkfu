@@ -12,31 +12,29 @@ import Checkfu from "@checkfu/sdk"
 
 const client = new Checkfu()
 
-const session = await client.waitForPending(
-	await client.sessions.create({
-		agent: process.env.AGENT_ID!,
-		environment_id: process.env.ENVIRONMENT_ID!,
-		resources: [
-			{
-				type: "github_repository",
-				url: "https://github.com/acme/api",
-				authorization_token: process.env.GITHUB_TOKEN!,
-				checkout: { type: "branch", name: "main" },
-			},
-		],
-		initial_events: [
-			{
-				type: "user.message",
-				content: [
-					{
-						type: "text",
-						text: "Fix the failing test in /workspace/api on a branch named fix/flaky-test, then commit and push it.",
-					},
-				],
-			},
-		],
-	}),
-)
+const session = await client.sessions.create({
+	agent: process.env.AGENT_ID!,
+	environment_id: process.env.ENVIRONMENT_ID!,
+	resources: [
+		{
+			type: "github_repository",
+			url: "https://github.com/acme/api",
+			authorization_token: process.env.GITHUB_TOKEN!,
+			checkout: { type: "branch", name: "main" },
+		},
+	],
+	initial_events: [
+		{
+			type: "user.message",
+			content: [
+				{
+					type: "text",
+					text: "Fix the failing test in /workspace/api on a branch named fix/flaky-test, then commit and push it.",
+				},
+			],
+		},
+	],
+})
 
 for await (const event of await client.sessions.events.stream(session.id)) {
 	if (event.type === "agent.message") console.log(event.content.map((block) => block.text).join(""))

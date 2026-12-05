@@ -42,9 +42,7 @@ const client = new Checkfu({
 });
 
 try {
-  const session = await client.waitForPending(
-    await client.sessions.create(${json.replaceAll("\n", "\n    ")}),
-  );
+  const session = await client.sessions.create(${json.replaceAll("\n", "\n  ")});
   console.log(session.id);
 } finally {
   await client.close();

@@ -8,14 +8,7 @@ import { Command, Component, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
-import {
-	ApiError,
-	checkfu,
-	errorMessage,
-	isAcceptedReceipt,
-	isSignedOut,
-	newIdempotencyKey,
-} from "../api.ts"
+import { ApiError, errorMessage, isSignedOut, newIdempotencyKey } from "../api.ts"
 import {
 	AgentCredentials,
 	ListModels,
@@ -69,7 +62,6 @@ const ModelCredential = Schema.NullOr(ProviderCredentialId)
 const Name = Html.ref("SessionResourceSetup.name", "input")
 const ModelId = Html.ref("SessionResourceSetup.model", "input")
 const CreateTrigger = Html.ref("SessionResourceSetup.create", "button")
-const CheckTrigger = Html.ref("SessionResourceSetup.check", "button")
 const SignIn = Component.lazy("SessionSetupSignIn", () =>
 	import("./SignIn.ts").then(({ SignIn }) => SignIn),
 )
@@ -94,12 +86,8 @@ const Message = UiSchema.TaggedEnum({
 	Create: {},
 	Cancel: {},
 	Saved: { choice: SetupChoice },
-	Accepted: { id: Schema.String, signedOut: Schema.Boolean },
 	Failed: { error: Schema.String, refused: Schema.Boolean, signedOut: Schema.Boolean },
 	Authenticated: {},
-	Check: {},
-	Checked: { visible: Schema.NullOr(SetupChoice), signedOut: Schema.Boolean },
-	UseExisting: {},
 })
 const Events = UiSchema.TaggedEnum({
 	Started: { kind: Kind },
@@ -148,32 +136,11 @@ class CreateChoice extends Command.Service<CreateChoice>()("dashboard/SessionCre
 						: await environmentWrites.create({ name }, key)
 				return Message.Saved({ choice: setupChoiceOf(choice) })
 			} catch (error) {
-				return isAcceptedReceipt(error)
-					? Message.Accepted({ id: error.id, signedOut: isSignedOut(error.cause) })
-					: Message.Failed({
-							error: errorMessage(error),
-							refused: refused(error),
-							signedOut: isSignedOut(error),
-						})
-			}
-		}),
-	)
-}
-
-class CheckChoice extends Command.Service<CheckChoice>()("dashboard/SessionCheckChoice", {
-	args: { kind: Kind, id: Schema.String },
-	success: Message,
-}) {
-	static readonly layer = this.toLayer(({ kind, id }) =>
-		Effect.promise(async () => {
-			try {
-				const visible =
-					kind === "agent"
-						? await checkfu.agents.retrieve(id)
-						: await checkfu.environments.retrieve(id)
-				return Message.Checked({ visible: setupChoiceOf(visible), signedOut: false })
-			} catch (error) {
-				return Message.Checked({ visible: null, signedOut: isSignedOut(error) })
+				return Message.Failed({
+					error: errorMessage(error),
+					refused: refused(error),
+					signedOut: isSignedOut(error),
+				})
 			}
 		}),
 	)
@@ -183,7 +150,6 @@ export const SessionResourceSetup = Html.component({
 	name: "SessionResourceSetup",
 	props: Schema.Struct({
 		kind: Kind,
-		existing: Schema.NullOr(SetupChoice),
 		optional: Schema.Boolean,
 	}),
 	model: Schema.Struct({
@@ -195,7 +161,6 @@ export const SessionResourceSetup = Html.component({
 		modelSearch: Schema.String,
 		pending: Schema.Boolean,
 		submission: Schema.NullOr(Submission),
-		receipt: Schema.NullOr(Schema.String),
 		error: Schema.NullOr(Schema.String),
 		signInRequired: Schema.Boolean,
 		addingCredential: Schema.Boolean,
@@ -228,7 +193,6 @@ export const SessionResourceSetup = Html.component({
 				modelSearch: "",
 				pending: false,
 				submission: null,
-				receipt: null,
 				error: null,
 				signInRequired: false,
 				addingCredential: false,
@@ -264,17 +228,17 @@ export const SessionResourceSetup = Html.component({
 				),
 			CredentialCanceled: ($) => $.evolve({ addingCredential: false }).run(focusProviderKey()),
 			Cancel: ($) => {
-				const { pending, receipt, submission } = $.model
-				return pending || receipt !== null || submission?.outcomeUnknown === true
+				const { pending, submission } = $.model
+				return pending || submission?.outcomeUnknown === true
 					? $.model
 					: $.emit(Events.Cancelled({ kind: $.props.kind }))
 			},
 			Create: ($) => {
 				const { kind } = $.props
-				const { credential, pending, receipt, submission } = $.model
+				const { credential, pending, submission } = $.model
 				const name = $.model.name.trim()
 				const model = $.model.model.trim()
-				if (pending || receipt !== null || name === "" || (kind === "agent" && model === "")) {
+				if (pending || name === "" || (kind === "agent" && model === "")) {
 					return $.model
 				}
 				const instructions = $.model.instructions.trim() === "" ? null : $.model.instructions
@@ -288,11 +252,9 @@ export const SessionResourceSetup = Html.component({
 					.run(CreateChoice.make({ kind, name, model, credential, instructions, key: attempt.key }))
 			},
 			Saved: ($, { choice }) =>
-				$.evolve({ pending: false, receipt: null, submission: null }).emit(
+				$.evolve({ pending: false, submission: null }).emit(
 					Events.Selected({ kind: $.props.kind, choice }),
 				),
-			Accepted: ($, { id, signedOut }) =>
-				$.evolve({ pending: false, receipt: id, signInRequired: signedOut }),
 			Failed: ($, { error, refused, signedOut }) => {
 				if (signedOut) {
 					return $.evolve({ pending: false, signInRequired: true })
@@ -307,27 +269,8 @@ export const SessionResourceSetup = Html.component({
 			},
 			Authenticated: ($) =>
 				$.evolve({ signInRequired: false }).run(
-					HtmlCommand.focus(
-						$.model.receipt === null ? CreateTrigger : CheckTrigger,
-						() => Component.noop,
-					),
+					HtmlCommand.focus(CreateTrigger, () => Component.noop),
 				),
-			Check: ($) =>
-				$.model.receipt === null || $.model.pending
-					? $.model
-					: $.evolve({ pending: true }).run(
-							CheckChoice.make({ kind: $.props.kind, id: $.model.receipt }),
-						),
-			Checked: ($, { visible, signedOut }) =>
-				visible !== null
-					? $.evolve({ pending: false, receipt: null, submission: null }).emit(
-							Events.Selected({ kind: $.props.kind, choice: visible }),
-						)
-					: $.evolve({ pending: false, signInRequired: signedOut }),
-			UseExisting: ($) =>
-				$.props.existing === null
-					? $.model
-					: $.emit(Events.Selected({ kind: $.props.kind, choice: $.props.existing })),
 		},
 		view: (
 			h,
@@ -339,7 +282,6 @@ export const SessionResourceSetup = Html.component({
 				finding,
 				pending,
 				submission,
-				receipt,
 				error,
 				signInRequired,
 				addingCredential,
@@ -351,10 +293,7 @@ export const SessionResourceSetup = Html.component({
 					props: {
 						embedded: true,
 						idPrefix: `session-setup-${kind}-sign-in`,
-						description:
-							receipt === null
-								? "Your draft is still here. Sign in again to continue setup."
-								: `Your ${kind} was accepted. Sign in again to check whether it is ready.`,
+						description: "Your draft is still here. Sign in again to continue setup.",
 					},
 					onEmit: { Authenticated: () => Message.Authenticated() },
 					fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
@@ -366,7 +305,7 @@ export const SessionResourceSetup = Html.component({
 				)
 			}
 			const agent = kind === "agent"
-			const blocked = pending || receipt !== null
+			const blocked = pending
 			const unresolved = submission?.outcomeUnknown === true && !blocked
 			const suggestions = valueOf(h.queries.models)
 			const modelsFailed = errorOf(h.queries.models) !== undefined
@@ -407,25 +346,6 @@ export const SessionResourceSetup = Html.component({
 				.on("submit", Message.Create())
 				.children(
 					h.h2.attrs(sx(ui.label)).children(optional ? `New ${kind}` : `Create your first ${kind}`),
-					receipt === null
-						? null
-						: Callout(h, "info", [
-								h.p
-									.attr("role", "status")
-									.children(`Change accepted for ${receipt}. It is not visible yet.`),
-								h.div.attrs(sx(styles.row)).children(
-									Button(h, { size: "sm", variant: "outline" })
-										.ref(CheckTrigger)
-										.disabled(pending)
-										.on("click", Message.Check())
-										.children(pending ? "Checking…" : "Check change"),
-								),
-							]),
-					receipt === null || h.props.existing === null
-						? null
-						: Button(h, { variant: "outline" })
-								.on("click", Message.UseExisting())
-								.children(`Use another ${h.props.kind}`),
 					h.fieldset
 						.attrs(sx(styles.fields))
 						.disabled(blocked || unresolved)
@@ -531,7 +451,6 @@ export const SessionResourceSetup = Html.component({
 	.pipe(
 		Component.provide([
 			CreateChoice.layer,
-			CheckChoice.layer,
 			AgentCredentials.layer,
 			ListModels.layer,
 			RefreshModelKeys.layer,

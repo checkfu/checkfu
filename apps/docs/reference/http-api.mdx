@@ -89,17 +89,13 @@ Send `Idempotency-Key` (1 to 128 characters, no leading or trailing whitespace) 
 
 Use the same key to recover a manual Automation Run after an uncertain response. Each unkeyed call can start a new run. Session events can also carry their own `id`.
 
-Receipts are retained indefinitely, with a few lifecycle exceptions: retrying after deleting an Artifact or Vault returns `404` (and `409` for a deleted File), retrying a Webhook create or secret rotation after a subsequent rotation returns `409`, and Artifact data collection idempotency keys are cleared if the document is deleted (or return its current contents if updated via `PUT`).
+Idempotency keys are retained indefinitely, with a few lifecycle exceptions: retrying after deleting an Artifact or Vault returns `404` (and `409` for a deleted File), retrying a Webhook create or secret rotation after a subsequent rotation returns `409`, and Artifact data collection idempotency keys are cleared if the document is deleted (or return its current contents if updated via `PUT`).
 
-## Pending receipts
+## Write responses
 
-```json
-{ "id": "agent_...", "type": "agent", "pending": true }
-```
+Creates, updates and archives return the saved resource: `201` for a create, `200` otherwise. If the server saved a write but could not read it back, it answers `503` with `x-should-retry: true`. Retry the same request, with the same `Idempotency-Key` if it had one, to get the resource. The SDK retries these for you and sends a key on creates automatically.
 
-A `202` with this body means the write succeeded, but the read view hasn't caught up yet. Poll by `id` for the state the operation requested. For a create, look for the resource to appear. For an archive, wait for `archived_at` to be set. Agent update receipts carry a target `version`, and Automation update receipts carry a target `revision`. For a receipt copied from HTTP or restored from JSON, pass an operation-specific `until` predicate that checks the target or desired state. Receipts for nested resources include the parent field you need for polling: `version` (`artifact_version`), `vault_id` (`vault_credential`), and `memory_store_id` (`memory`). A pending `webhook` receipt includes `signing_secret`. An authenticated retry with the original create key and body can recover that secret while the Webhook exists and the secret has not been rotated. Ordinary Webhook reads omit the secret.
-
-Deleting a Vault or Credential can also return `202` (`"secrets": "erasing"` or `"custody": "erasing"`) while secret erasure finishes in the background.
+Lists are eventually consistent. A resource you just wrote can take a moment to appear in a list.
 
 ## Archive and delete
 

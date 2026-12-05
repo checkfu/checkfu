@@ -27,15 +27,13 @@ it.skipIf(!required && !chrome)(
 						const guide = "Bring the reading list to the meeting."
 						const appendix = "Next month's books are in the appendix."
 						const destination = "reports/appendix.txt"
-						const artifact = await owner.waitForPending(
-							await owner.artifacts.create({
-								name: "Reading group",
-								files: [
-									{ path: "notes.txt", content: "Meet on Thursday." },
-									{ path: "guide.txt", content: guide },
-								],
-							}),
-						)
+						const artifact = await owner.artifacts.create({
+							name: "Reading group",
+							files: [
+								{ path: "notes.txt", content: "Meet on Thursday." },
+								{ path: "guide.txt", content: guide },
+							],
+						})
 						const bytes = new TextEncoder().encode(appendix)
 						const upload = await apiFetch("https://api.test/v1/files?filename=appendix.txt", {
 							method: "POST",

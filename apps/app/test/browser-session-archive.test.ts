@@ -18,13 +18,11 @@ it.skipIf(!required && !chrome)(
 		try {
 			const client = new Checkfu({ baseUrl: fixture.baseUrl, apiKey: TEST_API_KEY })
 			const name = "Reading list review"
-			const session = await client.waitForPending(
-				await client.sessions.create({
-					agent: fixture.agentId,
-					environment_id: fixture.environmentId,
-					title: name,
-				}),
-			)
+			const session = await client.sessions.create({
+				agent: fixture.agentId,
+				environment_id: fixture.environmentId,
+				title: name,
+			})
 			const path = `/sessions/${session.id}`
 			const message = (text: string) =>
 				client.sessions.events.send(session.id, {

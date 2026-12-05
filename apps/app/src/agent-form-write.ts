@@ -1,5 +1,5 @@
 import { normalizeAgentCreateBody } from "@checkfu/sdk/AgentInput"
-import { ApiError, errorMessage, isAcceptedReceipt, isSignedOut, newIdempotencyKey } from "./api.ts"
+import { ApiError, errorMessage, isSignedOut, newIdempotencyKey } from "./api.ts"
 import { bodyOf, changesFrom, changesFromSource } from "./agent-draft-write.ts"
 import { loadAgentSource } from "./agent-source.ts"
 import {
@@ -8,7 +8,7 @@ import {
 	scopedDashboardClient,
 } from "./dashboard-write-scope.ts"
 import type { Agent, Draft } from "./effect-ui/AgentData.ts"
-import type { AgentReceiptCheck, AgentWriteResult } from "./pages/AgentForm.ts"
+import type { AgentWriteResult } from "./pages/AgentForm.ts"
 import { agentWritesFor } from "./resource-writes-api.ts"
 
 export async function writeAgent(
@@ -49,13 +49,6 @@ export async function writeAgent(
 		await agentWrites.update(base.id, { version: base.version, ...changes })
 		return { _tag: "Saved", id: base.id, version: base.version + 1 }
 	} catch (error) {
-		if (scope !== null && isAcceptedReceipt(error)) {
-			return {
-				_tag: "Accepted",
-				receipt: { id: error.id, previous: base?.version ?? 0, scope },
-				signedOut: isSignedOut(error.cause),
-			}
-		}
 		const scopeChanged = dashboardScopeChanged(error)
 		const status = error instanceof ApiError ? error.status : 0
 		return {
@@ -66,35 +59,6 @@ export async function writeAgent(
 			scope,
 			scopeChanged,
 			submission: status === 0 || status >= 500 ? submission : previous,
-		}
-	}
-}
-
-export async function checkAgentReceipt(
-	{
-		id,
-		previous,
-		scope,
-	}: { readonly id: string; readonly previous: number; readonly scope: string },
-	signal: AbortSignal,
-): Promise<AgentReceiptCheck> {
-	try {
-		const saved = await scopedDashboardClient(scope)("agents.retrieve", {
-			path: { agent_id: id },
-			signal,
-		})
-		return {
-			_tag: "Checked",
-			version: saved.version > previous ? previous + 1 : null,
-			error: null,
-			signedOut: false,
-		}
-	} catch (error) {
-		return {
-			_tag: "Checked",
-			version: null,
-			error: dashboardScopeChanged(error) ? errorMessage(error) : null,
-			signedOut: isSignedOut(error),
 		}
 	}
 }

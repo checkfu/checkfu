@@ -58,27 +58,24 @@ it.skipIf(!required && !chrome)(
 							fetch: apiFetch,
 						})
 						try {
-							const agent = await owner.waitForPending(
-								await owner.agents.create({ name: "Reading reviewer", model: "gpt-4o-mini" }),
-							)
-							const environment = await owner.waitForPending(
-								await owner.environments.create({ name: "Reading room" }),
-							)
-							const automation = await owner.waitForPending(
-								await owner.automations.create(
-									{
-										name: "Write a reading report",
-										agent: agent.id,
-										environment_id: environment.id,
-										initial_events: [
-											{
-												type: "user.message",
-												content: [{ type: "text", text: "Write the reading report." }],
-											},
-										],
-									},
-									{ idempotencyKey: "reading-report" },
-								),
+							const agent = await owner.agents.create({
+								name: "Reading reviewer",
+								model: "gpt-4o-mini",
+							})
+							const environment = await owner.environments.create({ name: "Reading room" })
+							const automation = await owner.automations.create(
+								{
+									name: "Write a reading report",
+									agent: agent.id,
+									environment_id: environment.id,
+									initial_events: [
+										{
+											type: "user.message",
+											content: [{ type: "text", text: "Write the reading report." }],
+										},
+									],
+								},
+								{ idempotencyKey: "reading-report" },
 							)
 							const first = await owner.automations.run(automation.id, {
 								idempotencyKey: "write-first-report",
@@ -211,17 +208,15 @@ it.skipIf(!required && !chrome)(
 										])
 
 										const latest = await owner.automations.retrieve(automation.id)
-										await owner.waitForPending(
-											await owner.automations.update(automation.id, {
-												revision: latest.revision,
-												initial_events: [
-													{
-														type: "user.message",
-														content: [{ type: "text", text: "Write the afternoon report." }],
-													},
-												],
-											}),
-										)
+										await owner.automations.update(automation.id, {
+											revision: latest.revision,
+											initial_events: [
+												{
+													type: "user.message",
+													content: [{ type: "text", text: "Write the afternoon report." }],
+												},
+											],
+										})
 										finish = Promise.withResolvers<void>()
 										running = Promise.withResolvers<void>()
 										replyText = "The afternoon report is ready."

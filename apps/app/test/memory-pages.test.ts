@@ -164,69 +164,52 @@ it("isolates drafts between stores and preserves a draft across refresh and pagi
 	expect(content()?.value).toBe("")
 }, 30_000)
 
-it.each(["add receipt", "archive failure"] as const)(
-	"keeps delayed %s feedback isolated between stores",
-	async (pending) => {
-		const page = await open((_cursor, _method, owner) => ({
-			body: { data: [row(1, owner)], next_page: null },
-		}))
-		const fallback = globalThis.fetch
-		const started = Promise.withResolvers<void>()
-		const reply = Promise.withResolvers<Response>()
-		const heldPath = pending === "add receipt" ? memoriesPath : endpoint + "/archive"
-		vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
-			if (String(input).startsWith(heldPath) && init?.method === "POST") {
-				started.resolve()
-				return reply.promise
-			}
-			return fallback(input, init)
-		})
-		try {
-			if (pending === "add receipt") {
-				await type(page.container.querySelector<HTMLInputElement>("#memory-path"), "/first.md")
-				await type(page.container.querySelector("textarea"), "First store")
-				await submit(page.container.querySelector("form"))
-			} else {
-				await click(button(page.container, "Archive"))
-			}
-			await started.promise
-			await changeStore(page, other.id)
-			expect(await page.findByRole("heading", { name: other.name })).toBeDefined()
-			expect(button(page.container, "Archive").disabled).toBe(false)
-			await type(page.container.querySelector<HTMLInputElement>("#memory-path"), "/other.md")
-			await type(page.container.querySelector("textarea"), "Other store")
-
-			reply.resolve(
-				pending === "add receipt"
-					? Response.json(
-							{ id: "mem_1", type: "memory", pending: true, memory_store_id: store.id },
-							{ status: 202 },
-						)
-					: Response.json(
-							{
-								type: "error",
-								error: {
-									type: "conflict_error",
-									message: "The first store could not be archived.",
-								},
-							},
-							{ status: 409 },
-						),
-			)
-			await settle()
-			expect(page.container.querySelector<HTMLInputElement>("#memory-path")?.value).toBe(
-				"/other.md",
-			)
-			expect(page.container.querySelector("textarea")?.value).toBe("Other store")
-			expect(button(page.container, "Add memory").disabled).toBe(false)
-			expect(button(page.container, "Archive").disabled).toBe(false)
-			expect(page.container.querySelector('[role="alert"]')).toBeNull()
-		} finally {
-			reply.resolve(new Response(null, { status: 503 }))
+it("keeps delayed archive failure feedback isolated between stores", async () => {
+	const page = await open((_cursor, _method, owner) => ({
+		body: { data: [row(1, owner)], next_page: null },
+	}))
+	const fallback = globalThis.fetch
+	const started = Promise.withResolvers<void>()
+	const reply = Promise.withResolvers<Response>()
+	const heldPath = endpoint + "/archive"
+	vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+		if (String(input).startsWith(heldPath) && init?.method === "POST") {
+			started.resolve()
+			return reply.promise
 		}
-	},
-	30_000,
-)
+		return fallback(input, init)
+	})
+	try {
+		await click(button(page.container, "Archive"))
+		await started.promise
+		await changeStore(page, other.id)
+		expect(await page.findByRole("heading", { name: other.name })).toBeDefined()
+		expect(button(page.container, "Archive").disabled).toBe(false)
+		await type(page.container.querySelector<HTMLInputElement>("#memory-path"), "/other.md")
+		await type(page.container.querySelector("textarea"), "Other store")
+
+		reply.resolve(
+			Response.json(
+				{
+					type: "error",
+					error: {
+						type: "conflict_error",
+						message: "The first store could not be archived.",
+					},
+				},
+				{ status: 409 },
+			),
+		)
+		await settle()
+		expect(page.container.querySelector<HTMLInputElement>("#memory-path")?.value).toBe("/other.md")
+		expect(page.container.querySelector("textarea")?.value).toBe("Other store")
+		expect(button(page.container, "Add memory").disabled).toBe(false)
+		expect(button(page.container, "Archive").disabled).toBe(false)
+		expect(page.container.querySelector('[role="alert"]')).toBeNull()
+	} finally {
+		reply.resolve(new Response(null, { status: 503 }))
+	}
+}, 30_000)
 
 it("fetches one page at a time and keeps earlier rows across ten pages", async () => {
 	const page = await open((cursor) => {

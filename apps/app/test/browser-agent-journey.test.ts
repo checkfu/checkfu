@@ -34,9 +34,7 @@ it.skipIf(!required && !chrome)(
 						fetch: apiFetch,
 					})
 					try {
-						const agent = await owner.waitForPending(
-							await owner.agents.create({ name: "Reading room assistant", model }),
-						)
+						const agent = await owner.agents.create({ name: "Reading room assistant", model })
 						const path = "/agents/" + agent.id
 						const archiveRequests: Array<string | null> = []
 						await withDashboard(
@@ -158,12 +156,10 @@ it.skipIf(!required && !chrome)(
 									expect((await owner.agents.retrieve(agent.id)).archived_at).toBeNull()
 
 									await review(agent.name, agent.version)
-									const latest = await owner.waitForPending(
-										await owner.agents.update(agent.id, {
-											version: agent.version,
-											name: "Reading room catalog assistant",
-										}),
-									)
+									const latest = await owner.agents.update(agent.id, {
+										version: agent.version,
+										name: "Reading room catalog assistant",
+									})
 									await click("Archive agent")
 									await contains("Agent version does not match.")
 									await contains(latest.name)
@@ -215,19 +211,15 @@ it.skipIf(!required && !chrome)(
 						const revised = "Use short labels for the two titles."
 						const task = "Read the catalog entry for River Maps."
 						const server = "https://catalog.example.test/mcp"
-						const environment = await owner.waitForPending(
-							await owner.environments.create(
-								{
-									name: "Reading room",
-								},
-								{ idempotencyKey: "first-test-workspace" },
-							),
+						const environment = await owner.environments.create(
+							{
+								name: "Reading room",
+							},
+							{ idempotencyKey: "first-test-workspace" },
 						)
-						const vault = await owner.waitForPending(
-							await owner.vaults.create(
-								{ display_name: "Catalog access" },
-								{ idempotencyKey: "catalog-test-vault" },
-							),
+						const vault = await owner.vaults.create(
+							{ display_name: "Catalog access" },
+							{ idempotencyKey: "catalog-test-vault" },
 						)
 						const account = await owner.vaults.credentials.create(vault.id, {
 							display_name: "Catalog account",
@@ -332,12 +324,10 @@ it.skipIf(!required && !chrome)(
 									await fill("#agent-system", revised)
 									await click("Save and test")
 									expect(await setup()).toEqual({ id, version: "2", accounts: false })
-									await owner.waitForPending(
-										await owner.agents.update(id, {
-											version: 2,
-											system: "The latest version checks publication dates.",
-										}),
-									)
+									await owner.agents.update(id, {
+										version: 2,
+										system: "The latest version checks publication dates.",
+									})
 									expect((await owner.agents.retrieve(id)).version).toBe(3)
 									expect((await owner.sessions.list()).data).toEqual([])
 
@@ -441,26 +431,18 @@ it.skipIf(!required && !chrome)(
 						fetch: apiFetch,
 					})
 					try {
-						const agent = await owner.waitForPending(
-							await owner.agents.create({
-								name: "Reading list assistant",
-								model: "gpt-4o-mini",
-								system: "Summarize the reading list.",
-							}),
-						)
-						await owner.waitForPending(
-							await owner.agents.update(agent.id, {
-								version: agent.version,
-								system: "Review the source references.",
-							}),
-						)
-						const environment = await owner.waitForPending(
-							await owner.environments.create({ name: "Reading room" }),
-						)
-						await owner.waitForPending(await owner.environments.create({ name: "Other room" }))
-						const memory = await owner.waitForPending(
-							await owner.memoryStores.create({ name: "Reading notes" }),
-						)
+						const agent = await owner.agents.create({
+							name: "Reading list assistant",
+							model: "gpt-4o-mini",
+							system: "Summarize the reading list.",
+						})
+						await owner.agents.update(agent.id, {
+							version: agent.version,
+							system: "Review the source references.",
+						})
+						const environment = await owner.environments.create({ name: "Reading room" })
+						await owner.environments.create({ name: "Other room" })
+						const memory = await owner.memoryStores.create({ name: "Reading notes" })
 						const workspace = { environment: environment.id, memory_store: memory.id }
 						const pin = { agent: agent.id, agent_version: String(agent.version) }
 						const href = (search: Record<string, string>) =>
@@ -600,12 +582,8 @@ it.skipIf(!required && !chrome)(
 					try {
 						const title = "River catalog review"
 						const prompt = "Find the newest guide to the river."
-						const agent = await owner.waitForPending(
-							await owner.agents.create({ name: "Catalog helper", model }),
-						)
-						const environment = await owner.waitForPending(
-							await owner.environments.create({ name: "Reading room" }),
-						)
+						const agent = await owner.agents.create({ name: "Catalog helper", model })
+						const environment = await owner.environments.create({ name: "Reading room" })
 						const writes: Array<{ key: string; body: unknown }> = []
 						const dashboardFetch: typeof fetch = async (input, init) => {
 							const request = new Request(input, init)
@@ -749,27 +727,22 @@ it.skipIf(!required && !chrome)(
 						fetch: apiFetch,
 					})
 					try {
-						const original = await owner.waitForPending(
-							await owner.agents.create({
-								name: "Reading room assistant",
-								model: "gpt-4o-mini",
-								system: "List the current holdings.",
-							}),
-						)
-						const reviewed = await owner.waitForPending(
-							await owner.agents.update(original.id, {
-								version: original.version,
-								system: "Describe the changes to the reading list.",
-							}),
-						)
-						const environment = await owner.waitForPending(
-							await owner.environments.create({ name: "Reading room" }),
-						)
+						const original = await owner.agents.create({
+							name: "Reading room assistant",
+							model: "gpt-4o-mini",
+							system: "List the current holdings.",
+						})
+						const reviewed = await owner.agents.update(original.id, {
+							version: original.version,
+							system: "Describe the changes to the reading list.",
+						})
+						const environment = await owner.environments.create({ name: "Reading room" })
 						const detail = `/agents/${original.id}`
 						const revision = `${detail}?version=${reviewed.version}`
-						const otherAgent = await owner.waitForPending(
-							await owner.agents.create({ name: "Meeting notes helper", model: "gpt-4o-mini" }),
-						)
+						const otherAgent = await owner.agents.create({
+							name: "Meeting notes helper",
+							model: "gpt-4o-mini",
+						})
 						const releaseAgent = Promise.withResolvers<void>()
 						let holdAgent = false
 						let heldRevision = false
@@ -831,12 +804,10 @@ it.skipIf(!required && !chrome)(
 							})()`),
 										"keyboard focus on the displayed numbered revision",
 									)
-									const latest = await owner.waitForPending(
-										await owner.agents.update(original.id, {
-											version: reviewed.version,
-											system: "Verify the publication dates instead.",
-										}),
-									)
+									const latest = await owner.agents.update(original.id, {
+										version: reviewed.version,
+										system: "Verify the publication dates instead.",
+									})
 									expect((await owner.agents.retrieve(original.id)).version).toBe(latest.version)
 									await send("Input.dispatchKeyEvent", {
 										type: "keyDown",
@@ -955,31 +926,23 @@ it.skipIf(!required && !chrome)(
 								description: "Create a report",
 								input_schema: { type: "object" },
 							}
-							const agent = await client.waitForPending(
-								await client.agents.create({
-									name: "Weekly review agent",
-									model,
-									system: "Write a short report.",
-									tools: [tool],
-								}),
-							)
-							const environment = await client.waitForPending(
-								await client.environments.create({ name: "Weekly review" }),
-							)
-							const session = await client.waitForPending(
-								await client.sessions.create({
-									agent: { type: "agent", id: agent.id, version: agent.version },
-									environment_id: environment.id,
-								}),
-							)
-							const second = await client.waitForPending(
-								await client.agents.update(agent.id, {
-									version: agent.version,
-									model: nextModel,
-									system: "Write a detailed report.",
-									tools: [{ ...tool, name: "detailed_report" }],
-								}),
-							)
+							const agent = await client.agents.create({
+								name: "Weekly review agent",
+								model,
+								system: "Write a short report.",
+								tools: [tool],
+							})
+							const environment = await client.environments.create({ name: "Weekly review" })
+							const session = await client.sessions.create({
+								agent: { type: "agent", id: agent.id, version: agent.version },
+								environment_id: environment.id,
+							})
+							const second = await client.agents.update(agent.id, {
+								version: agent.version,
+								model: nextModel,
+								system: "Write a detailed report.",
+								tools: [{ ...tool, name: "detailed_report" }],
+							})
 							const reads: Array<string | null> = []
 							const writes: Array<string> = []
 							let rejectSecondRead = true
@@ -1078,13 +1041,11 @@ it.skipIf(!required && !chrome)(
 										expect(reads.filter((version) => version === "2")).toHaveLength(2)
 										expect(reads.every((version) => version === "1" || version === "2")).toBe(true)
 
-										await client.waitForPending(
-											await client.agents.update(agent.id, {
-												version: second.version,
-												system: "This newer version is outside the comparison.",
-											}),
-										)
-										await client.waitForPending(await client.agents.archive(agent.id))
+										await client.agents.update(agent.id, {
+											version: second.version,
+											system: "This newer version is outside the comparison.",
+										})
+										await client.agents.archive(agent.id)
 										expect(await comparison()).toEqual(expected)
 										const beforeReload = await evaluate<number>("performance.timeOrigin")
 										await send("Page.reload")
@@ -1430,9 +1391,7 @@ it.skipIf(!required && !chrome)(
 						const draft = "My unsaved browser description"
 						const originalSystem = "Keep titles exactly as supplied."
 						const newerSystem = "Keep the teammate's latest instructions."
-						const agent = await other.waitForPending(
-							await other.agents.create({ name, model, system: originalSystem }),
-						)
+						const agent = await other.agents.create({ name, model, system: originalSystem })
 						let pausedTranscript:
 							| { readonly path: string; readonly release: Promise<void>; requested: boolean }
 							| undefined
@@ -1568,9 +1527,7 @@ it.skipIf(!required && !chrome)(
 									"description editor",
 								)
 								await send("Input.insertText", { text: draft })
-								await other.waitForPending(
-									await other.agents.update(agent.id, { version: 1, system: newerSystem }),
-								)
+								await other.agents.update(agent.id, { version: 1, system: newerSystem })
 								await click("button", "Save new version")
 								await view(detail, "Apply my edits to v2")
 								expect(
@@ -2045,7 +2002,7 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
-	"starts from the empty Sessions page and opens the first accepted Session through renewed sign-in",
+	"starts from the empty Sessions page and opens the first Session",
 	{ timeout: 90_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to run the first session journey.")
@@ -2065,12 +2022,8 @@ it.skipIf(!required && !chrome)(
 					const agentWrites: Array<{ key: string; body: unknown }> = []
 					let environmentId: string | undefined
 					let environmentWrites = 0
-					let expiredEnvironmentRead = false
 					let sessionId: string | undefined
 					let sessionWrites = 0
-					const sessionReads: Array<string> = []
-					const expireSessionRead = Promise.withResolvers<void>()
-					const resumeSessionRead = Promise.withResolvers<void>()
 					const dashboardFetch: typeof fetch = async (input, init) => {
 						const request = new Request(input, init)
 						const path = new URL(request.url).pathname
@@ -2093,46 +2046,15 @@ it.skipIf(!required && !chrome)(
 							environmentWrites++
 							const real = await apiFetch(request)
 							expect(real.ok).toBe(true)
-							const { id } = (await real.json()) as { id: string }
-							environmentId = id
-							return Response.json({ type: "environment", id, pending: true }, { status: 202 })
-						}
-						if (
-							request.method === "GET" &&
-							environmentId !== undefined &&
-							path === `/v1/environments/${environmentId}` &&
-							!expiredEnvironmentRead
-						) {
-							expiredEnvironmentRead = true
-							return Response.json(
-								{ error: { type: "authentication_error", message: "Sign in again." } },
-								{ status: 401 },
-							)
+							environmentId = ((await real.clone().json()) as { id: string }).id
+							return real
 						}
 						if (request.method === "POST" && path === "/v1/sessions") {
 							sessionWrites++
 							const real = await apiFetch(request)
 							expect(real.ok).toBe(true)
-							const { id } = (await real.json()) as { id: string }
-							sessionId = id
-							return Response.json({ type: "session", id, pending: true }, { status: 202 })
-						}
-						if (
-							request.method === "GET" &&
-							sessionId !== undefined &&
-							path === `/v1/sessions/${sessionId}`
-						) {
-							sessionReads.push(path)
-							if (sessionReads.length === 1) {
-								await expireSessionRead.promise
-								return Response.json(
-									{ error: { type: "authentication_error", message: "Sign in again." } },
-									{ status: 401 },
-								)
-							}
-							if (sessionReads.length === 2) {
-								await resumeSessionRead.promise
-							}
+							sessionId = ((await real.clone().json()) as { id: string }).id
+							return real
 						}
 						if (request.method !== "POST" || !path.endsWith("/usage/limit")) {
 							return apiFetch(request)
@@ -2175,7 +2097,7 @@ it.skipIf(!required && !chrome)(
 									)
 									await send("Input.insertText", { text: value })
 								}
-								const signInAgain = async (kind: "agent" | "environment", action: string) => {
+								const signInAgain = async (kind: "agent", action: string) => {
 									const field = `session-setup-${kind}-sign-in-key`
 									await fill(field, TEST_API_KEY)
 									await click("Sign in")
@@ -2310,11 +2232,9 @@ it.skipIf(!required && !chrome)(
 								await click("Retry creating agent")
 								await fill("session-setup-environment", "Reading list workspace")
 								await click("Create environment")
-								await signInAgain("environment", "Check change")
-								expect(expiredEnvironmentRead).toBe(true)
+								await until(() => environmentId, "the created Environment")
 								expect(environmentWrites).toBe(1)
 								expect(await evaluate<number>("performance.timeOrigin")).toBe(documentStart)
-								await click("Check change")
 								await toggleOptions()
 								await until(
 									() =>
@@ -2342,50 +2262,6 @@ it.skipIf(!required && !chrome)(
 									"the collapsed configured spend limit",
 								)
 								await click("Start session")
-								try {
-									await until(
-										() => sessionReads.length === 1,
-										"the first read of the accepted Session",
-									)
-									expect(
-										await evaluate<number>(
-											`fetch("/auth/sign-out", { method: "POST" }).then(result => result.status)`,
-										),
-									).toBe(204)
-								} finally {
-									expireSessionRead.resolve()
-								}
-								try {
-									await until(
-										() =>
-											evaluate<boolean>(`location.pathname === "/sessions/new" &&
-											document.activeElement?.id === "session-receipt-sign-in-key" &&
-											document.querySelector("main")?.innerText.includes("Your Session was accepted.")`),
-										"inline sign-in for the accepted Session with focus on its API key",
-									)
-									expect(sessionWrites).toBe(1)
-									await fill("session-receipt-sign-in-key", "fixture-rejected-key")
-									await click("Sign in")
-									await until(
-										() =>
-											evaluate<boolean>(`document.activeElement?.id === "session-receipt-sign-in-key" &&
-											document.querySelector("main")?.innerText.includes("That key was not accepted.")`),
-										"the rejected key keeps focus on the accepted Session's sign-in form",
-									)
-									expect(sessionReads).toHaveLength(1)
-									expect(sessionWrites).toBe(1)
-									await fill("session-receipt-sign-in-key", TEST_API_KEY)
-									await click("Sign in")
-									await until(
-										() => sessionReads.length === 2,
-										"the automatic read of the accepted Session",
-									)
-									expect(await evaluate<string>("location.pathname")).toBe("/sessions/new")
-									expect(await evaluate<number>("performance.timeOrigin")).toBe(documentStart)
-									expect(sessionWrites).toBe(1)
-								} finally {
-									resumeSessionRead.resolve()
-								}
 								await seeSession()
 								expect(await evaluate<string>("location.pathname")).toBe("/sessions/" + sessionId)
 								expect(await evaluate<number>("performance.timeOrigin")).toBe(documentStart)

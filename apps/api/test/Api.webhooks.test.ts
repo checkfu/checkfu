@@ -696,7 +696,7 @@ describe("Webhooks HTTP API", () => {
 		}
 	})
 
-	it("returns 202 PendingWebhook with committed id and secret on listing timeout, isolates concurrent unkeyed secret rotations, and fans out vault/credential lifecycle events", async () => {
+	it("returns the created webhook and its secret when the listing wait times out or fails, isolates concurrent unkeyed secret rotations, and fans out vault/credential lifecycle events", async () => {
 		const harness = makePiDurableTestLayer(
 			async (model) => makeAssistantReply(model, null, "ok", 5, 3),
 			{
@@ -728,9 +728,7 @@ describe("Webhooks HTTP API", () => {
 				Effect.gen(function* () {
 					const { fetch: apiFetch } = yield* makeApiHandler
 
-					// 1) Unkeyed create whose listing wait times out returns 202 PendingWebhook
-					//    carrying BOTH the committed id and the signing_secret (recoverable!).
-					const pendingRes = yield* sendRequest(apiFetch, {
+					const createdRes = yield* sendRequest(apiFetch, {
 						method: "POST",
 						path: "/v1/webhooks",
 						headers: AUTH_HEADERS,
@@ -740,20 +738,18 @@ describe("Webhooks HTTP API", () => {
 							event_types: ["*"],
 						},
 					})
-					expect(pendingRes.status).toBe(202)
-					const pendingBody = (yield* Effect.promise(() => pendingRes.json())) as {
+					expect(createdRes.status).toBe(201)
+					const createdBody = (yield* Effect.promise(() => createdRes.json())) as {
 						readonly id: string
 						readonly type: string
-						readonly pending: boolean
+						readonly url: string
 						readonly signing_secret: string
 					}
-					expect(pendingBody.id.startsWith("whe_")).toBe(true)
-					expect(pendingBody.type).toBe("webhook")
-					expect(pendingBody.pending).toBe(true)
-					expect(pendingBody.signing_secret.startsWith("whsec_")).toBe(true)
+					expect(createdBody.id.startsWith("whe_")).toBe(true)
+					expect(createdBody.type).toBe("webhook")
+					expect(createdBody.url).toBe("https://hooks.example.com/vault-sink")
+					expect(createdBody.signing_secret.startsWith("whsec_")).toBe(true)
 
-					// 1b) Post-commit listing defect (e.g., D1 failure) ALSO returns 202 PendingWebhook
-					//     with committed id + signing_secret instead of a 500 without receipt!
 					listingMode = "defect"
 					const defectRes = yield* sendRequest(apiFetch, {
 						method: "POST",
@@ -765,17 +761,15 @@ describe("Webhooks HTTP API", () => {
 							event_types: ["agent.created"],
 						},
 					})
-					expect(defectRes.status).toBe(202)
+					expect(defectRes.status).toBe(201)
 					const defectBody = (yield* Effect.promise(() => defectRes.json())) as {
 						readonly id: string
 						readonly type: string
-						readonly pending: boolean
 						readonly signing_secret: string
 					}
 					expect(defectBody.id.startsWith("whe_")).toBe(true)
-					expect(defectBody.pending).toBe(true)
+					expect(defectBody.type).toBe("webhook")
 					expect(defectBody.signing_secret.startsWith("whsec_")).toBe(true)
-					// Remove the extra defect webhook so only pendingBody listens to the vault events below.
 					expect(
 						(yield* sendRequest(apiFetch, {
 							method: "DELETE",
@@ -790,12 +784,12 @@ describe("Webhooks HTTP API", () => {
 						[
 							sendRequest(apiFetch, {
 								method: "POST",
-								path: `/v1/webhooks/${pendingBody.id}/rotate-secret`,
+								path: `/v1/webhooks/${createdBody.id}/rotate-secret`,
 								headers: AUTH_HEADERS,
 							}),
 							sendRequest(apiFetch, {
 								method: "POST",
-								path: `/v1/webhooks/${pendingBody.id}/rotate-secret`,
+								path: `/v1/webhooks/${createdBody.id}/rotate-secret`,
 								headers: AUTH_HEADERS,
 							}),
 						],
@@ -806,7 +800,7 @@ describe("Webhooks HTTP API", () => {
 					const winningBody = (yield* Effect.promise(() => winningRes.json())) as WebhookJson
 					expect(winningBody.secret_revision).toBe(2)
 					expect(winningBody.signing_secret?.startsWith("whsec_")).toBe(true)
-					expect(winningBody.signing_secret).not.toBe(pendingBody.signing_secret)
+					expect(winningBody.signing_secret).not.toBe(createdBody.signing_secret)
 					const activeSecret = winningBody.signing_secret ?? ""
 
 					// 3) Check ID-specific listing readiness via GET /v1/webhooks?id=... in O(1),
@@ -818,13 +812,13 @@ describe("Webhooks HTTP API", () => {
 					for (let attempt = 0; attempt < 100; attempt++) {
 						const listRes = yield* sendRequest(apiFetch, {
 							method: "GET",
-							path: `/v1/webhooks?id=${pendingBody.id}&limit=1`,
+							path: `/v1/webhooks?id=${createdBody.id}&limit=1`,
 							headers: AUTH_HEADERS,
 						})
 						const listed = (yield* Effect.promise(() => listRes.json())) as {
 							readonly data: ReadonlyArray<WebhookJson>
 						}
-						if (listed.data.length === 1 && listed.data[0]?.id === pendingBody.id) {
+						if (listed.data.length === 1 && listed.data[0]?.id === createdBody.id) {
 							listedPending = true
 							break
 						}
@@ -873,7 +867,7 @@ describe("Webhooks HTTP API", () => {
 					for (let attempt = 0; attempt < 100; attempt++) {
 						const res = yield* sendRequest(apiFetch, {
 							method: "GET",
-							path: `/v1/webhooks/${pendingBody.id}/deliveries?limit=50`,
+							path: `/v1/webhooks/${createdBody.id}/deliveries?limit=50`,
 							headers: AUTH_HEADERS,
 						})
 						const list = (yield* Effect.promise(() => res.json())) as {
@@ -897,7 +891,7 @@ describe("Webhooks HTTP API", () => {
 					for (let attempt = 0; attempt < 100; attempt++) {
 						const res = yield* sendRequest(apiFetch, {
 							method: "GET",
-							path: `/v1/webhooks/${pendingBody.id}/deliveries?limit=50`,
+							path: `/v1/webhooks/${createdBody.id}/deliveries?limit=50`,
 							headers: AUTH_HEADERS,
 						})
 						const list = (yield* Effect.promise(() => res.json())) as {

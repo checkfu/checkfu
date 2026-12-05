@@ -4,7 +4,7 @@ import { BEARER_SEND } from "@checkfu/sdk/CredentialTargetUrl"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { Command, Query, UiSchema } from "@effect/ui"
 import { Effect, Option, Redacted, Schema } from "effect"
-import { ApiError, checkfu, errorMessage, isAcceptedReceipt, isSignedOut } from "../api.ts"
+import { ApiError, checkfu, errorMessage, isSignedOut } from "../api.ts"
 import { canonicalServerUrl } from "../mcp-url.ts"
 import { vaultCredentialWrites } from "../vault-credential-api.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
@@ -135,7 +135,6 @@ const Action = UiSchema.TaggedEnum({
 	},
 	RotateCredential: {
 		id: Schema.String,
-		updated: Schema.String,
 		token: Schema.Redacted(Schema.String),
 	},
 	ArchiveCredential: { id: Schema.String },
@@ -143,15 +142,6 @@ const Action = UiSchema.TaggedEnum({
 })
 type Action = typeof Action.Type
 
-const Observation = UiSchema.TaggedEnum({
-	ArchivedVault: { id: Schema.String },
-	CreatedCredential: { id: Schema.String },
-	RotatedCredential: { id: Schema.String, updated: Schema.String },
-	ArchivedCredential: { id: Schema.String },
-})
-
-export const Receipt = Schema.Struct({ observation: Observation, signedOut: Schema.Boolean })
-export type Receipt = typeof Receipt.Type
 type Operation = Action["_tag"]
 const Operation = Schema.Literals([
 	"ArchiveVault",
@@ -164,8 +154,7 @@ const Operation = Schema.Literals([
 
 export const Outcome = UiSchema.TaggedEnum({
 	Completed: { action: Operation, custody: Schema.NullOr(Custody) },
-	DeletedVault: { erasing: Schema.Boolean },
-	Waiting: { action: Operation, receipt: Receipt },
+	DeletedVault: {},
 	Failed: {
 		action: Operation,
 		message: Schema.String,
@@ -173,21 +162,6 @@ export const Outcome = UiSchema.TaggedEnum({
 		signedOut: Schema.Boolean,
 	},
 })
-
-const observe = (id: string, action: Action): typeof Observation.Type | undefined => {
-	switch (action._tag) {
-		case "ArchiveVault":
-			return Observation.ArchivedVault({ id })
-		case "CreateCredential":
-			return Observation.CreatedCredential({ id })
-		case "RotateCredential":
-			return Observation.RotatedCredential({ id, updated: action.updated })
-		case "ArchiveCredential":
-			return Observation.ArchivedCredential({ id })
-		default:
-			return undefined
-	}
-}
 
 const complete = (action: Operation, custody: typeof Custody.Type | null = null) =>
 	Outcome.Completed({ action, custody })
@@ -210,36 +184,26 @@ const credentialBody = (draft: CredentialDraft, token: string) => ({
 				},
 })
 
-const execute = async (
-	vaultId: string,
-	action: Action,
-	onAccepted: () => void,
-): Promise<typeof Outcome.Type> => {
+const execute = async (vaultId: string, action: Action): Promise<typeof Outcome.Type> => {
 	switch (action._tag) {
 		case "ArchiveVault": {
 			const vault = await vaultWrites.archive(vaultId)
 			return complete(action._tag, owedBy(vault) > 0 ? "erasing" : null)
 		}
 		case "DeleteVault":
-			return Outcome.DeletedVault({
-				erasing: (await vaultWrites.delete(vaultId)).secrets === "erasing",
-			})
+			await vaultWrites.delete(vaultId)
+			return Outcome.DeletedVault()
 		case "CreateCredential":
 			await vaultCredentialWrites.create(
 				vaultId,
 				credentialBody(action.draft, Redacted.value(action.token)),
 				action.key,
-				onAccepted,
 			)
 			return complete(action._tag)
 		case "RotateCredential":
-			await vaultCredentialWrites.update(
-				vaultId,
-				action.id,
-				{ token: Redacted.value(action.token) },
-				{ updated_at: action.updated },
-				onAccepted,
-			)
+			await vaultCredentialWrites.update(vaultId, action.id, {
+				token: Redacted.value(action.token),
+			})
 			return complete(action._tag)
 		case "ArchiveCredential":
 			return complete(
@@ -247,20 +211,12 @@ const execute = async (
 				(await vaultCredentialWrites.archive(vaultId, action.id)).custody,
 			)
 		case "DeleteCredential":
-			return complete(action._tag, (await vaultCredentialWrites.delete(vaultId, action.id)).custody)
+			await vaultCredentialWrites.delete(vaultId, action.id)
+			return complete(action._tag)
 	}
 }
 
 const failed = (action: Action, error: unknown): typeof Outcome.Type => {
-	if (isAcceptedReceipt(error)) {
-		const observation = observe(error.id, action)
-		if (observation !== undefined) {
-			return Outcome.Waiting({
-				action: action._tag,
-				receipt: { observation, signedOut: isSignedOut(error.cause) },
-			})
-		}
-	}
 	const shouldExplain =
 		action._tag === "CreateCredential" &&
 		action.earlierUncertain &&
@@ -288,55 +244,14 @@ export class WriteVault extends Command.Service<WriteVault>()("dashboard/WriteVa
 					? null
 					: document.querySelector<HTMLInputElement>(`input#${CSS.escape(secretField)}`)
 			try {
-				return await execute(vaultId, action, () => {
-					if (input?.type === "password") {
-						input.value = ""
-					}
-				})
+				const outcome = await execute(vaultId, action)
+				if (input?.type === "password") {
+					input.value = ""
+				}
+				return outcome
 			} catch (error) {
 				return failed(action, error)
 			}
 		}),
-	)
-}
-
-export const Checked = UiSchema.TaggedEnum({
-	ReceiptVisible: { custody: Schema.NullOr(Custody) },
-	ReceiptWaiting: { signedOut: Schema.Boolean },
-})
-
-export class CheckVaultReceipt extends Command.Service<CheckVaultReceipt>()(
-	"dashboard/CheckVaultReceipt",
-	{
-		args: { ...VaultKey, receipt: Receipt },
-		success: Checked,
-	},
-) {
-	static readonly layer = this.toLayer(({ vaultId, receipt: { observation } }) =>
-		Effect.tryPromise({
-			try: async (signal) => {
-				if (observation._tag === "ArchivedVault") {
-					const vault = await checkfu.vaults.retrieve(observation.id, signal)
-					return vault.archived_at === null
-						? Checked.ReceiptWaiting({ signedOut: false })
-						: Checked.ReceiptVisible({ custody: owedBy(vault) > 0 ? "erasing" : null })
-				}
-				const credential = await checkfu.vaults.credentials.retrieve(
-					vaultId,
-					observation.id,
-					signal,
-				)
-				const visible =
-					observation._tag === "CreatedCredential"
-						? credential.custody !== "storing"
-						: observation._tag === "RotatedCredential"
-							? Date.parse(credential.updated_at) > Date.parse(observation.updated)
-							: credential.archived_at !== null
-				return visible
-					? Checked.ReceiptVisible({ custody: credential.custody })
-					: Checked.ReceiptWaiting({ signedOut: false })
-			},
-			catch: isSignedOut,
-		}).pipe(Effect.catch((error) => Effect.succeed(Checked.ReceiptWaiting({ signedOut: error })))),
 	)
 }

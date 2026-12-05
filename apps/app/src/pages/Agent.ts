@@ -10,7 +10,7 @@ import { sx } from "@checkfu/ui/sx"
 import { Command, Component, Head, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import { Effect, Schema } from "effect"
-import { ApiError, checkfu, errorMessage, isAcceptedReceipt, isSignedOut } from "../api.ts"
+import { ApiError, errorMessage } from "../api.ts"
 import { deploymentApiUrl } from "../deployment-api-url.ts"
 import { loadAgentSource } from "../agent-source.ts"
 import { agentStyles as styles, sourceStyles, toolStyles } from "../agent-styles.ts"
@@ -50,7 +50,6 @@ const AgentSessions = Component.lazy("AgentSessions", () =>
 	import("./Sessions.ts").then(({ SessionList }) => SessionList),
 )
 
-const ArchiveReceipt = Schema.Struct({ id: Schema.String, signedOut: Schema.Boolean })
 const YamlRevision = Schema.Struct({ id: Schema.String, version: Schema.Finite })
 type YamlRevision = typeof YamlRevision.Type
 const ArchiveReview = Schema.Struct({ ...YamlRevision.fields, name: Schema.String })
@@ -87,10 +86,7 @@ const Message = UiSchema.TaggedEnum({
 	CancelArchive: {},
 	ConfirmArchive: {},
 	Archived: {},
-	AcceptedArchive: { receipt: ArchiveReceipt },
 	FailedArchive: { error: ArchiveFailure, stale: Schema.Boolean },
-	CheckArchive: {},
-	CheckedArchive: { archived: Schema.Boolean, signedOut: Schema.Boolean },
 })
 const Events = UiSchema.TaggedEnum({
 	ChangedEdit: { pending: Schema.Boolean, refresh: Schema.optionalKey(Schema.Boolean) },
@@ -157,34 +153,10 @@ class ArchiveAgent extends Command.Service<ArchiveAgent>()("dashboard/ArchiveAge
 				await agentWrites.archive(id, version)
 				return Message.Archived()
 			} catch (error) {
-				if (isAcceptedReceipt(error)) {
-					return Message.AcceptedArchive({
-						receipt: { id: error.id, signedOut: isSignedOut(error.cause) },
-					})
-				}
 				return Message.FailedArchive({
 					error: archiveFailureOf(error),
 					stale: error instanceof ApiError && error.status === 409,
 				})
-			}
-		}),
-	)
-}
-
-class CheckArchive extends Command.Service<CheckArchive>()("dashboard/CheckAgentArchive", {
-	args: ArchiveReceipt,
-	success: Message,
-	invalidates: ({ id }) => [GetAgent.entry({ id }), CatalogChanged],
-}) {
-	static readonly layer = this.toLayer(({ id }) =>
-		Effect.promise(async () => {
-			try {
-				return Message.CheckedArchive({
-					archived: (await checkfu.agents.retrieve(id)).archived_at !== null,
-					signedOut: false,
-				})
-			} catch (error) {
-				return Message.CheckedArchive({ archived: false, signedOut: isSignedOut(error) })
 			}
 		}),
 	)
@@ -215,7 +187,6 @@ const model = Schema.Struct({
 	archiveError: Schema.NullOr(ArchiveFailure),
 	archiveReview: Schema.NullOr(ArchiveReview),
 	archiving: Schema.Boolean,
-	receipt: Schema.NullOr(ArchiveReceipt),
 })
 
 const deferred = (result: { readonly _tag: string }, h: Html.H<Message>, label: string) =>
@@ -277,7 +248,6 @@ const AgentDetail = Html.component({
 			archiveError: null,
 			archiveReview: null,
 			archiving: false,
-			receipt: null,
 		}),
 		update: {
 			Link: ($, { href }) => $.run(Navigate.make({ href })),
@@ -286,7 +256,7 @@ const AgentDetail = Html.component({
 					editAccess: $.model.editAccess === "retry" ? "checking" : $.model.editAccess,
 				}).run(RefreshAgent.make(agentKey($.props))),
 			QueryChanged: ($, { status }) => {
-				if (status === "signed-out" && $.model.receipt === null) {
+				if (status === "signed-out") {
 					if ($.model.editing) {
 						return $.evolve({ editAccess: "sign-in" })
 					}
@@ -390,7 +360,6 @@ const AgentDetail = Html.component({
 					$.props.sessions !== undefined ||
 					agent.archived_at !== null ||
 					$.model.archiving ||
-					$.model.receipt !== null ||
 					$.model.archiveReview !== null ||
 					$.model.editing
 					? $.model
@@ -420,9 +389,7 @@ const AgentDetail = Html.component({
 							ArchiveAgent.make({ id: archiveReview.id, version: archiveReview.version }),
 						)
 			},
-			Archived: ($) => $.evolve({ archiving: false, archiveReview: null, receipt: null }),
-			AcceptedArchive: ($, { receipt }) =>
-				$.evolve({ archiving: false, archiveReview: null, receipt }),
+			Archived: ($) => $.evolve({ archiving: false, archiveReview: null }),
 			FailedArchive: ($, { error, stale }) => {
 				const next = $.evolve({ archiving: false, archiveReview: null, archiveError: error }).run(
 					...(error.automationId === null
@@ -431,15 +398,6 @@ const AgentDetail = Html.component({
 				)
 				return stale ? next.run(RefreshAgent.make(agentKey($.props))) : next
 			},
-			CheckArchive: ($) =>
-				$.model.receipt === null || $.model.archiving
-					? $.model
-					: $.evolve({ archiving: true }).run(CheckArchive.make($.model.receipt)),
-			CheckedArchive: ($, { archived, signedOut }) =>
-				$.evolve({
-					archiving: false,
-					receipt: archived || $.model.receipt === null ? null : { ...$.model.receipt, signedOut },
-				}),
 		},
 		view: (h, state) => {
 			const agent = valueOf(h.queries.agent)
@@ -457,7 +415,7 @@ const AgentDetail = Html.component({
 			}
 			const readOnly = h.props.version !== undefined
 			const active = agent.archived_at === null
-			const { receipt, archiving, archiveError, editAccess } = state
+			const { archiving, archiveError, editAccess } = state
 			const { sessions } = h.props
 			const historySearch = sessions === undefined ? undefined : sessionListSearch(sessions)
 			const showingSessions = historySearch !== undefined
@@ -499,7 +457,7 @@ const AgentDetail = Html.component({
 						? [
 								startSession,
 								Button(h, { size: "sm", variant: "outline" })
-									.disabled(archiveReview !== null || archiving || receipt !== null)
+									.disabled(archiveReview !== null || archiving)
 									.on("click", Message.Edit())
 									.children("Edit"),
 								Button(h, { size: "sm", variant: "ghost" })
@@ -508,40 +466,12 @@ const AgentDetail = Html.component({
 										"aria-expanded": String(archiveReview !== null),
 										"aria-controls": archiveReview === null ? undefined : archiveConfirmationId,
 									})
-									.disabled(archiving || receipt !== null || archiveReview !== null)
+									.disabled(archiving || archiveReview !== null)
 									.on("click", Message.ReviewArchive())
 									.children("Archive"),
 							]
 						: []
 			return h.div.attrs(sx(styles.root)).children(
-				receipt === null
-					? null
-					: Callout(h, "info", [
-							h.p
-								.attr("role", "status")
-								.children(
-									`Change accepted for ${receipt.id}. `,
-									receipt.signedOut
-										? "Sign in again before checking this change."
-										: "The change is not visible yet.",
-								),
-							h.div.attrs(sx(styles.row)).children(
-								Button(h, { size: "sm", variant: "outline" })
-									.disabled(archiving)
-									.on("click", Message.CheckArchive())
-									.children(archiving ? "Checking…" : "Check change"),
-								receipt.signedOut
-									? h.a
-											.attrs({
-												href: "/sign-in",
-												target: "_blank",
-												rel: "noopener noreferrer",
-												...sx(ui.underlined),
-											})
-											.children("Sign in (new tab)")
-									: null,
-							),
-						]),
 				h.div.attrs(sx(styles.headingGroup)).children(
 					PageHeader(h, {
 						title: agent.name,
@@ -579,7 +509,7 @@ const AgentDetail = Html.component({
 									: null,
 							),
 				),
-				archiveError === null || receipt !== null
+				archiveError === null
 					? null
 					: archiveFailureNotice(h, archiveError, "Agent", (href) => Message.Link({ href })),
 				archiveReview === null
@@ -663,7 +593,6 @@ const AgentDetail = Html.component({
 			ShowYaml.layer,
 			ExportAgent.layer,
 			ArchiveAgent.layer,
-			CheckArchive.layer,
 		]),
 	)
 

@@ -210,26 +210,12 @@ const interruptedCreateJourney = async (
 	const writes: Array<{ key: string | null; body: string }> = []
 	const rejectedSessions: Array<number> = []
 	let originalId: string | undefined
-	let acceptedId: string | undefined
-	let receiptReads = 0
+	let editedId: string | undefined
 	const endpoint = kind === "memory-stores" ? "/v1/memory_stores" : `/v1/${kind}`
 	const interrupted: typeof globalThis.fetch = async (input, init) => {
 		const request =
 			typeof input === "object" && "method" in input ? input : new Request(input, init)
 		const pathname = new URL(request.url).pathname
-		if (
-			request.method === "GET" &&
-			acceptedId !== undefined &&
-			pathname === `${endpoint}/${acceptedId}`
-		) {
-			receiptReads++
-			if (receiptReads === 1) {
-				return Response.json(
-					{ error: { type: "rate_limit_error", message: "Try checking the change again." } },
-					{ status: 429 },
-				)
-			}
-		}
 		if (request.method !== "POST" || pathname !== endpoint) {
 			return apiFetch(input, init)
 		}
@@ -244,14 +230,7 @@ const interruptedCreateJourney = async (
 		}
 		if (edit && writes.length === 3) {
 			expect(response.ok).toBe(true)
-			acceptedId = readResourceId(await response.json()).id
-			const type = {
-				agents: "agent",
-				environments: "environment",
-				vaults: "vault",
-				"memory-stores": "memory_store",
-			}[kind]
-			return Response.json({ id: acceptedId, type, pending: true }, { status: 202 })
+			editedId = readResourceId(await response.clone().json()).id
 		}
 		return response
 	}
@@ -335,55 +314,18 @@ const interruptedCreateJourney = async (
 		// A whitespace-only edit normalizes back to the original request.
 		await type(field(page.container, "Name"), edit ? submittedName : ` ${name} `)
 		await click(button(page.container, action))
-		if (edit) {
-			await waitFor(() =>
-				expect(page.container.textContent).toContain(`Change accepted for ${acceptedId}`),
-			)
-			expect(acceptedId).toEqual(expect.any(String))
-			expect(receiptReads).toBe(1)
-			expect(button(page.container, action).disabled).toBe(true)
-			await expire(page)
-			await refreshFromVisibility()
-			await waitFor(() => expect(rejectedSessions).toEqual([401, 401]))
-			expect(page.address().href).toBe(new URL(route, ORIGIN).href)
-			expect(page.container.textContent).toContain(`Change accepted for ${acceptedId}`)
-			expect(receiptReads).toBe(1)
-			if (kind === "environments") {
-				await click(button(page.container, "Check change"))
-				await waitFor(() => expect(field(page.container, "API key")).toBeDefined())
-				expect(receiptReads).toBe(2)
-				await type(field(page.container, "API key"), TEST_API_KEY)
-				await click(button(page.container, "Sign in"))
-			} else {
-				await page.renewSignIn()
-				await click(button(page.container, "Check change"))
-			}
-			await waitFor(() => expect(receiptReads).toBeGreaterThanOrEqual(2))
-			expect(writes).toHaveLength(3)
-			if (kind !== "agents") {
-				const saved = await waitFor(() =>
-					link(page.container, kind === "environments" ? "Open environment" : "Open resource"),
-				)
-				if (kind === "environments") {
-					expect(receiptReads).toBe(3)
-					await clickAndNavigate(page, saved)
-				} else {
-					expect(receiptReads).toBe(2)
-					await page.navigate(saved.pathname + saved.search + saved.hash)
-				}
-			}
-		}
 		await waitFor(() => expect(page.container.querySelector("h1")?.textContent).toBe(submittedName))
 		expect(writes).toHaveLength(3)
 		if (edit) {
 			expect(writes[2]?.key).toEqual(expect.any(String))
 			expect(writes[2]?.key).not.toBe(writes[0]?.key)
 			expect(writes[2]?.body).not.toBe(writes[0]?.body)
-			expect(acceptedId).not.toBe(originalId)
+			expect(editedId).toEqual(expect.any(String))
+			expect(editedId).not.toBe(originalId)
 			await waitFor(async () =>
-				expect(new Set(await listedIds())).toEqual(new Set([originalId, acceptedId])),
+				expect(new Set(await listedIds())).toEqual(new Set([originalId, editedId])),
 			)
-			expect(page.address().pathname).toBe(`/${kind}/${acceptedId}`)
+			expect(page.address().pathname).toBe(`/${kind}/${editedId}`)
 		} else {
 			expect(writes[2]).toEqual(writes[0])
 			await waitFor(async () => expect(await listedIds()).toEqual([originalId]))
@@ -714,15 +656,11 @@ const integrationJourney = async (
 	vi.stubGlobal("Headers", HttpHeaders)
 	const owner = new Checkfu({ baseUrl: "https://api.test", apiKey: TEST_API_KEY, fetch: apiFetch })
 	try {
-		const agent = await owner.waitForPending(
-			await owner.agents.create({ name: "Source reviewer", model: "gpt-6.2-sol" }),
-		)
+		const agent = await owner.agents.create({ name: "Source reviewer", model: "gpt-6.2-sol" })
 		await owner.agents.update(agent.id, { version: 1, system: "Review the source carefully." })
 		const initial = `/agents/${agent.id}?version=1`
 		let createAttempts = 0
 		let sessionWrites = 0
-		let pendingId: string | undefined
-		let environmentState: "signed-out" | "archived" | "active" = "signed-out"
 		const forward: typeof fetch = async (input, init) => {
 			const request = new Request(input, init)
 			const { pathname } = new URL(request.url)
@@ -738,34 +676,13 @@ const integrationJourney = async (
 					)
 				}
 				const saved = await apiFetch(request)
-				if (!saved.ok || setup === "immediate") {
+				if (!saved.ok || setup !== "archived") {
 					return saved
 				}
-				const receipt = (await saved.clone().json()) as { id: string }
-				if (setup === "archived") {
-					const created = await owner.environments.retrieve(receipt.id)
-					await owner.waitForPending(await owner.environments.archive(receipt.id, { version: 1 }))
-					return Response.json(created, { status: 201 })
-				}
-				pendingId = receipt.id
-				return Response.json({ id: pendingId, pending: true }, { status: 202 })
-			}
-			if (
-				request.method === "GET" &&
-				pendingId !== undefined &&
-				pathname === `/v1/environments/${pendingId}`
-			) {
-				if (environmentState === "signed-out") {
-					return Response.json(
-						{ error: { type: "authentication_error", message: "Sign in again." } },
-						{ status: 401 },
-					)
-				}
-				if (environmentState === "archived") {
-					const visible = await owner.environments.retrieve(pendingId)
-					return Response.json({ ...visible, archived_at: "2026-12-01T00:00:00.000Z" })
-				}
-				return apiFetch(request)
+				const { id } = (await saved.clone().json()) as { id: string }
+				const created = await owner.environments.retrieve(id)
+				await owner.environments.archive(id, { version: 1 })
+				return Response.json(created, { status: 201 })
 			}
 			return apiFetch(request)
 		}
@@ -810,37 +727,6 @@ const integrationJourney = async (
 				expect(field(empty.container, "Example task").value).toBe(task)
 				expect(field(empty.container, "Name").value).toBe("Workspace from code examples")
 				await submit(environmentName.closest("form"))
-				await observe(() =>
-					expect(empty.container.textContent).toContain("Your Environment was accepted."),
-				)
-				expect(
-					[...empty.container.querySelectorAll("button")].some(
-						(item) =>
-							!item.disabled &&
-							["Create environment", "Cancel environment setup"].includes(item.textContent ?? ""),
-					),
-				).toBe(false)
-				expect(empty.container.querySelector("pre code")).toBeNull()
-				environmentState = "archived"
-				await type(field(empty.container, "API key"), TEST_API_KEY)
-				await click(button(empty.container, "Sign in"))
-				await observe(() =>
-					expect(empty.container.textContent).toContain("This environment is archived."),
-				)
-				expect(
-					[...empty.container.querySelectorAll("button")].some(
-						(item) => item.textContent === "Use this environment",
-					),
-				).toBe(false)
-				expect(button(empty.container, "Cancel environment setup")).toHaveProperty(
-					"disabled",
-					false,
-				)
-				expect(empty.container.querySelector("pre code")).toBeNull()
-				environmentState = "active"
-				await click(button(empty.container, "Check change"))
-				const useEnvironment = await observe(() => button(empty.container, "Use this environment"))
-				await click(useEnvironment)
 			}
 			await observe(() =>
 				expect(empty.container.querySelector("pre code")?.textContent).toContain(task),
@@ -865,8 +751,8 @@ const integrationJourney = async (
 			return
 		}
 		const name = "Reports workspace"
-		const first = await owner.waitForPending(await owner.environments.create({ name }))
-		const chosen = await owner.waitForPending(await owner.environments.create({ name }))
+		const first = await owner.environments.create({ name })
+		const chosen = await owner.environments.create({ name })
 		const supportedUrl = "https://api.test/workspace/v1/v1"
 		let endpoint = supportedUrl
 		const page = await open(apiFetch, `/agents/${agent.id}`, () => endpoint)
@@ -971,15 +857,9 @@ const sessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 		apiKey: TEST_API_KEY,
 		fetch: apiFetch,
 	})
-	const agent = await otherUser.waitForPending(
-		await otherUser.agents.create({ name: "Resource reader", model: "gpt-6.2-sol" }),
-	)
-	await otherUser.waitForPending(
-		await otherUser.environments.create({ name: "Resource environment" }),
-	)
-	const memory = await otherUser.waitForPending(
-		await otherUser.memoryStores.create({ name: "Shared notes" }),
-	)
+	const agent = await otherUser.agents.create({ name: "Resource reader", model: "gpt-6.2-sol" })
+	await otherUser.environments.create({ name: "Resource environment" })
+	const memory = await otherUser.memoryStores.create({ name: "Shared notes" })
 	const input = await otherUser.artifacts.create({
 		name: "Report input",
 		files: [{ path: "input.csv", content: "value\n42\n" }],
@@ -1081,16 +961,12 @@ const scheduleSessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 		if (model === undefined || replacementModel === undefined) {
 			throw new Error("No fixture model")
 		}
-		const agent = await owner.waitForPending(
-			await owner.agents.create({
-				name: "Repository reviewer",
-				model: model.id,
-				mcp_servers: [{ type: "url", name: "docs", url: "https://docs.example/mcp" }],
-			}),
-		)
-		const environment = await owner.waitForPending(
-			await owner.environments.create({ name: "Review environment" }),
-		)
+		const agent = await owner.agents.create({
+			name: "Repository reviewer",
+			model: model.id,
+			mcp_servers: [{ type: "url", name: "docs", url: "https://docs.example/mcp" }],
+		})
+		const environment = await owner.environments.create({ name: "Review environment" })
 		const memory = await owner.memoryStores.create({ name: "Shared notes" })
 		const artifact = await owner.artifacts.create({
 			name: "Review guide",
@@ -1118,33 +994,25 @@ const scheduleSessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 		})
 		expect(upload.status).toBe(201)
 		const uploaded = Schema.decodeUnknownSync(Schema.Struct({ id: FileId }))(await upload.json())
-		const vault = await owner.waitForPending(
-			await owner.vaults.create({ display_name: "Docs access" }),
-		)
-		const credential = await owner.waitForPending(
-			await owner.vaults.credentials.create(vault.id, {
-				auth: {
-					type: "static_secret",
-					scope: { match: "exact", targets: ["https://docs.example/mcp"] },
-					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-					token: Redacted.make("fixture-schedule-docs-secret"),
-				},
-			}),
-		)
-		const machineVault = await owner.waitForPending(
-			await owner.vaults.create({ display_name: "Machine access" }),
-		)
-		const machineCredential = await owner.waitForPending(
-			await owner.vaults.credentials.create(machineVault.id, {
-				display_name: "Source service",
-				auth: {
-					type: "static_secret",
-					scope: { match: "prefix", targets: ["https://source.example/"] },
-					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-					token: Redacted.make("fixture-schedule-machine-secret"),
-				},
-			}),
-		)
+		const vault = await owner.vaults.create({ display_name: "Docs access" })
+		const credential = await owner.vaults.credentials.create(vault.id, {
+			auth: {
+				type: "static_secret",
+				scope: { match: "exact", targets: ["https://docs.example/mcp"] },
+				send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+				token: Redacted.make("fixture-schedule-docs-secret"),
+			},
+		})
+		const machineVault = await owner.vaults.create({ display_name: "Machine access" })
+		const machineCredential = await owner.vaults.credentials.create(machineVault.id, {
+			display_name: "Source service",
+			auth: {
+				type: "static_secret",
+				scope: { match: "prefix", targets: ["https://source.example/"] },
+				send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+				token: Redacted.make("fixture-schedule-machine-secret"),
+			},
+		})
 
 		const task = {
 			type: "user.message" as const,
@@ -1154,37 +1022,35 @@ const scheduleSessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 				{ type: "text" as const, text: "Keep literal code and version pins.\n" },
 			],
 		}
-		const source = await owner.waitForPending(
-			await owner.sessions.create({
-				title: "Review source",
-				agent: agent.id,
-				environment_id: environment.id,
-				initial_events: [task],
-				vault_ids: [VaultId.make(vault.id), VaultId.make(machineVault.id)],
-				machine_credentials: [
-					{ credential_id: CredentialId.make(machineCredential.id), env: "SOURCE_TOKEN" },
-				],
-				resources: [
-					{
-						type: "github_repository",
-						url: "https://github.com/acme/source",
-						checkout: { type: "commit", sha: "a".repeat(40) },
-						mount_path: "/workspace/source",
-						access: "read_only",
-						authorization_token: "fixture-session-repository-secret",
-					},
-					{
-						type: "memory_store",
-						memory_store_id: memory.id,
-						access: "read_only",
-						instructions: "  Keep the source indentation.\n",
-					},
-					{ type: "artifact", artifact_id: artifact.id, version: 1, mount_path: "guides" },
-					{ type: "skill", artifact_id: skill.id, version: 1 },
-					{ type: "file", file_id: FileId.make(uploaded.id), mount_path: "input/source.ts" },
-				],
-			}),
-		)
+		const source = await owner.sessions.create({
+			title: "Review source",
+			agent: agent.id,
+			environment_id: environment.id,
+			initial_events: [task],
+			vault_ids: [VaultId.make(vault.id), VaultId.make(machineVault.id)],
+			machine_credentials: [
+				{ credential_id: CredentialId.make(machineCredential.id), env: "SOURCE_TOKEN" },
+			],
+			resources: [
+				{
+					type: "github_repository",
+					url: "https://github.com/acme/source",
+					checkout: { type: "commit", sha: "a".repeat(40) },
+					mount_path: "/workspace/source",
+					access: "read_only",
+					authorization_token: "fixture-session-repository-secret",
+				},
+				{
+					type: "memory_store",
+					memory_store_id: memory.id,
+					access: "read_only",
+					instructions: "  Keep the source indentation.\n",
+				},
+				{ type: "artifact", artifact_id: artifact.id, version: 1, mount_path: "guides" },
+				{ type: "skill", artifact_id: skill.id, version: 1 },
+				{ type: "file", file_id: FileId.make(uploaded.id), mount_path: "input/source.ts" },
+			],
+		})
 		await owner.sessions.events.send(source.id, {
 			events: [
 				{
@@ -1205,14 +1071,12 @@ const scheduleSessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 		expect(admittedTask.content.map((block) => block.text).join("\n")).toBe(
 			task.content.map((block) => block.text).join("\n"),
 		)
-		await owner.waitForPending(
-			await owner.agents.update(agent.id, {
-				version: 1,
-				name: "Reviewer v2",
-				model: replacementModel.id,
-				mcp_servers: [],
-			}),
-		)
+		await owner.agents.update(agent.id, {
+			version: 1,
+			name: "Reviewer v2",
+			model: replacementModel.id,
+			mcp_servers: [],
+		})
 		await owner.artifacts.versions.create(artifact.id, {
 			version: 1,
 			files: [{ path: "guide.md", content: "A newer guide." }],
@@ -1406,37 +1270,25 @@ const automationContextJourney = async (apiFetch: typeof globalThis.fetch) => {
 	if (model === undefined) {
 		throw new Error("The fixture deployment has no model")
 	}
-	const agent = await owner.waitForPending(
-		await owner.agents.create({
-			name: "Source reviewer",
-			model: model.id,
-			mcp_servers: [{ type: "url", name: "docs", url: "https://docs.example/mcp" }],
-		}),
-	)
-	const environment = await owner.waitForPending(
-		await owner.environments.create({ name: "Review workspace" }),
-	)
-	const spareAgent = await owner.waitForPending(
-		await owner.agents.create({ name: "Second reviewer", model: model.id }),
-	)
-	const spareEnvironment = await owner.waitForPending(
-		await owner.environments.create({ name: "Second workspace" }),
-	)
+	const agent = await owner.agents.create({
+		name: "Source reviewer",
+		model: model.id,
+		mcp_servers: [{ type: "url", name: "docs", url: "https://docs.example/mcp" }],
+	})
+	const environment = await owner.environments.create({ name: "Review workspace" })
+	const spareAgent = await owner.agents.create({ name: "Second reviewer", model: model.id })
+	const spareEnvironment = await owner.environments.create({ name: "Second workspace" })
 	const memory = await owner.memoryStores.create({ name: "Review notes" })
-	const vault = await owner.waitForPending(
-		await owner.vaults.create({ display_name: "Review access" }),
-	)
-	const credential = await owner.waitForPending(
-		await owner.vaults.credentials.create(vault.id, {
-			display_name: "Docs access",
-			auth: {
-				type: "static_secret",
-				scope: { match: "exact", targets: ["https://docs.example/mcp"] },
-				send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-				token: Redacted.make("fixture-docs-secret"),
-			},
-		}),
-	)
+	const vault = await owner.vaults.create({ display_name: "Review access" })
+	const credential = await owner.vaults.credentials.create(vault.id, {
+		display_name: "Docs access",
+		auth: {
+			type: "static_secret",
+			scope: { match: "exact", targets: ["https://docs.example/mcp"] },
+			send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+			token: Redacted.make("fixture-docs-secret"),
+		},
+	})
 	const writes: Array<{ readonly key: string | null; readonly body: unknown }> = []
 	let loseOpeningReply = true
 	let choicesUnavailable = false
@@ -1566,13 +1418,11 @@ const automationContextJourney = async (apiFetch: typeof globalThis.fetch) => {
 		expect((await owner.automations.list()).data).toHaveLength(1)
 		expect(field(page.container, "Name").value).toBe("Review source daily")
 		// The first write committed. The visible Agent advances before the same submission retries.
-		await owner.waitForPending(
-			await owner.agents.update(agent.id, {
-				version: 1,
-				name: "Source reviewer v2",
-				mcp_servers: [],
-			}),
-		)
+		await owner.agents.update(agent.id, {
+			version: 1,
+			name: "Source reviewer v2",
+			mcp_servers: [],
+		})
 		await refreshFromVisibility()
 		expectOriginalChoices()
 		choicesUnavailable = true
@@ -1646,13 +1496,11 @@ const automationContextJourney = async (apiFetch: typeof globalThis.fetch) => {
 		await waitFor(() => expect(page.container.textContent).toContain("total.ts · read-only"))
 		await exerciseRepositoryEditor("Save")
 		await type(field(page.container, "File mount path"), "input/review.ts")
-		await owner.waitForPending(
-			await owner.automations.update(saved.id, {
-				revision: saved.revision,
-				vault_ids: [],
-				custom_tools: "refuse",
-			}),
-		)
+		await owner.automations.update(saved.id, {
+			revision: saved.revision,
+			vault_ids: [],
+			custom_tools: "refuse",
+		})
 		await click(button(page.container, "Save"))
 		await waitFor(() => expect(page.container.querySelector("form")).toBeNull())
 		await waitFor(() => expect(button(page.container, "Use v2")).toBeTruthy())
@@ -1702,19 +1550,13 @@ const fileJourney = async (apiFetch: typeof globalThis.fetch) => {
 		if (suggestion === undefined) {
 			throw new Error("The test deployment has no configured model")
 		}
-		const agent = await owner.waitForPending(
-			await owner.agents.create({ name: "File reader", model: suggestion.id }),
-		)
-		const environment = await owner.waitForPending(
-			await owner.environments.create({ name: "File reader environment" }),
-		)
-		const first = await owner.waitForPending(
-			await owner.sessions.create({
-				title: "Source workspace",
-				agent: agent.id,
-				environment_id: environment.id,
-			}),
-		)
+		const agent = await owner.agents.create({ name: "File reader", model: suggestion.id })
+		const environment = await owner.environments.create({ name: "File reader environment" })
+		const first = await owner.sessions.create({
+			title: "Source workspace",
+			agent: agent.id,
+			environment_id: environment.id,
+		})
 		const bytes = new Uint8Array([0, 127, 255])
 		const uploaded = await apiFetch("https://api.test/v1/files?filename=source.bin", {
 			method: "POST",
@@ -2016,12 +1858,8 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 								throw new Error("The inline setup did not create both resources.")
 							}
 							await flush(async () => {
-								await other.waitForPending(
-									await other.agents.create({ name: "Another agent", model: agent.model.id }),
-								)
-								await other.waitForPending(
-									await other.environments.create({ name: "Another workspace" }),
-								)
+								await other.agents.create({ name: "Another agent", model: agent.model.id })
+								await other.environments.create({ name: "Another workspace" })
 								laggingChoices = false
 								await refreshFromVisibility()
 							})
@@ -2057,9 +1895,7 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 								throw new Error("The task session was not persisted.")
 							}
 							await flush(async () => {
-								await other.waitForPending(
-									await other.agents.update(agent.id, { version: 1, name: "Assistant v2" }),
-								)
+								await other.agents.update(agent.id, { version: 1, name: "Assistant v2" })
 							})
 							await vi.waitFor(
 								async () => {

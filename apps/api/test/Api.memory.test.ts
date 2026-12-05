@@ -17,6 +17,7 @@ import {
 	SessionResourceId,
 } from "@checkfu/domain/Session/SessionResource"
 import type { MemoryStoreResource } from "@checkfu/domain/Session/SessionResource"
+import { MemoryStoreView } from "@checkfu/domain/Memory/MemoryStoreView.view"
 import { MemoryView } from "@checkfu/domain/Memory/MemoryView.view"
 import * as Effect from "effect/Effect"
 import * as Stream from "effect/Stream"
@@ -413,7 +414,57 @@ describe("Memory stores", () => {
 			}),
 		))
 
-	it("answers pending, not another writer's version, when a later write lands before the read", async () => {
+	it("answers memory store writes from committed state when the view times out", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const views = yield* MemoryStoreView
+					const lagging = {
+						...views,
+						get: (
+							ref: Parameters<typeof views.get>[0],
+							options?: Parameters<typeof views.get>[1],
+						) =>
+							options?.atLeast === undefined
+								? views.get(ref, options)
+								: Effect.fail(new WaitTimeout({ view: "MemoryStoreView", key: ref.id })),
+					} as unknown as typeof views
+					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(MemoryStoreView, lagging),
+					)
+					const created = yield* request(apiFetch, "POST", "/v1/memory_stores", {
+						name: "Notes",
+						description: "Shared notes",
+					})
+					expect(created.status).toBe(201)
+					const store = yield* json<StoreBody>(created)
+					expect(store).toMatchObject({
+						type: "memory_store",
+						name: "Notes",
+						description: "Shared notes",
+						archived_at: null,
+					})
+					expect(store.updated_at).toBe(store.created_at)
+					const path = `/v1/memory_stores/${store.id}`
+					const renamed = yield* request(apiFetch, "POST", path, { name: "Team notes" })
+					expect(renamed.status).toBe(200)
+					const after = yield* json<StoreBody>(renamed)
+					expect(after).toMatchObject({ name: "Team notes", created_at: store.created_at })
+					expect(Date.parse(after.updated_at)).toBeGreaterThanOrEqual(Date.parse(store.updated_at))
+					const archived = yield* request(apiFetch, "POST", `${path}/archive`)
+					expect(archived.status).toBe(200)
+					expect((yield* json<StoreBody>(archived)).archived_at).not.toBeNull()
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	it("answers with the current memory when a later write lands before the read", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 1, 1),
 		)
@@ -452,10 +503,8 @@ describe("Memory stores", () => {
 					const path = `/v1/memory_stores/${store.id}/memories/${created.id}`
 					other = () => request(apiFetch, "POST", path, { content: "Writer B." })
 					const answer = yield* request(apiFetch, "POST", path, { content: "Writer A." })
-					expect([answer.status, yield* json(answer)]).toEqual([
-						202,
-						{ id: created.id, type: "memory", pending: true, memory_store_id: store.id },
-					])
+					expect(answer.status).toBe(200)
+					expect(yield* json(answer)).toMatchObject({ content: "Writer B.", version: 3 })
 					const now = yield* json<MemoryBody>(yield* request(apiFetch, "GET", path))
 					expect([now.content, now.version]).toEqual(["Writer B.", 3])
 				}).pipe(Effect.scoped, Effect.provide(layer)),
@@ -465,7 +514,7 @@ describe("Memory stores", () => {
 		}
 	})
 
-	it("answers pending, not that the write failed, when a delete lands before the read", async () => {
+	it("answers 404 when a delete lands before the read after a write", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 1, 1),
 		)
@@ -504,10 +553,7 @@ describe("Memory stores", () => {
 					const path = `/v1/memory_stores/${store.id}/memories/${created.id}`
 					other = () => request(apiFetch, "DELETE", path)
 					const answer = yield* request(apiFetch, "POST", path, { content: "Writer A." })
-					expect([answer.status, yield* json(answer)]).toEqual([
-						202,
-						{ id: created.id, type: "memory", pending: true, memory_store_id: store.id },
-					])
+					expect(answer.status).toBe(404)
 					expect((yield* request(apiFetch, "GET", path)).status).toBe(404)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
@@ -740,7 +786,7 @@ describe("Memory stores", () => {
 		}
 	})
 
-	it("answers pending, not success, while the store's listing does not show a write", async () => {
+	it("answers with the written memory while the store's listing catches up", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 1, 1),
 		)
@@ -774,10 +820,8 @@ describe("Memory stores", () => {
 					const path = `/v1/memory_stores/${store.id}/memories/${created.id}`
 					lagging = true
 					const answer = yield* request(apiFetch, "POST", path, { content: "Two." })
-					expect([answer.status, yield* json(answer)]).toEqual([
-						202,
-						{ id: created.id, type: "memory", pending: true, memory_store_id: store.id },
-					])
+					expect(answer.status).toBe(200)
+					expect(yield* json(answer)).toMatchObject({ content: "Two.", version: 2 })
 					const now = yield* json<MemoryBody>(yield* request(apiFetch, "GET", path))
 					expect([now.content, now.version]).toEqual(["Two.", 2])
 				}).pipe(Effect.scoped, Effect.provide(layer)),

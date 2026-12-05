@@ -68,8 +68,9 @@ import {
 	createIdentity,
 	handled,
 	idempotentId,
-	isPending,
-	orPending,
+	orCommitted,
+	recordedAt,
+	retryAfterCommit,
 	randomId,
 	readExisting,
 	reject,
@@ -310,6 +311,35 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				}
 			})
 
+		const committed = (id: AgentId) =>
+			Effect.gen(function* () {
+				const state = yield* agents.get(id)
+				if (state.status === "") {
+					return yield* reject(404, `Agent ${id} not found.`)
+				}
+				if (state.created_at === 0) {
+					return yield* retryAfterCommit(`Agent ${id} is not readable yet.`)
+				}
+				return publicAgent({
+					id,
+					type: "agent",
+					version: state.version,
+					current_version_id: AgentVersionId.make(state.current_version_id),
+					name: state.name,
+					harness: state.harness,
+					...(state.replies_only === undefined ? {} : { replies_only: state.replies_only }),
+					model: { id: state.model_id, provider_credential_id: state.provider_credential_id },
+					system: state.has_system ? state.system : null,
+					description: state.has_description ? state.description : null,
+					mcp_servers: decodeMcpServers(state.mcp_servers),
+					tools: decodeAgentTools(state.tools),
+					metadata: state.metadata,
+					created_at: recordedAt(state.created_at),
+					updated_at: recordedAt(state.updated_at),
+					archived_at: state.archived_at === null ? null : recordedAt(state.archived_at),
+				})
+			})
+
 		const loadCommittedAgentVersion = (
 			id: AgentId,
 			version: number,
@@ -318,40 +348,31 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 		) =>
 			Effect.gen(function* () {
 				const waitTimeout = yield* AgentVersionWaitTimeout
-				const headResult = yield* agentViews
-					.get(Agent.ref(id), agentCommit === undefined ? {} : { atLeast: agentCommit })
-					.pipe(orPending(id, "agent"))
-				if (isPending(headResult)) {
-					return headResult
-				}
+				const headResult = yield* agentViews.get(
+					Agent.ref(id),
+					agentCommit === undefined ? {} : { atLeast: agentCommit },
+				)
 				let head = Option.getOrNull(headResult)
 				if (head === null && agentCommit === undefined) {
-					const waitedHead = yield* agentViews
-						.waitFor(Agent.ref(id), { version: { gte: version } }, { timeout: waitTimeout })
-						.pipe(orPending(id, "agent"))
-					if (isPending(waitedHead)) {
-						return waitedHead
-					}
+					const waitedHead = yield* agentViews.waitFor(
+						Agent.ref(id),
+						{ version: { gte: version } },
+						{ timeout: waitTimeout },
+					)
 					head = waitedHead
 				}
 				const lookupKey = agentVersionLookupKey(id, version)
-				const versionResult = yield* agentVersionsByNumber
-					.get(
-						lookupKey,
-						agentCommit === undefined ? {} : { atLeast: agentCommit, timeout: waitTimeout },
-					)
-					.pipe(orPending(id, "agent"))
-				if (isPending(versionResult)) {
-					return versionResult
-				}
+				const versionResult = yield* agentVersionsByNumber.get(
+					lookupKey,
+					agentCommit === undefined ? {} : { atLeast: agentCommit, timeout: waitTimeout },
+				)
 				let minted = Option.getOrNull(versionResult)
 				if (minted === null && agentCommit === undefined) {
-					const waitedVersion = yield* agentVersionsByNumber
-						.waitFor(lookupKey, { version }, { timeout: waitTimeout })
-						.pipe(orPending(id, "agent"))
-					if (isPending(waitedVersion)) {
-						return waitedVersion
-					}
+					const waitedVersion = yield* agentVersionsByNumber.waitFor(
+						lookupKey,
+						{ version },
+						{ timeout: waitTimeout },
+					)
 					minted = waitedVersion
 				}
 				if (head === null || minted === null) {
@@ -374,7 +395,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					updated_at: minted.created_at,
 					archived_at: null,
 				}
-			})
+			}).pipe(orCommitted(committed(id)))
 
 		const archiveCommit = Effect.fnUntraced(function* (id: AgentId, version?: number) {
 			if (version === undefined) {
@@ -395,10 +416,15 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 		})
 
 		const archive = (id: AgentId, version?: number) =>
-			archiveAndRead(id, "agent", "Agent", archiveCommit(id, version), (commit) =>
-				agentViews
-					.get(Agent.ref(id), commit === undefined ? {} : { atLeast: commit })
-					.pipe(Effect.map(Option.map((agent) => (agent === null ? null : publicAgent(agent))))),
+			archiveAndRead(
+				id,
+				"Agent",
+				archiveCommit(id, version),
+				(commit) =>
+					agentViews
+						.get(Agent.ref(id), commit === undefined ? {} : { atLeast: commit })
+						.pipe(Effect.map(Option.map((agent) => (agent === null ? null : publicAgent(agent))))),
+				committed(id),
 			).pipe(handled)
 
 		return handlers
@@ -612,13 +638,12 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 							configuration,
 						}),
 					)
-					const result = yield* loadCommittedAgentVersion(
+					return yield* loadCommittedAgentVersion(
 						id,
 						receipt.reply.version,
 						commitForStream(receipt.commits, `Agent/${id}`),
 						"Failed to load updated agent.",
 					)
-					return isPending(result) ? { ...result, version: receipt.reply.version } : result
 				}).pipe(handled),
 			)
 			.handle("archive", ({ params, query }) => archive(params.agent_id, query.version))

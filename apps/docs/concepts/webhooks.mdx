@@ -8,19 +8,19 @@ A Webhook is an HTTPS endpoint of yours that Checkfu calls when something happen
 ## Register in the Dashboard
 
 1. Open **Webhooks** and choose **Add webhook**. Enter the receiver's final public HTTPS URL and select the events it should receive. Choose **Create webhook**.
-2. When **Webhook created** appears, choose **Copy signing secret** and store it privately. Configure your receiver before sending a test. The Dashboard shows this receipt once. See [Receive webhooks](/guides/receive-webhooks).
+2. When **Webhook created** appears, choose **Copy signing secret** and store it privately. Configure your receiver before sending a test. The Dashboard shows this secret once. See [Receive webhooks](/guides/receive-webhooks).
 3. Choose **Open webhook**, then **Send test delivery**. The Dashboard opens the new `webhook.test` attempt. Choose **Delivery history** to return to the list. If the Dashboard cannot confirm the test, choose **Refresh deliveries** and check the history before sending another.
 
 If the Dashboard cannot confirm registration, keep the original tab open. If your session expires, choose **Sign in (new tab)** and sign in to the same deployment. Return to the original tab and choose **Retry setup** to recover the same Webhook and signing secret.
 
 ## Register with the SDK
 
-Set `CHECKFU_BASE_URL` to the Checkfu deployment you want to register with. Configure the receiver URL, a stable registration key, and an operator-owned file excluded from source control. Reuse the deployment, receiver URL, key, and file when checking an uncertain result. Choose a separate receipt file for each deployment.
+Set `CHECKFU_BASE_URL` to the Checkfu deployment you want to register with. Configure the receiver URL, a stable registration key, and an operator-owned file excluded from source control. Reuse the deployment, receiver URL, key, and file when you run the registration again. Choose a separate file for each deployment.
 
 ```sh
 export CHECKFU_WEBHOOK_URL="https://hooks.example.com/checkfu"
 export CHECKFU_WEBHOOK_REGISTRATION_KEY="your-stable-registration-id"
-export CHECKFU_WEBHOOK_RECEIPT=".checkfu/webhook-receipt.json"
+export CHECKFU_WEBHOOK_FILE=".checkfu/webhook.json"
 ```
 
 ```ts registration.ts
@@ -31,7 +31,7 @@ import type Checkfu from "@checkfu/sdk"
 
 const eventTypes = ["session.status_idled", "automation_run.failed"] as const
 
-export class ReceiptError extends Error {}
+export class RegistrationError extends Error {}
 
 type Registration = {
 	id: WebhookId
@@ -42,11 +42,11 @@ type Registration = {
 	signing_secret: string
 }
 
-async function readReceipt(path: string): Promise<Registration | undefined> {
+async function readRegistration(path: string): Promise<Registration | undefined> {
 	try {
 		const info = await lstat(path)
 		if (!info.isFile() || (process.platform !== "win32" && (info.mode & 0o077) !== 0)) {
-			throw new ReceiptError("The webhook receipt must be an owner-only file.")
+			throw new RegistrationError("The webhook file must be owner-only.")
 		}
 		const stored: Registration = JSON.parse(await readFile(path, "utf8"))
 		if (
@@ -56,11 +56,11 @@ async function readReceipt(path: string): Promise<Registration | undefined> {
 			typeof stored.signing_secret !== "string" ||
 			!Number.isSafeInteger(stored.secret_revision)
 		) {
-			throw new ReceiptError("The private receipt is invalid.")
+			throw new RegistrationError("The webhook file is invalid.")
 		}
 		if (typeof stored.base_url !== "string" || stored.base_url === "") {
-			throw new ReceiptError(
-				"The receipt does not identify a Checkfu deployment. Verify its origin before using the signing secret.",
+			throw new RegistrationError(
+				"The webhook file does not identify a Checkfu deployment. Verify its origin before using the signing secret.",
 			)
 		}
 		return { ...stored, id: WebhookId.make(stored.id) }
@@ -70,12 +70,12 @@ async function readReceipt(path: string): Promise<Registration | undefined> {
 	}
 }
 
-async function saveReceipt(path: string, receipt: Registration) {
+async function saveRegistration(path: string, registration: Registration) {
 	await mkdir(dirname(path), { recursive: true, mode: 0o700 })
-	const directory = await mkdtemp(join(dirname(path), ".webhook-receipt-"))
+	const directory = await mkdtemp(join(dirname(path), ".webhook-"))
 	try {
-		const staged = join(directory, "receipt.json")
-		await writeFile(staged, JSON.stringify(receipt), { flag: "wx", mode: 0o600 })
+		const staged = join(directory, "webhook.json")
+		await writeFile(staged, JSON.stringify(registration), { flag: "wx", mode: 0o600 })
 		await link(staged, path)
 	} finally {
 		await rm(directory, { recursive: true, force: true })
@@ -89,68 +89,66 @@ export async function register(
 	path: string,
 ) {
 	if (key.trim() === "") throw new Error("Set a stable registration key.")
-	let stored = await readReceipt(path)
-	if (stored !== undefined && stored.base_url !== client.baseUrl) {
-		throw new ReceiptError(
-			"The receipt belongs to a different Checkfu deployment. Choose another private receipt file.",
-		)
-	}
-	if (stored !== undefined && (stored.key !== key || stored.url !== url)) {
-		throw new ReceiptError("The receipt already belongs to another registration.")
-	}
+	const stored = await readRegistration(path)
 	if (stored === undefined) {
 		const created = await client.webhooks.create(
 			{ url, event_types: eventTypes },
 			{ idempotencyKey: key },
 		)
-		stored = {
-			id: WebhookId.make(created.id),
-			base_url: client.baseUrl,
-			url,
-			key,
-			secret_revision: "secret_revision" in created ? created.secret_revision : 1,
-			signing_secret: created.signing_secret,
-		}
 		try {
-			await saveReceipt(path, stored)
+			await saveRegistration(path, {
+				id: WebhookId.make(created.id),
+				base_url: client.baseUrl,
+				url,
+				key,
+				secret_revision: created.secret_revision,
+				signing_secret: created.signing_secret,
+			})
 		} catch {
-			throw new ReceiptError(
-				`Could not save the receipt for ${created.id}. Fix the private path and retry with the same registration key.`,
+			throw new RegistrationError(
+				`Could not save the signing secret for ${created.id}. Fix the private path and retry with the same registration key.`,
 			)
 		}
+		return { id: created.id, next: "Secret saved. Configure your receiver from the private file." }
 	}
-	// The filtered listing confirms that the registration is visible.
-	const listing = await client.webhooks.list({ id: stored.id, limit: 1 }).catch(() => undefined)
-	const ready = listing?.data.find((webhook) => webhook.id === stored.id)
-
-	if (ready === undefined)
-		return { id: stored.id, next: "Receipt saved. Run this again to check visibility." }
-	if (ready.secret_revision !== stored.secret_revision) {
+	if (stored.base_url !== client.baseUrl) {
+		throw new RegistrationError(
+			"The webhook file belongs to a different Checkfu deployment. Choose another private file.",
+		)
+	}
+	if (stored.key !== key || stored.url !== url) {
+		throw new RegistrationError("The webhook file already belongs to another registration.")
+	}
+	const current = await client.webhooks.retrieve(stored.id)
+	if (current.secret_revision !== stored.secret_revision) {
 		return {
 			id: stored.id,
-			next: "Receipt saved. The signing revision has moved. Reconcile the current secret before starting the receiver.",
+			next: "The signing revision has moved. Reconcile the current secret before starting the receiver.",
 		}
 	}
-	return { id: stored.id, next: "Receipt saved. Configure your receiver from the private file." }
+	return {
+		id: stored.id,
+		next: "Already registered. Configure your receiver from the private file.",
+	}
 }
 ```
 
 ```ts register-webhook.mts
 import Checkfu from "@checkfu/sdk"
-import { ReceiptError, register } from "./registration.ts"
+import { RegistrationError, register } from "./registration.ts"
 
 const client = new Checkfu()
 try {
 	const url = process.env.CHECKFU_WEBHOOK_URL ?? ""
 	const key = process.env.CHECKFU_WEBHOOK_REGISTRATION_KEY ?? ""
-	const receipt = process.env.CHECKFU_WEBHOOK_RECEIPT ?? ".checkfu/webhook-receipt.json"
-	const result = await register(client, url, key, receipt)
+	const file = process.env.CHECKFU_WEBHOOK_FILE ?? ".checkfu/webhook.json"
+	const result = await register(client, url, key, file)
 	console.log(result.id, result.next)
 } catch (error) {
 	console.error(
-		error instanceof ReceiptError
+		error instanceof RegistrationError
 			? error.message
-			: "Registration could not finish. Preserve the operation key and check the private receipt path before retrying.",
+			: "Registration could not finish. Keep the registration key and check the private file path before retrying.",
 	)
 	process.exitCode = 1
 } finally {
@@ -158,11 +156,11 @@ try {
 }
 ```
 
-Run `npx tsx register-webhook.mts`. The file is created with owner-only permissions on POSIX systems. Use an owner-only directory on Windows. Use its `signing_secret` as `CHECKFU_WEBHOOK_SECRET` in [Receive webhooks](/guides/receive-webhooks). If visibility fails, keep the receipt and run the same command again.
+Run `npx tsx register-webhook.mts`. The file is created with owner-only permissions on POSIX systems. Use an owner-only directory on Windows. Use its `signing_secret` as `CHECKFU_WEBHOOK_SECRET` in [Receive webhooks](/guides/receive-webhooks).
 
 <Warning>
-	Save the creation receipt privately before checking visibility. Reading a Webhook omits
-	`signing_secret`.
+	Save the create response's `signing_secret` privately before doing anything else. Reading a
+	Webhook omits `signing_secret`.
 </Warning>
 
 The URL must be public HTTPS. A Webhook only receives events that happen after it is created.

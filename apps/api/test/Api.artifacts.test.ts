@@ -104,7 +104,12 @@ const withApi = <A>(
 		readonly uploadFile: (filename: string, bytes: Uint8Array) => Effect.Effect<Response>
 		readonly callLagging: (path: string) => Effect.Effect<Response>
 		readonly steerReads: (read: (call: number) => "real" | "die" | "stale") => void
-		readonly callSteered: (method: string, path: string, body?: unknown) => Effect.Effect<Response>
+		readonly callSteered: (
+			method: string,
+			path: string,
+			body?: unknown,
+			headers?: Record<string, string>,
+		) => Effect.Effect<Response>
 		readonly callViewless: (
 			method: string,
 			path: string,
@@ -294,11 +299,11 @@ const withApi = <A>(
 					steer = read
 					reads.clear()
 				},
-				callSteered: (method, path, body) =>
+				callSteered: (method, path, body, headers) =>
 					sendRequest(steered.fetch, {
 						method,
 						path,
-						headers: AUTH_HEADERS,
+						headers: { ...AUTH_HEADERS, ...headers },
 						...(body === undefined ? {} : { body }),
 					}),
 				callViewless: (method, path, body, headers) =>
@@ -1082,7 +1087,7 @@ describe("Artifacts API", () => {
 			}),
 		))
 
-	it("names the committed version in a pending version receipt", () =>
+	it("asks for a retry when the read after a committed version fails", () =>
 		withApi(({ call, steerReads, callSteered }) =>
 			Effect.gen(function* () {
 				const artifact = yield* json<ArtifactBody>(
@@ -1092,34 +1097,35 @@ describe("Artifacts API", () => {
 					}),
 				)
 				steerReads((n) => (n === 2 ? "die" : "real"))
-				const pending = yield* callSteered("POST", `/v1/artifacts/${artifact.id}/versions`, {
+				const unreadable = yield* callSteered("POST", `/v1/artifacts/${artifact.id}/versions`, {
 					version: 1,
 					files: [{ path: "a.txt", content: "b" }],
 				})
-				expect(pending.status).toBe(202)
-				expect(yield* json<unknown>(pending)).toEqual({
-					id: artifact.id,
-					type: "artifact_version",
-					version: 2,
-					pending: true,
+				expect(unreadable.status).toBe(503)
+				expect(unreadable.headers.get("x-should-retry")).toBe("true")
+				const replayed = yield* call("POST", `/v1/artifacts/${artifact.id}/versions`, {
+					version: 1,
+					files: [{ path: "a.txt", content: "b" }],
 				})
+				expect(replayed.status).toBe(201)
+				expect(yield* json<unknown>(replayed)).toMatchObject({ version: 2 })
 				const version = yield* call("GET", `/v1/artifacts/${artifact.id}/versions/2`)
 				expect(version.status).toBe(200)
 			}),
 		))
 
-	it("answers 202 with the id when the read after a committed create fails", () =>
+	it("asks for a retry when the read after a committed create fails", () =>
 		withApi(({ call, steerReads, callSteered }) =>
 			Effect.gen(function* () {
 				steerReads((n) => (n === 2 ? "die" : "real"))
-				const created = yield* callSteered("POST", "/v1/artifacts", {
-					name: "A",
-					files: [{ path: "a.txt", content: "a" }],
-				})
-				expect(created.status).toBe(202)
-				const pending = yield* json<{ id: string; type: string; pending: boolean }>(created)
-				expect(pending).toMatchObject({ type: "artifact", pending: true })
-				expect((yield* call("GET", `/v1/artifacts/${pending.id}`)).status).toBe(200)
+				const body = { name: "A", files: [{ path: "a.txt", content: "a" }] }
+				const key = { "Idempotency-Key": "artifact-read-fails" }
+				const created = yield* callSteered("POST", "/v1/artifacts", body, key)
+				expect(created.status).toBe(503)
+				expect(created.headers.get("x-should-retry")).toBe("true")
+				const replayed = yield* call("POST", "/v1/artifacts", body, key)
+				expect(replayed.status).toBe(201)
+				expect(yield* json<ArtifactBody>(replayed)).toMatchObject({ name: "A", version: 1 })
 			}),
 		))
 

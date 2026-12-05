@@ -48,7 +48,6 @@ export interface SurfaceOperation {
 	readonly headers: ReadonlyArray<SurfaceParam>
 	readonly supportsIdempotencyKey: boolean
 	readonly requiresIdempotencyKey: boolean
-	readonly supportsPending: boolean
 	readonly noContent: boolean
 	readonly kind: SurfaceOperationKind
 	readonly retrySafety: SurfaceRetrySafety
@@ -91,7 +90,6 @@ const RESERVED_ROOT_MEMBERS = new Set([
 	"raw",
 	"generateIdempotencyKey",
 	"withOptions",
-	"waitForPending",
 	"close",
 ])
 
@@ -401,7 +399,6 @@ const buildOperation = (group: Group, method: Method): SurfaceOperation => {
 	const requiresIdempotencyKey = headers.some(
 		(h) => h.wireName.toLowerCase() === "idempotency-key" && h.required,
 	)
-	const supportsPending = method.responses.some((r) => r.status === "202")
 
 	const sse = detectSse(method, queryParams, endpointRef)
 	const kind: SurfaceOperationKind =
@@ -440,7 +437,6 @@ const buildOperation = (group: Group, method: Method): SurfaceOperation => {
 		headers,
 		supportsIdempotencyKey,
 		requiresIdempotencyKey,
-		supportsPending,
 		noContent,
 		kind,
 		retrySafety,

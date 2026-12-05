@@ -5260,7 +5260,7 @@ const vaultsArchiveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(vaultsArchiveCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Archive a vault and its credentials. A 200 means the vault's storage confirmed every secret gone; custody.erasing counts the credentials whose records have not caught up yet. A 202 receipt means the archive is recorded but that confirmation is still to come; erasure continues in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. Resend the archive to check for a 200 confirmation. Reading the vault shows the archived_at timestamp and outstanding credential records.",
+		"Archive a vault and its credentials and return the archived vault. Erasing the stored secrets may finish in the background: custody counts the credentials still storing, held or erasing, and reading the vault again shows the progress. Sessions cannot start new MCP requests using a revoked credential after the change is recorded.",
 	),
 )
 
@@ -5347,7 +5347,7 @@ const vaultsDeleteCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(vaultsDeleteCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Delete a vault and its credentials. A 200 (secrets: erased) means the vault's storage confirmed every secret gone. A 202 (secrets: erasing) means the delete is recorded but that confirmation is still to come; erasure continues in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. custody.erasing counts the credentials whose records have not caught up yet. Sending the delete again returns the current state.",
+		"Delete a vault and its credentials. The delete is recorded when this returns; erasing the stored secrets may finish in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. Sending the delete again is safe.",
 	),
 )
 
@@ -5551,7 +5551,7 @@ const vaultsCredentialsArchiveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(vaultsCredentialsArchiveCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Archive a credential. A 200 means storage confirmed its secret gone (custody: erased). A 202 receipt means the archive is recorded but that confirmation is still to come; erasure continues in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. Read the credential again until archived_at is set and custody is erased.",
+		"Archive a credential and return it. custody is erased once storage confirmed its secret gone, or erasing while that finishes in the background; read the credential again to follow it. Sessions cannot start new MCP requests using a revoked credential after the change is recorded.",
 	),
 )
 
@@ -5659,7 +5659,7 @@ const vaultsCredentialsDeleteCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(vaultsCredentialsDeleteCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Delete a credential. A 200 (custody: erased) means storage confirmed its secret gone. A 202 (custody: erasing) means the delete is recorded but that confirmation is still to come; erasure continues in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. Sending the delete again returns the current state.",
+		"Delete a credential. The delete is recorded when this returns; erasing its stored secret may finish in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. Sending the delete again is safe.",
 	),
 )
 

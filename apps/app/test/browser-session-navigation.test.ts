@@ -31,19 +31,13 @@ it.skipIf(!required && !chrome)(
 						fetch: apiFetch,
 					})
 					try {
-						const agent = await owner.waitForPending(
-							await owner.agents.create({ name: "Catalog reader", model }),
-						)
-						const environment = await owner.waitForPending(
-							await owner.environments.create({ name: "Reading room" }),
-						)
-						const session = await owner.waitForPending(
-							await owner.sessions.create({
-								agent: agent.id,
-								environment_id: environment.id,
-								title: "Catalog review",
-							}),
-						)
+						const agent = await owner.agents.create({ name: "Catalog reader", model })
+						const environment = await owner.environments.create({ name: "Reading room" })
+						const session = await owner.sessions.create({
+							agent: agent.id,
+							environment_id: environment.id,
+							title: "Catalog review",
+						})
 						const path = `/sessions/${session.id}`
 						const prompt = "Which reading room entries changed?"
 						const writes: Array<{ key: string; body: unknown; status: number }> = []
@@ -225,23 +219,17 @@ it.skipIf(!required && !chrome)(
 						apiKey: TEST_API_KEY,
 						fetch: apiFetch,
 					})
-					const agent = await owner.waitForPending(
-						await owner.agents.create({
-							name: `Reading list helper ${"x".repeat(140)}`,
-							model,
-						}),
-					)
-					const environment = await owner.waitForPending(
-						await owner.environments.create({ name: "Reading list" }),
-					)
+					const agent = await owner.agents.create({
+						name: `Reading list helper ${"x".repeat(140)}`,
+						model,
+					})
+					const environment = await owner.environments.create({ name: "Reading list" })
 					const startSession = async (title: string) =>
-						owner.waitForPending(
-							await owner.sessions.create({
-								agent: agent.id,
-								environment_id: environment.id,
-								title,
-							}),
-						)
+						await owner.sessions.create({
+							agent: agent.id,
+							environment_id: environment.id,
+							title,
+						})
 					const riverMaps = await startSession("River Maps")
 					for (let index = 1; index <= 24; index++) {
 						await startSession(`Reading note ${index}`)
@@ -518,22 +506,16 @@ it.skipIf(!required && !chrome)(
 								"the default list for an off-site return path",
 							)
 
-							const updatedAgent = await owner.waitForPending(
-								await owner.agents.update(agent.id, {
-									version: agent.version,
-									name: "Reading list editor",
-								}),
-							)
-							const decoy = await owner.waitForPending(
-								await owner.agents.create({ name: "Other helper", model }),
-							)
+							const updatedAgent = await owner.agents.update(agent.id, {
+								version: agent.version,
+								name: "Reading list editor",
+							})
+							const decoy = await owner.agents.create({ name: "Other helper", model })
 							for (const [id, title] of [
 								[updatedAgent.id, "Updated reading list"],
 								[decoy.id, "Other helper session"],
 							] as const) {
-								await owner.waitForPending(
-									await owner.sessions.create({ agent: id, environment_id: environment.id, title }),
-								)
+								await owner.sessions.create({ agent: id, environment_id: environment.id, title })
 							}
 							const agentPath = "/agents/" + agent.id
 							const scoped = async (version?: number) => {
@@ -712,11 +694,9 @@ it.skipIf(!required && !chrome)(
 							})
 
 							for (let index = 1; index <= 24; index++) {
-								await owner.waitForPending(
-									await owner.agents.create({ name: `Library helper ${index}`, model }),
-								)
+								await owner.agents.create({ name: `Library helper ${index}`, model })
 							}
-							await owner.waitForPending(await owner.agents.archive(agent.id))
+							await owner.agents.archive(agent.id)
 							await navigate("/sessions?status=idle")
 							await row("Other helper session")
 							await click("main nav[aria-label='Pages'] a", "Older")
@@ -877,25 +857,17 @@ it.skipIf(!required && !chrome)(
 							fetch: apiFetch,
 						})
 						try {
-							const agent = await owner.waitForPending(
-								await owner.agents.create({
-									name: "Reading list reviewer",
-									model,
-									system: "Use the pinned reading list.",
-									mcp_servers: [{ type: "url", name: "reading", url: server }],
-								}),
-							)
-							const environment = await owner.waitForPending(
-								await owner.environments.create({
-									name: "Reading workspace",
-								}),
-							)
-							await owner.waitForPending(
-								await owner.environments.create({ name: "Other workspace" }),
-							)
-							const vault = await owner.waitForPending(
-								await owner.vaults.create({ display_name: "Reading access" }),
-							)
+							const agent = await owner.agents.create({
+								name: "Reading list reviewer",
+								model,
+								system: "Use the pinned reading list.",
+								mcp_servers: [{ type: "url", name: "reading", url: server }],
+							})
+							const environment = await owner.environments.create({
+								name: "Reading workspace",
+							})
+							await owner.environments.create({ name: "Other workspace" })
+							const vault = await owner.vaults.create({ display_name: "Reading access" })
 							const connection = await owner.vaults.credentials.create(vault.id, {
 								display_name: "Reading account",
 								auth: {
@@ -927,11 +899,9 @@ it.skipIf(!required && !chrome)(
 								name: "Reading notes",
 								files: [{ path: "notes.txt", content: "Pinned source notes" }],
 							})
-							const memory = await owner.waitForPending(
-								await owner.memoryStores.create({
-									name: "Reading memory",
-								}),
-							)
+							const memory = await owner.memoryStores.create({
+								name: "Reading memory",
+							})
 							const firstMessage = {
 								type: "user.message",
 								content: [
@@ -945,35 +915,33 @@ it.skipIf(!required && !chrome)(
 								type: "user.message",
 								content: [{ type: "text", text: "Also check which entries are unread." }],
 							} as const
-							const source = await owner.waitForPending(
-								await owner.sessions.create({
-									agent: { type: "agent", id: agent.id, version: 1 },
-									environment_id: environment.id,
-									title: "First reading review",
-									initial_events: [firstMessage],
-									mcp_server_credentials: [binding],
-									model_spend_limit_micro_usd: 26_115,
-									resources: [
-										{
-											type: "file",
-											file_id: file.id,
-											mount_path: "reading/queue.txt",
-										},
-										{
-											type: "artifact",
-											artifact_id: artifact.id,
-											version: 1,
-											mount_path: "sources",
-										},
-										{
-											type: "memory_store",
-											memory_store_id: memory.id,
-											access: "read_only",
-											instructions: "Use only the reading notes.\n  Keep labels as written.\n",
-										},
-									],
-								}),
-							)
+							const source = await owner.sessions.create({
+								agent: { type: "agent", id: agent.id, version: 1 },
+								environment_id: environment.id,
+								title: "First reading review",
+								initial_events: [firstMessage],
+								mcp_server_credentials: [binding],
+								model_spend_limit_micro_usd: 26_115,
+								resources: [
+									{
+										type: "file",
+										file_id: file.id,
+										mount_path: "reading/queue.txt",
+									},
+									{
+										type: "artifact",
+										artifact_id: artifact.id,
+										version: 1,
+										mount_path: "sources",
+									},
+									{
+										type: "memory_store",
+										memory_store_id: memory.id,
+										access: "read_only",
+										instructions: "Use only the reading notes.\n  Keep labels as written.\n",
+									},
+								],
+							})
 							const seeSourceTurn = (turn: number) =>
 								until(async () => {
 									const saved = await owner.sessions.retrieve(source.id)
@@ -982,13 +950,11 @@ it.skipIf(!required && !chrome)(
 							await seeSourceTurn(1)
 							await owner.sessions.events.send(source.id, { events: [followup] })
 							await seeSourceTurn(2)
-							const revised = await owner.waitForPending(
-								await owner.agents.update(agent.id, {
-									version: 1,
-									system: "Revised setup.",
-									mcp_servers: [],
-								}),
-							)
+							const revised = await owner.agents.update(agent.id, {
+								version: 1,
+								system: "Revised setup.",
+								mcp_servers: [],
+							})
 							await owner.artifacts.versions.create(artifact.id, {
 								version: 1,
 								files: [{ path: "notes.txt", content: "Newer source notes" }],
@@ -1239,12 +1205,10 @@ it.skipIf(!required && !chrome)(
 													[...document.querySelectorAll('button')].some(button => button.textContent === 'Start session' && !button.disabled)`),
 											"the chosen revision and original task stay visible before starting",
 										)
-										const newest = await owner.waitForPending(
-											await owner.agents.update(agent.id, {
-												version: revised.version,
-												system: "An even newer setup.",
-											}),
-										)
+										const newest = await owner.agents.update(agent.id, {
+											version: revised.version,
+											system: "An even newer setup.",
+										})
 										expect(newest.version).toBeGreaterThan(revised.version)
 										expect(creates).toBe(1)
 										await click("button", "Start session")
@@ -1315,22 +1279,16 @@ it.skipIf(!required && !chrome)(
 						fetch: apiFetch,
 					})
 					try {
-						const agent = await owner.waitForPending(
-							await owner.agents.create({
-								name: "Reading room collection and inventory assistant for the reference desk",
-								model: "gpt-4o-mini",
-							}),
-						)
-						const environment = await owner.waitForPending(
-							await owner.environments.create({ name: "Reading room" }),
-						)
-						const session = await owner.waitForPending(
-							await owner.sessions.create({
-								title: "Reading room inventory and notes for the spring review",
-								agent: agent.id,
-								environment_id: environment.id,
-							}),
-						)
+						const agent = await owner.agents.create({
+							name: "Reading room collection and inventory assistant for the reference desk",
+							model: "gpt-4o-mini",
+						})
+						const environment = await owner.environments.create({ name: "Reading room" })
+						const session = await owner.sessions.create({
+							title: "Reading room inventory and notes for the spring review",
+							agent: agent.id,
+							environment_id: environment.id,
+						})
 						const list = "/sessions?status=idle"
 						const destination = `/sessions/${session.id}?${new URLSearchParams({ from: list })}`
 						const revision = `/agents/${agent.id}?version=${agent.version}`

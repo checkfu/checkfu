@@ -163,8 +163,8 @@ import {
 	handled,
 	idempotentCommandId,
 	idempotentId,
-	isPending,
-	orPending,
+	orCommitted,
+	retryAfterCommit,
 	present,
 	randomId,
 	readExisting,
@@ -205,6 +205,8 @@ export const SessionReadWaitTimeout = Context.Reference<Duration.Input>(
 	"@checkfu/api/SessionReadWaitTimeout",
 	{ defaultValue: () => "5 seconds" },
 )
+
+const notReadable = (id: string) => retryAfterCommit(`Session ${id} is not readable yet.`)
 
 const SSE_KEEPALIVE_FRAME = ": keepalive\n\n"
 const reusedEventId = reject(409, "Event id was already used for a different event.")
@@ -941,10 +943,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						created.agent_id,
 						created.agent_version,
 						yield* AgentVersionWaitTimeout,
-					).pipe(orPending(id, "session"))
-					if (isPending(pinnedReady)) {
-						return pinnedReady
-					}
+					).pipe(orCommitted(notReadable(id)))
 					const finished =
 						created.initial_messages === undefined
 							? undefined
@@ -964,10 +963,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								{ status: "terminated", turn: 0, archived_at: { not: null } },
 								{ timeout: yield* SessionReadWaitTimeout },
 							)
-							.pipe(orPending(id, "session"))
-						if (isPending(archived)) {
-							return archived
-						}
+							.pipe(orCommitted(notReadable(id)))
 						if (archived === null) {
 							return yield* reject(500, "Failed to load archived session.")
 						}
@@ -979,10 +975,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					)
 					const result = yield* sessionViews
 						.get(ref, sessionCommit === undefined ? {} : { atLeast: sessionCommit })
-						.pipe(orPending(id, "session"))
-					if (isPending(result)) {
-						return result
-					}
+						.pipe(orCommitted(notReadable(id)))
 					const snapshot = yield* present(result, 500, "Failed to load created session.")
 					return {
 						...serializeSession(snapshot, pinnedReady),
@@ -1180,18 +1173,15 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				Effect.gen(function* () {
 					const result = yield* archiveAndRead(
 						params.session_id,
-						"session",
 						"Session",
 						sessions.send(new ArchiveSession({ session_id: params.session_id })),
 						(receipt) => sessionViews.get(Session.ref(params.session_id), { atLeast: receipt }),
+						notReadable(params.session_id),
 					)
-					if (isPending(result)) {
-						return result
-					}
 					const agent = yield* resolvePinnedAgent(result.agent_id, result.agent_version).pipe(
-						orPending(params.session_id, "session"),
+						orCommitted(notReadable(params.session_id)),
 					)
-					return isPending(agent) ? agent : serializeSession(result, agent)
+					return serializeSession(result, agent)
 				}).pipe(handled),
 			)
 			.handle("getOutputs", ({ params }) =>

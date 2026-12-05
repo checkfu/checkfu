@@ -1447,7 +1447,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		const deleted = await apiJson<{ readonly type: string }>(path, { method: "DELETE" })
 		expect(deleted).toEqual({
 			status: 200,
-			body: { id: credential.id, type: "vault_credential_deleted", custody: "erased" },
+			body: { id: credential.id, type: "vault_credential_deleted" },
 		})
 
 		const ended = await apiJson<{

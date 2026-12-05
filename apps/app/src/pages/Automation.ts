@@ -10,16 +10,7 @@ import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema, Stream } from "effect"
 import { AUTOMATION_SCOPE_CHANGED } from "../../session-scope.ts"
-import {
-	ApiError,
-	apiRequest,
-	checkfu,
-	errorMessage,
-	isAcceptedReceipt,
-	isSignedOut,
-	newIdempotencyKey,
-} from "../api.ts"
-import { settled } from "../mutation-receipt.ts"
+import { ApiError, apiRequest, errorMessage, isSignedOut, newIdempotencyKey } from "../api.ts"
 import { firingLabel } from "../automation-firing-label.ts"
 import { messageOf } from "../automation-labels.ts"
 import { readSchedulePreset } from "../automation-schedule-preset.ts"
@@ -141,7 +132,6 @@ const Change = Schema.Struct({
 	agentId: Schema.String,
 	agentVersion: Schema.NullOr(Schema.Finite),
 })
-const Receipt = Schema.Struct({ change: Change, signedOut: Schema.Boolean })
 const RunAttempt = Schema.Struct({
 	id: Schema.String,
 	key: Schema.String,
@@ -173,10 +163,7 @@ const Message = UiSchema.TaggedEnum({
 	},
 	RunAuthenticated: {},
 	DiscardRun: {},
-	Accepted: { receipt: Receipt },
 	Failed: { message: Schema.String, signedOut: Schema.Boolean },
-	Check: {},
-	Checked: { visible: Schema.Boolean, signedOut: Schema.Boolean },
 	Export: {},
 	Exported: { error: Schema.NullOr(Schema.String) },
 })
@@ -266,16 +253,10 @@ class ApplyAction extends Command.Service<ApplyAction>()("dashboard/ApplyAutomat
 				switch (action) {
 					case "pause":
 					case "resume": {
-						const pausing = action === "pause"
 						const input = { path: { automation_id: id } }
-						const result = await (pausing
+						await (action === "pause"
 							? apiRequest("automations.pause", input)
 							: apiRequest("automations.unpause", input))
-						await settled(
-							checkfu.automations.retrieve,
-							result,
-							(saved) => saved.status !== (pausing ? "active" : "paused"),
-						)
 						break
 					}
 					case "archive":
@@ -292,44 +273,11 @@ class ApplyAction extends Command.Service<ApplyAction>()("dashboard/ApplyAutomat
 				}
 				return Message.Changed()
 			} catch (error) {
-				if (isAcceptedReceipt(error)) {
-					return Message.Accepted({ receipt: { change, signedOut: isSignedOut(error.cause) } })
-				}
 				const message =
 					action === "archive" && error instanceof ApiError && error.status === 409
 						? "This Automation changed. Review the latest revision before archiving."
 						: errorMessage(error)
 				return Message.Failed({ message, signedOut: isSignedOut(error) })
-			}
-		}),
-	)
-}
-class CheckAction extends Command.Service<CheckAction>()("dashboard/CheckAutomationAction", {
-	args: Change,
-	success: Message,
-	invalidates: ({ id }) => [
-		CatalogChanged,
-		GetAutomation.entry({ id }),
-		...automationRunHistoryEntries(id),
-	],
-}) {
-	static readonly layer = this.toLayer(({ id, action, agentId, agentVersion, revision }) =>
-		Effect.promise(async (signal) => {
-			try {
-				const saved = await checkfu.automations.retrieve(id, signal)
-				const visible =
-					action === "repin"
-						? saved.revision > revision &&
-							saved.agent.id === agentId &&
-							saved.agent.version === agentVersion
-						: action === "archive"
-							? saved.status === "archived"
-							: action === "pause"
-								? saved.status !== "active"
-								: saved.status !== "paused"
-				return Message.Checked({ visible, signedOut: false })
-			} catch (error) {
-				return Message.Checked({ visible: false, signedOut: isSignedOut(error) })
 			}
 		}),
 	)
@@ -360,7 +308,6 @@ export const Automation = Html.component({
 		archiveError: Schema.NullOr(Schema.String),
 		pending: Schema.Boolean,
 		exportState: Schema.Literals(["idle", "exporting", "ready"]),
-		receipt: Schema.NullOr(Receipt),
 		error: Schema.NullOr(Schema.String),
 		runAttempt: Schema.NullOr(RunAttempt),
 		runRecovery: Schema.NullOr(Schema.Literals(["signed-out", "changed-scope"])),
@@ -429,7 +376,6 @@ export const Automation = Html.component({
 			archiveError: null,
 			pending: false,
 			exportState: "idle",
-			receipt: null,
 			error: null,
 			runAttempt: null,
 			runRecovery: null,
@@ -490,7 +436,6 @@ export const Automation = Html.component({
 			Edit: ($) => {
 				const edit = valueOf($.queries.automation)
 				return $.model.pending ||
-					$.model.receipt !== null ||
 					$.model.archiveReview !== null ||
 					edit?.type !== "automation" ||
 					edit.status === "archived"
@@ -501,11 +446,10 @@ export const Automation = Html.component({
 			Saved: ($) => $.evolve({ edit: null }),
 			ReviewArchive: ($) => {
 				const automation = valueOf($.queries.automation)
-				const { archiveReview, pending, receipt, edit } = $.model
+				const { archiveReview, pending, edit } = $.model
 				if (
 					archiveReview !== null ||
 					pending ||
-					receipt !== null ||
 					edit !== null ||
 					automation?.type !== "automation" ||
 					automation.status === "archived"
@@ -550,7 +494,6 @@ export const Automation = Html.component({
 				const automation = valueOf($.queries.automation)
 				if (
 					$.model.pending ||
-					$.model.receipt !== null ||
 					$.model.edit !== null ||
 					$.model.archiveReview !== null ||
 					automation?.type !== "automation" ||
@@ -568,17 +511,10 @@ export const Automation = Html.component({
 					}),
 				)
 			},
-			Changed: ($) =>
-				$.evolve({ pending: false, archiveReview: null, archiveError: null, receipt: null }),
+			Changed: ($) => $.evolve({ pending: false, archiveReview: null, archiveError: null }),
 			Run: ($) => {
-				const { archiveReview, edit, pending, receipt, runAttempt, runRecovery } = $.model
-				if (
-					archiveReview !== null ||
-					pending ||
-					edit !== null ||
-					receipt !== null ||
-					runRecovery !== null
-				) {
+				const { archiveReview, edit, pending, runAttempt, runRecovery } = $.model
+				if (archiveReview !== null || pending || edit !== null || runRecovery !== null) {
 					return $.model
 				}
 				const automation = valueOf($.queries.automation)
@@ -606,7 +542,6 @@ export const Automation = Html.component({
 					? changed.run(Navigate.make({ href: automationPath($.props.id), replace: true }))
 					: changed
 			},
-			Accepted: ($, { receipt }) => $.evolve({ pending: false, archiveReview: null, receipt }),
 			DiscardRun: ($) =>
 				$.model.pending ? $.model : $.evolve({ runAttempt: null, runRecovery: null, error: null }),
 			Failed: ($, { message, signedOut }) => {
@@ -649,15 +584,6 @@ export const Automation = Html.component({
 							ReloadAutomation.make(historyQuery($.props)),
 							HtmlCommand.focus(RunTrigger, () => Component.noop),
 						),
-			Check: ($) =>
-				$.model.receipt === null || $.model.pending
-					? $.model
-					: $.evolve({ pending: true }).run(CheckAction.make($.model.receipt.change)),
-			Checked: ($, { visible, signedOut }) =>
-				$.evolve({
-					pending: false,
-					receipt: visible || $.model.receipt === null ? null : { ...$.model.receipt, signedOut },
-				}),
 			Export: ($) =>
 				$.model.exportState === "exporting"
 					? $.model
@@ -675,7 +601,7 @@ export const Automation = Html.component({
 					.attrs(sx(ui.link))
 					.children(text)
 			const breadcrumb = [link("/automations", "Automations")]
-			const busy = model.pending || model.receipt !== null
+			const busy = model.pending
 			const { archiveReview, archiveError } = model
 			const controlsBlocked = busy || archiveReview !== null || model.runRecovery === "signed-out"
 			const submittingRun = h.isRunning(RunAutomation)
@@ -926,20 +852,6 @@ export const Automation = Html.component({
 					? automationRunSessionPath(requested.session_id, automation.id, requested.run, filter)
 					: null
 			return h.div.children(
-				model.receipt === null
-					? null
-					: Callout(h, "info", [
-							h.p
-								.attr("role", "status")
-								.children(`Change accepted for ${automation.id}. It is not visible yet.`),
-							h.div.attrs(sx(styles.row)).children(
-								Button(h, { size: "sm", variant: "outline" })
-									.disabled(model.pending)
-									.on("click", Message.Check())
-									.children(model.pending ? "Checking…" : "Check change"),
-								model.receipt.signedOut ? signInLink() : null,
-							),
-						]),
 				PageHeader(h, {
 					title: automation.name,
 					id: automation.id,
@@ -1164,7 +1076,6 @@ export const Automation = Html.component({
 			ReloadRequestedRun.layer,
 			RunAutomation.layer,
 			ApplyAction.layer,
-			CheckAction.layer,
 			Export.layer,
 		]),
 	)

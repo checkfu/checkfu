@@ -26,7 +26,13 @@ import { PauseAutomation } from "@checkfu/domain/Automation/PauseAutomation.comm
 import type { AutomationRunFailed } from "@checkfu/domain/Automation/RecordAutomationRunFailed.command"
 import type { AutomationRunStarted } from "@checkfu/domain/Automation/RecordAutomationRunStarted.command"
 import { RunAutomation } from "@checkfu/domain/Automation/RunAutomation.command"
-import { firingsAhead, isUsableSchedule, sameSchedule } from "@checkfu/domain/Automation/Schedule"
+import {
+	UPCOMING_FIRINGS,
+	firingsAhead,
+	isUsableSchedule,
+	sameSchedule,
+	upcomingOccurrences,
+} from "@checkfu/domain/Automation/Schedule"
 import { ResumeAutomation } from "@checkfu/domain/Automation/ResumeAutomation.command"
 import {
 	AutomationRevisionConflict,
@@ -48,6 +54,7 @@ import { SessionView } from "@checkfu/domain/Session/SessionView.view"
 import {
 	AutomationSessionInputs,
 	NO_SESSION_INPUTS,
+	PAUSED_MANUALLY,
 	decodeSessionInputs,
 	encodeSessionInputs,
 } from "@checkfu/domain/Automation/AutomationTypes"
@@ -65,7 +72,11 @@ import * as Predicate from "effect/Predicate"
 import { normalizeFileMount } from "@checkfu/sdk/PathSegment"
 import * as Schema from "effect/Schema"
 import * as Schedule from "effect/Schedule"
-import { encodeResourceMetadata, resourceMetadataFields } from "@checkfu/domain/ResourceMetadata"
+import {
+	EMPTY_RESOURCE_METADATA,
+	encodeResourceMetadata,
+	resourceMetadataFields,
+} from "@checkfu/domain/ResourceMetadata"
 import { CheckfuApi } from "./Api.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import type {
@@ -83,15 +94,18 @@ import {
 	createIdentity,
 	handled,
 	idempotentCommandId,
-	isPending,
-	orPending,
+	orCommitted,
+	recordedAt,
 	reject,
+	retryAfterCommit,
 } from "./HttpHelpers.ts"
 
 export const AutomationReadWaitTimeout = Context.Reference<Duration.Input>(
 	"@checkfu/api/AutomationReadWaitTimeout",
 	{ defaultValue: () => "5 seconds" },
 )
+
+const notReadable = (id: AutomationId) => retryAfterCommit(`Automation ${id} is not readable yet.`)
 
 const automationResource = (snapshot: AutomationSnapshot, now: number): AutomationResource => {
 	const {
@@ -421,21 +435,87 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			)
 		})
 
+		type AutomationContent = Pick<
+			AutomationSnapshot,
+			| "name"
+			| "description"
+			| "text"
+			| "session_inputs"
+			| "pause_reason"
+			| "last_run_at"
+			| "metadata"
+		>
+
+		const fromCommitted = (id: AutomationId, known?: AutomationContent, pausedFor?: string) =>
+			Effect.gen(function* () {
+				const state = yield* committed(id)
+				if (state.created_at === 0) {
+					return yield* notReadable(id)
+				}
+				const content = known ?? Option.getOrNull(yield* automationViews.get(Automation.ref(id)))
+				if (content === null || state.status === "") {
+					return yield* notReadable(id)
+				}
+				const pauseReason =
+					state.status !== "paused" ? null : (content.pause_reason ?? pausedFor ?? null)
+				if (state.status === "paused" && pauseReason === null) {
+					return yield* notReadable(id)
+				}
+				const now = yield* Clock.currentTimeMillis
+				const schedule =
+					state.schedule_expression === ""
+						? null
+						: {
+								type: "cron" as const,
+								expression: state.schedule_expression,
+								timezone: state.schedule_timezone,
+							}
+				const snapshot: AutomationSnapshot = {
+					id,
+					type: "automation",
+					name: content.name,
+					description: content.description,
+					agent_id: state.agent_id,
+					agent_version: state.agent_version,
+					environment_id: state.environment_id,
+					text: content.text,
+					schedule,
+					...(content.session_inputs === undefined
+						? {}
+						: { session_inputs: content.session_inputs }),
+					status: state.status,
+					pause_reason: pauseReason,
+					runs: state.runs,
+					activation: state.activation,
+					revision: state.revision,
+					upcoming:
+						schedule === null
+							? []
+							: upcomingOccurrences(schedule.expression, schedule.timezone, now, UPCOMING_FIRINGS),
+					last_run_at: content.last_run_at,
+					metadata: content.metadata,
+					created_at: recordedAt(state.created_at),
+					updated_at: recordedAt(state.updated_at),
+					archived_at: state.archived_at === null ? null : recordedAt(state.archived_at),
+				}
+				return yield* present(snapshot)
+			})
+
 		const after = (
 			id: AutomationId,
 			receipt: { readonly stream: string; readonly version: number } | undefined,
+			known?: AutomationContent,
+			pausedFor?: string,
 		) =>
 			Effect.gen(function* () {
-				const result = yield* automationViews
-					.get(Automation.ref(id), receipt === undefined ? {} : { atLeast: receipt })
-					.pipe(orPending(id, "automation"))
-				if (isPending(result)) {
-					return result
+				if (receipt === undefined) {
+					return yield* fromCommitted(id, known, pausedFor)
 				}
+				const result = yield* automationViews
+					.get(Automation.ref(id), { atLeast: receipt })
+					.pipe(orCommitted(Effect.as(Effect.void, Option.none())))
 				const head = Option.getOrNull(result)
-				return head === null
-					? { id, type: "automation" as const, pending: true as const }
-					: yield* present(head)
+				return head === null ? yield* fromCommitted(id, known, pausedFor) : yield* present(head)
 			})
 
 		const projected = (id: AutomationId, revision?: number) =>
@@ -503,8 +583,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				return yield* after(id, commit)
 			}).pipe(handled)
 		const pause = (id: AutomationId) =>
-			Effect.flatMap(automations.send(new PauseAutomation({ automation_id: id })), (commit) =>
-				after(id, commit),
+			Effect.flatMap(automations.send(new PauseAutomation({ automation_id: id })), (receipt) =>
+				after(id, receipt, undefined, PAUSED_MANUALLY),
 			)
 		const unpause = (id: AutomationId) =>
 			Effect.flatMap(automations.send(new ResumeAutomation({ automation_id: id })), (commit) =>
@@ -518,6 +598,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const { agent_id, agent_version } = yield* agentOf(payload.agent)
 			const environment_id = yield* environmentOf(payload.environment_id)
 			const inputs = yield* sessionInputsOf(payload, NO_SESSION_INPUTS)
+			const stored = yield* storedSessionInputs(inputs)
 			const command = {
 				// Keep the create receipt compatible when a deployment changes capacity assignment.
 				capacity_id: AUTOMATION_CAPACITY,
@@ -528,7 +609,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				environment_id,
 				text: yield* textOf(payload.initial_events),
 				schedule: payload.schedule ?? null,
-				...(yield* storedSessionInputs(inputs)),
+				...stored,
 				...(payload.metadata === undefined
 					? {}
 					: { metadata: encodeResourceMetadata(payload.metadata) }),
@@ -592,10 +673,15 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 							}),
 					}),
 				)
-			const committed = commitForStream(receipt.commits, `Automation/${id}`)
-			return committed === undefined
-				? { id, type: "automation" as const, pending: true as const }
-				: yield* after(id, committed)
+			return yield* after(id, commitForStream(receipt.commits, `Automation/${id}`), {
+				name: command.name,
+				description: command.description,
+				text: command.text,
+				...stored,
+				pause_reason: null,
+				last_run_at: null,
+				metadata: command.metadata ?? EMPTY_RESOURCE_METADATA,
+			})
 		})
 
 		const update = Effect.fnUntraced(function* (id: AutomationId, payload: UpdateAutomationBody) {
@@ -660,12 +746,13 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					next.text !== current.text,
 					!sameSessionInputs(inputs, currentInputs),
 				].includes(true)
+				const stored = yield* storedSessionInputs(inputs)
 				const receipt = yield* updates.send(
 					new UpdateAutomation({
 						automation_id: id,
 						expected_revision: current.revision,
 						...next,
-						...(yield* storedSessionInputs(inputs)),
+						...stored,
 						...(metadata === current.metadata ? {} : { metadata }),
 						content_changed,
 					}),
@@ -673,6 +760,15 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				return {
 					commit: commitForStream(receipt.commits, `Automation/${id}`),
 					revision: updateReceiptRevision(receipt.reply, receipt.events, current.revision),
+					content: {
+						name: next.name,
+						description: next.description,
+						text: next.text,
+						...stored,
+						pause_reason: current.pause_reason,
+						last_run_at: current.last_run_at,
+						metadata,
+					},
 				}
 			})
 			const committed = yield* Effect.retry(send, {
@@ -684,14 +780,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 								.pipe(Effect.as(true))
 						: false,
 			}).pipe(Effect.catchTag("AutomationScheduleUnusable", rejectUnusableSchedule))
-			const result = yield* after(id, committed.commit)
-			return isPending(result) || result.revision < committed.revision
-				? {
-						id,
-						type: "automation" as const,
-						pending: true as const,
-						revision: committed.revision,
-					}
+			const result = yield* after(id, committed.commit, committed.content)
+			return result.revision < committed.revision
+				? yield* fromCommitted(id, committed.content)
 				: result
 		})
 

@@ -20,13 +20,12 @@ export interface SdkOperationBinding {
 	readonly requiresIdempotencyKey: boolean
 	readonly hasBody: boolean
 	readonly bodyRequired: boolean
-	readonly supportsPending: boolean
 	readonly noContent?: true
 }
 
 type FetchOperationBinding = Omit<
 	SdkOperationBinding,
-	"apiGroup" | "apiEndpoint" | "member" | "cliCommand" | "retrySafety" | "supportsPending"
+	"apiGroup" | "apiEndpoint" | "member" | "cliCommand" | "retrySafety"
 >
 
 export const SDK_FETCH_BINDINGS = [
@@ -1404,7 +1403,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[0].operationId,
 		cliCommand: "agents archive",
 		retrySafety: "idempotent",
-		supportsPending: true,
 	},
 	{
 		...SDK_FETCH_BINDINGS[1],
@@ -1413,7 +1411,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[1].operationId,
 		cliCommand: "agents create",
 		retrySafety: "idempotency-key-gated",
-		supportsPending: true,
 	},
 	{
 		...SDK_FETCH_BINDINGS[2],
@@ -1422,7 +1419,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[2].operationId,
 		cliCommand: "agents list",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[3],
@@ -1431,7 +1427,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[3].operationId,
 		cliCommand: "agents retrieve",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[4],
@@ -1440,7 +1435,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[4].operationId,
 		cliCommand: "agents update",
 		retrySafety: "pre-commit-only",
-		supportsPending: true,
 	},
 	{
 		...SDK_FETCH_BINDINGS[5],
@@ -1449,7 +1443,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[5].operationId,
 		cliCommand: "agents:versions list",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[6],
@@ -1458,7 +1451,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[6].operationId,
 		cliCommand: "artifacts create",
 		retrySafety: "idempotency-key-gated",
-		supportsPending: true,
 	},
 	{
 		...SDK_FETCH_BINDINGS[7],
@@ -1467,7 +1459,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[7].operationId,
 		cliCommand: "artifacts delete",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[8],
@@ -1476,7 +1467,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[8].operationId,
 		cliCommand: "artifacts inspect-skill",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[9],
@@ -1485,7 +1475,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[9].operationId,
 		cliCommand: "artifacts list",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[10],
@@ -1494,7 +1483,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[10].operationId,
 		cliCommand: "artifacts publish",
 		retrySafety: "idempotency-key-gated",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[11],
@@ -1503,7 +1491,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[11].operationId,
 		cliCommand: "artifacts retrieve",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[12],
@@ -1512,7 +1499,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[12].operationId,
 		cliCommand: "artifacts unpublish",
 		retrySafety: "idempotency-key-gated",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[13],
@@ -1521,7 +1507,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[13].operationId,
 		cliCommand: "artifacts:data add",
 		retrySafety: "idempotency-key-gated",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[14],
@@ -1530,7 +1515,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[14].operationId,
 		cliCommand: "artifacts:data delete",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[15],
@@ -1539,7 +1523,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[15].operationId,
 		cliCommand: "artifacts:data describe",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[16],
@@ -1548,7 +1531,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[16].operationId,
 		cliCommand: "artifacts:data list",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[17],
@@ -1557,7 +1539,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[17].operationId,
 		cliCommand: "artifacts:data put",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[18],
@@ -1566,7 +1547,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[18].operationId,
 		cliCommand: "artifacts:data retrieve",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[19],
@@ -1575,7 +1555,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[19].operationId,
 		cliCommand: "artifacts:versions create",
 		retrySafety: "pre-commit-only",
-		supportsPending: true,
 	},
 	{
 		...SDK_FETCH_BINDINGS[20],
@@ -1584,7 +1563,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[20].operationId,
 		cliCommand: "artifacts:versions file",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[21],
@@ -1593,7 +1571,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[21].operationId,
 		cliCommand: "artifacts:versions link",
 		retrySafety: "pre-commit-only",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[22],
@@ -1602,7 +1579,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[22].operationId,
 		cliCommand: "artifacts:versions retrieve",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[23],
@@ -1611,7 +1587,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[23].operationId,
 		cliCommand: "automation-runs list",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[24],
@@ -1620,7 +1595,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[24].operationId,
 		cliCommand: "automation-runs retrieve",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[25],
@@ -1629,7 +1603,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[25].operationId,
 		cliCommand: "automations archive",
 		retrySafety: "idempotent",
-		supportsPending: true,
 	},
 	{
 		...SDK_FETCH_BINDINGS[26],
@@ -1638,7 +1611,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[26].operationId,
 		cliCommand: "automations create",
 		retrySafety: "idempotency-key-gated",
-		supportsPending: true,
 	},
 	{
 		...SDK_FETCH_BINDINGS[27],
@@ -1647,7 +1619,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[27].operationId,
 		cliCommand: "automations list",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[28],
@@ -1656,7 +1627,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[28].operationId,
 		cliCommand: "automations pause",
 		retrySafety: "pre-commit-only",
-		supportsPending: true,
 	},
 	{
 		...SDK_FETCH_BINDINGS[29],
@@ -1665,7 +1635,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[29].operationId,
 		cliCommand: "automations retrieve",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[30],
@@ -1674,7 +1643,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[30].operationId,
 		cliCommand: "automations run",
 		retrySafety: "idempotency-key-gated",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[31],
@@ -1683,7 +1651,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[31].operationId,
 		cliCommand: "automations unpause",
 		retrySafety: "pre-commit-only",
-		supportsPending: true,
 	},
 	{
 		...SDK_FETCH_BINDINGS[32],
@@ -1692,7 +1659,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[32].operationId,
 		cliCommand: "automations update",
 		retrySafety: "pre-commit-only",
-		supportsPending: true,
 	},
 	{
 		...SDK_FETCH_BINDINGS[33],
@@ -1701,7 +1667,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[33].operationId,
 		cliCommand: "automations:runs list",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[34],
@@ -1710,7 +1675,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[34].operationId,
 		cliCommand: "automations:runs retrieve",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[35],
@@ -1719,7 +1683,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[35].operationId,
 		cliCommand: "environments archive",
 		retrySafety: "idempotent",
-		supportsPending: true,
 	},
 	{
 		...SDK_FETCH_BINDINGS[36],
@@ -1728,7 +1691,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[36].operationId,
 		cliCommand: "environments create",
 		retrySafety: "idempotency-key-gated",
-		supportsPending: true,
 	},
 	{
 		...SDK_FETCH_BINDINGS[37],
@@ -1737,7 +1699,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[37].operationId,
 		cliCommand: "environments delete",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[38],
@@ -1746,7 +1707,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[38].operationId,
 		cliCommand: "environments list",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[39],
@@ -1755,7 +1715,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[39].operationId,
 		cliCommand: "environments retrieve",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[40],
@@ -1764,7 +1723,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[40].operationId,
 		cliCommand: "environments update",
 		retrySafety: "pre-commit-only",
-		supportsPending: true,
 	},
 	{
 		...SDK_FETCH_BINDINGS[41],
@@ -1773,7 +1731,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[41].operationId,
 		cliCommand: "files delete",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[42],
@@ -1782,7 +1739,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[42].operationId,
 		cliCommand: "files list",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[43],
@@ -1791,7 +1747,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[43].operationId,
 		cliCommand: "files retrieve",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[44],
@@ -1800,7 +1755,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[44].operationId,
 		cliCommand: "inbound-bindings confirm",
 		retrySafety: "pre-commit-only",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[45],
@@ -1809,7 +1763,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[45].operationId,
 		cliCommand: "inbound-bindings create",
 		retrySafety: "pre-commit-only",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[46],
@@ -1818,7 +1771,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[46].operationId,
 		cliCommand: "inbound-bindings list",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[47],
@@ -1827,7 +1779,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[47].operationId,
 		cliCommand: "inbound-bindings revoke",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[48],
@@ -1836,7 +1787,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[48].operationId,
 		cliCommand: "inbound-bindings set-signing-secret",
 		retrySafety: "pre-commit-only",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[49],
@@ -1845,7 +1795,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[49].operationId,
 		cliCommand: "inbound-bindings setup",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[50],
@@ -1854,7 +1803,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[50].operationId,
 		cliCommand: "memory-stores archive",
 		retrySafety: "idempotent",
-		supportsPending: true,
 	},
 	{
 		...SDK_FETCH_BINDINGS[51],
@@ -1863,7 +1811,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[51].operationId,
 		cliCommand: "memory-stores create",
 		retrySafety: "idempotency-key-gated",
-		supportsPending: true,
 	},
 	{
 		...SDK_FETCH_BINDINGS[52],
@@ -1872,7 +1819,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[52].operationId,
 		cliCommand: "memory-stores delete",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[53],
@@ -1881,7 +1827,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[53].operationId,
 		cliCommand: "memory-stores list",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[54],
@@ -1890,7 +1835,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[54].operationId,
 		cliCommand: "memory-stores retrieve",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[55],
@@ -1899,7 +1843,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[55].operationId,
 		cliCommand: "memory-stores update",
 		retrySafety: "pre-commit-only",
-		supportsPending: true,
 	},
 	{
 		...SDK_FETCH_BINDINGS[56],
@@ -1908,7 +1851,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[56].operationId,
 		cliCommand: "memory-stores:memories create",
 		retrySafety: "pre-commit-only",
-		supportsPending: true,
 	},
 	{
 		...SDK_FETCH_BINDINGS[57],
@@ -1917,7 +1859,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[57].operationId,
 		cliCommand: "memory-stores:memories delete",
 		retrySafety: "pre-commit-only",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[58],
@@ -1926,7 +1867,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[58].operationId,
 		cliCommand: "memory-stores:memories list",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[59],
@@ -1935,7 +1875,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[59].operationId,
 		cliCommand: "memory-stores:memories retrieve",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[60],
@@ -1944,7 +1883,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[60].operationId,
 		cliCommand: "memory-stores:memories update",
 		retrySafety: "pre-commit-only",
-		supportsPending: true,
 	},
 	{
 		...SDK_FETCH_BINDINGS[61],
@@ -1953,7 +1891,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[61].operationId,
 		cliCommand: "models list",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[62],
@@ -1962,7 +1899,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[62].operationId,
 		cliCommand: "sessions archive",
 		retrySafety: "idempotent",
-		supportsPending: true,
 	},
 	{
 		...SDK_FETCH_BINDINGS[63],
@@ -1971,7 +1907,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[63].operationId,
 		cliCommand: "sessions create",
 		retrySafety: "idempotency-key-gated",
-		supportsPending: true,
 	},
 	{
 		...SDK_FETCH_BINDINGS[64],
@@ -1980,7 +1915,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[64].operationId,
 		cliCommand: "sessions list",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[65],
@@ -1989,7 +1923,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[65].operationId,
 		cliCommand: "sessions retrieve",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[66],
@@ -1998,7 +1931,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[66].operationId,
 		cliCommand: "sessions select-runtime",
 		retrySafety: "pre-commit-only",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[67],
@@ -2007,7 +1939,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[67].operationId,
 		cliCommand: "sessions:events list",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[68],
@@ -2016,7 +1947,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[68].operationId,
 		cliCommand: "sessions:events send",
 		retrySafety: "idempotency-key-gated",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[69],
@@ -2025,7 +1955,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[69].operationId,
 		cliCommand: "sessions:events stream",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[70],
@@ -2034,7 +1963,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[70].operationId,
 		cliCommand: "sessions:outputs history",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[71],
@@ -2043,7 +1971,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[71].operationId,
 		cliCommand: "sessions:outputs retrieve",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[72],
@@ -2052,7 +1979,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[72].operationId,
 		cliCommand: "sessions:resources list",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[73],
@@ -2061,7 +1987,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[73].operationId,
 		cliCommand: "sessions:resources retrieve",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[74],
@@ -2070,7 +1995,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[74].operationId,
 		cliCommand: "sessions:resources update",
 		retrySafety: "pre-commit-only",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[75],
@@ -2079,7 +2003,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[75].operationId,
 		cliCommand: "sessions:usage retrieve",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[76],
@@ -2088,7 +2011,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[76].operationId,
 		cliCommand: "sessions:usage set-limit",
 		retrySafety: "pre-commit-only",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[77],
@@ -2097,7 +2019,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[77].operationId,
 		cliCommand: "sessions:usage:requests list",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[78],
@@ -2106,7 +2027,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[78].operationId,
 		cliCommand: "vaults archive",
 		retrySafety: "idempotent",
-		supportsPending: true,
 	},
 	{
 		...SDK_FETCH_BINDINGS[79],
@@ -2115,7 +2035,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[79].operationId,
 		cliCommand: "vaults create",
 		retrySafety: "idempotency-key-gated",
-		supportsPending: true,
 	},
 	{
 		...SDK_FETCH_BINDINGS[80],
@@ -2124,7 +2043,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[80].operationId,
 		cliCommand: "vaults delete",
 		retrySafety: "idempotent",
-		supportsPending: true,
 	},
 	{
 		...SDK_FETCH_BINDINGS[81],
@@ -2133,7 +2051,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[81].operationId,
 		cliCommand: "vaults list",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[82],
@@ -2142,7 +2059,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[82].operationId,
 		cliCommand: "vaults retrieve",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[83],
@@ -2151,7 +2067,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[83].operationId,
 		cliCommand: "vaults update",
 		retrySafety: "pre-commit-only",
-		supportsPending: true,
 	},
 	{
 		...SDK_FETCH_BINDINGS[84],
@@ -2160,7 +2075,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[84].operationId,
 		cliCommand: "vaults:credentials archive",
 		retrySafety: "idempotent",
-		supportsPending: true,
 	},
 	{
 		...SDK_FETCH_BINDINGS[85],
@@ -2169,7 +2083,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[85].operationId,
 		cliCommand: "vaults:credentials create",
 		retrySafety: "idempotency-key-gated",
-		supportsPending: true,
 	},
 	{
 		...SDK_FETCH_BINDINGS[86],
@@ -2178,7 +2091,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[86].operationId,
 		cliCommand: "vaults:credentials delete",
 		retrySafety: "idempotent",
-		supportsPending: true,
 	},
 	{
 		...SDK_FETCH_BINDINGS[87],
@@ -2187,7 +2099,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[87].operationId,
 		cliCommand: "vaults:credentials list",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[88],
@@ -2196,7 +2107,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[88].operationId,
 		cliCommand: "vaults:credentials retrieve",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[89],
@@ -2205,7 +2115,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[89].operationId,
 		cliCommand: "vaults:credentials update",
 		retrySafety: "pre-commit-only",
-		supportsPending: true,
 	},
 	{
 		...SDK_FETCH_BINDINGS[90],
@@ -2214,7 +2123,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[90].operationId,
 		cliCommand: "webhooks create",
 		retrySafety: "idempotency-key-gated",
-		supportsPending: true,
 	},
 	{
 		...SDK_FETCH_BINDINGS[91],
@@ -2223,7 +2131,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[91].operationId,
 		cliCommand: "webhooks delete",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[92],
@@ -2232,7 +2139,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[92].operationId,
 		cliCommand: "webhooks list",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[93],
@@ -2241,7 +2147,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[93].operationId,
 		cliCommand: "webhooks pause",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[94],
@@ -2250,7 +2155,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[94].operationId,
 		cliCommand: "webhooks resume",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[95],
@@ -2259,7 +2163,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[95].operationId,
 		cliCommand: "webhooks retrieve",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[96],
@@ -2268,7 +2171,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[96].operationId,
 		cliCommand: "webhooks rotate-secret",
 		retrySafety: "idempotency-key-gated",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[97],
@@ -2277,7 +2179,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[97].operationId,
 		cliCommand: "webhooks test",
 		retrySafety: "pre-commit-only",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[98],
@@ -2286,7 +2187,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[98].operationId,
 		cliCommand: "webhooks update",
 		retrySafety: "pre-commit-only",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[99],
@@ -2295,7 +2195,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[99].operationId,
 		cliCommand: "webhooks:deliveries list",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[100],
@@ -2304,7 +2203,6 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[100].operationId,
 		cliCommand: "webhooks:deliveries redeliver",
 		retrySafety: "pre-commit-only",
-		supportsPending: false,
 	},
 	{
 		...SDK_FETCH_BINDINGS[101],
@@ -2313,6 +2211,5 @@ export const SDK_OPERATION_BINDINGS = [
 		member: SDK_FETCH_BINDINGS[101].operationId,
 		cliCommand: "webhooks:deliveries retrieve",
 		retrySafety: "idempotent",
-		supportsPending: false,
 	},
 ] as const satisfies ReadonlyArray<SdkOperationBinding>
