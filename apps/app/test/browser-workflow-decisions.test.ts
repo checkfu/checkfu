@@ -27,6 +27,11 @@ it.skipIf(!required && !chrome)(
 					state: string
 					questions: { answer: { type: string; criteria?: unknown } }
 				}> = []
+				const choices = new Map([
+					["borderline", { assess: 0.86, triage: 0.14, defer: 0 }],
+					["already_handled", { assess: 0, triage: 1, defer: 0 }],
+					["await_details", { assess: 0, triage: 0, defer: 1 }],
+				])
 				const { apiFetch } = yield* makeTestServer.pipe(
 					Effect.provideService(IsSupportedAgentModel, () => true),
 					Effect.provideService(JudgmentNetworkInTest, async (url, init) => {
@@ -37,10 +42,7 @@ it.skipIf(!required && !chrome)(
 							type === "choice"
 								? {
 										type,
-										probabilities:
-											call.state === "borderline"
-												? { assess: 0.86, archive: 0.14 }
-												: { assess: 1, archive: 0 },
+										probabilities: choices.get(call.state) ?? { assess: 1, triage: 0, defer: 0 },
 									}
 								: type === "score"
 									? {
@@ -71,9 +73,15 @@ it.skipIf(!required && !chrome)(
 								question: {
 									type: "choose",
 									ask: "Which queue should receive this request?",
-									options: { assess: "Assess", archive: "Archive" },
+									options: { assess: "Assess", archive: "Archive", defer: "Wait for details" },
 								},
-								then: { assess: "score", archive: "archived", unsure: "unclear" },
+								then: {
+									assess: "score",
+									archive: "archived",
+									defer: "classify",
+									unsure: "unclear",
+								},
+								repeat: { exit: "defer", max_attempts: 2, exhausted: "unclear" },
 							},
 							score: {
 								type: "decide",
@@ -115,15 +123,20 @@ it.skipIf(!required && !chrome)(
 								...nodes.classify,
 								question: {
 									...nodes.classify.question,
-									options: { assess: "Assess a new request", archive: "Archive" },
+									options: {
+										assess: "Assess a new request",
+										defer: "Wait for details",
+										triage: "The request has already been handled",
+									},
 									sure_at: 0.9,
 								},
+								then: { assess: "score", defer: "classify", unsure: "unclear", triage: "archived" },
 							},
 							score: {
 								...nodes.score,
 								question: {
 									...nodes.score.question,
-									levels: ["Incomplete", "Adequate", "Includes evidence"],
+									levels: ["Incomplete", "Detailed", "Includes evidence"],
 									pass_at: 2,
 								},
 							},
@@ -172,6 +185,71 @@ it.skipIf(!required && !chrome)(
 								await click("Sign in")
 								await click("Edit workflow")
 								await fill("#workflow-classify-criterion-assess", "Assess a new request")
+								await fill("#workflow-classify-outcome-name", "unsure")
+								await text("Choose a different name. “unsure” is a built-in outcome.")
+								await text("Connect another route to archived before removing this outcome.")
+								await text("This outcome controls the repeat route.")
+								expect(
+									await evaluate<boolean>(`document.querySelector('[aria-label="Remove outcome archive"]').disabled &&
+									document.querySelector('[aria-label="Remove outcome defer"]').disabled`),
+								).toBe(true)
+								await click("Save workflow")
+								await text("Add or clear the unfinished criteria on classify to continue.")
+								expect((await client.automations.retrieve(automation.id)).revision).toBe(
+									automation.revision,
+								)
+								await click("Clear draft")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.activeElement?.id === "workflow-classify-outcome-name" && document.activeElement.value === ""`,
+										),
+									"discarding the unfinished outcome and restoring focus",
+								)
+								await fill("#workflow-classify-outcome-name", "defer")
+								await text("The outcome “defer” already exists.")
+								await click("Edit workflow YAML")
+								await text("Add or clear the unfinished criteria on classify to continue.")
+								expect(
+									await evaluate<string>(
+										`document.getElementById("workflow-classify-outcome-name").value`,
+									),
+								).toBe("defer")
+								await fill("#workflow-classify-outcome-name", "triage")
+								await fill(
+									"#workflow-classify-new-criterion",
+									"The request has already been handled",
+								)
+								await click("Add outcome")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.activeElement?.id === "workflow-classify-criterion-triage"`,
+										),
+									"focusing the new outcome’s criteria",
+								)
+								expect(
+									await evaluate<string>(
+										`document.getElementById("workflow-classify-triage").value`,
+									),
+								).toBe("unclear")
+								await send("Input.dispatchKeyEvent", {
+									type: "keyDown",
+									key: "Tab",
+									code: "Tab",
+									windowsVirtualKeyCode: 9,
+								})
+								await send("Input.dispatchKeyEvent", {
+									type: "keyUp",
+									key: "Tab",
+									code: "Tab",
+									windowsVirtualKeyCode: 9,
+								})
+								expect(await evaluate<string>(`document.activeElement?.id`)).toBe(
+									"workflow-classify-triage",
+								)
+								await choose("workflow-classify-triage", "archived")
+								await click("Remove outcome archive")
 								await fill("#workflow-classify-confidence", "0")
 								await until(
 									() =>
@@ -188,8 +266,27 @@ it.skipIf(!required && !chrome)(
 									"the configured scoring confidence as a percentage",
 								)
 
-								await fill("#workflow-score-level-2", "Includes evidence")
-								await choose("workflow-score-pass-at", "2")
+								await fill("#workflow-score-new-criterion", "Includes evidence")
+								await click("Add level")
+								await until(
+									() =>
+										evaluate<boolean>(`document.activeElement?.id === "workflow-score-level-3"`),
+									"focusing the new scoring level",
+								)
+								await choose("workflow-score-pass-at", "3")
+								await text("Choose a different first passing level before removing this one.")
+								expect(
+									await evaluate<boolean>(
+										`document.querySelector('[aria-label="Remove level 3"]').disabled`,
+									),
+								).toBe(true)
+								await click("Remove level 1")
+								await until(
+									() =>
+										evaluate<boolean>(`document.getElementById("workflow-score-pass-at")?.value === "2" &&
+										document.getElementById("workflow-score-level-2")?.value === "Includes evidence"`),
+									"keeping the same passing criterion after removing a lower level",
+								)
 								await click("Open classify")
 								await until(
 									() =>
@@ -238,6 +335,8 @@ it.skipIf(!required && !chrome)(
 
 						for (const [note, result, outcomes] of [
 							["borderline", "Unclear category", ["unsure"]],
+							["already_handled", "Already archived", ["triage"]],
+							["await_details", "Unclear category", ["defer", "defer"]],
 							["partial", "More information needed", ["assess", "fail"]],
 							["complete", "Review requested", ["assess", "pass", "yes"]],
 						] as const) {
@@ -252,6 +351,14 @@ it.skipIf(!required && !chrome)(
 							expect(
 								run.steps.flatMap((step) => (step.type === "decide" ? [step.exit] : [])),
 							).toEqual(outcomes)
+							if (note === "await_details") {
+								expect(
+									run.steps.flatMap(({ repeat }) => (repeat === undefined ? [] : [repeat])),
+								).toEqual([
+									{ attempt: 1, exhausted: false },
+									{ attempt: 2, exhausted: true },
+								])
+							}
 						}
 						expect(
 							decisions.flatMap(({ state, questions }) =>

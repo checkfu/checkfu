@@ -37,6 +37,18 @@ import {
 } from "./AutomationDecisionFields.ts"
 import type { DecisionNode } from "./AutomationDecisionFields.ts"
 import {
+	CriterionDraft,
+	CriterionEdit,
+	CriterionInput,
+	NewCriterionInput,
+	OutcomeNameInput,
+	criterionKey,
+	editDecisionCriteria,
+	emptyCriterionDraft,
+	hasCriterionDraft,
+	outcomeRemovalProblem,
+} from "./WorkflowDecisionCriteria.ts"
+import {
 	DecisionKind,
 	decisionKindLabels,
 	decisionPlacements,
@@ -143,6 +155,13 @@ const Message = UiSchema.TaggedEnum({
 	FocusApprovalTimeout: { id: Schema.String },
 	DecisionConfidence: { id: Schema.String, value: Schema.String },
 	FocusDecisionConfidence: { id: Schema.String },
+	DraftCriterion: {
+		id: Schema.String,
+		field: Schema.Literals(["name", "criterion"]),
+		value: Schema.String,
+	},
+	EditCriterion: { id: Schema.String, edit: CriterionEdit },
+	ClearCriterion: { id: Schema.String },
 	Remove: { id: Schema.String },
 	Reference: { reference: Schema.String },
 	Submit: { action: Action },
@@ -966,6 +985,7 @@ const AutomationWorkflow = Html.component({
 		graph: AutomationGraph,
 		invalidApprovalTimeouts: Schema.Record(Schema.String, Schema.String),
 		decisionConfidenceDrafts: Schema.Record(Schema.String, Schema.String),
+		criterionDrafts: Schema.Record(Schema.String, CriterionDraft),
 		decisionInsertKind: DecisionKind,
 		decisionInsertPosition: Schema.NullOr(Schema.String),
 		prompt: Schema.String,
@@ -1003,6 +1023,7 @@ const AutomationWorkflow = Html.component({
 			graph: props.graph,
 			invalidApprovalTimeouts: {},
 			decisionConfidenceDrafts: {},
+			criterionDrafts: {},
 			decisionInsertKind: "yes_no",
 			decisionInsertPosition: null,
 			prompt: props.prompt,
@@ -1029,6 +1050,7 @@ const AutomationWorkflow = Html.component({
 					graph: recipe.graph,
 					invalidApprovalTimeouts: {},
 					decisionConfidenceDrafts: {},
+					criterionDrafts: {},
 					decisionInsertKind: "yes_no",
 					decisionInsertPosition: null,
 					selected: recipe.graph.start,
@@ -1050,11 +1072,13 @@ const AutomationWorkflow = Html.component({
 					basePrompt,
 					invalidApprovalTimeouts,
 					decisionConfidenceDrafts,
+					criterionDrafts,
 				} = $.model
 				return source !== baseSource ||
 					prompt !== basePrompt ||
 					canonicalJson(graph) !== baseGraph ||
 					Object.keys(invalidApprovalTimeouts).length > 0 ||
+					Object.values(criterionDrafts).some(hasCriterionDraft) ||
 					invalidDecisionConfidence(graph, decisionConfidenceDrafts) !== undefined
 					? $.evolve({ confirmDiscard: true })
 					: $.emit(Events.Closed())
@@ -1181,6 +1205,57 @@ const AutomationWorkflow = Html.component({
 					},
 				})
 			},
+			DraftCriterion: ($, { id, field, value }) => {
+				if ($.model.busy) {
+					return $.model
+				}
+				const draft = $.model.criterionDrafts[id] ?? emptyCriterionDraft
+				return $.evolve({
+					criterionDrafts: { ...$.model.criterionDrafts, [id]: { ...draft, [field]: value } },
+				})
+			},
+			EditCriterion: ($, { id, edit }) => {
+				const { graph, busy, criterionDrafts } = $.model
+				if (busy) {
+					return $.model
+				}
+				const change = editDecisionCriteria(
+					graph,
+					id,
+					edit,
+					criterionDrafts[id] ?? emptyCriterionDraft,
+				)
+				if (change === undefined) {
+					return $.model
+				}
+				const { [id]: _draft, ...otherDrafts } = criterionDrafts
+				return $.evolve({
+					criterionDrafts: change.added ? otherDrafts : criterionDrafts,
+					graph: { ...graph, nodes: { ...graph.nodes, [id]: change.node } },
+					error: null,
+					preview: null,
+					toolCheck: null,
+				}).run(
+					change.focus === undefined
+						? HtmlCommand.focus(OutcomeNameInput.at(id), () => Component.noop)
+						: HtmlCommand.focus(
+								CriterionInput.at(criterionKey(id, change.focus)),
+								() => Component.noop,
+							),
+				)
+			},
+			ClearCriterion: ($, { id }) => {
+				const node = $.model.graph.nodes[id]
+				if ($.model.busy || node?.type !== "decide") {
+					return $.model
+				}
+				const { [id]: _draft, ...criterionDrafts } = $.model.criterionDrafts
+				return $.evolve({ criterionDrafts, error: null }).run(
+					node.question.type === "choose"
+						? HtmlCommand.focus(OutcomeNameInput.at(id), () => Component.noop)
+						: HtmlCommand.focus(NewCriterionInput.at(id), () => Component.noop),
+				)
+			},
 			Remove: ($, { id }) => {
 				const step = $.model.busy ? undefined : removeStep($.model.graph, id)
 				const { [id]: _draft, ...decisionConfidenceDrafts } = $.model.decisionConfidenceDrafts
@@ -1210,6 +1285,21 @@ const AutomationWorkflow = Html.component({
 					(action === "save" && $.model.saveRecovery === "scope-changed")
 				) {
 					return $.model
+				}
+				if (
+					$.model.source === null &&
+					(action === "save" || action === "test" || action === "showYaml")
+				) {
+					const draft = Object.entries($.model.criterionDrafts).find(([, draft]) =>
+						hasCriterionDraft(draft),
+					)
+					if (draft !== undefined) {
+						const [id] = draft
+						return $.evolve({
+							selected: id,
+							error: `Add or clear the unfinished criteria on ${id} to continue.`,
+						}).run(HtmlCommand.focus(StepHeading.at(id), () => Component.noop))
+					}
 				}
 				try {
 					const trigger =
@@ -1246,6 +1336,7 @@ const AutomationWorkflow = Html.component({
 					graph,
 					invalidApprovalTimeouts: {},
 					decisionConfidenceDrafts: {},
+					criterionDrafts: {},
 					decisionInsertKind: "yes_no",
 					decisionInsertPosition: null,
 					source: null,
@@ -1299,6 +1390,20 @@ const AutomationWorkflow = Html.component({
 						? null
 						: button("Remove", Message.Remove({ id })).attr("aria-label", `Remove ${id}`),
 				)
+			const decisionDestination = (id: string, node: DecisionNode, exit: string) => {
+				const repeats = node.repeat?.exit === exit
+				return workflowDestination(
+					h,
+					`${id}-${exit}`,
+					decisionExitLabel(node.question.type, exit),
+					node.then[exit] ?? null,
+					Object.keys(graph.nodes).filter((target) => repeats || target !== id),
+					model.busy,
+					(target) =>
+						Message.Replace({ id, node: { ...node, then: { ...node.then, [exit]: target } } }),
+					repeats,
+				)
+			}
 			const editDecision = (id: string, node: DecisionNode) =>
 				decisionFields(
 					h,
@@ -1309,6 +1414,14 @@ const AutomationWorkflow = Html.component({
 					model.decisionConfidenceDrafts[id],
 					(node) => Message.Replace({ id, node }),
 					(value) => Message.DecisionConfidence({ id, value }),
+					{
+						draft: model.criterionDrafts[id] ?? emptyCriterionDraft,
+						draftChange: (field, value) => Message.DraftCriterion({ id, field, value }),
+						clearDraft: Message.ClearCriterion({ id }),
+						edit: (edit) => Message.EditCriterion({ id, edit }),
+						outcomeRemoval: (option) => outcomeRemovalProblem(graph, id, node, option),
+						outcomeDestination: (option) => decisionDestination(id, node, option),
+					},
 				)
 			const mapFields = (id: string, node: Node) => {
 				if (node.type === "approve") {
@@ -1330,26 +1443,13 @@ const AutomationWorkflow = Html.component({
 						h.div
 							.attrs({ role: "group", "aria-label": "Decision outcomes", ...sx(styles.row) })
 							.children(
-								Object.entries(node.then).map(([exit, target]) => {
-									const repeats = node.repeat?.exit === exit
-									const targets = Object.keys(graph.nodes).filter(
-										(target) => repeats || target !== id,
+								Object.keys(node.then)
+									.filter(
+										(exit) =>
+											node.question.type !== "choose" ||
+											!Object.hasOwn(node.question.options, exit),
 									)
-									return workflowDestination(
-										h,
-										`${id}-${exit}`,
-										decisionExitLabel(node.question.type, exit),
-										target,
-										targets,
-										model.busy,
-										(target) =>
-											Message.Replace({
-												id,
-												node: { ...node, then: { ...node.then, [exit]: target } },
-											}),
-										repeats,
-									)
-								}),
+									.map((exit) => decisionDestination(id, node, exit)),
 							),
 					]
 				}

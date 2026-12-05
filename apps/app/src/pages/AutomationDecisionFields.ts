@@ -1,16 +1,32 @@
+import { MAX_AUTOMATION_NODE_ID_LENGTH } from "@checkfu/sdk/AutomationRuns"
 import {
 	cloudflareDecisionModel,
+	MAX_AUTOMATION_CHOICES,
 	MAX_AUTOMATION_CRITERION_LENGTH,
 	MAX_AUTOMATION_QUESTION_LENGTH,
+	MAX_AUTOMATION_SCORE_LEVELS,
 	MAX_AUTOMATION_TEMPLATE_LENGTH,
 } from "@checkfu/sdk/Schemas"
 import type { AutomationNode, AutomationQuestion } from "@checkfu/sdk/Schemas"
-import { Field, Input, Select, Textarea } from "@checkfu/ui/controls"
+import { Button, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
+import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { space } from "@checkfu/ui/tokens.stylex"
+import { color, radius, space } from "@checkfu/ui/tokens.stylex"
+import type { View } from "@effect/ui"
 import * as stylex from "@stylexjs/stylex"
 import { Html } from "@effect/ui/html"
 import type { CredentialChoice } from "../model-provider-credentials.ts"
+import {
+	CriterionInput,
+	NewCriterionInput,
+	OutcomeNameInput,
+	criterionKey,
+	hasCriterionDraft,
+	levelRemovalProblem,
+	outcomeNameProblem,
+	validCriterion,
+} from "./WorkflowDecisionCriteria.ts"
+import type { CriterionDraft, CriterionEdit } from "./WorkflowDecisionCriteria.ts"
 
 const styles = stylex.create({
 	fields: {
@@ -19,6 +35,15 @@ const styles = stylex.create({
 		gap: space.sm,
 		alignItems: "start",
 	},
+	row: { display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap" },
+	criterion: { display: "grid", gap: space.xs, minWidth: 0 },
+	outcome: {
+		border: `1px solid ${color.border}`,
+		borderRadius: radius.md,
+		padding: space.md,
+		gap: space.sm,
+	},
+	add: { display: "grid", gap: space.sm },
 })
 
 export type DecisionNode = Extract<AutomationNode, { type: "decide" }>
@@ -62,50 +87,187 @@ const confidenceText = (value: number | undefined) => {
 	return String(rounded / 100 === value ? rounded : percent)
 }
 
+interface CriterionControls<M> {
+	readonly draft: CriterionDraft
+	readonly draftChange: (key: keyof CriterionDraft, value: string) => M
+	readonly clearDraft: M
+	readonly edit: (edit: CriterionEdit) => M
+	readonly outcomeRemoval: (name: string) => string | undefined
+	readonly outcomeDestination: (name: string) => View.Content<M>
+}
+
+function addCriterion<M>(
+	h: Html.H<M>,
+	id: string,
+	node: DecisionNode,
+	busy: boolean,
+	controls: CriterionControls<M>,
+) {
+	const { draft, draftChange, edit } = controls
+	const choice = node.question.type === "choose"
+	const label = choice ? "Add outcome" : "Add level"
+	const nameError = draft.name.trim() === "" ? undefined : outcomeNameProblem(node, draft.name)
+	return h.div.attrs({ role: "group", "aria-label": label, ...sx(styles.add) }).children(
+		h.div.attrs(sx(styles.fields)).children(
+			choice
+				? Field(
+						h,
+						{
+							id: `workflow-${id}-outcome-name`,
+							label: "Outcome name",
+							...(nameError === undefined ? {} : { error: nameError }),
+						},
+						(attrs) => [
+							Input(h, { invalid: nameError !== undefined })
+								.ref(OutcomeNameInput.at(id))
+								.attrs({
+									...attrs,
+									placeholder: "needs_review",
+									autocapitalize: "off",
+									maxlength: String(MAX_AUTOMATION_NODE_ID_LENGTH),
+								})
+								.value(draft.name)
+								.disabled(busy)
+								.on("input", ({ value }) => draftChange("name", value)),
+						],
+					)
+				: null,
+			Field(
+				h,
+				{
+					id: `workflow-${id}-new-criterion`,
+					label: choice ? "New outcome criteria" : "New level criteria",
+				},
+				(attrs) => [
+					Textarea(h)
+						.ref(NewCriterionInput.at(id))
+						.attrs({ ...attrs, rows: "2", maxlength: String(MAX_AUTOMATION_CRITERION_LENGTH) })
+						.value(draft.criterion)
+						.disabled(busy)
+						.on("input", ({ value }) => draftChange("criterion", value)),
+				],
+			),
+		),
+		h.div.attrs(sx(styles.row)).children(
+			Button(h, { size: "sm", variant: "outline" })
+				.disabled(
+					busy ||
+						!validCriterion(draft.criterion) ||
+						(choice && (draft.name.trim() === "" || nameError !== undefined)),
+				)
+				.on("click", edit({ type: "add" }))
+				.children(label),
+			!hasCriterionDraft(draft)
+				? null
+				: Button(h, { size: "sm", variant: "outline" })
+						.disabled(busy)
+						.on("click", controls.clearDraft)
+						.children("Clear draft"),
+		),
+	)
+}
+
 function criteriaFields<M>(
 	h: Html.H<M>,
 	id: string,
-	question: AutomationQuestion,
+	node: DecisionNode,
 	busy: boolean,
 	update: (question: AutomationQuestion) => M,
+	controls: CriterionControls<M>,
 ) {
+	const { question } = node
 	const field = (key: string, label: string, current: string, replace: (text: string) => M) =>
 		Field(h, { id: `workflow-${id}-${key}`, label }, (attrs) => [
 			Textarea(h)
+				.ref(CriterionInput.at(criterionKey(id, key)))
 				.attrs({ ...attrs, rows: "2", maxlength: String(MAX_AUTOMATION_CRITERION_LENGTH) })
 				.value(current)
 				.disabled(busy)
 				.on("input", ({ value }) => replace(value)),
 		])
+	const remove = (label: string, problem: string | undefined, message: CriterionEdit) =>
+		h.div.attrs(sx(styles.row)).children(
+			Button(h, { size: "sm", variant: "outline" })
+				.attrs({ "aria-label": label, title: problem })
+				.disabled(busy || problem !== undefined)
+				.on("click", controls.edit(message))
+				.children("Remove"),
+			problem === undefined ? null : h.span.attrs(sx(ui.controlHint)).children(problem),
+		)
 	switch (question.type) {
 		case "yes_no":
-			return (["yes", "no"] as const).map((answer) =>
-				field(
-					`criterion-${answer}`,
-					`Criteria for ${answer} (optional)`,
-					question[answer] ?? "",
-					(value) => {
-						const { [answer]: _previous, ...config } = question
-						return update(value === "" ? config : { ...config, [answer]: value })
-					},
-				),
-			)
-		case "choose":
-			return Object.entries(question.options).map(([option, criterion]) =>
-				field(`criterion-${option}`, `Criteria for ${option}`, criterion, (value) =>
-					update({ ...question, options: { ...question.options, [option]: value } }),
-				),
-			)
-		case "score":
 			return [
-				...question.levels.map((criterion, level) =>
-					field(`level-${level}`, `Level ${level}`, criterion, (value) =>
-						update({
-							...question,
-							levels: question.levels.map((current, index) => (index === level ? value : current)),
-						}),
+				h.div.attrs(sx(styles.fields)).children(
+					(["yes", "no"] as const).map((answer) =>
+						field(
+							`criterion-${answer}`,
+							`Criteria for ${answer} (optional)`,
+							question[answer] ?? "",
+							(value) => {
+								const { [answer]: _previous, ...config } = question
+								return update(value === "" ? config : { ...config, [answer]: value })
+							},
+						),
 					),
 				),
+			]
+		case "choose":
+			return [
+				h.div.attrs(sx(styles.fields)).children(
+					Object.entries(question.options).map(([option, criterion]) =>
+						h.div
+							.key(option)
+							.attrs({
+								role: "group",
+								"aria-label": `Outcome ${option}`,
+								...sx(styles.criterion, styles.outcome),
+							})
+							.children(
+								field(`criterion-${option}`, `Criteria for ${option}`, criterion, (value) =>
+									update({ ...question, options: { ...question.options, [option]: value } }),
+								),
+								controls.outcomeDestination(option),
+								Object.keys(question.options).length <= 2
+									? null
+									: remove(`Remove outcome ${option}`, controls.outcomeRemoval(option), {
+											type: "removeOutcome",
+											name: option,
+										}),
+							),
+					),
+				),
+				Object.keys(question.options).length >= MAX_AUTOMATION_CHOICES
+					? null
+					: addCriterion(h, id, node, busy, controls),
+			]
+		case "score":
+			return [
+				h.div.attrs(sx(styles.fields)).children(
+					question.levels.map((criterion, level) =>
+						h.div
+							.key(String(level))
+							.attrs(sx(styles.criterion))
+							.children(
+								field(`level-${level}`, `Level ${level}`, criterion, (value) =>
+									update({
+										...question,
+										levels: question.levels.map((current, index) =>
+											index === level ? value : current,
+										),
+									}),
+								),
+								question.levels.length <= 2
+									? null
+									: remove(`Remove level ${level}`, levelRemovalProblem(question, level), {
+											type: "removeLevel",
+											level,
+										}),
+							),
+					),
+				),
+				question.levels.length >= MAX_AUTOMATION_SCORE_LEVELS
+					? null
+					: addCriterion(h, id, node, busy, controls),
 				Field(h, { id: `workflow-${id}-pass-at`, label: "First passing level" }, (attrs) => [
 					Select(h)
 						.attrs(attrs)
@@ -134,6 +296,7 @@ export function decisionFields<M>(
 	draft: string | undefined,
 	update: (node: DecisionNode) => M,
 	writeConfidence: (value: string) => M,
+	controls: CriterionControls<M>,
 ) {
 	const gatewayModel = cloudflareDecisionModel(node.model ?? "") !== undefined
 	const value = draft ?? confidenceText(node.question.sure_at)
@@ -161,11 +324,7 @@ export function decisionFields<M>(
 					.on("input", ({ value }) => update({ ...node, input: value })),
 			]),
 		),
-		h.div
-			.attrs(sx(styles.fields))
-			.children(
-				criteriaFields(h, id, node.question, busy, (question) => update({ ...node, question })),
-			),
+		...criteriaFields(h, id, node, busy, (question) => update({ ...node, question }), controls),
 		h.div.attrs(sx(styles.fields)).children(
 			Field(
 				h,
