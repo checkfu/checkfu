@@ -9,6 +9,8 @@ import {
 	productJourneyPrompt,
 	productJourneyStep,
 	productPrompt,
+	workflowChildPrompt,
+	workflowChildReply,
 } from "./HarnessProductJourney.ts"
 
 const declaredTools = Schema.decodeUnknownSync(
@@ -248,6 +250,9 @@ export const productOpenAIAnswer = (
 	const prompt = productPrompt((text) => request.userTexts.includes(text))
 	if (prompt === undefined) {
 		return undefined
+	}
+	if (prompt === workflowChildPrompt) {
+		return { kind: "reply", text: workflowChildReply }
 	}
 	if (prompt === productJourneyPrompt) {
 		const system = [

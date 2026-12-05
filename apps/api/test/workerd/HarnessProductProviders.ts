@@ -10,17 +10,11 @@ import {
 	readVendorRequest,
 } from "./HarnessProductMessages.ts"
 
-type OpenAIResponse = Parameters<typeof startFakeOpenAIResponsesServer>[0]
-type ProductOpenAIOverride = (
-	request: Parameters<OpenAIResponse>[0],
-) => Awaited<ReturnType<OpenAIResponse>> | undefined
-
-export const startProductProviders = async (override?: ProductOpenAIOverride) => {
+export const startProductProviders = async () => {
 	let provider: Awaited<ReturnType<typeof startScriptedMessagesServer>> | undefined
 	let custom: Awaited<ReturnType<typeof startScriptedCustomHarnessServer>> | undefined
 	const openAI = await startFakeOpenAIResponsesServer(
 		(request) =>
-			override?.(request) ??
 			productOpenAIAnswer(request) ?? {
 				kind: "http_error",
 				status: 400,
