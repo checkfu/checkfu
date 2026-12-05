@@ -58,6 +58,214 @@ const fakeDiscord = async () => {
 	}
 }
 
+const fixtureSigningSecret = (source: string) =>
+	(source === "paddle" ? "pdl_ntfset_" : "whsec_") + randomBytes(32).toString("base64")
+
+it(
+	"fires each added native webhook once with its own imported secret",
+	{ timeout: 480_000, tags: ["acceptance", "inbound-native-webhook-sources"] },
+	async ({ signal }) => {
+		const provider = await startFakeOpenAIResponsesServer((request) => ({
+			kind: "reply",
+			text: "Echo: " + request.lastUserText,
+			inputTokens: 12,
+			outputTokens: 8,
+		}))
+		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
+		try {
+			worker = await startAlchemyDev(provider.baseUrl, provider.baseUrl, undefined, {
+				oauthProviderUrl: provider.baseUrl,
+				signal,
+				fixture: {
+					config: "apps/api/test/workerd/InboundFixture.stack.ts",
+					stack: "InboundFixture",
+					worker: "ApiWorker",
+					harness: true,
+				},
+			})
+			const baseUrl = worker.baseUrl
+			const api = piSessionHelpers({
+				baseUrl: () => baseUrl,
+				agentId: () => "",
+				environmentId: () => "",
+			})
+			const agent = await api.createResource("/v1/agents", {
+				name: "Webhook fixture agent",
+				model: "gpt-4o-mini",
+			})
+			const environment = await api.createResource("/v1/environments", {
+				name: "Webhook fixture environment",
+			})
+			const created = await api.apiJson<{ readonly id: string }>("/v1/automations", {
+				method: "POST",
+				headers: { "idempotency-key": crypto.randomUUID() },
+				body: {
+					name: "Native webhook Automation",
+					agent: agent.id,
+					environment_id: environment.id,
+					initial_events: [
+						{ type: "user.message", content: [{ type: "text", text: "Review event" }] },
+					],
+				},
+			})
+			expect([201, 202], JSON.stringify(created.body)).toContain(created.status)
+			const automation = await api.pollResourceReady<{ readonly id: string }>(
+				"/v1/automations/" + created.body.id,
+			)
+			const bindings = "/v1/inbound_bindings"
+			const define = (type: string, event: string) =>
+				api.apiJson<{ readonly id: string; readonly path: string }>(bindings, {
+					method: "POST",
+					body: { type, event, automation_id: automation.id },
+					signal,
+				})
+			const definitions = [
+				{
+					source: "clerk",
+					event: "user.created",
+					ignored: "user.updated",
+					prefix: "svix-",
+					standard: true,
+				},
+				{
+					source: "resend",
+					event: "email.received",
+					ignored: "email.delivered",
+					prefix: "svix-",
+					standard: true,
+				},
+				{
+					source: "polar",
+					event: "order.paid",
+					ignored: "order.refunded",
+					prefix: "webhook-",
+					standard: true,
+				},
+				{
+					source: "stripe",
+					event: "checkout.session.completed",
+					ignored: "charge.refunded",
+					standard: false,
+				},
+				{
+					source: "paddle",
+					event: "transaction.completed",
+					ignored: "subscription.canceled",
+					standard: false,
+				},
+			] as const
+			const install = (id: string, secret: string) =>
+				api.apiFetch(`${bindings}/${id}/signing_secret`, {
+					method: "PUT",
+					body: { signing_secret: secret },
+					signal,
+				})
+			const sessions = new Set<string>()
+			for (const definition of definitions) {
+				const { source, event, ignored } = definition
+				const unsupported = await define(source, "invalid.event")
+				expect(unsupported.status).toBe(400)
+				expect(unsupported.body).toMatchObject({
+					error: { message: "Choose an event supported by the selected webhook source." },
+				})
+				const { status, body: binding } = await define(source, event)
+				expect(status, JSON.stringify(binding)).toBe(201)
+				expect(binding).not.toHaveProperty("signing_secret")
+				const firstSecret = fixtureSigningSecret(source)
+				const replacement = fixtureSigningSecret(source)
+				const deliver = (
+					key: string,
+					eventName: string = event,
+					id = "evt_" + randomBytes(12).toString("hex"),
+				) => {
+					const body = JSON.stringify(
+						source === "paddle"
+							? { event_type: eventName, event_id: id, data: { marker: source } }
+							: { type: eventName, id, data: { marker: source } },
+					)
+					const time = String(Math.floor(Date.now() / 1000))
+					const headers = new Headers({ "content-type": "application/json" })
+					if (definition.standard) {
+						const secret = Buffer.from(key.slice("whsec_".length), "base64")
+						const signature = createHmac("sha256", secret)
+							.update(`${id}.${time}.`)
+							.update(body)
+							.digest("base64")
+						headers.set(definition.prefix + "id", id)
+						headers.set(definition.prefix + "timestamp", time)
+						headers.set(definition.prefix + "signature", "v1," + signature)
+					} else {
+						const paddle = source === "paddle"
+						const signature = createHmac("sha256", key)
+							.update(time + (paddle ? ":" : "."))
+							.update(body)
+							.digest("hex")
+						headers.set(
+							paddle ? "paddle-signature" : "stripe-signature",
+							paddle ? `ts=${time};h1=${signature}` : `t=${time},v1=${signature}`,
+						)
+					}
+					return fetch(baseUrl + binding.path, { method: "POST", body, headers, signal })
+				}
+				expect((await deliver(firstSecret)).status).toBe(401)
+				expect((await install(binding.id, "invalid_secret_value")).status).toBe(400)
+				expect((await install(binding.id, firstSecret)).status).toBe(204)
+				expect(await (await deliver(firstSecret, ignored)).json()).toEqual({ status: "ignored" })
+				expect((await install(binding.id, replacement)).status).toBe(204)
+				expect((await deliver(firstSecret)).status).toBe(401)
+				const id = "evt_" + randomBytes(12).toString("hex")
+				const original = await deliver(replacement, event, id)
+				const replay = await deliver(replacement, event, id)
+				expect([original.status, replay.status]).toEqual([200, 200])
+				const receipt = (await original.json()) as { readonly session_id: string }
+				expect(receipt.session_id).toEqual(expect.any(String))
+				sessions.add(receipt.session_id)
+				expect(await replay.json()).toEqual(receipt)
+				await api.waitForSession(
+					receipt.session_id,
+					(session) => session.status === "idle" && session.turn === 1,
+				)
+			}
+
+			const history = () =>
+				api.apiJson<{
+					readonly data: ReadonlyArray<{
+						session_id: string
+					}>
+				}>(`/v1/automation_runs?automation_id=${automation.id}`, { signal })
+			expect(sessions.size).toBe(definitions.length)
+			await expect
+				.poll(
+					async () => {
+						const response = await history()
+						expect(response.status).toBe(200)
+						return response.body.data.map(({ session_id }) => session_id).sort()
+					},
+					{ timeout: 30_000 },
+				)
+				.toEqual([...sessions].sort())
+			expect(provider.requests).toHaveLength(definitions.length)
+			const endpoints = await api.apiJson<InboundBindingPage>(bindings, { signal })
+			expect(
+				endpoints.body.data
+					.map(({ type, event, needs_signing_secret }) => ({
+						type,
+						event,
+						needs_signing_secret,
+					}))
+					.toSorted((left, right) => left.type.localeCompare(right.type)),
+			).toEqual(
+				definitions
+					.map(({ source, event }) => ({ type: source, event, needs_signing_secret: false }))
+					.toSorted((left, right) => left.type.localeCompare(right.type)),
+			)
+		} finally {
+			await worker?.stop()
+			await provider.close()
+		}
+	},
+)
+
 it(
 	"runs configured automations from signed webhooks and rotates credentials through installed clients",
 	{

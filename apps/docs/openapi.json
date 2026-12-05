@@ -9384,7 +9384,18 @@
 													},
 													"type": {
 														"type": "string",
-														"enum": ["webhook", "discord", "github", "linear", "notion"]
+														"enum": [
+															"webhook",
+															"discord",
+															"github",
+															"linear",
+															"notion",
+															"clerk",
+															"paddle",
+															"polar",
+															"resend",
+															"stripe"
+														]
 													},
 													"automation_id": {
 														"type": "string",
@@ -9800,7 +9811,18 @@
 										},
 										"type": {
 											"type": "string",
-											"enum": ["webhook", "discord", "github", "linear", "notion"]
+											"enum": [
+												"webhook",
+												"discord",
+												"github",
+												"linear",
+												"notion",
+												"clerk",
+												"paddle",
+												"polar",
+												"resend",
+												"stripe"
+											]
 										},
 										"automation_id": {
 											"type": "string",
@@ -10388,6 +10410,26 @@
 											}
 										},
 										"required": ["type", "automation_id", "workspace_id", "event"],
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"properties": {
+											"type": {
+												"type": "string",
+												"enum": ["clerk", "paddle", "polar", "resend", "stripe"]
+											},
+											"automation_id": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 128
+											},
+											"event": {
+												"type": "string",
+												"maxLength": 100
+											}
+										},
+										"required": ["type", "automation_id", "event"],
 										"additionalProperties": false
 									}
 								]
@@ -11750,7 +11792,7 @@
 						}
 					}
 				},
-				"summary": "Install or replace a Linear webhook signing secret",
+				"summary": "Install or replace an incoming webhook signing secret",
 				"requestBody": {
 					"content": {
 						"application/json": {

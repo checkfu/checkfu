@@ -1,6 +1,6 @@
 ---
 title: Start an automation from an incoming integration
-description: Start a Checkfu automation from GitHub, Linear, Notion, Discord, or any Standard Webhooks sender.
+description: Start a Checkfu automation from a supported integration or any Standard Webhooks sender.
 ---
 
 Open **Integrations**, choose a source, and select an existing automation by name. To start from scratch, choose **Create an on-demand automation**, set an agent, environment, and starting message, then select **Create and continue**. Checkfu returns you to endpoint setup with the new automation selected.
@@ -20,11 +20,18 @@ Redelivery returns the same run and Session IDs. The Dashboard's Runs list group
 
 ## Recover an uncertain creation
 
-If the Dashboard loses the creation reply, choose **Refresh endpoint list** and look for the endpoint by ID when the reply supplied one. The list shows the endpoint URL and available setup controls. GitHub and signed webhook secrets appear only in the successful creation reply. Linear and Notion use the setup controls on their saved endpoints. Discord uses the saved endpoint URL.
+If the Dashboard loses the creation reply, choose **Refresh endpoint list** and look for the endpoint by ID when the reply supplied one. The list shows the endpoint URL and available setup controls. GitHub and signed webhook secrets appear only in the successful creation reply. Sources that import a secret and Notion use the setup controls on their saved endpoints. Discord uses the saved endpoint URL.
 
 If you need a fresh signing secret or choose to replace the endpoint, select **Allow replacement**, then **Create endpoint**. Revoke an earlier endpoint by selecting its specific row and confirming the revocation. Separate endpoints can share the same settings.
 
 After a successful create, copy the URL and any signing secret, then select **Done** before creating another endpoint.
+
+## Clerk, Paddle, Polar, Resend, and Stripe
+
+1. Choose the provider and the event that should start your automation.
+2. Create the endpoint in Checkfu. In the sending service, add the endpoint URL and subscribe to the same event.
+3. Copy the endpoint signing secret from the sending service. Open **Set signing secret** on the saved Checkfu endpoint and save it.
+4. Send a test event and check **View automation runs**. When you rotate the secret, update the same endpoint with **Replace signing secret**.
 
 ## GitHub
 

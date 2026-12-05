@@ -20,6 +20,7 @@ import {
 } from "../effect-ui/InboundData.ts"
 import { Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
 import { isSource, newEventAutomationHref, sources } from "../incoming-setup-paths.ts"
 import {
 	createBinding,
@@ -83,7 +84,7 @@ const chooseAutomation = ({ value }: { readonly value: string }) =>
 	Message.SelectedAutomation({ id: value })
 const destinationKey = (selected: string | undefined) =>
 	selected === undefined ? {} : { selected }
-const finishSetup = {
+const setupInstructions = {
 	webhook:
 		"Configure your sender with the endpoint URL and signing secret. Send a test event signed with Standard Webhooks.",
 	github:
@@ -94,7 +95,11 @@ const finishSetup = {
 		"Add a webhook subscription with this URL in Notion. Use Check Notion setup on the saved endpoint to get its verification token.",
 	discord:
 		"Set the Interactions Endpoint URL in your Discord application. Register the /checkfu command and run it in the selected channel to test the connection.",
-} satisfies Record<typeof InboundSource.Type, string>
+}
+const finishSetup = (source: typeof InboundSource.Type) =>
+	isEndpointWebhookSource(source)
+		? `Add this URL in ${sources[source]} and subscribe to the selected event. Copy its endpoint signing secret, then choose Set signing secret below.`
+		: setupInstructions[source]
 const fieldConfigurations: Partial<
 	Record<typeof InboundSource.Type, ReadonlyArray<readonly [name: string, label: string]>>
 > = {
@@ -460,7 +465,7 @@ export const Integrations = Html.component({
 					? null
 					: h.section.attrs(sx(styles.card, styles.stack)).children(
 							h.h2.attrs(sx(ui.label)).children(`${sources[reveal.type]} endpoint created`),
-							h.p.attrs(sx(ui.hint)).children(finishSetup[reveal.type]),
+							h.p.attrs(sx(ui.hint)).children(finishSetup(reveal.type)),
 							displayUrl(reveal, "created-endpoint-url"),
 							reveal.secret === null
 								? null
@@ -531,7 +536,9 @@ export const Integrations = Html.component({
 									: h.p
 											.attrs(sx(ui.codeSmall, ui.breakAnywhere, ui.muted))
 											.children(binding.source_account),
-								binding.type === "linear" || binding.type === "notion"
+								binding.type === "linear" ||
+									binding.type === "notion" ||
+									isEndpointWebhookSource(binding.type)
 									? Setup(h, {
 											key: binding.id,
 											props: {

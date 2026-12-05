@@ -14,7 +14,12 @@ it.skipIf(!required && !chrome)(
 	"configures signed endpoints in Chrome, follows a delivered run, rotates a signing secret, and revokes delivery",
 	{
 		timeout: 420_000,
-		tags: ["acceptance", "browser-inbound-delivery", "browser-inbound-native-credentials"],
+		tags: [
+			"acceptance",
+			"browser-inbound-delivery",
+			"browser-inbound-native-credentials",
+			"browser-inbound-stripe",
+		],
 	},
 	async ({ signal, task }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the incoming endpoint journey.")
@@ -359,6 +364,53 @@ it.skipIf(!required && !chrome)(
 						await contains("No incoming endpoints.")
 						expect((await signedDelivery(event("third-issue"), newSecret)).status).toBe(404)
 						expect(provider.requests.map((request) => request.lastUserText)).toEqual([
+							prompt,
+							prompt,
+							prompt,
+						])
+						await go(`/integrations?source=stripe&automation=${automation.id}`)
+						await click("Create endpoint")
+						await contains("Stripe endpoint created")
+						const stripeEndpoint = await until(
+							() => evaluate<string>(`document.getElementById("created-endpoint-url")?.value`),
+							"the Stripe endpoint URL",
+						)
+						await click("Done")
+						await contains("Stripe signing secret")
+						const stripeSecret = "whsec_" + randomBytes(32).toString("hex")
+						await fill('input[name="signing_secret"]', stripeSecret)
+						await click("Save secret")
+						await contains("Replace signing secret")
+						const checkout = JSON.stringify({
+							id: "evt_" + randomBytes(10).toString("hex"),
+							type: "checkout.session.completed",
+							data: { marker: "fixture checkout" },
+						})
+						const time = String(Math.floor(Date.now() / 1000))
+						const signature = createHmac("sha256", stripeSecret)
+							.update(time + ".")
+							.update(checkout)
+							.digest("hex")
+						const deliverCheckout = () =>
+							fetch(stripeEndpoint, {
+								method: "POST",
+								body: checkout,
+								headers: { "stripe-signature": `t=${time},v1=${signature}` },
+								signal,
+							})
+						const stripeSession = await acceptedSession(await deliverCheckout())
+						const stripeReplay = await deliverCheckout()
+						expect(stripeReplay.status).toBe(200)
+						expect(await stripeReplay.json()).toMatchObject({ session_id: stripeSession })
+						const history = await api.apiJson<{
+							readonly data: ReadonlyArray<{ readonly session_id: string }>
+						}>(`/v1/automation_runs?automation_id=${automation.id}`)
+						expect(history.status).toBe(200)
+						expect(history.body.data.map(({ session_id }) => session_id).sort()).toEqual(
+							[received.session_id, firstSession, secondSession, stripeSession].sort(),
+						)
+						expect(provider.requests.map((request) => request.lastUserText)).toEqual([
+							prompt,
 							prompt,
 							prompt,
 							prompt,

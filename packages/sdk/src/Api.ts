@@ -12,6 +12,7 @@ import type * as HttpClientError from "effect/http/HttpClientError"
 import type { JsonSchema } from "effect/JsonSchema"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import { EndpointWebhookSource } from "./InboundSources.ts"
 import { ERROR_CODES } from "./ErrorCodes.ts"
 import type { ErrorCode } from "./ErrorCodes.ts"
 import { CLIENT_EVENT_ID_MAX_LENGTH } from "./IdempotencyKey.ts"
@@ -2640,7 +2641,7 @@ const NotionVerificationToken = Schema.Redacted(
 		Schema.isPattern(/^[A-Za-z0-9_-]{20,512}$/u),
 	),
 )
-const LinearSigningSecret = Schema.Redacted(
+const InboundSigningSecret = Schema.Redacted(
 	Schema.String.annotate({ format: "password", writeOnly: true, "x-forge-sensitive": true }).check(
 		Schema.isPattern(/^[!-~]{16,512}$/u),
 	),
@@ -2681,6 +2682,11 @@ export const InboundBindingInput = Schema.Union([
 		automation_id: AutomationId,
 		workspace_id: InboundAccountId,
 		event: Schema.Literals(["page.created", "page.content_updated"]),
+	}),
+	Schema.Struct({
+		type: EndpointWebhookSource,
+		automation_id: AutomationId,
+		event: Schema.String.check(Schema.isMaxLength(100)),
 	}),
 ])
 export type InboundBindingInput = typeof InboundBindingInput.Type
@@ -2755,11 +2761,11 @@ const InboundBindings = HttpApiGroup.make("inbound_bindings")
 	.add(
 		HttpApiEndpoint.put("set_signing_secret", "/v1/inbound_bindings/:binding_id/signing_secret", {
 			params: InboundBindingParams,
-			payload: Schema.Struct({ signing_secret: LinearSigningSecret }),
+			payload: Schema.Struct({ signing_secret: InboundSigningSecret }),
 			success: HttpApiSchema.NoContent,
 			error: BodyErrors,
 		})
-			.annotate(OpenApi.Summary, "Install or replace a Linear webhook signing secret")
+			.annotate(OpenApi.Summary, "Install or replace an incoming webhook signing secret")
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "inboundBindings",
 				"x-forge-method-name": "setSigningSecret",
