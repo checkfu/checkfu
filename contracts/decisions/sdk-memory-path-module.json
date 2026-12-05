@@ -2,6 +2,6 @@
 	"before": "1965c25457a41419ab3ae254ea7c77ab004e5c3bbfad5046b37ad7de326d12bc",
 	"after": "8e47817dfa5a9cdaf10da4f07dd701ec2a60a70cd8a0f6da4b8c1664562c1e70",
 	"change": "Expose the existing Memory path schema through a small SDK module for the Dashboard.",
-	"compatibility": "The Schemas export still exposes the same schema, type, path limit, and validation errors. The new subpath is additive.",
-	"evidence": "The packed declaration check covers both forms of the export. SDK tests, generated API contracts and the browser cold-load suite pass. Both Memory routes load 10,515 fewer compressed JavaScript bytes."
+	"compatibility": "The Schemas export still exposes the same schema, type, path limit, and validation errors. The published export map is unchanged.",
+	"evidence": "A clean Node install of the packed SDK verified that Schemas uses the same validator object and limits. SDK tests, generated API contracts and the browser cold-load suite pass. Both Memory routes load 10,515 fewer compressed JavaScript bytes."
 }
