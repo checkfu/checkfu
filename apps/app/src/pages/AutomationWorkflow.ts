@@ -5,7 +5,6 @@ import {
 	AutomationGraph as AutomationGraphCodec,
 	AutomationNode as AutomationNodeCodec,
 	AutomationRunStep,
-	cloudflareDecisionModel,
 	DEFAULT_AUTOMATION_GRAPH,
 	isDecisionCredentialProvider,
 	MAX_AUTOMATION_CONDITIONS,
@@ -28,9 +27,15 @@ import { attemptAutomationWrite, automationScopeChanged } from "../automation-wr
 import { workflowApi } from "../workflow-api.ts"
 import { AgentCredentials } from "../effect-ui/AgentData.ts"
 import { valueOf } from "../effect-ui/query-result.ts"
-import type { CredentialChoice } from "../model-provider-credentials.ts"
 import { simpleChain, successor } from "../workflow-overview.ts"
 import { approvalPaths, automationWorkflowMap, mapTargets } from "./AutomationWorkflowMap.ts"
+import {
+	ConfidenceInput,
+	decisionConfidence,
+	decisionExitLabel,
+	decisionFields,
+} from "./AutomationDecisionFields.ts"
+import type { DecisionNode } from "./AutomationDecisionFields.ts"
 import { automationTrace } from "./AutomationWorkflowTrace.ts"
 import { workflowRecipeIds, workflowRecipes } from "./AutomationWorkflowRecipes.ts"
 
@@ -116,6 +121,8 @@ const Message = UiSchema.TaggedEnum({
 	Replace: { id: Schema.String, node: AutomationNode, focus: Schema.optionalKey(BranchFocus) },
 	ApprovalTimeout: { id: Schema.String, value: Schema.String },
 	FocusApprovalTimeout: { id: Schema.String },
+	DecisionConfidence: { id: Schema.String, value: Schema.String },
+	FocusDecisionConfidence: { id: Schema.String },
 	Remove: { id: Schema.String },
 	Reference: { reference: Schema.String },
 	Submit: { action: Action },
@@ -144,6 +151,15 @@ const conditionId = (id: string, branch: number) => `${id}-branch-${branch + 1}`
 const comparisonId = (id: string, branch: number, comparison: number) =>
 	`${conditionId(id, branch)}-comparison-${comparison + 1}`
 const branchExit = (branch: number) => `case_${branch + 1}`
+
+const invalidDecisionConfidence = (graph: Graph, drafts: Readonly<Record<string, string>>) =>
+	Object.keys(drafts).find((id) => {
+		const node = graph.nodes[id]
+		return (
+			node?.type === "decide" &&
+			decisionConfidence(node.question.type, drafts[id] ?? "") === undefined
+		)
+	})
 
 const approvalTimeout = (raw: string) => {
 	const value = raw.trim()
@@ -914,9 +930,9 @@ function stepFields(
 	h: Html.H<Message>,
 	id: string,
 	node: Node,
-	credentials: ReadonlyArray<CredentialChoice>,
 	fields: ReadonlyArray<string>,
 	busy: boolean,
+	editDecision: (id: string, node: DecisionNode) => ReturnType<typeof decisionFields<Message>>,
 ) {
 	const next = successor(node)
 	const update = (changed: Node) => Message.Replace({ id, node: changed })
@@ -937,89 +953,17 @@ function stepFields(
 				),
 		])
 	if (node.type === "decide") {
-		const gatewayModel = cloudflareDecisionModel(node.model ?? "") !== undefined
 		return [
-			Field(h, { id: `workflow-${id}-ask`, label: "Question" }, (attrs) => [
-				Input(h)
-					.attrs(attrs)
-					.value(node.question.ask)
-					.disabled(busy)
-					.on("input", ({ value }) =>
-						update({ ...node, question: { ...node.question, ask: value } }),
-					),
-			]),
-			Field(h, { id: `workflow-${id}-input`, label: "Question input" }, (attrs) => [
-				Input(h)
-					.attrs(attrs)
-					.value(node.input)
-					.disabled(busy)
-					.on("input", ({ value }) => update({ ...node, input: value })),
-			]),
-			Field(
-				h,
-				{
-					id: `workflow-${id}-model`,
-					label: "Decision model",
-					description: "Leave blank to use the default decision model.",
-				},
-				(attrs) => [
-					Input(h)
-						.attrs(attrs)
-						.value(node.model ?? "")
-						.disabled(busy)
-						.on("input", ({ value }) => {
-							const { model: _previous, provider_credential_id: credential, ...config } = node
-							const gateway = cloudflareDecisionModel(value) !== undefined
-							return update({
-								...config,
-								...(value === "" ? {} : { model: value }),
-								...(credential === undefined || gateway
-									? {}
-									: { provider_credential_id: credential }),
-							})
-						}),
-				],
-			),
-			Field(h, { id: `workflow-${id}-credential`, label: "Decision credential" }, (attrs) => [
-				Select(h)
-					.attrs(attrs)
-					.value(node.provider_credential_id ?? "")
-					.disabled(busy || gatewayModel)
-					.on("change", ({ value }) => {
-						const chosen = credentials.find(({ id }) => id === value)
-						const { provider_credential_id: _previous, ...config } = node
-						return update(
-							chosen === undefined ? config : { ...config, provider_credential_id: chosen.id },
-						)
-					})
-					.children(
-						h.option
-							.attr("value", "")
-							.children(gatewayModel ? "Cloudflare AI Gateway" : "Deployment credential"),
-						...(node.provider_credential_id !== undefined &&
-						!credentials.some(({ id }) => id === node.provider_credential_id)
-							? [
-									h.option
-										.attr("value", node.provider_credential_id)
-										.children("Saved credential unavailable"),
-								]
-							: []),
-						...credentials.map(({ id, display_name }) =>
-							h.option.key(id).attr("value", id).children(display_name),
+			...editDecision(id, node),
+			h.div
+				.attrs(sx(styles.row))
+				.children(
+					["yes", "no", "unsure"].map((name) =>
+						exit(name, node.then[name], (target) =>
+							update({ ...node, then: { ...node.then, [name]: target } }),
 						),
 					),
-			]),
-			node.question.type !== "yes_no"
-				? null
-				: h.div
-						.attrs(sx(styles.row))
-						.children(
-							...["yes", "no", "unsure"].map((name) =>
-								exit(name, node.then[name], (target) =>
-									update({ ...node, then: { ...node.then, [name]: target } }),
-								),
-							),
-						),
+				),
 		]
 	}
 	if (node.type === "if") {
@@ -1060,6 +1004,7 @@ const AutomationWorkflow = Html.component({
 		selected: Schema.String,
 		graph: AutomationGraph,
 		invalidApprovalTimeouts: Schema.Record(Schema.String, Schema.String),
+		decisionConfidenceDrafts: Schema.Record(Schema.String, Schema.String),
 		prompt: Schema.String,
 		source: Schema.NullOr(Schema.String),
 		baseSource: Schema.NullOr(Schema.String),
@@ -1094,6 +1039,7 @@ const AutomationWorkflow = Html.component({
 			selected: props.selected,
 			graph: props.graph,
 			invalidApprovalTimeouts: {},
+			decisionConfidenceDrafts: {},
 			prompt: props.prompt,
 			source: null,
 			baseSource: null,
@@ -1117,6 +1063,7 @@ const AutomationWorkflow = Html.component({
 				return $.evolve({
 					graph: recipe.graph,
 					invalidApprovalTimeouts: {},
+					decisionConfidenceDrafts: {},
 					selected: recipe.graph.start,
 					prompt: recipe.prompt ?? $.model.prompt,
 					sample: JSON.stringify(recipe.sample, null, 2),
@@ -1135,11 +1082,13 @@ const AutomationWorkflow = Html.component({
 					prompt,
 					basePrompt,
 					invalidApprovalTimeouts,
+					decisionConfidenceDrafts,
 				} = $.model
 				return source !== baseSource ||
 					prompt !== basePrompt ||
 					canonicalJson(graph) !== baseGraph ||
-					Object.keys(invalidApprovalTimeouts).length > 0
+					Object.keys(invalidApprovalTimeouts).length > 0 ||
+					invalidDecisionConfidence(graph, decisionConfidenceDrafts) !== undefined
 					? $.evolve({ confirmDiscard: true })
 					: $.emit(Events.Closed())
 			},
@@ -1210,11 +1159,40 @@ const AutomationWorkflow = Html.component({
 					toolCheck: null,
 				})
 			},
+			FocusDecisionConfidence: ($, { id }) =>
+				$.evolve({ selected: id }).run(
+					HtmlCommand.focus(ConfidenceInput.at(id), () => Component.noop),
+				),
+			DecisionConfidence: ($, { id, value }) => {
+				const node = $.model.graph.nodes[id]
+				if ($.model.busy || node?.type !== "decide") {
+					return $.model
+				}
+				const confidence = decisionConfidence(node.question.type, value)
+				const draft = {
+					decisionConfidenceDrafts: { ...$.model.decisionConfidenceDrafts, [id]: value },
+					preview: null,
+					toolCheck: null,
+				}
+				if (confidence === undefined) {
+					return $.evolve(draft)
+				}
+				const { sure_at: _previous, ...question } = node.question
+				const next = confidence === null ? question : { ...question, sure_at: confidence }
+				return $.evolve({
+					...draft,
+					graph: {
+						...$.model.graph,
+						nodes: { ...$.model.graph.nodes, [id]: { ...node, question: next } },
+					},
+				})
+			},
 			Remove: ($, { id }) => {
 				const step = $.model.busy ? undefined : removeStep($.model.graph, id)
+				const { [id]: _draft, ...decisionConfidenceDrafts } = $.model.decisionConfidenceDrafts
 				return step === undefined
 					? $.model
-					: $.evolve({ ...step, preview: null, toolCheck: null }).run(
+					: $.evolve({ ...step, decisionConfidenceDrafts, preview: null, toolCheck: null }).run(
 							HtmlCommand.focus(StepHeading.at(step.selected), () => Component.noop),
 						)
 			},
@@ -1233,6 +1211,8 @@ const AutomationWorkflow = Html.component({
 				if (
 					$.model.busy ||
 					Object.keys($.model.invalidApprovalTimeouts).length > 0 ||
+					invalidDecisionConfidence($.model.graph, $.model.decisionConfidenceDrafts) !==
+						undefined ||
 					(action === "save" && $.model.saveRecovery === "scope-changed")
 				) {
 					return $.model
@@ -1271,6 +1251,7 @@ const AutomationWorkflow = Html.component({
 					busy: false,
 					graph,
 					invalidApprovalTimeouts: {},
+					decisionConfidenceDrafts: {},
 					source: null,
 					baseSource: null,
 					preview: null,
@@ -1296,7 +1277,9 @@ const AutomationWorkflow = Html.component({
 			const selected = Object.hasOwn(graph.nodes, model.selected) ? model.selected : graph.start
 			const selectedNode = graph.nodes[selected]
 			const invalidApproval = Object.keys(model.invalidApprovalTimeouts)[0]
-			const submitDisabled = model.busy || invalidApproval !== undefined
+			const invalidConfidence = invalidDecisionConfidence(graph, model.decisionConfidenceDrafts)
+			const submitDisabled =
+				model.busy || invalidApproval !== undefined || invalidConfidence !== undefined
 			const sample = parseSample(model.sample)
 			const fields = sample._tag === "Some" ? triggerPaths(sample.value) : []
 			const credentials = (valueOf(h.queries.credentials) ?? []).filter(({ provider }) =>
@@ -1317,6 +1300,17 @@ const AutomationWorkflow = Html.component({
 						? null
 						: button("Remove", Message.Remove({ id })).attr("aria-label", `Remove ${id}`),
 				)
+			const editDecision = (id: string, node: DecisionNode) =>
+				decisionFields(
+					h,
+					id,
+					node,
+					credentials,
+					model.busy,
+					model.decisionConfidenceDrafts[id],
+					(node) => Message.Replace({ id, node }),
+					(value) => Message.DecisionConfidence({ id, value }),
+				)
 			const mapFields = (id: string, node: Node) => {
 				if (node.type === "approve") {
 					return approvalFields(
@@ -1330,6 +1324,35 @@ const AutomationWorkflow = Html.component({
 				}
 				if (node.type === "if") {
 					return conditionBranches(h, id, node, Object.keys(graph.nodes), fields, model.busy)
+				}
+				if (node.type === "decide") {
+					return [
+						...editDecision(id, node),
+						h.div
+							.attrs({ role: "group", "aria-label": "Decision outcomes", ...sx(styles.row) })
+							.children(
+								Object.entries(node.then).map(([exit, target]) => {
+									const repeats = node.repeat?.exit === exit
+									const targets = Object.keys(graph.nodes).filter(
+										(target) => repeats || target !== id,
+									)
+									return workflowDestination(
+										h,
+										`${id}-${exit}`,
+										decisionExitLabel(node.question.type, exit),
+										target,
+										targets,
+										model.busy,
+										(target) =>
+											Message.Replace({
+												id,
+												node: { ...node, then: { ...node.then, [exit]: target } },
+											}),
+										repeats,
+									)
+								}),
+							),
+					]
 				}
 				if (node.type === "end") {
 					return Field(h, { id: `workflow-${id}-result`, label: "Run result" }, (attrs) => [
@@ -1346,7 +1369,7 @@ const AutomationWorkflow = Html.component({
 					])
 				}
 				return order !== null
-					? stepFields(h, id, node, credentials, fields, model.busy)
+					? stepFields(h, id, node, fields, model.busy, editDecision)
 					: h.pre.attrs(sx(styles.detail)).children(JSON.stringify(node, null, 2))
 			}
 			const text = (
@@ -1393,6 +1416,15 @@ const AutomationWorkflow = Html.component({
 								button(
 									`Open ${invalidApproval}`,
 									Message.FocusApprovalTimeout({ id: invalidApproval }),
+								),
+							]),
+					invalidConfidence === undefined || !showMap || invalidConfidence === selected
+						? null
+						: Callout(h, "error", [
+								"Fix the decision confidence before saving or testing. ",
+								button(
+									`Open ${invalidConfidence}`,
+									Message.FocusDecisionConfidence({ id: invalidConfidence }),
 								),
 							]),
 					model.saveReview === null
@@ -1470,7 +1502,7 @@ const AutomationWorkflow = Html.component({
 													.attrs(sx(styles.node))
 													.children(
 														stepHeader(id, node),
-														...stepFields(h, id, node, credentials, fields, model.busy),
+														...stepFields(h, id, node, fields, model.busy, editDecision),
 													)
 									}),
 								),
