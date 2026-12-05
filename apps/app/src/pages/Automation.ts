@@ -884,17 +884,17 @@ export const Automation = Html.component({
 				}
 				const pageForRun = (run: number) =>
 					runs?.pages.find(({ rows }) => rows.some((row) => row.run === run))?.cursor ?? undefined
-				const sessionControls = ({ id, run, session_id, error, status, steps, result }: RunRow) => {
+				const runDetails = ({ id, run, session_id, error, status, steps, result }: RunRow) => {
 					const bypass = status === "skipped" ? replayAgent : undefined
+					const detail =
+						result ??
+						error?.message ??
+						(status === "skipped" ? skipReason(steps?.at(-1)) : undefined)
 					return h.div.attrs(sx(styles.row)).children(
 						session_id === null
-							? h.span
-									.attrs(sx(ui.muted))
-									.children(
-										result ??
-											error?.message ??
-											(status === "skipped" ? skipReason(steps?.at(-1)) : "No session"),
-									)
+							? detail === undefined
+								? null
+								: h.span.attrs(sx(ui.muted)).children(detail)
 							: link(
 									automationRunSessionPath(session_id, automation.id, run, filter, pageForRun(run)),
 									"Open session",
@@ -1023,12 +1023,12 @@ export const Automation = Html.component({
 							.on("click", Message.RefreshRuns())
 							.children(runError === undefined ? "Refresh runs" : "Retry runs"),
 					),
-					automation.started_count === undefined || automation.skipped_count === undefined
+					automation.run_count === 0
 						? null
 						: h.p
 								.attrs(sx(ui.muted))
 								.children(
-									`${automation.run_count} firings · ${automation.started_count} started · ${automation.skipped_count} skipped`,
+									`${automation.run_count} total ${automation.run_count === 1 ? "run" : "runs"}`,
 								),
 					runError === undefined ? null : Callout(h, "error", [runError.message]),
 					runs === undefined || (runError !== undefined && runs.items.length === 0)
@@ -1057,7 +1057,7 @@ export const Automation = Html.component({
 														.attrs(sx(styles.row, styles.runCardHeader))
 														.children(runLink(item.run, `Run #${item.run}`), resultBadge(item)),
 													h.p.attrs(sx(ui.hint)).children(triggerLabel(item), " · ", when(item)),
-													h.div.attrs(sx(ui.body)).children(sessionControls(item)),
+													h.div.attrs(sx(ui.body)).children(runDetails(item)),
 													waitingControls(item),
 													pathDetail(item),
 												),
@@ -1076,7 +1076,7 @@ export const Automation = Html.component({
 											{ key: "run", heading: "Run", cell: ({ run }) => runLink(run, `#${run}`) },
 											{ key: "trigger", heading: "Trigger", cell: triggerLabel },
 											{ key: "status", heading: "Result", cell: resultBadge },
-											{ key: "session", heading: "Session", cell: sessionControls },
+											{ key: "details", heading: "Details", cell: runDetails },
 											{
 												key: "waiting",
 												heading: "Waiting step",
@@ -1378,24 +1378,23 @@ export const Automation = Html.component({
 											onEmit: { Saved: () => Message.Retry() },
 											fallback: () => h.p.attr("role", "status").children("Loading workflow…"),
 										})
-									: h.section
-											.attr("aria-label", "Before the agent runs")
-											.children(
-												h.div
-													.attrs(sx(styles.row))
-													.children(
-														h.h2.attrs(sx(ui.label, ui.fill)).children("Before the agent runs"),
-														archived
-															? null
-															: Button(h, { size: "sm", variant: "outline" })
-																	.disabled(controlsBlocked)
-																	.on("click", Message.EditWorkflow())
-																	.children("Edit workflow"),
-													),
-												h.p
-													.attrs(sx(ui.muted))
-													.children("Every firing starts the configured agent."),
+									: h.section.attr("aria-labelledby", "automation-workflow-heading").children(
+											h.div.attrs(sx(styles.row)).children(
+												h.h2
+													.attrs({
+														id: "automation-workflow-heading",
+														...sx(ui.label, ui.fill),
+													})
+													.children("Workflow"),
+												archived
+													? null
+													: Button(h, { size: "sm", variant: "outline" })
+															.disabled(controlsBlocked)
+															.on("click", Message.EditWorkflow())
+															.children("Edit workflow"),
 											),
+											h.p.attrs(sx(ui.muted)).children("Each run starts the configured agent."),
+										),
 								h.section
 									.attrs(sx(styles.stack))
 									.children(
