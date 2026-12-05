@@ -132,6 +132,9 @@ const RequestedAutomationRun = Component.lazy("RequestedAutomationRun", () =>
 const RunRecovery = Component.lazy("AutomationRunRecovery", () =>
 	import("./AutomationRunFeedback.ts").then(({ AutomationRunRecovery }) => AutomationRunRecovery),
 )
+const RunInput = Component.lazy("AutomationRunInput", () =>
+	import("./AutomationRunInput.ts").then(({ AutomationRunInput }) => AutomationRunInput),
+)
 const PauseGuidance = Component.lazy("AutomationPauseGuidance", () =>
 	import("./AutomationLifecycleNotices.ts").then(
 		({ AutomationPauseGuidance }) => AutomationPauseGuidance,
@@ -161,6 +164,7 @@ const ArchiveReview = Schema.Struct({
 })
 const ArchiveTrigger = Html.ref("Automation.archiveTrigger", "button")
 const RunTrigger = Html.ref("Automation.runTrigger", "button")
+const RunInputTrigger = Html.ref("Automation.runInputTrigger", "button")
 const archiveConfirmationId = "automation-archive-confirmation"
 const Change = Schema.Struct({
 	action: Action,
@@ -189,6 +193,7 @@ const RunAttempt = Schema.Struct({
 	id: Schema.String,
 	key: Schema.String,
 	scope: Schema.NullOr(Schema.String),
+	input: Schema.optionalKey(Schema.Json),
 	replay: Schema.optionalKey(Schema.Struct({ runId: Schema.String, start: Schema.String })),
 })
 export type AutomationRunAttempt = typeof RunAttempt.Type
@@ -216,7 +221,9 @@ const Message = UiSchema.TaggedEnum({
 	ResolveWait: WaitDecision.fields,
 	WaitAccepted: { follow: RunFollow },
 	Changed: {},
-	Run: {},
+	RunInputRequested: {},
+	RunInputCancelled: {},
+	Run: { input: Schema.optionalKey(Schema.Json) },
 	RunQueued: { receipt: RunReceipt },
 	RunFailed: {
 		message: Schema.String,
@@ -377,6 +384,7 @@ export const Automation = Html.component({
 		exportState: Schema.Literals(["idle", "exporting", "ready"]),
 		error: Schema.NullOr(Schema.String),
 		runAttempt: Schema.NullOr(RunAttempt),
+		runInput: Schema.NullOr(Schema.String),
 		runRecovery: Schema.NullOr(Schema.Literals(["signed-out", "changed-scope"])),
 		runReceipt: Schema.NullOr(RunReceipt),
 		runFollow: Schema.NullOr(RunFollow),
@@ -460,6 +468,7 @@ export const Automation = Html.component({
 			exportState: "idle",
 			error: null,
 			runAttempt: null,
+			runInput: null,
 			runRecovery: null,
 			runReceipt: null,
 			runFollow: null,
@@ -592,6 +601,7 @@ export const Automation = Html.component({
 			Edit: ($) => {
 				const edit = valueOf($.queries.automation)
 				return $.model.pending ||
+					$.model.runInput !== null ||
 					$.model.archiveReview !== null ||
 					edit?.type !== "automation" ||
 					edit.status === "archived"
@@ -602,11 +612,12 @@ export const Automation = Html.component({
 			Saved: ($) => $.evolve({ edit: null }),
 			ReviewArchive: ($) => {
 				const automation = valueOf($.queries.automation)
-				const { archiveReview, pending, edit } = $.model
+				const { archiveReview, pending, edit, runInput } = $.model
 				if (
 					archiveReview !== null ||
 					pending ||
 					edit !== null ||
+					runInput !== null ||
 					automation === undefined ||
 					automation.status === "archived"
 				) {
@@ -651,6 +662,7 @@ export const Automation = Html.component({
 				if (
 					$.model.pending ||
 					$.model.edit !== null ||
+					$.model.runInput !== null ||
 					$.model.archiveReview !== null ||
 					automation?.type !== "automation" ||
 					automation.status === "archived"
@@ -668,7 +680,7 @@ export const Automation = Html.component({
 				)
 			},
 			Rerun: ($, { runId, start }) => {
-				const { archiveReview, edit, pending, runAttempt, runRecovery } = $.model
+				const { archiveReview, edit, pending, runAttempt, runInput, runRecovery } = $.model
 				const automation = valueOf($.queries.automation)
 				if (
 					archiveReview !== null ||
@@ -676,6 +688,7 @@ export const Automation = Html.component({
 					pending ||
 					runRecovery !== null ||
 					runAttempt !== null ||
+					runInput !== null ||
 					automation === undefined ||
 					automation.status === "archived"
 				) {
@@ -708,9 +721,33 @@ export const Automation = Html.component({
 						),
 			WaitAccepted: ($, { follow }) => $.evolve({ pending: false, runFollow: follow }),
 			Changed: ($) => $.evolve({ pending: false, archiveReview: null, archiveError: null }),
-			Run: ($) => {
-				const { archiveReview, edit, pending, runAttempt, runRecovery } = $.model
-				if (archiveReview !== null || pending || edit !== null || runRecovery !== null) {
+			RunInputRequested: ($) => {
+				const automation = valueOf($.queries.automation)
+				const { archiveReview, edit, pending, runAttempt, runInput, runRecovery } = $.model
+				return archiveReview !== null ||
+					edit !== null ||
+					pending ||
+					runAttempt !== null ||
+					runInput !== null ||
+					runRecovery !== null ||
+					automation === undefined ||
+					automation.status === "archived"
+					? $.model
+					: $.evolve({ runInput: "{}", error: null })
+			},
+			RunInputCancelled: ($) =>
+				$.evolve({ runInput: null, error: null }).run(
+					HtmlCommand.focus(RunInputTrigger, () => Component.noop),
+				),
+			Run: ($, { input }) => {
+				const { archiveReview, edit, pending, runAttempt, runInput, runRecovery } = $.model
+				if (
+					archiveReview !== null ||
+					pending ||
+					edit !== null ||
+					runRecovery !== null ||
+					(runInput === null ? input !== undefined : input === undefined)
+				) {
 					return $.model
 				}
 				const automation = valueOf($.queries.automation)
@@ -720,9 +757,14 @@ export const Automation = Html.component({
 				) {
 					return $.model
 				}
-				const attempt = runAttempt ?? { id: $.props.id, key: newIdempotencyKey(), scope: null }
+				const attempt = runAttempt ?? {
+					id: $.props.id,
+					key: newIdempotencyKey(),
+					scope: null,
+					...(input === undefined ? {} : { input }),
+				}
 				return attempt.id === $.props.id
-					? $.evolve({ runAttempt: attempt, pending: true, error: null }).run(
+					? $.evolve({ runAttempt: attempt, runInput: null, pending: true, error: null }).run(
 							RunAutomation.make(attempt),
 						)
 					: $.model
@@ -755,6 +797,19 @@ export const Automation = Html.component({
 			RunFailed: ($, { message, signedOut, scope, scopeChanged }) => {
 				const original = $.model.runAttempt
 				const runAttempt = original !== null && scope !== null ? { ...original, scope } : null
+				const runInput =
+					runAttempt === null && original?.input !== undefined
+						? JSON.stringify(original.input, null, 2)
+						: null
+				if (runInput !== null) {
+					return $.evolve({
+						pending: false,
+						runInput,
+						runAttempt: null,
+						runRecovery: signedOut ? "signed-out" : null,
+						error: signedOut ? null : message,
+					})
+				}
 				if (runAttempt === null && signedOut) {
 					return $.evolve({ pending: false, runAttempt: null, runRecovery: null }).run(
 						Navigate.make({ href: signInHref($.props), replace: true }),
@@ -779,7 +834,9 @@ export const Automation = Html.component({
 					? $.model
 					: $.evolve({ runRecovery: null }).run(
 							ReloadAutomation.make(historyQuery($.props)),
-							HtmlCommand.focus(RunTrigger, () => Component.noop),
+							...($.model.runInput !== null
+								? []
+								: [HtmlCommand.focus(RunTrigger, () => Component.noop)]),
 						),
 			Export: ($) =>
 				$.model.exportState === "exporting"
@@ -800,7 +857,9 @@ export const Automation = Html.component({
 			const breadcrumb = [link("/automations", "Automations")]
 			const busy = model.pending
 			const { archiveReview, archiveError } = model
-			const controlsBlocked = busy || archiveReview !== null || model.runRecovery === "signed-out"
+			const editingRunInput = model.runInput !== null
+			const controlsBlocked =
+				busy || archiveReview !== null || model.runRecovery === "signed-out" || editingRunInput
 			const submittingRun = h.isRunning(RunAutomation)
 			const retryingRun = typeof model.runAttempt?.scope === "string"
 			const runControl = () =>
@@ -808,7 +867,7 @@ export const Automation = Html.component({
 					.ref(RunTrigger)
 					.disabled(controlsBlocked || model.runRecovery === "changed-scope")
 					.attr("aria-busy", submittingRun ? "true" : undefined)
-					.on("click", Message.Run())
+					.on("click", Message.Run({}))
 					.children(
 						submittingRun
 							? retryingRun
@@ -1160,6 +1219,15 @@ export const Automation = Html.component({
 													.disabled(controlsBlocked)
 													.on("click", Message.Edit())
 													.children("Edit"),
+												Button(h, { size: "sm", variant: "outline" })
+													.ref(RunInputTrigger)
+													.attrs({
+														"aria-expanded": String(editingRunInput),
+														"aria-controls": editingRunInput ? "automation-run-input" : undefined,
+													})
+													.disabled(controlsBlocked || model.runAttempt !== null)
+													.on("click", Message.RunInputRequested())
+													.children("Run with input"),
 											]),
 									runControl(),
 								],
@@ -1168,6 +1236,16 @@ export const Automation = Html.component({
 				h.div.attrs(sx(styles.main)).children(
 					model.error === null ? null : Callout(h, "error", [model.error]),
 					runRecovery,
+					model.runInput === null || model.runRecovery !== null
+						? null
+						: RunInput(h, {
+								props: { text: model.runInput },
+								onEmit: {
+									Submitted: ({ input }) => Message.Run({ input }),
+									Cancelled: () => Message.RunInputCancelled(),
+								},
+								fallback: () => h.p.attr("role", "status").children("Loading run input…"),
+							}),
 					showRequestedRun
 						? RequestedAutomationRun(h, {
 								props: {

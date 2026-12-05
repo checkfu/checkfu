@@ -45,26 +45,25 @@ export const applyAutomationChange = async ({
 }
 
 export const runAutomation = (
-	{ id, key, replay, scope }: AutomationRunAttempt,
+	{ id, input, key, replay, scope }: AutomationRunAttempt,
 	signal: AbortSignal,
 ) =>
 	attemptAutomationWrite(
 		scope,
 		signal,
 		async (client) => {
+			const request = { path: { automation_id: id }, idempotencyKey: key, signal }
 			const result =
-				replay === undefined
-					? await client("automations.run", {
-							path: { automation_id: id },
-							idempotencyKey: key,
-							signal,
-						})
-					: await client("automationRuns.rerun", {
+				replay !== undefined
+					? await client("automationRuns.rerun", {
 							path: { automation_run_id: replay.runId },
 							query: { start: replay.start },
 							idempotencyKey: key,
 							signal,
 						})
+					: input === undefined
+						? await client("automations.run", request)
+						: await client("automations.runWithInput", { ...request, body: { input } })
 			if (result.automation_id !== id || !Number.isSafeInteger(result.run) || result.run < 1) {
 				throw new Error("The Dashboard could not confirm the run receipt.")
 			}
