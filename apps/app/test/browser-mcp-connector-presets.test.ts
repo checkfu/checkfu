@@ -132,11 +132,11 @@ it.skipIf(!required && !chrome).for(presets)(
 								return read.body.data.find(
 									(entry) => entry.display_name === account && entry.custody === "held",
 								)
-							}, "the held scoped credential")
-							const scoped = await api.pollResourceReady<{
-								readonly auth: { readonly scope: unknown }
+							}, "the held credential")
+							const held = await api.pollResourceReady<{
+								readonly auth: unknown
 							}>(`/v1/vaults/${vault.id}/credentials/${credential.id}`)
-							expect(scoped.auth.scope).toEqual({ match: "exact", targets: [server] })
+							expect(held.auth).toEqual({ type: "static_bearer", mcp_server_url: server })
 							await page.click(`Use ${account} with an Agent`)
 							await page.click("Create a new Agent", "a")
 							await page.text(`Test account · Preset test Vault · ${account}`)
