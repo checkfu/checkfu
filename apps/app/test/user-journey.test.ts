@@ -206,6 +206,7 @@ const interruptedCreateJourney = async (
 		vaults: () => owner.vaults.list(),
 		"memory-stores": () => owner.memoryStores.list(),
 	}[kind]
+	const listedIds = async () => (await list()).data.map(({ id }) => id)
 	const writes: Array<{ key: string | null; body: string }> = []
 	const rejectedSessions: Array<number> = []
 	let originalId: string | undefined
@@ -305,7 +306,7 @@ const interruptedCreateJourney = async (
 			expect(page.container.textContent).toContain("The create response was lost."),
 		)
 		expect(originalId).toEqual(expect.any(String))
-		expect((await list()).data.map(({ id }) => id)).toEqual([originalId])
+		await waitFor(async () => expect(await listedIds()).toEqual([originalId]))
 		await expire(page)
 		await click(button(page.container, action))
 		if (usesInlineSignIn) {
@@ -374,17 +375,18 @@ const interruptedCreateJourney = async (
 		}
 		await waitFor(() => expect(page.container.querySelector("h1")?.textContent).toBe(submittedName))
 		expect(writes).toHaveLength(3)
-		const ids = (await list()).data.map(({ id }) => id)
 		if (edit) {
 			expect(writes[2]?.key).toEqual(expect.any(String))
 			expect(writes[2]?.key).not.toBe(writes[0]?.key)
 			expect(writes[2]?.body).not.toBe(writes[0]?.body)
 			expect(acceptedId).not.toBe(originalId)
-			expect(new Set(ids)).toEqual(new Set([originalId, acceptedId]))
+			await waitFor(async () =>
+				expect(new Set(await listedIds())).toEqual(new Set([originalId, acceptedId])),
+			)
 			expect(page.address().pathname).toBe(`/${kind}/${acceptedId}`)
 		} else {
 			expect(writes[2]).toEqual(writes[0])
-			expect(ids).toEqual([originalId])
+			await waitFor(async () => expect(await listedIds()).toEqual([originalId]))
 			expect(page.address().pathname).toBe(`/${kind}/${originalId}`)
 		}
 		expect(page.address().search).toBe(kind === "vaults" ? "?server=reading-room" : "")
