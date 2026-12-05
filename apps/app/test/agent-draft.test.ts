@@ -325,6 +325,29 @@ describe("agent drafts", () => {
 		expect(editSourceBody(rebase(saved, draft, latest).draft).tools).toEqual([moved, lookup])
 	})
 
+	it("keeps a workspace tool policy edit on rebase and names a competing policy change", () => {
+		const initial = {
+			type: "agent_toolset",
+			configs: [{ name: "bash", enabled: false }],
+		} as const
+		const original = agent(1, { tools: [initial] })
+		const policy = {
+			...initial,
+			configs: [...initial.configs, { name: "write", permission_policy: { type: "always_ask" } }],
+		} as const
+		const mine = { ...draftOf(original), builtins: policy }
+		const latest = agent(2, { system: "Confirm before publishing.", tools: [initial] })
+		const rebased = rebase(original, mine, latest)
+		expect(rebased.overlapping).toEqual([])
+		expect(rebased.draft.system).toBe(latest.system)
+		expect(changesFrom(latest, rebased.draft)).toEqual({ mcp_servers: [], tools: [policy] })
+
+		const moved = agent(2, {
+			tools: [{ ...initial, default_config: { enabled: false } }],
+		})
+		expect(rebase(original, mine, moved).overlapping).toEqual(["workspace tool policies"])
+	})
+
 	it("sends nothing for an unedited agent, even with padding in its name", () => {
 		const base = agent(1, {})
 		expect(changesFrom(base, draftOf(base))).toEqual({})

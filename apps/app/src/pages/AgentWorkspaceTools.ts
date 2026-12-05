@@ -1,0 +1,219 @@
+import { Button, Field, Select } from "@checkfu/ui/controls"
+import { ui } from "@checkfu/ui/layout-styles"
+import { sx } from "@checkfu/ui/sx"
+import { screen, space } from "@checkfu/ui/tokens.stylex"
+import { UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
+import * as stylex from "@stylexjs/stylex"
+import { Schema } from "effect"
+import {
+	AgentToolset,
+	WorkspaceToolName,
+	WorkspaceToolPermission,
+} from "../effect-ui/AgentReads.ts"
+
+const labels: Record<typeof WorkspaceToolName.Type, string> = {
+	read: "Read files",
+	ls: "List directories",
+	find: "Find files",
+	grep: "Search file contents",
+	write: "Write files",
+	edit: "Edit files",
+	delete: "Delete files",
+	bash: "Run shell commands",
+	copy_file: "Copy files",
+	save_artifact: "Save artifacts",
+	artifact_data: "Access artifact data",
+	codemode: "Run code-mode tools",
+}
+const styles = stylex.create({
+	summary: { cursor: "pointer", paddingBlock: space.sm },
+	body: { display: "grid", gap: space.lg, paddingBlock: space.md },
+	group: { display: "grid", gap: space.sm, minWidth: 0 },
+	fields: {
+		display: "grid",
+		gap: space.lg,
+		gridTemplateColumns: { default: "1fr", [screen.sm]: "repeat(2, minmax(0, 1fr))" },
+	},
+})
+
+const Availability = Schema.Literals(["inherit", "enabled", "disabled"])
+const Approval = Schema.Literals(["inherit", "always_allow", "always_ask"])
+const toolName = Schema.is(WorkspaceToolName)
+const availability = Schema.is(Availability)
+const approval = Schema.is(Approval)
+
+const Message = UiSchema.TaggedEnum({
+	Choose: { name: Schema.NullOr(WorkspaceToolName) },
+	Set: { name: Schema.NullOr(WorkspaceToolName), permission: WorkspaceToolPermission },
+	Reset: {},
+})
+const Event = UiSchema.TaggedEnum({ Changed: { toolset: Schema.NullOr(AgentToolset) } })
+const replacePermission = (
+	toolset: typeof AgentToolset.Type | null,
+	name: typeof WorkspaceToolName.Type | null,
+	permission: typeof WorkspaceToolPermission.Type,
+): typeof AgentToolset.Type | null => {
+	const empty = Object.keys(permission).length === 0
+	const defaults = name === null ? (empty ? undefined : permission) : toolset?.default_config
+	const previous = toolset?.configs ?? []
+	const configs = [...previous]
+	if (name !== null) {
+		const index = configs.findIndex((entry) => entry.name === name)
+		if (index === -1) {
+			if (!empty) {
+				configs.push({ name, ...permission })
+			}
+		} else {
+			configs.splice(index, 1, ...(empty ? [] : [{ name, ...permission }]))
+		}
+	}
+	return defaults === undefined && configs.length === 0
+		? null
+		: {
+				type: "agent_toolset",
+				...(defaults === undefined ? {} : { default_config: defaults }),
+				...(configs.length === 0 ? {} : { configs }),
+			}
+}
+
+export const AgentWorkspaceTools = Html.component({
+	name: "AgentWorkspaceTools",
+	props: Schema.Struct({
+		toolset: Schema.NullOr(AgentToolset),
+		issue: Schema.NullOr(Schema.String),
+	}),
+	model: Schema.NullOr(WorkspaceToolName),
+	message: Message,
+	events: Event,
+	restore: false,
+}).make({
+	init: () => null,
+	update: {
+		Choose: ($, { name }) => $.set(name),
+		Set: ($, { name, permission }) =>
+			$.emit(Event.Changed({ toolset: replacePermission($.props.toolset, name, permission) })),
+		Reset: ($) => $.emit(Event.Changed({ toolset: null })),
+	},
+	view: (h, selected) => {
+		const { toolset, issue } = h.props
+		const defaultAvailability = toolset?.default_config?.enabled === false ? "Disabled" : "Enabled"
+		const defaultApproval =
+			toolset?.default_config?.permission_policy?.type === "always_ask"
+				? "Require approval"
+				: "Run automatically"
+
+		const fields = (
+			name: typeof WorkspaceToolName.Type | null,
+			permission: typeof WorkspaceToolPermission.Type,
+		) => {
+			const { enabled, permission_policy } = permission
+			const prefix = name === null ? "workspace-default" : `workspace-tool-${name}`
+			const defaultLabel = name === null ? "Harness default" : "Workspace default"
+			return h.div.attrs(sx(styles.fields)).children(
+				Field(h, { id: `${prefix}-availability`, label: "Availability" }, (attrs) => [
+					Select(h)
+						.attrs(attrs)
+						.value(enabled === undefined ? "inherit" : enabled ? "enabled" : "disabled")
+						.on("change", ({ value }) =>
+							availability(value)
+								? Message.Set({
+										name,
+										permission: {
+											...(value === "inherit" ? {} : { enabled: value === "enabled" }),
+											...(permission_policy === undefined ? {} : { permission_policy }),
+										},
+									})
+								: undefined,
+						)
+						.children(
+							h.option
+								.attr("value", "inherit")
+								.children(`${defaultLabel} (${name === null ? "Enabled" : defaultAvailability})`),
+							h.option.attr("value", "enabled").children("Enabled"),
+							h.option.attr("value", "disabled").children("Disabled"),
+						),
+				]),
+				Field(h, { id: `${prefix}-approval`, label: "Approval" }, (attrs) => [
+					Select(h)
+						.attrs(attrs)
+						.value(permission_policy?.type ?? "inherit")
+						.on("change", ({ value }) =>
+							approval(value)
+								? Message.Set({
+										name,
+										permission: {
+											...(enabled === undefined ? {} : { enabled }),
+											...(value === "inherit" ? {} : { permission_policy: { type: value } }),
+										},
+									})
+								: undefined,
+						)
+						.children(
+							h.option
+								.attr("value", "inherit")
+								.children(
+									`${defaultLabel} (${name === null ? "Run automatically" : defaultApproval})`,
+								),
+							h.option.attr("value", "always_allow").children("Run automatically"),
+							h.option.attr("value", "always_ask").children("Require approval"),
+						),
+				]),
+			)
+		}
+		const overrides = toolset?.configs ?? []
+		return h.details.attr("open", issue === null ? undefined : "").children(
+			h.summary.attrs(sx(styles.summary, ui.label)).children("Workspace tools"),
+			h.div.attrs(sx(styles.body)).children(
+				issue === null
+					? [
+							h.p
+								.attrs(sx(ui.hint))
+								.children(
+									"Workspace tools are available and run automatically unless you change their policy.",
+								),
+							h.fieldset
+								.attrs(sx(styles.group))
+								.children(
+									h.legend.attrs(sx(ui.label)).children("Default policy"),
+									fields(null, toolset?.default_config ?? {}),
+								),
+							Field(h, { id: "workspace-tool-choice", label: "Tool override" }, (attrs) => [
+								Select(h)
+									.attrs(attrs)
+									.value(selected ?? "")
+									.on("change", ({ value }) =>
+										Message.Choose({ name: toolName(value) ? value : null }),
+									)
+									.children(
+										h.option.attr("value", "").children("Choose a tool"),
+										WorkspaceToolName.literals.map((name) =>
+											h.option
+												.key(name)
+												.attr("value", name)
+												.children(
+													labels[name],
+													overrides.some((item) => item.name === name) ? " (customized)" : null,
+												),
+										),
+									),
+							]),
+							selected === null
+								? null
+								: h.fieldset
+										.attrs(sx(styles.group))
+										.children(
+											h.legend.attrs(sx(ui.label)).children(labels[selected]),
+											fields(selected, overrides.find((item) => item.name === selected) ?? {}),
+										),
+						]
+					: h.p.attr("role", "alert").attrs(sx(ui.controlError)).children(issue),
+				toolset === null
+					? null
+					: Button(h, { type: "button", variant: "outline", size: "sm" })
+							.on("click", Message.Reset())
+							.children("Reset workspace tools"),
+			),
+		)
+	},
+})

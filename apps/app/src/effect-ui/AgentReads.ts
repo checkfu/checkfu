@@ -18,29 +18,26 @@ export const McpToolset = Schema.Struct({
 	default_config: Schema.optionalKey(Schema.Struct(PermissionConfig)),
 	configs: ToolConfigs,
 })
+export const WorkspaceToolName = Schema.Literals([
+	"read",
+	"ls",
+	"find",
+	"grep",
+	"write",
+	"edit",
+	"delete",
+	"bash",
+	"copy_file",
+	"save_artifact",
+	"artifact_data",
+	"codemode",
+])
+export const WorkspaceToolPermission = Schema.Struct(PermissionConfig)
 export const AgentToolset = Schema.Struct({
 	type: Schema.Literal("agent_toolset"),
-	default_config: Schema.optionalKey(Schema.Struct(PermissionConfig)),
+	default_config: Schema.optionalKey(WorkspaceToolPermission),
 	configs: Schema.optionalKey(
-		Schema.Array(
-			Schema.Struct({
-				name: Schema.Literals([
-					"read",
-					"ls",
-					"find",
-					"grep",
-					"write",
-					"edit",
-					"delete",
-					"bash",
-					"copy_file",
-					"save_artifact",
-					"artifact_data",
-					"codemode",
-				]),
-				...PermissionConfig,
-			}),
-		),
+		Schema.Array(Schema.Struct({ name: WorkspaceToolName, ...PermissionConfig })),
 	),
 })
 export const CustomTool = Schema.Struct({

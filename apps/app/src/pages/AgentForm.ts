@@ -9,7 +9,14 @@ import type { View } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import { Effect, Schema, Stream } from "effect"
 import { errorMessage } from "../api.ts"
-import { draftOf, emptyDraft, hasProblems, problemsOf, same } from "../agent-draft.ts"
+import {
+	draftOf,
+	emptyDraft,
+	hasProblems,
+	problemsOf,
+	same,
+	workspaceToolIssue,
+} from "../agent-draft.ts"
 import type { DraftProblems } from "../agent-draft.ts"
 import {
 	discardAgentCreateDraft,
@@ -347,7 +354,9 @@ const canSubmit = (model: FormModel, current: Agent | null, problems: DraftProbl
 		!needsReview(model, current) &&
 		!sourceInvalid(source) &&
 		problems.customTools.size === 0 &&
-		(showYaml ? source !== null : draft.harness !== "" && !hasProblems(problems))
+		(showYaml
+			? source !== null
+			: draft.harness !== "" && !hasProblems(problems) && workspaceToolIssue(draft) === null)
 	)
 }
 

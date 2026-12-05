@@ -207,7 +207,9 @@ function toolCard<M>(
 					h.span.attrs(sx(ui.code)).children(call.name),
 					call.server === undefined
 						? null
-						: h.span.attrs(sx(ui.muted)).children(`on ${call.server}`),
+						: h.span
+								.attrs(sx(ui.muted))
+								.children(call.server === "builtin" ? "in the workspace" : `on ${call.server}`),
 					call.kind === "custom"
 						? h.span.attrs(sx(ui.muted)).children("in your application")
 						: null,

@@ -4,7 +4,7 @@ import { sx } from "@checkfu/ui/sx"
 import { Component } from "effect/ui"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
-import { newServer, withServer, withoutServer } from "../agent-draft.ts"
+import { newServer, withServer, withoutServer, workspaceToolIssue } from "../agent-draft.ts"
 import type { AgentDraft, DraftProblems } from "../agent-draft.ts"
 import type { AgentTestAccount, AgentTestAccounts } from "../agent-test-setup.ts"
 import { toolStyles as styles } from "../agent-styles.ts"
@@ -19,6 +19,10 @@ const AgentCustomToolRow = Component.lazy("AgentCustomToolRow", () =>
 )
 const AgentOpenApiTools = Component.lazy("AgentOpenApiTools", () =>
 	import("./AgentOpenApiTools.ts").then(({ AgentOpenApiTools }) => AgentOpenApiTools),
+)
+
+const AgentWorkspaceTools = Component.lazy("AgentWorkspaceTools", () =>
+	import("./AgentWorkspaceTools.ts").then(({ AgentWorkspaceTools }) => AgentWorkspaceTools),
 )
 
 const toolSection = <M, C extends View.Children<M>>(
@@ -53,6 +57,18 @@ export function AgentToolFields<M>(
 				result._tag === "Failure" ? "Could not load the tool editor." : "Loading tool editor…",
 			)
 	return [
+		draft.builtins === undefined && (draft.harness !== "pi" || draft.repliesOnly)
+			? null
+			: AgentWorkspaceTools(h, {
+					props: { toolset: draft.builtins ?? null, issue: workspaceToolIssue(draft) },
+					fallback,
+					onEmit: {
+						Changed: ({ toolset }) => {
+							const { builtins: _builtins, ...rest } = draft
+							return change(toolset === null ? rest : { ...rest, builtins: toolset })
+						},
+					},
+				}),
 		toolSection(
 			h,
 			"MCP servers",
