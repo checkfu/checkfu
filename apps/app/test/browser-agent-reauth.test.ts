@@ -27,13 +27,30 @@ it.skipIf(!required && !chrome)(
 						apiKey: TEST_API_KEY,
 						fetch: apiFetch,
 					})
+					const editRead = Promise.withResolvers<void>()
 					try {
 						const name = "River archive helper"
 						const instructions = "Summarize the last reading room catalog update."
 						const writes: Array<{ key: string; body: unknown }> = []
+						const editWrites: Array<unknown> = []
+						let holdAgentRead: string | undefined
+						let editReadStarted = false
 						const dashboardFetch: typeof fetch = async (input, init) => {
 							const request = new Request(input, init)
-							if (request.method !== "POST" || new URL(request.url).pathname !== "/v1/agents") {
+							const { pathname } = new URL(request.url)
+							if (
+								request.method === "GET" &&
+								pathname === holdAgentRead &&
+								request.headers.has("authorization")
+							) {
+								holdAgentRead = undefined
+								editReadStarted = true
+								await editRead.promise
+							}
+							if (request.method === "POST" && pathname.startsWith("/v1/agents/")) {
+								editWrites.push(await request.clone().json())
+							}
+							if (request.method !== "POST" || pathname !== "/v1/agents") {
 								return apiFetch(request)
 							}
 							const key = request.headers.get("idempotency-key")
@@ -143,6 +160,67 @@ it.skipIf(!required && !chrome)(
 								await send("Page.navigate", { url: origin + agentPath })
 								await click("Edit")
 								await fill("#agent-system", revised)
+								const editDocumentStart = await evaluate<number>("performance.timeOrigin")
+								const expire = async () =>
+									expect(
+										await evaluate<number>(
+											"fetch('/auth/sign-out', { method: 'POST' }).then(response => response.status)",
+										),
+									).toBe(204)
+								await expire()
+								await evaluate<void>(`(() => {
+									for (const value of ["hidden", "visible"]) {
+										Object.defineProperty(document, "visibilityState", { configurable: true, value })
+										document.dispatchEvent(new Event("visibilitychange"))
+									}
+									Reflect.deleteProperty(document, "visibilityState")
+								})()`)
+								await until(
+									() =>
+										evaluate<boolean>(
+											'location.pathname === "/sign-in" || !!document.querySelector("#agent-edit-sign-in-key")',
+										),
+									"sign-in after returning to the edited Agent",
+								)
+								expect(await evaluate<string>("location.pathname")).toBe(agentPath)
+								expect(editWrites).toEqual([])
+								const otherDescription = "Instructions maintained by the reading room team."
+								await owner.waitForPending(
+									await owner.agents.update(saved.id, {
+										version: 1,
+										description: otherDescription,
+									}),
+								)
+								holdAgentRead = `/v1${agentPath}`
+								await fill("#agent-edit-sign-in-key", TEST_API_KEY)
+								await click("Sign in")
+								try {
+									await until(() => editReadStarted, "the authenticated read of the latest Agent")
+									await until(
+										() =>
+											evaluate<boolean>(
+												'document.querySelector("main").innerText.includes("Checking the latest Agent")',
+											),
+										"the latest Agent check before opening the draft",
+									)
+									expect(
+										await evaluate<boolean>(
+											`[...document.querySelectorAll('main button')].some(button =>
+											button.textContent === "Save and test" && !button.disabled && !!button.getClientRects().length)`,
+										),
+									).toBe(false)
+									expect(editWrites).toEqual([])
+								} finally {
+									editRead.resolve()
+								}
+								await until(
+									() =>
+										evaluate<boolean>(`document.activeElement?.getAttribute("aria-label") === "Agent editor" &&
+										document.querySelector('#agent-system')?.value === ${JSON.stringify(revised)}`),
+									"focus back in the original Agent draft",
+								)
+								expect(await evaluate("performance.timeOrigin")).toBe(editDocumentStart)
+								await click("Apply my edits to v2")
 								expect(
 									await evaluate(
 										"fetch('/auth/sign-out', { method: 'POST' }).then(response => response.status)",
@@ -165,23 +243,28 @@ it.skipIf(!required && !chrome)(
 										),
 									"the original Agent edit with focus on Save and test",
 								)
-								expect((await owner.agents.retrieve(saved.id)).version).toBe(1)
+								expect((await owner.agents.retrieve(saved.id)).version).toBe(2)
 								await click("Save and test")
 								await until(
 									() =>
 										evaluate<boolean>(
-											`location.pathname === '/sessions/new' && new URLSearchParams(location.search).get('agent') === ${JSON.stringify(saved.id)} && new URLSearchParams(location.search).get('agent_version') === '2'`,
+											`location.pathname === '/sessions/new' && new URLSearchParams(location.search).get('agent') === ${JSON.stringify(saved.id)} && new URLSearchParams(location.search).get('agent_version') === '3'`,
 										),
 									"the test Session draft for the exact Agent edit",
 								)
 								expect(await owner.agents.retrieve(saved.id)).toMatchObject({
 									system: revised,
-									version: 2,
+									description: otherDescription,
+									version: 3,
 								})
+								expect(editWrites).toEqual([
+									expect.objectContaining({ version: 2, system: revised }),
+								])
 								expect((await owner.sessions.list()).data).toEqual([])
 							}),
 						)
 					} finally {
+						editRead.resolve()
 						await owner.close()
 					}
 				})

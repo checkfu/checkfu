@@ -41,3 +41,15 @@ export const hrefWith = (
 
 export const artifactPath = (id: string, version?: number, path?: string) =>
 	hrefWith(`/artifacts/${encodeURIComponent(id)}`, { version, path })
+
+export const readRouteNumber = (raw: string | undefined): number | undefined => {
+	if (raw === undefined) {
+		return undefined
+	}
+	try {
+		const value: unknown = JSON.parse(raw)
+		return typeof value === "number" ? value : undefined
+	} catch {
+		return undefined
+	}
+}
