@@ -190,4 +190,4 @@ export const workspaceToolDeclarations = async (): Promise<ReadonlyArray<Workspa
 export const workspaceExtension = (
 	tools: ReadonlyArray<WorkspaceTool>,
 	run: Parameters<typeof piWorkspaceExtension>[2],
-) => piWorkspaceExtension(tools, WORKSPACE_PROMPT, run)
+): ReturnType<typeof piWorkspaceExtension> => piWorkspaceExtension(tools, WORKSPACE_PROMPT, run)
