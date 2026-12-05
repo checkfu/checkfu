@@ -15,7 +15,7 @@ import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
 import { ApiError, errorMessage, isSignedOut } from "../api.ts"
@@ -52,6 +52,7 @@ const Sample = Schema.Struct({
 	body: Schema.Json,
 })
 const Run = Schema.Struct({ id: Schema.String, run: Schema.Finite })
+const StepHeading = Html.ref("AutomationWorkflow.stepHeading", "h3")
 const AutomationGraph = Schema.toEncoded(AutomationGraphCodec)
 const AutomationNode = Schema.toEncoded(AutomationNodeCodec)
 const Outcome = Schema.Struct({
@@ -285,13 +286,13 @@ const repoint = (node: Node, previous: string | undefined, next: string): Node =
 	}
 }
 
-const addStep = (graph: Graph, kind: "if" | "decide"): Graph => {
+const addStep = (graph: Graph, kind: "if" | "decide") => {
 	if (Object.keys(graph.nodes).length >= MAX_AUTOMATION_NODES) {
-		return graph
+		return undefined
 	}
 	const agent = simpleChain(graph)?.at(-1)
 	if (agent === undefined) {
-		return graph
+		return undefined
 	}
 	let counter = 1
 	while (Object.hasOwn(graph.nodes, `${kind}_${counter}`)) {
@@ -317,28 +318,34 @@ const addStep = (graph: Graph, kind: "if" | "decide"): Graph => {
 					then: { yes: agent, no: null, unsure: agent },
 				}
 	return {
-		start: graph.start === agent ? id : graph.start,
-		nodes: Object.fromEntries([
-			...Object.entries(graph.nodes).map(
-				([name, existing]) => [name, repoint(existing, agent, id)] as const,
-			),
-			[id, node],
-		]),
+		selected: id,
+		graph: {
+			start: graph.start === agent ? id : graph.start,
+			nodes: Object.fromEntries([
+				...Object.entries(graph.nodes).map(
+					([name, existing]) => [name, repoint(existing, agent, id)] as const,
+				),
+				[id, node],
+			]),
+		},
 	}
 }
 
-const removeStep = (graph: Graph, id: string): Graph => {
+const removeStep = (graph: Graph, id: string) => {
 	const node = graph.nodes[id]
 	const next = node === undefined ? undefined : successor(node)
 	return next === undefined
-		? graph
+		? undefined
 		: {
-				start: graph.start === id ? next : graph.start,
-				nodes: Object.fromEntries(
-					Object.entries(graph.nodes)
-						.filter(([name]) => name !== id)
-						.map(([name, existing]) => [name, repoint(existing, id, next)]),
-				),
+				selected: next,
+				graph: {
+					start: graph.start === id ? next : graph.start,
+					nodes: Object.fromEntries(
+						Object.entries(graph.nodes)
+							.filter(([name]) => name !== id)
+							.map(([name, existing]) => [name, repoint(existing, id, next)]),
+					),
+				},
 			}
 }
 
@@ -761,8 +768,14 @@ const AutomationWorkflow = Html.component({
 			Yaml: ($, { text }) => $.evolve({ source: text, preview: null, toolCheck: null }),
 			Sample: ($, { text }) => $.evolve({ sample: text, preview: null }),
 			Prompt: ($, { text }) => $.evolve({ prompt: text, preview: null }),
-			Add: ($, { kind }) =>
-				$.evolve({ graph: addStep($.model.graph, kind), preview: null, toolCheck: null }),
+			Add: ($, { kind }) => {
+				const step = $.model.busy ? undefined : addStep($.model.graph, kind)
+				return step === undefined
+					? $.model
+					: $.evolve({ ...step, preview: null, toolCheck: null }).run(
+							HtmlCommand.focus(StepHeading.at(step.selected), () => Component.noop),
+						)
+			},
 			Replace: ($, { id, node }) =>
 				$.model.busy
 					? $.model
@@ -771,8 +784,14 @@ const AutomationWorkflow = Html.component({
 							preview: null,
 							toolCheck: null,
 						}),
-			Remove: ($, { id }) =>
-				$.evolve({ graph: removeStep($.model.graph, id), preview: null, toolCheck: null }),
+			Remove: ($, { id }) => {
+				const step = $.model.busy ? undefined : removeStep($.model.graph, id)
+				return step === undefined
+					? $.model
+					: $.evolve({ ...step, preview: null, toolCheck: null }).run(
+							HtmlCommand.focus(StepHeading.at(step.selected), () => Component.noop),
+						)
+			},
 			Reference: ($, { reference }) =>
 				$.evolve({ prompt: $.model.prompt + reference, preview: null }),
 			Load: ($, { run }) =>
@@ -842,7 +861,7 @@ const AutomationWorkflow = Html.component({
 			})
 			const order = simpleChain(graph)
 			const defaultGraph = canonicalJson(graph) === canonicalJson(DEFAULT_AUTOMATION_GRAPH)
-			const showMap = order === null || model.map
+			const showMap = order === null || (model.map && !defaultGraph)
 			const selected = Object.hasOwn(graph.nodes, model.selected) ? model.selected : graph.start
 			const selectedNode = graph.nodes[selected]
 			const sample = parseSample(model.sample)
@@ -855,6 +874,16 @@ const AutomationWorkflow = Html.component({
 					.disabled(disabled)
 					.on("click", message)
 					.children(label)
+			const stepHeader = (id: string, node: Node) =>
+				h.div.attrs(sx(styles.row)).children(
+					h.h3
+						.ref(StepHeading.at(id))
+						.attrs({ tabindex: "-1", ...sx(ui.label, ui.fill) })
+						.children(node.type === "agent" ? "Start agent" : id),
+					order === null || node.type === "agent"
+						? null
+						: button("Remove", Message.Remove({ id })).attr("aria-label", `Remove ${id}`),
+				)
 			const text = (
 				id: string,
 				label: string,
@@ -953,7 +982,7 @@ const AutomationWorkflow = Html.component({
 										: h.section
 												.attrs({ "aria-label": "Selected workflow node", ...sx(styles.node) })
 												.children(
-													h.strong.children(selected),
+													stepHeader(selected, selectedNode),
 													order !== null
 														? stepFields(h, selected, selectedNode, credentials, fields, model.busy)
 														: h.pre
@@ -970,16 +999,7 @@ const AutomationWorkflow = Html.component({
 													.key(id)
 													.attrs(sx(styles.node))
 													.children(
-														h.div
-															.attrs(sx(styles.row))
-															.children(
-																h.strong
-																	.attrs(sx(ui.fill))
-																	.children(node.type === "agent" ? "Start agent" : id),
-																node.type === "agent"
-																	? null
-																	: button("Remove", Message.Remove({ id })),
-															),
+														stepHeader(id, node),
 														...stepFields(h, id, node, credentials, fields, model.busy),
 													)
 									}),
