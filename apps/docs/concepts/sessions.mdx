@@ -36,6 +36,26 @@ checkfu sessions connect "$SESSION_ID"
 
 Passing an Agent ID pins its latest version at creation time. Later edits to the Agent don't change the Session.
 
+## Title and metadata
+
+Tag a Session with `metadata`, up to 16 string key-value pairs, to link it to your own user or ticket. The Session also returns the `vault_ids` it was created with. Change the title or metadata at any time before the Session is archived, even during a turn. A metadata update is a patch: a `null` value removes a key, and `metadata: null` clears them all.
+
+```ts
+const tagged = await client.sessions.create({
+	agent: process.env.AGENT_ID!,
+	environment_id: process.env.ENVIRONMENT_ID!,
+	metadata: { ticket: "SUP-42" },
+})
+await client.sessions.update(tagged.id, {
+	title: "Refund request",
+	metadata: { ticket: null, customer: "cus_123" },
+})
+```
+
+```sh
+checkfu sessions update --session-id "$SESSION_ID" --title "Refund request" --metadata '{"customer":"cus_123"}'
+```
+
 ## Turns
 
 A `user.message` starts a turn. Each turn ends with a `session.status_idle` event whose `stop_reason` explains why: the agent finished, you interrupted it, or it is paused waiting for tool answers (`requires_action`). See [Tools](/concepts/tools#answer-a-paused-turn) and [Session events](/reference/events).

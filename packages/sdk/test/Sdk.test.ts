@@ -603,6 +603,8 @@ const sampleSession = (overrides?: {
 	type: "session" as const,
 	mcp_server_credentials: [],
 	machine_credentials: [],
+	vault_ids: [],
+	metadata: {},
 	status: "idle" as const,
 	agent: sampleAgent(),
 	environment_id: "env_1",

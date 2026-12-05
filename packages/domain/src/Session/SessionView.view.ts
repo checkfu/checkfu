@@ -30,6 +30,7 @@ import { modelEventId } from "./Session.id.ts"
 import type { SessionId } from "./Session.id.ts"
 import { addModelUsage } from "./SessionTypes.ts"
 import { sessionModelSpendLimitOf } from "./SetSessionModelSpendLimit.command.ts"
+import { StoredResourceMetadata } from "../ResourceMetadata.ts"
 
 const SessionPreviewState = Schema.Struct({
 	request_id: Schema.NullOr(Schema.String),
@@ -41,6 +42,7 @@ type SessionPreviewState = typeof SessionPreviewState.Type
 
 export const SessionViewSnapshot = Schema.Struct({
 	...SessionSnapshot.fields,
+	metadata: StoredResourceMetadata,
 	preview: SessionPreviewState,
 })
 export type SessionViewSnapshot = typeof SessionViewSnapshot.Type
@@ -132,6 +134,8 @@ export class SessionView extends Domain.View("SessionView", {
 						},
 						mcp_server_credentials: decodeMcpServerCredentials(e.mcp_server_credentials),
 						machine_credentials: decodeMachineCredentials(e.machine_credentials),
+						vault_ids: e.vault_ids,
+						metadata: e.metadata,
 						preview: emptySessionPreview,
 						created_at: ctx.at,
 						updated_at: ctx.at,
@@ -146,6 +150,15 @@ export class SessionView extends Domain.View("SessionView", {
 				? { ...rest, updated_at: ctx.at }
 				: { ...rest, model_spend_limit_micro_usd: limit_micro_usd, updated_at: ctx.at }
 		},
+		"session.updated": (state, e, ctx) =>
+			state === null
+				? null
+				: {
+						...state,
+						title: e.title === undefined ? state.title : e.title,
+						metadata: e.metadata ?? state.metadata,
+						updated_at: ctx.at,
+					},
 		"session.runtime_selected": (state, event, ctx) =>
 			state === null
 				? null

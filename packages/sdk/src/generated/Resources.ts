@@ -719,6 +719,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"sessions", "selectRuntime">,
 		EndpointJsonBody<"sessions", "selectRuntime">
 	>
+	readonly "sessions.update": OperationShape<
+		EndpointParams<"sessions", "update">,
+		EndpointQuery<"sessions", "update">,
+		RequestBody<"sessions", "update">,
+		EndpointSuccess<"sessions", "update">,
+		EndpointJsonSuccess<"sessions", "update">,
+		EndpointJsonBody<"sessions", "update">
+	>
 	readonly "sessions.events.list": OperationShape<
 		EndpointParams<"sessions", "listEvents">,
 		RelaxOptionalProps<EndpointQuery<"sessions", "listEvents">>,
@@ -5854,6 +5862,50 @@ export class EffectSessionsResource {
 			options,
 		)
 	}
+
+	/** Change a session's title or metadata; the fields left out keep their values. A running turn goes on undisturbed. An archived session can't be updated. */
+	update(
+		sessionId: PathParam<"sessions", "update", "session_id">,
+		params: RequestBody<"sessions", "update">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "update">>, CheckfuSdkError>
+	update(
+		sessionId: PathParam<"sessions", "update", "session_id">,
+		params: RequestBody<"sessions", "update">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "update">, CheckfuSdkError>
+	update(
+		sessionId: PathParam<"sessions", "update", "session_id">,
+		params: RequestBody<"sessions", "update">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"sessions", "update"> | WithResponse<EndpointSuccess<"sessions", "update">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "update", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.update", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.update",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.sessions.update({
+									params: pathParams,
+									payload: dropUndefinedKeys<EndpointBody<"sessions", "update">>(params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "update" }),
+						),
+					),
+			),
+			options,
+		)
+	}
 }
 
 export class EffectVaultsCredentialsResource {
@@ -8851,6 +8903,20 @@ export class SessionsResource {
 	): APIPromise<EndpointJsonSuccess<"sessions", "selectRuntime">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectSessionsResource(effectRuntime).selectRuntime(sessionId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Change a session's title or metadata; the fields left out keep their values. A running turn goes on undisturbed. An archived session can't be updated. */
+	update(
+		sessionId: PathParam<"sessions", "update", "session_id">,
+		params: RequestBody<"sessions", "update">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"sessions", "update">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectSessionsResource(effectRuntime).update(sessionId, params, {
 				...effectOpts,
 				withResponse: true,
 			}),

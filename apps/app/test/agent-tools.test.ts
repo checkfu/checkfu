@@ -331,6 +331,8 @@ describe("agent revision navigation", () => {
 		environment_id: "env_1",
 		mcp_server_credentials: [],
 		machine_credentials: [],
+		vault_ids: [],
+		metadata: {},
 		resources: [],
 		status: "idle",
 		turn: 1,

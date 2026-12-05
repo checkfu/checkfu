@@ -19,7 +19,7 @@ import { MemoryStoreNotFound } from "../Memory/MemoryStoreNotFound.rejection.ts"
 import { admissionFields, admissionRejections } from "./AdmitSession.command.ts"
 import { artifactMounts, mountedKeys, mountedRefusal } from "./AdmissionMounts.ts"
 import { admissionRefusal } from "./AdmissionRefusal.ts"
-import { SessionAlreadyExists, SessionCreated } from "./CreateSession.command.ts"
+import { SessionAlreadyExists, SessionCreated, sessionTagsOf } from "./CreateSession.command.ts"
 import { InitialMessages } from "./InitialMessages.ts"
 import { SessionStatusRunning, UserMessage, UserMessageContent } from "./SendUserMessage.command.ts"
 import { Session } from "./Session.aggregate.ts"
@@ -95,6 +95,7 @@ export class AdmitMountedSessionDecision extends Domain.Decision(AdmitMountedSes
 				...(cmd.automation_run === undefined ? {} : { automation_run: cmd.automation_run }),
 				title: cmd.title,
 				...sessionModelSpendLimitOf(cmd),
+				...sessionTagsOf(cmd),
 				mcp_server_credentials: cmd.mcp_server_credentials,
 				...(cmd.machine_credentials === undefined
 					? {}

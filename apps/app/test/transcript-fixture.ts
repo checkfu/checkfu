@@ -29,6 +29,8 @@ export const transcriptSession: JsonSession = {
 	environment_id: "env_transcript_fixture",
 	mcp_server_credentials: [],
 	machine_credentials: [],
+	vault_ids: [],
+	metadata: {},
 	resources: [],
 	usage: { input_tokens: 60_000, output_tokens: 10_000 },
 	created_at: at,

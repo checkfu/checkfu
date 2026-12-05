@@ -80,7 +80,7 @@ globalThis.fetch = async (input, init) => {
 	}
 	assert.ok(path.startsWith("/v1/sessions/sess_arun_"))
 	return Response.json({
-		...common, ...resources, id: path.split("/").at(-1), type: "session", status: "idle",
+		...common, ...resources, id: path.split("/").at(-1), type: "session", status: "idle", vault_ids: [], metadata: {},
 		title: null, turn: 0, usage: { input_tokens: 0, output_tokens: 0 },
 		agent: { type: "agent", ...agent, name: "Report writer", harness: "pi", model: { id: "fixture" }, system: null,
 			description: null, mcp_servers: [], tools: [], metadata: {} },

@@ -3,12 +3,29 @@ import { AutomationId, WorkflowSessionLink } from "../Automation/Automation.id.t
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { McpServerCredentialsText } from "../Mcp/McpServers.ts"
+import { EMPTY_RESOURCE_METADATA, StoredResourceMetadata } from "../ResourceMetadata.ts"
+import { VaultId } from "../Vault/Vault.id.ts"
+import { MAX_SESSION_VAULTS } from "@checkfu/sdk/Limits"
 import { InitialMessages } from "./InitialMessages.ts"
 import { MachineCredentialsText } from "./MachineCredentials.ts"
 import { SessionId } from "./Session.id.ts"
 import { SessionResources } from "./SessionResource.ts"
 import { sessionModelSpendLimitFields } from "./SetSessionModelSpendLimit.command.ts"
 import { PositiveInt, ResourceId, SessionTitle, Unattended } from "./SessionTypes.ts"
+
+export const SessionVaultIds = Schema.Array(VaultId).check(Schema.isMaxLength(MAX_SESSION_VAULTS))
+
+export const sessionTagFields = {
+	vault_ids: SessionVaultIds.pipe(Schema.withConstructorDefault(Effect.succeed([]))),
+	metadata: Schema.String.pipe(
+		Schema.withConstructorDefault(Effect.succeed(EMPTY_RESOURCE_METADATA)),
+	),
+}
+
+export const sessionTagsOf = (cmd: {
+	readonly vault_ids: ReadonlyArray<VaultId>
+	readonly metadata: string
+}) => ({ vault_ids: cmd.vault_ids, metadata: cmd.metadata })
 
 export class SessionCreated extends Domain.Event("session.created", {
 	agent_id: ResourceId,
@@ -22,6 +39,11 @@ export class SessionCreated extends Domain.Event("session.created", {
 	machine_credentials: Schema.optionalKey(MachineCredentialsText),
 	resources: SessionResources.pipe(Schema.withConstructorDefault(Effect.succeed([]))),
 	initial_messages: Schema.optionalKey(InitialMessages),
+	vault_ids: SessionVaultIds.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed([])),
+		Schema.withConstructorDefault(Effect.succeed([])),
+	),
+	metadata: StoredResourceMetadata,
 	...sessionModelSpendLimitFields,
 }) {}
 
@@ -39,6 +61,7 @@ export class CreateSession extends Domain.Command("CreateSession", {
 		environment_id: ResourceId,
 		title: Schema.NullOr(SessionTitle),
 		...sessionModelSpendLimitFields,
+		...sessionTagFields,
 	},
 	events: [SessionCreated],
 	rejects: [SessionAlreadyExists],

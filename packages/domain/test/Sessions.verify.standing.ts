@@ -13,9 +13,14 @@ export const SESSION_SPEND_LIMIT_STANDING = {
 	"Session.ASpendBlockOverridesTheReply": "proved",
 } as const
 
+export const SESSION_UPDATE_STANDING = {
+	"Session.UpdatingTitleOrMetadataKeepsTheSessionState": "proved",
+} as const
+
 export const STANDING = {
 	...RUNTIME_OWNERSHIP_STANDING,
 	...SESSION_SPEND_LIMIT_STANDING,
+	...SESSION_UPDATE_STANDING,
 	"Session.RunningTurnIsPositive": "proved",
 	"Session.IdleTurnIsNonNegative": "proved",
 	"SystemContext.LengthStaysWithinCapacity": "proved",

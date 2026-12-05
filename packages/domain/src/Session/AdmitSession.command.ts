@@ -7,7 +7,7 @@ import { AgentNotFound } from "../Agent/AgentNotFound.rejection.ts"
 import { EnvironmentArchivedError } from "../Environment/EnvironmentArchived.rejection.ts"
 import { EnvironmentNotFound } from "../Environment/EnvironmentNotFound.rejection.ts"
 import { McpServerCredentialsText } from "../Mcp/McpServers.ts"
-import { SessionAlreadyExists, SessionCreated } from "./CreateSession.command.ts"
+import { SessionAlreadyExists, SessionCreated, sessionTagFields } from "./CreateSession.command.ts"
 import { InitialMessages } from "./InitialMessages.ts"
 import { MachineCredentialsText } from "./MachineCredentials.ts"
 import { SessionId } from "./Session.id.ts"
@@ -51,6 +51,7 @@ export const admissionFields = {
 	mcp_server_credentials: McpServerCredentialsText,
 	machine_credentials: Schema.optionalKey(MachineCredentialsText),
 	resources: repositoryResources.pipe(Schema.withConstructorDefault(Effect.succeed([]))),
+	...sessionTagFields,
 }
 export const admissionRejections = [
 	AgentNotFound,

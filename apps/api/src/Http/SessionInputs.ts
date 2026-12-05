@@ -424,6 +424,7 @@ export const SessionInputsLive = SessionInputs.toLayer(
 								? { machine_credentials: given.machine_credentials }
 								: {}),
 							resources: given.resources,
+							vault_ids: [...new Set(asked.vault_ids)],
 							initial: {
 								type: "start",
 								content: messageContent(args.text),

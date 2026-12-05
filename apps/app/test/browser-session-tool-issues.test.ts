@@ -30,6 +30,8 @@ const session: JsonSession = {
 	resources: [],
 	mcp_server_credentials: [],
 	machine_credentials: [],
+	vault_ids: [],
+	metadata: {},
 	usage: { input_tokens: 10, output_tokens: 4 },
 	created_at: at,
 	updated_at: at,

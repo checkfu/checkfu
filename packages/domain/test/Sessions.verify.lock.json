@@ -317,6 +317,10 @@
 			"Session.ASpendBlockOverridesTheReply": {
 				"kind": "transition",
 				"source": "({ before, command, events }) =>\n\t\t\tcommand._tag !== \"CommitModelReply\" ||\n\t\t\tbefore._tag !== \"Running\" ||\n\t\t\tbefore.interrupted ||\n\t\t\tbefore.model_spend_stop === undefined ||\n\t\t\tevents.length === 0 ||\n\t\t\t(!events.some((event) => event._tag === \"agent.message\" || event._tag === \"agent.thinking\") &&\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) => event._tag === \"span.model_request_end\" && event.is_error === true,\n\t\t\t\t) &&\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) =>\n\t\t\t\t\t\tevent._tag === \"session.status_idle\" &&\n\t\t\t\t\t\tevent.stop_reason.type === before.model_spend_stop,\n\t\t\t\t))"
+			},
+			"Session.UpdatingTitleOrMetadataKeepsTheSessionState": {
+				"kind": "transition",
+				"source": "({ before, after, events }) =>\n\t\t\t!events.some((event) => event._tag === \"session.updated\") ||\n\t\t\t(sessionWasAdmitted(before) &&\n\t\t\t\tafter._tag === before._tag &&\n\t\t\t\t((before._tag !== \"Idle\" && before._tag !== \"Running\") ||\n\t\t\t\t\t((after._tag === \"Idle\" || after._tag === \"Running\") && after.turn === before.turn)))"
 			}
 		}
 	}

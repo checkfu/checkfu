@@ -4,7 +4,7 @@ import { Agent } from "../Agent/Agent.aggregate.ts"
 import { Environment } from "../Environment/Environment.aggregate.ts"
 import { AdmitSessionWithMessages } from "./AdmitSession.command.ts"
 import { admissionRefusal } from "./AdmissionRefusal.ts"
-import { SessionAlreadyExists, SessionCreated } from "./CreateSession.command.ts"
+import { SessionAlreadyExists, SessionCreated, sessionTagsOf } from "./CreateSession.command.ts"
 import { Session } from "./Session.aggregate.ts"
 
 export class AdmitSessionWithMessagesDecision extends Domain.Decision(AdmitSessionWithMessages, {
@@ -31,6 +31,7 @@ export class AdmitSessionWithMessagesDecision extends Domain.Decision(AdmitSessi
 					environment_id: environment.id,
 					title: cmd.title,
 					...sessionModelSpendLimitOf(cmd),
+					...sessionTagsOf(cmd),
 					mcp_server_credentials: cmd.mcp_server_credentials,
 					...(cmd.machine_credentials === undefined
 						? {}

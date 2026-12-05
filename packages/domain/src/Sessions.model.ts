@@ -166,6 +166,7 @@ export class SessionsApi extends Domain.Api("SessionsApi", {
 		"CreateSession",
 		"SendUserMessage",
 		"SelectSessionRuntime",
+		"UpdateSession",
 		"SendUserInterrupt",
 		"ConfirmTool",
 		"ReturnCustomToolResult",
