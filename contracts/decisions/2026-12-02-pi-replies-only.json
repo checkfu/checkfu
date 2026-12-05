@@ -1,7 +1,0 @@
-{
-	"before": "bd50dcfff70889fb1b5cccfd5f7e0135e14a989834f830d240429caca748130e",
-	"after": "5b7eb1b48348f0b7b1403851f113f6cf6b518c1bbba4a9fc8b4d3a748316de61",
-	"change": "Pi Agents can set replies_only on a version. Sessions pinned to that version suppress tool declarations and execution.",
-	"compatibility": "Existing Agents and callers keep their default tools. Requests can omit the optional field. Other harnesses refuse a true value. An update that clears the option applies to newly pinned Sessions.",
-	"evidence": "The Pi runtime fixture forces an unadvertised tool call and records provider declarations and dispatch counts. The Workerd fixture adds public Agent and Session wiring, a forced workspace write, and a default control."
-}

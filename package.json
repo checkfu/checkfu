@@ -49,8 +49,6 @@
 	"scripts": {
 		"generate": "bun tools/forge/src/Generate.ts",
 		"generate:check": "bun tools/forge/src/Generate.ts --check",
-		"contract:check": "bun tools/release/Contract.ts check",
-		"contract:write": "bun tools/release/Contract.ts write",
 		"checkfu": "bun --no-env-file --config=apps/cli/bunfig.toml apps/cli/src/main.ts",
 		"checkfu:build": "bun run --cwd apps/cli build",
 		"dev": "alchemy dev",

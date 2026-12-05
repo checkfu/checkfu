@@ -1,7 +1,0 @@
-{
-	"before": "d8b50ca0951b0b41d1a45efa823457fd7db4f5473e5f2ca540e4e68edbc04406",
-	"after": "0519cbc070665f2596a15383d1589bcf53f048e7e3405aba8cf9d4280e187469",
-	"change": "Share repository URL, checkout and mount path checks between the SDK schemas and the dashboard without loading the full SDK schema on the form.",
-	"compatibility": "The existing HTTP fields, schemas, CLI flags and MCP tools retain the same request shape and acceptance rules.",
-	"evidence": "Domain tests exercise both validators against the same accepted and refused values. Chrome verifies correction before either a Session or an Automation request and reads back the saved checkout."
-}

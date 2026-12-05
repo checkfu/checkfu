@@ -1,7 +1,0 @@
-{
-	"before": "3a915590a32763ffd138fe02121e706144b84a36d6461f174046e57f5e67358c",
-	"after": "bd50dcfff70889fb1b5cccfd5f7e0135e14a989834f830d240429caca748130e",
-	"change": "Expose optional Session model spend limits, an operation to set or clear the limit, and a stop reason when recorded cost cannot be confirmed.",
-	"compatibility": "Omitting the limit preserves existing admission behavior. A configured limit gates new requests while prior receipts retain their original cost and pricing.",
-	"evidence": "Release verification drives the dashboard and installed clients, reads the saved Session independently, and counts upstream requests and ledger receipts across a blocked and resumed turn."
-}

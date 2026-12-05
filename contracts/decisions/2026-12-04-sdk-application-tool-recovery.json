@@ -1,7 +1,0 @@
-{
-	"before": "d1dd3b194978c28c88a2e6b354b5ae698fd19470873d13f4a76f2fc9aceb9a90",
-	"after": "ee1dcec399583c2f9f6df247a28338351c2209569d31d3b644cb2885865b5ac5",
-	"change": "Export resumeToolCalls and its types from the SDK. It reads a committed Session pause, checks eligibility for each application tool, and passes a stable invocation ID to the handler. The helper saves the outcome before sending the result and reports unresolved outcomes for application recovery.",
-	"compatibility": "The export is additive. Applications opt in by providing a handler table and a durable store with an atomic claim. They can pass an expected Session and pause sequence to scope a stream-driven resume.",
-	"evidence": "Installed SDK processes share a private store against native Workerd. The fixture observes one effect per invocation, a stable submitted result ID across restart, and an independently persisted answer after lost acknowledgement. Unknown outcomes stay available for application recovery. Stale, foreign, and archived pauses produce zero calls. SDK and guide tests check cursor paging, a concurrent claim, eligibility races, and the result text limit."
-}

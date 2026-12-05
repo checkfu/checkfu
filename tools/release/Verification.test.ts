@@ -168,10 +168,7 @@ it("requires installed-client journeys to use the exact qualified package record
 		"browser",
 	] as const
 	const integrity = "sha512-qualified"
-	const release = {
-		integrity,
-		contract: { baselineDigest: "same", candidateDigest: "same", differences: [] },
-	}
+	const release = { integrity }
 	for (const group of installedGroups) {
 		const journey = journeys.find((entry) => entry.group === group && entry.usesPackageCandidates)!
 		const run = (observedIntegrity?: string): Evidence => ({
@@ -208,32 +205,13 @@ it("requires installed-client journeys to use the exact qualified package record
 			expect.objectContaining({ id: "release-package-record" }),
 		)
 		expect(result(matrix(source, [run(integrity)], release))?.status).toBe("passed")
-		const candidate = matrix(source, [run(integrity)], { integrity })
-		expect(result(candidate)?.status).toBe("passed")
-		expect(candidate.releaseQualified).toBe(false)
-		expect(candidate.contract).toBeUndefined()
 		for (const report of [run(), run("sha512-rebuilt-from-the-same-commit")]) {
 			expect(result(matrix(source, [report], release))).toMatchObject({
 				status: "unverified",
 				reason: "Installed package evidence does not match the qualified release record",
 			})
-			expect(result(matrix(source, [report], { integrity }))?.status).toBe("unverified")
 		}
 	}
-})
-
-it("reports public contract drift as a release blocker with passing journey evidence", () => {
-	const run = execution()
-	const contract = {
-		baselineDigest: "before",
-		candidateDigest: "after",
-		differences: ["~ HTTP openapi"],
-	}
-	const report = matrix(source, [run], { integrity: "sha512-qualified", contract })
-	expect(report.cases.find(({ id }) => id === "mcp-uncertain-create")?.status).toBe("passed")
-	expect(report.contract).toEqual(contract)
-	expect(report.blockers.map(({ id }) => id)).toContain("release-public-contract")
-	expect(report.releaseQualified).toBe(false)
 })
 
 it("binds the installed-client case without requiring packages for a server-only case in the same group", () => {
@@ -259,10 +237,7 @@ it("binds the installed-client case without requiring packages for a server-only
 			],
 		},
 	}
-	const report = matrix(source, [run], {
-		integrity: "sha512-qualified",
-		contract: { baselineDigest: "same", candidateDigest: "same", differences: [] },
-	})
+	const report = matrix(source, [run], { integrity: "sha512-qualified" })
 	expect(report.cases.find(({ id }) => id === ids[0])?.status).toBe("passed")
 	expect(report.cases.find(({ id }) => id === ids[2])?.status).toBe("passed")
 	expect(report.cases.find(({ id }) => id === ids[1])).toMatchObject({

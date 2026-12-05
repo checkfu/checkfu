@@ -1,7 +1,0 @@
-{
-	"before": "82633ac2760ef63f3dff0ee7c491a6b848982d985a98b780048e6ca23452aacc",
-	"after": "943ffb23a8df80e05b715a6380a2afdc55fb7738a84895c042f1cc406dd38e99",
-	"change": "The packed SDK exports the version 1 custom harness codecs from @checkfu/sdk/CustomHarness.",
-	"compatibility": "This adds the documented package subpath. The protocol and existing SDK entry points are unchanged.",
-	"evidence": "The installed SDK test imports the codecs in Node, decodes requests and responses, and typechecks a NodeNext consumer against the installed declarations."
-}

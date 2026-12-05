@@ -1,7 +1,0 @@
-{
-	"before": "9ec1d231354c579d940cda4611d4863e2f7fa1c26364305746a202fd4ca98a4f",
-	"after": "06a5c58904e454dfa7dbcf75a8d08bbeead2a39ba1187f41e9d9c8782004332b",
-	"change": "Accepted custom tool result receipts preserve the submitted content blocks, including an empty list. The corresponding Session event has the same content.",
-	"compatibility": "The receipt accepts the same empty and nonempty content arrays as the request. The harness receives the joined result text.",
-	"evidence": "HTTP action tests check multiple blocks, an empty result, committed history and keyed replay, and exercise the resumed model result."
-}

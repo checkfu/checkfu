@@ -1,7 +1,0 @@
-{
-	"before": "4a0226b1b79f7106942f03e113332bc7b14ed0eec1de758c5675584f54405321",
-	"after": "3fa4b9ec4f7c0870b03e290656e82e7c33f72d1446f6b270e6a134b9265ae72c",
-	"change": "Publish the NDJSON media type and frame codec for optional custom harness reply previews.",
-	"compatibility": "The version 1 JSON reply, error and tool request bodies remain valid.",
-	"evidence": "The packed SDK fixture exercises the exported media type and codecs. The harness acceptance suite reconciles a streamed reply and compares the persisted result after a tool pause. Unit tests cover fragmented UTF-8 and reject malformed streams before dispatching tools."
-}

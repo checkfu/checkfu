@@ -1,7 +1,0 @@
-{
-	"before": "e14cd42996b01cb4f487f4be33f0cbc62cfd4512e7f25490329a1fa1806fbaf8",
-	"after": "6fb1b839aa82c02ba3428c4b9d4dc217859c19fd2ba989948e5db3a68ce66223",
-	"change": "The dashboard accepts optional Artifact mount directory names when creating a Session. The SDK's shared path module exports the directory constraint used by the dashboard and Session API.",
-	"compatibility": "The dashboard populates the existing mount_path field with a single directory name that satisfies the Session API's length and path constraints.",
-	"evidence": "Session form and session-resource tests exercise exact submitted paths, duplicate names, default omission, and mount validation. The packaged baseline changes only the PathSegment and Schemas declarations."
-}

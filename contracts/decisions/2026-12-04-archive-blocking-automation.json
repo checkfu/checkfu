@@ -1,7 +1,0 @@
-{
-	"before": "717b7702711226114057e59edf752b6182fdd07acb2f370119066961e8b4a8e2",
-	"after": "16a20de7d494675b3e222ce8913af7913dfc657798beba649f1e04bf1fd0a08e",
-	"change": "A version-guarded Agent or Environment archive blocked by a live Automation returns automation_dependency_in_use and the blocker in error.automation_id. The dashboard fetch client exposes the identifier as automationId.",
-	"compatibility": "The HTTP conflict status, error type, and message are preserved. The new detail is optional and appears only on a dependency conflict. A stale version still returns its existing conflict.",
-	"evidence": "Production HTTP handlers preserve the exact blocking Automation for both archive routes. SDK error tests verify structured responses and fallback for absent or invalid identifiers. The management MCP journey reads the same conflict detail and then runs the retained Automation. Phone-width Chrome follows the link, repairs the Environment dependency, returns to the original resource, and archives after review."
-}

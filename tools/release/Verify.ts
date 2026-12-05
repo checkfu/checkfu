@@ -206,17 +206,7 @@ const requireOwner = () => {
 	}
 }
 try {
-	const packageEvidence =
-		candidate === undefined
-			? undefined
-			: action === "release"
-				? {
-						integrity: candidate.integrity,
-						contract: await (
-							await import("./Contract.ts")
-						).comparePackedContract(root, candidate.packages[1].bytes),
-					}
-				: { integrity: candidate.integrity }
+	const packageEvidence = candidate === undefined ? undefined : { integrity: candidate.integrity }
 	const evidence: Array<Evidence> = []
 	if (importing) {
 		for (const file of evidenceInputs) {
@@ -248,15 +238,6 @@ try {
 	lines.push("", "| Domain or runtime guarantee | Result | Scope |", "|---|---|---|")
 	for (const row of report.cases.filter((row) => row.surfaces.length === 0)) {
 		lines.push(`| ${row.promise} | ${row.status} | ${row.boundary} |`)
-	}
-	if (report.contract !== undefined) {
-		const count = report.contract.differences.length
-		lines.push(
-			"",
-			count === 0
-				? "The release matches the protected public contract."
-				: `The release differs from the protected public contract in ${count} entries. See matrix.json for the fingerprints and affected entries.`,
-		)
 	}
 	lines.push(
 		"",

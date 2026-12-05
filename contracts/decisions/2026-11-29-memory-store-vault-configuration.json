@@ -1,7 +1,0 @@
-{
-	"before": "4d9712485c0d8065a412f19a4dbb1477fe9292b6375a4d89030eaa7c96ea36bc",
-	"after": "3ca8447ccea9202b75194381bccf4afd98510b2a33648c093ab564b460d96846",
-	"change": "Add Memory Store and Vault metadata and guarded configuration writes. Project files can manage their settings and reference them from Automations.",
-	"compatibility": "Metadata is optional on requests and responses. Project updates check the resource configuration at the owner before writing. Project cleanup forgets archived resources and requires explicit archive for active Memory Stores and Vaults.",
-	"evidence": "HTTP and domain tests exercise Memory Store and Vault updates. The real project fixture verifies stale write refusal, recovery of a committed Automation create, protected cleanup, and explicit archives."
-}

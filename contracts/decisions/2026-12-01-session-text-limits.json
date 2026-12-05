@@ -1,7 +1,0 @@
-{
-	"before": "7c997c6094b83b7e2d0bd0638d9d1bfa1ecc831158f17b324ddeb04c995d7770",
-	"after": "05ee7894103a5700e5b39e649d9533861fe5d604a059790c9ebe763eb12205a6",
-	"change": "Export the existing Session title and denial-message limits from the lightweight SDK Limits module so the Dashboard can validate them before submission.",
-	"compatibility": "The values, session payloads, and existing Schemas exports remain the same. The Dashboard checks the submitted title, message, and denial reason before dispatch.",
-	"evidence": "The mounted Dashboard tests exercise exact and oversized UTF-16 lengths, whitespace normalization, keyboard submission, and Allow without a denial reason. The public contract check reports only the added Limits declarations."
-}

@@ -1,7 +1,0 @@
-{
-	"before": "5b8eaa6f3e3ee0f353663783c031d79274f9aa7fbc933266dc98bb12184e1289",
-	"after": "7a292355c8aeab17e5b317a16e312a959cf6ea3627b12340745175fa73dde8c1",
-	"change": "Session lists accept an optional title substring over HTTP, the SDK, the CLI and MCP.",
-	"compatibility": "Requests that omit title retain the existing results, sort order, and cursors. The additive filter matches literal text without regard to case and is applied before pagination.",
-	"evidence": "A Chrome journey finds an older Session and restores the saved query. The Workerd journey exercises actual D1 and the installed CLI and SDK, MCP discovery and execution, and HTTP pagination in both directions. Listing tests replay retained rows and verify identical title filters against memory, D1 and Postgres."
-}

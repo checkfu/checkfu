@@ -1,7 +1,0 @@
-{
-	"before": "47fc9dd976c01ed575f9a1a6a078975847cfd23d48d8adc60eeb506b7a25ce77",
-	"after": "76e5717af79793381245debd7c27b31e71404ffb02b26750f996fb1f493b540e",
-	"change": "Generated CLI help walks from an Automation trigger through its run receipt and Session outputs to downloading a saved File.",
-	"compatibility": "The OpenAPI changes contain CLI examples. Existing invocations use the same flags, output formats, and HTTP request and response shapes.",
-	"evidence": "Forge renders the examples in command help. The installed CLI and YAML journey compares the Automation receipt, pinned Session, and downloaded output with independent HTTP reads."
-}

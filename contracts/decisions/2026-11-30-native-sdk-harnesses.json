@@ -1,7 +1,0 @@
-{
-	"before": "d3eb21764e31a20008aae0969338a4d35b98388a2741a7aac6df25ac2cf07fa8",
-	"after": "c3e88abfae436ec3b444167a469fe061ffa39aadc133b0f4879a89bf5493071f",
-	"change": "Agent creation, updates, and model suggestions accept Codex App Server and Claude Agent SDK harnesses. The dashboard, CLI, YAML, SDK, and management MCP use the same harness names.",
-	"compatibility": "Use codex with a supported OpenAI model and claude-code with a supported Anthropic model. The default harness stays Pi.",
-	"evidence": "The shared Workerd Automation handoff drives all six harnesses through Checkfu's public API and reads the saved Artifact. The restart journeys exercise native tool approvals, custom results, and replay. The native adapter tests exercise the pinned SDK processes and their provider protocols."
-}

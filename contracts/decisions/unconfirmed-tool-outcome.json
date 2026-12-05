@@ -1,7 +1,0 @@
-{
-	"before": "76e5717af79793381245debd7c27b31e71404ffb02b26750f996fb1f493b540e",
-	"after": "f53d1ac790e3423e142558436d68e456d2d841a017579a3c6bac355f105afa16",
-	"change": "Session tool-result events can carry an unconfirmed marker when a remote tool might have taken effect and Checkfu could not establish its outcome. The SDK preserves the marker in folded Session state, and the CLI includes it in the JSON event.",
-	"compatibility": "The marker is an optional true literal. An existing event can omit it. A caller can use it to check provider state before retrying. The error result also carries recovery guidance in its text.",
-	"evidence": "The unconfirmed-mcp-outcomes journey verifies direct and Vault-bound calls through the installed SDK and CLI. Approval replay across a Worker restart retains one result and one provider issue per call. Revocation produces a refusal with no upstream request. The unconfirmed-mcp-outcomes-ui journey verifies the Run and Session guidance in Chrome against a counted provider write."
-}

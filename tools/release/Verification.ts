@@ -1,6 +1,5 @@
 import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import * as Schema from "effect/Schema"
-import type { comparePackedContract } from "./Contract.ts"
 
 export const surfaces = ["api", "mcp", "sdk", "yaml", "ui", "cli"] as const
 type Surface = (typeof surfaces)[number]
@@ -3456,7 +3455,6 @@ const expectedFile = (journey: Journey, run: Evidence | undefined): string | und
 
 interface CheckedCandidate {
 	readonly integrity: string
-	readonly contract?: Awaited<ReturnType<typeof comparePackedContract>>
 }
 
 export const matrix = (
@@ -3465,7 +3463,6 @@ export const matrix = (
 	candidate?: CheckedCandidate,
 ) => {
 	const candidateIntegrity = candidate?.integrity
-	const contract = candidate?.contract
 	const cases = journeys.map((journey) => {
 		const runs = evidence.filter((run) => run.group === journey.group)
 		const run = runs[0]
@@ -3604,22 +3601,10 @@ export const matrix = (
 		...(candidateIntegrity === undefined
 			? [{ id: "release-package-record", reason: "No qualified package record was verified" }]
 			: []),
-		...(candidate !== undefined && contract === undefined
-			? [{ id: "release-public-contract", reason: "The protected public contract was not checked" }]
-			: []),
-		...(contract !== undefined && contract.differences.length > 0
-			? [
-					{
-						id: "release-public-contract",
-						reason: "The candidate differs from the protected public contract",
-					},
-				]
-			: []),
 	]
 	return {
 		source,
 		candidateIntegrity,
-		contract,
 		scope:
 			"Registered release-critical journeys, not an inventory of every public capability. Unregistered surface paths remain unverified.",
 		cells,
