@@ -96,8 +96,20 @@ export type AutomationState = typeof AutomationState.Type
 
 export const AUTOMATION_STATE_SCHEMA_VERSION = 3 as const
 
+const runLedgerFields = {
+	routed: Schema.optionalKey(Schema.Unknown),
+	pending_runs: Schema.optionalKey(Schema.Unknown),
+	routed_runs: Schema.optionalKey(Schema.Unknown),
+}
+
+const AutomationStateV2 = AutomationState.mapFields((fields) => ({
+	...Struct.omit(fields, ["reported_out_of_order"]),
+	...runLedgerFields,
+}))
+
 const AutomationStateV1 = AutomationState.mapFields((fields) => ({
-	...Struct.omit(fields, ["firing_window_start", "firing_window_count"]),
+	...Struct.omit(fields, ["reported_out_of_order", "firing_window_start", "firing_window_count"]),
+	...runLedgerFields,
 	recent_firings: Schema.optionalKey(Schema.Array(NonNegativeInt)),
 }))
 
@@ -106,6 +118,7 @@ export const AutomationStateSnapshot = Schema.Union([
 		schema_version: Schema.Literal(AUTOMATION_STATE_SCHEMA_VERSION),
 		state: AutomationState,
 	}),
+	Schema.Struct({ schema_version: Schema.Literal(2), state: AutomationStateV2 }),
 	Schema.Struct({ schema_version: Schema.Literal(1), state: AutomationStateV1 }),
 ]).pipe(
 	Schema.decodeTo(
@@ -115,9 +128,25 @@ export const AutomationStateSnapshot = Schema.Union([
 				if (snapshot.schema_version === AUTOMATION_STATE_SCHEMA_VERSION) {
 					return snapshot.state
 				}
-				const { recent_firings = [], ...state } = snapshot.state
+				if (snapshot.schema_version === 2) {
+					const {
+						routed: _routed,
+						pending_runs,
+						routed_runs: _routedRuns,
+						...state
+					} = snapshot.state
+					return { ...state, reported_out_of_order: pending_runs !== undefined }
+				}
+				const {
+					routed: _routed,
+					pending_runs,
+					routed_runs: _routedRuns,
+					recent_firings = [],
+					...state
+				} = snapshot.state
 				return {
 					...state,
+					reported_out_of_order: pending_runs !== undefined,
 					firing_window_start: recent_firings[0] ?? 0,
 					firing_window_count: recent_firings.length,
 				}
