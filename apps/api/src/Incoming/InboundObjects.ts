@@ -26,7 +26,7 @@ import type {
 	InboundBindingPage,
 	InboundSetup,
 } from "@checkfu/sdk/Api"
-import * as Alchemy from "alchemy"
+import * as Callback from "alchemy/Callback"
 import { ObjectHost, ObjectState, reportDefects } from "alchemy/Workers/ObjectHost"
 import * as Clock from "effect/Clock"
 import * as Digest from "effect/crypto/Digest"
@@ -387,12 +387,12 @@ const inboundObject = Effect.gen(function* () {
 				}
 				yield* finish(id, job.until)
 			})
-			const deliver: Alchemy.Callback<string> = yield* Alchemy.makeCallback(
+			const deliver: Callback.Callback<string> = yield* Callback.makeCallback(
 				"replyToDiscord",
 				(id: string) => Effect.orDie(runJob(id)),
 			)
 
-			const expireSetup: Alchemy.Callback<string> = yield* Alchemy.makeCallback(
+			const expireSetup: Callback.Callback<string> = yield* Callback.makeCallback(
 				"expireIncomingSetup",
 				(id: string) =>
 					Effect.orDie(
