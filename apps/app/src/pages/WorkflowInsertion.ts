@@ -13,7 +13,6 @@ import {
 	workflowNamedExits,
 } from "./AutomationWorkflowMap.ts"
 import { agentPaths, endAgentPaths } from "./WorkflowAgentStep.ts"
-import type { McpNode } from "./WorkflowMcpEditor.ts"
 
 type Graph = typeof AutomationGraph.Encoded
 type Node = typeof AutomationNode.Encoded
@@ -28,6 +27,7 @@ export const WorkflowStepKind = Schema.Literals([
 	"code",
 	"http",
 	"mcp",
+	"openapi",
 	"agent",
 	"end",
 ])
@@ -44,6 +44,7 @@ export const workflowStepLabels: Record<WorkflowStepKind, string> = {
 	code: "Script",
 	http: "HTTP request",
 	mcp: "MCP tool",
+	openapi: "OpenAPI operation",
 	agent: "Agent",
 	end: "End with a result",
 }
@@ -300,7 +301,7 @@ export function replaceWorkflowExit(node: Node, exit: string, target: Automation
 function stepForRoute(
 	kind: WorkflowStepKind,
 	placement: Placement,
-	mcp?: McpNode,
+	tool?: Extract<Node, { type: "tool" }>,
 ): Node | undefined {
 	const { target } = placement
 	switch (kind) {
@@ -332,7 +333,10 @@ function stepForRoute(
 		case "http":
 			return { type: kind, method: "GET", url: "", then: { out: target, error: null } }
 		case "mcp":
-			return mcp === undefined ? undefined : { ...mcp, then: { out: target, error: null } }
+		case "openapi":
+			return tool?.target.type !== kind
+				? undefined
+				: { ...tool, then: { out: target, error: null } }
 		case "agent":
 			return { type: kind, then: { ...endAgentPaths, done: target } }
 		case "end":
@@ -347,9 +351,9 @@ export function insertStep(
 	selected: string,
 	kind: WorkflowStepKind,
 	placement: Placement,
-	mcp?: McpNode,
+	tool?: Extract<Node, { type: "tool" }>,
 ) {
-	const node = stepForRoute(kind, placement, mcp)
+	const node = stepForRoute(kind, placement, tool)
 	if (node === undefined) {
 		return undefined
 	}

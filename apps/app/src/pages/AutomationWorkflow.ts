@@ -113,6 +113,13 @@ import {
 	withActionGuard,
 } from "./WorkflowActionGuard.ts"
 import type { GuardedAction } from "./WorkflowActionGuard.ts"
+import {
+	OpenApiDraft,
+	emptyOpenApiDraft,
+	openApiDraftOf,
+	openApiNodeOf,
+	workflowOpenApiFields,
+} from "./WorkflowOpenApiEditor.ts"
 
 const styles = stylex.create({
 	stack: { display: "flex", flexDirection: "column", gap: space.md },
@@ -208,6 +215,15 @@ const HttpDraft = Schema.Struct({
 	headers: Schema.optionalKey(Schema.String),
 	body: Schema.optionalKey(Schema.String),
 })
+const ToolDraft = Schema.Union([
+	Schema.Struct({ kind: Schema.Literal("mcp"), value: McpDraft }),
+	Schema.Struct({ kind: Schema.Literal("openapi"), value: OpenApiDraft }),
+])
+type ToolDraft = typeof ToolDraft.Type
+const initialToolDraft = (kind: ToolDraft["kind"]): ToolDraft =>
+	kind === "mcp" ? { kind, value: emptyMcpDraft } : { kind, value: emptyOpenApiDraft }
+const toolNodeOf = (draft: ToolDraft) =>
+	draft.kind === "mcp" ? mcpNodeOf(draft.value) : openApiNodeOf(draft.value)
 const Message = UiSchema.TaggedEnum({
 	Close: {},
 	KeepEditing: {},
@@ -229,8 +245,8 @@ const Message = UiSchema.TaggedEnum({
 	HttpHeaders: { id: Schema.String, text: Schema.String },
 	HttpMethod: { id: Schema.String, method: AutomationHttpMethod },
 	FocusHttp: { id: Schema.String, field: Schema.Literals(["url", "headers"]) },
-	McpDraftEdited: { id: Schema.NullOr(Schema.String), draft: McpDraft },
-	CancelMcpDraft: {},
+	ToolDraftEdited: { id: Schema.NullOr(Schema.String), draft: ToolDraft },
+	CancelToolDraft: {},
 	EditActionGuard: { id: Schema.String, draft: ActionGuardDraft },
 	RemoveActionGuard: { id: Schema.String },
 	WaitMode: { id: Schema.String, mode: Schema.Literals(["delay", "signal"]) },
@@ -308,8 +324,8 @@ function invalidHttpStep(graph: Graph, drafts: Readonly<Record<string, typeof Ht
 	return undefined
 }
 
-const invalidMcpStep = (drafts: Readonly<Record<string, McpDraft>>) =>
-	Object.entries(drafts).find(([, draft]) => mcpNodeOf(draft) === undefined)?.[0]
+const invalidToolStep = (drafts: Readonly<Record<string, ToolDraft>>) =>
+	Object.entries(drafts).find(([, draft]) => toolNodeOf(draft) === undefined)?.[0]
 
 function stepTimeoutLimit(node: TimedStep) {
 	switch (node.type) {
@@ -1437,8 +1453,8 @@ const AutomationWorkflow = Html.component({
 		invalidWaitSignals: Schema.Record(Schema.String, Schema.String),
 		invalidScripts: Schema.Record(Schema.String, Schema.String),
 		httpDrafts: Schema.Record(Schema.String, HttpDraft),
-		mcpDrafts: Schema.Record(Schema.String, McpDraft),
-		newMcp: Schema.NullOr(McpDraft),
+		toolDrafts: Schema.Record(Schema.String, ToolDraft),
+		newTool: Schema.NullOr(ToolDraft),
 		guardDrafts: Schema.Record(Schema.String, ActionGuardDraft),
 		decisionConfidenceDrafts: Schema.Record(Schema.String, Schema.String),
 		criterionDrafts: Schema.Record(Schema.String, CriterionDraft),
@@ -1486,8 +1502,8 @@ const AutomationWorkflow = Html.component({
 				invalidWaitSignals: {},
 				invalidScripts: {},
 				httpDrafts: {},
-				mcpDrafts: {},
-				newMcp: null,
+				toolDrafts: {},
+				newTool: null,
 				guardDrafts: {},
 				decisionConfidenceDrafts: {},
 				criterionDrafts: {},
@@ -1524,8 +1540,8 @@ const AutomationWorkflow = Html.component({
 					invalidWaitSignals: {},
 					invalidScripts: {},
 					httpDrafts: {},
-					mcpDrafts: {},
-					newMcp: null,
+					toolDrafts: {},
+					newTool: null,
 					guardDrafts: {},
 					decisionConfidenceDrafts: {},
 					criterionDrafts: {},
@@ -1552,8 +1568,8 @@ const AutomationWorkflow = Html.component({
 					invalidWaitSignals,
 					invalidScripts,
 					httpDrafts,
-					mcpDrafts,
-					newMcp,
+					toolDrafts,
+					newTool,
 					guardDrafts,
 					decisionConfidenceDrafts,
 					criterionDrafts,
@@ -1565,8 +1581,8 @@ const AutomationWorkflow = Html.component({
 					Object.keys(invalidWaitSignals).length > 0 ||
 					Object.keys(invalidScripts).length > 0 ||
 					invalidHttpStep(graph, httpDrafts) !== undefined ||
-					invalidMcpStep(mcpDrafts) !== undefined ||
-					newMcp !== null ||
+					invalidToolStep(toolDrafts) !== undefined ||
+					newTool !== null ||
 					invalidActionGuard(guardDrafts) !== undefined ||
 					Object.values(criterionDrafts).some(hasCriterionDraft) ||
 					invalidDecisionConfidence(graph, decisionConfidenceDrafts) !== undefined
@@ -1620,7 +1636,7 @@ const AutomationWorkflow = Html.component({
 			Yaml: ($, { text }) => $.evolve({ source: text, preview: null, toolCheck: null }),
 			Sample: ($, { text }) => $.evolve({ sample: text, preview: null }),
 			Prompt: ($, { text }) => $.evolve({ prompt: text, preview: null }),
-			ChooseStepKind: ($, { kind }) => $.evolve({ stepInsertKind: kind, newMcp: null }),
+			ChooseStepKind: ($, { kind }) => $.evolve({ stepInsertKind: kind, newTool: null }),
 			ChooseStepPosition: ($, { position }) => $.evolve({ stepInsertPosition: position }),
 			InsertStep: ($) => {
 				const { busy, graph, map, selected, source, stepInsertKind, stepInsertPosition } = $.model
@@ -1632,21 +1648,18 @@ const AutomationWorkflow = Html.component({
 					stepPlacements(graph, id, simpleChain(graph) === null || map, stepInsertKind),
 					stepInsertPosition,
 				)
-				const mcp =
-					stepInsertKind === "mcp" && $.model.newMcp !== null
-						? mcpNodeOf($.model.newMcp)
-						: undefined
+				const tool = $.model.newTool === null ? undefined : toolNodeOf($.model.newTool)
 				const step =
 					placement === undefined
 						? undefined
-						: insertStep(graph, id, stepInsertKind, placement, mcp)
+						: insertStep(graph, id, stepInsertKind, placement, tool)
 				return step === undefined
 					? $.model
 					: $.evolve({
 							...step,
 							stepInsertKind: "if",
 							stepInsertPosition: null,
-							newMcp: null,
+							newTool: null,
 							preview: null,
 							toolCheck: null,
 						}).run(
@@ -1654,21 +1667,21 @@ const AutomationWorkflow = Html.component({
 							HtmlCommand.focus(StepHeading.at(step.selected), () => Component.noop),
 						)
 			},
-			McpDraftEdited: ($, { id, draft }) => {
-				const { busy, graph, mcpDrafts } = $.model
+			ToolDraftEdited: ($, { id, draft }) => {
+				const { busy, graph, toolDrafts } = $.model
 				if (busy) {
 					return $.model
 				}
 				if (id === null) {
-					return $.evolve({ newMcp: draft })
+					return $.evolve({ newTool: draft })
 				}
 				const previous = graph.nodes[id]
-				if (previous?.type !== "tool" || previous.target.type !== "mcp") {
+				if (previous?.type !== "tool" || previous.target.type !== draft.kind) {
 					return $.model
 				}
-				const next = mcpNodeOf(draft)
+				const next = toolNodeOf(draft)
 				return $.evolve({
-					mcpDrafts: { ...mcpDrafts, [id]: draft },
+					toolDrafts: { ...toolDrafts, [id]: draft },
 					...(next === undefined
 						? {}
 						: {
@@ -1682,8 +1695,8 @@ const AutomationWorkflow = Html.component({
 					toolCheck: null,
 				})
 			},
-			CancelMcpDraft: ($) =>
-				$.evolve({ newMcp: null, stepInsertKind: "if", stepInsertPosition: null }),
+			CancelToolDraft: ($) =>
+				$.evolve({ newTool: null, stepInsertKind: "if", stepInsertPosition: null }),
 			Replace: ($, { id, node, focus }) => {
 				if ($.model.busy) {
 					return $.model
@@ -2028,7 +2041,7 @@ const AutomationWorkflow = Html.component({
 					invalidWaitSignals: withoutStep(invalidWaitSignals, id),
 					invalidScripts: withoutStep(invalidScripts, id),
 					httpDrafts: withoutStep($.model.httpDrafts, id),
-					mcpDrafts: withoutStep($.model.mcpDrafts, id),
+					toolDrafts: withoutStep($.model.toolDrafts, id),
 					guardDrafts: withoutStep($.model.guardDrafts, id),
 					decisionConfidenceDrafts: withoutStep(decisionConfidenceDrafts, id),
 					criterionDrafts: withoutStep(criterionDrafts, id),
@@ -2057,7 +2070,7 @@ const AutomationWorkflow = Html.component({
 					($.model.source === null &&
 						invalidHttpStep($.model.graph, $.model.httpDrafts) !== undefined) ||
 					($.model.source === null &&
-						(invalidMcpStep($.model.mcpDrafts) !== undefined || $.model.newMcp !== null)) ||
+						(invalidToolStep($.model.toolDrafts) !== undefined || $.model.newTool !== null)) ||
 					($.model.source === null && invalidActionGuard($.model.guardDrafts) !== undefined) ||
 					invalidDecisionConfidence($.model.graph, $.model.decisionConfidenceDrafts) !==
 						undefined ||
@@ -2117,8 +2130,8 @@ const AutomationWorkflow = Html.component({
 					invalidWaitSignals: {},
 					invalidScripts: {},
 					httpDrafts: {},
-					mcpDrafts: {},
-					newMcp: null,
+					toolDrafts: {},
+					newTool: null,
 					guardDrafts: {},
 					decisionConfidenceDrafts: {},
 					criterionDrafts: {},
@@ -2166,7 +2179,7 @@ const AutomationWorkflow = Html.component({
 										title:
 											previewNode?.type === "tool" && previewNode.target.type === "mcp"
 												? "Would call MCP tool"
-												: "Would call tool",
+												: "Would call OpenAPI operation",
 										description: "Preview stops before calling the tool.",
 									}
 								: undefined
@@ -2188,10 +2201,13 @@ const AutomationWorkflow = Html.component({
 			const invalidScript = Object.keys(model.invalidScripts)[0]
 			const invalidHttp =
 				model.source === null ? invalidHttpStep(graph, model.httpDrafts) : undefined
-			const incompleteMcp = model.source === null ? invalidMcpStep(model.mcpDrafts) : undefined
+			const incompleteTool = model.source === null ? invalidToolStep(model.toolDrafts) : undefined
 			const invalidGuard = model.source === null ? invalidActionGuard(model.guardDrafts) : undefined
-			const addingMcp = model.stepInsertKind === "mcp"
-			const mcp = model.newMcp === null ? undefined : mcpNodeOf(model.newMcp)
+			const addingTool =
+				model.stepInsertKind === "mcp" || model.stepInsertKind === "openapi"
+					? model.stepInsertKind
+					: undefined
+			const newTool = model.newTool === null ? undefined : toolNodeOf(model.newTool)
 			const invalidConfidence = invalidDecisionConfidence(graph, model.decisionConfidenceDrafts)
 			const submitDisabled =
 				model.busy ||
@@ -2199,9 +2215,9 @@ const AutomationWorkflow = Html.component({
 				invalidWaitSignal !== undefined ||
 				invalidScript !== undefined ||
 				invalidHttp !== undefined ||
-				incompleteMcp !== undefined ||
+				incompleteTool !== undefined ||
 				invalidGuard !== undefined ||
-				(model.source === null && model.newMcp !== null) ||
+				(model.source === null && model.newTool !== null) ||
 				invalidConfidence !== undefined
 			const sample = parseSample(model.sample)
 			const fields = sample._tag === "Some" ? triggerPaths(sample.value) : []
@@ -2219,6 +2235,14 @@ const AutomationWorkflow = Html.component({
 					(draft) => Message.EditActionGuard({ id, draft }),
 					Message.RemoveActionGuard({ id }),
 				)
+			const editTool = (field: string, id: string | null, draft: ToolDraft) =>
+				draft.kind === "mcp"
+					? workflowMcpFields(h, field, draft.value, model.busy, (value) =>
+							Message.ToolDraftEdited({ id, draft: { kind: "mcp", value } }),
+						)
+					: workflowOpenApiFields(h, field, draft.value, model.busy, (value) =>
+							Message.ToolDraftEdited({ id, draft: { kind: "openapi", value } }),
+						)
 			const button = (label: string, message: Message, disabled = model.busy) =>
 				Button(h, { size: "sm", variant: "outline" })
 					.disabled(disabled)
@@ -2421,13 +2445,15 @@ const AutomationWorkflow = Html.component({
 							),
 					]
 				}
-				if (node.type === "tool" && node.target.type === "mcp") {
+				if (node.type === "tool") {
 					const targets = forwardDestinations(graph, id)
-					const draft = model.mcpDrafts[id] ?? mcpDraftOf({ ...node, target: node.target })
+					const draft =
+						model.toolDrafts[id] ??
+						(node.target.type === "mcp"
+							? { kind: "mcp", value: mcpDraftOf({ ...node, target: node.target }) }
+							: { kind: "openapi", value: openApiDraftOf({ ...node, target: node.target }) })
 					return [
-						...workflowMcpFields(h, `workflow-${id}`, draft, model.busy, (draft) =>
-							Message.McpDraftEdited({ id, draft }),
-						),
+						...editTool(`workflow-${id}`, id, draft),
 						editGuard(id, node),
 						h.div
 							.attrs({ role: "group", "aria-label": "Tool outcomes", ...sx(styles.row) })
@@ -2559,11 +2585,11 @@ const AutomationWorkflow = Html.component({
 								"Check the request URL and headers before saving or testing. ",
 								button(`Open ${invalidHttp.id}`, Message.FocusHttp(invalidHttp)),
 							]),
-					incompleteMcp === undefined || incompleteMcp === selected
+					incompleteTool === undefined || incompleteTool === selected
 						? null
 						: Callout(h, "error", [
-								"Complete the server, credential, tool name and arguments before saving or testing. ",
-								button(`Open ${incompleteMcp}`, Message.SelectNode({ node: incompleteMcp })),
+								"Complete the tool configuration, credential and arguments before saving or testing. ",
+								button(`Open ${incompleteTool}`, Message.SelectNode({ node: incompleteTool })),
 							]),
 					invalidGuard === undefined || invalidGuard === selected
 						? null
@@ -2666,18 +2692,17 @@ const AutomationWorkflow = Html.component({
 											],
 										),
 									),
-									addingMcp &&
-										h.div
-											.attrs(sx(styles.branch))
-											.children(
-												...workflowMcpFields(
-													h,
-													"workflow-mcp-add",
-													model.newMcp ?? emptyMcpDraft,
-													model.busy,
-													(draft) => Message.McpDraftEdited({ id: null, draft }),
+									addingTool === undefined
+										? null
+										: h.div
+												.attrs(sx(styles.branch))
+												.children(
+													...editTool(
+														`workflow-${addingTool}-add`,
+														null,
+														model.newTool ?? initialToolDraft(addingTool),
+													),
 												),
-											),
 									h.div
 										.attrs(sx(styles.row))
 										.children(
@@ -2689,9 +2714,13 @@ const AutomationWorkflow = Html.component({
 											button(
 												"Insert step",
 												Message.InsertStep(),
-												!canAddStep || placement === undefined || (addingMcp && mcp === undefined),
+												!canAddStep ||
+													placement === undefined ||
+													(addingTool !== undefined && newTool === undefined),
 											),
-											addingMcp ? button("Cancel step", Message.CancelMcpDraft()) : null,
+											addingTool === undefined
+												? null
+												: button("Cancel step", Message.CancelToolDraft()),
 										),
 								),
 							)

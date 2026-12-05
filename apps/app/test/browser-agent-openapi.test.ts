@@ -8,7 +8,7 @@ import { expect, it } from "vitest"
 import { startFakeGitHubServer } from "../../api/test/workerd/FakeGitHubServer.ts"
 import { startFakeOpenAIResponsesServer } from "../../api/test/workerd/FakeOpenAIResponsesServer.ts"
 import { piSessionHelpers } from "../../api/test/workerd/PiSessionStack.ts"
-import { startAlchemyDev, TEST_API_KEY } from "../../api/test/workerd/WorkerdStack.ts"
+import { startAlchemyDev, TEST_API_KEY, userMessage } from "../../api/test/workerd/WorkerdStack.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
 import { connectionControls } from "./helpers/ConnectionControls.ts"
 import { withOAuthBrowser } from "./helpers/OAuthBrowser.ts"
@@ -123,6 +123,213 @@ const startInventory = async () => {
 			}),
 	}
 }
+
+it.skipIf(!required && !chrome)(
+	"authors a Workflow OpenAPI operation and runs the exact saved request",
+	{ timeout: 420_000, tags: ["acceptance"] },
+	async ({ signal }) => {
+		assert.ok(chrome)
+		const inventory = await startInventory()
+		try {
+			await withOAuthBrowser(async (fixture) => {
+				const worker = await startAlchemyDev(inventory.url, inventory.url, undefined, {
+					fixture: {
+						config: "apps/api/test/workerd/OAuthBrowser.stack.ts",
+						stack: "OAuthBrowser",
+						worker: "OAuthBrowserGateway",
+						harness: true,
+					},
+					oauthProviderUrl: inventory.url,
+					oauthProviderOrigin: inventoryOrigin,
+					signal,
+				})
+				fixture.attach(worker.baseUrl)
+				const sdk = new Checkfu({ baseURL: worker.baseUrl, apiKey: TEST_API_KEY })
+				const api = piSessionHelpers({
+					baseUrl: () => worker.baseUrl,
+					agentId: () => "",
+					environmentId: () => "",
+				})
+				try {
+					const agent = await sdk.agents.create({
+						name: "Inventory assistant",
+						model: "gpt-4o-mini",
+					})
+					const env = await sdk.environments.create({ name: "Inventory desk" })
+					const vault = await sdk.vaults.create({ display_name: "Inventory accounts" })
+					const makeAccount = (name: string, target: string) =>
+						api.createResource(`/v1/vaults/${vault.id}/credentials`, {
+							display_name: name,
+							auth: {
+								type: "static_secret",
+								scope: { match: "exact", targets: [target] },
+								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+								token: accountToken,
+							},
+						})
+					const account = await makeAccount("Inventory account", `${base}/v1/entries/seed`)
+					const nextAccount = await makeAccount("New inventory account", `${base}/v2/entries/seed`)
+					const other = await makeAccount(
+						"Other account",
+						"https://unrelated.example.com/entries/seed",
+					)
+					const automation = await sdk.automations.create({
+						name: "Read an inventory entry",
+						agent: agent.id,
+						environment_id: env.id,
+						initial_events: [userMessage("Read the inventory entry.")],
+						start: "result",
+						nodes: { result: { type: "end", result: "Ready" } },
+					})
+					const read = () => sdk.automations.retrieve(automation.id)
+					await withChrome(
+						chrome,
+						async (browser) => {
+							const { send, evaluate } = browser
+							const { click, choose, fill, text } = connectionControls(browser)
+							const openNode = (id: string) =>
+								until(
+									() =>
+										evaluate<boolean>(`(() => {
+									const node = document.querySelector('[aria-label="Workflow map"] button[title="' + ${JSON.stringify(id)} + '"]');
+									if (!node) return false;
+									if (node.getAttribute('aria-pressed') === 'true') return true;
+									node.click(); return false;
+								})()`),
+									`opening the ${id} step`,
+								)
+							await send("Emulation.setDeviceMetricsOverride", {
+								width: 390,
+								height: 840,
+								deviceScaleFactor: 1,
+								mobile: true,
+							})
+							await send("Page.navigate", { url: `${fixture.origin}/automations/${automation.id}` })
+							await enterDashboardKey(browser, TEST_API_KEY)
+							await click("Sign in")
+							await click("Edit workflow")
+							await click("Add step", "summary")
+							await until(
+								() =>
+									evaluate<boolean>(
+										`document.querySelector('#workflow-step-kind option[value="openapi"]')?.textContent === 'OpenAPI operation'`,
+									),
+								"OpenAPI operation in the add-step menu",
+								3500,
+							)
+							await choose("workflow-step-kind", "openapi")
+							await choose("workflow-step-position", "entry")
+							await click("Import an OpenAPI document", "summary")
+							expect(
+								await evaluate<boolean>(
+									`document.getElementById('workflow-openapi-add-json').getBoundingClientRect().right <= innerWidth`,
+								),
+							).toBe(true)
+							await fill("#workflow-openapi-add-json", JSON.stringify(document(1)))
+							await click("List operations")
+							await choose("workflow-openapi-add-operation", "getEntry")
+							await click("Input schema", "summary")
+							await text("GET /v1/entries/{id}")
+							await click("Choose Vault credential")
+							await choose("workflow-openapi-add-vault", vault.id)
+							await choose("workflow-openapi-add-credential", account.id)
+							expect(
+								await evaluate<boolean>(
+									`[...document.getElementById('workflow-openapi-add-credential').options].every(option => option.value !== ${JSON.stringify(other.id)})`,
+								),
+							).toBe(true)
+							await fill("#workflow-openapi-add-arguments", '{"path":{"id":"{{trigger.body.id}}"}}')
+							await click("Insert step")
+							await openNode("result")
+							await fill("#workflow-result-result", "{{nodes.tool_1.output.body.title}}")
+							await fill("#workflow-sample", '{"id":"seed"}')
+							await click("Test workflow")
+							await text("Would call OpenAPI operation")
+							expect(inventory.calls).toEqual([])
+							await click("Save workflow")
+							await expect.poll(read).toMatchObject({
+								revision: automation.revision + 1,
+								start: "tool_1",
+								nodes: {
+									tool_1: {
+										type: "tool",
+										target: {
+											type: "openapi",
+											url: base,
+											operation: {
+												name: "getEntry",
+												method: "get",
+												path: readEntry(1),
+												parameters: [{ name: "id", in: "path", required: true }],
+											},
+										},
+										vault_id: vault.id,
+										credential_id: account.id,
+										arguments: { path: { id: "{{trigger.body.id}}" } },
+										then: { out: "result" },
+									},
+								},
+							})
+							await click("Edit workflow")
+							await openNode("tool_1")
+							await click("Choose a different operation", "summary")
+							await fill("#workflow-tool_1-json", JSON.stringify(document(2)))
+							await click("List operations")
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+								const select = document.getElementById('workflow-tool_1-operation');
+								return select?.value === '' && [...select.options].some(option => option.textContent.includes('/v2/entries'));
+							})()`),
+								"offering the changed operation as a new selection",
+							)
+							await choose("workflow-tool_1-operation", "getEntry")
+							await choose("workflow-tool_1-credential", nextAccount.id)
+							await click("Save workflow")
+							await expect.poll(read).toMatchObject({
+								revision: automation.revision + 2,
+								nodes: {
+									tool_1: {
+										target: { operation: { name: "getEntry", path: readEntry(2) } },
+										credential_id: nextAccount.id,
+										arguments: { path: { id: "{{trigger.body.id}}" } },
+										then: { out: "result" },
+									},
+								},
+							})
+						},
+						{ arguments: fixture.browserArguments },
+					)
+					expect(inventory.calls).toEqual([])
+					const run = await sdk.automations.runWithInput(automation.id, { input: { id: "seed" } })
+					await expect
+						.poll(() => sdk.automationRuns.retrieve(run.id), { timeout: 20_000 })
+						.toMatchObject({
+							status: "succeeded",
+							result: "v2 Seeded entry",
+							steps: [{ node: "tool_1", exit: "out" }, { node: "result" }],
+						})
+					expect(inventory.calls).toEqual([
+						{
+							method: "GET",
+							target: `${base}/v2/entries/seed`,
+							body: "",
+							auth: `Bearer ${accountToken}`,
+						},
+					])
+				} finally {
+					try {
+						await sdk.close()
+					} finally {
+						await worker.stop()
+					}
+				}
+			})
+		} finally {
+			await inventory.close()
+		}
+	},
+)
 
 const asks = {
 	first: "Read the seeded entry",

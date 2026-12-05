@@ -463,11 +463,23 @@ function selectedStep<M>(
 			details,
 		)
 	}
-	if (node?.type === "tool" && node.target.type === "mcp") {
+	if (node?.type === "tool") {
+		const operation = node.target.type === "openapi" ? node.target.operation : undefined
 		return panel.children(
 			heading,
 			DescriptionList(h, [
-				...Description(h, "MCP tool", [h.code.attrs(sx(ui.codeSmall)).children(node.target.name)]),
+				...Description(h, node.target.type === "mcp" ? "MCP tool" : "OpenAPI operation", [
+					h.code
+						.attrs(sx(ui.codeSmall))
+						.children(node.target.type === "mcp" ? node.target.name : node.target.operation.name),
+				]),
+				...(operation === undefined
+					? []
+					: Description(h, "Request", [
+							h.code
+								.attrs(sx(ui.codeSmall))
+								.children(operation.method.toUpperCase(), " ", operation.path),
+						])),
 				...Description(h, "Server", [h.code.attrs(sx(styles.detail)).children(node.target.url)]),
 				...(node.guard === undefined ? [] : Description(h, "Decision guard", [node.guard.ask])),
 				...toolPaths.flatMap(([exit, label, endLabel]) => {

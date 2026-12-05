@@ -39,6 +39,7 @@ export const WorkflowCredentialPicker = Html.component({
 	props: Schema.Struct({
 		field: Schema.String,
 		url: Schema.String,
+		parameterized: Schema.optionalKey(Schema.Boolean),
 		busy: Schema.Boolean,
 		credential: Schema.toEncoded(AutomationHttpNode.fields.credential),
 	}),
@@ -82,7 +83,7 @@ export const WorkflowCredentialPicker = Html.component({
 			ReloadCredentials: ($) => $.run(RefreshVault.make({ vaultId: $.model.vault })),
 		},
 		view: (h, model) => {
-			const { busy, credential, field, url } = h.props
+			const { busy, credential, field, url, parameterized } = h.props
 			const { vaults, credentials } = h.queries
 			const vaultPage = valueOf(vaults)
 			const credentialPage = valueOf(credentials)
@@ -90,12 +91,18 @@ export const WorkflowCredentialPicker = Html.component({
 				.filter(({ archived }) => !archived)
 				.map(({ id, name }) => ({ id, text: name }))
 			const templated = url.includes("{{")
+			const requestOrigin = parameterized && URL.canParse(url) ? new URL(url).origin : undefined
+			const appliesTo = (scope: Parameters<typeof matchesBinding>[0]) =>
+				templated ||
+				(requestOrigin === undefined
+					? matchesBinding(scope, url)
+					: scope.targets.some(
+							(target) => URL.canParse(target) && new URL(target).origin === requestOrigin,
+						))
 			const options = (credentialPage?.items ?? [])
 				.filter(
 					({ archived_at, custody, auth }) =>
-						archived_at === null &&
-						custody === "held" &&
-						(templated || matchesBinding(auth.scope, url)),
+						archived_at === null && custody === "held" && appliesTo(auth.scope),
 				)
 				.map(({ id, display_name }) => ({ id, text: display_name || shortId(id) }))
 			const chosen = credential?.vault_id === model.vault ? credential.credential_id : undefined
@@ -147,7 +154,7 @@ export const WorkflowCredentialPicker = Html.component({
 									{
 										id: `${field}-credential`,
 										label: "Credential",
-										...(templated
+										...(templated || parameterized
 											? {
 													description:
 														"The credential scope is checked against the rendered URL at run time.",
