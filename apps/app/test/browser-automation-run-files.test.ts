@@ -100,7 +100,7 @@ it.skipIf(!required && !chrome)(
 									turn,
 									path: "report.txt",
 								})
-								expect(new TextDecoder().decode(await owner.files.content(file.id))).toBe(text)
+								expect(new TextDecoder().decode(await owner.files.bytes(file.id))).toBe(text)
 								return file
 							}
 							const outputsRead: Array<URL> = []

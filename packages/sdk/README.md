@@ -180,20 +180,26 @@ const file = await client.files.upload(
 	{ body: await readFile("report.pdf"), filename: "report.pdf", content_type: "application/pdf" },
 	{ idempotencyKey: "upload-report-2026-11-28" }, // makes retries safe
 )
-const bytes: Uint8Array = await client.files.content(file.id) // or client.files.download(file.id)
+const response: Response = await client.files.content(file.id) // or client.files.download(file.id)
+const bytes: Uint8Array = await client.files.bytes(file.id)
 ```
+
+In the Promise client, `files.content` and `artifacts.versions.content` return the HTTP `Response` without
+reading its body, so a large file can stream to disk or into another response. Aborting the request's
+`signal` also cancels the body. `files.bytes` and `artifacts.versions.bytes` read the whole body into a
+`Uint8Array`. The Effect client's `content` methods return bytes.
 
 `body` can be a `Uint8Array`, `ArrayBuffer` or `Blob`. Attach a file to a session with
 `resources: [{ type: "file", file_id: file.id }]`, or use it in an artifact version.
 
-Set `maxBytes` on `files.content` (or `files.download`) and
-`artifacts.versions.content` to limit the bytes buffered by the Promise or Effect client.
+Set `maxBytes` on `files.bytes` and `artifacts.versions.bytes` (or the Effect client's `content`
+methods) to limit the bytes buffered.
 The SDK cancels a response that exceeds the limit and returns an error without retrying.
 The option takes a non-negative safe integer and cannot raise the SDK's download limit.
 
 ```ts
-const preview = await client.files.content(file.id, { maxBytes: 16 * 1024 })
-const versionFile = await client.artifacts.versions.content(artifactId, version, { file: "report.txt" }, {
+const preview = await client.files.bytes(file.id, { maxBytes: 16 * 1024 })
+const versionFile = await client.artifacts.versions.bytes(artifactId, version, { file: "report.txt" }, {
 	maxBytes: 16 * 1024,
 })
 ```

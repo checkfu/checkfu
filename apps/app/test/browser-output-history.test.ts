@@ -265,9 +265,7 @@ it.skipIf(!required && !chrome)(
 										stopListening()
 										const downloaded = await readFile(join(directory, "result.html"), "utf8")
 										expect(downloaded).toBe(original)
-										expect(Buffer.from(await owner.files.content(file.id)).toString()).toBe(
-											original,
-										)
+										expect(Buffer.from(await owner.files.bytes(file.id)).toString()).toBe(original)
 										await owner.files.delete(file.id)
 										await click("Refresh history")
 										await until(
@@ -284,9 +282,7 @@ it.skipIf(!required && !chrome)(
 												),
 											"the latest replacement remains usable",
 										)
-										expect(Buffer.from(await owner.files.content(latest.id)).toString()).toBe(
-											newest,
-										)
+										expect(Buffer.from(await owner.files.bytes(latest.id)).toString()).toBe(newest)
 										await owner.files.delete(latest.id)
 										await click("Refresh history")
 										await until(
@@ -301,7 +297,7 @@ it.skipIf(!required && !chrome)(
 												})()`),
 											"the latest shortcut is removed while the older capture remains downloadable",
 										)
-										expect(Buffer.from(await owner.files.content(laterFile.id)).toString()).toBe(
+										expect(Buffer.from(await owner.files.bytes(laterFile.id)).toString()).toBe(
 											replacement,
 										)
 										const filePath = `/files?filename=result.html&file=${laterFile.id}`
@@ -409,7 +405,7 @@ it.skipIf(!required && !chrome)(
 										expect((await owner.sessions.retrieve(runSession)).resources).toMatchObject([
 											mounted,
 										])
-										expect(Buffer.from(await owner.files.content(laterFile.id)).toString()).toBe(
+										expect(Buffer.from(await owner.files.bytes(laterFile.id)).toString()).toBe(
 											replacement,
 										)
 									}),

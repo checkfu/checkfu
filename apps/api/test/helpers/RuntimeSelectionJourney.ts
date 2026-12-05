@@ -107,7 +107,7 @@ export const runtimeSelectionJourney = async (
 		)
 		expect(read.resources).toEqual(session.resources)
 		expect(await readMessages()).toEqual(transcript)
-		expect(await owner.files.content(file.id)).toEqual(source)
+		expect(await owner.files.bytes(file.id)).toEqual(source)
 	}
 	return { id: session.id, switched, persisted }
 }

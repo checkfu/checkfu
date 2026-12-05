@@ -143,7 +143,7 @@ export const toIsoJson = <T>(value: T): IsoDateTimes<T> => {
 	if (value === undefined) {
 		return asIsoDateTimes<T>(undefined)
 	}
-	// Byte results (files.content) pass through untouched: walking a typed array's indices
+	// Byte results (files.bytes) pass through untouched: walking a typed array's indices
 	// would turn the bytes into a plain object.
 	if (ArrayBuffer.isView(value)) {
 		return bytesAsIsoDateTimes<T>(value)
@@ -735,6 +735,43 @@ export const executeUnaryPromise = <A, Key extends string = never>(
 			headers: raw.headers,
 			requestId: raw.requestId,
 			buildResponse: () => toWebResponse(runtime, raw, responseData),
+		}
+	})()
+	return new APIPromise(promise)
+}
+
+const abortableResponse = (response: Response, signal: AbortSignal | undefined): Response =>
+	signal === undefined || response.body === null
+		? response
+		: new Response(response.body.pipeThrough(new TransformStream(), { signal }), {
+				status: response.status,
+				statusText: response.statusText,
+				headers: response.headers,
+			})
+
+export const executeResponsePromise = <Key extends string = never>(
+	runtime: PromiseSdkRuntime,
+	requestOptions: PromiseRequestOptions<Key> | undefined,
+	run: (
+		effectRuntime: EffectSdkRuntime,
+		effectOpts: RequestOptions<Key> | undefined,
+	) => Effect.Effect<WithResponse<Response>, CheckfuSdkError>,
+): APIPromise<Response> => {
+	const signal = requestOptions?.signal
+	const effectOpts = toEffectRequestOptions(requestOptions)
+	const promise = (async (): Promise<LazyPromiseResponse<Response>> => {
+		if (isSignalAborted(signal)) {
+			throw new APIUserAbortError({ message: "Request was aborted." })
+		}
+		const exit = await runtime.runExit((effectRuntime) => run(effectRuntime, effectOpts), signal)
+		const raw = unwrapPromiseExit(exit, isSignalAborted(signal))
+		const data = abortableResponse(raw.data, signal)
+		return {
+			data,
+			status: raw.status,
+			headers: raw.headers,
+			requestId: raw.requestId,
+			buildResponse: () => Promise.resolve(data),
 		}
 	})()
 	return new APIPromise(promise)

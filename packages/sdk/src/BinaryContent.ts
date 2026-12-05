@@ -10,6 +10,21 @@ export interface DownloadLimits {
 	readonly maxBytes?: number | undefined
 }
 
+export const unreadWebResponse = (response: HttpClientResponse.HttpClientResponse) =>
+	Effect.gen(function* () {
+		const web = HttpClientResponse.toWeb(response)
+		if (Option.isSome(web) && !web.value.bodyUsed) {
+			return web.value
+		}
+		const { status } = response
+		const empty = status === 204 || status === 205 || status === 304
+		const context = yield* Effect.context<never>()
+		return new Response(empty ? null : Stream.toReadableStreamWith(response.stream, context), {
+			status,
+			headers: response.headers,
+		})
+	})
+
 export const downloadByteLimit = (maxBytes: number | undefined, ceiling: number) => {
 	const requested = maxBytes === undefined ? ceiling : maxBytes
 	if (!Number.isSafeInteger(requested) || requested < 0) {

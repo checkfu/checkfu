@@ -115,7 +115,7 @@ describe("files.upload / files.content (hand-written: Forge skips byte bodies)",
 					})
 				},
 			})
-			const direct = client.files.content(file.id)
+			const direct = client.files.bytes(file.id)
 			const decoded = await direct
 			expect(Array.from(decoded)).toEqual(expected)
 			decoded.fill(5)
@@ -131,7 +131,7 @@ describe("files.upload / files.content (hand-written: Forge skips byte bodies)",
 				response: raw,
 				status,
 				requestId,
-			} = await client.files.content(file.id).withResponse()
+			} = await client.files.bytes(file.id).withResponse()
 			expect([status, requestId]).toEqual([200, "req_download"])
 			expect(Array.from(data)).toEqual(expected)
 			data.fill(0)

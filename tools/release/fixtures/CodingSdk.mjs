@@ -32,7 +32,7 @@ const operations = {
 	setSpendLimit: () => client.sessions.usage.setLimit(input.id, input.body),
 	usageRequests: () => client.sessions.usage.requests.list(input.id),
 	download: async () => ({
-		bytes: Buffer.from(await client.files.content(input.id)).toString("base64"),
+		bytes: Buffer.from(await client.files.bytes(input.id)).toString("base64"),
 	}),
 	remove: () => client.files.delete(input.id),
 	archive: () => client.sessions.archive(input.id),
