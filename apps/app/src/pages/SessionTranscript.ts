@@ -17,9 +17,13 @@ const SessionToolCall = Component.lazy("SessionToolCall", () =>
 const SessionTurnInspector = Component.lazy("SessionTurnInspector", () =>
 	import("./SessionTurnInspector.ts").then(({ SessionTurnInspector }) => SessionTurnInspector),
 )
+const CopyReply = Component.lazy("CopyReply", () =>
+	import("@checkfu/ui/clipboard").then(({ CopyButton }) => CopyButton),
+)
 
 const styles = stylex.create({
 	list: { display: "flex", flexDirection: "column", rowGap: space.page, overflowWrap: "anywhere" },
+	latest: { scrollMarginBlockEnd: "12rem" },
 	turnFooter: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: space.sm },
 	stack: { display: "flex", flexDirection: "column", rowGap: space.xs },
 	body: { fontSize: font.sm, lineHeight: 1.625, whiteSpace: "pre-wrap" },
@@ -63,6 +67,10 @@ const textOf = (content: ReadonlyArray<{ readonly text: string }>, separator = "
 	content.map((block) => block.text).join(separator)
 
 export const TranscriptMatchRef = Html.ref("SessionDetail.transcriptMatch", "mark")
+export const LatestTranscriptMessage = Html.ref("SessionDetail.latestMessage", "li")
+
+export const latestTranscriptMessage = (events: ReadonlyArray<JsonSessionEvent>) =>
+	events.findLast((event) => event.type === "agent.message" || event.type === "user.message")
 
 interface TranscriptMatch {
 	readonly seq: number
@@ -121,20 +129,29 @@ function bubble<M>(
 	speaker: "You" | "Agent",
 	content: View.Children<M, never>,
 	truncated = false,
+	reply?: { readonly id: string; readonly text: string },
 ) {
-	return h.div
-		.attrs(sx(styles.stack, speaker === "You" && styles.panel))
-		.children(
-			h.p.attrs(sx(ui.eyebrow)).children(speaker),
-			h.div
-				.attrs(sx(styles.body))
-				.children(
-					content,
-					truncated
-						? h.span.attrs(sx(styles.description)).children("This reply is incomplete.")
-						: null,
+	const label = h.p.attrs(sx(ui.eyebrow)).children(speaker)
+	return h.div.attrs(sx(styles.stack, speaker === "You" && styles.panel)).children(
+		reply === undefined || reply.text.trim() === ""
+			? label
+			: h.div.attrs(sx(styles.turnFooter)).children(
+					label,
+					CopyReply(h, {
+						key: reply.id,
+						props: { value: reply.text, label: truncated ? "Copy partial reply" : "Copy reply" },
+						fallback: () => h.span.children(),
+					}),
 				),
-		)
+		h.div
+			.attrs(sx(styles.body))
+			.children(
+				content,
+				truncated
+					? h.span.attrs(sx(styles.description)).children("This reply is incomplete.")
+					: null,
+			),
+	)
 }
 
 function entry<M>(
@@ -154,13 +171,13 @@ function entry<M>(
 			return h.p.attrs(sx(ui.controlHint, ui.preserveLines)).children(textOf(event.content, "\n"))
 		case "user.message":
 			return bubble(h, "You", matchedText(h, textOf(event.content, "\n"), match))
-		case "agent.message":
-			return bubble(
-				h,
-				"Agent",
-				matchedText(h, textOf(event.content), match),
-				event.truncated === true,
-			)
+		case "agent.message": {
+			const text = textOf(event.content)
+			return bubble(h, "Agent", matchedText(h, text, match), event.truncated === true, {
+				id: event.id,
+				text,
+			})
+		}
 		case "agent.thinking":
 			return h.p.attrs(sx(ui.controlHint)).children("Thinking")
 		case "user.interrupt":
@@ -294,6 +311,7 @@ export function SessionTranscript<M>(
 		turns: turnElapsedOf(events, inspection?.hasEarlier ?? false),
 	}
 	const filesEvent = savedFiles === null ? undefined : savedFilesEvent(events, savedFiles.turn)
+	const latest = latestTranscriptMessage(events)
 	const lastIdleByTurn = new Map<number, number>()
 	for (const event of events) {
 		if (event.type === "session.status_idle") {
@@ -358,7 +376,16 @@ export function SessionTranscript<M>(
 				),
 			]
 		}
-		return row === null && files === null ? [] : [h.li.key(String(event.seq)).children(row, files)]
+		if (row === null && files === null) {
+			return []
+		}
+		const item = h.li.key(String(event.seq))
+		return [
+			(event === latest
+				? item.ref(LatestTranscriptMessage).attrs({ tabindex: "-1", ...sx(styles.latest) })
+				: item
+			).children(row, files),
+		]
 	})
 	const draft =
 		preview === null

@@ -22,7 +22,9 @@ export const Receipt = Schema.Struct({
 	submitted: Draft,
 })
 export const Conflict = Schema.Struct({ label: Schema.String, value: Schema.NullOr(Schema.String) })
-export const Recovery = Schema.NullOr(Schema.Literals(["signed-out", "changed-scope"]))
+export const Recovery = Schema.NullOr(
+	Schema.Literals(["signed-out", "ready-to-retry", "changed-scope"]),
+)
 export const Message = UiSchema.TaggedEnum({
 	ChangeText: { field: Text, value: Schema.String },
 	SetTrigger: { trigger: TriggerMode },
@@ -46,6 +48,7 @@ export const Message = UiSchema.TaggedEnum({
 	RetryEnvironment: {},
 	RetryMounts: {},
 	RetryCredentials: {},
+	Authenticated: {},
 	Submit: { confirmReview: Schema.Boolean },
 	DiscardAttempt: {},
 	Saved: { id: Schema.String },

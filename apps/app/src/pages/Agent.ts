@@ -22,18 +22,21 @@ import {
 	archiveFailureNotice,
 } from "../effect-ui/ArchiveFailure.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
-import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
+import { hrefWith, Navigate, readRouteNumber } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { harnessLabels } from "../harness-labels.ts"
 import { signInSearch } from "../return-to.ts"
-import { AgentDetailSearch, SessionHistorySearch } from "../effect-ui/routes.ts"
-import { readRouteNumber, sessionListSearch } from "../page-search.ts"
+import { DashboardRoute, SessionHistorySearch } from "../effect-ui/routes.ts"
+import { sessionListSearch } from "../page-search.ts"
 import { agentSessionsPath } from "../session-navigation.ts"
 import { ModeControl } from "./AgentSourceControls.ts"
 import { AgentVersionHistory } from "./AgentVersionHistory.ts"
 
 const AgentEditor = Component.lazy("AgentEditor", () =>
 	import("./AgentForm.ts").then(({ AgentForm }) => AgentForm),
+)
+const SignIn = Component.lazy("AgentEditSignIn", () =>
+	import("./SignIn.ts").then(({ SignIn }) => SignIn),
 )
 const ConnectionEditor = Component.lazy("AgentConnectionEditor", () =>
 	import("./AgentConnectionEditor.ts").then(({ AgentConnectionEditor }) => AgentConnectionEditor),
@@ -52,6 +55,7 @@ const YamlRevision = Schema.Struct({ id: Schema.String, version: Schema.Finite }
 type YamlRevision = typeof YamlRevision.Type
 const ArchiveReview = Schema.Struct({ ...YamlRevision.fields, name: Schema.String })
 const ArchiveTrigger = Html.ref("Agent.archiveTrigger", "button")
+const EditorRegion = Html.ref("Agent.editor", "div")
 const archiveConfirmationId = "agent-archive-confirmation"
 const codeExamplesId = "agent-code-examples"
 
@@ -61,8 +65,9 @@ const sameRevision = (left: YamlRevision | null | undefined, right: YamlRevision
 const Message = UiSchema.TaggedEnum({
 	Link: { href: Schema.String },
 	Retry: {},
-	QueryChanged: { signedOut: Schema.Boolean },
+	QueryChanged: { status: Schema.Literals(["waiting", "signed-out", "failed", "ready"]) },
 	Edit: {},
+	Authenticated: {},
 	CancelEdit: {},
 	SavedEdit: {},
 	ToggleExamples: {},
@@ -86,6 +91,9 @@ const Message = UiSchema.TaggedEnum({
 	FailedArchive: { error: ArchiveFailure, stale: Schema.Boolean },
 	CheckArchive: {},
 	CheckedArchive: { archived: Schema.Boolean, signedOut: Schema.Boolean },
+})
+const Events = UiSchema.TaggedEnum({
+	ChangedEdit: { pending: Schema.Boolean, refresh: Schema.optionalKey(Schema.Boolean) },
 })
 type Message = typeof Message.Type
 type Agent = typeof Agent.Type
@@ -195,6 +203,7 @@ const agentPath = ({ id, version, sessions, connection }: typeof AgentProps.Type
 		: agentSessionsPath(id, version, sessionListSearch(sessions))
 const model = Schema.Struct({
 	editing: Schema.Boolean,
+	editAccess: Schema.NullOr(Schema.Literals(["sign-in", "checking", "retry"])),
 	examples: Schema.Boolean,
 	history: Schema.Boolean,
 	showYaml: Schema.Boolean,
@@ -216,18 +225,30 @@ const deferred = (result: { readonly _tag: string }, h: Html.H<Message>, label: 
 			result._tag === "Failure" ? "Could not load this section. Reload to try again." : label,
 		)
 
-const AgentPage = Html.component({
+const AgentDetail = Html.component({
 	name: "AgentDetail",
 	props: AgentProps,
 	model,
 	message: Message,
+	events: Events,
 	restore: false,
 	queries: {
 		agent: {
 			query: GetAgent,
 			args: ({ props }) => agentKey(props),
-			onChange: (result) =>
-				Message.QueryChanged({ signedOut: errorOf(result)?.signedOut === true }),
+			onChange: (result) => {
+				const error = errorOf(result)
+				const status = result.waiting
+					? "waiting"
+					: error?.signedOut === true
+						? "signed-out"
+						: error !== undefined
+							? "failed"
+							: valueOf(result) !== undefined
+								? "ready"
+								: "waiting"
+				return Message.QueryChanged({ status })
+			},
 		},
 	},
 })
@@ -244,6 +265,7 @@ const AgentPage = Html.component({
 		},
 		init: ({ props }) => ({
 			editing: props.connection !== undefined && props.version === undefined,
+			editAccess: null,
 			examples: false,
 			history: false,
 			showYaml: false,
@@ -259,15 +281,29 @@ const AgentPage = Html.component({
 		}),
 		update: {
 			Link: ($, { href }) => $.run(Navigate.make({ href })),
-			Retry: ($) => $.run(RefreshAgent.make(agentKey($.props))),
-			QueryChanged: ($, { signedOut }) => {
-				if (signedOut && $.model.receipt === null) {
+			Retry: ($) =>
+				$.evolve({
+					editAccess: $.model.editAccess === "retry" ? "checking" : $.model.editAccess,
+				}).run(RefreshAgent.make(agentKey($.props))),
+			QueryChanged: ($, { status }) => {
+				if (status === "signed-out" && $.model.receipt === null) {
+					if ($.model.editing) {
+						return $.evolve({ editAccess: "sign-in" })
+					}
 					return $.run(
 						Navigate.make({
 							href: hrefWith("/sign-in", signInSearch(agentPath($.props))),
 							replace: true,
 						}),
 					)
+				}
+				if ($.model.editAccess === "checking" && status === "ready") {
+					return $.evolve({ editAccess: null }).run(
+						HtmlCommand.focus(EditorRegion, () => Component.noop),
+					)
+				}
+				if ($.model.editAccess === "checking" && status === "failed") {
+					return $.evolve({ editAccess: "retry" })
 				}
 				const agent = valueOf($.queries.agent)
 				return !$.model.showYaml ||
@@ -281,15 +317,27 @@ const AgentPage = Html.component({
 				const agent = valueOf($.queries.agent)
 				return $.props.version !== undefined || agent === undefined || agent.archived_at !== null
 					? $.model
-					: $.evolve({ editing: true, archiveError: null, archiveReview: null })
+					: $.evolve({ editing: true, archiveError: null, archiveReview: null }).emit(
+							Events.ChangedEdit({ pending: true }),
+						)
 			},
-			CancelEdit: ($) =>
-				$.props.connection === undefined
-					? $.evolve({ editing: false })
-					: $.run(Navigate.make({ href: agentPath(agentKey($.props)), replace: true })),
+			Authenticated: ($) =>
+				$.evolve({ editAccess: "checking" })
+					.emit(Events.ChangedEdit({ pending: true, refresh: true }))
+					.run(RefreshAgent.make(agentKey($.props))),
+			CancelEdit: ($) => {
+				const cancelled = $.evolve({ editing: false, editAccess: null }).emit(
+					Events.ChangedEdit({ pending: false }),
+				)
+				return $.props.connection === undefined
+					? cancelled
+					: cancelled.run(Navigate.make({ href: agentPath(agentKey($.props)), replace: true }))
+			},
 			SavedEdit: ($) => {
 				const key = agentKey($.props)
-				const saved = $.evolve({ editing: false }).run(RefreshAgent.make(key))
+				const saved = $.evolve({ editing: false, editAccess: null })
+					.emit(Events.ChangedEdit({ pending: false }))
+					.run(RefreshAgent.make(key))
 				return $.props.connection === undefined
 					? saved
 					: saved.run(Navigate.make({ href: agentPath(key), replace: true }))
@@ -409,11 +457,11 @@ const AgentPage = Html.component({
 			}
 			const readOnly = h.props.version !== undefined
 			const active = agent.archived_at === null
-			const { receipt, archiving, archiveError } = state
+			const { receipt, archiving, archiveError, editAccess } = state
 			const { sessions } = h.props
 			const historySearch = sessions === undefined ? undefined : sessionListSearch(sessions)
 			const showingSessions = historySearch !== undefined
-			const editing = state.editing && active && !readOnly && !showingSessions
+			const editing = state.editing && !readOnly && !showingSessions
 			const archiveReview =
 				active && !readOnly && !showingSessions && !editing ? state.archiveReview : null
 			const Editor = h.props.connection === undefined ? AgentEditor : ConnectionEditor
@@ -545,18 +593,53 @@ const AgentPage = Html.component({
 							cancel: Message.CancelArchive(),
 						}),
 				editing
-					? Editor(h, {
-							props: {
-								current: agent,
-								...(h.props.connection === undefined ? {} : { connection: h.props.connection }),
-							},
-							onEmit: {
-								Saved: () => Message.SavedEdit(),
-								Cancelled: () => Message.CancelEdit(),
-								ChangedCreate: () => undefined,
-							},
-							fallback: (result) => deferred(result, h, "Loading editor…"),
-						})
+					? [
+							editAccess === "sign-in"
+								? SignIn(h, {
+										props: {
+											embedded: true,
+											idPrefix: "agent-edit-sign-in",
+											description: "Your Agent draft is still here. Sign in to continue.",
+										},
+										onEmit: () => Message.Authenticated(),
+										fallback: (result) => deferred(result, h, "Loading sign-in…"),
+									})
+								: editAccess === "checking"
+									? h.p.attr("role", "status").children("Checking the latest Agent…")
+									: editAccess === "retry"
+										? Callout(h, "error", [
+												"Could not check the latest Agent. Your draft is still here. ",
+												Button(h, { size: "sm", variant: "outline" })
+													.on("click", Message.Retry())
+													.children("Try again"),
+											])
+										: null,
+							h.div
+								.ref(EditorRegion)
+								.attrs({
+									role: "region",
+									"aria-label": "Agent editor",
+									tabindex: "-1",
+									hidden: editAccess === null ? undefined : "",
+									inert: editAccess === null ? undefined : "",
+								})
+								.children(
+									Editor(h, {
+										props: {
+											current: agent,
+											...(h.props.connection === undefined
+												? {}
+												: { connection: h.props.connection }),
+										},
+										onEmit: {
+											Saved: () => Message.SavedEdit(),
+											Cancelled: () => Message.CancelEdit(),
+											ChangedCreate: () => undefined,
+										},
+										fallback: (result) => deferred(result, h, "Loading editor…"),
+									}),
+								),
+						]
 					: historySearch === undefined
 						? configuration(h, agent, state, readOnly)
 						: AgentSessions(h, {
@@ -583,6 +666,42 @@ const AgentPage = Html.component({
 			CheckArchive.layer,
 		]),
 	)
+
+export const AgentPage = Html.component({
+	name: "AgentPage",
+	props: DashboardRoute.cases.AgentDetail,
+	model: Schema.Null,
+	message: Events,
+	events: Events,
+	restore: false,
+}).make({
+	init: () => null,
+	update: ($, event) => $.emit(event),
+	view: (h) => {
+		const {
+			params: { id },
+			search,
+		} = h.props
+		const { version: rawVersion, view, connection, ...sessions } = search
+		const version = readRouteNumber(rawVersion)
+		if (
+			rawVersion !== undefined &&
+			(version === undefined || !Number.isSafeInteger(version) || version < 1)
+		) {
+			return Callout(h, "error", ["Agent version must be a positive integer."])
+		}
+		return AgentDetail(h, {
+			key: JSON.stringify([id, version, connection]),
+			props: {
+				id,
+				...(version === undefined ? {} : { version }),
+				...(view === "sessions" ? { sessions } : {}),
+				...(connection === undefined ? {} : { connection }),
+			},
+			onEmit: (event) => event,
+		})
+	},
+})
 
 function configuration(
 	h: Html.H<Message>,
@@ -788,36 +907,3 @@ function policySummary(agent: Agent, server: string) {
 		? `All tools · ${fallback}`
 		: `All tools unless excluded · ${fallback} · ${configs.length} tool rule${configs.length === 1 ? "" : "s"}`
 }
-
-export const AgentDetailRoute = Html.component({
-	name: "AgentDetailRoute",
-	props: Schema.Struct({ id: Schema.String, search: AgentDetailSearch }),
-	model: Schema.Null,
-	message: Schema.Never,
-	restore: false,
-}).make({
-	init: () => null,
-	update: {},
-	view: (h) => {
-		const {
-			id,
-			search: { version: rawVersion, view, connection, ...sessions },
-		} = h.props
-		const version = readRouteNumber(rawVersion)
-		if (
-			rawVersion !== undefined &&
-			(version === undefined || !Number.isSafeInteger(version) || version < 1)
-		) {
-			return Callout(h, "error", ["Agent version must be a positive integer."])
-		}
-		return AgentPage(h, {
-			key: JSON.stringify([id, version, connection]),
-			props: {
-				id,
-				...(version === undefined ? {} : { version }),
-				...(view === "sessions" ? { sessions } : {}),
-				...(connection === undefined ? {} : { connection }),
-			},
-		})
-	},
-})

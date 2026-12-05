@@ -4,11 +4,15 @@ import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, Subscription, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema, Stream } from "effect"
 import { errorMessage, isSignedOut, newIdempotencyKey } from "../api.ts"
 import { SavedFilesChanged } from "../effect-ui/Collection.ts"
+
+const SignIn = Component.lazy("FileUploadSignIn", () =>
+	import("./SignIn.ts").then(({ SignIn }) => SignIn),
+)
 
 const styles = stylex.create({
 	stack: { display: "flex", flexDirection: "column", gap: space.md },
@@ -70,11 +74,13 @@ const idle = {
 	multipleDropped: false,
 }
 const chooseHelp = `Drag a file here. Up to ${MAX_FILE_BYTES / 1024 / 1024} MiB.`
+const RetryUpload = Html.ref("WorkspaceFileUpload.retry", "button")
 const Message = UiSchema.TaggedEnum({
 	Picked: { file: FileRef },
 	Dragging: { over: Schema.Boolean },
 	MultipleDropped: {},
 	Retry: {},
+	Authenticated: {},
 	Cancel: {},
 	Uploaded: { key: Schema.String, id: Schema.String },
 	Failed: { key: Schema.String, error: UploadError },
@@ -83,6 +89,16 @@ const UploadEvents = UiSchema.TaggedEnum({
 	Uploaded: { id: Schema.String },
 	Blocked: { blocked: Schema.Boolean },
 })
+
+class RefreshSavedFiles extends Command.Service<RefreshSavedFiles>()(
+	"dashboard/Upload/RefreshSavedFiles",
+	{
+		args: {},
+		invalidates: () => [SavedFilesChanged],
+	},
+) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
 
 // A File is needed to retry the same upload. It stays outside the serializable
 // model and is released on completion, cancellation, or component exit.
@@ -120,7 +136,7 @@ class Upload extends Command.Service<Upload>()("dashboard/UploadWorkspaceFile", 
 
 export const WorkspaceFileUpload = Html.component({
 	name: "WorkspaceFileUpload",
-	props: Schema.Literals(["attachment", "upload"]),
+	props: Schema.Literals(["attachment", "upload", "library"]),
 	model: Schema.Struct({
 		attempt: Schema.NullOr(Attempt),
 		pending: Schema.Boolean,
@@ -167,11 +183,20 @@ export const WorkspaceFileUpload = Html.component({
 			Dragging: ($, { over }) => $.evolve({ dragging: over && !$.model.pending }),
 			MultipleDropped: ($) => $.evolve({ dragging: false, multipleDropped: true }),
 			Retry: ($) =>
-				$.model.pending || $.model.attempt === null
+				$.model.pending ||
+				$.model.attempt === null ||
+				($.props === "library" && $.model.error?.signedOut === true)
 					? $.model
 					: $.evolve({ pending: true, error: null, multipleDropped: false }).run(
 							Upload.make({ attempt: $.model.attempt }),
 						),
+			Authenticated: ($) =>
+				$.model.error?.signedOut === true
+					? $.evolve({ error: null }).run(
+							RefreshSavedFiles.make({}),
+							HtmlCommand.focus(RetryUpload, () => Component.noop),
+						)
+					: $.model,
 			Cancel: ($) =>
 				$.evolve(idle)
 					.run(Command.interrupt(Upload))
@@ -182,7 +207,25 @@ export const WorkspaceFileUpload = Html.component({
 				$.model.attempt?.key === key ? $.evolve({ pending: false, error }) : $.model,
 		},
 		view: (h, { attempt, pending, error, dragging, multipleDropped }) => {
-			const action = h.props === "upload" ? "upload" : "attachment"
+			if (h.props === "library" && error?.signedOut === true) {
+				return h.div.attrs(sx(styles.stack)).children(
+					SignIn(h, {
+						props: {
+							embedded: true,
+							idPrefix: "file-upload-sign-in",
+							description: "Your file is still selected. Sign in to retry the upload.",
+						},
+						onEmit: () => Message.Authenticated(),
+						fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
+					}),
+					h.div.children(
+						Button(h, { size: "sm", variant: "ghost" })
+							.on("click", Message.Cancel())
+							.children("Cancel upload"),
+					),
+				)
+			}
+			const action = h.props === "attachment" ? "attachment" : "upload"
 			return h.div
 				.attrs(
 					sx(
@@ -207,7 +250,7 @@ export const WorkspaceFileUpload = Html.component({
 						{
 							id: "workspace-upload",
 							...(pending ? { style: styles.hidden } : {}),
-							...(h.props === "upload"
+							...(action === "upload"
 								? { label: "Upload a file", description: chooseHelp }
 								: {
 										label: "Attach a file",
@@ -238,6 +281,7 @@ export const WorkspaceFileUpload = Html.component({
 									pending
 										? null
 										: Button(h, { size: "sm" })
+												.ref(RetryUpload)
 												.on("click", Message.Retry())
 												.children(`Retry ${action}`),
 									Button(h, { size: "sm", variant: "ghost" })
@@ -267,7 +311,7 @@ export const WorkspaceFileUpload = Html.component({
 				)
 		},
 	})
-	.pipe(Component.provide(Upload.layer))
+	.pipe(Component.provide([Upload.layer, RefreshSavedFiles.layer]))
 
 export const WorkspaceSavedFiles = Component.lazy("WorkspaceSavedFiles", () =>
 	import("./WorkspaceSavedFiles.ts").then(({ WorkspaceSavedFiles }) => WorkspaceSavedFiles),

@@ -1,4 +1,4 @@
-import * as Cloudflare from "@alchemy.run/cloudflare"
+import * as Workers from "@alchemy.run/cloudflare/Workers"
 import type { ModelUsage } from "@checkfu/domain/Session/SessionTypes"
 import { DEFAULT_AGENT_HARNESS, isAgentHarness } from "@checkfu/sdk/AgentInput"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
@@ -168,10 +168,8 @@ export const makeTurnExecutor = (
 export const TurnExecutorLive = Layer.effect(
 	TurnExecutor,
 	Effect.gen(function* () {
-		const pi = yield* Cloudflare.Workers.bindWorker(SessionHostWorker)
-		const alternate = yield* Cloudflare.Workers.bindWorker(
-			Cloudflare.Worker.ref(AlternateHarnessWorker),
-		)
+		const pi = yield* Workers.bindWorker(SessionHostWorker)
+		const alternate = yield* Workers.bindWorker(Workers.Worker.ref(AlternateHarnessWorker))
 		return makeTurnExecutor(pi, alternate)
 	}),
 )

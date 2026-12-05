@@ -594,6 +594,9 @@ it("creates an Automation with the selected namesake Agent revision and Environm
 		if (path === "/auth/session") {
 			return scopeFixture
 		}
+		if (path === "/auth/sign-in") {
+			return { status: 204, body: null }
+		}
 		if (method === "POST") {
 			return { status: 202, body: { id: automation.id, pending: true } }
 		}
@@ -677,22 +680,26 @@ it("creates an Automation with the selected namesake Agent revision and Environm
 		await waitFor(() => expect(screen.getByText("Runs use agent v12.")).toBeTruthy())
 		await waitFor(() => expect(button(page.container, "Create automation").disabled).toBe(false))
 		await submit(page.container.querySelector("form"))
+		await page.findByText("Your change was accepted. Sign in to check it.")
 		expect(sent.filter(({ method }) => method === "POST").map(({ body }) => body)).toEqual([
 			expect.objectContaining({
 				agent: { type: "agent", id: "agent_peer", version: 12 },
 				environment_id: "env_peer",
 			}),
 		])
-		await page.findByText(`Change accepted for ${automation.id}. It is not visible yet.`)
 		expect(page.queryByRole("link", { name: "Open resource" })).toBeNull()
 		unavailable = 409
-		await click(button(page.container, "Check change"))
+		const signIn = await page.findByLabelText<HTMLInputElement>("API key")
+		await type(signIn, "fixture-key")
+		await submit(signIn.form)
 		await page.findByText(/Check Automations and their runs on the original deployment/)
 		expect(page.location().url).toBe("/automations/new")
 		unavailable = 200
 		await click(button(page.container, "Check change"))
 		await waitFor(() => expect(page.location().url).toBe(`/automations/${automation.id}`))
-		expect(sent.filter(({ method }) => method === "POST")).toHaveLength(1)
+		expect(
+			sent.filter(({ method, path }) => method === "POST" && path === "/v1/automations"),
+		).toHaveLength(1)
 		expect(
 			sent
 				.filter(({ method, path }) => method === "GET" && path === endpoint)

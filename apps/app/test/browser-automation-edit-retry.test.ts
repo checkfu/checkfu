@@ -9,6 +9,23 @@ import { withDashboard } from "./helpers/Dashboard.ts"
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
+const enterRecoveryKey = async (
+	{ evaluate, send }: Parameters<typeof enterDashboardKey>[0],
+	key: string,
+) => {
+	await until(
+		() =>
+			evaluate<boolean>(`(() => {
+				const field = document.querySelector('#automation-recovery-key')
+				if (!field || document.activeElement !== field) return false
+				field.select()
+				return true
+			})()`),
+		"the focused API key in the Automation editor",
+	)
+	await send("Input.insertText", { text: key })
+}
+
 it.skipIf(!required && !chrome)(
 	"recovers a saved automation edit through sign-in and still asks before overwriting a conflicting edit",
 	{ timeout: 60_000, tags: ["acceptance", "browser-automation-edit-retry"] },
@@ -49,6 +66,9 @@ it.skipIf(!required && !chrome)(
 						)
 						const writes: Array<number> = []
 						let creates = 0
+						let rejectNextReceipt = false
+						let requireReceiptSignIn = false
+						let rejectedReceiptReads = 0
 						const releaseFirstSave = Promise.withResolvers<void>()
 						const dashboardFetch: typeof fetch = async (input, init) => {
 							const request = new Request(input, init)
@@ -56,9 +76,27 @@ it.skipIf(!required && !chrome)(
 							if (request.method === "POST" && path === "/v1/automations") {
 								creates += 1
 							}
+							if (
+								requireReceiptSignIn &&
+								request.method === "GET" &&
+								path === `/v1/automations/${automation.id}`
+							) {
+								rejectedReceiptReads += 1
+								return new Response(null, { status: 401 })
+							}
 							const response = await apiFetch(request)
 							if (request.method === "POST" && path === `/v1/automations/${automation.id}`) {
 								writes.push(response.status)
+								if (rejectNextReceipt && response.ok) {
+									rejectNextReceipt = false
+									requireReceiptSignIn = true
+									const { id, type, revision } = (await response.json()) as {
+										id: string
+										type: string
+										revision: number
+									}
+									return Response.json({ id, type, revision, pending: true }, { status: 202 })
+								}
 								if (writes.length === 1 && response.ok) {
 									await releaseFirstSave.promise
 									await response.body?.cancel()
@@ -122,18 +160,15 @@ it.skipIf(!required && !chrome)(
 									).toBe(204)
 								}
 								const renewSignIn = async (draft: string, before: number) => {
-									await contains("Your changes are still here.")
+									await contains("Your edits are still here.")
 									expect(await evaluate("location.pathname")).toBe("/automations/" + automation.id)
 									expect(await evaluate(`${name}?.value`)).toBe(draft)
-									const path = await evaluate<string>(
-										`document.querySelector('main a[href="/sign-in"][target="_blank"]').getAttribute("href")`,
-									)
-									const signIn = await browser.openTab(origin + path)
-									await signIn.send("Page.bringToFront")
-									await enterDashboardKey(signIn, TEST_API_KEY)
-									await signIn.evaluate<void>(
-										`document.querySelector('button[type="submit"]').click()`,
-									)
+									await enterRecoveryKey(browser, "rejected-dashboard-test-key")
+									await click("Sign in")
+									await contains("That key was not accepted.")
+									expect(writes).toHaveLength(before)
+									await enterRecoveryKey(browser, TEST_API_KEY)
+									await click("Sign in")
 									await until(
 										async () =>
 											(await evaluate<number>(
@@ -141,7 +176,11 @@ it.skipIf(!required && !chrome)(
 											)) === 204,
 										"renewed access in the Automation editor",
 									)
-									await send("Page.bringToFront")
+									await until(
+										() => evaluate<boolean>('document.activeElement?.textContent === "Retry save"'),
+										"focus on Retry save after sign-in",
+									)
+									expect(await evaluate("location.pathname")).toBe("/automations/" + automation.id)
 									expect(writes).toHaveLength(before)
 									expect(await evaluate(`${name}?.value`)).toBe(draft)
 									await click("Retry save")
@@ -260,7 +299,7 @@ it.skipIf(!required && !chrome)(
 								await rename("Unsaved reading review")
 								await signOut()
 								await click("Save")
-								await contains("Your changes are still here.")
+								await contains("Your edits are still here.")
 								await click("Close editor")
 								await until(
 									() => evaluate<boolean>(`!(${name})`),
@@ -268,6 +307,27 @@ it.skipIf(!required && !chrome)(
 								)
 								expect(writes).toHaveLength(beforeConfirmation + 1)
 								expect(await owner.automations.retrieve(automation.id)).toEqual(saved)
+
+								await send("Page.navigate", { url: `${origin}/automations/${automation.id}` })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await click("Edit")
+								const accepted = "Monthly reading review"
+								await rename(accepted)
+								const beforeAcceptedSave = writes.length
+								rejectNextReceipt = true
+								await click("Save")
+								await contains("Your change was accepted. Sign in to check it.")
+								expect(rejectedReceiptReads).toBeGreaterThan(0)
+								const acceptedSave = await owner.automations.retrieve(automation.id)
+								expect(acceptedSave).toMatchObject({ name: accepted, revision: saved.revision + 1 })
+								expect(writes).toHaveLength(beforeAcceptedSave + 1)
+								requireReceiptSignIn = false
+								await enterRecoveryKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await savedTitle(accepted)
+								expect(await owner.automations.retrieve(automation.id)).toEqual(acceptedSave)
+								expect(writes).toHaveLength(beforeAcceptedSave + 1)
 							}),
 						)
 					} finally {
@@ -360,7 +420,7 @@ it.skipIf(!required && !chrome).for([
 									until(
 										() =>
 											evaluate<boolean>(`Array.from(document.querySelectorAll("button")).some(button => {
-											if (button.matches(":disabled") || button.textContent.trim() !== ${JSON.stringify(label)}) return false
+											if (button.matches(":disabled") || button.getClientRects().length === 0 || button.textContent.trim() !== ${JSON.stringify(label)}) return false
 											button.click()
 											return true
 										})`),
@@ -390,8 +450,21 @@ it.skipIf(!required && !chrome).for([
 								if (scheduled) {
 									await click("On a schedule")
 									await fill("Schedule", "0 9 * * 1-5")
+									expect(
+										await evaluate<number>(
+											'fetch("/auth/sign-out",{method:"POST"}).then(reply => reply.status)',
+										),
+									).toBe(204)
+									await click("Create automation")
+									await enterRecoveryKey(browser, TEST_API_KEY)
+									await click("Sign in")
+									expect(await evaluate("location.pathname")).toBe("/automations/new")
+									expect(await evaluate(`${field("Message")}?.value`)).toBe(message)
+									expect(writes).toEqual([])
+									await click("Retry creation")
+								} else {
+									await click("Create automation")
 								}
-								await click("Create automation")
 								await until(
 									() =>
 										evaluate<boolean>(
@@ -417,12 +490,12 @@ it.skipIf(!required && !chrome).for([
 									schedule: scheduled ? { type: "cron", expression: "0 9 * * 1-5" } : null,
 								})
 								await click("Create automation")
-								const signInPath = await until(
+								await until(
 									() =>
-										evaluate<string | null>(
-											`document.querySelector('main a[href="/sign-in"][target="_blank"]')?.getAttribute("href") ?? null`,
+										evaluate<boolean>(
+											`document.querySelector('#automation-recovery-key') === document.activeElement`,
 										),
-									"the sign-in link for the original draft",
+									"the focused sign-in field on the original draft",
 								)
 								expect(await evaluate("location.pathname")).toBe("/automations/new")
 								expect(await evaluate(`${field("Message")}?.value`)).toBe(message)
@@ -438,12 +511,8 @@ it.skipIf(!required && !chrome).for([
 									}),
 								)
 								expect(changed.version).toBeGreaterThan(agent.version)
-								const signIn = await browser.openTab(origin + signInPath)
-								await signIn.send("Page.bringToFront")
-								await enterDashboardKey(signIn, TEST_API_KEY)
-								await signIn.evaluate<void>(
-									`document.querySelector('button[type="submit"]').click()`,
-								)
+								await enterRecoveryKey(browser, TEST_API_KEY)
+								await click("Sign in")
 								await until(
 									async () =>
 										(await evaluate<number>(
@@ -451,7 +520,6 @@ it.skipIf(!required && !chrome).for([
 										)) === 204,
 									"renewed access in the original tab",
 								)
-								await send("Page.bringToFront")
 								expect(writes).toEqual([writes[0], writes[0]])
 								expect(await evaluate("location.pathname")).toBe("/automations/new")
 								expect(

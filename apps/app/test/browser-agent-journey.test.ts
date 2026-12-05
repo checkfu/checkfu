@@ -2081,7 +2081,7 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
-	"keeps the first session draft while creating its agent and environment through renewed sign-in",
+	"starts from the empty Sessions page and opens the first accepted Session through renewed sign-in",
 	{ timeout: 90_000, tags: ["acceptance", "browser-first-session", "browser-session-spend-limit"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to run the first session journey.")
@@ -2102,6 +2102,11 @@ it.skipIf(!required && !chrome)(
 					let environmentId: string | undefined
 					let environmentWrites = 0
 					let expiredEnvironmentRead = false
+					let sessionId: string | undefined
+					let sessionWrites = 0
+					const sessionReads: Array<string> = []
+					const expireSessionRead = Promise.withResolvers<void>()
+					const resumeSessionRead = Promise.withResolvers<void>()
 					const dashboardFetch: typeof fetch = async (input, init) => {
 						const request = new Request(input, init)
 						const path = new URL(request.url).pathname
@@ -2139,6 +2144,31 @@ it.skipIf(!required && !chrome)(
 								{ error: { type: "authentication_error", message: "Sign in again." } },
 								{ status: 401 },
 							)
+						}
+						if (request.method === "POST" && path === "/v1/sessions") {
+							sessionWrites++
+							const real = await apiFetch(request)
+							expect(real.ok).toBe(true)
+							const { id } = (await real.json()) as { id: string }
+							sessionId = id
+							return Response.json({ type: "session", id, pending: true }, { status: 202 })
+						}
+						if (
+							request.method === "GET" &&
+							sessionId !== undefined &&
+							path === `/v1/sessions/${sessionId}`
+						) {
+							sessionReads.push(path)
+							if (sessionReads.length === 1) {
+								await expireSessionRead.promise
+								return Response.json(
+									{ error: { type: "authentication_error", message: "Sign in again." } },
+									{ status: 401 },
+								)
+							}
+							if (sessionReads.length === 2) {
+								await resumeSessionRead.promise
+							}
 						}
 						if (request.method !== "POST" || !path.endsWith("/usage/limit")) {
 							return apiFetch(request)
@@ -2210,9 +2240,21 @@ it.skipIf(!required && !chrome)(
 											`),
 										"the named session and its saved assistant reply",
 									)
-								await send("Page.navigate", { url: origin + "/sessions/new" })
+								await send("Page.navigate", { url: origin + "/" })
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+											const first = document.querySelector('[aria-label="Start a session"]');
+											const links = [...document.querySelectorAll('main a[href="/sessions/new"]')];
+											if (location.pathname !== "/sessions" || links.length !== 1 ||
+												!first?.contains(links[0]) || document.querySelector('form[aria-label="Sessions"]')) return false;
+											links[0].click();
+											return true;
+										})()`),
+									"the empty Sessions page and its single New session action",
+								)
 								const documentStart = await evaluate<number>("performance.timeOrigin")
 								await fill("session-title", title)
 								await fill("session-task", prompt)
@@ -2284,7 +2326,53 @@ it.skipIf(!required && !chrome)(
 								expect((await owner.sessions.list()).data).toEqual([])
 								await fill("session-start-spend-limit", ".05")
 								await click("Start session")
+								try {
+									await until(
+										() => sessionReads.length === 1,
+										"the first read of the accepted Session",
+									)
+									expect(
+										await evaluate<number>(
+											`fetch("/auth/sign-out", { method: "POST" }).then(result => result.status)`,
+										),
+									).toBe(204)
+								} finally {
+									expireSessionRead.resolve()
+								}
+								try {
+									await until(
+										() =>
+											evaluate<boolean>(`location.pathname === "/sessions/new" &&
+											document.activeElement?.id === "session-receipt-sign-in-key" &&
+											document.querySelector("main")?.innerText.includes("Your Session was accepted.")`),
+										"inline sign-in for the accepted Session with focus on its API key",
+									)
+									expect(sessionWrites).toBe(1)
+									await fill("session-receipt-sign-in-key", "fixture-rejected-key")
+									await click("Sign in")
+									await until(
+										() =>
+											evaluate<boolean>(`document.activeElement?.id === "session-receipt-sign-in-key" &&
+											document.querySelector("main")?.innerText.includes("That key was not accepted.")`),
+										"the rejected key keeps focus on the accepted Session's sign-in form",
+									)
+									expect(sessionReads).toHaveLength(1)
+									expect(sessionWrites).toBe(1)
+									await fill("session-receipt-sign-in-key", TEST_API_KEY)
+									await click("Sign in")
+									await until(
+										() => sessionReads.length === 2,
+										"the automatic read of the accepted Session",
+									)
+									expect(await evaluate<string>("location.pathname")).toBe("/sessions/new")
+									expect(await evaluate<number>("performance.timeOrigin")).toBe(documentStart)
+									expect(sessionWrites).toBe(1)
+								} finally {
+									resumeSessionRead.resolve()
+								}
 								await seeSession()
+								expect(await evaluate<string>("location.pathname")).toBe("/sessions/" + sessionId)
+								expect(await evaluate<number>("performance.timeOrigin")).toBe(documentStart)
 								await until(
 									() =>
 										evaluate<boolean>(
@@ -2298,6 +2386,7 @@ it.skipIf(!required && !chrome)(
 								expect(started.environment_id).toBe(environmentId)
 								expect(agentWrites).toEqual([agentWrites[0], agentWrites[0], agentWrites[0]])
 								expect(environmentWrites).toBe(1)
+								expect(sessionWrites).toBe(1)
 								expect((await owner.agents.list()).data.map(({ id }) => id)).toEqual([
 									savedAgent.id,
 								])

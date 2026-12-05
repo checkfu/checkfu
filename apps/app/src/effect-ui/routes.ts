@@ -147,3 +147,16 @@ export const DashboardRoute = Route.union({
 	NotFound: Route.make("/*"),
 })
 export type DashboardRoute = typeof DashboardRoute.Type
+
+export const coreRouteDefinitions = () => {
+	const { Home: _home, SignIn: _signIn, NotFound: _notFound, ...core } = DashboardRoute.routes
+	return core
+}
+export type CoreRouteTag = keyof ReturnType<typeof coreRouteDefinitions>
+export type CoreRoute = Extract<DashboardRoute, { readonly _tag: CoreRouteTag }>
+
+export const isCoreRoute = (route: { readonly _tag: string }): route is CoreRoute =>
+	route._tag !== "Home" &&
+	route._tag !== "SignIn" &&
+	route._tag !== "NotFound" &&
+	route._tag in DashboardRoute.routes

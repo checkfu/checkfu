@@ -30,6 +30,7 @@ const suite = {
 	browserSessionToolIssues: "apps/app/test/browser-session-tool-issues.test.ts",
 	browserSessionToolPause: "apps/app/test/browser-session-tool-pause.test.ts",
 	browserSessionArchive: "apps/app/test/browser-session-archive.test.ts",
+	browserEnvironmentCreate: "apps/app/test/browser-environment-create.test.ts",
 	browserEnvironmentArchive: "apps/app/test/browser-environment-archive.test.ts",
 	browserResourceNameSearch: "apps/app/test/browser-resource-name-search.test.ts",
 	browserWorkspaceNamePicker: "apps/app/test/browser-workspace-name-picker.test.ts",
@@ -1807,7 +1808,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Upload a File, recover a lost reply through sign-in, then preview it and attach it to a Session",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome drops one File through the production dashboard and HTTP handlers. A multi-file drop uploads nothing, and dropping another File during the upload leaves the original in progress. At phone width, the long filename is announced while the reply is held, and Cancel fits before and after the lost reply. The next retry receives an expired-session refusal. After signing in separately, the original document replays the same key only when asked. The saved filename, source, and size fit at phone width. Independent SDK reads confirm one File with the original bytes and a Session mounting that exact identity.",
+			"Chrome drops one File through the production dashboard and HTTP handlers. A multi-file drop uploads nothing, and dropping another File during the upload leaves the original in progress. At phone width, the long filename is announced while the reply is held, and Cancel fits before and after the lost reply. An expired-session refusal opens sign-in in place. A refused key leaves the upload parked. Successful sign-in reads the list and restores keyboard focus to Retry, which uses the original key only when selected. The saved filename, source, and size fit at phone width. Independent SDK reads confirm one File with the original bytes and a Session mounting that exact identity.",
 		notApplicable: "The other surfaces use their own file-transfer entry points",
 	},
 	{
@@ -1835,10 +1836,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browserTranscript,
 		promise:
-			"Find saved user and assistant messages, keep the selected message when older history loads, and navigate to the older match",
+			"Find saved messages, retain the selection as earlier history loads, and copy the selected reply",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome, real dashboard authentication, session event cursor pagination and independent API reads of persisted messages",
+			"Chrome through dashboard authentication and event cursor pagination. Independent API reads verify that copying either highlighted reply preserves its exact stored text and line breaks.",
 		notApplicable: "Transcript search finds and highlights recorded messages in the dashboard",
 	},
 	{
@@ -1852,6 +1853,28 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "This verifies the dashboard's inline inspection of existing Session events",
 	},
 	{
+		id: "browser-transcript-latest",
+		group: "browser",
+		file: suite.browserTranscript,
+		promise:
+			"Jump from earlier Session history to the latest saved reply without submitting the draft",
+		surfaces: ["ui"],
+		boundary:
+			"In a narrow Chrome viewport with a long persisted transcript, keyboard activation focuses the latest reply above the sticky composer. The document and unfinished draft stay in place, and an independent SDK read confirms no user message was sent. After archiving, the Conversation header still focuses the same reply.",
+		notApplicable: "The dashboard controls viewport position and keyboard focus",
+	},
+	{
+		id: "browser-environment-create-signin",
+		group: "browser",
+		file: suite.browserEnvironmentCreate,
+		promise:
+			"Keep a new Environment draft through sign-in and open the single accepted Environment",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome returns to a standalone draft after sign-in expires and confirms no write was sent. After a refused create it signs in without leaving the page and confirms the original fields and keyboard focus. After an accepted create needs renewed sign-in, Chrome reads the receipt automatically and opens the saved Environment. Independent SDK reads verify its fields and one resulting resource.",
+		notApplicable: "This verifies standalone dashboard authoring and sign-in recovery",
+	},
+	{
 		id: "browser-environment-automation-handoff",
 		group: "browser",
 		file: suite.browserEnvironmentArchive,
@@ -1861,6 +1884,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"Phone-width Chrome opens an Environment's Automation draft and runs the saved Automation. Independent SDK reads verify the exact Environment and Agent on both the Automation and the Session it opens. An archived link blocks saving until the user chooses a replacement, with the task intact.",
 		notApplicable: "This journey drives the Environment page link and Automation form",
+	},
+	{
+		id: "browser-environment-edit-signin",
+		group: "browser",
+		file: suite.browserEnvironmentArchive,
+		promise:
+			"Keep an Environment draft through sign-in and review the latest revision before saving",
+		surfaces: ["ui"],
+		boundary:
+			"Phone-width Chrome returns to the editor after sign-in expires without sending a write, then receives a refused save and keeps the edited name and setup script. A held latest read blocks saving until the user reviews a concurrent update. After another expiry, sign-in reads the accepted change and an independent SDK read confirms exactly one saved revision.",
+		notApplicable: "This journey verifies the dashboard's in-place sign-in and draft recovery",
 	},
 	{
 		id: "browser-environment-archive",
@@ -1964,7 +1998,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Recover an Agent save and test after the dashboard session expires",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome loses an accepted Agent create response, signs in in the existing editor, and retries with the original key and draft. It also signs in during a later edit. An independent SDK verifies one Agent and both test Session drafts open against their exact saved revisions.",
+			"Chrome loses an accepted Agent create response, signs in in place, and retries with the original key and draft. It returns to an open Agent edit after sign-in expires. The editor stays on the latest-version check while a concurrent revision's read is held and sends no write. Chrome applies the retained changes to the newer revision and then tests it. An independent SDK verifies one Agent, the preserved concurrent edit, and one accepted update. Both test Session drafts open against their exact saved revisions.",
 		notApplicable: "The editor and dashboard sign-in are browser controls",
 	},
 	{
@@ -2175,7 +2209,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		notApplicable: "This journey drives the dashboard's empty-state setup",
 		boundary:
-			"Chrome, production dashboard and HTTP/domain handlers, with a simulated model. Chrome signs in in place after an unconfirmed Agent create and after an accepted Environment receipt, then retries the original key or checks the receipt. Independent reads verify one of each prerequisite, the saved instructions and task, and the exact Environment linked from the Session.",
+			"Chrome starts at sign-in, opens the first Session draft from the empty list, and recovers an unconfirmed Agent create and an accepted Environment receipt. After the Session create is accepted and its read needs renewed sign-in, Chrome reads that same Session in place without sending another create. Independent reads verify one of each resource, the exact saved input and reply, and the Session's Environment link.",
 	},
 	{
 		id: "browser-session-handoff-recovery",
@@ -2542,7 +2576,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Follow a live Automation result and keep its original outcome when the linked Session continues",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome rereads the same Run after a temporary error without starting another run, follows a tool pause, and recovers from a stale Run response. It reads the original task only when requested and keeps that task and reply after the Automation changes and later Session turns run. Independent events confirm the original start and completion boundaries. A second run keeps its exact failure after its follow-up succeeds.",
+			"Chrome rereads the same Run after a temporary error, follows a tool pause, and recovers from a stale Run response. It opens the original task only on request and copies the original reply after the Automation changes and after later Session turns fail and succeed. Independent events confirm the original start and completion boundaries. A second run retains its exact failed turn after its follow-up succeeds.",
 		notApplicable:
 			"The dashboard joins the durable run and the linked Session lifecycle for display",
 	},
@@ -2740,7 +2774,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: features["session-interruption"].promise,
 		surfaces: [surface],
 		boundary:
-			"Production Workerd Session and held provider stream; independent provider cancellation and HTTP history reads. Chrome also observes the preview disappear and reloads the saved follow-up.",
+			"Production Workerd Session and held provider stream; independent provider cancellation and HTTP history reads. Chrome checks that the unfinished preview has no copy action, watches it disappear and reloads the saved follow-up.",
 	})),
 	{
 		id: "opencode-session",

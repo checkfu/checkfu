@@ -4,6 +4,16 @@
 	"private": true,
 	"license": "Apache-2.0",
 	"type": "module",
+	"exports": {
+		"./core": "./src/effect-ui/CoreDashboard.ts",
+		"./routes": "./src/effect-ui/routes.ts",
+		"./navigation": "./src/effect-ui/Navigation.ts",
+		"./logo": "./src/effect-ui/Logo.ts",
+		"./api": "./src/api.ts",
+		"./return-to": "./src/return-to.ts",
+		"./session-scope": "./session-scope.ts",
+		"./styles.css": "./src/styles.css"
+	},
 	"scripts": {
 		"build": "vite build",
 		"typecheck": "effect-tsgo tsc --noEmit",

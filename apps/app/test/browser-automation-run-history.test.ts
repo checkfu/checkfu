@@ -1017,6 +1017,11 @@ it.skipIf(!required && !chrome)(
 							)
 							expect(text).toBe(task)
 						}
+						await send("Page.addScriptToEvaluateOnNewDocument", {
+							source: `Object.defineProperty(navigator, 'clipboard', { value: {
+								writeText(text) { window.copiedTaskReply = text; return Promise.resolve() }
+							} });`,
+						})
 						const seeReply = () =>
 							until(
 								() =>
@@ -1279,7 +1284,8 @@ it.skipIf(!required && !chrome)(
 								const retry = [...panel?.querySelectorAll("button") ?? []].find(
 									button => button.textContent.trim() === "Retry reply"
 								);
-								if (!panel?.innerText.includes("Reply read temporarily unavailable.") || !retry) return false;
+								if (!panel?.innerText.includes("Reply read temporarily unavailable.") || !retry ||
+									panel.querySelector('button[aria-label="Copy task reply"]')) return false;
 								retry.click();
 								return true;
 							})()`),
@@ -1292,6 +1298,22 @@ it.skipIf(!required && !chrome)(
 							document.querySelector(${JSON.stringify(taskReply)})?.innerText.includes(${JSON.stringify(toolPauseExample.setupReply)}) === false
 						`),
 						).toBe(true)
+						await until(
+							() =>
+								evaluate<boolean>(`(() => {
+								const button = document.querySelector(${JSON.stringify(taskReply)}).querySelector('button[aria-label="Copy task reply"]')
+								if (!button?.getClientRects().length) return false
+								button.click()
+								return true
+							})()`),
+							"the original task reply can be copied after the later turn",
+						)
+						expect(
+							await until(
+								() => evaluate<string | undefined>("window.copiedTaskReply"),
+								"the clipboard text for the original task reply",
+							),
+						).toBe(reply)
 						expect(replyReads.map(replyRequest)).toEqual([
 							expectedReplyRequest,
 							expectedReplyRequest,
